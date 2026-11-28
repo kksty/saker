@@ -92,7 +92,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 
 ## 2. 已验证的基线
 
-以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 fork 分支提交 `2b772a0c` 验证。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
+以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 topic 提交 `2b772a0c` 验证；发布身份按第 5 节的分支规则，以合入后的 `saker/fixes` 提交为准。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
 
 | 验证 | 结果 |
 | --- | --- |
@@ -120,7 +120,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 同一父会话复用回合 ID 后，上一代执行的迟到子终态仍可追溯到原父工具调用，并由 Saker 计入原 run。
 Hub 的 `delivery_cursor` 用于补读，瞬时 delta 仍按现有协议处理。产品账本和项目入账由 Saker 管理。
 
-本地验收（harness fork `saker/shared-foundation-child-events` @ `2b772a0c`，Linux amd64，临时 SQLite）：
+本地验收（harness fork topic `saker/shared-foundation-child-events` @ `2b772a0c`；发布前按第 5 节合入 `saker/fixes`，Linux amd64，临时 SQLite）：
 
 - 子会话的 `SessionStarted`、用量和终态落在父时间线；归档事件保留原始会话、回合和事件 ID，SQLite 行记录父工具调用。父订阅实时收到，断线后按游标补读。
 - 同一终态以相同或不同事件 ID 重投只归档一次；父回合结束后到达的子终态仍入父时间线；父会话轮换、独立根会话和回合 ID 复用不串线。
@@ -332,3 +332,20 @@ B 分支的测试用临时项目，假模型验协议、真实模型验行为，
 1. **实施期间维护 02。** 地基项完成后在状态表打勾，记录验收结果和旧路径是否退役；A 应用层保持冻结；B 分支的结果单独记录，不混入 A 的勾选。
 2. **地基验收后修订 01。** 01 只描述 A 已发布行为；把会话归档、用量、投递、声明和证据的实际行为写入对应章节。B 验证通过前不写入 01；B 通过后另起文档，描述黑板/痕迹协作的实际行为；B 全覆盖时旧 01 归档，由新架构文档替代。AGENTS 的 B 模式例外与本文同步，01 仍只描述 A。
 3. **决策门后再处理 02。** 地基完成后开 B 分支验证，三选一：B 全覆盖则 B 成为新主线、A 应用层不再补全、旧 A 保留回退；B 部分成功则合并通用部分并继续 A 应用层；B 失败则继续 A 应用层。确认 01 能独立使用后，再决定 02 是删除、保留为后续项，还是拆成地基/分支两份记录。
+
+#### harness 分支与发布 pin
+
+harness 源码独立维护在 `kksty/cyber-harness`，Saker 不复制源码（构建与 AOP 漂移检查见 [CONTRIBUTING](../CONTRIBUTING.md)）。分支按「一条维护线 + 短命 topic」管理，不按 Saker 产品分支配同名长期分支。
+
+| 分支 | 角色 | 规则 |
+| --- | --- | --- |
+| `origin/master` | fork 的上游合并基线 | 只用于同步，不作为 Saker 发布 pin。 |
+| `origin/saker/fixes` | 唯一长期集成分支与发布 pin | A/B 共用地基都合入这里；沿用 merge + fast-forward，不 force。Saker 的 [Makefile](../Makefile) 与 [CONTRIBUTING](../CONTRIBUTING.md) 已指向它。 |
+| `saker/<topic>` | 短命开发分支 | 从 `saker/fixes` 切出；harness 定向测试与 Saker gate 通过后 fast-forward 回 `saker/fixes`，随后删除。 |
+| `saker/b-<topic>` | B 独有、尚未过决策门的 harness 改动 | 只给 B 的 Saker 分支 pin；不进入 `saker/fixes`；决策门后只合并通用部分。 |
+
+- Saker 产品分支（如 `feat/a-harness-adaptation`）不需要一一对应的 harness 长期分支。Saker 分支 pin 的是 harness 提交，构建清单记录该提交与 AOP 漂移结果；发布 pin 必须能在 `saker/fixes` 上找到，未合并的 topic 只用于开发验证。
+- B 的共用 foundation 不另开长期分支；只有 B 独有的承载通道/事件能力在 `saker/b-*` 验证。这样 A/B 不各跑一套上游同步与回归，也不会让未验收的 B 行为进入 A 的发布二进制。
+- topic 合入前先对齐 `origin/saker/fixes`，重跑 `go test ./pkg/web/...` 和 Saker gate；02 与 `.build/build-manifest.json` 记录合入后的 `saker/fixes` 提交，不把未合并 topic 写成发布身份。
+
+截至本次修改：本地 checkout 的 `origin/master` = `ee4fd48a`，`origin/saker/fixes` = `1489d0c5`（比 `master` 多 9 个提交）；`saker/shared-foundation-child-events` = `2b772a0c` 基于 `master`，与 `saker/fixes` 的 merge-tree 预检无冲突。发布前按上表对齐、回归并 fast-forward，02 的 harness 身份随之改为 `saker/fixes` 上的提交。
