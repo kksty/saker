@@ -92,7 +92,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 
 ## 2. 已验证的基线
 
-以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 fork 提交 `2b772a0c` 验证。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
+以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 fork 分支提交 `2b772a0c` 验证。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
 
 | 验证 | 结果 |
 | --- | --- |
@@ -120,7 +120,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 同一父会话复用回合 ID 后，上一代执行的迟到子终态仍可追溯到原父工具调用，并由 Saker 计入原 run。
 Hub 的 `delivery_cursor` 用于补读，瞬时 delta 仍按现有协议处理。产品账本和项目入账由 Saker 管理。
 
-本地验收（harness `2b772a0c`，Linux amd64，临时 SQLite）：
+本地验收（harness fork `saker/shared-foundation-child-events` @ `2b772a0c`，Linux amd64，临时 SQLite）：
 
 - 子会话的 `SessionStarted`、用量和终态落在父时间线；归档事件保留原始会话、回合和事件 ID，SQLite 行记录父工具调用。父订阅实时收到，断线后按游标补读。
 - 同一终态以相同或不同事件 ID 重投只归档一次；父回合结束后到达的子终态仍入父时间线；父会话轮换、独立根会话和回合 ID 复用不串线。
