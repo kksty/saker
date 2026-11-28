@@ -51,11 +51,11 @@ type usageBucket struct {
 	Input  *int `json:"input,omitempty"`
 	Output *int `json:"output,omitempty"`
 	Total  *int `json:"total,omitempty"`
-	// UnknownUsageRuns counts the bucket's runs whose harness never reported
-	// usage. Their tokens are NOT part of input/output/total.
+	// UnknownUsageRuns counts runs without detailed usage. Old rows may
+	// contribute a saved token total without an input/output split.
 	UnknownUsageRuns int `json:"unknown_usage_runs,omitempty"`
-	// MissingUsage counts model calls inside the reported runs that returned no
-	// usage (the harness's own usage_missing).
+	// MissingUsage counts calls that returned no usage, including calls in
+	// runs for which every request went unmeasured.
 	MissingUsage int `json:"missing_usage,omitempty"`
 	// MissingTotals counts judge_usage rows that carried input/output but no
 	// total; they are not included in total.
@@ -67,9 +67,9 @@ type usageBucket struct {
 type usageTally struct {
 	runs, calls, input, output, total        int
 	unknownRuns, missingUsage, missingTotals int
-	// breakdown says the input/output split is reportable (a fallback total
-	// from an old row is a total without a breakdown).
-	breakdown bool
+	legacyTotalRuns                          int
+	// A reported total does not establish either side of the split.
+	inputKnown, outputKnown bool
 	// totalKnown says the bucket's total is reportable.
 	totalKnown bool
 	// callsKnown says the call count is reportable.
@@ -80,13 +80,14 @@ type usageTally struct {
 // the call site; this only reads the usage facts.
 func (t *usageTally) addRun(run model.Run) {
 	t.runs++
+	t.calls += run.Usage.Requests
+	t.missingUsage += run.Usage.Missing
+	t.callsKnown = t.callsKnown || run.Usage.Requests > 0
 	if run.Usage.Known {
-		t.totalKnown, t.breakdown, t.callsKnown = true, true, true
-		t.calls += run.Usage.Requests
+		t.totalKnown, t.inputKnown, t.outputKnown = true, true, true
 		t.input += run.Usage.InputTokens
 		t.output += run.Usage.OutputTokens
 		t.total += run.Usage.TotalTokens
-		t.missingUsage += run.Usage.Missing
 		return
 	}
 	t.unknownRuns++
@@ -94,6 +95,7 @@ func (t *usageTally) addRun(run model.Run) {
 	// existing intent summary counts them in total; do the same, but never claim
 	// an input/output split that was not reported.
 	if run.Tokens > 0 {
+		t.legacyTotalRuns++
 		t.total += run.Tokens
 		t.totalKnown = true
 	}
@@ -104,7 +106,7 @@ func (t *usageTally) addRun(run model.Run) {
 // a review-less project's executor_total would stay "unknown" forever.
 func (t *usageTally) markEmptyMeasured() {
 	if t.runs == 0 {
-		t.totalKnown, t.breakdown, t.callsKnown = true, true, true
+		t.totalKnown, t.inputKnown, t.outputKnown, t.callsKnown = true, true, true, true
 	}
 }
 
@@ -112,7 +114,7 @@ func (t *usageTally) markEmptyMeasured() {
 // is summed only when every part reports it: a total missing one side would be a
 // wrong number, not an honest partial sum.
 func sumTallies(parts ...usageTally) usageTally {
-	out := usageTally{breakdown: true, totalKnown: true, callsKnown: true}
+	out := usageTally{inputKnown: true, outputKnown: true, totalKnown: true, callsKnown: true}
 	for _, p := range parts {
 		out.runs += p.runs
 		out.calls += p.calls
@@ -122,7 +124,8 @@ func sumTallies(parts ...usageTally) usageTally {
 		out.unknownRuns += p.unknownRuns
 		out.missingUsage += p.missingUsage
 		out.missingTotals += p.missingTotals
-		out.breakdown = out.breakdown && p.breakdown
+		out.inputKnown = out.inputKnown && p.inputKnown
+		out.outputKnown = out.outputKnown && p.outputKnown
 		out.totalKnown = out.totalKnown && p.totalKnown
 		out.callsKnown = out.callsKnown && p.callsKnown
 	}
@@ -150,9 +153,13 @@ func (t usageTally) bucket(includeRuns bool) usageBucket {
 		total := t.total
 		out.Total = &total
 	}
-	if t.breakdown {
-		input, output := t.input, t.output
-		out.Input, out.Output = &input, &output
+	if t.inputKnown {
+		input := t.input
+		out.Input = &input
+	}
+	if t.outputKnown {
+		output := t.output
+		out.Output = &output
 	}
 	return out
 }
@@ -242,9 +249,18 @@ func (s *Server) projectUsageBreakdown() usageBreakdownView {
 		commander.markEmptyMeasured()
 		direction.markEmptyMeasured()
 		support.markEmptyMeasured()
-		if unknown := commander.unknownRuns + direction.unknownRuns + support.unknownRuns; unknown > 0 {
+		legacy := commander.legacyTotalRuns + direction.legacyTotalRuns + support.legacyTotalRuns
+		if legacy > 0 {
 			view.Unavailable = append(view.Unavailable, fmt.Sprintf(
-				"%d 个 run 没有上报 usage：它们的 token 未知，不计入 input/output/total", unknown))
+				"%d 个旧 run 仅有 token 总数，输入、输出和调用数未知", legacy))
+		}
+		if unknown := commander.unknownRuns + direction.unknownRuns + support.unknownRuns - legacy; unknown > 0 {
+			view.Unavailable = append(view.Unavailable, fmt.Sprintf(
+				"%d 个 run 没有上报 usage：token 未知", unknown))
+		}
+		if missing := commander.missingUsage + direction.missingUsage + support.missingUsage; missing > 0 {
+			view.Unavailable = append(view.Unavailable, fmt.Sprintf(
+				"%d 次模型调用缺少用量，已报告的 token 为观测小计", missing))
 		}
 	}
 
@@ -345,19 +361,14 @@ func (s *Server) scanJudgeUsage() judgeScan {
 		_ = f.Close()
 	}
 
-	// judge_usage rows are written by this control plane, so once one exists
-	// the judge lane is instrumented: a judge with zero rows then genuinely
-	// spent zero (it was not engaged). A judge that does have rows keeps only
-	// what those rows reported: a missing total stays unknown.
-	if scan.rows > 0 {
-		scan.jev.callsKnown, scan.llm.callsKnown = true, true
-	}
-	if scan.tokensSeen {
-		if scan.jev.calls == 0 {
-			scan.jev.totalKnown, scan.jev.breakdown = true, true
-		}
-		if scan.llm.calls == 0 {
-			scan.llm.totalKnown, scan.llm.breakdown = true, true
+	// An empty judge lane measures zero only when the scan could read and
+	// attribute the rows. A lane with rows keeps their reported fields.
+	if scan.unassigned == 0 && scan.unreadable == 0 {
+		for _, tally := range []*usageTally{&scan.jev, &scan.llm} {
+			tally.callsKnown = scan.rows > 0
+			if scan.tokensSeen && tally.calls == 0 {
+				tally.totalKnown, tally.inputKnown, tally.outputKnown = true, true, true
+			}
 		}
 	}
 	if scan.unassigned > 0 {
@@ -394,9 +405,9 @@ func (scan *judgeScan) scanLine(line string) {
 		Kind    string `json:"kind"`
 		Judge   string `json:"judge"`
 		Emitter string `json:"emitter"`
-		Input   int    `json:"input"`
-		Output  int    `json:"output"`
-		Total   int    `json:"total"`
+		Input   *int   `json:"input"`
+		Output  *int   `json:"output"`
+		Total   *int   `json:"total"`
 	}
 	if err := json.Unmarshal([]byte(line), &row); err != nil {
 		return // malformed / half-written line, not a judge record
@@ -422,24 +433,21 @@ func (scan *judgeScan) scanLine(line string) {
 		return
 	}
 	tally.calls++
-	tally.input += row.Input
-	tally.output += row.Output
-	tally.total += row.Total
-	if row.Total > 0 || row.Input > 0 || row.Output > 0 {
-		scan.tokensSeen = true
-		tally.breakdown = true
+	tally.callsKnown = true
+	if row.Input != nil {
+		tally.input += *row.Input
+		tally.inputKnown = true
 	}
-	if row.Total > 0 {
+	if row.Output != nil {
+		tally.output += *row.Output
+		tally.outputKnown = true
+	}
+	if row.Total != nil {
+		tally.total += *row.Total
 		tally.totalKnown = true
-	} else if row.Input > 0 || row.Output > 0 {
-		// input/output were reported without a total: count the row's tokens,
-		// but report the total as missing instead of inventing input+output.
-		scan.missingTotals++
-		tally.missingTotals++
 	} else {
-		// The row exists but carries no token numbers. It still counts as a
-		// call; its spend stays unknown rather than becoming a measured 0.
 		scan.missingTotals++
 		tally.missingTotals++
 	}
+	scan.tokensSeen = scan.tokensSeen || row.Input != nil || row.Output != nil || row.Total != nil
 }

@@ -3,12 +3,81 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
+
+// Archived rows may carry a total with no split, an explicit zero, or a
+// missing total. The previous reader made an omitted split look like zero and
+// could not distinguish an explicit zero total from a missing one.
+func TestUsageBreakdownKeepsJudgeFieldPresence(t *testing.T) {
+	s, _ := newBindingServer(t)
+	dir := filepath.Join(s.DataDir, "runs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		`{"kind":"judge_usage","judge":"jev","total":0}`,
+		`{"kind":"judge_usage","judge":"llm","input":7}`,
+	}
+	for i, line := range lines {
+		lines[i] = currentJournalLine(t, line)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "r_fixture.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := call(t, s, http.MethodGet, "/api/usage/breakdown", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("breakdown = %d: %s", w.Code, w.Body.String())
+	}
+	var got usageBreakdownView
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	jev, llm := got.Judge.JEV, got.Judge.LLM
+	if jev.Input != nil || jev.Output != nil || jev.MissingTotals != 0 || mustBucketInt(t, "jev.total", jev.Total) != 0 {
+		t.Fatalf("JEV field coverage = %+v", jev)
+	}
+	if llm.Output != nil || llm.Total != nil || llm.MissingTotals != 1 || mustBucketInt(t, "llm.input", llm.Input) != 7 {
+		t.Fatalf("LLM field coverage = %+v", llm)
+	}
+	if got.Judge.Total.Total != nil || got.Judge.Total.Input != nil || got.Judge.Total.Output != nil ||
+		mustBucketInt(t, "judge.total.calls", got.Judge.Total.Calls) != 2 {
+		t.Fatalf("combined judge coverage = %+v", got.Judge.Total)
+	}
+}
+
+// An unattributed row could belong to the empty lane. Keep the known lane's
+// observed subtotal without inferring zero for the lane with uncertain data.
+func TestUsageBreakdownKeepsUnattributedJudgeLaneUnknown(t *testing.T) {
+	s, _ := newBindingServer(t)
+	run, err := s.Store.AddRun(model.Run{Purpose: "commander"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openTestJournal(t, s, run.ID)
+	for _, ev := range []executor.Event{
+		{Kind: executor.KindJudgeUsage, Judge: executor.JudgeJEV, Total: 9},
+		{Kind: executor.KindJudgeUsage, Total: 5},
+	} {
+		if err := s.appendRunEvent(run.ID, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.closeJournal(run.ID)
+
+	got := s.projectUsageBreakdown()
+	if mustBucketInt(t, "jev.total", got.Judge.JEV.Total) != 9 || got.Judge.LLM.Total != nil ||
+		got.Judge.LLM.Calls != nil || got.Judge.Total.Total != nil ||
+		!strings.Contains(strings.Join(got.Unavailable, "，"), "无法归入 JEV 或 LLM") {
+		t.Fatalf("judge attribution coverage = %+v", got)
+	}
+}
 
 // mustBucketInt reads a reported bucket field; nil means "not reported", which
 // is a test failure only when a number was required.
@@ -346,5 +415,50 @@ func TestUsageBreakdownOldJournalWithoutJudgeRowsSaysUnknown(t *testing.T) {
 	}
 	if got.Sources.Journals != 1 || got.Sources.JudgeRows != 0 {
 		t.Fatalf("sources = %+v", got.Sources)
+	}
+}
+
+// Usage.Known covers token measurements, so gating the request counters on
+// it used to discard already-observed calls when an entire run went unmeasured.
+func TestUsageBreakdownRetainsRequestCountsWhenTokensAreMissing(t *testing.T) {
+	s, _ := newBindingServer(t)
+	var runs []model.Run
+	for _, row := range []model.Run{
+		{Purpose: "commander", Usage: model.Usage{Known: true, TotalTokens: 12, Requests: 3, Missing: 1}},
+		{Purpose: "executor", Usage: model.Usage{Requests: 2, Missing: 2}},
+		{Purpose: "report", Tokens: 5},
+	} {
+		run, err := s.Store.AddRun(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs = append(runs, run)
+	}
+
+	w := call(t, s, http.MethodGet, "/api/usage/breakdown", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("breakdown = %d: %s", w.Code, w.Body.String())
+	}
+	var got usageBreakdownView
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Executor.Total != nil || got.Executor.UnknownUsageRuns != 1 || got.Executor.MissingUsage != 2 ||
+		mustBucketInt(t, "executor.calls", got.Executor.Calls) != 2 {
+		t.Fatalf("entirely unmeasured executor = %+v", got.Executor)
+	}
+	if got.Commander.MissingUsage != 1 || mustBucketInt(t, "commander.total", got.Commander.Total) != 12 {
+		t.Fatalf("partially measured commander = %+v", got.Commander)
+	}
+	if got.Support.Input != nil || got.Support.Output != nil || got.Support.Calls != nil ||
+		mustBucketInt(t, "support.total", got.Support.Total) != 5 {
+		t.Fatalf("legacy support = %+v", got.Support)
+	}
+	if got.Combined.MissingUsage != 3 || !strings.Contains(strings.Join(got.Unavailable, "，"), "3 次模型调用缺少用量") {
+		t.Fatalf("missing request coverage = %+v", got)
+	}
+	summary := summarizeUsage(runs)
+	if summary.TotalTokens != 17 || summary.Requests != 5 || summary.MissingUsage != 3 || summary.UnknownRuns != 2 {
+		t.Fatalf("intent usage summary = %+v", summary)
 	}
 }

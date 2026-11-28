@@ -2,6 +2,7 @@ package store
 
 import (
 	"cmp"
+	"container/heap"
 	"slices"
 
 	"github.com/kksty/saker/internal/model"
@@ -48,6 +49,8 @@ func (s *Store) EvidencePage(q EvidenceQuery) (EvidencePage, bool) {
 	}
 
 	page := EvidencePage{Evidence: []model.Evidence{}}
+	var candidates evidencePageHeap
+	hasMore := false
 	for _, e := range s.db.Evidence {
 		if (q.IntentID != "" && e.IntentID != q.IntentID) ||
 			(q.RunID != "" && e.RunID != q.RunID) ||
@@ -56,16 +59,50 @@ func (s *Store) EvidencePage(q EvidenceQuery) (EvidencePage, bool) {
 		}
 		page.Total++
 		page.TotalBytes += e.Size
-		if q.After == "" || compareEvidence(e, after) > 0 {
+		if q.After != "" && compareEvidence(e, after) <= 0 {
+			continue
+		}
+		if q.Limit <= 0 {
 			page.Evidence = append(page.Evidence, e)
+			continue
+		}
+		if len(candidates) < q.Limit {
+			heap.Push(&candidates, e)
+			continue
+		}
+		hasMore = true
+		if compareEvidence(e, candidates[0]) < 0 {
+			candidates[0] = e
+			heap.Fix(&candidates, 0)
 		}
 	}
+	if len(candidates) > 0 {
+		page.Evidence = candidates
+	}
 	slices.SortFunc(page.Evidence, compareEvidence)
-	if q.Limit > 0 && len(page.Evidence) > q.Limit {
-		page.Evidence = page.Evidence[:q.Limit]
-		page.NextCursor = page.Evidence[q.Limit-1].ID
+	if hasMore {
+		page.NextCursor = page.Evidence[len(page.Evidence)-1].ID
 	}
 	return page, true
+}
+
+// Hold only one page while scanning. The least preferred row sits at the
+// root, so replacing it cannot disturb the ledger order or the page cursor.
+type evidencePageHeap []model.Evidence
+
+func (h evidencePageHeap) Len() int { return len(h) }
+func (h evidencePageHeap) Less(i, j int) bool {
+	return compareEvidence(h[i], h[j]) > 0
+}
+func (h evidencePageHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *evidencePageHeap) Push(row any) { *h = append(*h, row.(model.Evidence)) }
+func (h *evidencePageHeap) Pop() any {
+	rows := *h
+	last := len(rows) - 1
+	row := rows[last]
+	rows[last] = model.Evidence{}
+	*h = rows[:last]
+	return row
 }
 
 func compareEvidence(a, b model.Evidence) int {

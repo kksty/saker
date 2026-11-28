@@ -27,14 +27,14 @@ func Tokens(st *store.Store, now time.Time) TokenUsage {
 	for _, r := range st.Runs() {
 		// Tokens is retained on old runs that predate detailed Usage.
 		total := r.Tokens
+		out.Requests += r.Usage.Requests
+		out.MissingUsage += r.Usage.Missing
 		if r.Usage.Known {
 			total = r.Usage.TotalTokens
 			out.InputTokens += r.Usage.InputTokens
 			out.OutputTokens += r.Usage.OutputTokens
 			out.CachedInputTokens += r.Usage.CachedInputTokens
 			out.CacheWriteTokens += r.Usage.CacheWriteTokens
-			out.Requests += r.Usage.Requests
-			out.MissingUsage += r.Usage.Missing
 		} else {
 			out.UnknownRuns++
 		}

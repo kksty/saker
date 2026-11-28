@@ -301,6 +301,9 @@ func (c *Client) Events(ctx context.Context, sessionID, afterCursor string, limi
 	if err := c.ConnectJSON(ctx, connectSessionService, "ListEvents", request, &out); err != nil {
 		return nil, err
 	}
+	if out.NextCursor != "" && out.NextCursor == afterCursor {
+		return nil, errors.New("aop: ListEvents 返回的游标未推进")
+	}
 	page := &SessionEvents{NextCursor: out.NextCursor, Events: make([]SessionEvent, 0, len(out.Events))}
 	for _, item := range out.Events {
 		page.Events = append(page.Events, SessionEvent{Cursor: item.Cursor, Event: item.Event})

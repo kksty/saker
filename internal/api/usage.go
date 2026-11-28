@@ -32,14 +32,14 @@ func summarizeUsage(runs []model.Run) usageSummary {
 		}
 		seen[r.ID] = true
 		out.Runs++
+		out.Requests += r.Usage.Requests
+		out.MissingUsage += r.Usage.Missing
 		if r.Usage.Known {
 			out.InputTokens += r.Usage.InputTokens
 			out.OutputTokens += r.Usage.OutputTokens
 			out.CachedInputTokens += r.Usage.CachedInputTokens
 			out.CacheWriteTokens += r.Usage.CacheWriteTokens
 			out.TotalTokens += r.Usage.TotalTokens
-			out.Requests += r.Usage.Requests
-			out.MissingUsage += r.Usage.Missing
 		} else {
 			out.UnknownRuns++
 			out.TotalTokens += r.Tokens

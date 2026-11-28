@@ -29,3 +29,24 @@ func TestTokenTotalsRetainUnknownUsageAndOldRuns(t *testing.T) {
 		t.Fatalf("usage=%+v", u)
 	}
 }
+
+// Requests and missing usage remain observable even when there are no measured
+// tokens for the run. The board used to drop both counters on Known=false.
+func TestTokenTotalsKeepAllMissingRequestCounts(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, usage := range []model.Usage{
+		{Known: true, TotalTokens: 12, Requests: 3, Missing: 1},
+		{Requests: 2, Missing: 2},
+	} {
+		if _, err := s.AddRun(model.Run{Usage: usage}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := Tokens(s, time.Now())
+	if got.TotalTokens != 12 || got.Requests != 5 || got.MissingUsage != 3 || got.UnknownRuns != 1 {
+		t.Fatalf("usage=%+v", got)
+	}
+}

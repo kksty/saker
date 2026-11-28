@@ -80,10 +80,7 @@ func (s *Server) runHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	if expected := query.Get("session_id"); expected != "" && expected != run.SessionID {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "运行的宿主会话已变更，请刷新运行后从第一页读取历史。",
-			"code":  "native_session_changed",
-		})
+		writeRunHistorySessionChanged(w)
 		return
 	}
 	limit, _ := strconv.Atoi(query.Get("limit"))
@@ -98,6 +95,11 @@ func (s *Server) runHistory(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	base, token, _, _ := s.hostForNode(run.Node)
 	page, err := aop.New(base, token).Events(ctx, run.SessionID, after, limit)
+	current, exists := s.Store.GetRun(run.ID)
+	if !exists || current.Node != run.Node || current.SessionID != run.SessionID {
+		writeRunHistorySessionChanged(w)
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error": "读取宿主会话历史失败：" + s.redactSecrets(err.Error()),
@@ -116,6 +118,13 @@ func (s *Server) runHistory(w http.ResponseWriter, r *http.Request) {
 		"next_cursor": page.NextCursor,
 		"has_more":    page.NextCursor != "",
 		"source":      "aop.ListEvents",
+	})
+}
+
+func writeRunHistorySessionChanged(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error": "运行的宿主会话已变更，请刷新运行后从第一页读取历史。",
+		"code":  "native_session_changed",
 	})
 }
 
