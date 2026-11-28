@@ -50,8 +50,11 @@ func TestVerifiedOnlyGuidanceSeparatesPremisesFromLeads(t *testing.T) {
 	for _, want := range []string{
 		"真正必要的条件不能靠改标签/换字段放行",
 		"把它变成阅读参考",
-		"未验证线索与必要前提不同",
-		"单独立一条「验证该线索」的意图",
+		// A lead is judgement input, not a second class of premise: whether to
+		// register an independent verification intent is the model's call, and
+		// an assertion already under review is continued rather than duplicated.
+		"线索可以作为判断是否登记验证意图的参考",
+		"同一问题已有断言在复核中或已排队时，沿用该复核进度",
 		// The admission rule is written once, in the round brief. The skill keeps
 		// only the premise-vs-lead judgement and points at the brief; repeating
 		// the bypass sentence here is how the two copies drifted apart.

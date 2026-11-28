@@ -65,7 +65,8 @@ func TestCommanderPromptStatesConcurrencyAndPremiseDiscipline(t *testing.T) {
 	for _, want := range []string{
 		"max_runs 只统计意图 run",
 		"commander/verifier/report 不计入",
-		"还在复核中的线索不要放进 from_fact_ids",
+		"线索只作参考",
+		"必要前提的断言仍在复核时，等结果再派发依赖它的意图",
 		"复核通过后重读相关 pending 意图的 readiness",
 	} {
 		if !strings.Contains(p, want) {
