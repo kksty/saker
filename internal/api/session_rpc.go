@@ -70,7 +70,7 @@ func (s *Server) authorizeRunRead(w http.ResponseWriter, r *http.Request, run mo
 	return true
 }
 
-// runHistory is GET /api/runs/{id}/history?after_cursor=&limit=. It relays the
+// runHistory is GET /api/runs/{id}/history?after_cursor=&limit=&session_id=. It relays the
 // host's canonical ListEvents page; the events are the host's proto JSON, kept
 // raw so a console renderer and an auditor see the same document.
 func (s *Server) runHistory(w http.ResponseWriter, r *http.Request) {
@@ -78,14 +78,22 @@ func (s *Server) runHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	query := r.URL.Query()
+	if expected := query.Get("session_id"); expected != "" && expected != run.SessionID {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "运行的宿主会话已变更，请刷新运行后从第一页读取历史。",
+			"code":  "native_session_changed",
+		})
+		return
+	}
+	limit, _ := strconv.Atoi(query.Get("limit"))
 	if limit <= 0 {
 		limit = 100
 	}
 	if limit > 500 {
 		limit = 500
 	}
-	after := strings.TrimSpace(r.URL.Query().Get("after_cursor"))
+	after := strings.TrimSpace(query.Get("after_cursor"))
 	ctx, cancel := context.WithTimeout(r.Context(), 2*hostReadTimeout)
 	defer cancel()
 	base, token, _, _ := s.hostForNode(run.Node)

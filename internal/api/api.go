@@ -3004,14 +3004,6 @@ func (s *Server) retirePlaybook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, p)
 }
 
-func (s *Server) listEvidence(w http.ResponseWriter, r *http.Request) {
-	if harnessSession(r) {
-		http.NotFound(w, r)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"evidence": s.Store.Evidence()})
-}
-
 // evidenceDocumentType is the evidence package's answer for one ledger row: the
 // row's declared Mime plus the extension of the file it resolves to. The rule
 // lives there because the vulnerability library serves the same bytes from the
@@ -3057,6 +3049,7 @@ func (s *Server) serveEvidence(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "证据路径越界")
 		return
 	case err != nil:
+		w.Header().Set("X-Saker-Evidence-Integrity", "missing")
 		writeErr(w, 404, "证据文件已不存在："+e.URI)
 		return
 	}
@@ -3067,16 +3060,22 @@ func (s *Server) serveEvidence(w http.ResponseWriter, r *http.Request) {
 	if err := evidence.Verify(s.CaseRoot, e); err != nil {
 		switch {
 		case errors.Is(err, evidence.ErrDigestMismatch), errors.Is(err, evidence.ErrCorrupt):
+			w.Header().Set("X-Saker-Evidence-Integrity", "mismatch")
 			writeErr(w, http.StatusConflict, "证据内容与登记摘要不符，已拒绝提供："+err.Error())
 		case errors.Is(err, evidence.ErrMissing):
+			w.Header().Set("X-Saker-Evidence-Integrity", "missing")
 			writeErr(w, 404, "证据文件已不存在："+e.URI)
 		case errors.Is(err, evidence.ErrOutside):
 			writeErr(w, 403, "证据路径越界")
+		case errors.Is(err, evidence.ErrNoDigest):
+			w.Header().Set("X-Saker-Evidence-Integrity", "no_digest")
+			writeErr(w, 500, "读取证据失败："+err.Error())
 		default:
 			writeErr(w, 500, "读取证据失败："+err.Error())
 		}
 		return
 	}
+	w.Header().Set("X-Saker-Evidence-Integrity", "verified")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Query().Get("download") == "1" {
 		// FormatMediaType is the single writer of this header: it emits

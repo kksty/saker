@@ -128,21 +128,38 @@ function ids(rows: readonly { id: string }[]): string[] {
 
 // ---------------------------------------------------------------- Evidence ----
 
-test('Evidence rows render newest-first from an unsorted API payload and the payload stays untouched', async () => {
+// The view previously fetched the whole collection and sliced locally. Each
+// navigation now requests one page and renders only the rows from that page.
+test('Evidence requests page cursors and keeps downloads tied to the row ID', async () => {
   const evidence = [
-    { id: 'e_old', run_id: 'r_1', intent_id: 'in_1', name: 'EVID_OLD', size: 1, uri: 'p/old.txt', created_at: '2026-11-10T01:00:00Z' },
     { id: 'e_new', run_id: 'r_1', intent_id: 'in_1', name: 'EVID_NEW', size: 2, uri: 'p/new.txt', created_at: '2026-11-10T03:00:00Z' },
     { id: 'e_mid', run_id: 'r_1', intent_id: 'in_1', name: 'EVID_MID', size: 3, uri: 'p/mid.txt', created_at: '2026-11-10T02:00:00Z' },
   ]
-  const before = ids(evidence)
-  api.evidence = async () => evidence
+  const cursors: string[] = []
+  api.evidencePage = async ({ cursor, limit }: { cursor: string; limit: number }) => {
+    assert.equal(limit, 200)
+    cursors.push(cursor)
+    return {
+      evidence: cursor ? [evidence[1]] : [evidence[0]], total: 2, total_bytes: 5,
+      next_cursor: cursor ? undefined : 'e_new',
+    }
+  }
   api.evidenceDownloadURL = (id: string) => `/download/${id}`
   await mount(React.createElement(EvidenceView))
   const list = renderer!.root.findAllByType('ul').find((node: any) => node.props['aria-label'] === '证据文件')
   assert.ok(list, 'evidence list must render')
-  assert.equal(list.findAllByType('li').length, 3)
-  assertRenderedOrder(['EVID_NEW', 'EVID_MID', 'EVID_OLD'])
-  assert.deepEqual(ids(evidence), before, 'the API payload must not be reordered in place')
+  assert.equal(list.findAllByType('li').length, 1)
+  const next = renderer!.root.findAllByType('button').find(node => node.props.children === '下一页')
+  assert.ok(next)
+  await act(async () => next.props.onClick())
+  assert.deepEqual(cursors, ['', 'e_new'])
+  assert.equal(renderer!.root.findByProps({ download: 'EVID_MID' }).props.href, '/download/e_mid')
+  const previous = renderer!.root.findAllByType('button').find(node => node.props.children === '上一页')
+  assert.ok(previous)
+  await act(async () => previous.props.onClick())
+  assert.deepEqual(cursors, ['', 'e_new', ''])
+  assert.equal(renderer!.root.findAllByProps({ download: 'EVID_MID' }).length, 0)
+  assert.equal(renderer!.root.findByProps({ download: 'EVID_NEW' }).props.href, '/download/e_new')
 })
 
 // ---------------------------------------------------------- ExternalActions ----

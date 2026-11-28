@@ -87,6 +87,9 @@ export function nativeSessionErrorText(error: unknown): {
   const status = typeof record?.status === 'number' ? record.status : 0
   const code = text(record?.code)
   const message = text(record?.message) || String(error)
+  if (code === 'native_session_changed') {
+    return { tone: 'warning', text: message }
+  }
   if (status === 409 || code === 'no_native_session') {
     return { tone: 'info', text: `这个运行没有原生 AOP 会话（旧运行或本地 audit 节点），没有宿主侧数据可读。${message ? ` ${message}` : ''}` }
   }

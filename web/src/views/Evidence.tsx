@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Download, Eye, RefreshCw } from 'lucide-react'
-import { Button, Callout, EmptyState, SkeletonList } from '@cyber/ui'
+import { Button, Callout, EmptyState, Input, SkeletonList } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { EvidencePreview } from '@/components/EvidencePreview'
 import { Page, Panel } from '@/components/Page'
@@ -14,35 +14,41 @@ import { useLoad } from '@/lib/hooks'
  * the original in the sheet, and the row's download button is the only action
  * that saves a file. See EvidencePreview for why HTML is shown as source.
  *
- * Long engagements collect thousands of files; mounting every row at once made
- * opening this panel a ~0.8 s freeze (3.6 k rows of table layout on the main
- * thread). It renders a window of rows and grows it on demand, so the panel
- * opens immediately and the rest is one click away.
+ * Each request fetches one server-ordered page of metadata. Artifact bytes
+ * are fetched on demand by the preview or download action.
  */
 const PAGE_ROWS = 200
 
 export function EvidenceView() {
-  const list = useLoad(api.evidence, [])
   const [preview, setPreview] = useState<PreviewFile | null>(null)
-  const [shown, setShown] = useState(PAGE_ROWS)
-  const items = useMemo(
-    () => (list.data ?? []).toSorted((a, b) => b.created_at.localeCompare(a.created_at)),
-    [list.data],
-  )
-  const total = useMemo(() => items.reduce((n, e) => n + e.size, 0), [items])
-  const visible = items.slice(0, shown)
+  const [filters, setFilters] = useState({ intent: '', run: '', referenced: '' })
+  const [cursors, setCursors] = useState([''])
+  const cursor = cursors.at(-1)
+  const { intent, run, referenced } = filters
+  const queryKey = JSON.stringify([intent, run, referenced, cursor])
+  const list = useLoad(async () => ({
+    queryKey,
+    page: await api.evidencePage({
+      limit: PAGE_ROWS, cursor, intent, run,
+      referenced: referenced === '' ? undefined : referenced === 'true',
+    }),
+  }), [queryKey])
+  const page = list.data?.queryKey === queryKey ? list.data.page : undefined
+  const busy = list.loading || list.refreshing
 
   return (
     <Page
       title="证据"
-      subtitle={`${items.length} 个文件 · ${fmtBytes(total)} · 点击预览；需要原件时再下载`}
       actions={
-        <Button size="sm" variant="outline" onClick={list.reload} disabled={list.loading || list.refreshing}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+          if (cursors.length > 1) setCursors([''])
+          else list.reload()
+        }}>
           <RefreshCw className={cn('h-3.5 w-3.5', list.refreshing && 'motion-safe:animate-spin')} /> 刷新
         </Button>
       }
     >
-      {list.error && (
+      {!busy && list.error && (
         <Callout tone="destructive" className="mb-3">
           {list.error}
           <Button size="xs" variant="outline" className="ml-2" onClick={list.reload}>
@@ -53,30 +59,58 @@ export function EvidenceView() {
 
       <Panel
         title="证据文件"
-        extra={
+        extra={page && (
           <span className="saker-nums font-mono text-[11px] text-ink-3">
-            {items.length} 个 · 合计 {fmtBytes(total)}
+            {page.total} 个 · 合计 {fmtBytes(page.total_bytes)}
           </span>
-        }
+        )}
         bodyClassName="p-0"
       >
-        {list.loading && (
+        <form className="flex flex-wrap items-end gap-2 border-b border-hairline px-3 py-2.5" onSubmit={(event) => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          setFilters({
+            intent: String(data.get('intent') ?? '').trim(),
+            run: String(data.get('run') ?? '').trim(),
+            referenced: String(data.get('referenced') ?? ''),
+          })
+          setCursors([''])
+        }}>
+          <label className="text-[11px] text-ink-3">
+            来源意图 ID
+            <Input name="intent" className="mt-1 h-8" />
+          </label>
+          <label className="text-[11px] text-ink-3">
+            来源运行 ID
+            <Input name="run" className="mt-1 h-8" />
+          </label>
+          <label className="text-[11px] text-ink-3">
+            事实引用
+            <select name="referenced" className="mt-1 block h-8 rounded-md border border-hairline bg-card px-2 text-ink">
+              <option value="">全部</option>
+              <option value="true">已引用</option>
+              <option value="false">未引用</option>
+            </select>
+          </label>
+          <Button type="submit" size="sm" variant="outline">筛选</Button>
+        </form>
+
+        {!page && busy && (
           <div className="p-4">
             <SkeletonList count={6} />
           </div>
         )}
 
-        {!list.loading && items.length === 0 && (
+        {page?.evidence.length === 0 && (
           <EmptyState
             icon={Eye}
-            title="还没有证据"
-            description="执行者产出新文件后，项目图谱按 mtime 收集；.saker/ 是交接通道，不进证据。"
+            title="没有符合条件的证据"
           />
         )}
 
-        {visible.length > 0 && (
+        {page && page.evidence.length > 0 && (
           <ul role="list" className="divide-y divide-hairline" aria-label="证据文件">
-            {visible.map((e, index) => {
+            {page.evidence.map((e, index) => {
               const active = preview?.key === e.id
               return (
                 <li
@@ -131,17 +165,19 @@ export function EvidenceView() {
           </ul>
         )}
 
-        <p role="status" aria-live="polite" className="sr-only">
-          已显示 {shown} / {items.length} 个证据文件
-        </p>
-
-        {items.length > shown && (
+        {(cursors.length > 1 || page?.next_cursor) && (
           <div className="flex flex-wrap items-center gap-2 border-t border-hairline px-3 py-2.5 text-[11px] text-ink-3">
-            <Button size="xs" variant="outline" onClick={() => setShown((n) => n + PAGE_ROWS)}>
-              再显示 {Math.min(PAGE_ROWS, items.length - shown)} 条
+            <Button size="xs" variant="outline" disabled={busy || cursors.length === 1}
+              onClick={() => setCursors(cursors.slice(0, -1))}>
+              上一页
             </Button>
-            <span className="saker-nums font-mono">
-              已显示 {shown} / {items.length}（按时间倒序）
+            <Button size="xs" variant="outline" disabled={busy || !page?.next_cursor} onClick={() => {
+              if (page?.next_cursor) setCursors([...cursors, page.next_cursor])
+            }}>
+              下一页
+            </Button>
+            <span role="status" className="saker-nums font-mono">
+              第 {cursors.length} 页 · 按时间倒序
             </span>
           </div>
         )}

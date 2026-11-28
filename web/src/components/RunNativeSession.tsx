@@ -129,6 +129,10 @@ export function RunCommandsPanel({ runID, sessionID }: { runID: string; sessionI
  * is exhausted, never inferred from an empty response.
  */
 export function RunHistoryPanel({ runID, sessionID }: { runID: string; sessionID?: string }) {
+  return <SessionHistory key={JSON.stringify([runID, sessionID])} runID={runID} sessionID={sessionID} />
+}
+
+function SessionHistory({ runID, sessionID }: { runID: string; sessionID?: string }) {
   const [events, setEvents] = useState<NativeSessionEvent[]>([])
   const [page, setPage] = useState<RunHistoryPage>()
   const [error, setError] = useState<unknown>()
@@ -142,8 +146,15 @@ export function RunHistoryPanel({ runID, sessionID }: { runID: string; sessionID
     setLoading(true)
     setError(undefined)
     try {
-      const next = await api.runHistory(runID, after)
-      setEvents((previous) => appendRunHistory(previous, next))
+      const expectedSession = after ? page?.session_id ?? sessionID : sessionID
+      const next = await api.runHistory(runID, after, undefined, expectedSession)
+      if (next.run_id !== runID || (expectedSession && next.session_id !== expectedSession)) {
+        throw {
+          code: 'native_session_changed',
+          message: '宿主历史的会话身份已变更，请刷新运行后从第一页读取历史。',
+        }
+      }
+      setEvents((previous) => appendRunHistory(after ? previous : [], next))
       setPage(next)
     } catch (e) {
       setError(e)

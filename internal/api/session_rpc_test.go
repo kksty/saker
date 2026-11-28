@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"github.com/kksty/saker/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
+	"github.com/kksty/saker/internal/testutil"
 )
 
 // sessionExec records dispatched requests without doing any work. The native
@@ -123,7 +123,17 @@ func (h *nativeSessionRPC) handler(t *testing.T) http.Handler {
 			h.mu.Lock()
 			h.listEvents = body
 			h.mu.Unlock()
-			_, _ = w.Write([]byte(`{"events":[{"cursor":"c1","event":{"id":"ev-1","sessionId":"sess-1","payload":{"message":{"role":"assistant"}}}}],"nextCursor":"c1"}`))
+			sessionID, _ := body["sessionId"].(string)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"events": []map[string]any{{
+					"cursor": "c1",
+					"event": map[string]any{
+						"id": "ev-1", "sessionId": sessionID,
+						"payload": map[string]any{"message": map[string]string{"role": "assistant"}},
+					},
+				}},
+				"nextCursor": "c1",
+			})
 		case strings.HasSuffix(r.URL.Path, "/ListCommands"):
 			h.mu.Lock()
 			h.listCommands = body
@@ -177,6 +187,54 @@ func TestRunHistoryRelaysCanonicalEvents(t *testing.T) {
 	}
 	if rpc.listEvents["sessionId"] != "sess-1" || rpc.listEvents["afterCursor"] != "c0" || rpc.listEvents["limit"] != float64(25) {
 		t.Fatalf("ListEvents request = %v", rpc.listEvents)
+	}
+}
+
+// A Hub cursor belongs to one session. If the run's session changes between
+// page requests, the old cursor must never be sent to the new session.
+func TestRunHistoryKeepsCursorsWithinTheirSession(t *testing.T) {
+	rpc := &nativeSessionRPC{}
+	srv := testutil.NewServer(t, rpc.handler(t))
+	defer srv.Close()
+	f := newNativeFixture(t, srv.URL)
+
+	read := func(runID, session, cursor string) *httptest.ResponseRecorder {
+		t.Helper()
+		return f.call(t, f.server.runHistory, http.MethodGet,
+			"/api/runs/"+runID+"/history?session_id="+session+"&after_cursor="+cursor,
+			"", map[string]string{"id": runID})
+	}
+	first := read(f.run.ID, "sess-1", "")
+	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `"next_cursor":"c1"`) {
+		t.Fatalf("first page = %d %s", first.Code, first.Body.String())
+	}
+	independent, err := f.server.Store.AddRun(model.Run{Node: "local", SessionID: "independent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other := read(independent.ID, "sess-1", "c1"); other.Code != http.StatusConflict {
+		t.Fatalf("other run with first session's cursor = %d %s", other.Code, other.Body.String())
+	}
+	if own := read(independent.ID, "independent", ""); own.Code != http.StatusOK ||
+		!strings.Contains(own.Body.String(), `"sessionId":"independent"`) {
+		t.Fatalf("other run's own history = %d %s", own.Code, own.Body.String())
+	}
+	if err := f.server.Store.ObserveRun(f.run.ID, "sess-2", false); err != nil {
+		t.Fatal(err)
+	}
+	stale := read(f.run.ID, "sess-1", "c1")
+	if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), "native_session_changed") {
+		t.Fatalf("stale page = %d %s", stale.Code, stale.Body.String())
+	}
+	rpc.mu.Lock()
+	requested := rpc.listEvents["sessionId"]
+	rpc.mu.Unlock()
+	if requested != "independent" {
+		t.Fatalf("stale cursor reached Hub for session %v", requested)
+	}
+	newPage := read(f.run.ID, "sess-2", "")
+	if newPage.Code != http.StatusOK || !strings.Contains(newPage.Body.String(), `"session_id":"sess-2"`) {
+		t.Fatalf("new page = %d %s", newPage.Code, newPage.Body.String())
 	}
 }
 

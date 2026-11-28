@@ -80,9 +80,11 @@ test('run history/commands/media stay under the project namespace', async () => 
   const { api } = await import('../src/lib/api.ts')
   try {
     await api.runHistory('r 1', 'c/1', 50)
+    await api.runHistory('r 1', 'c/1', 50, 'sess/1')
     await api.runCommands('r 1')
     assert.deepEqual(calls, [
       '/p/alpha/api/runs/r%201/history?after_cursor=c%2F1&limit=50',
+      '/p/alpha/api/runs/r%201/history?after_cursor=c%2F1&limit=50&session_id=sess%2F1',
       '/p/alpha/api/runs/r%201/commands',
     ])
     assert.equal(api.runMediaURL('r 1', 'evt-1-0.png'), '/p/alpha/api/runs/r%201/media/evt-1-0.png')
@@ -188,4 +190,35 @@ test('an empty host page says so instead of rendering a blank pane', async () =>
   })
   await act(async () => { pressByLabel('加载宿主历史第一页').props.onClick() })
   assert.ok(JSON.stringify(renderer!.toJSON()).includes('宿主返回了空页'))
+})
+
+// The run row can acquire a new session while its history panel stays open.
+// The old page and its pending continuation must stay with the old session.
+test('host history clears old rows and ignores late pages after session rotation', async () => {
+  const { RunHistoryPanel } = await server.ssrLoadModule('/src/components/RunNativeSession.tsx')
+  const calls: [string, string | undefined][] = []
+  const page = (session: string, label: string, next?: string): RunHistoryPage => ({
+    run_id: 'r1', session_id: session, source: 'aop.ListEvents', has_more: Boolean(next), next_cursor: next,
+    events: [{ cursor: next ?? 'c1', event: { text: label } }],
+  })
+  let finishOld!: (result: RunHistoryPage) => void
+  const late = new Promise<RunHistoryPage>((resolve) => { finishOld = resolve })
+  api.runHistory = async (_id: string, cursor: string, _limit: number, session?: string) => {
+    calls.push([cursor, session])
+    if (cursor) return late
+    return session === 's2' ? page('s2', '当前会话正文') : page('s1', '旧会话正文', 'c1')
+  }
+  const render = (sessionID: string) => React.createElement(RunHistoryPanel, { runID: 'r1', sessionID })
+  await act(async () => { renderer = create(render('s1')) })
+  await act(async () => { pressByLabel('加载宿主历史第一页').props.onClick() })
+  assert.match(JSON.stringify(renderer!.toJSON()), /旧会话正文/)
+  await act(async () => { pressByLabel('加载更多宿主历史').props.onClick() })
+  await act(async () => { renderer!.update(render('s2')) })
+  assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /旧会话正文/)
+  await act(async () => { pressByLabel('加载宿主历史第一页').props.onClick() })
+  await act(async () => { finishOld(page('s1', '迟到旧会话正文')) })
+  const text = JSON.stringify(renderer!.toJSON())
+  assert.match(text, /当前会话正文/)
+  assert.doesNotMatch(text, /旧会话正文/)
+  assert.deepEqual(calls, [['', 's1'], ['c1', 's1'], ['', 's2']])
 })

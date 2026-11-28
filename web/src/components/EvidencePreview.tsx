@@ -13,6 +13,7 @@ import {
 import {
   EVIDENCE_PREVIEW_BYTES,
   contentRangeTotal,
+  evidenceIntegrityLabel,
   previewFormat,
   previewTruncated,
   type PreviewFile,
@@ -64,11 +65,13 @@ type Preview =
 
 function PreviewBody({ file }: { file: PreviewFile }) {
   const format = previewFormat(file)
-  const { contentURL, size: recordedSize } = file
+  const { contentURL, ledgerEvidence, size: recordedSize } = file
   const [preview, setPreview] = useState<Preview>({ state: 'loading' })
+  const [integrity, setIntegrity] = useState<string>()
 
   useEffect(() => {
-    if (format !== 'other') {
+    const embedded = format !== 'other'
+    if (embedded && !ledgerEvidence) {
       setPreview({ state: format })
       return
     }
@@ -76,12 +79,16 @@ function PreviewBody({ file }: { file: PreviewFile }) {
     let alive = true
     const ctrl = new AbortController()
     setPreview({ state: 'loading' })
+    setIntegrity(undefined)
 
     void (async () => {
       try {
+        // Check embedded project files before the browser viewer opens them.
+        // Text reads carry the same integrity result on the bounded response.
         const res = await fetch(contentURL, {
-          // The server answers Range requests, so a 100 MB dump costs one MiB.
-          headers: { Range: `bytes=0-${EVIDENCE_PREVIEW_BYTES - 1}` },
+          method: embedded ? 'HEAD' : 'GET',
+          headers: embedded ? undefined : { Range: `bytes=0-${EVIDENCE_PREVIEW_BYTES - 1}` },
+          cache: 'no-store',
           signal: ctrl.signal,
         })
         if (!alive) return
@@ -89,8 +96,14 @@ function PreviewBody({ file }: { file: PreviewFile }) {
           redirectToLogin()
           return
         }
+        const label = evidenceIntegrityLabel(res)
         if (res.status !== 200 && res.status !== 206) {
-          throw new Error(`服务端返回 HTTP ${res.status}`)
+          throw new Error(label ?? `服务端返回 HTTP ${res.status}`)
+        }
+        setIntegrity(label)
+        if (embedded) {
+          setPreview({ state: format })
+          return
         }
         const buf = await res.arrayBuffer()
         if (!alive) return
@@ -124,7 +137,7 @@ function PreviewBody({ file }: { file: PreviewFile }) {
       alive = false
       ctrl.abort()
     }
-  }, [contentURL, format, recordedSize])
+  }, [contentURL, format, ledgerEvidence, recordedSize])
 
   const mime = file.mime || (preview.state === 'text' ? preview.mime : undefined)
   const size = file.size ?? (preview.state === 'text' ? preview.total : undefined)
@@ -171,6 +184,12 @@ function PreviewBody({ file }: { file: PreviewFile }) {
             <div className="flex items-center gap-1">
               <dt>run</dt>
               <dd className="truncate">{shortID(file.runID)}</dd>
+            </div>
+          )}
+          {integrity && (
+            <div className="flex items-center gap-1">
+              <dt>原件保全</dt>
+              <dd>{integrity}</dd>
             </div>
           )}
         </dl>

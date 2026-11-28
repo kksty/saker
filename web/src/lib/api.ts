@@ -820,7 +820,10 @@ export const api = {
     post<Playbook>(`${pbase()}/api/playbooks/${encodeURIComponent(id)}/retire`),
   deletePlaybook: (id: string, updated_at: string) => request<{deleted: boolean}>(`${pbase()}/api/playbooks/${encodeURIComponent(id)}`, {method:'DELETE', body:JSON.stringify({updated_at})}),
 
-  evidence: () => get<{ evidence: Evidence[] }>(`${pbase()}/api/evidence`).then((r) => r.evidence ?? []),
+  evidencePage: (params: { limit: number; cursor?: string; intent?: string; run?: string; referenced?: boolean }) =>
+    get<{ evidence: Evidence[]; total: number; total_bytes: number; next_cursor?: string }>(
+      `${pbase()}/api/evidence${queryString(params)}`,
+    ),
   // Opening this URL previews (Content-Disposition: inline); saving the original
   // is a separate, explicit request. The distinction matters for binary captures
   // that the browser would otherwise dump straight into the download tray.
@@ -914,9 +917,9 @@ export const api = {
   // Read-only native-session projections: the harness session, not the ledger,
   // is the authority for what the model actually did. 409 no_native_session /
   // 503 host_unavailable / 502 host_read_failed say why a read could not happen.
-  runHistory: (id: string, afterCursor = '', limit = 100) =>
+  runHistory: (id: string, afterCursor = '', limit = 100, sessionID?: string) =>
     get<RunHistoryPage>(
-      `${pbase()}/api/runs/${encodeURIComponent(id)}/history${queryString({ after_cursor: afterCursor, limit })}`,
+      `${pbase()}/api/runs/${encodeURIComponent(id)}/history${queryString({ after_cursor: afterCursor, limit, session_id: sessionID })}`,
     ),
   runCommands: (id: string) =>
     get<RunCommandsResponse>(`${pbase()}/api/runs/${encodeURIComponent(id)}/commands`),

@@ -9,13 +9,133 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/evidence"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
+
+// The old list returned every row. Traversal must stay stable across equal
+// timestamps and a new admission ahead of the cursor, including old rows
+// without a source run or digest.
+func TestListEvidencePaginationAndFilters(t *testing.T) {
+	st, mux, _ := newEvidenceTestMux(t)
+	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	add := func(name, intent, run string, at time.Time, size int64) model.Evidence {
+		t.Helper()
+		e, err := st.AddEvidence(model.Evidence{
+			URI: name + ".txt", IntentID: intent, RunID: run, CreatedAt: at, Size: size,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	a := add("a", "in_1", "r1", when, 5)
+	b := add("b", "in_1", "r1", when, 7)
+	legacy := add("legacy", "in_2", "", when.Add(-time.Second), 3)
+	add("other-run", "in_1", "r2", when, 11)
+	add("other-intent", "in_3", "r1", when, 13)
+	if _, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "artifact", Title: "登记引用", EvidenceIDs: []string{a.ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	getPage := func(query string) store.EvidencePage {
+		t.Helper()
+		res := evidenceGET(t, mux, "/api/evidence"+query)
+		defer res.Body.Close()
+		var page store.EvidencePage
+		if err := json.NewDecoder(res.Body).Decode(&page); res.StatusCode != http.StatusOK || err != nil {
+			t.Fatalf("GET %s: status %d, decode error %v", query, res.StatusCode, err)
+		}
+		return page
+	}
+	ids := []string{a.ID, b.ID}
+	slices.Sort(ids)
+	p1 := getPage("?intent=in_1&run=r1&limit=1")
+	if len(p1.Evidence) != 1 || p1.Evidence[0].ID != ids[0] || p1.NextCursor != ids[0] || p1.Total != 2 || p1.TotalBytes != 12 {
+		t.Fatalf("first page: %+v", p1)
+	}
+	newer := add("newer", "in_1", "r1", when.Add(time.Second), 9)
+	p2 := getPage("?intent=in_1&run=r1&limit=1&cursor=" + p1.NextCursor)
+	if len(p2.Evidence) != 1 || p2.Evidence[0].ID != ids[1] || p2.NextCursor != "" || p2.Total != 3 || p2.TotalBytes != 21 {
+		t.Fatalf("second page: %+v", p2)
+	}
+	referenced := getPage("?intent=in_1&run=r1&referenced=true")
+	if len(referenced.Evidence) != 1 || referenced.Evidence[0].ID != a.ID {
+		t.Fatalf("referenced page: %+v", referenced)
+	}
+	unreferenced := getPage("?intent=in_1&run=r1&referenced=false")
+	if len(unreferenced.Evidence) != 2 || unreferenced.Evidence[0].ID != newer.ID || unreferenced.Evidence[1].ID != b.ID {
+		t.Fatalf("unreferenced page: %+v", unreferenced)
+	}
+	old := getPage("?intent=in_2&referenced=false")
+	if len(old.Evidence) != 1 || old.Evidence[0].ID != legacy.ID {
+		t.Fatalf("legacy row: %+v", old)
+	}
+	if page := getPage("?intent=unknown"); page.Evidence == nil || len(page.Evidence) != 0 || page.Total != 0 {
+		t.Fatalf("empty page: %+v", page)
+	}
+	if page := getPage(""); len(page.Evidence) != 6 {
+		t.Fatalf("legacy unpaged response: %+v", page)
+	}
+	for _, params := range []string{"?limit=0", "?limit=201", "?referenced=maybe", "?cursor=unknown"} {
+		res := evidenceGET(t, mux, "/api/evidence"+params)
+		res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("GET %s: status %d, want 400", params, res.StatusCode)
+		}
+	}
+}
+
+// The shared preview needs a byte-integrity result even when HEAD is used for
+// an image or PDF and the browser never exposes the body to the console.
+func TestServeEvidenceReportsIntegrityForRangeAndHead(t *testing.T) {
+	st, mux, root := newEvidenceTestMux(t)
+	verified := addEvidenceFile(t, st, root, "report.pdf", "report.pdf", "application/pdf", []byte("report"))
+	mismatch := addEvidenceFile(t, st, root, "changed.pdf", "changed.pdf", "application/pdf", []byte("before"))
+	if err := os.WriteFile(filepath.Join(root, mismatch.URI), []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := addEvidenceFile(t, st, root, "missing.pdf", "missing.pdf", "application/pdf", []byte("missing"))
+	if err := os.Remove(filepath.Join(root, missing.URI)); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := st.AddEvidence(model.Evidence{URI: "report.pdf", Name: "legacy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		name, id, method, expected string
+		status                     int
+	}{
+		{"verified range", verified.ID, http.MethodGet, "verified", http.StatusPartialContent},
+		{"verified HEAD", verified.ID, http.MethodHead, "verified", http.StatusOK},
+		{"missing", missing.ID, http.MethodHead, "missing", http.StatusNotFound},
+		{"mismatch", mismatch.ID, http.MethodHead, "mismatch", http.StatusConflict},
+		{"legacy", legacy.ID, http.MethodHead, "no_digest", http.StatusInternalServerError},
+		{"unknown row", "unknown", http.MethodHead, "", http.StatusNotFound},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest(c.method, "/api/evidence/"+c.id, nil)
+			if c.method == http.MethodGet {
+				req.Header.Set("Range", "bytes=0-0")
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if got := rec.Header().Get("X-Saker-Evidence-Integrity"); rec.Code != c.status || got != c.expected {
+				t.Fatalf("status = %d, integrity = %q; want %d, %q", rec.Code, got, c.status, c.expected)
+			}
+		})
+	}
+}
 
 // TestServeEvidenceDistinguishesEscapeFromMissing pins the two refusals the API
 // must not merge: a URI outside the case is 403 (our own ledger is wrong), a

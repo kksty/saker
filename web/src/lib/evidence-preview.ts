@@ -26,6 +26,7 @@ export interface PreviewFile {
   createdAt?: string
   intentID?: string
   runID?: string
+  ledgerEvidence?: true
   /** Inline preview endpoint (never a download: the server answers inline). */
   contentURL: string
   /** Explicit save endpoint (the server answers with an attachment name). */
@@ -43,9 +44,18 @@ export function evidencePreviewFile(e: Evidence): PreviewFile {
     createdAt: e.created_at,
     intentID: e.intent_id,
     runID: e.run_id,
+    ledgerEvidence: true,
     contentURL: api.evidenceURL(e.id),
     downloadURL: api.evidenceDownloadURL(e.id),
   }
+}
+
+export function evidenceIntegrityLabel({ headers, status }: Pick<Response, 'headers' | 'status'>): string | undefined {
+  const state = headers.get('X-Saker-Evidence-Integrity')
+  if ((status === 200 || status === 206) && state === 'verified') return '已保全，SHA-256 摘要一致'
+  if (status === 500 && state === 'no_digest') return '缺少保全摘要'
+  if (status === 404 && state === 'missing') return '原件缺失'
+  if (status === 409 && state === 'mismatch') return '原件与登记的 SHA-256 摘要不符'
 }
 
 /**

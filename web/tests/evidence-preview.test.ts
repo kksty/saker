@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   contentRangeTotal,
+  evidenceIntegrityLabel,
   evidencePreviewFile,
   previewFormat,
   previewTruncated,
@@ -23,6 +24,7 @@ test('a vulnerability library path becomes an inline preview and a separate down
   // The library has no per-file ledger row, so nothing is invented here.
   assert.equal(file.size, undefined)
   assert.equal(file.mime, undefined)
+  assert.equal(file.ledgerEvidence, undefined)
 })
 
 test('a project evidence row keeps its ledger metadata and project-scoped URLs', () => {
@@ -46,12 +48,27 @@ test('a project evidence row keeps its ledger metadata and project-scoped URLs',
     assert.equal(file.name, 'page.html')
     assert.equal(file.mime, 'application/octet-stream')
     assert.equal(file.size, 42)
+    assert.equal(file.ledgerEvidence, true)
     assert.equal(file.contentURL, '/p/acme/api/evidence/e_1')
     assert.equal(file.downloadURL, '/p/acme/api/evidence/e_1?download=1')
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else Reflect.deleteProperty(globalThis, 'window')
   }
+})
+
+// HTTP status alone previously left the operator unable to distinguish
+// a missing original, a changed file, and a legacy row without a digest.
+test('evidence preview labels only the integrity result reported by the server', () => {
+  const label = (status: number, state: string) =>
+    evidenceIntegrityLabel({ status, headers: new Headers({ 'X-Saker-Evidence-Integrity': state }) })
+  assert.equal(label(206, 'verified'), '已保全，SHA-256 摘要一致')
+  assert.equal(label(500, 'no_digest'), '缺少保全摘要')
+  assert.equal(label(404, 'missing'), '原件缺失')
+  assert.equal(label(409, 'mismatch'), '原件与登记的 SHA-256 摘要不符')
+  assert.equal(label(200, 'future'), undefined)
+  assert.equal(label(404, 'verified'), undefined)
+  assert.equal(evidenceIntegrityLabel({ status: 404, headers: new Headers() }), undefined)
 })
 
 test('preview format follows the recorded mime first, then the file name', () => {
