@@ -143,6 +143,9 @@ type Runner struct {
 	now     func() time.Time
 	wake    chan string
 	started bool
+	// done closes when the started loop has exited. Tests use Wait so a
+	// temporary ledger is not removed while the loop is still writing.
+	done chan struct{}
 	// activity is what the console's live card shows: the phase of the round
 	// in flight, not a guess reconstructed from the decision log.
 	activity     Activity
@@ -507,10 +510,30 @@ func (r *Runner) Start(ctx context.Context) {
 	}
 	r.started = true
 	r.startedAt = time.Now()
+	r.done = make(chan struct{})
+	done := r.done
 	r.mu.Unlock()
 	r.seedContext()
 	r.setActivity("idle", "等待第一次唤醒")
-	go r.loop(ctx)
+	go func() {
+		defer close(done)
+		r.loop(ctx)
+	}()
+}
+
+// Wait blocks until a started loop has exited. It is a no-op before Start and
+// is meant for tests and orderly shutdowns that need the loop's last ledger
+// write to finish before removing its storage.
+func (r *Runner) Wait() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	done := r.done
+	r.mu.Unlock()
+	if done != nil {
+		<-done
+	}
 }
 
 // windowLocked is the window pressure is measured against: the harness's

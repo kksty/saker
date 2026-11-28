@@ -152,7 +152,7 @@ func TestNewFactsQueueWithoutCancelingActiveCommander(t *testing.T) {
 		return RoundResult{}, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(func() { cancel(); r.Wait() })
 	r.Start(ctx)
 	r.Wake("operator")
 	var active context.Context
