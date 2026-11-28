@@ -101,6 +101,20 @@ type Event struct {
 	FlowRef         string         `json:"flow_ref,omitempty"`
 	Kind            string         `json:"kind"`
 	SessionID       string         `json:"session_id,omitempty"`
+	// ParentSessionID / ParentToolCallID are set only on events that belong to a
+	// subagent session. The event keeps the child's own SessionID/TurnID; these
+	// two fields say which parent turn and tool call spawned it, so a journal
+	// reader can attribute the child without guessing from timing. The Hub
+	// archives child events on the parent timeline, which is why they reach the
+	// executor's parent subscription at all.
+	ParentSessionID  string `json:"parent_session_id,omitempty"`
+	ParentToolCallID string `json:"parent_tool_call_id,omitempty"`
+	// RunMode / ContextMode are the harness delegation structure carried by the
+	// child's SessionStarted (sync/async and fresh/fork). Empty means the start
+	// event did not report them; they are display/observation facts, never a
+	// routing rule.
+	RunMode     string `json:"run_mode,omitempty"`
+	ContextMode string `json:"context_mode,omitempty"`
 	// Emitter is the AOP event's publisher (AOP Event.emitter). It is recorded
 	// for every event the transport reports; for a kind=judge_usage event it
 	// says which judge (EmitterGuardrail or EmitterGuardrailLLM) spent the
@@ -364,7 +378,10 @@ type Result struct {
 	// die on the AOP link, so the control plane must not infer a transport
 	// failure from words in the error text.
 	FailureClass string
-	Tokens       int
+	// Tokens is the run's total spend: the parent turn plus every child
+	// session observed under it. ChildUsage keeps the child subtotal so a
+	// reader can explain the total without re-summing the journal.
+	Tokens int
 	// Token breakdown and completeness from the harness turn_ended usage.
 	InputTokens       int
 	OutputTokens      int
@@ -373,6 +390,13 @@ type Result struct {
 	UsageRequests     int
 	UsageMissing      int
 	UsageKnown        bool
+	// ChildUsage is the subtotal of the subagent sessions attributed to this
+	// run. It is already included in Tokens/InputTokens/... above; it exists so
+	// the console and tests can show the split without a second ledger row.
+	ChildUsage ChildUsage
+	// Children is the per-session observation record: identity, spawning parent
+	// tool call, delegation mode and terminal state. Order is by session id.
+	Children []ChildSession
 	// JudgeJEV / JudgeLLM are the harness judges' own token usage seen in the
 	// turn. They are kept out of Tokens/InputTokens/... on purpose: the judge
 	// judged the run, it is not the run (docs/01 §10.5). The journal has the
@@ -406,6 +430,31 @@ type Result struct {
 	// structured, not parsed from prose, so dispatch can fall back to a fresh
 	// session once and record that it did.
 	ResumeGone bool
+}
+
+// ChildUsage is one run's subagent token subtotal. It uses the same
+// reported/unknown contract as the run fields it is folded into.
+type ChildUsage struct {
+	Tokens            int  `json:"tokens,omitempty"`
+	InputTokens       int  `json:"input_tokens,omitempty"`
+	OutputTokens      int  `json:"output_tokens,omitempty"`
+	CachedInputTokens int  `json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens  int  `json:"cache_write_tokens,omitempty"`
+	UsageRequests     int  `json:"usage_requests,omitempty"`
+	UsageMissing      int  `json:"usage_missing,omitempty"`
+	UsageKnown        bool `json:"usage_known,omitempty"`
+}
+
+// ChildSession is one observed subagent session under a run. It is an
+// observation record, not a ledger entity: the ledger run stays the unit of
+// settlement, and the journal keeps every child event with its own identity.
+type ChildSession struct {
+	SessionID        string     `json:"session_id"`
+	ParentToolCallID string     `json:"parent_tool_call_id,omitempty"`
+	RunMode          string     `json:"run_mode,omitempty"`
+	ContextMode      string     `json:"context_mode,omitempty"`
+	Ended            bool       `json:"ended,omitempty"`
+	Usage            ChildUsage `json:"usage,omitempty"`
 }
 
 type Executor interface {

@@ -600,7 +600,12 @@ func (s *Server) appendRunEvent(runID string, ev executor.Event) error {
 		// duplicated row would then be flushed into the journal as well.
 		_, _ = s.Store.UpdateRun(runID, func(r *model.Run) { appendRunWarning(r, w) })
 	}
-	if ev.SessionID != "" || (ev.Kind == executor.KindToolResult && ev.NotOK()) {
+	// A child event carries the child's session id. It belongs in the run
+	// journal, but it must not replace the run's own session identity or count a
+	// child tool failure as the parent's. Its pulse is recorded separately by
+	// the dispatch callback (Store.TouchRunEvent).
+	childEvent := strings.TrimSpace(ev.ParentSessionID) != ""
+	if !childEvent && (ev.SessionID != "" || (ev.Kind == executor.KindToolResult && ev.NotOK())) {
 		if err := s.Store.ObserveRun(runID, ev.SessionID, ev.Kind == executor.KindToolResult && ev.NotOK()); err != nil {
 			return err
 		}

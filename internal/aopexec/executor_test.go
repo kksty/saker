@@ -61,6 +61,93 @@ type fakeHost struct {
 	// replay makes a continued turn arrive after the previous turn's history,
 	// the way an un-cursored WatchEvents subscription does.
 	replay bool
+	// child publishes one subagent session under this turn. It is nil for the
+	// parent-only fixtures; when set, the turn goroutine also sends the
+	// spawning tool call and the child lifecycle.
+	child *fakeChild
+	// noParentUsage omits the parent's usage event and terminal usage, so the
+	// parent coverage stays unknown while a child reports real tokens.
+	noParentUsage bool
+}
+
+// fakeChild makes the fake host publish a subagent session: its own
+// SessionStarted (with the structured parent link and delegation mode), a usage
+// event, one assistant message and a terminal. late moves the terminal after
+// the parent's turn_ended, which is what an async subagent looks like on the
+// parent subscription.
+type fakeChild struct {
+	sessionID   string
+	turnID      string
+	parentCall  string
+	parent      string // override for the "belongs to another parent" case
+	runMode     string
+	contextMode string
+	tokens      int
+	requests    int
+	missing     int
+	// toolCall overrides the parent tool call id the fake publishes. Leaving it
+	// empty publishes the call the child names, so the child binds; setting a
+	// different value is the "call was never seen" case.
+	toolCall string
+	// terminalOnly omits the per-call usage event so a test can prove that
+	// usage carried only by a late terminal is not invented from nothing.
+	terminalOnly bool
+	late         bool
+}
+
+func (c *fakeChild) session() string {
+	if c == nil || c.sessionID == "" {
+		return "child-1"
+	}
+	return c.sessionID
+}
+func (c *fakeChild) turn() string {
+	if c == nil || c.turnID == "" {
+		return "child-turn"
+	}
+	return c.turnID
+}
+func (c *fakeChild) call() string {
+	if c == nil || c.parentCall == "" {
+		return "call-child"
+	}
+	return c.parentCall
+}
+func (c *fakeChild) runModeValue() string {
+	if c == nil || c.runMode == "" {
+		return "background"
+	}
+	return c.runMode
+}
+func (c *fakeChild) contextModeValue() string {
+	if c == nil || c.contextMode == "" {
+		return "fresh"
+	}
+	return c.contextMode
+}
+func (c *fakeChild) usage() *pb.TokenUsage {
+	u := &pb.TokenUsage{TotalTokens: uint64(c.tokens)}
+	if c.requests > 0 || c.missing > 0 {
+		u.Detail = map[string]uint64{"requests": uint64(c.requests), "usage_missing": uint64(c.missing)}
+	}
+	return u
+}
+
+// delegationExtension builds the cyber.agent.DelegationDetail Any the harness
+// attaches to a child SessionStarted. Saker does not vendor that generated type,
+// so the fixture writes the two string fields (4 context_mode, 5 run_mode) the
+// same way the wire does.
+func delegationExtension(runMode, contextMode string) *anypb.Any {
+	var raw []byte
+	if contextMode != "" {
+		raw = protowire.AppendTag(raw, 4, protowire.BytesType)
+		raw = protowire.AppendString(raw, contextMode)
+	}
+	if runMode != "" {
+		raw = protowire.AppendTag(raw, 5, protowire.BytesType)
+		raw = protowire.AppendString(raw, runMode)
+	}
+	return &anypb.Any{TypeUrl: "type.googleapis.com/cyber.agent.DelegationDetail", Value: raw}
 }
 
 // runGoalFixture is one decoded saker.RunGoal extension as the fake host read
@@ -254,11 +341,55 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 						Name: "bash", IsError: false,
 						Output: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "ok"}}}},
 					}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{TotalTokens: 12}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
-						StopReason: "completed",
-						Usage:      &pb.TokenUsage{TotalTokens: 5715},
-					}}})
+					if child := h.child; child != nil {
+						parent := child.parent
+						if parent == "" {
+							parent = sid
+						}
+						// The parent tool call is what the child start binds to;
+						// an id the executor never saw must leave the child out.
+						call := child.call()
+						if child.toolCall != "" {
+							call = child.toolCall
+						}
+						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
+							Id: call, Name: "subagent", Kind: "subagent",
+						}}})
+						event(sub, &pb.Event{
+							SessionId:  child.session(),
+							Extensions: []*anypb.Any{delegationExtension(child.runModeValue(), child.contextModeValue())},
+							Payload: &pb.Event_SessionStarted{SessionStarted: &pb.SessionStarted{
+								Model: "child-model", ParentSessionId: parent, ParentToolCallId: child.call(),
+							}},
+						})
+						if !child.terminalOnly {
+							event(sub, &pb.Event{SessionId: child.session(), TurnId: child.turn(), Payload: &pb.Event_Usage{Usage: child.usage()}})
+						}
+						event(sub, &pb.Event{SessionId: child.session(), TurnId: child.turn(), Payload: &pb.Event_Message{Message: &pb.Message{
+							Role: "assistant", Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "child result"}}}},
+						}}})
+						if !child.late {
+							event(sub, &pb.Event{SessionId: child.session(), TurnId: child.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
+								StopReason: "completed", Usage: child.usage(),
+							}}})
+							event(sub, &pb.Event{SessionId: child.session(), Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "completed"}}})
+						}
+					}
+					if !h.noParentUsage {
+						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{TotalTokens: 12}}})
+					}
+					ended := &pb.TurnEnded{StopReason: "completed"}
+					if !h.noParentUsage {
+						ended.Usage = &pb.TokenUsage{TotalTokens: 5715}
+					}
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnEnded{TurnEnded: ended}})
+					if child := h.child; child != nil && child.late {
+						time.Sleep(30 * time.Millisecond)
+						event(sub, &pb.Event{SessionId: child.session(), TurnId: child.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
+							StopReason: "completed", Usage: child.usage(),
+						}}})
+						event(sub, &pb.Event{SessionId: child.session(), Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "completed"}}})
+					}
 				}(watchID, req.GetSessionId(), req.GetTurnId())
 			case *pb.ProtocolMessage_CancelTurnRequest:
 				h.mu.Lock()

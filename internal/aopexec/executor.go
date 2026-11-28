@@ -214,13 +214,28 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	// instead of base64. A rejected medium is reported as its own event and
 	// never aborts the turn: the model's work continues and the evidence gap
 	// is explicit rather than silent.
-	preserveMedia := func(ev *pb.Event) {
-		media, err := mediaEvents(req.WorkDir, ev, turnID)
+	preserveMedia := func(ev *pb.Event, child *childSession) {
+		turn := turnID
+		if id := ev.GetTurnId(); id != "" {
+			turn = id
+		}
+		media, err := mediaEvents(req.WorkDir, ev, turn)
 		for _, item := range media {
+			if child != nil {
+				item.ParentSessionID = sess.GetId()
+				item.ParentToolCallID = child.ParentToolCallID
+				item.RunMode, item.ContextMode = child.RunMode, child.ContextMode
+			}
 			emit(item)
 		}
 		if err != nil {
-			emit(executor.Event{Kind: executor.KindError, TurnID: turnID, At: time.Now(), Text: truncate("媒体保全："+err.Error(), 400)})
+			failure := executor.Event{Kind: executor.KindError, TurnID: turn, At: time.Now(), Text: truncate("媒体保全："+err.Error(), 400)}
+			if child != nil {
+				failure.ParentSessionID = sess.GetId()
+				failure.ParentToolCallID = child.ParentToolCallID
+				failure.RunMode, failure.ContextMode = child.RunMode, child.ContextMode
+			}
+			emit(failure)
 		}
 	}
 	// A resume pointer is written for an intent run and for the commander
@@ -242,6 +257,12 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	}
 	var deltas strings.Builder
 	var lastMessage string
+	// children are the subagent sessions spawned by a tool call in this turn.
+	// turnCalls is the set of parent tool calls seen so far; a child start only
+	// binds to this run when its ParentToolCallID is one of them, so a late
+	// event from an earlier turn of a long session is never rebound here.
+	children := make(map[string]*childSession)
+	turnCalls := make(map[string]bool)
 
 	finishTurn := func(ev *pb.Event) {
 		// A final assistant message normally arrives as its own event; when the
@@ -259,15 +280,54 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 		emit(end)
 	}
 
-	// ours reports whether an event belongs to *this* turn.
-	//
-	// WatchEvents without a cursor replays the whole session, so a continued
-	// turn first receives the previous turn's history — including its
-	// turn_ended. Without this filter a steered run "finishes" one second into
-	// its own turn, with the old turn's stop reason (measured: the second run
-	// ended `canceled` while the agent had not even started).
-	ours := func(ev *pb.Event) bool {
-		return belongsToTurn(ev, sess.GetId(), turnID)
+	isChild := func(ev *pb.Event) bool {
+		sid := ev.GetSessionId()
+		return sid != "" && sid != sess.GetId() && children[sid] != nil
+	}
+
+	// childEvent builds the journal event for a child, attaching the parent
+	// link that later child events do not carry on the wire.
+	childEvent := func(ev *pb.Event) (executor.Event, *childSession, bool) {
+		child := children[ev.GetSessionId()]
+		if child == nil {
+			return executor.Event{}, nil, false
+		}
+		out := event(ev)
+		out.ParentSessionID = sess.GetId()
+		out.ParentToolCallID = child.ParentToolCallID
+		out.RunMode, out.ContextMode = child.RunMode, child.ContextMode
+		return out, child, true
+	}
+
+	// accept registers a child start before the turn filter and then reports
+	// whether the event belongs to this run. A child only becomes visible when
+	// its SessionStarted names a parent tool call from this turn.
+	accept := func(ev *pb.Event) bool {
+		if started := ev.GetSessionStarted(); started != nil &&
+			started.GetParentSessionId() == sess.GetId() &&
+			ev.GetSessionId() != "" && ev.GetSessionId() != sess.GetId() {
+			if call := started.GetParentToolCallId(); call != "" && turnCalls[call] {
+				if _, exists := children[ev.GetSessionId()]; !exists {
+					runMode, contextMode := delegationModes(ev)
+					children[ev.GetSessionId()] = &childSession{
+						SessionID: ev.GetSessionId(), ParentToolCallID: call,
+						RunMode: runMode, ContextMode: contextMode,
+					}
+				}
+			}
+		}
+		if sid := ev.GetSessionId(); sid == "" || sid == sess.GetId() {
+			return belongsToTurn(ev, sess.GetId(), turnID)
+		}
+		_, ok := children[ev.GetSessionId()]
+		return ok
+	}
+
+	// finish folds the child observation into the result and closes the turn.
+	finish := func() (executor.Result, error) {
+		foldChildren(&res, children)
+		res.Output = droppedNote(conn, res.Output)
+		return res, nil
 	}
 
 	for {
@@ -278,14 +338,26 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = conn.CancelTurn(stopCtx, sess.GetId(), turnID, "saker: 取消")
 			cancel()
-			drain(conn, ours, 2*time.Second, func(ev *pb.Event) {
+			drain(conn, accept, func(ev *pb.Event) bool {
+				return ev.GetTurnEnded() != nil && ev.GetSessionId() == sess.GetId()
+			}, 2*time.Second, func(ev *pb.Event) {
 				res.Events++
+				if isChild(ev) {
+					ce, child, _ := childEvent(ev)
+					child.observe(ce)
+					if ce.Kind == executor.KindJudgeUsage {
+						absorb(&res, ce)
+					}
+					emit(ce)
+					return
+				}
 				absorb(&res, event(ev))
 				emit(event(ev))
 			})
 			if res.StopReason == "" {
 				res.StopReason = "canceled"
 			}
+			foldChildren(&res, children)
 			res.Output = droppedNote(conn, res.Output)
 			return res, ctx.Err()
 
@@ -298,9 +370,28 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				// recorded on the result so the control plane reads the death,
 				// not the prose.
 				res.FailureClass = aop.DisconnectClass(conn.ReadError())
+				foldChildren(&res, children)
 				return res, errors.New(aop.DisconnectReason(conn.ReadError()))
 			}
-			if !ours(ev) {
+			if !accept(ev) {
+				continue
+			}
+			if isChild(ev) {
+				ce, child, _ := childEvent(ev)
+				switch ev.GetPayload().(type) {
+				case *pb.Event_MessageDelta:
+					// The final child message is journaled; individual deltas are not.
+					continue
+				}
+				preserveMedia(ev, child)
+				res.Events++
+				child.observe(ce)
+				// A judge's own spend is still observed once; it is not the child's
+				// model usage and childSession.observe ignores it.
+				if ce.Kind == executor.KindJudgeUsage {
+					absorb(&res, ce)
+				}
+				emit(ce)
 				continue
 			}
 			switch p := ev.GetPayload().(type) {
@@ -313,12 +404,19 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 						lastMessage = t
 					}
 				}
+			case *pb.Event_ToolCall:
+				if p.ToolCall.GetId() != "" {
+					turnCalls[p.ToolCall.GetId()] = true
+				}
 			case *pb.Event_TurnEnded:
 				finishTurn(ev)
-				res.Output = droppedNote(conn, res.Output)
-				return res, nil
+				// The parent turn is the run's business result. A child that is
+				// still running is observed for a later projection; waiting here
+				// would delay settlement and let a long async child turn a
+				// completed parent run into a timeout/cancel.
+				return finish()
 			}
-			preserveMedia(ev)
+			preserveMedia(ev, nil)
 			if ev.GetError() != nil {
 				// An error event is part of the turn, not the end of the
 				// stream: the turn still terminates with turn_ended, and the
@@ -507,7 +605,7 @@ func promptFor(prompt, workDir, hostDir string) (string, error) {
 }
 
 // drain reads what the host still sends after a cancel, bounded in time.
-func drain(conn *aop.Conn, ours func(*pb.Event) bool, d time.Duration, emit func(*pb.Event)) {
+func drain(conn *aop.Conn, ours func(*pb.Event) bool, stop func(*pb.Event) bool, d time.Duration, emit func(*pb.Event)) {
 	deadline := time.After(d)
 	for {
 		select {
@@ -519,7 +617,7 @@ func drain(conn *aop.Conn, ours func(*pb.Event) bool, d time.Duration, emit func
 				continue
 			}
 			emit(ev)
-			if ev.GetTurnEnded() != nil {
+			if stop != nil && stop(ev) {
 				return
 			}
 		case <-deadline:
@@ -707,6 +805,9 @@ func event(ev *pb.Event) executor.Event {
 	case *pb.Event_SessionStarted:
 		out.Kind = executor.KindSession
 		out.Text = truncate(p.SessionStarted.GetModel(), 400)
+		out.ParentSessionID = p.SessionStarted.GetParentSessionId()
+		out.ParentToolCallID = p.SessionStarted.GetParentToolCallId()
+		out.RunMode, out.ContextMode = delegationModes(ev)
 	case *pb.Event_SessionEnded:
 		out.Kind = executor.KindSessionEnd
 		out.Text = truncate(p.SessionEnded.GetReason(), 400)

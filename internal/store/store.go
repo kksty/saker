@@ -722,6 +722,24 @@ func (s *Store) NoteEvent(id string, at time.Time, kind, tool, text string) {
 	s.NoteHarnessEvent(id, at, kind, tool, text, "")
 }
 
+// TouchRunEvent records a child session's activity without feeding the root
+// run's turn/tool state. A subagent event is part of the run's work (so it keeps
+// the idle reaper from killing a run whose parent turn is waiting), but its
+// turn_ended is not the parent's terminal and its tool ids are not the parent's
+// open calls. Only the pulse and the event counter move here.
+func (s *Store) TouchRunEvent(id string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.db.Runs {
+		if s.db.Runs[i].ID != id {
+			continue
+		}
+		s.db.Runs[i].LastEventAt = &at
+		s.db.Runs[i].Events++
+		return
+	}
+}
+
 func (s *Store) NoteHarnessEvent(id string, at time.Time, kind, tool, text, callID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

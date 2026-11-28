@@ -2531,6 +2531,14 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			// failure here is a real write problem, not the settle race.
 			log.Printf("run %s: 写事件失败：%v", runID, err)
 		}
+		// A subagent event is journaled under the run (appendRunEvent), but its
+		// session, context pressure and terminal are the child's, not the
+		// parent's. Only the pulse moves the run row; feeding it to the root
+		// turn/tool state would make a child turn_ended look like the run's own.
+		if strings.TrimSpace(ev.ParentSessionID) != "" {
+			s.Store.TouchRunEvent(runID, time.Now())
+			return
+		}
 		// If the harness still exposes its native delegation tool, the ledger
 		// cannot see the child session; record that once for the operator
 		// (task-24). Only the structured tool name is examined.
