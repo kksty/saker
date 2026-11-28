@@ -89,7 +89,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 
 ## 2. 已验证的基线
 
-以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 topic 提交 `2b772a0c` 验证；发布身份按第 5 节的分支规则，以合入后的 `saker/fixes` 提交为准。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
+以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 topic 提交 `2b772a0c` 验证，并已合入本地 `saker/fixes` 的 `71601c8e`；该提交推送后作为发布身份。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
 
 | 验证 | 结果 |
 | --- | --- |
@@ -119,7 +119,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 同一父会话复用回合 ID 后，上一代执行的迟到子终态仍可追溯到原父工具调用，并由 Saker 计入原 run。
 Hub 的 `delivery_cursor` 用于补读，瞬时 delta 仍按现有协议处理。产品账本和项目入账由 Saker 管理。
 
-本地验收（harness fork topic `saker/shared-foundation-child-events` @ `2b772a0c`；发布前按第 5 节合入 `saker/fixes`，Linux amd64，临时 SQLite）：
+本地验收（harness fork 修复提交 `2b772a0c`，已合入本地 `saker/fixes` @ `71601c8e`，待推送；Linux amd64，临时 SQLite）：
 
 - 子会话的 `SessionStarted`、用量和终态落在父时间线；归档事件保留原始会话、回合和事件 ID，SQLite 行记录父工具调用。父订阅实时收到，断线后按游标补读。
 - 同一终态以相同或不同事件 ID 重投只归档一次；父回合结束后到达的子终态仍入父时间线；父会话轮换、独立根会话和回合 ID 复用不串线。
@@ -311,4 +311,4 @@ harness 源码独立维护在 `kksty/cyber-harness`，Saker 不复制源码（�
 - B 的共用 foundation 不另开长期分支；B v1 的承载复用 Saker 现有 `Messages`/IOA，只有 B 独有的协作/事件能力在 `saker/b-*` 验证。这样 A/B 不各跑一套上游同步与回归，也不会让未验收的 B 行为进入 A 的发布二进制。
 - topic 合入前先对齐 `origin/saker/fixes`，重跑 `go test ./pkg/web/...` 和 Saker gate；02 与 `.build/build-manifest.json` 记录合入后的 `saker/fixes` 提交，不把未合并 topic 写成发布身份。
 
-截至本次修改：本地 checkout 的 `origin/master` = `ee4fd48a`，`origin/saker/fixes` = `1489d0c5`（比 `master` 多 9 个提交）；`saker/shared-foundation-child-events` = `2b772a0c` 基于 `master`，与 `saker/fixes` 的 merge-tree 预检无冲突。发布前按上表对齐、回归并 fast-forward，02 的 harness 身份随之改为 `saker/fixes` 上的提交。
+截至本次修改：本地 checkout 的 `origin/master` = `ee4fd48a`，`origin/saker/fixes` = `1489d0c5`（比 `master` 多 9 个提交）。修复提交 `2b772a0c` 已合入本地 `saker/fixes`，合并提交 `71601c8e`；`origin/saker/fixes` 尚未推送，推送后即为发布 pin。
