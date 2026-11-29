@@ -77,3 +77,60 @@ func TestNativeCommandWaitsForMatchingCompletionWithoutModelTurn(t *testing.T) {
 		t.Fatalf("native completion %q %v", result, err)
 	}
 }
+
+// The current harness answers a command with a CommandResult reply; a rotating
+// command names its continuation session in that text. The client must return
+// it instead of insisting on the older receipt+event shape.
+func TestNativeCommandAcceptsResultReply(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Upgrade(w, r)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		send := func(reply string, value proto.Message) {
+			payload, _ := anypb.New(value)
+			raw, _ := proto.Marshal(&pb.Envelope{Id: "response", ReplyTo: reply, Payload: payload})
+			_ = conn.WriteBinary(raw)
+		}
+		for {
+			raw, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var env pb.Envelope
+			if proto.Unmarshal(raw, &env) != nil {
+				continue
+			}
+			var cmd command.CommandProtocolMessage
+			if env.Payload.UnmarshalTo(&cmd) == nil && cmd.GetRequest() != nil {
+				send(env.Id, &command.CommandProtocolMessage{Message: &command.CommandProtocolMessage_Result{Result: &command.CommandResult{
+					Command: cmd.GetRequest().GetLine(), Presentation: "plain",
+					Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "已恢复 2 条消息（session=s9）"}}}},
+				}}})
+				continue
+			}
+			var core pb.ProtocolMessage
+			if env.Payload.UnmarshalTo(&core) != nil {
+				continue
+			}
+			if core.GetWatchEventsRequest() == nil && core.GetCancelOperation() == nil {
+				t.Errorf("unexpected non-native request: %T", core.Message)
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	waitTestServerAnswers(t, srv.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), testBudget)
+	defer cancel()
+	conn := dialTestConn(t, New(srv.URL, ""))
+	defer conn.Close()
+	if err := conn.Watch(ctx, "s1", ""); err != nil {
+		t.Fatal(err)
+	}
+	result, err := conn.Command(ctx, "s1", "/resume history.jsonl")
+	if err != nil || !strings.Contains(result, "session=s9") {
+		t.Fatalf("result reply = %q %v", result, err)
+	}
+}

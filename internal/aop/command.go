@@ -48,7 +48,17 @@ func (c *Conn) Command(ctx context.Context, sessionID, line string) (string, err
 				return "", fmt.Errorf("宿主拒绝命令：%s", core.GetProtocolError().GetMessage())
 			}
 			var response command.CommandProtocolMessage
-			if env.Payload.UnmarshalTo(&response) != nil || response.GetReceipt() == nil {
+			if env.Payload.UnmarshalTo(&response) != nil {
+				return "", fmt.Errorf("命令回执无法解析")
+			}
+			// The current harness answers a command with a CommandResult reply
+			// (the receipt+event shape is kept for older hosts). The result text
+			// is the command's completion; for a rotating command it is also the
+			// only place the new session id is named.
+			if result := response.GetResult(); result != nil {
+				return commandResultText(result), nil
+			}
+			if response.GetReceipt() == nil {
 				return "", fmt.Errorf("命令回执无法解析")
 			}
 		case ev, ok := <-c.events:
@@ -58,6 +68,7 @@ func (c *Conn) Command(ctx context.Context, sessionID, line string) (string, err
 			if ev.SessionId != sessionID {
 				continue
 			}
+
 			if failure := ev.GetError(); failure != nil {
 				return "", fmt.Errorf("命令失败：%s", failure.Message)
 			}
@@ -109,4 +120,15 @@ func commandDetailLine(raw []byte) (string, error) {
 		raw = raw[nbytes:]
 	}
 	return "", fmt.Errorf("命令详情缺少 line")
+}
+
+// commandResultText flattens a CommandResult's text parts.
+func commandResultText(result *command.CommandResult) string {
+	var b strings.Builder
+	for _, part := range result.GetContent() {
+		if part.GetText() != nil {
+			b.WriteString(part.GetText().GetText())
+		}
+	}
+	return b.String()
 }
