@@ -124,6 +124,22 @@ func updateMarkerCursor(workDir, cursor string) {
 	_ = writeMarker(workDir, m)
 }
 
+// CanResume implements executor.Resumable for a direct AOP executor, not only
+// for the node Router. A resume must point at the same host: a marker that
+// belongs to another endpoint would replay a session this connection cannot
+// continue, so it is not a resumable trajectory here.
+func (e *Executor) CanResume(_ string, workDir string) bool {
+	m, ok := readMarker(workDir)
+	if !ok {
+		return false
+	}
+	if e != nil && strings.TrimSpace(e.BaseURL) != "" &&
+		strings.TrimRight(m.URL, "/") != strings.TrimRight(e.BaseURL, "/") {
+		return false
+	}
+	return true
+}
+
 // CanResume reports whether the case has an AOP session to continue. It is the
 // transport-specific half of executor.CanResume: a case run by AOP has no
 // session.aop.jsonl, and refusing every steer on such a case would quietly
