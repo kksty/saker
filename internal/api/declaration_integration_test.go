@@ -156,10 +156,13 @@ func (g *declarationHarnessGateway) snapshot() ([]declarationHarnessCall, []stri
 const declarationFirstCallScript = `set -u
 post() { curl -sS -X POST -H "$SAKER_AUTH" -H 'Content-Type: application/json' --data "$1" "$SAKER_AGENT/declarations"; }
 mk() { printf '{"session_id":"%s","turn_id":"%s","call_id":"%s","declaration_id":"%s",%s}' "$CYBER_INVOCATION_SESSION" "$CYBER_INVOCATION_TURN" "$CYBER_INVOCATION_CALL" "$1" "$2"; }
-printf "id=1' or '1'='1" > proof.txt
+cat > proof.txt <<'PROOF'
+id=1' or '1'='1
+PROOF
 echo '@@A1'; post "$(mk decl-a '"kind":"vuln","title":"SQL 注入","summary":"id 参数可注入","evidence":["proof.txt"]')"; echo
 echo '@@A1-REPEAT'; post "$(mk decl-a '"kind":"vuln","title":"SQL 注入","summary":"id 参数可注入","evidence":["proof.txt"]')"; echo
 echo '@@B1'; post "$(mk decl-b '"kind":"cred","title":"运维口令","summary":"从配置读到口令","evidence":["proof.txt"]')"; echo
+echo '@@PB1'; post "$(mk decl-pb '"kind":"playbook","title":"批量枚举端点","summary":"目标允许出错且端点有序时","doc":"for i in 1 2 3; do curl -s /$i; done","tags":["technique:enum"],"from_fact_ids":["decl-a"]')"; echo
 echo '@@C1'; post "$(mk decl-c '"kind":"note","title":"缺证据观察","summary":"疑似路径存在","evidence":["missing-proof.txt"]')"; echo
 echo '@@FORGED'; curl -sS -X POST -H "$SAKER_AUTH" -H 'Content-Type: application/json' --data "$(printf '{"session_id":"%s","turn_id":"%s","call_id":"forged-call","declaration_id":"decl-forged","kind":"vuln","title":"伪造调用"}' "$CYBER_INVOCATION_SESSION" "$CYBER_INVOCATION_TURN")" "$SAKER_AGENT/declarations"; echo
 printf '%s\n%s\n%s\n%s\n' "$SAKER_AUTH" "$CYBER_INVOCATION_SESSION" "$CYBER_INVOCATION_TURN" "$CYBER_INVOCATION_CALL" > .saker/replay.txt
@@ -307,7 +310,7 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 		t.Fatalf("first declaration script produced no output; calls=%d commands=%v", len(calls), commands)
 	}
 	responses := declarationResponses(t, output)
-	for _, marker := range []string{"@@A1", "@@A1-REPEAT", "@@B1", "@@C1", "@@FORGED"} {
+	for _, marker := range []string{"@@A1", "@@A1-REPEAT", "@@B1", "@@PB1", "@@C1", "@@FORGED"} {
 		if responses[marker] == "" {
 			t.Fatalf("missing response for %s; tool output:\n%s\ncommands=%v", marker, output, commands)
 		}
@@ -320,6 +323,9 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 	}
 	if !strings.Contains(responses["@@B1"], `"changed":true`) {
 		t.Fatalf("B1 = %s", responses["@@B1"])
+	}
+	if !strings.Contains(responses["@@PB1"], `"playbook_id"`) || strings.Contains(responses["@@PB1"], `"fact_id"`) {
+		t.Fatalf("playbook declaration did not land in the playbook table: %s", responses["@@PB1"])
 	}
 	if !strings.Contains(responses["@@C1"], `"changed":true`) || !strings.Contains(responses["@@C1"], `"warnings"`) {
 		t.Fatalf("partial failure was not reported as a warning: %s", responses["@@C1"])
@@ -378,6 +384,16 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 	if len(factC.EvidenceIDs) != 0 || len(factC.Refs) != 1 ||
 		!strings.Contains(factC.Refs[0].Locator, "missing-proof.txt") {
 		t.Fatalf("missing proof = ids %v refs %+v", factC.EvidenceIDs, factC.Refs)
+	}
+
+	playbooks := p.Store.Playbooks()
+	if len(playbooks) != 1 {
+		t.Fatalf("playbooks = %d, want the declared tactic only: %+v", len(playbooks), playbooks)
+	}
+	pb := playbooks[0]
+	if pb.Title != "批量枚举端点" || pb.SourceRunID != runID ||
+		len(pb.FromFactIDs) != 1 || pb.FromFactIDs[0] != factA.ID {
+		t.Fatalf("declared playbook = %+v", pb)
 	}
 
 	if _, ok := p.Store.FindDeclaration(in.ID, "", "decl-forged"); ok {

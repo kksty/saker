@@ -13,6 +13,7 @@ import (
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/executor"
+	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -301,5 +302,111 @@ func TestStructuredDeclarationKeepsMissingProofAsCitation(t *testing.T) {
 	if len(fact.EvidenceIDs) != 0 || len(fact.Refs) != 1 ||
 		fact.Refs[0].Scheme != model.RefFile || !strings.Contains(fact.Refs[0].Locator, "missing.txt") {
 		t.Fatalf("missing proof = refs %+v ids=%+v", fact.Refs, fact.EvidenceIDs)
+	}
+}
+
+// A tactic travels through the same entry as a fact but lands in the playbook
+// table, never on the board: one observation, two ledger shapes. The source
+// citation resolves to the declared fact's ledger id.
+func TestStructuredDeclarationCommitsPlaybook(t *testing.T) {
+	f := newDeclarationFixture(t)
+	fact := f.declare(t, nil)
+	factID, _ := fact["fact_id"].(string)
+
+	out := f.declare(t, map[string]any{
+		"declaration_id": "pb-1", "kind": "playbook", "title": "批量枚举端点",
+		"summary": "目标允许出错且端点有序时", "doc": "for i in $(seq 1 20); do curl -s /$i; done",
+		"tags": []string{"technique:enum"}, "outcome": "success",
+		"from_fact_ids": []string{"decl-1"},
+	})
+	playbookID, _ := out["playbook_id"].(string)
+	if playbookID == "" || out["fact_id"] != nil {
+		t.Fatalf("playbook response = %+v", out)
+	}
+	var stored model.Playbook
+	for _, pb := range f.server.Store.Playbooks() {
+		if pb.ID == playbookID {
+			stored = pb
+		}
+	}
+	if stored.Title != "批量枚举端点" || stored.SourceRunID != f.run.ID ||
+		len(stored.FromFactIDs) != 1 || stored.FromFactIDs[0] != factID ||
+		stored.When != "目标允许出错且端点有序时" || stored.Outcome != model.PlaybookSuccess {
+		t.Fatalf("stored playbook = %+v", stored)
+	}
+	if n := len(f.server.Store.ListFacts(f.intent.ID, 0)); n != 1 {
+		t.Fatalf("playbook leaked into facts: %d", n)
+	}
+
+	again := f.declare(t, map[string]any{
+		"declaration_id": "pb-1", "kind": "playbook", "title": "批量枚举端点",
+		"summary": "目标允许出错且端点有序时", "doc": "for i in $(seq 1 20); do curl -s /$i; done",
+		"tags": []string{"technique:enum"}, "outcome": "success",
+		"from_fact_ids": []string{"decl-1"},
+	})
+	if again["changed"] != false || again["playbook_id"] != playbookID {
+		t.Fatalf("repeat changed the playbook: %+v", again)
+	}
+	if n := len(f.server.Store.Playbooks()); n != 1 {
+		t.Fatalf("repeat added a playbook: %d", n)
+	}
+}
+
+// An unknown source fact is refused while the writer is still in the loop: a
+// tactic with a fabricated premise would be recalled as if proven.
+func TestStructuredDeclarationRejectsPlaybookWithUnknownSource(t *testing.T) {
+	f := newDeclarationFixture(t)
+	rec := f.post(t, map[string]any{
+		"session_id": "sess-root", "turn_id": "turn-1", "call_id": "call-1",
+		"declaration_id": "pb-bad", "kind": "playbook", "title": "无来源打法",
+		"summary": "何时用", "doc": "步骤", "from_fact_ids": []string{"f_missing"},
+	})
+	if rec.Code != http.StatusUnprocessableEntity || !bytes.Contains(rec.Body.Bytes(), []byte("来源事实无法解析")) {
+		t.Fatalf("unknown source = %d %s", rec.Code, rec.Body.String())
+	}
+	if n := len(f.server.Store.Playbooks()); n != 0 {
+		t.Fatalf("rejected playbook was stored: %d", n)
+	}
+}
+
+// The two transports share one declaration identity: a row an old file run
+// already declared is continued (new assertion version, invocation added), not
+// duplicated. This is what "旧 DeclarationID 仍可更正" means after the switch.
+func TestStructuredDeclarationContinuesAFileDeclaration(t *testing.T) {
+	f := newDeclarationFixture(t)
+	line := `{"kind":"vuln","declaration_id":"legacy-1","title":"旧观察","summary":"旧摘要"}` + "\n"
+	if err := os.MkdirAll(filepath.Join(f.work, ".saker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.work, ".saker", "facts.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	decl, err := ledger.ReadDeclaredFrom(f.server.CaseRoot, f.work, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacyID string
+	for _, df := range decl.Facts {
+		res, err := ledger.ApplyDeclaration(f.server.Store, f.intent.ID, f.run.ID, df, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacyID = res.FactID
+	}
+	if legacyID == "" {
+		t.Fatal("legacy file declaration did not commit")
+	}
+
+	out := f.declare(t, map[string]any{"declaration_id": "legacy-1", "summary": "新摘要"})
+	if out["changed"] != true || out["fact_id"] != legacyID {
+		t.Fatalf("structured correction = %+v, legacy fact = %s", out, legacyID)
+	}
+	fact, ok := f.server.Store.FactByID(legacyID)
+	if !ok || fact.ClaimVersion != 2 || fact.Summary != "新摘要" ||
+		fact.Invocation == nil || fact.Invocation.CallID != "call-1" {
+		t.Fatalf("continued declaration = %+v", fact)
+	}
+	if n := len(f.server.Store.ListFacts(f.intent.ID, 0)); n != 1 {
+		t.Fatalf("cross-transport correction duplicated the fact: %d", n)
 	}
 }

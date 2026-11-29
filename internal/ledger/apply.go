@@ -19,6 +19,9 @@ import (
 // ApplyResult reports what one ApplyDeclaration committed.
 type ApplyResult struct {
 	FactID string
+	// PlaybookID is set instead of FactID for a playbook declaration: a tactic
+	// is project knowledge, not a finding, and never becomes a fact row (D70).
+	PlaybookID string
 	// Created is true for a declaration identity the ledger had not seen.
 	Created bool
 	// Changed is true when the committed row was created or a stored field

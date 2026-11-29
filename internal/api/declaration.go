@@ -37,7 +37,8 @@ type structuredDeclarationRequest struct {
 }
 
 type structuredDeclarationResponse struct {
-	FactID        string   `json:"fact_id"`
+	FactID        string   `json:"fact_id,omitempty"`
+	PlaybookID    string   `json:"playbook_id,omitempty"`
 	DeclarationID string   `json:"declaration_id,omitempty"`
 	Created       bool     `json:"created,omitempty"`
 	Changed       bool     `json:"changed"`
@@ -150,8 +151,15 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	// A changed fact is live the moment it commits: the same routing and wake a
+	// file declaration got from the periodic reader, so switching transport does
+	// not delay the related-intent notice or the commander's attention.
+	if res.FactID != "" && res.Changed {
+		s.routeAndDeliver()
+		s.wakeCommanderIfNeeded("fact")
+	}
 	writeJSON(w, http.StatusOK, structuredDeclarationResponse{
-		FactID: res.FactID, DeclarationID: strings.TrimSpace(req.DeclarationID),
+		FactID: res.FactID, PlaybookID: res.PlaybookID, DeclarationID: strings.TrimSpace(req.DeclarationID),
 		Created: res.Created, Changed: res.Changed, EvidenceIDs: evidenceIDs, Warnings: warnings,
 	})
 }

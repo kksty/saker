@@ -98,7 +98,7 @@ func TestBuildPromptSections(t *testing.T) {
 		runInputFile,
 		"不要把整份文件读进上下文",
 		"## 交接（必做）",
-		".saker/facts.jsonl",
+		`"$SAKER_BIN" declare`,
 		"跑完没结论也要写一条 `note`",
 		// The evidence example must be a path the model can copy: the old
 		// placeholder ("本目录真实文件") said nothing about where to put it, and
@@ -182,7 +182,7 @@ func TestBuildPromptSections(t *testing.T) {
 func TestHandoffAllowsProgressiveDeclarations(t *testing.T) {
 	var b strings.Builder
 	writeHandoff(&b)
-	for _, want := range []string{"运行中确认一条结论即可追加", "不必等本轮结束", "每行一个完整 JSON"} {
+	for _, want := range []string{"运行中确认一条结论即可立即声明", "不必等本轮结束", "声明体是一个完整 JSON 对象"} {
 		if !strings.Contains(b.String(), want) {
 			t.Fatalf("missing progressive contract: %s", want)
 		}
@@ -206,7 +206,7 @@ func TestBuildPromptEvidenceBaseIsUnified(t *testing.T) {
 		"图和接口里显示的是 cases 根相对（带 `in_xxx/` 前缀）",
 		"声明路径必须和文件实际位置一致",
 		"解析结果必须落在项目 cases 目录内的某个 case",
-		"`../../x` 会让整行 JSON 被跳过",
+		"`../../x` 会让整条声明被拒绝",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt missing the unified evidence rule %q\n---\n%s", want, p)
@@ -336,7 +336,8 @@ func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 		"## 纪律",
 		"## 交接（必做）",
 		"证据放 case 根目录",
-		"写进 `.saker/facts.jsonl`",
+		`"$SAKER_BIN" declare`,
+		"立即声明",
 		"项目打法库",
 		"是否记录和复用由你判断",
 	} {

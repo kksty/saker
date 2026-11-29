@@ -14,18 +14,13 @@ import (
 	"strings"
 
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 // ErrInvalidDeclaration marks a declaration rejected by field rules, so the
 // HTTP entry can answer 422 without matching error text. A store failure is not
 // this error and stays a 500.
 var ErrInvalidDeclaration = errors.New("结构化声明无效")
-
-// StructuredPlaybookRefusal is the reason a playbook line is not accepted on the
-// structured entry yet. Playbooks are project knowledge and still travel through
-// the handoff file; mixing the two transports before the switch would give the
-// same tactic two different settlement paths.
-const StructuredPlaybookRefusal = "结构化声明暂只接受事实/线索；打法仍走 .saker/facts.jsonl"
 
 // NormalizeStructured applies the file channel's field rules to one structured
 // declaration and resolves its evidence paths against the run's case directory.
@@ -42,7 +37,7 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	df.DeclarationID = strings.TrimSpace(df.DeclarationID)
 	df.ExecutionContextRef = strings.TrimSpace(df.ExecutionContextRef)
 	if df.Kind == "playbook" {
-		return warnings, fmt.Errorf("%w：%s", ErrInvalidDeclaration, StructuredPlaybookRefusal)
+		return normalizeStructuredPlaybook(df)
 	}
 	if df.Title == "" || !factKinds[df.Kind] {
 		return warnings, fmt.Errorf("%w：kind/title 无效（kind=%q）", ErrInvalidDeclaration, df.Kind)
@@ -94,6 +89,38 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	return warnings, nil
 }
 
+// normalizeStructuredPlaybook applies the playbook rules the file settlement
+// uses: a tactic's When is its summary (clipped), its Doc is the procedure, and
+// evidence/from-fact citations follow their own rules. A playbook carries no
+// evidence, so a declared one is ignored with a warning instead of being
+// silently preserved as if it proved something.
+func normalizeStructuredPlaybook(df *DeclaredFact) ([]string, error) {
+	var warnings []string
+	df.Summary = strings.TrimSpace(df.Summary)
+	df.Doc = strings.TrimSpace(df.Doc)
+	if df.Title == "" {
+		return warnings, fmt.Errorf("%w：playbook 需要 title", ErrInvalidDeclaration)
+	}
+	if len(df.EvidenceRaw) > 0 || len(df.Evidence) > 0 {
+		warnings = append(warnings, fmt.Sprintf(
+			"打法「%s」不登记证据，evidence 已忽略；要证明用途请更正该打法引用的来源事实", clipRunes(df.Title, 80)))
+	}
+	df.EvidenceRaw, df.Evidence, df.From, df.Refs = nil, nil, nil, nil
+	df.Outcome = strings.ToLower(strings.TrimSpace(df.Outcome))
+	if df.Outcome != model.PlaybookDeadEnd {
+		df.Outcome = model.PlaybookSuccess
+	}
+	if err := store.ValidatePattern(df.Pattern); err != nil {
+		return warnings, fmt.Errorf("%w：%v", ErrInvalidDeclaration, err)
+	}
+	identity := df.DeclarationID
+	if identity == "" {
+		identity = df.SourceRef
+	}
+	df.Location = fmt.Sprintf("structured#call=%s#decl=%s", clipRunes(callIdentity(df), 80), clipRunes(identity, 120))
+	return warnings, nil
+}
+
 // callIdentity is the invocation's call id when present; Location stays
 // readable even if a caller normalized without one (the API rejects that case).
 func callIdentity(df *DeclaredFact) string {
@@ -115,6 +142,10 @@ func (g *Ingestor) DeclareStructured(runID, intentID, caseRoot, workDir string, 
 	if err != nil {
 		return ApplyResult{}, warnings, nil, err
 	}
+	if df.Kind == "playbook" {
+		res, playbookWarnings, err := g.declareStructuredPlaybook(runID, intentID, df)
+		return res, append(warnings, playbookWarnings...), nil, err
+	}
 	evidenceIDs := make([]string, 0, len(df.Evidence))
 	for _, rel := range df.Evidence {
 		id, addErr := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, df.From[rel])
@@ -131,4 +162,35 @@ func (g *Ingestor) DeclareStructured(runID, intentID, caseRoot, workDir string, 
 	}
 	g.recordWarnings(runID, warnings)
 	return res, warnings, evidenceIDs, nil
+}
+
+// declareStructuredPlaybook commits one tactic through the same row builder the
+// file settlement uses. An unresolved source fact is a 422 instead of a silent
+// skip: the writer is still in the loop and can correct the citation now.
+func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df DeclaredFact) (ApplyResult, []string, error) {
+	resolved, warnings, valid := resolvePlaybookSources(g.Store, intentID, df.Title, df.FromFactIDs)
+	if !valid {
+		return ApplyResult{}, warnings, fmt.Errorf("%w：打法的来源事实无法解析，未落库", ErrInvalidDeclaration)
+	}
+	pb, written, err := g.Store.UpsertPlaybook(playbookFromDeclaration(runID, intentID, df, resolved))
+	if err != nil {
+		return ApplyResult{}, warnings, err
+	}
+	// UpsertPlaybook reports "written" for both a new row and an updated one.
+	// The entry's response reports "created" instead, so an identical repeat
+	// reads as changed:false; a create stamps CreatedAt and UpdatedAt together,
+	// an update only moves UpdatedAt.
+	created := written && pb.CreatedAt.Equal(pb.UpdatedAt)
+	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
+	if !pb.Confirmed(knownFacts) {
+		detail := pb.SourceProblem(knownFacts)
+		if detail != "" {
+			detail = "（" + detail + "）"
+		}
+		warnings = append(warnings, fmt.Sprintf(
+			"打法「%s」已落库，但来源未核验或无证据%s，召回/派发按候选显示；核实来源后自动恢复确认",
+			clipRunes(pb.Title, 80), detail))
+	}
+	g.recordWarnings(runID, warnings)
+	return ApplyResult{PlaybookID: pb.ID, Created: created, Changed: created}, warnings, nil
 }

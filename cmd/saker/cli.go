@@ -87,6 +87,7 @@ var cliVerbNames = map[string]bool{
 	"readiness": true,
 	"reviews":   true,
 	"wake":      true,
+	"declare":   true,
 }
 
 // maybeRunCLI runs a read verb when args[0] names one. It returns true after the
@@ -111,8 +112,14 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 // runCLIWithEnv injects the environment lookup so tests never touch the real
 // session variables (and can run in parallel).
 func runCLIWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	return runCLIWithIO(args, os.Stdin, stdout, stderr, getenv)
+}
+
+// runCLIWithIO is runCLIWithEnv with caller-owned stdin. Only `declare` reads
+// stdin (the declaration body); the read verbs never do.
+func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 || !cliVerbNames[args[0]] {
-		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/inbox/readiness/reviews/wake）")
+		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/inbox/readiness/reviews/wake/declare）")
 		return 2
 	}
 	switch args[0] {
@@ -132,6 +139,8 @@ func runCLIWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) 
 		return cliReviews(args[1:], stdout, stderr, getenv)
 	case "wake":
 		return cliWake(args[1:], stdout, stderr, getenv)
+	case "declare":
+		return cliDeclare(args[1:], stdin, stdout, stderr, getenv)
 	}
 	return 2
 }
@@ -218,6 +227,43 @@ func (c *cliConfig) resolve(getenv func(string) string) (cliConn, error) {
 	}
 	return cliConn{
 		base:   base,
+		token:  token,
+		client: &http.Client{Timeout: cliHTTPTimeout},
+	}, nil
+}
+
+// resolveAgent finds the participant API base and credential. A declaration is
+// a write on /agent/<project>/api, so it cannot reuse the project read base
+// (which resolve builds as /p/<project>/api).
+func (c *cliConfig) resolveAgent(getenv func(string) string) (cliConn, error) {
+	project := strings.TrimSpace(c.project)
+	if project == "" {
+		project = strings.TrimSpace(getenv("SAKER_PROJECT"))
+	}
+	base := strings.TrimSpace(c.base)
+	if base == "" {
+		base = strings.TrimSpace(getenv("SAKER_AGENT"))
+	}
+	if base == "" {
+		if api := strings.TrimSpace(getenv("SAKER_API")); api != "" {
+			if project == "" {
+				return cliConn{}, errors.New("缺少项目：设置 SAKER_PROJECT 或用 --project 指定")
+			}
+			base = strings.TrimRight(api, "/") + "/agent/" + project + "/api"
+		}
+	}
+	if base == "" {
+		return cliConn{}, errors.New("缺少参与者 API 基址：设置 SAKER_AGENT（或 SAKER_API + SAKER_PROJECT），或用 --base 指定")
+	}
+	token := cliParseToken(c.token)
+	if token == "" {
+		token = cliParseToken(getenv("SAKER_AUTH"))
+	}
+	if token == "" {
+		return cliConn{}, errors.New("缺少令牌：设置 SAKER_AUTH 或用 --token 指定")
+	}
+	return cliConn{
+		base:   strings.TrimRight(base, "/"),
 		token:  token,
 		client: &http.Client{Timeout: cliHTTPTimeout},
 	}, nil

@@ -1483,7 +1483,7 @@ func steerPrompt(in model.Intent, note, refFact string) string {
 	if refFact != "" {
 		b.WriteString("\n\n依据事实：" + refFact)
 	}
-	b.WriteString("\n\n运行中仍按原交接契约及时追加 `.saker/facts.jsonl`；上一轮已经记过的事实不要重复声明。")
+	b.WriteString("\n\n运行中仍按交接契约及时声明；上一轮已经记过的事实不要重复声明。")
 	return b.String()
 }
 
@@ -2095,6 +2095,11 @@ func (s *Server) retryResumePrompt(in model.Intent, prev model.Run, note string)
 // so a corrected summary is visible immediately instead of at settle. A
 // duplicate identical line writes nothing (no claim-version bump, no second
 // wake); the finish re-read dedupes on identity.
+//
+// Dispatch no longer starts this watcher: new runs declare through
+// POST /api/declarations, which commits with the same routing and wake. The
+// file channel remains the import path for declarations written before the
+// switch (and for a resumed old prompt), so the reader stays testable here.
 func (s *Server) watchFacts(ctx context.Context, intentID, workDir string, runIDs ...string) func() {
 	sourceRun := ""
 	if len(runIDs) > 0 {
@@ -2291,8 +2296,6 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		s.finish(runID, in.ID, model.RunFailed, "记录声明边界失败："+err.Error(), executor.Result{}, 0)
 		return
 	}
-	stopFacts := s.watchFacts(ctx, in.ID, workDir, runID)
-	defer stopFacts()
 
 	started := time.Now()
 	skillPaths, skillErr := skills.Resolve(
@@ -2651,10 +2654,9 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		log.Printf("run %s（%s）：%s", runID, in.ID, s.redactSecrets(strings.TrimSpace(res.Output)))
 	}
 
-	// The live watcher stops before the finish path settles the same rows: from
-	// here on OnFinish is the only writer, so its update-by-title cannot race
-	// with the watcher's add-by-title.
-	stopFacts()
+	// Declarations are already committed through the structured entry (or were
+	// written by an old prompt and are settled here). The settlement is still
+	// the only writer from this point on, so nothing can race with it.
 	settled := s.Ingest.Settle(runID, in.ID, s.CaseRoot, workDir, started)
 	declared := settled.Declared
 	// The finish ingest writes the authoritative fact set; route its changes

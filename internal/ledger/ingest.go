@@ -264,34 +264,14 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 	// what tells the run why this tactic will be recalled as a candidate.
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
 	for _, df := range books {
-		valid := true
-		resolved := make([]string, 0, len(df.FromFactIDs))
-		for _, id := range df.FromFactIDs {
-			if factID, ok := ResolveFactReference(g.Store, intentID, id); ok {
-				resolved = append(resolved, factID)
-			} else {
-				g.recordWarnings(runID, []string{fmt.Sprintf("跳过打法「%s」：来源 %s 不是账本事实 ID，且 declaration_id/source_ref 未能唯一解析；用 GET /api/facts?intent=%s 查询 f_ ID；本意图候选：%s",
-					clipRunes(df.Title, 80), clipRunes(id, 120), intentID, factReferenceCandidates(g.Store, intentID))})
-				valid = false
-			}
+		resolved, sourceWarnings, valid := resolvePlaybookSources(g.Store, intentID, df.Title, df.FromFactIDs)
+		for _, warning := range sourceWarnings {
+			g.recordWarnings(runID, []string{warning})
 		}
 		if !valid {
 			continue
 		}
-		pb, _, err := g.Store.UpsertPlaybook(model.Playbook{
-			SourceRunID:  runID,
-			FromFactIDs:  resolved,
-			Pattern:      df.Pattern,
-			RequiredTags: df.RequiredTags,
-			Title:        df.Title,
-			When:         clipRunes(df.Summary, 300),
-			Doc:          clipRunes(df.Doc, 4000),
-			Tags:         df.Tags,
-			Outcome:      df.Outcome,
-			Origin:       model.PlaybookFromExecutor,
-			Status:       model.PlaybookConfirmed,
-			IntentID:     intentID,
-		})
+		pb, _, err := g.Store.UpsertPlaybook(playbookFromDeclaration(runID, intentID, df, resolved))
 		warn("落打法 "+df.Title, err)
 		if err != nil {
 			pendingFor(df).Reasons = append(pendingFor(df).Reasons, "落打法失败："+err.Error())
@@ -463,6 +443,46 @@ func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from 
 		return "", fmt.Errorf("%w: %w", errEvidenceStorage, err)
 	}
 	return e.ID, nil
+}
+
+// resolvePlaybookSources maps a tactic's from_fact_ids to ledger facts. Aliases
+// are scoped to the declaring direction; every unresolved reference is reported
+// and the whole tactics row is skipped, because a tactic with a fabricated
+// premise is worse than no tactic. Both transports (file settlement and the
+// structured entry) use this one rule.
+func resolvePlaybookSources(st *store.Store, intentID, title string, ids []string) (resolved []string, warnings []string, valid bool) {
+	valid = true
+	resolved = make([]string, 0, len(ids))
+	for _, id := range ids {
+		if factID, ok := ResolveFactReference(st, intentID, id); ok {
+			resolved = append(resolved, factID)
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("跳过打法「%s」：来源 %s 不是账本事实 ID，且 declaration_id/source_ref 未能唯一解析；用 GET /api/facts?intent=%s 查询 f_ ID；本意图候选：%s",
+			clipRunes(title, 80), clipRunes(id, 120), intentID, factReferenceCandidates(st, intentID)))
+		valid = false
+	}
+	return resolved, warnings, valid
+}
+
+// playbookFromDeclaration builds the row both transports write. "Confirmed" is
+// the writer's declaration, not a verdict: the sources may still be unverified,
+// and the read side re-derives the label (model.Playbook.Confirmed).
+func playbookFromDeclaration(runID, intentID string, df DeclaredFact, resolved []string) model.Playbook {
+	return model.Playbook{
+		SourceRunID:  runID,
+		FromFactIDs:  resolved,
+		Pattern:      df.Pattern,
+		RequiredTags: df.RequiredTags,
+		Title:        df.Title,
+		When:         clipRunes(df.Summary, 300),
+		Doc:          clipRunes(df.Doc, 4000),
+		Tags:         df.Tags,
+		Outcome:      df.Outcome,
+		Origin:       model.PlaybookFromExecutor,
+		Status:       model.PlaybookConfirmed,
+		IntentID:     intentID,
+	}
 }
 
 // ResolveFactReference accepts an exact ledger identity first. Aliases are
