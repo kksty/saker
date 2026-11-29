@@ -1953,6 +1953,122 @@ export interface ProjectInfo {
    *  default changes); `true`/`false` pins it. The effective value alone cannot
    *  tell "follows the instance (currently closed)" from "overridden closed". */
   reviews_disabled_override?: boolean | null
+  /** B (stigmergy) application flag. Defaults to false; the console shows the
+   *  swarm ledger entry only when it is on. */
+  swarm?: boolean
+}
+
+/** One direction in the B-mode ledger list. Counts are summaries; the detail is
+ *  a second read so a page does not pretend to carry the whole graph. */
+export interface SwarmLedgerEntry {
+  id: string
+  title: string
+  status: string
+  run_id?: string
+  acceptance?: string
+  constraints?: string
+  created_by?: string
+  claimed_by?: string
+  attempts?: number
+  sources: number
+  premises: number
+  references: number
+  subscribed_intents: number
+  output_facts: number
+  evidence: number
+  verified_outputs: number
+  unverified_outputs: number
+  rejected_outputs: number
+  record_version: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface SwarmLedger {
+  enabled: boolean
+  reviews_disabled: boolean
+  intents: SwarmLedgerEntry[]
+  total: number
+  note?: string
+}
+
+export interface SwarmSource {
+  kind: 'fact' | 'evidence' | 'document'
+  id?: string
+  document?: string
+  roles: string[]
+  note?: string
+  title?: string
+  status?: string
+  review_label?: string
+  claim_version?: number
+  record_version?: number
+  evidence_ids?: string[]
+  evidence_status?: string
+  digest_recorded?: boolean
+  size?: number
+  revision?: number
+  excerpt?: string
+  missing?: boolean
+}
+
+export interface SwarmOutput {
+  id: string
+  title: string
+  kind: string
+  status: string
+  review_label: string
+  claim_version: number
+  record_version: number
+  evidence_ids?: string[]
+  created_at?: string
+}
+
+export interface SwarmEvidenceView {
+  id: string
+  name?: string
+  mime?: string
+  size?: number
+  source_intent_id?: string
+  source_fact_ids?: string[]
+  digest_recorded: boolean
+  missing?: boolean
+  status: string
+  label: string
+}
+
+export interface SwarmSubscription {
+  kind: 'intent' | 'entity'
+  id: string
+  title?: string
+  status?: string
+  missing?: boolean
+}
+
+/** A related-direction candidate. The reasons are recorded links, not a
+ *  duplicate verdict; the operator decides whether to merge or continue. */
+export interface SwarmRelatedIntent {
+  intent_id: string
+  title: string
+  eval?: string
+  status: string
+  run_id?: string
+  run_status?: string
+  held?: boolean
+  parked?: boolean
+  reopenable?: boolean
+  reasons: { kind: string; value: string; title?: string }[]
+}
+
+export type SwarmDetail = Omit<SwarmLedgerEntry, 'sources' | 'evidence'> & {
+  reviews_disabled: boolean
+  sources: SwarmSource[]
+  related_intents: SwarmRelatedIntent[]
+  related_note?: string
+  outputs: SwarmOutput[]
+  evidence: SwarmEvidenceView[]
+  subscriptions: SwarmSubscription[]
+  review_note?: string
 }
 
 /** Options accepted by project creation, applied before the first dispatch so the

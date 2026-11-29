@@ -1615,6 +1615,9 @@ type projectInfo struct {
 	// ReviewsDisabled is the effective switch: the project's own value when the
 	// operator set one, else the instance default.
 	ReviewsDisabled bool `json:"reviews_disabled"`
+	// Swarm is the B (stigmergy) application flag. It defaults to false; the
+	// console only shows the swarm ledger entry when it is on.
+	Swarm bool `json:"swarm"`
 	// ReviewsDisabledOverride is the project's own stored value, null when the
 	// project follows the instance default. Without it the console cannot tell
 	// "follows the instance (currently closed)" from "overridden closed" — both
@@ -1653,6 +1656,7 @@ func (h *hub) info(p *project.Project) projectInfo {
 	}
 	out.RoundTimeout = p.RoundTimeoutRaw()
 	out.PremisePolicy = p.PremisePolicyView()
+	out.Swarm = p.SwarmMode()
 	if v, ok := p.MaxRunsOverride(); ok {
 		out.MaxRuns = &v
 		out.MaxRunsEffective = v
@@ -2198,6 +2202,10 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		// value. A stored value is what the project page shows as "已覆盖"; the
 		// instance default stays visible in the runtime settings.
 		ReviewsDisabled json.RawMessage `json:"reviews_disabled"`
+		// Swarm turns the B (stigmergy) application layer on/off for this
+		// project. Absent leaves it alone; it is read live by the API and the
+		// routing pass, so no restart is needed.
+		Swarm *bool `json:"swarm"`
 		// Retired model selectors: parsed only so an old client gets a clear 400
 		// instead of having the field silently ignored by the external gateway.
 		WorkerProfile *string `json:"worker_profile"`
@@ -2350,6 +2358,15 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 				})
 				return
 			}
+		}
+	}
+	if req.Swarm != nil {
+		if err := p.SetSwarm(*req.Swarm); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error": "保存痕迹协作开关失败：" + err.Error(),
+				"code":  "swarm_persist_failed",
+			})
+			return
 		}
 	}
 	if k := h.kit(id); k != nil {

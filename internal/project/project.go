@@ -98,6 +98,12 @@ type Manifest struct {
 	// from a deliberate false, so a restart does not re-close a review the
 	// operator opened.
 	ReviewsDisabled *bool `json:"reviews_disabled,omitempty"`
+	// Swarm enables the B (stigmergy) application layer for this engagement.
+	// It is a per-project experiment and defaults to false: the A fact-intent
+	// mode is unchanged until an operator turns this on. The flag only opens the
+	// swarm API and routing; dispatch, approval and evidence rules are the same
+	// as everywhere else.
+	Swarm bool `json:"swarm,omitempty"`
 	// VerifyAuto is retired and kept only so an existing manifest still parses:
 	// it is read, ignored and never rewritten with a new meaning. Reviewing is
 	// fixed by PremisePolicy (verified_only): a direction's own conclusions are
@@ -293,6 +299,26 @@ func (p *Project) setReviewsDisabled(v *bool) error {
 	before := p.Manifest
 	p.ReviewsDisabled = v
 	return p.writeOrRestore(func() { p.ReviewsDisabled = before.ReviewsDisabled })
+}
+
+// SwarmMode reports whether the B (stigmergy) application layer is enabled for
+// this project. It is read on every routing/API decision, so flipping the
+// manifest takes effect without a restart.
+func (p *Project) SwarmMode() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.Swarm
+}
+
+// SetSwarm persists the operator's B-mode switch. It is a project flag, not a
+// runtime gate: existing runs keep their sessions, while the next routing pass
+// and the swarm API read the new value.
+func (p *Project) SetSwarm(enabled bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	before := p.Manifest
+	p.Swarm = enabled
+	return p.writeOrRestore(func() { p.Swarm = before.Swarm })
 }
 
 // PauseKindOf returns the persisted pause cause ("" for a legacy pause or a

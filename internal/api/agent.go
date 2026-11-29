@@ -217,6 +217,11 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	// executor may file, list, read and withdraw its own; the decision routes
 	// stay on the project face (proposal.go).
 	mux.HandleFunc("POST /api/declarations", s.declareStructured)
+	// B (stigmergy) application layer: an executor may register/claim/release
+	// directions and subscribe to ledger changes, and every participant reads
+	// the shared ledger projection. All handlers answer 404 unless the project
+	// flag is on.
+	s.registerSwarmRoutes(mux)
 	mux.HandleFunc("POST /api/proposals", s.createProposal)
 	mux.HandleFunc("GET /api/proposals", s.listProposals)
 	mux.HandleFunc("GET /api/proposals/{id}", s.getProposal)

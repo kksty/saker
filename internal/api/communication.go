@@ -179,7 +179,15 @@ func (s *Server) deliverPendingNotices() {
 // an earlier pass already committed; the unfiled change survives in the journal
 // and is retried by the next pass.
 func (s *Server) routeAndDeliver() {
-	if err := s.Store.RouteFactChanges(64); err != nil {
+	// The B project flag selects the outbox that also routes intent changes.
+	// A-mode projects keep the fact-only pass, so the A surface is unchanged.
+	var err error
+	if s.SwarmEnabled() {
+		err = s.Store.RouteSwarmChanges(64)
+	} else {
+		err = s.Store.RouteFactChanges(64)
+	}
+	if err != nil {
 		log.Printf("关联通知入队失败：%v", err)
 	}
 	s.deliverPendingNotices()

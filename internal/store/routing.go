@@ -170,34 +170,58 @@ type routeIndex struct {
 	factByID      map[string]model.Fact
 	factWaiters   map[string][]string
 	entityWaiters map[string][]entityWaiter
-	queued        map[string]int
+	// intentSubscribers maps a changed intent id to the live directions that
+	// explicitly subscribed to it, with the journal sequence at which each
+	// subscription was added. It is the swarm mode's explicit edge; the implicit
+	// edges (shared premise/reference/entity) are answered by
+	// factWaiters/entityWaiters in intentRecipients.
+	intentSubscribers map[string][]intentSubscriber
+	queued            map[string]int
+	queuedIntents     map[string]int
+}
+
+// intentFactRefs lists the recorded fact references that make a direction a
+// watcher of a fact. Sources are included for autonomously registered
+// directions: the registrant named them as the basis, so a later change to one
+// is relevant even when the direction did not also copy it into context refs.
+func intentFactRefs(in model.Intent) []string {
+	out := make([]string, 0, len(in.FromFactIDs)+len(in.ContextFactIDs)+len(in.PinnedFactIDs)+len(in.Sources))
+	out = append(out, in.FromFactIDs...)
+	out = append(out, in.ContextFactIDs...)
+	out = append(out, in.PinnedFactIDs...)
+	for _, source := range in.Sources {
+		if source.Kind == model.IntentSourceFact {
+			out = append(out, source.ID)
+		}
+	}
+	return out
 }
 
 // buildRouteIndexLocked projects the current ledger once. Relation sources are
 // explicit ledger fields only: required premises (FromFactIDs), recorded
 // references (ContextFactIDs), pins (PinnedFactIDs), declared interest entities,
-// entities recorded on referenced facts, and the parent chain. Never a fact
-// title, summary or prose.
+// entities recorded on referenced facts, explicit subscriptions to other
+// directions, and the parent chain. Never a fact title, summary or prose.
 func (s *Store) buildRouteIndexLocked(live []model.Intent) *routeIndex {
 	idx := &routeIndex{
-		factByID:      make(map[string]model.Fact, len(s.db.Facts)),
-		factWaiters:   map[string][]string{},
-		entityWaiters: map[string][]entityWaiter{},
-		queued:        map[string]int{},
+		factByID:          make(map[string]model.Fact, len(s.db.Facts)),
+		factWaiters:       map[string][]string{},
+		entityWaiters:     map[string][]entityWaiter{},
+		intentSubscribers: map[string][]intentSubscriber{},
+		queued:            map[string]int{},
+		queuedIntents:     map[string]int{},
 	}
 	for _, f := range s.db.Facts {
 		idx.factByID[f.ID] = f
 	}
 	for _, in := range live {
 		named := map[string]bool{}
-		for _, list := range [][]string{in.FromFactIDs, in.ContextFactIDs, in.PinnedFactIDs} {
-			for _, id := range list {
-				if id == "" || named[id] {
-					continue
-				}
-				named[id] = true
-				idx.factWaiters[id] = append(idx.factWaiters[id], in.ID)
+		for _, id := range intentFactRefs(in) {
+			if id == "" || named[id] {
+				continue
 			}
+			named[id] = true
+			idx.factWaiters[id] = append(idx.factWaiters[id], in.ID)
 		}
 		weights := map[string]int{}
 		for _, ref := range in.InterestEntityRefs {
@@ -221,13 +245,130 @@ func (s *Store) buildRouteIndexLocked(live []model.Intent) *routeIndex {
 		for _, ref := range entities {
 			idx.entityWaiters[ref] = append(idx.entityWaiters[ref], entityWaiter{IntentID: in.ID, Weight: weights[ref]})
 		}
+		seenSub := map[string]bool{}
+		for _, target := range in.SubscribedIntentIDs {
+			if target == "" || target == in.ID || seenSub[target] {
+				continue
+			}
+			seenSub[target] = true
+			idx.intentSubscribers[target] = append(idx.intentSubscribers[target], intentSubscriber{
+				IntentID: in.ID,
+				Since:    in.SubscriptionCursors[target],
+			})
+		}
 	}
 	for i, m := range s.db.Messages {
-		if m.Status == model.MessageQueued && m.NoticeFactID != "" {
+		if m.Status != model.MessageQueued {
+			continue
+		}
+		if m.NoticeFactID != "" {
 			idx.queued[m.ToParticipantID+noticeKeySep+m.NoticeFactID] = i
+		}
+		if m.Kind == model.NoticeKindIntent && m.NoticeIntentID != "" {
+			idx.queuedIntents[m.ToParticipantID+noticeKeySep+m.NoticeIntentID] = i
 		}
 	}
 	return idx
+}
+
+// intentSubscriber is one explicit edge plus the point it starts at. A
+// subscription added later must not replay the target's whole history.
+type intentSubscriber struct {
+	IntentID string
+	Since    uint64
+}
+
+// intentRecipients answers which live directions should learn that one
+// direction changed. Explicit subscriptions are one edge; the rest are the
+// ledger's own relations: a direction that cites a premise/reference/entity the
+// changed direction also names is working on the same material. The registrant's
+// own direction and the changed direction are excluded: echoing a step back to
+// the actor that just took it is noise, and the changed row is already its own
+// current state. seq is the change being routed; an explicit subscription only
+// covers changes after its own cursor.
+func (idx *routeIndex) intentRecipients(changed model.Intent, seq uint64) map[string]bool {
+	out := map[string]bool{}
+	mark := func(id string) {
+		if id != "" && id != changed.ID {
+			out[id] = true
+		}
+	}
+	for _, id := range intentFactRefs(changed) {
+		for _, waiter := range idx.factWaiters[id] {
+			mark(waiter)
+		}
+		if f, ok := idx.factByID[id]; ok && f.EntityRef != "" {
+			for _, waiter := range idx.entityWaiters[f.EntityRef] {
+				mark(waiter.IntentID)
+			}
+		}
+	}
+	for _, ref := range changed.InterestEntityRefs {
+		for _, waiter := range idx.entityWaiters[ref] {
+			mark(waiter.IntentID)
+		}
+	}
+	for _, subscriber := range idx.intentSubscribers[changed.ID] {
+		if seq > subscriber.Since {
+			mark(subscriber.IntentID)
+		}
+	}
+	if own := intentOfParticipant(changed.CreatedBy); own != "" {
+		delete(out, own)
+	}
+	if own := intentOfParticipant(changed.ClaimedBy); own != "" {
+		delete(out, own)
+	}
+	return out
+}
+
+// intentOfParticipant maps "pt_in_x" to "in_x". It is used only to keep a
+// direction from receiving a notice about a step it just registered itself.
+func intentOfParticipant(participant string) string {
+	id, _ := collab.IntentIDFromParticipant(participant)
+	return id
+}
+
+// intentChangeLabel names the four ledger operations the swarm outbox delivers.
+// It reads the change's own field list plus the row after the change; a
+// dispatch transition (claimed -> running) is deliberately not one of them: the
+// claim notice was already delivered when the executor reserved the direction.
+func intentChangeLabel(changed model.Intent, operation string, fields []string) (string, bool) {
+	if operation == "create" {
+		if changed.ClaimedBy != "" {
+			return "登记并认领", true
+		}
+		return "登记", true
+	}
+	if operation != "update" {
+		return "", false
+	}
+	claimedField, statusField := false, false
+	for _, field := range fields {
+		switch field {
+		case "claimed_by":
+			claimedField = true
+		case "status":
+			statusField = true
+		}
+	}
+	switch {
+	case claimedField && changed.Status == model.StatusClaimed && changed.ClaimedBy != "":
+		return "认领", true
+	case claimedField && changed.Status == model.StatusPending && changed.ClaimedBy == "":
+		return "释放", true
+	case statusField && settledStatus(changed.Status):
+		return "收口", true
+	}
+	return "", false
+}
+
+func settledStatus(status string) bool {
+	switch status {
+	case model.StatusDone, model.StatusFailed, model.StatusReviewFailed, model.StatusParked:
+		return true
+	}
+	return false
 }
 
 // relevantFact answers whether one recorded fact change concerns one direction.
@@ -258,6 +399,12 @@ func factNoticeText(factID string, version uint64, operation string) string {
 		factID, version, operation)
 }
 
+func intentNoticeText(intentID string, version uint64, operation string) string {
+	return fmt.Sprintf(
+		"账本关系变化：意图 %s 的记录版本 v%d（%s）。这是机械通知，不是意图正文，也不代表授权或已读；请按意图 ID 读取当前来源、认领、产出与复核状态。",
+		intentID, version, operation)
+}
+
 // plannedNoticeRef locates one planned notice: either an existing message row
 // being patched in place, or a row the pass will append.
 type plannedNoticeRef struct {
@@ -272,6 +419,7 @@ type routeNoticePlan struct {
 	db       *DB
 	existing map[int]model.Message
 	byFact   map[string]plannedNoticeRef
+	byIntent map[string]plannedNoticeRef
 	newRows  []model.Message
 }
 
@@ -345,6 +493,59 @@ func planNoticeLocked(s *Store, st *routeRecipient, idx *routeIndex, plan *route
 	plan.byFact[key] = plannedNoticeRef{existing: -1, newIndex: len(plan.newRows) - 1}
 	// Track the admission budget incrementally so a pass that queues many notices
 	// for one recipient stops exactly at the declared bound.
+	st.stats.Pending++
+	st.stats.Bytes += len(text)
+	return true
+}
+
+// planIntentNoticeLocked is planNoticeLocked for one changed direction. The
+// coalescing key is the recipient plus the changed intent id, so repeated claim/
+// release/close operations on one direction collapse into one queued pointer
+// whose version is the latest.
+func planIntentNoticeLocked(s *Store, st *routeRecipient, idx *routeIndex, plan *routeNoticePlan, changed model.Intent, version uint64, operation string) bool {
+	to := collab.ParticipantID(st.in.ID)
+	key := to + noticeKeySep + changed.ID
+	text := intentNoticeText(changed.ID, version, operation)
+	if ref, ok := plan.byIntent[key]; ok {
+		m := plan.row(ref)
+		m.Text, m.NoticeVersion, m.ToGeneration = text, version, st.in.Attempts
+		m.UpdatedAt = time.Now()
+		m.Coalesced++
+		plan.setRow(ref, m)
+		return true
+	}
+	if at, ok := idx.queuedIntents[to+noticeKeySep+changed.ID]; ok {
+		// A queued notice for the same direction: update its pointer in place.
+		// Delivered rows are never rewritten, because the recipient may already
+		// have read the version the row named.
+		m := plan.row(plannedNoticeRef{existing: at, newIndex: -1})
+		m.Text, m.NoticeVersion, m.ToGeneration = text, version, st.in.Attempts
+		m.UpdatedAt = time.Now()
+		m.Coalesced++
+		plan.existing[at] = m
+		plan.byIntent[key] = plannedNoticeRef{existing: at, newIndex: -1}
+		return true
+	}
+	if st.stats.Pending >= MaxQueuedMessages || st.stats.Bytes+len(text) > MaxQueuedBytes {
+		return false
+	}
+	now := time.Now()
+	m := model.Message{
+		ID:                s.uniqueIDLocked("m"),
+		FromParticipantID: model.NoticeSenderID,
+		ToParticipantID:   to,
+		ToGeneration:      st.in.Attempts,
+		Kind:              model.NoticeKindIntent,
+		Text:              text,
+		Durable:           true,
+		NoticeIntentID:    changed.ID,
+		NoticeVersion:     version,
+		Status:            model.MessageQueued,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	plan.newRows = append(plan.newRows, m)
+	plan.byIntent[key] = plannedNoticeRef{existing: -1, newIndex: len(plan.newRows) - 1}
 	st.stats.Pending++
 	st.stats.Bytes += len(text)
 	return true
@@ -475,7 +676,8 @@ func (s *Store) purgeRouteNoticesLocked(recipients map[string]bool) bool {
 	kept := make([]model.Message, 0, len(s.db.Messages))
 	purged := false
 	for _, m := range s.db.Messages {
-		if recipients[m.ToParticipantID] && m.Status == model.MessageQueued && m.NoticeFactID != "" {
+		if recipients[m.ToParticipantID] && m.Status == model.MessageQueued &&
+			(m.NoticeFactID != "" || (m.Kind == model.NoticeKindIntent && m.NoticeIntentID != "")) {
 			purged = true
 			continue
 		}
@@ -502,7 +704,9 @@ func (s *Store) flushRouteState(routeChanged, messageChanged bool) error {
 	return nil
 }
 
-// RouteFactChanges is the durable outbox for recorded fact changes.
+// RouteFactChanges is the durable outbox for recorded fact changes. It keeps
+// the A-mode behaviour: intent changes are consumed (they advance the cursor)
+// but never produce a notice.
 //
 // The caller must hold no store lock: fact paths commit first and then call this
 // (the store write methods call it after unlocking), and the watch loop calls it
@@ -516,6 +720,18 @@ func (s *Store) flushRouteState(routeChanged, messageChanged bool) error {
 // transaction, so a restart can never see a notice without its cursor or a cursor
 // without its notice.
 func (s *Store) RouteFactChanges(perRecipient int) error {
+	return s.routeChanges(false, perRecipient)
+}
+
+// RouteSwarmChanges is the B-mode outbox: the same pass, plus recorded intent
+// registration, claim, release and close. It is a separate entry point instead of
+// a flag on RouteFactChanges because the A path must stay byte-for-byte the same
+// when the project has not opted into swarm mode.
+func (s *Store) RouteSwarmChanges(perRecipient int) error {
+	return s.routeChanges(true, perRecipient)
+}
+
+func (s *Store) routeChanges(swarm bool, perRecipient int) error {
 	if perRecipient <= 0 || perRecipient > routeBatchCeiling {
 		perRecipient = routeBatchDefault
 	}
@@ -565,43 +781,83 @@ func (s *Store) RouteFactChanges(perRecipient int) error {
 		return s.flushRouteState(changed, s.purgeRouteNoticesLocked(purge))
 	}
 	idx := s.buildRouteIndexLocked(live)
-	plan := &routeNoticePlan{db: &s.db, existing: map[int]model.Message{}, byFact: map[string]plannedNoticeRef{}}
+	plan := &routeNoticePlan{
+		db:       &s.db,
+		existing: map[int]model.Message{},
+		byFact:   map[string]plannedNoticeRef{},
+		byIntent: map[string]plannedNoticeRef{},
+	}
 	start := sort.Search(len(history), func(i int) bool { return history[i].Seq > minCursor })
 	for _, c := range history[start:] {
+		// Parse one change once, outside the per-recipient loop: the payload is
+		// the same for every recipient, and the old inner unmarshal made a large
+		// roster pay for the same JSON once per direction.
+		var fact *model.Fact
+		var changedIntent *model.Intent
+		intentLabel := ""
+		intentRecipients := map[string]bool(nil)
+		switch {
+		case c.Kind == "fact":
+			if c.Operation != "delete" {
+				var f model.Fact
+				if err := json.Unmarshal(c.Value, &f); err != nil {
+					s.db.Routes = routesBefore
+					return fmt.Errorf("路由事实变化 %s：%w", c.ID, err)
+				}
+				fact = &f
+			}
+		case swarm && c.Kind == "intent":
+			if c.Operation != "delete" {
+				var in model.Intent
+				if err := json.Unmarshal(c.Value, &in); err != nil {
+					s.db.Routes = routesBefore
+					return fmt.Errorf("路由意图变化 %s：%w", c.ID, err)
+				}
+				if label, ok := intentChangeLabel(in, c.Operation, c.Fields); ok {
+					changedIntent = &in
+					intentLabel = label
+					intentRecipients = idx.intentRecipients(in, c.Seq)
+				}
+			}
+		}
 		for _, st := range states {
 			if st.exhausted || st.deferred || c.Seq <= st.cursor {
 				continue
 			}
-			if c.Kind != "fact" {
+			switch {
+			case c.Kind == "fact":
+				if fact == nil {
+					// A tombstone change carries no row to describe. No fact-delete
+					// path exists today; consume it rather than stall the cursor.
+					st.advance(c.Seq, perRecipient)
+					continue
+				}
+				if !idx.relevantFact(*fact, st.in.ID) {
+					st.advance(c.Seq, perRecipient)
+					continue
+				}
+				if !planNoticeLocked(s, st, idx, plan, *fact, c.Version, c.Operation) {
+					// Capacity: the change stays in the journal, checkpoint does not
+					// move, and the observation is recorded as Deferred for the UI.
+					st.deferred = true
+					continue
+				}
+				st.advance(c.Seq, perRecipient)
+			case swarm && c.Kind == "intent":
+				if changedIntent == nil || !intentRecipients[st.in.ID] {
+					st.advance(c.Seq, perRecipient)
+					continue
+				}
+				if !planIntentNoticeLocked(s, st, idx, plan, *changedIntent, c.Version, intentLabel) {
+					st.deferred = true
+					continue
+				}
+				st.advance(c.Seq, perRecipient)
+			default:
 				// Not this recipient's correspondence: consume it so the cursor
 				// tracks the journal instead of stalling before unrelated rows.
 				st.advance(c.Seq, perRecipient)
-				continue
 			}
-			if c.Operation == "delete" {
-				// No fact-delete path exists today (facts are corrected, never
-				// removed). A tombstone change carries no row to describe, so it
-				// is consumed; if deletion is ever added it must record a value
-				// the router can name, not leave the outbox stalled here.
-				st.advance(c.Seq, perRecipient)
-				continue
-			}
-			var f model.Fact
-			if err := json.Unmarshal(c.Value, &f); err != nil {
-				s.db.Routes = routesBefore
-				return fmt.Errorf("路由事实变化 %s：%w", c.ID, err)
-			}
-			if !idx.relevantFact(f, st.in.ID) {
-				st.advance(c.Seq, perRecipient)
-				continue
-			}
-			if !planNoticeLocked(s, st, idx, plan, f, c.Version, c.Operation) {
-				// Capacity: the change stays in the journal, checkpoint does not
-				// move, and the observation is recorded as Deferred for the UI.
-				st.deferred = true
-				continue
-			}
-			st.advance(c.Seq, perRecipient)
 		}
 		// Every recipient is either done with the journal, done with its batch
 		// for this pass, or capacity-blocked: no later entry can be consumed.

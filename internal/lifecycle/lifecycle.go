@@ -585,7 +585,12 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 	if blocked := s.o.BlockedPremises(in); len(blocked) > 0 {
 		return model.Proposal{}, "", fmt.Errorf("意图 %s 的前提事实不成立：%s", id, strings.Join(blocked, "；"))
 	}
-	if in.Status == model.StatusRunning || in.Status == model.StatusClaimed {
+	// A swarm claim (participant id) is a reservation awaiting arbitration; the
+	// store accepts it as the start state. A claimed row without a participant
+	// claimant is still "already running" and must not be started twice.
+	claimedIntentID, claimedByParticipant := collab.IntentIDFromParticipant(in.ClaimedBy)
+	preclaimed := in.Status == model.StatusClaimed && claimedByParticipant && claimedIntentID != ""
+	if in.Status == model.StatusRunning || (in.Status == model.StatusClaimed && !preclaimed) {
 		return model.Proposal{}, "", fmt.Errorf("intent %s 已在运行", id)
 	}
 	run, nodeID, err := s.o.PlanRun(in, continuedFrom)
@@ -971,6 +976,13 @@ func (s *Service) ReapIdle(idleTimeout time.Duration) {
 func (s *Service) ReapClaims() {
 	for _, in := range s.o.Store.ListIntents() {
 		if in.Status != model.StatusClaimed {
+			continue
+		}
+		// A swarm claim is a participant reservation, not a dispatcher that
+		// vanished: it has no live run yet, and resetting it here would erase the
+		// claimant before the commander can arbitrate. Only a claimed row without
+		// a participant claimant is the orphan this reaper owns.
+		if _, participant := collab.IntentIDFromParticipant(in.ClaimedBy); participant {
 			continue
 		}
 		if in.RunID != "" {

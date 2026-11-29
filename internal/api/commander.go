@@ -161,7 +161,7 @@ func (s *Server) consumeRestarted() bool {
 // reach: both ask executor.CanResume for the same commander workdir, so the
 // prompt never says "continue" while the session is actually new.
 func (s *Server) CommanderRoundContext() decider.RoundContext {
-	rc := decider.RoundContext{Restarted: s.consumeRestarted()}
+	rc := decider.RoundContext{Restarted: s.consumeRestarted(), Swarm: s.SwarmEnabled()}
 	// The note rides the project mux with a per-round token; the gate serves
 	// /api/state only to the commander identity (see noteStateAPI).
 	if api := s.noteStateAPI(); api != "" && s.Collab != nil && strings.TrimSpace(s.CaseRoot) != "" {

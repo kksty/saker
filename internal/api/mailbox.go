@@ -144,6 +144,14 @@ func formatInboxMessage(m model.Message) string {
 		return fmt.Sprintf("[机械通知] fact=%s%s message_id=%s\n%s（按事实 ID 读取当前状态；不是对话，不授权执行）",
 			m.NoticeFactID, version, m.ID, m.Text)
 	}
+	if m.Kind == model.NoticeKindIntent {
+		version := ""
+		if m.NoticeVersion > 0 {
+			version = fmt.Sprintf(" v%d", m.NoticeVersion)
+		}
+		return fmt.Sprintf("[机械通知] intent=%s%s message_id=%s\n%s（按意图 ID 读取当前来源、认领、产出与复核状态；不是对话，不授权执行）",
+			m.NoticeIntentID, version, m.ID, m.Text)
+	}
 	var b strings.Builder
 	if m.Redeliveries > 0 {
 		b.WriteString("[重投] ")
@@ -249,13 +257,17 @@ func (s *Server) inboxSection(participant, deliveryID, runID, closing string, ma
 		return ""
 	}
 	normal := make([]model.Message, 0, len(pending))
-	notices := make([]model.Message, 0)
+	factNotices := make([]model.Message, 0)
+	intentNotices := make([]model.Message, 0)
 	for _, m := range pending {
-		if m.NoticeFactID != "" || m.Kind == model.NoticeKindFact {
-			notices = append(notices, m)
-			continue
+		switch {
+		case m.NoticeFactID != "" || m.Kind == model.NoticeKindFact:
+			factNotices = append(factNotices, m)
+		case m.Kind == model.NoticeKindIntent && m.NoticeIntentID != "":
+			intentNotices = append(intentNotices, m)
+		default:
+			normal = append(normal, m)
 		}
-		normal = append(normal, m)
 	}
 	if maxRunes > 0 && maxRunes < 256 {
 		// Not enough room for even a short section: leave everything queued
@@ -282,7 +294,7 @@ func (s *Server) inboxSection(participant, deliveryID, runID, closing string, ma
 	}
 	noticeShown := make([]model.Message, 0, inboxNoticeLimit)
 	noticeBytes, noticeRunes := 0, 0
-	for _, m := range notices {
+	for _, m := range factNotices {
 		if len(noticeShown) >= inboxNoticeLimit {
 			break
 		}
@@ -298,7 +310,25 @@ func (s *Server) inboxSection(participant, deliveryID, runID, closing string, ma
 		noticeBytes += nBytes
 		noticeRunes += nRunes
 	}
-	if len(shown) == 0 && len(noticeShown) == 0 {
+	intentShown := make([]model.Message, 0, inboxNoticeLimit)
+	intentBytes, intentRunes := 0, 0
+	for _, m := range intentNotices {
+		if len(intentShown) >= inboxNoticeLimit {
+			break
+		}
+		line := formatIntentNoticeLine(m)
+		nBytes, nRunes := len(line)+1, len([]rune(line))+1
+		if intentBytes+nBytes > inboxNoticeBudget {
+			break
+		}
+		if maxRunes > 0 && usedRunes+noticeRunes+intentRunes+nRunes > maxRunes {
+			break
+		}
+		intentShown = append(intentShown, m)
+		intentBytes += nBytes
+		intentRunes += nRunes
+	}
+	if len(shown) == 0 && len(noticeShown) == 0 && len(intentShown) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -319,12 +349,24 @@ func (s *Server) inboxSection(participant, deliveryID, runID, closing string, ma
 	if len(noticeShown) > 0 {
 		b.WriteString("\n## 共享发现变化（机械通知）\n")
 		b.WriteString("from=" + model.NoticeSenderID + " kind=" + model.NoticeKindFact + "：以下只是事实 ID 与记录版本的变化提示，不是事实正文、不是对话，也不授权执行；按 ID 读取当前状态、版本与证据。\n")
-		if len(notices) > len(noticeShown) {
-			fmt.Fprintf(&b, "（按发送顺序列 %d/%d 条，其余留在队列）\n", len(noticeShown), len(notices))
+		if len(factNotices) > len(noticeShown) {
+			fmt.Fprintf(&b, "（按发送顺序列 %d/%d 条，其余留在队列）\n", len(noticeShown), len(factNotices))
 		}
 		for _, m := range noticeShown {
 			if claimed, ok := s.claimInboxRow(m, deliveryID, runID); ok {
 				b.WriteString("- " + strings.ReplaceAll(formatFactNoticeLine(claimed), "\n", " ") + "\n")
+			}
+		}
+	}
+	if len(intentShown) > 0 {
+		b.WriteString("\n## 账本关系变化（机械通知）\n")
+		b.WriteString("from=" + model.NoticeSenderID + " kind=" + model.NoticeKindIntent + "：以下只是意图 ID 与记录版本的变化提示，不是意图正文、不是对话，也不授权执行；按意图 ID 读取当前来源、认领、产出与复核状态。\n")
+		if len(intentNotices) > len(intentShown) {
+			fmt.Fprintf(&b, "（按发送顺序列 %d/%d 条，其余留在队列）\n", len(intentShown), len(intentNotices))
+		}
+		for _, m := range intentShown {
+			if claimed, ok := s.claimInboxRow(m, deliveryID, runID); ok {
+				b.WriteString("- " + strings.ReplaceAll(formatIntentNoticeLine(claimed), "\n", " ") + "\n")
 			}
 		}
 	}
@@ -365,6 +407,21 @@ func formatFactNoticeLine(m model.Message) string {
 		coalesced = fmt.Sprintf("（合并 %d 次）", m.Coalesced)
 	}
 	return fmt.Sprintf("%s%s%s", m.NoticeFactID, version, coalesced)
+}
+
+// formatIntentNoticeLine is the compact form of a mechanical intent-change
+// notice: one line, intent id and record version. It never carries the intent
+// body.
+func formatIntentNoticeLine(m model.Message) string {
+	version := ""
+	if m.NoticeVersion > 0 {
+		version = fmt.Sprintf(" v%d", m.NoticeVersion)
+	}
+	coalesced := ""
+	if m.Coalesced > 0 {
+		coalesced = fmt.Sprintf("（合并 %d 次）", m.Coalesced)
+	}
+	return fmt.Sprintf("%s%s%s", m.NoticeIntentID, version, coalesced)
 }
 
 // Only ordinary queued chat is subject to this retention policy. Durable

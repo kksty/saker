@@ -252,6 +252,15 @@ func detachIntent(in model.Intent) model.Intent {
 	in.ContextFactIDs = append([]string(nil), in.ContextFactIDs...)
 	in.PinnedFactIDs = append([]string(nil), in.PinnedFactIDs...)
 	in.InterestEntityRefs = append([]string(nil), in.InterestEntityRefs...)
+	in.SubscribedIntentIDs = append([]string(nil), in.SubscribedIntentIDs...)
+	if in.SubscriptionCursors != nil {
+		cursors := make(map[string]uint64, len(in.SubscriptionCursors))
+		for id, seq := range in.SubscriptionCursors {
+			cursors[id] = seq
+		}
+		in.SubscriptionCursors = cursors
+	}
+	in.Sources = append([]model.IntentSource(nil), in.Sources...)
 	in.FromFactIDs = append([]string(nil), in.FromFactIDs...)
 	in.ParkedPremiseFactIDs = append([]string(nil), in.ParkedPremiseFactIDs...)
 	if in.ParkedPremiseClaims != nil {

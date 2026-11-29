@@ -43,8 +43,27 @@ func (s *Server) collaborationSection(self model.Intent) string {
 	b.WriteString("- 现场交接：可直接使用意图/插话提供的账号登录；扫码、验证码或人工确认时，可随人工请求关联自己的可见浏览器 session，宿主自动跟随本轮；人工完成后继续。多站点按 URL 选择页面，同站点多账号使用独立浏览器上下文。原生结果可按需查询。\n")
 	b.WriteString("- 契约与身份：harness skill `collaborate`（`cyber://skills/collaborate/SKILL.md`），")
 	b.WriteString("本轮身份在 `.saker/identity.json`。\n")
+	if s.SwarmEnabled() {
+		b.WriteString(swarmExecutorSection)
+	}
 	return b.String()
 }
+
+// swarmExecutorSection is the B-mode half of the collaboration brief. It is
+// only appended when the project flag is on, and it states the contract that is
+// not visible from the ordinary collaboration section: registration is a trace,
+// not an execution permission, and every source must name a record that exists.
+const swarmExecutorSection = `
+## 痕迹协作（B 模式）
+本项目开启了痕迹协作：意图是计划与痕迹，不是执行许可；工具动作仍按项目文档与审批边界执行。
+- 你可以自主登记下一步意图（不是必须）。登记要带来源、验收标准、适用约束和认领者：
+  curl -sS -X POST "$SAKER_AGENT/swarm/intents" -H "$SAKER_AUTH" -H 'Content-Type: application/json' -d '{"title":"…","description":"…","eval":"怎样算完成","constraints":"这一步沿用哪些项目约束","sources":[{"kind":"fact","id":"f_x"}],"context_fact_ids":["f_x"],"subscribe_intent_ids":["in_x"],"claim":true}'
+- 来源 kind 只能是：fact（已有事实或线索）、evidence（已有原件）、document（scope / goal / constraints）。ID 必须真实存在；编造的来源会被拒绝。未核验来源只作线索，不因为被引用就变成结论。
+- 登记与认领可以合并（claim=true）；也可以对已有意图 「POST $SAKER_AGENT/swarm/intents/in_x/claim」 认领，「POST …/release」 释放。登记/认领都不是执行授权，派发仍由指挥官或操作员决定。
+- 订阅：「POST $SAKER_AGENT/swarm/intents/<你自己当前的意图>/subscribe」，正文 {"intent_ids":[],"fact_ids":[],"entity_refs":[]}。账本变化只以 ID 与记录版本通知，不送正文。
+- 按意图查看来源、相关意图、认领、产出与证据：「GET $SAKER_AGENT/swarm/intents/in_x」；列表：「GET $SAKER_AGENT/swarm/intents」。
+- 是否登记、认领或订阅由你判断；把当前意图做完并落成事实同样是合格结果。
+`
 
 // peerFacts is what a peer has actually registered, newest first. Withdrawn and
 // rejected rows are skipped rather than counted: a retracted assertion is not

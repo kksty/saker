@@ -662,6 +662,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Continue is the operator/commander's "same worker session, next turn":
 	// it is not on the agent mux because a worker does not continue itself.
 	mux.HandleFunc("POST /api/intents/{id}/continue", s.continueIntent)
+	// B (stigmergy) application layer: the commander may read the shared ledger;
+	// registration/claim/release/subscribe are participant routes on the agent
+	// face. The handlers answer 404 when the project flag is off.
+	s.registerSwarmReadRoutes(mux)
 	mux.HandleFunc("GET /api/facts", s.listFacts)
 	mux.HandleFunc("GET /api/changes", s.changes)
 	mux.HandleFunc("GET /api/context", s.workingContext)
@@ -3282,6 +3286,14 @@ func (s *Server) ReviewsPaused() bool { return s.reviewsPaused.Load() }
 // — no verdict will arrive, so unverified text stays readable and premise
 // admission relaxes.
 func (s *Server) ReviewsDisabled() bool { return s.verifyDisabled.Load() }
+
+// SwarmEnabled reports the project's B (stigmergy) application flag. It is read
+// live from the manifest, so the operator can turn it on or off without a
+// restart; the flag opens the swarm API and intent noticing, never a different
+// dispatch or approval rule. A bare test server without a project is A mode.
+func (s *Server) SwarmEnabled() bool {
+	return s.Project != nil && s.Project.SwarmMode()
+}
 
 // SetReviewsDisabled flips the runtime review switch. Opening it is the
 // operator's decision, so the caller re-arms the pending work (verifierEnable);

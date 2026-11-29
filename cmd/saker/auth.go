@@ -558,7 +558,7 @@ func agentRouteHidden(path string) bool {
 	case "retrieval":
 		return rest != "retrieval/status" && rest != "retrieval/index"
 	case "board", "intents", "facts", "evidence", "goals", "playbooks",
-		"runs", "messages", "participants", "kb", "access", "artifacts", "operator-requests", "actions", "proposals":
+		"runs", "messages", "participants", "kb", "access", "artifacts", "operator-requests", "actions", "proposals", "swarm":
 		// state is absent by default: it is the commander's private memory, and
 		// the gate serves it only to the commander identity (wrap → isStatePath).
 		// An executor sees the same 404 it would for a missing route.

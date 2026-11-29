@@ -28,6 +28,7 @@ import {
   Globe,
   LayoutDashboard,
   MessagesSquare,
+  Network,
   Paperclip,
   Pause,
   Play,
@@ -97,6 +98,7 @@ const PANEL_LOADERS = {
   reports: () => import('@/views/Reports').then((m) => ({ default: m.Reports })),
   commander: () => import('@/views/CommanderView').then((m) => ({ default: m.CommanderView })),
   runtime: () => import('@/views/ExecutionEnv').then((m) => ({ default: m.ExecutionEnv })),
+  swarm: () => import('@/views/SwarmLedger').then((m) => ({ default: m.SwarmLedger })),
 }
 
 type PanelID = keyof typeof PANEL_LOADERS
@@ -121,6 +123,7 @@ const Playbooks = lazy(PANEL_LOADERS.playbooks)
 const Reports = lazy(PANEL_LOADERS.reports)
 const CommanderView = lazy(PANEL_LOADERS.commander)
 const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
+const SwarmLedger = lazy(PANEL_LOADERS.swarm)
 
 // ---------------------------------------------------------------------------
 // Navigation model (docs/34 §1.1). 12 rail items in 3 groups; five of them are
@@ -139,6 +142,7 @@ const NAV = [
   { id: 'playbooks', label: '战场知识', icon: BookMarked },
   { id: 'reports', label: '报告', icon: FileText },
   { id: 'commander', label: '决策', icon: BrainCircuit },
+  { id: 'swarm', label: '蜂群账本', icon: Network },
   { id: 'runtime', label: '执行环境', icon: Server },
 ] as const
 
@@ -147,7 +151,7 @@ type ViewID = (typeof NAV)[number]['id']
 const NAV_GROUPS: { label: string; items: readonly ViewID[] }[] = [
   { label: '项目现场', items: ['overview', 'graph', 'state', 'docs', 'messages', 'runs', 'access'] },
   { label: '发现与证据', items: ['evidence', 'vulns', 'playbooks', 'reports'] },
-  { label: '指挥与运行', items: ['commander', 'runtime'] },
+  { label: '指挥与运行', items: ['commander', 'swarm', 'runtime'] },
 ]
 
 const GROUP_IDS = ['runs', 'runtime', 'commander', 'evidence', 'state'] as const
@@ -193,6 +197,7 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   reports: { view: 'reports' },
   commander: { view: 'commander' },
   decisions: { view: 'commander', tab: 'decisions' },
+  swarm: { view: 'swarm' },
   memory: { view: 'commander', tab: 'memory' },
   runtime: { view: 'runtime' },
   nodes: { view: 'runtime', tab: 'nodes' },
@@ -717,6 +722,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       <Access inbox={inbox} />
     ) : view === 'commander' ? (
       <CommanderView tab={tab as CommanderTab} onTab={selectTab} board={board} />
+    ) : view === 'swarm' ? (
+      <SwarmLedger />
     ) : view === 'playbooks' ? (
       <Playbooks />
     ) : view === 'reports' ? (
@@ -931,6 +938,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
               <div className="saker-eyebrow mb-2 px-3">{group.label}</div>
               <div className="space-y-0.5">
                 {group.items.map((id) => {
+                  if (id === 'swarm' && !project?.swarm) return null
                   const item = NAV.find((entry) => entry.id === id)!
                   return (
                     <SideNav

@@ -588,3 +588,22 @@ func TestRecoverSettlesOrphanRunsAndConsumesTheRestartFlagOnce(t *testing.T) {
 // A settled middle layer does not make the chain safe to restart: the grandchild
 // is still work in flight two levels down, and its result lands on the middle
 // layer the failed top is waiting for.
+
+// A swarm claim is a plan, not a dispatcher that vanished: the periodic claim
+// reaper must leave it for the commander to arbitrate. An orphan claimed row
+// without a participant claimant is still the reaper's to recover.
+func TestReapClaimsKeepsSwarmParticipantClaim(t *testing.T) {
+	h := newHarness(t)
+	in, err := h.store.CreateIntent(model.Intent{Title: "自主认领", Description: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := h.store.ClaimIntentForWork(in.ID, "pt_"+in.ID); err != nil || !ok {
+		t.Fatalf("claim: ok=%v err=%v", ok, err)
+	}
+	h.svc.ReapClaims()
+	got, _ := h.store.GetIntent(in.ID)
+	if got.Status != model.StatusClaimed || got.ClaimedBy != "pt_"+in.ID {
+		t.Fatalf("reaper reset a swarm claim: %+v", got)
+	}
+}

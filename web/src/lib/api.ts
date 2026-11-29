@@ -92,6 +92,8 @@ import type {
   VerifyPendingResult,
   VulnEntry,
   WorkersResponse,
+  SwarmDetail,
+  SwarmLedger,
 } from './types'
 
 export interface ReadPage { next_cursor?: string; has_more: boolean; total: number; snapshot_version: {epoch: string; seq: number} }
@@ -492,6 +494,8 @@ export const api = {
       round_timeout?: string
       /** `null` clears the override so the project follows the instance default. */
       reviews_disabled?: boolean | null
+      /** B (stigmergy) application flag; read live by the API and routing. */
+      swarm?: boolean
     },
   ) => put<ProjectInfo>(`/api/projects/${encodeURIComponent(id)}`, body),
   deleteProject: (id: string) =>
@@ -552,6 +556,13 @@ export const api = {
   // ---- project namespace ----
 
   board: () => get<BoardResponse>(`${pbase()}/api/board`),
+
+  // B (stigmergy) ledger. The server answers 404 with code swarm_disabled when
+  // the project has not opted in; the view keeps that as a state, not a crash.
+  swarmLedger: (status = '', limit = 100) =>
+    get<SwarmLedger>(`${pbase()}/api/swarm/intents${queryString({ status, limit })}`),
+  swarmIntent: (id: string) =>
+    get<SwarmDetail>(`${pbase()}/api/swarm/intents/${encodeURIComponent(id)}`),
 
   // The task-scoped hot/warm/cold projection. It is an index, not a second
   // ledger: cold rows stay readable through layer="cold" and the premise

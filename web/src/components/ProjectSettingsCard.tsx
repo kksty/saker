@@ -28,6 +28,9 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   const [reviewBusy, setReviewBusy] = useState(false)
   const [reviewError, setReviewError] = useState('')
   const [reviewNote, setReviewNote] = useState('')
+  const [swarmBusy, setSwarmBusy] = useState(false)
+  const [swarmError, setSwarmError] = useState('')
+  const [swarmNote, setSwarmNote] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
   const maxRunsRef = useRef<HTMLInputElement>(null)
   const dirty = Object.keys(draft).some(key => draft[key as keyof typeof draft] !== baseline.current[key as keyof typeof draft])
@@ -97,6 +100,23 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
     } catch (e) {
       setReviewError(`${on ? '开启' : '关闭'}复核失败：${e instanceof Error ? e.message : String(e)}`)
     } finally { setReviewBusy(false) }
+  }
+
+  /** B (stigmergy) is a project experiment: it opens the autonomous
+   *  registration/claim API and intent noticing. It is not a dispatch or
+   *  approval switch, and it is off by default. */
+  async function setSwarm(on: boolean) {
+    if (swarmBusy) return
+    setSwarmBusy(true); setSwarmError(''); setSwarmNote('')
+    try {
+      await api.updateProject(project.id, { swarm: on })
+      setSwarmNote(on
+        ? '痕迹协作已开启：执行者可自主登记/认领意图，相关账本变化会以机械通知投递。'
+        : '痕迹协作已关闭：项目回到 A 模式，蜂群意图接口对新请求返回未启用。')
+      onSaved()
+    } catch (e) {
+      setSwarmError(`${on ? '开启' : '关闭'}痕迹协作失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally { setSwarmBusy(false) }
   }
 
   /** Drop the override so the project follows the instance default again. The
@@ -184,6 +204,33 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
           <div className="space-y-1.5 border-t border-hairline px-3 py-2">
             {reviewNote && <div role="status" className="text-[11px] leading-relaxed text-ink-2">{reviewNote}</div>}
             {reviewError && <Callout tone="destructive">{reviewError}</Callout>}
+          </div>
+        )}
+      </div>
+      <div className="rounded-lg border border-hairline bg-surface-2/40">
+        <div className="flex items-start gap-3 px-3 py-2.5">
+          <Switch
+            id={`swarm-${project.id}`}
+            checked={project.swarm ?? false}
+            disabled={busy || swarmBusy}
+            onCheckedChange={(next) => void setSwarm(next)}
+          />
+          <label
+            htmlFor={`swarm-${project.id}`}
+            className="min-w-0 flex-1 cursor-pointer text-[12px] leading-relaxed text-ink-2"
+          >
+            <span className="block font-medium text-ink">
+              痕迹协作（B，实验）· {project.swarm ? '开启' : '关闭'}
+            </span>
+            <span className="block">
+              开启后执行者可以自主登记带来源和验收标准的意图、并发认领，并按订阅收到带版本引用的账本变化通知；默认关闭。登记与认领不是执行授权，派发仍走正常准入。
+            </span>
+          </label>
+        </div>
+        {(swarmNote || swarmError) && (
+          <div className="space-y-1.5 border-t border-hairline px-3 py-2">
+            {swarmNote && <div role="status" className="text-[11px] leading-relaxed text-ink-2">{swarmNote}</div>}
+            {swarmError && <Callout tone="destructive">{swarmError}</Callout>}
           </div>
         )}
       </div>

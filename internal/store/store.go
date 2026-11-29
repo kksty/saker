@@ -234,6 +234,33 @@ func (s *Store) createIntentLocked(in model.Intent) (model.Intent, error) {
 	now := time.Now()
 	in.ID = s.uniqueIDLocked("in")
 	in.Status = model.StatusPending
+	// A direction registered and claimed in one transaction starts as claimed.
+	// This is the swarm mode's "registration and claim may merge"; the ordinary
+	// commander/operator create path never sets ClaimedBy, so A keeps creating
+	// pending rows. Execution still needs a separate dispatch decision.
+	if in.ClaimedBy != "" {
+		in.Status = model.StatusClaimed
+		in.Attempts = 1
+	}
+	// Explicit subscriptions start at the journal head: registering a direction
+	// that watches another step is not a request to replay that step's history.
+	if len(in.SubscribedIntentIDs) > 0 {
+		head := uint64(0)
+		if s.db.Memory != nil {
+			head = s.db.Memory.Seq
+		}
+		if in.SubscriptionCursors == nil {
+			in.SubscriptionCursors = map[string]uint64{}
+		}
+		for _, target := range in.SubscribedIntentIDs {
+			if target == "" {
+				continue
+			}
+			if _, ok := in.SubscriptionCursors[target]; !ok {
+				in.SubscriptionCursors[target] = head
+			}
+		}
+	}
 	in.CreatedAt, in.UpdatedAt = now, now
 	in = detachIntent(in)
 	s.db.Intents = append(s.db.Intents, in)

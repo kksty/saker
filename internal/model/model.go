@@ -197,6 +197,28 @@ type IntentNote struct {
 	RefFact string    `json:"ref_fact,omitempty"`
 }
 
+// IntentSource kinds. A direction registered under the swarm mode must name
+// where it came from: an existing fact or clue (kind=fact), a preserved original
+// (kind=evidence), or one of the project documents (kind=document). The three
+// are references, not a second copy of the record: the detail page resolves
+// them against the current ledger and shows the current review/evidence state.
+const (
+	IntentSourceFact     = "fact"
+	IntentSourceEvidence = "evidence"
+	IntentSourceDocument = "document"
+)
+
+// IntentSource is one recorded basis of a direction. Note is the registrant's
+// short account of why this record supports the step; it is provenance, never
+// part of an assertion and never a substitute for the referenced record.
+type IntentSource struct {
+	Kind string `json:"kind"`
+	// ID names a fact or evidence row; Document is one of scope|goal|constraints.
+	ID       string `json:"id,omitempty"`
+	Document string `json:"document,omitempty"`
+	Note     string `json:"note,omitempty"`
+}
+
 // Intent is one direction of offensive work.
 type Intent struct {
 	// ContextFactIDs are explicit references the direction reads: recorded
@@ -232,6 +254,28 @@ type Intent struct {
 	// commander, not an automatic block (the dispatch gate still checks the
 	// records that exist now).
 	FromFactClaims map[string]uint64 `json:"from_fact_claims,omitempty"`
+	// Sources is the recorded basis of an autonomously registered direction:
+	// existing facts/clues, preserved evidence, or a project document. It is
+	// provenance for the ledger view, not a premise list (FromFactIDs carries
+	// the necessary premises) and not a second copy of the record.
+	Sources []IntentSource `json:"sources,omitempty"`
+	// Constraints records the registrant's reading of the applicable project
+	// constraints for this step. It is prose from the ledger author, shown next
+	// to the direction; the authoritative text stays in the project documents
+	// and is never replaced by this field.
+	Constraints string `json:"constraints,omitempty"`
+	// SubscribedIntentIDs are explicit subscriptions: when one of these
+	// directions is registered, claimed, released or closed, this direction is a
+	// recipient of the mechanical intent change. Existing ledger relations
+	// (shared premises, references or entities) are delivered without this list;
+	// the explicit list adds a relation the commander cannot infer from facts.
+	SubscribedIntentIDs []string `json:"subscribed_intent_ids,omitempty"`
+	// SubscriptionCursors records the ledger sequence at which each explicit
+	// subscription was added. A subscription is not a request to replay the
+	// target's history: only changes after this seq are delivered through the
+	// explicit edge. Keyed by target intent id. Older rows without a cursor fall
+	// back to the direction's checkpoint, which is the pre-existing behaviour.
+	SubscriptionCursors map[string]uint64 `json:"subscription_cursors,omitempty"`
 	// Skills are extra harness skills for this intent: a name under
 	// <data>/skills/ or an absolute SKILL.md path (docs/06, D23).
 	Skills []string `json:"skills,omitempty"`

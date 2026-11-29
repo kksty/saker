@@ -15,6 +15,12 @@ const NoticeSenderID = "ledger"
 // pointer (fact id, record version, change operation), never the fact text.
 const NoticeKindFact = "fact_notice"
 
+// NoticeKindIntent marks a "a related direction changed" notice. The body is a
+// pointer (intent id, record version, operation), never the intent text. It is
+// the swarm mode's second entity kind: registration, claim, release and close
+// are ledger changes a subscribed direction may act on.
+const NoticeKindIntent = "intent_notice"
+
 // RouteCheckpoint is transport bookkeeping, independent of graph content and
 // model read receipts. Cursor only advances after queue admission or an explicit
 // determination that this recorded change is unrelated to the recipient.

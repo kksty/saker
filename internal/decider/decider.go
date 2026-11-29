@@ -260,6 +260,10 @@ type RoundContext struct {
 	// runtime toggle): no verdict can arrive, so the commander may read
 	// unverified fact text and dispatch downstream on it.
 	ReviewsOff bool
+	// Swarm is the project's B (stigmergy) flag: executors may register and
+	// claim directions themselves, and the commander arbitrates. It changes what
+	// the prompt says about claimed rows, never the dispatch/approval rules.
+	Swarm bool
 	// StatePath is where state.md lives. The runner fills it (the hub does not
 	// know the file); it is only used in the pointer branch, and an empty path
 	// drops that line instead of inventing one.
@@ -436,6 +440,15 @@ func commanderIdentityFor(reviewsOff bool) string {
 	return s
 }
 
+// swarmCommanderSection is the B-mode paragraph. It states the one thing the
+// commander cannot infer from the ordinary board: a claimed row may be an
+// executor's own registration awaiting arbitration, not work already running.
+// It adds no dispatch rule and no duplicate-detection heuristic.
+const swarmCommanderSection = `## 痕迹协作（B 模式）
+执行者可以自主登记下一步意图，登记必须带来源、验收标准、适用约束和认领者；登记与认领合并时该意图显示 claimed。claimed 表示执行者愿意做、等你仲裁，不是正在运行，也不是已获执行授权。
+你可以派发、合并、改写或停止这些意图；派发仍走正常准入。共享事实、线索和意图的变化会以只带 ID 与记录版本的机械通知到达相关方向，通知不是正文，也不改变你的判断。
+`
+
 // CommanderRoundPrompt is one wake's input to the commander session. The
 // session keeps its own long context, so this carries only the new situation:
 // the scope, its own notes, the fresh board, and the one thing the model
@@ -453,6 +466,9 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	// material.
 	if strings.TrimSpace(docs) != "" {
 		sb.WriteString(docs + "\n")
+	}
+	if rc.Swarm {
+		sb.WriteString(swarmCommanderSection)
 	}
 	sb.WriteString("## 本轮\n")
 	// Current time rides the new user turn, after the stable system prompt and

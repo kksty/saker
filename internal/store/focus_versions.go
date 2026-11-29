@@ -13,11 +13,18 @@ import "fmt"
 // version (or pass a fake zero off as "version 0"), and the fact id would no
 // longer identify the exact record the page was cut from.
 //
-// The version is taken from the last fact change at or before v.Seq. A delete
-// removes the id; a move changes only ordering, not content, so it never bumps
-// the record version. Baseline entries count: they are the first recorded
+// The version is taken from the last change of that kind at or before v.Seq. A
+// delete removes the id; a move changes only ordering, not content, so it never
+// bumps the record version. Baseline entries count: they are the first recorded
 // version of a row that predates the journal.
 func (s *Store) FactVersionsAt(v ReadVersion) (map[string]uint64, error) {
+	return s.RecordVersionsAt(v, "fact")
+}
+
+// RecordVersionsAt is FactVersionsAt for one record kind. The swarm ledger reads
+// intent versions with it: a notice names the intent's record version, and the
+// detail must answer with the same number the notice carried.
+func (s *Store) RecordVersionsAt(v ReadVersion, kind string) (map[string]uint64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	epoch := s.readEpoch
@@ -38,7 +45,7 @@ func (s *Store) FactVersionsAt(v ReadVersion) (map[string]uint64, error) {
 		if c.Seq > v.Seq {
 			break
 		}
-		if c.Kind != "fact" || c.Operation == "move" {
+		if c.Kind != kind || c.Operation == "move" {
 			continue
 		}
 		if c.Operation == "delete" {

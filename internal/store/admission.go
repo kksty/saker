@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -98,7 +99,14 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	if !handoffOwnerMatches(in, owner) {
 		return model.Intent{}, model.Run{}, ErrHandoffConflict
 	}
-	if in.Status != model.StatusPending && in.Status != model.StatusFailed && in.Status != model.StatusReviewFailed {
+	// A direction claimed by an executor (swarm mode) is a reservation, not a
+	// run: the commander/operator dispatch takes it over here. The claimant must
+	// be a participant id, which only the swarm claim path writes; ordinary
+	// pending/failed/review-failed rows keep the existing admission. The claim's
+	// generation is reused instead of incremented twice.
+	claimedIntentID, claimedByParticipant := collab.IntentIDFromParticipant(in.ClaimedBy)
+	preclaimed := in.Status == model.StatusClaimed && claimedByParticipant && claimedIntentID != ""
+	if in.Status != model.StatusPending && in.Status != model.StatusFailed && in.Status != model.StatusReviewFailed && !preclaimed {
 		return model.Intent{}, model.Run{}, fmt.Errorf("intent %s 无法认领（状态为 %s）", id, in.Status)
 	}
 	if previous := run.AutoRedispatchedFrom; previous != "" {
@@ -147,7 +155,9 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	in.Status, in.ClaimedBy, in.Node = model.StatusRunning, node, node
 	in.Hold, in.Aborted, in.HandoffOperation = false, false, ""
 	in.HeldBy, in.HoldReason = "", ""
-	in.Attempts++
+	if !preclaimed {
+		in.Attempts++
+	}
 	in.UpdatedAt = now
 	run.ID, run.IntentID, run.Status = s.uniqueIDLocked("r"), id, model.RunRunning
 	run.StartedAt, run.Generation = now, in.Attempts
