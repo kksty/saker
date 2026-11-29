@@ -216,6 +216,21 @@ func senderOriginNote(from string) string {
 	return ""
 }
 
+// startupInbox is the single explicit-start entry for a registered run. It
+// claims queued rows (single winner), renders the inbox section, and records
+// the injection against the run journal; the commander round and an executor
+// dispatch differ only in the participant, the optional prefix and the closing
+// sentence. Keeping the claim and the audit here is what makes the two call
+// sites one flow instead of two concatenations that can drift.
+func (s *Server) startupInbox(participant, runID, prefix, closing string) string {
+	section := s.inboxSection(participant, "prompt:"+runID, runID, closing, 0)
+	if section == "" {
+		return ""
+	}
+	s.NoteInjected(runID, "message", "", len(section), "inbox")
+	return prefix + section
+}
+
 // inboxSection is the queued-inbox prefix for one run, for the commander and for
 // an executor alike. deliveryID says which path carried the text (IOA, or this
 // run's prompt), so the sender's "queued" state ends at exactly one place and a

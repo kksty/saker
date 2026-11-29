@@ -2453,13 +2453,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	// nobody opens. The section marks what it shows as accepted, so a message is
 	// injected exactly once (D86). Its own caps (row count, byte budget) bound
 	// it; Saker does not shrink it against a window it cannot predict.
-	if section := s.inboxSection(collab.ParticipantID(in.ID), "prompt:"+runID, runID, "", 0); section != "" {
-		prompt += section
-		// The prompt is not part of the ledger, so the injection itself is:
-		// the run log can answer "this turn received N bytes of peer messages"
-		// even after the session is gone (docs/17 §3.3).
-		s.NoteInjected(runID, "message", "", len(section), "inbox")
-	}
+	prompt += s.startupInbox(collab.ParticipantID(in.ID), runID, "", "")
 	// Every dispatch archives the mission text it was actually given, a first
 	// dispatch and a continuation alike: after the fact, that file is the only
 	// way to answer "what did this run believe it was asked". A continuation's

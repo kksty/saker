@@ -137,6 +137,23 @@ func TestHarnessExplicitStartCarriesQueuedMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A reply with a fact reference rides the same prompt: the addressing and
+	// citation metadata must survive the startup injection, not only the body.
+	fact, err := p.Store.AddFact(model.Fact{IntentID: in.ID, Kind: "note", Title: "被引用的事实"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const replyMarker = "SECOND-QUEUED-REPLY"
+	reply, _, err := p.Store.AddMessage(model.Message{
+		FromParticipantID: "operator",
+		ToParticipantID:   collab.ParticipantID(in.ID),
+		Text:              replyMarker,
+		InReplyTo:         msg.ID,
+		FactRefs:          []string{fact.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	runID, err := s.StartRun(in.ID)
 	if err != nil {
 		t.Fatalf("start run: %v", err)
@@ -155,25 +172,30 @@ func TestHarnessExplicitStartCarriesQueuedMessage(t *testing.T) {
 	if !strings.Contains(seen, "message_id="+msg.ID) {
 		t.Fatalf("prompt carried the text without the message identity")
 	}
+	if !strings.Contains(seen, replyMarker) || !strings.Contains(seen, "in_reply_to="+msg.ID) || !strings.Contains(seen, "facts="+fact.ID) {
+		t.Fatalf("reply/fact metadata was lost from the startup prompt")
+	}
 
-	delivered, ok := p.Store.MessageByID(msg.ID)
-	if !ok {
-		t.Fatal("message row missing")
-	}
-	if delivered.Status != model.MessageAccepted && delivered.Status != model.MessageConfirmed {
-		t.Fatalf("message status = %s", delivered.Status)
-	}
-	if delivered.DeliveryPath != "prompt" || delivered.DeliveredRunID != runID {
-		t.Fatalf("consumption record = path %q run %q, want prompt/%s", delivered.DeliveryPath, delivered.DeliveredRunID, runID)
-	}
-	var rounds int
-	for _, d := range delivered.Deliveries {
-		if d.RunID == runID {
-			rounds++
+	for _, want := range []model.Message{msg, reply} {
+		delivered, ok := p.Store.MessageByID(want.ID)
+		if !ok {
+			t.Fatalf("message %s missing", want.ID)
 		}
-	}
-	if rounds != 1 {
-		t.Fatalf("delivery rounds for the run = %d, want 1: %+v", rounds, delivered.Deliveries)
+		if delivered.Status != model.MessageAccepted && delivered.Status != model.MessageConfirmed {
+			t.Fatalf("message %s status = %s", want.ID, delivered.Status)
+		}
+		if delivered.DeliveryPath != "prompt" || delivered.DeliveredRunID != runID {
+			t.Fatalf("consumption record %s = path %q run %q, want prompt/%s", want.ID, delivered.DeliveryPath, delivered.DeliveredRunID, runID)
+		}
+		var rounds int
+		for _, d := range delivered.Deliveries {
+			if d.RunID == runID {
+				rounds++
+			}
+		}
+		if rounds != 1 {
+			t.Fatalf("delivery rounds for %s = %d, want 1: %+v", want.ID, rounds, delivered.Deliveries)
+		}
 	}
 }
 
