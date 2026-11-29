@@ -22,6 +22,15 @@ import (
 // uint32, where a negative int becomes four billion turns.
 const MaxTurnsCap = 500
 
+// UsageSource names where a run's usage came from. A turn terminal is the
+// harness's own final summary; observed calls are the per-call events a turn
+// emitted before it ended (or before it was canceled). Empty means a caller
+// that did not report a source, which is what old rows look like.
+const (
+	UsageFromTurnFinal     = "turn_final"
+	UsageFromObservedCalls = "observed_calls"
+)
+
 // JournalSchemaVersion is the version of one journal line. The writer stamps it
 // on every line (internal/api runJournal.append) and the reader refuses a line
 // whose version is missing or unknown instead of inferring the shape from which
@@ -97,6 +106,10 @@ type Event struct {
 	// it. The projection keys a turn by (id, generation), so a late terminal
 	// from the previous generation cannot overwrite the current one.
 	TurnGeneration int `json:"turn_generation,omitempty"`
+	// EvalModelHash is the harness's fnv64 hash of the evaluator model from the
+	// turn's usage detail. The evaluator's tokens are already in the same turn
+	// total; this field never adds tokens, it only names the route.
+	EvalModelHash uint64 `json:"eval_model_hash,omitempty"`
 	// ObservationCursor is the Hub delivery cursor of an event the durable
 	// projection backfilled after the parent turn settled. It is empty on
 	// events the turn itself observed: those were already folded into the run
@@ -401,6 +414,17 @@ type Result struct {
 	UsageRequests     int
 	UsageMissing      int
 	UsageKnown        bool
+	// UsageSource is where the totals came from: the turn's final summary, its
+	// observed per-call subtotal, or empty when the caller did not say (an old
+	// row). It is provenance, not an extra measurement.
+	UsageSource string
+	// EvalModelHash is the evaluator route hash reported in the turn's usage
+	// detail; EvalRounds / EvalMaxRounds are the last round the evaluator
+	// judged. The evaluator's tokens are inside this run's turn total, never a
+	// separate bucket.
+	EvalModelHash uint64
+	EvalRounds    int
+	EvalMaxRounds int
 	// ChildUsage is the subtotal of the subagent sessions attributed to this
 	// run. It is already included in Tokens/InputTokens/... above; it exists so
 	// the console and tests can show the split without a second ledger row.

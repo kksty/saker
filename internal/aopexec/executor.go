@@ -672,6 +672,9 @@ func absorb(res *executor.Result, ev executor.Event) {
 		absorbJudgeUsage(res, judge, ev)
 		return
 	}
+	if ev.EvalModelHash != 0 {
+		res.EvalModelHash = ev.EvalModelHash
+	}
 	if ev.ContextWindow > 0 {
 		res.ContextWindow = ev.ContextWindow
 	}
@@ -692,6 +695,9 @@ func absorb(res *executor.Result, ev executor.Event) {
 			res.InputTokens, res.OutputTokens = ev.InputTokens, ev.OutputTokens
 			res.CachedInputTokens, res.CacheWriteTokens = ev.CachedInputTokens, ev.CacheWriteTokens
 		}
+		if ev.UsageRequests > 0 || ev.Tokens > 0 || ev.InputTokens > 0 || ev.OutputTokens > 0 || ev.CachedInputTokens > 0 || ev.CacheWriteTokens > 0 {
+			res.UsageSource = executor.UsageFromTurnFinal
+		}
 		if ev.UsageRequests > 0 {
 			// turn_ended is authoritative when it carries the request counters.
 			res.UsageRequests, res.UsageMissing = ev.UsageRequests, ev.UsageMissing
@@ -708,7 +714,11 @@ func absorb(res *executor.Result, ev executor.Event) {
 	case executor.KindUsage:
 		// Usage events arrive per model call; turn_ended carries the
 		// authoritative turn total and overwrites these. Until then, keep the
-		// running breakdown and count the calls we actually saw.
+		// running breakdown and count the calls we actually saw. The source only
+		// records how the number was obtained, never a second amount.
+		if usageReported(ev) && res.UsageSource == "" {
+			res.UsageSource = executor.UsageFromObservedCalls
+		}
 		res.Tokens += ev.Tokens
 		res.InputTokens += ev.InputTokens
 		res.OutputTokens += ev.OutputTokens
@@ -723,6 +733,12 @@ func absorb(res *executor.Result, ev executor.Event) {
 			res.StopReason = "error"
 		}
 	case executor.KindStatus:
+		if ev.EvalRound > res.EvalRounds {
+			res.EvalRounds = ev.EvalRound
+		}
+		if ev.EvalMaxRounds > res.EvalMaxRounds {
+			res.EvalMaxRounds = ev.EvalMaxRounds
+		}
 		if ev.State != "" {
 			res.LastState = ev.State
 			if executor.IsCompactionState(ev.State) {
@@ -929,6 +945,10 @@ func fillUsage(out *executor.Event, u *pb.TokenUsage) {
 	out.CacheWriteTokens = int(u.GetDetail()["cache_write"])
 	out.UsageRequests = int(u.GetDetail()["requests"])
 	out.UsageMissing = int(u.GetDetail()["usage_missing"])
+	// The harness merges the evaluator's tokens into this same turn total and
+	// records which model answered it. The hash is attribution only; the
+	// numbers above are already complete and must not be added to again.
+	out.EvalModelHash = u.GetDetail()["eval_model_hash"]
 }
 
 // rawJSON records the event as protojson with proto field names — the same

@@ -1234,6 +1234,19 @@ type Run struct {
 	// it has no price or cost field, and a row that carries the retired keys in
 	// JSON keeps them out of the model as unknown fields.
 	Usage Usage `json:"usage,omitempty"`
+	// UsageSource says whether Usage is the harness's final turn summary
+	// (turn_final) or the per-call subtotal observed before the turn ended
+	// (observed_calls). Empty is a row from before the distinction existed, not
+	// a claim that the total is final.
+	UsageSource string `json:"usage_source,omitempty"`
+	// EvalModelHash / EvalRounds / EvalMaxRounds attribute the harness goal
+	// evaluator that ran inside this turn. Its tokens are already included in
+	// Usage/ChildUsage exactly once; these fields name the route and round, not
+	// an additional amount. 0/empty means the turn was not evaluated or the
+	// harness did not report it.
+	EvalModelHash uint64 `json:"eval_model_hash,omitempty"`
+	EvalRounds    int    `json:"eval_rounds,omitempty"`
+	EvalMaxRounds int    `json:"eval_max_rounds,omitempty"`
 	// HandoffFrom / HandoffVersion record that this run started as a replacement
 	// session after a handoff, and which snapshot it consumed.
 	HandoffFrom    string `json:"handoff_from,omitempty"`

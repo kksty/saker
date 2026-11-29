@@ -687,6 +687,10 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 		// purpose runs (executor.UsageOf). Unknown stays unknown (Known=false),
 		// not a fabricated zero.
 		r.Usage = executor.UsageOf(res)
+		r.UsageSource = res.UsageSource
+		r.EvalModelHash = res.EvalModelHash
+		r.EvalRounds = res.EvalRounds
+		r.EvalMaxRounds = res.EvalMaxRounds
 		if len(res.Children) > 0 {
 			// The subagent subtotal is part of Tokens/Usage above; keeping it
 			// separately lets the durable projection add late child usage without
