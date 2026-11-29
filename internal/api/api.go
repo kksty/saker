@@ -93,6 +93,12 @@ type Server struct {
 	// IdleTimeout cancels a run that has emitted no event for this long and
 	// holds its intent (the commander can retry). 0 disables the sweep.
 	IdleTimeout time.Duration
+	// ResidentIdle keeps a B executor's harness session alive between runs and
+	// closes it after this much idle time. 0 disables resident sessions: every
+	// dispatch then starts from a fresh session, as A mode always has. Residency
+	// preserves context, not authority: a run still starts only through the
+	// existing dispatch/retry paths.
+	ResidentIdle time.Duration
 	// ModelStallLimit is how many consecutive "empty assistant reply, then
 	// llm_request again, no tool call / turn end" cycles cancel a run with
 	// model_stall. A weak model can keep the event stream alive while making no
@@ -1149,7 +1155,55 @@ func (s *Server) startRunAfterInterruption(id, autoRedispatchedFrom string) (str
 			return newRun, err
 		}
 	}
+	// Resident executor (B): a settled previous run left its harness session
+	// open for this direction. Reuse it so a later dispatch keeps the
+	// conversation instead of rebuilding it. This is still an ordinary run
+	// start: residency preserves context, not the authority to execute, and a
+	// host that lost the session falls back through the executor's ResumeGone
+	// path. A-mode projects keep the fresh-session behavior.
+	if s.residentExecutors() {
+		if in, ok := s.Store.GetIntent(id); ok && in.RunID != "" {
+			if previous, found := s.Store.GetRun(in.RunID); found && previous.Status != model.RunRunning {
+				work := filepath.Join(s.CaseRoot, in.ID)
+				if nodeID, nodeErr := s.resolveNode(in.Node); nodeErr == nil {
+					s.ensureSessionFile(previous, work)
+					if executor.CanResume(s.Exec, nodeID, work) {
+						runID, err := start(s.residentContinuePrompt(in, previous), previous.ID, true)
+						if err == nil {
+							_, _ = s.Store.UpdateRun(runID, func(r *model.Run) {
+								r.Infos = append(r.Infos, "驻留会话：续用上一轮 harness 会话（跨消息保留上下文，任务书以本轮为准）")
+							})
+						}
+						return runID, err
+					}
+				}
+			}
+		}
+	}
 	return start("", "", false)
+}
+
+// residentExecutors reports whether this project keeps executor sessions
+// between runs. It is B-only and opt-in: A mode keeps its fresh-run contract,
+// and an instance without --resident-idle never leaves a session to reuse.
+func (s *Server) residentExecutors() bool {
+	return s.ResidentIdle > 0 && s.SwarmEnabled()
+}
+
+// residentContinuePrompt is the continuation note for a resident session. The
+// dispatcher prepends the current full brief, so this note does not restate the
+// task; it says which session this is and which text outranks the history.
+func (s *Server) residentContinuePrompt(in model.Intent, prev model.Run) string {
+	var b strings.Builder
+	b.WriteString("本会话是驻留执行者会话：上一轮已结束，本轮继续使用同一个 harness 会话。\n")
+	b.WriteString("本轮任务书是当前权威版本；会话历史与本轮任务书冲突时，以本轮任务书为准。\n")
+	fmt.Fprintf(&b, "上一轮 run=%s status=%s", prev.ID, prev.Status)
+	if stop := strings.TrimSpace(prev.StopReason); stop != "" {
+		fmt.Fprintf(&b, " stop_reason=%q", clipRunes(stop, 200))
+	}
+	b.WriteString("。\n")
+	b.WriteString("先核对本轮收件箱与共享信箱，再继续未完成的工作；没有新的派发授权时，不扩大执行范围。\n")
+	return b.String()
 }
 
 // SetPaused arms/disarms the project-level dispatch gate. The decider's own
@@ -2915,6 +2969,7 @@ func (s *Server) Watch(ctx context.Context) {
 			s.watchOnce(func() {
 				s.reapOrphans()
 				s.reapIdle()
+				s.reapResidentSessions()
 				s.reapClaims()
 				s.reapDanglingIntents()
 				s.pump()
@@ -2958,6 +3013,118 @@ func (s *Server) reapOrphans() {
 func (s *Server) reapIdle() {
 	// The idle timeout is the API's setting; the sweep is lifecycle's.
 	s.Lifecycle.ReapIdle(s.IdleTimeout)
+}
+
+// reapResidentSessions closes the sessions B kept between runs once they have
+// been idle past ResidentIdle. Idle means "the latest run for the direction is
+// settled", so a session that is about to serve a new run is never a candidate:
+// the run row is running first. A failed close is logged and retried on the next
+// tick; the marker stays until the host confirms the close, so a transient host
+// outage does not make the ledger claim a clean session it still holds.
+func (s *Server) reapResidentSessions() {
+	if !s.residentExecutors() || s.Store == nil || s.Exec == nil {
+		return
+	}
+	now := time.Now()
+	for _, in := range s.Store.ListIntents() {
+		if in.Status == model.StatusRunning || in.Status == model.StatusWaiting || in.Wait != nil || in.RunID == "" {
+			// A wait is not idle: the direction is holding a session for the
+			// result that will resume it, so the residency window does not apply.
+			continue
+		}
+		run, ok := s.Store.GetRun(in.RunID)
+		if !ok || run.Status == model.RunRunning {
+			continue
+		}
+		last := run.StartedAt
+		if run.EndedAt != nil {
+			last = *run.EndedAt
+		}
+		if last.IsZero() || now.Sub(last) < s.ResidentIdle {
+			continue
+		}
+		if _, err := s.closeIntentSession(in, "驻留会话空闲超过 "+s.ResidentIdle.String()); err != nil {
+			log.Printf("驻留会话 %s：空闲关闭失败（下个巡检重试）：%v", in.ID, err)
+		}
+	}
+}
+
+// CloseProjectSessions closes every harness session this project still holds.
+// It is the deletion half of the resource boundary: the case tree is about to
+// be removed, and an open host session would outlive the directory it names.
+// Unlike the idle sweep it does not depend on the resident flag or on B mode —
+// an A-mode project has sessions to close too.
+func (s *Server) CloseProjectSessions(reason string) int {
+	if s.Store == nil || s.Exec == nil {
+		return 0
+	}
+	closed := 0
+	for _, in := range s.Store.ListIntents() {
+		if in.RunID == "" {
+			continue
+		}
+		did, err := s.closeIntentSession(in, reason)
+		if err != nil {
+			log.Printf("项目会话 %s：关闭失败：%v", in.ID, err)
+			continue
+		}
+		if did {
+			closed++
+		}
+	}
+	return closed
+}
+
+// closeIntentSession closes the case's session and marks the run pointer closed.
+// The pointer stays for audit; SessionClosed is what keeps ensureSessionFile
+// from rehydrating a marker the host no longer backs.
+func (s *Server) closeIntentSession(in model.Intent, reason string) (bool, error) {
+	run, ok := s.Store.GetRun(in.RunID)
+	if !ok || run.SessionID == "" {
+		run, ok = s.latestSessionRunForIntent(in.ID)
+	}
+	if !ok || run.SessionClosed {
+		return false, nil
+	}
+	work := filepath.Join(s.CaseRoot, in.ID)
+	if _, ok := aopexec.ReadSession(work); !ok {
+		return false, nil
+	}
+	nodeID, err := s.resolveNode(in.Node)
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err = executor.CloseSession(ctx, s.Exec, nodeID, work, reason)
+	cancel()
+	if err != nil {
+		return false, err
+	}
+	if _, err := s.Store.UpdateRun(run.ID, func(r *model.Run) { r.SessionClosed = true }); err != nil {
+		return false, err
+	}
+	s.appendEventLogged(run.ID, "session_closed", map[string]any{
+		"kind": "session_closed", "at": time.Now(), "intent_id": in.ID, "reason": reason,
+	})
+	return true, nil
+}
+
+// latestSessionRunForIntent finds the newest run of this direction that carries
+// a native session pointer. The idle/delete close must not depend on the intent
+// row's current RunID: a completed handoff or a cleared pointer can leave the
+// marker as the only remaining reference, and then the host session would leak.
+func (s *Server) latestSessionRunForIntent(intentID string) (model.Run, bool) {
+	var best model.Run
+	found := false
+	for _, run := range s.Store.Runs() {
+		if run.IntentID != intentID || run.SessionID == "" || run.SessionURL == "" || run.SessionClosed {
+			continue
+		}
+		if !found || run.StartedAt.After(best.StartedAt) {
+			best, found = run, true
+		}
+	}
+	return best, found
 }
 
 // reapClaims returns a claimed intent whose dispatcher vanished (AddRun or the
@@ -4879,6 +5046,9 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 		g := guardInfo{IntervalSeconds: int(watchInterval / time.Second)}
 		if s.IdleTimeout > 0 {
 			g.IdleTimeoutSeconds = int(s.IdleTimeout / time.Second)
+		}
+		if s.ResidentIdle > 0 {
+			g.ResidentIdleSeconds = int(s.ResidentIdle / time.Second)
 		}
 		if pulse := s.watchPulse.Load(); pulse != nil {
 			g.StartedAt = &pulse.started

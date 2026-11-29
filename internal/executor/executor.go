@@ -387,6 +387,23 @@ func CanResume(ex Executor, node, workDir string) bool {
 	return false
 }
 
+// SessionCloser is implemented by executors that can close a session they
+// opened. It is optional: closing is resource cleanup, so a transport that has
+// no session to close simply does not implement it. The caller has already
+// decided the session is idle or the project is stopping.
+type SessionCloser interface {
+	CloseSession(ctx context.Context, node, workDir, reason string) error
+}
+
+// CloseSession asks the executor to close the case's session. A transport that
+// cannot answer returns nil: there is nothing for the caller to leak.
+func CloseSession(ctx context.Context, ex Executor, node, workDir, reason string) error {
+	if c, ok := ex.(SessionCloser); ok {
+		return c.CloseSession(ctx, node, workDir, reason)
+	}
+	return nil
+}
+
 // IsCompactionState reports whether a status payload from the legacy
 // stream-json audit path is about context compaction. The AOP path no longer
 // uses it: it reads the typed cyber.agent.CompactDetail on the status event, so

@@ -163,6 +163,16 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 		return model.Intent{}, model.Handoff{}, "", err
 	}
 	snapshot = *saved.Handoff
+	// A resident session that is being replaced must be closed, not left open
+	// behind the new marker: the replacement starts a fresh session, and the old
+	// host session would otherwise have no pointer that the idle sweep can find.
+	// The handoff snapshot is already durable; a cleanup failure is logged and
+	// does not abort the replacement.
+	if s.residentExecutors() {
+		if _, err := s.closeIntentSession(saved, "交接：关闭被替换的驻留会话"); err != nil {
+			log.Printf("handoff %s: 关闭被替换的驻留会话失败：%v", id, err)
+		}
+	}
 	runID, err := s.startRunOwned(id, "", "", false, false, owner)
 	if err != nil {
 		// The snapshot is durable; release the hold so the direction stays a

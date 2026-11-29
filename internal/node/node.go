@@ -406,6 +406,19 @@ func (r *Router) CanResume(node, workDir string) bool {
 	return ok && strings.TrimRight(session.URL, "/") == strings.TrimRight(endpoint, "/") && (agent == "" || session.Agent == "" || agent == session.Agent)
 }
 
+// CloseSession closes the case's session on the node that opened it. Audit
+// nodes have no session to close, so the call is a no-op there; the router must
+// not guess a host from a marker the node registry no longer owns.
+func (r *Router) CloseSession(ctx context.Context, node, workDir, reason string) error {
+	id := r.reg.Resolve(node)
+	spec, exists := r.reg.Spec(id)
+	if !exists || spec.AOP == "" {
+		return nil
+	}
+	ex := aopexec.Executor{BaseURL: spec.AOP, Token: spec.Token, Agent: spec.Agent, Timeout: r.timeout}
+	return ex.CloseSession(ctx, id, workDir, reason)
+}
+
 // Run hands the request to the node's own runner. The request carries the
 // resolved id, so an event handler or a wrapper can tell where work happened.
 func (r *Router) Run(ctx context.Context, req executor.Request, emit func(executor.Event)) (executor.Result, error) {

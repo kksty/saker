@@ -42,6 +42,15 @@ B 模式固定关闭复核。项目级复核开关仍保留原存储值，但生
 
 释放只清空认领并回到待办：来源、说明、历史运行和已产出事实都留在账本里。
 
+### 驻留会话（`--resident-idle`）
+
+B 项目可以用 `--resident-idle <时长>` 打开驻留执行者会话，默认 0 关闭。打开后，同一意图的后续 run 复用上一轮已结束 run 留下的 harness 会话，而不是新建会话：run 记录 `continued_from` 和原生 `session_id`，续跑提示词重发当前任务书并声明它高于会话历史。驻留只保留上下文，不改变授权：run 仍由现有派发/重试入口启动，空闲时不跑模型，也不自动认领或执行。
+
+- **只服务一个意图。** 会话按意图的 case 保存，不跨意图迁移；释放后另一执行者重新认领时，会话仍属于该意图，继续沿用上一轮上下文。
+- **空闲回收。** 看门狗在最近 run 结束超过窗口后关闭会话并清掉标记，run 行记 `session_closed`；下一次派发新建会话。等待人工或外部结果的意图不按空闲处理。
+- **删除回收。** 项目删除关闭该项目的全部会话（A/B 都适用），避免宿主会话指向已删除的 case。
+- **交接。** 正式 handoff 先关闭被替换的驻留会话，再为新会话写标记；新会话仍是全新会话，交接快照负责跨会话说明。
+
 ## 3. 信息素通知
 
 信息素是账本变化的版本引用，不是实体正文。B 模式复用 A 的持久 outbox、`Messages`、`inboxSection` 和 IOA：
@@ -95,19 +104,23 @@ B 模式固定关闭复核。项目级复核开关仍保留原存储值，但生
 | 提示词与回执 | 意图通知进入下一轮 `inboxSection` 的独立机械通知块；认领投递后 ACK 单独记录，投递状态与已读状态分开。 |
 | B 固定关闭复核 | 开启 B 后 `disabled=true`、`reason=swarm`，存储开关保持原值；`/api/verifier/enable` 与项目设置里的显式开启返回 409 `swarm_review_closed`；未核验事实按「未核验（复核关闭）」显示；关闭 B 后按存储值恢复，B 造成的暂停撤销，操作员先前的暂停保留。 |
 | 执行者会话共享信箱 | 参与者面 `GET /api/swarm/feed` 与 `/api/swarm/queue` 返回与控制台相同的投影；后来加入、身份晚于记录产生的执行者能回看无收件人的记录，翻页与队列条件可用；读取不改水位、不增加消息、不创建 run；关闭 B 时返回 404。 |
+| 驻留会话跨 run 复用 | 开启 `--resident-idle` 的 B 项目里，第二次派发 `resume=true`、原生 `session_id` 与上一轮相同、`continued_from` 指向上一轮；空闲期间排队的消息进入续跑提示词；A 模式或窗口为 0 时仍新开会话。 |
+| 驻留会话回收 | 最近 run 结束超过窗口后，宿主会话被关闭、标记清除、run 记 `session_closed`，下一次派发新会话；等待中的意图不被空闲关闭；删除项目关闭 A/B 的全部会话；正式 handoff 先关闭被替换的驻留会话。 |
 | 关闭指挥官后的联合协作 | 无指挥官时，A 登记并认领、产出部分事实后释放；B 从会话信箱发现记录、按 ID 读取原文、登记自己的意图并引用 A 的来源与必要前提；B 订阅 A 的意图后收到版本引用通知并在下一轮提示词消费；B 接手 A 的意图，来源与产出保留；A/B 并发认领同一意图恰好一个成功；操作员用现有派发入口创建唯一 run 并复用认领代次，交接后的来源与全部产出仍可按 ID 读取。 |
 
-定向用例：`internal/store/swarm_routing_test.go`、`internal/api/swarm_test.go`、`internal/api/swarm_review_test.go`、`internal/api/swarm_mailbox_test.go`、`internal/api/swarm_joint_test.go`、`internal/lifecycle/lifecycle_test.go`（认领回收）、`cmd/saker/hub_swarm_test.go`（复核与 B 开关）、`web/tests/swarm-ledger.test.ts`、`web/tests/swarm-graph.test.ts`、`web/tests/project-review-switch.test.ts`。受影响包 `internal/store`、`internal/api`、`internal/lifecycle`、`internal/project`、`internal/decider`、`cmd/saker` 全量通过；前端 typecheck、全部 Node 测试和构建通过。
+定向用例：`internal/store/swarm_routing_test.go`、`internal/api/swarm_test.go`、`internal/api/swarm_review_test.go`、`internal/api/swarm_mailbox_test.go`、`internal/api/swarm_joint_test.go`、`internal/api/resident_test.go`（驻留会话与回收）、`internal/lifecycle/lifecycle_test.go`（认领回收）、`cmd/saker/hub_swarm_test.go`（复核与 B 开关）、`web/tests/swarm-ledger.test.ts`、`web/tests/swarm-graph.test.ts`、`web/tests/project-review-switch.test.ts`。受影响包 `internal/store`、`internal/api`、`internal/lifecycle`、`internal/project`、`internal/decider`、`cmd/saker` 全量通过；前端 typecheck、全部 Node 测试和构建通过。
 
 控制台定向验收使用临时项目和进程内参与者身份。`internal/api/swarm_feed_test.go` 覆盖无通知的线索回看、已核验正文、关闭复核时的占位、撤回后继续翻页、队列条件，以及认领和释放前后的运行数量。`web/tests/swarm-graph.test.ts` 覆盖共享动态翻页、从待派发打开意图关系、通过相关意图继续查看，以及按记录 ID 打开事实详情。
 
 执行者共享信箱使用 `internal/api/swarm_mailbox_test.go`：记录在参与者身份之前产生，后来加入的执行者仍可从会话读出；读取不产生消息、游标或 run。`internal/api/swarm_joint_test.go` 在无指挥官的夹具上联合验证发现、依据交换、通知消费、接手、并发认领和操作员派发。
 
+驻留会话使用 `internal/api/resident_test.go` 和进程内假执行器：验证第二次派发复用同一 `session_id`、`continued_from` 指向上一轮、空闲消息进入续跑提示词、A 模式/窗口为 0 不驻留、空闲关闭后下一次新开会话、删除项目关闭会话、正式 handoff 关闭被替换会话，以及空闲驻留不会自行触发 run。
+
 操作员派发验收使用临时项目和假执行器。无指挥官时，执行者认领只更新账本。B 固定关闭复核后，未核验前提不再因「等判定」被拒绝；项目暂停仍由现有入口拒绝。恢复后操作员派发只创建一条运行并复用认领代次。前端用例验证查看卡片不会触发派发，点击后的拒绝原因和成功后的运行链接均可读。
 
 ## 7. 边界与未做
 
-- B 沿用现有会话生命周期。长驻执行者仍列于 02；执行者会话共享信箱与关闭指挥官后的联合协作已验收。
+- 长驻执行者第一版是**单意图驻留会话**：`--resident-idle` 开启，跨 run 保留上下文，空闲/删除回收；跨意图的驻留参与者（同一会话接手不同意图）未做。执行者会话共享信箱与关闭指挥官后的联合协作已验收。
 - 跨消息聚合、逐版本通知历史、事实历史详情未做；通知只带最新排队版本。
 - 外部无收件人/跨进程输入仍未使用 Harness Inbox Router；Router 只传指针，不替代账本。
 - 证据完整性页面级校验沿用现有证据接口；账本详情只报告账本行能回答的摘要状态。

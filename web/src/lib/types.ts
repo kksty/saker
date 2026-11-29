@@ -1573,6 +1573,7 @@ export interface BoardResponse extends BoardView {
   guard?: {
     interval_seconds: number
     idle_timeout_seconds?: number
+    resident_idle_seconds?: number
     started_at?: string
     completed_at?: string
     in_progress: boolean

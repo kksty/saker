@@ -1,11 +1,14 @@
 package aopexec
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/kksty/saker/internal/aop"
 )
 
 // A run keeps its trajectory on the host (the session's event history), not as
@@ -147,4 +150,34 @@ func (e *Executor) CanResume(_ string, workDir string) bool {
 func CanResume(workDir string) bool {
 	_, ok := readMarker(workDir)
 	return ok
+}
+
+// CloseSession closes the case's AOP session when it is still open and removes
+// the marker. A host that no longer knows the session counts as closed: cleanup
+// is not a request to retry. A marker belonging to a different host is left
+// alone — this executor cannot close another host's session.
+func (e *Executor) CloseSession(ctx context.Context, _ string, workDir, reason string) error {
+	m, ok := readMarker(workDir)
+	if !ok {
+		return nil
+	}
+	if e == nil || strings.TrimSpace(e.BaseURL) == "" {
+		return errors.New("AOP 节点缺地址：无法关闭会话")
+	}
+	if strings.TrimRight(m.URL, "/") != strings.TrimRight(e.BaseURL, "/") {
+		return nil
+	}
+	client := aop.New(e.BaseURL, e.Token)
+	conn, err := client.Dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.CloseSession(ctx, m.Session, "saker: "+reason); err != nil && !aop.IsConnectNotFound(err) {
+		return err
+	}
+	if err := os.Remove(markerPath(workDir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

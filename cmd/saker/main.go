@@ -71,6 +71,7 @@ func main() {
 		"本机宿主没就绪就退出；默认降级启动控制台（API/设置可用，不派发），在「设置 → 模型」修好后宿主自动重启")
 	timeout := flag.Duration("timeout", 0, "per-run timeout, 0 means none")
 	idleTimeout := flag.Duration("idle-timeout", 30*time.Minute, "cancel a run with no events for this long (0 disables)")
+	residentIdle := flag.Duration("resident-idle", 0, "keep a B executor session between runs and close it after this long idle (0 disables resident sessions)")
 	maxEvidence := flag.Int("max-evidence", 200, "每次 run 最多自动登记的证据文件数（交接口声明的证据不受此限）")
 	scope := flag.String("scope", "", "authorised scope for new projects, injected into every dispatch brief")
 
@@ -440,6 +441,7 @@ func main() {
 		Collab:       collab.NewRegistry(24 * time.Hour),
 		Timeout:      *timeout,
 		IdleTimeout:  *idleTimeout,
+		ResidentIdle: *residentIdle,
 		MaxEvidence:  *maxEvidence,
 		Scope:        *scope,
 		Skills:       resolved,

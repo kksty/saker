@@ -11,15 +11,16 @@ import (
 
 // guardInfo summarizes watchdog observations for the operator console.
 type guardInfo struct {
-	IntervalSeconds    int             `json:"interval_seconds"`
-	IdleTimeoutSeconds int             `json:"idle_timeout_seconds,omitempty"`
-	StartedAt          *time.Time      `json:"started_at,omitempty"`
-	CompletedAt        *time.Time      `json:"completed_at,omitempty"`
-	InProgress         bool            `json:"in_progress"`
-	GuardCanceled      int             `json:"guard_canceled"`
-	AutoRedispatched   int             `json:"auto_redispatched"`
-	Recent             []guardRun      `json:"recent,omitempty"`
-	Activity           []guardActivity `json:"activity,omitempty"`
+	IntervalSeconds     int             `json:"interval_seconds"`
+	IdleTimeoutSeconds  int             `json:"idle_timeout_seconds,omitempty"`
+	ResidentIdleSeconds int             `json:"resident_idle_seconds,omitempty"`
+	StartedAt           *time.Time      `json:"started_at,omitempty"`
+	CompletedAt         *time.Time      `json:"completed_at,omitempty"`
+	InProgress          bool            `json:"in_progress"`
+	GuardCanceled       int             `json:"guard_canceled"`
+	AutoRedispatched    int             `json:"auto_redispatched"`
+	Recent              []guardRun      `json:"recent,omitempty"`
+	Activity            []guardActivity `json:"activity,omitempty"`
 }
 
 type guardRun struct {

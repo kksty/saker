@@ -82,10 +82,12 @@ type hubConfig struct {
 	// the instance-wide counterpart of a per-project run cap (docs/17 §3.5).
 	MaxWorkers  int
 	IdleTimeout time.Duration
-	KB          *kb.Library
-	KBDir       string
-	Debounce    time.Duration
-	Heartbeat   time.Duration
+	// ResidentIdle is the B executor session residency window (0 disables it).
+	ResidentIdle time.Duration
+	KB           *kb.Library
+	KBDir        string
+	Debounce     time.Duration
+	Heartbeat    time.Duration
 	// RoundTimeout bounds one commander round's wall clock (0 = unbounded): the
 	// wake loop serves rounds one at a time, so a round that never ends queues
 	// every decision behind it (D91).
@@ -434,6 +436,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	srv.GlobalRunning = h.globalRunning
 	srv.InstanceDispatch = &h.dispatchMu
 	srv.IdleTimeout = h.cfg.IdleTimeout
+	srv.ResidentIdle = h.cfg.ResidentIdle
 	srv.KBDir = h.cfg.KBDir
 	srv.KB = h.cfg.KB
 	srv.Description = p.DescriptionText()
@@ -2550,6 +2553,9 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 				"error": "还有运行没收尾，稍后重试",
 			})
 			return
+		}
+		if n := k.srv.CloseProjectSessions("项目删除：关闭执行者会话"); n > 0 {
+			log.Printf("project: %s 删除关闭了 %d 个执行者会话", id, n)
 		}
 		if err := k.srv.CheckBrowserReleaseForDeletion(); err != nil {
 			k.srv.SetDeleting(false)

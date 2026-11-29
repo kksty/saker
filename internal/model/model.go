@@ -1341,6 +1341,11 @@ type Run struct {
 	Events      int    `json:"events"`
 	// SessionID is the native harness identity, independent of this run ID.
 	SessionID string `json:"session_id,omitempty"`
+	// SessionClosed records that the control plane closed this run's harness
+	// session (a resident idle close or a project stop). The pointer stays for
+	// audit, but it must not be rehydrated into a resume marker: the host no
+	// longer holds that session.
+	SessionClosed bool `json:"session_closed,omitempty"`
 	// SessionURL / SessionAgent / SessionTurn / SessionCursor are the durable
 	// trajectory locator for that native session: which host owned it, which
 	// agent served it, the last turn and the committed delivery cursor. The case

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 // The B (stigmergy) flag is a project manifest switch with a default-off value.
@@ -171,5 +172,16 @@ func TestSwarmFlagAndReviewSwitchInOneSave(t *testing.T) {
 	}
 	if p.SwarmMode() || k.srv.ReviewsDisabled() {
 		t.Fatalf("refused save applied part of the request: swarm %v disabled %v", p.SwarmMode(), k.srv.ReviewsDisabled())
+	}
+}
+
+// --resident-idle is an instance capability: it must reach every attached
+// project, otherwise the flag would parse and never change dispatch behavior.
+func TestHubPassesResidentIdleToTheProject(t *testing.T) {
+	f := newInstanceReviewsHub(t, false)
+	f.h.cfg.ResidentIdle = 42 * time.Minute
+	_, k := f.attached(t, "Acme", "acme.example")
+	if k.srv.ResidentIdle != 42*time.Minute {
+		t.Fatalf("resident idle = %s, want 42m", k.srv.ResidentIdle)
 	}
 }

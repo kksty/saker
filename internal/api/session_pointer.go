@@ -55,7 +55,7 @@ func (s *Server) readSession(workDir string) (aopexec.SessionInfo, bool) {
 // when the file is gone. A file that exists is never overwritten: it may carry
 // a cursor newer than the last settled row.
 func (s *Server) ensureSessionFile(run model.Run, workDir string) {
-	if run.SessionID == "" || run.SessionURL == "" {
+	if run.SessionID == "" || run.SessionURL == "" || run.SessionClosed {
 		return
 	}
 	if _, ok := aopexec.ReadSession(workDir); ok {
@@ -94,7 +94,7 @@ func (s *Server) latestSessionRun(workDir string) (model.Run, bool) {
 	var best model.Run
 	found := false
 	for _, run := range s.Store.Runs() {
-		if run.SessionID == "" || run.SessionURL == "" {
+		if run.SessionID == "" || run.SessionURL == "" || run.SessionClosed {
 			continue
 		}
 		if wantPurpose == "commander" {
