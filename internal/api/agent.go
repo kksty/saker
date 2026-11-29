@@ -752,28 +752,11 @@ func (s *Server) deliverMessage(ctx context.Context, target model.Intent, msg mo
 	if !acquired {
 		return claimed
 	}
-	var deliveryID string
-	var sayErr error
-	if claimed.Kind == model.MessageResult && len(claimed.Chain) > 0 && s.SayResult != nil {
-		deliveryID, sayErr = s.SayResult(ctx, target, sess, formatPeerMessage(claimed), claimed.EventID, claimed.Chain)
-	} else {
-		deliveryID, sayErr = s.sayText(ctx, target, sess, formatPeerMessage(claimed), claimed.Interrupt, claimed.EventID)
-	}
-	errText := ""
-	if sayErr != nil {
-		errText = sayErr.Error()
-	}
-	final, uerr := s.Store.FinishMessageDelivery(msg.ID, deliveryID, target.RunID, "ioa", errText)
-	if uerr != nil {
-		log.Printf("消息 %s 投递结果写盘失败：%v", msg.ID, uerr)
-		return claimed
-	}
-	// Audit the delivery in the recipient run's own event stream. The full body
-	// stays in the message ledger; the journal gets the ids, direction and a
-	// clipped excerpt, so peeking a run shows "it was interrupted by whom"
-	// without turning the event log into a second mailbox (docs/17 §3.3).
-	s.appendCollabEvent(target.RunID, final, "in", final.Status)
-	return final
+	return s.deliverClaimedMessage(ctx, deliveryAttempt{
+		Target: target, RunID: target.RunID, Session: sess,
+		Message: claimed, Text: formatPeerMessage(claimed),
+		Interrupt: claimed.Interrupt, ResultChain: claimed.Chain,
+	})
 }
 
 // sayText prefers the event-id carrying transport, falling back to the plain

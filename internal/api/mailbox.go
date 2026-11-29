@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
@@ -74,22 +75,53 @@ func (s *Server) deliverToCommander(ctx context.Context, msg model.Message) mode
 	if !acquired {
 		return claimed
 	}
-	deliveryID, sayErr := s.sayText(ctx, model.Intent{Node: run.Node}, sess, formatInboxMessage(claimed), false, claimed.EventID)
+	return s.deliverClaimedMessage(ctx, deliveryAttempt{
+		Target: model.Intent{Node: run.Node}, RunID: run.ID, Session: sess,
+		Message: claimed, Text: formatInboxMessage(claimed),
+	})
+}
+
+// deliveryAttempt is one already-claimed message crossing the live transport.
+// The claim (single winner) and the liveness decision stay with the caller,
+// because the commander and an intent have different wake rules; everything
+// after the claim is the same: send, record the outcome on the row, and journal
+// it against the recipient run.
+type deliveryAttempt struct {
+	Target      model.Intent
+	RunID       string
+	Session     aopexec.SessionInfo
+	Message     model.Message
+	Text        string
+	Interrupt   bool
+	ResultChain []string
+}
+
+// deliverClaimedMessage is the one transport/record/journal step shared by the
+// commander and executor delivery paths. It never invents a target and never
+// claims: a message that is not already in Sending state is refused by
+// FinishMessageDelivery and stays as it was.
+func (s *Server) deliverClaimedMessage(ctx context.Context, a deliveryAttempt) model.Message {
+	var deliveryID string
+	var sayErr error
+	if a.Message.Kind == model.MessageResult && len(a.ResultChain) > 0 && s.SayResult != nil {
+		deliveryID, sayErr = s.SayResult(ctx, a.Target, a.Session, a.Text, a.Message.EventID, a.ResultChain)
+	} else {
+		deliveryID, sayErr = s.sayText(ctx, a.Target, a.Session, a.Text, a.Interrupt, a.Message.EventID)
+	}
 	errText := ""
 	if sayErr != nil {
 		errText = sayErr.Error()
 	}
-	final, uerr := s.Store.FinishMessageDelivery(msg.ID, deliveryID, run.ID, "ioa", errText)
+	final, uerr := s.Store.FinishMessageDelivery(a.Message.ID, deliveryID, a.RunID, "ioa", errText)
 	if uerr != nil {
-		log.Printf("消息 %s 投递结果写盘失败：%v", msg.ID, uerr)
-		return claimed
+		log.Printf("消息 %s 投递结果写盘失败：%v", a.Message.ID, uerr)
+		return a.Message
 	}
-	// A commander round is a run like any other: record the delivery in its
-	// event stream too, so "who interrupted the commander, and when" is
-	// answerable from the run log (journal.go). Without a live journal (the
-	// round settled between the check and the append) the message row is
-	// already the record and nothing else is needed.
-	s.appendCollabEvent(run.ID, final, "in", final.Status)
+	// Audit the delivery in the recipient run's own event stream. The full body
+	// stays in the message ledger; the journal gets the ids, direction and a
+	// clipped excerpt, so peeking a run shows "it was interrupted by whom"
+	// without turning the event log into a second mailbox (docs/17 §3.3).
+	s.appendCollabEvent(a.RunID, final, "in", final.Status)
 	return final
 }
 

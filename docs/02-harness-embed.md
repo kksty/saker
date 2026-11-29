@@ -25,7 +25,7 @@
 - [x] 结构化声明及幂等入账。`POST /api/declarations` 接收运行凭据、工具调用身份（session/turn/call，由 harness 注入 `CYBER_INVOCATION_*`）和一条声明；Saker 在 run journal 中核对三者确实属于该 run（根会话或该 run 的子会话）后才入账。声明按声明身份幂等 upsert，同一工具调用内不同 `declaration_id` 是不同观察；run/session/turn/call 作为来源元数据记在事实行上，不进入断言指纹，重复提交不升 claim version。证据在入口即时保全（同一摘要复用），缺失路径作为引用保留并回报警告。独立进程联合验收已通过（真实 harness 工具子进程提交、两次调用、同调用多声明、重复提交、伪造来源、结束后迟到、证据复用、缺失证据警告）；新运行已改用结构化入口（见第三步），`.saker/facts.jsonl` 保留为旧声明的导入与兼容路径。
 - [ ] 压缩历史重建、取消后迟到事件与补读。验证锁定版本的历史快照与执行身份。
 - [x] 持久会话定位及恢复。run 行记录 host URL、agent、原生 session、turn 与已提交的 AOP 游标；轮换覆盖同一方向的旧指针，取消后保留游标，SQLite 重开后仍可读取，独立方向互不影响。`.saker/aop-session.json` 保留为传输本地缓存和旧运行的定位文件，文件缺失时从 run 行重建后再续接/补读；在线定向消息与续接共用同一读取路径。
-- [ ] 统一在线投递与显式启动的消费确认。保留两处启动提示词拼接，直至投递切换验收通过。
+- [ ] 统一在线投递与显式启动的消费确认。指挥官与执行者的认领、结果回写和 journal 接线已收敛到 `deliverClaimedMessage`，各自只保留存活判断、唤醒规则与文案；真实 harness 用例验证登记前入队的消息进入该 run 首个模型请求（含 `message_id`），消息行按 `DeliveryPath=prompt`、`DeliveredRunID` 和投递轮次指向同一 run，失败 run 未消费时回队。统一在线入口（空闲会话在线投递、撤掉两处启动提示词拼接）尚未完成，两处拼接继续保留。
 - [x] Guardrail 子会话归属。harness 的既有实现按逻辑会话的物理树取审批：`SessionIDs` 返回根与在世后代，`sessionReviews` 汇总整棵树，`reviewSession` 用 operation id 定位子会话再按其批准。新增 harness 用例覆盖「根单独看不到子会话审批、作用域树能看到、operation 映射回子会话并按子会话生效」；Saker 用例覆盖父会话的 pending、收件箱与审批日志都按所属 run 归属并可从父会话处理。
 - [x] AOP typed 压缩及窗口上报验收。`aopexec` 解析 status 事件上的 `cyber.agent.CompactDetail`（`compact_end` / `compact_error`），run 记录 before/after/保留条数与失败原因，metrics 按 typed detail 分类，AOP 路径不再按状态字符串猜压缩；legacy `cyber-audit` stream-json 仍保留字符串匹配。模型窗口读 `usage.detail.context_window`；未知时 `ModelContext` 返回 0（已撤掉 `128000` 兜底），控制台显示「未知」，预算与百分比读取端把 0 当未知。真实构建验收（`TestHarnessCompactionEmitsTypedBoundary`）：真实 harness、24000 窗口、脚本模型连续产出工具结果越过压缩线后由 harness 自行压缩，Saker 记录 `compact_end` 的 13855→6112、保留 6 条、窗口 24000 与 journal 里的 typed 边界；同时修正指挥官轮次未写回 `Compacted` 的缺陷（`TestCommanderRoundRecordsCompaction`）。
 - [x] 会话历史、调用身份和生命周期。`TestRunHistoryRetainsLateChildEventIdentity` 验证父时间线里父回合结束后的子事件保留原始会话、回合和事件 ID，以及 `SessionStarted` 的父会话与父工具调用关联；运行端归属和生命周期由第二步的观察投影用例（迟到终态、回合代次、断线重放）和第三步的调用身份/声明用例覆盖。
@@ -202,7 +202,7 @@ Saker 保留按稳定收件人保存消息、暂停与唤醒、已读回执和�
 
   已切换：dispatch 提示词改用 `saker declare` 提交事实、线索与打法；CLI 从 `CYBER_INVOCATION_*` 合并调用身份，模型不填 session/turn/call。dispatch 不再启动 `watchFacts` 定时扫描；结构化提交在变更时执行与文件路径相同的关联通知和指挥官唤醒。打法同走结构化入口，`playbook` 不再留在文件。`.saker/facts.jsonl` 保留为旧声明的导入、回读与修复入口，结算仍读它（新运行读到空区间），所以新运行不依赖文件通道，而不是删掉导入路径。
 - **会话定位。** run 行持久记录 host URL、agent、session、turn 与 AOP 游标；定向用例覆盖轮换、取消后游标保留、SQLite 重开、独立方向隔离，以及文件缺失时在线消息与续接从 run 行重建 marker 后再续接。旧定位文件继续可读，文件存在时优先使用其较新的游标。
-- **投递。** 进程内假模型探针确认显式 `RunInput` 保留给定消息 ID 和回合 ID，假模型实际收到对应内容。显式回合结束后，向同一个空闲会话调用 `Session.Deliver` 会让消息进入另一个自动回合。Saker 现行 AOP 启动请求携带整段提示词和新生成的输入 ID，IOA 接收成功也未绑定目标回合。Saker 定向测试覆盖当前未读续交、重启重排和投递轮次回执。统一消费链路尚未通过联合验收，两处启动提示词继续使用。
+- **投递。** 指挥官与执行者的在线投递已收敛：两者只在存活判断、唤醒规则和文案上不同，认领、传输、结果回写与 journal 共用 `deliverClaimedMessage`。显式启动验收（`TestHarnessExplicitStartCarriesQueuedMessage`，真实 harness + 假模型）确认登记前入队的消息确实进入该 run 的首个模型请求，文本带 `message_id`；消息行的 `DeliveryPath=prompt`、`DeliveredRunID` 与唯一一次投递轮次都指向同一 run。失败 run 在模型消费前退回队列（`TestFailedRunRequeuesPromptClaimedMessage`，含 `Redeliveries` 记录）。统一在线入口（空闲会话 `Session.Deliver`、撤掉两处启动提示词拼接）尚未通过联合验收，两处拼接继续使用。
 
 #### 事实变化通知与相关性
 
