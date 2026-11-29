@@ -1297,6 +1297,16 @@ type Run struct {
 	Events      int    `json:"events"`
 	// SessionID is the native harness identity, independent of this run ID.
 	SessionID string `json:"session_id,omitempty"`
+	// SessionURL / SessionAgent / SessionTurn / SessionCursor are the durable
+	// trajectory locator for that native session: which host owned it, which
+	// agent served it, the last turn and the committed delivery cursor. The case
+	// file (.saker/aop-session.json) is now the transport-local cache; it can be
+	// rehydrated from these fields after a restart or a lost case directory. A
+	// new run on the same direction overwrites them, which is the rotation rule.
+	SessionURL    string `json:"session_url,omitempty"`
+	SessionAgent  string `json:"session_agent,omitempty"`
+	SessionTurn   string `json:"session_turn,omitempty"`
+	SessionCursor string `json:"session_cursor,omitempty"`
 	// ToolFailures counts structured failed tool results, never prose matches.
 	ToolFailures int `json:"tool_failures,omitempty"`
 	// LastEventAt is a live pulse, not bookkeeping history: it is touched in

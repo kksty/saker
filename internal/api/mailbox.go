@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
@@ -56,7 +55,7 @@ func (s *Server) deliverToCommander(ctx context.Context, msg model.Message) mode
 		return msg
 	}
 	run, live := s.liveCommanderRun()
-	sess, hasSession := aopexec.ReadSession(s.CommanderDir())
+	sess, hasSession := s.readSession(s.CommanderDir())
 	if !live || !hasSession || (s.Say == nil && s.SayEvent == nil) {
 		if s.Decider != nil {
 			if msg.FromParticipantID == collab.OperatorID {

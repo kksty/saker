@@ -736,7 +736,7 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deliverMessage(ctx context.Context, target model.Intent, msg model.Message) model.Message {
 	workDir := filepath.Join(s.CaseRoot, target.ID)
-	sess, hasSession := aopexec.ReadSession(workDir)
+	sess, hasSession := s.readSession(workDir)
 	run, hasRun := s.Store.GetRun(target.RunID)
 	live := target.Status == model.StatusRunning && hasRun && run.Status == model.RunRunning && hasSession
 	if !live || (s.Say == nil && s.SayEvent == nil) {

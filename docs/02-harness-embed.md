@@ -6,7 +6,7 @@
 
 **两种模式，地基优先。** 本轮先完成 A/B 共用的地基。A 应用层冻结，B 应用层在独立分支实现并验证自己的行为契约。状态分组如下：`[x]` 已实现并有验证，`[ ]` 待做，`冻结` 暂不动，`分支` 只在蜂群分支做。
 
-**进度（截至本次修改）：** 共用地基 20 项中 16 项已勾选；A 应用层未启动（冻结）；B 应用层未启动（待分支）。Saker 已补齐只读历史分页校验、证据分页的候选数量上限，以及项目分账的缺报和归因状态；执行器已落地子会话归属与轮内用量，迟到子终态由持久投影按 settle cursor 回填；run 记录回合终态来源与评估器归因；Guardrail 子会话审批归属、只读历史里的迟到子事件身份和实际构建的结构化压缩边界已验收。结构化声明的独立进程联合验收已通过（真实 harness 工具子进程经 HTTP 提交并核对归属），新运行的提示词已改用结构化入口，文件入口保留为旧声明的导入与兼容路径。发布联合验收仍待完成。
+**进度（截至本次修改）：** 共用地基 20 项中 17 项已勾选；A 应用层未启动（冻结）；B 应用层未启动（待分支）。Saker 已补齐只读历史分页校验、证据分页的候选数量上限，以及项目分账的缺报和归因状态；执行器已落地子会话归属与轮内用量，迟到子终态由持久投影按 settle cursor 回填；run 记录回合终态来源与评估器归因；Guardrail 子会话审批归属、只读历史里的迟到子事件身份、实际构建的结构化压缩边界和持久会话定位已验收。结构化声明的独立进程联合验收已通过（真实 harness 工具子进程经 HTTP 提交并核对归属），新运行的提示词已改用结构化入口，文件入口保留为旧声明的导入与兼容路径。发布联合验收仍待完成。
 
 ### 共用地基（A/B 共用）
 
@@ -24,7 +24,7 @@
 - [x] 回合和项目计量及旧记录兼容。run 记录 `usage_source`，区分回合终态汇总（`turn_final`）与取消或缺失终态时的已观测小计（`observed_calls`）；项目总计仍是每个 run 的回合终态加各子回合终态一次，迟到子终态回填与同一页重放都不改总计。只读分账保留部分缺报和全部缺报的调用计数，并纳入旧记录已有的 token 总数；裁判分账区分明确上报的零、字段缺报和归因缺失。评估器的 `eval_model_hash` 与最高轮次记在 run 上，其 token 已含在回合终态中，只在执行者桶计一次，不进入裁判桶。
 - [x] 结构化声明及幂等入账。`POST /api/declarations` 接收运行凭据、工具调用身份（session/turn/call，由 harness 注入 `CYBER_INVOCATION_*`）和一条声明；Saker 在 run journal 中核对三者确实属于该 run（根会话或该 run 的子会话）后才入账。声明按声明身份幂等 upsert，同一工具调用内不同 `declaration_id` 是不同观察；run/session/turn/call 作为来源元数据记在事实行上，不进入断言指纹，重复提交不升 claim version。证据在入口即时保全（同一摘要复用），缺失路径作为引用保留并回报警告。独立进程联合验收已通过（真实 harness 工具子进程提交、两次调用、同调用多声明、重复提交、伪造来源、结束后迟到、证据复用、缺失证据警告）；新运行已改用结构化入口（见第三步），`.saker/facts.jsonl` 保留为旧声明的导入与兼容路径。
 - [ ] 压缩历史重建、取消后迟到事件与补读。验证锁定版本的历史快照与执行身份。
-- [ ] 持久会话定位及恢复。保留 `.saker/aop-session.json`，直至会话定位切换验收通过。
+- [x] 持久会话定位及恢复。run 行记录 host URL、agent、原生 session、turn 与已提交的 AOP 游标；轮换覆盖同一方向的旧指针，取消后保留游标，SQLite 重开后仍可读取，独立方向互不影响。`.saker/aop-session.json` 保留为传输本地缓存和旧运行的定位文件，文件缺失时从 run 行重建后再续接/补读；在线定向消息与续接共用同一读取路径。
 - [ ] 统一在线投递与显式启动的消费确认。保留两处启动提示词拼接，直至投递切换验收通过。
 - [x] Guardrail 子会话归属。harness 的既有实现按逻辑会话的物理树取审批：`SessionIDs` 返回根与在世后代，`sessionReviews` 汇总整棵树，`reviewSession` 用 operation id 定位子会话再按其批准。新增 harness 用例覆盖「根单独看不到子会话审批、作用域树能看到、operation 映射回子会话并按子会话生效」；Saker 用例覆盖父会话的 pending、收件箱与审批日志都按所属 run 归属并可从父会话处理。
 - [x] AOP typed 压缩及窗口上报验收。`aopexec` 解析 status 事件上的 `cyber.agent.CompactDetail`（`compact_end` / `compact_error`），run 记录 before/after/保留条数与失败原因，metrics 按 typed detail 分类，AOP 路径不再按状态字符串猜压缩；legacy `cyber-audit` stream-json 仍保留字符串匹配。模型窗口读 `usage.detail.context_window`；未知时 `ModelContext` 返回 0（已撤掉 `128000` 兜底），控制台显示「未知」，预算与百分比读取端把 0 当未知。真实构建验收（`TestHarnessCompactionEmitsTypedBoundary`）：真实 harness、24000 窗口、脚本模型连续产出工具结果越过压缩线后由 harness 自行压缩，Saker 记录 `compact_end` 的 13855→6112、保留 6 条、窗口 24000 与 journal 里的 typed 边界；同时修正指挥官轮次未写回 `Compacted` 的缺陷（`TestCommanderRoundRecordsCompaction`）。
@@ -169,7 +169,7 @@ Hub 的 `delivery_cursor` 用于补读，瞬时 delta 仍按现有协议处理�
 对话恢复优先验证锁定版本的历史快照能否重建模型上下文，沿用 harness 的取消语义。会话事件补读与对话重建各自验证，外部动作结果未知时由账本记录并交接。
 声明与历史验收覆盖取消后迟到事件、压缩历史重建和已入账声明的幂等提交。
 
-`.saker/aop-session.json` 当前用于定位 Hub、节点连接、会话与补读游标，在线定向消息和续接都依赖它。历史快照负责重建对话。
+`.saker/aop-session.json` 现在是传输本地缓存：run 行保存 host URL、agent、原生 session、turn 与已提交的 AOP 游标，轮换时覆盖同一方向的指针。文件存在时优先使用（游标最新），缺失时从 run 行重建；在线定向消息和续接共用这一读取路径。历史快照负责重建对话。
 
 #### 定向消息与会话 mailbox
 
@@ -191,7 +191,7 @@ Saker 保留按稳定收件人保存消息、暂停与唤醒、已读回执和�
 | 现行路径 | 必须通过的验收 | 通过后的切换 |
 | --- | --- | --- |
 | 结构化声明（`POST /api/declarations`，`saker declare`） | 已用真实 harness 工具子进程与真实 HTTP 路径核对每条声明的 run、session、turn、call 与调用内声明 ID：两次调用、同次调用多条声明、重复提交、来源不匹配、结束后迟到、同一 `declaration_id` 的更正与断言版本、原件保全、部分失败；旧 `.saker/facts.jsonl` 声明由结构化入口更正为下一版本另有账本用例覆盖。**已切换。** | 新运行用结构化入口声明事实、线索与打法；dispatch 不再启动定时扫描。`.saker/facts.jsonl` 保留为旧声明的导入、回读与修复路径，结算仍读它（新运行读到空区间）。 |
-| `.saker/aop-session.json` | 新的持久定位在轮换、取消后补读及进程重启后，仍能定位原 Hub、节点、会话及已提交游标。验证在线定向消息、按旧记录续接，以及压缩历史重建；检查独立会话间游标隔离。 | 新运行使用持久会话记录；旧运行的定位文件继续可读。 |
+| 持久会话记录（run 行） | 已用定向用例核对：轮换覆盖同一方向的旧指针、取消后保留已提交游标、SQLite 重开后仍可读取、独立方向的游标互不影响；文件缺失时在线定向消息与续接从 run 行取定位并重建 marker，旧 `.saker/aop-session.json` 继续可读。**已切换。** | 新运行在 run 行记录 host URL/agent/session/turn/cursor；`.saker/aop-session.json` 保留为传输本地缓存与旧运行的定位文件。 |
 | 两处启动提示词拼接 | 在 Saker 登记 run、session、turn 和投递轮次后，锁定构建的假模型请求必须实际收到对应消息；可回放的消费记录须按消息 ID 和投递轮次关联到同一已登记回合。验证回复关系、事实引用、并发、末尾到达、暂停、轮换、队列满、重投和迟到回执。错回合或未消费的输入继续可续交。 | 统一入口接过认领、消费确认与未读续交，再撤掉两处拼接。收件人已读回执仍单独记录。 |
 
 本地验证结果（harness `ee4fd48a`、假模型与隔离夹具）：
@@ -201,7 +201,7 @@ Saker 保留按稳定收件人保存消息、暂停与唤醒、已读回执和�
   独立进程联合验收（`internal/api/declaration_integration_test.go`，harness `bee09feb` + `bin/cyber-scan`，Saker `6211f403`，临时项目与假模型网关）：真实 harness 进程启动工具子进程，子进程只从 `CYBER_INVOCATION_*` 读到 session/turn/call，经 `$SAKER_AGENT/declarations` 提交；Saker 控制面在同一测试进程内启动（与既有真实 harness 集成测试同一形态），但声明请求来自工具子进程、经真实 HTTP 与运行凭据/journal 核对，跨进程边界是真实的。覆盖：两次工具调用；同一调用内两个不同 `declaration_id`；同一提交重复（`changed:false`、不升版本）；伪造 call id（`invocation_mismatch`、不落事实）；结束后用同一凭据与调用 ID 迟到提交（令牌已回收，拒绝且不改账本）；同一 `declaration_id` 的更正把断言版本从 1 升到 2 并保留原件；同一摘要复用证据行；缺失证据作为引用保留并回报 warning；打法经同一入口落到打法表且不进入事实。另有一个本地用例把旧 `.saker/facts.jsonl` 已声明的事实用结构化入口更正为下一断言版本，确认两个入口共用声明身份。工具子进程报告的 session 与 Saker run 的 `SessionID` 一致，调用内声明 ID 与 journal 的 call id 一致。复跑：设置 `SAKER_HARNESS_BIN`、`SAKER_SCAN_BIN` 后跑该用例。
 
   已切换：dispatch 提示词改用 `saker declare` 提交事实、线索与打法；CLI 从 `CYBER_INVOCATION_*` 合并调用身份，模型不填 session/turn/call。dispatch 不再启动 `watchFacts` 定时扫描；结构化提交在变更时执行与文件路径相同的关联通知和指挥官唤醒。打法同走结构化入口，`playbook` 不再留在文件。`.saker/facts.jsonl` 保留为旧声明的导入、回读与修复入口，结算仍读它（新运行读到空区间），所以新运行不依赖文件通道，而不是删掉导入路径。
-- **会话定位。** 现行定位文件的续接、会话替换及游标恢复测试通过。新持久定位尚未通过联合验收，定位文件继续使用。
+- **会话定位。** run 行持久记录 host URL、agent、session、turn 与 AOP 游标；定向用例覆盖轮换、取消后游标保留、SQLite 重开、独立方向隔离，以及文件缺失时在线消息与续接从 run 行重建 marker 后再续接。旧定位文件继续可读，文件存在时优先使用其较新的游标。
 - **投递。** 进程内假模型探针确认显式 `RunInput` 保留给定消息 ID 和回合 ID，假模型实际收到对应内容。显式回合结束后，向同一个空闲会话调用 `Session.Deliver` 会让消息进入另一个自动回合。Saker 现行 AOP 启动请求携带整段提示词和新生成的输入 ID，IOA 接收成功也未绑定目标回合。Saker 定向测试覆盖当前未读续交、重启重排和投递轮次回执。统一消费链路尚未通过联合验收，两处启动提示词继续使用。
 
 #### 事实变化通知与相关性

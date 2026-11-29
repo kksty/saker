@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/model"
 	"path/filepath"
 	"time"
@@ -92,7 +91,7 @@ func (s *Server) deliverCleanupNotice(ctx context.Context, runID, intentID, work
 	if !ok || in.RunID != runID {
 		return "", nil
 	}
-	sess, ok := aopexec.ReadSession(filepath.Clean(workDir))
+	sess, ok := s.readSession(filepath.Clean(workDir))
 	if !ok {
 		return "", nil
 	}

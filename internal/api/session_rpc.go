@@ -186,6 +186,7 @@ func (s *Server) resetGoneSession(ctx context.Context, run model.Run) (string, s
 	if err := aopexec.AdoptSessionForResume(workDir, outcome.Current); err != nil {
 		return "", "ResetSession 已建立新会话，但写入会话标记失败：" + err.Error()
 	}
+	s.persistSessionPointer(run.ID, workDir)
 	return outcome.Current, ""
 }
 

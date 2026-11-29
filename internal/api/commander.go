@@ -172,6 +172,9 @@ func (s *Server) CommanderRoundContext() decider.RoundContext {
 		return rc
 	}
 	node := executor.ResolveNode(s.Exec, "")
+	if previous, ok := s.latestSessionRun(s.CommanderDir()); ok {
+		s.ensureSessionFile(previous, s.CommanderDir())
+	}
 	rc.Resume = executor.CanResume(s.Exec, node, s.CommanderDir())
 	return rc
 }
@@ -312,6 +315,9 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 	workDir := s.CommanderDir()
 	if err := os.MkdirAll(filepath.Join(workDir, ".saker"), 0o755); err != nil {
 		return executor.Result{}, nil, err
+	}
+	if previous, ok := s.latestSessionRun(workDir); ok {
+		s.ensureSessionFile(previous, workDir)
 	}
 	if resume && !executor.CanResume(s.Exec, node, workDir) {
 		resume = false
@@ -533,6 +539,7 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 		})
 	}
 
+	s.persistSessionPointer(run.ID, workDir)
 	res.LedgerRunID = run.ID
 	now := time.Now()
 	status, reason := model.RunDone, ""

@@ -206,6 +206,12 @@ func TestHarnessCompactionEmitsTypedBoundary(t *testing.T) {
 	if !run.Compacted || run.ContextWindow != window {
 		t.Fatalf("run row = compacted %v window %d", run.Compacted, run.ContextWindow)
 	}
+	// The durable locator is copied from the case marker at settle: host URL,
+	// agent, native session and the committed AOP cursor must all survive the
+	// case file.
+	if run.SessionURL == "" || run.SessionAgent == "" || run.SessionCursor == "" || run.SessionID == "" {
+		t.Fatalf("durable session pointer missing on run row: %+v", run)
+	}
 	// The typed boundary is in the run journal, not only in the result object.
 	raw, err := os.ReadFile(filepath.Join(s.DataDir, "runs", res.LedgerRunID+".jsonl"))
 	if err != nil {

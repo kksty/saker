@@ -1125,6 +1125,7 @@ func (s *Server) startRunAfterInterruption(id, autoRedispatchedFrom string) (str
 			if placementErr != nil {
 				return "", placementErr
 			}
+			s.ensureSessionFile(previous, work)
 			if executor.CanResume(s.Exec, nodeID, work) {
 				prompt := s.continuePrompt(in, previous, "项目暂停或进程重启后恢复；按当前有效指令核对断点，再继续未完成工作", s.readWorkerNote(work))
 				return start(prompt, previous.ID, true)
@@ -1369,7 +1370,7 @@ func (s *Server) sayFrom(ctx context.Context, id, text, refFact string, interrup
 		}
 		refs = []string{refFact}
 	}
-	if _, ok := aopexec.ReadSession(filepath.Join(s.CaseRoot, in.ID)); !ok {
+	if _, ok := s.readSession(filepath.Join(s.CaseRoot, in.ID)); !ok {
 		return "", ErrNoSaySession
 	}
 	projectID := ""
@@ -1443,7 +1444,11 @@ func (s *Server) SteerIntent(id, note, refFact string) (string, error) {
 	}
 	// Whether the case left something to continue is the transport's answer:
 	// a host keeps a session for it, audit has nothing to continue (D42/D43).
-	// Ask the executor that would run the next turn.
+	// Ask the executor that would run the next turn, rebuilding the case marker
+	// from the run row when the file is gone.
+	if prev, ok := s.Store.GetRun(prevRun); ok {
+		s.ensureSessionFile(prev, filepath.Join(s.CaseRoot, in.ID))
+	}
 	if !executor.CanResume(s.Exec, in.Node, filepath.Join(s.CaseRoot, in.ID)) {
 		return "", ErrNoSession
 	}
@@ -1901,7 +1906,7 @@ func (s *Server) retryPreview(w http.ResponseWriter, r *http.Request) {
 		out["resume_error"] = "没有可续的上一次 run"
 	default:
 		run, found := s.Store.GetRun(in.RunID)
-		sess, hasSession := aopexec.ReadSession(filepath.Join(s.CaseRoot, id))
+		sess, hasSession := s.readSession(filepath.Join(s.CaseRoot, id))
 		switch {
 		case !found:
 			out["resume_error"] = "上一次 run 记录不存在"
@@ -2586,6 +2591,9 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			s.noteModelStall(runID)
 		}
 	})
+	// The case marker is the live cache; the run row is the durable locator.
+	// Persist it after the executor's cursor write and before settlement.
+	s.persistSessionPointer(runID, workDir)
 	resultForObservation := res
 	observed = &resultForObservation
 
