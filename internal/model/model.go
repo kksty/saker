@@ -497,12 +497,28 @@ func Settled(status string) bool {
 // Confidence is observed (an executor saw it) or inferred (derived by the
 // decider or by heuristic ingestion). Status is unverified until a verifier
 // re-runs the proof; only report-bound facts are verified.
+// DeclarationInvocation is the trusted tool-call identity a structured
+// declaration was submitted under. Saker verifies it against the run journal
+// before the ledger write; it is never taken from model prose.
+type DeclarationInvocation struct {
+	RunID     string `json:"run_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	TurnID    string `json:"turn_id,omitempty"`
+	CallID    string `json:"call_id,omitempty"`
+}
+
 type Fact struct {
 	// DeclarationID is the writer's stable identity for this observation: the
 	// same id re-declared means "the same observation, updated"; a different id
 	// is a different observation even with the same title. It defaults to the
 	// facts.jsonl byte range, which makes re-reading a settled file idempotent.
 	DeclarationID string `json:"declaration_id,omitempty"`
+	// Invocation records the verified tool invocation that produced a structured
+	// declaration: run, session, turn and call. It is provenance, not part of the
+	// claim fingerprint, so re-declaring the same observation from a later call
+	// does not bump the assertion version. A nil value is a file declaration from
+	// before the structured entry existed.
+	Invocation *DeclarationInvocation `json:"invocation,omitempty"`
 	// ClaimVersion starts at 1 and increments whenever the assertion changes
 	// (summary/doc/evidence/tags/proof/context or observation time). Reviews
 	// bind to the version they proved; a changed claim returns to unverified.

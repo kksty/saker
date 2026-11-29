@@ -92,6 +92,14 @@ type DeclaredFact struct {
 	// true — they make it checkable by a human, which is why the fact is kept
 	// instead of dropped (D44).
 	Refs []model.Ref `json:"-"`
+	// Invocation is the verified tool-call identity of a structured
+	// declaration. It never comes from a file line (facts.jsonl has no such
+	// binding) and is provenance only, not part of the assertion fingerprint.
+	Invocation *model.DeclarationInvocation `json:"-"`
+	// DeclaredByRun is set by the structured entry after it verified the
+	// invocation. The file channel leaves it empty and keeps the byte-range
+	// ownership rule; a structured declaration has no byte range.
+	DeclaredByRun string `json:"-"`
 }
 
 // EvidenceRef is one entry of a fact's evidence list after both accepted shapes

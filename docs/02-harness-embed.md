@@ -6,7 +6,7 @@
 
 **两种模式，地基优先。** 本轮先完成 A/B 共用的地基。A 应用层冻结，B 应用层在独立分支实现并验证自己的行为契约。状态分组如下：`[x]` 已实现并有验证，`[ ]` 待做，`冻结` 暂不动，`分支` 只在蜂群分支做。
 
-**进度（截至本次修改）：** 共用地基 20 项中 12 项已勾选；A 应用层未启动（冻结）；B 应用层未启动（待分支）。Saker 已补齐只读历史分页校验、证据分页的候选数量上限，以及项目分账的缺报和归因状态；执行器已落地子会话归属与轮内用量，迟到子终态由持久投影按 settle cursor 回填；run 记录回合终态来源与评估器归因。发布联合验收仍待完成。
+**进度（截至本次修改）：** 共用地基 20 项中 13 项已勾选；A 应用层未启动（冻结）；B 应用层未启动（待分支）。Saker 已补齐只读历史分页校验、证据分页的候选数量上限，以及项目分账的缺报和归因状态；执行器已落地子会话归属与轮内用量，迟到子终态由持久投影按 settle cursor 回填；run 记录回合终态来源与评估器归因。发布联合验收仍待完成。
 
 ### 共用地基（A/B 共用）
 
@@ -22,7 +22,7 @@
 - [x] Saker 会话归属与轮内用量。执行器按本轮父工具调用识别子会话，记录会话、子回合、父工具调用和模式；子会话用量按调用/回合汇总计入原 run，子会话的消息、上下文和终态不覆盖父回合。父回合结束即结算。Go 回归覆盖 sync/async/fork、父子用量分账、父会话未知覆盖，以及迟到终态不并入结算。
 - [x] 持久去重、游标原子提交、重放与进程中断恢复。父回合结束后由独立消费者按 settle cursor 补读迟到子终态，回填原 run 的 `child_usage`、`Tokens` 与 `Usage`；run 的 `Usage.Known` 仍为父会话口径。事件按 `(session_id, event_id)` 去重，journal 行先写入并携带 `observation_cursor`，游标随后随 run row 的投影原子提交；进程重启从 journal 重放未提交行并续读。同一子会话回合 ID 复用时按 generation 区分，第二代用量相加而不是覆盖第一代。
 - [x] 回合和项目计量及旧记录兼容。run 记录 `usage_source`，区分回合终态汇总（`turn_final`）与取消或缺失终态时的已观测小计（`observed_calls`）；项目总计仍是每个 run 的回合终态加各子回合终态一次，迟到子终态回填与同一页重放都不改总计。只读分账保留部分缺报和全部缺报的调用计数，并纳入旧记录已有的 token 总数；裁判分账区分明确上报的零、字段缺报和归因缺失。评估器的 `eval_model_hash` 与最高轮次记在 run 上，其 token 已含在回合终态中，只在执行者桶计一次，不进入裁判桶。
-- [ ] 结构化声明及幂等入账。现有跨进程凭据可定位 Saker run，工具调用级归属仍待验证。保留 `.saker/facts.jsonl`，直至声明切换验收通过。
+- [x] 结构化声明及幂等入账。`POST /api/declarations` 接收运行凭据、工具调用身份（session/turn/call，由 harness 注入 `CYBER_INVOCATION_*`）和一条声明；Saker 在 run journal 中核对三者确实属于该 run（根会话或该 run 的子会话）后才入账。声明按声明身份幂等 upsert，同一工具调用内不同 `declaration_id` 是不同观察；run/session/turn/call 作为来源元数据记在事实行上，不进入断言指纹，重复提交不升 claim version。证据在入口即时保全（同一摘要复用），缺失路径作为引用保留并回报警告。`.saker/facts.jsonl` 仍是默认入口，切换等独立进程联合验收。
 - [ ] 压缩历史重建、取消后迟到事件与补读。验证锁定版本的历史快照与执行身份。
 - [ ] 持久会话定位及恢复。保留 `.saker/aop-session.json`，直至会话定位切换验收通过。
 - [ ] 统一在线投递与显式启动的消费确认。保留两处启动提示词拼接，直至投递切换验收通过。
@@ -89,7 +89,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 
 ## 2. 已验证的基线
 
-以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 topic 提交 `2b772a0c` 验证，并已合入本地 `saker/fixes` 的 `71601c8e`；该提交推送后作为发布身份。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
+以下基线属于 A 事实意图模式：本地 harness `ee4fd48a`、Linux amd64、临时 SQLite 和本地假模型或协议夹具。Hub 子会话归档与补读两项在 `ee4fd48a` 之上的 topic 提交 `2b772a0c` 验证，并已合入本地 `saker/fixes` 的 `71601c8e`；工具调用身份注入在 `bee09feb` 合入同一分支。该分支推送后作为发布身份。Saker 的独立 fork 构建仍需按实际发布的 pin 验收。B 模式尚无基线，验证记在分支文档，不混入本表。
 
 | 验证 | 结果 |
 | --- | --- |
@@ -97,12 +97,13 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 | 进程内样本用量 | 根会话 69 tokens，三个子会话分别为 11、13、17，小计 41，合计 110。数值来自假模型。 |
 | Hub 归档边界 | 生产转发代码收到三个带结构化父关系的子会话及其回合终态。父时间线归档保留子会话、回合和事件 ID，并记录父工具调用；订阅与补读可回放。SQLite 新增来源会话与父调用列，旧库需按新 schema 重建。 |
 | Saker 消费边界 | 假 Hub 在父时序中送达子会话的 `SessionStarted`、用量和终态。执行器按本轮父工具调用识别子会话，把子会话用量计入原 run；父回合结束即结算，父回合之后到达的子终态随持久投影项回填。 |
+| Saker 结构化声明 | harness 的工具子进程环境携带 `CYBER_INVOCATION_SESSION/TURN/CALL`；Saker 的 `POST /api/declarations` 在 run journal 中核对这组 id 属于该 run（根会话或子会话）才写账本。重复提交幂等、不升 claim version；同一调用内不同 `declaration_id` 落成不同事实；run/session/turn/call 记在事实行但不进入断言指纹；证据即时保全、缺失路径保留为引用。文件入口仍并行保留。 |
 | Saker 看门狗会话口径 | 执行器在子会话开启/回合/终态事件上携带 `session_activity`（active/ended），未观测到子会话的委派调用记 unknown；run row 与 journal 行使用同一字段。看门狗对 active 不按静默回收，ended/unknown 走普通静默规则，unknown 在取消原因里注明观测未知。控制台优先读 `session_activity`，旧行才回退 `native_subagent_active`。 |
 | Saker 回合终态与评估器归因 | 假模型的 `turn_ended` usage 含执行者与评估器合并后的总量。Saker 记录 `usage_source=turn_final`、评估器 model hash 与最高轮次；项目分账只在 executor 桶计一次，裁判桶仍只来自 `judge_usage`。迟到子回合终态经持久投影回填后，项目总计等于父回合终态加子回合终态；同一页重放不改变总计。旧 Tokens-only 行仍计入总数并标注分项未知。 |
 | Saker 迟到子会话投影 | 假 Hub 在父回合结束后才送达子会话 usage 与终态。Saker 在 dispatch 之后按 settle cursor 用 `ListEvents` 补读，终态回填原 run 的 `child_usage`、`Tokens`、`Usage`；`Usage.Known` 保持父会话口径。事件按 `(session_id, event_id)` 去重；journal 行先写、游标随后随 run row 原子提交；重启时重放 journal 未提交行再续读。同一回合 ID 的第二代记为 generation 1，用量相加。10 个定向测试通过，覆盖单消费者、重放、重启重放、缺口与 torn journal 行。 |
 | 现有回归 | 父回合游标续跑、审批 Pending/Resolve、入账和恢复的定向测试通过。远端子会话归档已补齐；补读到 Saker 持久入账的全链路仍待验收。 |
 | Saker 只读审计补充 | 本分支以临时账本和模拟 Hub 验证历史分页、证据列表与完整性、用量分账。Hub 返回旧会话页时 API 返回 `native_session_changed`。全缺报的运行保留调用数和缺报数，整组都缺报时分账省略 token 总数；部分缺报保留已观测小计；旧运行保留已有总数。历史、证据和用量的 5 个前端定向测试文件通过。 |
-| 开发构建的 AOP 源一致性 | Saker 的 12 个 AOP 生成文件与本地 harness `saker/fixes` @ `71601c8e`（修复提交 `2b772a0c`）一致，协议指纹为 `9d43d35977520f2a33010396f6566151c979a759eb245320a6ec863a9c7ff819`。结构化压缩、未知窗口和发布构建仍待联合验收。 |
+| 开发构建的 AOP 源一致性 | Saker 的 12 个 AOP 生成文件与本地 harness `saker/fixes` @ `bee09feb`（Hub 修复 `2b772a0c`，工具调用身份 `bee09feb`）一致，协议指纹为 `9d43d35977520f2a33010396f6566151c979a759eb245320a6ec863a9c7ff819`。结构化压缩、未知窗口和发布构建仍待联合验收。 |
 
 ## 3. 实施顺序
 
@@ -195,7 +196,7 @@ Saker 保留按稳定收件人保存消息、暂停与唤醒、已读回执和�
 
 本地验证结果（harness `ee4fd48a`、假模型与隔离夹具）：
 
-- **声明。** Saker 定向测试通过，覆盖 run 凭据签发与回收、认领代次、文件声明更正、失败时保留读取游标、结算补齐原件引用和声明身份。harness 定向测试覆盖进程内工具上下文及回合环境传递。跨进程声明仍缺少工具调用级归属验证，文件入口继续使用。
+- **声明。** Saker 定向测试通过，覆盖 run 凭据签发与回收、认领代次、文件声明更正、失败时保留读取游标、结算补齐原件引用和声明身份。harness 定向测试覆盖进程内工具上下文、回合环境传递，以及工具子进程环境的新增 `CYBER_INVOCATION_*`。Saker 结构化入口测试覆盖根/子会话调用归属、伪造调用拒绝、重复提交、同调用多声明、证据保全、缺失证明与迟到提交。跨进程文件入口继续保留，结构性切换仍等独立进程联合验收。
 - **会话定位。** 现行定位文件的续接、会话替换及游标恢复测试通过。新持久定位尚未通过联合验收，定位文件继续使用。
 - **投递。** 进程内假模型探针确认显式 `RunInput` 保留给定消息 ID 和回合 ID，假模型实际收到对应内容。显式回合结束后，向同一个空闲会话调用 `Session.Deliver` 会让消息进入另一个自动回合。Saker 现行 AOP 启动请求携带整段提示词和新生成的输入 ID，IOA 接收成功也未绑定目标回合。Saker 定向测试覆盖当前未读续交、重启重排和投递轮次回执。统一消费链路尚未通过联合验收，两处启动提示词继续使用。
 
@@ -319,4 +320,4 @@ harness 源码独立维护在 `kksty/cyber-harness`，Saker 不复制源码（�
 - B 的共用 foundation 不另开长期分支；B v1 的承载复用 Saker 现有 `Messages`/IOA，只有 B 独有的协作/事件能力在 `saker/b-*` 验证。这样 A/B 不各跑一套上游同步与回归，也不会让未验收的 B 行为进入 A 的发布二进制。
 - topic 合入前先对齐 `origin/saker/fixes`，重跑 `go test ./pkg/web/...` 和 Saker gate；02 与 `.build/build-manifest.json` 记录合入后的 `saker/fixes` 提交，不把未合并 topic 写成发布身份。
 
-截至本次修改：本地 checkout 的 `origin/master` = `ee4fd48a`，`origin/saker/fixes` = `1489d0c5`（比 `master` 多 9 个提交）。修复提交 `2b772a0c` 已合入本地 `saker/fixes`，合并提交 `71601c8e`；`origin/saker/fixes` 尚未推送，推送后即为发布 pin。
+截至本次修改：本地 checkout 的 `origin/master` = `ee4fd48a`，`origin/saker/fixes` = `1489d0c5`（比 `master` 多 9 个提交）。本地 `saker/fixes` 已包含 Hub 修复 `2b772a0c`、合并提交 `71601c8e` 和工具调用身份提交 `bee09feb`；`origin/saker/fixes` 尚未推送，推送后即为发布 pin。

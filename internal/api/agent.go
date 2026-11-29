@@ -216,6 +216,7 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	// Proposals are the participant-side request for a next direction: an
 	// executor may file, list, read and withdraw its own; the decision routes
 	// stay on the project face (proposal.go).
+	mux.HandleFunc("POST /api/declarations", s.declareStructured)
 	mux.HandleFunc("POST /api/proposals", s.createProposal)
 	mux.HandleFunc("GET /api/proposals", s.listProposals)
 	mux.HandleFunc("GET /api/proposals/{id}", s.getProposal)
