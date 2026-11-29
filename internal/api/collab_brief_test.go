@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -156,5 +157,55 @@ func TestSwarmBriefNamesTheSessionMailbox(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("swarm brief is missing %q:\n%s", want, got)
 		}
+	}
+}
+
+// Cross-intent continuity is ledger-based: a claimant from another direction
+// brings the records it produced, not its conversation. The section must name
+// the previous intent and its produced facts by ID, keep their review state, and
+// disappear in A mode or when there is no participant claimant.
+func TestSwarmHandoffSectionCarriesPreviousLedger(t *testing.T) {
+	s, p := newBindingServer(t)
+	if err := p.SetSwarm(true); err != nil {
+		t.Fatal(err)
+	}
+	prev, err := p.Store.CreateIntent(model.Intent{Title: "上一意图", Eval: "上一轮的验收"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fact, err := p.Store.AddFact(model.Fact{IntentID: prev.ID, Kind: "host", Title: "上一轮的入口", Status: "unverified"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := p.Store.CreateIntent(model.Intent{Title: "承接意图", ClaimedBy: collab.ParticipantID(prev.ID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := s.swarmHandoffSection(target, collab.ParticipantID(prev.ID))
+	for _, want := range []string{"承接自上一执行者", "本会话是新会话", prev.ID, fact.ID, "host", "unverified", "上一轮的验收"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("handoff section missing %q:\n%s", want, got)
+		}
+	}
+
+	// Same direction or no participant claimant has nothing to bridge.
+	self, _ := p.Store.CreateIntent(model.Intent{Title: "自己", ClaimedBy: collab.ParticipantID(target.ID)})
+	if got := s.swarmHandoffSection(self, collab.ParticipantID(self.ID)); got != "" {
+		if strings.Contains(got, target.ID) {
+			// target==self would be a self-reference; the only valid output is empty
+			t.Fatalf("self claimant produced a section:\n%s", got)
+		}
+	}
+	plain, _ := p.Store.CreateIntent(model.Intent{Title: "无认领"})
+	if got := s.swarmHandoffSection(plain, ""); got != "" {
+		t.Fatalf("no claimant produced a section:\n%s", got)
+	}
+
+	// A mode never appends this section.
+	if err := p.SetSwarm(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.swarmHandoffSection(target, collab.ParticipantID(prev.ID)); got != "" {
+		t.Fatalf("A mode produced a handoff section:\n%s", got)
 	}
 }

@@ -101,3 +101,67 @@ func peerFactsSuffix(facts []model.Fact) string {
 	}
 	return "：最近事实" + strings.Join(parts, "、")
 }
+
+// swarmHandoffSection is the cross-intent bridge the current harness allows. A
+// session's workspace is fixed for its lifetime (a continued turn that asks for
+// another case is rejected by the host), so an executor that claims a different
+// direction cannot carry the same conversation into it. What does carry is the
+// ledger: the previous direction's identity and the records it produced. This
+// section names them by ID, says the new session has no conversation, and leaves
+// relevance to the receiving model. It is a read projection; it does not copy
+// bodies, promote review status, or create a handoff record.
+func (s *Server) swarmHandoffSection(in model.Intent, dispatchedFor string) string {
+	if !s.SwarmEnabled() {
+		return ""
+	}
+	prevID, ok := collab.IntentIDFromParticipant(dispatchedFor)
+	if !ok || prevID == "" || prevID == in.ID {
+		return ""
+	}
+	prev, ok := s.Store.GetIntent(prevID)
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## 承接自上一执行者（跨意图）\n")
+	b.WriteString("本会话是新会话，不继承上一会话的对话。以下是上一执行者在账本里的记录，按 ID 读取当前正文与状态；相关性和是否采用由你判断。\n")
+	fmt.Fprintf(&b, "- 上一意图：%s（%s，状态 %s）\n", singleLine(prev.Title), prev.ID, prev.Status)
+	if eval := strings.TrimSpace(prev.Eval); eval != "" {
+		fmt.Fprintf(&b, "- 它的验收标准：%s\n", clipRunes(singleLine(eval), 240))
+	}
+	facts := s.Store.ListFacts(prev.ID, 0)
+	if len(facts) > 0 {
+		b.WriteString("- 它的产出（ID · 类型 · 状态；未核验仍按未核验读取）：\n")
+		for i, f := range facts {
+			if i >= 8 {
+				b.WriteString("  - …（其余按意图详情读取）\n")
+				break
+			}
+			fmt.Fprintf(&b, "  - %s · %s · %s", f.ID, f.Kind, f.Status)
+			if title := strings.TrimSpace(f.Title); title != "" && f.Status != "withdrawn" && f.Status != "rejected" {
+				fmt.Fprintf(&b, " · %s", clipRunes(singleLine(title), 80))
+			}
+			b.WriteString("\n")
+		}
+	} else {
+		b.WriteString("- 它还没有登记产出；需要时读它的意图详情与运行记录。\n")
+	}
+	if len(prev.Sources) > 0 {
+		b.WriteString("- 它的来源：")
+		parts := make([]string, 0, len(prev.Sources))
+		for _, source := range prev.Sources {
+			switch source.Kind {
+			case model.IntentSourceFact, model.IntentSourceEvidence:
+				if source.ID != "" {
+					parts = append(parts, source.Kind+":"+source.ID)
+				}
+			case model.IntentSourceDocument:
+				if source.Document != "" {
+					parts = append(parts, "document:"+source.Document)
+				}
+			}
+		}
+		b.WriteString(clipRunes(strings.Join(parts, "、"), 400) + "\n")
+	}
+	return b.String()
+}

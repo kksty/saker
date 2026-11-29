@@ -2495,6 +2495,17 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		}
 		return p
 	}
+	// Cross-intent continuity is ledger-based, not session-based: the harness fixes
+	// a session's workspace, so a claimed direction from a different intent starts
+	// a new session. Name the previous executor's records by id instead of
+	// pretending the conversation crossed over.
+	dispatchedFor := ""
+	if run, ok := s.Store.GetRun(runID); ok {
+		dispatchedFor = run.DispatchedFor
+	}
+	if handoff := s.swarmHandoffSection(in, dispatchedFor); handoff != "" {
+		prompt += handoff
+	}
 	prompt = appendDispatchSections(prompt)
 	// Saker does not predict the window: the harness owns feasibility,
 	// compaction and overflow recovery. If it reports a context limit, the

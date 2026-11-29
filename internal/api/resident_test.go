@@ -300,3 +300,43 @@ func TestResidentHandoffClosesReplacedSession(t *testing.T) {
 		t.Fatalf("replacement = %+v; want a fresh session id", replacement)
 	}
 }
+
+// The cross-intent handoff section must reach the actual dispatch prompt, not
+// just build in isolation: the new session has no conversation, so the ledger
+// pointers are the only continuity the model gets.
+func TestDispatchPromptCarriesCrossIntentHandoff(t *testing.T) {
+	s, p := newBindingServer(t)
+	if err := p.SetSwarm(true); err != nil {
+		t.Fatal(err)
+	}
+	ex := &briefExec{}
+	s.Exec = ex
+	s.LocalNode = "local"
+	prev, err := p.Store.CreateIntent(model.Intent{Title: "上一意图"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fact, err := p.Store.AddFact(model.Fact{IntentID: prev.ID, Kind: "host", Title: "上一轮的入口", Status: "unverified"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := p.Store.CreateIntent(model.Intent{Title: "承接意图", ClaimedBy: "pt_" + prev.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateIntent(target.ID, func(i *model.Intent) { i.Status = model.StatusClaimed }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(target.ID); err != nil {
+		t.Fatalf("dispatch = %v", err)
+	}
+	if !s.WaitIdle(3 * time.Second) {
+		t.Fatal("dispatch did not finish")
+	}
+	prompt := ex.promptAt(0)
+	for _, want := range []string{"承接自上一执行者", prev.ID, fact.ID} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("dispatch prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}

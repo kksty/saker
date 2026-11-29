@@ -51,6 +51,8 @@ B 项目可以用 `--resident-idle <时长>` 打开驻留执行者会话，默�
 - **删除回收。** 项目删除关闭该项目的全部会话（A/B 都适用），避免宿主会话指向已删除的 case。
 - **交接。** 正式 handoff 先关闭被替换的驻留会话，再为新会话写标记；新会话仍是全新会话，交接快照负责跨会话说明。
 
+真实宿主的会话工作目录在创建时固定。继续的 turn 即使携带新的 WorkDir，也会被宿主拒绝（`session already runs in workspace …`），因此**同一会话不能跨意图**。跨意图的连续工作由新会话承接：当 B 执行者认领了另一意图并由操作员派发时，run 记录 `dispatched_for`（认领者），新的 dispatch 提示词追加「承接自上一执行者」段。该段只列上一意图的 ID/标题/验收/状态、产出事实的 ID/类型/状态和来源引用，声明本会话不继承对话，相关性和是否采用由执行者判断；它不复制正文，也不改变复核状态。这使跨意图的工作连续可用，但它是账本承接，不是同一会话迁移。
+
 ## 3. 信息素通知
 
 信息素是账本变化的版本引用，不是实体正文。B 模式复用 A 的持久 outbox、`Messages`、`inboxSection` 和 IOA：
@@ -106,9 +108,11 @@ B 项目可以用 `--resident-idle <时长>` 打开驻留执行者会话，默�
 | 执行者会话共享信箱 | 参与者面 `GET /api/swarm/feed` 与 `/api/swarm/queue` 返回与控制台相同的投影；后来加入、身份晚于记录产生的执行者能回看无收件人的记录，翻页与队列条件可用；读取不改水位、不增加消息、不创建 run；关闭 B 时返回 404。 |
 | 驻留会话跨 run 复用 | 开启 `--resident-idle` 的 B 项目里，第二次派发 `resume=true`、原生 `session_id` 与上一轮相同、`continued_from` 指向上一轮；空闲期间排队的消息进入续跑提示词；A 模式或窗口为 0 时仍新开会话。 |
 | 驻留会话回收 | 最近 run 结束超过窗口后，宿主会话被关闭、标记清除、run 记 `session_closed`，下一次派发新会话；等待中的意图不被空闲关闭；删除项目关闭 A/B 的全部会话；正式 handoff 先关闭被替换的驻留会话。 |
+| 真实宿主驻留验收 | 真实 cyber-harness + 本地假模型下，两轮 run 复用同一 `session_id`，续跑提示词声明驻留；空闲关闭后宿主会话不可续，下一轮取得新的 `session_id`。 |
+| 跨意图承接 | 宿主拒绝同一会话切换工作目录（`session already runs in workspace`）；执行者认领另一意图并由操作员派发时，新 run 记录 `dispatched_for`，提示词带「承接自上一执行者」段，列出上一意图与产出事实 ID；A 模式或无参与者认领时不出现该段。 |
 | 关闭指挥官后的联合协作 | 无指挥官时，A 登记并认领、产出部分事实后释放；B 从会话信箱发现记录、按 ID 读取原文、登记自己的意图并引用 A 的来源与必要前提；B 订阅 A 的意图后收到版本引用通知并在下一轮提示词消费；B 接手 A 的意图，来源与产出保留；A/B 并发认领同一意图恰好一个成功；操作员用现有派发入口创建唯一 run 并复用认领代次，交接后的来源与全部产出仍可按 ID 读取。 |
 
-定向用例：`internal/store/swarm_routing_test.go`、`internal/api/swarm_test.go`、`internal/api/swarm_review_test.go`、`internal/api/swarm_mailbox_test.go`、`internal/api/swarm_joint_test.go`、`internal/api/resident_test.go`（驻留会话与回收）、`internal/lifecycle/lifecycle_test.go`（认领回收）、`cmd/saker/hub_swarm_test.go`（复核与 B 开关）、`web/tests/swarm-ledger.test.ts`、`web/tests/swarm-graph.test.ts`、`web/tests/project-review-switch.test.ts`。受影响包 `internal/store`、`internal/api`、`internal/lifecycle`、`internal/project`、`internal/decider`、`cmd/saker` 全量通过；前端 typecheck、全部 Node 测试和构建通过。
+定向用例：`internal/store/swarm_routing_test.go`、`internal/api/swarm_test.go`、`internal/api/swarm_review_test.go`、`internal/api/swarm_mailbox_test.go`、`internal/api/swarm_joint_test.go`、`internal/api/resident_test.go`（驻留会话与回收）、`internal/api/resident_integration_test.go`（真实宿主驻留）、`internal/api/workspace_integration_test.go`（宿主工作目录边界）、`internal/lifecycle/lifecycle_test.go`（认领回收）、`cmd/saker/hub_swarm_test.go`（复核与 B 开关）、`web/tests/swarm-ledger.test.ts`、`web/tests/swarm-graph.test.ts`、`web/tests/project-review-switch.test.ts`。受影响包 `internal/store`、`internal/api`、`internal/lifecycle`、`internal/project`、`internal/decider`、`cmd/saker` 全量通过；前端 typecheck、全部 Node 测试和构建通过。
 
 控制台定向验收使用临时项目和进程内参与者身份。`internal/api/swarm_feed_test.go` 覆盖无通知的线索回看、已核验正文、关闭复核时的占位、撤回后继续翻页、队列条件，以及认领和释放前后的运行数量。`web/tests/swarm-graph.test.ts` 覆盖共享动态翻页、从待派发打开意图关系、通过相关意图继续查看，以及按记录 ID 打开事实详情。
 
@@ -120,7 +124,7 @@ B 项目可以用 `--resident-idle <时长>` 打开驻留执行者会话，默�
 
 ## 7. 边界与未做
 
-- 长驻执行者第一版是**单意图驻留会话**：`--resident-idle` 开启，跨 run 保留上下文，空闲/删除回收；跨意图的驻留参与者（同一会话接手不同意图）未做。执行者会话共享信箱与关闭指挥官后的联合协作已验收。
+- 长驻执行者第一版是**单意图驻留会话**：`--resident-idle` 开启，跨 run 保留上下文，空闲/删除回收；真实宿主已验收。同一会话跨意图被宿主的工作目录绑定拒绝，跨意图连续工作改由新会话 + `dispatched_for` 账本承接段实现，不是会话迁移。
 - 跨消息聚合、逐版本通知历史、事实历史详情未做；通知只带最新排队版本。
 - 外部无收件人/跨进程输入仍未使用 Harness Inbox Router；Router 只传指针，不替代账本。
 - 证据完整性页面级校验沿用现有证据接口；账本详情只报告账本行能回答的摘要状态。

@@ -104,6 +104,10 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	// pending/failed/review-failed rows keep the existing admission. The claim's
 	// generation is reused instead of incremented twice.
 	preclaimed := HasParticipantClaim(*in)
+	dispatchedFor := ""
+	if preclaimed {
+		dispatchedFor = in.ClaimedBy
+	}
 	if in.Status != model.StatusPending && in.Status != model.StatusFailed && in.Status != model.StatusReviewFailed && !preclaimed {
 		return model.Intent{}, model.Run{}, fmt.Errorf("intent %s 无法认领（状态为 %s）", id, in.Status)
 	}
@@ -159,6 +163,7 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	in.UpdatedAt = now
 	run.ID, run.IntentID, run.Status = s.uniqueIDLocked("r"), id, model.RunRunning
 	run.StartedAt, run.Generation = now, in.Attempts
+	run.DispatchedFor = dispatchedFor
 	// Stamp the plan version in the same transaction as the claim, so an edit
 	// racing this dispatch cannot make the run claim text it never read.
 	run.IntentVersion = in.EditVersion

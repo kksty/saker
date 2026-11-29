@@ -1324,6 +1324,12 @@ type Run struct {
 	// Generation is the intent's claim count at this run (matches the participant
 	// token generation); a later replacement session increments it.
 	Generation int `json:"generation,omitempty"`
+	// DispatchedFor is the participant claim this run was started for, when a B
+	// executor preclaimed the direction. It is empty for ordinary dispatches. It
+	// is audit/brief metadata, not the run's identity: the run still acts as its
+	// own intent. The dispatch prompt uses it to carry the previous direction's
+	// ledger records (a session cannot cross workspace boundaries).
+	DispatchedFor string `json:"dispatched_for,omitempty"`
 	// IntentVersion is the pre-dispatch plan-text version (Intent.EditVersion)
 	// this run was dispatched with. It is stamped in the same claim transaction
 	// as the run row, so an edit racing a dispatch cannot leave a run claiming a
