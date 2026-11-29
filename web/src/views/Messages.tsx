@@ -161,6 +161,8 @@ export function Messages({ boardState }: {
   boardState: AsyncState<BoardResponse>
 }) {
   const board = boardState
+  // B has no commander: the project-level channel and the filter are the swarm.
+  const swarm = board.data?.swarm ?? false
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sender, setSender] = useState('all')
   const [recipient, setRecipient] = useState('all')
@@ -219,7 +221,9 @@ export function Messages({ boardState }: {
   return (
     <Page
       title="通信"
-      subtitle="查看项目对话和投递状态。侧栏管理发给指挥官的持续指令。"
+      subtitle={swarm
+        ? '查看项目对话和投递状态。发给「蜂群」的提示由下一个执行者 run 读取。'
+        : '查看项目对话和投递状态。侧栏管理发给指挥官的持续指令。'}
       actions={
         <Button size="sm" variant="outline" className="gap-1.5" onClick={focusComposer}>
           <Send className="h-3.5 w-3.5" />
@@ -339,8 +343,8 @@ export function Messages({ boardState }: {
 
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-hairline px-3 py-1.5">
             <div className="flex min-w-0 flex-1 gap-2 @3xl:flex-none">
-              <FilterSelect label="发送者" value={sender} onChange={setSender} people={people} />
-              <FilterSelect label="收件人" value={recipient} onChange={setRecipient} people={people} />
+              <FilterSelect label="发送者" value={sender} onChange={setSender} people={people} swarm={swarm} />
+              <FilterSelect label="收件人" value={recipient} onChange={setRecipient} people={people} swarm={swarm} />
             </div>
             <DeliveryHelp />
             <span className="ml-auto hidden text-[11px] text-ink-3 @3xl:inline">最新在下面</span>
@@ -373,7 +377,9 @@ export function Messages({ boardState }: {
                   title={rows.length === 0 ? '还没有消息' : '这个筛选下没有记录'}
                   description={
                     rows.length === 0
-                      ? '在下方发第一条：只交给指挥官、全部执行者或某个意图。'
+                      ? swarm
+                        ? '在下方发第一条：交给蜂群（下一个 run 读取）、全部执行者或某个意图。'
+                        : '在下方发第一条：只交给指挥官、全部执行者或某个意图。'
                       : '换一个发送者或收件人，或在下方下发一条消息。'
                   }
                 />
@@ -448,6 +454,7 @@ export function Messages({ boardState }: {
               compact
               paused={paused}
               runningExecutors={runningExecutors}
+              swarm={board.data?.swarm ?? false}
 
               onSent={() => {
                 messages.reload()
@@ -481,11 +488,13 @@ function FilterSelect({
   value,
   onChange,
   people,
+  swarm,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
   people: Participant[]
+  swarm: boolean
 }) {
   return (
     <label className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-ink-3">
@@ -497,7 +506,9 @@ function FilterSelect({
         aria-label={`按${label}筛选`}
       >
         <option value="all">全部</option>
-        <option value="commander">指挥官</option>
+        {swarm
+          ? <option value="swarm">蜂群</option>
+          : <option value="commander">指挥官</option>}
         <option value="operator">操作员</option>
         <option value="executors">全部执行者</option>
         {people.filter((p) => p.id.startsWith('pt_')).map((p) => (

@@ -44,19 +44,27 @@ test('the B graph pages the feed and navigates relationships by record ID', asyn
   }
   api.swarmQueue = async (queue: string) => {
     assert.equal(queue, 'claimed')
-    return { ...basePage, has_more: false, intents: [{ id: 'in_1', title: '待派发意图', claimed_by: 'participant', acceptance: '保留原件' }] }
+    return { ...basePage, has_more: false, intents: [{ id: 'in_1', title: '出口记录整理', status: 'claimed', claimed_by: 'participant', acceptance: '保留原件' }] }
   }
   api.swarmIntent = async (id: string) => {
     selected.push(id)
     return {
-      id, status: 'claimed', title: id === 'in_1' ? '中心意图' : '另一意图详情', claimed_by: 'participant',
+      id, status: id === 'in_1' ? 'claimed' : 'waiting', title: id === 'in_1' ? '中心意图' : '另一意图详情',
+      claimed_by: id === 'in_1' ? 'participant' : 'node_internal',
       awaiting_dispatch: id === 'in_1',
       attempts: 1,
       acceptance: '保留原件',
-      sources: [{ id: 'f_1', kind: 'fact', title: '来源记录', roles: ['basis'], review_label: '线索（note 不复核）' }],
-      outputs: [{ id: 'f_placeholder', title: '', review_label: '未核验（复核关闭）' }],
+      sources: [
+        { id: 'f_1', kind: 'fact', title: '来源记录', roles: ['basis'], review_label: '线索（note 不复核）', record_version: 7, evidence_ids: ['ev_source'] },
+        ...['f_2', 'f_3', 'f_4', 'f_5'].map((id) => ({ id, kind: 'fact', roles: ['reference'] })),
+      ],
+      outputs: [{ id: 'f_placeholder', title: '', review_label: '未核验（复核关闭）', claim_version: 3, record_version: 9, evidence_ids: ['ev_missing'] }],
+      evidence: [
+        { id: 'ev_source', name: '来源原件', status: 'preserved', label: '已保全（摘要已记录）' },
+        { id: 'ev_missing', status: 'missing_row', missing: true, label: '证据记录缺失' },
+      ],
       related_intents: id === 'in_1' ? [{
-        intent_id: 'in_2', title: '另一意图', status: 'pending', reasons: [{ kind: 'shared_premise', value: 'f_1' }],
+        intent_id: 'in_2', title: '另一意图', status: 'waiting', reasons: [{ kind: 'shared_premise', value: 'f_1', title: '共同来源记录' }],
       }] : [],
     }
   }
@@ -77,7 +85,8 @@ test('the B graph pages the feed and navigates relationships by record ID', asyn
   await act(async () => { renderer = create(React.createElement(Harness)) })
   const view = () => JSON.stringify(renderer!.toJSON())
   const click = async (label: string) => {
-    const button = renderer!.root.findAllByType('button').find((node) => node.children.includes(label))
+    const button = renderer!.root.findAllByType('button').find((node) => node.props['aria-label'] === label
+      || node.children.some((child) => typeof child === 'string' && child.trim() === label))
     assert.ok(button, `missing button: ${label}`)
     await act(async () => button.props.onClick())
   }
@@ -88,13 +97,25 @@ test('the B graph pages the feed and navigates relationships by record ID', asyn
   await click('上一页')
   assert.deepEqual(cursors, [undefined, 'page2', undefined])
   await click('待派发')
-  assert.match(view(), /待派发意图/)
+  assert.match(view(), /出口记录整理/)
+  assert.match(view(), /已认领/)
   const queueRow = renderer!.root.findAllByType('button').find((node) => node.props['aria-pressed'] === false && node.props.className.includes('w-full space-y'))
   assert.ok(queueRow)
   await act(async () => queueRow.props.onClick())
   assert.match(view(), /保留原件/)
   assert.match(view(), /未核验（复核关闭）/)
   assert.match(view(), /共同必要前提/)
+  const textIn = (tag: string) => renderer!.root.findAllByType(tag).map((node) => node.children.join(''))
+  assert.ok(textIn('span').includes('断言 v3'))
+  assert.ok(textIn('span').includes('记录 v9'))
+  assert.ok(textIn('summary').includes('其余 1 条来源'))
+  assert.ok(textIn('summary').includes('1 条证据'))
+  assert.match(view(), /证据记录缺失/)
+  const evidenceLinks = renderer!.root.findAllByType('a').map((node) => node.props.href)
+  assert.ok(evidenceLinks.includes('/p/test/api/evidence/ev_source'))
+  assert.ok(!evidenceLinks.some((href) => href.includes('ev_missing')))
+  await click('共同来源记录')
+  assert.deepEqual(facts, ['f_1'])
   assert.deepEqual(dispatched, [], 'viewing a reservation must not dispatch')
   await click('派发')
   assert.match(view(), /前提需要复核/)
@@ -105,8 +126,24 @@ test('the B graph pages the feed and navigates relationships by record ID', asyn
   assert.deepEqual(dispatched, ['in_1', 'in_1'])
   assert.deepEqual(openedRuns, ['r_test'])
   await click('f_placeholder')
-  assert.deepEqual(facts, ['f_placeholder'])
+  assert.deepEqual(facts, ['f_1', 'f_placeholder'])
   await click('另一意图')
   assert.match(view(), /另一意图详情/)
+  assert.match(view(), /等待中/)
+  assert.doesNotMatch(view(), /node_internal/)
   assert.deepEqual(selected, ['in_1', 'in_1', 'in_2'])
+
+  // Refreshing the focused relationship must leave a historical mailbox page
+  // in place. Even an explicit mailbox refresh reads that same cursor.
+  await click('共享动态')
+  await click('下一页')
+  const beforeRefresh = [...cursors]
+  await click('刷新关系')
+  assert.deepEqual(cursors, beforeRefresh)
+  assert.match(view(), /较早发布/)
+  await click('刷新信箱')
+  assert.deepEqual(cursors, [...beforeRefresh, 'page2'])
+  assert.match(view(), /较早发布/)
+  await click('回到第一页')
+  assert.match(view(), /共享线索/)
 })

@@ -42,8 +42,9 @@ type Ledger struct {
 	Enabled         bool    `json:"enabled"`
 	ReviewsDisabled bool    `json:"reviews_disabled"`
 	Intents         []Entry `json:"intents"`
-	Total           int     `json:"total"`
+	PreviousCursor  string  `json:"previous_cursor,omitempty"`
 	Note            string  `json:"note"`
+	retrieval.PageInfo
 }
 
 // Entry is one direction's ledger summary.
@@ -156,17 +157,17 @@ type Subscription struct {
 
 // BuildLedger reads one snapshot and returns the summary list. status is an
 // exact intent status filter; empty means every status (open and settled).
-func BuildLedger(st *store.Store, reviewsDisabled bool, status string, limit int) (Ledger, error) {
-	db, v := st.ReadView()
-	intentVersions, err := st.RecordVersionsAt(v, "intent")
-	if err != nil {
-		return Ledger{}, err
-	}
+func BuildLedger(st *store.Store, reviewsDisabled bool, status, cursor string, limit int) (Ledger, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	if limit > 500 {
-		limit = 500
+	page, db, err := retrieval.UpdatedIntents(st, retrieval.IntentQuery{Status: status, Cursor: cursor, Limit: limit})
+	if err != nil {
+		return Ledger{}, err
+	}
+	intentVersions, err := st.RecordVersionsAt(page.Version, "intent")
+	if err != nil {
+		return Ledger{}, err
 	}
 	factByID := map[string]model.Fact{}
 	factsByIntent := map[string][]model.Fact{}
@@ -177,14 +178,12 @@ func BuildLedger(st *store.Store, reviewsDisabled bool, status string, limit int
 	out := Ledger{
 		Enabled:         true,
 		ReviewsDisabled: reviewsDisabled,
-		Intents:         []Entry{},
-		Note:            "列表只含账本摘要；来源、相关意图、产出和证据按意图详情读取。接受标准与约束是登记时的原文，当前复核/证据状态以读取时为准。",
+		PreviousCursor:  page.PreviousCursor,
+		PageInfo:        page.PageInfo,
+		Intents:         make([]Entry, 0, len(page.Intents)),
+		Note:            "摘要按同一账本快照分页。打开意图详情可查看当前来源、相关意图、产出和证据。",
 	}
-	matched := make([]Entry, 0, len(db.Intents))
-	for _, in := range db.Intents {
-		if status != "" && in.Status != status {
-			continue
-		}
+	for _, in := range page.Intents {
 		outputs := factsByIntent[in.ID]
 		entry := Entry{
 			ID:                in.ID,
@@ -217,26 +216,15 @@ func BuildLedger(st *store.Store, reviewsDisabled bool, status string, limit int
 				entry.UnverifiedOutputs++
 			}
 		}
-		matched = append(matched, entry)
+		out.Intents = append(out.Intents, entry)
 	}
-	out.Total = len(matched)
-	sort.SliceStable(matched, func(i, j int) bool {
-		if matched[i].UpdatedAt != matched[j].UpdatedAt {
-			return matched[i].UpdatedAt > matched[j].UpdatedAt
-		}
-		return matched[i].ID < matched[j].ID
-	})
-	if len(matched) > limit {
-		matched = matched[:limit]
-	}
-	out.Intents = matched
 	return out, nil
 }
 
 // BuildDetail resolves one direction. ok=false means the id is not in the
 // ledger; an unresolved source inside an existing direction is reported as
 // Missing instead, because the direction itself is still real.
-func BuildDetail(st *store.Store, id string, reviewsDisabled bool) (Detail, bool, error) {
+func BuildDetail(st *store.Store, id string, reviewsDisabled, includeProjectDocumentText bool) (Detail, bool, error) {
 	db, v := st.ReadView()
 	var in model.Intent
 	found := false
@@ -399,7 +387,9 @@ func BuildDetail(st *store.Store, id string, reviewsDisabled bool) (Detail, bool
 			src.Title = doc.Kind
 			src.Revision = doc.Revision
 			src.Status = "revision " + strconv.FormatUint(doc.Revision, 10)
-			src.Excerpt = clipRunes(strings.TrimSpace(doc.Text), excerptRunes)
+			if includeProjectDocumentText || src.Document == store.DocumentConstraints {
+				src.Excerpt = clipRunes(strings.TrimSpace(doc.Text), excerptRunes)
+			}
 		}
 		detail.Sources = append(detail.Sources, *src)
 	}
@@ -413,21 +403,14 @@ func BuildDetail(st *store.Store, id string, reviewsDisabled bool) (Detail, bool
 			evidenceIDs[evidenceID] = appendUnique(evidenceIDs[evidenceID], factID)
 		}
 	}
-	for _, source := range in.Sources {
-		if source.Kind == model.IntentSourceEvidence {
+	for _, source := range detail.Sources {
+		switch source.Kind {
+		case model.IntentSourceFact:
+			addEvidence(source.ID, source.EvidenceIDs)
+		case model.IntentSourceEvidence:
 			if _, ok := evidenceIDs[source.ID]; !ok {
 				evidenceIDs[source.ID] = nil
 			}
-		}
-	}
-	for _, factID := range in.FromFactIDs {
-		if f, ok := factByID[factID]; ok {
-			addEvidence(factID, f.EvidenceIDs)
-		}
-	}
-	for _, factID := range in.ContextFactIDs {
-		if f, ok := factByID[factID]; ok {
-			addEvidence(factID, f.EvidenceIDs)
 		}
 	}
 	for _, f := range outputs {
@@ -601,11 +584,6 @@ func reviewNote(reviewsDisabled bool) string {
 // its explicit evidence sources, the facts it reads, and its own outputs.
 func evidenceRefsFor(in model.Intent, outputs []model.Fact, factByID map[string]model.Fact) int {
 	seen := map[string]bool{}
-	for _, source := range in.Sources {
-		if source.Kind == model.IntentSourceEvidence && source.ID != "" {
-			seen[source.ID] = true
-		}
-	}
 	addFact := func(id string) {
 		f, ok := factByID[id]
 		if !ok {
@@ -614,6 +592,16 @@ func evidenceRefsFor(in model.Intent, outputs []model.Fact, factByID map[string]
 		for _, evidenceID := range f.EvidenceIDs {
 			if evidenceID != "" {
 				seen[evidenceID] = true
+			}
+		}
+	}
+	for _, source := range in.Sources {
+		switch source.Kind {
+		case model.IntentSourceFact:
+			addFact(source.ID)
+		case model.IntentSourceEvidence:
+			if source.ID != "" {
+				seen[source.ID] = true
 			}
 		}
 	}

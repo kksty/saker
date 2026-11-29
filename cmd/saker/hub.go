@@ -109,7 +109,11 @@ type kit struct {
 	srv         *api.Server
 	mux         *http.ServeMux
 	dec         *decider.Runner
-	cancel      context.CancelFunc
+	// decCancel stops the commander loop without stopping the project: B turns
+	// the daily commander off while the console, the scheduler and the watchdog
+	// keep running.
+	decCancel context.CancelFunc
+	cancel    context.CancelFunc
 }
 
 type hub struct {
@@ -585,72 +589,15 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	// session rotation is built in (P0-8, D80): a valid handoff receipt closes
 	// the pressure cycle and the next round opens a fresh commander session from
 	// the note + board, so a long engagement never keeps paying for a 85-100%
-	// context. There is no switch to turn it off.
-	if !h.cfg.NoDecider {
-		r := decider.NewRunner(p.Store, srv.State, p.DecisionsPath())
-		// The documents are read live by every round (see decider.Runner.Docs):
-		// a brief/constraint/goal edit reaches the next round without a restart,
-		// and the commander reads the same source as the executor brief.
-		r.Docs = srv.CommanderDocs
-		r.ModelName = h.modelName()
-		r.ContextWindow = srv.ModelContext()
-		if name, window := srv.CommanderModelInfo(); name != "" {
-			r.ModelName = name
-			r.ContextWindow = window
-		}
-		r.Debounce = h.cfg.Debounce
-		r.Heartbeat = h.cfg.Heartbeat
-		r.RoundTimeout = h.commanderRoundTimeout(p)
-		r.ReviewsOff = srv.ReviewsDisabled
-		r.DispatchReady = func() error {
-			if h.cfg.Nodes == nil || h.cfg.Nodes.LocalID() == "" {
-				return errors.New("本机执行宿主未配置，无法派发")
-			}
-			// A degraded local host (D101) would fail every run in
-			// milliseconds; don't let the decider dispatch into it.
-			return srv.CheckCommanderHost()
-		}
-		// The commander round runs inside the harness, in a session that keeps
-		// its own context (D78). The round hands it the new board and how full
-		// that session is; at 85% it becomes a handoff round (D80). The session
-		// acts through the control-plane API.
-		r.Commander = func(ctx context.Context, round string, resume bool) (decider.RoundResult, error) {
-			res, acts, err := srv.StartCommander(ctx, round, resume)
-			return decider.RoundResult{
-				RunID:         res.LedgerRunID,
-				Tokens:        res.Tokens,
-				Actions:       acts,
-				ContextTokens: res.FinalContextTokens,
-				ContextWindow: res.ContextWindow,
-				Compacted:     res.Compacted,
-			}, err
-		}
-		// The runner cannot know whether the AOP session still exists; the API
-		// answers with the same executor.CanResume StartCommander uses, so the
-		// prompt only injects the whole note when the memory is really gone
-		// (D89).
-		r.Session = srv.CommanderRoundContext
-		// A finished engagement pauses itself. Waiting for the operator to notice
-		// an idle commander kept the header button on 「暂停项目」 after every goal
-		// was met (and let heartbeats keep waking for nothing); this flips the
-		// project to paused with a reason that says it was completion, not the
-		// operator. New work still needs an explicit 「继续项目」.
-		r.Settled = func() {
-			srv.AutoPause("目标已完成：项目自动暂停；新增工作后点「继续项目」重新派发")
-		}
-		r.OnWake = func(reasons []string, heartbeat bool, promptBytes int) {
-			if srv.Metrics != nil {
-				srv.Metrics.Wake(reasons, heartbeat, promptBytes)
-			}
-		}
-		srv.Decider = r
-		if paused {
-			if pauseReason == "" {
-				pauseReason = "项目已暂停：等你点「继续项目」"
-			}
-			r.PauseFor(pauseReason)
-		}
-		k.dec = r
+	// context.
+	//
+	// B has no commander in the daily loop. Its executors self-register and
+	// self-claim, and the swarm supervisor materialises those claims into runs
+	// (internal/api/swarm_loop.go). The instance flag still wins: --no-decider
+	// removes the commander everywhere.
+	if !h.cfg.NoDecider && !p.SwarmMode() {
+		k.dec = h.buildDecider(p, srv, paused, pauseReason)
+		srv.Decider = k.dec
 	}
 
 	// Complete recovery before making the runtime available through hub routes.
@@ -665,7 +612,9 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	h.mu.Unlock()
 	go srv.Watch(ctx)
 	if k.dec != nil {
-		k.dec.Start(ctx)
+		decCtx, decCancel := context.WithCancel(ctx)
+		k.decCancel = decCancel
+		k.dec.Start(decCtx)
 	}
 
 	return k
@@ -2373,12 +2322,17 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 			// that started under A must be canceled, not left running.
 			if k := h.kit(id); k != nil {
 				reviewsCanceled += k.srv.SuspendReviewsForSwarm()
+				// B has no daily commander: stop the runner now instead of
+				// waiting for the next restart. The swarm supervisor takes over
+				// dispatch on the same runtime.
+				h.applySwarm(k, true)
 			}
 		} else if k := h.kit(id); k != nil {
 			// Leaving B restores the project's own switch. If B was the reason the
 			// phase was suspended, undo exactly that suspension; the stored switch
 			// still decides whether review opens or stays closed.
 			k.srv.ReopenReviewsAfterSwarm()
+			h.applySwarm(k, false)
 		}
 	}
 	if reviewsSet {
@@ -2775,4 +2729,114 @@ func projectNameFromBrief(brief string) string {
 		}
 	}
 	return "未命名项目"
+}
+
+// buildDecider wires the project's one commander runner. It is a method,
+// not inline code, because B turns the daily commander off: enabling swarm
+// stops this runner and disabling swarm builds a new one (see applySwarm).
+func (h *hub) buildDecider(p *project.Project, srv *api.Server, paused bool, pauseReason string) *decider.Runner {
+	r := decider.NewRunner(p.Store, srv.State, p.DecisionsPath())
+	// The documents are read live by every round (see decider.Runner.Docs):
+	// a brief/constraint/goal edit reaches the next round without a restart,
+	// and the commander reads the same source as the executor brief.
+	r.Docs = srv.CommanderDocs
+	r.ModelName = h.modelName()
+	r.ContextWindow = srv.ModelContext()
+	if name, window := srv.CommanderModelInfo(); name != "" {
+		r.ModelName = name
+		r.ContextWindow = window
+	}
+	r.Debounce = h.cfg.Debounce
+	r.Heartbeat = h.cfg.Heartbeat
+	r.RoundTimeout = h.commanderRoundTimeout(p)
+	r.ReviewsOff = srv.ReviewsDisabled
+	r.DispatchReady = func() error {
+		if h.cfg.Nodes == nil || h.cfg.Nodes.LocalID() == "" {
+			return errors.New("本机执行宿主未配置，无法派发")
+		}
+		// A degraded local host (D101) would fail every run in
+		// milliseconds; don't let the decider dispatch into it.
+		return srv.CheckCommanderHost()
+	}
+	// The commander round runs inside the harness, in a session that keeps
+	// its own context (D78). The round hands it the new board and how full
+	// that session is; at 85% it becomes a handoff round (D80). The session
+	// acts through the control-plane API.
+	r.Commander = func(ctx context.Context, round string, resume bool) (decider.RoundResult, error) {
+		res, acts, err := srv.StartCommander(ctx, round, resume)
+		return decider.RoundResult{
+			RunID:         res.LedgerRunID,
+			Tokens:        res.Tokens,
+			Actions:       acts,
+			ContextTokens: res.FinalContextTokens,
+			ContextWindow: res.ContextWindow,
+			Compacted:     res.Compacted,
+		}, err
+	}
+	// The runner cannot know whether the AOP session still exists; the API
+	// answers with the same executor.CanResume StartCommander uses, so the
+	// prompt only injects the whole note when the memory is really gone
+	// (D89).
+	r.Session = srv.CommanderRoundContext
+	// A finished engagement pauses itself. Waiting for the operator to notice
+	// an idle commander kept the header button on 「暂停项目」 after every goal
+	// was met (and let heartbeats keep waking for nothing); this flips the
+	// project to paused with a reason that says it was completion, not the
+	// operator. New work still needs an explicit 「继续项目」.
+	r.Settled = func() {
+		srv.AutoPause("目标已完成：项目自动暂停；新增工作后点「继续项目」重新派发")
+	}
+	r.OnWake = func(reasons []string, heartbeat bool, promptBytes int) {
+		if srv.Metrics != nil {
+			srv.Metrics.Wake(reasons, heartbeat, promptBytes)
+		}
+	}
+	srv.Decider = r
+	if paused {
+		if pauseReason == "" {
+			pauseReason = "项目已暂停：等你点「继续项目」"
+		}
+		r.PauseFor(pauseReason)
+	}
+	return r
+}
+
+// applySwarm keeps the runtime in step with the project's B flag. B has no
+// commander in the daily loop, so enabling it stops the runner and lets the
+// swarm supervisor materialise participant claims; leaving B builds a fresh
+// runner when the instance still allows one. The operator's pause is untouched
+// either way — this only changes who decides the next step, not whether the
+// project may run.
+func (h *hub) applySwarm(k *kit, swarm bool) {
+	if k == nil || h.cfg.NoDecider {
+		return
+	}
+	if swarm {
+		if k.decCancel != nil {
+			k.decCancel()
+			k.decCancel = nil
+		}
+		k.dec = nil
+		k.srv.Decider = nil
+		go k.srv.KickWork()
+		return
+	}
+	if k.dec != nil {
+		return
+	}
+	paused := k.proj.IsPaused()
+	reason := ""
+	if paused {
+		reason = pauseKindReason(k.proj.PauseKindOf())
+	}
+	r := h.buildDecider(k.proj, k.srv, paused, reason)
+	parent := k.srv.Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	k.decCancel = cancel
+	k.dec = r
+	k.srv.Decider = r
+	r.Start(ctx)
 }

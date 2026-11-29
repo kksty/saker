@@ -105,6 +105,12 @@ test('receipts say where the message went and never claim a boundary change', ()
   assert.match(commander, /只影响它下一轮决策/)
   assert.doesNotMatch(commander, /持久指令|已记入授权链/)
 
+  // B has no commander: the project-level channel names the swarm and the next run.
+  const swarm = directiveReceipt(result({ target: 'swarm', delivery: 'queued' }))
+  assert.match(swarm, /已发给蜂群/)
+  assert.match(swarm, /下一个执行者 run 读取/)
+  assert.doesNotMatch(swarm, /指挥官/)
+
   // A direction message that the server turned into an escalation says so.
   const escalated = directiveReceipt(
     result({ target: 'intent', intent_id: 'in_x', delivery: 'accepted', escalation: { id: 'esc_1' } }),

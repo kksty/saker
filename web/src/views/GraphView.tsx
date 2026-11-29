@@ -377,6 +377,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     if (route.canonical !== locationPath()) navigate(route.canonical, true)
   }, [route.canonical])
 
+  // A bookmark that names the A-mode commander page lands on the swarm ledger in
+  // B: the page is hidden from the rail, and a dead view id must not stay in the
+  // address bar.
+  useEffect(() => {
+    if (project?.swarm && route.view === 'commander') selectView('swarm')
+  }, [project?.swarm, route.view])
+
   // Leaving a view records the tab, record params and graph selection, so a
   // rail click can put the operator back where they were (docs/34 §2). Tab
   // changes inside one group are not a leave.
@@ -653,8 +660,12 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         title: '暂停项目',
         description:
           running > 0
-            ? `指挥官会停止决策，当前 ${running} 个正在跑的 run 会被取消（已写出的证据保留）。继续后指挥官会重新派发待办意图。`
-            : '指挥官会停止决策，直到你点「继续项目」。',
+            ? project?.swarm
+              ? `项目会停止派发，当前 ${running} 个正在跑的 run 会被取消（已写出的证据保留）。继续后按账本里仍有效的认领重新派发。`
+              : `指挥官会停止决策，当前 ${running} 个正在跑的 run 会被取消（已写出的证据保留）。继续后指挥官会重新派发待办意图。`
+            : project?.swarm
+              ? '项目会停止派发，直到你点「继续项目」。'
+              : '指挥官会停止决策，直到你点「继续项目」。',
         confirmLabel: '暂停项目',
       })
       if (!ok) return
@@ -737,7 +748,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     ) : view === 'commander' ? (
       <CommanderView tab={tab as CommanderTab} onTab={selectTab} board={board} />
     ) : view === 'swarm' ? (
-      <SwarmLedger />
+      <SwarmLedger key={current} />
     ) : view === 'playbooks' ? (
       <Playbooks />
     ) : view === 'reports' ? (
@@ -827,8 +838,14 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
             commanderStoodBy
               ? `恢复项目并唤醒指挥官，继续当前目标「${currentGoal?.statement ?? ''}」，不新增目标`
               : paused
-                ? (resumeAction?.reason ?? (pauseReason ? `${pauseReason}；点「继续项目」恢复决策` : '继续项目：指挥官恢复决策，并重新派发待办意图'))
-                : (pauseAction?.reason ?? '暂停项目：停止指挥官，并取消所有正在跑的 run')
+                ? (resumeAction?.reason ?? (pauseReason
+                    ? `${pauseReason}；点「继续项目」${project?.swarm ? '恢复派发' : '恢复决策'}`
+                    : project?.swarm
+                      ? '继续项目：恢复派发，按账本里的认领重新启动'
+                      : '继续项目：指挥官恢复决策，并重新派发待办意图'))
+                : (pauseAction?.reason ?? (project?.swarm
+                    ? '暂停项目：停止派发，并取消所有正在跑的 run'
+                    : '暂停项目：停止指挥官，并取消所有正在跑的 run'))
           }
         >
           {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
@@ -856,7 +873,9 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                 variant="ghost"
                 className="w-full justify-start"
                 onClick={() => setSealGoal(closeoutGoal)}
-                title="让指挥官核对已有事实与证据并整理收口；项目保持暂停"
+                title={project?.swarm
+                  ? '核对已有事实与证据后由你盖章收口；项目保持暂停'
+                  : '让指挥官核对已有事实与证据并整理收口；项目保持暂停'}
               >
                 <Target className="h-4 w-4" /> 收口项目并完成目标
               </Button>
@@ -953,6 +972,9 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
               <div className="space-y-0.5">
                 {group.items.map((id) => {
                   if (id === 'swarm' && !project?.swarm) return null
+                  // B has no commander: the 决策/记忆 page describes a role the
+                  // project does not have.
+                  if (id === 'commander' && project?.swarm) return null
                   const item = NAV.find((entry) => entry.id === id)!
                   return (
                     <SideNav

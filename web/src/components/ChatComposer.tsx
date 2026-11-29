@@ -40,6 +40,8 @@ type ComposerProps = {
   onSent: (result: DirectiveResponse) => void
   paused: boolean
   runningExecutors: number
+  /** B project: the project-level channel is the swarm, not a commander. */
+  swarm?: boolean
   autoFocus?: boolean
   /** Chat-page density: choices on one row without the explanatory paragraph. */
   compact?: boolean
@@ -51,8 +53,11 @@ export function ChatComposer(props: ComposerProps) {
   return <Composer {...props} />
 }
 
-function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact = false }: ComposerProps) {
-  const [target, setTarget] = useSessionState<DirectiveTarget>('composer.target', 'commander')
+function Composer({ onSent, paused, runningExecutors, swarm = false, autoFocus = false, compact = false }: ComposerProps) {
+  const [storedTarget, setTarget] = useSessionState<DirectiveTarget>('composer.target', swarm ? 'swarm' : 'commander')
+  // A session that started on an A-mode project may still hold "commander"; in B
+  // the project-level channel is the swarm.
+  const target: DirectiveTarget = swarm && storedTarget === 'commander' ? 'swarm' : storedTarget
   const [intentID, setIntentID] = useSessionState('composer.intentID', '')
   const [text, setText] = useSessionState('composer.text', '')
   const [busy, setBusy] = useState(false)
@@ -90,6 +95,11 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
   }
 
   function hint(): string {
+    if (target === 'swarm') {
+      return paused
+        ? '项目已暂停：消息会排队，点「继续项目」后由下一个 run 读取。'
+        : '发给蜂群：下一个执行者 run 读取（含空闲后的启动轮）；当前没有 run 时排队。'
+    }
     if (target === 'commander') {
       return paused
         ? '项目已暂停：消息会排队，点「继续项目」后由指挥官的下一轮读取。'
@@ -155,14 +165,18 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
       void send()
     }
   }
-  const placeholder = target === 'commander'
-    ? '例如：这台机器的日志审计也在范围内；订阅可以测；先补 /api 的授权模型。'
-    : '例如：这个意图先停在只读验证；portal.example 主站也在范围内。'
-  const label = target === 'commander' ? '发给指挥官' : '发给意图'
+  const placeholder = target === 'swarm'
+    ? '例如：只测 /api 前缀；先补授权模型再看管理面；这一轮不要碰登录。'
+    : target === 'commander'
+      ? '例如：这台机器的日志审计也在范围内；订阅可以测；先补 /api 的授权模型。'
+      : '例如：这个意图先停在只读验证；portal.example 主站也在范围内。'
+  const label = target === 'swarm' ? '发给蜂群' : target === 'commander' ? '发给指挥官' : '发给意图'
 
   const targetPicker = (
     <ToggleGroup value={target} onValueChange={(value) => chooseTarget(value as DirectiveTarget)} disabled={busy} ariaLabel="下发对象">
-      <ToggleGroupItem value="commander" className={choiceClass}>指挥官</ToggleGroupItem>
+      {swarm
+        ? <ToggleGroupItem value="swarm" className={choiceClass}>蜂群</ToggleGroupItem>
+        : <ToggleGroupItem value="commander" className={choiceClass}>指挥官</ToggleGroupItem>}
       <ToggleGroupItem value="intent" className={choiceClass}>某个意图</ToggleGroupItem>
     </ToggleGroup>
   )
@@ -265,7 +279,9 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
           <span className="text-[10.5px] text-ink-3">对象</span>
           {targetPicker}
         </div>
-        <span className="text-[11px] text-ink-3">给指挥官的会进入它下一轮；给意图的只到那个意图</span>
+        <span className="text-[11px] text-ink-3">
+          {swarm ? '给蜂群的由下一个 run 读取；给意图的只到那个意图' : '给指挥官的会进入它下一轮；给意图的只到那个意图'}
+        </span>
       </div>
       {directionPicker}
       <Textarea

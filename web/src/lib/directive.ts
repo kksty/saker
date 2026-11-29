@@ -99,6 +99,9 @@ function deliveryText(result: DirectiveResponse): string {
  */
 export function directiveReceipt(result: DirectiveResponse): string {
   const dedupe = result.created === false ? '（重复提交，已复用同一条记录）' : ''
+  if (result.target === 'swarm') {
+    return `已发给蜂群：${deliveryText(result)}；下一个执行者 run 读取。${dedupe}`
+  }
   if (result.target === 'commander') {
     return `已发给指挥官：${deliveryText(result)}；只影响它下一轮决策。${dedupe}`
   }

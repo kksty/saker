@@ -57,12 +57,16 @@
 ### B 应用层后续（已验收）
 
 - [x] 控制台痕迹图谱接入账本共享信箱，支持回看事实和共享线索、浏览待认领及已认领待派发的意图。定向验收见 [03 痕迹协作架构](03-stigmergy-architecture.md)。
+- [x] 蜂群账本支持按状态筛选与双向游标分页。痕迹图谱展示来源和产出的版本与证据，共同前提可直接打开，关系刷新与信箱刷新独立。通过账本、API 和前端定向测试，控制台生产构建及 Go 嵌入编译通过。交互与验收范围见 [03 痕迹协作架构](03-stigmergy-architecture.md)。
 - [x] 痕迹图谱接通操作员派发。临时项目关闭指挥官，用假执行器验证现有派发入口、认领代次、项目暂停和复核开关。
 - [x] B 固定关闭项目复核。生效门由 `swarm` 开关决定，存储开关保留；显式开启被拒绝，关闭 B 后按存储值恢复。控制台把复核显示为「关闭（痕迹协作固定）」，不再提供会被服务端拒绝的开关。
 - [x] 验证执行者读取共享信箱的会话路径。参与者面提供同一组 `feed` / `queue` 读接口，后来加入、从未收到通知的执行者也能回看；读取是纯投影。
 - [x] 验证执行者在指挥官关闭时仍能自主登记、认领、释放、交接和交换依据。联合用例覆盖发现、按 ID 读原文、引用来源与前提、订阅通知消费、接手保留账本、并发认领和操作员派发。
 - [x] 长驻执行者第一版：单意图驻留会话。`--resident-idle` 开启后，后续 run 复用上一轮 harness 会话，续跑提示词重发当前任务书；空闲超时关闭会话，项目删除关闭全部会话，正式 handoff 关闭被替换会话。空转不跑模型，派发授权不变。进程内验收见 `internal/api/resident_test.go`，真实宿主验收见 `internal/api/resident_integration_test.go`。
 - [x] 跨意图承接。真实宿主拒绝同一会话切换工作目录（`internal/api/workspace_integration_test.go`）；B 执行者认领另一意图后，派发 run 记录 `dispatched_for`，提示词追加「承接自上一执行者」，只引用上一意图的产出/来源，不继承对话也不改变复核状态。
+- [x] B 自循环。B 项目 attach 时不创建指挥官，运行中切换开关也立即生效；项目级调度把参与者认领落实成 run，空闲项目生成一条启动意图，没有产出时收敛成操作员请求，目标达成后由项目级判据自动暂停。操作员的启动、暂停/停止和审批边界不变。定向验收见 `internal/api/swarm_selfcycle_test.go` 与 `cmd/saker/hub_swarm_commander_test.go`。
+- [x] B 收官者。收敛点由一个窄角色判定目标是否达成：任务书带起点/终点/约束原文，唯一写入是带事实盖章（`POST /api/swarm/assess/complete`）和给操作员的一条消息；登记、认领、释放对它返回 403，普通执行者盖不了章。盖章走现有完成规则，之后由项目级判据暂停。验收见 `internal/api/swarm_closer_test.go`。
+- [x] B 消息通道。操作员的项目级提示发给「蜂群」（`target=swarm`），由下一个执行者 run 认领读取，空闲时能唤醒一轮；定向消息只到那个意图；`target=commander` 与持续指令在 B 返回 409，参与者名册把指挥官换成蜂群。验收见 `internal/api/swarm_messaging_test.go` 与 `web/tests/directive.test.ts`。
 
 ### 删除或延后
 
@@ -290,13 +294,13 @@ B 首版在 `spike/stigmergy-swarm` 分支用临时项目验证。项目功能�
 
 1. **共享信箱（已实施）。** 从现有账本提供事实与共享线索的动态，以及待认领和待派发的意图。同一组读接口同时挂在控制台与参与者面，事实和线索即使没有匹配到收件人，也能供后来参与的执行者在会话内回看；读取是纯投影，不写消息、游标或 run。复用账本记录与现有分页，不为共享信箱重复保存实体正文。
 2. **执行者之间的交接（已实施）。** 执行者可查询相关意图、按 ID 读取原文、引用来源与必要前提、登记和认领，复用当前认领事务。释放和接手沿用原意图并保留已有产出。关系命中提供判断依据，相关性和是否接手由执行者判断；需要合并、改写或停止时，可以请操作员或指挥官介入。
-3. **派发衔接（已实施）。** 控制台展示已认领、等待派发的意图及其来源和验收标准。登记、认领和消息送达各自记录账本状态，run 由现有派发入口启动并复用认领代次。A、B 沿用同一套暂停、并发和审批边界；逐个 run 的人工确认不作为 B 的流程步骤。
+3. **派发衔接（已实施）。** 控制台展示已认领、等待派发的意图及其来源和验收标准。登记、认领和消息送达各自记录账本状态；B 的项目级调度在项目运行时把认领落实成 run 并复用认领代次，操作员的显式派发入口仍然可用。A、B 沿用同一套暂停、并发和审批边界；逐个 run 的人工确认不作为 B 的流程步骤。
 4. **复核口径（已实施）。** B 固定关闭项目复核：生效门恒为关闭，存储开关保留，显式开启返回 `swarm_review_closed`。这样未核验文本按同一套可见性规则使用，同时账本继续如实标为未核验；关闭 B 后按存储值恢复。
 5. **驻留会话（已实施，单意图）。** `--resident-idle` 开启后，同一意图的后续 run 复用上一轮会话，任务书每轮重发并高于历史；空闲超时、项目删除和正式 handoff 关闭会话。真实宿主把工作目录绑定到会话，跨意图不迁移会话；新会话通过 `dispatched_for` 与「承接自上一执行者」段读取上一意图的账本产出。
 
 **实现边界。** 账本保存事实、证据和版本，消息携带引用、版本和状态。读取详情和带入模型时分别按现有可见性规则处理，未核验断言在自动带入时使用占位，复核关闭如实显示，线索保持原有语义。投递尝试、已读与认领各有自己的状态。项目内的积压和主动通知沿用 Saker 的账本与消息层，外部输入进入产品边界后再按账本契约处理。
 
-**验收。** 在临时项目、假模型/假执行器和进程内参与者身份下关闭指挥官。`internal/api/swarm_mailbox_test.go` 验证记录产生在参与者身份之前仍可从会话回看，且读取不产生消息、游标或 run；`internal/api/swarm_joint_test.go` 联合验证发现、按 ID 读原文、引用来源与前提、订阅通知在下一轮提示词消费、接手后来源与产出保留、并发认领只有一个成功，以及操作员派发只创建一条运行并复用认领代次；`internal/api/swarm_review_test.go` 与 `cmd/saker/hub_swarm_test.go` 验证 B 固定关闭复核及关闭后的恢复；`internal/api/resident_test.go` 验证单意图驻留会话的复用、空闲/删除/handoff 回收以及空转不唤醒；`internal/api/resident_integration_test.go` 与 `workspace_integration_test.go` 用真实宿主验证同一会话跨 run、空闲关闭和“不能切换工作目录”的边界；`internal/api/collab_brief_test.go`/`resident_test.go` 验证跨意图承接段进入派发提示词；控制台用例见 `web/tests/swarm-graph.test.ts` 与 `web/tests/project-review-switch.test.ts`。
+**验收。** 在临时项目、假模型/假执行器和进程内参与者身份下关闭指挥官。`internal/api/swarm_mailbox_test.go` 验证记录产生在参与者身份之前仍可从会话回看，且读取不产生消息、游标或 run；`internal/api/swarm_joint_test.go` 联合验证发现、按 ID 读原文、引用来源与前提、订阅通知在下一轮提示词消费、接手后来源与产出保留、并发认领只有一个成功，以及恢复项目后由认领生成唯一 run 并复用认领代次；`internal/api/swarm_selfcycle_test.go` 与 `cmd/saker/hub_swarm_commander_test.go` 验证 B 不启指挥官、认领自动派发、启动意图与收敛、项目级收口；`internal/api/swarm_review_test.go` 与 `cmd/saker/hub_swarm_test.go` 验证 B 固定关闭复核及关闭后的恢复；`internal/api/resident_test.go` 验证单意图驻留会话的复用、空闲/删除/handoff 回收以及空转不唤醒；`internal/api/resident_integration_test.go` 与 `workspace_integration_test.go` 用真实宿主验证同一会话跨 run、空闲关闭和“不能切换工作目录”的边界；`internal/api/collab_brief_test.go`/`resident_test.go` 验证跨意图承接段进入派发提示词；控制台用例见 `web/tests/swarm-graph.test.ts` 与 `web/tests/project-review-switch.test.ts`。
 
 ## 4. harness 能力取舍
 

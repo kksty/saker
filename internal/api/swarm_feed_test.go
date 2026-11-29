@@ -107,9 +107,13 @@ func TestSwarmFeedReadsUnroutedPublicationsAndCurrentVisibility(t *testing.T) {
 
 // Pending status alone misses retryable intents and includes held intents.
 // Both queues must use ledger state before paging and track the same claim.
-func TestSwarmQueueFollowsClaimAndReleaseWithoutStartingRun(t *testing.T) {
+// The project is paused for this case: B dispatches a claim as soon as the
+// project runs (covered by the self-cycle tests), and this one is about the
+// queue projection, which must not start runs by itself.
+func TestSwarmQueueFollowsClaimAndReleaseWhileDispatchIsPaused(t *testing.T) {
 	f := newAgentFixture(t)
 	enableSwarm(t, f)
+	f.srv.SetPaused(true)
 	for _, id := range []string{f.src.ID, f.target.ID} {
 		if _, err := f.p.Store.UpdateIntent(id, func(in *model.Intent) { in.Hold = true }); err != nil {
 			t.Fatal(err)
@@ -160,14 +164,17 @@ func TestSwarmQueueFollowsClaimAndReleaseWithoutStartingRun(t *testing.T) {
 	}
 }
 
-// A reservation is visible to the operator before a run exists. Only the
-// explicit dispatch endpoint should create a run, using existing admission
-// checks and the reservation's generation even with no commander configured.
-// B fixes the review gate closed, so an unverified premise no longer blocks the
-// dispatch; the project pause still does.
+// A reservation is visible to the operator before a run exists, and the
+// operator's explicit dispatch entry still honours the pause. B fixes the review
+// gate closed, so an unverified premise no longer blocks a dispatch; the
+// project pause still does. The claim is released before resume because a
+// running B project would materialise it on its own.
 func TestSwarmOperatorDispatchHonorsPauseAndReview(t *testing.T) {
 	f := newAgentFixture(t)
 	enableSwarm(t, f)
+	if rec := call(t, f.srv, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
+		t.Fatalf("pause = %d %s", rec.Code, rec.Body.String())
+	}
 	if f.srv.Decider != nil {
 		t.Fatal("unexpected commander in fixture")
 	}
@@ -195,14 +202,14 @@ func TestSwarmOperatorDispatchHonorsPauseAndReview(t *testing.T) {
 	if rec := f.call(t, f.srcID, http.MethodPost, path, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("participant dispatch = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := call(t, f.srv, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
-		t.Fatalf("pause = %d %s", rec.Code, rec.Body.String())
-	}
 	if rec := call(t, f.srv, http.MethodPost, path, nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "暂停") {
 		t.Fatalf("dispatch while paused = %d %s", rec.Code, rec.Body.String())
 	}
 	if len(f.p.Store.Runs()) != 0 {
 		t.Fatal("a reservation or rejected request created a run")
+	}
+	if rec := f.call(t, f.srcID, http.MethodPost, "/api/swarm/intents/"+in.ID+"/release", nil); rec.Code != http.StatusOK {
+		t.Fatalf("release = %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := call(t, f.srv, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
 		t.Fatalf("resume = %d %s", rec.Code, rec.Body.String())
@@ -215,7 +222,8 @@ func TestSwarmOperatorDispatchHonorsPauseAndReview(t *testing.T) {
 		t.Fatal("fake executor did not finish")
 	}
 	runs := f.p.Store.Runs()
-	if len(runs) != 1 || runs[0].IntentID != in.ID || runs[0].Generation != detail.Attempts {
+	cur, _ := f.p.Store.GetIntent(in.ID)
+	if len(runs) != 1 || runs[0].IntentID != in.ID || runs[0].Generation != cur.Attempts {
 		t.Fatalf("runs = %+v, want the single explicitly dispatched run", runs)
 	}
 	if page := readSwarmPage[swarm.Queue](t, f, "/api/swarm/queue?queue=claimed"); page.Total != 0 {

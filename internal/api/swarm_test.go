@@ -170,9 +170,14 @@ func TestSwarmRegistrationRefusesMissingOrInventedContractFields(t *testing.T) {
 	}
 }
 
-func TestSwarmConcurrentClaimHasOneWinnerAndStartsNoRun(t *testing.T) {
+func TestSwarmConcurrentClaimHasOneWinnerAndOneRun(t *testing.T) {
 	f := newAgentFixture(t)
 	enableSwarm(t, f)
+	// Paused on purpose: this case is about the claim transaction, and a running
+	// B project would materialise the winner into a run before the assertion.
+	if rec := call(t, f.srv, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
+		t.Fatalf("pause = %d %s", rec.Code, rec.Body.String())
+	}
 	target := mustIntentForSwarm(t, f, "待认领意图")
 	var wg sync.WaitGroup
 	codes := make([]int, 0, 2)
@@ -199,13 +204,22 @@ func TestSwarmConcurrentClaimHasOneWinnerAndStartsNoRun(t *testing.T) {
 		t.Fatalf("claim should advance the generation once, attempts = %d", claimed.Attempts)
 	}
 	if runs := f.p.Store.Runs(); len(runs) != 0 {
-		t.Fatalf("a claim must not start a run: %+v", runs)
+		t.Fatalf("a claim must not start a run while dispatch is paused: %+v", runs)
+	}
+	if rec := call(t, f.srv, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
+		t.Fatalf("resume = %d %s", rec.Code, rec.Body.String())
+	}
+	waitSwarm(t, "恢复后认领没有变成运行", func() bool { return len(f.p.Store.Runs()) == 1 })
+	if got := f.p.Store.Runs()[0]; got.Generation != claimed.Attempts {
+		t.Fatalf("the run generation = %d, want the claim's %d", got.Generation, claimed.Attempts)
 	}
 }
 
 func TestSwarmReleaseKeepsSourcesAndProducedFacts(t *testing.T) {
 	f := newAgentFixture(t)
 	enableSwarm(t, f)
+	// Paused so the claim stays a reservation the release can act on.
+	f.srv.SetPaused(true)
 	source := swarmFact(t, f, model.Fact{Title: "来源"})
 	rec := f.call(t, f.srcID, http.MethodPost, "/api/swarm/intents", map[string]any{
 		"title": "下一步", "description": "d", "eval": "验收", "constraints": "约束",
@@ -238,6 +252,9 @@ func TestSwarmReleaseKeepsSourcesAndProducedFacts(t *testing.T) {
 func TestSwarmNoticeCarriesIntentRecordVersionAndCoalesces(t *testing.T) {
 	f := newAgentFixture(t)
 	enableSwarm(t, f)
+	// Paused so the claim stays a claim and the notice is about the ledger row,
+	// not about a run start.
+	f.srv.SetPaused(true)
 	target := mustIntentForSwarm(t, f, "被订阅的下一步")
 	// Subscribing is a write on the caller's own direction.
 	rec := f.call(t, f.tgtID, http.MethodPost, "/api/swarm/intents/"+f.target.ID+"/subscribe", map[string]any{

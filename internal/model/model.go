@@ -332,9 +332,22 @@ type Intent struct {
 	// the project already had facts. It is held until the operator confirms the
 	// first touch; only the operator may retry/run it (the commander cannot clear
 	// the hold itself).
-	Bootstrap  bool `json:"bootstrap,omitempty"`
-	Attempts   int  `json:"attempts"`
-	SteerCount int  `json:"steer_count,omitempty"`
+	Bootstrap bool `json:"bootstrap,omitempty"`
+	// SwarmSeed marks the direction the B supervisor creates when a running
+	// project has an open goal and nothing live. It is a container for the
+	// executor's next judgement, not a plan: the run reads the documents and the
+	// shared ledger and decides the step. A non-seed direction resets the seed
+	// chain, so a run that produced real work re-arms the cycle and a run that
+	// produced nothing is bounded instead of respawning forever.
+	SwarmSeed bool `json:"swarm_seed,omitempty"`
+	// SwarmAssess marks the B closer: a run whose only job is to judge whether a
+	// goal is reached and, if so, stamp it with cited facts. It is created by the
+	// supervisor at the point an idle swarm would otherwise ask the operator, and
+	// it has no dispatch authority — the swarm routes refuse registration, claim
+	// and release for it.
+	SwarmAssess bool `json:"swarm_assess,omitempty"`
+	Attempts    int  `json:"attempts"`
+	SteerCount  int  `json:"steer_count,omitempty"`
 	// SayCount records mid-flight messages independently of continuations.
 	// Neither counter is an admission or fee limit.
 	SayCount int `json:"say_count,omitempty"`

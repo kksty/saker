@@ -253,6 +253,14 @@ func (s *Server) startupInbox(participant, runID, prefix, closing string) string
 // bounds the whole section.
 func (s *Server) inboxSection(participant, deliveryID, runID, closing string, maxRunes int) string {
 	pending := s.Store.PendingFor(participant)
+	// B has no commander, so the operator's "next run" note is addressed to the
+	// swarm. Any executor run drains those rows; the per-row claim below keeps
+	// two concurrent runs from both carrying the same note.
+	if s.SwarmEnabled() {
+		if _, isIntent := collab.IntentIDFromParticipant(participant); isIntent {
+			pending = append(pending, s.Store.PendingFor(collab.SwarmID)...)
+		}
+	}
 	if len(pending) == 0 {
 		return ""
 	}

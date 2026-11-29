@@ -6,9 +6,10 @@ package api
 // This file is deliberately a thin layer over store/swarm. Registration is one
 // CreateIntent transaction (a claimed row when the caller asks to claim in the
 // same step); claim/release are the store's atomic reservations; the detail is
-// the swarm package's read-only projection. Nothing here dispatches a run: a
-// claim is a plan, and execution authorization stays the commander/operator's
-// separate dispatch decision.
+// the swarm package's read-only projection. Nothing here dispatches a run: the
+// supervisor in swarm_loop.go materialises a claim into a run, and the operator's
+// dispatch entry stays available as the manual path. The one goal write on this
+// face belongs to the closer (a SwarmAssess direction), not to every executor.
 
 import (
 	"encoding/json"
@@ -17,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 	"github.com/kksty/saker/internal/swarm"
@@ -64,9 +67,10 @@ func (s *Server) swarmListIntents(w http.ResponseWriter, r *http.Request) {
 	if !s.swarmEnabled(w) {
 		return
 	}
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	query := r.URL.Query()
+	status := strings.TrimSpace(query.Get("status"))
 	limit := 100
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
 			writeErr(w, http.StatusBadRequest, "limit 必须是正整数")
@@ -74,8 +78,12 @@ func (s *Server) swarmListIntents(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	ledger, err := swarm.BuildLedger(s.Store, s.ReviewsDisabled(), status, limit)
+	ledger, err := swarm.BuildLedger(s.Store, s.ReviewsDisabled(), status, query.Get("cursor"), limit)
 	if err != nil {
+		if strings.HasPrefix(err.Error(), "invalid_cursor") || strings.HasPrefix(err.Error(), "cursor_expired") {
+			retrievalError(w, err)
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "读取痕迹账本失败："+err.Error())
 		return
 	}
@@ -87,7 +95,9 @@ func (s *Server) swarmGetIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	detail, ok, err := swarm.BuildDetail(s.Store, id, s.ReviewsDisabled())
+	identity, participant := identityOf(r)
+	includeProjectDocumentText := !participant || identity.ParticipantID == collab.CommanderID
+	detail, ok, err := swarm.BuildDetail(s.Store, id, s.ReviewsDisabled(), includeProjectDocumentText)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "读取意图详情失败："+err.Error())
 		return
@@ -106,6 +116,9 @@ func (s *Server) swarmRegisterIntent(w http.ResponseWriter, r *http.Request) {
 	ident, ok := identityOf(r)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "登记意图需要本轮协作身份")
+		return
+	}
+	if s.swarmAssessorRefuses(w, ident) {
 		return
 	}
 	var req swarmRegisterRequest
@@ -209,16 +222,21 @@ func (s *Server) swarmRegisterIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Registration is a ledger change related directions should hear about.
 	s.routeAndDeliver()
+	// A claim is the trace that authorises the next run in B; let the
+	// scheduler materialise it without waiting for the operator.
+	go s.pump()
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"intent": created,
 		"detail": "/api/swarm/intents/" + created.ID,
-		"note":   "登记是痕迹，不是执行许可；执行仍由指挥官/操作员派发。",
+		"note":   "登记是痕迹，不是执行许可；认领会由项目调度落实成 run（需项目在运行），操作员的派发入口也仍然可用。",
 	})
 }
 
-// Claim reserves a direction for this participant. It does not start a run and
-// does not clear an operator/commander hold: the store refuses a row that is not
-// claimable. Dispatch stays a separate commander/operator decision.
+// Claim reserves a direction for this participant. The claim itself does not
+// start a run and does not clear an operator/commander hold: the store refuses a
+// row that is not claimable. B's scheduler materialises the claim into a run on
+// its next pass (once the claimant's current direction has ended), and the
+// operator's explicit dispatch entry keeps working.
 func (s *Server) swarmClaimIntent(w http.ResponseWriter, r *http.Request) {
 	if !s.swarmEnabled(w) {
 		return
@@ -226,6 +244,9 @@ func (s *Server) swarmClaimIntent(w http.ResponseWriter, r *http.Request) {
 	ident, ok := identityOf(r)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "认领意图需要本轮协作身份")
+		return
+	}
+	if s.swarmAssessorRefuses(w, ident) {
 		return
 	}
 	id := r.PathValue("id")
@@ -257,6 +278,9 @@ func (s *Server) swarmClaimIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.routeAndDeliver()
+	// A claim is the trace that authorises the next run in B; let the
+	// scheduler materialise it without waiting for the operator.
+	go s.pump()
 	writeJSON(w, http.StatusOK, map[string]any{"intent": claimed})
 }
 
@@ -269,6 +293,9 @@ func (s *Server) swarmReleaseIntent(w http.ResponseWriter, r *http.Request) {
 	ident, ok := identityOf(r)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "释放认领需要本轮协作身份")
+		return
+	}
+	if s.swarmAssessorRefuses(w, ident) {
 		return
 	}
 	id := r.PathValue("id")
@@ -291,6 +318,9 @@ func (s *Server) swarmReleaseIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.routeAndDeliver()
+	// A release returns the direction to the queue; let the scheduler re-read
+	// the ledger instead of waiting for the next watchdog sweep.
+	go s.pump()
 	writeJSON(w, http.StatusOK, map[string]any{"intent": released})
 }
 
@@ -504,4 +534,65 @@ func (s *Server) registerSwarmRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/swarm/intents/{id}/claim", s.swarmClaimIntent)
 	mux.HandleFunc("POST /api/swarm/intents/{id}/release", s.swarmReleaseIntent)
 	mux.HandleFunc("POST /api/swarm/intents/{id}/subscribe", s.swarmSubscribeIntent)
+	// The closer's one write. It is a dedicated path instead of opening
+	// /api/goals/{id}/complete to every executor: a producer must not be able to
+	// stamp its own endpoint.
+	mux.HandleFunc("POST /api/swarm/assess/complete", s.swarmAssessComplete)
+}
+
+// swarmAssessorRefuses turns away the closer on the directions it must not
+// change. It answers true when the response has already been written.
+func (s *Server) swarmAssessorRefuses(w http.ResponseWriter, ident collab.Identity) bool {
+	in, ok := s.Store.GetIntent(ident.IntentID)
+	if !ok || !in.SwarmAssess {
+		return false
+	}
+	writeJSON(w, http.StatusForbidden, map[string]any{
+		"error": "收官判定轮不登记、不认领、不释放：本轮只判定目标是否达成",
+		"code":  "assessor_read_only",
+	})
+	return true
+}
+
+// swarmAssessComplete stamps one goal with cited facts. Only the closer may call
+// it: the handler re-reads the caller's direction instead of trusting a body
+// field, and the ledger still enforces the completion rules (cited facts, a
+// written reason, the project's premise policy).
+func (s *Server) swarmAssessComplete(w http.ResponseWriter, r *http.Request) {
+	if !s.swarmEnabled(w) {
+		return
+	}
+	ident, ok := identityOf(r)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "缺少本轮协作身份")
+		return
+	}
+	in, ok := s.Store.GetIntent(ident.IntentID)
+	if !ok || !in.SwarmAssess {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": "只有收官判定轮可以盖章；执行者请把事实落账，由收官轮判定",
+			"code":  "assessor_only",
+		})
+		return
+	}
+	var req struct {
+		GoalID string   `json:"goal_id"`
+		From   []string `json:"from"`
+		Note   string   `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求体不是 JSON")
+		return
+	}
+	g, err := ledger.CompleteGoalByRunGate(s.Store, req.GoalID, req.From, req.Note, ident.RunID,
+		store.GoalGate{ReviewsOff: s.ReviewsDisabled()}, s.premisePolicy())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.recordAction("complete", g.ID, g.Note)
+	// The stamp is what makes WorkFinished true; a pass lets the settlement
+	// pause the project without waiting for the next watchdog tick.
+	go s.pump()
+	writeJSON(w, http.StatusOK, map[string]any{"goal": g})
 }

@@ -1,10 +1,58 @@
 package swarm
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
+
+// A pinned fact or a basis-only fact already appeared in Sources, but its
+// evidence did not resolve in the detail projection.
+func TestLedgerResolvesEvidenceForEveryFactSource(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var facts []model.Fact
+	owner, err := st.CreateIntent(model.Intent{Title: "记录来源"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"pinned.txt", "basis.txt"} {
+		evidence, err := st.AddEvidence(model.Evidence{IntentID: owner.ID, Name: name, URI: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fact, err := st.AddFact(model.Fact{IntentID: owner.ID, Kind: "host", Title: name, EvidenceIDs: []string{evidence.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts = append(facts, fact)
+	}
+	in, err := st.CreateIntent(model.Intent{
+		Title: "引用证据", PinnedFactIDs: []string{facts[0].ID},
+		Sources: []model.IntentSource{{Kind: model.IntentSourceFact, ID: facts[1].ID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, found, err := BuildDetail(st, in.ID, true, true)
+	if err != nil || !found || len(detail.Evidence) != len(facts) {
+		t.Fatalf("detail evidence = %+v, found=%t, error=%v", detail.Evidence, found, err)
+	}
+	for _, proof := range detail.Evidence {
+		if proof.Missing || len(proof.SourceFactIDs) != 1 {
+			t.Fatalf("source evidence = %+v", proof)
+		}
+	}
+	page, err := BuildLedger(st, true, "", "", 1)
+	if err != nil || len(page.Intents) != 1 || page.Intents[0].ID != in.ID || page.Intents[0].Evidence != len(facts) {
+		t.Fatalf("summary = %+v, error=%v", page, err)
+	}
+}
 
 // The closed-review label is the honesty boundary this mode keeps: disabling
 // review relaxes the admission wait, it never turns an unverified assertion

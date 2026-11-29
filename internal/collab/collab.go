@@ -41,6 +41,12 @@ const CommanderID = "commander"
 // console records; there is no model session to wake. Acceptance is not read.
 const OperatorID = "operator"
 
+// SwarmID is the B (stigmergy) broadcast address: the operator's one-shot note
+// to "whatever runs next". It is not a session — the next executor run claims
+// the queued rows when it builds its inbox, and a row nobody claimed stays
+// queued. A-mode projects never address it.
+const SwarmID = "swarm"
+
 // ParticipantID is the stable collaboration identity of an intent. It survives
 // run generations: the same direction keeps one address, while the token's
 // generation says which holder is currently speaking.

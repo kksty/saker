@@ -27,6 +27,10 @@ func (s *Server) projectCloseout(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Decider == nil || !s.Decider.Status().Enabled {
 		s.controlMu.Unlock()
+		if s.SwarmEnabled() {
+			writeErr(w, http.StatusConflict, "B 模式没有指挥官收口轮：目标达成由收官判定或操作员盖章处理")
+			return
+		}
 		writeErr(w, http.StatusConflict, "指挥官未启用，请先配置模型")
 		return
 	}

@@ -135,6 +135,17 @@ func (s *Server) pump() {
 	if s.deleting.Load() || s.paused.Load() || s.closing.Load() {
 		return
 	}
+	s.pumpQueue()
+	// B has no commander to notice a claim or a finished engagement, so the
+	// same scheduler pass that drives waits and paused runs also materialises
+	// participant claims and settles a finished project.
+	s.swarmKick()
+}
+
+// pumpQueue is the pre-existing scheduler body. It is separate so its early
+// returns still mean "stop scheduling this pass" without skipping the swarm
+// supervisor that runs after it.
+func (s *Server) pumpQueue() {
 	for _, in := range s.Store.ListIntents() {
 		if in.Status != model.StatusPending || in.Hold || in.Wait != nil || in.Aborted || !s.pauseInterrupted(in) {
 			continue

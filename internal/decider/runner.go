@@ -992,56 +992,23 @@ func (r *Runner) debounce(ctx context.Context, reason string) (string, bool) {
 }
 
 func (r *Runner) needsAttention() bool {
-	for _, g := range r.Store.Goals() {
-		if !g.Closed && (!g.Met || g.ReceiptStale) {
-			return true
-		}
-	}
-	for _, in := range r.Store.ListIntents() {
-		switch in.Status {
-		case model.StatusPending, model.StatusFailed, model.StatusReviewFailed:
-			if !in.Hold {
-				return true
-			}
-		case model.StatusRunning, model.StatusClaimed, model.StatusWaiting:
-			return true
-		case model.StatusReviewing:
-			// The fixed review phase owns its own wake when it finishes. Waking
-			// the commander merely because a review is running makes it poll a
-			// direction it must not act on yet.
-		}
+	if r.Store == nil {
+		return false
 	}
 	// A message addressed to the commander wakes the loop directly (D88), so an
 	// idle project with nothing open has nothing to attend to.
-	return false
+	return r.Store.NeedsAttention()
 }
 
-// workFinished is "the engagement the operator chartered is complete": at
-// least one goal exists and all goals are met, with nothing pending or running.
-// A project with no goals is deliberately not finished — it may be a fresh
-// engagement the operator is still setting up, and auto-pausing it would fight
-// the next click.
+// workFinished is "the engagement the operator chartered is complete".
 func (r *Runner) workFinished() bool {
-	if r.Store == nil || r.needsAttention() || r.hasReviewing() {
-		return false
-	}
-	for _, g := range r.Store.Goals() {
-		if !g.Closed {
-			return true
-		}
-	}
-	return false
+	return r.Store != nil && r.Store.WorkFinished()
 }
 
 // hasReviewing keeps completion/pause from firing while a fixed review phase is
 // still running. It does not wake the commander; the review completion does.
 func (r *Runner) hasReviewing() bool {
-	for _, in := range r.Store.ListIntents() {
-		if in.Status == model.StatusReviewing {
-			return true
-		}
-	}
-	return false
+	return r.Store != nil && r.Store.HasReviewing()
 }
 
 // settleIfDone hands a finished project to the control plane once, so it can

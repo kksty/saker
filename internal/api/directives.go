@@ -82,10 +82,29 @@ func (s *Server) operatorDirective(w http.ResponseWriter, r *http.Request) {
 	}
 	target := strings.ToLower(strings.TrimSpace(req.Target))
 	switch target {
-	case "commander", "project", "intent", "executors":
+	case "commander", "project", "intent", "executors", "swarm":
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target 只能是 commander、project、intent 或 executors（群发）", "code": "directive_invalid"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target 只能是 commander、project、intent、executors（群发）或 swarm（B 蜂群）", "code": "directive_invalid"})
 		return
+	}
+	// B has no commander to read a one-shot or to re-state a standing
+	// instruction. Answering 409 with the working alternative is better than
+	// queueing a row nobody will ever claim.
+	if s.SwarmEnabled() {
+		if target == "commander" {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": "B 模式没有指挥官：一次性提示发给「蜂群」（下一个 run 读取）或某个意图",
+				"code":  "directive_no_commander",
+			})
+			return
+		}
+		if req.Persistent {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": "B 模式没有指挥官转述持续指令：长期约束请写进项目文档（起点 / 终点 / 内置约束），一次性提示发给蜂群或某个意图",
+				"code":  "directive_no_standing",
+			})
+			return
+		}
 	}
 	if target == "commander" && (req.Persistent || req.Steer) {
 		// A constraint is project/direction state, not a private chat with one
@@ -116,6 +135,14 @@ func (s *Server) operatorDirective(w http.ResponseWriter, r *http.Request) {
 	}
 	if target == "commander" {
 		s.writeCommanderDirective(w, r, text, req.IdempotencyKey)
+		return
+	}
+	if target == "swarm" {
+		if req.Persistent || req.Steer {
+			writeErr(w, 400, "发给蜂群只支持一次性提示")
+			return
+		}
+		s.writeSwarmDirective(w, r, text, req.IdempotencyKey)
 		return
 	}
 	if target == "project" {
@@ -202,6 +229,36 @@ func (s *Server) writeCommanderDirective(w http.ResponseWriter, r *http.Request,
 	})
 }
 
+// writeSwarmDirective queues one operator note for whichever executor run comes
+// next. There is no session to interrupt: the row is claimed when that run
+// builds its inbox. The idle check is told an operator answer arrived, so an
+// idle swarm spends a seed to read it instead of stopping at the operator
+// request it had already filed.
+func (s *Server) writeSwarmDirective(w http.ResponseWriter, r *http.Request, text, idem string) {
+	msg, isNew, err := s.Store.AddMessage(model.Message{
+		ProjectID:         s.projectID(),
+		FromParticipantID: collab.OperatorID,
+		ToParticipantID:   collab.SwarmID,
+		Kind:              "directive",
+		Text:              text,
+		Durable:           true,
+		IdempotencyKey:    directiveMessageKey("swarm", "swarm", idem),
+		Status:            model.MessageQueued,
+	})
+	if err != nil {
+		s.writeDirectiveMessageError(w, collab.SwarmID, err)
+		return
+	}
+	if isNew {
+		s.swarmOperatorAnswer.Store(true)
+		go s.pump()
+	}
+	s.recordAction("directive", collab.SwarmID, text)
+	writeJSON(w, http.StatusAccepted, directiveResult{
+		Kind: "message", Target: "swarm", Created: isNew, Delivery: msg.Status, Message: &msg,
+	})
+}
+
 func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, text string, target model.Intent, idem string) {
 	var escalation *directiveEscalation
 	if target.Status == model.StatusDone || target.Status == model.StatusFailed || target.Status == model.StatusReviewFailed || target.Status == model.StatusParked {
@@ -235,6 +292,13 @@ func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, te
 		// decide, and so "was this escalated" is answerable from the ledger
 		// afterwards. The row points at the original message instead of restating
 		// it, and the receipt carries its id.
+		// B has no commander: the message itself is the whole record.
+		if s.SwarmEnabled() {
+			writeJSON(w, http.StatusAccepted, directiveResult{
+				Kind: "message", Target: "intent", IntentID: target.ID, Created: isNew, Delivery: msg.Status, Message: &msg,
+			})
+			return
+		}
 		if esc, _, escErr := s.escalateDirectionDirective(r.Context(), target, msg); escErr != nil {
 			log.Printf("directive %s: 上报指挥官失败：%v", msg.ID, escErr)
 		} else {

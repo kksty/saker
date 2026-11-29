@@ -351,11 +351,32 @@ func (s *Server) listParticipants(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"participants": s.participantViews()})
 }
 
+// swarmAssessorIntent reports whether intentID is a B closer. It is the one
+// role allowed past a few commander-only write guards; the intent flag is read
+// from the ledger, never from a request field.
+func (s *Server) swarmAssessorIntent(intentID string) bool {
+	if !s.SwarmEnabled() || intentID == "" {
+		return false
+	}
+	in, ok := s.Store.GetIntent(intentID)
+	return ok && in.SwarmAssess
+}
+
 func (s *Server) participantViews() []participantView {
-	out := []participantView{{
-		ID: collab.CommanderID, Kind: "commander", Title: "指挥官",
-		Contactable: true, Note: "可以直接发消息：正在跑的一轮经 IOA 送入，否则排队并在下一轮提示词里注入",
-	}}
+	var out []participantView
+	if s.SwarmEnabled() {
+		// B has no commander to address. The project-level channel is the swarm:
+		// a one-shot note the next executor run reads.
+		out = append(out, participantView{
+			ID: collab.SwarmID, Kind: "swarm", Title: "蜂群",
+			Contactable: true, Note: "一次性提示：下一个执行者 run 读取；当前没有 run 时排队",
+		})
+	} else {
+		out = append(out, participantView{
+			ID: collab.CommanderID, Kind: "commander", Title: "指挥官",
+			Contactable: true, Note: "可以直接发消息：正在跑的一轮经 IOA 送入，否则排队并在下一轮提示词里注入",
+		})
+	}
 	latest := s.latestRuns()
 	for _, in := range s.Store.ListIntents() {
 		out = append(out, s.participantOf(in, latest[in.ID]))
@@ -605,8 +626,11 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 	// worth the operator's attention. Before this guard an executor could post
 	// straight to the console page, which produced operator-visible chatter the
 	// loop never saw and nobody was watching.
-	if req.To == collab.OperatorID && id.ParticipantID != collab.CommanderID {
-		writeErr(w, http.StatusForbidden, "执行者不直接联系操作员：请发给指挥官，由它决定是否上报操作员")
+	// The closer is the B exception: it is the role that decides whether the
+	// endpoint was reached, so it must be able to say "not reached, here is the
+	// blocker" to the operator. Ordinary executors still go through the loop.
+	if req.To == collab.OperatorID && id.ParticipantID != collab.CommanderID && !s.swarmAssessorIntent(id.IntentID) {
+		writeErr(w, http.StatusForbidden, "执行者不直接联系操作员：请发给指挥官，或把下一步登记成意图，由它决定是否上报操作员")
 		return
 	}
 	if req.To == collab.OperatorID {

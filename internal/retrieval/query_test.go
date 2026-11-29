@@ -2,11 +2,28 @@ package retrieval
 
 import (
 	"fmt"
-	"github.com/kksty/saker/internal/model"
-	"github.com/kksty/saker/internal/store"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
+
+func TestLedgerOrdersIntentsBeforeFormattingTimestamps(t *testing.T) {
+	second := time.Date(2026, time.November, 29, 10, 0, 0, 0, time.UTC)
+	older := model.Intent{ID: "a", UpdatedAt: second.Add(time.Millisecond)}
+	newer := model.Intent{ID: "z", UpdatedAt: second.Add(2 * time.Millisecond)}
+	// Both timestamps render as the same second. Sorting their display strings
+	// allowed the older intent to win by ID, even at the limit boundary.
+	if !newerIntentFirst(newer, older) || newerIntentFirst(older, newer) {
+		t.Fatal("ledger did not order same-second updates by actual timestamp")
+	}
+	newer.UpdatedAt = older.UpdatedAt.In(time.FixedZone("UTC+8", 8*60*60))
+	if !newerIntentFirst(older, newer) {
+		t.Fatal("equal instants must use ID as the tie breaker")
+	}
+}
 
 func ledger(t *testing.T) *store.Store {
 	t.Helper()

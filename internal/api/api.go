@@ -264,6 +264,14 @@ type Server struct {
 	// this only keeps two pumps from scanning the same queue and logging the
 	// same capacity errors.
 	pumpMu sync.Mutex
+	// swarmFailed memoises the last B dispatch refusal per claimed direction, so
+	// a permanently blocked claim does not print the same line on every sweep.
+	// Only swarmDispatch touches it, and only while pumpMu is held.
+	swarmFailed map[string]string
+	// swarmOperatorAnswer asks the next idle seed to run even though the previous
+	// seed produced nothing: the operator just answered a request, which is new
+	// ledger input for the peers even when the last read produced no fact.
+	swarmOperatorAnswer atomic.Bool
 	// reviewsPaused is the review kill switch, independent of the project pause
 	// (D124/D137): an operator can stop reviews without resuming the commander,
 	// or keep reviewing while the engagement is paused.
@@ -5129,6 +5137,9 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 		// operator can tell "the board changed, a round is due" from "nothing
 		// new, the heartbeat will skip" without guessing.
 		Digest string `json:"digest"`
+		// Swarm tells the console that the project has no commander and that the
+		// project-level message channel is the swarm address.
+		Swarm bool `json:"swarm,omitempty"`
 		// HandoffWarnings are the latest runs' non-fatal handoff problems (e.g.
 		// evidence paths that could not be registered). Bounded; the full list
 		// is on each run in /api/runs (task-17).
@@ -5142,11 +5153,16 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 
 		Usage:           board.Tokens(s.Store, time.Now()),
 		Digest:          digest,
+		Swarm:           s.SwarmEnabled(),
 		HandoffWarnings: recentHandoffWarnings(s.Store, 5, harnessSession(r)), Reviews: reviews})
 }
 
 func (s *Server) triggerDecide(w http.ResponseWriter, r *http.Request) {
 	if s.Decider == nil {
+		if s.SwarmEnabled() {
+			writeErr(w, 503, "B 模式没有指挥官：待办由项目调度派发，不需要触发指挥官轮次")
+			return
+		}
 		writeErr(w, 503, "指挥官未启用（--no-decider）")
 		return
 	}

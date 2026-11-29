@@ -18,6 +18,23 @@ export function swarmStatusLabel(status: string): string {
   return INTENT_STATUS[status] ?? status ?? '未知'
 }
 
+export function swarmStatusTone(status: string): 'success' | 'warning' | 'caution' | 'muted' {
+  switch (status) {
+    case 'claimed':
+    case 'running':
+    case 'waiting':
+    case 'reviewing':
+      return 'warning'
+    case 'done':
+      return 'success'
+    case 'failed':
+    case 'review_failed':
+      return 'caution'
+    default:
+      return 'muted'
+  }
+}
+
 const SOURCE_KIND: Record<string, string> = {
   fact: '事实/线索',
   evidence: '证据',

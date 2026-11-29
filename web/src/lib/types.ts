@@ -1120,7 +1120,9 @@ export interface ChatResult {
  * the dedicated 操作员指令 surface (same endpoint, persistent=true), never by the
  * composer: a hint typed into chat must not silently become a standing rule.
  */
-export type DirectiveTarget = 'commander' | 'project' | 'intent' | 'executors'
+/** In B the project-level channel is `swarm` (the next executor run reads it);
+ *  `commander` is refused by the server with `directive_no_commander`. */
+export type DirectiveTarget = 'commander' | 'project' | 'intent' | 'executors' | 'swarm'
 export type DirectiveKind = 'message' | 'instruction' | 'steer' | 'broadcast'
 
 /** POST /api/directives. Invalid combinations are 400 `directive_invalid`:
@@ -1546,6 +1548,9 @@ export interface DeciderActivity {
 }
 
 export interface BoardResponse extends BoardView {
+  /** True for a B (stigmergy) project: no commander, and the project-level
+   *  message channel is the swarm address. */
+  swarm?: boolean
   operator_frontier?: OperatorFrontierItem[]
   /** Automatic review queue state. Pending is the queued set only; cooling and
    *  blocked are waiting on their own conditions, and rejected is an independent
@@ -1996,6 +2001,8 @@ export interface SwarmLedger {
   reviews_disabled: boolean
   intents: SwarmLedgerEntry[]
   total: number
+  previous_cursor?: string
+  next_cursor?: string
   note?: string
 }
 

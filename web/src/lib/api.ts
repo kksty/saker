@@ -562,8 +562,8 @@ export const api = {
 
   // B (stigmergy) ledger. The server answers 404 with code swarm_disabled when
   // the project has not opted in; the view keeps that as a state, not a crash.
-  swarmLedger: (status = '', limit = 100) =>
-    get<SwarmLedger>(`${pbase()}/api/swarm/intents${queryString({ status, limit })}`),
+  swarmLedger: (status = '', limit = 100, cursor?: string) =>
+    get<SwarmLedger>(`${pbase()}/api/swarm/intents${queryString({ status, limit, cursor })}`),
   swarmIntent: (id: string) =>
     get<SwarmDetail>(`${pbase()}/api/swarm/intents/${encodeURIComponent(id)}`),
   swarmFeed: (cursor?: string) =>

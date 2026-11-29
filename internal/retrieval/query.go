@@ -225,23 +225,39 @@ type IntentQuery struct {
 	Limit  int    `json:"-"`
 }
 type IntentPage struct {
-	Intents []model.Intent `json:"intents"`
+	Intents        []model.Intent `json:"intents"`
+	PreviousCursor string         `json:"previous_cursor,omitempty"`
 	PageInfo
 }
 
 func Intents(s *store.Store, q IntentQuery) (IntentPage, error) {
+	page, _, err := intentPage(s, q, false)
+	return page, err
+}
+
+// UpdatedIntents provides the ledger summary's order and the matching
+// snapshot for resolving its counts and references.
+func UpdatedIntents(s *store.Store, q IntentQuery) (IntentPage, store.DB, error) {
+	return intentPage(s, q, true)
+}
+
+func intentPage(s *store.Store, q IntentQuery, updatedFirst bool) (IntentPage, store.DB, error) {
 	switch q.Queue {
 	case "", "claimable", "claimed":
 	default:
-		return IntentPage{}, fmt.Errorf("invalid intent queue")
+		return IntentPage{}, store.DB{}, fmt.Errorf("invalid intent queue")
+	}
+	kind := "intents"
+	if updatedFirst {
+		kind = "updated_intents"
 	}
 	key := queryKey(struct {
 		Type  string
 		Query IntentQuery
-	}{"intents", q})
+	}{kind, q})
 	db, c, e := read(s, q.Cursor, key)
 	if e != nil {
-		return IntentPage{}, e
+		return IntentPage{}, store.DB{}, e
 	}
 	rows := []model.Intent{}
 	for _, in := range db.Intents {
@@ -256,6 +272,9 @@ func Intents(s *store.Store, q IntentQuery) (IntentPage, error) {
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool {
+		if updatedFirst {
+			return newerIntentFirst(rows[i], rows[j])
+		}
 		if !rows[i].CreatedAt.Equal(rows[j].CreatedAt) {
 			return rows[i].CreatedAt.Before(rows[j].CreatedAt)
 		}
@@ -263,19 +282,32 @@ func Intents(s *store.Store, q IntentQuery) (IntentPage, error) {
 	})
 	out := IntentPage{Intents: []model.Intent{}, PageInfo: PageInfo{Total: len(rows), Version: c.Version}}
 	if c.Offset > len(rows) {
-		return out, fmt.Errorf("invalid_cursor")
+		return out, store.DB{}, fmt.Errorf("invalid_cursor")
 	}
-	end := c.Offset + pageLimit(q.Limit)
+	limit := pageLimit(q.Limit)
+	end := c.Offset + limit
 	if end > len(rows) {
 		end = len(rows)
 	}
 	out.Intents = rows[c.Offset:end]
+	if updatedFirst && c.Offset > 0 {
+		previous := c
+		previous.Offset = max(0, c.Offset-limit)
+		out.PreviousCursor = encode(previous)
+	}
 	out.HasMore = end < len(rows)
 	if out.HasMore {
 		c.Offset = end
 		out.NextCursor = encode(c)
 	}
-	return out, nil
+	return out, db, nil
+}
+
+func newerIntentFirst(a, b model.Intent) bool {
+	if !a.UpdatedAt.Equal(b.UpdatedAt) {
+		return a.UpdatedAt.After(b.UpdatedAt)
+	}
+	return a.ID < b.ID
 }
 
 type ChangePage struct {

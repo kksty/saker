@@ -31,6 +31,13 @@ func TestSwarmJointCollaborationWithoutCommander(t *testing.T) {
 	if !f.srv.ReviewsDisabled() {
 		t.Fatal("B mode must have the review gate closed for this scenario")
 	}
+	// The collaboration below happens while dispatch is paused: claims must stay
+	// reservations until the project runs, so the concurrent-claim and
+	// release steps observe the ledger rather than a live run. Step 6 resumes and
+	// checks that the surviving claim becomes the run with no operator dispatch.
+	if rec := call(t, f.srv, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
+		t.Fatalf("pause = %d %s", rec.Code, rec.Body.String())
+	}
 
 	// 1. A publishes an observation that no recipient is addressed. The unrouted
 	// publication is the record a later executor must still be able to find.
@@ -198,12 +205,13 @@ func TestSwarmJointCollaborationWithoutCommander(t *testing.T) {
 	holder, _ := f.p.Store.GetIntent(workA.ID)
 	beforeDispatch := holder.Attempts
 
-	// 6. The operator's existing dispatch entry creates the only run, reusing the
-	// claim's generation. The commander is still absent.
-	rec = call(t, f.srv, http.MethodPost, "/api/intents/"+workA.ID+"/run", nil)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("operator dispatch = %d %s", rec.Code, rec.Body.String())
+	// 6. Resuming the project is enough: the surviving claim is the next step, so
+	// the scheduler materialises it into the only run and reuses the claim's
+	// generation. Neither a commander nor an operator dispatch is involved.
+	if rec := call(t, f.srv, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
+		t.Fatalf("resume = %d %s", rec.Code, rec.Body.String())
 	}
+	waitSwarm(t, "恢复后认领没有自动派发", func() bool { return len(f.p.Store.Runs()) > 0 })
 	if !f.srv.WaitIdle(5 * time.Second) {
 		t.Fatal("fake executor did not finish")
 	}

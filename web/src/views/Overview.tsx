@@ -377,7 +377,7 @@ export function Overview({
                   }
                   bodyClassName="p-0"
                 >
-                  <ChatComposer paused={paused} runningExecutors={board.runs.running} onSent={refreshAll} />
+                  <ChatComposer paused={paused} runningExecutors={board.runs.running} swarm={board.swarm ?? false} onSent={refreshAll} />
                 </Panel>
                 <FactsDisclosure
                   items={board.recent_facts ?? []}

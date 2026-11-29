@@ -272,7 +272,7 @@ func (s *Server) resolveOperatorRequest(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"request": out})
 }
 
-// notifyCommanderOfResolvedRequest tells the commander that a request it filed
+// notifyCommanderOfResolvedRequest tells the decider that a request it filed
 // has an answer. A request is a ledger row, not a project pause: the commander
 // keeps dispatching other directions while the operator decides, so the
 // answer is news the next round must act on (use the granted scope, or decide it
@@ -285,7 +285,20 @@ func (s *Server) resolveOperatorRequest(w http.ResponseWriter, r *http.Request) 
 // the three project documents and the current ledger still decide what may run.
 // A failed write is logged and the decider is still woken, because the request
 // row already carries the answer the round can read back.
+//
+// In B there is no commander to message: the peers read the resolved row from
+// their own session, so the scheduler gets the answer as a reason to spend one
+// idle direction even when the previous seed produced nothing.
 func (s *Server) notifyCommanderOfResolvedRequest(ctx context.Context, out model.OperatorRequest) {
+	// B has no commander to notify. The request row is already the answer the
+	// peers read from their own session, so the only thing left to do is give an
+	// idle swarm one direction to act on it; a live swarm will pick the row up on
+	// its next turn.
+	if s.SwarmEnabled() {
+		s.swarmOperatorAnswer.Store(true)
+		s.KickWork()
+		return
+	}
 	action := strings.TrimSpace(out.Action)
 	text := "操作员已处理授权请求 " + out.ID
 	if action != "" {
