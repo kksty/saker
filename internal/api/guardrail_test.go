@@ -399,3 +399,68 @@ func TestGuardrailResolveValidationAndOperatorOnly(t *testing.T) {
 		t.Fatalf("session pending = %d %s", pending.Code, pending.Body.String())
 	}
 }
+
+// A sub-session's intercepted tool call is part of its parent run's approval
+// surface: the operator reads and resolves it while looking at the parent, and
+// the harness maps the operation id to the exact child session. The parent
+// remains the addressable review session because that is what locates the run's
+// node; the harness scope test covers the child lookup.
+func TestGuardrailPendingSurfacesChildSessionReview(t *testing.T) {
+	review := pendingReview()
+	review.SessionId = "child-1"
+	hub := &guardrailHub{t: t, pending: []*guardrail.Review{review}}
+	s, _, logPath, _ := guardrailServer(t, hub)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/guardrail/pending?session=sess-1", nil)
+	rec := httptest.NewRecorder()
+	s.guardrailPending(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pending = %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		State   string `json:"state"`
+		Count   int    `json:"count"`
+		Pending []struct {
+			OperationID string `json:"operation_id"`
+			SessionID   string `json:"session_id"`
+		} `json:"pending"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.State != "available" || out.Count != 1 || len(out.Pending) != 1 ||
+		out.Pending[0].OperationID != "op-1" || out.Pending[0].SessionID != "sess-1" {
+		t.Fatalf("child review was not surfaced under the parent run: %s", rec.Body.String())
+	}
+
+	inbox := httptest.NewRecorder()
+	s.operatorInbox(inbox, httptest.NewRequest(http.MethodGet, "/api/operator-inbox", nil))
+	var view struct {
+		Guardrail struct {
+			Count    int            `json:"count"`
+			Sessions map[string]int `json:"sessions"`
+		} `json:"guardrail"`
+	}
+	if err := json.Unmarshal(inbox.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Guardrail.Count != 1 || view.Guardrail.Sessions["sess-1"] != 1 {
+		t.Fatalf("inbox did not attribute the child review to the run: %s", inbox.Body.String())
+	}
+
+	resp := s.resolveGuardrail(context.Background(), "sess-1", "op-1", true, "operator approved")
+	if resp.State != "resolved" {
+		t.Fatalf("resolve = %+v", resp)
+	}
+	resolved := hub.resolvedRequests()
+	if len(resolved) != 1 || resolved[0].SessionId != "sess-1" || resolved[0].OperationId != "op-1" || !resolved[0].Approve {
+		t.Fatalf("hub resolve request = %+v", resolved)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"action":"resolve"`) || !strings.Contains(string(raw), `"session_id":"sess-1"`) {
+		t.Fatalf("resolve was not journaled under the parent: %s", raw)
+	}
+}
