@@ -8,11 +8,14 @@ import (
 func (s *Store) Watermark() ReadVersion {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	v := ReadVersion{Epoch: s.readEpoch}
+	return s.watermarkLocked()
+}
+
+func (s *Store) watermarkLocked() ReadVersion {
 	if s.db.Memory != nil {
-		v = ReadVersion{s.db.Memory.Epoch, s.db.Memory.Seq}
+		return ReadVersion{s.db.Memory.Epoch, s.db.Memory.Seq}
 	}
-	return v
+	return ReadVersion{Epoch: s.readEpoch}
 }
 
 func (s *Store) ChangeWindow(v ReadVersion, after uint64, limit int) ([]Change, int, error) {

@@ -16,8 +16,18 @@ func (s *Store) RebuildIndexes() error {
 	if _, err = tx.Exec("DELETE FROM relations"); err != nil {
 		return err
 	}
+	for _, stmt := range []string{
+		relationSourceIndex,
+		relationTargetIndex,
+		"DROP INDEX IF EXISTS relations_source",
+		"DROP INDEX IF EXISTS relations_target",
+	} {
+		if _, err = tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
 	for _, r := range s.records {
-		if err = writeSQLiteRow(tx, Change{Kind: r.kind, ID: r.id, Position: r.position, Version: r.version, Seq: r.seq, Value: r.raw, Operation: "move"}); err != nil {
+		if err = updateSQLiteIndexes(tx, r.kind, r.id, record{}, r, "rebuild"); err != nil {
 			return err
 		}
 	}

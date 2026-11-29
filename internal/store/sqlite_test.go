@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -214,5 +215,78 @@ func TestIndexRebuildPreservesContentAndVersions(t *testing.T) {
 	}
 	if before != s.ContentHash() || watermark != s.Watermark() {
 		t.Fatal("derived rebuild changed content")
+	}
+}
+
+// A metadata update used to delete and reinsert the full FTS document even
+// though none of its indexed columns changed. Block writes to the FTS content
+// table to distinguish metadata writes from actual search-text changes.
+func TestFactMetadataUpdateLeavesSearchIndexUntouched(t *testing.T) {
+	s := sqliteLedger(t)
+	f, err := s.AddFact(model.Fact{Title: "original text", Tags: []string{"before"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.sqlite.db.Exec(`CREATE TRIGGER block_search_rewrite BEFORE DELETE ON fact_search_content
+		BEGIN SELECT RAISE(ABORT,'fixture index rewrite'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateFact(f.ID, func(f *model.Fact) { f.Tags = []string{"after"} }); err != nil {
+		t.Fatal(err)
+	}
+	before := s.Watermark()
+	if _, err := s.UpdateFact(f.ID, func(f *model.Fact) { f.Title = "replacement text" }); err == nil {
+		t.Fatal("text change committed without its search index")
+	}
+	got, _ := s.FactByID(f.ID)
+	if got.Title != "original text" || len(got.Tags) != 1 || got.Tags[0] != "after" || s.Watermark() != before {
+		t.Fatalf("failed index write changed the committed fact: %+v", got)
+	}
+	if _, err := s.sqlite.db.Exec("DROP TRIGGER block_search_rewrite"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateFact(f.ID, func(f *model.Fact) { f.Title = "replacement text" }); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{"original": 0, "replacement": 1} {
+		matches, used, err := s.FullTextCandidates(query)
+		if err != nil || !used || len(matches) != want {
+			t.Fatalf("search %q: matches=%v indexed=%v err=%v", query, matches, used, err)
+		}
+	}
+}
+
+// A SQLite snapshot reads meta, objects and versions via separate statements.
+// A writer may commit between statements, so all three need one transaction.
+func TestReadSnapshotStaysConsistentDuringCommits(t *testing.T) {
+	s := sqliteLedger(t)
+	f, err := s.AddFact(model.Fact{Title: "initial value"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		<-start
+		for i := 0; i < 40; i++ {
+			if _, err := s.UpdateFact(f.ID, func(f *model.Fact) {
+				f.Title = fmt.Sprintf("observation %02d", i)
+			}); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	close(start)
+	defer func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	for i := 0; i < 40; i++ {
+		if _, err := ReadSnapshot(s.Path()); err != nil {
+			t.Fatalf("snapshot during commit: %v", err)
+		}
 	}
 }

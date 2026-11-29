@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
@@ -95,7 +94,10 @@ func read(s *store.Store, token, key string) (store.DB, cursor, error) {
 // Terms are ANDed, with title/summary weighting; independent terms no longer
 // require one contiguous substring. Exact IDs and explicit tags remain usable.
 func TextScore(q, title, summary, doc string) (int, bool) {
-	terms := strings.Fields(strings.ToLower(strings.TrimSpace(q)))
+	return textScore(strings.Fields(strings.ToLower(q)), title, summary, doc)
+}
+
+func textScore(terms []string, title, summary, doc string) (int, bool) {
 	if len(terms) == 0 {
 		return 0, true
 	}
@@ -124,45 +126,39 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 		Type  string
 		Query FactQuery
 	}{"facts", q})
-	db, c, e := read(s, q.Cursor, key)
-	if e != nil {
-		return FactPage{}, e
-	}
-	type ranked struct {
-		fact      model.Fact
-		score     int
-		createdAt time.Time
-	}
-	var candidates map[string]float64
-	var indexed bool
-	if !q.Session {
-		var indexErr error
-		candidates, indexed, indexErr = s.FullTextCandidatesAt(q.Q, c.Version)
-		if indexErr != nil {
-			return FactPage{}, indexErr
+	c := cursor{Query: key}
+	var version *store.ReadVersion
+	if q.Cursor != "" {
+		var err error
+		c, err = decode(q.Cursor, key)
+		if err != nil {
+			return FactPage{}, err
 		}
+		version = &c.Version
 	}
-	rows := []ranked{}
-	facts := db.Facts
+	query := q.Q
 	if q.Session {
-		facts = append([]model.Fact(nil), db.Facts...)
+		query = ""
+	}
+	original, snapshot, err := s.ReadFacts(version, query)
+	if err != nil {
+		return FactPage{}, err
+	}
+	c.Version = snapshot
+	facts := original
+	if q.Session {
+		facts = append([]model.Fact(nil), original...)
 		s.ProjectSessionFacts(facts)
 	}
-	for i, f := range facts {
-		if indexed {
-			if _, ok := candidates[f.ID]; !ok {
-				direct := false
-				for _, term := range strings.Fields(strings.ToLower(q.Q)) {
-					if strings.Contains(strings.ToLower(f.ID), term) {
-						direct = true
-					}
-				}
-				if !direct {
-					continue
-				}
-			}
-		}
-		if q.Kind != "" && f.Kind != q.Kind || q.Intent != "" && db.Facts[i].IntentID != q.Intent || q.Status != "" && f.Status != q.Status {
+	type ranked struct {
+		index int
+		score int
+	}
+	rows := []ranked{}
+	terms := strings.Fields(strings.ToLower(q.Q))
+	for i := range facts {
+		f := &facts[i]
+		if q.Kind != "" && f.Kind != q.Kind || q.Intent != "" && original[i].IntentID != q.Intent || q.Status != "" && f.Status != q.Status {
 			continue
 		}
 		if q.Tag != "" {
@@ -176,28 +172,32 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 				continue
 			}
 		}
-		score, ok := TextScore(q.Q, f.ID+" "+f.Title, f.Summary, f.Doc)
+		score, ok := 0, true
+		if len(terms) > 0 {
+			score, ok = textScore(terms, f.ID+" "+f.Title, f.Summary, f.Doc)
+		}
 		if ok {
-			rows = append(rows, ranked{f, score, db.Facts[i].CreatedAt})
+			rows = append(rows, ranked{i, score})
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if q.Sort == "severity" {
-			if ra, rb := model.SeverityRank(a.fact.Severity), model.SeverityRank(b.fact.Severity); ra != rb {
+			if ra, rb := model.SeverityRank(facts[a.index].Severity), model.SeverityRank(facts[b.index].Severity); ra != rb {
 				return ra > rb
 			}
 		}
 		if a.score != b.score {
 			return a.score > b.score
 		}
-		if !a.createdAt.Equal(b.createdAt) {
+		at, bt := original[a.index].CreatedAt, original[b.index].CreatedAt
+		if !at.Equal(bt) {
 			if q.Ascending {
-				return a.createdAt.Before(b.createdAt)
+				return at.Before(bt)
 			}
-			return a.createdAt.After(b.createdAt)
+			return at.After(bt)
 		}
-		return a.fact.ID < b.fact.ID
+		return facts[a.index].ID < facts[b.index].ID
 	})
 	out := FactPage{Facts: []model.Fact{}, PageInfo: PageInfo{Total: len(rows), Version: c.Version}}
 	if c.Offset > len(rows) {
@@ -208,7 +208,7 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 		end = len(rows)
 	}
 	for _, r := range rows[c.Offset:end] {
-		out.Facts = append(out.Facts, r.fact)
+		out.Facts = append(out.Facts, facts[r.index])
 	}
 	out.HasMore = end < len(rows)
 	if out.HasMore {

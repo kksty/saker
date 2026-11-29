@@ -16,7 +16,7 @@ func (s *Store) cachedView(seq uint64) (DB, bool) {
 	if !ok {
 		return DB{}, false
 	}
-	return v.db.clone(), true
+	return v.db, true
 }
 
 func (s *Store) cacheView(seq uint64, db DB, bytes int) {

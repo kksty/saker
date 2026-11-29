@@ -4,13 +4,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/kksty/saker/internal/model"
-	_ "modernc.org/sqlite"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/kksty/saker/internal/model"
+	_ "modernc.org/sqlite"
+)
+
+const (
+	relationSourceIndex = "CREATE INDEX IF NOT EXISTS relations_source_cover ON relations(source,target,relation)"
+	relationTargetIndex = "CREATE INDEX IF NOT EXISTS relations_target_cover ON relations(target,source,relation)"
 )
 
 type sqliteBackend struct{ db *sql.DB }
@@ -65,26 +72,7 @@ func openSQLite(path string, pooled bool) (*Store, error) {
 	}
 	fail := func(e error) (*Store, error) { _ = db.Close(); return nil, e }
 	if fresh {
-		for _, stmt := range []string{
-			`CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL)`,
-			`CREATE TABLE objects (kind TEXT NOT NULL,id TEXT NOT NULL,position INTEGER NOT NULL,version INTEGER NOT NULL,seq INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(kind,id))`,
-			`CREATE INDEX objects_order ON objects(kind,position,id)`,
-			`CREATE TABLE versions (seq INTEGER PRIMARY KEY,kind TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,payload BLOB NOT NULL)`,
-			`CREATE INDEX versions_object ON versions(kind,id,seq)`,
-			`CREATE VIRTUAL TABLE fact_search USING fts5(id UNINDEXED,title,summary,doc,tokenize='trigram')`,
-			`CREATE TABLE vectors (seq INTEGER PRIMARY KEY AUTOINCREMENT,model TEXT NOT NULL,hash TEXT NOT NULL,vector BLOB NOT NULL,UNIQUE(model,hash))`,
-			`CREATE TABLE relations (owner TEXT NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL,relation TEXT NOT NULL,PRIMARY KEY(owner,source,target,relation))`,
-			`CREATE INDEX relations_source ON relations(source)`, `CREATE INDEX relations_target ON relations(target)`,
-			`PRAGMA user_version=1`,
-		} {
-			if _, err = db.Exec(stmt); err != nil {
-				return fail(err)
-			}
-		}
-		mem := &Memory{Epoch: NewID("ledger"), Checkpoints: map[string]Checkpoint{}}
-		mem.ContentHash = contentHash(nil)
-		raw, _ := json.Marshal(sqliteMeta{schemaVersion, 0, mem})
-		if _, err = db.Exec("INSERT INTO meta VALUES(1,?)", raw); err != nil {
+		if err = initializeSQLite(db); err != nil {
 			return fail(err)
 		}
 	}
@@ -97,6 +85,40 @@ func openSQLite(path string, pooled bool) (*Store, error) {
 		return fail(err)
 	}
 	return s, nil
+}
+
+func initializeSQLite(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL)`,
+		`CREATE TABLE objects (kind TEXT NOT NULL,id TEXT NOT NULL,position INTEGER NOT NULL,version INTEGER NOT NULL,seq INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(kind,id))`,
+		`CREATE INDEX objects_order ON objects(kind,position,id)`,
+		`CREATE TABLE versions (seq INTEGER PRIMARY KEY,kind TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,payload BLOB NOT NULL)`,
+		`CREATE INDEX versions_object ON versions(kind,id,seq)`,
+		`CREATE VIRTUAL TABLE fact_search USING fts5(id UNINDEXED,title,summary,doc,tokenize='trigram')`,
+		`CREATE TABLE vectors (seq INTEGER PRIMARY KEY AUTOINCREMENT,model TEXT NOT NULL,hash TEXT NOT NULL,vector BLOB NOT NULL,UNIQUE(model,hash))`,
+		`CREATE TABLE relations (owner TEXT NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL,relation TEXT NOT NULL,PRIMARY KEY(owner,source,target,relation))`,
+		relationSourceIndex, relationTargetIndex,
+		`PRAGMA user_version=1`,
+	} {
+		if _, err = tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	mem := &Memory{Epoch: NewID("ledger"), Checkpoints: map[string]Checkpoint{}}
+	mem.ContentHash = contentHash(nil)
+	raw, err := json.Marshal(sqliteMeta{schemaVersion, 0, mem})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO meta VALUES(1,?)", raw); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) loadSQLite() error {
@@ -121,8 +143,13 @@ func (s *Store) loadSQLite() error {
 // by the live store and the read-only inspector so both agree on what a valid
 // ledger is: schema check, object rows and version history.
 func readSQLiteDB(sqlDB *sql.DB) (DB, error) {
+	tx, err := sqlDB.Begin()
+	if err != nil {
+		return DB{}, err
+	}
+	defer tx.Rollback()
 	var raw []byte
-	if err := sqlDB.QueryRow("SELECT payload FROM meta WHERE id=1").Scan(&raw); err != nil {
+	if err := tx.QueryRow("SELECT payload FROM meta WHERE id=1").Scan(&raw); err != nil {
 		return DB{}, err
 	}
 	var meta sqliteMeta
@@ -133,7 +160,7 @@ func readSQLiteDB(sqlDB *sql.DB) (DB, error) {
 		return DB{}, fmt.Errorf("unsupported ledger schema %d (expected %d-%d; use a new data directory; migration is not supported)", meta.Version, schemaMinReadable, schemaVersion)
 	}
 	db := DB{Version: meta.Version, MessageSeq: meta.MessageSeq, Memory: meta.Memory}
-	rows, err := sqlDB.Query("SELECT kind,payload FROM objects ORDER BY kind,position,id")
+	rows, err := tx.Query("SELECT kind,payload FROM objects ORDER BY kind,position,id")
 	if err != nil {
 		return DB{}, err
 	}
@@ -155,7 +182,7 @@ func readSQLiteDB(sqlDB *sql.DB) (DB, error) {
 	if rowErr != nil {
 		return DB{}, rowErr
 	}
-	rows, err = sqlDB.Query("SELECT payload FROM versions ORDER BY seq")
+	rows, err = tx.Query("SELECT payload FROM versions ORDER BY seq")
 	if err != nil {
 		return DB{}, err
 	}
@@ -177,6 +204,9 @@ func readSQLiteDB(sqlDB *sql.DB) (DB, error) {
 	}
 	if rowErr != nil {
 		return DB{}, rowErr
+	}
+	if err := tx.Commit(); err != nil {
+		return DB{}, err
 	}
 	return db, nil
 }
@@ -292,7 +322,25 @@ func (s *Store) flushSQLite(kinds ...string) (err error) {
 	}
 	defer tx.Rollback()
 	for _, c := range changes {
+		key := recordKey(c.Kind, c.ID)
+		if c.Operation == "delete" {
+			if err = updateSQLiteIndexes(tx, c.Kind, c.ID, s.records[key], record{}, c.Operation); err != nil {
+				return err
+			}
+		}
 		if err = writeSQLiteRow(tx, c); err != nil {
+			return err
+		}
+		if c.Operation == "move" || c.Operation == "delete" {
+			continue
+		}
+		row := next[key]
+		if c.Operation == "baseline" && row.version != c.Version {
+			// A baseline and a later update to the same row can share a flush.
+			// Each change projects the value it actually writes.
+			row = s.records[key]
+		}
+		if err = updateSQLiteIndexes(tx, c.Kind, c.ID, s.records[key], row, c.Operation); err != nil {
 			return err
 		}
 	}
@@ -365,107 +413,108 @@ func (s *Store) restoreCommittedRows() error {
 }
 
 func writeSQLiteRow(tx *sql.Tx, c Change) error {
-	var factRowID int64
-	if c.Kind == "fact" && c.Operation == "delete" {
-		if err := tx.QueryRow("SELECT rowid FROM objects WHERE kind='fact' AND id=?", c.ID).Scan(&factRowID); err != nil && err != sql.ErrNoRows {
-			return err
-		}
-	}
-	if c.Operation == "delete" {
+	switch c.Operation {
+	case "move":
+		_, err := tx.Exec("UPDATE objects SET position=? WHERE kind=? AND id=?", c.Position, c.Kind, c.ID)
+		return err
+	case "delete":
 		if _, err := tx.Exec("DELETE FROM objects WHERE kind=? AND id=?", c.Kind, c.ID); err != nil {
 			return err
 		}
-	} else {
+	default:
 		if _, err := tx.Exec(`INSERT INTO objects VALUES(?,?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET position=excluded.position,version=excluded.version,seq=excluded.seq,payload=excluded.payload`, c.Kind, c.ID, c.Position, c.Version, c.Seq, []byte(c.Value)); err != nil {
 			return err
 		}
 	}
-	if historyKind(c.Kind) && c.Operation != "move" {
-		raw, _ := json.Marshal(c)
-		if _, err := tx.Exec("INSERT INTO versions VALUES(?,?,?,?,?)", c.Seq, c.Kind, c.ID, c.Version, raw); err != nil {
+	if historyKind(c.Kind) {
+		raw, err := json.Marshal(c)
+		if err != nil {
 			return err
 		}
-	}
-	owner := recordKey(c.Kind, c.ID)
-	if _, err := tx.Exec("DELETE FROM relations WHERE owner=?", owner); err != nil {
+		_, err = tx.Exec("INSERT INTO versions VALUES(?,?,?,?,?)", c.Seq, c.Kind, c.ID, c.Version, raw)
 		return err
 	}
-	link := func(source, target, kind string) error {
-		_, err := tx.Exec("INSERT OR IGNORE INTO relations VALUES(?,?,?,?)", owner, source, target, kind)
-		return err
-	}
-	if c.Kind == "fact" {
-		if c.Operation != "delete" {
-			if err := tx.QueryRow("SELECT rowid FROM objects WHERE kind='fact' AND id=?", c.ID).Scan(&factRowID); err != nil {
+	return nil
+}
+
+// updateSQLiteIndexes only writes the projections whose inputs changed. The
+// canonical row and its history are already part of the same transaction.
+func updateSQLiteIndexes(tx *sql.Tx, kind, id string, old, next record, operation string) error {
+	rebuild := operation == "rebuild" || operation == "baseline"
+	remove := operation == "delete"
+	owner := recordKey(kind, id)
+	var edges []Relation
+	switch kind {
+	case "fact":
+		a, existed := old.value.(model.Fact)
+		b, _ := next.value.(model.Fact)
+		if remove || rebuild || !existed || a.Title != b.Title || a.Summary != b.Summary || a.Doc != b.Doc {
+			if err := updateFactSearch(tx, id, b, remove); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec("DELETE FROM fact_search WHERE rowid=?", factRowID); err != nil {
-			return err
+		if !rebuild && !remove && existed && a.IntentID == b.IntentID && slices.Equal(a.EvidenceIDs, b.EvidenceIDs) {
+			return nil
 		}
-		if c.Operation != "delete" {
-			var f model.Fact
-			if err := json.Unmarshal(c.Value, &f); err != nil {
-				return err
-			}
-			if _, err := tx.Exec("INSERT INTO fact_search(rowid,id,title,summary,doc) VALUES(?,?,?,?,?)", factRowID, f.ID, f.Title, f.Summary, f.Doc); err != nil {
-				return err
-			}
-			if f.IntentID != "" {
-				if err := link("intent:"+f.IntentID, owner, "produces"); err != nil {
-					return err
-				}
-			}
-			for _, id := range f.EvidenceIDs {
-				if err := link(owner, "evidence:"+id, "evidence"); err != nil {
-					return err
-				}
-			}
+		if b.IntentID != "" {
+			edges = append(edges, Relation{"intent:" + b.IntentID, owner, "produces"})
 		}
-	}
-	if c.Kind == "intent" && c.Operation != "delete" {
-		var in model.Intent
-		if err := json.Unmarshal(c.Value, &in); err != nil {
-			return err
+		for _, id := range b.EvidenceIDs {
+			edges = append(edges, Relation{owner, "evidence:" + id, "evidence"})
 		}
+	case "intent":
+		// Writing an intent also refreshes pins for ledgers indexed by versions
+		// that predate pin relations.
+		in, _ := next.value.(model.Intent)
 		for _, id := range in.FromFactIDs {
-			if err := link("fact:"+id, owner, "premise"); err != nil {
-				return err
-			}
+			edges = append(edges, Relation{"fact:" + id, owner, "premise"})
 		}
 		for _, id := range in.ContextFactIDs {
-			if err := link("fact:"+id, owner, "reference"); err != nil {
-				return err
-			}
+			edges = append(edges, Relation{"fact:" + id, owner, "reference"})
 		}
-		// Pins are recorded focus, not premises or references, so they get their
-		// own relation kind. The same fact may appear in both ContextFactIDs and
-		// PinnedFactIDs; the (owner,source,target,relation) primary key keeps the
-		// reference and pin rows side by side instead of one replacing the other.
-		//
-		// relations is a derived index rebuilt per written owner: a ledger
-		// indexed before pin support picks these rows up when the intent is next
-		// written (or through the explicit `ledger -reindex` maintenance
-		// command). The startup path deliberately does not scan history, so do
-		// not turn that into a migration here.
 		for _, id := range in.PinnedFactIDs {
-			if err := link("fact:"+id, owner, "pin"); err != nil {
-				return err
-			}
+			edges = append(edges, Relation{"fact:" + id, owner, "pin"})
 		}
+	case "goal":
+		a, existed := old.value.(model.Goal)
+		b, _ := next.value.(model.Goal)
+		if !rebuild && !remove && existed && slices.Equal(a.From, b.From) {
+			return nil
+		}
+		for _, id := range b.From {
+			edges = append(edges, Relation{"fact:" + id, owner, "supports"})
+		}
+	default:
+		return nil
 	}
-	if c.Kind == "goal" && c.Operation != "delete" {
-		var g model.Goal
-		if err := json.Unmarshal(c.Value, &g); err != nil {
+	if operation != "rebuild" {
+		if _, err := tx.Exec("DELETE FROM relations WHERE owner=?", owner); err != nil {
 			return err
 		}
-		for _, id := range g.From {
-			if err := link("fact:"+id, owner, "supports"); err != nil {
-				return err
-			}
+	}
+	for _, edge := range edges {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO relations VALUES(?,?,?,?)", owner, edge.Source, edge.Target, edge.Kind); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func updateFactSearch(tx *sql.Tx, id string, f model.Fact, remove bool) error {
+	// Fact deletion is handled before the canonical row is removed, so this
+	// lookup can use the object index instead of scanning the FTS table by id.
+	var rowID int64
+	if err := tx.QueryRow("SELECT rowid FROM objects WHERE kind='fact' AND id=?", id).Scan(&rowID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM fact_search WHERE rowid=?", rowID); err != nil {
+		return err
+	}
+	if remove {
+		return nil
+	}
+	_, err := tx.Exec("INSERT INTO fact_search(rowid,id,title,summary,doc) VALUES(?,?,?,?,?)", rowID, f.ID, f.Title, f.Summary, f.Doc)
+	return err
 }
 
 func (s *Store) Close() error {
@@ -480,17 +529,9 @@ func (s *Store) Close() error {
 func (s *Store) FullTextCandidates(q string) (map[string]float64, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.fullTextCandidates(q)
+	return s.fullTextCandidates(q, true)
 }
-func (s *Store) FullTextCandidatesAt(q string, v ReadVersion) (map[string]float64, bool, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.db.Memory == nil || v.Epoch != s.db.Memory.Epoch || v.Seq != s.db.Memory.Seq {
-		return nil, false, nil
-	}
-	return s.fullTextCandidates(q)
-}
-func (s *Store) fullTextCandidates(q string) (map[string]float64, bool, error) {
+func (s *Store) fullTextCandidates(q string, ranked bool) (map[string]float64, bool, error) {
 	if s.sqlite == nil {
 		return nil, false, nil
 	}
@@ -505,7 +546,11 @@ func (s *Store) fullTextCandidates(q string) (map[string]float64, bool, error) {
 	if len(quoted) == 0 {
 		return nil, false, nil
 	}
-	rows, err := s.sqlite.db.Query("SELECT id,bm25(fact_search,0,8,3,1) FROM fact_search WHERE fact_search MATCH ?", strings.Join(quoted, " AND "))
+	query := "SELECT id,0 FROM fact_search WHERE fact_search MATCH ?"
+	if ranked {
+		query = "SELECT id,bm25(fact_search,0,8,3,1) FROM fact_search WHERE fact_search MATCH ?"
+	}
+	rows, err := s.sqlite.db.Query(query, strings.Join(quoted, " AND "))
 	if err != nil {
 		return nil, true, err
 	}

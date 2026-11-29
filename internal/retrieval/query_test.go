@@ -267,3 +267,24 @@ func TestFactsSortBySeverityIsServerSide(t *testing.T) {
 		t.Fatal("an unknown sort must be refused, not silently ignored")
 	}
 }
+
+// Fact IDs are lexical matches even though SQLite indexes title, summary and
+// document text. Pruning before copying must retain ID matches and return
+// detached rows for callers that decorate or mask the page.
+func TestFactsRetainsIDMatchesOutsideFullTextIndex(t *testing.T) {
+	s := ledger(t)
+	f, err := s.AddFact(model.Fact{ID: "f_fixture_identifier", Title: "plain text", Tags: []string{"original"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := FactQuery{Q: f.ID + " plain"}
+	page, err := Facts(s, query)
+	if err != nil || len(page.Facts) != 1 || page.Facts[0].ID != f.ID {
+		t.Fatalf("ID search: %+v, %v", page, err)
+	}
+	page.Facts[0].Tags[0] = "modified"
+	page, err = Facts(s, query)
+	if err != nil || len(page.Facts) != 1 || len(page.Facts[0].Tags) != 1 || page.Facts[0].Tags[0] != "original" {
+		t.Fatalf("caller modified the ledger: %+v, %v", page, err)
+	}
+}

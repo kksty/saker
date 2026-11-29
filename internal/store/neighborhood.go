@@ -3,8 +3,9 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"github.com/kksty/saker/internal/model"
 	"strings"
+
+	"github.com/kksty/saker/internal/model"
 )
 
 type Relation struct {
@@ -12,6 +13,16 @@ type Relation struct {
 	Target string `json:"target"`
 	Kind   string `json:"kind"`
 }
+
+// Split the two directions so SQLite can answer each branch from its covering
+// index. The second branch excludes self edges already emitted by the first.
+const neighborhoodEdgesSQL = `
+	SELECT source,target,relation FROM relations
+	WHERE source=?1 AND relation IN ('premise','reference','produces','supports','pin')
+	UNION ALL
+	SELECT source,target,relation FROM relations
+	WHERE target=?1 AND source<>?1 AND relation IN ('premise','reference','produces','supports','pin')
+	ORDER BY source,target,relation`
 
 // ReadNeighborhood uses indexed explicit relationships for a current snapshot.
 // Older snapshots use the version store instead of applying today's edges.
@@ -33,6 +44,11 @@ func (s *Store) ReadNeighborhood(v ReadVersion, roots []string, direction string
 		return DB{}, false, err
 	}
 	defer tx.Rollback()
+	edges, err := tx.Prepare(neighborhoodEdgesSQL)
+	if err != nil {
+		return DB{}, false, err
+	}
+	defer edges.Close()
 	db := DB{Version: s.db.Version, ReadExistence: map[string]string{}}
 	type node struct {
 		id    string
@@ -57,11 +73,7 @@ func (s *Store) ReadNeighborhood(v ReadVersion, roots []string, direction string
 		if err = appendRow(&db, r.kind, r.raw); err != nil {
 			return DB{}, false, err
 		}
-		// 'pin' is a recorded fact->intent edge like 'reference': a pinned fact
-		// must lead back to the intent that pinned it, otherwise a root scoped
-		// read (/api/graph?root=fact:<id>) would lose the pin relation that the
-		// whole-graph read still shows. Keep it in the indexed relation set.
-		rows, err := tx.Query("SELECT source,target,relation FROM relations WHERE (source=? OR target=?) AND relation IN ('premise','reference','produces','supports','pin') ORDER BY source,target,relation", current.id, current.id)
+		rows, err := edges.Query(current.id)
 		if err != nil {
 			return DB{}, false, err
 		}

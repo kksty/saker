@@ -463,11 +463,7 @@ type ReadVersion struct {
 func (s *Store) ReadView() (DB, ReadVersion) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	v := ReadVersion{Epoch: s.readEpoch}
-
-	if s.db.Memory != nil {
-		v = ReadVersion{s.db.Memory.Epoch, s.db.Memory.Seq}
-	}
+	v := s.watermarkLocked()
 	db := s.db.clone()
 	db.Memory, db.Notebooks = nil, nil
 	return db, v
@@ -476,36 +472,48 @@ func (s *Store) ReadView() (DB, ReadVersion) {
 func (s *Store) ReadAt(v ReadVersion) (DB, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	epoch := s.readEpoch
-	seq := uint64(0)
+	live := s.watermarkLocked()
+	if err := validateReadVersion(v, live); err != nil {
+		return DB{}, err
+	}
+	view, current, err := s.contentViewLocked(v, live)
+	if err != nil {
+		return DB{}, err
+	}
+	db := view.clone()
+	db.Memory, db.Notebooks = nil, nil
+	if current && v.Seq != live.Seq {
+		db.Runs, db.Messages, db.Actions = nil, nil, nil
+	}
+	return db, nil
+}
 
-	if s.db.Memory != nil {
-		epoch = s.db.Memory.Epoch
-		seq = s.db.Memory.Seq
+func validateReadVersion(v, live ReadVersion) error {
+	if v.Epoch != live.Epoch || v.Seq > live.Seq {
+		return fmt.Errorf("cursor_expired: ledger identity or watermark changed")
 	}
-	if v.Epoch != epoch || v.Seq > seq {
-		return DB{}, fmt.Errorf("cursor_expired: ledger identity or watermark changed")
+	return nil
+}
+
+// contentViewLocked returns a borrowed view. Callers must detach any rows they
+// return before releasing the store lock.
+func (s *Store) contentViewLocked(v, live ReadVersion) (DB, bool, error) {
+	if v.Seq == live.Seq {
+		return s.db, true, nil
 	}
-	if v.Seq == seq {
-		db := s.db.clone()
-		db.Memory, db.Notebooks = nil, nil
-		return db, nil
-	}
-	// Run/message bookkeeping advances the durable sequence but does not change
-	// any object that participates in content pagination.
+	// Run/message bookkeeping advances the durable sequence without changing
+	// the objects used for content pagination.
 	history := s.db.Memory.History
 	effective := sort.Search(len(history), func(i int) bool { return history[i].Seq > v.Seq }) - 1
 	if effective == len(history)-1 {
-		db := s.db.clone()
-		db.Memory, db.Runs, db.Messages, db.Actions, db.Notebooks = nil, nil, nil, nil, nil
-		return db, nil
+		return s.db, true, nil
 	}
 	contentSeq := uint64(0)
 	if effective >= 0 {
 		contentSeq = history[effective].Seq
 	}
 	if cached, ok := s.cachedView(contentSeq); ok {
-		return cached, nil
+		return cached, false, nil
 	}
 
 	rows := map[string]Change{}
@@ -538,12 +546,12 @@ func (s *Store) ReadAt(v ReadVersion) (DB, error) {
 			continue
 		}
 		if err := appendRow(&db, c.Kind, c.Value); err != nil {
-			return DB{}, err
+			return DB{}, false, err
 		}
 		bytes += len(c.Value) + 512
 	}
 	s.cacheView(contentSeq, db, bytes)
-	return db.clone(), nil
+	return db, false, nil
 }
 
 func (s *Store) ReadCheckpoint(name string) Checkpoint {

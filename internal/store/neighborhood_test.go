@@ -2,6 +2,8 @@ package store
 
 import (
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/kksty/saker/internal/model"
@@ -30,13 +32,13 @@ func neighborhoodFact(t *testing.T, s *Store, f model.Fact) model.Fact {
 // lists come from three different facts, plus one fact recorded in both the
 // context and pin lists.
 type pinNeighborhoodFixture struct {
-	s                *Store
-	premise          model.Fact
-	reference        model.Fact
-	pinned           model.Fact
-	both             model.Fact
-	target           model.Intent
-	producingIntent  model.Intent
+	s               *Store
+	premise         model.Fact
+	reference       model.Fact
+	pinned          model.Fact
+	both            model.Fact
+	target          model.Intent
+	producingIntent model.Intent
 }
 
 func newPinNeighborhoodFixture(t *testing.T) *pinNeighborhoodFixture {
@@ -226,5 +228,63 @@ func factForKind(fx *pinNeighborhoodFixture, kind string) string {
 		return fx.reference.ID
 	default:
 		return fx.pinned.ID
+	}
+}
+
+// Older ledgers have single-column indexes. They must open and query normally;
+// explicit reindex should install covering indexes without rewriting objects.
+func TestRelationCoveringIndexesUpgradeThroughReindex(t *testing.T) {
+	fx := newPinNeighborhoodFixture(t)
+	s := fx.s
+	for _, stmt := range []string{
+		"DROP INDEX relations_source_cover",
+		"DROP INDEX relations_target_cover",
+		"CREATE INDEX relations_source ON relations(source)",
+		"CREATE INDEX relations_target ON relations(target)",
+		`CREATE TRIGGER reject_object_rewrite BEFORE UPDATE ON objects BEGIN SELECT RAISE(ABORT,'fixture object rewrite'); END`,
+	} {
+		if _, err := s.sqlite.db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened, err := OpenSQLite(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	root := "fact:" + fx.pinned.ID
+	version := reopened.Watermark()
+	legacy, used, err := reopened.ReadNeighborhood(version, []string{root}, "descendants", 0)
+	if err != nil || !used || !neighborhoodIntentLoaded(legacy, fx.target.ID) {
+		t.Fatalf("legacy graph: indexed=%v err=%v", used, err)
+	}
+	if err := reopened.RebuildIndexes(); err != nil {
+		t.Fatal(err)
+	}
+	current, used, err := reopened.ReadNeighborhood(version, []string{root}, "descendants", 0)
+	if err != nil || !used || !reflect.DeepEqual(legacy, current) || reopened.Watermark() != version {
+		t.Fatalf("reindex changed graph: indexed=%v err=%v", used, err)
+	}
+	rows, err := reopened.sqlite.db.Query("EXPLAIN QUERY PLAN "+neighborhoodEdgesSQL, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, index := range []string{"relations_source_cover", "relations_target_cover"} {
+		if !strings.Contains(strings.Join(plan, "\n"), "COVERING INDEX "+index) {
+			t.Fatalf("query plan did not use %s: %v", index, plan)
+		}
 	}
 }
