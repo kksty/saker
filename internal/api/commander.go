@@ -591,6 +591,10 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 		if res.FinalContextTokens > 0 {
 			r.FinalContextTokens = res.FinalContextTokens
 		}
+		// A commander round does not pass through dispatch's settle path; without
+		// this the persisted row says "not compacted" and the next round's
+		// continue-from-note decision reads the wrong state.
+		r.Compacted = res.Compacted
 		r.LastState = res.LastState
 		r.LogPath = logPath
 		// Commander usage belongs in the same token observations as worker runs.

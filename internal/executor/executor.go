@@ -412,10 +412,10 @@ type JudgeUsage struct {
 // TokensAfter are the harness's own measurements; zero without an Error means
 // "not reported", never an empty context.
 type CompactInfo struct {
-	Error        string
-	KeptMessages int
-	TokensBefore int
-	TokensAfter  int
+	Error        string `json:"error,omitempty"`
+	KeptMessages int    `json:"kept_messages,omitempty"`
+	TokensBefore int    `json:"tokens_before,omitempty"`
+	TokensAfter  int    `json:"tokens_after,omitempty"`
 }
 
 // Result is what the executor reports after the process exits.

@@ -23,6 +23,7 @@ type commanderExec struct {
 	runs      int
 	resumable bool
 	window    int
+	compacted bool
 	during    func()
 }
 
@@ -34,7 +35,7 @@ func (e *commanderExec) Run(ctx context.Context, req executor.Request, emit func
 	if e.during != nil {
 		e.during()
 	}
-	return executor.Result{ExitCode: 0, ContextWindow: e.window}, nil
+	return executor.Result{ExitCode: 0, ContextWindow: e.window, Compacted: e.compacted}, nil
 }
 
 func (e *commanderExec) CanResume(node, workDir string) bool { return e.resumable }
@@ -528,5 +529,20 @@ func TestModelContextIsUnknownUntilResolved(t *testing.T) {
 	s.SetContextWindow(200000)
 	if got := s.ModelContext(); got != 200000 {
 		t.Fatalf("resolved ModelContext = %d", got)
+	}
+}
+
+// A commander round does not pass through dispatch's settle path. Its own row
+// update must still carry the compaction flag, or the next round reads the
+// session as uncompacted and drops the "continue from your note" contract.
+func TestCommanderRoundRecordsCompaction(t *testing.T) {
+	s, ex, st := newCommanderServer(t)
+	ex.compacted = true
+	if _, _, err := s.StartCommander(context.Background(), withBoardAnchor("## 本轮\nboard"), false); err != nil {
+		t.Fatal(err)
+	}
+	runs := st.Runs()
+	if len(runs) != 1 || runs[0].Purpose != "commander" || !runs[0].Compacted {
+		t.Fatalf("commander run did not record compaction: %+v", runs)
 	}
 }
