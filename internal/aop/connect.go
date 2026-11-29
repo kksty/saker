@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Connect paths. They are the generated service names from
@@ -276,6 +277,26 @@ func decodeConnectError(raw []byte) (code, message string) {
 		message = strings.TrimSpace(body.Error)
 	}
 	return code, message
+}
+
+// SessionCreatedAt returns the Hub's creation timestamp for exactly this session.
+func (c *Client) SessionCreatedAt(ctx context.Context, sessionID string) (time.Time, error) {
+	var out struct {
+		Session struct {
+			Session struct {
+				ID string `json:"id"`
+			} `json:"session"`
+			CreatedAt time.Time `json:"createdAt"`
+		} `json:"session"`
+	}
+	err := c.ConnectJSON(ctx, connectSessionService, "GetSession", map[string]string{"sessionId": sessionID}, &out)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if out.Session.Session.ID != sessionID || out.Session.CreatedAt.IsZero() {
+		return time.Time{}, errors.New("aop: GetSession 未返回匹配的会话与创建时间")
+	}
+	return out.Session.CreatedAt, nil
 }
 
 // Events reads canonical history for one session, after a cursor. The control

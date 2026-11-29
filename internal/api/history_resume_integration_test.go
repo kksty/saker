@@ -1,14 +1,8 @@
 package api
 
-// Resume-after-restart acceptance for the durable session locator.
-//
-// A real commander session runs one round, the Hub/scan processes are stopped,
-// the case marker is deleted, and the same session is resumed on a restarted
-// host at the old address. Saker must rebuild the marker from the run row and
-// continue the same native session. The harness does not yet rebuild an open
-// session's messages after a restart (it needs a history snapshot produced by a
-// rotation); that gap is logged and tracked under the history item, not
-// asserted here.
+// A real commander session runs one round before the Hub and scan restart.
+// After deleting the case marker, Saker locates the original session from the
+// ledger and restores its history into a continuation before the next turn.
 
 import (
 	"context"

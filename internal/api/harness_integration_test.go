@@ -267,8 +267,18 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	defer gateway.Close()
 	s, _, _ := newCommanderServer(t)
 	dir := filepath.Dir(s.DataDir)
-	if _, err := skills.Install(skills.Commander, filepath.Join(dir, ".cyber", "skills")); err != nil {
+	skillPath, err := skills.Install(skills.Commander, filepath.Join(dir, ".cyber", "skills"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	skillSource, err := os.ReadFile(skillPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(strings.ReplaceAll(string(skillSource), "\r\n", "\n"), "\n---\n")
+	skillBody := strings.TrimSpace(body)
+	if !ok || skillBody == "" {
+		t.Fatal("installed commander skill has no body after its frontmatter")
 	}
 	config := filepath.Join(dir, "fixture.yaml")
 	if err := os.WriteFile(config, []byte(fmt.Sprintf("llm:\n  active_profile: fixture\n  providers:\n    - id: fixture\n      provider: openai\n      base_url: %s/v1\n      api_key: fixture-key\n      model: fixture-model\n", gateway.URL)), 0600); err != nil {
@@ -295,10 +305,30 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 		if !strings.Contains(input, "HARNESS-NATIVE-SKILL") {
 			continue
 		}
-		if !strings.Contains(input, "你是这个项目的指挥官") || strings.Contains(input, "/skill:commander ") || !strings.Contains(input, "工作目录") {
-			t.Fatal("provider received the task without an expanded commander skill and workspace")
+		// Skill wording changes independently of the AOP contract. Check the
+		// installed body in the same user message as the turn input.
+		var messages []struct {
+			Role    string
+			Content string
 		}
-		found = true
+		if err := json.Unmarshal([]byte(input), &messages); err != nil {
+			mu.Unlock()
+			t.Fatal(err)
+		}
+		for _, message := range messages {
+			if message.Role != "user" || !strings.Contains(message.Content, "HARNESS-NATIVE-SKILL") {
+				continue
+			}
+			hasSkill := strings.HasPrefix(message.Content, `<skill name="commander" `) &&
+				strings.Contains(message.Content, "\n\n"+skillBody+"\n</skill>")
+			hasCommand := strings.Contains(message.Content, "/skill:commander ")
+			hasWorkspace := strings.Contains(message.Content, "会话目录：`"+s.CommanderDir()+"`")
+			if !hasSkill || hasCommand || !hasWorkspace {
+				mu.Unlock()
+				t.Fatalf("commander provider input: expanded skill=%t, literal command=%t, workspace=%t", hasSkill, hasCommand, hasWorkspace)
+			}
+			found = true
+		}
 	}
 	modelCalls := len(inputs)
 	for _, name := range []string{"bash", "read", "write", "ls", "glob"} {
@@ -332,8 +362,15 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	// tracked fixture turns, without resending, until the accepted input arrives.
 	sawIOA := false
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if _, _, err := s.StartCommander(ctx, withBoardAnchor("HARNESS-IOA-ROUND"), true); err != nil {
+		result, _, err := s.StartCommander(ctx, withBoardAnchor("HARNESS-IOA-ROUND"), true)
+		if err != nil {
 			t.Fatal(err)
+		}
+		// Restoring from disk on the same live node rotates away from the
+		// session that received the IOA message and loses its mailbox.
+		run, ok := s.Store.GetRun(result.LedgerRunID)
+		if !ok || run.SessionID != marker.Session {
+			t.Fatalf("continued run session = %q, want live session %q", run.SessionID, marker.Session)
 		}
 		mu.Lock()
 		for _, input := range inputs {
@@ -395,9 +432,11 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	mu.Unlock()
 
 	// The native browser control path must resolve the node through the
-	// production Router. Use a local HTTP fixture instead of opening a browser
-	// window; this checks command execution without consuming a model turn.
-	target := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// production Router. A fake hostname routed inside this test process is
+	// unreachable from the scan subprocess, so use a real loopback listener.
+	var targetHits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
 		if account := r.URL.Query().Get("account"); account != "" {
 			http.SetCookie(w, &http.Cookie{Name: "fixture_account", Value: account, Path: "/"})
 		}
@@ -433,8 +472,8 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	output, err := s.runBrowserCommand(ctx, entry, "!curl "+quoteNative(target.URL))
-	if err != nil || !strings.Contains(output, "NATIVE-PROFILE-HTTP-FIXTURE") {
-		t.Fatalf("native profile command = %q, %v", output, err)
+	if err != nil || !strings.Contains(output, "NATIVE-PROFILE-HTTP-FIXTURE") || targetHits.Load() != 1 {
+		t.Fatalf("native profile command = %q, %v (fixture requests=%d)", output, err, targetHits.Load())
 	}
 	if os.Getenv("SAKER_BROWSER_INTEGRATION") == "1" {
 		t.Run("registered browser ownership", func(t *testing.T) {

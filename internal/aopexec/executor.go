@@ -120,8 +120,9 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			return executor.Result{ExitCode: -1}, skillErr
 		}
 	}
-	host, gotHost := e.agentWorkdir(ctx, client, sess.GetNodeId())
-	fullPrompt, promptErr := promptFor(req.Prompt+skills, req.WorkDir, host)
+	host := e.sessionAgent(ctx, client, sess.GetNodeId())
+	gotHost := strings.TrimSpace(host.WorkingDir) != ""
+	fullPrompt, promptErr := promptFor(req.Prompt+skills, req.WorkDir, host.WorkingDir)
 	if promptErr != nil {
 		closeUnstartedSession("工作目录不在宿主里")
 		return executor.Result{ExitCode: -1}, promptErr
@@ -143,7 +144,6 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	// The prompt event records the exact turn input in the run journal. The
 	// dispatch's kind="input" event is the task brief; this one is what the AOP
 	// turn actually received, which can differ for a resumed/continued turn.
-	emit(executor.Event{Kind: "prompt", SessionID: sess.GetId(), Role: "user", At: time.Now(), Text: fullPrompt})
 	cursor := ""
 	if req.Resume {
 		if m, ok := readMarker(req.WorkDir); ok {
@@ -169,23 +169,29 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	if maxTurns > executor.MaxTurnsCap {
 		maxTurns = executor.MaxTurnsCap
 	}
-	// A continued turn rebuilds its context from the Hub timeline through the
-	// host's workspace-scoped /resume. The harness keeps an open session after a
-	// restart but loses its in-memory transcript; continuing that shell silently
-	// drops history. Rebuilding first rotates onto a snapshot continuation.
-	if continued {
+	// The Hub's node connection owns the open sessions on that scan. A session
+	// predating the connection needs a snapshot; rotating a live session would
+	// discard the IOA inputs already queued in its mailbox.
+	restoreHistory := false
+	if continued && !host.ConnectedAt.IsZero() {
+		createdAt, err := client.SessionCreatedAt(ctx, sess.GetId())
+		if err != nil && !aop.IsConnectNotFound(err) {
+			return executor.Result{ExitCode: -1}, err
+		}
+		restoreHistory = err == nil && createdAt.Before(host.ConnectedAt)
+	}
+	if restoreHistory {
 		rotated, rebuildErr := e.rebuildFromHistory(ctx, conn, req, sess.GetId())
 		if rebuildErr != nil {
-			log.Printf("历史恢复失败（继续原会话）：%v", rebuildErr)
+			return executor.Result{ExitCode: -1}, fmt.Errorf("历史恢复失败：%w", rebuildErr)
 		}
-		if rebuildErr == nil && rotated != "" {
-			sess = &pb.Session{Id: rotated, NodeId: sess.GetNodeId(), State: "open"}
-			if watchErr := conn.Watch(ctx, rotated, ""); watchErr != nil {
-				return executor.Result{ExitCode: -1}, fmt.Errorf("历史恢复后订阅失败：%w", watchErr)
-			}
-			_ = writeMarker(req.WorkDir, marker{Node: req.Node, URL: e.BaseURL, Agent: sess.GetNodeId(), Session: rotated})
+		sess = &pb.Session{Id: rotated, NodeId: sess.GetNodeId(), State: "open"}
+		if watchErr := conn.Watch(ctx, rotated, ""); watchErr != nil {
+			return executor.Result{ExitCode: -1}, fmt.Errorf("历史恢复后订阅失败：%w", watchErr)
 		}
+		_ = writeMarker(req.WorkDir, marker{Node: req.Node, URL: e.BaseURL, Agent: sess.GetNodeId(), Session: rotated})
 	}
+	emit(executor.Event{Kind: "prompt", SessionID: sess.GetId(), Role: "user", At: time.Now(), Text: fullPrompt})
 	turnOpts := aop.TurnOptions{
 		Continue:   continued,
 		MaxTurns:   uint32(maxTurns),
@@ -570,27 +576,25 @@ func (e *Executor) session(ctx context.Context, conn *aop.Conn, req executor.Req
 	return sess, false, nil
 }
 
-// agentWorkdir asks the host where the session's agent resolves paths.
+// sessionAgent asks the Hub where the session's agent resolves paths and when
+// the current connection was established.
 //
 // It is one extra HTTP call per run on purpose: a cached value goes stale the
 // moment the operator restarts the host from another directory, and a wrong
 // answer here means evidence written where the ledger never looks.
-func (e *Executor) agentWorkdir(ctx context.Context, c *aop.Client, nodeID string) (string, bool) {
+func (e *Executor) sessionAgent(ctx context.Context, c *aop.Client, nodeID string) aop.Agent {
 	if nodeID == "" {
 		nodeID = e.Agent
 	}
 	if nodeID == "" {
-		return "", false
+		return aop.Agent{}
 	}
 	agents, err := c.Agents(ctx)
 	if err != nil {
-		return "", false
+		return aop.Agent{}
 	}
-	a, ok := aop.Find(agents, nodeID)
-	if !ok || strings.TrimSpace(a.WorkingDir) == "" {
-		return "", false
-	}
-	return a.WorkingDir, true
+	a, _ := aop.Find(agents, nodeID)
+	return a
 }
 
 // ErrNoSession means the case has no AOP session to continue.

@@ -200,8 +200,25 @@ func TestHarnessToolRootsMatchRuntimeCatalogue(t *testing.T) {
 	if userRoot.Resolved {
 		t.Fatalf("user root still claims to be resolved: %+v", userRoot)
 	}
-	if legacy := findToolRoot(t, tools.ToolRoots, "instance"); legacy.Resolved {
-		t.Fatalf("legacy instance root claims to be resolved: %+v", legacy)
+	// An absent legacy root is omitted. When it exists, list it for inventory
+	// without claiming that the running scan resolved it or put it on PATH.
+	for _, root := range tools.ToolRoots {
+		if root.Source == "instance" {
+			t.Fatalf("nonexistent legacy root is listed: %+v", root)
+		}
+	}
+	legacyPath := filepath.Join(dataDir, "arsenal")
+	legacyBin := filepath.Join(legacyPath, "bin")
+	if err := os.MkdirAll(legacyBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var withLegacy toolsResponse
+	if err := json.Unmarshal(get("/api/tools"), &withLegacy); err != nil {
+		t.Fatal(err)
+	}
+	legacy := findToolRoot(t, withLegacy.ToolRoots, "instance")
+	if !legacy.Exists || legacy.Resolved || legacy.PathInjected || !sameDirAsRuntime(legacy.Path, legacyPath) || !sameDirAsRuntime(legacy.Bin, legacyBin) {
+		t.Fatalf("legacy root should be listed for inventory only: %+v", legacy)
 	}
 
 	// 3) Inventory follows the same provenance: the fixture is reported from the

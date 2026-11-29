@@ -25,6 +25,7 @@ type Agent struct {
 	Hostname    string        `json:"hostname,omitempty"`
 	OS          string        `json:"os,omitempty"`
 	WorkingDir  string        `json:"working_dir,omitempty"`
+	ConnectedAt time.Time     `json:"-"`
 	Provider    string        `json:"provider,omitempty"`
 	Model       string        `json:"model,omitempty"`
 	Bound       bool          `json:"bound,omitempty"`
@@ -85,7 +86,8 @@ func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 				Bound       bool   `json:"bound"`
 				ConfigError string `json:"configError"`
 			} `json:"status"`
-			Commands []CommandSpec `json:"commands"`
+			Commands    []CommandSpec `json:"commands"`
+			ConnectedAt time.Time     `json:"connectedAt"`
 		} `json:"agents"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
@@ -99,6 +101,7 @@ func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 			Hostname:    a.Hello.Runtime.Hostname,
 			OS:          a.Hello.Runtime.OS,
 			WorkingDir:  a.Hello.Runtime.WorkingDir,
+			ConnectedAt: a.ConnectedAt,
 			Provider:    a.Status.Provider,
 			Model:       a.Status.Model,
 			Bound:       a.Status.Bound,
