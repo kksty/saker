@@ -80,6 +80,21 @@ func TestRunAttributesChildSessionAndItsUsage(t *testing.T) {
 	if start.RunMode != "background" || start.ContextMode != "fresh" {
 		t.Fatalf("child SessionStarted lost its delegation mode: %+v", start)
 	}
+	if start.SessionActivity != executor.SessionActivityActive {
+		t.Fatalf("child start activity = %q, want active", start.SessionActivity)
+	}
+	if res.SessionActivity != executor.SessionActivityEnded {
+		t.Fatalf("settled child activity = %q, want ended", res.SessionActivity)
+	}
+	var parentEnd *executor.Event
+	for i := range events {
+		if events[i].SessionID != "child-1" && events[i].Kind == executor.KindTurnEnd {
+			parentEnd = &events[i]
+		}
+	}
+	if parentEnd == nil || parentEnd.SessionActivity != executor.SessionActivityEnded {
+		t.Fatalf("parent terminal did not carry the child state: %+v", parentEnd)
+	}
 }
 
 func TestRunRecordsChildDelegationModes(t *testing.T) {
@@ -114,6 +129,9 @@ func TestRunSettlesAtParentTerminalWithoutWaitingForLateChild(t *testing.T) {
 	}
 	if len(res.Children) != 1 || res.Children[0].Ended {
 		t.Fatalf("late child must stay observed-but-open: %+v", res.Children)
+	}
+	if res.SessionActivity != executor.SessionActivityActive {
+		t.Fatalf("settled run with an open child = %q, want active", res.SessionActivity)
 	}
 	for _, ev := range events {
 		if ev.SessionID == "child-1" && ev.Kind == executor.KindTurnEnd {

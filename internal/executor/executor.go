@@ -31,6 +31,19 @@ const (
 	UsageFromObservedCalls = "observed_calls"
 )
 
+// SessionActivity is the observed state of a run's subagent sessions. It is
+// derived from the sessions' own start/turn/end events, never from counting
+// tool calls: "active" means a child session has a turn still open, "ended"
+// means every observed child has finished its last turn, and "unknown" means a
+// delegation was reported but no child session has been observed yet. Empty
+// means the run never delegated. The watchdog, the console and the journal all
+// read these same values.
+const (
+	SessionActivityActive  = "active"
+	SessionActivityEnded   = "ended"
+	SessionActivityUnknown = "unknown"
+)
+
 // JournalSchemaVersion is the version of one journal line. The writer stamps it
 // on every line (internal/api runJournal.append) and the reader refuses a line
 // whose version is missing or unknown instead of inferring the shape from which
@@ -110,6 +123,10 @@ type Event struct {
 	// turn's usage detail. The evaluator's tokens are already in the same turn
 	// total; this field never adds tokens, it only names the route.
 	EvalModelHash uint64 `json:"eval_model_hash,omitempty"`
+	// SessionActivity is set only on events that are about this run's subagent
+	// sessions (their starts/turns/ends, or a delegation call whose child is not
+	// observable). It is a state, not a counter; tool-call counts stay separate.
+	SessionActivity string `json:"session_activity,omitempty"`
 	// ObservationCursor is the Hub delivery cursor of an event the durable
 	// projection backfilled after the parent turn settled. It is empty on
 	// events the turn itself observed: those were already folded into the run
@@ -425,6 +442,10 @@ type Result struct {
 	EvalModelHash uint64
 	EvalRounds    int
 	EvalMaxRounds int
+	// SessionActivity is the observed state of this run's subagent sessions at
+	// settlement (active / ended / unknown / empty). It is written to the run
+	// row so the watchdog and console do not infer it from tool calls.
+	SessionActivity string
 	// ChildUsage is the subtotal of the subagent sessions attributed to this
 	// run. It is already included in Tokens/InputTokens/... above; it exists so
 	// the console and tests can show the split without a second ledger row.

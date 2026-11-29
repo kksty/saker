@@ -834,8 +834,14 @@ export interface BriefArchive {
 
 export interface Run {
   native_subagent_calls?: number
+  /** Legacy: a tool-call counter from before child sessions were observed. */
   native_subagent_active?: number
   native_subagent_duration_ms?: number
+  /**
+   * Observed subagent session state: active | ended | unknown. Absent means the
+   * run never delegated; prefer this over native_subagent_active.
+   */
+  session_activity?: 'active' | 'ended' | 'unknown' | string
   commander_round?: number
   note_read?: NoteRef
   note_writes?: NoteRef[]

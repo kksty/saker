@@ -144,6 +144,36 @@ test('helper aggregates come from the latest executor run that actually called o
   assert.deepEqual(live.byId.get(stepID('in_task'))!.helpers, { calls: 3, active: 1, durationMs: 400 })
 })
 
+test('observed child state drives the pulse even when the legacy counter is zero', () => {
+  const graph = buildGraph(
+    [],
+    [intent()],
+    [],
+    undefined,
+    [
+      run({
+        id: 'r_live_state',
+        intent_id: 'in_task',
+        started_at: '2026-11-15T00:00:00Z',
+        native_subagent_calls: 2,
+        native_subagent_active: 0,
+        session_activity: 'active',
+        native_subagent_duration_ms: 300,
+      }),
+      // An ended child must not pulse even if an old row left a stale counter.
+      run({
+        id: 'r_old_state',
+        intent_id: 'in_task',
+        started_at: '2026-11-10T00:00:00Z',
+        native_subagent_calls: 5,
+        native_subagent_active: 5,
+        session_activity: 'ended',
+      }),
+    ],
+  )
+  assert.deepEqual(graph.byId.get(stepID('in_task'))!.helpers, { calls: 2, active: 1, durationMs: 300 })
+})
+
 test('no helper record means no field at all — nothing is invented', () => {
   const graph = buildGraph(
     [],

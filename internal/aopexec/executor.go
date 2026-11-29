@@ -276,6 +276,9 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			emit(msg)
 		}
 		end := event(ev)
+		// The parent terminal carries the final observed child state, so the
+		// journal and run row say active/ended without re-reading child events.
+		end.SessionActivity = childrenActivity(children)
 		res.Events++
 		absorb(&res, end)
 		emit(end)
@@ -362,6 +365,9 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 					ce, child, _ := childEvent(ev)
 					child.observe(ce)
 					ce.TurnGeneration = child.generationFor(ce.TurnID)
+					if activityEvent(ce.Kind) {
+						ce.SessionActivity = childrenActivity(children)
+					}
 					if ce.Kind == executor.KindJudgeUsage {
 						absorb(&res, ce)
 					}
@@ -406,6 +412,9 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				res.Events++
 				child.observe(ce)
 				ce.TurnGeneration = child.generationFor(ce.TurnID)
+				if activityEvent(ce.Kind) {
+					ce.SessionActivity = childrenActivity(children)
+				}
 				// A judge's own spend is still observed once; it is not the child's
 				// model usage and childSession.observe ignores it.
 				if ce.Kind == executor.KindJudgeUsage {
@@ -451,6 +460,17 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			emit(event(ev))
 		}
 	}
+}
+
+// activityEvent reports whether a child event changes the observed session
+// state. Usage and message traffic does not, so those lines stay free of a
+// repeated state field.
+func activityEvent(kind string) bool {
+	switch kind {
+	case executor.KindSession, executor.KindTurnStart, executor.KindTurnEnd, executor.KindSessionEnd:
+		return true
+	}
+	return false
 }
 
 func belongsToTurn(ev *pb.Event, sessionID, turnID string) bool {

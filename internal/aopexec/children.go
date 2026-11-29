@@ -253,6 +253,30 @@ func (c *childSession) snapshot() executor.ChildSession {
 	}
 }
 
+// childrenActivity is the run's observed subagent state: a child with an open
+// turn is active, every observed child finished its last turn is ended, and no
+// child at all is empty (the run never delegated). It is a state derived from
+// the children themselves, so it cannot drift from their events.
+func childrenActivity(children map[string]*childSession) string {
+	if len(children) == 0 {
+		return ""
+	}
+	seen := false
+	for _, child := range children {
+		if child == nil {
+			continue
+		}
+		seen = true
+		if !child.Closed && !child.Ended {
+			return executor.SessionActivityActive
+		}
+	}
+	if !seen {
+		return ""
+	}
+	return executor.SessionActivityEnded
+}
+
 // foldChildren writes the child observation into the run result. It is called
 // once on the way out, after every observation path (normal terminal, cancel
 // drain, dropped stream) has finished, so the run total is the same no matter
@@ -285,6 +309,7 @@ func foldChildren(res *executor.Result, children map[string]*childSession) {
 		total.known = total.known || snap.Usage.UsageKnown
 	}
 	res.Children = snaps
+	res.SessionActivity = childrenActivity(children)
 	res.ChildUsage = executor.ChildUsage{
 		Tokens: total.tokens, InputTokens: total.input, OutputTokens: total.output,
 		CachedInputTokens: total.cached, CacheWriteTokens: total.cacheWrite,

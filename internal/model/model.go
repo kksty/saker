@@ -1174,14 +1174,24 @@ type BriefArchive struct {
 
 // Run is one executor invocation for one intent.
 type Run struct {
-	NativeSubagentCalls      int             `json:"native_subagent_calls,omitempty"`
+	NativeSubagentCalls int `json:"native_subagent_calls,omitempty"`
+	// NativeSubagentActive is history from before actual session state was
+	// observed: it counted subagent tool calls without results. New runs do not
+	// update it; readers should prefer SessionActivity and fall back to this
+	// only for old rows.
 	NativeSubagentActive     int             `json:"native_subagent_active,omitempty"`
 	OpenToolCalls            map[string]bool `json:"open_tool_calls,omitempty"`
 	HarnessTurnEnded         bool            `json:"harness_turn_ended,omitempty"`
 	NativeSubagentDurationMS int64           `json:"native_subagent_duration_ms,omitempty"`
-	CommanderRound           int             `json:"commander_round,omitempty"`
-	NoteRead                 *NoteRef        `json:"note_read,omitempty"`
-	NoteWrites               []NoteRef       `json:"note_writes,omitempty"`
+	// SessionActivity is the observed state of this run's subagent sessions:
+	// active (a child turn is open), ended (every observed child finished), or
+	// unknown (a delegation was reported but no child session is observable).
+	// Empty means the run never delegated. The watchdog, console and journal all
+	// use this value instead of inferring an active count from tool calls.
+	SessionActivity string    `json:"session_activity,omitempty"`
+	CommanderRound  int       `json:"commander_round,omitempty"`
+	NoteRead        *NoteRef  `json:"note_read,omitempty"`
+	NoteWrites      []NoteRef `json:"note_writes,omitempty"`
 	// Queue time is distinct from execution; nil means it was not measured.
 	QueuedAt           *time.Time `json:"queued_at,omitempty"`
 	ExecutionStartedAt *time.Time `json:"execution_started_at,omitempty"`

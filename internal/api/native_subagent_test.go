@@ -217,3 +217,67 @@ func TestOldRunWithoutWarningsStaysClean(t *testing.T) {
 		t.Fatal("flush should not open a journal")
 	}
 }
+
+// A delegation call whose child session has not been observed is "unknown", not
+// "active": the run row and the journal line say the same thing, and no tool
+// count is guessed into an active state.
+func TestNativeSubagentCallMarksObservationUnknown(t *testing.T) {
+	ex := &scriptedExec{events: []executor.Event{
+		subagentEvent(),
+		{Kind: executor.KindTurnEnd, StopReason: "completed", OK: executor.BoolPtr(true)},
+	}}
+	s, in := newScriptedServer(t, ex)
+	runID, err := s.StartRun(in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, s.Project, runID)
+	run, _ := s.Store.GetRun(runID)
+	if run.SessionActivity != executor.SessionActivityUnknown {
+		t.Fatalf("run activity = %q, want unknown", run.SessionActivity)
+	}
+	if run.NativeSubagentCalls != 1 || run.NativeSubagentActive != 0 {
+		t.Fatalf("tool-call observation = calls %d active %d, want calls 1 and no inferred active count",
+			run.NativeSubagentCalls, run.NativeSubagentActive)
+	}
+	var call map[string]any
+	for _, obj := range readJournalFileLines(t, s.DataDir, runID) {
+		if obj["kind"] == executor.KindToolCall && obj["tool"] == nativeSubagentTool {
+			call = obj
+		}
+	}
+	if call == nil || call["session_activity"] != executor.SessionActivityUnknown {
+		t.Fatalf("journal tool_call state = %+v", call)
+	}
+}
+
+// The child events' own state is what the run row keeps: start -> active,
+// session end -> ended. The journal carries the same field on those lines.
+func TestChildSessionEventsDriveRunActivity(t *testing.T) {
+	ex := &scriptedExec{events: []executor.Event{
+		{Kind: executor.KindSession, SessionID: "child-1", ParentSessionID: "parent-1",
+			ParentToolCallID: "call-1", SessionActivity: executor.SessionActivityActive},
+		{Kind: executor.KindSessionEnd, SessionID: "child-1", ParentSessionID: "parent-1",
+			SessionActivity: executor.SessionActivityEnded},
+		{Kind: executor.KindTurnEnd, StopReason: "completed", OK: executor.BoolPtr(true)},
+	}}
+	s, in := newScriptedServer(t, ex)
+	runID, err := s.StartRun(in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, s.Project, runID)
+	run, _ := s.Store.GetRun(runID)
+	if run.SessionActivity != executor.SessionActivityEnded {
+		t.Fatalf("run activity = %q, want ended", run.SessionActivity)
+	}
+	var states []string
+	for _, obj := range readJournalFileLines(t, s.DataDir, runID) {
+		if state, _ := obj["session_activity"].(string); state != "" {
+			states = append(states, state)
+		}
+	}
+	if len(states) != 2 || states[0] != executor.SessionActivityActive || states[1] != executor.SessionActivityEnded {
+		t.Fatalf("journal activity lines = %v", states)
+	}
+}

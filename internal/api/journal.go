@@ -708,8 +708,11 @@ func (s *Server) NoteInjected(runID, source, messageID string, bytes int, sectio
 }
 
 // Native delegation remains visible without turning a capability into an alarm.
+// Tool calls and their duration stay recorded as observations; they are no
+// longer used to infer how many children are active (SessionActivity comes from
+// the children's own events).
 const nativeSubagentTool = "subagent"
-const nativeSubagentInfo = "本轮使用 harness 原生 subagent：临时助手归父会话管理，Saker账本不单独登记其 run/usage 或取消，结果由父执行者声明为事实。"
+const nativeSubagentInfo = "本轮使用 harness 原生 subagent：子会话归父会话管理，Saker 账本不单独登记其 run，usage 计入本 run 的观测，也不单独取消；结果由父执行者声明为事实。"
 
 func (s *Server) noteNativeSubagentUsage(runID string, ev executor.Event) {
 	if runID == "" || ev.Tool != nativeSubagentTool || (ev.Kind != executor.KindToolCall && ev.Kind != executor.KindToolResult) {
@@ -720,14 +723,10 @@ func (s *Server) noteNativeSubagentUsage(runID string, ev executor.Event) {
 		if ev.Kind == executor.KindToolCall {
 			first = r.NativeSubagentCalls == 0
 			r.NativeSubagentCalls++
-			r.NativeSubagentActive++
 			if first {
 				r.Infos = append(r.Infos, nativeSubagentInfo)
 			}
 		} else {
-			if r.NativeSubagentActive > 0 {
-				r.NativeSubagentActive--
-			}
 			r.NativeSubagentDurationMS += int64(ev.DurationMs)
 		}
 	}); err != nil {
@@ -736,6 +735,36 @@ func (s *Server) noteNativeSubagentUsage(runID string, ev executor.Event) {
 	}
 	if first {
 		s.appendEventLogged(runID, "info", map[string]any{"kind": "info", "at": time.Now(), "text": nativeSubagentInfo})
+	}
+}
+
+// markNativeSubagentObservation marks a delegation call whose child session has
+// not been observed yet. It must run before the event is journaled so the line
+// carries the same state the run row gets. An already-active run is not
+// downgraded: a second call does not make the first child disappear.
+func (s *Server) markNativeSubagentObservation(runID string, ev *executor.Event) {
+	if runID == "" || ev == nil || ev.Kind != executor.KindToolCall || ev.Tool != nativeSubagentTool {
+		return
+	}
+	run, ok := s.Store.GetRun(runID)
+	if !ok || run.SessionActivity == executor.SessionActivityActive {
+		return
+	}
+	ev.SessionActivity = executor.SessionActivityUnknown
+}
+
+// noteSessionActivity persists the observed child-session state carried by an
+// event. The event line is already written, so the journal and run row show the
+// same state; no counter and no clock are involved.
+func (s *Server) noteSessionActivity(runID string, ev executor.Event) {
+	activity := strings.TrimSpace(ev.SessionActivity)
+	if runID == "" || activity == "" {
+		return
+	}
+	if _, err := s.Store.UpdateRun(runID, func(r *model.Run) {
+		r.SessionActivity = activity
+	}); err != nil {
+		log.Printf("run %s: 记录子会话状态失败：%v", runID, err)
 	}
 }
 

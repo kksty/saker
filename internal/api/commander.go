@@ -502,9 +502,11 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 			Purpose: "commander",
 			Resume:  resume,
 		}, func(ev executor.Event) {
+			s.markNativeSubagentObservation(run.ID, &ev)
 			if err := s.appendRunEvent(run.ID, ev); err != nil {
 				log.Printf("commander run %s: 写事件失败：%v", run.ID, err)
 			}
+			s.noteSessionActivity(run.ID, ev)
 			// The commander session is an agent session too: if the model delegates
 			// through the harness's own subagent tool, the child is outside the
 			// ledger. Record it once on the round (task-24); detection is the

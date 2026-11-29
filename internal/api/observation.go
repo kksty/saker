@@ -503,6 +503,9 @@ func (s *Server) commitObservation(runID string, state *model.RunObservation) er
 		child := state.ChildUsage
 		r.ChildUsage = &child
 		r.Events = state.SettledEvents + state.BackfilledEvents
+		if activity := observationActivity(state); activity != "" {
+			r.SessionActivity = activity
+		}
 		delta := childDelta(state)
 		r.Tokens = state.SettledTokens + delta.Tokens
 		usage := state.SettledUsage
@@ -516,6 +519,21 @@ func (s *Server) commitObservation(runID string, state *model.RunObservation) er
 		r.Usage = usage
 	})
 	return err
+}
+
+// observationActivity is the same active/ended state the executor reports,
+// derived from the projected child sessions: a late terminal turns an active
+// run into ended without any tool-call bookkeeping.
+func observationActivity(state *model.RunObservation) string {
+	if state == nil || len(state.Children) == 0 {
+		return ""
+	}
+	for _, child := range state.Children {
+		if !child.Closed && !child.Ended {
+			return executor.SessionActivityActive
+		}
+	}
+	return executor.SessionActivityEnded
 }
 
 // childDelta is the backfilled part of the child subtotal. A terminal that

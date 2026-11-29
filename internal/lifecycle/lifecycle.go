@@ -691,6 +691,9 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 		r.EvalModelHash = res.EvalModelHash
 		r.EvalRounds = res.EvalRounds
 		r.EvalMaxRounds = res.EvalMaxRounds
+		if res.SessionActivity != "" {
+			r.SessionActivity = res.SessionActivity
+		}
 		if len(res.Children) > 0 {
 			// The subagent subtotal is part of Tokens/Usage above; keeping it
 			// separately lets the durable projection add late child usage without
@@ -929,9 +932,11 @@ func (s *Service) ReapIdle(idleTimeout time.Duration) {
 			last = *r.LastEventAt
 		}
 		idle := now.Sub(last)
-		// A native child can work without parent events. Give the in-flight
-		// tool a bounded two-hour silence window, still honoring the run cap.
-		if r.NativeSubagentActive > 0 && idle < 2*time.Hour {
+		// A child session with an open turn is actual work, not an inference
+		// from tool calls: the parent can be silent while the child is busy, so
+		// idle reaping waits. "unknown" is not evidence of activity; it falls
+		// through to the normal idle rule and says so in the cancel reason.
+		if r.SessionActivity == executor.SessionActivityActive {
 			continue
 		}
 		if idle < idleTimeout {
@@ -944,6 +949,9 @@ func (s *Service) ReapIdle(idleTimeout time.Duration) {
 		reason := fmt.Sprintf("守卫取消：距最近运行事件（或运行开始）已 %s，静默阈值 %s", idle.Round(time.Second), idleTimeout)
 		if n := len(r.OpenToolCalls); n > 0 {
 			reason += fmt.Sprintf("，%d 个工具调用尚未收到结果", n)
+		}
+		if r.SessionActivity == executor.SessionActivityUnknown {
+			reason += "；子会话观测未知，不推断其仍在活动"
 		}
 		if _, applied, err := s.o.Store.UpdateIntentIfCurrent(in.ID, in.Status, r.ID, func(i *model.Intent) {
 			i.Hold = true

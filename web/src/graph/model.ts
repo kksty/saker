@@ -20,6 +20,7 @@
 // rebuilt on every poll without keeping state of its own.
 
 import type { Fact, Goal, Intent, ProjectInfo, Run } from '@/lib/types'
+import { helperActiveCount } from '../lib/session-activity.ts'
 import { intentStopped } from './status.ts'
 
 export type NodeType = 'boundary' | 'fact' | 'intent' | 'step' | 'goal' | 'project' | 'ghost'
@@ -367,7 +368,9 @@ export function buildGraph(
     helperRunAt.set(r.intent_id, at)
     helpersByIntent.set(r.intent_id, {
       calls: r.native_subagent_calls ?? 0,
-      active: r.native_subagent_active ?? 0,
+      // The observed child state wins; the legacy counter only covers rows
+      // written before the backend read real sessions.
+      active: helperActiveCount(r),
       durationMs: r.native_subagent_duration_ms ?? 0,
     })
   }

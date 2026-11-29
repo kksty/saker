@@ -1,0 +1,1 @@
+function e(e){switch(e){case"active":return"子会话仍活动";case"ended":return"子会话已结束";case"unknown":return"子会话观测未知";default:return""}}function t(e){return e.session_activity?"active"===e.session_activity?1:0:e.native_subagent_active??0}export{t as h,e as s};

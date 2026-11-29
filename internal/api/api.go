@@ -2539,11 +2539,15 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		if ev.Kind == executor.KindToolCall || ev.Kind == executor.KindToolResult || ev.NativeOperation != nil {
 			executionObserved.Store(true)
 		}
+		// Journal and run row must carry the same child-session state: the mark
+		// happens before the line is written, the persistence right after.
+		s.markNativeSubagentObservation(runID, &ev)
 		if err := s.appendRunEvent(runID, ev); err != nil {
 			// The journal is opened before Exec.Run and closed after it, so a
 			// failure here is a real write problem, not the settle race.
 			log.Printf("run %s: 写事件失败：%v", runID, err)
 		}
+		s.noteSessionActivity(runID, ev)
 		// A subagent event is journaled under the run (appendRunEvent), but its
 		// session, context pressure and terminal are the child's, not the
 		// parent's. Only the pulse moves the run row; feeding it to the root

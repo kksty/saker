@@ -33,7 +33,7 @@
 
 ### A 应用层（冻结，暂不启动）
 
-- **看门狗、控制台与 journal 统一会话观测口径。** 冻结。A 模式按 run 结束和静默判定。
+- **看门狗、控制台与 journal 统一会话观测口径。** 冻结（仅共用地基的 `session_activity` 口径已按第二步切换）。A 模式仍按 run 结束和静默判定。
 - **通信页收件箱首版。** 冻结。A 模式按收件人/通知分页；B 模式可能改为黑板/事件视图，卡片可复用。
 - **Goal Evaluation 的触发与覆盖口径。** 冻结。A 模式沿用现有触发方式。用量归因仍走共用地基的计量口径。
 - **语义信使。** 删除，不实现。相关性改由订阅、查询和事件路由提供。
@@ -97,6 +97,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 | 进程内样本用量 | 根会话 69 tokens，三个子会话分别为 11、13、17，小计 41，合计 110。数值来自假模型。 |
 | Hub 归档边界 | 生产转发代码收到三个带结构化父关系的子会话及其回合终态。父时间线归档保留子会话、回合和事件 ID，并记录父工具调用；订阅与补读可回放。SQLite 新增来源会话与父调用列，旧库需按新 schema 重建。 |
 | Saker 消费边界 | 假 Hub 在父时序中送达子会话的 `SessionStarted`、用量和终态。执行器按本轮父工具调用识别子会话，把子会话用量计入原 run；父回合结束即结算，父回合之后到达的子终态随持久投影项回填。 |
+| Saker 看门狗会话口径 | 执行器在子会话开启/回合/终态事件上携带 `session_activity`（active/ended），未观测到子会话的委派调用记 unknown；run row 与 journal 行使用同一字段。看门狗对 active 不按静默回收，ended/unknown 走普通静默规则，unknown 在取消原因里注明观测未知。控制台优先读 `session_activity`，旧行才回退 `native_subagent_active`。 |
 | Saker 回合终态与评估器归因 | 假模型的 `turn_ended` usage 含执行者与评估器合并后的总量。Saker 记录 `usage_source=turn_final`、评估器 model hash 与最高轮次；项目分账只在 executor 桶计一次，裁判桶仍只来自 `judge_usage`。迟到子回合终态经持久投影回填后，项目总计等于父回合终态加子回合终态；同一页重放不改变总计。旧 Tokens-only 行仍计入总数并标注分项未知。 |
 | Saker 迟到子会话投影 | 假 Hub 在父回合结束后才送达子会话 usage 与终态。Saker 在 dispatch 之后按 settle cursor 用 `ListEvents` 补读，终态回填原 run 的 `child_usage`、`Tokens`、`Usage`；`Usage.Known` 保持父会话口径。事件按 `(session_id, event_id)` 去重；journal 行先写、游标随后随 run row 原子提交；重启时重放 journal 未提交行再续读。同一回合 ID 的第二代记为 generation 1，用量相加。10 个定向测试通过，覆盖单消费者、重放、重启重放、缺口与 torn journal 行。 |
 | 现有回归 | 父回合游标续跑、审批 Pending/Resolve、入账和恢复的定向测试通过。远端子会话归档已补齐；补读到 Saker 持久入账的全链路仍待验收。 |
@@ -141,6 +142,7 @@ Hub 的 `delivery_cursor` 用于补读，瞬时 delta 仍按现有协议处理�
 - `Tokens`/`Usage` 以 settle 时的值为基线加子会话增量重算，重放不会累加；`Usage.Known` 不被子会话翻转，子会话覆盖留在 `ChildUsage.UsageKnown`。进程重启时 `Recover` 之后从 journal 重放未提交的迟到行，再从持久游标续读；观察窗口结束或宿主不可用记为缺口，不猜终态。
 - journal 仍是 schema v1：迟到行新增 `observation_cursor` 与 `turn_generation` 两个可选字段，旧 journal 读取路径不变；Hub 与 SQLite schema 不变，不需要重建旧库。
 - run 记录 `usage_source`：回合终态有 usage 时记 `turn_final`，否则保留已观测调用的 `observed_calls`。评估器的 `eval_model_hash` 与最高轮次同样记在 run 上；评估器 token 已经在回合终态里，不再另加，也不进入裁判桶。旧 Tokens-only 行继续按总数计入并保留分项未知。
+- 看门狗口径已切到实际会话状态：`session_activity` 由子会话自身的开启/回合/终态事件得出，执行器随事件携带，API 写入 run row，journal 行保留同名字段。`active` 表示仍有子回合在跑，`ended` 表示已观察到的子会话都结束，`unknown` 表示有委派调用但还没观察到子会话。看门狗不再读 `native_subagent_active` 计数，也不再保留依赖该计数的两小时静默宽限；工具调用次数与时长仍作为独立观测。控制台优先显示 `session_activity`，旧行回退旧计数。
 
 | 记录 | 所需身份与状态 |
 | --- | --- |
@@ -157,7 +159,7 @@ Hub 的 `delivery_cursor` 用于补读，瞬时 delta 仍按现有协议处理�
 假模型给出已知用量，断言父、子及项目小计精确一致。同一批事件重放不改结果。看门狗改读实际会话状态，
 并核对看门狗、控制台和运行 journal 对已结束、仍活动与观测未知使用同一口径。
 
-上述验收通过后，停用根据 `subagent` 工具调用与返回推算活跃数的逻辑，以及看门狗依赖该计数的两小时静默宽限。工具调用次数继续作为独立的观测数据。用量读取逐步归并到持久投影，保留旧 journal 与旧账本的回读口径。
+看门狗口径已切换：停用根据 `subagent` 工具调用与返回推算活跃数的逻辑，也停用依赖该计数的两小时静默宽限；改为读实际子会话状态（active/ended/unknown）。工具调用次数与时长继续作为独立的观测数据。用量读取已按持久投影回填，旧 journal 与旧账本的回读口径保留。
 
 ### 第三步 · 结构化声明、恢复与投递（共用地基）
 

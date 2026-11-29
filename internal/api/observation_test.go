@@ -275,6 +275,9 @@ func TestObservationBackfillsLateChildTerminal(t *testing.T) {
 	if !run.Observation.Complete || run.Observation.Cursor != "c2" {
 		t.Fatalf("observation = %+v, want complete at c2", run.Observation)
 	}
+	if run.SessionActivity != executor.SessionActivityEnded {
+		t.Fatalf("run activity = %q, want ended after the child session end", run.SessionActivity)
+	}
 	if run.Events != 2 {
 		t.Fatalf("run events = %d, want the two backfilled child events", run.Events)
 	}
@@ -484,6 +487,9 @@ func TestDispatchHandsSettledRunToTheProjection(t *testing.T) {
 	child := run.Observation.Children["child-1"]
 	if child.ParentToolCallID != "call-child" || !child.Closed {
 		t.Fatalf("child baseline = %+v", child)
+	}
+	if run.SessionActivity != executor.SessionActivityEnded {
+		t.Fatalf("run activity = %q, want ended", run.SessionActivity)
 	}
 }
 

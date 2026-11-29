@@ -35,6 +35,7 @@ import { navigate } from '@/lib/navigation'
 import { guardrailCallEventIndex } from '@/lib/guardrail'
 import { createRequestGate } from '@/lib/requests'
 import { groupRunHistory, participantsByIntent, runExecutor, selectRunHistory } from '@/lib/run-history'
+import { sessionActivityLabel } from '@/lib/session-activity'
 import type { Event, Intent, Run } from '@/lib/types'
 
 const PROFILE_SOURCE_LABEL: Record<string, string> = {
@@ -648,7 +649,12 @@ export function Runs({
                     <span>Token {current.tokens == null ? '未记录' : fmtInt(current.tokens)}</span>
                     <span>工具失败 {current.tool_failures ?? '未记录'}</span>
                     {!!current.native_subagent_calls && (
-                      <span>原生 subagent {current.native_subagent_calls} 次</span>
+                      <span>
+                        原生 subagent {current.native_subagent_calls} 次
+                        {sessionActivityLabel(current.session_activity)
+                          ? ` · ${sessionActivityLabel(current.session_activity)}`
+                          : ''}
+                      </span>
                     )}
                     {current.note_read && (
                       <span>
