@@ -623,6 +623,8 @@ export function Runs({
                     {current.provider && <span className="text-ink-3">协议 {current.provider}</span>}
                     {current.context_window ? (
                       <span className="text-ink-3">上下文窗口 {fmtInt(current.context_window)}</span>
+                    ) : current.context_tokens ? (
+                      <span className="text-ink-3">上下文窗口 未知（已观测 {fmtInt(current.context_tokens)}）</span>
                     ) : null}
                     {current.purpose && <PurposeBadge purpose={current.purpose} />}
                     {current.generation && <span className="text-ink-3">第 {current.generation} 代</span>}

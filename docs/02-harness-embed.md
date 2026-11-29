@@ -27,7 +27,7 @@
 - [ ] 持久会话定位及恢复。保留 `.saker/aop-session.json`，直至会话定位切换验收通过。
 - [ ] 统一在线投递与显式启动的消费确认。保留两处启动提示词拼接，直至投递切换验收通过。
 - [x] Guardrail 子会话归属。harness 的既有实现按逻辑会话的物理树取审批：`SessionIDs` 返回根与在世后代，`sessionReviews` 汇总整棵树，`reviewSession` 用 operation id 定位子会话再按其批准。新增 harness 用例覆盖「根单独看不到子会话审批、作用域树能看到、operation 映射回子会话并按子会话生效」；Saker 用例覆盖父会话的 pending、收件箱与审批日志都按所属 run 归属并可从父会话处理。
-- [ ] AOP typed 压缩及窗口上报验收。验证实际构建组合能区分结构化压缩边界和未知窗口，再撤掉字符串匹配与窗口兜底。
+- [ ] AOP typed 压缩及窗口上报验收。已接入：`aopexec` 解析 status 事件上的 `cyber.agent.CompactDetail`（`compact_end` / `compact_error`），run 记录 before/after/保留条数与失败原因，metrics 按 typed detail 分类，AOP 路径不再按状态字符串猜压缩；legacy `cyber-audit` stream-json 仍保留字符串匹配。模型窗口读 `usage.detail.context_window`；未知时 `ModelContext` 返回 0（已撤掉 `128000` 兜底），控制台显示「未知」，预算与百分比读取端把 0 当未知。剩余：用实际构建触发一次压缩，核对 `compact_start`/`compact_end` 与窗口上报的端到端组合。
 - [x] 会话历史、调用身份和生命周期。`TestRunHistoryRetainsLateChildEventIdentity` 验证父时间线里父回合结束后的子事件保留原始会话、回合和事件 ID，以及 `SessionStarted` 的父会话与父工具调用关联；运行端归属和生命周期由第二步的观察投影用例（迟到终态、回合代次、断线重放）和第三步的调用身份/声明用例覆盖。
 - [ ] 发布构建联合验收。锁定 Saker、Hub 和执行节点构建，验证三种子会话的终态和精确用量从原始事件到项目汇总。
 
@@ -103,7 +103,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 | Saker 迟到子会话投影 | 假 Hub 在父回合结束后才送达子会话 usage 与终态。Saker 在 dispatch 之后按 settle cursor 用 `ListEvents` 补读，终态回填原 run 的 `child_usage`、`Tokens`、`Usage`；`Usage.Known` 保持父会话口径。事件按 `(session_id, event_id)` 去重；journal 行先写、游标随后随 run row 原子提交；重启时重放 journal 未提交行再续读。同一回合 ID 的第二代记为 generation 1，用量相加。10 个定向测试通过，覆盖单消费者、重放、重启重放、缺口与 torn journal 行。 |
 | 现有回归 | 父回合游标续跑、审批 Pending/Resolve、入账和恢复的定向测试通过。远端子会话归档已补齐；补读到 Saker 持久入账的全链路仍待验收。 |
 | Saker 只读审计补充 | 本分支以临时账本和模拟 Hub 验证历史分页、证据列表与完整性、用量分账。Hub 返回旧会话页时 API 返回 `native_session_changed`。全缺报的运行保留调用数和缺报数，整组都缺报时分账省略 token 总数；部分缺报保留已观测小计；旧运行保留已有总数。历史、证据和用量的 5 个前端定向测试文件通过。 |
-| 开发构建的 AOP 源一致性 | Saker 的 12 个 AOP 生成文件与本地 harness `saker/fixes` @ `3809a029`（Hub 修复 `2b772a0c`，工具调用身份 `bee09feb`，Guardrail 子会话作用域用例 `3809a029`）一致，协议指纹为 `9d43d35977520f2a33010396f6566151c979a759eb245320a6ec863a9c7ff819`。结构化压缩、未知窗口和发布构建仍待联合验收。 |
+| 开发构建的 AOP 源一致性 | Saker 的 12 个 AOP 生成文件与本地 harness `saker/fixes` @ `3809a029`（Hub 修复 `2b772a0c`，工具调用身份 `bee09feb`，Guardrail 子会话作用域用例 `3809a029`）一致，协议指纹为 `9d43d35977520f2a33010396f6566151c979a759eb245320a6ec863a9c7ff819`。typed 压缩详情与未知窗口表达已接入；实际构建触发压缩和发布构建仍待联合验收。 |
 
 ## 3. 实施顺序
 
@@ -285,7 +285,7 @@ B 首版在 `spike/stigmergy-swarm` 分支用临时项目验证。项目功能�
 
 | 能力 | 价值与采用条件 |
 | --- | --- |
-| AOP typed 事件与共享协议类型 | **现在做。** 以实际构建组合验证结构化压缩事件和模型窗口上报。确认消费者能识别压缩边界，并能在控制台和预算读取端表达「窗口未知」后，撤掉压缩状态字符串匹配和 `128000` 兜底。用量汇总随第二步收敛。 |
+| AOP typed 事件与共享协议类型 | **进行中。** 压缩边界由 `cyber.agent.CompactDetail` 直接解码，AOP 路径不再匹配状态字符串；窗口读 `usage.detail.context_window`，未知按 0 表达并撤掉了 `128000` 兜底。剩余实际构建触发压缩的端到端验收。用量汇总随第二步收敛。 |
 | 会话历史、调用身份、生命周期 | **优先验证并复用。** 它们能替换 Saker 对声明身份、续接进度和子会话活跃度的推断，是最容易改变内部架构的能力。 |
 | Guardrail Pending/Resolve | **沿用现有实现并已验收。** Saker 通过 AOP 查询与处理审批；父会话的待审批列表、收件箱和审批日志按所属 run 归属，harness 按 operation id 找到子会话。 |
 | `skills.Bundle` | **延后。** 后续采用前验证角色可见性、版本和加载失败。现有技能加载继续使用。 |

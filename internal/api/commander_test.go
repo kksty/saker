@@ -516,3 +516,17 @@ func TestBeginShutdownRevokesTheCommanderIdentity(t *testing.T) {
 		t.Fatal("cached commander identity was not cleared")
 	}
 }
+
+// Before the harness reports a window, the budget is unknown (0), not a guessed
+// 128000. Handoff/budget readers already treat 0 as "no pressure signal"; the
+// console renders "未知" instead of a fabricated percentage.
+func TestModelContextIsUnknownUntilResolved(t *testing.T) {
+	s, _, _ := newCommanderServer(t)
+	if got := s.ModelContext(); got != 0 {
+		t.Fatalf("unresolved ModelContext = %d, want 0", got)
+	}
+	s.SetContextWindow(200000)
+	if got := s.ModelContext(); got != 200000 {
+		t.Fatalf("resolved ModelContext = %d", got)
+	}
+}

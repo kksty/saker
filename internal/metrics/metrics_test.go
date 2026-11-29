@@ -26,8 +26,12 @@ func TestBoundaryClassification(t *testing.T) {
 	r.Observe("r1", "commander", "", usage("s1", 1000, 0, 1000))
 	// The second request in the same run is warm.
 	r.Observe("r1", "commander", "", usage("s1", 1200, 1000, 1200))
-	// A compaction state marks the next request as the post-compaction boundary.
-	r.Observe("r1", "commander", "", executor.Event{Kind: executor.KindStatus, State: "compacted"})
+	// A completed compaction (typed detail, not a word in the state text) marks
+	// the next request as the post-compaction boundary.
+	r.Observe("r1", "commander", "", executor.Event{
+		Kind: executor.KindStatus, State: "compact_end",
+		Compact: &executor.CompactInfo{TokensBefore: 1200, TokensAfter: 300, KeptMessages: 12},
+	})
 	r.Observe("r1", "commander", "", usage("s1", 300, 200, 300))
 	// A second run on the same session is a warm resume, not a cold load.
 	r.Observe("r2", "commander", "", usage("s1", 400, 300, 400))

@@ -156,6 +156,12 @@ type Event struct {
 	// routing rule.
 	RunMode     string `json:"run_mode,omitempty"`
 	ContextMode string `json:"context_mode,omitempty"`
+	// Compact is the typed detail of a context compaction carried by a status
+	// event (cyber.agent.CompactDetail). Compact_start has none, and an older
+	// harness may carry none at all; nil therefore means "not reported", not
+	// "nothing was compacted". The AOP path reads this instead of matching
+	// compaction words in Status.state.
+	Compact *CompactInfo `json:"compact,omitempty"`
 	// Emitter is the AOP event's publisher (AOP Event.emitter). It is recorded
 	// for every event the transport reports; for a kind=judge_usage event it
 	// says which judge (EmitterGuardrail or EmitterGuardrailLLM) spent the
@@ -381,11 +387,11 @@ func CanResume(ex Executor, node, workDir string) bool {
 	return false
 }
 
-// IsCompactionState reports whether a harness status payload is about context
-// compaction. The protocol states are compact_start / compact_end /
-// compact_error; older harnesses wrote "compacting context (82%)", so the match
-// is on the word, not on an exact enum. A status that is not about compaction
-// (token_budget_warning, interrupted, …) must not be read as one.
+// IsCompactionState reports whether a status payload from the legacy
+// stream-json audit path is about context compaction. The AOP path no longer
+// uses it: it reads the typed cyber.agent.CompactDetail on the status event, so
+// a completed compaction is a measurement rather than a word match. This helper
+// stays for cyber-audit's stream-json status lines, which carry no typed detail.
 func IsCompactionState(state string) bool {
 	return strings.Contains(strings.ToLower(strings.TrimSpace(state)), "compact")
 }
@@ -400,6 +406,16 @@ type JudgeUsage struct {
 	InputTokens  int
 	OutputTokens int
 	Calls        int
+}
+
+// CompactInfo is the typed detail of one context compaction. TokensBefore and
+// TokensAfter are the harness's own measurements; zero without an Error means
+// "not reported", never an empty context.
+type CompactInfo struct {
+	Error        string
+	KeptMessages int
+	TokensBefore int
+	TokensAfter  int
 }
 
 // Result is what the executor reports after the process exits.
@@ -482,10 +498,16 @@ type Result struct {
 	// ContextTokens can be a pre-compaction peak and would schedule a second
 	// handoff after the context was already reset.
 	FinalContextTokens int
-	// Compacted reports that the harness compressed the session's context during
-	// this turn (status compact_start/compact_end). The next commander round is
-	// then a "continue from your note" round, not a fresh investigation.
-	Compacted bool
+	// Compacted reports that the harness completed a context compaction during
+	// this turn (a compact_end status carrying the typed detail). The next
+	// commander round is then a "continue from your note" round, not a fresh
+	// investigation. CompactError keeps a failed compaction distinct from one
+	// that never ran.
+	Compacted     bool
+	CompactBefore int
+	CompactAfter  int
+	CompactKept   int
+	CompactError  string
 	// Text is the last assistant message: what the run said it did.
 	Text string
 	// LastState is the last status payload (compaction / context-budget

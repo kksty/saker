@@ -9,6 +9,9 @@ func TestContextPercentDistinguishesUnknownFromKnownZero(t *testing.T) {
 	if got := (ContextStatus{Used: 0, Window: 1000}).PercentPtr(); got != nil {
 		t.Fatalf("missing observation = %v, want nil", *got)
 	}
+	if got := (ContextStatus{Used: 100, Window: 0}).PercentPtr(); got != nil {
+		t.Fatalf("unknown window = %v, want nil", *got)
+	}
 	if got := (ContextStatus{Used: 100, Window: 1000}).PercentPtr(); got == nil || *got != 10 {
 		t.Fatalf("10%% = %v", got)
 	}

@@ -341,7 +341,7 @@ export function GraphInspector({
                 {pulse.context_tokens ? (
                   <Meta
                     label="上下文"
-                    value={`${fmtInt(pulse.context_tokens)} / ${fmtInt(pulse.context_window ?? 0)}`}
+                    value={`${fmtInt(pulse.context_tokens)} / ${pulse.context_window ? fmtInt(pulse.context_window) : '未知'}`}
                   />
                 ) : null}
                 {pulse.state && <Meta label="状态" value={pulse.state} />}

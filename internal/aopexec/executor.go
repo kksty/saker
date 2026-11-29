@@ -761,8 +761,15 @@ func absorb(res *executor.Result, ev executor.Event) {
 		}
 		if ev.State != "" {
 			res.LastState = ev.State
-			if executor.IsCompactionState(ev.State) {
+		}
+		if ev.Compact != nil {
+			if ev.Compact.Error != "" {
+				res.CompactError = ev.Compact.Error
+			} else {
 				res.Compacted = true
+				res.CompactBefore = ev.Compact.TokensBefore
+				res.CompactAfter = ev.Compact.TokensAfter
+				res.CompactKept = ev.Compact.KeptMessages
 				// The pre-compaction size is no longer the session's size; a
 				// later usage event, if any, reports the compacted one.
 				res.FinalContextTokens = 0
@@ -946,6 +953,18 @@ func event(ev *pb.Event) executor.Event {
 			out.EvalReason = truncate(detail.Reason, 400)
 			out.EvalError = truncate(detail.Error, 400)
 			out.Text = truncate(evalStatusText(out.State, detail), 400)
+		}
+		// The compaction detail is typed too: the phase stays in State, but the
+		// boundary and the harness's before/after measurements come from the
+		// extension, never from matching "compact" in the state text.
+		if detail, ok := findCompactDetail(ev); ok {
+			out.Compact = &executor.CompactInfo{
+				Error:        detail.Error,
+				KeptMessages: int(detail.KeptMessages),
+				TokensBefore: int(detail.TokensBefore),
+				TokensAfter:  int(detail.TokensAfter),
+			}
+			out.Text = truncate(compactStatusText(out.State, detail), 400)
 		}
 	}
 	return out

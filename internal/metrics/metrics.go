@@ -151,7 +151,9 @@ func (r *Recorder) Observe(runID, purpose, intentID string, ev executor.Event) {
 	}
 	switch ev.Kind {
 	case executor.KindStatus:
-		if executor.IsCompactionState(ev.State) {
+		// A completed compaction carries the typed detail; a word in the state
+		// text is not a measurement.
+		if ev.Compact != nil && ev.Compact.Error == "" {
 			r.mu.Lock()
 			st := r.state(runID)
 			st.compacted = true

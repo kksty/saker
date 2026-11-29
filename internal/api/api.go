@@ -481,15 +481,14 @@ func (s *Server) SetContextWindow(n int) {
 	s.contextWindow.Store(int64(n))
 }
 
-// ModelContext is the context budget used before the harness reports the
-// model's real window. The harness resolves it (usage.detail.context_window)
-// and the run records that; this value is only the fallback for a profile left
-// on "auto" and for the console before the first report (D80).
+// ModelContext is the context budget the settings page resolved, or 0 when it
+// is unknown (a profile left on "auto" before the harness reports one). The
+// harness owns window resolution and reports it as usage.detail.context_window;
+// Saker records that per run. 0 is the honest value for "not reported yet", not
+// a guess at 128000: readers that need a percentage must render unknown instead
+// of dividing by an invented window (D80/D152).
 func (s *Server) ModelContext() int {
-	if n := int(s.contextWindow.Load()); n > 0 {
-		return n
-	}
-	return 128000
+	return int(s.contextWindow.Load())
 }
 
 func New(st *store.Store, ex executor.Executor, dataDir, caseRoot string) *Server {
