@@ -169,7 +169,24 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	if maxTurns > executor.MaxTurnsCap {
 		maxTurns = executor.MaxTurnsCap
 	}
-	receipt, err := conn.RunTurnOpts(ctx, sess.GetId(), turnID, fullPrompt, aop.TurnOptions{
+	// A continued turn rebuilds its context from the Hub timeline through the
+	// host's workspace-scoped /resume. The harness keeps an open session after a
+	// restart but loses its in-memory transcript; continuing that shell silently
+	// drops history. Rebuilding first rotates onto a snapshot continuation.
+	if continued {
+		rotated, rebuildErr := e.rebuildFromHistory(ctx, conn, req, sess.GetId())
+		if rebuildErr != nil {
+			log.Printf("历史恢复失败（继续原会话）：%v", rebuildErr)
+		}
+		if rebuildErr == nil && rotated != "" {
+			sess = &pb.Session{Id: rotated, NodeId: sess.GetNodeId(), State: "open"}
+			if watchErr := conn.Watch(ctx, rotated, ""); watchErr != nil {
+				return executor.Result{ExitCode: -1}, fmt.Errorf("历史恢复后订阅失败：%w", watchErr)
+			}
+			_ = writeMarker(req.WorkDir, marker{Node: req.Node, URL: e.BaseURL, Agent: sess.GetNodeId(), Session: rotated})
+		}
+	}
+	turnOpts := aop.TurnOptions{
 		Continue:   continued,
 		MaxTurns:   uint32(maxTurns),
 		Eval:       req.Eval,
@@ -179,7 +196,8 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 		// The case directory travels on every turn: a resumed turn does not
 		// re-open the session, so the host can only learn the workspace here.
 		WorkDir: req.WorkDir,
-	})
+	}
+	receipt, err := conn.RunTurnOpts(ctx, sess.GetId(), turnID, fullPrompt, turnOpts)
 	if err != nil {
 		if continued && strings.Contains(err.Error(), "NOT_FOUND") {
 			// The host does not know this session any more (restarted, or its

@@ -94,7 +94,7 @@ func (g *historyGateway) saw(marker string) bool {
 	return false
 }
 
-func TestHarnessResumeAfterRestartRebuildsMarker(t *testing.T) {
+func TestHarnessResumeAfterRestartRebuildsHistory(t *testing.T) {
 	bin := os.Getenv("SAKER_HARNESS_BIN")
 	if bin == "" {
 		bin = os.Getenv("SAKER_AISCAN_BIN")
@@ -175,25 +175,23 @@ func TestHarnessResumeAfterRestartRebuildsMarker(t *testing.T) {
 		t.Fatalf("resumed commander round: %v (marker=%v)", err, fileExists(marker))
 	}
 	secondRun, ok := st.GetRun(res2.LedgerRunID)
-	if !ok || secondRun.SessionID != oldSession {
-		t.Fatalf("resume moved the session: %+v (want %s)", secondRun, oldSession)
+	if !ok || secondRun.SessionID == "" || secondRun.SessionID == oldSession {
+		t.Fatalf("resume did not rotate onto a history continuation: %+v (old %s)", secondRun, oldSession)
 	}
-	if !gateway.saw(secondMarker) {
-		t.Fatalf("resumed turn was not sent to the provider")
+	// The resumed turn must carry the first round's conversation, rebuilt from
+	// the Hub timeline through the host's /resume; a request with only the new
+	// marker means the history was lost.
+	if !gateway.sawBoth(firstMarker, secondMarker) {
+		t.Fatalf("history was not rebuilt: no provider request carried both rounds")
 	}
-	// The current harness keeps an open session's messages in memory/its own
-	// store; after a process restart the resumed turn carries no history
-	// snapshot. Record the observed state so the history item has a real-build
-	// data point instead of an assumption.
-	historyRebuilt := gateway.sawBoth(firstMarker, secondMarker)
-	t.Logf("after restart: same provider request carries both rounds = %v (history snapshot gap when false)", historyRebuilt)
 	if !fileExists(marker) {
 		t.Fatal("durable locator did not rebuild the case marker")
 	}
 	rebuilt, ok := aopexec.ReadSession(s.CommanderDir())
-	if !ok || rebuilt.Session != oldSession {
-		t.Fatalf("rebuilt marker = %+v", rebuilt)
+	if !ok || rebuilt.Session != secondRun.SessionID {
+		t.Fatalf("rebuilt marker = %+v, want the rotated session %s", rebuilt, secondRun.SessionID)
 	}
+	t.Logf("resume rebuilt history: old=%s new=%s", oldSession, secondRun.SessionID)
 }
 
 func fileExists(path string) bool {
