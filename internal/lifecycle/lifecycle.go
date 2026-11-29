@@ -687,6 +687,17 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 		// purpose runs (executor.UsageOf). Unknown stays unknown (Known=false),
 		// not a fabricated zero.
 		r.Usage = executor.UsageOf(res)
+		if len(res.Children) > 0 {
+			// The subagent subtotal is part of Tokens/Usage above; keeping it
+			// separately lets the durable projection add late child usage without
+			// making the run's own coverage look measured.
+			r.ChildUsage = &model.ChildUsage{
+				Tokens: res.ChildUsage.Tokens, InputTokens: res.ChildUsage.InputTokens,
+				OutputTokens: res.ChildUsage.OutputTokens, CachedInputTokens: res.ChildUsage.CachedInputTokens,
+				CacheWriteTokens: res.ChildUsage.CacheWriteTokens, UsageRequests: res.ChildUsage.UsageRequests,
+				UsageMissing: res.ChildUsage.UsageMissing, UsageKnown: res.ChildUsage.UsageKnown,
+			}
+		}
 		if res.ContextTokens > r.ContextTokens {
 			r.ContextTokens = res.ContextTokens
 		}

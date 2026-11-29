@@ -174,3 +174,49 @@ func TestRunKeepsChildUsageCoverage(t *testing.T) {
 		t.Fatalf("run usage = known=%v tokens=%d", res.UsageKnown, res.Tokens)
 	}
 }
+
+// A turn id that returns after its terminal is a new execution. The projection
+// keys turns by (id, generation), so the second execution adds to the child
+// instead of overwriting the first, and a late terminal can name which one it
+// belongs to.
+func TestChildTurnsKeepGenerationOnReusedTurnID(t *testing.T) {
+	child := &childSession{SessionID: "child-1", ParentToolCallID: "call-child"}
+	child.observe(executor.Event{Kind: executor.KindTurnStart, TurnID: "t1"})
+	child.observe(executor.Event{Kind: executor.KindUsage, TurnID: "t1", Tokens: 5, UsageRequests: 1})
+	child.observe(executor.Event{Kind: executor.KindTurnEnd, TurnID: "t1", Tokens: 5, UsageRequests: 1})
+	child.observe(executor.Event{Kind: executor.KindTurnStart, TurnID: "t1"})
+	child.observe(executor.Event{Kind: executor.KindUsage, TurnID: "t1", Tokens: 7, UsageRequests: 1})
+	child.observe(executor.Event{Kind: executor.KindTurnEnd, TurnID: "t1", Tokens: 7, UsageRequests: 1})
+
+	snap := child.snapshot()
+	if snap.Usage.Tokens != 12 {
+		t.Fatalf("child usage = %+v, want 5 + 7", snap.Usage)
+	}
+	if len(snap.Turns) != 2 || snap.Turns[0].Generation != 0 || snap.Turns[1].Generation != 1 {
+		t.Fatalf("turns = %+v, want generation 0 and 1", snap.Turns)
+	}
+	if snap.Turns[0].Usage.Tokens != 5 || snap.Turns[1].Usage.Tokens != 7 {
+		t.Fatalf("turn usage = %+v / %+v", snap.Turns[0].Usage, snap.Turns[1].Usage)
+	}
+}
+
+// The settled turn must hand the projection its resume point: the timeline
+// cursor and the parent tool calls that may own a late child start.
+func TestRunReportsSettleCursorAndParentCalls(t *testing.T) {
+	res, _ := runFakeChild(t, &fakeChild{tokens: 11})
+	if res.ObservationCursor == "" {
+		t.Fatal("settled run lost its observation cursor")
+	}
+	found := false
+	for _, call := range res.ParentToolCalls {
+		if call == "call-child" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("parent tool calls = %v, want call-child", res.ParentToolCalls)
+	}
+	if len(res.Children) != 1 || len(res.Children[0].Turns) == 0 {
+		t.Fatalf("child turns not reported: %+v", res.Children)
+	}
+}

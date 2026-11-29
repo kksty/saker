@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -323,8 +324,23 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 		return ok
 	}
 
+	// noteObservation records where the parent timeline stopped when this turn
+	// settled. The durable projection resumes after this cursor; without it the
+	// late child events could only be deduped by identity, and a host that reuses
+	// cursors would make the two answers disagree.
+	noteObservation := func() {
+		res.ObservationCursor = conn.Cursor()
+		calls := make([]string, 0, len(turnCalls))
+		for id := range turnCalls {
+			calls = append(calls, id)
+		}
+		sort.Strings(calls)
+		res.ParentToolCalls = calls
+	}
+
 	// finish folds the child observation into the result and closes the turn.
 	finish := func() (executor.Result, error) {
+		noteObservation()
 		foldChildren(&res, children)
 		res.Output = droppedNote(conn, res.Output)
 		return res, nil
@@ -345,6 +361,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				if isChild(ev) {
 					ce, child, _ := childEvent(ev)
 					child.observe(ce)
+					ce.TurnGeneration = child.generationFor(ce.TurnID)
 					if ce.Kind == executor.KindJudgeUsage {
 						absorb(&res, ce)
 					}
@@ -357,6 +374,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			if res.StopReason == "" {
 				res.StopReason = "canceled"
 			}
+			noteObservation()
 			foldChildren(&res, children)
 			res.Output = droppedNote(conn, res.Output)
 			return res, ctx.Err()
@@ -370,6 +388,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				// recorded on the result so the control plane reads the death,
 				// not the prose.
 				res.FailureClass = aop.DisconnectClass(conn.ReadError())
+				noteObservation()
 				foldChildren(&res, children)
 				return res, errors.New(aop.DisconnectReason(conn.ReadError()))
 			}
@@ -386,6 +405,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				preserveMedia(ev, child)
 				res.Events++
 				child.observe(ce)
+				ce.TurnGeneration = child.generationFor(ce.TurnID)
 				// A judge's own spend is still observed once; it is not the child's
 				// model usage and childSession.observe ignores it.
 				if ce.Kind == executor.KindJudgeUsage {
@@ -974,3 +994,9 @@ func truncate(s string, n int) string {
 	}
 	return s[:n] + "…"
 }
+
+// EventOf translates one AOP event into the ledger's event shape. The durable
+// projection reads backfilled events from Hub history instead of the live
+// stream; it uses this same translation so a late child event is journaled in
+// exactly the shape its in-turn sibling would have had.
+func EventOf(ev *pb.Event) executor.Event { return event(ev) }

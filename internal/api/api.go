@@ -302,6 +302,10 @@ type Server struct {
 	// encoder. journalsMu guards the map only, never the Encode call.
 	journalsMu sync.Mutex
 	journals   map[string]*runJournal
+	// observations is the one durable-projection consumer per settled run
+	// (observation.go). The map value cancels it; the mutex only guards the map.
+	obsMu        sync.Mutex
+	observations map[string]context.CancelFunc
 	// verifyBatchMu guards verifyBatch: a project runs at most one batch review
 	// at a time, so a second click cannot double the token bill (D100).
 	verifyBatchMu     sync.Mutex
@@ -2255,7 +2259,16 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		s.finish(runID, in.ID, model.RunFailed, "log: "+err.Error(), executor.Result{}, 0)
 		return
 	}
-	defer s.closeJournal(runID)
+	// The journal stays the one live writer for the whole dispatch. The
+	// projection consumer starts only after it is closed: it appends late child
+	// events as a second, settled-run writer, never concurrently with dispatch.
+	var observed *executor.Result
+	defer func() {
+		s.closeJournal(runID)
+		if observed != nil {
+			s.startObservation(runID, *observed)
+		}
+	}()
 	// First line, before the harness starts: a dispatch that dies in the dial phase
 	// must still leave an attributable run (see noteRunStarted).
 	s.noteRunStarted(runID, in.ID, "dispatch", workDir)
@@ -2567,6 +2580,8 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			s.noteModelStall(runID)
 		}
 	})
+	resultForObservation := res
+	observed = &resultForObservation
 
 	// A turn that made at least one model call or produced a tool event has
 	// certainly received its prompt. Without this confirmation the next claim
@@ -2840,6 +2855,12 @@ func (s *Server) recoverLocked() (int, error) {
 		if s.Metrics != nil {
 			s.Metrics.Cancel(before.ID, model.CancelCauseRestart, cur.ExitReason, before.StopReason)
 		}
+	}
+	if err == nil {
+		// Incomplete subagent projections resume from the journal and their last
+		// committed cursor. They are best effort: a host that is not up yet is
+		// retried by the consumer, and a permanent failure stays a recorded gap.
+		go s.resumeObservations()
 	}
 	if err == nil && !s.paused.Load() {
 		go s.pump()

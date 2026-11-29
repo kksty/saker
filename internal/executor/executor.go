@@ -12,6 +12,7 @@ import (
 	"github.com/kksty/saker/internal/aop/operation"
 	"github.com/kksty/saker/internal/aop/tool"
 	"github.com/kksty/saker/internal/aop/traffic"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -91,6 +92,16 @@ func JudgeOf(emitter string) string {
 type Event struct {
 	ID     string `json:"event_id,omitempty"`
 	TurnID string `json:"turn_id,omitempty"`
+	// TurnGeneration distinguishes two turns that reuse the same turn id. 0 is
+	// the first execution of that id; a later Start with the same id increments
+	// it. The projection keys a turn by (id, generation), so a late terminal
+	// from the previous generation cannot overwrite the current one.
+	TurnGeneration int `json:"turn_generation,omitempty"`
+	// ObservationCursor is the Hub delivery cursor of an event the durable
+	// projection backfilled after the parent turn settled. It is empty on
+	// events the turn itself observed: those were already folded into the run
+	// at settle, and the cursor is what makes the late lines replayable.
+	ObservationCursor string `json:"observation_cursor,omitempty"`
 	// Native is carried only between execution and capture. The journal stores
 	// its opaque reference, never a second copy of potentially sensitive bytes.
 	Native          *tool.Artifact `json:"-"`
@@ -397,6 +408,17 @@ type Result struct {
 	// Children is the per-session observation record: identity, spawning parent
 	// tool call, delegation mode and terminal state. Order is by session id.
 	Children []ChildSession
+	// ObservationCursor is the parent timeline's delivery cursor at the moment
+	// this turn settled. The durable projection resumes after it, so events the
+	// turn already read are never applied twice. Empty means the host did not
+	// report a cursor; the projection then has to fall back to event-identity
+	// dedupe alone.
+	ObservationCursor string
+	// ParentToolCalls are the tool-call ids this turn saw. A subagent
+	// SessionStarted is only accepted by the projection when it names one of
+	// them, so a child spawned by an earlier turn of a long session is never
+	// rebound to this run.
+	ParentToolCalls []string
 	// JudgeJEV / JudgeLLM are the harness judges' own token usage seen in the
 	// turn. They are kept out of Tokens/InputTokens/... on purpose: the judge
 	// judged the run, it is not the run (docs/01 §10.5). The journal has the
@@ -449,12 +471,34 @@ type ChildUsage struct {
 // observation record, not a ledger entity: the ledger run stays the unit of
 // settlement, and the journal keeps every child event with its own identity.
 type ChildSession struct {
-	SessionID        string     `json:"session_id"`
-	ParentToolCallID string     `json:"parent_tool_call_id,omitempty"`
-	RunMode          string     `json:"run_mode,omitempty"`
-	ContextMode      string     `json:"context_mode,omitempty"`
-	Ended            bool       `json:"ended,omitempty"`
-	Usage            ChildUsage `json:"usage,omitempty"`
+	SessionID        string `json:"session_id"`
+	ParentToolCallID string `json:"parent_tool_call_id,omitempty"`
+	RunMode          string `json:"run_mode,omitempty"`
+	ContextMode      string `json:"context_mode,omitempty"`
+	Ended            bool   `json:"ended,omitempty"`
+	// Closed is the session-level terminal (session_ended). Ended only means a
+	// turn finished; an async child can run another turn after it.
+	Closed bool       `json:"closed,omitempty"`
+	Usage  ChildUsage `json:"usage,omitempty"`
+	// Turns keeps the per-turn usage behind Usage. A projection that observes
+	// the child's late terminal needs the turn it belongs to: replacing the
+	// same turn's total is idempotent, adding it a second time is not.
+	Turns []ChildTurn `json:"turns,omitempty"`
+}
+
+// ChildTurn is one turn of a child session. Generation distinguishes a reuse of
+// the same turn id: the harness may repeat ids across executions, and two turns
+// that happen to share an id are still two turns.
+type ChildTurn struct {
+	ID         string     `json:"id"`
+	Generation int        `json:"generation,omitempty"`
+	Ended      bool       `json:"ended,omitempty"`
+	Usage      ChildUsage `json:"usage,omitempty"`
+}
+
+// TurnKey is the identity of one turn inside a child session.
+func (t ChildTurn) TurnKey() string {
+	return t.ID + "#" + strconv.Itoa(t.Generation)
 }
 
 type Executor interface {
