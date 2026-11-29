@@ -271,6 +271,10 @@ type Server struct {
 	// a pause is reversible and a direction dispatched under it would otherwise be
 	// frozen without the review it was promised.
 	verifyDisabled atomic.Bool
+	// swarmPausedReviews records that B itself suspended the review phase. The
+	// review pause is shared with the operator's kill switch, so leaving B must
+	// undo only the pause B added, never one the operator set beforehand.
+	swarmPausedReviews atomic.Bool
 	// reviewBootDisabled is the instance's boot value (--no-verify), kept apart
 	// from the runtime switch: the project may close or open reviews later, and
 	// an export has to be able to say both "how it was started" and "how it stood
@@ -3281,13 +3285,35 @@ func (s *Server) verifyPendingFacts(w http.ResponseWriter, r *http.Request) {
 // ReviewsPaused reports the review kill switch.
 func (s *Server) ReviewsPaused() bool { return s.reviewsPaused.Load() }
 
-// ReviewsDisabled reports the runtime review switch. It starts as --no-verify at
-// boot and the operator can open/close it per project while the instance runs
+// ErrSwarmReviewClosed refuses opening review on a project whose B (stigmergy)
+// application layer is enabled. The gate is fixed closed there, so the two
+// states "B on" and "review can run" must not both be representable.
+var ErrSwarmReviewClosed = errors.New("痕迹协作（B 模式）固定关闭复核，不能开启")
+
+// ReviewsDisabled reports the effective runtime review switch: the operator's
+// switch, or B mode's structural close. The stored switch starts as --no-verify
+// at boot and the operator can open/close it per project while the instance runs
 // (POST /api/verifier/disable, /api/verifier/enable). It is not the temporary
-// pause: a pause refuses review runs for now, a disabled review cannot run at all
-// — no verdict will arrive, so unverified text stays readable and premise
+// pause: a pause refuses review runs for now, a disabled review cannot run at
+// all — no verdict will arrive, so unverified text stays readable and premise
 // admission relaxes.
-func (s *Server) ReviewsDisabled() bool { return s.verifyDisabled.Load() }
+//
+// B (stigmergy) closes review for its whole lifetime: peers reuse and re-check
+// traces by working from them, and the ledger copy stays honest about
+// unverified text instead of waiting for a verdict that will not be produced.
+// The stored preference is preserved, so turning B off restores the operator's
+// own switch rather than silently rewriting it.
+func (s *Server) ReviewsDisabled() bool {
+	if s.verifyDisabled.Load() {
+		return true
+	}
+	return s.SwarmEnabled()
+}
+
+// StoredReviewsDisabled is the switch the operator stored, without B's forced
+// close. Settings writes and exports need the distinction to say why a stored
+// "open" does not re-arm review.
+func (s *Server) StoredReviewsDisabled() bool { return s.verifyDisabled.Load() }
 
 // SwarmEnabled reports the project's B (stigmergy) application flag. It is read
 // live from the manifest, so the operator can turn it on or off without a
@@ -3349,12 +3375,23 @@ func (s *Server) SetReviewsPaused(paused bool) {
 }
 
 func (s *Server) verifierStatus(w http.ResponseWriter, r *http.Request) {
+	reason := ""
+	switch {
+	case s.SwarmEnabled():
+		reason = "swarm"
+	case s.StoredReviewsDisabled():
+		reason = "switch"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		// enabled keeps its old meaning ("a review run can start here"); disabled
 		// says why when it is false — the runtime switch, not a temporary pause.
 		"enabled":  !s.reviewsOff(),
 		"paused":   s.ReviewsPaused(),
 		"disabled": s.ReviewsDisabled(),
+		// stored_disabled and reason let the console explain a switch it stored
+		// but B mode keeps closed, without guessing from the effective value.
+		"stored_disabled": s.StoredReviewsDisabled(),
+		"reason":          reason,
 	})
 }
 
@@ -3392,6 +3429,16 @@ func (s *Server) verifierDisable(w http.ResponseWriter, r *http.Request) {
 func (s *Server) verifierEnable(w http.ResponseWriter, r *http.Request) {
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()
+	// B owns admission: opening review would produce a mode where the switch
+	// says "on" while no verdict can matter, so the request is refused instead
+	// of persisted and then contradicted by the effective gate.
+	if s.SwarmEnabled() {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": ErrSwarmReviewClosed.Error(),
+			"code":  "swarm_review_closed",
+		})
+		return
+	}
 	if err := s.persistReviewsDisabled(false); err != nil {
 		state := "复核仍是关闭状态"
 		if !s.ReviewsDisabled() {
@@ -3421,7 +3468,10 @@ func (s *Server) verifierEnable(w http.ResponseWriter, r *http.Request) {
 // canceled review must not publish review_failed — no verdict arrived. The caller
 // holds controlMu and has persisted the choice already.
 func (s *Server) closeReviewsLocked() int {
-	already := s.ReviewsDisabled()
+	// The stored switch, not the effective one: when B is on the gate is already
+	// closed, yet a live review started before the switch must still be
+	// suspended and canceled rather than left running behind a closed gate.
+	already := s.StoredReviewsDisabled()
 	s.SetReviewsDisabled(true)
 	// The pump, the fixed-review phases and the crash reaper read the pause gate:
 	// closing it is a suspension, never a verdict. Resume is refused while
@@ -3463,6 +3513,12 @@ func (s *Server) SetReviewsOverride(disabled *bool, defaultDisabled bool) (int, 
 	if s.Project == nil {
 		return 0, errors.New("没有项目上下文，无法保存复核开关")
 	}
+	// An explicit open request cannot be satisfied while B owns admission.
+	// Clearing the override (disabled==nil) remains legal: it stores "follow the
+	// instance", and B keeps the effective gate closed until B is turned off.
+	if disabled != nil && !*disabled && s.SwarmEnabled() {
+		return 0, ErrSwarmReviewClosed
+	}
 	var err error
 	if disabled == nil {
 		err = s.Project.ClearReviewsDisabled()
@@ -3479,11 +3535,58 @@ func (s *Server) SetReviewsOverride(disabled *bool, defaultDisabled bool) (int, 
 	if disabled != nil {
 		live = *disabled
 	}
+	if s.SwarmEnabled() {
+		// The effective gate is closed by B either way, but the runtime mirror
+		// must still follow the stored choice: leaving B restores it without a
+		// re-attach. No close/open transition runs here — B already suspended
+		// the phase, and an explicit open was refused above.
+		s.SetReviewsDisabled(live)
+		return 0, nil
+	}
 	if live {
 		return s.closeReviewsLocked(), nil
 	}
 	s.openReviewsLocked()
 	return 0, nil
+}
+
+// SuspendReviewsForSwarm settles the review phase when B is switched on. The
+// effective gate is already closed by SwarmEnabled; this cancels reviews that
+// started before the switch and suspends the phase with the same cause an
+// explicit close uses. The stored preference is untouched, so turning B off
+// restores whatever the operator had chosen.
+func (s *Server) SuspendReviewsForSwarm() int {
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	if !s.ReviewsPaused() {
+		// This pause is B's, not the operator's: remember it so leaving B can undo
+		// exactly its own suspension.
+		s.swarmPausedReviews.Store(true)
+	}
+	s.SetReviewsPaused(true)
+	canceled := 0
+	if s.Lifecycle != nil {
+		canceled = s.CancelReviewsWithCause(model.CancelCauseReviewPause, "痕迹协作已启用：取消正在跑的复核")
+	}
+	s.wakeReviewPump()
+	return canceled
+}
+
+// ReopenReviewsAfterSwarm undoes the suspension B added when the flag is turned
+// off. Reviews stay closed when the project's stored switch says so, and an
+// operator's own pause is never cleared by leaving B.
+func (s *Server) ReopenReviewsAfterSwarm() {
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	if !s.swarmPausedReviews.CompareAndSwap(true, false) {
+		return
+	}
+	if s.StoredReviewsDisabled() {
+		return
+	}
+	s.SetReviewsPaused(false)
+	s.SchedulePendingReviews()
+	s.wakeReviewPump()
 }
 
 // verifierPause stops reviews without stopping the engagement: live verifier
@@ -3503,12 +3606,12 @@ func (s *Server) verifierResume(w http.ResponseWriter, r *http.Request) {
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()
 	if s.reviewsOff() {
-		// Reviews are closed (--no-verify at boot, or the operator's disable
-		// switch): there is nothing to resume. Re-opening the pause would flip the
-		// prompt back to hiding unverified text while no review can ever run, so
-		// the two states would disagree. Opening reviews is the enable endpoint.
+		// Reviews are closed (--no-verify at boot, the operator's disable switch,
+		// or B mode): there is nothing to resume. Re-opening the pause would flip
+		// the prompt back to hiding unverified text while no review can ever run,
+		// so the two states would disagree. Opening reviews is the enable endpoint.
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "复核已关闭（实例默认或本项目关闭）：没有可恢复的复核", "code": "verify_disabled",
+			"error": "复核已关闭（实例默认、本项目关闭或痕迹协作固定关闭）：没有可恢复的复核", "code": "verify_disabled",
 		})
 		return
 	}

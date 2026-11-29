@@ -173,13 +173,17 @@ export function Vulns({
     () =>
       locked
         ? api.verifierStatus()
-        : Promise.resolve({ enabled: false, paused: false, disabled: true }),
+        : Promise.resolve({ enabled: false, paused: false, disabled: true, reason: '' as const }),
     [locked, lockedProject],
   )
   // `disabled` is the runtime close (--no-verify at boot, or 关闭复核): no review
   // run can start, so nothing may offer resume. `enabled` is the older mirror of
   // the same fact, kept for a console that has not reloaded its bundle yet.
   const reviewsDisabled = locked && (reviews.data?.disabled ?? reviews.data?.enabled === false)
+  // B (stigmergy) forces the gate closed for the project's lifetime. Offering
+  // "开启复核" here would promise a switch the server refuses with
+  // swarm_review_closed, so the panel says why and does not offer it.
+  const reviewsForcedClosed = locked && reviews.data?.reason === 'swarm'
   const reviewsPaused = locked && !reviewsDisabled && (reviews.data?.paused ?? false)
   const [reviewBusy, setReviewBusy] = useState(false)
   const [reviewNote, setReviewNote] = useState('')
@@ -385,19 +389,27 @@ export function Vulns({
           <div className="flex flex-wrap items-center gap-2">
             {locked && reviewsDisabled && (
               <>
-                <Badge size="sm" variant="warning" title={REVIEWS_DISABLED_NOTE}>
-                  复核已关闭
-                </Badge>
-                <Button
+                <Badge
                   size="sm"
-                  variant="soft"
-                  onClick={() => void toggleReviewsEnabled()}
-                  disabled={reviewBusy || reviews.loading}
-                  title="在本项目重新开启复核：未复核事实会重新排队复核；这是与「暂停」不同的运行时开关"
+                  variant="warning"
+                  title={reviewsForcedClosed
+                    ? '痕迹协作（B）固定关闭项目复核；关闭 B 后按存储的复核设置恢复'
+                    : REVIEWS_DISABLED_NOTE}
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {reviewBusy ? '处理中…' : '开启复核'}
-                </Button>
+                  {reviewsForcedClosed ? '复核已关闭（痕迹协作固定）' : '复核已关闭'}
+                </Badge>
+                {!reviewsForcedClosed && (
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    onClick={() => void toggleReviewsEnabled()}
+                    disabled={reviewBusy || reviews.loading}
+                    title="在本项目重新开启复核：未复核事实会重新排队复核；这是与「暂停」不同的运行时开关"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {reviewBusy ? '处理中…' : '开启复核'}
+                  </Button>
+                )}
               </>
             )}
             {locked && !reviewsDisabled && (

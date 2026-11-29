@@ -207,3 +207,20 @@ test('closing reviews calls the disable endpoint and reports canceled runs', asy
   assert.ok(button('开启复核'))
   assert.equal(button('暂停复核'), undefined)
 })
+
+test('trace collaboration closes reviews and does not offer opening them', async () => {
+  // B owns admission: the effective gate is closed by the flag, not by the
+  // operator's switch. The panel must say so and must not offer an enable that
+  // the server refuses with swarm_review_closed.
+  await mount({ enabled: false, paused: true, disabled: true, stored_disabled: false, reason: 'swarm' }, [vuln()])
+
+  assert.ok(button('复核已关闭（痕迹协作固定）') === undefined, 'the badge is not a button')
+  assert.match(tree(), /复核已关闭（痕迹协作固定）/)
+  assert.match(tree(), /痕迹协作（B）固定关闭项目复核/)
+  assert.equal(button('开启复核'), undefined, 'B offers no switch that cannot open review')
+  assert.equal(button('继续复核'), undefined)
+  assert.equal(button('暂停复核'), undefined)
+  const rowVerify = button('复核')
+  assert.ok(rowVerify)
+  assert.equal(rowVerify!.props.disabled, true)
+})

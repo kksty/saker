@@ -492,9 +492,14 @@ func (s *Server) registerSwarmReadRoutes(mux *http.ServeMux) {
 }
 
 // registerSwarmRoutes is the participant face: registration, claim, release,
-// subscribe plus the shared reads.
+// subscribe plus the shared reads. The shared mailbox is part of this face, not
+// only the console: an executor that joins late must be able to look back at
+// records no one was notified about, and at the work still waiting for a claim
+// or a dispatch, from its own session.
 func (s *Server) registerSwarmRoutes(mux *http.ServeMux) {
 	s.registerSwarmReadRoutes(mux)
+	mux.HandleFunc("GET /api/swarm/feed", s.swarmFeed)
+	mux.HandleFunc("GET /api/swarm/queue", s.swarmQueue)
 	mux.HandleFunc("POST /api/swarm/intents", s.swarmRegisterIntent)
 	mux.HandleFunc("POST /api/swarm/intents/{id}/claim", s.swarmClaimIntent)
 	mux.HandleFunc("POST /api/swarm/intents/{id}/release", s.swarmReleaseIntent)

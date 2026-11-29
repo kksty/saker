@@ -61,6 +61,7 @@ const swarmExecutorSection = `
 - 来源 kind 只能是：fact（已有事实或线索）、evidence（已有原件）、document（scope / goal / constraints）。ID 必须真实存在；编造的来源会被拒绝。未核验来源只作线索，不因为被引用就变成结论。
 - 登记与认领可以合并（claim=true）；也可以对已有意图 「POST $SAKER_AGENT/swarm/intents/in_x/claim」 认领，「POST …/release」 释放。登记/认领都不是执行授权，派发仍由指挥官或操作员决定。
 - 订阅：「POST $SAKER_AGENT/swarm/intents/<你自己当前的意图>/subscribe」，正文 {"intent_ids":[],"fact_ids":[],"entity_refs":[]}。账本变化只以 ID 与记录版本通知，不送正文。
+- 共享信箱（会话内可读，不需要指挥官）：「GET $SAKER_AGENT/swarm/feed?limit=15」按入账时间从新到旧回看事实与共享线索，包含没有匹配到收件人的记录；翻页用响应里的 next_cursor。「GET $SAKER_AGENT/swarm/queue?queue=claimable」看待认领意图，「queue=claimed」看已认领、等待派发的意图。读取只做账本投影，不产生消息、不创建 run。
 - 按意图查看来源、相关意图、认领、产出与证据：「GET $SAKER_AGENT/swarm/intents/in_x」；列表：「GET $SAKER_AGENT/swarm/intents」。
 - 是否登记、认领或订阅由你判断；把当前意图做完并落成事实同样是合格结果。
 `

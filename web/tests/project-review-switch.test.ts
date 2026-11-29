@@ -180,3 +180,18 @@ test('a failed close says so instead of pretending the switch moved', async () =
   assert.ok(text(r).includes('关闭复核失败'), text(r))
   assert.ok(text(r).includes('磁盘只读'), text(r))
 })
+
+test('trace collaboration shows review fixed closed and disables the switch', async () => {
+  // The server forces the effective gate closed under B. The card must not
+  // offer an open control that the server would refuse, and it must say which
+  // stored setting comes back when B is turned off.
+  const r = await render({ ...project, swarm: true, reviews_disabled: true, reviews_disabled_override: false })
+  assert.equal(switchNode(r).props.checked, false)
+  assert.equal(switchNode(r).props.disabled, true)
+  const text = plainText(r)
+  assert.ok(text.includes('项目复核 · 关闭（痕迹协作固定）'), text)
+  assert.ok(text.includes('痕迹协作（B）固定关闭复核'), text)
+  assert.ok(text.includes('项目覆盖：开启'), 'the stored preference is named, not lost')
+  assert.ok(!r.root.findAllByType('button').some((b) => String(b.children.join('')) === '恢复跟随实例'),
+    'the drop-override button is hidden while B owns the switch')
+})

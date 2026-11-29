@@ -47,8 +47,25 @@ func TestSwarmFeedReadsUnroutedPublicationsAndCurrentVisibility(t *testing.T) {
 			t.Fatalf("fixture unexpectedly routed the shared clue: %+v", msg)
 		}
 	}
-	if rec := f.call(t, f.srcID, http.MethodGet, "/api/swarm/feed", nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("participant requested operator feed: %d", rec.Code)
+	// The same shared mailbox is on the participant face: an executor in its
+	// session reads the record even though no notification was addressed to it.
+	rec := f.call(t, f.srcID, http.MethodGet, "/api/swarm/feed?limit=10", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("participant feed = %d %s", rec.Code, rec.Body.String())
+	}
+	var participantFeed swarm.Feed
+	if err := json.Unmarshal(rec.Body.Bytes(), &participantFeed); err != nil {
+		t.Fatal(err)
+	}
+	foundUnrouted := false
+	for _, record := range participantFeed.Records {
+		if record.ID == item.ID {
+			foundUnrouted = true
+			break
+		}
+	}
+	if !foundUnrouted {
+		t.Fatalf("participant feed did not expose the unrouted record: %+v", participantFeed.Records)
 	}
 	before := f.p.Store.Watermark()
 	page := readSwarmPage[swarm.Feed](t, f, "/api/swarm/feed?limit=3")
@@ -146,6 +163,8 @@ func TestSwarmQueueFollowsClaimAndReleaseWithoutStartingRun(t *testing.T) {
 // A reservation is visible to the operator before a run exists. Only the
 // explicit dispatch endpoint should create a run, using existing admission
 // checks and the reservation's generation even with no commander configured.
+// B fixes the review gate closed, so an unverified premise no longer blocks the
+// dispatch; the project pause still does.
 func TestSwarmOperatorDispatchHonorsPauseAndReview(t *testing.T) {
 	f := newAgentFixture(t)
 	enableSwarm(t, f)
@@ -170,13 +189,12 @@ func TestSwarmOperatorDispatchHonorsPauseAndReview(t *testing.T) {
 	if !detail.AwaitingDispatch || detail.Attempts != 1 || detail.RunID != "" {
 		t.Fatalf("reservation = %+v", detail.Entry)
 	}
+	if !f.srv.ReviewsDisabled() {
+		t.Fatal("B mode must keep the review gate closed")
+	}
 	if rec := f.call(t, f.srcID, http.MethodPost, path, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("participant dispatch = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := call(t, f.srv, http.MethodPost, path, nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "前提") {
-		t.Fatalf("dispatch with unverified premise = %d %s", rec.Code, rec.Body.String())
-	}
-	f.srv.SetReviewsDisabled(true)
 	if rec := call(t, f.srv, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
 		t.Fatalf("pause = %d %s", rec.Code, rec.Body.String())
 	}

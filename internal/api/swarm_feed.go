@@ -1,5 +1,11 @@
 package api
 
+// The shared mailbox (feed and queue) is mounted on both faces. The console
+// reads it to review the ledger, and an executor reads the same projection from
+// its own session: a publication with no matched recipient is still the work a
+// later participant can discover, so these handlers do not narrow by identity.
+// Reading is a pure projection — no message, cursor or run is written here.
+
 import (
 	"net/http"
 	"strconv"
@@ -8,10 +14,6 @@ import (
 )
 
 func (s *Server) swarmFeed(w http.ResponseWriter, r *http.Request) {
-	if harnessSession(r) {
-		http.NotFound(w, r)
-		return
-	}
 	if !s.swarmEnabled(w) {
 		return
 	}
@@ -26,10 +28,6 @@ func (s *Server) swarmFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) swarmQueue(w http.ResponseWriter, r *http.Request) {
-	if harnessSession(r) {
-		http.NotFound(w, r)
-		return
-	}
 	if !s.swarmEnabled(w) {
 		return
 	}

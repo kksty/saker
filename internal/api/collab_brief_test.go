@@ -131,3 +131,30 @@ func TestCollaborationSectionCarriesPeerRecentFacts(t *testing.T) {
 		}
 	}
 }
+
+// The B brief must name the shared mailbox on the participant face: it is the
+// path a late executor uses to discover a record nobody was notified about,
+// without starting a run or waiting for the commander.
+func TestSwarmBriefNamesTheSessionMailbox(t *testing.T) {
+	s, p := newBindingServer(t)
+	self, err := p.Store.CreateIntent(model.Intent{Title: "当前意图"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetSwarm(true); err != nil {
+		t.Fatal(err)
+	}
+	got := s.collaborationSection(self)
+	for _, want := range []string{
+		"## 痕迹协作（B 模式）",
+		"/swarm/feed?limit=15",
+		"next_cursor",
+		"queue=claimable",
+		"queue=claimed",
+		"不需要指挥官",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("swarm brief is missing %q:\n%s", want, got)
+		}
+	}
+}

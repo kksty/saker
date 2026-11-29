@@ -417,11 +417,17 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	}
 	srv.SetReviewsDisabled(reviewsDisabled)
 	srv.SetReviewBootDisabled(h.cfg.NoVerify)
-	if reviewsDisabled {
-		// Boot state only: the project page can open reviews again at runtime
-		// (POST /p/<id>/api/verifier/enable), which is why the switch is runtime
-		// state and not a "no verifier was built" fact.
-		srv.SetReviewsPaused(true)
+	if srv.ReviewsDisabled() {
+		// Boot state only: in A mode the project page can open reviews again at
+		// runtime (POST /p/<id>/api/verifier/enable), which is why the switch is
+		// runtime state and not a "no verifier was built" fact. In B mode the
+		// effective gate stays closed for as long as swarm is on, and the phase
+		// is suspended so nothing left from an earlier A-mode lifetime runs.
+		if srv.SwarmEnabled() {
+			srv.SuspendReviewsForSwarm()
+		} else {
+			srv.SetReviewsPaused(true)
+		}
 	}
 	srv.MaxRuns = h.cfg.MaxRuns
 	srv.MaxWorkers = h.cfg.MaxWorkers
@@ -2274,6 +2280,21 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 			reviewOverride = &b
 		}
 	}
+	// B mode owns admission and fixes the review gate closed. Refuse an explicit
+	// "open" when B will be on after this request, before any setter runs, so the
+	// caller is not told a switch moved that the effective gate keeps shut. A
+	// request that turns B off and opens review in the same save is legal.
+	swarmAfter := p.SwarmMode()
+	if req.Swarm != nil {
+		swarmAfter = *req.Swarm
+	}
+	if reviewOverride != nil && !*reviewOverride && swarmAfter {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "痕迹协作（B 模式）固定关闭复核：不能开启项目复核",
+			"code":  "swarm_review_closed",
+		})
+		return
+	}
 	// Scope and description are the project documents. Editing them here would
 	// bypass the document revision: a console holding an old revision could then
 	// overwrite a newer edit without a conflict. Creation still takes both (a new
@@ -2332,10 +2353,42 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	// project page's own endpoints. Writing only the manifest would leave the
 	// project on the old switch until the next restart.
 	reviewsCanceled := 0
+	// The swarm flag is applied first: it decides whether SetReviewsOverride may
+	// run under B's forced-closed gate, and a save that turns B off and opens
+	// review in one request must see the A-mode state before the review setter.
+	if req.Swarm != nil {
+		if err := p.SetSwarm(*req.Swarm); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error": "保存痕迹协作开关失败：" + err.Error(),
+				"code":  "swarm_persist_failed",
+			})
+			return
+		}
+		if *req.Swarm {
+			// B fixes the review gate closed. Settle the phase in the same request
+			// that enables it: the effective gate is already closed, but a review
+			// that started under A must be canceled, not left running.
+			if k := h.kit(id); k != nil {
+				reviewsCanceled += k.srv.SuspendReviewsForSwarm()
+			}
+		} else if k := h.kit(id); k != nil {
+			// Leaving B restores the project's own switch. If B was the reason the
+			// phase was suspended, undo exactly that suspension; the stored switch
+			// still decides whether review opens or stays closed.
+			k.srv.ReopenReviewsAfterSwarm()
+		}
+	}
 	if reviewsSet {
 		if k := h.kit(id); k != nil {
 			canceled, err := k.srv.SetReviewsOverride(reviewOverride, h.instanceReviewsDisabled())
 			if err != nil {
+				if errors.Is(err, api.ErrSwarmReviewClosed) {
+					writeJSON(w, http.StatusConflict, map[string]any{
+						"error": err.Error(),
+						"code":  "swarm_review_closed",
+					})
+					return
+				}
 				writeJSON(w, http.StatusInternalServerError, map[string]any{
 					"error": "保存复核开关失败：" + err.Error(),
 					"code":  "reviews_persist_failed",
@@ -2360,22 +2413,13 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 			}
 		}
 	}
-	if req.Swarm != nil {
-		if err := p.SetSwarm(*req.Swarm); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": "保存痕迹协作开关失败：" + err.Error(),
-				"code":  "swarm_persist_failed",
-			})
-			return
-		}
-	}
+
 	if k := h.kit(id); k != nil {
 		// Refresh the project briefing before the next dispatch.
 		k.srv.SetProjectSettings(h.scopeOf(k.proj), k.proj.DescriptionText())
-		// Nothing in this request changes the review mode or the admission mode:
-		// verify_auto and premise_policy are rejected above, so the review pump is
-		// neither reconfigured nor re-armed and no commander wake is owed. A
-		// settings edit that cannot affect either policy must not pretend to.
+		// verify_auto and premise_policy are rejected above; the decision mode is
+		// fixed. The review switch and swarm flag were applied before this refresh,
+		// so the pump state already reflects them and no commander wake is owed.
 		if k.dec != nil {
 			// The documents are not re-pushed here: the decider reads them from
 			// the same server every round, so there is no cached copy to refresh.

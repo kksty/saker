@@ -42,7 +42,11 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   // read at attach, so a running project can legitimately differ from it.
   const instanceReviewsOff = defaults.reviews_disabled_default ?? false
   const reviewsOverridden = project.reviews_disabled_override != null
-  const reviewsInForce = !(project.reviews_disabled ?? project.reviews_disabled_override ?? instanceReviewsOff)
+  // B (stigmergy) owns admission: the review gate is fixed closed while it is
+  // on. Show the stored preference, but never a switch that claims it can open
+  // review the server will refuse.
+  const swarmOn = project.swarm ?? false
+  const reviewsInForce = !swarmOn && !(project.reviews_disabled ?? project.reviews_disabled_override ?? instanceReviewsOff)
 
   useEffect(() => {
     const incoming = projectSettingsDraft(project)
@@ -111,8 +115,8 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
     try {
       await api.updateProject(project.id, { swarm: on })
       setSwarmNote(on
-        ? '痕迹协作已开启：执行者可自主登记/认领意图，相关账本变化会以机械通知投递。'
-        : '痕迹协作已关闭：项目回到 A 模式，蜂群意图接口对新请求返回未启用。')
+        ? '痕迹协作已开启：执行者可自主登记/认领意图，相关账本变化会以机械通知投递；项目复核固定关闭，正在跑的复核已取消。'
+        : '痕迹协作已关闭：项目回到 A 模式，蜂群意图接口对新请求返回未启用；复核按此项目存储的设置恢复。')
       onSaved()
     } catch (e) {
       setSwarmError(`${on ? '开启' : '关闭'}痕迹协作失败：${e instanceof Error ? e.message : String(e)}`)
@@ -173,7 +177,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
           <Switch
             id={`reviews-${project.id}`}
             checked={reviewsInForce}
-            disabled={busy || reviewBusy}
+            disabled={busy || reviewBusy || swarmOn}
             onCheckedChange={(next) => { if (next) void setReviews(true); else setConfirmClose(true) }}
           />
           <label
@@ -181,14 +185,16 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
             className="min-w-0 flex-1 cursor-pointer text-[12px] leading-relaxed text-ink-2"
           >
             <span className="block font-medium text-ink">
-              项目复核 · {reviewsInForce ? '开启' : '关闭'}
+              项目复核 · {swarmOn ? '关闭（痕迹协作固定）' : reviewsInForce ? '开启' : '关闭'}
             </span>
             <span className="block">
-              {reviewsOverridden ? '使用项目设置' : '跟随实例'}（实例默认{instanceReviewsOff ? '关闭' : '开启'}）。关闭后会取消正在运行的复核。
+              {swarmOn
+                ? `痕迹协作（B）固定关闭复核。存储的设置为${reviewsOverridden ? (project.reviews_disabled_override ? '项目覆盖：关闭' : '项目覆盖：开启') : `跟随实例（当前${instanceReviewsOff ? '关闭' : '开启'}）`}；关闭痕迹协作后恢复该设置。`
+                : `${reviewsOverridden ? '使用项目设置' : '跟随实例'}（实例默认${instanceReviewsOff ? '关闭' : '开启'}）。关闭后会取消正在运行的复核。`}
             </span>
           </label>
         </div>
-        {reviewsOverridden && (
+        {reviewsOverridden && !swarmOn && (
           <div className="border-t border-hairline px-3 py-2">
             <Button size="xs" variant="ghost" disabled={busy || reviewBusy} onClick={() => void followInstance()}>
               恢复跟随实例
@@ -196,9 +202,11 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
           </div>
         )}
         <div className="border-t border-hairline px-3 py-2 text-[11px] leading-relaxed text-ink-3">
-          {!reviewsInForce
-            ? '关闭后：意图结束不再排队复核，未复核事实按原文可见（状态仍记为 unverified）。准入仍有限制：事实类型必须可复核（note 等不可作前提），withdrawn / rejected 不可用；从未登记原始证据只作标注、不拦派发；已登记的原件若缺失或摘要不符，会阻止派发并在概览告警。'
-            : '开启时：每个意图结束后，新的 vuln/cred 结论先由独立复核者重跑；通过后才 done，未通过进入 review_failed。host/service 等只在下游把事实当必要前提时按需复核。'}
+          {swarmOn
+            ? '痕迹协作下复核固定关闭：没有独立复核 run，未核验事实按原文可见（状态仍记为 unverified），已撤回/已否定仍不可用；关闭痕迹协作不自动重开复核，按存储的复核设置恢复。'
+            : !reviewsInForce
+              ? '关闭后：意图结束不再排队复核，未复核事实按原文可见（状态仍记为 unverified）。准入仍有限制：事实类型必须可复核（note 等不可作前提），withdrawn / rejected 不可用；从未登记原始证据只作标注、不拦派发；已登记的原件若缺失或摘要不符，会阻止派发并在概览告警。'
+              : '开启时：每个意图结束后，新的 vuln/cred 结论先由独立复核者重跑；通过后才 done，未通过进入 review_failed。host/service 等只在下游把事实当必要前提时按需复核。'}
         </div>
         {(reviewNote || reviewError) && (
           <div className="space-y-1.5 border-t border-hairline px-3 py-2">

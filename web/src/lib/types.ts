@@ -1776,6 +1776,10 @@ export interface VerifierStatus {
   paused: boolean
   /** True = reviews are closed at runtime; resuming is refused (409). */
   disabled: boolean
+  /** The stored project switch, without B's forced close. */
+  stored_disabled?: boolean
+  /** Why the effective gate is closed: the operator switch or B mode. */
+  reason?: '' | 'switch' | 'swarm'
 }
 
 export interface ReportCheck {
@@ -1946,7 +1950,8 @@ export interface ProjectInfo {
   premise_policy?: PremisePolicy
   /** The review switch actually in force: the project's own override when it has
    *  one, else the instance default. A running project reports the switch it
-   *  runs with, not the config value a later attach would pick up. */
+   *  runs with, not the config value a later attach would pick up. B (stigmergy)
+   *  forces this true for the project's lifetime while the flag is on. */
   reviews_disabled?: boolean
   /** This project's own stored override. `null`/absent = no override, so the
    *  project follows the instance default (and keeps following it when that
