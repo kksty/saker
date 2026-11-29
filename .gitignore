@@ -19,6 +19,8 @@
 /harness/
 /.build/
 *.exe
+# 根目录的可执行文件没有扩展名，*.exe 匹配不到：9989f1e4 曾把它带进跟踪。
+/saker
 
 # 前端依赖（构建产物 internal/web/static 要入库：go:embed 读它）
 node_modules/
