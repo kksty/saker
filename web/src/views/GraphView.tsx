@@ -124,6 +124,7 @@ const Reports = lazy(PANEL_LOADERS.reports)
 const CommanderView = lazy(PANEL_LOADERS.commander)
 const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
 const SwarmLedger = lazy(PANEL_LOADERS.swarm)
+const SwarmGraph = lazy(() => import('@/views/SwarmGraph').then((m) => ({ default: m.SwarmGraph })))
 
 // ---------------------------------------------------------------------------
 // Navigation model (docs/34 §1.1). 12 rail items in 3 groups; five of them are
@@ -357,7 +358,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   // The snapshot itself lives in the shell so leaving the map does not refetch
   // it; the map's own polls (runs / changes, and the 实时 reload) live in
   // GraphPanel and stop when the panel unmounts.
-  const graphActive = view === 'graph'
   // The rail badge is the backend inbox summary, not a count of one category:
   // this one read (GET /api/operator-inbox) is the shell's only inbox poll and
   // feeds the badge, the overview card and the access page, so the numbers
@@ -427,6 +427,9 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   // is still part of the page chrome, so the panel reports it up.
   const [runsError, setRunsError] = useState<string>()
 
+  const swarmGraph = project?.swarm && route.params.get('graph') !== 'full' &&
+    (!fromURL || fromURL.startsWith('s:'))
+  const graphActive = view === 'graph' && !!project && !swarmGraph
   const graph = useGraphSnapshot(graphActive, current)
 
   // Every rail panel is a separate chunk. Hovering a row already starts its
@@ -602,6 +605,17 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     // history entries and re-render the rail for a change that is a single
     // view + hash.
     openView('graph', { hash: nodeID })
+  }
+
+  function switchGraph(full: boolean) {
+    const params = new URLSearchParams(window.location.search)
+    if (full) params.set('graph', 'full')
+    else {
+      params.delete('graph')
+      params.delete('fact')
+    }
+    const hash = full || fromURL.startsWith('s:') ? route.hash : ''
+    navigate(buildViewURL('graph', '', params, hash))
   }
 
   function refresh() {
@@ -971,7 +985,19 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         >
           {view === 'graph' ? (
             <Suspense fallback={<PageSkeleton />}>
-              <GraphPanel
+              {!project && !loadError ? <PageSkeleton /> : swarmGraph ? (
+                <SwarmGraph
+                  key={current}
+                  intentID={fromURL.startsWith('s:') ? fromURL.slice(2) : ''}
+                  paused={paused}
+                  onSelectIntent={(id) => openGraphNode(`s:${id}`)}
+                  onOpenIntent={openIntent}
+                  onOpenFact={openFact}
+                  onOpenRun={openRun}
+                  onChanged={refresh}
+                  onOpenFullGraph={() => switchGraph(true)}
+                />
+              ) : <GraphPanel
                 current={current}
                 project={project}
                 board={board}
@@ -983,7 +1009,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                 onCreateIntent={() => setCreating(true)}
                 onRefresh={refresh}
                 onError={setRunsError}
-              />
+                onOpenSwarmGraph={project?.swarm ? () => switchGraph(false) : undefined}
+              />}
             </Suspense>
           ) : (
             <div className="min-h-0 flex-1 overflow-hidden">

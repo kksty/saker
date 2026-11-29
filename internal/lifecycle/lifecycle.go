@@ -588,8 +588,7 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 	// A swarm claim (participant id) is a reservation awaiting arbitration; the
 	// store accepts it as the start state. A claimed row without a participant
 	// claimant is still "already running" and must not be started twice.
-	claimedIntentID, claimedByParticipant := collab.IntentIDFromParticipant(in.ClaimedBy)
-	preclaimed := in.Status == model.StatusClaimed && claimedByParticipant && claimedIntentID != ""
+	preclaimed := store.HasParticipantClaim(in)
 	if in.Status == model.StatusRunning || (in.Status == model.StatusClaimed && !preclaimed) {
 		return model.Proposal{}, "", fmt.Errorf("intent %s 已在运行", id)
 	}

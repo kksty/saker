@@ -83,6 +83,7 @@ interface GraphPanelProps {
   onRefresh: () => void
   /** Runs poll errors are part of the page chrome; the shell shows them. */
   onError: (error: string | undefined) => void
+  onOpenSwarmGraph?: () => void
 }
 
 export function GraphPanel({
@@ -97,6 +98,7 @@ export function GraphPanel({
   onCreateIntent,
   onRefresh,
   onError,
+  onOpenSwarmGraph,
 }: GraphPanelProps) {
   const canvas = useRef<GraphControls | null>(null)
   // Warm the node inspector's chunk while the operator is still reading the map.
@@ -706,6 +708,9 @@ export function GraphPanel({
         // 页头动作共用紧凑按钮尺寸，只有「新建意图」用
         // accent（primary），其余 ghost / outline——一条横幅里只有一个主操作。
         <>
+          {onOpenSwarmGraph && (
+            <Button size="sm" variant="outline" onClick={onOpenSwarmGraph}>痕迹图谱</Button>
+          )}
           <a
             className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'hidden gap-1.5 px-3 md:inline-flex')}
             href={`/p/${encodeURIComponent(current)}/api/graph/export`}

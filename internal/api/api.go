@@ -666,6 +666,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// registration/claim/release/subscribe are participant routes on the agent
 	// face. The handlers answer 404 when the project flag is off.
 	s.registerSwarmReadRoutes(mux)
+	mux.HandleFunc("GET /api/swarm/feed", s.swarmFeed)
+	mux.HandleFunc("GET /api/swarm/queue", s.swarmQueue)
 	mux.HandleFunc("GET /api/facts", s.listFacts)
 	mux.HandleFunc("GET /api/changes", s.changes)
 	mux.HandleFunc("GET /api/context", s.workingContext)

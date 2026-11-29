@@ -48,15 +48,16 @@ type Ledger struct {
 
 // Entry is one direction's ledger summary.
 type Entry struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Status      string `json:"status"`
-	RunID       string `json:"run_id,omitempty"`
-	Acceptance  string `json:"acceptance,omitempty"`
-	Constraints string `json:"constraints,omitempty"`
-	CreatedBy   string `json:"created_by,omitempty"`
-	ClaimedBy   string `json:"claimed_by,omitempty"`
-	Attempts    int    `json:"attempts,omitempty"`
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	Status           string `json:"status"`
+	RunID            string `json:"run_id,omitempty"`
+	Acceptance       string `json:"acceptance,omitempty"`
+	Constraints      string `json:"constraints,omitempty"`
+	CreatedBy        string `json:"created_by,omitempty"`
+	ClaimedBy        string `json:"claimed_by,omitempty"`
+	AwaitingDispatch bool   `json:"awaiting_dispatch,omitempty"`
+	Attempts         int    `json:"attempts,omitempty"`
 
 	Sources           int `json:"sources"`
 	Premises          int `json:"premises"`
@@ -194,6 +195,7 @@ func BuildLedger(st *store.Store, reviewsDisabled bool, status string, limit int
 			Constraints:       strings.TrimSpace(in.Constraints),
 			CreatedBy:         in.CreatedBy,
 			ClaimedBy:         in.ClaimedBy,
+			AwaitingDispatch:  store.HasParticipantClaim(in),
 			Attempts:          in.Attempts,
 			Sources:           len(in.Sources),
 			Premises:          len(in.FromFactIDs),
@@ -290,6 +292,7 @@ func BuildDetail(st *store.Store, id string, reviewsDisabled bool) (Detail, bool
 			Constraints:       strings.TrimSpace(in.Constraints),
 			CreatedBy:         in.CreatedBy,
 			ClaimedBy:         in.ClaimedBy,
+			AwaitingDispatch:  store.HasParticipantClaim(in),
 			Attempts:          in.Attempts,
 			Sources:           len(in.Sources),
 			Premises:          len(in.FromFactIDs),
@@ -371,7 +374,7 @@ func BuildDetail(st *store.Store, id string, reviewsDisabled bool) (Detail, bool
 				src.ReviewLabel = "事实记录缺失"
 				break
 			}
-			src.Title, src.Status = f.Title, f.Status
+			src.Title, src.Status = visibleFactTitle(f), f.Status
 			src.ReviewLabel = ReviewLabel(f, reviewsDisabled)
 			src.ClaimVersion = f.ClaimVersion
 			src.RecordVersion = factVersions[f.ID]
@@ -431,7 +434,7 @@ func BuildDetail(st *store.Store, id string, reviewsDisabled bool) (Detail, bool
 		addEvidence(f.ID, f.EvidenceIDs)
 		detail.Outputs = append(detail.Outputs, Output{
 			ID:            f.ID,
-			Title:         f.Title,
+			Title:         visibleFactTitle(f),
 			Kind:          f.Kind,
 			Status:        f.Status,
 			ReviewLabel:   ReviewLabel(f, reviewsDisabled),

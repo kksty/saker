@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -104,8 +103,7 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	// be a participant id, which only the swarm claim path writes; ordinary
 	// pending/failed/review-failed rows keep the existing admission. The claim's
 	// generation is reused instead of incremented twice.
-	claimedIntentID, claimedByParticipant := collab.IntentIDFromParticipant(in.ClaimedBy)
-	preclaimed := in.Status == model.StatusClaimed && claimedByParticipant && claimedIntentID != ""
+	preclaimed := HasParticipantClaim(*in)
 	if in.Status != model.StatusPending && in.Status != model.StatusFailed && in.Status != model.StatusReviewFailed && !preclaimed {
 		return model.Intent{}, model.Run{}, fmt.Errorf("intent %s 无法认领（状态为 %s）", id, in.Status)
 	}

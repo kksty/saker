@@ -93,7 +93,10 @@ import type {
   VulnEntry,
   WorkersResponse,
   SwarmDetail,
+  SwarmFeedRecord,
   SwarmLedger,
+  SwarmQueueIntent,
+  SwarmQueueMode,
 } from './types'
 
 export interface ReadPage { next_cursor?: string; has_more: boolean; total: number; snapshot_version: {epoch: string; seq: number} }
@@ -563,6 +566,10 @@ export const api = {
     get<SwarmLedger>(`${pbase()}/api/swarm/intents${queryString({ status, limit })}`),
   swarmIntent: (id: string) =>
     get<SwarmDetail>(`${pbase()}/api/swarm/intents/${encodeURIComponent(id)}`),
+  swarmFeed: (cursor?: string) =>
+    get<ReadPage & { records: SwarmFeedRecord[] }>(`${pbase()}/api/swarm/feed${queryString({ cursor, limit: 15 })}`),
+  swarmQueue: (queue: SwarmQueueMode, cursor?: string) =>
+    get<ReadPage & { intents: SwarmQueueIntent[] }>(`${pbase()}/api/swarm/queue${queryString({ queue, cursor, limit: 15 })}`),
 
   // The task-scoped hot/warm/cold projection. It is an index, not a second
   // ledger: cold rows stay readable through layer="cold" and the premise

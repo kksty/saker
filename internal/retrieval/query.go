@@ -220,6 +220,7 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 
 type IntentQuery struct {
 	Status string `json:"status,omitempty"`
+	Queue  string `json:"queue,omitempty"`
 	Cursor string `json:"-"`
 	Limit  int    `json:"-"`
 }
@@ -229,6 +230,11 @@ type IntentPage struct {
 }
 
 func Intents(s *store.Store, q IntentQuery) (IntentPage, error) {
+	switch q.Queue {
+	case "", "claimable", "claimed":
+	default:
+		return IntentPage{}, fmt.Errorf("invalid intent queue")
+	}
 	key := queryKey(struct {
 		Type  string
 		Query IntentQuery
@@ -239,6 +245,12 @@ func Intents(s *store.Store, q IntentQuery) (IntentPage, error) {
 	}
 	rows := []model.Intent{}
 	for _, in := range db.Intents {
+		if q.Queue == "claimable" && !store.ClaimableWork(in) {
+			continue
+		}
+		if q.Queue == "claimed" && !store.HasParticipantClaim(in) {
+			continue
+		}
 		if q.Status == "" || in.Status == q.Status {
 			rows = append(rows, in)
 		}

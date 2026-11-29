@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -40,6 +41,13 @@ func ClaimableWork(in model.Intent) bool {
 		return false
 	}
 	return !in.Hold && in.ClaimedBy == "" && in.HandoffOperation == ""
+}
+
+// HasParticipantClaim distinguishes a reserved intent from a claimed row
+// owned by dispatch bookkeeping.
+func HasParticipantClaim(in model.Intent) bool {
+	_, participant := collab.IntentIDFromParticipant(in.ClaimedBy)
+	return in.Status == model.StatusClaimed && participant
 }
 
 // ClaimIntentForWork reserves one pending/failed/review-failed direction for a

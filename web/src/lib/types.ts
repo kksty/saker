@@ -1970,6 +1970,7 @@ export interface SwarmLedgerEntry {
   created_by?: string
   claimed_by?: string
   attempts?: number
+  awaiting_dispatch?: boolean
   sources: number
   premises: number
   references: number
@@ -2023,6 +2024,14 @@ export interface SwarmOutput {
   evidence_ids?: string[]
   created_at?: string
 }
+
+export interface SwarmFeedRecord extends SwarmOutput {
+  intent_id?: string
+  summary?: string
+}
+
+export type SwarmQueueMode = 'claimable' | 'claimed'
+export type SwarmQueueIntent = Pick<SwarmLedgerEntry, 'id' | 'title' | 'status' | 'claimed_by' | 'acceptance'>
 
 export interface SwarmEvidenceView {
   id: string
