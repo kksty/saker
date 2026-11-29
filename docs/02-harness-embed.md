@@ -6,7 +6,7 @@
 
 **两种模式，地基优先。** 本轮先完成 A/B 共用的地基。A 应用层冻结，B 应用层在独立分支实现并验证自己的行为契约。状态分组如下：`[x]` 已实现并有验证，`[ ]` 待做，`冻结` 暂不动，`分支` 只在蜂群分支做。
 
-**进度（截至本次修改）：** 共用地基 20 项中 17 项已勾选；A 应用层未启动（冻结）；B 应用层未启动（待分支）。Saker 已补齐只读历史分页校验、证据分页的候选数量上限，以及项目分账的缺报和归因状态；执行器已落地子会话归属与轮内用量，迟到子终态由持久投影按 settle cursor 回填；run 记录回合终态来源与评估器归因；Guardrail 子会话审批归属、只读历史里的迟到子事件身份、实际构建的结构化压缩边界和持久会话定位已验收。结构化声明的独立进程联合验收已通过（真实 harness 工具子进程经 HTTP 提交并核对归属），新运行的提示词已改用结构化入口，文件入口保留为旧声明的导入与兼容路径。发布联合验收仍待完成。
+**进度（截至本次修改）：** 共用地基 20 项中 18 项已勾选；A 应用层未启动（冻结）；B 应用层未启动（待分支）。Saker 已补齐只读历史分页校验、证据分页的候选数量上限，以及项目分账的缺报和归因状态；执行器已落地子会话归属与轮内用量，迟到子终态由持久投影按 settle cursor 回填；run 记录回合终态来源与评估器归因；Guardrail 子会话审批归属、只读历史里的迟到子事件身份、实际构建的结构化压缩边界、持久会话定位和三种子会话的发布联合验收已通过。结构化声明的独立进程联合验收已通过（真实 harness 工具子进程经 HTTP 提交并核对归属），新运行的提示词已改用结构化入口，文件入口保留为旧声明的导入与兼容路径。发布联合验收仍待完成。
 
 ### 共用地基（A/B 共用）
 
@@ -29,7 +29,7 @@
 - [x] Guardrail 子会话归属。harness 的既有实现按逻辑会话的物理树取审批：`SessionIDs` 返回根与在世后代，`sessionReviews` 汇总整棵树，`reviewSession` 用 operation id 定位子会话再按其批准。新增 harness 用例覆盖「根单独看不到子会话审批、作用域树能看到、operation 映射回子会话并按子会话生效」；Saker 用例覆盖父会话的 pending、收件箱与审批日志都按所属 run 归属并可从父会话处理。
 - [x] AOP typed 压缩及窗口上报验收。`aopexec` 解析 status 事件上的 `cyber.agent.CompactDetail`（`compact_end` / `compact_error`），run 记录 before/after/保留条数与失败原因，metrics 按 typed detail 分类，AOP 路径不再按状态字符串猜压缩；legacy `cyber-audit` stream-json 仍保留字符串匹配。模型窗口读 `usage.detail.context_window`；未知时 `ModelContext` 返回 0（已撤掉 `128000` 兜底），控制台显示「未知」，预算与百分比读取端把 0 当未知。真实构建验收（`TestHarnessCompactionEmitsTypedBoundary`）：真实 harness、24000 窗口、脚本模型连续产出工具结果越过压缩线后由 harness 自行压缩，Saker 记录 `compact_end` 的 13855→6112、保留 6 条、窗口 24000 与 journal 里的 typed 边界；同时修正指挥官轮次未写回 `Compacted` 的缺陷（`TestCommanderRoundRecordsCompaction`）。
 - [x] 会话历史、调用身份和生命周期。`TestRunHistoryRetainsLateChildEventIdentity` 验证父时间线里父回合结束后的子事件保留原始会话、回合和事件 ID，以及 `SessionStarted` 的父会话与父工具调用关联；运行端归属和生命周期由第二步的观察投影用例（迟到终态、回合代次、断线重放）和第三步的调用身份/声明用例覆盖。
-- [ ] 发布构建联合验收。锁定 Saker、Hub 和执行节点构建，验证三种子会话的终态和精确用量从原始事件到项目汇总。
+- [x] 发布构建联合验收。锁定 gate 构建的 Saker、Hub 与执行节点（harness `3809a029`，AOP 指纹 `9d43d359…`；Saker 提交与二进制哈希见 `.build/build-manifest.json`），`TestHarnessDelegationModesAttributed` 用真实 harness 的 `subagent` 工具分别跑 sync/async/fork：子会话均 `Ended/Closed`，模式还原为 foreground/background 与 fresh/fork；子会话用量只计一次并计入 run 总量（实测子 22，run 69/91/91），`summarizeUsage` 的项目总量与该 run 一致。
 
 ### A 应用层（冻结，暂不启动）
 
@@ -103,7 +103,7 @@ Saker、Hub 和执行节点继续独立部署。Saker 持有意图、认领、�
 | Saker 迟到子会话投影 | 假 Hub 在父回合结束后才送达子会话 usage 与终态。Saker 在 dispatch 之后按 settle cursor 用 `ListEvents` 补读，终态回填原 run 的 `child_usage`、`Tokens`、`Usage`；`Usage.Known` 保持父会话口径。事件按 `(session_id, event_id)` 去重；journal 行先写、游标随后随 run row 原子提交；重启时重放 journal 未提交行再续读。同一回合 ID 的第二代记为 generation 1，用量相加。10 个定向测试通过，覆盖单消费者、重放、重启重放、缺口与 torn journal 行。 |
 | 现有回归 | 父回合游标续跑、审批 Pending/Resolve、入账和恢复的定向测试通过。远端子会话归档已补齐；补读到 Saker 持久入账的全链路仍待验收。 |
 | Saker 只读审计补充 | 本分支以临时账本和模拟 Hub 验证历史分页、证据列表与完整性、用量分账。Hub 返回旧会话页时 API 返回 `native_session_changed`。全缺报的运行保留调用数和缺报数，整组都缺报时分账省略 token 总数；部分缺报保留已观测小计；旧运行保留已有总数。历史、证据和用量的 5 个前端定向测试文件通过。 |
-| 开发构建的 AOP 源一致性 | Saker 的 12 个 AOP 生成文件与本地 harness `saker/fixes` @ `3809a029`（Hub 修复 `2b772a0c`，工具调用身份 `bee09feb`，Guardrail 子会话作用域用例 `3809a029`）一致，协议指纹为 `9d43d35977520f2a33010396f6566151c979a759eb245320a6ec863a9c7ff819`。typed 压缩详情、未知窗口表达与实际构建触发压缩已验收；发布构建仍待联合验收。 |
+| 开发构建的 AOP 源一致性 | Saker 的 12 个 AOP 生成文件与本地 harness `saker/fixes` @ `3809a029`（Hub 修复 `2b772a0c`，工具调用身份 `bee09feb`，Guardrail 子会话作用域用例 `3809a029`）一致，协议指纹为 `9d43d35977520f2a33010396f6566151c979a759eb245320a6ec863a9c7ff819`。typed 压缩详情、未知窗口表达、实际构建触发压缩与三种子会话的发布联合验收均已通过；剩余基础项见清单。 |
 
 ## 3. 实施顺序
 
