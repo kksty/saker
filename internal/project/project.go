@@ -3,7 +3,7 @@
 // One process serves several engagements. Each one is a directory under
 // <data>/projects/<id> and owns its ledger, decider memory, workspaces, imports
 // and bundles. Two projects share no state: a fact declared in one is invisible
-// to the other because each decider reads only its own store (docs/02, D33).
+// to the other because each decider reads only its own store.
 //
 // The instance-level directories stay shared on purpose: arsenal (tools),
 // pocs (templates) and skills (house style) are tooling, not findings. A tool

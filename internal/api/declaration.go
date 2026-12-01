@@ -1,6 +1,6 @@
 package api
 
-// Structured declaration entry (docs/02 step 3).
+// Structured declaration entry.
 //
 // A tool subprocess cannot write a line into facts.jsonl with a provable
 // identity: the file only says what bytes were appended. The harness now puts

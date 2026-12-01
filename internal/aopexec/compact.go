@@ -1,6 +1,6 @@
 package aopexec
 
-// Typed context-compaction detail (docs/02, "AOP typed 压缩及窗口上报").
+// Typed context-compaction detail.
 //
 // The harness emits compact_start / compact_end / compact_error as status
 // events and attaches cyber.agent.CompactDetail to the end/error states. Saker

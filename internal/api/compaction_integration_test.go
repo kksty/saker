@@ -1,6 +1,6 @@
 package api
 
-// Real-build acceptance for typed context compaction (docs/02, "AOP typed 压缩
+// Real-build acceptance for typed context compaction ("AOP typed 压缩
 // 及窗口上报"). A real cyber-harness process runs one commander round against a
 // scripted provider with a small context window. The harness must decide to
 // compact on its own, publish compact_start/compact_end with the typed

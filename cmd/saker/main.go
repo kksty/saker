@@ -7,7 +7,7 @@
 //
 // One instance serves several engagements. Each project lives below
 // <data>/projects/<id> and owns its ledger, decider memory and workspaces; the
-// tooling below <data> (arsenal, pocs, skills) is shared (docs/02, D33).
+// tooling below <data> (arsenal, pocs, skills) is shared.
 //
 // The decider is enabled when a model is configured, either by flags or by the
 // same CYBER_* variables cyber-harness uses:

@@ -1,6 +1,6 @@
 package ledger
 
-// Structured declaration entry (docs/02 step 3).
+// Structured declaration entry.
 //
 // facts.jsonl remains the default channel until the switch is accepted. This
 // path exists so a tool call can declare the same observation through an

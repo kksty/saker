@@ -1,6 +1,6 @@
 package api
 
-// Durable projection of a run's subagent sessions (docs/02 §3 step 2).
+// Durable projection of a run's subagent sessions.
 //
 // The parent turn is the run's business result and settles when it ends. An
 // async child can outlive it; its usage and terminal arrive later on the same

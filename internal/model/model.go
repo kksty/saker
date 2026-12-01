@@ -992,7 +992,7 @@ type Evidence struct {
 // end state. Both are prose, never scored by the program.
 //
 // met=true requires an evidence_id that resolves to a real evidence row: a
-// claim nobody can click through is not a finding (docs/03, iron rule 4).
+// claim nobody can click through is not a finding.
 //
 // A stamp is also a decision someone has to be able to read later, so it
 // carries its receipt: Note is the one-line reason, From is the cited facts and

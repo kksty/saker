@@ -1,6 +1,6 @@
 package api
 
-// Explicit-start consumption acceptance (docs/02, "两处启动提示词拼接").
+// Explicit-start consumption acceptance.
 //
 // A message queued before a run is claimed once, carried by that run's prompt,
 // and recorded against the same enrolled run (delivery path "prompt", one

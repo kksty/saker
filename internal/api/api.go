@@ -106,7 +106,7 @@ type Server struct {
 	// (final-e2e I1). New() defaults it to 3; 0 disables the detector.
 	ModelStallLimit int
 	Ingest          *ledger.Ingestor
-	// State is the decider's short memory (docs/03), a single markdown file.
+	// State is the decider's short memory, a single markdown file.
 	State *state.File
 	// APIBase is the control plane's own base URL (http://host:port). The
 	// commander session needs it to call the API with its own tools; empty

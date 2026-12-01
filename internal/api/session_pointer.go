@@ -1,6 +1,6 @@
 package api
 
-// Durable session locator (docs/02 step 3, `.saker/aop-session.json`).
+// Durable session locator (`.saker/aop-session.json`).
 //
 // The transport-local case marker is now a cache: each run records the same
 // pointer on its ledger row (host URL, agent, native session, turn, committed

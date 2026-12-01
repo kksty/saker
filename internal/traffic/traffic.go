@@ -180,7 +180,7 @@ type Importer struct {
 // fact per host that the ledger does not already know.
 //
 // The capture is attached to a synthetic intent: facts must be traceable to a
-// dispatch (docs/02 invariant 2), and inventing a hidden owner would be worse
+// dispatch, and inventing a hidden owner would be worse
 // than showing an honest "流量导入" row in the queue.
 func (im *Importer) Import(path string) (Result, error) {
 	// A relative path is resolved against the case root, so the caller never has

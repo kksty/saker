@@ -1,6 +1,6 @@
 package api
 
-// Release-build delegation acceptance (docs/02, "发布构建联合验收").
+// Release-build delegation acceptance.
 //
 // A real cyber-harness process delegates one task per mode (sync/async/fork)
 // through its own subagent tool. The scripted provider answers the child turn

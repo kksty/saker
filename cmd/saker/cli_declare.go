@@ -1,7 +1,7 @@
 package main
 
 // `saker declare` is the write half of the session CLI: the structured
-// declaration entry (docs/02 step 3) takes one JSON observation plus the
+// declaration entry takes one JSON observation plus the
 // invocation identity the harness exported to the tool subprocess. Keeping the
 // merge here instead of in the prompt means the model writes only the
 // observation and cannot forget — or forge — session/turn/call.

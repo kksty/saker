@@ -1,6 +1,6 @@
 package api
 
-// Joint acceptance for the structured declaration entry (docs/02 step 3).
+// Joint acceptance for the structured declaration entry.
 //
 // The declaring process is the real harness's bash tool subprocess: the harness
 // injects CYBER_INVOCATION_SESSION/TURN/CALL at the tool boundary, the control

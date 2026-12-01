@@ -54,7 +54,7 @@ var (
 
 // Path resolves row.URI to an existing file inside caseRoot.
 //
-// URIs are stored slash-separated and relative to the case root (docs/02), so
+// URIs are stored slash-separated and relative to the case root, so
 // the containment check is the same one the report and the API need: anything
 // that leaves the root is refused outright.
 func Path(caseRoot string, row model.Evidence) (string, error) {

@@ -24,7 +24,7 @@ type Imported struct {
 // AttachImport copies one file into the case as evidence and records it behind
 // a synthetic "导入" intent.
 //
-// Facts must be traceable to an intent (docs/02 invariant 2). Inventing a
+// Facts must be traceable to an intent. Inventing a
 // hidden owner would be worse than an honest queue row that says "this came
 // from an import" — it is also what makes "why is this in the ledger" answerable
 // six months later.
