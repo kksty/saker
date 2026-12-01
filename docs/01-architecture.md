@@ -7,7 +7,7 @@ Saker 是单用户、单实例、多项目的授权安全测试平台。Go 控�
 ## 1. 系统边界与协作原则
 
 - **操作员**：定义起点、终点与内置约束；控制项目启停、人工介入与工具审批策略；查看痕迹图谱、回放过程与发起报告。
-- **执行者（蜂群成员）**：在 Harness 会话中工作，依托工作区与痕迹库协作。执行者可自主**开启、执行、停止**意图，常规走 `continue` 原地推进，必要时通过交接快照切换会话或路线。
+- **执行者（蜂群成员）**：在 Harness 会话中工作，依托工作区与痕迹库协作。执行者可自主**开启、执行、停止**意图，常规在原会话里原地推进，必要时通过交接快照切换会话或路线。
 - **Router（`exts/inbox`）**：唯一的消息分发与路由判断组件，由 `cyber-scan inbox` 装配。根据消息、会话列表与执行记录列表决定投递去向（在跑会话、已有 `task_id`、新 `task_id` 或丢弃），不读痕迹库，不替代业务裁决。
 - **按需判定者（Judge）**：不常驻。仅在项目空闲且目标未收口时执行规划简报，或在连续空转 / 同伴仲裁请求时对照终点判定目标达成与否或裁决冲突。
 - **看门狗（Watchdog）**：负责节点/运行存活检查、痕迹库对账、异常运行收敛，以及控制面重启后按规则恢复项目。
@@ -32,8 +32,8 @@ flowchart TB
 ## 2. 意图的自主生命周期（无调度器、无自动派发）
 
 1. **自主开启**：执行者在探索中发现新目标、新分支或可独立验收的工作时，直接登记意图（包含标题、说明、验收标准、依据事实/文档与适用约束）。登记即写入痕迹库，**不触发自动派发队列强推**；由当前执行者自行切换，或由其他空闲执行者按需认领/拉取。
-2. **自主执行与 `continue` 优先**：
-   - 同一立足点上的顺理成章推进，优先使用 `continue` 保留会话与环境状态。
+2. **自主执行，原地继续优先**：
+   - 同一立足点上的顺理成章推进，优先在原会话里继续：实例不结束，等下一条消息时用 `inbox_wait` 让出并发名额，shell、隧道、监听这些环境状态都留着。实例一结束，它名下的后台进程就停。
    - 执行过程中通过定期提醒机制与关键节点落痕，及时把新立足点、凭据、服务与漏洞事实写入痕迹库。
 3. **自主停止与交接**：
    - **完成停止**：满足验收标准且关键事实与证据落痕后，执行者标记意图完成，并交代下一步：登记下一步意图并续做或交接，或写明没有下一步的原因。
@@ -96,7 +96,7 @@ flowchart TB
 - **运行与恢复**：启动时执行对账与异常运行收敛；进程重启导致的暂停在核验后按配置恢复；操作员显式暂停或目标达成待命保持暂停。看门狗记录巡检与静默取消信息。
 - **工具审批（`guardrail`）**：由 Harness 在工具执行前按策略执行，支持 `none`、`jev`、`llm`、`hybrid` 及 `auto` / `safe` / `shadow` 模式，审批与裁决独立于意图派发与痕迹事实。
 
-Harness 是 kit：`pkg/harness.New` 先装 `BaseExtensions`，再按调用方给的顺序装扩展。B 用的 harness 在 fork 的 `saker/swarm` 分支上，不依赖 A 架构的 `saker/fixes`：它以 `saker/fixes` 在 `1836a0c1` 的快照为起点，这份快照等于 upstream/master 加 Saker 与 harness 的对接补丁（工作目录、工具环境、评估目标、子会话归档、`/resume` 等），不是 A 架构的内容；此后独立演进，上游同步直接来自 `upstream/master`，需要的共享补丁按提交挑进来，不合并 `saker/fixes`。IOA 的接入也在这个分支上：scan 节点以 `cyber-scan inbox` 加入空间，`tools/ioa/register.go` 已注册 checkpoint、handoff、swarm，team 待注册。
+Harness 是 kit：`pkg/harness.New` 先装 `BaseExtensions`，再按调用方给的顺序装扩展。B 用的 harness 在 fork 的 `saker/swarm` 分支上：它以 `saker/fixes` 在 `1836a0c1` 的快照为起点，这份快照等于 upstream/master 加 Saker 与 harness 的对接补丁（工作目录、工具环境、评估目标、子会话归档、`/resume` 等），不涉及应用架构；此后独立演进，上游同步直接来自 `upstream/master`，需要的共享补丁按提交挑进来，不合并 `saker/fixes`。IOA 的接入也在这个分支上：scan 节点以 `cyber-scan inbox` 加入空间，`tools/ioa/register.go` 已注册 checkpoint、handoff、swarm，team 待注册。
 
 ## 7. 复核、报告与演进边界
 
@@ -105,7 +105,7 @@ Harness 是 kit：`pkg/harness.New` 先装 `BaseExtensions`，再按调用方给
 
 ## 8. 实施计划
 
-A 架构已叫停。本分支不再等待、也不合并 `feat/a`，从现有状态开始；`feat/a` 上已提交的个别地基修复需要时按提交挑入。按下面的顺序推进，每一步单独成批提交：gate 通过，行为改动配复现用例，`node scripts/check-docs.mjs` 通过。
+本分支只有痕迹协作这一种架构，从现有状态开始。另一条分支 `feat/a` 上已提交的修复可以按提交挑进来，不整条合并。按下面的顺序推进，每一步单独成批提交：gate 通过，行为改动配复现用例，`node scripts/check-docs.mjs` 通过。
 
 ### 8.1 开工前先定的事
 
@@ -123,7 +123,7 @@ A 架构已叫停。本分支不再等待、也不合并 `feat/a`，从现有状
 
 ### 8.2 顺序与验收
 
-1. **移除 A 架构内容和模式开关，让分支只剩 B。** B 分支只有这一种架构，不设 A/B 切换。
+1. **移除指挥官循环、提议流程和模式开关。** 本分支只有痕迹协作这一种架构，不设模式切换。
    - 后端：`internal/decider`（被 `cmd/saker/hub.go`、`internal/api/api.go`、`internal/api/commander.go`、`internal/fleet/fleet.go` 引用）。删之前先把其中按上下文占用触发交接的判断（`ContextStatus`、`HandoffPercent = 85`）移到执行者侧，第 5 步要用。再删指挥官轮次的提示词；结构化提议（`internal/api/proposal.go`、`internal/store/proposal.go`、`internal/store/proposal_repair.go`，以及 `saker-repair --proposals`）；`--no-decider`（`cmd/saker/main.go`）；`Makefile`、`scripts/race.ps1`、`scripts/race.sh` 里的 `internal/decider`。
    - 技能：`commander` 技能整份；`collaborate` 技能里的提议、上报指挥官、由指挥官发起续跑与交接的段落。
    - 开关：项目清单的 `swarm` 字段和 `SwarmEnabled()` 的各处分支，`/api/swarm/*` 改为常开；复核的 `reason=swarm` 生效门、`swarm_review_closed`，以及 `directive_no_commander`、`directive_no_standing` 两个拒绝码。
@@ -132,7 +132,7 @@ A 架构已叫停。本分支不再等待、也不合并 `feat/a`，从现有状
 2. **harness `saker/swarm`。** 四条 Router 前提：派发时传工作目录（`exts/inbox/active.go`）、透传工具环境（`agent/session/protocol.go`）、放开 `inbox` 的本地传输限制（`pkg/config/env.go`）、导出取消与列表接口并允许为新执行记录指定 ID（`exts/inbox`）。再注册 team（`tools/ioa/register.go`）。每个补丁按 `FORK.md` 的规则记录。
    - 验收：`go test ./exts/inbox/...` 通过；构建出的 `cyber-scan` 能以 `inbox` 入口连上 Hub。
 3. **Router 接入。** scan 节点改为 `cyber-scan inbox` 加入 IOA 空间；`task_id` 与意图的映射；控制面作为生产者投递目标、规划与判定简报、操作员下发；令牌按简报分范围；暂停与停止时取消记录。
-   - 随接入移除：`swarm_loop` 把认领落实成运行的自动派发，以及「认领者自己的意图还在跑时不派发」；`swarm_seed`、`swarm_assess` 两种特殊意图类型及对应的 403；控制面的同伴消息投递与事实变化通知（`Messages`、`inboxSection`）、通知排队、重投与回执，以及显式订阅。
+   - 随接入移除：`swarm_loop` 把认领落实成运行的自动派发，以及「认领者自己的意图还在跑时不派发」；`swarm_seed`、`swarm_assess` 两种特殊意图类型及对应的 403；控制面的同伴消息投递与事实变化通知（`Messages`、`inboxSection`）、通知排队、重投与回执，以及显式订阅；Saker 的续话与插话接口（`POST /api/intents/{id}/continue`、`steer`），续做改由发给记录的消息承担：在跑就送入当前会话，等待中由 `inbox_wait` 唤醒，已结束则恢复历史建新实例。
    - 验收：真实 harness 加假模型下，一条意图从登记、起执行记录、消息投递到判定简报跑通。`swarm_selfcycle_test.go`、`swarm_closer_test.go`、`swarm_messaging_test.go`、`collab_brief_test.go`、`internal/lifecycle/lifecycle_test.go` 随之改写或删除。
 4. **接入 IOA 协议。** 同伴沟通改走 swarm、team、handoff；人工介入改走 checkpoint，由控制台呈现并回复；痕迹图谱取用 handoff 记录作为意图之间的来源链。
    - 验收：两个执行者在同一空间里完成一次认领和一次 handoff；一次 checkpoint 从提交、回复到恢复执行。
@@ -160,11 +160,12 @@ A 架构已叫停。本分支不再等待、也不合并 `feat/a`，从现有状
 
 ### 8.4 环境与入口
 
-- Saker 的工作树是 `D:\code\saker-swarm`，分支 `spike/stigmergy-swarm`。主工作树 `D:\code\saker` 是已叫停的 A 线，不要在那里改动。
-- harness 的工作树是 `D:\code\cyber-harness-swarm`，分支 `saker/swarm`，起点是 `saker/fixes` 的 `1836a0c1`。`D:\code\cyber-harness` 是 `saker/fixes` 的检出，不要用它构建 B。IOA 协议的权威定义在 Go 模块 `github.com/chainreactors/ioa` 的 `skills/<协议>/SKILL.md`。
+- Saker 的工作目录是 `D:\code\saker`，分支 `spike/stigmergy-swarm`，对应 `origin` 上的同名分支。另一条分支 `feat/a` 保留着已叫停那条线的提交，需要时按提交挑入。
+- harness 的工作树是 `D:\code\cyber-harness-swarm`，分支 `saker/swarm`，起点是 `saker/fixes` 的 `1836a0c1`，已推到 `origin`。`D:\code\cyber-harness` 是 `saker/fixes` 的检出，不要用它构建 B。IOA 协议的权威定义在 Go 模块 `github.com/chainreactors/ioa` 的 `skills/<协议>/SKILL.md`。
 - 构建与检查：构建脚本传 `-HarnessDir ../cyber-harness-swarm`，gate 传 `-harness-dir ../cyber-harness-swarm`；Go 测试串行跑；前端 `pnpm --dir web typecheck` 与 `pnpm --dir web test`；文档 `node scripts/check-docs.mjs`。
-- 真实运行环境在 WSL。`/root/code/saker` 还停在 `feat/a`，跑 B 需要在 WSL 里另行检出这个分支。
-- 已知的坑：工作树是 CRLF 检出，`gofmt -l` 会列出所有文件；`check-docs` 只检查已入索引的 Markdown；不指定目录时 gate 会用 A 线的 harness。
+- 推送：这台机器访问 GitHub 要走系统代理，git 没有配置，命令上加 `-c http.proxy=http://127.0.0.1:7892`。
+- 真实运行环境在 WSL。`/root/code/saker` 还没有切到本分支，跑之前先切。
+- 已知的坑：工作树是 CRLF 检出，`gofmt -l` 会列出所有文件；`check-docs` 只检查已入索引的 Markdown；不指定目录时 gate 会用 `saker/fixes` 的 harness。
 
 ## 9. 兼容与验证边界
 
