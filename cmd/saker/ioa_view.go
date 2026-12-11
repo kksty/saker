@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -13,7 +14,9 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/aopexec"
+	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/ioa"
+	"github.com/kksty/saker/internal/model"
 )
 
 var errNoIOAObserver = errors.New("IOA observer 未启动")
@@ -151,7 +154,193 @@ func (h *hub) onNativeIOA(rec ioa.Record) error {
 		}
 		k.dec.Wake("message")
 	}
+	h.bounceUndeliverableNative(rec)
 	return errors.Join(failures...)
+}
+
+// nativeScope is one project's participant maps plus its kit, snapshotted once
+// so an instance-wide address judgment reads each project a single time.
+type nativeScope struct {
+	kit       *kit
+	projectID string
+	bySession map[string]projectedParticipant
+	byID      map[string]projectedParticipant
+}
+
+// nativeScopeSet is one snapshot of every project's participant maps plus the
+// node context the undeliverable judgment compares against. Building it reads
+// every intent's session marker and copies every run, so a console projection
+// takes it once per page and judges its records against it; only the observer
+// path, which sees one record at a time, snapshots per record.
+type nativeScopeSet struct {
+	scopes    []nativeScope
+	localNode string
+	hasNodes  bool
+}
+
+// snapshotNativeScopes takes one nativeScopeSet under the hub lock. The build
+// counter is observation for the projection-cost test: one page must pay one
+// build, however many records it holds.
+func (h *hub) snapshotNativeScopes() nativeScopeSet {
+	h.nativeScopeBuilds.Add(1)
+	h.mu.RLock()
+	kits := make([]*kit, 0, len(h.kits))
+	for _, k := range h.kits {
+		kits = append(kits, k)
+	}
+	h.mu.RUnlock()
+	set := nativeScopeSet{hasNodes: h.cfg.Nodes != nil}
+	if set.hasNodes {
+		set.localNode = h.localNodeID()
+	}
+	for _, k := range kits {
+		if k == nil || k.proj == nil || k.srv == nil {
+			continue
+		}
+		bySession := projectParticipants(k)
+		set.scopes = append(set.scopes, nativeScope{
+			kit:       k,
+			projectID: k.proj.ID,
+			bySession: bySession,
+			byID:      projectParticipantIDs(bySession),
+		})
+	}
+	return set
+}
+
+// undeliveredNativeSender judges one message record across the whole instance.
+// The record is a dead letter when the target names an address that no project
+// here resolves and the source belongs to one of them — the sender is then
+// known and provably nobody's inbox received it. Records the projection cannot
+// judge stay out:
+//   - no named target (Target.SessionID empty): the harness routed it itself
+//     (its main session or a session name), which the projection cannot see;
+//   - a target on another node: that node's control plane resolves it;
+//   - a target that resolves in any project here — possibly not the sender's,
+//     which is why the judgment is instance-wide and not per project.
+func (h *hub) undeliveredNativeSender(rec ioa.Record) (nativeScope, projectedParticipant, bool) {
+	return undeliveredNativeIn(h.snapshotNativeScopes(), rec)
+}
+
+// undeliveredNativeIn is the judgment against a snapshot taken once for the
+// whole pass (see undeliveredNativeSender for the rule).
+func undeliveredNativeIn(set nativeScopeSet, rec ioa.Record) (nativeScope, projectedParticipant, bool) {
+	if rec.Error != "" || rec.Envelope == nil || rec.Envelope.Event != ioa.EventMessage {
+		return nativeScope{}, projectedParticipant{}, false
+	}
+	target := strings.TrimSpace(rec.Envelope.Target.SessionID)
+	if target == "" {
+		return nativeScope{}, projectedParticipant{}, false
+	}
+	if node := strings.TrimSpace(rec.Envelope.Target.NodeID); node != "" && set.hasNodes && node != set.localNode {
+		return nativeScope{}, projectedParticipant{}, false
+	}
+	var (
+		owner  nativeScope
+		sender projectedParticipant
+		owned  bool
+	)
+	undeliverable := true
+	for _, sc := range set.scopes {
+		if !owned {
+			if from, ok := projectSource(sc.bySession, sc.byID, sc.projectID, rec); ok {
+				owner, sender, owned = sc, from, true
+			}
+		}
+		if _, resolved, _ := projectTarget(sc.bySession, sc.byID, sc.projectID, rec.Envelope.Target); resolved {
+			undeliverable = false
+		}
+	}
+	if !owned || !undeliverable {
+		return nativeScope{}, projectedParticipant{}, false
+	}
+	return owner, sender, true
+}
+
+// undeliveredNativeKeys is the same judgment for a whole observation page: the
+// keys of the records the console marks 未送达 (projectIOAConversation). The
+// participant maps are snapshotted once for the page — rebuilding them per
+// record made every console snapshot re-read every project's session markers
+// and run history once per record.
+func (h *hub) undeliveredNativeKeys(records []ioa.Record) map[string]bool {
+	set := h.snapshotNativeScopes()
+	out := make(map[string]bool)
+	for _, rec := range records {
+		if _, _, ok := undeliveredNativeIn(set, rec); ok {
+			out[rec.Key()] = true
+		}
+	}
+	return out
+}
+
+// nativeBounceWait bounds one bounce write. The observer callback runs under
+// the ingestion lock, so like every other send it must stay bounded; losing a
+// bounce to a timeout loses only the hint, never the record.
+const nativeBounceWait = 2 * time.Second
+
+// bounceUndeliverableNative returns an undeliverable native message to its
+// sender: one mechanical ledger notice naming the address, the message and the
+// addresses that do deliver. The console marks the same row 未送达 with the raw
+// address (projectIOAConversation); the notice is what reaches the sender when
+// it is not reading the console.
+//
+// A failed write is logged and not returned. OnRecord errors are retried from
+// the head of the observer's pending queue, so one permanently failing bounce
+// (the node list is gone, the sender's intent was deleted between the judgment
+// and the write) would hold every later record's notification hostage. A
+// transient failure loses this one hint; the row stays visible as 未送达 either
+// way. The event id is derived from the original record's key, so a retried
+// observation folds into the same IOA record instead of becoming a second
+// bounce.
+func (h *hub) bounceUndeliverableNative(rec ioa.Record) {
+	scope, sender, ok := h.undeliveredNativeSender(rec)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), nativeBounceWait)
+	defer cancel()
+	if _, err := h.postMessage(ctx, scope.kit, api.PostMessageRequest{
+		ToParticipantID: sender.ID,
+		From:            model.NoticeSenderID,
+		Kind:            "notice",
+		EventID:         "native-undelivered:" + rec.Key(),
+		ReplyTo:         rec.IOAMessageID,
+		Text:            nativeBounceText(rec),
+	}); err != nil {
+		log.Printf("ioa %s：无法投递的退回提示发送失败（不重试，控制台仍显示未送达）：%v", rec.Key(), err)
+	}
+}
+
+// nativeBounceText states only what the projection can prove: the raw address,
+// the message and the addresses that deliver. It does not claim why the record
+// went nowhere (a session-name or child-session target is the harness's own
+// routing and invisible here); it states the observable outcome — the record
+// sits in IOA and nobody's inbox in this instance received it.
+func nativeBounceText(rec ioa.Record) string {
+	var b strings.Builder
+	b.WriteString("平台提示（不需要回复）：你的消息 " + rec.IOAMessageID)
+	if body := strings.TrimSpace(messageText(rec.Content)); body != "" {
+		b.WriteString("（" + truncateRunes(body, 60) + "）")
+	}
+	b.WriteString(" 发往地址 " + strings.TrimSpace(rec.Envelope.Target.SessionID) +
+		"，没有进入任何同伴、指挥官或操作员的收件箱：这个地址不是本项目可投递的地址。" +
+		"可投递的地址只有 /participants 给出的 `address`（参与者 id，pt_in_x）和对方 run 在跑时才有的 `session`；" +
+		"需要对方读到的内容请换用这些地址重发。")
+	return b.String()
+}
+
+// truncateRunes cuts a string to at most n runes and marks the cut, so a long
+// body is quoted as a snippet instead of carried whole into the notice.
+func truncateRunes(s string, n int) string {
+	runes := []rune(strings.TrimSpace(s))
+	if len(runes) <= n {
+		return strings.TrimSpace(s)
+	}
+	clean := strings.TrimSpace(string(runes[:n]))
+	if clean == "" {
+		return clean
+	}
+	return clean + "…"
 }
 
 // commanderMailTarget reports whether a v1 message record is addressed to this
@@ -223,7 +412,7 @@ func (h *hub) serveProjectIOA(w http.ResponseWriter, r *http.Request, k *kit) {
 		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
-	projection := projectIOAConversation(k, records)
+	projection := h.projectIOAConversation(k, records)
 	sessions := sessionLabels(k)
 	filtered := make([]ioa.Record, 0)
 	for _, rec := range records {
@@ -252,11 +441,19 @@ type ioaConversation struct {
 	Messages     []projectedMessage              `json:"messages"`
 }
 
-func projectIOAConversation(k *kit, records []ioa.Record) ioaConversation {
+// projectIOAConversation is the console's projection. Beyond the single-project
+// walk it carries the one judgment the console can make and the project-scoped
+// readers cannot: which records are dead letters. The observation log is shared
+// by every project, so a target that does not resolve in THIS project may still
+// resolve in another one; only an address that no project here resolves, sent
+// from a session this instance owns, is provably undelivered — those rows are
+// marked 未送达 and returned to their sender (bounceUndeliverableNative, on the
+// observer path).
+func (h *hub) projectIOAConversation(k *kit, records []ioa.Record) ioaConversation {
 	participants := projectParticipants(k)
 	// projectMessages is the scope boundary: every row it returns is labelled by
 	// at least one address this project owns.
-	messages := projectMessages(k, records)
+	messages := projectMessagesScoped(k, records, h.undeliveredNativeKeys(records))
 	if len(messages) > 500 {
 		messages = messages[len(messages)-500:]
 	}

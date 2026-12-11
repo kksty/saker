@@ -491,6 +491,34 @@ func TestCommanderSkillTracksStopAndParkContract(t *testing.T) {
 	}
 }
 
+// The board's pulse carries a run's subagent-session state (board.RunPulse.
+// SessionActivity). A bare "active" next to last_tool=inbox_wait is the state
+// the commander misread as "parked, waiting for peers" before telling the
+// executor to stop waiting while its child was still running (r_ubdgfto,
+// 2026-12-11): the skill says what each value means and that empty is "never
+// delegated".
+func TestCommanderSkillExplainsPulseSessionActivity(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Install(Commander, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"`session_activity=active`",
+		"子会话还有回合在跑",
+		"`unknown` 是派生了但没观察到子会话",
+		"空表示没派生过",
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("commander skill does not explain the pulse's session state, missing %q", want)
+		}
+	}
+}
+
 // Executors receive no mandatory skill: the handoff contract lives in the
 // dispatch prompt so it cannot fail to load (D32). Two skills still ship: the
 // commander reads commander via /skill: expansion (D78), and collaborate is
@@ -675,6 +703,34 @@ func TestSkillsStateNativeIOASendDeliveryTiming(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s skill missing native IOA send fact %q", skill, want)
 			}
+		}
+	}
+}
+
+// The roster names the addresses a message can be sent to, and the skill sends
+// the model there. The skill used to call run_id "the entry point" while
+// offering no address of its own: on 2026-12-11 peers in p-v4f5ph addressed
+// twenty messages to run ids and eight more to intent ids or node ids, none of
+// which the harness routes. It states the two roster addresses, says the other
+// ids are not addresses, and no longer points at run_id as one.
+func TestCollaborateSkillNamesTheDeliverableAddresses(t *testing.T) {
+	body, err := Body(Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"目标地址只用 `/participants` 给出的两种",
+		"`address`",
+		"`session`",
+		"`run_id`、`intent_id` 和消息里带的节点 id 都不是地址",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("collaborate skill missing the address rule %q", want)
+		}
+	}
+	for _, banned := range []string{"run/session 地址", "`run_id` 是定位入口"} {
+		if strings.Contains(body, banned) {
+			t.Errorf("collaborate skill still presents run_id as an address: %q", banned)
 		}
 	}
 }

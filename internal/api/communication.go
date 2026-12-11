@@ -17,6 +17,19 @@ import (
 
 const noticeDeliveryWait = 2 * time.Second
 
+// kickRoute asks the Watch loop for one delivery pass. Non-blocking: a burst of
+// releases leaves one pending signal, and with no Watch loop running the signal
+// simply waits for one — a delivery pass never runs on the caller's goroutine,
+// so none can outlive the Server or reach a closed store. The eventual pass
+// delivers everything the checkpoint still owes, so a coalesced signal loses
+// nothing.
+func (s *Server) kickRoute() {
+	select {
+	case s.routeKick <- struct{}{}:
+	default:
+	}
+}
+
 // routeAndDeliver is one routing pass plus its IOA writes. It is called after a
 // fact commit (so a run's own declarations do not wait for a ticker) and on watch
 // startup/tick as restart recovery: the checkpoint, not the call site, makes it

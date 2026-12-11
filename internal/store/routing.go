@@ -21,6 +21,7 @@ import (
 	"sort"
 
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -159,6 +160,9 @@ type RouteCommit func() error
 // live directions plus a commit for the consumed cursors. The commit is safe to
 // call once; a concurrent pass that moved a cursor first is left alone.
 //
+// A direction whose run still has a subagent turn in flight is left out of the
+// pass and keeps its cursor (holdingLocked).
+//
 // perRecipient bounds how many journal entries one recipient consumes in one
 // pass so a large declaration batch cannot starve other bookkeeping.
 func (s *Store) PlanFactNotices(perRecipient int) ([]FactNotice, RouteCommit, error) {
@@ -178,6 +182,7 @@ func (s *Store) PlanFactNotices(perRecipient int) ([]FactNotice, RouteCommit, er
 		}
 		return nil, s.routeCommit(nil, settledAdvance), nil
 	}
+	holding := s.holdingLocked(live)
 	history := s.db.Memory.History
 	lastSeq := history[len(history)-1].Seq
 	rows := make(map[string]int, len(s.db.Routes))
@@ -186,6 +191,9 @@ func (s *Store) PlanFactNotices(perRecipient int) ([]FactNotice, RouteCommit, er
 	}
 	states := make([]*recipientState, 0, len(live))
 	for _, in := range live {
+		if holding[in.ID] {
+			continue
+		}
 		to := collab.ParticipantID(in.ID)
 		row, ok := rows[to]
 		if !ok {
@@ -195,7 +203,12 @@ func (s *Store) PlanFactNotices(perRecipient int) ([]FactNotice, RouteCommit, er
 		states = append(states, &recipientState{in: in, cursor: cursor, expected: cursor})
 	}
 	if len(states) == 0 {
-		return nil, noop, nil
+		// Every live direction is held or has no route row: nothing is planned,
+		// and the settled recipients' cursors still move with this pass.
+		if len(settledAdvance) == 0 {
+			return nil, noop, nil
+		}
+		return nil, s.routeCommit(nil, settledAdvance), nil
 	}
 	minCursor := lastSeq
 	for _, st := range states {
@@ -274,6 +287,36 @@ func (s *Store) PlanFactNotices(perRecipient int) ([]FactNotice, RouteCommit, er
 		}
 	}
 	return notices, s.routeCommit(notices, advance), nil
+}
+
+// holdingLocked names the live directions whose current run still has a
+// subagent turn in flight. Such a run is waiting for that report: a fact notice
+// would wake it to read a pointer it cannot act on before the report, at the
+// price of a model call over its whole context (2026-12-11: two notices woke a
+// waiting executor for a few dozen output tokens each). A held direction keeps
+// its journal position, so the next pass after the subagent ends delivers what
+// changed, coalesced like any other burst. It is the same boundary the idle
+// watchdog and the unledgered-observation nudge already hold.
+func (s *Store) holdingLocked(live []model.Intent) map[string]bool {
+	working := make(map[string]bool)
+	for i := range s.db.Runs {
+		if r := &s.db.Runs[i]; r.Status == model.RunRunning && r.SessionActivity == executor.SessionActivityActive {
+			working[r.ID] = true
+		}
+	}
+	if len(working) == 0 {
+		return nil
+	}
+	var held map[string]bool
+	for _, in := range live {
+		if working[in.RunID] {
+			if held == nil {
+				held = map[string]bool{}
+			}
+			held[in.ID] = true
+		}
+	}
+	return held
 }
 
 // routeCommit builds the cursor write. expected is the notice set the caller

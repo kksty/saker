@@ -434,6 +434,7 @@ function DeliveryHelp() {
         <ul className="mt-1 space-y-0.5 text-ink-2">
           <li><span className="text-ink">IOA 已保存</span>：记录已写入 IOA；创建时目标会话不在运行，下一次运行才开始读</li>
           <li><span className="text-ink">收件箱已接收</span>：创建时目标会话在活跃运行中，harness 已把它交给该会话的收件箱</li>
+          <li><span className="text-ink">未送达</span>：收件地址在哪个项目都解析不出参与者，没有进入任何收件箱；新出现的这类记录会给发件人退回一条机械通知，请按提示的地址重发</li>
           <li><span className="text-ink">已回复</span>：后来有消息通过 <code>refs.messages</code> 指向这条</li>
         </ul>
         <p className="mt-2 text-ink-3">一条消息 = 一条 IOA 记录，不代表对方已读，也不代表结论；事实与证据在「图谱」里。</p>

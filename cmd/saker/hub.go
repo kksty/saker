@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kksty/saker/internal/aopexec"
@@ -144,6 +145,10 @@ type hub struct {
 	ioaClients map[string]*ioa.Client
 	ioaSources map[string]*ioa.Observer
 	ioaChanges ioaChangeSignal
+	// nativeScopeBuilds counts snapshotNativeScopes calls: observation for the
+	// projection-cost test, which pins one participant-map build per console
+	// page instead of one per record.
+	nativeScopeBuilds atomic.Int64
 
 	// modelLimits is what the last /api/models probe learned about each model's
 	// max_output_tokens. It exists so a saved max_tokens is clamped to what the

@@ -430,9 +430,10 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = conn.CancelTurn(stopCtx, sess.GetId(), turnID, "saker: 取消")
 			cancel()
-			drain(conn, accept, func(ev *pb.Event) bool {
-				return ev.GetTurnEnded() != nil && ev.GetSessionId() == sess.GetId()
-			}, 2*time.Second, func(ev *pb.Event) {
+			// canceledEvent journals what the stopped turn still emits: a
+			// child's events keep their parent link and the activity they
+			// imply; the parent's own are folded as before.
+			canceledEvent := func(ev *pb.Event) {
 				res.Events++
 				if isChild(ev) {
 					ce, child, _ := childEvent(ev)
@@ -447,11 +448,38 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 					emit(ce)
 					return
 				}
+				if call := ev.GetToolCall().GetId(); call != "" {
+					// A call read here can be the one a child start names next:
+					// a stop that lands between the two must still bind it.
+					turnCalls[call] = true
+				}
 				absorb(&res, event(ev))
 				emit(event(ev))
-			})
+			}
+			drain(conn, accept, func(ev *pb.Event) bool {
+				return ev.GetTurnEnded() != nil && ev.GetSessionId() == sess.GetId()
+			}, 2*time.Second, canceledEvent)
 			if res.StopReason == "" {
 				res.StopReason = "canceled"
+			}
+			// A stop of the run is a stop of the subagents it leaves running:
+			// the harness keeps them until the parent session closes, and no
+			// later turn of a parked or canceled run would read them. A steer
+			// and a commander round do have a later turn and keep them.
+			stopped := executor.StoppedCauseOf(ctx)
+			if executor.StopEndsChildren(req.Purpose, stopped.Cause) {
+				why := "saker: 运行已停止"
+				if stopped.Cause != "" {
+					why += "（" + stopped.Cause + "）"
+				}
+				childCtx, cancelChildren := context.WithTimeout(context.Background(), 5*time.Second)
+				err := endChildSessions(childCtx, client, conn, accept, sess.GetId(), continued, children, why, canceledEvent)
+				cancelChildren()
+				if err != nil {
+					// The run is over either way: the gap goes where the run's
+					// timeline is read, it is not retried.
+					emit(executor.Event{Kind: executor.KindError, At: time.Now(), Text: truncate("停止时没能结束子会话："+err.Error(), 400)})
+				}
 			}
 			noteObservation()
 			foldChildren(&res, children)

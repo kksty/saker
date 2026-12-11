@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/project"
+	"github.com/kksty/saker/internal/skills"
 )
 
 type fakeSay struct {
@@ -336,7 +338,6 @@ func TestAgentSendValidatesFactsRepliesAndTarget(t *testing.T) {
 	}
 }
 
-
 func TestAgentParticipantsAndSelf(t *testing.T) {
 	f := newAgentFixture(t)
 	f.makeLive(t)
@@ -355,6 +356,125 @@ func TestAgentParticipantsAndSelf(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), f.srcID.Token) {
 		t.Fatal("self view leaked the token")
+	}
+}
+
+// The roster is where a peer looks for an address, so it names one. run_id was
+// its only other id and read as an address: on 2026-12-11 peers in p-v4f5ph
+// sent twenty messages to run ids, which the harness cannot route, and nobody
+// received them. address is the participant id in every state; session exists
+// only while the participant's turn is running, because the harness cannot
+// route to a session that is not; and a row the caller may not message under
+// the peer policy does not come with the address that skips the queue.
+func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
+	f := newAgentFixture(t)
+	// The collaborate skill points the model at the roster's address fields by
+	// their JSON names, so a renamed field fails here instead of leaving the
+	// skill naming one that is not there.
+	skill, err := skills.Body(skills.Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := reflect.TypeOf(participantView{})
+	for _, field := range []string{"Address", "Session"} {
+		structField, _ := view.FieldByName(field)
+		name := strings.Split(structField.Tag.Get("json"), ",")[0]
+		if !strings.Contains(skill, "`"+name+"`") {
+			t.Fatalf("collaborate skill does not name the roster field %q", name)
+		}
+	}
+	type row struct {
+		ID         string `json:"id"`
+		Address    string `json:"address"`
+		Session    string `json:"session"`
+		RunID      string `json:"run_id"`
+		Authorized *bool  `json:"authorized"`
+	}
+	roster := func(t *testing.T) map[string]row {
+		t.Helper()
+		rec := f.call(t, f.srcID, http.MethodGet, "/api/participants", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("participants: %d %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Participants []row `json:"participants"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]row{}
+		for _, r := range body.Participants {
+			out[r.ID] = r
+		}
+		return out
+	}
+	target, own := collab.ParticipantID(f.target.ID), collab.ParticipantID(f.src.ID)
+
+	// Nothing runs yet: every row names its address and none offers a session.
+	rows := roster(t)
+	for id, want := range map[string]string{collab.CommanderID: collab.CommanderID, string(target): string(target), string(own): string(own)} {
+		if got := rows[id].Address; got != want {
+			t.Fatalf("%s address = %q, want %q", id, got, want)
+		}
+	}
+	if rows[string(target)].Session != "" || rows[collab.CommanderID].Session != "" {
+		t.Fatalf("a participant with no running turn offered a session: %+v", rows)
+	}
+
+	// The target's turn starts: its live session is the one in its case marker.
+	run := f.makeLive(t)
+	rows = roster(t)
+	if rows[string(target)].Session != "s_target" {
+		t.Fatalf("running target session = %q, want the marker's session", rows[string(target)].Session)
+	}
+	if rows[string(target)].Address != string(target) || rows[string(target)].RunID != run.ID {
+		t.Fatalf("address or run_id moved with the run: %+v", rows[string(target)])
+	}
+	if rows[string(own)].Session != "" {
+		t.Fatalf("the caller is not running and still offered a session: %+v", rows[string(own)])
+	}
+
+	// The turn ends: the intent still points at the run, but nothing listens on
+	// that session any more, so it is no longer an address.
+	if _, err := f.p.Store.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunDone }); err != nil {
+		t.Fatal(err)
+	}
+	if rows = roster(t); rows[string(target)].Session != "" {
+		t.Fatalf("a finished run still offered its session: %+v", rows[string(target)])
+	}
+
+	// An allowlist without this pair: the row stays on the roster, and with the
+	// address that is only its id. The session would skip the policy, because
+	// the native send path is not checked against it.
+	f.srv.Project = f.p
+	if _, err := f.p.SetPeerPolicy(project.PeerPolicy{Mode: project.PeerPolicyAllowlist}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.Store.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
+		t.Fatal(err)
+	}
+	rows = roster(t)
+	if rows[string(target)].Authorized == nil || *rows[string(target)].Authorized {
+		t.Fatalf("target authorized = %v, want false under the allowlist", rows[string(target)].Authorized)
+	}
+	if rows[string(target)].Session != "" || rows[string(target)].Address != string(target) {
+		t.Fatalf("unauthorized row: session %q address %q, want only the address", rows[string(target)].Session, rows[string(target)].Address)
+	}
+
+	// The commander is exempt from the peer policy, and a live round offers its
+	// session like any running participant.
+	if _, err := f.p.Store.AddRun(model.Run{Purpose: "commander", Node: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.WriteSession(f.srv.CommanderDir(), aopexec.SessionInfo{Session: "s_commander"}); err != nil {
+		t.Fatal(err)
+	}
+	rows = roster(t)
+	if rows[collab.CommanderID].Session != "s_commander" || rows[collab.CommanderID].Address != collab.CommanderID {
+		t.Fatalf("live commander row = %+v, want its session and the commander address", rows[collab.CommanderID])
+	}
+	if rows[collab.CommanderID].Authorized == nil || !*rows[collab.CommanderID].Authorized {
+		t.Fatalf("commander authorized = %v, want true: it is the operator's channel", rows[collab.CommanderID].Authorized)
 	}
 }
 

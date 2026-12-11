@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
@@ -141,5 +142,85 @@ func TestLedgerHintNeedsConfirmedObservationAndAStaleFact(t *testing.T) {
 	s.nudgeUnledgeredObservations(now)
 	if len(posts.all()) != 0 {
 		t.Fatal("a run that just wrote a fact was asked to ledger again")
+	}
+}
+
+// A parent held on a running child is not asked to ledger. r_ubdgfto
+// (2026-12-11): the executor had given its final response and the harness was
+// waiting for its subagent when the hint arrived 15 minutes after the last
+// fact. The observations without a fact were the child's, which report through
+// the parent; the turn the hint cost restated the closeout and changed nothing.
+//
+// Boundary: the hold is the idle reaper's own rule and reads the same field, so
+// "unknown" is not activity and still gets the hint; and the hint is delayed,
+// not dropped — the clock keeps running and the first tick after the child's
+// turn closes asks.
+func TestLedgerHintWaitsWhileAChildSessionIsOpen(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	in, err := st.CreateIntent(model.Intent{Title: "等子会话回报"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := st.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {
+		r.StartedAt = now.Add(-40 * time.Minute)
+		r.ObservedResults = 3
+		r.FirstObservationAt = nudgeTime(now.Add(-20 * time.Minute))
+		r.SessionActivity = executor.SessionActivityActive
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, nil, dir, filepath.Join(dir, "cases"))
+	s.IdleTimeout = 30 * time.Minute
+	posts := installPostRecorder(s)
+
+	s.nudgeUnledgeredObservations(now)
+	if len(posts.all()) != 0 {
+		t.Fatalf("a parent held on an open child turn was asked to ledger: %+v", posts.all()[0])
+	}
+	if got, _ := st.GetRun(run.ID); got.LedgerNudgeAt != nil {
+		t.Fatalf("a held hint was marked as sent: %+v", got)
+	}
+
+	// The child's turn closes: the same stretch is asked on the next tick.
+	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {
+		r.SessionActivity = executor.SessionActivityEnded
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.nudgeUnledgeredObservations(now)
+	if len(posts.all()) != 1 {
+		t.Fatalf("hints = %d after the child turn closed, want the delayed one", len(posts.all()))
+	}
+
+	// A delegation whose child was never observed is not a running child.
+	other, err := st.CreateIntent(model.Intent{Title: "子会话没观察到"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, otherRun, err := st.StartIntentRun(other.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateRun(otherRun.ID, func(r *model.Run) {
+		r.StartedAt = now.Add(-40 * time.Minute)
+		r.ObservedResults = 1
+		r.FirstObservationAt = nudgeTime(now.Add(-20 * time.Minute))
+		r.SessionActivity = executor.SessionActivityUnknown
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.nudgeUnledgeredObservations(now)
+	if len(posts.all()) != 2 {
+		t.Fatalf("hints = %d, want one for the run whose child state is unknown", len(posts.all()))
 	}
 }

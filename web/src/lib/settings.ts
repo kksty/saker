@@ -28,11 +28,31 @@ export interface ConnectionFieldProblem {
   message: string
 }
 
+const connectionNumberLabels: Record<ConnectionNumberField, string> = {
+  context_window: '上下文窗口', max_tokens: '输出上限',
+}
+
+/**
+ * What an empty value means, field by field. Both are the harness's rules and
+ * the gateway is not asked: a zero window is looked up by model name in the
+ * harness's own table (agent/context_window.go, ModelContextWindow), and a zero
+ * output limit becomes the harness default (agent/defaults.go,
+ * DefaultMaxTokens). The hints used to say "leave it to the gateway", which is
+ * what the operator believed while executor output was cut at that default
+ * (operator, 2026-12-11). The numbers themselves stay in the harness: a copy
+ * here would drift the next time the default moves.
+ */
+export function connectionNumberHint(field: ConnectionNumberField): string {
+  return field === 'context_window'
+    ? '留空时由 harness 按模型名称推断窗口；填写时必须是非负整数。'
+    : '留空时用 harness 的默认输出上限；填写时必须是非负整数。'
+}
+
 /**
  * The two optional connection numbers, checked before the request so the error
- * can name the field instead of only the payload. An empty value means "leave
- * it to the gateway" and is valid; only a typed value must be a non-negative
- * integer. Kept pure so the rule is testable without a browser.
+ * can name the field instead of only the payload. An empty value means "not
+ * set" and is valid; only a typed value must be a non-negative integer. Kept
+ * pure so the rule is testable without a browser.
  */
 export function connectionProblems(draft: Record<ConnectionNumberField, string>): ConnectionFieldProblem[] {
   const problems: ConnectionFieldProblem[] = []
@@ -40,13 +60,22 @@ export function connectionProblems(draft: Record<ConnectionNumberField, string>)
     const raw = draft[field].trim()
     if (!raw) continue
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
-      problems.push({
-        field,
-        message: field === 'context_window' ? '上下文窗口必须是非负整数（留空交给网关）' : '输出上限必须是非负整数（留空交给网关）',
-      })
+      problems.push({ field, message: `${connectionNumberLabels[field]}必须是非负整数（留空表示不设置）` })
     }
   }
   return problems
+}
+
+/**
+ * A number input hands React an empty value for text it could not parse (a
+ * thousands separator, a space, a unit) and flags it as bad input. The draft is
+ * then the saved value, so nothing is dirty and the save button cannot say why
+ * it is off: "384,000" pasted into 输出上限 looked typed and did nothing
+ * (operator, 2026-12-11). The flag, not the value, is what says the field is
+ * wrong; this names the cause under the field.
+ */
+export function connectionBadInputProblem(field: ConnectionNumberField): ConnectionFieldProblem {
+  return { field, message: `${connectionNumberLabels[field]}只能填数字，不要带千分位逗号、空格或单位。` }
 }
 
 /** Runtime concurrency is an integer in [1, max]; empty/garbage is rejected. */

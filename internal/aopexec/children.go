@@ -278,6 +278,20 @@ func childrenActivity(children map[string]*childSession) string {
 	return executor.SessionActivityEnded
 }
 
+// runningChildren lists the observed subagent sessions that still have a turn
+// open, by session id. A child that finished its turn keeps its session for
+// follow-ups and does no work, so it is not one of these.
+func runningChildren(children map[string]*childSession) []string {
+	var ids []string
+	for id, child := range children {
+		if child != nil && !child.Closed && !child.Ended {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 // foldChildren writes the child observation into the run result. It is called
 // once on the way out, after every observation path (normal terminal, cancel
 // drain, dropped stream) has finished, so the run total is the same no matter

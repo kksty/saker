@@ -9,6 +9,8 @@ import { useLoad, usePoll, type AsyncState } from '@/lib/hooks'
 import {
   checkProbeSummary,
   concurrencyProblem,
+  connectionBadInputProblem,
+  connectionNumberHint,
   connectionProblems,
   mcpServersDraftText,
   parseMCPServersDraft,
@@ -425,8 +427,12 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  // The save outcome ("online" | "restart" | "saved"), which is not the same as
  // "persisted": MCP/search changes need the scan restart to take effect.
  const [apply,setApply] = useState<{tone:'success'|'warning'|'info';text:string}|null>(null)
- const [fieldErrors,setFieldErrors] = useState<Partial<Record<ConnectionNumberField,string>>>({})
- const [revealKey,setRevealKey] = useState(false)
+  const [fieldErrors,setFieldErrors] = useState<Partial<Record<ConnectionNumberField,string>>>({})
+  // The last change event's validity.badInput per number field. A number input
+  // reports text it cannot parse as an empty value, so the draft cannot carry
+  // that fact; this flag does (connectionBadInputProblem).
+  const badInputFields = useRef<Partial<Record<ConnectionNumberField, boolean>>>({})
+  const [revealKey,setRevealKey] = useState(false)
  const uid = useId()
  const id = (name: string) => `${uid}-${name}`
  const contextRef = useRef<HTMLInputElement>(null)
@@ -439,19 +445,27 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  },[settings.data])
  const dirty=baseline.current && Object.keys(draft).some(key=>draft[key as keyof ConnectionDraft]!==baseline.current![key as keyof ConnectionDraft])
  useEffect(()=>{if(!dirty)return; const prevent=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''}; window.addEventListener('beforeunload',prevent); return()=>window.removeEventListener('beforeunload',prevent)},[dirty])
- const change=(key:keyof ConnectionDraft,value:string)=>{
+ const change=(key:keyof ConnectionDraft,value:string,badInput=false)=>{
   setDraft(current=>({...current,[key]:value}))
   // The catalogue belongs to the gateway. Keep it while choosing a model;
   // clearing it for other edits avoids showing results from a changed connection.
   if (key !== 'model') setProbe(undefined)
-  if(key==='context_window'||key==='max_tokens') setFieldErrors(current=>{
-   if(!(key in current)) return current
-   const next={...current}; delete next[key]; return next
-  })
+  if(key==='context_window'||key==='max_tokens'){
+   badInputFields.current[key]=badInput
+   setFieldErrors(current=>{
+    // Unparseable text reaches here as an empty value with badInput
+    // (connectionBadInputProblem), so the flag says the field is wrong.
+    const next={...current}
+    if(badInput) next[key]=connectionBadInputProblem(key).message
+    else if(key in current) delete next[key]
+    return next
+   })
+  }
  }
  function acceptSaved(next: SettingsView) {
   const saved = connectionDraft(next)
   baseline.current = saved
+  badInputFields.current = {}
   setDraft(saved)
   settings.setData(next)
  }
@@ -460,6 +474,10 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
   // Validate before the request: the API's rule is the same, but the operator
   // needs to be told which field is wrong, and that field takes the focus.
   const problems=connectionProblems(draft)
+  // Unparseable text never reaches the draft, so the payload check above would
+  // save a cleared field while the box still shows what was typed.
+  for(const field of ['context_window','max_tokens'] as const)
+   if(badInputFields.current[field]) problems.push(connectionBadInputProblem(field))
   if(problems.length){
    const next: Partial<Record<ConnectionNumberField,string>>={}
    for(const problem of problems) next[problem.field]=problem.message
@@ -556,11 +574,11 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
       </SelectContent>
      </Select>
     </SettingsField>
-    <SettingsField id={id('context_window')} label="上下文窗口（可选）" hintID={id('context_window-hint')} hint="留空交给网关；填写时必须是非负整数。" errorID={id('context_window-error')} error={fieldErrors.context_window}>
-     <Input id={id('context_window')} ref={contextRef} aria-label="上下文窗口" aria-describedby={numberDescribedBy('context_window')} aria-invalid={fieldErrors.context_window?true:undefined} data-user-invalid={(fieldErrors.context_window?true:undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="next" value={draft.context_window} onChange={e=>change('context_window',e.target.value)} />
+    <SettingsField id={id('context_window')} label="上下文窗口（可选）" hintID={id('context_window-hint')} hint={connectionNumberHint('context_window')} errorID={id('context_window-error')} error={fieldErrors.context_window}>
+     <Input id={id('context_window')} ref={contextRef} aria-label="上下文窗口" aria-describedby={numberDescribedBy('context_window')} aria-invalid={fieldErrors.context_window?true:undefined} data-user-invalid={(fieldErrors.context_window?true:undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="next" value={draft.context_window} onChange={e=>change('context_window',e.target.value,e.target.validity.badInput)} />
     </SettingsField>
-    <SettingsField id={id('max_tokens')} label="输出上限（可选）" hintID={id('max_tokens-hint')} hint="留空交给网关；填写时必须是非负整数。" errorID={id('max_tokens-error')} error={fieldErrors.max_tokens}>
-     <Input id={id('max_tokens')} ref={maxTokensRef} aria-label="输出上限" aria-describedby={numberDescribedBy('max_tokens')} aria-invalid={fieldErrors.max_tokens?true:undefined} data-user-invalid={(fieldErrors.max_tokens?true:undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="done" value={draft.max_tokens} onChange={e=>change('max_tokens',e.target.value)} />
+    <SettingsField id={id('max_tokens')} label="输出上限（可选）" hintID={id('max_tokens-hint')} hint={connectionNumberHint('max_tokens')} errorID={id('max_tokens-error')} error={fieldErrors.max_tokens}>
+     <Input id={id('max_tokens')} ref={maxTokensRef} aria-label="输出上限" aria-describedby={numberDescribedBy('max_tokens')} aria-invalid={fieldErrors.max_tokens?true:undefined} data-user-invalid={(fieldErrors.max_tokens?true:undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="done" value={draft.max_tokens} onChange={e=>change('max_tokens',e.target.value,e.target.validity.badInput)} />
     </SettingsField>
    </fieldset>
    <button type="submit" tabIndex={-1} aria-hidden="true" className="hidden" />

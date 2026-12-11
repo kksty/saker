@@ -8,11 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -36,6 +38,14 @@ type fakeHost struct {
 	titles   []string
 	cancels  int
 	closes   int
+	// closedIDs is the session id of every CloseSessionRequest, in order: what
+	// a stopped run asked the host to end.
+	closedIDs []string
+	// timeline is what ListEvents answers for any session, i.e. what the hub
+	// archived on it before a continued run's cursor. timelineFail makes that
+	// read answer 500 instead.
+	timeline     []*pb.Event
+	timelineFail bool
 	// workDirs records the working directory each OpenSessionRequest carried
 	// (the harness fork's session workspace extension, D110).
 	workDirs []string
@@ -66,6 +76,12 @@ type fakeHost struct {
 	// parent-only fixtures; when set, the turn goroutine also sends the
 	// spawning tool call and the child lifecycle.
 	child *fakeChild
+	// idleChild publishes a second subagent whose turn already ended: its
+	// session stays open for follow-ups and it does no work.
+	idleChild *fakeChild
+	// spawnOnCancel holds the subagent's events back until the run has asked
+	// for the stop (hold only), so they are read by the cancel drain.
+	spawnOnCancel bool
 	// noParentUsage omits the parent's usage event and terminal usage, so the
 	// parent coverage stays unknown while a child reports real tokens.
 	noParentUsage bool
@@ -168,6 +184,27 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 					"runtime": map[string]any{"workingDir": h.hostDir, "os": "test"},
 				},
 			}}})
+			return
+		}
+		if r.URL.Path == "/cyber.rpc.chat.SessionService/ListEvents" {
+			if h.timelineFail {
+				http.Error(w, `{"code":"unavailable","message":"timeline is not readable"}`, http.StatusInternalServerError)
+				return
+			}
+			h.mu.Lock()
+			timeline := append([]*pb.Event(nil), h.timeline...)
+			h.mu.Unlock()
+			response := &pb.ListEventsResponse{}
+			for i, ev := range timeline {
+				response.Events = append(response.Events, &pb.EventDelivery{Cursor: "timeline-" + strconv.Itoa(i+1), Event: ev})
+			}
+			encoded, err := protojson.Marshal(response)
+			if err != nil {
+				t.Errorf("encode timeline: %v", err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(encoded)
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer tok" {
@@ -344,26 +381,11 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 							Id: "call-stale", Name: "bash", Kind: "bash",
 						}}})
 					}
-					if h.hold {
-						select {
-						case <-canceled:
-						case <-time.After(10 * time.Second):
-						}
-						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
-						return
-					}
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{MessageDelta: &pb.MessageDelta{Value: &pb.MessageDelta_Text{Text: "KX-"}}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{MessageDelta: &pb.MessageDelta{Value: &pb.MessageDelta_Text{Text: "8842"}}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_Message{Message: &pb.Message{
-						Role:    "assistant",
-						Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "found KX-8842"}}}},
-					}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Name: "bash", Kind: "bash"}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolResult{ToolResult: &pb.ToolResult{
-						Name: "bash", IsError: false,
-						Output: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "ok"}}}},
-					}}})
-					if child := h.child; child != nil {
+					// spawnChild publishes the spawning tool call and the child's
+					// SessionStarted under this turn: what a run observes while a
+					// background subagent is still working.
+					spawnChild := func(sub, sid string) {
+						child := h.child
 						parent := child.parent
 						if parent == "" {
 							parent = sid
@@ -384,6 +406,53 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 								Model: "child-model", ParentSessionId: parent, ParentToolCallId: child.call(),
 							}},
 						})
+					}
+					// spawnIdle publishes a subagent that already finished its turn
+					// and keeps its session for follow-ups, the way a sync child or
+					// a background one that already reported looks.
+					spawnIdle := func(sub, sid string) {
+						idle := h.idleChild
+						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
+							Id: idle.call(), Name: "subagent", Kind: "subagent",
+						}}})
+						event(sub, &pb.Event{SessionId: idle.session(), Payload: &pb.Event_SessionStarted{SessionStarted: &pb.SessionStarted{
+							Model: "child-model", ParentSessionId: sid, ParentToolCallId: idle.call(),
+						}}})
+						event(sub, &pb.Event{SessionId: idle.session(), TurnId: idle.turn(), Payload: &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}}})
+						event(sub, &pb.Event{SessionId: idle.session(), TurnId: idle.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "completed"}}})
+					}
+					if h.idleChild != nil {
+						spawnIdle(sub, sid)
+					}
+					if h.hold {
+						if h.child != nil && !h.spawnOnCancel {
+							spawnChild(sub, sid)
+						}
+						select {
+						case <-canceled:
+						case <-time.After(10 * time.Second):
+						}
+						if h.child != nil && h.spawnOnCancel {
+							// The subagent's events reach the run only after it
+							// asked for the stop, so the cancel drain is what reads them.
+							spawnChild(sub, sid)
+						}
+						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
+						return
+					}
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{MessageDelta: &pb.MessageDelta{Value: &pb.MessageDelta_Text{Text: "KX-"}}}})
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{MessageDelta: &pb.MessageDelta{Value: &pb.MessageDelta_Text{Text: "8842"}}}})
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_Message{Message: &pb.Message{
+						Role:    "assistant",
+						Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "found KX-8842"}}}},
+					}}})
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Name: "bash", Kind: "bash"}}})
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolResult{ToolResult: &pb.ToolResult{
+						Name: "bash", IsError: false,
+						Output: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "ok"}}}},
+					}}})
+					if child := h.child; child != nil {
+						spawnChild(sub, sid)
 						if !child.terminalOnly {
 							event(sub, &pb.Event{SessionId: child.session(), TurnId: child.turn(), Payload: &pb.Event_Usage{Usage: child.usage()}})
 						}
@@ -424,14 +493,23 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 				}})
 				close(canceled)
 			case *pb.ProtocolMessage_CloseSessionRequest:
+				closedID := m.CloseSessionRequest.GetSessionId()
 				h.mu.Lock()
 				h.closes++
+				h.closedIDs = append(h.closedIDs, closedID)
+				isChild := h.child != nil && h.child.session() == closedID
 				h.mu.Unlock()
 				send(env.Id, &pb.ProtocolMessage{Message: &pb.ProtocolMessage_CloseSessionResponse{
 					CloseSessionResponse: &pb.CloseSessionResponse{Outcome: &pb.CloseSessionResponse_Accepted{
-						Accepted: &pb.Session{Id: m.CloseSessionRequest.GetSessionId(), State: "closed"},
+						Accepted: &pb.Session{Id: closedID, State: "closed"},
 					}},
 				}})
+				if isChild {
+					// Closing a subagent session ends its turn and archives the
+					// terminals on the parent's timeline, as the harness does.
+					event(watchID, &pb.Event{SessionId: closedID, TurnId: h.child.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
+					event(watchID, &pb.Event{SessionId: closedID, Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "canceled"}}})
+				}
 			}
 		}
 	}

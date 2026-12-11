@@ -1282,6 +1282,8 @@ export interface ContinueIntentResult {
 
 export interface Participant {
   id: string
+  /** What a message is sent to: the participant id, valid in every state. */
+  address: string
   kind: 'intent' | 'commander' | string
   intent_id?: string
   title: string
@@ -1290,6 +1292,8 @@ export interface Participant {
   run_id?: string
   profile?: string
   model?: string
+  /** Live session address; present only while the participant's turn is running. */
+  session?: string
   contactable: boolean
   note?: string
 }
@@ -1376,6 +1380,9 @@ export interface IOAProjectedMessage {
   from_title?: string
   to?: string
   to_title?: string
+  /** The raw IOA target address of a row whose target never resolved to a
+   *  participant; display data, not attribution (it may be another project's). */
+  to_address?: string
   text?: string
   content_type?: string
   /** Message semantics the sender declared (question/result/notice/...). */
@@ -1387,8 +1394,10 @@ export interface IOAProjectedMessage {
   in_reply_to?: string
   /** The delivery position the control plane can prove: `saved` means the
    *  record is in IOA but the target session was not live at creation;
-   *  `delivered` means a live run received it into its inbox. */
-  status: 'saved' | 'delivered'
+   *  `delivered` means a live run received it into its inbox; `undelivered`
+   *  (console only) means the target resolves in no project of this instance,
+   *  so nobody's inbox received it. */
+  status: 'saved' | 'delivered' | 'undelivered'
   /** A later message cites this one through `refs.messages`. It is a separate
    *  marker: a reply never changes the original record's delivery status. */
   replied?: boolean
@@ -1441,6 +1450,9 @@ export interface RunPulse {
   last_kind?: string
   last_tool?: string
   last_text?: string
+  /** Observed state of the run's subagent sessions (see session-activity.ts):
+   *  'active' means a child turn is still open. Absent when the run never delegated. */
+  session_activity?: string
 }
 
 export interface BoardView {

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -41,6 +42,17 @@ var ledgerNudgeWait = 3 * time.Second
 // stretch, and the run's newest fact (ledger write time). A fact written after
 // a hint reopens the comparison, so one stretch gets one hint and a later dry
 // stretch can earn another.
+//
+// A child session with an open turn holds the hint, the same way it holds the
+// idle reaper (lifecycle.ReapIdle): the parent can be silent while the child is
+// busy, and the unledgered observations are then the child's, which reach the
+// ledger through the parent once the child reports. r_ubdgfto (2026-12-11) is
+// the reference failure: the executor had given its final response and was held
+// on a running subagent when the hint woke it with "no new fact for a long
+// time"; the turn it cost restated the closeout and changed nothing. The hint
+// is delayed, not dropped: the clock keeps running, so the first tick after no
+// child turn is open asks. "unknown" is not evidence of activity and falls
+// through to the normal rule, as it does for the reaper.
 func (s *Server) nudgeUnledgeredObservations(now time.Time) {
 	if s.Store == nil || s.PostMessage == nil {
 		return
@@ -51,6 +63,9 @@ func (s *Server) nudgeUnledgeredObservations(now time.Time) {
 	}
 	for _, r := range s.Store.Runs() {
 		if r.Status != model.RunRunning || r.Purpose != "" || r.IntentID == "" || r.ObservedResults == 0 {
+			continue
+		}
+		if r.SessionActivity == executor.SessionActivityActive {
 			continue
 		}
 		clock := r.StartedAt

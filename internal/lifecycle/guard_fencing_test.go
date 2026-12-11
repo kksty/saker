@@ -21,7 +21,7 @@ func TestIdleGuardDoesNotHoldOrCancelReplacementForStaleRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	canceled := false
-	h.svc.cancels[old.ID] = func() { canceled = true }
+	h.svc.cancels[old.ID] = func(error) { canceled = true }
 	h.svc.ReapIdle(time.Minute)
 	got, _ := h.store.GetIntent(in.ID)
 	if got.StoppedBy != "" || got.StoppedReason != "" || got.RunID != "replacement" || canceled {
@@ -71,7 +71,7 @@ func TestIdleGuardStampsItsStopActor(t *testing.T) {
 	if _, err := h.store.UpdateRun(run.ID, func(r *model.Run) { r.StartedAt = time.Now().Add(-time.Hour) }); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.cancels[run.ID] = func() {}
+	h.svc.cancels[run.ID] = func(error) {}
 	h.svc.ReapIdle(time.Minute)
 	got, _ := h.store.GetIntent(in.ID)
 	if got.StoppedBy != model.StopActorWatchdog || got.StoppedReason == "" {

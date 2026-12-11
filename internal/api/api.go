@@ -284,6 +284,13 @@ type Server struct {
 	contextWindow atomic.Int64
 	// watchPulse publishes the start and completion of a single sweep together.
 	watchPulse atomic.Pointer[watchTimes]
+	// routeKick is the capacity-one「立即补发顺延通知」信号 noteSessionActivity
+	// sends when a run stops waiting on a subagent. The Watch loop is its only
+	// consumer: a release never runs a delivery pass on its own goroutine, so
+	// no pass can outlive the Server and write to a closed store (2026-12-11
+	// regression: 关联通知检查点写入失败：sql: database is closed after shutdown),
+	// and a burst of releases coalesces into the one pending pass.
+	routeKick chan struct{}
 	// paused is the project-level gate (projectPause). A decision round that
 	// already passed the decider's own pause check used to dispatch anyway;
 	// starting a run is the point where "paused" must be enforced.
@@ -548,6 +555,7 @@ func New(st *store.Store, ex executor.Executor, dataDir, caseRoot string) *Serve
 		State:     state.NewLedger(filepath.Join(dataDir, "state.md"), st),
 		SkillsDir: filepath.Join(dataDir, "skills"),
 		toolCache: map[string]toolFile{},
+		routeKick: make(chan struct{}, 1),
 
 		// Liveness default: three consecutive empty replies is a stall, not a
 		// slow model (SAKER_MODEL_STALL_LIMIT overrides; 0 disables). A bare
@@ -2930,6 +2938,11 @@ func (s *Server) Watch(ctx context.Context) {
 				s.pump()
 				s.routeAndDeliver()
 			})
+		case <-s.routeKick:
+			// A release asked for the notices it held now. Only the routing pass
+			// runs here — not a sweep — so the guard pulse the console reads is
+			// left alone.
+			s.routeAndDeliver()
 		}
 	}
 }

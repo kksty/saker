@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
@@ -308,14 +309,28 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 // finished direction is listed with contactable=false and must be reopened
 // explicitly.
 type participantView struct {
-	ID            string `json:"id"`
-	Kind          string `json:"kind"` // intent|commander
-	IntentID      string `json:"intent_id,omitempty"`
-	Title         string `json:"title"`
-	Status        string `json:"status,omitempty"`
-	Generation    int    `json:"generation,omitempty"`
-	RunID         string `json:"run_id,omitempty"`
-	Profile       string `json:"profile,omitempty"`
+	// Address is what a message is sent to: the participant id (ID again,
+	// named by its use), valid in every state a message can be sent in. It is
+	// never delivered into a running turn; the participant reads it on its
+	// next run. It is spelled out because the roster's other id, run_id, read
+	// as an address: on 2026-12-11 peers in p-v4f5ph sent twenty messages to
+	// run ids and nobody received them.
+	ID         string `json:"id"`
+	Address    string `json:"address"`
+	Kind       string `json:"kind"` // intent|commander
+	IntentID   string `json:"intent_id,omitempty"`
+	Title      string `json:"title"`
+	Status     string `json:"status,omitempty"`
+	Generation int    `json:"generation,omitempty"`
+	// RunID locates the participant's run for reading its events; it is not an
+	// address.
+	RunID   string `json:"run_id,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	// Session is the live address, present only while the participant's turn is
+	// running: a message sent there enters that turn. The harness cannot route
+	// to a session that is not running, so a participant without a running
+	// turn offers Address alone.
+	Session       string `json:"session,omitempty"`
 	ResolvedModel string `json:"model,omitempty"`
 	// Tier is the routing tier frozen on this direction's current run
 	// ("strong" / "worker"), empty when there is no run or the run predates the
@@ -351,6 +366,12 @@ func (s *Server) agentParticipants(w http.ResponseWriter, r *http.Request) {
 			allowed = s.peerAllowed(id.ParticipantID, views[i].ID)
 		}
 		views[i].Authorized = &allowed
+		if !allowed {
+			// A row the caller may not message does not come with the address
+			// that skips the queue: the native send path is not checked against
+			// the peer policy, so the roster does not point it there.
+			views[i].Session = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"self": id.ParticipantID, "participants": views,
@@ -364,10 +385,16 @@ func (s *Server) listParticipants(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) participantViews() []participantView {
-	out := []participantView{{
-		ID: collab.CommanderID, Kind: "commander", Title: "指挥官",
+	commander := participantView{
+		ID: collab.CommanderID, Kind: "commander", Title: "指挥官", Address: collab.CommanderID,
 		Contactable: true, Note: "可以直接发消息：正在跑的一轮经 IOA 送入，否则排队并在下一轮提示词里注入",
-	}}
+	}
+	if _, live := s.liveCommanderRun(); live {
+		if sess, ok := aopexec.ReadSession(s.CommanderDir()); ok {
+			commander.Session = strings.TrimSpace(sess.Session)
+		}
+	}
+	out := []participantView{commander}
 	latest := s.latestRuns()
 	for _, in := range s.Store.ListIntents() {
 		out = append(out, s.participantOf(in, latest[in.ID]))
@@ -492,6 +519,7 @@ func (s *Server) agentSelf(w http.ResponseWriter, r *http.Request) {
 func (s *Server) participantOf(in model.Intent, run model.Run) participantView {
 	v := participantView{
 		ID: collab.ParticipantID(in.ID), Kind: "intent", IntentID: in.ID,
+		Address: collab.ParticipantID(in.ID), Session: s.liveSession(in),
 		Title: in.Title, Status: in.Status, Generation: in.Attempts,
 		RunID: in.RunID, Profile: in.Profile, HandoffVersion: in.HandoffVersion,
 	}
@@ -513,6 +541,27 @@ func (s *Server) participantOf(in model.Intent, run model.Run) participantView {
 		v.Note = "意图已结束；重开归指挥官或操作员，消息不会静默复活它——要它收到，先 handoff 给指挥官"
 	}
 	return v
+}
+
+// liveSession is the address that reaches a participant's running turn, or ""
+// when it has none. It is the decision the hub makes when it resolves a send
+// (cmd/saker/hub_post_message.go, liveIntent): the intent runs on its current
+// run and the case holds a session marker. A session that is not running is
+// not offered: the harness cannot route to it, and a message sent there sits
+// in IOA the way one sent to a run id does.
+func (s *Server) liveSession(in model.Intent) string {
+	if in.Status != model.StatusRunning || in.RunID == "" {
+		return ""
+	}
+	run, ok := s.Store.GetRun(in.RunID)
+	if !ok || run.Status != model.RunRunning {
+		return ""
+	}
+	sess, ok := aopexec.ReadSession(filepath.Join(s.CaseRoot, in.ID))
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(sess.Session)
 }
 
 // latestRuns maps intent id to its newest run. The intent only stores the

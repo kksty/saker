@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
@@ -419,6 +420,81 @@ func TestPulseCarriesLastMeaningfulEvent(t *testing.T) {
 	}
 	if p.Events != 2 {
 		t.Fatalf("events = %d, want 2 (usage still counts)", p.Events)
+	}
+}
+
+// A parent held on a live child has to read as that. The run row carried the
+// child session's state from its own events, but the pulse left it out: the
+// board showed last_tool=inbox_wait and open_tools=1 and nothing about what the
+// wait was for, so the commander read it as waiting for peers and told the
+// executor to stop waiting and wrap up while its subagent was still running
+// (r_ubdgfto, 2026-12-11).
+func TestPulseCarriesSubagentSessionActivity(t *testing.T) {
+	newRunning := func(t *testing.T) (*store.Store, model.Run) {
+		t.Helper()
+		st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, err := st.CreateIntent(model.Intent{Title: "解 challenge 7", Description: "d"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
+			i.Status = model.StatusRunning
+			i.RunID = run.ID
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return st, run
+	}
+
+	st, run := newRunning(t)
+	st.NoteHarnessEvent(run.ID, time.Now(), "tool_call", "inbox_wait", "", "call-1")
+	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {
+		r.SessionActivity = executor.SessionActivityActive
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v := Build(st, 20)
+	if len(v.Running) != 1 || v.Running[0].Pulse == nil {
+		t.Fatalf("running = %+v", v.Running)
+	}
+	p := v.Running[0].Pulse
+	if p.LastTool != "inbox_wait" || p.OpenTools != 1 {
+		t.Fatalf("glance = %q with %d open tools, want inbox_wait with 1", p.LastTool, p.OpenTools)
+	}
+	if p.SessionActivity != executor.SessionActivityActive {
+		t.Fatalf("session_activity = %q, want %q next to the open wait", p.SessionActivity, executor.SessionActivityActive)
+	}
+	// The commander's round reads the prompt copy as JSON; the state has to
+	// survive that projection under its field name.
+	body, err := json.Marshal(ForPrompt(v).Running[0].Pulse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"session_activity":"active"`) {
+		t.Fatalf("prompt pulse lost the child state: %s", body)
+	}
+
+	// A run that never delegated says nothing: the field stays absent instead
+	// of claiming a state about sessions that do not exist.
+	bare, bareRun := newRunning(t)
+	bare.NoteHarnessEvent(bareRun.ID, time.Now(), "tool_call", "bash", "", "call-2")
+	pv := ForPrompt(Build(bare, 20))
+	if pv.Running[0].Pulse.SessionActivity != "" {
+		t.Fatalf("a run without children reports %q", pv.Running[0].Pulse.SessionActivity)
+	}
+	body, err = json.Marshal(pv.Running[0].Pulse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "session_activity") {
+		t.Fatalf("a run without children carries a session state: %s", body)
 	}
 }
 

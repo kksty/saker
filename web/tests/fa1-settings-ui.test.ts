@@ -265,18 +265,53 @@ test('an invalid model-number draft is caught before the request and marked on t
   api.saveSettings = async (body: any) => { writes.push(body); return { ...body, api_key_set: true, configured: true } }
   await mountSettings()
   const field = () => renderer!.root.findByProps({ 'aria-label': '上下文窗口' })
-  await act(async () => { field().props.onChange({ target: { value: 'abc' } }) })
+  await act(async () => { field().props.onChange({ target: { value: 'abc', validity: { badInput: false } } }) })
   await act(async () => { await button('保存并应用').props.onClick() })
   assert.equal(writes.length, 0, 'the invalid draft must not reach the API')
   assert.equal(field().props['aria-invalid'], true)
   assert.match(String(field().props['aria-describedby']), /-context_window-error$/)
   assert.ok(JSON.stringify(renderer!.toJSON()).includes('上下文窗口必须是非负整数'))
 
-  await act(async () => { field().props.onChange({ target: { value: '128000' } }) })
+  await act(async () => { field().props.onChange({ target: { value: '128000', validity: { badInput: false } } }) })
   assert.equal(field().props['aria-invalid'], undefined, 'editing the field clears its error state')
   await act(async () => { await button('保存并应用').props.onClick() })
   assert.equal(writes.length, 1)
   assert.equal(writes[0].context_window, 128000)
+})
+
+// A number input reports text it cannot parse ("384,000") as an empty value
+// with validity.badInput. The field looked typed, the draft never moved, and
+// the save button stayed off without a reason (operator, 2026-12-11). With a
+// saved value the empty draft is a change, so saving would have cleared the
+// field while the box still showed the number.
+test('an unparseable number is named on its field and never saved as a cleared value', async () => {
+  const writes: any[] = []
+  api.saveSettings = async (body: any) => { writes.push(body); return { ...body, api_key_set: true, configured: true } }
+  await mountSettings({ max_tokens: 16384 })
+  const field = () => renderer!.root.findByProps({ 'aria-label': '输出上限' })
+  await act(async () => { field().props.onChange({ target: { value: '', validity: { badInput: true } } }) })
+  assert.equal(field().props['aria-invalid'], true)
+  assert.ok(JSON.stringify(renderer!.toJSON()).includes('输出上限只能填数字，不要带千分位逗号、空格或单位。'))
+  await act(async () => { await button('保存并应用').props.onClick() })
+  assert.equal(writes.length, 0, 'a box showing "384,000" must not be saved as an empty limit')
+
+  // The comma goes away: the value arrives and the error clears with it.
+  await act(async () => { field().props.onChange({ target: { value: '384000', validity: { badInput: false } } }) })
+  assert.equal(field().props['aria-invalid'], undefined)
+  await act(async () => { await button('保存并应用').props.onClick() })
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].max_tokens, 384000)
+})
+
+// The hints said a blank value is "left to the gateway". A blank output limit
+// is the harness's default and a blank window is looked up in the harness's own
+// model table; the gateway is not asked for either (operator, 2026-12-11).
+test('the connection number hints attribute a blank value to the harness, not the gateway', async () => {
+  await mountSettings()
+  const page = JSON.stringify(renderer!.toJSON())
+  assert.match(page, /留空时由 harness 按模型名称推断窗口/)
+  assert.match(page, /留空时用 harness 的默认输出上限/)
+  assert.doesNotMatch(page, /交给网关/)
 })
 
 test('runtime concurrency rejects an out-of-range value and focuses the field', async () => {

@@ -37,7 +37,7 @@ func TestIdleGuardUsesObservedSessionActivity(t *testing.T) {
 				t.Fatal(err)
 			}
 			canceled := false
-			h.svc.cancels[run.ID] = func() { canceled = true }
+			h.svc.cancels[run.ID] = func(error) { canceled = true }
 			h.svc.ReapIdle(time.Minute)
 			got, _ := h.store.GetIntent(in.ID)
 			stamped := got.StoppedBy == model.StopActorWatchdog

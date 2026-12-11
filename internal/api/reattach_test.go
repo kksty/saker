@@ -15,12 +15,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
@@ -811,19 +814,38 @@ func TestRecoverRereadsFromTheStartWhenTheCursorIsPastTheTerminal(t *testing.T) 
 	}
 }
 
-// cancelTurnHost is a minimal AOP node that records CancelTurn requests. The
-// observer's give-up path dials the host directly (it has no live turn
-// connection), so this is the only way to see that the request left the control
-// plane.
-func cancelTurnHost(t *testing.T) (string, func() []string) {
+// stopTurnHost is a minimal AOP node that records CancelTurn and CloseSession
+// requests and serves the session timeline ListEvents asks for. The observer's
+// give-up path dials the host directly (it has no live turn connection), so
+// this is the only way to see that the requests left the control plane. The
+// third return counts the websocket dials.
+func stopTurnHost(t *testing.T, timeline []*pb.Event) (endpoint string, requests func() (canceled, closed []string), dials func() int) {
 	t.Helper()
 	var mu sync.Mutex
-	var canceled []string
+	var canceled, closed []string
+	dialCount := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cyber.rpc.chat.SessionService/ListEvents" {
+			response := &pb.ListEventsResponse{}
+			for i, ev := range timeline {
+				response.Events = append(response.Events, &pb.EventDelivery{Cursor: "timeline-" + strconv.Itoa(i+1), Event: ev})
+			}
+			encoded, err := protojson.Marshal(response)
+			if err != nil {
+				t.Errorf("encode timeline: %v", err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(encoded)
+			return
+		}
 		conn, err := ws.Upgrade(w, r)
 		if err != nil {
 			return
 		}
+		mu.Lock()
+		dialCount++
+		mu.Unlock()
 		defer conn.Close()
 		for {
 			raw, err := conn.ReadMessage()
@@ -838,24 +860,37 @@ func cancelTurnHost(t *testing.T) (string, func() []string) {
 			if env.Payload.UnmarshalTo(&message) != nil {
 				continue
 			}
-			req := message.GetCancelTurnRequest()
-			if req == nil {
+			var reply *pb.ProtocolMessage
+			if req := message.GetCancelTurnRequest(); req != nil {
+				mu.Lock()
+				canceled = append(canceled, req.GetSessionId()+"/"+req.GetTurnId())
+				mu.Unlock()
+				reply = &pb.ProtocolMessage{Message: &pb.ProtocolMessage_CancelTurnResponse{CancelTurnResponse: &pb.CancelTurnResponse{}}}
+			}
+			if req := message.GetCloseSessionRequest(); req != nil {
+				mu.Lock()
+				closed = append(closed, req.GetSessionId())
+				mu.Unlock()
+				reply = &pb.ProtocolMessage{Message: &pb.ProtocolMessage_CloseSessionResponse{CloseSessionResponse: &pb.CloseSessionResponse{}}}
+			}
+			if reply == nil {
 				continue
 			}
-			mu.Lock()
-			canceled = append(canceled, req.GetSessionId()+"/"+req.GetTurnId())
-			mu.Unlock()
-			payload, _ := anypb.New(&pb.ProtocolMessage{Message: &pb.ProtocolMessage_CancelTurnResponse{CancelTurnResponse: &pb.CancelTurnResponse{}}})
-			reply, _ := proto.Marshal(&pb.Envelope{Id: "cancel-reply", ReplyTo: env.Id, Payload: payload})
-			_ = conn.WriteBinary(reply)
+			payload, _ := anypb.New(reply)
+			frame, _ := proto.Marshal(&pb.Envelope{Id: "stop-reply", ReplyTo: env.Id, Payload: payload})
+			_ = conn.WriteBinary(frame)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return srv.URL, func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]string(nil), canceled...)
-	}
+	return srv.URL, func() ([]string, []string) {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(canceled), slices.Clone(closed)
+		}, func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return dialCount
+		}
 }
 
 // Settling a stopped observer must also stop the turn on the host: the ledger
@@ -865,7 +900,7 @@ func TestAdoptedRunCancelsTheHostTurnWhenStopped(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
-	endpoint, canceled := cancelTurnHost(t)
+	endpoint, requests, _ := stopTurnHost(t, nil)
 	s.Exec = probeHostExec{
 		Executor: &aopexec.Executor{BaseURL: endpoint, Token: "token", Agent: "local"},
 		endpoint: endpoint, token: "token", agent: "local",
@@ -895,11 +930,69 @@ func TestAdoptedRunCancelsTheHostTurnWhenStopped(t *testing.T) {
 		return ok && got.Status == model.RunCanceled
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		for _, c := range canceled() {
-			if c == "sess-1/turn-1" {
-				return true
-			}
-		}
-		return false
+		canceled, _ := requests()
+		return slices.Contains(canceled, "sess-1/turn-1")
 	})
+}
+
+// Canceling the host turn does not end the subagents the session still has
+// running: the harness ends those with the parent session, and a stopped run is
+// not followed by another turn that would read them. The observer keeps no
+// child observation of its own, so it reads them off the session's timeline.
+// Only the ones still working are ended; one that finished its turn stays.
+//
+// The cancel and the children sweep share one dial. Dialing separately (the
+// retired behavior) meant a stop made two connections, and a host that was
+// already gone logged the same 「接续观察请求宿主时无法拨号」 twice per stop.
+func TestAdoptedRunStopEndsTheSubagentsTheSessionStillRuns(t *testing.T) {
+	shortenReattachPolling(t, 10*time.Millisecond)
+	s, st, _, run, workDir := trackedRunFixture(t)
+	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	timeline := []*pb.Event{
+		{SessionId: "sess-1", TurnId: "turn-old", Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Id: "call-working", Name: "subagent", Kind: "subagent"}}},
+		{SessionId: "child-working", Payload: &pb.Event_SessionStarted{SessionStarted: &pb.SessionStarted{ParentSessionId: "sess-1", ParentToolCallId: "call-working"}}},
+		{SessionId: "child-working", TurnId: "child-turn", Payload: &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}}},
+		{SessionId: "sess-1", TurnId: "turn-old", Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Id: "call-idle", Name: "subagent", Kind: "subagent"}}},
+		{SessionId: "child-idle", Payload: &pb.Event_SessionStarted{SessionStarted: &pb.SessionStarted{ParentSessionId: "sess-1", ParentToolCallId: "call-idle"}}},
+		{SessionId: "child-idle", TurnId: "idle-turn", Payload: &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}}},
+		{SessionId: "child-idle", TurnId: "idle-turn", Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "completed"}}},
+	}
+	endpoint, requests, dials := stopTurnHost(t, timeline)
+	s.Exec = probeHostExec{
+		Executor: &aopexec.Executor{BaseURL: endpoint, Token: "token", Agent: "local"},
+		endpoint: endpoint, token: "token", agent: "local",
+	}
+	probed := make(chan struct{})
+	var once sync.Once
+	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
+		once.Do(func() { close(probed) })
+		return executor.Result{Events: 1}, false, "c1", nil
+	}
+	cleanUpAdopted(t, s)
+	s.SetPaused(true)
+
+	if _, err := s.Recover(); err != nil {
+		t.Fatalf("recover: %v", err)
+	}
+	select {
+	case <-probed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the takeover probe never ran")
+	}
+	if err := s.CancelRun(run.ID); err != nil {
+		t.Fatalf("operator cancel: %v", err)
+	}
+	// Both requests are sent before the run settles, so a settled row means
+	// they are already on the wire.
+	waitFor(t, 5*time.Second, func() bool {
+		got, ok := st.GetRun(run.ID)
+		return ok && got.Status == model.RunCanceled
+	})
+	canceled, closed := requests()
+	if !slices.Contains(canceled, "sess-1/turn-1") || !slices.Equal(closed, []string{"child-working"}) {
+		t.Fatalf("host requests: canceled %v closed %v, want the turn and only the working subagent", canceled, closed)
+	}
+	if got := dials(); got != 1 {
+		t.Fatalf("host dials = %d, want one connection for the cancel and the children sweep", got)
+	}
 }

@@ -660,7 +660,8 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 				"last_kind", it.Pulse.LastKind,
 				"last_tool", it.Pulse.LastTool,
 				"last_text", it.Pulse.LastText,
-				"open_tools", cliInt(it.Pulse.OpenTools)))
+				"open_tools", cliInt(it.Pulse.OpenTools),
+				"session_activity", it.Pulse.SessionActivity))
 		}
 	}
 	for _, it := range v.RecentFacts {

@@ -44,6 +44,44 @@ test('the two delivery positions the hub can prove get their own labels', () => 
   assert.notEqual(projectionStatusHint('saved'), projectionStatusHint('delivered'))
 })
 
+// The dead-letter status the 2026-12-11 bare-intent-id send added: the row is
+// marked 未送达 and the raw address replaces the old 未标注 blank. The status
+// says the delivery position only — the bounce happens for records the observer
+// sees live, so the hint must not promise one (2026-12-11's three dead letters
+// are history and never get one).
+test('an undelivered row shows its raw target address instead of 未标注', () => {
+  assert.equal(projectionStatusLabel('undelivered'), '未送达')
+  assert.match(projectionStatusHint('undelivered'), /收件箱/)
+  assert.doesNotMatch(projectionStatusHint('undelivered'), /已.*退回|已退回/)
+  const dead = projectedMessageViews(
+    [
+      message({
+        ioa_message_id: 'm-dead',
+        from: 'pt_in_aaaa',
+        to: '',
+        to_address: 'in_bbbb',
+        text: '请释放实例槽',
+        status: 'undelivered',
+      }),
+    ],
+    people,
+  )[0]
+  assert.equal(dead.statusLabel, '未送达')
+  assert.equal(dead.to.id, 'in_bbbb')
+  assert.equal(dead.to.label, 'in_bbbb')
+  assert.match(dead.to.hint, /不在本项目的参与者投影/)
+  // A resolved target keeps the participant name even when a stray to_address
+  // rides along; only unresolved rows carry the raw address.
+  const resolved = projectedMessageViews(
+    [message({ ioa_message_id: 'm-ok', from: 'pt_in_aaaa', to: 'pt_in_bbbb', to_address: 'in_bbbb', text: '正常' })],
+    people,
+  )[0]
+  assert.equal(resolved.to.label, '应用层测试')
+  // A row with neither participant nor raw address still says 未标注.
+  const blank = projectedMessageViews([message({ ioa_message_id: 'm-blank', text: '没有目标' })], people)[0]
+  assert.equal(blank.to.label, '未标注')
+})
+
 test('a reply is its own marker, not a replacement for the delivery status', () => {
   assert.equal(PROJECTION_REPLIED_LABEL, '已回复')
   const view = projectedMessageViews(

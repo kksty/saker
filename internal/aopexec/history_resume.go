@@ -99,26 +99,11 @@ func (e *Executor) rebuildFromHistory(ctx context.Context, conn *aop.Conn, req e
 }
 
 func sessionTimeline(ctx context.Context, client *aop.Client, sessionID string) ([]json.RawMessage, error) {
-	var out []json.RawMessage
-	cursor := ""
-	for page := 0; page < 40; page++ {
-		readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		result, err := client.Events(readCtx, sessionID, cursor, 500)
-		cancel()
-		if err != nil {
-			return nil, fmt.Errorf("读取旧会话事件失败：%w", err)
-		}
-		for _, event := range result.Events {
-			if len(event.Event) > 0 {
-				out = append(out, event.Event)
-			}
-		}
-		if result.NextCursor == "" || result.NextCursor == cursor || len(result.Events) == 0 {
-			break
-		}
-		cursor = result.NextCursor
+	events, _, err := pageSessionTimeline(ctx, client, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("读取旧会话事件失败：%w", err)
 	}
-	return out, nil
+	return events, nil
 }
 
 func writeHistoryFile(workDir string, events []json.RawMessage) error {

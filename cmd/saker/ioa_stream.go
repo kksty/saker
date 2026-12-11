@@ -86,7 +86,7 @@ func (h *hub) ioaStreamFrame(k *kit) (string, []byte) {
 	records, err := h.nativeIOARecords()
 	if err == nil {
 		var data []byte
-		data, err = json.Marshal(projectIOAConversation(k, records))
+		data, err = json.Marshal(h.projectIOAConversation(k, records))
 		if err == nil {
 			return "snapshot", data
 		}

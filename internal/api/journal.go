@@ -767,15 +767,28 @@ func (s *Server) markNativeSubagentObservation(runID string, ev *executor.Event)
 // noteSessionActivity persists the observed child-session state carried by an
 // event. The event line is already written, so the journal and run row show the
 // same state; no counter and no clock are involved.
+//
+// The end of the last working subagent turn also releases the shared-discovery
+// notices the router held for this run (store.holdingLocked): the executor
+// turns to its report at once, so what it was owed has to reach the same inbox
+// rather than wait for the watchdog's next pass. The release only signals the
+// watchdog loop (kickRoute) instead of running its own goroutine: this callback
+// sits on the run's event stream, a delivery pass must not block it, and an
+// unowned goroutine would outlive the Server and write to a closed store.
 func (s *Server) noteSessionActivity(runID string, ev executor.Event) {
 	activity := strings.TrimSpace(ev.SessionActivity)
 	if runID == "" || activity == "" {
 		return
 	}
+	before, _ := s.Store.GetRun(runID)
 	if _, err := s.Store.UpdateRun(runID, func(r *model.Run) {
 		r.SessionActivity = activity
 	}); err != nil {
 		log.Printf("run %s: 记录子会话状态失败：%v", runID, err)
+		return
+	}
+	if before.SessionActivity == executor.SessionActivityActive && activity != executor.SessionActivityActive {
+		s.kickRoute()
 	}
 }
 

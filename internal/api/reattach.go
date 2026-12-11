@@ -55,6 +55,11 @@ const (
 	// observer sends to the host. The observer may be settling during shutdown,
 	// so a dead host must not hold the stop for long.
 	reattachCancelTimeout = 3 * time.Second
+	// reattachChildrenTimeout bounds the stop's one connection (stopTrackedHost):
+	// canceling the turn, then reading the session timeline to find the
+	// subagents still running and closing each. It is longer than the cancel
+	// because a long session has a long timeline.
+	reattachChildrenTimeout = 10 * time.Second
 )
 
 // reattachPollInterval is how often an adopted host turn is re-read. A variable
@@ -297,39 +302,92 @@ func (s *Server) settleAdoptedStopped(run model.Run, loc aopexec.SessionInfo, cu
 	log.Printf("run %s：接续观察被取消（%s）：%s", run.ID, cause, reason)
 	// The observer has no live turn connection, so the host keeps working
 	// unless it is told: the ledger row alone would stop nothing. Best effort,
-	// like the live executor's CancelTurn on ctx cancellation.
-	s.cancelTrackedTurn(run, loc, "saker: 接续观察被停止（"+cause+"）")
+	// like the live executor's CancelTurn on ctx cancellation. Canceling the
+	// turn and closing the still-working subagents share one dial — each of
+	// them alone used to dial separately, so a host that was already gone
+	// logged the same dial failure twice per stop.
+	s.stopTrackedHost(run, loc, cause)
 	s.finishReattachedRun(run, loc, cursor, res, model.RunCanceled, reason)
 }
 
+// stopTrackedHost makes one connection to the node that runs an adopted run's
+// session do both halves of a stop: cancel the turn, then read the session
+// timeline and close the subagents still running (the harness ends children
+// with the parent session, and a stopped run is not followed by another turn
+// that would read them — the same gap the live executor closes for a stopped
+// run). Reasons follow the two halves' own wording.
+func (s *Server) stopTrackedHost(run model.Run, loc aopexec.SessionInfo, cause string) {
+	if strings.TrimSpace(loc.Session) == "" {
+		return
+	}
+	endsChildren := executor.StopEndsChildren("", cause)
+	if strings.TrimSpace(loc.Turn) == "" && !endsChildren {
+		return
+	}
+	s.withTrackedHost(run, loc.Node, reattachChildrenTimeout, func(ctx context.Context, conn *aop.Conn, client *aop.Client) {
+		if turn := strings.TrimSpace(loc.Turn); turn != "" {
+			if err := conn.CancelTurn(ctx, loc.Session, turn, "saker: 接续观察被停止（"+cause+"）"); err != nil {
+				log.Printf("run %s：接续观察放弃时取消宿主回合失败（回合可能仍在跑）：%v", run.ID, err)
+			} else {
+				log.Printf("run %s：接续观察放弃，已请求宿主取消本轮 %s", run.ID, loc.Turn)
+			}
+		}
+		if !endsChildren {
+			return
+		}
+		ids, err := aopexec.OpenChildren(ctx, client, loc.Session)
+		if err != nil {
+			log.Printf("run %s：接续观察停止时没能核对子会话（它们可能仍在跑）：%v", run.ID, err)
+			return
+		}
+		for _, id := range ids {
+			if err := conn.CloseSession(ctx, id, "saker: 运行已停止（"+cause+"）"); err != nil {
+				log.Printf("run %s：接续观察停止时结束子会话 %s 失败（它可能仍在跑）：%v", run.ID, id, err)
+			}
+		}
+	})
+}
+
 // cancelTrackedTurn asks the host to stop the adopted turn when the observer
-// gives up (operator/pause/delete/shutdown stop, turn timeout, unreadable
-// timeline). It is deliberately best effort: the host may be gone or may have
-// finished between the last poll and this call, and the ledger settlement must
-// not depend on it. A failure leaves exactly the old behavior — the run settles
-// and the host finishes a turn whose result is discarded.
+// gives up on a still-running turn (turn timeout, unreadable timeline). The
+// settle path folds the cancel and its children sweep into one dial
+// (stopTrackedHost); these two paths only cancel. A failure leaves exactly the
+// old behavior — the run settles and the host finishes a turn whose result is
+// discarded.
 func (s *Server) cancelTrackedTurn(run model.Run, loc aopexec.SessionInfo, reason string) {
 	if strings.TrimSpace(loc.Session) == "" || strings.TrimSpace(loc.Turn) == "" {
 		return
 	}
-	base, token, _, ok := s.hostForNode(loc.Node)
+	s.withTrackedHost(run, loc.Node, reattachCancelTimeout, func(ctx context.Context, conn *aop.Conn, _ *aop.Client) {
+		if err := conn.CancelTurn(ctx, loc.Session, loc.Turn, reason); err != nil {
+			log.Printf("run %s：接续观察放弃时取消宿主回合失败（回合可能仍在跑）：%v", run.ID, err)
+			return
+		}
+		log.Printf("run %s：接续观察放弃，已请求宿主取消本轮 %s", run.ID, loc.Turn)
+	})
+}
+
+// withTrackedHost opens one bounded connection to the node that runs an adopted
+// run's session and hands it to use. The observer has no live turn connection,
+// so each request it makes on the run's behalf dials again. It is deliberately
+// best effort: the host may be gone or may have finished between the last poll
+// and this call, and the ledger settlement must not depend on it.
+func (s *Server) withTrackedHost(run model.Run, node string, d time.Duration, use func(ctx context.Context, conn *aop.Conn, client *aop.Client)) {
+	base, token, _, ok := s.hostForNode(node)
 	if !ok {
-		log.Printf("run %s：接续观察放弃时无法取消宿主回合：本机没有可拨号的宿主", run.ID)
+		log.Printf("run %s：接续观察请求宿主时无法拨号：本机没有可拨号的宿主", run.ID)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), reattachCancelTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	conn, err := aop.New(base, token).Dial(ctx)
+	client := aop.New(base, token)
+	conn, err := client.Dial(ctx)
 	if err != nil {
-		log.Printf("run %s：接续观察放弃时拨号宿主失败（回合可能仍在跑）：%v", run.ID, err)
+		log.Printf("run %s：接续观察请求宿主时拨号失败（宿主上的回合或子会话可能仍在跑）：%v", run.ID, err)
 		return
 	}
 	defer conn.Close()
-	if err := conn.CancelTurn(ctx, loc.Session, loc.Turn, reason); err != nil {
-		log.Printf("run %s：接续观察放弃时取消宿主回合失败（回合可能仍在跑）：%v", run.ID, err)
-		return
-	}
-	log.Printf("run %s：接续观察放弃，已请求宿主取消本轮 %s", run.ID, loc.Turn)
+	use(ctx, conn, client)
 }
 
 // stampAdoptedTimeout writes the watchdog stop before settlement, mirroring the

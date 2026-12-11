@@ -88,7 +88,7 @@ type Service struct {
 	// server's generic mutex so registry state has one owner.
 	mu            sync.Mutex
 	dispatchMu    sync.Mutex
-	cancels       map[string]context.CancelFunc
+	cancels       map[string]context.CancelCauseFunc
 	canceled      map[string]bool
 	cancelReasons map[string]string
 	cancelCauses  map[string]string
@@ -111,7 +111,7 @@ func New(o Options) *Service {
 	mustOptions(o)
 	return &Service{
 		o:             o,
-		cancels:       map[string]context.CancelFunc{},
+		cancels:       map[string]context.CancelCauseFunc{},
 		canceled:      map[string]bool{},
 		cancelReasons: map[string]string{},
 		cancelCauses:  map[string]string{},
@@ -178,7 +178,9 @@ func (s *Service) CancelRun(runID string) error {
 }
 
 // CancelRunWithCause stops a live run and records the structured cause so the
-// console can tell a continuation from a failure.
+// console can tell a continuation from a failure. The cause also travels on the
+// run's context: the executor reads it to tell a stop from a steer, which ends
+// the turn but leaves the session's subagents to the next run.
 func (s *Service) CancelRunWithCause(runID, cause, reason string) error {
 	return s.cancelWithCause(runID, cause, reason)
 }
@@ -216,7 +218,7 @@ func (s *Service) cancelWithCause(runID, cause, reason string) error {
 	if !ok {
 		return fmt.Errorf("run %s 不在运行", runID)
 	}
-	cancel()
+	cancel(executor.StoppedCause{Cause: cause, Reason: reason})
 	return nil
 }
 
@@ -241,9 +243,12 @@ func (s *Service) CancelReason(runID string) string {
 //
 // The returned release is idempotent and must run after the observer settled
 // the run (the settlement reads the recorded cause).
+//
+// An adopted observer has no executor to read a context cause: it settles with
+// the cause this registry recorded, so its context only has to end.
 func (s *Service) AdoptRun(runID string, cancel context.CancelFunc) func() {
 	s.mu.Lock()
-	s.cancels[runID] = cancel
+	s.cancels[runID] = func(error) { cancel() }
 	switch {
 	case s.o.Gates.Closing.Load():
 		s.canceled[runID] = true
@@ -583,12 +588,12 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 		s.mu.Unlock()
 		return "", err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	s.cancels[run.ID] = cancel
 	s.mu.Unlock()
 	claimed.Profile = run.Profile
 	go func() {
-		defer cancel()
+		defer cancel(nil)
 		defer func() {
 			s.mu.Lock()
 			delete(s.cancels, run.ID)

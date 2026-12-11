@@ -194,7 +194,7 @@ func cliBoardFixture(t *testing.T) string {
 			Stopped: []board.Item{{ID: "in_2", Title: "\x1b[31m停止\x1b[0m意图", Status: "pending", Attempts: 2, CreatedAt: cliTestTime()}},
 			Running: []board.Item{{
 				ID: "in_3", Title: "在跑意图", Status: "running", Attempts: 1, CreatedAt: cliTestTime(),
-				Pulse: &board.RunPulse{Run: "r_1", IdleSeconds: 42, Events: 17, DeclaredFacts: 1, LastKind: "tool_call", LastTool: "bash", LastText: "nmap -sV 10.0.0.5", OpenTools: 1},
+				Pulse: &board.RunPulse{Run: "r_1", IdleSeconds: 42, Events: 17, DeclaredFacts: 1, LastKind: "tool_call", LastTool: "bash", LastText: "nmap -sV 10.0.0.5", OpenTools: 1, SessionActivity: "active"},
 			}},
 			RecentFacts: []board.Item{{
 				ID: "f_1", Title: "ThinkPHP RCE", Summary: "命令执行",
@@ -327,6 +327,9 @@ func TestCLIBoardFormatting(t *testing.T) {
 		"type=intent\tstatus=running\tid=in_3",
 		"type=pulse\tintent=in_3\tidle_seconds=42\tevents=17",
 		"open_tools=1",
+		// The child-session state rides the pulse: a reader of the CLI board
+		// sees that the run has a subagent turn open, not only that it waits.
+		"session_activity=active",
 		"type=fact\tid=f_1\tkind=vuln\torigin=declared",
 	} {
 		if !strings.Contains(out, want) {

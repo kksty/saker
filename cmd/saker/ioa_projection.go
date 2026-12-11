@@ -43,7 +43,14 @@ type projectedParticipant struct {
 //     was created, so the harness could not hand it to a session;
 //   - delivered: the target session had a live run when the record was created,
 //     which is when the harness IOA extension hands a targeted message to that
-//     session's inbox.
+//     session's inbox;
+//   - undelivered: the console layer only (projectIOAConversation). The target
+//     address resolves in no project of this instance and the source belongs to
+//     one, so the record provably reached nobody's inbox here.
+//
+// ToAddress carries the raw target session id of a row whose target never
+// resolved to a participant. It is display data (the console used to show an
+// unlabelled blank), not attribution: the address may be another project's.
 //
 // Kind is the message semantics the sender declared (question/result/notice/…).
 // It is separate from content_type: that names a protocol body (for example a
@@ -59,6 +66,7 @@ type projectedMessage struct {
 	FromTitle    string   `json:"from_title,omitempty"`
 	To           string   `json:"to,omitempty"`
 	ToTitle      string   `json:"to_title,omitempty"`
+	ToAddress    string   `json:"to_address,omitempty"`
 	Kind         string   `json:"kind,omitempty"`
 	Text         string   `json:"text,omitempty"`
 	ContentType  string   `json:"content_type,omitempty"`
@@ -140,6 +148,18 @@ func projectParticipants(k *kit) map[string]projectedParticipant {
 // A record with no project-owned address stays out of this project and remains
 // visible in the instance-wide raw view.
 func projectMessages(k *kit, records []ioa.Record) []projectedMessage {
+	return projectMessagesScoped(k, records, nil)
+}
+
+// projectMessagesScoped is projectMessages with the instance-wide undeliverable
+// set the console layer computes (hub.undeliveredNativeKeys). The per-project
+// readers (native inbox, reply lookup) pass nil: for them a row whose target
+// never resolved here stays "saved" with a blank recipient, because the address
+// may be another project's session and only the console path can afford the
+// cross-project judgment. The set is keyed by record key, and a flagged row
+// keeps its raw address in ToAddress while its status says the record provably
+// reached nobody here.
+func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]bool) []projectedMessage {
 	bySession := projectParticipants(k)
 	byID := projectParticipantIDs(bySession)
 	projectID := ""
@@ -200,6 +220,14 @@ func projectMessages(k *kit, records []ioa.Record) []projectedMessage {
 		}
 		if toResolved {
 			pm.To, pm.ToTitle = to.ID, to.Title
+		} else {
+			// The raw target address instead of an unlabelled blank. Whether the
+			// record is a dead letter is the instance-wide judgment; this
+			// project's view keeps the delivery status it can prove.
+			pm.ToAddress = strings.TrimSpace(rec.Envelope.Target.SessionID)
+			if undelivered[rec.Key()] {
+				pm.Status = "undelivered"
+			}
 		}
 		if rec.Refs != nil && len(rec.Refs.Messages) > 0 {
 			pm.RefsMessages = append([]string(nil), rec.Refs.Messages...)

@@ -16,6 +16,7 @@ import {
   statusLabel,
 } from '@/lib/format'
 import type { Intent, RunPulse } from '@/lib/types'
+import { sessionActivityLabel } from '@/lib/session-activity'
 import { receiptLines, receiptSummary } from '@/lib/goal-receipt'
 
 function statusText(status?: string, stopped?: boolean, intent?: Intent): string {
@@ -355,6 +356,9 @@ export function GraphInspector({
                   />
                 ) : null}
                 {pulse.state && <Meta label="状态" value={pulse.state} />}
+                {sessionActivityLabel(pulse.session_activity) && (
+                  <Meta label="子会话" value={sessionActivityLabel(pulse.session_activity)} mono={false} />
+                )}
               </Section>
             )}
             {goal && (

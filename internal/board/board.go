@@ -408,6 +408,14 @@ type RunPulse struct {
 	// while the run is working: this is the signal that explains the silence
 	// without making the reader infer it from target-side file mtimes.
 	OpenTools int `json:"open_tools,omitempty"`
+	// SessionActivity is the observed state of the run's subagent sessions
+	// (model.Run.SessionActivity): "active" means a child turn is still open.
+	// The run row already carried it, but the pulse did not, so a parent held on
+	// a live child read as "parked in inbox_wait": last_tool showed the wait and
+	// nothing showed what it was waiting for, and the commander told it to stop
+	// waiting and wrap up (r_ubdgfto, 2026-12-11). Empty means the run never
+	// delegated.
+	SessionActivity string `json:"session_activity,omitempty"`
 }
 
 // RunAttention is one visible suggestion about a live run's session health. It
@@ -523,6 +531,7 @@ func pulseOf(r model.Run) *RunPulse {
 		LastTool:           r.LastEventTool,
 		LastText:           r.LastEventText,
 		OpenTools:          len(r.OpenToolCalls),
+		SessionActivity:    r.SessionActivity,
 	}
 }
 

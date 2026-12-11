@@ -15,7 +15,7 @@ import { parseRecordText, senderProvenance } from './ioa.ts'
 export type ProjectedParticipantKind = 'commander' | 'intent' | 'unknown'
 
 /** The delivery position the hub can prove for one projected message. */
-export type ProjectionStatus = 'saved' | 'delivered'
+export type ProjectionStatus = 'saved' | 'delivered' | 'undelivered'
 
 export function projectionStatusLabel(status: string): string {
   switch (status) {
@@ -23,6 +23,8 @@ export function projectionStatusLabel(status: string): string {
       return 'IOA 已保存'
     case 'delivered':
       return '收件箱已接收'
+    case 'undelivered':
+      return '未送达'
     default:
       return status || '—'
   }
@@ -35,6 +37,8 @@ export function projectionStatusHint(status: string): string {
       return '记录已在 IOA；创建时目标会话不在运行，下一次运行才开始读'
     case 'delivered':
       return '创建时目标会话在活跃运行中，harness 已把它交给该会话的收件箱'
+    case 'undelivered':
+      return '收件地址在本实例任何项目里都解析不出参与者，没有进入任何收件箱'
     default:
       return 'IOA 记录的投递状态'
   }
@@ -180,12 +184,17 @@ export function projectedMessageView(
   const { header, body: text } = parseRecordText(message.text ?? '')
   const fromID = (message.from ?? '').trim() || header?.from || ''
   const from = projectedEndpoint(fromID, participants, message.from_title)
+  // An unresolved target shows the raw IOA address instead of an unlabelled
+  // blank. The projection sets `to_address` exactly for such rows (a resolved
+  // target never carries one), so the raw address is never shown over a
+  // participant name.
+  const toID = (message.to ?? '').trim() || (message.to_address ?? '').trim()
   return {
     key: projectedMessageKey(message, order),
     message,
     from,
     sender: senderProvenance(message.sender_node, from.id ? from.label : undefined),
-    to: projectedEndpoint(message.to, participants, message.to_title),
+    to: projectedEndpoint(toID, participants, message.to_title),
     body: projectionBody(message, header ? text : (message.text ?? '')),
     checkpoint: contentType === 'checkpoint',
     contentType,

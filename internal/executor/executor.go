@@ -9,6 +9,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,51 @@ const (
 	SessionActivityEnded   = "ended"
 	SessionActivityUnknown = "unknown"
 )
+
+// StoppedCause is why the control plane stopped a run. The lifecycle cancels the
+// run's context with it, so the executor can tell a stop from a continuation
+// without a second channel: a bare context.Canceled only says the turn was
+// canceled, not whether the subagents it spawned still have an owner.
+type StoppedCause struct {
+	Cause  string
+	Reason string
+}
+
+func (c StoppedCause) Error() string {
+	if c.Reason == "" {
+		return "saker: 运行已停止（" + c.Cause + "）"
+	}
+	return "saker: 运行已停止（" + c.Cause + "）：" + c.Reason
+}
+
+// StoppedCauseOf returns the cause the control plane stopped the run with, or
+// the zero value when the context ended another way (a dispatch deadline, a
+// caller's own cancel).
+func StoppedCauseOf(ctx context.Context) StoppedCause {
+	var stopped StoppedCause
+	if errors.As(context.Cause(ctx), &stopped) {
+		return stopped
+	}
+	return StoppedCause{}
+}
+
+// StopEndsChildren reports whether a run that stopped with this cause takes its
+// still-running subagent sessions with it.
+//
+// A subagent session outlives the turn that spawned it: the harness ends it
+// only when the parent session closes. An intent run keeps its session for a
+// later continuation, so a parked, canceled or timed-out run left its
+// background subagents working with nobody left to read them. A steer is the
+// opposite: it cancels the previous run's turn and the next run continues the
+// same session, so the subagents still have an owner and keep working. The
+// commander's session is likewise the unit of work — its next round reads the
+// reports — and a one-shot run closes its whole session on the way out.
+func StopEndsChildren(purpose, cause string) bool {
+	if purpose != "" {
+		return false
+	}
+	return cause != model.CancelCauseSteer
+}
 
 // JournalSchemaVersion is the version of one journal line. The writer stamps it
 // on every line (internal/api runJournal.append) and the reader refuses a line
