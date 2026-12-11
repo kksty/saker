@@ -1399,11 +1399,13 @@ func (h *hub) importPOCs(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveKB is the instance-level offline library: world knowledge shared by
-// every project and read by both roles. The console reads it whole (a few
-// hundred KB at most) and filters client-side, so a bare request returns every
-// entry; q/tags/limit switch to the scored search, which is what the commander
-// needs — pulling the whole library per lookup is tens of KB of context for one
-// fact. The executor does not call this endpoint: it reads the case copy.
+// every project. The console reads it whole (a few hundred KB at most) and
+// filters client-side, so a bare request returns every entry with its body.
+// q/tags/limit and ?id= are the commander's reads — a brief hit list, then one
+// opened entry — and answer from the same library methods as the participant
+// route an executor calls (internal/api worldKB): pulling the whole library per
+// lookup is tens of KB of context for one fact. The executor does not call this
+// endpoint: it reads the case copy and its own participant route.
 func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
@@ -1414,6 +1416,15 @@ func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
+	if id := strings.TrimSpace(query.Get("id")); id != "" {
+		opened, err := h.cfg.KB.Lookup(id)
+		if err != nil {
+			kbError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, opened)
+		return
+	}
 	q := strings.TrimSpace(query.Get("q"))
 	var tags []string
 	for _, raw := range query["tags"] {
@@ -1425,13 +1436,12 @@ func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 	}
 	limit, _ := strconv.Atoi(query.Get("limit"))
 
-	entries := h.cfg.KB.Entries()
 	if q != "" || len(tags) > 0 || query.Has("limit") {
-		entries = h.cfg.KB.Search(q, tags, limit)
+		writeJSON(w, http.StatusOK, h.cfg.KB.SearchBriefs(q, tags, limit))
+		return
 	}
-	if entries == nil {
-		entries = []kb.Entry{}
-	}
+	// A bare request is the console's whole-library read.
+	entries := h.cfg.KB.Entries()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"dir":               h.cfg.KBDir,
 		"entries":           kbEntriesResponse(entries),

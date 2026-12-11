@@ -32,9 +32,33 @@ func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
 			t.Fatalf("collaboration section missing %q:\n%s", want, section)
 		}
 	}
-	// Collaboration is an affordance, not a workflow the model has to perform.
-	if !strings.Contains(section, "协作是可选的") {
-		t.Fatalf("collaboration section does not mark collaboration as optional:\n%s", section)
+	// Collaboration is an affordance, not a workflow the model has to perform:
+	// a solo run is told to just do its assignment. Two situations are not
+	// optional (operator, 2026-12-11) — intents that are related split the
+	// work between themselves before they act, and a message that is read
+	// gets a prompt reply once the step in hand is done. Not "answer at once":
+	// that wording had the executor drop an operation in flight to answer, so
+	// the reply now waits for that step and is still not left to the end of the
+	// run. What the reply says is the reader's own judgement.
+	for _, want := range []string{
+		"独跑、用不到同伴时按本轮指派直接做",
+		"与其他意图相关联时",
+		"分工与合作是必须的",
+		"消息尽快回",
+		"做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工",
+		"回什么由你判断",
+		"鼓励多沟通",
+	} {
+		if !strings.Contains(section, want) {
+			t.Fatalf("collaboration section missing %q:\n%s", want, section)
+		}
+	}
+	// The blanket「协作是可选的」is gone: it could be read as permission to
+	// ignore the peers sharing the machine and the messages they sent.
+	for _, gone := range []string{"协作是可选的", "先回再继续手头的活"} {
+		if strings.Contains(section, gone) {
+			t.Fatalf("collaboration section still carries the retired wording %q:\n%s", gone, section)
+		}
 	}
 	// A project skill's Location is a host path; `cyber://skills/` only mounts
 	// the runtime docs. Advertising that URI sent the model to an unopenable

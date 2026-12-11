@@ -114,6 +114,101 @@ func TestServeKBSearch(t *testing.T) {
 	}
 }
 
+// TestServeKBSearchIsBriefAndOneEntryOpensByID pins the contract the commander
+// skill documents for this route: q/tags/limit answer a brief hit list, and
+// ?id= opens one entry.
+//
+// Failure it guards: the search branch returned whole entries, and serveKB
+// read no id at all, so the documented single fetch fell through to the
+// unfiltered branch and answered with the entire library — tens of KB of
+// context for one fact. Boundary: a bare request stays the console's
+// whole-library read with bodies (TestServeKB); the brief rule applies once
+// the request says what it is looking for.
+func TestServeKBSearchIsBriefAndOneEntryOpensByID(t *testing.T) {
+	h := newKBHub(t)
+	get := func(target string) (int, []byte) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.serveKB(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		return rec.Code, rec.Body.Bytes()
+	}
+
+	// A search names its hits and says what opening one would cost; it ships
+	// no body.
+	code, body := get("/api/kb?q=fixture&limit=5")
+	if code != http.StatusOK {
+		t.Fatalf("search status %d: %s", code, body)
+	}
+	var list struct {
+		Entries   []map[string]any  `json:"entries"`
+		Revisions map[string]string `json:"revisions"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Entries) != 5 {
+		t.Fatalf("limit=5 returned %d hits", len(list.Entries))
+	}
+	for _, hit := range list.Entries {
+		if hit["has_detail"] != true || hit["n_commands"] != float64(0) {
+			t.Errorf("hit does not announce its body: %v", hit)
+		}
+		if _, ok := hit["detail"]; ok {
+			t.Errorf("search shipped a body: %v", hit)
+		}
+		if _, ok := hit["commands"]; ok {
+			t.Errorf("search shipped commands: %v", hit)
+		}
+		if id, _ := hit["id"].(string); list.Revisions[id] == "" {
+			t.Errorf("hit %v lost its edit token", hit["id"])
+		}
+	}
+
+	// One entry by id: the body, its revision, and nothing else.
+	code, body = get("/api/kb?id=fixture-03")
+	if code != http.StatusOK {
+		t.Fatalf("id lookup status %d: %s", code, body)
+	}
+	var one struct {
+		Entry    kb.Entry          `json:"entry"`
+		Revision string            `json:"revision"`
+		Entries  []json.RawMessage `json:"entries"`
+	}
+	if err := json.Unmarshal(body, &one); err != nil {
+		t.Fatal(err)
+	}
+	if one.Entry.ID != "fixture-03" || one.Entry.Detail != "fixture fact" || one.Revision == "" {
+		t.Fatalf("opened entry = %+v revision %q", one.Entry, one.Revision)
+	}
+	if len(one.Entries) != 0 {
+		t.Fatalf("id lookup answered with a list of %d entries", len(one.Entries))
+	}
+
+	if code, body := get("/api/kb?id=no-such-entry"); code != http.StatusNotFound {
+		t.Fatalf("unknown id status %d: %s", code, body)
+	}
+
+	// The console's bare read is unchanged: every entry, with its body.
+	code, body = get("/api/kb")
+	if code != http.StatusOK {
+		t.Fatalf("bare read status %d: %s", code, body)
+	}
+	var all struct {
+		Entries []kb.Entry `json:"entries"`
+	}
+	if err := json.Unmarshal(body, &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Entries) != len(h.cfg.KB.Entries()) {
+		t.Fatalf("bare read returned %d of %d entries", len(all.Entries), len(h.cfg.KB.Entries()))
+	}
+	for _, e := range all.Entries {
+		if e.Detail == "" {
+			t.Errorf("bare read lost the body of %s", e.ID)
+		}
+	}
+}
+
 func TestServeKBTellsBuiltinFromInstanceKnowledge(t *testing.T) {
 	h := newKBHub(t)
 	type row struct {

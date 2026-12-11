@@ -59,9 +59,13 @@ func TestCommanderPromptBudget(t *testing.T) {
 	// executor; attached routes are reference-only), that a helper may be hung
 	// under a direction, and that a round without a decision is a normal
 	// outcome; those are role rules, not protocol detail, so the byte budget
-	// moved with them.
-	if len(commanderIdentityBase) > 3072 {
-		t.Fatalf("commander identity grew to %d bytes (budget 3072)", len(commanderIdentityBase))
+	// moved with them. It moved once more for three role rules the operator
+	// asked for (2026-12-11): machines, intents and concurrency slots do not
+	// convert into each other, intents sharing a machine split the work, and a
+	// scene judgement is written as a possibility. Each is one sentence here
+	// and keeps its detail in the skill; the guard still catches growth.
+	if len(commanderIdentityBase) > 3840 {
+		t.Fatalf("commander identity grew to %d bytes (budget 3840)", len(commanderIdentityBase))
 	}
 	if n := strings.Count(commanderIdentityBase, "\n"); n > 12 {
 		t.Fatalf("commander identity has %d lines (budget 12)", n)

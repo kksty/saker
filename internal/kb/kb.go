@@ -5,14 +5,17 @@
 // are materialised to <data>/kb/builtin; an operator can add their own entries
 // under <data>/kb/entries without a rebuild. Both are loaded, a local entry with
 // the same id wins, and the merged set is copied into each case under
-// .saker/kb/entries so an executor can grep it with the shell it already has. The
-// commander searches the same set through the instance-level /api/kb endpoint;
-// the case copy is sandbox visibility, not a second library.
+// .saker/kb/entries so an executor can grep it with the shell it already has.
+// Model-facing reads — the commander's instance-level /api/kb and an executor's
+// participant route — are the same brief hit list then one opened entry
+// (SearchBriefs, Lookup); the case copy is sandbox visibility, not a second
+// library.
 package kb
 
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -409,37 +412,70 @@ func hasTags(e Entry, want []string) bool {
 	return true
 }
 
-// Format renders a compact text result for the decider's tool output. The model
-// needs the commands and the detail, not a JSON envelope; keep it tight.
-func Format(entries []Entry) string {
-	if len(entries) == 0 {
-		return "（没有匹配的 KB 条目）"
-	}
-	var b strings.Builder
+// Brief is one search hit: enough to judge whether an entry is worth opening,
+// not its body. The reader's context window is the scarce resource here; a hit
+// list must not carry every matched entry's detail. HasDetail and NCommands say
+// what opening the entry would cost and add without reading it: a payload-only
+// entry and a long write-up read very differently, and the caller decides per
+// hit.
+type Brief struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	HasDetail   bool     `json:"has_detail"`
+	NCommands   int      `json:"n_commands"`
+}
+
+// HitList is a scored search as a model reads it: brief rows, each bound to the
+// revision it was read at. Revisions stay whole even for a hit the reader never
+// opened: the hit list is also the edit-token prefix, and a reader that
+// nominates an override needs the same token whether or not it read the body
+// first. No field of this type can carry an entry body.
+type HitList struct {
+	Entries   []Brief           `json:"entries"`
+	Revisions map[string]string `json:"revisions"`
+}
+
+// Opened is the one entry an id names, with the revision of that snapshot.
+type Opened struct {
+	Entry    Entry  `json:"entry"`
+	Revision string `json:"revision"`
+}
+
+// ErrNotFound is a lookup for an id the library does not hold.
+var ErrNotFound = errors.New("知识条目不存在")
+
+// SearchBriefs is the scored search in its brief form. Both model-facing
+// routes answer from here — the instance-level /api/kb the commander calls and
+// the participant route an executor calls — so neither can return a hit list
+// that carries bodies.
+func (l *Library) SearchBriefs(query string, tags []string, limit int) HitList {
+	entries := l.Search(query, tags, limit)
+	briefs := make([]Brief, 0, len(entries))
 	for _, e := range entries {
-		fmt.Fprintf(&b, "## %s %s\n%s\n", e.ID, e.Title, e.Description)
-		if e.Detail != "" {
-			b.WriteString(e.Detail + "\n")
-		}
-		if e.Applicability != "" {
-			fmt.Fprintf(&b, "适用条件：%s\n", e.Applicability)
-		}
-		if e.Source != "" {
-			fmt.Fprintf(&b, "来源：%s\n", e.Source)
-		}
-		for _, ref := range e.SourceRefs {
-			fmt.Fprintf(&b, "引用：%s\n", ref)
-		}
-		if len(e.Commands) > 0 {
-			b.WriteString("命令：\n")
-			for _, c := range e.Commands {
-				b.WriteString("- " + c + "\n")
+		briefs = append(briefs, Brief{
+			ID:          e.ID,
+			Title:       e.Title,
+			Description: e.Description,
+			Tags:        e.Tags,
+			HasDetail:   strings.TrimSpace(e.Detail) != "",
+			NCommands:   len(e.Commands),
+		})
+	}
+	return HitList{Entries: briefs, Revisions: Revisions(entries)}
+}
+
+// Lookup opens one entry by id. An unknown id is reported, never replaced by
+// the rest of the library: the caller asked for this entry, and a list would
+// be read as if it were the answer.
+func (l *Library) Lookup(id string) (Opened, error) {
+	if l != nil {
+		for _, e := range l.Entries() {
+			if e.ID == id {
+				return Opened{Entry: e, Revision: Revision(e)}, nil
 			}
 		}
-		if len(e.Tags) > 0 {
-			b.WriteString("tags: " + strings.Join(e.Tags, ", ") + "\n")
-		}
-		b.WriteString("\n")
 	}
-	return strings.TrimSpace(b.String())
+	return Opened{}, ErrNotFound
 }

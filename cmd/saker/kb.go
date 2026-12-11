@@ -140,7 +140,7 @@ func kbError(w http.ResponseWriter, err error) {
 	if errors.Is(err, kb.ErrConflict) {
 		status = http.StatusConflict
 	}
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, kb.ErrNotFound) {
 		status = http.StatusNotFound
 	}
 	writeJSON(w, status, map[string]any{"error": err.Error()})

@@ -296,3 +296,34 @@ func TestNativeNoticeBlockIsBoundedAndTheRestWaits(t *testing.T) {
 		t.Fatalf("leftover notices were not carried by the next run: %q", next)
 	}
 }
+
+// The inbox block says what its rows are and that they are not facts — nothing
+// about what authorizes work. Both blocks used to end with an authorization
+// sentence (「也不构成新的授权」,「也不授权执行」): the classification AGENTS.md §2
+// keeps out of prompt text, missed when the brief and the skills were cleaned,
+// in a section the brief's zero-hit assertion never scans (operator, 2026-12-11).
+func TestNativeInboxSectionCarriesNoAuthorizationWording(t *testing.T) {
+	s, _ := newBindingServer(t)
+	participant := collab.ParticipantID("in_meta")
+	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: {
+		{IOAMessageID: "m1", EventID: "e1", From: "pt_in_peer", Text: "对话", Status: "saved"},
+		{IOAMessageID: "n1", EventID: "en1", From: model.NoticeSenderID, Kind: model.NoticeKindFact, Text: "f_a v2", Status: "saved"},
+	}})
+	section := s.startupInbox(participant, "r_meta", "", "")
+	if !strings.Contains(section, "## 未读消息（IOA）") || !strings.Contains(section, "## 共享发现变化（机械通知）") {
+		t.Fatalf("fixture did not render both blocks:\n%s", section)
+	}
+	for _, want := range []string{
+		"按本参与者游标在此注入一次；不是事实。",
+		"不是事实正文、不是对话；按 ID 读取当前状态、版本与证据。",
+	} {
+		if !strings.Contains(section, want) {
+			t.Fatalf("inbox block lost what its rows are, %q:\n%s", want, section)
+		}
+	}
+	// The brief holds a zero-hit assertion on「授权」; this section is appended
+	// outside the brief, so it carries its own.
+	if strings.Contains(section, "授权") {
+		t.Fatalf("inbox block explains authorization:\n%s", section)
+	}
+}

@@ -286,11 +286,12 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/context", s.workingContext)
 	mux.HandleFunc("GET /api/experience", s.experienceCandidates)
 	mux.HandleFunc("GET /api/playbooks/{id}/history", s.playbookHistory)
-	mux.HandleFunc("POST /api/retrieval/index", s.indexFacts)
+	// Neither a fact's version history nor index building is a direction's
+	// call: factHistory and indexFacts refuse a participant identity, so the
+	// routes are not registered here.
 	mux.HandleFunc("GET /api/retrieval/status", s.retrievalStatus)
 	mux.HandleFunc("POST /api/context/ack", s.acknowledgeContext)
 	mux.HandleFunc("GET /api/graph", s.graphQuery)
-	mux.HandleFunc("GET /api/facts/{id}/history", s.factHistory)
 	mux.HandleFunc("GET /api/runs/{id}/output", s.runOutput)
 	mux.HandleFunc("GET /api/facts/{id}", s.getFact)
 	// A direction may retract its own assertion; the commander is refused, and

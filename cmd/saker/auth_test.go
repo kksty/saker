@@ -195,10 +195,14 @@ func TestHumanKnowledgeCurationIsNotAvailableThroughAgentCredentials(t *testing.
 }
 
 // An executor's credential reaches the project mux for the battlefield read
-// side only: it can see the board, directions, goals, evidence, playbooks and
-// runs (the shared situation the fact-intent graph is built on), but every
-// write, the operator inbox and another project stay absent. Actions go through
-// /agent/, where the handler can scope them to the caller's own intent.
+// side only: it can see the board, directions, goals, playbooks and runs (the
+// shared situation the fact-intent graph is built on), but every write, the
+// operator inbox and another project stay absent. Actions go through /agent/,
+// where the handler can scope them to the caller's own intent.
+//
+// The evidence library and a fact's version history are not battlefield reads:
+// their handlers refuse every harness session, and the gate answers the same
+// 404. A session reads a fact's evidence rows through the fact itself.
 func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 	const token = "operator-token-for-executor-read"
 	registry := collab.NewRegistry(time.Hour)
@@ -230,7 +234,6 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		"/p/prj-1/api/intents",
 		"/p/prj-1/api/facts",
 		"/p/prj-1/api/goals",
-		"/p/prj-1/api/evidence",
 		"/p/prj-1/api/playbooks",
 		"/p/prj-1/api/runs",
 		"/p/prj-1/api/graph",
@@ -260,6 +263,8 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		{http.MethodGet, "/p/prj-1/api/instructions"},
 		{http.MethodGet, "/p/prj-1/api/instructions/instruction_1"},
 		{http.MethodGet, "/p/prj-1/api/instructions/instruction_1/history"},
+		{http.MethodGet, "/p/prj-1/api/evidence"},
+		{http.MethodGet, "/p/prj-1/api/facts/f_1/history"},
 		{http.MethodGet, "/p/prj-2/api/board"},
 	} {
 		if code := call(tc.method, tc.path); code != http.StatusNotFound {

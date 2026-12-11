@@ -33,7 +33,18 @@ func (s *Server) collaborationSection(self model.Intent) string {
 	}
 	var b strings.Builder
 	b.WriteString("\n\n## 自主协作（不必经过指挥官）\n")
-	b.WriteString("- 协作是可选的：不需要同伴、登录材料或外部等待时，按本轮指派直接做，不必使用本节或该 skill。\n")
+	// Collaboration stays an affordance for a solo run — there is no workflow
+	// to perform — but two situations are not optional (operator, 2026-12-11).
+	// Intents can be related — one machine, one account, one result being the
+	// next one's premise; without a split they re-probe the same ground and can
+	// move the same account, and the split is agreed between the executors on
+	// scene, not routed through the commander.
+	// And a message that is read and left unanswered leaves its sender waiting
+	// or guessing; the reply is the reader's own judgement, not compliance. It
+	// waits for the step in hand: an answer sent at once cuts into an operation
+	// in flight (operator, 2026-12-11).
+	b.WriteString("- 协作按现场来：独跑、用不到同伴时按本轮指派直接做，不必使用该 skill；与其他意图相关联时（同在一台机器、共用账号或会话、一条的结果是另一条的前提），分工与合作是必须的——动手前看清它们负责哪一块、告诉对方你负责哪一块，发现与卡点互通（谁在哪台机器上见 `$SAKER_BATTLE/board` 的 `coordination`）；其余时候鼓励多沟通。\n")
+	b.WriteString("- 消息尽快回：读到同伴或指挥官发给你的消息，做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工——对方可能正等这句话决定下一步；哪怕只是「收到，现在在做 X」或什么时候给结果。回什么由你判断，带上事实 ID。\n")
 	if len(peers) > 0 {
 		b.WriteString("- 同伴：\n")
 		for _, line := range peers {

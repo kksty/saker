@@ -48,7 +48,6 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodPost, "/p/p1/api/intents/in_1/retry"},
 		{http.MethodGet, "/p/p1/api/facts"},
 		{http.MethodGet, "/p/p1/api/facts/f_1"},
-		{http.MethodGet, "/p/p1/api/facts/f_1/history"},
 		{http.MethodGet, "/p/p1/api/changes"},
 		{http.MethodGet, "/p/p1/api/context"},
 		{http.MethodPost, "/p/p1/api/context/ack"},
@@ -60,7 +59,6 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodPut, "/p/p1/api/intents/in_1/context"},
 		{http.MethodGet, "/p/p1/api/retrieval/status"},
 		{http.MethodPost, "/p/p1/api/retrieval/index"},
-		{http.MethodGet, "/p/p1/api/evidence"},
 		{http.MethodGet, "/p/p1/api/goals"},
 		{http.MethodPost, "/p/p1/api/goals/g_1/complete"},
 		// A commander round may rewrite or close a goal only by citing the
@@ -91,6 +89,11 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		// attribution and a live commander round (declarative boundary, D78).
 		{http.MethodPost, "/p/p1/api/project/standby"},
 		{http.MethodGet, "/api/kb?q=smtp"},
+		// The commander nominates world knowledge on the project face. The
+		// write allowlist names it: agentRouteHidden only speaks for reads, so
+		// without this entry the nomination the commander skill documents was
+		// visible to every check and still answered 404 at the gate.
+		{http.MethodPost, "/p/p1/api/kb/candidates"},
 	}
 	for _, tc := range visible {
 		if got := do(agent.Token, tc.method, tc.path); got != http.StatusNoContent {
@@ -173,6 +176,14 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodGet, "/api/bundles/b1"},
 		{http.MethodGet, "/api/version"},
 		{http.MethodGet, "/p/p1/api/graph/export"},
+		// The evidence library and a fact's version history are operator reads:
+		// listEvidence, serveEvidence and factHistory refuse every harness
+		// session at the handler. The gate answers the same 404, so the surface
+		// and the handlers agree instead of passing a request that can only
+		// fail. Sessions reach a fact's evidence rows through the fact itself.
+		{http.MethodGet, "/p/p1/api/evidence"},
+		{http.MethodGet, "/p/p1/api/evidence/ev_1"},
+		{http.MethodGet, "/p/p1/api/facts/f_1/history"},
 		{http.MethodPost, "/p/p1/api/playbooks/pb_1/archive"},
 		{http.MethodPost, "/p/p1/api/retrieval/unknown"},
 		// The proposal chain is gone: an executor registers a pending intent

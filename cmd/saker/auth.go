@@ -462,6 +462,10 @@ var sessionWriteRoutes = map[string]bool{
 	"POST /api/project/standby":    true, // the commander's own stop request
 	"POST /api/operator-requests":  true, // register a request; it is not a grant
 	"PUT /api/operator-requests/*": true,
+	// A nomination only writes a candidate; publishing and deleting world
+	// knowledge stay with the operator. Executors nominate on the participant
+	// face.
+	"POST /api/kb/candidates": true,
 	// The commander's own time box. The handler requires a live commander round,
 	// so the write is attributed to the round that asked for it.
 	"PUT /api/commander/deadline":    true,
@@ -533,8 +537,10 @@ func normalizeSessionPath(path string) string {
 
 // agentRouteHidden reports whether a route is absent from the agent's API view.
 // A harness session (commander or executor) sees only the battlefield: board,
-// intents, facts, evidence, goals, playbooks, runs, messages, participants,
-// retrieval/context, the knowledge base and the model tiers it may pick.
+// intents, facts, goals, playbooks, runs, messages, participants,
+// retrieval/context, the knowledge base and the model tiers it may pick. A
+// fact's own evidence rows ride the fact read; the evidence library and a
+// fact's version history are the operator's.
 // Everything else — settings, projects, reports, review triggers, worker controls, imports,
 // bundles, fleet/version, the decider/project switches — is operator-only and
 // returns 404, so the agent neither sees it nor learns it exists (D109).
@@ -599,13 +605,14 @@ func agentRouteHidden(path string) bool {
 		return rest != "graph" // Full-project export remains an operator action.
 	case "retrieval":
 		return rest != "retrieval/status" && rest != "retrieval/index"
-	case "board", "intents", "facts", "evidence", "goals", "playbooks",
+	case "board", "intents", "facts", "goals", "playbooks",
 		"runs", "messages", "participants", "kb", "access", "artifacts", "operator-requests", "actions":
 		// state is absent by default: it is the commander's private memory, and
 		// the gate serves it only to the commander identity (wrap → isStatePath).
 		// An executor sees the same 404 it would for a missing route.
-		// A fact carries its review history inside the fact body (readable), but
-		// starting a review is an operator click: hide only the trigger routes.
+		// A fact is readable down to its evidence rows, but starting a review is
+		// an operator click and so is reading a fact's version history: hide the
+		// trigger routes and the history.
 		if seg != "facts" {
 			return false
 		}
@@ -613,7 +620,7 @@ func agentRouteHidden(path string) bool {
 			return true
 		}
 		parts := strings.Split(rest, "/")
-		return len(parts) == 3 && (parts[2] == "verify" || parts[2] == "review")
+		return len(parts) == 3 && (parts[2] == "verify" || parts[2] == "review" || parts[2] == "history")
 	default:
 		return true
 	}

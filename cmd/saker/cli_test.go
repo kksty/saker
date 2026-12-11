@@ -481,9 +481,6 @@ func TestCLIChangesCursor(t *testing.T) {
 	}
 }
 
-// ---- inbox ----
-
-
 // ---- readiness / reviews ----
 
 func TestCLIReadiness(t *testing.T) {

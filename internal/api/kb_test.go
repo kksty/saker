@@ -142,3 +142,44 @@ func TestParticipantNominatesWithServerIdentityAndReadsLiveWorldKnowledge(t *tes
 		t.Fatalf("stale edit status=%d: %s", stale.Code, stale.Body.String())
 	}
 }
+
+// TestCommanderNominatesWorldKnowledgeOnTheProjectFace covers the call the
+// commander skill documents: POST /api/kb/candidates on the project face,
+// stamped X-Saker-Actor by the gate. The gate's half (the session write
+// allowlist names this route) is pinned in cmd/saker; this is the handler's:
+// the nomination is stored as a candidate attributed to the project and the
+// commander, with nothing published and a caller-supplied origin ignored.
+func TestCommanderNominatesWorldKnowledgeOnTheProjectFace(t *testing.T) {
+	s, _ := newBindingServer(t)
+	dir := t.TempDir()
+	if _, err := kb.Ensure(dir); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := kb.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.KB = lib
+	req := httptest.NewRequest("POST", "/api/kb/candidates", strings.NewReader(`{"entry":{"id":"world-commander","title":"指挥官提名的事实","description":"何时查","detail":"事实内容","source":"协议规范"},"reason":"跨项目成立","origin":"forged","published":true}`))
+	req.Header.Set("X-Saker-Actor", collab.CommanderID)
+	req = req.WithContext(WithAgentSurface(req.Context()))
+	rec := serveMux(t, s, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body.String())
+	}
+	var c kb.Candidate
+	if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil {
+		t.Fatal(err)
+	}
+	want := "project:"
+	if s.Project != nil {
+		want += s.Project.ID
+	}
+	want += " actor:commander"
+	if c.Published || c.Origin != want {
+		t.Fatalf("candidate origin = %q published = %v, want %q unpublished", c.Origin, c.Published, want)
+	}
+	if len(lib.Search("指挥官提名", nil, 5)) != 0 {
+		t.Fatal("a nomination became world knowledge without the operator")
+	}
+}

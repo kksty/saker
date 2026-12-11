@@ -226,9 +226,9 @@ type Server struct {
 	Reports *report.Generator
 	// POCs is the shared template file inventory and console catalog.
 	POCs *pocs.Store
-	// KBDir is the offline knowledge-base directory (entries/*.json). It is
-	// pointed at in the executor brief; the decider gets a read tool over the
-	// same entries.
+	// KBDir is the offline knowledge-base directory (entries/*.json). The
+	// executor brief points at the copy each case carries; the commander
+	// searches the same library through the instance-level /api/kb.
 	KBDir string
 	KB    *kb.Library
 	// ArsenalDirs are the arsenal roots ("<dir>/bin" + manifest.json) this
@@ -2993,10 +2993,29 @@ func (s *Server) listFacts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, factPageView(out))
 }
 
+// sessionEvidence is the evidence a harness session may read behind a fact:
+// the rows of the engagement itself. A row owned by a report/verification run
+// is left out like every other support-run product, and so is one whose run
+// cannot be found. A row with no run (an imported fact's) has no such owner and
+// is shown. Reviews are not part of this: they are the operator's independent
+// records, and the session read returns none.
+func (s *Server) sessionEvidence(r *http.Request, ids []string) []model.Evidence {
+	out := make([]model.Evidence, 0, len(ids))
+	for _, id := range ids {
+		e, ok := s.Store.EvidenceByID(id)
+		if !ok || (e.RunID != "" && s.supportProductHidden(r, e.RunID)) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // getFact is the depth path for one fact: the board carries only title and
 // summary, so reading doc + evidence is an explicit act. The row carries no
 // verification status; the view adds the derived withdrawal bit, since
-// "withdrawn or not" is the only state a fact has.
+// "withdrawn or not" is the only state a fact has. A harness session gets the
+// same body and the engagement's evidence rows, and no review records.
 func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	f, version, ok := s.Store.FactVersion(id)
@@ -3007,7 +3026,7 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		facts := []model.Fact{f}
 		s.Store.ProjectSessionFacts(facts)
-		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": []model.Evidence{}, "reviews": []model.Review{}})
+		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}})
 		return
 	}
 	want := make(map[string]bool, len(f.EvidenceIDs))

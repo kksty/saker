@@ -192,7 +192,7 @@ var dispatchMarkers = []struct{ ID, Marker string }{
 	// dispatch brief names the native subagent modes and the rule that a
 	// subagent's answer is material, not a fact. A log line must be able to name
 	// the wording a run actually saw.
-	{"subtasks", "## 子任务（可选）"},
+	{"subtasks", "## 子任务"},
 	{"discipline", "## 纪律"},
 	{"evidence", "## 证据（原始材料）"},
 	{"handoff", "## 事实写入"},
@@ -272,7 +272,7 @@ func buildGolden(t *testing.T) goldenDoc {
 	}
 	return goldenDoc{
 		Schema:         "saker.prompt-golden/v1",
-		Version:        16,
+		Version:        17,
 		Description:    "P0-5 提示词/日志金样：固定夹具下的派发任务书与指挥官回合提示词版本化段落、预算常量与日志锚点。",
 		Normalization:  []string{"统一换行到 \\n", "唯一动态数据「当前时间：<RFC3339>」整行替换为「当前时间：<normalized-time>」", "夹具不含绝对路径、随机 id 或平台相关路径"},
 		Budgets:        goldenBudgets(),
@@ -301,6 +301,8 @@ func buildGolden(t *testing.T) goldenDoc {
 			"v13 路径搜索粒度：项目是起点到终点的未知路径搜索，意图是搜索的一段（最好挂载在先事实，产出账本里独立成立、下一段能挂上去的结果）。v10 的「一个结果不必再拆」退休——它让「首触探测→打通入口→取得立足点」整条未知路径落进一个执行者上下文；但拆得过细（一次动作一条意图）会重复侦察、增加交接，同样不写死，拆到多细由模型按现场判断。指挥官回合与派发首行都写明「一段，不是整个目标」；派发首行不再说下一步只由指挥官判断——执行者也能登记待派发意图。",
 			"v14 派发共享：待派发意图不再只能由指挥官或操作员起跑，执行者可以派发自己、同伴或指挥官登记的 pending 意图（参与者面同一 handler、同一暂停/容量/CAS 检查，派发者记在 run 行；已停放或已结束的仍由指挥官或操作员重开）；指挥官回合、执行者首行与 skill 同步「登记后可自己起跑」。",
 			"v15 长链路与自选粒度：项目按事实/意图图的长链路推进，每一步产出的事实成为下一步挂载的前提；意图粒度由指挥官与执行者各自按现场选（一步或一批同现场工作），平台不设固定粒度，只禁止把整条未知路径串成一条；派发首行与执行者 skill 同步（结果成为下一段挂载前提、下一步粒度自己选并可自行派发）。",
+			"v16 关联分工、现场判断与子任务（操作员，2026-12-11）：指挥官回合写明目标机器数不是意图数、并发槽（max_runs）既不是意图数也不是机器数且不按机器分配、意图之间相关联时分工与合作是必须的、对现场的判断写成可能性而不写成定论；派发首行（指挥官来源）补「指挥官不在现场，判断先到现场确认再依赖」；子任务段标题去掉「（可选）」并鼓励 sync/async/fork 三种形态（机制仍只在 harness 工具描述定义）；简报在跑意图标题改为「相关联的先分工，避免重复」。",
+			"v16 接口对齐：任务书的读命令清单去掉已删除的 `inbox`；证据路径说明改为「图里带 `../` 的路径照原样登记、接口证据行的 `uri` 相对 cases 根（登记时前面加 `../`）」；指挥官回合身份不再让指挥官按「核验记录」判断——会话的单条事实读取只带证据行、`/api/reviews` 对所有会话隐藏，采信按正文与证据。",
 		},
 	}
 }
@@ -460,7 +462,7 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	// native subagent modes and the rule that their answer is material to be
 	// refined into a fact, a lead or evidence — not a fact by itself.
 	subtasks := anchorByID(t, dispatch, "subtasks")
-	if strings.Count(dispatch.Prompt, "## 子任务（可选）") != 1 {
+	if strings.Count(dispatch.Prompt, "## 子任务\n") != 1 {
 		t.Fatal("dispatch golden lost the subtask section")
 	}
 	for _, mode := range []string{"`sync`", "`fork`", "`async`"} {

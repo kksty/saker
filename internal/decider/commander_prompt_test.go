@@ -202,6 +202,27 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 	}
 }
 
+// A harness session reads a fact's evidence rows and none of its review
+// records, and /api/reviews is hidden from every session. The identity used to
+// tell the commander to judge a mounted fact by「核验记录」and to take them as the
+// ledger's current word — an input it never receives, so after a compaction it
+// went looking for a record it could not open. It now names only what the
+// session can read. Boundary: readiness stays where the recorded state and the
+// integrity result are read.
+func TestCommanderIdentityJudgesByWhatASessionReads(t *testing.T) {
+	id := commanderIdentityBase
+	for _, banned := range []string{"核验记录", "复核记录"} {
+		if strings.Contains(id, banned) {
+			t.Fatalf("commander identity judges by review records a session cannot read (%s): %q", banned, id)
+		}
+	}
+	for _, want := range []string{"是否采信按正文与证据自行判断", "现状见 `GET /api/intents/{id}/readiness`"} {
+		if !strings.Contains(id, want) {
+			t.Errorf("commander identity missing %q", want)
+		}
+	}
+}
+
 // continue rebuilds the task book from the intent body, so its goal and eval
 // stay the original ones; a new scope needs a new intent. The identity is the
 // one input that always arrives, including after compaction and handoff, so the

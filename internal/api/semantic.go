@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/retrieval"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -75,15 +76,24 @@ func (s *Server) searchFacts(r *http.Request) (retrieval.FactPage, error) {
 		return retrieval.FactPage{}, fmt.Errorf("unknown search mode")
 	}
 }
+
+// indexFacts builds the semantic index one page at a time. The commander may
+// trigger it: the session write allowlist names this route, and a semantic
+// search that outran its index answers 409 with this URL. A direction's
+// identity is refused like a missing route — indexing is the coordinator's
+// call, not a direction's — which is why the participant face does not
+// register it.
 func (s *Server) indexFacts(w http.ResponseWriter, r *http.Request) {
-	if harnessSession(r) {
+	if id, ok := identityOf(r); ok && id.IntentID != "" {
 		http.NotFound(w, r)
 		return
 	}
 	var req struct {
 		Cursor string `json:"cursor"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// An empty body is the first page: the documented call is a bare POST, and
+	// paging continues with the cursor the previous page returned.
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
 		writeErr(w, 400, "invalid json")
 		return
 	}

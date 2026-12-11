@@ -331,7 +331,12 @@ func TestBuildPromptEvidenceBaseIsUnified(t *testing.T) {
 		"`evidence` 路径以**本轮 case 目录**为基准",
 		"本 run 写 `raw/x`",
 		"复用别的 case 写 `../in_x/…`",
-		"图和接口里显示的是 cases 根相对（带 `in_xxx/` 前缀）",
+		// The graph spells a ledger URI with a parent hop ("../.evidence/objects/x",
+		// "../in_x/file") and that form is registrable as it stands; the evidence
+		// rows an API read returns are relative to the cases root and need the
+		// hop added. Neither carries an "in_xxx/" prefix to strip.
+		"图里的证据路径带 `../`，照原样登记即可",
+		"接口里证据行的 `uri` 相对 cases 根，登记时在前面加 `../`",
 		"声明路径必须和文件实际位置一致",
 		"解析结果必须落在项目 cases 目录内的某个 case",
 		"`../../x` 会让整条声明被拒绝",
@@ -464,8 +469,11 @@ func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 	// executor would otherwise not know it has, and the section only says what
 	// the tool buys plus the "material must be refined into a fact/lead/evidence"
 	// rule — it does not teach how to call any tool, and the mode mechanics stay
-	// in the harness tool description.
-	if !strings.Contains(p, "本轮工具面有 harness 原生 `subagent` 时") {
+	// in the harness tool description. Since 2026-12-11 it encourages the modes
+	// instead of only offering them, and names the tool without a conditional:
+	// Saker excludes only `benchmark` and the operator does not exclude
+	// `subagent`, so every round's tool surface carries it.
+	if !strings.Contains(p, "本轮工具面有 harness 原生 `subagent`，鼓励用") {
 		t.Errorf("prompt lost the native subagent capability line")
 	}
 
@@ -1070,6 +1078,57 @@ func TestTaskSourceLine(t *testing.T) {
 					opening, constraints, assignment, now, hardTimeout)
 			}
 		})
+	}
+}
+
+// The commander writes from the ledger and phrases what it believes about the
+// target as a possibility; this sentence is the other half of that contract. A
+// 「可能是 X」that the executor treats as established skips the on-scene check,
+// so the commander-sourced opening says whose reading of the scene wins. It
+// rides the commander-sourced line only: for any other source there is no
+// remote commander whose inference it would describe.
+func TestCommanderSourcedOpeningLeavesTheSceneToTheExecutor(t *testing.T) {
+	db := testDB()
+	in := model.Intent{ID: "in_target", Title: "验证订单越权", CreatedBy: collab.CommanderID}
+	first := strings.SplitN(BuildPrompt(db, in, "", "", "", time.Minute, false), "\n", 2)[1]
+	for _, want := range []string{"指挥官不在现场", "先到现场确认再依赖", "与现场不符就按现场走，并回话告诉它"} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("commander-sourced opening missing %q: %q", want, first)
+		}
+	}
+	for _, createdBy := range []string{collab.OperatorID, ""} {
+		in.CreatedBy = createdBy
+		first := strings.SplitN(BuildPrompt(db, in, "", "", "", time.Minute, false), "\n", 2)[1]
+		if strings.Contains(first, "指挥官不在现场") {
+			t.Fatalf("opening for source %q describes a commander inference: %q", createdBy, first)
+		}
+	}
+}
+
+// Two headings used to understate what their section asks for. The subtask
+// heading read「（可选）」and the body only offered the tool, so the three
+// native modes went unused; and the running-intent list said only「避免重复」,
+// which says what not to do on a shared machine and not what comes first —
+// splitting the work with the intents already on it. Both now say so (operator,
+// 2026-12-11); the mode mechanics stay in the harness tool description.
+func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
+	db := testDB()
+	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, true)
+	for _, want := range []string{
+		"## 子任务\n",
+		"`sync`/`async`/`fork` 三种形态都鼓励用",
+		"各自的上下文与返回方式见工具描述",
+		"需要当轮拿到的结果就用 `sync` 等它返回",
+		"在跑的其他意图（相关联的先分工，避免重复）：",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("brief missing %q:\n%s", want, p)
+		}
+	}
+	for _, gone := range []string{"## 子任务（可选）", "在跑的其他意图（避免重复）", "同机的先分工"} {
+		if strings.Contains(p, gone) {
+			t.Fatalf("brief still carries the retired heading %q:\n%s", gone, p)
+		}
 	}
 }
 

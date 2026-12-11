@@ -171,6 +171,43 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 			t.Errorf("commander skill missing search-segment guidance %q", want)
 		}
 	}
+	// Machines, intents and concurrency slots do not convert into each other,
+	// the commander is not on scene, and neither is left to the round prompt
+	// alone: the first turn reads this skill. Intents that are related — one
+	// machine, one account, one being the next one's premise — must split the
+	// work, agreed between the executors, not routed through the commander or
+	// dressed up as a hierarchy. A scene judgement is written as a
+	// possibility with the facts it rests on, because the executor reads a
+	// verdict as an established premise. A message that asks the commander
+	// something is answered in the round that reads it (operator, 2026-12-11).
+	for _, want := range []string{
+		"机器不是意图的单位",
+		"意图按可独立验收的结果登记，不按机器登记",
+		"就可以有几条意图同时打它",
+		"拆不拆仍只看结果能否独立验收",
+		"槽不按机器分配",
+		"不是账本里意图的数量，也不是目标机器数",
+		"看的是哪条最值得起，不是哪台机器还空着",
+		"意图之间相关联时——同打一台机器、共用账号或会话、一条的结果是另一条的前提——分工与合作是必须的",
+		"与它相关联的意图（意图 id）",
+		"你不当传话的中转，也不指定谁领导谁",
+		"交流是鼓励的",
+		"你不在现场",
+		"写成可能性并带上依据的事实 id",
+		"不写成定论",
+		"向你提问、等你判断的消息本轮就回",
+		// Answered with say: a reply must not cancel the executor's turn.
+		"用 say：不打断它手头的操作",
+		// Reading the ledger is where a long commander session spends its
+		// context; the three native subagent modes are encouraged for that, and
+		// still never in place of an executor.
+		"读账本时鼓励用原生 `subagent`",
+		"不用子会话代替执行者",
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("commander skill missing same-machine / on-scene guidance %q", want)
+		}
+	}
 	// The first-turn skill used to assign the underlying engagement to the
 	// commander, contradicting the round prompt's separation of execution and judgment.
 	if strings.Contains(string(body), "你的职责是把渗透做完") {
@@ -210,11 +247,33 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 	// premise links, even when the control plane computes them correctly.
 	for _, want := range []string{
 		"确实无可推进时，写明具体卡点和正在等待的事项即可",
-		"核验记录以账本当前内容为准",
+		// A review record is the operator's: the commander's fact read carries
+		// the evidence rows and none of the reviews, so the integrity answer it
+		// can read is readiness.
+		"原件是否完整看 readiness 的校验结果",
 		"`from_fact_ids` 挂载这一步建立在其上的事实",
+		// Interface claims follow the handlers: the commander may build the
+		// index with a bare first POST, and `unknown` is a precondition state
+		// (match_method is only ever tags or recorded_graph).
+		"首次不带正文",
+		"`precondition_match=unknown`",
+		// The original is in the project directory and the session's file
+		// tools reach it: the commander's session directory is a sibling of
+		// cases, so a row's cases-relative uri opens as ../cases/<uri>. Left
+		// to resolve the uri against its own session directory, the commander
+		// found no file and could judge a conclusion by its summary only. The
+		// layout this sentence rests on is pinned in internal/api.
+		"从会话目录读就是 `../cases/<uri>`",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("commander skill missing %q", want)
+		}
+	}
+	// The evidence library and a fact's version history refuse every harness
+	// session; a skill that sends the commander there buys a bare 404.
+	for _, banned := range []string{"`GET /api/evidence`", "/api/facts/f_x/history"} {
+		if strings.Contains(string(body), banned) {
+			t.Errorf("commander skill documents an operator-only read %q", banned)
 		}
 	}
 	// Context-window mechanics stay out of the skill (operator, 2026-11-11): the
@@ -506,6 +565,23 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 			t.Errorf("collaborate skill still states the retired declaration requirement %q", banned)
 		}
 	}
+	// Interface claims follow the handlers and the CLI: there is no `inbox` verb
+	// and no participant ioa/events route (the inbox is the prompt block), the
+	// evidence library and a fact's version history refuse every harness
+	// session, and a direction cannot post to the operator through
+	// /api/messages — whose citation field is fact_refs.
+	for _, banned := range []string{
+		`"$SAKER_BIN" inbox`, "ioa/events", "$BATTLE/evidence", "/history` 读取历史版本", "或给操作员发记录型提醒",
+	} {
+		if strings.Contains(string(body), banned) {
+			t.Errorf("collaborate skill documents an interface that is not there %q", banned)
+		}
+	}
+	for _, want := range []string{"`fact_refs`", "其 `pages` 列出各页", "不分页，也不接受 `--limit`"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("collaborate skill missing %q", want)
+		}
+	}
 	// Splitting depth is the executor's judgement: a coherent batch may stay in
 	// one run, independent branches may be registered as their own intents, and
 	// the goal itself is not a next step to register. The skill must not
@@ -523,6 +599,37 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing split-judgement guidance %q", want)
+		}
+	}
+	// Intents can be related (operator, 2026-12-11): when they are, the split
+	// is required and agreed between the executors, not routed through the
+	// commander; a message that is read gets a prompt
+	// answer once the step in hand is done, so the answer does not cut into an
+	// operation in flight, and what it says is left to the reader. The old
+	// 「可以回一条」left replying to mood, and the retired「不派发」bullet
+	// contradicted the dispatch the same section offers an executor for a
+	// pending intent.
+	for _, want := range []string{
+		"一台机器上可以同时有多条意图",
+		"与别的意图相关联时——同在一台机器、共用账号或会话、一条的结果是另一条的前提——分工与合作是必须的",
+		"不需要等指挥官批准",
+		"发给你的消息要尽快回",
+		"做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工",
+		// The other half of not interrupting: an ordinary message is read at the
+		// peer's next turn, so the sender does not reach for --interrupt unless
+		// the peer must change course now.
+		"默认不打断对方",
+		"运行中到达的消息不在这个块里",
+		"回什么由你判断",
+		"鼓励多沟通",
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("collaborate skill missing same-machine / reply guidance %q", want)
+		}
+	}
+	for _, gone := range []string{"看到发给你的消息可以回一条", "不停放、不派发", "读到就先回"} {
+		if strings.Contains(string(body), gone) {
+			t.Errorf("collaborate skill still carries the retired wording %q", gone)
 		}
 	}
 	// Report/verification runs and the review queue are operator-side

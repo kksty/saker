@@ -236,7 +236,12 @@ func taskSourceLine(in model.Intent) string {
 	switch taskSourceOf(in.CreatedBy) {
 	case taskSourceCommander:
 		return "【任务来源：指挥官全局派发】" + executor +
-			"该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官或操作员判断。"
+			"该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官或操作员判断。" +
+			// The commander writes from the ledger and is told to phrase what it
+			// believes about the target as a possibility. This is the other half
+			// of that contract: a「可能是 X」in the brief is checked on scene
+			// before it is relied on, and a scene that disagrees wins.
+			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走，并回话告诉它。"
 	case taskSourceOperator:
 		return "【任务来源：操作员】" + executor
 	default:
@@ -1076,7 +1081,7 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		b.WriteString("（无）\n")
 	}
 
-	b.WriteString("\n在跑的其他意图（避免重复）：\n")
+	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复）：\n")
 	r := 0
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusRunning {
@@ -1108,13 +1113,13 @@ func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
 	if optional && focus {
 		b.WriteString("冷层查询 `GET /api/focus?intent=<id>&layer=cold`。索引不等于完整账本。\n")
 	}
-	b.WriteString("`evidence` 路径以**本轮 case 目录**为基准（不是 cwd，也不是 cases 根）：本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`。图和接口里显示的是 cases 根相对（带 `in_xxx/` 前缀），登记时去掉那个前缀再写。\n")
+	b.WriteString("`evidence` 路径以**本轮 case 目录**为基准（不是 cwd，也不是 cases 根）：本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`。图里的证据路径带 `../`，照原样登记即可；接口里证据行的 `uri` 相对 cases 根，登记时在前面加 `../`。\n")
 	// The shared battlefield is readable with the round's own token: that is how
 	// a run notices a peer's premise, the project goal or an existing proof
 	// instead of re-deriving it. It is a read view, not authorization. The
 	// detailed read commands belong to the collaborate skill; the prompt names
 	// only the entry points, so a solo dispatch does not carry a tool manual.
-	b.WriteString("战场态势（只读）：`\"$SAKER_BIN\"` 的 board/wake/facts/changes/inbox/focus/readiness 输出已格式化；或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）；写操作走 `$SAKER_AGENT`。分页标记不是全集，截断时换小页重试；命令细节见 `collaborate` skill。\n")
+	b.WriteString("战场态势（只读）：`\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 输出已格式化；或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）；写操作走 `$SAKER_AGENT`。分页标记不是全集，截断时换小页重试；命令细节见 `collaborate` skill。\n")
 }
 
 // singleLine collapses a field that has to stay on one line. A newline in a
@@ -1233,10 +1238,16 @@ func writeRecycling(b *strings.Builder) {
 // description, which is the only place a model reads them; restating them here
 // would be a second copy that drifts from the tool. What stays product-side is
 // the one rule a tool description cannot state: a child's answer is material,
-// and only the declaration contract turns material into a ledger fact.
+// and only the declaration contract turns material into a ledger fact. The
+// section encourages all three modes on the operator's direction (2026-12-11):
+// under the earlier「（可选）」heading it only offered the tool, and a run that
+// serialises every parallel-able probe fills its own context with their noise.
+// It names the tool without a conditional: Saker's own exclusion list holds
+// only `benchmark` and the operator does not exclude `subagent`, so a「时」
+// read as doubt about a capability that every round carries.
 func writeSubtasks(b *strings.Builder) {
-	b.WriteString("\n## 子任务（可选）\n")
-	b.WriteString("本轮工具面有 harness 原生 `subagent` 时，可以把高噪声的局部探测或可并行的外围侦察放进子会话，主线只保留提炼后的结论；三种形态（`sync`/`async`/`fork`）的上下文与返回方式见工具描述。\n")
+	b.WriteString("\n## 子任务\n")
+	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用：可并行的探测、高噪声的局部尝试、与主线互不依赖的分支，都值得分给子会话，主线只保留提炼后的结论；`sync`/`async`/`fork` 三种形态都鼓励用，各自的上下文与返回方式见工具描述。\n")
 	b.WriteString("子任务的回答是材料，不是事实：要入账的内容按「事实写入」节的写法提炼成事实、线索或证据，证据落 case 目录后再声明；子会话的会话与用量记在本 run 的观测里，账本不单独建 run。后台子任务的结果在后续回合读入，本轮结算后可能读不到——需要当轮拿到的结果就用 `sync` 等它返回。\n")
 }
 
