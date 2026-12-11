@@ -72,9 +72,7 @@ import {
 import type { Fact, Intent, Run } from '@/lib/types'
 import { DockResizeHandle, type DockSize } from './DockResize'
 
-/** A titled block in the inspector. Its heading is 12px semibold — the size of
- *  the rows it labels, set apart by weight: at the 14px reading size it had the
- *  title's weight and colour on a wide screen, and the title stopped leading. */
+/** A titled block in the inspector. */
 function Section({ title, extra, children, id }: { title: ReactNode; extra?: ReactNode; children: ReactNode; id?: string }) {
   return (
     <section id={id} tabIndex={id ? -1 : undefined} className="scroll-m-3 border-t border-hairline pt-3 focus-visible:outline-2 focus-visible:outline-ring">
@@ -114,7 +112,7 @@ function IntentStatusChip({ status, intent }: { status?: string; intent?: Intent
   )
 }
 
-/** A property row: 11px label in a fixed column, 12px value, one row height. */
+/** A property row: 11px label in a fixed column, 13px value, one row height. */
 function Prop({
   label,
   value,
@@ -131,7 +129,7 @@ function Prop({
       <span className="text-[11px] leading-4 text-ink-3">{label}</span>
       <span
         className={cn(
-          'saker-break min-w-0 text-[12px] leading-5 text-ink-2',
+          'saker-break min-w-0 text-[12.5px] leading-5 text-ink-2',
           mono ? 'saker-nums font-mono' : '',
         )}
       >
@@ -298,9 +296,6 @@ function NodeWorkspace({
 
   const goal = node.meta?.goal
   const fact = node.meta?.fact
-  // A fact that still stands. Every fact action needs one: a withdrawn fact
-  // keeps its history and has nothing left to do, so it has no action at all.
-  const factStanding = Boolean(fact && !fact.withdrawn)
   // What this direction's latest executor run actually read, frozen at dispatch.
   const latestRun = intent ? latestExecutorRun(runs, intent.id) : undefined
   // 发起者: resolved by buildGraph from created_by (+ delegated_by_run fallback).
@@ -561,14 +556,9 @@ function NodeWorkspace({
           stays 100% of the 360px panel and text wraps. */}
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]]:overscroll-contain [&_[data-radix-scroll-area-viewport]>div]:!block">
         <div className="min-w-0 space-y-4 p-4 text-[12px] leading-5">
-          {/* The lead keeps its order — the title, then the summary in full — and
-              takes the panel's own sizes, not the `saker-reading-*` classes: those
-              are the page scale (an 18px title from 64rem up, 14px copy), their
-              rules come after the utilities, and they outranked whatever size
-              these lines declared. */}
           <div className="min-w-0">
             <h2 className="saker-break text-[14px] font-semibold leading-5 text-ink">{node.label}</h2>
-            {node.sub && <div className="saker-break mt-1 whitespace-pre-wrap text-[12.5px] leading-5 text-ink-2">{node.sub}</div>}
+            {node.sub && <div className="saker-break mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{node.sub}</div>}
           </div>
           {/* 正文 / 复现: the summary above is not the record. The detail read
               carries the full doc; the graph record is the fallback. It renders
@@ -594,7 +584,7 @@ function NodeWorkspace({
             >
               <pre
                 className={cn(
-                  'saker-break overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2 p-2 font-mono text-[12.5px] leading-5 lg:p-3 lg:font-sans',
+                  'saker-mono saker-break overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2 p-2 text-[11px] leading-relaxed',
                   // Expanded is the default and stays readable: scroll inside the
                   // body rather than clipping it to a sliver. 收起 is the short view.
                   docCollapsed ? 'max-h-40' : 'max-h-[70vh]',
@@ -617,7 +607,7 @@ function NodeWorkspace({
                           <button
                             key={related.id}
                             type="button"
-                            className="flex w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-[12px] leading-5 text-ink hover:bg-surface-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                            className="flex w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-caption text-ink hover:bg-surface-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
                             onClick={() => onSelectRelation(related.id)}
                           >
                             <span className="saker-break min-w-0 flex-1">{related.label}</span>
@@ -743,7 +733,7 @@ function NodeWorkspace({
                     className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
                   >
                     <Eye className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-                    <span className="saker-break min-w-0 flex-1 text-[12px] font-medium text-ink" title={ev.uri}>
+                    <span className="saker-break min-w-0 flex-1 text-caption font-medium text-ink" title={ev.uri}>
                       {evidencePreviewFile(ev).name}
                     </span>
                   </button>
@@ -1108,11 +1098,8 @@ function NodeWorkspace({
           )}
 
           {/* actions: one soft main action per state, the rest outline/ghost.
-              Disabled buttons keep their label, so the state is readable. Every
-              button needs a direction or a fact that still stands, so a node
-              with neither (a project, a goal, a withdrawn fact) gets no block at
-              all: the 「操作」 title used to render over an empty row. */}
-          {!node.subagent && (intent || factStanding) && <div className="space-y-2 border-t border-hairline pt-3">
+              Disabled buttons keep their label, so the state is readable. */}
+          {!node.subagent && <div className="space-y-2 border-t border-hairline pt-3">
             <div className="text-[12px] font-semibold text-ink">操作</div>
             <div className="flex flex-wrap gap-2">
             {/* A done direction cannot be claimed for a fresh run; "续跑" below
@@ -1177,12 +1164,12 @@ function NodeWorkspace({
             {/* A review is an append-only record of an independent run; a human
                 may add a reject or a needs_evidence record for a reviewable kind
                 that still stands. Neither button changes the fact row. */}
-            {fact && factStanding && REVIEWABLE_FACT_KINDS.has(fact.kind) && (
+            {fact && REVIEWABLE_FACT_KINDS.has(fact.kind) && !fact.withdrawn && (
               <Button size="xs" variant="soft" disabled={busy} onClick={() => run(() => api.verifyFact(fact.id), '已排入核验')}>
                 <ShieldCheck className="h-3.5 w-3.5" /> 核验
               </Button>
             )}
-            {fact && factStanding && REVIEWABLE_FACT_KINDS.has(fact.kind) && (
+            {fact && REVIEWABLE_FACT_KINDS.has(fact.kind) && !fact.withdrawn && (
               <Button size="xs" variant="ghost" disabled={busy} onClick={() => setRejecting((v) => !v)}>
                 <ShieldX className="h-3.5 w-3.5" /> 判定不成立
               </Button>
@@ -1190,7 +1177,7 @@ function NodeWorkspace({
             {/* Withdrawal is for records that should not stand at all (a write
                 probe, a duplicated observation): the ledger keeps the row and
                 its history, but it leaves the work surfaces. */}
-            {fact && factStanding && (
+            {fact && !fact.withdrawn && (
               <Button size="xs" variant="ghost" disabled={busy} onClick={() => setWithdrawing((v) => !v)}>
                 <ShieldX className="h-3.5 w-3.5" /> 撤回记录
               </Button>

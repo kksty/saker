@@ -29,41 +29,6 @@ test('the header uses operator words', () => {
   assert.match(panel, /nodeTypeLabel\(node\.type, fact\?\.kind\)/)
 })
 
-// The inspector is one narrow column with a 12px body. Its title carried
-// `saker-reading-title` (the page-title scale: 18px from 64rem up, ordered after
-// the utilities, so it outranked the size the line declared) and its headings
-// and copy took the 14px reading scale: a long fact title opened the panel as a
-// three-line block over a 12px body. Only the sizes changed — the order and the
-// blocks are the panel's own (the summary in full under the title, the body
-// after it under its heading) — and no element takes the reading classes, whose
-// rules come last and win.
-test('the panel keeps its order and takes its own sizes, no page reading class', () => {
-  assert.match(panel, /<h2 className="saker-break text-\[14px\] font-semibold leading-5 text-ink">\{node\.label\}<\/h2>/)
-  assert.match(
-    panel,
-    /\{node\.label\}<\/h2>\s*\{node\.sub && <div className="saker-break mt-1 whitespace-pre-wrap text-\[12\.5px\] leading-5 text-ink-2">\{node\.sub\}<\/div>\}/,
-  )
-  assert.match(panel, /title="详情 \/ 复现"/)
-  assert.match(panel, /<h3 className="min-w-0 text-\[12px\] font-semibold text-ink">\{title\}<\/h3>/)
-  assert.doesNotMatch(panel, /className="[^"]*saker-reading-/)
-  assert.doesNotMatch(panel, /className="[^"]*text-caption/)
-  assert.doesNotMatch(claimRecord, /className="[^"]*saker-reading-/)
-})
-
-// One predicate decides both the 「操作」 block and its fact buttons: a
-// withdrawn fact has no action, so it gets no title either. A button carrying
-// its own withdrawn test could appear or vanish independently of the block,
-// which is how the title came to sit over an empty row. The rendered cases are
-// in graph-panel-actions.test.ts.
-test('the 操作 block and its fact buttons share one standing test', () => {
-  assert.match(panel, /const factStanding = Boolean\(fact && !fact\.withdrawn\)/)
-  assert.match(
-    panel,
-    /\{!node\.subagent && \(intent \|\| factStanding\) && <div className="space-y-2 border-t border-hairline pt-3">/,
-  )
-  assert.equal(panel.split('!fact.withdrawn').length - 1, 1)
-})
-
 test('the latest run line and the collapsible warnings are wired', () => {
   assert.match(panel, /<IntentExecutor\s+intentID=\{intent\.id\}\s+run=\{latestRun\}/)
   assert.match(panel, /<RunSummaryLine run=\{run\} onOpenRun=\{onOpenRun\} \/>/)
@@ -79,4 +44,19 @@ test('a handoff version conflict refreshes the record and keeps the input', () =
   assert.match(panel, /setHandoffVersion\(latest\)/)
   assert.match(panel, /说明已保留/)
   assert.match(panel, /setHandoffOpen\(true\)/)
+})
+
+// The inspector is one narrow column with a 12px body, and the claim record
+// renders only inside it. The `saker-reading-*` classes are the page scale (an
+// 18px title from 64rem up, 14px copy) and their rules come after the
+// utilities, so they outrank whatever size a line declares: the detail block
+// read at 14px while it asked for 11px. Both take the panel's own sizes.
+test('the panel and the claim record keep the panel scale, no page reading class', () => {
+  assert.doesNotMatch(panel, /saker-reading-/)
+  assert.doesNotMatch(claimRecord, /saker-reading-/)
+  assert.match(
+    panel,
+    /'saker-mono saker-break overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2 p-2 text-\[11px\] leading-relaxed'/,
+  )
+  assert.match(panel, /<h3 className="min-w-0 text-\[12px\] font-semibold text-ink">\{title\}<\/h3>/)
 })

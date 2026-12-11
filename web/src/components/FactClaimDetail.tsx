@@ -63,10 +63,6 @@ export function FactClaimDetail({
         </Badge>
       </div>
 
-      {/* No `saker-reading-copy` in this record: it renders only inside the
-          graph's node panel, a 360px column with a 12px body, and the page's
-          14px reading size made its explanation larger than every row around
-          it. The classes below take the panel's size. */}
       {needsAttention ? (
         <Callout tone="warning">{summary.detail}</Callout>
       ) : summary.detail ? (
