@@ -726,6 +726,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/playbooks", s.listPlaybooks)
 	mux.HandleFunc("GET /api/playbooks/{id}", s.getPlaybook)
 	mux.HandleFunc("GET /api/playbooks/{id}/history", s.playbookHistory)
+	// Curation is shared by the operator, the commander and executors; deleting
+	// an entry and nominating world knowledge stay operator-only.
+	mux.HandleFunc("PATCH /api/playbooks/{id}", s.editPlaybook)
 	mux.HandleFunc("POST /api/playbooks/{id}/archive", s.archivePlaybook)
 	mux.HandleFunc("DELETE /api/playbooks/{id}", s.deletePlaybook)
 	mux.HandleFunc("POST /api/playbooks/{id}/kb-candidate", s.nominatePlaybookKB)
@@ -3137,13 +3140,54 @@ func (s *Server) listPlaybooks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// retirePlaybook is operator/commander curation: the text stays, recall stops
-// using it. A wrong tactic is a lesson, so it is retired rather than deleted.
+// retirePlaybook is explicit curation by the operator, the commander or an
+// executor: the text stays, recall stops using it. A wrong tactic is a lesson,
+// so it is retired rather than deleted. A harness session must name the version
+// it read and say why; the operator's console retires with an empty body.
 func (s *Server) retirePlaybook(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Store.RetirePlaybook(r.PathValue("id"), time.Time{}, senderOf(r), "")
-	if err != nil {
-		writeErr(w, 404, err.Error())
+	var req struct {
+		UpdatedAt *time.Time `json:"updated_at"`
+		Reason    string     `json:"reason"`
+	}
+	// The console's retire sends no body at all; an empty request is not an
+	// error here, only malformed JSON is.
+	var body io.ReadCloser = http.NoBody
+	if r.Body != nil {
+		body = r.Body
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, body, 64<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "退役请求不是有效 JSON")
 		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if harnessSession(r) {
+		if req.UpdatedAt == nil {
+			writeErr(w, http.StatusBadRequest, "缺少 updated_at：请先 GET 打法，带上读到的 updated_at")
+			return
+		}
+		if reason == "" {
+			writeErr(w, http.StatusBadRequest, "退役必须写理由：说明这条打法为什么不再适用")
+			return
+		}
+	}
+	expected := time.Time{}
+	if req.UpdatedAt != nil {
+		expected = *req.UpdatedAt
+	}
+	c := s.caller(r)
+	p, err := s.Store.RetirePlaybook(r.PathValue("id"), expected, senderOf(r), reason)
+	if err != nil {
+		writePlaybookCurationError(w, r.PathValue("id"), err)
+		return
+	}
+	text := "退役"
+	if reason != "" {
+		text = "退役：" + reason
+	}
+	if c.agent {
+		s.recordActionFor(c.runID, "playbook_retire", p.ID, text)
+	} else {
+		s.recordAction("playbook_retire", p.ID, text)
 	}
 	writeJSON(w, 200, p)
 }

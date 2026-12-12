@@ -25,6 +25,13 @@ func TestSessionWriteAllowlistIsDefaultDeny(t *testing.T) {
 		{"PUT", "/p/p1/api/operator-requests/or_1", true},
 		{"PUT", "/p/p1/api/state", true},
 		{"POST", "/p/p1/api/project/standby", true},
+		// Playbook curation is shared by the operator, the commander and the
+		// executors: text, archival and retirement are named, while deletion and
+		// world-knowledge nomination stay operator-only.
+		{"PATCH", "/p/p1/api/playbooks/pb_1", true},
+		{"POST", "/p/p1/api/playbooks/pb_1/archive", true},
+		{"POST", "/p/p1/api/playbooks/pb_1/retire", true},
+		{"POST", "/p/p1/api/playbooks/nominate", true},
 		// The commander's own time box: set, replaced and cleared by the round.
 		{"PUT", "/p/p1/api/commander/deadline", true},
 		{"DELETE", "/p/p1/api/commander/deadline", true},
@@ -45,6 +52,7 @@ func TestSessionWriteAllowlistIsDefaultDeny(t *testing.T) {
 		{"POST", "/p/p1/api/instructions", false},
 		{"PUT", "/p/p1/api/instructions/instruction_1", false},
 		{"DELETE", "/p/p1/api/playbooks/pb_1", false},
+		{"POST", "/p/p1/api/playbooks/pb_1/kb-candidate", false},
 		{"POST", "/p/p1/api/reports", false},
 		{"POST", "/p/p1/api/vulns/label", false},
 		{"POST", "/api/vulns/label", false},

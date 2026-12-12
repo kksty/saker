@@ -429,8 +429,10 @@ func hubAccessToken(consoleToken, dataDir string) string {
 // path segment). It is an allowlist on purpose: a write handler added later stays
 // 404 for sessions until someone lists it here, instead of becoming reachable
 // because it was missing from an older denial list. Executor writes are absent by
-// design — they go through /agent/, where each handler scopes them to the
-// caller's own intent. The API handlers still re-check provenance where the
+// design — they go through /agent/, where the handlers either scope them to the
+// caller's own intent or, for project knowledge (registering intents,
+// nominating world knowledge, curating playbooks), deliberately act on the whole
+// project. The API handlers still re-check provenance where the
 // route permits a commander to act for the operator (goals), so this is a
 // visibility boundary, not the only check.
 var sessionWriteRoutes = map[string]bool{
@@ -457,11 +459,17 @@ var sessionWriteRoutes = map[string]bool{
 	"POST /api/goals/*/complete":   true,
 	"POST /api/goals/*/reopen":     true,
 	"POST /api/playbooks/nominate": true,
-	"POST /api/messages":           true, // say / send to the operator or a peer
-	"PUT /api/state":               true, // the commander's note
-	"POST /api/project/standby":    true, // the commander's own stop request
-	"POST /api/operator-requests":  true, // register a request; it is not a grant
-	"PUT /api/operator-requests/*": true,
+	// Playbook curation: the operator, the commander and executors may rewrite,
+	// archive, restore and retire an entry of the project. Deleting an entry and
+	// nominating world knowledge stay operator-only, so they are not named here.
+	"PATCH /api/playbooks/*":        true,
+	"POST /api/playbooks/*/archive": true,
+	"POST /api/playbooks/*/retire":  true,
+	"POST /api/messages":            true, // say / send to the operator or a peer
+	"PUT /api/state":                true, // the commander's note
+	"POST /api/project/standby":     true, // the commander's own stop request
+	"POST /api/operator-requests":   true, // register a request; it is not a grant
+	"PUT /api/operator-requests/*":  true,
 	// A nomination only writes a candidate; publishing and deleting world
 	// knowledge stay with the operator. Executors nominate on the participant
 	// face.
@@ -473,6 +481,13 @@ var sessionWriteRoutes = map[string]bool{
 }
 
 func sessionWriteAllowed(method, path string) bool {
+	// A route the table names literally wins before id normalization: the
+	// collection verb /api/playbooks/nominate has no id to hide, and listing it
+	// by name keeps "a write handler added later stays 404" true for the whole
+	// collection.
+	if i := strings.Index(path, "/api/"); i >= 0 && sessionWriteRoutes[method+" "+path[i:]] {
+		return true
+	}
 	return sessionWriteRoutes[method+" "+normalizeSessionPath(path)]
 }
 
@@ -523,6 +538,13 @@ func normalizeSessionPath(path string) string {
 		if len(segs) == 4 {
 			segs[2] = "*"
 		}
+	case "playbooks":
+		// A 3-segment path is the entry itself (PATCH text); a 4-segment path is
+		// one of its curations. The collection verb (nominate) is matched by its
+		// literal entry in sessionWriteAllowed before this runs.
+		if len(segs) == 3 || len(segs) == 4 {
+			segs[2] = "*"
+		}
 	case "messages":
 		if len(segs) == 4 && segs[3] == "retract" {
 			segs[2] = "*"
@@ -571,8 +593,9 @@ func agentRouteHidden(path string) bool {
 		return false
 	}
 	rest := path[i+len("/api/"):]
-	// Manual world-knowledge nomination and experience archiving are operator curation.
-	if parts := strings.Split(rest, "/"); len(parts) == 3 && parts[0] == "playbooks" && (parts[2] == "kb-candidate" || parts[2] == "archive") {
+	// Manual world-knowledge nomination is operator curation. Archival is not:
+	// an operator, the commander and an executor all archive and restore.
+	if parts := strings.Split(rest, "/"); len(parts) == 3 && parts[0] == "playbooks" && parts[2] == "kb-candidate" {
 		return true
 	}
 	if strings.HasSuffix(rest, "/operator/complete") {
@@ -759,9 +782,11 @@ func (a *consoleAuth) wrap(next http.Handler) http.Handler {
 					}
 				} else if !scope.commander || !sessionWriteAllowed(r.Method, r.URL.Path) {
 					// Executors never write on this base: their writes go through
-					// /agent/, where the handler scopes them to the caller's intent.
-					// Operator-only surfaces stay absent rather than forbidden (403
-					// would confirm they exist, D102/D109).
+					// /agent/, the same handlers reached with the participant
+					// identity, including the ones that act on the whole project
+					// (playbook curation). Operator-only surfaces stay absent
+					// rather than forbidden (403 would confirm they exist,
+					// D102/D109).
 					http.NotFound(w, r)
 					return
 				}
