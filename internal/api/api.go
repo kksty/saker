@@ -2267,8 +2267,8 @@ var writeBriefArchivePath = func(s *Server, runID, rel, digest string, size int)
 
 // availableSkillList is the resolvable selection, rendered into the run
 // failure. The commander skill is omitted: the control plane resolves it for
-// the commander session, and its frontmatter marks it internal, so it is not a
-// choice an executor can make.
+// the commander session and its frontmatter marks it internal, so it does not
+// appear in the list offered to intents.
 func (s *Server) availableSkillList() string {
 	var available []string
 	for _, installed := range skills.Installed(s.SkillsDir) {

@@ -5,10 +5,11 @@ package api
 // Before this change sayFrom and postPeerMessage folded (intent, sender) or
 // (project, sender, recipient) into the event id even when the caller sent no
 // key. Every later unkeyed message therefore had the same application id: a
-// different body was refused as 409 message_idempotency_conflict ("同一个幂等
-// 键对应不同的内容") and an identical body was dropped as a replay. The failure
-// needs a projection that still holds the first write — the fixture's lookup is
-// what makes this package exercise the replay path at all.
+// different body came back as a conflict — 409 message_idempotency_conflict on
+// the peer path, an unmapped 500 on the say path — while an identical body was
+// dropped as a replay. The failure needs a projection that still holds the first
+// write — the fixture's lookup is what makes this package exercise the replay
+// path at all.
 
 import (
 	"net/http"

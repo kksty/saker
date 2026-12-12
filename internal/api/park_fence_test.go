@@ -29,7 +29,7 @@ func TestParkRefusesOperatorStoppedDirectionFromASession(t *testing.T) {
 
 	// A commander session on the project mux: the agent surface is what
 	// harnessSession reads, the actor header is the same claim the hub stamps.
-	sessionPark := func(path, body string) int {
+	sessionPost := func(path, body string) int {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Saker-Actor", collab.CommanderID)
@@ -41,14 +41,14 @@ func TestParkRefusesOperatorStoppedDirectionFromASession(t *testing.T) {
 		}
 		return rec.Code
 	}
-	sessionPark("/api/intents/"+in.ID+"/park", `{"reason":"指挥官接管"}`)
+	sessionPost("/api/intents/"+in.ID+"/park", `{"reason":"指挥官接管"}`)
 	got, _ := p.Store.GetIntent(in.ID)
 	if got.Status != model.StatusPending || got.StoppedBy != model.StopActorOperator || got.StoppedReason != "操作员叫停" {
 		t.Fatalf("refused session park changed the direction: status=%s stopped_by=%q reason=%q",
 			got.Status, got.StoppedBy, got.StoppedReason)
 	}
 	// The fence is still there afterwards: a retry cannot pass the mark either.
-	sessionPark("/api/intents/"+in.ID+"/retry", `{"note":"再试"}`)
+	sessionPost("/api/intents/"+in.ID+"/retry", `{"note":"再试"}`)
 
 	// Boundary: the operator's own request is not fenced. It parks the
 	// direction and signs the stop as the operator.

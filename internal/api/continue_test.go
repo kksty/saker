@@ -599,7 +599,7 @@ func TestConcurrentContinuesStartOneRunAndLeaveItRunning(t *testing.T) {
 
 // A refused continue must leave a done direction done.
 //
-// continueIntentRunAs writes pending before it starts the turn (the claim
+// continueIntentRun writes pending before it starts the turn (the claim
 // refuses done), and the failure path used to test in.Status again: by then it
 // was pending, so the rollback never ran. A continue refused by the run cap
 // therefore left the direction as bare queued work the scheduler would dispatch
