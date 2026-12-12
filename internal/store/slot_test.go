@@ -74,3 +74,42 @@ func TestStartClearsSlotWaiters(t *testing.T) {
 		t.Fatalf("start kept the slot request: %+v", got.SlotWaiters)
 	}
 }
+
+// A notice answers the requests it was built from, not a newer refusal that
+// landed while it was being written. AddSlotWaiter replaces a participant's row
+// (new time), so clearing "everything on the direction" dropped that new
+// request: a free slot, a fresh request and nothing left to notify it.
+func TestClearSlotWaitersSeenKeepsANewerRefusal(t *testing.T) {
+	s := open(t)
+	in, err := s.CreateIntent(model.Intent{Title: "清除时又挡了一次"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Now()
+	if err := s.AddSlotWaiter(in.ID, model.SlotWaiter{ParticipantID: "pt_a", RunID: "r_a", At: first}); err != nil {
+		t.Fatal(err)
+	}
+	seen, _ := s.GetIntent(in.ID)
+	if len(seen.SlotWaiters) != 1 {
+		t.Fatalf("snapshot = %+v", seen.SlotWaiters)
+	}
+	second := first.Add(time.Second)
+	if err := s.AddSlotWaiter(in.ID, model.SlotWaiter{ParticipantID: "pt_a", RunID: "r_a2", At: second}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearSlotWaitersSeen(in.ID, seen.SlotWaiters); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetIntent(in.ID)
+	if len(got.SlotWaiters) != 1 || !got.SlotWaiters[0].At.Equal(second) || got.SlotWaiters[0].RunID != "r_a2" {
+		t.Fatalf("the newer refusal was cleared: %+v", got.SlotWaiters)
+	}
+	// The same request, seen and cleared, goes away.
+	if err := s.ClearSlotWaitersSeen(in.ID, got.SlotWaiters); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetIntent(in.ID)
+	if len(got.SlotWaiters) != 0 {
+		t.Fatalf("clearing the seen request kept it: %+v", got.SlotWaiters)
+	}
+}

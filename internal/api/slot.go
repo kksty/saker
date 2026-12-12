@@ -59,8 +59,18 @@ func (s *Server) slotOpen() (free, limit int, scope string, ok bool) {
 	}
 }
 
+// slotRefusalGap is empty in production. The reproduction test for the window
+// between a capacity refusal and its recorded request moves the holder through
+// finish here, so the ordering that loses the request is deterministic.
+var slotRefusalGap = func() {}
+
 // recordSlotRequest stores a participant's blocked start. The commander is
 // skipped: its queue demand is queued_work_idle, not a personal notice.
+//
+// The refusal and this write are not atomic: the holder that made the start
+// read "full" can finish in between, and its notify runs before this row
+// exists, so it finds nothing to answer. Ask again once the row is here; a cap
+// that is still full makes notifySlotWaiters a no-op.
 func (s *Server) recordSlotRequest(r *http.Request, intentID string) {
 	ident, ok := identityOf(r)
 	if !ok || ident.ParticipantID == "" || ident.ParticipantID == collab.CommanderID {
@@ -70,7 +80,9 @@ func (s *Server) recordSlotRequest(r *http.Request, intentID string) {
 		ParticipantID: ident.ParticipantID, RunID: ident.RunID, At: time.Now(),
 	}); err != nil {
 		log.Printf("意图 %s：记录并发空位请求失败：%v", intentID, err)
+		return
 	}
+	s.notifySlotWaiters()
 }
 
 // NotifySlotWaiters is the exported half used by the hub after a runtime or
@@ -87,7 +99,11 @@ func (s *Server) notifySlotWaiters() {
 		intents     []model.Intent
 	}
 	groups := map[string]*group{}
-	var included []string
+	type includedIntent struct {
+		id      string
+		waiters []model.SlotWaiter
+	}
+	var included []includedIntent
 	for _, in := range s.Store.ListIntents() {
 		if len(in.SlotWaiters) == 0 {
 			continue
@@ -120,7 +136,7 @@ func (s *Server) notifySlotWaiters() {
 				g.intents = append(g.intents, in)
 			}
 		}
-		included = append(included, in.ID)
+		included = append(included, includedIntent{id: in.ID, waiters: in.SlotWaiters})
 	}
 	if len(groups) == 0 {
 		return
@@ -147,9 +163,18 @@ func (s *Server) notifySlotWaiters() {
 		}
 		text := fmt.Sprintf("并发空位：%s现在空闲 %d（上限 %d）。你想起跑的意图 %s 仍是待派发。",
 			where, free, limit, strings.Join(names, "、"))
+		// The event id names this refusal round, not just this shape of notice.
+		// Without the newest refusal time, a second blockage with the same
+		// participant, intents and counts reused the first id: with the same
+		// title it was folded as a replay and the request was cleared without
+		// ever being delivered; with a changed title it was a 409 conflict and
+		// the request stayed, never notified. A retry of the same batch keeps
+		// the id, so one failed write still sends one notice.
+		stamp := slotNoticeStamp(g.intents, g.participant)
 		_, err := s.sendOutgoing(context.Background(), outgoingMessage{
 			To: g.participant, From: model.NoticeSenderID, Kind: model.NoticeKindSlot, Text: text,
-			EventID: "slot:" + g.participant + ":" + strings.Join(ids, ",") + fmt.Sprintf(":%d:%d", free, limit),
+			EventID: "slot:" + g.participant + ":" + strings.Join(ids, ",") +
+				fmt.Sprintf(":%d:%d", free, limit) + ":" + stamp,
 		})
 		if err != nil {
 			allSent = false
@@ -161,11 +186,31 @@ func (s *Server) notifySlotWaiters() {
 		// makes the already-delivered notices fold instead of duplicating.
 		return
 	}
-	for _, id := range included {
-		if err := s.Store.ClearSlotWaiters(id); err != nil {
-			log.Printf("意图 %s：清理并发空位请求失败：%v", id, err)
+	for _, inc := range included {
+		if err := s.Store.ClearSlotWaitersSeen(inc.id, inc.waiters); err != nil {
+			log.Printf("意图 %s：清理并发空位请求失败：%v", inc.id, err)
 		}
 	}
+}
+
+// slotNoticeStamp is the newest refusal this notice answers, as one stable
+// string. Only the recipient's own requests count: another participant being
+// refused again on the same direction is not a new ask for this one, and a
+// retry of this batch must reuse its id. RFC3339Nano keeps the value identical
+// across a reload and across the JSON the ledger stores.
+func slotNoticeStamp(intents []model.Intent, participant string) string {
+	var latest time.Time
+	for _, in := range intents {
+		for _, w := range in.SlotWaiters {
+			if w.ParticipantID == participant && w.At.After(latest) {
+				latest = w.At
+			}
+		}
+	}
+	if latest.IsZero() {
+		return "0"
+	}
+	return latest.UTC().Format(time.RFC3339Nano)
 }
 
 // isCapacityError names the refusal kind without matching Chinese text.

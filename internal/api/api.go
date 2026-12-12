@@ -1192,6 +1192,11 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 		// direction; a slot opening notifies it once. The commander's queue
 		// demand is queued_work_idle, so it is not recorded here.
 		if isCapacityError(err) {
+			// The capacity read and the recorded request are not atomic: the
+			// holder can finish in the gap, and its notify then finds no row.
+			// This seam lets the reproduction test move finish into the gap;
+			// production leaves it empty.
+			slotRefusalGap()
 			s.recordSlotRequest(r, id)
 		}
 		writeErr(w, 409, err.Error())
@@ -3093,6 +3098,11 @@ func (s *Server) recoverLocked() (int, error) {
 		}
 	}
 	if err == nil {
+		// Requests recorded before the restart are still on their intent rows,
+		// and no run ends after a restart: without this call an idle project
+		// with a free slot would never answer them (a run end or a cap change
+		// is the only other trigger). No room means no notice.
+		s.notifySlotWaiters()
 		// Incomplete subagent projections resume from the journal and their last
 		// committed cursor. They are best effort: a host that is not up yet is
 		// retried by the consumer, and a permanent failure stays a recorded gap.

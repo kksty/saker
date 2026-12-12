@@ -53,6 +53,13 @@ func (r *postRecorder) all() []PostMessageRequest {
 	return append([]PostMessageRequest(nil), r.posts...)
 }
 
+// fail makes the next writes return err. A test clears it with fail(nil).
+func (r *postRecorder) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.err = err
+}
+
 func (r *postRecorder) last() PostMessageRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()

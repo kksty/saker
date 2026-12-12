@@ -366,6 +366,11 @@ func detachIntent(in model.Intent) model.Intent {
 	in.Skills = append([]string(nil), in.Skills...)
 	in.Interjections = append([]model.Interjection(nil), in.Interjections...)
 	in.Notes = append([]model.IntentNote(nil), in.Notes...)
+	// A caller that keeps the returned intent (the slot notice keeps the
+	// requests it answered) must see them as they were. Without this copy the
+	// slice aliased the ledger row and a later refusal rewrote the snapshot in
+	// place.
+	in.SlotWaiters = append([]model.SlotWaiter(nil), in.SlotWaiters...)
 	in.Wait = detachWait(in.Wait)
 	if in.Handoff != nil {
 		h := *in.Handoff
