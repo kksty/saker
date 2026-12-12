@@ -1124,14 +1124,16 @@ func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
 
 // singleLine collapses a field that has to stay on one line. A newline in a
 // title would otherwise start a new line of the brief, where a leading '#'
-// becomes a section the reader cannot tell from the platform's own. Interior
-// spacing is kept so the title still reads as written, and the label at the
-// call site keeps a leading '#' from starting the line at all.
+// becomes a section the reader cannot tell from the platform's own. U+2028 and
+// U+2029 are line/paragraph separators but not control characters, so they are
+// folded too: a title carrying one would otherwise start a line the same way.
+// Interior spacing is kept so the title still reads as written, and the label
+// at the call site keeps a leading '#' from starting the line at all.
 func singleLine(s string) string {
 	var b strings.Builder
 	pendingSpace := false
 	for _, r := range s {
-		if r == '\u00a0' || unicode.IsControl(r) {
+		if r == '\u00a0' || unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
 			pendingSpace = true
 			continue
 		}
