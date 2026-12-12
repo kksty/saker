@@ -195,6 +195,15 @@ type FrontierItem struct {
 	// are what the evidence ladder keys on — not the attempt count.
 	LastStop string `json:"last_stop,omitempty"`
 	Declared int    `json:"last_declared,omitempty"`
+	// EvalPass / EvalReason / EvalRounds are the latest run's evaluator verdict.
+	// LastStop only says how the harness turn ended (completed / canceled /
+	// error); an evaluator that judged the work unfinished is a different
+	// statement, and hiding it left directions that still had a way forward
+	// reading as completed. A run without a verdict keeps all three absent:
+	// EvalPass is a pointer so "no judgement" never reads as "not passed".
+	EvalPass   *bool  `json:"eval_pass,omitempty"`
+	EvalReason string `json:"eval_reason,omitempty"`
+	EvalRounds int    `json:"eval_rounds,omitempty"`
 }
 
 // PortGroup is one port and the hosts that have a service fact on it. The
@@ -564,6 +573,9 @@ func ForPrompt(v View) View {
 	out.Stopped = promptItems(v.Stopped)
 	out.Waiting = promptItems(v.Waiting)
 	out.Running = promptItems(v.Running)
+	// The interface view keeps the evaluator's full reason; the round prompt
+	// carries the gist, and the run/intent APIs hold the rest.
+	out.Frontier = promptFrontier(v.Frontier)
 	// Blind spots are label rows (host/selector/condition plus the fact id),
 	// so there is no prose to clip. Keep the bounded list and the counts; the
 	// full enumeration is a read, not part of the round prompt.
@@ -644,6 +656,20 @@ func resultTags(tags []string) []string {
 		if strings.HasPrefix(tag, model.ResultPrefix) {
 			out = append(out, tag)
 		}
+	}
+	return out
+}
+
+// promptFrontier copies the frontier and clips the evaluator's reason. The
+// verdict itself (pass/rounds) is short and stays exact.
+func promptFrontier(items []FrontierItem) []FrontierItem {
+	if len(items) == 0 {
+		return items
+	}
+	out := make([]FrontierItem, len(items))
+	for i, it := range items {
+		it.EvalReason = promptClip(it.EvalReason, PromptSummaryRunes)
+		out[i] = it
 	}
 	return out
 }
@@ -870,6 +896,12 @@ func BuildFromDB(db store.DB, limit int) View {
 		if r, ok := runsByID[in.RunID]; ok {
 			fi.LastStop = r.StopReason
 			fi.Declared = r.DeclaredFacts
+			if r.EvalPass != nil {
+				pass := *r.EvalPass
+				fi.EvalPass = &pass
+				fi.EvalReason = r.EvalReason
+				fi.EvalRounds = r.EvalRounds
+			}
 		}
 		v.Frontier = append(v.Frontier, fi)
 	}
