@@ -215,7 +215,7 @@ func (s *Server) deliverInstructionNotices(ctx context.Context, in model.Instruc
 		s.Decider.Wake("operator")
 	}
 	notice := "永久消息 " + in.ID + " 已更新至 v" + strconv.FormatUint(in.Version, 10) + "（" + in.State + "）。按 GET /api/instructions/" + in.ID + " 核对当前版本。消息用于沟通和记录待办。"
-	for _, to := range store.InstructionNoticeTargets() {
+	for _, to := range s.Store.InstructionNoticeTargets(in) {
 		if _, err := s.sendOutgoing(ctx, outgoingMessage{
 			To: to, From: in.CreatedBy, Kind: "instruction", Text: notice,
 			EventID: "instruction:" + in.ID + ":v" + strconv.FormatUint(in.Version, 10) + ":" + to,

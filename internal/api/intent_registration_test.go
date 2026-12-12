@@ -130,11 +130,12 @@ func TestExecutorRegistersAPendingIntentOnTheParticipantSurface(t *testing.T) {
 	}
 }
 
-// A parked or finished row is not dispatchable from the participant face: the
-// stop decision (commander park, operator stop, settlement) is the commander's
-// or operator's to reverse through reopen/retry. Inside the pending bound the
-// claim is the shared one.
-func TestParticipantDispatchRefusesNonPendingDirections(t *testing.T) {
+// A parked row is dispatchable from the participant face too: a park is a
+// decision the executors can revisit when the premise changes, and the claim is
+// the shared one (it clears the park and stop fields). A terminal row stays
+// refused by store admission — there is nothing to run — and that refusal is the
+// same 409 the project face gets.
+func TestParticipantDispatchStartsParkedAndRefusesDone(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)
 	source, err := p.Store.CreateIntent(model.Intent{Title: "来源意图"})
@@ -154,20 +155,30 @@ func TestParticipantDispatchRefusesNonPendingDirections(t *testing.T) {
 	}
 	if _, err := p.Store.UpdateIntent(parked.ID, func(i *model.Intent) {
 		i.Status = model.StatusParked
-		i.ParkReason = "指挥官决定先不做"
+		i.ParkReason = "前提没成立，先不做"
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	rec := participantCall(t, s, id, http.MethodPost, "/api/intents/"+parked.ID+"/run", nil)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("dispatch parked = %d %s, want the shared claim to start it", rec.Code, rec.Body.String())
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		got, ok := p.Store.GetIntent(parked.ID)
+		return ok && got.Status != model.StatusParked
+	})
+
+	done, err := p.Store.CreateIntent(model.Intent{Title: "已经完成的意图"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateIntent(done.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
+		t.Fatal(err)
+	}
+	rec = participantCall(t, s, id, http.MethodPost, "/api/intents/"+done.ID+"/run", nil)
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("dispatch parked = %d %s, want 409", rec.Code, rec.Body.String())
-	}
-	if got, ok := p.Store.GetIntent(parked.ID); !ok || got.Status != model.StatusParked {
-		t.Fatalf("parked intent changed: %+v", got)
-	}
-	if runs := p.Store.Runs(); len(runs) != 0 {
-		t.Fatalf("a parked direction was dispatched: %+v", runs)
+		t.Fatalf("dispatch done = %d %s, want the admission 409", rec.Code, rec.Body.String())
 	}
 }
 

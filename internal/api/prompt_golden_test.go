@@ -200,7 +200,7 @@ var dispatchMarkers = []struct{ ID, Marker string }{
 
 // commanderMarkers are the versioned anchors of one commander round prompt.
 var commanderMarkers = []struct{ ID, Marker string }{
-	{"identity", "你是Saker项目的指挥官："},
+	{"identity", "你是Saker项目的指挥官，职责是全局判断，不是指挥。"},
 	{"priority", strings.TrimSpace(contract.OperatorPriority)},
 	{"constraints", "## 约束"},
 	{"start", "## 起点"},

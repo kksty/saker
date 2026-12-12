@@ -1,0 +1,175 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/lifecycle"
+	"github.com/kksty/saker/internal/model"
+)
+
+// Slot requests are the participant side of the concurrency cap. An executor
+// that could not start a direction is told when a slot opens instead of polling:
+// the request is stored on the intent row (so a restart keeps it), and the
+// control plane writes one IOA notice per requester when the project and the
+// instance both have room. It never starts the direction for the requester.
+
+// slotExhausted reports whether either live cap is currently full.
+func (s *Server) slotExhausted() bool {
+	if limit := s.maxRunsLimit(); limit > 0 && s.runningIntentCount() >= limit {
+		return true
+	}
+	if limit := s.maxWorkersLimit(); limit > 0 && s.GlobalRunning != nil && s.GlobalRunning() >= limit {
+		return true
+	}
+	return false
+}
+
+// slotOpen reports the free slot count when a notification is worth sending.
+// scope is "project" or "instance" and names which reading is printed; no cap at
+// all means no request could have been refused, so nothing is sent.
+func (s *Server) slotOpen() (free, limit int, scope string, ok bool) {
+	running := s.runningIntentCount()
+	projectLimit := s.maxRunsLimit()
+	workerLimit := s.maxWorkersLimit()
+	global := 0
+	if s.GlobalRunning != nil {
+		global = s.GlobalRunning()
+	}
+	if projectLimit > 0 && running >= projectLimit {
+		return 0, 0, "", false
+	}
+	if workerLimit > 0 && global >= workerLimit {
+		return 0, 0, "", false
+	}
+	switch {
+	case projectLimit > 0:
+		return projectLimit - running, projectLimit, "project", true
+	case workerLimit > 0:
+		return workerLimit - global, workerLimit, "instance", true
+	default:
+		return 0, 0, "", false
+	}
+}
+
+// recordSlotRequest stores a participant's blocked start. The commander is
+// skipped: its queue demand is queued_work_idle, not a personal notice.
+func (s *Server) recordSlotRequest(r *http.Request, intentID string) {
+	ident, ok := identityOf(r)
+	if !ok || ident.ParticipantID == "" || ident.ParticipantID == collab.CommanderID {
+		return
+	}
+	if err := s.Store.AddSlotWaiter(intentID, model.SlotWaiter{
+		ParticipantID: ident.ParticipantID, RunID: ident.RunID, At: time.Now(),
+	}); err != nil {
+		log.Printf("意图 %s：记录并发空位请求失败：%v", intentID, err)
+	}
+}
+
+// NotifySlotWaiters is the exported half used by the hub after a runtime or
+// project concurrency limit is raised.
+func (s *Server) NotifySlotWaiters() { s.notifySlotWaiters() }
+
+func (s *Server) notifySlotWaiters() {
+	free, limit, scope, ok := s.slotOpen()
+	if !ok || s.PostMessage == nil {
+		return
+	}
+	type group struct {
+		participant string
+		intents     []model.Intent
+	}
+	groups := map[string]*group{}
+	var included []string
+	for _, in := range s.Store.ListIntents() {
+		if len(in.SlotWaiters) == 0 {
+			continue
+		}
+		if in.Status != model.StatusPending || in.StoppedBy != "" || in.Wait != nil {
+			// Someone started, parked, stopped or settled it after the refusal:
+			// the request is answered by that transition, not by a notice.
+			if err := s.Store.ClearSlotWaiters(in.ID); err != nil {
+				log.Printf("意图 %s：清理并发空位请求失败：%v", in.ID, err)
+			}
+			continue
+		}
+		for _, w := range in.SlotWaiters {
+			if w.ParticipantID == "" || w.ParticipantID == collab.CommanderID {
+				continue
+			}
+			g := groups[w.ParticipantID]
+			if g == nil {
+				g = &group{participant: w.ParticipantID}
+				groups[w.ParticipantID] = g
+			}
+			duplicate := false
+			for _, seen := range g.intents {
+				if seen.ID == in.ID {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				g.intents = append(g.intents, in)
+			}
+		}
+		included = append(included, in.ID)
+	}
+	if len(groups) == 0 {
+		return
+	}
+	order := make([]string, 0, len(groups))
+	for key := range groups {
+		order = append(order, key)
+	}
+	sort.Strings(order)
+
+	where := "项目"
+	if scope == "instance" {
+		where = "实例"
+	}
+	allSent := true
+	for _, key := range order {
+		g := groups[key]
+		sort.Slice(g.intents, func(i, j int) bool { return g.intents[i].ID < g.intents[j].ID })
+		names := make([]string, 0, len(g.intents))
+		ids := make([]string, 0, len(g.intents))
+		for _, in := range g.intents {
+			names = append(names, fmt.Sprintf("%s《%s》", collab.ParticipantID(in.ID), in.Title))
+			ids = append(ids, in.ID)
+		}
+		text := fmt.Sprintf("并发空位：%s现在空闲 %d（上限 %d）。你想起跑的意图 %s 仍是待派发。",
+			where, free, limit, strings.Join(names, "、"))
+		_, err := s.sendOutgoing(context.Background(), outgoingMessage{
+			To: g.participant, From: model.NoticeSenderID, Kind: model.NoticeKindSlot, Text: text,
+			EventID: "slot:" + g.participant + ":" + strings.Join(ids, ",") + fmt.Sprintf(":%d:%d", free, limit),
+		})
+		if err != nil {
+			allSent = false
+			log.Printf("并发空位通知 %s 写入 IOA 失败：%v", g.participant, err)
+		}
+	}
+	if !allSent {
+		// Keep the rows: a later slot event retries, and the stable event id
+		// makes the already-delivered notices fold instead of duplicating.
+		return
+	}
+	for _, id := range included {
+		if err := s.Store.ClearSlotWaiters(id); err != nil {
+			log.Printf("意图 %s：清理并发空位请求失败：%v", id, err)
+		}
+	}
+}
+
+// isCapacityError names the refusal kind without matching Chinese text.
+func isCapacityError(err error) bool {
+	var ce *lifecycle.CapacityError
+	return errors.As(err, &ce)
+}

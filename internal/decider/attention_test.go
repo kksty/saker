@@ -105,11 +105,11 @@ func TestRestartedRunnerFindsPendingGlobalEventAfterAPIError(t *testing.T) {
 	}
 }
 
-// R12: a direction whose last run failed (pending, no stop actor, the failure
-// recorded) waits for a decision, so it triggers attention. A direction someone
+// A pending direction with nobody running is queued work: no executor is left
+// to start it, so the commander is the one who decides. A direction someone
 // stopped carries the actor on the row — a decision already made — and must not
 // spend a round.
-func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
+func TestNeedsAttentionForQueuedWorkNotForStopped(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
 
@@ -123,7 +123,7 @@ func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !r.needsAttention() {
-		t.Fatal("a last-round failure must wake the commander: only a decision continues it")
+		t.Fatal("queued work with nothing running must wake the commander")
 	}
 
 	if _, err := st.UpdateIntent(failed.ID, func(i *model.Intent) {
@@ -135,7 +135,6 @@ func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
 		t.Fatal("a watchdog-stopped direction is a decision already made; it must not wake the commander")
 	}
 
-	// Queued work still wakes the loop: dispatching it is this loop's job.
 	if _, err := st.CreateIntent(model.Intent{Title: "排队中的方向"}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,12 +143,49 @@ func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
 	}
 }
 
-// M1: a failed pending direction is the only thing in the ledger — no goal, no
-// other work. The "fact" wake must reach the model: the attention reason the
-// store raises for the unowned failure is the round's input, and the round must
-// not be refused at the reasons gate. Before the fix the round returned nil
-// without a single model call and the activity card claimed local progress.
-func TestRunReachesTheModelForAFailedPendingDirection(t *testing.T) {
+// After a run ends there is no global reason for a round: the direction's own
+// transitions are local. The decider must return without spending a model call,
+// instead of buying a round on every run completion.
+func TestRunWithoutGlobalReasonsAfterARunEndsDoesNotCallTheModel(t *testing.T) {
+	st := newStore(t)
+	in, err := st.CreateIntent(model.Intent{Title: "刚跑完的方向"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := st.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {
+		r.Status = model.RunDone
+		ended := time.Now()
+		r.EndedAt = &ended
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SettleIntentForRun(in.ID, run.ID, model.RunDone); err != nil {
+		t.Fatal(err)
+	}
+
+	r := NewRunner(st, nil, "")
+	r.ModelName = "fixture"
+	calls := 0
+	r.Commander = func(context.Context, string, bool) (RoundResult, error) {
+		calls++
+		return RoundResult{}, nil
+	}
+	if d := r.Run(context.Background(), "run", false); d != nil {
+		t.Fatalf("a finished run bought a round: %+v", d)
+	}
+	if calls != 0 {
+		t.Fatalf("commander calls = %d, want 0", calls)
+	}
+}
+
+// M1: queued work with nobody running is the round's input. Before this change
+// the store raised unowned_result for the failure; the reason is now the queue
+// itself, and the round must still reach the model with its failure detail.
+func TestRunReachesTheModelForQueuedWork(t *testing.T) {
 	st := newStore(t)
 	in, err := st.CreateIntent(model.Intent{Title: "上一轮失败的方向"})
 	if err != nil {
@@ -181,7 +217,7 @@ func TestRunReachesTheModelForAFailedPendingDirection(t *testing.T) {
 		return RoundResult{}, nil
 	}
 	if d := r.Run(context.Background(), "fact", false); d == nil {
-		t.Fatalf("the round was refused for a failed pending direction; activity=%+v", r.Status().Activity)
+		t.Fatalf("the round was refused for queued work; activity=%+v", r.Status().Activity)
 	}
 	if calls != 1 {
 		t.Fatalf("commander calls = %d, want 1", calls)
@@ -189,11 +225,11 @@ func TestRunReachesTheModelForAFailedPendingDirection(t *testing.T) {
 	last := r.Status().LastAttention
 	found := false
 	for _, a := range last {
-		if a.IntentID == in.ID && strings.Contains(a.Detail, "运行失败") {
+		if a.Code == "queued_work_idle" && strings.Contains(a.Detail, "拨号失败") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("the round's attention lost the failure reason: %+v", last)
+		t.Fatalf("the round's attention lost the queue or its failure: %+v", last)
 	}
 }

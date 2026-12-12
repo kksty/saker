@@ -34,8 +34,8 @@ func TestCommanderRoundPromptStatesTheRoleFirst(t *testing.T) {
 		if !strings.Contains(prompt, "意图标题、说明和验收标准用简体中文撰写，通过接口保存时同样适用") {
 			t.Errorf("%s prompt is missing the Simplified Chinese requirement for intent fields", name)
 		}
-		if !strings.Contains(prompt, "意图是交给执行者的下一步") {
-			t.Fatalf("%s prompt lost the intent handoff definition:\n%s", name, prompt)
+		if !strings.Contains(prompt, "意图归执行者") {
+			t.Fatalf("%s prompt lost the intent ownership definition:\n%s", name, prompt)
 		}
 	}
 }
@@ -57,39 +57,44 @@ func TestCommanderDispatchFieldsDescribeNextActionAndAcceptance(t *testing.T) {
 	}
 }
 
-// The project is a path search: the operator gives a start and a goal, and the
-// commander expands the frontier segment by segment without knowing the route.
-// A real project packed the whole path (first probe → working entry → foothold)
-// into one intent, so one executor context carried every undiscovered step. The
-// opposite failure is just as real: one request per intent re-scouts the same
-// site and pays a handoff each time. The round prompt is the one input that
-// survives compaction and handoff, so it states the segment unit — not a step
-// size, which stays the model's judgement.
-func TestCommanderRoundPromptFramesIntentAsSearchSegment(t *testing.T) {
+// The role is global judgement, not command: intents belong to the executors,
+// and the commander acts on them only where a global call is needed (queued work
+// with nobody running, a gap to the operator). The round prompt is the one input
+// that survives compaction and handoff, so it states that contract and no longer
+// carries the dispatch playbook (path-search granularity, per-machine counting,
+// "you decide merges/parks").
+func TestCommanderRoundPromptStatesTheGlobalJudgementContract(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
-		"把项目当作从起点到终点的路径搜索",
-		// The fact/intent graph is a long chain, and the split depth belongs to
-		// the model. The round prompt must carry both facts so a compacted
-		// session does not drift back to either "one batch per phase" or "one
-		// action per intent".
-		"事实/意图图支持长链路",
-		"每一步产出的事实可以成为下一步挂载的前提",
-		"意图粒度由你选",
-		"可以是一步，也可以是一批同现场工作",
-		"整条未知路径串成一条意图",
-		"`eval` 也按这一段能产出的结果写",
-		// Dispatch is not commander-only: the executor can start its own
-		// registered step, so the round prompt must not tell it to wait.
-		"执行者也可以登记并派发待派发意图",
-		"board 上 running 就是已起跑",
+		"职责是全局判断，不是指挥",
+		"终点是否达成",
+		"现场是否还在起点与内置约束之内",
+		"操作员的持续指令和消息是否被遵守",
+		"没有需要判断或处理的变化时，本轮可以不做动作",
+		"意图归执行者",
+		"你保留和他们一样的意图操作权限",
+		"没有执行者在跑而目标未达成时",
+		"不替执行者改写或停放意图",
+		"然后判断：这是否影响全局目标或边界",
+		"持续指令出现或更新后，由你判断要不要出面",
 	} {
 		if !strings.Contains(p, want) {
-			t.Fatalf("commander round prompt missing search-segment guidance %q:\n%s", want, p)
+			t.Fatalf("commander round prompt missing the global-judgement contract %q:\n%s", want, p)
 		}
 	}
-	if strings.Contains(p, "一个意图只展开一步") {
-		t.Fatal("commander round prompt hardcodes a step size; splitting depth is the model's judgement")
+	for _, gone := range []string{
+		"把项目当作从起点到终点的路径搜索",
+		"意图粒度由你选",
+		"执行者也可以登记并派发待派发意图",
+		"并入、改写或停放由你判断",
+		"挂载的事实被更正后",
+		"目标机器数不是意图数",
+		"决定派意图、续话、停放",
+		"一个意图只展开一步",
+	} {
+		if strings.Contains(p, gone) {
+			t.Fatalf("commander round prompt still carries the dispatcher playbook %q:\n%s", gone, p)
+		}
 	}
 }
 
@@ -145,7 +150,7 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 		t.Fatalf("non-handoff round still offers note-only as a decision:\n%s", p)
 	}
 	for _, want := range []string{
-		"没有需要做的决定时，本轮可以不做动作",
+		"没有需要判断或处理的变化时，本轮可以不做动作",
 		"笔记是写给交接后的新会话和压缩后的第一轮的。",
 		"会话记忆还在时，账本和 board 已经承载事实与状态",
 		"每次重写的全文会留在本会话之后每一轮的上下文里",
@@ -229,7 +234,7 @@ func TestCommanderIdentityJudgesByWhatASessionReads(t *testing.T) {
 // anchor lives there as well as in the skill.
 func TestCommanderRoundPinsContinueToTheSameIntent(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
-	for _, want := range []string{"continue 只续原意图", "新范围另立意图"} {
+	for _, want := range []string{"只续原意图", "新范围另立意图"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("commander prompt lost continue scope anchor %q:\n%s", want, p)
 		}

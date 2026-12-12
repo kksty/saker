@@ -28,8 +28,13 @@ func TestInstanceMaxWorkersRejectsNewDispatch(t *testing.T) {
 	}
 	if _, err := s.StartRun(in.ID); err == nil || !strings.Contains(err.Error(), "实例并发已到上限") {
 		t.Fatalf("cap reached started a run: %v", err)
-	} else if strings.Contains(err.Error(), "--max-workers") {
-		t.Fatalf("refusal still names the startup flag: %v", err)
+	} else {
+		if strings.Contains(err.Error(), "--max-workers") {
+			t.Fatalf("refusal still names the startup flag: %v", err)
+		}
+		if !strings.Contains(err.Error(), "有空位时会通知你") {
+			t.Fatalf("refusal does not say a slot notice will arrive: %v", err)
+		}
 	}
 	// Below the cap a dispatch is accepted.
 	running = 1

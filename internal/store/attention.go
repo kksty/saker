@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kksty/saker/internal/model"
@@ -52,22 +53,7 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	mem := s.db.Memory
 	out.Through, out.DeliveredThrough = mem.AttentionThrough, mem.AttentionThrough
 	out.NativeThrough = mem.NativeMailSeq
-	intents := make(map[string]model.Intent, len(s.db.Intents))
-	for _, in := range s.db.Intents {
-		intents[in.ID] = in
-	}
-	facts := make(map[string]model.Fact, len(s.db.Facts))
-	for _, f := range s.db.Facts {
-		facts[f.ID] = f
-	}
 	reasons := map[string]AttentionReason{}
-	var routing *routeIndex
-	live := []model.Intent{}
-	for _, in := range s.db.Intents {
-		if !model.Settled(in.Status) && in.StoppedBy == "" && in.StoppedReason == "" {
-			live = append(live, in)
-		}
-	}
 	add := func(key string, c Change, code, detail, intent string) {
 		reasons[key] = AttentionReason{Code: code, Kind: c.Kind, ID: c.ID, IntentID: intent, Seq: c.Seq, Version: c.Version, Detail: detail}
 	}
@@ -104,92 +90,53 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 		case "instruction":
 			add("instruction:"+c.ID, c, "instruction_changed", "操作员的持久约束发生变化", "")
 		case "intent":
-			in := r.value.(model.Intent)
-			if model.Settled(in.Status) {
-				detail := "意图已结束，没有局部承接者；需要全局判断"
-				if in.Status == model.StatusParked {
-					// A parked direction is not an open to-do. Carry its own reason
-					// so the commander does not need a round to discover why it
-					// stopped (or mistake it for queued work).
-					detail = "意图已停放（不是待办，可显式重开）"
-					if reason := clipEventText(in.ParkReason, 120); reason != "" {
-						detail += "：" + reason
-					}
-					detail += "；需要判断是否重开或换路"
-				}
-				add("intent:"+in.ID, c, "unowned_result", detail, in.ID)
-			} else if in.Status == model.StatusPending && in.StoppedBy == "" && in.StoppedReason != "" {
-				// A direction whose last run failed has no holder — the run that
-				// owned it is over. State the facts and carry the recorded
-				// failure verbatim; what to do next is the round's judgement.
-				detail := "意图上一轮运行失败，没有局部承接者；需要全局判断"
-				if reason := clipEventText(in.StoppedReason, 120); reason != "" {
-					detail += "。失败原因：" + reason
-				}
-				add("intent:"+in.ID, c, "unowned_result", detail, in.ID)
-			} else if in.Status == model.StatusPending && in.StoppedBy == "" && in.StoppedReason == "" && in.Wait == nil {
-				add("intent:"+in.ID, c, "unowned_work", "待推进意图没有局部承接者", in.ID)
-			} else {
-				out.Local++
-			}
+			// A direction's own transitions are local: they belong to the
+			// executors who registered, ran, parked or settled it. They do not
+			// ask for a global round. The one global queue signal is computed
+			// from the current rows below (queued_work_idle).
+			out.Local++
 		case "fact":
 			f := r.value.(model.Fact)
-			// A corrected assertion can clear the exact blocker a parked
-			// direction recorded: the fact stands again (present, not withdrawn
-			// or rejected), whatever its review state. Signal it once here,
-			// before the local-consumption branches below: the premise may have
-			// been produced by a direction that is still running, and that must
-			// not swallow the parked direction's notice.
-			if !f.Unusable() {
-				for _, parked := range s.db.Intents {
-					if parked.Status != model.StatusParked || !hasID(parked.ParkedPremiseFactIDs, f.ID) {
-						continue
-					}
-					if !parkedPremiseReady(parked, facts) {
-						continue
-					}
-					reasons["parked:"+parked.ID] = AttentionReason{
-						Code: "parked_premise_ready", Kind: "intent", ID: parked.ID, IntentID: parked.ID,
-						Seq: c.Seq, Version: c.Version,
-						Detail: "停放意图的前提已更正，可重开或确认合并",
-					}
-				}
-			}
 			for _, g := range s.db.Goals {
 				if g.Met && hasID(g.From, f.ID) && markGoalReceipt(g, s.db.Facts).ReceiptStale {
 					add("goal:"+g.ID, c, "goal_support_changed", "完成证明的依据变化，需要重新验收", f.IntentID)
 				}
 			}
-			in, ok := intents[f.IntentID]
-			if ok && !model.Settled(in.Status) && in.StoppedBy == "" && in.StoppedReason == "" {
-				out.Local++
-				continue
-			}
-			if routing == nil {
-				routing = s.buildRouteIndexLocked(live)
-			}
-			consumedLocally := false
-			for _, target := range live {
-				if routing.relevantFact(f, target.ID) {
-					consumedLocally = true
-					break
-				}
-			}
-			if consumedLocally {
-				out.Local++
-				continue
-			}
-			key := f.IntentID
-			if key == "" {
-				key = "project"
-			}
-			add("fact:"+key, c, "unowned_discovery", "发现没有局部承接者；需要全局判断", f.IntentID)
+			// A recorded observation is local to the directions that read it.
+			// Whether a parked direction's premise is ready is the readiness
+			// surface's answer and the board's display, not a wake-up reason.
+			out.Local++
 		default:
 			out.Local++
 		}
 	}
 	if !out.More {
 		out.Through = mem.Seq
+	}
+	// Queued work with nobody running is the one intent-side demand that needs a
+	// global judgement: the executors are gone, so no peer can start the next
+	// direction. It is derived from the current rows rather than a journal entry:
+	// the same queue keeps being true until a run starts or someone parks it.
+	queued, failed := 0, []string{}
+	busy := false
+	for _, in := range s.db.Intents {
+		if in.Status == model.StatusRunning || in.Status == model.StatusWaiting {
+			busy = true
+		}
+		if in.Status != model.StatusPending || in.StoppedBy != "" || in.Wait != nil {
+			continue
+		}
+		queued++
+		if reason := clipEventText(in.StoppedReason, 120); reason != "" {
+			failed = append(failed, reason)
+		}
+	}
+	if queued > 0 && !busy {
+		detail := fmt.Sprintf("%d 条待派发意图，当前没有 running 或 waiting 的意图", queued)
+		if len(failed) > 0 {
+			detail += fmt.Sprintf("；其中 %d 条上一轮失败：%s", len(failed), strings.Join(failed, "；"))
+		}
+		reasons["queued_work"] = AttentionReason{Code: "queued_work_idle", Kind: "intent", ID: "queued_work", Detail: detail}
 	}
 	// Explicit requests reach the commander through IOA: the hub's observer
 	// records a native_request reason for saved mail (below). There is no ledger
@@ -214,24 +161,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 		return out.Reasons[i].Seq < out.Reasons[j].Seq
 	})
 	return out
-}
-
-// parkedPremiseReady reports whether every mounted fact that blocked a parked
-// direction at park time is present and not withdrawn or rejected now.
-func parkedPremiseReady(in model.Intent, facts map[string]model.Fact) bool {
-	if len(in.ParkedPremiseFactIDs) == 0 {
-		return false
-	}
-	for _, id := range in.ParkedPremiseFactIDs {
-		f, ok := facts[id]
-		if !ok {
-			return false
-		}
-		if f.Unusable() {
-			return false
-		}
-	}
-	return true
 }
 
 // documentLabel names the project document behind a history row. An unknown

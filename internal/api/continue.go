@@ -75,6 +75,7 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("continue", id, req.Note)
+	s.recordRunInitiator(r, runID, "续跑")
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"intent_id": id, "run_id": runID, "resumed": true, "continued_from": continuedFrom,
 	})
@@ -266,7 +267,7 @@ func writeSessionState(b *strings.Builder, prev model.Run) {
 		if len(prev.HandoffReasons) > 0 {
 			b.WriteString("：" + strings.Join(prev.HandoffReasons, "、"))
 		}
-		b.WriteString("）；换不换由指挥官决定，不会自动停止。\n")
+		b.WriteString("）；是否交接由你判断，不会自动停止。\n")
 	}
 	if d, ok := previousRunDuration(prev); ok {
 		b.WriteString("已跑时长：上一轮运行 " + waitedText(d) + "\n")

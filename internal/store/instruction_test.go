@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
@@ -30,11 +31,13 @@ func TestInstructionsSurviveRestartAndRespectScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	other, _ := s.CreateIntent(model.Intent{Title: "other"})
-	if got := ApplicableInstructions(s.Snapshot(), parent.ID, true); len(got) != 2 {
-		t.Fatalf("child=%+v", got)
+	if got := ApplicableInstructions(s.Snapshot(), parent.ID); len(got) != 2 {
+		t.Fatalf("parent=%+v, want the project row and the parent-bound row", got)
 	}
-	if got := ApplicableInstructions(s.Snapshot(), other.ID, false); len(got) != 0 {
-		t.Fatalf("other=%+v", got)
+	// A project-level row applies to every member; another direction's bound row
+	// does not.
+	if got := ApplicableInstructions(s.Snapshot(), other.ID); len(got) != 1 || got[0].ID != global.ID {
+		t.Fatalf("other=%+v, want only the project row", got)
 	}
 	if _, err := s.UpdateInstruction(local.ID, 1, "更新的约束", model.InstructionActive); err != nil {
 		t.Fatal(err)
@@ -53,7 +56,7 @@ func TestInstructionsSurviveRestartAndRespectScope(t *testing.T) {
 	if len(reopened.Instructions()) != 2 || len(reopened.History("instruction", local.ID)) != 3 {
 		t.Fatal("instruction revisions lost")
 	}
-	if got := ApplicableInstructions(reopened.Snapshot(), child.ID, true); len(got) != 1 || got[0].ID != global.ID {
+	if got := ApplicableInstructions(reopened.Snapshot(), child.ID); len(got) != 1 || got[0].ID != global.ID {
 		t.Fatalf("revoked inherited: %+v", got)
 	}
 	if len(reopened.Snapshot().Facts) != 0 {
@@ -146,8 +149,75 @@ func TestInstructionCreateRetryKeepsOriginalIdentityAfterRevision(t *testing.T) 
 	}
 }
 
+// A notice goes to the commander and to every live executor whose intent the
+// row applies to. A finished participant is not a recipient (it reads the row in
+// its next task book), and a peer is never told about another direction's bound
+// instruction.
+func TestInstructionNoticeTargetsFollowLiveRunsAndScope(t *testing.T) {
+	s := open(t)
+	running, _ := s.CreateIntent(model.Intent{Title: "running"})
+	if _, _, err := s.StartIntentRun(running.ID, "local", "", model.Run{}); err != nil {
+		t.Fatal(err)
+	}
+	parked, _ := s.CreateIntent(model.Intent{Title: "parked"})
+	if _, err := s.UpdateIntent(parked.ID, func(i *model.Intent) { i.Status = model.StatusParked }); err != nil {
+		t.Fatal(err)
+	}
+	project := instructionFixture(t, s, "", "project")
+	if got := s.InstructionNoticeTargets(project); len(got) != 2 ||
+		got[0] != collab.CommanderID || got[1] != collab.ParticipantID(running.ID) {
+		t.Fatalf("project targets = %+v, want commander + the live executor", got)
+	}
+	bound := instructionFixture(t, s, parked.ID, "bound-parked")
+	if got := s.InstructionNoticeTargets(bound); len(got) != 1 || got[0] != collab.CommanderID {
+		t.Fatalf("parked-bound targets = %+v, want the commander only", got)
+	}
+	current, _ := s.GetIntent(running.ID)
+	live, _ := s.GetRun(current.RunID)
+	if _, err := s.UpdateRun(live.ID, func(r *model.Run) {
+		r.Status = model.RunDone
+		ended := time.Now()
+		r.EndedAt = &ended
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SettleIntentForRun(running.ID, live.ID, model.RunDone); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.InstructionNoticeTargets(project); len(got) != 1 || got[0] != collab.CommanderID {
+		t.Fatalf("finished-run targets = %+v, want the commander only", got)
+	}
+}
 
-// Refusing an earlier schema version must leave its metadata untouched.
+// The task book reads the frozen instruction set, so an executor can ack the
+// version it actually saw; a version it never received is refused.
+func TestExecutorRunFreezesInstructionsForAcknowledgement(t *testing.T) {
+	s := open(t)
+	in, _ := s.CreateIntent(model.Intent{Title: "executor"})
+	global := instructionFixture(t, s, "", "g")
+	other, _ := s.CreateIntent(model.Intent{Title: "other"})
+	foreign := instructionFixture(t, s, other.ID, "foreign")
+	_, run, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.PrepareRunInput(run.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	frozen, _ := s.GetRun(run.ID)
+	if frozen.InstructionVersions[global.ID] != 1 {
+		t.Fatalf("applicable instruction not frozen: %+v", frozen.InstructionVersions)
+	}
+	if _, ok := frozen.InstructionVersions[foreign.ID]; ok {
+		t.Fatalf("another direction's instruction was frozen into this run: %+v", frozen.InstructionVersions)
+	}
+	if err := s.AcknowledgeInstruction(run.ID, global.ID, 1); err != nil {
+		t.Fatalf("applicable ack refused: %v", err)
+	}
+	if err := s.AcknowledgeInstruction(run.ID, foreign.ID, 1); !errors.Is(err, ErrInstructionConflict) {
+		t.Fatalf("foreign ack = %v, want a version conflict", err)
+	}
+}
 func TestRefusedEarlierSchemaDoesNotRewriteMetadata(t *testing.T) {
 	s := open(t)
 	var raw []byte

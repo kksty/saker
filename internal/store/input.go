@@ -112,6 +112,10 @@ func (s *Store) PrepareRunInput(runID string, task model.Intent) (DB, []string, 
 	s.db.Runs[index].PremiseVersions = versions
 	s.db.Runs[index].PremiseClaimVersions = claims
 	s.db.Runs[index].ContextFactVersions = contextVersions
+	// Freeze the instructions this run reads, exactly as the commander's round
+	// does: the task book renders these rows, and an acknowledgement must name a
+	// version the run actually saw.
+	s.db.Runs[index].InstructionVersions = instructionVersions(ApplicableInstructions(s.db, task.ID))
 	if err := s.flush("run"); err != nil {
 		return DB{}, nil, err
 	}

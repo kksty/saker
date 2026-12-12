@@ -70,6 +70,10 @@ func (s *Store) SettleIntentForRun(intentID, runID, runStatus string, cancelCaus
 	if in.RunID != "" && in.RunID != runID {
 		return SettleOutcome{Status: in.Status, Stale: true}, nil
 	}
+	// A settled or cancelled run ends this direction's wait for a slot: the
+	// request was about a start that is no longer pending. A waiting outcome
+	// clears it too; the run that was starting already consumed it.
+	in.SlotWaiters = nil
 	now := time.Now()
 	in.UpdatedAt = now
 	if in.HandoffOperation != "" {

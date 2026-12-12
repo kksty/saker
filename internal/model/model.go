@@ -207,6 +207,16 @@ type IntentNote struct {
 	RefFactIDs []string `json:"ref_fact_ids,omitempty"`
 }
 
+// SlotWaiter is one participant's request to start a direction that a
+// concurrency cap refused. RunID is the caller's live run when the request was
+// made, empty when the participant registered the direction with no free slot;
+// it is where the notification is delivered first (the next turn reads it).
+type SlotWaiter struct {
+	ParticipantID string    `json:"participant_id"`
+	RunID         string    `json:"run_id,omitempty"`
+	At            time.Time `json:"at"`
+}
+
 // Intent is one direction of offensive work.
 type Intent struct {
 	// ContextFactIDs are explicit references the direction reads: recorded
@@ -278,17 +288,23 @@ type Intent struct {
 	Handoff          *Handoff `json:"handoff,omitempty"`
 	Status           string   `json:"status"`
 	// StoppedBy is who stopped this direction and left it out of automatic
-	// dispatch: an actor constant (StopActor*), or empty when only the last run
-	// failed. A pending direction carries the fields too: automatic paths (the
-	// scheduler, auto-resume, redispatch) skip it until an explicit run/retry/
-	// continue clears them, and the operator's stop is not the commander's to
-	// override.
+	// dispatch: the operator constant, the commander constant, a participant id
+	// when an executor parked it, or empty when only the last run failed. A
+	// pending direction carries the fields too: automatic paths (the scheduler,
+	// auto-resume, redispatch) skip it until an explicit run/retry/continue
+	// clears them, and the operator's stop is not a session's to override.
 	StoppedBy string `json:"stopped_by,omitempty"`
 	// StoppedReason is the short text recorded with StoppedBy, or the failure
 	// of the last run when StoppedBy is empty. Audit context, not an instruction.
 	StoppedReason string `json:"stopped_reason,omitempty"`
-	Attempts      int    `json:"attempts"`
-	SteerCount    int    `json:"steer_count,omitempty"`
+	// SlotWaiters are the participants that asked to start this direction and
+	// were refused by a concurrency cap. The row owns the record so a restart
+	// keeps it; a successful start, park, cancel or settlement clears it. The
+	// control plane notifies these participants when a slot opens and does not
+	// start anything for them.
+	SlotWaiters []SlotWaiter `json:"slot_waiters,omitempty"`
+	Attempts    int          `json:"attempts"`
+	SteerCount  int          `json:"steer_count,omitempty"`
 	// SayCount records mid-flight messages independently of continuations.
 	// Neither counter is an admission or fee limit.
 	SayCount int `json:"say_count,omitempty"`

@@ -86,7 +86,7 @@ func (s *Server) noteRunSessionHealth(runID string, ev executor.Event) {
 	}
 }
 
-// recommendHandoff persists the deterministic trigger. The commander owns the
+// recommendHandoff persists the deterministic trigger. The executor owns the
 // decision; recording the recommendation is what makes it visible after the
 // event has scrolled out of the pulse.
 func (s *Server) recommendHandoff(runID, reason string) {

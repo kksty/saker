@@ -88,6 +88,8 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	// is what makes an explicit run/retry the only way past a stop.
 	in.ParkReason, in.ParkedPremiseFactIDs = "", nil
 	in.ParkedPremiseClaims, in.ParkedAt = nil, nil
+	// The start answers every slot request on this direction.
+	in.SlotWaiters = nil
 	in.ClearDoneDeclared()
 	in.Attempts++
 	in.UpdatedAt = now

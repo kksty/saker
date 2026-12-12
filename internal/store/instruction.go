@@ -19,11 +19,27 @@ var (
 const MaxInstructionRunes = 4000
 const MaxActiveInstructionBytes = 64 << 10
 
-// ApplicableInstructions selects active project constraints and exact intent constraints.
-func ApplicableInstructions(db DB, _ string, commander bool) []model.Instruction {
-	if !commander {
-		return nil
+// ApplicableInstructions selects the active project instructions plus the ones
+// bound to intentID. Project-level rows apply to every member; an intent-bound
+// row applies to that intent only, so a peer never reads another direction's
+// constraint through this function.
+func ApplicableInstructions(db DB, intentID string) []model.Instruction {
+	out := []model.Instruction{}
+	for _, in := range db.Instructions {
+		if in.State != model.InstructionActive {
+			continue
+		}
+		if in.IntentID == "" || (intentID != "" && in.IntentID == intentID) {
+			out = append(out, in)
+		}
 	}
+	return out
+}
+
+// allActiveInstructions is the commander's view: every active row, project-wide
+// and intent-bound. The commander judges the whole project, so a constraint an
+// operator bound to one direction is still part of what must be honoured.
+func allActiveInstructions(db DB) []model.Instruction {
 	out := []model.Instruction{}
 	for _, in := range db.Instructions {
 		if in.State == model.InstructionActive {
@@ -182,7 +198,7 @@ func (s *Store) PrepareCommanderInstructions(runID string) ([]model.Instruction,
 		if r.Purpose != "commander" || !s.runOwnsInstructionsLocked(r) {
 			return nil, fmt.Errorf("指挥官运行已结束")
 		}
-		rows := ApplicableInstructions(s.db, "", true)
+		rows := allActiveInstructions(s.db)
 		r.InstructionVersions = instructionVersions(rows)
 		if err := s.flushNoRev("run"); err != nil {
 			return nil, err
@@ -216,13 +232,19 @@ func (s *Store) PreparePurposeInput(runID string) (DB, []model.Instruction, erro
 	return DB{}, nil, fmt.Errorf("运行不存在")
 }
 
-// noteInstructionNoticeLocked records, on the live commander run, which
-// instruction version it must have seen before acknowledging. The notice body is
-// an IOA record written by the API; the ledger keeps no message row.
+// noteInstructionNoticeLocked records, on every live run that reads this
+// instruction, which version it must have seen before acknowledging. The notice
+// body is an IOA record written by the API; the ledger keeps no message row.
+// Commander runs see every instruction; an executor run sees only the rows that
+// apply to its intent (project-wide or bound to it), so a peer is never told to
+// acknowledge a constraint it cannot read.
 func (s *Store) noteInstructionNoticeLocked(in model.Instruction) {
 	for i := range s.db.Runs {
 		r := &s.db.Runs[i]
-		if r.Purpose != "commander" || !s.runOwnsInstructionsLocked(r) {
+		if !s.runOwnsInstructionsLocked(r) {
+			continue
+		}
+		if r.Purpose != "commander" && !InstructionAppliesTo(s.db, in, r.IntentID) {
 			continue
 		}
 		if r.InstructionNotices == nil {
@@ -233,12 +255,34 @@ func (s *Store) noteInstructionNoticeLocked(in model.Instruction) {
 }
 
 // InstructionNoticeTargets is the participant set the API writes one instruction
-// notice to. Instructions are commander context (ApplicableInstructions returns
-// them only for the commander), so the notice is the commander's copy plus no
-// executor rows: the old per-running-intent notice announced a change the
-// executor prompt never carried.
-func InstructionNoticeTargets() []string {
-	return []string{collab.CommanderID}
+// notice to: the commander, plus every participant whose run is live and whose
+// intent the instruction applies to. A participant with no live run reads the
+// row in its next task book instead. The notice carries the id, version and read
+// address only, never the body.
+func (s *Store) InstructionNoticeTargets(in model.Instruction) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []string{collab.CommanderID}
+	seen := map[string]bool{}
+	for _, r := range s.db.Runs {
+		if r.Status != model.RunRunning || r.Purpose == "commander" {
+			continue
+		}
+		intent, ok := s.intentLocked(r.IntentID)
+		if !ok || intent.RunID != r.ID || intent.Status != model.StatusRunning {
+			continue
+		}
+		if !InstructionAppliesTo(s.db, in, r.IntentID) {
+			continue
+		}
+		to := collab.ParticipantID(r.IntentID)
+		if seen[to] {
+			continue
+		}
+		seen[to] = true
+		out = append(out, to)
+	}
+	return out
 }
 
 func (s *Store) AcknowledgeInstruction(runID, instructionID string, version uint64) error {

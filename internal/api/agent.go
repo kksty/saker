@@ -191,29 +191,6 @@ func (s *Server) removeRunIdentity(intentID, runID string) {
 	}
 }
 
-// runIntentFromParticipant is the participant face's dispatch. It narrows the
-// shared handler to pending directions: a parked or finished row carries a stop
-// decision (commander park, operator stop, settlement), and reviving one is a
-// commander/operator action (reopen/retry), not a peer's. Inside that bound it
-// calls the same handler as the project face, so the paused/closing/deleting
-// gates, project capacity and the CAS claim are identical.
-func (s *Server) runIntentFromParticipant(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	in, ok := s.Store.GetIntent(id)
-	if !ok {
-		writeErr(w, http.StatusNotFound, "意图不存在")
-		return
-	}
-	if in.Status != model.StatusPending {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "执行者只能派发待派发意图（当前状态为 " + in.Status + "）；已停放或已结束的意图由指挥官或操作员重开",
-			"code":  "intent_not_pending",
-		})
-		return
-	}
-	s.runIntent(w, r)
-}
-
 // AgentHandler is the mux the hub mounts for participant calls.
 func (s *Server) AgentHandler() http.Handler { return s.agentMux }
 
@@ -240,14 +217,31 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	// hub resolved as its author. The row is plan and trace, not a dispatch, so
 	// registering never starts a run.
 	//
-	// The pending row is dispatchable from this face too: the run that found the
-	// next step (or a peer that sees it) may start it instead of waiting for a
-	// commander round. It is the same handler as the project face, so the
-	// paused/closing/deleting gates, project capacity and the CAS claim are
-	// identical; a second caller gets the same 409, and the concurrency cap
-	// stays real. Rewriting, merging and parking stay on the project face.
+	// The intent operations are the project face's own handlers, not copies: a
+	// direction belongs to the executors, so the run that found the next step (or
+	// a peer that sees it) starts, edits, parks, retries, reopens, settles,
+	// continues, steers and answers it without a commander round. The handlers
+	// attribute the write to the participant identity the hub resolved, and the
+	// operator-stop fence stays in the shared code, so a stop the operator made
+	// refuses a peer exactly as it refuses the commander.
 	mux.HandleFunc("POST /api/intents", s.createIntent)
-	mux.HandleFunc("POST /api/intents/{id}/run", s.runIntentFromParticipant)
+	mux.HandleFunc("PATCH /api/intents/{id}", s.editIntent)
+	mux.HandleFunc("POST /api/intents/{id}/run", s.runIntent)
+	mux.HandleFunc("POST /api/intents/{id}/park", s.parkIntent)
+	mux.HandleFunc("POST /api/intents/{id}/retry", s.retryIntent)
+	mux.HandleFunc("POST /api/intents/{id}/reopen", s.reopenIntent)
+	mux.HandleFunc("POST /api/intents/{id}/settle", s.settleIntent)
+	mux.HandleFunc("POST /api/intents/{id}/continue", s.continueIntent)
+	mux.HandleFunc("POST /api/intents/{id}/steer", s.steerIntent)
+	mux.HandleFunc("POST /api/intents/{id}/say", s.sayIntent)
+	// Project instructions apply to every member, and an intent-bound row to its
+	// own direction only; the read filters by the caller's identity. Ack is the
+	// one write on this face: it confirms this run read a version, not that a
+	// conclusion holds.
+	mux.HandleFunc("GET /api/instructions", s.listInstructions)
+	mux.HandleFunc("GET /api/instructions/{id}", s.getInstruction)
+	mux.HandleFunc("GET /api/instructions/{id}/history", s.instructionHistory)
+	mux.HandleFunc("POST /api/instructions/{id}/ack", s.acknowledgeInstruction)
 	mux.HandleFunc("POST /api/declarations", s.declareStructured)
 	mux.HandleFunc("GET /api/traffic/flows", s.listHTTPFlows)
 	mux.HandleFunc("GET /api/traffic/flow", s.httpFlow)

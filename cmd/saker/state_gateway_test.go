@@ -66,10 +66,13 @@ func TestCommanderStateGatewayPreservesRoundReceipt(t *testing.T) {
 	if _, ok := st.ValidNoteHandoff(run.ID, 0); !ok {
 		t.Fatal("gateway write did not produce valid handoff")
 	}
-	for _, method := range []string{"GET", "PUT"} {
-		if rec := call(worker.Token, method, `{"version":1}`); rec.Code != 404 {
-			t.Fatalf("worker %s: %d", method, rec.Code)
-		}
+	// The note is shared context: an executor reads the commander's judgement,
+	// but the write stays commander-only (putState checks the identity).
+	if rec := call(worker.Token, "GET", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "judgement") {
+		t.Fatalf("worker GET: %d %s, want the note", rec.Code, rec.Body.String())
+	}
+	if rec := call(worker.Token, "PUT", `{"version":1}`); rec.Code != 404 {
+		t.Fatalf("worker PUT: %d, want 404", rec.Code)
 	}
 	if rec := call("operator-token", "PUT", `{"version":1,"state":"operator edit"}`); rec.Code != 200 {
 		t.Fatal(rec.Body.String())

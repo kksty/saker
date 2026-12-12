@@ -115,7 +115,7 @@ func TestNoProgressStopsAfterKJudgedRounds(t *testing.T) {
 	if d.Rounds != 2 || d.DryRounds != 2 {
 		t.Fatalf("stop counters = rounds %d dry %d, want 2/2", d.Rounds, d.DryRounds)
 	}
-	for _, want := range []string{"连续 2 轮没有新增验收证据", "交回指挥官"} {
+	for _, want := range []string{"连续 2 轮没有新增验收证据", "停止续轮", "由读它的人判断"} {
 		if !strings.Contains(d.Reason, want) {
 			t.Fatalf("stop reason %q lacks %q", d.Reason, want)
 		}
@@ -249,7 +249,7 @@ func TestEvaluatorErrorStopsImmediately(t *testing.T) {
 	if !d.Stop || d.Cause != CauseEvaluatorError {
 		t.Fatalf("eval_error = %+v, want a terminal stop", d)
 	}
-	for _, want := range []string{"评估失败", "unmarshal verdict", "交回指挥官"} {
+	for _, want := range []string{"评估失败", "unmarshal verdict", "停止续轮", "由读它的人判断"} {
 		if !strings.Contains(d.Reason, want) {
 			t.Fatalf("eval_error reason %q lacks %q", d.Reason, want)
 		}

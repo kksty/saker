@@ -35,8 +35,8 @@ func TestNotebookAuthenticatesWriterAndFencesOldRound(t *testing.T) {
 		t.Fatalf("spoofed operator run: %d", rec.Code)
 	}
 	worker := collab.Identity{ParticipantID: "pt_in_worker", RunID: "r_worker"}
-	if rec := request("GET", "/api/state?version=1", "", &worker); rec.Code != 404 {
-		t.Fatalf("worker read note: %d", rec.Code)
+	if rec := request("GET", "/api/state", "", &worker); rec.Code != 200 {
+		t.Fatalf("worker read note: %d, want the shared read", rec.Code)
 	}
 	var firstRun string
 	ex.resumable = true
@@ -81,6 +81,26 @@ func TestNotebookAuthenticatesWriterAndFencesOldRound(t *testing.T) {
 	note, ok := st.Notebook()
 	if !ok || note.Writer != "commander" || note.RunID != firstRun || note.Version != 1 {
 		t.Fatalf("note provenance: %+v", note)
+	}
+	// An executor's read carries the control-plane header; the stored note and
+	// the commander's own view do not.
+	rec := request("GET", "/api/state", "", &worker)
+	var workerNote struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &workerNote); err != nil {
+		t.Fatal(err)
+	}
+	header := "这是指挥官的笔记：指挥官隔着账本写的判断与未决线索，不是事实；结论以账本里的事实与证据为准。"
+	if !strings.HasPrefix(workerNote.State, header+"\n") || !strings.Contains(workerNote.State, "本轮判断") {
+		t.Fatalf("worker note = %q, want the header and the stored text", workerNote.State)
+	}
+	if strings.Contains(note.State, "这是指挥官的笔记") {
+		t.Fatalf("the header was written into the stored note: %q", note.State)
+	}
+	if rec := request("GET", "/api/state", "", &collab.Identity{ParticipantID: collab.CommanderID, RunID: firstRun}); rec.Code != 200 ||
+		strings.Contains(rec.Body.String(), "这是指挥官的笔记") {
+		t.Fatalf("commander's own read changed: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := request("PUT", "/api/state", `{"state":"人工修正","version":1}`, nil); rec.Code != 200 {
 		t.Fatalf("operator write: %s", rec.Body.String())

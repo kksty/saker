@@ -66,7 +66,10 @@ func (s *Server) editIntent(w http.ResponseWriter, r *http.Request) {
 		req.EvalRounds = &rounds
 	}
 
-	in, err := s.Store.EditIntentPlan(r.PathValue("id"), *req.Version, actorOf(r), store.IntentPlanEdit{
+	// senderOf resolves a participant identity first, so an executor editing a
+	// peer's plan text is recorded as itself; the console stays operator and the
+	// commander's project-face write stays the commander.
+	in, err := s.Store.EditIntentPlan(r.PathValue("id"), *req.Version, senderOf(r), store.IntentPlanEdit{
 		Title:       req.Title,
 		Description: req.Description,
 		Eval:        req.Eval,

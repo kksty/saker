@@ -238,6 +238,16 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		"/p/prj-1/api/runs",
 		"/p/prj-1/api/graph",
 		"/p/prj-1/api/context",
+		// The commander note is shared context now: an executor reads the
+		// commander's judgement instead of waiting for a round. The write stays
+		// commander-only (listed with the refused writes below).
+		"/p/prj-1/api/state",
+		// Durable instructions apply to every member: the read filters to the
+		// project rows and the caller's own intent. Writes stay operator-only on
+		// the project face; an executor acks through /agent/.
+		"/p/prj-1/api/instructions",
+		"/p/prj-1/api/instructions/instruction_1",
+		"/p/prj-1/api/instructions/instruction_1/history",
 	} {
 		if code := call(http.MethodGet, path); code != http.StatusOK {
 			t.Errorf("GET %s = %d, want the battlefield read", path, code)
@@ -254,15 +264,11 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		{http.MethodPost, "/p/prj-1/api/project/standby"},
 		{http.MethodPost, "/p/prj-1/api/messages"},
 		{http.MethodPut, "/p/prj-1/api/state"},
-		{http.MethodGet, "/p/prj-1/api/state"},
 		// The commander's own deadline is its planning state, like the note.
 		{http.MethodGet, "/p/prj-1/api/commander/deadline"},
 		{http.MethodPut, "/p/prj-1/api/commander/deadline"},
 		{http.MethodDelete, "/p/prj-1/api/commander/deadline"},
 		{http.MethodGet, "/p/prj-1/api/operator-requests"},
-		{http.MethodGet, "/p/prj-1/api/instructions"},
-		{http.MethodGet, "/p/prj-1/api/instructions/instruction_1"},
-		{http.MethodGet, "/p/prj-1/api/instructions/instruction_1/history"},
 		{http.MethodGet, "/p/prj-1/api/evidence"},
 		{http.MethodGet, "/p/prj-1/api/facts/f_1/history"},
 		{http.MethodGet, "/p/prj-2/api/board"},

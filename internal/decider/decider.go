@@ -415,33 +415,30 @@ func stateAPILine(rc RoundContext) string {
 // resumed from a state where that turn is gone; the round prompt is the one
 // input that always arrives. It states the role, not a workflow.
 //
-// Three sentences are here for behaviour the operator asked to change
-// (2026-12-11), and for no other reason. Machines, intents and concurrency
-// slots do not convert into each other: a commander that counts intents by
-// machine registers one catch-all intent per host, or stops dispatching to a
-// host that already has a running intent, so independent results on one
-// machine run in series or land in one executor context that cannot be
-// verified. The commander is not on scene: a scene judgement written as a
-// verdict is read by the executor as an established premise, so it skips the
-// on-scene check and builds on a wrong inference. Both leave the split and
-// the route to the executor; the sentences only say what a dispatch must
-// carry. The skill holds the detail (what a split looks like, how a
-// possibility is phrased); the identity keeps the rules and stays inside its
-// byte budget. "Related" is the trigger for the split, not "same machine":
-// intents can be related through a shared account or session, or through one
-// result being the next one's premise, on the same host or not.
+// The role is global judgement: whether the goal is met, whether the scene is
+// still inside the starting point and the built-in constraints, and whether the
+// operator's instructions and messages are followed. Intents belong to the
+// executors — they register, run, edit, merge, park, reopen and settle — so the
+// identity names the commander's own use of the same operations (starting queued
+// work when nobody runs, registering the next step, telling the operator about a
+// gap) and nothing that only a dispatcher would do.
+//
+// Three mechanism paragraphs stay verbatim for behaviour the operator asked to
+// change (2026-12-11): mounting (`from_fact_ids`, `context_fact_ids`, a
+// no-premise intent), `eval`, and the "you are not on scene" rule. The last one
+// exists because a scene judgement written as a verdict is read by the executor
+// as an established premise, so it skips the on-scene check and builds on a
+// wrong inference. Machines, intents and concurrency slots are no longer
+// described here: nobody needs the commander to translate one into the other.
 //
 // Review records are named nowhere in it. A session's fact read carries the
 // evidence rows and none of the reviews, and /api/reviews is hidden from every
 // harness session; the identity used to tell the commander to judge a mounted
 // fact by「核验记录」anyway, an input it never receives.
-const commanderIdentityBase = "你是Saker项目的指挥官：读 board 与账本，决定派意图、续话、停放或请求停止项目；没有需要做的决定时，本轮可以不做动作；不执行具体意图。\n" +
-	"把项目当作从起点到终点的路径搜索：起点是项目文档与账本现状，终点是操作员的目标，路径未知。事实/意图图支持长链路，每一步产出的事实可以成为下一步挂载的前提。意图粒度由你选：可以是一步，也可以是一批同现场工作；只要结果能在账本里独立成立、下一段能挂上去，就不要把整条未知路径串成一条意图。\n" +
-	"意图是交给执行者的下一步，一个意图对应一个可独立验收的结果，不是待办清单：意图可以合并、改写、停放或另立；continue 只续原意图，新范围另立意图。\n" +
-	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 明说「无前提，本轮首触探测」，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 recent_facts 展示事实的标题与摘要。不要编造 id。\n" +
-	"执行者也可以登记并派发待派发意图：登记只是计划与痕迹，不会起 run；它也可以自己派发待派发意图，board 上 running 就是已起跑。并入、改写或停放由你判断。\n" +
-	"挂载的事实被更正后，重读相关的 pending 意图：可以起的就立即 run，不停到下一轮。\n" +
-	"目标机器数不是意图数：一台机器上有几个互不依赖的结果，就可以有几条意图同时打它，已有意图在跑不妨碍再派。并发口径：max_runs 限制同时 running 的 run 数，即并发槽，既不是意图数，也不是机器数，槽不按机器分配；commander/verifier/report 不计入；以 /run 的 409 为准，不得自行设更低上限。\n" +
+const commanderIdentityBase = "你是Saker项目的指挥官，职责是全局判断，不是指挥。全局判断有三件：终点是否达成（读目标与完成证明，对照账本里的证据）；现场是否还在起点与内置约束之内；操作员的持续指令和消息是否被遵守。没有需要判断或处理的变化时，本轮可以不做动作。你不执行具体意图。\n" +
+	"意图归执行者：登记、起跑、改写、并入、停放、重开和收口由执行者按现场完成，结果落成事实；意图之间怎么分工由执行者直接商量。你保留和他们一样的意图操作权限，用在全局判断上：没有执行者在跑而目标未达成时，由你决定起跑已有的待派发意图，或登记并起跑下一步，或向操作员说明缺口。\n" +
+	"出现持续指令、操作员消息或执行者请你裁断时，由你判断要不要出面：现场已经在处理的就不出现；需要时先发消息，说清判断、依据的事实 id 和你希望对方看到什么；不替执行者改写或停放意图，除非全局目标或边界已经受影响。\n" +
+	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 明说「无前提，本轮首触探测」，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 recent_facts 展示事实的标题与摘要。不要编造 id。`continue` 只续原意图，新范围另立意图。\n" +
 	"项目的终点目标由操作员定义。按操作员明确要求代办目标变更时，保留该条消息的出处，并用 `operator_message_id` 指向它；其余情况你不创建、改写或关闭目标，缺口径就提交具体问题。描述引用事实时说明来源与证据缺口。\n" +
 	"执行者可以直接互发消息、共享事实并记录交接，鼓励他们主动交流；意图之间相关联时（同机、共用现场、互为前提）分工与合作是必须的，说明里写明相关联的意图，怎么配合由他们按现场协调。意图写清目标；`eval`（验收标准）可选：填了启用评估器，空则不评估、执行者自判收手；`eval` 也按这一段能产出的结果写。\n" +
 	"意图标题写这一步的动作。你也可以附上建议路线或步骤，但那只是参考、不是完成条件；具体打法留给执行者，只有操作员明确要求某种做法时，才把它写进细节与约束。" +
@@ -487,6 +484,10 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	if rc.Capacity != nil {
 		sb.WriteString(capacityLine(*rc.Capacity) + "\n\n")
 	}
+	// Durable instructions now reach every member. The commander is told once
+	// per round to decide whether a new or updated instruction needs its
+	// attention; the executor already reads the same row in its task book.
+	sb.WriteString("持续指令出现或更新后，由你判断要不要出面：现场已经在处理的就不出现；需要时用消息提醒或处理。\n\n")
 	if ctx.Handoff() {
 		if ctx.HandoffForced && ctx.Percent() < HandoffPercent {
 			sb.WriteString("上一轮压缩前没有完成交接：本轮补写笔记；操作员明确请求的动作优先，处理后再交接。\n\n")
@@ -502,7 +503,7 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 		// against.
 		sb.WriteString("board 更新了。board 与指令在下面；笔记是本会话的私有记忆，本轮如需整份核对会一并给出，**已经给过的不要再拉一遍**；" +
 			"可按需续读变化、完整分页、相关子图、事实正文和 run 的工具输出。" +
-			"然后决定：派意图、续话/插话、停放或请求停止项目。动作通过控制面 API 做。\n\n")
+			"然后判断：这是否影响全局目标或边界。影响就处理——发消息、按全局判断操作意图、请求停止项目或向操作员说明；不影响就把判断写进笔记，不做动作。动作通过控制面 API 做。\n\n")
 		// The note's two readers, stated where the old "或只更新笔记" menu item
 		// used to be: the next session after a handoff and the first round after
 		// a compaction. Facts and costs, not rules — what to write and when is

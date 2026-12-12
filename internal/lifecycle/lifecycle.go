@@ -498,6 +498,21 @@ func (s *Service) hasPurposeRun() bool {
 	return false
 }
 
+// CapacityError is an admission refusal caused by a concurrency cap, not by the
+// direction's state. Scope names which cap (project or instance) so the API can
+// record a participant's slot request without matching the message text.
+type CapacityError struct {
+	Scope string
+	Limit int
+}
+
+func (e *CapacityError) Error() string {
+	if e.Scope == "instance" {
+		return fmt.Sprintf("实例并发已到上限 %d：等一个 run 结束，有空位时会通知你；或在运行时设置调大", e.Limit)
+	}
+	return fmt.Sprintf("并发已到上限 %d：等一个 run 结束，有空位时会通知你；或在「设置 → 项目并发」/ 运行时设置调大", e.Limit)
+}
+
 // HasCapacity reports whether the project has a free intent slot. The scheduler
 // and the spawn precheck use it so "can I start another worker" has one answer.
 func (s *Service) HasCapacity() bool {
@@ -559,11 +574,11 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 		return "", fmt.Errorf("意图已切换运行，拒绝续接过期 run %s", continuedFrom)
 	}
 	if limit := s.o.ProjectLimit(); limit > 0 && s.o.RunningIntentCount() >= limit {
-		return "", fmt.Errorf("并发已到上限 %d：等一个 run 结束，或在「设置 → 项目并发」/ 运行时设置调大", limit)
+		return "", &CapacityError{Scope: "project", Limit: limit}
 	}
 	if maxWorkers := s.o.MaxWorkers(); maxWorkers > 0 && s.o.GlobalRunning != nil {
 		if running := s.o.GlobalRunning(); running >= maxWorkers {
-			return "", fmt.Errorf("实例并发已到上限 %d：等一个 run 结束，或在运行时设置调大", maxWorkers)
+			return "", &CapacityError{Scope: "instance", Limit: maxWorkers}
 		}
 	}
 	if in.Status == model.StatusRunning {

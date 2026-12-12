@@ -443,7 +443,7 @@ func (o *Observer) Judge(b *Boundary, evidence Evidence, unmeasured bool) Decisi
 	case StateError:
 		d.Stop = true
 		d.Cause = CauseEvaluatorError
-		d.Reason = fmt.Sprintf("评估失败：%s（累计 %d 轮%s）；交回指挥官决定重试或停放",
+		d.Reason = fmt.Sprintf("评估失败：%s（累计 %d 轮%s）；停止续轮，是否重试、停放或改写验收由读它的人判断",
 			evaluatorErrorText(b.Error), o.rounds, usage)
 	case StateStart:
 		// A new round is about to run: stop before more work if the cumulative
@@ -489,7 +489,7 @@ func (o *Observer) Judge(b *Boundary, evidence Evidence, unmeasured bool) Decisi
 		if o.dry >= o.policy.DryRounds {
 			d.Stop = true
 			d.Cause = CauseNoProgress
-			d.Reason = fmt.Sprintf("评估停手：连续 %d 轮没有新增验收证据（累计 %d 轮%s）；停止续轮，交回指挥官决定重试、停放或改写验收",
+			d.Reason = fmt.Sprintf("评估停手：连续 %d 轮没有新增验收证据（累计 %d 轮%s）；停止续轮，是否重试、停放或改写验收由读它的人判断",
 				o.dry, o.rounds, usage)
 		}
 	}
@@ -511,16 +511,16 @@ func (o *Observer) budgetStop(capacity int, capped bool, atEnd bool, usage strin
 			over = o.rounds >= capacity
 		}
 		if over {
-			return true, capacity, fmt.Sprintf("评估停手：eval_rounds 的数字上限 %d 轮已用尽（累计 %d 轮%s）；停止续轮，交回指挥官决定重试、停放或改写验收",
+			return true, capacity, fmt.Sprintf("评估停手：eval_rounds 的数字上限 %d 轮已用尽（累计 %d 轮%s）；停止续轮，是否重试、停放或改写验收由读它的人判断",
 				capacity, o.rounds, usage)
 		}
 	}
 	if o.policy.MaxElapsed > 0 && o.elapsed() >= o.policy.MaxElapsed {
-		return true, capacity, fmt.Sprintf("评估停手：累计墙钟预算 %s 已用尽（累计 %d 轮%s）；停止续轮，交回指挥官决定",
+		return true, capacity, fmt.Sprintf("评估停手：累计墙钟预算 %s 已用尽（累计 %d 轮%s）；停止续轮，是否重试、停放或改写验收由读它的人判断",
 			durationText(o.policy.MaxElapsed), o.rounds, usage)
 	}
 	if o.policy.MaxTokens > 0 && o.tokens >= o.policy.MaxTokens {
-		return true, capacity, fmt.Sprintf("评估停手：累计 token 预算 %d 已用尽（累计 %d 轮%s）；停止续轮，交回指挥官决定",
+		return true, capacity, fmt.Sprintf("评估停手：累计 token 预算 %d 已用尽（累计 %d 轮%s）；停止续轮，是否重试、停放或改写验收由读它的人判断",
 			o.policy.MaxTokens, o.rounds, usage)
 	}
 	return false, capacity, ""

@@ -119,8 +119,8 @@ func TestHandoffDispatchCarriesAuthorizationVerbatim(t *testing.T) {
 	if !ok {
 		t.Fatalf("run %s vanished", runID)
 	}
-	if len(run.InstructionVersions) != 0 {
-		t.Fatal("commander messages recorded as executor input")
+	if run.InstructionVersions[instr.ID] != instr.Version {
+		t.Fatalf("instruction version not frozen for this run: %+v", run.InstructionVersions)
 	}
 	prompt := ex.promptAt(0)
 	authAt := strings.Index(prompt, "样例项目")
@@ -136,8 +136,10 @@ func TestHandoffDispatchCarriesAuthorizationVerbatim(t *testing.T) {
 			t.Fatalf("handoff prompt missing %q:\n%s", want, prompt)
 		}
 	}
-	if strings.Contains(prompt, nonce) || !strings.Contains(prompt, "简报修订时间：") {
-		t.Fatal("handoff exposed saved messages or omitted brief revision")
+	// The full body must reach the task book: the nonce sits at its end, so a
+	// truncated instruction fails here.
+	if !strings.Contains(prompt, nonce) || !strings.Contains(prompt, "简报修订时间：") {
+		t.Fatal("handoff lost the durable instruction body or the brief revision")
 	}
 
 }

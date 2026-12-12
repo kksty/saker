@@ -101,8 +101,10 @@ func TestNoNewFactsDoesNotImposeAStrategyOrFeeBreaker(t *testing.T) {
 	}
 }
 
-// Durable event routing ignores commander bookkeeping while preserving a new
-// unowned discovery, even if the raw board fingerprint changes in both cases.
+// Durable event routing ignores commander bookkeeping, and a fact recorded on a
+// parked direction is a local record: it no longer buys a heartbeat round. Queued
+// work with nobody running is the remaining global demand, so that is what the
+// test uses as the wake.
 func TestHeartbeatIgnoresTheRoundsOwnRunBookkeeping(t *testing.T) {
 	st := newStore(t)
 	in, err := st.CreateIntent(model.Intent{Title: "已停放的意图", Description: "d"})
@@ -150,12 +152,19 @@ func TestHeartbeatIgnoresTheRoundsOwnRunBookkeeping(t *testing.T) {
 		t.Fatal("a heartbeat woke for its own run bookkeeping: an idle project keeps paying for commander rounds")
 	}
 
-	// Content that the commander has not seen yet still deserves a round.
+	// A fact on the parked direction is local: no round.
 	if _, err := st.AddFact(model.Fact{Title: "新的侦察结果", IntentID: in.ID}); err != nil {
 		t.Fatal(err)
 	}
+	if r.heartbeatWorthwhile() {
+		t.Fatal("a fact on a parked direction woke the heartbeat")
+	}
+	// Queued work with nobody running is the global demand.
+	if _, err := st.CreateIntent(model.Intent{Title: "无人承接的下一步"}); err != nil {
+		t.Fatal(err)
+	}
 	if !r.heartbeatWorthwhile() {
-		t.Fatal("a new fact must wake the heartbeat")
+		t.Fatal("queued work with nobody running must wake the heartbeat")
 	}
 }
 

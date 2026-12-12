@@ -1189,9 +1189,29 @@ func (h *hub) serveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.auxiliaryGate.SetCapacity(next.AuxiliaryConcurrency)
+		// Raising either cap opens slots: tell participants whose start was
+		// refused. Lowering it sends nothing (slotOpen says no).
+		h.notifySlotWaiters()
 		writeJSON(w, http.StatusOK, h.runtimeSettingsView())
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET / PUT"})
+	}
+}
+
+// notifySlotWaiters tells every attached project to re-check its slot requests.
+// A runtime cap is instance-wide, so one save may open a slot in several
+// projects; each project owns its own intent rows and message transport.
+func (h *hub) notifySlotWaiters() {
+	h.mu.RLock()
+	kits := make([]*kit, 0, len(h.kits))
+	for _, k := range h.kits {
+		kits = append(kits, k)
+	}
+	h.mu.RUnlock()
+	for _, k := range kits {
+		if k != nil && k.srv != nil {
+			k.srv.NotifySlotWaiters()
+		}
 	}
 }
 
@@ -2247,6 +2267,9 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	if k := h.kit(id); k != nil {
 		// Refresh the project briefing before the next dispatch.
 		k.srv.SetProjectSettings(h.scopeOf(k.proj), k.proj.DescriptionText())
+		// A raised (or cleared) project cap opens slots; nothing is sent when
+		// the cap did not change or is still full.
+		k.srv.NotifySlotWaiters()
 		// Nothing in this request changes premise admission, so no commander
 		// wake is owed.
 		if k.dec != nil {

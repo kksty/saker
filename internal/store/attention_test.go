@@ -12,9 +12,8 @@ import (
 // A review record is not a fact change: appending a pass must not buy the
 // commander a round. Before 4.1 a pass rewrote the fact row and woke attention;
 // the ledger now keeps reviews append-only, so "the premise was reviewed" is
-// visible in the record list and nowhere else. The state that does raise
-// parked_premise_ready is a corrected assertion (covered by the redeclaration
-// test below), because that is a write to the fact row.
+// visible in the record list and nowhere else. Readiness of a parked direction's
+// premise is the readiness surface's answer, not an attention reason.
 func TestReviewRecordDoesNotRaiseParkedPremiseAttention(t *testing.T) {
 	s := open(t)
 	e, err := s.AddEvidence(model.Evidence{
@@ -98,6 +97,32 @@ func TestDiscoveryWithAnExplicitConsumerStaysLocal(t *testing.T) {
 	_, _ = s.UpdateFact(f.ID, func(f *model.Fact) { f.Summary = "changed observation" })
 	if a := s.CommanderAttention(); len(a.Reasons) != 0 {
 		t.Fatalf("explicitly owned fact bought a global round: %+v", a)
+	}
+}
+
+// A fact recorded by a finished direction has no live consumer, but it is still
+// a local record: it belongs to the directions that read it and to the board.
+// Before this change an unconsumed discovery was a global reason, so every
+// post-run fact bought a commander round.
+func TestDiscoveryWithoutAConsumerStaysLocal(t *testing.T) {
+	s := open(t)
+	in, err := s.CreateIntent(model.Intent{Title: "已结束的方向"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AdvanceCommanderAttention(s.CommanderAttention().Through); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddFact(model.Fact{IntentID: in.ID, Kind: "host", Title: "收尾观察"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range s.CommanderAttention().Reasons {
+		if r.Code == "unowned_discovery" || r.IntentID == in.ID {
+			t.Fatalf("a finished direction's fact woke the commander: %+v", r)
+		}
 	}
 }
 
@@ -237,39 +262,45 @@ func TestNativeSchedulingSurvivesRestartWithoutCopyingMail(t *testing.T) {
 	}
 }
 
-// Parking is a decision, not an open to-do: the attention item must say so and
-// carry the recorded reason instead of a generic "direction ended" line.
-func TestParkedAttentionCarriesTheReason(t *testing.T) {
+// Intent transitions are local: settling, parking or failing a direction is the
+// executors' business, and its settled row is visible on the board. It must not
+// wake a global round. Only "queued work with nobody running" is global, and a
+// parked or settled row is not queued work.
+func TestIntentLifecycleChangesStayLocal(t *testing.T) {
 	s := open(t)
-	in, err := s.CreateIntent(model.Intent{Title: "EyouCMS WAF 编码层绕过"})
+	parked, err := s.CreateIntent(model.Intent{Title: "EyouCMS WAF 编码层绕过"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
+	if _, err := s.UpdateIntent(parked.ID, func(i *model.Intent) {
 		i.Status = model.StatusParked
 		i.ParkReason = "测定完成：全阴性，不再重开"
 	}); err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, r := range s.CommanderAttention().Reasons {
-		if r.IntentID == in.ID && r.Code == "unowned_result" {
-			found = strings.Contains(r.Detail, "不是待办") && strings.Contains(r.Detail, "不再重开")
-			if !found {
-				t.Fatalf("parked attention detail = %q", r.Detail)
-			}
-		}
+	done, err := s.CreateIntent(model.Intent{Title: "已经做完的方向"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !found {
-		t.Fatalf("no parked attention for %s: %+v", in.ID, s.CommanderAttention().Reasons)
+	if _, err := s.UpdateIntent(done.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AdvanceCommanderAttention(s.CommanderAttention().Through); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range s.CommanderAttention().Reasons {
+		if r.IntentID == parked.ID || r.IntentID == done.ID {
+			t.Fatalf("a parked/settled direction woke the commander: %+v", r)
+		}
 	}
 }
 
-// A parked direction whose blocked premise was re-declared by its author under
-// the same declaration id — a new unverified assertion replacing the withdrawn
-// one — gets the parked_premise_ready attention: the recorded blockers all
-// stand again.
-func TestParkedPremiseReadyAfterRedeclaration(t *testing.T) {
+// A parked direction whose blocked premise was re-declared by its author — a new
+// unverified assertion replacing the withdrawn one — is readiness information.
+// Before this change the fact write raised parked_premise_ready, so a correction
+// any peer produced bought a global round. The readiness endpoint and the board
+// answer it now; attention stays local.
+func TestParkedPremiseCorrectionDoesNotWake(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{
 		IntentID: "in_1", Kind: "host", Title: "premise host", DeclarationID: "output",
@@ -284,55 +315,35 @@ func TestParkedPremiseReadyAfterRedeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err = s.UpdateIntent(in.ID, func(i *model.Intent) {
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
 		i.Status = model.StatusParked
 		i.ParkedPremiseFactIDs = []string{f.ID}
 		i.ParkedPremiseClaims = map[string]uint64{f.ID: f.ClaimVersion}
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AdvanceCommanderAttention(s.CommanderAttention().Through); err != nil {
 		t.Fatal(err)
 	}
-
-	// While the fact is still withdrawn, no readiness is raised.
-	found := false
-	for _, r := range s.CommanderAttention().Reasons {
-		if r.Code == "parked_premise_ready" && r.IntentID == in.ID {
-			found = true
-		}
-	}
-	if found {
-		t.Fatal("a still-withdrawn blocker raised parked_premise_ready")
-	}
-
-	// The author corrects the assertion: same declaration id, new unverified
-	// version. The withdrawn mark does not bless the new content.
 	corrected, err := s.UpdateFact(f.ID, func(x *model.Fact) { x.Summary = "重新观察到的断言" })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if corrected.Withdrawn() || corrected.Unusable() || corrected.ClaimVersion != f.ClaimVersion+1 || corrected.DeclarationID != f.DeclarationID {
+	if corrected.Withdrawn() || corrected.Unusable() || corrected.ClaimVersion != f.ClaimVersion+1 {
 		t.Fatalf("re-declared fact = %+v", corrected)
 	}
-	found = false
 	for _, r := range s.CommanderAttention().Reasons {
-		if r.Code == "parked_premise_ready" && r.IntentID == in.ID {
-			found = true
+		if r.IntentID == in.ID {
+			t.Fatalf("a corrected premise woke the commander: %+v", r)
 		}
-	}
-	if !found {
-		t.Fatalf("parked premise readiness was not raised after the redeclaration: %+v", s.CommanderAttention().Reasons)
 	}
 }
 
-// M1: a direction whose last run failed (pending, no stop actor, the failure
-// recorded) has no local holder — its run is over — so its change must raise a
-// global attention reason naming the failure. Before the fix the row was
-// counted as locally consumed and the commander never heard about it. A
-// direction an actor stopped stays a local event: a decision exists on the row.
-func TestFailedPendingRaisesUnownedResult(t *testing.T) {
+// A pending direction whose last run failed has no holder: its run is over and
+// the row waits for the next dispatch. It is queued work. When nothing is
+// running or waiting, one queued_work_idle reason names the count and the
+// recorded failure; a direction an actor stopped is a decision, not queued work.
+func TestQueuedWorkIdleNamesTheQueueAndFailures(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "上一轮失败的方向"})
 	if err != nil {
@@ -342,7 +353,6 @@ func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Consume the creation noise first: only the settlement change is under test.
 	if err := s.AdvanceCommanderAttention(s.CommanderAttention().Through); err != nil {
 		t.Fatal(err)
 	}
@@ -358,40 +368,58 @@ func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 	}
 
 	batch := s.CommanderAttention()
-	found := false
-	for _, r := range batch.Reasons {
-		if r.IntentID == in.ID && strings.Contains(r.Detail, "运行失败") && strings.Contains(r.Detail, "拨号失败") {
-			found = true
+	var idle *AttentionReason
+	for i := range batch.Reasons {
+		if batch.Reasons[i].Code == "queued_work_idle" {
+			idle = &batch.Reasons[i]
 		}
 	}
-	if !found {
-		t.Fatalf("failed pending direction produced no global reason: %+v", batch)
+	if idle == nil {
+		t.Fatalf("a failed pending direction with nobody running raised no queue reason: %+v", batch.Reasons)
+	}
+	if !strings.Contains(idle.Detail, "1 条") || !strings.Contains(idle.Detail, "拨号失败") {
+		t.Fatalf("queue detail = %q, want the count and the failure", idle.Detail)
 	}
 
-	// The same shape stamped by the watchdog is a decision on the row: it stays
-	// a local event and buys no round.
-	in2, err := s.CreateIntent(model.Intent{Title: "看门狗停下的方向"})
+	// A second queued direction changes the count; a stopped one does not count.
+	second, err := s.CreateIntent(model.Intent{Title: "还在排队的下一步"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateIntent(in2.ID, func(i *model.Intent) {
+	if got := queueDetail(s.CommanderAttention()); !strings.Contains(got, "2 条") {
+		t.Fatalf("queue detail after a second pending = %q", got)
+	}
+	if _, err := s.UpdateIntent(second.ID, func(i *model.Intent) {
 		i.StoppedBy, i.StoppedReason = model.StopActorWatchdog, "守卫取消"
 	}); err != nil {
 		t.Fatal(err)
 	}
-	batch = s.CommanderAttention()
-	hasFailure := false
-	for _, r := range batch.Reasons {
-		if r.IntentID == in2.ID {
-			t.Fatalf("watchdog-stamped pending raised a global reason: %+v", r)
-		}
-		if r.IntentID == in.ID {
-			hasFailure = true
+	if got := queueDetail(s.CommanderAttention()); !strings.Contains(got, "1 条") {
+		t.Fatalf("a stopped pending still counted as queued work: %q", got)
+	}
+
+	// A running or waiting direction means someone is working: no queue reason.
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusRunning }); err != nil {
+		t.Fatal(err)
+	}
+	if got := queueDetail(s.CommanderAttention()); got != "" {
+		t.Fatalf("running work still raised queued_work_idle: %q", got)
+	}
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusWaiting }); err != nil {
+		t.Fatal(err)
+	}
+	if got := queueDetail(s.CommanderAttention()); got != "" {
+		t.Fatalf("waiting work still raised queued_work_idle: %q", got)
+	}
+}
+
+func queueDetail(a AttentionBatch) string {
+	for _, r := range a.Reasons {
+		if r.Code == "queued_work_idle" {
+			return r.Detail
 		}
 	}
-	if !hasFailure {
-		t.Fatalf("the failed-pending reason disappeared: %+v", batch)
-	}
+	return ""
 }
 
 func nowPointer() *time.Time {

@@ -46,10 +46,9 @@ func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalJSON(w, r.Body, &req) {
 		return
 	}
-	actor := model.StopActorOperator
-	if harnessSession(r) {
-		actor = model.StopActorCommander
-	}
+	// Same signature rule as park: operator, commander, or the participant id of
+	// the executor that judged the recorded work enough.
+	actor := senderOf(r)
 	in, ok := s.Store.GetIntent(id)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "没有这个意图："+id)
@@ -127,6 +126,7 @@ func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 		i.DoneReceiptStale = false
 		i.DoneReceiptChanged = nil
 		i.Wait = nil
+		i.SlotWaiters = nil
 		i.Notes = append(i.Notes, model.IntentNote{
 			At: at, Kind: model.IntentNoteSettle, Text: note, RefFact: firstRef(factIDs),
 		})

@@ -167,11 +167,13 @@ func TestUnchangedHeartbeatDoesNotSpendThreeSpeculativeRounds(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("calls=%d", calls)
 	}
-	if _, err := st.AddFact(model.Fact{Title: "new observation"}); err != nil {
+	// Queued work with no executor running is the remaining global demand: a
+	// new fact on its own is local and must not buy a speculative round.
+	if _, err := st.CreateIntent(model.Intent{Title: "无人承接的下一步"}); err != nil {
 		t.Fatal(err)
 	}
 	if r.Run(context.Background(), "heartbeat", false) == nil || calls != 2 {
-		t.Fatal("new facts must still wake commander")
+		t.Fatal("queued work must still wake commander")
 	}
 }
 

@@ -312,19 +312,22 @@ func pathProject(path string) string {
 	return id
 }
 
-// isCommanderInboxPath covers the operator request inbox and saved messages.
+// isCommanderInboxPath covers the operator request inbox. Saved instructions are
+// not here: durable instructions apply to every member, so their read and ack
+// are open to executors (writes still come from the operator).
 func isCommanderInboxPath(path string) bool {
 	i := strings.Index(path, "/api/")
 	if i < 0 {
 		return false
 	}
 	seg, _, _ := strings.Cut(path[i+len("/api/"):], "/")
-	return seg == "operator-requests" || seg == "instructions"
+	return seg == "operator-requests"
 }
 
 // isStatePath reports whether path addresses the commander note. The note sits
-// on the project mux (one base, one token) but is not battlefield data: the gate
-// serves it only to the commander identity.
+// on the project mux (one base, one token). Read is open to every session (a
+// peer reads the commander's judgement to avoid duplicating it); the write stays
+// commander-only through sessionWriteRoutes.
 func isStatePath(path string) bool {
 	return strings.HasPrefix(path, "/p/") && strings.HasSuffix(path, "/api/state")
 }
@@ -545,10 +548,9 @@ func normalizeSessionPath(path string) string {
 // bundles, fleet/version, the decider/project switches — is operator-only and
 // returns 404, so the agent neither sees it nor learns it exists (D109).
 //
-// The commander note is a deliberate exception: /api/state is hidden here by
-// default, and the gate serves it only to the commander's per-session identity
-// (wrap → isStatePath). An executor gets the same 404 it would for a missing
-// route, so the note is not part of its read surface.
+// The commander note (/api/state) is readable here: its judgement is shared
+// context, and an executor that reads it does not have to wait for a round. The
+// write stays commander-only.
 //
 // 404, not 403: a refusal would confirm that a hidden surface exists, which is
 // exactly the learning the boundary prevents (D102). This is a surface boundary
@@ -605,11 +607,11 @@ func agentRouteHidden(path string) bool {
 		return rest != "graph" // Full-project export remains an operator action.
 	case "retrieval":
 		return rest != "retrieval/status" && rest != "retrieval/index"
-	case "board", "intents", "facts", "goals", "playbooks",
+	case "board", "intents", "facts", "goals", "playbooks", "state",
 		"runs", "messages", "participants", "kb", "access", "artifacts", "operator-requests", "actions":
-		// state is absent by default: it is the commander's private memory, and
-		// the gate serves it only to the commander identity (wrap → isStatePath).
-		// An executor sees the same 404 it would for a missing route.
+		// state is readable: the note records the commander's judgement, and a
+		// peer reads it to avoid duplicating a decision. Only the write stays
+		// commander-only, through sessionWriteRoutes.
 		// A fact is readable down to its evidence rows, but starting a review is
 		// an operator click and so is reading a fact's version history: hide the
 		// trigger routes and the history.
@@ -750,7 +752,7 @@ func (a *consoleAuth) wrap(next http.Handler) http.Handler {
 				// route through because it was not in an old denial list.
 				if r.Method == http.MethodGet {
 					hidden := agentRouteHidden(r.URL.Path)
-					if isStatePath(r.URL.Path) || isCommanderDeadlinePath(r.URL.Path) {
+					if isCommanderDeadlinePath(r.URL.Path) {
 						hidden = !scope.commander
 					}
 					if hidden {

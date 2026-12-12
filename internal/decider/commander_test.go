@@ -56,57 +56,53 @@ func TestRoundPromptReportsContextPressure(t *testing.T) {
 	}
 }
 
-// The round prompt is the one input that survives compaction/resume. It must
-// state the rules the commander kept getting wrong: purpose runs do not consume
-// max_runs, intents link to prior work through mounted facts, and a pending
-// direction whose mounted facts were corrected must be run instead of waiting
-// for the next round.
-func TestCommanderPromptStatesConcurrencyAndPremiseDiscipline(t *testing.T) {
+// The commander no longer translates machines, intents and concurrency slots
+// for a dispatch: intents belong to the executors. What survives is the premise
+// discipline — links ride mounted facts — and the dynamic concurrency reading
+// (tested in capacity_test.go). The old per-machine counting rules must not leak
+// back, because they made the commander allocate work it does not own.
+func TestCommanderPromptKeepsPremiseDisciplineWithoutDispatchHeuristics(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
-		"max_runs 限制同时 running 的 run 数",
-		"不是意图数",
-		// Slots are not allocated per machine either: a host with three running
-		// intents holds three slots, whatever the other hosts hold.
-		"也不是机器数",
-		"槽不按机器分配",
-		"commander/verifier/report 不计入",
 		"意图之间的衔接靠挂载体现",
-		"挂载的事实被更正后，重读相关的 pending 意图",
+		"`eval`（验收标准）可选",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("commander prompt missing %q:\n%s", want, p)
 		}
 	}
+	for _, gone := range []string{
+		"max_runs 限制同时 running 的 run 数",
+		"不是意图数",
+		"槽不按机器分配",
+		"commander/verifier/report 不计入",
+		"挂载的事实被更正后，重读相关的 pending 意图",
+	} {
+		if strings.Contains(p, gone) {
+			t.Fatalf("commander prompt still carries the dispatch heuristic %q:\n%s", gone, p)
+		}
+	}
 }
 
-// Machines, intents and concurrency slots are three quantities that do not
-// convert into each other. A commander that reads them as one registers one
-// catch-all intent per host, or stops dispatching to a host that already has a
-// running intent, and intents that do share a machine then overlap with no
-// split. The round prompt is the input that survives compaction and handoff,
-// so it names the three apart and makes the split on a shared machine required
-// while leaving how to split to the executors on scene.
-func TestCommanderPromptSeparatesMachinesIntentsAndSlots(t *testing.T) {
+// Collaboration on a shared scene is still required, and the trigger is
+// "related" (same machine, shared account/session, one result being the next
+// one's premise), not "same machine" alone. How the split is organised stays
+// with the executors; the commander no longer writes per-host intent counts.
+func TestCommanderPromptRequiresCollaborationWithoutMachineAllocation(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
-		"目标机器数不是意图数",
-		"就可以有几条意图同时打它",
-		"已有意图在跑不妨碍再派",
-		// The trigger for the split is "related", not "same machine" (operator,
-		// 2026-12-11): intents can share an account or stand in a premise
-		// relation on different hosts. What a dispatch carries is the related
-		// intents, so the executors can find each other without the commander
-		// relaying.
 		"意图之间相关联时（同机、共用现场、互为前提）分工与合作是必须的",
 		"说明里写明相关联的意图",
-		// The requirement is on the split, not on a structure: who leads and how
-		// they pair up stays with the executors.
 		"怎么配合由他们按现场协调",
 		"鼓励他们主动交流",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("commander prompt missing %q:\n%s", want, p)
+		}
+	}
+	for _, gone := range []string{"目标机器数不是意图数", "已有意图在跑不妨碍再派"} {
+		if strings.Contains(p, gone) {
+			t.Fatalf("commander prompt still allocates work per machine (%q):\n%s", gone, p)
 		}
 	}
 }

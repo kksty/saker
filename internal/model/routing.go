@@ -15,6 +15,11 @@ const NoticeSenderID = "ledger"
 // pointer (fact id, record version, change operation), never the fact text.
 const NoticeKindFact = "fact_notice"
 
+// NoticeKindSlot marks a "a concurrency slot opened" notice. It states the free
+// count and names the requester's still-pending directions; the control plane
+// does not start them.
+const NoticeKindSlot = "slot_notice"
+
 // RouteCheckpoint is transport bookkeeping, independent of graph content and
 // model read receipts. Cursor only advances after queue admission or an explicit
 // determination that this recorded change is unrelated to the recipient.

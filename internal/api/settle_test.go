@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
@@ -278,6 +279,10 @@ func TestCommanderSettleStampsActorAndUnreviewedFact(t *testing.T) {
 	body := strings.NewReader(`{"note":"先按已记录的事实收口","fact_ids":["` + unreviewedFact.ID + `"]}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/intents/"+in.ID+"/settle", body)
 	req.Header.Set("Content-Type", "application/json")
+	// The auth gate stamps this header for a commander session; the test calls
+	// the handler directly, so it reproduces that half. Without it the actor is
+	// the operator, which is the same signature rule park uses.
+	req.Header.Set("X-Saker-Actor", collab.CommanderID)
 	req = req.WithContext(WithAgentSurface(req.Context()))
 	rec := httptest.NewRecorder()
 	mux := http.NewServeMux()

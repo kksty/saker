@@ -979,6 +979,12 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("intent", in.ID, in.Title)
+	// A participant that registers while no slot is free is remembered on the
+	// new row: it wanted to start this next step but could not yet. The
+	// commander/operator are not recorded (the commander sees queued_work_idle).
+	if s.slotExhausted() {
+		s.recordSlotRequest(r, in.ID)
+	}
 	writeJSON(w, 201, in)
 }
 
@@ -1182,20 +1188,36 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	runID, err := s.StartRun(id)
 	if err != nil {
+		// A participant refused by a concurrency cap is remembered on the
+		// direction; a slot opening notifies it once. The commander's queue
+		// demand is queued_work_idle, so it is not recorded here.
+		if isCapacityError(err) {
+			s.recordSlotRequest(r, id)
+		}
 		writeErr(w, 409, err.Error())
 		return
 	}
 	// A participant may dispatch from the agent face (registerAgent). The
 	// commander face has no participant identity, so this line is how the run
 	// says a peer started it instead of a commander round.
-	if ident, ok := identityOf(r); ok {
-		if _, err := s.Store.UpdateRunDiagnostics(runID, func(run *model.Run) {
-			run.Infos = append(run.Infos, "由执行者 "+ident.ParticipantID+" 派发")
-		}); err != nil {
-			log.Printf("run %s：记录派发者失败：%v", runID, err)
-		}
-	}
+	s.recordRunInitiator(r, runID, "派发")
 	writeJSON(w, 202, map[string]any{"run_id": runID, "intent_id": id})
+}
+
+// recordRunInitiator signs a started run with the participant identity that
+// started it. Only the agent face carries one; a console request or a commander
+// round leaves the row as it is. It is the same trail for run, retry and
+// continue so "who started this" reads the same whichever action began it.
+func (s *Server) recordRunInitiator(r *http.Request, runID, action string) {
+	ident, ok := identityOf(r)
+	if !ok {
+		return
+	}
+	if _, err := s.Store.UpdateRunDiagnostics(runID, func(run *model.Run) {
+		run.Infos = append(run.Infos, "由执行者 "+ident.ParticipantID+" "+action)
+	}); err != nil {
+		log.Printf("run %s：记录%s者失败：%v", runID, action, err)
+	}
 }
 
 // StartRun claims an intent and dispatches it. It is exported because the
@@ -1380,7 +1402,9 @@ func (s *Server) sayIntent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请求体不是 JSON")
 		return
 	}
-	msgID, err := s.sayFrom(r.Context(), id, req.Text, mergeFactRefs(req.RefFact, req.RefFactIDs), req.Interrupt, actorOf(r), req.IdempotencyKey)
+	// A participant's say is signed by its participant id, not the operator: the
+	// identity is what lets the run tell a peer's interjection from the console's.
+	msgID, err := s.sayFrom(r.Context(), id, req.Text, mergeFactRefs(req.RefFact, req.RefFactIDs), req.Interrupt, senderOf(r), req.IdempotencyKey)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrSayInvalid), errors.Is(err, ErrRefFactInvalid):
@@ -1742,12 +1766,11 @@ func (s *Server) parkIntent(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalJSON(w, r.Body, &req) {
 		return
 	}
-	// Same actor derivation as the stop surfaces: an operator token is the
-	// operator, a harness session on the project mux can only be the commander.
-	actor := model.StopActorOperator
-	if harnessSession(r) {
-		actor = model.StopActorCommander
-	}
+	// The stop is signed by whoever made it: an operator token is the operator,
+	// a commander session on the project mux is the commander, and a participant
+	// on the agent face is its own participant id. The operator constant is what
+	// the restart fences compare, so a peer's park is not an operator stop.
+	actor := senderOf(r)
 	in, err := s.ParkIntentBy(id, req.Reason, actor)
 	if err != nil {
 		writeErr(w, 409, err.Error())
@@ -1844,6 +1867,8 @@ func (s *Server) ParkIntentBy(id, reason, actor string) (model.Intent, error) {
 		i.StoppedBy = actor
 		i.StoppedReason = reason
 		i.Wait = nil
+		// A parked direction is not queued work: nobody is waiting to start it.
+		i.SlotWaiters = nil
 		i.ParkedPremiseFactIDs = blocked
 		i.ParkedPremiseClaims = claims
 		i.ParkedAt = &parkedAt
@@ -1976,6 +2001,7 @@ func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("retry", id, req.Note)
+	s.recordRunInitiator(r, runID, "重试")
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"intent_id": id, "run_id": runID, "resume": req.Resume, "redelivered": redelivered,
 	})
@@ -2473,6 +2499,15 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		}
 		prompt = continuationBriefHeader + current + "\n\n## 本轮续跑\n" + prompt
 	}
+	// The operator's durable instructions are part of every member's input: the
+	// task book carries the project-level rows and the ones bound to this
+	// intent. The version set was frozen by PrepareRunInput, so the ack names
+	// what the run actually read.
+	if instructionRows := store.ApplicableInstructions(db, in.ID); len(instructionRows) > 0 {
+		section := instructionSection(instructionRows, runID)
+		prompt = section + "\n" + prompt
+		s.NoteInjected(runID, "instruction", "", len(section), "instructions")
+	}
 	// The injection boundary is journaled like the other injected sections: the
 	// prompt lives only in the harness session, so without this event a later
 	// reader cannot tell whether a round ran before or after the boundary
@@ -2886,6 +2921,9 @@ func (s *Server) finish(runID, intentID, status, reason string, res executor.Res
 		// remember a dead link long after it recovered.
 		autoResumeBrake.Reset(s.recoveryKey(runID))
 	}
+	// The run's slot is free now (unless a redispatch/auto-resume took it).
+	// Tell participants whose start was refused; they decide whether to run.
+	s.notifySlotWaiters()
 }
 
 // The canceled-run settlement table (stop fields -> parked, model_stall ->
@@ -4215,10 +4253,9 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not found")
 		return
 	}
-	if c := s.caller(r); c.agent && c.participant != collab.CommanderID {
-		writeErr(w, http.StatusNotFound, "not found")
-		return
-	}
+	// Every session reads the note: the commander's judgement is shared context,
+	// and an executor that sees "this direction is already being split" does not
+	// have to ask for a round. putState keeps the commander-only gate.
 	note, err := s.State.Snapshot()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -4237,8 +4274,20 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	stateText := note.State
+	// An executor reads the commander's judgement, not a fact. The header is
+	// added on read only: the stored note and the commander's own view are
+	// unchanged, and the version/ PUT contract does not move.
+	if c := s.caller(r); c.agent && c.participant != collab.CommanderID {
+		const header = "这是指挥官的笔记：指挥官隔着账本写的判断与未决线索，不是事实；结论以账本里的事实与证据为准。"
+		if stateText == "" {
+			stateText = header + "\n"
+		} else {
+			stateText = header + "\n" + stateText
+		}
+	}
 	writeJSON(w, 200, map[string]any{
-		"state":   note.State,
+		"state":   stateText,
 		"path":    s.State.Path(),
 		"version": note.Version, "receipt": note.NoteRef,
 		"written_at":    note.WrittenAt,

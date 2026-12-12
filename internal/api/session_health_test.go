@@ -150,6 +150,13 @@ func TestSessionHealthEventStreamDrivesPulseAttentionAndRecommendation(t *testin
 	if !settled.Compacted {
 		t.Fatalf("settlement erased the live compaction flag: %+v", settled)
 	}
+	// The recommendation survives the run boundary and reaches the next
+	// continuation brief; the executor, not the commander, decides.
+	continuedBrief := s.continuePrompt(in, settled, "", "")
+	if !strings.Contains(continuedBrief, "handoff_recommended") ||
+		!strings.Contains(continuedBrief, "是否交接由你判断，不会自动停止") {
+		t.Fatalf("the next continuation lost the handoff recommendation:\n%s", continuedBrief)
+	}
 }
 
 // A continued run inherits the session's counters; a fresh session starts at
@@ -222,7 +229,7 @@ func TestContinuePromptCarriesSessionState(t *testing.T) {
 		"最近验收：",
 		"未通过：端口 443 未扫描",
 		"handoff_recommended",
-		"换不换由指挥官决定，不会自动停止",
+		"是否交接由你判断，不会自动停止",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("continue prompt missing %q:\n%s", want, prompt)
