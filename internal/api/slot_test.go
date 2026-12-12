@@ -615,6 +615,11 @@ func TestContinueRefusedByTheCapKeepsDoneAndNotifies(t *testing.T) {
 	if !strings.Contains(text, "已结束") || !strings.Contains(text, "continue") {
 		t.Fatalf("notice for a done direction = %q, want the finished state and continue", text)
 	}
+	// retry accepts only pending / parked: promising it for a done direction
+	// sends the reader into a refusal.
+	if strings.Contains(text, "retry") {
+		t.Fatalf("notice for a done direction offers retry: %q", text)
+	}
 	clearSlotWaiters(t, s.Store, in.ID)
 }
 

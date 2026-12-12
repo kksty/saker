@@ -241,7 +241,9 @@ func slotWaiterNote(in model.Intent) (string, bool) {
 	case model.StatusParked:
 		return "仍是停放，现在可以自己 retry 或 continue", true
 	case model.StatusDone:
-		return "已结束，现在可以自己 retry 或 continue", true
+		// retryIntentRunAs accepts only pending / parked; a done direction can
+		// only be continued.
+		return "已结束，现在可以自己 continue", true
 	default:
 		return "", false
 	}
