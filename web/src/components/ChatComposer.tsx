@@ -1,10 +1,11 @@
 // The operator's one 下发 box: who it goes to and what it says.
 //
 // There is no lifetime switch any more. A directive is a durable message on the
-// ledger — to the commander (its next round reads it) or to one direction (that
-// direction reads it, and the server records an escalation the commander has to
-// answer). Boundaries live in the project documents, so nothing here can change
-// them, and the receipt does not lecture about it either.
+// ledger — to the commander (its next round reads it), to one direction (that
+// direction reads it), or to every live executor (one record per direction).
+// The last two also give the commander an escalation to answer. Boundaries live
+// in the project documents, so nothing here can change them, and the receipt
+// does not lecture about it either.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Button,
@@ -95,6 +96,9 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
         ? '项目已暂停：消息会排队，点「继续项目」后由指挥官的下一轮读取。'
         : `只影响指挥官下一轮决策；要加意图、加资产或放宽范围，就发在这里。${runningDirectionsHint(runningExecutors)}。`
     }
+    if (target === 'executors') {
+      return '送达当前每一条未结束的意图：在跑的立刻插话，没在跑的排到它下一轮；同时告知指挥官。'
+    }
     if (selected) {
       return `只送达这个意图（${statusLabel(selected.status)}）：正在跑就插话，否则排到它下一轮；同时上报指挥官裁决。`
     }
@@ -157,12 +161,21 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
   }
   const placeholder = target === 'commander'
     ? '例如：这台机器的日志审计也在范围内；订阅可以测；先补 /api 的授权模型。'
-    : '例如：这个意图先停在只读验证；portal.example 主站也在范围内。'
-  const label = target === 'commander' ? '发给指挥官' : '发给意图'
+    : target === 'executors'
+      ? '给全体执行者写消息…'
+      : '例如：这个意图先停在只读验证；portal.example 主站也在范围内。'
+  const label = target === 'commander' ? '发给指挥官' : target === 'executors' ? '发给全体执行者' : '发给意图'
 
   const targetPicker = (
-    <ToggleGroup value={target} onValueChange={(value) => chooseTarget(value as DirectiveTarget)} disabled={busy} ariaLabel="下发对象">
+    <ToggleGroup
+      value={target}
+      onValueChange={(value) => chooseTarget(value as DirectiveTarget)}
+      disabled={busy}
+      ariaLabel="下发对象"
+      className={compact ? 'flex-wrap' : undefined}
+    >
       <ToggleGroupItem value="commander" className={choiceClass}>指挥官</ToggleGroupItem>
+      <ToggleGroupItem value="executors" className={choiceClass}>全体执行者</ToggleGroupItem>
       <ToggleGroupItem value="intent" className={choiceClass}>某个意图</ToggleGroupItem>
     </ToggleGroup>
   )
@@ -230,7 +243,11 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
             autoFocus={autoFocus}
             enterKeyHint="send"
             aria-describedby="composer-hint"
-            placeholder={target === 'commander' ? '给指挥官写消息…' : '给选中的意图写消息…'}
+            placeholder={target === 'commander'
+              ? '给指挥官写消息…'
+              : target === 'executors'
+                ? '给全体执行者写消息…'
+                : '给选中的意图写消息…'}
             className="h-12 min-h-[44px] min-w-0 flex-1 text-base leading-relaxed placeholder:text-ink-2 @sm:h-auto sm:text-[12px]"
             aria-label="下发内容"
           />
@@ -265,7 +282,7 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
           <span className="text-[10.5px] text-ink-3">对象</span>
           {targetPicker}
         </div>
-        <span className="text-[11px] text-ink-3">给指挥官的会进入它下一轮；给意图的只到那个意图</span>
+        <span className="text-[11px] text-ink-3">给指挥官的会进入它下一轮；给全体执行者的是群发并告知指挥官；给意图的只到那个意图</span>
       </div>
       {directionPicker}
       <Textarea
