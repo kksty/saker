@@ -515,6 +515,17 @@ export type PlaybookStatus = 'confirmed' | 'candidate' | 'retired' | string
 export type PlaybookOutcome = 'success' | 'dead_end' | string
 export type PlaybookOrigin = 'executor' | 'commander' | string
 
+/** One explicit curation of an entry: who filed it, how, when and why. Text
+ *  edits, archival and retirement each append one; an executor's re-declaration
+ *  appends a confirmation instead. */
+export interface PlaybookCuration {
+  at: string
+  /** `operator`, `commander`, or a participant id (`pt_<intent>`). */
+  by: string
+  action: 'edit' | 'archive' | 'restore' | 'retire' | string
+  reason?: string
+}
+
 export interface Playbook {
 	archived?: boolean
 	source_run_id?: string
@@ -531,6 +542,8 @@ export interface Playbook {
 		from_fact_ids?: string[]
 		from_fact_claims?: Record<string,number>
 	}[]
+	/** Append-only curation history, oldest first. */
+	curations?: PlaybookCuration[]
 	/** Read-side: a stored confirmation no longer rests on the current claims. */
 	source_changed?: boolean
 	source_change?: string

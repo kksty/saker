@@ -484,3 +484,47 @@ test('battlefield knowledge explains each candidate by its recorded origin', asy
   assert.match(body(), /指挥官提名，目前显示为候选/)
   assert.doesNotMatch(body(), /执行者已声明这条知识/)
 })
+
+// An operator's or commander's text edit of a confirmed entry drops it back to
+// candidate, and the detail says why. The entry's curation history is readable
+// in place, with who filed each act and the reason a retirement carried.
+test('battlefield knowledge shows curation records and the edit that demoted it', async () => {
+  const base = {
+    status: 'candidate', when: '示例条件', outcome: 'success', tags: [],
+    created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
+  }
+  api.playbooksPage = async () => ({
+    playbooks: [
+      {
+        ...base, id: 'pb_e', title: '指挥官改过的样例', origin: 'executor', from_fact_ids: ['f_a'],
+        curations: [{ at: '2026-11-02T00:00:00Z', by: 'commander', action: 'edit' }],
+      },
+      {
+        ...base, id: 'pb_f', title: '执行者整理样例', origin: 'commander',
+        curations: [
+          { at: '2026-11-03T00:00:00Z', by: 'pt_in_1', action: 'retire', reason: '入口已修' },
+          { at: '2026-11-04T00:00:00Z', by: 'operator', action: 'restore' },
+        ],
+      },
+    ],
+    counts: { candidate: 2 }, total: 2,
+  })
+  await act(async () => {
+    renderer = create(React.createElement(ConfirmProvider, null, React.createElement(Playbooks)))
+  })
+  const body = () => JSON.stringify(renderer!.toJSON())
+  assert.match(body(), /正文已由指挥官改写，回到候选；执行者按新正文重新声明后恢复已确认/)
+  assert.doesNotMatch(body(), /执行者已声明这条知识/)
+  assert.match(body(), /整理记录/)
+  assert.match(body(), /改了正文/)
+  const executorRow = renderer!.root.findAllByType('button').find(node =>
+    node.findAllByType('span').some(span => span.children.includes('执行者整理样例')))
+  assert.ok(executorRow)
+  await act(async () => { executorRow.props.onClick() })
+  assert.match(body(), /整理记录/)
+  assert.match(body(), /退役/)
+  assert.match(body(), /入口已修/)
+  assert.match(body(), /pt_in_1/)
+  assert.match(body(), /操作员/)
+  assert.match(body(), /指挥官提名，目前显示为候选/)
+})

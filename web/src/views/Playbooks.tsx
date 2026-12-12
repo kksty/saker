@@ -50,6 +50,41 @@ function originLabel(origin: string) {
   return origin === 'executor' ? '执行者声明' : '指挥官提名'
 }
 
+// collab.ParticipantID: an intent's participant is "pt_" + its intent id, so a
+// curation filed by an executor is recognisable without another field.
+function isParticipant(by: string) {
+  return by.startsWith('pt_')
+}
+
+function curationActor(by: string) {
+  if (by === 'operator') return '操作员'
+  if (by === 'commander') return '指挥官'
+  return '执行者'
+}
+
+function curationAction(action: string) {
+  switch (action) {
+    case 'edit':
+      return '改了正文'
+    case 'archive':
+      return '归档'
+    case 'restore':
+      return '恢复'
+    case 'retire':
+      return '退役'
+    default:
+      return action
+  }
+}
+
+/** The latest curation when it was an operator's or commander's text edit: the
+ *  one act that drops a confirmed entry back to candidate. */
+function lastCuratedEdit(p: Playbook) {
+  const curations = p.curations ?? []
+  const last = curations[curations.length - 1]
+  return last && last.action === 'edit' && !isParticipant(last.by) ? last : undefined
+}
+
 export function Playbooks() {
   const confirm = useConfirm()
 
@@ -470,13 +505,18 @@ export function Playbooks() {
                   </p>
                 </Callout>
               )}
-              {current.status === 'candidate' && !current.source_changed && (
-                <Callout tone="warning" className="mt-3">
-                  {current.origin === 'executor'
-                    ? '执行者已声明这条知识。来源事实缺失、未核验、已失效，或缺少原始证据登记时，条目显示为候选。'
-                    : '这条知识由指挥官提名，目前显示为候选。'}
-                </Callout>
-              )}
+              {current.status === 'candidate' && !current.source_changed && (() => {
+                const edited = lastCuratedEdit(current)
+                return (
+                  <Callout tone="warning" className="mt-3">
+                    {edited
+                      ? `正文已由${curationActor(edited.by)}改写，回到候选；执行者按新正文重新声明后恢复已确认。`
+                      : current.origin === 'executor'
+                        ? '执行者已声明这条知识。来源事实缺失、未核验、已失效，或缺少原始证据登记时，条目显示为候选。'
+                        : '这条知识由指挥官提名，目前显示为候选。'}
+                  </Callout>
+                )
+              })()}
               {current.outcome === 'dead_end' && (
                 <Callout tone="info" className="mt-3">
                   这条路走不通。除非前提（版本、入口、权限）变了，不要原样重试。
@@ -565,6 +605,25 @@ export function Playbooks() {
                     ))}
                   </ul>
                 </details>
+              )}
+
+              {(current.curations ?? []).length > 0 && (
+                <div className="mt-4" data-testid="playbook-curations">
+                  <div className="saker-eyebrow mb-1.5">整理记录</div>
+                  <ul className="space-y-1">
+                    {(current.curations ?? []).map((c, index) => (
+                      <li key={`${c.at}:${index}`} className="text-[11px] leading-5 text-ink-2">
+                        <span className="text-ink-3">{fmtTime(c.at)}</span>
+                        {' · '}
+                        {curationActor(c.by)}
+                        {isParticipant(c.by) && <span className="font-mono"> {c.by}</span>}
+                        {' · '}
+                        {curationAction(c.action)}
+                        {c.reason && <span> · {c.reason}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               {current.source_run_id && (
