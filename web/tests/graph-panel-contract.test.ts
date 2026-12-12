@@ -60,3 +60,21 @@ test('the panel and the claim record keep the panel scale, no page reading class
   )
   assert.match(panel, /<h3 className="min-w-0 text-\[12px\] font-semibold text-ink">\{title\}<\/h3>/)
 })
+
+// A direction's two declarations render only when the registrant wrote one:
+// there is no placeholder line claiming "nothing changes".
+test('the intent panel shows the two declarations only when declared', () => {
+  assert.match(panel, /data-intent-declarations/)
+  assert.match(panel, /intent && \(intent\.side_effects \|\| intent\.invariants\)/)
+  assert.match(panel, /会改：/)
+  assert.match(panel, /依赖不变：/)
+  assert.doesNotMatch(panel, /未声明/)
+})
+
+// The fact panel prints the derived overlap window with the same wording as the
+// task book, and only when the server listed something.
+test('the fact panel shows the derived concurrency window', () => {
+  assert.match(claimRecord, /data-fact-concurrent-intents/)
+  assert.match(claimRecord, /concurrentIntentsLine\(concurrent\)/)
+  assert.match(claimRecord, /concurrent\.total > 0/)
+})

@@ -141,3 +141,51 @@ test('a direction with a run gets no editor, so history cannot be rewritten from
   })
   assert.equal(renderer!.toJSON(), null)
 })
+
+test('the two declarations are editable, capped at 160 and travel with the save', async () => {
+  const calls: unknown[][] = []
+  api.editIntent = async (...args: unknown[]) => {
+    calls.push(args)
+    return intent({ side_effects: '改后', invariants: '前提后', edit_version: 1 })
+  }
+  await act(async () => {
+    renderer = create(React.createElement(IntentPlanEditor, { intent: intent() }))
+  })
+  await act(async () => { button('编辑').props.onClick() })
+  const side = renderer!.root.findByProps({ 'aria-label': '会改什么' })
+  const invariants = renderer!.root.findByProps({ 'aria-label': '依赖什么不变' })
+  assert.equal(side.props.maxLength, 160)
+  assert.equal(invariants.props.maxLength, 160)
+  assert.match(String(side.props.placeholder), /会改什么：这一步会改动的外部状态/)
+  assert.match(String(invariants.props.placeholder), /依赖什么不变：这一步成立所依赖的前提/)
+  await act(async () => {
+    side.props.onChange({ target: { value: '会改 /admin 的密码' } })
+  })
+  await act(async () => {
+    invariants.props.onChange({ target: { value: '网络路径不变' } })
+  })
+  await act(async () => { await button('保存正文').props.onClick() })
+  assert.deepEqual(calls, [[
+    'in_1',
+    { version: 0, side_effects: '会改 /admin 的密码', invariants: '网络路径不变' },
+  ]])
+})
+
+test('an unchanged declaration is not resent', async () => {
+  const calls: unknown[][] = []
+  api.editIntent = async (...args: unknown[]) => {
+    calls.push(args)
+    return intent({ edit_version: 1 })
+  }
+  await act(async () => {
+    renderer = create(React.createElement(IntentPlanEditor, {
+      intent: intent({ side_effects: '已有声明', invariants: '已有前提' }),
+    }))
+  })
+  await act(async () => { button('编辑').props.onClick() })
+  await act(async () => {
+    renderer!.root.findByProps({ 'aria-label': '意图标题' }).props.onChange({ target: { value: '新标题' } })
+  })
+  await act(async () => { await button('保存正文').props.onClick() })
+  assert.deepEqual(calls, [['in_1', { version: 0, title: '新标题' }]])
+})

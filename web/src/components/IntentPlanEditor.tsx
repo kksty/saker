@@ -16,6 +16,8 @@ interface PlanDraft {
   version: number
   title: string
   description: string
+  sideEffects: string
+  invariants: string
   eval: string
 }
 
@@ -24,6 +26,8 @@ function fromIntent(intent: Intent): PlanDraft {
     version: intent.edit_version ?? 0,
     title: intent.title,
     description: intent.description,
+    sideEffects: intent.side_effects ?? '',
+    invariants: intent.invariants ?? '',
     eval: intent.eval ?? '',
   }
 }
@@ -33,6 +37,8 @@ function changedFields(base: PlanDraft, draft: PlanDraft): Omit<IntentPlanEdit, 
   for (const field of ['title', 'description', 'eval'] as const) {
     if (draft[field] !== base[field]) changes[field] = draft[field]
   }
+  if (draft.sideEffects !== base.sideEffects) changes.side_effects = draft.sideEffects
+  if (draft.invariants !== base.invariants) changes.invariants = draft.invariants
   return changes
 }
 
@@ -129,7 +135,7 @@ export function IntentPlanEditor({ intent, onSaved }: { intent: Intent; onSaved?
       </div>
       {!open && (
         <div className="mt-1 text-[11px] leading-relaxed text-ink-3">
-          派发前可改标题、说明与验收标准；派发后正文随任务书归档，运行中的变更走插话或续话。
+          派发前可改标题、说明、会改什么、依赖什么不变与验收标准；派发后正文随任务书归档，运行中的变更走插话或续话。
         </div>
       )}
       {open && (
@@ -152,6 +158,28 @@ export function IntentPlanEditor({ intent, onSaved }: { intent: Intent; onSaved?
               onChange={(event) => setDraft((prev) => ({ ...prev, description: event.target.value }))}
               placeholder="这一步要做什么；不规定具体打法"
               className="text-[12px]"
+            />
+          </div>
+          <div>
+            <div className="mb-1 text-[12px] font-medium text-ink-2">会改什么</div>
+            <Input
+              aria-label="会改什么"
+              maxLength={160}
+              value={draft.sideEffects}
+              onChange={(event) => setDraft((prev) => ({ ...prev, sideEffects: event.target.value }))}
+              placeholder="会改什么：这一步会改动的外部状态（可选，一两行）"
+              className="h-8 text-[12px]"
+            />
+          </div>
+          <div>
+            <div className="mb-1 text-[12px] font-medium text-ink-2">依赖什么不变</div>
+            <Input
+              aria-label="依赖什么不变"
+              maxLength={160}
+              value={draft.invariants}
+              onChange={(event) => setDraft((prev) => ({ ...prev, invariants: event.target.value }))}
+              placeholder="依赖什么不变：这一步成立所依赖的前提（可选，一两行）"
+              className="h-8 text-[12px]"
             />
           </div>
           <div>

@@ -14,6 +14,7 @@ import type {
   BoardResponse,
   ChatResult,
   ChatTarget,
+  ConcurrentIntents,
   ContinueIntentResult,
   Decision,
   DeciderStatus,
@@ -585,6 +586,8 @@ export const api = {
     title: string
     description: string
     doc?: string
+    side_effects?: string
+    invariants?: string
     eval?: string
     from_fact_ids?: string[]
     skills?: string[]
@@ -730,9 +733,13 @@ export const api = {
     return get<{ facts: Fact[] }>(`${pbase()}/api/facts${suffix}`).then((r) => r.facts ?? [])
   },
   fact: (id: string) =>
-    get<{ fact: Fact; version?: number; evidence: Evidence[]; reviews: FactReview[] }>(
-      `${pbase()}/api/facts/${encodeURIComponent(id)}`,
-    ),
+    get<{
+      fact: Fact
+      version?: number
+      evidence: Evidence[]
+      reviews: FactReview[]
+      concurrent_intents?: ConcurrentIntents | null
+    }>(`${pbase()}/api/facts/${encodeURIComponent(id)}`),
   // Verification is an append-only record: the 202 queues a real verifier run
   // and the verdict lands in reviews[]; no fact field changes.
   verifyFact: (id: string) =>
