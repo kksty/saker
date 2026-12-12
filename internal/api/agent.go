@@ -745,28 +745,22 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// postPeerMessage writes one participant-to-participant message into IOA. The
-// retry key is folded into the application id so a retried request reuses the
-// same event; the projection then answers whether it was already written.
+// postPeerMessage writes one participant-to-participant message into IOA. Only
+// a supplied key makes the send idempotent: the key is folded into the
+// application id so a retried request reuses the same event, while an ordinary
+// message gets a fresh id. The replay/conflict answer comes from sendOutgoing's
+// single projection check, which also reports whether this call created a
+// record.
 func (s *Server) postPeerMessage(ctx context.Context, id collab.Identity, req sendMessageReq, to, replyTo, quotedAppID string) (model.Message, bool, error) {
-	eventID := messageEventID("peer\x00" + id.ProjectID + "\x00" + id.ParticipantID + "\x00" + to + "\x00" + req.IdempotencyKey)
-	out := outgoingMessage{
+	eventKey := ""
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		eventKey = "peer\x00" + id.ProjectID + "\x00" + id.ParticipantID + "\x00" + to + "\x00" + key
+	}
+	return s.sendOutgoingWithStatus(ctx, outgoingMessage{
 		To: to, From: id.ParticipantID, Kind: req.Kind, Text: req.Text,
-		EventID: eventID, InReplyTo: quotedAppID, ReplyTo: replyTo,
+		EventID: messageEventID(eventKey), InReplyTo: quotedAppID, ReplyTo: replyTo,
 		FactRefs: req.FactRefs,
-	}
-	if req.IdempotencyKey != "" {
-		if old, ok, err := s.replayOutgoing(out); err != nil {
-			return model.Message{}, false, err
-		} else if ok {
-			return old, false, nil
-		}
-	}
-	msg, err := s.sendOutgoing(ctx, out)
-	if err != nil {
-		return model.Message{}, false, err
-	}
-	return msg, true, nil
+	})
 }
 
 // factView is the participant's summary shape: enough to decide whether to read

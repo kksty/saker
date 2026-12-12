@@ -1449,6 +1449,10 @@ func (s *Server) sayIntent(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 409, err.Error())
 		case errors.Is(err, ErrSayUnavailable), errors.Is(err, ErrMessageTransportUnavailable):
 			writeErr(w, 503, err.Error())
+		case errors.Is(err, store.ErrIdempotencyConflict):
+			// Same answer as the peer send: a reused key with other content is a
+			// conflict, not an internal failure.
+			s.writeOutboundError(w, err)
 		default:
 			writeErr(w, 500, err.Error())
 		}
@@ -1519,9 +1523,17 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 	// none was cited) travel in the body itself. The snapshot is taken after the
 	// reference check so the rendered claim is the row the check saw.
 	body := annotateMessage(text, s.Store.Snapshot(), in, refs)
+	// No key means no idempotency: the event id is fresh, as in every other
+	// unkeyed send (chatToExecutors, directiveMessageKey). Folding (intent,
+	// sender) without a key made every later say on the same direction collide
+	// with the first.
+	eventKey := ""
+	if key := strings.TrimSpace(idemKey); key != "" {
+		eventKey = "say\x00" + in.ID + "\x00" + from + "\x00" + key
+	}
 	msg, err := s.sendOutgoing(ctx, outgoingMessage{
 		To: collab.ParticipantID(id), From: from, Kind: "say", Text: body,
-		EventID:  messageEventID("say\x00" + in.ID + "\x00" + from + "\x00" + idemKey),
+		EventID:  messageEventID(eventKey),
 		FactRefs: refs, Interrupt: interrupt,
 	})
 	if err != nil {
