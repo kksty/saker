@@ -13,6 +13,7 @@ import (
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/lifecycle"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 // Slot requests are the participant side of the concurrency cap. An executor
@@ -33,8 +34,10 @@ func (s *Server) slotExhausted() bool {
 }
 
 // slotOpen reports the free slot count when a notification is worth sending.
-// scope is "project" or "instance" and names which reading is printed; no cap at
-// all means no request could have been refused, so nothing is sent.
+// scope is "project" or "instance" and names which reading is printed. ok is
+// false when no cap exists at all: there is room, but there is no free/limit
+// pair to print, so the notice says the project is uncapped instead. ok is also
+// false while a cap is full.
 func (s *Server) slotOpen() (free, limit int, scope string, ok bool) {
 	running := s.runningIntentCount()
 	projectLimit := s.maxRunsLimit()
@@ -90,8 +93,15 @@ func (s *Server) recordSlotRequest(r *http.Request, intentID string) {
 func (s *Server) NotifySlotWaiters() { s.notifySlotWaiters() }
 
 func (s *Server) notifySlotWaiters() {
+	if s.PostMessage == nil {
+		return
+	}
 	free, limit, scope, ok := s.slotOpen()
-	if !ok || s.PostMessage == nil {
+	// An operator who removes the last cap makes every recorded request
+	// answerable, but there is no free/limit pair to print. Leaving the rows
+	// there meant the refusal's promise ("有空位时会通知你") was never kept.
+	uncapped := s.maxRunsLimit() == 0 && s.maxWorkersLimit() == 0
+	if !ok && !uncapped {
 		return
 	}
 	type group struct {
@@ -99,6 +109,7 @@ func (s *Server) notifySlotWaiters() {
 		intents     []model.Intent
 	}
 	groups := map[string]*group{}
+	notes := map[string]string{}
 	type includedIntent struct {
 		id      string
 		waiters []model.SlotWaiter
@@ -108,14 +119,16 @@ func (s *Server) notifySlotWaiters() {
 		if len(in.SlotWaiters) == 0 {
 			continue
 		}
-		if in.Status != model.StatusPending || in.StoppedBy != "" || in.Wait != nil {
-			// Someone started, parked, stopped or settled it after the refusal:
-			// the request is answered by that transition, not by a notice.
+		note, answerable := slotWaiterNote(in)
+		if !answerable {
+			// An operator stop or a registered wait is the direction's own
+			// decision, not something a slot notice answers.
 			if err := s.Store.ClearSlotWaiters(in.ID); err != nil {
 				log.Printf("意图 %s：清理并发空位请求失败：%v", in.ID, err)
 			}
 			continue
 		}
+		notes[in.ID] = note
 		for _, w := range in.SlotWaiters {
 			if w.ParticipantID == "" || w.ParticipantID == collab.CommanderID {
 				continue
@@ -158,24 +171,39 @@ func (s *Server) notifySlotWaiters() {
 		names := make([]string, 0, len(g.intents))
 		ids := make([]string, 0, len(g.intents))
 		for _, in := range g.intents {
-			names = append(names, fmt.Sprintf("%s《%s》", collab.ParticipantID(in.ID), in.Title))
+			names = append(names, fmt.Sprintf("%s《%s》（%s）", collab.ParticipantID(in.ID), in.Title, notes[in.ID]))
 			ids = append(ids, in.ID)
 		}
-		text := fmt.Sprintf("并发空位：%s现在空闲 %d（上限 %d）。你想起跑的意图 %s 仍是待派发。",
-			where, free, limit, strings.Join(names, "、"))
-		// The event id names this refusal round, not just this shape of notice.
-		// Without the newest refusal time, a second blockage with the same
-		// participant, intents and counts reused the first id: with the same
-		// title it was folded as a replay and the request was cleared without
-		// ever being delivered; with a changed title it was a 409 conflict and
-		// the request stayed, never notified. A retry of the same batch keeps
-		// the id, so one failed write still sends one notice.
-		stamp := slotNoticeStamp(g.intents, g.participant)
+		var text, eventID string
+		if uncapped {
+			text = fmt.Sprintf("并发空位：项目现在不限并发（上限已取消）。你之前被挡的意图：%s。",
+				strings.Join(names, "、"))
+			// No free/limit numbers: they are the part that changed.
+			eventID = "slot:" + g.participant + ":" + strings.Join(ids, ",") + ":uncapped:" +
+				slotNoticeStamp(g.intents, g.participant)
+		} else {
+			text = fmt.Sprintf("并发空位：%s现在空闲 %d（上限 %d）。你之前被挡的意图：%s。",
+				where, free, limit, strings.Join(names, "、"))
+			// The event id names this refusal round, not just this shape of notice.
+			// Without the newest refusal time, a second blockage with the same
+			// participant, intents and counts reused the first id: with the same
+			// title it was folded as a replay and the request was cleared without
+			// ever being delivered; with a changed title it was a 409 conflict and
+			// the request stayed, never notified. A retry of the same batch keeps
+			// the id, so one failed write still sends one notice.
+			eventID = "slot:" + g.participant + ":" + strings.Join(ids, ",") +
+				fmt.Sprintf(":%d:%d", free, limit) + ":" + slotNoticeStamp(g.intents, g.participant)
+		}
 		_, err := s.sendOutgoing(context.Background(), outgoingMessage{
 			To: g.participant, From: model.NoticeSenderID, Kind: model.NoticeKindSlot, Text: text,
-			EventID: "slot:" + g.participant + ":" + strings.Join(ids, ",") +
-				fmt.Sprintf(":%d:%d", free, limit) + ":" + stamp,
+			EventID: eventID,
 		})
+		if err != nil && errors.Is(err, store.ErrIdempotencyConflict) {
+			// The projection already holds this exact event id with another body:
+			// the round's notice is in IOA, only its text moved (a retitled intent,
+			// or a status that changed after the write). That is delivered.
+			continue
+		}
 		if err != nil {
 			allSent = false
 			log.Printf("并发空位通知 %s 写入 IOA 失败：%v", g.participant, err)
@@ -190,6 +218,32 @@ func (s *Server) notifySlotWaiters() {
 		if err := s.Store.ClearSlotWaitersSeen(inc.id, inc.waiters); err != nil {
 			log.Printf("意图 %s：清理并发空位请求失败：%v", inc.id, err)
 		}
+	}
+}
+
+// slotWaiterNote says which state the notice reports for one direction, and
+// whether its recorded request is answerable at all. Claiming, parking and
+// settling clear the direction's own requests, so a request that survives on a
+// parked or finished row can only come from a refused retry or continue — the
+// requester is told the state and that it can start the next turn itself. A
+// registered wait and an operator stop are decisions, not requests, and are
+// cleared without a notice.
+func slotWaiterNote(in model.Intent) (string, bool) {
+	if in.Wait != nil || in.StoppedBy == model.StopActorOperator {
+		return "", false
+	}
+	switch in.Status {
+	case model.StatusPending:
+		if in.StoppedBy != "" {
+			return "", false
+		}
+		return "仍是待派发", true
+	case model.StatusParked:
+		return "仍是停放，现在可以自己 retry 或 continue", true
+	case model.StatusDone:
+		return "已结束，现在可以自己 retry 或 continue", true
+	default:
+		return "", false
 	}
 }
 

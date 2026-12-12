@@ -2123,6 +2123,11 @@ func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	runID, redelivered, err := s.retryIntentRunAs(id, req.Note, req.Resume, senderOf(r))
 	if err != nil {
+		// A cap refusal is the same promise as /run: the requester is told when a
+		// slot opens. The error keeps its refusal code and text either way.
+		if isCapacityError(err) {
+			s.recordSlotRequest(r, id)
+		}
 		var re *retryError
 		if errors.As(err, &re) {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": re.msg, "code": re.code})
@@ -2260,7 +2265,10 @@ func (s *Server) retryIntentRunAs(id, note string, resume bool, startedBy string
 		prompt := s.retryResumePrompt(in, prev, note)
 		runID, startErr := s.startRunWithAs(id, prompt, prev.ID, true, true, startedBy)
 		if startErr != nil {
-			return "", 0, &retryError{"retry_refused", "续跑未能启动：" + startErr.Error()}
+			// The refusal keeps its code and text, but stays recognizable: the
+			// handler records a slot request for a capacity refusal, exactly as
+			// /run does for a blocked start.
+			return "", 0, errors.Join(&retryError{"retry_refused", "续跑未能启动：" + startErr.Error()}, startErr)
 		}
 		// A saved IOA record is read by the next prompt's native inbox; there is
 		// no ledger queue and therefore nothing to count as "redelivered".

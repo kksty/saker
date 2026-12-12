@@ -62,6 +62,11 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	runID, continuedFrom, err := s.continueIntentRunAs(id, req.Note, senderOf(r))
 	if err != nil {
+		// A cap refusal is the same promise as /run: the requester is told when a
+		// slot opens. The refusal keeps its code and text.
+		if isCapacityError(err) {
+			s.recordSlotRequest(r, id)
+		}
 		var ce *continueError
 		if errors.As(err, &ce) {
 			status := http.StatusConflict
@@ -140,7 +145,11 @@ func (s *Server) continueIntentRunAs(id, note, startedBy string) (string, string
 	// transition is the explicit un-done.
 	release := s.reserveIntent(id)
 	defer release()
-	if in.Status == model.StatusDone {
+	// wasDone is read before the un-done write below: after it, in.Status is
+	// pending, so testing it again on the failure path never restored done and a
+	// refused continue left the direction as bare queued work.
+	wasDone := in.Status == model.StatusDone
+	if wasDone {
 		prepared, applied, err := s.Store.UpdateIntentIfCurrent(id, in.Status, in.RunID, func(i *model.Intent) {
 			i.Status = model.StatusPending
 			i.ClaimedBy = ""
@@ -159,7 +168,7 @@ func (s *Server) continueIntentRunAs(id, note, startedBy string) (string, string
 	prompt := s.continuePrompt(in, prev, note, s.readWorkerNote(filepath.Join(s.CaseRoot, id)))
 	runID, startErr := s.startRunWithAs(id, prompt, prev.ID, true, true, startedBy)
 	if startErr != nil {
-		if in.Status == model.StatusDone {
+		if wasDone {
 			// Nothing started: put the done status back so the direction does
 			// not sit as bare pending work the scheduler would dispatch fresh.
 			// The declared completion stays cleared, as history does.
@@ -167,7 +176,7 @@ func (s *Server) continueIntentRunAs(id, note, startedBy string) (string, string
 				i.Status = model.StatusDone
 			})
 		}
-		return "", "", &continueError{"continue_conflict", "续跑未能启动：" + startErr.Error()}
+		return "", "", errors.Join(&continueError{"continue_conflict", "续跑未能启动：" + startErr.Error()}, startErr)
 	}
 	return runID, prev.ID, nil
 }

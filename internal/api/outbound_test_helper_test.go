@@ -47,6 +47,17 @@ func (r *postRecorder) lookup(id string) (NativeMessage, bool) {
 	return msg, ok
 }
 
+// seed puts one already-delivered record in the projection without counting it
+// as a write this test made: a retry that reuses its id must see it.
+func (r *postRecorder) seed(msg NativeMessage) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID == nil {
+		r.byID = make(map[string]NativeMessage)
+	}
+	r.byID[msg.EventID] = msg
+}
+
 func (r *postRecorder) all() []PostMessageRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()

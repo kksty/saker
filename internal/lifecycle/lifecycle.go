@@ -581,6 +581,17 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 	if resume && continuedFrom != "" && in.RunID != continuedFrom {
 		return "", fmt.Errorf("意图已切换运行，拒绝续接过期 run %s", continuedFrom)
 	}
+	// State before capacity: only a direction that could start can be told "no
+	// room". A running direction answers "已在运行" (the caller may have raced a
+	// peer's start), and any other state is a state refusal. Otherwise the cap
+	// refusal would be recorded as a slot request on a direction that is not
+	// waiting for a slot at all.
+	if in.Status == model.StatusRunning {
+		return "", fmt.Errorf("intent %s 已在运行", id)
+	}
+	if in.Status != model.StatusPending && in.Status != model.StatusParked {
+		return "", fmt.Errorf("intent %s 不能起跑（状态为 %s）", id, in.Status)
+	}
 	if limit := s.o.ProjectLimit(); limit > 0 && s.o.RunningIntentCount() >= limit {
 		return "", &CapacityError{Scope: "project", Limit: limit}
 	}
@@ -588,9 +599,6 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 		if running := s.o.GlobalRunning(); running >= maxWorkers {
 			return "", &CapacityError{Scope: "instance", Limit: maxWorkers}
 		}
-	}
-	if in.Status == model.StatusRunning {
-		return "", fmt.Errorf("intent %s 已在运行", id)
 	}
 	run, nodeID, err := s.o.PlanRun(in, continuedFrom)
 	if err != nil {
