@@ -121,6 +121,22 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 			t.Errorf("commander skill missing playbook curation guidance %q", needle)
 		}
 	}
+	// Continuing a target that was already attacked starts from the ledger as it
+	// stands: earlier conclusions describe the conditions of their time, and
+	// re-checking is no longer the exception behind "prefer reuse" (operator,
+	// 2026-12-12). What to re-check and what to reuse stays the commander's call.
+	for _, needle := range []string{
+		"继续推进一个打过的目标时，先按账本现状重看",
+		"历史结论只描述当时的条件，判断、路线和笔记是线索，以带原件的观察为准",
+		"复查哪些、复用哪些仍由你判断",
+	} {
+		if !strings.Contains(string(body), needle) {
+			t.Errorf("commander skill missing the re-examination rule %q", needle)
+		}
+	}
+	if strings.Contains(string(body), "优先复用已记录的事实") {
+		t.Error("commander skill still makes reuse the default over re-examination")
+	}
 	// continue rebuilds the task book from the intent body, so its goal and
 	// eval stay the original ones. The evaluator keeps judging that original
 	// acceptance; a say/message cannot repurpose the run. The skill states the
@@ -640,6 +656,9 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 		"标题是下一次声明时的匹配键",
 		"重新声明同名打法即恢复",
 		"删除条目不在你的范围内",
+		// A continued session carries the executor's own earlier conclusions,
+		// and first-person ones anchor hardest: they are clues too.
+		"你之前轮次的判断也一样是线索：先按账本现状重建当前判断，再决定下一步",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing playbook curation guidance %q", want)
