@@ -13,6 +13,7 @@
 import { useMemo } from 'react'
 import { Badge, Callout, StatusIndicator } from '@cyber/ui'
 import { fmtTime, statusKind, statusLabel } from '@/lib/format'
+import { Prop } from '@/components/graph/Prop'
 import {
   claimReviewSummary,
   claimVersionLabel,
@@ -140,56 +141,31 @@ export function FactClaimDetail({
 
 export function FactClaimProvenance({ fact }: { fact: Fact }) {
   return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
-      <ClaimMeta
+    <div className="min-w-0">
+      <Prop
         label="声明"
         value={fact.declaration_id || '未记录'}
-        mono
         title={fact.declaration_id || '这条事实没有声明身份（旧写入或派生事实）'}
+        truncate
       />
-      <ClaimMeta
+      <Prop
         label="观察于"
         value={fact.observed_at ? fmtTime(fact.observed_at) : '未记录'}
         title="observed_at：观察发生的时刻，不是入账时刻"
+        mono={false}
       />
-      <ClaimMeta
+      <Prop
         label="执行现场"
         value={fact.execution_context_ref || '未记录'}
-        mono
         title={fact.execution_context_ref || '没有记录执行现场引用'}
+        truncate
       />
-      <ClaimMeta
+      <Prop
         label="断言指纹"
         value={fact.claim_hash ? `${fact.claim_hash.slice(0, 12)}…` : '未记录'}
-        mono
         title={fact.claim_hash || '没有记录断言指纹'}
+        truncate
       />
     </div>
-  )
-}
-
-function ClaimMeta({
-  label,
-  value,
-  mono = false,
-  title,
-}: {
-  label: string
-  value: string
-  mono?: boolean
-  title?: string
-}) {
-  return (
-    <>
-      <span className="text-[11px] leading-5 text-ink-3" title={title}>
-        {label}
-      </span>
-      <span
-        className={`saker-break min-w-0 text-[12px] leading-5 text-ink-2 ${mono ? 'font-mono' : ''}`}
-        title={title}
-      >
-        {value}
-      </span>
-    </>
   )
 }

@@ -35,6 +35,7 @@ import { IntentPlanEditor } from '@/components/IntentPlanEditor'
 import { RetryIntentDialog } from '@/components/RetryIntentDialog'
 import { RunEvidenceView } from '@/components/RunEvidenceView'
 import { CancelReasonCallout } from './CancelReasonCallout'
+import { Prop } from './Prop'
 import { RunSummaryLine } from './RunSummaryLine'
 import { api, ApiError, formatIntentActionError } from '@/lib/api'
 import { evidencePreviewFile, type PreviewFile } from '@/lib/evidence-preview'
@@ -112,30 +113,32 @@ function IntentStatusChip({ status, intent }: { status?: string; intent?: Intent
   )
 }
 
-/** A property row: 11px label in a fixed column, 13px value, one row height. */
-function Prop({
-  label,
-  value,
-  mono = true,
+/** A titled card in the panel. 意图 and 执行者 answer one question ("what is this
+ *  direction, who is running it"), so they share this container and heading
+ *  scale instead of one hairline section and one card. */
+function PanelCard({
   title,
+  extra,
+  ariaLabel,
+  children,
 }: {
-  label: string
-  value: ReactNode
-  mono?: boolean
-  title?: string
+  title: ReactNode
+  extra?: ReactNode
+  ariaLabel?: string
+  children: ReactNode
 }) {
   return (
-    <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-baseline gap-2 py-0.5" title={title}>
-      <span className="text-[11px] leading-4 text-ink-3">{label}</span>
-      <span
-        className={cn(
-          'saker-break min-w-0 text-[12.5px] leading-5 text-ink-2',
-          mono ? 'saker-nums font-mono' : '',
-        )}
-      >
-        {value}
-      </span>
-    </div>
+    <section
+      aria-label={ariaLabel}
+      data-panel-card
+      className="min-w-0 rounded-lg border border-hairline bg-surface-1/60 p-3"
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="min-w-0 text-[12px] font-semibold text-ink">{title}</h3>
+        {extra && <div className="ml-auto flex flex-wrap items-center gap-1.5">{extra}</div>}
+      </div>
+      <div className="min-w-0 space-y-1.5">{children}</div>
+    </section>
   )
 }
 
@@ -159,41 +162,56 @@ function IntentExecutor({ intentID, run, onOpenRun, onOpenConversation }: {
   const rosterRunID = executor?.run_id
 
   return (
-    <section aria-label="执行者" className="space-y-2 rounded-lg border border-hairline bg-surface-1/60 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[12px] font-semibold text-ink">执行者</h3>
-        {executor && onOpenConversation && (
-          <Button size="xs" variant="ghost" onClick={() => onOpenConversation(executor.id)}>查看通信 →</Button>
-        )}
-      </div>
-      <div className="saker-break">
-        <Prop label="意图 ID" value={intentID} />
-        {executor && (
-          <>
-            <Prop label="参与者 ID" value={executor.id} />
-            <Prop label="联系状态" mono={false} value={executor.contactable ? '可联系' : '当前不可联系'} />
-          </>
-        )}
-        {roster.error ? (
-          <div role="status" className="text-[11px] text-warning">参与者名单读取失败 <Button size="xs" variant="ghost" onClick={roster.reload}>重试</Button></div>
-        ) : !executor && (
-          <p className="text-[11px] text-ink-3">{roster.loading ? '正在读取参与者名单…' : '参与者名单中暂无此意图'}</p>
-        )}
-      </div>
-      {(run || rosterRunID) && <div className="saker-break border-t border-hairline pt-2">
-        {run ? (
-          <>
-            <RunSummaryLine run={run} onOpenRun={onOpenRun} />
-            {run.session_id && <Prop label="会话 ID" value={run.session_id} />}
-          </>
-        ) : rosterRunID && (
-          <Prop label="最近运行" value={onOpenRun
-            ? <Button size="xs" variant="ghost" onClick={() => onOpenRun(rosterRunID)}>{rosterRunID} →</Button>
-            : rosterRunID
-          } />
-        )}
-      </div>}
-    </section>
+    <PanelCard
+      ariaLabel="执行者"
+      title="执行者"
+      extra={
+        executor &&
+        onOpenConversation && (
+          <Button size="xs" variant="ghost" onClick={() => onOpenConversation(executor.id)}>
+            查看通信 →
+          </Button>
+        )
+      }
+    >
+      <Prop label="意图 ID" value={intentID} truncate />
+      {executor && (
+        <>
+          <Prop label="参与者 ID" value={executor.id} truncate />
+          <Prop label="联系状态" mono={false} value={executor.contactable ? '可联系' : '当前不可联系'} />
+        </>
+      )}
+      {roster.error ? (
+        <div role="status" className="text-[11px] text-warning">参与者名单读取失败 <Button size="xs" variant="ghost" onClick={roster.reload}>重试</Button></div>
+      ) : !executor && (
+        <p className="text-[11px] text-ink-3">{roster.loading ? '正在读取参与者名单…' : '参与者名单中暂无此意图'}</p>
+      )}
+      {(run || rosterRunID) && (
+        <div className="border-t border-hairline pt-2">
+          {run ? (
+            <>
+              <RunSummaryLine run={run} onOpenRun={onOpenRun} />
+              {run.session_id && <Prop label="会话 ID" value={run.session_id} truncate />}
+            </>
+          ) : rosterRunID && (
+            <Prop
+              label="最近运行"
+              title={rosterRunID}
+              value={
+                onOpenRun ? (
+                  <Button size="xs" variant="ghost" onClick={() => onOpenRun(rosterRunID)}>
+                    {rosterRunID} →
+                  </Button>
+                ) : (
+                  rosterRunID
+                )
+              }
+              truncate
+            />
+          )}
+        </div>
+      )}
+    </PanelCard>
   )
 }
 
@@ -560,6 +578,32 @@ function NodeWorkspace({
             <h2 className="saker-break text-[14px] font-semibold leading-5 text-ink">{node.label}</h2>
             {node.sub && <div className="saker-break mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{node.sub}</div>}
           </div>
+          {/* 断言的身份与来源: "how strong is this, and where did it come from"
+              is what the operator checks next, so it is one compact key/value
+              block after the title's own summary and before the body — the
+              review record, evidence and refs follow it. */}
+          {fact && (
+            <div data-fact-meta className="rounded-lg border border-hairline bg-surface-1/60 px-3 py-2">
+              <Prop label="置信" value={fact.declared_confidence || '—'} />
+              {/* The grade lives on the fact (like the title): show it here so
+                  clicking a vulnerability node answers "how severe" without
+                  leaving the graph. Absent means ungraded, not low. */}
+              <Prop
+                label="等级"
+                mono={false}
+                value={
+                  fact.severity ? (
+                    <Badge size="sm" variant={severityVariant(fact.severity)}>{severityLabel(fact.severity)}</Badge>
+                  ) : (
+                    <span className="text-ink-3">未标注</span>
+                  )
+                }
+              />
+              <Prop label="证明" value={fact.proof ?? '未记录'} />
+              <Prop label="创建" value={fmtTime(fact.created_at)} />
+              {detailFact && <FactClaimProvenance fact={detailFact} />}
+            </div>
+          )}
           {/* 正文 / 复现: the summary above is not the record. The detail read
               carries the full doc; the graph record is the fallback. It renders
               expanded by default — the operator opened the fact for the body —
@@ -754,29 +798,6 @@ function NodeWorkspace({
             </Section>
           )}
 
-          {fact && (
-            <Section title="事实元数据">
-              <Prop label="置信" value={fact.declared_confidence || '—'} />
-              {/* The grade lives on the fact (like the title): show it here so
-                  clicking a vulnerability node answers "how severe" without
-                  leaving the graph. Absent means ungraded, not low. */}
-              <Prop
-                label="等级"
-                mono={false}
-                value={
-                  fact.severity ? (
-                    <Badge size="sm" variant={severityVariant(fact.severity)}>{severityLabel(fact.severity)}</Badge>
-                  ) : (
-                    <span className="text-ink-3">未标注</span>
-                  )
-                }
-              />
-              <Prop label="证明" value={fact.proof ?? '未记录'} />
-              <Prop label="创建" value={fmtTime(fact.created_at)} />
-              {detailFact && <FactClaimProvenance fact={detailFact} />}
-            </Section>
-          )}
-
           {/* 出处：项目图谱记下了从哪来，但打不开（url / artifact / 已删的文件）。
               它不是证据，所以既不做成链接，也不和上面的证据合并计数（D44）。 */}
           {isFact && detailRefs.length > 0 && (
@@ -799,14 +820,15 @@ function NodeWorkspace({
           )}
 
           {intent && (
-            <Section title="意图">
+            <PanelCard title="意图">
               <Prop label="尝试" value={fmtInt(intent.attempts)} />
-              {intent.node && <Prop label="节点" value={intent.node} title="执行节点" />}
+              {intent.node && <Prop label="节点" value={intent.node} title={`${intent.node}（执行节点）`} truncate />}
               {node.model && (
                 <Prop
                   label="模型"
                   value={node.model}
-                  title="实际使用的模型"
+                  title={`${node.model}（实际使用的模型）`}
+                  truncate
                 />
               )}
               <Prop
@@ -815,13 +837,14 @@ function NodeWorkspace({
                 mono={false}
                 title={intent.created_by_participant_id ? `created_by_participant_id = ${intent.created_by_participant_id}` : '旧数据没有记录发起者'}
               />
+              <Prop label="创建" value={fmtTime(intent.created_at)} />
               {intent.updated_at && <Prop label="更新" value={fmtTime(intent.updated_at)} />}
               <Prop
                 label="计划正文"
                 value={`v${intent.edit_version ?? 0}${intent.edited_by ? ` · ${intent.edited_by}` : ''}`}
                 title="标题/说明/验收标准的版本；派发前可编辑，派发后正文随任务书归档"
               />
-            </Section>
+            </PanelCard>
           )}
           {helpers && helpers.calls > 0 && (
             <Section title="本轮助手">
