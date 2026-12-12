@@ -601,6 +601,12 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		// prompt only injects the whole note when the memory is really gone
 		// (D89).
 		r.Session = srv.CommanderRoundContext
+		// The capacity line comes from the lifecycle, the same accessor dispatch
+		// admission compares against. Reading it through the server (not a copy
+		// taken here) keeps a project-limit edit visible on the next round.
+		if srv.Lifecycle != nil {
+			r.Capacity = srv.Lifecycle.ProjectCapacity
+		}
 		// A finished engagement pauses itself. Waiting for the operator to notice
 		// an idle commander kept the header button on 「暂停项目」 after every goal
 		// was met (and let heartbeats keep waking for nothing); this flips the

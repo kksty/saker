@@ -4467,6 +4467,12 @@ type sessionDeciderStatus struct {
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 	db := s.Store.Snapshot()
 	v := board.BuildFromDB(db, 20)
+	// One reading for the board and admission: the lifecycle owns both the
+	// count and the cap, so a console that shows "0 free" and a /run that
+	// answers 409 cannot disagree.
+	if s.Lifecycle != nil {
+		v.Capacity = board.CapacityOf(s.Lifecycle.ProjectCapacity())
+	}
 	var operatorFrontier []operatorFrontierItem
 	if !harnessSession(r) {
 		operatorFrontier = s.operatorFrontier(db, v.Frontier)

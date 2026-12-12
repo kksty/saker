@@ -110,6 +110,33 @@ type View struct {
 	// the whole ledger. Build leaves it nil: the API/console board keeps its
 	// exact existing shape.
 	PromptDigest *PromptDigest `json:"prompt_digest,omitempty"`
+	// Capacity is the project's live concurrency reading. The API handler fills
+	// it from the same accessor admission uses; Build leaves it nil because the
+	// ledger alone cannot answer "is another run admissible". Limit 0 means
+	// uncapped, and then Free is absent instead of invented.
+	Capacity *Capacity `json:"capacity,omitempty"`
+}
+
+// Capacity is one reading of the project's intent slots.
+type Capacity struct {
+	Limit   int  `json:"limit"`
+	Running int  `json:"running"`
+	Free    *int `json:"free,omitempty"`
+}
+
+// CapacityOf builds the board view from the running/limit pair admission
+// compares. A cap lowered below the live count reports 0 free, never a
+// negative slot.
+func CapacityOf(running, limit int) *Capacity {
+	c := &Capacity{Limit: limit, Running: running}
+	if limit > 0 {
+		free := limit - running
+		if free < 0 {
+			free = 0
+		}
+		c.Free = &free
+	}
+	return c
 }
 
 // IngestPendingItem is one run with an incomplete handoff settlement.

@@ -71,6 +71,11 @@ type Runner struct {
 	// can answer CanResume; nil means the zero RoundContext, which injects the
 	// note in full (the safe side). Set before Start.
 	Session func() RoundContext
+	// Capacity reports the project's live intent count and cap (0 = uncapped).
+	// The hub wires it to the lifecycle's ProjectCapacity, the same reading
+	// admission uses, and it is read at the start of every round. nil means no
+	// reading; the prompt then omits the concurrency line.
+	Capacity func() (running, limit int)
 	// Settled is called once the project has nothing left to attend to: every
 	// goal is met and no intent is still waiting on the decider. The hub uses it
 	// to pause the project automatically, so a finished engagement stops
@@ -1567,6 +1572,12 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}
 	rc.NoteRead = d.NoteRead
 	rc.StaleNoteFacts = staleNoteFacts
+	// Read at the start of every round: the cap can be changed from the console,
+	// and a cached reading would describe the previous round's project.
+	if r.Capacity != nil {
+		running, limit := r.Capacity()
+		rc.Capacity = &Capacity{Running: running, Limit: limit}
+	}
 	r.mu.Lock()
 	if d.NoteRead != nil {
 		if r.last == nil {
