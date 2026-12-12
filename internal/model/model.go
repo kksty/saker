@@ -755,6 +755,13 @@ const (
 //   - the commander may only nominate a candidate (Origin=commander,
 //     Status=candidate), and it must cite the facts it inferred it from.
 //
+// Curation is not declaration. The operator, the commander and any executor may
+// rewrite an entry's text, archive or restore it, retire it, and each act
+// appends one PlaybookCuration. Confirmation belongs to the text the executor
+// used, so an operator's or commander's edit of a confirmed row drops it back to
+// candidate; the executor's own edit keeps the status, and its next declaration
+// of the title restores confirmation.
+//
 // Status is the writer's declaration, not a verdict: only Confirmed(facts)
 // answers "may this be called confirmed", from a non-empty provenance whose
 // every source exists, is not withdrawn, carries evidence and matches the claim
@@ -776,6 +783,10 @@ type Playbook struct {
 	// confirmation records when, by whom/what run, and which claim versions it
 	// accepted. A later re-confirmation appends; it never rewrites an older one.
 	Confirmations []PlaybookConfirmation `json:"confirmations,omitempty"`
+	// Curations is the append-only curation history: each explicit text edit,
+	// archival, restore or retirement records when, by whom, and (for a
+	// retirement) why. Like Confirmations, it only ever appends.
+	Curations []PlaybookCuration `json:"curations,omitempty"`
 	// SourceChanged/SourceChange are computed on read. They say that a stored
 	// confirmation no longer rests on the current source claims; the row and its
 	// confirmation history are left exactly as written.
@@ -819,6 +830,16 @@ type PlaybookConfirmation struct {
 	FromFactClaims map[string]uint64 `json:"from_fact_claims,omitempty"`
 }
 
+// PlaybookCuration is one explicit curation of a playbook entry: who filed it
+// how, when, and why. Text edits, archival and retirement each leave one; an
+// executor's re-declaration leaves a confirmation instead.
+type PlaybookCuration struct {
+	At     time.Time `json:"at"`
+	By     string    `json:"by"`     // operator | commander | participant id
+	Action string    `json:"action"` // edit | archive | restore | retire
+	Reason string    `json:"reason,omitempty"`
+}
+
 // ExperiencePattern describes recorded relationships to look up. Variable
 // names and entity bindings are authored explicitly, never inferred from titles.
 type ExperiencePattern struct {
@@ -851,6 +872,15 @@ const (
 
 	PlaybookSuccess = "success"
 	PlaybookDeadEnd = "dead_end"
+)
+
+// Curation actions. One explicit act appends one PlaybookCuration; an executor's
+// re-declaration of the tactic appends a confirmation instead.
+const (
+	PlaybookCurateEdit    = "edit"
+	PlaybookCurateArchive = "archive"
+	PlaybookCurateRestore = "restore"
+	PlaybookCurateRetire  = "retire"
 )
 
 // Message is the API view of one message send, and the decode shape of a legacy

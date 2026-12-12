@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -349,7 +350,7 @@ func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 		t.Fatalf("commander rewrote confirmed content: %+v", again)
 	}
 
-	retired, err := s.RetirePlaybook(conf.ID)
+	retired, err := s.RetirePlaybook(conf.ID, time.Time{}, "operator", "")
 	if err != nil || retired.Status != model.PlaybookRetired {
 		t.Fatalf("retire: %+v err=%v", retired, err)
 	}

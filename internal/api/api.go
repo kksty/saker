@@ -3140,7 +3140,7 @@ func (s *Server) listPlaybooks(w http.ResponseWriter, r *http.Request) {
 // retirePlaybook is operator/commander curation: the text stays, recall stops
 // using it. A wrong tactic is a lesson, so it is retired rather than deleted.
 func (s *Server) retirePlaybook(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Store.RetirePlaybook(r.PathValue("id"))
+	p, err := s.Store.RetirePlaybook(r.PathValue("id"), time.Time{}, senderOf(r), "")
 	if err != nil {
 		writeErr(w, 404, err.Error())
 		return

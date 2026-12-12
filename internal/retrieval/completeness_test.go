@@ -86,11 +86,11 @@ func TestExperienceArchiveRetainsMoreThanThreeHundredEntriesAndHistory(t *testin
 	if len(s.Playbooks()) != 305 {
 		t.Fatal("experience was evicted")
 	}
-	archived, err := s.ArchivePlaybook(first.ID, first.UpdatedAt, true)
+	archived, err := s.ArchivePlaybook(first.ID, first.UpdatedAt, true, "operator")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ArchivePlaybook(first.ID, first.UpdatedAt, false); err == nil {
+	if _, err = s.ArchivePlaybook(first.ID, first.UpdatedAt, false, "operator"); err == nil {
 		t.Fatal("stale curation accepted")
 	}
 	for _, p := range ExperienceCandidates(s.Snapshot(), ExperienceQuery{}) {
@@ -106,7 +106,7 @@ func TestExperienceArchiveRetainsMoreThanThreeHundredEntriesAndHistory(t *testin
 	if err != nil || len(h.History) != 2 {
 		t.Fatal("history missing")
 	}
-	if _, err = s.ArchivePlaybook(first.ID, archived.UpdatedAt, false); err != nil {
+	if _, err = s.ArchivePlaybook(first.ID, archived.UpdatedAt, false, "operator"); err != nil {
 		t.Fatal(err)
 	}
 }

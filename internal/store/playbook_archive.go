@@ -57,8 +57,10 @@ func ValidatePattern(p *model.ExperiencePattern) error {
 }
 
 // Archival is explicit curation. Neither a full list nor an executor update
-// silently removes or restores an operator's archived experience.
-func (s *Store) ArchivePlaybook(id string, expected time.Time, archived bool) (model.Playbook, error) {
+// silently removes or restores an operator's archived experience. Archive and
+// restore are open to the operator, the commander and an executor; each appends
+// one curation record.
+func (s *Store) ArchivePlaybook(id string, expected time.Time, archived bool, by string) (model.Playbook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, p := range s.db.Playbooks {
@@ -68,8 +70,14 @@ func (s *Store) ArchivePlaybook(id string, expected time.Time, archived bool) (m
 		if !p.UpdatedAt.Equal(expected) {
 			return model.Playbook{}, ErrPlaybookChanged
 		}
+		action := model.PlaybookCurateArchive
+		if !archived {
+			action = model.PlaybookCurateRestore
+		}
+		now := time.Now()
 		s.db.Playbooks[i].Archived = archived
-		s.db.Playbooks[i].UpdatedAt = time.Now()
+		s.db.Playbooks[i].UpdatedAt = now
+		s.db.Playbooks[i].Curations = append(s.db.Playbooks[i].Curations, model.PlaybookCuration{At: now, By: by, Action: action})
 		out := detachPlaybook(s.db.Playbooks[i])
 		return out, s.flushNoRev("playbook")
 	}

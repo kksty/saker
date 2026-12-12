@@ -156,6 +156,7 @@ func detachPlaybook(p model.Playbook) model.Playbook {
 		p.Confirmations[i].FromFactIDs = append([]string(nil), p.Confirmations[i].FromFactIDs...)
 		p.Confirmations[i].FromFactClaims = copyVersions(p.Confirmations[i].FromFactClaims)
 	}
+	p.Curations = append([]model.PlaybookCuration(nil), p.Curations...)
 	if p.Pattern != nil {
 		pattern := *p.Pattern
 		pattern.Nodes = append([]model.PatternNode(nil), pattern.Nodes...)

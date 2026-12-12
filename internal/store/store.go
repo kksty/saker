@@ -1357,7 +1357,8 @@ func (s *Store) PlaybookByID(id string) (model.Playbook, bool) {
 // of the tactic and always wins: it overwrites content, promotes a candidate,
 // revives a retired row and confirms the entry. A commander nomination may only
 // create or refine a candidate; it can never rewrite a row an executor
-// confirmed, because the commander never saw the bytes (D70).
+// confirmed, because the commander never saw the bytes (D70). Text curation is a
+// separate, explicit act (EditPlaybook).
 func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.When = strings.TrimSpace(p.When)
@@ -1461,7 +1462,9 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 		s.stampPlaybookSourcesLocked(cur, p.FromFactIDs)
 		cur.UpdatedAt = now
 	default:
-		// A confirmed or retired entry is not the commander's to edit.
+		// A nomination does not rewrite a confirmed or retired entry. Changing
+		// its text is an explicit curation edit (EditPlaybook), and restoring the
+		// confirmed label is the executor re-declaring the tactic.
 		return detachPlaybook(*cur), false, nil
 	}
 	return detachPlaybook(*cur), true, s.flush("playbook")
@@ -1525,19 +1528,27 @@ func samePlaybookConfirmation(a, b model.PlaybookConfirmation) bool {
 
 // RetirePlaybook drops an entry out of recall without deleting its text. A
 // wrong tactic is still a lesson: keeping it retired is friendlier than making
-// the same mistake again to relearn it.
-func (s *Store) RetirePlaybook(id string) (model.Playbook, error) {
+// the same mistake again to relearn it. by and reason are recorded with the
+// entry; a zero expected time skips the version check (the operator's console
+// retires without reading a version first).
+func (s *Store) RetirePlaybook(id string, expected time.Time, by, reason string) (model.Playbook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.db.Playbooks {
 		if s.db.Playbooks[i].ID != id {
 			continue
 		}
-		s.db.Playbooks[i].Status = model.PlaybookRetired
-		s.db.Playbooks[i].UpdatedAt = time.Now()
-		return detachPlaybook(s.db.Playbooks[i]), s.flush("playbook")
+		if !expected.IsZero() && !s.db.Playbooks[i].UpdatedAt.Equal(expected) {
+			return model.Playbook{}, ErrPlaybookChanged
+		}
+		now := time.Now()
+		p := &s.db.Playbooks[i]
+		p.Status = model.PlaybookRetired
+		p.UpdatedAt = now
+		p.Curations = append(p.Curations, model.PlaybookCuration{At: now, By: by, Action: model.PlaybookCurateRetire, Reason: reason})
+		return detachPlaybook(*p), s.flush("playbook")
 	}
-	return model.Playbook{}, fmt.Errorf("playbook %s not found", id)
+	return model.Playbook{}, os.ErrNotExist
 }
 
 var ErrPlaybookChanged = errors.New("战场知识已更新，请刷新后再操作")

@@ -25,7 +25,7 @@ func (s *Server) archivePlaybook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "archived is required")
 		return
 	}
-	out, err := s.Store.ArchivePlaybook(r.PathValue("id"), req.UpdatedAt, *req.Archived)
+	out, err := s.Store.ArchivePlaybook(r.PathValue("id"), req.UpdatedAt, *req.Archived, senderOf(r))
 	if err != nil {
 		code := 400
 		if errors.Is(err, store.ErrPlaybookChanged) {
