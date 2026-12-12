@@ -1187,10 +1187,13 @@ func (r *Runner) heartbeatWorthwhile() bool {
 }
 
 // heartbeatIdleDetail is what the card says when the heartbeat found no round
-// worth running. An open goal with no pending or running direction is not
-// "nothing changed": it is a decision the operator has to make (authorize the
-// next path or supply a direction), and the card must point at that instead of
-// a blank idle.
+// worth running. An open goal with nothing in flight is not "nothing changed",
+// and it is not only the operator's decision either: the commander's contract
+// hands it this state, and project_idle_open_work rides the intent change that
+// produced it, so one global round was already offered with that window. This
+// detail is what the card says once the window is consumed and the project is
+// still idle — the commander did not act (or its round is retrying), so the
+// next decision is either side's.
 func (r *Runner) heartbeatIdleDetail() string {
 	if r.Store == nil {
 		return "心跳：没有需要处理的变化"
@@ -1215,12 +1218,13 @@ func (r *Runner) heartbeatIdleDetail() string {
 			return "心跳：没有需要处理的变化"
 		}
 	}
-	// Name the row the project is blocked on. "等操作员下发" is true but generic;
-	// after a concrete request exists the operator needs its id to find it.
+	// Name the row the project is blocked on. The generic line is true but
+	// vague; after a concrete request exists the operator needs its id to find
+	// it.
 	if reqs := r.Store.PendingOperatorRequests(); len(reqs) > 0 {
 		return "目标未达成，没有在办意图：等操作员处理请求 " + reqs[0].ID
 	}
-	return "目标未达成，没有在办意图：等操作员下发或新意图"
+	return "目标未达成，没有在办意图：等指挥官或操作员决定下一步"
 }
 
 // idleGoalNeedsOperator is the idle state that deserves a structured operator
@@ -1324,40 +1328,10 @@ func (r *Runner) debounce(ctx context.Context, reason string) (string, bool) {
 	}
 }
 
-// blindSpotsUnwaived reports whether any open, met goal still carries a
-// Coverage.BlindSpots key that its declared CoverageScope did not waive. It is
-// a stop line, not a dispatch gate: the goal may be stamped, but the declared
-// surface is not closed until the operator either tests the cell or names its
-// Key in Waivers, so auto-pause must wait for one more decision round.
-//
-// Goals without a CoverageScope — every goal written before the field existed —
-// keep the old behaviour exactly: a met goal is finished. Duplicate blind-spot
-// rows are harmless: the answer is a boolean and waiving a key covers it once.
-func blindSpotsUnwaived(goals []model.Goal) bool {
-	for _, g := range goals {
-		if g.Closed || !g.Met || g.CoverageScope == nil || g.Coverage == nil {
-			continue
-		}
-		waived := make(map[string]bool, len(g.CoverageScope.Waivers))
-		for _, k := range g.CoverageScope.Waivers {
-			waived[k] = true
-		}
-		for _, bs := range g.Coverage.BlindSpots {
-			if !waived[bs.Key] {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (r *Runner) needsAttention() bool {
 	goals := r.Store.Goals()
-	unwaived := blindSpotsUnwaived(goals)
-	for _, g := range goals {
-		if !g.Closed && (!g.Met || g.ReceiptStale || unwaived) {
-			return true
-		}
+	if _, open := store.GoalOpenForAttention(goals); open {
+		return true
 	}
 	for _, in := range r.Store.ListIntents() {
 		switch in.Status {
@@ -1365,12 +1339,12 @@ func (r *Runner) needsAttention() bool {
 			// Queued work keeps the loop open to a global round: with nobody
 			// running, no executor is left to start what is queued. Whether a
 			// heartbeat buys that round is the attention window's call — the
-			// queued_work_idle reason rides the window that holds an intent's
-			// change and is consumed with it, so an already-asked queue stays
-			// quiet until the ledger moves. A direction whose last run failed
-			// also waits here, with the failure recorded for the decision. A
-			// direction someone stopped (the stop actor is on the row) is a
-			// decision already made.
+			// project_idle_open_work reason rides the window that holds an
+			// intent's change and is consumed with it, so an already-asked
+			// project stays quiet until the ledger moves. A direction whose last
+			// run failed also waits here, with the failure recorded for the
+			// decision. A direction someone stopped (the stop actor is on the
+			// row) is a decision already made.
 			if in.StoppedBy == "" {
 				return true
 			}
@@ -1398,7 +1372,7 @@ func (r *Runner) workFinished() bool {
 		return false
 	}
 	goals := r.Store.Goals()
-	if blindSpotsUnwaived(goals) {
+	if store.BlindSpotsUnwaived(goals) {
 		return false
 	}
 	for _, g := range goals {

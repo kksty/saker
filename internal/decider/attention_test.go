@@ -143,9 +143,14 @@ func TestNeedsAttentionForQueuedWorkNotForStopped(t *testing.T) {
 	}
 }
 
-// After a run ends there is no global reason for a round: the direction's own
-// transitions are local. The decider must return without spending a model call,
-// instead of buying a round on every run completion.
+// A project with no goals has nothing open once its last run ends: the
+// direction's own transitions are local and there is no contract target left to
+// judge (a queued direction or an open goal would raise
+// project_idle_open_work). The decider must return without spending a model
+// call, instead of buying a round on every run completion.
+//
+// Boundary: this is the no-goal shape. An open goal with the same run end does
+// ask once — TestIdleProjectWithAnOpenGoalAsksForOneRound.
 func TestRunWithoutGlobalReasonsAfterARunEndsDoesNotCallTheModel(t *testing.T) {
 	st := newStore(t)
 	in, err := st.CreateIntent(model.Intent{Title: "刚跑完的意图"})
@@ -225,7 +230,7 @@ func TestRunReachesTheModelForQueuedWork(t *testing.T) {
 	last := r.Status().LastAttention
 	found := false
 	for _, a := range last {
-		if a.Code == "queued_work_idle" && strings.Contains(a.Detail, "拨号失败") {
+		if a.Code == "project_idle_open_work" && strings.Contains(a.Detail, "拨号失败") {
 			found = true
 		}
 	}

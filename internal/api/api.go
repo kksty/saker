@@ -981,7 +981,7 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 	s.recordAction("intent", in.ID, in.Title)
 	// A participant that registers while no slot is free is remembered on the
 	// new row: it wanted to start this next step but could not yet. The
-	// commander/operator are not recorded (the commander sees queued_work_idle).
+	// commander/operator are not recorded (the commander sees project_idle_open_work).
 	if s.slotExhausted() {
 		s.recordSlotRequest(r, in.ID)
 	}
@@ -1227,7 +1227,7 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// A participant refused by a concurrency cap is remembered on the
 		// direction; a slot opening notifies it once. The commander's queue
-		// demand is queued_work_idle, so it is not recorded here.
+		// demand is project_idle_open_work, so it is not recorded here.
 		if isCapacityError(err) {
 			// The capacity read and the recorded request are not atomic: the
 			// holder can finish in the gap, and its notify then finds no row.

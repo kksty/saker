@@ -341,7 +341,7 @@ func TestParkedPremiseCorrectionDoesNotWake(t *testing.T) {
 
 // A pending direction whose last run failed has no holder: its run is over and
 // the row waits for the next dispatch. It is queued work. When nothing is
-// running or waiting, one queued_work_idle reason names the count and the
+// running or waiting, one project_idle_open_work reason names the count and the
 // recorded failure; a direction an actor stopped is a decision, not queued work.
 func TestQueuedWorkIdleNamesTheQueueAndFailures(t *testing.T) {
 	s := open(t)
@@ -370,7 +370,7 @@ func TestQueuedWorkIdleNamesTheQueueAndFailures(t *testing.T) {
 	batch := s.CommanderAttention()
 	var idle *AttentionReason
 	for i := range batch.Reasons {
-		if batch.Reasons[i].Code == "queued_work_idle" {
+		if batch.Reasons[i].Code == "project_idle_open_work" {
 			idle = &batch.Reasons[i]
 		}
 	}
@@ -403,19 +403,19 @@ func TestQueuedWorkIdleNamesTheQueueAndFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := queueDetail(s.CommanderAttention()); got != "" {
-		t.Fatalf("running work still raised queued_work_idle: %q", got)
+		t.Fatalf("running work still raised project_idle_open_work: %q", got)
 	}
 	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusWaiting }); err != nil {
 		t.Fatal(err)
 	}
 	if got := queueDetail(s.CommanderAttention()); got != "" {
-		t.Fatalf("waiting work still raised queued_work_idle: %q", got)
+		t.Fatalf("waiting work still raised project_idle_open_work: %q", got)
 	}
 }
 
 func queueDetail(a AttentionBatch) string {
 	for _, r := range a.Reasons {
-		if r.Code == "queued_work_idle" {
+		if r.Code == "project_idle_open_work" {
 			return r.Detail
 		}
 	}
@@ -425,4 +425,65 @@ func queueDetail(a AttentionBatch) string {
 func nowPointer() *time.Time {
 	t := time.Now()
 	return &t
+}
+
+// B9: the last run of a project with an unmet goal and nothing queued used to
+// raise no reason at all — intent transitions are local, and the queue was the
+// only intent-side demand — so the commander was never called for the state its
+// contract hands it. The reason must name the goal and the idle reading, ride
+// the window that holds the intent change, and not repeat after it is consumed.
+func TestIdleProjectWithAnOpenGoalRaisesOneReason(t *testing.T) {
+	s := open(t)
+	goal, err := s.AddGoal(model.Goal{Statement: "拿到初始立足点"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := s.CreateIntent(model.Intent{Title: "执行者收口的一步"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AdvanceCommanderAttention(s.CommanderAttention().Through); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateRun(run.ID, func(r *model.Run) {
+		r.Status = model.RunDone
+		r.EndedAt = nowPointer()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SettleIntentForRun(in.ID, run.ID, model.RunDone); err != nil {
+		t.Fatal(err)
+	}
+
+	batch := s.CommanderAttention()
+	detail := projectIdleDetail(batch)
+	if detail == "" {
+		t.Fatalf("an idle project with an unmet goal raised no reason: %+v", batch.Reasons)
+	}
+	if !strings.Contains(detail, "目标未达成") || !strings.Contains(detail, goal.ID) {
+		t.Fatalf("idle detail = %q, want the unmet goal %s", detail, goal.ID)
+	}
+	if !strings.Contains(detail, "没有 running 或 waiting") {
+		t.Fatalf("idle detail = %q, want the idle reading", detail)
+	}
+	// The window is one ask: consumed with its cursor, the same rows are silent.
+	if err := s.AdvanceCommanderAttention(batch.Through); err != nil {
+		t.Fatal(err)
+	}
+	if again := projectIdleDetail(s.CommanderAttention()); again != "" {
+		t.Fatalf("the same idle rows asked twice: %q", again)
+	}
+}
+
+func projectIdleDetail(a AttentionBatch) string {
+	for _, r := range a.Reasons {
+		if r.Code == "project_idle_open_work" {
+			return r.Detail
+		}
+	}
+	return ""
 }

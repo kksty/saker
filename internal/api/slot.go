@@ -65,7 +65,7 @@ func (s *Server) slotOpen() (free, limit int, scope string, ok bool) {
 var slotRefusalGap = func() {}
 
 // recordSlotRequest stores a participant's blocked start. The commander is
-// skipped: its queue demand is queued_work_idle, not a personal notice.
+// skipped: its queue demand is project_idle_open_work, not a personal notice.
 //
 // The refusal and this write are not atomic: the holder that made the start
 // read "full" can finish in between, and its notify runs before this row

@@ -96,8 +96,9 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 		case "intent":
 			// A direction's own transitions are local: they belong to the
 			// executors who registered, ran, parked or settled it. They do not
-			// ask for a global round. The one global queue signal is computed
-			// from the current rows below (queued_work_idle).
+			// ask for a global round. The one global signal computed from the
+			// rows below is an idle project with unfinished work
+			// (project_idle_open_work).
 			out.Local++
 		case "fact":
 			f := r.value.(model.Fact)
@@ -117,16 +118,20 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	if !out.More {
 		out.Through = mem.Seq
 	}
-	// Queued work with nobody running is the one intent-side demand that needs a
-	// global judgement: the executors are gone, so no peer can start the next
-	// direction.
+	// An idle project with unfinished work is the one intent-side demand that
+	// needs a global judgement: no executor is running, so no peer can start the
+	// next direction, and nothing else will happen until someone looks. The two
+	// shapes are queued work and an open goal the receipt does not stand for —
+	// the reading needsAttention uses. With the last run over, an open goal used
+	// to produce no reason at all: the project stopped until the operator woke
+	// it, although the commander's contract hands it exactly this state.
 	//
-	// The queue is read from the current rows, but it is demand only for the
-	// window that holds a change to an intent's row: a registration, a rewrite,
-	// a reopen or a park, and a run's start and end too (run rows are not in
-	// the journal, so a run reaches this window through its intent's row). The
-	// reason is delivered with that window and consumed with its cursor, so the
-	// same queue asks once and the next change asks again. Derived from the rows
+	// The rows are current, but the demand is only raised in the window that
+	// holds a change to an intent's row: a registration, a rewrite, a reopen or
+	// a park, and a run's start and end too (run rows are not in the journal, so
+	// a run reaches this window through its intent's row). The reason is
+	// delivered with that window and consumed with its cursor, so one idle
+	// episode asks once and the next change asks again. Derived from the rows
 	// alone it outlived the window that raised it: every read after the cursor
 	// had passed that change recomputed it, and each heartbeat bought the same
 	// round on an idle project until the ledger moved.
@@ -144,12 +149,24 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 			failed = append(failed, reason)
 		}
 	}
-	if queued > 0 && !busy && intentsChanged {
-		detail := fmt.Sprintf("%d 条待派发意图，当前没有 running 或 waiting 的意图", queued)
-		if len(failed) > 0 {
-			detail += fmt.Sprintf("；其中 %d 条上一轮失败：%s", len(failed), strings.Join(failed, "；"))
+	openGoal, goalOpen := GoalOpenForAttention(s.attentionGoals())
+	if (queued > 0 || goalOpen) && !busy && intentsChanged {
+		var parts []string
+		if queued > 0 {
+			text := fmt.Sprintf("%d 条待派发意图", queued)
+			if len(failed) > 0 {
+				text += fmt.Sprintf("；其中 %d 条上一轮失败：%s", len(failed), strings.Join(failed, "；"))
+			}
+			parts = append(parts, text)
 		}
-		reasons["queued_work"] = AttentionReason{Code: "queued_work_idle", Kind: "intent", ID: "queued_work", Detail: detail}
+		if goalOpen {
+			parts = append(parts, "目标未达成"+goalLabel(openGoal))
+		}
+		parts = append(parts, "当前没有 running 或 waiting 的意图")
+		reasons["project_idle"] = AttentionReason{
+			Code: "project_idle_open_work", Kind: "intent", ID: "project_idle",
+			Detail: strings.Join(parts, "；"),
+		}
 	}
 	// Explicit requests reach the commander through IOA: the hub's observer
 	// records a native_request reason for saved mail (below). There is no ledger
@@ -176,10 +193,76 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	return out
 }
 
+// attentionGoals is the current goal rows with the read-side receipt marks the
+// Goals() accessor computes. The caller holds the read lock; Goals() would take
+// it again.
+func (s *Store) attentionGoals() []model.Goal {
+	out := make([]model.Goal, len(s.db.Goals))
+	for i, g := range s.db.Goals {
+		out[i] = markGoalReceipt(detachGoal(g), s.db.Facts)
+	}
+	return out
+}
+
+// goalLabel renders the goal a notice names: its statement (clipped) and id. An
+// older row may carry only a quantified target, and a row with neither is still
+// identified by its id.
+func goalLabel(g model.Goal) string {
+	text := strings.TrimSpace(g.Statement)
+	if text == "" {
+		text = strings.TrimSpace(g.QuantifiedTarget)
+	}
+	if text == "" {
+		return "（" + g.ID + "）"
+	}
+	return "：" + clipEventText(text, 80) + "（" + g.ID + "）"
+}
+
+// BlindSpotsUnwaived reports whether any open, met goal still carries a
+// Coverage.BlindSpots key that its declared CoverageScope did not waive. It is
+// a stop line, not a dispatch gate: the goal may be stamped, but the declared
+// surface is not closed until the operator either tests the cell or names its
+// Key in Waivers, so auto-pause must wait for one more decision round.
+//
+// Goals without a CoverageScope — every goal written before the field existed —
+// keep the old behaviour exactly: a met goal is finished. Duplicate blind-spot
+// rows are harmless: the answer is a boolean and waiving a key covers it once.
+func BlindSpotsUnwaived(goals []model.Goal) bool {
+	for _, g := range goals {
+		if g.Closed || !g.Met || g.CoverageScope == nil || g.Coverage == nil {
+			continue
+		}
+		waived := make(map[string]bool, len(g.CoverageScope.Waivers))
+		for _, k := range g.CoverageScope.Waivers {
+			waived[k] = true
+		}
+		for _, bs := range g.Coverage.BlindSpots {
+			if !waived[bs.Key] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// GoalOpenForAttention names the first goal that keeps the project from being
+// finished: not closed, and either not met, its receipt stale, or the declared
+// surface still has an unwaived blind spot. It is the same reading the decider's
+// needsAttention uses, so "the project is idle with unfinished work" and "the
+// commander should look" cannot drift apart.
+func GoalOpenForAttention(goals []model.Goal) (model.Goal, bool) {
+	unwaived := BlindSpotsUnwaived(goals)
+	for _, g := range goals {
+		if !g.Closed && (!g.Met || g.ReceiptStale || unwaived) {
+			return g, true
+		}
+	}
+	return model.Goal{}, false
+}
+
 // documentLabel names the project document behind a history row. An unknown
 // kind keeps its raw name: a mapping bug must stay visible, not be mislabeled.
-func documentLabel(kind string) string {
-	switch kind {
+func documentLabel(kind string) string {	switch kind {
 	case DocumentScope:
 		return "起点"
 	case DocumentConstraints:
