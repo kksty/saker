@@ -2694,7 +2694,10 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	// The starting point and the end goal live in the project manifest before
 	// they are ever written as ledger documents. The task book carries them from
 	// the same sources a commander round reads, so an executor sees the whole
-	// engagement; the assignment and its acceptance stay its target.
+	// engagement; the assignment and its acceptance stay its target. The framing
+	// already renders both from the snapshot (store.CurrentGoalFrom); this loop
+	// is the idempotent fallback for a prompt built without that framing, and it
+	// reads the same rule, so the two can never print different ends.
 	for _, section := range []string{
 		projectDocumentSection("## 起点", s.scopeText()),
 		projectDocumentSection("## 终点", s.currentGoalStatement()),

@@ -250,7 +250,10 @@ func taskSourceLine(in model.Intent, prov promptProvenance) string {
 	switch taskSourceOf(in.CreatedBy) {
 	case taskSourceCommander:
 		return "【任务来源：指挥官登记】" + executor + provenance +
-			"该意图由指挥官登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。" +
+			// The concurrency rule is already in the collaboration section every
+			// task book carries (contract.SharedPremiseParallel); repeating it here
+			// put the same sentence in one brief twice.
+			"该意图由指挥官登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实；值得独立开展的下一步可以登记为待派发意图并起跑。" +
 			// The commander writes from the ledger and is told to phrase what it
 			// believes about the target as a possibility. This is the other half
 			// of that contract: a「可能是 X」in the brief is checked on scene
@@ -331,10 +334,12 @@ func writeProjectFraming(b *strings.Builder, db store.DB) {
 		}
 	}
 	if goal == "" {
-		for _, g := range db.Goals {
-			if !g.Closed && strings.TrimSpace(g.Statement) != "" {
-				goal = strings.TrimSpace(g.Statement)
-			}
+		// One rule for "which goal the project is judged by": the earliest open
+		// goal — the row the console edits and the commander reads. Picking the
+		// last one here made the task book print one end while a later
+		// supplemental section printed another.
+		if g, ok := store.CurrentGoalFrom(db); ok {
+			goal = strings.TrimSpace(g.Statement)
 		}
 	}
 	if start != "" {
