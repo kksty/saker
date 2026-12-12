@@ -707,12 +707,13 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/intents/{id}/retry", s.retryIntent)
 	mux.HandleFunc("GET /api/intents/{id}/retry-preview", s.retryPreview)
 	mux.HandleFunc("POST /api/intents/{id}/reopen", s.reopenIntent)
-	// Settle is the commander/operator's declared completion: no run closed the
-	// direction, but the recorded evidence is judged enough. It is not on the
-	// agent mux because a worker does not declare itself done.
+	// Settle is the declared completion: no run closed the direction, but the
+	// recorded evidence is judged enough. Both faces mount it: the operator and
+	// the commander close a stuck direction, and an executor closes its own.
 	mux.HandleFunc("POST /api/intents/{id}/settle", s.settleIntent)
-	// Continue is the operator/commander's "same worker session, next turn":
-	// it is not on the agent mux because a worker does not continue itself.
+	// Continue is "same worker session, next turn". Both faces mount it: the
+	// operator/commander restart a finished turn, and an executor continues its
+	// own direction (an operator stop is refused).
 	mux.HandleFunc("POST /api/intents/{id}/continue", s.continueIntent)
 	mux.HandleFunc("GET /api/facts", s.listFacts)
 	mux.HandleFunc("GET /api/changes", s.changes)
@@ -1323,7 +1324,7 @@ func (s *Server) startRunAfterInterruptionAs(id, autoRedispatchedFrom, startedBy
 			}
 			s.ensureSessionFile(previous, work)
 			if executor.CanResume(s.Exec, nodeID, work) {
-				prompt := s.continuePrompt(in, previous, "项目暂停或进程重启后恢复；按当前有效指令核对断点，再继续未完成工作", s.readWorkerNote(work))
+				prompt := s.continuePrompt(in, previous, "项目暂停或进程重启后恢复；按当前有效指令核对断点，再继续未完成工作", "", s.readWorkerNote(work))
 				return start(prompt, previous.ID, true)
 			}
 			newRun, err := start("", "", false)
@@ -1444,6 +1445,12 @@ var (
 // the same call, so "what the model can do, a human can do" (D42).
 func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// A peer's steer cancels the target's live turn and makes the note its whole
+	// next prompt: the project's peer policy applies before anything about the
+	// target's state is read or answered.
+	if s.peerRefusal(w, r, id) {
+		return
+	}
 	var req struct {
 		Note       string   `json:"note"`
 		RefFact    string   `json:"ref_fact"`
@@ -1478,6 +1485,11 @@ func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 // drained by the same run (D69).
 func (s *Server) sayIntent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// A peer's say reaches the target's live turn (and can interrupt it): the
+	// project's peer policy applies before any state is read or answered.
+	if s.peerRefusal(w, r, id) {
+		return
+	}
 	var req struct {
 		Text           string   `json:"text"`
 		RefFact        string   `json:"ref_fact"`

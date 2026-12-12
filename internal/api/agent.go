@@ -361,9 +361,10 @@ func (s *Server) agentParticipants(w http.ResponseWriter, r *http.Request) {
 		}
 		views[i].Authorized = &allowed
 		if !allowed {
-			// A row the caller may not message does not come with the address
-			// that skips the queue: the native send path is not checked against
-			// the peer policy, so the roster does not point it there.
+			// A row the caller may not message does not come with the live
+			// address: the roster withholds the direct session, so a denied peer
+			// reaches neither the send path nor its own say/steer target from
+			// this list. The policy itself is still checked on every write.
 			views[i].Session = ""
 		}
 	}

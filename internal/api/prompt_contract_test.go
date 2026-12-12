@@ -198,7 +198,7 @@ func TestContinuationPromptsDoNotPromiseUnwrittenIndexes(t *testing.T) {
 
 	prompts := map[string]string{
 		"retry resume": s.retryResumePrompt(in, prev, ""),
-		"continue":     s.continuePrompt(in, prev, "", ""),
+		"continue":     s.continuePrompt(in, prev, "", "", ""),
 		"fresh wake":   s.wakePrompt(in, false),
 	}
 	for name, prompt := range prompts {
