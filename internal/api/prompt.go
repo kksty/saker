@@ -250,7 +250,7 @@ func taskSourceLine(in model.Intent, prov promptProvenance) string {
 	switch taskSourceOf(in.CreatedBy) {
 	case taskSourceCommander:
 		return "【任务来源：指挥官登记】" + executor + provenance +
-			"该意图由指挥官登记，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。" +
+			"该意图由指挥官登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。" +
 			// The commander writes from the ledger and is told to phrase what it
 			// believes about the target as a possibility. This is the other half
 			// of that contract: a「可能是 X」in the brief is checked on scene
@@ -258,7 +258,7 @@ func taskSourceLine(in model.Intent, prov promptProvenance) string {
 			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走，并回话告诉它。"
 	case taskSourceExecutor:
 		return "【任务来源：同伴执行者 " + strings.TrimSpace(in.CreatedBy) + " 登记】" + executor + provenance +
-			"该意图由同伴登记，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提。"
+			"该意图由同伴登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实。"
 	case taskSourceOperator:
 		return "【任务来源：操作员登记】" + executor + provenance
 	default:

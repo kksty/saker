@@ -60,8 +60,12 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	start := sort.Search(len(mem.History), func(i int) bool { return mem.History[i].Seq > mem.AttentionThrough })
 	end := min(start+512, len(mem.History))
 	out.More = end < len(mem.History)
+	// intentsChanged is whether this window holds a change to an intent's row.
+	// It is what turns the idle queue below into a demand.
+	intentsChanged := false
 	for _, c := range mem.History[start:end] {
 		out.Through = c.Seq
+		intentsChanged = intentsChanged || c.Kind == "intent"
 		// Superseded failures/claims do not ask a model to undo a newer holder.
 		r, exists := s.records[recordKey(c.Kind, c.ID)]
 		if !exists || r.version != c.Version {
@@ -115,8 +119,17 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	}
 	// Queued work with nobody running is the one intent-side demand that needs a
 	// global judgement: the executors are gone, so no peer can start the next
-	// direction. It is derived from the current rows rather than a journal entry:
-	// the same queue keeps being true until a run starts or someone parks it.
+	// direction.
+	//
+	// The queue is read from the current rows, but it is demand only for the
+	// window that holds a change to an intent's row: a registration, a rewrite,
+	// a reopen or a park, and a run's start and end too (run rows are not in
+	// the journal, so a run reaches this window through its intent's row). The
+	// reason is delivered with that window and consumed with its cursor, so the
+	// same queue asks once and the next change asks again. Derived from the rows
+	// alone it outlived the window that raised it: every read after the cursor
+	// had passed that change recomputed it, and each heartbeat bought the same
+	// round on an idle project until the ledger moved.
 	queued, failed := 0, []string{}
 	busy := false
 	for _, in := range s.db.Intents {
@@ -131,7 +144,7 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 			failed = append(failed, reason)
 		}
 	}
-	if queued > 0 && !busy {
+	if queued > 0 && !busy && intentsChanged {
 		detail := fmt.Sprintf("%d 条待派发意图，当前没有 running 或 waiting 的意图", queued)
 		if len(failed) > 0 {
 			detail += fmt.Sprintf("；其中 %d 条上一轮失败：%s", len(failed), strings.Join(failed, "；"))

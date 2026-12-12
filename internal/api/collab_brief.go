@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/contract"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -47,7 +48,7 @@ func (s *Server) collaborationSection(self model.Intent) string {
 	// The shared premise is not a lock: a fact several directions mount is the
 	// point of the graph, and the concurrency cap (not a per-fact or per-host
 	// rule) is what decides when they run.
-	b.WriteString("- 同一个前提可以同时挂多条意图并行：一条事实挂了几条意图、同一台机器上有几个互不依赖的结果，都可以各自登记并同时起跑；已有意图在跑不妨碍再登记再起跑，并发以 /run 的 409 和 board 的并发读数为准。\n")
+	b.WriteString("- " + contract.SharedPremiseParallel + "\n")
 	b.WriteString("- 消息尽快回：读到同伴或指挥官发给你的消息，做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工——对方可能正等这句话决定下一步；哪怕只是「收到，现在在做 X」或什么时候给结果。回什么由你判断，带上事实 ID。\n")
 	if len(peers) > 0 {
 		b.WriteString("- 同伴：\n")

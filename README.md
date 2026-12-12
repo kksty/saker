@@ -245,7 +245,7 @@ pwsh -File scripts/gate.ps1 # Windows PowerShell
 
 ## 深入阅读
 
-- [核心架构文档](docs/01-architecture.md) — 系统边界、意图长链路、账本、漏洞库、覆盖与盲区、工具审批
+- [核心架构文档](docs/01-architecture.md) — 系统边界、意图粒度与挂载、账本、漏洞库、覆盖与盲区、工具审批
 - [关键机制详解](docs/02-key-mechanisms.md) — SQLite 事务、证据归属、IOA 通信投影、会话交接与离线修复
 - [设计取向与协作底线](AGENTS.md) — 为什么平台不替模型做准入、不设静态剧本
 - [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md)

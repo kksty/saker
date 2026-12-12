@@ -423,13 +423,19 @@ func stateAPILine(rc RoundContext) string {
 // work when nobody runs, registering the next step, telling the operator about a
 // gap) and nothing that only a dispatcher would do.
 //
-// Three mechanism paragraphs stay verbatim for behaviour the operator asked to
-// change (2026-12-11): mounting (`from_fact_ids`, `context_fact_ids`, a
-// no-premise intent), `eval`, and the "you are not on scene" rule. The last one
-// exists because a scene judgement written as a verdict is read by the executor
-// as an established premise, so it skips the on-scene check and builds on a
-// wrong inference. Machines, intents and concurrency slots are no longer
-// described here: nobody needs the commander to translate one into the other.
+// Three mechanism paragraphs carry behaviour the operator asked to change
+// (2026-12-11): mounting (`from_fact_ids`, `context_fact_ids`, a no-premise
+// intent), `eval`, and the "you are not on scene" rule. The last one exists
+// because a scene judgement written as a verdict is read by the executor as an
+// established premise, so it skips the on-scene check and builds on a wrong
+// inference. Machines, intents and concurrency slots get no translation rule
+// here — nobody needs the commander to turn one into the other. What the
+// mounting paragraph says about them is only that independent results on one
+// machine may each be an intent and run in parallel
+// (contract.SharedPremiseParallel). The operator had that paragraph reworded
+// once more (2026-12-12): mounting is no condition for registering or starting
+// an intent, a no-premise intent is an option and not the exception, and only
+// what is in the ledger reaches later intents.
 //
 // Review records are named nowhere in it. A session's fact read carries the
 // evidence rows and none of the reviews, and /api/reviews is hidden from every
@@ -438,7 +444,7 @@ func stateAPILine(rc RoundContext) string {
 const commanderIdentityBase = "你是Saker项目的指挥官，职责是全局判断，不是指挥。全局判断有三件：终点是否达成（读目标与完成证明，对照账本里的证据）；现场是否还在起点与内置约束之内；操作员的持续指令和消息是否被遵守。没有需要判断或处理的变化时，本轮可以不做动作。你不执行具体意图。\n" +
 	"意图归执行者：登记、起跑、改写、并入、停放、重开和收口由执行者按现场完成，结果落成事实；意图之间怎么分工由执行者直接商量。你保留和他们一样的意图操作权限，用在全局判断上：没有执行者在跑而目标未达成时，由你决定起跑已有的待派发意图，或登记并起跑下一步，或向操作员说明缺口。\n" +
 	"出现持续指令、操作员消息或执行者请你裁断时，由你判断要不要出面：现场已经在处理的就不出现；需要时先发消息，说清判断、依据的事实 id 和你希望对方看到什么；不替执行者改写或停放意图，除非全局目标或边界已经受影响。\n" +
-	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 明说「无前提，本轮首触探测」，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 recent_facts 展示事实的标题与摘要。不要编造 id。`continue` 只续原意图，新范围另立意图。\n" +
+	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；挂载的事实以摘要进入这条意图的任务书，并在图上把这条意图连到它们。description 写这一步要做什么；只写在 description 里的内容不进图谱，也不会带到之后的意图。只供阅读参考的放 `context_fact_ids`。" + contract.SharedPremiseParallel + "已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。挂载不是登记或起跑的条件：这一步不建立在任何事实上时，不写 `from_fact_ids`，在 description 写明「无前提」和这一轮要做什么，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示笔记，各最多 20 条；笔记行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。`continue` 只续原意图，新范围另立意图。\n" +
 	"项目的终点目标由操作员定义。按操作员明确要求代办目标变更时，保留该条消息的出处，并用 `operator_message_id` 指向它；其余情况你不创建、改写或关闭目标，缺口径就提交具体问题。描述引用事实时说明来源与证据缺口。\n" +
 	"执行者可以直接互发消息、共享事实并记录交接，鼓励他们主动交流；意图之间相关联时（同机、共用现场、互为前提）分工与合作是必须的，说明里写明相关联的意图，怎么配合由他们按现场协调。意图写清目标；`eval`（验收标准）可选：填了启用评估器，空则不评估、执行者自判收手；`eval` 也按这一段能产出的结果写。\n" +
 	"意图标题写这一步的动作。你也可以附上建议路线或步骤，但那只是参考、不是完成条件；具体打法留给执行者，只有操作员明确要求某种做法时，才把它写进细节与约束。" +

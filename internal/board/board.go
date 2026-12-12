@@ -206,9 +206,9 @@ type FrontierItem struct {
 	Ready   bool     `json:"ready"`
 	Blocked []string `json:"blocked_on,omitempty"`
 	// Prerequisites is how many from_fact_ids the direction names. NoPremise
-	// marks a direction that was created without any recorded premise: legal for
-	// a first authorized reconnaissance, but the commander should see it instead
-	// of discovering later that the graph has no causal edge there.
+	// marks a direction that mounts no fact: mounting is no condition for
+	// registering or starting one, and the graph simply has no edge to it. It
+	// is shown so a reader sees that instead of discovering it later.
 	Prerequisites int  `json:"prerequisites"`
 	NoPremise     bool `json:"no_premise,omitempty"`
 	// PremiseChanged lists premises whose claim version differs from the

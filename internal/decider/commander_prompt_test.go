@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/contract"
 )
 
 // The role has to be in every round prompt, not only in the first turn: a long
@@ -187,13 +188,21 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 		t.Fatalf("commander identity still tells the commander to wait: %q", id)
 	}
 	for _, want := range []string{
-		"board 的 recent_facts 展示事实的标题与摘要",
+		"board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示笔记，各最多 20 条",
+		"笔记行只带标题、适用范围和结果标签，正文不进入决策上下文",
 		"现状见 `GET /api/intents/{id}/readiness`",
 		"已撤回的事实不能挂载",
 	} {
 		if !strings.Contains(id, want) {
 			t.Errorf("commander identity missing %q", want)
 		}
+	}
+	// The board's session face split its fact list into recent_findings and
+	// recent_notes. The identity kept naming the old recent_facts, a field no
+	// payload carries, so the commander was sent after something it could not
+	// read; the board the prompt rides is the session face (board.ForSession).
+	if strings.Contains(id, "recent_facts") {
+		t.Errorf("commander identity still names the board's retired recent_facts list: %q", id)
 	}
 	// The deleted status vocabulary must not leak back into the prompt: the
 	// ledger has no such state to read.
@@ -204,6 +213,40 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 	}
 	if !strings.Contains(id, "按操作员明确要求代办目标变更时，保留该条消息的出处") {
 		t.Error("commander identity omits the operator's role in goal changes")
+	}
+}
+
+// Mounting is not the price of admission. The identity used to present
+// mounting as what links one intent to the next, to offer a no-premise intent
+// only as the exception (「确实没有任何事实可引时…无前提，本轮首触探测」), and it no
+// longer carried the sentence that one premise may hold several parallel
+// intents. On a live project a commander read `from_fact_ids` as a condition:
+// it parked an intent because no mountable premise was left and registered
+// nothing more, until the operator said a new intent can start over and run in
+// parallel. The ledger checks only that a mounted fact exists and is not
+// withdrawn, so the mounting paragraph now says that mounting is no condition
+// at all and carries the shared-premise sentence, read identically in the
+// executor brief and the two skills
+// (api.TestSharedPremiseSentenceIsTheSameInBriefRoundAndSkills).
+//
+// Boundary: the parallel sentence is pinned where it sits, after the reading
+// references and before the withdrawal rule; the rest of the paragraph is held
+// by the other identity tests.
+func TestCommanderIdentityMakesMountingAnOptionNotACondition(t *testing.T) {
+	id := commanderIdentityBase
+	for _, want := range []string{
+		"挂载的事实以摘要进入这条意图的任务书，并在图上把这条意图连到它们。description 写这一步要做什么；只写在 description 里的内容不进图谱，也不会带到之后的意图。",
+		"只供阅读参考的放 `context_fact_ids`。" + contract.SharedPremiseParallel + "已撤回的事实不能挂载",
+		"挂载不是登记或起跑的条件：这一步不建立在任何事实上时，不写 `from_fact_ids`，在 description 写明「无前提」和这一轮要做什么，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员",
+	} {
+		if !strings.Contains(id, want) {
+			t.Errorf("commander identity missing %q", want)
+		}
+	}
+	for _, gone := range []string{"意图之间的衔接靠挂载体现", "确实没有任何事实可引时", "首触探测"} {
+		if strings.Contains(id, gone) {
+			t.Errorf("commander identity still frames mounting as a condition: %q", gone)
+		}
 	}
 }
 

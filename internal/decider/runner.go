@@ -1362,10 +1362,15 @@ func (r *Runner) needsAttention() bool {
 	for _, in := range r.Store.ListIntents() {
 		switch in.Status {
 		case model.StatusPending:
-			// Queued work needs a round — dispatching it is this loop's job. A
-			// direction whose last run failed also waits here, with the failure
-			// recorded for the decision. A direction someone stopped (the stop
-			// actor is on the row) is a decision already made.
+			// Queued work keeps the loop open to a global round: with nobody
+			// running, no executor is left to start what is queued. Whether a
+			// heartbeat buys that round is the attention window's call — the
+			// queued_work_idle reason rides the window that holds an intent's
+			// change and is consumed with it, so an already-asked queue stays
+			// quiet until the ledger moves. A direction whose last run failed
+			// also waits here, with the failure recorded for the decision. A
+			// direction someone stopped (the stop actor is on the row) is a
+			// decision already made.
 			if in.StoppedBy == "" {
 				return true
 			}

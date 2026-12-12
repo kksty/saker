@@ -106,7 +106,7 @@ func TestDiscoveryWithAnExplicitConsumerStaysLocal(t *testing.T) {
 // post-run fact bought a commander round.
 func TestDiscoveryWithoutAConsumerStaysLocal(t *testing.T) {
 	s := open(t)
-	in, err := s.CreateIntent(model.Intent{Title: "已结束的方向"})
+	in, err := s.CreateIntent(model.Intent{Title: "已结束的意图"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestIntentLifecycleChangesStayLocal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	done, err := s.CreateIntent(model.Intent{Title: "已经做完的方向"})
+	done, err := s.CreateIntent(model.Intent{Title: "已经做完的意图"})
 	if err != nil {
 		t.Fatal(err)
 	}

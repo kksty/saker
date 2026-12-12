@@ -161,6 +161,13 @@ func TestNewFactsQueueWithoutCancelingActiveCommander(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no active round")
 	}
+	// A fact on its own is local and buys no round, and the first round already
+	// consumed the queue it was shown: the same queue is not asked twice. The
+	// change that admits the round behind the active one is the queue moving —
+	// a pending intent registered meanwhile carries its own window.
+	if _, err := st.CreateIntent(model.Intent{Title: "registered during the round"}); err != nil {
+		t.Fatal(err)
+	}
 	_, _ = st.AddFact(model.Fact{Title: "new"})
 	for range 10 {
 		r.Wake("fact")

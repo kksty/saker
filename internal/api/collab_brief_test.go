@@ -5,7 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/contract"
+	"github.com/kksty/saker/internal/decider"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/skills"
 )
 
 func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
@@ -166,5 +170,49 @@ func TestCollaborationSectionCarriesPeerRecentFacts(t *testing.T) {
 		if strings.Contains(got, unwanted) {
 			t.Fatalf("section leaked %q:\n%s", unwanted, got)
 		}
+	}
+}
+
+// The sentence that a shared premise is not a lock has to read the same
+// wherever a model may meet it: the executor brief, the commander round and the
+// two skills. It used to live only in the brief and the collaborate skill — the
+// commander round lost it with the per-machine counting rules — and each copy
+// was a literal of its own. All four places are held to one literal here, and
+// the two prompts render one constant (contract.SharedPremiseParallel), so
+// none of them can drift from the others again. A commander that met the
+// mounting rule without it read `from_fact_ids` as the price of admission and
+// stopped registering when nothing ahead could be mounted.
+//
+// Boundary: this pins the sentence, not its neighbours — each place still words
+// its own surroundings, and the executor brief's copy is a bullet of the
+// collaboration section while the others run it into a paragraph.
+func TestSharedPremiseSentenceIsTheSameInBriefRoundAndSkills(t *testing.T) {
+	const want = "同一个前提可以同时挂多条意图并行：一条事实挂了几条意图、同一台机器上有几个互不依赖的结果，都可以各自登记并同时起跑；已有意图在跑不妨碍再登记再起跑，并发以 /run 的 409 和 board 的并发读数为准。"
+	s, p := newBindingServer(t)
+	self, err := p.Store.CreateIntent(model.Intent{Title: "自己"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collaborate, err := skills.Body(skills.Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commander, err := skills.Body(skills.Commander)
+	if err != nil {
+		t.Fatal(err)
+	}
+	places := []struct{ name, text string }{
+		{"executor brief", s.collaborationSection(self)},
+		{"commander round", decider.CommanderRoundPrompt(board.View{}, "", "", decider.ContextStatus{}, decider.RoundContext{})},
+		{"collaborate skill", collaborate},
+		{"commander skill", commander},
+	}
+	for _, place := range places {
+		if !strings.Contains(place.text, want) {
+			t.Errorf("the %s does not carry the shared-premise sentence verbatim", place.name)
+		}
+	}
+	if contract.SharedPremiseParallel != want {
+		t.Fatalf("contract.SharedPremiseParallel = %q, want the sentence every place is held to", contract.SharedPremiseParallel)
 	}
 }

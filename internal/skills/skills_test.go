@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kksty/saker/internal/contract"
 )
 
 func TestEnsureWritesEmbeddedSkills(t *testing.T) {
@@ -424,7 +426,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	// the goal itself is not a next step to register. The skill must not
 	// hardcode a step size in either direction.
 	for _, want := range []string{
-		"下一步是长链路的一环",
+		"登记时挂上这一步建立在其上的事实",
 		"粒度由你选",
 		"平台没有固定粒度",
 		"让每个分支在自己的上下文里展开",
@@ -523,7 +525,7 @@ func TestCollaborateSkillLetsSharedPremisesRunInParallel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "同一个前提可以同时挂多条意图并行：一条事实挂了几条意图、同一台机器上有几个互不依赖的结果，都可以各自登记并同时起跑；已有意图在跑不妨碍再登记再起跑，并发以 /run 的 409 和 board 的并发读数为准。"
+	want := contract.SharedPremiseParallel
 	if !strings.Contains(body, want) {
 		t.Fatal("collaborate skill does not state the shared-premise parallel rule")
 	}
@@ -558,6 +560,102 @@ func TestCollaborateSkillNamesTheDeliverableAddresses(t *testing.T) {
 	for _, banned := range []string{"run/session 地址", "`run_id` 是定位入口"} {
 		if strings.Contains(body, banned) {
 			t.Errorf("collaborate skill still presents run_id as an address: %q", banned)
+		}
+	}
+}
+
+// The intent operations the skill offers are the ones the participant face
+// routes. That face has no cancel for an intent (park is the stop), and an
+// executor never sees the project face. The operation list used to name an
+// action with no interface (取消), and the pointer line ended by invoking a
+// mechanism the executor cannot use (与项目面同一套处理函数): both read as
+// something to look for and neither can be called. Boundary: 取消 stays
+// legitimate elsewhere in the skill, where a run or a turn is cancelled by a
+// pause, a lease or a handoff — never as an intent operation the executor
+// performs — so only the operation list is held to this.
+func TestCollaborateSkillOffersOnlyIntentOperationsTheParticipantFaceRoutes(t *testing.T) {
+	body, err := Body(Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "改写、并入、停放、重试、重开、收口、续跑已有意图同样由执行者直接做"
+	if !strings.Contains(body, want) {
+		t.Errorf("collaborate skill's intent operation list is not %q", want)
+	}
+	for _, banned := range []string{"项目面"} {
+		if strings.Contains(body, banned) {
+			t.Errorf("collaborate skill points the executor at a face it cannot see: %q", banned)
+		}
+	}
+}
+
+// The registration row used to offer a no-premise intent as the exception
+// (「确实没有可挂的事实时…无前提，本轮首触探测」) and said nothing about several
+// intents sharing one premise. Mounting is no condition for registering or
+// starting an intent, so the row states it as an option beside mounting and
+// carries the shared-premise sentence — the same text as the executor brief,
+// the commander round and the collaborate skill
+// (api.TestSharedPremiseSentenceIsTheSameInBriefRoundAndSkills).
+// Boundary: the interface usage around it — the route, the fields, the node
+// placement — is not reworded, and is still held by
+// TestCommanderSkillStatesGlobalJudgement.
+func TestCommanderSkillOffersNoPremiseAsAnOption(t *testing.T) {
+	body, err := Body(Commander)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"挂载不是登记或起跑的条件：这一步不建立在任何事实上时，不写 `from_fact_ids`，在 description 写明「无前提」和这一轮要做什么，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、在图上挂到项目节点",
+		contract.SharedPremiseParallel,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("commander skill's registration row missing %q", want)
+		}
+	}
+	for _, gone := range []string{"确实没有可挂的事实时", "首触探测"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("commander skill still offers a no-premise intent as the exception: %q", gone)
+		}
+	}
+}
+
+// The skill used to describe the ledger as a long chain: this run's facts
+// "become the mounting premise of later intents" and the chain "only connects"
+// once they are recorded; a next intent opened with mounting this run's facts
+// "so that the next step's output can connect", and the point of an independent
+// result was that "the next segment can mount it". Read with the mounting rule
+// it said a next intent needs something to mount. A commander parked a
+// 43-minute intent with exactly that reason — no mountable premise was left —
+// until the operator said a new intent can start over and run in parallel.
+// Mounting is now an option: later intents read the ledger, mounting records
+// what a step builds on, and it is no condition for registering or starting an
+// intent.
+//
+// The last half of the no-premise sentence follows the implementation rather
+// than the intuition that the intent's facts would be "attributed to an
+// unknown target": a fact is labelled 未知目标 only when it records no entity_ref
+// of its own, and against an empty target set a fact that has one is 其他目标.
+// What cannot be placed is the intent — the board's coordination lists a
+// running intent with no interest_entity_refs under running_without_entity, and
+// the task book's「本目标已试」selects by that set, so it brings nothing.
+func TestCollaborateSkillRegistersWithoutAChain(t *testing.T) {
+	body, err := Body(Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"之后的意图只读到账本里的内容；留在本会话里的不会带过去。",
+		"登记时挂上这一步建立在其上的事实（`from_fact_ids`）。",
+		"落点是这条意图的结果能独立成立。",
+		"挂载不是登记或起跑的条件：这一步不建立在任何事实上时，不写 `from_fact_ids`，在 description 写明「无前提」和这一轮要做什么，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）——不挂事实又不写目标实体时，这条意图在 board 的 `coordination` 里归不到任何实体上（在跑时列在 `running_without_entity`），任务书的「本目标已试」也带不出这个实体上已有的死路。",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("collaborate skill missing %q", want)
+		}
+	}
+	for _, gone := range []string{"长链路", "下一段能挂上", "链路才接得上", "下一步的产出才能接上"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("collaborate skill still describes the ledger as a chain: %q", gone)
 		}
 	}
 }

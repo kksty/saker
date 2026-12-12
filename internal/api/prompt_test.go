@@ -1009,10 +1009,46 @@ func TestTaskSourceLineNamesStarterAndPreviousTurn(t *testing.T) {
 	}
 }
 
+// The source line used to call the intent "a segment of the fact/intent chain"
+// whose results "become the mounting premise of the next segment". Read with
+// the mounting rule it taught the model that a next intent needs something to
+// mount: a commander parked an intent with the reason that no mountable
+// premise was left, until the operator pointed out that a new intent can start
+// over and run in parallel. The line now says what this round is and what to do
+// with a next step, and names neither a chain nor a mounting premise.
+// Boundary: the two sources that carry a sentence of their own are held to it;
+// the operator and the unrecorded openings never had one.
+func TestTaskSourceLineNamesNeitherChainNorMountingPremise(t *testing.T) {
+	db := testDB()
+	for _, tc := range []struct{ name, createdBy string }{
+		{"指挥官登记", collab.CommanderID},
+		{"同伴登记", "pt_in_src"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := model.Intent{ID: "in_target", Title: "验证订单越权", CreatedBy: tc.createdBy}
+			// The brief opens with the operator-priority sentence; the source
+			// line is the paragraph right after it.
+			rest, ok := strings.CutPrefix(BuildPrompt(db, in, "10.0.0.0/24", "", "", time.Minute, false), contract.OperatorPriority)
+			if !ok {
+				t.Fatal("brief does not open with the operator-priority sentence")
+			}
+			first, _, _ := strings.Cut(rest, "\n")
+			for _, gone := range []string{"挂载前提", "长链路"} {
+				if strings.Contains(first, gone) {
+					t.Fatalf("task source line still frames the intent as a link in a chain (%q): %q", gone, first)
+				}
+			}
+			if !strings.Contains(first, "不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实") {
+				t.Fatalf("task source line lost what the round is: %q", first)
+			}
+		})
+	}
+}
+
 func TestTaskSourceLine(t *testing.T) {
 	const (
-		commanderExtra    = "该意图由指挥官登记，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。"
-		executorExtra     = "该意图由同伴登记，是事实/意图图长链路上的一段，不是整个项目目标"
+		commanderExtra    = "该意图由指挥官登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。"
+		executorExtra     = "该意图由同伴登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实。"
 		authorizationNote = "授权来源"
 	)
 	const sourceTitle = "发现 /admin 的独立线索"
