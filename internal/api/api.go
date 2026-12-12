@@ -1223,8 +1223,15 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
+	operatorStopGap()
 	runID, err := s.StartRunAs(id, senderOf(r))
 	if err != nil {
+		// The operator can stop the direction after the read above; the claim
+		// refuses it there and this is the same answer.
+		if errors.Is(err, store.ErrOperatorStopped) {
+			s.writeOperatorStopped(w)
+			return
+		}
 		// A participant refused by a concurrency cap is remembered on the
 		// direction; a slot opening notifies it once. The commander's queue
 		// demand is project_idle_open_work, so it is not recorded here.
@@ -2097,6 +2104,10 @@ func (e *retryError) Error() string { return e.msg }
 // blocked here; an operator stop is a human decision that a restart must not
 // silently undo (the operator may retry, or the commander may register an
 // operator request first). The operator path is exempt.
+//
+// This read is the clean early refusal only. The rule itself lives in the claim
+// (store.ErrOperatorStopped), because a stop can land between this read and the
+// claim; the handlers map that error to the same answer.
 func (s *Server) operatorStopRefusal(r *http.Request, intentID string) (string, bool) {
 	if !harnessSession(r) {
 		return "", false
@@ -2105,7 +2116,21 @@ func (s *Server) operatorStopRefusal(r *http.Request, intentID string) (string, 
 	if !ok || in.StoppedBy != model.StopActorOperator {
 		return "", false
 	}
-	return "意图已由操作员停止：请让操作员重试，或先发 operator request 说明为什么需要再跑", true
+	return operatorStopMessage, true
+}
+
+// operatorStopMessage is the one wording for the operator-stop refusal: the
+// early check and the claim-time refusal answer the same.
+const operatorStopMessage = "意图已由操作员停止：请让操作员重试，或先发 operator request 说明为什么需要再跑"
+
+// operatorStopGap is empty in production. The reproduction tests for the window
+// between the refusal read and the claim move the operator's stop into it, so
+// the ordering the claim-time rule exists for is deterministic.
+var operatorStopGap = func() {}
+
+// writeOperatorStopped is the 409 for a claim refused by the operator's stop.
+func (s *Server) writeOperatorStopped(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]any{"error": operatorStopMessage, "code": "stopped_by_operator"})
 }
 
 func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
@@ -2121,8 +2146,13 @@ func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
+	operatorStopGap()
 	runID, redelivered, err := s.retryIntentRunAs(id, req.Note, req.Resume, senderOf(r))
 	if err != nil {
+		if errors.Is(err, store.ErrOperatorStopped) {
+			s.writeOperatorStopped(w)
+			return
+		}
 		// A cap refusal is the same promise as /run: the requester is told when a
 		// slot opens. The error keeps its refusal code and text either way.
 		if isCapacityError(err) {
@@ -2192,8 +2222,12 @@ func (s *Server) retryPreview(w http.ResponseWriter, r *http.Request) {
 // there) instead of starting a fresh one; the prompt then carries only the
 // structured failure of the last run and what changed. From parked it starts
 // directly: the claim clears the park and stop fields.
+//
+// It is the operator-level entry (the HTTP route uses the caller's identity
+// instead), so it may start a direction the operator stopped — the same
+// exemption the operator token has.
 func (s *Server) RetryIntent(id, note string, resume bool) (string, error) {
-	runID, _, err := s.retryIntentRun(id, note, resume)
+	runID, _, err := s.retryIntentRunAs(id, note, resume, model.StopActorOperator)
 	return runID, err
 }
 

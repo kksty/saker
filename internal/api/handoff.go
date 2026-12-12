@@ -45,6 +45,7 @@ func (s *Server) handoffIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
+	operatorStopGap()
 	if c := s.caller(r); c.agent {
 		if c.participant != collab.ParticipantID(id) {
 			writeErr(w, http.StatusForbidden, "只能为自己的意图办理交接")
@@ -63,6 +64,11 @@ func (s *Server) handoffIntent(w http.ResponseWriter, r *http.Request) {
 	updated, handoff, runID, err := s.HandoffIntent(r.Context(), id, req.Profile, req.Note, req.ExpectedVersion)
 	if err != nil {
 		switch {
+		case errors.Is(err, store.ErrOperatorStopped):
+			// The operator stopped the direction after the read above; the claim
+			// is where that decision is enforced.
+			s.writeOperatorStopped(w)
+			return
 		case errors.Is(err, store.ErrHandoffConflict):
 			// The caller's version is stale (another session handed the direction
 			// over). The console refreshes and keeps the typed note; the machine

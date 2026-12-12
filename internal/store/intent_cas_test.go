@@ -14,8 +14,10 @@ func TestStalePreparationCannotResetClaimedIntentOrWriteRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The stop here only marks "prepared"; the claim below is by an unnamed
+	// caller, so it must not be the operator's stop (the claim refuses that).
 	_, ok, err := s.UpdateIntentIfCurrent(in.ID, in.Status, in.RunID, func(i *model.Intent) {
-		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "测试停止"
+		i.StoppedBy, i.StoppedReason = model.StopActorCommander, "测试停止"
 	})
 	if err != nil || !ok {
 		t.Fatalf("prepare: %v %v", ok, err)

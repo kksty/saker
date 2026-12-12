@@ -11,6 +11,7 @@ import (
 
 	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 // The worker note is the cross-turn memory of a direction whose harness session
@@ -62,6 +63,10 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	runID, continuedFrom, err := s.continueIntentRunAs(id, req.Note, senderOf(r))
 	if err != nil {
+		if errors.Is(err, store.ErrOperatorStopped) {
+			s.writeOperatorStopped(w)
+			return
+		}
 		// A cap refusal is the same promise as /run: the requester is told when a
 		// slot opens. The refusal keeps its code and text.
 		if isCapacityError(err) {
@@ -121,6 +126,9 @@ func (s *Server) continueIntentRunAs(id, note, startedBy string) (string, string
 		return "", "", &continueError{"continue_conflict",
 			fmt.Sprintf("意图 %s 是 %s，只有 done / parked，或带停止字段的 pending 可以 continue", id, in.Status)}
 	}
+	// The stop can land after the check above and before the claim. The claim
+	// enforces the rule; this seam holds that interleaving still for the test.
+	operatorStopGap()
 	var prev model.Run
 	if in.RunID != "" {
 		prev, _ = s.Store.GetRun(in.RunID)
