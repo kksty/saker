@@ -707,3 +707,66 @@ func TestCollaborateSkillNamesOnlyReadableInputs(t *testing.T) {
 		}
 	}
 }
+
+// Shared instances and connections are where one direction's write becomes
+// another's "target behaviour". The skill teaches isolation first and gives one
+// investigation order for a change that is not its own.
+func TestCollaborateSkillIsolatesBeforeItInvestigates(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Install(Collaborate, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	for _, want := range []string{"先隔离，再共用", "Canary / Nonce", "side_effects", "invariants", "concurrent_intents"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("collaborate skill missing %q", want)
+		}
+	}
+	isolation := strings.Index(text, "先隔离，再共用")
+	steps := []int{
+		strings.Index(text, "① 看这条事实的 `concurrent_intents`"),
+		strings.Index(text, "② 查同期意图的原件"),
+		strings.Index(text, "③ 还分不清就问同伴"),
+		strings.Index(text, "④ 同伴也说不清"),
+	}
+	for i, at := range steps {
+		if at < 0 {
+			t.Fatalf("investigation step %d is missing", i+1)
+		}
+		if i > 0 && at < steps[i-1] {
+			t.Fatalf("investigation steps are out of order at %d", i+1)
+		}
+	}
+	if isolation < 0 || isolation > steps[0] {
+		t.Fatal("isolation must come before the investigation order")
+	}
+}
+
+// The commander's step list names the fourth judgement and keeps the
+// coordination-only rule: a message, never taking over or parking.
+func TestCommanderSkillNamesTheInterferenceStep(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Install(Commander, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	for _, want := range []string{
+		"判断并发意图之间有没有状态干扰或观察污染",
+		"落账时同时在跑的其他意图",
+		"不接管、不停放执行者的意图",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("commander skill missing %q", want)
+		}
+	}
+}
