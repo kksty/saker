@@ -110,7 +110,7 @@ board 只有计数和 top-N。深度要靠自己查：
 
 | 动作 | 调用 |
 |---|---|
-| 登记意图 | `POST /api/intents` 建意图；`from_fact_ids` 挂载这一步建立在其上的事实，它们的当前状态见 readiness。`context_fact_ids` / `pinned_fact_ids` 用于提供阅读参考。确实没有可挂的事实时，在 description 写明「无前提，本轮首触探测」，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、在图上挂到项目节点。不要编造 id |
+| 登记意图 | `POST /api/intents` 建意图；`from_fact_ids` 挂载这一步建立在其上的事实，它们的当前状态见 readiness。`context_fact_ids` / `pinned_fact_ids` 用于提供阅读参考。挂载不是登记或起跑的条件：这一步不建立在任何事实上时，不写 `from_fact_ids`，在 description 写明「无前提」和这一轮要做什么，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、在图上挂到项目节点。同一个前提可以同时挂多条意图并行：一条事实挂了几条意图、同一台机器上有几个互不依赖的结果，都可以各自登记并同时起跑；已有意图在跑不妨碍再登记再起跑，并发以 /run 的 409 和 board 的并发读数为准。不要编造 id |
 | 起跑 | `POST /api/intents/in_x/run`：pending 与 parked 都可以起跑；状态不允许时返回 409。并发上限以该 409 与 board 的并发读数为准 |
 | 改未派发意图的正文 | `PATCH /api/intents/in_x`，`{"version":<edit_version>,"title":"…","description":"…","eval":"…"}`（只写要改的字段）：只对尚无 run 的 pending 意图生效；派发后的正文随任务书归档，改用 say/steer。409 `intent_edit_conflict` 重读后再改；409 `intent_not_editable` 表示不在可编辑窗口 |
 | 看一次运行用了什么 | `GET /api/runs`，看 `provider` / `model` / `usage`；run 行的 `premise_claim_versions` / `context_fact_versions` 记录这次运行实际读到的挂载事实的断言版本与参考/固定版本 |

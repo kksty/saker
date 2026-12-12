@@ -64,7 +64,7 @@ func TestRoundPromptReportsContextPressure(t *testing.T) {
 func TestCommanderPromptKeepsPremiseDisciplineWithoutDispatchHeuristics(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
-		"意图之间的衔接靠挂载体现",
+		"挂载的事实以摘要进入这条意图的任务书，并在图上把这条意图连到它们",
 		"`eval`（验收标准）可选",
 	} {
 		if !strings.Contains(p, want) {

@@ -148,7 +148,7 @@ func TestNeedsAttentionForQueuedWorkNotForStopped(t *testing.T) {
 // instead of buying a round on every run completion.
 func TestRunWithoutGlobalReasonsAfterARunEndsDoesNotCallTheModel(t *testing.T) {
 	st := newStore(t)
-	in, err := st.CreateIntent(model.Intent{Title: "刚跑完的方向"})
+	in, err := st.CreateIntent(model.Intent{Title: "刚跑完的意图"})
 	if err != nil {
 		t.Fatal(err)
 	}

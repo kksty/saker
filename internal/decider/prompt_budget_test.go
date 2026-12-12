@@ -53,19 +53,19 @@ func TestCommanderPromptBudget(t *testing.T) {
 			t.Fatalf("%s branch: commander prompt has %d sections (budget 20)", v.name, n)
 		}
 	}
-	// The identity also states the dispatch contract the executor relies on
-	// (intent is one search segment: a result that stands on its own and can be
-	// a premise for the next segment; the whole unknown path does not fit one
-	// executor; attached routes are reference-only), that a helper may be hung
-	// under a direction, and that a round without a decision is a normal
-	// outcome; those are role rules, not protocol detail, so the byte budget
-	// moved with them. It moved once more for three role rules the operator
-	// asked for (2026-12-11): machines, intents and concurrency slots do not
-	// convert into each other, intents sharing a machine split the work, and a
-	// scene judgement is written as a possibility. Each is one sentence here
-	// and keeps its detail in the skill; the guard still catches growth.
-	if len(commanderIdentityBase) > 3840 {
-		t.Fatalf("commander identity grew to %d bytes (budget 3840)", len(commanderIdentityBase))
+	// The identity also states role rules, not protocol detail, and the byte
+	// budget moved each time the operator asked for one rather than the rule
+	// moving to the skill: a round without a decision is a normal outcome, an
+	// attached route is reference-only; intents sharing a machine split the work
+	// and a scene judgement is written as a possibility (2026-12-11); and the
+	// mounting correction (2026-12-12): mounting is no condition for
+	// registering or starting an intent, a no-premise intent is an option and
+	// not the exception, and one premise may carry several parallel intents.
+	// The last one added the shared-premise sentence and reworded two others,
+	// which took the identity past 3840. Each rule is one sentence here and
+	// keeps its detail in the skill; the guard still catches growth beyond it.
+	if len(commanderIdentityBase) > 4096 {
+		t.Fatalf("commander identity grew to %d bytes (budget 4096)", len(commanderIdentityBase))
 	}
 	if n := strings.Count(commanderIdentityBase, "\n"); n > 12 {
 		t.Fatalf("commander identity has %d lines (budget 12)", n)
