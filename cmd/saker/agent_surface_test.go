@@ -71,8 +71,8 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodPost, "/p/p1/api/playbooks/nominate"},
 		// Curation of the project's knowledge table acts on every entry, not on
 		// the caller's own: text, archival (both directions) and retirement are
-		// on the commander's surface. Deletion and world-knowledge nomination are
-		// not.
+		// on the commander's surface. Deletion and nominating an entry as world
+		// knowledge are not.
 		{http.MethodPatch, "/p/p1/api/playbooks/pb_1"},
 		{http.MethodPost, "/p/p1/api/playbooks/pb_1/archive"},
 		{http.MethodPost, "/p/p1/api/playbooks/pb_1/retire"},

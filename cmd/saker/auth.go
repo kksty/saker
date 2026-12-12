@@ -461,7 +461,8 @@ var sessionWriteRoutes = map[string]bool{
 	"POST /api/playbooks/nominate": true,
 	// Playbook curation: the operator, the commander and executors may rewrite,
 	// archive, restore and retire an entry of the project. Deleting an entry and
-	// nominating world knowledge stay operator-only, so they are not named here.
+	// nominating it as world knowledge (kb-candidate) stay operator-only, so they
+	// are not named here.
 	"PATCH /api/playbooks/*":        true,
 	"POST /api/playbooks/*/archive": true,
 	"POST /api/playbooks/*/retire":  true,

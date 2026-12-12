@@ -107,11 +107,11 @@ func TestPlaybookEditStatusFollowsWhoWroteTheText(t *testing.T) {
 		return cur
 	}
 	for _, tc := range []struct {
-		name      string
-		status    string
-		by        string
-		byExecuto bool
-		want      string
+		name       string
+		status     string
+		by         string
+		byExecutor bool
+		want       string
 	}{
 		{"executor edits confirmed", model.PlaybookConfirmed, "pt_in_1", true, model.PlaybookConfirmed},
 		{"operator edits confirmed", model.PlaybookConfirmed, "operator", false, model.PlaybookCandidate},
@@ -123,7 +123,7 @@ func TestPlaybookEditStatusFollowsWhoWroteTheText(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := mk(t, "打法-"+tc.name, tc.status)
-			got, err := s.EditPlaybook(p.ID, p.UpdatedAt, tc.by, tc.byExecuto, PlaybookEdit{Doc: editString("新正文")})
+			got, err := s.EditPlaybook(p.ID, p.UpdatedAt, tc.by, tc.byExecutor, PlaybookEdit{Doc: editString("新正文")})
 			if err != nil {
 				t.Fatal(err)
 			}

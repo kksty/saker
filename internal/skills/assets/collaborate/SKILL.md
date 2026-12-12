@@ -258,7 +258,7 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 - 归档 / 恢复：`POST $API/playbooks/<id>/archive`，`{"archived":true,"updated_at":<读到的 updated_at>}`（恢复传 `false`）。归档的条目不进召回与派发简报，可以恢复。
 - 退役：`POST $API/playbooks/<id>/retire`，`{"updated_at":<读到的 updated_at>,"reason":"为什么不再适用"}`，理由必写。文本保留、不再进入派发简报；没有撤销，你或同伴重新声明同名打法即恢复。
 
-删除条目与提名世界知识不在你的范围内，由操作员处理。
+删除条目不在你的范围内，由操作员处理。
 
 ## 交接 / 新执行者接班（通常由指挥官发起）
 

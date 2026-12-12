@@ -631,7 +631,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	}
 	// Curation of the shared playbook table is the executor's too: the skill
 	// names the three calls, the version check, and the reason a retirement must
-	// carry. Deletion and world-knowledge nomination stay out of its range.
+	// carry. Deletion stays out of its range.
 	for _, want := range []string{
 		"## 整理打法（战场知识）",
 		"`PATCH $API/playbooks/<id>`",
@@ -639,7 +639,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 		"`POST $API/playbooks/<id>/retire`",
 		"标题是下一次声明时的匹配键",
 		"重新声明同名打法即恢复",
-		"删除条目与提名世界知识不在你的范围内",
+		"删除条目不在你的范围内",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing playbook curation guidance %q", want)

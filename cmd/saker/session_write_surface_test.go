@@ -27,7 +27,7 @@ func TestSessionWriteAllowlistIsDefaultDeny(t *testing.T) {
 		{"POST", "/p/p1/api/project/standby", true},
 		// Playbook curation is shared by the operator, the commander and the
 		// executors: text, archival and retirement are named, while deletion and
-		// world-knowledge nomination stay operator-only.
+		// nominating an entry as world knowledge (kb-candidate) stay operator-only.
 		{"PATCH", "/p/p1/api/playbooks/pb_1", true},
 		{"POST", "/p/p1/api/playbooks/pb_1/archive", true},
 		{"POST", "/p/p1/api/playbooks/pb_1/retire", true},

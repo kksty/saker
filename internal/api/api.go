@@ -727,7 +727,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/playbooks/{id}", s.getPlaybook)
 	mux.HandleFunc("GET /api/playbooks/{id}/history", s.playbookHistory)
 	// Curation is shared by the operator, the commander and executors; deleting
-	// an entry and nominating world knowledge stay operator-only.
+	// an entry and nominating it as world knowledge stay operator-only.
 	mux.HandleFunc("PATCH /api/playbooks/{id}", s.editPlaybook)
 	mux.HandleFunc("POST /api/playbooks/{id}/archive", s.archivePlaybook)
 	mux.HandleFunc("DELETE /api/playbooks/{id}", s.deletePlaybook)

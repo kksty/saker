@@ -291,7 +291,7 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	// intents, so these act on every entry, not only the ones this run
 	// declared. The status rule (a non-executor's edit of a confirmed entry
 	// drops it back to candidate) lives in the store. Deletion and
-	// world-knowledge nomination stay on the project face.
+	// nominating an entry as world knowledge stay on the project face.
 	mux.HandleFunc("PATCH /api/playbooks/{id}", s.editPlaybook)
 	mux.HandleFunc("POST /api/playbooks/{id}/archive", s.archivePlaybook)
 	mux.HandleFunc("POST /api/playbooks/{id}/retire", s.retirePlaybook)
