@@ -1408,7 +1408,7 @@ func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalJSON(w, r.Body, &req) {
 		return
 	}
-	runID, err := s.SteerIntentWithRefs(id, req.Note, mergeFactRefs(req.RefFact, req.RefFactIDs))
+	runID, err := s.SteerIntentWithRefsAs(id, req.Note, mergeFactRefs(req.RefFact, req.RefFactIDs), senderOf(r))
 	if errors.Is(err, ErrRefFactInvalid) {
 		writeErr(w, 400, err.Error())
 		return
@@ -1422,6 +1422,10 @@ func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("steer", id, req.Note)
+	// The continuation is a new run on the same direction: sign it like run,
+	// retry and continue so the task book says who turned it. A console request
+	// has no identity and leaves the row as it is.
+	s.recordRunInitiator(r, runID, "改向")
 	writeJSON(w, 202, map[string]any{"run_id": runID, "intent_id": id, "resumed": true})
 }
 
@@ -1567,6 +1571,15 @@ func (s *Server) SteerIntent(id, note, refFact string) (string, error) {
 // checked before the running turn is cancelled: an unknown citation is a
 // request error, and discovering it after the kill would waste the turn.
 func (s *Server) SteerIntentWithRefs(id, note string, refFacts []string) (string, error) {
+	return s.SteerIntentWithRefsAs(id, note, refFacts, "")
+}
+
+// SteerIntentWithRefsAs is SteerIntentWithRefs with the caller recorded on the
+// continuation's run row. A participant face passes its own id so the task book
+// names whoever turned the direction, the same provenance run, retry and
+// continue already carry. The operator and commander faces leave it empty: the
+// console request has no harness identity to record.
+func (s *Server) SteerIntentWithRefsAs(id, note string, refFacts []string, startedBy string) (string, error) {
 	in, ok := s.Store.GetIntent(id)
 	if !ok {
 		return "", fmt.Errorf("intent %s 不存在", id)
@@ -1606,7 +1619,7 @@ func (s *Server) SteerIntentWithRefs(id, note string, refFacts []string) (string
 	if !executor.CanResume(s.Exec, in.Node, filepath.Join(s.CaseRoot, in.ID)) {
 		return "", ErrNoSession
 	}
-	return s.startRun(id, steerPrompt(in, note, refs, s.Store.Snapshot()), prevRun)
+	return s.startRunWithAs(id, steerPrompt(in, note, refs, s.Store.Snapshot()), prevRun, true, true, startedBy)
 }
 
 // waitStatus blocks until the intent reaches want, or the deadline passes. A
@@ -1836,6 +1849,15 @@ func (s *Server) parkIntent(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"`
 	}
 	if !decodeOptionalJSON(w, r.Body, &req) {
+		return
+	}
+	// A park writes the stop fields, and the restart fences read them as the
+	// operator's decision. A session parking an operator-stopped direction would
+	// rewrite that mark (to its own id or to a later session's), and retry/run/
+	// reopen would then pass "操作员停下的除外". Same refusal as settle, and the
+	// operator token is exempt.
+	if msg, blocked := s.operatorStopRefusal(r, id); blocked {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
 	// The stop is signed by whoever made it: an operator token is the operator,

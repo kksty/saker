@@ -532,7 +532,7 @@ func (s *Server) participantOf(in model.Intent, run model.Run) participantView {
 		v.Contactable = true
 	case model.StatusDone, model.StatusParked:
 		v.Contactable = false
-		v.Note = "意图已结束；重开归指挥官或操作员，消息不会静默复活它——要它收到，先 handoff 给指挥官"
+		v.Note = "意图已结束；消息不会静默复活它——需要它再跑时你自己 retry 或 reopen（操作员停下的除外）"
 	}
 	return v
 }
@@ -727,10 +727,11 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Refuse a finished direction instead of writing a message its holder will
-	// never see; reopening is an explicit retry/reopen.
+	// never see; reopening is an explicit retry/reopen, and the executor that
+	// wants it run again is the one who can ask for it.
 	switch target.Status {
 	case model.StatusDone, model.StatusParked:
-		writeErr(w, http.StatusConflict, "目标意图已结束（"+target.Status+"）：消息不能复活它。重开归指挥官或操作员——把请求 handoff 给指挥官，由它决定 continue 还是 retry")
+		writeErr(w, http.StatusConflict, "目标意图已结束（"+target.Status+"）：消息不能复活它。需要它再跑时你自己 retry 或 reopen（操作员停下的除外）")
 		return
 	}
 
