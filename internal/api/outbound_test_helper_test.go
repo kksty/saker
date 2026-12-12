@@ -11,10 +11,11 @@ import (
 // projection, so without that read sendOutgoing's replay/conflict path would
 // never run in this package even though production wires it (cmd/saker/hub.go).
 type postRecorder struct {
-	mu    sync.Mutex
-	posts []PostMessageRequest
-	byID  map[string]NativeMessage
-	err   error
+	mu      sync.Mutex
+	posts   []PostMessageRequest
+	byID    map[string]NativeMessage
+	err     error
+	failFor map[string]error
 }
 
 func (r *postRecorder) fn(_ context.Context, req PostMessageRequest) (string, error) {
@@ -22,6 +23,9 @@ func (r *postRecorder) fn(_ context.Context, req PostMessageRequest) (string, er
 	defer r.mu.Unlock()
 	if r.err != nil {
 		return "", r.err
+	}
+	if err := r.failFor[req.ToParticipantID]; err != nil {
+		return "", err
 	}
 	r.posts = append(r.posts, req)
 	if r.byID == nil {
@@ -69,6 +73,17 @@ func (r *postRecorder) fail(err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.err = err
+}
+
+// failTo makes writes addressed to one participant fail while the rest proceed,
+// so a test can keep the recipient half of a send and break only its notice.
+func (r *postRecorder) failTo(participant string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failFor == nil {
+		r.failFor = make(map[string]error)
+	}
+	r.failFor[participant] = err
 }
 
 func (r *postRecorder) last() PostMessageRequest {
