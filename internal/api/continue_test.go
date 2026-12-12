@@ -596,3 +596,40 @@ func TestConcurrentContinuesStartOneRunAndLeaveItRunning(t *testing.T) {
 		t.Fatal("the direction still points at the finished run")
 	}
 }
+
+// A refused continue must leave a done direction done.
+//
+// continueIntentRunAs writes pending before it starts the turn (the claim
+// refuses done), and the failure path used to test in.Status again: by then it
+// was pending, so the rollback never ran. A continue refused by the run cap
+// therefore left the direction as bare queued work the scheduler would dispatch
+// as a fresh session. Boundary: only the failure path changes; the successful
+// continue still leaves the direction running on the new run.
+func TestContinueRefusedByMaxRunsLeavesTheDirectionDone(t *testing.T) {
+	s, _, in, _ := finishedServer(t, model.StatusDone, model.RunDone, true)
+	s.MaxRuns = 1
+	defer s.CancelAll()
+
+	// One other direction holds the only concurrent slot for the whole test:
+	// blockingExec does not return until it is cancelled.
+	busy, err := s.Store.CreateIntent(model.Intent{Title: "占住并发位", Description: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(busy.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		got, ok := s.Store.GetIntent(busy.ID)
+		return ok && got.Status == model.StatusRunning
+	})
+
+	rec := continueHTTP(t, s, in.ID, `{"note":"接着补"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "续跑未能启动") {
+		t.Fatalf("continue at the cap = %d %s, want 409 续跑未能启动", rec.Code, rec.Body.String())
+	}
+	got, _ := s.Store.GetIntent(in.ID)
+	if got.Status != model.StatusDone {
+		t.Fatalf("refused continue left the direction %s, want done", got.Status)
+	}
+}

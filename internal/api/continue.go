@@ -135,7 +135,11 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 	// transition is the explicit un-done.
 	release := s.reserveIntent(id)
 	defer release()
-	if in.Status == model.StatusDone {
+	// wasDone is read before the un-done write below: after it, in.Status is
+	// pending, so testing it again on the failure path never restored done and a
+	// refused continue left the direction as bare queued work.
+	wasDone := in.Status == model.StatusDone
+	if wasDone {
 		prepared, applied, err := s.Store.UpdateIntentIfCurrent(id, in.Status, in.RunID, func(i *model.Intent) {
 			i.Status = model.StatusPending
 			i.ClaimedBy = ""
@@ -154,7 +158,7 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 	prompt := s.continuePrompt(in, prev, note, s.readWorkerNote(filepath.Join(s.CaseRoot, id)))
 	runID, startErr := s.startRunWith(id, prompt, prev.ID, true, true)
 	if startErr != nil {
-		if in.Status == model.StatusDone {
+		if wasDone {
 			// Nothing started: put the done status back so the direction does
 			// not sit as bare pending work the scheduler would dispatch fresh.
 			// The declared completion stays cleared, as history does.
