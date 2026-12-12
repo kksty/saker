@@ -305,17 +305,225 @@ func TestPromptNamesTheTruncatedConcurrencyList(t *testing.T) {
 	db.Facts = []model.Fact{{ID: "f", IntentID: "in_a", Kind: "host", Title: "观察", Summary: "s", SourceRunID: "a1", ObservedAt: &observed}}
 	in := model.Intent{ID: "in_a", Title: "甲", Description: "d", FromFactIDs: []string{"f"}}
 	prompt := BuildPrompt(db, in, "", "", "", 0, false)
-	if !strings.Contains(prompt, "（共 8 条，只列前 6 条）") {
-		t.Fatalf("task book does not name the full count:\n%s", prompt)
+	const want = "落账时同时在跑的其他意图：共 8 条，先列 in_b《in_b》、in_c《in_c》，完整名单见 `GET /api/facts/f`；只是时间重叠，不说明它们互相影响。"
+	if !strings.Contains(prompt, want) {
+		t.Fatalf("task book does not carry the short form with the full count:\n%s", prompt)
 	}
-	for _, id := range []string{"in_b", "in_c", "in_d", "in_e", "in_f", "in_g"} {
-		if !strings.Contains(prompt, id+"《"+id+"》") {
-			t.Fatalf("listed intent %s is missing:\n%s", id, prompt)
-		}
-	}
-	for _, id := range []string{"in_h", "in_i"} {
+	for _, id := range []string{"in_d", "in_e", "in_f", "in_g", "in_h", "in_i"} {
 		if strings.Contains(prompt, id+"《") {
-			t.Fatalf("intent %s was listed beyond the six:\n%s", id, prompt)
+			t.Fatalf("intent %s was listed beyond the first two:\n%s", id, prompt)
 		}
+	}
+}
+
+// Two neighbours still fit on one line with both names; the pointer to the full
+// list starts at the third.
+func TestPromptNamesTwoConcurrentIntents(t *testing.T) {
+	observed := concAt(10, 30)
+	db := store.DB{
+		Intents: []model.Intent{
+			{ID: "in_a", Title: "甲"},
+			{ID: "in_b", Title: "乙"},
+			{ID: "in_c", Title: "丙"},
+		},
+		Runs: []model.Run{
+			{ID: "a1", IntentID: "in_a", StartedAt: concAt(10, 0), EndedAt: concEnd(concAt(11, 0))},
+			{ID: "b1", IntentID: "in_b", StartedAt: concAt(10, 10)},
+			{ID: "c1", IntentID: "in_c", StartedAt: concAt(10, 20)},
+		},
+		Facts: []model.Fact{{ID: "f", IntentID: "in_a", Kind: "host", Title: "观察", Summary: "s", SourceRunID: "a1", ObservedAt: &observed}},
+	}
+	in := model.Intent{ID: "in_a", Title: "甲", Description: "d", FromFactIDs: []string{"f"}}
+	prompt := BuildPrompt(db, in, "", "", "", 0, false)
+	want := "落账时同时在跑的其他意图：in_b《乙》、in_c《丙》；只是时间重叠，不说明它们互相影响。"
+	if !strings.Contains(prompt, want) {
+		t.Fatalf("two-neighbour line missing:\n%s", prompt)
+	}
+}
+
+// Support runs that overlap the window are not directions: the read reports no
+// neighbours and the task book prints no line, even with the commander round in
+// the ledger.
+func TestFactReadIgnoresSupportRuns(t *testing.T) {
+	s, p := newBindingServer(t)
+	a, err := p.Store.CreateIntent(model.Intent{Title: "甲"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := addRun(t, p.Store, a.ID, concAt(10, 0), concEnd(concAt(11, 0)))
+	addRun(t, p.Store, "", concAt(10, 0), concEnd(concAt(10, 40)))
+	observed := concAt(10, 30)
+	fact, err := p.Store.AddFact(model.Fact{
+		IntentID: a.ID, Kind: "host", Title: "观察", SourceRunID: source.ID, ObservedAt: &observed,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := call(t, s, http.MethodGet, "/api/facts/"+fact.ID, nil)
+	var out factReadResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Concurrent == nil || out.Concurrent.Total != 0 || len(out.Concurrent.Intents) != 0 {
+		t.Fatalf("a support run produced neighbours: %+v", out.Concurrent)
+	}
+	in := model.Intent{ID: a.ID, Title: "甲", Description: "d", FromFactIDs: []string{fact.ID}}
+	prompt := BuildPrompt(p.Store.Snapshot(), in, "", "", "", 0, false)
+	if strings.Contains(prompt, "落账时同时在跑") {
+		t.Fatalf("task book printed a line from support runs:\n%s", prompt)
+	}
+}
+
+// The participant face's readiness carries the same window.
+func TestParticipantReadinessCarriesTheConcurrencyWindow(t *testing.T) {
+	s, p := newBindingServer(t)
+	s.Collab = collab.NewRegistry(time.Hour)
+	a, err := p.Store.CreateIntent(model.Intent{Title: "甲"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := p.Store.CreateIntent(model.Intent{Title: "乙"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := p.Store.CreateIntent(model.Intent{Title: "丙"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := addRun(t, p.Store, b.ID, concAt(10, 0), concEnd(concAt(11, 0)))
+	addRun(t, p.Store, c.ID, concAt(10, 10), nil)
+	observed := concAt(10, 30)
+	fact, err := p.Store.AddFact(model.Fact{IntentID: b.ID, Kind: "host", Title: "观察", SourceRunID: source.ID, ObservedAt: &observed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateIntent(a.ID, func(i *model.Intent) { i.FromFactIDs = []string{fact.ID} }); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.Collab.Issue(collab.Identity{
+		ProjectID: p.ID, ParticipantID: collab.ParticipantID(a.ID), IntentID: a.ID, RunID: "r_a", Generation: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := participantCall(t, s, id, http.MethodGet, "/api/intents/"+a.ID+"/readiness", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("participant readiness = %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Premises []struct {
+			ConcurrentIntents *concurrentResponse `json:"concurrent_intents"`
+		} `json:"premises"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Premises) != 1 || out.Premises[0].ConcurrentIntents == nil ||
+		out.Premises[0].ConcurrentIntents.Total != 1 ||
+		out.Premises[0].ConcurrentIntents.Intents[0].IntentID != c.ID {
+		t.Fatalf("participant premise window = %+v", out.Premises)
+	}
+}
+
+// A row the session face withholds is a placeholder: it has no readable
+// observation, so the window is unknown, not a derived list.
+func TestParticipantFactReadHidesTheWindowForAWithheldRow(t *testing.T) {
+	s, p := newBindingServer(t)
+	s.Collab = collab.NewRegistry(time.Hour)
+	a, err := p.Store.CreateIntent(model.Intent{Title: "甲"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := addRun(t, p.Store, a.ID, concAt(10, 0), concEnd(concAt(11, 0)))
+	observed := concAt(10, 30)
+	fact, err := p.Store.AddFact(model.Fact{IntentID: a.ID, Kind: "host", Title: "观察", SourceRunID: source.ID, ObservedAt: &observed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.WithdrawFact(fact.ID, collab.ParticipantID(a.ID), source.ID, "断言不成立"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.Collab.Issue(collab.Identity{
+		ProjectID: p.ID, ParticipantID: collab.ParticipantID(a.ID), IntentID: a.ID, RunID: "r_a", Generation: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := participantCall(t, s, id, http.MethodGet, "/api/facts/"+fact.ID, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("participant fact read = %d %s", rec.Code, rec.Body.String())
+	}
+	var out factReadResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Concurrent != nil {
+		t.Fatalf("withheld row carried a window: %+v", out.Concurrent)
+	}
+}
+
+// The single-fact read keeps six listed and the real total, like readiness.
+func TestFactReadCapsTheListAndKeepsTheTotal(t *testing.T) {
+	s, p := newBindingServer(t)
+	a, err := p.Store.CreateIntent(model.Intent{Title: "甲"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := addRun(t, p.Store, a.ID, concAt(10, 0), concEnd(concAt(11, 0)))
+	for i := 0; i < 8; i++ {
+		id := "in_" + string(rune('b'+i))
+		if _, err := p.Store.CreateIntent(model.Intent{Title: id}); err != nil {
+			t.Fatal(err)
+		}
+		addRun(t, p.Store, id, concAt(10, 1+i), nil)
+	}
+	observed := concAt(10, 30)
+	fact, err := p.Store.AddFact(model.Fact{IntentID: a.ID, Kind: "host", Title: "观察", SourceRunID: source.ID, ObservedAt: &observed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := call(t, s, http.MethodGet, "/api/facts/"+fact.ID, nil)
+	var out factReadResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Concurrent.Total != 8 || len(out.Concurrent.Intents) != 6 {
+		t.Fatalf("listed=%d total=%d, want 6/8", len(out.Concurrent.Intents), out.Concurrent.Total)
+	}
+}
+
+// A long or multi-line neighbour title stays inside the one-line label.
+func TestPromptKeepsConcurrentTitlesToOneClippedLine(t *testing.T) {
+	observed := concAt(10, 30)
+	title := "长标题" + strings.Repeat("细", 60) + "\n后半行"
+	db := store.DB{
+		Intents: []model.Intent{
+			{ID: "in_a", Title: "甲"},
+			{ID: "in_b", Title: title},
+		},
+		Runs: []model.Run{
+			{ID: "a1", IntentID: "in_a", StartedAt: concAt(10, 0), EndedAt: concEnd(concAt(11, 0))},
+			{ID: "b1", IntentID: "in_b", StartedAt: concAt(10, 10)},
+		},
+		Facts: []model.Fact{{ID: "f", IntentID: "in_a", Kind: "host", Title: "观察", Summary: "s", SourceRunID: "a1", ObservedAt: &observed}},
+	}
+	in := model.Intent{ID: "in_a", Title: "甲", Description: "d", FromFactIDs: []string{"f"}}
+	prompt := BuildPrompt(db, in, "", "", "", 0, false)
+	head := "落账时同时在跑的其他意图：in_b《"
+	at := strings.Index(prompt, head)
+	if at < 0 {
+		t.Fatalf("concurrency line missing:\n%s", prompt)
+	}
+	rest := prompt[at+len(head):]
+	end := strings.Index(rest, "》；")
+	if end < 0 {
+		t.Fatalf("concurrency title is not closed on one line:\n%s", prompt)
+	}
+	shown := rest[:end]
+	if strings.Contains(shown, "\n") || strings.Contains(shown, "后半行") {
+		t.Fatalf("title kept a line break: %q", shown)
+	}
+	if !strings.HasSuffix(shown, "…") || len([]rune(shown)) != 41 {
+		t.Fatalf("title was not clipped to 40 runes: %q", shown)
 	}
 }

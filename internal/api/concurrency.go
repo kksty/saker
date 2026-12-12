@@ -2,7 +2,6 @@ package api
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/kksty/saker/internal/model"
@@ -28,11 +27,15 @@ type concurrentIntentsView struct {
 	Note       string                 `json:"note"`
 }
 
-// concurrentIntentsJSON renders the derivation for one fact. A fact whose
-// declaring run is not in the ledger is null, not an empty object: "cannot tell"
-// and "nothing else was running" are different answers.
+// concurrentIntentsJSON renders the derivation for one fact over a snapshot.
 func concurrentIntentsJSON(db store.DB, f model.Fact) *concurrentIntentsView {
-	derived := store.DeriveConcurrentIntents(db, f)
+	return concurrentIntentsViewOf(store.DeriveConcurrentIntents(db, f))
+}
+
+// concurrentIntentsViewOf renders one derivation. A fact without a declaring run
+// is null, not an empty object: "cannot tell" and "nothing else was running" are
+// different answers.
+func concurrentIntentsViewOf(derived *store.ConcurrentIntents) *concurrentIntentsView {
 	if derived == nil {
 		return nil
 	}
@@ -50,8 +53,12 @@ func concurrentIntentsJSON(db store.DB, f model.Fact) *concurrentIntentsView {
 }
 
 // concurrentFactLine is the task-book line for one fact, or "" when the window
-// cannot be derived or nothing else was running. The caller passes the line into
-// the renderer; the renderer never opens its own ledger snapshot.
+// cannot be derived or nothing else was running. The task book carries the short
+// form: one or two names, and at three or more the count plus the first two with
+// a pointer to the full list. The complete list stays on the single-fact read;
+// a task book repeats this line on nearly every fact, so it stays one short line.
+// The caller passes the line into the renderer; the renderer never opens its own
+// ledger snapshot.
 func concurrentFactLine(db store.DB, f model.Fact) string {
 	view := concurrentIntentsJSON(db, f)
 	if view == nil || view.Total == 0 {
@@ -59,11 +66,18 @@ func concurrentFactLine(db store.DB, f model.Fact) string {
 	}
 	names := make([]string, 0, len(view.Intents))
 	for _, c := range view.Intents {
-		names = append(names, c.IntentID+"《"+c.Title+"》")
+		// A title is free text too; fold it so it cannot add a line of its own.
+		names = append(names, c.IntentID+"《"+singleLine(c.Title)+"》")
 	}
-	line := "落账时同时在跑的其他意图：" + strings.Join(names, "、")
-	if view.Total > len(view.Intents) {
-		line += "（共 " + strconv.Itoa(view.Total) + " 条，只列前 " + strconv.Itoa(len(view.Intents)) + " 条）"
+	line := "落账时同时在跑的其他意图："
+	switch {
+	case view.Total == 1:
+		line += names[0]
+	case view.Total == 2:
+		line += names[0] + "、" + names[1]
+	default:
+		line += "共 " + strconv.Itoa(view.Total) + " 条，先列 " + names[0] + "、" + names[1] +
+			"，完整名单见 `GET /api/facts/" + f.ID + "`"
 	}
 	return line + "；只是时间重叠，不说明它们互相影响。"
 }
