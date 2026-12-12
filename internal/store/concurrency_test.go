@@ -166,3 +166,83 @@ func TestDeriveConcurrentIntentsCapsTheListAtSix(t *testing.T) {
 		}
 	}
 }
+
+// Only a direction's own action counts: commander rounds, report drafts,
+// embeddings and rows without an intent id are tooling, not actions on target.
+func TestDeriveConcurrentIntentsIgnoresSupportRuns(t *testing.T) {
+	db := DB{
+		Runs: []model.Run{
+			runRow("a1", "in_a", at(10, 0), end(at(11, 0))),
+			{ID: "cmd", Purpose: "commander", StartedAt: at(10, 0), EndedAt: end(at(10, 40))},
+			{ID: "rep", Purpose: "report", StartedAt: at(10, 10), EndedAt: end(at(10, 20))},
+			{ID: "emb", Purpose: "embedding", StartedAt: at(10, 30), EndedAt: end(at(10, 31))},
+			{ID: "bare", StartedAt: at(10, 5), EndedAt: end(at(10, 6))},
+		},
+		Intents: []model.Intent{{ID: "in_a", Title: "甲"}},
+	}
+	got := DeriveConcurrentIntents(db, factAt("f", at(10, 30), nil, "a1"))
+	if got.Total != 0 || len(got.Intents) != 0 {
+		t.Fatalf("support runs were counted: %+v", got.Intents)
+	}
+}
+
+// A dynamic verifier run replays the target, so it is the direction's action.
+func TestDeriveConcurrentIntentsCountsAVerifierRun(t *testing.T) {
+	db := DB{
+		Runs: []model.Run{
+			runRow("a1", "in_a", at(10, 0), end(at(11, 0))),
+			{ID: "v1", IntentID: "in_b", Purpose: "verifier", StartedAt: at(10, 20), EndedAt: end(at(10, 40))},
+		},
+		Intents: []model.Intent{{ID: "in_b", Title: "乙"}},
+	}
+	got := DeriveConcurrentIntents(db, factAt("f", at(10, 30), nil, "a1"))
+	if got.Total != 1 || got.Intents[0].IntentID != "in_b" {
+		t.Fatalf("verifier run not counted: %+v", got.Intents)
+	}
+}
+
+// A run that started before the window and never ended was still running.
+func TestDeriveConcurrentIntentsCountsALongRunningNeighbour(t *testing.T) {
+	db := DB{
+		Runs: []model.Run{
+			runRow("a1", "in_a", at(10, 0), end(at(11, 0))),
+			runRow("b1", "in_b", at(8, 0), nil),
+		},
+		Intents: []model.Intent{{ID: "in_b", Title: "乙"}},
+	}
+	got := DeriveConcurrentIntents(db, factAt("f", at(10, 30), nil, "a1"))
+	if got.Total != 1 || got.Intents[0].IntentID != "in_b" {
+		t.Fatalf("long-running neighbour not counted: %+v", got.Intents)
+	}
+}
+
+// The declaring run is excluded by identity, not only by intent: a damaged
+// ledger row carrying the same run id under another intent adds nothing.
+func TestDeriveConcurrentIntentsSkipsTheSourceRun(t *testing.T) {
+	db := DB{
+		Runs: []model.Run{
+			runRow("a1", "in_a", at(10, 0), end(at(11, 0))),
+			runRow("a1", "in_b", at(10, 10), nil),
+		},
+		Intents: []model.Intent{{ID: "in_b", Title: "乙"}},
+	}
+	got := DeriveConcurrentIntents(db, factAt("f", at(10, 30), nil, "a1"))
+	if got.Total != 0 {
+		t.Fatalf("the declaring run id was counted as a neighbour: %+v", got.Intents)
+	}
+}
+
+// A zero StartedAt is a damaged row, not an instant.
+func TestDeriveConcurrentIntentsSkipsAZeroStart(t *testing.T) {
+	db := DB{
+		Runs: []model.Run{
+			runRow("a1", "in_a", at(10, 0), end(at(11, 0))),
+			{ID: "broken", IntentID: "in_b"},
+		},
+		Intents: []model.Intent{{ID: "in_b", Title: "乙"}},
+	}
+	got := DeriveConcurrentIntents(db, factAt("f", at(10, 30), nil, "a1"))
+	if got.Total != 0 {
+		t.Fatalf("a zero-start run was counted: %+v", got.Intents)
+	}
+}

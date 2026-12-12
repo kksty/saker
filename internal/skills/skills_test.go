@@ -760,11 +760,16 @@ func TestCommanderSkillNamesTheInterferenceStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(body)
+	if strings.Contains(text, "全局判断有三件") {
+		t.Fatal("commander skill still says global judgement has three parts")
+	}
 	for _, want := range []string{
+		"全局判断有四件",
 		"判断并发意图之间有没有状态干扰或观察污染",
-		"落账时同时在跑的其他意图",
+		"各条事实的「落账时同时在跑的其他意图」标注",
 		"（`GET /api/facts/<id>` 的 `concurrent_intents`）",
 		"不接管、不停放执行者的意图",
+		"可改 title / description / side_effects / invariants / eval / eval_rounds",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("commander skill missing %q", want)

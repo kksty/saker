@@ -3392,12 +3392,18 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "fact not found")
 		return
 	}
-	// Derived from the run and intent tables only, not the whole ledger: this is
-	// a per-fact read on a hot path, and the derivation reads those two tables.
-	concurrent := concurrentIntentsJSON(store.DB{Runs: s.Store.Runs(), Intents: s.Store.ListIntents()}, f)
+	// Derived in one read lock from the live run rows, without copying a table:
+	// this is a per-fact read on a hot path.
+	concurrent := concurrentIntentsViewOf(s.Store.ConcurrentIntentsFor(f))
 	if harnessSession(r) {
 		facts := []model.Fact{f}
 		s.Store.ProjectSessionFacts(facts)
+		if facts[0].ClaimHash == "" {
+			// The row was withheld (withdrawn or rewritten): a placeholder has no
+			// readable observation, so this face gets "cannot tell", not a window
+			// derived from content it may not see.
+			concurrent = nil
+		}
 		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}, "concurrent_intents": concurrent})
 		return
 	}

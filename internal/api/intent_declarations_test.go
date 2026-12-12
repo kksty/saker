@@ -7,9 +7,12 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
@@ -208,5 +211,137 @@ func TestPromptFoldsPeerDeclarationsToOneLine(t *testing.T) {
 	want := "- in_b 乙\n  会改：会改 A 也会改 B\n  依赖不变：前提一 前提二\n"
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("declarations were not folded to one line each:\n%s", prompt)
+	}
+}
+
+// A PATCH that only touches one declaration is audited as that field, not as a
+// generic text edit.
+func TestEditingOnlyADeclarationIsAudited(t *testing.T) {
+	s, _ := newBindingServer(t)
+	in := createDeclared(t, s, map[string]any{"title": "待改的意图"})
+	mark := s.ActionMark()
+	rec := call(t, s, http.MethodPatch, "/api/intents/"+in.ID, map[string]any{
+		"version": in.EditVersion, "side_effects": "会重启服务",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit = %d %s", rec.Code, rec.Body.String())
+	}
+	var found bool
+	for _, action := range s.ActionsSince(mark) {
+		if action.Kind == "intent_edit" && action.Text == "改会改（v1）" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("declaration edit was not audited as 会改: %+v", s.ActionsSince(0))
+	}
+}
+
+// The run's own commitments belong in its assignment, not only in the peer
+// list: a fresh session may be the executor of this very direction.
+func TestTaskBookCarriesTheIntentsOwnDeclarations(t *testing.T) {
+	db := store.DB{Intents: []model.Intent{{
+		ID: "in_a", Title: "甲", Description: "做 X",
+		SideEffects: "会改 A\n也会改 B", Invariants: "前提一",
+	}}}
+	prompt := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	want := "会改：会改 A 也会改 B\n依赖不变：前提一\n"
+	if !strings.Contains(prompt, want) {
+		t.Fatalf("assignment does not carry the declarations:\n%s", prompt)
+	}
+	if strings.Index(prompt, "做 X") > strings.Index(prompt, "会改：会改 A") {
+		t.Fatalf("declarations must follow the description:\n%s", prompt)
+	}
+
+	empty := store.DB{Intents: []model.Intent{{ID: "in_a", Title: "甲", Description: "做 X"}}}
+	if got := BuildPrompt(empty, empty.Intents[0], "", "", "", 0, false); strings.Contains(got, "\n会改：") ||
+		strings.Contains(got, "\n依赖不变：") {
+		t.Fatalf("an undeclared intent printed a declaration line:\n%s", got)
+	}
+}
+
+// U+2028/U+2029 are line separators, not control characters; they must not
+// survive the one-line fold.
+func TestSingleLineFoldsUnicodeLineSeparators(t *testing.T) {
+	if got := singleLine("甲\u2028乙\u2029丙"); got != "甲 乙 丙" {
+		t.Fatalf("singleLine kept a separator: %q", got)
+	}
+	db := store.DB{Intents: []model.Intent{
+		{ID: "in_a", Title: "本轮"},
+		{ID: "in_b", Title: "乙", Status: model.StatusRunning, SideEffects: "改一\u2028改二"},
+	}}
+	prompt := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	if strings.Contains(prompt, "\u2028") || !strings.Contains(prompt, "会改：改一 改二\n") {
+		t.Fatalf("U+2028 broke the declaration row:\n%s", prompt)
+	}
+}
+
+// Declarations are plan text on the row; a reopen keeps them.
+func TestDeclarationsSurviveAReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.json")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := st.CreateIntent(model.Intent{Title: "持久", SideEffects: "会改 X", Invariants: "依赖 Y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	got, ok := st.GetIntent(in.ID)
+	if !ok || got.SideEffects != "会改 X" || got.Invariants != "依赖 Y" {
+		t.Fatalf("declarations after reopen = %+v", got)
+	}
+}
+
+// The participant face registers a direction with both declarations like any
+// other caller.
+func TestParticipantRegistrationCarriesDeclarations(t *testing.T) {
+	s, p := newBindingServer(t)
+	s.Collab = collab.NewRegistry(time.Hour)
+	id, err := s.Collab.Issue(collab.Identity{
+		ProjectID: p.ID, ParticipantID: "pt_src", IntentID: "in_src", RunID: "r_src", Generation: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := participantCall(t, s, id, http.MethodPost, "/api/intents", map[string]any{
+		"title": "同伴登记的一步", "side_effects": "会改 Z", "invariants": "依赖 W",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("participant registration = %d %s", rec.Code, rec.Body.String())
+	}
+	var created model.Intent
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := p.Store.GetIntent(created.ID)
+	if got.SideEffects != "会改 Z" || got.Invariants != "依赖 W" {
+		t.Fatalf("stored declarations = %+v", got)
+	}
+}
+
+// PATCH with an empty string clears one declaration and leaves the other.
+func TestClearingADeclarationStoresEmpty(t *testing.T) {
+	s, _ := newBindingServer(t)
+	in := createDeclared(t, s, map[string]any{
+		"title": "要清空一项", "side_effects": "会改 X", "invariants": "依赖 Y",
+	})
+	rec := call(t, s, http.MethodPatch, "/api/intents/"+in.ID, map[string]any{
+		"version": in.EditVersion, "side_effects": "",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear = %d %s", rec.Code, rec.Body.String())
+	}
+	got, _ := pStore(t, s).GetIntent(in.ID)
+	if got.SideEffects != "" || got.Invariants != "依赖 Y" {
+		t.Fatalf("cleared declarations = %+v", got)
 	}
 }

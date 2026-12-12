@@ -116,12 +116,18 @@ func (s *Server) editIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 6)
 	if req.Title != nil {
 		fields = append(fields, "标题")
 	}
 	if req.Description != nil {
 		fields = append(fields, "说明")
+	}
+	if req.SideEffects != nil {
+		fields = append(fields, "会改")
+	}
+	if req.Invariants != nil {
+		fields = append(fields, "依赖不变")
 	}
 	if req.Eval != nil {
 		fields = append(fields, "验收标准")

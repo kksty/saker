@@ -15,17 +15,23 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Prompt budgets (docs/06, D17). Big enough to carry the reasoning that led to
-// the intent, small enough that dispatch stays cheap and predictable.
+// Prompt bounds (docs/06, D17). Each list row is bounded by count and by its own
+// clip; there is deliberately no section-wide byte budget. The old section-wide
+// limit let one direction's two declarations (up to 160 runes each) hide every
+// direction after it, so the more useful the declarations were, the sooner the
+// list failed.
 const (
 	factsBudget   = 4000
-	briefBudget   = 1000
 	maxBriefItems = 8
+
+	// briefTitleRunes bounds one task-book list title. With no section budget
+	// this is the row's own ceiling; the title is also folded to one line so a
+	// newline in it cannot forge another row of the list.
+	briefTitleRunes = 80
 
 	// parkReasonRunes is wider than the failed-run clip. A park decision often
 	// puts "why not again" at the end of a sentence, and clipping at 80 dropped
 	// exactly that tail in the 9006 EyouCMS case (the text ended at "；ru").
-	// The brief budget still bounds the section as a whole.
 	parkReasonRunes = 160
 
 	// factSummaryRunes is the summary layer of one source fact in the dispatch
@@ -119,6 +125,14 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 	b.WriteString("意图：" + singleLine(in.Title) + "\n")
 	if d := strings.TrimSpace(in.Description); d != "" {
 		b.WriteString("说明：\n" + fencedBlock(d))
+	}
+	// The registrant's own declarations are commitments this run is expected to
+	// keep, not only material for peers. Written only when declared.
+	if v := strings.TrimSpace(in.SideEffects); v != "" {
+		b.WriteString("会改：" + singleLine(v) + "\n")
+	}
+	if v := strings.TrimSpace(in.Invariants); v != "" {
+		b.WriteString("依赖不变：" + singleLine(v) + "\n")
 	}
 	if doc := strings.TrimSpace(in.Doc); doc != "" {
 		b.WriteString("\n## 细节与约束\n")
@@ -1106,17 +1120,15 @@ func writeIngestPending(b *strings.Builder, db store.DB, in model.Intent) {
 // audit F12). Handing a worker the whole goal list would give it a second,
 // implicit task set — and goal creation/rewrite belongs to the operator alone.
 func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
-	// Budget is measured from the start of the brief, not from the start of the
-	// whole prompt: the intent and its source facts are usually already over
-	// 1 KB, and measuring the builder made the loop stop after the first list.
-	start := b.Len()
-	over := func() bool { return b.Len()-start > briefBudget }
-
 	b.WriteString("\n## 简报\n")
 	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由执行者按现场商量。本轮的目标就是本意图及其「验收标准」，不承担其他意图的目标。\n")
 
 	b.WriteString("\n已停放（不是待办，可显式重开）：\n")
-	n := 0
+	// Each list collects its rows first and cuts only when a row would exceed
+	// the count bound: a list of exactly maxBriefItems rows has no "more" to
+	// point at, so it carries no truncation tail.
+	type parkedRow struct{ title, reason string }
+	var parked []parkedRow
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusParked {
 			continue
@@ -1125,15 +1137,18 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		if reason == "" {
 			reason = "没有记录理由"
 		}
-		fmt.Fprintf(b, "- %s：%s\n", other.Title, clipRunes(reason, parkReasonRunes))
-		n++
-		if n >= maxBriefItems || over() {
-			b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
-			break
-		}
+		parked = append(parked, parkedRow{title: other.Title, reason: reason})
 	}
-	if n == 0 {
+	if len(parked) == 0 {
 		b.WriteString("（无）\n")
+	} else {
+		for i, row := range parked {
+			if i >= maxBriefItems {
+				b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
+				break
+			}
+			fmt.Fprintf(b, "- %s：%s\n", briefTitle(row.title), clipRunes(row.reason, parkReasonRunes))
+		}
 	}
 
 	// A last-run failure is history, not a verdict: node loss, a timeout and a
@@ -1145,7 +1160,8 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		runs[r.ID] = r
 	}
 	b.WriteString("\n上一轮运行失败（历史记录，不是结论；是否重走由本轮判断）：\n")
-	failed := 0
+	type failedRow struct{ title, reason string }
+	var failed []failedRow
 	for _, other := range db.Intents {
 		// A last-round failure is a pending row with the failure recorded and no
 		// stop actor; a direction someone decided to stop is not offered here.
@@ -1161,35 +1177,50 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		if r, ok := runs[other.RunID]; ok {
 			reason = failureReason(r)
 		}
-		fmt.Fprintf(b, "- %s：%s\n", other.Title, clipRunes(reason, 80))
-		failed++
-		if failed >= maxBriefItems || over() {
-			b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
-			break
-		}
+		failed = append(failed, failedRow{title: other.Title, reason: reason})
 	}
-	if failed == 0 {
+	if len(failed) == 0 {
 		b.WriteString("（无）\n")
+	} else {
+		for i, row := range failed {
+			if i >= maxBriefItems {
+				b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
+				break
+			}
+			fmt.Fprintf(b, "- %s：%s\n", briefTitle(row.title), clipRunes(row.reason, 80))
+		}
 	}
 
 	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复；「会改」「依赖不变」是对方登记时写的，未声明不等于不改）：\n")
-	r := 0
+	type peerRow struct{ id, title, effects, invariants string }
+	var peers []peerRow
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusRunning {
 			continue
 		}
-		fmt.Fprintf(b, "- %s %s\n", other.ID, other.Title)
-		fmt.Fprintf(b, "  会改：%s\n", declarationText(other.SideEffects))
-		fmt.Fprintf(b, "  依赖不变：%s\n", declarationText(other.Invariants))
-		r++
-		if r >= maxBriefItems || over() {
-			b.WriteString("- …（其余在跑意图见 `GET /api/intents`；未列出不表示不存在）\n")
-			break
+		peers = append(peers, peerRow{
+			id: other.ID, title: other.Title,
+			effects: other.SideEffects, invariants: other.Invariants,
+		})
+	}
+	if len(peers) == 0 {
+		b.WriteString("（无）\n")
+	} else {
+		for i, row := range peers {
+			if i >= maxBriefItems {
+				b.WriteString("- …（其余在跑意图见 `GET /api/intents`；未列出不表示不存在）\n")
+				break
+			}
+			fmt.Fprintf(b, "- %s %s\n", row.id, briefTitle(row.title))
+			fmt.Fprintf(b, "  会改：%s\n", declarationText(row.effects))
+			fmt.Fprintf(b, "  依赖不变：%s\n", declarationText(row.invariants))
 		}
 	}
-	if r == 0 {
-		b.WriteString("（无）\n")
-	}
+}
+
+// briefTitle keeps one task-book list row to one line with a bounded width.
+func briefTitle(title string) string {
+	return clipRunes(singleLine(title), briefTitleRunes)
 }
 
 // declarationText renders one of a peer's two plan declarations. Empty means
@@ -1235,7 +1266,7 @@ func singleLine(s string) string {
 	var b strings.Builder
 	pendingSpace := false
 	for _, r := range s {
-		if r == '\u00a0' || unicode.IsControl(r) {
+		if r == '\u00a0' || unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
 			pendingSpace = true
 			continue
 		}
