@@ -53,6 +53,11 @@ func TestParticipantCreateIntentRejectsUnresolvableSkill(t *testing.T) {
 	if !strings.Contains(body.Error, skills.Collaborate) {
 		t.Fatalf("rejection does not list available skills: %q", body.Error)
 	}
+	// The commander skill is for the commander session; listing it here made an
+	// executor select it into the next intent, so the hint must not name it.
+	if strings.Contains(body.Error, skills.Commander) {
+		t.Fatalf("rejection lists the commander-only skill: %q", body.Error)
+	}
 	if got := len(p.Store.ListIntents()); got != before {
 		t.Fatalf("rejected selection was recorded: %d intents, want %d", got, before)
 	}

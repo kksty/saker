@@ -122,10 +122,10 @@ export function runtimeSettingsPatch(previous: RuntimeSettingsDraft, draft: Runt
     patch.auxiliary_concurrency = nonNegativeInteger(draft.auxiliary_concurrency, '复核与报告并发')
   }
   if (draft.max_runs !== previous.max_runs) {
-    patch.max_runs = draft.max_runs.trim() ? nonNegativeInteger(draft.max_runs, '实例并发上限') : null
+    patch.max_runs = draft.max_runs.trim() ? nonNegativeInteger(draft.max_runs, '项目并发默认') : null
   }
   if (draft.max_workers !== previous.max_workers) {
-    patch.max_workers = draft.max_workers.trim() ? nonNegativeInteger(draft.max_workers, '执行者并发默认') : null
+    patch.max_workers = draft.max_workers.trim() ? nonNegativeInteger(draft.max_workers, '实例并发上限') : null
   }
   return patch
 }

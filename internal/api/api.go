@@ -987,6 +987,11 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 // be dispatched; otherwise the message names the rejected entry and the skills
 // that do resolve, so a participant can correct the request instead of
 // re-registering a direction that would fail on every run.
+//
+// The available list omits the commander skill: it is resolved by the control
+// plane for the commander session and is not an executor's to select. Listing it
+// made a rejected executor pick it into the next intent, where dispatch would
+// then install a skill the run was never meant to read.
 func (s *Server) checkIntentSkills(list []string) (code, message string) {
 	for _, name := range list {
 		name = strings.TrimSpace(name)
@@ -994,7 +999,12 @@ func (s *Server) checkIntentSkills(list []string) (code, message string) {
 			continue
 		}
 		if _, err := skills.Resolve([]string{name}, s.SkillsDir); err != nil {
-			available := skills.Installed(s.SkillsDir)
+			var available []string
+			for _, installed := range skills.Installed(s.SkillsDir) {
+				if installed != skills.Commander {
+					available = append(available, installed)
+				}
+			}
 			listText := strings.Join(available, ", ")
 			if listText == "" {
 				listText = "（无）"

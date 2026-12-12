@@ -1058,9 +1058,9 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
     </SettingsField>
     <SettingsField
      id={runsID}
-     label="实例并发上限"
+     label="项目并发默认"
      hintID={runsHintID}
-     hint={runtime.loading ? '加载中…' : `项目自己的上限优先；留空继承 --max-runs${startupRuns == null ? '' : `（${startupRuns || '不限'}）`}，0 表示不限`}
+     hint={runtime.loading ? '加载中…' : `每个项目同时在跑的意图 run 数的默认值；项目可在「项目并发」里覆盖；留空继承 --max-runs${startupRuns == null ? '' : `（${startupRuns || '不限'}）`}，0 表示不限`}
     >
      <Input
       id={runsID}
@@ -1073,15 +1073,15 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
       value={draft.max_runs}
       onChange={e => edit('max_runs', e.target.value)}
       disabled={busy || !runtime.data}
-      aria-label="实例并发上限"
+      aria-label="项目并发默认"
       aria-describedby={runsHintID}
      />
     </SettingsField>
     <SettingsField
      id={workersID}
-     label="执行者并发默认"
+     label="实例并发上限"
      hintID={workersHintID}
-     hint={runtime.loading ? '加载中…' : `跨项目同时运行的上限；留空继承 --max-workers${startupWorkers == null ? '' : `（${startupWorkers || '不限'}）`}，0 表示不限`}
+     hint={runtime.loading ? '加载中…' : `跨所有项目同时在跑的上限；留空继承 --max-workers${startupWorkers == null ? '' : `（${startupWorkers || '不限'}）`}，0 表示不限`}
     >
      <Input
       id={workersID}
@@ -1094,7 +1094,7 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
       value={draft.max_workers}
       onChange={e => edit('max_workers', e.target.value)}
       disabled={busy || !runtime.data}
-      aria-label="执行者并发默认"
+      aria-label="实例并发上限"
       aria-describedby={workersHintID}
      />
     </SettingsField>
