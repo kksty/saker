@@ -249,7 +249,6 @@ func logAnchorRegistry() []goldenLogAnchor {
 func goldenBudgets() map[string]int {
 	return map[string]int{
 		"facts_budget":       factsBudget,
-		"brief_budget":       briefBudget,
 		"max_brief_items":    maxBriefItems,
 		"fact_summary_runes": factSummaryRunes,
 	}
@@ -402,14 +401,13 @@ func TestPromptGoldenBudgets(t *testing.T) {
 	}
 	want := map[string]int{
 		"facts_budget":       4000,
-		"brief_budget":       1000,
 		"max_brief_items":    8,
 		"fact_summary_runes": 400,
 	}
 	if !reflect.DeepEqual(doc.Budgets, want) {
 		t.Fatalf("budget constants changed: got %v want %v", doc.Budgets, want)
 	}
-	if factsBudget != want["facts_budget"] || briefBudget != want["brief_budget"] ||
+	if factsBudget != want["facts_budget"] ||
 		maxBriefItems != want["max_brief_items"] || factSummaryRunes != want["fact_summary_runes"] {
 		t.Fatalf("package budget constants drifted from the golden: %v", goldenBudgets())
 	}

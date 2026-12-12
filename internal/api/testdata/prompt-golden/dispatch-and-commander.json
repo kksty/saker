@@ -8,7 +8,6 @@
     "夹具不含绝对路径、随机 id 或平台相关路径"
   ],
   "budgets": {
-    "brief_budget": 1000,
     "fact_summary_runes": 400,
     "facts_budget": 4000,
     "max_brief_items": 8
