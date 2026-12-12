@@ -7,9 +7,9 @@ package api
 //
 //   - the dispatch brief and the commander round prompt are built from fixed
 //     fixtures, with the only dynamic datum (the "当前时间：" line) normalized;
-//   - the global sizes the contract depends on (factsBudget, briefBudget,
-//     maxBriefItems, factSummaryRunes) are pinned as values, so a silent budget
-//     change fails the test;
+//   - the global sizes the contract depends on (factsBudget, maxBriefItems,
+//     factSummaryRunes) are pinned as values, so a silent budget change fails
+//     the test;
 //   - the section anchors let a run log locate a versioned segment: the journal
 //     writes kind=injected events with prompt_section/bytes, and each
 //     prompt_section value is mapped to a stable "## ..." marker plus the hash of

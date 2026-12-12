@@ -16,9 +16,10 @@ import (
 )
 
 // Prompt bounds (docs/06, D17). Each list row is bounded by count and by its own
-// clip; there is deliberately no section-wide byte budget. A brief budget made
-// one direction's two declarations (up to 160 runes each) hide every direction
-// after it, so the more useful the declarations were, the sooner the list failed.
+// clip; there is deliberately no section-wide byte budget. The old section-wide
+// limit let one direction's two declarations (up to 160 runes each) hide every
+// direction after it, so the more useful the declarations were, the sooner the
+// list failed.
 const (
 	factsBudget   = 4000
 	maxBriefItems = 8
