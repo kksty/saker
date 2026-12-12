@@ -44,7 +44,7 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 **战场态势（只读）**：同一令牌可以读 `$BATTLE` 下的 board、意图列表、目标、打法、run 列表等
 （`GET $BATTLE/board`、`GET $BATTLE/intents`、`GET $BATTLE/goals`、
 `GET $BATTLE/playbooks`、`GET $BATTLE/runs`）。这些是同一场交战的态势，用来决定该看什么、和谁协作；
-`$BATTLE` 只读：动作仍走 `$API`，由服务端按你的身份限定范围；
+`$BATTLE` 只读：动作仍走 `$API`；多数动作由服务端按你的身份限定范围，整理打法（见「整理打法」）对全项目的条目生效；
 操作员收件箱不在只读范围里。
 
 会话还导出了 `$SAKER_BIN`，读命令的输出已格式化，直接读，不要再拿 python 解析：
@@ -249,6 +249,16 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 - 标题只是索引；后续挂载该实体（或把实体记进 `interest_entity_refs`）的意图，任务书会在「本目标已试」自动列出这些记录，不需要指挥官手动挂 `context_fact_ids`。
 
 死路是线索，不是结论：现场、载荷或凭据变了可以重试，是否重试由下一轮按证据判断。
+
+## 整理打法（战场知识）
+
+打法在意图与项目之间共享：你可以整理任意一条，不限于自己声明的那几条。整理走 `$API/playbooks/<id>…`（`$BATTLE` 只读），先 `GET $BATTLE/playbooks` 读到条目的 `updated_at` 再动手；条目在那之后变过就回 409，重读后再改。
+
+- 改正文：`PATCH $API/playbooks/<id>`，`{"updated_at":<读到的 updated_at>,"when":"…","doc":"…","tags":["…"],"outcome":"success"}`，只写要改的字段（可改 when / doc / tags / outcome；`tags` 出现就是整组替换，空组即清空）。标题是下一次声明时的匹配键，不在这里改；改正文不改条目的状态。
+- 归档 / 恢复：`POST $API/playbooks/<id>/archive`，`{"archived":true,"updated_at":<读到的 updated_at>}`（恢复传 `false`）。归档的条目不进召回与派发简报，可以恢复。
+- 退役：`POST $API/playbooks/<id>/retire`，`{"updated_at":<读到的 updated_at>,"reason":"为什么不再适用"}`，理由必写。文本保留、不再进入派发简报；没有撤销，你或同伴重新声明同名打法即恢复。
+
+删除条目与提名世界知识不在你的范围内，由操作员处理。
 
 ## 交接 / 新执行者接班（通常由指挥官发起）
 

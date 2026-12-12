@@ -105,6 +105,22 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 			t.Errorf("skill body missing %q", needle)
 		}
 	}
+	// Curation rows follow the handlers: the text edit is a PATCH keyed by the
+	// updated_at the caller read, archival is reversible, and a retirement must
+	// carry a reason. The commander may do all three, and its edit of a confirmed
+	// entry drops it back to candidate.
+	for _, needle := range []string{
+		"对已确认、已退役的条目不改写",
+		"改一条打法的正文",
+		"`PATCH /api/playbooks/pb_x`",
+		"归档 / 恢复一条打法",
+		"退役一条打法",
+		"`playbook_changed`",
+	} {
+		if !strings.Contains(string(body), needle) {
+			t.Errorf("commander skill missing playbook curation guidance %q", needle)
+		}
+	}
 	// continue rebuilds the task book from the intent body, so its goal and
 	// eval stay the original ones. The evaluator keeps judging that original
 	// acceptance; a say/message cannot repurpose the run. The skill states the
@@ -611,6 +627,22 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	for _, want := range []string{"`fact_refs`", "其 `pages` 列出各页", "不分页，也不接受 `--limit`"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing %q", want)
+		}
+	}
+	// Curation of the shared playbook table is the executor's too: the skill
+	// names the three calls, the version check, and the reason a retirement must
+	// carry. Deletion and world-knowledge nomination stay out of its range.
+	for _, want := range []string{
+		"## 整理打法（战场知识）",
+		"`PATCH $API/playbooks/<id>`",
+		"`POST $API/playbooks/<id>/archive`",
+		"`POST $API/playbooks/<id>/retire`",
+		"标题是下一次声明时的匹配键",
+		"重新声明同名打法即恢复",
+		"删除条目与提名世界知识不在你的范围内",
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("collaborate skill missing playbook curation guidance %q", want)
 		}
 	}
 	// Splitting depth is the executor's judgement: a coherent batch may stay in
