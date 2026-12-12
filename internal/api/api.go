@@ -1005,20 +1005,57 @@ func (s *Server) checkIntentSkills(list []string) (code, message string) {
 			continue
 		}
 		if _, err := skills.Resolve([]string{name}, s.SkillsDir); err != nil {
-			var available []string
-			for _, installed := range skills.Installed(s.SkillsDir) {
-				if installed != skills.Commander {
-					available = append(available, installed)
-				}
-			}
-			listText := strings.Join(available, ", ")
-			if listText == "" {
-				listText = "（无）"
-			}
-			return "skill_unknown", fmt.Sprintf("技能 %s 不可用：%s；当前可用技能：%s", name, err, listText)
+			return "skill_unknown", fmt.Sprintf("技能 %s 不可用：%s；当前可用技能：%s", name, err, s.availableSkillList())
 		}
 	}
 	return "", ""
+}
+
+// availableSkillList is the resolvable selection, rendered for both the
+// registration refusal and the run failure. The commander skill is omitted: it
+// is resolved by the control plane for the commander session, and listing it in
+// a rejection made a rejected executor pick it into the next intent.
+func (s *Server) availableSkillList() string {
+	var available []string
+	for _, installed := range skills.Installed(s.SkillsDir) {
+		if installed != skills.Commander {
+			available = append(available, installed)
+		}
+	}
+	if len(available) == 0 {
+		return "（无）"
+	}
+	return strings.Join(available, ", ")
+}
+
+// skillSelectionFailure is the run failure for a selection that no longer
+// resolves. An intent's skills cannot be edited (PATCH changes title,
+// description and acceptance only) and the resolver is deterministic, so every
+// run and retry fails the same way in the same second. The message therefore
+// names the skill, the selection that does resolve, and the only way out:
+// registering a new intent without it. Without this, the reader took the
+// failure for a transient one and redispatched the same doomed direction.
+func (s *Server) skillSelectionFailure(in model.Intent, err error) string {
+	name := ""
+	for _, skill := range in.Skills {
+		skill = strings.TrimSpace(skill)
+		if skill == "" {
+			continue
+		}
+		if _, resolveErr := skills.Resolve([]string{skill}, s.SkillsDir); resolveErr != nil {
+			name = skill
+			break
+		}
+	}
+	if name == "" {
+		// The refused entry is an instance-level default, not one this intent
+		// names; the resolver's own words still say which.
+		return fmt.Sprintf("准备技能失败：%s；当前可用技能：%s。重试结果相同：技能加载失败不会在重试时恢复，"+
+			"要这条意图跑起来请重新登记一条不带该技能的意图。", err, s.availableSkillList())
+	}
+	return fmt.Sprintf("准备技能失败：意图登记时引用的技能 %s 现在不可用（%s）；当前可用技能：%s。"+
+		"重试结果相同：技能不会在重试时恢复，要这条意图跑起来请重新登记一条不带 %s 的意图。",
+		name, err, s.availableSkillList(), name)
 }
 
 // maxChatText bounds one operator chat turn. The message service allows 16 KiB;
@@ -2494,7 +2531,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		s.SkillsDir,
 	)
 	if skillErr != nil {
-		s.finish(runID, in.ID, model.RunFailed, "准备技能失败："+skillErr.Error(), executor.Result{}, 0)
+		s.finish(runID, in.ID, model.RunFailed, s.skillSelectionFailure(in, skillErr), executor.Result{}, 0)
 		return
 	}
 	stagedSkills, stageErr := stageRunSkills(workDir, s.SkillsDir, skillPaths)
