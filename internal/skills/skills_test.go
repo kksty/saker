@@ -659,3 +659,51 @@ func TestCollaborateSkillRegistersWithoutAChain(t *testing.T) {
 		}
 	}
 }
+
+// A dead end is a lead, not a verdict. The ledger never records "excluded", and
+// docs/01 plus the collaborate skill both say a changed scene or payload may
+// retry one; the commander skill called it an excluded branch, which told the
+// commander to treat the direction as closed.
+func TestCommanderSkillCallsADeadEndALead(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Install(Commander, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "已排除的分支") {
+		t.Fatal("commander skill still calls a dead end an excluded branch")
+	}
+	if !strings.Contains(string(body), "`note` 死路是没走通的线索，不是结论") {
+		t.Fatal("commander skill does not state the lead/verdict rule")
+	}
+}
+
+// A harness session judges a fact by what it can read: the body, the evidence
+// row and the readiness original-file check. The review records (/api/reviews)
+// are hidden from every harness session, so the collaborate skill must not send
+// an executor to a record it cannot open. The second half — executors do not
+// modify facts or review records — stays as it is.
+func TestCollaborateSkillNamesOnlyReadableInputs(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Install(Collaborate, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if strings.Contains(text, "证据和核验记录自己判断") {
+		t.Fatal("collaborate skill still tells an executor to read review records it cannot see")
+	}
+	for _, want := range []string{"证据和原件校验结果自己判断", "执行者不修改事实与核验记录"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("collaborate skill missing %q", want)
+		}
+	}
+}
