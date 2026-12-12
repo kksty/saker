@@ -92,3 +92,37 @@ func TestDispatchStagesSelectedSkillsInsideTheCase(t *testing.T) {
 		t.Fatalf("collaborate was not staged: %v", cap.req.Skills)
 	}
 }
+
+// A selection the resolver rejects fails every run in the same second, and the
+// intent's skills cannot be edited: retrying is the same failure again. The run
+// message used to be only "准备技能失败：读取技能 cyber：…", which a reader took
+// for a transient fault and redispatched three times. It must name the skill,
+// the selection that does resolve, say a retry changes nothing, and give the one
+// way out — registering a new intent without that skill.
+func TestDispatchNamesTheMissingSkillAndTheWayOut(t *testing.T) {
+	ex := &scriptedExec{}
+	s, in := newScriptedServer(t, ex)
+	if _, err := skills.Ensure(s.SkillsDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.UpdateIntent(in.ID, func(in *model.Intent) { in.Skills = []string{"cyber"} }); err != nil {
+		t.Fatal(err)
+	}
+	runID, err := s.StartRun(in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, s.Project, runID)
+	run, ok := s.Store.GetRun(runID)
+	if !ok || run.Status != model.RunFailed {
+		t.Fatalf("run = %+v", run)
+	}
+	for _, want := range []string{"准备技能失败", "cyber", skills.Collaborate, "重试结果相同", "重新登记"} {
+		if !strings.Contains(run.ExitReason, want) {
+			t.Fatalf("run reason %q does not contain %q", run.ExitReason, want)
+		}
+	}
+	if strings.Contains(run.ExitReason, skills.Commander) {
+		t.Fatalf("run reason lists the commander-only skill: %q", run.ExitReason)
+	}
+}
