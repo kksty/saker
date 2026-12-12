@@ -333,6 +333,11 @@ export interface Intent {
   title: string
   description: string
   doc?: string
+  /** What this step will change in the external world (plan text, frozen once a
+   *  run exists). Empty means the registrant did not say, not "nothing changes". */
+  side_effects?: string
+  /** What this step needs to stay unchanged (plan text). Empty means not declared. */
+  invariants?: string
   from_fact_ids?: string[]
   skills?: string[]
   node?: string
@@ -430,6 +435,8 @@ export interface IntentPlanEdit {
   version: number
   title?: string
   description?: string
+  side_effects?: string
+  invariants?: string
   eval?: string
 }
 
@@ -487,6 +494,23 @@ export interface Fact {
   retraction_reason?: string
   retracted_claim_version?: number
   created_at: string
+}
+
+/** One direction that had a run while a fact landed. Time overlap only: it does
+ *  not say the directions influenced each other. */
+export interface ConcurrentIntentRef {
+  intent_id: string
+  title: string
+}
+
+/** GET /api/facts/{id} derives this from run rows; null means the declaring run
+ *  is unknown, an empty intents list means nothing else was running. */
+export interface ConcurrentIntents {
+  window_from: string
+  window_to: string
+  intents: ConcurrentIntentRef[]
+  total: number
+  note: string
 }
 
 export interface Evidence {

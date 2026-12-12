@@ -57,6 +57,9 @@ func (s *Server) collaborationSection(self model.Intent) string {
 		}
 	}
 	b.WriteString("- 可用动作：给同伴或指挥官发消息、共享已登记的事实、把下一步登记为待派发意图并自己派发、申请接班。\n")
+	// The two declarations are what a peer reads to avoid stepping on this
+	// direction: they belong next to the registration action.
+	b.WriteString("- 登记一步时写 `side_effects`（会改什么）和 `invariants`（依赖什么不变），各一两行：同伴的任务书靠这两项避让你的写入。\n")
 	b.WriteString("- 现场交接：可直接使用意图/插话提供的账号登录；扫码、验证码或人工确认时，可随人工请求关联自己的可见浏览器 session，宿主自动跟随本轮；人工完成后继续。多站点按 URL 选择页面，同站点多账号使用独立浏览器上下文。原生结果可按需查询。\n")
 	b.WriteString("- 契约与身份：harness skill `collaborate`（正文已复制到本轮 case 的 `.saker/skills/collaborate/SKILL.md`；需要协作、登录材料、浏览器现场或原生结果时先读它），")
 	b.WriteString("本轮身份在 `.saker/identity.json`。\n")

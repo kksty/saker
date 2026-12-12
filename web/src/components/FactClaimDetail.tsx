@@ -21,14 +21,18 @@ import {
   reviewVersionLabel,
   sortReviewsNewestFirst,
 } from '@/lib/claim'
-import type { Fact, FactReview } from '@/lib/types'
+import { concurrentIntentsLine } from '@/lib/fact-concurrency'
+import type { ConcurrentIntents, Fact, FactReview } from '@/lib/types'
 
 export function FactClaimDetail({
   fact,
   reviews = [],
+  concurrent,
 }: {
   fact: Fact
   reviews?: FactReview[]
+  /** Derived from run rows by GET /api/facts/{id}; absent or empty means no line. */
+  concurrent?: ConcurrentIntents | null
 }) {
   const summary = useMemo(() => claimReviewSummary(fact, reviews), [fact, reviews])
   const sortedReviews = useMemo(() => sortReviewsNewestFirst(reviews), [reviews])
@@ -76,6 +80,12 @@ export function FactClaimDetail({
           {fact.retracted_by ? ` · ${fact.retracted_by}` : ''}
           {fact.retracted_at ? ` · ${fmtTime(fact.retracted_at)}` : ''}
         </Callout>
+      )}
+
+      {concurrent && concurrent.total > 0 && (
+        <div data-fact-concurrent-intents className="text-[12px] leading-relaxed text-ink-2">
+          {concurrentIntentsLine(concurrent)}
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2.5">

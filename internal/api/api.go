@@ -842,6 +842,8 @@ type createIntentReq struct {
 	Title              string   `json:"title"`
 	Description        string   `json:"description"`
 	Doc                string   `json:"doc"`
+	SideEffects        string   `json:"side_effects"`
+	Invariants         string   `json:"invariants"`
 	Eval               string   `json:"eval"`
 	EvalRounds         string   `json:"eval_rounds"`
 	MaxTurns           int      `json:"max_turns"`
@@ -861,6 +863,20 @@ type createIntentReq struct {
 // count that number is also the control plane's hard ceiling on the run's eval
 // loop (internal/evalstop.ParseRoundLimit), cumulative across rounds.
 const maxEvalRoundsRunes = 500
+
+// maxDeclarationRunes bounds one of the two plan declarations a peer reads to
+// avoid stepping on this direction: a sentence or two, not a second
+// description. It is measured after trimming.
+const maxDeclarationRunes = 160
+
+// checkDeclaration trims one declaration and reports whether it fits the cap.
+func checkDeclaration(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > maxDeclarationRunes {
+		return trimmed, false
+	}
+	return trimmed, true
+}
 
 // checkEvalRounds trims the pacing spec and reports whether it fits the cap.
 func checkEvalRounds(raw string) (string, bool) {
@@ -903,6 +919,18 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 	if req.Title == "" {
 		req.Title = firstLine(req.Description)
 	}
+	sideEffects, ok := checkDeclaration(req.SideEffects)
+	if !ok {
+		writeErr(w, 400, fmt.Sprintf("side_effects 超过 %d 个字符：只写这一步会改动的外部状态，一两行说完", maxDeclarationRunes))
+		return
+	}
+	req.SideEffects = sideEffects
+	invariants, ok := checkDeclaration(req.Invariants)
+	if !ok {
+		writeErr(w, 400, fmt.Sprintf("invariants 超过 %d 个字符：只写这一步依赖不变的前提，一两行说完", maxDeclarationRunes))
+		return
+	}
+	req.Invariants = invariants
 	evalRounds, ok := checkEvalRounds(req.EvalRounds)
 	if !ok {
 		writeErr(w, 400, fmt.Sprintf("eval_rounds 超过 %d 个字符：它是给评估器的节奏口径，不是第二份说明", maxEvalRoundsRunes))
@@ -960,6 +988,8 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 		Title:              req.Title,
 		Description:        req.Description,
 		Doc:                req.Doc,
+		SideEffects:        req.SideEffects,
+		Invariants:         req.Invariants,
 		Eval:               strings.TrimSpace(req.Eval),
 		EvalRounds:         req.EvalRounds,
 		MaxTurns:           req.MaxTurns,
@@ -3362,10 +3392,13 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "fact not found")
 		return
 	}
+	// Derived from the run and intent tables only, not the whole ledger: this is
+	// a per-fact read on a hot path, and the derivation reads those two tables.
+	concurrent := concurrentIntentsJSON(store.DB{Runs: s.Store.Runs(), Intents: s.Store.ListIntents()}, f)
 	if harnessSession(r) {
 		facts := []model.Fact{f}
 		s.Store.ProjectSessionFacts(facts)
-		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}})
+		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}, "concurrent_intents": concurrent})
 		return
 	}
 	want := make(map[string]bool, len(f.EvidenceIDs))
@@ -3378,7 +3411,7 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 			evs = append(evs, e)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"fact": factJSONOf(f), "version": version, "evidence": evs, "reviews": s.Store.Reviews(id)})
+	writeJSON(w, 200, map[string]any{"fact": factJSONOf(f), "version": version, "evidence": evs, "reviews": s.Store.Reviews(id), "concurrent_intents": concurrent})
 }
 
 // listPlaybooks is the console's read view of the project's knowledge table.

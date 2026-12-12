@@ -29,12 +29,15 @@ var (
 type IntentPlanEdit struct {
 	Title       *string
 	Description *string
+	SideEffects *string
+	Invariants  *string
 	Eval        *string
 	EvalRounds  *string
 }
 
 // EditIntentPlan writes one text edit under an explicit version check. It is
-// deliberately narrower than UpdateIntent: only title/description/eval, only a
+// deliberately narrower than UpdateIntent: only title/description/side_effects/
+// invariants/eval, only a
 // pending direction that no run has ever claimed, and only the version the
 // caller read.
 //
@@ -75,6 +78,12 @@ func (s *Store) EditIntentPlan(id string, expected uint64, by string, edit Inten
 	}
 	if edit.Description != nil {
 		in.Description = strings.TrimSpace(*edit.Description)
+	}
+	if edit.SideEffects != nil {
+		in.SideEffects = strings.TrimSpace(*edit.SideEffects)
+	}
+	if edit.Invariants != nil {
+		in.Invariants = strings.TrimSpace(*edit.Invariants)
 	}
 	if edit.Eval != nil {
 		in.Eval = strings.TrimSpace(*edit.Eval)

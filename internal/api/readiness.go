@@ -43,6 +43,10 @@ type premiseReadiness struct {
 	OutOfScope  bool   `json:"premise_out_of_scope,omitempty"`
 	ReviewID    string `json:"review_id,omitempty"`
 	VerifierRun string `json:"verifier_run,omitempty"`
+	// ConcurrentIntents is the time-overlap window derived from run rows (see
+	// store.DeriveConcurrentIntents). Null means the declaring run is unknown;
+	// an empty list means nothing else was running in that window.
+	ConcurrentIntents *concurrentIntentsView `json:"concurrent_intents"`
 }
 
 type intentReadiness struct {
@@ -58,6 +62,8 @@ type readinessInputs struct {
 	facts   map[string]model.Fact
 	proofs  map[string]model.Evidence
 	reviews []model.Review
+	runs    []model.Run
+	intents []model.Intent
 }
 
 func newReadinessInputs(db store.DB) readinessInputs {
@@ -65,6 +71,8 @@ func newReadinessInputs(db store.DB) readinessInputs {
 		facts:   make(map[string]model.Fact, len(db.Facts)),
 		proofs:  make(map[string]model.Evidence, len(db.Evidence)),
 		reviews: db.Reviews,
+		runs:    db.Runs,
+		intents: db.Intents,
 	}
 	for _, f := range db.Facts {
 		inputs.facts[f.ID] = f
@@ -107,6 +115,7 @@ func (s *Server) readinessFromInputs(inputs readinessInputs, in model.Intent, ch
 		row := premiseReadiness{
 			ID: id, Title: f.Title, Status: status, ClaimVersion: f.ClaimVersion, Integrity: "none",
 			EntityRef: f.EntityRef, Scope: scope, OutOfScope: scope == board.EntityScopeOther,
+			ConcurrentIntents: concurrentIntentsJSON(store.DB{Runs: inputs.runs, Intents: inputs.intents}, f),
 		}
 		if f.ObservedAt != nil {
 			row.ObservedAt = f.ObservedAt.Format(observedAtLayout)

@@ -283,3 +283,25 @@ func TestCommanderRoundPinsContinueToTheSameIntent(t *testing.T) {
 		}
 	}
 }
+
+// Global judgement has four parts, and the fourth is the interference /
+// observation-pollution check between concurrent intents. Several intents may
+// share one external instance, connection or channel; the identity must name
+// the check even though the procedure lives in the commander skill.
+func TestCommanderIdentityNamesConcurrentInterference(t *testing.T) {
+	if strings.Contains(commanderIdentityBase, "有三件") {
+		t.Fatal("the identity still says global judgement has three parts")
+	}
+	for _, want := range []string{"全局判断有四件", "并发意图之间有没有状态干扰或观察污染"} {
+		if !strings.Contains(commanderIdentityBase, want) {
+			t.Fatalf("commander identity lacks %q", want)
+		}
+	}
+	// The registrant's two declarations ride the registration sentence, so the
+	// commander can read them as the same plan text it dispatches with.
+	for _, want := range []string{"`side_effects`（会改什么）", "`invariants`（依赖什么不变）"} {
+		if !strings.Contains(commanderIdentityBase, want) {
+			t.Fatalf("commander identity lacks the declaration %q", want)
+		}
+	}
+}

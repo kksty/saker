@@ -26,7 +26,7 @@ func TestRenderFactScopeConditionsResultBeforeSummary(t *testing.T) {
 		EvidenceIDs: []string{"ev_anon"},
 	}
 
-	got := renderFact(f, "auth=anonymous request=GET /admin")
+	got := renderFact(f, "", "auth=anonymous request=GET /admin")
 	for _, want := range []string{
 		"作用域：endpoint:/admin",
 		"auth=anonymous",
@@ -54,7 +54,7 @@ func TestRenderFactScopeConditionsResultBeforeSummary(t *testing.T) {
 	// absent, it is not rendered as an empty verdict.
 	noResult := f
 	noResult.Tags = []string{"attempt"}
-	if plain := renderFact(noResult, "auth=anonymous"); strings.Contains(plain, "结果：") {
+	if plain := renderFact(noResult, "", "auth=anonymous"); strings.Contains(plain, "结果：") {
 		t.Fatalf("row without result:* tag rendered a result line:\n%s", plain)
 	}
 }
@@ -118,7 +118,7 @@ func TestRenderFactClaimFormLabels(t *testing.T) {
 	// The same declaration under the same summary but no form is a legacy
 	// observation row: it carries no form label.
 	legacy := model.Fact{ID: "f_legacy", Kind: "vuln", Title: "旧观察"}
-	if got := renderFact(legacy); strings.Contains(got, "【泛化") || strings.Contains(got, "【假设】") {
+	if got := renderFact(legacy, ""); strings.Contains(got, "【泛化") || strings.Contains(got, "【假设】") {
 		t.Fatalf("legacy row gained a claim-form label:\n%s", got)
 	}
 
@@ -128,7 +128,7 @@ func TestRenderFactClaimFormLabels(t *testing.T) {
 		ID: "f_dup", Kind: "vuln", Title: "同条件两次", ClaimForm: model.ClaimFormGeneralization,
 		EvidenceIDs: []string{"e_anon", "e_anon_2"},
 	}
-	if got := renderFact(sameConditions, "auth=anonymous request=GET /admin", "auth=anonymous request=GET /admin"); !strings.Contains(got, "【泛化：未枚举】") {
+	if got := renderFact(sameConditions, "", "auth=anonymous request=GET /admin", "auth=anonymous request=GET /admin"); !strings.Contains(got, "【泛化：未枚举】") {
 		t.Fatalf("duplicate conditions counted as two:\n%s", got)
 	}
 }

@@ -387,7 +387,7 @@ func writeSourceFacts(b *strings.Builder, db store.DB, in model.Intent) {
 			// premise needed no checking. Unknown stays unknown and is reported.
 			block = fmt.Sprintf("- %s：【挂载的事实无法核对：账本里没有这条记录，按未成立处理；在交接里写明缺失】\n", id)
 		} else {
-			block = renderScopedFact(f, target, true, factConditionLabels(db, f)...)
+			block = renderScopedFact(f, target, true, concurrentFactLine(db, f), factConditionLabels(db, f)...)
 		}
 		if used+len([]rune(block)) > factsBudget {
 			clipped = true
@@ -550,7 +550,7 @@ func factStatusMarker(f model.Fact) string {
 // renderScopedFact. There is deliberately no doc here: a prompt is not a place
 // to paste pages of terminal output, and the id is enough to read the full row
 // from the ledger API.
-func renderFact(f model.Fact, conditions ...string) string {
+func renderFact(f model.Fact, concurrent string, conditions ...string) string {
 	provenance := ""
 	if ref := strings.TrimSpace(f.EntityRef); ref != "" {
 		provenance = "实体：" + ref
@@ -566,7 +566,7 @@ func renderFact(f model.Fact, conditions ...string) string {
 		identity = conditionLine(conditions)
 		conditionCount = distinctConditionCount(conditions)
 	}
-	return renderFactWith(f, provenance, identity, conditionCount)
+	return renderFactWith(f, provenance, identity, conditionCount, concurrent)
 }
 
 // conditionLine states the recorded condition vector next to the claim. A
@@ -645,7 +645,7 @@ func factConditionLabels(db store.DB, f model.Fact) []string {
 // for a mounted premise: a cross-target premise is labelled
 // premise_out_of_scope, while a cross-target reference is only an analogy. Both
 // are display labels; neither blocks the dispatch.
-func renderScopedFact(f model.Fact, target map[string]bool, premise bool, conditions ...string) string {
+func renderScopedFact(f model.Fact, target map[string]bool, premise bool, concurrent string, conditions ...string) string {
 	scope := board.FactEntityScope(f, target)
 	entity := strings.TrimSpace(f.EntityRef)
 	if entity == "" {
@@ -669,7 +669,7 @@ func renderScopedFact(f model.Fact, target map[string]bool, premise bool, condit
 		identity = conditionLine(conditions)
 		conditionCount = distinctConditionCount(conditions)
 	}
-	return renderFactWith(f, provenance, identity, conditionCount)
+	return renderFactWith(f, provenance, identity, conditionCount, concurrent)
 }
 
 // factScopeLabel renders board.EntityScope as the brief's vocabulary.
@@ -684,7 +684,7 @@ func factScopeLabel(scope string) string {
 	}
 }
 
-func renderFactWith(f model.Fact, provenance, conditions string, conditionCount int) string {
+func renderFactWith(f model.Fact, provenance, conditions string, conditionCount int, concurrent string) string {
 	var s strings.Builder
 	s.WriteString(factStatusMarker(f))
 	fmt.Fprintf(&s, "### %s · %s", f.ID, f.Kind)
@@ -708,6 +708,12 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 	}
 	if conditions != "" {
 		s.WriteString(conditions)
+		s.WriteByte('\n')
+	}
+	// The overlap label is computed by the caller that holds the ledger; the
+	// renderer writes it here, between the claim's identity and its result.
+	if concurrent != "" {
+		s.WriteString(concurrent)
 		s.WriteByte('\n')
 	}
 	// Result belongs to the condition/provenance block, before the summary:
@@ -762,7 +768,7 @@ func writeContextFacts(b *strings.Builder, db store.DB, in model.Intent) {
 		seen[id] = true
 		for _, f := range db.Facts {
 			if f.ID == id {
-				block := renderScopedFact(f, target, false, factConditionLabels(db, f)...)
+				block := renderScopedFact(f, target, false, concurrentFactLine(db, f), factConditionLabels(db, f)...)
 				if used+len([]rune(block)) > factsBudget {
 					b.WriteString("（其余参考按 fact id 查询）\n")
 					return
@@ -812,7 +818,7 @@ func messageFactRefSection(db store.DB, in model.Intent, refs []string) string {
 			fmt.Fprintf(&b, "- %s：账本里没有这条记录\n", id)
 			continue
 		}
-		block := renderScopedFact(f, target, false, factConditionLabels(db, f)...)
+		block := renderScopedFact(f, target, false, concurrentFactLine(db, f), factConditionLabels(db, f)...)
 		if used+len([]rune(block)) > factsBudget {
 			b.WriteString("（其余引用按 fact id 查询）\n")
 			break
@@ -1166,13 +1172,15 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		b.WriteString("（无）\n")
 	}
 
-	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复）：\n")
+	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复；「会改」「依赖不变」是对方登记时写的，未声明不等于不改）：\n")
 	r := 0
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusRunning {
 			continue
 		}
-		fmt.Fprintf(b, "- %s\n", other.Title)
+		fmt.Fprintf(b, "- %s %s\n", other.ID, other.Title)
+		fmt.Fprintf(b, "  会改：%s\n", declarationText(other.SideEffects))
+		fmt.Fprintf(b, "  依赖不变：%s\n", declarationText(other.Invariants))
 		r++
 		if r >= maxBriefItems || over() {
 			b.WriteString("- …（其余在跑意图见 `GET /api/intents`；未列出不表示不存在）\n")
@@ -1182,6 +1190,17 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 	if r == 0 {
 		b.WriteString("（无）\n")
 	}
+}
+
+// declarationText renders one of a peer's two plan declarations. Empty means
+// the registrant did not say, never "nothing changes".
+func declarationText(value string) string {
+	// A declaration is a peer's free text; a newline inside it must not break
+	// the three-line block, so it is folded like every other single-line label.
+	if text := singleLine(strings.TrimSpace(value)); text != "" {
+		return text
+	}
+	return "未声明"
 }
 
 // The slim brief keeps the premise pointer and omits the optional index guidance.

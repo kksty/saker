@@ -14,7 +14,7 @@ import (
 func TestRenderFactHidesWithdrawnAndShowsLive(t *testing.T) {
 	retractedAt := time.Now()
 	withdrawn := model.Fact{ID: "f_w", Kind: "vuln", Title: "TITLE-W", Summary: "SUMMARY-W", RetractedAt: &retractedAt}
-	got := renderFact(withdrawn)
+	got := renderFact(withdrawn, "")
 	if strings.Contains(got, "TITLE-W") || strings.Contains(got, "SUMMARY-W") {
 		t.Fatalf("withdrawn fact leaked its text: %q", got)
 	}
@@ -23,15 +23,15 @@ func TestRenderFactHidesWithdrawnAndShowsLive(t *testing.T) {
 	}
 
 	live := model.Fact{ID: "f_live", Kind: "vuln", Title: "TITLE-L", Summary: "SUMMARY-L"}
-	if got := renderFact(live); !strings.Contains(got, "TITLE-L") || !strings.Contains(got, "SUMMARY-L") {
+	if got := renderFact(live, ""); !strings.Contains(got, "TITLE-L") || !strings.Contains(got, "SUMMARY-L") {
 		t.Fatalf("live fact hidden: %q", got)
 	}
-	if strings.Contains(renderFact(live), "已撤回") {
-		t.Fatalf("live fact reads as withdrawn: %q", renderFact(live))
+	if strings.Contains(renderFact(live, ""), "已撤回") {
+		t.Fatalf("live fact reads as withdrawn: %q", renderFact(live, ""))
 	}
 
 	note := model.Fact{ID: "f_note", Kind: "note", Title: "LEAD", Summary: "SUMMARY-N"}
-	if got := renderFact(note); !strings.Contains(got, "线索") || !strings.Contains(got, "LEAD") {
+	if got := renderFact(note, ""); !strings.Contains(got, "线索") || !strings.Contains(got, "LEAD") {
 		t.Fatalf("note lost its reference-material marker or text: %q", got)
 	}
 }

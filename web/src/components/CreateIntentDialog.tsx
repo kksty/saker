@@ -34,6 +34,8 @@ export function CreateIntentDialog({
   const [title, setTitle] = useSessionState('intent.title', '')
   const [description, setDescription] = useSessionState('intent.description', '')
   const [evalText, setEvalText] = useSessionState('intent.eval', '')
+  const [sideEffects, setSideEffects] = useSessionState('intent.side_effects', '')
+  const [invariants, setInvariants] = useSessionState('intent.invariants', '')
   const [busy, setBusy] = useState(false)
   const [nodeID,setNodeID]=useSessionState('intent.node','default')
   const [error, setError] = useState('')
@@ -65,6 +67,8 @@ export function CreateIntentDialog({
       const created = await api.createIntent({
         title: title.trim(),
         description: description.trim(),
+        side_effects: sideEffects.trim() || undefined,
+        invariants: invariants.trim() || undefined,
         eval: evalText.trim() || undefined,
         // Authorization and prohibitions live in the project brief + built-in
         // constraints; an intent does not carry its own scope document.
@@ -74,6 +78,8 @@ export function CreateIntentDialog({
       setTitle('')
       setDescription('')
       setEvalText('')
+      setSideEffects('')
+      setInvariants('')
       setNodeID('default')
       onOpenChange(false)
       onCreated(created.id)
@@ -127,6 +133,26 @@ export function CreateIntentDialog({
                 标题或问题至少填一个
               </span>
             )}
+          </Field>
+          <Field label="会改什么（可选）" hint="这一步会改动的外部状态，一两行；同伴的任务书靠它避让">
+            <Input
+              disabled={busy}
+              maxLength={160}
+              aria-label="会改什么"
+              value={sideEffects}
+              onChange={(e) => setSideEffects(e.target.value)}
+              placeholder="会改什么：这一步会改动的外部状态（可选，一两行）"
+            />
+          </Field>
+          <Field label="依赖什么不变（可选）" hint="这一步成立所依赖的前提，一两行；不写只表示未声明">
+            <Input
+              disabled={busy}
+              maxLength={160}
+              aria-label="依赖什么不变"
+              value={invariants}
+              onChange={(e) => setInvariants(e.target.value)}
+              placeholder="依赖什么不变：这一步成立所依赖的前提（可选，一两行）"
+            />
           </Field>
           <Field label="验收标准（可选）" hint="怎样判断这一步完成；填了会启用评估器，留空则不评估">
             <Textarea

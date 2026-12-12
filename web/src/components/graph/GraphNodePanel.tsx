@@ -577,6 +577,19 @@ function NodeWorkspace({
           <div className="min-w-0">
             <h2 className="saker-break text-[14px] font-semibold leading-5 text-ink">{node.label}</h2>
             {node.sub && <div className="saker-break mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{node.sub}</div>}
+            {/* A direction's two declarations: what it will change and what it
+                needs to stay unchanged. Only rendered when the registrant wrote
+                one; an absent line is not a placeholder for "nothing changes". */}
+            {intent && (intent.side_effects || intent.invariants) && (
+              <div data-intent-declarations className="mt-1.5 space-y-0.5 text-[12px] leading-relaxed text-ink-2">
+                {intent.side_effects && (
+                  <div className="saker-break"><span className="text-ink-3">会改：</span>{intent.side_effects}</div>
+                )}
+                {intent.invariants && (
+                  <div className="saker-break"><span className="text-ink-3">依赖不变：</span>{intent.invariants}</div>
+                )}
+              </div>
+            )}
           </div>
           {/* 断言的身份与来源: "how strong is this, and where did it come from"
               is what the operator checks next, so it is one compact key/value
@@ -757,7 +770,11 @@ function NodeWorkspace({
               It replaces the old note-only review list (a note cannot say which
               version it judged). */}
           {isFact && detailFact && detailReviews && (
-            <FactClaimDetail fact={detailFact} reviews={detailReviews} />
+            <FactClaimDetail
+              fact={detailFact}
+              reviews={detailReviews}
+              concurrent={detail.data?.concurrent_intents}
+            />
           )}
 
           {isFact && detailEvidence && (
