@@ -36,7 +36,8 @@ type IntentPlanEdit struct {
 }
 
 // EditIntentPlan writes one text edit under an explicit version check. It is
-// deliberately narrower than UpdateIntent: only title/description/eval, only a
+// deliberately narrower than UpdateIntent: only title/description/side_effects/
+// invariants/eval, only a
 // pending direction that no run has ever claimed, and only the version the
 // caller read.
 //

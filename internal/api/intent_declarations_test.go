@@ -195,3 +195,18 @@ func TestPromptListsPeerDeclarations(t *testing.T) {
 		t.Fatalf("overflow tail missing:\n%s", got)
 	}
 }
+
+// A declaration is free text; a newline inside it must not break the
+// three-line block in the task book.
+func TestPromptFoldsPeerDeclarationsToOneLine(t *testing.T) {
+	db := store.DB{Intents: []model.Intent{
+		{ID: "in_a", Title: "本轮"},
+		{ID: "in_b", Title: "乙", Status: model.StatusRunning,
+			SideEffects: "会改 A\n也会改 B", Invariants: "前提一\n前提二"},
+	}}
+	prompt := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	want := "- in_b 乙\n  会改：会改 A 也会改 B\n  依赖不变：前提一 前提二\n"
+	if !strings.Contains(prompt, want) {
+		t.Fatalf("declarations were not folded to one line each:\n%s", prompt)
+	}
+}

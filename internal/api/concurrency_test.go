@@ -287,3 +287,35 @@ func TestPromptRendersTheConcurrencyLine(t *testing.T) {
 		t.Fatalf("task book printed a line without a declaring run:\n%s", got)
 	}
 }
+
+// Eight neighbours: the rendered line lists six and names the real count.
+func TestPromptNamesTheTruncatedConcurrencyList(t *testing.T) {
+	observed := concAt(10, 30)
+	db := store.DB{
+		Intents: []model.Intent{{ID: "in_a", Title: "甲"}},
+		Runs: []model.Run{
+			{ID: "a1", IntentID: "in_a", StartedAt: concAt(10, 0), EndedAt: concEnd(concAt(11, 0))},
+		},
+	}
+	for i := 0; i < 8; i++ {
+		id := "in_" + string(rune('b'+i))
+		db.Intents = append(db.Intents, model.Intent{ID: id, Title: id})
+		db.Runs = append(db.Runs, model.Run{ID: "r" + id, IntentID: id, StartedAt: concAt(10, 1+i)})
+	}
+	db.Facts = []model.Fact{{ID: "f", IntentID: "in_a", Kind: "host", Title: "观察", Summary: "s", SourceRunID: "a1", ObservedAt: &observed}}
+	in := model.Intent{ID: "in_a", Title: "甲", Description: "d", FromFactIDs: []string{"f"}}
+	prompt := BuildPrompt(db, in, "", "", "", 0, false)
+	if !strings.Contains(prompt, "（共 8 条，只列前 6 条）") {
+		t.Fatalf("task book does not name the full count:\n%s", prompt)
+	}
+	for _, id := range []string{"in_b", "in_c", "in_d", "in_e", "in_f", "in_g"} {
+		if !strings.Contains(prompt, id+"《"+id+"》") {
+			t.Fatalf("listed intent %s is missing:\n%s", id, prompt)
+		}
+	}
+	for _, id := range []string{"in_h", "in_i"} {
+		if strings.Contains(prompt, id+"《") {
+			t.Fatalf("intent %s was listed beyond the six:\n%s", id, prompt)
+		}
+	}
+}

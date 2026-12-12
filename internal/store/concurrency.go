@@ -41,9 +41,12 @@ type ConcurrentIntents struct {
 // either, or with no matching run row, the answer is derived: nil.
 //
 // Another direction counts once when any of its runs satisfies
-// StartedAt <= to and (EndedAt is empty or EndedAt >= from). Its intent id must
-// differ from the fact's IntentID. Entries are ordered by that run's StartedAt,
-// then by intent id; at most six are listed and Total keeps the real count.
+// StartedAt <= to and (EndedAt is empty or EndedAt > from). The end bound is
+// strict: runs are half-open, so one that ends exactly when the window opens is
+// over and did not overlap it (the acceptance pins this; touching endpoints are
+// not shared time). Its intent id must differ from the fact's IntentID. Entries
+// are ordered by that run's StartedAt, then by intent id; at most six are listed
+// and Total keeps the real count.
 func DeriveConcurrentIntents(db DB, f model.Fact) *ConcurrentIntents {
 	runID := f.SourceRunID
 	if runID == "" && f.Invocation != nil {

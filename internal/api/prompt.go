@@ -1195,7 +1195,9 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 // declarationText renders one of a peer's two plan declarations. Empty means
 // the registrant did not say, never "nothing changes".
 func declarationText(value string) string {
-	if text := strings.TrimSpace(value); text != "" {
+	// A declaration is a peer's free text; a newline inside it must not break
+	// the three-line block, so it is folded like every other single-line label.
+	if text := singleLine(strings.TrimSpace(value)); text != "" {
 		return text
 	}
 	return "未声明"

@@ -763,6 +763,7 @@ func TestCommanderSkillNamesTheInterferenceStep(t *testing.T) {
 	for _, want := range []string{
 		"判断并发意图之间有没有状态干扰或观察污染",
 		"落账时同时在跑的其他意图",
+		"（`GET /api/facts/<id>` 的 `concurrent_intents`）",
 		"不接管、不停放执行者的意图",
 	} {
 		if !strings.Contains(text, want) {

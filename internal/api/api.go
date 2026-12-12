@@ -3392,9 +3392,9 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "fact not found")
 		return
 	}
-	// Derived from run rows, not stored: the overlap window is computed once and
-	// added only to this single-fact read (fact lists stay as they are).
-	concurrent := concurrentIntentsJSON(s.Store.Snapshot(), f)
+	// Derived from the run and intent tables only, not the whole ledger: this is
+	// a per-fact read on a hot path, and the derivation reads those two tables.
+	concurrent := concurrentIntentsJSON(store.DB{Runs: s.Store.Runs(), Intents: s.Store.ListIntents()}, f)
 	if harnessSession(r) {
 		facts := []model.Fact{f}
 		s.Store.ProjectSessionFacts(facts)
