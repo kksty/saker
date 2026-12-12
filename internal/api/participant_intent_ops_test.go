@@ -58,6 +58,33 @@ func projectCallAs(t *testing.T, s *Server, actor, method, path string, body any
 	return rec
 }
 
+func TestParticipantFaceRegistersTheIntentOperations(t *testing.T) {
+	s, _ := newBindingServer(t)
+	mux := http.NewServeMux()
+	s.registerAgent(mux)
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPatch, "/api/intents/in_x"},
+		{http.MethodPost, "/api/intents/in_x/run"},
+		{http.MethodPost, "/api/intents/in_x/park"},
+		{http.MethodPost, "/api/intents/in_x/retry"},
+		{http.MethodPost, "/api/intents/in_x/reopen"},
+		{http.MethodPost, "/api/intents/in_x/settle"},
+		{http.MethodPost, "/api/intents/in_x/continue"},
+		{http.MethodPost, "/api/intents/in_x/steer"},
+		{http.MethodPost, "/api/intents/in_x/say"},
+		{http.MethodPost, "/api/intents/in_x/handoff"},
+		{http.MethodPost, "/api/intents/in_x/wait"},
+		{http.MethodGet, "/api/instructions"},
+		{http.MethodGet, "/api/instructions/instruction_x"},
+		{http.MethodPost, "/api/instructions/instruction_x/ack"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if _, pattern := mux.Handler(req); pattern == "" {
+			t.Errorf("%s %s is not on the participant face", tc.method, tc.path)
+		}
+	}
+}
+
 func TestParticipantEditsPlanTextAndSignsItWithTheParticipantID(t *testing.T) {
 	s, p := newBindingServer(t)
 	peer, err := p.Store.CreateIntent(model.Intent{Title: "同伴的意图", Description: "d"})

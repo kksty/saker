@@ -118,7 +118,7 @@ func TestCommanderRoundPromptBoardIsTheSummaryLayer(t *testing.T) {
 		Running: []board.Item{{
 			ID: "in_x", Title: "在跑的意图", Status: "running", Summary: long,
 		}},
-		RecentFacts: []board.Item{{
+		RecentFindings: []board.Item{{
 			ID: "f_x", Title: "一条事实", Summary: long,
 		}},
 	}

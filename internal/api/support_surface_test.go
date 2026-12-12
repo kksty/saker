@@ -132,21 +132,10 @@ func TestCommanderBoardHidesTheGuardAndHeartbeat(t *testing.T) {
 	if _, ok := commander["guard"]; ok {
 		t.Fatalf("commander board leaked the guard: %v", commander["guard"])
 	}
-	// The commander sees only the operational state it can act on; every other
-	// decider field (rounds, tokens, uptime, last wake, attention batches, live
-	// activity) is operator supervision and must not cross the boundary (§8).
-	allowed := map[string]bool{"enabled": true, "paused": true, "paused_reason": true}
-	d, ok := commander["decider"].(map[string]any)
-	if !ok {
-		t.Fatalf("commander board lost the decider state: %v", commander["decider"])
-	}
-	for key := range d {
-		if !allowed[key] {
-			t.Fatalf("commander board leaked decider.%s: %v", key, d[key])
-		}
-	}
-	if _, ok := d["enabled"]; !ok {
-		t.Fatalf("commander board must keep decider.enabled: %v", d)
+	// The decider is operator supervision: the session board has a fixed
+	// battlefield key set and does not carry it at all.
+	if _, ok := commander["decider"]; ok {
+		t.Fatalf("commander board leaked the decider: %v", commander["decider"])
 	}
 }
 

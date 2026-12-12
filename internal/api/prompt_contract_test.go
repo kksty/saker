@@ -348,7 +348,7 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 	in.Eval = "验收标准标记"
 	in.FromFactIDs = []string{"f_1"}
 	full := BuildPromptWithFocus(db, in, "10.0.0.0/24", "", "", 0, true, true, "笔记标记")
-	slim := buildPromptWithoutOptionalSummaries(db, in, "10.0.0.0/24", "", "", 0, true, true, "")
+	slim := buildPromptWithoutOptionalSummaries(db, in, "10.0.0.0/24", "", "", 0, true, true, "", promptProvenance{})
 
 	// Hard material survives the degradation, whole.
 	for _, want := range []string{
@@ -368,9 +368,15 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 		}
 	}
 	// Optional summaries are gone and named as omissions with read paths.
-	for _, banned := range []string{"很长的摘要", "历史打法", "全局目标标记", "笔记标记"} {
+	for _, banned := range []string{"很长的摘要", "历史打法", "笔记标记"} {
 		if strings.Contains(slim, banned) {
 			t.Errorf("degraded brief still carries optional material %q", banned)
+		}
+	}
+	// The project end is a hard document, like the constraints and the start.
+	for _, want := range []string{"## 终点", "全局目标标记"} {
+		if !strings.Contains(slim, want) {
+			t.Errorf("degraded brief dropped the project end %q", want)
 		}
 	}
 	for _, want := range []string{"本轮可选摘要有界省略", "premises_query", "未列出或截断不表示不存在"} {

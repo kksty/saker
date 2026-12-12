@@ -70,259 +70,68 @@ func TestResolveByNameAndPath(t *testing.T) {
 // Harness discovers `.cyber/skills` relative to its working directory; Install
 // is how the commander skill lands there, so the session (not saker) expands
 // /skill:commander (D78).
-func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), ".cyber", "skills")
+// The installed commander skill states the global-judgement contract and keeps
+// the interface inventory: reading board/facts, registering and operating
+// intents, goals and durable instructions, and writing the note. The dispatch
+// playbook (paragraphs, machine counting, flag scenarios) is gone.
+func TestCommanderSkillStatesGlobalJudgement(t *testing.T) {
+	dir := t.TempDir()
 	p, err := Install(Commander, dir)
 	if err != nil {
 		t.Fatal(err)
-	}
-	want := filepath.Join(dir, Commander, "SKILL.md")
-	if p != want {
-		t.Fatalf("installed = %s, want %s", p, want)
 	}
 	body, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The note contract must travel with the skill: a commander that does not
-	// know its note is the memory across sessions will just re-scout after
-	// memory loss (D80). The note is also the commander's own file of
-	// conclusions and clues, not a chronological round log: the skill must say
-	// what belongs in it and that it may rewrite/delete it (D106). The complete
-	// contract travels too: the reason is the only thing the console can show
-	// for "why is this met" (D96), and the goal judgement belongs to the
-	// commander, not to a code count (D97). Completion is the stop rule: when
-	// the goals are stamped and no direction is open, the round noops instead
-	// of inventing more work (D102). The knowledge base is read in two steps:
-	// the hit list carries no body, so the skill must name the field that says
-	// a body exists and the call that opens exactly one entry. Without it the
-	// commander either pulls nothing or pulls the whole library.
-	for _, needle := range []string{"name: commander", "$SAKER_API", "$SAKER_API/api/kb", "has_detail", "api/kb?id=", "$SAKER_AUTH", "$SAKER_BATTLE", "`PUT /api/state`", ".saker/auth", "整份重写", "不是轮次日志", "只留对下一轮有价值", "可以自己整份重写或删改", "操作员定义", "说清目标口径怎么被证据满足", "目标是否达成由你", "没有待办、在途意图或显式等待事项", "结束本轮", "可复核的原始证据", "不当作结论或目标完成证明", "不依赖项目是否启用约束文档", "项目里已有事实时", "不会挂起等操作员", "一个意图对应一个可独立验收的结果", "待派发意图可以多于并发数", "槽空出来不会自动派发"} {
-		if !strings.Contains(string(body), needle) {
-			t.Errorf("skill body missing %q", needle)
-		}
-	}
-	// continue rebuilds the task book from the intent body, so its goal and
-	// eval stay the original ones. The evaluator keeps judging that original
-	// acceptance; a say/message cannot repurpose the run. The skill states the
-	// consequence instead of leaving it to be inferred (a repurposed intent
-	// would be scored against the wrong acceptance).
 	for _, needle := range []string{
-		"continue 的任务书按**原意图正文**重建，目标和 `eval` 不变",
-		"评估器仍按原意图的验收判分",
-		"新建一条带自己 `eval` 的意图",
-		"continue 不改变意图的目标与 `eval`",
-	} {
-		if !strings.Contains(string(body), needle) {
-			t.Errorf("commander skill missing continue-scope semantics %q", needle)
-		}
-	}
-	// The installed skill must describe the same handoff as the round prompt:
-	// a pending intent title describes the action, with completion checked
-	// separately. The evaluator pacing spec rides between the two stable halves
-	// of that sentence, so each half is pinned on its own.
-	intentHandoff := []string{
-		"意图是交给执行者的下一步。意图标题写这一步的动作；`eval`（验收标准）是可选字段：写了，本轮会启用评估器，按它判完成度，不通过且还有进展时可能继续；不写，就不跑评估器，执行者按指派自判收手。",
-		"`eval_rounds` 可选，是写给评估器的节奏口径",
-		"不写数字则由评估器自行判断、上限 20 轮",
-		"不写 `eval` 时，请在说明里写清怎样算完成（或本轮以什么信号收手），否则执行者没有停手线。",
-		// The acceptance text is what the evaluator and the control plane's
-		// stop line can actually observe. A vague "keep looking" acceptance left
-		// the b-02 evaluator loop with "still untried branches" as its only
-		// reason, and the numeric eval_rounds ceiling never applied.
-		"`eval` 是验收，不是计划",
-		"把结果落成一条带可复核原件的事实",
-		"换更大的字典、重复爆破同一个点不算新支路",
-		"连续 2 轮没有新增验收证据就停止续轮、结算运行并交回你决定重派、停放或改写验收",
-		"其中的数字是硬上限，按整轮累计，不会每轮重置",
-		"同一漏洞的多个 flag 属于同一段，登记一条意图就够，不要按 flag 拆成多条",
-	}
-	for _, needle := range intentHandoff {
-		if !strings.Contains(string(body), needle) {
-			t.Errorf("commander skill missing intent handoff guidance %q", needle)
-		}
-	}
-	// The project is a path search: the operator gives a start and a goal, and
-	// the commander expands the frontier without knowing the route. The failure
-	// to avoid is one intent covering the whole path (a real 222.75.103.202
-	// intent was "first probe + open an exploitable path + get a foothold");
-	// the opposite failure — one action per intent — is just as costly because
-	// every fragment re-scouts the same site. The skill therefore states the
-	// segment unit and leaves the split depth to the model.
-	for _, want := range []string{
-		"## 起点、终点与前沿",
-		"事实/意图图支持长链路",
-		"意图粒度由你选",
-		"同现场、同类别的工作",
-		"长上下文在这里是资源",
-		"把整条未知路径串成一条意图",
-		"平台没有固定粒度",
-		"下一段能挂上它",
-		"终点不是默认的一段",
-		"`eval` 也要按这一段写",
-		"等于让执行者在一轮里走完整条未知路径",
-		// Dispatch is shared: an executor may start the pending rows it or a
-		// peer registered, so the commander must not read "pending" as "mine to
-		// start" or wait for its own round.
-		"执行者也可以自己派发待派发意图",
-		"board 上看到 running 就是已经起跑",
-	} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("commander skill missing search-segment guidance %q", want)
-		}
-	}
-	// Machines, intents and concurrency slots do not convert into each other,
-	// the commander is not on scene, and neither is left to the round prompt
-	// alone: the first turn reads this skill. Intents that are related — one
-	// machine, one account, one being the next one's premise — must split the
-	// work, agreed between the executors, not routed through the commander or
-	// dressed up as a hierarchy. A scene judgement is written as a
-	// possibility with the facts it rests on, because the executor reads a
-	// verdict as an established premise. A message that asks the commander
-	// something is answered in the round that reads it (operator, 2026-12-11).
-	for _, want := range []string{
-		"机器不是意图的单位",
-		"意图按可独立验收的结果登记，不按机器登记",
-		"就可以有几条意图同时打它",
-		"拆不拆仍只看结果能否独立验收",
-		"槽不按机器分配",
-		"不是账本里意图的数量，也不是目标机器数",
-		"看的是哪条最值得起，不是哪台机器还空着",
-		"意图之间相关联时——同打一台机器、共用账号或会话、一条的结果是另一条的前提——分工与合作是必须的",
-		"与它相关联的意图（意图 id）",
-		"你不当传话的中转，也不指定谁领导谁",
-		"交流是鼓励的",
-		"你不在现场",
-		"写成可能性并带上依据的事实 id",
-		"不写成定论",
-		"向你提问、等你判断的消息本轮就回",
-		// Answered with say: a reply must not cancel the executor's turn.
-		"用 say：不打断它手头的操作",
-		// Reading the ledger is where a long commander session spends its
-		// context; the three native subagent modes are encouraged for that, and
-		// still never in place of an executor.
-		"读账本时鼓励用原生 `subagent`",
-		"不用子会话代替执行者",
-	} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("commander skill missing same-machine / on-scene guidance %q", want)
-		}
-	}
-	// The first-turn skill used to assign the underlying engagement to the
-	// commander, contradicting the round prompt's separation of execution and judgment.
-	if strings.Contains(string(body), "你的职责是把渗透做完") {
-		t.Error("commander skill assigns execution to the commander")
-	}
-	// The retired wording read as "one executor should take the whole batch":
-	// it pushed the commander to pack several independently verifiable results
-	// into one intent. The skill now states the unit instead. The no-split
-	// wording went the other way: one result never had to be split, so whole
-	// paths landed in one context. Both directions are retired, and so is the
-	// too-fine reaction that hardcodes a step size.
-	for _, gone := range []string{"不要强制每个意图都先拆分", "一个执行者能完成就直接完成", "一个结果不必再拆", "一个意图只展开一步"} {
-		if strings.Contains(string(body), gone) {
-			t.Errorf("commander skill still steers intent granularity with %q", gone)
-		}
-	}
-	// Goal completion requires original evidence and excludes withdrawn facts
-	// and notes; a review record is not a fact state.
-	for _, want := range []string{
-		"目标完成引用的每条事实都要有自己的原始证据且原件校验通过；已撤回的事实和 note 不能作为验收依据",
-		// The commander decides continue vs a new intent; the difference is a
-		// session fact. continue re-sends the task book rebuilt to current state
-		// (the session's copy is history); a new intent starts a fresh session
-		// that never sees the old conversation.
-		"continue 在原会话上续话，保留原工作目录、已读上下文与现场材料；任务书按当前状态重建后随本轮输入重发，会话里的旧原文只是历史。新建意图是新会话，执行者只拿到新任务书和挂载的事实，不继承旧会话的上下文。",
-	} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("commander skill missing goal evidence guidance %q", want)
-		}
-	}
-	for _, banned := range []string{"只引用支撑目标的那几条已验证事实", "未复核结论只能作为 candidate"} {
-		if strings.Contains(string(body), banned) {
-			t.Errorf("commander skill unconditionally requires review: %q", banned)
-		}
-	}
-	// A stale skill can conflict with a current round on stalls, review and
-	// premise links, even when the control plane computes them correctly.
-	for _, want := range []string{
-		"确实无可推进时，写明具体卡点和正在等待的事项即可",
-		// A review record is the operator's: the commander's fact read carries
-		// the evidence rows and none of the reviews, so the integrity answer it
-		// can read is readiness.
-		"原件是否完整看 readiness 的校验结果",
-		"`from_fact_ids` 挂载这一步建立在其上的事实",
-		// Interface claims follow the handlers: the commander may build the
-		// index with a bare first POST, and `unknown` is a precondition state
-		// (match_method is only ever tags or recorded_graph).
-		"首次不带正文",
-		"`precondition_match=unknown`",
-		// The original is in the project directory and the session's file
-		// tools reach it: the commander's session directory is a sibling of
-		// cases, so a row's cases-relative uri opens as ../cases/<uri>. Left
-		// to resolve the uri against its own session directory, the commander
-		// found no file and could judge a conclusion by its summary only. The
-		// layout this sentence rests on is pinned in internal/api.
+		"name: commander",
+		"职责是全局判断，不是指挥",
+		"终点是否达成",
+		"现场是否还在起点与内置约束之内",
+		"操作员的持续指令和消息是否被遵守",
+		"意图归执行者",
+		"你保留和他们一样的意图操作权限",
+		"没有执行者在跑而目标未达成时",
+		"## 先看 board",
+		"\"$SAKER_BIN\" board",
+		"$SAKER_API/api/kb", "has_detail", "api/kb?id=",
+		"GET /api/instructions", "POST /api/instructions/<id>/ack",
+		"POST /api/intents", "POST /api/intents/in_x/run",
+		"POST /api/intents/in_x/park", "POST /api/intents/in_x/settle",
+		"POST /api/intents/in_x/continue",
+		"`PUT /api/state`", "不是轮次日志", "整份重写", "只留对下一轮有价值",
+		"operator_message_id", "POST /api/goals/<id>/update", "/met 仍由操作员",
+		"目标完成引用的每条事实都要有自己的原始证据",
+		"你不在现场", "写成可能性并带上依据的事实 id", "不写成定论",
+		"读账本时鼓励用原生 `subagent`", "不用子会话代替执行者",
 		"从会话目录读就是 `../cases/<uri>`",
+		"首次不带正文", "`precondition_match=unknown`",
 	} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("commander skill missing %q", want)
+		if !strings.Contains(string(body), needle) {
+			t.Errorf("commander skill missing %q", needle)
 		}
 	}
-	// The evidence library and a fact's version history refuse every harness
-	// session; a skill that sends the commander there buys a bare 404.
-	for _, banned := range []string{"`GET /api/evidence`", "/api/facts/f_x/history"} {
-		if strings.Contains(string(body), banned) {
-			t.Errorf("commander skill documents an operator-only read %q", banned)
-		}
-	}
-	// Context-window mechanics stay out of the skill (operator, 2026-11-11): the
-	// window is per model and the harness reports the real usage, so a fixed
-	// percentage or line cap in the skill only seeds invented thresholds (a
-	// commander on a 1M window once warned a worker about "approaching 200k").
-	// The round prompt carries the handoff instruction when the reported usage
-	// actually reaches the line.
-	for _, banned := range []string{"85%", "80%", "150 行", "上下文占用", "标准模式"} {
-		if strings.Contains(string(body), banned) {
-			t.Errorf("commander skill must not hardcode context limits: found %q", banned)
-		}
-	}
-	// The battlefield token no longer lives in the host environment: every
-	// session inherits that environment, so the skill reads the per-round
-	// identity file instead.
-	if strings.Contains(string(body), "SAKER_AGENT_TOKEN") {
-		t.Error("commander skill still reads the removed host-environment token")
-	}
-	// A current commander may apply an explicit operator instruction to a goal;
-	// creation and edits must retain that provenance, without support-run access.
-	for _, required := range []string{"operator_message_id", "操作员明确要求改变终点", "POST /api/goals/<id>/update", "/met 仍由操作员"} {
-		if !strings.Contains(string(body), required) {
-			t.Errorf("commander goal contract missing %q", required)
-		}
-	}
-	for _, banned := range []string{"你维护全局目标", "evaluator"} {
-		if strings.Contains(string(body), banned) {
-			t.Errorf("commander skill carries unsupported authority: %q", banned)
-		}
-	}
-	// The commander's input must not carry report content: report generation and
-	// its delivery gates belong to the operator's console, not to the commander
-	// session, which ends at the ledger (D102). The skill may say that a review
-	// record does not block reporting; it must not hand report authoring to the
-	// commander.
-	for _, banned := range []string{"报告正文", "生成报告", "写报告", "报告模板"} {
-		if strings.Contains(string(body), banned) {
-			t.Errorf("commander skill assigns report content %q: the commander's job ends at the ledger (D102)", banned)
+	for _, gone := range []string{
+		"基于全局前沿判定",
+		"执行者没有这些动作",
+		"交回指挥官决定",
+		"目标机器数不是意图数",
+		"flag",
+		"CTF",
+		"拿分",
+		"得分",
+		"85%",
+		"150 行",
+		"SAKER_AGENT_TOKEN",
+		"`GET /api/evidence`",
+	} {
+		if strings.Contains(string(body), gone) {
+			t.Errorf("commander skill still carries the retired dispatch playbook %q", gone)
 		}
 	}
 }
 
-// The commander skill used to hardcode a Windows host and an evidence timing
-// from the retired facts.jsonl entry. The console runs on Linux/macOS too, so
-// the platform must come from the system prompt's Environment section; the
-// structured declaration entry preserves evidence when it is submitted, not
-// when the intent settles. A commander acting on the old sentence would either
-// run Windows-only commands or misread an evidence gap.
 func TestCommanderSkillTracksCurrentHostAndEvidenceTiming(t *testing.T) {
 	dir := t.TempDir()
 	p, err := Install(Commander, dir)
@@ -622,7 +431,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 		"不要拆成只做一次请求的碎片",
 		"也不要把整条未知路径串成一条",
 		"路径还没发现",
-		"你可以直接派发待派发意图",
+		"你可以直接起跑待派发意图",
 		"`POST /api/intents/<id>/run`",
 	} {
 		if !strings.Contains(string(body), want) {
@@ -638,7 +447,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	// contradicted the dispatch the same section offers an executor for a
 	// pending intent.
 	for _, want := range []string{
-		"一台机器上可以同时有多条意图",
+		"同一台机器上有几个互不依赖的结果",
 		"与别的意图相关联时——同在一台机器、共用账号或会话、一条的结果是另一条的前提——分工与合作是必须的",
 		"不需要等指挥官批准",
 		"发给你的消息要尽快回",
@@ -703,6 +512,24 @@ func TestSkillsStateNativeIOASendDeliveryTiming(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s skill missing native IOA send fact %q", skill, want)
 			}
+		}
+	}
+}
+
+// Directions are the executors' to run: a shared premise does not serialize
+// them, and the cap (not a per-fact or per-host rule) decides when they run.
+func TestCollaborateSkillLetsSharedPremisesRunInParallel(t *testing.T) {
+	body, err := Body(Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "同一个前提可以同时挂多条意图并行：一条事实挂了几条意图、同一台机器上有几个互不依赖的结果，都可以各自登记并同时起跑；已有意图在跑不妨碍再登记再起跑，并发以 /run 的 409 和 board 的并发读数为准。"
+	if !strings.Contains(body, want) {
+		t.Fatal("collaborate skill does not state the shared-premise parallel rule")
+	}
+	for _, banned := range []string{"执行者不改已有意图的正文、不停放、不重开", "先让指挥官 retry/reopen", "并入已有意图、改写或停放由指挥官或操作员判断"} {
+		if strings.Contains(body, banned) {
+			t.Fatalf("collaborate skill still withholds intent operations from executors: %q", banned)
 		}
 	}
 }

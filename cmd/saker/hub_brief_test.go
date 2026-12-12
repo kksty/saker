@@ -7,14 +7,16 @@ import (
 	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/project"
+	"github.com/kksty/saker/internal/store"
 )
 
-// The executor brief carries the built-in constraint document verbatim and never
-// the project's start/end text; the commander reads all three documents. The
-// boundary is the documents' own wording, so the control plane must neither
-// interpret it nor leak the parts the executor is not given: the assignment and
-// its acceptance criterion are what the direction is judged by.
-func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
+// Both roles read the three project documents: the executor brief carries the
+// constraint document, the starting point and the end goal verbatim, plus the
+// assignment and its acceptance criterion. The boundary is the documents' own
+// wording, so the control plane must neither interpret it nor replace the
+// assignment: the intent and its acceptance criterion are what the direction is
+// judged by.
+func TestExecutorBriefCarriesProjectDocumentsAndCommanderSeesThem(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
 	if err != nil {
@@ -33,6 +35,11 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	if _, err := p.Store.AddGoal(model.Goal{Statement: goalStatement}); err != nil {
 		t.Fatal(err)
 	}
+	// The task book is built from the ledger snapshot; edit the start through the
+	// document API it actually reads.
+	if _, err := p.Store.SaveDocument(0, store.DocumentScope, start, "operator"); err != nil {
+		t.Fatal(err)
+	}
 
 	// The project server's read surface, without the hub's background loops: this
 	// test is about what the two prompt inputs contain, not about runtime wiring.
@@ -41,8 +48,8 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	srv.Scope = p.ScopeText()
 	srv.Description = p.DescriptionText()
 
-	// The executor's whole input is the constraint document, the assignment and
-	// its acceptance criterion — no start text, no goal text.
+	// The executor's input now includes the same three documents a commander
+	// round reads; the assignment and its acceptance stay the run's target.
 	if got := srv.Constraints(); !strings.Contains(got, constraints) {
 		t.Fatalf("executor constraints = %q, want the constraint document", got)
 	}
@@ -54,9 +61,9 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	if got := strings.Count(brief, constraints); got != 1 {
 		t.Fatalf("executor brief rendered the constraint document %d times, want 1:\n%s", got, brief)
 	}
-	for _, forbidden := range []string{start, goalStatement} {
-		if strings.Contains(brief, forbidden) {
-			t.Fatalf("executor brief leaked %q:\n%s", forbidden, brief)
+	for _, want := range []string{start, goalStatement} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("executor brief lost the project document %q:\n%s", want, brief)
 		}
 	}
 	if !strings.Contains(brief, in.Eval) || !strings.Contains(brief, in.Title) {

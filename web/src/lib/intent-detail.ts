@@ -126,9 +126,9 @@ function unique(ids?: string[]): string[] {
 
 /**
  * True when every fact the park recorded has a readiness row that is standing:
- * present in the response and neither missing nor withdrawn. This is what the
- * control plane reports as `parked_premise_ready` — the facts were corrected,
- * not that a review passed.
+ * present in the response and neither missing nor withdrawn. This is the
+ * readiness answer behind the console's reopen hint — the facts were corrected,
+ * not that a review passed. It is not a global attention reason.
  */
 export function parkedPremisesReady(
   parkedIDs: string[] | undefined,

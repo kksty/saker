@@ -367,7 +367,7 @@ export function Overview({
                   <ChatComposer paused={paused} runningExecutors={board.runs.running} onSent={refreshAll} />
                 </Panel>
                 <FactsDisclosure
-                  items={board.recent_facts ?? []}
+                  items={[...(board.recent_findings ?? []), ...(board.recent_notes ?? [])]}
                   onOpen={() => onNavigate?.('graph')}
                   onOpenNode={onOpenNode}
                 />

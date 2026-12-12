@@ -13,6 +13,7 @@ import (
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 func TestPersistentInstructionAPIKeepsPausedGuidanceOutsideFacts(t *testing.T) {
@@ -157,6 +158,12 @@ func TestExecutorTaskBookCarriesProjectAndOwnInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.Store.SaveDocument(0, store.DocumentScope, "10.0.0.0/24 起点", collab.OperatorID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.SaveDocument(0, store.DocumentGoal, "拿到管理员权限", collab.OperatorID); err != nil {
+		t.Fatal(err)
+	}
 	other, err := p.Store.CreateIntent(model.Intent{Title: "同伴的意图"})
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +193,8 @@ func TestExecutorTaskBookCarriesProjectAndOwnInstructions(t *testing.T) {
 	}
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) > 0 })
 	prompt := ex.requests()[0].Prompt
-	for _, want := range []string{global.Text, own.Text, "## 当前持续指令", "POST /api/instructions/"} {
+	for _, want := range []string{global.Text, own.Text, "## 当前持续指令", "POST /api/instructions/",
+		"## 起点", "10.0.0.0/24 起点", "## 终点", "拿到管理员权限"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("task book missing %q:\n%s", want, prompt)
 		}

@@ -63,9 +63,9 @@ func TestCommanderStandbyFinishesTheAskingRoundAndDropsLaterWakes(t *testing.T) 
 
 // The standby round still finished its input, so its delivery checkpoint must
 // advance. Without the selfPaused exception after the resume, the native message
-// and unowned_result that the round already handled would be replayed as fresh
-// demand and spend another round — exactly the wake that burned 431k tokens on an
-// unreachable-target project.
+// that the round already handled would be replayed as fresh demand and spend
+// another round — exactly the wake that burned 431k tokens on an unreachable-
+// target project.
 func TestCommanderStandbyRoundStillCheckpointsItsAttention(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddFact(model.Fact{Title: "target unreachable"}); err != nil {

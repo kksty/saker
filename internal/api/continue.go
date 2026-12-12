@@ -60,7 +60,7 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
-	runID, continuedFrom, err := s.continueIntentRun(id, req.Note)
+	runID, continuedFrom, err := s.continueIntentRunAs(id, req.Note, senderOf(r))
 	if err != nil {
 		var ce *continueError
 		if errors.As(err, &ce) {
@@ -92,6 +92,10 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 // failed, or a watchdog/commander stop) — plain queued work and an operator
 // stop must not be given a second concurrent run here.
 func (s *Server) continueIntentRun(id, note string) (string, string, error) {
+	return s.continueIntentRunAs(id, note, "")
+}
+
+func (s *Server) continueIntentRunAs(id, note, startedBy string) (string, string, error) {
 	note = strings.TrimSpace(note)
 	if len([]rune(note)) > continueNoteRunes {
 		return "", "", &continueError{"continue_invalid", "continue 的说明超过 500 字：备注要短"}
@@ -153,7 +157,7 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 		in = prepared
 	}
 	prompt := s.continuePrompt(in, prev, note, s.readWorkerNote(filepath.Join(s.CaseRoot, id)))
-	runID, startErr := s.startRunWith(id, prompt, prev.ID, true, true)
+	runID, startErr := s.startRunWithAs(id, prompt, prev.ID, true, true, startedBy)
 	if startErr != nil {
 		if in.Status == model.StatusDone {
 			// Nothing started: put the done status back so the direction does

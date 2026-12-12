@@ -50,7 +50,7 @@ func TestExecutorBriefCarriesUntrustedInputBoundary(t *testing.T) {
 	// Both renders: the context-limit brief is a separate render path, and the
 	// paragraph sits outside the optional branch so degrading a long prompt
 	// cannot drop the boundary.
-	compact := buildPromptWithoutOptionalSummaries(db, db.Intents[0], docs, "", "", 0, false, false, "")
+	compact := buildPromptWithoutOptionalSummaries(db, db.Intents[0], docs, "", "", 0, false, false, "", promptProvenance{})
 
 	for name, p := range map[string]string{"regular": full, "compact": compact} {
 		if got := strings.Count(p, untrustedInputHeading); got != 1 {

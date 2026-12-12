@@ -48,6 +48,9 @@ func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
 		"做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工",
 		"回什么由你判断",
 		"鼓励多沟通",
+		"同一个前提可以同时挂多条意图并行",
+		"各自登记并同时起跑",
+		"并发以 /run 的 409 和 board 的并发读数为准",
 	} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("collaboration section missing %q:\n%s", want, section)

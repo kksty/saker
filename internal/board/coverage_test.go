@@ -99,7 +99,7 @@ func TestEmptyLedgerKeepsBoardJSONShape(t *testing.T) {
 			t.Fatalf("empty ledger JSON gained %q: %s", key, js)
 		}
 	}
-	for _, key := range []string{`"intents"`, `"facts"`, `"recent_facts"`, `"done_intents"`} {
+	for _, key := range []string{`"intents"`, `"facts"`, `"recent_findings"`, `"recent_notes"`, `"done_intents"`} {
 		if !strings.Contains(js, key) {
 			t.Fatalf("existing board field %q disappeared: %s", key, js)
 		}

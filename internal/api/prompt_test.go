@@ -174,13 +174,17 @@ func TestBuildPromptSections(t *testing.T) {
 		}
 	}
 
-	// The worker brief must not carry the operator-defined project goals (audit
-	// F12.3): the operator owns them and the worker's target is its own intent +
-	// Eval.
-	for _, unwanted := range []string{"拿到管理员权限", "vault fact", "## 目标"} {
+	// The worker brief carries the project's starting point and end goal as
+	// background; it does not enumerate every global goal (its own target stays
+	// the intent + Eval). The fixture's only goal is the project end, so it
+	// appears under 终点.
+	for _, unwanted := range []string{"vault fact", "## 目标"} {
 		if strings.Contains(p, unwanted) {
-			t.Errorf("worker brief leaked a global goal (%q):\n%s", unwanted, p)
+			t.Errorf("worker brief carried an old goal section (%q):\n%s", unwanted, p)
 		}
+	}
+	if !strings.Contains(p, "## 终点\n拿到管理员权限") {
+		t.Errorf("worker brief does not carry the project end goal verbatim:\n%s", p)
 	}
 	// The project endpoint goal is the operator's; the brief states that fact and
 	// keeps the worker's own target boundary (its own intent + Eval).
@@ -518,7 +522,7 @@ func TestPromptCarriesNoToolCommandLines(t *testing.T) {
 		{"full dispatch", BuildPromptWithFocus(db, in, "10.0.0.0/24", "/data/pocs", "/data/kb",
 			time.Minute, true, true, "上一轮接班笔记：先核 /admin 的读权限。")},
 		{"no optional summaries", buildPromptWithoutOptionalSummaries(db, in, "10.0.0.0/24", "/data/pocs", "/data/kb",
-			time.Minute, true, true, "")},
+			time.Minute, true, true, "", promptProvenance{})},
 		{"bare dispatch", BuildPrompt(db, in, "", "/data/pocs", "", 0, false)},
 		{"commander turn input", (&Server{APIBase: "http://127.0.0.1:8080"}).CommanderHeader() + "\n\n" +
 			decider.CommanderRoundPrompt(board.View{}, "## 笔记正文\n固定夹具。\n",
@@ -789,7 +793,11 @@ func TestBuildPromptCarriesOwnLastFailure(t *testing.T) {
 // This is a role boundary, not a size optimisation — a long prompt used to emit
 // only the first goal, and the old test pinned "every goal survives"; now no
 // goal survives, on purpose.
-func TestBuildPromptDoesNotInjectGlobalGoals(t *testing.T) {
+// The worker brief now carries the project's start and end as background (the
+// same documents a commander round reads), but it does not become a goal list:
+// when only goal rows exist, one end goal is shown, and the worker's own target
+// stays this intent + Eval.
+func TestBuildPromptCarriesOneProjectEndGoal(t *testing.T) {
 	var long strings.Builder
 	for i := 0; i < 800; i++ {
 		long.WriteString("细节")
@@ -807,13 +815,14 @@ func TestBuildPromptDoesNotInjectGlobalGoals(t *testing.T) {
 		},
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	for _, banned := range []string{"目标一", "目标二", "目标三"} {
-		if strings.Contains(p, banned) {
-			t.Fatalf("worker brief carried global goal %q:\n%s", banned, p)
-		}
+	if !strings.Contains(p, "## 终点") || strings.Count(p, "## 终点") != 1 {
+		t.Fatalf("worker brief must carry exactly one project end section:\n%s", p)
+	}
+	if strings.Contains(p, "目标一") || strings.Contains(p, "目标二") {
+		t.Fatalf("worker brief enumerated every goal:\n%s", p)
 	}
 	// The worker's own target and acceptance criterion must still be there.
-	for _, want := range []string{"本意图自己的验收标准", "项目终点目标由操作员定义", "多个意图之间的取舍由指挥官掌握", "本轮的目标就是本意图及其「验收标准」"} {
+	for _, want := range []string{"本意图自己的验收标准", "项目终点目标由操作员定义", "多个意图之间的取舍由执行者按现场商量", "本轮的目标就是本意图及其「验收标准」"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
 		}
@@ -978,9 +987,32 @@ func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 // when CreatedBy is empty/unclassifiable (old rows). It is attribution, not
 // permission: the authorization boundary and the persistent instructions still
 // follow, and no role may be claimed in the first person.
+func TestTaskSourceLineNamesStarterAndPreviousTurn(t *testing.T) {
+	in := model.Intent{ID: "in_t", Title: "同伴登记的下一步", CreatedBy: "pt_in_src"}
+	line := taskSourceLine(in, promptProvenance{
+		StartedBy: "pt_in_a", ContinuedFrom: "r_prev", ContinuedBy: collab.CommanderID,
+	})
+	for _, want := range []string{
+		"【任务来源：同伴执行者 pt_in_src 登记】",
+		"起跑者：同伴执行者 pt_in_a",
+		"续接自上一轮 r_prev",
+		"那一轮由 指挥官 起跑",
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("task source line missing %q: %s", want, line)
+		}
+	}
+	// An old row with no recorded starter says so; it does not invent one.
+	legacy := taskSourceLine(model.Intent{ID: "in_old"}, promptProvenance{})
+	if !strings.Contains(legacy, "起跑者未记录") {
+		t.Fatalf("legacy task source invented a starter: %s", legacy)
+	}
+}
+
 func TestTaskSourceLine(t *testing.T) {
 	const (
-		commanderExtra    = "该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官或操作员判断。"
+		commanderExtra    = "该意图由指挥官登记，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。"
+		executorExtra     = "该意图由同伴登记，是事实/意图图长链路上的一段，不是整个项目目标"
 		authorizationNote = "授权来源"
 	)
 	const sourceTitle = "发现 /admin 的独立线索"
@@ -997,8 +1029,9 @@ func TestTaskSourceLine(t *testing.T) {
 		titled   bool
 		untitled bool
 	}{
-		{name: "commander", createdBy: collab.CommanderID, sourceTag: "【任务来源：指挥官全局派发】", extra: commanderExtra},
-		{name: "operator", createdBy: collab.OperatorID, sourceTag: "【任务来源：操作员】"},
+		{name: "commander", createdBy: collab.CommanderID, sourceTag: "【任务来源：指挥官登记】", extra: commanderExtra},
+		{name: "operator", createdBy: collab.OperatorID, sourceTag: "【任务来源：操作员登记】"},
+		{name: "executor", createdBy: "pt_in_src", sourceTag: "【任务来源：同伴执行者 pt_in_src 登记】", extra: executorExtra},
 		// Old rows carry no CreatedBy, and a non-collab string is not an
 		// initiator the ledger can resolve: the prompt names no source.
 		{name: "legacy empty", createdBy: ""},
@@ -1034,8 +1067,11 @@ func TestTaskSourceLine(t *testing.T) {
 				t.Fatalf("opening line lost the executor task statement: %q", first)
 			}
 			if tc.sourceTag == "" {
-				if first != expectedExecutorOpening {
-					t.Fatalf("legacy opening = %q, want exactly %q", first, expectedExecutorOpening)
+				if !strings.HasPrefix(first, expectedExecutorOpening) {
+					t.Fatalf("legacy opening = %q, want the executor opening", first)
+				}
+				if !strings.Contains(first, "起跑者未记录") {
+					t.Fatalf("legacy opening invents a starter: %q", first)
 				}
 				if strings.Contains(first, "【任务来源") {
 					t.Fatalf("legacy row invented a task source: %q", first)
@@ -1118,7 +1154,6 @@ func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
 		"## 子任务\n",
 		"`sync`/`async`/`fork` 三种形态都鼓励用",
 		"各自的上下文与返回方式见工具描述",
-		"需要当轮拿到的结果就用 `sync` 等它返回",
 		"在跑的其他意图（相关联的先分工，避免重复）：",
 	} {
 		if !strings.Contains(p, want) {

@@ -25,7 +25,7 @@ function board(over: Partial<BoardResponse> = {}): BoardResponse {
     open_intents: [],
     running_intents: [],
     waiting_intents: [],
-    recent_facts: [],
+    recent_findings: [],
     frontier: [],
     handoff_warnings: [],
     ...over,

@@ -427,7 +427,7 @@ type liveFactScript struct {
 	// 两个纳秒级时间戳的先后。
 	reportGate <-chan struct{}
 	// release 让执行者在发完消息后继续「运行中」，直到测试做完断言；这样
-	// run 结束产生的 unowned_result 不会冒充 native_request 去买指挥官一轮。
+	// run 结束本身不会产生全局理由去买指挥官一轮。
 	release <-chan struct{}
 }
 

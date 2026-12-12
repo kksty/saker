@@ -174,7 +174,7 @@ func commanderPromptScenario(t *testing.T) string {
 // order. Every marker must appear exactly once and the hashes are taken from the
 // text between one marker and the next.
 var dispatchMarkers = []struct{ ID, Marker string }{
-	{"task_source", "【任务来源：指挥官全局派发】"},
+	{"task_source", "【任务来源：指挥官登记】"},
 	{"constraints", "## 约束"},
 	{"assignment", "## 本轮指派"},
 	{"intent_doc", "## 细节与约束"},
@@ -434,7 +434,7 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	// The brief opens with its task source: the fixture direction was created by
 	// the commander, so the golden pins that wording and proves the prompt never
 	// claims a role in the first person.
-	if !strings.HasPrefix(dispatch.Prompt, contract.OperatorPriority+"【任务来源：指挥官全局派发】你是执行者") {
+	if !strings.HasPrefix(dispatch.Prompt, contract.OperatorPriority+"【任务来源：指挥官登记】你是执行者") {
 		t.Fatalf("dispatch golden lost the task-source opening:\n%s", dispatch.Prompt)
 	}
 	for _, banned := range []string{"我是执行者", "我是指挥官", "我是操作员"} {

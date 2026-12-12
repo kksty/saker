@@ -196,7 +196,7 @@ func cliBoardFixture(t *testing.T) string {
 				ID: "in_3", Title: "在跑意图", Status: "running", Attempts: 1, CreatedAt: cliTestTime(),
 				Pulse: &board.RunPulse{Run: "r_1", IdleSeconds: 42, Events: 17, DeclaredFacts: 1, LastKind: "tool_call", LastTool: "bash", LastText: "nmap -sV 10.0.0.5", OpenTools: 1, SessionActivity: "active"},
 			}},
-			RecentFacts: []board.Item{{
+			RecentFindings: []board.Item{{
 				ID: "f_1", Title: "ThinkPHP RCE", Summary: "命令执行",
 				Kind: "vuln", Origin: "declared", Evidence: 2, IntentID: "in_1", CreatedAt: cliTestTime(),
 			}},
@@ -271,7 +271,6 @@ func cliChangesFixture(t *testing.T) string {
 	}
 	return string(b)
 }
-
 
 const cliReadinessFixture = `{"intent_id":"in_1",` +
 	`"premises":[{"id":"f_1","title":"前提：入口可达","claim_version":3,"status":"recorded",` +
@@ -663,7 +662,7 @@ func TestCLIOutputByteCaps(t *testing.T) {
 	// dumped: the model reads every byte of this output.
 	view := board.View{
 		Intents: board.Counts{Total: 300, Pending: 300},
-		RecentFacts: func() []board.Item {
+		RecentFindings: func() []board.Item {
 			items := make([]board.Item, 0, 200)
 			for i := 0; i < 200; i++ {
 				items = append(items, board.Item{

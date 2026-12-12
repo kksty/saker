@@ -51,7 +51,12 @@ type View struct {
 	// triggered run; it is visible material for the commander, never an
 	// automatic stop or rotation.
 	RunAttention []RunAttention `json:"run_attention,omitempty"`
-	RecentFacts  []Item         `json:"recent_facts"`
+	// RecentFindings and RecentNotes split the old mixed recent_facts list: a
+	// project with hundreds of notes used to push its findings out of the top
+	// 20 the prompt shows. Findings carry a clipped summary; notes keep only
+	// title and result polarity.
+	RecentFindings []Item `json:"recent_findings"`
+	RecentNotes    []Item `json:"recent_notes"`
 	// Done is titles only: the decider needs to know what has already been
 	// covered, not the details of it.
 	Done []string `json:"done_intents"`
@@ -350,6 +355,11 @@ type Item struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
 	Summary string `json:"summary,omitempty"`
+	// LatestFactID rides a running intent: the newest recorded, not withdrawn
+	// fact produced under it. The full description is gone from running rows —
+	// it is the assignment, not a live status — while open rows keep it so an
+	// executor can decide whether to take the next step.
+	LatestFactID string `json:"latest_fact_id,omitempty"`
 	// Status is the intent state for direction items; fact items leave it empty
 	// (a fact has no state beyond its withdrawal flag).
 	Status string `json:"status,omitempty"`
@@ -599,7 +609,9 @@ func ForPrompt(v View) View {
 	out.Open = promptItems(v.Open)
 	out.Stopped = promptItems(v.Stopped)
 	out.Waiting = promptItems(v.Waiting)
-	out.Running = promptItems(v.Running)
+	out.Running = promptItems(out.Running)
+	out.RecentFindings = promptItems(out.RecentFindings)
+	out.RecentNotes = promptItems(out.RecentNotes)
 	// The interface view keeps the evaluator's full reason; the round prompt
 	// carries the gist, and the run/intent APIs hold the rest.
 	out.Frontier = promptFrontier(v.Frontier)
@@ -638,7 +650,19 @@ func promptBlindSpots(spots []CoverageBlindSpot) []CoverageBlindSpot {
 // prompt carries.
 func ForSession(v View) View {
 	v.Facts.WithRefsOnly = 0
-	v.RecentFacts = decisionFacts(v.RecentFacts)
+	v.RecentFindings = decisionFacts(v.RecentFindings)
+	v.RecentNotes = decisionFacts(v.RecentNotes)
+	if len(v.Running) > 0 {
+		running := make([]Item, len(v.Running))
+		copy(running, v.Running)
+		for i := range running {
+			// A running row is a live status, not the assignment: the
+			// description stays on the open row and on the intent API. Copy the
+			// slice first — the caller's view keeps its text.
+			running[i].Summary = ""
+		}
+		v.Running = running
+	}
 	v.Coverage, v.Ports = nil, nil
 	for i := range v.IngestPending {
 		pending := append([]model.PendingDeclaration(nil), v.IngestPending[i].Pending...)
@@ -750,22 +774,32 @@ func BuildFromDB(db store.DB, limit int) View {
 	for _, r := range db.Runs {
 		runsByID[r.ID] = r
 	}
+	// Newest recorded fact per intent (write order; withdrawn rows do not
+	// count). Running rows name it instead of repeating the assignment.
+	latestFact := make(map[string]string, len(db.Facts))
+	for _, f := range db.Facts {
+		if f.Withdrawn() {
+			continue
+		}
+		latestFact[f.IntentID] = f.ID
+	}
 	now := time.Now()
 	v := View{
-		ContentHash: db.ContentHash,
-		GeneratedAt: now,
-		Revision:    db.ReadRevision,
-		Facts:       FactStats{ByKind: map[string]int{}, ByOrigin: map[string]int{}},
-		Goals:       GoalStats{Open: []GoalItem{}},
-		Open:        []Item{},
-		Stopped:     []Item{},
-		Waiting:     []Item{},
-		Running:     []Item{},
-		RecentFacts: []Item{},
-		Done:        []string{},
-		Frontier:    []FrontierItem{},
-		Ports:       []PortGroup{},
-		Coverage:    []CoverageItem{},
+		ContentHash:    db.ContentHash,
+		GeneratedAt:    now,
+		Revision:       db.ReadRevision,
+		Facts:          FactStats{ByKind: map[string]int{}, ByOrigin: map[string]int{}},
+		Goals:          GoalStats{Open: []GoalItem{}},
+		Open:           []Item{},
+		Stopped:        []Item{},
+		Waiting:        []Item{},
+		Running:        []Item{},
+		RecentFindings: []Item{},
+		RecentNotes:    []Item{},
+		Done:           []string{},
+		Frontier:       []FrontierItem{},
+		Ports:          []PortGroup{},
+		Coverage:       []CoverageItem{},
 	}
 	// The board shows exactly the reading the decision stall used (store
 	// keeps it with the episode state). A ledger with no counted round yet has
@@ -851,6 +885,11 @@ func BuildFromDB(db store.DB, limit int) View {
 			}
 		}
 		if in.Status == model.StatusRunning {
+			// The assignment text belongs to open rows; a running row names the
+			// newest fact instead, so a long description is not repeated in
+			// every board read.
+			it.Summary = ""
+			it.LatestFactID = latestFact[in.ID]
 			if r, ok := runsByID[in.RunID]; ok {
 				it.Pulse = pulseOf(r)
 				v.Supervision = append(v.Supervision, *it.Pulse)
@@ -988,8 +1027,19 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 		return all[i].it.CreatedAt.After(all[j].it.CreatedAt)
 	})
-	for i := 0; i < len(all) && len(v.RecentFacts) < limit; i++ {
-		v.RecentFacts = append(v.RecentFacts, all[i].it)
+	for i := 0; i < len(all); i++ {
+		it := all[i].it
+		if it.Kind == "note" {
+			if len(v.RecentNotes) >= limit {
+				continue
+			}
+			v.RecentNotes = append(v.RecentNotes, it)
+			continue
+		}
+		if len(v.RecentFindings) >= limit {
+			continue
+		}
+		v.RecentFindings = append(v.RecentFindings, it)
 	}
 
 	v.Evidence = len(db.Evidence)

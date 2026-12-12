@@ -44,6 +44,10 @@ func (s *Server) collaborationSection(self model.Intent) string {
 	// waits for the step in hand: an answer sent at once cuts into an operation
 	// in flight (operator, 2026-12-11).
 	b.WriteString("- 协作按现场来：独跑、用不到同伴时按本轮指派直接做，不必使用该 skill；与其他意图相关联时（同在一台机器、共用账号或会话、一条的结果是另一条的前提），分工与合作是必须的——动手前看清它们负责哪一块、告诉对方你负责哪一块，发现与卡点互通（谁在哪台机器上见 `$SAKER_BATTLE/board` 的 `coordination`）；其余时候鼓励多沟通。\n")
+	// The shared premise is not a lock: a fact several directions mount is the
+	// point of the graph, and the concurrency cap (not a per-fact or per-host
+	// rule) is what decides when they run.
+	b.WriteString("- 同一个前提可以同时挂多条意图并行：一条事实挂了几条意图、同一台机器上有几个互不依赖的结果，都可以各自登记并同时起跑；已有意图在跑不妨碍再登记再起跑，并发以 /run 的 409 和 board 的并发读数为准。\n")
 	b.WriteString("- 消息尽快回：读到同伴或指挥官发给你的消息，做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工——对方可能正等这句话决定下一步；哪怕只是「收到，现在在做 X」或什么时候给结果。回什么由你判断，带上事实 ID。\n")
 	if len(peers) > 0 {
 		b.WriteString("- 同伴：\n")

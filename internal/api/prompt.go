@@ -49,8 +49,17 @@ const (
 // intent, bounded input pointers, the summary layer of the facts it derives from,
 // and the handoff contract. Full fact text is read by id, never pasted into the
 // prompt (docs/17 §3.1).
+// promptProvenance is who started this run and, for a continued turn, who
+// started the predecessor. Empty values are "not recorded"; the task book states
+// what the ledger knows and invents no actor.
+type promptProvenance struct {
+	StartedBy     string
+	ContinuedFrom string
+	ContinuedBy   string
+}
+
 func BuildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph bool) string {
-	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, false, "", "", true)
+	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, false, "", "", promptProvenance{}, true)
 }
 
 // BuildPromptWithWorkerNote is BuildPrompt for a fresh dispatch that recovered
@@ -59,18 +68,18 @@ func BuildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 // whole (the caller has already redacted secrets, but does not clip it); a first
 // dispatch has no note and the section is absent.
 func BuildPromptWithWorkerNote(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph bool, workerNote string) string {
-	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, false, workerNote, "", true)
+	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, false, workerNote, "", promptProvenance{}, true)
 }
 
 // BuildPromptWithFocus is a fresh-dispatch prompt that also names the written
 // focus index. graph and focus are the write results of this dispatch: a
 // pointer is only promised when the file it names exists.
 func BuildPromptWithFocus(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, workerNote string) string {
-	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, focus, workerNote, "", true)
+	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, focus, workerNote, "", promptProvenance{}, true)
 }
 
-func buildDispatchPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, workerNote, probes string) string {
-	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, focus, workerNote, probes, true)
+func buildDispatchPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, workerNote, probes string, prov promptProvenance) string {
+	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, focus, workerNote, probes, prov, true)
 }
 
 // buildPromptWithoutOptionalSummaries is the one automatic recovery after the
@@ -81,20 +90,21 @@ func buildDispatchPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir stri
 // dropped: identity, timeout, the constraint document,
 // intent, acceptance criteria, the full premise catalogue pointer, the
 // discipline/ evidence contract and the handoff contract are all still rendered.
-func buildPromptWithoutOptionalSummaries(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, probes string) string {
-	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, focus, "", probes, false)
+func buildPromptWithoutOptionalSummaries(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, probes string, prov promptProvenance) string {
+	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, focus, "", probes, prov, false)
 }
 
-func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, workerNote, probes string, optional bool) string {
+func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph, focus bool, workerNote, probes string, prov promptProvenance, optional bool) string {
 	var b strings.Builder
 	// First paragraph, before the role line and any section heading: the
 	// operator's latest instruction outranks everything else in this brief.
 	b.WriteString(contract.OperatorPriority)
-	b.WriteString(taskSourceLine(in))
+	b.WriteString(taskSourceLine(in, prov))
 	b.WriteString("\n")
 	b.WriteString(contract.ChineseIntentText)
-	// Put the constraint document and assignment before operational material.
+	// The constraint document and assignment before operational material.
 	writeScope(&b, scope)
+	writeProjectFraming(&b, db)
 
 	// The assignment is where brief structure meets fields this package does not
 	// author: the commander, the operator or an executor who registered the
@@ -207,6 +217,7 @@ const (
 	taskSourceUnknown taskSource = iota // empty or unclassifiable CreatedBy
 	taskSourceCommander
 	taskSourceOperator
+	taskSourceExecutor
 )
 
 // taskSourceOf maps the ledger's CreatedBy participant to the source class. The
@@ -220,6 +231,8 @@ func taskSourceOf(createdBy string) taskSource {
 		return taskSourceCommander
 	case collab.RoleOperator:
 		return taskSourceOperator
+	case collab.RoleExecutor:
+		return taskSourceExecutor
 	default:
 		return taskSourceUnknown
 	}
@@ -231,23 +244,61 @@ func taskSourceOf(createdBy string) taskSource {
 // from an operator-created direction without reading the ledger. Only the
 // executor prompt gets it: commander/review/report prompts keep their own
 // purpose-specific openings.
-func taskSourceLine(in model.Intent) string {
+func taskSourceLine(in model.Intent, prov promptProvenance) string {
 	const executor = "你是执行者。下面的意图是发起者给出的下一步：它说明这一步要做什么、怎样算完成，不规定你怎么做。照做、改造、换路或上报由你按现场判断，平台不校验你是否照做；派发者附带的路线与步骤只是参考，不是完成条件。判断与理由写进交接。"
+	provenance := provenanceLine(prov)
 	switch taskSourceOf(in.CreatedBy) {
 	case taskSourceCommander:
-		return "【任务来源：指挥官全局派发】" + executor +
-			"该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官或操作员判断。" +
+		return "【任务来源：指挥官登记】" + executor + provenance +
+			"该意图由指挥官登记，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。" +
 			// The commander writes from the ledger and is told to phrase what it
 			// believes about the target as a possibility. This is the other half
 			// of that contract: a「可能是 X」in the brief is checked on scene
 			// before it is relied on, and a scene that disagrees wins.
 			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走，并回话告诉它。"
+	case taskSourceExecutor:
+		return "【任务来源：同伴执行者 " + strings.TrimSpace(in.CreatedBy) + " 登记】" + executor + provenance +
+			"该意图由同伴登记，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提。"
 	case taskSourceOperator:
-		return "【任务来源：操作员】" + executor
+		return "【任务来源：操作员登记】" + executor + provenance
 	default:
 		// Unclassifiable CreatedBy: keep the plain executor opening. Naming a
 		// source the ledger cannot resolve would misattribute the direction.
-		return executor
+		return executor + provenance
+	}
+}
+
+// provenanceLine states who started this run and, for a continued turn, who
+// started the predecessor. It adds no advice: "not recorded" is what an old row
+// knows, and the reader decides what to do with that.
+func provenanceLine(prov promptProvenance) string {
+	var b strings.Builder
+	if prov.StartedBy == "" {
+		b.WriteString("起跑者未记录。")
+	} else {
+		b.WriteString("起跑者：" + actorLabel(prov.StartedBy) + "。")
+	}
+	if prov.ContinuedFrom != "" {
+		b.WriteString("续接自上一轮 " + prov.ContinuedFrom + "，")
+		if prov.ContinuedBy == "" {
+			b.WriteString("那一轮的起跑者未记录。")
+		} else {
+			b.WriteString("那一轮由 " + actorLabel(prov.ContinuedBy) + " 起跑。")
+		}
+	}
+	return b.String()
+}
+
+func actorLabel(id string) string {
+	switch collab.RoleOf(id) {
+	case collab.RoleCommander:
+		return "指挥官"
+	case collab.RoleOperator:
+		return "操作员"
+	case collab.RoleExecutor:
+		return "同伴执行者 " + id
+	default:
+		return id
 	}
 }
 
@@ -262,6 +313,35 @@ func writeScope(b *strings.Builder, constraints string) {
 		b.WriteString("\n## 约束\n")
 		b.WriteString(s)
 		b.WriteString("\n")
+	}
+}
+
+// writeProjectFraming adds the project's starting point and end goal verbatim,
+// the same documents a commander round reads. The constraints keep their own
+// section above; these are the other two documents, so an executor can see what
+// the whole engagement is while it works on one direction.
+func writeProjectFraming(b *strings.Builder, db store.DB) {
+	var start, goal string
+	for _, d := range db.Documents {
+		switch d.Kind {
+		case store.DocumentScope:
+			start = strings.TrimSpace(d.Text)
+		case store.DocumentGoal:
+			goal = strings.TrimSpace(d.Text)
+		}
+	}
+	if goal == "" {
+		for _, g := range db.Goals {
+			if !g.Closed && strings.TrimSpace(g.Statement) != "" {
+				goal = strings.TrimSpace(g.Statement)
+			}
+		}
+	}
+	if start != "" {
+		b.WriteString("\n## 起点\n" + start + "\n")
+	}
+	if goal != "" {
+		b.WriteString("\n## 终点\n" + goal + "\n")
 	}
 }
 
@@ -1022,7 +1102,7 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 	over := func() bool { return b.Len()-start > briefBudget }
 
 	b.WriteString("\n## 简报\n")
-	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由指挥官掌握。本轮的目标就是本意图及其「验收标准」，不承担其他意图的目标。\n")
+	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由执行者按现场商量。本轮的目标就是本意图及其「验收标准」，不承担其他意图的目标。\n")
 
 	b.WriteString("\n已停放（不是待办，可显式重开）：\n")
 	n := 0
@@ -1248,7 +1328,7 @@ func writeRecycling(b *strings.Builder) {
 func writeSubtasks(b *strings.Builder) {
 	b.WriteString("\n## 子任务\n")
 	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用：可并行的探测、高噪声的局部尝试、与主线互不依赖的分支，都值得分给子会话，主线只保留提炼后的结论；`sync`/`async`/`fork` 三种形态都鼓励用，各自的上下文与返回方式见工具描述。\n")
-	b.WriteString("子任务的回答是材料，不是事实：要入账的内容按「事实写入」节的写法提炼成事实、线索或证据，证据落 case 目录后再声明；子会话的会话与用量记在本 run 的观测里，账本不单独建 run。后台子任务的结果在后续回合读入，本轮结算后可能读不到——需要当轮拿到的结果就用 `sync` 等它返回。\n")
+	b.WriteString("子任务的回答是材料，不是事实：要入账的内容按「事实写入」节的写法提炼成事实、线索或证据，证据落 case 目录后再声明；子会话的会话与用量记在本 run 的观测里，账本不单独建 run。\n")
 }
 
 // writeDiscipline keeps only habits that do not depend on boundary wording: the
@@ -1318,7 +1398,7 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、实测的请求报文与响应报文关键片段、以及判据；反汇编、反编译、字符串推断标 `proof:\"static\"` 并写清可重放的命令。`vuln` 必须交代等级：`severity` 取 `critical`/`high`/`medium`/`low`，工具输出已有等级（模板等级、扫描结果 severity）就照抄，不自行升降；判不出时留空，并在 `doc` 写「等级判不出：<具体理由>」。\n")
 	b.WriteString("- **证据**：证据放 case 根目录（与 `.saker/` 同级），声明路径必须和文件实际位置一致；`evidence` 按本轮 case 目录解析（本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`）。只有明确引用的原件算证据；harness 原生扫描结果用 `{\"artifact\":\"run_id/result_id\"}` 稳定引用，解析结果必须落在项目 cases 目录内的某个 case（绝对路径、cases 根下或 `../../x` 会让整条声明被拒绝）。证据可带出处 `{\"file\":\"…\",\"url\":\"…\"}` 和**条件向量** `{\"auth\":\"anonymous|token|role\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/…\",\"params\":[\"id\"]}}`（同一接口换凭据各测一次就各写一条，平台据此把「同一路由不同条件」并列）；裸路径等价于 `{\"file\":…}`，条件不写就是「未记录」，不是匿名；留不下文件时写 `{\"url\":\"…\"}`，只记范围与限制，不算证据。结论与证据照原文写、不脱敏：口令、Cookie、令牌、哈希、序列号、内网地址保留原始字符与编码。控制面的操作员凭据由操作员持有，不是你的身份，读到也不使用。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：同一观察更正或补证据沿用声明身份，账本保留旧断言版本与核验记录，旧记录不证明新内容。写错的整条事实用 `POST /api/facts/<id>/withdraw`（写理由）移出可用面，不要另写「以 X 为准」的 note 覆盖。运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明，离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。\n")
-	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。需要人接手、需要让停下的意图重新跑起来、需要改目标或走审批时，写给指挥官：写明哪条意图、要它做什么、你手上有什么材料；意图停放或结束不阻挡这条路，启动那一下由指挥官按。\n")
+	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。意图的改写、并入、停放、重开由执行者直接做（接口见 `collaborate` skill；操作员停下的除外），做完在交接里写清意图 id 与理由；需要人接手或走审批走 `POST /api/intents/<id>/operator`，需要改目标时发给指挥官。\n")
 	// With an evaluator waiting after the stop, "本轮结束" in a message reads as
 	// settled to both sides: the commander dispatches the successor while the
 	// evaluator may still reopen the very target it just closed. Only an

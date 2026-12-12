@@ -168,6 +168,11 @@ func TestParticipantDispatchStartsParkedAndRefusesDone(t *testing.T) {
 		got, ok := p.Store.GetIntent(parked.ID)
 		return ok && got.Status != model.StatusParked
 	})
+	started, _ := p.Store.GetIntent(parked.ID)
+	run, _ := p.Store.GetRun(started.RunID)
+	if run.StartedBy != id.ParticipantID {
+		t.Fatalf("run started_by = %q, want the participant %q", run.StartedBy, id.ParticipantID)
+	}
 
 	done, err := p.Store.CreateIntent(model.Intent{Title: "已经完成的意图"})
 	if err != nil {

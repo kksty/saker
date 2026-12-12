@@ -11,9 +11,11 @@ import (
 // fact that is not withdrawn is decision material regardless of its kind.
 func TestForPromptKeepsActiveDecisionFactsAndRedactsNotes(t *testing.T) {
 	v := View{
-		RecentFacts: []Item{
+		RecentFindings: []Item{
 			{ID: "f_vuln", Kind: "vuln", Title: "结论", Summary: "证据确凿"},
 			{ID: "f_svc", Kind: "service", Title: "T", Summary: "S"},
+		},
+		RecentNotes: []Item{
 			{ID: "f_n", Kind: "note", Title: "N", Summary: "NS",
 				Tags: []string{"result:denied", "product:demo"}},
 		},
@@ -21,19 +23,19 @@ func TestForPromptKeepsActiveDecisionFactsAndRedactsNotes(t *testing.T) {
 		Coverage: []CoverageItem{{Host: "raw host title"}},
 	}
 	got := ForPrompt(v)
-	if len(got.RecentFacts) != 3 {
-		t.Fatalf("prompt facts = %d, want 3", len(got.RecentFacts))
+	if len(got.RecentFindings) != 2 || len(got.RecentNotes) != 1 {
+		t.Fatalf("prompt facts = %d findings / %d notes, want 2/1", len(got.RecentFindings), len(got.RecentNotes))
 	}
-	if got.RecentFacts[0].Title != "结论" || got.RecentFacts[0].Summary != "证据确凿" {
-		t.Fatalf("active conclusion lost its text: %+v", got.RecentFacts[0])
+	if got.RecentFindings[0].Title != "结论" || got.RecentFindings[0].Summary != "证据确凿" {
+		t.Fatalf("active conclusion lost its text: %+v", got.RecentFindings[0])
 	}
-	if got.RecentFacts[1].Title != "T" || got.RecentFacts[1].Summary != "S" {
-		t.Fatalf("active observation hid its text: %+v", got.RecentFacts[1])
+	if got.RecentFindings[1].Title != "T" || got.RecentFindings[1].Summary != "S" {
+		t.Fatalf("active observation hid its text: %+v", got.RecentFindings[1])
 	}
 	// A clue's body stays out of the decision context, but its title and
 	// recorded outcome do not: dropping both turned every dead end into the
 	// same anonymous line, and the next round re-probed it (f_3uyhqjz).
-	note := got.RecentFacts[2]
+	note := got.RecentNotes[0]
 	if note.Title != "N" {
 		t.Fatalf("note title was dropped from the decision context: %+v", note)
 	}

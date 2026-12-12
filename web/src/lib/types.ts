@@ -355,8 +355,8 @@ export interface Intent {
   claimed_by?: string
   park_reason?: string
   /** Premises that were unusable when the direction was parked. When every one
-   *  becomes usable the console shows "前提已就绪" and the commander gets a
-   *  parked_premise_ready attention instead of trusting the old prose. */
+   *  becomes usable the console shows "前提已就绪"; the readiness answer drives
+   *  that hint, not a global attention reason. */
   parked_premise_fact_ids?: string[]
   /** Claim versions of those premises at park time. */
   parked_premise_claims?: Record<string, number>
@@ -1491,7 +1491,8 @@ export interface BoardView {
   open_intents: BoardItem[]
   waiting_intents?: BoardItem[]
   running_intents: BoardItem[]
-  recent_facts: BoardItem[]
+  recent_findings: BoardItem[]
+  recent_notes?: BoardItem[]
   done_intents: string[]
   /** Graph-as-memory: whether each open direction's premise still stands. */
   frontier?: FrontierItem[]

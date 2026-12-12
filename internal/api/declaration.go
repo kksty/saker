@@ -97,7 +97,7 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 	}
 	if id.Generation != intent.Attempts {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "运行凭据的认领代次已过期，声明不能写入", "code": "stale_generation",
+			"error": "运行凭据的代次已过期，声明不能写入", "code": "stale_generation",
 		})
 		return
 	}

@@ -1085,7 +1085,7 @@ function UnitDetail({
                     <span>更新 {fmtTime(intent.updated_at)}</span>
                     {intent.node && <span>节点 {intent.node}</span>}
                     {intent.profile && <span>画像 {intent.profile}</span>}
-                    {intent.claimed_by && <span>认领 {shortID(intent.claimed_by)}</span>}
+                    {intent.claimed_by && <span>运行于 {shortID(intent.claimed_by)}</span>}
                     {intent.steer_count ? <span>续话 {intent.steer_count}</span> : null}
                     {intent.say_count ? <span>插话 {intent.say_count}</span> : null}
                   </div>

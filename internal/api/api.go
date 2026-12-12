@@ -1186,7 +1186,7 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
-	runID, err := s.StartRun(id)
+	runID, err := s.StartRunAs(id, senderOf(r))
 	if err != nil {
 		// A participant refused by a concurrency cap is remembered on the
 		// direction; a slot opening notifies it once. The commander's queue
@@ -1220,18 +1220,48 @@ func (s *Server) recordRunInitiator(r *http.Request, runID, action string) {
 	}
 }
 
+// promptProvenanceFor reads the started-by trail from the ledger. A continued
+// turn also names the predecessor's run and starter, so the task book can say
+// who did the previous turn without reading the transcript.
+func (s *Server) promptProvenanceFor(runID string) promptProvenance {
+	prov := promptProvenance{}
+	run, ok := s.Store.GetRun(runID)
+	if !ok {
+		return prov
+	}
+	prov.StartedBy = run.StartedBy
+	if run.ContinuedFrom != "" {
+		prov.ContinuedFrom = run.ContinuedFrom
+		if prev, ok := s.Store.GetRun(run.ContinuedFrom); ok {
+			prov.ContinuedBy = prev.StartedBy
+		}
+	}
+	return prov
+}
+
 // StartRun claims an intent and dispatches it. It is exported because the
 // decider uses it to start the work it just created.
 func (s *Server) StartRun(id string) (string, error) {
 	return s.startRunAfterInterruption(id, "")
 }
 
+// StartRunAs is StartRun with the caller recorded on the run row. The operator,
+// commander and participant faces all pass their own identity; the scheduler
+// uses StartRun and leaves it empty.
+func (s *Server) StartRunAs(id, startedBy string) (string, error) {
+	return s.startRunAfterInterruptionAs(id, "", startedBy)
+}
+
 func (s *Server) startRunAfterInterruption(id, autoRedispatchedFrom string) (string, error) {
+	return s.startRunAfterInterruptionAs(id, autoRedispatchedFrom, "")
+}
+
+func (s *Server) startRunAfterInterruptionAs(id, autoRedispatchedFrom, startedBy string) (string, error) {
 	start := func(prompt, continuedFrom string, resume bool) (string, error) {
 		if autoRedispatchedFrom != "" {
 			return s.Lifecycle.StartAutoRedispatch(id, prompt, continuedFrom, resume, resume, autoRedispatchedFrom)
 		}
-		return s.startRunWith(id, prompt, continuedFrom, resume, resume)
+		return s.startRunWithAs(id, prompt, continuedFrom, resume, resume, startedBy)
 	}
 	// Administrative interruption keeps the task alive. Prefer its preserved
 	// native session; an explicit retry with resume=false still opens a fresh one.
@@ -1298,7 +1328,11 @@ func (s *Server) startRun(id, prompt, continuedFrom string) (string, error) {
 // gone) or a continuation of the same trajectory; deriving resume from
 // "prompt != \"\"" would force the first case into a resume that fails.
 func (s *Server) startRunWith(id, prompt, continuedFrom string, resume, keepPrompt bool) (string, error) {
-	return s.startRunOwned(id, prompt, continuedFrom, resume, keepPrompt, "")
+	return s.startRunWithAs(id, prompt, continuedFrom, resume, keepPrompt, "")
+}
+
+func (s *Server) startRunWithAs(id, prompt, continuedFrom string, resume, keepPrompt bool, startedBy string) (string, error) {
+	return s.Lifecycle.StartAs(id, prompt, continuedFrom, resume, keepPrompt, "", startedBy)
 }
 
 // planRun resolves the execution location and model binding for an admitted
@@ -1671,6 +1705,27 @@ func (s *Server) scopeText() string {
 	return scope
 }
 
+func (s *Server) currentGoalStatement() string {
+	if s.Store == nil {
+		return ""
+	}
+	if g, ok := s.currentGoalDocument(); ok {
+		return g.Statement
+	}
+	return ""
+}
+
+// projectDocumentSection renders one project document for the task book. The
+// heading and text are the same ones a commander round reads; an empty document
+// adds nothing.
+func projectDocumentSection(heading, text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	return "\n" + heading + "\n" + text + "\n"
+}
+
 func (s *Server) projectDocuments() (scope, constraints string) {
 	s.settingsMu.RLock()
 	scope, constraints = s.Scope, s.Description
@@ -1990,7 +2045,7 @@ func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
-	runID, redelivered, err := s.retryIntentRun(id, req.Note, req.Resume)
+	runID, redelivered, err := s.retryIntentRunAs(id, req.Note, req.Resume, senderOf(r))
 	if err != nil {
 		var re *retryError
 		if errors.As(err, &re) {
@@ -2062,6 +2117,10 @@ func (s *Server) RetryIntent(id, note string, resume bool) (string, error) {
 }
 
 func (s *Server) retryIntentRun(id, note string, resume bool) (string, int, error) {
+	return s.retryIntentRunAs(id, note, resume, "")
+}
+
+func (s *Server) retryIntentRunAs(id, note string, resume bool, startedBy string) (string, int, error) {
 	in, ok := s.Store.GetIntent(id)
 	if !ok {
 		return "", 0, &retryError{"retry_conflict", fmt.Sprintf("意图 %s 不存在", id)}
@@ -2123,7 +2182,7 @@ func (s *Server) retryIntentRun(id, note string, resume bool) (string, int, erro
 	}
 	if resume {
 		prompt := s.retryResumePrompt(in, prev, note)
-		runID, startErr := s.startRunWith(id, prompt, prev.ID, true, true)
+		runID, startErr := s.startRunWithAs(id, prompt, prev.ID, true, true, startedBy)
 		if startErr != nil {
 			return "", 0, &retryError{"retry_refused", "续跑未能启动：" + startErr.Error()}
 		}
@@ -2134,7 +2193,7 @@ func (s *Server) retryIntentRun(id, note string, resume bool) (string, int, erro
 	// A fresh session has no conversation memory at all. Messages are IOA
 	// records now: whatever was not delivered live is still saved and the new
 	// run reads it from the native inbox, so no ledger requeue is needed.
-	runID, err := s.startRunWith(id, "", "", false, false)
+	runID, err := s.startRunWithAs(id, "", "", false, false, startedBy)
 	if err != nil {
 		return "", 0, err
 	}
@@ -2470,9 +2529,12 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	// Derived from this direction's own run journals, read-only: the executor
 	// gets its own命令原文 as a reminder, never as a fact or a coverage claim.
 	probes := s.probeSection(in, db)
+	// Who started this run and, for a continued turn, who started the
+	// predecessor: the task book states it as provenance, not a command.
+	prov := s.promptProvenanceFor(runID)
 	switch {
 	case slimPrompt:
-		prompt = buildPromptWithoutOptionalSummaries(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK, probes)
+		prompt = buildPromptWithoutOptionalSummaries(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK, probes, prov)
 		if in.Handoff != nil {
 			prompt += handoffSection(db, in, *in.Handoff, handoffAuth) + "\n\n" + handoffIndexNote
 		}
@@ -2480,7 +2542,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			"harness 报告上下文超限：本次改用精简任务书（可选摘要省略，硬约束与「事实写入」规则保留；按本轮输入清单与 fact ID 读取）")
 	case !keepPrompt:
 		prompt = buildDispatchPrompt(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK,
-			s.readWorkerNote(workDir), probes)
+			s.readWorkerNote(workDir), probes, prov)
 		if in.Handoff != nil {
 			prompt += handoffSection(db, in, *in.Handoff, handoffAuth) + "\n\n" + handoffIndexNote
 		}
@@ -2493,19 +2555,43 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		// from outside. The current brief is rebuilt and re-sent, declared
 		// authoritative over history; the continuation text follows it.
 		current := buildDispatchPrompt(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK,
-			s.readWorkerNote(workDir), probes)
+			s.readWorkerNote(workDir), probes, prov)
 		if in.Handoff != nil {
 			current += handoffSection(db, in, *in.Handoff, handoffAuth) + "\n\n" + handoffIndexNote
 		}
 		prompt = continuationBriefHeader + current + "\n\n## 本轮续跑\n" + prompt
 	}
+	// The starting point and the end goal live in the project manifest before
+	// they are ever written as ledger documents. The task book carries them from
+	// the same sources a commander round reads, so an executor sees the whole
+	// engagement; the assignment and its acceptance stay its target.
+	for _, section := range []string{
+		projectDocumentSection("## 起点", s.scopeText()),
+		projectDocumentSection("## 终点", s.currentGoalStatement()),
+	} {
+		if section == "" || strings.Contains(prompt, section) {
+			continue
+		}
+		if next, err := insertBeforePromptSection(prompt, section, "## 本轮指派"); err == nil {
+			prompt = next
+		}
+	}
 	// The operator's durable instructions are part of every member's input: the
 	// task book carries the project-level rows and the ones bound to this
 	// intent. The version set was frozen by PrepareRunInput, so the ack names
-	// what the run actually read.
+	// what the run actually read. It sits with the constraints, before the
+	// assignment, not ahead of the operator-priority line.
 	if instructionRows := store.ApplicableInstructions(db, in.ID); len(instructionRows) > 0 {
 		section := instructionSection(instructionRows, runID)
-		prompt = section + "\n" + prompt
+		if next, err := insertBeforePromptSection(prompt, section, "## 本轮指派"); err == nil {
+			prompt = next
+		} else {
+			// The anchor is part of every task book; if it is gone the brief is
+			// not the one this handler expects, and keeping the section at the
+			// front is still better than dropping the operator's instruction.
+			log.Printf("run %s：持续指令段未找到任务书锚点：%v", runID, err)
+			prompt = section + "\n" + prompt
+		}
 		s.NoteInjected(runID, "instruction", "", len(section), "instructions")
 	}
 	// The injection boundary is journaled like the other injected sections: the
@@ -4465,6 +4551,36 @@ type sessionDeciderStatus struct {
 	PausedReason string `json:"paused_reason,omitempty"`
 }
 
+// sessionBoardKeys is the complete key set a harness session reads on
+// GET /api/board. Everything else is operator supervision. A fixed set, not a
+// denial list: a field added later stays absent until someone names it here.
+var sessionBoardKeys = []string{
+	"generated_at", "intents", "facts", "evidence", "runs", "goals",
+	"open_intents", "stopped_intents", "waiting_intents", "running_intents",
+	"run_attention", "recent_findings", "recent_notes", "done_intents",
+	"frontier", "coverage_summary", "coverage_blind_spots", "coordination",
+	"playbooks", "capacity",
+}
+
+// sessionBoardJSON renders the projected view and keeps exactly the allowlist.
+// Missing lists are written as null, so the key set does not depend on whether
+// the ledger happens to hold a row of that kind.
+func sessionBoardJSON(v board.View) map[string]any {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return map[string]any{}
+	}
+	var all map[string]any
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(sessionBoardKeys))
+	for _, key := range sessionBoardKeys {
+		out[key] = all[key]
+	}
+	return out
+}
+
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 	db := s.Store.Snapshot()
 	v := board.BuildFromDB(db, 20)
@@ -4473,6 +4589,14 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 	// answers 409 cannot disagree.
 	if s.Lifecycle != nil {
 		v.Capacity = board.CapacityOf(s.Lifecycle.ProjectCapacity())
+	}
+	// A harness session reads the battlefield only: the operator's supervision
+	// keys (usage, digest, guard, progress, redispatch, ingest, decider) are
+	// absent by construction, not hidden by omitempty. The key set is fixed so
+	// a session never learns that a surface exists.
+	if harnessSession(r) {
+		writeJSON(w, 200, sessionBoardJSON(board.ForSession(v)))
+		return
 	}
 	var operatorFrontier []operatorFrontierItem
 	if !harnessSession(r) {
@@ -4510,26 +4634,13 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 	projectPaused := s.paused.Load()
 	pauseKind := ""
 	var projectActions *ProjectActions
-	if !harnessSession(r) {
-		pa := s.projectActions()
-		projectPaused = pa.State.Paused
-		if projectPaused {
-			pauseKind = pa.State.Kind
-		}
-		projectActions = &pa
-	} else if projectPaused {
-		if ps := s.projectState(); ps.Paused {
-			pauseKind = ps.Kind
-		} else {
-			projectPaused = false
-		}
+	pa := s.projectActions()
+	projectPaused = pa.State.Paused
+	if projectPaused {
+		pauseKind = pa.State.Kind
 	}
-	deciderView := any(st)
+	projectActions = &pa
 	digest := board.Digest(v)
-	if harnessSession(r) {
-		deciderView = sessionDeciderStatus{Enabled: st.Enabled, Paused: st.Paused, PausedReason: st.PausedReason}
-		v = board.ForSession(v)
-	}
 	writeJSON(w, 200, struct {
 		board.View
 		Decider          any    `json:"decider"`
@@ -4553,7 +4664,7 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 		// is on each run in /api/runs (task-17).
 		HandoffWarnings  []boardRunWarnings     `json:"handoff_warnings,omitempty"`
 		OperatorFrontier []operatorFrontierItem `json:"operator_frontier,omitempty"`
-	}{View: v, Decider: deciderView, ProjectPaused: projectPaused, ProjectPauseKind: pauseKind,
+	}{View: v, Decider: st, ProjectPaused: projectPaused, ProjectPauseKind: pauseKind,
 		OperatorFrontier: operatorFrontier,
 		ProjectActions:   projectActions,
 		Guard:            guard,

@@ -188,7 +188,7 @@ func TestStartAdmitsExactlyOneWinnerForTheSameDirection(t *testing.T) {
 	for i := range errs {
 		if errs[i] == nil {
 			winner = ids[i]
-		} else if !strings.Contains(errs[i].Error(), "无法认领") && !strings.Contains(errs[i].Error(), "已在运行") {
+		} else if !strings.Contains(errs[i].Error(), "不能起跑") && !strings.Contains(errs[i].Error(), "已在运行") {
 			t.Fatalf("loser error = %v, want a claim refusal", errs[i])
 		}
 	}

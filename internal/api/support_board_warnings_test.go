@@ -130,12 +130,16 @@ func TestBoardHandoffWarningsHideSupportRunsFromSessions(t *testing.T) {
 		return out
 	}
 
-	commander := ids(decode(harnessRequest(http.MethodGet, "/api/board")))
-	if commander[verifyRun.ID] {
-		t.Fatalf("commander board leaked a verifier run warning: %v", commander)
+	// The session board has no warning list at all; not even the direction
+	// run's warning is part of the battlefield.
+	session := harnessRequest(http.MethodGet, "/api/board")
+	rec := serveMux(t, s, session)
+	var sessionBody map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &sessionBody); err != nil {
+		t.Fatalf("decode session board: %v (%s)", err, rec.Body.String())
 	}
-	if !commander[dirRun.ID] {
-		t.Fatalf("commander board dropped the direction run warning: %v", commander)
+	if _, ok := sessionBody["handoff_warnings"]; ok {
+		t.Fatalf("session board carries the operator warning list: %s", rec.Body.String())
 	}
 
 	operator := ids(decode(httptest.NewRequest(http.MethodGet, "/api/board", nil)))

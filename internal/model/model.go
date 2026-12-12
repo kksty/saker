@@ -320,11 +320,10 @@ type Intent struct {
 	ParkReason string       `json:"park_reason,omitempty"`
 	// ParkedPremiseFactIDs is the snapshot of the mounted facts that were
 	// withdrawn, rejected, or missing when the direction was parked. It is empty
-	// for a park that was not premise-blocked. The control plane uses it to tell
-	// a stale park reason from a still blocked direction: when every recorded
-	// fact is present and not withdrawn or rejected, the parked direction gets a
-	// parked_premise_ready attention (and the console offers a reopen) instead
-	// of leaving the old prose in place forever.
+	// for a park that was not premise-blocked. It feeds the readiness answer and
+	// the console's reopen hint: when every recorded fact is present and not
+	// withdrawn or rejected, the parked direction is ready again. It is not a
+	// global attention reason — a corrected premise is a local event.
 	ParkedPremiseFactIDs []string `json:"parked_premise_fact_ids,omitempty"`
 	// ParkedPremiseClaims records the claim version each blocked premise had at
 	// park time, so the notice can say the blocker actually changed rather than
@@ -1722,6 +1721,10 @@ type Run struct {
 	CleanupPhase        string            `json:"cleanup_phase,omitempty"`
 	ID                  string            `json:"id"`
 	IntentID            string            `json:"intent_id"`
+	// StartedBy is who called the start (operator, commander or a participant
+	// id). Empty on rows started by the scheduler with no actor. It is
+	// provenance for the task book ("who started this"), not a permission.
+	StartedBy string `json:"started_by,omitempty"`
 	// Node is the execution location that actually ran (not the one requested):
 	// a vanished node must be visible in the ledger, not silently substituted.
 	Node string `json:"node"`

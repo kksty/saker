@@ -36,7 +36,7 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 		return model.Intent{}, model.Run{}, ErrHandoffConflict
 	}
 	if in.Status != model.StatusPending && in.Status != model.StatusParked {
-		return model.Intent{}, model.Run{}, fmt.Errorf("intent %s 无法认领（状态为 %s）", id, in.Status)
+		return model.Intent{}, model.Run{}, fmt.Errorf("intent %s 不能起跑（状态为 %s）", id, in.Status)
 	}
 	if previous := run.AutoRedispatchedFrom; previous != "" {
 		if in.RunID != previous || in.Status != model.StatusPending || in.StoppedBy != "" || in.StoppedReason != "" || in.Wait != nil {
