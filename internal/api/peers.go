@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/project"
 )
 
@@ -69,4 +70,27 @@ func (s *Server) peerAllowed(from, to string) bool {
 		return true
 	}
 	return s.Project.PeerAllowed(from, to)
+}
+
+// peerRefusal refuses a participant's write on another participant's direction
+// when the project's peer policy does not allow it, and answers with the
+// message path's 403 peer_denied. It is called before any state is read: in
+// allowlist mode an unauthorised peer must not learn whether the target is
+// running, which say and steer would otherwise disclose through their 202/409.
+// The operator and commander faces carry no participant identity and are exempt,
+// and a participant is always allowed to act on its own direction.
+func (s *Server) peerRefusal(w http.ResponseWriter, r *http.Request, intentID string) bool {
+	ident, ok := identityOf(r)
+	if !ok || ident.ParticipantID == "" || ident.ParticipantID == collab.CommanderID {
+		return false
+	}
+	target := collab.ParticipantID(intentID)
+	if target == ident.ParticipantID || s.peerAllowed(ident.ParticipantID, target) {
+		return false
+	}
+	writeJSON(w, http.StatusForbidden, map[string]any{
+		"error": "未授权：项目 peer 规则不允许从 " + ident.ParticipantID + " 发给 " + target + "；让 operator 用 PUT /api/peers 授权",
+		"code":  "peer_denied",
+	})
+	return true
 }

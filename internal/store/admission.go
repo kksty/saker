@@ -10,6 +10,15 @@ import (
 
 var ErrAutoRedispatchSkipped = errors.New("跳过自动重派")
 
+// ErrOperatorStopped is the claim refusal for a direction the operator stopped.
+// The rule lives here, under the same lock that clears the stop fields, because
+// a check in front of the claim is a check the stop can land behind: the caller
+// saw an empty StoppedBy, the operator parked the row, and the claim then
+// cleared the decision. The claimant is the run's StartedBy (empty for the
+// scheduler, the participant id, "commander" or "operator" for the faces); only
+// the operator's own start may clear the operator's stop.
+var ErrOperatorStopped = errors.New("意图已由操作员停止")
+
 // StartIntentRun commits ownership, generation, run and wait transfer together.
 // A failed write leaves neither a claimed intent nor an orphan running row.
 func (s *Store) StartIntentRun(id, node, owner string, run model.Run) (model.Intent, model.Run, error) {
@@ -47,6 +56,13 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 				return model.Intent{}, model.Run{}, fmt.Errorf("%w：外部动作 %s 的结果尚未确认", ErrAutoRedispatchSkipped, action.ID)
 			}
 		}
+	}
+	// The operator's stop is a decision: a claim by anyone else must not clear
+	// it. This is the one place the rule is enforced — the API handlers keep
+	// their early read for a clean refusal, but the stop can land between that
+	// read and this write.
+	if in.StoppedBy == model.StopActorOperator && run.StartedBy != model.StopActorOperator {
+		return model.Intent{}, model.Run{}, fmt.Errorf("%w：请让操作员重试，或先发 operator request 说明为什么需要再跑", ErrOperatorStopped)
 	}
 	now := time.Now()
 	previousRun := in.RunID

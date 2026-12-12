@@ -707,12 +707,13 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/intents/{id}/retry", s.retryIntent)
 	mux.HandleFunc("GET /api/intents/{id}/retry-preview", s.retryPreview)
 	mux.HandleFunc("POST /api/intents/{id}/reopen", s.reopenIntent)
-	// Settle is the commander/operator's declared completion: no run closed the
-	// direction, but the recorded evidence is judged enough. It is not on the
-	// agent mux because a worker does not declare itself done.
+	// Settle is the declared completion: no run closed the direction, but the
+	// recorded evidence is judged enough. Both faces mount it: the operator and
+	// the commander close a stuck direction, and an executor closes its own.
 	mux.HandleFunc("POST /api/intents/{id}/settle", s.settleIntent)
-	// Continue is the operator/commander's "same worker session, next turn":
-	// it is not on the agent mux because a worker does not continue itself.
+	// Continue is "same worker session, next turn". Both faces mount it: the
+	// operator/commander restart a finished turn, and an executor continues its
+	// own direction (an operator stop is refused).
 	mux.HandleFunc("POST /api/intents/{id}/continue", s.continueIntent)
 	mux.HandleFunc("GET /api/facts", s.listFacts)
 	mux.HandleFunc("GET /api/changes", s.changes)
@@ -981,7 +982,7 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 	s.recordAction("intent", in.ID, in.Title)
 	// A participant that registers while no slot is free is remembered on the
 	// new row: it wanted to start this next step but could not yet. The
-	// commander/operator are not recorded (the commander sees queued_work_idle).
+	// commander/operator are not recorded (the commander sees project_idle_open_work).
 	if s.slotExhausted() {
 		s.recordSlotRequest(r, in.ID)
 	}
@@ -1005,20 +1006,57 @@ func (s *Server) checkIntentSkills(list []string) (code, message string) {
 			continue
 		}
 		if _, err := skills.Resolve([]string{name}, s.SkillsDir); err != nil {
-			var available []string
-			for _, installed := range skills.Installed(s.SkillsDir) {
-				if installed != skills.Commander {
-					available = append(available, installed)
-				}
-			}
-			listText := strings.Join(available, ", ")
-			if listText == "" {
-				listText = "（无）"
-			}
-			return "skill_unknown", fmt.Sprintf("技能 %s 不可用：%s；当前可用技能：%s", name, err, listText)
+			return "skill_unknown", fmt.Sprintf("技能 %s 不可用：%s；当前可用技能：%s", name, err, s.availableSkillList())
 		}
 	}
 	return "", ""
+}
+
+// availableSkillList is the resolvable selection, rendered for both the
+// registration refusal and the run failure. The commander skill is omitted: it
+// is resolved by the control plane for the commander session, and listing it in
+// a rejection made a rejected executor pick it into the next intent.
+func (s *Server) availableSkillList() string {
+	var available []string
+	for _, installed := range skills.Installed(s.SkillsDir) {
+		if installed != skills.Commander {
+			available = append(available, installed)
+		}
+	}
+	if len(available) == 0 {
+		return "（无）"
+	}
+	return strings.Join(available, ", ")
+}
+
+// skillSelectionFailure is the run failure for a selection that no longer
+// resolves. An intent's skills cannot be edited (PATCH changes title,
+// description and acceptance only) and the resolver is deterministic, so every
+// run and retry fails the same way in the same second. The message therefore
+// names the skill, the selection that does resolve, and the only way out:
+// registering a new intent without it. Without this, the reader took the
+// failure for a transient one and redispatched the same doomed direction.
+func (s *Server) skillSelectionFailure(in model.Intent, err error) string {
+	name := ""
+	for _, skill := range in.Skills {
+		skill = strings.TrimSpace(skill)
+		if skill == "" {
+			continue
+		}
+		if _, resolveErr := skills.Resolve([]string{skill}, s.SkillsDir); resolveErr != nil {
+			name = skill
+			break
+		}
+	}
+	if name == "" {
+		// The refused entry is an instance-level default, not one this intent
+		// names; the resolver's own words still say which.
+		return fmt.Sprintf("准备技能失败：%s；当前可用技能：%s。重试结果相同：技能加载失败不会在重试时恢复，"+
+			"要这条意图跑起来请重新登记一条不带该技能的意图。", err, s.availableSkillList())
+	}
+	return fmt.Sprintf("准备技能失败：意图登记时引用的技能 %s 现在不可用（%s）；当前可用技能：%s。"+
+		"重试结果相同：技能不会在重试时恢复，要这条意图跑起来请重新登记一条不带 %s 的意图。",
+		name, err, s.availableSkillList(), name)
 }
 
 // maxChatText bounds one operator chat turn. The message service allows 16 KiB;
@@ -1186,12 +1224,24 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
+	operatorStopGap()
 	runID, err := s.StartRunAs(id, senderOf(r))
 	if err != nil {
+		// The operator can stop the direction after the read above; the claim
+		// refuses it there and this is the same answer.
+		if errors.Is(err, store.ErrOperatorStopped) {
+			s.writeOperatorStopped(w)
+			return
+		}
 		// A participant refused by a concurrency cap is remembered on the
 		// direction; a slot opening notifies it once. The commander's queue
-		// demand is queued_work_idle, so it is not recorded here.
+		// demand is project_idle_open_work, so it is not recorded here.
 		if isCapacityError(err) {
+			// The capacity read and the recorded request are not atomic: the
+			// holder can finish in the gap, and its notify then finds no row.
+			// This seam lets the reproduction test move finish into the gap;
+			// production leaves it empty.
+			slotRefusalGap()
 			s.recordSlotRequest(r, id)
 		}
 		writeErr(w, 409, err.Error())
@@ -1274,7 +1324,7 @@ func (s *Server) startRunAfterInterruptionAs(id, autoRedispatchedFrom, startedBy
 			}
 			s.ensureSessionFile(previous, work)
 			if executor.CanResume(s.Exec, nodeID, work) {
-				prompt := s.continuePrompt(in, previous, "项目暂停或进程重启后恢复；按当前有效指令核对断点，再继续未完成工作", s.readWorkerNote(work))
+				prompt := s.continuePrompt(in, previous, "项目暂停或进程重启后恢复；按当前有效指令核对断点，再继续未完成工作", "", s.readWorkerNote(work))
 				return start(prompt, previous.ID, true)
 			}
 			newRun, err := start("", "", false)
@@ -1395,6 +1445,12 @@ var (
 // the same call, so "what the model can do, a human can do" (D42).
 func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// A peer's steer cancels the target's live turn and makes the note its whole
+	// next prompt: the project's peer policy applies before anything about the
+	// target's state is read or answered.
+	if s.peerRefusal(w, r, id) {
+		return
+	}
 	var req struct {
 		Note       string   `json:"note"`
 		RefFact    string   `json:"ref_fact"`
@@ -1403,7 +1459,7 @@ func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalJSON(w, r.Body, &req) {
 		return
 	}
-	runID, err := s.SteerIntentWithRefs(id, req.Note, mergeFactRefs(req.RefFact, req.RefFactIDs))
+	runID, err := s.SteerIntentWithRefsAs(id, req.Note, mergeFactRefs(req.RefFact, req.RefFactIDs), senderOf(r))
 	if errors.Is(err, ErrRefFactInvalid) {
 		writeErr(w, 400, err.Error())
 		return
@@ -1417,6 +1473,10 @@ func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("steer", id, req.Note)
+	// The continuation is a new run on the same direction: sign it like run,
+	// retry and continue so the task book says who turned it. A console request
+	// has no identity and leaves the row as it is.
+	s.recordRunInitiator(r, runID, "改向")
 	writeJSON(w, 202, map[string]any{"run_id": runID, "intent_id": id, "resumed": true})
 }
 
@@ -1425,6 +1485,11 @@ func (s *Server) steerIntent(w http.ResponseWriter, r *http.Request) {
 // drained by the same run (D69).
 func (s *Server) sayIntent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// A peer's say reaches the target's live turn (and can interrupt it): the
+	// project's peer policy applies before any state is read or answered.
+	if s.peerRefusal(w, r, id) {
+		return
+	}
 	var req struct {
 		Text           string   `json:"text"`
 		RefFact        string   `json:"ref_fact"`
@@ -1449,6 +1514,10 @@ func (s *Server) sayIntent(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 409, err.Error())
 		case errors.Is(err, ErrSayUnavailable), errors.Is(err, ErrMessageTransportUnavailable):
 			writeErr(w, 503, err.Error())
+		case errors.Is(err, store.ErrIdempotencyConflict):
+			// Same answer as the peer send: a reused key with other content is a
+			// conflict, not an internal failure.
+			s.writeOutboundError(w, err)
 		default:
 			writeErr(w, 500, err.Error())
 		}
@@ -1519,9 +1588,17 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 	// none was cited) travel in the body itself. The snapshot is taken after the
 	// reference check so the rendered claim is the row the check saw.
 	body := annotateMessage(text, s.Store.Snapshot(), in, refs)
+	// No key means no idempotency: the event id is fresh, as in every other
+	// unkeyed send (chatToExecutors, directiveMessageKey). Folding (intent,
+	// sender) without a key made every later say on the same direction collide
+	// with the first.
+	eventKey := ""
+	if key := strings.TrimSpace(idemKey); key != "" {
+		eventKey = "say\x00" + in.ID + "\x00" + from + "\x00" + key
+	}
 	msg, err := s.sendOutgoing(ctx, outgoingMessage{
 		To: collab.ParticipantID(id), From: from, Kind: "say", Text: body,
-		EventID:  messageEventID("say\x00" + in.ID + "\x00" + from + "\x00" + idemKey),
+		EventID:  messageEventID(eventKey),
 		FactRefs: refs, Interrupt: interrupt,
 	})
 	if err != nil {
@@ -1550,6 +1627,15 @@ func (s *Server) SteerIntent(id, note, refFact string) (string, error) {
 // checked before the running turn is cancelled: an unknown citation is a
 // request error, and discovering it after the kill would waste the turn.
 func (s *Server) SteerIntentWithRefs(id, note string, refFacts []string) (string, error) {
+	return s.SteerIntentWithRefsAs(id, note, refFacts, "")
+}
+
+// SteerIntentWithRefsAs is SteerIntentWithRefs with the caller recorded on the
+// continuation's run row. A participant face passes its own id so the task book
+// names whoever turned the direction, the same provenance run, retry and
+// continue already carry. The operator and commander faces leave it empty: the
+// console request has no harness identity to record.
+func (s *Server) SteerIntentWithRefsAs(id, note string, refFacts []string, startedBy string) (string, error) {
 	in, ok := s.Store.GetIntent(id)
 	if !ok {
 		return "", fmt.Errorf("intent %s 不存在", id)
@@ -1589,7 +1675,7 @@ func (s *Server) SteerIntentWithRefs(id, note string, refFacts []string) (string
 	if !executor.CanResume(s.Exec, in.Node, filepath.Join(s.CaseRoot, in.ID)) {
 		return "", ErrNoSession
 	}
-	return s.startRun(id, steerPrompt(in, note, refs, s.Store.Snapshot()), prevRun)
+	return s.startRunWithAs(id, steerPrompt(in, note, refs, s.Store.Snapshot()), prevRun, true, true, startedBy)
 }
 
 // waitStatus blocks until the intent reaches want, or the deadline passes. A
@@ -1821,6 +1907,15 @@ func (s *Server) parkIntent(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalJSON(w, r.Body, &req) {
 		return
 	}
+	// A park writes the stop fields, and the restart fences read them as the
+	// operator's decision. A session parking an operator-stopped direction would
+	// rewrite that mark (to its own id or to a later session's), and retry/run/
+	// reopen would then pass "操作员停下的除外". Same refusal as settle, and the
+	// operator token is exempt.
+	if msg, blocked := s.operatorStopRefusal(r, id); blocked {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
+		return
+	}
 	// The stop is signed by whoever made it: an operator token is the operator,
 	// a commander session on the project mux is the commander, and a participant
 	// on the agent face is its own participant id. The operator constant is what
@@ -2021,6 +2116,10 @@ func (e *retryError) Error() string { return e.msg }
 // blocked here; an operator stop is a human decision that a restart must not
 // silently undo (the operator may retry, or the commander may register an
 // operator request first). The operator path is exempt.
+//
+// This read is the clean early refusal only. The rule itself lives in the claim
+// (store.ErrOperatorStopped), because a stop can land between this read and the
+// claim; the handlers map that error to the same answer.
 func (s *Server) operatorStopRefusal(r *http.Request, intentID string) (string, bool) {
 	if !harnessSession(r) {
 		return "", false
@@ -2029,7 +2128,21 @@ func (s *Server) operatorStopRefusal(r *http.Request, intentID string) (string, 
 	if !ok || in.StoppedBy != model.StopActorOperator {
 		return "", false
 	}
-	return "意图已由操作员停止：请让操作员重试，或先发 operator request 说明为什么需要再跑", true
+	return operatorStopMessage, true
+}
+
+// operatorStopMessage is the one wording for the operator-stop refusal: the
+// early check and the claim-time refusal answer the same.
+const operatorStopMessage = "意图已由操作员停止：请让操作员重试，或先发 operator request 说明为什么需要再跑"
+
+// operatorStopGap is empty in production. The reproduction tests for the window
+// between the refusal read and the claim move the operator's stop into it, so
+// the ordering the claim-time rule exists for is deterministic.
+var operatorStopGap = func() {}
+
+// writeOperatorStopped is the 409 for a claim refused by the operator's stop.
+func (s *Server) writeOperatorStopped(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]any{"error": operatorStopMessage, "code": "stopped_by_operator"})
 }
 
 func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
@@ -2045,8 +2158,18 @@ func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
+	operatorStopGap()
 	runID, redelivered, err := s.retryIntentRunAs(id, req.Note, req.Resume, senderOf(r))
 	if err != nil {
+		if errors.Is(err, store.ErrOperatorStopped) {
+			s.writeOperatorStopped(w)
+			return
+		}
+		// A cap refusal is the same promise as /run: the requester is told when a
+		// slot opens. The error keeps its refusal code and text either way.
+		if isCapacityError(err) {
+			s.recordSlotRequest(r, id)
+		}
 		var re *retryError
 		if errors.As(err, &re) {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": re.msg, "code": re.code})
@@ -2111,8 +2234,12 @@ func (s *Server) retryPreview(w http.ResponseWriter, r *http.Request) {
 // there) instead of starting a fresh one; the prompt then carries only the
 // structured failure of the last run and what changed. From parked it starts
 // directly: the claim clears the park and stop fields.
+//
+// It is the operator-level entry (the HTTP route uses the caller's identity
+// instead), so it may start a direction the operator stopped — the same
+// exemption the operator token has.
 func (s *Server) RetryIntent(id, note string, resume bool) (string, error) {
-	runID, _, err := s.retryIntentRun(id, note, resume)
+	runID, _, err := s.retryIntentRunAs(id, note, resume, model.StopActorOperator)
 	return runID, err
 }
 
@@ -2184,7 +2311,10 @@ func (s *Server) retryIntentRunAs(id, note string, resume bool, startedBy string
 		prompt := s.retryResumePrompt(in, prev, note)
 		runID, startErr := s.startRunWithAs(id, prompt, prev.ID, true, true, startedBy)
 		if startErr != nil {
-			return "", 0, &retryError{"retry_refused", "续跑未能启动：" + startErr.Error()}
+			// The refusal keeps its code and text, but stays recognizable: the
+			// handler records a slot request for a capacity refusal, exactly as
+			// /run does for a blocked start.
+			return "", 0, errors.Join(&retryError{"retry_refused", "续跑未能启动：" + startErr.Error()}, startErr)
 		}
 		// A saved IOA record is read by the next prompt's native inbox; there is
 		// no ledger queue and therefore nothing to count as "redelivered".
@@ -2455,7 +2585,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		s.SkillsDir,
 	)
 	if skillErr != nil {
-		s.finish(runID, in.ID, model.RunFailed, "准备技能失败："+skillErr.Error(), executor.Result{}, 0)
+		s.finish(runID, in.ID, model.RunFailed, s.skillSelectionFailure(in, skillErr), executor.Result{}, 0)
 		return
 	}
 	stagedSkills, stageErr := stageRunSkills(workDir, s.SkillsDir, skillPaths)
@@ -2564,7 +2694,10 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	// The starting point and the end goal live in the project manifest before
 	// they are ever written as ledger documents. The task book carries them from
 	// the same sources a commander round reads, so an executor sees the whole
-	// engagement; the assignment and its acceptance stay its target.
+	// engagement; the assignment and its acceptance stay its target. The framing
+	// already renders both from the snapshot (store.CurrentGoalFrom); this loop
+	// is the idempotent fallback for a prompt built without that framing, and it
+	// reads the same rule, so the two can never print different ends.
 	for _, section := range []string{
 		projectDocumentSection("## 起点", s.scopeText()),
 		projectDocumentSection("## 终点", s.currentGoalStatement()),
@@ -3081,6 +3214,11 @@ func (s *Server) recoverLocked() (int, error) {
 		}
 	}
 	if err == nil {
+		// Requests recorded before the restart are still on their intent rows,
+		// and no run ends after a restart: without this call an idle project
+		// with a free slot would never answer them (a run end or a cap change
+		// is the only other trigger). No room means no notice.
+		s.notifySlotWaiters()
 		// Incomplete subagent projections resume from the journal and their last
 		// committed cursor. They are best effort: a host that is not up yet is
 		// retried by the consumer, and a permanent failure stays a recorded gap.

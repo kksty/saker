@@ -33,9 +33,9 @@ func settleable(in model.Intent) bool {
 // DoneDeclaredBy keeps that provenance on the row, and the note plus the cited
 // evidence are what make the judgement auditable later.
 //
-// Only the operator and the harness commander reach this route; executors have
-// no write route on the project mux. The operator's stop is never flipped by
-// the commander: that is the same rule as retry (stopped_by_operator).
+// The operator, the harness commander and the participant face all reach this
+// route (an executor closes its own direction). The operator's stop is never
+// flipped by a session: that is the same rule as retry (stopped_by_operator).
 func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {

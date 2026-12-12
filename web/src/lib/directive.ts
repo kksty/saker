@@ -2,10 +2,11 @@
 //
 // The console no longer asks for a lifetime. Authorization lives in the project
 // documents (起点 / 目标 / 约束) and nowhere else, so a message is never a
-// boundary: a message to the commander only affects its next round, and a
-// message to a direction reaches that direction (and, once the server records
-// one, an escalation the commander has to answer). The receipt has to say that
-// out loud — the previous "persistent instruction" path is what made an
+// boundary: a message to the commander only affects its next round, a message
+// to a direction reaches that direction (and, once the server records one, an
+// escalation the commander has to answer), and a message to every executor is
+// one record per live direction plus that same escalation. The receipt has to
+// say that out loud — the previous "persistent instruction" path is what made an
 // operator believe a sentence had changed the rules.
 import { ApiError } from './api.ts'
 import type {
@@ -102,10 +103,38 @@ export function directiveReceipt(result: DirectiveResponse): string {
   if (result.target === 'commander') {
     return `已发给指挥官：${deliveryText(result)}；只影响它下一轮决策。${dedupe}`
   }
+  if (result.target === 'executors') return executorsReceipt(result, dedupe)
   const escalation = result.escalation
     ? `并已上报指挥官（${result.escalation.id}）。`
     : '上报回执未返回，刷新后可核对。'
   return `已送达该意图（${result.intent_id || '（未记录）'}）：${deliveryText(result)}。${escalation}${dedupe}`
+}
+
+/**
+ * The broadcast receipt: how many live directions got the record, how many did
+ * not (with the first reason), and whether the commander's copy was written.
+ * "No live direction" is a real answer, not a failure: the commander is still
+ * told, and the operator has to see that nobody received it.
+ */
+function executorsReceipt(result: DirectiveResponse, dedupe: string): string {
+  const total = result.total ?? 0
+  const failed = result.failed ?? 0
+  const delivered = Math.max(0, total - failed)
+  if (total === 0) {
+    const told = result.escalation
+      ? `已告知指挥官（${result.escalation.id}）`
+      : '告知指挥官的记录未返回，可在通信页核对'
+    return `没有送达任何意图：当前没有未结束的意图；${told}。${dedupe}`
+  }
+  const escalation = result.escalation
+    ? `并已告知指挥官（${result.escalation.id}）。`
+    : '告知指挥官的记录未返回，可在通信页核对。'
+  const failures = (result.recipients ?? []).filter((recipient) => recipient.error)
+  let line = `已发给全体执行者：共 ${total} 条意图，送达 ${delivered} 条；${escalation}`
+  if (failures.length > 0) {
+    line += `${failures.length} 条未送达（${failures[0].error}）。`
+  }
+  return `${line}${dedupe}`
 }
 
 /**

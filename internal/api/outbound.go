@@ -65,15 +65,24 @@ func messageEventID(key string) string {
 // The event id is assigned before the write so a retry can reuse it; the
 // returned row's DeliveryID is the IOA transport id the edge/cursor uses.
 func (s *Server) sendOutgoing(ctx context.Context, out outgoingMessage) (model.Message, error) {
+	msg, _, err := s.sendOutgoingWithStatus(ctx, out)
+	return msg, err
+}
+
+// sendOutgoingWithStatus is sendOutgoing plus whether this call wrote a new
+// transport row. The replay of a keyed send is not a creation, and the caller
+// that reports `created` needs that answer from the same check — a second
+// replay check in front of this one could disagree with it.
+func (s *Server) sendOutgoingWithStatus(ctx context.Context, out outgoingMessage) (model.Message, bool, error) {
 	if s.PostMessage == nil {
-		return model.Message{}, ErrMessageTransportUnavailable
+		return model.Message{}, false, ErrMessageTransportUnavailable
 	}
 	out.To = strings.TrimSpace(out.To)
 	out.From = strings.TrimSpace(out.From)
 	out.Kind = strings.TrimSpace(out.Kind)
 	out.Text = strings.TrimSpace(out.Text)
 	if out.To == "" || out.From == "" || out.Text == "" {
-		return model.Message{}, fmt.Errorf("消息缺少收件人、发件人或正文")
+		return model.Message{}, false, fmt.Errorf("消息缺少收件人、发件人或正文")
 	}
 	if out.EventID = strings.TrimSpace(out.EventID); out.EventID == "" {
 		out.EventID = store.NewID("m")
@@ -83,9 +92,9 @@ func (s *Server) sendOutgoing(ctx context.Context, out outgoingMessage) (model.M
 	// instead of writing a second transport row. The projection may lag a
 	// just-completed write, so this is evidence, not a transaction.
 	if old, replayed, err := s.replayOutgoing(out); err != nil {
-		return model.Message{}, err
+		return model.Message{}, false, err
 	} else if replayed {
-		return old, nil
+		return old, false, nil
 	}
 	ioaID, err := s.PostMessage(ctx, PostMessageRequest{
 		ToParticipantID: out.To,
@@ -100,7 +109,7 @@ func (s *Server) sendOutgoing(ctx context.Context, out outgoingMessage) (model.M
 		Text:            out.Text,
 	})
 	if err != nil {
-		return model.Message{}, err
+		return model.Message{}, false, err
 	}
 	now := time.Now().UTC()
 	return model.Message{
@@ -119,7 +128,7 @@ func (s *Server) sendOutgoing(ctx context.Context, out outgoingMessage) (model.M
 		DeliveryPath:      "ioa",
 		CreatedAt:         now,
 		UpdatedAt:         now,
-	}, nil
+	}, true, nil
 }
 
 // writeOutboundError maps one outbound failure to its HTTP answer: a reused
@@ -190,7 +199,6 @@ func sameStrings(a, b []string) bool {
 	}
 	return true
 }
-
 
 // sentStatus is the HTTP answer for one send: a fresh write is 202, a replayed
 // idempotency key is 200 with created=false.

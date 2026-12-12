@@ -808,18 +808,21 @@ func TestBuildPromptCarriesOneProjectEndGoal(t *testing.T) {
 			Doc:  long.String(),
 			Eval: "本意图自己的验收标准",
 		}},
+		// Open goals may be appended (the commander adds steps). The project's
+		// end is the earliest one — the row the console edits and the commander
+		// reads — so the task book names 目标一 and none of the later ones.
 		Goals: []model.Goal{
-			{ID: "g_1", Statement: "目标一"},
-			{ID: "g_2", Statement: "目标二"},
-			{ID: "g_3", Statement: "目标三"},
+			{ID: "g_1", Statement: "目标一", CreatedAt: time.Unix(1000, 0)},
+			{ID: "g_2", Statement: "目标二", CreatedAt: time.Unix(2000, 0)},
+			{ID: "g_3", Statement: "目标三", CreatedAt: time.Unix(3000, 0)},
 		},
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	if !strings.Contains(p, "## 终点") || strings.Count(p, "## 终点") != 1 {
 		t.Fatalf("worker brief must carry exactly one project end section:\n%s", p)
 	}
-	if strings.Contains(p, "目标一") || strings.Contains(p, "目标二") {
-		t.Fatalf("worker brief enumerated every goal:\n%s", p)
+	if !strings.Contains(p, "目标一") || strings.Contains(p, "目标二") || strings.Contains(p, "目标三") {
+		t.Fatalf("worker brief did not name exactly the earliest open goal:\n%s", p)
 	}
 	// The worker's own target and acceptance criterion must still be there.
 	for _, want := range []string{"本意图自己的验收标准", "项目终点目标由操作员定义", "多个意图之间的取舍由执行者按现场商量", "本轮的目标就是本意图及其「验收标准」"} {
@@ -1047,7 +1050,7 @@ func TestTaskSourceLineNamesNeitherChainNorMountingPremise(t *testing.T) {
 
 func TestTaskSourceLine(t *testing.T) {
 	const (
-		commanderExtra    = "该意图由指挥官登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实；值得独立开展的下一步可以登记为待派发意图并起跑，并发以 /run 的 409 和 board 的并发读数为准。"
+		commanderExtra    = "该意图由指挥官登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实；值得独立开展的下一步可以登记为待派发意图并起跑。"
 		executorExtra     = "该意图由同伴登记，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实。"
 		authorizationNote = "授权来源"
 	)
@@ -1333,5 +1336,50 @@ func TestRenderFactShowsLiveText(t *testing.T) {
 	withdrawn.RetractedAt = &retractedAt
 	if got := renderFact(withdrawn); strings.Contains(got, "TITLE-X") || strings.Contains(got, "SUMMARY-X") {
 		t.Fatalf("withdrawn rendering exposed the text: %q", got)
+	}
+}
+
+// The task book names exactly one project end goal, and it is the earliest open
+// one — the row the console edits and the commander reads. Two open goals are
+// allowed (the commander appends steps); before this fix the framing printed the
+// last one and the dispatch's supplemental section printed the earliest, so the
+// brief carried two different "## 终点" sections and the executor and commander
+// were reading different ends.
+func TestDispatchPrintsOneEndGoalAndOneConcurrencySentence(t *testing.T) {
+	s, in := newScriptedServer(t, &scriptedExec{})
+	cap := &captureRequestExec{}
+	s.Exec = cap
+	earliest, err := s.Store.AddGoal(model.Goal{Statement: "最早的终点"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.AddGoal(model.Goal{Statement: "后来追加的终点"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.CreatedBy = collab.CommanderID }); err != nil {
+		t.Fatal(err)
+	}
+	runID, err := s.StartRun(in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, s.Project, runID)
+	prompt := cap.req.Prompt
+
+	if got := strings.Count(prompt, "## 终点"); got != 1 {
+		t.Fatalf("task book carries %d end sections, want 1:\n%s", got, prompt)
+	}
+	if !strings.Contains(prompt, "最早的终点") || strings.Contains(prompt, "后来追加的终点") {
+		t.Fatalf("task book does not name exactly the earliest open goal:\n%s", prompt)
+	}
+	// The commander's own input is the same row.
+	if g, _, ok := s.Store.CurrentGoal(); !ok || g.ID != earliest.ID {
+		t.Fatalf("commander goal = %+v (%v), want %s", g, ok, earliest.ID)
+	}
+	// The concurrency sentence belongs to the collaboration section every task
+	// book carries; the commander source line used to repeat it.
+	const clause = "并发以 /run 的 409 和 board 的并发读数为准"
+	if got := strings.Count(prompt, clause); got != 1 {
+		t.Fatalf("concurrency sentence appears %d times, want 1:\n%s", got, prompt)
 	}
 }

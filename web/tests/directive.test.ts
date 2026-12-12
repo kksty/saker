@@ -6,6 +6,8 @@
 // that it changed any boundary.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { ApiError, api } from '../src/lib/api.ts'
 import {
   directiveErrorMessage,
@@ -188,4 +190,91 @@ test('api.directive posts the exact body and returns the delivery state', async 
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else Reflect.deleteProperty(globalThis, 'window')
   }
+})
+
+test('the executors target sends one broadcast body with no intent and no lifetime', () => {
+  assert.deepEqual(directiveRequest(draft({ target: 'executors' }), 'key-3'), {
+    text: '下一步先补 /api 的授权模型',
+    target: 'executors',
+    persistent: false,
+    steer: false,
+    idempotency_key: 'key-3',
+  })
+  // The same sentence to the commander and to every executor are two directives.
+  assert.notEqual(
+    directiveFingerprint(draft()),
+    directiveFingerprint(draft({ target: 'executors' })),
+  )
+})
+
+function broadcastResult(over: Partial<DirectiveResponse> = {}): DirectiveResponse {
+  return {
+    kind: 'broadcast',
+    target: 'executors',
+    persistent: false,
+    created: true,
+    batch_id: 'batch_1',
+    total: 3,
+    failed: 0,
+    recipients: [
+      { intent_id: 'in_a', created: true },
+      { intent_id: 'in_b', created: true },
+      { intent_id: 'in_c', created: true },
+    ],
+    escalation: { id: 'esc_9' },
+    ...over,
+  }
+}
+
+test('the broadcast receipt counts recipients and states whether the commander was told', () => {
+  const ok = directiveReceipt(broadcastResult())
+  assert.match(ok, /已发给全体执行者：共 3 条意图，送达 3 条/)
+  assert.match(ok, /并已告知指挥官（esc_9）/)
+
+  const partial = directiveReceipt(broadcastResult({
+    failed: 1,
+    recipients: [
+      { intent_id: 'in_a', created: true },
+      { intent_id: 'in_b', created: false },
+      { intent_id: 'in_c', created: false, error: 'IOA 拒绝' },
+    ],
+  }))
+  assert.match(partial, /送达 2 条/)
+  assert.match(partial, /1 条未送达（IOA 拒绝）/)
+
+  // A broadcast with nothing to receive is a real answer: nobody got it, and the
+  // commander still knows.
+  const none = directiveReceipt(broadcastResult({ total: 0, failed: 0, recipients: [] }))
+  assert.match(none, /没有送达任何意图/)
+  assert.match(none, /当前没有未结束的意图/)
+  assert.match(none, /已告知指挥官（esc_9）/)
+
+  // Without the server's escalation record the receipt must not claim it wrote one.
+  const notTold = directiveReceipt(broadcastResult({ escalation: undefined }))
+  assert.match(notTold, /告知指挥官的记录未返回，可在通信页核对/)
+  assert.doesNotMatch(notTold, /并已告知指挥官/)
+
+  const replay = directiveReceipt(broadcastResult({ created: false }))
+  assert.match(replay, /重复提交/)
+
+  for (const line of [ok, partial, none, notTold, replay]) {
+    assert.doesNotMatch(line, /授权|边界|范围已调整/)
+  }
+})
+
+test('the composer offers commander, every executor and one intent', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../src/components/ChatComposer.tsx', import.meta.url)),
+    'utf8',
+  )
+  const commander = source.indexOf('value="commander"')
+  const executors = source.indexOf('value="executors"')
+  const intent = source.indexOf('value="intent"')
+  assert.ok(commander > 0 && executors > commander && intent > executors, '三种对象按 指挥官／全体执行者／某个意图 排列')
+  assert.match(source, /发给全体执行者/)
+  assert.match(source, /给全体执行者写消息…/)
+  assert.match(source, /送达当前每一条未结束的意图：在跑的立刻插话，没在跑的排到它下一轮；同时告知指挥官。/)
+  assert.match(source, /给全体执行者的是群发并告知指挥官/)
+  // The compact row must wrap instead of squeezing the send button out.
+  assert.ok(source.includes("className={compact ? 'flex-wrap' : undefined}"), '紧凑布局下三项目标可换行')
 })

@@ -71,7 +71,6 @@ func TestGoalChangesRequireLiveCommanderAndOperatorSource(t *testing.T) {
 	}
 }
 
-
 func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 	s, p := newBindingServer(t)
 	posts := installPostRecorder(s)
@@ -86,14 +85,15 @@ func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 	if rec.Code != 202 {
 		t.Fatalf("broadcast: %d %s", rec.Code, rec.Body.String())
 	}
-	all := posts.all()
-	if len(all) != 2 {
-		t.Fatalf("IOA writes = %d, want one per live direction: %+v", len(all), all)
+	out := decodeBroadcast(t, rec.Body.Bytes())
+	directives, escalations := broadcastPosts(posts)
+	if len(directives) != 2 {
+		t.Fatalf("IOA directive writes = %d, want one per live direction: %+v", len(directives), directives)
 	}
 	seen := map[string]bool{}
-	for _, post := range all {
+	for _, post := range directives {
 		seen[post.ToParticipantID] = true
-		if post.From != collab.OperatorID || post.Kind != "directive" || post.Text != "one-shot fixture" {
+		if post.From != collab.OperatorID || post.Text != "one-shot fixture" {
 			t.Fatalf("broadcast write = %+v", post)
 		}
 		if post.ToParticipantID == collab.ParticipantID(done.ID) {
@@ -103,12 +103,14 @@ func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 	if !seen[collab.ParticipantID(first.ID)] || !seen[collab.ParticipantID(second.ID)] {
 		t.Fatalf("broadcast recipients = %+v", seen)
 	}
+	if len(escalations) != 1 || escalations[0].ToParticipantID != collab.CommanderID ||
+		escalations[0].InReplyTo != out.BatchID {
+		t.Fatalf("broadcast escalation = %+v, want one notice to the commander pointing at %s", escalations, out.BatchID)
+	}
 	if len(p.Store.Snapshot().Messages) != 0 {
 		t.Fatal("broadcast wrote a ledger message row")
 	}
 }
-
-
 
 func TestNodeJoinCredentialIsExplicitOperatorOnly(t *testing.T) {
 	s, _ := newBindingServer(t)

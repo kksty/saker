@@ -21,7 +21,7 @@ func ackCommanderDelivery(st *store.Store) (RoundResult, error) {
 }
 
 // One pending intent and nobody running is one global judgement, not one per
-// heartbeat. queued_work_idle used to be derived from the current rows on every
+// heartbeat. The idle reason used to be derived from the current rows on every
 // read: a round consumed the attention window, and the next heartbeat recomputed
 // the same reason from the same rows and bought the same round again with the
 // full commander context — every five minutes, without bound, until the ledger

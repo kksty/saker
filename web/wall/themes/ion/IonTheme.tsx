@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { projectNote } from '../../data/adapt.ts'
+import { recentFacts } from '../../../src/lib/recent-facts.ts'
 import { FACT_KINDS, sceneWorkers } from '../../data/scene.ts'
 import type { WallThemeProps } from '../../themes.tsx'
 import { IonPlasma } from './Plasma.tsx'
@@ -20,7 +21,7 @@ export default function IonTheme(props: WallThemeProps) {
     { name: '在跑意图', rows: board?.running_intents.map((intent) => ({ id: intent.id, text: intent.title })) },
     { name: '等待与停止', rows: [...(board?.waiting_intents ?? []).map((intent) => ({ id: intent.id, text: intent.title, detail: '等待中' })),
       ...(board?.stopped_intents ?? []).map((intent) => ({ id: intent.id, text: intent.title, detail: '已停止' }))] },
-    { name: '近期事实', rows: [...(board?.recent_findings ?? []), ...(board?.recent_notes ?? [])].map((fact) => ({ id: fact.id, text: fact.title, detail: fact.kind })) },
+    { name: '近期事实', rows: recentFacts(board).map((fact) => ({ id: fact.id, text: fact.title, detail: fact.kind })) },
     { name: '账本分类', rows: FACT_KINDS.map((kind) => ({ id: kind, text: kind, detail: String(board?.facts.by_kind[kind] ?? 0) })) },
   ]
   return <main className="ion-theme" data-signal={latest?.verb}>

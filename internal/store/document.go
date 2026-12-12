@@ -125,6 +125,31 @@ func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Docu
 	return next, nil
 }
 
+// CurrentGoalFrom answers the same question against one snapshot, for readers
+// that already hold a store.DB (the task book assembles its sections from the
+// snapshot frozen for the run). The rule is the earliest open goal — the row the
+// console edits and the commander reads. Nothing outside this function chooses
+// which open goal is "the" end.
+func CurrentGoalFrom(db DB) (model.Goal, bool) {
+	if g := currentGoalIn(db.Goals); g != nil {
+		return detachGoal(*g), true
+	}
+	return model.Goal{}, false
+}
+
+// currentGoalIn is the rule over one row list. Callers hold whatever lock their
+// copy needs.
+func currentGoalIn(goals []model.Goal) *model.Goal {
+	var current *model.Goal
+	for i := range goals {
+		g := &goals[i]
+		if !g.Closed && (current == nil || g.CreatedAt.Before(current.CreatedAt)) {
+			current = g
+		}
+	}
+	return current
+}
+
 // CurrentGoal returns the earliest open goal and its revision from one ledger read.
 func (s *Store) CurrentGoal() (model.Goal, uint64, bool) {
 	s.mu.RLock()
@@ -138,14 +163,7 @@ func (s *Store) CurrentGoal() (model.Goal, uint64, bool) {
 }
 
 func (s *Store) currentGoalLocked() *model.Goal {
-	var current *model.Goal
-	for i := range s.db.Goals {
-		g := &s.db.Goals[i]
-		if !g.Closed && (current == nil || g.CreatedAt.Before(current.CreatedAt)) {
-			current = g
-		}
-	}
-	return current
+	return currentGoalIn(s.db.Goals)
 }
 
 // GoalRevision is the revision of the goal document: it is the goal row's own

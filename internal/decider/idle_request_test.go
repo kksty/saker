@@ -98,7 +98,7 @@ func TestStoppedDirectionDoesNotHideIdleOperatorState(t *testing.T) {
 	if !r.idleGoalNeedsOperator() {
 		t.Fatal("a stopped direction is not work in flight: the idle decision belongs to the operator")
 	}
-	if got := r.heartbeatIdleDetail(); !strings.Contains(got, "等操作员下发") {
+	if got := r.heartbeatIdleDetail(); !strings.Contains(got, "等指挥官或操作员决定下一步") {
 		t.Fatalf("stopped direction detail = %q, want the idle-operator line", got)
 	}
 	r.refreshIdleOperatorRequest()
@@ -108,7 +108,7 @@ func TestStoppedDirectionDoesNotHideIdleOperatorState(t *testing.T) {
 }
 
 // Once a request is pending, the idle card must name it: the operator needs the
-// row id to act, and "等操作员下发" alone leaves the project looking stuck.
+// row id to act, and "等指挥官或操作员决定下一步" alone leaves the project looking stuck.
 func TestHeartbeatIdleDetailNamesPendingOperatorRequest(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
