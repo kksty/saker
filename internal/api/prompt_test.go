@@ -1229,7 +1229,7 @@ func TestFactMarkers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderFact(tc.fact)
+			got := renderFact(tc.fact, "")
 			if tc.marker == "" {
 				if strings.HasPrefix(got, "【") {
 					t.Fatalf("fact carries an unexpected state label: %q", got)
@@ -1318,7 +1318,7 @@ func TestParkedReasonSurvivesTheBriefClip(t *testing.T) {
 // review state, and the evidence line is the reader's material.
 func TestRenderFactShowsLiveText(t *testing.T) {
 	f := model.Fact{ID: "f_x", Kind: "host", Title: "TITLE-X", Summary: "SUMMARY-X"}
-	shown := renderFact(f)
+	shown := renderFact(f, "")
 	for _, want := range []string{"TITLE-X", "SUMMARY-X", "（无证据）"} {
 		if !strings.Contains(shown, want) {
 			t.Fatalf("rendering missing %q: %q", want, shown)
@@ -1334,7 +1334,7 @@ func TestRenderFactShowsLiveText(t *testing.T) {
 	retractedAt := time.Now()
 	withdrawn := f
 	withdrawn.RetractedAt = &retractedAt
-	if got := renderFact(withdrawn); strings.Contains(got, "TITLE-X") || strings.Contains(got, "SUMMARY-X") {
+	if got := renderFact(withdrawn, ""); strings.Contains(got, "TITLE-X") || strings.Contains(got, "SUMMARY-X") {
 		t.Fatalf("withdrawn rendering exposed the text: %q", got)
 	}
 }

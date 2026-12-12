@@ -35,13 +35,13 @@ func TestInferredDeclarationIsLabelledAssumptionInBriefAndGraph(t *testing.T) {
 		Title: "未声明来源的行", EvidenceIDs: []string{"e1"},
 	}
 
-	if got := renderFact(inferred); !strings.Contains(got, model.AssumptionLabel) {
+	if got := renderFact(inferred, ""); !strings.Contains(got, model.AssumptionLabel) {
 		t.Fatalf("inferred row lost the label in the brief:\n%s", got)
 	}
-	if got := renderFact(observed); strings.Contains(got, model.AssumptionLabel) {
+	if got := renderFact(observed, ""); strings.Contains(got, model.AssumptionLabel) {
 		t.Fatalf("observed row is labelled as an assumption:\n%s", got)
 	}
-	if got := renderFact(undeclared); strings.Contains(got, model.AssumptionLabel) {
+	if got := renderFact(undeclared, ""); strings.Contains(got, model.AssumptionLabel) {
 		t.Fatalf("a row with no declared base was labelled as an assumption:\n%s", got)
 	}
 

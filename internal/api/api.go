@@ -3362,10 +3362,13 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "fact not found")
 		return
 	}
+	// Derived from run rows, not stored: the overlap window is computed once and
+	// added only to this single-fact read (fact lists stay as they are).
+	concurrent := concurrentIntentsJSON(s.Store.Snapshot(), f)
 	if harnessSession(r) {
 		facts := []model.Fact{f}
 		s.Store.ProjectSessionFacts(facts)
-		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}})
+		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}, "concurrent_intents": concurrent})
 		return
 	}
 	want := make(map[string]bool, len(f.EvidenceIDs))
@@ -3378,7 +3381,7 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 			evs = append(evs, e)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"fact": factJSONOf(f), "version": version, "evidence": evs, "reviews": s.Store.Reviews(id)})
+	writeJSON(w, 200, map[string]any{"fact": factJSONOf(f), "version": version, "evidence": evs, "reviews": s.Store.Reviews(id), "concurrent_intents": concurrent})
 }
 
 // listPlaybooks is the console's read view of the project's knowledge table.
