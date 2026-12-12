@@ -78,7 +78,8 @@ func TestPromptDigestLabelsTopNAndPointsAtCompleteEnumeration(t *testing.T) {
 		cut   bool
 	}{
 		{"open_intents", 20, 45, true},
-		{"recent_facts", 20, 60, true},
+		{"recent_findings", 0, 0, false},
+		{"recent_notes", 20, 60, true},
 		{"goals.open", 1, 1, false},
 	}
 	for _, c := range cases {

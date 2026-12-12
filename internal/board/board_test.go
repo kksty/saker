@@ -552,7 +552,7 @@ func TestBuildSeparatesRefsFromEvidence(t *testing.T) {
 		t.Fatalf("stats = %+v", v.Facts)
 	}
 	byTitle := map[string]Item{}
-	for _, it := range v.RecentFacts {
+	for _, it := range recentAll(v) {
 		byTitle[it.Title] = it
 	}
 	if got := byTitle["只有出处"]; got.Evidence != 0 || got.Refs != 1 {
@@ -581,10 +581,10 @@ func TestFactItemCarriesClaimForm(t *testing.T) {
 	}
 
 	v := Build(st, 20)
-	if len(v.RecentFacts) != 1 {
-		t.Fatalf("recent facts = %+v, want the declared row", v.RecentFacts)
+	if len(recentAll(v)) != 1 {
+		t.Fatalf("recent facts = %+v, want the declared row", recentAll(v))
 	}
-	raw, err := json.Marshal(v.RecentFacts[0])
+	raw, err := json.Marshal(recentAll(v)[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +675,7 @@ func TestWithdrawnFactsLeaveTheWorkBoard(t *testing.T) {
 	if b.Facts.Withdrawn != 1 {
 		t.Fatalf("board withdrawn count = %d, want 1", b.Facts.Withdrawn)
 	}
-	for _, item := range b.RecentFacts {
+	for _, item := range recentAll(b) {
 		if item.ID == probe.ID {
 			t.Fatalf("withdrawn fact still listed: %+v", item)
 		}
@@ -744,5 +744,98 @@ func TestBoardShowsThreeProgressCounters(t *testing.T) {
 	}
 	if v.Progress.At == nil {
 		t.Fatal("progress reading has no ledger time")
+	}
+}
+
+// recentAll is the test view of the two split lists. The board itself keeps
+// findings and notes apart; a test that only checks "is this row visible"
+// reads both.
+func recentAll(v View) []Item {
+	out := append([]Item{}, v.RecentFindings...)
+	return append(out, v.RecentNotes...)
+}
+
+// Findings and notes are separate lists: hundreds of notes used to push the
+// findings out of the top 20 the prompt shows. The session projection keeps a
+// finding's clipped summary and a note's title plus result polarity only.
+func TestRecentFindingsAndNotesAreSplit(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	note, err := st.AddFact(model.Fact{Kind: "note", Title: "线索甲", Summary: "不应进入决策上下文的正文",
+		Tags: []string{"result:denied", "product:x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := st.AddFact(model.Fact{Kind: "vuln", Title: "发现" + string(rune('A'+i)),
+			Summary: strings.Repeat("细", PromptSummaryRunes+50)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := ForSession(Build(st, 2))
+	if len(v.RecentFindings) != 2 {
+		t.Fatalf("findings = %d, want the limit 2", len(v.RecentFindings))
+	}
+	if len(v.RecentNotes) != 1 || v.RecentNotes[0].ID != note.ID {
+		t.Fatalf("notes = %+v, want the one note", v.RecentNotes)
+	}
+	if strings.Contains(v.RecentNotes[0].Summary, "不应进入") {
+		t.Fatalf("note body leaked into the session board: %q", v.RecentNotes[0].Summary)
+	}
+	if len(v.RecentNotes[0].Tags) != 1 || v.RecentNotes[0].Tags[0] != "result:denied" {
+		t.Fatalf("note tags = %v, want only result:denied", v.RecentNotes[0].Tags)
+	}
+	if n := len([]rune(v.RecentFindings[0].Summary)); n > PromptSummaryRunes+1 {
+		t.Fatalf("finding summary = %d runes, want clipped", n)
+	}
+	if v.Facts.Total != 4 || v.Facts.Notes != 1 {
+		t.Fatalf("fact counts changed: %+v", v.Facts)
+	}
+}
+
+// A running row is status, not the assignment: no summary, and the newest fact
+// recorded under it when there is one.
+func TestRunningRowsNameTheLatestFactAndDropTheSummary(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	in, err := st.CreateIntent(model.Intent{Title: "在跑的意图", Description: "很长的说明"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusRunning }); err != nil {
+		t.Fatal(err)
+	}
+	v := Build(st, 20)
+	if len(v.Running) != 1 || v.Running[0].Summary != "" {
+		t.Fatalf("running row = %+v, want no summary", v.Running)
+	}
+	if v.Running[0].LatestFactID != "" {
+		t.Fatalf("running row invented latest_fact_id %q", v.Running[0].LatestFactID)
+	}
+	first, err := st.AddFact(model.Fact{IntentID: in.ID, Kind: "vuln", Title: "第一条"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := st.AddFact(model.Fact{IntentID: in.ID, Kind: "vuln", Title: "第二条"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = first
+	v = Build(st, 20)
+	if v.Running[0].LatestFactID != last.ID {
+		t.Fatalf("latest_fact_id = %q, want %q", v.Running[0].LatestFactID, last.ID)
+	}
+	if _, err := st.WithdrawFact(last.ID, "author", "r_x", "撤回"); err != nil {
+		t.Fatal(err)
+	}
+	v = Build(st, 20)
+	if v.Running[0].LatestFactID != first.ID {
+		t.Fatalf("withdrawn fact still latest: %q", v.Running[0].LatestFactID)
 	}
 }

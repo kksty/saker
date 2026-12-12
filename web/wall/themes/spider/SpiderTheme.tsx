@@ -61,7 +61,7 @@ export default function SpiderTheme(props: WallThemeProps) {
           <ScenePanel title="证据台">
             <div className="spider-evidence"><b>{evidenced} / {facts}</b> 带证据的事实 <span>{facts ? Math.round(100 * evidenced / facts) : 0}%</span></div>
             <div className="spider-categories">{FACT_KINDS.map((kind, i) => <span key={kind}>{kind}<b>{counts[i]}</b></span>)}</div>
-            <ol className="spider-facts">{board?.recent_facts.toSorted((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 3).map((fact) => <li key={fact.id}>
+            <ol className="spider-facts">{[...(board?.recent_findings ?? []), ...(board?.recent_notes ?? [])].toSorted((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 3).map((fact) => <li key={fact.id}>
               <span title={fact.title}>{fact.title}</span><b>{fact.evidence ?? 0} 证据</b>
             </li>)}</ol>
           </ScenePanel>

@@ -240,7 +240,7 @@ function boardFixture(over: Record<string, unknown> = {}): any {
     goals: { total: 0, met: 0 },
     evidence: 0,
     playbooks: { confirmed: 0, candidates: 0, retired: 0, archived: 0 },
-    frontier: [], waiting_intents: [], recent_facts: [], running_intents: [], ports: [], coverage: [],
+    frontier: [], waiting_intents: [], recent_findings: [], running_intents: [], ports: [], coverage: [],
     handoff_warnings: [],
     ...over,
   }

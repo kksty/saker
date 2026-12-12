@@ -1504,7 +1504,8 @@ export interface BoardView {
   open_intents: BoardItem[]
   waiting_intents?: BoardItem[]
   running_intents: BoardItem[]
-  recent_facts: BoardItem[]
+  recent_findings: BoardItem[]
+  recent_notes?: BoardItem[]
   done_intents: string[]
   /** Graph-as-memory: whether each open direction's premise still stands. */
   frontier?: FrontierItem[]

@@ -81,7 +81,7 @@ export function wallClient(projectID: string): WallClient {
       const body = await getJSON(`${base}/api/board`)
       const page = body as Partial<BoardResponse> | null
       shape(
-        page && typeof page.intents?.total === 'number' && typeof page.goals?.met === 'number' && Array.isArray(page.recent_facts) && Array.isArray(page.running_intents),
+        page && typeof page.intents?.total === 'number' && typeof page.goals?.met === 'number' && Array.isArray(page.recent_findings) && Array.isArray(page.running_intents),
         '项目指标响应格式异常',
       )
       return page as BoardResponse

@@ -649,7 +649,8 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 		out.line(cliRecord("intent", "status", "running",
 			"id", it.ID,
 			"title", it.Title,
-			"attempts", cliInt(it.Attempts)))
+			"attempts", cliInt(it.Attempts),
+			"latest_fact", it.LatestFactID))
 		if it.Pulse != nil {
 			out.line(cliRecord("pulse",
 				"intent", it.ID,
@@ -664,7 +665,7 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 				"session_activity", it.Pulse.SessionActivity))
 		}
 	}
-	for _, it := range v.RecentFacts {
+	for _, it := range v.RecentFindings {
 		out.line(cliRecord("fact",
 			"id", it.ID,
 			"kind", it.Kind,
@@ -672,6 +673,13 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 			"evidence", cliInt(it.Evidence),
 			"intent", it.IntentID,
 			"title", it.Title))
+	}
+	for _, it := range v.RecentNotes {
+		out.line(cliRecord("note",
+			"id", it.ID,
+			"intent", it.IntentID,
+			"title", it.Title,
+			"tags", strings.Join(it.Tags, ",")))
 	}
 }
 
