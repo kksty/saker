@@ -268,6 +268,18 @@ type RoundContext struct {
 	// legacy relative path.
 	StateAPI   string
 	StateToken string
+	// Capacity is this round's live concurrency reading, filled by the runner
+	// from the callback the hub wires to the lifecycle. Nil means no reading:
+	// the prompt omits the line instead of inventing numbers.
+	Capacity *Capacity
+}
+
+// Capacity is one reading of the project's intent slots. Limit 0 means the
+// project is uncapped. The numbers come from the same accessor admission uses,
+// so the commander can see a full project without provoking a 409 first.
+type Capacity struct {
+	Running int
+	Limit   int
 }
 
 // StateFullHeader starts the full-note section of a round prompt. The control
@@ -435,6 +447,20 @@ const commanderIdentityBase = "你是Saker项目的指挥官：读 board 与账�
 	"意图标题写这一步的动作。你也可以附上建议路线或步骤，但那只是参考、不是完成条件；具体打法留给执行者，只有操作员明确要求某种做法时，才把它写进细节与约束。" +
 	"你不在现场：说明与 say/steer 里对现场的判断（目标是什么、哪条路可能通）都是隔着账本的推断，写成可能性并带上依据的事实 id（「可能是…」「预计…」「待现场确认」），不写成定论（「就是…」「直接打…」）——执行者会把定论当成已确认的前提，而先到现场的是它。\n\n"
 
+// capacityLine states one round's concurrency reading. "空闲" is derived, not
+// read: when a cap was lowered below the live count the free number is 0 rather
+// than a negative claim about slots that do not exist.
+func capacityLine(c Capacity) string {
+	if c.Limit <= 0 {
+		return fmt.Sprintf("并发：上限不限，在跑 %d。", c.Running)
+	}
+	free := c.Limit - c.Running
+	if free < 0 {
+		free = 0
+	}
+	return fmt.Sprintf("并发：上限 %d，在跑 %d，空闲 %d。", c.Limit, c.Running, free)
+}
+
 // CommanderRoundPrompt is one wake's input to the commander session. The
 // session keeps its own long context, so this carries only the new situation:
 // the scope, its own notes, the fresh board, and the one thing the model
@@ -458,6 +484,9 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	// history. Putting it in the system prompt changes the provider's cached
 	// prefix on every wake.
 	sb.WriteString("当前时间：" + time.Now().Format(time.RFC3339) + "。\n\n")
+	if rc.Capacity != nil {
+		sb.WriteString(capacityLine(*rc.Capacity) + "\n\n")
+	}
 	if ctx.Handoff() {
 		if ctx.HandoffForced && ctx.Percent() < HandoffPercent {
 			sb.WriteString("上一轮压缩前没有完成交接：本轮补写笔记；操作员明确请求的动作优先，处理后再交接。\n\n")

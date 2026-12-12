@@ -45,8 +45,12 @@ func callRuntimeSettings(t *testing.T, h *hub, method, body string) *httptest.Re
 }
 
 type runtimeSettingsResponse struct {
-	AuxiliaryConcurrency    int `json:"auxiliary_concurrency"`
-	MaxAuxiliaryConcurrency int `json:"max_auxiliary_concurrency"`
+	AuxiliaryConcurrency    int  `json:"auxiliary_concurrency"`
+	MaxAuxiliaryConcurrency int  `json:"max_auxiliary_concurrency"`
+	MaxRuns                 *int `json:"max_runs"`
+	MaxWorkers              *int `json:"max_workers"`
+	StartupMaxRuns          int  `json:"startup_max_runs"`
+	StartupMaxWorkers       int  `json:"startup_max_workers"`
 }
 
 func decodeRuntimeSettings(t *testing.T, rec *httptest.ResponseRecorder) runtimeSettingsResponse {
@@ -149,5 +153,72 @@ func TestRuntimeSettingsUnavailableWithoutStore(t *testing.T) {
 	rec = callRuntimeSettings(t, h, http.MethodPut, `{"auxiliary_concurrency":2}`)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("PUT = %d, want 503", rec.Code)
+	}
+}
+
+// The instance concurrency defaults are optional per field: an omitted field
+// keeps its stored value, null clears the override back to "inherit the
+// startup flag", and 0 is a deliberate uncapped value. A negative number is a
+// 400 because the cap comparison would read it as uncapped.
+func TestRuntimeSettingsConcurrencyLimits(t *testing.T) {
+	h, legacy := runtimeSettingsHub(t)
+	h.cfg.MaxRuns, h.cfg.MaxWorkers = 3, 4
+
+	rec := callRuntimeSettings(t, h, http.MethodGet, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeRuntimeSettings(t, rec); got.MaxRuns != nil || got.MaxWorkers != nil ||
+		got.StartupMaxRuns != 3 || got.StartupMaxWorkers != 4 {
+		t.Fatalf("initial view = %+v, want nil limits and startup 3/4", got)
+	}
+
+	rec = callRuntimeSettings(t, h, http.MethodPut, `{"max_runs":0}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT max_runs=0 = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeRuntimeSettings(t, rec); got.MaxRuns == nil || *got.MaxRuns != 0 || got.MaxWorkers != nil {
+		t.Fatalf("after max_runs=0 = %+v", got)
+	}
+	reloaded, err := settings.LoadAt(legacy, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := reloaded.RuntimeSettings().MaxRuns; v == nil || *v != 0 {
+		t.Fatalf("persisted max_runs = %v, want 0", v)
+	}
+
+	rec = callRuntimeSettings(t, h, http.MethodPut, `{"max_workers":2}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT max_workers=2 = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeRuntimeSettings(t, rec); got.MaxRuns == nil || *got.MaxRuns != 0 || got.MaxWorkers == nil || *got.MaxWorkers != 2 {
+		t.Fatalf("after max_workers=2 = %+v", got)
+	}
+
+	rec = callRuntimeSettings(t, h, http.MethodPut, `{"max_runs":null}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT max_runs=null = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeRuntimeSettings(t, rec); got.MaxRuns != nil || got.MaxWorkers == nil || *got.MaxWorkers != 2 {
+		t.Fatalf("after clearing max_runs = %+v", got)
+	}
+
+	for _, body := range []string{
+		`{"max_runs":-1}`,
+		`{"max_workers":-1}`,
+		`{"max_runs":1.5}`,
+		`{"max_runs":"2"}`,
+	} {
+		if rec := callRuntimeSettings(t, h, http.MethodPut, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("PUT %s = %d, want 400: %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	reloaded, err = settings.LoadAt(legacy, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt := reloaded.RuntimeSettings(); rt.MaxRuns != nil || rt.MaxWorkers == nil || *rt.MaxWorkers != 2 {
+		t.Fatalf("a rejected PUT reached disk: %+v", rt)
 	}
 }

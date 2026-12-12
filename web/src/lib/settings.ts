@@ -1,6 +1,7 @@
 import type {
   MCPServerConfig,
   ProjectInfo,
+  RuntimeSettings,
   SettingsCheck,
   SettingsGuardrailSummary,
   SettingsView,
@@ -84,6 +85,49 @@ export function concurrencyProblem(raw: string, max: number): string | null {
   if (!/^\d+$/.test(value)) return `并发必须是 1–${max} 的整数`
   if (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > max) return `并发必须是 1–${max} 的整数`
   return null
+}
+
+/**
+ * The two instance concurrency defaults are edited as text because empty means
+ * "inherit the startup flag", which is not zero and not a number the operator
+ * typed. A patch only carries the fields that differ from the saved draft, so
+ * saving one limit never rewrites the others.
+ */
+export type RuntimeSettingsDraft = {
+  auxiliary_concurrency: string
+  max_runs: string
+  max_workers: string
+}
+
+export function runtimeSettingsDraft(rt: RuntimeSettings): RuntimeSettingsDraft {
+  return {
+    auxiliary_concurrency: String(rt.auxiliary_concurrency),
+    max_runs: rt.max_runs == null ? '' : String(rt.max_runs),
+    max_workers: rt.max_workers == null ? '' : String(rt.max_workers),
+  }
+}
+
+/** Refresh clean fields while preserving each field the operator has edited. */
+export function mergeRuntimeSettings(previous: RuntimeSettingsDraft, incoming: RuntimeSettingsDraft, draft: RuntimeSettingsDraft): RuntimeSettingsDraft {
+  const next = { ...draft }
+  for (const key of Object.keys(incoming) as (keyof RuntimeSettingsDraft)[]) {
+    if (draft[key] === previous[key]) next[key] = incoming[key]
+  }
+  return next
+}
+
+export function runtimeSettingsPatch(previous: RuntimeSettingsDraft, draft: RuntimeSettingsDraft) {
+  const patch: { auxiliary_concurrency?: number; max_runs?: number | null; max_workers?: number | null } = {}
+  if (draft.auxiliary_concurrency !== previous.auxiliary_concurrency) {
+    patch.auxiliary_concurrency = nonNegativeInteger(draft.auxiliary_concurrency, '复核与报告并发')
+  }
+  if (draft.max_runs !== previous.max_runs) {
+    patch.max_runs = draft.max_runs.trim() ? nonNegativeInteger(draft.max_runs, '实例并发上限') : null
+  }
+  if (draft.max_workers !== previous.max_workers) {
+    patch.max_workers = draft.max_workers.trim() ? nonNegativeInteger(draft.max_workers, '执行者并发默认') : null
+  }
+  return patch
 }
 
 export type ProjectSettingsDraft = {

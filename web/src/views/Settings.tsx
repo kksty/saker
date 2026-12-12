@@ -13,17 +13,21 @@ import {
   connectionNumberHint,
   connectionProblems,
   mcpServersDraftText,
+  mergeRuntimeSettings,
   parseMCPServersDraft,
   retentionBytesFromDraft,
   retentionDraft,
   retentionProblem,
   retentionStatusText,
+  runtimeSettingsDraft,
+  runtimeSettingsPatch,
   searchKeyStatus,
   settingsApplyNotice,
   settingsModelPayload,
   TRAFFIC_RETENTION_MAX_MIB,
   TRAFFIC_RETENTION_MIN_MIB,
   type ConnectionNumberField,
+  type RuntimeSettingsDraft,
 } from '@/lib/settings'
 import type { EgressStatus, RuntimeSettings, SettingsCheck, SettingsView } from '@/lib/types'
 
@@ -944,49 +948,73 @@ export function TrafficRetentionPanel({ settings }: { settings: AsyncState<Setti
 }
 
 /**
- * The auxiliary concurrency gate: one instance-level bound shared by verifier
- * and report runs. Saving writes through the runtime-settings endpoint; an
- * omitted field keeps its stored value.
+ * The instance-level concurrency defaults: the auxiliary gate shared by
+ * verifier/report runs, and the two limits dispatch reads before starting an
+ * executor (max_workers is the instance-wide cap; max_runs is the default used
+ * when a project has no override). Saving writes through the runtime-settings
+ * endpoint; only the fields the operator changed are submitted, and an empty
+ * field inherits the startup flag.
  */
 function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSettings> }) {
- const [draft, setDraft] = useState('')
- const baseline = useRef<string>()
+ const [draft, setDraft] = useState<RuntimeSettingsDraft>({ auxiliary_concurrency: '', max_runs: '', max_workers: '' })
+ const baseline = useRef<RuntimeSettingsDraft>()
  const lock = useRef(false)
  const [busy, setBusy] = useState(false)
  const [error, setError] = useState('')
  const [notice, setNotice] = useState('')
  const uid = useId()
- const inputRef = useRef<HTMLInputElement>(null)
- const inputID = `${uid}-concurrency`
- const hintID = `${uid}-concurrency-hint`
- const errorID = `${uid}-concurrency-error`
+ const auxRef = useRef<HTMLInputElement>(null)
+ const auxID = `${uid}-concurrency`
+ const auxHintID = `${uid}-concurrency-hint`
+ const auxErrorID = `${uid}-concurrency-error`
+ const runsID = `${uid}-max-runs`
+ const runsHintID = `${uid}-max-runs-hint`
+ const workersID = `${uid}-max-workers`
+ const workersHintID = `${uid}-max-workers-hint`
 
- const current = runtime.data?.auxiliary_concurrency
  const max = runtime.data?.max_auxiliary_concurrency ?? 8
- const dirty = runtime.data != null && draft !== String(current)
+ const startupRuns = runtime.data?.startup_max_runs
+ const startupWorkers = runtime.data?.startup_max_workers
+ const dirty = baseline.current != null && (Object.keys(draft) as (keyof RuntimeSettingsDraft)[])
+  .some(key => draft[key] !== baseline.current![key])
  useEffect(() => {
-  if (current === undefined) return
-  const next = String(current)
+  if (!runtime.data) return
+  const next = runtimeSettingsDraft(runtime.data)
   const old = baseline.current
   baseline.current = next
-  setDraft(value => old === undefined || value === old ? next : value)
- }, [current])
+  setDraft(current => old ? mergeRuntimeSettings(old, next, current) : next)
+ }, [runtime.data])
+
+ function edit(key: keyof RuntimeSettingsDraft, value: string) {
+  setDraft(current => ({ ...current, [key]: value }))
+  setError('')
+ }
 
  async function save() {
-  if (lock.current || !dirty) return
-  const problem = concurrencyProblem(draft, max)
+  if (lock.current || !dirty || !baseline.current) return
+  const problem = concurrencyProblem(draft.auxiliary_concurrency, max)
   if (problem) {
    setError(problem); setNotice('')
-   inputRef.current?.focus()
+   auxRef.current?.focus()
    return
   }
+  let patch: ReturnType<typeof runtimeSettingsPatch>
+  try {
+   patch = runtimeSettingsPatch(baseline.current, draft)
+  } catch (e) {
+   setError(e instanceof Error ? e.message : String(e)); setNotice('')
+   return
+  }
+  if (Object.keys(patch).length === 0) return
   lock.current = true
   setBusy(true); setError(''); setNotice('')
   try {
-   const next = await api.saveRuntimeSettings({ auxiliary_concurrency: Number(draft) })
+   const next = await api.saveRuntimeSettings(patch)
    runtime.setData(next)
-   setDraft(String(next.auxiliary_concurrency))
-   setNotice('已保存。新提交的复核与报告按此上限调度。')
+   const saved = runtimeSettingsDraft(next)
+   baseline.current = saved
+   setDraft(saved)
+   setNotice('已保存。下一次派发按新上限判断，已经在跑的 run 不受影响。')
   } catch (e) {
    setError(e instanceof Error ? e.message : String(e))
   } finally {
@@ -997,22 +1025,22 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
 
  return (
   <Panel
-   title="复核与报告并发"
+   title="并发默认值"
    extra={<Badge variant="outline" size="sm">实例级</Badge>}
    bodyClassName="@container space-y-3"
   >
-   <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }} className="grid min-w-0 gap-3 @md:grid-cols-[minmax(0,240px)_auto] @md:items-start">
+   <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }} className="grid min-w-0 gap-3 @lg:grid-cols-3">
     <SettingsField
-     id={inputID}
+     id={auxID}
      label="同时运行的复核/报告数"
-     hintID={hintID}
-     hint={runtime.loading ? '加载中…' : `当前 ${current ?? '…'}，必填，可设 1–${max}`}
-     errorID={errorID}
-     error={error}
+     hintID={auxHintID}
+     hint={runtime.loading ? '加载中…' : `当前 ${runtime.data?.auxiliary_concurrency ?? '…'}，必填，可设 1–${max}`}
+     errorID={auxErrorID}
+     error={error && error.includes('并发必须') ? error : ''}
     >
      <Input
-      id={inputID}
-      ref={inputRef}
+      id={auxID}
+      ref={auxRef}
       type="number"
       min={1}
       max={max}
@@ -1020,15 +1048,57 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
       required
       inputMode="numeric"
       enterKeyHint="done"
-      value={draft}
-      onChange={e => { setDraft(e.target.value); setError('') }}
+      value={draft.auxiliary_concurrency}
+      onChange={e => edit('auxiliary_concurrency', e.target.value)}
       disabled={busy || !runtime.data}
       aria-label="复核与报告并发"
-      aria-invalid={error ? true : undefined} data-user-invalid={(error ? true : undefined) ? 'true' : undefined}
-      aria-describedby={[hintID, error ? errorID : ''].filter(Boolean).join(' ')}
+      aria-invalid={error && error.includes('并发必须') ? true : undefined} data-user-invalid={(error && error.includes('并发必须')) ? 'true' : undefined}
+      aria-describedby={[auxHintID, error && error.includes('并发必须') ? auxErrorID : ''].filter(Boolean).join(' ')}
      />
     </SettingsField>
-    <div className="flex flex-wrap items-center gap-2 @md:pt-[26px]">
+    <SettingsField
+     id={runsID}
+     label="实例并发上限"
+     hintID={runsHintID}
+     hint={runtime.loading ? '加载中…' : `项目自己的上限优先；留空继承 --max-runs${startupRuns == null ? '' : `（${startupRuns || '不限'}）`}，0 表示不限`}
+    >
+     <Input
+      id={runsID}
+      type="number"
+      min={0}
+      step={1}
+      inputMode="numeric"
+      enterKeyHint="done"
+      placeholder={startupRuns == null ? '继承启动参数' : `继承启动参数（${startupRuns || '不限'}）`}
+      value={draft.max_runs}
+      onChange={e => edit('max_runs', e.target.value)}
+      disabled={busy || !runtime.data}
+      aria-label="实例并发上限"
+      aria-describedby={runsHintID}
+     />
+    </SettingsField>
+    <SettingsField
+     id={workersID}
+     label="执行者并发默认"
+     hintID={workersHintID}
+     hint={runtime.loading ? '加载中…' : `跨项目同时运行的上限；留空继承 --max-workers${startupWorkers == null ? '' : `（${startupWorkers || '不限'}）`}，0 表示不限`}
+    >
+     <Input
+      id={workersID}
+      type="number"
+      min={0}
+      step={1}
+      inputMode="numeric"
+      enterKeyHint="done"
+      placeholder={startupWorkers == null ? '继承启动参数' : `继承启动参数（${startupWorkers || '不限'}）`}
+      value={draft.max_workers}
+      onChange={e => edit('max_workers', e.target.value)}
+      disabled={busy || !runtime.data}
+      aria-label="执行者并发默认"
+      aria-describedby={workersHintID}
+     />
+    </SettingsField>
+    <div className="flex flex-wrap items-center gap-2 @lg:col-span-3">
      <Button type="button" size="sm" variant="secondary" onClick={() => void save()} disabled={busy || !runtime.data || !dirty} aria-busy={busy}>
       {busy && <Spinner size="sm" className="h-3.5 w-3.5" />}
       {busy ? '保存中…' : '保存并发'}
@@ -1036,12 +1106,13 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
      {runtime.error && <Button type="button" size="xs" variant="outline" onClick={runtime.reload}>重试读取</Button>}
     </div>
    </form>
+   {error && !error.includes('并发必须') && <Callout tone="destructive">{error}</Callout>}
    <p className="text-caption text-ink-3">
-    复核与报告共享此上限。默认一次运行一项，执行者使用各项目自己的并发设置。
+    复核与报告共享辅助并发。执行者并发是实例默认值；项目可以覆盖自己的上限。修改对下一次派发生效，不重启，不影响已在跑的 run。
    </p>
    <div aria-live="polite" className="space-y-2">
     {notice && <Callout tone="success">{notice}</Callout>}
-    {runtime.error && <Callout tone="destructive">读取复核并发失败：{runtime.error}</Callout>}
+    {runtime.error && <Callout tone="destructive">读取运行时设置失败：{runtime.error}</Callout>}
    </div>
   </Panel>
  )

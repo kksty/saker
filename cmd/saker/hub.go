@@ -365,6 +365,23 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	srv.Collab = h.cfg.Collab
 	if h.settings != nil {
 		srv.ModelSettings = func() (string, string, int) { m := h.settings.Effective(); return m.Provider, m.Model, m.ContextWindow }
+		// The runtime settings page owns these two defaults. They are read on
+		// every admission, so a save applies to the next dispatch; nil in the
+		// stored settings means "inherit the startup flag".
+		srv.InstanceMaxRuns = func() (int, bool) {
+			rt := h.settings.RuntimeSettings()
+			if rt.MaxRuns == nil {
+				return 0, false
+			}
+			return *rt.MaxRuns, true
+		}
+		srv.InstanceMaxWorkers = func() (int, bool) {
+			rt := h.settings.RuntimeSettings()
+			if rt.MaxWorkers == nil {
+				return 0, false
+			}
+			return *rt.MaxWorkers, true
+		}
 	}
 
 	// Secret redaction backstop: the gateway key, historic keys and
@@ -601,6 +618,12 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		// prompt only injects the whole note when the memory is really gone
 		// (D89).
 		r.Session = srv.CommanderRoundContext
+		// The capacity line comes from the lifecycle, the same accessor dispatch
+		// admission compares against. Reading it through the server (not a copy
+		// taken here) keeps a project-limit edit visible on the next round.
+		if srv.Lifecycle != nil {
+			r.Capacity = srv.Lifecycle.ProjectCapacity
+		}
 		// A finished engagement pauses itself. Waiting for the operator to notice
 		// an idle commander kept the header button on 「暂停项目」 after every goal
 		// was met (and let heartbeats keep waking for nothing); this flips the
@@ -1078,14 +1101,22 @@ func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 
 // runtimeSettingsView is the console's read of the instance runtime knobs.
 // MaxAuxiliaryConcurrency is read-only metadata for the console's numeric input.
+// MaxRuns / MaxWorkers are the stored overrides (null = inherit the startup
+// flag), and Startup* are those flags, so the console can render "inherit
+// (--max-runs 3)" instead of guessing the inherited number.
 type runtimeSettingsView struct {
-	AuxiliaryConcurrency    int `json:"auxiliary_concurrency"`
-	MaxAuxiliaryConcurrency int `json:"max_auxiliary_concurrency"`
+	AuxiliaryConcurrency    int  `json:"auxiliary_concurrency"`
+	MaxAuxiliaryConcurrency int  `json:"max_auxiliary_concurrency"`
+	MaxRuns                 *int `json:"max_runs"`
+	MaxWorkers              *int `json:"max_workers"`
+	StartupMaxRuns          int  `json:"startup_max_runs"`
+	StartupMaxWorkers       int  `json:"startup_max_workers"`
 }
 
 // serveRuntimeSettings edits the instance-level knobs that live outside the
-// harness profile (auxiliary concurrency). It sits on the operator surface, not
-// under /p/<id>/: the gate is process-wide.
+// harness profile: the auxiliary concurrency gate and the instance concurrency
+// defaults. It sits on the operator surface, not under /p/<id>/: both are
+// process-wide.
 func (h *hub) serveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 	if h.settings == nil || h.auxiliaryGate == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "运行时设置不可用：设置存储或并发闸门未初始化"})
@@ -1097,6 +1128,8 @@ func (h *hub) serveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		var in struct {
 			AuxiliaryConcurrency json.RawMessage `json:"auxiliary_concurrency"`
+			MaxRuns              json.RawMessage `json:"max_runs"`
+			MaxWorkers           json.RawMessage `json:"max_workers"`
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
@@ -1125,8 +1158,26 @@ func (h *hub) serveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 			next.AuxiliaryConcurrency = n
 			changed = true
 		}
+		if len(in.MaxRuns) > 0 {
+			limit, err := decodeRuntimeLimit(in.MaxRuns, "max_runs")
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			next.MaxRuns = limit
+			changed = true
+		}
+		if len(in.MaxWorkers) > 0 {
+			limit, err := decodeRuntimeLimit(in.MaxWorkers, "max_workers")
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			next.MaxWorkers = limit
+			changed = true
+		}
 		if !changed {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少要修改的字段：auxiliary_concurrency"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少要修改的字段：auxiliary_concurrency / max_runs / max_workers"})
 			return
 		}
 		if err := next.Validate(); err != nil {
@@ -1151,7 +1202,29 @@ func (h *hub) runtimeSettingsView() runtimeSettingsView {
 	return runtimeSettingsView{
 		AuxiliaryConcurrency:    rt.AuxiliaryConcurrency,
 		MaxAuxiliaryConcurrency: settings.MaxAuxiliaryConcurrency,
+		MaxRuns:                 rt.MaxRuns,
+		MaxWorkers:              rt.MaxWorkers,
+		StartupMaxRuns:          h.cfg.MaxRuns,
+		StartupMaxWorkers:       h.cfg.MaxWorkers,
 	}
+}
+
+// decodeRuntimeLimit reads one optional concurrency limit: null clears the
+// override (inherit the startup flag), a non-negative integer sets it, and
+// everything else is a 400. A negative number is refused rather than stored,
+// because the cap comparison treats <= 0 as "uncapped".
+func decodeRuntimeLimit(raw json.RawMessage, name string) (*int, error) {
+	if strings.TrimSpace(string(raw)) == "null" {
+		return nil, nil
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return nil, fmt.Errorf("%s 必须是整数或 null（null = 继承启动参数）", name)
+	}
+	if n < 0 {
+		return nil, fmt.Errorf("%s 不能为负：0 表示不限，null 表示继承启动参数", name)
+	}
+	return &n, nil
 }
 
 // serveIOAEvents returns the observer's append-only v1 record log. It is an

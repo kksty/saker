@@ -129,6 +129,12 @@ type Server struct {
 	// which sums the live runs of every project so the cap is a real instance
 	// cap, not a per-project one (docs/17 §3.5).
 	MaxWorkers int
+	// InstanceMaxRuns / InstanceMaxWorkers report the runtime-setting override
+	// of the instance defaults. ok is false when the operator left the field
+	// empty (inherit the startup flag). They are read at admission time, so a
+	// console save applies to the next dispatch without a restart.
+	InstanceMaxRuns    func() (int, bool)
+	InstanceMaxWorkers func() (int, bool)
 	// GlobalRunning reports how many intent runs are live across the instance.
 	// nil means the server is not attached to a hub (tests), so only MaxRuns
 	// applies.
@@ -604,7 +610,7 @@ func newLifecycle(s *Server, st *store.Store) *lifecycle.Service {
 		InstanceDispatch:   func() *sync.Mutex { return s.InstanceDispatch },
 		ProjectLimit:       s.maxRunsLimit,
 		RunningIntentCount: s.runningIntentCount,
-		MaxWorkers:         func() int { return s.MaxWorkers },
+		MaxWorkers:         s.maxWorkersLimit,
 		GlobalRunning: func() int {
 			if s.GlobalRunning == nil {
 				return 0
@@ -932,6 +938,15 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": message, "code": code})
 		return
 	}
+	// A selected skill is a run contract the dispatch resolves before the
+	// executor starts. An unresolvable name used to be recorded and then fail
+	// every dispatch in milliseconds, so check it here with the same resolver
+	// and directory the dispatch uses: a rejected selection never enters the
+	// ledger.
+	if code, message := s.checkIntentSkills(req.Skills); code != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": message, "code": code})
+		return
+	}
 	// A no-premise direction is a genuine first touch: it runs, and the graph
 	// anchors it to the project node.
 	//
@@ -965,6 +980,29 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordAction("intent", in.ID, in.Title)
 	writeJSON(w, 201, in)
+}
+
+// checkIntentSkills resolves every non-empty entry of a selection with the
+// dispatch's own resolver and directory. code is empty when the selection can
+// be dispatched; otherwise the message names the rejected entry and the skills
+// that do resolve, so a participant can correct the request instead of
+// re-registering a direction that would fail on every run.
+func (s *Server) checkIntentSkills(list []string) (code, message string) {
+	for _, name := range list {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, err := skills.Resolve([]string{name}, s.SkillsDir); err != nil {
+			available := skills.Installed(s.SkillsDir)
+			listText := strings.Join(available, ", ")
+			if listText == "" {
+				listText = "（无）"
+			}
+			return "skill_unknown", fmt.Sprintf("技能 %s 不可用：%s；当前可用技能：%s", name, err, listText)
+		}
+	}
+	return "", ""
 }
 
 // maxChatText bounds one operator chat turn. The message service allows 16 KiB;
@@ -1616,16 +1654,32 @@ func (s *Server) projectDocuments() (scope, constraints string) {
 	return strings.TrimSpace(scope), strings.TrimSpace(constraints)
 }
 
-// maxRunsLimit is the cap this project actually enforces: its own setting when
-// the manifest carries one, otherwise the instance default from --max-runs. The
-// console edits it per project, so it is read at dispatch time, not cached.
+// maxRunsLimit is the cap this project actually enforces. The project's own
+// override wins; otherwise the runtime setting, and the startup flag last. The
+// console edits the first two, so this is read at dispatch time, not cached.
 func (s *Server) maxRunsLimit() int {
 	if s.Project != nil {
 		if v, ok := s.Project.MaxRunsOverride(); ok {
 			return v
 		}
 	}
+	if s.InstanceMaxRuns != nil {
+		if v, ok := s.InstanceMaxRuns(); ok {
+			return v
+		}
+	}
 	return s.MaxRuns
+}
+
+// maxWorkersLimit applies the same precedence to the instance-wide cap:
+// runtime setting first, startup flag last (projects have no workers override).
+func (s *Server) maxWorkersLimit() int {
+	if s.InstanceMaxWorkers != nil {
+		if v, ok := s.InstanceMaxWorkers(); ok {
+			return v
+		}
+	}
+	return s.MaxWorkers
 }
 
 // runningIntentCount is the concurrency the cap applies to: verifier/report
@@ -4355,6 +4409,12 @@ type sessionDeciderStatus struct {
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 	db := s.Store.Snapshot()
 	v := board.BuildFromDB(db, 20)
+	// One reading for the board and admission: the lifecycle owns both the
+	// count and the cap, so a console that shows "0 free" and a /run that
+	// answers 409 cannot disagree.
+	if s.Lifecycle != nil {
+		v.Capacity = board.CapacityOf(s.Lifecycle.ProjectCapacity())
+	}
 	var operatorFrontier []operatorFrontierItem
 	if !harnessSession(r) {
 		operatorFrontier = s.operatorFrontier(db, v.Frontier)

@@ -390,9 +390,10 @@ export const api = {
   // The instance-level gate shared by verifier and report runs. It is not a
   // project setting: one value bounds every project's auxiliary calls.
   runtimeSettings: () => get<RuntimeSettings>('/api/runtime-settings'),
-  // Both fields are optional and independent: an omitted one keeps its stored
-  // value (a PUT body is never a full replacement).
-  saveRuntimeSettings: (body: { auxiliary_concurrency?: number }) =>
+  // Every field is optional and independent: an omitted one keeps its stored
+  // value (a PUT body is never a full replacement). A null limit clears the
+  // override and inherits the startup flag.
+  saveRuntimeSettings: (body: { auxiliary_concurrency?: number; max_runs?: number | null; max_workers?: number | null }) =>
     put<RuntimeSettings>('/api/runtime-settings', body),
   // One explicit connectivity check against the saved unified gateway. The key
   // stays on the server; probed/ms/models/source are server metadata: source

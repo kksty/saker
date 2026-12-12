@@ -2365,11 +2365,17 @@ export interface EgressProbe {
   target: string
 }
 
-/** Instance-level knob that lives beside the model profile: the auxiliary gate
- *  review and report runs share. */
+/** Instance-level knobs that live beside the model profile: the auxiliary gate
+ *  review and report runs share, and the concurrency defaults dispatch reads. */
 export interface RuntimeSettings {
   auxiliary_concurrency: number
   max_auxiliary_concurrency: number
+  /** null = inherit the startup flag; 0 = uncapped. */
+  max_runs: number | null
+  /** null = inherit the startup flag; 0 = uncapped. */
+  max_workers: number | null
+  startup_max_runs: number
+  startup_max_workers: number
 }
 
 export interface AssetHost {

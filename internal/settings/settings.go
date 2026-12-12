@@ -46,12 +46,25 @@ type Model struct {
 // is the harness's own model configuration and must not gain these fields.
 type Runtime struct {
 	AuxiliaryConcurrency int `json:"auxiliary_concurrency,omitempty"`
+	// MaxRuns / MaxWorkers override the instance concurrency defaults that
+	// otherwise come from the startup flags (--max-runs / --max-workers). Nil
+	// means "inherit the flag"; 0 is a deliberate "uncapped", not "unset".
+	MaxRuns    *int `json:"max_runs,omitempty"`
+	MaxWorkers *int `json:"max_workers,omitempty"`
 }
 
-// Validate rejects values the gate cannot honour.
+// Validate rejects values the runtime cannot honour. A negative limit would
+// read as "no cap" downstream (limits are compared with <= 0), which is the
+// opposite of what an operator typing a negative number asked for.
 func (r Runtime) Validate() error {
 	if r.AuxiliaryConcurrency < 1 || r.AuxiliaryConcurrency > MaxAuxiliaryConcurrency {
 		return fmt.Errorf("auxiliary_concurrency 必须在 1..%d 之间", MaxAuxiliaryConcurrency)
+	}
+	if r.MaxRuns != nil && *r.MaxRuns < 0 {
+		return fmt.Errorf("max_runs 不能为负：0 表示不限，留空表示继承启动参数")
+	}
+	if r.MaxWorkers != nil && *r.MaxWorkers < 0 {
+		return fmt.Errorf("max_workers 不能为负：0 表示不限，留空表示继承启动参数")
 	}
 	return nil
 }
@@ -124,10 +137,13 @@ func (s *Store) Get() File {
 }
 
 // RuntimeSettings is the effective instance runtime configuration. An absent or
-// non-positive value reads as the default of 1 (one auxiliary model call at a
-// time, the historic behaviour), and a value above the maximum is clamped to
-// MaxAuxiliaryConcurrency instead of being rejected, so a hand-edited file
-// cannot take the console down.
+// non-positive auxiliary value reads as the default of 1 (one auxiliary model
+// call at a time, the historic behaviour), and a value above the maximum is
+// clamped to MaxAuxiliaryConcurrency instead of being rejected, so a hand-edited
+// file cannot take the console down. A negative max_runs/max_workers is treated
+// as "inherit the startup flag" for the same reason: the cap comparison reads
+// <= 0 as uncapped, so carrying the negative number forward would silently turn
+// a bad edit into "no limit".
 func (s *Store) RuntimeSettings() Runtime {
 	s.mu.RLock()
 	rt := s.f.Runtime
@@ -137,6 +153,12 @@ func (s *Store) RuntimeSettings() Runtime {
 	}
 	if rt.AuxiliaryConcurrency > MaxAuxiliaryConcurrency {
 		rt.AuxiliaryConcurrency = MaxAuxiliaryConcurrency
+	}
+	if rt.MaxRuns != nil && *rt.MaxRuns < 0 {
+		rt.MaxRuns = nil
+	}
+	if rt.MaxWorkers != nil && *rt.MaxWorkers < 0 {
+		rt.MaxWorkers = nil
 	}
 	return rt
 }
@@ -257,8 +279,8 @@ func (s *Store) Save(f File) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	// A caller that only edits the model (the usual console save) passes no
-	// Runtime: keep the stored one instead of wiping the operator's setting.
-	if f.Runtime.AuxiliaryConcurrency == 0 {
+	// Runtime: keep the stored one instead of wiping the operator's settings.
+	if f.Runtime.AuxiliaryConcurrency == 0 && f.Runtime.MaxRuns == nil && f.Runtime.MaxWorkers == nil {
 		s.mu.RLock()
 		f.Runtime = s.f.Runtime
 		s.mu.RUnlock()

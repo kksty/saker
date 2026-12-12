@@ -249,6 +249,30 @@ func Resolve(list []string, base string) ([]string, error) {
 	return out, nil
 }
 
+// Installed lists the skill names a dispatch can resolve from base: a
+// directory holding a non-empty SKILL.md, sorted. It performs the same lookup
+// Resolve does for a bare name, so a name in this list is selectable and every
+// other name would fail dispatch after the intent was already recorded.
+func Installed(base string) []string {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		st, err := os.Stat(filepath.Join(base, e.Name(), "SKILL.md"))
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			continue
+		}
+		out = append(out, e.Name())
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Names lists the embedded skill names, for help text and diagnostics.
 func Names() []string {
 	var out []string
