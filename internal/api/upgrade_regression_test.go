@@ -71,7 +71,6 @@ func TestGoalChangesRequireLiveCommanderAndOperatorSource(t *testing.T) {
 	}
 }
 
-
 func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 	s, p := newBindingServer(t)
 	posts := installPostRecorder(s)
@@ -112,8 +111,6 @@ func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 		t.Fatal("broadcast wrote a ledger message row")
 	}
 }
-
-
 
 func TestNodeJoinCredentialIsExplicitOperatorOnly(t *testing.T) {
 	s, _ := newBindingServer(t)

@@ -125,7 +125,6 @@ func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Docu
 	return next, nil
 }
 
-// CurrentGoal returns the earliest open goal and its revision from one ledger read.
 // CurrentGoalFrom answers the same question against one snapshot, for readers
 // that already hold a store.DB (the task book assembles its sections from the
 // snapshot frozen for the run). The rule is the earliest open goal — the row the
@@ -151,6 +150,7 @@ func currentGoalIn(goals []model.Goal) *model.Goal {
 	return current
 }
 
+// CurrentGoal returns the earliest open goal and its revision from one ledger read.
 func (s *Store) CurrentGoal() (model.Goal, uint64, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
