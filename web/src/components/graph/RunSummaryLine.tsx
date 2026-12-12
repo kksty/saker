@@ -10,14 +10,27 @@ import type { Run } from '@/lib/types'
  */
 export function RunSummaryLine({ run, onOpenRun }: { run: Run; onOpenRun?: (runID: string) => void }) {
   return (
+    // One attempt, one line: label, run id, state, duration, start. Each
+    // quantity is its own item in a fixed slot, so a narrow panel wraps between
+    // quantities and never cuts one in half. The id is the only elastic part;
+    // it truncates and carries the full value on hover. The action stays right.
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
       <span className="shrink-0">最近运行</span>
-      <span className="font-mono saker-nums">{run.id}</span>
-      <span className="text-ink-2">{runStatusLabel(run)}</span>
-      <span className="font-mono saker-nums">{fmtDuration(run.started_at, run.ended_at)}</span>
-      <span className="font-mono saker-nums">{fmtTime(run.started_at)}</span>
+      <span className="min-w-0 max-w-[9rem] truncate font-mono saker-nums" title={run.id}>
+        {run.id}
+      </span>
+      <span className="shrink-0 whitespace-nowrap text-ink-2">{runStatusLabel(run)}</span>
+      <span className="shrink-0 whitespace-nowrap font-mono saker-nums" title="时长">
+        {fmtDuration(run.started_at, run.ended_at)}
+      </span>
+      <span
+        className="shrink-0 whitespace-nowrap font-mono saker-nums"
+        title={`开始于 ${fmtTime(run.started_at)}`}
+      >
+        {fmtTime(run.started_at)}
+      </span>
       {onOpenRun && (
-        <Button size="xs" variant="ghost" className="ml-auto" onClick={() => onOpenRun(run.id)}>
+        <Button size="xs" variant="ghost" className="ml-auto shrink-0" onClick={() => onOpenRun(run.id)}>
           运行详情 →
         </Button>
       )}

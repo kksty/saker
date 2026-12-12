@@ -337,6 +337,7 @@ export function GraphInspector({
                   mono={false}
                 />
                 {intent.run_id && <Meta label="run" value={intent.run_id} />}
+                <Meta label="创建" value={fmtTime(intent.created_at)} />
                 {intent.updated_at && <Meta label="更新" value={fmtTime(intent.updated_at)} />}
                 {intent.steer_count ? <Meta label="续话" value={`${intent.steer_count}`} /> : null}
                 {intent.say_count ? <Meta label="插话" value={`${intent.say_count}`} /> : null}
