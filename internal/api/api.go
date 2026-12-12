@@ -1690,6 +1690,15 @@ func (s *Server) parkIntent(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalJSON(w, r.Body, &req) {
 		return
 	}
+	// A park writes the stop fields, and the restart fences read them as the
+	// operator's decision. A session parking an operator-stopped direction would
+	// rewrite that mark (to its own id or to a later session's), and retry/run/
+	// reopen would then pass "操作员停下的除外". Same refusal as settle, and the
+	// operator token is exempt.
+	if msg, blocked := s.operatorStopRefusal(r, id); blocked {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
+		return
+	}
 	// Same actor derivation as the stop surfaces: an operator token is the
 	// operator, a harness session on the project mux can only be the commander.
 	actor := model.StopActorOperator
