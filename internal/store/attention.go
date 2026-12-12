@@ -262,7 +262,8 @@ func GoalOpenForAttention(goals []model.Goal) (model.Goal, bool) {
 
 // documentLabel names the project document behind a history row. An unknown
 // kind keeps its raw name: a mapping bug must stay visible, not be mislabeled.
-func documentLabel(kind string) string {	switch kind {
+func documentLabel(kind string) string {
+	switch kind {
 	case DocumentScope:
 		return "起点"
 	case DocumentConstraints:

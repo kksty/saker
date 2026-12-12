@@ -200,7 +200,6 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
-
 // sentStatus is the HTTP answer for one send: a fresh write is 202, a replayed
 // idempotency key is 200 with created=false.
 func sentStatus(created bool) int {
