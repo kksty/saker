@@ -47,6 +47,7 @@ import { api } from '@/lib/api'
 import { OperatorInboxCard } from '@/components/OperatorInboxCard'
 import { usageBreakdownView } from '@/lib/usage-breakdown'
 import { PHASE_LABEL, deadlineLabel, isPhaseActive, phaseDetail, phaseOf } from '@/lib/decider'
+import { recentFacts } from '@/lib/recent-facts'
 import {
   fmtInt,
   fmtPercent,
@@ -367,7 +368,7 @@ export function Overview({
                   <ChatComposer paused={paused} runningExecutors={board.runs.running} onSent={refreshAll} />
                 </Panel>
                 <FactsDisclosure
-                  items={[...(board.recent_findings ?? []), ...(board.recent_notes ?? [])]}
+                  items={recentFacts(board)}
                   onOpen={() => onNavigate?.('graph')}
                   onOpenNode={onOpenNode}
                 />

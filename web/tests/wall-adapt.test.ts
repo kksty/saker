@@ -20,6 +20,7 @@ import {
   hubGoals,
   projectNote,
   pushFeed,
+  recentFacts,
   reconcileGoalSlots,
   rotateGoalSlots,
   seedFeed,
@@ -44,6 +45,26 @@ import {
   type EventLine,
 } from '../wall/data/typer.ts'
 import { wallProjectID } from '../wall/data/client.ts'
+
+// The board splits findings and notes; the console and the wall draw them as one
+// list. Concatenating the two lists (findings first) put a note recorded after
+// the last finding behind hours-old findings, because each list is ranked
+// separately.
+test('a note newer than a finding is listed first', () => {
+  const olderFinding = item('f_old', '几小时前的发现', { kind: 'vuln', created_at: at(0) })
+  const newerNote = item('f_new', '刚记下的笔记', { kind: 'note', created_at: at(20) })
+  const merged = recentFacts(board({ recent_findings: [olderFinding], recent_notes: [newerNote] }))
+  assert.deepEqual(merged.map((f) => f.id), ['f_new', 'f_old'])
+})
+
+// The merge is a time order, not a kind order: a finding written after a note
+// still comes first.
+test('the merged list is ordered by created_at, not by kind', () => {
+  const note = item('f_note', '早先的笔记', { kind: 'note', created_at: at(5) })
+  const finding = item('f_finding', '后来的发现', { kind: 'vuln', created_at: at(25) })
+  const merged = recentFacts(board({ recent_findings: [finding], recent_notes: [note] }))
+  assert.deepEqual(merged.map((f) => f.id), ['f_finding', 'f_note'])
+})
 
 const at = (minute: number, second = 0) =>
   `2026-12-10T09:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}+08:00`

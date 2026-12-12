@@ -17,11 +17,11 @@ import { intentStopLabel, oneLine, statusLabel } from '../../src/lib/format.ts'
 import { PHASE_LABEL, isPhaseActive, phaseDetail, phaseOf } from '../../src/lib/decider.ts'
 import { projectStatusSummary } from '../../src/lib/project-status.ts'
 import { sortWorkers } from '../../src/lib/worker-order.ts'
+import { recentFacts } from '../../src/lib/recent-facts.ts'
 
-/** Findings and notes are separate board lists; the wall reads both as facts. */
-function recentFacts(board: BoardResponse) {
-  return [...board.recent_findings, ...(board.recent_notes ?? [])]
-}
+// Findings and notes are separate board lists; the wall reads both as one
+// chronological list. Re-exported so the suite can pin the merge the wall uses.
+export { recentFacts }
 
 
 function ratioOf(tokens: number | undefined, window: number | undefined): number {
