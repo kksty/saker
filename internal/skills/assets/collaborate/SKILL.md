@@ -189,6 +189,8 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$API/intents" -d
   "title": "验证 /api/admin 的未授权读取",
   "description": "这一步做什么、边界在哪、来源是什么",
   "doc": "适用约束（可选）",
+  "side_effects": "这一步会改动的外部状态（可选，一两行）",
+  "invariants": "这一步成立所依赖、需要保持不变的前提（可选，一两行）",
   "eval": "可观察的验收标准（可选）",
   "from_fact_ids": ["f_x"],
   "context_fact_ids": [],
@@ -206,6 +208,7 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$API/intents" -d
 curl -s -H "$AUTH" -X POST "$API/intents/in_x/run"
 ```
 
+- `side_effects`（会改什么）和 `invariants`（依赖什么不变）各一两行，上限 160 个字符：会动到同伴也可能动的东西时写清，同伴的任务书靠这两项避让你的写入；不写只表示未声明，不等于不改。
 - `title` 与 `description` 至少一个；`eval` 是验收标准，派发后有评估器按它判完成度，不写就由执行者按指派自判收手，此时在 `description` 写清怎样算完成。
 - `from_fact_ids` 是这条意图建立在其上的事实，挂载表示依据；`context_fact_ids` / `pinned_fact_ids` 只是阅读参考，也必须已记录。事实 id 从 `GET $BATTLE/facts` 或本轮任务书取。
 - 返回 `201` 和意图行，`status=pending`、`created_by_participant_id` 是你的参与者身份。它随后出现在 `$BATTLE/intents` 与 board 的 frontier 里。

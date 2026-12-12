@@ -18,6 +18,8 @@ type editIntentRequest struct {
 	Version     *uint64 `json:"version"`
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
+	SideEffects *string `json:"side_effects"`
+	Invariants  *string `json:"invariants"`
 	Eval        *string `json:"eval"`
 	EvalRounds  *string `json:"eval_rounds"`
 }
@@ -34,11 +36,12 @@ func (s *Server) editIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Version == nil {
-		writeErr(w, http.StatusBadRequest, "缺少 version：请先 GET 意图，带上读到的 edit_version")
+		writeErr(w, http.StatusBadRequest, "缺少 version：请先 GET 意图，带上读到的 edit_version（可改 title / description / side_effects / invariants / eval / eval_rounds）")
 		return
 	}
-	if req.Title == nil && req.Description == nil && req.Eval == nil && req.EvalRounds == nil {
-		writeErr(w, http.StatusBadRequest, "没有可修改的字段（title / description / eval / eval_rounds）")
+	if req.Title == nil && req.Description == nil && req.SideEffects == nil && req.Invariants == nil &&
+		req.Eval == nil && req.EvalRounds == nil {
+		writeErr(w, http.StatusBadRequest, "没有可修改的字段（title / description / side_effects / invariants / eval / eval_rounds）")
 		return
 	}
 	if req.Title != nil {
@@ -52,6 +55,22 @@ func (s *Server) editIntent(w http.ResponseWriter, r *http.Request) {
 	if req.Description != nil {
 		description := strings.TrimSpace(*req.Description)
 		req.Description = &description
+	}
+	if req.SideEffects != nil {
+		declared, ok := checkDeclaration(*req.SideEffects)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("side_effects 超过 %d 个字符：只写这一步会改动的外部状态，一两行说完", maxDeclarationRunes))
+			return
+		}
+		req.SideEffects = &declared
+	}
+	if req.Invariants != nil {
+		declared, ok := checkDeclaration(*req.Invariants)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("invariants 超过 %d 个字符：只写这一步依赖不变的前提，一两行说完", maxDeclarationRunes))
+			return
+		}
+		req.Invariants = &declared
 	}
 	if req.Eval != nil {
 		eval := strings.TrimSpace(*req.Eval)
@@ -72,6 +91,8 @@ func (s *Server) editIntent(w http.ResponseWriter, r *http.Request) {
 	in, err := s.Store.EditIntentPlan(r.PathValue("id"), *req.Version, senderOf(r), store.IntentPlanEdit{
 		Title:       req.Title,
 		Description: req.Description,
+		SideEffects: req.SideEffects,
+		Invariants:  req.Invariants,
 		Eval:        req.Eval,
 		EvalRounds:  req.EvalRounds,
 	})

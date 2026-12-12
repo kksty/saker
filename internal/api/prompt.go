@@ -1172,13 +1172,15 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		b.WriteString("（无）\n")
 	}
 
-	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复）：\n")
+	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复；「会改」「依赖不变」是对方登记时写的，未声明不等于不改）：\n")
 	r := 0
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusRunning {
 			continue
 		}
-		fmt.Fprintf(b, "- %s\n", other.Title)
+		fmt.Fprintf(b, "- %s %s\n", other.ID, other.Title)
+		fmt.Fprintf(b, "  会改：%s\n", declarationText(other.SideEffects))
+		fmt.Fprintf(b, "  依赖不变：%s\n", declarationText(other.Invariants))
 		r++
 		if r >= maxBriefItems || over() {
 			b.WriteString("- …（其余在跑意图见 `GET /api/intents`；未列出不表示不存在）\n")
@@ -1188,6 +1190,15 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 	if r == 0 {
 		b.WriteString("（无）\n")
 	}
+}
+
+// declarationText renders one of a peer's two plan declarations. Empty means
+// the registrant did not say, never "nothing changes".
+func declarationText(value string) string {
+	if text := strings.TrimSpace(value); text != "" {
+		return text
+	}
+	return "未声明"
 }
 
 // The slim brief keeps the premise pointer and omits the optional index guidance.

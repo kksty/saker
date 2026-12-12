@@ -254,6 +254,14 @@ type Intent struct {
 	// Skills are extra harness skills for this intent: a name under
 	// <data>/skills/ or an absolute SKILL.md path (docs/06, D23).
 	Skills []string `json:"skills,omitempty"`
+	// SideEffects is what this step will change in the external world, written
+	// by whoever registered it. It is plan text (frozen once a run exists) and a
+	// peer's avoidance input, not a permission: empty means the registrant did
+	// not say, never "nothing changes".
+	SideEffects string `json:"side_effects,omitempty"`
+	// Invariants is what this step needs to stay unchanged, written by whoever
+	// registered it. Same plan text as SideEffects; empty means not declared.
+	Invariants string `json:"invariants,omitempty"`
 	// Eval is the optional acceptance criterion for the harness's own goal
 	// evaluator (-e). Empty means "stop when the agent stops calling tools";
 	// a criterion lets a long run keep going until it is actually met.

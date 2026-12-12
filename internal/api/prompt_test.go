@@ -1193,7 +1193,7 @@ func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
 		"## 子任务\n",
 		"`sync`/`async`/`fork` 三种形态都鼓励用",
 		"各自的上下文与返回方式见工具描述",
-		"在跑的其他意图（相关联的先分工，避免重复）：",
+		"在跑的其他意图（相关联的先分工，避免重复；「会改」「依赖不变」是对方登记时写的，未声明不等于不改）：",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("brief missing %q:\n%s", want, p)
