@@ -6,8 +6,22 @@
 // "what happens next" and the fact that a pause reason is relayed, not guessed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { projectStatusSummary } from '../src/lib/project-status.ts'
+import { pendingCount, projectStatusSummary } from '../src/lib/project-status.ts'
 import type { BoardResponse } from '../src/lib/types.ts'
+
+test('missing counts cannot describe an empty queue', () => {
+  // A partial response used to propagate NaN and display the zero-queue hint.
+  const partial = board()
+  Reflect.deleteProperty(partial.intents, 'pending')
+  partial.runs.running = 0
+  const summary = projectStatusSummary(partial)
+  assert.equal(summary?.directionsPending, undefined)
+  assert.match(summary!.nextStep, /未上报/)
+  assert.equal(pendingCount(0), 0)
+  assert.equal(pendingCount(3, 1), 2)
+  assert.equal(pendingCount(1, 2), 0)
+  assert.equal(pendingCount(3, NaN), undefined)
+})
 
 function board(over: Partial<BoardResponse> = {}): BoardResponse {
   return {
@@ -81,7 +95,14 @@ test('stopped directions are not counted as waiting to be dispatched', () => {
   assert.equal(s.directionsPending, 1)
 })
 
-test('parked directions are subtracted from the working pending count', () => {
+// The backend's `pending_directions` already excludes parked directions (a
+// parked direction is not an open to-do until it is explicitly reopened), so the
+// console must read that number as-is. The old code subtracted
+// `parked_directions` again; this fixture (pending_directions=1,
+// parked_directions=2) then reported 0 and hid the one direction waiting to be
+// dispatched, while a project with pending_directions=3 would have been
+// under-reported as 1.
+test('the contract already excludes parked directions from the working pending count', () => {
   const s = projectStatusSummary(
     board({
       project_actions: {
@@ -92,8 +113,8 @@ test('parked directions are subtracted from the working pending count', () => {
           goals_met: 0,
           goals_open: 1,
           goals_active: 1,
-          pending_directions: 3,
-          stopped_directions: 1,
+          pending_directions: 1,
+          stopped_directions: 0,
           parked_directions: 2,
           running_directions: 0,
         },
@@ -106,8 +127,45 @@ test('parked directions are subtracted from the working pending count', () => {
       ],
     }),
   )!
-  assert.equal(s.directionsPending, 1, 'parked_directions must not inflate working pending count')
+  assert.equal(s.directionsPending, 1, 'starting to subtract parked_directions again would report 0')
   assert.equal(s.directionsBlocked, 0)
+})
+
+test('a parked-only project is not described as having queued directions', () => {
+  // pending_directions=0 with parked_directions=2 is the completion stand-by of
+  // a project whose only direction is parked: no note, no queued work, and the
+  // next-step line must not claim there is a 待办意图 waiting.
+  const s = projectStatusSummary(
+    board({
+      project_actions: {
+        state: { paused: true, kind: 'completion_standby' },
+        facts: {
+          has_ledger: true,
+          goals_total: 1,
+          goals_met: 1,
+          goals_open: 0,
+          goals_active: 1,
+          pending_directions: 0,
+          parked_directions: 2,
+          running_directions: 0,
+        },
+        actions: [
+          {
+            id: 'resume',
+            enabled: false,
+            reason_code: 'nothing_to_continue',
+            reason: '项目已收口：没有未达成的目标、待办意图或待读消息；继续只会空跑一轮',
+          },
+        ],
+        notes: [],
+      },
+    }),
+  )!
+  assert.equal(s.directionsPending, 0)
+  // The resume refusal may say「没有…待办意图」; what it must not do is report a
+  // positive number of queued directions.
+  assert.doesNotMatch(s.nextStep, /[1-9]\d*\s*个待办意图/)
+  assert.doesNotMatch(s.nextStep, /[1-9]\d*\s*个意图待派发/)
 })
 
 // board.go sets ready=false for stopped pending directions, which wait for an
@@ -126,6 +184,60 @@ test('a stopped pending intent without a blocked premise is not reported as bloc
   )!
   assert.equal(s.directionsBlocked, 1)
   assert.match(s.nextStep, /1 个意图的前提需要核对/)
+})
+
+// pending_directions is the resume-side count: it includes running and waiting
+// directions. The next-step line says "待派发", so both must be subtracted or a
+// project with three running directions and nothing queued reads as three
+// directions waiting for dispatch.
+test('running and waiting directions are not reported as queued for dispatch', () => {
+  const running = projectStatusSummary(
+    board({
+      intents: { total: 4, running: 3, waiting: 0, done: 1, pending: 0, stopped: 0, parked: 0 },
+      project_actions: {
+        state: { paused: false, kind: 'running' },
+        facts: {
+          has_ledger: true,
+          goals_total: 1,
+          goals_met: 0,
+          goals_open: 1,
+          goals_active: 1,
+          pending_directions: 3,
+          running_directions: 3,
+          parked_directions: 0,
+        },
+        actions: [],
+        notes: [],
+      },
+      runs: { total: 4, running: 3, done: 1, failed: 0, canceled: 0 },
+    }),
+  )!
+  assert.equal(running.directionsPending, 0)
+  assert.match(running.nextStep, /3 个 run 在跑/)
+
+  const waiting = projectStatusSummary(
+    board({
+      intents: { total: 3, running: 1, waiting: 2, done: 0, pending: 0, stopped: 0, parked: 0 },
+      project_actions: {
+        state: { paused: false, kind: 'running' },
+        facts: {
+          has_ledger: true,
+          goals_total: 1,
+          goals_met: 0,
+          goals_open: 1,
+          goals_active: 1,
+          pending_directions: 3,
+          running_directions: 1,
+          parked_directions: 0,
+        },
+        actions: [],
+        notes: [],
+      },
+    }),
+  )!
+  assert.equal(waiting.directionsPending, 0)
+  assert.equal(waiting.waiting, 2)
+  assert.match(waiting.nextStep, /2 个意图在等/)
 })
 
 test('a quiet engagement says so instead of claiming progress', () => {

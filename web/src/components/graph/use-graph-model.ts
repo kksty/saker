@@ -13,6 +13,7 @@ import {
   type GraphFiltersState,
   type GraphModelMemo,
   type GraphModelSource,
+  type GraphViewMode,
 } from '@/lib/graph-model-cache'
 
 // Re-exported for the page shell: one import path, unchanged from before the
@@ -21,20 +22,23 @@ export { defaultGraphFilters } from '@/lib/graph-model-cache'
 export type { GraphFiltersState, GraphModelSource } from '@/lib/graph-model-cache'
 
 /**
- * Build the render model. The cheap filters (kind / time / done) are applied
- * before buildGraph so a hidden branch costs no layout, hit-test or paint work
- * at all. The selection is not an input: it only changes the highlight, never
- * which nodes exist — that is what keeps a click from re-laying the map.
+ * Build the render model for the active view.
+ *
+ * `view='fact'` keeps the historical graph: facts are nodes, intents are steps.
+ * `view='intent'` draws directions only and folds their produced facts into the
+ * node (graph/aggregate.ts) — the readable map on a large engagement. Both are
+ * pure functions of the same snapshot, so switching views never re-reads the
+ * ledger; the cheap filters are still applied before either is built.
  */
-export function useGraphModel(source: GraphModelSource, filters: GraphFiltersState): GraphModel {
+export function useGraphModel(source: GraphModelSource, filters: GraphFiltersState, view: GraphViewMode = 'fact'): GraphModel {
   const memoRef = useRef<GraphModelMemo | null>(null)
   const { data, project, runs, defaultModel } = source
   return useMemo(() => {
-    const next = resolveGraphModelMemo(memoRef.current, source, filters, Date.now())
+    const next = resolveGraphModelMemo(memoRef.current, source, filters, Date.now(), view)
     memoRef.current = next
     return next.model
     // Each field describes a resource the model is a pure function of. The hook
     // intentionally mirrors the original signature-memo dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, project, runs, defaultModel, filters])
+  }, [data, project, runs, defaultModel, filters, view])
 }

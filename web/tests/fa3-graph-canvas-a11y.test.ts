@@ -62,6 +62,8 @@ function installHostStubs() {
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
+      clearTimeout,
+      setTimeout,
       devicePixelRatio: 2,
       innerWidth: 1440,
       innerHeight: 900,
@@ -171,4 +173,45 @@ test('a polite live region reports the keyboard ring position', async () => {
 test('the selected node is reflected in the canvas name', async () => {
   await mountCanvas({ selected: 's:in_1' })
   assert.match(canvasProps()['aria-label'], /当前选中：验证边界/)
+})
+
+test('dragging from a dense bundle pans without opening a relation', async () => {
+  // Selection used to happen on pointerdown, opening a dock under any pan
+  // that began on a line. A click with a slight drift still opens that line.
+  const a = { ...model.nodes[0], type: 'project', id: 'p', w: 40 }
+  const b = { ...model.nodes[0], id: 'b', w: 50 }
+  const edge = { id: 'e', kind: 'premise', source: 'p', target: 'b', intent: { id: 'b' } }
+  const selected: unknown[] = []
+  await mountCanvas({
+    model: { nodes: [a, b], edges: [edge], byId: new Map([[a.id, a], [b.id, b]]), edgesById: new Map([['e', edge]]) },
+    onSelect: (id: string) => selected.push(id),
+  })
+  const props = canvasProps()
+  const ev = (dx: number) => ({
+    pointerId: 1, pointerType: 'mouse', clientX: (a.x + b.x) / 2 + dx, clientY: a.y,
+    currentTarget: { setPointerCapture() {}, focus() {} },
+  })
+  props.onPointerDown(ev(0))
+  props.onPointerMove(ev(30))
+  props.onPointerUp(ev(30))
+  assert.deepEqual(selected, [])
+  props.onPointerDown(ev(30))
+  props.onPointerMove(ev(31))
+  props.onPointerUp(ev(31))
+  assert.deepEqual(selected, ['e'])
+})
+
+test('small pointer jitter clicks a tree node without moving it', async () => {
+  // Touchpads often send pointermove between press and release.
+  const selected: unknown[] = []
+  await mountCanvas({ onSelect: (id: string) => selected.push(id) })
+  const props = canvasProps()
+  const node = model.nodes[0]
+  const x = node.x
+  const ev = { pointerId: 2, pointerType: 'mouse', clientX: x, clientY: node.y, currentTarget: { focus() {} } }
+  props.onPointerDown(ev)
+  props.onPointerMove({ ...ev, clientX: x + 1 })
+  props.onPointerUp(ev)
+  assert.equal(node.x, x)
+  assert.deepEqual(selected, [node.id])
 })

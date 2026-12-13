@@ -30,6 +30,11 @@ export interface ReportSource {
   id: string
   claim_version: number
   title: string
+  /** Why the frozen snapshot recorded no valid review for this assertion:
+   *  "not recorded", "the last attempt delivered no verdict", or "only older
+   *  assertions were reviewed". Absent on older snapshots and when a review is
+   *  present. */
+  review_gap?: string
 }
 
 export function indexReportSources(snapshot: unknown): Map<string, ReportSource> {
@@ -47,6 +52,16 @@ export function indexReportSources(snapshot: unknown): Map<string, ReportSource>
 export function reportSourceTitle(sources: ReadonlyMap<string, ReportSource> | undefined, citation: ReportFindingCitation): string | undefined {
   const source = sources?.get(citation.fact)
   return source && source.claim_version === citation.fact_claim_version ? source.title.trim() || undefined : undefined
+}
+
+/** The frozen snapshot's explanation of a missing review record. Only shown for
+ *  the cited assertion version: a gap from another version would explain the
+ *  wrong claim. */
+export function reportSourceReviewGap(sources: ReadonlyMap<string, ReportSource> | undefined, citation: ReportFindingCitation): string | undefined {
+  const source = sources?.get(citation.fact)
+  if (!source || source.claim_version !== citation.fact_claim_version) return undefined
+  const gap = source.review_gap?.trim()
+  return gap || undefined
 }
 
 /** The current report copier uses evidence/<ledger ID>-<basename>. Preserve

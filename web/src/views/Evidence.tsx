@@ -1,3 +1,4 @@
+import { Pagination } from '@/components/Pagination'
 import { useState } from 'react'
 import { Download, Eye, RefreshCw } from 'lucide-react'
 import { Button, Callout, EmptyState, Input, SkeletonList } from '@cyber/ui'
@@ -262,21 +263,27 @@ export function EvidenceView() {
           )
         })()}
 
+        {/* The evidence list is one of the data-dense panes; a polite live
+            region states what the current page holds so a screen reader does
+            not have to count rows (fa2-modernization-contract). */}
+        <div role="status" aria-live="polite" className="sr-only">
+          {busy
+            ? '正在读取证据文件'
+            : page
+              ? `共 ${page.total} 个证据文件，第 ${cursors.length} 页`
+              : '证据文件记录当前不可用'}
+        </div>
+
         {(cursors.length > 1 || page?.next_cursor) && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-hairline px-3 py-2.5 text-[11px] text-ink-3">
-            <Button size="xs" variant="outline" disabled={busy || cursors.length === 1}
-              onClick={() => setCursors(cursors.slice(0, -1))}>
-              上一页
-            </Button>
-            <Button size="xs" variant="outline" disabled={busy || !page?.next_cursor} onClick={() => {
-              if (page?.next_cursor) setCursors([...cursors, page.next_cursor])
-            }}>
-              下一页
-            </Button>
-            <span role="status" className="saker-nums font-mono">
-              第 {cursors.length} 页 · 按时间倒序
-            </span>
-          </div>
+          <Pagination
+            label="证据分页"
+            previous={busy || cursors.length === 1 ? undefined : () => setCursors(cursors.slice(0, -1))}
+            next={busy || !page?.next_cursor ? undefined : () => {
+              if (page.next_cursor) setCursors([...cursors, page.next_cursor])
+            }}
+          >
+            第 {cursors.length} 页 · 按时间倒序
+          </Pagination>
         )}
       </Panel>
 

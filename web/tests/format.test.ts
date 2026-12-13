@@ -17,6 +17,7 @@ import {
   purposeLabel,
   runCancelDetail,
   runCancelReason,
+  statusLabel,
   runStatusLabel,
   runMatchesFilter,
   secondsSince,
@@ -257,4 +258,11 @@ test('vuln labels preserve display order, Chinese texts, variants, hints, and pa
   }
   assert.equal(vulnLabelText('future_label'), 'future_label')
   assert.equal(vulnLabelVariant('future_label'), 'outline')
+})
+
+test('unknown status labels preserve keys inherited from Object.prototype', () => {
+  // A prototype lookup returned a function or object instead of display text.
+  for (const key of ['constructor', '__proto__', 'toString']) {
+    assert.equal(statusLabel(key), key)
+  }
 })

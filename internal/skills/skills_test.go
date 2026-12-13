@@ -57,13 +57,45 @@ func TestResolveByNameAndPath(t *testing.T) {
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("ensure: %v", err)
 	}
-	report := filepath.Join(dir, Report, "SKILL.md")
-	got, err := Resolve([]string{Report, "", report}, dir)
+	collaborate := filepath.Join(dir, Collaborate, "SKILL.md")
+	got, err := Resolve([]string{Collaborate, "", collaborate}, dir)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("resolved = %v, %v; want 1 (duplicates dropped)", got, err)
 	}
-	if !strings.HasSuffix(got[0], filepath.Join(Report, "SKILL.md")) {
+	if !strings.HasSuffix(got[0], filepath.Join(Collaborate, "SKILL.md")) {
 		t.Fatalf("resolved = %q", got[0])
+	}
+}
+
+// The commander skill and the report outline are role material: their
+// frontmatter says internal, the harness hides them from the executor-facing
+// skill list, and selection must mean the same thing. Before this the marker
+// only affected display while a bare name still resolved to the role body, so
+// an executor could be dispatched with material that describes another role.
+func TestRoleOnlySkillsAreNotSelectable(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Ensure(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{Commander, Report} {
+		if _, err := Resolve([]string{name}, dir); err == nil || !strings.Contains(err.Error(), "角色专用") {
+			t.Errorf("selecting role-only skill %q = %v, want the role-material error", name, err)
+		}
+		// A path names the same file, so the marker must be honored there too.
+		p := filepath.Join(dir, name, "SKILL.md")
+		if _, err := Resolve([]string{p}, dir); err == nil || !strings.Contains(err.Error(), "角色专用") {
+			t.Errorf("selecting role-only skill by path %q = %v, want the role-material error", p, err)
+		}
+	}
+	// The candidate list is the same lookup Resolve performs: it names exactly
+	// the selectable skills, so discovery and a successful selection agree.
+	if got := Installed(dir); len(got) != 1 || got[0] != Collaborate {
+		t.Fatalf("Installed = %v, want only %s", got, Collaborate)
+	}
+	// Role material still ships: the report writer gets its body through Body.
+	body, err := Body(Report)
+	if err != nil || !strings.Contains(body, "## 一、产物") {
+		t.Fatalf("report body = %q, %v", body, err)
 	}
 }
 
@@ -157,16 +189,26 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 	// separately. The evaluator pacing spec rides between the two stable halves
 	// of that sentence, so each half is pinned on its own.
 	intentHandoff := []string{
-		"意图是交给执行者的下一步。意图标题写这一步的动作；`eval`（验收标准）是可选字段：写了，本轮会启用评估器，按它判完成度，不通过且还有进展时可能继续；不写，就不跑评估器，执行者按指派自判收手。",
+		"意图是交给执行者的下一步。意图标题写这一步的动作",
+		// The acceptance text and the optional eval switch are stated apart: a
+		// reader who leaves eval empty must still see how completion is judged.
+		"`eval`（验收标准）是可选字段：写了，本轮会启用评估器",
+		"不写 `eval` 时请在 `description` 里写清怎样算完成（或本轮以什么信号收手）",
 		"`eval_rounds` 可选，是写给评估器的节奏口径",
 		"不写数字则由评估器自行判断、上限 20 轮",
-		"不写 `eval` 时，请在说明里写清怎样算完成（或本轮以什么信号收手），否则执行者没有停手线。",
 		// The acceptance text is what the evaluator and the control plane's
 		// stop line can actually observe. A vague "keep looking" acceptance left
 		// the b-02 evaluator loop with "still untried branches" as its only
 		// reason, and the numeric eval_rounds ceiling never applied.
 		"`eval` 是验收，不是计划",
 		"把结果落成一条带可复核原件的事实",
+		// Acceptance progress is what the control plane's stop line can observe:
+		// new non-note facts / capabilities / target access, plus scoped negative
+		// or coverage observations carrying an original and a result, deduped by
+		// scope×condition×result (docs/01 §4).
+		"验收进展指该意图下新增的非 note 事实、新能力、新目标访问",
+		"带原件、作用域与 `result:*` 的否定/覆盖观察",
+		"按 作用域×条件×结果 去重，重复探测同一组合不算新增",
 		"换更大的字典、重复爆破同一个点不算新支路",
 		"连续 2 轮没有新增验收证据就停止续轮、结算运行并交回你决定重派、停放或改写验收",
 		"其中的数字是硬上限，按整轮累计，不会每轮重置",
@@ -176,6 +218,12 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 		if !strings.Contains(string(body), needle) {
 			t.Errorf("commander skill missing intent handoff guidance %q", needle)
 		}
+	}
+	// The old sentence counted only new facts/capabilities/access as acceptance
+	// progress, so a run that mapped negative or coverage space looked dry and
+	// was stopped early. The scope×condition×result clause replaces it.
+	if strings.Contains(string(body), "新目标访问才算验收进展") {
+		t.Error("commander skill still counts only new facts/capabilities/access as acceptance progress")
 	}
 	// The project is a path search: the operator gives a start and a goal, and
 	// the commander expands the frontier without knowing the route. The failure
@@ -417,30 +465,82 @@ func TestStageCopiesSkillIntoTheCaseAndReturnsRelativePaths(t *testing.T) {
 	}
 }
 
+// One source listed twice is one file, not two contracts: an intent that
+// selects collaborate while the discoverable copy is already staged produced
+// `collaborate-2/SKILL.md`, a second copy of the same bytes. Same-named skills
+// from different directories are different sources and keep both copies, each
+// with its own adjacent assets.
+func TestStageCopiesOneFilePerSourceAndKeepsSameNamedSources(t *testing.T) {
+	work := t.TempDir()
+	writeSkillDir := func(root, name, body, asset string) string {
+		t.Helper()
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(asset), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, "SKILL.md")
+	}
+	a := writeSkillDir(t.TempDir(), "demo", "# first\n", "asset-a\n")
+	b := writeSkillDir(t.TempDir(), "demo", "# second\n", "asset-b\n")
+
+	got, err := Stage(work, []string{a, b, a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != ".saker/skills/demo/SKILL.md" || got[1] != ".saker/skills/demo-2/SKILL.md" {
+		t.Fatalf("stage = %v, want one copy per source with the name collision suffixed", got)
+	}
+	for _, tc := range []struct{ rel, body string }{
+		{".saker/skills/demo/SKILL.md", "# first\n"},
+		{".saker/skills/demo-2/SKILL.md", "# second\n"},
+	} {
+		if body, err := os.ReadFile(filepath.Join(work, filepath.FromSlash(tc.rel))); err != nil || string(body) != tc.body {
+			t.Fatalf("staged %s = %q, %v", tc.rel, body, err)
+		}
+	}
+	// The attachment travels with its own source, not the other one.
+	for _, tc := range []struct{ dir, asset string }{
+		{".saker/skills/demo", "asset-a\n"},
+		{".saker/skills/demo-2", "asset-b\n"},
+	} {
+		if body, err := os.ReadFile(filepath.Join(work, filepath.FromSlash(tc.dir), "notes.txt")); err != nil || string(body) != tc.asset {
+			t.Fatalf("asset in %s = %q, %v", tc.dir, body, err)
+		}
+	}
+}
+
 // Commander is invoked by name from the control plane, but its body is not
-// executor knowledge: `internal: true` hides it from the harness's skill list.
-// Collaborate must stay visible so a solo executor can discover that
-// peer/access APIs exist. The report outline is not installed at all; its body
-// is injected into the report turn by internal/report.
+// executor knowledge: `internal: true` hides it from the harness's skill list
+// and Resolve refuses to select it. The report outline carries the same marker:
+// it belongs to the report turn, not to the executor candidates. Collaborate
+// must stay visible so a solo executor can discover that peer/access APIs exist.
 func TestRoleOnlySkillsStayHiddenFromExecutors(t *testing.T) {
 	dir := t.TempDir()
-	p, err := Install(Commander, dir)
+	for _, name := range []string{Commander, Report} {
+		p, err := Install(name, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), "internal: true") {
+			t.Errorf("%s skill is visible to executors", name)
+		}
+	}
+
+	p, err := Install(Collaborate, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(body), "internal: true") {
-		t.Error("commander skill is visible to executors")
-	}
-
-	p, err = Install(Collaborate, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err = os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +584,7 @@ func TestExplicitSkillSelectionCannotSilentlyLoseMissingOrEmptyFiles(t *testing.
 		t.Fatal(err)
 	}
 	for _, selected := range []string{"missing", empty, dir} {
-		if got, err := Resolve([]string{Report, selected}, dir); err == nil || got != nil {
+		if got, err := Resolve([]string{Collaborate, selected}, dir); err == nil || got != nil {
 			t.Fatalf("incomplete selection %q was accepted: %v, %v", selected, got, err)
 		}
 	}
@@ -612,7 +712,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"name: collaborate", ".saker/identity.json", "idempotency_key", "不是事实", "generation", "worker-note.md", "第二份账本", "篇幅由你判断", "战场态势（只读）", "$BATTLE", "has_detail", "$API/kb?id=", "<meta charset=\"utf-8\">", "curl.exe", "bash 工具描述为准"} {
+	for _, needle := range []string{"name: collaborate", ".saker/identity.json", "idempotency_key", "不是事实", "generation", "worker-note.md", "第二份账本", "篇幅由你判断", "战场态势（只读）", "$BATTLE", "has_detail", "$API/kb?id="} {
 		if !strings.Contains(string(body), needle) {
 			t.Errorf("collaborate skill missing %q", needle)
 		}
@@ -685,31 +785,32 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 	}
 	// Intents can be related (operator, 2026-12-11): when they are, the split
 	// is required and agreed between the executors, not routed through the
-	// commander; a message that is read gets a prompt
-	// answer once the step in hand is done, so the answer does not cut into an
-	// operation in flight, and what it says is left to the reader. The old
-	// 「可以回一条」left replying to mood, and the retired「不派发」bullet
-	// contradicted the dispatch the same section offers an executor for a
-	// pending intent.
+	// commander. A read message is not a debt with one due form: whether, when
+	// and what to answer is the reader's judgement, disagreement is allowed, and
+	// the reply cites the original message and the evidence. The old requirement
+	// to answer every message, with a sample predicting a completion time, was
+	// removed (docs/05 §2). The old「可以回一条」left replying to mood, and the
+	// retired「不派发」bullet contradicted the dispatch the same section offers.
 	for _, want := range []string{
 		"一台机器上可以同时有多条意图",
 		"与别的意图相关联时——同在一台机器、共用账号或会话、一条的结果是另一条的前提——分工与合作是必须的",
 		"不需要等指挥官批准",
-		"发给你的消息要尽快回",
-		"做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工",
+		"发给你的消息不需要逐条回复",
+		"回不回、什么时候回、回什么由你判断",
+		"不同意的直接说不同意和依据",
+		"不要为了凑回复而回一条空确认或估一个完成时间",
 		// The other half of not interrupting: an ordinary message is read at the
 		// peer's next turn, so the sender does not reach for --interrupt unless
 		// the peer must change course now.
 		"默认不打断对方",
 		"运行中到达的消息不在这个块里",
-		"回什么由你判断",
 		"鼓励多沟通",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing same-machine / reply guidance %q", want)
 		}
 	}
-	for _, gone := range []string{"看到发给你的消息可以回一条", "不停放、不派发", "读到就先回"} {
+	for _, gone := range []string{"看到发给你的消息可以回一条", "不停放、不派发", "读到就先回", "尽快回", "什么时候给结果", "收到，现在在做"} {
 		if strings.Contains(string(body), gone) {
 			t.Errorf("collaborate skill still carries the retired wording %q", gone)
 		}
@@ -736,6 +837,78 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 		if strings.Contains(string(body), banned) {
 			t.Errorf("collaborate skill must not hardcode context limits: found %q", banned)
 		}
+	}
+}
+
+// docs/05 §2 trims the three bodies: no per-message reply requirement or
+// predicted time, no pre-written next step for a handoff, no host/tool manual
+// the system prompt already provides, no sample that presents optional fields
+// as always present. The contracts the skill exists for stay: coordination on
+// related intents, disagreement with evidence, identity and boundaries.
+func TestSkillsDropDuplicatedRequirementsAndHostToolManuals(t *testing.T) {
+	collaborate, err := Body(Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"可选字段（`doc`、`eval`、`context_fact_ids`、`pinned_fact_ids`、`interest_entity_refs`、`skills`、`node`、`max_turns`）只在有值时写",
+		"没想好就保留未决",
+		"不需要逐条回复",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing the trimmed contract %q", want)
+		}
+	}
+	for _, gone := range []string{
+		`"doc": "适用约束（可选）"`, `"max_turns": 0`, "写清下一步并收口",
+		"交接说明只写意图状态与下一步", "curl.exe", "--max-filesize", "什么时候给结果",
+	} {
+		if strings.Contains(collaborate, gone) {
+			t.Errorf("collaborate skill still carries the retired text %q", gone)
+		}
+	}
+
+	commander, err := Body(Commander)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"平台与工具用法按系统提示的 `## Environment` 与 bash 工具描述判断",
+		"没有已知下一步时保留未决",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander skill missing the trimmed contract %q", want)
+		}
+	}
+	for _, gone := range []string{
+		"不自行设比项目设置更低的上限",
+		"（`sync` / `async` / `fork` 三种形态，上下文与返回方式见工具描述）",
+		"中文请求体先写成 UTF-8 文件",
+		"--max-filesize",
+	} {
+		if strings.Contains(commander, gone) {
+			t.Errorf("commander skill still carries the retired text %q", gone)
+		}
+	}
+
+	report, err := Body(Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"有当前断言的有效核验记录时随该来源附上",
+		"没有核验记录时写「尚无核验记录」",
+		"按缺口陈述（未记录 / 最近一次尝试未交卷 / 只有旧断言记录）",
+		"`attempt` 不是判定",
+		"无记录、条件未知与未观察到是不同情况",
+		"来源带 `review` 时将其原样复制",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report skill lost the conditional review wording %q", want)
+		}
+	}
+	if strings.Contains(report, "每条来源都带核验记录") {
+		t.Error("report skill presents the optional review record as always present")
 	}
 }
 

@@ -357,6 +357,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	// it is ready (a settings save revives it).
 	if h.cfg.LocalHost != nil {
 		srv.LocalHostStatus = h.cfg.LocalHost.Status
+		srv.LocalBinaryPaths = h.cfg.LocalHost.BinaryPaths
 		// One peak-memory record per settled run: the only way to name a
 		// multi-GiB child process (a PoC interpreter) after the fact. Bookkeeping
 		// only — nothing is capped or killed (internal/api/proc_peak.go).
@@ -364,6 +365,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	}
 	srv.Collab = h.cfg.Collab
 	if h.settings != nil {
+		srv.SavedModelIdentity = h.settings.SavedModelIdentity
 		srv.ModelSettings = func() (string, string, int) { m := h.settings.Effective(); return m.Provider, m.Model, m.ContextWindow }
 	}
 
@@ -680,16 +682,22 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	// The library outlives the project, so it carries the proof mode and the
 	// latest review record: after a delete there is no ledger left to ask (D105).
 	// Reviews are newest first; an entry with no review is left nil rather than
-	// given an empty verdict.
+	// given an empty verdict. A review attempt that delivered no verdict
+	// (model.ReviewKindAttempt) is skipped: its verdict is a placeholder and its
+	// diagnostic is platform text, so copying it here would turn "the verifier
+	// did not hand in" into a model opinion in the vulnerability library.
 	var review *vulnlib.Review
-	if rs := p.Store.Reviews(f.ID); len(rs) > 0 {
-		r := rs[0]
+	for _, r := range p.Store.Reviews(f.ID) {
+		if !r.IsJudgment() {
+			continue
+		}
 		review = &vulnlib.Review{
 			Verdict:     r.Verdict,
 			Notes:       r.Notes,
 			VerifierRun: r.VerifierRun,
 			CreatedAt:   r.CreatedAt,
 		}
+		break
 	}
 	_, err := h.vulns.Upsert(vulnlib.Entry{
 		ProjectID:          p.ID,
@@ -1266,11 +1274,15 @@ func (h *hub) applyModel(m settings.Model) error {
 // hot failure, or why a restart is required).
 func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason string) (string, bool, string, error) {
 	m = h.clampMaxTokens(m)
-	modelArgs := m.Args()
+	// Audit nodes are one-shot children with no config service, so they keep the
+	// explicit flags. The managed host receives only --config: its document is
+	// rewritten on every save and hot-applied, while a flag would freeze the
+	// value at launch (see runtimeHarnessArgs).
+	modelArgs := m.AuditArgs()
 	hubArgs, args := modelArgs, modelArgs
 	if h.settings != nil && (h.cfg.Nodes != nil || h.cfg.LocalHost != nil) {
 		var err error
-		hubArgs, args, err = runtimeHarnessArgs(h.settings, h.cfg.DataDir, m)
+		hubArgs, args, err = runtimeHarnessArgs(h.settings, h.cfg.DataDir)
 		if err != nil {
 			return "", false, "", err
 		}
@@ -1288,7 +1300,7 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 		}
 	}
 	if h.cfg.Nodes != nil {
-		h.cfg.Nodes.SetLLM(m.Env(), args)
+		h.cfg.Nodes.SetLLM(m.Env(), modelArgs)
 	}
 	restarting := false
 	if h.cfg.LocalHost != nil {

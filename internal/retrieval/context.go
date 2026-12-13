@@ -157,8 +157,6 @@ func WorkingContext(s *store.Store, name string) (Context, error) {
 	projectAndClipSurvey(s, &out)
 	for i := range out.Impacts {
 		v := &out.Impacts[i]
-		v.IntentsTotal = len(v.Intents)
-		v.GoalsTotal = len(v.Goals)
 		v.Query = "/api/graph?root=fact:" + v.Fact + "&direction=descendants&depth=0"
 		if len(v.Intents) > 5 {
 			v.Intents = v.Intents[:5]

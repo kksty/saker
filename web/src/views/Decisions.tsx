@@ -75,7 +75,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   <Badge size="sm" variant="secondary">
                     {r.wake}
                   </Badge>
-                  <span className="saker-nums font-mono text-[11px] text-ink-3">{fmtTime(r.at)}</span>
+                  <time dateTime={r.at} className="saker-nums font-mono text-[11px] text-ink-3">{fmtTime(r.at)}</time>
                   {r.session_rounds ? (
                     <span className="saker-nums font-mono text-[11px] text-ink-3">会话 {r.session_rounds}</span>
                   ) : null}
@@ -87,7 +87,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                 {/* Why this round woke: the reasoning record, recessed. */}
                 {(r.attention ?? []).length > 0 && (
                   <div className="saker-inset mt-2 rounded-md px-2.5 py-2" data-attention-reasons>
-                    <div className="mb-1 text-[11px] font-medium leading-4 text-ink-3">本轮为何启动</div>
+                    <div className="mb-1 text-xs font-medium leading-4 text-ink-3">本轮为何启动</div>
                     <ul className="space-y-1 text-[12px] leading-relaxed text-ink-2">
                       {r.attention!.slice(0, 6).map((reason, j) => (
                         <li key={`${reason.kind}-${reason.id}-${j}`} className="saker-break">
@@ -96,7 +96,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                         </li>
                       ))}
                     </ul>
-                    <div className="mt-1.5 border-t border-hairline pt-1.5 text-[11px] leading-4 text-ink-3">
+                    <div className="mt-1.5 border-t border-hairline pt-1.5 text-xs leading-4 text-ink-3">
                       {r.attention_delivered ? '本轮事件已交付；上下文确认与动作结果分别记录。' : '事件交付未完成，保留原记录等待恢复；不据此重放外部动作。'}
                     </div>
                   </div>
@@ -127,7 +127,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
 
                 {/* Tools queried, then free-form notes: quieter than actions. */}
                 {(r.tools ?? []).length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2 text-[11px] text-ink-3">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2 text-xs text-ink-3">
                     <span>查询</span>
                     {(r.tools ?? []).map((t, j) => (
                       <Badge key={j} size="sm" variant={t.error ? 'danger' : 'outline'} className="font-mono">
@@ -175,7 +175,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
 /** Decider counters: model, rounds, tokens, stall run and the last digest. */
 function DeciderStatusLine({ d }: { d: NonNullable<BoardResponse['decider']> }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline px-4 py-2.5 text-[11px] text-ink-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline px-4 py-2.5 text-xs text-ink-3">
       <StatusIndicator compact status="online" label={d.model ?? '模型'} />
       <span className="saker-nums font-mono">{fmtInt(d.rounds)} 轮</span>
       <span className="saker-nums font-mono">{fmtInt(d.tokens_total)} tokens</span>

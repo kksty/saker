@@ -221,13 +221,7 @@ const noteOwnership = "这份笔记归你：它是结论与线索，不是轮次
 // concrete endpoint and its per-round token ride the note section of the same
 // prompt (stateAPILine), so this contract never names a stale path.
 const handoffSection = "## 交接（本轮必做）\n" +
-	"压缩是有损的，`state.md` 保存压缩后的判断与线索；事实、关系和未处理变化从账本恢复。笔记是历史判断，不是对下一轮的指令；当前项目文档与账本记录版本优先。通常不派新意图；本轮若有 direct_request、instruction_changed、native_request 或操作员显式唤醒，先处理操作员请求要求的动作，再交接，不得用交接推迟或吞掉指令。用本轮会话令牌和笔记 API 的 `PUT` **整份重写**它，不得读取或改用 console.token（不是追加；留什么、删什么由你定）。这份笔记要从账本重新推导，不是改写上一版：先处理下方「事实已变化」清单（如有），按 ID 重读；再把上一版只当待核对清单，逐条回到事实/意图/目标，确认 id 是否还在、断言版本是否变了、状态是否已结束，再决定留、删、改；不要在原句上改写或逐段转述。写完前逐条自查：每条结论能否指向一个当前存在的 fact id / 证据；指不到的就降级为线索或删掉。至少写清：\n" +
-	"- 目标与证据进度：什么算完成、还缺哪一块证据；\n" +
-	"- 已确认的结论：用 fact id 或证据位置引用，不抄正文（漏洞、凭据、版本、接口都在账本里）；\n" +
-	"- 待验证线索 / 已排除死路：各自缺什么、为什么排除；\n" +
-	"- 活跃意图与停放：每个 id / 状态 / 卡在哪 / 下一步动作；\n" +
-	"- 你回来后的第一个动作。\n" +
-	"这份笔记是结论与线索，不是轮次日志：时间线、心跳、「本轮派了哪个 run」都别写（账本和 run 日志里已有）。只写对下一轮有价值的事实与判断；过时、无关、低价值的内容直接删掉，别抄事实正文——账本才是事实来源，笔记不是第二份账本。写完本轮就结束。\n\n"
+	"压缩是有损的，`state.md` 保存压缩后的判断与线索；事实、关系和未处理变化从账本恢复。笔记是历史判断，不是对下一轮的指令；当前项目文档与账本记录版本优先。通常不派新意图；本轮原因里若有操作员请求、指令变化、消息或显式唤醒，先处理操作员要求的动作，再交接，不得用交接推迟或吞掉指令。用本轮会话身份和笔记 API 的 `PUT` **整份重写**它（不是追加；留什么、删什么由你定）。这份笔记要从账本重新推导，不是改写上一版：先处理下方「事实已变化」清单（如有），按 ID 重读；再把上一版只当待核对清单，逐条回到事实/意图/目标，确认 id 是否还在、断言版本是否变了、状态是否已结束，再决定留、删、改；不要在原句上改写或逐段转述。写完前逐条自查：每条结论能否指向一个当前存在的 fact id / 证据；指不到的就降级为线索或删掉。笔记里留什么、写多长由你判断，未决问题可以保持未决；它存的是你的判断与线索，不是轮次日志：时间线、心跳、「本轮派了哪个 run」都别写（账本和 run 日志里已有）；只写对下一轮有价值的事实与判断，过时、无关、低价值的内容直接删掉，别抄事实正文——账本才是事实来源，笔记不是第二份账本。写完本轮就结束。\n\n"
 
 // RoundContext is this round's memory situation, resolved by the caller before
 // the prompt is built (D89). The zero value is the safe side: an unknown
@@ -286,6 +280,14 @@ type Capacity struct {
 // plane uses it to record the injection audit event (runs/<id>.jsonl
 // kind=injected) instead of duplicating the prompt layout in the API package.
 const StateFullHeader = "## 你的笔记（state.md，全文）"
+
+// StateBlankHeader is the empty-note section. A note row exists from the moment
+// any writer saves it, including a blank body: the version is what the next write
+// must quote, and a handoff round that is told to rewrite the note needs both the
+// endpoint and the current version even when there is no text to inject. The
+// section is deliberately not StateFullHeader, so the "whole note was injected"
+// audit stays false for a body that carries nothing.
+const StateBlankHeader = "## 你的笔记（state.md，空）"
 
 // StateInjectionBytes reports how many bytes of the whole note a prompt carries
 // (the section runs up to the next "## board" heading), or 0 when the prompt has
@@ -351,7 +353,7 @@ func UntrustedInputBytes(prompt string) int {
 func stateSection(stateText string, rc RoundContext) string {
 	note := strings.TrimSpace(stateText)
 	if note == "" {
-		return ""
+		return blankNoteSection(rc)
 	}
 	preamble := ""
 	switch {
@@ -381,6 +383,24 @@ func stateSection(stateText string, rc RoundContext) string {
 	sb.WriteString(stateAPILine(rc))
 	sb.WriteString("\n")
 	return sb.String()
+}
+
+// blankNoteSection is the empty-note branch. The note exists as a versioned row
+// even when its body is blank — an operator may have saved it that way, or no
+// round has written yet — so dropping the section left the handoff round
+// ordering a rewrite while withholding the note endpoint and the version the
+// write must quote. It says the body is empty, keeps the read/write recipe and
+// the current version, and leaves the body itself empty: a blank write is still
+// not a handoff receipt (the API refuses it and ValidNoteHandoff re-checks the
+// stored body).
+func blankNoteSection(rc RoundContext) string {
+	var b strings.Builder
+	b.WriteString(StateBlankHeader + "\n")
+	b.WriteString("笔记正文当前为空：没有可核对的历史判断与线索，按本轮账本与项目文档判断。" +
+		"下方是当前版本与读写入口；写入是整份覆盖，空白正文不产生交接回执。\n")
+	b.WriteString(noteOwnership)
+	b.WriteString(stateAPILine(rc))
+	return b.String()
 }
 
 // stateAPILine is the concrete read/write recipe for the note. The note is the
@@ -438,10 +458,10 @@ func stateAPILine(rc RoundContext) string {
 const commanderIdentityBase = "你是Saker项目的指挥官：读 board 与账本，决定派意图、续话、停放或请求停止项目；没有需要做的决定时，本轮可以不做动作；不执行具体意图。\n" +
 	"把项目当作从起点到终点的路径搜索：起点是项目文档与账本现状，终点是操作员的目标，路径未知。事实/意图图支持长链路，每一步产出的事实可以成为下一步挂载的前提。意图粒度由你选：可以是一步，也可以是一批同现场工作；只要结果能在账本里独立成立、下一段能挂上去，就不要把整条未知路径串成一条意图。\n" +
 	"意图是交给执行者的下一步，一个意图对应一个可独立验收的结果，不是待办清单：意图可以合并、改写、停放或另立；continue 只续原意图，新范围另立意图。\n" +
-	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 明说「无前提，本轮首触探测」，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示笔记，各最多 20 条；笔记行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。\n" +
+	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 写清这一轮的依据，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示笔记，各最多 20 条；笔记行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。\n" +
 	"执行者也可以登记并派发待派发意图：登记只是计划与痕迹，不会起 run；它也可以自己派发待派发意图，board 上 running 就是已起跑。并入、改写或停放由你判断。\n" +
-	"挂载的事实被更正后，重读相关的 pending 意图：可以起的就立即 run，不停到下一轮。\n" +
-	"目标机器数不是意图数：一台机器上有几个互不依赖的结果，就可以有几条意图同时打它，已有意图在跑不妨碍再派。并发口径：max_runs 限制同时 running 的 run 数，即并发槽，既不是意图数，也不是机器数，槽不按机器分配；commander/verifier/report 不计入；以 /run 的 409 为准，不得自行设更低上限。\n" +
+	"挂载的事实被更正后，重读相关的 pending 意图，对照当前断言与登记版本；哪些仍待核、下一步怎么处置由你按现场判断。\n" +
+	"目标机器数不是意图数：一台机器上有几个互不依赖的结果，就可以有几条意图同时打它，已有意图在跑不妨碍再派。并发口径：max_runs 限制同时 running 的 run 数，即并发槽，既不是意图数，也不是机器数，槽不按机器分配；commander/verifier/report 不计入；以 /run 的 409 为准。\n" +
 	"项目的终点目标由操作员定义。按操作员明确要求代办目标变更时，保留该条消息的出处，并用 `operator_message_id` 指向它；其余情况你不创建、改写或关闭目标，缺口径就提交具体问题。描述引用事实时说明来源与证据缺口。\n" +
 	"执行者可以直接互发消息、共享事实并记录交接，鼓励他们主动交流；意图之间相关联时（同机、共用现场、互为前提）分工与合作是必须的，说明里写明相关联的意图，怎么配合由他们按现场协调。意图写清目标；`eval`（验收标准）可选：填了启用评估器，空则不评估、执行者自判收手；`eval` 也按这一段能产出的结果写。\n" +
 	"意图标题写这一步的动作。你也可以附上建议路线或步骤，但那只是参考、不是完成条件；具体打法留给执行者，只有操作员明确要求某种做法时，才把它写进细节与约束。" +
@@ -500,7 +520,7 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 		// was false in the common case, and a model that believes it has already
 		// been given the current note stops checking the version it must write
 		// against.
-		sb.WriteString("board 更新了。board 与指令在下面；笔记是本会话的私有记忆，本轮如需整份核对会一并给出，**已经给过的不要再拉一遍**；" +
+		sb.WriteString("board 如下。board 与指令在下面；笔记是本会话的私有记忆，本轮如需整份核对会一并给出，**已经给过的不要再拉一遍**；" +
 			"可按需续读变化、完整分页、相关子图、事实正文和 run 的工具输出。" +
 			"然后决定：派意图、续话/插话、停放或请求停止项目。动作通过控制面 API 做。\n\n")
 		// The note's two readers, stated where the old "或只更新笔记" menu item

@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
+import { pendingCount } from '@/lib/project-status'
 import {
   Activity,
   ArrowUpRight,
@@ -30,6 +31,9 @@ import {
   StatusIndicator,
   type StatusKind,
 } from '@cyber/ui'
+import {
+  remainingGoals, sumCounts, cumulativeTokens, runDistribution, minuteUsage, fleetLane, runningSummary, type FleetLane,
+} from '@/lib/dashboard'
 import { Page, Panel } from '@/components/Page'
 import { FleetTimeline } from '@/components/FleetTimeline'
 import { isPhaseActive, PHASE_LABEL, phaseDetail, phaseOf, phaseProgress } from '@/lib/decider'
@@ -110,7 +114,7 @@ function ProjectRound({ project }: { project: FleetProject }) {
   const bar = active ? phaseProgress(elapsed) : 0
   return (
     <>
-      <div className="flex items-baseline gap-1.5 text-[11px] leading-4 text-ink-3">
+      <div className="flex items-baseline gap-1.5 text-xs leading-4 text-ink-3">
         <span className="saker-nums font-mono text-ink-2">
           {dec.rounds ? `第 ${fmtInt(dec.rounds)} 轮` : '待命'}
         </span>
@@ -124,7 +128,7 @@ function ProjectRound({ project }: { project: FleetProject }) {
         aria-label="指挥官本轮进度"
       />
       {dec.activity?.wake && (
-        <div className="mt-1 truncate font-mono text-[10px] leading-4 text-ink-3" title={`下次唤醒 ${dec.activity.wake}`}>
+        <div className="mt-1 truncate font-mono text-[11px] leading-4 text-ink-3" title={`下次唤醒 ${dec.activity.wake}`}>
           唤醒 {dec.activity.wake}
         </div>
       )}
@@ -132,15 +136,20 @@ function ProjectRound({ project }: { project: FleetProject }) {
   )
 }
 
-function ProjectRow({ project }: { project: FleetProject }) {
+function runningText(count: number | undefined, limited?: boolean) {
+  if (count == null || (limited && count === 0)) return '—'
+  return (limited ? '≥' : '') + fmtInt(count)
+}
+
+function ProjectRow({ project }: { project: FleetLane }) {
   const dec = project.decider
   const phase = phaseOf(dec)
   const detail = phaseDetail(dec)
   const statusNote = phase === 'paused' && dec.paused_reason ? `暂停原因：${dec.paused_reason}` : detail
   const recent = project.recent_runs?.[0]
-  const tokens = project.tokens ?? 0
-  const pending = Math.max(0, project.intents.pending - (project.intents.stopped ?? 0))
-  const goalsOpen = Math.max(0, project.goals.total - project.goals.met)
+  const tokens = cumulativeTokens(project)
+  const pending = pendingCount(project.intents.pending, project.intents.stopped)
+  const goalsOpen = remainingGoals(project.goals)
 
   return (
     <tr role="row" className="align-top transition-colors hover:bg-surface-2/60 focus-within:bg-surface-2/60">
@@ -153,7 +162,7 @@ function ProjectRow({ project }: { project: FleetProject }) {
           <span className="truncate">{project.name}</span>
           <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-ink-3 group-hover:text-primary" />
         </a>
-        <div className="saker-break mt-0.5 line-clamp-1 text-[11px] leading-4 text-ink-3" title={project.scope || project.id}>
+        <div className="saker-break mt-0.5 line-clamp-1 text-xs leading-4 text-ink-3" title={project.scope || project.id}>
           {project.scope || project.id}
         </div>
       </th>
@@ -165,7 +174,7 @@ function ProjectRow({ project }: { project: FleetProject }) {
           compact
           className="shrink-0"
         />
-        <div className="mt-1 line-clamp-2 text-[11px] leading-4 text-ink-3" title={statusNote}>
+        <div className="mt-1 line-clamp-2 text-xs leading-4 text-ink-3" title={statusNote}>
           {statusNote}
         </div>
       </td>
@@ -173,21 +182,21 @@ function ProjectRow({ project }: { project: FleetProject }) {
         <span aria-hidden="true" className="saker-fleet-cell-label">指挥官</span>
         <ProjectRound project={project} />
       </td>
-      <td role="cell" className="px-3 py-2.5 text-[11px] leading-5 text-ink-3">
+      <td role="cell" className="px-3 py-2.5 text-xs leading-5 text-ink-3">
         <span aria-hidden="true" className="saker-fleet-cell-label">待处理</span>
         <div>
-          <span className="saker-nums font-mono text-[13px] text-ink">{fmtInt(pending)}</span> 待派
+          <span className="saker-nums font-mono text-[13px] text-ink">{pending === undefined ? '—' : fmtInt(pending)}</span> 待派
         </div>
         <div>
-          在跑 <span className="saker-nums font-mono">{fmtInt(project.intents.running)}</span>
+          在跑 <span className="saker-nums font-mono">{runningText(project.intents.running, project.runningLimited)}</span>
         </div>
-        {goalsOpen > 0 && (
+        {goalsOpen !== 0 && (
           <div>
-            未达目标 <span className="saker-nums font-mono">{fmtInt(goalsOpen)}</span>
+            未达目标 <span className="saker-nums font-mono">{goalsOpen === undefined ? '—' : fmtInt(goalsOpen)}</span>
           </div>
         )}
       </td>
-      <td role="cell" className="px-3 py-2.5 text-[11px] leading-4 text-ink-3">
+      <td role="cell" className="px-3 py-2.5 text-xs leading-4 text-ink-3">
         <span aria-hidden="true" className="saker-fleet-cell-label">最近活动</span>
         {recent ? (
           <>
@@ -197,7 +206,7 @@ function ProjectRow({ project }: { project: FleetProject }) {
                 {recent.title || '—'}
               </span>
             </div>
-            <time className="saker-nums mt-0.5 block font-mono text-[10px] text-ink-3" dateTime={recent.started_at}>
+            <time className="saker-nums mt-0.5 block font-mono text-[11px] text-ink-3" dateTime={recent.started_at}>
               {fmtTime(recent.started_at)}
             </time>
           </>
@@ -207,13 +216,43 @@ function ProjectRow({ project }: { project: FleetProject }) {
       </td>
       <td role="cell" className="saker-nums px-3 py-2.5 text-right font-mono text-[11px] leading-5 text-ink-2">
         <span aria-hidden="true" className="saker-fleet-cell-label font-sans">累计</span>
-        {fmtInt(tokens)} tok
+        <span className="break-all" title="项目累计已记录用量">{tokens === undefined ? '—' : fmtInt(tokens) + ' tok'}</span>
+        {Boolean(project.usage?.unknown_usage_runs || project.usage?.missing_usage) && <span className="block font-sans text-xs text-warning">部分未上报</span>}
       </td>
     </tr>
   )
 }
 
-const ProjectTable = memo(function ProjectTable({ projects }: { projects: FleetProject[] }) {
+function RunDistribution({ projects }: { projects: FleetProject[] }) {
+  const distribution = runDistribution(projects)
+  if (!distribution?.total) return null
+  const { total, parts } = distribution
+  return <Panel title="运行分布" extra={<span className="text-xs text-ink-3">所选项目 · 全部时间与节点</span>} bodyClassName="p-4">
+    <div className="flex flex-wrap items-center gap-4">
+      <div className="relative grid size-24 shrink-0 place-items-center">
+        <svg viewBox="0 0 100 100" aria-hidden="true" className="absolute inset-0 -rotate-90">
+          {parts.map(({ color, value, label }, i) => {
+            const before = parts.slice(0, i).reduce((n, p) => n + p.value, 0)
+            const length = value / total * 100
+            return <circle key={label} cx="50" cy="50" r="44" pathLength="100"
+              fill="none" stroke={color} strokeWidth="9" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-before / total * 100} />
+          })}
+        </svg>
+        <span className="saker-nums text-center font-mono font-semibold" style={{ fontSize: fmtInt(total).length > 5 ? 12 : 18 }}>
+          {fmtInt(total)}<span className="block font-sans text-xs font-normal text-ink-3">总计</span>
+        </span>
+      </div>
+      <dl className="grid min-w-20 flex-1 gap-1.5 text-xs">
+        {parts.map(part => <div key={part.label} className="flex items-center justify-between gap-1">
+          <dt className="flex items-center gap-2 text-ink-2"><span className="size-2 rounded-full" style={{ background: part.color }} />{part.label}</dt>
+          <dd className="saker-nums font-mono text-ink">{fmtInt(part.value)}</dd>
+        </div>)}
+      </dl>
+    </div>
+  </Panel>
+}
+
+const ProjectTable = memo(function ProjectTable({ projects }: { projects: FleetLane[] }) {
   return (
     <div className="saker-panel saker-fleet-projects @container overflow-hidden rounded-xl">
       <div
@@ -226,7 +265,7 @@ const ProjectTable = memo(function ProjectTable({ projects }: { projects: FleetP
           <caption id="fleet-projects-caption" className="sr-only">
             项目：名称、状态、指挥官轮次与进度、待处理、最近活动、累计 token
           </caption>
-          <thead role="rowgroup" className="bg-surface-2 text-left text-[11px] font-medium text-ink-3">
+          <thead role="rowgroup" className="bg-surface-2 text-left text-xs font-medium text-ink-3">
             <tr role="row">
               <th role="columnheader" scope="col" className="w-[27%] border-b border-hairline px-3 py-2 font-medium">项目</th>
               <th role="columnheader" scope="col" className="w-[17%] border-b border-hairline px-3 py-2 font-medium">状态</th>
@@ -309,7 +348,7 @@ const TasksTable = memo(function TasksTable({
         let finished = 0
         for (const run of project.recent_runs) {
           if (run.status === 'running' || !nodeMatches(run.node)) continue
-          done.push({ key: `d:${run.id}`, kind: 'done', project, run })
+          done.push({ key: `d:${project.id}:${run.id}`, kind: 'done', project, run })
           if (++finished >= 4) break
         }
       }
@@ -356,7 +395,7 @@ const TasksTable = memo(function TasksTable({
         </caption>
         {/* Sticky needs an opaque fill of its own; `border-collapse: separate`
             keeps cell borders painted while the header moves over the rows. */}
-        <thead className="sticky top-0 z-10 bg-surface-2 text-left text-[11px] font-medium text-ink-3">
+        <thead className="sticky top-0 z-10 bg-surface-2 text-left text-xs font-medium text-ink-3">
           <tr>
             <th scope="col" className="hidden w-[130px] border-b border-hairline px-2.5 py-2 font-medium @sm:table-cell">
               项目
@@ -425,7 +464,7 @@ const TasksTable = memo(function TasksTable({
                       {node}
                     </span>
                   )}
-                  {purpose && <span className="hidden shrink-0 text-[11px] text-ai @sm:inline">{purpose}</span>}
+                  {purpose && <span className="hidden shrink-0 text-xs text-ai @sm:inline">{purpose}</span>}
                   {row.kind !== 'done' && row.task.attempts > 1 && (
                     <span className="hidden shrink-0 font-mono text-[11px] text-ink-3 @sm:inline">
                       第 {row.task.attempts} 次
@@ -449,7 +488,7 @@ const TasksTable = memo(function TasksTable({
                     ? row.run.ended_at ? fmtDuration(row.run.started_at, row.run.ended_at) : '—'
                     : <LiveDuration from={row.kind === 'open' ? row.task.created_at : (row.task.pulse?.started_at ?? row.task.created_at)} />}
                 </span>
-                {row.kind === 'open' && <span className="ml-1 text-[11px] text-warning">排队</span>}
+                {row.kind === 'open' && <span className="ml-1 text-xs text-warning">排队</span>}
               </td>
               <td className="hidden px-2.5 py-3 @md:table-cell">
                 {row.kind === 'running' ? (
@@ -487,11 +526,11 @@ const TasksTable = memo(function TasksTable({
                     </div>
                   )
                 ) : row.kind === 'done' ? (
-                  <span className="saker-nums text-[11px] text-ink-3">
+                  <span className="saker-nums text-xs text-ink-3">
                     {row.run.declared_facts ? `${fmtInt(row.run.declared_facts)} 事实` : '—'}
                   </span>
                 ) : (
-                  <span className="text-[11px] text-ink-3">等待派发</span>
+                  <span className="text-xs text-ink-3">等待派发</span>
                 )}
               </td>
               <td className="saker-nums hidden whitespace-nowrap px-2.5 py-3 text-right font-mono text-[11px] text-ink-3 @lg:table-cell">
@@ -608,30 +647,21 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
   // The timeline is node-aware: filtering by node drops the other nodes' bars
   // and adjusts the lane's running count instead of hiding the project.
   const timelineProjects = useMemo(
-    () =>
-      filteredProjects.map((project) => {
-        if (!nodeFilter) return project
-        const running = project.running.filter((task) => task.node === nodeFilter)
-        return {
-          ...project,
-          recent_runs: project.recent_runs.filter((run) => run.node === nodeFilter),
-          running,
-          intents: {
-            ...project.intents,
-            running: running.length,
-          },
-        }
-      }),
+    () => filteredProjects.map(project => fleetLane(project, nodeFilter)),
     [filteredProjects, nodeFilter],
   )
 
-  const running = timelineProjects.reduce((n, p) => n + p.running.length, 0)
+  const { count: running, limited } = runningSummary(timelineProjects)
+  const partialNodes = projects.some(p => p.running.length !== p.intents.running || p.running.some(row => !row.node))
   const activeDeciders = filteredProjects.filter((p) => isPhaseActive(phaseOf(p.decider))).length
-  const pending = filteredProjects.reduce(
-    (n, p) => n + Math.max(0, p.intents.pending - (p.intents.stopped ?? 0)),
-    0,
-  )
-  const goalsOpen = filteredProjects.reduce((n, p) => n + Math.max(0, p.goals.total - p.goals.met), 0)
+  const pending = filteredProjects.reduce<number | undefined>((sum, project) => {
+    const count = pendingCount(project.intents.pending, project.intents.stopped)
+    return sum === undefined || count === undefined ? undefined : sum + count
+  }, 0)
+  const goalsOpen = sumCounts(filteredProjects.map(p => remainingGoals(p.goals)))
+  const usage = useMemo(() => data && !onlyRunning
+    ? minuteUsage(filteredProjects, data.generated_at, windowMinutes, nodeFilter) : undefined,
+    [data, filteredProjects, windowMinutes, nodeFilter, onlyRunning])
   const filtered = Boolean(projectFilter || nodeFilter || onlyRunning)
   const visibleTimeline = useMemo(() => onlyRunning ? timelineProjects.map(project => ({
     ...project, recent_runs: project.recent_runs.filter(run => run.status === 'running'),
@@ -731,17 +761,17 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                 size="lg"
                 label="项目"
                 icon={<FolderKanban aria-hidden="true" className="size-3.5" />}
-                value={filtered ? `${fmtInt(filteredProjects.length)}/${fmtInt(projects.length)}` : fmtInt(projects.length)}
-                hint={filtered ? '筛选 / 全部' : undefined}
+                value={projectFilter ? `${fmtInt(filteredProjects.length)}/${fmtInt(projects.length)}` : fmtInt(projects.length)}
+                hint={projectFilter ? '筛选 / 全部' : '全部项目'}
               />
               <StatTile
                 size="lg"
                 label="在跑意图"
                 className="saker-metric-spotlight"
-                icon={<Activity aria-hidden="true" className={running > 0 ? 'size-3.5 text-info' : 'size-3.5'} />}
-                value={fmtInt(running)}
-                tone={running > 0 ? 'primary' : 'muted'}
-                hint={nodeFilter ? <span title={nodeFilter}>节点 {nodeFilter}</span> : undefined}
+                icon={<Activity aria-hidden="true" className={running ? 'size-3.5 text-info' : 'size-3.5'} />}
+                value={runningText(running, limited)}
+                tone={running ? 'primary' : 'muted'}
+                hint={limited ? (running ? '明细不全，显示下限' : '明细不足，数量未知') : nodeFilter ? <span title={nodeFilter}>节点 {nodeFilter}</span> : '全部节点'}
               />
               <StatTile
                 size="lg"
@@ -755,16 +785,17 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                 size="lg"
                 label="待派"
                 icon={<CircleDashed aria-hidden="true" className="size-3.5" />}
-                value={fmtInt(pending)}
-                tone={pending > 0 ? 'warning' : 'muted'}
-                hint="等待执行槽"
+                value={pending === undefined ? '—' : fmtInt(pending)}
+                tone={pending ? 'warning' : 'muted'}
+                hint={pending === undefined ? '部分项目数量未上报' : '等待执行槽'}
               />
               <StatTile
                 size="lg"
                 label="未达目标"
                 icon={<Flag aria-hidden="true" className="size-3.5" />}
-                value={fmtInt(goalsOpen)}
-                tone={goalsOpen > 0 ? 'caution' : 'muted'}
+                value={goalsOpen === undefined ? '—' : fmtInt(goalsOpen)}
+                hint="不含已关闭目标"
+                tone={goalsOpen ? 'caution' : 'muted'}
               />
             </section>
 
@@ -787,45 +818,45 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                 </SelectContent>
               </Select>
 
-              <div className="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="按节点筛选">
-                <span className="flex items-center gap-1 text-[11px] text-ink-3">
+              <div className="saker-node-picker flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="按节点筛选">
+                <span className="flex items-center gap-1 text-xs text-ink-3">
                   <Server className="h-3.5 w-3.5" aria-hidden="true" />
                   节点
                 </span>
-                <Chip active={!nodeFilter} onClick={() => setNodeFilter('')} className="h-7 text-[11px]">
+                <Chip active={!nodeFilter} onClick={() => setNodeFilter('')} className="h-7 text-xs">
                   全部
                 </Chip>
                 {nodes.map((node) => {
                   const health = node.health
                   const known = Boolean(health?.checked_at)
                   const dot = !known ? 'bg-ink-3/40' : health.online ? 'bg-success' : 'bg-destructive'
-                  const label = health?.error
-                    ? health.error
-                    : `${health?.online ? '在线' : '离线'} · ${health?.latency_ms ?? 0}ms${
+                  const label = health?.error || (!known ? '尚未检查'
+                    : `${health?.online ? '在线' : '离线'}${health?.latency_ms == null ? '' : ' · ' + health.latency_ms + 'ms'}${
                         health?.agents ? ` · ${health.agents} agent` : ''
-                      }${node.endpoint ? ` · ${node.endpoint}` : ''}`
+                      }${node.endpoint ? ` · ${node.endpoint}` : ''}`)
                   return (
                     <Chip
                       key={node.id}
                       active={nodeFilter === node.id}
                       onClick={() => setNodeFilter(nodeFilter === node.id ? '' : node.id)}
                       title={`${node.id} · ${label}`}
-                      className="h-7 max-w-full gap-1.5 text-[11px]"
+                      className="h-7 max-w-full gap-1.5 text-xs"
                     >
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
                       <span className="truncate font-mono text-ink-2">{node.id}</span>
                       {node.transport && <span className="shrink-0 text-ink-3">{node.transport}</span>}
-                      {node.running > 0 && <span className="saker-nums shrink-0 font-mono text-info">{node.running}</span>}
+                      {node.running > 0 && <span className="saker-nums shrink-0 font-mono text-info">{partialNodes && '≥'}{node.running}</span>}
                     </Chip>
                   )
                 })}
-                {nodes.length === 0 && <span className="text-[11px] text-ink-3">没有节点</span>}
+                {nodes.length === 0 && <span className="text-xs text-ink-3">没有节点</span>}
               </div>
 
               <span className="mx-1 hidden h-4 w-px bg-hairline sm:block" />
               <Button
-                size="xs"
-                variant={onlyRunning ? 'soft' : 'ghost'}
+                size="sm"
+                aria-pressed={onlyRunning}
+                variant={onlyRunning ? 'soft' : 'outline'}
                 onClick={() => setOnlyRunning((value) => !value)}
                 active={onlyRunning}
                 title="只显示在跑的运行"
@@ -875,7 +906,7 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                       </span>
                     }
                     extra={
-                      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-ink-3">
                         <span className="flex items-center gap-1">
                           <span className="h-2 w-2 rounded-sm bg-info/80" /> 在跑
                         </span>
@@ -901,19 +932,39 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                       windowMinutes={windowMinutes}
                       onOpen={openTimelineRun}
                     />
+                    {usage && <div className="mt-1 flex items-end border-t border-hairline pt-2.5 text-xs text-ink-3">
+                      <div className="w-24 shrink-0 pr-2 sm:w-28 lg:w-36">
+                        <span>已记录 Token</span>
+                        <div className="saker-nums break-all font-mono text-sm font-semibold text-ink">{fmtInt(usage.total)}</div>
+                      </div>
+                      <div className="flex h-10 min-w-0 flex-1 items-end" role="img"
+                        aria-label={`近 ${windowMinutes} 分钟已记录 ${fmtInt(usage.total)} Token，单分钟峰值 ${fmtInt(usage.peak)}`}>
+                        {usage.values.map((value, i) => <span key={i} className="flex h-full min-w-0 flex-1 items-end border-r border-card hover:bg-surface-3"
+                          title={value ? `${fmtTime(new Date(usage.start + i * 60_000).toISOString())} · ${fmtInt(value)} Token` : undefined}>
+                          {value > 0 && <span className="w-full rounded-t-sm bg-info/65" style={{ height: Math.max(3, value / usage.peak * 100) + '%' }} />}
+                        </span>)}
+                      </div>
+                    </div>}
                   </Panel>
                   {!onlyRunning && (
-                    <FailedRuns projects={timelineProjects} windowMinutes={windowMinutes} />
+                    <div className="grid min-w-0 gap-4">
+                      <RunDistribution projects={filteredProjects} />
+                      <FailedRuns projects={timelineProjects} windowMinutes={windowMinutes} />
+                    </div>
                   )}
                 </div>
 
                 <section className="space-y-3" aria-labelledby="fleet-project-activity">
-                  <h2 id="fleet-project-activity" className="saker-section-title">项目活动</h2>
+                  <div className="flex items-center justify-between">
+                    <h2 id="fleet-project-activity" className="saker-section-title">项目活动</h2>
+                    <Button variant="ghost" size="sm" onClick={() => navigate('/g/?view=projects')}>管理项目 <ArrowUpRight aria-hidden="true" className="size-3.5" /></Button>
+                  </div>
                   <ProjectTable projects={timelineProjects} />
                 </section>
 
                 <Panel
                   title="运行明细"
+                  extra={<span className="text-xs text-ink-3">仅显示快照中的部分记录</span>}
                   bodyClassName="p-0"
                 >
                   <TasksTable

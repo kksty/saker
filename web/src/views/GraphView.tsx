@@ -17,14 +17,19 @@
 // back (T2's contract), which only the always-mounted shell can do. GraphPanel
 // receives it as a prop and owns every graph-local poll (runs / changes).
 
+import { errorText } from '@/lib/error-text'
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   BookMarked,
   BrainCircuit,
-  ChevronUp,
+  ArrowUpRight,
+  PanelsTopLeft,
+  MonitorPlay,
+  ChevronsUpDown,
   FileText,
   Gauge,
+  FolderKanban,
   LayoutDashboard,
   MessagesSquare,
   Moon,
@@ -59,7 +64,7 @@ import {
   useConfirm,
 } from '@cyber/ui'
 import { BoardCounters } from '@/components/BoardCounters'
-import { ConsoleRail } from '@/components/ConsoleRail'
+import { RailNavigation, ConsoleRail } from '@/components/ConsoleRail'
 import { FreshnessPill } from '@/components/FreshnessPill'
 import { AppendGoalDialog } from '@/components/AppendGoalDialog'
 import { CreateIntentDialog } from '@/components/CreateIntentDialog'
@@ -215,8 +220,10 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
 // `id`, `goal` and `fact` are the records that had no address of their own: an
 // authorization request (Access), a stale goal receipt (状态) and one fact's
 // claim/review/evidence panel (图谱). All are the same param-on-existing-view
-// pattern as `run`/`intent` — no new route.
-const RECORD_KEYS = ['run', 'run_group', 'run_status', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'report', 'participant', 'request'] as const
+// pattern as `run`/`intent` — no new route. `claim` addresses one assertion
+// version of that fact, while `compare`/`compare_claim` carry a side-by-side
+// comparison into the fact panel (docs/03 §7 batch 6).
+const RECORD_KEYS = ['run', 'run_group', 'run_status', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'claim', 'compare', 'compare_claim', 'report', 'participant', 'request'] as const
 type RecordKey = (typeof RECORD_KEYS)[number]
 
 const RECORD_OWNERS: Record<RecordKey, ViewID> = {
@@ -236,6 +243,11 @@ const RECORD_OWNERS: Record<RecordKey, ViewID> = {
   goal: 'state',
   // One fact's claim version, reviews and original evidence, opened on the map.
   fact: 'graph',
+  // One assertion version of that fact, and an optional comparison with another
+  // fact's assertion version. All three are addressed on the map.
+  claim: 'graph',
+  compare: 'graph',
+  compare_claim: 'graph',
   // One report's preview sheet, opened on the 报告 page. It is the return point
   // of the trace: leaving a report for its fact keeps this param on the history
   // entry, so Back reopens the same report instead of the bare list.
@@ -362,28 +374,24 @@ function ProjectConsoleLinks({ project }: { project: string }) {
   const ThemeIcon = isDark ? Sun : Moon
 
   return (
-    <div className="flex items-center rounded-lg border border-hairline bg-surface-2">
-      <Button asChild variant="ghost" className="h-10 flex-1 justify-start px-3">
-        <a href="/g/">全局控制台</a>
-      </Button>
-      <Button asChild variant="ghost" className="h-10 shrink-0 border-l border-hairline px-3">
-        <a href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
-          大屏
-        </a>
-      </Button>
+    <div className="saker-console-links">
+      <a href="/g/" className="saker-switch-console" aria-label="全局控制台" title="全局控制台">
+        <span className="saker-console-icon"><PanelsTopLeft aria-hidden="true" size={17} /></span>
+        <span className="saker-wide-label flex-1">全局控制台</span>
+        <ArrowUpRight aria-hidden="true" className="saker-wide-label size-4 text-ink-3" />
+      </a>
+      <a className="saker-console-action" aria-label="大屏（新标签页打开）"
+        href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
+        <MonitorPlay aria-hidden="true" size={17} /><span className="saker-wide-label">大屏</span>
+      </a>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-10 shrink-0 rounded-l-none border-l border-hairline data-[state=open]:bg-surface-3"
-            aria-label="控制台选项"
-            title="控制台选项"
-          >
-            <ChevronUp aria-hidden="true" className="size-4" />
-          </Button>
+          <button type="button" className="saker-console-action" aria-label="控制台选项" title="控制台选项">
+            <Settings aria-hidden="true" size={16} /><span className="saker-wide-label">选项</span>
+            <ChevronsUpDown aria-hidden="true" className="saker-wide-label size-3.5 text-ink-3" />
+          </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" sideOffset={8} className="z-[60]">
+        <DropdownMenuContent side="top" align="end" sideOffset={8} className="z-[60] min-w-48 rounded-xl p-1.5">
           <DropdownMenuItem asChild>
             <a href="/g/?view=settings">
               <Settings aria-hidden="true" className="size-4" />
@@ -423,6 +431,10 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const badge = inboxBadge(inbox.data?.summary)
   const projectName = projects.find((p) => p.id === current)?.name
   const project = projects.find((p) => p.id === current)
+  useEffect(() => {
+    if (!project?.id) return
+    try { localStorage.setItem('saker.lastProject', project.id) } catch { /* private browsing */ }
+  }, [project?.id])
 
   // Old bookmarks/aliases: rewrite the address bar to the merged form without
   // adding a history entry (docs/34 §2). Explicit record params and the graph
@@ -459,6 +471,17 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   // not care which one arrived.
   const factParam = route.params.get('fact') ?? ''
   const fromURL = hash && hash !== 'new' ? hash : factParam ? `f:${factParam}` : ''
+  // A fact deep link may name one assertion version (`?claim=`), and a comparison
+  // link may carry both sides (`?compare=` / `?compare_claim=`). They are record
+  // addresses, not node selections: the shell keeps them out of `selected` and
+  // hands them to the fact panel, which reads the version through the compare
+  // read instead of pretending the old text is the current row.
+  const claimParam = Number(route.params.get('claim') ?? '')
+  const claimVersion = Number.isInteger(claimParam) && claimParam > 0 ? claimParam : undefined
+  const compareWith = (route.params.get('compare') ?? '').trim() || undefined
+  const compareWithClaimRaw = Number(route.params.get('compare_claim') ?? '')
+  const compareWithClaim =
+    Number.isInteger(compareWithClaimRaw) && compareWithClaimRaw > 0 ? compareWithClaimRaw : undefined
   const [creating, setCreating] = useState(hash === 'new')
   const [selected, setSelected] = useState<string | null>(fromURL || null)
   useEffect(() => {
@@ -523,12 +546,12 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
    */
   function select(id: string | null) {
     setSelected(id)
-    // A node pick replaces the fact record address: leaving `?fact=` beside a
-    // hash would be two addresses for one selection.
+    // A node pick replaces the fact record address: leaving `?fact=`/`?claim=`/
+    // `?compare*=` beside a hash would be two addresses for one selection.
     const params = new URLSearchParams(window.location.search)
-    const hadFact = params.has('fact')
-    if (hadFact) params.delete('fact')
-    const search = hadFact ? (params.toString() ? `?${params.toString()}` : '') : window.location.search
+    const hadRecord = params.has('fact') || params.has('claim') || params.has('compare') || params.has('compare_claim')
+    for (const key of ['fact', 'claim', 'compare', 'compare_claim']) params.delete(key)
+    const search = hadRecord ? (params.toString() ? `?${params.toString()}` : '') : window.location.search
     const next = id
       ? `${window.location.pathname}${search}#${encodeURIComponent(id)}`
       : `${window.location.pathname}${search}`
@@ -581,7 +604,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       // the panel later must not re-open an approval the operator already read.
       // `fact` is the same: a report/premise link names one record to read now,
       // and a remembered `?fact=` would reopen it after the operator moved on.
-      if (key === 'call' || key === 'session' || key === 'fact' || key === 'handoff' || key === 'request' || key === 'run_status') continue
+      // `claim`/`compare*` address the same one-visit read.
+      if (key === 'call' || key === 'session' || key === 'fact' || key === 'claim' || key === 'compare' || key === 'compare_claim' || key === 'handoff' || key === 'request' || key === 'run_status') continue
       // A link from the graph filters this visit. The communication rail still
       // opens the whole conversation when coming from another page.
       if (key === 'participant' && returning) continue
@@ -684,7 +708,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       await api.decide('operator')
       onRefresh()
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e))
+      setActionError(errorText(e))
     } finally {
       setDeciding(false)
     }
@@ -712,7 +736,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       else await api.pauseProject()
       refresh()
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e))
+      setActionError(errorText(e))
     } finally {
       setPausing(false)
     }
@@ -962,7 +986,19 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       {/* ---- left rail ---- */}
       <ConsoleRail
         title="项目工作区"
+        projectName={projectName || current}
         active={view}
+        destinations={() => [
+          ...NAV_GROUPS.flatMap(group => group.items.map(id => {
+            const item = NAV.find(entry => entry.id === id)!
+            return { ...item, group: group.label, current: view === id, select: () => selectView(id) }
+          })),
+          { id: 'global', label: '全局控制台', group: '态势', icon: LayoutDashboard, select: () => navigate('/g/') },
+          { id: 'projects', label: '项目列表', group: '全局', icon: FolderKanban, select: () => navigate('/g/?view=projects') },
+          { id: 'settings', label: '设置', group: '全局', icon: Settings, select: () => navigate('/g/?view=settings') },
+          ...projects.map(p => ({ id: 'project:' + p.id, label: p.name, group: '切换项目', hint: p.id, icon: FolderKanban,
+            current: current === p.id, select: () => switchProject(p.id) })),
+        ]}
         context={
           <Select value={current} onValueChange={switchProject}>
             <SelectTrigger
@@ -988,7 +1024,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           </div>
         }
       >
-        <nav aria-label="项目导航" className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+        <RailNavigation label="项目导航" grouped>
           {NAV_GROUPS.map((group) => (
             <div key={group.label}>
               <div className="saker-eyebrow mb-2 px-3">{group.label}</div>
@@ -1011,7 +1047,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
               </div>
             </div>
           ))}
-        </nav>
+        </RailNavigation>
       </ConsoleRail>
 
       {/* ---- main ---- */}
@@ -1039,6 +1075,9 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                 onCreateIntent={() => setCreating(true)}
                 onRefresh={refresh}
                 onError={setRunsError}
+                claimVersion={claimVersion}
+                compareWith={compareWith}
+                compareWithClaim={compareWithClaim}
               />
             </Suspense>
           ) : (

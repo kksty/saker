@@ -169,9 +169,10 @@ func TestRunRejectOnlyAppendsRecord(t *testing.T) {
 	}
 }
 
-// A run that ends normally without writing a verdict is an honest judgement
-// about the evidence; it is recorded as needs_evidence and leaves the fact alone.
-func TestRunWithoutVerdictIsNeedsEvidence(t *testing.T) {
+// A run that ends normally without writing a verdict delivered no judgment. The
+// attempt is recorded with the platform's reason, never as a model verdict, and
+// the fact is left alone.
+func TestRunWithoutVerdictRecordsAnAttempt(t *testing.T) {
 	st, f, root := setup(t)
 	ex := &stubExec{}
 	v := New(st, ex, root)
@@ -179,8 +180,11 @@ func TestRunWithoutVerdictIsNeedsEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rev.Verdict != "needs_evidence" || !strings.Contains(rev.Notes, "没有给出可用结论") {
-		t.Fatalf("review = %+v", rev)
+	if rev.Kind != model.ReviewKindAttempt || rev.IsJudgment() {
+		t.Fatalf("review = %+v, want an attempt record", rev)
+	}
+	if rev.Notes != "" || !strings.Contains(rev.Diagnostic, "没有给出可用判定") {
+		t.Fatalf("attempt notes/diagnostic = %q / %q", rev.Notes, rev.Diagnostic)
 	}
 }
 
@@ -357,6 +361,59 @@ func TestReadVerdictRejectsBadValues(t *testing.T) {
 		if _, err := readVerdict(p); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+}
+
+// encoding/json matches an object key to a struct field case-insensitively, so a
+// document carrying both "verdict" and "Verdict" assigned the same field twice
+// and the last key won: the stored judgment could be the opposite of the value
+// under the field the contract names. The duplicate must be refused, not
+// silently resolved by document order.
+func TestReadVerdictRefusesAmbiguousFieldSpellings(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]string{
+		"verdict then Verdict": `{"verdict":"pass","Verdict":"needs_evidence","notes":"ok"}`,
+		"Verdict then verdict": `{"Verdict":"needs_evidence","verdict":"pass","notes":"ok"}`,
+		"duplicate exact key":  `{"verdict":"pass","verdict":"needs_evidence"}`,
+		"notes and Notes":      `{"verdict":"needs_evidence","notes":"原因","Notes":"被改写"}`,
+		"proof and Proof":      `{"verdict":"pass","proof":"原文","Proof":"被改写"}`,
+	}
+	for name, body := range cases {
+		p := filepath.Join(dir, "v.json")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readVerdict(p)
+		if err == nil || !strings.Contains(err.Error(), "同名或仅大小写不同") {
+			t.Errorf("%s: readVerdict = %v, want the ambiguity refused", name, err)
+		}
+	}
+	// A single spelling is not ambiguous; a case variant encoding/json accepts
+	// stays accepted, so this fix only removes the silent choice.
+	p := filepath.Join(dir, "single.json")
+	if err := os.WriteFile(p, []byte(`{"Verdict":"pass","notes":"ok"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readVerdict(p)
+	if err != nil || got.Verdict != "pass" {
+		t.Fatalf("single-spelling verdict = %+v, %v", got, err)
+	}
+}
+
+// The ambiguity scan must not be stricter than encoding/json. A key such as
+// " verdict" is unknown to the decoder (it does not trim), so the document is
+// unambiguous and must keep parsing; treating it as a second "verdict" would
+// turn a valid judgment into an unusable attempt.
+func TestReadVerdictIgnoresSpacedUnknownKeys(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "spaced.json")
+	body := `{"verdict":"pass"," verdict":"needs_evidence","notes ":"not a contract key"}`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readVerdict(p)
+	if err != nil || got.Verdict != "pass" {
+		t.Fatalf("spaced unknown keys were treated as contract fields: %+v, %v", got, err)
 	}
 }
 

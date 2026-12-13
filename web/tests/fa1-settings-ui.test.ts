@@ -35,6 +35,8 @@ before(async () => {
       removeEventListener() {},
       setInterval,
       clearInterval,
+      setTimeout,
+      clearTimeout,
     },
   })
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } })
@@ -53,10 +55,10 @@ after(async () => {
   await server?.close()
 })
 
-async function mountSettings(saved: Record<string, unknown> = {}, egress: Record<string, unknown> = { mode: 'direct', configured: false, capture: true }) {
+async function mountSettings(saved: Record<string, unknown> = {}, egress: Record<string, unknown> = { mode: 'direct', configured: false, capture: true }, projects: Record<string, unknown>[] = []) {
   const settings = { base_url: 'http://gateway.test/v1', model: 'route', provider: 'openai', api_key_set: true, configured: true, ...saved }
   api.settings = async () => settings
-  api.projectIndex = async () => ({ projects: [] })
+  api.projectIndex = async () => ({ projects })
   api.runtimeSettings = async () => ({ auxiliary_concurrency: 1, max_auxiliary_concurrency: 8 })
   api.egress = async () => egress
   await act(async () => { renderer = create(React.createElement(ConfirmProvider, null, React.createElement(SettingsPage))) })
@@ -405,4 +407,22 @@ test('every select label is inside a select group', async () => {
     at += 1
   }
   assert.ok(labels > 0, 'no SelectLabel found to check')
+})
+
+test('filtering project settings retains an unsaved field on the hidden card', async () => {
+  // Filtering by unmounting used to be unsafe for local form state. A search
+  // must leave the original value and dirty marker intact without making a write.
+  await mountSettings({}, undefined, [
+    { id: 'alpha', name: '甲', running: 0, max_runs: 1, max_runs_effective: 1 },
+    { id: 'beta', name: '乙', running: 0, max_runs: 1, max_runs_effective: 1 },
+  ])
+  await act(async () => button('项目设置').props.onClick())
+  // No instance default supplied: do not present this as explicit zero (uncapped).
+  assert.match(renderedText(renderer!.root), /跟随实例（未读取）/)
+  const field = (label: string) => renderer!.root.findAllByType('input').find(n => n.props['aria-label'] === label)!
+  await act(async () => field('甲 的执行者并发').props.onChange({ target: { value: '3' } }))
+  await act(async () => field('筛选项目设置').props.onChange({ target: { value: 'BETA' } }))
+  assert.match(renderedText(renderer!.root), /1 \/ 2 项目 · 1 个未保存/)
+  await act(async () => field('筛选项目设置').props.onChange({ target: { value: '' } }))
+  assert.equal(field('甲 的执行者并发').props.value, '3')
 })

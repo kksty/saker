@@ -138,6 +138,91 @@ func TestProjectActionsClosedProjectRefusesResume(t *testing.T) {
 	}
 }
 
+// A parked direction is not an open to-do: store/attention.go says it waits for
+// an explicit reopen. So it must not be counted as Pending and the notes must
+// not call it "待办意图". It is still a durable direction a person can decide
+// to revisit, so the explicit 继续 stays available (TestResumeKeepsAParked-
+// DirectionResumable) and the note names it as parked work, not queued work.
+//
+// This repro fails on the old code, where projectFactsLocked made StatusParked
+// increment both Parked and Pending: facts.Pending became 1, and projectNotes
+// said "仍有 1 个待办意图". The pending-direction row at the end is the control:
+// an actual pending direction must still be reported as dispatchable work.
+func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
+	parkedProject := func(t *testing.T) (*Server, model.Intent) {
+		t.Helper()
+		s, _ := newBindingServer(t)
+		metGoal(t, s, "拿到管理员权限")
+		in, err := s.Store.CreateIntent(model.Intent{Title: "等操作员决定是否重开"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusParked }); err != nil {
+			t.Fatal(err)
+		}
+		s.AutoPause("目标已完成：项目自动暂停")
+		return s, in
+	}
+
+	s, _ := parkedProject(t)
+	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
+	if acts.State.Kind != pauseKindCompletionStandby || !acts.State.Paused {
+		t.Fatalf("state = %+v, want a completion stand-by", acts.State)
+	}
+	if acts.Facts.Pending != 0 {
+		t.Fatalf("facts.Pending = %d, want 0: a parked direction is not pending work", acts.Facts.Pending)
+	}
+	if acts.Facts.Parked < 1 {
+		t.Fatalf("facts.Parked = %d, want the parked direction counted separately", acts.Facts.Parked)
+	}
+	resume := actionByID(t, acts, actionResume)
+	if !resume.Enabled || resume.ReasonCode != reasonPausedCompletion {
+		t.Fatalf("resume = %+v, want the operator's resume to keep a parked direction revisitable", resume)
+	}
+	foundParkedNote := false
+	for _, n := range acts.Notes {
+		// The closed-project note legitimately says「没有待办意图」; what must not
+		// appear is a positive count of queued directions.
+		if strings.Contains(n.Text, "个待办意图") {
+			t.Fatalf("notes = %+v, a parked direction was reported as queued work", acts.Notes)
+		}
+		if n.Code == reasonGoalMetPendingWork && strings.Contains(n.Text, "个已停放意图") {
+			foundParkedNote = true
+		}
+	}
+	if !foundParkedNote {
+		t.Fatalf("notes = %+v, want the goal-met-with-parked-work note", acts.Notes)
+	}
+	// The handler agrees with the enabled button.
+	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
+		t.Fatalf("resume = %d: %s, want 200", rec.Code, rec.Body.String())
+	}
+
+	// Control: the only difference is the direction's status. A direction that
+	// really waits to be dispatched is still open work.
+	s, in := parkedProject(t)
+	if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusPending }); err != nil {
+		t.Fatal(err)
+	}
+	acts = decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
+	if acts.Facts.Pending != 1 || acts.Facts.Parked != 0 {
+		t.Fatalf("facts = %+v, want 1 pending and 0 parked", acts.Facts)
+	}
+	resume = actionByID(t, acts, actionResume)
+	if !resume.Enabled || resume.ReasonCode != reasonPausedCompletion {
+		t.Fatalf("resume = %+v, want an enabled completion resume", resume)
+	}
+	found := false
+	for _, n := range acts.Notes {
+		if n.Code == reasonGoalMetPendingWork && strings.Contains(n.Text, "待办意图") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("notes = %+v, want the two-sided goal-met-with-work note", acts.Notes)
+	}
+}
+
 // A manual pause is resumable and pausable-ness is the mirror of the switch.
 func TestProjectActionsManualPause(t *testing.T) {
 	s, _ := newBindingServer(t)
@@ -228,6 +313,9 @@ func TestProjectFactsContinuableRules(t *testing.T) {
 		{"stale receipt", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsOpen: 1, GoalsStale: 1}, true},
 		{"met with pending work", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Pending: 1}, true},
 		{"met with unread message", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Unread: 1}, true},
+		// A parked direction is not pending work, but the explicit resume is the
+		// event that asks the commander to revisit it, so it keeps 继续 meaningful.
+		{"met with only parked directions", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Parked: 1}, true},
 		{"met with nothing left", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1}, false},
 	}
 	for _, c := range cases {

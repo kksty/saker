@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useState } from 'react'
 import { Loader2, Save } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, SkeletonList, Textarea } from '@cyber/ui'
@@ -40,7 +41,7 @@ export function Memory() {
       setDirty(false)
       state.reload()
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e))
+      setNote(errorText(e))
       if (e instanceof ApiError && e.status === 409) {
         try { setConflict(await api.state()) } catch { setNote('版本已变化，读取最新笔记失败；草稿保留，请重新保存以核对。') }
       }
@@ -100,7 +101,7 @@ export function Memory() {
                 </Badge>
               )}
               <span className="saker-nums font-mono text-[11px] text-ink-3">{fmtBytes(bytes)}</span>
-              <span className="text-[11px] text-ink-3">v{state.data.version} · {state.data.receipt?.writer || '尚无回执'}{state.data.receipt?.round ? ` · 第 ${state.data.receipt.round} 轮` : ''}</span>
+              <span className="text-xs text-ink-3">v{state.data.version} · {state.data.receipt?.writer || '尚无回执'}{state.data.receipt?.round ? ` · 第 ${state.data.receipt.round} 轮` : ''}</span>
             </span>
           }
         >
@@ -121,7 +122,7 @@ export function Memory() {
             </p>
             {!!state.data.stale_fact_refs?.length && <p className="text-[12px] text-warning">引用已变化，使用判断前请核对：{state.data.stale_fact_refs.join('、')}</p>}
             {note && (
-              <p role="status" aria-live="polite" className="text-[11px] leading-4 text-ink-3">
+              <p role="status" aria-live="polite" className="text-xs leading-4 text-ink-3">
                 {note}
               </p>
             )}

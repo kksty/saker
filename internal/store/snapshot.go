@@ -170,6 +170,10 @@ func detachPlaybook(p model.Playbook) model.Playbook {
 }
 
 func detachFact(f model.Fact) model.Fact {
+	if f.ClaimEnteredAt != nil {
+		at := *f.ClaimEnteredAt
+		f.ClaimEnteredAt = &at
+	}
 	if f.ObservedAt != nil {
 		at := *f.ObservedAt
 		f.ObservedAt = &at

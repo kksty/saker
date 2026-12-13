@@ -120,3 +120,91 @@ func TestPlaybookDetailDerivesTheConfirmedLabel(t *testing.T) {
 		t.Fatalf("the detail read rewrote the declaration: %+v", stored)
 	}
 }
+
+// The read surfaces say why a label moved, and they say it in two separate
+// vocabularies: a substantive rewrite exposes content_changed (the receipt covers
+// older content) while a corrected source exposes source_changed (the receipt
+// accepted older claim versions). Both are computed on read — the stored row and
+// its receipts are never rewritten — and the list must agree with the detail.
+func TestPlaybookReadsExposeContentAndSourceChanges(t *testing.T) {
+	s, _ := newBindingServer(t)
+	src := proofFixture(t, s.Store, model.Fact{Kind: "vuln", Title: "已核验来源", EvidenceIDs: []string{proofEvidence(t, s.Store)}})
+	rewritten, _, err := s.Store.UpsertPlaybook(model.Playbook{
+		Title: "内容已改写", When: "当条件 A", Origin: model.PlaybookFromExecutor,
+		FromFactIDs: []string{src.ID}, SourceRunID: "run_1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second, untouched entry whose source is corrected afterwards.
+	corrected, _, err := s.Store.UpsertPlaybook(model.Playbook{
+		Title: "来源已更正", When: "当条件 A", Origin: model.PlaybookFromExecutor,
+		FromFactIDs: []string{src.ID}, SourceRunID: "run_2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := call(t, s, http.MethodPatch, "/api/playbooks/"+rewritten.ID, map[string]any{
+		"updated_at": rewritten.UpdatedAt, "when": "当条件 B（实质改写）",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("rewrite: %d %s", r.Code, r.Body.String())
+	}
+	if _, err := s.Store.UpdateFact(src.ID, func(f *model.Fact) { f.Summary = "更正后的断言" }); err != nil {
+		t.Fatal(err)
+	}
+	get := func(id string) model.Playbook {
+		t.Helper()
+		r := call(t, s, http.MethodGet, "/api/playbooks/"+id, nil)
+		if r.Code != http.StatusOK {
+			t.Fatalf("get %s: %d %s", id, r.Code, r.Body.String())
+		}
+		var p model.Playbook
+		if err := json.Unmarshal(r.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	content := get(rewritten.ID)
+	if content.Status != model.PlaybookCandidate || !content.ContentChanged || content.ContentChange == "" {
+		t.Fatalf("rewritten entry read = %+v", content)
+	}
+	if len(content.Confirmations) != 1 || content.Confirmations[0].ContentVersion != 0 {
+		t.Fatalf("the old receipt did not survive the rewrite: %+v", content.Confirmations)
+	}
+	source := get(corrected.ID)
+	// The source correction downgrades a still-declared-confirmed row on read and
+	// says why; the stored row keeps the declaration.
+	if !source.SourceChanged || source.SourceChange == "" || source.Status != model.PlaybookCandidate {
+		t.Fatalf("source-corrected entry read = %+v", source)
+	}
+	if stored, ok := s.Store.PlaybookByID(corrected.ID); !ok || stored.Status != model.PlaybookConfirmed {
+		t.Fatalf("the detail read rewrote the stored declaration: %+v", stored)
+	}
+	// The list derives the same labels (and counts) from the same predicate.
+	r := call(t, s, http.MethodGet, "/api/playbooks", nil)
+	if r.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", r.Code, r.Body.String())
+	}
+	var page struct {
+		Playbooks []model.Playbook `json:"playbooks"`
+		Counts    map[string]int   `json:"counts"`
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Counts[model.PlaybookCandidate] != 2 || page.Counts[model.PlaybookConfirmed] != 0 {
+		t.Fatalf("list counts = %v, want both rows candidate", page.Counts)
+	}
+	for _, row := range page.Playbooks {
+		switch row.ID {
+		case rewritten.ID:
+			if !row.ContentChanged || row.SourceChanged {
+				t.Fatalf("list lost content_changed or invented source_changed: %+v", row)
+			}
+		case corrected.ID:
+			if !row.SourceChanged || row.ContentChanged {
+				t.Fatalf("list lost source_changed or invented content_changed: %+v", row)
+			}
+		}
+	}
+}

@@ -289,3 +289,68 @@ test('a rebuild caused by a correction keeps surviving nodes where they were', (
   }
   assert.ok(compared > 1, 'the rebuild keeps more than one node')
 })
+
+// --- view selection (intent map vs fact map) ------------------------------
+
+test('the intent view folds facts into directions and reuses the cache on an unchanged poll', () => {
+  const src = source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln', title: '找到一个漏洞' })],
+    [intent({ id: 'in_task', title: '打点' })],
+  )
+  const first = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW, 'intent')
+  // The fact map draws a fact node per fact; the intent map must not.
+  assert.equal(first.model.nodes.filter((node) => node.type === 'fact').length, 0)
+  const step = first.model.byId.get('s:in_task')!
+  assert.equal(step.aggregate?.facts, 2)
+  assert.equal(step.aggregate?.findings, 1)
+  assert.equal(step.aggregate?.notes, 1)
+  // A poll with the same content must not re-lay the intent map either.
+  const second = resolveGraphModelMemo(first, source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln', title: '找到一个漏洞' })],
+    [intent({ id: 'in_task', title: '打点' })],
+  ), defaultGraphFilters(), NOW, 'intent')
+  assert.equal(second.sig, first.sig)
+  assert.equal(second.model, first.model, 'an unchanged intent poll keeps the same model object')
+})
+
+test('switching views keeps each direction in the seat it already had', () => {
+  const src = source([fact('f_1')], [intent({ id: 'in_task' })])
+  const factModel = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW, 'fact')
+  const step = factModel.model.byId.get('s:in_task')!
+  step.x = 640
+  step.y = -320
+  const intentModel = resolveGraphModelMemo(factModel, src, defaultGraphFilters(), NOW, 'intent')
+  const carried = intentModel.model.byId.get('s:in_task')!
+  assert.equal(carried.x, 640, 'the direction keeps its screen position across a view switch')
+  assert.equal(carried.y, -320)
+  // And back the other way: the fact map is a rebuild, not a relayout.
+  const back = resolveGraphModelMemo(intentModel, src, defaultGraphFilters(), NOW, 'fact')
+  assert.equal(back.model.byId.get('s:in_task')!.x, 640)
+})
+
+test('hideNotes folds reference material out of the fact view without touching the intent view', () => {
+  const src = source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln' })],
+    [intent({ id: 'in_task' })],
+  )
+  const visible = resolveGraphModelMemo(null, src, { ...defaultGraphFilters(), hideNotes: false }, NOW, 'fact')
+  assert.ok(visible.model.byId.get('f:f_note'), 'with the switch off the note is on the map')
+  const folded = resolveGraphModelMemo(visible, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'fact')
+  assert.equal(folded.model.byId.get('f:f_note'), undefined, 'the note is folded away')
+  assert.ok(folded.model.byId.get('f:f_vuln'), 'findings stay')
+  // Counts in the intent view never depend on the fact view switch: the folded
+  // note must still be counted on its direction.
+  const intentView = resolveGraphModelMemo(folded, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'intent')
+  assert.equal(intentView.model.byId.get('s:in_task')!.aggregate?.notes, 1)
+})
+
+test('the intent view never freezes the empty first-poll model when rows arrive', () => {
+  // The first render happens before the snapshot lands: sources are empty and
+  // the intent model is empty. A cache key that omitted the snapshot content
+  // reused that empty model after the rows arrived, and the map stayed blank
+  // with a "project is empty" card while the counters said 1474 nodes loaded.
+  const empty = resolveGraphModelMemo(null, source([], []), defaultGraphFilters(), NOW, 'intent')
+  const loaded = resolveGraphModelMemo(empty, source([fact('f_1')], [intent({ id: 'in_task' })]), defaultGraphFilters(), NOW, 'intent')
+  assert.ok(loaded.model.byId.get('s:in_task'), 'the direction appears once the snapshot lands')
+  assert.notEqual(loaded.sig, empty.sig)
+})

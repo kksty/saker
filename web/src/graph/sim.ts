@@ -15,7 +15,7 @@ import {
 export { radiusOf }
 
 /**
- * Two layouts over one graph.
+ * Three layouts over one graph. Orbit wraps the same columns around the project.
  *
  * force    — the original map: nodes settle on springs, the brief near the
  *            centre. Good for "what is connected to what".
@@ -29,7 +29,7 @@ export { radiusOf }
  *            the engagement's progression, and every intent step is a visible
  *            stop instead of a spoke.
  */
-export type LayoutMode = 'force' | 'layered'
+export type LayoutMode = 'force' | 'layered' | 'orbit'
 
 export interface SimOptions {
   mode?: LayoutMode
@@ -258,11 +258,18 @@ function isCard(n: GraphNode): boolean {
   return n.type === 'subagent' || n.type === 'step' || n.type === 'intent' || n.type === 'goal' || n.type === 'project'
 }
 
+/** Column / row spacing of the intent map's compact layered placement. The
+ *  tree placement would give one direction per row (288 rows on a real ledger),
+ *  which fits to ~1% zoom — a blank canvas. Columns stay readable at fit. */
+const INTENT_COLUMN_GAP = 120
+const INTENT_ROW_GAP = 22
+
 export class ForceSim {
   nodes: GraphNode[]
   edges: GraphEdge[]
   alpha = 1
   mode: LayoutMode
+  readonly orbits: number[] = []
   readonly depthBands: DepthBand[] = []
   private index = new Map<string, GraphNode>()
   private anchors = new Map<string, { x: number; y: number }>()
@@ -274,16 +281,17 @@ export class ForceSim {
     this.mode = opts.mode ?? 'force'
     this.columnGap = opts.pathMode ? PATH_COLUMN_GAP : COLUMN_GAP
     for (const n of model.nodes) this.index.set(n.id, n)
-    if (this.mode !== 'layered') return
+    if (this.mode === 'force') return
     const previous = opts.previousLayered
-    if (previous && this.samePlacement(previous)) {
+    if (previous && previous.mode === this.mode && this.samePlacement(previous)) {
+      for (const r of previous.orbits) this.orbits.push(r)
       for (const band of previous.depthBands) this.depthBands.push(band)
       this.anchors = new Map(previous.anchors)
       this.alpha = previous.alpha
       this.copyPositions(previous)
       return
     }
-    this.placeLayered()
+    this.placeAnchors()
     this.alpha = 0
     if (previous && opts.animate && this.copyPositions(previous)) this.reheat(1)
   }
@@ -295,7 +303,7 @@ export class ForceSim {
       && this.nodes.every((node, i) => {
         const old = previous.nodes[i]
         return node.id === old.id && node.type === old.type && node.label === old.label
-          && node.orderTime === old.orderTime && node.depth === old.depth
+          && node.mainLine === old.mainLine && node.orderTime === old.orderTime && node.depth === old.depth
           && node.h === old.h && node.w === old.w && radiusOf(node) === radiusOf(old)
       })
       && this.edges.every((edge, i) => {
@@ -316,6 +324,104 @@ export class ForceSim {
     return moved
   }
 
+  private placeAnchors() {
+    this.placeLayered()
+    if (this.mode !== 'orbit') return
+    this.depthBands.length = 0
+    this.orbits.length = 0
+    const center = this.nodes.find(n => n.type === 'project') ?? this.nodes[0]
+    if (!center) return
+
+    // Keep the tree's column order. Within a ring, siblings occupy adjacent
+    // slots. Detached roots share the first ring without inventing an edge.
+    const columns = new Map<number, GraphNode[]>()
+    for (const n of this.nodes) {
+      if (n === center) continue
+      const column = columns.get(n.x) ?? []
+      column.push(n)
+      columns.set(n.x, column)
+    }
+    const parent = new Map<string, GraphNode>()
+    for (const e of this.edges) {
+      if (!['intent', 'premise', 'goal', 'delegation', 'brief'].includes(e.kind)) continue
+      const from = this.index.get(e.source)
+      const to = this.index.get(e.target)
+      if (from && to && from.x < to.x && from.x > (parent.get(to.id)?.x ?? -Infinity)) {
+        parent.set(to.id, from)
+      }
+    }
+    const extent = (n: GraphNode) => isCard(n) && n.type !== 'step'
+      ? Math.hypot(n.w, n.h) : radiusOf(n)
+    const rings = [...columns.keys()].sort((a, b) => a - b).map(x => columns.get(x)!)
+    const children = new Map<GraphNode, GraphNode[]>()
+    let outer = extent(center)
+    const gaps: number[] = []
+    const turn = 2 * Math.PI
+    for (const ring of rings) {
+      let max = 0
+      let perimeter = 0
+      for (const n of ring.sort((a, b) => a.y - b.y)) {
+        const owner = parent.get(n.id) ?? center
+        const siblings = children.get(owner) ?? []
+        siblings.push(n)
+        children.set(owner, siblings)
+        max = Math.max(max, extent(n))
+        perimeter += 2 * extent(n) + 16
+      }
+      const gap = outer - (this.orbits.at(-1) ?? 0) + 88 + max
+      const radius = Math.max(outer + 88 + max, perimeter / turn + max)
+      gaps.push(gap)
+      this.orbits.push(radius)
+      outer = radius + max
+    }
+    // A broad leaf level determines fit zoom. Use the available interior
+    // for the ancestors, respecting the minimum gap on both sides of a card.
+    const pitch = (this.orbits.at(-1) ?? 0) / Math.max(1, rings.length)
+    for (let i = rings.length - 2; i >= 0; i--) {
+      const limit = this.orbits[i + 1] - gaps[i + 1]
+      this.orbits[i] = Math.max(this.orbits[i], Math.min(limit, (i + 1) * pitch))
+    }
+
+    // Measure angular clearance from the outside in. A partial final ring
+    // stays inside its own branch instead of sending spokes across the hub.
+    const spans = new Map<GraphNode, number>()
+    const sum = (list: GraphNode[]) => list.reduce((total, n) => total + spans.get(n)!, 0)
+    for (let i = rings.length - 1; i >= 0; i--) {
+      for (const n of rings[i]) {
+        const own = 2 * Math.asin((extent(n) + 8) / this.orbits[i])
+        spans.set(n, Math.max(own, sum(children.get(n) ?? [])))
+      }
+    }
+    const scale = Math.max(1, sum(children.get(center) ?? []) / turn)
+    const angles = new Map<GraphNode, number>()
+    const distribute = (node: GraphNode, angle: number, span: number) => {
+      const list = children.get(node)
+      if (!list) return
+      const unit = span / sum(list)
+      let start = angle - span / 2
+      for (const child of list) {
+        const width = spans.get(child)! * unit
+        angles.set(child, start + width / 2)
+        spans.set(child, width)
+        start += width
+      }
+    }
+    center.x = center.y = 0
+    this.anchors.set(center.id, { x: 0, y: 0 })
+    distribute(center, 0, turn)
+    for (const [i, ring] of rings.entries()) {
+      const radius = this.orbits[i] * scale
+      this.orbits[i] = radius
+      for (const n of ring) {
+        const angle = angles.get(n)!
+        n.x = Math.cos(angle) * radius
+        n.y = Math.sin(angle) * radius
+        this.anchors.set(n.id, { x: n.x, y: n.y })
+        distribute(n, angle, spans.get(n)!)
+      }
+    }
+  }
+
   /**
    * Deterministic chain-tree placement.
    *
@@ -328,6 +434,11 @@ export class ForceSim {
   private placeLayered() {
     const project = this.nodes.find((n) => n.type === 'project') ?? this.nodes[0]
     if (!project) return
+    // The intent map is a layered graph, not a tree. Use compact columns.
+    if (this.edges.some((edge) => edge.kind === 'premise' && this.index.get(edge.source)?.type === 'step')) {
+      this.placeIntentColumns(project)
+      return
+    }
 
     // ---- layout tree: every node hangs off exactly one parent ----
     const children = new Map<string, GraphNode[]>()
@@ -363,7 +474,10 @@ export class ForceSim {
       const t = nodeOf(e.target)
       if (!s || !t) continue
       if (t.type !== 'step') continue
-      if (s.type !== 'fact' && s.type !== 'boundary' && s.type !== 'project') continue
+      // Intent map: the premise of a direction is another direction. The fact
+      // graph's premise source is a fact/boundary/brief; both are gates, so the
+      // same "deepest gate owns the slot" rule applies.
+      if (s.type !== 'fact' && s.type !== 'boundary' && s.type !== 'project' && s.type !== 'step') continue
       const held = stepParent.get(t.id)
       if (!held || s.depth > held.depth) stepParent.set(t.id, s)
     }
@@ -488,7 +602,6 @@ export class ForceSim {
       maxY = Math.max(maxY, n.y)
     }
     const shift = (minY + maxY) / 2
-    for (const n of this.nodes) n.y -= shift
 
     // ---- x: columns sized by what is actually drawn in them ----
     const halfWidth = (n: GraphNode) => {
@@ -507,7 +620,15 @@ export class ForceSim {
       columnX[col] =
         columnX[col - 1] + (widest.get(col - 1) ?? 0) + this.columnGap + (widest.get(col) ?? 0)
     }
+    // A wide tree with just a few branches used to compress its captions into
+    // one horizontal strip. Spread only the row centres, keeping tall trees,
+    // single rows and the compact path view at their measured spacing.
+    const span = maxY - minY
+    const rowScale = span > 0 && this.columnGap === COLUMN_GAP
+      ? Math.max(1, Math.min(3, columnX[lastColumn] / (3 * span)))
+      : 1
     for (const n of this.nodes) {
+      n.y = (n.y - shift) * rowScale
       n.x = columnX[column.get(n.id) ?? 0]
       n.vx = 0
       n.vy = 0
@@ -523,6 +644,95 @@ export class ForceSim {
     }
   }
 
+  /**
+   * Compact layered placement for the intent map: one column per direction
+   * depth, directions stacked inside their column, siblings grouped by parent so "how did the engagement actually go" reads left to right.
+   *
+   * Depth comes from the aggregated direction hops (graph/aggregate.ts), not
+   * from the tree recursion: a direction's branch width is not what decides its
+   * column, its hop distance from the brief is. Cross-links (reference/pin
+   * counts on the same edge) never bend a column.
+   */
+  private placeIntentColumns(project: GraphNode) {
+    const columns = new Map<number, GraphNode[]>()
+    for (const node of this.nodes) {
+      if (node === project) continue
+      const depth = Math.max(1, node.depth)
+      const list = columns.get(depth) ?? []
+      list.push(node)
+      columns.set(depth, list)
+    }
+    for (const list of columns.values()) {
+      list.sort((a, b) => {
+        const am = a.mainLine === true ? 0 : 1
+        const bm = b.mainLine === true ? 0 : 1
+        if (am !== bm) return am - bm
+        const at = a.orderTime ?? ''
+        const bt = b.orderTime ?? ''
+        if (at !== bt) return at < bt ? -1 : 1
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+      })
+    }
+    const depths = [...columns.keys()].sort((a, b) => a - b)
+    const halfWidth = (node: GraphNode) => Math.max(node.w, 8)
+    const xs = new Map<number, number>()
+    const source = new Map<string, GraphNode>()
+    for (const edge of this.edges) {
+      if (edge.kind !== 'premise') continue
+      const parent = this.index.get(edge.source)
+      const child = this.index.get(edge.target)
+      if (parent && child && parent.depth < child.depth && parent.depth > (source.get(child.id)?.depth ?? -1)) {
+        source.set(child.id, parent)
+      }
+    }
+    let right = halfWidth(project)
+    for (const depth of depths) {
+      const list = columns.get(depth)!
+      let half = 0
+      for (const node of list) half = Math.max(half, halfWidth(node))
+      const x = right + INTENT_COLUMN_GAP + half
+      xs.set(depth, x)
+      right = x + half
+    }
+    project.x = 0
+    project.y = 0
+    project.vx = 0
+    project.vy = 0
+    this.anchors.set(project.id, { x: 0, y: 0 })
+    for (const depth of depths) {
+      const list = columns.get(depth)!
+      const cx = xs.get(depth)!
+      // Stable sort keeps the time order among siblings. The previous
+      // column has already been placed, so adjacent families needn't cross.
+      list.sort((a, b) => (source.get(a.id)?.y ?? 0) - (source.get(b.id)?.y ?? 0))
+      let bottom = 0
+      for (const node of list) {
+        const half = Math.max(node.h, 8)
+        node.x = cx
+        node.y = bottom + half
+        bottom = node.y + half + INTENT_ROW_GAP
+        node.vx = node.vy = 0
+      }
+      const shift = (bottom - INTENT_ROW_GAP) / 2
+      for (const node of list) {
+        node.y -= shift
+        this.anchors.set(node.id, { x: node.x, y: node.y })
+      }
+    }
+    for (const depth of depths) {
+      const list = columns.get(depth)!
+      let half = 0
+      for (const node of list) half = Math.max(half, halfWidth(node))
+      this.depthBands.push({ depth, x1: xs.get(depth)! - half - BAND_PAD, x2: xs.get(depth)! + half + BAND_PAD })
+    }
+    this.depthBands.unshift({
+      depth: 0,
+      x1: project.x - halfWidth(project) - BAND_PAD,
+      x2: project.x + halfWidth(project) + BAND_PAD,
+    })
+    this.alpha = 0
+  }
+
   reheat(alpha = 0.85) {
     this.alpha = Math.max(this.alpha, alpha)
   }
@@ -536,7 +746,7 @@ export class ForceSim {
    * `relayout()`. (The force map has no anchors; its springs still settle.)
    */
   holdAt(id: string, x: number, y: number) {
-    if (this.mode !== 'layered') return
+    if (this.mode === 'force') return
     const node = this.index.get(id)
     if (!node) return
     node.x = x
@@ -552,14 +762,14 @@ export class ForceSim {
    * the dropped ones) back to where it already is and change nothing.
    */
   relayout() {
-    if (this.mode === 'layered') {
+    if (this.mode !== 'force') {
       // Remember where the nodes are painted, rebuild the slots, then put the
       // positions back: the springs carry them home, so a dropped node glides
       // back instead of teleporting.
       const painted = this.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y }))
       this.depthBands.length = 0
       this.anchors.clear()
-      this.placeLayered()
+      this.placeAnchors()
       for (const p of painted) {
         const node = this.index.get(p.id)
         if (!node) continue
@@ -584,13 +794,13 @@ export class ForceSim {
    * `exact`: neither approximation is in play there.
    */
   get tickStrategy(): 'exact' | 'barnes-hut' {
-    return this.mode !== 'layered' && this.nodes.length >= BH_MIN_NODES
+    return this.mode === 'force' && this.nodes.length >= BH_MIN_NODES
       ? 'barnes-hut'
       : 'exact'
   }
 
   tick() {
-    if (this.mode === 'layered') {
+    if (this.mode !== 'force') {
       // The tree layout is the picture; there is nothing to settle. A drag can
       // still lift a node off its slot, so a gentle spring returns it once the
       // pointer lets go (the same elastic feel the force map has).

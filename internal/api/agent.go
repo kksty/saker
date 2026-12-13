@@ -289,8 +289,8 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/playbooks/{id}/history", s.playbookHistory)
 	// Curation of the project's knowledge table: a tactic is shared between
 	// intents, so these act on every entry, not only the ones this run
-	// declared. The status rule (a non-executor's edit of a confirmed entry
-	// drops it back to candidate) lives in the store. Deletion and
+	// declared. Confirmation is decided by content version plus evidence, not
+	// by the caller's role; that rule lives in the store. Deletion and
 	// nominating an entry as world knowledge stay on the project face.
 	mux.HandleFunc("PATCH /api/playbooks/{id}", s.editPlaybook)
 	mux.HandleFunc("POST /api/playbooks/{id}/archive", s.archivePlaybook)

@@ -63,7 +63,7 @@ export function documentRevisionNote(
 export function documentSaveError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'document_conflict') {
-      return '文档已被改过：刷新看当前版再改，别覆盖刚保存的内容。'
+      return '文档已被改过，本次未保存。请先复制草稿，再刷新看当前版。'
     }
     if (error.code === 'document_no_open_goal') {
       return '现在没有未收口的目标：先在概览追加或恢复目标，再来改目标文档。'
@@ -74,10 +74,19 @@ export function documentSaveError(error: unknown): string {
   }
   return error instanceof Error ? error.message : String(error)
 }
+// Two different goals can have the same revision number.
+type DocumentBase = { revision: number; goal_id?: string }
+
+export function draftChange(base: DocumentBase, current: DocumentBase) {
+  if (base.goal_id !== current.goal_id) return '当前目标已切换。请复制草稿，取消编辑后核对目标。'
+  if (base.revision !== current.revision) return `草稿基于第 ${base.revision} 版，当前为第 ${current.revision} 版。`
+  return ''
+}
+
 /** The save body: the new text plus the revision this page actually read. Without
  *  the second half a save silently overwrites whatever landed in between. */
 export function documentSaveBody(
-  doc: { revision: number; goal_id?: string },
+  doc: DocumentBase,
   text: string,
 ): { text: string; revision: number; goal_id?: string } {
   const body = { text, revision: doc.revision }

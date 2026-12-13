@@ -586,6 +586,8 @@ type Fact struct {
 	// bind to the version they proved; a changed claim returns to unverified.
 	// The display title and the review status are not part of the claim.
 	ClaimVersion uint64 `json:"claim_version"`
+	// ClaimEnteredAt mirrors the journal time of a correction, never a title edit.
+	ClaimEnteredAt *time.Time `json:"claim_entered_at,omitempty"`
 	// ClaimHash fingerprints the proven assertion, so a review can detect that
 	// it judged different content even when the version was not supplied.
 	ClaimHash string `json:"claim_hash"`
@@ -757,16 +759,20 @@ const (
 //
 // Curation is not declaration. The operator, the commander and any executor may
 // rewrite an entry's text, archive or restore it, retire it, and each act
-// appends one PlaybookCuration. Confirmation belongs to the text the executor
-// used, so an operator's or commander's edit of a confirmed row drops it back to
-// candidate; the executor's own edit keeps the status, and its next declaration
-// of the title restores confirmation.
+// appends one PlaybookCuration. Confirmation belongs to a content version: every
+// confirmation receipt binds the ContentVersion/ContentHash it accepted, and a
+// substantive rewrite (When/Doc/Outcome) bumps ContentVersion and can only be
+// confirmed again by citing evidence for the new content. A formatting-only
+// rewrite (tags, whitespace, line endings) leaves the version and the label
+// alone. The curator's role is audit (PlaybookCuration.By), never a reason to
+// confirm or demote.
 //
 // Status is the writer's declaration, not a verdict: only Confirmed(facts)
 // answers "may this be called confirmed", from a non-empty provenance whose
 // every source exists, is not withdrawn, carries evidence and matches the claim
-// version the confirmation bound. It is re-derived on every read, so a later
-// withdrawal downgrades the row without rewriting the stored declaration.
+// version the confirmation bound, and from a newest receipt bound to the current
+// content. It is re-derived on every read, so a later withdrawal or rewrite
+// downgrades the row without rewriting the stored declaration or its history.
 //
 // Doc is prompt text handed to a later executor. It is never executed, and it
 // is treated as untrusted: the brief says "核对再用".
@@ -780,9 +786,15 @@ type Playbook struct {
 	// silently re-using a different assertion.
 	FromFactClaims map[string]uint64 `json:"from_fact_claims,omitempty"`
 	// Confirmations is the append-only receipt history: each explicit
-	// confirmation records when, by whom/what run, and which claim versions it
-	// accepted. A later re-confirmation appends; it never rewrites an older one.
+	// confirmation records when, by whom/what run, which claim versions and which
+	// content version it accepted. A later re-confirmation appends; it never
+	// rewrites an older one. Only the newest receipt can carry the current label.
 	Confirmations []PlaybookConfirmation `json:"confirmations,omitempty"`
+	// ContentVersion counts substantive rewrites of the asserted text
+	// (When/Doc/Outcome). It starts at 0 and only the store bumps it; archival,
+	// restore, retirement and formatting-only edits leave it alone, so a
+	// confirmation receipt can name the exact content it accepted.
+	ContentVersion uint64 `json:"content_version"`
 	// Curations is the append-only curation history: each explicit text edit,
 	// archival, restore or retirement records when, by whom, and (for a
 	// retirement) why. Like Confirmations, it only ever appends.
@@ -790,12 +802,17 @@ type Playbook struct {
 	// SourceChanged/SourceChange are computed on read. They say that a stored
 	// confirmation no longer rests on the current source claims; the row and its
 	// confirmation history are left exactly as written.
-	SourceChanged bool               `json:"source_changed,omitempty"`
-	SourceChange  string             `json:"source_change,omitempty"`
-	Pattern       *ExperiencePattern `json:"pattern,omitempty"`
-	RequiredTags  []string           `json:"required_tags,omitempty"`
-	ID            string             `json:"id"`
-	Title         string             `json:"title"`
+	SourceChanged bool   `json:"source_changed,omitempty"`
+	SourceChange  string `json:"source_change,omitempty"`
+	// ContentChanged/ContentChange are computed on read. They say that the newest
+	// confirmation receipt was written for older content: the row now asserts a
+	// different applicability, body or result than the one that was confirmed.
+	ContentChanged bool               `json:"content_changed,omitempty"`
+	ContentChange  string             `json:"content_change,omitempty"`
+	Pattern        *ExperiencePattern `json:"pattern,omitempty"`
+	RequiredTags   []string           `json:"required_tags,omitempty"`
+	ID             string             `json:"id"`
+	Title          string             `json:"title"`
 	// When is one line: what this buys you and when it applies.
 	When string `json:"when"`
 	// Doc is steps/commands/limits, written by whoever ran it.
@@ -807,7 +824,8 @@ type Playbook struct {
 	Origin  string `json:"origin"` // executor|commander
 	// Status is what the writer declared (confirmed|candidate|retired). It is
 	// not the confirmation label: readers must ask Confirmed(facts), because the
-	// declaration cannot see whether its sources were verified afterwards.
+	// declaration cannot see whether its sources or its content still match what
+	// was confirmed.
 	Status string `json:"status"`
 	// FromFactIDs is provenance. A commander nomination without at least one
 	// existing fact is refused: no observation, no knowledge.
@@ -819,15 +837,22 @@ type Playbook struct {
 
 // PlaybookConfirmation is one explicit confirmation of a reusable tactic. It
 // is a receipt, not a verdict: the row's confirmed label is re-derived from the
-// current sources, while this record says which assertion versions were
-// accepted at the time. An empty FromFactClaims means a legacy receipt that did
-// not bind versions.
+// current sources and current content, while this record says which assertion
+// versions and which content version were accepted at the time. An empty
+// FromFactClaims means a legacy receipt that did not bind source versions; an
+// empty ContentHash means a legacy receipt that did not bind content (see
+// Playbook.ContentProblem for how both are read).
 type PlaybookConfirmation struct {
 	At             time.Time         `json:"at"`
 	Origin         string            `json:"origin,omitempty"`
 	SourceRunID    string            `json:"source_run_id,omitempty"`
 	FromFactIDs    []string          `json:"from_fact_ids"`
 	FromFactClaims map[string]uint64 `json:"from_fact_claims,omitempty"`
+	// ContentVersion/ContentHash name the asserted content (When/Doc/Outcome)
+	// this receipt accepted. Both are written by the store from the row it
+	// confirmed; no request shape can set them.
+	ContentVersion uint64 `json:"content_version"`
+	ContentHash    string `json:"content_hash,omitempty"`
 }
 
 // PlaybookCuration is one explicit curation of a playbook entry: who filed it
@@ -1424,6 +1449,14 @@ type Goal struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// ReviewKindAttempt marks a review record that did NOT produce a judgment: the
+// run ended but left no readable verdict (missing/invalid review.json), or the
+// verdict it wrote was unusable. Such a record keeps the attempt and the
+// platform's diagnostic; it must never be read as the model's opinion about the
+// assertion. An empty Kind on a record means a judgment — that includes every
+// historical row, so old ledgers decode unchanged.
+const ReviewKindAttempt = "attempt"
+
 // Review is one independent review record on one fact. It is append-only: it
 // says who looked, when, at which assertion version, with what verdict and
 // notes. It never rewrites the fact — a review is evidence about a claim, not
@@ -1433,15 +1466,33 @@ type Review struct {
 	// asynchronous verifier carries the version it started with; if the claim
 	// changed meanwhile the store refuses the stale verdict. A zero version on
 	// input means a synchronous human verdict recorded under the store lock.
-	ClaimVersion uint64    `json:"claim_version"`
-	ClaimHash    string    `json:"claim_hash"`
-	ID           string    `json:"id"`
-	FactID       string    `json:"fact_id"`
-	Verdict      string    `json:"verdict"` // pass|needs_evidence|reject
-	Notes        string    `json:"notes,omitempty"`
-	VerifierRun  string    `json:"verifier_run,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	ClaimVersion uint64 `json:"claim_version"`
+	ClaimHash    string `json:"claim_hash"`
+	ID           string `json:"id"`
+	FactID       string `json:"fact_id"`
+	// Kind is empty for a judgment record and ReviewKindAttempt for a record of
+	// an attempt that produced no judgment. Readers that answer "what did the
+	// review conclude" must skip attempts; the attempt's cause lives in
+	// Diagnostic, not in Notes.
+	Kind string `json:"kind,omitempty"`
+	// Verdict is the judgment enum. On an attempt record it is only the store's
+	// required placeholder (needs_evidence) and is NOT a conclusion; use
+	// IsJudgment to decide whether it means anything.
+	Verdict string `json:"verdict"` // pass|needs_evidence|reject
+	// Notes is the reviewer's own text. Empty on a pass means the pass was
+	// recorded without a stated basis — a gap to show, not a reason to invent.
+	Notes string `json:"notes,omitempty"`
+	// Diagnostic is platform-written text about the review itself: a missing or
+	// invalid verdict file, or a refused integrity check. It is never presented
+	// as the model's opinion and never replaces Notes.
+	Diagnostic  string    `json:"diagnostic,omitempty"`
+	VerifierRun string    `json:"verifier_run,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 }
+
+// IsJudgment reports whether the record states a conclusion. Historical rows
+// (empty Kind) are judgments; a failed/absent verdict attempt is not.
+func (r Review) IsJudgment() bool { return r.Kind != ReviewKindAttempt }
 
 // Usage is the token accounting of one turn. Known=false means the harness did
 // not report usage at all (do not print 0 as if it were measured); Missing counts
@@ -1692,7 +1743,13 @@ type EvalStop struct {
 
 // Run is one executor invocation for one intent.
 type Run struct {
-	NativeSubagentCalls int `json:"native_subagent_calls,omitempty"`
+	// Creation-time settings and session observations are independent. Model
+	// remains the compatibility display field for older clients.
+	ConfiguredModel      string `json:"configured_model,omitempty"`
+	SessionModel         string `json:"session_model,omitempty"`
+	ControllerRevision   string `json:"controller_revision,omitempty"`
+	ControllerBuildState string `json:"controller_build_state,omitempty"`
+	NativeSubagentCalls  int    `json:"native_subagent_calls,omitempty"`
 	// NativeSubagentActive is history from before actual session state was
 	// observed: it counted subagent tool calls without results. New runs do not
 	// update it; readers should prefer SessionActivity and fall back to this

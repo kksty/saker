@@ -391,7 +391,7 @@ func TestEnvAndArgsAreTheHarnessContract(t *testing.T) {
 		!strings.Contains(got, "CYBER_MODEL=qwen") || !strings.Contains(got, "CYBER_PROVIDER=openai") {
 		t.Fatalf("env = %v", m.Env())
 	}
-	if got := strings.Join(m.Args(), " "); got != "--context-window 131072 --max-tokens 4096" {
+	if got := strings.Join(m.AuditArgs(), " "); got != "--context-window 131072 --max-tokens 4096" {
 		t.Fatalf("args = %q", got)
 	}
 }

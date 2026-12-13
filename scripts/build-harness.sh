@@ -3,20 +3,22 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-harness="${HARNESS_DIR:-$root/.build/harness-src}"
 
 command -v go >/dev/null 2>&1 || {
   echo "找不到 go：请安装 Go 1.26+ 并确保在 PATH 中。" >&2
   exit 1
 }
 
-[ -f "$harness/go.mod" ] || {
-  echo "找不到 $harness/go.mod：本仓库不内置 harness/" >&2
-  echo "先单独 clone kksty/cyber-harness 的 saker/fixes，再用 HARNESS_DIR 指过去：" >&2
-  echo "  git clone --branch saker/fixes https://github.com/kksty/cyber-harness.git .build/harness-src" >&2
-  echo "  HARNESS_DIR=.build/harness-src ./scripts/build-harness.sh" >&2
-  exit 1
-}
+# The resolver is itself a Go program that may need to download modules; give it
+# the same fallback proxy as the build, or a cold cache fails before -Proxy is
+# ever applied.
+harness=$(GOPROXY="${GOPROXY:-https://goproxy.cn,direct}" \
+  GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" \
+  go -C "$root" run ./cmd/saker-manifest -resolve-harness-dir "-repo=$root")
+if [ "${1:-}" = "--resolve-only" ]; then
+  printf '%s\n' "$harness"
+  exit 0
+fi
 
 out="${1:-$root/bin/cyber-harness}"
 # Relative -Out/-ScanOut are resolved against the repository root, exactly like

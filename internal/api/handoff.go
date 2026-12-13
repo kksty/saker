@@ -91,9 +91,11 @@ func (s *Server) handoffIntent(w http.ResponseWriter, r *http.Request) {
 // ReleaseHandoff is the only thing that clears HandoffOperation, and
 // BeginHandoff refuses while it is set: a silent failure here leaves a
 // direction that can neither be dispatched nor handed off again, with the
-// caller's own error saying nothing about it.
+// caller's own error saying nothing about it. An ErrHandoffConflict is not that
+// failure: it means a later decision (an operator park) already invalidated the
+// token, so there is no hold left to release.
 func (s *Server) releaseHandoffHold(id, why, owner string) {
-	if err := s.Store.ReleaseHandoff(id, why, owner); err != nil {
+	if err := s.Store.ReleaseHandoff(id, why, owner); err != nil && !errors.Is(err, store.ErrHandoffConflict) {
 		log.Printf("handoff %s: 释放交接态失败（%s）：%v；该意图仍处于交接态，派发与再次交接都会被拒", id, why, err)
 	}
 }
@@ -225,10 +227,11 @@ func (s *Server) buildHandoff(in model.Intent, note string) model.Handoff {
 				h.Evidence = append(h.Evidence, uri)
 			}
 		}
-		if len(h.Facts) >= 30 {
-			break
-		}
 	}
+	// The save scope is every cited fact: SaveHandoff freezes each id's record
+	// and claim version in the same write, so an omitted id or version would not
+	// exist anywhere. The first-screen limit belongs to the renderer
+	// (handoffFactsShown), not here.
 	// Newest first, and only runs that actually said something.
 	runs := s.Store.Runs()
 	for i := len(runs) - 1; i >= 0 && len(h.Attempts) < 5; i-- {
@@ -281,11 +284,13 @@ type handoffAuthorization struct {
 	SourceArchiveError  string
 }
 
+// handoffFactsShown bounds one brief's first screen. It is a display limit only:
+// the snapshot keeps every cited id and its frozen versions, so an id beyond the
+// limit is still resolvable and the reader is told how many were not expanded
+// instead of assuming the list is complete.
+const handoffFactsShown = 30
+
 func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffAuthorization) string {
-	byID := map[string]model.Fact{}
-	for _, f := range db.Facts {
-		byID[f.ID] = f
-	}
 	var b strings.Builder
 	b.WriteString("\n\n## 交接（新执行者）\n")
 	b.WriteString("旧对话没有带过来。以下是交接索引，完整事实与历史可按 ID 续读；本轮前提和约束以当前任务书为准。")
@@ -326,65 +331,149 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 	if h.Note != "" {
 		b.WriteString("\n### 交接说明\n" + h.Note + "\n")
 	}
-	if len(h.Facts) > 0 {
-		b.WriteString("\n### 交接时登记的事实\n")
-		for _, id := range h.Facts {
-			f, ok := byID[id]
-			if !ok {
-				fmt.Fprintf(&b, "- `%s`：当前快照不存在，不能作为前提\n", id)
-				continue
-			}
-			if f.Unusable() {
-				fmt.Fprintf(&b, "- `%s`：已撤回；只能按 ID 查阅历史，不再作为依据\n", id)
-				continue
-			}
-			if version, known := h.FactClaimVersions[id]; known && version != f.ClaimVersion {
-				fmt.Fprintf(&b, "- `%s`：交接时记录 v%d / 断言 v%d，当前断言 v%d；引用已过期，按 ID 重读后重新判断\n", id, h.FactVersions[id], version, f.ClaimVersion)
-				continue
-			}
-			claim, claimKnown := h.FactClaimVersions[id]
-			record, recordKnown := h.FactVersions[id]
-			switch {
-			case !claimKnown:
-				fmt.Fprintf(&b, "- `%s`：交接时未记录断言版本；当前断言 v%d；按当前账本重读后判断：\n", id, f.ClaimVersion)
-			case recordKnown:
-				fmt.Fprintf(&b, "- `%s`：交接时记录 v%d / 断言 v%d；按当前账本状态展示：\n", id, record, claim)
-			default:
-				fmt.Fprintf(&b, "- `%s`：断言 v%d；按当前账本状态展示：\n", id, claim)
-			}
-			// Same display rule as an ordinary dispatch: the id, kind and
-			// evidence index are fixed, and the body follows the current ledger
-			// row and claim version.
-			b.WriteString(renderFact(f, factConditionLabels(db, f)...))
-		}
-	}
-	if len(h.Evidence) > 0 {
-		b.WriteString("\n### 交接时记录的证据位置（相对当前 case）\n")
-		for _, uri := range h.Evidence {
-			rel, err := filepath.Rel(in.ID, filepath.FromSlash(uri))
-			if err == nil {
-				fmt.Fprintf(&b, "- `%s`\n", filepath.ToSlash(rel))
-			}
-		}
-	}
-	if len(h.Attempts) > 0 {
-		b.WriteString("\n### 此前的尝试与停止原因\n")
-		for _, a := range h.Attempts {
-			fmt.Fprintf(&b, "- %s\n", a)
-		}
-	}
+	writeHandoffFacts(&b, db, h)
+	writeHandoffEvidence(&b, in, h)
+	writeHandoffAttempts(&b, h)
 	if h.Wait != nil && !h.Wait.WakePending {
-		if h.Wait.Operator != nil {
-			fmt.Fprintf(&b, "\n### 人工交接\n请求 %s：%s。人工是否完成以控制面收据为准，不能自行确认。\n", h.Wait.Operator.ID, h.Wait.Operator.Request)
-			if h.Wait.Operator.Resolution == model.OperatorUnavailable {
-				fmt.Fprintf(&b, "操作员明确无法完成：%s。缺失登录前提未获得，相关测试未覆盖，按授权与当前实际访问能力重新判断。\n", h.Wait.Operator.Response)
-			} else if h.Wait.Operator.CompletedAt != nil {
-				fmt.Fprintf(&b, "操作员完成说明：%s。完成回执不等于登录有效；继续前核对实际会话与访问权限。\n", h.Wait.Operator.Response)
-			}
+		writeHandoffWait(&b, h.Wait)
+	}
+	return b.String()
+}
 
-		} else if len(h.Wait.Actions) > 0 {
-			fmt.Fprintf(&b, "\n### 外部动作等待\n仍在等待：%s（mode=%s，deadline=%s）。结果未知时需要核对，记录不代表执行或成功。\n", strings.Join(h.Wait.Actions, ", "), h.Wait.Mode, deadlineText(h.Wait.Deadline))
+// writeHandoffFacts renders the first screen of the snapshot's cited facts. The
+// snapshot stores all of them (and their versions); only this view is bounded,
+// and the omitted ids are named so the reader can read them by id instead of
+// mistaking the first screen for the whole set.
+func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
+	byID := map[string]model.Fact{}
+	for _, f := range db.Facts {
+		byID[f.ID] = f
+	}
+	shown := h.Facts
+	if len(shown) > handoffFactsShown {
+		shown = shown[:handoffFactsShown]
+	}
+	if len(shown) == 0 {
+		return
+	}
+	b.WriteString("\n### 交接时登记的事实\n")
+	for _, id := range shown {
+		f, ok := byID[id]
+		if !ok {
+			fmt.Fprintf(b, "- `%s`：当前快照不存在，不能作为前提\n", id)
+			continue
 		}
+		if f.Unusable() {
+			fmt.Fprintf(b, "- `%s`：已撤回；只能按 ID 查阅历史，不再作为依据\n", id)
+			continue
+		}
+		if version, known := h.FactClaimVersions[id]; known && version != f.ClaimVersion {
+			fmt.Fprintf(b, "- `%s`：交接时记录 v%d / 断言 v%d，当前断言 v%d；引用已过期，按 ID 重读后重新判断\n", id, h.FactVersions[id], version, f.ClaimVersion)
+			continue
+		}
+		claim, claimKnown := h.FactClaimVersions[id]
+		record, recordKnown := h.FactVersions[id]
+		switch {
+		case !claimKnown:
+			fmt.Fprintf(b, "- `%s`：交接时未记录断言版本；当前断言 v%d；按当前账本重读后判断：\n", id, f.ClaimVersion)
+		case recordKnown:
+			fmt.Fprintf(b, "- `%s`：交接时记录 v%d / 断言 v%d；按当前账本状态展示：\n", id, record, claim)
+		default:
+			fmt.Fprintf(b, "- `%s`：断言 v%d；按当前账本状态展示：\n", id, claim)
+		}
+		// Same display rule as an ordinary dispatch: the id, kind and
+		// evidence index are fixed, and the body follows the current ledger
+		// row and claim version.
+		b.WriteString(renderFact(f, factConditionLabels(db, f)...))
+	}
+	if omitted := len(h.Facts) - len(shown); omitted > 0 {
+		fmt.Fprintf(b, "\n另有 %d 条未展开（%s 可回查）；快照保存了全部所引事实 ID 与交接时版本，按 ID 读取当前账本。\n",
+			omitted, strings.Join(h.Facts[len(shown):], "、"))
+	}
+}
+
+func writeHandoffEvidence(b *strings.Builder, in model.Intent, h model.Handoff) {
+	if len(h.Evidence) == 0 {
+		return
+	}
+	b.WriteString("\n### 交接时记录的证据位置（相对当前 case）\n")
+	for _, uri := range h.Evidence {
+		if rel, err := filepath.Rel(in.ID, filepath.FromSlash(uri)); err == nil {
+			fmt.Fprintf(b, "- `%s`\n", filepath.ToSlash(rel))
+		}
+	}
+}
+
+func writeHandoffAttempts(b *strings.Builder, h model.Handoff) {
+	if len(h.Attempts) == 0 {
+		return
+	}
+	b.WriteString("\n### 此前的尝试与停止原因\n")
+	for _, a := range h.Attempts {
+		fmt.Fprintf(b, "- %s\n", a)
+	}
+}
+
+func writeHandoffWait(b *strings.Builder, w *model.Wait) {
+	if w.Operator != nil {
+		fmt.Fprintf(b, "\n### 人工交接\n请求 %s：%s。人工是否完成以控制面收据为准，不能自行确认。\n", w.Operator.ID, w.Operator.Request)
+		if w.Operator.Resolution == model.OperatorUnavailable {
+			fmt.Fprintf(b, "操作员明确无法完成：%s。缺失登录前提未获得，相关测试未覆盖，按授权与当前实际访问能力重新判断。\n", w.Operator.Response)
+		} else if w.Operator.CompletedAt != nil {
+			fmt.Fprintf(b, "操作员完成说明：%s。完成回执不等于登录有效；继续前核对实际会话与访问权限。\n", w.Operator.Response)
+		}
+		return
+	}
+	if len(w.Actions) > 0 {
+		fmt.Fprintf(b, "\n### 外部动作等待\n仍在等待：%s（mode=%s，deadline=%s）。结果未知时需要核对，记录不代表执行或成功。\n", strings.Join(w.Actions, ", "), w.Mode, deadlineText(w.Deadline))
+	}
+}
+
+// handoffHistorySection is the same snapshot read from a later turn of the
+// session the handoff started. The snapshot is history now: it says which run
+// this session replaced, not that this turn is another handoff. Rendering the
+// replacement block here made a continuation carry both「本轮续跑」and「交接（新执行者）」,
+// and re-presented the handoff-time wait as the current one.
+//
+// It stays reachable with the frozen versions so a reader can recover what the
+// session was told when it started; the current identity, source run, premises
+// and open items come from this round's task book and the current ledger.
+func handoffHistorySection(db store.DB, in model.Intent, h model.Handoff) string {
+	var b strings.Builder
+	b.WriteString("\n\n## 上一轮接班记录（历史，不是本轮交接）\n")
+	from := strings.TrimSpace(h.FromRun)
+	if from == "" {
+		from = "无（交接时该意图还没跑过）"
+	}
+	created := "未知"
+	if !h.CreatedAt.IsZero() {
+		created = h.CreatedAt.Format(time.RFC3339)
+	}
+	fmt.Fprintf(&b, "本意图的最近一次接班记录：交接 v%d，来源运行 %s（来源代次 %d → 接班代次 %d），快照记录于 %s。", h.Version, from, h.FromGeneration, h.ToGeneration, created)
+	fmt.Fprintf(&b, "本轮是第 %d 代、同一意图的续跑，不是新的交接；来源运行如上，当前前提、进度与未决事项以本轮任务书和账本为准，旧说明只是历史判断。\n", in.Attempts)
+	if h.Note != "" {
+		b.WriteString("\n### 接班时的交接说明（历史，不是本轮指令）\n" + h.Note + "\n")
+	}
+	writeHandoffFacts(&b, db, h)
+	writeHandoffAttempts(&b, h)
+	if h.Wait != nil {
+		// The old wait condition is exactly what must not be read as the current
+		// one: the claim may have consumed it, rebound it or replaced it since.
+		// The headings stay historical, so none of them can pass for this round's
+		// wait section.
+		b.WriteString("\n### 接班时的等待条件（历史，不代表本轮仍在等待）\n")
+		switch {
+		case h.Wait.WakePending:
+			fmt.Fprintf(&b, "接班时等待已就绪（%s），结果随当班输入交付。\n", h.Wait.WakeReason)
+			for _, r := range h.Wait.Results {
+				fmt.Fprintf(&b, "- 外部动作 `%s` state=%s result=%q\n", r.ActionID, r.Status, r.Result)
+			}
+		case h.Wait.Operator != nil:
+			fmt.Fprintf(&b, "接班时的人工交接：请求 %s：%s。人工是否完成以控制面收据为准，不能自行确认。\n", h.Wait.Operator.ID, h.Wait.Operator.Request)
+		case len(h.Wait.Actions) > 0:
+			fmt.Fprintf(&b, "接班时仍在等待：%s（mode=%s，deadline=%s）。\n", strings.Join(h.Wait.Actions, ", "), h.Wait.Mode, deadlineText(h.Wait.Deadline))
+		}
+		b.WriteString("以上是接班时的条件；本轮是否仍在等待、等待什么，以本轮输入与账本的当前记录为准。\n")
 	}
 	return b.String()
 }

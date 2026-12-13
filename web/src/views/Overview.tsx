@@ -1,3 +1,6 @@
+import { ProjectPhase } from '@/components/ProjectPhase'
+import { capacityReading } from '@/lib/dashboard'
+import { errorText } from '@/lib/error-text'
 import { GoalEditorDialog } from '@/components/GoalEditorDialog'
 import { useSessionState } from '@/lib/session-state'
 import { SealGoalDialog } from '@/components/SealGoalDialog'
@@ -36,7 +39,7 @@ import {
   StatusIndicator,
 } from '@cyber/ui'
 import { cn } from '@cyber/theme'
-import { Page, Panel, pageGutter } from '@/components/Page'
+import { DetailSection, Page, Panel, pageGutter } from '@/components/Page'
 import { ChatComposer } from '@/components/ChatComposer'
 import { CreateGoalDialog } from '@/components/CreateGoalDialog'
 import { FreshnessPill } from '@/components/FreshnessPill'
@@ -65,7 +68,7 @@ import {
 } from '@/lib/format'
 import { usePoll } from '@/lib/hooks'
 import type { AsyncState } from '@/lib/hooks'
-import { projectStatusSummary } from '@/lib/project-status'
+import { pendingCount, projectStatusSummary } from '@/lib/project-status'
 import { watchdogEvents } from '@/lib/watchdog-events'
 import type { BoardItem, BoardResponse, Goal, OperatorFrontierItem, OperatorInbox, ProjectInfo, Run } from '@/lib/types'
 
@@ -179,7 +182,7 @@ export function Overview({
       await api.decide('operator')
       setStartNote('已排队：指挥官会读 board 派发，去「图谱」或「运行」看进展。')
     } catch (e) {
-      setStartNote(e instanceof Error ? e.message : String(e))
+      setStartNote(errorText(e))
     } finally {
       setStarting(false)
     }
@@ -203,16 +206,16 @@ export function Overview({
       title="概览"
       // Tier 1: the one thing that changes every few seconds. It owns the slot
       // after the title, so the eye finds it before any counter.
-      status={<LiveMeta board={board} />}
+      status={<ProjectPhase decider={board?.decider} />}
       // Tier 2: reference. One muted line beside the actions; the separators
       // are dots, not three hairlines, so it reads as one quiet group.
       meta={
         <>
-          <span className="text-[11px] text-ink-3">
+          <span className="text-xs text-ink-3">
             快照 <span className="font-mono saker-nums">{board ? fmtTime(board.generated_at) : '—'}</span>
           </span>
           <MetaDot />
-          <span className="text-[11px] text-ink-3" title="项目全部模型调用合计（含裁判），模型上报">
+          <span className="text-xs text-ink-3" title="项目全部模型调用合计（含裁判），模型上报">
             Token 合计 <span className="font-mono saker-nums">{usageBreakdownView(usage.data).all.text}</span>
           </span>
         </>
@@ -382,14 +385,14 @@ export function Overview({
               <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
                 <ScrollText className="h-4 w-4 shrink-0 text-ink-3" />
                 <span className="saker-section-title">运行与投递诊断</span>
-                <span className="hidden text-[11px] text-ink-3 sm:inline">交接告警 · 模型 / 宿主 / 投递积压</span>
+                <span className="hidden text-xs text-ink-3 sm:inline">交接告警 · 模型 / 宿主 / 投递积压</span>
                 <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-ink-3 transition-transform" />
               </summary>
               <div className="space-y-4 border-t border-hairline p-4">
                 <details className="saker-inset rounded-lg" data-testid="overview-brief">
                   <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12px] font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden [&[open]>svg]:rotate-180">
                     <ScrollText className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" /> 项目简报
-                    <span className="ml-auto text-[11px] font-normal text-ink-3">当前口径，可动态补充</span>
+                    <span className="ml-auto text-xs font-normal text-ink-3">当前口径，可动态补充</span>
                   </summary>
                   <p className="saker-break max-h-48 overflow-y-auto whitespace-pre-wrap px-3 pb-3 text-[12.5px] leading-relaxed text-ink-2">
                     {scope}
@@ -409,14 +412,14 @@ export function Overview({
                         最近 <span className="font-mono saker-nums">{board.handoff_warnings!.length}</span> 个历史 run 有非致命告警（已带入下一轮提示词）
                       </div>
                       {board.handoff_warnings!.slice(0, 3).map((w) => (
-                        <div key={w.run} className="saker-break text-[11px] leading-relaxed text-ink-2">
+                        <div key={w.run} className="saker-break text-xs leading-relaxed text-ink-2">
                           <span className="font-mono">{w.run}</span>
                           {w.intent_id ? ` · ${w.intent_id}` : ''}：{w.warnings[0] ?? ''}
                           {w.warnings.length > 1 ? `（共 ${w.warnings.length} 条）` : ''}
                         </div>
                       ))}
                       {board.handoff_warnings!.length > 3 && (
-                        <div className="text-[11px] text-ink-3">…更多见「运行」页每条 run 的告警列表</div>
+                        <div className="text-xs text-ink-3">…更多见「运行」页每条 run 的告警列表</div>
                       )}
                     </div>
                   </Callout>
@@ -428,7 +431,7 @@ export function Overview({
                         最近 <span className="font-mono saker-nums">{board.ingest_pending!.length}</span> 个 run 已结束但交接入账未完成（修复不重跑执行者）
                       </div>
                       {board.ingest_pending!.slice(0, 3).map((w) => (
-                        <div key={w.run} className="saker-break text-[11px] leading-relaxed text-ink-2">
+                        <div key={w.run} className="saker-break text-xs leading-relaxed text-ink-2">
                           <span className="font-mono">{w.run}</span>
                           {w.intent_id ? ` · ${w.intent_id}` : ''}：已入账 {w.persisted}/{w.declared} 条
                           {w.pending?.[0]
@@ -439,7 +442,7 @@ export function Overview({
                         </div>
                       ))}
                       {board.ingest_pending!.length > 3 && (
-                        <div className="text-[11px] text-ink-3">…更多见「运行」页每条 run 的交接入账状态</div>
+                        <div className="text-xs text-ink-3">…更多见「运行」页每条 run 的交接入账状态</div>
                       )}
                     </div>
                   </Callout>
@@ -491,38 +494,7 @@ export function Overview({
 // ---- header + metric primitives -------------------------------------------
 
 function MetaDot() {
-  return <span aria-hidden="true" className="text-[11px] text-ink-3/40">·</span>
-}
-
-/**
- * The live phase, in the header's one fixed status slot.
- *
- * It is the only header item that changes every few seconds, so it gets a chip
- * of its own: a semantic dot plus a 12px label in ink-2. The reference line
- * (snapshot / layout / tokens) stays at 11px ink-3, one step quieter, and
- * nothing here moves with the page's content.
- */
-function LiveMeta({ board }: { board?: BoardResponse }) {
-  const phase = phaseOf(board?.decider)
-  const live = isPhaseActive(phase)
-  const label = !board ? '状态未读取' : live ? PHASE_LABEL[phase] ?? phase : phase === 'paused' ? '已暂停' : phase === 'blocked' ? '未就绪' : '空闲'
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-1/70 px-2 py-0.5 text-[12px] leading-5 text-ink-2">
-      <span
-        className={cn(
-          'h-1.5 w-1.5 shrink-0 rounded-full',
-          live
-            ? 'motion-safe:animate-pulse bg-info'
-            : phase === 'paused'
-              ? 'bg-warning'
-              : phase === 'blocked'
-                ? 'bg-caution'
-                : 'bg-ink-3/50',
-        )}
-      />
-      {label}
-    </span>
-  )
+  return <span aria-hidden="true" className="text-xs text-ink-3/40">·</span>
 }
 
 /**
@@ -551,9 +523,9 @@ function KeyMetrics({
   frontier: OperatorFrontierItem[]
   onNavigate?: (view: string) => void
 }) {
-  const pending = Math.max(0, board.intents.pending - (board.intents.stopped ?? 0))
+  const pending = pendingCount(board.intents.pending, board.intents.stopped)
   const issues = frontier.filter(hasFrontierIssue).length
-  const limit = project?.max_runs_effective
+  const { limit, running, free } = capacityReading(board, project)
   const issueMetric = (
     <StatTile
       size="lg"
@@ -565,15 +537,15 @@ function KeyMetrics({
     />
   )
   return (
-    <section className="saker-panel shrink-0 overflow-hidden rounded-xl" aria-label="关键指标">
+    <section className="saker-overview-metrics shrink-0 space-y-2" aria-label="关键指标">
       <div className="saker-metric-grid grid-cols-3">
         <StatTile
           size="lg"
           label="待派意图"
           icon={<CircleDashed aria-hidden="true" className="size-3.5" />}
-          value={<MetricCount value={pending} />}
-          tone={pending > 0 ? 'warning' : 'muted'}
-          hint={pending > 0 ? '等待派发' : '没有排队意图'}
+          value={pending === undefined ? '—' : <MetricCount value={pending} />}
+          tone={pending ? 'warning' : 'muted'}
+          hint={pending === undefined ? '数量未上报' : pending ? '等待派发' : '没有排队意图'}
         />
         {issues > 0 ? (
           <a
@@ -591,15 +563,15 @@ function KeyMetrics({
         <StatTile
           size="lg"
           label="正在运行"
-          icon={<Activity aria-hidden="true" className={cn('size-3.5', board.runs.running > 0 && 'text-info')} />}
+          icon={<Activity aria-hidden="true" className={cn('size-3.5', running > 0 && 'text-info')} />}
           value={
             <>
-              <MetricCount value={board.runs.running} />
-              <span className="text-[0.65em] text-ink-3">/{limit ? <MetricCount value={limit} /> : '—'}</span>
+              <MetricCount value={running} />
+              <span className="text-[0.65em] text-ink-3">/{limit === 0 ? '不限' : limit == null ? '—' : <MetricCount value={limit} />}</span>
             </>
           }
-          tone={board.runs.running > 0 ? 'default' : 'muted'}
-          hint={limit ? '当前 / 并发上限' : '并发上限未读取'}
+          tone={running > 0 ? 'default' : 'muted'}
+          hint={limit == null ? '并发上限未读取' : free == null ? '当前 / 并发上限' : `剩余 ${fmtInt(free)} 个并发名额`}
         />
       </div>
       {/* The commander's full panel moved to 决策; this line is enough to
@@ -640,10 +612,7 @@ function ProjectStatusSection({
     <section
       aria-label="项目状态"
       data-testid="overview-status"
-      className={cn(
-        'flex shrink-0 flex-col gap-2 lg:rounded-xl lg:border lg:border-hairline lg:border-l-2 lg:bg-card/70 lg:px-4 lg:py-3',
-        status.paused || waitingOperator ? 'lg:border-l-warning/65' : 'lg:border-l-success/65',
-      )}
+      className="saker-overview-summary grid shrink-0 items-center gap-x-6 gap-y-3 rounded-2xl border border-hairline p-4 sm:p-6"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="saker-section-title flex items-center gap-1.5">
@@ -653,7 +622,7 @@ function ProjectStatusSection({
           {status.paused ? '暂停中' : waitingOperator ? '等待操作员' : '运行中'}
         </Badge>
         {status.reason && (
-          <span className="min-w-0 max-w-full truncate text-[11px] text-ink-3" title={status.reason}>
+          <span className="min-w-0 max-w-full truncate text-xs text-ink-3" title={status.reason}>
             {status.reason}
           </span>
         )}
@@ -662,7 +631,7 @@ function ProjectStatusSection({
             type="button"
             onClick={onOpenFailedRuns}
             disabled={!onOpenFailedRuns}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             title="只看失败运行，打开最近一次失败"
             data-testid="overview-failed-runs"
           >
@@ -671,20 +640,6 @@ function ProjectStatusSection({
           </button>
         )}
         {boardRead && <FreshnessPill state={boardRead} intervalMs={5000} label="指标" />}
-        <span className="ml-auto flex items-center gap-2 text-[11px] text-ink-3">
-          已验收目标
-          <span className="font-mono saker-nums text-[12px] font-semibold text-ink-2">
-            {status.goalsMet}/{status.goalsTotal}
-          </span>
-          {status.goalsTotal > 0 && <Meter
-            value={status.goalsMet}
-            max={status.goalsTotal}
-            tone={staleReceipts > 0 ? 'warning' : allMet ? 'success' : 'info'}
-            className="h-1 w-16"
-            aria-label={`目标进度 ${status.goalsMet}/${status.goalsTotal}`}
-          />}
-          {staleReceipts > 0 && <span className="text-warning">{staleReceipts} 个依据已变更</span>}
-        </span>
       </div>
       {status.notes.length > 0 ? (
         <ul className="space-y-1" data-testid="overview-status-notes">
@@ -699,6 +654,24 @@ function ProjectStatusSection({
           {status.nextStep}
         </p>
       )}
+      <div className="saker-overview-progress">
+        <svg viewBox="0 0 48 48" className="size-14 shrink-0 sm:size-16" aria-hidden="true">
+          <circle cx="24" cy="24" r="20" fill="none" stroke="var(--border)" strokeWidth="4" />
+          {status.goalsTotal > 0 && status.goalsMet > 0 && (
+            <circle cx="24" cy="24" r="20" fill="none" pathLength="100" transform="rotate(-90 24 24)"
+              stroke={staleReceipts ? 'var(--warning)' : allMet ? 'var(--success)' : 'var(--info)'}
+              strokeDasharray={`${100 * status.goalsMet / status.goalsTotal} 100`} strokeLinecap="round" strokeWidth="4" />
+          )}
+          <Flag x="16" y="16" width="16" height="16" className="text-ink-2" />
+        </svg>
+        <div>
+          <div className="text-xs text-ink-2">已验收目标</div>
+          <div className="saker-nums text-xl font-semibold text-ink">
+            {status.goalsMet} <span className="text-sm font-normal text-ink-3">/ {status.goalsTotal}</span>
+          </div>
+          {staleReceipts > 0 && <span className="text-xs text-warning">{staleReceipts} 个依据已变更</span>}
+        </div>
+      </div>
     </section>
   )
 }
@@ -798,7 +771,7 @@ function PendingSection({
           <Inbox className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
           <span className="text-[12px] font-medium text-ink-2">待你处理</span>
           <span className="text-[12px] text-ink-3">{inbox.error ? '上次未见待办' : '没有待办'}</span>
-          <span className="text-[11px] text-ink-3">{guardrailNote(data)}</span>
+          <span className="text-xs text-ink-3">{guardrailNote(data)}</span>
           {readStatus}
         </div>
       )}
@@ -845,7 +818,7 @@ function CommanderStrip({ board, onNavigate }: { board: BoardResponse; onNavigat
     >
       <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dot)} aria-hidden="true" />
       <span className="shrink-0 text-[12px] font-medium text-ink">指挥官</span>
-      <span className="shrink-0 text-[11px] text-ink-3">{PHASE_LABEL[phase] ?? phase}</span>
+      <span className="shrink-0 text-xs text-ink-3">{PHASE_LABEL[phase] ?? phase}</span>
       {!dec?.enabled ? (
         <span className="min-w-0 flex-1 truncate text-[12px] text-ink-2">
           未启用：没有配置模型端点 / Key，决策循环不会跑
@@ -855,7 +828,7 @@ function CommanderStrip({ board, onNavigate }: { board: BoardResponse; onNavigat
       )}
       {deadline && (
         <span
-          className={cn('shrink-0 text-[11px] saker-nums', deadline.overdue ? 'text-warning' : 'text-ink-3')}
+          className={cn('shrink-0 text-xs saker-nums', deadline.overdue ? 'text-warning' : 'text-ink-3')}
           title={dec?.deadline?.note ? `指挥官自设截止时间，备注：${dec.deadline.note}` : '指挥官自设截止时间'}
           data-testid="overview-commander-deadline"
         >
@@ -867,7 +840,7 @@ function CommanderStrip({ board, onNavigate }: { board: BoardResponse; onNavigat
         <span className="shrink-0 font-mono text-[11px] saker-nums text-ink-3">{fmtInt(dec.rounds)} 轮</span>
       )}
       {dec?.last_error && (
-        <span className="w-full min-w-0 truncate text-[11px] text-destructive" title={dec.last_error}>
+        <span className="w-full min-w-0 truncate text-xs text-destructive" title={dec.last_error}>
           上一轮出错：{dec.last_error}
         </span>
       )}
@@ -895,7 +868,7 @@ function ExecutorPanel({
 }) {
   const running = board.running_intents ?? []
   const stoppedCount = board.intents.stopped ?? 0
-  const queuedCount = Math.max(0, board.intents.pending - stoppedCount)
+  const queuedCount = pendingCount(board.intents.pending, stoppedCount)
   const recent = useMemo(
     () => runs.toSorted((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at)).slice(0, 5),
     [runs],
@@ -906,10 +879,10 @@ function ExecutorPanel({
       title={<PanelTitle icon={Terminal}>执行者</PanelTitle>}
       extra={
         <div className="flex items-center gap-1.5">
-          <Badge size="sm" variant={running.length > 0 ? 'primary' : 'muted'}>
-            {running.length} 在跑
+          <Badge size="sm" variant={board.intents.running > 0 ? 'primary' : 'muted'}>
+            {board.intents.running == null ? '—' : fmtInt(board.intents.running)} 在跑
           </Badge>
-          {queuedCount > 0 && (
+          {queuedCount !== undefined && queuedCount > 0 && (
             <Badge size="sm" variant="warning">
               {queuedCount} 排队
             </Badge>
@@ -924,11 +897,14 @@ function ExecutorPanel({
       className={'flex min-h-0 flex-col ' + (className ?? '')}
       bodyClassName="min-h-0 flex-1 overflow-y-auto p-3"
     >
+      {board.intents.running > running.length && (
+        <p className="mb-2 text-xs text-ink-3">当前快照提供了 {fmtInt(running.length)} 条在跑明细。</p>
+      )}
       {running.length === 0 ? (
         // When there is no run at all, the single empty state lives under
         // 最近运行 (below); this slot only explains an idle executor while the
         // recent-runs table still has history to show.
-        recent.length === 0 ? null : (
+        recent.length === 0 || board.intents.running > 0 ? null : (
           <EmptyState
             compact
             icon={Activity}
@@ -949,12 +925,12 @@ function ExecutorPanel({
         </div>
       )}
 
-      <SubSection
+      <DetailSection
         label="最近运行"
         extra={
           <button
             type="button"
-            className="rounded px-1 text-[11px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="rounded px-1 text-xs font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             onClick={() => onNavigate?.('runs')}
           >
             全部
@@ -975,7 +951,7 @@ function ExecutorPanel({
           />
         ) : (
           <div className="@container">
-            <table className="w-full text-left text-[11px]">
+            <table className="w-full text-left text-xs">
               <caption className="sr-only">最近运行：run、状态、节点、token</caption>
               <thead className="text-ink-3">
                 <tr>
@@ -1005,7 +981,7 @@ function ExecutorPanel({
             </table>
           </div>
         )}
-      </SubSection>
+      </DetailSection>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-3">
         <Badge size="sm" variant="success" className="font-mono saker-nums">
@@ -1020,7 +996,7 @@ function ExecutorPanel({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-3">
-        <span className="text-[11px] text-ink-3">节点</span>
+        <span className="text-xs text-ink-3">节点</span>
         {bound.length === 0 ? (
           <Badge size="sm" variant="warning">
             未绑定
@@ -1175,7 +1151,7 @@ function GuardPanel({
       </div>
 
       {!!guard?.activity?.length && (
-        <SubSection label="在途意图">
+        <DetailSection label="在途意图">
           {guard.activity.map((signal) => {
             const intent = board.running_intents.find((it) => it.id === signal.intent_id)
             const host = signal.host_online === undefined ? '宿主状态未知'
@@ -1183,7 +1159,7 @@ function GuardPanel({
             const activity = signal.turn_ended ? '已收到回合结束回执'
               : signal.open_tools ? `${signal.open_tools} 个工具调用待回执` : 'harness 活动未知'
             return (
-              <div key={signal.intent_id} className="py-1 text-[11px]">
+              <div key={signal.intent_id} className="py-1 text-xs">
                 <div className="font-medium text-ink">{intent?.title ?? signal.intent_id}</div>
                 <div className="text-ink-2">{host} · {activity} · {fmtInt(signal.facts)} 条账本事实
                   {intent?.pulse && <> · 静默 {fmtIdle(intent.pulse.idle_seconds)}</>}
@@ -1191,7 +1167,7 @@ function GuardPanel({
               </div>
             )
           })}
-        </SubSection>
+        </DetailSection>
       )}
 
       {quiet.length > 0 && (
@@ -1199,7 +1175,7 @@ function GuardPanel({
           <div className="text-[12px] font-semibold text-ink">有 run 长时间没有事件</div>
           <div className="mt-1 space-y-0.5">
             {quiet.slice(0, 2).map((it) => (
-              <div key={it.id} className="truncate text-[11px]">
+              <div key={it.id} className="truncate text-xs">
                 {it.title} · 静默 {fmtIdle(it.pulse?.idle_seconds ?? 0)}
               </div>
             ))}
@@ -1208,23 +1184,23 @@ function GuardPanel({
       )}
 
       {dispositions.length > 0 && (
-        <SubSection label="重派未成功">
+        <DetailSection label="重派未成功">
           <div className="divide-y divide-hairline/70">
             {dispositions.map((r) => (
-              <div key={r.run_id} className="py-1.5 text-[11px]">
+              <div key={r.run_id} className="py-1.5 text-xs">
                 <div>{r.disposition?.state === 'failed' ? '重派启动失败' : '跳过重派'} · {runLink(r.run_id)}</div>
                 <div className="text-ink-2">{r.disposition?.reason ?? r.reason}</div>
               </div>
             ))}
           </div>
-        </SubSection>
+        </DetailSection>
       )}
 
       {canceled.length > 0 && (
-        <SubSection label="最近取消">
+        <DetailSection label="最近取消">
           <div className="divide-y divide-hairline/70">
             {canceled.map(({ run }) => (
-              <div key={run.id} className="flex items-center gap-2 py-1.5 text-[11px]">
+              <div key={run.id} className="flex items-center gap-2 py-1.5 text-xs">
                 <span className="shrink-0 font-mono saker-nums text-ink-3">{run.id.slice(-6)}</span>
                 <span className="min-w-0 flex-1 truncate text-ink-2" title={run.exit_reason}>
                   {run.exit_reason || '运行守卫超时'}
@@ -1235,14 +1211,14 @@ function GuardPanel({
               </div>
             ))}
           </div>
-        </SubSection>
+        </DetailSection>
       )}
 
       {redispatched.length > 0 && (
-        <SubSection label="最近重派">
+        <DetailSection label="最近重派">
           <div className="divide-y divide-hairline/70">
             {redispatched.map(({ run, successor }) => (
-              <div key={`${run.id}:${successor.id}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[11px]">
+              <div key={`${run.id}:${successor.id}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-xs">
                 <span className="shrink-0 font-mono saker-nums text-ink-3">{run.id.slice(-6)}</span>
                 <span className="shrink-0 text-ink-3">→</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-ink-2" title={successor.id}>{successor.id.slice(-6)}</span>
@@ -1252,10 +1228,10 @@ function GuardPanel({
               </div>
             ))}
           </div>
-        </SubSection>
+        </DetailSection>
       )}
 
-      <p className="mt-3 text-[11px] leading-relaxed text-ink-3">
+      <p className="mt-3 text-xs leading-relaxed text-ink-3">
         心跳/唤醒让指挥官持续跑（只有唤醒才调模型）；运行守卫超时后自动重派该意图，最多 3 次；巡检本身不调模型。
       </p>
       <div className="mt-2">
@@ -1345,7 +1321,7 @@ function GoalsPanel({
                     <span className="saker-break font-mono text-[11px] text-ink-3">{g.id}</span>
                   </div>
                   {g.receipt_stale && !!g.receipt_changed?.length && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
                       <span>变更事实</span>
                       {g.receipt_changed.map((factID) => onOpenFact || onOpenNode ? (
                         <button
@@ -1361,7 +1337,7 @@ function GoalsPanel({
                     </div>
                   )}
                   {g.start && (
-                    <div className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink-3" title={g.start}>起点：{g.start}</div>
+                    <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-3" title={g.start}>起点：{g.start}</div>
                   )}
                   {/* A sealed goal carries its own argument: why, on which facts,
                       and when. Old seals predate those fields, say so instead of
@@ -1373,9 +1349,9 @@ function GoalsPanel({
                           为什么达成：{g.note}
                         </div>
                       ) : (
-                        <div className="text-[11px] italic text-ink-3">盖章时未记录理由（旧数据）</div>
+                        <div className="text-xs italic text-ink-3">盖章时未记录理由（旧数据）</div>
                       )}
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
                         <span>依据</span>
                         {g.from && g.from.length > 0 ? (
                           // 依据是事实 id：给了跨页回调就变成图谱入口（f:<id>），
@@ -1410,7 +1386,7 @@ function GoalsPanel({
                         )}
                       </div>
                       {g.completed_at && (
-                        <div className="text-[11px] text-ink-3">
+                        <div className="text-xs text-ink-3">
                           达成于 <span className="font-mono saker-nums">{fmtTime(g.completed_at)}</span>
                         </div>
                       )}
@@ -1580,7 +1556,7 @@ function FrontierPanel({
       ) : (
         <ul id="overview-frontier-list" className="divide-y divide-hairline/70">
           {visible.length === 0 && (
-            <li className="px-3 py-2 text-[11px] text-ink-3" data-testid="overview-no-blockers">
+            <li className="px-3 py-2 text-xs text-ink-3" data-testid="overview-no-blockers">
               当前没有需要操作员注意的意图。
               {hidden > 0 ? `其余 ${hidden} 条均可起跑且前提无异常，点「全部 ${ordered.length}」查看。` : ''}
             </li>
@@ -1603,7 +1579,7 @@ function FrontierPanel({
                     ))}
                   </div>
                 )}
-                <div className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-ink-3">
+                <div className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-ink-3">
                   {f.last_stop && <span>上轮 {f.last_stop}</span>}
                   {f.last_declared !== undefined && <span>声明 {f.last_declared}</span>}
                   {changedText && <span className="text-warning">{changedText}</span>}
@@ -1611,12 +1587,12 @@ function FrontierPanel({
                     ? <span className="text-caution">挂载事实失效：{f.blocked_on.join('、')}</span> : null}
                 </div>
                 {!!f.no_evidence_facts?.length && (
-                  <div className="mt-1 text-[11px] leading-relaxed text-ink-3">
+                  <div className="mt-1 text-xs leading-relaxed text-ink-3">
                     无原始证据：{f.no_evidence_facts.join('、')}（仅标注，不拦派发）
                   </div>
                 )}
                 {!!f.premise_issues?.length && (
-                  <div className="mt-1 space-y-0.5 text-[11px] leading-relaxed text-caution">
+                  <div className="mt-1 space-y-0.5 text-xs leading-relaxed text-caution">
                     {f.premise_issues.map(({ fact_id, reason }) => (
                       <div key={fact_id} className="break-words">
                         <span className="font-mono">{fact_id}</span> · {reason}
@@ -1726,7 +1702,7 @@ function FactsDisclosure({
               const body = (
                 <div className="min-w-0">
                   <div className="truncate text-[12.5px] text-ink">{f.title}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
                     <span className="saker-break font-mono">{f.id}</span>
                     <span>证据 {f.evidence ?? 0}</span>
                     {f.origin && (
@@ -1802,7 +1778,7 @@ function BriefingBar({ board }: { board: BoardResponse }) {
   const same = Boolean(digest && last && digest === last)
 
   const stopped = board.intents.stopped ?? 0
-  const pending = Math.max(0, board.intents.pending - stopped)
+  const pending = pendingCount(board.intents.pending, stopped)
   const running = board.running_intents ?? []
   const quiet = running.filter((it) => (it.pulse?.idle_seconds ?? 0) >= QUIET_SECONDS)
   // The annotation, not `!ready`: stopped pending rows have their own brief
@@ -1815,7 +1791,7 @@ function BriefingBar({ board }: { board: BoardResponse }) {
   const unmentioned = (board.coverage ?? []).filter((c) => !c.open && !c.running)
 
   const parts = [
-    pending > 0 ? `${fmtInt(pending)} 个意图待派` : '没有待派意图',
+    pending === undefined ? '待派数量未上报' : pending ? `${fmtInt(pending)} 个意图待派` : '没有待派意图',
     board.intents.running > 0
       ? `${fmtInt(board.intents.running)} 个在跑${quiet.length ? `（${quiet.length} 个静默 >5m）` : ''}`
       : '没有在跑的 run',
@@ -1848,7 +1824,7 @@ function BriefingBar({ board }: { board: BoardResponse }) {
         >
           摘要 {digest ? digest.slice(0, 8) : '—'}
         </Badge>
-        <span className="text-[11px] text-ink-3">{verdict}</span>
+        <span className="text-xs text-ink-3">{verdict}</span>
         <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setOpen((v) => !v)}>
           {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           {open ? '收起' : '展开'}
@@ -1858,7 +1834,7 @@ function BriefingBar({ board }: { board: BoardResponse }) {
       <div className="saker-break px-3 pb-2.5 text-[12px] leading-relaxed text-ink-2">{parts.join(' · ')}</div>
 
       {open && (
-        <div className="grid gap-x-5 gap-y-3 border-t border-hairline px-3 py-3 text-[11px] xl:grid-cols-2">
+        <div className="grid gap-x-5 gap-y-3 border-t border-hairline px-3 py-3 text-xs xl:grid-cols-2">
           <BriefGroup label="挂载事实失效" empty="没有挂载事实失效的意图">
             {blocked.map((f) => (
               <div key={f.id} className="truncate" title={f.title}>
@@ -1936,7 +1912,7 @@ function Onboarding({
   onNavigate?: (view: string) => void
 }) {
   return (
-    <Panel title="从这里开始" extra={<span className="text-[11px] text-ink-3">三步进入作战状态</span>}>
+    <Panel title="从这里开始" extra={<span className="text-xs text-ink-3">三步进入作战状态</span>}>
       <div className="grid gap-6 md:grid-cols-3">
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
@@ -2016,7 +1992,7 @@ function Onboarding({
           )}
         </Button>
       </div>
-      <div className="mt-2 text-[11px] text-ink-3">
+      <div className="mt-2 text-xs text-ink-3">
         项目：{project?.name ?? '—'} · ID <span className="saker-break font-mono">{project?.id ?? '—'}</span>
       </div>
     </Panel>
@@ -2040,35 +2016,13 @@ function useNow(active = true): number {
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] leading-4 text-ink-3">{label}</div>
+      <div className="text-xs leading-4 text-ink-3">{label}</div>
       <div
         className="truncate font-mono text-[12px] leading-5 saker-nums text-ink-2"
         title={typeof value === 'string' ? value : undefined}
       >
         {value}
       </div>
-    </div>
-  )
-}
-
-/** A quiet section inside a panel: 11px label + hairline, so detail hierarchies
- *  read as sections rather than as nested cards. */
-function SubSection({
-  label,
-  extra,
-  children,
-}: {
-  label: string
-  extra?: React.ReactNode
-  children: React.ReactNode
-}) {
-  return (
-    <div className="mt-3 border-t border-hairline pt-3">
-      <div className="mb-2 flex items-center gap-2">
-        <span className="text-[11px] font-medium text-ink-3">{label}</span>
-        {extra && <span className="ml-auto">{extra}</span>}
-      </div>
-      {children}
     </div>
   )
 }

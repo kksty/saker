@@ -275,6 +275,12 @@ func (s *Store) ReopenIntent(id string) (model.Intent, error) {
 		in.ParkedPremiseClaims = nil
 		in.ParkedAt = nil
 		in.StoppedBy, in.StoppedReason = "", ""
+		// A park invalidated any handoff token taken before it (ParkIntentBy
+		// drops it in the same write). Reopening returns the direction to the
+		// queue as a plain pending unit, so a leftover token — an older ledger
+		// shape, or another stop writer that did not own it — must not survive
+		// to block the next claim.
+		in.HandoffOperation = ""
 		// Reopening puts the direction back on the queue: a completion that a
 		// previous turn declared is history now, not the current state.
 		in.ClearDoneDeclared()
@@ -402,6 +408,7 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	// A new row is the first version of its assertion. The fingerprint is
 	// computed from the claim only, never from the withdrawal bookkeeping or the
 	// display title (see claimHash).
+	f.ClaimEnteredAt = nil
 	f.ClaimVersion, f.ClaimHash = 1, claimHash(f)
 	s.db.Facts = append(s.db.Facts, f)
 	err := s.flush("fact")
@@ -433,13 +440,13 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) {
 	s.mu.Lock()
 	var out model.Fact
-	found := false
+	index := -1
 	for i := range s.db.Facts {
 		if s.db.Facts[i].ID != id {
 			continue
 		}
-		s.db.Facts[i] = detachFact(s.db.Facts[i])
 		previous := s.db.Facts[i]
+		s.db.Facts[i] = detachFact(previous)
 		fn(&s.db.Facts[i])
 		row := &s.db.Facts[i]
 		// A declaration write may name a new base; the store only normalizes it.
@@ -449,6 +456,7 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 		if row.DeclaredConfidence != "inferred" {
 			row.DeclaredConfidence = "observed"
 		}
+		row.ClaimEnteredAt = previous.ClaimEnteredAt
 		row.ClaimHash = claimHash(*row)
 		claimChanged := row.ClaimHash != previous.ClaimHash
 		if claimChanged {
@@ -460,14 +468,17 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 		}
 		s.db.Facts[i] = detachFact(s.db.Facts[i])
 		out = detachFact(s.db.Facts[i])
-		found = true
+		index = i
 		break
 	}
-	if !found {
+	if index < 0 {
 		s.mu.Unlock()
 		return model.Fact{}, fmt.Errorf("fact %s not found", id)
 	}
 	err := s.flush("fact")
+	if err == nil {
+		out = detachFact(s.db.Facts[index])
+	}
 	hook := s.onFact
 	uris := s.evidenceURIsLocked(out.EvidenceIDs)
 	s.mu.Unlock()
@@ -619,6 +630,7 @@ func (s *Store) AddRun(r model.Run) (model.Run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r.ID = s.uniqueIDLocked("r")
+	stampRunIdentity(&r)
 	r.StartedAt = time.Now()
 	r.Status = "running"
 	r = detachRun(r)
@@ -1359,6 +1371,10 @@ func (s *Store) PlaybookByID(id string) (model.Playbook, bool) {
 // create or refine a candidate; it can never rewrite a row an executor
 // confirmed, because the commander never saw the bytes (D70). Text curation is a
 // separate, explicit act (EditPlaybook).
+//
+// Every declared change to the asserted content bumps ContentVersion, and the
+// receipt the declaration appends binds that version: a later rewrite makes the
+// old receipt visibly stale on read instead of silently covering new text.
 func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.When = strings.TrimSpace(p.When)
@@ -1400,6 +1416,9 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 	if idx < 0 {
 		p.FromFactVersions, p.FromFactClaims = map[string]uint64{}, map[string]uint64{}
 		p.Confirmations = nil
+		// A new row starts its content history at 0; the confirmation receipt
+		// below names that version and its digest.
+		p.ContentVersion = 0
 		s.stampPlaybookSourcesLocked(&p, p.FromFactIDs)
 		if p.ID == "" {
 			p.ID = s.uniqueIDLocked("pb")
@@ -1420,6 +1439,7 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 		// that used the tactic wins and the row is recorded as confirmed. Whether
 		// the sources support that label is decided on read by
 		// model.Playbook.Confirmed.
+		before := cur.ContentDigest()
 		if p.Pattern != nil {
 			cur.Pattern = p.Pattern
 		}
@@ -1434,6 +1454,13 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 			cur.Doc = p.Doc
 		}
 		cur.Outcome = p.Outcome
+		// A declaration that changed the asserted content is a new content
+		// version, and the receipt appended below binds that version: the
+		// executor used the new text in this run, so its sources are the new
+		// basis. The old receipt stays in the history untouched.
+		if cur.ContentDigest() != before {
+			cur.ContentVersion++
+		}
 		cur.Status = model.PlaybookConfirmed
 		cur.Origin = model.PlaybookFromExecutor
 		cur.IntentID = p.IntentID
@@ -1443,6 +1470,7 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 		s.appendPlaybookConfirmationLocked(cur, now)
 		cur.UpdatedAt = now
 	case cur.Status == model.PlaybookCandidate:
+		before := cur.ContentDigest()
 		if p.Pattern != nil {
 			cur.Pattern = p.Pattern
 		}
@@ -1459,6 +1487,9 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 		cur.Outcome = p.Outcome
 		cur.Tags = mergeTags(cur.Tags, p.Tags)
 		cur.FromFactIDs = mergeIDs(cur.FromFactIDs, p.FromFactIDs)
+		if cur.ContentDigest() != before {
+			cur.ContentVersion++
+		}
 		s.stampPlaybookSourcesLocked(cur, p.FromFactIDs)
 		cur.UpdatedAt = now
 	default:
@@ -1494,13 +1525,18 @@ func (s *Store) stampPlaybookSourcesLocked(p *model.Playbook, ids []string) {
 }
 
 // appendPlaybookConfirmationLocked appends one explicit confirmation receipt.
-// Repeating the same confirmation (same run, sources and claim versions) does not
-// add a duplicate row.
+// The receipt binds the source assertion versions and the content version/digest
+// of the row it confirms, so a later substantive rewrite or source correction
+// makes the old receipt visibly stale instead of silently re-used. Repeating the
+// same confirmation (same run, sources, claim versions and content) does not add
+// a duplicate row.
 func (s *Store) appendPlaybookConfirmationLocked(p *model.Playbook, at time.Time) {
 	c := model.PlaybookConfirmation{
 		At: at, Origin: p.Origin, SourceRunID: p.SourceRunID,
 		FromFactIDs:    append([]string(nil), p.FromFactIDs...),
 		FromFactClaims: copyVersions(p.FromFactClaims),
+		ContentVersion: p.ContentVersion,
+		ContentHash:    p.ContentDigest(),
 	}
 	if n := len(p.Confirmations); n > 0 && samePlaybookConfirmation(p.Confirmations[n-1], c) {
 		return
@@ -1510,6 +1546,7 @@ func (s *Store) appendPlaybookConfirmationLocked(p *model.Playbook, at time.Time
 
 func samePlaybookConfirmation(a, b model.PlaybookConfirmation) bool {
 	if a.SourceRunID != b.SourceRunID || a.Origin != b.Origin ||
+		a.ContentVersion != b.ContentVersion || a.ContentHash != b.ContentHash ||
 		len(a.FromFactIDs) != len(b.FromFactIDs) || len(a.FromFactClaims) != len(b.FromFactClaims) {
 		return false
 	}

@@ -55,8 +55,11 @@ type SettleOutcome struct {
 //	Unknown run status                       -> pending with a recorded warning.
 //
 // Every canceled settlement refunds the attempt; a failure does not. An intent
-// with a handoff in progress settles to pending either way — the replacement
-// owner, not this run, decides the next state.
+// with a handoff in progress settles to pending — the replacement owner, not
+// this run, decides the next state — unless a stop decision (a park, worker
+// kill, operator stop: any stamp but the watchdog's) landed while the handoff
+// was in flight. That decision is later than the token, so it parks instead and
+// drops the token; the stale replacement must not start the direction.
 //
 // A stale finish (the intent has moved to a newer run) changes nothing: a steered
 // direction must not be marked done by the turn it already replaced.
@@ -73,6 +76,25 @@ func (s *Store) SettleIntentForRun(intentID, runID, runStatus string, cancelCaus
 	now := time.Now()
 	in.UpdatedAt = now
 	if in.HandoffOperation != "" {
+		// A stop decision that landed while the handoff was still stopping the
+		// old run is later than the handoff token. Park now instead of handing
+		// the row back to the replacement owner: the stale request would claim
+		// the pending row and clear the stop/park fields. A watchdog stamp is a
+		// liveness stop, not a decision, so it keeps the old mapping.
+		if runStatus == model.RunCanceled && in.StoppedBy != "" && in.StoppedBy != model.StopActorWatchdog {
+			in.HandoffOperation, in.ClaimedBy = "", ""
+			in.Status = model.StatusParked
+			in.ParkReason = in.StoppedReason
+			in.ParkedAt = &now
+			in.Wait = nil
+			if in.Attempts > 0 {
+				in.Attempts--
+			}
+			if err := s.flush("intent"); err != nil {
+				return SettleOutcome{}, err
+			}
+			return SettleOutcome{Status: in.Status}, nil
+		}
 		// Only the replacement owner may consume the old wait. The old run can
 		// finish normally or be canceled while BeginHandoff is stopping it.
 		in.Status, in.ClaimedBy = model.StatusPending, ""

@@ -235,7 +235,7 @@ func main() {
 		_ = os.Setenv(modelclient.EnvModel, *modelName)
 	}
 	eff := st.Effective()
-	hubHarnessArgs, harnessArgs, err := runtimeHarnessArgs(st, data, eff)
+	hubHarnessArgs, harnessArgs, err := runtimeHarnessArgs(st, data)
 	if err != nil {
 		log.Fatalf("准备宿主运行配置：%v", err)
 	}
@@ -407,7 +407,7 @@ func main() {
 	}
 	warnExposure(*addr, nodes)
 	// Audit runs are local processes: they take the instance's harness settings.
-	nodes.SetLLM(eff.Env(), harnessArgs)
+	nodes.SetLLM(eff.Env(), eff.AuditArgs())
 	var h *hub
 	nodes.SetLocalID("local")
 	discoveryCtx, discoveryCancel := context.WithTimeout(ctx, 3*time.Second)

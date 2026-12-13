@@ -30,6 +30,7 @@ import { cn } from '@cyber/theme'
 import { EvidencePreview } from '@/components/EvidencePreview'
 import { DoneDeclaredBadge } from '@/components/DoneDeclaredBadge'
 import { FactClaimDetail, FactClaimProvenance } from '@/components/FactClaimDetail'
+import { FactCompare } from '@/components/FactCompare'
 import { IntentContextEditor } from '@/components/IntentContextEditor'
 import { IntentPlanEditor } from '@/components/IntentPlanEditor'
 import { RetryIntentDialog } from '@/components/RetryIntentDialog'
@@ -57,6 +58,7 @@ import {
 } from '@/lib/format'
 import { focusStatusLabel } from '@/lib/focus'
 import { parkedPremisesReady } from '@/lib/intent-detail'
+import { FINDING_FACT_KINDS } from '@/graph/aggregate'
 import { closeAndFocusCanvas, isEscapeToClose } from './focus'
 import { useLoad, usePoll } from '@/lib/hooks'
 import { latestExecutorRun } from '@/lib/run-evidence'
@@ -203,6 +205,120 @@ function helperDuration(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
+/** Read order of the finding kinds: a vulnerability first, then the material
+ *  that proves it. Not a ranking of importance — just a stable reading order. */
+const FACT_KIND_ORDER = ['vuln', 'cred', 'loot', 'artifact', 'service', 'host']
+
+/**
+ * The direction's produced facts, grouped for reading.
+ *
+ * The intent map folds facts into the direction node; this list is where the
+ * fold is undone. Findings come first by kind, `note` reference material sits
+ * behind one disclosure, and the local filter only filters this list. Clicking a
+ * row opens the fact map at that fact (one neighborhood), which reuses the
+ * existing fact drawer — the panel never grows a second fact detail.
+ */
+function ProducedFacts({
+  intentID,
+  counts,
+  facts,
+  onSelectFact,
+}: {
+  intentID: string
+  counts: NonNullable<GraphNode['aggregate']>
+  facts: Fact[]
+  onSelectFact: (factId: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [notesOpen, setNotesOpen] = useState(false)
+  const produced = useMemo(() => facts.filter((fact) => fact.intent_id === intentID), [facts, intentID])
+  const term = query.trim().toLocaleLowerCase()
+  const matches = (fact: Fact) =>
+    !term || `${fact.title ?? ''} ${fact.summary ?? ''}`.toLocaleLowerCase().includes(term)
+  const findings = produced.filter((fact) => fact.kind !== 'note' && FINDING_FACT_KINDS.has(fact.kind ?? '') && matches(fact))
+  const others = produced.filter(
+    (fact) => fact.kind !== 'note' && !FINDING_FACT_KINDS.has(fact.kind ?? '') && matches(fact),
+  )
+  const notes = produced.filter((fact) => fact.kind === 'note' && matches(fact))
+  const groups = new Map<string, Fact[]>()
+  for (const kind of FACT_KIND_ORDER) {
+    const rows = findings.filter((fact) => (fact.kind ?? '') === kind)
+    if (rows.length > 0) groups.set(kind, rows)
+  }
+  for (const fact of findings) {
+    const kind = fact.kind ?? ''
+    if (FACT_KIND_ORDER.includes(kind)) continue
+    const rows = groups.get(kind) ?? []
+    rows.push(fact)
+    groups.set(kind, rows)
+  }
+  const row = (fact: Fact) => (
+    <button
+      key={fact.id}
+      type="button"
+      className="flex w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-caption text-ink hover:bg-surface-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+      title={`${fact.title}（在事实图中打开）`}
+      onClick={() => onSelectFact(fact.id)}
+    >
+      <span className="shrink-0 rounded bg-surface-2 px-1 font-mono text-[10px] text-ink-3">{fact.kind ?? 'fact'}</span>
+      <span className="saker-break min-w-0 flex-1">{fact.title}</span>
+      <ArrowUpRight aria-hidden="true" className="size-3 shrink-0 text-ink-3" />
+    </button>
+  )
+  const empty = produced.length === 0
+  return (
+    <Section title={`产出事实（${counts.facts}）`}>
+      <div className="flex items-center gap-2 pb-1.5">
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label="在产出事实中筛选"
+          placeholder="筛选这条意图产出的事实"
+          className="h-7 min-w-0 flex-1 rounded-md border border-hairline bg-surface-2/50 px-1.5 text-[11px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-ink-3/40 focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/35"
+        />
+        <span className="saker-nums shrink-0 font-mono text-[10px] text-ink-3">
+          发现 {counts.findings} · note {counts.notes}
+        </span>
+      </div>
+      {empty && <EmptyLine>这条意图还没有产出事实；运行结束后事实会出现在这里。</EmptyLine>}
+      {!empty && groups.size === 0 && others.length === 0 && notes.length === 0 && (
+        <EmptyLine>没有匹配「{query.trim()}」的产出事实。</EmptyLine>
+      )}
+      {[...groups].map(([kind, rows]) => (
+        <div key={kind} className="mb-1.5">
+          <div className="flex items-center gap-1.5 px-1 pb-0.5 text-[10.5px] text-ink-3">
+            <span className="font-mono">{kind}</span>
+            <span className="saker-nums">{rows.length}</span>
+          </div>
+          {rows.map(row)}
+        </div>
+      ))}
+      {others.length > 0 && (
+        <div className="mb-1.5">
+          <div className="flex items-center gap-1.5 px-1 pb-0.5 text-[10.5px] text-ink-3">
+            <span>其他</span>
+            <span className="saker-nums">{others.length}</span>
+          </div>
+          {others.map(row)}
+        </div>
+      )}
+      {counts.notes > 0 && (
+        <details
+          className="rounded-md border border-hairline/70 px-1.5 py-1"
+          open={notesOpen}
+          onToggle={(event) => setNotesOpen(event.currentTarget.open)}
+        >
+          <summary className="cursor-pointer select-none text-[11px] text-ink-3 transition-colors hover:text-ink">
+            参考 note（{counts.notes}）· 默认折叠，展开可读
+          </summary>
+          <div className="pt-1">{notes.map(row)}</div>
+        </details>
+      )}
+    </Section>
+  )
+}
+
 export function GraphNodePanel(props: Parameters<typeof NodeWorkspace>[0]) {
   // Detail reads, drafts and confirmation dialogs belong to one selected
   // node. Retire them together before rendering a different record.
@@ -211,6 +327,7 @@ export function GraphNodePanel(props: Parameters<typeof NodeWorkspace>[0]) {
 
 function NodeWorkspace({
   node,
+  intentTextOmitted,
   relations,
   onSelectRelation,
   facts,
@@ -226,8 +343,12 @@ function NodeWorkspace({
   onOnlyPath,
   onViewPath,
   onShowAll,
+  claimVersion,
+  compareWith,
+  compareWithClaim,
 }: {
   node: GraphNode
+  intentTextOmitted?: boolean
   relations?: GraphRelationGroup[]
   onSelectRelation?: (id: string) => void
   /** The graph's fact poll: resolves a goal's cited fact ids to titles. */
@@ -247,11 +368,24 @@ function NodeWorkspace({
   onOnlyPath?: () => void
   onViewPath?: () => void
   onShowAll?: () => void
+  /** Fact deep link (`?claim=`): the assertion version a reader asked for. The
+   *  panel shows the current row and labels the old version; the comparison
+   *  section reads the old version's text without pretending it is current. */
+  claimVersion?: number
+  /** Comparison carried by a deep link (`?compare=` / `?compare_claim=`). */
+  compareWith?: string
+  compareWithClaim?: number
 }) {
   const isFact = node.type === 'fact'
   const intent = node.meta?.intent
   const factID = node.meta?.fact?.id ?? ''
-  const detail = useLoad(() => (isFact && factID ? api.fact(factID) : Promise.resolve(null)), [factID])
+  const detail = useLoad(() => (isFact && factID ? api.fact(factID) : Promise.resolve(null)), [factID, node.meta?.fact?.claim_version])
+  // The graph only marks full_text when the page budget shortened the text.
+  // Keep the extra read scoped to that selection, not every intent on the map.
+  const intentText = useLoad(
+    () => intentTextOmitted && intent ? api.intent(intent.id).then(result => result.intent) : Promise.resolve(null),
+    [intentTextOmitted, intent?.id, intent?.edit_version],
+  )
   const usage = useLoad(
     () => (intent ? api.intentUsage(intent.id) : Promise.resolve(null)),
     [intent?.id],
@@ -333,6 +467,9 @@ function NodeWorkspace({
   const readinessPremises = Array.isArray(readiness.data?.premises) ? readiness.data!.premises : undefined
   const usageDirect = usage.data?.direct
   const detailFact = detail.data?.fact
+  const fullIntent = intentTextOmitted ? intentText.data : undefined
+  const heading = detailFact?.title || fullIntent?.title || node.label
+  const summary = detailFact?.summary ?? fullIntent?.description ?? node.sub
   // The graph's fact record is a lightweight summary and usually has no `doc`;
   // the full text (断言 + 复现过程) comes back on the detail read. Prefer that,
   // fall back to the record's own doc, and render nothing when both are blank.
@@ -492,7 +629,7 @@ function NodeWorkspace({
       onKeyDown={onPanelKeyDown}
     >
       <DockResizeHandle dock={dock} />
-      <div className="saker-detail-header flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-hairline bg-surface-1/60 px-4 py-2">
+      <div className="saker-detail-header flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-hairline bg-surface-1/60 px-4 py-2.5">
         <Badge size="sm" variant={isFact ? kindVariant(fact?.kind) : 'primary'}>
           {nodeTypeLabel(node.type, fact?.kind)}
         </Badge>
@@ -555,10 +692,21 @@ function NodeWorkspace({
           scrolls vertically, so lay the ScrollArea content out as a block: it
           stays 100% of the 360px panel and text wraps. */}
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]]:overscroll-contain [&_[data-radix-scroll-area-viewport]>div]:!block">
-        <div className="min-w-0 space-y-4 p-4 text-[12px] leading-5">
-          <div className="min-w-0">
-            <h2 className="saker-break text-[14px] font-semibold leading-5 text-ink">{node.label}</h2>
-            {node.sub && <div className="saker-break mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{node.sub}</div>}
+        <div className="min-w-0 space-y-5 p-4 text-[12px] leading-5 sm:p-5">
+          <div className="min-w-0 space-y-3">
+            <h2 className="saker-break text-base font-semibold leading-6 text-ink">{heading}</h2>
+            {summary && (
+              <section aria-label="摘要" className="min-w-0 space-y-1.5">
+                <h3 className="text-xs font-medium text-ink-3">摘要</h3>
+                <p className="saker-break whitespace-pre-wrap text-[13px] leading-[1.8] text-ink-2">{summary}</p>
+              </section>
+            )}
+            {intentTextOmitted && intentText.error && (
+              <Callout tone="warning">
+                完整说明读取失败，当前显示图谱快照。{intentText.error}
+                <Button size="xs" variant="outline" className="ml-2" onClick={intentText.reload}>重试</Button>
+              </Callout>
+            )}
           </div>
           {/* 正文 / 复现: the summary above is not the record. The detail read
               carries the full doc; the graph record is the fallback. It renders
@@ -595,8 +743,7 @@ function NodeWorkspace({
             </Section>
           )}
 
-          {relations && relations.length > 0 && onSelectRelation && (
-            <div className="hidden lg:block">
+          {relations && relations.length > 0 && onSelectRelation && (            <div className="hidden lg:block">
               <Section title="当前图谱关系">
                 <dl className="max-h-52 space-y-2.5 overflow-y-auto overscroll-contain py-0.5 pr-1" data-testid="graph-node-relations">
                   {relations.map(group => (
@@ -619,6 +766,16 @@ function NodeWorkspace({
                   ))}
                 </dl>
               </Section>
+            </div>
+          )}
+          {/* The intent map folds a direction's produced facts into its node.
+              This section is the fold's undo: every counted fact is reachable
+              here, findings first and `note` material behind one disclosure. It
+              locates facts (opening the fact map); it does not re-implement the
+              fact drawer. */}
+          {intent && node.aggregate && (
+            <div className="hidden lg:block">
+              <ProducedFacts intentID={intent.id} counts={node.aggregate} facts={facts} onSelectFact={onSelectFact} />
             </div>
           )}
           {/* The plan text is fixed once dispatched; before that it can be
@@ -714,6 +871,25 @@ function NodeWorkspace({
               version it judged). */}
           {isFact && detailFact && detailReviews && (
             <FactClaimDetail fact={detailFact} reviews={detailReviews} />
+          )}
+
+          {/* 深链指定的断言版本不是当前版本时，本面板仍是当前记录：标出差异，
+              旧版正文只从对照区按版本读取，不把旧内容冒充当前断言。 */}
+          {isFact && detailFact && claimVersion && claimVersion !== (detailFact.claim_version ?? 0) && (
+            <Callout tone="warning">
+              深链指定断言 v{claimVersion}，当前断言是 v{detailFact.claim_version ?? 0}。
+              这里显示的是当前记录；旧版本正文在下方对照区选择该版本后读取。
+            </Callout>
+          )}
+
+          {/* 对照（呈现分歧）：两版原件并列，直接引用/间接关联/缺口分块。只读。 */}
+          {isFact && detailFact && (
+            <FactCompare
+              fact={detailFact}
+              claimVersion={claimVersion}
+              initialWith={compareWith}
+              initialWithClaim={compareWithClaim}
+            />
           )}
 
           {isFact && detailEvidence && (

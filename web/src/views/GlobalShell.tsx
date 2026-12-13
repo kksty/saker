@@ -11,7 +11,7 @@ import {
   Waypoints,
 } from 'lucide-react'
 import { Button, Callout } from '@cyber/ui'
-import { ConsoleRail, ConsoleRailPreferences } from '@/components/ConsoleRail'
+import { RailNavigation, ConsoleRail, ConsoleRailPreferences } from '@/components/ConsoleRail'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { SideNav } from '@/components/SideNav'
 import { api, gotoProject } from '@/lib/api'
@@ -94,7 +94,9 @@ export function GlobalShell() {
   // instance returns nothing until it is fixed; `null` is the healthy answer, a
   // missing field is an older build and renders nothing rather than guessing.
   const quarantine = projects.data?.vuln_library_quarantine ?? null
-  const first = list[0]
+  let lastId: string | null = null
+  try { lastId = localStorage.getItem('saker.lastProject') } catch { /* private browsing */ }
+  const first = list.find(project => project.id === lastId) ?? list[0]
 
   // The tab names the instance page. No "全局" prefix: this shell *is* the
   // instance, and the project pages are the ones that need disambiguating.
@@ -113,16 +115,21 @@ export function GlobalShell() {
       <span className="sr-only" role="status" aria-live="polite">
         已打开{label}页面
       </span>
-      <ConsoleRail title="全局控制台" active={view} footer={
+      <ConsoleRail title="全局控制台" active={view} destinations={() => [
+        ...[...GLOBAL_NAV, SETTINGS].map(item => ({ ...item, group: '全局控制台', current: view === item.id,
+          select: () => select(item.id) })),
+        ...list.map(p => ({ id: 'project:' + p.id, label: p.name, group: '进入项目', hint: p.id, icon: FolderKanban,
+          select: () => gotoProject(p.id) })),
+      ]} footer={
         <div className="space-y-2">
           {first && (
-            <Button variant="outline" className="h-auto w-full justify-start gap-2 px-2.5 py-2 text-left" aria-label={`进入项目 · ${first.name}`} title={first.name} onClick={() => gotoProject(first.id)}>
-              <Waypoints aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-              <span className="grid min-w-0 flex-1">
-                <span className="text-[11px] text-ink-3">进入项目</span>
+            <Button variant="outline" className="saker-switch-console h-auto w-full text-left" aria-label={`进入项目 · ${first.name}`} title={`进入项目 · ${first.name}`} onClick={() => gotoProject(first.id)}>
+              <span className="saker-console-icon"><Waypoints aria-hidden="true" size={17} /></span>
+              <span className="saker-wide-label grid min-w-0 flex-1">
+                <span className="text-xs text-ink-3">进入项目</span>
                 <span className="truncate text-caption">{first.name}</span>
               </span>
-              <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
+              <ArrowUpRight aria-hidden="true" className="saker-wide-label size-3.5 shrink-0 text-ink-3" />
             </Button>
           )}
           <ConsoleRailPreferences>
@@ -136,7 +143,7 @@ export function GlobalShell() {
           </ConsoleRailPreferences>
         </div>
       }>
-        <nav aria-label="全局导航" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+        <RailNavigation label="全局导航">
           {GLOBAL_NAV.map((item) => (
             <SideNav
               key={item.id}
@@ -149,7 +156,7 @@ export function GlobalShell() {
               onIntent={() => prefetchRegistry.prefetch(item.id)}
             />
           ))}
-        </nav>
+        </RailNavigation>
       </ConsoleRail>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -181,7 +188,7 @@ export function GlobalShell() {
         <div className="min-h-0 flex-1 overflow-hidden">
           {view === 'fleet' ? <FleetRoute /> : <Suspense fallback={<PageSkeleton />}>
             {view === 'projects' ? (
-              <Projects projects={list} skipped={skipped} quarantine={quarantine} current="" onChanged={projects.reload} loading={projects.loading} refreshing={projects.refreshing} onDeleted={(id: string) => {
+              <Projects projects={list} skipped={skipped} quarantine={quarantine} current="" onChanged={projects.reload} unavailable={Boolean(projects.error && !projects.data)} loading={projects.loading} refreshing={projects.refreshing} onDeleted={(id: string) => {
                 // Commit the confirmed deletion before revalidating. The reload
                 // also retires reads started before the mutation succeeded.
                 const index = projects.data

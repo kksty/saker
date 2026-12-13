@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useState } from 'react'
 import { Boxes, Download, Loader2, Network } from 'lucide-react'
 import { Badge, Button, Callout, Chip, EmptyState, Field, Input, SkeletonList } from '@cyber/ui'
@@ -34,7 +35,7 @@ export function Assets() {
       setPath('')
       list.reload()
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e))
+      setNote(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -114,7 +115,7 @@ export function Assets() {
                               {p.port}
                             </span>
                             {p.summary && (
-                              <span className="max-w-[220px] truncate text-[11px] leading-4 text-ink-3">
+                              <span className="max-w-[220px] truncate text-xs leading-4 text-ink-3">
                                 {p.summary}
                               </span>
                             )}

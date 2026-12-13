@@ -1118,7 +1118,7 @@ func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
 	} else {
 		sb.WriteString("本轮若确实无可推进，写明卡在哪、在等什么即可；也可以：\n")
 		sb.WriteString("1. 派发或续跑一个在三份项目文档范围内的意图；\n")
-		sb.WriteString("2. 提交一条具体的操作员请求：资产 / 动作 / 影响 / 回滚或清理 / 请求上限（有 `or_x` 用 `PUT /api/operator-requests/or_x` 补，没有用 `POST /api/operator-requests` 新建）；\n")
+		sb.WriteString("2. 提交一条具体的操作员请求：`action` / `asset` / `impact` / `authorization`；回滚或清理办法与请求上限写进 `authorization`（有 `or_x` 用 `PUT /api/operator-requests/or_x` 补，没有用 `POST /api/operator-requests` 新建）；\n")
 		sb.WriteString("3. 判定目标在三份项目文档下不可达，写清缺哪一项口径或哪类证据，请操作员改口径或关闭目标。\n")
 	}
 	sb.WriteString("局部止损只关闭那一条，不等于项目停工。\n")

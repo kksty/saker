@@ -67,7 +67,7 @@ func TestMissingHandoffReceiptReleasesPressureAcrossCompaction(t *testing.T) {
 			if !first.Handoff || !second.Handoff || third.Handoff || !second.HandoffReleased || second.HandoffReceipt != nil || r.handoffDone {
 				t.Fatalf("unbounded or fabricated handoff: %+v %+v %+v", first, second, third)
 			}
-			if !strings.Contains(prompts[0], "操作员请求要求的动作") || !strings.Contains(prompts[2], "不代表交接成功") {
+			if !strings.Contains(prompts[0], "操作员要求的动作") || !strings.Contains(prompts[2], "不代表交接成功") {
 				t.Fatal("operator priority or truthful recovery missing")
 			}
 		})

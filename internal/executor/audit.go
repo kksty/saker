@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -95,12 +96,31 @@ func (a Audit) Run(ctx context.Context, req Request, emit func(Event)) (Result, 
 		}
 		return res, nil
 	}
-	total, imported, err := importAuditFacts(req.WorkDir, report)
+	imp, err := importAuditFacts(req.WorkDir, report)
 	if err != nil {
 		return res, fmt.Errorf("audit 报告无法导入图谱：%w", err)
 	}
-	res.Text = fmt.Sprintf("audit: %d 条 finding → %d 条事实（%s）", total, imported, report)
+	summary, ev := auditImportEvent(imp)
+	res.Text = summary
+	emit(ev)
 	return res, nil
+}
+
+// auditImportEvent turns one import outcome into the run-visible record. The
+// journal keeps the status line for every outcome; only the anomaly statuses
+// (the audit exited 0 but its product was not usable) also carry Warning, which
+// the control plane keeps on the run row. An explicit empty result stays a plain
+// status line: "the audit found nothing" is a result, not a fault. A done run's
+// Result.Text is not persisted by settlement, so this event is what makes a zero
+// import explain itself afterwards.
+func auditImportEvent(imp AuditImport) (string, Event) {
+	summary := imp.Summary()
+	ev := Event{Kind: KindStatus, At: time.Now(), Text: summary}
+	switch imp.Status {
+	case AuditImportNotProduced, AuditImportReadFailed, AuditImportInvalid:
+		ev.Warning = summary
+	}
+	return summary, ev
 }
 
 // command is the one-shot audit command line. It has no `agent` subcommand:
@@ -158,30 +178,122 @@ type auditFinding struct {
 	Recommendation string   `json:"recommendation"`
 }
 
+// AuditImportStatus is what reading a finished audit's findings.json produced.
+// The four zero-shaped outcomes are deliberately distinct: "the tool wrote no
+// file", "the file exists but cannot be read", "the file is not a findings
+// array" and "the tool explicitly reported zero findings" all import 0 facts,
+// but only the last one is a result. Collapsing them into "0 imported, no
+// error" is how a broken product starts looking like a clean audit.
+type AuditImportStatus string
+
+const (
+	AuditImportNotProduced AuditImportStatus = "not_produced"
+	AuditImportReadFailed  AuditImportStatus = "read_failed"
+	AuditImportInvalid     AuditImportStatus = "invalid"
+	AuditImportEmpty       AuditImportStatus = "empty"
+	AuditImportImported    AuditImportStatus = "imported"
+)
+
+// AuditImport is one import attempt's structured outcome. Path names the
+// findings.json the run produced; the file is read only and left untouched so
+// the original evidence stays available next to the diagnosis.
+//
+// Total counts rows in findings.json. It is NOT a count of verified
+// conclusions: a row can be a dismissed candidate, a note, or a titleless
+// entry; the ledger's vuln/cred facts are the conclusions. Imported counts
+// facts.jsonl lines, split into Conclusions and Notes so the caller never has
+// to present "N rows imported" as "N verified findings".
+type AuditImport struct {
+	Status      AuditImportStatus
+	Report      string
+	Path        string
+	Total       int
+	Imported    int
+	Conclusions int
+	Notes       int
+	Skipped     int
+	Detail      string
+}
+
+// Summary is the one human sentence the audit run records. Every status names
+// whether findings.json existed, whether it could be read, and that a zero is
+// not implicitly an empty audit.
+func (r AuditImport) Summary() string {
+	switch r.Status {
+	case AuditImportNotProduced:
+		return "audit: 未产出 findings.json，未导入任何事实（报告 " + r.Report + "）；缺少文件不等于本次审计结论为空"
+	case AuditImportReadFailed:
+		return "audit: findings.json 存在但无法读取，未导入任何事实（" + r.Path + "）：" + r.Detail
+	case AuditImportInvalid:
+		return "audit: findings.json 格式错误，未导入任何事实（" + r.Path + "）：" + r.Detail
+	case AuditImportEmpty:
+		return "audit: findings.json 明确为空数组（0 行），未导入任何事实（报告 " + r.Report + "）"
+	case AuditImportImported:
+		s := fmt.Sprintf("audit: %d 条 finding 行 → %d 条事实（%d 条结论 / %d 条线索；%d 行未导入）；报告 %s。导入行数不是已验证结论数",
+			r.Total, r.Imported, r.Conclusions, r.Notes, r.Skipped, r.Report)
+		if r.Detail != "" {
+			s += "；" + r.Detail
+		}
+		return s
+	}
+	return "audit: 导入状态未知（报告 " + r.Report + "）"
+}
+
 // importAuditFacts turns findings.json into the handoff the ledger already
 // reads. It appends, so a retried run declares only its own findings. Each line
 // carries its source ref ("report:<report>#<finding>"), which is the finding's
 // identity: two findings that cite the same file are two findings, and the
 // ledger dedupes on the ref instead of guessing from evidence overlap (D74).
-func importAuditFacts(workDir, report string) (total, imported int, err error) {
+//
+// The input is read-only: a missing, unreadable or malformed findings.json is
+// reported as its own status and never "repaired" by this function. A hard
+// error is returned only when the audit's own facts.jsonl cannot be written —
+// the four read outcomes above are results the caller records, not failures
+// that hide the audit's product.
+func importAuditFacts(workDir, report string) (AuditImport, error) {
+	out := AuditImport{Report: report, Path: filepath.ToSlash(filepath.Join(report, "findings.json"))}
 	data, readErr := os.ReadFile(filepath.Join(workDir, report, "findings.json"))
 	if readErr != nil {
-		return 0, 0, nil // no report: nothing to import, not an error
+		if errors.Is(readErr, fs.ErrNotExist) {
+			out.Status = AuditImportNotProduced
+			return out, nil
+		}
+		// The path exists but its bytes cannot be read (permissions, a
+		// directory in its place, I/O error): a different fact from "absent".
+		out.Status = AuditImportReadFailed
+		out.Detail = readErr.Error()
+		return out, nil
 	}
 	var findings []auditFinding
-	if json.Unmarshal(data, &findings) != nil {
-		return 0, 0, nil
+	if err := json.Unmarshal(data, &findings); err != nil {
+		out.Status = AuditImportInvalid
+		out.Detail = err.Error()
+		return out, nil
 	}
-	total = len(findings)
+	if findings == nil {
+		// JSON null decodes into a nil slice with no error. That is not the
+		// explicit empty array the audit contract defines.
+		out.Status = AuditImportInvalid
+		out.Detail = "顶层不是 JSON 数组"
+		return out, nil
+	}
+	out.Total = len(findings)
+	if len(findings) == 0 {
+		out.Status = AuditImportEmpty
+		return out, nil
+	}
 
 	lines := make([]string, 0, len(findings))
+	conclusions, notes, skipped := 0, 0, 0
 	for _, f := range findings {
 		status := strings.ToLower(strings.TrimSpace(f.Status))
 		if status == "dismissed" {
-			continue // an excluded candidate is not a conclusion
+			skipped++ // an excluded candidate is not a conclusion
+			continue
 		}
 		title := strings.TrimSpace(f.Title)
 		if title == "" {
+			skipped++
 			continue
 		}
 		kind := "vuln"
@@ -227,29 +339,44 @@ func importAuditFacts(workDir, report string) (total, imported int, err error) {
 		}
 		line, marshalErr := json.Marshal(fields)
 		if marshalErr != nil {
+			skipped++
 			continue
+		}
+		if kind == "vuln" {
+			conclusions++
+		} else {
+			notes++
 		}
 		lines = append(lines, string(line))
 	}
+	out.Skipped = skipped
 	if len(lines) == 0 {
-		return total, 0, nil
+		out.Status = AuditImportImported
+		out.Detail = "所有行都未形成可入账事实（dismissed、空标题或序列化失败）"
+		return out, nil
 	}
 
 	dir := filepath.Join(workDir, ".saker")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return total, 0, err
+		return out, err
 	}
 	fh, err := os.OpenFile(filepath.Join(dir, "facts.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		return total, 0, err
+		return out, err
 	}
 	defer fh.Close()
 	for _, line := range lines {
 		if _, err := fh.WriteString(line + "\n"); err != nil {
-			return total, 0, err
+			return out, err
 		}
 	}
-	return total, len(lines), nil
+	out.Status = AuditImportImported
+	out.Imported = len(lines)
+	out.Conclusions, out.Notes = conclusions, notes
+	if skipped > 0 {
+		out.Detail = fmt.Sprintf("%d 行按状态/空标题未导入（如 dismissed）", skipped)
+	}
+	return out, nil
 }
 
 // auditDoc is what the console and the report prompt show for one finding: the

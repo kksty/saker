@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { RunEventStream } from '@/components/RunEventStream'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Activity, Ban, Bot, Clock3, Coins, Copy, FileText, RefreshCw, Search, ShieldCheck, TriangleAlert } from 'lucide-react'
@@ -26,7 +27,6 @@ import {
   fmtTime,
   intentWaitText,
   intentWaitWakeLabel,
-  oneLine,
   purposeLabel,
   runCancelReason,
   runMatchesFilter,
@@ -40,7 +40,7 @@ import { navigate } from '@/lib/navigation'
 import { guardrailCallEventIndex } from '@/lib/guardrail'
 import { createRequestGate } from '@/lib/requests'
 import { eventFailed } from '@/lib/run-events'
-import { groupRunHistory, participantsByIntent, runExecutor, selectRunHistory } from '@/lib/run-history'
+import { groupRunHistory, participantsByIntent, runExecutor, runSelectionQuery, selectRunHistory } from '@/lib/run-history'
 import { sessionActivityLabel } from '@/lib/session-activity'
 import type { Event, Intent, Run } from '@/lib/types'
 
@@ -57,13 +57,13 @@ const EVENT_INTERVAL_MS = 3000
  * blank rather than a fabricated 0.
  */
 const RUN_ROW = 'flex h-9 w-full min-w-0 items-center gap-x-1.5 px-2 text-left'
-const RUN_HEAD = 'flex shrink-0 items-center gap-x-1.5 border-b border-hairline px-2 py-1 text-[10px] leading-4 text-ink-3/80'
+const RUN_HEAD = 'flex shrink-0 items-center gap-x-1.5 border-b border-hairline px-2 py-1 text-[11px] leading-4 text-ink-3/80'
 const RUN_COL = {
   status: 'w-[60px] shrink-0',
-  model: 'hidden w-[56px] shrink-0 truncate font-mono text-[10px] @sm:block',
-  start: 'hidden w-[52px] shrink-0 truncate text-right font-mono text-[10px] @md:block',
+  model: 'hidden w-[56px] shrink-0 truncate font-mono text-[11px] @sm:block',
+  start: 'hidden w-[52px] shrink-0 truncate text-right font-mono text-[11px] @md:block',
   duration: 'w-[38px] shrink-0 text-right font-mono text-[11px]',
-  tokens: 'hidden w-[44px] shrink-0 truncate text-right font-mono text-[10px] @xs:block',
+  tokens: 'hidden w-[44px] shrink-0 truncate text-right font-mono text-[11px] @xs:block',
   warnings: 'w-[22px] shrink-0 text-right text-[11px]',
 } as const
 
@@ -153,10 +153,6 @@ export function Runs({
   // the history selector runs so the detail panel opens on the right attempt.
   const requestedSession = location.searchParams.get('session')
   const requestedCall = location.searchParams.get('call')
-  const sessionRunID = useMemo(
-    () => (requestedSession ? runs.data?.find(r => r.session_id === requestedSession)?.id ?? null : null),
-    [requestedSession, runs.data],
-  )
   const [savedSearch, setSavedSearch] = useSessionState('runs.search', '')
   const [failureSearch, setFailureSearch] = useState('')
   const filter = failedOnly ? failureSearch : savedSearch
@@ -197,25 +193,22 @@ export function Runs({
       await api.dismissRunWarnings(run.id)
       refreshAll()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setDismissingWarnings('')
     }
   }
 
 
-  function selectRun(id: string) {
-    const params = new URLSearchParams(window.location.search)
-    params.set('run', id)
-    params.delete('run_group')
-    navigate(`${window.location.pathname}?${params.toString()}`)
+  function selectRun(id: string, replace = false) {
+    const query = runSelectionQuery(window.location.search, { run: id })
+    navigate(window.location.pathname + '?' + query, replace)
   }
 
   function selectGroup(key: string, replace = false) {
-    const params = new URLSearchParams(window.location.search)
-    params.delete('run')
-    params.set('run_group', key)
-    navigate(`${window.location.pathname}?${params.toString()}`, replace)
+    const query = runSelectionQuery(window.location.search, { group: key })
+    if (!replace) setSidebarOpen(false)
+    navigate(window.location.pathname + '?' + query, replace)
   }
 
   function setFailedOnly(enabled: boolean) {
@@ -263,8 +256,11 @@ export function Runs({
   // reachable in the selector, even when the latest run has a different model.
   const filteredGroups = failedOnly ? failedGroups : groups
   const visible = filteredGroups.filter(g => g.runs.some(matchesFilter))
-  const selectionGroups = failedOnly && !requestedRun && !requestedGroup ? visible : filteredGroups
-  const { group: currentGroup, run: current } = selectRunHistory(selectionGroups, requestedRun ?? sessionRunID, requestedGroup)
+  const pinnedRun = requestedRun || requestedSession
+  const selectionGroups = failedOnly && !pinnedRun && !requestedGroup ? visible : filteredGroups
+  const { group: currentGroup, run: current } = selectRunHistory(
+    selectionGroups, requestedRun, requestedGroup, requestedSession,
+  )
   const selected = current?.id ?? null
   const loadedEvents = eventRun === selected ? events : []
   const lastFailureIndex = current?.status === 'failed'
@@ -287,8 +283,8 @@ export function Runs({
   // The group still follows new attempts within its own history.
   const currentGroupKey = currentGroup?.key
   useEffect(() => {
-    if (!failedOnly && !requestedRun && !requestedGroup && currentGroupKey) selectGroup(currentGroupKey, true)
-  }, [failedOnly, requestedRun, requestedGroup, currentGroupKey])
+    if (!failedOnly && !requestedSession && !requestedCall && !requestedRun && !requestedGroup && currentGroupKey) selectGroup(currentGroupKey, true)
+  }, [failedOnly, requestedSession, requestedCall, requestedRun, requestedGroup, currentGroupKey])
 
   useEffect(() => {
     const changedRun = eventRun !== selected
@@ -326,7 +322,7 @@ export function Runs({
         },
         error: e => {
           setEventMissing(e instanceof ApiError && e.status === 404)
-          setEventError(e instanceof Error ? e.message : String(e))
+          setEventError(errorText(e))
         },
         finish: () => { setEventsLoading(false); setEventsRefreshing(false) },
       })
@@ -348,12 +344,7 @@ export function Runs({
   // The parameter is consumed either way so a 3 s poll cannot re-point forever.
   useEffect(() => {
     if (!requestedCall || !selected || eventRun !== selected) return
-    const consume = () => {
-      const params = new URLSearchParams(window.location.search)
-      params.delete('call')
-      params.delete('session')
-      navigate(`${window.location.pathname}?${params.toString()}`, true)
-    }
+    const consume = () => selectRun(selected, true)
     if (eventMissing) {
       setLocateNote({ tone: 'warning', text: `这次运行没有日志记录，无法定位调用 ${requestedCall}。` })
       consume()
@@ -369,16 +360,6 @@ export function Runs({
     )
     consume()
   }, [requestedCall, selected, eventRun, eventsLoading, eventError, eventMissing, events])
-
-  // A session-only link that matches no run is a fact about the ledger, not a
-  // console failure: say so once instead of quietly showing another attempt.
-  useEffect(() => {
-    if (!requestedSession || requestedRun || sessionRunID || !runs.data) return
-    setLocateNote({
-      tone: 'warning',
-      text: `没有找到会话 ${requestedSession.slice(0, 12)}… 对应的运行：审批所属的运行可能已不在账本里。`,
-    })
-  }, [requestedSession, requestedRun, sessionRunID, runs.data])
 
   // Same-page entry from this run's approval card: the stream is already loaded,
   // so the index is answerable now.
@@ -403,7 +384,7 @@ export function Runs({
       setNotice('取消请求已接受，正在同步运行状态。')
       runs.reload()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally { cancelLock.current = false; setCanceling(null) }
   }
 
@@ -415,11 +396,11 @@ export function Runs({
     // The header carries no refresh: the page polls every 4s and the list has
     // its own compact refresh for "I do not want to wait".
     <Page title="运行" subtitle="查看单次运行的事件、会话、用量和历史记录。" className="@container" scroll={false}>
-      <div className={cn('flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain py-4 sm:py-5 @3xl:grid @3xl:grid-cols-[minmax(240px,29%)_minmax(0,1fr)] @3xl:gap-4 @3xl:overflow-hidden', pageGutter)}>
+      <div className={cn('flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain py-4 sm:py-5 @3xl:grid @3xl:grid-cols-[minmax(288px,32%)_minmax(0,1fr)] @3xl:gap-4 @3xl:overflow-hidden', pageGutter)}>
         {/* Left: who ran. Scan-first, weaker than the detail. */}
         <WorkspaceSidebar
           label="运行列表"
-          summary={runs.error || intents.error || participants.error || facts.error ? '读取失败' : `${fmtInt(groups.length)} 组运行`}
+          summary={runs.error || intents.error || participants.error || facts.error ? '读取失败' : `${fmtInt(visible.length)} 组运行`}
           expanded={sidebarOpen}
           onToggle={() => setSidebarOpen(open => !open)}
         >
@@ -437,14 +418,14 @@ export function Runs({
               <Button size="xs" variant={failedOnly ? 'soft' : 'outline'} aria-pressed={failedOnly} onClick={() => setFailedOnly(!failedOnly)}>
                 <TriangleAlert aria-hidden="true" className={`size-3.5 ${failedOnly ? 'text-warning' : ''}`} /> 仅失败
               </Button>
-              <div className="relative min-w-0 flex-1 basis-[160px]">
+              <div className="relative min-w-0 flex-1 basis-[110px]">
                 <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
                 <Input
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
-                  placeholder="搜索 run / 执行者 / 会话 / 意图标题 / 模型"
+                  placeholder="搜索运行记录"
                   className="h-8 pl-7 text-[12px]"
-                  aria-label="过滤运行"
+                  aria-label="过滤运行" title="按运行 ID、执行者、会话、意图标题或模型搜索"
                   type="search"
                   inputMode="search"
                   enterKeyHint="search"
@@ -452,11 +433,6 @@ export function Runs({
                   spellCheck={false}
                 />
               </div>
-              {filter.trim() && (
-                <Button size="xs" variant="ghost" className="shrink-0" onClick={() => setFilter('')}>
-                  清除
-                </Button>
-              )}
               <Button size="icon-sm" variant="outline" className="shrink-0" aria-label="刷新执行者与运行记录" title="刷新执行者与运行记录" disabled={refreshing} onClick={refreshAll}>
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
               </Button>
@@ -482,8 +458,8 @@ export function Runs({
                 same width constants drive both rows and headers so a hidden
                 column never leaves a stray header behind. */}
             {visible.length > 0 && (
-              <div aria-hidden="true" className={RUN_HEAD}>
-                <span className={RUN_COL.status}>状态</span>
+              <div aria-hidden="true" className={cn(RUN_HEAD, "mx-2")}>
+                <span className={RUN_COL.status} title="分组内最近一次运行的状态">状态</span>
                 <span className="min-w-0 flex-1 truncate">意图 / 执行者</span>
                 <span className={RUN_COL.model}>模型</span>
                 <span className={RUN_COL.start}>开始</span>
@@ -520,7 +496,7 @@ export function Runs({
                 />
               )}
               <p role="status" aria-live="polite" className="sr-only">
-                显示 {visible.length} / {groups.length} 组运行
+                显示 {visible.length} / {filteredGroups.length} 组运行
               </p>
               <ul role="list" className="divide-y divide-hairline/60" aria-label="执行者与运行记录">
                 {visible.map((group, index) => {
@@ -576,14 +552,14 @@ export function Runs({
                           )}
                           {group.runs.length > 1 && (
                             <span
-                              className="saker-nums shrink-0 font-mono text-[10px] text-ink-3"
+                              className="saker-nums shrink-0 font-mono text-[11px] text-ink-3"
                               title={`组内共 ${group.runs.length} 次运行；在详情下拉里切换`}
                             >
                               ×{group.runs.length}
                             </span>
                           )}
                           {needle && !matchesFilter(r) && (
-                            <span className="shrink-0 rounded bg-info/12 px-1 text-[10px] text-info" title="匹配历史运行，可在详情下拉选择">
+                            <span className="shrink-0 rounded bg-info/12 px-1 text-xs text-info" title="匹配历史运行，可在详情下拉选择">
                               历史
                             </span>
                           )}
@@ -655,10 +631,10 @@ export function Runs({
           {!current && !firstLoad && !runs.error && (
             <EmptyState
               icon={Activity}
-                  title={requestedRun || requestedGroup ? '未找到指定运行' : failedOnly ? '没有可显示的失败运行' : '还没有运行'}
-              description="按执行者或角色选择一组运行，再从历史下拉框查看具体记录。"
+              title={requestedRun || requestedGroup || requestedSession ? '未找到指定运行' : failedOnly ? '没有可显示的失败运行' : '还没有运行'}
+              description={requestedSession ? `没有找到会话 ${requestedSession} 对应的运行。` : "按执行者或角色选择一组运行，再从历史下拉框查看具体记录。"}
               action={
-                requestedRun || requestedGroup ? (
+                requestedRun || requestedGroup || requestedSession ? (
                   <Button size="sm" variant="outline" onClick={refreshAll}>刷新运行记录</Button>
                 ) : undefined
               }
@@ -668,13 +644,47 @@ export function Runs({
             <div className="flex min-h-0 flex-col @3xl:h-full">
               {/* Status strip: the one-glance verdict + run totals. */}
               <div className="saker-detail-header saker-run-summary shrink-0 space-y-2.5 border-b border-hairline px-3 py-3">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-2 sm:gap-x-4">
                   <StatusIndicator compact status={statusKind(current.status)} label={runStatusLabel(current)} />
-                  {current.model && <span className="saker-break min-w-0 font-mono text-[11px]">{current.model}</span>}
-                  {current.node && <span className="saker-break min-w-0 text-[11px] text-ink-3">{current.node}</span>}
+                  {pinnedRun && currentGroup && current.id !== currentGroup.runs[0].id && (
+                    <Badge size="sm" variant="secondary">历史记录</Badge>
+                  )}
+                  <span className="saker-nums font-mono text-[11px] text-ink-3 sm:hidden">{fmtTime(current.started_at)}</span>
+                  <span className="saker-break min-w-0 text-[11px]">
+                    启动配置 · {current.configured_model || '未知'}　会话上报 · {current.session_model || '未知'}
+                    {!current.configured_model && !current.session_model && current.model && `　原记录 · ${current.model}`}
+                  </span>
+                  <span className="saker-break text-[11px] text-ink-3" title={current.controller_revision}>
+                    Saker · {current.controller_revision?.slice(0, 10) || '提交未知'}
+                    {current.controller_build_state === 'dirty' && '（构建时有未提交修改）'}
+                  </span>
+                  {current.node && <span className="saker-break min-w-0 text-xs text-ink-3">{current.node}</span>}
                   {current.warnings?.length && !current.warnings_dismissed ? (
                     <span className="text-warning">⚠ {current.warnings.length} 条交接告警</span>
                   ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                  <div className="flex min-w-0 flex-1 basis-52 items-center gap-1.5">
+                    <span className="shrink-0 text-ink-3">运行 ID</span>
+                    <code className="saker-break min-w-0 select-text text-ink-2">{current.id}</code>
+                    <Button size="icon-sm" variant="ghost" aria-label="复制运行 ID" title="复制运行 ID"
+                      onClick={() => void copyText(current.id, 'run:' + current.id)}>
+                      <Copy className="size-3.5" />
+                    </Button>
+                    {copyFeedback?.key === 'run:' + current.id && (
+                      <span role="status">{copyFeedback.status === 'ok' ? '已复制' : '复制失败，请手动选择 ID'}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                    {!current.purpose && currentIntent && onOpenIntent && (
+                      <Button size="xs" variant="outline" data-testid="run-intent-link"
+                        onClick={() => onOpenIntent(currentIntent.id)}>查看意图</Button>
+                    )}
+                    {!current.purpose && current.intent_id && onOpenGraphIntent && (
+                      <Button size="xs" variant="outline" data-testid="run-open-graph"
+                        onClick={() => onOpenGraphIntent(current.intent_id!)}>在图谱中查看</Button>
+                    )}
+                  </div>
                 </div>
                 <div className="saker-run-metrics grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-hairline bg-hairline @3xl:grid-cols-4 [&>div]:bg-card [&>div]:px-2.5 [&>div]:py-2">
                   <StatTile label="耗时" icon={<Clock3 className="size-3.5 text-info" aria-hidden="true" />} value={fmtDuration(current.started_at, current.ended_at)} />
@@ -690,13 +700,13 @@ export function Runs({
                       {lastFailure && (
                         <button
                           type="button"
-                          className="saker-break block text-left text-caption text-ink underline decoration-hairline underline-offset-4 hover:text-primary"
+                          className="saker-break block whitespace-pre-wrap text-left text-caption text-ink underline decoration-hairline underline-offset-4 hover:text-primary"
                           onClick={() => {
                             setLocateNote({ tone: 'info', text: `已定位异常事件 #${lastFailureIndex + 1}` })
                             setReviewFocus(lastFailureIndex)
                           }}
                         >
-                          最后一次异常 · {fmtTime(lastFailure.at)} · {oneLine(lastFailure.text || lastFailure.stop_reason || lastFailure.kind)}
+                          最后一次异常 · {fmtTime(lastFailure.at)} · {lastFailure.text || lastFailure.stop_reason || lastFailure.kind}
                         </button>
                       )}
                     </div>
@@ -739,13 +749,13 @@ export function Runs({
               <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
                 {currentGroup ? (
                   <>
-                    <span className="shrink-0 text-[11px] text-ink-3">{failedOnly ? '失败记录' : '历史'}（{currentGroup.runs.length}）</span>
+                    <span className="shrink-0 text-xs text-ink-3">{failedOnly ? '失败记录' : '历史'}（{currentGroup.runs.length}）</span>
                     <Select
-                      value={requestedRun ? `run:${current.id}` : 'latest'}
+                      value={pinnedRun ? `run:${current.id}` : 'latest'}
                       onValueChange={value => value === 'latest' ? selectGroup(currentGroup.key) : selectRun(value.slice(4))}
                     >
-                      <SelectTrigger className="h-8 min-w-0 flex-1 basis-[220px] text-[12px]" aria-label="选择历史运行">
-                        <SelectValue />
+                      <SelectTrigger className="h-8 min-w-0 flex-1 basis-[170px] text-[12px]" aria-label="选择历史运行">
+                        <SelectValue>{pinnedRun ? fmtTime(current.started_at) + ' · ' + runStatusLabel(current) : undefined}</SelectValue>
                       </SelectTrigger>
                       <SelectContent className="max-w-[calc(100vw-2rem)]">
                         <SelectItem value="latest">{failedOnly ? '最近一次失败' : '最新一次（自动跟随）'}</SelectItem>
@@ -756,18 +766,17 @@ export function Runs({
                         ))}
                       </SelectContent>
                     </Select>
-                    {requestedRun && current.id !== currentGroup.runs[0].id && <Badge size="sm" variant="secondary">查看历史</Badge>}
                   </>
                 ) : null}
               </div>
 
               {/* Event stream: mono, timestamps in ink-3, the raw source of truth. */}
-              <div className="saker-panel-header sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-3 py-2">
+              <div className="saker-panel-header sticky top-0 bg-card z-10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-3 py-2">
                 <h2 className="saker-section-title text-caption font-semibold text-ink">事件流</h2>
                 {locateNote ? (
-                  <span className={`text-[11px] ${locateNote.tone === 'warning' ? 'text-warning' : 'text-primary'}`}>{locateNote.text}</span>
+                  <span className={`text-xs ${locateNote.tone === 'warning' ? 'text-warning' : 'text-primary'}`}>{locateNote.text}</span>
                 ) : reviewFocus !== null ? (
-                  <span className="text-[11px] text-primary">已在下方定位审查条目 #{reviewFocus + 1}</span>
+                  <span className="text-xs text-primary">已在下方定位审查条目 #{reviewFocus + 1}</span>
                 ) : null}
                 <FreshnessPill
                   className="ml-auto"
@@ -779,9 +788,8 @@ export function Runs({
                   intervalMs={EVENT_INTERVAL_MS}
                 />
               </div>
-              <ScrollArea className="saker-run-stream min-h-0 @3xl:min-h-40 @3xl:flex-1">
+              <ScrollArea className="saker-run-stream min-h-0 max-h-[65dvh] @3xl:max-h-none @3xl:min-h-40 @3xl:flex-1">
                 <div className="space-y-0.5 p-2">
-                  {error && <Callout tone="destructive">{error}</Callout>}
                   {eventRun === selected && eventError && eventMissing && (
                     <Callout tone="info">
                       <div className="flex flex-wrap items-center gap-2">
@@ -797,7 +805,7 @@ export function Runs({
                         <Button size="xs" variant="outline" disabled={eventsLoading || eventsRefreshing} onClick={() => setLogRefresh(n => n + 1)}>重试日志</Button>
                       </div>
                       <details className="mt-1">
-                        <summary className="cursor-pointer text-[11px] text-ink-3 hover:text-ink">错误详情</summary>
+                        <summary className="cursor-pointer text-xs text-ink-3 hover:text-ink">错误详情</summary>
                         <div className="saker-break mt-1 font-mono text-[11px] text-ink-3">{eventError}</div>
                       </details>
                     </Callout>
@@ -923,44 +931,15 @@ export function Runs({
                       <div className="flex items-center gap-1.5">
                         <span className="shrink-0 text-ink-3">来源意图</span>
                         {currentIntent ? (
-                          onOpenIntent ? (
-                            <button
-                              type="button"
-                              data-testid="run-intent-link"
-                              onClick={() => onOpenIntent(currentIntent.id)}
-                              className="min-w-0 truncate rounded text-left text-[12px] font-medium text-info transition-colors hover:bg-surface-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                              aria-label={`查看意图：${currentIntent.title}`}
-                              title="查看意图"
-                            >
-                              {currentIntent.title}
-                              <span className="ml-1 font-mono text-[11px] text-ink-3">{currentIntent.id}</span>
-                              <span className="ml-1" aria-hidden="true">↗</span>
-                            </button>
-                          ) : (
-                            <span className="min-w-0 truncate text-[12px] text-ink-2">
-                              {currentIntent.title}
-                              <span className="ml-1 font-mono text-[11px] text-ink-3">{currentIntent.id}</span>
-                            </span>
-                          )
+                          <span className="saker-break min-w-0 text-[12px] text-ink-2">
+                            {currentIntent.title} <span className="font-mono text-ink-3">{currentIntent.id}</span>
+                          </span>
                         ) : !current.purpose && current.intent_id ? (
                           <span className="min-w-0 truncate font-mono text-[11px] text-warning" title="意图记录不在账本里">
                             {current.intent_id}（意图不在账本）
                           </span>
                         ) : (
                           <span className="text-ink-3">支持运行，不挂意图</span>
-                        )}
-                        {/* 跨页联动（docs/34 §4）：与「状态」入口并列的图谱入口。
-                            只对有 intent_id 的 run 显示；support run 不挂意图，就没有。 */}
-                        {onOpenGraphIntent && current.intent_id && (
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            data-testid="run-open-graph"
-                            title="在图谱中选中这条意图"
-                            onClick={() => onOpenGraphIntent(current.intent_id!)}
-                          >
-                            图谱
-                          </Button>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -994,7 +973,7 @@ export function Runs({
                         </span>
                         {current.tool_failures !== undefined && <span>工具失败 {fmtInt(current.tool_failures)}</span>}
                         {current.exit_reason && current.status !== 'canceled' && (
-                          <span className="truncate" title={current.exit_reason}>
+                          <span className="saker-break whitespace-pre-wrap">
                             exit {current.exit_reason}
                           </span>
                         )}
@@ -1004,7 +983,7 @@ export function Runs({
                         <div className="min-w-0">
                           <div className="w-fit rounded border border-warning/25 bg-warning/12 px-1 font-medium text-warning">取消原因</div>
                           <div
-                            className="saker-break mt-1 text-[11px] leading-relaxed text-ink-2"
+                            className="saker-break mt-1 text-xs leading-relaxed text-ink-2"
                             title={cancelCauseText(current.cancel_cause)}
                           >
                             {runCancelReason(current)}
@@ -1027,30 +1006,30 @@ export function Runs({
                           >
                             <Copy className="h-3.5 w-3.5" />
                           </Button>
-                          <span className="shrink-0 text-[11px] text-ink-3">
+                          <span className="shrink-0 text-xs text-ink-3">
                             {copyFeedback?.key === current.brief_path
                               ? copyFeedback.status === 'ok' ? '已复制' : '复制失败'
                               : '只读路径'}
                           </span>
                           {copyFeedback?.key === current.brief_path && copyFeedback.status === 'failed' && (
-                            <span role="status" className="saker-break basis-full text-[11px] text-destructive">
+                            <span role="status" className="saker-break basis-full text-xs text-destructive">
                               剪贴板不可用；上面的路径可以直接选中手工复制。
                             </span>
                           )}
                           {current.brief_archive?.sha256 && (
-                            <span className="shrink-0 font-mono text-[10px] text-ink-3" title={current.brief_archive.sha256}>
+                            <span className="shrink-0 font-mono text-[11px] text-ink-3" title={current.brief_archive.sha256}>
                               sha {current.brief_archive.sha256.slice(0, 12)}
                             </span>
                           )}
                         </div>
                       )}
                       {current.brief_archive?.status === 'pending' && (
-                        <div className="saker-break rounded-md border border-warning/25 bg-warning/12 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning" data-testid="brief-archive-pending">
+                        <div className="saker-break rounded-md border border-warning/25 bg-warning/12 px-2.5 py-1.5 text-xs leading-relaxed text-warning" data-testid="brief-archive-pending">
                           任务书文件可能已经写成，但账本路径没有写回：本次下发无法按引用追溯。不要用后来的任务书措辞补写这份归档。
                         </div>
                       )}
                       {current.brief_archive?.status === 'write_failed' && (
-                        <div className="saker-break rounded-md border border-destructive/25 bg-destructive/12 px-2.5 py-1.5 text-[11px] leading-relaxed text-destructive" data-testid="brief-archive-failed">
+                        <div className="saker-break rounded-md border border-destructive/25 bg-destructive/12 px-2.5 py-1.5 text-xs leading-relaxed text-destructive" data-testid="brief-archive-failed">
                           任务书归档写入失败：{current.brief_archive.error || '未知原因'}；本次下发无法追溯。
                         </div>
                       )}
@@ -1079,7 +1058,7 @@ export function Runs({
                             <span className={current.ingest.committed ? 'text-ink-2' : 'text-warning'}>
                               交接入账：{current.ingest.committed ? '已全部落账' : '运行已结束，交付未入账'}
                             </span>
-                            <span className="text-[11px] font-normal text-ink-3">
+                            <span className="text-xs font-normal text-ink-3">
                               声明 {fmtInt(current.ingest.declared)} 条 · 事实{' '}
                               {fmtInt(current.ingest.persisted_facts)}/{fmtInt(current.ingest.facts)} ·
                               证据 {fmtInt(current.ingest.persisted_evidence)} · 打法{' '}
@@ -1093,23 +1072,23 @@ export function Runs({
                           {!current.ingest.committed && (
                             <>
                               {(current.ingest.pending ?? []).slice(0, 8).map((p, i) => (
-                                <div key={`${p.declaration_id ?? p.location ?? i}`} className="saker-break text-[11px] leading-relaxed text-ink-2">
+                                <div key={`${p.declaration_id ?? p.location ?? i}`} className="saker-break text-xs leading-relaxed text-ink-2">
                                   <span className="font-mono text-ink-1">{p.declaration_id || p.title || '未命名声明'}</span>
                                   {p.location ? <span className="ml-1 font-mono text-ink-3">{p.location}</span> : null}
                                   {(p.reasons ?? []).length > 0 ? <span>：{(p.reasons ?? []).join('；')}</span> : null}
                                 </div>
                               ))}
                               {(current.ingest.pending ?? []).length > 8 && (
-                                <div className="text-[11px] text-ink-3">
+                                <div className="text-xs text-ink-3">
                                   …还有 {(current.ingest.pending ?? []).length - 8} 条，见 run.ingest.pending
                                 </div>
                               )}
                               {(current.ingest.reasons ?? []).length > 0 && (
-                                <div className="saker-break text-[11px] leading-relaxed text-ink-3">
+                                <div className="saker-break text-xs leading-relaxed text-ink-3">
                                   {(current.ingest.reasons ?? []).join('；')}
                                 </div>
                               )}
-                              <div className="text-[11px] text-ink-3">
+                              <div className="text-xs text-ink-3">
                                 修复只按同一批声明幂等补写账本，不重跑执行者、不重做外部动作：先停止 saker 并暂停项目，再执行
                                 <span className="ml-1 font-mono">saker-repair --project &lt;项目&gt; --intent {current.intent_id} --ingest --commit</span>
                               </div>
@@ -1118,7 +1097,7 @@ export function Runs({
                         </div>
                       )}
                       {current.wait_delivery && (
-                        <div className="rounded-md border border-hairline bg-surface-2/30 px-2.5 py-1.5 text-[11px] text-ink-3">
+                        <div className="rounded-md border border-hairline bg-surface-2/30 px-2.5 py-1.5 text-xs text-ink-3">
                           等待结果交付：
                           {current.wait_delivery.status === 'received'
                             ? '执行者已收到'
@@ -1132,7 +1111,7 @@ export function Runs({
                       )}
                       {(current.warnings?.length ?? 0) > 0 &&
                         (current.warnings_dismissed ? (
-                          <div className="rounded-md border border-hairline bg-surface-2/40 px-2.5 py-2 text-[11px] text-ink-3">
+                          <div className="rounded-md border border-hairline bg-surface-2/40 px-2.5 py-2 text-xs text-ink-3">
                             交接告警已忽略（{current.warnings!.length} 条，原始记录仍保留在账本）
                           </div>
                         ) : (
@@ -1152,7 +1131,7 @@ export function Runs({
                               )}
                             </div>
                             {current.warnings!.map((w, i) => (
-                              <div key={i} className="saker-break text-[11px] leading-relaxed text-ink-2">
+                              <div key={i} className="saker-break text-xs leading-relaxed text-ink-2">
                                 {/subagent/i.test(w) && (
                                   <Badge size="sm" variant="warning" className="mr-1">
                                     原生 subagent
@@ -1165,12 +1144,12 @@ export function Runs({
                         ))}
                       {(current.infos?.length ?? 0) > 0 && (
                         <RememberedRunDetails memoryKey={`runs.infos.${current.id}`} className="rounded-md border border-hairline px-2.5 py-1.5">
-                          <summary className="cursor-pointer text-[11px] text-ink-3">
+                          <summary className="cursor-pointer text-xs text-ink-3">
                             交接提示（{current.infos!.length} 条，非问题）
                           </summary>
                           <div className="mt-1 space-y-1">
                             {current.infos!.map((info, i) => (
-                              <div key={i} className="saker-break text-[11px] leading-relaxed text-ink-3">
+                              <div key={i} className="saker-break text-xs leading-relaxed text-ink-3">
                                 {info}
                               </div>
                             ))}
@@ -1263,7 +1242,7 @@ function RunDetailsFold({ runID, children }: { runID: string; children: ReactNod
     >
       <summary className="cursor-pointer select-none px-3 py-2 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60">
         运行诊断
-        <span className="ml-2 text-[11px] font-normal text-ink-3">配置与证据 · 工具审批 · 原生会话 · Token 分账</span>
+        <span className="ml-2 text-xs font-normal text-ink-3">配置与证据 · 工具审批 · 原生会话 · Token 分账</span>
       </summary>
       <div className="border-t border-hairline">{children}</div>
     </details>
@@ -1290,10 +1269,10 @@ function RunTokenSection({ runID }: { runID: string }) {
     >
       <summary className="cursor-pointer select-none px-3 py-2 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60">
         本项目 Token 记账（与所选 run 无关）
-        <span className="ml-2 text-[11px] font-normal text-ink-3">本项目累计 · 指挥官 / 执行者 / 裁判</span>
+        <span className="ml-2 text-xs font-normal text-ink-3">本项目累计 · 指挥官 / 执行者 / 裁判</span>
       </summary>
       <div className="px-3 py-2">
-        <p className="mb-2 text-[11px] leading-relaxed text-ink-3">
+        <p className="mb-2 text-xs leading-relaxed text-ink-3">
           本项目累计，与所选 run 无关；这次 run 的用量见上方「Token 用量」。
         </p>
         <TokenBreakdownCard breakdown={usage.data} error={usage.error} loading={usage.loading} />

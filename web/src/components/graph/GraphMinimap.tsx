@@ -133,7 +133,7 @@ function worldBounds(model: GraphModel, layout: LayoutMode): WorldBounds | null 
   let maxY = -Infinity
   for (const n of model.nodes) {
     const halfW = halfExtentX(n, layout === 'layered')
-    const round = n.type === 'fact' || n.type === 'ghost' || (n.type === 'step' && layout === 'force')
+    const round = n.type === 'fact' || n.type === 'ghost' || (n.type === 'step' && layout !== 'layered')
     const halfH = round ? radiusOf(n) : Math.max(n.h, 8)
     minX = Math.min(minX, n.x - halfW)
     minY = Math.min(minY, n.y - halfH)
@@ -557,6 +557,7 @@ export function GraphMinimap({
       style={{ inlineSize: size.w + 2 }}
       title={layout === 'layered'
         ? '链图缩略：横条对应链图里的项目、目标和意图。点击定位，拖动移动视图，双击适配画布。'
+        : layout === 'orbit' ? '星轨图缩略：从中心向外逐层展开。点击定位，拖动移动视图，双击适配画布。'
         : '力导向图缩略：小点是事实等节点，菱形是意图。点击定位，拖动移动视图，双击适配画布。'}
     >
       <div className="flex min-h-7 items-center justify-between gap-1 border-b border-hairline py-1 pl-6 pr-2">

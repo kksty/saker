@@ -1,3 +1,5 @@
+import { orderProjects, sumCounts } from '@/lib/dashboard'
+import { errorText } from '@/lib/error-text'
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowUpRight, ChevronDown, Download, FolderKanban, Pencil, Play, Plus, RefreshCw, Search, SearchX, Trash2, TriangleAlert, Upload, X } from 'lucide-react'
 import { cn } from '@cyber/theme'
@@ -108,6 +110,7 @@ export function Projects({
   onChanged,
   onDeleted,
   refreshing,
+  unavailable,
   loading,
 }: {
   projects: ProjectInfo[]
@@ -118,6 +121,7 @@ export function Projects({
   current: string
   onChanged: () => void
   onDeleted: (id: string) => void
+  unavailable?: boolean
   refreshing: boolean
   loading: boolean
 }) {
@@ -133,11 +137,12 @@ export function Projects({
   const searchInput = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
-  const visibleProjects = query ? projects.filter(project =>
+  const [order, setOrder] = useState('default')
+  const visibleProjects = orderProjects(query ? projects.filter(project =>
     [project.name, project.id, project.scope, project.description].some(value => value?.toLowerCase().includes(query)),
-  ) : projects
+  ) : projects, order)
   const activeProjects = projects.filter(project => project.running > 0).length
-  const running = projects.reduce((total, project) => total + project.running, 0)
+  const running = sumCounts(projects.map(project => project.running))
 
   function clearSearch() {
     setSearch('')
@@ -159,7 +164,7 @@ export function Projects({
     setDocsError('')
     api.projectDocuments(editing.id)
       .then((response) => { if (alive) setDocs(response) })
-      .catch((e) => { if (alive) setDocsError(e instanceof Error ? e.message : String(e)) })
+      .catch((e) => { if (alive) setDocsError(errorText(e)) })
     return () => { alive = false }
   }, [editing])
 
@@ -182,7 +187,7 @@ export function Projects({
       // attachment and stays on this page.
       window.location.assign(api.projectExportURL(res.name))
     } catch (e) {
-      setTransferError(e instanceof Error ? e.message : String(e))
+      setTransferError(errorText(e))
     } finally {
       setExporting('')
     }
@@ -197,7 +202,7 @@ export function Projects({
       onChanged()
       gotoProject(res.project.id)
     } catch (e) {
-      setTransferError(e instanceof Error ? e.message : String(e))
+      setTransferError(errorText(e))
     } finally {
       setImporting(false)
       if (fileInput.current) fileInput.current.value = ''
@@ -243,13 +248,13 @@ export function Projects({
     >
       <div className="mx-auto max-w-[1440px] space-y-5 sm:space-y-7">
         <span role="status" aria-live="polite" className="sr-only">
-          {loading ? '读取项目中' : refreshing ? '刷新项目中' : query ? `找到 ${fmtInt(visibleProjects.length)} 个项目` : `共 ${fmtInt(projects.length)} 个项目`}
+          {unavailable ? '项目列表读取失败' : loading ? '读取项目中' : refreshing ? '刷新项目中' : query ? `找到 ${fmtInt(visibleProjects.length)} 个项目` : `共 ${fmtInt(projects.length)} 个项目`}
         </span>
         {projects.length > 0 && (
           <section aria-label="项目统计" className="saker-metric-grid saker-metric-cards grid-cols-3">
             <StatTile size="lg" label="项目总数" value={fmtInt(projects.length)} icon={<FolderKanban aria-hidden="true" className="size-3.5" />} />
-            <StatTile size="lg" label="有运行的项目" value={fmtInt(activeProjects)} icon={<Activity aria-hidden="true" className="size-3.5" />} />
-            <StatTile size="lg" label="正在运行" value={fmtInt(running)} tone={running > 0 ? 'success' : 'default'} icon={<Play aria-hidden="true" className="size-3.5" />} />
+            <StatTile size="lg" label="有运行的项目" value={running == null ? '—' : fmtInt(activeProjects)} icon={<Activity aria-hidden="true" className="size-3.5" />} />
+            <StatTile size="lg" label="正在运行" value={running == null ? '—' : fmtInt(running)} tone={running ? 'success' : 'default'} icon={<Play aria-hidden="true" className="size-3.5" />} />
           </section>
         )}
 
@@ -269,21 +274,28 @@ export function Projects({
               )}
             </div>
             {projects.length > 0 && (
-              <div className="relative w-full sm:w-64">
-                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
-                <Input ref={searchInput} type="search" aria-label="搜索项目" placeholder="搜索名称、ID 或简介" value={search}
-                  onChange={event => setSearch(event.target.value)}
-                  className="bg-card pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
-                />
-                {search && (
-                  <Button type="button" variant="ghost" size="icon-xs" className="absolute right-1 top-1/2 -translate-y-1/2" aria-label="清空项目搜索" onClick={clearSearch}>
-                    <X aria-hidden="true" className="size-3.5" />
-                  </Button>
-                )}
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+                  <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
+                  <Input ref={searchInput} type="search" aria-label="搜索项目" placeholder="名称、ID、简介或范围" value={search}
+                    onChange={event => setSearch(event.target.value)}
+                    className="bg-card pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
+                  />
+                  {search && (
+                    <Button type="button" variant="ghost" size="icon-xs" className="absolute right-1 top-1/2 -translate-y-1/2" aria-label="清空项目搜索" onClick={clearSearch}>
+                      <X aria-hidden="true" className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+                <select className="h-9 rounded-lg border border-border bg-card px-2 text-caption text-ink-2 focus-visible:ring-2 focus-visible:ring-ring" aria-label="项目排序" value={order} onChange={event => setOrder(event.target.value)}>
+                  <option value="default">默认排序</option>
+                  <option value="name">按名称</option>
+                  <option value="running">运行数优先</option>
+                </select>
               </div>
             )}
           </div>
-          {loading && projects.length === 0 ? (
+          {unavailable ? null : loading && projects.length === 0 ? (
             <Panel>
               <SkeletonList count={4} />
             </Panel>
@@ -315,7 +327,7 @@ export function Projects({
                         <h3 className="saker-reading-title saker-break line-clamp-2 text-[16px] font-semibold leading-6 text-ink" title={p.name}>{p.name}</h3>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {open && <Badge variant="primary" size="sm">当前</Badge>}
-                          <StatusIndicator status={p.running > 0 ? 'running' : 'idle'} label={p.running > 0 ? `${fmtInt(p.running)} 在跑` : '无运行'} compact />
+                          <StatusIndicator status={p.running > 0 ? 'running' : 'idle'} label={p.running == null ? '运行数未知' : p.running > 0 ? `${fmtInt(p.running)} 在跑` : '无运行'} compact />
                         </div>
                       </div>
                       {!open && (
@@ -330,18 +342,18 @@ export function Projects({
                     </div>
 
                     <dl className="saker-inset mt-auto grid grid-cols-4 divide-x divide-hairline overflow-hidden rounded-lg">
-                      <ProjectMetric label="意图" value={fmtInt(p.intents)} />
-                      <ProjectMetric label="事实" value={fmtInt(p.facts)} />
-                      <ProjectMetric label="证据" value={fmtInt(p.evidence)} />
+                      <ProjectMetric label="意图" value={p.intents == null ? '—' : fmtInt(p.intents)} />
+                      <ProjectMetric label="事实" value={p.facts == null ? '—' : fmtInt(p.facts)} />
+                      <ProjectMetric label="证据" value={p.evidence == null ? '—' : fmtInt(p.evidence)} />
                       <ProjectMetric
                         label="并发"
-                        value={p.max_runs_effective === 0 ? '不限' : fmtInt(p.max_runs_effective)}
-                        title={p.max_runs == null ? `继承实例默认（${p.max_runs_effective}）` : '项目覆盖'}
+                        value={p.max_runs_effective == null ? '—' : p.max_runs_effective === 0 ? '不限' : fmtInt(p.max_runs_effective)}
+                        title={p.max_runs_effective == null ? '并发上限未读取' : p.max_runs == null ? '继承实例默认' : '项目覆盖'}
                       />
                     </dl>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 text-[11px] leading-4 text-ink-3">
+                      <div className="min-w-0 text-xs leading-4 text-ink-3">
                         <div className="saker-break font-mono">{p.id}</div>
                         <time className="saker-nums" dateTime={p.created} title="创建时间">{fmtTime(p.created)}</time>
                         {p.round_timeout && (
@@ -434,7 +446,7 @@ export function Projects({
                 </p>
               </div>
             ))}
-            <p className="text-[11px] leading-4 text-ink-3">
+            <p className="text-xs leading-4 text-ink-3">
               这三份文档只在项目的「项目文档」页改：整篇编辑、每次保存留一版历史，并带修订号，不会被别处覆盖。
             </p>
           </div>

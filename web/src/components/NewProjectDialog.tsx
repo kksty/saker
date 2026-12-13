@@ -199,14 +199,14 @@ export function NewProjectDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next) }}>
-      <DialogContent className="max-h-[90dvh] max-w-[calc(100%-2rem)] overflow-y-auto overscroll-contain sm:max-w-2xl" aria-busy={busy}>
-        <DialogHeader>
+      <DialogContent className="saker-project-dialog flex max-h-[90dvh] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl" aria-busy={busy}>
+        <DialogHeader className="saker-project-dialog-header shrink-0 border-b border-hairline px-5 py-4 pr-14 text-left">
           <DialogTitle>新建项目</DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <DialogDescription>
             项目名称 + 起点 + 终点：起点写现在的授权范围与已知状态（成为项目简报），终点写这次要做到的可判真假状态（成为项目唯一目标）。名称只是显示名：目录使用稳定的短 ID（p-xxxxxxxx），之后改名不会改路径。内置约束文档随项目附带，可以编辑或取消。
           </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
           <fieldset className="min-w-0 space-y-1.5">
             <legend className="mb-1.5 text-caption font-medium text-ink-2">场景（可选）</legend>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -374,16 +374,16 @@ export function NewProjectDialog({
             </div>
           </div>
 
-          {error && (
-            <div role="alert">
-              <Callout tone="destructive">{error}</Callout>
-            </div>
-          )}
           <Callout tone="info">
             「创建并开始」由服务端在创建时直接让指挥官跑第一轮（需要已配置模型）；失败会在概览页提示，不会静默重试。只想先建项目就选「只创建」：项目停在「尚未开始」，进去后点「继续项目」才跑第一轮。
           </Callout>
         </div>
-        <DialogFooter className="gap-2">
+        {error && (
+          <div role="alert" className="max-h-[18dvh] shrink-0 overflow-y-auto px-4 py-1.5 sm:px-6">
+            <Callout tone="destructive">{error}</Callout>
+          </div>
+        )}
+        <DialogFooter className="saker-project-dialog-footer shrink-0 gap-2 border-t border-hairline px-4 py-3 sm:px-6">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             取消
           </Button>

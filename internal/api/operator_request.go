@@ -291,7 +291,7 @@ func (s *Server) operatorRequestDetailSection() (string, []string) {
 	for _, req := range rows {
 		ids = append(ids, req.ID)
 		fmt.Fprintf(&b, "- request_id=%s；当前：%s\n", req.ID, strings.TrimSpace(req.Action))
-		fmt.Fprintf(&b, "  用 `PUT /api/operator-requests/%s` 提交 `{\"action\":\"…\",\"asset\":\"…\",\"impact\":\"…\",\"authorization\":\"…\"}`；填写后请求会出现在操作员收件箱，它不是授权。\n", req.ID)
+		fmt.Fprintf(&b, "  用 `PUT /api/operator-requests/%s` 提交 `{\"action\":\"…\",\"asset\":\"…\",\"impact\":\"…\",\"authorization\":\"…\"}`；填写后请求会出现在操作员收件箱，状态由操作员处理。\n", req.ID)
 	}
 	return b.String(), ids
 }

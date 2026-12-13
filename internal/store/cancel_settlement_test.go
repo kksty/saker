@@ -276,3 +276,55 @@ func TestSettleIntentForRunDoneWaits(t *testing.T) {
 		t.Fatalf("a satisfied wait must not stamp a stop: %+v", got)
 	}
 }
+
+// A park decision can land while a handoff is still stopping the old run. The
+// park is the later decision, so settlement must park instead of handing the
+// pending row back to the replacement owner. Before this, every cancel carrying
+// a HandoffOperation settled to pending, so the old handoff request could claim
+// and clear the park (docs/03 §5.4, interleaved ordering).
+//
+// The row here keeps the token on purpose: that is the shape a stop writer that
+// does not own the token (worker kill, or a park written by the older code)
+// leaves behind. The API's own park drops the token in the same write.
+func TestSettleParkDecisionBeatsHandoffOperation(t *testing.T) {
+	s := open(t)
+	defer s.Close()
+	in, err := s.CreateIntent(model.Intent{Title: "交接与停放交错"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveRun(t, s, run.ID)
+	if _, err := s.BeginHandoff(in.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
+		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "操作员叫停：先不接班"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.SettleIntentForRun(in.ID, run.ID, model.RunCanceled, model.CancelCauseHandoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetIntent(in.ID)
+	if out.Status != model.StatusParked || got.Status != model.StatusParked {
+		t.Fatalf("park decision lost to the handoff token: out=%s status=%s", out.Status, got.Status)
+	}
+	if got.ParkReason != "操作员叫停：先不接班" || got.StoppedBy != model.StopActorOperator || got.ParkedAt == nil {
+		t.Fatalf("park decision not recorded: %+v", got)
+	}
+	if got.HandoffOperation != "" {
+		t.Fatalf("settlement kept the stale handoff token %q", got.HandoffOperation)
+	}
+	if got.Attempts != 0 {
+		t.Fatalf("a canceled run must not spend the attempt; attempts=%d", got.Attempts)
+	}
+	// The replacement owner cannot claim the parked direction afterwards.
+	if _, _, err := s.StartIntentRun(in.ID, "local", "whatever", model.Run{}); err == nil {
+		t.Fatal("a token-bearing claim started a parked direction")
+	}
+}

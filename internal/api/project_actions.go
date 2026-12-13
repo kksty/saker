@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -75,13 +74,24 @@ type ProjectFacts struct {
 	// GoalsStale says why an apparently finished goal is open again.
 	GoalsStale int `json:"goals_stale_receipt,omitempty"`
 	// Pending is directions a resume would actually have something to do for.
-	Pending  int  `json:"pending_directions"`
-	Stopped  int  `json:"stopped_directions,omitempty"`
-	Parked   int  `json:"parked_directions,omitempty"`
-	Running  int  `json:"running_directions,omitempty"`
-	Unread   int  `json:"unread_messages,omitempty"`
-	Closeout bool `json:"closeout,omitempty"`
-	Deleting bool `json:"deleting,omitempty"`
+	// A parked direction is not one of them: it is not an open to-do until it is
+	// explicitly reopened (store/attention.go says so, and unowned_result already
+	// carries it to the commander without this counter). It is still a durable
+	// direction, though, so Parked is counted separately and keeps an explicit
+	// resume meaningful (continuable).
+	Pending int `json:"pending_directions"`
+	Stopped int `json:"stopped_directions,omitempty"`
+	// Parked counts directions waiting to be explicitly reopened. Kept separate
+	// from Pending so the console does not have to subtract it again.
+	Parked  int `json:"parked_directions,omitempty"`
+	Running int `json:"running_directions,omitempty"`
+	Unread  int `json:"unread_messages,omitempty"`
+	// UnreadUnknown says the IOA message queue could not be read, so Unread is
+	// absent rather than 0. "Could not read" must not be rendered or guarded as
+	// "nothing queued" (docs/05 §3).
+	UnreadUnknown bool `json:"unread_messages_unknown,omitempty"`
+	Closeout      bool `json:"closeout,omitempty"`
+	Deleting      bool `json:"deleting,omitempty"`
 }
 
 // ProjectNote is one fact that needs to be said out loud next to the buttons,
@@ -228,13 +238,19 @@ func projectNotes(st projectState, f ProjectFacts) []ProjectNote {
 	}
 	closed := f.HasLedger && f.GoalsActive > 0 && f.GoalsOpen == 0 && f.GoalsStale == 0
 	switch {
-	case closed && (f.Pending > 0 || f.Unread > 0):
+	case closed && (f.Pending > 0 || f.Parked > 0 || f.Unread > 0 || f.UnreadUnknown):
 		var parts []string
 		if f.Pending > 0 {
 			parts = append(parts, strconv.Itoa(f.Pending)+" 个待办意图")
 		}
+		if f.Parked > 0 {
+			parts = append(parts, strconv.Itoa(f.Parked)+" 个已停放意图（可显式重开）")
+		}
 		if f.Unread > 0 {
 			parts = append(parts, strconv.Itoa(f.Unread)+" 条未读消息")
+		}
+		if f.UnreadUnknown {
+			parts = append(parts, "消息队列读取失败（无法核实是否还有未读消息）")
 		}
 		notes = append(notes, ProjectNote{
 			Code: reasonGoalMetPendingWork,
@@ -271,7 +287,17 @@ func (f ProjectFacts) continuable() bool {
 	if f.GoalsOpen > 0 || f.GoalsStale > 0 {
 		return true
 	}
-	return f.Pending > 0 || f.Unread > 0
+	if f.UnreadUnknown {
+		// The queue could not be read: "nothing queued" is not known, so the
+		// explicit resume must not be refused as if the project provably had
+		// nothing to act on.
+		return true
+	}
+	// A parked direction is not pending work, but the operator's explicit resume
+	// is the event that asks the commander to revisit it (reopen or confirm the
+	// merge); refusing the click would force a chat message just to make
+	// 「继续」work. Parked is therefore its own reason to continue.
+	return f.Pending > 0 || f.Parked > 0 || f.Unread > 0
 }
 
 // projectFactsLocked counts what the decisions above need in one pass.
@@ -306,7 +332,6 @@ func (s *Server) projectFactsLocked() ProjectFacts {
 			f.Pending++
 		case model.StatusParked:
 			f.Parked++
-			f.Pending++
 		case model.StatusPending:
 			if in.StoppedBy != "" || in.StoppedReason != "" {
 				f.Stopped++
@@ -316,13 +341,9 @@ func (s *Server) projectFactsLocked() ProjectFacts {
 		}
 	}
 	if s.NativeInbox != nil {
-		if msgs, err := s.NativeInbox(collab.CommanderID, s.Store.NativeInboxCursor(collab.CommanderID)); err == nil {
-			for _, m := range msgs {
-				if !nativeMessageIsNotice(m) {
-					f.Unread++
-				}
-			}
-		}
+		state := s.operatorInputState()
+		f.Unread = state.Messages
+		f.UnreadUnknown = state.Err != nil
 	}
 	return f
 }

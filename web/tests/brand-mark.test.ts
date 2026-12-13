@@ -57,3 +57,17 @@ test('the console and login link to the same tab icon', () => {
   assert.match(icon, /viewBox="0 0 64 64"/)
   assert.equal(embeddedIcon, icon)
 })
+
+test('login keeps the token private by default with keyboard access to help', () => {
+  // The page is served before the React shell. Both the form and recovery
+  // instructions must work without hydrating the console or fetching an API.
+  assert.match(auth, /<form method="post" action="\/login">/)
+  assert.match(auth, /name="token" type="password"[^>]+required/)
+  assert.match(auth, /type="button" id="reveal"[^>]+aria-pressed="false" hidden/)
+  assert.match(auth, /role="alert">{{err}}/)
+  assert.match(auth, /<details>[\s\S]*<summary>[\s\S]*console\.token[\s\S]*<\/details>/)
+  for (const name of ['saker-login.css', 'saker-wordmark.svg']) {
+    assert.equal(readFileSync(new URL('../../internal/web/static/' + name, import.meta.url), 'utf8'),
+      readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'))
+  }
+})

@@ -5,6 +5,11 @@ package api
 // handlers are shared by the project face and the participant face; the store
 // decides what a patch may write and what it does to the entry's status, so the
 // two surfaces cannot disagree.
+//
+// The writer's role is recorded (Curations.By) and never decides the status.
+// Confirmation belongs to a content version plus its source assertions: a
+// substantive rewrite drops the label and can only be confirmed again by citing
+// evidence (from_fact_ids), while a formatting-only rewrite keeps it.
 
 import (
 	"encoding/json"
@@ -15,26 +20,30 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/store"
 )
 
 // editPlaybookRequest is a patch, not a replacement: only the fields present are
 // written. Tags replace the group (an empty list clears it); doc may be cleared
-// to "". Title, status, provenance, pattern, required tags and archival are not
-// part of the shape, so a request naming them is ignored rather than refused.
+// to "". FromFactIDs is the explicit re-confirmation shape: facts already in the
+// ledger whose current assertion versions the store stamps, after which the row
+// is confirmed again on that evidence. Title, status, provenance, pattern,
+// required tags, archival and confirmation receipts are not part of the shape, so
+// a request naming them is ignored rather than refused.
 type editPlaybookRequest struct {
-	UpdatedAt *time.Time `json:"updated_at"`
-	When      *string    `json:"when"`
-	Doc       *string    `json:"doc"`
-	Tags      *[]string  `json:"tags"`
-	Outcome   *string    `json:"outcome"`
+	UpdatedAt   *time.Time `json:"updated_at"`
+	When        *string    `json:"when"`
+	Doc         *string    `json:"doc"`
+	Tags        *[]string  `json:"tags"`
+	Outcome     *string    `json:"outcome"`
+	FromFactIDs *[]string  `json:"from_fact_ids"`
 }
 
 // editPlaybook rewrites one entry's text under the version the caller read. It
 // is not a general editor: an entry's title is the key an executor's next
-// declaration matches on, and its confirmation is a receipt of the text the
-// executor used, so neither is writable here.
+// declaration matches on, and a confirmation receipt is not writable here, so
+// neither is. Whether the entry ends up confirmed is decided by the store from
+// the resulting content and cited evidence, not from who is calling.
 func (s *Server) editPlaybook(w http.ResponseWriter, r *http.Request) {
 	var req editPlaybookRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
@@ -46,8 +55,8 @@ func (s *Server) editPlaybook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := s.caller(r)
-	out, err := s.Store.EditPlaybook(r.PathValue("id"), *req.UpdatedAt, senderOf(r), c.agent && c.participant != collab.CommanderID, store.PlaybookEdit{
-		When: req.When, Doc: req.Doc, Tags: req.Tags, Outcome: req.Outcome,
+	out, err := s.Store.EditPlaybook(r.PathValue("id"), *req.UpdatedAt, senderOf(r), store.PlaybookEdit{
+		When: req.When, Doc: req.Doc, Tags: req.Tags, Outcome: req.Outcome, FromFactIDs: req.FromFactIDs,
 	})
 	if err != nil {
 		writePlaybookCurationError(w, r.PathValue("id"), err)
@@ -66,7 +75,15 @@ func (s *Server) editPlaybook(w http.ResponseWriter, r *http.Request) {
 	if req.Outcome != nil {
 		fields = append(fields, "结果")
 	}
-	text := "改写正文（" + strings.Join(fields, "、") + "）"
+	var text string
+	switch {
+	case len(fields) == 0 && req.FromFactIDs != nil:
+		text = "按引用的来源事实重新确认"
+	case req.FromFactIDs != nil:
+		text = "改写正文（" + strings.Join(fields, "、") + "）并引用依据重新确认"
+	default:
+		text = "改写正文（" + strings.Join(fields, "、") + "）"
+	}
 	if c.agent {
 		s.recordActionFor(c.runID, "playbook_edit", out.ID, text)
 	} else {

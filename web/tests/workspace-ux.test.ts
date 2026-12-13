@@ -485,19 +485,22 @@ test('battlefield knowledge explains each candidate by its recorded origin', asy
   assert.doesNotMatch(body(), /执行者已声明这条知识/)
 })
 
-// An operator's or commander's text edit of a confirmed entry drops it back to
-// candidate, and the detail says why. The entry's curation history is readable
-// in place, with who filed each act and the reason a retirement carried.
+// A substantive text edit of a confirmed entry drops it back to candidate (the
+// confirmation receipt belongs to the content version, not to the writer's
+// role), and the detail says why. The entry's curation history is readable in
+// place, with who filed each act and the reason a retirement carried.
 test('battlefield knowledge shows curation records and the edit that demoted it', async () => {
   const base = {
-    status: 'candidate', when: '示例条件', outcome: 'success', tags: [],
+    status: 'candidate', when: '示例条件', outcome: 'success', tags: [], content_version: 2,
     created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
   }
   api.playbooksPage = async () => ({
     playbooks: [
       {
         ...base, id: 'pb_e', title: '指挥官改过的样例', origin: 'executor', from_fact_ids: ['f_a'],
-        curations: [{ at: '2026-11-02T00:00:00Z', by: 'commander', action: 'edit' }],
+        content_changed: true, content_change: '当前内容已不是最后一次确认的内容（确认 v1，当前 v2）',
+        curations: [{ at: '2026-11-02T00:00:00Z', by: 'commander', action: 'edit', reason: '实质性改写（内容版本 v1→v2）' }],
+        confirmations: [{ at: '2026-11-01T12:00:00Z', from_fact_ids: ['f_a'], from_fact_claims: { f_a: 1 }, content_version: 1 }],
       },
       {
         ...base, id: 'pb_f', title: '执行者整理样例', origin: 'commander',
@@ -513,7 +516,9 @@ test('battlefield knowledge shows curation records and the edit that demoted it'
     renderer = create(React.createElement(ConfirmProvider, null, React.createElement(Playbooks)))
   })
   const body = () => JSON.stringify(renderer!.toJSON())
-  assert.match(body(), /正文已由指挥官改写，回到候选；执行者按新正文重新声明后恢复已确认/)
+  assert.match(body(), /内容已变化，原确认保留/)
+  assert.match(body(), /旧回执与整理记录不会被改写/)
+  assert.match(body(), /内容 v1/)
   assert.doesNotMatch(body(), /执行者已声明这条知识/)
   assert.match(body(), /整理记录/)
   assert.match(body(), /改了正文/)

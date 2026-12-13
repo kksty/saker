@@ -282,6 +282,28 @@ export function GraphInspector({
             {summary}
           </div>
         )}
+        {/* Intent map: the folded counts are the node's payload, and an
+            aggregated edge states how many facts it stands for. */}
+        {node?.aggregate && (
+          <div className="saker-nums flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
+            <span>产出 {fmtInt(node.aggregate.facts)}</span>
+            <span className={node.aggregate.findings > 0 ? 'font-semibold text-caution' : undefined}>
+              发现 {fmtInt(node.aggregate.findings)}
+            </span>
+            <span>note {fmtInt(node.aggregate.notes)}</span>
+            {node.aggregate.children > 0 && <span>下游 {fmtInt(node.aggregate.children)}</span>}
+            {node.aggregate.folded > 0 && <span>折叠 +{fmtInt(node.aggregate.folded)} 支</span>}
+            {node.aggregate.doneReceipt && <span>有完成回执</span>}
+          </div>
+        )}
+        {edge?.counts && (
+          <div className="saker-nums flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3" data-testid="graph-edge-counts">
+            {edge.counts.premise > 0 && <span>必要前提 {fmtInt(edge.counts.premise)}</span>}
+            {edge.counts.pin > 0 && <span>固定 {fmtInt(edge.counts.pin)}</span>}
+            {edge.counts.reference > 0 && <span>引用 {fmtInt(edge.counts.reference)}</span>}
+            <span className="text-ink-3/70">（这条线代表的账本事实数）</span>
+          </div>
+        )}
         {isBoundary && (
           <>
             <div className="saker-break rounded-lg border border-hairline bg-surface-2/60 px-2.5 py-2 text-[12px] leading-relaxed text-ink-2">

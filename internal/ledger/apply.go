@@ -149,7 +149,15 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 	}
 	next.DeclarationRef = df.Location
 	next.DeclarationID = df.DeclarationID
-	next.ObservedAt = cloneTime(df.ObservedAt)
+	// ObservedAt is optional and writer-supplied: the same rule as SourceRef,
+	// ClaimForm and Refs — a later re-read or re-declaration that omits it is
+	// not proof the recorded observation time became unknown. Only a line that
+	// provides one sets it; a different value is a corrected observation and
+	// the store starts a new claim version. The ledger never substitutes the
+	// declaration call, file save, tool end or entry time for it.
+	if df.ObservedAt != nil {
+		next.ObservedAt = cloneTime(df.ObservedAt)
+	}
 	next.ExecutionContextRef = df.ExecutionContextRef
 	next.EntityRef = df.EntityRef
 	next.AppliesTo = cloneScope(df.AppliesTo)
@@ -181,7 +189,16 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 		next.EvidenceIDs = cloneList(evidenceIDs)
 	}
 	next.PendingEvidence = pendingEvidence(evidenceIDs, df.Evidence, existing.PendingEvidence)
-	next.Refs = cloneList(df.Refs)
+	// A ref is a citation without bytes (a URL, an artifact id, or a file that
+	// was declared and is gone). When the file is gone the declaration is told
+	// "已作为引用保留", so the row is the promise that the lead survives; a later
+	// correction of the same fact usually cites different files and carries no
+	// ref, and treating that omission as a delete broke exactly that promise
+	// (2026-12-12: f_h5infzm/f_irm4jle lost the kept reference eight seconds
+	// after it was recorded, while the run still said it was kept). Same rule as
+	// SourceRef/ClaimForm/page: addition by a later line, never erasure by
+	// omission.
+	next.Refs = mergeRefs(existing.Refs, df.Refs)
 	// A file line carries no invocation: omission keeps the one a structured
 	// declaration recorded. A structured re-declaration updates it.
 	if df.Invocation != nil {
@@ -273,6 +290,26 @@ func cloneList[T any](in []T) []T {
 		return nil
 	}
 	return slices.Clone(in)
+}
+
+// mergeRefs keeps every citation the row has recorded: the incoming declaration's
+// refs first (the newest reading's order), then the recorded ones it did not
+// repeat. Deduped by the ref value itself, so a live re-read of the same line is
+// byte-identical to what is stored and does not look like a claim change.
+func mergeRefs(existing, incoming []model.Ref) []model.Ref {
+	if len(existing) == 0 {
+		return cloneList(incoming)
+	}
+	out := make([]model.Ref, 0, len(existing)+len(incoming))
+	seen := make(map[model.Ref]bool, len(existing)+len(incoming))
+	for _, ref := range append(cloneList(incoming), existing...) {
+		if seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		out = append(out, ref)
+	}
+	return out
 }
 
 func cloneTime(t *time.Time) *time.Time {

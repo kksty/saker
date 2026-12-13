@@ -16,6 +16,7 @@ import type { GraphRead } from '../src/lib/api.ts'
 let server: Awaited<ReturnType<typeof createTestServer>>
 let useGraphSnapshot: typeof import('../src/lib/graph-data.ts').useGraphSnapshot
 let GRAPH_PAGE_LIMIT: number
+let GRAPH_PAGE_MAX_BYTES: number
 let api: any
 let graph: ReturnType<typeof useGraphSnapshot>
 let renderer: ReactTestRenderer | undefined
@@ -27,6 +28,7 @@ before(async () => {
   useGraphSnapshot = (await server.ssrLoadModule('/src/lib/graph-data.ts')).useGraphSnapshot
   api = (await server.ssrLoadModule('/src/lib/api.ts')).api
   GRAPH_PAGE_LIMIT = (await server.ssrLoadModule('/src/lib/graph-pages.ts')).GRAPH_PAGE_LIMIT
+  GRAPH_PAGE_MAX_BYTES = (await server.ssrLoadModule('/src/lib/graph-pages.ts')).GRAPH_PAGE_MAX_BYTES
 })
 afterEach(async () => {
   await act(async () => { renderer?.unmount(); renderer = undefined })
@@ -73,6 +75,8 @@ test('one open reads every page of the snapshot, then stops', async () => {
 
   assert.deepEqual(queries.map((q) => q.cursor ?? null), [null, 'cur_1'], 'the cursor is followed to the end')
   assert.equal(queries[0].limit, GRAPH_PAGE_LIMIT, 'each page asks for the maximum row budget')
+  assert.equal(queries[0].max_bytes, GRAPH_PAGE_MAX_BYTES, 'each page asks for the larger projection page budget')
+  assert.equal(queries[1].max_bytes, GRAPH_PAGE_MAX_BYTES, 'the budget does not change between pages')
   assert.deepEqual(factIDs(), ['f_1', 'f_2'], 'pages of the same snapshot are merged')
   assert.equal(graph.data?.has_more, false, 'the snapshot is complete')
   assert.equal(graph.loading, false)

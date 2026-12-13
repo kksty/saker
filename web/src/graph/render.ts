@@ -111,6 +111,8 @@ export interface PaintOptions {
   appear: Map<string, number>
   /** Depth columns, computed by the layered simulation. */
   bands: DepthBand[]
+  orbits?: readonly number[]
+  geometryOwner?: symbol
   /** True = layout and drags are at rest: edge geometry and label buckets may be
    *  reused. False = rebuild the geometry every frame (nodes are still moving). */
   settled: boolean
@@ -835,6 +837,7 @@ export function cachedEdgeCurve(
 }
 
 const curveCache = new GeometryCache<EdgeCurve>()
+let curveOwner: symbol | undefined
 
 // ---------------------------------------------------------------------------
 // Background: one 26×26 offscreen tile + createPattern instead of a double
@@ -1045,9 +1048,16 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: numbe
   if (cached !== undefined) return cached
   let out = text
   if (ctx.measureText(text).width > maxW) {
-    let s = text
-    while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) s = s.slice(0, -1)
-    out = `${s}…`
+    // Avoid shaping every shrinking prefix of a long title on a cache miss.
+    const chars = Array.from(text)
+    let lo = 0
+    let hi = chars.length
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2)
+      if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= maxW) lo = mid
+      else hi = mid - 1
+    }
+    out = chars.slice(0, lo).join('') + '…'
   }
   // Bounded: a cache miss is always cheaper than unbounded growth on a long run.
   if (fitCache.size >= FIT_CACHE_LIMIT) fitCache.clear()
@@ -1226,6 +1236,27 @@ export function paint(o: PaintOptions) {
     visible.length = kept
   }
 
+  const orbit = Boolean(o.orbits?.length)
+  if (orbit) {
+    const outer = Math.hypot(Math.max(Math.abs(vp.x0), Math.abs(vp.x1)), Math.max(Math.abs(vp.y0), Math.abs(vp.y1)))
+    const inner = Math.hypot(Math.max(0, vp.x0, -vp.x1), Math.max(0, vp.y0, -vp.y1))
+    ctx.save()
+    for (const radius of o.orbits!) {
+      if (radius < inner - 10 / cam.k) continue
+      if (radius > outer + 10 / cam.k) break
+      ctx.beginPath()
+      ctx.arc(0, 0, radius, 0, TAU)
+      ctx.strokeStyle = colors.info
+      ctx.globalAlpha = 0.045
+      ctx.lineWidth = 12 / cam.k
+      ctx.stroke()
+      ctx.globalAlpha = 0.26
+      ctx.lineWidth = 1 / cam.k
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
   // ---- depth bands (layered mode only) ----
   const firstLane = o.layered ? firstVisibleLane(o.bands, vp.x0) : 0
   if (o.layered && o.bands.length > 0) {
@@ -1341,7 +1372,13 @@ export function paint(o: PaintOptions) {
   }
 
   // ---- edges ----
+  // A fresh layout can keep every edge id while moving its endpoints.
+  // Limit reuse to the same simulation and placement revision.
   const reuse = o.settled
+  if (curveOwner !== o.geometryOwner) {
+    curveOwner = o.geometryOwner
+    curveCache.clear()
+  }
   curveCache.begin(edgeSetIdentity(edges, o.layered))
   if (!reuse) curveCache.clear()
 
@@ -1384,18 +1421,22 @@ export function paint(o: PaintOptions) {
       isSel ||
       isHover ||
       chainEdge ||
+      e.mainLine === true ||
       Boolean(o.focus && (o.focus.has(s.id) || o.focus.has(t.id)))
 
-    if (!level.shapes) {
-      // Dot-level zoom: one straight line, no curve, dashes, arrows or comets.
-      ctx.globalAlpha = alpha
-      ctx.strokeStyle = edgeStyle(e, palette).color
-      ctx.lineWidth = (isSel || isHover || directlyConnected ? 2.4 : 1.3) / Math.max(cam.k, 0.5)
-      ctx.setLineDash([])
+    // At overview scale the shafts carry the structure. Keep the same cubic
+    // as hit-testing, but omit arrowheads, shadows and layered strokes.
+    if (!level.shapes || ((orbit || (o.layered && cam.k < 0.55)) && !emphasized && !directlyConnected && e.status !== 'running')) {
+      ctx.globalAlpha = alpha * (emphasized ? 1 : orbit ? 0.45 : 0.55)
+      const stroke = edgeStyle(e, palette)
+      ctx.strokeStyle = stroke.color
+      ctx.lineWidth = orbit
+        ? (emphasized ? 1.8 : 0.9) / cam.k
+        : (isSel || isHover || directlyConnected || chainEdge ? 2.4 : 1.3) / Math.max(cam.k, 0.5)
+      ctx.setLineDash(level.shapes && stroke.dashed ? [4 / cam.k, 4 / cam.k] : [])
       ctx.lineDashOffset = 0
       ctx.beginPath()
-      ctx.moveTo(s.x, s.y)
-      ctx.lineTo(t.x, t.y)
+      traceCurve(ctx, curve)
       ctx.stroke()
       continue
     }
@@ -1576,7 +1617,7 @@ export function paint(o: PaintOptions) {
     if (n.type !== 'step') continue
     // In the chain-tree view the step is a pill: its title is inside the node,
     // so there is no floating label to collide with the fan of produced facts.
-    if (o.layered) continue
+    if (o.layered || orbit) continue
     const isSel = n.id === o.selected
     const isHover = n.id === o.hovered
     const isMatch = o.matches?.has(n.id) === true
@@ -1601,7 +1642,9 @@ export function paint(o: PaintOptions) {
   // glyph is a dot, so the label is the only identity left on screen.
   if (!level.shapes) {
     for (const n of visible) {
-      if (n.type === 'fact') continue
+      if (n.type === 'fact' || (orbit && n.type === 'step')) continue
+      if (o.layered && n.type === 'step' &&
+          (n.id === o.hovered || n.id === o.selected || n.id === o.keyboardFocus || n.id === o.activeMatch)) continue
       const isSel = n.id === o.selected
       const isHover = n.id === o.hovered
       const isMatch = o.matches?.has(n.id) === true
@@ -1670,11 +1713,31 @@ export function paint(o: PaintOptions) {
     const age = o.motion && born !== undefined ? o.time - born : 9999
     const entry = o.motion && age < 360 ? 0.55 + 0.45 * (age / 360) : 1
 
+    // At 50% a 12px title would occupy six pixels. Keep the card footprint,
+    // status and a readable label on the subject instead of rasterising every line.
+    if (level.shapes && o.layered && cam.k < 0.55 && n.type === 'step' &&
+        !isSel && !isHover && !keyboard && !isMatch && !n.mainLine && !n.aggregate?.folded && n.status !== 'running') {
+      ctx.fillStyle = colors.surface
+      ctx.globalAlpha = alpha * fadeIn(n.id)
+      ctx.fillRect(n.x - n.w, n.y - n.h, n.w * 2, n.h * 2)
+      ctx.fillStyle = color
+      ctx.globalAlpha *= 0.22
+      ctx.fillRect(n.x - n.w, n.y - n.h, n.w * 2, n.h * 2)
+      ctx.globalAlpha = alpha
+      ctx.fillRect(n.x - n.w, n.y - n.h, 2 / cam.k, n.h * 2)
+      if (n.aggregate?.findings) {
+        ctx.fillStyle = colors.caution
+        ctx.fillRect(n.x + n.w - 4 / cam.k, n.y - n.h, 4 / cam.k, 4 / cam.k)
+      }
+      continue
+    }
+
     if (!level.shapes) {
       // Dot-level zoom: one dot per node, no pill, no per-node text. The
       // emphasised node still gets its ring and (below) its label.
       ctx.globalAlpha = alpha * fadeIn(n.id)
-      const r = dotRadius(n, cam.k)
+      const r = orbit && !isSel && !isHover && !isMatch && !keyboard
+        ? Math.max(1.35 / cam.k, Math.min(10, radiusOf(n))) : dotRadius(n, cam.k)
       ctx.beginPath()
       ctx.arc(n.x, n.y, r, 0, TAU)
       ctx.fillStyle = color
@@ -1810,9 +1873,21 @@ export function paint(o: PaintOptions) {
       roundRect(ctx, x, y, w, h, r)
       ctx.fillStyle = sealedGoal ? palette.sealed : colors.surface
       ctx.fill()
-      ctx.lineWidth = (isSel ? 2.4 : 1.4) / cam.k
+      // The main chain of the intent map gets a firmer outline, so "which way
+      // did the engagement actually go" reads before the labels do. Selection
+      // still outranks it.
+      ctx.lineWidth = (isSel ? 2.4 : n.mainLine ? 2.1 : 1.4) / cam.k
       ctx.strokeStyle = color
       ctx.stroke()
+      if (n.mainLine && !isSel) {
+        ctx.beginPath()
+        roundRect(ctx, x + 1.6, y + 1.6, w - 3.2, h - 3.2, Math.max(2, r - 2))
+        ctx.strokeStyle = color
+        ctx.globalAlpha = alpha * 0.28
+        ctx.lineWidth = 1 / cam.k
+        ctx.stroke()
+        ctx.globalAlpha = alpha * fadeIn(n.id)
+      }
 
       if ((n.type === 'intent' || n.type === 'step') && n.status === 'running' && o.motion) {
         const pulse = 0.5 + 0.5 * Math.sin(o.time / 420)
@@ -1883,14 +1958,23 @@ export function paint(o: PaintOptions) {
         ctx.restore()
       }
     } else if (n.type === 'step') {
-      const r = 7 * entry
+      const r = (orbit ? Math.max(7, 4.5 / cam.k) : 7) * entry
       const running = n.status === 'running'
+      if (orbit) {
+        ctx.save()
+        ctx.globalAlpha *= running ? 0.22 : 0.12
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(n.x, n.y, r + 4 / cam.k, 0, TAU)
+        ctx.fill()
+        ctx.restore()
+      }
       ctx.save()
       ctx.translate(n.x, n.y)
       ctx.rotate(Math.PI / 4)
       ctx.beginPath()
       ctx.rect(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44)
-      ctx.fillStyle = colors.surface
+      ctx.fillStyle = orbit ? color : colors.surface
       ctx.fill()
       ctx.strokeStyle = color
       ctx.lineWidth = (isSel ? 2.2 : 1.5) / cam.k
@@ -2012,6 +2096,38 @@ export function paint(o: PaintOptions) {
         }
         ctx.globalAlpha = alpha
       }
+      // Intent map badges: how many findings this direction produced, and how
+      // many branches a fold collapsed here. Both are counts on purpose — a fold
+      // that hid rows without saying how many would be a silent deletion.
+      const aggregate = n.aggregate
+      if (aggregate) {
+        const bhw = o.layered ? n.w : 8
+        const bhh = o.layered ? n.h : 8
+        if (aggregate.findings > 0) {
+          const bx = n.x - bhw + 1
+          const by = n.y - bhh - 1
+          ctx.beginPath()
+          ctx.arc(bx, by, 6.5, 0, TAU)
+          ctx.fillStyle = colors.caution
+          ctx.fill()
+          ctx.lineWidth = 1 / Math.max(cam.k, 0.5)
+          ctx.strokeStyle = colors.background
+          ctx.stroke()
+          ctx.fillStyle = colors.background
+          ctx.font = `700 10px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(String(Math.min(aggregate.findings, 99)), bx, by + 0.5)
+        }
+        if (aggregate.folded > 0 && (o.layered || cam.k > 0.55)) {
+          ctx.fillStyle = colors.ink2
+          ctx.font = `600 10px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'top'
+          ctx.fillText(`+${Math.min(aggregate.folded, 999)} 支`, n.x, n.y + bhh + 3)
+        }
+        ctx.globalAlpha = alpha
+      }
     }
 
     // 发起者 (second channel, shape only) and 本轮助手 satellites. Both are
@@ -2120,6 +2236,71 @@ export function paint(o: PaintOptions) {
     }
   }
 
+  // Screen-sized titles make the rings legible even when fitted. Reuse the
+  // occupancy grid, including all facts and glyphs already on the map.
+  if (orbit || (o.layered && cam.k < 0.55)) {
+    const priority = (n: GraphNode) => n.id === o.hovered ? 0 : n.id === o.selected || n.id === o.keyboardFocus ||
+      n.id === o.activeMatch ? 1 : o.focus?.has(n.id) ? 2 : n.mainLine || n.status === 'running' ? 3 : 4
+    const titles = visible.filter(n => n.type === 'step' && (priority(n) < 2 ||
+      (orbit && (cam.k >= 0.22 || o.showLabels || priority(n) <= 3))))
+      .sort((a, b) => priority(a) - priority(b))
+    ctx.save()
+    ctx.scale(1 / cam.k, 1 / cam.k)
+    ctx.font = '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'center'
+    if (orbit && cam.k < 0.9) {
+      const root = visible.find(n => n.type === 'project')
+      if (root && o.orbits![0] * cam.k > 36) {
+        const x = root.x * cam.k
+        const y = root.y * cam.k
+        const label = fitText(ctx, root.label, Math.min(150, o.orbits![0] * cam.k * 1.3))
+        const half = ctx.measureText(label).width / 2 + 12
+        ctx.globalAlpha = dim(root.id)
+        ctx.beginPath()
+        roundRect(ctx, x - half, y - 14, half * 2, 28, 14)
+        ctx.fillStyle = colors.surface
+        ctx.fill()
+        ctx.strokeStyle = colors.info
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.fillStyle = colors.ink
+        ctx.fillText(label, x, y)
+        boxes.insert({ x1: (x - half) / cam.k, x2: (x + half) / cam.k, y1: (y - 14) / cam.k, y2: (y + 14) / cam.k })
+      }
+    }
+    let remaining = o.showLabels ? 160 : Math.max(8, Math.floor(level.maxLabels * 0.6))
+    let attempts = remaining * 4
+    for (const n of titles) {
+      const rank = priority(n)
+      if (rank >= 2 && (remaining <= 0 || --attempts < 0)) break
+      const label = fitText(ctx, n.label, rank < 2 ? 220 : 132)
+      const half = ctx.measureText(label).width / 2 + 8
+      const x = n.x * cam.k
+      const offset = Math.max(8, (orbit ? 8 : n.h) * cam.k) + 15
+      for (const side of [1, -1]) {
+        const y = n.y * cam.k + side * offset
+        if (x - half + cam.x < 0 || x + half + cam.x > width || y + cam.y < 12 || y + cam.y > height - 12) continue
+        const box = { x1: (x - half) / cam.k, x2: (x + half) / cam.k, y1: (y - 11) / cam.k, y2: (y + 11) / cam.k }
+        if (rank > 1 && boxes.overlaps(box, 4 / cam.k)) continue
+        boxes.insert(box)
+        ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
+        ctx.fillStyle = palette.labelBg
+        ctx.beginPath()
+        roundRect(ctx, x - half, y - 11, half * 2, 22, 6)
+        ctx.fill()
+        ctx.strokeStyle = rank < 2 ? nodeColor(n, palette) : palette.divider
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.fillStyle = rank < 2 ? colors.ink : colors.ink2
+        ctx.fillText(label, x, y)
+        remaining--
+        break
+      }
+    }
+    ctx.restore()
+  }
+
   // Warnings badge: a small amber disc with a count, drawn last so it sits on
   // top of every node family. Hover/selection still reads the full text in the
   // inspector; the badge is only "this direction has something to read".
@@ -2173,16 +2354,34 @@ export function paint(o: PaintOptions) {
     ctx.font = `600 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
-    const left = o.leftInset || 24
-    const right = width - 268
+    const belowTools = height >= 440 && width >= 736
+    const y = belowTools ? 80 : 16
+    const left = belowTools ? 12 : Math.max(24, o.leftInset || 0)
+    const right = width - Math.max(24, o.rightInset || 0)
+    let lastRight = left
     for (let i = firstLane; i < o.bands.length; i++) {
       const band = o.bands[i]
       if (band.x1 > vp.x1) break
       if (band.x2 < vp.x0) continue
       const sx = cam.x + ((band.x1 + band.x2) / 2) * cam.k
-      if (sx < left || sx > right) continue
-      ctx.fillStyle = colors.ink3
-      ctx.fillText(depthLabel(band.depth), sx, 8)
+      const text = depthLabel(band.depth)
+      const half = Math.ceil(ctx.measureText(text).width / 2) + 10
+      if (sx - half < lastRight || sx + half > right) continue
+      if (!belowTools && sx + half > width - 364) continue
+      if (boxes.overlaps({
+        x1: (sx - half - cam.x) / cam.k, x2: (sx + half - cam.x) / cam.k,
+        y1: (y - cam.y) / cam.k, y2: (y + 22 - cam.y) / cam.k,
+      }, 2)) continue
+      lastRight = sx + half + 8
+      ctx.beginPath()
+      roundRect(ctx, sx - half, y, half * 2, 22, 11)
+      ctx.fillStyle = colors.surface
+      ctx.fill()
+      ctx.strokeStyle = palette.divider
+      ctx.lineWidth = 1
+      ctx.stroke()
+      ctx.fillStyle = colors.ink2
+      ctx.fillText(text, sx, y + 5)
     }
   }
 }

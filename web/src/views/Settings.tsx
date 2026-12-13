@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Cable, Check, Eye, EyeOff, FolderCog, KeyRound, TriangleAlert } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, Input, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, Skeleton, Spinner, Textarea } from '@cyber/ui'
@@ -66,6 +67,11 @@ export function SettingsPage() {
  const index = useLoad(api.projectIndex, [])
  const runtime = useLoad(api.runtimeSettings, [])
  const [tab, setTab] = useState<SettingsTab>('model')
+ const [projectQuery, setProjectQuery] = useState('')
+ const query = projectQuery.trim().toLowerCase()
+ const matches = new Set(index.data?.projects
+  .filter(p => !query || [p.name, p.id].some(value => value.toLowerCase().includes(query)))
+  .map(p => p.id))
  const [dirtyProjects, setDirtyProjects] = useState<Set<string>>(new Set())
  const onDirty = useCallback((id: string, dirty: boolean) => {
   setDirtyProjects(current => {
@@ -88,14 +94,25 @@ export function SettingsPage() {
  }, [hasProjectDrafts])
  return <Page title="设置" subtitle="管理模型网关、扩展工具和各项目的运行参数。">
   <div className="saker-settings @container mx-auto w-full max-w-[104rem] space-y-6">
-   <SettingsTabs tab={tab} onTab={setTab} />
+   <div className="saker-settings-bar flex flex-wrap items-center justify-between gap-2">
+    <SettingsTabs tab={tab} onTab={setTab} />
+    {tab === 'projects' && index.data && index.data.projects.length > 0 && (
+     <div className="flex w-full items-center gap-3 sm:w-auto">
+      <span role="status" className="saker-nums shrink-0 text-caption text-ink-2">
+       {matches.size} / {index.data.projects.length} 项目{dirtyProjects.size > 0 && ` · ${dirtyProjects.size} 个未保存`}
+      </span>
+      <Input className="min-w-0 flex-1 sm:w-60 sm:flex-none" type="search" aria-label="筛选项目设置"
+       placeholder="搜索名称或 ID" value={projectQuery} onChange={event => setProjectQuery(event.target.value)} />
+     </div>
+    )}
+   </div>
    <div role="tabpanel" id="settings-panel-model" aria-labelledby="settings-tab-model" hidden={tab !== 'model'} className="space-y-7">
     <section aria-label="模型与扩展" className="space-y-3">
      <h2 className="text-h4 font-semibold text-ink">模型与扩展</h2>
      {/* Full-width connection card: pairing it beside the taller extension and
          gateway cards left a dead column under the model form. */}
      <ModelConnection settings={settings} />
-     <div className="grid items-start gap-4 @min-[70rem]:grid-cols-2">
+     <div className={settings.data?.gateway ? 'grid items-start gap-4 @min-[70rem]:grid-cols-2' : 'grid gap-4'}>
       <ExtensionsPanel settings={settings} />
       {settings.data?.gateway && <GatewayPanel settings={settings} />}
      </div>
@@ -119,7 +136,12 @@ export function SettingsPage() {
     {index.data && index.data.projects.length === 0 && <EmptyState title="暂无项目" description="创建项目后，可在这里调整它的运行参数。" />}
     {index.data && (
      <div className="grid items-start gap-4 @min-[70rem]:grid-cols-2">
-      {index.data.projects.map(project => <ProjectSettingsCard key={project.id} project={project} defaults={index.data!} onSaved={index.reload} onDirty={onDirty} />)}
+      {query && !matches.size && index.data.projects.length > 0 && <EmptyState title="没有匹配的项目"
+       action={<Button variant="outline" size="sm" onClick={() => setProjectQuery('')}>清空筛选</Button>} />}
+      {/* Filter by visibility so an unsaved card never loses its local draft. */}
+      {index.data.projects.map(project => <div key={project.id} hidden={!matches.has(project.id)} className="min-w-0">
+       <ProjectSettingsCard project={project} defaults={index.data!} onSaved={index.reload} onDirty={onDirty} />
+      </div>)}
      </div>
     )}
    </div>
@@ -174,7 +196,7 @@ function GatewayPanel({ settings }: { settings: AsyncState<SettingsView> }) {
    acceptSaved(next)
    setApply(settingsApplyNotice(next) ?? { tone: 'info', text: '配置与已保存内容一致。' })
   }catch(e){
-   const message = e instanceof Error ? e.message : String(e)
+   const message = errorText(e)
    if (e instanceof ApiError && e.code === 'settings_saved_apply_failed' &&
        e.body && typeof e.body === 'object' && 'settings' in e.body) {
     acceptSaved(e.body.settings as SettingsView)
@@ -226,12 +248,12 @@ function GatewayPanel({ settings }: { settings: AsyncState<SettingsView> }) {
       placeholder={'gateway:\n  fofa:\n    base_url: https://gateway.example/fofa\n    key: "***"\ncyberhub:\n  proxy: office'}
      />
      {error ? (
-      <span id={errorID} className="flex items-start gap-1 text-[11px] leading-4 text-destructive">
+      <span id={errorID} className="flex items-start gap-1 text-xs leading-4 text-destructive">
        <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
        <span className="saker-break">{error}</span>
       </span>
      ) : (
-      <span id={hintID} className="block text-[11px] leading-4 text-ink-3">
+      <span id={hintID} className="block text-xs leading-4 text-ink-3">
        只接受 gateway 与 cyberhub.proxy 两段。key、url、proxy 读回为 ***，保存时保留已保存的值；删除整行即清除。保存前由执行节点做离线校验；有变更时会重启本机宿主并结束其当前会话。
       </span>
      )}
@@ -244,7 +266,7 @@ function GatewayPanel({ settings }: { settings: AsyncState<SettingsView> }) {
      {dirty && <span className="text-caption text-ink-3">有未保存的修改</span>}
     </div>
    </form>
-  ) : <p className="text-[11px] text-ink-3">配置由操作员直接写在 cyber.yaml。</p>}
+  ) : <p className="text-xs text-ink-3">配置由操作员直接写在 cyber.yaml。</p>}
   <div aria-live="polite" className="space-y-2">
    {apply && <Callout tone={apply.tone}>{apply.text}</Callout>}
    {settings.error && <Callout tone="destructive">读取设置失败：{settings.error}</Callout>}
@@ -292,7 +314,7 @@ function EgressStatusPanel() {
     try {
       status.setData(await api.egress('probe'))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setProbing(false)
     }
@@ -403,11 +425,11 @@ function SettingsField({ id, label, hint, hintID, error, errorID, children }: {
   <label htmlFor={id} className="block text-ui font-medium text-ink-2">{label}</label>
   {children}
   {error ? (
-   <span id={errorID} className="flex items-start gap-1 text-[11px] leading-4 text-destructive">
+   <span id={errorID} className="flex items-start gap-1 text-xs leading-4 text-destructive">
     <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
     <span>{error}</span>
    </span>
-  ) : hint ? <span id={hintID} className="block text-[11px] leading-4 text-ink-3">{hint}</span> : null}
+  ) : hint ? <span id={hintID} className="block text-xs leading-4 text-ink-3">{hint}</span> : null}
  </div>
 }
 
@@ -493,7 +515,7 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
    acceptSaved(next)
    setApply(settingsApplyNotice(next))
   } catch (e) {
-   const message = e instanceof Error ? e.message : String(e)
+   const message = errorText(e)
    if (e instanceof ApiError && e.code === 'settings_saved_apply_failed' &&
        e.body && typeof e.body === 'object' && 'settings' in e.body) {
     acceptSaved(e.body.settings as SettingsView)
@@ -521,7 +543,7 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
   // A failed probe is an answer (the server reports it as 200 with available
   // false), so it is rendered as a result rather than thrown as a transport
   // error; only a real HTTP failure reaches the catch.
-  try{setProbe(await api.checkModel())}catch(e){setError(e instanceof Error?e.message:String(e))}finally{lock.current=false;setBusy(null)}
+  try{setProbe(await api.checkModel())}catch(e){setError(errorText(e))}finally{lock.current=false;setBusy(null)}
  }
  const describedBy = (name: 'base_url'|'model'|'api_key'|'provider') => (name==='api_key' ? id('api-key-hint') : id(`${name}-hint`))
  const numberDescribedBy = (field: ConnectionNumberField) =>
@@ -697,7 +719,7 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
    setDraft(baseline.current)
    setTouched(false); setSearchKey(''); setClearKey(false)
    setApply(settingsApplyNotice(next))
-  }catch(e){setError(e instanceof Error?e.message:String(e))}finally{lock.current=false;setBusy(false)}
+  }catch(e){setError(errorText(e))}finally{lock.current=false;setBusy(false)}
  }
  return <Panel title="扩展工具" extra={<Badge variant="outline" size="sm">实例级</Badge>} bodyClassName="@container space-y-4">
   <p className="text-body text-ink-2">
@@ -735,12 +757,12 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
       placeholder={'{\n  "playwright": {\n    "command": "npx",\n    "args": ["-y", "@playwright/mcp"],\n    "env": { "TOKEN": "***" }\n  }\n}'}
      />
      {error ? (
-      <span id={jsonErrorID} className="flex items-start gap-1 text-[11px] leading-4 text-destructive">
+      <span id={jsonErrorID} className="flex items-start gap-1 text-xs leading-4 text-destructive">
        <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
        <span className="saker-break">{error}</span>
       </span>
      ) : (
-      <span id={jsonHintID} className="block text-[11px] leading-4 text-ink-3">
+      <span id={jsonHintID} className="block text-xs leading-4 text-ink-3">
        别名可用字母、数字、- 和 _。每个服务器填写 command 或 url 中的一项。留空或填写 {'{}'} 会清空配置，保留 *** 会沿用已保存的密钥。
       </span>
      )}
@@ -793,7 +815,7 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> {clearKey ? '取消清除' : '清除已保存 Key'}
       </Button>
      </div>
-     <span id={keyHintID} className="block text-[11px] leading-4 text-ink-3">
+     <span id={keyHintID} className="block text-xs leading-4 text-ink-3">
       {clearKey ? '保存后会清除 Tavily Key。' : `${searchKeyStatus(data ?? { search_has_key: false })}。留空会保留当前密钥。`}
      </span>
     </div>
@@ -868,7 +890,7 @@ export function TrafficRetentionPanel({ settings }: { settings: AsyncState<Setti
    baseline.current = retentionDraft(next.traffic_body_retention_bytes)
    setDraft(baseline.current)
    setApply(settingsApplyNotice(next))
-  }catch(e){setError(e instanceof Error?e.message:String(e))}finally{lock.current=false;setBusy(false)}
+  }catch(e){setError(errorText(e))}finally{lock.current=false;setBusy(false)}
  }
  const storedBytes = data?.traffic_body_retention_bytes
  return <Panel
@@ -903,16 +925,16 @@ export function TrafficRetentionPanel({ settings }: { settings: AsyncState<Setti
       disabled={busy || settings.loading || !data}
       className="min-w-0 flex-1"
      />
-     <span className="shrink-0 text-[11px] text-ink-3">MiB</span>
+     <span className="shrink-0 text-xs text-ink-3">MiB</span>
      <span className="saker-nums shrink-0 font-mono text-[11px] text-ink-3">{retentionStatusText(storedBytes)}</span>
     </div>
     {fieldError ? (
-     <span id={errorID} className="flex items-start gap-1 text-[11px] leading-4 text-destructive">
+     <span id={errorID} className="flex items-start gap-1 text-xs leading-4 text-destructive">
       <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
       <span>{fieldError}</span>
      </span>
     ) : (
-     <span id={hintID} className="block text-[11px] leading-4 text-ink-3">
+     <span id={hintID} className="block text-xs leading-4 text-ink-3">
       范围为 {TRAFFIC_RETENTION_MIN_MIB}–1,048,576 MiB。留空恢复默认值（2 GiB）。
      </span>
     )}
@@ -932,7 +954,7 @@ export function TrafficRetentionPanel({ settings }: { settings: AsyncState<Setti
     </Button>
    </div>
   </form>
-  <p className="text-[11px] leading-relaxed text-ink-3">
+  <p className="text-xs leading-relaxed text-ink-3">
    保存后需重启 scan 节点生效。单条正文默认上限 8 MiB，可通过 <code className="rounded bg-surface-2 px-1 font-mono text-[11px]">traffic.body_max_bytes</code> 调整。
   </p>
   <div aria-live="polite" className="space-y-2">
@@ -988,7 +1010,7 @@ function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSetti
    setDraft(String(next.auxiliary_concurrency))
    setNotice('已保存。新提交的复核与报告按此上限调度。')
   } catch (e) {
-   setError(e instanceof Error ? e.message : String(e))
+   setError(errorText(e))
   } finally {
    lock.current = false
    setBusy(false)

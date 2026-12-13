@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -70,7 +71,39 @@ type Conn struct {
 	// CancelOperation naming it, so it is also the streaming operation's
 	// identity.
 	watchID atomic.Pointer[string]
+	// done is closed once this stream is terminal (Close, or the reader
+	// stopping on its own). The keepalive goroutine selects on it, so it cannot
+	// outlive the connection; closeOnce makes that signal idempotent beside
+	// Close.
+	done      chan struct{}
+	closeOnce sync.Once
+	// keepaliveDone is closed when the keepalive goroutine has returned. It is
+	// the observable proof that Close does not leak a pinger (tests wait on it).
+	keepaliveDone chan struct{}
 }
+
+// Keepalive parameters. They are package variables, not settings: tests shorten
+// them, production never changes them.
+//
+// The hub's AOP stream is created with no PingInterval and no PongTimeout
+// (pkg/web/service/endpoints.go: aopws.New(..., Options{Encoding: Binary,
+// WriteTimeout: 10s})), so the hub never pings and never bounds a silent read:
+// a half-open link or a dead hub process leaves ReadMessage blocked forever,
+// and a run stays "running" until its 30m idle timeout kills it.
+//
+// 30s/90s is the product's existing keepalive family: the harness node
+// connection itself pings every 30s and allows 60s for the pong
+// (pkg/node/proto_connection.go). The read window here is wider than the ping
+// interval by 3x, so a busy peer may miss a beat without the link being
+// declared dead: only three consecutive unanswered pings plus a whole window of
+// no data at all fail the read.
+var (
+	// keepalivePing is how often the client sends a ping.
+	keepalivePing = 30 * time.Second
+	// keepaliveReadIdle is how long the reader waits for any frame — a pong
+	// counts — before the connection is declared silently dead.
+	keepaliveReadIdle = 90 * time.Second
+)
 
 // dialWS is the websocket handshake used by Dial. A variable only so the retry
 // below can be driven without a real socket; production never assigns it.
@@ -160,16 +193,62 @@ func (c *Client) Dial(ctx context.Context) (*Conn, error) {
 		url, len(causes), retryScheduleLabel(), strings.Join(causes, "；"), err)
 }
 
-// newConn wraps an established socket and starts its reader.
+// newConn wraps an established socket and starts its reader and keepalive.
 func (c *Client) newConn(sock *ws.Conn) *Conn {
 	conn := &Conn{
-		sock:    sock,
-		events:  make(chan *pb.Event, 512),
-		replies: make(chan *pb.Envelope, 16),
-		errs:    make(chan error, 1),
+		sock:          sock,
+		events:        make(chan *pb.Event, 512),
+		replies:       make(chan *pb.Envelope, 16),
+		errs:          make(chan error, 1),
+		done:          make(chan struct{}),
+		keepaliveDone: make(chan struct{}),
 	}
+	// The hub does not ping, so the client must notice a silent link itself:
+	// ping on an interval and fail the read once no frame (pong included) has
+	// arrived for a whole read-idle window.
+	if keepaliveReadIdle > 0 {
+		sock.SetReadIdle(keepaliveReadIdle)
+	}
+	// Capture the interval here, on the caller's goroutine: the keepalive must
+	// not read the package variable while a test (or, in principle, anything
+	// else) replaces it.
+	go conn.keepalive(keepalivePing)
 	go conn.read()
 	return conn
+}
+
+// keepalive pings the hub so a half-open link becomes a read error instead of a
+// read that never returns. Its lifetime is owned: it exits when done is closed
+// (Close, or the reader stopping on its own), and keepaliveDone records that it
+// has, so a run that never calls Close still cannot leak the goroutine.
+func (c *Conn) keepalive(ping time.Duration) {
+	defer close(c.keepaliveDone)
+	if ping <= 0 {
+		<-c.done
+		return
+	}
+	ticker := time.NewTicker(ping)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-ticker.C:
+			if err := c.sock.Ping(); err != nil {
+				// The write path already failed the link; the reader owns the
+				// cause (and the read idle window bounds a write that merely
+				// looked successful). Pinging a dead socket would only repeat
+				// it: stop, and let the reader report why the stream ended.
+				return
+			}
+		}
+	}
+}
+
+// stop ends the keepalive window. Idempotent on purpose: Close and the reader
+// both call it, and Close keeps being callable any number of times.
+func (c *Conn) stop() {
+	c.closeOnce.Do(func() { close(c.done) })
 }
 
 // retryScheduleLabel states the schedule and the ceiling in the error text, so
@@ -194,6 +273,7 @@ func applicationWSURL(base string) string {
 }
 
 func (c *Conn) read() {
+	defer c.stop()
 	for {
 		raw, err := c.sock.ReadMessage()
 		if err != nil {
@@ -557,9 +637,15 @@ func (c *Conn) RunTurnOpts(ctx context.Context, sessionID, turnID, prompt string
 // retryableTurnError reports whether a failed turn submission is a lost reply
 // on the wire worth one idempotent retry. A caller-side deadline is the run's
 // own budget, not a transient transport hiccup: retrying after it would only
-// burn a frame on a dead context.
+// burn a frame on a dead context. A read idle timeout is not a lost reply
+// either: the ws layer already closed the connection, so the retry cannot reach
+// a live stream and would replace the real cause with a write error.
 func retryableTurnError(ctx context.Context, err error) bool {
-	return err != nil && ctx.Err() == nil && isTransportTimeout(err)
+	if err == nil || ctx.Err() != nil || !isTransportTimeout(err) {
+		return false
+	}
+	var idle *ws.ReadIdleTimeoutError
+	return !errors.As(err, &idle)
 }
 
 // isTransportTimeout reports whether err is a timeout on the wire rather than a
@@ -619,10 +705,22 @@ func (c *Conn) CancelTurn(ctx context.Context, sessionID, turnID, reason string)
 
 // CloseSession ends the session on the node.
 func (c *Conn) CloseSession(ctx context.Context, sessionID, reason string) error {
-	_, _, err := c.call(ctx, &pb.ProtocolMessage{Message: &pb.ProtocolMessage_CloseSessionRequest{
+	_, reply, err := c.call(ctx, &pb.ProtocolMessage{Message: &pb.ProtocolMessage_CloseSessionRequest{
 		CloseSessionRequest: &pb.CloseSessionRequest{SessionId: sessionID, Reason: reason},
 	}})
-	return err
+	if err != nil {
+		return err
+	}
+	// A rejected close is an answer, not a delivered request. The node uses it
+	// when it cannot route the session (for example a child whose owning node is
+	// offline); ignoring it made Saker wait for a session end that was never
+	// going to arrive and blame the node.
+	if resp := reply.GetCloseSessionResponse(); resp != nil {
+		if rej := resp.GetRejected(); rej != nil {
+			return fmt.Errorf("aop: 关闭会话失败：%s %s", rej.GetCode(), rej.GetMessage())
+		}
+	}
+	return nil
 }
 
 // Watch subscribes to a session's events. It is a subscription, not an RPC: the
@@ -683,6 +781,9 @@ func (c *Conn) CancelWatch(reason string) error {
 }
 
 func (c *Conn) Close() error {
+	// The keepalive stops before the socket goes away: a ping racing the close
+	// could only add a write that cannot succeed.
+	c.stop()
 	// A subscription outlives the stream unless the host is told: make the end
 	// explicit before dropping the socket. Best effort; closing still wins.
 	_ = c.CancelWatch("saker: 连接关闭")

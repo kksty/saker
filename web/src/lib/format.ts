@@ -54,7 +54,7 @@ const statusLabels: Record<string, string> = {
 
 export function statusLabel(status?: string): string {
   if (!status) return '—'
-  return statusLabels[status] ?? status
+  return Object.hasOwn(statusLabels, status) ? statusLabels[status] : status
 }
 
 /** The recorded external condition an intent is waiting on. */

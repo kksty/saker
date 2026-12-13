@@ -101,6 +101,24 @@ export interface GraphNode {
   evidenceCount?: number
   /** Number of openable refs (survives projection, which clears refs). */
   refCount?: number
+  /** Intent graph only (graph/aggregate.ts): the facts this direction produced
+   *  and folded into it. Absent on the fact-level model. */
+  aggregate?: {
+    /** Produced facts folded into this node. */
+    facts: number
+    /** Produced facts that are findings (vuln/cred/loot/artifact/service). */
+    findings: number
+    /** Produced facts that are reference material (`note`). */
+    notes: number
+    /** Direct child directions still drawn under this one. */
+    children: number
+    /** Hidden descendant branches collapsed into this node ("+N 支"). */
+    folded: number
+    /** The direction was closed on a recorded receipt rather than a run. */
+    doneReceipt: boolean
+  }
+  /** On the highlighted main chain of the intent graph. */
+  mainLine?: boolean
   meta?: { fact?: Fact; intent?: Intent; goal?: Goal; project?: ProjectInfo }
 }
 
@@ -237,6 +255,16 @@ export interface GraphEdge {
    *  reference at all. Drawn as a dashed blocked gate instead of the normal
    *  hard-gate blue. */
   blocked?: boolean
+  /** Intent graph only (graph/aggregate.ts): how many facts of each relation
+   *  kind one aggregated direction→direction edge stands for. A pair joined by
+   *  several facts and several kinds is ONE line with these counts. */
+  counts?: {
+    premise: number
+    reference: number
+    pin: number
+  }
+  /** Part of the highlighted main chain of the intent graph. */
+  mainLine?: boolean
 }
 
 /** Fact kinds an independent review can re-prove, so admission may accept them

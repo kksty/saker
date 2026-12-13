@@ -1,3 +1,4 @@
+import { Pagination } from '@/components/Pagination'
 import { useEffect, useState } from 'react'
 import { Download, Network, RefreshCw, Search } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, Input, SkeletonList } from '@cyber/ui'
@@ -130,7 +131,7 @@ export function Traffic() {
                             />
                           )}
                           {flags.partial && (
-                            <span className="text-[10px] font-medium text-warning" title={capturePreviewNote(flags)}>
+                            <span className="text-xs font-medium text-warning" title={capturePreviewNote(flags)}>
                               {capturePreviewBadge(flags)}
                             </span>
                           )}
@@ -154,15 +155,23 @@ export function Traffic() {
                 />
               )}
             </div>
-            <div className="flex items-center gap-2 border-t border-hairline p-2.5 text-[11px] text-ink-3" role="group" aria-label="流量分页">
-              <span role="status" aria-live="polite" className="saker-nums font-mono">共 {page?.total ?? 0} 条 · 第 {pageIndex} 页</span>
-              <Button size="xs" variant="ghost" className="ml-auto" disabled={offset === 0} onClick={() => { setSelected(''); setOffset(Math.max(0, offset - 100)) }}>
-                上一页
-              </Button>
-              <Button size="xs" variant="ghost" disabled={offset + 100 >= (page?.total ?? 0)} onClick={() => { setSelected(''); setOffset(offset + 100) }}>
-                下一页
-              </Button>
+            {/* Screen readers get the list's settled state without the visual
+                count flickering on every poll: the announcement only changes
+                when loading ends or the page/query moves. */}
+            <div role="status" aria-live="polite" className="sr-only">
+              {list.error
+                ? '流量记录读取失败'
+                : list.loading || list.refreshing || !page
+                  ? `正在读取第 ${pageIndex} 页流量记录`
+                  : `共 ${page.total} 条流量记录，第 ${pageIndex} 页，${rows.length} 条显示在本页`}
             </div>
+            <Pagination
+              label="流量分页"
+              previous={offset === 0 ? undefined : () => { setSelected(''); setOffset(Math.max(0, offset - 100)) }}
+              next={offset + 100 >= (page?.total ?? 0) ? undefined : () => { setSelected(''); setOffset(offset + 100) }}
+            >
+              共 {page?.total ?? 0} 条 · 第 {pageIndex} 页
+            </Pagination>
           </aside>
 
           <section className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-4 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin] sm:p-5" aria-busy={detail.loading}>
@@ -245,7 +254,7 @@ function Exchange({title, start, headers = [], body = ''}: {title: string; start
       <pre className="saker-inset saker-break max-h-[420px] overflow-auto whitespace-pre-wrap rounded-lg p-3 font-mono text-[11px] leading-5 text-ink-2 [scrollbar-width:thin]">
         {preview.text || '（空正文）'}
       </pre>
-      <p className="saker-nums text-[11px] leading-4 text-ink-3">
+      <p className="saker-nums text-xs leading-4 text-ink-3">
         {preview.size.toLocaleString()} B
         {preview.binary ? ' · 二进制，十六进制预览' : ''}
         {preview.truncated ? ' · 界面只解码前 64 KiB；这不是服务端的截断标记，下载原始记录查看全部已保存字节' : ''}

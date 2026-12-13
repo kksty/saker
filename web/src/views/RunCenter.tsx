@@ -9,7 +9,8 @@
 // page header; the body owns the scroll so switching tabs never shifts the
 // page chrome.
 
-import { TabBar, type TabItem } from '@/components/TabBar'
+import { History, Users, ArrowLeftRight } from 'lucide-react'
+import { TabbedPage, type TabItem } from '@/components/TabBar'
 import { ExternalActions } from './ExternalActions'
 import { Runs } from './Runs'
 import { Workers } from './Workers'
@@ -17,9 +18,9 @@ import { Workers } from './Workers'
 export type RunTab = 'runs' | 'workers' | 'actions'
 
 const RUN_TABS: readonly TabItem<RunTab>[] = [
-  { id: 'runs', label: '运行记录' },
-  { id: 'workers', label: '执行者' },
-  { id: 'actions', label: '外部动作' },
+  { id: 'runs', label: '运行记录', icon: History },
+  { id: 'workers', label: '执行者', icon: Users },
+  { id: 'actions', label: '外部动作', icon: ArrowLeftRight },
 ]
 
 export function RunCenter({
@@ -39,17 +40,14 @@ export function RunCenter({
   onOpenRun?: (runID: string) => void
 }) {
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
-      <TabBar tabs={RUN_TABS} tab={tab} onTab={onTab} ariaLabel="运行" />
-      <div className="isolate min-h-0 min-w-0 flex-1 overflow-hidden">
-        {tab === 'runs' ? (
-          <Runs onOpenIntent={onOpenIntent} onOpenGraphIntent={onOpenGraphIntent} />
-        ) : tab === 'workers' ? (
-          <Workers onOpenGraphIntent={onOpenGraphIntent} onOpenRun={onOpenRun} />
-        ) : (
-          <ExternalActions />
-        )}
-      </div>
-    </div>
+    <TabbedPage tabs={RUN_TABS} tab={tab} onTab={onTab} ariaLabel="运行">
+      {tab === 'runs' ? (
+        <Runs onOpenIntent={onOpenIntent} onOpenGraphIntent={onOpenGraphIntent} />
+      ) : tab === 'workers' ? (
+        <Workers onOpenGraphIntent={onOpenGraphIntent} onOpenRun={onOpenRun} />
+      ) : (
+        <ExternalActions />
+      )}
+    </TabbedPage>
   )
 }

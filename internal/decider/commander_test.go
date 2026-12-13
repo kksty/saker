@@ -137,7 +137,7 @@ func TestHandoffRoundAtEightyFivePercent(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{Used: 110000, Window: 128000}, RoundContext{})
 	for _, needle := range []string{
 		"上下文已经到 85%", "不派新意图", "## 交接（本轮必做）",
-		"笔记 API", "整份重写", "留什么、删什么由你定", "你回来后的第一个动作",
+		"笔记 API", "整份重写", "留什么、删什么由你定",
 		"不是轮次日志",
 		"从账本重新推导", "上一版只当待核对清单", "当前存在的 fact id",
 	} {
@@ -151,28 +151,36 @@ func TestHandoffRoundAtEightyFivePercent(t *testing.T) {
 // from the previous version (P0-8). Ordering is part of the contract: the
 // stale-fact list is processed first, then the previous version is treated as a
 // to-check list and each entry is re-checked against facts/intents/goals, and
-// only then the note is written. The derivation rule must also come before the
-// "至少写清" checklist, so the model does not fill the form before checking.
+// only then the note is written. What the note keeps, how long it is and whether
+// an open question stays open are the author's call (AGENTS.md §1): the handoff
+// contract must not carry a mandatory checklist or fixed item count.
 func TestHandoffNoteDerivesFromTheLedger(t *testing.T) {
 	for _, want := range []string{
 		"从账本重新推导", "上一版只当待核对清单", "当前存在的 fact id",
 		"先处理下方「事实已变化」清单", "逐条回到事实/意图/目标", "写完前逐条自查",
+		// The note's contents are judgement, not a form: the author decides what
+		// to keep, how long it is, and whether an open question stays open.
+		"留什么、删什么由你定", "笔记里留什么、写多长由你判断", "未决问题可以保持未决",
 	} {
 		if !strings.Contains(handoffSection, want) {
 			t.Fatalf("handoff contract lost %q:\n%s", want, handoffSection)
 		}
 	}
 	// The pre-existing contract stays: this is judgement and clues, not a round
-	// log and not a second ledger, and the "至少写清" checklist survives.
-	for _, kept := range []string{"至少写清", "不是轮次日志", "别抄事实正文"} {
+	// log and not a second ledger.
+	for _, kept := range []string{"不是轮次日志", "别抄事实正文"} {
 		if !strings.Contains(handoffSection, kept) {
 			t.Fatalf("handoff contract lost %q:\n%s", kept, handoffSection)
 		}
 	}
-	derive := strings.Index(handoffSection, "从账本重新推导")
-	checklist := strings.Index(handoffSection, "- 目标与证据进度")
-	if derive < 0 || checklist < 0 || derive >= checklist {
-		t.Fatalf("derivation rule must precede the checklist (derive=%d checklist=%d):\n%s", derive, checklist, handoffSection)
+	// The five-item mandatory checklist is gone; leaving one bullet or the
+	// "至少写清" wording behind would keep the note a form to fill.
+	for _, banned := range []string{
+		"至少写清", "- 目标与证据进度", "已确认的结论：用 fact id", "待验证线索 / 已排除死路", "活跃意图与停放", "你回来后的第一个动作",
+	} {
+		if strings.Contains(handoffSection, banned) {
+			t.Fatalf("handoff contract still carries a mandatory checklist item %q:\n%s", banned, handoffSection)
+		}
 	}
 	listFirst := strings.Index(handoffSection, "先处理")
 	staleFirst := strings.Index(handoffSection, "先处理下方")

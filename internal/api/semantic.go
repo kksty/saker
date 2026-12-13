@@ -32,7 +32,9 @@ func (e trackedEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	}
 	start := time.Now()
 	vectors, usage, err := e.Embedder.Embed(ctx, texts)
-	run, saveErr := e.s.Store.AddRun(model.Run{Purpose: "embedding", Node: "local", Model: e.Name()})
+	// The embedder model comes from the retrieval settings, so it is a
+	// configured binding; the run row must say that, not infer it from Model.
+	run, saveErr := e.s.Store.AddRun(model.Run{Purpose: "embedding", Node: "local", Model: e.Name(), ConfiguredModel: e.Name()})
 	if saveErr != nil {
 		return nil, usage, saveErr
 	}

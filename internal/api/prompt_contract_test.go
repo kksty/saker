@@ -57,7 +57,7 @@ func TestVerifiedOnlyGuidanceSeparatesPremisesFromLeads(t *testing.T) {
 		// The mounted-fact rule is written once, in the round brief. The skill
 		// keeps only the premise-vs-lead judgement and points at the brief;
 		// repeating the rule here is how the two copies drifted apart.
-		"以本轮任务书里关于挂载事实的那段为准",
+		"以本轮提示词里关于挂载事实的那段为准",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("verified_only guidance missing the premise/lead distinction %q:\n%s", want, skill)
@@ -199,7 +199,6 @@ func TestContinuationPromptsDoNotPromiseUnwrittenIndexes(t *testing.T) {
 	prompts := map[string]string{
 		"retry resume": s.retryResumePrompt(in, prev, ""),
 		"continue":     s.continuePrompt(in, prev, "", ""),
-		"fresh wake":   s.wakePrompt(in, false),
 	}
 	for name, prompt := range prompts {
 		for _, banned := range []string{"本轮已刷新", "已刷新", "本轮已写", ".saker/graph.json", runInputFile} {
@@ -210,6 +209,12 @@ func TestContinuationPromptsDoNotPromiseUnwrittenIndexes(t *testing.T) {
 		if !strings.Contains(prompt, "账本") {
 			t.Errorf("%s prompt lacks a ledger fallback:\n%s", name, prompt)
 		}
+	}
+	// A fresh wake leaves the brief to the dispatcher: building a second one
+	// here produced a continuation header, two briefs, and a stale "input file
+	// unavailable" line on a run whose inputs were about to be written.
+	if got := s.wakePrompt(in, false); got != "" {
+		t.Errorf("fresh wake still carries its own brief: %q", got)
 	}
 }
 

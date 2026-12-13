@@ -15,6 +15,7 @@ import {
   documentRevisionNote,
   documentSaveBody,
   documentSaveError,
+  draftChange,
   revisionLine,
 } from '@/lib/documents'
 import { useLoad } from '@/lib/hooks'
@@ -61,7 +62,7 @@ export function Documents() {
             doc={byKind?.[kind]}
             loading={documents.loading && !documents.data}
             otherOpenGoals={kind === 'goal' ? otherOpenGoals : 0}
-            onSaved={documents.reload}
+            reload={documents.reload}
           />
         ))}
       </div>
@@ -74,13 +75,13 @@ function DocumentCard({
   doc,
   loading,
   otherOpenGoals,
-  onSaved,
+  reload,
 }: {
   kind: DocumentKind
   doc?: ProjectDocument
   loading: boolean
   otherOpenGoals: number
-  onSaved: () => void
+  reload: () => void
 }) {
   const meta = DOCUMENT_META[kind]
   // The goal document is the statement of the one current goal; say so in the
@@ -98,6 +99,7 @@ function DocumentCard({
   )
 
   if (loading) return <SkeletonCard />
+  const change = editing && editBase && doc ? draftChange(editBase, doc) : ''
 
   function startEdit() {
     setDraft(doc?.text ?? '')
@@ -118,7 +120,7 @@ function DocumentCard({
     try {
       await api.saveDocument(kind, documentSaveBody(editBase, draft))
       setEditing(false)
-      onSaved()
+      reload()
     } catch (e) {
       setError(documentSaveError(e))
     } finally {
@@ -159,7 +161,7 @@ function DocumentCard({
     >
       <p className="text-caption text-ink-2">{meta.hint}</p>
       {otherOpenGoals > 0 && (
-        <p className="text-[11px] leading-4 text-ink-3">
+        <p className="text-xs leading-4 text-ink-3">
           另有 {otherOpenGoals} 条未收口目标，不在此处编辑。
           <a
             href="?view=overview"
@@ -173,7 +175,23 @@ function DocumentCard({
         <p className="text-[12px] text-ink-3">这份文档没读到，刷新后再看。</p>
       ) : editing ? (
         <>
+          {change && (
+            <div className="space-y-2 rounded-lg border border-hairline p-3 text-caption">
+              <p role="status">{change}</p>
+              <details>
+                <summary className="cursor-pointer">查看当前正文</summary>
+                <div className="saker-break mt-2 max-h-60 overflow-auto whitespace-pre-wrap">{doc.text || '（空白）'}</div>
+              </details>
+              {editBase?.goal_id === doc.goal_id && (
+                <Button size="xs" variant="outline" disabled={busy} onClick={() => {
+                  setEditBase(doc)
+                  setError('')
+                }}>已核对，保留草稿并基于第 {doc.revision} 版编辑</Button>
+              )}
+            </div>
+          )}
           <Textarea
+            readOnly={busy}
             rows={10}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -182,20 +200,18 @@ function DocumentCard({
             className="saker-document-text min-h-[220px] text-body"
           />
           {error && (
-            <p role="alert" className="text-[11px] leading-4 text-destructive">
+            <p role="alert" className="text-xs leading-4 text-destructive">
               {error}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="xs" onClick={() => void save()} disabled={busy}>
+            <Button size="xs" onClick={() => void save()} disabled={busy || !!change}>
               <Save className="h-3.5 w-3.5" /> {busy ? '保存中…' : '保存'}
             </Button>
             <Button size="xs" variant="ghost" onClick={cancelEdit} disabled={busy}>
               <X className="h-3.5 w-3.5" /> 取消
             </Button>
-            <span className="text-[11px] text-ink-3">
-              保存后立刻成为新的当前版；旧的这一版留在历史里。
-            </span>
+            <Button size="xs" variant="ghost" onClick={() => reload()} disabled={busy}>刷新当前版（保留草稿）</Button>
           </div>
         </>
       ) : (
@@ -205,7 +221,7 @@ function DocumentCard({
               {doc.text || '（空白）'}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-ink-3">
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
             <span>{documentRevisionNote(kind, doc)}</span>
             {doc.goal_id && <span className="font-mono">目标 {doc.goal_id}</span>}
           </div>
@@ -214,9 +230,9 @@ function DocumentCard({
 
       {showHistory && !editing && (
         <div className="space-y-1.5 border-t border-hairline pt-2">
-          {history.loading && <p className="text-[11px] text-ink-3">读历史中…</p>}
+          {history.loading && <p className="text-xs text-ink-3">读历史中…</p>}
           {history.error && (
-            <p className="text-[11px] text-destructive">历史没读到：{history.error}</p>
+            <p className="text-xs text-destructive">历史没读到：{history.error}</p>
           )}
           {(history.data?.revisions ?? []).map((revision, index) => (
             <details key={revision.revision} className="rounded-md border border-hairline px-2 py-1.5" open={index === 0}>
@@ -230,7 +246,7 @@ function DocumentCard({
             </details>
           ))}
           {!history.loading && !history.error && (history.data?.revisions ?? []).length === 0 && (
-            <p className="text-[11px] text-ink-3">还没有历史版本。</p>
+            <p className="text-xs text-ink-3">还没有历史版本。</p>
           )}
         </div>
       )}

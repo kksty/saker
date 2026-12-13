@@ -16,6 +16,136 @@ func endpoint(value string) *model.FactScope {
 	return &model.FactScope{Kind: model.ScopeEndpoint, Value: value}
 }
 
+// 入账顺序与观察顺序分开：created_at 只说明材料何时进入账本，observed_at 才是
+// 声明者给出的观察时间。10:02 声明「观察于 18:00」的样本不能因为 18:00 更晚就
+// 被选成最新观察；11:00 观察、11:01 入账的另一条才是有依据的观察。矛盾时两个
+// 原值与差值、出处并列保留。
+//
+// 旧实现 seenAt 在缺失 observed_at 时取 created_at，同一个字段既当观察时间又当
+// 入账时间，18:00 的未来观察会直接顶掉真实观察。
+func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
+	base := time.Date(2026, 12, 13, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	conflicting := base.Add(8 * time.Hour) // 18:00
+	observed := base.Add(time.Hour)        // 11:00
+	db := store.DB{
+		Evidence: []model.Evidence{
+			{ID: "e-a", Conditions: conditions(model.AuthAnonymous, "")},
+			{ID: "e-b", Conditions: conditions(model.AuthAnonymous, "")},
+		},
+		Facts: []model.Fact{
+			{
+				ID: "f-conflict", EntityRef: "host:10.0.0.7", AppliesTo: endpoint("/same"),
+				ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-a"},
+				ObservedAt: &conflicting, CreatedAt: base.Add(2 * time.Minute), // 10:02 声明观察于 18:00
+			},
+			{
+				ID: "f-real", EntityRef: "host:10.0.0.7", AppliesTo: endpoint("/same"),
+				ClaimVersion: 1, Tags: []string{"result:blocked"}, EvidenceIDs: []string{"e-b"},
+				ObservedAt: &observed, CreatedAt: base.Add(61 * time.Minute), // 11:00 观察、11:01 入账
+			},
+		},
+	}
+	cov := coverage.Build(db)
+	if len(cov.Cells) != 1 {
+		t.Fatalf("cells = %+v, want one", cov.Cells)
+	}
+	c := cov.Cells[0]
+	// 18:00 的矛盾值不能成为「最新观察」。
+	if c.LastObservedAt == nil || !c.LastObservedAt.Equal(observed) {
+		t.Fatalf("有依据的最晚观察 = %v, want 11:00", c.LastObservedAt)
+	}
+	if c.LastEnteredAt == nil || !c.LastEnteredAt.Equal(base.Add(61*time.Minute)) {
+		t.Fatalf("入账顺序 = %v, want 11:01", c.LastEnteredAt)
+	}
+	if c.ObservationUnknown != 1 || c.TimeConflictCount != 1 || len(c.TimeConflicts) != 1 {
+		t.Fatalf("无依据观察/矛盾计数 = %d/%d/%+v, want 1/1", c.ObservationUnknown, c.TimeConflictCount, c.TimeConflicts)
+	}
+	conflict := c.TimeConflicts[0]
+	if !conflict.ObservedAt.Equal(conflicting) || !conflict.EnteredAt.Equal(base.Add(2*time.Minute)) ||
+		conflict.DifferenceSeconds != int64((7*time.Hour+58*time.Minute)/time.Second) {
+		t.Fatalf("矛盾时间没有并列原值/出处/差值: %+v", conflict)
+	}
+	// 显示行选有依据的观察，不选 18:00 的矛盾行。
+	if c.Fact != "f-real" || c.Result != "blocked" {
+		t.Fatalf("display = %s/%s, want the evidenced observation f-real/blocked", c.Fact, c.Result)
+	}
+	if len(c.Observations) != 2 {
+		t.Fatalf("Observations = %+v, want both rows listed", c.Observations)
+	}
+	for _, o := range c.Observations {
+		switch o.Fact {
+		case "f-conflict":
+			if o.ObservedAt == nil || !o.ObservedAt.Equal(conflicting) || o.TimeConflict == nil {
+				t.Fatalf("矛盾观察没有保留原值与出处: %+v", o)
+			}
+		case "f-real":
+			if o.ObservedAt == nil || !o.ObservedAt.Equal(observed) || o.TimeConflict != nil {
+				t.Fatalf("有依据观察 = %+v", o)
+			}
+		}
+	}
+}
+
+// 无观察时间的材料只算入账：晚入账不能被读成晚观察，单元格的观察先后保持
+// 未知，未测/盲区状态也不因入账更晚而变化。
+func TestUndatedObservationKeepsObservationOrderUnknown(t *testing.T) {
+	base := time.Date(2026, 12, 13, 11, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	db := store.DB{
+		Evidence: []model.Evidence{
+			{ID: "e-anon", Conditions: conditions(model.AuthAnonymous, "")},
+		},
+		Facts: []model.Fact{
+			{ID: "f-undated", EntityRef: "host:10.0.0.8", AppliesTo: endpoint("/u"),
+				ClaimVersion: 1, EvidenceIDs: []string{"e-anon"}, CreatedAt: base.Add(5 * time.Minute)},
+		},
+	}
+	cov := coverage.Build(db)
+	c := cellWithCondition(t, cov, "auth=anonymous")
+	if c.LastObservedAt != nil {
+		t.Fatalf("无观察时间被读成观察时间: %v", c.LastObservedAt)
+	}
+	if c.LastEnteredAt == nil || !c.LastEnteredAt.Equal(base.Add(5*time.Minute)) {
+		t.Fatalf("入账顺序 = %v, want 11:05", c.LastEnteredAt)
+	}
+	if c.ObservationUnknown != 1 {
+		t.Fatalf("无观察时间计数 = %d, want 1", c.ObservationUnknown)
+	}
+	if c.Tested {
+		t.Fatalf("无结果的材料被算成已测: %+v", c)
+	}
+}
+
+// 有结果但只引用单份原件的材料，若没有观察时间，仍然是「不知道何时观察」；
+// 它的入账时间只用于入账顺序，不用于观察顺序或变更后的观察判断。
+func TestTestedCellWithoutObservationTimeDoesNotInventObservationOrder(t *testing.T) {
+	base := time.Date(2026, 12, 13, 12, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	db := store.DB{
+		Evidence: []model.Evidence{
+			{ID: "e-anon", Conditions: conditions(model.AuthAnonymous, "")},
+		},
+		Facts: []model.Fact{
+			{ID: "f-tested-undated", EntityRef: "host:10.0.0.9", AppliesTo: endpoint("/t"),
+				ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-anon"},
+				CreatedAt: base.Add(time.Minute)},
+		},
+	}
+	cov := coverage.Build(db)
+	c := cellWithCondition(t, cov, "auth=anonymous")
+	if !c.Tested || c.Fact != "f-tested-undated" {
+		t.Fatalf("cell = %+v, want the tested undated row as display", c)
+	}
+	if c.LastObservedAt != nil {
+		t.Fatalf("无观察时间的已测格给出了观察顺序: %v", c.LastObservedAt)
+	}
+	if c.ObservationUnknown != 1 {
+		t.Fatalf("无观察时间计数 = %d, want 1", c.ObservationUnknown)
+	}
+	// LastSeen 是显示行的记录时间（这里是入账时间），它不声称观察先后。
+	if !c.LastSeen.Equal(base.Add(time.Minute)) {
+		t.Fatalf("LastSeen = %v, want the display row's recorded entry time", c.LastSeen)
+	}
+}
+
 func ptrTime(t time.Time) *time.Time { return &t }
 
 func conditions(auth, principal string) *model.EvidenceConditions {
@@ -52,7 +182,9 @@ func TestBuildThreeRoutesOneTested(t *testing.T) {
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon"},
 				ObservedAt:  ptrTime(seen),
-				CreatedAt:   seen.Add(-time.Hour),
+				// 观察发生在入账之前；反过来（观察晚于入账）是矛盾时间，
+				// 见 TestCellSeparatesEnteredFromObservedOrder。
+				CreatedAt: seen.Add(time.Minute),
 			},
 			{
 				ID:        "f-scope-b",
@@ -91,6 +223,16 @@ func TestBuildThreeRoutesOneTested(t *testing.T) {
 	}
 	if !tested.LastSeen.Equal(seen) {
 		t.Fatalf("LastSeen = %v, want observed_at %v", tested.LastSeen, seen)
+	}
+	// 两个顺序分开：入账是 10:01，有依据的观察是 10:00。
+	if tested.LastObservedAt == nil || !tested.LastObservedAt.Equal(seen) {
+		t.Fatalf("LastObservedAt = %v, want %v", tested.LastObservedAt, seen)
+	}
+	if tested.LastEnteredAt == nil || !tested.LastEnteredAt.Equal(seen.Add(time.Minute)) {
+		t.Fatalf("LastEnteredAt = %v, want %v", tested.LastEnteredAt, seen.Add(time.Minute))
+	}
+	if tested.ObservationUnknown != 0 || tested.TimeConflictCount != 0 {
+		t.Fatalf("观察时间齐全却报未知/矛盾: %+v", tested)
 	}
 	if got := tested.Key; got != "10.0.0.5|endpoint|/web/a|auth=anonymous" {
 		t.Fatalf("Key = %q, want stable host/kind/selector/condition key", got)
@@ -276,13 +418,14 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 				ObservedAt:   ptrTime(t1),
 			},
 			{
-				ID:           "f-2",
-				EntityRef:    "host:10.0.0.2",
-				AppliesTo:    endpoint("/same"),
-				ClaimVersion: 2,
-				Tags:         []string{"result:blocked"},
-				EvidenceIDs:  []string{"e-2"},
-				ObservedAt:   ptrTime(t2),
+				ID:             "f-2",
+				EntityRef:      "host:10.0.0.2",
+				AppliesTo:      endpoint("/same"),
+				ClaimEnteredAt: ptrTime(t2), // The corrected observation is dated by its own journal entry.
+				ClaimVersion:   2,
+				Tags:           []string{"result:blocked"},
+				EvidenceIDs:    []string{"e-2"},
+				ObservedAt:     ptrTime(t2),
 			},
 		},
 	}
@@ -303,8 +446,8 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 	// Observations sort by (fact, claim version), so f-1 comes first even
 	// though f-2 supplies the display row.
 	want := []coverage.Observation{
-		{Result: "denied", Fact: "f-1", ClaimVersion: 1, EvidenceIDs: []string{"e-1"}},
-		{Result: "blocked", Fact: "f-2", ClaimVersion: 2, EvidenceIDs: []string{"e-2"}},
+		{Result: "denied", Fact: "f-1", ClaimVersion: 1, EvidenceIDs: []string{"e-1"}, ObservedAt: ptrTime(t1)},
+		{Result: "blocked", Fact: "f-2", ClaimVersion: 2, EvidenceIDs: []string{"e-2"}, ObservedAt: ptrTime(t2)},
 	}
 	if !reflect.DeepEqual(c.Observations, want) {
 		t.Fatalf("Observations = %+v, want %+v", c.Observations, want)
@@ -1026,8 +1169,8 @@ func TestObservationBeatsNewerUnenumeratedGeneralization(t *testing.T) {
 	// Observations sort by (fact, claim version): f-gen comes before f-obs
 	// even though f-obs supplies the display row.
 	want := []coverage.Observation{
-		{Result: "blocked", Fact: "f-gen", ClaimVersion: 2, EvidenceIDs: []string{"e-gen"}},
-		{Result: "denied", Fact: "f-obs", ClaimVersion: 1, EvidenceIDs: []string{"e-obs"}},
+		{Result: "blocked", Fact: "f-gen", ClaimVersion: 2, EvidenceIDs: []string{"e-gen"}, ObservedAt: ptrTime(t2)},
+		{Result: "denied", Fact: "f-obs", ClaimVersion: 1, EvidenceIDs: []string{"e-obs"}, ObservedAt: ptrTime(t1)},
 	}
 	if !reflect.DeepEqual(c.Observations, want) {
 		t.Fatalf("Observations = %+v, want %+v", c.Observations, want)

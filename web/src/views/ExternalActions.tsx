@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useState } from 'react'
 import { ArrowUpRight, Loader2, RefreshCw, Search } from 'lucide-react'
 import {
@@ -47,7 +48,7 @@ export function ExternalActions() {
     try {
       await api.resolveAction(editing.id,{version:editing.version,state,result:result.trim(),result_ref:reference.trim() || undefined})
       setEditing(undefined);list.reload()
-    } catch(e) {setError(e instanceof Error ? e.message : String(e));list.reload()}
+    } catch(e) {setError(errorText(e));list.reload()}
     finally {setBusy(false)}
   }
   return (
@@ -131,7 +132,7 @@ export function ExternalActions() {
                 <pre className="saker-inset saker-break max-h-64 overflow-auto whitespace-pre-wrap rounded-lg p-3 font-mono text-[11px] leading-relaxed text-ink-2">{a.result}</pre>
               )}
               {a.result_ref && (
-                <p className="saker-break text-[11px] leading-4 text-ink-3">结果引用：{a.result_ref}</p>
+                <p className="saker-break text-xs leading-4 text-ink-3">结果引用：{a.result_ref}</p>
               )}
               {editing?.id===a.id ? (
                 <div className="space-y-2.5 rounded-lg border border-hairline bg-surface-2/40 p-3">
@@ -155,7 +156,7 @@ export function ExternalActions() {
                     </Button>
                     <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setEditing(undefined)}>取消</Button>
                   </div>
-                  <p className="text-[11px] leading-4 text-ink-3">
+                  <p className="text-xs leading-4 text-ink-3">
                     提交版本 <span className="font-mono">{editing.version}</span>。若版本已变化，请取消后重新核对最新记录。
                   </p>
                 </div>

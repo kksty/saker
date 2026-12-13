@@ -30,6 +30,7 @@ import { useLatestScroll } from '@/lib/latest-scroll'
 import { useIOAStream, type IOAStreamStatus } from '@/lib/ioa-stream'
 import { conversationEntries } from '@/lib/conversation-layout'
 import { newestIncoming, type ConversationReveal } from '@/lib/conversation-reveal'
+import { freshKeysSince, keySnapshot } from '@/lib/message-fresh'
 import {
   buildRecordMaps,
   describeRecord,
@@ -41,9 +42,6 @@ import {
 } from '@/lib/ioa'
 import { projectedMessageViews, type ProjectedMessageView } from '@/lib/ioa-projection'
 import type { BoardResponse, IOARecord, Participant } from '@/lib/types'
-
-/** Empty result for "no new rows": shared so a poll allocates nothing. */
-const NO_NEW_KEYS: ReadonlySet<string> = new Set()
 
 const STREAM_LABEL: Record<IOAStreamStatus, string> = {
   connecting: '连接中',
@@ -60,30 +58,23 @@ const nativeRecordKey = rawRecordKey
  *
  * The first snapshot only seeds the baseline: a page load, a filter
  * change or an instance/project toggle must not mark old history as "just
- * delivered". `seen` is then replaced by the current key set, so old rows
- * dropping out of the 200/500 window leave nothing behind, while a row hidden by
+ * delivered". `seen` is then replaced by the current key set, so a refresh that
+ * returns the same message ids is not counted as a new message, old rows
+ * dropping out of the 200/500 window leave nothing behind, and a row hidden by
  * the sender/recipient filter and shown again later is still old — callers pass
- * the *unfiltered* list for that reason.
+ * the *unfiltered* list for that reason. The pure rule lives in
+ * `lib/message-fresh.ts` so it can be tested without React.
  */
 function useFreshKeys<T>(items: readonly T[] | undefined, keyOf: (item: T) => string): ReadonlySet<string> {
   const keyRef = useRef(keyOf)
   keyRef.current = keyOf
-  const seen = useRef<Set<string> | null>(null)
-  const fresh = useMemo(() => {
-    const known = seen.current
-    if (!known || !items) return NO_NEW_KEYS
-    const next = new Set<string>()
-    for (const item of items) {
-      const key = keyRef.current(item)
-      if (!known.has(key)) next.add(key)
-    }
-    return next.size > 0 ? next : NO_NEW_KEYS
-  }, [items])
+  const seen = useRef<ReadonlySet<string> | null>(null)
+  const fresh = useMemo(() => freshKeysSince(seen.current, items, keyRef.current), [items])
   useEffect(() => {
-    if (!items) return
-    const next = new Set<string>()
-    for (const item of items) next.add(keyRef.current(item))
-    seen.current = next
+    // A still-loading poll keeps the previous baseline instead of clearing it:
+    // the next real snapshot must not look like the first one.
+    const next = keySnapshot(items, keyRef.current)
+    if (next) seen.current = next
   }, [items])
   return fresh
 }
@@ -211,7 +202,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
           <header className="saker-panel-header flex shrink-0 flex-wrap items-center gap-2.5 border-b border-hairline px-4 py-2.5">
             <MessageSquare className="size-4 text-primary" aria-hidden="true" />
             <h2 className="saker-section-title">对话</h2>
-            <span role="status" className={cn('inline-flex items-center gap-1.5 text-[11px]', observed.status === 'live' ? 'text-success' : 'text-ink-3')}>
+            <span role="status" className={cn('inline-flex items-center gap-1.5 text-xs', observed.status === 'live' ? 'text-success' : 'text-ink-3')}>
               <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
               {STREAM_LABEL[observed.status]}
             </span>
@@ -242,7 +233,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
                   <Terminal className="h-3.5 w-3.5" />
                   实例原始观察
                 </Button>
-                <p className="px-2 pt-1 text-[10.5px] leading-4 text-ink-3">
+                <p className="px-2 pt-1 text-xs leading-4 text-ink-3">
                   查看 IOA 记录的原始投递与寻址。
                 </p>
               </PopoverContent>
@@ -256,7 +247,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
             </div>
             <DeliveryHelp />
             {participantID && (
-              <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 text-[11px]">
+              <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 text-xs">
                 <span className="truncate" title={participantID}>执行者 · {focusedParticipant ? focusedParticipant.title : participantID}</span>
                 <Button size="xs" variant="ghost" className="shrink-0" onClick={onClearParticipant}>显示全部参与者</Button>
               </div>
@@ -269,7 +260,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
                 清除筛选
               </Button>
             )}
-            <span className="saker-nums ml-auto whitespace-nowrap text-[11px] text-ink-3">{visible.length} 条</span>
+            <span className="saker-nums ml-auto whitespace-nowrap text-xs text-ink-3">{visible.length} 条</span>
           </div>
 
           {observed.error && (
@@ -329,7 +320,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
               <button
                 type="button"
                 onClick={latest.jump}
-                className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-primary/30 bg-popover px-3 py-1.5 text-[11px] font-medium text-ink shadow-elevated transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-primary/30 bg-popover px-3 py-1.5 text-xs font-medium text-ink shadow-elevated transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <ArrowDown className="h-3.5 w-3.5" />
                 {latest.unread > 0 ? `${latest.unread} 条新消息` : '回到最新'}
@@ -402,10 +393,10 @@ function FilterSelect({
   people: Participant[]
 }) {
   return (
-    <label className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-ink-3">
+    <label className="flex min-w-0 flex-1 items-center gap-1 text-xs text-ink-3">
       <span className="shrink-0">{label}</span>
       <select
-        className="h-7 min-w-0 flex-1 rounded-md border border-hairline bg-card px-1.5 text-[11px] text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 @3xl:w-[156px]"
+        className="h-7 min-w-0 flex-1 rounded-md border border-hairline bg-card px-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 @3xl:w-[156px]"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-label={`按${label}筛选`}
@@ -428,7 +419,7 @@ function DeliveryHelp() {
       <PopoverTrigger asChild>
         <Button size="xs" variant="ghost" aria-label="投递状态怎么读">状态说明</Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 text-[11px] leading-relaxed">
+      <PopoverContent align="start" className="w-80 text-xs leading-relaxed">
         <p className="text-[12px] font-medium text-ink">投递位置</p>
         <p className="mt-1 text-ink-2">这些是 IOA 记录在传输侧的位置，不是已读回执。</p>
         <ul className="mt-1 space-y-0.5 text-ink-2">
@@ -436,6 +427,7 @@ function DeliveryHelp() {
           <li><span className="text-ink">收件箱已接收</span>：创建时目标会话在活跃运行中，harness 已把它交给该会话的收件箱</li>
           <li><span className="text-ink">未送达</span>：收件地址在哪个项目都解析不出参与者，没有进入任何收件箱；新出现的这类记录会给发件人退回一条机械通知，请按提示的地址重发</li>
           <li><span className="text-ink">已回复</span>：后来有消息通过 <code>refs.messages</code> 指向这条</li>
+          <li><span className="text-ink">投递核对</span>：展开某条消息的「投递核对」，并列原始地址、实际收件人、发送时的运行、下一次运行与输入记录状态；只读运行日志，已进入运行输入不等于模型已读</li>
         </ul>
         <p className="mt-2 text-ink-3">一条消息 = 一条 IOA 记录，不代表对方已读，也不代表结论；事实与证据在「图谱」里。</p>
       </PopoverContent>
@@ -445,7 +437,7 @@ function DeliveryHelp() {
 
 function DayDivider({ day }: { day: string }) {
   return (
-    <div className="my-3 flex items-center gap-2 text-[10px] text-ink-3">
+    <div className="my-3 flex items-center gap-2 text-xs text-ink-3">
       <span className="h-px flex-1 bg-hairline" />
       <span className="rounded-full bg-surface-2/60 px-2 py-0.5 font-mono saker-nums">{day}</span>
       <span className="h-px flex-1 bg-hairline" />
@@ -457,7 +449,7 @@ function MechanicalNotices({ views }: { views: ProjectedMessageView[] }) {
   const latest = views.at(-1)!
   return (
     <details className="group/notices mx-auto my-2 w-fit max-w-full rounded-xl border border-hairline bg-surface-2/45 open:w-full">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl px-3 py-1.5 text-[11px] text-ink-2 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <Server aria-hidden="true" className="size-3.5 text-ink-3" />
         机械通知 {views.length} 条
         <span className="saker-nums text-ink-3">{fmtTime(latest.message.created_at).slice(6)}</span>
@@ -479,7 +471,7 @@ function NativeRecords({ people }: { people: Participant[] }) {
   const maps = useMemo(() => buildRecordMaps(sessions, people, records), [sessions, people, records])
   const freshRecordKeys = useFreshKeys(observed.data?.records, nativeRecordKey)
   return <div className="flex min-h-0 flex-1 flex-col">
-    <div className="shrink-0 space-y-1.5 border-b border-hairline px-3 py-2 text-[11px] leading-5 text-ink-3">
+    <div className="shrink-0 space-y-1.5 border-b border-hairline px-3 py-2 text-xs leading-5 text-ink-3">
       <p>
         实例最近 500 条观察，包含其他项目和未关联会话 · {records.length} 条 · 观察到消息不代表对方已读。
         本项目的消息已在对话页按投影显示；这里是跨项目的原始审计。
@@ -579,7 +571,7 @@ function NativeMessage({ rec, maps, defer, fresh }: { rec: IOARecord; maps: Reco
         title={view.sender.node || undefined}
         className="min-w-0 text-[12px] font-medium text-ink-2"
       >{view.sender.label}</span>
-      {view.sender.claim && <span className="text-[11px] text-ink-3">{view.sender.claim}</span>}
+      {view.sender.claim && <span className="text-xs text-ink-3">{view.sender.claim}</span>}
       <span className="text-ink-3" aria-hidden>→</span>
       <span
         data-ioa-endpoint="target"
@@ -591,13 +583,13 @@ function NativeMessage({ rec, maps, defer, fresh }: { rec: IOARecord; maps: Reco
       {env?.status && <Badge size="sm" variant="muted" title="harness 报告的投递状态">{env.status}</Badge>}
       <time className="saker-nums ml-auto shrink-0 font-mono text-[11px] text-ink-3" title={rec.created_at || rec.observed_at}>{fmtTime(rec.created_at || rec.observed_at)}</time>
     </div>
-    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3 pt-1 text-[11px] text-ink-3">
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3 pt-1 text-xs text-ink-3">
       {chips.map((chip, i) => (
         <span key={chip.key} className="flex items-center gap-1.5">{i > 0 && <span aria-hidden className="text-ink-3/50">·</span>}{chip.node}</span>
       ))}
     </div>
     <div data-ioa-body className="saker-break mx-3 my-2 whitespace-pre-wrap rounded-r-md border-l-2 border-info/50 bg-surface-2/40 px-3 py-2 text-[12.5px] leading-relaxed text-ink-2">{view.body || '（无正文）'}</div>
-    <details data-ioa-details className="border-t border-hairline px-3 py-1.5 text-[11px] text-ink-3">
+    <details data-ioa-details className="border-t border-hairline px-3 py-1.5 text-xs text-ink-3">
       <summary className="cursor-pointer select-none hover:text-ink">记录详情（原始 id 与时间）</summary>
       <div className="mt-1 space-y-0.5">
         <DetailLine label="IOA 消息" value={rec.ioa_message_id || '—'} hint="IOA 传输层的消息 id，与项目消息编号不同" />
@@ -648,7 +640,7 @@ function ParticipantRow({ p, onOpenIntent }: { p: Participant; onOpenIntent?: (i
         {p.profile ? <span className="truncate">· {p.profile}</span> : null}
         {p.model ? <span className="truncate">· {p.model}</span> : null}
       </div>
-      {p.note && <div className="mt-0.5 text-[11px] leading-4 text-ink-3">{p.note}</div>}
+      {p.note && <div className="mt-0.5 text-xs leading-4 text-ink-3">{p.note}</div>}
     </li>
   )
 }

@@ -136,6 +136,35 @@ test('a body offers the collapse toggle only past the length threshold', () => {
   assert.equal(factDocLong(''), false)
 })
 
+test('the first open shows the complete summary even when the graph returned only a prefix', async () => {
+  // Large records can be clipped to 240 characters in the graph projection.
+  // Rendering node.sub after detail arrived used to lose the rest permanently.
+  const summary = '归档清单\n' + '第一个版本与原件一致。'.repeat(50) + '\n摘要末尾'
+  api.fact = async () => ({ fact: factRecord('full', { summary }), evidence: [], reviews: [] })
+  await renderPanel({ ...factNode('full'), sub: summary.slice(0, 240) })
+  const text = renderer!.root.findByProps({ 'aria-label': '摘要' }).findByType('p')
+  assert.deepEqual(text.children, [summary])
+  assert.match(text.props.className, /whitespace-pre-wrap/)
+  assert.doesNotMatch(text.props.className, /line-clamp|truncate|max-h-|overflow-hidden/)
+})
+
+test('an omitted intent description loads once, while an intact description needs no extra read', async () => {
+  // Only the graph omission marker distinguishes an abbreviated description from short prose.
+  const intent = { id: 'in_doc', title: '核对清单', status: 'done', description: '快照节选', attempts: 1 }
+  const node = { id: 's:in_doc', type: 'step', label: intent.title, sub: intent.description, meta: { intent } }
+  let reads = 0
+  api.intent = async () => {
+    reads++
+    return { intent: { ...intent, description: '完整说明\n最后一段' } }
+  }
+  await renderPanel(node)
+  assert.equal(reads, 0)
+  await act(async () => { renderer!.update(React.createElement(NodePanel, { ...panelProps, node, intentTextOmitted: true })) })
+  await flush()
+  assert.equal(reads, 1)
+  assert.deepEqual(renderer!.root.findByProps({ 'aria-label': '摘要' }).findByType('p').children, ['完整说明\n最后一段'])
+})
+
 test('a fact whose detail carries a doc renders the body under 详情 / 复现', async () => {
   api.fact = async () => ({
     fact: factRecord('a', { doc: '复现：curl http://10.0.0.5/portal/login → 200，随后可读 /admin' }),

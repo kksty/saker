@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BookOpen, FilePlus2, RefreshCw, Search, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import {
@@ -72,18 +73,25 @@ export function Knowledge() {
     [rows, tag, needle],
   )
   const current = filtered.find(row => row.key === selected) ?? filtered[0]
-  const tags = useMemo(() => [...new Set(entries.flatMap(e => e.tags ?? []))].sort(), [entries])
+  const tags = useMemo(() => [...new Set(rows.flatMap(row => row.entry.tags ?? []))].sort(), [rows])
   // 选中的标签可能因条目被删除或重新加载而从 tags 消失：它不再渲染成可点的 chip，
   // 列表却会一直空着、刷新也救不回来。标签集合变化时清掉这个悬空筛选。
   useEffect(() => {
     if (tag && !tags.includes(tag)) setTag(null)
   }, [tag, tags])
+  const hasFilters = Boolean(q || tag || (tab === 'published' && layer !== 'all'))
+  const hasDetail = Boolean(current || editing || source.data || source.error || error || notice)
+  function clearFilters() {
+    setQ('')
+    setTag(null)
+    setLayer('all')
+  }
   const refresh = () => { list.reload(); drafts.reload() }
   const pendingCandidates = candidates.filter(c => !c.published).length
   async function act(action: () => Promise<unknown>, message: string) {
     setBusy(true); setError(''); setNotice('')
     try { await action(); refresh(); setNotice(message) }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    catch (e) { setError(errorText(e)) }
     finally { setBusy(false) }
   }
   function edit(entry: KBEntry, candidate?: KBCandidate, playbook?: Playbook) {
@@ -119,15 +127,15 @@ export function Knowledge() {
   return (
     <Page
       title="世界知识"
-      subtitle={`${entries.length} 条已发布（内置 ${builtinCount} · 实例 ${instanceCount}） · ${pendingCandidates} 条待晋升 · 实例共享，按需检索`}
+      subtitle={!list.data || !drafts.data ? '实例共享，按需检索' : `${entries.length} 条已发布（内置 ${builtinCount} · 实例 ${instanceCount}） · ${pendingCandidates} 条待晋升 · 实例共享，按需检索`}
       className="@container"
       actions={
         <>
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => act(api.reloadKB, '已重新加载磁盘条目，查询立即使用新版本。')}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(api.reloadKB, '已重新加载磁盘条目，查询立即使用新版本。')}>
             <RefreshCw className="h-3.5 w-3.5" />重新加载
           </Button>
           {!editing && (
-            <Button size="xs" disabled={busy} onClick={() => edit(blank())}>
+            <Button size="sm" disabled={busy} onClick={() => edit(blank())}>
               <FilePlus2 className="h-3.5 w-3.5" />新建候选
             </Button>
           )}
@@ -143,10 +151,10 @@ export function Knowledge() {
             <Tabs value={tab} onValueChange={(value) => { setTab(value as 'published' | 'candidates'); setSelected(''); setEditing(null) }}>
               <TabsList className="h-8">
                 <TabsTrigger value="published" className="h-6 gap-1.5 px-2.5 text-[12px]" disabled={busy}>
-                  已发布知识 <span className="saker-nums font-mono text-[11px] text-ink-3">{entries.length}</span>
+                  已发布知识 <span className="saker-nums font-mono text-[11px] text-ink-3">{list.data ? entries.length : '—'}</span>
                 </TabsTrigger>
                 <TabsTrigger value="candidates" className="h-6 gap-1.5 px-2.5 text-[12px]" disabled={busy}>
-                  晋升候选 <span className="saker-nums font-mono text-[11px] text-ink-3">{pendingCandidates}</span>
+                  晋升候选 <span className="saker-nums font-mono text-[11px] text-ink-3">{drafts.data ? candidates.length : '—'}</span>
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -157,9 +165,9 @@ export function Knowledge() {
                     key={value}
                     active={layer === value}
                     onClick={() => { setLayer(value); setSelected(''); setEditing(null) }}
-                    className="h-7 px-2 text-[11px]"
+                    className="h-7 px-2 text-xs"
                   >
-                    {label} <span className="saker-nums font-mono text-[10px] text-ink-3">{count}</span>
+                    {label} <span className="saker-nums font-mono text-[11px] text-ink-3">{list.data ? count : '—'}</span>
                   </Chip>
                 ))}
               </div>
@@ -174,20 +182,21 @@ export function Knowledge() {
                 className="h-8 pl-8 text-[12px]"
               />
             </div>
-            <span className="saker-nums shrink-0 font-mono text-[11px] text-ink-3">
-              显示 {filtered.length} / {rows.length}
+            {hasFilters && <Button size="sm" variant="ghost" onClick={clearFilters}>清空筛选</Button>}
+            <span role="status" aria-live="polite" className="saker-nums shrink-0 font-mono text-xs text-ink-3">
+              {(tab === 'published' ? list.data : drafts.data) ? `显示 ${filtered.length} / ${rows.length}` : '—'}
             </span>
             <Button size="sm" variant="ghost" disabled={busy} onClick={refresh}>刷新列表</Button>
           </div>
           {tags.length > 0 && (
             <div className="mt-2 flex max-h-16 flex-wrap gap-1 overflow-auto">
               {tag && (
-                <Chip active onClick={() => setTag(null)} className="text-[11px]">
+                <Chip active onClick={() => setTag(null)} className="text-xs">
                   全部
                 </Chip>
               )}
               {tags.map(t => (
-                <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-[11px]">
+                <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-xs">
                   {t}
                 </Chip>
               ))}
@@ -196,8 +205,8 @@ export function Knowledge() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
-          <aside className="flex h-[min(42vh,22rem)] min-h-[280px] w-full shrink-0 flex-col border-b border-hairline @3xl:h-auto @3xl:min-h-0 @3xl:w-[320px] @3xl:border-b-0 @3xl:border-r @5xl:w-[360px]">
-            <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]">
+          <aside className={hasDetail ? "flex max-h-[min(32dvh,18rem)] w-full shrink-0 flex-col border-b border-hairline @3xl:max-h-none @3xl:min-h-0 @3xl:w-[320px] @3xl:border-b-0 @3xl:border-r @5xl:w-[360px]" : "mx-auto flex w-full max-w-2xl flex-1 flex-col py-4"}>
+            <div className="min-h-0 flex-auto overflow-auto overscroll-contain p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]">
               {(list.loading || drafts.loading) && <SkeletonList count={5} />}
               {errorCallout}
               {filtered.map((row, index) => {
@@ -225,7 +234,7 @@ export function Knowledge() {
                   </ListRow>
                 )
               })}
-              {!list.loading && !drafts.loading && filtered.length === 0 && (
+              {!list.loading && !drafts.loading && !(tab === 'published' ? list.error : drafts.error) && filtered.length === 0 && (
                 <EmptyState
                   compact
                   icon={BookOpen}
@@ -238,13 +247,9 @@ export function Knowledge() {
                 />
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-3 py-2 text-[11px] text-ink-3">
-              <span role="status" aria-live="polite" className="saker-nums font-mono">显示 {filtered.length} / {rows.length}</span>
-              <Button size="xs" variant="ghost" disabled={busy} onClick={refresh} className="ml-auto">刷新列表</Button>
-            </div>
           </aside>
 
-          <section className="min-h-[280px] min-w-0 flex-1 overflow-auto overscroll-contain @3xl:min-h-0">
+          <section hidden={!hasDetail} className="min-w-0 shrink-0 @3xl:min-h-0 @3xl:flex-1 @3xl:overflow-auto @3xl:overscroll-contain">
             <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
               {error && <div role="alert"><Callout tone="destructive">{error}</Callout></div>}
               {notice && <Callout tone="success">{notice}</Callout>}
@@ -360,7 +365,7 @@ export function Knowledge() {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Badge variant="muted" className="font-mono sm:hidden">{current.entry.id}</Badge>
                     {current.entry.tags?.map(t => (
-                      <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="h-6 px-2 text-[11px]">{t}</Chip>
+                      <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="h-6 px-2 text-xs">{t}</Chip>
                     ))}
                   </div>
                   {!current.candidate && (
@@ -398,19 +403,10 @@ export function Knowledge() {
                     {current.entry.source_refs?.map((ref, i) => <p key={i} className="break-all font-mono">{ref}</p>)}
                   </footer>
                 </Panel>
-              ) : (
-                <div className="saker-panel rounded-xl">
-                  <EmptyState
-                    icon={BookOpen}
-                    title="尚无知识"
-                    description="从左侧选择条目，或点右上角「新建候选」补充事实与来源后发布。内置条目随 saker 二进制发布，实例条目只属于当前实例。"
-                    action={<Button size="sm" variant="outline" disabled={busy} onClick={() => edit(blank())}><FilePlus2 className="h-3.5 w-3.5" />新建候选</Button>}
-                  />
-                </div>
-              )}
+              ) : null}
 
               <p className="rounded-lg border border-hairline bg-surface-2/40 p-3 text-[12px] leading-6 text-ink-3">
-                内置条目随 saker 二进制发布，只有仓库作者维护 <code className="font-mono text-[11px] text-ink-2">internal/kb/assets/entries</code>；本页的发布和删除只写当前实例的 <code className="font-mono text-[11px] text-ink-2">&lt;data&gt;/kb</code>，不会进入仓库，也没有导入脚本。
+                内置条目随 Saker 发布。在这里发布或删除条目只影响当前实例。
               </p>
             </div>
           </section>

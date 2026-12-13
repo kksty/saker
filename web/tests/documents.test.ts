@@ -13,10 +13,25 @@ import {
   DOCUMENT_META,
   documentSaveBody,
   documentSaveError,
+  draftChange,
   documentRevisionNote,
   recordedTime,
   revisionLine,
 } from '../src/lib/documents.ts'
+
+test('refresh distinguishes a newer revision from a different goal at the same revision', () => {
+  // A refreshed badge used to conceal the original draft version.
+  const base = { revision: 2, goal_id: 'a' }
+  assert.equal(draftChange(base, { ...base }), '')
+  assert.match(draftChange(base, { ...base, revision: 3 }), /第 2 版.*第 3 版/)
+  assert.match(draftChange(base, { ...base, goal_id: 'b' }), /目标已切换/)
+})
+
+test('the editor keeps the submitted text stable until the save settles', () => {
+  // Typing after submission used to lose those edits when success closed the editor.
+  const page = readFileSync(new URL('../src/views/Documents.tsx', import.meta.url), 'utf8')
+  assert.match(page, /<Textarea\s+readOnly=\{busy\}/)
+})
 
 test('the three documents are the whole surface, each with its own wording', () => {
   assert.deepEqual([...DOCUMENT_KINDS], ['scope', 'goal', 'constraints'])

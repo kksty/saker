@@ -1,6 +1,7 @@
 package store
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -90,6 +91,86 @@ func TestPlaybookConfirmationBindsSourceClaimVersions(t *testing.T) {
 	if !again.Confirmed(model.FactIndex(s.Snapshot().Facts)) {
 		t.Fatal("the new explicit confirmation did not restore the label")
 	}
+}
+
+// A corrected source claim and a withdrawn source both invalidate a stored
+// confirmation without rewriting the row. Re-citing the corrected assertion (the
+// explicit from_fact_ids path on an edit) is a new confirmation bound to the
+// current content version and the accepted claim version; the withdrawn source
+// cannot be re-cited, because withdrawal is not a version of the same assertion.
+func TestSourceCorrectionRecoversThroughExplicitReconfirmation(t *testing.T) {
+	s := open(t)
+	src := mustVerifiedSource(t, s, "来源事实")
+	p, _, err := s.UpsertPlaybook(model.Playbook{
+		Title: "来源更正恢复", When: "当条件 A", Origin: model.PlaybookFromExecutor,
+		FromFactIDs: []string{src.ID}, SourceRunID: "run_1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstReceipt := p.Confirmations[0]
+	if firstReceipt.ContentHash != p.ContentDigest() || firstReceipt.ContentVersion != 0 {
+		t.Fatalf("first receipt did not bind the confirmed content: %+v", firstReceipt)
+	}
+
+	corrected, err := s.UpdateFact(src.ID, func(f *model.Fact) { f.Summary = "更正后的断言" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, _ := s.PlaybookByID(p.ID)
+	facts := model.FactIndex(s.Snapshot().Facts)
+	if stale.Confirmed(facts) {
+		t.Fatal("a corrected source still confirmed the stored label")
+	}
+	if annotated := stale.WithSourceState(facts); !annotated.SourceChanged {
+		t.Fatalf("source correction not exposed: %+v", annotated)
+	}
+	if len(stale.Confirmations) != 1 || !reflect.DeepEqual(stale.Confirmations[0], firstReceipt) {
+		t.Fatalf("source correction rewrote the receipt: %+v", stale.Confirmations)
+	}
+
+	// Re-cite the same fact at its new claim version with unchanged content: the
+	// store validates it, stamps v2 and appends a receipt for content v0.
+	again, err := s.EditPlaybook(p.ID, stale.UpdatedAt, "pt_in_1", PlaybookEdit{FromFactIDs: editFactIDs([]string{src.ID})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Confirmed(model.FactIndex(s.Snapshot().Facts)) {
+		t.Fatal("re-citing the corrected source did not restore confirmation")
+	}
+	if again.ContentVersion != 0 || len(again.Confirmations) != 2 {
+		t.Fatalf("re-confirmation moved content or lost history: v%d %+v", again.ContentVersion, again.Confirmations)
+	}
+	if !reflect.DeepEqual(again.Confirmations[0], firstReceipt) {
+		t.Fatal("re-confirmation rewrote the older receipt")
+	}
+	newest := again.Confirmations[1]
+	if newest.ContentVersion != 0 || newest.ContentHash != again.ContentDigest() ||
+		newest.FromFactClaims[src.ID] != corrected.ClaimVersion {
+		t.Fatalf("new receipt does not bind content and claim versions: %+v", newest)
+	}
+
+	// Withdrawal keeps the record but not the label: it is not a newer version to
+	// re-cite, so the row stays a candidate with all receipts intact.
+	withdrawn, err := s.WithdrawFact(src.ID, "operator", "", "来源不成立")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.PlaybookByID(p.ID)
+	afterFacts := model.FactIndex(s.Snapshot().Facts)
+	if after.Confirmed(afterFacts) {
+		t.Fatal("a withdrawn source still confirmed the row")
+	}
+	if problem := after.SourceProblem(afterFacts); !strings.Contains(problem, "撤回") {
+		t.Fatalf("withdrawal not named: %q", problem)
+	}
+	if len(after.Confirmations) != 2 || !reflect.DeepEqual(after.Confirmations, again.Confirmations) {
+		t.Fatalf("withdrawal rewrote confirmation history: %+v", after.Confirmations)
+	}
+	if _, err := s.EditPlaybook(p.ID, after.UpdatedAt, "pt_in_1", PlaybookEdit{FromFactIDs: editFactIDs([]string{src.ID})}); err == nil {
+		t.Fatal("a withdrawn fact was accepted as a new confirmation basis")
+	}
+	_ = withdrawn
 }
 
 // The same title from two independent sources is two entries with their own

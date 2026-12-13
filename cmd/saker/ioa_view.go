@@ -202,7 +202,7 @@ func (h *hub) snapshotNativeScopes() nativeScopeSet {
 			kit:       k,
 			projectID: k.proj.ID,
 			bySession: bySession,
-			byID:      projectParticipantIDs(bySession),
+			byID:      projectParticipantIDs(k, bySession),
 		})
 	}
 	return set
@@ -453,10 +453,16 @@ func (h *hub) projectIOAConversation(k *kit, records []ioa.Record) ioaConversati
 	participants := projectParticipants(k)
 	// projectMessages is the scope boundary: every row it returns is labelled by
 	// at least one address this project owns.
-	messages := projectMessagesScoped(k, records, h.undeliveredNativeKeys(records))
+	all := projectMessagesScoped(k, records, h.undeliveredNativeKeys(records))
+	messages := all
 	if len(messages) > 500 {
 		messages = messages[len(messages)-500:]
 	}
+	// The console detail shows the raw address, the resolved recipient, the
+	// runs around the send and the input-record cross-check next to each other.
+	// It is a read of existing records only; the native-inbox path keeps its own
+	// cheaper projection and does not compute it.
+	messages = annotateMessageInputs(k, messages, all)
 	// One deterministic row per participant: a participant may own several
 	// sessions (a rotated direction), and the answer must not depend on map
 	// iteration order.

@@ -1,3 +1,5 @@
+import { Pagination } from '@/components/Pagination'
+import { errorText } from '@/lib/error-text'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Bug, ChevronDown, Download, ExternalLink, Eye, Search, ShieldCheck, Waypoints } from 'lucide-react'
 import {
@@ -283,7 +285,7 @@ export function Vulns({
           : `已将 ${res.changed} 条改为「${text}」`,
       )
     } catch (e) {
-      setLabelError(`改标签失败：${e instanceof Error ? e.message : String(e)}`)
+      setLabelError(`改标签失败：${errorText(e)}`)
     } finally {
       setLabelBusy(false)
     }
@@ -314,7 +316,7 @@ export function Vulns({
         delete next[id]
         return next
       })
-      setVerifyError(`复核「${v.title}」失败：${e instanceof Error ? e.message : String(e)}`)
+      setVerifyError(`复核「${v.title}」失败：${errorText(e)}`)
     }
   }
 
@@ -333,7 +335,7 @@ export function Vulns({
       setBatchActive(r.queued > 0 || r.skipped > 0)
       list.reload()
     } catch (e) {
-      setVerifyError(e instanceof Error ? e.message : String(e))
+      setVerifyError(errorText(e))
     } finally {
       setBatchBusy(false)
     }
@@ -535,7 +537,7 @@ export function Vulns({
             aria-label="按等级过滤"
             title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
           >
-            <span className="text-[11px] text-ink-3">等级</span>
+            <span className="text-xs text-ink-3">等级</span>
             <Chip active={severity === ''} onClick={() => pickSeverity('')}>
               全部
               <span className="saker-nums font-mono text-[11px] opacity-70">{severityScopeTotal}</span>
@@ -570,7 +572,7 @@ export function Vulns({
           aria-label="按标签过滤"
           title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
         >
-          <span className="text-[11px] text-ink-3">标签</span>
+          <span className="text-xs text-ink-3">标签</span>
           <Chip active={label === ''} onClick={() => pickLabel('')}>
             全部
             <span className="saker-nums font-mono text-[11px] opacity-70">{labelScopeTotal}</span>
@@ -747,8 +749,9 @@ export function Vulns({
                     )}
                     {v.review && v.review.verdict !== 'pass' && (
                       // 不打开面板也能看到「为什么没过」，不留下只有「复核未通过」一个词。
+                      // 记录没写说明时说「未写理由」，不把状态枚举当成模型理由。
                       <div className="saker-break mt-1 text-[12px] leading-relaxed text-warning">
-                        复核未通过：{oneLine(v.review.notes, 80) || statusLabel(v.review.verdict)}
+                        复核未通过：{oneLine(v.review.notes, 80) || '记录没有写理由'}
                       </div>
                     )}
                     {(v.evidence ?? []).length > 0 && (
@@ -772,14 +775,14 @@ export function Vulns({
                           </button>
                         ))}
                         {v.evidence!.length > 3 && (
-                          <span className="saker-nums text-[11px] text-ink-3">
+                          <span className="saker-nums text-xs text-ink-3">
                             还有 {v.evidence!.length - 3} 个（详情里看全部）
                           </span>
                         )}
                       </div>
                     )}
                     {(v.evidence_dropped ?? []).length > 0 && (
-                      <div className="saker-nums mt-1 text-[11px] text-warning">
+                      <div className="saker-nums mt-1 text-xs text-warning">
                         缺失证据 {v.evidence_dropped!.length} 个（项目删除时已不存在）
                       </div>
                     )}
@@ -818,27 +821,13 @@ export function Vulns({
       </Panel>
 
       {matched > 0 && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-[12px]">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={page <= 1}
-            onClick={() => goPage(page - 1)}
-          >
-            上一页
-          </Button>
-          <span className="saker-nums font-mono text-[11px] text-ink-3">
-            第 {page} / {pages} 页
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={page >= pages}
-            onClick={() => goPage(page + 1)}
-          >
-            下一页
-          </Button>
-        </div>
+        <Pagination
+          label="漏洞分页"
+          previous={page <= 1 ? undefined : () => goPage(page - 1)}
+          next={page >= pages ? undefined : () => goPage(page + 1)}
+        >
+          第 {page} / {pages} 页
+        </Pagination>
       )}
 
       <VulnSheet
@@ -1050,6 +1039,10 @@ function VulnSheet({
                       )}
                       {review.notes ? (
                         <MiniMarkdown text={review.notes} />
+                      ) : review.verdict === 'pass' ? (
+                        <p className="text-[12px] leading-relaxed text-warning">
+                          这次 pass 没有写理由或证明：判定已经记录，依据缺口未补。
+                        </p>
                       ) : (
                         <p className="text-[12px] leading-relaxed text-ink-2">
                           这次复核没有留下文字理由。
@@ -1165,7 +1158,7 @@ function VulnSheet({
                   )}
                 </div>
                 {verifyEligible && (
-                  <p className="text-[11px] leading-relaxed text-ink-3">
+                  <p className="text-xs leading-relaxed text-ink-3">
                     核验是真实模型 run（消耗 token）：跑完后判定、理由和复核 run id 会写进上面的核验记录；事实行本身不变。
                   </p>
                 )}
@@ -1193,7 +1186,7 @@ function MetaItem({
 }) {
   return (
     <div className="min-w-0" title={title}>
-      <dt className="text-[11px] font-medium leading-4 text-ink-3">{label}</dt>
+      <dt className="text-xs font-medium leading-4 text-ink-3">{label}</dt>
       <dd
         className={cn(
           'saker-break mt-1 text-[12px] leading-5 text-ink-2',

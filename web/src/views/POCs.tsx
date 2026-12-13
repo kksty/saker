@@ -1,5 +1,7 @@
+import { Pagination } from '@/components/Pagination'
+import { errorText } from '@/lib/error-text'
 import { useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, ChevronLeft, ChevronRight, FileCode2, Search, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowUpRight, FileCode2, Search, TriangleAlert, Upload } from 'lucide-react'
 import { Badge, Button, Callout, Chip, EmptyState, Field, Input, SkeletonList, Spinner } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
@@ -79,7 +81,7 @@ export function POCs() {
                   <Chip key={level} active={severity === level} onClick={() => filter(severity === level ? '' : level)}>
                     <span className={`size-1.5 rounded-full ${severityDot(level)}`} aria-hidden="true" />
                     {severityLabel(level)}
-                    <span className="saker-nums text-[11px]">{counts[level] ?? 0}</span>
+                    <span className="saker-nums text-xs">{counts[level] ?? 0}</span>
                   </Chip>
                 ))}
               </div>
@@ -128,16 +130,16 @@ export function POCs() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="saker-break text-[13px] font-medium text-ink">{row.name || row.id}</span>
                         {row.severity && <Badge size="sm" variant={severityVariant(row.severity)}>{severityLabel(row.severity)}</Badge>}
-                        <span className="text-[11px] text-ink-3">{row.metadata_only ? '仅元数据' : '已有文件'}</span>
+                        <span className="text-xs text-ink-3">{row.metadata_only ? '仅元数据' : '已有文件'}</span>
                       </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-3">
                         <span className="saker-break font-mono">{row.id} · {row.file}</span>
                         {row.author && <span className="saker-break">{row.author}</span>}
                         {row.tags && <span className="saker-break">{row.tags}</span>}
                       </div>
-                      {row.metadata_error && <p className="saker-break text-[11px] text-warning">{row.metadata_error}</p>}
+                      {row.metadata_error && <p className="saker-break text-xs text-warning">{row.metadata_error}</p>}
                     </div>
-                    <span className="saker-nums shrink-0 text-[11px] text-ink-3">{fmtBytes(row.size)}</span>
+                    <span className="saker-nums shrink-0 text-xs text-ink-3">{fmtBytes(row.size)}</span>
                   </li>
                 ))}
               </ul>
@@ -145,17 +147,13 @@ export function POCs() {
           </div>
 
           {(matched > PAGE_SIZE || offset > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-2.5" role="group" aria-label="模板分页">
-              <span className="saker-nums text-[12px] text-ink-3">第 {page} / {pageCount} 页</span>
-              <div className="flex gap-1.5">
-                <Button size="xs" variant="outline" disabled={pending || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>
-                  <ChevronLeft className="size-3.5" /> 上一页
-                </Button>
-                <Button size="xs" variant="outline" disabled={pending || offset + PAGE_SIZE >= matched} onClick={() => setOffset(offset + PAGE_SIZE)}>
-                  下一页 <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              label="模板分页"
+              previous={pending || offset === 0 ? undefined : () => setOffset(offset - PAGE_SIZE)}
+              next={pending || offset + PAGE_SIZE >= matched ? undefined : () => setOffset(offset + PAGE_SIZE)}
+            >
+              第 {page} / {pageCount} 页
+            </Pagination>
           )}
           <p role="status" className="sr-only">{!pending && !list.error && list.data ? `匹配 ${matched} 条，第 ${page} 页` : ''}</p>
         </Panel>
@@ -199,7 +197,7 @@ function ImportPanel({ inputRef, onImport }: { inputRef: React.RefObject<HTMLInp
         }
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(errorText(cause))
     } finally {
       setBusy(false)
     }

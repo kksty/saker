@@ -13,6 +13,7 @@
 // re-lays out and the operator's view jumps.
 
 import { buildGraph, type GraphModel } from '../graph/model.ts'
+import { aggregateIntentGraph, type IntentGraphOptions } from '../graph/aggregate.ts'
 import { filterGraphInputs, type GraphTimeRange } from './graph-filter.ts'
 import type { GraphRead } from '@/lib/api'
 import type { Fact, Goal, Intent, ProjectInfo, Run } from '@/lib/types'
@@ -26,6 +27,20 @@ export interface GraphFiltersState {
   timeRange: GraphTimeRange
   /** Hide finished directions (and the output that only they carried). */
   hideDone: boolean
+  /**
+   * Fact view only: hide reference material (`note`). Default on for the page:
+   * 84% of a real ledger's facts are notes, and they are what made the fact
+   * map unreadable. The intent view counts them inside each direction instead.
+   */
+  hideNotes?: boolean
+  /** Intent view: directions statuses to keep. Empty/undefined = every status. */
+  intentStatuses?: string[]
+  /** Intent view: keep only directions that produced a finding. */
+  intentOnlyFindings?: boolean
+  /** Intent view: fold finished directions into their upstream direction. */
+  intentFoldDone?: boolean
+  /** Intent view: fold directions deeper than this layer (0 = off). */
+  intentFoldDepth?: number
   /** 「只看这棵树」的节点集合；未设 = 全量（默认）。 */
   onlyIds?: ReadonlySet<string>
   /** Draw the derived 发起边 (executor-launched peer directions). Drawing-only:
@@ -34,6 +49,11 @@ export interface GraphFiltersState {
    *  aggregate is never hidden. */
   showHelpers: boolean
 }
+
+/** Which graph the canvas draws. The intent map is the readable default for a
+ *  large snapshot; the fact map stays the detail view (and the deep-link target
+ *  for a fact). */
+export type GraphViewMode = 'intent' | 'fact'
 
 export function defaultGraphFilters(): GraphFiltersState {
   return {
@@ -334,27 +354,65 @@ export function carryNodePositions(previous: GraphModel | null | undefined, next
   return next
 }
 
+/** The intent map's drawing options, derived from the same filter state. */
+export function intentGraphOptions(filters: GraphFiltersState): IntentGraphOptions {
+  return {
+    statuses: filters.intentStatuses ?? [],
+    onlyFindings: filters.intentOnlyFindings === true,
+    foldDone: filters.intentFoldDone === true,
+    foldDepth: filters.intentFoldDepth ?? 0,
+  }
+}
+
 /**
  * The pure core of the hook: one cache, keyed by the signature above.
  *
  * Exported so the cache rules (unchanged poll → same model object; corrected
  * title/summary/claim version → rebuilt model) are testable without React.
+ *
+ * `view` selects which graph the page draws. Both are pure functions of the same
+ * snapshot: the fact map from buildGraph, the intent map from
+ * graph/aggregate.ts. A view switch therefore never re-reads the ledger.
  */
 export function resolveGraphModelMemo(
   prev: GraphModelMemo | null,
   source: GraphModelSource,
   filters: GraphFiltersState,
   now: number,
+  view: GraphViewMode = 'fact',
 ): GraphModelMemo {
   const raw = {
     facts: source.data?.facts ?? [],
     intents: source.data?.intents ?? [],
     goals: source.data?.goals ?? [],
   }
+  if (view === 'intent') {
+    const options = intentGraphOptions(filters)
+    // The signature must cover the snapshot CONTENT, not just the view options:
+    // before the first page lands the model is empty, and a content-free key
+    // reused that empty model when the rows arrived (the map stayed blank).
+    const sig = `intent:${JSON.stringify([options, source.project?.id ?? '', source.project?.name ?? '', source.defaultModel])}:${graphModelSignature(source, raw)}`
+    if (prev?.sig === sig) return prev
+    const { model } = aggregateIntentGraph(
+      {
+        ...raw,
+        edges: source.data?.edges ?? [],
+        project: source.project,
+        runs: source.runs,
+        defaultModel: source.defaultModel,
+      },
+      options,
+    )
+    // Positions survive the view switch by node id: a direction keeps the seat
+    // it had as a step node in the fact graph (and vice versa), so toggling the
+    // view never re-lays the whole map from the origin.
+    return { sig, model: carryNodePositions(prev?.model ?? null, model) }
+  }
   const inputs = filterGraphInputs(raw, {
     hiddenKinds: filters.hiddenKinds,
     timeRange: filters.timeRange,
     hideDone: filters.hideDone,
+    hideNotes: filters.hideNotes,
     onlyIds: filters.onlyIds,
     now,
   })

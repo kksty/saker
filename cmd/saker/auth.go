@@ -901,7 +901,7 @@ func (a *consoleAuth) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		a.limiter.fail(ip, time.Now())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(renderLogin(next, `<div class="err">令牌不对</div>`)))
+		_, _ = w.Write([]byte(renderLogin(next, `<div class="err">令牌不正确，请检查后重试。</div>`)))
 		return
 	}
 	a.limiter.reset(ip)
@@ -1024,41 +1024,82 @@ func resolveConsoleToken(inline, file string) (string, error) {
 const loginHTML = `<!doctype html>
 <html lang="zh-CN" class="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0a0a0b">
+<meta name="theme-color" content="#0c0e13">
 <title>Saker · 登录</title>
 <link rel="icon" type="image/svg+xml" href="/static/saker-favicon.svg">
-<style>
-:root{--bg:#0a0a0b;--card:#121215;--border:#26262b;--fg:#e9e9ee;--muted:#8b8b93;--accent:#ff4d4d}
-*{box-sizing:border-box}
-body{margin:0;height:100vh;display:grid;place-items:center;background:
-radial-gradient(700px 400px at 30% -10%,rgba(255,77,77,.08),transparent),var(--bg);
-color:var(--fg);font:14px/1.65 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-.card{width:340px;border:1px solid var(--border);border-radius:10px;background:var(--card);padding:22px}
-.brand{display:flex;flex-direction:column;gap:8px;margin-bottom:20px}
-.wordmark{display:block}
-.sub{color:var(--muted);font-size:9px;font-weight:600;letter-spacing:.2em;text-transform:uppercase}
-label{display:block;color:var(--muted);font-size:11px;margin-bottom:6px}
-input{width:100%;height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--border);
-background:#0d0d10;color:var(--fg);font:inherit;font-family:ui-monospace,monospace}
-input:focus{outline:1px solid var(--accent);border-color:var(--accent)}
-button{margin-top:14px;width:100%;height:34px;border:0;border-radius:6px;background:var(--accent);
-color:#170303;font:inherit;font-weight:700;cursor:pointer}
-.err{color:var(--accent);font-size:11px;margin-top:10px}
-.hint{color:var(--muted);font-size:10px;margin-top:12px}
-</style></head><body>
-<form class="card" method="post" action="/login">
-  <div class="brand">
-    <img class="wordmark" src="/static/saker-wordmark.svg" width="132" height="29" alt="Saker">
-    <div class="sub">授权安全测试控制台</div>
-  </div>
+<link rel="stylesheet" href="/static/saker-login.css">
+</head><body>
+<header class="brand">
+  <img src="/static/saker-favicon.svg" width="42" height="42" alt="">
+  <img class="wordmark" src="/static/saker-wordmark.svg" width="132" height="29" alt="Saker">
+</header>
+<div class="art" aria-hidden="true">
+  <svg class="orbits" viewBox="-400 -400 800 800" fill="none">
+    <g stroke="#ff8368">
+      <circle r="205" opacity=".24"/><circle r="215" stroke-dasharray="1 8" stroke-width="5" opacity=".32"/>
+      <circle r="288" opacity=".12"/><circle r="365" opacity=".09"/>
+      <path d="M-205 0a205 205 0 0 1 120-187M205 0a205 205 0 0 1-120 187" opacity=".8" stroke-width="2"/>
+      <g transform="rotate(-31)">
+        <ellipse rx="460" ry="134" opacity=".36"/><ellipse rx="476" ry="139" opacity=".13"/>
+        <path d="M-500 0H500" opacity=".15" stroke-dasharray="3 7"/>
+        <g fill="#ff7056" stroke="none">
+          <circle cx="-288" r="4"/><circle cx="365" r="3"/>
+          <circle cx="230" cy="-116" r="5"/><circle cx="-325" cy="95" r="4"/>
+          <circle cx="230" cy="-116" r="13" opacity=".16"/><circle cx="-325" cy="95" r="11" opacity=".16"/>
+        </g>
+      </g>
+    </g>
+    <path d="M0-332v105M0 227v105M-332 0h105M227 0h105" stroke="#ffb398" opacity=".22"/>
+    <path d="M-6-288h12M-6 288H6M-288-6V6M288-6V6" stroke="#ffb398" opacity=".9"/>
+  </svg>
+  <img class="crest" alt="" src="/static/saker-favicon.svg">
+  <div class="caption">SAKER &nbsp; / &nbsp; SECURITY CONSOLE</div>
+</div>
+<main>
+<form method="post" action="/login">
+  <h1>登录控制台</h1>
+  <p>输入 Saker 控制台令牌，会话有效期为 12 小时。</p>
   <input type="hidden" name="next" value="{{next}}">
   <label for="token">控制台令牌</label>
-  <input id="token" name="token" type="password" autofocus autocomplete="current-password"
-         placeholder="启动时 --console-token 的值">
-  <button type="submit">进入</button>
-  {{err}}
-  <div class="hint">令牌由 <code>--console-token</code> / <code>--console-token-file</code> / <code>SAKER_CONSOLE_TOKEN</code> 指定；自动生成时写入 &lt;data&gt;/console.token（启动日志只打印路径，不打印令牌）。会话 12 小时，退出访问 /logout。</div>
-</form></body></html>`
+  <div class="field">
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+      <path d="M10 13a7 7 0 1 1 4 4l-2 2H9v3H2v-5l7-7"/><circle cx="17" cy="7" r="1.5"/>
+    </svg>
+    <input id="token" name="token" type="password" autofocus autocomplete="current-password"
+           required autocapitalize="none" spellcheck="false" placeholder="输入或粘贴令牌" aria-describedby="err">
+    <button type="button" id="reveal" aria-label="显示令牌" title="显示令牌" aria-pressed="false" hidden>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+        <path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3.5"/><line x1="3" y1="3" x2="21" y2="21"/>
+      </svg>
+    </button>
+  </div>
+  <div id="err" role="alert">{{err}}</div>
+  <button type="submit">进入控制台
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 12h16m-7-7 7 7-7 7"/>
+    </svg>
+  </button>
+  <details>
+    <summary>在哪里找到令牌？<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 6 5 5 5-5"/></svg></summary>
+    自动生成的令牌保存在数据目录的 <code>console.token</code> 文件里，启动日志会显示文件路径。<br>
+    如果启动时指定了令牌，请查看 <code>--console-token</code>、<code>--console-token-file</code> 或环境变量 <code>SAKER_CONSOLE_TOKEN</code>。
+  </details>
+</form>
+</main>
+<script>
+const field = document.getElementById('token')
+const reveal = document.getElementById('reveal')
+reveal.hidden = false
+function showToken(show) {
+  field.type = show ? 'text' : 'password'
+  reveal.setAttribute('aria-pressed', String(show))
+  reveal.title = show ? '隐藏令牌' : '显示令牌'
+}
+reveal.addEventListener('click', () => showToken(field.type === 'password'))
+field.form.addEventListener('submit', () => showToken(false))
+window.addEventListener('pagehide', () => showToken(false))
+</script>
+</body></html>`
 
 // renderLogin fills the two placeholders; formatting the page with Printf would
 // mean escaping every percent in the CSS, which is how the first version broke.

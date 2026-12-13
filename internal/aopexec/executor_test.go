@@ -82,6 +82,11 @@ type fakeHost struct {
 	// spawnOnCancel holds the subagent's events back until the run has asked
 	// for the stop (hold only), so they are read by the cancel drain.
 	spawnOnCancel bool
+	// closeStuck makes the host accept a CloseSessionRequest without ever
+	// ending the session: the shape a background subagent that keeps working
+	// past the parent's stop has on the wire. It publishes one more child event
+	// so a test can prove the report names the last activity it saw.
+	closeStuck bool
 	// noParentUsage omits the parent's usage event and terminal usage, so the
 	// parent coverage stays unknown while a child reports real tokens.
 	noParentUsage bool
@@ -505,10 +510,19 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 					}},
 				}})
 				if isChild {
-					// Closing a subagent session ends its turn and archives the
-					// terminals on the parent's timeline, as the harness does.
-					event(watchID, &pb.Event{SessionId: closedID, TurnId: h.child.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
-					event(watchID, &pb.Event{SessionId: closedID, Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "canceled"}}})
+					if h.closeStuck {
+						// The host accepted the close but the session stays open:
+						// a background subagent that keeps working. Only a later
+						// event arrives, never the turn/session terminal.
+						event(watchID, &pb.Event{SessionId: closedID, TurnId: h.child.turn(), Payload: &pb.Event_Message{Message: &pb.Message{
+							Role: "assistant", Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "still working"}}}},
+						}}})
+					} else {
+						// Closing a subagent session ends its turn and archives the
+						// terminals on the parent's timeline, as the harness does.
+						event(watchID, &pb.Event{SessionId: closedID, TurnId: h.child.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
+						event(watchID, &pb.Event{SessionId: closedID, Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "canceled"}}})
+					}
 				}
 			}
 		}
@@ -713,6 +727,40 @@ func TestRelativeSkillReferenceResolvesInsideTheCase(t *testing.T) {
 	}
 	if !strings.Contains(got, ".saker/skills/demo/SKILL.md") || strings.Contains(got, work) {
 		t.Fatalf("relative skill reference = %q", got)
+	}
+}
+
+// The read-before-acting requirement belongs to an explicit selection only.
+// An empty list must add nothing (the optional collaboration copy is pointed at
+// by the dispatch prompt, not forced here), and the same source listed twice is
+// one file with one requirement rather than two blocks.
+func TestSkillPromptRequiresReadingOnlyForExplicitSelection(t *testing.T) {
+	work := t.TempDir()
+	if got, err := skillPrompt(nil, work); err != nil || got != "" {
+		t.Fatalf("empty selection = %q, %v; want no prompt section", got, err)
+	}
+	dir := filepath.Join(work, ".saker", "skills", "demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("# demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref := ".saker/skills/demo/SKILL.md"
+	got, err := skillPrompt([]string{ref, ref}, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(got, "执行前读取完整契约"); n != 1 {
+		t.Fatalf("read requirement count = %d, want 1: %q", n, got)
+	}
+	if n := strings.Count(got, ref); n != 1 {
+		t.Fatalf("file referenced %d times, want 1: %q", n, got)
+	}
+	// The explicit file missing at the node is a visible failure, not a silently
+	// dropped contract.
+	if _, err := skillPrompt([]string{".saker/skills/absent/SKILL.md"}, work); err == nil || !strings.Contains(err.Error(), "absent") {
+		t.Fatalf("missing explicit skill = %v, want an error naming it", err)
 	}
 }
 

@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -43,14 +44,12 @@ const (
 // OpenChildren returns the subagent sessions of parentSession that still have a
 // turn in flight, read off the session's timeline on the host.
 func OpenChildren(ctx context.Context, client *aop.Client, parentSession string) ([]string, error) {
-	raw, complete, err := pageSessionTimeline(ctx, client, parentSession)
+	raw, err := pageSessionTimeline(ctx, client, parentSession)
 	if err != nil {
-		return nil, err
-	}
-	if !complete {
 		// A list cut at the page bound could hide the very session this is
-		// looking for, so it is not returned as if it were the whole timeline.
-		return nil, fmt.Errorf("会话 %s 的时间线超过 %d 个事件，没能读完", parentSession, sessionTimelinePageSize*sessionTimelineMaxPages)
+		// looking for, so a read the host did not confirm as complete is
+		// reported with its reason instead of returned as the whole timeline.
+		return nil, err
 	}
 	events := make([]*pb.Event, 0, len(raw))
 	for _, line := range raw {
@@ -63,12 +62,23 @@ func OpenChildren(ctx context.Context, client *aop.Client, parentSession string)
 	return openChildSessions(events, parentSession), nil
 }
 
+// childCloseWait bounds how long a stop waits for the subagent sessions it asked
+// the host to close. The close is a request: the harness ends a subagent session
+// only when its parent session closes, so a background subagent can accept the
+// request and keep working. The wait is deliberately short (the run is ending)
+// and its expiry is reported, never assumed to mean the subagent stopped.
+const childCloseWait = 2 * time.Second
+
 // endChildSessions closes the subagent sessions a stopped run leaves running on
 // the host: first the ones this turn spawned, from the run's own observation,
 // then, on a continued session, the ones an earlier turn spawned that the
 // timeline still shows running. Their terminals are journaled like any other
 // child event, so the run ends with its subagents observed as ended rather than
-// as still working. The returned error names what could not be done.
+// as still working. The returned error names what could not be done — including
+// a session the host accepted a close for but never ended: on 2026-12-12 run
+// r_ubdgfto was parked while a background analysis kept working for 541s after
+// settlement, and the journal said nothing because the close wait expired
+// silently.
 func endChildSessions(ctx context.Context, client *aop.Client, conn *aop.Conn, ours func(*pb.Event) bool, parent string, earlierTurns bool, children map[string]*childSession, reason string, emit func(*pb.Event)) error {
 	ids := runningChildren(children)
 	var errs []error
@@ -99,6 +109,16 @@ func endChildSessions(ctx context.Context, client *aop.Client, conn *aop.Conn, o
 		}
 	}
 	if len(waiting) > 0 {
+		// The wait's expiry is a finding, not a no-op: record the last child
+		// event the stream delivered while waiting, so the run can name how long
+		// it waited and what the subagent was still doing.
+		lastEvent := map[string]time.Time{}
+		tracked := func(ev *pb.Event) {
+			if id := ev.GetSessionId(); id != "" && waiting[id] {
+				lastEvent[id] = time.Now()
+			}
+			emit(ev)
+		}
 		drain(conn, ours, func(*pb.Event) bool {
 			for id := range waiting {
 				if !children[id].Closed {
@@ -106,7 +126,23 @@ func endChildSessions(ctx context.Context, client *aop.Client, conn *aop.Conn, o
 				}
 			}
 			return true
-		}, 2*time.Second, emit)
+		}, childCloseWait, tracked)
+		var unclosed []string
+		for id := range waiting {
+			if !children[id].Closed {
+				detail := id + "（等待期内没有子会话事件）"
+				if at, ok := lastEvent[id]; ok {
+					detail = fmt.Sprintf("%s（等待期内最后一条子会话事件 %s）", id, at.Format("15:04:05"))
+				}
+				unclosed = append(unclosed, detail)
+			}
+		}
+		if len(unclosed) > 0 {
+			sort.Strings(unclosed)
+			errs = append(errs, fmt.Errorf(
+				"停止请求已发给子会话但 %s 内没有收到会话结束：%s；这些子会话在 run 结算后仍在工作，其报告已没有读取方",
+				childCloseWait, strings.Join(unclosed, "、")))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -118,10 +154,16 @@ func endChildSessions(ctx context.Context, client *aop.Client, conn *aop.Conn, o
 func openChildSessions(events []*pb.Event, parent string) []string {
 	open := map[string]bool{}
 	running := map[string]bool{}
+	// The hub archives every descendant's events on the root timeline. A
+	// grandchild's SessionStarted names its native parent, not the root, so
+	// matching only ParentSessionId == parent would never see nested subagents
+	// and a park would leave them running. Walk the archived chain instead.
+	known := map[string]bool{parent: true}
 	for _, ev := range events {
 		id := ev.GetSessionId()
 		if started := ev.GetSessionStarted(); started != nil {
-			if started.GetParentSessionId() == parent && id != "" && id != parent && started.GetParentToolCallId() != "" {
+			if known[started.GetParentSessionId()] && id != "" && id != parent && started.GetParentToolCallId() != "" {
+				known[id] = true
 				open[id] = true
 			}
 			continue
@@ -147,26 +189,50 @@ func openChildSessions(events []*pb.Event, parent string) []string {
 	return ids
 }
 
-// pageSessionTimeline reads a session's whole timeline. complete is false when
-// the page bound was reached before the end of the timeline.
-func pageSessionTimeline(ctx context.Context, client *aop.Client, sessionID string) (events []json.RawMessage, complete bool, err error) {
+// timelineIncomplete is a timeline read the host did not confirm as the whole
+// timeline. It is an error rather than a short list: the callers rebuild a
+// session's transcript or list the subagents still working, and a run cut at
+// the page bound is not evidence that nothing follows. reason names what
+// stopped the read, so the run can report the gap instead of guessing.
+type timelineIncomplete struct {
+	sessionID string
+	reason    string
+}
+
+func (e *timelineIncomplete) Error() string {
+	return fmt.Sprintf("会话 %s 的时间线未能确认已读完：%s", e.sessionID, e.reason)
+}
+
+// pageSessionTimeline reads a session's whole timeline. A read that reaches the
+// page bound without the host saying this was the last page returns
+// timelineIncomplete with nil events: the page bound is not an event count, so
+// neither the pages nor their total may be presented as the timeline.
+func pageSessionTimeline(ctx context.Context, client *aop.Client, sessionID string) ([]json.RawMessage, error) {
+	var events []json.RawMessage
 	cursor := ""
 	for page := 0; page < sessionTimelineMaxPages; page++ {
 		readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		result, readErr := client.Events(readCtx, sessionID, cursor, sessionTimelinePageSize)
 		cancel()
 		if readErr != nil {
-			return nil, false, readErr
+			return nil, readErr
 		}
 		for _, event := range result.Events {
 			if len(event.Event) > 0 {
 				events = append(events, event.Event)
 			}
 		}
-		if result.NextCursor == "" || result.NextCursor == cursor || len(result.Events) == 0 {
-			return events, true, nil
+		if result.NextCursor == "" {
+			return events, nil
+		}
+		// The client already refuses a cursor that did not advance; this keeps
+		// the same distinction here for a caller that hands in its own client.
+		if result.NextCursor == cursor {
+			return nil, &timelineIncomplete{sessionID, fmt.Sprintf("第 %d 页后游标未推进（%q），无法确认已到末尾", page+1, cursor)}
 		}
 		cursor = result.NextCursor
 	}
-	return events, false, nil
+	return nil, &timelineIncomplete{sessionID, fmt.Sprintf(
+		"已读到 %d 页（每页最多 %d 条）仍未确认末页，不能把已读部分当作全部",
+		sessionTimelineMaxPages, sessionTimelinePageSize)}
 }

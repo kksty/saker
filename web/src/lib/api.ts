@@ -26,12 +26,14 @@ import type {
   Evidence,
   Event,
   Fact,
+  FactCompareResult,
   FleetResponse,
   Goal,
   GoalCoverage,
   CoverageManifest,
   GuardrailPending,
   GuardrailResolveResult,
+  HostDiagnostics,
   ImportResult,
   IOAObservations,
   Intent,
@@ -497,6 +499,9 @@ export const api = {
   // ---- project: execution locations and their binding (docs/14-nodes.md) ----
 
   nodes: () => get<NodesResponse>(`${pbase()}/api/nodes`),
+  // On-demand, read-only host diagnostics: opened by the operator, never
+  // polled; each layer carries its own failure reason.
+  hostDiagnostics: () => get<HostDiagnostics>(`${pbase()}/api/nodes/host/diagnostics`),
 	nodeJoin: () => get<{server_url:string;args:string[];workspace:string;note:string}>(`${pbase()}/api/nodes/join`),
   setNodes: (nodes: string[], def: string) =>
     put<NodesResponse>(`${pbase()}/api/nodes`, { nodes, default: def }),
@@ -711,7 +716,9 @@ export const api = {
   },
   // order/projection are explicit optimizations for the map's snapshot read
   // (structural ids + graph projection); omitting them keeps the legacy page.
-  graph: (params: {root?:string;cursor?:string;limit?:number;depth?:number;order?:'structural'|'recent';projection?:'full'|'graph'} = {}, options?: RequestOptions) =>
+  // max_bytes raises the server's per-page byte budget: with projection=graph
+  // the server accepts up to 4 MiB, so the whole snapshot arrives in one read.
+  graph: (params: {root?:string;cursor?:string;limit?:number;max_bytes?:number;depth?:number;order?:'structural'|'recent';projection?:'full'|'graph'} = {}, options?: RequestOptions) =>
     get<GraphRead>(`${pbase()}/api/graph${queryString(params)}`, options),
   // The remaining fact filter keeps the `status` query name but its only values
   // are `active|withdrawn` (internal/api/retrieval.go factQuery): withdrawn rows
@@ -731,6 +738,18 @@ export const api = {
   fact: (id: string) =>
     get<{ fact: Fact; version?: number; evidence: Evidence[]; reviews: FactReview[] }>(
       `${pbase()}/api/facts/${encodeURIComponent(id)}`,
+    ),
+  // Read-only side-by-side read of two recorded assertions (docs/03 §7 batch 6).
+  // claim/with_claim select one assertion version per side; omitted = current.
+  // The answer separates direct shared citations, indirect graph reach, and the
+  // gap; it never turns a body mention or a similar title into a relation.
+  factCompare: (id: string, params: { with: string; claim?: number; with_claim?: number }) =>
+    get<FactCompareResult>(
+      `${pbase()}/api/facts/${encodeURIComponent(id)}/compare${queryString({
+        with: params.with,
+        claim: params.claim || undefined,
+        with_claim: params.with_claim || undefined,
+      })}`,
     ),
   // Verification is an append-only record: the 202 queues a real verifier run
   // and the verdict lands in reviews[]; no fact field changes.
@@ -848,6 +867,11 @@ export const api = {
     post<AppendGoalResult>(`${pbase()}/api/project/append-goal`, body),
 
   runs: () => get<{ runs: Run[] }>(`${pbase()}/api/runs`).then((r) => r.runs ?? []),
+  // The map's runs poll: the same rows without the journal/usage payload the
+  // graph never draws (`projection=graph`, see internal/api listRuns). Every
+  // other page keeps the full read above: a run's evidence and token detail is
+  // still served by /api/runs and /api/runs/{id}.
+  graphRuns: () => get<{ runs: Run[] }>(`${pbase()}/api/runs?projection=graph`).then((r) => r.runs ?? []),
   // Project-level token accounting: commander / executor(+support) / judge,
   // plus the combined and all-in totals. Absent fields are unknown, not zero.
   usageBreakdown: (options?: RequestOptions) =>

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -254,5 +255,161 @@ func TestBeginHandoffOfANeverRunDirectionNeedsNoArchive(t *testing.T) {
 	}
 	if held.HandoffOperation == "" {
 		t.Fatalf("begin = %+v, want the handoff operation taken", held)
+	}
+}
+
+// Reopening a parked direction is the explicit undo of the park. It returns the
+// direction to the queue as a plain pending unit, so a stale handoff token left
+// by an older write (or another stop writer) must not survive to block the next
+// claim.
+func TestReopenClearsAStaleHandoffToken(t *testing.T) {
+	s := open(t)
+	in, err := s.CreateIntent(model.Intent{Title: "重开清理旧令牌"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parkedAt := time.Now()
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
+		i.Status = model.StatusParked
+		i.ParkReason = "操作员叫停"
+		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "操作员叫停"
+		i.ParkedAt = &parkedAt
+		i.HandoffOperation = "handoff_stale"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := s.ReopenIntent(in.ID)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if reopened.Status != model.StatusPending || reopened.HandoffOperation != "" ||
+		reopened.ParkReason != "" || reopened.ParkedAt != nil {
+		t.Fatalf("reopen = %+v", reopened)
+	}
+	if _, _, err := s.StartIntentRun(in.ID, "local", "", model.Run{}); err != nil {
+		t.Fatalf("claim after reopen = %v", err)
+	}
+}
+
+// A parked direction must not keep a handoff token. This is the claim-side half
+// of the operator-park fix: even if a ledger written by the old code still has
+// parked+token (the persisted shape of the §5.4 repro), the token cannot start a
+// run. The explicit path with no token still can (the operator's retry/reopen).
+func TestParkedIntentRejectsAHandoffTokenClaim(t *testing.T) {
+	s := open(t)
+	in, err := s.CreateIntent(model.Intent{Title: "停放的意图"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parkedAt := time.Now()
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
+		i.Status = model.StatusParked
+		i.ParkReason = "操作员叫停"
+		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "操作员叫停"
+		i.ParkedAt = &parkedAt
+		// The old write kept the token; a later stop writer that does not own
+		// the handoff may still leave it behind.
+		i.HandoffOperation = "handoff_stale"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.StartIntentRun(in.ID, "local", "handoff_stale", model.Run{}); !errors.Is(err, ErrHandoffConflict) {
+		t.Fatalf("stale token claim of a parked intent = %v, want ErrHandoffConflict", err)
+	}
+	cur, _ := s.GetIntent(in.ID)
+	if cur.Status != model.StatusParked || cur.ParkReason != "操作员叫停" || cur.ParkedAt == nil {
+		t.Fatalf("the rejected claim changed the park: %+v", cur)
+	}
+	// The explicit run/retry carries no token and is a later decision than the
+	// park and than any token left behind: it claims directly and the claim
+	// clears the leftover token with the park fields.
+	claimed, _, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatalf("explicit claim of a parked intent = %v", err)
+	}
+	if claimed.Status != model.StatusRunning || claimed.ParkReason != "" || claimed.ParkedAt != nil ||
+		claimed.StoppedBy != "" || claimed.HandoffOperation != "" {
+		t.Fatalf("explicit claim = %+v", claimed)
+	}
+}
+
+// Restart reconciliation must preserve a park decision that landed while a
+// handoff was in flight. The stale token is dropped so reopen/retry can
+// dispatch again, but the operator's actor, reason and saved snapshot stay.
+func TestRecoverHandoffsKeepsOperatorParkAndDropsStaleToken(t *testing.T) {
+	s := open(t)
+	in, err := s.CreateIntent(model.Intent{Title: "重启前已停放"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parkedAt := time.Now().Add(-time.Minute).Truncate(time.Second)
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
+		i.Status = model.StatusParked
+		i.ParkReason = "操作员叫停：先不接班"
+		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "操作员叫停：先不接班"
+		i.ParkedAt = &parkedAt
+		i.HandoffOperation = "handoff_legacy"
+		i.HandoffVersion = 1
+		i.Handoff = &model.Handoff{ID: "h_saved", Version: 1, FromRun: "r_old", Note: "接班"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecoverHandoffs(); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := s.GetIntent(in.ID)
+	if cur.Status != model.StatusParked || cur.ParkReason != "操作员叫停：先不接班" ||
+		cur.StoppedBy != model.StopActorOperator || cur.StoppedReason != "操作员叫停：先不接班" ||
+		cur.ParkedAt == nil || !cur.ParkedAt.Equal(parkedAt) {
+		t.Fatalf("recovery rewrote the operator's park: %+v", cur)
+	}
+	if cur.HandoffOperation != "" {
+		t.Fatalf("recovery left the stale handoff token %q", cur.HandoffOperation)
+	}
+	if cur.Handoff == nil || cur.Handoff.ID != "h_saved" || cur.HandoffVersion != 1 {
+		t.Fatalf("recovery lost the saved snapshot: %+v", cur)
+	}
+	// The token that was on the row cannot start a run; the operator's explicit
+	// retry still can.
+	if _, _, err := s.StartIntentRun(in.ID, "local", "handoff_legacy", model.Run{}); !errors.Is(err, ErrHandoffConflict) {
+		t.Fatalf("stale token claim after recovery = %v, want ErrHandoffConflict", err)
+	}
+	if _, _, err := s.StartIntentRun(in.ID, "local", "", model.Run{}); err != nil {
+		t.Fatalf("explicit claim after recovery = %v", err)
+	}
+}
+
+// A handoff that really died before claiming (no park decision) is still
+// converged to a watchdog park by restart reconciliation: the snapshot is kept
+// and an explicit reopen/retry is the way back. This is the "still converges on
+// genuinely stuck handoffs" half of the same recovery pass.
+func TestRecoverHandoffsParksASavedHandoffAfterRestart(t *testing.T) {
+	s := open(t)
+	in, err := s.CreateIntent(model.Intent{Title: "重启时卡在交接"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.BeginHandoff(in.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveHandoff(in.ID, 0, model.Handoff{Note: "接班"}, held.HandoffOperation); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if err := reopened.RecoverHandoffs(); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := reopened.GetIntent(in.ID)
+	if cur.Status != model.StatusParked || cur.StoppedBy != model.StopActorWatchdog ||
+		cur.StoppedReason == "" || cur.HandoffOperation != "" {
+		t.Fatalf("stuck handoff was not converged: %+v", cur)
+	}
+	if cur.Handoff == nil || cur.HandoffVersion != 1 {
+		t.Fatalf("convergence lost the saved snapshot: %+v", cur)
 	}
 }

@@ -488,6 +488,8 @@ func Impacts(db store.DB, ids []string) []Impact {
 				}
 			}
 		}
+		v.IntentsTotal = len(v.Intents)
+		v.GoalsTotal = len(v.Goals)
 		out = append(out, v)
 	}
 	return out

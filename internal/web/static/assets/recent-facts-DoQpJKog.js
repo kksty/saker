@@ -1,0 +1,1 @@
+function e(e){if(!e)return[];return[...e.recent_findings??[],...e.recent_notes??[]].map((e,t)=>({item:e,index:t,at:Date.parse(e.created_at)})).sort((e,t)=>{const r=Number.isNaN(e.at)?0:e.at,a=Number.isNaN(t.at)?0:t.at;return r!==a?a-r:e.index-t.index}).map(({item:e})=>e)}export{e as r};

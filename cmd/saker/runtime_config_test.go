@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kksty/saker/internal/settings"
 )
 
 // The Hub and the scan read two different runtime documents: the scan declares
@@ -27,13 +29,21 @@ func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	}
 	m := h.settings.Effective()
 	m.ContextWindow, m.MaxTokens = 32000, 8192
-	hubArgs, scanArgs, err := runtimeHarnessArgs(h.settings, t.TempDir(), m)
+	// Persist the limits: the generated documents read the saved model, which is
+	// the single source now that launch flags no longer carry them.
+	if err := h.settings.Save(settings.File{Model: m}); err != nil {
+		t.Fatal(err)
+	}
+	hubArgs, scanArgs, err := runtimeHarnessArgs(h.settings, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	configPath := func(name string, args []string) string {
 		t.Helper()
-		if len(args) != 6 || args[0] != "--config" || !filepath.IsAbs(args[1]) || args[1] == source || strings.Join(args[2:], " ") != "--context-window 32000 --max-tokens 8192" {
+		// Limits must not ride the launch flags: the generated document carries
+		// them, and a CLI flag would be an explicit override that survives later
+		// settings saves (the saved-but-ignored bug). Exactly --config <path>.
+		if len(args) != 2 || args[0] != "--config" || !filepath.IsAbs(args[1]) || args[1] == source {
 			t.Fatalf("%s arguments=%v", name, args)
 		}
 		return args[1]
@@ -53,6 +63,12 @@ func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	}
 	if !strings.Contains(string(scanData), "mcpServers") || !strings.Contains(string(scanData), "fast-model") {
 		t.Fatalf("scan document lost the product or shared sections:\n%s", scanData)
+	}
+	for _, limit := range []string{"max_tokens: 8192", "context_window: 32000"} {
+		if !strings.Contains(string(scanData), limit) || !strings.Contains(string(hubData), limit) {
+			t.Fatalf("generated documents lost %q; the launch flags no longer carry the limits:\nscan:\n%s\nhub:\n%s",
+				limit, scanData, hubData)
+		}
 	}
 	if strings.Contains(string(hubData), "mcpServers") || strings.Contains(string(hubData), "extensions:") {
 		t.Fatalf("hub document still carries scan-only sections:\n%s", hubData)
@@ -88,7 +104,7 @@ func TestRuntimeHarnessArgsFlattenLegacyExtensions(t *testing.T) {
 	if err := os.WriteFile(source, append(raw, []byte(legacy)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, scanArgs, err := runtimeHarnessArgs(h.settings, t.TempDir(), h.settings.Effective())
+	_, scanArgs, err := runtimeHarnessArgs(h.settings, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +149,7 @@ func TestRuntimeHarnessConfigStrictParser(t *testing.T) {
 	if st, err := os.Stat(scan); err != nil || st.IsDir() {
 		t.Skip("set SAKER_SCAN_BIN (or put cyber-scan next to SAKER_HARNESS_BIN) for the strict parser check")
 	}
-	hubArgs, scanArgs, err := runtimeHarnessArgs(h.settings, dir, h.settings.Effective())
+	hubArgs, scanArgs, err := runtimeHarnessArgs(h.settings, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

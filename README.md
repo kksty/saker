@@ -250,6 +250,11 @@ pwsh -File scripts/gate.ps1 # Windows PowerShell
 - [设计取向与协作底线](AGENTS.md) — 为什么平台不替模型做准入、不设静态剧本
 - [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md)
 
+### harness 调研
+
+- [cyber-harness 上游能力全景与 Saker 接入核对](docs/04-harness-design.md) — 版本差异、全部扩展、子会话、Router、上下文与协议
+- [上游逐目录清单（CSV）](docs/data/harness-upstream-9b0d42a6.csv) — 对照本地分叉及安装文件对应的源码
+
 ---
 
 ## 授权边界与许可

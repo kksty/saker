@@ -68,7 +68,8 @@ func TestResumeAfterOperatorMessageOnAClosedProject(t *testing.T) {
 		return []NativeMessage{{IOAMessageID: "m1", EventID: "e1", From: collab.OperatorID,
 			To: participant, Text: "再用只读方式看一下 /admin 的响应头", Status: "saved"}}, nil
 	}
-	if !s.hasOperatorInput() || !s.goalsClosed() {
+	input := s.operatorInputState()
+	if input.Err != nil || !input.Queued() || !s.goalsClosed() {
 		t.Fatal("fixture should be a closed project with operator input")
 	}
 	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {

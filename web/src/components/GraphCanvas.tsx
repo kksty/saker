@@ -60,6 +60,8 @@ export interface GraphControls {
 
 /** Screen-space pointer slop when picking a node (graph units at zoom 1). */
 const HIT_PAD_PX = 6
+const MIN_ZOOM = 0.001
+const DRAG_THRESHOLD_PX = 3
 /** Screen-space tolerance when picking an edge curve. */
 const HIT_EDGE_TOL_PX = 12
 /** Fingers are fatter and less precise than a cursor (also used for coarse pointers). */
@@ -90,7 +92,7 @@ interface Props {
   relationLabels?: ReadonlySet<string>
   /** Show every intent label, not just the focused/running ones. */
   showLabels: boolean
-  /** Force map or left-to-right penetration layers. */
+  /** Force, chain tree or concentric dependency layers. */
   layout: LayoutMode
   pathMode?: boolean
   /** Drawing-only: draw the derived 发起边 provenance lines. */
@@ -156,8 +158,7 @@ interface DragState {
   /** The press landed on a ghost ring: a click there must do nothing at all,
    *  not even clear the current selection. */
   inert?: boolean
-  /** The relation this press selected. A release that drifts off a 1.5px curve
-   *  must not undo the click: the press already made the choice. */
+  /** Capture the thin curve on press, confirm it only on a click. */
   edge?: string
 }
 
@@ -191,6 +192,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   // per frame, latest camera wins.
   const publishRef = useRef<FramePublisher<GraphView> | null>(null)
   const layoutRevision = useRef(0)
+  const geometryOwner = useRef(Symbol())
   // When the loop last painted idle breathing, for the 30fps cap.
   const lastPaintRef = useRef(0)
   // 绘制耗时（验收钩子）：最近 180 帧、首帧、上次写 DOM 的时刻。
@@ -352,7 +354,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const sim = new ForceSim(model, {
       mode: layout,
       pathMode,
-      previousLayered: layout === 'layered' && prevNodes ? prev ?? undefined : undefined,
+      previousLayered: layout !== 'force' && prevNodes ? prev ?? undefined : undefined,
       animate: motionRef.current,
     })
     if (kept.size > 0) {
@@ -368,7 +370,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     }
     // A poll rebuilds the chain tree from scratch; put the operator's drops back
     // on top of it so a refresh does not silently undo their arrangement.
-    if (layout === 'layered') {
+    if (layout !== 'force') {
       for (const [id, at] of manualPositions.current) {
         if (model.byId.has(id)) sim.holdAt(id, at.x, at.y)
       }
@@ -775,21 +777,17 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     }
   }
 
-  /**
-   * True while the layout and the pointer are at rest: geometry can be cached,
-   * the spatial index is valid, and the renderer may reuse its labels. A pan is
-   * "settled" (nodes do not move); a node drag is not.
-   */
+  // The camera, colour pulses and ripples never change world geometry.
   function isSettled(): boolean {
     const sim = simRef.current
-    if (!sim) return false
-    const { breathing, rippling } = animations(performance.now())
-    return !sim.running && dragRef.current.mode === null && !breathing && !rippling
+    const drag = dragRef.current
+    return !!sim && !sim.running && !(drag.mode === 'node' && drag.moved)
   }
 
   function invalidateIndex() {
     indexRef.current = null
     layoutRevision.current++
+    geometryOwner.current = Symbol()
     requestPublish()
   }
 
@@ -810,12 +808,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const { w, h, dpr } = sizeRef.current
     if (w === 0 || h === 0) return
     const now = performance.now()
-    const { breathing, rippling } = animations(now)
     const state = stateRef.current
-    // A settled frame lets the renderer reuse edge geometry and label buckets;
-    // while the sim runs, a node is dragged or an animation is playing, it
-    // rebuilds them (the canvas only reports the state, render decides).
-    const settled = !sim.running && dragRef.current.mode === null && !breathing && !rippling
+    const settled = isSettled()
     // A style write invalidates style/layout for the element; the cursor only
     // changes on a hover/drag transition, so compare before writing.
     const cursor =
@@ -856,6 +850,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       motion: motionRef.current,
       appear: appearRef.current,
       bands: sim.depthBands,
+      orbits: sim.orbits,
+      geometryOwner: geometryOwner.current,
       settled,
       pathMode: appliedPath.current,
       keyboardFocus: keyboardFocusRef.current,
@@ -948,7 +944,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const now = performance.now()
     simMsRef.current = 0
     const { breathing, helpers, rippling } = animations(now)
-    const dragging = dragRef.current.mode === 'node'
+    const dragging = dragRef.current.mode === 'node' && sim.mode === 'force'
     const focusFading = now < focusFadeUntilRef.current
     const messageMoving = motionRef.current && !stateRef.current.timeGate && messagePulses.current.length > 0
     if (!sim.running && !dragging && !breathing && !helpers && !rippling && !focusFading && !messageMoving) {
@@ -1009,6 +1005,12 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const V_PAD = 16
     for (const n of model.nodes) {
       if (n.type === 'fact' || n.type === 'ghost') continue
+      // Both non-tree layouts paint an 8-unit diamond. A measured title
+      // would waste text shaping and leave invisible hit targets above it.
+      if (layout !== 'layered' && n.type === 'step') {
+        n.w = n.h = radiusOf(n)
+        continue
+      }
       // A pill's box depends on its text and, on a step, on the model line.
       if (n.type === 'subagent') continue
       const key = `${n.type}\u0000${n.label}\u0000${n.type === 'step' ? (n.model ?? '') : ''}`
@@ -1067,6 +1069,10 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const sim = simRef.current
     const { w, h } = sizeRef.current
     if (!sim) return false
+    if (sim.mode === 'orbit' && w && h && sim.nodes.length) {
+      fit({ capAtOne: true, margin: 0.09 })
+      return true
+    }
     const cam = openCamera(nodeExtents(sim.nodes, sim.mode === 'layered'), w, h)
     if (!cam) return false
     camRef.current = cam
@@ -1145,6 +1151,14 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     if (!sim || w === 0) return
     const b = layoutBounds(nodeExtents(sim.nodes, sim.mode === 'layered'))
     if (!b) return
+    const outer = sim.orbits.at(-1)
+    if (outer) {
+      // A partial outer ring extends beyond the last branch. Frame its guide too.
+      b.minX = Math.min(b.minX, -outer)
+      b.maxX = Math.max(b.maxX, outer)
+      b.minY = Math.min(b.minY, -outer)
+      b.maxY = Math.max(b.maxY, outer)
+    }
     const margin = Math.min(Math.max(options.margin ?? 0, 0), 0.3)
     // Both floating cards cover the canvas edges — the left filter card and the
     // right dock (node panel / 下发). Frame into the strip that stays visible
@@ -1155,14 +1169,15 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const left = Math.min(Math.max(options.leftInset ?? stateRef.current.leftInset, 0), w * 0.6)
     const bottom = Math.min(Math.max(options.bottomInset ?? stateRef.current.bottomInset, 0), h * 0.6)
     const band = Math.max(1, w - left - right)
-    const bandH = Math.max(1, h - bottom)
+    const top = w < 704 ? Math.min(124, h * 0.25) : 0
+    const bandH = Math.max(1, h - bottom - top)
     // Reserve the same fraction of each axis on both sides; the default keeps the
     // toolbar's long-standing 60px total padding. The cards already ate their
     // share of the width, so the fraction applies to what is left.
     const availW = Math.max(1, margin > 0 ? band * (1 - margin * 2) : band - 60)
     const availH = Math.max(1, margin > 0 ? bandH * (1 - margin * 2) : bandH - 60)
     const k = Math.min(availW / Math.max(b.maxX - b.minX, 1), availH / Math.max(b.maxY - b.minY, 1), 2)
-    let kk = Math.max(0.12, k)
+    let kk = Math.max(MIN_ZOOM, k)
     // A switched-to layout that would be enlarged is shown one notch out instead:
     // filling the canvas edge to edge loses the sense of where the map continues.
     if (options.capAtOne && kk > 1) kk = 0.9
@@ -1171,7 +1186,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       // Centre of the visible band, not of the canvas: half of [left, w - right]
       // across, half of [0, h - bottom] down.
       x: (left + w - right) / 2 - ((b.minX + b.maxX) / 2) * kk,
-      y: bandH / 2 - ((b.minY + b.maxY) / 2) * kk,
+      y: top + bandH / 2 - ((b.minY + b.maxY) / 2) * kk,
     }
     paintOnce()
     saveCamera()
@@ -1187,7 +1202,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
 
   /** Zoom by `factor` keeping screen point (mx,my) fixed. */
   function applyZoom(cam: Camera, mx: number, my: number, factor: number) {
-    const k = Math.min(4, Math.max(0.08, cam.k * factor))
+    const k = Math.min(4, Math.max(MIN_ZOOM, cam.k * factor))
     cam.x = mx - ((mx - cam.x) / cam.k) * k
     cam.y = my - ((my - cam.y) / cam.k) * k
     cam.k = k
@@ -1256,7 +1271,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       const { w, h } = sizeRef.current
       if (w === 0 || h === 0) return
       const cam = camRef.current
-      const target = Math.min(4, Math.max(0.08, k))
+      const target = Math.min(4, Math.max(MIN_ZOOM, k))
       cam.x = w / 2 - ((w / 2 - cam.x) / cam.k) * target
       cam.y = h / 2 - ((h / 2 - cam.y) / cam.k) * target
       cam.k = target
@@ -1359,12 +1374,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       }
       if (touchesRef.current.size > 2) return
     }
+    hoverMoveRef.current?.cancel()
     const pick = pickAt(e.clientX, e.clientY)
-    // The edge is the intent. Select it on press, not on release: a click on a
-    // thin curve is otherwise easy to lose to a one-pixel pointer drift. A ghost
-    // ring is never an edge target: its press is inert (see `pickAt`). An edge
-    // without a direction (goal support) is readable on hover, not selectable.
-    if (pick.edge?.intent) onSelect(pick.edge.id === stateRef.current.selected ? null : pick.edge.id)
     if (pick.node) {
       const node = pick.node
       dragRef.current = {
@@ -1376,11 +1387,12 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
         cy: node.y,
         moved: false,
       }
-      // The node moves off its settled position: the grid is stale from now on.
-      invalidateIndex()
-      simRef.current?.reheat(0.35)
-      // Reduced motion: the reheat must not animate; the loop freezes it once.
-      if (!motionRef.current) settlePendingRef.current = true
+      // A click on a fixed layout never starts a graph-wide spring pass.
+      if (simRef.current?.mode === 'force') {
+        invalidateIndex()
+        simRef.current.reheat(0.35)
+        if (!motionRef.current) settlePendingRef.current = true
+      }
     } else {
       dragRef.current = {
         mode: 'pan',
@@ -1392,8 +1404,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
         // A ghost ring still pans like empty canvas, but releasing without a
         // move must leave the map exactly as it was.
         inert: Boolean(pick.ghost),
-        // Selecting the relation happened on press (line above): remember it so
-        // the release does not read as a click on empty canvas.
         edge: pick.edge?.intent ? pick.edge.id : undefined,
       }
     }
@@ -1431,7 +1441,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const my = (a.y + b.y) / 2 - rect.top
     const dist = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1)
     const cam = camRef.current
-    cam.k = Math.min(4, Math.max(0.08, (pinch.baseK * dist) / pinch.dist))
+    cam.k = Math.min(4, Math.max(MIN_ZOOM, (pinch.baseK * dist) / pinch.dist))
     cam.x = mx - pinch.worldX * cam.k
     cam.y = my - pinch.worldY * cam.k
     schedulePaint()
@@ -1452,7 +1462,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     if (d.mode === 'node' && d.id) {
       const sim = simRef.current
       const node = sim ? indexOf(sim).get(d.id) : undefined
-      if (node) {
+      if (node && sim) {
+        if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < DRAG_THRESHOLD_PX) return
         const cam = camRef.current
         // Only the target position changes here; the main loop paints the frame.
         node.x = d.cx + (e.clientX - d.sx) / cam.k
@@ -1463,14 +1474,15 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
         invalidateIndex()
         // The frame loop is frozen under reduced motion, so the drag has to
         // schedule its own coalesced paint.
-        if (!motionRef.current) schedulePaint()
+        if (!motionRef.current || sim.mode !== 'force') schedulePaint()
       }
       return
     }
     if (d.mode === 'pan') {
+      if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < DRAG_THRESHOLD_PX) return
+      d.moved = true
       camRef.current.x = d.cx + (e.clientX - d.sx)
       camRef.current.y = d.cy + (e.clientY - d.sy)
-      if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 2) d.moved = true
       // One coalesced paint + publish per frame; the camera is saved on pointerup.
       schedulePaint()
       requestPublish()
@@ -1549,11 +1561,11 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       requestPublish()
     }
     if (d.mode === 'pan' && !d.moved) {
-      // Edge selection already happened on press; a click on empty canvas only
-      // clears the current selection. A press that started on a ghost ring is
-      // inert, and one that started on a curve keeps what the press selected —
-      // the release point can drift a couple of pixels off a thin line.
-      if (!d.inert && !d.edge && !edgeAt(e.clientX, e.clientY)) onSelect(null)
+      // A drag often begins on a line in a dense graph. Keep the target
+      // from pointerdown for small click drift but never open it on a pan.
+      if (d.edge) {
+        if (modelRef.current.edgesById.has(d.edge)) onSelect(d.edge === stateRef.current.selected ? null : d.edge)
+      } else if (!d.inert && !edgeAt(e.clientX, e.clientY)) onSelect(null)
     }
     if (d.mode === 'node' && d.id && !d.moved) {
       onSelect(d.id === stateRef.current.selected ? null : d.id)
@@ -1563,7 +1575,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       // the layered spring (or the next poll) reset it.
       const sim = simRef.current
       const node = sim ? indexOf(sim).get(d.id) : undefined
-      if (sim && node && sim.mode === 'layered') {
+      if (sim && node && sim.mode !== 'force') {
         sim.holdAt(d.id, node.x, node.y)
         manualPositions.current.set(d.id, { x: node.x, y: node.y })
       }
@@ -1580,6 +1592,12 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
         saveCamera()
         requestPublish()
       }
+    }
+    const drag = dragRef.current
+    const sim = simRef.current
+    if (drag.mode === 'node' && drag.id && drag.moved && sim && sim.mode !== 'force') {
+      sim.holdAt(drag.id, drag.cx, drag.cy)
+      invalidateIndex()
     }
     dragRef.current = NO_DRAG
     paintOnce()
@@ -1635,6 +1653,21 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     if (!node) {
       region.textContent = ''
       return
+    }
+    // A deep tree can extend far beyond the viewport. Only follow the ring
+    // when it would disappear behind the edge or a dock.
+    if (order) {
+      const { w, h } = sizeRef.current
+      const { leftInset, rightInset, bottomInset } = stateRef.current
+      const current = camRef.current
+      const x = current.x + node.x * current.k
+      const y = current.y + node.y * current.k
+      if (x < leftInset + 24 || x > w - rightInset - 24 || y < 64 || y > h - bottomInset - 24) {
+        current.x = (w + leftInset - rightInset) / 2 - node.x * current.k
+        current.y = (h - bottomInset + 48) / 2 - node.y * current.k
+        saveCameraSoon()
+        requestPublish()
+      }
     }
     const at = order ? order.findIndex((n) => n.id === id) + 1 : 0
     const where = order && at > 0 ? `第 ${at}/${order.length} 个` : ''

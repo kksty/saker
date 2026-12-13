@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronDown,
@@ -48,17 +49,13 @@ import type {
   WorkersResponse,
 } from '@/lib/types'
 
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
-
 /** Structured codes the server may attach; shown as a mono badge next to the prose. */
 function ErrorLine({ error }: { error: unknown }) {
   if (!error) return null
   const code = error instanceof ApiError ? error.code : undefined
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-[12px] text-destructive">
-      <span>{errText(error)}</span>
+      <span>{errorText(error)}</span>
       {code && (
         <Badge size="sm" variant="danger" className="font-mono">
           {code}
@@ -142,7 +139,7 @@ export function Workers({
           <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-3 transition-transform group-open:rotate-180" />
             <span className="font-medium text-ink">协作策略</span>
-            <span className="text-[11px] text-ink-3">消息授权（peer 策略）</span>
+            <span className="text-xs text-ink-3">消息授权（peer 策略）</span>
           </summary>
           <div className="border-t border-hairline p-3">
             <PeerPolicyPanel />
@@ -429,7 +426,7 @@ function WorkerRow({
             <span className="min-w-0 truncate text-[13px] font-medium text-ink">{w.title}</span>
           </span>
           {stopped && w.stopped_reason && (
-            <span className="flex min-w-0 items-center gap-2 text-[11px] leading-relaxed text-ink-3">
+            <span className="flex min-w-0 items-center gap-2 text-xs leading-relaxed text-ink-3">
               <span className="shrink-0">{w.stopped_by ? `${stopActorLabel(w.stopped_by)}停止` : '上一轮运行失败'}</span>
               <span className="min-w-0 truncate" title={w.stopped_reason}>
                 {oneLine(w.stopped_reason, 140)}
@@ -437,7 +434,7 @@ function WorkerRow({
             </span>
           )}
           {w.status === 'parked' && w.park_reason && (
-            <span className="flex min-w-0 items-center gap-2 text-[11px] leading-relaxed text-ink-3">
+            <span className="flex min-w-0 items-center gap-2 text-xs leading-relaxed text-ink-3">
               <span className="shrink-0">停放理由{w.stopped_by ? `（${stopActorLabel(w.stopped_by)}）` : ''}</span>
               <span className="min-w-0 truncate" title={w.park_reason}>
                 {oneLine(w.park_reason, 140)}
@@ -524,18 +521,18 @@ function WorkerRow({
             {w.last_event_kind && <span className="uppercase tracking-wide">{w.last_event_kind}</span>}
             {w.last_event_at && <span className="ml-auto">{fmtTime(w.last_event_at)}</span>}
           </div>
-          <div className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-2">
+          <div className="flex items-start gap-2 text-xs leading-relaxed text-ink-2">
             <span className="shrink-0 text-ink-3">最近事件</span>
             <span className="saker-break min-w-0 flex-1">{oneLine(w.last_event_text ?? '', 220) || '—'}</span>
           </div>
           {stopped && (
-            <div className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-2">
+            <div className="flex items-start gap-2 text-xs leading-relaxed text-ink-2">
               <span className="shrink-0 text-ink-3">{w.stopped_by ? '停止原因' : '上轮失败'}</span>
               <span className="saker-break min-w-0 flex-1">{stopDetail}</span>
             </div>
           )}
           {w.status === 'parked' && w.park_reason && (
-            <div className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-2">
+            <div className="flex items-start gap-2 text-xs leading-relaxed text-ink-2">
               <span className="shrink-0 text-ink-3">停放理由</span>
               <span className="saker-break min-w-0 flex-1">
                 {w.stopped_by ? `${stopActorLabel(w.stopped_by)}：` : ''}
@@ -666,12 +663,12 @@ function PeerPolicyPanel() {
                     {options.map((p) => (
                       <SelectItem key={p.id} value={p.id} className="text-[12px]">
                         <span className="font-mono">{p.id}</span>
-                        <span className="ml-2 text-[11px] text-ink-3">{p.title}</span>
+                        <span className="ml-2 text-xs text-ink-3">{p.title}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <span className="shrink-0 text-[11px] text-ink-3">→</span>
+                <span className="shrink-0 text-xs text-ink-3">→</span>
                 <Select value={r.to || undefined} onValueChange={(v) => setRow(i, { to: v })}>
                   <SelectTrigger className="h-8 min-w-0 flex-1 text-[12px]">
                     <SelectValue placeholder="to" />
@@ -680,7 +677,7 @@ function PeerPolicyPanel() {
                     {options.map((p) => (
                       <SelectItem key={p.id} value={p.id} className="text-[12px]">
                         <span className="font-mono">{p.id}</span>
-                        <span className="ml-2 text-[11px] text-ink-3">{p.title}</span>
+                        <span className="ml-2 text-xs text-ink-3">{p.title}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -702,7 +699,7 @@ function PeerPolicyPanel() {
                 加一条
               </Button>
               {options.length === 0 && (
-                <span className="text-[11px] text-ink-3">
+                <span className="text-xs text-ink-3">
                   意图开始执行后可在这里选择参与者并设置消息授权。
                 </span>
               )}
@@ -715,7 +712,7 @@ function PeerPolicyPanel() {
             {busy && <Spinner size="sm" className="text-ink-2" />}
             {busy ? '保存中…' : '保存策略'}
           </Button>
-          {notice && <span className="text-[11px] text-success">{notice}</span>}
+          {notice && <span className="text-xs text-success">{notice}</span>}
         </div>
         <ErrorLine error={fail} />
     </div>

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -25,28 +26,30 @@ func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	section := s.collaborationSection(self)
-	for _, want := range []string{"## 自主协作", "申请接班", "另一意图", "pt_in_",
+	section := s.collaborationSection(self, runSkills{discoverable: []string{".saker/skills/collaborate/SKILL.md"}})
+	if !strings.Contains(section, "## 自主协作") {
+		t.Fatalf("collaboration section missing its heading:\n%s", section)
+	}
+	for _, want := range []string{"申请接班", "另一意图", "pt_in_",
 		"harness skill `collaborate`", ".saker/skills/collaborate/SKILL.md", ".saker/identity.json"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("collaboration section missing %q:\n%s", want, section)
 		}
 	}
 	// Collaboration is an affordance, not a workflow the model has to perform:
-	// a solo run is told to just do its assignment. Two situations are not
-	// optional (operator, 2026-12-11) — intents that are related split the
-	// work between themselves before they act, and a message that is read
-	// gets a prompt reply once the step in hand is done. Not "answer at once":
-	// that wording had the executor drop an operation in flight to answer, so
-	// the reply now waits for that step and is still not left to the end of the
-	// run. What the reply says is the reader's own judgement.
+	// a solo run is told to just do its assignment. Related intents must split
+	// the work between themselves before they act. A read message is not a debt
+	// with one due form: whether and when to answer is the reader's judgement,
+	// disagreement is allowed, and the reply cites the original message and the
+	// evidence. The old brief demanded a prompt reply to every message with a
+	// predicted completion time; that was removed (docs/05 §2).
 	for _, want := range []string{
 		"独跑、用不到同伴时按本轮指派直接做",
 		"与其他意图相关联时",
 		"分工与合作是必须的",
-		"消息尽快回",
-		"做完手头当下这一步就回，不为回话打断正在进行的操作，也不压到收工",
-		"回什么由你判断",
+		"回不回、什么时候回由你判断",
+		"不同意的直接说不同意和依据",
+		"不按消息量或回复数考核",
 		"鼓励多沟通",
 	} {
 		if !strings.Contains(section, want) {
@@ -54,11 +57,17 @@ func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
 		}
 	}
 	// The blanket「协作是可选的」is gone: it could be read as permission to
-	// ignore the peers sharing the machine and the messages they sent.
-	for _, gone := range []string{"协作是可选的", "先回再继续手头的活"} {
+	// ignore the peers sharing the machine and the messages they sent. The
+	// per-message reply requirement and its time-estimate sample are gone too.
+	for _, gone := range []string{"协作是可选的", "先回再继续手头的活", "消息尽快回", "收到，现在在做", "什么时候给结果"} {
 		if strings.Contains(section, gone) {
 			t.Fatalf("collaboration section still carries the retired wording %q:\n%s", gone, section)
 		}
+	}
+	// The brief is a bounded glance. Its cap and the gap statement must both be
+	// visible, or a missing row reads as "nobody else is working".
+	if !strings.Contains(section, "未列出不代表没有人参与") {
+		t.Fatalf("collaboration section lost the coverage gap:\n%s", section)
 	}
 	// A project skill's Location is a host path; `cyber://skills/` only mounts
 	// the runtime docs. Advertising that URI sent the model to an unopenable
@@ -92,7 +101,7 @@ func TestCollaborationSectionSoloStillCarriesTheInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := s.collaborationSection(self)
+	got := s.collaborationSection(self, runSkills{})
 	for _, want := range []string{
 		"## 自主协作（不必经过指挥官）",
 		"- 可用动作：",
@@ -103,6 +112,41 @@ func TestCollaborationSectionSoloStillCarriesTheInventory(t *testing.T) {
 	}
 	if strings.Contains(got, "- 同伴：") {
 		t.Fatalf("solo section lists a peer line with no peers:\n%s", got)
+	}
+	// A solo run is not told to read a contract that was not staged, and the
+	// section does not claim a copy exists.
+	if strings.Contains(got, "正文在本轮工作区可读") || strings.Contains(got, "已复制") {
+		t.Fatalf("solo section claims an unstaged collaboration copy:\n%s", got)
+	}
+}
+
+// The brief is a bounded glance: at most six peers with two fact titles each.
+// The cap alone or the statement alone would be misleading — a reader who sees
+// six rows must know the seventh exists somewhere else, so "not listed" never
+// reads as "nobody else is working".
+func TestCollaborationSectionPeerCapStatesTheGap(t *testing.T) {
+	s, p := newBindingServer(t)
+	self, err := p.Store.CreateIntent(model.Intent{Title: "自己"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < collabBriefMaxPeers+1; i++ {
+		if _, err := p.Store.CreateIntent(model.Intent{Title: fmt.Sprintf("同伴%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := s.collaborationSection(self, runSkills{})
+	for _, want := range []string{
+		fmt.Sprintf("最多列 %d 位", collabBriefMaxPeers),
+		"还有 1 位未列出",
+		"未列出不代表没有人参与",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("capped section missing %q:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "（pt_in_"); n != collabBriefMaxPeers {
+		t.Fatalf("section listed %d peers, want the cap %d:\n%s", n, collabBriefMaxPeers, got)
 	}
 }
 
@@ -150,7 +194,7 @@ func TestCollaborationSectionCarriesPeerRecentFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := s.collaborationSection(self)
+	got := s.collaborationSection(self, runSkills{})
 	for _, want := range []string{
 		"有产出（pt_in_", "：最近事实「最新结论」、「较新结论」",
 		"空手（pt_in_", "：还没有登记事实",

@@ -427,3 +427,19 @@ gateway:
 		}
 	}
 }
+
+// The saved identity must never borrow an environment fallback or hide a broken file.
+func TestSavedModelIdentityIsDistinctFromEffective(t *testing.T) {
+	t.Setenv("CYBER_MODEL", "env-only")
+	path := filepath.Join(t.TempDir(), "model.yaml")
+	s := &Store{harness: path}
+	if _, name, ok := s.SavedModelIdentity(); !ok || name != "" || s.Effective().Model != "env-only" {
+		t.Fatal("environment treated as saved")
+	}
+	if err := os.WriteFile(path, []byte("llm: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.SavedModelIdentity(); ok {
+		t.Fatal("invalid configuration reported as readable")
+	}
+}

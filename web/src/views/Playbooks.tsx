@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, Ban, BookMarked, Check, Copy, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, Globe } from 'lucide-react'
 import {
@@ -22,14 +23,15 @@ import { useDebounced, useLoad } from '@/lib/hooks'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import type { Playbook, PlaybookStatus } from '@/lib/types'
 
-// The API derives the displayed status from the entry and its source facts.
-// Origin records who wrote the entry and remains visible after a downgrade.
+// The API derives the displayed status from the entry, its source facts and the
+// content version its receipt accepted. Origin records who wrote the entry and
+// remains visible after a downgrade.
 const STATUS: Record<
   string,
   { label: string; variant: 'success' | 'warning' | 'muted'; hint: string }
 > = {
-  confirmed: { label: '已确认', variant: 'success', hint: '执行者声明，来源事实均已核验并登记了原始证据' },
-  candidate: { label: '候选', variant: 'warning', hint: '指挥官提名，或执行者声明的来源事实未满足确认条件' },
+  confirmed: { label: '已确认', variant: 'success', hint: '来源事实均已核验并登记了原始证据，且当前内容仍是回执确认的那一版' },
+  candidate: { label: '候选', variant: 'warning', hint: '指挥官提名、来源事实未满足确认条件，或正文被实质改写后尚未按新内容重新确认' },
   retired: { label: '已退役', variant: 'muted', hint: '不再进入派发简报；文本保留' },
 }
 
@@ -77,12 +79,13 @@ function curationAction(action: string) {
   }
 }
 
-/** The latest curation when it was an operator's or commander's text edit: the
- *  one act that drops a confirmed entry back to candidate. */
-function lastCuratedEdit(p: Playbook) {
+/** The latest curation when it was a text edit: it may explain why a confirmed
+ *  entry is now a candidate. The status is derived from content + sources on
+ *  the read side; the actor's role never decides it. */
+function lastTextEdit(p: Playbook) {
   const curations = p.curations ?? []
   const last = curations[curations.length - 1]
-  return last && last.action === 'edit' && !isParticipant(last.by) ? last : undefined
+  return last && last.action === 'edit' ? last : undefined
 }
 
 export function Playbooks() {
@@ -166,7 +169,7 @@ export function Playbooks() {
       setExtra(old => [...old, ...page.playbooks])
       setNextCursor(page.next_cursor ?? '')
     } catch (e) {
-      if (request === generation.current) setError(e instanceof Error ? e.message : String(e))
+      if (request === generation.current) setError(errorText(e))
     } finally {
       if (request === generation.current) setBusy('')
     }
@@ -180,7 +183,7 @@ export function Playbooks() {
       await api.archivePlaybook(p, !p.archived)
       if (request === generation.current) list.reload()
     } catch (e) {
-      if (request === generation.current) setError(e instanceof Error ? e.message : String(e))
+      if (request === generation.current) setError(errorText(e))
     } finally {
       if (request === generation.current) setBusy('')
     }
@@ -199,7 +202,7 @@ export function Playbooks() {
         next: page.next_cursor,
       }))
     } catch (e) {
-      if (request === generation.current) setError(e instanceof Error ? e.message : String(e))
+      if (request === generation.current) setError(errorText(e))
     } finally {
       if (request === generation.current) setBusy('')
     }
@@ -219,7 +222,7 @@ export function Playbooks() {
       await api.retirePlaybook(p.id)
       list.reload()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setBusy('')
     }
@@ -229,7 +232,7 @@ export function Playbooks() {
     if (!await confirm({title:'删除这条战场知识？',description:`删除「${p.title}」的记录；来源事实和已发布的世界知识保留。`,confirmLabel:'删除',destructive:true})) return
     setBusy(p.id); setError('')
     try { await api.deletePlaybook(p.id,p.updated_at); list.reload() }
-    catch(e) { setError(e instanceof Error ? e.message : String(e)) }
+    catch(e) { setError(errorText(e)) }
     finally { setBusy('') }
   }
 
@@ -318,13 +321,13 @@ export function Playbooks() {
               className="flex max-h-24 shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-b border-hairline px-3 py-1.5"
             >
               <span
-                className="shrink-0 text-[11px] leading-7 text-ink-3"
+                className="shrink-0 text-xs leading-7 text-ink-3"
                 title="标签和后面的数字只统计已经载入到列表里的这些条目，不是全库计数；往下多载入一些会跟着变"
               >
                 标签 · 已载入 {entries.length} 条内
               </span>
               {tag !== null && (
-                <Chip active onClick={() => setTag(null)} aria-label="清除标签筛选" title="清除标签筛选" className="h-7 rounded-md px-2 text-[11px]">
+                <Chip active onClick={() => setTag(null)} aria-label="清除标签筛选" title="清除标签筛选" className="h-7 rounded-md px-2 text-xs">
                   全部
                 </Chip>
               )}
@@ -334,7 +337,7 @@ export function Playbooks() {
                   active={tag === name}
                   onClick={() => setTag(tag === name ? null : name)}
                   title={`已载入的 ${entries.length} 条里有 ${count} 条带这个标签；点一下按它筛选，会重新查服务端`}
-                  className="h-7 max-w-full rounded-md px-2 text-[11px]"
+                  className="h-7 max-w-full rounded-md px-2 text-xs"
                 >
                   <span className="min-w-0 saker-break">{name}</span>
                   <span className="saker-nums shrink-0 rounded bg-muted px-1 font-mono text-ink-3">{count}</span>
@@ -437,7 +440,7 @@ export function Playbooks() {
             </p>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-hairline px-3 py-2 text-[11px] text-ink-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-hairline px-3 py-2 text-xs text-ink-3">
             <span className="saker-nums font-mono">已载入 {entries.length} / {list.data?.total ?? 0} 条</span>
             {nextCursor && (
               <Button size="xs" variant="ghost" className="ml-auto" disabled={!!busy || list.loading} onClick={() => void more()}>
@@ -486,7 +489,7 @@ export function Playbooks() {
                     </Badge>
                   )
                 })()}
-                <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
+                <span className="ml-auto flex flex-wrap items-center gap-2 text-xs text-ink-3">
                   <span>{originLabel(current.origin)}</span>
                   {current.intent_id && <span className="font-mono">· {current.intent_id}</span>}
                   <span>· 更新于 {fmtTime(current.updated_at)}</span>
@@ -501,16 +504,25 @@ export function Playbooks() {
                   <div className="font-medium">来源已变化，原确认保留</div>
                   <p className="mt-1 text-[12px] leading-relaxed">
                     {current.source_change || '确认时引用的事实断言已经更新。'}
-                    旧条目和确认历史不会被改写；需要执行者按新版本重新引用这条打法，才会恢复确认。
+                    旧条目和确认历史不会被改写；按当前断言版本重新引用来源事实后恢复确认。
                   </p>
                 </Callout>
               )}
-              {current.status === 'candidate' && !current.source_changed && (() => {
-                const edited = lastCuratedEdit(current)
+              {current.content_changed && (
+                <Callout tone="warning" className="mt-3" data-testid="playbook-content-changed">
+                  <div className="font-medium">内容已变化，原确认保留</div>
+                  <p className="mt-1 text-[12px] leading-relaxed">
+                    {current.content_change || '确认回执绑定的是改写前的内容版本。'}
+                    旧回执与整理记录不会被改写；按新内容引用已有来源事实重新确认后恢复已确认。
+                  </p>
+                </Callout>
+              )}
+              {current.status === 'candidate' && !current.source_changed && !current.content_changed && (() => {
+                const edited = lastTextEdit(current)
                 return (
                   <Callout tone="warning" className="mt-3">
                     {edited
-                      ? `正文已由${curationActor(edited.by)}改写，回到候选；执行者按新正文重新声明后恢复已确认。`
+                      ? `${curationActor(edited.by)}改过正文；若这是确认后的实质改写，原确认只覆盖旧内容，需按新内容引用来源事实重新确认。`
                       : current.origin === 'executor'
                         ? '执行者已声明这条知识。来源事实缺失、未核验、已失效，或缺少原始证据登记时，条目显示为候选。'
                         : '这条知识由指挥官提名，目前显示为候选。'}
@@ -533,7 +545,7 @@ export function Playbooks() {
                     <Button
                       size="xs"
                       variant="ghost"
-                      className="absolute right-1 top-1 h-7 gap-1 text-[11px]"
+                      className="absolute right-1 top-1 h-7 gap-1 text-xs"
                       onClick={() => void copy(current.doc ?? '', current.id)}
                       title={copyFeedback?.key === current.id && copyFeedback.status === 'failed' ? '复制失败：请手动选择上面的文本' : '复制战场知识'}
                     >
@@ -544,7 +556,7 @@ export function Playbooks() {
                     </Button>
                   </div>
                   {copyFeedback?.key === current.id && copyFeedback.status === 'failed' && (
-                    <span role="status" className="mt-1 block text-[11px] leading-relaxed text-destructive">
+                    <span role="status" className="mt-1 block text-xs leading-relaxed text-destructive">
                       剪贴板不可用；上面这段文本可以直接选中手工复制。
                     </span>
                   )}
@@ -558,7 +570,7 @@ export function Playbooks() {
                       key={t}
                       active={tag === t}
                       onClick={() => setTag(tag === t ? null : t)}
-                      className="min-h-7 min-w-0 max-w-full rounded-md px-2 text-left text-[11px]"
+                      className="min-h-7 min-w-0 max-w-full rounded-md px-2 text-left text-xs"
                     >
                       <span className="saker-break min-w-0">{t}</span>
                     </Chip>
@@ -582,13 +594,14 @@ export function Playbooks() {
 
               {(current.confirmations ?? []).length > 0 && (
                 <details className="mt-3 rounded-lg border border-hairline" data-testid="playbook-confirmations">
-                  <summary className="cursor-pointer list-none px-3 py-2 text-[11px] text-ink-2 [&::-webkit-details-marker]:hidden">
-                    确认历史（{(current.confirmations ?? []).length} 次）：只追加，不改写旧回执
+                  <summary className="cursor-pointer list-none px-3 py-2 text-xs text-ink-2 [&::-webkit-details-marker]:hidden">
+                    确认历史（{(current.confirmations ?? []).length} 次）：只追加，不改写旧回执；每条绑定当时的内容版本与来源断言版本
                   </summary>
                   <ul className="space-y-1.5 border-t border-hairline px-3 py-2">
                     {(current.confirmations ?? []).map((c, index) => (
-                      <li key={`${c.at}:${index}`} className="text-[11px] leading-5 text-ink-2">
+                      <li key={`${c.at}:${index}`} className="text-xs leading-5 text-ink-2">
                         <span className="text-ink-3">{fmtTime(c.at)}</span>
+                        {typeof c.content_version === 'number' && ` · 内容 v${c.content_version}`}
                         {c.source_run_id && <> · 运行 <span className="font-mono">{c.source_run_id}</span></>}
                         {c.from_fact_ids?.length ? (
                           <span>
@@ -612,7 +625,7 @@ export function Playbooks() {
                   <div className="saker-eyebrow mb-1.5">整理记录</div>
                   <ul className="space-y-1">
                     {(current.curations ?? []).map((c, index) => (
-                      <li key={`${c.at}:${index}`} className="text-[11px] leading-5 text-ink-2">
+                      <li key={`${c.at}:${index}`} className="text-xs leading-5 text-ink-2">
                         <span className="text-ink-3">{fmtTime(c.at)}</span>
                         {' · '}
                         {curationActor(c.by)}
@@ -627,7 +640,7 @@ export function Playbooks() {
               )}
 
               {current.source_run_id && (
-                <div className="mt-3 text-[11px] text-ink-3">
+                <div className="mt-3 text-xs text-ink-3">
                   最近声明运行：<a className="font-mono underline decoration-hairline underline-offset-2 hover:text-ink" href={`?view=runs&run=${encodeURIComponent(current.source_run_id)}`}>{current.source_run_id}</a>
                 </div>
               )}
@@ -638,7 +651,7 @@ export function Playbooks() {
                 </Callout>
               )}
 
-              <footer className="mt-6 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-[11px] text-ink-3">
+              <footer className="mt-6 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs text-ink-3">
                 <span>项目私有知识：不是事实、不进报告、不算覆盖。</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   {current.status === 'confirmed' && <Sparkles className="h-3.5 w-3.5" />}
@@ -672,7 +685,7 @@ export function Playbooks() {
                 </Button>
               </footer>
               {history?.id === current.id && (
-                <div className="mt-3 space-y-2 border-t border-hairline pt-2 text-[11px]">
+                <div className="mt-3 space-y-2 border-t border-hairline pt-2 text-xs">
                   {history.rows.map((h, i) => (
                     <details key={`${h.version}:${i}`} className="rounded-md border border-hairline bg-surface-2/40 px-2.5 py-1.5">
                       <summary className="cursor-pointer select-none text-ink-3 hover:text-ink">

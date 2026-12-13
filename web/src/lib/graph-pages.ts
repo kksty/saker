@@ -8,12 +8,21 @@
 import type { GraphRead } from './api.ts'
 
 /**
- * Rows one page asks for. The server clamps at 500 rows *and* bounds every page
- * by a byte budget, so a page can come back shorter than this; the reader must
- * therefore page until the snapshot reports `has_more: false`, never until the
- * row count adds up.
+ * Rows one page asks for, per stream (nodes / edges / boundary references).
+ * The server clamps at 3000 rows for `projection=graph` (500 for every other
+ * read) *and* bounds every page by a byte budget, so a page can come back
+ * shorter than this; the reader must therefore page until the snapshot reports
+ * `has_more: false`, never until the row count adds up.
  */
-export const GRAPH_PAGE_LIMIT = 500
+export const GRAPH_PAGE_LIMIT = 3000
+/**
+ * Byte budget one page asks the server for. The server bounds every page by
+ * rows *and* bytes; with `projection=graph` (body fields already dropped) it
+ * accepts up to 4 MiB, so a whole engagement is a handful of requests instead
+ * of dozens of 128 KiB pages. The reader still pages until `has_more: false`:
+ * the budget only decides where a page is cut, not whether the read is whole.
+ */
+export const GRAPH_PAGE_MAX_BYTES = 4 << 20
 /**
  * Safety cap for the full-snapshot read. The map shows the whole ledger, so the
  * reader keeps paging until the snapshot is exhausted; this only stops a
@@ -111,3 +120,5 @@ export function graphHasRoot(
   // the operator can deep-link to.
   return page.boundary.some((b) => b.id === root)
 }
+
+

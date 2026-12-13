@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupRunHistory, participantsByIntent, runExecutor, selectRunHistory } from '../src/lib/run-history.ts'
+import { groupRunHistory, participantsByIntent, runExecutor, runSelectionQuery, selectRunHistory } from '../src/lib/run-history.ts'
 import type { Intent, Participant, Run } from '../src/lib/types.ts'
 
 function run(id: string, seconds: number, fields: Partial<Run> = {}): Run {
@@ -140,4 +140,28 @@ test('participants are indexed by the intent they execute', () => {
   const byIntent = participantsByIntent(people)
   assert.equal(byIntent.get('in_a484fc1d')?.id, 'pt_in_a484fc1d')
   assert.equal(byIntent.size, 1, 'the commander has no intent and is not an executor entry')
+})
+
+// A leftover session overrode a newly chosen group. Preserve independent filters.
+test('switching groups clears the previous deep link', () => {
+  const query = runSelectionQuery('?view=runs&run_status=failed&run=a&session=s&call=c', { group: 'b/2' })
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(query)), {
+    view: 'runs', run_status: 'failed', run_group: 'b/2',
+  })
+})
+
+// Consuming a call used to drop the historical selection on the next render.
+test('consuming a session call pins the exact historical run', () => {
+  const query = runSelectionQuery('?session=s&call=c&run_group=g', { run: 'old' })
+  assert.equal(query, 'run=old')
+  const groups = groupRunHistory([run('latest', 20), run('old', 0)])
+  assert.equal(selectRunHistory(groups, new URLSearchParams(query).get('run'), null).run?.id, 'old')
+})
+
+// Session links must not fall through to the newest attempt when the session is missing.
+test('session history resolves an older attempt or shows no selection', () => {
+  const groups = groupRunHistory([run('latest', 20), run('old', 0, { session_id: 's' })])
+  assert.equal(selectRunHistory(groups, null, null, 's').run?.id, 'old')
+  assert.equal(selectRunHistory(groups, null, null, 'missing').run, null)
+  assert.equal(selectRunHistory(groups, 'latest', null, 's').run?.id, 'latest')
 })

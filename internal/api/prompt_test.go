@@ -840,7 +840,11 @@ func TestBuildPromptTruncatesSourceFacts(t *testing.T) {
 	// The bound is the facts budget plus the fixed sections (identity, subtasks,
 	// discipline, evidence, handoff, playbook pointers). The slack covers those,
 	// not extra facts: the 40 big summaries would be ~16000 runes on their own.
-	if n := len([]rune(p)); n > factsBudget+6000 {
+	// The fixed sections grew with the time-basis contract: each fact row now
+	// states its observation/entry times (and says "unknown" when absent), and
+	// the handoff contract carries the optional observed_at rule. Those lines are
+	// bounded per row and the fact section is still clipped at factsBudget.
+	if n := len([]rune(p)); n > factsBudget+6800 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }
@@ -1091,7 +1095,7 @@ func TestCommanderSourcedOpeningLeavesTheSceneToTheExecutor(t *testing.T) {
 	db := testDB()
 	in := model.Intent{ID: "in_target", Title: "验证订单越权", CreatedBy: collab.CommanderID}
 	first := strings.SplitN(BuildPrompt(db, in, "", "", "", time.Minute, false), "\n", 2)[1]
-	for _, want := range []string{"指挥官不在现场", "先到现场确认再依赖", "与现场不符就按现场走，并回话告诉它"} {
+	for _, want := range []string{"指挥官不在现场", "先到现场确认再依赖", "与现场不符就按现场走；要不要回话由你判断"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("commander-sourced opening missing %q: %q", want, first)
 		}

@@ -653,14 +653,22 @@ func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 		t.Fatalf("start executor run: %v", err)
 	}
 	// harness 会话标记先落盘（运行开始即写），随后模型请求被网关挂住。
+	// Wait for the FIRST MODEL REQUEST, not just the opened session: a cancel that
+	// lands between OpenSession and the accepted turn takes the "first turn never
+	// submitted" branch, which closes the session and removes the marker — the
+	// resume this case exercises would have no trajectory to point at. The fake
+	// gateway only sees the request after the host accepted the turn, so
+	// firstSeen is that proof (the ledger's SessionTurn is written only when the
+	// executor returns, i.e. after the cancel).
 	caseDir := filepath.Join(env.p.CaseDir, in.ID)
-	e2eWaitCondition(t, 30*time.Second, "the harness session marker and run session", func() bool {
-		run, ok := env.p.Store.GetRun(runID)
-		if !ok || run.SessionID == "" {
+	e2eWaitCondition(t, 30*time.Second, "the harness session marker and accepted turn", func() bool {
+		_, err := os.Stat(filepath.Join(caseDir, ".saker", "aop-session.json"))
+		if err != nil {
 			return false
 		}
-		_, err := os.Stat(filepath.Join(caseDir, ".saker", "aop-session.json"))
-		return err == nil
+		script.mu.Lock()
+		defer script.mu.Unlock()
+		return script.firstSeen
 	})
 	oldRun, ok := env.p.Store.GetRun(runID)
 	if !ok || oldRun.Status != model.RunRunning || oldRun.SessionID == "" {
@@ -815,7 +823,7 @@ func TestHarnessSteerRunResumesSessionAndCarriesInstruction(t *testing.T) {
 	if prompt == "" {
 		t.Fatal("the steered run never reached the model")
 	}
-	for _, want := range []string{"E2E-STEER-NOTE", "依据事实：" + fact.ID} {
+	for _, want := range []string{"E2E-STEER-NOTE", "引用事实（消息附带", fact.ID} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("steered run input misses %q:\n%s", want, e2eClip(prompt, 4000))
 		}

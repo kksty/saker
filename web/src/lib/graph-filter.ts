@@ -44,6 +44,10 @@ export interface GraphFilterOptions {
   timeRange?: GraphTimeRange
   /** Hide finished directions and the facts they produced. */
   hideDone?: boolean
+  /** Hide reference material (`note` facts) from the fact view. The intent view
+   *  folds notes into their direction regardless; this is the fact view's
+   *  declutter switch, and the hidden count is reported next to the toggle. */
+  hideNotes?: boolean
   /**
    * 「只看这棵树」：只保留这些节点 id（`f:`/`s:`/`w:`/`g:`/`p:` 前缀）。
    * 未设或空集合 = 不筛，默认全量。集合由 `graph/chain.ts` 的 `subtree` 给出。
@@ -117,6 +121,7 @@ export function filterGraphInputs(
 
   const facts = input.facts.filter((fact) => {
     if (fact.kind && hiddenKinds.has(fact.kind)) return false
+    if (options.hideNotes && fact.kind === 'note') return false
     if (!factInTimeRange(fact.created_at, windowMs, now)) return false
     if (doneIntentIDs && fact.intent_id && doneIntentIDs.has(fact.intent_id)) return false
     if (only && !only.has(`f:${fact.id}`)) return false

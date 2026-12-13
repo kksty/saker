@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronDown, Download, FileText, Plus, XCircle } from 'lucide-react'
 import {
@@ -20,7 +21,7 @@ import { ApiError, api } from '@/lib/api'
 import { fmtInt, fmtTime, statusKind, statusLabel } from '@/lib/format'
 import { useLoad, usePoll, useConsoleLocation } from '@/lib/hooks'
 import { navigate } from '@/lib/navigation'
-import { evidenceProblems, factHref, indexReportSources, precheckVerdict, reportEvidenceFileName, reportSourceTitle, unreportedView, withReportParam } from '@/lib/report-trace'
+import { evidenceProblems, factHref, indexReportSources, precheckVerdict, reportEvidenceFileName, reportSourceReviewGap, reportSourceTitle, unreportedView, withReportParam } from '@/lib/report-trace'
 import type { EvidenceProblemView, ReportSource } from '@/lib/report-trace'
 import { useSessionState } from '@/lib/session-state'
 import type { ReportFinding, ReportFindingCitation, ReportMeta, ReportPrecheck, ReviewRecord } from '@/lib/types'
@@ -93,7 +94,7 @@ export function Reports({
       progress.reload()
       runs.reload()
     } catch (e) {
-      setFailure(`提交失败：${e instanceof Error ? e.message : String(e)}。请检查连接后重试。`)
+      setFailure(`提交失败：${errorText(e)}。请检查连接后重试。`)
     } finally {
       queueLock.current = false
       setBusy(false)
@@ -114,7 +115,7 @@ export function Reports({
         // on the light count so a large evidence set is not re-hashed forever.
         precheck = await api.reportPrecheckEvidence()
       } catch (e) {
-        readError = e instanceof Error ? e.message : String(e)
+        readError = errorText(e)
       }
       // Three states, not two: 预检不可用 must be shown and decided by the
       // operator. Generating on a failed read would hide the very check that
@@ -291,7 +292,7 @@ export function Reports({
 
           {rows.length > 0 && (
             <>
-              <div aria-hidden="true" className={`${reportRowGrid} hidden border-b border-hairline bg-surface-2/50 py-2 text-[11px] font-medium text-ink-3 @min-[39rem]:grid`}>
+              <div aria-hidden="true" className={`${reportRowGrid} hidden border-b border-hairline bg-surface-2/50 py-2 text-xs font-medium text-ink-3 @min-[39rem]:grid`}>
                 <span>报告</span>
                 <span>状态</span>
                 <span>完成时间</span>
@@ -327,11 +328,18 @@ export function Reports({
           {verdict.kind === 'ok' && (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-x-5 gap-y-3 rounded-lg border border-hairline bg-surface-2/60 p-3">
-                <StatTile label="可收录事实" value={fmtInt(verdict.precheck.reportable)} className="flex-1" />
+                <StatTile label="可收录事实" value={verdict.precheck.reportable == null ? '—' : fmtInt(verdict.precheck.reportable)} className="flex-1" />
+                {verdict.precheck.cited != null && (
+                  <StatTile label="已收录事实" value={fmtInt(verdict.precheck.cited)} tone="success" className="flex-1" />
+                )}
                 {unreported.present && (
                   <StatTile label="待收录事实" value={fmtInt(unreported.total)} tone={unreported.total > 0 ? 'warning' : 'default'} className="flex-1" />
                 )}
               </div>
+              {verdict.precheck.reportable > 0 && verdict.precheck.cited != null && verdict.precheck.cited <= verdict.precheck.reportable && (
+                <progress aria-label="报告收录进度" className="saker-coverage block h-1.5 w-full overflow-hidden rounded-full"
+                  max={verdict.precheck.reportable} value={verdict.precheck.cited} />
+              )}
               {!!verdict.precheck.withdrawn && (
                 <p className="text-xs text-ink-3">已撤回 {fmtInt(verdict.precheck.withdrawn)} 条事实</p>
               )}
@@ -354,7 +362,7 @@ export function Reports({
                           <p className="saker-break text-ink-2">{item.title || '（没有标题）'}</p>
                           <FactRef id={item.fact} onOpenFact={onOpenFact} />
                           {item.previous.length > 0 && (
-                            <p className="saker-break text-[11px] text-ink-3">
+                            <p className="saker-break text-xs text-ink-3">
                               历史引用 {item.previous.map(p => p.claimVersion ? `${p.report}（v${p.claimVersion}）` : `${p.report}（版本未知）`).join('、')}
                             </p>
                           )}
@@ -362,7 +370,7 @@ export function Reports({
                       ))}
                     </ul>
                     {unreported.hidden > 0 && <p className="text-xs text-ink-3">另有 {fmtInt(unreported.hidden)} 条未显示。</p>}
-                    <p className="text-[11px] text-ink-3">按当前断言版本统计收录情况。</p>
+                    <p className="text-xs text-ink-3">按当前断言版本统计收录情况。</p>
                   </div>
                 </details>
               )}
@@ -648,6 +656,10 @@ function ReportSheetBody({ report, onOpenFact }: { report: ReportMeta; onOpenFac
             {report.status === 'ready' && hasFindings && (
               <section className="space-y-3" aria-label="报告条目">
                 <h3 className="saker-section-title">报告条目</h3>
+                <p className="text-[12px] leading-relaxed text-ink-3">
+                  交付检查只核对结构：来源覆盖、断言版本、核验记录副本、证据副本摘要与条目字段非空。
+                  正文是否完整、文义是否正确、是否已脱敏不在机械检查范围内；结构通过不等于内容正确。
+                </p>
                 {sources.error && (
                   <Callout tone="warning">
                     <span className="saker-break">报告快照读取失败：{sources.error}。来源仍可按事实 ID 查看。</span>
@@ -717,6 +729,7 @@ function ReportFindingItem({
             citation={citation}
             reportID={reportID}
             sourceTitle={reportSourceTitle(sources, citation)}
+            sourceReviewGap={reportSourceReviewGap(sources, citation)}
             onOpenFact={onOpenFact}
           />
         ))}
@@ -729,11 +742,13 @@ function ReportCitationItem({
   citation,
   reportID,
   sourceTitle,
+  sourceReviewGap,
   onOpenFact,
 }: {
   citation: ReportFindingCitation
   reportID: string
   sourceTitle?: string
+  sourceReviewGap?: string
   onOpenFact?: (id: string) => void
 }) {
   const evidence = citation.evidence ?? []
@@ -742,7 +757,7 @@ function ReportCitationItem({
     <li className="min-w-0 px-3 py-3">
       <div className="space-y-1">
         {citation.fact && <FactRef id={citation.fact} title={sourceTitle} onOpenFact={onOpenFact} />}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
           {sourceTitle && <span className="saker-break font-mono">{citation.fact}</span>}
           <Badge variant="outline" size="sm">{citation.fact_claim_version ? `断言 v${citation.fact_claim_version}` : '断言版本未知'}</Badge>
         </div>
@@ -779,19 +794,35 @@ function ReportCitationItem({
               <>
                 <StatusIndicator compact status={statusKind(review.verdict)} label={reviewVerdictWord(review)} />
                 <span className="saker-nums font-mono text-[11px] text-ink-3">{fmtTime(review.at)}</span>
-                <span className="text-[11px] text-ink-3">
+                <span className="text-xs text-ink-3">
                   {review.claim_version ? `断言 v${review.claim_version}` : '断言版本未记录'}
                 </span>
                 {review.verifier_run && (
                   <span className="saker-break font-mono text-[11px] text-ink-3">运行 {review.verifier_run}</span>
                 )}
-                {review.by && <span className="text-[11px] text-ink-3">由 {review.by}</span>}
-                {review.notes && (
-                  <span className="saker-break basis-full text-[11px] leading-relaxed text-ink-3">{review.notes}</span>
+                {review.by && <span className="text-xs text-ink-3">由 {review.by}</span>}
+                {review.notes ? (
+                  <span className="saker-break basis-full text-xs leading-relaxed text-ink-3">{review.notes}</span>
+                ) : review.verdict === 'pass' && !review.diagnostic ? (
+                  // A pass with no notes/proof states no basis. The record is
+                  // still the verdict; the gap is shown as a gap, never filled in.
+                  <span className="saker-break basis-full text-xs leading-relaxed text-warning">
+                    依据缺口：这次 pass 没有写理由或证明。
+                  </span>
+                ) : null}
+                {review.diagnostic && (
+                  <span className="saker-break basis-full rounded border border-warning/30 bg-warning/[0.06] px-1.5 py-0.5 text-xs leading-relaxed text-ink-2">
+                    平台诊断（不是复核者的说明）：{review.diagnostic}
+                  </span>
                 )}
               </>
             ) : (
               <span className="text-ink-3">尚无核验记录</span>
+            )}
+            {!review && sourceReviewGap && (
+              <span className="saker-break basis-full text-xs leading-relaxed text-ink-3">
+                快照标明：{sourceReviewGap}
+              </span>
             )}
           </dd>
         </div>

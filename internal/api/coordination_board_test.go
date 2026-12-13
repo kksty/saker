@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -95,7 +96,11 @@ func TestBoardShowsEntityOccupancyAndCompletedActionWithoutStateFact(t *testing.
 	if gap.ActionID != a.ID || gap.Status != "no_fact" || gap.EntityRef != entity || gap.Hint == "" {
 		t.Fatalf("gap row = %+v", gap)
 	}
-	if _, err := p.Store.AddFact(model.Fact{Kind: "host", Title: "10.0.185.16", Summary: "topology changed to 172.19", EntityRef: entity}); err != nil {
+	// 缺口只由「有依据的观察」关闭：晚入账但没有 observed_at 的材料不能证明
+	// 变更之后观察过（见 board 的 observation-order 用例）。观察时间必须不晚于
+	// 这条断言自己的入账时间，否则是矛盾时间，不会被当成「变更后的观察」。
+	observed := time.Now()
+	if _, err := p.Store.AddFact(model.Fact{Kind: "host", Title: "10.0.185.16", Summary: "topology changed to 172.19", EntityRef: entity, ObservedAt: &observed}); err != nil {
 		t.Fatal(err)
 	}
 	if c = readBoard(); c.UnreconciledTotal != 0 {

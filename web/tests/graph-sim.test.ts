@@ -29,6 +29,7 @@ import {
   buildQuadtree,
   collide,
   collideRadius,
+  radiusOf,
   repulse,
   type QuadNode,
   type Quadtree,
@@ -68,6 +69,19 @@ function scatter(count: number, spread = 2400, seed = 123456789, dupEvery = 0): 
 function makeModel(nodes: GraphNode[], edges: GraphEdge[] = []): GraphModel {
   return { nodes, edges, byId: new Map(nodes.map((n) => [n.id, n])), maxDepth: 1 }
 }
+
+test('sparse layered branches leave space for captions and remain centred', () => {
+  // Two fact rows once sat only 32px apart even when the tree was hundreds of pixels wide.
+  const nodes = ['root', 'a', 'b', 'left', 'right'].map((id, i) =>
+    makeNode(id, 0, 0, { type: i === 0 ? 'project' : i === 2 ? 'step' : 'fact' }))
+  const edges = ['root', 'a', 'b', 'b'].map((source, i): GraphEdge => ({
+    source, target: nodes[i + 1].id, id: nodes[i + 1].id, kind: i === 1 ? 'premise' : 'intent',
+  }))
+  new ForceSim(makeModel(nodes, edges), { mode: 'layered' })
+  assert.ok(Math.abs(nodes[3].y - nodes[4].y) >= 60)
+  assert.equal(nodes[3].y, -nodes[4].y)
+  assert.equal(nodes[0].y, 0)
+})
 
 test('swimlane placement handles long chains without recursive subtree shifts', () => {
   // A long branch with tall cards used to overflow the call stack while laying out.
@@ -725,4 +739,66 @@ test('a dropped node holds its place until the explicit re-layout', () => {
     bands,
     're-layout rebuilt the columns once, not appended duplicates',
   )
+})
+
+test('intent columns reserve both card extents and keep sibling families together', () => {
+  // Alternating rows by twice the new height overlapped a short card with its
+  // taller predecessor. Multiple main-line cards also shared the same centre.
+  const root = makeNode('root', 0, 0, { type: 'project', w: 80 })
+  const steps = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => makeNode(id, 0, 0, {
+    type: 'step', w: i < 2 ? 140 : 46, h: i % 2 ? 12 : 48,
+    depth: i < 2 ? 1 : 2, mainLine: i < 2,
+  }))
+  const edges = steps.slice(2).map(({ id }, i) => ({
+    id, source: i % 2 ? 'b' : 'a', target: id, kind: 'premise' as const,
+  }))
+  const sim = new ForceSim(makeModel([root, ...steps], edges), { mode: 'layered' })
+  assert.deepEqual(sim.depthBands.map(b => b.depth), [0, 1, 2])
+  assert.ok(steps[0].x - steps[0].w > root.w)
+  for (const col of [steps.slice(0, 2), steps.slice(2)]) {
+    col.sort((a, b) => a.y - b.y)
+    for (let i = 1; i < col.length; i++) {
+      assert.ok(col[i].y - col[i].h > col[i - 1].y + col[i - 1].h)
+    }
+  }
+  assert.ok(steps[4].y < steps[3].y)
+})
+
+test('orbit leaves a partial outer layer in its parent sector, including after refresh', () => {
+  // Distributing every ring independently sent a lone child across the hub.
+  const nodes = ['root', 'a', 'b', 'c', 'd'].map((id, i) => makeNode(id, 0, 0, {
+    type: i ? 'step' : 'project', depth: i === 4 ? 2 : i ? 1 : 0,
+  }))
+  const edges: GraphEdge[] = [{ id: 'e', source: 'a', target: 'd', kind: 'premise' }]
+  const sim = new ForceSim(makeModel(nodes, edges), { mode: 'orbit' })
+  assert.equal(sim.running, false)
+  assert.equal(sim.orbits.length, 2)
+  assert.deepEqual([nodes[0].x, nodes[0].y], [0, 0])
+  const angle = (node: GraphNode) => Math.atan2(node.y, node.x)
+  assert.ok(Math.abs(angle(nodes[1]) - angle(nodes[4])) < 1e-8)
+  assert.ok(sim.orbits[0] < sim.orbits[1])
+  const old = nodes.map(n => [n.x, n.y])
+  const copy = nodes.map(n => ({ ...n, x: 0, y: 0 }))
+  const refreshed = new ForceSim(makeModel(copy, edges), { mode: 'orbit', previousLayered: sim })
+  assert.deepEqual(refreshed.orbits, sim.orbits)
+  assert.deepEqual(copy.map(n => [n.x, n.y]), old)
+  refreshed.holdAt('a', 20, 30)
+  refreshed.relayout()
+  while (refreshed.running) refreshed.tick()
+  assert.deepEqual(copy.map(n => [n.x, n.y]), old)
+})
+
+test('a broad final ring preserves inner spacing and every node', () => {
+  // Fit zoom once compressed the ancestors into a single dot at the centre.
+  const root = makeNode('root', 0, 0, { type: 'project' })
+  const step = makeNode('s', 0, 0, { type: 'step' })
+  const leaves = scatter(3000)
+  const edges = leaves.map(n => ({ id: n.id, source: 's', target: n.id, kind: 'intent' as const }))
+  const sim = new ForceSim(makeModel([root, step, ...leaves], edges), { mode: 'orbit' })
+  assert.ok(sim.orbits[0] >= sim.orbits[1] / 2)
+  const sorted = leaves.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x))
+  for (const [i, n] of sorted.entries()) {
+    const next = sorted[(i + 1) % sorted.length]
+    assert.ok(Math.hypot(n.x - next.x, n.y - next.y) > radiusOf(n) + radiusOf(next))
+  }
 })

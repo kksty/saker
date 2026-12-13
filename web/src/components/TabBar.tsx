@@ -9,29 +9,56 @@
 // standard tablist behaviour); Home/End jump to the ends. Enter/Space are the
 // native button activation.
 //
-// Visual role: these are tertiary navigation under the page title. Active is a
-// raised surface (no red), so the accent stays available for the page CTA.
+// A baseline marks the selected tab without relying on text colour alone.
 
-import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useId, useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { LucideIcon } from 'lucide-react'
 import { cn } from '@cyber/theme'
 
 export interface TabItem<T extends string = string> {
   id: T
   label: string
+  icon?: LucideIcon
+}
+
+interface TabProps<T extends string> {
+  tabs: readonly TabItem<T>[]
+  tab: T
+  onTab: (tab: T) => void
+  ariaLabel: string
+}
+
+/** Keep only the selected view mounted. Inactive tabs own no polling or scroll state. */
+export function TabbedPage<T extends string>({ children, ...props }: TabProps<T> & { children: ReactNode }) {
+  const id = useId()
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
+      <TabBar {...props} panelId={id} />
+      <div
+        id={id}
+        role="tabpanel"
+        aria-labelledby={`${id}-${props.tab}`}
+        className="isolate min-h-0 min-w-0 flex-1 overflow-hidden"
+      >
+        {children}
+      </div>
+    </div>
+  )
 }
 
 export function TabBar<T extends string>({
   tabs,
   tab,
   onTab,
-  ariaLabel = '视图标签',
-}: {
-  tabs: readonly TabItem<T>[]
-  tab: T
-  onTab: (tab: T) => void
-  ariaLabel?: string
-}) {
+  ariaLabel,
+  panelId,
+}: TabProps<T> & { panelId?: string }) {
   const listRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    // A deep link or history traversal can select a tab outside the phone viewport.
+    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
 
   function select(next: number, focus: boolean) {
     if (tabs.length === 0) return
@@ -75,7 +102,7 @@ export function TabBar<T extends string>({
       aria-orientation="horizontal"
       data-testid="view-tabs"
       onKeyDown={onKeyDown}
-      className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-hairline px-3 py-1.5 sm:px-5"
+      className="saker-tabs flex shrink-0 items-center gap-1 overflow-x-auto border-b border-hairline bg-card px-3.5 sm:px-6 lg:px-8"
     >
       {tabs.map((item) => {
         const active = item.id === tab
@@ -84,6 +111,8 @@ export function TabBar<T extends string>({
             key={item.id}
             type="button"
             role="tab"
+            id={panelId && `${panelId}-${item.id}`}
+            aria-controls={panelId}
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             data-testid={`tab-${item.id}`}
@@ -92,12 +121,13 @@ export function TabBar<T extends string>({
             // control, so the panel swap happens in one commit, with no animation.
             onClick={() => onTab(item.id)}
             className={cn(
-              'min-h-[var(--saker-control-sm,32px)] shrink-0 rounded-md px-3 text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50',
+              'relative inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50',
               active
-                ? 'bg-surface-3 font-medium text-ink shadow-soft'
+                ? 'font-semibold text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-t after:bg-primary'
                 : 'text-ink-3 hover:bg-surface-2 hover:text-ink',
             )}
           >
+            {item.icon && <item.icon aria-hidden="true" className={cn('size-4', active ? 'text-primary' : 'text-ink-3')} />}
             {item.label}
           </button>
         )

@@ -37,7 +37,12 @@ export function groupRunHistory(runs: readonly Run[], orderBy: (run: Run) => str
 }
 
 /** An explicit run pins history; choosing a group follows its latest run. */
-export function selectRunHistory(groups: readonly RunGroup[], runID: string | null, groupKey: string | null) {
+export function selectRunHistory(groups: readonly RunGroup[], runID: string | null, groupKey: string | null, sessionID: string | null = null) {
+  if (!runID && sessionID) {
+    const group = groups.find(g => g.runs.some(r => r.session_id === sessionID))
+    const run = group?.runs.find(r => r.session_id === sessionID)
+    return { group: group ?? null, run: run ?? null }
+  }
   const group = runID
     ? groups.find(g => g.runs.some(r => r.id === runID))
     : groupKey ? groups.find(g => g.key === groupKey) : groups[0]
@@ -129,4 +134,13 @@ export function runExecutor(
     sessionID,
     detail: [participantID ? `执行者 ${participantID}` : '', session].filter(Boolean).join(' · '),
   }
+}
+
+// Session and call identify the old record. Keep unrelated view filters on navigation.
+export function runSelectionQuery(search: string, target: { run: string } | { group: string }): string {
+  const params = new URLSearchParams(search)
+  for (const key of ['run', 'run_group', 'session', 'call']) params.delete(key)
+  if ('run' in target) params.set('run', target.run)
+  else params.set('run_group', target.group)
+  return params.toString()
 }
