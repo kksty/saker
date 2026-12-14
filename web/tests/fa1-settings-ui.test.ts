@@ -160,7 +160,8 @@ test('guardrail settings can save a judge and display the saved outcome', async 
 
 test('a detected model can be selected before explicitly saving it', async () => {
   const original = await mountSettings()
-  api.checkModel = async () => ({ available: true, source: 'host', returned_model: 'route', models: ['route', 'gateway/second'] })
+  api.checkModel = async () => ({ available: true, source: 'host', returned_model: 'route' })
+  api.models = async () => ({ models: ['route', 'gateway/second'] })
   const writes: unknown[] = []
   api.saveSettings = async (patch: { model: string }) => { writes.push(patch.model); return { ...original, model: patch.model, applied: 'online' } }
   await act(async () => button('检测连接').props.onClick())
@@ -175,6 +176,104 @@ test('a detected model can be selected before explicitly saving it', async () =>
   await act(async () => button('保存并应用').props.onClick())
   assert.deepEqual(writes, ['gateway/second'])
   assert.ok(JSON.stringify(renderer!.toJSON()).includes('已在线应用'), 'reported only after a confirmed online apply')
+})
+
+test('draft catalogue works before picking a model and limits the rendered rows', async () => {
+  // A blank model used to require a save first. Large catalogues rendered a
+  // button for every entry and made subsequent keystrokes expensive.
+  await mountSettings({ model: '', api_key_set: false, configured: false, provider: undefined })
+  const requests: any[] = []
+  api.models = async (draft: any) => {
+    requests.push(draft)
+    return { models: Array.from({length: 5000}, (_, i) => 'fixture-' + i) }
+  }
+  api.checkModel = async () => { throw new Error('listing must not infer') }
+  await act(async () => renderer!.root.findByProps({'aria-label':'API Key'}).props.onChange({target:{value:'unsaved'}}))
+  assert.equal(button('获取模型列表').props.disabled, false)
+  assert.equal(button('检测连接').props.disabled, true)
+  await act(async () => button('获取模型列表').props.onClick())
+  assert.deepEqual(requests, [{base_url:'http://gateway.test/v1', provider:'', api_key:'unsaved', model:''}])
+  const rows = () => renderer!.root.findAllByType('li').filter(node => renderedText(node).includes('fixture-'))
+  assert.equal(rows().length, 20)
+  await act(async () => button('下一页').props.onClick())
+  assert.equal(renderedText(rows()[0]), 'fixture-20')
+  await act(async () => renderer!.root.findByProps({'aria-label':'筛选模型'}).props.onChange({target:{value:'FIXTURE-4999'}}))
+  assert.equal(rows().length, 1)
+  await act(async () => rows()[0].findByType('button').props.onClick())
+  assert.equal(renderer!.root.findByProps({'aria-label':'模型名称'}).props.value, 'fixture-4999')
+  assert.equal(requests.length, 1)
+})
+
+test('slow inference leaves the catalogue and form usable and stale results cannot win', async () => {
+  // Check and list used to serialize and lock every input until both finished.
+  await mountSettings()
+  let finish!: (answer: any) => void
+  let signal!: AbortSignal
+  api.checkModel = (_: any, options: any) => {
+    signal = options.signal
+    return new Promise(resolve => { finish = resolve })
+  }
+  api.models = async () => ({models:['first-option']})
+  await act(async () => button('检测连接').props.onClick())
+  assert.match(renderedText(renderer!.root), /first-option/)
+  const modelField = renderer!.root.findByProps({'aria-label':'模型名称'})
+  assert.equal(renderer!.root.findAllByType('fieldset').find(n => n.findAllByProps({'aria-label':'模型名称'}).length)!.props.disabled, false)
+  await act(async () => modelField.props.onChange({target:{value:'new-model'}}))
+  assert.ok(signal.aborted)
+  await act(async () => finish({available:true,returned_model:'stale-model'}))
+  assert.doesNotMatch(renderedText(renderer!.root), /stale-model/)
+  assert.match(renderedText(renderer!.root), /first-option/)
+})
+
+test('inference can succeed before the catalogue and changing endpoints cancels the list', async () => {
+  // A completed check belongs to one model, a list belongs to one endpoint.
+  await mountSettings()
+  let finish!: (answer: any) => void
+  let signal!: AbortSignal
+  api.models = (_: any, options: any) => {
+    signal = options.signal
+    return new Promise(resolve => { finish = resolve })
+  }
+  api.checkModel = async () => ({available:true,returned_model:'actual-model'})
+  await act(async () => button('检测连接').props.onClick())
+  assert.match(renderedText(renderer!.root), /actual-model/)
+  await act(async () => renderer!.root.findByProps({'aria-label':'接口地址'}).props.onChange({target:{value:'http://changed.test'}}))
+  assert.ok(signal.aborted)
+  assert.equal(button('获取模型列表').props.disabled, true)
+  await act(async () => finish({models:['stale-option']}))
+  assert.doesNotMatch(renderedText(renderer!.root), /actual-model|stale-option/)
+})
+
+test('a list failure does not erase a successful draft check', async () => {
+  // Gateways can answer inference even when they do not offer /models.
+  await mountSettings()
+  api.models = async () => { throw new Error('catalogue unavailable') }
+  api.checkModel = async () => ({available:true,returned_model:'alias-1'})
+  await act(async () => button('检测连接').props.onClick())
+  assert.match(renderedText(renderer!.root), /catalogue unavailable/)
+  assert.match(renderedText(renderer!.root), /alias-1/)
+})
+
+test('cancelling both probes leaves the same draft ready for another check', async () => {
+  // A cancelled fetch may complete after a replacement check. Neither its
+  // value nor its completion handler can reset the newer request.
+  await mountSettings()
+  const signals: AbortSignal[] = []
+  const pending = (_: unknown, options: any) => {
+    signals.push(options.signal)
+    return new Promise(() => {})
+  }
+  api.models = pending
+  api.checkModel = pending
+  await act(async () => button('检测连接').props.onClick())
+  await act(async () => button('取消请求').props.onClick())
+  assert.equal(signals.length, 2)
+  assert.ok(signals.every(signal => signal.aborted))
+  api.models = async () => ({models:['retry-model'], source:'host'})
+  api.checkModel = async () => ({available:true,returned_model:'retry-answer'})
+  await act(async () => button('检测连接').props.onClick())
+  assert.match(renderedText(renderer!.root), /retry-answer/)
+  assert.match(renderedText(renderer!.root), /运行中的宿主返回 1 个模型/)
 })
 
 test('a failed online apply displays the model that was already saved', async () => {

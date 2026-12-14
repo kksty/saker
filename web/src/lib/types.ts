@@ -538,6 +538,14 @@ export interface Ref {
   locator: string
 }
 
+/** Why a session read projection did not show a row's assertion content. A
+ *  withheld row keeps its identity and this state only; a normal record with an
+ *  empty summary has no `withheld` and keeps its fields. */
+export interface FactWithheld {
+  reason: string
+  note?: string
+}
+
 export interface Fact {
   /** Stable declaration identity from the writer (dedupes re-imports/new observations). */
   declaration_id?: string
@@ -547,6 +555,10 @@ export interface Fact {
   claim_hash?: string
   /** When the observation happened (not when it was recorded). */
   observed_at?: string
+  /** Document-declared effective time: when the claim takes effect. Separate
+   *  from observed_at and the ledger's entry clocks; absent means the document
+   *  did not provide one, and no read path fills it from another time. */
+  effective_at?: string
   /** Execution-site reference the observation came from (context, not a hash). */
   execution_context_ref?: string
   id: string
@@ -554,6 +566,12 @@ export interface Fact {
   kind: string // host|service|cred|vuln|loot|artifact|note
   title: string
   summary: string
+  /** Display state of this read: the summary was clipped for a prompt. Not
+   *  claim content; a summary that already ended with "…" is not marked unless
+   *  this read clipped it. */
+  summary_truncated?: boolean
+  /** Session-read placeholder: assertion content is not shown in that read. */
+  withheld?: FactWithheld
   doc?: string
   /** The writer's own base, not a derived trust score: observed|inferred. A
    *  review record never changes it. */
@@ -934,6 +952,10 @@ export interface FactCompareTimes {
   first_created_at?: string
   entered_at?: string
   declared_at?: string
+  /** Effective time the document declared for this assertion version.
+   *  Absent means the document did not provide one; never filled from
+   *  observed_at/entered_at/declared_at. */
+  effective_at?: string
   unknown?: string[]
 }
 
@@ -1024,6 +1046,7 @@ export interface FactCompareMention {
   record_type:
     | 'intent'
     | 'intent_note'
+    | 'notebook'
     | 'interjection'
     | 'handoff'
     | 'goal'
@@ -1033,6 +1056,15 @@ export interface FactCompareMention {
     | 'review'
   record_id: string
   label?: string
+  /** Recorded writer of a note when one exists (e.g. the commander notebook);
+   *  absent means the record did not record its author. Never inferred. */
+  by?: string
+  /** Note/message body for note-like records (notebook, intent note,
+   *  interjection, handoff note). Undefined means this read carried no body. */
+  text?: string
+  /** The note's own revision when the record keeps one (the commander
+   *  notebook); not an assertion version. Zero/absent = not recorded. */
+  version?: number
   fields: string[]
   at?: string
   claim_versions?: Record<string, number>
@@ -1091,6 +1123,20 @@ export interface FactCompareResult {
   indirect?: FactCompareIndirect
   gaps: string[]
   hints?: FactCompareHint[]
+  read_at: string
+  snapshot_version: { epoch: string; seq: number }
+}
+
+/** GET /api/facts/{id}/revisions (operator only): every assertion version of one
+ *  fact, oldest-to-newest, plus the records that name it. Because the read is
+ *  single-fact, the direct references are all in `direct_references.shared`
+ *  (their `claim_versions` key is the fact id). Absent versions/times stay
+ *  explicit unknowns; nothing is derived or merged by title. */
+export interface FactRevisionsResult {
+  fact_id: string
+  current_claim_version: number
+  versions: FactCompareSide[]
+  direct_references: FactCompareDirect
   read_at: string
   snapshot_version: { epoch: string; seq: number }
 }
@@ -2532,7 +2578,7 @@ export interface MCPServerConfig {
   timeoutSeconds?: number
 }
 
-/** GET /api/settings/check: one bounded connectivity probe. */
+/** POST /api/settings/check: one bounded connectivity probe. */
 export interface SettingsCheck {
   probed?: boolean
   available: boolean
@@ -2544,7 +2590,7 @@ export interface SettingsCheck {
   source?: 'host' | 'self' | string
 }
 
-/** GET /api/models: the endpoint's catalogue, read by the controller. */
+/** GET (saved) or POST (draft) /api/models: the endpoint's catalogue, read by the controller. */
 export interface ModelsCatalog {
   models: string[]
   limits: Record<string, number>

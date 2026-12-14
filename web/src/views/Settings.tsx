@@ -1,7 +1,8 @@
 import { errorText } from '@/lib/error-text'
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Cable, Check, Eye, EyeOff, FolderCog, KeyRound, TriangleAlert } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, Input, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, Skeleton, Spinner, Textarea } from '@cyber/ui'
+import { Pagination } from '@/components/Pagination'
 import { Page, Panel } from '@/components/Page'
 import { GuardrailPolicyCard } from '@/components/GuardrailPolicyCard'
 import { ProjectSettingsCard } from '@/components/ProjectSettingsCard'
@@ -14,6 +15,7 @@ import {
   connectionNumberHint,
   connectionProblems,
   mcpServersDraftText,
+  modelCatalogSummary,
   parseMCPServersDraft,
   retentionBytesFromDraft,
   retentionDraft,
@@ -26,7 +28,7 @@ import {
   TRAFFIC_RETENTION_MIN_MIB,
   type ConnectionNumberField,
 } from '@/lib/settings'
-import type { EgressStatus, RuntimeSettings, SettingsCheck, SettingsView } from '@/lib/types'
+import type { EgressStatus, ModelsCatalog, RuntimeSettings, SettingsCheck, SettingsView } from '@/lib/types'
 
 const SETTINGS_TABS = [
   { id: 'model', label: '模型连接', icon: Cable },
@@ -435,17 +437,53 @@ function SettingsField({ id, label, hint, hintID, error, errorID, children }: {
 
 type ConnectionDraft = {base_url:string; api_key:string; model:string; provider:string; context_window:string; max_tokens:string}
 function connectionDraft(value: SettingsView): ConnectionDraft {
- return {base_url:value.base_url||'', api_key:'', model:value.model||'', provider:value.provider||'openai', context_window:value.context_window ? String(value.context_window) : '', max_tokens:value.max_tokens ? String(value.max_tokens) : ''}
+ return {base_url:value.base_url||'', api_key:'', model:value.model||'', provider:value.provider ?? '', context_window:value.context_window ? String(value.context_window) : '', max_tokens:value.max_tokens ? String(value.max_tokens) : ''}
 }
+// A catalogue and an inference may finish in either order. Invalidating a
+// request also ignores replies from transports that finished before abort().
+function useModelRequest<T>() {
+ const pending = useRef<AbortController>()
+ const [state, setState] = useState<{loading?: boolean; data?: T; error?: string}>({})
+ useEffect(() => () => pending.current?.abort(), [])
+ function reset() {
+  pending.current?.abort()
+  pending.current = undefined
+  setState({})
+ }
+ async function run(load: (signal: AbortSignal) => Promise<T>) {
+  if (pending.current) return
+  const request = new AbortController()
+  pending.current = request
+  setState({ loading: true })
+  try {
+   const data = await load(request.signal)
+   if (!request.signal.aborted) setState({ data })
+  } catch (e) {
+   if (!request.signal.aborted) setState({ error: errorText(e) })
+  } finally {
+   if (pending.current === request) pending.current = undefined
+  }
+ }
+ return { ...state, reset, run }
+}
+
+const MODELS_PER_PAGE = 20
+
 function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  const baseline = useRef<ConnectionDraft>()
  const [draft,setDraft] = useState<ConnectionDraft>({base_url:'',api_key:'',model:'',provider:'openai',context_window:'',max_tokens:''})
- const [busy,setBusy] = useState<'save' | 'check' | null>(null)
+ const [saving,setSaving] = useState(false)
  const lock=useRef(false)
  const [error,setError] = useState('')
- // The last explicit connectivity probe: rendered with its source so "host
- // measured" and "controller self-probe" are not confused.
- const [probe,setProbe] = useState<SettingsCheck>()
+ const inference = useModelRequest<SettingsCheck>()
+ const catalogue = useModelRequest<ModelsCatalog>()
+ const [filter, setFilter] = useState('')
+ const [offset, setOffset] = useState(0)
+ function clearCatalogue() {
+  catalogue.reset()
+  setFilter('')
+  setOffset(0)
+ }
  // The save outcome ("online" | "restart" | "saved"), which is not the same as
  // "persisted": MCP/search changes need the scan restart to take effect.
  const [apply,setApply] = useState<{tone:'success'|'warning'|'info';text:string}|null>(null)
@@ -462,6 +500,12 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  useEffect(()=>{
   if (!settings.data) return
   const next=connectionDraft(settings.data), old=baseline.current
+  if (old && (old.base_url !== next.base_url || old.provider !== next.provider)) {
+   clearCatalogue()
+   inference.reset()
+  } else if (old && old.model !== next.model) {
+   inference.reset()
+  }
   baseline.current=next
   setDraft(current=>{const merged={...current}; for(const key of Object.keys(next) as (keyof ConnectionDraft)[]) if(!old || current[key]===old[key]) merged[key]=next[key]; return merged})
  },[settings.data])
@@ -469,9 +513,13 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  useEffect(()=>{if(!dirty)return; const prevent=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''}; window.addEventListener('beforeunload',prevent); return()=>window.removeEventListener('beforeunload',prevent)},[dirty])
  const change=(key:keyof ConnectionDraft,value:string,badInput=false)=>{
   setDraft(current=>({...current,[key]:value}))
-  // The catalogue belongs to the gateway. Keep it while choosing a model;
-  // clearing it for other edits avoids showing results from a changed connection.
-  if (key !== 'model') setProbe(undefined)
+  // The catalogue belongs to the gateway and the check to one model.
+  if (key === 'base_url' || key === 'provider' || key === 'api_key') {
+   clearCatalogue()
+   inference.reset()
+  } else if (key === 'model') {
+   inference.reset()
+  }
   if(key==='context_window'||key==='max_tokens'){
    badInputFields.current[key]=badInput
    setFieldErrors(current=>{
@@ -507,7 +555,8 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
    ;(problems[0].field==='context_window'?contextRef:maxTokensRef).current?.focus()
    return
   }
-  lock.current=true;setBusy('save');setError('');setApply(null);setProbe(undefined);setFieldErrors({})
+  inference.reset(); clearCatalogue()
+  lock.current=true;setSaving(true);setError('');setApply(null);setFieldErrors({})
   try{
    const body={...draft,context_window:Number(draft.context_window||0),max_tokens:Number(draft.max_tokens||0)}
    if(!Number.isSafeInteger(body.context_window)||!Number.isSafeInteger(body.max_tokens)||body.context_window<0||body.max_tokens<0)throw Error('上下文窗口与输出上限必须是非负整数')
@@ -534,22 +583,34 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
    }
   } finally {
    lock.current = false
-   setBusy(null)
+   setSaving(false)
   }
  }
- async function check(){
-  if(lock.current)return
-  lock.current=true;setBusy('check');setError('');setProbe(undefined)
-  // A failed probe is an answer (the server reports it as 200 with available
-  // false), so it is rendered as a result rather than thrown as a transport
-  // error; only a real HTTP failure reaches the catch.
-  try{setProbe(await api.checkModel())}catch(e){setError(errorText(e))}finally{lock.current=false;setBusy(null)}
+ const {base_url, api_key, model, provider} = draft
+ const endpointChanged = base_url.trim() !== settings.data?.base_url
+ const canProbe = !saving && !settings.loading && !!base_url.trim() &&
+  (!!api_key.trim() || (!endpointChanged && !!settings.data?.api_key_set))
+ function listModels() {
+  setOffset(0)
+  setFilter('')
+  void catalogue.run(async signal => {
+   const result = await api.models({base_url, api_key, provider, model: ''}, {signal, timeoutMs: 10000})
+   return {...result, models: [...new Set(result.models)]}
+  })
+ }
+ function check() {
+  if (!canProbe || !model.trim()) return
+  if (!catalogue.data && !catalogue.loading) listModels()
+  void inference.run(signal => api.checkModel({base_url, api_key, provider, model}, {signal, timeoutMs: 35000}))
  }
  const describedBy = (name: 'base_url'|'model'|'api_key'|'provider') => (name==='api_key' ? id('api-key-hint') : id(`${name}-hint`))
  const numberDescribedBy = (field: ConnectionNumberField) =>
   [id(`${field}-hint`), fieldErrors[field] ? id(`${field}-error`) : ''].filter(Boolean).join(' ')
- const catalogue = [...new Set(probe?.models)]
- const probeSummary = probe && checkProbeSummary(probe)
+ const matches = useMemo(() => {
+  const query = filter.trim().toLowerCase()
+  return catalogue.data?.models.filter(id => id.toLowerCase().includes(query)) ?? []
+ }, [filter, catalogue.data])
+ const probeSummary = inference.data && checkProbeSummary(inference.data)
  return <Panel title="模型网关" extra={
   settings.data && <Badge variant={settings.data.configured ? 'success' : 'muted'} size="sm">{settings.data.configured ? '已配置' : '未配置'}</Badge>
  } bodyClassName="@container space-y-4">
@@ -558,14 +619,14 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
   {/* The form exists for Enter-to-save and for the field grouping; noValidate
       keeps the custom error text (with field ids and focus routing) in charge. */}
   <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }} className="space-y-4">
-   <fieldset disabled={!!busy || settings.loading} className="grid gap-4 @md:grid-cols-2">
+   <fieldset disabled={saving || settings.loading} className="grid gap-4 @md:grid-cols-2">
     <SettingsField id={id('base_url')} label="接口地址" hintID={id('base_url-hint')} hint="填写网关 API 的根地址。">
      <Input id={id('base_url')} aria-label="接口地址" aria-describedby={describedBy('base_url')} type="text" inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" enterKeyHint="next" value={draft.base_url} onChange={e=>change('base_url',e.target.value)} placeholder="http://127.0.0.1:4000/v1" />
     </SettingsField>
-    <SettingsField id={id('model')} label="模型名称" hintID={id('model-hint')} hint="填写网关提供的模型名称。">
+    <SettingsField id={id('model')} label="模型名称" hintID={id('model-hint')} hint="可先获取模型列表，或手动填写。检测不会保存修改。">
      <Input id={id('model')} aria-label="模型名称" aria-describedby={describedBy('model')} type="text" inputMode="text" autoComplete="off" spellCheck={false} autoCapitalize="none" enterKeyHint="next" value={draft.model} onChange={e=>change('model',e.target.value)} placeholder="网关暴露的模型名称" />
     </SettingsField>
-    <SettingsField id={id('api_key')} label="API Key" hintID={id('api-key-hint')} hint={settings.data?.api_key_set ? '留空保留已保存的密钥。' : '填写网关提供的 API Key。'}>
+    <SettingsField id={id('api_key')} label="API Key" hintID={id('api-key-hint')} hint={endpointChanged && settings.data?.api_key_set ? '检测新地址需填写密钥。留空直接保存会沿用原密钥。' : settings.data?.api_key_set ? '留空保留已保存的密钥。' : '填写网关提供的 API Key。'}>
      <div className="flex items-center gap-1.5">
       <Input id={id('api_key')} aria-label="API Key" aria-describedby={describedBy('api_key')} type={revealKey?'text':'password'} autoComplete="new-password" spellCheck={false} autoCapitalize="none" enterKeyHint="next" value={draft.api_key} onChange={e=>change('api_key',e.target.value)} />
       <Button type="button" size="icon" variant="outline" className="shrink-0" aria-pressed={revealKey} aria-label={revealKey?'隐藏 API Key':'显示 API Key'} title={revealKey?'隐藏 API Key':'显示 API Key'} onClick={()=>setRevealKey(current=>!current)}>
@@ -608,16 +669,44 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
   <div aria-live="polite" className="space-y-2">
    {error && <Callout tone="destructive">{error}</Callout>}
    {apply && <Callout tone={apply.tone}>{apply.text}</Callout>}
+   {inference.error && <Callout tone="destructive">检测连接失败 · {inference.error}</Callout>}
+   {catalogue.error && <Callout tone="warning">获取模型列表失败 · {catalogue.error}</Callout>}
    {probeSummary && <Callout tone={probeSummary.tone}><span className="saker-break">{probeSummary.text}</span></Callout>}
   </div>
-  {catalogue.length > 0 && (
+  {settings.data && (
+   <p className="text-caption text-ink-3">已保存的模型 <strong className="saker-break font-mono font-medium text-ink-2">{settings.data.model || '未配置'}</strong></p>
+  )}
+  <div className="saker-settings-actions flex flex-wrap items-center gap-2">
+   <Button onClick={() => void save()} disabled={saving || !dirty} aria-busy={saving}>
+    {saving && <Spinner size="sm" />}
+    保存并应用
+   </Button>
+   <Button variant="outline" onClick={listModels} disabled={!canProbe || !!catalogue.loading} aria-busy={!!catalogue.loading}>
+    {catalogue.loading && <Spinner size="sm" />}
+    {catalogue.loading ? '获取中…' : '获取模型列表'}
+   </Button>
+   <Button variant="outline" onClick={check} disabled={!canProbe || !!inference.loading || !model.trim()} aria-busy={!!inference.loading}
+    title={!model.trim() ? '请先获取列表或填写模型名称' : '使用当前填写的配置检测，不会保存'}>
+    {inference.loading && <Spinner size="sm" />}
+    {inference.loading ? '检测中…' : '检测连接'}
+   </Button>
+   {(inference.loading || catalogue.loading) && <Button variant="ghost" onClick={() => {
+    if (inference.loading) inference.reset()
+    if (catalogue.loading) clearCatalogue()
+   }}>取消请求</Button>}
+   {dirty && <span className="text-caption text-ink-3">有未保存的修改</span>}
+  </div>
+  {catalogue.data && catalogue.data.models.length > 0 && (
    <section aria-labelledby={id('catalogue')} className="space-y-2 rounded-lg border border-hairline bg-surface-2/40 p-3">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-     <p id={id('catalogue')} className="text-ui font-medium text-ink">可用模型（{catalogue.length}）</p>
-     <p className="text-caption text-ink-3">点选即可填入模型名称。保存后可检测新模型。</p>
+     <p id={id('catalogue')} className="text-ui font-medium text-ink">{modelCatalogSummary(catalogue.data)}</p>
+     <p className="text-caption text-ink-3">点选填入模型名称，再检测该模型。保存后生效。</p>
     </div>
-    <ul role="list" className="saker-scroll max-h-48 space-y-1.5 overflow-y-auto p-1">
-     {catalogue.map(model => (
+    {catalogue.data.models.length > MODELS_PER_PAGE && <Input type="search" aria-label="筛选模型" placeholder="按模型名称筛选" value={filter}
+     onChange={event => { setFilter(event.target.value); setOffset(0) }} />}
+    {matches.length === 0 && <p role="status" className="text-caption text-ink-3">没有匹配的模型</p>}
+    <ul key={offset} role="list" className="saker-scroll max-h-48 space-y-1.5 overflow-y-auto p-1">
+     {matches.slice(offset, offset + MODELS_PER_PAGE).map(model => (
       <li key={model}>
        <Button
         type="button"
@@ -632,28 +721,13 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
       </li>
      ))}
     </ul>
+    {matches.length > MODELS_PER_PAGE && <Pagination label="模型列表分页"
+     previous={offset ? () => setOffset(offset - MODELS_PER_PAGE) : undefined}
+     next={offset + MODELS_PER_PAGE < matches.length ? () => setOffset(offset + MODELS_PER_PAGE) : undefined}>
+     {offset + 1}–{Math.min(offset + MODELS_PER_PAGE, matches.length)} / {matches.length}
+    </Pagination>}
    </section>
   )}
-  {settings.data && (
-   <p className="text-caption text-ink-3">已保存的模型 <strong className="saker-break font-mono font-medium text-ink-2">{settings.data.model || '未配置'}</strong></p>
-  )}
-  <div className="saker-settings-actions flex flex-wrap items-center gap-2">
-   <Button onClick={() => void save()} disabled={!!busy || !dirty} aria-busy={busy === 'save'}>
-    {busy === 'save' && <Spinner size="sm" />}
-    保存并应用
-   </Button>
-   <Button
-    variant="outline"
-    onClick={() => void check()}
-    disabled={!!busy || !!dirty || !settings.data?.configured}
-    title={dirty ? '保存修改后可以检测连接' : undefined}
-    aria-busy={busy === 'check'}
-   >
-    {busy === 'check' && <Spinner size="sm" />}
-    {busy === 'check' ? '检测中…' : '检测连接'}
-   </Button>
-   {dirty && <span className="text-caption text-ink-3">有未保存的修改</span>}
-  </div>
  </Panel>
 }
 

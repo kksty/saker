@@ -27,6 +27,7 @@ import type {
   Event,
   Fact,
   FactCompareResult,
+  FactRevisionsResult,
   FleetResponse,
   Goal,
   GoalCoverage,
@@ -163,6 +164,8 @@ export function formatIntentActionError(error: unknown): string {
   }
   return error instanceof Error ? error.message : String(error)
 }
+
+type ModelConnectionInput = Pick<SettingsView, 'base_url' | 'api_key' | 'model' | 'provider'>
 
 /**
  * Optional transport controls for one API read or write.
@@ -396,15 +399,12 @@ export const api = {
   // value (a PUT body is never a full replacement).
   saveRuntimeSettings: (body: { auxiliary_concurrency?: number }) =>
     put<RuntimeSettings>('/api/runtime-settings', body),
-  // One explicit connectivity check against the saved unified gateway. The key
-  // stays on the server; probed/ms/models/source are server metadata: source
-  // "host" means the live harness measured it, "self" the controller's probe.
-  checkModel: (options?: RequestOptions) =>
-    post<SettingsCheck>('/api/settings/check', undefined, options),
-  // The endpoint's own catalogue, read by the controller (the API key never
-  // leaves the server). An empty list is not an answer: the call fails instead.
-  models: () => get<ModelsCatalog>('/api/models'),
-
+  // Explicit draft checks do not write the profile. The saved key stays on
+  // the server and draft credentials travel in the POST body only.
+  checkModel: (draft: ModelConnectionInput, options?: RequestOptions) =>
+    post<SettingsCheck>('/api/settings/check', draft, options),
+  models: (draft: ModelConnectionInput, options?: RequestOptions) =>
+    post<ModelsCatalog>('/api/models', draft, options),
 
   // The instance default for --max-runs rides along so the project-concurrency
   // form can show "inherit N" instead of guessing; round_timeout_seconds is the
@@ -751,6 +751,12 @@ export const api = {
         with_claim: params.with_claim || undefined,
       })}`,
     ),
+  // Operator-side revision read for one fact: every assertion version
+  // oldest-to-newest plus the records that name it (the commander notebook
+  // among them). Notes keep the assertion version they recorded; unknown or
+  // absent versions stay explicit. Read-only; harness sessions get 404.
+  factRevisions: (id: string) =>
+    get<FactRevisionsResult>(`${pbase()}/api/facts/${encodeURIComponent(id)}/revisions`),
   // Verification is an append-only record: the 202 queues a real verifier run
   // and the verdict lands in reviews[]; no fact field changes.
   verifyFact: (id: string) =>

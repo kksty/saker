@@ -31,6 +31,7 @@ import { EvidencePreview } from '@/components/EvidencePreview'
 import { DoneDeclaredBadge } from '@/components/DoneDeclaredBadge'
 import { FactClaimDetail, FactClaimProvenance } from '@/components/FactClaimDetail'
 import { FactCompare } from '@/components/FactCompare'
+import { FactRevisions } from '@/components/FactRevisions'
 import { IntentContextEditor } from '@/components/IntentContextEditor'
 import { IntentPlanEditor } from '@/components/IntentPlanEditor'
 import { RetryIntentDialog } from '@/components/RetryIntentDialog'
@@ -892,6 +893,10 @@ function NodeWorkspace({
             />
           )}
 
+          {/* 文档修订对照：点「修订对照」时才读取全部断言版本与引用它的笔记；
+              不随面板自动请求。按事实 ID 重置，避免把上一条事实的版本留在新事实下。 */}
+          {isFact && detailFact && <FactRevisions key={detailFact.id} fact={detailFact} />}
+
           {isFact && detailEvidence && (
             <Section id="graph-node-evidence" title={`证据（${detailEvidence.length}）`}>
               {detailEvidence.length === 0 && (
@@ -1530,4 +1535,3 @@ function isnStatus(s: string): boolean {
 }
 
 export default GraphNodePanel
-

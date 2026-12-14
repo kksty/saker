@@ -22,16 +22,24 @@ import {
   compareBasisLabel,
   compareBasisTone,
   compareDirectGroups,
+  compareEffectiveDate,
+  compareEffectiveDateText,
   compareEvidenceNotChecked,
   compareEvidenceNeedsAttention,
   compareEvidenceStatusLabel,
   compareEvidenceTone,
   compareFactDeepLink,
   compareIntentDeepLink,
+  compareMentionAuthorLine,
   compareMentionFieldsText,
+  compareMentionIsNoteLike,
+  compareMentionKey,
   compareMentionNamesBoth,
+  compareMentionNoteVersionText,
   compareMentionTargetsLabel,
+  compareMentionTextLabel,
   compareMentionVersionText,
+  compareMentionWrittenAtText,
   comparePathLabel,
   compareRecordTypeLabel,
   compareSideIsOldVersion,
@@ -235,6 +243,7 @@ function CompareSideCard({
 }) {
   const assertion = side.assertion
   const factLink = compareFactDeepLink(pathname, side, other)
+  const effective = compareEffectiveDate(side)
   return (
     <div className="rounded-md border border-hairline bg-surface-2/30 px-2.5 py-2" data-compare-side={side.fact_id}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -281,9 +290,20 @@ function CompareSideCard({
 
       {assertion ? (
         <div className="mt-1.5 space-y-1">
-          <div className="saker-break text-[12px] font-medium text-ink">{assertion.title || '（无标题）'}</div>
-          {assertion.summary ? (
-            <div className="saker-break text-[12px] leading-relaxed text-ink-2">{assertion.summary}</div>
+          {assertion.withheld ? (
+            <Callout tone="warning">
+              本次读取未展示这一版的正文：{assertion.withheld.note || assertion.withheld.reason}
+            </Callout>
+          ) : (
+            <>
+              <div className="saker-break text-[12px] font-medium text-ink">{assertion.title || '（无标题）'}</div>
+              {assertion.summary ? (
+                <div className="saker-break text-[12px] leading-relaxed text-ink-2">{assertion.summary}</div>
+              ) : null}
+            </>
+          )}
+          {assertion.summary_truncated ? (
+            <div className="text-[11px] text-warning">本次读取展示的摘要被裁剪；完整摘要不在这个视图里。</div>
           ) : null}
           {assertion.doc ? (
             <details className="rounded border border-hairline px-1.5 py-1">
@@ -293,30 +313,39 @@ function CompareSideCard({
               </div>
             </details>
           ) : null}
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
-            <SideTime label="观察于" value={side.times.observed_at} />
-            <SideTime label="首次创建" value={side.times.first_created_at} />
-            <SideTime label="该版入账" value={side.times.entered_at} />
-            <SideTime label="该版声明" value={side.times.declared_at} />
-          </div>
-          {side.times.unknown && side.times.unknown.length > 0 ? (
-            <div className="text-[11px] leading-relaxed text-ink-3">
-              {side.times.unknown.map((line, i) => (
-                <div key={i}>未知：{line}</div>
-              ))}
-            </div>
-          ) : null}
-          {compareSideUnknownLines(side).length > (side.times.unknown?.length ?? 0) ? (
-            <div className="text-[11px] leading-relaxed text-ink-3">
-              {(side.unknown ?? []).map((line, i) => (
-                <div key={i}>未知：{line}</div>
-              ))}
-            </div>
-          ) : null}
         </div>
       ) : (
-        <div className="mt-1.5 text-[12px] text-warning">该断言版本的内容未知；下面只列当前记录与历史入口。</div>
+        <div className="mt-1.5 text-[12px] text-warning">该断言版本的内容未知；下面只列缺口与入口。</div>
       )}
+
+      {/* The time fields are shown for every side, including an unknown version:
+          生效日 is its own recorded field — 未提供 when this version exists without
+          one, 未知 when the version content is unknown — and is never filled
+          from 观察/入账/声明 below. */}
+      <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
+        <span className="text-ink-3">生效日</span>
+        <span className={`saker-break ${effective.kind === 'provided' ? 'text-ink-2' : 'text-warning'}`}>
+          {compareEffectiveDateText(side, fmtTime)}
+        </span>
+        <SideTime label="观察于" value={side.times.observed_at} />
+        <SideTime label="首次创建" value={side.times.first_created_at} />
+        <SideTime label="该版入账" value={side.times.entered_at} />
+        <SideTime label="该版声明" value={side.times.declared_at} />
+      </div>
+      {side.times.unknown && side.times.unknown.length > 0 ? (
+        <div className="text-[11px] leading-relaxed text-ink-3">
+          {side.times.unknown.map((line, i) => (
+            <div key={i}>未知：{line}</div>
+          ))}
+        </div>
+      ) : null}
+      {compareSideUnknownLines(side).length > (side.times.unknown?.length ?? 0) ? (
+        <div className="text-[11px] leading-relaxed text-ink-3">
+          {(side.unknown ?? []).map((line, i) => (
+            <div key={i}>未知：{line}</div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="mt-1.5 border-t border-hairline pt-1.5">
         <div className="text-[11px] text-ink-3">原件（{side.evidence.length}）</div>
@@ -450,7 +479,7 @@ function CompareDirectBlock({ data, pathname }: { data: FactCompareResult; pathn
             </div>
             <div className="text-[11px] text-ink-3">{group.note}</div>
             {group.rows.map((mention) => {
-              const key = `${mention.record_type}/${mention.record_id}`
+              const key = compareMentionKey(mention)
               if (seen.has(key)) return null
               seen.add(key)
               // Re-target the version map onto the actual side ids for display.
@@ -485,6 +514,8 @@ function MentionWithIDs({
   rightID: string
   pathname: string
 }) {
+  const noteLike = compareMentionIsNoteLike(mention)
+  const noteVersionText = compareMentionNoteVersionText(mention)
   return (
     <div className="rounded border border-hairline px-1.5 py-1 text-[12px]">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -495,9 +526,32 @@ function MentionWithIDs({
         <Badge size="sm" variant={compareMentionNamesBoth(mention) ? 'primary' : 'muted'}>
           {compareMentionTargetsLabel(mention)}
         </Badge>
-        {mention.at ? <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">{fmtTime(mention.at)}</span> : null}
+        {!noteLike && mention.at ? (
+          <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">{fmtTime(mention.at)}</span>
+        ) : null}
       </div>
       {mention.label ? <div className="saker-break text-[11px] text-ink-2">{mention.label}</div> : null}
+      {noteLike || noteVersionText ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-2">
+          {noteLike ? (
+            <>
+              <span>{compareMentionAuthorLine(mention)}</span>
+              <span>写于：{compareMentionWrittenAtText(mention, fmtTime)}</span>
+            </>
+          ) : null}
+          {noteVersionText ? (
+            <span title="笔记自身的修订号，不是它引用的断言版本">{noteVersionText}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {mention.text ? (
+        <div className="mt-0.5">
+          <div className="text-[11px] text-ink-3">{compareMentionTextLabel(mention.record_type)}：</div>
+          <div className="saker-break whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{mention.text}</div>
+        </div>
+      ) : noteLike ? (
+        <div className="text-[11px] text-warning">本次读取没有这条笔记的正文。</div>
+      ) : null}
       <div className="font-mono text-[11px] text-ink-3">{compareMentionFieldsText(mention)}</div>
       <div className="flex flex-wrap gap-x-3 text-[11px] text-ink-2">
         {mention.targets.includes('left') ? <span>左（{leftID}）：{compareMentionVersionText(mention, leftID)}</span> : null}
