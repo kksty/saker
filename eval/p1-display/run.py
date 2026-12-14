@@ -166,6 +166,10 @@ def call_gateway(base_url: str, api_key: str, payload: dict, *, timeout: float) 
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/json",
         "Authorization": "Bearer " + api_key,
+        # OpenCode Go sits behind Cloudflare, which rejects the default
+        # Python-urllib User-Agent with 403/1010. Use the same client identity
+        # as the harness and the P4 real-model runner.
+        "User-Agent": "cyber-harness/0.x",
         "x-opencode-session": "p1-display-" + uuid.uuid4().hex,
     })
     try:

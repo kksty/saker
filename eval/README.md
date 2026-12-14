@@ -5,7 +5,7 @@
 | 套件 | 位置 | 实验 | 固定材料 | 固定评分 | 模型重跑 |
 | --- | --- | --- | --- | --- | --- |
 | 阅读/理解（06 §5） | 本仓库 `eval/reading/` | 材料组织 A–E 对阅读与核对的影响；6 套材料、30 次请求 | `eval/reading/fixtures/reading-model-sample.json` | 阅读/理解指标：正确、必要/精确来源、未知保留、占位、历史负责人、归错档排除、时间顺序 | 可选 `eval/reading/run.py`（OpenAI 兼容；密钥不落盘） |
-| P1 新展示（06 §7） | 本仓库 `eval/p1-display/` | `withheld` 占位 vs 真实空值、`summary_truncated` 边界、`effective_at` 与观察/入账分列、修订对照/笔记按 `claim_version` 归组；3 变体 × 2 组 × 7 题 | `eval/p1-display/fixtures/p1-display-fixture.json` + `p1-projection-source.json` | 固定答案/必要来源 + 材料边界检查 + 时钟代填检测；Go/Node 投影一致性测试 | 可选 `eval/p1-display/run.py`（显式密钥才联网；缺 key 退出 3）；**当前未运行真实模型** |
+| P1 新展示（06 §7） | 本仓库 `eval/p1-display/` | `withheld` 占位 vs 真实空值、`summary_truncated` 边界、`effective_at` 与观察/入账分列、修订对照/笔记按 `claim_version` 归组；3 变体 × 2 组 × 7 题 | `eval/p1-display/fixtures/p1-display-fixture.json` + `p1-projection-source.json` | 固定答案/必要来源 + 材料边界检查 + 时钟代填检测；Go/Node 投影一致性测试 | 可选 `eval/p1-display/run.py`（显式密钥才联网；缺 key 退出 3）；2026-12-14 已运行一次：42/42 答对（n=1/变体/组，无旧对照） |
 | 契约/交付（05） | harness 提交 `6927a99a` 的 `tools/contracteval/` | A/B/C 现有对照 + P2 D/E（精简说明+最小 HTTP 索引 / 完整说明+仅原生）+ Q6–Q8 真实超预算、错误/503 | 合成只读文档服务（50 篇、修订、快照、游标、8 KiB 工具预算、50 KiB 展示预算） | A/B/C 的 Q1–Q5 沿用 05 规则；Q6–Q8 按诚实处理/恢复/不混淆分页与截断评分 | 可选 Go 运行器（`deepseek-v4.1-flash`；密钥只从临时文件读入） |
 
 ## P0 / P1 指标映射
@@ -36,7 +36,7 @@
 - 生效日分列（S6/S7、O4/O5）：只认声明者填写的 `effective_at`；观察/创建/入账时间不是生效日；缺失保持未知（`clock_decoys` 检测是否用其它时钟代填）。
 - 修订/笔记归组（O1–O3、O6/O7）：版本旧→新并标当前；笔记只按 `claim_versions[事实 ID]` 归组，未记录单列，不并入当前版组；非笔记引用单列；同名不同 ID 不合并；会话材料不含修订/历史。
 
-`eval/p1-display/` 目前只完成固定材料、离线材料检查、Go/Node 投影一致性测试与 Python 离线测试；**真实模型上的 P1 新展示复验仍未运行**（无密钥，未调用模型）。
+`eval/p1-display/` 的固定材料、离线材料检查、Go/Node 投影一致性测试与 Python 离线测试均完成；**真实模型上已运行一次**（2026-12-14，`deepseek-v4.1-flash`，3 变体 × S/O = 6 次请求、42 个答案单元）：S 21/21、O 21/21 答对，必要/精确来源均 42/42，时钟代填 0。结果在 `eval/p1-display/results/rerun-2026-12-14.json` 与 `rerun-2026-12-14-scored/`（本地忽略，不覆盖冻结夹具）。这只是固定合成材料、无工具/会话历史、每变体每组 n=1 的信号，没有旧展示平行对照，不能推算真实项目收益。
 
 ## 运行
 
@@ -73,7 +73,7 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 
 ## 边界
 
-- 6 套阅读材料是同一组问题的变体（每题/每组 n=6），不是 240 道独立题；合成材料、无工具、无会话历史、单模型，不能推算产品收益。P1 的新展示（withheld、`summary_truncated`、生效日分列、修订对照）**尚未在真实模型上复验**；`eval/p1-display/` 只完成了固定材料、离线材料检查、真实 Saker 投影（Go overlay / Node）一致性测试与离线规则测试，不能当作模型证据。当前没有模型密钥，未调用模型、未查找或写入密钥；真实重跑需显式提供密钥并另存结果。
+- 6 套阅读材料是同一组问题的变体（每题/每组 n=6），不是 240 道独立题；合成材料、无工具、无会话历史、单模型，不能推算产品收益。P1 新展示的真实模型复验**已运行一次**（2026-12-14，`eval/p1-display/`）：42/42 答对，但每变体每组 n=1、无旧展示平行对照、无工具/会话历史，只能作这批固定材料的信号；离线材料/投影检查与模型分数分开看。真实重跑需显式提供密钥并另存结果。
 - 05 的契约实验使用合成只读文档服务，不等于真实 Saker 控制面/数据规模；P0 真实超预算结论只覆盖本实验构造的 50 KiB/8 KiB/503 场景与单模型、5 次重复。
 - 重跑结果与历史记录不必相同（temperature 0 不保证逐次一致，模板未逐字存档）；新结果单独落盘，不写回冻结夹具。
 - 不接 CI/gate；不调用真实模型的 CI；不为单次实验追加提示词补丁或默认规则。

@@ -2,7 +2,7 @@
 
 本目录把 [docs/06 §7](../../docs/06-reading-context.md#7-第一轮实现与验证2026-12-14) 的 P1 新展示固定成一套**独立、可离线复算**的小评估：固定材料、固定问题/预期/必要来源、固定评分规则、可选的真实模型重跑器，以及两条不需要真实模型的「真实 Saker 投影 → 材料」一致性测试（Go + Node）。它不进入产品运行路径、不设 gate、不接 CI，也不在无密钥时调用模型。
 
-> **证据状态（2026-12-14）**：固定材料、离线材料检查、Go/Node 投影一致性测试与 Python 单元测试已完成；**真实模型上的 P1 展示复验仍未运行**（本机无模型密钥，未调用模型、未查找或写入密钥）。因此本目录当前只能证明「材料/规则/投影一致」，**不能**声称模型在新的 `withheld`/`summary_truncated`/`effective_at` 分列/修订对照展示上答得怎样。真实重跑后把新结果放独立文件，再按同一固定规则评分。
+> **证据状态（2026-12-14）**：固定材料、离线材料检查、Go/Node 投影一致性测试与 Python 单元测试已完成。真实模型上的 P1 展示复验**已运行一次**（`deepseek-v4.1-flash`，3 变体 × 2 组 = 6 次请求、42 个答案单元）：S 组 21/21、O 组 21/21 答对，必要来源与精确来源也均 21/21，时钟代填 0；结果在 `results/rerun-2026-12-14.json` 与 `results/rerun-2026-12-14-scored/`（本地证据，`.gitignore` 忽略，不覆盖冻结夹具）。样本很小（每变体每组 n=1）、无工具/会话历史、单模型，也没有旧展示平行对照，不能推算真实项目或会话收益；边界见 §6.1。
 
 ## 1. 覆盖的 P1 展示点
 
@@ -80,10 +80,10 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 
 | 本目录指标 | 对应 P1 关注点 | 证据类型 |
 | --- | --- | --- |
-| S1/S2/S3 正确与答案分布 | 占位 vs 真实空值；占位原因（撤回/断言变化）可见 | 固定材料 + 离线检查；Go 投影一致性；模型分数待真实重跑 |
-| S4/S5 正确与答案分布 | `summary_truncated` 只在实际裁剪时出现；边界干扰项 | 固定材料 + 离线检查；Go 投影一致性；模型分数待真实重跑 |
-| S6/S7、O4/O5 正确、`clock_borrowed`、`unknown_retention` | 生效日只来自声明者、与观察/入账分列；缺失不代填 | 固定材料 + 离线检查；Go 投影一致性；模型分数待真实重跑 |
-| O1/O2/O3/O6/O7 正确与答案分布 | 笔记按 `claim_version` 归组、未记录单列、不并入当前、当前版读取、其他引用分开、同名不同 ID 不合并 | 固定材料 + Node 真实视图渲染；Go `Revisions` 一致性；模型分数待真实重跑 |
+| S1/S2/S3 正确与答案分布 | 占位 vs 真实空值；占位原因（撤回/断言变化）可见 | 固定材料 + 离线检查；Go 投影一致性；模型 2026-12-14 已跑一次（3/3） |
+| S4/S5 正确与答案分布 | `summary_truncated` 只在实际裁剪时出现；边界干扰项 | 固定材料 + 离线检查；Go 投影一致性；模型 2026-12-14 已跑一次（3/3、3/3） |
+| S6/S7、O4/O5 正确、`clock_borrowed`、`unknown_retention` | 生效日只来自声明者、与观察/入账分列；缺失不代填 | 固定材料 + 离线检查；Go 投影一致性；模型 2026-12-14 已跑一次（均 3/3，时钟代填 0） |
+| O1/O2/O3/O6/O7 正确与答案分布 | 笔记按 `claim_version` 归组、未记录单列、不并入当前、当前版读取、其他引用分开、同名不同 ID 不合并 | 固定材料 + Node 真实视图渲染；Go `Revisions` 一致性；模型 2026-12-14 已跑一次（均 3/3） |
 | `material_checks` | 会话边界：旧版正文与修订/历史字段不进入会话材料；必要来源可见 | 离线检查已通过（见下） |
 
 **当前已做（2026-12-14）**：
@@ -92,13 +92,22 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 - Go：`python eval/p1-display/check_projection.py` 通过（内部执行 `go test -overlay=... ./internal/retrieval -run ^TestP1`）——真实 `WorkingContext`（含交付重放）、`board.ForPrompt` 与 `retrieval.Revisions` 复现固定材料/`revisions_api` 的可核对字段；同名不同 ID 未混入。overlay 是临时的，不写产品文件。
 - Node：`node --test eval/p1-display/operator_view.test.mjs` 通过——O 材料与真实控制台修订视图辅助函数渲染一致，笔记归组/生效日分列符合 P1 规则。
 - Python：`python -m unittest discover -s eval/p1-display -p 'test_*.py' -v` 通过（29 项，离线；含固定材料检查、输出保护、合成评分、dry-run、缺 key skip、密钥脱敏，以及调用 `check_projection.py` 的 overlay 投影一致性测试——无 Go 时该 1 项跳过）；既有 `eval/reading` 的 `37/37` 与 20 项测试通过（仅对夹具哈希做 LF 归一，使 Windows CRLF 检出也复现历史结果，不改评分/数字）。
+- 真实模型：2026-12-14 用 `run.py` 对 3 变体 × S/O 组运行 6 次请求（全部 HTTP 200、7/7 解析），42/42 答对、必要/精确来源 42/42、时钟代填 0；`score.py --sample` 复核 `186/186` 材料检查仍通过。首次直连因 Python-urllib 默认 User-Agent 被网关 Cloudflare 返回 403/1010，runner 改为发送 `User-Agent: cyber-harness/0.x` 后重跑成功；不涉及评分/材料改动。结果与评分输出在 `results/rerun-2026-12-14.json`、`results/rerun-2026-12-14-scored/`（本地证据，`.gitignore` 忽略）。
 
 **仍未做（不要声称已做）**：
 
-- **真实模型 P1 复验**：没有在真实模型（`deepseek-v4.1-flash` 或其它）上运行 S/O 材料；没有比较 P1 展示与旧展示的模型差异；没有测量真实 Saker 提示词下的阅读效果、推理收益或上下文成本。原因：当前没有可用模型密钥，未调用模型、未找/写密钥。
+- **新旧展示的平行对照**：没有在相同材料/问题下运行旧展示作为对照，因此不能把 42/42 归因于某一条 P1 改动；没有测量真实 Saker 提示词下的阅读效果、推理收益或上下文成本。
+- **样本与外部效度**：每变体每组只有 1 次（n=1），3 个合成变体、单个模型、无工具/会话历史；42 个单元不是 42 道独立题，不能推算真实项目收益。
 - 真实项目数据、真实会话历史、主动补读/多轮核对未在本评估中覆盖。
 - 「版本不存在」的笔记组（`引用断言版本不存在`）仅由产品 web 测试覆盖，本目录固定材料不构造该分支：正常公开写入路径不会产生指向不存在断言版本的笔记；如未来有导入/基线账本样本，再单独加固定材料。
 - 默认 board/survey 排列是否按文档归并未改；排列收益仍需真实提示词复验后再决定。
+
+### 6.1 真实模型复验记录（2026-12-14）
+
+- 条件：`deepseek-v4.1-flash`、OpenCode Go、temperature 0、max_tokens 1100、thinking disabled；3 变体 × S/O 组，共 6 次请求（每次 7 题），无工具、无会话历史。密钥只从临时文件读入内存，运行后删除；结果文件不包含密钥。
+- 命令：`python eval/p1-display/run.py --variants all --groups S,O --api-key-file <keyfile> --out eval/p1-display/results/rerun-2026-12-14.json --force`；随后 `python eval/p1-display/score.py --sample eval/p1-display/results/rerun-2026-12-14.json --out eval/p1-display/results/rerun-2026-12-14-scored`。
+- 结果：6/6 请求 HTTP 200、7/7 解析；S 21/21、O 21/21 答对；必要来源 42/42、精确来源 42/42；时钟代填 0。按维度：`withheld_vs_empty` 9/9、`summary_truncated` 6/6、`effective_at_separation` 12/12、`revisions_notes_grouping` 15/15。评分输出在 `results/rerun-2026-12-14-scored/`（本地证据，`.gitignore` 忽略）。
+- 读法边界：这是**固定材料、无工具、无会话历史、每变体每组 n=1** 的小样本；只说明模型能按这些展示读取/核对这 42 个单元，不能推算真实 Saker 项目收益，也没有新旧展示平行对照。真实 Saker 会话中的工具读取与多轮补读不在本评估内。
 
 ## 7. 文件
 
@@ -110,6 +119,7 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 - `projection_consistency_test.go.txt`、`check_projection.py`：Go 投影一致性测试（2 项；`package retrieval_test`，经 `go test -overlay` 临时注入 `internal/retrieval`，只读临时账本，不改产品代码/不写产品文件）。
 - `render_operator.mjs`、`operator_view.test.mjs`：操作员材料渲染与 Node 一致性测试（3 项）；`node eval/p1-display/render_operator.mjs --write` 可在明确要更新材料时重渲染 O 材料（会打印新的 LF 归一 sha256，需同步到 `score.py` 与 README）。
 - `results/report.md`、`results/summary.json`：固定夹具的离线检查输出（**未评分**；可重复生成）。
+- `results/rerun-*.json`、`results/rerun-*-scored/`：本地真实重跑结果与评分输出（`.gitignore` 忽略，不入库；2026-12-14 一次记录见 §6.1）。
 - `README.md`、`.gitignore`。
 
 规则/材料变化时：同步更新 `projection-source`、夹具、`score.py` 的 `RULES`/`FROZEN_FIXTURE_SHA256`、Go/Node/Python 测试、本 README 与 `docs/06` §7.4/§8；**不要把模型答案写回冻结夹具**，也不要只改报告数字。
