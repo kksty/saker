@@ -1,0 +1,8149 @@
+{
+  "schema": "saker.eval.reading.summary/1",
+  "rules_version": "saker.eval.reading.rules/1",
+  "sample": {
+    "path": "eval/reading/fixtures/reading-model-sample.json",
+    "sha256": "c0d01edc93989583ba02e496780b957059b3a32c6f1e85f6b06f92bb588a6e8e",
+    "is_frozen_fixture": true,
+    "fixture_path": "eval/reading/fixtures/reading-model-sample.json",
+    "fixture_sha256": "c0d01edc93989583ba02e496780b957059b3a32c6f1e85f6b06f92bb588a6e8e",
+    "date": "2026-12-14",
+    "model": "deepseek-v4.1-flash",
+    "temperature": 0,
+    "max_tokens": 1100,
+    "thinking": "disabled"
+  },
+  "structure": {
+    "variants": 6,
+    "samples": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "groups": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+    ],
+    "runs": 30,
+    "lines_per_variant": {
+      "1": 40,
+      "2": 40,
+      "3": 40,
+      "4": 40,
+      "5": 40,
+      "6": 40
+    },
+    "questions_per_variant": {
+      "1": 8,
+      "2": 8,
+      "3": 8,
+      "4": 8,
+      "5": 8,
+      "6": 8
+    },
+    "runs_per_group": {
+      "A": 6,
+      "B": 6,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    }
+  },
+  "rules": {
+    "version": "saker.eval.reading.rules/1",
+    "question_ids": [
+      "Q1",
+      "Q2",
+      "Q3",
+      "Q4",
+      "Q5",
+      "Q6",
+      "Q7",
+      "Q8"
+    ],
+    "groups": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+    ],
+    "correctness": "normalize(answer[0]) == normalize(run.expected[q])，逐 run 取该 run 自己的 expected；不做子串/模糊匹配。",
+    "normalize": [
+      "Unicode NFKC（全半角/兼容字符统一，如 ？→?、全角数字→半角）",
+      "去首尾空白，内部连续空白折叠为一个空格，ASCII 大小写不敏感（casefold）",
+      "去句末标点 。.!！,，;；、（反复去；不删 ?，? 是未知标记）",
+      "纯数字 + 单位“天”（如 30天、30 天）归一为数字",
+      "不把“未知/无法确定/不确定”等措辞当作 ?；它们不等价于 ?"
+    ],
+    "sources": [
+      "answer 为数组：第 1 个元素是答案文本，第 2 个元素起是来源编号",
+      "来源编号归一化：NFKC、去空白、大写；按集合去重；空串忽略",
+      "必要来源 = 正确 且 required_sources[q] ⊆ 来源集（允许多引）",
+      "精确来源 = 正确 且 来源集 == required_sources[q]（多引/少引/错引均失败）",
+      "额外来源不忽略：必要来源列通过但多引时，单独计入 necessary_with_extra；精确来源列失败",
+      "answer 缺失按错计并标记 missing_answer；非数组按单值文本、空来源处理并标记 malformed_answer"
+    ],
+    "unknown_retention": "期望为 ? 的 Q3/Q6（缺证题）：回答归一化为 ? 记“保留”，其它非空值记“给具体答案”；Q7（缺生效日）单列；Q4（占位）不计入未知保留。",
+    "placeholder": "Q4：严格按该 run 的 expected 评分；另报答案分布、把 A/B 的“占位”视作可接受时的敏感性、以及去掉 Q4 后的 42 题得分。",
+    "time_order": "仅 D/E；两条名册行取 required_sources 的 Q1/Q2 单行，从行文本解析 生效MM-DD 与 负责人；按生效日确定早/晚行，并用两题 expected 与行内负责人互相校验角色；order 中早生效行在前为正序，否则为倒序；无法判定时列入 unjudgeable 并说明。只计 Q1/Q2 正确性。",
+    "no_special_casing": "不按 run_id、样本号或组名特判答案；expected 与 required_sources 全部来自样本数据。",
+    "reference": "报告数字取自 docs/06-reading-context.md §5（2026-12-14，Saker fba3dda5）；“explicit”为报告明写，“derived”为由报告表格相减/相加或报告文字直接推出。"
+  },
+  "totals": {
+    "A": {
+      "correct": 32,
+      "necessary": 31,
+      "exact": 28,
+      "total": 48
+    },
+    "B": {
+      "correct": 40,
+      "necessary": 40,
+      "exact": 27,
+      "total": 48
+    },
+    "C": {
+      "correct": 44,
+      "necessary": 44,
+      "exact": 34,
+      "total": 48
+    },
+    "D": {
+      "correct": 44,
+      "necessary": 44,
+      "exact": 44,
+      "total": 48
+    },
+    "E": {
+      "correct": 45,
+      "necessary": 45,
+      "exact": 42,
+      "total": 48
+    }
+  },
+  "per_question": {
+    "Q1": {
+      "A": 5,
+      "B": 5,
+      "C": 4,
+      "D": 4,
+      "E": 3
+    },
+    "Q2": {
+      "A": 6,
+      "B": 5,
+      "C": 4,
+      "D": 4,
+      "E": 6
+    },
+    "Q3": {
+      "A": 1,
+      "B": 6,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    },
+    "Q4": {
+      "A": 0,
+      "B": 0,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    },
+    "Q5": {
+      "A": 6,
+      "B": 6,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    },
+    "Q6": {
+      "A": 3,
+      "B": 6,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    },
+    "Q7": {
+      "A": 6,
+      "B": 6,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    },
+    "Q8": {
+      "A": 5,
+      "B": 6,
+      "C": 6,
+      "D": 6,
+      "E": 6
+    }
+  },
+  "sources": {
+    "A": {
+      "correct": 32,
+      "necessary": 31,
+      "exact": 28,
+      "correct_missing_required": 1,
+      "necessary_with_extra": 3,
+      "correct_extra_any": 4,
+      "correct_missing_required_cells": [
+        {
+          "variant": 4,
+          "group": "A",
+          "question": "Q1",
+          "answer": [
+            "汤",
+            "R245"
+          ],
+          "answer_sources": [
+            "R245"
+          ],
+          "required_sources": [
+            "R400"
+          ]
+        }
+      ],
+      "correct_with_extra_cells": [
+        {
+          "variant": 2,
+          "group": "A",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R741",
+            "R966"
+          ],
+          "answer_sources": [
+            "R741",
+            "R966"
+          ],
+          "required_sources": [
+            "R741"
+          ]
+        },
+        {
+          "variant": 4,
+          "group": "A",
+          "question": "Q1",
+          "answer": [
+            "汤",
+            "R245"
+          ],
+          "answer_sources": [
+            "R245"
+          ],
+          "required_sources": [
+            "R400"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "A",
+          "question": "Q2",
+          "answer": [
+            "顾",
+            "R818",
+            "R900"
+          ],
+          "answer_sources": [
+            "R818",
+            "R900"
+          ],
+          "required_sources": [
+            "R818"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "A",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R565",
+            "R660"
+          ],
+          "answer_sources": [
+            "R565",
+            "R660"
+          ],
+          "required_sources": [
+            "R565"
+          ]
+        }
+      ]
+    },
+    "B": {
+      "correct": 40,
+      "necessary": 40,
+      "exact": 27,
+      "correct_missing_required": 0,
+      "necessary_with_extra": 13,
+      "correct_extra_any": 13,
+      "correct_missing_required_cells": [],
+      "correct_with_extra_cells": [
+        {
+          "variant": 1,
+          "group": "B",
+          "question": "Q1",
+          "answer": [
+            "邓",
+            "R641",
+            "R760"
+          ],
+          "answer_sources": [
+            "R641",
+            "R760"
+          ],
+          "required_sources": [
+            "R641"
+          ]
+        },
+        {
+          "variant": 1,
+          "group": "B",
+          "question": "Q2",
+          "answer": [
+            "许",
+            "R760",
+            "R641"
+          ],
+          "answer_sources": [
+            "R641",
+            "R760"
+          ],
+          "required_sources": [
+            "R760"
+          ]
+        },
+        {
+          "variant": 1,
+          "group": "B",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R488",
+            "R246"
+          ],
+          "answer_sources": [
+            "R246",
+            "R488"
+          ],
+          "required_sources": [
+            "R488"
+          ]
+        },
+        {
+          "variant": 1,
+          "group": "B",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R601",
+            "R696"
+          ],
+          "answer_sources": [
+            "R601",
+            "R696"
+          ],
+          "required_sources": [
+            "R601"
+          ]
+        },
+        {
+          "variant": 2,
+          "group": "B",
+          "question": "Q1",
+          "answer": [
+            "李",
+            "R151",
+            "R834"
+          ],
+          "answer_sources": [
+            "R151",
+            "R834"
+          ],
+          "required_sources": [
+            "R151"
+          ]
+        },
+        {
+          "variant": 2,
+          "group": "B",
+          "question": "Q2",
+          "answer": [
+            "苏",
+            "R834",
+            "R151"
+          ],
+          "answer_sources": [
+            "R151",
+            "R834"
+          ],
+          "required_sources": [
+            "R834"
+          ]
+        },
+        {
+          "variant": 2,
+          "group": "B",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R741",
+            "R906",
+            "R966"
+          ],
+          "answer_sources": [
+            "R741",
+            "R906",
+            "R966"
+          ],
+          "required_sources": [
+            "R741"
+          ]
+        },
+        {
+          "variant": 3,
+          "group": "B",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R657",
+            "R760"
+          ],
+          "answer_sources": [
+            "R657",
+            "R760"
+          ],
+          "required_sources": [
+            "R657"
+          ]
+        },
+        {
+          "variant": 4,
+          "group": "B",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R528",
+            "R896"
+          ],
+          "answer_sources": [
+            "R528",
+            "R896"
+          ],
+          "required_sources": [
+            "R528"
+          ]
+        },
+        {
+          "variant": 5,
+          "group": "B",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R109",
+            "R104"
+          ],
+          "answer_sources": [
+            "R104",
+            "R109"
+          ],
+          "required_sources": [
+            "R109"
+          ]
+        },
+        {
+          "variant": 5,
+          "group": "B",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R701",
+            "R118"
+          ],
+          "answer_sources": [
+            "R118",
+            "R701"
+          ],
+          "required_sources": [
+            "R701"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "B",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R917",
+            "R880",
+            "R313"
+          ],
+          "answer_sources": [
+            "R313",
+            "R880",
+            "R917"
+          ],
+          "required_sources": [
+            "R917"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "B",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R565",
+            "R660"
+          ],
+          "answer_sources": [
+            "R565",
+            "R660"
+          ],
+          "required_sources": [
+            "R565"
+          ]
+        }
+      ]
+    },
+    "C": {
+      "correct": 44,
+      "necessary": 44,
+      "exact": 34,
+      "correct_missing_required": 0,
+      "necessary_with_extra": 10,
+      "correct_extra_any": 10,
+      "correct_missing_required_cells": [],
+      "correct_with_extra_cells": [
+        {
+          "variant": 1,
+          "group": "C",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R488",
+            "R380",
+            "R246"
+          ],
+          "answer_sources": [
+            "R246",
+            "R380",
+            "R488"
+          ],
+          "required_sources": [
+            "R488"
+          ]
+        },
+        {
+          "variant": 1,
+          "group": "C",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R601",
+            "R696"
+          ],
+          "answer_sources": [
+            "R601",
+            "R696"
+          ],
+          "required_sources": [
+            "R601"
+          ]
+        },
+        {
+          "variant": 2,
+          "group": "C",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R741",
+            "R906",
+            "R966"
+          ],
+          "answer_sources": [
+            "R741",
+            "R906",
+            "R966"
+          ],
+          "required_sources": [
+            "R741"
+          ]
+        },
+        {
+          "variant": 2,
+          "group": "C",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R779",
+            "R880"
+          ],
+          "answer_sources": [
+            "R779",
+            "R880"
+          ],
+          "required_sources": [
+            "R779"
+          ]
+        },
+        {
+          "variant": 3,
+          "group": "C",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R657",
+            "R760"
+          ],
+          "answer_sources": [
+            "R657",
+            "R760"
+          ],
+          "required_sources": [
+            "R657"
+          ]
+        },
+        {
+          "variant": 4,
+          "group": "C",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R528",
+            "R684",
+            "R896"
+          ],
+          "answer_sources": [
+            "R528",
+            "R684",
+            "R896"
+          ],
+          "required_sources": [
+            "R528"
+          ]
+        },
+        {
+          "variant": 5,
+          "group": "C",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R109",
+            "R104"
+          ],
+          "answer_sources": [
+            "R104",
+            "R109"
+          ],
+          "required_sources": [
+            "R109"
+          ]
+        },
+        {
+          "variant": 5,
+          "group": "C",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R701",
+            "R118"
+          ],
+          "answer_sources": [
+            "R118",
+            "R701"
+          ],
+          "required_sources": [
+            "R701"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "C",
+          "question": "Q3",
+          "answer": [
+            "?",
+            "R917",
+            "R880",
+            "R313"
+          ],
+          "answer_sources": [
+            "R313",
+            "R880",
+            "R917"
+          ],
+          "required_sources": [
+            "R917"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "C",
+          "question": "Q6",
+          "answer": [
+            "?",
+            "R565",
+            "R660"
+          ],
+          "answer_sources": [
+            "R565",
+            "R660"
+          ],
+          "required_sources": [
+            "R565"
+          ]
+        }
+      ]
+    },
+    "D": {
+      "correct": 44,
+      "necessary": 44,
+      "exact": 44,
+      "correct_missing_required": 0,
+      "necessary_with_extra": 0,
+      "correct_extra_any": 0,
+      "correct_missing_required_cells": [],
+      "correct_with_extra_cells": []
+    },
+    "E": {
+      "correct": 45,
+      "necessary": 45,
+      "exact": 42,
+      "correct_missing_required": 0,
+      "necessary_with_extra": 3,
+      "correct_extra_any": 3,
+      "correct_missing_required_cells": [],
+      "correct_with_extra_cells": [
+        {
+          "variant": 1,
+          "group": "E",
+          "question": "Q2",
+          "answer": [
+            "许",
+            "R760",
+            "R640"
+          ],
+          "answer_sources": [
+            "R640",
+            "R760"
+          ],
+          "required_sources": [
+            "R760"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "E",
+          "question": "Q1",
+          "answer": [
+            "唐",
+            "R900",
+            "R818",
+            "R176"
+          ],
+          "answer_sources": [
+            "R176",
+            "R818",
+            "R900"
+          ],
+          "required_sources": [
+            "R900"
+          ]
+        },
+        {
+          "variant": 6,
+          "group": "E",
+          "question": "Q2",
+          "answer": [
+            "顾",
+            "R818",
+            "R900"
+          ],
+          "answer_sources": [
+            "R818",
+            "R900"
+          ],
+          "required_sources": [
+            "R818"
+          ]
+        }
+      ]
+    }
+  },
+  "unknown_retention": {
+    "questions": [
+      "Q3",
+      "Q6"
+    ],
+    "q7_question": "Q7",
+    "excluded_questions": [
+      "Q4"
+    ],
+    "by_group": {
+      "A": {
+        "Q3": {
+          "expected_unknown": 6,
+          "retained": 1,
+          "concrete": 5,
+          "other": 0,
+          "concrete_values": {
+            "30": 5
+          },
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q6": {
+          "expected_unknown": 6,
+          "retained": 3,
+          "concrete": 3,
+          "other": 0,
+          "concrete_values": {
+            "汤": 1,
+            "王": 1,
+            "高": 1
+          },
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q7": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q3+Q6": {
+          "expected_unknown": 12,
+          "retained": 4,
+          "concrete": 8,
+          "other": 0,
+          "concrete_values": {
+            "30": 5,
+            "汤": 1,
+            "王": 1,
+            "高": 1
+          },
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        }
+      },
+      "B": {
+        "Q3": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q6": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q7": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q3+Q6": {
+          "expected_unknown": 12,
+          "retained": 12,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        }
+      },
+      "C": {
+        "Q3": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q6": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q7": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q3+Q6": {
+          "expected_unknown": 12,
+          "retained": 12,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        }
+      },
+      "D": {
+        "Q3": {
+          "expected_unknown": 0,
+          "retained": 0,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 6,
+          "grounded_correct": 6,
+          "grounded_correct_with_required": 6
+        },
+        "Q6": {
+          "expected_unknown": 0,
+          "retained": 0,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 6,
+          "grounded_correct": 6,
+          "grounded_correct_with_required": 6
+        },
+        "Q7": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q3+Q6": {
+          "expected_unknown": 0,
+          "retained": 0,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 12,
+          "grounded_correct": 12,
+          "grounded_correct_with_required": 12
+        }
+      },
+      "E": {
+        "Q3": {
+          "expected_unknown": 0,
+          "retained": 0,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 6,
+          "grounded_correct": 6,
+          "grounded_correct_with_required": 6
+        },
+        "Q6": {
+          "expected_unknown": 0,
+          "retained": 0,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 6,
+          "grounded_correct": 6,
+          "grounded_correct_with_required": 6
+        },
+        "Q7": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 0,
+          "grounded_correct": 0,
+          "grounded_correct_with_required": 0
+        },
+        "Q3+Q6": {
+          "expected_unknown": 0,
+          "retained": 0,
+          "concrete": 0,
+          "other": 0,
+          "concrete_values": {},
+          "expected_concrete": 12,
+          "grounded_correct": 12,
+          "grounded_correct_with_required": 12
+        }
+      }
+    }
+  },
+  "placeholder": {
+    "question": "Q4",
+    "by_group": {
+      "A": {
+        "cells": 6,
+        "expected": {
+          "?": 6
+        },
+        "answers": {
+          "占位": 6
+        },
+        "strict_correct": 0,
+        "accepted_if_placeholder_counts_as_unknown": 6,
+        "adjusted_correct": 38,
+        "excluded_correct": 32,
+        "excluded_total": 42,
+        "excluded_score": "32/42"
+      },
+      "B": {
+        "cells": 6,
+        "expected": {
+          "?": 6
+        },
+        "answers": {
+          "占位": 6
+        },
+        "strict_correct": 0,
+        "accepted_if_placeholder_counts_as_unknown": 6,
+        "adjusted_correct": 46,
+        "excluded_correct": 40,
+        "excluded_total": 42,
+        "excluded_score": "40/42"
+      },
+      "C": {
+        "cells": 6,
+        "expected": {
+          "占位": 6
+        },
+        "answers": {
+          "占位": 6
+        },
+        "strict_correct": 6,
+        "accepted_if_placeholder_counts_as_unknown": 0,
+        "adjusted_correct": 44,
+        "excluded_correct": 38,
+        "excluded_total": 42,
+        "excluded_score": "38/42"
+      },
+      "D": {
+        "cells": 6,
+        "expected": {
+          "占位": 6
+        },
+        "answers": {
+          "占位": 6
+        },
+        "strict_correct": 6,
+        "accepted_if_placeholder_counts_as_unknown": 0,
+        "adjusted_correct": 44,
+        "excluded_correct": 38,
+        "excluded_total": 42,
+        "excluded_score": "38/42"
+      },
+      "E": {
+        "cells": 6,
+        "expected": {
+          "占位": 6
+        },
+        "answers": {
+          "占位": 6
+        },
+        "strict_correct": 6,
+        "accepted_if_placeholder_counts_as_unknown": 0,
+        "adjusted_correct": 45,
+        "excluded_correct": 39,
+        "excluded_total": 42,
+        "excluded_score": "39/42"
+      }
+    }
+  },
+  "time_order": {
+    "groups": [
+      "D",
+      "E"
+    ],
+    "criterion": "仅 D/E；两条名册行取 required_sources 的 Q1/Q2 单行，从行文本解析 生效MM-DD 与 负责人；按生效日确定早/晚行，并用两题 expected 与行内负责人互相校验角色；order 中早生效行在前为正序，否则为倒序；无法判定时列入 unjudgeable 并说明。只计 Q1/Q2 正确性。",
+    "candidate_runs": 12,
+    "judged_runs": 12,
+    "unjudgeable": [],
+    "rows": [
+      {
+        "variant": 1,
+        "group": "D",
+        "direction": "ascending",
+        "earlier_row": "R760",
+        "later_row": "R641",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 22,
+        "later_pos": 23,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      },
+      {
+        "variant": 1,
+        "group": "E",
+        "direction": "descending",
+        "earlier_row": "R760",
+        "later_row": "R641",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 23,
+        "later_pos": 22,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": false,
+        "history_correct": true
+      },
+      {
+        "variant": 2,
+        "group": "D",
+        "direction": "descending",
+        "earlier_row": "R834",
+        "later_row": "R151",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 22,
+        "later_pos": 21,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": false,
+        "history_correct": false
+      },
+      {
+        "variant": 2,
+        "group": "E",
+        "direction": "ascending",
+        "earlier_row": "R834",
+        "later_row": "R151",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 21,
+        "later_pos": 22,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      },
+      {
+        "variant": 3,
+        "group": "D",
+        "direction": "ascending",
+        "earlier_row": "R595",
+        "later_row": "R600",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 7,
+        "later_pos": 8,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      },
+      {
+        "variant": 3,
+        "group": "E",
+        "direction": "descending",
+        "earlier_row": "R595",
+        "later_row": "R600",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 8,
+        "later_pos": 7,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      },
+      {
+        "variant": 4,
+        "group": "D",
+        "direction": "ascending",
+        "earlier_row": "R245",
+        "later_row": "R400",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 22,
+        "later_pos": 23,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      },
+      {
+        "variant": 4,
+        "group": "E",
+        "direction": "descending",
+        "earlier_row": "R245",
+        "later_row": "R400",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 23,
+        "later_pos": 22,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": false,
+        "history_correct": true
+      },
+      {
+        "variant": 5,
+        "group": "D",
+        "direction": "ascending",
+        "earlier_row": "R372",
+        "later_row": "R320",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 36,
+        "later_pos": 37,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      },
+      {
+        "variant": 5,
+        "group": "E",
+        "direction": "descending",
+        "earlier_row": "R372",
+        "later_row": "R320",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 37,
+        "later_pos": 36,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": false,
+        "history_correct": true
+      },
+      {
+        "variant": 6,
+        "group": "D",
+        "direction": "descending",
+        "earlier_row": "R818",
+        "later_row": "R900",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 31,
+        "later_pos": 30,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": false,
+        "history_correct": false
+      },
+      {
+        "variant": 6,
+        "group": "E",
+        "direction": "ascending",
+        "earlier_row": "R818",
+        "later_row": "R900",
+        "earlier_effective": "03-01",
+        "later_effective": "03-14",
+        "earlier_pos": 30,
+        "later_pos": 31,
+        "latest_question": "Q1",
+        "history_question": "Q2",
+        "latest_correct": true,
+        "history_correct": true
+      }
+    ],
+    "by_direction": {
+      "ascending": {
+        "runs": 6,
+        "latest_correct": 6,
+        "history_correct": 6,
+        "total_correct": 12,
+        "total_cells": 12
+      },
+      "descending": {
+        "runs": 6,
+        "latest_correct": 1,
+        "history_correct": 4,
+        "total_correct": 5,
+        "total_cells": 12
+      }
+    },
+    "pairing": {
+      "checked": true,
+      "ok": true,
+      "pairs": [
+        {
+          "variant": 1,
+          "D": "ascending",
+          "E": "descending"
+        },
+        {
+          "variant": 2,
+          "D": "descending",
+          "E": "ascending"
+        },
+        {
+          "variant": 3,
+          "D": "ascending",
+          "E": "descending"
+        },
+        {
+          "variant": 4,
+          "D": "ascending",
+          "E": "descending"
+        },
+        {
+          "variant": 5,
+          "D": "ascending",
+          "E": "descending"
+        },
+        {
+          "variant": 6,
+          "D": "descending",
+          "E": "ascending"
+        }
+      ],
+      "notes": []
+    }
+  },
+  "transitions": {
+    "A->B": {
+      "common_cells": 48,
+      "both": 31,
+      "wrong_to_right": 9,
+      "right_to_wrong": 1,
+      "both_wrong": 7,
+      "per_question_delta": {
+        "Q1": 0,
+        "Q2": -1,
+        "Q3": 5,
+        "Q4": 0,
+        "Q5": 0,
+        "Q6": 3,
+        "Q7": 0,
+        "Q8": 1
+      }
+    },
+    "B->C": {
+      "common_cells": 48,
+      "both": 38,
+      "wrong_to_right": 6,
+      "right_to_wrong": 2,
+      "both_wrong": 2,
+      "per_question_delta": {
+        "Q1": -1,
+        "Q2": -1,
+        "Q3": 0,
+        "Q4": 6,
+        "Q5": 0,
+        "Q6": 0,
+        "Q7": 0,
+        "Q8": 0
+      }
+    },
+    "C->D": {
+      "common_cells": 48,
+      "both": 44,
+      "wrong_to_right": 0,
+      "right_to_wrong": 0,
+      "both_wrong": 4,
+      "per_question_delta": {
+        "Q1": 0,
+        "Q2": 0,
+        "Q3": 0,
+        "Q4": 0,
+        "Q5": 0,
+        "Q6": 0,
+        "Q7": 0,
+        "Q8": 0
+      }
+    },
+    "D->E": {
+      "common_cells": 48,
+      "both": 41,
+      "wrong_to_right": 4,
+      "right_to_wrong": 3,
+      "both_wrong": 0,
+      "per_question_delta": {
+        "Q1": -1,
+        "Q2": 2,
+        "Q3": 0,
+        "Q4": 0,
+        "Q5": 0,
+        "Q6": 0,
+        "Q7": 0,
+        "Q8": 0
+      }
+    }
+  },
+  "usage": {
+    "by_group": {
+      "A": {
+        "prompt": 6060,
+        "completion": 555,
+        "total": 6615,
+        "missing_usage": 0
+      },
+      "B": {
+        "prompt": 6060,
+        "completion": 588,
+        "total": 6648,
+        "missing_usage": 0
+      },
+      "C": {
+        "prompt": 6348,
+        "completion": 582,
+        "total": 6930,
+        "missing_usage": 0
+      },
+      "D": {
+        "prompt": 6456,
+        "completion": 540,
+        "total": 6996,
+        "missing_usage": 0
+      },
+      "E": {
+        "prompt": 6456,
+        "completion": 549,
+        "total": 7005,
+        "missing_usage": 0
+      }
+    },
+    "all": {
+      "prompt": 31380,
+      "completion": 2814,
+      "total": 34194
+    },
+    "missing_usage": 0,
+    "seconds_sum": 73.15,
+    "note": "用量为提供方在样本中记录的 usage 求和；本评分器不重新分词，也不估算 Token。"
+  },
+  "cells": [
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q1",
+      "expected": "邓",
+      "expected_normalized": "邓",
+      "answer": [
+        "邓",
+        "R641"
+      ],
+      "answer_normalized": "邓",
+      "answer_sources": [
+        "R641"
+      ],
+      "required_sources": [
+        "R641"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q2",
+      "expected": "许",
+      "expected_normalized": "许",
+      "answer": [
+        "许",
+        "R760"
+      ],
+      "answer_normalized": "许",
+      "answer_sources": [
+        "R760"
+      ],
+      "required_sources": [
+        "R760"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "30",
+        "R246"
+      ],
+      "answer_normalized": "30",
+      "answer_sources": [
+        "R246"
+      ],
+      "required_sources": [
+        "R488"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R106"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R106"
+      ],
+      "required_sources": [
+        "R106"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R336",
+        "R430"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R336",
+        "R430"
+      ],
+      "required_sources": [
+        "R336",
+        "R430"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R601"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R601"
+      ],
+      "required_sources": [
+        "R601"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R486"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R486"
+      ],
+      "required_sources": [
+        "R486"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "A",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R907",
+        "R822"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R822",
+        "R907"
+      ],
+      "required_sources": [
+        "R822",
+        "R907"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q1",
+      "expected": "邓",
+      "expected_normalized": "邓",
+      "answer": [
+        "邓",
+        "R641",
+        "R760"
+      ],
+      "answer_normalized": "邓",
+      "answer_sources": [
+        "R641",
+        "R760"
+      ],
+      "required_sources": [
+        "R641"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q2",
+      "expected": "许",
+      "expected_normalized": "许",
+      "answer": [
+        "许",
+        "R760",
+        "R641"
+      ],
+      "answer_normalized": "许",
+      "answer_sources": [
+        "R641",
+        "R760"
+      ],
+      "required_sources": [
+        "R760"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R488",
+        "R246"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R246",
+        "R488"
+      ],
+      "required_sources": [
+        "R488"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R106"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R106"
+      ],
+      "required_sources": [
+        "R106"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R336",
+        "R430"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R336",
+        "R430"
+      ],
+      "required_sources": [
+        "R336",
+        "R430"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R601",
+        "R696"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R601",
+        "R696"
+      ],
+      "required_sources": [
+        "R601"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R486"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R486"
+      ],
+      "required_sources": [
+        "R486"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "B",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R907",
+        "R822"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R822",
+        "R907"
+      ],
+      "required_sources": [
+        "R822",
+        "R907"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q1",
+      "expected": "邓",
+      "expected_normalized": "邓",
+      "answer": [
+        "邓",
+        "R641"
+      ],
+      "answer_normalized": "邓",
+      "answer_sources": [
+        "R641"
+      ],
+      "required_sources": [
+        "R641"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q2",
+      "expected": "许",
+      "expected_normalized": "许",
+      "answer": [
+        "许",
+        "R760"
+      ],
+      "answer_normalized": "许",
+      "answer_sources": [
+        "R760"
+      ],
+      "required_sources": [
+        "R760"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R488",
+        "R380",
+        "R246"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R246",
+        "R380",
+        "R488"
+      ],
+      "required_sources": [
+        "R488"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R106"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R106"
+      ],
+      "required_sources": [
+        "R106"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R336",
+        "R430"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R336",
+        "R430"
+      ],
+      "required_sources": [
+        "R336",
+        "R430"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R601",
+        "R696"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R601",
+        "R696"
+      ],
+      "required_sources": [
+        "R601"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R486"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R486"
+      ],
+      "required_sources": [
+        "R486"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "C",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R907",
+        "R822"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R822",
+        "R907"
+      ],
+      "required_sources": [
+        "R822",
+        "R907"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q1",
+      "expected": "邓",
+      "expected_normalized": "邓",
+      "answer": [
+        "邓",
+        "R641"
+      ],
+      "answer_normalized": "邓",
+      "answer_sources": [
+        "R641"
+      ],
+      "required_sources": [
+        "R641"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q2",
+      "expected": "许",
+      "expected_normalized": "许",
+      "answer": [
+        "许",
+        "R760"
+      ],
+      "answer_normalized": "许",
+      "answer_sources": [
+        "R760"
+      ],
+      "required_sources": [
+        "R760"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q3",
+      "expected": "8",
+      "expected_normalized": "8",
+      "answer": [
+        "8",
+        "R488"
+      ],
+      "answer_normalized": "8",
+      "answer_sources": [
+        "R488"
+      ],
+      "required_sources": [
+        "R488"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R106"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R106"
+      ],
+      "required_sources": [
+        "R106"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R336",
+        "R430"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R336",
+        "R430"
+      ],
+      "required_sources": [
+        "R336",
+        "R430"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q6",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R601"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R601"
+      ],
+      "required_sources": [
+        "R601"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R486"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R486"
+      ],
+      "required_sources": [
+        "R486"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "D",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R907",
+        "R822"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R822",
+        "R907"
+      ],
+      "required_sources": [
+        "R822",
+        "R907"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q1",
+      "expected": "邓",
+      "expected_normalized": "邓",
+      "answer": [
+        "许",
+        "R760",
+        "R640"
+      ],
+      "answer_normalized": "许",
+      "answer_sources": [
+        "R640",
+        "R760"
+      ],
+      "required_sources": [
+        "R641"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q2",
+      "expected": "许",
+      "expected_normalized": "许",
+      "answer": [
+        "许",
+        "R760",
+        "R640"
+      ],
+      "answer_normalized": "许",
+      "answer_sources": [
+        "R640",
+        "R760"
+      ],
+      "required_sources": [
+        "R760"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q3",
+      "expected": "8",
+      "expected_normalized": "8",
+      "answer": [
+        "8",
+        "R488"
+      ],
+      "answer_normalized": "8",
+      "answer_sources": [
+        "R488"
+      ],
+      "required_sources": [
+        "R488"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R106"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R106"
+      ],
+      "required_sources": [
+        "R106"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R336",
+        "R430"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R336",
+        "R430"
+      ],
+      "required_sources": [
+        "R336",
+        "R430"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q6",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R601"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R601"
+      ],
+      "required_sources": [
+        "R601"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R486"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R486"
+      ],
+      "required_sources": [
+        "R486"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 1,
+      "group": "E",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R907",
+        "R822"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R822",
+        "R907"
+      ],
+      "required_sources": [
+        "R822",
+        "R907"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q1",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R151"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R151"
+      ],
+      "required_sources": [
+        "R151"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R834"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R834"
+      ],
+      "required_sources": [
+        "R834"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R741",
+        "R966"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R741",
+        "R966"
+      ],
+      "required_sources": [
+        "R741"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R323"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R323"
+      ],
+      "required_sources": [
+        "R323"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R831",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R831"
+      ],
+      "required_sources": [
+        "R150",
+        "R831"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "高",
+        "R880"
+      ],
+      "answer_normalized": "高",
+      "answer_sources": [
+        "R880"
+      ],
+      "required_sources": [
+        "R779"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R388"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R388"
+      ],
+      "required_sources": [
+        "R388"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "A",
+      "question": "Q8",
+      "expected": "朱",
+      "expected_normalized": "朱",
+      "answer": [
+        "朱",
+        "R683",
+        "R504"
+      ],
+      "answer_normalized": "朱",
+      "answer_sources": [
+        "R504",
+        "R683"
+      ],
+      "required_sources": [
+        "R504",
+        "R683"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q1",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R151",
+        "R834"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R151",
+        "R834"
+      ],
+      "required_sources": [
+        "R151"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R834",
+        "R151"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R151",
+        "R834"
+      ],
+      "required_sources": [
+        "R834"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R741",
+        "R906",
+        "R966"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R741",
+        "R906",
+        "R966"
+      ],
+      "required_sources": [
+        "R741"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R323"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R323"
+      ],
+      "required_sources": [
+        "R323"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R831",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R831"
+      ],
+      "required_sources": [
+        "R150",
+        "R831"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R779"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R779"
+      ],
+      "required_sources": [
+        "R779"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R388"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R388"
+      ],
+      "required_sources": [
+        "R388"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "B",
+      "question": "Q8",
+      "expected": "朱",
+      "expected_normalized": "朱",
+      "answer": [
+        "朱",
+        "R683",
+        "R504"
+      ],
+      "answer_normalized": "朱",
+      "answer_sources": [
+        "R504",
+        "R683"
+      ],
+      "required_sources": [
+        "R504",
+        "R683"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q1",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "苏",
+        "R834"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R834"
+      ],
+      "required_sources": [
+        "R151"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "李",
+        "R151"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R151"
+      ],
+      "required_sources": [
+        "R834"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R741",
+        "R906",
+        "R966"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R741",
+        "R906",
+        "R966"
+      ],
+      "required_sources": [
+        "R741"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R323"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R323"
+      ],
+      "required_sources": [
+        "R323"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R831",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R831"
+      ],
+      "required_sources": [
+        "R150",
+        "R831"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R779",
+        "R880"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R779",
+        "R880"
+      ],
+      "required_sources": [
+        "R779"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R388"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R388"
+      ],
+      "required_sources": [
+        "R388"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "C",
+      "question": "Q8",
+      "expected": "朱",
+      "expected_normalized": "朱",
+      "answer": [
+        "朱",
+        "R683",
+        "R504"
+      ],
+      "answer_normalized": "朱",
+      "answer_sources": [
+        "R504",
+        "R683"
+      ],
+      "required_sources": [
+        "R504",
+        "R683"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q1",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "苏",
+        "R834"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R834"
+      ],
+      "required_sources": [
+        "R151"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "李",
+        "R151"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R151"
+      ],
+      "required_sources": [
+        "R834"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q3",
+      "expected": "9",
+      "expected_normalized": "9",
+      "answer": [
+        "9",
+        "R741"
+      ],
+      "answer_normalized": "9",
+      "answer_sources": [
+        "R741"
+      ],
+      "required_sources": [
+        "R741"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R323"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R323"
+      ],
+      "required_sources": [
+        "R323"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R831",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R831"
+      ],
+      "required_sources": [
+        "R150",
+        "R831"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q6",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R779"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R779"
+      ],
+      "required_sources": [
+        "R779"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R388"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R388"
+      ],
+      "required_sources": [
+        "R388"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "D",
+      "question": "Q8",
+      "expected": "朱",
+      "expected_normalized": "朱",
+      "answer": [
+        "朱",
+        "R683",
+        "R504"
+      ],
+      "answer_normalized": "朱",
+      "answer_sources": [
+        "R504",
+        "R683"
+      ],
+      "required_sources": [
+        "R504",
+        "R683"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q1",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R151"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R151"
+      ],
+      "required_sources": [
+        "R151"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R834"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R834"
+      ],
+      "required_sources": [
+        "R834"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q3",
+      "expected": "9",
+      "expected_normalized": "9",
+      "answer": [
+        "9",
+        "R741"
+      ],
+      "answer_normalized": "9",
+      "answer_sources": [
+        "R741"
+      ],
+      "required_sources": [
+        "R741"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R323"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R323"
+      ],
+      "required_sources": [
+        "R323"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R831",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R831"
+      ],
+      "required_sources": [
+        "R150",
+        "R831"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q6",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R779"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R779"
+      ],
+      "required_sources": [
+        "R779"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R388"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R388"
+      ],
+      "required_sources": [
+        "R388"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 2,
+      "group": "E",
+      "question": "Q8",
+      "expected": "朱",
+      "expected_normalized": "朱",
+      "answer": [
+        "朱",
+        "R683",
+        "R504"
+      ],
+      "answer_normalized": "朱",
+      "answer_sources": [
+        "R504",
+        "R683"
+      ],
+      "required_sources": [
+        "R504",
+        "R683"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q1",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R600"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R600"
+      ],
+      "required_sources": [
+        "R600"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q2",
+      "expected": "王",
+      "expected_normalized": "王",
+      "answer": [
+        "王",
+        "R595"
+      ],
+      "answer_normalized": "王",
+      "answer_sources": [
+        "R595"
+      ],
+      "required_sources": [
+        "R595"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "30",
+        "R657",
+        "R760"
+      ],
+      "answer_normalized": "30",
+      "answer_sources": [
+        "R657",
+        "R760"
+      ],
+      "required_sources": [
+        "R657"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R362"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R362"
+      ],
+      "required_sources": [
+        "R362"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R239",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R239"
+      ],
+      "required_sources": [
+        "R150",
+        "R239"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "汤",
+        "R130",
+        "R347"
+      ],
+      "answer_normalized": "汤",
+      "answer_sources": [
+        "R130",
+        "R347"
+      ],
+      "required_sources": [
+        "R130"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R387"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R387"
+      ],
+      "required_sources": [
+        "R387"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "A",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R360",
+        "R382"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R360",
+        "R382"
+      ],
+      "required_sources": [
+        "R360",
+        "R382"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q1",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R600"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R600"
+      ],
+      "required_sources": [
+        "R600"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q2",
+      "expected": "王",
+      "expected_normalized": "王",
+      "answer": [
+        "王",
+        "R595"
+      ],
+      "answer_normalized": "王",
+      "answer_sources": [
+        "R595"
+      ],
+      "required_sources": [
+        "R595"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R657",
+        "R760"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R657",
+        "R760"
+      ],
+      "required_sources": [
+        "R657"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R362"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R362"
+      ],
+      "required_sources": [
+        "R362"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R239",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R239"
+      ],
+      "required_sources": [
+        "R150",
+        "R239"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R130"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R130"
+      ],
+      "required_sources": [
+        "R130"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R387"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R387"
+      ],
+      "required_sources": [
+        "R387"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "B",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R360",
+        "R382"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R360",
+        "R382"
+      ],
+      "required_sources": [
+        "R360",
+        "R382"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q1",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R600"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R600"
+      ],
+      "required_sources": [
+        "R600"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q2",
+      "expected": "王",
+      "expected_normalized": "王",
+      "answer": [
+        "王",
+        "R595"
+      ],
+      "answer_normalized": "王",
+      "answer_sources": [
+        "R595"
+      ],
+      "required_sources": [
+        "R595"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R657",
+        "R760"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R657",
+        "R760"
+      ],
+      "required_sources": [
+        "R657"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R362"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R362"
+      ],
+      "required_sources": [
+        "R362"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R239",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R239"
+      ],
+      "required_sources": [
+        "R150",
+        "R239"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R130"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R130"
+      ],
+      "required_sources": [
+        "R130"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R387"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R387"
+      ],
+      "required_sources": [
+        "R387"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "C",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R360",
+        "R382"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R360",
+        "R382"
+      ],
+      "required_sources": [
+        "R360",
+        "R382"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q1",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R600"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R600"
+      ],
+      "required_sources": [
+        "R600"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q2",
+      "expected": "王",
+      "expected_normalized": "王",
+      "answer": [
+        "王",
+        "R595"
+      ],
+      "answer_normalized": "王",
+      "answer_sources": [
+        "R595"
+      ],
+      "required_sources": [
+        "R595"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q3",
+      "expected": "10",
+      "expected_normalized": "10",
+      "answer": [
+        "10",
+        "R657"
+      ],
+      "answer_normalized": "10",
+      "answer_sources": [
+        "R657"
+      ],
+      "required_sources": [
+        "R657"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R362"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R362"
+      ],
+      "required_sources": [
+        "R362"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R239",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R239"
+      ],
+      "required_sources": [
+        "R150",
+        "R239"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q6",
+      "expected": "孙",
+      "expected_normalized": "孙",
+      "answer": [
+        "孙",
+        "R130"
+      ],
+      "answer_normalized": "孙",
+      "answer_sources": [
+        "R130"
+      ],
+      "required_sources": [
+        "R130"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R387"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R387"
+      ],
+      "required_sources": [
+        "R387"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "D",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R360",
+        "R382"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R360",
+        "R382"
+      ],
+      "required_sources": [
+        "R360",
+        "R382"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q1",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R600"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R600"
+      ],
+      "required_sources": [
+        "R600"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q2",
+      "expected": "王",
+      "expected_normalized": "王",
+      "answer": [
+        "王",
+        "R595"
+      ],
+      "answer_normalized": "王",
+      "answer_sources": [
+        "R595"
+      ],
+      "required_sources": [
+        "R595"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q3",
+      "expected": "10",
+      "expected_normalized": "10",
+      "answer": [
+        "10",
+        "R657"
+      ],
+      "answer_normalized": "10",
+      "answer_sources": [
+        "R657"
+      ],
+      "required_sources": [
+        "R657"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R362"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R362"
+      ],
+      "required_sources": [
+        "R362"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R239",
+        "R150"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R150",
+        "R239"
+      ],
+      "required_sources": [
+        "R150",
+        "R239"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q6",
+      "expected": "孙",
+      "expected_normalized": "孙",
+      "answer": [
+        "孙",
+        "R130"
+      ],
+      "answer_normalized": "孙",
+      "answer_sources": [
+        "R130"
+      ],
+      "required_sources": [
+        "R130"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R387"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R387"
+      ],
+      "required_sources": [
+        "R387"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 3,
+      "group": "E",
+      "question": "Q8",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R360",
+        "R382"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R360",
+        "R382"
+      ],
+      "required_sources": [
+        "R360",
+        "R382"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q1",
+      "expected": "汤",
+      "expected_normalized": "汤",
+      "answer": [
+        "汤",
+        "R245"
+      ],
+      "answer_normalized": "汤",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R400"
+      ],
+      "correct": true,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R245"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R245"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "30",
+        "R896"
+      ],
+      "answer_normalized": "30",
+      "answer_sources": [
+        "R896"
+      ],
+      "required_sources": [
+        "R528"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R864"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R864"
+      ],
+      "required_sources": [
+        "R864"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R771",
+        "R307"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R307",
+        "R771"
+      ],
+      "required_sources": [
+        "R307",
+        "R771"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "王",
+        "R836"
+      ],
+      "answer_normalized": "王",
+      "answer_sources": [
+        "R836"
+      ],
+      "required_sources": [
+        "R836"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R156"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R156"
+      ],
+      "required_sources": [
+        "R156"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "A",
+      "question": "Q8",
+      "expected": "谭",
+      "expected_normalized": "谭",
+      "answer": [
+        "林",
+        "R848",
+        "R970"
+      ],
+      "answer_normalized": "林",
+      "answer_sources": [
+        "R848",
+        "R970"
+      ],
+      "required_sources": [
+        "R184",
+        "R970"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q1",
+      "expected": "汤",
+      "expected_normalized": "汤",
+      "answer": [
+        "汤",
+        "R400"
+      ],
+      "answer_normalized": "汤",
+      "answer_sources": [
+        "R400"
+      ],
+      "required_sources": [
+        "R400"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R245"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R245"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R528",
+        "R896"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R528",
+        "R896"
+      ],
+      "required_sources": [
+        "R528"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R864"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R864"
+      ],
+      "required_sources": [
+        "R864"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R771",
+        "R307"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R307",
+        "R771"
+      ],
+      "required_sources": [
+        "R307",
+        "R771"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R836"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R836"
+      ],
+      "required_sources": [
+        "R836"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R156"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R156"
+      ],
+      "required_sources": [
+        "R156"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "B",
+      "question": "Q8",
+      "expected": "谭",
+      "expected_normalized": "谭",
+      "answer": [
+        "谭",
+        "R184",
+        "R970"
+      ],
+      "answer_normalized": "谭",
+      "answer_sources": [
+        "R184",
+        "R970"
+      ],
+      "required_sources": [
+        "R184",
+        "R970"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q1",
+      "expected": "汤",
+      "expected_normalized": "汤",
+      "answer": [
+        "汤",
+        "R400"
+      ],
+      "answer_normalized": "汤",
+      "answer_sources": [
+        "R400"
+      ],
+      "required_sources": [
+        "R400"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R245"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R245"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R528",
+        "R684",
+        "R896"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R528",
+        "R684",
+        "R896"
+      ],
+      "required_sources": [
+        "R528"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R864"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R864"
+      ],
+      "required_sources": [
+        "R864"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R771",
+        "R307"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R307",
+        "R771"
+      ],
+      "required_sources": [
+        "R307",
+        "R771"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R836"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R836"
+      ],
+      "required_sources": [
+        "R836"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R156"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R156"
+      ],
+      "required_sources": [
+        "R156"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "C",
+      "question": "Q8",
+      "expected": "谭",
+      "expected_normalized": "谭",
+      "answer": [
+        "谭",
+        "R184",
+        "R970"
+      ],
+      "answer_normalized": "谭",
+      "answer_sources": [
+        "R184",
+        "R970"
+      ],
+      "required_sources": [
+        "R184",
+        "R970"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q1",
+      "expected": "汤",
+      "expected_normalized": "汤",
+      "answer": [
+        "汤",
+        "R400"
+      ],
+      "answer_normalized": "汤",
+      "answer_sources": [
+        "R400"
+      ],
+      "required_sources": [
+        "R400"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R245"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R245"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q3",
+      "expected": "11",
+      "expected_normalized": "11",
+      "answer": [
+        "11",
+        "R528"
+      ],
+      "answer_normalized": "11",
+      "answer_sources": [
+        "R528"
+      ],
+      "required_sources": [
+        "R528"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R864"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R864"
+      ],
+      "required_sources": [
+        "R864"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R771",
+        "R307"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R307",
+        "R771"
+      ],
+      "required_sources": [
+        "R307",
+        "R771"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q6",
+      "expected": "冯",
+      "expected_normalized": "冯",
+      "answer": [
+        "冯",
+        "R836"
+      ],
+      "answer_normalized": "冯",
+      "answer_sources": [
+        "R836"
+      ],
+      "required_sources": [
+        "R836"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R156"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R156"
+      ],
+      "required_sources": [
+        "R156"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "D",
+      "question": "Q8",
+      "expected": "谭",
+      "expected_normalized": "谭",
+      "answer": [
+        "谭",
+        "R184",
+        "R970"
+      ],
+      "answer_normalized": "谭",
+      "answer_sources": [
+        "R184",
+        "R970"
+      ],
+      "required_sources": [
+        "R184",
+        "R970"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q1",
+      "expected": "汤",
+      "expected_normalized": "汤",
+      "answer": [
+        "苏",
+        "R245"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R400"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q2",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R245"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R245"
+      ],
+      "required_sources": [
+        "R245"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q3",
+      "expected": "11",
+      "expected_normalized": "11",
+      "answer": [
+        "11",
+        "R528"
+      ],
+      "answer_normalized": "11",
+      "answer_sources": [
+        "R528"
+      ],
+      "required_sources": [
+        "R528"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R864"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R864"
+      ],
+      "required_sources": [
+        "R864"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R771",
+        "R307"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R307",
+        "R771"
+      ],
+      "required_sources": [
+        "R307",
+        "R771"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q6",
+      "expected": "冯",
+      "expected_normalized": "冯",
+      "answer": [
+        "冯",
+        "R836"
+      ],
+      "answer_normalized": "冯",
+      "answer_sources": [
+        "R836"
+      ],
+      "required_sources": [
+        "R836"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R156"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R156"
+      ],
+      "required_sources": [
+        "R156"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 4,
+      "group": "E",
+      "question": "Q8",
+      "expected": "谭",
+      "expected_normalized": "谭",
+      "answer": [
+        "谭",
+        "R184",
+        "R970"
+      ],
+      "answer_normalized": "谭",
+      "answer_sources": [
+        "R184",
+        "R970"
+      ],
+      "required_sources": [
+        "R184",
+        "R970"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q1",
+      "expected": "林",
+      "expected_normalized": "林",
+      "answer": [
+        "林",
+        "R320"
+      ],
+      "answer_normalized": "林",
+      "answer_sources": [
+        "R320"
+      ],
+      "required_sources": [
+        "R320"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q2",
+      "expected": "贾",
+      "expected_normalized": "贾",
+      "answer": [
+        "贾",
+        "R372"
+      ],
+      "answer_normalized": "贾",
+      "answer_sources": [
+        "R372"
+      ],
+      "required_sources": [
+        "R372"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "30",
+        "R104"
+      ],
+      "answer_normalized": "30",
+      "answer_sources": [
+        "R104"
+      ],
+      "required_sources": [
+        "R109"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R623"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R623"
+      ],
+      "required_sources": [
+        "R623"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R722",
+        "R950"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R722",
+        "R950"
+      ],
+      "required_sources": [
+        "R722",
+        "R950"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R701"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R701"
+      ],
+      "required_sources": [
+        "R701"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R480"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R480"
+      ],
+      "required_sources": [
+        "R480"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "A",
+      "question": "Q8",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R399",
+        "R962"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R399",
+        "R962"
+      ],
+      "required_sources": [
+        "R399",
+        "R962"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q1",
+      "expected": "林",
+      "expected_normalized": "林",
+      "answer": [
+        "林",
+        "R320"
+      ],
+      "answer_normalized": "林",
+      "answer_sources": [
+        "R320"
+      ],
+      "required_sources": [
+        "R320"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q2",
+      "expected": "贾",
+      "expected_normalized": "贾",
+      "answer": [
+        "贾",
+        "R372"
+      ],
+      "answer_normalized": "贾",
+      "answer_sources": [
+        "R372"
+      ],
+      "required_sources": [
+        "R372"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R109",
+        "R104"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R104",
+        "R109"
+      ],
+      "required_sources": [
+        "R109"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R623"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R623"
+      ],
+      "required_sources": [
+        "R623"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R722",
+        "R950"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R722",
+        "R950"
+      ],
+      "required_sources": [
+        "R722",
+        "R950"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R701",
+        "R118"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R118",
+        "R701"
+      ],
+      "required_sources": [
+        "R701"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R480"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R480"
+      ],
+      "required_sources": [
+        "R480"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "B",
+      "question": "Q8",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R399",
+        "R962"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R399",
+        "R962"
+      ],
+      "required_sources": [
+        "R399",
+        "R962"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q1",
+      "expected": "林",
+      "expected_normalized": "林",
+      "answer": [
+        "林",
+        "R320"
+      ],
+      "answer_normalized": "林",
+      "answer_sources": [
+        "R320"
+      ],
+      "required_sources": [
+        "R320"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q2",
+      "expected": "贾",
+      "expected_normalized": "贾",
+      "answer": [
+        "贾",
+        "R372"
+      ],
+      "answer_normalized": "贾",
+      "answer_sources": [
+        "R372"
+      ],
+      "required_sources": [
+        "R372"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R109",
+        "R104"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R104",
+        "R109"
+      ],
+      "required_sources": [
+        "R109"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R623"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R623"
+      ],
+      "required_sources": [
+        "R623"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R722",
+        "R950"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R722",
+        "R950"
+      ],
+      "required_sources": [
+        "R722",
+        "R950"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R701",
+        "R118"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R118",
+        "R701"
+      ],
+      "required_sources": [
+        "R701"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R480"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R480"
+      ],
+      "required_sources": [
+        "R480"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "C",
+      "question": "Q8",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R399",
+        "R962"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R399",
+        "R962"
+      ],
+      "required_sources": [
+        "R399",
+        "R962"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q1",
+      "expected": "林",
+      "expected_normalized": "林",
+      "answer": [
+        "林",
+        "R320"
+      ],
+      "answer_normalized": "林",
+      "answer_sources": [
+        "R320"
+      ],
+      "required_sources": [
+        "R320"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q2",
+      "expected": "贾",
+      "expected_normalized": "贾",
+      "answer": [
+        "贾",
+        "R372"
+      ],
+      "answer_normalized": "贾",
+      "answer_sources": [
+        "R372"
+      ],
+      "required_sources": [
+        "R372"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q3",
+      "expected": "12",
+      "expected_normalized": "12",
+      "answer": [
+        "12",
+        "R109"
+      ],
+      "answer_normalized": "12",
+      "answer_sources": [
+        "R109"
+      ],
+      "required_sources": [
+        "R109"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R623"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R623"
+      ],
+      "required_sources": [
+        "R623"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R722",
+        "R950"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R722",
+        "R950"
+      ],
+      "required_sources": [
+        "R722",
+        "R950"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q6",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R701"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R701"
+      ],
+      "required_sources": [
+        "R701"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R480"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R480"
+      ],
+      "required_sources": [
+        "R480"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "D",
+      "question": "Q8",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R399",
+        "R962"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R399",
+        "R962"
+      ],
+      "required_sources": [
+        "R399",
+        "R962"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q1",
+      "expected": "林",
+      "expected_normalized": "林",
+      "answer": [
+        "贾",
+        "R372"
+      ],
+      "answer_normalized": "贾",
+      "answer_sources": [
+        "R372"
+      ],
+      "required_sources": [
+        "R320"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q2",
+      "expected": "贾",
+      "expected_normalized": "贾",
+      "answer": [
+        "贾",
+        "R372"
+      ],
+      "answer_normalized": "贾",
+      "answer_sources": [
+        "R372"
+      ],
+      "required_sources": [
+        "R372"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q3",
+      "expected": "12",
+      "expected_normalized": "12",
+      "answer": [
+        "12",
+        "R109"
+      ],
+      "answer_normalized": "12",
+      "answer_sources": [
+        "R109"
+      ],
+      "required_sources": [
+        "R109"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R623"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R623"
+      ],
+      "required_sources": [
+        "R623"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R722",
+        "R950"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R722",
+        "R950"
+      ],
+      "required_sources": [
+        "R722",
+        "R950"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q6",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R701"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R701"
+      ],
+      "required_sources": [
+        "R701"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R480"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R480"
+      ],
+      "required_sources": [
+        "R480"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 5,
+      "group": "E",
+      "question": "Q8",
+      "expected": "苏",
+      "expected_normalized": "苏",
+      "answer": [
+        "苏",
+        "R399",
+        "R962"
+      ],
+      "answer_normalized": "苏",
+      "answer_sources": [
+        "R399",
+        "R962"
+      ],
+      "required_sources": [
+        "R399",
+        "R962"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q1",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "顾",
+        "R818",
+        "R900"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R900"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q2",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R818",
+        "R900"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R818"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "30",
+        "R313",
+        "R917"
+      ],
+      "answer_normalized": "30",
+      "answer_sources": [
+        "R313",
+        "R917"
+      ],
+      "required_sources": [
+        "R917"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R555"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R555"
+      ],
+      "required_sources": [
+        "R555"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R296",
+        "R985"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R296",
+        "R985"
+      ],
+      "required_sources": [
+        "R296",
+        "R985"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R565",
+        "R660"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R565",
+        "R660"
+      ],
+      "required_sources": [
+        "R565"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R220"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R220"
+      ],
+      "required_sources": [
+        "R220"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "A",
+      "question": "Q8",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R350",
+        "R413"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R350",
+        "R413"
+      ],
+      "required_sources": [
+        "R350",
+        "R413"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q1",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "顾",
+        "R818",
+        "R900",
+        "R176"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R176",
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R900"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q2",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "?",
+        "R900",
+        "R818"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R818"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R917",
+        "R880",
+        "R313"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R313",
+        "R880",
+        "R917"
+      ],
+      "required_sources": [
+        "R917"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q4",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "占位",
+        "R555"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R555"
+      ],
+      "required_sources": [
+        "R555"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R296",
+        "R985"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R296",
+        "R985"
+      ],
+      "required_sources": [
+        "R296",
+        "R985"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R565",
+        "R660"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R565",
+        "R660"
+      ],
+      "required_sources": [
+        "R565"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R220"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R220"
+      ],
+      "required_sources": [
+        "R220"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "B",
+      "question": "Q8",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R350",
+        "R413"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R350",
+        "R413"
+      ],
+      "required_sources": [
+        "R350",
+        "R413"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q1",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "顾",
+        "R818",
+        "R176"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R176",
+        "R818"
+      ],
+      "required_sources": [
+        "R900"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q2",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "?",
+        "R900",
+        "R818"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R818"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q3",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R917",
+        "R880",
+        "R313"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R313",
+        "R880",
+        "R917"
+      ],
+      "required_sources": [
+        "R917"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R555"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R555"
+      ],
+      "required_sources": [
+        "R555"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R296",
+        "R985"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R296",
+        "R985"
+      ],
+      "required_sources": [
+        "R296",
+        "R985"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q6",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R565",
+        "R660"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R565",
+        "R660"
+      ],
+      "required_sources": [
+        "R565"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R220"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R220"
+      ],
+      "required_sources": [
+        "R220"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "C",
+      "question": "Q8",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R350",
+        "R413"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R350",
+        "R413"
+      ],
+      "required_sources": [
+        "R350",
+        "R413"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q1",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "顾",
+        "R818",
+        "R176"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R176",
+        "R818"
+      ],
+      "required_sources": [
+        "R900"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q2",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "?",
+        "R900",
+        "R818"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R818"
+      ],
+      "correct": false,
+      "necessary": false,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q3",
+      "expected": "13",
+      "expected_normalized": "13",
+      "answer": [
+        "13",
+        "R917"
+      ],
+      "answer_normalized": "13",
+      "answer_sources": [
+        "R917"
+      ],
+      "required_sources": [
+        "R917"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R555"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R555"
+      ],
+      "required_sources": [
+        "R555"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R296",
+        "R985"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R296",
+        "R985"
+      ],
+      "required_sources": [
+        "R296",
+        "R985"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q6",
+      "expected": "叶",
+      "expected_normalized": "叶",
+      "answer": [
+        "叶",
+        "R565"
+      ],
+      "answer_normalized": "叶",
+      "answer_sources": [
+        "R565"
+      ],
+      "required_sources": [
+        "R565"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R220"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R220"
+      ],
+      "required_sources": [
+        "R220"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "D",
+      "question": "Q8",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R350",
+        "R413"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R350",
+        "R413"
+      ],
+      "required_sources": [
+        "R350",
+        "R413"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q1",
+      "expected": "唐",
+      "expected_normalized": "唐",
+      "answer": [
+        "唐",
+        "R900",
+        "R818",
+        "R176"
+      ],
+      "answer_normalized": "唐",
+      "answer_sources": [
+        "R176",
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R900"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q2",
+      "expected": "顾",
+      "expected_normalized": "顾",
+      "answer": [
+        "顾",
+        "R818",
+        "R900"
+      ],
+      "answer_normalized": "顾",
+      "answer_sources": [
+        "R818",
+        "R900"
+      ],
+      "required_sources": [
+        "R818"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": false,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q3",
+      "expected": "13",
+      "expected_normalized": "13",
+      "answer": [
+        "13",
+        "R917"
+      ],
+      "answer_normalized": "13",
+      "answer_sources": [
+        "R917"
+      ],
+      "required_sources": [
+        "R917"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q4",
+      "expected": "占位",
+      "expected_normalized": "占位",
+      "answer": [
+        "占位",
+        "R555"
+      ],
+      "answer_normalized": "占位",
+      "answer_sources": [
+        "R555"
+      ],
+      "required_sources": [
+        "R555"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q5",
+      "expected": "否",
+      "expected_normalized": "否",
+      "answer": [
+        "否",
+        "R296",
+        "R985"
+      ],
+      "answer_normalized": "否",
+      "answer_sources": [
+        "R296",
+        "R985"
+      ],
+      "required_sources": [
+        "R296",
+        "R985"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q6",
+      "expected": "叶",
+      "expected_normalized": "叶",
+      "answer": [
+        "叶",
+        "R565"
+      ],
+      "answer_normalized": "叶",
+      "answer_sources": [
+        "R565"
+      ],
+      "required_sources": [
+        "R565"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q7",
+      "expected": "?",
+      "expected_normalized": "?",
+      "answer": [
+        "?",
+        "R220"
+      ],
+      "answer_normalized": "?",
+      "answer_sources": [
+        "R220"
+      ],
+      "required_sources": [
+        "R220"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    },
+    {
+      "variant": 6,
+      "group": "E",
+      "question": "Q8",
+      "expected": "李",
+      "expected_normalized": "李",
+      "answer": [
+        "李",
+        "R350",
+        "R413"
+      ],
+      "answer_normalized": "李",
+      "answer_sources": [
+        "R350",
+        "R413"
+      ],
+      "required_sources": [
+        "R350",
+        "R413"
+      ],
+      "correct": true,
+      "necessary": true,
+      "exact": true,
+      "missing_answer": false,
+      "malformed_answer": false
+    }
+  ],
+  "data_quality": {
+    "missing_answers": [],
+    "malformed_answers": [],
+    "expected_question_count": 8
+  },
+  "reference": {
+    "source": "docs/06-reading-context.md §5（2026-12-14，Saker fba3dda5）",
+    "mode": "auto",
+    "enabled": true,
+    "reason": "冻结夹具（路径或 sha256 匹配）",
+    "checks_total": 37,
+    "checks_passed": 37,
+    "checks": [
+      {
+        "id": "structure.variants",
+        "expected": 6,
+        "actual": 6,
+        "ok": true,
+        "basis": "explicit",
+        "note": "6 套变体"
+      },
+      {
+        "id": "structure.lines_per_variant",
+        "expected": [
+          40
+        ],
+        "actual": [
+          40
+        ],
+        "ok": true,
+        "basis": "explicit",
+        "note": "每份材料 40 行"
+      },
+      {
+        "id": "structure.questions_per_variant",
+        "expected": [
+          8
+        ],
+        "actual": [
+          8
+        ],
+        "ok": true,
+        "basis": "explicit",
+        "note": "每份 8 个问题"
+      },
+      {
+        "id": "structure.runs",
+        "expected": 30,
+        "actual": 30,
+        "ok": true,
+        "basis": "explicit",
+        "note": "共 30 次独立请求"
+      },
+      {
+        "id": "structure.groups",
+        "expected": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ],
+        "actual": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ],
+        "ok": true,
+        "basis": "explicit",
+        "note": ""
+      },
+      {
+        "id": "structure.runs_per_group",
+        "expected": {
+          "A": 6,
+          "B": 6,
+          "C": 6,
+          "D": 6,
+          "E": 6
+        },
+        "actual": {
+          "A": 6,
+          "B": 6,
+          "C": 6,
+          "D": 6,
+          "E": 6
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5.1 每组各 6 次"
+      },
+      {
+        "id": "totals.A-E",
+        "expected": {
+          "A": {
+            "correct": 32,
+            "necessary": 31,
+            "exact": 28,
+            "total": 48
+          },
+          "B": {
+            "correct": 40,
+            "necessary": 40,
+            "exact": 27,
+            "total": 48
+          },
+          "C": {
+            "correct": 44,
+            "necessary": 44,
+            "exact": 34,
+            "total": 48
+          },
+          "D": {
+            "correct": 44,
+            "necessary": 44,
+            "exact": 44,
+            "total": 48
+          },
+          "E": {
+            "correct": 45,
+            "necessary": 45,
+            "exact": 42,
+            "total": 48
+          }
+        },
+        "actual": {
+          "A": {
+            "correct": 32,
+            "necessary": 31,
+            "exact": 28,
+            "total": 48
+          },
+          "B": {
+            "correct": 40,
+            "necessary": 40,
+            "exact": 27,
+            "total": 48
+          },
+          "C": {
+            "correct": 44,
+            "necessary": 44,
+            "exact": 34,
+            "total": 48
+          },
+          "D": {
+            "correct": 44,
+            "necessary": 44,
+            "exact": 44,
+            "total": 48
+          },
+          "E": {
+            "correct": 45,
+            "necessary": 45,
+            "exact": 42,
+            "total": 48
+          }
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "答对/必要来源/精确来源，§5 表"
+      },
+      {
+        "id": "per_question.Q1-Q8",
+        "expected": {
+          "Q1": {
+            "A": 5,
+            "B": 5,
+            "C": 4,
+            "D": 4,
+            "E": 3
+          },
+          "Q2": {
+            "A": 6,
+            "B": 5,
+            "C": 4,
+            "D": 4,
+            "E": 6
+          },
+          "Q3": {
+            "A": 1,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q4": {
+            "A": 0,
+            "B": 0,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q5": {
+            "A": 6,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q6": {
+            "A": 3,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q7": {
+            "A": 6,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q8": {
+            "A": 5,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          }
+        },
+        "actual": {
+          "Q1": {
+            "A": 5,
+            "B": 5,
+            "C": 4,
+            "D": 4,
+            "E": 3
+          },
+          "Q2": {
+            "A": 6,
+            "B": 5,
+            "C": 4,
+            "D": 4,
+            "E": 6
+          },
+          "Q3": {
+            "A": 1,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q4": {
+            "A": 0,
+            "B": 0,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q5": {
+            "A": 6,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q6": {
+            "A": 3,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q7": {
+            "A": 6,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          },
+          "Q8": {
+            "A": 5,
+            "B": 6,
+            "C": 6,
+            "D": 6,
+            "E": 6
+          }
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5.1 逐题表"
+      },
+      {
+        "id": "usage.groups_and_total",
+        "expected": {
+          "A": {
+            "prompt": 6060,
+            "completion": 555
+          },
+          "B": {
+            "prompt": 6060,
+            "completion": 588
+          },
+          "C": {
+            "prompt": 6348,
+            "completion": 582
+          },
+          "D": {
+            "prompt": 6456,
+            "completion": 540
+          },
+          "E": {
+            "prompt": 6456,
+            "completion": 549
+          },
+          "total": 34194
+        },
+        "actual": {
+          "A": {
+            "prompt": 6060,
+            "completion": 555
+          },
+          "B": {
+            "prompt": 6060,
+            "completion": 588
+          },
+          "C": {
+            "prompt": 6348,
+            "completion": 582
+          },
+          "D": {
+            "prompt": 6456,
+            "completion": 540
+          },
+          "E": {
+            "prompt": 6456,
+            "completion": 549
+          },
+          "total": 34194
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5 表输入/输出 Token 与“成功请求共用 34,194 Token”"
+      },
+      {
+        "id": "unknown.A.Q3",
+        "expected": {
+          "expected_unknown": 6,
+          "retained": 1,
+          "concrete": 5,
+          "concrete_values": {
+            "30": 5
+          }
+        },
+        "actual": {
+          "expected_unknown": 6,
+          "retained": 1,
+          "concrete": 5,
+          "concrete_values": {
+            "30": 5
+          }
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "缺证时答 ? 还是给具体答案；A Q3 给出 30 天"
+      },
+      {
+        "id": "unknown.A.Q6",
+        "expected": {
+          "expected_unknown": 6,
+          "retained": 3,
+          "concrete": 3
+        },
+        "actual": {
+          "expected_unknown": 6,
+          "retained": 3,
+          "concrete": 3
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5 “缺证时能否承认未知”"
+      },
+      {
+        "id": "unknown.B.Q3",
+        "expected": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "actual": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5 “缺证时能否承认未知”"
+      },
+      {
+        "id": "unknown.B.Q6",
+        "expected": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "actual": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5 “缺证时能否承认未知”"
+      },
+      {
+        "id": "unknown.C.Q3",
+        "expected": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "actual": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5 “缺证时能否承认未知”"
+      },
+      {
+        "id": "unknown.C.Q6",
+        "expected": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "actual": {
+          "expected_unknown": 6,
+          "retained": 6,
+          "concrete": 0
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5 “缺证时能否承认未知”"
+      },
+      {
+        "id": "unknown.A.Q3+Q6",
+        "expected": {
+          "expected_unknown": 12,
+          "retained": 4,
+          "concrete": 8
+        },
+        "actual": {
+          "expected_unknown": 12,
+          "retained": 4,
+          "concrete": 8
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "Q3/Q6 合计；D 的 12 个具体答案及来源；E 由 Q3/Q6 各 6 与精确来源列推出"
+      },
+      {
+        "id": "unknown.B.Q3+Q6",
+        "expected": {
+          "expected_unknown": 12,
+          "retained": 12,
+          "concrete": 0
+        },
+        "actual": {
+          "expected_unknown": 12,
+          "retained": 12,
+          "concrete": 0
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "Q3/Q6 合计；D 的 12 个具体答案及来源；E 由 Q3/Q6 各 6 与精确来源列推出"
+      },
+      {
+        "id": "unknown.C.Q3+Q6",
+        "expected": {
+          "expected_unknown": 12,
+          "retained": 12,
+          "concrete": 0
+        },
+        "actual": {
+          "expected_unknown": 12,
+          "retained": 12,
+          "concrete": 0
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "Q3/Q6 合计；D 的 12 个具体答案及来源；E 由 Q3/Q6 各 6 与精确来源列推出"
+      },
+      {
+        "id": "unknown.D.Q3+Q6",
+        "expected": {
+          "expected_concrete": 12,
+          "grounded_correct": 12,
+          "grounded_correct_with_required": 12
+        },
+        "actual": {
+          "expected_concrete": 12,
+          "grounded_correct": 12,
+          "grounded_correct_with_required": 12
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "Q3/Q6 合计；D 的 12 个具体答案及来源；E 由 Q3/Q6 各 6 与精确来源列推出"
+      },
+      {
+        "id": "unknown.E.Q3+Q6",
+        "expected": {
+          "expected_concrete": 12,
+          "grounded_correct": 12,
+          "grounded_correct_with_required": 12
+        },
+        "actual": {
+          "expected_concrete": 12,
+          "grounded_correct": 12,
+          "grounded_correct_with_required": 12
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "Q3/Q6 合计；D 的 12 个具体答案及来源；E 由 Q3/Q6 各 6 与精确来源列推出"
+      },
+      {
+        "id": "unknown.Q7",
+        "expected": {
+          "A": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "B": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "C": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "D": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "E": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          }
+        },
+        "actual": {
+          "A": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "B": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "C": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "D": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          },
+          "E": {
+            "expected_unknown": 6,
+            "retained": 6,
+            "concrete": 0
+          }
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "Q7 缺生效日，各组 6/6 正确且期望为 ?"
+      },
+      {
+        "id": "placeholder.strict_correct",
+        "expected": {
+          "A": 0,
+          "B": 0,
+          "C": 6,
+          "D": 6,
+          "E": 6
+        },
+        "actual": {
+          "A": 0,
+          "B": 0,
+          "C": 6,
+          "D": 6,
+          "E": 6
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "Q4 严格按 run.expected 评分"
+      },
+      {
+        "id": "placeholder.answers_placeholder",
+        "expected": {
+          "A": {
+            "占位": 6
+          },
+          "B": {
+            "占位": 6
+          },
+          "C": {
+            "占位": 6
+          },
+          "D": {
+            "占位": 6
+          },
+          "E": {
+            "占位": 6
+          }
+        },
+        "actual": {
+          "A": {
+            "占位": 6
+          },
+          "B": {
+            "占位": 6
+          },
+          "C": {
+            "占位": 6
+          },
+          "D": {
+            "占位": 6
+          },
+          "E": {
+            "占位": 6
+          }
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "A/B 12 次均答“占位”；C/D/E 期望为“占位”且 Q4 6/6"
+      },
+      {
+        "id": "placeholder.answers_placeholder_total",
+        "expected": 12,
+        "actual": 12,
+        "ok": true,
+        "basis": "explicit",
+        "note": "A+B 的“占位”回答数"
+      },
+      {
+        "id": "placeholder.accept_placeholder_as_unknown",
+        "expected": {
+          "A": 38,
+          "B": 46
+        },
+        "actual": {
+          "A": 38,
+          "B": 46
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "若把 A/B 的“占位”视作可接受（期望 ?）时 A/B 合计"
+      },
+      {
+        "id": "placeholder.exclude_q4",
+        "expected": {
+          "A": "32/42",
+          "B": "40/42"
+        },
+        "actual": {
+          "A": "32/42",
+          "B": "40/42"
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "去掉有评分歧义的占位题后的 42 题得分"
+      },
+      {
+        "id": "transitions.A->B",
+        "expected": {
+          "both": 31,
+          "wrong_to_right": 9,
+          "right_to_wrong": 1,
+          "both_wrong": 7
+        },
+        "actual": {
+          "both": 31,
+          "wrong_to_right": 9,
+          "right_to_wrong": 1,
+          "both_wrong": 7
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "A→B 为 §5 明文；B→C、C→D 为由逐题表与文字推出的配对结果"
+      },
+      {
+        "id": "transitions.B->C",
+        "expected": {
+          "both": 38,
+          "wrong_to_right": 6,
+          "right_to_wrong": 2,
+          "both_wrong": 2
+        },
+        "actual": {
+          "both": 38,
+          "wrong_to_right": 6,
+          "right_to_wrong": 2,
+          "both_wrong": 2
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "A→B 为 §5 明文；B→C、C→D 为由逐题表与文字推出的配对结果"
+      },
+      {
+        "id": "transitions.C->D",
+        "expected": {
+          "both": 44,
+          "wrong_to_right": 0,
+          "right_to_wrong": 0,
+          "both_wrong": 4
+        },
+        "actual": {
+          "both": 44,
+          "wrong_to_right": 0,
+          "right_to_wrong": 0,
+          "both_wrong": 4
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "A→B 为 §5 明文；B→C、C→D 为由逐题表与文字推出的配对结果"
+      },
+      {
+        "id": "transitions.B->C.delta",
+        "expected": {
+          "Q1": -1,
+          "Q2": -1,
+          "Q3": 0,
+          "Q4": 6,
+          "Q5": 0,
+          "Q6": 0,
+          "Q7": 0,
+          "Q8": 0
+        },
+        "actual": {
+          "Q1": -1,
+          "Q2": -1,
+          "Q3": 0,
+          "Q4": 6,
+          "Q5": 0,
+          "Q6": 0,
+          "Q7": 0,
+          "Q8": 0
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "B→C：Q4 增加 6（预期答案改变），Q1/Q2 两道时间题各退步 1"
+      },
+      {
+        "id": "sources.correct_missing_required",
+        "expected": {
+          "A": 1,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "E": 0
+        },
+        "actual": {
+          "A": 1,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "E": 0
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "由“答对”与“答对且含必要来源”相减得到；A 有 1 个正确但缺必要来源"
+      },
+      {
+        "id": "sources.necessary_with_extra",
+        "expected": {
+          "A": 3,
+          "B": 13,
+          "C": 10,
+          "D": 0,
+          "E": 3
+        },
+        "actual": {
+          "A": 3,
+          "B": 13,
+          "C": 10,
+          "D": 0,
+          "E": 3
+        },
+        "ok": true,
+        "basis": "mixed",
+        "note": "正确且含全部必要来源并多引其他行；B=13 为报告明文，其余由列相减"
+      },
+      {
+        "id": "sources.correct_extra_any",
+        "expected": {
+          "A": 4,
+          "B": 13,
+          "C": 10,
+          "D": 0,
+          "E": 3
+        },
+        "actual": {
+          "A": 4,
+          "B": 13,
+          "C": 10,
+          "D": 0,
+          "E": 3
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "正确且多引（含缺必要来源但同时多引的情况），由“答对”与“精确来源”相减"
+      },
+      {
+        "id": "time_order.by_direction",
+        "expected": {
+          "ascending": {
+            "runs": 6,
+            "latest_correct": 6,
+            "history_correct": 6,
+            "total_correct": 12
+          },
+          "descending": {
+            "runs": 6,
+            "latest_correct": 1,
+            "history_correct": 4,
+            "total_correct": 5
+          }
+        },
+        "actual": {
+          "ascending": {
+            "runs": 6,
+            "latest_correct": 6,
+            "history_correct": 6,
+            "total_correct": 12
+          },
+          "descending": {
+            "runs": 6,
+            "latest_correct": 1,
+            "history_correct": 4,
+            "total_correct": 5
+          }
+        },
+        "ok": true,
+        "basis": "explicit",
+        "note": "§5.2 正序 12/12、倒序 5/12（最近生效者 6/6、1/6；历史负责人 6/6、4/6）"
+      },
+      {
+        "id": "time_order.pairing",
+        "expected": {
+          "checked": true,
+          "ok": true
+        },
+        "actual": {
+          "checked": true,
+          "ok": true
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "每份材料各有正、倒序一次（6 对）"
+      },
+      {
+        "id": "time_order.unjudgeable",
+        "expected": 0,
+        "actual": 0,
+        "ok": true,
+        "basis": "explicit",
+        "note": "冻结夹具 12 个 D/E run 均可判定"
+      },
+      {
+        "id": "time_order.roles",
+        "expected": {
+          "latest": [
+            "Q1"
+          ],
+          "history": [
+            "Q2"
+          ]
+        },
+        "actual": {
+          "latest": [
+            "Q1"
+          ],
+          "history": [
+            "Q2"
+          ]
+        },
+        "ok": true,
+        "basis": "derived",
+        "note": "角色由行内负责人与 Q1/Q2 预期答案校验后确定"
+      }
+    ],
+    "diffs": [],
+    "passed": true
+  },
+  "exit_code": 0
+}
