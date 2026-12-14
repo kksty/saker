@@ -10,6 +10,7 @@ package main
 //	saker board
 //	saker focus --intent in_x [--layer hot|warm|cold] [--limit N] [--cursor C]
 //	saker facts [--ids f_1,f_2] [--q 关键词] [--kind vuln] [--intent in_x] [--limit N] [--cursor C]
+//	saker facts --ids f_1 [--doc-offset N] [--doc-limit N] [--evidence-offset N] [--evidence-limit N]
 //	saker changes [--since N] [--cursor C] [--limit N]
 //	saker readiness --intent in_x
 //	saker reviews [--fact f_x]
@@ -30,8 +31,11 @@ package main
 // server cursor would skip the rows this writer dropped), while `has_more` keeps
 // the server's answer, so the caller retries the same segment with a smaller
 // --limit instead of skipping rows. A cursor is passed through verbatim when the
-// body is complete. These are read-only verbs: writing the ledger stays on the
-// API/curl path.
+// body is complete. `facts --ids` has no server page: a single id's unbounded
+// detail fields are windowed by the CLI (doc_offset/doc_limit for the body,
+// evidence_offset/evidence_limit for evidence ids) so one large fact can be read
+// to the end without splitting ids. These are read-only verbs: writing the
+// ledger stays on the API/curl path.
 //
 // maybeRunCLI takes over only when the first arg is one of the read verbs;
 // anything else (e.g. `saker --addr …`) returns false so the server flags keep
@@ -794,20 +798,22 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	intent := fs.String("intent", "", "来源意图 id")
 	cursor := fs.String("cursor", "", "上一页返回的 next_cursor（原样透传）")
 	limit := fs.Int("limit", 0, "每页条数（0 = CLI 默认页大小）")
+	docOffset := fs.Int("doc-offset", 0, "单个 id 的正文起始字节偏移（非负整数）")
+	docLimit := fs.Int("doc-limit", 0, "单个 id 本次返回正文字节上限（0 = 按页面预算自动）")
+	evidenceOffset := fs.Int("evidence-offset", 0, "单个 id 的证据 id 起始下标（非负整数）")
+	evidenceLimit := fs.Int("evidence-limit", 0, "单个 id 本次返回证据 id 个数上限（0 = 按页面预算自动）")
 	if ok, code := cliParse(fs, args, stdout, stderr); !ok {
 		return code
 	}
 	if *limit < 0 {
 		return cliInvalid(stderr, "--limit 必须是非负整数")
 	}
+	if *docOffset < 0 || *docLimit < 0 || *evidenceOffset < 0 || *evidenceLimit < 0 {
+		return cliInvalid(stderr, "--doc-offset/--doc-limit/--evidence-offset/--evidence-limit 必须是非负整数")
+	}
 	if *limit == 0 {
 		*limit = cliDefaultRows
 	}
-	conn, err := cfg.resolve(getenv)
-	if err != nil {
-		return cliConfigFail(stderr, err)
-	}
-	out := newCLIWriter(stdout, cliMaxBytes)
 
 	var factIDs []string
 	for _, id := range strings.Split(*ids, ",") {
@@ -815,6 +821,26 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			factIDs = append(factIDs, id)
 		}
 	}
+	docMode, evidenceMode := false, false
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "doc-offset", "doc-limit":
+			docMode = true
+		case "evidence-offset", "evidence-limit":
+			evidenceMode = true
+		}
+	})
+	if docMode || evidenceMode {
+		if len(factIDs) != 1 {
+			return cliInvalid(stderr, "doc-offset/doc-limit/evidence-offset/evidence-limit 只能与恰好一个 --ids 一起使用；多个 id 请逐个读取，单条记录不能靠拆 ids 解决")
+		}
+	}
+	conn, err := cfg.resolve(getenv)
+	if err != nil {
+		return cliConfigFail(stderr, err)
+	}
+	out := newCLIWriter(stdout, cliMaxBytes)
+
 	if len(factIDs) > 0 {
 		// The list endpoint cannot filter by id; one depth read per id is the
 		// honest shape and keeps the total request count visible to the model.
@@ -832,7 +858,14 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			}
 			facts = append(facts, one.Fact)
 		}
-		renderFactDetails(out, facts)
+		renderFactDetails(out, facts, factDetailOptions{
+			docOffset:      *docOffset,
+			docLimit:       *docLimit,
+			evidenceOffset: *evidenceOffset,
+			evidenceLimit:  *evidenceLimit,
+			docMode:        docMode,
+			evidenceMode:   evidenceMode,
+		})
 		out.finish(false, "")
 		return 0
 	}
@@ -855,6 +888,10 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 
 func renderFacts(out *cliWriter, facts []model.Fact) {
 	for _, f := range facts {
+		if f.Withheld != nil {
+			out.line(factWithheldRecord(f))
+			continue
+		}
 		out.line(cliRecord("fact",
 			"id", f.ID,
 			"kind", f.Kind,
@@ -865,33 +902,6 @@ func renderFacts(out *cliWriter, facts []model.Fact) {
 			"evidence", cliInt(len(f.EvidenceIDs)),
 			"title", f.Title,
 			"summary", f.Summary))
-	}
-}
-
-// renderFactDetails is the depth projection for --ids. The list row keeps the
-// same shape as `saker facts`; the extra rows carry the body and evidence ids the
-// list deliberately omits, so "facts --ids f_x" is actually a depth read.
-func renderFactDetails(out *cliWriter, facts []model.Fact) {
-	for _, f := range facts {
-		out.line(cliRecord("fact",
-			"id", f.ID,
-			"kind", f.Kind,
-			"withdrawn", cliBool(f.Withdrawn()),
-			"intent", f.IntentID,
-			"origin", f.Origin,
-			"declared_confidence", f.DeclaredConfidence,
-			"evidence", cliInt(len(f.EvidenceIDs)),
-			"claim_version", cliUint(f.ClaimVersion),
-			"title", f.Title))
-		if body := strings.TrimSpace(f.Doc); body != "" {
-			out.line(cliRecordText("fact_doc", "doc", body, "fact", f.ID, "bytes", cliInt(len(body))))
-		}
-		if len(f.EvidenceIDs) > 0 {
-			out.line(cliRecord("fact_evidence",
-				"fact", f.ID,
-				"ids", strings.Join(f.EvidenceIDs, ","),
-				"count", cliInt(len(f.EvidenceIDs))))
-		}
 	}
 }
 
