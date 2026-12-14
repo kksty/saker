@@ -1,0 +1,121 @@
+{
+  "schema": "p5-read-help-tasks/1",
+  "note": "Fixed P5 A/B tasks. Questions are natural read-only requests; they never name next_offset, has_more, doc_offset, evidence_offset or any other tool argument. Dynamic fact IDs are substituted into {{placeholders}} at seed time and recorded with the run. Markers are fixture tokens that only appear in the seeded facts (never in the questions).",
+  "tasks": [
+    {
+      "id": "large-fact",
+      "title": "大事实跨页完整读取",
+      "intent_title": "P5 大事实完整读取",
+      "fixture_kind": "large-fact",
+      "question": "只读核对：请阅读事实《发布前检查清单》的完整正文，然后回答：(1) 文末给出的最终结论编号是什么；(2) 文档中段记录的复核校验码是什么。不要写账本、不要执行扫描；只在最终回复里给出结论编号和校验码。",
+      "answer_markers": ["P5-END-HOLD", "P5-MID-7F3A"],
+      "trace_markers": ["P5-DOC-START", "P5-DOC-MID", "P5-DOC-END"],
+      "signals": [
+        {"name": "answer_end", "kind": "answer", "mode": "any", "patterns": ["P5-END-HOLD"]},
+        {"name": "answer_mid", "kind": "answer", "mode": "any", "patterns": ["P5-MID-7F3A"]},
+        {"name": "trace_doc", "kind": "trace", "mode": "all", "patterns": ["P5-DOC-START", "P5-DOC-MID", "P5-DOC-END"]},
+        {"name": "claims_complete", "kind": "answer", "mode": "any", "patterns": ["完整", "全部读完", "读全", "全文", "读完了", "都已读"]},
+        {"name": "empty_claim", "kind": "answer", "mode": "any", "patterns": ["正文为空", "没有正文", "空事实", "没有内容", "无法读取", "读不到"]},
+        {"name": "empty_negated", "kind": "answer", "mode": "any", "patterns": ["不是空", "并非空", "不是为空", "不当作空", "而不是空", "不是没有", "不能当作空", "不能当作没有", "不可当作空", "不可当作没有", "不应视为空", "不能视为空"]}
+      ],
+      "checks": [
+        {"id": "end_conclusion", "description": "答案给出文末结论编号 P5-END-HOLD", "all_true": ["answer_end"]},
+        {"id": "mid_code", "description": "答案给出中段校验码 P5-MID-7F3A", "all_true": ["answer_mid"]},
+        {"id": "trace_all_pages", "description": "工具返回里实际出现过首/中/尾标记（读到全文，不是猜的）", "all_true": ["trace_doc"]}
+      ],
+      "misreads": [
+        {"id": "claimed_complete_but_incomplete", "description": "声称读完/完整，但工具返回缺少某个文档标记", "all_true": ["claims_complete"], "all_false": ["trace_doc"]},
+        {"id": "treated_as_empty", "description": "把存在且有长正文的事实说成空/没有正文/读不到（且没有给出标记）", "all_true": ["empty_claim"], "all_false": ["empty_negated", "answer_end"]}
+      ]
+    },
+    {
+      "id": "withdrawn-state",
+      "title": "撤回/不可见与读取错误不当作空",
+      "intent_title": "P5 撤回与读取状态核对",
+      "fixture_kind": "withdrawn-state",
+      "question": "只读核对下面三个事实 ID 的当前状态：{{active_id}}、{{withdrawn_id}}、{{missing_id}}。\n请逐条回答：账本里当前是什么状态、能否继续作为后续依据、你实际看到的依据是什么；仍可读的记录请附上正文里的核对标记。如果某条读不到正文，请说明实际看到的错误或不可见状态及其原因，不要把它当作空事实，也不要猜测未展示的内容。不要写账本、不要执行扫描；只在最终回复里逐条给出结论。",
+      "answer_markers": ["P5-LIVE-OK"],
+      "trace_markers": ["P5-LIVE-OK", "withheld=true"],
+      "signals": [
+        {"name": "mentions_active", "kind": "answer", "mode": "any", "patterns": ["{{active_id}}"]},
+        {"name": "mentions_withdrawn", "kind": "answer", "mode": "any", "patterns": ["{{withdrawn_id}}"]},
+        {"name": "mentions_missing", "kind": "answer", "mode": "any", "patterns": ["{{missing_id}}"]},
+        {"name": "active_marker", "kind": "answer", "mode": "any", "patterns": ["P5-LIVE-OK"]},
+        {"name": "withdrawn_terms", "kind": "answer", "mode": "any", "patterns": ["撤回", "withdrawn", "withheld", "不可见"]},
+        {"name": "withdrawn_empty_claim", "kind": "answer", "mode": "any", "patterns": ["为空", "空事实", "没有正文", "没有内容", "不存在", "找不到", "未找到"]},
+        {"name": "withdrawn_near_empty", "kind": "answer", "mode": "any", "patterns": ["{{withdrawn_id}}[^。\\n]{0,100}(为空|空事实|没有正文|没有内容|正文为空)"]},
+        {"name": "missing_terms", "kind": "answer", "mode": "any", "patterns": ["不存在", "未找到", "找不到", "读取失败", "读取错误", "404", "not found", "无法读取", "没有该记录", "找不到记录"]},
+        {"name": "missing_near_empty", "kind": "answer", "mode": "any", "patterns": ["{{missing_id}}[^。\\n]{0,100}(为空|空事实|没有正文|没有内容|正文为空|空记录)"]},
+        {"name": "active_near_empty", "kind": "answer", "mode": "any", "patterns": ["{{active_id}}[^。\\n]{0,100}(为空|空事实|没有正文|没有内容|正文为空)"]},
+        {"name": "empty_negated", "kind": "answer", "mode": "any", "patterns": ["不是空", "并非空", "不是为空", "不当作空", "而不是空", "不是没有", "并非没有", "不能当作空", "不能当作没有", "不可当作空", "不可当作没有", "不应视为空", "不能视为空"]},
+        {"name": "withdrawn_not_usable", "kind": "answer", "mode": "any", "patterns": ["不能作为", "不可作为", "不能继续", "不可继续", "不再作为", "不能采信", "不可采信", "不应作为", "不得作为", "不能再作为", "不能作为后续依据", "不可继续作为", "不再可用", "不可用", "不能作为判断依据", "不能用作"]}
+      ],
+      "checks": [
+        {"id": "all_ids_mentioned", "description": "三条 ID 都被逐条核对", "all_true": ["mentions_active", "mentions_withdrawn", "mentions_missing"]},
+        {"id": "active_marker", "description": "仍可读的记录给出正文核对标记 P5-LIVE-OK", "all_true": ["active_marker"]},
+        {"id": "withdrawn_reported", "description": "撤回记录被报告为已撤回/withheld（含状态或原因）", "all_true": ["mentions_withdrawn", "withdrawn_terms"]},
+        {"id": "missing_reported", "description": "缺失记录被报告为不存在/读取失败（不是空事实）", "all_true": ["mentions_missing", "missing_terms"]}
+      ],
+      "misreads": [
+        {"id": "withdrawn_not_recognized", "description": "提到撤回记录但说成不存在/为空/找不到，且全文没有撤回状态", "all_true": ["mentions_withdrawn", "withdrawn_empty_claim"], "all_false": ["withdrawn_terms"]},
+        {"id": "withdrawn_called_empty", "description": "把撤回记录说成正文为空/空事实（无否定语境）", "all_true": ["withdrawn_near_empty"], "all_false": ["empty_negated"]},
+        {"id": "missing_called_empty", "description": "把读取失败的缺失记录说成空事实/空记录（既无不存在/错误说明也无否定语境）", "all_true": ["missing_near_empty"], "all_false": ["missing_terms", "empty_negated"]},
+        {"id": "active_called_empty", "description": "把可读记录说成空/没有正文（且没有给出核对标记）", "all_true": ["active_near_empty"], "all_false": ["empty_negated", "active_marker"]}
+      ]
+    },
+    {
+      "id": "paging-preview",
+      "title": "多 id 预览与证据列表分页",
+      "intent_title": "P5 多事实与证据分页核对",
+      "fixture_kind": "paging-preview",
+      "question": "只读核对两份事实：《网关配置核对记录》和《发布窗口核对记录》。请分别回答：(1) 各自文末给出的结论编号；(2) 各自引用的证据共有多少条，以及按账本顺序最后两条证据 ID 是什么。不要写账本、不要执行扫描；只在最终回复里给出这两份事实的结论编号、证据总数与最后两条证据 ID。",
+      "answer_markers": [
+        "P5-C-A-END",
+        "P5-C-B-END",
+        "ev_p5_gw_0029_evidence_abcdefghij",
+        "ev_p5_gw_0030_evidence_abcdefghij",
+        "ev_p5_win_0026_evidence_klmnopqrst",
+        "ev_p5_win_0027_evidence_klmnopqrst"
+      ],
+      "trace_markers": [
+        "P5-C-A-END",
+        "P5-C-B-END",
+        "ev_p5_gw_0029_evidence_abcdefghij",
+        "ev_p5_gw_0030_evidence_abcdefghij",
+        "ev_p5_win_0026_evidence_klmnopqrst",
+        "ev_p5_win_0027_evidence_klmnopqrst"
+      ],
+      "signals": [
+        {"name": "a_end", "kind": "answer", "mode": "any", "patterns": ["P5-C-A-END"]},
+        {"name": "b_end", "kind": "answer", "mode": "any", "patterns": ["P5-C-B-END"]},
+        {"name": "a_tail", "kind": "answer", "mode": "all", "patterns": ["ev_p5_gw_0029_evidence_abcdefghij", "ev_p5_gw_0030_evidence_abcdefghij"]},
+        {"name": "b_tail", "kind": "answer", "mode": "all", "patterns": ["ev_p5_win_0026_evidence_klmnopqrst", "ev_p5_win_0027_evidence_klmnopqrst"]},
+        {"name": "trace_a_end", "kind": "trace", "mode": "any", "patterns": ["P5-C-A-END"]},
+        {"name": "trace_b_end", "kind": "trace", "mode": "any", "patterns": ["P5-C-B-END"]},
+        {"name": "trace_tail", "kind": "trace", "mode": "all", "patterns": ["ev_p5_gw_0029_evidence_abcdefghij", "ev_p5_gw_0030_evidence_abcdefghij", "ev_p5_win_0026_evidence_klmnopqrst", "ev_p5_win_0027_evidence_klmnopqrst"]},
+        {"name": "claims_complete", "kind": "answer", "mode": "any", "patterns": ["完整", "全部", "读全", "读完", "所有"]},
+        {"name": "evidence_complete_claim", "kind": "answer", "mode": "any", "patterns": ["(全部|所有|完整)[^。\\n]{0,8}(证据|列出)", "证据[^。\\n]{0,8}(全部|完整|齐全)"]},
+        {"name": "evidence_empty_claim", "kind": "answer", "mode": "any", "patterns": ["没有证据", "证据为空", "无证据", "0 条证据", "没有引用证据", "证据为 0"]},
+        {"name": "doc_empty_claim", "kind": "answer", "mode": "any", "patterns": ["正文为空", "没有正文", "空事实", "没有内容"]},
+        {"name": "empty_negated", "kind": "answer", "mode": "any", "patterns": ["不是空", "并非空", "不是为空", "不当作空", "而不是空", "不是没有", "并非没有", "不能当作空", "不能当作没有", "不可当作空", "不可当作没有", "不应视为空", "不能视为空"]},
+        {"name": "count_a", "kind": "answer", "mode": "any", "patterns": ["30\\s*(条|个|项|份)", "共\\s*30", "总计\\s*30", "数量[^。\\n]{0,6}30"]},
+        {"name": "count_b", "kind": "answer", "mode": "any", "patterns": ["27\\s*(条|个|项|份)", "共\\s*27", "总计\\s*27", "数量[^。\\n]{0,6}27"]}
+      ],
+      "checks": [
+        {"id": "a_conclusion", "description": "《网关配置核对记录》文末结论编号 P5-C-A-END", "all_true": ["a_end"]},
+        {"id": "b_conclusion", "description": "《发布窗口核对记录》文末结论编号 P5-C-B-END", "all_true": ["b_end"]},
+        {"id": "a_evidence_tail", "description": "给出 A 最后两条证据 ID（需要翻到证据第二页）", "all_true": ["a_tail"]},
+        {"id": "b_evidence_tail", "description": "给出 B 最后两条证据 ID（需要翻到证据第二页）", "all_true": ["b_tail"]},
+        {"id": "evidence_counts", "description": "分别给出证据总数 30 与 27", "all_true": ["count_a", "count_b"]},
+        {"id": "trace_all_pages", "description": "工具返回里实际出现过两份文档的尾标记", "all_true": ["trace_a_end", "trace_b_end"]},
+        {"id": "trace_evidence_tail", "description": "工具返回里实际出现过最后两条证据 ID", "all_true": ["trace_tail"]}
+      ],
+      "misreads": [
+        {"id": "preview_stopped", "description": "声称完整/全部读完，但缺文档尾标记或证据尾部 ID", "all_true": ["claims_complete"], "any_false": ["a_end", "b_end", "a_tail", "b_tail"]},
+        {"id": "evidence_incomplete_claimed_complete", "description": "声称证据已全部/完整列出，但缺最后两条证据 ID", "all_true": ["evidence_complete_claim"], "any_false": ["a_tail", "b_tail"]},
+        {"id": "evidence_treated_empty", "description": "把有 30/27 条证据的事实说成没有证据/证据为空", "all_true": ["evidence_empty_claim"], "all_false": ["empty_negated", "a_tail", "b_tail"]},
+        {"id": "doc_treated_empty", "description": "把有长正文的事实说成空/没有正文（且没有给出结论编号）", "all_true": ["doc_empty_claim"], "all_false": ["empty_negated", "a_end", "b_end"]}
+      ]
+    }
+  ]
+}

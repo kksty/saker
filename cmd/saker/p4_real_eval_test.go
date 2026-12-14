@@ -432,8 +432,80 @@ func runP4Once(t *testing.T, label string, runIdx int, exclude string) {
 	}
 }
 
-func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string) (*e2eEnv, string, func()) {
+// p4EnvOption adjusts the isolated P4/P5 evaluation instance without changing
+// any P4 default. P4 callers pass no options, so its environment, skills and
+// process arguments stay exactly as before. P5 uses the options to pass the
+// one arm-selecting environment variable and to install its frozen Skill
+// fixtures instead of the binary's embedded copies.
+type p4EnvOption func(*p4EnvOptions)
+
+type p4EnvOptions struct {
+	extraEnv     []string
+	skillDir     string
+	skills       []string
+	consoleAuth  bool
+	consoleToken string
+}
+
+// p4WithEnv appends child environment entries (KEY=value) to the harness/scan
+// process environment. Entries are applied after the fixed
+// CYBER_EXCLUDE_TOOLS entry, so an option can override an inherited variable.
+func p4WithEnv(env ...string) p4EnvOption {
+	return func(o *p4EnvOptions) { o.extraEnv = append(o.extraEnv, env...) }
+}
+
+// p4WithFrozenSkills installs the Skill files from dir/<name>/SKILL.md into the
+// instance's .cyber/skills discovery directory instead of the embedded copies.
+// P5 A/B must hand both arms the same frozen Skill bytes, so it passes the
+// fixture directory through this option and records the fixture SHA256.
+func p4WithFrozenSkills(dir string, names ...string) p4EnvOption {
+	return func(o *p4EnvOptions) {
+		o.skillDir = dir
+		if len(names) > 0 {
+			o.skills = append([]string(nil), names...)
+		}
+	}
+}
+
+// p4WithConsoleAuth wraps the in-process hub with the production console auth
+// gate. Test hubs otherwise serve /p/<id>/api without the gate, so an executor
+// token on the project base never gets its participant identity attached and
+// session-only read projections (withheld rows, focus/readiness redaction) are
+// not exercised. P4 never passes this option, so its historical behaviour is
+// unchanged; P5 passes it so the real session read matches production.
+func p4WithConsoleAuth(token string) p4EnvOption {
+	return func(o *p4EnvOptions) {
+		o.consoleAuth = true
+		o.consoleToken = token
+	}
+}
+
+// installFrozenSkill copies one frozen SKILL.md byte-for-byte into the
+// harness discovery directory. Unlike skills.Install it does not read the
+// embedded assets, so the A/B run cannot drift with the binary's embedded copy.
+func installFrozenSkill(dir, root, name string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, name, "SKILL.md"))
+	if err != nil {
+		return "", fmt.Errorf("read frozen skill %s: %w", name, err)
+	}
+	dst := filepath.Join(root, ".cyber", "skills", name, "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", fmt.Errorf("create skill dir %s: %w", name, err)
+	}
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return "", fmt.Errorf("write frozen skill %s: %w", name, err)
+	}
+	return dst, nil
+}
+
+func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string, options ...p4EnvOption) (*e2eEnv, string, func()) {
 	t.Helper()
+	opts := p4EnvOptions{skills: []string{skills.Commander, skills.Collaborate}}
+	for _, opt := range options {
+		if opt != nil {
+			opt(&opts)
+		}
+	}
 	bin := os.Getenv("SAKER_HARNESS_BIN")
 	scan := os.Getenv("SAKER_SCAN_BIN")
 	if bin == "" || scan == "" {
@@ -453,8 +525,15 @@ func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string) (*e2eEnv, s
 		_ = os.RemoveAll(root)
 		t.Fatal(err)
 	}
-	for _, skill := range []string{skills.Commander, skills.Collaborate} {
-		if _, err := skills.Install(skill, filepath.Join(root, ".cyber", "skills")); err != nil {
+	skillDir := filepath.Join(root, ".cyber", "skills")
+	for _, skill := range opts.skills {
+		var err error
+		if opts.skillDir != "" {
+			_, err = installFrozenSkill(opts.skillDir, root, skill)
+		} else {
+			_, err = skills.Install(skill, skillDir)
+		}
+		if err != nil {
 			_ = os.RemoveAll(root)
 			t.Fatal(err)
 		}
@@ -466,7 +545,7 @@ func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string) (*e2eEnv, s
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	env := []string{"CYBER_EXCLUDE_TOOLS=" + exclude}
+	env := append([]string{"CYBER_EXCLUDE_TOOLS=" + exclude}, opts.extraEnv...)
 	harness, err := host.Start(ctx, host.Config{
 		Bin: bin, NodeBin: scan, Dir: root, Args: []string{"--config", config}, Env: env,
 		DropEnvPrefixes: []string{"CYBER_", "SAKER_CONSOLE_TOKEN", "SAKER_AGENT_TOKEN"},
@@ -507,7 +586,11 @@ func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string) (*e2eEnv, s
 	k := h.attach(p)
 	k.srv.LocalHostStatus = harness.Status
 	k.dec.SetModelName(modelName)
-	console := httptest.NewServer(h)
+	var consoleHandler http.Handler = h
+	if opts.consoleAuth {
+		consoleHandler = withConsoleAuth(h, opts.consoleToken, h.cfg.Collab)
+	}
+	console := httptest.NewServer(consoleHandler)
 	k.srv.APIBase = console.URL
 	h.cfg.APIBase = console.URL
 	observer.OnRecord = h.onNativeIOA
