@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Crosshair, RefreshCw } from 'lucide-react'
-import { Button, Callout, EmptyState, SkeletonList } from '@cyber/ui'
+import { Button, Callout, EmptyState, SkeletonList, ToggleGroup, ToggleGroupItem } from '@cyber/ui'
 import { api, projectID } from '@/lib/api'
 import { usePoll } from '@/lib/hooks'
 import {
@@ -94,7 +94,7 @@ export function FocusPanel({
   const counts = focusCounts(page)
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="focus-panel">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain" data-testid="focus-panel">
       <div className="shrink-0 border-b border-hairline px-5 py-3 text-[12px] leading-5 text-ink-2 sm:px-6 lg:px-8">
         焦点是本次派发的有界索引：热层是必要前提、固定与参考事实，温层是来源链与同一记录实体的跨分支观察，冷层是其余事实。索引截断或未列出不等于事实不存在；冷层、完整前提目录（
         <code className="font-mono text-[11px] text-ink-3">.saker/context.json</code>）与按 id 读取始终可用。只读，不是新结论。
@@ -116,22 +116,15 @@ export function FocusPanel({
             ))}
           </select>
         )}
-        <div className="flex items-center gap-2" data-testid="focus-layer-switch">
-          {FOCUS_LAYERS.map((option) => (
-            <Button
-              key={option.id}
-              size="sm"
-              variant="ghost"
-              active={layer === option.id}
-              disabled={loading}
-              title={option.hint}
-              onClick={() => setLayer(option.id)}
-            >
+        <ToggleGroup data-testid="focus-layer-switch" value={layer} disabled={loading} ariaLabel="焦点分层"
+          onValueChange={value => setLayer(value as FocusLayer)}>
+          {FOCUS_LAYERS.map(option => (
+            <ToggleGroupItem key={option.id} value={option.id} title={option.hint} className="min-w-10">
               {option.label}
-            </Button>
+            </ToggleGroupItem>
           ))}
-        </div>
-        <span className="min-w-0 truncate text-[11px] text-ink-3">{focusLayerHint(layer)}</span>
+        </ToggleGroup>
+        <span className="min-w-0 text-xs text-ink-2">{focusLayerHint(layer)}</span>
         <Button
           size="sm"
           variant="outline"
@@ -169,7 +162,7 @@ export function FocusPanel({
       )}
 
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin] sm:px-6 lg:px-8"
+        className="min-h-40 flex-1 overflow-y-auto px-5 py-3 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin] sm:px-6 lg:px-8"
         aria-busy={loading}
       >
         {loading && !page && <SkeletonList count={5} />}

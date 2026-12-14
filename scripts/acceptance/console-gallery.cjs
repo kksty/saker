@@ -121,6 +121,8 @@ if (themeArg && themeArg !== 'dark' && themeArg !== 'light') throw Error('bad --
 const PAGES = {
   fleet: { route: '/g/?view=fleet', expected: '运行时间线', name: 'fleet.png', height: 900 },
   settings: { route: '/g/?view=settings', expected: '模型与扩展', name: 'models.png', height: 1000 },
+  focus: { route: '/p/fixture/?view=state&tab=focus', expected: '焦点投影', name: 'focus.png', height: 900 },
+  assets: { route: '/p/fixture/?view=evidence&tab=assets', expected: '扫描结果', name: 'assets.png', height: 900 },
   workers: { route: '/p/fixture/?view=runs&tab=workers', expected: '核对账户访问边界', name: 'workers.png', height: 1000 },
   projects: { route: '/g/?view=projects', expected: '应用安全评估示例', name: 'projects.png', height: 640 },
   knowledge: { route: '/g/?view=kb', expected: '归档引用检查', name: 'knowledge.png', height: 900 },
@@ -764,6 +766,7 @@ function api(url) {
       return { generated_at: recent, projects: [active, archive],
         nodes: [{ id: 'local', running: 1, health: { online: true, checked_at: recent, latency_ms: 3 } }] };
     }
+    case 'assets': return { hosts: [] };
     case 'intents': return { intents: fixtureIntents, total: fixtureIntents.length, has_more: false };
     case 'runs': return {
       runs: [
@@ -1660,6 +1663,54 @@ function api(url) {
       assert.ok(png.length > (id === 'evidence-preview' ? 8000 : 15000), `unexpectedly small screenshot of ${id}`);
       fs.writeFileSync(path.join(out, name), png);
       captured.push({ page: id, file: path.relative(root, path.join(out, name)), width, height, theme: themeArg || 'default', bytes: png.length });
+      if (!clickArg && (id === 'knowledge' || id === 'settings')) {
+        // The old knowledge tabs controlled no panel. Settings previously hid
+        // instance defaults deep in the model form. Check real layout and ids.
+        const list = `document.querySelector('main [role="tablist"]')`;
+        const checkTab = async index => {
+          await evaluate(`${list}.querySelectorAll('[role="tab"]')[${index}].click()`);
+          await waitFor(`(() => {
+            const tabs = [...${list}.querySelectorAll('[role="tab"]')];
+            const current = tabs[${index}];
+            const panel = document.getElementById(current.getAttribute('aria-controls'));
+            return tabs.every((t, i) => t.tabIndex === (i === ${index} ? 0 : -1)
+              && t.getAttribute('aria-selected') === String(i === ${index})
+              && t.clientHeight >= 40 && t.scrollWidth <= t.clientWidth)
+              && panel?.getClientRects().length && panel.getAttribute('aria-labelledby') === current.id;
+          })()`, 'visible panel belongs to selected tab');
+        };
+        if (id === 'settings') {
+          await checkTab(1);
+          await waitFor(`document.querySelector('[aria-label="复核与报告并发"]')?.offsetHeight`, 'runtime defaults');
+          await checkTab(2);
+          await waitFor(`document.querySelector('[aria-label="筛选项目设置"]')?.offsetHeight`, 'project settings');
+          await checkTab(0);
+        } else {
+          await evaluate(`[...document.querySelectorAll("main button")].find(b => b.textContent.trim() === '新建候选').click()`);
+          const title = `document.querySelector('input[aria-label="标题"]')`;
+          await waitFor(`!!${title}`, 'candidate draft');
+          await evaluate(`(() => {
+            const input = ${title};
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '未保存的标题');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await checkTab(1);
+          assert.equal(await evaluate(`document.querySelector('[aria-label="按来源筛选"]')`), null);
+          await checkTab(0);
+          await evaluate(`document.querySelectorAll('[aria-label="按来源筛选"] button')[1].click()`);
+          await waitFor(`${title}?.value === '未保存的标题'
+            && document.querySelectorAll('[aria-label="按来源筛选"] button')[1].getAttribute('aria-pressed') === 'true'`, 'filter preserves draft');
+        }
+      }
+      const segmentLabel = { workers: '执行者状态', playbooks: '战场知识状态', focus: '焦点分层', assets: '导入类型', toolbox: '能力类别' }[id];
+      if (!clickArg && segmentLabel) {
+        // Check actual buttons in each layout, including wrapping on a phone.
+        const options = `document.querySelectorAll('[role="group"][aria-label="${segmentLabel}"] button')`;
+        await evaluate(`${options}[1].click()`);
+        await waitFor(`[...${options}].every((button, i) =>
+          button.getAttribute('aria-pressed') === String(i === 1)
+          && button.clientHeight >= 30 && button.scrollWidth <= button.clientWidth)`, segmentLabel);
+      }
       if (id === 'run-failures' && width >= 1024) {
         // Search for a historic attempt behind a newer retry. A group-only click
         // used to lose the match and show the latest, still-running attempt.

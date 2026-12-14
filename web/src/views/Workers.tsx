@@ -13,7 +13,6 @@ import {
   Badge,
   Button,
   Callout,
-  Chip,
   EmptyState,
   Field,
   Input,
@@ -27,6 +26,8 @@ import {
   Spinner,
   StatusIndicator,
   useConfirm,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { ApiError, api, formatIntentActionError } from '@/lib/api'
@@ -254,18 +255,15 @@ function WorkerRoster({
               spellCheck={false}
             />
           </div>
-          <div className="order-last flex flex-wrap items-center gap-1.5 lg:order-none">
-            {FACETS.map((f) => (
-              <Chip
-                key={f.id}
-                active={facet === f.id}
-                onClick={() => setFacet(f.id)}
-                className="h-8 rounded-md px-2.5 text-[12px]"
-              >
-                {f.id === 'parked' && parkedCount > 0 ? `${f.label} (${parkedCount})` : f.label}
-              </Chip>
+          <ToggleGroup value={facet} onValueChange={value => setFacet(value as WorkerFacet)} ariaLabel="执行者状态"
+            className="order-last grid w-full grid-cols-3 sm:inline-flex sm:w-auto lg:order-none">
+            {FACETS.map(f => (
+              <ToggleGroupItem key={f.id} value={f.id} className="px-1.5">
+                {f.label}
+                {f.id === 'parked' && parkedCount > 0 && <span className="saker-nums text-xs">{parkedCount}</span>}
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
           <Button
             size="icon-sm"
             variant="outline"

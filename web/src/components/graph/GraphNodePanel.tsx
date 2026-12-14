@@ -25,6 +25,8 @@ import {
   Input,
   ScrollArea,
   StatusIndicator,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { EvidencePreview } from '@/components/EvidencePreview'
@@ -1368,22 +1370,10 @@ function NodeWorkspace({
 
           {intervening && intent && intent.status === 'running' && (
             <div className="space-y-2 rounded-lg border border-primary/25 bg-primary/[0.05] p-2.5">
-              <div className="flex gap-1.5">
-                <Button
-                  size="xs"
-                  variant={interveneMode === 'say' ? 'soft' : 'ghost'}
-                  onClick={() => setInterveneMode('say')}
-                >
-                  插话
-                </Button>
-                <Button
-                  size="xs"
-                  variant={interveneMode === 'steer' ? 'soft' : 'ghost'}
-                  onClick={() => setInterveneMode('steer')}
-                >
-                  中断续话
-                </Button>
-              </div>
+              <ToggleGroup ariaLabel="沟通方式" value={interveneMode} onValueChange={value => setInterveneMode(value as typeof interveneMode)}>
+                <ToggleGroupItem value="say">插话</ToggleGroupItem>
+                <ToggleGroupItem value="steer">中断续话</ToggleGroupItem>
+              </ToggleGroup>
               <div className="text-ink-3">
                 {interveneMode === 'say'
                   ? '进入当前 run，不取消、不重开；默认在下一轮模型调用前生效。不设硬上限，但每条会多一轮模型步。'

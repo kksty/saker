@@ -330,19 +330,28 @@ test('the settings tablist has one tab stop and arrow keys move it with the pane
   await mountSettings()
   const list = renderer!.root.findByProps({ role: 'tablist' })
   const tabs = () => renderer!.root.findAll((node) => node.type === 'button' && node.props.role === 'tab')
-  assert.equal(tabs().length, 2)
-  assert.deepEqual(tabs().map((node: any) => node.props['aria-selected']), [true, false])
-  assert.deepEqual(tabs().map((node: any) => node.props.tabIndex), [0, -1])
+  // The old model panel buried the instance defaults below unrelated forms.
+  // Every tab must point at its own mounted panel, including the new middle one.
+  assert.equal(tabs().length, 3)
+  for (const tab of tabs()) {
+    const panel = renderer!.root.findByProps({ id: tab.props['aria-controls'] })
+    assert.equal(panel.props['aria-labelledby'], tab.props.id)
+  }
+  assert.deepEqual(tabs().map((node: any) => node.props['aria-selected']), [true, false, false])
+  assert.deepEqual(tabs().map((node: any) => node.props.tabIndex), [0, -1, -1])
   assert.equal(tabs()[0].props['aria-controls'], 'settings-panel-model')
 
   await act(async () => { list.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} }) })
-  assert.deepEqual(tabs().map((node: any) => node.props['aria-selected']), [false, true])
-  assert.deepEqual(tabs().map((node: any) => node.props.tabIndex), [-1, 0])
+  assert.deepEqual(tabs().map((node: any) => node.props['aria-selected']), [false, true, false])
+  assert.deepEqual(tabs().map((node: any) => node.props.tabIndex), [-1, 0, -1])
   assert.equal(renderer!.root.findByProps({ id: 'settings-panel-model' }).props.hidden, true)
+  assert.equal(renderer!.root.findByProps({ id: 'settings-panel-defaults' }).props.hidden, false)
+  await act(async () => { list.props.onKeyDown({ key: 'End', preventDefault() {} }) })
+  assert.equal(renderer!.root.findByProps({ id: 'settings-panel-defaults' }).props.hidden, true)
   assert.equal(renderer!.root.findByProps({ id: 'settings-panel-projects' }).props.hidden, false)
 
   await act(async () => { list.props.onKeyDown({ key: 'Home', preventDefault() {} }) })
-  assert.deepEqual(tabs().map((node: any) => node.props['aria-selected']), [true, false])
+  assert.deepEqual(tabs().map((node: any) => node.props['aria-selected']), [true, false, false])
 })
 
 test('connection fields carry the right autofill and input hints, and the key can be revealed', async () => {
@@ -521,6 +530,11 @@ test('filtering project settings retains an unsaved field on the hidden card', a
   const field = (label: string) => renderer!.root.findAllByType('input').find(n => n.props['aria-label'] === label)!
   await act(async () => field('甲 的执行者并发').props.onChange({ target: { value: '3' } }))
   await act(async () => field('筛选项目设置').props.onChange({ target: { value: 'BETA' } }))
+  // A tab change must retain both the search and the hidden card's draft.
+  await act(async () => button('运行默认值').props.onClick())
+  await act(async () => button('模型连接').props.onClick())
+  await act(async () => button('项目设置').props.onClick())
+  assert.equal(field('筛选项目设置').props.value, 'BETA')
   assert.match(renderedText(renderer!.root), /1 \/ 2 项目 · 1 个未保存/)
   await act(async () => field('筛选项目设置').props.onChange({ target: { value: '' } }))
   assert.equal(field('甲 的执行者并发').props.value, '3')

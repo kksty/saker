@@ -269,3 +269,22 @@ test('vertical subpages follow up/down and leave horizontal navigation to the co
   }
   assert.deepEqual(selected, ['b', 'b', 'a', 'b'])
 })
+
+test('segmented buttons expose the selected option and lock during a pending change', async () => {
+  // The previous control communicated the active choice only through a fill.
+  // Both options must keep their labels and pressed state even while disabled.
+  const { ToggleGroup, ToggleGroupItem } = await server.ssrLoadModule('@cyber/ui')
+  const changes: string[] = []
+  const group = (value: string, disabled: boolean) => React.createElement(ToggleGroup, {
+    ariaLabel: '来源', value, disabled, onValueChange: (id: string) => changes.push(id),
+  }, ...['all', 'instance'].map(id => React.createElement(ToggleGroupItem, { key: id, value: id }, id)))
+  await act(async () => { renderer = create(group('all', false)) })
+  const options = () => renderer!.root.findAllByType('button')
+  assert.deepEqual(options().map(b => b.props['aria-pressed']), [true, false])
+  await act(async () => { options()[1].props.onClick() })
+  await act(async () => { renderer!.update(group('instance', true)) })
+  assert.deepEqual(options().map(b => b.props['aria-pressed']), [false, true])
+  assert.ok(options().every(b => b.props.disabled && b.props.type === 'button'))
+  await act(async () => { options()[0].props.onClick() })
+  assert.deepEqual(changes, ['instance'])
+})

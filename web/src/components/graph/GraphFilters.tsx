@@ -497,7 +497,7 @@ export function GraphFilters({
               key={k}
               active={!filters.hiddenKinds.has(k)}
               onClick={() => toggleKind(k)}
-              className="min-h-6 gap-1 px-2 py-0.5 text-caption"
+              className="gap-1 px-2 text-caption"
               title={filters.hiddenKinds.has(k) ? `显示 ${k}` : `隐藏 ${k}`}
             >
               {k}
@@ -597,7 +597,7 @@ export function GraphFilters({
                       <Chip
                         key={status.id}
                         active={on}
-                        className="min-h-6 px-2 py-0.5 text-caption"
+                        className="px-2 text-caption"
                         title={status.title}
                         onClick={() => {
                           const held = new Set(filters.intentStatuses ?? [])

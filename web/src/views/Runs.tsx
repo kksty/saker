@@ -6,6 +6,8 @@ import { cn } from '@cyber/theme'
 import {
   Badge, Button, Callout, EmptyState, Input, ScrollArea, Skeleton, SkeletonList,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatTile, StatusDot, StatusIndicator,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page, Panel, pageGutter } from '@/components/Page'
 import { WorkspaceSidebar } from '@/components/WorkspaceSidebar'
@@ -517,20 +519,15 @@ export function Runs({
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
               </Button>
             </div>
-            <div role="group" aria-label="运行状态筛选" className="mx-3 mb-3 grid shrink-0 grid-cols-3 gap-1 rounded-lg bg-surface-2 p-1">
+            <ToggleGroup value={activeFilter} ariaLabel="运行状态筛选" className="mx-3 mb-3 grid shrink-0 grid-cols-3"
+              onValueChange={next => { if (activeFilter !== next) setStatus(next as typeof filters[number]['id']) }}>
               {filters.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={item.id === activeFilter}
-                  onClick={() => { if (activeFilter !== item.id) setStatus(item.id) }}
-                  className="flex min-h-7 items-center justify-center gap-1 rounded-md text-xs text-ink-2 hover:text-ink focus-visible:outline-ring aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm"
-                >
+                <ToggleGroupItem key={item.id} value={item.id} className="gap-1 px-1">
                   {item.label}
-                  {runs.data && <span className="saker-nums text-[11px] text-ink-3">{fmtInt(item.groups.length)}</span>}
-                </button>
+                  {runs.data && <span className="saker-nums text-xs text-ink-2">{fmtInt(item.groups.length)}</span>}
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
             {/* Every poll on this page feeds the same list: a failed intent or
                 roster read degrades titles, executor labels and deep links, so it
                 must not be silent just because the run rows themselves loaded. */}

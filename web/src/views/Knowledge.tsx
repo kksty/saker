@@ -1,6 +1,7 @@
 import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, FilePlus2, RefreshCw, Search, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { TabBar } from '@/components/TabBar'
+import { BookOpen, Files, FilePlus2, RefreshCw, Search, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -12,11 +13,10 @@ import {
   ListRow,
   SkeletonList,
   Spinner,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   Textarea,
   useConfirm,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
@@ -144,33 +144,27 @@ export function Knowledge() {
       scroll={false}
     >
       <div className="flex h-full min-h-0 flex-col">
-        {/* One filter row: category tabs, search, tag filters and the match
-            count all at h-8 so the list starts high on the page. */}
-        <div className="shrink-0 border-b border-hairline px-4 py-3 sm:px-5">
+        <div className="shrink-0 border-b border-hairline px-4 sm:px-5">
+          <TabBar<typeof tab> local tab={tab} disabled={busy} ariaLabel="世界知识分栏" panelId="knowledge-panel"
+            tabs={[
+              { id: 'published', label: '已发布知识', icon: BookOpen, count: list.data ? entries.length : '—' },
+              { id: 'candidates', label: '晋升候选', icon: Files, count: drafts.data ? candidates.length : '—' },
+            ]}
+            onTab={value => { setTab(value); setSelected('') }}
+          />
+        </div>
+        {/* The draft is shared. Switching the list never discards edits. */}
+        <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-hairline px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Tabs value={tab} onValueChange={(value) => { setTab(value as 'published' | 'candidates'); setSelected(''); setEditing(null) }}>
-              <TabsList className="h-8">
-                <TabsTrigger value="published" className="h-6 gap-1.5 px-2.5 text-[12px]" disabled={busy}>
-                  已发布知识 <span className="saker-nums font-mono text-[11px] text-ink-3">{list.data ? entries.length : '—'}</span>
-                </TabsTrigger>
-                <TabsTrigger value="candidates" className="h-6 gap-1.5 px-2.5 text-[12px]" disabled={busy}>
-                  晋升候选 <span className="saker-nums font-mono text-[11px] text-ink-3">{drafts.data ? candidates.length : '—'}</span>
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
             {tab === 'published' && (
-              <div className="flex items-center gap-1" role="group" aria-label="按来源筛选">
+              <ToggleGroup value={layer} ariaLabel="按来源筛选" className="w-full @lg:w-auto"
+                onValueChange={value => { if (value !== layer) { setLayer(value as typeof layer); setSelected('') } }}>
                 {([['all', '全部', entries.length], ['builtin', '内置', builtinCount], ['instance', '实例', instanceCount]] as const).map(([value, label, count]) => (
-                  <Chip
-                    key={value}
-                    active={layer === value}
-                    onClick={() => { setLayer(value); setSelected(''); setEditing(null) }}
-                    className="h-7 px-2 text-xs"
-                  >
+                  <ToggleGroupItem key={value} value={value}>
                     {label} <span className="saker-nums font-mono text-[11px] text-ink-3">{list.data ? count : '—'}</span>
-                  </Chip>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
             <div className="relative min-w-[180px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" aria-hidden="true" />
@@ -189,11 +183,9 @@ export function Knowledge() {
             <Button size="sm" variant="ghost" disabled={busy} onClick={refresh}>刷新列表</Button>
           </div>
           {tags.length > 0 && (
-            <div className="mt-2 flex max-h-16 flex-wrap gap-1 overflow-auto">
+            <div role="group" aria-label="知识标签" className="mt-2 flex flex-wrap gap-1.5">
               {tag && (
-                <Chip active onClick={() => setTag(null)} className="text-xs">
-                  全部
-                </Chip>
+                <Button size="sm" variant="ghost" onClick={() => setTag(null)}>清除标签</Button>
               )}
               {tags.map(t => (
                 <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-xs">
@@ -204,7 +196,8 @@ export function Knowledge() {
           )}
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
+        <div role="tabpanel" id="knowledge-panel" aria-labelledby={`knowledge-panel-${tab}`}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
           <aside className={hasDetail ? "flex max-h-[min(32dvh,18rem)] w-full shrink-0 flex-col border-b border-hairline @3xl:max-h-none @3xl:min-h-0 @3xl:w-[320px] @3xl:border-b-0 @3xl:border-r @5xl:w-[360px]" : "mx-auto flex w-full max-w-2xl flex-1 flex-col py-4"}>
             <div className="min-h-0 flex-auto overflow-auto overscroll-contain p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]">
               {(list.loading || drafts.loading) && <SkeletonList count={5} />}
@@ -365,7 +358,7 @@ export function Knowledge() {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Badge variant="muted" className="font-mono sm:hidden">{current.entry.id}</Badge>
                     {current.entry.tags?.map(t => (
-                      <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="h-6 px-2 text-xs">{t}</Chip>
+                      <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="px-2 text-xs">{t}</Chip>
                     ))}
                   </div>
                   {!current.candidate && (

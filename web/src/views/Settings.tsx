@@ -1,7 +1,8 @@
 import { errorText } from '@/lib/error-text'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { Cable, Check, Eye, EyeOff, FolderCog, KeyRound, TriangleAlert } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Cable, Check, Eye, EyeOff, FolderCog, KeyRound, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, Input, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, Skeleton, Spinner, Textarea } from '@cyber/ui'
+import { TabBar } from '@/components/TabBar'
 import { Pagination } from '@/components/Pagination'
 import { Page, Panel } from '@/components/Page'
 import { GuardrailPolicyCard } from '@/components/GuardrailPolicyCard'
@@ -32,6 +33,7 @@ import type { EgressStatus, ModelsCatalog, RuntimeSettings, SettingsCheck, Setti
 
 const SETTINGS_TABS = [
   { id: 'model', label: '模型连接', icon: Cable },
+  { id: 'defaults', label: '运行默认值', icon: SlidersHorizontal },
   { id: 'projects', label: '项目设置', icon: FolderCog },
 ] as const
 
@@ -97,7 +99,9 @@ export function SettingsPage() {
  return <Page title="设置" subtitle="管理模型网关、扩展工具和各项目的运行参数。">
   <div className="saker-settings @container mx-auto w-full max-w-[104rem] space-y-6">
    <div className="saker-settings-bar flex flex-wrap items-center justify-between gap-2">
-    <SettingsTabs tab={tab} onTab={setTab} />
+    {/* Keep each panel mounted so switching never discards an unsaved draft. */}
+    <TabBar<SettingsTab> local tabs={SETTINGS_TABS} tab={tab} onTab={setTab}
+     ariaLabel="设置分栏" tabId="settings-tab" panelId={id => `settings-panel-${id}`} />
     {tab === 'projects' && index.data && index.data.projects.length > 0 && (
      <div className="flex w-full items-center gap-3 sm:w-auto">
       <span role="status" className="saker-nums shrink-0 text-caption text-ink-2">
@@ -120,8 +124,9 @@ export function SettingsPage() {
      </div>
      <EgressStatusPanel />
     </section>
+   </div>
+   <div role="tabpanel" id="settings-panel-defaults" aria-labelledby="settings-tab-defaults" hidden={tab !== 'defaults'}>
     <section aria-label="运行默认值" className="space-y-3">
-     <h2 className="text-h4 font-semibold text-ink">运行默认值</h2>
      <div className="grid items-start gap-4 @min-[58rem]:grid-cols-2">
       <RuntimeConcurrencyPanel runtime={runtime} />
       <TrafficRetentionPanel settings={settings} />
@@ -365,47 +370,6 @@ function EgressStatusPanel() {
       </span>
     </div>
   </Panel>
-}
-
-/**
- * Two tabs, one keyboard stop: the standard tablist roving-tabindex pattern.
- * The panels stay in the DOM (`hidden` removes them from the tab order and the
- * accessibility tree), so switching never refetches and a half-written form is
- * not unmounted. Arrow keys move and activate, Home/End jump to the ends.
- */
-function SettingsTabs({ tab, onTab }: { tab: SettingsTab; onTab: (tab: SettingsTab) => void }) {
- const buttons = useRef<(HTMLButtonElement | null)[]>([])
- function select(index: number) {
-  const next = ((index % SETTINGS_TABS.length) + SETTINGS_TABS.length) % SETTINGS_TABS.length
-  onTab(SETTINGS_TABS[next].id)
-  buttons.current[next]?.focus()
- }
- function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-  const current = SETTINGS_TABS.findIndex((item) => item.id === tab)
-  switch (event.key) {
-   case 'ArrowRight': event.preventDefault(); select(current + 1); break
-   case 'ArrowLeft': event.preventDefault(); select(current - 1); break
-   case 'Home': event.preventDefault(); select(0); break
-   case 'End': event.preventDefault(); select(SETTINGS_TABS.length - 1); break
-   default: break
-  }
- }
- return <div role="tablist" aria-label="设置分栏" onKeyDown={onKeyDown} className="saker-settings-tabs inline-flex max-w-full gap-1 rounded-xl border border-hairline bg-surface-2/60 p-1">
-  {SETTINGS_TABS.map(({ icon: Icon, ...item }, index) => (
-   <Button
-    key={item.id}
-    ref={(node) => { buttons.current[index] = node }}
-    role="tab"
-    id={`settings-tab-${item.id}`}
-    aria-selected={tab === item.id}
-    aria-controls={`settings-panel-${item.id}`}
-    tabIndex={tab === item.id ? 0 : -1}
-    variant="ghost"
-    className="min-w-0 gap-2 px-3.5"
-    onClick={() => onTab(item.id)}
-   ><Icon className="size-4 shrink-0" aria-hidden="true" />{item.label}</Button>
-  ))}
- </div>
 }
 
 /**

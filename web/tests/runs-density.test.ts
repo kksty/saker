@@ -57,7 +57,8 @@ test('Token 记账标题写明项目范围，不再暗示是这次 run 的', () 
 test('选中、搜索、失败过滤与虚拟化契约原样保留', () => {
   assert.match(runs, /aria-pressed=\{active\}/)
   assert.match(runs, /setFilter\(e\.target\.value\)/)
-  assert.match(runs, /setStatus\(item\.id\)/)
+  assert.match(runs, /<ToggleGroup value=\{activeFilter\} ariaLabel="运行状态筛选"/)
+  assert.match(runs, /if \(activeFilter !== next\) setStatus\(next\b/)
   // 前六行不虚拟化，之后的行走 content-visibility 并配对 contain-intrinsic-size。
   assert.match(runs, /index >= 6 \? '\[contain-intrinsic-size:auto_6rem\] \[content-visibility:auto\]' : ''/)
   assert.match(runs, /<ul role="list"/)

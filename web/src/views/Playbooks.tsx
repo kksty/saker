@@ -15,6 +15,8 @@ import {
   SelectValue,
   SkeletonList,
   useConfirm,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page } from '@/components/Page'
 import { api, projectID } from '@/lib/api'
@@ -244,10 +246,9 @@ export function Playbooks() {
       className="@container"
     >
       <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
-        <aside className="flex h-[min(42vh,22rem)] min-h-[280px] w-full shrink-0 flex-col border-b border-hairline @3xl:h-auto @3xl:min-h-0 @3xl:w-[360px] @3xl:border-b-0 @3xl:border-r">
-          {/* One toolbar: search + facet toggle + refresh, all h-8. */}
+        <aside className="flex h-[min(50vh,26rem)] min-h-[360px] w-full shrink-0 flex-col border-b border-hairline @3xl:h-auto @3xl:min-h-0 @3xl:w-[360px] @3xl:border-b-0 @3xl:border-r">
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline p-3">
-            <div className="relative min-w-0 flex-1 basis-[180px]">
+            <div className="relative min-w-0 basis-full">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
               <Input
                 ref={searchInput}
@@ -258,17 +259,20 @@ export function Playbooks() {
                 aria-label="搜索战场知识"
               />
             </div>
-            <Button
-              size="sm"
-              variant={archived ? 'secondary' : 'outline'}
-              active={archived}
-              className="h-8 shrink-0"
-              title={archived ? '回到当前知识' : '只看已归档知识'}
-              onClick={() => setArchived(v => !v)}
-            >
-              <Archive className="h-3.5 w-3.5" />
-              {archived ? '查看当前' : '查看归档'}
-            </Button>
+            <ToggleGroup ariaLabel="知识范围" value={archived ? 'archived' : 'current'}
+              onValueChange={value => setArchived(value === 'archived')}>
+              <ToggleGroupItem value="current" className="px-2">当前</ToggleGroupItem>
+              <ToggleGroupItem value="archived" className="px-2"><Archive className="size-3.5" />归档</ToggleGroupItem>
+            </ToggleGroup>
+            <Select value={sort} onValueChange={(v) => setSort(v as SortMode)}>
+              <SelectTrigger className="ml-auto h-8 w-[104px] shrink-0 border-hairline bg-transparent px-2 text-[12px] text-ink-3" aria-label="排序">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="updated" className="text-[12px]">最近更新</SelectItem>
+                <SelectItem value="title" className="text-[12px]">按名称</SelectItem>
+              </SelectContent>
+            </Select>
             <Button
               size="icon-sm"
               variant="outline"
@@ -283,42 +287,26 @@ export function Playbooks() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2">
-            <Chip
-              active={status === 'all'}
-              onClick={() => setStatus('all')}
-              className="h-8 rounded-md px-2.5 text-[12px]"
-            >
-              全部
-              <span className="saker-nums font-mono opacity-60">{Object.values(counts).reduce((sum, count) => sum + count, 0)}</span>
-            </Chip>
-            {STATUS_ORDER.map((s) => (
-              <Chip
-                key={s}
-                active={status === s}
-                onClick={() => setStatus(status === s ? 'all' : s)}
-                className="h-8 rounded-md px-2.5 text-[12px]"
-                title={STATUS[s]?.hint}
-              >
-                {STATUS[s]?.label ?? s}
-                <span className="saker-nums font-mono opacity-60">{counts[s] ?? 0}</span>
-              </Chip>
-            ))}
-            <Select value={sort} onValueChange={(v) => setSort(v as SortMode)}>
-              <SelectTrigger className="ml-auto h-8 w-[104px] shrink-0 border-hairline bg-transparent px-2 text-[12px] text-ink-3" aria-label="排序">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="updated" className="text-[12px]">最近更新</SelectItem>
-                <SelectItem value="title" className="text-[12px]">按名称</SelectItem>
-              </SelectContent>
-            </Select>
+            <ToggleGroup ariaLabel="战场知识状态" value={status} className="grid w-full grid-cols-4"
+              onValueChange={value => setStatus(status === value ? 'all' : value as typeof status)}>
+              <ToggleGroupItem value="all" className="gap-1 px-0.5 text-xs">
+                全部
+                <span className="saker-nums text-ink-2">{Object.values(counts).reduce((sum, count) => sum + count, 0)}</span>
+              </ToggleGroupItem>
+              {STATUS_ORDER.map(s => (
+                <ToggleGroupItem key={s} value={s} title={STATUS[s]?.hint} className="gap-1 px-0.5 text-xs">
+                  {STATUS[s]?.label ?? s}
+                  <span className="saker-nums text-ink-2">{counts[s] ?? 0}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </div>
 
           {(tags.length > 0 || tag !== null) && (
             <div
               role="group"
               aria-label="标签筛选"
-              className="flex max-h-24 shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-b border-hairline px-3 py-1.5"
+              className="flex max-h-16 shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-b border-hairline px-3 py-1.5"
             >
               <span
                 className="shrink-0 text-xs leading-7 text-ink-3"
@@ -327,9 +315,7 @@ export function Playbooks() {
                 标签 · 已载入 {entries.length} 条内
               </span>
               {tag !== null && (
-                <Chip active onClick={() => setTag(null)} aria-label="清除标签筛选" title="清除标签筛选" className="h-7 rounded-md px-2 text-xs">
-                  全部
-                </Chip>
+                <Button size="sm" variant="ghost" onClick={() => setTag(null)} aria-label="清除标签筛选">清除标签</Button>
               )}
               {tags.map(([name, count]) => (
                 <Chip
@@ -337,7 +323,7 @@ export function Playbooks() {
                   active={tag === name}
                   onClick={() => setTag(tag === name ? null : name)}
                   title={`已载入的 ${entries.length} 条里有 ${count} 条带这个标签；点一下按它筛选，会重新查服务端`}
-                  className="h-7 max-w-full rounded-md px-2 text-xs"
+                  className="max-w-full px-2 text-xs"
                 >
                   <span className="min-w-0 saker-break">{name}</span>
                   <span className="saker-nums shrink-0 rounded bg-muted px-1 font-mono text-ink-3">{count}</span>
