@@ -1,6 +1,6 @@
 # 原生工具与重复管理工作的开发验证方案
 
-**状态：基线复核、协议层边界与真实模型对照已实测（2026-12-14）；P0 交付可靠性修复（6.7）、P2 补充实验（6.8）、P3 独立评估套件（6.9）与 P4 截断边界/单条分页/真实 Saker 只读工具（6.10）已合入或记录；只读工具已注册到 Saker 会话，保留 CLI/API 兜底。** 本文记录开发取舍和验证方法。当前产品行为见[核心架构](01-architecture.md)和[关键机制](02-key-mechanisms.md)。
+**状态：基线复核、协议层边界与真实模型对照已实测（2026-12-14）；P0 交付可靠性修复（6.7）、P2 补充实验（6.8）、P3 独立评估套件（6.9）与 P4 截断边界/单条分页契约/真实 Saker 只读工具（6.10）已合入或记录；只读工具已注册到 Saker 会话，保留 CLI/API 兜底。单条分页目前是 `tools/contracteval` 契约原型，尚未迁入真实 Saker 读工具。** 本文记录开发取舍和验证方法。当前产品行为见[核心架构](01-architecture.md)和[关键机制](02-key-mechanisms.md)。
 
 要回答的问题是，模型核对一条记录时，能否少花精力处理接口细节，同时准确说出读到了哪一版、还缺什么、依据在哪里。先用合成文档验证，不改变派发、执行、审批或验收行为。
 
@@ -269,12 +269,12 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 ### 6.6 取舍与未决
 
 1. **基线成立且重复可量化**：第 3 节复核一致；同一批记录在 board 两处重复展示、变化页只补 ID 不补标题，4 页累计标题覆盖 20/50；协议说明分散在 Skill、任务书与每轮指挥官输入（6.4 表），其中 commander Skill 首轮约 41 KB、执行者任务书每轮有 1.1–1.4 KB 固定段。
-2. **交付与截断边界已修（6.7、6.8、6.10），只读工具已注册**：修复前模型层对超预算单行 JSON 整段清空（6.3 缺陷 1）；P0 改为保留首尾、标注展示截断并分离展示截断与工具分页状态，事件/原始结果与模型投影分离，错误结果保留首尾。P2 用真实模型测了 50 KiB 展示预算、8 KiB 工具预算、503 大错误体与 P0 前后（6.8）：P0 稳定改善 native 大错误的结果（stage/code 保留）；bash 路径的 50 KiB 完整行尾截断与 `-w` 状态行是工具层的另一层。P4 补齐该层（`Tail` 保留部分首行、展示层补 head 前缀），并解决单条超 8 KiB 的分页（6.10）；真实 Saker 合成项目的 A/B/C 对照后，6 个只读工具已注册，保留 CLI/API 兜底。剩余边界：远程工具节点路径在发布事件前仍有 64 KiB 展示预算（工具持有可恢复原件），Saker scan 会话的 agent 路径不经过它。
+2. **交付与截断边界已修（6.7、6.8、6.10），只读工具已注册**：修复前模型层对超预算单行 JSON 整段清空（6.3 缺陷 1）；P0 改为保留首尾、标注展示截断并分离展示截断与工具分页状态，事件/原始结果与模型投影分离，错误结果保留首尾。P2 用真实模型测了 50 KiB 展示预算、8 KiB 工具预算、503 大错误体与 P0 前后（6.8）：P0 稳定改善 native 大错误的结果（stage/code 保留）；bash 路径的 50 KiB 完整行尾截断与 `-w` 状态行是工具层的另一层。P4 补齐该层（`Tail` 保留部分首行、展示层补 head 前缀），并在 `tools/contracteval` 契约原型中解决单条超 8 KiB 的分页；真实 Saker 合成项目的 A/B/C/E 对照后，6 个只读工具已注册，保留 CLI/API 兜底。剩余边界：远程工具节点路径在发布事件前仍有 64 KiB 展示预算（工具持有可恢复原件），Saker scan 会话的 agent 路径不经过它；真实 `saker_facts` 的 ids 模式仍是 CLI 16 KiB 整段截断，单条巨体尚未接入项内分页（6.10）。
 3. **现有查询先做能独立做的改进**：过滤条件回显、CLI 输出快照并把“截断”与“还有后页”拆开、`changes` 输出字段、统一 `claim_version` 与行版本命名、单条读派生 `digest_status`（6.4 第一类）。这些不依赖新工具，直接降低“猜版本/猜范围”的成本。
 4. **适配层的前置条件未齐**：多引用单快照查询、修订级 `source_ref`、会话读取旧版对照/历史/原件的可见范围都需先决定；其中可见范围涉及“会话不读复核记录”的既有边界，是产品决定，不因本实验改变。按当前会话可达面，“旧引用是否仍是当前版”只能部分回答（6.4 映射表）。
 5. **真实模型对照的结论（6.5、6.8、6.10）**：C 型组合（原生只读入口 + 精简重复协议说明）在合成契约实验中最省；A→B 不支持“只加工具就能降低接口处理成本”。P2 补 D/E：A/B/C/E 在 Q1–Q5 均 25/25，D（精简规则 + 最小 HTTP 索引 + 仅 bash）20/25，失分全部是 10 轮上限/环境摩擦（Q2/Q3/Q5），能给出答案的 20 条全对；D turns 5.5、tokens 19,690/run，高于 A 4.0/12,784、C 3.2/9,482、E 3.3/11,493。E（完整 Skill + 仅原生）25/25，比 B 少 3.4k tokens/run；C 仍最省。D 说明“精简”削掉了分页/错误/环境操作细节，把节省变成轮次与失败率；A 用 HTTP 本次仍 25/25，不能推出 HTTP 必然更差。真实超预算/503 见 6.8。P4 在真实 Saker 合成项目上 A/B/C/E 各 5 次：四组均 5/5 答对；A 无 native、全靠 shell/HTTP，平均 10.4 个模型请求、142,832 prompt tokens、39.6s；B/C/E 均有 native 调用，约 4.6–5.2 个请求、53,892–64,618 prompt tokens、16.4–19.5s；E（完整 Skill + 原生工具、模型侧无 bash）也 5/5；B 与 C 差异小，注册选 C，工具描述自洽、Skill 不重复协议（6.10）。
 6. **改动范围**：P0 修改了工具结果展示投影与读命令尾部语义（6.7）；P4 修改了 `core/truncate.Tail`/展示层 head 前缀（6.10）、`tools/contracteval` 的单条分页契约（P2 评估套件）和 Saker 的 Skill/任务书读协议（C 型）；只读工具注册在 harness `exts/sakerread` 并由 scan 会话组合装载；P2/P3 的评估套件不进产品路径/CI；派发、执行、审批、验收行为未改。
-7. **仍未测**：其他模型与网关、真实 Saker 数据规模与多题任务、跨会话历史与压缩、P1 新展示（withheld、`summary_truncated`、生效日分列、修订对照）在真实模型上的复验、bash 未用 `-w` 的充分对照、8–50 KiB 其他规模、长期缓存与成本曲线。P4 的真实 Saker 对照为单模型、单题、5 次、合成事实；E 通过代理移除模型可见的 bash 定义，不是 harness 配置开关；合成接口与真实 commander Skill（约 41 KB）的复杂度差异仍在。
+7. **仍未测/未迁**：其他模型与网关、真实 Saker 数据规模与多题任务、跨会话历史与压缩、P1 新展示（withheld、`summary_truncated`、生效日分列、修订对照）在真实模型上的复验、bash 未用 `-w` 的充分对照、8–50 KiB 其他规模、长期缓存与成本曲线。P4 的真实 Saker 对照为单模型、单题、5 次、合成事实；E 通过代理移除模型可见的 bash 定义，不是 harness 配置开关；合成接口与真实 commander Skill（约 41 KB）的复杂度差异仍在。单条分页契约未迁入真实 Saker 读工具：`saker_facts` 的 ids 模式对单条巨体仍可能触发 CLI 16 KiB 截断，并给出对单条无效的“拆 ids”提示。
 
 ### 6.7 P0 交付可靠性修复（2026-12-14）
 
@@ -353,7 +353,7 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 
 **未测**：P1 的新展示（`withheld`、`summary_truncated`、生效日分列、修订对照）还没有在真实模型上复验；本轮只提供固定材料、固定评分与重跑能力。两套评估都不接 CI/gate，不因单次实验改产品默认行为。
 
-### 6.10 P4：截断边界、单条分页与真实 Saker 只读工具（2026-12-14）
+### 6.10 P4：截断边界、单条分页契约与真实 Saker 只读工具（2026-12-14）
 
 按 6.6 第 5 条的后续，P4 做三件事：修截断边界、补单条超 8 KiB 的契约、把只读工具注册到真实 Saker 会话并在真实合成项目上做 A/B/C/E 对照。
 
@@ -368,6 +368,7 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 - 服务端 `check` 新增可选 `corrections_offset`/`corrections_limit`；带任一分页参数时返回 item 的更正窗口与 `corrections_total/offset/has_more/next_offset`，不带时保持旧响应字节（Q1–Q5、Q7 不变）。
 - native `check_document_references`：单条缩到 1 仍超 8 KiB 时自动按 5→3→2→1 缩更正窗口并返回合法 JSON + `incomplete/notice` + 续读 offset；`doc-031` 首屏 1,598 B（最早 5 条、`corrections_total=600`、`next_offset=5`），`corrections_offset=599` 返回 `更正600`；不再建议拆 refs。单条 + 1 条更正仍超预算时返回明确“单条记录本身超过 8 KiB；拆批无效；减少字段/改用 HTTP/读原件”错误，不返回条目。多引用仍缩 refs（Q7 四批 20/20）。
 - 测试：`tools/contracteval/p4a_test.go`（9 项）与 preflight；`go test ./tools/contracteval` 通过。P2 报告与 `auto_scores.json` 是旧契约历史；未重跑真实模型 Q6，Q6 评分迁移见 `tools/contracteval/README.md` §10.6。
+- **迁移状态**：该分页契约目前只在 `tools/contracteval` 的合成 `check_document_references` 中；真实 Saker 的 `saker_*` 工具包装现有 CLI（`cliMaxBytes=16 KiB`），没有项内分页。`saker_facts` 的 ids 模式读取单条详情超过 16 KiB 时仍会显示截断，工具描述仍提示“拆 ids”，对单条无效——这是与 P4-a 同形的缺口，尚未修；需要真实读工具按字段/窗口读单条详情（或扩展 CLI 读参数）后再迁移。
 
 **3. 真实 Saker 只读工具与 A/B/C 对照（harness `exts/sakerread` `114389e2`，合入 `f49a683f`；Saker `7b4ac810`）**
 
@@ -382,5 +383,5 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 | E | 完整 | 6 个（模型侧无 bash） | 5/5 | 5.2 | 64,618 | 967 | 19.5s | 2.0 | 0 |
 
 - 读法：四组都答对（3 条、三个标题，无多余 `BUILD-` 标题）。A 全靠 shell/HTTP（`"$SAKER_BIN" --help`、`facts`、curl API、全量核对），请求与 tokens 明显更高；B/C/E 都直接调用 native 读工具（5/5 有 native 调用），请求数约为 A 的一半或更少，耗时约为 A 的 4–5 成。E 是完整 Skill + 原生工具、模型侧无 bash（`P4_STRIP_TOOLS=bash` 在代理转发前移除 bash 工具定义；harness 仍持有 bash，模型看不到；其余工具照常），5/5 答对且 0 次 bash 调用；其 tokens 比 B/C 略高，与完整 Skill 的常驻字节一致。B 与 C 在本样本中差异很小，C 的 Skill 精简没有带来可分辨的 token 优势；注册选 C，因为工具描述自洽、Skill 不重复 CLI 参数/协议，且保留兜底。A 的 HTTP 路径仍 5/5，不能推出“HTTP 必然更差”。单模型、单题、5 次、合成事实，不能外推到所有只读任务。
-- 未做/限制：E 的控制是 provider 请求前移除模型可见的 bash 工具定义，不是 harness 的“排除 bash”配置开关（没有该开关）；harness 仍持有 bash 能力，只是模型不可见；P1 新展示（withheld、`summary_truncated`、生效日分列、修订对照）未在真实模型复验；真实 Saker 数据规模、多题/多轮、其他模型/网关未测；A/B/C/E 只改变本次三处读协议文本、工具可用性与模型侧 bash 可见性；评估不接 CI/gate。
+- 未做/限制：E 的控制是 provider 请求前移除模型可见的 bash 工具定义，不是 harness 的“排除 bash”配置开关（没有该开关）；harness 仍持有 bash 能力，只是模型不可见；P1 新展示（withheld、`summary_truncated`、生效日分列、修订对照）未在真实模型复验；真实 Saker 数据规模、多题/多轮、其他模型/网关未测；真实 Saker 单条巨体读工具未接入 P4-a 分页；A/B/C/E 只改变本次三处读协议文本、工具可用性与模型侧 bash 可见性；评估不接 CI/gate。
 - 证据：Saker `cmd/saker/p4_real_eval_test.go`（`P4_REAL=1` 显式运行；跳过为默认；E 用 `P4_STRIP_TOOLS=bash`）与 `p4_readtools_e2e_test.go`（无模型冒烟，验证真实 Saker 会话经 native 工具读取账本）；结果 `.tmp/p4-real/A|B|C|E-run1..5.json` 与 `summary.json`；harness `go test ./exts/sakerread ./core/truncate ./agent ./tools/terminal ./tools/contracteval` 通过。
