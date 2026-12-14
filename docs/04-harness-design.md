@@ -235,7 +235,7 @@ flowchart LR
 | `recap` | 生成供人回看的简短摘要 | 上游 scan 会话路径启用，恢复时不进入模型对话。Saker 所用分叉[有意关闭](#75-单机单-scan-的接入取舍) |
 | `record` | 原生桌面或窗口录制 | [构建条件](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd/cyber-scan/record_linked.go)包含专用标签。本机 scan 构建元数据没有该标签，不能据此否定普通 AOP 事件记录 |
 | `relay` | 外部服务适配和相关知识贡献 | 最新 scan 有此组合，磁盘文件对应的旧提交没有该目录 |
-| `sakerread` | Saker 只读账本的原生工具（board/wake/focus/facts/changes/readiness） | 分叉新增，scan 会话组合按需装载；执行时用 per-turn ToolEnv 调 `$SAKER_BIN` 只读 CLI，不写账本；`CYBER_EXCLUDE_TOOLS=sakerread` 可移除这 6 个模型可见工具，CLI 与 API 兜底保留 |
+| `sakerread` | Saker 只读账本的原生工具（board/wake/focus/facts/changes/readiness） | 分叉新增，scan 会话组合按需装载；执行时用 per-turn ToolEnv 调 `$SAKER_BIN` 只读 CLI，不写账本；默认 full 为 6 个模型可见工具，`SAKER_READ_HELP=layered` 时 `saker_facts` 改用短常驻契约并追加本地 `saker_help`（只返回契约，不读账本）；`CYBER_EXCLUDE_TOOLS=sakerread` 移除整个扩展（layered 下连带 `saker_help`），CLI 与 API 兜底保留 |
 | `scanner` | 领域引擎与专用知识组合 | scan 按产品配置选择。与通用会话注册表分开统计 |
 | `search` | 资料检索提供方适配 | scan 选配。安装扩展不代表外部服务可用 |
 | `session` | 对话历史、输入队列、协议和控制台接口 | 需要会话配置。Saker 部分远程命令依赖分叉 |

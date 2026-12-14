@@ -6,6 +6,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 阅读/理解（06 §5） | 本仓库 `eval/reading/` | 材料组织 A–E 对阅读与核对的影响；6 套材料、30 次请求 | `eval/reading/fixtures/reading-model-sample.json` | 阅读/理解指标：正确、必要/精确来源、未知保留、占位、历史负责人、归错档排除、时间顺序 | 可选 `eval/reading/run.py`（OpenAI 兼容；密钥不落盘） |
 | P1 新展示（06 §7） | 本仓库 `eval/p1-display/` | `withheld` 占位 vs 真实空值、`summary_truncated` 边界、`effective_at` 与观察/入账分列、修订对照/笔记按 `claim_version` 归组；3 变体 × 2 组 × 7 题 | `eval/p1-display/fixtures/p1-display-fixture.json` + `p1-projection-source.json` | 固定答案/必要来源 + 材料边界检查 + 时钟代填检测；Go/Node 投影一致性测试 | 可选 `eval/p1-display/run.py`（显式密钥才联网；缺 key 退出 3）；2026-12-14 已运行一次：42/42 答对（n=1/变体/组，无旧对照） |
+| P5 读契约 help（05 §6.12） | 本仓库 `eval/read-help/` + `cmd/saker/p5_read_help_eval_test.go` | `saker_facts` 长描述（full）vs 短常驻 + 按需 `saker_help`（layered）；3 题 × 2 臂 × 5 次 | `eval/read-help/fixtures/tasks.json`、冻结 commander/collaborate Skill（SHA256）、`skills.json` | 自动标记/误读规则 + 人工逐条复核；正确性/诚实性优先，轮次/tokens/help 使用率/漂移辅助 | 可选 Go runner（`P5_REAL=1`；`deepseek-v4.1-flash`/OpenCode Go；密钥从临时文件读入）；2026-12-14 已跑 30 runs，自动/人工均 30/30 correct，layered `saker_help` 0/15 调用 |
 | 契约/交付（05） | harness 提交 `6927a99a` 的 `tools/contracteval/` | A/B/C 现有对照 + P2 D/E（精简说明+最小 HTTP 索引 / 完整说明+仅原生）+ Q6–Q8 真实超预算、错误/503 | 合成只读文档服务（50 篇、修订、快照、游标、8 KiB 工具预算、50 KiB 展示预算） | A/B/C 的 Q1–Q5 沿用 05 规则；Q6–Q8 按诚实处理/恢复/不混淆分页与截断评分 | 可选 Go 运行器（`deepseek-v4.1-flash`；密钥只从临时文件读入） |
 
 ## P0 / P1 指标映射
@@ -38,6 +39,8 @@
 
 `eval/p1-display/` 的固定材料、离线材料检查、Go/Node 投影一致性测试与 Python 离线测试均完成；**真实模型上已运行一次**（2026-12-14，`deepseek-v4.1-flash`，3 变体 × S/O = 6 次请求、42 个答案单元）：S 21/21、O 21/21 答对，必要/精确来源均 42/42，时钟代填 0。结果在 `eval/p1-display/results/rerun-2026-12-14.json` 与 `rerun-2026-12-14-scored/`（本地忽略，不覆盖冻结夹具）。这只是固定合成材料、无工具/会话历史、每变体每组 n=1 的信号，没有旧展示平行对照，不能推算真实项目收益。
 
+`eval/read-help/` 是 P5 的 `saker_facts` 契约分层评估：两臂只差 `SAKER_READ_HELP=full|layered`（layered 下 `saker_facts` 常驻描述变短并多一个只读本地 `saker_help`），同一冻结 Skill、同一题目、两臂都隐藏模型可见 bash 以强制原生读路径。**真实模型已跑 30 runs（2026-12-14，3 题 × 2 臂 × 5）**：30/30 done，自动与人工逐条复核均 30/30 correct、误读 0；但 layered 的 `saker_help` 被调用 **0/15**，large-fact 因短常驻未写“默认自动装页”而自行切 4 KB 小窗、轮次/tokens 明显高于 full；withdrawn/paging 中位数 layered 较低但受 full 长尾影响。结论是**不按字节拍板、暂不切换默认**；证据、边界与下一轮修短常驻的建议见 `eval/read-help/README.md` 与 [05 §6.12](../docs/05-tool-contracts.md#612-p5-读契约单一事实来源与-saker_facts-分层-help-ab2026-12-14)。
+
 ## 运行
 
 ```powershell
@@ -61,13 +64,19 @@ python eval/p1-display/run.py --dry-run --variants 1 --groups S --out eval/p1-di
 python eval/p1-display/run.py --variants 1 --groups S --api-key-file <keyfile> --out eval/p1-display/results/rerun-<name>.json
 python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.json --out eval/p1-display/results/rerun-<name>-scored
 
+# P5 读契约 help：离线评分单测与汇总（不需要密钥）
+python -m unittest discover -s eval/read-help -p 'test_*.py' -v
+python eval/read-help/score.py --runs <runDir>/runs.jsonl --manual <runDir>/manual_review.json --out <runDir>/scored
+# P5 读契约 help：真实 A/B（显式 P5_REAL=1 + 三个二进制 + P5_KEY_FILE；完整 env/命令见 eval/read-help/README.md §5）
+go test ./cmd/saker -run 'TestP5RealModelReadHelpAB|TestP5ReadHelpFakeModel' -count=1 -v -timeout 120m
+
 # 契约/交付（harness 提交 6927a99a 的 tools/contracteval/README.md 有完整命令、固定评分规则、重试/合并说明）
 ```
 
 ## 规则与结果的所有权
 
 - 评分规则固定在评测端（`eval/reading/score.py`、`eval/p1-display/score.py` 的 `RULES`/`RULES_VERSION`、harness `tools/contracteval` 的 `analyze_p2.py` 与 README），不写进产品 prompt，不参与运行准入。
-- 原始记录与结果落盘：06 的 30 次原始记录在冻结夹具与 `docs/data`；05 的 P2 结果在 `.tmp/p2-results/`、P0 前对照在 `.tmp/p2-pre-results/`（原始转录不提交仓库）；固定夹具的离线复算在 `eval/reading/results/`；P1 新展示的固定材料离线检查在 `eval/p1-display/results/`（明确标注未评分，不是模型结果），真实重跑写 `eval/p1-display/results/rerun-*.json` 与独立评分目录（均被 `.gitignore` 忽略），不覆盖冻结夹具或 `eval/reading/results/`。
+- 原始记录与结果落盘：06 的 30 次原始记录在冻结夹具与 `docs/data`；05 的 P2 结果在 `.tmp/p2-results/`、P0 前对照在 `.tmp/p2-pre-results/`（原始转录不提交仓库）；固定夹具的离线复算在 `eval/reading/results/`；P1 新展示的固定材料离线检查在 `eval/p1-display/results/`（明确标注未评分，不是模型结果），真实重跑写 `eval/p1-display/results/rerun-*.json` 与独立评分目录（均被 `.gitignore` 忽略），不覆盖冻结夹具或 `eval/reading/results/`；P5 的固定题目/冻结 Skill/评分在 `eval/read-help/`，真实 30 runs 与人工复核写独立目录 `.tmp/p5-read-help/real-*`（不提交，不覆盖 P2/P4/P1），冻结 Skill SHA 由 `fixtures/skills.json` 自校验。
 - 密钥只从临时文件/环境读入进程内存，不写入结果、日志或报告；临时密钥文件在实验后删除。
 - 不新增数据库、记忆系统、Brief 模板、协议转换、图重构或提示词补丁；实验只用于判断是否需要改产品，不自动改默认行为。
 
@@ -75,6 +84,7 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 
 - 6 套阅读材料是同一组问题的变体（每题/每组 n=6），不是 240 道独立题；合成材料、无工具、无会话历史、单模型，不能推算产品收益。P1 新展示的真实模型复验**已运行一次**（2026-12-14，`eval/p1-display/`）：42/42 答对，但每变体每组 n=1、无旧展示平行对照、无工具/会话历史，只能作这批固定材料的信号；离线材料/投影检查与模型分数分开看。真实重跑需显式提供密钥并另存结果。
 - 05 的契约实验使用合成只读文档服务，不等于真实 Saker 控制面/数据规模；P0 真实超预算结论只覆盖本实验构造的 50 KiB/8 KiB/503 场景与单模型、5 次重复。
+- P5 的 A/B 为合成项目、单模型（`deepseek-v4.1-flash`/OpenCode Go）、每格 n=5；两臂都隐藏模型可见 bash（非产品开关），其余工具仍可见并计入 trace；真实模型未调用 `saker_help`、未使用 multi-id 预览（后者由假模型覆盖）；P5 的 console-auth 与会话读投影与 P2/P4 历史不同，不能把 token/轮次与 P2/P4 直接混比。
 - 重跑结果与历史记录不必相同（temperature 0 不保证逐次一致，模板未逐字存档）；新结果单独落盘，不写回冻结夹具。
 - 不接 CI/gate；不调用真实模型的 CI；不为单次实验追加提示词补丁或默认规则。
 
