@@ -740,7 +740,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 			t.Errorf("collaborate skill documents an interface that is not there %q", banned)
 		}
 	}
-	for _, want := range []string{"`fact_refs`", "其 `pages` 列出各页", "不分页，也不接受 `--limit`"} {
+	for _, want := range []string{"`fact_refs`", "其 `pages` 列出各页", "`wake`、`readiness` 不分页", "saker_board"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing %q", want)
 		}

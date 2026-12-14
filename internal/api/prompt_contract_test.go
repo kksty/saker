@@ -414,10 +414,12 @@ func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
 // The battlefield read commands belong to the collaborate skill. The dispatch
 // prompt names the entry points only, so a solo run does not carry a tool manual
 // (AGENTS.md: the executor prompt carries intent, authorization, acceptance and
-// the handoff contract — not tool usage).
+// the handoff contract — not tool usage. The read tools' protocol lives in the
+// harness tool descriptions; the prompt only names the entry points and the
+// CLI/API fallback, while the skill keeps judgment rules and trailer reading.)
 func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	p := BuildPrompt(testDB(), testDB().Intents[0], "", "", "", 0, false)
-	for _, want := range []string{"战场态势（只读）", "命令细节见 `collaborate` skill"} {
+	for _, want := range []string{"战场态势（只读）", "命令细节见 `collaborate` skill", "saker_board", "saker_facts"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("dispatch prompt lost the battlefield entry point %q:\n%s", want, p)
 		}
@@ -429,10 +431,13 @@ func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	}
 
 	skill := readSkillAsset(t, "collaborate")
-	for _, want := range []string{`"$SAKER_BIN" board`, "truncated/dropped/has_more/next_cursor", "不要再拿 python 解析"} {
+	for _, want := range []string{"saker_board", "saker_facts", "truncated", "dropped", "has_more", "next_cursor", "不要再用 python 解析"} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("collaborate skill lost the moved read detail %q", want)
 		}
+	}
+	if strings.Contains(skill, `"$SAKER_BIN" board`) {
+		t.Error("collaborate skill still carries the read command manual instead of the native tools")
 	}
 }
 

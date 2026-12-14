@@ -52,7 +52,7 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 任务开头会给出项目 id、控制面地址和你的会话目录。令牌与基址已经注入每条命令，直接使用：
 `$SAKER_AUTH` 是一行现成的 `Authorization: Bearer …`，`$SAKER_BATTLE` 是战场与笔记基址，
 `$SAKER_AGENT` 是参与者基址，`$SAKER_API` 是控制面地址，`$SAKER_PROJECT` 是项目 id，
-`$SAKER_BIN` 是 saker 可执行文件，读状态优先用它。它们随会话更新，
+`$SAKER_BIN` 是 saker 可执行文件；读状态优先用原生只读工具（见「先看 board」）。它们随会话更新，
 不必自己读文件或拼地址；若为空（非 bash 或注入失败），用 `-H "$(cat .saker/auth)"` 并以
 `.saker/identity.json` 的 `api_base` / `project_id` 兜底。
 
@@ -70,21 +70,13 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 
 ## 先看 board
 
-```sh
-"$SAKER_BIN" board
-```
+先调 `saker_board`；需要一次看 board + 当前意图的 focus/readiness 时调 `saker_wake`。它们都是只读工具，参数、分页、输出与 trailer 语义见工具说明；`saker_focus`、`saker_facts`、`saker_changes` 用于续读和深查。
 
-saker 的输出已经是给模型读的格式化文本（每行一条记录、字段顺序固定）：**不要再用 python 解析**。末尾四项分开读：
-`truncated` / `dropped` 是这次输出被展示预算截断；`has_more` / `next_cursor` 是服务端分页。`truncated=true` 或
-`dropped>0` 时正文不完整且 `next_cursor` 为空：不要当成完整结果，也不要当成没有后页，换小 `--limit` 重试同一段。
-`facts`、`focus`、`changes` 分页：`truncated=false` 且 `has_more=true` 时把 `next_cursor` 原样传给 `--cursor`；
-`board`、`wake`、`readiness` 不分页，也不接受这两个参数，截断时改用 `/api/intents`、`/api/facts` 等接口（`wake` 尾部的 `has_more`/`next_cursor` 来自 focus 段，续读用 `focus --cursor`）。写操作仍用 API/curl。
+`truncated` / `dropped` 是这次输出被展示预算截断，`has_more` / `next_cursor` 是服务端分页：`truncated=true` 或
+`dropped>0` 时正文不完整且 `next_cursor` 为空，不要当成完整结果，也不要当成没有后页，换小 `limit` 重试同一段；
+完整页有后页时把 `next_cursor` 原样传给 `cursor`。`saker_board`、`saker_wake`、`saker_readiness` 不分页。
 
-`$SAKER_BIN` 为空或不可用时用 curl 兜底：
-
-```sh
-curl -s -H "$SAKER_AUTH" "$SAKER_BATTLE/board"
-```
+工具不可用时（非 Saker 会话或 `saker_*` 未注入）再用 `"$SAKER_BIN" board|wake|focus|facts|changes|readiness` 或 `$SAKER_BATTLE` 接口兜底；写操作仍用 API/curl。
 
 board 只有计数和 top-N。深度要靠自己查：
 
@@ -93,11 +85,11 @@ board 只有计数和 top-N。深度要靠自己查：
 
 | 要看什么 | 调用 |
 |---|---|
-| 事实 | `GET /api/facts?q=&kind=&intent=in_x&limit=50` |
-| 焦点 | `GET /api/focus?intent=in_x`：按任务给出 hot/warm/cold 计数与页目录，`&layer=cold` 续读冷层；被截断或没列进索引不等于事实不存在，正文仍按 id 读 |
+| 事实 | `saker_facts`（参数见工具说明），或 `GET /api/facts?q=&kind=&intent=in_x&limit=50` |
+| 焦点 | `saker_focus`（参数见工具说明），或 `GET /api/focus?intent=in_x`：按任务给出 hot/warm/cold 计数与页目录，`layer=cold` 续读冷层；被截断或没列进索引不等于事实不存在，正文仍按 id 读 |
 | 执行现场资源 | `GET /api/resources?intent=in_x`（可加 `kind=browser\|action\|wait\|session`）：浏览器、动作、等待、会话的持有者与状态；只读投影，不代替领取/归还或结果登记 |
 | 持续指令与版本 | `GET /api/instructions?cursor=...`、`GET /api/instructions/<id>`、`GET /api/instructions/<id>/history` |
-| 一条事实的正文与证据行 | `GET /api/facts/f_x`；原件在项目目录里，读法见下；复核记录不在会话接口里 |
+| 一条事实的正文与证据行 | `saker_facts` 的 `ids` 模式，或 `GET /api/facts/f_x`；原件在项目目录里，读法见下；复核记录不在会话接口里 |
 | 意图列表 / 单条 | `GET /api/intents`、`GET /api/intents/in_x` |
 | 在跑 run 的事件尾部 | `GET /api/runs/r_x/events?limit=40`（board 的 `pulse` 有脉搏：`last_tool` 是它最近的动作；`session_activity=active` 表示它的子会话还有回合在跑，`ended` 是已观察到的子会话都结束了，`unknown` 是派生了但没观察到子会话，空表示没派生过） |
 | 本项目 HTTP 观察 | `GET /api/traffic/flows?q=&run=&offset=0&limit=100` 查摘要，`GET /api/traffic/flow?ref=<URL 编码引用>` 按需读请求/响应；捕获不等于漏洞 |

@@ -1282,7 +1282,7 @@ func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
 	// instead of re-deriving it. It is a read view, not authorization. The
 	// detailed read commands belong to the collaborate skill; the prompt names
 	// only the entry points, so a solo dispatch does not carry a tool manual.
-	b.WriteString("战场态势（只读）：`\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 输出已格式化；或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）；写操作走 `$SAKER_AGENT`。分页标记不是全集，截断时换小页重试；命令细节见 `collaborate` skill。\n")
+	b.WriteString("战场态势（只读）：优先用原生只读工具 saker_board / saker_wake / saker_focus / saker_facts / saker_changes / saker_readiness（参数、分页与 trailer 语义见工具说明）；工具不可用时用 `\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）兜底；写操作走 `$SAKER_AGENT`。分页标记不是全集，截断时换小页重试；命令细节见 `collaborate` skill。\n")
 }
 
 // singleLine collapses a field that has to stay on one line. A newline in a

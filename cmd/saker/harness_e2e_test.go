@@ -82,10 +82,12 @@ type e2eGateway struct {
 // wait 非 nil 时先挂住这次模型请求（用来把 run 保持在「运行中」），直到测试
 // 放行或宿主取消请求。
 type e2eReply struct {
-	callID  string
-	command string
-	text    string
-	wait    <-chan struct{}
+	callID   string
+	command  string
+	toolName string
+	toolArgs string
+	text     string
+	wait     <-chan struct{}
 }
 
 func (g *e2eGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +109,14 @@ func (g *e2eGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if reply.command != "" {
 		e2eWriteToolCall(w, call.stream, reply.callID, "bash",
 			`{"command":`+e2eJSONString(reply.command)+`}`)
+		return
+	}
+	if reply.toolName != "" {
+		args := reply.toolArgs
+		if args == "" {
+			args = "{}"
+		}
+		e2eWriteToolCall(w, call.stream, reply.callID, reply.toolName, args)
 		return
 	}
 	if reply.text == "" {
