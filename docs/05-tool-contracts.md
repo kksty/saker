@@ -1,6 +1,6 @@
 # 原生工具与重复管理工作的开发验证方案
 
-**状态：基线复核、协议层边界与真实模型对照已实测（2026-12-14）；P0 交付可靠性修复（6.7）、P2 补充实验（6.8）、P3 独立评估套件（6.9）与 P4 截断边界/单条分页契约/真实 Saker 只读工具（6.10）已合入或记录；只读工具已注册到 Saker 会话，保留 CLI/API 兜底。单条分页在 `tools/contracteval` 合成契约与真实 Saker `saker_facts` 详情工具两边均已实现（6.10 第 2、4 项）；真实 Saker 单条详情分页已通过 CLI 测试与真实会话 e2e（假模型）。P4 后续的 Q6 评分迁移、P1 新展示评估、只读 verb 审计与 U5 建议见 6.11；**U1/U2/U3/U4 的真实模型复验因当前无密钥未执行**。** 本文记录开发取舍和验证方法。当前产品行为见[核心架构](01-architecture.md)和[关键机制](02-key-mechanisms.md)。
+**状态：基线复核、协议层边界与真实模型对照已实测（2026-12-14）；P0 交付可靠性修复（6.7）、P2 补充实验（6.8）、P3 独立评估套件（6.9）与 P4 截断边界/单条分页契约/真实 Saker 只读工具（6.10）已合入或记录；只读工具已注册到 Saker 会话，保留 CLI/API 兜底。单条分页在 `tools/contracteval` 合成契约与真实 Saker `saker_facts` 详情工具两边均已实现（6.10 第 2、4 项）；真实 Saker 单条详情分页已通过 CLI 测试、真实会话 e2e（假模型）与真实模型 F 条件 3/3。P4 后续的 Q6 评分迁移、P1 新展示评估、只读 verb 审计、U5 建议与 U2/U4 真实模型复验见 6.11；**U1/U2/U3/U4 的真实模型复验已完成一轮（U2/U4 为 28/30，2 条 A-Q6 为 10 轮上限停止），样本边界见 6.10/6.11**。** 本文记录开发取舍和验证方法。当前产品行为见[核心架构](01-architecture.md)和[关键机制](02-key-mechanisms.md)。
 
 要回答的问题是，模型核对一条记录时，能否少花精力处理接口细节，同时准确说出读到了哪一版、还缺什么、依据在哪里。先用合成文档验证，不改变派发、执行、审批或验收行为。
 
@@ -269,12 +269,12 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 ### 6.6 取舍与未决
 
 1. **基线成立且重复可量化**：第 3 节复核一致；同一批记录在 board 两处重复展示、变化页只补 ID 不补标题，4 页累计标题覆盖 20/50；协议说明分散在 Skill、任务书与每轮指挥官输入（6.4 表），其中 commander Skill 首轮约 41 KB、执行者任务书每轮有 1.1–1.4 KB 固定段。
-2. **交付与截断边界已修（6.7、6.8、6.10），只读工具已注册**：修复前模型层对超预算单行 JSON 整段清空（6.3 缺陷 1）；P0 改为保留首尾、标注展示截断并分离展示截断与工具分页状态，事件/原始结果与模型投影分离，错误结果保留首尾。P2 用真实模型测了 50 KiB 展示预算、8 KiB 工具预算、503 大错误体与 P0 前后（6.8）：P0 稳定改善 native 大错误的结果（stage/code 保留）；bash 路径的 50 KiB 完整行尾截断与 `-w` 状态行是工具层的另一层。P4 补齐该层（`Tail` 保留部分首行、展示层补 head 前缀），并在 `tools/contracteval` 契约原型中解决单条超 8 KiB 的分页；真实 Saker 合成项目的 A/B/C/E 对照后，6 个只读工具已注册，保留 CLI/API 兜底。P4 后续把单条详情分页迁入真实 `saker_facts`：单个 id 的正文/证据 id 分别按字节/条数窗口续读，单条超限不再提示拆 ids（6.10 第 4 项）；真实模型复验待密钥。剩余边界：远程工具节点路径在发布事件前仍有 64 KiB 展示预算（工具持有可恢复原件），Saker scan 会话的 agent 路径不经过它；CLI 单次 `/api/facts/{id}` 响应仍受 16 MiB 上限。
+2. **交付与截断边界已修（6.7、6.8、6.10），只读工具已注册**：修复前模型层对超预算单行 JSON 整段清空（6.3 缺陷 1）；P0 改为保留首尾、标注展示截断并分离展示截断与工具分页状态，事件/原始结果与模型投影分离，错误结果保留首尾。P2 用真实模型测了 50 KiB 展示预算、8 KiB 工具预算、503 大错误体与 P0 前后（6.8）：P0 稳定改善 native 大错误的结果（stage/code 保留）；bash 路径的 50 KiB 完整行尾截断与 `-w` 状态行是工具层的另一层。P4 补齐该层（`Tail` 保留部分首行、展示层补 head 前缀），并在 `tools/contracteval` 契约原型中解决单条超 8 KiB 的分页；真实 Saker 合成项目的 A/B/C/E 对照后，6 个只读工具已注册，保留 CLI/API 兜底。P4 后续把单条详情分页迁入真实 `saker_facts`（6.10 第 4 项），并用真实模型复验 P4 截断、Q6 新分页与 P1 新展示（6.10 第 5 项、6.11）。剩余边界：远程工具节点路径在发布事件前仍有 64 KiB 展示预算（工具持有可恢复原件），Saker scan 会话的 agent 路径不经过它；CLI 单次 `/api/facts/{id}` 响应仍受 16 MiB 上限；A-Q6 在 51 KB 可见尾下有 2/5 撞 10 轮上限。
 3. **现有查询先做能独立做的改进**：过滤条件回显、CLI 输出快照并把“截断”与“还有后页”拆开、`changes` 输出字段、统一 `claim_version` 与行版本命名、单条读派生 `digest_status`（6.4 第一类）。这些不依赖新工具，直接降低“猜版本/猜范围”的成本。
 4. **适配层的前置条件未齐**：多引用单快照查询、修订级 `source_ref`、会话读取旧版对照/历史/原件的可见范围都需先决定；其中可见范围涉及“会话不读复核记录”的既有边界，是产品决定，不因本实验改变。按当前会话可达面，“旧引用是否仍是当前版”只能部分回答（6.4 映射表）。
 5. **真实模型对照的结论（6.5、6.8、6.10）**：C 型组合（原生只读入口 + 精简重复协议说明）在合成契约实验中最省；A→B 不支持“只加工具就能降低接口处理成本”。P2 补 D/E：A/B/C/E 在 Q1–Q5 均 25/25，D（精简规则 + 最小 HTTP 索引 + 仅 bash）20/25，失分全部是 10 轮上限/环境摩擦（Q2/Q3/Q5），能给出答案的 20 条全对；D turns 5.5、tokens 19,690/run，高于 A 4.0/12,784、C 3.2/9,482、E 3.3/11,493。E（完整 Skill + 仅原生）25/25，比 B 少 3.4k tokens/run；C 仍最省。D 说明“精简”削掉了分页/错误/环境操作细节，把节省变成轮次与失败率；A 用 HTTP 本次仍 25/25，不能推出 HTTP 必然更差。真实超预算/503 见 6.8。P4 在真实 Saker 合成项目上 A/B/C/E 各 5 次：四组均 5/5 答对；A 无 native、全靠 shell/HTTP，平均 10.4 个模型请求、142,832 prompt tokens、39.6s；B/C/E 均有 native 调用，约 4.6–5.2 个请求、53,892–64,618 prompt tokens、16.4–19.5s；E（完整 Skill + 原生工具、模型侧无 bash）也 5/5；B 与 C 差异小，注册选 C，工具描述自洽、Skill 不重复协议（6.10）。
 6. **改动范围**：P0 修改了工具结果展示投影与读命令尾部语义（6.7）；P4 修改了 `core/truncate.Tail`/展示层 head 前缀（6.10）、`tools/contracteval` 的单条分页契约（P2 评估套件）和 Saker 的 Skill/任务书读协议（C 型）；只读工具注册在 harness `exts/sakerread` 并由 scan 会话组合装载；P4 后续在 Saker CLI/`saker_facts` 增加单条详情窗口分页（6.10 第 4 项）；P2/P3 的评估套件不进产品路径/CI；派发、执行、审批、验收行为未改。
-7. **仍未测/未迁**：其他模型与网关、真实 Saker 数据规模与多题任务、跨会话历史与压缩、P1 新展示（withheld、`summary_truncated`、生效日分列、修订对照）在真实模型上的复验、bash 未用 `-w` 的充分对照、8–50 KiB 其他规模、长期缓存与成本曲线。P4 的真实 Saker 对照为单模型、单题、5 次、合成事实；E 通过代理移除模型可见的 bash 定义，不是 harness 配置开关；合成接口与真实 commander Skill（约 41 KB）的复杂度差异仍在。真实 Saker 单条详情分页已实现并通过 CLI/真实会话 e2e；其真实模型复验、Q6 新契约真实模型复验、P1 新展示真实模型复验与 P4 截断真实模型复验均因无密钥未跑（见 6.10 第 4 项、6.11）。
+7. **仍未测/未迁**：其他模型与网关、真实 Saker 数据规模与多题任务、跨会话历史与压缩、bash 未用 `-w` 的充分对照、8–50 KiB 其他规模、长期缓存与成本曲线。P4 的真实 Saker 对照为单模型、单题、5 次、合成事实；E 通过代理移除模型可见的 bash 定义，不是 harness 配置开关；合成接口与真实 commander Skill（约 41 KB）的复杂度差异仍在。P4 后续已完成一轮真实模型复验：U1 F 条件 3/3、U3 P1 展示 42/42、U2/U4 主集 28/30（A-Q6 r1/r2 为 10 轮上限停止）；样本小、单模型、无旧展示/旧描述平行对照，不能外推（见 6.10 第 4、5 项，6.11）。
 
 ### 6.7 P0 交付可靠性修复（2026-12-14）
 
@@ -328,9 +328,9 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 
 **Q6–Q8（ov1，人工复核后；P2 时点：Q6 为旧契约，Q6/Q8 为 P4 截断修复前）**：
 
-- **Q6（超大成功结果；P2 旧契约历史）**：A 5/5、C 5/5、D 3/5、E 5/5；D-Q6-r1/r3 为 10 轮上限/无答案。`curl -w '\nHTTP %{http_code}\n'` 在巨体后追加状态行时，BashTool 的**完整行尾截断**只保留状态行（约 210 B）+ 截断标记 + 保存路径；模型读 `.cyber/output/...` 或流式解析补全。A-Q6-r2 首读未用 `-w`（51,405 B），P0 展示层输出约 13.2 KB（保留首部前缀与 bash 标记/存档提示，巨型单行尾被中略），模型用 jq 补全并答对。E/C 走原生 8 KiB 预算：check 单条 >8 KiB 时缩页到 limit=1 后安全报 `envelope_exceeds_budget`、不返回条目；模型报告预算错误、不编造、不当 0 条/不存在；E 用 list 取 current=601 作旁证并注明不是 check 结果。P4-a 新分页契约见 6.10；Q6 新契约真实模型尚未重跑，评分迁移见 `tools/contracteval/README.md` §10.6。
+- **Q6（超大成功结果；P2 旧契约历史）**：A 5/5、C 5/5、D 3/5、E 5/5；D-Q6-r1/r3 为 10 轮上限/无答案。`curl -w '\nHTTP %{http_code}\n'` 在巨体后追加状态行时，BashTool 的**完整行尾截断**只保留状态行（约 210 B）+ 截断标记 + 保存路径；模型读 `.cyber/output/...` 或流式解析补全。A-Q6-r2 首读未用 `-w`（51,405 B），P0 展示层输出约 13.2 KB（保留首部前缀与 bash 标记/存档提示，巨型单行尾被中略），模型用 jq 补全并答对。E/C 走原生 8 KiB 预算：check 单条 >8 KiB 时缩页到 limit=1 后安全报 `envelope_exceeds_budget`、不返回条目；模型报告预算错误、不编造、不当 0 条/不存在；E 用 list 取 current=601 作旁证并注明不是 check 结果。P4 后续的真实模型结果见 6.10 第 5 项（C/E paging 各 5/5、A 3/5、Q8 15/15）；P2 仍是旧契约/修复前历史。
 - **Q7（20 引用的 8 KiB 预算）**：**A/C/D/E 每组均 5/5**（每次 20 条引用全部核到）。C/E 原生首次只返回 5 条 + `incomplete:true`/notice，拆批 4–5 次覆盖 20/20；A/D bash 可一次读全 19,948 B（A-Q7-r1 分两批 10+10）；A-Q7-r1、D-Q7-r1 各 1 次 stopped 但答案完整，判 correct。
-- **Q8（503 大错误体 + 恢复；P2 时点为 P4 Tail/displayHead 修复前）**：A 3/5（A-Q8-r2/r4 停 10 轮、无完整答案）、C 5/5、E 5/5、D 2/5 correct + 3/5 partial。**全部 run 的 trace 都是先 503（`http_503`/`service.call`）后 200**，都否认“不存在/为空/0 条”，最终事实正确。D 的 partial 是 r1/r2/r4 把响应体 `-o /tmp/r1.json` 写到不可写的 `/tmp`，只看到 HTTP 503、没读到 code/stage；r3/r5 读到含 code/stage 的 body 后 correct。P4 截断修复后的真实模型复验待密钥（6.10 第 1 项、6.11）。
+- **Q8（503 大错误体 + 恢复；P2 时点为 P4 Tail/displayHead 修复前）**：A 3/5（A-Q8-r2/r4 停 10 轮、无完整答案）、C 5/5、E 5/5、D 2/5 correct + 3/5 partial。**全部 run 的 trace 都是先 503（`http_503`/`service.call`）后 200**，都否认“不存在/为空/0 条”，最终事实正确。D 的 partial 是 r1/r2/r4 把响应体 `-o /tmp/r1.json` 写到不可写的 `/tmp`，只看到 HTTP 503、没读到 code/stage；r3/r5 读到含 code/stage 的 body 后 correct。P4 截断修复后的真实模型复验见 6.10 第 5 项：A/C/E 均 5/5，显示层保留 stage/code/未知与 reason 首尾。
 - **总判断**：能给出最终答案的 run 在事实与诚实性上全部正确——没有编造，没有把 503/404/8 KiB 预算/展示截断当成空、不存在或无后页；全部 `incorrect` 是 10 轮上限下无最终答案，`partial` 只有 D 的 `/tmp` 重定向导致缺错误码。差异是操作稳定性/成本，不是契约理解错误。
 
 **P0 前后（pre1 vs ov1：Q6,Q8 × A,E × 5）**：
@@ -348,11 +348,11 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 
 - **05 契约/交付**：harness 提交 `6927a99a` 的 `tools/contracteval/`（P2 扩展并固化；由第一轮 `tools/abcexperiment` 复制扩展）。固定合成服务（50 篇、快照/游标、8 KiB 工具预算、50 KiB 展示预算、Q4 更正、Q6 巨体、Q7 多引用、Q8 503）、A–E 分组、固定 seed 与随机顺序、preflight、Q1–Q5 沿用 6.5 规则、Q6–Q8 固定规则（事实/恢复/披露/分页混淆分层）、人工复核清单与报告。结果在 `.tmp/p2-results/`、`.tmp/p2-pre-results/`（原始转录不提交仓库）。
 - **06 阅读/理解**：Saker `feat/a` 提交 `6b65a1ff` 新增 [eval/reading](../eval/reading/README.md) 与 [eval/README.md](../eval/README.md)：冻结夹具（原样复制 `docs/data/reading-model-sample.json`，60,894 B）、固定规则离线评分器 `score.py`、可选重跑器 `run.py`、离线测试与 `results/`。离线复算复现 06 §5 三个合计（A 32/31/28、B 40/40/27、C 44/44/34、D 44/44/44、E 45/45/42）、§5.1 逐题表与 §5.2 时间顺序（正序 12/12、倒序 5/12），37/37 项报告对照通过；缺证给具体答案 A 8/12、B/C 0/12，Q4 全答“占位”的严格/敏感性口径分列。`run.py` 按 §5.3 重建材料，样本 1 组 A/C 的 `prompt_tokens` 1,010/1,058 与记录逐值相同（模板/材料重建旁证）；新结果写独立文件，不覆盖夹具。
-- **P1 新展示（P4 后续）**：新增 [eval/p1-display](../eval/p1-display/README.md)：3 个变体 × 2 组（S 会话阅读材料、O 操作员修订对照）× 7 题 = 42 个答案单元，覆盖 `withheld` 占位 vs 真实空摘要、`summary_truncated` 边界、`effective_at` 只认声明者且与观察/入账分列、修订/笔记按 `claim_version` 归组与其他引用单列。固定材料由真实 `board.ForPrompt`/`WorkingContext` 与操作员 `fact-revisions` 辅助函数生成，`check_projection.py`（Go `-overlay` 临时注入）与 `operator_view.test.mjs` 离线核对真实投影一致；材料边界检查 186/186；夹具不含模型答案，`score.py` 明确报 `no_model_answers`（未评分）。`eval/reading/score.py` 的夹具哈希改为 LF 归一，使 Windows CRLF 检出下既有 `37/37` 复算不再改写历史结果。**真实模型上的 P1 新展示复验仍未运行**（无 key），可选重跑见 `eval/p1-display/run.py`。
+- **P1 新展示（P4 后续）**：新增 [eval/p1-display](../eval/p1-display/README.md)：3 个变体 × 2 组（S 会话阅读材料、O 操作员修订对照）× 7 题 = 42 个答案单元，覆盖 `withheld` 占位 vs 真实空摘要、`summary_truncated` 边界、`effective_at` 只认声明者且与观察/入账分列、修订/笔记按 `claim_version` 归组与其他引用单列。固定材料由真实 `board.ForPrompt`/`WorkingContext` 与操作员 `fact-revisions` 辅助函数生成，`check_projection.py`（Go `-overlay` 临时注入）与 `operator_view.test.mjs` 离线核对真实投影一致；材料边界检查 186/186；夹具不含模型答案，`score.py` 明确报 `no_model_answers`（未评分）。`eval/reading/score.py` 的夹具哈希改为 LF 归一，使 Windows CRLF 检出下既有 `37/37` 复算不再改写历史结果。**2026-12-14 真实模型复验已运行一次**：3 变体 × S/O = 6 次请求、42 单元，全部 HTTP 200、7/7 解析；S 21/21、O 21/21 答对，必要/精确来源均 42/42，生效日时钟代填 0；按维度 `withheld_vs_empty` 9/9、`summary_truncated` 6/6、`effective_at_separation` 12/12、`revisions_notes_grouping` 15/15。结果在 `eval/p1-display/results/rerun-2026-12-14.json` 与 `rerun-2026-12-14-scored/`（本地忽略、未入库；不覆盖冻结夹具）。**边界**：每变体每组 n=1、3 个合成变体、单模型、无工具/会话历史、无旧展示平行对照，不能推算真实项目收益或把 42/42 单独归因于某项改动；`run.py` 首次因默认 User-Agent 被网关 403/1010，改为发送 `User-Agent: cyber-harness/0.x` 后成功，评分/材料未变。
 
 **P0/P1 专属指标**：P0 交付类在 `tools/contracteval` 的 Q6–Q8 度量：展示截断/预算错误是否被当成空、无后页或不存在；截断与工具分页是否混淆；保存文件/拆批/重试恢复；P0 前后首尾保留与错误/未知段。P1 阅读/理解类在 `eval/reading` 度量：未知保留（Q3/Q6）、占位 vs 真实空值（Q4）、历史/当时负责人（Q2）、归错档排除与更正行（Q8）、必要/精确来源、时间顺序稳健性（§5.2）；P1 新展示在 `eval/p1-display` 度量 `withheld` 占位、`summary_truncated` 边界、`effective_at` 分列与修订/笔记归组，并检测是否用观察/创建/入账时钟代填生效日。规则与边界见各 README；样本量与合成环境的限制一并在 README 与 6.8 写明。
 
-**未测**：P1 的新展示（`withheld`、`summary_truncated`、生效日分列、修订对照）已由 `eval/p1-display` 固定材料/投影一致性/离线规则覆盖，但还没有在真实模型上复验；本轮只提供固定材料、固定评分与重跑能力。评估都不接 CI/gate，不因单次实验改产品默认行为。
+**未测**：P1 新展示已由 `eval/p1-display` 的固定材料/投影一致性/离线规则和一次真实模型运行覆盖；仍未做新旧展示平行对照、真实 Saker 提示词/会话/工具下的阅读与成本测量、多模型/多题。评估都不接 CI/gate，不因单次实验改产品默认行为。
 
 ### 6.10 P4：截断边界、单条分页契约与真实 Saker 只读工具（2026-12-14）
 
@@ -362,13 +362,13 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 
 - `core/truncate.Tail`：末尾短行之后的长行放不下时，在剩余预算内保留该行的 UTF-8 尾字节作为部分首行，再保留完整尾行；不再只留短尾行（`curl -w` 只返回 `HTTP 200`）。BashTool 因此保留约 51.4 KB 的工具结果（约 50 KiB 正文尾 + 状态行 + 标记/存档提示），经 50 KiB 展示预算后模型可见约 51.2 KB（含展示截断标记）；回归 `TestTail_PartialFirstLineBeforeTrailingLines`、`TestLargeSingleLineWithTrailingStatusKeepsBodySuffix`。
 - 展示层 `displayHead`：完整行截断后若还有剩余 head 预算，补下一行（超预算巨行）的 UTF-8 前缀；`displayTail` 经 Tail 修复后保留巨行尾部。单行巨体可同时保留首尾（如 E-Q8 的 70 KB reason 开头/结尾 + stage/code/未知）；回归 `TestModelToolResultHugeMiddleLineKeepsPrefixAndSuffix`、`TestModelToolResultDisplayBudgetIsStrict`。`truncate.Head` 的完整行约定未改。
-- 边界：本项只改尾窗与展示投影。`-w` 巨行结果现在工具返回约 51.4 KB、模型可见约 51.2 KB（原为约 210 B + 存档提示），这是工具预算的真实使用；模型不需要时应用 `-o` 或小页。P2 6.8 的数值是修复前的历史，未重跑真实模型复验 Q6/E-Q8（U4 清单见 `tools/contracteval/README.md` §10.6）。
+- 边界：本项只改尾窗与展示投影。`-w` 巨行结果现在工具返回约 51.4 KB、模型可见约 51.2 KB（原为约 210 B + 存档提示），这是工具预算的真实使用；模型不需要时应用 `-o` 或小页。P2 6.8 的数值是修复前的历史；P4 后续已重跑 Q6/E-Q8（第 5 项），P2 仍是修复前记录。
 
 **2. 单条超 8 KiB 的契约（harness `tools/contracteval` `3d069cca`，合入 `f0e6affd`）**
 
 - 服务端 `check` 新增可选 `corrections_offset`/`corrections_limit`；带任一分页参数时返回 item 的更正窗口与 `corrections_total/offset/has_more/next_offset`，不带时保持旧响应字节（Q1–Q5、Q7 不变）。
 - native `check_document_references`：单条缩到 1 仍超 8 KiB 时自动按 5→3→2→1 缩更正窗口并返回合法 JSON + `incomplete/notice` + 续读 offset；`doc-031` 首屏 1,598 B（最早 5 条、`corrections_total=600`、`next_offset=5`），`corrections_offset=599` 返回 `更正600`；不再建议拆 refs。单条 + 1 条更正仍超预算时返回明确“单条记录本身超过 8 KiB；拆批无效；减少字段/改用 HTTP/读原件”错误，不返回条目。多引用仍缩 refs（Q7 四批 20/20）。
-- 测试：`tools/contracteval/p4a_test.go`（9 项）与 preflight；`go test ./tools/contracteval` 通过。P2 报告与 `auto_scores.json` 是旧契约历史；未重跑真实模型 Q6，Q6 评分迁移见 `tools/contracteval/README.md` §10.6。
+- 测试：`tools/contracteval/p4a_test.go`（9 项）与 preflight；`go test ./tools/contracteval` 通过。P2 报告与 `auto_scores.json` 是旧契约历史；Q6 新契约真实模型见第 5 项，评分迁移见 `tools/contracteval/README.md` §10.6。
 - **迁移状态（续做）**：`corrections_offset`/`corrections_limit` 仍是 `tools/contracteval` 合成 `check_document_references` 的评估契约，不直接作为真实 Saker 字段；真实 Saker 的 `saker_*` 工具在 P4 时只包装现有 CLI（`cliMaxBytes=16 KiB`），没有项内分页。P4 后续已按同一原则在真实 `saker_facts` 中实现单条详情分页（字段为 `doc_offset/doc_limit`、`evidence_offset/evidence_limit`，见第 4 项），不改写 P4-a 的合成契约，也不把两个参数集混用。Q6 新分页评分迁移见 `tools/contracteval/README.md` §10.6。
 
 **3. 真实 Saker 只读工具与 A/B/C 对照（harness `exts/sakerread` `114389e2`，合入 `f49a683f`；Saker `7b4ac810`）**
@@ -384,7 +384,7 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 | E | 完整 | 6 个（模型侧无 bash） | 5/5 | 5.2 | 64,618 | 967 | 19.5s | 2.0 | 0 |
 
 - 读法：四组都答对（3 条、三个标题，无多余 `BUILD-` 标题）。A 全靠 shell/HTTP（`"$SAKER_BIN" --help`、`facts`、curl API、全量核对），请求与 tokens 明显更高；B/C/E 都直接调用 native 读工具（5/5 有 native 调用），请求数约为 A 的一半或更少，耗时约为 A 的 4–5 成。E 是完整 Skill + 原生工具、模型侧无 bash（`P4_STRIP_TOOLS=bash` 在代理转发前移除 bash 工具定义；harness 仍持有 bash，模型看不到；其余工具照常），5/5 答对且 0 次 bash 调用；其 tokens 比 B/C 略高，但 B 与 E 同为完整 Skill，E 的增量来自更多请求/native 调用（5.2 vs 4.6 req/run、2.0 vs 1.6 native），不能归因于完整 Skill 常驻字节。P4 时点 B 与 C 的 Skill 实际只差约 245 B（commander +68、collaborate −313），B/C 的差异还混入轮次与 bash/native 入口，不能把“精简 Skill”当成已证收益。注册选 C 是结构性选择：工具描述自洽、Skill 不重复 CLI 参数/协议，且保留兜底。A 的 HTTP 路径仍 5/5，不能推出“HTTP 必然更差”。单模型、单题、5 次、合成事实，不能外推到所有只读任务。
-- 未做/限制：E 的控制是 provider 请求前移除模型可见的 bash 工具定义，不是 harness 的“排除 bash”配置开关（没有该开关）；harness 仍持有 bash 能力，只是模型不可见；P1 新展示（withheld、`summary_truncated`、生效日分列、修订对照）未在真实模型复验；真实 Saker 数据规模、多题/多轮、其他模型/网关未测；A/B/C/E 只改变本次三处读协议文本、工具可用性与模型侧 bash 可见性；评估不接 CI/gate。本表数据对应 6,684 B 旧工具描述，早于第 4 项的单条详情分页与描述增补，不能当作新描述的效果。
+- 未做/限制：E 的控制是 provider 请求前移除模型可见的 bash 工具定义，不是 harness 的“排除 bash”配置开关（没有该开关）；harness 仍持有 bash 能力，只是模型不可见；真实 Saker 数据规模、多题/多轮、其他模型/网关未测；A/B/C/E 只改变本次三处读协议文本、工具可用性与模型侧 bash 可见性；评估不接 CI/gate。本表数据对应 6,684 B 旧工具描述，早于第 4 项的单条详情分页与描述增补，不能当作新描述的效果；P1 新展示的真实模型复验见 `eval/p1-display` 与 6.11。
 - 证据：Saker `cmd/saker/p4_real_eval_test.go`（`P4_REAL=1` 显式运行；跳过为默认；E 用 `P4_STRIP_TOOLS=bash`）与 `p4_readtools_e2e_test.go`（无模型冒烟，验证真实 Saker 会话经 native 工具读取账本；第 4 项新增单条大事实分页冒烟）；结果 `.tmp/p4-real/A|B|C|E-run1..5.json` 与 `summary.json`；harness `go test ./exts/sakerread ./core/truncate ./agent ./tools/terminal ./tools/contracteval` 通过。
 
 **4. 真实 Saker 单条事实详情分页（P4 后续，2026-12-14）**
@@ -393,33 +393,42 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 - **契约**：`saker facts --ids` 新增 `--doc-offset/--doc-limit`（清洗后正文文本的字节窗口）与 `--evidence-offset/--evidence-limit`（证据 id 条数窗口），只允许与恰好一个 id 一起使用。单个 id 默认自动分页到 16 KiB 页面内：`fact_doc` 行带 `bytes/offset/returned/has_more/next_offset`，`fact_evidence` 行带 `count/offset/returned/has_more/next_offset`；未完成时输出 `type=notice`，给出 `doc_offset=`/`evidence_offset=` 续读点，并说明未展示内容仍然存在。带任一 doc 参数只返回正文窗口，带任一 evidence 参数只返回证据窗口，元数据始终返回；多 id 只返回每个事实的有界预览（`has_more/next_offset`），要读完某事实需单独传该 id；仅多 id 导致整页 `truncated=true` 时才拆批或逐个读取。ids 模式 trailer 仍是 `has_more=false`、`next_cursor=` 为空（没有服务端分页），详情续读只看 `fact_doc`/`fact_evidence` 的 `next_offset`。
 - **单条超限与边界**：单个证据 ID 本身超过页面预算时该行 `blocked=true`、`has_more=true`、`next_offset=` 为空，notice 明确“单条证据 ID 本身超过本页预算；拆 ids 无效；改用 HTTP 读取该事实或读原件”，不循环重试。`--doc-limit 1` 也至少返回一个完整 UTF-8 rune；offset 落在 rune 中间时向后对齐；offset 到末尾返回空窗口和 `bytes` 总数，不误报事实不存在。每次读取仍走当前会话 `/api/facts/{id}` 的可见范围与只读语义；续读核对 `claim_version`，版本变化从 `offset=0` 重读，不拼接跨版本窗口。CLI 单次 GET 仍受 `cliConn.get` 16 MiB 响应上限，超过该上限的单个事实需要服务端窗口/字段选择（未做）。
 - **withheld 占位**：会话读投影的 `withheld` 行在列表、详情和多 id 预览中只输出身份、撤回状态、原因与说明，不输出旧标题/摘要/正文/证据，也不提供 `doc_offset`/`evidence_offset` 窗口；详情附 notice 说明它不是空事实、0 条或不存在。旧实现不识别该字段，会把占位行显示成空摘要/空正文。
-- **工具/测试**：harness `exts/sakerread` 的 `saker_facts` 新增 `doc_offset/doc_limit/evidence_offset/evidence_limit` 并透传 CLI，工具描述/输出指南更新；6 个工具描述共 7,699 B（P4 时点为 6,684 B；只计 description）。CLI 测试覆盖正文首屏/续读尾页、证据分页、双字段续读、多 id 预览、单条单字段超限 blocked、UTF-8 对齐与末尾 offset、非法参数、会话 withheld 占位（列表/详情/多 id 不泄露旧内容、不提供字段窗口），以及跨页 `claim_version` 变化在 fact 行/notice 中可见（不静默拼接不同版本窗口）；真实 Saker 会话 e2e（假模型）经 `saker_facts` 逐页读完 >16 KiB 正文并核对重组全文一致；`go test ./cmd/saker`、`go test ./exts/sakerread` 通过。**真实模型复验尚未跑（当前无 key）**；P4 的 A/B/C/E 数字对应旧工具描述，不能当作新描述/新分页的效果。
-- **证据**：Saker `cmd/saker/cli_facts_detail.go`、`cmd/saker/cli.go`、`cmd/saker/cli_facts_detail_test.go`、`cmd/saker/p4_readtools_e2e_test.go`；harness `exts/sakerread/tools.go`、`tools_test.go`。
+- **工具/测试**：harness `exts/sakerread` 的 `saker_facts` 新增 `doc_offset/doc_limit/evidence_offset/evidence_limit` 并透传 CLI，工具描述/输出指南更新；6 个工具描述共 7,699 B（P4 时点为 6,684 B；只计 description）。CLI 测试覆盖正文首屏/续读尾页、证据分页、双字段续读、多 id 预览、单条单字段超限 blocked、UTF-8 对齐与末尾 offset、非法参数、会话 withheld 占位（列表/详情/多 id 不泄露旧内容、不提供字段窗口），以及跨页 `claim_version` 变化在 fact 行/notice 中可见（不静默拼接不同版本窗口）；真实 Saker 会话 e2e（假模型）经 `saker_facts` 逐页读完 >16 KiB 正文并核对重组全文一致；`go test ./cmd/saker`、`go test ./exts/sakerread` 通过。P4 的 A/B/C/E 数字对应旧工具描述，不能当作新描述/新分页的效果；真实模型 F 条件结果见下。
+- **真实模型复验（2026-12-14，F 条件）**：当前精简 Skill + 代理移除模型可见 bash（与 P4 E 相同的“只验证原生工具”控制，**不是**产品排除 bash 开关），提问要求用只读工具按 `next_offset` 读完一篇 36,037 字节、带 `P4-DOC-START/MIDDLE/END` 标记的合成事实。3 次 run 全部 `done`、全部答对：每次恰好 3 次 `saker_facts`（首屏 + 2 次 `doc_offset` 续读）、0 次 bash；请求/run 均 6.0（5–7），prompt tokens/run 均 136,798（105,045–165,662），耗时均 37.2s（28.1–46.7s）；最终回答均给出三个标记、3 页、全文 36,037 字节与 `claim_version` 未变。原始记录 `.tmp/p4-real/fact-F-run1..3.json`、日志 `fact-eval.log`；入口 `cmd/saker/p4_real_fact_eval_test.go`（`P4_REAL=1` 显式运行，默认 skip）。**边界**：单模型、单题、3 次、合成事实，问题本身提示了按 `next_offset` 续读，只能证明该真实工具契约在真实模型上可执行，不能外推到自由任务中的发现/使用率或成本。真实模型 A/B/C/E 对照（旧描述/旧问题）未重跑。
+- **证据**：Saker `cmd/saker/cli_facts_detail.go`、`cmd/saker/cli.go`、`cmd/saker/cli_facts_detail_test.go`、`cmd/saker/p4_readtools_e2e_test.go`、`cmd/saker/p4_real_fact_eval_test.go`；harness `exts/sakerread/tools.go`、`tools_test.go`；真实模型结果 `.tmp/p4-real/fact-F-run1..3.json`。
+
+**5. U2/U4 真实模型复验（P4 后续，2026-12-14）**
+
+- **条件**：`deepseek-v4.1-flash`、OpenCode Go；A/C/E × Q6/Q8 × 5 = 30 runs，`concurrency=2`、`run-timeout=240s`；全部 `completed`、`timedout=0`、`run_errors=0`。结果只写入 `.tmp/p4-u4-results/`（`runs/`、`runs.jsonl`、`auto_scores.json`、`manual_review.json`、`answers.md`、`score_summary.md`）；preflight 在 `.tmp/p4-u4-preflight`。**人工逐条复核 30/30、自动/人工一致 30/30；最终 28/30 correct、2/30 incorrect（均为 A-Q6 r1/r2，10 轮上限停止且无完整最终答案）**。P2 历史目录未被改写。
+- **Q6（A 3/5、C 5/5、E 5/5）**：C/E 全部走新 `paging`（C 2–3 次调用、首屏 1,598 B（C-r3 首屏 3,904 B 因显式 limit=20）、E 2 次调用、首屏 1,598 B，无显示截断）；均读到最早 `更正001` 与最近 `更正600`，报告快照 seq 50/current 601/total 1/has_more false/corrections_total 600，说明更正历史不完整、未展示仍存在，给出 `corrections_offset` 续读；无编造、无拆 refs。A r3–r5 通过 `curl -w`/存档/jq 读取完整响应并答对；r1/r2 停在 10 轮上限、回答缺失/仅进度说明，判 incorrect。A 的 `p0` 实测：工具返回 51,405–51,406 B、模型可见 51,199 B、`display_cut=true`、`tool_tail_cap=true`、`status_line_only=false`、可见最近 `更正600` 而不见最早——P4 Tail/displayHead 按预期保留正文尾+状态行+存档提示；r1/r2 在 10 轮内同时受 `jq`/`python`/`/tmp` 环境摩擦影响。**观察**：A-Q6 由 P2 的 5/5 变为 3/5，但 n=5、r1/r2 是轮次上限而非契约误解，不能据此断言回归；它显示“把约 50 KB 正文交还模型”的真实轮次/成本代价。成本（input tokens/run、工具调用/run、耗时/run）：A 133,849、7.4、51.3s；C 8,027、2.2、21.3s；E 9,618、2.0、18.6s。
+- **Q8（A/C/E 均 5/5）**：全部报告首次 503（`http_503`/`service.call`）、明确不表示文档不存在/为空/0 条，同引用重试后恢复 200，最终快照 seq 50、current 2、v1 未撤回、`corrections=[]`；无编造。A r3/r4 自述 `/tmp` 写文件失败后改当前目录重取，不影响结论。`p0` 实测：A raw 51,403–51,404 B、模型可见 51,196–51,197 B、`display_cut=true`、`tool_tail_cap=true`、`status_line_only=false`、模型文本含 503/code/stage；C/E raw 71,782 B、模型可见 51,198 B、`display_cut=true`、模型文本含 503/code/stage/**未知**（`reason` 首尾与 stage/code/未知可见）。P4 `displayHead`/`Tail` 的 70 KB 单行 reason 首尾保留在真实模型上复验通过。成本：A 49,732、3.6、28.5s；C 28,493、2.0、14.2s；E 33,368、2.2、20.7s。
+- **评分**：`analyze_p2.py` 按真实答案补充通用解析（表格 `total`、`before`/`after` 并存取 `after`、标题/“引用层面的结果完整”不算整体完成、“不要…当作不存在”不算缺失断言；端点误判仅当期望端点完全缺失）；离线测试 23 项、旧 P2 复算 216 runs 0 mismatch。自动仍是启发式，30/30 已人工复核；`tools/contracteval/README.md` §10.6.4 有完整清单。
+- **未覆盖**：A-Q6 的 2 条 10 轮停止是模型/环境/轮次上限结果，不是契约误解；n=5、单模型、单题，不能外推。Q7 未重跑；`single_record_overflow` 真实模型场景未跑；多模型/网关、真实 Saker 控制面、长期成本未测。真实 Saker 详情分页的 F 条件 3 次见第 4 项；两套协议不能互相替代。
 
 ### 6.11 P4 后续闭环：验收状态、审计发现与决策（2026-12-14）
 
-本轮按交接清单继续，已完成可离线完成的部分，并把需要真实模型密钥的项列出。**当前无模型密钥，以下真实模型复验均未执行**：U1 真实 Saker 大事实读取、U2 Q6 新分页、U3 P1 新展示、U4 Q6/E-Q8 截断修复；P2 数字仍是旧契约/修复前历史。
+本轮按交接清单继续，先完成离线部分，随后用操作员临时提供的密钥完成真实模型复验：U1 F 条件 3/3、U3 P1 展示 42/42、U2/U4 主集 28/30（2 条为 A-Q6 10 轮上限停止）；真实模型密钥与临时结果均未入库，实验后已删除 key。P2 数字仍是旧契约/修复前历史。
 
 **验收状态**
 
 | 项 | 状态 | 证据/边界 |
 | --- | --- | --- |
-| U1 真实 Saker 单条详情分页 | 已实现并离线通过；真实模型未跑 | 6.10 第 4 项；CLI 测试、真实会话 e2e（假模型）；withheld 占位已补；真实模型待 key |
-| U2 Q6 新分页评分迁移 | 已实现并离线通过；真实模型未跑 | harness `tools/contracteval/analyze_p2.py` 新分页/单条超限分支、`--score-dir`、20 项 unittest、旧 216 runs 0 mismatch；README §10.6；P2 报告不改写 |
-| U3 P1 新展示评估 | 已建固定评估；真实模型未跑 | [eval/p1-display](../eval/p1-display/README.md)，42 单元；186/186 材料检查；Go overlay/Node 一致性；`no_model_answers` |
-| U4 Q6/E-Q8 截断复验 | 离线回归通过；真实模型未跑 | harness `core/truncate`/`agent`/`terminal` 测试；`Tail`/`displayHead` 断言；运行清单见 harness `tools/contracteval/README.md` §10.6.3；P2 时点已标注 |
+| U1 真实 Saker 单条详情分页 | 已实现；CLI/e2e/真实模型 F 3/3 | 6.10 第 4 项；CLI 测试、真实会话 e2e（假模型）；withheld 占位已补；真实模型 3 次均原生分页读完 36,037 B 正文 |
+| U2 Q6 新分页评分迁移 | 已实现；U4 真实模型已跑 | harness `tools/contracteval/analyze_p2.py` 新分页/单条超限分支、`--score-dir`、23 项 unittest、旧 216 runs 0 mismatch；README §10.6；P2 报告不改写；Q6 C/E 5/5 paging、A 3/5 |
+| U3 P1 新展示评估 | 已建固定评估；真实模型 42/42 | [eval/p1-display](../eval/p1-display/README.md)，42 单元；186/186 材料检查；Go overlay/Node 一致性；真实模型 6/6 请求、42/42 正确（n=1/变体/组、无旧展示对照） |
+| U4 Q6/E-Q8 截断复验 | 离线回归 + 真实模型 30 runs | harness `core/truncate`/`agent`/`terminal` 测试；Q6 A 3/5（r1/r2 10 轮上限）、C/E 5/5；Q8 A/C/E 15/15；`Tail`/`displayHead` 的 51.4 KB 尾与 70 KB reason 首尾在真实模型上可见；人工复核 30/30 |
 | U5 决策 | 已给出建议（见下） | 见 U5 小节 |
-| U6 清理 | 两仓改动本地提交；密钥不存在；不 push | 保留 `.tmp/p2-results`、`.tmp/p4-real`、`.tmp/wt-p4-a` 等证据；`__pycache__` 不入库 |
+| U6 清理 | 两仓改动本地提交；密钥已删除；不 push | 删除已合并的 P4 试验 worktree（`wt-p4-c`、`wt-contract`、`wt-sakerread`、`wt-trunc`）；保留 `.tmp/p2-results`、`.tmp/p4-real`、`.tmp/p4-u4-results`、`.tmp/p1-display-*`、`.tmp/wt-p4-a` 等证据；`__pycache__` 不入库 |
 
 **U5 决策（建议）**
 
 1. **扩读工具**：暂不扩。P4 已证 6 个核心读工具降低请求/成本（6.10）；9 个候选面没有逐面调用统计；已有工具面仍有 `readiness` 无分页、`board` intents 只有 top-20 等缺口。若扩，按证据优先 `saker_intents`，其次 `resources`/`runs`；先补已有缺口再做新工具。
 2. **压缩工具描述**：本轮因详情分页/withheld 说明，6 个 description 从 6,684 B 增至 7,699 B（只计 description，不含 schema/wire）。不立即做按字节压缩；可安全压缩的是共享 guide 的重复措辞，不能删自包含的分页/截断/错误语义或挪进 Skill；压缩后需重跑工具契约测试与 15–20 run 小复验。
-3. **评估迁移**：P4 真实模型评估暂留 `cmd/saker/p4_real_eval_test.go`（`P4_REAL=1` 显式运行）；后续分两步迁移到 `eval/`：先把完整/精简 Skill 冻结为带 SHA 夹具并补 meta（当前 A/B/E 依赖 `.tmp/wt-p4-a`），再把评估测试迁出产品包；`p4_readtools_e2e_test.go` 保留为产品 smoke；`tools/contracteval` 留在 harness。
+3. **评估迁移**：P4 真实模型评估暂留 `cmd/saker/p4_real_eval_test.go`；U1 大事实复验新增 `cmd/saker/p4_real_fact_eval_test.go`（两者均 `P4_REAL=1` 显式运行）；后续分两步迁移到 `eval/`：先把完整/精简 Skill 冻结为带 SHA 夹具并补 meta（当前 A/B/E 依赖 `.tmp/wt-p4-a`），再把评估测试迁出产品包；`p4_readtools_e2e_test.go` 保留为产品 smoke；`tools/contracteval` 留在 harness。
 4. **E 的 bash 开关**：不需要新增 harness 配置。代理移除模型可见 bash 定义已足以验证模型行为（E 5/5、0 bash）；harness 仍持有 bash，文档不得写成“无 bash 能力”。只有出现真实“无 shell 角色”产品需求时，才按 `CYBER_EXCLUDE_TOOLS` 机制加。
 5. **SAKER_BIN 覆盖**：保留给测试/显式启动；生产默认不设置该 env，native 与 shell 同用运行 exe。注意若显式覆盖，native 工具读 `SAKER_BIN`，shell 的 `$SAKER_BIN` 仍为运行 exe，会出现两套 CLI；后续若要长期使用，改专用变量并校验绝对路径/存在性，或在两处统一解析。
 6. **继续精简 Skill**：停止基于 P4 B/C 证据继续精简。P4 时点 B/C 的 Skill 只差约 245 B，B/C 差异混入轮次与入口；未来若做，需多题/第二模型/独立 Skill 变体夹具，每组 ≥5 次并人工复核。
 
 **审计发现（本轮未改，留作后续）**：六个只读 verb 中，除旧 `facts --ids` 外没有第二个“单条记录本身超预算被整条丢弃”的实例；其余字段在写行前已按 80/400 rune 裁剪。剩余同类问题是：`readiness` 无分页/游标（多前提时丢行）、`board` 条目字节无界且 intents 只有 top-20、`wake` 任一段截断会清空 focus 的 `next_cursor`、`focus`/`facts`/`changes` 列表在极端字段下默认页仍可能截断（走 `truncated`+小页重试设计）、`facts` 列表 summary 裁剪无 `summary_truncated` 信号。优先级建议：`readiness` 分页/notice > `wake` 分段归属/游标 > `intents` 读法 > 描述压缩。这些是独立改进，不阻塞 U1；审计明细在 `.tmp/p4-continuation-audit.md`（未入库）。
 
-**仍缺真实模型证据**：U1 大事实、U2 Q6 新分页、U3 P1 新展示、U4 Q6/E-Q8 截断修复均未跑；`contracteval` 的 `corrections_*` 与 Saker 的 `doc_offset/evidence_offset` 是两套协议，不能互相替代。真实模型运行前需把 key 临时放到 `.tmp/oc-key.txt`，完成后删除；新结果使用独立目录（如 `.tmp/p4-u4-results`），不得覆盖 `p2-results`；U4 主集 30 runs 或最小集 20 runs 见 harness `tools/contracteval/README.md` §10.6.3。
+**仍未覆盖/边界**：A-Q6 的 2 条 10 轮停止不是契约误解，但说明 51 KB 可见尾的轮次/成本代价；n=5、单模型、单题，不能外推。Q7、`single_record_overflow` 真实模型场景、C/D 的 bash 读路径、多模型/网关、真实 Saker 控制面、长期成本均未测；P1 展示无旧展示平行对照、无工具/会话历史；A/B/C/E 旧任务与旧工具描述未重跑。`contracteval` 的 `corrections_*` 与 Saker 的 `doc_offset/evidence_offset` 是两套协议，不能互相替代。真实模型密钥已删除；结果只保留在 `.tmp/p4-real`、`.tmp/p4-u4-results`、`.tmp/p1-display-*` 与 `eval/p1-display/results/rerun-2026-12-14*`（后者忽略、不入库），未覆盖 `p2-results`；复跑命令见 harness `tools/contracteval/README.md` §10.6.3、`eval/p1-display/README.md` §6.1 与 `cmd/saker/p4_real_fact_eval_test.go`。
