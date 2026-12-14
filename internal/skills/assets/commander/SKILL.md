@@ -74,11 +74,11 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 "$SAKER_BIN" board
 ```
 
-saker 的输出已经是给模型读的格式化文本（每行一条记录、字段顺序固定，末尾带
-`truncated` / `dropped` / `has_more` / `next_cursor`）：**不要再用 python 解析**。`facts`、`focus`、
-`changes` 分页：把 `next_cursor` 原样传给 `--cursor`；看到 `truncated=true` 或 `dropped>0` 时不要把它
-当成完整结果，用更小的 `--limit` 重试同一段。`board`、`wake`、`readiness` 不分页，也不接受这两个参数；
-它们被截断时改用 `/api/intents`、`/api/facts` 等接口分页。写操作仍用 API/curl。
+saker 的输出已经是给模型读的格式化文本（每行一条记录、字段顺序固定）：**不要再用 python 解析**。末尾四项分开读：
+`truncated` / `dropped` 是这次输出被展示预算截断；`has_more` / `next_cursor` 是服务端分页。`truncated=true` 或
+`dropped>0` 时正文不完整且 `next_cursor` 为空：不要当成完整结果，也不要当成没有后页，换小 `--limit` 重试同一段。
+`facts`、`focus`、`changes` 分页：`truncated=false` 且 `has_more=true` 时把 `next_cursor` 原样传给 `--cursor`；
+`board`、`wake`、`readiness` 不分页，也不接受这两个参数，截断时改用 `/api/intents`、`/api/facts` 等接口（`wake` 尾部的 `has_more`/`next_cursor` 来自 focus 段，续读用 `focus --cursor`）。写操作仍用 API/curl。
 
 `$SAKER_BIN` 为空或不可用时用 curl 兜底：
 

@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -141,15 +142,60 @@ func cliFindLine(t *testing.T, out, prefix string) string {
 	return ""
 }
 
-// cliAssertTrailer asserts the three-line trailer every read verb ends with.
+// cliTrailer splits the four-line trailer every read verb ends with: display
+// truncation (truncated/dropped) and server pagination (has_more/next_cursor).
+// Reading it by position keeps a body row that mentions one of those keys from
+// satisfying a trailer assertion.
+func cliTrailer(t *testing.T, out string) (truncated bool, dropped int, hasMore bool, cursor string) {
+	t.Helper()
+	lines := cliLines(out)
+	if len(lines) < 4 {
+		t.Fatalf("output has %d lines, want at least 4 trailer lines:\n%s", len(lines), out)
+	}
+	tail := lines[len(lines)-4:]
+	for i, key := range []string{"truncated=", "dropped=", "has_more=", "next_cursor="} {
+		if !strings.HasPrefix(tail[i], key) {
+			t.Fatalf("trailer line %d = %q, want prefix %q:\n%s", i+1, tail[i], key, out)
+		}
+	}
+	var err error
+	if truncated, err = strconv.ParseBool(strings.TrimPrefix(tail[0], "truncated=")); err != nil {
+		t.Fatalf("truncated trailer = %q: %v", tail[0], err)
+	}
+	if dropped, err = strconv.Atoi(strings.TrimPrefix(tail[1], "dropped=")); err != nil {
+		t.Fatalf("dropped trailer = %q: %v", tail[1], err)
+	}
+	if hasMore, err = strconv.ParseBool(strings.TrimPrefix(tail[2], "has_more=")); err != nil {
+		t.Fatalf("has_more trailer = %q: %v", tail[2], err)
+	}
+	cursor = strings.TrimPrefix(tail[3], "next_cursor=")
+	return truncated, dropped, hasMore, cursor
+}
+
+// cliAssertTrailer asserts a complete page's server pagination trailer. A
+// complete page is never display-truncated; clipped cases use cliAssertClipped.
 func cliAssertTrailer(t *testing.T, out string, hasMore bool, cursor string) {
 	t.Helper()
-	want := fmt.Sprintf("has_more=%t\nnext_cursor=%s\n", hasMore, cursor)
-	if !strings.HasSuffix(out, want) {
-		t.Fatalf("output does not end with %q:\n%s", want, out)
+	truncated, _, gotHasMore, gotCursor := cliTrailer(t, out)
+	if truncated || gotHasMore != hasMore || gotCursor != cursor {
+		t.Fatalf("trailer = truncated=%t has_more=%t next_cursor=%q, want truncated=false has_more=%t next_cursor=%q:\n%s",
+			truncated, gotHasMore, gotCursor, hasMore, cursor, out)
 	}
-	if !strings.Contains(out, "truncated=") {
-		t.Fatalf("output has no truncated= trailer:\n%s", out)
+}
+
+// cliAssertClipped asserts the display-truncation half of the contract apart
+// from the server's pagination: truncated=true with dropped>0, has_more equal to
+// the server's answer, next_cursor empty (a server cursor would skip the dropped
+// rows), and no body row still advertising wantCursor.
+func cliAssertClipped(t *testing.T, out string, wantHasMore bool, wantCursor string) {
+	t.Helper()
+	truncated, dropped, hasMore, cursor := cliTrailer(t, out)
+	if !truncated || dropped <= 0 || hasMore != wantHasMore || cursor != "" {
+		t.Fatalf("trailer = truncated=%t dropped=%d has_more=%t next_cursor=%q, want truncated=true dropped>0 has_more=%t next_cursor empty:\n%s",
+			truncated, dropped, hasMore, cursor, wantHasMore, out)
+	}
+	if wantCursor != "" && strings.Contains(out, "next_cursor="+wantCursor) {
+		t.Fatalf("clipped body still advertises the server cursor %q:\n%s", wantCursor, out)
 	}
 }
 
@@ -305,6 +351,77 @@ func cliFullRoutes(t *testing.T) map[string]string {
 	}
 }
 
+// The big fixtures below are one server page far larger than cliMaxBytes, so it
+// is the CLI's display budget, not the server's page size, that cuts the body.
+func cliBigFocusFixture(t *testing.T, hasMore bool, cursor string) string {
+	t.Helper()
+	facts := make([]retrieval.FocusFact, 0, 80)
+	for i := 0; i < 80; i++ {
+		facts = append(facts, retrieval.FocusFact{
+			ID: fmt.Sprintf("f_%d", i), Kind: "vuln", Title: "大页焦点事实",
+			Summary: strings.Repeat("焦", 300), Temperature: "cold",
+			Reasons: []string{"required"}, ClaimVersion: 2,
+		})
+	}
+	fixture := retrieval.FocusPage{
+		Intent: "in_1", Layer: "cold", Cold: len(facts),
+		Facts: facts,
+		PageInfo: retrieval.PageInfo{
+			HasMore: hasMore, NextCursor: cursor, Total: len(facts),
+		},
+	}
+	b, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func cliBigFactsFixture(t *testing.T, hasMore bool, cursor string) string {
+	t.Helper()
+	facts := make([]model.Fact, 0, 80)
+	for i := 0; i < 80; i++ {
+		facts = append(facts, model.Fact{
+			ID: fmt.Sprintf("f_%d", i), Kind: "vuln", IntentID: "in_1",
+			Title: strings.Repeat("题", 60), Summary: strings.Repeat("摘", 300),
+			DeclaredConfidence: "observed", Origin: "declared",
+			EvidenceIDs: []string{"e_1"}, CreatedAt: cliTestTime(),
+		})
+	}
+	fixture := retrieval.FactPage{
+		Facts: facts,
+		PageInfo: retrieval.PageInfo{
+			HasMore: hasMore, NextCursor: cursor, Total: len(facts),
+		},
+	}
+	b, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func cliBigChangesFixture(t *testing.T, hasMore bool, cursor string) string {
+	t.Helper()
+	changes := make([]store.Change, 0, 400)
+	for i := 0; i < 400; i++ {
+		changes = append(changes, store.Change{
+			Seq: uint64(i + 1), Transaction: "tx", Kind: "fact",
+			ID: fmt.Sprintf("f_%d", i), Version: uint64(i + 1),
+			Operation: "update", At: cliTestTime(),
+		})
+	}
+	fixture := retrieval.ChangePage{
+		Changes: changes, NextCursor: cursor, HasMore: hasMore,
+		HighWatermark: store.ReadVersion{Epoch: "ep", Seq: 500}, Pending: 400,
+	}
+	b, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 // ---- board ----
 
 func TestCLIBoardFormatting(t *testing.T) {
@@ -389,7 +506,8 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 }
 
 // The focus cursor is not decoration: without this flag the cursor printed by
-// saker focus (and by the wake focus section) could not be consumed at all.
+// saker focus could not be consumed at all. wake carries the focus page's
+// pagination in its trailer instead of a focus_page row.
 func TestCLIFocusCursorAndLimit(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "focus", "--intent", "in_1", "--cursor", "cur-focus-1", "--limit", "3")
@@ -658,7 +776,7 @@ func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 // ---- byte caps ----
 
 func TestCLIOutputByteCaps(t *testing.T) {
-	// A board with far more rows than 4 KiB can hold must be clipped, not
+	// A board with far more rows than cliMaxBytes can hold must be clipped, not
 	// dumped: the model reads every byte of this output.
 	view := board.View{
 		Intents: board.Counts{Total: 300, Pending: 300},
@@ -688,10 +806,9 @@ func TestCLIOutputByteCaps(t *testing.T) {
 	if len(out) > cliMaxBytes {
 		t.Fatalf("board output = %d bytes, want <= %d", len(out), cliMaxBytes)
 	}
-	cliAssertTrailer(t, out, true, "")
-	if !strings.Contains(out, "truncated=true") || !strings.Contains(out, "dropped=") {
-		t.Fatalf("clipped board does not say truncated/dropped:\n%s", out)
-	}
+	// The board has no server pagination; a display cut must not turn that into
+	// has_more=true. The trailer reports truncated/dropped separately.
+	cliAssertClipped(t, out, false, "")
 
 	// The wake digest has its own, larger cap.
 	_, wakeSrv := newCLITestServer(t, map[string]string{
@@ -706,9 +823,76 @@ func TestCLIOutputByteCaps(t *testing.T) {
 	if len(out) > cliWakeMaxBytes {
 		t.Fatalf("wake output = %d bytes, want <= %d", len(out), cliWakeMaxBytes)
 	}
-	if !strings.Contains(out, "truncated=true") {
-		t.Fatalf("clipped wake does not say truncated=true:\n%s", out)
+	// wake has no pagination of its own; has_more/next_cursor come from the focus
+	// section (the fixture's server page has_more=true). The board cut still
+	// empties next_cursor, so the focus cursor it would skip rows with is gone.
+	cliAssertClipped(t, out, true, "cur-focus-1")
+}
+
+// A clipped page must keep display truncation apart from server pagination.
+// Before this fix finish rewrote has_more to true whenever the body was cut, so
+// a server page with has_more=false that did not fit the display budget looked
+// like "there is another page"; the server's cursor was also still advertised
+// in the focus_page body row even though the trailer had dropped it.
+func TestCLIPaginatedTruncationSeparatesPagination(t *testing.T) {
+	cases := []struct {
+		name   string
+		args   []string
+		path   string
+		make   func(*testing.T, bool, string) string
+		cursor string
+	}{
+		{"focus", []string{"focus", "--intent", "in_1", "--limit", "80"}, cliTestPath("/focus"), cliBigFocusFixture, "cur-big-focus"},
+		{"facts", []string{"facts", "--limit", "80"}, cliTestPath("/facts"), cliBigFactsFixture, "cur-big-facts"},
+		{"changes", []string{"changes", "--limit", "400"}, cliTestPath("/changes"), cliBigChangesFixture, "cur-big-chg"},
 	}
+	for _, tc := range cases {
+		for _, hasMore := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/has_more_%t", tc.name, hasMore), func(t *testing.T) {
+				cursor := ""
+				if hasMore || tc.name == "changes" {
+					// The changes API returns a cursor even when has_more=false
+					// (it points at the watermark). A display cut must still not
+					// advertise it.
+					cursor = tc.cursor
+				}
+				_, srv := newCLITestServer(t, map[string]string{
+					tc.path: tc.make(t, hasMore, cursor),
+				})
+				out, errOut, code := runCLITest(t, srv, tc.args...)
+				if code != 0 {
+					t.Fatalf("exit = %d, stderr = %s", code, errOut)
+				}
+				if len(out) > cliMaxBytes {
+					t.Fatalf("output = %d bytes, want <= %d", len(out), cliMaxBytes)
+				}
+				cliAssertClipped(t, out, hasMore, tc.cursor)
+			})
+		}
+	}
+}
+
+// The changes API returns a watermark cursor even when has_more=false. A complete
+// body must forward that cursor verbatim: only a display cut empties next_cursor.
+func TestCLICompleteChangesPageKeepsWatermarkCursor(t *testing.T) {
+	page := retrieval.ChangePage{
+		Changes: []store.Change{{
+			Seq: 3, Transaction: "tx", Kind: "fact", ID: "f_1", Version: 2,
+			Operation: "update", At: cliTestTime(),
+		}},
+		NextCursor: "cur-chg-end", HasMore: false,
+		HighWatermark: store.ReadVersion{Epoch: "ep", Seq: 5}, Pending: 0,
+	}
+	b, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/changes"): string(b)})
+	out, errOut, code := runCLITest(t, srv, "changes")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "cur-chg-end")
 }
 
 // ---- field cleanup ----

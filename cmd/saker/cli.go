@@ -20,12 +20,18 @@ package main
 // overridden with --base/--token/--project. The token is never printed.
 //
 // Every record is one line of `key=value` fields separated by tabs, in a fixed
-// order; the last lines are always `truncated=…`, `dropped=…`, `has_more=…`
-// and `next_cursor=…`, and a cursor is passed through verbatim. A page is
-// capped (16 KiB, wake 32 KiB) and the default page size is small enough to fit
-// it; if a body is still clipped, `dropped>0` and `has_more=true` say so and
-// the caller retries with a smaller --limit instead of skipping rows. These are
-// read-only verbs: writing the ledger stays on the API/curl path.
+// order; the last four lines are always `truncated=…`, `dropped=…`, `has_more=…`
+// and `next_cursor=…`. The two pairs answer different questions:
+// `truncated`/`dropped` say this output was clipped by the display budget, while
+// `has_more`/`next_cursor` are the server's pagination (false/empty for a
+// non-paginated verb). A page is capped (16 KiB, wake 32 KiB) and the default
+// page size is small enough to fit it; if a body is still clipped,
+// `truncated=true`/`dropped>0` say so and `next_cursor` is left empty (the
+// server cursor would skip the rows this writer dropped), while `has_more` keeps
+// the server's answer, so the caller retries the same segment with a smaller
+// --limit instead of skipping rows. A cursor is passed through verbatim when the
+// body is complete. These are read-only verbs: writing the ledger stays on the
+// API/curl path.
 //
 // maybeRunCLI takes over only when the first arg is one of the read verbs;
 // anything else (e.g. `saker --addr …`) returns false so the server flags keep
@@ -352,7 +358,7 @@ func cliConfigFail(stderr io.Writer, err error) int {
 
 // cliWriter is one command's bounded line writer. It stops accepting rows when
 // the body budget is spent, remembers that it truncated, and always emits the
-// three trailer lines.
+// four trailer lines.
 type cliWriter struct {
 	w         io.Writer
 	maxBody   int
@@ -390,12 +396,14 @@ func (o *cliWriter) cap(bytes int) func() {
 }
 
 func (o *cliWriter) finish(hasMore bool, nextCursor string) {
-	// A truncated body has no trustworthy page cursor: the server cursor points
-	// after the page, which may include rows this writer dropped. Say the body is
-	// incomplete and leave the cursor empty; the caller retries with a smaller
-	// --limit instead of skipping the dropped rows.
+	// The trailer answers two separate questions: `truncated`/`dropped` describe
+	// the display cut in this output, while `has_more` is the server's pagination
+	// answer and is never rewritten here. A truncated body has no trustworthy
+	// page cursor: the server cursor points after the page, which may include
+	// rows this writer dropped. Leave next_cursor empty so the caller retries the
+	// same segment with a smaller --limit instead of skipping rows; an intact
+	// body passes the server cursor through verbatim.
 	if o.truncated {
-		hasMore = true
 		nextCursor = ""
 	}
 	fmt.Fprintf(o.w, "truncated=%t\ndropped=%d\nhas_more=%t\nnext_cursor=%s\n",
@@ -727,12 +735,16 @@ func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		return cliFail(stderr, err)
 	}
 	out := newCLIWriter(stdout, cliMaxBytes)
-	renderFocus(out, &page)
+	renderFocus(out, &page, true)
 	out.finish(page.HasMore, page.NextCursor)
 	return 0
 }
 
-func renderFocus(out *cliWriter, page *retrieval.FocusPage) {
+// renderFocus renders the focus counts and rows. pageRow appends the
+// `focus_page` summary: `saker focus` prints it, while `wake` omits it because
+// the digest's trailer already carries the focus page's has_more/next_cursor and
+// a second cursor in the body could contradict a later display cut.
+func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
 	out.line(cliRecord("counts", "scope", "focus",
 		"intent", page.Intent,
 		"layer", page.Layer,
@@ -752,14 +764,23 @@ func renderFocus(out *cliWriter, page *retrieval.FocusPage) {
 			"claim_version", cliUint(f.ClaimVersion),
 			"title", f.Title))
 	}
+	if !pageRow {
+		return
+	}
 	// Print the page cursor only after the rows. A cursor printed before a
 	// clipped body would let the caller jump past the rows this writer dropped;
-	// the trailer then deliberately reports truncated/has_more with no cursor
-	// and the caller retries with a smaller --limit.
+	// when anything was clipped, the trailer reports truncated/dropped and leaves
+	// next_cursor empty while has_more keeps the server's answer, so the caller
+	// retries the same segment with a smaller --limit. The row's own cursor must
+	// obey the same rule once the writer has dropped rows.
+	cursor := page.NextCursor
+	if out.truncated {
+		cursor = ""
+	}
 	out.line(cliRecord("focus_page",
 		"intent", page.Intent,
 		"has_more", cliBool(page.HasMore),
-		"next_cursor", page.NextCursor,
+		"next_cursor", cursor,
 		"total", cliInt(page.Total)))
 }
 
@@ -1048,10 +1069,11 @@ func renderReviews(out *cliWriter, reviews []model.Review) {
 // cliWake is the one merged digest: it reads board and, when the caller's own
 // direction is known, focus + readiness in a single invocation — one network
 // round of reads, not four process calls. The sections are delimited with
-// `## name`; each has its own budget inside cliWakeMaxBytes. A truncated focus
-// section still prints its page cursor before the rows, so "the digest was
-// clipped" never becomes "there is no more". Messages are IOA-native now and are
-// read with the `ioa` tool, not through this digest.
+// `## name`; each has its own budget inside cliWakeMaxBytes. The focus section
+// omits its `focus_page` row: the digest's trailer carries the focus page's
+// has_more/next_cursor, keeping the server's pagination answer while a display
+// cut still empties next_cursor. Messages are IOA-native now and are read with
+// the `ioa` tool, not through this digest.
 func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("wake")
 	intent := fs.String("intent", "", "意图 id（缺省取 $SAKER_SELF）")
@@ -1109,7 +1131,7 @@ func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string
 	writeSection("board", 8<<10, func() { renderBoard(out, &boardResp) })
 	switch {
 	case focusPage != nil:
-		writeSection("focus", 8<<10, func() { renderFocus(out, focusPage) })
+		writeSection("focus", 8<<10, func() { renderFocus(out, focusPage, false) })
 	default:
 		writeSection("focus", 1<<10, func() {
 			out.line(cliRecord("notice", "text", "未提供 --intent 或 SAKER_SELF：跳过焦点"))
