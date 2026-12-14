@@ -8,7 +8,9 @@ No network, no model calls, no key needed. Run from the repository root:
 
 from __future__ import annotations
 
+import hashlib
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -102,6 +104,21 @@ class FixtureReproductionTest(unittest.TestCase):
 
     def test_all_cells_present(self):
         self.assertEqual(len(self.summary["cells"]), 240)
+
+
+class FixtureHashTest(unittest.TestCase):
+    # The frozen fixture sha is computed over LF content; a Windows CRLF
+    # checkout must still count as the frozen fixture so the documented
+    # `score.py --out eval/reading/results` reproduces the tracked report.
+    def test_hash_ignores_crlf(self):
+        payload = b'{"date":"2026-12-14","variants":[]}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.json"
+            path.write_bytes(payload)
+            lf_hash = score._sha256_file(path)
+            path.write_bytes(payload.replace(b"\n", b"\r\n"))
+            self.assertEqual(score._sha256_file(path), lf_hash)
+            self.assertEqual(lf_hash, hashlib.sha256(payload).hexdigest())
 
 
 class ScoringRulesTest(unittest.TestCase):

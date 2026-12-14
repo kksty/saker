@@ -225,11 +225,14 @@ try {
 - 生效日由声明者从原件填写，平台不从摘要或正文解析、不从观察/入账时间推断；没写就是「未提供」。
 - 修订对照与对照里的笔记取读取时的当前修订；旧笔记历史版本仍在笔记历史里，不并入本视图。会话读不到对照/修订/历史（404），因此阅读材料仍只看到当前可见版本；旧正文不会通过新视图回到会话。
 - 默认的 board/survey 排列未按「按文档归并」改写；第 5 节的排列收益要在真实提示词上复验后再决定，且不能把标题缺失与排列改动混在同一轮。
+- P1 新展示的固定评估见第 8 节与 [`eval/p1-display/`](../eval/p1-display/README.md)：会话材料（S）由真实 board 投影与未确认交付重放生成，只覆盖占位、截断与生效日分列；操作员修订对照/笔记归组（O）由真实操作员视图辅助函数渲染，仅操作员可见。会话材料不包含修订/对照/历史或旧版正文；同名不同 ID 的引用不并入本文档版本组。固定材料与离线检查只证明「投影/材料/规则一致」，**不等于**真实模型在新展示上的复验。
 
-## 8. 固定评分与独立评估（P3，2026-12-14）
+## 8. 固定评分与独立评估（P3/P1，2026-12-14）
 
 第 5 节的 30 次记录与 6 套材料已固定为独立评估套件 [eval/reading](../eval/reading/README.md)：60,894 B 冻结夹具（`eval/reading/fixtures/reading-model-sample.json`，为 `docs/data/reading-model-sample.json` 的原样副本）、固定规则评分器 `score.py`、可选重跑器 `run.py` 与离线测试。规则固定在评测端，不进入产品运行路径、gate 或 CI，也不在 CI 中调用真实模型。
 
 离线复算（`python eval/reading/score.py`，exit 0）复现了 §5 的三个合计（A 32/31/28、B 40/40/27、C 44/44/34、D 44/44/44、E 45/45/42）、§5.1 逐题表与 §5.2 时间顺序（正序 12/12、倒序 5/12），37/37 项报告对照通过、差异 0；Q3/Q6 缺证给具体答案 A 8/12、B/C 0/12，Q4 的 30 次答案全为“占位”（严格口径 A/B 0/6、C/D/E 6/6）均按 run 自己的 `expected` 重算。`run.py` 按 §5.3 重建材料；样本 1 组 A、C 的 `prompt_tokens` 分别为 1,010、1,058，与记录逐值相同，作为模板/材料重建的旁证；新结果写独立文件，不覆盖冻结夹具。
 
-指标映射（未知保留、占位、历史负责人、归错档排除/来源、时间顺序）与边界见 [eval/README.md](../eval/README.md) 与 `eval/reading/README.md`。P1 的新展示（`withheld`、`summary_truncated`、生效日分列、修订对照）**尚未**用真实模型复验；本套件只提供固定材料、固定评分与重跑能力。
+指标映射（未知保留、占位、历史负责人、归错档排除/来源、时间顺序）与边界见 [eval/README.md](../eval/README.md) 与 `eval/reading/README.md`。P1 的新展示（`withheld`、`summary_truncated`、生效日分列、修订对照）**尚未**用真实模型复验；`eval/reading` 套件只提供固定材料、固定评分与重跑能力。
+
+P1 新展示的针对性评估固定在 [eval/p1-display](../eval/p1-display/README.md)：3 个变体 × 2 组（S 会话阅读材料、O 操作员修订对照）× 7 题，共 42 个答案单元。覆盖 `withheld` 占位 vs 真实空摘要（S1–S3）、`summary_truncated` 边界（S4/S5：实际裁剪、恰好 240 字、作者自带省略号、空摘要）、`effective_at` 只认声明者且与观察/入账分列（S6/S7、O4/O5），以及修订对照/笔记按 `claim_version` 归组、未记录版本单列、旧笔记不并入当前版组、其他引用分开（O1–O3、O6/O7）。固定材料不是手写：S 由真实 `WorkingContext`（同一未确认交付在更正/撤回后重读）与 `board.ForPrompt` 生成，O 由 Saker 控制台真实 `fact-revisions` 辅助函数渲染固定修订响应；`python eval/p1-display/check_projection.py`（`go test -overlay` 临时注入 `internal/retrieval`，不写产品文件）与 `node --test eval/p1-display/operator_view.test.mjs` 离线核对真实投影与材料一致（含同名不同 ID 不混入）。离线材料检查 `186/186` 通过：会话材料不含旧版正文与 `direct_references`/`current_fact`/`revisions`，必要来源均可见，旧版正文只出现在操作员视图。固定夹具不含模型答案，`eval/p1-display/score.py` 明确报告 `no_model_answers`（未评分）；**真实模型上的 P1 新展示复验仍未运行**——当前没有模型密钥，未调用模型；`run.py` 仅在显式提供密钥时联网，缺 key 打印 `[skip]` 并退出 3、不写结果。真实重跑命令、指标映射与边界见 `eval/p1-display/README.md` 与 [eval/README.md](../eval/README.md)；新结果另存独立文件/目录，不覆盖冻结夹具或 `eval/reading/results/`。

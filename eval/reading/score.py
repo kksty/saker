@@ -277,7 +277,15 @@ def _sha256_bytes(raw: bytes) -> str:
 
 
 def _sha256_file(path: Path) -> str:
-    return _sha256_bytes(Path(path).read_bytes())
+    """对内容做 LF 归一后取 sha256。
+
+    冻结夹具的 sha256（README §1 的 c0d0…）按 LF 内容计算；Windows 默认
+    core.autocrlf 会把检出转成 CRLF，若直接哈希工作树字节，同一夹具会被算成
+    非冻结并让 `--out eval/reading/results` 改写历史报告里的哈希/标签。这里
+    只统一换行，不改评分或报告数字。
+    """
+    raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
+    return _sha256_bytes(raw)
 
 
 def _ordered_groups(keys) -> list[str]:

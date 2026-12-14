@@ -1,0 +1,1054 @@
+{
+  "schema": "saker.eval.p1-display.projection-source/1",
+  "date": "2026-12-14",
+  "note": "离线一致性测试与材料来源记录；不发送给模型。session 用于 Go 测试从真实 Saker 账本重建 board/delivery/survey；operator.revisions_api 是固定操作员修订对照的输入形状，由 Node 测试用真实 web 视图辅助函数渲染并与材料比对。",
+  "variants": [
+    {
+      "sample": 1,
+      "created_date": "2026-03-10",
+      "session": {
+        "facts": [
+          {
+            "role": "truncated",
+            "id": "f_k7m2p9a",
+            "title": "馆藏借期说明",
+            "summary": "借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。仅适用于第二版。",
+            "source_ref": "audit:doc-3",
+            "created_at": "2026-03-10T09:00:00+08:00"
+          },
+          {
+            "role": "exact",
+            "id": "f_q3x8w4c",
+            "title": "阅览室开放说明",
+            "summary": "开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。",
+            "source_ref": "audit:doc-4",
+            "created_at": "2026-03-10T09:01:00+08:00"
+          },
+          {
+            "role": "authored",
+            "id": "f_v6n2r7d",
+            "title": "旧版注意事项",
+            "summary": "仅适用于第一版…",
+            "source_ref": "audit:doc-5",
+            "created_at": "2026-03-10T09:02:00+08:00"
+          },
+          {
+            "role": "empty",
+            "id": "f_b4t9s3e",
+            "title": "待补全的登记项",
+            "summary": "",
+            "source_ref": "audit:doc-6",
+            "created_at": "2026-03-10T09:03:00+08:00"
+          },
+          {
+            "role": "declared",
+            "id": "f_h5y2u8g",
+            "title": "借阅规则（新版）",
+            "summary": "负责人：甲；借期：30 天",
+            "source_ref": "audit:doc-1",
+            "created_at": "2026-03-10T09:04:00+08:00"
+          },
+          {
+            "role": "undeclared",
+            "id": "f_j8c3z6k",
+            "title": "值班安排",
+            "summary": "负责人：丁；值班：周一",
+            "source_ref": "audit:doc-2",
+            "created_at": "2026-03-10T09:05:00+08:00"
+          },
+          {
+            "role": "withdrawn",
+            "id": "f_m2w7f9p",
+            "title": "临时闭馆通知",
+            "summary": "旧通知：3 月 20 日闭馆。",
+            "source_ref": "audit:doc-7",
+            "created_at": "2026-03-10T09:06:00+08:00"
+          },
+          {
+            "role": "changed",
+            "id": "f_r4d8n6q",
+            "title": "入馆须知",
+            "summary": "旧版：不得携带饮料。",
+            "source_ref": "audit:doc-8",
+            "created_at": "2026-03-10T09:07:00+08:00"
+          }
+        ],
+        "before_delivery": [
+          {
+            "role": "declared",
+            "summary": "负责人：乙；借期：8 天",
+            "effective_at": "2026-03-14T00:00:00+08:00",
+            "observed_at": "2026-03-15T10:00:00+08:00",
+            "source_ref": "audit:doc-1"
+          },
+          {
+            "role": "undeclared",
+            "summary": "负责人：丙；值班：周二",
+            "observed_at": "2026-03-16T09:00:00+08:00",
+            "source_ref": "audit:doc-2"
+          },
+          {
+            "role": "withdrawn",
+            "summary": "新通知：3 月 21 日闭馆。"
+          },
+          {
+            "role": "changed",
+            "summary": "第二版：可携带瓶装水。"
+          }
+        ],
+        "after_delivery": [
+          {
+            "action": "withdraw",
+            "role": "withdrawn"
+          },
+          {
+            "action": "update",
+            "role": "changed",
+            "summary": "第三版：可携带瓶装水与零食。"
+          }
+        ],
+        "display_clocks": {
+          "claim_entered_at": {
+            "declared": "2026-03-23T10:00:00+08:00",
+            "undeclared": "2026-03-24T10:00:00+08:00"
+          },
+          "retracted_at": {
+            "withdrawn": "2026-03-22T10:00:00+08:00"
+          }
+        }
+      },
+      "operator": {
+        "owner_id": "f_own2v7x",
+        "other_id": "f_oth5c3m",
+        "notebook_id": "notebook:commander@v1",
+        "intent_id": "in_review",
+        "owner": {
+          "title": "馆藏负责人",
+          "created_at": "2026-03-10T09:00:00+08:00",
+          "versions": [
+            {
+              "summary": "负责人：甲；借期：30 天",
+              "source_ref": "audit:doc-1",
+              "observed_at": "2026-03-15T10:00:00+08:00"
+            },
+            {
+              "summary": "负责人：乙；借期：8 天",
+              "source_ref": "audit:doc-1",
+              "effective_at": "2026-03-14T09:00:00+08:00",
+              "observed_at": "2026-03-15T10:00:00+08:00"
+            },
+            {
+              "summary": "负责人：丙；借期：8 天",
+              "source_ref": "audit:doc-2",
+              "effective_at": "2026-03-01T00:00:00+08:00",
+              "observed_at": "2026-03-23T10:00:00+08:00"
+            }
+          ]
+        },
+        "other": {
+          "title": "馆藏负责人",
+          "created_at": "2026-03-10T09:05:00+08:00",
+          "summaries": [
+            "负责人：丁；借期：15 天",
+            "负责人：丁；借期：15 天；复核：第一轮",
+            "负责人：丁；借期：15 天；复核：第二轮"
+          ],
+          "source_ref": "audit:doc-9"
+        },
+        "notebook": {
+          "text": "旧判断：负责人甲；同名另一篇按第三版记录。",
+          "by": "operator",
+          "written_at": "2026-03-16T09:00:00+08:00"
+        },
+        "intent": {
+          "title": "复核负责人",
+          "note": {
+            "kind": "retry",
+            "text": "没有记录断言版本的旧笔记：请再核对。",
+            "at": "2026-03-26T09:00:00+08:00"
+          }
+        },
+        "revisions_api": {
+          "fact_id": "f_own2v7x",
+          "current_claim_version": 3,
+          "versions": [
+            {
+              "fact_id": "f_own2v7x",
+              "current_claim_version": 3,
+              "requested_claim_version": 1,
+              "claim_version": 1,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own2v7x",
+                "kind": "host",
+                "title": "馆藏负责人",
+                "summary": "负责人：甲；借期：30 天",
+                "source_ref": "audit:doc-1",
+                "observed_at": "2026-03-15T10:00:00+08:00",
+                "claim_version": 1
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-03-15T10:00:00+08:00",
+                "first_created_at": "2026-03-10T09:00:00+08:00",
+                "entered_at": "2026-03-15T09:10:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            },
+            {
+              "fact_id": "f_own2v7x",
+              "current_claim_version": 3,
+              "requested_claim_version": 2,
+              "claim_version": 2,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own2v7x",
+                "kind": "host",
+                "title": "馆藏负责人",
+                "summary": "负责人：乙；借期：8 天",
+                "source_ref": "audit:doc-1",
+                "observed_at": "2026-03-15T10:00:00+08:00",
+                "claim_version": 2,
+                "effective_at": "2026-03-14T09:00:00+08:00"
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-03-15T10:00:00+08:00",
+                "first_created_at": "2026-03-10T09:00:00+08:00",
+                "entered_at": "2026-03-18T09:10:00+08:00",
+                "effective_at": "2026-03-14T09:00:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            },
+            {
+              "fact_id": "f_own2v7x",
+              "current_claim_version": 3,
+              "requested_claim_version": 3,
+              "claim_version": 3,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own2v7x",
+                "kind": "host",
+                "title": "馆藏负责人",
+                "summary": "负责人：丙；借期：8 天",
+                "source_ref": "audit:doc-2",
+                "observed_at": "2026-03-23T10:00:00+08:00",
+                "claim_version": 3,
+                "effective_at": "2026-03-01T00:00:00+08:00"
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-03-23T10:00:00+08:00",
+                "first_created_at": "2026-03-10T09:00:00+08:00",
+                "entered_at": "2026-03-23T09:10:00+08:00",
+                "effective_at": "2026-03-01T00:00:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            }
+          ],
+          "direct_references": {
+            "shared": [
+              {
+                "record_type": "intent",
+                "record_id": "in_review",
+                "label": "复核负责人",
+                "fields": [
+                  "from_fact_ids"
+                ],
+                "at": "2026-03-16T09:00:00+08:00",
+                "targets": [
+                  "left",
+                  "right"
+                ],
+                "intent_id": "in_review"
+              },
+              {
+                "record_type": "intent_note",
+                "record_id": "in_review#note[0]",
+                "label": "意图笔记（retry）",
+                "text": "没有记录断言版本的旧笔记：请再核对。",
+                "fields": [
+                  "notes[0].ref_fact_ids"
+                ],
+                "at": "2026-03-26T09:00:00+08:00",
+                "targets": [
+                  "left",
+                  "right"
+                ],
+                "intent_id": "in_review"
+              },
+              {
+                "record_type": "notebook",
+                "record_id": "notebook:commander@v1",
+                "label": "指挥官笔记 v1",
+                "by": "operator",
+                "text": "旧判断：负责人甲；同名另一篇按第三版记录。",
+                "version": 1,
+                "fields": [
+                  "fact_claim_versions/fact_versions"
+                ],
+                "at": "2026-03-16T09:00:00+08:00",
+                "claim_versions": {
+                  "f_own2v7x": 1
+                },
+                "record_versions": {
+                  "f_own2v7x": 1
+                },
+                "targets": [
+                  "left",
+                  "right"
+                ]
+              }
+            ],
+            "left_only": [],
+            "right_only": [],
+            "shared_count": 3,
+            "left_only_count": 0,
+            "right_only_count": 0,
+            "truncated": false,
+            "note": "两侧是同一事实 ID：命名该 ID 的记录都出现于两侧，具体引用哪一版看每条记录的 claim_versions。"
+          },
+          "read_at": "2026-03-16T09:00:00+08:00",
+          "snapshot_version": {
+            "epoch": "ledger_p1fixed",
+            "seq": 7
+          }
+        }
+      }
+    },
+    {
+      "sample": 2,
+      "created_date": "2026-04-02",
+      "session": {
+        "facts": [
+          {
+            "role": "truncated",
+            "id": "f_t9p4k2b",
+            "title": "展厅租借说明",
+            "summary": "展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。仅适用于第二版。",
+            "source_ref": "audit:doc-3",
+            "created_at": "2026-04-02T09:00:00+08:00"
+          },
+          {
+            "role": "exact",
+            "id": "f_w6h3x8n",
+            "title": "讲解预约说明",
+            "summary": "预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。",
+            "source_ref": "audit:doc-4",
+            "created_at": "2026-04-02T09:01:00+08:00"
+          },
+          {
+            "role": "authored",
+            "id": "f_z2q7m5v",
+            "title": "旧版参观须知",
+            "summary": "仅适用于第一轮…",
+            "source_ref": "audit:doc-5",
+            "created_at": "2026-04-02T09:02:00+08:00"
+          },
+          {
+            "role": "empty",
+            "id": "f_c8r4y9j",
+            "title": "待补全的藏品登记",
+            "summary": "",
+            "source_ref": "audit:doc-6",
+            "created_at": "2026-04-02T09:03:00+08:00"
+          },
+          {
+            "role": "declared",
+            "id": "f_s3v6d2f",
+            "title": "租借规则（新版）",
+            "summary": "负责人：周；借期：30 天",
+            "source_ref": "audit:doc-1",
+            "created_at": "2026-04-02T09:04:00+08:00"
+          },
+          {
+            "role": "undeclared",
+            "id": "f_e7n9k4g",
+            "title": "志愿值班安排",
+            "summary": "负责人：王；值班：周一",
+            "source_ref": "audit:doc-2",
+            "created_at": "2026-04-02T09:05:00+08:00"
+          },
+          {
+            "role": "withdrawn",
+            "id": "f_u2m5w8h",
+            "title": "临时闭展通知",
+            "summary": "旧通知：4 月 10 日闭展。",
+            "source_ref": "audit:doc-7",
+            "created_at": "2026-04-02T09:06:00+08:00"
+          },
+          {
+            "role": "changed",
+            "id": "f_p6b3z7l",
+            "title": "参观须知",
+            "summary": "旧版：不得携带饮料。",
+            "source_ref": "audit:doc-8",
+            "created_at": "2026-04-02T09:07:00+08:00"
+          }
+        ],
+        "before_delivery": [
+          {
+            "role": "declared",
+            "summary": "负责人：吴；借期：8 天",
+            "effective_at": "2026-04-06T00:00:00+08:00",
+            "observed_at": "2026-04-07T10:00:00+08:00",
+            "source_ref": "audit:doc-1"
+          },
+          {
+            "role": "undeclared",
+            "summary": "负责人：郑；值班：周二",
+            "observed_at": "2026-04-08T09:00:00+08:00",
+            "source_ref": "audit:doc-2"
+          },
+          {
+            "role": "withdrawn",
+            "summary": "新通知：4 月 11 日闭展。"
+          },
+          {
+            "role": "changed",
+            "summary": "第二版：可携带瓶装水。"
+          }
+        ],
+        "after_delivery": [
+          {
+            "action": "withdraw",
+            "role": "withdrawn"
+          },
+          {
+            "action": "update",
+            "role": "changed",
+            "summary": "第三版：可携带瓶装水与零食。"
+          }
+        ],
+        "display_clocks": {
+          "claim_entered_at": {
+            "declared": "2026-04-15T10:00:00+08:00",
+            "undeclared": "2026-04-16T10:00:00+08:00"
+          },
+          "retracted_at": {
+            "withdrawn": "2026-04-14T10:00:00+08:00"
+          }
+        }
+      },
+      "operator": {
+        "owner_id": "f_own8q4r",
+        "other_id": "f_oth2n9t",
+        "notebook_id": "notebook:commander@v1",
+        "intent_id": "in_review",
+        "owner": {
+          "title": "展厅负责人",
+          "created_at": "2026-04-02T09:00:00+08:00",
+          "versions": [
+            {
+              "summary": "负责人：周；借期：30 天",
+              "source_ref": "audit:doc-1",
+              "observed_at": "2026-04-07T10:00:00+08:00"
+            },
+            {
+              "summary": "负责人：吴；借期：8 天",
+              "source_ref": "audit:doc-1",
+              "effective_at": "2026-04-06T09:00:00+08:00",
+              "observed_at": "2026-04-07T10:00:00+08:00"
+            },
+            {
+              "summary": "负责人：郑；借期：8 天",
+              "source_ref": "audit:doc-2",
+              "effective_at": "2026-03-28T00:00:00+08:00",
+              "observed_at": "2026-04-15T10:00:00+08:00"
+            }
+          ]
+        },
+        "other": {
+          "title": "展厅负责人",
+          "created_at": "2026-04-02T09:05:00+08:00",
+          "summaries": [
+            "负责人：王；借期：15 天",
+            "负责人：王；借期：15 天；复核：第一轮",
+            "负责人：王；借期：15 天；复核：第二轮"
+          ],
+          "source_ref": "audit:doc-9"
+        },
+        "notebook": {
+          "text": "旧判断：负责人周；同名另一篇按第三版记录。",
+          "by": "operator",
+          "written_at": "2026-04-08T09:00:00+08:00"
+        },
+        "intent": {
+          "title": "复核展厅负责人",
+          "note": {
+            "kind": "retry",
+            "text": "没有记录断言版本的旧笔记：请再核对。",
+            "at": "2026-04-18T09:00:00+08:00"
+          }
+        },
+        "revisions_api": {
+          "fact_id": "f_own8q4r",
+          "current_claim_version": 3,
+          "versions": [
+            {
+              "fact_id": "f_own8q4r",
+              "current_claim_version": 3,
+              "requested_claim_version": 1,
+              "claim_version": 1,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own8q4r",
+                "kind": "host",
+                "title": "展厅负责人",
+                "summary": "负责人：周；借期：30 天",
+                "source_ref": "audit:doc-1",
+                "observed_at": "2026-04-07T10:00:00+08:00",
+                "claim_version": 1
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-04-07T10:00:00+08:00",
+                "first_created_at": "2026-04-02T09:00:00+08:00",
+                "entered_at": "2026-04-07T09:10:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            },
+            {
+              "fact_id": "f_own8q4r",
+              "current_claim_version": 3,
+              "requested_claim_version": 2,
+              "claim_version": 2,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own8q4r",
+                "kind": "host",
+                "title": "展厅负责人",
+                "summary": "负责人：吴；借期：8 天",
+                "source_ref": "audit:doc-1",
+                "observed_at": "2026-04-07T10:00:00+08:00",
+                "claim_version": 2,
+                "effective_at": "2026-04-06T09:00:00+08:00"
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-04-07T10:00:00+08:00",
+                "first_created_at": "2026-04-02T09:00:00+08:00",
+                "entered_at": "2026-04-10T09:10:00+08:00",
+                "effective_at": "2026-04-06T09:00:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            },
+            {
+              "fact_id": "f_own8q4r",
+              "current_claim_version": 3,
+              "requested_claim_version": 3,
+              "claim_version": 3,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own8q4r",
+                "kind": "host",
+                "title": "展厅负责人",
+                "summary": "负责人：郑；借期：8 天",
+                "source_ref": "audit:doc-2",
+                "observed_at": "2026-04-15T10:00:00+08:00",
+                "claim_version": 3,
+                "effective_at": "2026-03-28T00:00:00+08:00"
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-04-15T10:00:00+08:00",
+                "first_created_at": "2026-04-02T09:00:00+08:00",
+                "entered_at": "2026-04-15T09:10:00+08:00",
+                "effective_at": "2026-03-28T00:00:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            }
+          ],
+          "direct_references": {
+            "shared": [
+              {
+                "record_type": "intent",
+                "record_id": "in_review",
+                "label": "复核展厅负责人",
+                "fields": [
+                  "from_fact_ids"
+                ],
+                "at": "2026-04-08T09:00:00+08:00",
+                "targets": [
+                  "left",
+                  "right"
+                ],
+                "intent_id": "in_review"
+              },
+              {
+                "record_type": "intent_note",
+                "record_id": "in_review#note[0]",
+                "label": "意图笔记（retry）",
+                "text": "没有记录断言版本的旧笔记：请再核对。",
+                "fields": [
+                  "notes[0].ref_fact_ids"
+                ],
+                "at": "2026-04-18T09:00:00+08:00",
+                "targets": [
+                  "left",
+                  "right"
+                ],
+                "intent_id": "in_review"
+              },
+              {
+                "record_type": "notebook",
+                "record_id": "notebook:commander@v1",
+                "label": "指挥官笔记 v1",
+                "by": "operator",
+                "text": "旧判断：负责人周；同名另一篇按第三版记录。",
+                "version": 1,
+                "fields": [
+                  "fact_claim_versions/fact_versions"
+                ],
+                "at": "2026-04-08T09:00:00+08:00",
+                "claim_versions": {
+                  "f_own8q4r": 1
+                },
+                "record_versions": {
+                  "f_own8q4r": 1
+                },
+                "targets": [
+                  "left",
+                  "right"
+                ]
+              }
+            ],
+            "left_only": [],
+            "right_only": [],
+            "shared_count": 3,
+            "left_only_count": 0,
+            "right_only_count": 0,
+            "truncated": false,
+            "note": "两侧是同一事实 ID：命名该 ID 的记录都出现于两侧，具体引用哪一版看每条记录的 claim_versions。"
+          },
+          "read_at": "2026-04-08T09:00:00+08:00",
+          "snapshot_version": {
+            "epoch": "ledger_p1fixed",
+            "seq": 7
+          }
+        }
+      }
+    },
+    {
+      "sample": 3,
+      "created_date": "2026-05-08",
+      "session": {
+        "facts": [
+          {
+            "role": "truncated",
+            "id": "f_g4d7s2w",
+            "title": "档案调阅说明",
+            "summary": "调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。仅适用于第二版。",
+            "source_ref": "audit:doc-3",
+            "created_at": "2026-05-08T09:00:00+08:00"
+          },
+          {
+            "role": "exact",
+            "id": "f_n9k3c6m",
+            "title": "查档室开放说明",
+            "summary": "查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。",
+            "source_ref": "audit:doc-4",
+            "created_at": "2026-05-08T09:01:00+08:00"
+          },
+          {
+            "role": "authored",
+            "id": "f_j2r8v4x",
+            "title": "旧版查档提示",
+            "summary": "仅适用于第一次…",
+            "source_ref": "audit:doc-5",
+            "created_at": "2026-05-08T09:02:00+08:00"
+          },
+          {
+            "role": "empty",
+            "id": "f_y6m3p9q",
+            "title": "待补全的档案登记",
+            "summary": "",
+            "source_ref": "audit:doc-6",
+            "created_at": "2026-05-08T09:03:00+08:00"
+          },
+          {
+            "role": "declared",
+            "id": "f_b8w2h5d",
+            "title": "调阅规则（新版）",
+            "summary": "负责人：林；借期：30 天",
+            "source_ref": "audit:doc-1",
+            "created_at": "2026-05-08T09:04:00+08:00"
+          },
+          {
+            "role": "undeclared",
+            "id": "f_r3x7n4k",
+            "title": "轮值安排",
+            "summary": "负责人：高；值班：周一",
+            "source_ref": "audit:doc-2",
+            "created_at": "2026-05-08T09:05:00+08:00"
+          },
+          {
+            "role": "withdrawn",
+            "id": "f_c9v6t2z",
+            "title": "临时闭室通知",
+            "summary": "旧通知：5 月 18 日闭室。",
+            "source_ref": "audit:doc-7",
+            "created_at": "2026-05-08T09:06:00+08:00"
+          },
+          {
+            "role": "changed",
+            "id": "f_h5p4m8f",
+            "title": "查档须知",
+            "summary": "旧版：不得携带饮料。",
+            "source_ref": "audit:doc-8",
+            "created_at": "2026-05-08T09:07:00+08:00"
+          }
+        ],
+        "before_delivery": [
+          {
+            "role": "declared",
+            "summary": "负责人：何；借期：8 天",
+            "effective_at": "2026-05-12T00:00:00+08:00",
+            "observed_at": "2026-05-13T10:00:00+08:00",
+            "source_ref": "audit:doc-1"
+          },
+          {
+            "role": "undeclared",
+            "summary": "负责人：许；值班：周二",
+            "observed_at": "2026-05-14T09:00:00+08:00",
+            "source_ref": "audit:doc-2"
+          },
+          {
+            "role": "withdrawn",
+            "summary": "新通知：5 月 19 日闭室。"
+          },
+          {
+            "role": "changed",
+            "summary": "第二版：可携带瓶装水。"
+          }
+        ],
+        "after_delivery": [
+          {
+            "action": "withdraw",
+            "role": "withdrawn"
+          },
+          {
+            "action": "update",
+            "role": "changed",
+            "summary": "第三版：可携带瓶装水与零食。"
+          }
+        ],
+        "display_clocks": {
+          "claim_entered_at": {
+            "declared": "2026-05-20T10:00:00+08:00",
+            "undeclared": "2026-05-21T10:00:00+08:00"
+          },
+          "retracted_at": {
+            "withdrawn": "2026-05-19T10:00:00+08:00"
+          }
+        }
+      },
+      "operator": {
+        "owner_id": "f_own6k2s",
+        "other_id": "f_oth9w7v",
+        "notebook_id": "notebook:commander@v1",
+        "intent_id": "in_review",
+        "owner": {
+          "title": "档案室负责人",
+          "created_at": "2026-05-08T09:00:00+08:00",
+          "versions": [
+            {
+              "summary": "负责人：林；借期：30 天",
+              "source_ref": "audit:doc-1",
+              "observed_at": "2026-05-13T10:00:00+08:00"
+            },
+            {
+              "summary": "负责人：何；借期：8 天",
+              "source_ref": "audit:doc-1",
+              "effective_at": "2026-05-12T09:00:00+08:00",
+              "observed_at": "2026-05-13T10:00:00+08:00"
+            },
+            {
+              "summary": "负责人：许；借期：8 天",
+              "source_ref": "audit:doc-2",
+              "effective_at": "2026-05-03T00:00:00+08:00",
+              "observed_at": "2026-05-21T10:00:00+08:00"
+            }
+          ]
+        },
+        "other": {
+          "title": "档案室负责人",
+          "created_at": "2026-05-08T09:05:00+08:00",
+          "summaries": [
+            "负责人：高；借期：15 天",
+            "负责人：高；借期：15 天；复核：第一轮",
+            "负责人：高；借期：15 天；复核：第二轮"
+          ],
+          "source_ref": "audit:doc-9"
+        },
+        "notebook": {
+          "text": "旧判断：负责人林；同名另一篇按第三版记录。",
+          "by": "operator",
+          "written_at": "2026-05-14T09:00:00+08:00"
+        },
+        "intent": {
+          "title": "复核档案室负责人",
+          "note": {
+            "kind": "retry",
+            "text": "没有记录断言版本的旧笔记：请再核对。",
+            "at": "2026-05-23T09:00:00+08:00"
+          }
+        },
+        "revisions_api": {
+          "fact_id": "f_own6k2s",
+          "current_claim_version": 3,
+          "versions": [
+            {
+              "fact_id": "f_own6k2s",
+              "current_claim_version": 3,
+              "requested_claim_version": 1,
+              "claim_version": 1,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own6k2s",
+                "kind": "host",
+                "title": "档案室负责人",
+                "summary": "负责人：林；借期：30 天",
+                "source_ref": "audit:doc-1",
+                "observed_at": "2026-05-13T10:00:00+08:00",
+                "claim_version": 1
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-05-13T10:00:00+08:00",
+                "first_created_at": "2026-05-08T09:00:00+08:00",
+                "entered_at": "2026-05-13T09:10:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            },
+            {
+              "fact_id": "f_own6k2s",
+              "current_claim_version": 3,
+              "requested_claim_version": 2,
+              "claim_version": 2,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own6k2s",
+                "kind": "host",
+                "title": "档案室负责人",
+                "summary": "负责人：何；借期：8 天",
+                "source_ref": "audit:doc-1",
+                "observed_at": "2026-05-13T10:00:00+08:00",
+                "claim_version": 2,
+                "effective_at": "2026-05-12T09:00:00+08:00"
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-05-13T10:00:00+08:00",
+                "first_created_at": "2026-05-08T09:00:00+08:00",
+                "entered_at": "2026-05-16T09:10:00+08:00",
+                "effective_at": "2026-05-12T09:00:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            },
+            {
+              "fact_id": "f_own6k2s",
+              "current_claim_version": 3,
+              "requested_claim_version": 3,
+              "claim_version": 3,
+              "claim_version_known": true,
+              "assertion": {
+                "id": "f_own6k2s",
+                "kind": "host",
+                "title": "档案室负责人",
+                "summary": "负责人：许；借期：8 天",
+                "source_ref": "audit:doc-2",
+                "observed_at": "2026-05-21T10:00:00+08:00",
+                "claim_version": 3,
+                "effective_at": "2026-05-03T00:00:00+08:00"
+              },
+              "withdrawn": false,
+              "times": {
+                "observed_at": "2026-05-21T10:00:00+08:00",
+                "first_created_at": "2026-05-08T09:00:00+08:00",
+                "entered_at": "2026-05-21T09:10:00+08:00",
+                "effective_at": "2026-05-03T00:00:00+08:00"
+              },
+              "evidence": [],
+              "reviews": [],
+              "review_attempts": [],
+              "history": {
+                "query": "",
+                "versions": [
+                  1,
+                  2,
+                  3
+                ],
+                "entries": 3
+              },
+              "links": []
+            }
+          ],
+          "direct_references": {
+            "shared": [
+              {
+                "record_type": "intent",
+                "record_id": "in_review",
+                "label": "复核档案室负责人",
+                "fields": [
+                  "from_fact_ids"
+                ],
+                "at": "2026-05-14T09:00:00+08:00",
+                "targets": [
+                  "left",
+                  "right"
+                ],
+                "intent_id": "in_review"
+              },
+              {
+                "record_type": "intent_note",
+                "record_id": "in_review#note[0]",
+                "label": "意图笔记（retry）",
+                "text": "没有记录断言版本的旧笔记：请再核对。",
+                "fields": [
+                  "notes[0].ref_fact_ids"
+                ],
+                "at": "2026-05-23T09:00:00+08:00",
+                "targets": [
+                  "left",
+                  "right"
+                ],
+                "intent_id": "in_review"
+              },
+              {
+                "record_type": "notebook",
+                "record_id": "notebook:commander@v1",
+                "label": "指挥官笔记 v1",
+                "by": "operator",
+                "text": "旧判断：负责人林；同名另一篇按第三版记录。",
+                "version": 1,
+                "fields": [
+                  "fact_claim_versions/fact_versions"
+                ],
+                "at": "2026-05-14T09:00:00+08:00",
+                "claim_versions": {
+                  "f_own6k2s": 1
+                },
+                "record_versions": {
+                  "f_own6k2s": 1
+                },
+                "targets": [
+                  "left",
+                  "right"
+                ]
+              }
+            ],
+            "left_only": [],
+            "right_only": [],
+            "shared_count": 3,
+            "left_only_count": 0,
+            "right_only_count": 0,
+            "truncated": false,
+            "note": "两侧是同一事实 ID：命名该 ID 的记录都出现于两侧，具体引用哪一版看每条记录的 claim_versions。"
+          },
+          "read_at": "2026-05-14T09:00:00+08:00",
+          "snapshot_version": {
+            "epoch": "ledger_p1fixed",
+            "seq": 7
+          }
+        }
+      }
+    }
+  ]
+}

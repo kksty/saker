@@ -5,7 +5,7 @@
 ## 1. 实验与夹具
 
 - 6 套虚构图书馆材料（每套 40 行、8 个问题），5 种材料组织 A–E；每套材料每组一次独立请求，共 30 个 run、240 个答案单元。记录于 2026-12-14，模型 `deepseek-v4.1-flash`，temperature 0、max_tokens 1100、thinking disabled，无工具、无会话历史。
-- 冻结夹具：`fixtures/reading-model-sample.json`（60,894 B，sha256 `c0d01edc93989583ba02e496780b957059b3a32c6f1e85f6b06f92bb588a6e8e`）。它是 `docs/data/reading-model-sample.json` 的原样副本，保留原始 `order`、`suffix`、`expected`、解析后的 `answer`、`usage` 与 `seconds`；评分所需字段与预设答案都在夹具里，重跑不修改它。
+- 冻结夹具：`fixtures/reading-model-sample.json`（60,894 B，LF 归一后 sha256 `c0d01edc93989583ba02e496780b957059b3a32c6f1e85f6b06f92bb588a6e8e`；`score.py` 对文件内容做 LF 归一再取哈希，避免 Windows CRLF 检出被判成非冻结夹具）。它是 `docs/data/reading-model-sample.json` 的原样副本，保留原始 `order`、`suffix`、`expected`、解析后的 `answer`、`usage` 与 `seconds`；评分所需字段与预设答案都在夹具里，重跑不修改它。
 - 组 A–E 是**材料组织**差异（同一记录是否归组、是否标注占位/截断/变更、是否补原件尾句、两条名册行的实际顺序），不是工具或提示差异。6 套变体更换文档号、人名、行序和问题顺序；**240 个答案不是 240 道独立试题**，每组、每题 n=6。
 
 ## 2. 固定评分规则
@@ -99,7 +99,7 @@ python eval/reading/score.py --sample <new-runs.json>
 - `fixtures/reading-model-sample.json`：冻结夹具（来源 `docs/data/reading-model-sample.json`，2026-12-14）。
 - `score.py`：固定规则离线评分器（`--sample`、`--out`、`--check-report`、`--quiet`）。
 - `run.py`：可选重跑器（`--dry-run`、`--variants`、`--groups`、`--out`、`--api-key-file` 等）。
-- `test_score.py`：离线测试（19 项）。
+- `test_score.py`：离线测试（20 项）。
 - `results/report.md`、`results/summary.json`：冻结夹具的固定评分输出（可用 `score.py --out eval/reading/results` 重新生成）。
 
 规则/指标有变化时：更新 `RULES`、本 README、测试与 `docs/06` 的对应说明；不要只改报告数字。
