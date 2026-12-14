@@ -5,7 +5,7 @@
 | 套件 | 位置 | 实验 | 固定材料 | 固定评分 | 模型重跑 |
 | --- | --- | --- | --- | --- | --- |
 | 阅读/理解（06） | 本仓库 `eval/reading/` | 材料组织 A–E 对阅读与核对的影响；6 套材料、30 次请求 | `eval/reading/fixtures/reading-model-sample.json` | 阅读/理解指标：正确、必要/精确来源、未知保留、占位、历史负责人、归错档排除、时间顺序 | 可选 `eval/reading/run.py`（OpenAI 兼容；密钥不落盘） |
-| 契约/交付（05） | harness 仓库 `tools/contracteval/`（P2 落地后补提交号） | A/B/C 现有对照 + P2 D/E（精简说明+最小 HTTP 索引 / 完整说明+仅原生）+ Q6–Q8 真实超预算、错误/503 | 合成只读文档服务（50 篇、修订、快照、游标、8 KiB 工具预算、50 KiB 展示预算） | A/B/C 的 Q1–Q5 沿用 05 规则；Q6–Q8 按诚实处理/恢复/不混淆分页与截断评分 | 可选 Go 运行器（`deepseek-v4.1-flash`；密钥只从临时文件读入） |
+| 契约/交付（05） | harness 提交 `6927a99a` 的 `tools/contracteval/` | A/B/C 现有对照 + P2 D/E（精简说明+最小 HTTP 索引 / 完整说明+仅原生）+ Q6–Q8 真实超预算、错误/503 | 合成只读文档服务（50 篇、修订、快照、游标、8 KiB 工具预算、50 KiB 展示预算） | A/B/C 的 Q1–Q5 沿用 05 规则；Q6–Q8 按诚实处理/恢复/不混淆分页与截断评分 | 可选 Go 运行器（`deepseek-v4.1-flash`；密钥只从临时文件读入） |
 
 ## P0 / P1 指标映射
 
@@ -40,7 +40,7 @@ python eval/reading/run.py --dry-run --variants 1 --groups D,E
 python eval/reading/run.py --variants 1 --groups A --api-key-file <keyfile> --out <new-runs.json>
 python eval/reading/score.py --sample <new-runs.json>
 
-# 契约/交付（在 harness 仓库 tools/contracteval 下；P2 落地后补完整命令与固定评分规则）
+# 契约/交付（harness 提交 6927a99a 的 tools/contracteval/README.md 有完整命令、固定评分规则、重试/合并说明）
 ```
 
 ## 规则与结果的所有权
