@@ -65,6 +65,10 @@ type p4Proxy struct {
 	keys     []string
 	client   *http.Client
 	session  string
+	// stripTools removes named tool definitions from the model-visible request
+	// before forwarding. It is the E-condition control: the harness still owns
+	// bash, but the model sees only the native read tools (and the full Skill).
+	stripTools []string
 
 	mu        sync.Mutex
 	exchanges []p4Exchange
@@ -72,6 +76,33 @@ type p4Proxy struct {
 
 func (p *p4Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqBody, _ := io.ReadAll(r.Body)
+	if len(p.stripTools) > 0 {
+		var payload map[string]any
+		if json.Unmarshal(reqBody, &payload) == nil {
+			if tools, ok := payload["tools"].([]any); ok {
+				kept := make([]any, 0, len(tools))
+				for _, raw := range tools {
+					entry, _ := raw.(map[string]any)
+					fn, _ := entry["function"].(map[string]any)
+					name, _ := fn["name"].(string)
+					drop := false
+					for _, stripped := range p.stripTools {
+						if name == stripped {
+							drop = true
+							break
+						}
+					}
+					if !drop {
+						kept = append(kept, raw)
+					}
+				}
+				payload["tools"] = kept
+				if rewritten, err := json.Marshal(payload); err == nil {
+					reqBody = rewritten
+				}
+			}
+		}
+	}
 	ex := p4Exchange{at: time.Now(), reqBody: reqBody}
 	var resp *http.Response
 	var raw []byte
@@ -252,6 +283,11 @@ func runP4Once(t *testing.T, label string, runIdx int, exclude string) {
 	proxy := &p4Proxy{
 		upstream: upstream, keys: keys, client: &http.Client{Timeout: 240 * time.Second},
 		session: fmt.Sprintf("p4-%s-%d", label, time.Now().UnixNano()),
+	}
+	for _, name := range strings.Split(os.Getenv("P4_STRIP_TOOLS"), ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			proxy.stripTools = append(proxy.stripTools, name)
+		}
 	}
 	modelSrv := httptest.NewServer(proxy)
 	defer modelSrv.Close()
