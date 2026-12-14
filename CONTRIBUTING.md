@@ -64,6 +64,8 @@ bash scripts/sync-aop-protos.sh -aop-dry-run
 - `internal/aop` 下的 `*.pb.go` 是 vendored 生成代码：不要手改，先改 harness fork 再运行同步脚本；任何 AOP 漂移检查失败都按修复指引重新同步，而不是放宽检查。
 - `internal/ioa/protocol` 是 vendored 的 harness 源文件：不要手改，先改 harness 的 `core/collaboration/message.go` 再运行 `-sync-vendored-sources`；`internal/ioa` 的适配层与调用方不保留第二套校验。
 - 系统边界与组件职责见[架构文档](docs/01-architecture.md)，持久化契约与恢复细节见[关键机制详解](docs/02-key-mechanisms.md)。修改行为时同步更新对应文档。
+- 设计模型可见的只读接口时，参照[原生工具与重复管理工作的开发验证方案](docs/05-tool-contracts.md)，核对职责、结果完整性和模型实际收到的内容。
+- 调整摘要、版本或交接信息的展示时，参考[信息组织与理解成本实验](docs/06-reading-context.md)，分别验证记录可见性与阅读理解。
 - 一个 PR 聚焦一个问题，描述触发条件、前后行为与验证结果。
 - 不提交 `data/`、`.build/`、`bin/`、`logs/`、`platform.yaml` 或数据快照。发布前用仓库的 `.gitleaks.toml` 扫描待发布内容。
 - 不重启正在使用的控制面或宿主，不修改运行中的项目数据。验证使用临时目录与本地假模型。

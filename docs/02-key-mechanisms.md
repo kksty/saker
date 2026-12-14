@@ -24,9 +24,11 @@
 | 某次运行采用哪一版 | [运行的 `premise_claim_versions`](../internal/store/input.go) 保存断言版本，`premise_versions` 保存记录版本 |
 | 现在是哪一版 | 事实的 `claim_version`。[看板](../internal/board/board.go)以登记时的断言版本为基准，变化的事实列入 `premise_changed` |
 
-**时间基准。** [断言历史](../internal/retrieval/history.go)与对照视图分列首次创建、该版声明调用、该版入账和本次读取时刻。仅改标题不刷新断言时间。历史基线不提供原始入账时刻，缺少调用引用时声明时刻标为未知。
+**时间基准。** [断言历史](../internal/retrieval/history.go)与对照视图分列首次创建、该版声明调用、该版入账、文档声明的生效时间和本次读取时刻。仅改标题不刷新断言时间。历史基线不提供原始入账时刻，缺少调用引用时声明时刻标为未知。
 
 [`observed_at`](../internal/model/fact_time.go) 记录原件所示的观察时刻，需带时区。首版与首次入账时间 `created_at` 比较，更正版本与该版写入日志的时间 `claim_entered_at` 比较。只改标题保留原时间。观察时间晚于该版入账时，[事实提示](../internal/api/prompt.go)并列显示两个原值及差值。时间矛盾、缺少观察时间或更正版本缺少入账时间时，不参与观察排序。
+
+`effective_at` 记录文档声明的生效时间，需带时区；它是断言字段（写入或更正生效时间会产生新的断言版本），与 `observed_at`、`created_at`、`claim_entered_at` 及声明调用时刻分列。缺失时显示「未提供」，任何读路径都不用观察或入账时间代填；只写生效时间而未写观察时间时，观察时间仍为未知，不参与观察排序。
 
 带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按整轮累计的轮数、墙钟与 token 预算，以及连续没有新增验收证据的轮数决定是否结束续轮。停止时 run 保存 `eval_stop`（cause、原因与累计计数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。
 
@@ -44,7 +46,13 @@
 
 操作员可从事实详情打开对照，或读取 [`GET /api/facts/{id}/compare?with=<id>`](../internal/api/retrieval_compare.go)。`claim` 和 `with_claim` 分别指定左右断言版本，从 1 开始，省略时使用当前版本。找不到指定历史版本时标为未知，不用当前正文替代。harness 会话访问该接口返回 404。
 
-[对照视图](../internal/retrieval/compare.go)在同一账本快照内读取两侧材料，分列有效核验判断与尝试。两侧 ID 相同归入 `same_fact_versions`，具体版本看两侧版本号。不同 ID 只有被同一条记录明确引用时才算直接共同引用，还需查看该记录的 `claim_versions` 才能确定引用的版本。仅有图谱路径、未找到共同引用分别列示。正文提示（`hints`）供查阅，资料缺口（`gaps`）保留未知，对照不写回判定。
+[对照视图](../internal/retrieval/compare.go)在同一账本快照内读取两侧材料，分列有效核验判断与尝试；指挥官笔记不在账本快照里，取读取时的当前修订并带上自己的版本与写入时间。两侧 ID 相同归入 `same_fact_versions`，具体版本看两侧版本号。不同 ID 只有被同一条记录明确引用时才算直接共同引用，还需查看该记录的 `claim_versions` 才能确定引用的版本。仅有图谱路径、未找到共同引用分别列示。正文提示（`hints`）供查阅，资料缺口（`gaps`）保留未知，对照不写回判定。
+
+指挥官笔记（`state.md`）以当前修订出现在直接引用里：带写出人 `by`、写入时间 `at`、笔记版本 `version`、笔记正文 `text`，以及它引用的 `fact_claim_versions`/`fact_versions`。笔记没有记录某条事实的断言版本时，`claim_versions` 缺该键，读取保持未知，不拿当前版本补齐。笔记只是材料，对照不判断它是否仍适用；同名不同 ID 的事实按 ID 分开，不按标题合并。
+
+### 事实修订对照
+
+操作员可从事实详情打开「修订对照」，或读取 [`GET /api/facts/{id}/revisions`](../internal/api/retrieval_compare.go)。[修订视图](../internal/retrieval/revisions.go)在一个账本快照内按断言版本从旧到新并列同一事实的每版内容、来源、原件、核验判断与时间，并附引用该事实的笔记与记录（含指挥官笔记）。它与对照共用同一套材料读取：未知版本、缺失原件、未记录版本号的笔记和各自的未知说明都保留；关系缺口（hints/gaps）仍由对照区给出。`effective_at` 缺失时显示「未提供」，版本本身未知时显示「未知」。该接口与对照、历史一样不对 harness 会话开放（404）；旧版本正文与核验回执只供操作员核对。
 
 ### 报告交付检查
 
