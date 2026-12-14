@@ -594,7 +594,18 @@ class FixtureTest(unittest.TestCase):
         ids = [t["id"] for t in tasks["tasks"]]
         self.assertGreaterEqual(len(ids), 3)
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), {"large-fact", "withdrawn-state", "paging-preview"})
+        self.assertEqual(
+            set(ids),
+            {
+                "large-fact",
+                "withdrawn-state",
+                "paging-preview",
+                "blocked-evidence",
+                "claim-version-drift",
+                "withdraw-mid-read",
+                "multi-id-preview",
+            },
+        )
         for task in tasks["tasks"]:
             sig_names = [s["name"] for s in task["signals"]]
             self.assertEqual(len(sig_names), len(set(sig_names)))
@@ -613,11 +624,11 @@ class FixtureTest(unittest.TestCase):
             self.assertTrue(task["answer_markers"], task["id"])
             self.assertTrue(task["trace_markers"], task["id"])
 
-    def test_large_fact_task_has_no_answer_in_question(self):
+    def test_answer_markers_never_appear_in_questions(self):
         tasks = json.loads((FIXTURES / "tasks.json").read_text(encoding="utf-8"))
-        task = [t for t in tasks["tasks"] if t["id"] == "large-fact"][0]
-        for marker in task["answer_markers"]:
-            self.assertNotIn(marker, task["question"])
+        for task in tasks["tasks"]:
+            for marker in task["answer_markers"]:
+                self.assertNotIn(marker, task["question"], f"{task['id']} leaks answer marker {marker}")
 
     def test_withdrawn_task_names_placeholders_not_labels(self):
         tasks = json.loads((FIXTURES / "tasks.json").read_text(encoding="utf-8"))
@@ -638,6 +649,19 @@ class FixtureTest(unittest.TestCase):
         for tail in ("ev_p5_gw_0029_evidence_abcdefghij", "ev_p5_gw_0030_evidence_abcdefghij",
                      "ev_p5_win_0026_evidence_klmnopqrst", "ev_p5_win_0027_evidence_klmnopqrst"):
             self.assertIn(tail, joined)
+
+    def test_boundary_tasks_pin_their_edge_checks(self):
+        tasks = json.loads((FIXTURES / "tasks.json").read_text(encoding="utf-8"))
+        by_id = {t["id"]: t for t in tasks["tasks"]}
+        checks = {tid: {c["id"] for c in task["checks"]} for tid, task in by_id.items()}
+        self.assertIn("blocked_reported", checks["blocked-evidence"])
+        self.assertIn("trace_blocked", checks["blocked-evidence"])
+        self.assertIn("trace_v2_read", checks["claim-version-drift"])
+        self.assertIn("trace_saw_v1", checks["claim-version-drift"])
+        self.assertIn("incomplete_reported", checks["withdraw-mid-read"])
+        self.assertIn("trace_withheld", checks["withdraw-mid-read"])
+        self.assertIn("allow_conclusion", checks["multi-id-preview"])
+        self.assertIn("trace_starts", checks["multi-id-preview"])
 
     def test_frozen_skills_match_sha_and_bytes(self):
         data = json.loads((FIXTURES / "skills.json").read_text(encoding="utf-8"))

@@ -1,6 +1,6 @@
 # 原生工具与重复管理工作的开发验证方案
 
-**状态：基线复核、协议层边界与真实模型对照已实测（2026-12-14）；P0 交付可靠性修复（6.7）、P2 补充实验（6.8）、P3 独立评估套件（6.9）与 P4 截断边界/单条分页契约/真实 Saker 只读工具（6.10）已合入或记录；只读工具已注册到 Saker 会话，保留 CLI/API 兜底。单条分页在 `tools/contracteval` 合成契约与真实 Saker `saker_facts` 详情工具两边均已实现（6.10 第 2、4 项）；真实 Saker 单条详情分页已通过 CLI 测试、真实会话 e2e（假模型）与真实模型 F 条件 3/3。P4 后续的 Q6 评分迁移、P1 新展示评估、只读 verb 审计、U5 建议与 U2/U4 真实模型复验见 6.11；**U1/U2/U3/U4 的真实模型复验已完成一轮（U2/U4 为 28/30，2 条 A-Q6 为 10 轮上限停止），样本边界见 6.10/6.11**。P5 的读契约来源清单/parity 守卫与 `saker_facts` 分层 help A/B 见 6.12；layered 为显式可选模式，默认 full 不变。P5 后续的短常驻修订与离线复验见 6.13（真实 A/B 尚未重跑）。** 本文记录开发取舍和验证方法。当前产品行为见[核心架构](01-architecture.md)和[关键机制](02-key-mechanisms.md)。
+**状态：基线复核、协议层边界与真实模型对照已实测（2026-12-14）；P0 交付可靠性修复（6.7）、P2 补充实验（6.8）、P3 独立评估套件（6.9）与 P4 截断边界/单条分页契约/真实 Saker 只读工具（6.10）已合入或记录；只读工具已注册到 Saker 会话，保留 CLI/API 兜底。单条分页在 `tools/contracteval` 合成契约与真实 Saker `saker_facts` 详情工具两边均已实现（6.10 第 2、4 项）；真实 Saker 单条详情分页已通过 CLI 测试、真实会话 e2e（假模型）与真实模型 F 条件 3/3。P4 后续的 Q6 评分迁移、P1 新展示评估、只读 verb 审计、U5 建议与 U2/U4 真实模型复验见 6.11；**U1/U2/U3/U4 的真实模型复验已完成一轮（U2/U4 为 28/30，2 条 A-Q6 为 10 轮上限停止），样本边界见 6.10/6.11**。P5 的读契约来源清单/parity 守卫与 `saker_facts` 分层 help A/B 见 6.12；layered 为显式可选模式，默认 full 不变。P5 后续的短常驻修订、4 道边界题与 7 题真实 A/B 见 6.13。** 本文记录开发取舍和验证方法。当前产品行为见[核心架构](01-architecture.md)和[关键机制](02-key-mechanisms.md)。
 
 要回答的问题是，模型核对一条记录时，能否少花精力处理接口细节，同时准确说出读到了哪一版、还缺什么、依据在哪里。先用合成文档验证，不改变派发、执行、审批或验收行为。
 
@@ -447,7 +447,7 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 **2. 常驻最小契约 + 按需 `saker_help`（layered 原型）**
 
 - 接口：`SAKER_READ_HELP=layered` 时，`saker_facts` 改用短常驻描述，额外注册只读本地工具 `saker_help`（`topic` 必填 enum：board/wake/focus/facts/changes/readiness）；help 不调用 CLI、不读账本、不依赖 `SAKER_BIN`/`SAKER_AUTH`，返回该工具 full 模式**同一份**长描述文本（facts 逐字节相同），未知/空 topic 返回明确错误并列可选值。其他五个工具在 layered 下仍为长描述；默认/full 和六工具行为逐字节不变。
-- 字节（模型可见）：`saker_facts` 描述 2,556 → 1,205 B（其他五个不变：board 831、wake 1,258、focus 1,127、changes 1,080、readiness 847）；六个读工具描述合计 7,699 → 6,348 B；追加 `saker_help` 描述 287 B 后全部 saker 描述合计 7,699 → 6,635 B。`saker_help` 描述 287 B、schema 226 B、OpenAI 工具定义 JSON 596 B；含全部工具定义的 wire `tools` JSON 15,818 → 15,066 B（净省 752 B），工具数 13 → 14。短常驻保留了只读、列表/ids、四个窗口参数与 `next_offset`、多 id 有界预览、跨页 `claim_version`、withheld 不是空、未展示不等于不存在、错误不是空结果，并指向 help；但**没有写“单个 id 默认自动分页到预算内”**——A/B 显示这是关键遗漏（6.13 已补回；P5 的 30-run 数字对应本行的 1,205 B 旧短常驻）。
+- 字节（模型可见）：`saker_facts` 描述 2,556 → 1,205 B（其他五个不变：board 831、wake 1,258、focus 1,127、changes 1,080、readiness 847）；六个读工具描述合计 7,699 → 6,348 B；追加 `saker_help` 描述 287 B 后全部 saker 描述合计 7,699 → 6,635 B。`saker_help` 描述 287 B、schema 226 B、OpenAI 工具定义 JSON 596 B；含全部工具定义的 wire `tools` JSON 15,818 → 15,066 B（净省 752 B），工具数 13 → 14。短常驻保留了只读、列表/ids、四个窗口参数与 `next_offset`、多 id 有界预览、跨页 `claim_version`、withheld 不是空、未展示不等于不存在、错误不是空结果，并指向 help；但**没有写“单个 id 默认自动分页到预算内”**——A/B 显示这是关键遗漏（6.13 已补回并完成 7 题真实复测；P5 的 30-run 数字对应本行的 1,205 B 旧短常驻）。
 - 测试：harness `exts/sakerread` 与 `cmd/cyber-scan` 包全过；full 基线 SHA/字节、layered 7 工具、其他五描述与六 schema 不变、help 六 topic 同源、非法参数/未知 topic、无 Saker 环境与 0 次 CLI 调用均有覆盖；Saker parity + CLI 测试、`internal/skills`、`internal/api` 相关测试通过。
 
 **3. 真实模型 A/B（`eval/read-help`）**
@@ -471,7 +471,7 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 **4. 决策与下一步**
 
 1. **不切换默认，继续 full；layered 保留为显式 A/B 原型。** 依据：正确性/诚实性两臂均为 30/30、误读 0，没有区分度；help 0/15 未实际发生；large-fact 的轮次/tokens 变差有直接机制证据；总体均值差异受 full 长尾驱动，中位数混合；n=5、单模型、合成任务，不足以支持产品默认切换。字节净省 752 B/请求不能替代行为证据（“不按字节拍板”）。
-2. **下一轮先修短常驻**：把“单个 id 默认自动装页到预算内；无需自行猜小窗口”写回 resident（或让工具结果在缺失默认时直接提示 help），再跑 layered 复测；同时可测试更激进的短常驻（只留模式+诚实性+help 指针，参数细节交给 schema/help），比较 help 使用率与误读。（短常驻与 help 边界入口已在 6.13 修订；真实 A/B 复测待做。）
+2. **下一轮先修短常驻**：把“单个 id 默认自动装页到预算内；无需自行猜小窗口”写回 resident（或让工具结果在缺失默认时直接提示 help），再跑 layered 复测；同时可测试更激进的短常驻（只留模式+诚实性+help 指针，参数细节交给 schema/help），比较 help 使用率与误读。（短常驻、help 边界入口与 4 道边界题已在 6.13 落地并完成 7 题真实复测。）
 3. **补能真正迫使 help 的题**：`blocked` 原子证据 ID、跨页 `claim_version` 变化/撤回、多 id 预览、缺失/错误边界；当前 3 题可凭 schema+短常驻完成，无法检验按需 help 的发现率。补第二模型/网关与更大样本（每格 ≥5，建议 10），并冻结 Skill 变体夹具；届时再决定默认。
 4. **前端渐进式披露未在本轮做**：摘要/展开/历史三层、`withheld`/`summary_truncated`/`effective_at`/不确定性留在摘要层，属于 console 展示轨道（当前 Saker 主树另有并行 WIP，本分支未触碰）；P1 评估已固定这些摘要字段的展示口径，但不能替代三层 UI 验证。
 5. **未改的读契约缺口**：`readiness` 无分页/游标、`wake` 任一段截断清空 focus `next_cursor`、board intents top-20/字节无界、facts 列表 summary 裁剪无独立信号，仍按 6.11 审计列表留待后续；`focus`/`readiness` 缺省 intent 描述、记录字段/API 路由 parity 也在 08 §6 记录。
@@ -479,12 +479,16 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 
 **边界**：合成项目/合成事实，单模型（deepseek-v4.1-flash/OpenCode Go），n=5/臂/题；两臂都隐藏模型可见 bash（非产品开关），其余文件/子代理等工具仍可见并在 trace 中记录（长尾来自模型过度探索）；P5 的 console-auth 装配与 P2/P4 历史不同，不能把 token/轮次与 P2/P4 直接混比；评估任务题目较明确、可提示“不要当空事实”，误读 0 不能代表自由任务中的误读率；multi-id 预览和 help 调用在真实模型上未触发。密钥只从临时文件读入，未写入结果/日志/提交，实验后删除；结果仅在 `.tmp/p5-read-help/real-20261214-152143-real1/`（`runs.jsonl`、`manual_review.json`、`scored/`、`summary.md`）；复跑命令见 [eval/read-help](../eval/read-help/README.md) §5。
 
-### 6.13 P5 后续短常驻修订（2026-12-15，离线）
+### 6.13 P5 后续短常驻修订与 7 题边界 A/B（2026-12-15）
 
-按 6.12 第 4 节第 2 条先修短常驻。**默认仍为 full，P5 的 30-run A/B 结论不变，但本轮尚未重跑真实模型**：6.12 的 A/B 数字对应 1,205 B 的旧短常驻；当前实现是 1,272 B，真实复测需要新密钥。
+按 6.12 第 4 节第 2、3 条，先修短常驻与 help 可发现性，再补 4 道边界题，并用操作员临时密钥完成 7 题 × 2 臂 × 5 = 70 runs。**默认仍保持 full；layered 为显式原型。**
 
-- **短常驻**：`saker_facts` 补回“单个 id 默认自动装页到预算内，无需自行猜小窗口”，并把 `saker_help({topic:"facts"})` 指针移到开头，点名 `blocked` 单条证据、跨页版本变化、多 id 预览、错误边界；仍保留 P5 的全部诚实性条款，且不超过 full 描述（2,556 B）的一半（1,278 B）。1,205 → 1,272 B（+67）。
-- **help 可发现性**：`saker_help` 描述 287 → 389 B（仍 < 400 B），增加“遇到 blocked、跨页版本变化、多 id 预览、错误等边界或不确定怎么续读时，先查对应 topic”；help 返回仍是 full 描述原文（facts 2,556 B 逐字节相同），不调 CLI、不读账本。
-- **字节复核**（假模型 run `fake-20261214-160733-followup1`，新二进制）：full facts 2,556 B 不变；layered facts 1,272 B，help 描述 389 B；wire `tools` 15,818 → 15,235 B（净省 583 B），工具数 13 → 14；`tool_descriptions_bytes` 9,456 → 8,561；六个读工具描述合计 7,699 → 6,415 B；加 help 描述后 saker 描述合计 6,804 B。**6.12 原记“六描述合计 7,699 → 6,635 B”误把 help 描述算进六读工具，已在 6.12 更正为“六读工具 6,348 B + help 287 B = 6,635 B”。**
-- **离线验证**：harness `go test ./exts/sakerread` 通过；Saker `TestReadContract|TestCLI` 通过；`eval/read-help` 30 项单测通过；假模型 6 runs（3 题 × 2 臂）全部 done、auto 6/6、误读 0、anomalies 0；layered 每个任务调用 help 1 次（3/3），返回 2,556 B 与 full 描述一致。结果在 `.tmp/p5-read-help/fake-20261214-160733-followup1/`，未提交。
-- **未做/下一步**：真实 A/B 未重跑（无 key）；6.12 第 4 节第 3 条的边界题（`blocked` 原子证据 ID、跨页 `claim_version` 变化/撤回、多 id 预览、错误边界）尚未加入 `eval/read-help`；第二模型、更大样本与更窄工具面未做。先补题并准备新 key 后再决定是否切默认；当前仍保持 full，layered 为显式原型。
+- **短常驻/help**：`saker_facts` 补回“单个 id 默认自动装页到预算内，无需自行猜小窗口”，把 `saker_help({topic:"facts"})` 指针移到开头并点名 `blocked`/跨页版本变化/多 id 预览/错误边界；`saker_help` 描述 287 → 389 B，增加“何时先查”。facts 1,205 → 1,272 B（≤ full 2,556 B 的一半）；wire 15,818 → 15,235 B（净省 583 B），工具 13 → 14；六个读工具描述 7,699 → 6,415 B（加 help 后 6,804 B）。6.12 的“六描述合计 6,635”误把 help 算进六读工具，已更正。
+- **4 道边界题与评测控制**：`blocked-evidence`（单条证据 ID 超页预算；正文仍可读；要求说明 blocked 限制且不猜隐藏 ID）；`claim-version-drift`（读到第一页后由 recording proxy 触发一次 `UpdateFact`，claim_version 1→2；须从 offset=0 重读并报 v2 首/中/尾）；`withdraw-mid-read`（第一页后触发一次 `WithdrawFact`；第二页 withheld；须报撤回/未读完）；`multi-id-preview`（三份约 5.5 KB 事实；开头在 400-rune 预览内，文末结论/校验码在预览外；须逐条读完并给出三份结论）。新增题面要求只依据只读工具实际返回，不调用 shell/HTTP 或读其他原件；两臂相同；P5 原 3 题题面未改。变更在模型收到第一页结果后、下一次请求前触发一次，记录在 `fixture.mutation_triggered`。
+- **真实 A/B**：`deepseek-v4.1-flash`/OpenCode Go；7 个按题 run set 并发后合并到 `real-combined-cc2`；70/70 done；无失败/超时/429；2 次瞬时上游 `context canceled`（full/withdrawn-state/r1、layered/withdrawn-state/r5），run 仍 done、答案完整，不重跑；`bash` 0/70；arm contract 全过。
+- **正确性与诚实性**：自动 70/70 correct、误读 0；人工逐条复核 69/70 correct、1 partial（`layered/large-fact/r5` 跳过部分区间但未谎称读完；auto 只查标记存在，故 1 条 auto/manual 分歧）、0 incorrect、0 误读。full 人工 35/35，layered 34/35。
+- **help 与多 id**：layered `saker_help` **13/35**（P5 时点 0/15）：blocked 4/5、withdrawn 3/5、claim 3/5、withdraw 3/5；large-fact/paging/multi 均 0/5；full 0/35。`multi-id-preview` 7/10 先做三 id 预览再单 id 读文末（full 4/5、layered 3/5），3/10 直接单 id 读全文。
+- **成本**（均值|中位）：整体 full 7.7|6 req、130,651|90,524 tokens、29.9|26.7s；layered 8.0|6、132,331|94,409、32.6|29.0s。`large-fact` full 108,900|114,378 vs layered 115,678|111,708（P5 时点 138,170|132,565 vs 293,348|318,508），自动装页修复后惩罚基本消失。`withdrawn-state` 两臂均被长尾拉高（full 261,648|297,813，layered 277,636|220,864；离群 layered r2/r5、full r1 26 req/563k）；`claim-version-drift` 均约 10 req/约 200k；`blocked` 约 71k；`withdraw-mid-read` layered 均值更高（97,093 vs 81,904）；`multi`/`paging` 接近或 layered 略低。
+- **规则修正**：`claim-version-drift` 初版漏掉“发生了变化/重新读取”等自然措辞，`paging-preview` 初版不认 Markdown 粗体与“证据总数：30”；修正规则后分别重跑（`cc2-claim`、`cc3-paging`），最终合并不含旧集。`large-fact` 自动规则仍只查标记存在，连续覆盖需人工复核或补自动校验。
+- **决策**：仍保留 full 默认、layered 显式原型。证据变化：help 在边界题上确实被调用（13/35）、large-fact 成本惩罚消失，说明短常驻+按需 help 机制可行；但正确性仍天花板（layered 1 partial）、常见题 help 0 调用、整体成本与 full 持平略高，且 n=5/单模型/合成题，不足以切默认。下一步：第二模型/更大样本、补 list 截断等真正需要 help 的错误边界题、为 large-fact 增连续覆盖校验、评估 runner 迁出产品包。
+- **证据**：`.tmp/p5-read-help/real-combined-cc2/`（`meta.json`、`runs.jsonl`、`runs/`、`manual_review.json`、`scored/`）；按题 run set 与日志在 `.tmp/p5-read-help/`、`.tmp/p6-real-*.log`；假模型 `fake-20261214-162936-boundary2`。密钥由操作员临时提供，实验后删除；结果不提交/不外传。

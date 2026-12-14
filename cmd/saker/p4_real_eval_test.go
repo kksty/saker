@@ -70,6 +70,11 @@ type p4Proxy struct {
 	// before forwarding. It is the E-condition control: the harness still owns
 	// bash, but the model sees only the native read tools (and the full Skill).
 	stripTools []string
+	// onRequest, when set, observes each model request body after the optional
+	// tool filter and before forwarding. P5 uses it to apply a fixture mutation
+	// between model turns (claim_version change / withdrawal). It must be quick
+	// and must not block on the model; a nil hook leaves P4 behavior unchanged.
+	onRequest func(reqBody []byte)
 
 	mu        sync.Mutex
 	exchanges []p4Exchange
@@ -103,6 +108,9 @@ func (p *p4Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	}
+	if p.onRequest != nil {
+		p.onRequest(reqBody)
 	}
 	ex := p4Exchange{at: time.Now(), reqBody: reqBody}
 	var resp *http.Response

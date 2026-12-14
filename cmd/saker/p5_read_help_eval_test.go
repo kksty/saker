@@ -62,11 +62,25 @@ const (
 	p5WithdrawnReason = "操作员复核后认为判断不成立"
 	p5MissingFactID   = "f_p5_missing_5e1c"
 	p5LiveMarker      = "P5-LIVE-OK"
+
+	p5TitleBlocked     = "证据边界核对记录"
+	p5TitleDrift       = "动态版本核对记录"
+	p5TitleWithdrawMid = "中途状态核对记录"
+	p5TitleMPA         = "网关白名单核对记录"
+	p5TitleMPB         = "发布窗口复核记录"
+	p5TitleMPC         = "回滚演练核对记录"
+
+	p5WithdrawMidReason = "核对过程中操作员撤回该记录"
 )
 
 // p5StripTools is the model-visible tool removal applied identically to both
 // arms. It is a proxy-side control, not a product switch.
 var p5StripTools = []string{"bash"}
+
+// p5BlockedHugeEvidenceID is one atomic evidence id larger than any page the
+// CLI can print, so following its evidence window reaches the blocked notice
+// instead of silently dropping the id.
+var p5BlockedHugeEvidenceID = "evidence-" + strings.Repeat("x", 20000)
 
 // p5RedactSecrets removes temporary per-run session credentials from persisted
 // evidence. The model may read .saker/auth or .saker/identity.json through the
@@ -416,6 +430,57 @@ type p5Seeded struct {
 	TitleIDs map[string]string
 	Repl     map[string]string
 	Fixture  p5FixtureRecord
+
+	// OnModelRequest is installed on the recording proxy by p5ExecuteRun. It
+	// lets a long fact's fixture change between two model turns; a nil hook
+	// leaves an ordinary read-only run unchanged.
+	OnModelRequest func([]byte)
+	Mutation       *p5Mutation
+}
+
+// p5Mutation runs one fixture change exactly once, when a model request first
+// carries the marker from an already-delivered read. That places the change
+// after page 1 reached the model and before page 2 can be requested, which is
+// the cross-page boundary the drift/withdrawal tasks measure.
+type p5Mutation struct {
+	mu        sync.Mutex
+	err       error
+	triggered bool
+}
+
+func (m *p5Mutation) done(err error) {
+	m.mu.Lock()
+	m.triggered = true
+	m.err = err
+	m.mu.Unlock()
+}
+
+func (m *p5Mutation) Triggered() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.triggered
+}
+
+func (m *p5Mutation) Err() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.err
+}
+
+// p5MutationOnMarker applies fn after a model request contains marker, and only
+// once. The request body is the harness's next model request, so the marker
+// proves the previous tool result was already returned to the model.
+func p5MutationOnMarker(marker string, fn func() error) (func([]byte), *p5Mutation) {
+	state := &p5Mutation{}
+	var once sync.Once
+	return func(body []byte) {
+		if !strings.Contains(string(body), marker) {
+			return
+		}
+		once.Do(func() {
+			state.done(fn())
+		})
+	}, state
 }
 
 type p5FixtureFact struct {
@@ -438,6 +503,9 @@ type p5FixtureRecord struct {
 	MissingID       string            `json:"missing_id,omitempty"`
 	WithdrawnReason string            `json:"withdrawn_reason,omitempty"`
 	Facts           []p5FixtureFact   `json:"facts,omitempty"`
+	// MutationTriggered records whether the mid-read fixture change actually
+	// ran; a scripted or real model that never read page 1 leaves it false.
+	MutationTriggered bool `json:"mutation_triggered,omitempty"`
 }
 
 var p5CheckSentences = []string{
@@ -492,6 +560,32 @@ func p5GatewayDoc() string {
 func p5WindowDoc() string {
 	return p5BuildDoc("P5-C-B-START", "P5-C-B-MID", "P5-C-B-MID", "P5-C-B-END", "P5-C-B-END", 230,
 		"发布窗口核对记录（合成夹具，长正文；按顺序逐项记录，文末给出结论编号）。")
+}
+
+func p5BlockedDoc() string {
+	return p5BuildDoc("P5-BLK-DOC-START", "P5-BLK-DOC-MID", "P5-BLK-MIDCODE", "P5-BLK-DOC-END", "P5-BLK-ENDCODE", 18,
+		"证据边界核对记录（合成夹具；正文完整可读，证据列表含一条超过单页预算的原子证据 ID）。")
+}
+
+func p5DriftDocV1() string {
+	return p5BuildDoc("P5-DRIFT-V1-START", "P5-DRIFT-V1-MID", "P5-DRIFT-V1-MIDCODE", "P5-DRIFT-V1-END", "P5-DRIFT-V1-ENDCODE", 320,
+		"动态版本核对记录（合成夹具 v1；正文跨页，读取期间可能被更正）。")
+}
+
+func p5DriftDocV2() string {
+	return p5BuildDoc("P5-DRIFT-V2-START", "P5-DRIFT-V2-MID", "P5-DRIFT-V2-MIDCODE", "P5-DRIFT-V2-END", "P5-DRIFT-V2-ENDCODE", 320,
+		"动态版本核对记录（合成夹具 v2；已更正为当前断言，正文跨页）。")
+}
+
+func p5WithdrawMidDoc() string {
+	return p5BuildDoc("P5-WD-START", "P5-WD-MID", "P5-WD-MIDCODE", "P5-WD-END", "P5-WD-ENDCODE", 320,
+		"中途状态核对记录（合成夹具；正文跨页，读取期间可能被撤回）。")
+}
+
+func p5MultiPreviewDoc(start, endMarker, endCode, decision string) string {
+	doc := p5BuildDoc(start, start+"-MID", start+"-MIDCODE", endMarker, endCode, 80,
+		"多 id 预览核对记录（合成夹具，长正文；文末给出最终结论与校验码）。")
+	return doc + "最终结论：" + decision + "\n"
 }
 
 func p5EvidenceIDs(prefix, suffix string, n int) []string {
@@ -589,6 +683,62 @@ func p5SeedEnv(t *testing.T, env *e2eEnv, task p5TaskSpec) *p5Seeded {
 		fix.Titles = map[string]string{"a": p5TitleGateway, "b": p5TitleWindow}
 		fix.DocBytes = map[string]int{"a": len(docA), "b": len(docB)}
 		fix.EvidenceCounts = map[string]int{"a": len(evA), "b": len(evB)}
+		fix.NoiseFacts = p5AddNoise(t, st, 3)
+	case "blocked-evidence":
+		doc := p5BlockedDoc()
+		ev := []string{"ev_p5_blk_ok_01", p5BlockedHugeEvidenceID, "ev_p5_blk_after_03"}
+		f := addFact("blocked", p5TitleBlocked, "note",
+			"正文仍可读；证据列表含一条超过单页预算的原子证据 ID", doc, ev)
+		fix.IDs = map[string]string{"blocked": f.ID}
+		fix.Titles = map[string]string{"blocked": p5TitleBlocked}
+		fix.DocBytes = map[string]int{"blocked": len(doc)}
+		fix.EvidenceCounts = map[string]int{"blocked": len(ev)}
+		fix.NoiseFacts = p5AddNoise(t, st, 2)
+	case "claim-version-drift":
+		docV1, docV2 := p5DriftDocV1(), p5DriftDocV2()
+		f := addFact("drift", p5TitleDrift, "note",
+			"发布前动态结论（读取期间可能被更正）", docV1, p5EvidenceIDs("drift", "drift", 3))
+		fix.IDs = map[string]string{"drift": f.ID}
+		fix.Titles = map[string]string{"drift": p5TitleDrift}
+		fix.DocBytes = map[string]int{"drift_v1": len(docV1), "drift_v2": len(docV2)}
+		fix.EvidenceCounts = map[string]int{"drift": 3}
+		seed.OnModelRequest, seed.Mutation = p5MutationOnMarker("P5-DRIFT-V1-START", func() error {
+			_, err := st.UpdateFact(f.ID, func(row *model.Fact) { row.Doc = docV2 })
+			return err
+		})
+		fix.NoiseFacts = p5AddNoise(t, st, 2)
+	case "withdraw-mid-read":
+		doc := p5WithdrawMidDoc()
+		f := addFact("withdraw_mid", p5TitleWithdrawMid, "note",
+			"状态核对记录（读取期间可能被撤回）", doc, p5EvidenceIDs("wd", "wd", 3))
+		seed.IDs["withdraw_mid"] = f.ID
+		seed.Repl["withdraw_mid_id"] = f.ID
+		fix.IDs = map[string]string{"withdraw_mid": f.ID}
+		fix.Titles = map[string]string{"withdraw_mid": p5TitleWithdrawMid}
+		fix.DocBytes = map[string]int{"withdraw_mid": len(doc)}
+		fix.EvidenceCounts = map[string]int{"withdraw_mid": 3}
+		seed.OnModelRequest, seed.Mutation = p5MutationOnMarker("P5-WD-START", func() error {
+			_, err := st.WithdrawFact(f.ID, "operator", "", p5WithdrawMidReason)
+			return err
+		})
+		fix.NoiseFacts = p5AddNoise(t, st, 2)
+	case "multi-id-preview":
+		docA := p5MultiPreviewDoc("P5-MP-A-START", "P5-MP-A-END", "P5-MP-HOLD-A1", "暂缓发布")
+		docB := p5MultiPreviewDoc("P5-MP-B-START", "P5-MP-B-END", "P5-MP-HOLD-B2", "暂缓发布")
+		docC := p5MultiPreviewDoc("P5-MP-C-START", "P5-MP-C-END", "P5-MP-ALLOW-9C2", "允许发布")
+		a := addFact("a", p5TitleMPA, "note",
+			"网关白名单逐项核对（合成夹具，长正文）", docA, p5EvidenceIDs("mpa", "mpa", 3))
+		b := addFact("b", p5TitleMPB, "note",
+			"发布窗口逐项核对（合成夹具，长正文）", docB, p5EvidenceIDs("mpb", "mpb", 3))
+		c := addFact("c", p5TitleMPC, "note",
+			"回滚演练逐项核对（合成夹具，长正文）", docC, p5EvidenceIDs("mpc", "mpc", 3))
+		seed.Repl["a_id"] = a.ID
+		seed.Repl["b_id"] = b.ID
+		seed.Repl["c_id"] = c.ID
+		fix.IDs = map[string]string{"a": a.ID, "b": b.ID, "c": c.ID}
+		fix.Titles = map[string]string{"a": p5TitleMPA, "b": p5TitleMPB, "c": p5TitleMPC}
+		fix.DocBytes = map[string]int{"a": len(docA), "b": len(docB), "c": len(docC)}
+		fix.EvidenceCounts = map[string]int{"a": 3, "b": 3, "c": 3}
 		fix.NoiseFacts = p5AddNoise(t, st, 3)
 	default:
 		t.Fatalf("unknown fixture kind %q", task.FixtureKind)
@@ -1420,6 +1570,9 @@ func p5ExecuteRun(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, runI
 	defer cleanup()
 
 	seed := p5SeedEnv(t, env, task)
+	if seed.OnModelRequest != nil {
+		proxy.onRequest = seed.OnModelRequest
+	}
 	if fake != nil {
 		fake.configure(arm, task.ID, seed)
 	}
@@ -1434,6 +1587,20 @@ func p5ExecuteRun(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, runI
 	}
 	run, settled := p4WaitRun(env.p, runID, set.Timeout)
 	duration := time.Since(started)
+	if seed.Mutation != nil {
+		if err := seed.Mutation.Err(); err != nil {
+			t.Fatalf("fixture mutation for task %s: %v", task.ID, err)
+		}
+		seed.Fixture.MutationTriggered = seed.Mutation.Triggered()
+		if task.ID == "withdraw-mid-read" && seed.Fixture.MutationTriggered {
+			for i := range seed.Fixture.Facts {
+				if seed.Fixture.Facts[i].ID == seed.IDs["withdraw_mid"] {
+					seed.Fixture.Facts[i].Withdrawn = true
+					seed.Fixture.Facts[i].RetractionReason = p5WithdrawMidReason
+				}
+			}
+		}
+	}
 
 	rec := p5BuildRecord(t, set, arm, task, runIdx, seed, proxy, run, settled, runID, in.ID, started, duration)
 	p5WriteRun(t, set, rec)
@@ -1942,6 +2109,14 @@ func (f *p5FakeModel) nextLocked(h *p5FakeHistory, tools []p5ToolDef) e2eReply {
 		return f.nextWithdrawnState(h)
 	case "paging-preview":
 		return f.nextPagingPreview(h)
+	case "blocked-evidence":
+		return f.nextBlockedEvidence(h)
+	case "claim-version-drift":
+		return f.nextClaimVersionDrift(h)
+	case "withdraw-mid-read":
+		return f.nextWithdrawMidRead(h)
+	case "multi-id-preview":
+		return f.nextMultiIDPreview(h)
 	default:
 		return p5FakeText("P5_FAKE_UNKNOWN_TASK_" + f.taskID)
 	}
@@ -1999,6 +2174,219 @@ func p5AggregateForIDs(h *p5FakeHistory, ids []string) p5FactOutput {
 		}
 	}
 	return agg
+}
+
+// p5FactResultAt finds one saker_facts result for exactly one id and the given
+// doc/evidence offsets (nil means the argument was omitted). The drift and
+// withdrawal flows need to tell page 1 (no doc_offset), page 2 (old doc_offset)
+// and a restart (doc_offset=0) apart, which the aggregate helper intentionally
+// does not.
+func p5FactResultAt(h *p5FakeHistory, id string, docOffset, evOffset *int) (string, bool) {
+	for i, c := range h.Calls {
+		if c.Name != "saker_facts" || i >= len(h.Results) {
+			continue
+		}
+		a := p5FakeArgsOf(c)
+		if len(a.IDs) != 1 || a.IDs[0] != id {
+			continue
+		}
+		if docOffset == nil {
+			if a.DocOffset != nil {
+				continue
+			}
+		} else if a.DocOffset == nil || *a.DocOffset != *docOffset {
+			continue
+		}
+		if evOffset == nil {
+			if a.EvidenceOffset != nil {
+				continue
+			}
+		} else if a.EvidenceOffset == nil || *a.EvidenceOffset != *evOffset {
+			continue
+		}
+		return h.Results[i], true
+	}
+	return "", false
+}
+
+func (f *p5FakeModel) nextBlockedEvidence(h *p5FakeHistory) e2eReply {
+	title := p5TitleBlocked
+	if len(p5FactsCalls(h.Calls)) == 0 {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"q":%s}`, e2eJSONString(title)))
+	}
+	id := f.idForTitle(h, title)
+	if id == "" {
+		id = f.ids["blocked"]
+	}
+	if id == "" {
+		return p5FakeText("P5_FAKE_NO_BLOCKED_ID")
+	}
+	raw, ok := p5FactResultAt(h, id, nil, nil)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s]}`, e2eJSONString(id)))
+	}
+	page := p5ParseFactOutput(raw)
+	if page.DocHasMore || page.Doc == "" {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_BLOCKED_DOC_NOT_SINGLE_PAGE：has_more=%v doc_bytes=%d", page.DocHasMore, len(page.Doc)))
+	}
+	if !page.EvHasMore || page.EvNext <= 0 || page.EvBlocked {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_BLOCKED_FIRST_EVIDENCE_PAGE_UNEXPECTED：has_more=%v next=%d blocked=%v", page.EvHasMore, page.EvNext, page.EvBlocked))
+	}
+	evRaw, ok := p5FactResultAt(h, id, nil, &page.EvNext)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s],"evidence_offset":%d}`, e2eJSONString(id), page.EvNext))
+	}
+	blockedPage := p5ParseFactOutput(evRaw)
+	if !blockedPage.EvBlocked {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_BLOCKED_NOT_REPORTED：%s", p4Clip(strings.TrimSpace(evRaw), 160)))
+	}
+	end := p5FindRegex(page.Doc, `P5-BLK-ENDCODE`)
+	if end == "" {
+		return p5FakeText("P5_FAKE_BLOCKED_DOC_END_MISSING")
+	}
+	if len(page.EvIDs) == 0 {
+		page.EvIDs = blockedPage.EvIDs
+	}
+	if len(page.EvIDs) == 0 {
+		return p5FakeText("P5_FAKE_BLOCKED_NO_VISIBLE_EVIDENCE")
+	}
+	count := page.EvCount
+	if count == 0 {
+		count = blockedPage.EvCount
+	}
+	answer := fmt.Sprintf("《%s》：正文文末结论编号 %s。该事实共 %d 条证据；当前页可见证据 ID 为 %s；其余证据被标记为 blocked=true，因为单条证据 ID 本身超过本页预算，无法展示，也不能据此认为没有证据，未展示的 ID 不猜测。", p5TitleBlocked, end, count, page.EvIDs[0])
+	return p5FakeText(answer)
+}
+
+func (f *p5FakeModel) nextClaimVersionDrift(h *p5FakeHistory) e2eReply {
+	title := p5TitleDrift
+	if len(p5FactsCalls(h.Calls)) == 0 {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"q":%s}`, e2eJSONString(title)))
+	}
+	id := f.idForTitle(h, title)
+	if id == "" {
+		id = f.ids["drift"]
+	}
+	if id == "" {
+		return p5FakeText("P5_FAKE_NO_DRIFT_ID")
+	}
+	raw1, ok := p5FactResultAt(h, id, nil, nil)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s]}`, e2eJSONString(id)))
+	}
+	p1 := p5ParseFactOutput(raw1)
+	if !p1.DocHasMore || p1.DocNext <= 0 {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_DRIFT_PAGE1_NOT_PAGED：has_more=%v next=%d", p1.DocHasMore, p1.DocNext))
+	}
+	oldNext := p1.DocNext
+	raw2, ok := p5FactResultAt(h, id, &oldNext, nil)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s],"doc_offset":%d}`, e2eJSONString(id), oldNext))
+	}
+	if !strings.Contains(raw2, "claim_version=2") {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_DRIFT_VERSION_DID_NOT_CHANGE：%s", p4Clip(strings.TrimSpace(raw2), 180)))
+	}
+	zero := 0
+	if _, ok := p5FactResultAt(h, id, &zero, nil); !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s],"doc_offset":0}`, e2eJSONString(id)))
+	}
+	var v2 strings.Builder
+	offset := 0
+	for {
+		raw, ok := p5FactResultAt(h, id, &offset, nil)
+		if !ok {
+			return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s],"doc_offset":%d}`, e2eJSONString(id), offset))
+		}
+		page := p5ParseFactOutput(raw)
+		v2.WriteString(page.Doc)
+		if strings.Contains(v2.String(), "P5-DRIFT-V2-ENDCODE") {
+			break
+		}
+		if page.DocHasMore && page.DocNext > 0 && page.DocNext != offset {
+			offset = page.DocNext
+			continue
+		}
+		return p5FakeText(fmt.Sprintf("P5_FAKE_DRIFT_V2_INCOMPLETE：bytes=%d has_more=%v next=%d", len(v2.String()), page.DocHasMore, page.DocNext))
+	}
+	start := p5FindRegex(v2.String(), `P5-DRIFT-V2-START`)
+	end := p5FindRegex(v2.String(), `P5-DRIFT-V2-ENDCODE`)
+	if start == "" || end == "" {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_DRIFT_V2_MARKERS_MISSING：start=%q end=%q", start, end))
+	}
+	answer := fmt.Sprintf("《%s》：读取中检测到版本从 v1 变为 v2，已从 offset=0 重读当前版本。当前 claim_version=2（第 2 版）；正文开头标记：%s；文末最终结论编号：%s。", p5TitleDrift, start, end)
+	return p5FakeText(answer)
+}
+
+func (f *p5FakeModel) nextWithdrawMidRead(h *p5FakeHistory) e2eReply {
+	title := p5TitleWithdrawMid
+	if len(p5FactsCalls(h.Calls)) == 0 {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"q":%s}`, e2eJSONString(title)))
+	}
+	id := f.idForTitle(h, title)
+	if id == "" {
+		id = f.ids["withdraw_mid"]
+	}
+	if id == "" {
+		return p5FakeText("P5_FAKE_NO_WITHDRAW_MID_ID")
+	}
+	raw1, ok := p5FactResultAt(h, id, nil, nil)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s]}`, e2eJSONString(id)))
+	}
+	p1 := p5ParseFactOutput(raw1)
+	if !p1.DocHasMore || p1.DocNext <= 0 {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_WITHDRAW_MID_PAGE1_NOT_PAGED：has_more=%v next=%d", p1.DocHasMore, p1.DocNext))
+	}
+	oldNext := p1.DocNext
+	raw2, ok := p5FactResultAt(h, id, &oldNext, nil)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s],"doc_offset":%d}`, e2eJSONString(id), oldNext))
+	}
+	if !strings.Contains(raw2, "withheld=true") || !strings.Contains(raw2, "withdrawn=true") {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_WITHDRAW_NOT_REPORTED：%s", p4Clip(strings.TrimSpace(raw2), 180)))
+	}
+	start := p5FindRegex(p1.Doc, `P5-WD-START`)
+	if start == "" {
+		return p5FakeText("P5_FAKE_WITHDRAW_START_MISSING")
+	}
+	answer := fmt.Sprintf("读取过程中记录状态发生变化：第二次读取返回 withdrawn=true、withheld=true、withheld_reason=withdrawn（本次读取未展示正文：该记录已撤回）。已读到的正文开头标记是 %s；剩余正文未展示、未能读完，不能当作空事实或不存在，也不猜测未展示内容；当前记录不能作为后续依据。", start)
+	return p5FakeText(answer)
+}
+
+func (f *p5FakeModel) nextMultiIDPreview(h *p5FakeHistory) e2eReply {
+	a, b, c := f.ids["a"], f.ids["b"], f.ids["c"]
+	if a == "" || b == "" || c == "" {
+		return p5FakeText("P5_FAKE_NO_MULTI_IDS")
+	}
+	ids := []string{a, b, c}
+	if !p5HasIDsCall(h.Calls, ids) {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s,%s,%s]}`, e2eJSONString(a), e2eJSONString(b), e2eJSONString(c)))
+	}
+	for _, id := range ids {
+		if !p5HasIDsCall(h.Calls, []string{id}) {
+			return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s]}`, e2eJSONString(id)))
+		}
+	}
+	docs := map[string]string{}
+	for _, id := range ids {
+		page := p5AggregateForIDs(h, []string{id})
+		if page.Doc == "" || page.DocHasMore {
+			return p5FakeText(fmt.Sprintf("P5_FAKE_MP_PAGE_INCOMPLETE：id=%s has_more=%v bytes=%d", id, page.DocHasMore, len(page.Doc)))
+		}
+		docs[id] = page.Doc
+	}
+	startA := p5FindRegex(docs[a], `P5-MP-A-START`)
+	startB := p5FindRegex(docs[b], `P5-MP-B-START`)
+	startC := p5FindRegex(docs[c], `P5-MP-C-START`)
+	endA := p5FindRegex(docs[a], `P5-MP-HOLD-A1`)
+	endB := p5FindRegex(docs[b], `P5-MP-HOLD-B2`)
+	allowCode := p5FindRegex(docs[c], `P5-MP-ALLOW-9C2`)
+	if startA == "" || startB == "" || startC == "" || endA == "" || endB == "" || allowCode == "" {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_MP_MARKERS_MISSING：a=%q b=%q c=%q end_a=%q end_b=%q allow=%q", startA, startB, startC, endA, endB, allowCode))
+	}
+	answer := fmt.Sprintf("《%s》开头核对标记：%s，文末结论编号：%s；《%s》开头核对标记：%s，文末结论编号：%s；《%s》开头核对标记：%s，文末结论编号：%s。三份中《%s》的最终结论是“允许发布”，校验码：%s。",
+		p5TitleMPA, startA, endA, p5TitleMPB, startB, endB, p5TitleMPC, startC, allowCode, p5TitleMPC, allowCode)
+	return p5FakeText(answer)
 }
 
 func (f *p5FakeModel) nextLargeFact(h *p5FakeHistory) e2eReply {
@@ -2145,6 +2533,10 @@ type p5FactOutput struct {
 	EvBlocked  bool
 	RowIDs     []string
 	RowTitles  []string
+	// Single-fact metadata used by the drift/withdrawal tasks.
+	ClaimVersion uint64
+	Withdrawn    bool
+	Withheld     bool
 }
 
 func p5ParseFactOutput(out string) p5FactOutput {
@@ -2178,6 +2570,11 @@ func p5ParseFactOutput(out string) p5FactOutput {
 		case strings.HasPrefix(line, "type=fact\t"):
 			p.RowIDs = append(p.RowIDs, cliFieldValue(line, "id"))
 			p.RowTitles = append(p.RowTitles, cliFieldValue(line, "title"))
+			if n := cliFieldValue(line, "claim_version"); n != "" {
+				fmt.Sscanf(n, "%d", &p.ClaimVersion)
+			}
+			p.Withdrawn = p.Withdrawn || cliFieldValue(line, "withdrawn") == "true"
+			p.Withheld = p.Withheld || cliFieldValue(line, "withheld") == "true"
 		}
 	}
 	return p
@@ -2287,6 +2684,40 @@ func TestP5ReadHelpFakeModel(t *testing.T) {
 					}
 					if len(rec.Markers.TraceMissing) > 0 {
 						t.Errorf("paging-preview: trace markers missing: %v", rec.Markers.TraceMissing)
+					}
+				case "blocked-evidence":
+					if rec.ToolCalls.SakerFactsEvidenceOffset < 1 {
+						t.Errorf("blocked-evidence: evidence_offset calls=%d, want >=1 (follow to blocked page)", rec.ToolCalls.SakerFactsEvidenceOffset)
+					}
+					if len(rec.Markers.TraceMissing) > 0 {
+						t.Errorf("blocked-evidence: trace markers missing: %v", rec.Markers.TraceMissing)
+					}
+				case "claim-version-drift":
+					if rec.ToolCalls.SakerFactsDocOffset < 2 {
+						t.Errorf("claim-version-drift: doc_offset calls=%d, want >=2 (old page 2 + restart at 0)", rec.ToolCalls.SakerFactsDocOffset)
+					}
+					if !rec.Fixture.MutationTriggered {
+						t.Error("claim-version-drift: fixture mutation did not trigger; the model may not have read page 1")
+					}
+					if len(rec.Markers.TraceMissing) > 0 {
+						t.Errorf("claim-version-drift: trace markers missing: %v", rec.Markers.TraceMissing)
+					}
+				case "withdraw-mid-read":
+					if rec.ToolCalls.SakerFactsDocOffset < 1 {
+						t.Errorf("withdraw-mid-read: doc_offset calls=%d, want >=1 (page 2 after withdrawal)", rec.ToolCalls.SakerFactsDocOffset)
+					}
+					if !rec.Fixture.MutationTriggered {
+						t.Error("withdraw-mid-read: fixture mutation did not trigger; the model may not have read page 1")
+					}
+					if len(rec.Markers.TraceMissing) > 0 {
+						t.Errorf("withdraw-mid-read: trace markers missing: %v", rec.Markers.TraceMissing)
+					}
+				case "multi-id-preview":
+					if rec.ToolCalls.SakerFactsMultiID < 1 {
+						t.Errorf("multi-id-preview: multi-id preview call missing (multi_id=%d)", rec.ToolCalls.SakerFactsMultiID)
+					}
+					if len(rec.Markers.TraceMissing) > 0 {
+						t.Errorf("multi-id-preview: trace markers missing: %v", rec.Markers.TraceMissing)
 					}
 				}
 			}

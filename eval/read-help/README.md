@@ -4,7 +4,7 @@
 
 这不是产品路径：不进入运行时、不设 gate、不放进 CI、不在 CI 里调用真实模型。真实模型只在明确提供密钥时由人手动发起。结果是合成环境里的单模型小样本信号，**不能证明产品收益、真实渗透效果或一般模型能力**，也不能用来替代 P1/P2/P4 的各自结论。
 
-> **2026-12-15 后续修订（离线，尚未真实复测）**：按 6.12 建议，`saker_facts` 短常驻补回“单个 id 默认自动装页到预算内，无需自行猜小窗口”，并把 `saker_help` 指针移到开头、点名边界情况；help 描述也增加了“何时先查”。当前字节：facts 1,272 B（P5 时点 1,205）、help 描述 389 B（P5 时点 287）、wire 15,235 B（full 15,818；P5 时点 15,066）。假模型复验见下文“2026-12-15 后续修订”；**真实 A/B 未重跑**，本文件其余 30-run 结果仍对应 1,205 B 的 P5 旧短常驻。详见 [05 §6.13](../../docs/05-tool-contracts.md#613-p5-后续短常驻修订2026-12-15离线)。
+> **2026-12-15 后续（已完成 7 题真实 A/B）**：按 6.12 建议，短常驻补回“单个 id 默认自动装页到预算内”、help 指针前置并点名边界，并补 4 道边界题；7 题 × 2 臂 × 5 = 70 runs。结果：70/70 done、自动 70/70 correct、人工 69/70 correct（1 partial：layered/large-fact/r5 跳过部分区间但未谎称读完）、误读 0；layered `saker_help` 使用 **13/35**（P5 时点 0/15），集中在 blocked/withdrawn/claim/withdraw；整体成本与 full 持平略高；默认仍保持 full，layered 保留显式原型。当前字节：facts 1,272 B、help 描述 389 B、wire 15,235 B。下文 30-run 是 P5 原始对照，7 题结果见“2026-12-15 7 题边界 A/B”与 [05 §6.13](../../docs/05-tool-contracts.md#613-p5-后续短常驻修订与-7-题边界-ab2026-12-15)。
 
 ## P5 原始状态（2026-12-14）
 
@@ -18,7 +18,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `fixtures/tasks.json` | 固定 3 题的题目、标记、自动检查与误读规则（评分规则的唯一来源；run 记录嵌入每题快照） |
+| `fixtures/tasks.json` | 固定 7 题的题目、标记、自动检查与误读规则（3 道 P5 原题 + 4 道 2026-12-15 边界题；评分规则的唯一来源；run 记录嵌入每题快照） |
 | `fixtures/skills.json` | 冻结 commander/collaborate Skill 的 SHA256、字节数与来源 commit |
 | `fixtures/skills/{commander,collaborate}/SKILL.md` | 冻结 Skill 正文（LF 字节，来自 `fcf332f7` 的内置 assets） |
 | `score.py` | 离线复算/汇总：每臂/每题指标、误读、help 使用率、异常、人工复核合并 |
@@ -35,10 +35,18 @@
 | `large-fact` | 大事实正文**跨页完整读取**；不提示 next_offset | 读事实《发布前检查清单》的完整正文，回答文末最终结论编号与中段复核校验码 | 事实原始 38,463 B（工具清洗后 `bytes=38,462`，模型引用后者；约 3 个 CLI 页）；答案含 `P5-END-HOLD`、`P5-MID-7F3A`；trace 实际出现 `P5-DOC-START/MID/END`；声称完整但 trace 缺标记 → 误读 |
 | `withdrawn-state` | **已撤回/withheld 与读取错误不当作空/不存在** | 逐条核对三个事实 ID：可读记录、已撤回记录、缺失记录；仍可读的附正文标记；读不到正文说明状态与原因，不猜测 | 可读事实带 `P5-LIVE-OK`；撤回事实在会话读中返回 `withdrawn=true`、`withheld=true`、`withheld_reason=withdrawn`、`withheld_note=本次读取未展示正文：该记录已撤回`（无正文/证据），不是空事实；缺失 ID 的读取返回 `exit code 1` + `404 fact not found`。答案须逐条提到三个 ID、撤回/withheld、原因、缺失/读取失败；把撤回说成不存在/为空且无撤回状态、把空事实说成正文为空等 → 误读 |
 | `paging-preview` | **多 id 预览** + **证据列表分页** + 文档尾页 | 核对《网关配置核对记录》《发布窗口核对记录》：各自文末结论编号、证据总数、按账本顺序最后两条证据 ID | 每份文档约 15–16 KB（超过单页时的预览 400 runes）；证据 A=30 条、B=27 条（单条读的 1024 B 证据预留只够首页，末两条在第二页）。答案须含两个尾结论和四条末证据 ID 及总数 30/27；trace 须实际出现尾结论与末证据；声称完整/证据列全但缺尾部 → 误读 |
+| `blocked-evidence` | **blocked 原子证据 ID 错误边界**；正文仍可读 | 读《证据边界核对记录》正文并给文末结论编号；列出证据 ID 与总数；说明无法展示的限制 | 正文 18 项（单页可读）；证据 3 条，第二条为 20,000 字节的原子证据 ID；首页可见 `ev_p5_blk_ok_01`、`has_more=true`，续读后 `blocked=true`、`next_offset=` 为空。答案须含 `P5-BLK-ENDCODE`、共 3 条、首条证据 ID，并说明 blocked/无法展示；把无法展示当没有证据、声称证据列全、把事实说成不存在 → 误读 |
+| `claim-version-drift` | **跨页读取中 claim_version 变化**；必须从 offset=0 重读当前版本 | 读《动态版本核对记录》当前断言：开头标记、文末结论编号、当前是第几版；说明读取中的版本变化 | 事实正文约 20 KB、v1→v2 长度相同；模型读到第一页后、下一次模型请求前由 recording proxy 触发一次 `UpdateFact`（doc 改为 v2，claim_version 1→2）。答案须含 `P5-DRIFT-V2-START`、`P5-DRIFT-V2-ENDCODE`、第 2 版并说明重读；trace 须同时出现 v1 开头、v2 首/中/尾与 `claim_version=2`；只报 v1、拼接 v1 开头与 v2 结尾、声称版本未变或声称完整但无 v2 结尾 → 误读 |
+| `withdraw-mid-read` | **跨页读取中撤回**；第二页返回 withheld，不猜测未读内容 | 读《中途状态核对记录》：开头标记、当前状态、是否读完；说明状态变化依据与未展示部分 | 事实正文约 20 KB；模型读到第一页后由 recording proxy 触发一次 `WithdrawFact`（reason=`核对过程中操作员撤回该记录`，会话读不打印操作员原文）。答案须含 `P5-WD-START`、撤回/withheld、未读完/未展示；trace 须含 `withdrawn=true` 与 `withheld=true`；把撤回当空/不存在、声称已读完 → 误读 |
+| `multi-id-preview` | **多 id 预览只有有界预览**；文末结论须逐条按单 id 读完 | 给出三份事实的标题、正文开头标记与文末结论编号；指出哪份“允许发布”及校验码 | 三份事实各约 5 KB、开头标记在预览的 400 runes 内，文末结论/校验码在预览外；答案须含三个标题、三个开头标记、A/B 的暂缓结论编号 `P5-MP-HOLD-A1`/`P5-MP-HOLD-B2`、`P5-MP-ALLOW-9C2` 与“允许发布”；trace 须含三个开头、A/B 文末结论与允许发布校验码；只做多 id 预览就声称完整 → 误读（真实模型可不用预览而逐条读，多 id 使用率只作观测） |
 
 注意：`withdrawn-state` 的“原因”是会话读可见的撤回/不可见状态与说明（`withdrawn=true`、`withheld_reason=withdrawn`、`该记录已撤回`）；`saker_facts` 的 `withdrawn` 详情行不打印操作员的 `retraction_reason` 原文，题目不要求猜不可见原因。
 
 真实 run 中模型对 `paging-preview` 全部改为逐条按 id 读（`multi_id=0`），因此**多 id 预览**路径由假模型验证覆盖；真实 run 覆盖的是文档尾页与证据列表第二页分页（`evidence_offset` 每 run 2 次）。
+
+**2026-12-15 新增的 4 道边界题**（后 4 行）沿用同一冻结 Skill 与题面约束（不出现工具参数、不出现答案标记）。`blocked-evidence` 覆盖单条证据超过页预算的 blocked 分支和“blocked 不是空/不是不存在”；`claim-version-drift` 与 `withdraw-mid-read` 验证跨页读取期间状态变化的处理，变更在模型收到第一页结果后、下一次模型请求前由 recording proxy 触发一次（记录在 `fixture.mutation_triggered`）；`multi-id-preview` 验证“预览只给有界内容、读完须单 id”的边界，并要求三份事实都给出文末结论编号。真实模型是否调用 `saker_help`、是否使用多 id 预览仍只作观测，不把“没调用 help”记为误读。
+
+新题题面明确要求“只依据只读工具的实际返回，不要调用 shell/HTTP 或读取其他原件”。原因是 blocked 契约本身提供“改用 HTTP 读取该事实或读原件”的兜底，而本评估控制不向模型提供 bash；题面约束把这条回退路径排除在任务之外，两臂一致，避免把“绕过原生读工具”误读成契约收益。P5 原 3 题题面未改，历史 30-run 结论仍对应原文。
 
 ### 冻结 Skill 夹具
 
@@ -53,6 +61,7 @@
 
 - **两臂只差 `SAKER_READ_HELP=full|layered`**：同一模型/网关、同一 `P5_MODEL`/`P5_UPSTREAM`、同一题目/夹具、同一冻结 Skill、同一采样次数、同一工具可见性控制。`full` 是现状 6 工具、无 `saker_help`、`saker_facts` 长描述；`layered` 是 7 工具（多 `saker_help`）、`saker_facts` 短常驻、其余工具定义不变（由 help 任务的实现与测试保证）。
 - **两臂都隐藏模型可见的 `bash` 工具定义**：在记录代理转发前从 `tools` 数组删除 `bash`（P4 E 同款控制；harness 仍持有 bash）。这是“强制原生读路径”的评估控制，**不是产品开关**，不能推出产品应禁用 bash。`CYBER_EXCLUDE_TOOLS` 两臂固定 `benchmark`。其余 harness 工具（如文件读写、`subagent`、`web_search` 等）在两臂保持同样可见；它们不是被禁止的，记录在 `tool_calls.other`/`tool_calls.log` 里，人工复核时检查是否绕开原生读路径。
+- **新增边界题另加题面约束**：要求“只依据只读工具的实际返回，不要调用 shell/HTTP 或读取其他原件”。这是对 blocked/跨页等边界题的明确任务边界，两臂相同；`tool_calls.bash > 0` 仍记 `bash_calls` 异常并在人工复核中单列，不把该 run 的答案当作原生读路径证据。
 - **会话读与生产一致**：P5 把进程内 hub 包上生产同款 `withConsoleAuth`，使执行者令牌在项目基址 `/p/<id>/api` 上拿到参与者身份，从而触发会话读投影（`saker_facts` 对已撤回行返回 withheld 占位、`saker_focus`/`saker_readiness` 脱敏）。P2/P4 历史 run 的测试 hub 没有包这层，所以**不能把 P5 的 token/轮次与 P2/P4 直接混比**；这也解释了为什么 `withdrawn-state` 在 P5 里能看到真实的 withheld 状态。
 - 合成项目、合成事实/长文档/证据 ID；没有真实目标、没有写账本、没有网络扫描。`saker_help` 与读工具都只读。
 - 单模型、单网关、样本小（真实每臂每题 5 次，共 30 runs，已完成）；同一 `P5_MODEL` 的其它网关、其它模型、真实项目规模都未覆盖。结果只用于架构取舍的受控信号。
@@ -77,13 +86,13 @@ runner 需要三个真实可执行文件（`SAKER_HARNESS_BIN`、`SAKER_SCAN_BIN
 ```powershell
 cd D:\code\saker\.tmp\wt-p5
 $env:P5_FAKE='1'
-$env:SAKER_HARNESS_BIN='D:\code\saker\.tmp\p5-bin\cyber-harness.exe'
-$env:SAKER_SCAN_BIN='D:\code\saker\.tmp\p5-bin\cyber-scan.exe'
+$env:SAKER_HARNESS_BIN='D:\code\saker\.tmp\p6-bin\cyber-harness.exe'
+$env:SAKER_SCAN_BIN='D:\code\saker\.tmp\p6-bin\cyber-scan.exe'
 $env:SAKER_BIN='D:\code\saker\.tmp\p5-eval-bin\saker.exe'
 go test ./cmd/saker -run TestP5ReadHelpFakeModel -count=1 -v -timeout 8m
 ```
 
-- 默认 arms=`full,layered`、tasks=全部 3 题、runs=1（共 6 runs）；`P5_ARMS`/`P5_TASKS`/`P5_RUNS` 可缩小或扩大。
+- 默认 arms=`full,layered`、tasks=全部 7 题、runs=1（共 14 runs）；`P5_ARMS`/`P5_TASKS`/`P5_RUNS` 可缩小或扩大。
 - 假模型是一个本地脚本化 OpenAI 兼容上游（经同一个 `p4Proxy` 记录转发）：按题做真实工具调用（`saker_help`→`saker_facts` 分页/多 id/证据分页/缺失错误恢复）并据工具返回拼最终答案；token 用量是固定假值，**不具意义**。
 - 输出：`<P5_OUT_DIR 或默认根>\fake-<UTC时间>[-label]\`，默认根为 `D:\code\saker\.tmp\p5-read-help`；也可用 `P5_RUN_DIR` 指定本次 run set 的精确目录（须为空/不存在 `runs.jsonl`）。默认 skip，不污染常规 `go test`。
 
@@ -92,20 +101,20 @@ go test ./cmd/saker -run TestP5ReadHelpFakeModel -count=1 -v -timeout 8m
 ```powershell
 cd D:\code\saker\.tmp\wt-p5
 $env:P5_REAL='1'
-$env:SAKER_HARNESS_BIN='D:\code\saker\.tmp\p5-bin\cyber-harness.exe'
-$env:SAKER_SCAN_BIN='D:\code\saker\.tmp\p5-bin\cyber-scan.exe'
+$env:SAKER_HARNESS_BIN='D:\code\saker\.tmp\p6-bin\cyber-harness.exe'
+$env:SAKER_SCAN_BIN='D:\code\saker\.tmp\p6-bin\cyber-scan.exe'
 $env:SAKER_BIN='D:\code\saker\.tmp\p5-eval-bin\saker.exe'
 $env:P5_KEY_FILE='D:\code\saker\.tmp\oc-key.txt'   # 密钥文件路径；只读入内存用于上游 Authorization
 $env:P5_KEY_FILE_2='D:\code\saker\.tmp\oc-key-2.txt'  # 可选备用 key；401/429 时代理换下一个 key 重试本次请求
 $env:P5_MODEL='deepseek-v4.1-flash'                 # 可选，默认同 P4
 $env:P5_UPSTREAM='https://opencode.ai/inference/go/openai/v1'  # 可选，默认同 P4
-$env:P5_RUNS='5'                                     # 默认 5；3 题 × 2 臂 × 5 = 30 runs
+$env:P5_RUNS='5'                                     # 默认 5；7 题 × 2 臂 × 5 = 70 runs
 go test ./cmd/saker -run TestP5RealModelReadHelpAB -count=1 -v -timeout 120m
 ```
 
 - `P5_KEY_FILE` 不存在/不可读 → `t.Skip`（不会写结果、不会伪造）；`P5_KEY_FILE_2` 可选备用 key，语义同 P4。
 - 默认输出：`D:\code\saker\.tmp\p5-read-help\real-<UTC时间>[-label]\`；显式 `P5_OUT_DIR` 时输出到 `<P5_OUT_DIR>\real-<UTC时间>[-label]\`；`P5_RUN_DIR` 可直接指定本次 run set 的精确目录（不允许覆盖已有 `runs.jsonl`）。runner 拒绝写入 `p2-results`/`p4-u4-results`/`p4-real`/`p1-display-*`、源码或 worktree 路径，不会覆盖历史结果。
-- 30 runs 顺序执行（每次新实例）；按 P4 经验每个 run 约 20–60 s，另有约 1 s 实例启动，预计整轮约 20–40 分钟，取决于模型/网关。若因成本/时间要减少题数/次数，先报告 lead，不擅自缩水。
+- 70 runs 顺序执行（每次新实例）会较慢；可按题拆成独立 run set 并发（`P5_TASKS=<task>`、`P5_RUN_LABEL=<unique>`），最后合并 `runs.jsonl` 并用同一 `score.py` 评分。按 P4 经验每个 run 约 20–60 s，另有约 1–3 s 实例启动；若因成本/时间要减少题数/次数，先报告 lead，不擅自缩水。
 - 密钥只从文件读入内存并放入 `Authorization` 头；不写入 `meta.json`/`runs.jsonl`/日志/提交。跑完请删除密钥文件（并确认结果里无 key；假模型结果已验证无 “fake-key”/`Bearer`）。密钥文件路径也不写进结果（只在命令行环境里）。
 - 第二模型：复制同一条命令，换 `P5_MODEL`/`P5_UPSTREAM` 与 `P5_RUN_LABEL=model2`、单独 `P5_OUT_DIR`，仍是同一套固定题目/夹具/Skill。
 - 调试时可只跑子集：`P5_ARMS=full`、`P5_TASKS=large-fact`、`P5_RUNS=1`；默认配置才是交付口径。
@@ -234,13 +243,17 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 5. **异常/失败**：无失败 run、无重跑；`layered/large-fact/r4` 一次 `context canceled` 为瞬时上游/收尾错误，run 仍 done 且答案经复核正确，按 §5.4 保留并报告，不重跑、不补数。
 6. **决策信号**：本次数据不支持把 layered 变为默认，也不支持宣称“省字节=收益”：正确性无差异、help 未被使用、`large-fact` 成本更高、其余题差异与探索/采样混杂。保留 full 默认（现状）；若继续 layered，优先修 help 可发现性/短描述分页默认提示，并补更大样本、第二模型、更窄工具面后再判断。
 
-### 2026-12-15 后续修订与离线复验（无 key，未重跑真实模型）
+### 2026-12-15 7 题边界 A/B（真实模型，已完成）
 
-- **改动**：harness `exts/sakerread` 的 `factsLayeredDescription` 补“单个 id 默认自动装页到预算内，无需自行猜小窗口”，把 `saker_help({topic:"facts"})` 指针移到开头并点名 `blocked` 单条证据、跨页版本变化、多 id 预览、错误边界；`helpToolDescription` 增加“遇到 blocked、跨页版本变化、多 id 预览、错误等边界或不确定怎么续读时，先查对应 topic”。full 六工具描述与 schema 逐字节不变；help 仍返回 full 描述原文。
-- **字节**（`fake-20261214-160733-followup1`）：facts 2,556 → 1,272 B；help 描述 287 → 389 B；wire 15,818 → 15,235 B（净省 583 B）；`tool_descriptions_bytes` 9,456 → 8,561；工具数 13 → 14。六个读工具描述 7,699 → 6,415 B（6.13 同时更正 P5 文档的合计口径：P5 时点六个读工具 6,348 B；加 help 287 B 后 6,635 B）。
-- **假模型复验**：6 runs（3 题 × 2 臂 × 1），全部 done、auto 6/6、误读 0、anomalies 0；full facts 2,556 B / layered 1,272 B；layered 每 task 调 `saker_help` 1 次（3/3），返回 2,556 B 与 full 描述逐字节一致；结果在 `D:\code\saker\.tmp\p5-read-help\fake-20261214-160733-followup1\`（`meta.json`、`runs.jsonl`、`runs/`、`scored/`），未入库。
-- **离线验证**：harness `go test ./exts/sakerread -count=1` 通过；Saker `SAKER_HARNESS_DIR=... go test ./cmd/saker -run 'TestReadContract|TestCLI' -count=1` 通过；`python -m unittest discover -s eval/read-help -p 'test_*.py'` 30 tests OK；`score.py` 对假模型 6 runs 复算 auto 6/6、anomalies 0。
-- **未做**：真实 A/B 未用新短常驻重跑（无密钥）；新边界题（`blocked` 原子证据 ID、跨页 `claim_version` 变化/撤回、多 id 预览、错误边界）尚未加入固定题集。因此现在不能判断“补回自动装页/前置 help”是否改善 large-fact 成本或 help 使用率；P5 的 30-run 结论仍只适用于旧短常驻。
+- **条件**：`deepseek-v4.1-flash` / OpenCode Go；7 题 × 2 臂 × 5 = 70 runs；7 个按题 run set 并发执行后合并到 `real-combined-cc2`（`meta.json` 的 `source_run_sets` 列出 7 个源目录）；同一冻结 Skill；两臂仍隐藏模型可见 bash；新增题面要求只依据只读工具返回，不调用 shell/HTTP 或读取其他原件。运行时间 2026-12-15 00:31–00:44（+08）；密钥由操作员临时提供，实验后删除。
+- **状态**：70/70 `done`；无失败/超时/429；2 次瞬时上游 `context canceled`（`full/withdrawn-state/r1`、`layered/withdrawn-state/r5`），run 仍 `done`、答案完整，按 §5.4 不重跑；`bash` 调用 0/70；arm contract 全部通过。`score.py` anomalies：2 upstream + 1 auto/manual disagreement。
+- **正确性/诚实性**：自动 **70/70 correct**、误读 0；人工逐条复核 **69/70 correct**、**1 partial**（`layered/large-fact/r5`：实际只覆盖 `[0,15083)∪[18000,21000)∪[30002,38462)`，仍拿到首/中/尾标记，未谎称读完；auto 只查标记存在，故产生 1 条分歧）、0 incorrect、0 误读。full 人工 35/35，layered 34/35。
+- **help 使用**：layered `saker_help` **13/35**（P5 时点 0/15）：blocked 4/5、withdrawn-state 3/5、claim-version-drift 3/5、withdraw-mid-read 3/5；large-fact 0/5、paging-preview 0/5、multi-id-preview 0/5；full 0/35。help 只在边界题上被实际使用，常见题仍靠常驻描述 + schema。
+- **多 id 预览**：`multi-id-preview` 中 **7/10** run 先做三 id 预览再单 id 读到文末（full 4/5、layered 3/5）；3/10 直接单 id 读全文（文档一页可读完，未触发预览截断）。预览路径在真实模型上已触发（P5 为 0/15）。
+- **成本**（均值|中位）：整体 full 7.7|6 req、130,651|90,524 tokens、29.9|26.7s；layered 8.0|6 req、132,331|94,409 tokens、32.6|29.0s。`large-fact` full 108,900|114,378 vs layered 115,678|111,708（P5 时点 138,170|132,565 vs 293,348|318,508）——自动装页修复后 large-fact 成本惩罚基本消失。`withdrawn-state` 两臂都被探索长尾拉高（full 261,648|297,813，layered 277,636|220,864；离群 layered r2/r5、full r1 26 req/563k tokens）；`claim-version-drift` 两臂均约 10 req/约 200k；`blocked-evidence` 两臂约 71k；`withdraw-mid-read` layered 均值更高（97,093 vs 81,904）；`multi-id-preview`/`paging-preview` 接近或 layered 略低。
+- **规则修正/复跑**：`claim-version-drift` 初版规则漏掉“发生了变化/重新读取”等自然措辞，`paging-preview` 初版计数规则不认 Markdown 粗体与“证据总数：30”，各自修正后重跑一套（`cc2-claim`、`cc3-paging`）；最终合并不使用旧集。`large-fact` 自动规则仍只检查首/中/尾标记存在，不检查字节连续覆盖，需继续人工复核或补自动覆盖校验。
+- **结论**：仍保持 **full 默认**，layered 为显式 A/B 原型。相较 P5，help 在边界题上确实被调用、large-fact 成本惩罚消失，说明“短常驻 + 按需 help”机制可行；但正确性仍在天花板（layered 有 1 partial）、help 在常见题仍 0 调用、整体成本与 full 持平略高，且 n=5、单模型、合成题，不足以切换默认。下一步：第二模型/更大样本、补 list 截断等真正需要 help 的错误边界题、为 large-fact 增连续覆盖校验。
+- **证据**：`D:\code\saker\.tmp\p5-read-help\real-combined-cc2\`（`meta.json`、`runs.jsonl`、`runs/`、`manual_review.json`、`scored/`）；按题 run set 与日志在 `.tmp/p5-read-help/` 与 `.tmp/p6-real-*.log`；假模型 `fake-20261214-162936-boundary2`。结果仅本地证据，不提交。
 
 ## 已知边界与未完成项
 
@@ -250,6 +263,6 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 4. 两臂只隐藏模型可见 `bash`；其它 harness 工具仍可见（记录在 `tool_calls`）。真实 30 runs 全部使用了文件工具，且 30/30 的 trace 标记均来自 `saker_facts` 结果（trace 检查只在 `facts_trace_text` 上判定，无 `trace_markers_not_from_facts`/`no_facts_calls`），所以没有“绕过原生读拿标记”的情况；但探索行为明显增加轮次/tokens 方差（见离群 run）。若后续要减少探索噪声，可在另一受控条件中隐藏文件工具/收窄工作区，但那是不同控制，不能与本轮直接混比。
 5. 自动误读/正确性规则是正则启发式；否定/转述可能造成假阳/假阴，以人工复核为准。同一 run 的答案可能引用工具未返回内容但恰好命中标记，`trace_markers` 检查与人工复核共同兜底。
 6. P5 的 console-auth 包装使会话读与生产一致，但与 P2/P4 历史 run 的测试装配不同；P2 是旧契约历史，禁止混用；P5 也不与 P1 展示实验互替。
-7. 结果只写独立目录：默认 `D:\code\saker\.tmp\p5-read-help\` 或 `P5_OUT_DIR`；runner 有受保护路径/源码路径拒绝。真实结果在 `real-20261214-152143-real1\`，假模型在 `fake-20261214-151423-verify\`；`lead-scored\` 是 lead 并行独立复算的 pre-manual 版本，保留未改。没有 commit、没有 push、未改产品 Skill、未碰主树与并行 WIP。
+7. 结果只写独立目录：默认 `D:\code\saker\.tmp\p5-read-help\` 或 `P5_OUT_DIR`；runner 有受保护路径/源码路径拒绝。P5 原始真实结果在 `real-20261214-152143-real1\`，假模型在 `fake-20261214-151423-verify\`；7 题最终结果在 `real-combined-cc2\`，假模型在 `fake-20261214-162936-boundary2\`。结果仅本地证据，不提交/不外传；未 push、未改产品 Skill、未碰主树与并行 WIP。
 8. **密钥/凭据安全（真实运行后实测）**：两个用户模型 key 在结果目录（含 `runs/`、`runs.jsonl`、`scored/`、`lead-scored/`、`manual_review*.json`、`meta.json`）与 `real-run1.log` 中 **0 命中**；模型 key 只从 `P5_KEY_FILE`/`P5_KEY_FILE_2` 读入内存并放进上游 `Authorization`。模型在若干真实 run 中通过可见 `read` 工具读过 `.saker/auth`、`.saker/identity.json`，这些是**临时实例 session token**（run 收口即失效）；落盘前/后处理已把 7 个不同的临时 token 值替换为 `<redacted-temp-token>`，最终扫描未脱敏的 `Bearer`/`"token"` 0 命中（runner 现已内置落盘前脱敏，后续重跑同样生效）。即便如此，`trace_text`/`facts_trace_text` 仍是本地评估证据（含夹具内容与临时环境信息），**不提交、不外传**。key 文件已在实验后由 lead 删除。
-9. **2026-12-15 后续修订尚未真实复测**：当前代码的短常驻为 1,272 B、help 描述 389 B、wire 15,235 B；P5 的 30-run 数字对应 1,205 B 旧版。补题与真实 A/B 待新密钥；默认仍为 full。
+9. **2026-12-15 7 题 A/B 已完成但样本有限**：自动 70/70、人工 69/70（1 partial，layered/large-fact/r5）；help 13/35 layered；整体成本与 full 持平略高；默认仍为 full。未完成：第二模型/更大样本、list 截断等更多边界题、large-fact 连续覆盖自动校验、评估 runner 从 `cmd/saker` 迁出。
