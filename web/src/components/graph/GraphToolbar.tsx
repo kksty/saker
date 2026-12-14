@@ -135,7 +135,7 @@ export function GraphViewPanel({
           <span className="saker-nums ml-auto text-[11px] text-ink-3">{viewStats.intents}</span>
         </ToggleGroupItem>
         <ToggleGroupItem value="fact" className="px-1.5"
-          title="事实图：逐个事实，点开看断言、证据与关系。默认折叠 note"
+          title="事实图：逐个事实，点开看断言、证据与关系。引用/固定的 note 保留，其余默认折叠"
         >
           <GitBranch className="h-3.5 w-3.5" /> 事实图
           <span className="saker-nums ml-auto text-[11px] text-ink-3">{viewStats.facts}</span>
@@ -144,7 +144,7 @@ export function GraphViewPanel({
       <p className="px-1.5 pb-1.5 pt-0.5 text-[10.5px] leading-4 text-ink-3">
         {view === 'intent'
           ? `${viewStats.intents} 个意图 / ${viewStats.edges} 条聚合边；${viewStats.findings} 个发现，折叠 ${viewStats.notes} 条 note。点意图节点在右侧看它的事实。`
-          : `逐个事实：${viewStats.nodes} 个节点 / ${viewStats.edges} 条边；note ${viewStats.notes} 条（默认折叠，可在筛选里打开）。`}
+          : `逐个事实：${viewStats.nodes} 个节点 / ${viewStats.edges} 条边；note ${viewStats.notes} 条（引用/固定保留，其余默认折叠，可在筛选里打开）。`}
       </p>
 
       <div className="border-t border-hairline" />
@@ -218,6 +218,7 @@ export function GraphViewPanel({
         variant="ghost"
         className={`w-full justify-start gap-1.5 ${listView ? ON : ''}`}
         aria-pressed={listView}
+        aria-label="列表视图"
         title="列表视图（画布的可访问等价入口；键盘可达，Esc 关闭）"
         onClick={onToggleListView}
       >
@@ -338,7 +339,10 @@ export function GraphToolbar({
             showLabels={showLabels}
             onToggleLabels={onToggleLabels}
             listView={listView}
-            onToggleListView={onToggleListView}
+            // Opening the list covers the map and moves focus into its listbox;
+            // leaving the popover open would keep a focus scope over the list
+            // and swallow the first Escape. Close it like timeline/layout do.
+            onToggleListView={() => { onToggleListView(); setViewOpen(false) }}
             timelineOpen={timelineOpen}
             onToggleTimeline={() => {
               onToggleTimeline()

@@ -577,7 +577,7 @@ export function GraphFilters({
             {view === 'fact' ? (
               <label
                 className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
-                title="折叠参考材料（note）。它们仍可通过意图面板、整库搜索与深链查看；这里只决定画不画"
+                title="折叠未被引用或固定的参考材料（note）。作为前提、引用或固定的 note 会保留；它们仍可通过意图面板、整库搜索与深链查看；这里只决定画不画"
               >
                 <input
                   type="checkbox"
@@ -585,7 +585,7 @@ export function GraphFilters({
                   checked={Boolean(filters.hideNotes)}
                   onChange={(e) => patch({ hideNotes: e.target.checked })}
                 />
-                折叠 note<span className="saker-nums font-mono text-[11px] text-ink-3">（{viewStats.notes} 条）</span>
+                折叠 note<span className="saker-nums font-mono text-[11px] text-ink-3">（共 {viewStats.notes} 条）</span>
               </label>
             ) : (
               <>

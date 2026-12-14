@@ -296,13 +296,13 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               <StatusLine intents={intents} />
               产出（颜色跟随意图状态）
             </Row>
-            <Row title="from_fact_ids：意图挂载的事实；蓝色实线">
+            <Row title="from_fact_ids：意图挂载的事实，是硬门槛（缺前提挡派发）；蓝色实线">
               <Line color={edges.premise} style="solid" />
-              挂载事实
+              必要前提
             </Row>
             <Row title="挂载的事实已撤回、被否定或不存在：点线红，是标注，不拦派发；事实被更正后恢复蓝色实线">
               <Line color={edges.premiseBlocked} style="dotted" />
-              挂载事实失效
+              必要前提失效
             </Row>
             <Row title="context_fact_ids：阅读选择，不是派发门槛；绿色虚线">
               <Line color={edges.reference} style="dashed" />
@@ -357,9 +357,9 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               <DoubleRing color={rings.activeMatch} />
               当前搜索（双环）
             </Row>
-            <Row title="事实的 claim_version 高于最新一次复核的版本：琥珀色虚线外环表示现在复核的是旧断言">
+            <Row title="事实的 claim_version 高于最新一次核验的版本：琥珀色虚线外环表示现在核验的是旧断言">
               <Ring color={rings.review} dashed />
-              旧断言复核
+              旧断言核验
             </Row>
             <Row title="该意图的 run 记录了非致命告警，悬停看详情">
               <span

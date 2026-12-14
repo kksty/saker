@@ -283,9 +283,11 @@ function filterGraphLinks(
   data: GraphRead | undefined,
   inputs: { facts: Fact[]; intents: Intent[]; goals: Goal[] },
   onlyIds?: ReadonlySet<string>,
+  keepIds?: ReadonlySet<string>,
 ): { edges: { source: string; target: string; kind: string }[]; boundary: { id: string; state: string }[] } {
   if (!data) return { edges: [], boundary: [] }
   const only = onlyIds && onlyIds.size > 0 ? onlyIds : null
+  const keep = keepIds && keepIds.size > 0 ? keepIds : null
   const rawFacts = new Set((data.facts ?? []).map((f) => `f:${f.id}`))
   const rawIntents = new Set((data.intents ?? []).map((i) => `s:${i.id}`))
   const rawGoals = new Set((data.goals ?? []).map((g) => `g:${g.id}`))
@@ -299,7 +301,10 @@ function filterGraphLinks(
     if (rawGoals.has(id)) return !keptGoals.has(id)
     return false
   }
-  const inTree = (raw: string): boolean => !only || only.has(renderNodeID(raw))
+  const inTree = (raw: string): boolean => {
+    const id = renderNodeID(raw)
+    return !only || keep?.has(id) === true || only.has(id)
+  }
   return {
     edges: (data.edges ?? []).filter(
       (e) => !filteredOut(e.source) && !filteredOut(e.target) && inTree(e.source) && inTree(e.target),
@@ -328,6 +333,51 @@ function build(
     filters.showHelpers,
     filters.onlyIds,
   )
+}
+
+/**
+ * A display filter prunes refs that point at hidden facts so the drawing does
+ * not invent boundary ghosts. The node panel and context editor, however, must
+ * report what the ledger actually records: a folded note is still a premise,
+ * reference or pin. Re-attach the unfiltered intent to the freshly built
+ * model; only the drawing inputs were pruned.
+ */
+function withLedgerIntents(model: GraphModel, intents: readonly Intent[]): GraphModel {
+  if (intents.length === 0) return model
+  const ledger = new Map(intents.map((intent) => [intent.id, intent]))
+  for (const node of model.nodes) {
+    const intent = node.meta?.intent
+    if (!intent) continue
+    const original = ledger.get(intent.id)
+    if (original && original !== intent) node.meta = { ...node.meta, intent: original }
+  }
+  for (const edge of model.edges) {
+    const intent = edge.intent
+    if (!intent) continue
+    const original = ledger.get(intent.id)
+    if (original && original !== intent) edge.intent = original
+  }
+  return model
+}
+
+/**
+ * The raw relation fields that `withLedgerIntents` puts back on a visible
+ * direction. `graphModelSignature` sees the pruned copy (so the drawing stays
+ * keyed by what is drawn); this key keeps a change to a hidden reference from
+ * leaving the panel on stale context when no other signature field moves.
+ */
+function ledgerRefsSignature(inputs: readonly Intent[], raw: readonly Intent[]): string {
+  const byID = new Map(raw.map((intent) => [intent.id, intent]))
+  return JSON.stringify(inputs.map((intent) => {
+    const original = byID.get(intent.id) ?? intent
+    return [
+      intent.id,
+      original.from_fact_ids ?? [],
+      original.context_fact_ids ?? [],
+      original.pinned_fact_ids ?? [],
+      original.interest_entity_refs ?? [],
+    ]
+  }))
 }
 
 /**
@@ -380,6 +430,7 @@ export function resolveGraphModelMemo(
   filters: GraphFiltersState,
   now: number,
   view: GraphViewMode = 'fact',
+  keepIds?: ReadonlySet<string> | null,
 ): GraphModelMemo {
   const raw = {
     facts: source.data?.facts ?? [],
@@ -414,18 +465,24 @@ export function resolveGraphModelMemo(
     hideDone: filters.hideDone,
     hideNotes: filters.hideNotes,
     onlyIds: filters.onlyIds,
+    keepIds,
     now,
   })
   const selectedSubagents = [...(filters.onlyIds ?? [])].filter(id => id.startsWith('subagent:')).sort()
-  const sig = `${filters.showHelpers}:${JSON.stringify(selectedSubagents)}:${graphModelSignature(source, inputs)}`
+  // The keep set is not in the key: it is already reflected in `inputs` when it
+  // actually reveals a node. Selecting a node that was on the map all along
+  // must keep the same model object (no relayout); only revealing a hidden node
+  // changes the filtered rows and therefore the signature.
+  const sig = `${filters.showHelpers}:${JSON.stringify(selectedSubagents)}:${graphModelSignature(source, inputs)}:${ledgerRefsSignature(inputs.intents, raw.intents)}`
   if (prev?.sig === sig) return prev
   // Positions come from the model that was on screen last, never from the fresh
   // build: a rebuild caused by a poll must not move a single node.
+  const model = withLedgerIntents(
+    build(source, inputs, filterGraphLinks(source.data, inputs, filters.onlyIds, keepIds ?? undefined), filters),
+    raw.intents,
+  )
   return {
     sig,
-    model: carryNodePositions(
-      prev?.model ?? null,
-      build(source, inputs, filterGraphLinks(source.data, inputs, filters.onlyIds), filters),
-    ),
+    model: carryNodePositions(prev?.model ?? null, model),
   }
 }

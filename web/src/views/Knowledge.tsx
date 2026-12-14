@@ -1,7 +1,8 @@
 import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { TabBar } from '@/components/TabBar'
-import { BookOpen, Files, FilePlus2, RefreshCw, Search, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { cn } from '@cyber/theme'
+import { BookOpen, ChevronDown, Files, FilePlus2, RefreshCw, Search, Tag, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -27,6 +28,7 @@ const blank = (): KBEntry => ({id: '', title: '', description: '', detail: '', s
 const lines = (s: string) => s.split('\n').map(v => v.trim()).filter(Boolean)
 const noEntries: readonly KBEntry[] = []
 const noCandidates: readonly KBCandidate[] = []
+const tagPanelID = 'knowledge-tag-filters'
 
 // Built-in entries ship in the binary and belong to the repository; instance
 // entries live only in this instance's data directory. An instance entry may
@@ -35,6 +37,54 @@ function layerBadge(entry: KBEntry): { label: string; variant: 'muted' | 'primar
   if (entry.origin === 'builtin') return {label: '内置', variant: 'muted'}
   if (entry.covers_builtin) return {label: '实例覆盖内置', variant: 'warning'}
   return {label: '实例', variant: 'primary'}
+}
+
+// The edit form changes two things: the entry fields and the promotion reason.
+// Keep a copy of both when editing starts so a row click can tell a real draft
+// from an untouched form. save() trims the tag and source-ref inputs before it
+// writes, so the dirty check compares that same trimmed shape: a stray comma or
+// blank line that would be written away is not an unsaved change.
+export interface KBEditBaseline {
+  entry: KBEntry
+  reason: string
+}
+
+type KBEditing = {
+  entry: KBEntry
+  reason: string
+  base_revision: string
+  id_locked: boolean
+  source?: {id: string; project: string; updated_at: string}
+  id?: string
+  version?: number
+  baseline: KBEditBaseline
+}
+
+function kbEntryFingerprint(entry: KBEntry): string {
+  const record = {
+    ...entry,
+    tags: (entry.tags ?? []).map(t => t.trim()).filter(Boolean),
+    source_refs: (entry.source_refs ?? []).map(v => v.trim()).filter(Boolean),
+  } as Record<string, unknown>
+  return JSON.stringify(Object.keys(record).filter(key => record[key] !== undefined).sort().map(key => [key, record[key]]))
+}
+
+export function kbEditBaseline(entry: KBEntry, reason: string): KBEditBaseline {
+  return {
+    // Copy the arrays the form can replace, so later edits to the source entry
+    // cannot leak into the starting point.
+    entry: {
+      ...entry,
+      ...(entry.tags ? { tags: [...entry.tags] } : {}),
+      ...(entry.source_refs ? { source_refs: [...entry.source_refs] } : {}),
+      ...(entry.commands ? { commands: [...entry.commands] } : {}),
+    },
+    reason,
+  }
+}
+
+export function kbDraftDirty(draft: Pick<KBEditing, 'entry' | 'reason'>, baseline: KBEditBaseline): boolean {
+  return draft.reason !== baseline.reason || kbEntryFingerprint(draft.entry) !== kbEntryFingerprint(baseline.entry)
 }
 
 export function Knowledge() {
@@ -51,8 +101,12 @@ export function Knowledge() {
   const [q, setQ] = useState('')
   const query = useDebounced(q, 150)
   const [tag, setTag] = useState<string | null>(null)
+  // Narrow screens fold the tag chips behind a summary disclosure so many tags
+  // cannot fill the first screen; the desktop layout keeps the chip row.
+  const [tagsOpen, setTagsOpen] = useState(false)
   const [selected, setSelected] = useState('')
-  const [editing, setEditing] = useState<{entry: KBEntry; reason: string; base_revision: string; id_locked: boolean; source?: {id: string; project: string; updated_at: string}; id?: string; version?: number} | null>(null)
+  const [editing, setEditing] = useState<KBEditing | null>(null)
+  const switching = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -96,9 +150,35 @@ export function Knowledge() {
   }
   function edit(entry: KBEntry, candidate?: KBCandidate, playbook?: Playbook) {
     sourceOpened.current = true
-    setEditing({entry: {...entry}, reason: candidate?.reason ?? '', base_revision: candidate?.base_revision ?? list.data?.revisions?.[entry.id] ?? '', id_locked:!!candidate?.id || !!entry.id, source:playbook ? {id:playbook.id,project:sourceProject,updated_at:playbook.updated_at} : undefined, id: candidate?.id, version: candidate?.version}); setError(''); setNotice('')
+    const reason = candidate?.reason ?? ''
+    setEditing({entry: {...entry}, reason, base_revision: candidate?.base_revision ?? list.data?.revisions?.[entry.id] ?? '', id_locked:!!candidate?.id || !!entry.id, source:playbook ? {id:playbook.id,project:sourceProject,updated_at:playbook.updated_at} : undefined, id: candidate?.id, version: candidate?.version, baseline: kbEditBaseline(entry, reason)}); setError(''); setNotice('')
   }
   useEffect(() => { if (source.data && !sourceOpened.current) edit({...blank(),title:source.data.title},undefined,source.data) }, [source.data])
+  // Switching the list used to discard the draft silently. Ask only when the
+  // form has real changes; tabs, sources and tags keep the draft without a
+  // prompt (see onTab/onValueChange/setTag above). The ref makes a repeated
+  // click or key press while the confirm is open a no-op, so one answer settles
+  // one switch.
+  async function openRow(key: string) {
+    if (busy || switching.current) return
+    if (editing && kbDraftDirty(editing, editing.baseline)) {
+      switching.current = true
+      try {
+        const discard = await confirm({
+          title: '放弃未保存的修改？',
+          description: '当前编辑内容尚未保存，切换条目会丢失这些修改。',
+          cancelLabel: '继续编辑',
+          confirmLabel: '放弃修改',
+          destructive: true,
+        })
+        if (!discard) return
+      } finally {
+        switching.current = false
+      }
+    }
+    setSelected(key)
+    setEditing(null)
+  }
   async function save(event: FormEvent) {
     event.preventDefault()
     if (!editing) return
@@ -183,16 +263,41 @@ export function Knowledge() {
             <Button size="sm" variant="ghost" disabled={busy} onClick={refresh}>刷新列表</Button>
           </div>
           {tags.length > 0 && (
-            <div role="group" aria-label="知识标签" className="mt-2 flex flex-wrap gap-1.5">
-              {tag && (
-                <Button size="sm" variant="ghost" onClick={() => setTag(null)}>清除标签</Button>
-              )}
-              {tags.map(t => (
-                <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-xs">
-                  {t}
-                </Chip>
-              ))}
-            </div>
+            <>
+              {/* Many tags wrapped into a wall above the list on a phone. Narrow
+                  widths show the active tag as a summary and fold the chips
+                  behind it; the desktop layout keeps the chip row. */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-expanded={tagsOpen}
+                aria-controls={tagPanelID}
+                onClick={() => setTagsOpen(open => !open)}
+                className="mt-2 h-8 w-full justify-between gap-2 rounded-lg text-[12px] @lg:hidden"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Tag aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
+                  <span className="min-w-0 truncate">标签：{tag ?? '全部'}</span>
+                </span>
+                <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 text-ink-3 transition-transform', tagsOpen && 'rotate-180')} />
+              </Button>
+              <div
+                id={tagPanelID}
+                role="group"
+                aria-label="知识标签"
+                className={cn('flex-wrap gap-1.5', tagsOpen ? 'mt-2 flex' : 'hidden @lg:mt-2 @lg:flex')}
+              >
+                {tag && (
+                  <Button size="sm" variant="ghost" onClick={() => setTag(null)}>清除标签</Button>
+                )}
+                {tags.map(t => (
+                  <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-xs">
+                    {t}
+                  </Chip>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
@@ -209,7 +314,7 @@ export function Knowledge() {
                     key={row.key}
                     active={active}
                     disabled={busy}
-                    onClick={() => { setSelected(row.key); setEditing(null) }}
+                    onClick={() => { void openRow(row.key) }}
                     className={`mb-1 min-h-[56px] gap-2.5 px-2.5 py-2.5 ${index >= 8 ? '[contain-intrinsic-size:auto_4.5rem] [content-visibility:auto]' : ''}`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -328,6 +433,7 @@ export function Knowledge() {
                           {busy && <Spinner size="sm" className="h-3.5 w-3.5" />}
                           {busy ? '保存中…' : '保存候选'}
                         </Button>
+                        {/* 取消 is an explicit discard; it leaves the form without asking again. */}
                         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(null)}>取消</Button>
                       </div>
                     </fieldset>

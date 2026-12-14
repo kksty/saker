@@ -1,6 +1,6 @@
 import { Pagination } from '@/components/Pagination'
 import { errorText } from '@/lib/error-text'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Bug, ChevronDown, Download, ExternalLink, Eye, Search, ShieldCheck, Waypoints } from 'lucide-react'
 import {
   Badge,
@@ -140,6 +140,14 @@ export function Vulns({
   const query = useDebounced(q, 250)
   // Default stays 200 so `?vuln=<id>` deep links keep resolving on the first page.
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  // Narrow screens keep the primary filters (search, project, severity) in the
+  // first viewport and put tags, sort, page size and export behind one
+  // disclosure. The layout is CSS (`sm:`), so desktop always shows every
+  // control and a render without a window (SSR/tests) has no viewport default
+  // to get wrong. When active, the summary row stays outside the fold and names
+  // what is selected even while the secondary controls are collapsed.
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreFiltersID = useId()
 
   const location = useConsoleLocation()
   const params = new URLSearchParams(location.search)
@@ -180,6 +188,10 @@ export function Vulns({
   const hasSeverity = severityScopeTotal > (bySeverity.none ?? 0)
   const labelScopeTotal = Object.values(byLabel).reduce((sum, n) => sum + n, 0)
   const hasActiveFilters = Boolean(q || query || label || severity || sort)
+  const searchText = q.trim()
+  const severityText = severity === 'none' ? '未标注' : severity ? severityLabel(severity) : ''
+  const labelText = label ? vulnLabelText(label) : ''
+  const sortText = sort === 'severity' ? '按等级' : sort === 'time' ? '按时间' : sort
 
   // 详情用库内 id 记录「打开的是哪一条」，再从最新的 rows 派生：批量/复核轮询刷新
   // 后，面板会自己换成新的复核结论，而不是停在打开那一刻的快照。
@@ -446,42 +458,62 @@ export function Vulns({
       {labelNote && <Callout tone="info" className="mb-3">{labelNote}</Callout>}
       {labelError && <Callout tone="destructive" className="mb-3">{labelError}</Callout>}
 
-      {/* 筛选工具条：三行，每行 12px、控件 h-8，放不下就换行，绝不横向滚动。 */}
-      <div className="mb-3 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full min-w-[180px] sm:w-[240px]">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索标题 / 摘要"
-              aria-label="搜索漏洞"
-              className="h-8 w-full pl-7 text-[12px]"
-              type="search"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-          {!locked && (
-            <Select
-              value={project || ALL_PROJECTS}
-              onValueChange={(v) => pickProject(v === ALL_PROJECTS ? '' : v)}
+      {/* 筛选工具条：
+          桌面（sm 及以上）保持原来的三行——搜索/项目/排序/每页/导出/页码状态，
+          等级，标签；所有控件始终展开。
+          窄屏只把搜索、项目、等级留在外面，标签、排序、每页条数与导出收进
+          「更多筛选」折叠区；当前筛选摘要与清除入口留在外面，收起时也能看到
+          选了什么。断点走 CSS（sm:），不量像素：桌面始终是展开态，无 window 的
+          渲染也没有需要猜的视口默认值；放不下就换行，绝不横向滚动。 */}
+      <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="vuln-filters">
+        <div className="relative order-1 w-full min-w-[180px] sm:order-none sm:w-[240px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="搜索标题 / 摘要"
+            aria-label="搜索漏洞"
+            className="h-8 w-full pl-7 text-[12px]"
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        {!locked && (
+          <Select
+            value={project || ALL_PROJECTS}
+            onValueChange={(v) => pickProject(v === ALL_PROJECTS ? '' : v)}
+          >
+            <SelectTrigger
+              className="order-2 h-8 w-full text-[12px] sm:order-none sm:w-[170px]"
+              aria-label="按项目过滤"
             >
-              <SelectTrigger className="h-8 w-[170px] text-[12px]" aria-label="按项目过滤">
-                <SelectValue placeholder="全部项目" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_PROJECTS}>全部项目</SelectItem>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <SelectValue placeholder="全部项目" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_PROJECTS}>全部项目</SelectItem>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {/* 折叠区。窄屏：收起 hidden、展开 flex（占满一行）。桌面：sm:contents
+            让排序/每页/导出回到第一行、标签在等级之后独占一行，保持原有完整展示。 */}
+        <div
+          id={moreFiltersID}
+          data-testid="vuln-more-filters-panel"
+          role="group"
+          aria-label="标签、排序、每页条数与导出"
+          className={cn(
+            'order-7 w-full flex-wrap items-center gap-2 sm:contents',
+            moreOpen ? 'flex' : 'hidden',
           )}
+        >
           <Select value={sort || 'time'} onValueChange={pickSort}>
             <SelectTrigger className="h-8 w-[110px] text-[12px]" aria-label="排序方式">
               <SelectValue />
@@ -525,14 +557,41 @@ export function Vulns({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <span role="status" aria-live="polite" className="saker-nums ml-auto font-mono text-[11px] text-ink-3">
-            第 {page} / {pages} 页 · 本页 {rows.length} 条 · 共 {matched} 条
-          </span>
+          <div
+            className="flex w-full flex-wrap items-center gap-1.5 sm:order-2"
+            role="group"
+            aria-label="按标签过滤"
+            data-testid="vuln-label-filters"
+            title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
+          >
+            <span className="text-xs text-ink-3">标签</span>
+            <Chip active={label === ''} onClick={() => pickLabel('')}>
+              全部
+              <span className="saker-nums font-mono text-[11px] opacity-70">{labelScopeTotal}</span>
+            </Chip>
+            {VULN_LABELS.map((lbl) => (
+              <Chip
+                key={lbl}
+                active={label === lbl}
+                onClick={() => pickLabel(label === lbl ? '' : lbl)}
+                title={`${vulnLabelHints[lbl]}（计数为当前项目与搜索范围内）`}
+              >
+                {vulnLabelText(lbl)}
+                <span className="saker-nums font-mono text-[11px] opacity-70">{byLabel[lbl] ?? 0}</span>
+              </Chip>
+            ))}
+          </div>
         </div>
-
+        <span
+          role="status"
+          aria-live="polite"
+          className="saker-nums order-3 ml-auto font-mono text-[11px] text-ink-3 sm:order-none"
+        >
+          第 {page} / {pages} 页 · 本页 {rows.length} 条 · 共 {matched} 条
+        </span>
         {hasSeverity && (
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="order-4 flex w-full flex-wrap items-center gap-1.5 sm:order-1"
             role="group"
             aria-label="按等级过滤"
             title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
@@ -565,30 +624,38 @@ export function Vulns({
             </Chip>
           </div>
         )}
-
-        <div
-          className="flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label="按标签过滤"
-          title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
+        {hasActiveFilters && (
+          <div
+            data-testid="vulns-filter-summary"
+            className="order-5 flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-ink-3 sm:order-3"
+          >
+            <span>当前筛选</span>
+            {searchText && <span className="saker-break">搜索「{searchText}」</span>}
+            {severityText && <span>等级 {severityText}</span>}
+            {labelText && <span>标签 {labelText}</span>}
+            {sortText && <span>排序 {sortText}</span>}
+            <Button type="button" size="xs" variant="outline" className="ml-auto shrink-0" onClick={clearFilters}>
+              清除筛选
+            </Button>
+          </div>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="vulns-more-filters"
+          aria-expanded={moreOpen}
+          aria-controls={moreFiltersID}
+          title="标签、排序、每页条数与导出"
+          onClick={() => setMoreOpen((open) => !open)}
+          className="order-6 h-9 w-full justify-between gap-2 rounded-lg bg-card text-left sm:hidden"
         >
-          <span className="text-xs text-ink-3">标签</span>
-          <Chip active={label === ''} onClick={() => pickLabel('')}>
-            全部
-            <span className="saker-nums font-mono text-[11px] opacity-70">{labelScopeTotal}</span>
-          </Chip>
-          {VULN_LABELS.map((lbl) => (
-            <Chip
-              key={lbl}
-              active={label === lbl}
-              onClick={() => pickLabel(label === lbl ? '' : lbl)}
-              title={`${vulnLabelHints[lbl]}（计数为当前项目与搜索范围内）`}
-            >
-              {vulnLabelText(lbl)}
-              <span className="saker-nums font-mono text-[11px] opacity-70">{byLabel[lbl] ?? 0}</span>
-            </Chip>
-          ))}
-        </div>
+          <span>{moreOpen ? '收起筛选' : '更多筛选'}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn('size-4 shrink-0 text-ink-3 transition-transform', moreOpen && 'rotate-180')}
+          />
+        </Button>
       </div>
 
       {checkedIds.size > 0 && (
