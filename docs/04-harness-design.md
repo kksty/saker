@@ -203,9 +203,9 @@ flowchart LR
 | Go 嵌入宿主 | 可以只拥有工具运行时，也可以拥有会话。构造、加载和关闭各有职责。 | [pkg/harness](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/harness.go) · [宿主说明](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/docs/developer/hosting.md) |
 | 生成与验证 | `cmd/gen` 生成协议代码，`cmd/harness` 放置验证套件与样例。两者均未计为额外产品。 | [cmd 目录](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd) |
 
-### 5.2 全部 36 个扩展目录
+### 5.2 全部 37 个扩展目录（上游 36 + 分叉 `sakerread`）
 
-按[上游 exts 树](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts)逐目录核对，行名与目录一一对应。基础组合取自 [BaseExtensions](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/base.go)。表中“条件”表示装配受产品、编译条件或配置影响，不能用来判断线上是否正在运行。专用安全组件仅记录职责与归属。
+按[上游 exts 树](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts)逐目录核对，行名与目录一一对应；`sakerread` 是分叉新增的 Saker 只读工具扩展。基础组合取自 [BaseExtensions](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/base.go)。表中“条件”表示装配受产品、编译条件或配置影响，不能用来判断线上是否正在运行。专用安全组件仅记录职责与归属。
 
 | 扩展 | 职责 | 上游装配与 Saker 观察 |
 | --- | --- | --- |
@@ -235,6 +235,7 @@ flowchart LR
 | `recap` | 生成供人回看的简短摘要 | 上游 scan 会话路径启用，恢复时不进入模型对话。Saker 所用分叉[有意关闭](#75-单机单-scan-的接入取舍) |
 | `record` | 原生桌面或窗口录制 | [构建条件](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd/cyber-scan/record_linked.go)包含专用标签。本机 scan 构建元数据没有该标签，不能据此否定普通 AOP 事件记录 |
 | `relay` | 外部服务适配和相关知识贡献 | 最新 scan 有此组合，磁盘文件对应的旧提交没有该目录 |
+| `sakerread` | Saker 只读账本的原生工具（board/wake/focus/facts/changes/readiness） | 分叉新增，scan 会话组合按需装载；执行时用 per-turn ToolEnv 调 `$SAKER_BIN` 只读 CLI，不写账本；`CYBER_EXCLUDE_TOOLS=sakerread` 可移除这 6 个模型可见工具，CLI 与 API 兜底保留 |
 | `scanner` | 领域引擎与专用知识组合 | scan 按产品配置选择。与通用会话注册表分开统计 |
 | `search` | 资料检索提供方适配 | scan 选配。安装扩展不代表外部服务可用 |
 | `session` | 对话历史、输入队列、协议和控制台接口 | 需要会话配置。Saker 部分远程命令依赖分叉 |
