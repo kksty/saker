@@ -1,17 +1,4 @@
-// The compact tab strip that sits above a merged page group (docs/34 §1.1).
-//
-// The strip is presentational: the active tab comes from the shell's `?tab=`
-// URL (aliases resolve in shell-router), so a reload, a backlink or Back/Forward
-// restores the tab without component state. Each tab carries a stable test id
-// (`tab-<tab>`) so the acceptance scripts can address it without text matching.
-//
-// Keyboard: Left/Right move the roving focus and activate the neighbour (the
-// standard tablist behaviour); Home/End jump to the ends. Enter/Space are the
-// native button activation.
-//
-// A baseline marks the selected tab without relying on text colour alone.
-
-import { useEffect, useId, useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@cyber/theme'
 
@@ -28,20 +15,11 @@ interface TabProps<T extends string> {
   ariaLabel: string
 }
 
-/** Keep only the selected view mounted. Inactive tabs own no polling or scroll state. */
-export function TabbedPage<T extends string>({ children, ...props }: TabProps<T> & { children: ReactNode }) {
-  const id = useId()
+export function TabPanel({ panelId, tab, children }: { panelId: string; tab: string; children: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
-      <TabBar {...props} panelId={id} />
-      <div
-        id={id}
-        role="tabpanel"
-        aria-labelledby={`${id}-${props.tab}`}
-        className="isolate min-h-0 min-w-0 flex-1 overflow-hidden"
-      >
-        {children}
-      </div>
+    <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab}
+      className="isolate min-h-0 min-w-0 flex-1 overflow-hidden">
+      {children}
     </div>
   )
 }
@@ -52,13 +30,14 @@ export function TabBar<T extends string>({
   onTab,
   ariaLabel,
   panelId,
-}: TabProps<T> & { panelId?: string }) {
+  vertical = false,
+}: TabProps<T> & { panelId?: string; vertical?: boolean }) {
   const listRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     // A deep link or history traversal can select a tab outside the phone viewport.
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [tab])
+  }, [tab, vertical])
 
   function select(next: number, focus: boolean) {
     if (tabs.length === 0) return
@@ -73,11 +52,11 @@ export function TabBar<T extends string>({
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const current = tabs.findIndex((item) => item.id === tab)
     switch (event.key) {
-      case 'ArrowRight':
+      case vertical ? 'ArrowDown' : 'ArrowRight':
         event.preventDefault()
         select(current + 1, true)
         break
-      case 'ArrowLeft':
+      case vertical ? 'ArrowUp' : 'ArrowLeft':
         event.preventDefault()
         select(current - 1, true)
         break
@@ -99,10 +78,12 @@ export function TabBar<T extends string>({
       ref={listRef}
       role="tablist"
       aria-label={ariaLabel}
-      aria-orientation="horizontal"
+      aria-orientation={vertical ? 'vertical' : 'horizontal'}
       data-testid="view-tabs"
       onKeyDown={onKeyDown}
-      className="saker-tabs flex shrink-0 items-center gap-1 overflow-x-auto border-b border-hairline bg-card px-3.5 sm:px-6 lg:px-8"
+      className={vertical
+        ? 'saker-subnav flex flex-col'
+        : 'saker-tabs flex shrink-0 items-center gap-1 overflow-x-auto border-b border-hairline bg-card px-3.5 sm:px-6 lg:px-8'}
     >
       {tabs.map((item) => {
         const active = item.id === tab
@@ -122,9 +103,8 @@ export function TabBar<T extends string>({
             onClick={() => onTab(item.id)}
             className={cn(
               'relative inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50',
-              active
-                ? 'font-semibold text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-t after:bg-primary'
-                : 'text-ink-3 hover:bg-surface-2 hover:text-ink',
+              active ? 'font-semibold text-ink' : 'text-ink-3 hover:bg-surface-2 hover:text-ink',
+              active && !vertical && 'after:absolute after:inset-x-2 after:bottom-0 after:rounded-t after:bg-primary',
             )}
           >
             {item.icon && <item.icon aria-hidden="true" className={cn('size-4', active ? 'text-primary' : 'text-ink-3')} />}

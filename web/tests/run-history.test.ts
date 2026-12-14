@@ -165,3 +165,13 @@ test('session history resolves an older attempt or shows no selection', () => {
   assert.equal(selectRunHistory(groups, null, null, 'missing').run, null)
   assert.equal(selectRunHistory(groups, 'latest', null, 's').run?.id, 'latest')
 })
+
+test('a secondary participant for the same intent cannot replace the stable executor address', () => {
+  // Imported participant lists can contain more than one address for an intent.
+  // Both response orders must show the same worker as the executor roster.
+  const owner = people[1]
+  const alias = { ...owner, id: 'other' }
+  for (const rows of [[owner, alias], [alias, owner]]) {
+    assert.equal(participantsByIntent(rows).get(intent.id)?.id, owner.id)
+  }
+})

@@ -93,10 +93,17 @@ function facetOf(w: WorkerView): Exclude<WorkerFacet, 'active'> {
  * model defaults and communication permissions. Workers are projections of
  * intents and their latest runs; they are not a separate staffing model.
  */
+interface WorkerLinks {
+  workerIntent?: string | null
+  onClearWorker?: () => void
+  onOpenIntent?: (id: string) => void
+}
+
 export function Workers({
   onOpenGraphIntent,
   onOpenRun,
-}: {
+  ...links
+}: WorkerLinks & {
   /** Cross-page link (docs/34 §4): a worker's direction on the graph (`s:<id>`).
    *  Optional — without it no 图谱 entry is rendered. */
   onOpenGraphIntent?: (intentID: string) => void
@@ -104,29 +111,17 @@ export function Workers({
   onOpenRun?: (runID: string) => void
 }) {
   const workers = usePoll(api.workers, 4000)
-  const rows = workers.data?.workers ?? []
-  const activeCount = rows.filter((w) => w.status !== 'parked').length
-  const parkedCount = rows.length - activeCount
-  const running = rows.filter((w) => w.running).length
-
   return (
     <Page
       title="执行者"
-      subtitle="查看意图执行情况、停止运行、管理消息授权"
-      meta={
-        <>
-          <span className="saker-nums font-mono text-[11px] text-ink-3">执行者 {fmtInt(activeCount)}</span>
-          <span className="saker-nums font-mono text-[11px] text-ink-3">在跑 {fmtInt(running)}</span>
-          {parkedCount > 0 && (
-            <span className="saker-nums font-mono text-[11px] text-ink-3">已停放 {fmtInt(parkedCount)}</span>
-          )}
-        </>
-      }
+      subtitle="每个执行者对应一条意图。续话或重试会产生新的运行记录。"
       scroll={false}
     >
       <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 sm:p-5 xl:overflow-hidden xl:p-6">
-        <div className="min-h-0 flex-1">
+        <div className="shrink-0 xl:min-h-0 xl:flex-1">
           <WorkerRoster
+            key={links.workerIntent ?? 'roster'}
+            {...links}
             workers={workers}
             onOpenGraphIntent={onOpenGraphIntent}
             onOpenRun={onOpenRun}
@@ -135,7 +130,7 @@ export function Workers({
         {/* Policy configuration is not the live roster: it stays at the bottom,
             collapsed by default, so the page opens on the workers themselves.
             The panel keeps its own read/save state when expanded. */}
-        <details className="saker-panel group shrink-0 overflow-hidden rounded-xl">
+        <details className="saker-panel group max-h-[50dvh] shrink-0 overflow-y-auto rounded-xl">
           <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-3 transition-transform group-open:rotate-180" />
             <span className="font-medium text-ink">协作策略</span>
@@ -151,10 +146,13 @@ export function Workers({
 }
 
 function WorkerRoster({
+  workerIntent,
+  onClearWorker,
+  onOpenIntent,
   workers,
   onOpenGraphIntent,
   onOpenRun,
-}: {
+}: WorkerLinks & {
   workers: AsyncState<WorkersResponse>
   onOpenGraphIntent?: (intentID: string) => void
   onOpenRun?: (runID: string) => void
@@ -164,13 +162,14 @@ function WorkerRoster({
   const [fail, setFail] = useState<unknown>(null)
   const [query, setQuery] = useState('')
   const [facet, setFacet] = useState<WorkerFacet>('active')
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(workerIntent ?? null)
   const rows = sortWorkers(workers.data?.workers ?? [])
   const activeRows = rows.filter((w) => w.status !== 'parked')
   const parkedCount = rows.length - activeRows.length
   const running = rows.filter((w) => w.running).length
   const needle = query.trim().toLowerCase()
   const filtered = rows.filter((w) => {
+    if (workerIntent) return w.intent_id === workerIntent
     if (facet === 'active') {
       if (w.status === 'parked') return false
     } else if (facetOf(w) !== facet) {
@@ -187,8 +186,8 @@ function WorkerRoster({
   async function kill(w: WorkerView) {
     const ok = await confirm({
       title: '终止这个执行者？',
-      description: `${w.title}\n${w.intent_id}\n\n它会标记为操作员停止并取消当前 run，结算后落为已停放（调度不会自动复活）；已结束的 worker 不能 kill。`,
-      confirmLabel: 'kill',
+      description: `${w.title}\n${w.intent_id}\n\n将取消当前运行，并在结算后停放这条意图。`,
+      confirmLabel: '停止执行者',
       destructive: true,
     })
     if (!ok) return
@@ -197,7 +196,7 @@ function WorkerRoster({
     try {
       const res = await api.killWorker(w.intent_id)
       setNotice(
-        `已 kill ${w.intent_id}${res.canceled ? '（run 已取消，结算后落为停放）' : '（无在跑 run，已落为停放）'}`,
+        `已停止执行者，意图 ${w.intent_id}${res.canceled ? '（run 已取消，结算后落为停放）' : '（无正在进行的运行，意图已停放）'}`,
       )
       workers.reload()
     } catch (e) {
@@ -221,58 +220,64 @@ function WorkerRoster({
 
   return (
     <Panel
-      title={`执行者（${fmtInt(activeRows.length)}）`}
-      className="flex min-h-0 flex-col"
+      title={workerIntent ? '关联执行者' : `执行者（${fmtInt(activeRows.length)}）`}
+      className="flex min-h-0 flex-col xl:max-h-full"
       bodyClassName="flex min-h-0 flex-1 flex-col p-0"
-      extra={
+      extra={!workerIntent && (
         <>
           <span className="saker-nums font-mono text-[11px] text-ink-3">在跑 {running}</span>
           {parkedCount > 0 && (
             <span className="saker-nums font-mono text-[11px] text-ink-3">· 已停放 {parkedCount}</span>
           )}
         </>
-      }
+      )}
     >
-      {/* One 12px toolbar: search + status facets + refresh, all h-8. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
-        <div className="relative min-w-0 flex-1 basis-[160px]">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索标题 / 意图 / 执行者 / 模型"
-            className="h-8 pl-7 text-[12px]"
-            aria-label="过滤执行者"
-            type="search"
-            inputMode="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            spellCheck={false}
-          />
+      {workerIntent ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2 text-xs">
+          <span className="saker-break">关联意图 <code>{workerIntent}</code></span>
+          <Button size="xs" variant="outline" onClick={onClearWorker}>查看全部执行者</Button>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {FACETS.map((f) => (
-            <Chip
-              key={f.id}
-              active={facet === f.id}
-              onClick={() => setFacet(f.id)}
-              className="h-8 rounded-md px-2.5 text-[12px]"
-            >
-              {f.id === 'parked' && parkedCount > 0 ? `${f.label} (${parkedCount})` : f.label}
-            </Chip>
-          ))}
+      ) : (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
+          <div className="relative min-w-0 flex-1 basis-[160px]">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索标题 / 意图 / 执行者 / 模型"
+              className="h-8 pl-7 text-[12px]"
+              aria-label="过滤执行者"
+              type="search"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          <div className="order-last flex flex-wrap items-center gap-1.5 lg:order-none">
+            {FACETS.map((f) => (
+              <Chip
+                key={f.id}
+                active={facet === f.id}
+                onClick={() => setFacet(f.id)}
+                className="h-8 rounded-md px-2.5 text-[12px]"
+              >
+                {f.id === 'parked' && parkedCount > 0 ? `${f.label} (${parkedCount})` : f.label}
+              </Chip>
+            ))}
+          </div>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            className="shrink-0"
+            aria-label="刷新执行者名单"
+            title="立即刷新（页面每 4 秒也会自动刷新）"
+            onClick={() => workers.reload()}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${workers.loading ? 'motion-safe:animate-spin' : ''}`} />
+          </Button>
         </div>
-        <Button
-          size="icon-sm"
-          variant="outline"
-          className="shrink-0"
-          aria-label="刷新执行者名单"
-          title="立即刷新（页面每 4 秒也会自动刷新）"
-          onClick={() => workers.reload()}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${workers.loading ? 'motion-safe:animate-spin' : ''}`} />
-        </Button>
-      </div>
+      )}
 
       {(workers.error || fail || notice) && (
         <div className="shrink-0 space-y-2 border-b border-hairline p-3">
@@ -297,7 +302,10 @@ function WorkerRoster({
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
         <div className="p-2" aria-busy={firstLoad}>
           {firstLoad && <SkeletonList count={4} />}
-          {!firstLoad && rows.length === 0 && (
+          {!firstLoad && workerIntent && !workers.error && !filtered.length && (
+            <EmptyState compact icon={Users} title="没有找到这条意图的执行者" />
+          )}
+          {!firstLoad && !workerIntent && rows.length === 0 && (
             <EmptyState
               compact
               icon={Users}
@@ -305,7 +313,7 @@ function WorkerRoster({
               description="意图开始执行后会出现在这里。可在图谱查看意图，或通过通信向指挥官补充意图要求。"
             />
           )}
-          {!firstLoad && rows.length > 0 && filtered.length === 0 && (
+          {!firstLoad && !workerIntent && rows.length > 0 && filtered.length === 0 && (
             <EmptyState
               compact
               icon={Users}
@@ -341,6 +349,7 @@ function WorkerRoster({
                 onSelect={() => setSelected(selected === w.intent_id ? null : w.intent_id)}
                 onKill={() => kill(w)}
                 onReopen={() => reopen(w)}
+                onOpenIntent={onOpenIntent}
                 onOpenGraphIntent={onOpenGraphIntent}
                 onOpenRun={onOpenRun}
               />
@@ -361,6 +370,7 @@ function WorkerRoster({
 }
 
 function WorkerRow({
+  onOpenIntent,
   w,
   defer,
   selected,
@@ -370,6 +380,7 @@ function WorkerRow({
   onOpenGraphIntent,
   onOpenRun,
 }: {
+  onOpenIntent?: (id: string) => void
   w: WorkerView
   /** Guide `defer-rendering-heavy-content`: only rows below the first viewport
    *  get `content-visibility: auto`; the first rows stay uncontained so the
@@ -408,23 +419,26 @@ function WorkerRow({
       data-selected={selected ? 'true' : undefined}
       className={`border-l-2 transition-colors ${defer ? '[contain-intrinsic-size:auto_3.5rem] [content-visibility:auto]' : ''} ${rail} ${selected ? 'bg-surface-3/70' : 'hover:bg-surface-2/60'}`}
     >
-      <div className="flex items-stretch gap-2 px-2.5 py-2 max-[460px]:flex-wrap max-[460px]:gap-y-1.5">
+      <div className="flex items-stretch gap-2 px-2.5 py-2 max-[640px]:flex-wrap max-[640px]:gap-y-1.5">
         <button
           type="button"
           onClick={onSelect}
           aria-expanded={selected}
-          className="flex min-w-0 flex-1 flex-col justify-center gap-1 rounded-md px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[460px]:basis-full"
+          className="flex min-w-0 flex-1 flex-col justify-center gap-1 rounded-md px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[640px]:basis-full"
         >
-          <span className="flex min-w-0 items-center gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="saker-break text-sm font-semibold text-ink">执行者 <code>{w.participant_id || '未记录'}</code></span>
             <StatusIndicator
               compact
               className="shrink-0 whitespace-nowrap"
               status={stopped ? 'warning' : statusKind(w.status)}
               label={stopped ? stopBadge : statusLabel(w.status)}
             />
-            {w.running && <StatusIndicator compact className="shrink-0 whitespace-nowrap" status="running" label="生成中" />}
-            <span className="min-w-0 truncate text-[13px] font-medium text-ink">{w.title}</span>
+            {w.running && w.status !== 'running' && (
+              <StatusIndicator compact className="shrink-0 whitespace-nowrap" status="running" label="运行中" />
+            )}
           </span>
+          <span className="saker-break text-[13px] leading-5 text-ink"><span className="mr-2 text-ink-3">意图</span>{w.title}</span>
           {stopped && w.stopped_reason && (
             <span className="flex min-w-0 items-center gap-2 text-xs leading-relaxed text-ink-3">
               <span className="shrink-0">{w.stopped_by ? `${stopActorLabel(w.stopped_by)}停止` : '上一轮运行失败'}</span>
@@ -441,21 +455,24 @@ function WorkerRow({
               </span>
             </span>
           )}
-          <span className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-ink-3">
-            <span className="min-w-0 truncate" title={w.intent_id}>{w.intent_id}</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+            <span className="min-w-0 truncate" title={w.intent_id}>意图 ID {w.intent_id}</span>
             {w.run_id && (
               <>
                 <span aria-hidden className="text-ink-3/60">·</span>
-                <span className="min-w-0 truncate" title={w.run_id}>run {w.run_id}</span>
+                <span className="min-w-0 truncate" title={w.run_id}>最近运行 {w.run_id}</span>
                 {w.run_status ? <span className="shrink-0">（{statusLabel(w.run_status)}）</span> : null}
               </>
             )}
-            <span className="ml-auto shrink-0">{fmtTime(w.created_at)}</span>
+            <span className="ml-auto shrink-0">创建 {fmtTime(w.created_at)}</span>
           </span>
         </button>
-        <div className="flex shrink-0 items-center gap-1 self-center max-[460px]:w-full max-[460px]:justify-end">
-          {/* 跨页联动（docs/34 §4）：worker = 意图 + 最近 run，所以两个入口
-              各自指向图谱的 s:<id> 与运行页的 run。回调没传时不渲染。 */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1 self-center max-[640px]:w-full max-[640px]:justify-end">
+          {onOpenIntent && (
+            <Button size="xs" variant="ghost" data-testid="worker-open-intent" onClick={() => onOpenIntent(w.intent_id)}>
+              查看意图
+            </Button>
+          )}
           {onOpenGraphIntent && w.intent_id && (
             <Button
               size="xs"
@@ -472,10 +489,10 @@ function WorkerRow({
               size="xs"
               variant="ghost"
               data-testid="worker-open-run"
-              title="在运行页打开这个 worker 的最近 run"
+              title="查看最近一次运行记录"
               onClick={() => onOpenRun(w.run_id!)}
             >
-              运行
+              最近运行
             </Button>
           )}
           {w.status === 'parked' ? (
@@ -495,11 +512,11 @@ function WorkerRow({
               variant="outline"
               className={terminal ? 'shrink-0' : 'shrink-0 border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive'}
               disabled={terminal}
-              title={terminal ? '已结束：不用再 kill' : '标记操作员停止并取消当前 run，结算后落为停放（需二次确认）'}
+              title={terminal ? '执行者已结束' : '停止执行者，取消当前运行并停放意图'}
               onClick={onKill}
             >
               <Power className="h-3 w-3" />
-              kill
+              停止
             </Button>
           )}
         </div>
@@ -508,13 +525,12 @@ function WorkerRow({
       {selected && (
         <div className="space-y-1.5 border-t border-hairline px-3 py-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-ink-3">
-            <span>参与者 {w.participant_id}</span>
             {w.profile && <span>profile {w.profile}</span>}
             {w.resolved_profile && w.resolved_profile !== w.profile && (
               <span title="run 实际解析到的模型配置">实际 {w.resolved_profile}</span>
             )}
-            {w.model && <span>model {w.model}</span>}
-            {w.node && <span>node {w.node}</span>}
+            {w.model && <span>模型 {w.model}</span>}
+            {w.node && <span>节点 {w.node}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-ink-3">
             {w.created_by_participant_id && <span>创建者 {w.created_by_participant_id}</span>}

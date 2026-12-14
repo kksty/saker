@@ -772,6 +772,7 @@ function api(url) {
         ...(selectedPages.includes('fleet') ? [fleetFailure] : []),
       ],
     };
+    case 'coverage': return { cells: [], blind_spots: [], hosts: [], tested: 0, untested: 0 };
     case 'evidence': return { evidence: [], total: 0, total_bytes: 0 };
     case 'goals': return { goals: twoGoalsArg ? [
       { id: 'g_current', statement: '拿到至少一个可复现的控制点，并留下可复核的证据', met: false, created_at: at,
@@ -1007,6 +1008,7 @@ function api(url) {
     let incompleteEvidence = false;
     let contextReads = 0;
     let holdIntentFacts = false;
+    let intercepted = 0;
     let showEvidence = false;
     let startupRoute;
     const failedReads = new Set();
@@ -1017,6 +1019,7 @@ function api(url) {
       if (msg.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = msg.params;
       const url = new URL(request.url);
+      intercepted++;
       try {
         if (startupRoute && (url.pathname.startsWith(startupRoute.chunk) || url.pathname === startupRoute.api)) {
           await pause(startupDelayMs);
@@ -1094,6 +1097,8 @@ function api(url) {
       } catch (error) {
         errors.push(error.message);
         await call('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+      } finally {
+        intercepted--;
       }
     });
     await call('Page.enable'); await call('Runtime.enable');
@@ -1655,6 +1660,74 @@ function api(url) {
       assert.ok(png.length > (id === 'evidence-preview' ? 8000 : 15000), `unexpectedly small screenshot of ${id}`);
       fs.writeFileSync(path.join(out, name), png);
       captured.push({ page: id, file: path.relative(root, path.join(out, name)), width, height, theme: themeArg || 'default', bytes: png.length });
+      if (id === 'run-failures' && width >= 1024) {
+        // Search for a historic attempt behind a newer retry. A group-only click
+        // used to lose the match and show the latest, still-running attempt.
+        await evaluate(`document.querySelector('[aria-label="运行状态筛选"] button').click()`);
+        await evaluate(`(() => {
+          const input = document.querySelector('[aria-label="过滤运行"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'r_failed_new');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitFor(`document.querySelector('[aria-label="执行者与运行记录"] button')?.textContent.includes('历史记录')`, 'history hit');
+        await evaluate(`document.querySelector('[aria-label="执行者与运行记录"] button').click()`);
+        await waitFor(`new URLSearchParams(location.search).get('run') === 'r_failed_new'
+          && document.querySelector('[data-testid="run-failure-summary"]')?.innerText.includes('示例日志异常')`, 'history hit opens the matching journal');
+        await evaluate(`(() => {
+          const input = document.querySelector('[aria-label="过滤运行"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+      }
+      if (id === 'runs' && !clickArg) {
+        // A single-line row previously cut off the intent and hid its owner in
+        // a tooltip. Check the actual list width, including the phone disclosure.
+        const toggle = `[...document.querySelectorAll('main button[aria-expanded]')].find(b => b.textContent.startsWith('运行列表'))`;
+        const narrow = await evaluate(`Boolean(${toggle}.offsetWidth)`);
+        if (narrow) await evaluate(`${toggle}.click()`);
+        await waitFor(`(() => {
+          const list = document.querySelector('[aria-label="执行者与运行记录"]');
+          const row = list.querySelector('button');
+          return row.clientHeight >= 72 && row.innerText.includes('核对账户访问边界')
+            && row.innerText.includes('pt_in_access') && row.scrollWidth <= row.clientWidth
+            && list.scrollWidth <= list.clientWidth;
+        })()`, 'the intent and executor are readable together');
+        if (narrow) await evaluate(`${toggle}.click()`);
+        const query = 'document.querySelector(\'[aria-label="搜索已载入事件"]\')';
+        await evaluate(`(() => {
+          const input = ${query};
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '超时');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitFor(`document.querySelectorAll('[aria-label="运行事件组"] article').length === 1`, 'event search narrows results');
+        const focus = `[...document.querySelectorAll('main button')].find(b => b.textContent.includes('专注'))`;
+        await evaluate(`${focus}.click()`);
+        await waitFor(`${focus}.textContent.includes('退出') && !document.querySelector('.saker-run-summary').offsetHeight
+          && ${query}.value === '超时' && document.querySelector('.saker-run-stream').clientHeight > 140`, 'focus preserves search');
+        await evaluate(`${focus}.click()`);
+        await waitFor(`document.querySelector('.saker-run-summary').offsetHeight && ${query}.value === '超时'`, 'restore details');
+        // The three destinations must resolve the same record, including on mobile.
+        const follow = async (id, target) => {
+          await evaluate(`document.querySelector('[data-testid="${id}"]').click()`);
+          await waitFor(target, id);
+        };
+        const worker = `document.querySelector('[data-worker-id="in_access"][data-selected="true"]')?.innerText.includes('pt_in_access')`;
+        await follow('run-open-worker', worker);
+        await follow('worker-open-intent', `document.querySelector('[data-testid="detail-title"]')?.textContent.includes('核对账户访问边界')`);
+        await follow('intent-open-worker', worker);
+        await follow('worker-open-run', `new URLSearchParams(location.search).get('run') === 'r_access'
+          && document.querySelector('.saker-run-summary')?.innerText.includes('r_access')`);
+        await waitFor(`!!document.querySelector('[aria-label="运行事件组"] article')`, 'the selected journal loads');
+        assert.deepEqual(errors, []);
+      }
+      if (id === 'workers') {
+        // A short phone viewport used to shrink the roster underneath the policy panel.
+        assert.ok(await evaluate(`(() => {
+          const roster = document.querySelector('[aria-label="执行者名单"]').closest('section');
+          const policy = document.querySelector('main details');
+          return roster.getBoundingClientRect().bottom <= policy.getBoundingClientRect().top;
+        })()`), 'the policy panel follows the roster without covering its rows');
+      }
       if (id === 'fleet' && width >= 1024 && !clickArg) {
         await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === '只看在跑').click()`);
         await waitFor(`!document.querySelector('[aria-label="时间窗内的失败运行"]')
@@ -1936,6 +2009,11 @@ function api(url) {
           fullCanvas, 'leaving the path restores the full canvas and its selection');
       }
     }
+    // A delayed intent read may outlive the last assertion after switching
+    // back to a run. Let its intercepted response finish before closing CDP.
+    for (let i = 0; i < 100 && intercepted; i++) await pause(25);
+    assert.equal(intercepted, 0, 'all fixture responses finished');
+    assert.deepEqual(errors, []);
     console.log(JSON.stringify({
       passed: true, screenshots: captured, synthetic: true, runtimeErrors: errors,
       ...(measureStartup ? { startupDelayMs, startup } : {}),

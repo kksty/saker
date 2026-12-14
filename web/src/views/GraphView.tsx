@@ -18,9 +18,8 @@
 // receives it as a prop and owns every graph-local poll (runs / changes).
 
 import { errorText } from '@/lib/error-text'
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
-  Activity,
   BookMarked,
   BrainCircuit,
   ArrowUpRight,
@@ -28,7 +27,6 @@ import {
   MonitorPlay,
   ChevronsUpDown,
   FileText,
-  Gauge,
   FolderKanban,
   LayoutDashboard,
   MessagesSquare,
@@ -72,11 +70,9 @@ import { SealGoalDialog, type SealGoalRef } from '@/components/SealGoalDialog'
 import { ProjectChromeContext } from '@/components/Page'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { SideNav } from '@/components/SideNav'
-import type { CommanderTab } from '@/views/CommanderView'
-import type { EvidenceTab } from '@/views/EvidenceHub'
-import type { RuntimeTab } from '@/views/ExecutionEnv'
-import type { RunTab } from '@/views/RunCenter'
-import type { StateTab } from '@/views/StateCenter'
+import type { Destination } from '@/components/QuickSwitch'
+import { TabBar, TabPanel } from '@/components/TabBar'
+import { GROUP_TABS, type GroupID, type ProjectTab as TabID } from '@/lib/project-tabs'
 import { api, gotoProject } from '@/lib/api'
 import { projectCloseoutGoal, projectPauseState } from '@/lib/project-controls'
 import { inboxBadge } from '@/lib/inbox-summary'
@@ -93,7 +89,7 @@ import { readViewMemory, writeViewMemory } from '@/lib/view-memory'
 // Lazy chunks. One loader per rail item, used twice: `lazy` renders it and the
 // rail's hover prefetch starts the download early. Keeping a single definition
 // means the chunk a hover warms is always the chunk the panel imports. The
-// merged groups load their TabBar + all child panels as one chunk (T2).
+// group containers load only when the operator reaches for that view.
 // ---------------------------------------------------------------------------
 const PANEL_LOADERS = {
   overview: () => import('@/views/Overview').then((m) => ({ default: m.Overview })),
@@ -133,17 +129,14 @@ const CommanderView = lazy(PANEL_LOADERS.commander)
 const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
 
 // ---------------------------------------------------------------------------
-// Navigation model (docs/34 §1.1). 12 rail items in 3 groups; six of them are
-// merged pages whose tabs live in `?tab=`. 漏洞 is one of 证据's tabs now, not a
-// rail row of its own.
-// ---------------------------------------------------------------------------
+// The shell places the selected group's subpages beside or above the content.
 const NAV = [
   { id: 'overview', label: '概览', icon: LayoutDashboard },
   { id: 'graph', label: '图谱', icon: Waypoints },
-  { id: 'state', label: '状态', icon: Gauge },
+  ...GROUP_TABS.state.tabs,
   { id: 'docs', label: '项目文档', icon: ScrollText },
   { id: 'messages', label: '通信', icon: MessagesSquare },
-  { id: 'runs', label: '运行', icon: Activity },
+  ...GROUP_TABS.runs.tabs,
   { id: 'access', label: '访问与交接', icon: ShieldCheck },
   { id: 'evidence', label: '证据', icon: Paperclip },
   { id: 'playbooks', label: '战场知识', icon: BookMarked },
@@ -152,34 +145,26 @@ const NAV = [
   { id: 'runtime', label: '执行环境', icon: Server },
 ] as const
 
-type ViewID = (typeof NAV)[number]['id']
+type ViewID = PanelID
+type NavID = (typeof NAV)[number]['id']
 
-const NAV_GROUPS: { label: string; items: readonly ViewID[] }[] = [
-  { label: '项目现场', items: ['overview', 'graph', 'state', 'docs', 'messages', 'runs', 'access'] },
+// Intent, executor and run are distinct destinations. The existing view/tab
+// addresses still open the same records and keep browser history intact.
+const NAV_GROUPS: { label: string; items: readonly NavID[] }[] = [
+  { label: '项目现场', items: ['overview', 'graph', 'docs', 'messages'] },
+  { label: '意图与执行', items: ['state', 'workers', 'runs', 'actions', 'focus'] },
   { label: '发现与证据', items: ['evidence', 'playbooks', 'reports'] },
-  { label: '指挥与运行', items: ['commander', 'runtime'] },
+  { label: '指挥与环境', items: ['commander', 'access', 'runtime'] },
 ]
 
-const GROUP_IDS = ['runs', 'runtime', 'commander', 'evidence', 'state'] as const
-type GroupID = (typeof GROUP_IDS)[number]
+// State and run records keep their old grouped URLs, but each destination
+// now has a dedicated rail entry. Only nested sections restore the last tab.
+function directGroup(view: string): view is 'state' | 'runs' {
+  return view === 'state' || view === 'runs'
+}
 
-// The tab unions come from the containers T2 owns: importing them (type-only,
-// erased at build time) makes a renamed tab a compile error here instead of a
-// dead link at runtime.
-type TabID = RunTab | RuntimeTab | CommanderTab | EvidenceTab | StateTab
-
-const RUN_TABS = ['runs', 'workers', 'actions'] as const satisfies readonly RunTab[]
-const RUNTIME_TABS = ['nodes', 'terminal', 'repl', 'toolbox'] as const satisfies readonly RuntimeTab[]
-const COMMANDER_TABS = ['decisions', 'memory'] as const satisfies readonly CommanderTab[]
-const EVIDENCE_TABS = ['vulns', 'evidence', 'traffic', 'assets'] as const satisfies readonly EvidenceTab[]
-const STATE_TABS = ['state', 'focus'] as const satisfies readonly StateTab[]
-
-const GROUP_TABS: Record<GroupID, { tabs: readonly TabID[]; default: TabID }> = {
-  runs: { tabs: RUN_TABS, default: 'runs' },
-  runtime: { tabs: RUNTIME_TABS, default: 'nodes' },
-  commander: { tabs: COMMANDER_TABS, default: 'decisions' },
-  evidence: { tabs: EVIDENCE_TABS, default: 'evidence' },
-  state: { tabs: STATE_TABS, default: 'state' },
+function nestedGroup(id: string): id is Exclude<GroupID, 'state' | 'runs'> {
+  return Object.hasOwn(GROUP_TABS, id) && !directGroup(id)
 }
 
 // Old `?view=` ids → merged group + tab (docs/34 §1.1). Plain pages map to
@@ -223,13 +208,14 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
 // pattern as `run`/`intent` — no new route. `claim` addresses one assertion
 // version of that fact, while `compare`/`compare_claim` carry a side-by-side
 // comparison into the fact panel (docs/03 §7 batch 6).
-const RECORD_KEYS = ['run', 'run_group', 'run_status', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'claim', 'compare', 'compare_claim', 'report', 'participant', 'request'] as const
+const RECORD_KEYS = ['run', 'run_group', 'run_status', 'worker', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'claim', 'compare', 'compare_claim', 'report', 'participant', 'request'] as const
 type RecordKey = (typeof RECORD_KEYS)[number]
 
 const RECORD_OWNERS: Record<RecordKey, ViewID> = {
   run: 'runs',
   run_group: 'runs',
   run_status: 'runs',
+  worker: 'runs',
   intent: 'state',
   vuln: 'evidence',
   // One exact call to point at, and the session that owns it when the run id is
@@ -271,12 +257,12 @@ interface ViewTarget {
 }
 
 function isGroup(view: ViewID): view is GroupID {
-  return (GROUP_IDS as readonly string[]).includes(view)
+  return Object.hasOwn(GROUP_TABS, view)
 }
 
 function validTab(view: ViewID, tab: string | null | undefined): TabID | undefined {
   if (!tab || !isGroup(view)) return undefined
-  return GROUP_TABS[view].tabs.includes(tab as TabID) ? (tab as TabID) : undefined
+  return GROUP_TABS[view].tabs.find(item => item.id === tab)?.id
 }
 
 function resolveView(raw: string | null | undefined): ViewTarget | null {
@@ -319,8 +305,9 @@ interface ViewRoute {
 /** A record param already names the tab that renders it: `?view=runs&run=…`
  *  must open 运行记录 even when another tab of that group was visited last. */
 function recordTab(view: ViewID, params: URLSearchParams): TabID | undefined {
-  if (view === 'runs' && (params.get('run') || params.get('run_group') || params.get('run_status'))) return 'runs'
-  if (view === 'state' && (params.get('intent') || params.get('goal'))) return 'state'
+  if (view === 'runs' && params.get('worker')) return 'workers'
+  if (view === 'runs') return 'runs'
+  if (view === 'state') return 'state'
   // 一条漏洞记录由漏洞 tab 渲染；`?vuln=` 单独出现时 resolveRoute 也已补上
   // `view=vulns`，这里保证显式 `?view=evidence&vuln=…` 也打开那个 tab。
   if (view === 'evidence' && params.get('vuln')) return 'vulns'
@@ -415,6 +402,12 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const route = useMemo(() => resolveRoute(location, scope), [location, scope])
   const view = route.view
   const tab = route.tab
+  const panelId = useId()
+  const [railExpanded, setRailExpanded] = useState(false)
+  const activeNav = directGroup(view) ? tab : view
+  const pageLabel = NAV.find(item => item.id === activeNav)!.label
+  const subpages = nestedGroup(view) ? GROUP_TABS[view].tabs : undefined
+  const tabLabel = subpages?.find(item => item.id === tab)?.label
 
   // The snapshot itself lives in the shell so leaving the map does not refetch
   // it; the map's own polls (runs / changes, and the 实时 reload) live in
@@ -462,8 +455,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   // The tab names the engagement and the panel: several projects/panels open in
   // parallel are otherwise indistinguishable tabs.
   useEffect(() => {
-    document.title = pageTitle([projectName, NAV.find((n) => n.id === view)?.label])
-  }, [projectName, view])
+    document.title = pageTitle([projectName, tabLabel ?? pageLabel])
+  }, [projectName, tabLabel, pageLabel])
 
   const hash = route.hash ? decodeLocationPart(route.hash.replace(/^#/, '')) : ''
   // A fact record is addressed by `?fact=`; the hash stays the map's own node /
@@ -605,7 +598,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       // `fact` is the same: a report/premise link names one record to read now,
       // and a remembered `?fact=` would reopen it after the operator moved on.
       // `claim`/`compare*` address the same one-visit read.
-      if (key === 'call' || key === 'session' || key === 'fact' || key === 'claim' || key === 'compare' || key === 'compare_claim' || key === 'handoff' || key === 'request' || key === 'run_status') continue
+      if (key === 'worker' || key === 'call' || key === 'session' || key === 'fact' || key === 'claim' || key === 'compare' || key === 'compare_claim' || key === 'handoff' || key === 'request' || key === 'run_status') continue
       // A link from the graph filters this visit. The communication rail still
       // opens the whole conversation when coming from another page.
       if (key === 'participant' && returning) continue
@@ -637,18 +630,24 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   /** Rail clicks and alias navigation: `?view` may be an old view id. */
   function selectView(next: string) {
     const target = resolveView(next)
-    if (target) openView(target.view, { tab: target.tab })
+    if (target) openView(target.view, { tab: target.tab ?? (directGroup(target.view) ? target.view : undefined) })
   }
 
-  /** Tab clicks inside a merged group: same view, new tab (push). */
-  function selectTab(next: TabID) {
-    if (!isGroup(view) || !GROUP_TABS[view].tabs.includes(next)) return
-    // The tab is part of the URL, so this panel swap is one `navigate` call: the
-    // URL and the React state commit together, and nothing animates the swap.
-    openView(view, { tab: next })
+  function openWorker(intentID: string) {
+    openView('runs', { tab: 'workers', params: { worker: intentID } })
   }
 
-  /** Cross-page link: one direction on the state page (`?intent=`). */
+  function selectRail(id: NavID) {
+    if (activeNav !== id) selectView(id)
+  }
+
+  const tabBar = subpages && tab && (
+    <TabBar<TabID> tabs={subpages} tab={tab} onTab={next => {
+      if (next !== tab) openView(view, { tab: next })
+    }} ariaLabel={pageLabel} panelId={panelId} vertical={railExpanded} />
+  )
+
+  /** Open the selected intent. */
   function openIntent(intentID: string) {
     openView('state', { tab: 'state', params: { intent: intentID, goal: undefined } })
   }
@@ -776,8 +775,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       />
     ) : view === 'state' ? (
       <StateCenter
-        tab={tab as StateTab}
-        onTab={selectTab}
+        tab={tab as TabID<'state'>}
+        onOpenWorker={openWorker}
         onNavigate={selectView}
         boardState={boardState}
         // ProjectState's 图谱 entry opens the direction on the map (docs/34
@@ -789,11 +788,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         onOpenFact={openFact}
       />
     ) : view === 'evidence' ? (
-      <EvidenceHub tab={tab as EvidenceTab} onTab={selectTab} lockedProject={current} />
+      <EvidenceHub tab={tab as TabID<'evidence'>} lockedProject={current} />
     ) : view === 'runs' ? (
       <RunCenter
-        tab={tab as RunTab}
-        onTab={selectTab}
+        tab={tab as TabID<'runs'>}
+        onOpenWorker={openWorker}
+        workerIntent={route.params.get('worker')}
+        onClearWorker={() => openView('runs', { tab: 'workers' })}
         onOpenIntent={openIntent}
         onOpenGraphIntent={(id) => openGraphNode(`s:${id}`)}
         onOpenRun={openRun}
@@ -811,13 +812,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     ) : view === 'access' ? (
       <Access inbox={inbox} onOpenInbox={(request) => openView('overview', { params: { request } })} />
     ) : view === 'commander' ? (
-      <CommanderView tab={tab as CommanderTab} onTab={selectTab} board={board} />
+      <CommanderView tab={tab as TabID<'commander'>} board={board} />
     ) : view === 'playbooks' ? (
       <Playbooks />
     ) : view === 'reports' ? (
       <Reports onOpenFact={openFact} />
     ) : view === 'runtime' ? (
-      <ExecutionEnv tab={tab as RuntimeTab} onTab={selectTab} />
+      <ExecutionEnv tab={tab as TabID<'runtime'>} />
     ) : null
 
   // One verdict for the buttons, from the backend action contract
@@ -987,11 +988,18 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       <ConsoleRail
         title="项目工作区"
         projectName={projectName || current}
-        active={view}
+        active={activeNav}
+        onExpandedChange={setRailExpanded}
         destinations={() => [
-          ...NAV_GROUPS.flatMap(group => group.items.map(id => {
+          ...NAV_GROUPS.flatMap(group => group.items.flatMap<Destination>(id => {
             const item = NAV.find(entry => entry.id === id)!
-            return { ...item, group: group.label, current: view === id, select: () => selectView(id) }
+            if (!nestedGroup(id)) {
+              return [{ ...item, group: group.label, current: activeNav === id, select: () => selectRail(id) }]
+            }
+            return GROUP_TABS[id].tabs.map(child => ({
+              ...child, id: id + '/' + child.id, group: item.label, current: view === id && tab === child.id,
+              select: () => { if (view !== id || tab !== child.id) openView(id, { tab: child.id }) },
+            }))
           })),
           { id: 'global', label: '全局控制台', group: '态势', icon: LayoutDashboard, select: () => navigate('/g/') },
           { id: 'projects', label: '项目列表', group: '全局', icon: FolderKanban, select: () => navigate('/g/?view=projects') },
@@ -1032,16 +1040,19 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                 {group.items.map((id) => {
                   const item = NAV.find((entry) => entry.id === id)!
                   return (
-                    <SideNav
-                      key={item.id}
-                      active={view === item.id}
-                      icon={item.icon}
-                      label={item.label}
-                      badge={item.id === 'overview' ? badge?.text : undefined}
-                      badgeTitle={item.id === 'overview' ? badge?.title : undefined}
-                      onClick={() => selectView(item.id)}
-                      onIntent={() => prefetchRegistry.prefetch(item.id)}
-                    />
+                    <div key={item.id}>
+                      <SideNav
+                        active={activeNav === item.id}
+                        icon={item.icon}
+                        label={item.label}
+                        subpages={nestedGroup(id) ? GROUP_TABS[id].tabs.map(child => child.label).join(' / ') : undefined}
+                        badge={item.id === 'overview' ? badge?.text : undefined}
+                        badgeTitle={item.id === 'overview' ? badge?.title : undefined}
+                        onClick={() => selectRail(item.id)}
+                        onIntent={() => prefetchRegistry.prefetch(VIEW_ALIASES[item.id].view)}
+                      />
+                      {railExpanded && view === item.id && tabBar}
+                    </div>
                   )
                 })}
               </div>
@@ -1081,8 +1092,15 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
               />
             </Suspense>
           ) : (
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <Suspense fallback={<PageSkeleton />}>{panel}</Suspense>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              {!railExpanded && tabBar}
+              {subpages && tab ? (
+                <TabPanel panelId={panelId} tab={tab}>
+                  <Suspense fallback={<PageSkeleton />}>{panel}</Suspense>
+                </TabPanel>
+              ) : (
+                <Suspense fallback={<PageSkeleton />}>{panel}</Suspense>
+              )}
             </div>
           )}
         </ProjectChromeContext.Provider>

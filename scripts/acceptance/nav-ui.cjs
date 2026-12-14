@@ -1,8 +1,5 @@
-// Offline browser acceptance for the merged project rail (docs/34): 12 items in
-// 3 groups, old `?view=` ids resolving to their merged group + tab, and the tab
-// strip rendering the canonical URL. Every HTTP response is mocked (fixtures
-// from .build/ui-qa/messages-fixture, static files from internal/web/static):
-// no console, model or live data is touched.
+// Offline acceptance for project navigation, aliases, tab and scroll memory.
+// Synthetic responses and the embedded bundle only.
 // Run with node scripts/acceptance/nav-ui.cjs; SAKER_CHROME overrides Chrome.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,7 +8,6 @@ const assert = require('node:assert/strict');
 
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, '.build/ui-qa');
-const fixtures = path.join(out, 'messages-fixture');
 const staticRoot = path.join(root, 'internal/web');
 fs.mkdirSync(out, { recursive: true });
 
@@ -53,14 +49,6 @@ function pngSize(buffer) {
 }
 
 // ---- mocked HTTP -----------------------------------------------------------
-const apiRoutes = new Map([
-  ['/api/projects', 'projects.json'],
-  ['/p/fixture/api/board', 'board.json'],
-  ['/p/fixture/api/participants', 'participants.json'],
-  ['/p/fixture/api/ioa/events', 'ioa.json'],
-  ['/api/ioa/events', 'ioa.json'],
-  ['/p/fixture/api/messages', 'messages.json'],
-]);
 const CONTENT_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -72,11 +60,14 @@ const CONTENT_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-// Minimal valid shapes for the pages the merged-nav aliases open. The fixture
-// files above cover the messages page; these endpoints are otherwise answered
-// with `{}`, which is not a valid body for a page that renders it directly
-// (e.g. Workers reads peer_policy.allow on mount).
 const INLINE_ROUTES = {
+  '/api/projects': { projects: [{ id: 'fixture', name: '离线导航示例' }] },
+  '/p/fixture/api/board': { case: 'fixture', project_paused: true, decider: { enabled: false, paused: true }, facts: { total: 0 }, evidence: 0, intents: { total: 0, running: 0 }, runs: { total: 0 }, goals: { total: 0, open: [] }, frontier: [], playbooks: {}, running_intents: [] },
+  '/p/fixture/api/participants': { participants: [] },
+  '/p/fixture/api/messages': { messages: [] },
+  '/p/fixture/api/workers': { workers: [] },
+  '/p/fixture/api/runs': { runs: [] },
+  '/p/fixture/api/ioa/events': { records: [], sessions: {}, participants: {} },
   '/p/fixture/api/peers': { mode: 'open', peer_policy: { allow: [] } },
   '/p/fixture/api/premise-policy': { premise_policy: 'verified_only', effective: 'verified_only' },
   '/p/fixture/api/focus': {
@@ -99,13 +90,14 @@ const INLINE_ROUTES = {
   // Enough evidence rows to make the evidence page taller than the viewport so
   // the scroll-memory check has something to scroll.
   '/p/fixture/api/evidence': {
+    total: 80, total_bytes: 85080,
     evidence: Array.from({ length: 80 }, (_, i) => ({
       id: 'ev_' + String(i).padStart(3, '0'),
       uri: 'evidence/fixture/file-' + String(i).padStart(3, '0') + '.txt',
       name: 'file-' + String(i).padStart(3, '0') + '.txt',
       mime: 'text/plain',
       size: 1024 + i,
-      intent_id: 'intent_in_1',
+      intent_id: 'intent_in_1', run_id: 'r_fixture',
       created_at: '2026-11-12T10:' + String(i % 60).padStart(2, '0') + ':00+08:00',
     })),
   },
@@ -121,14 +113,6 @@ function mockedResponse(url) {
       code: 200,
       type: CONTENT_TYPES[path.extname(file)] || 'application/octet-stream',
       body: fs.readFileSync(file),
-    };
-  }
-  const fixture = apiRoutes.get(url.pathname);
-  if (fixture) {
-    return {
-      code: 200,
-      type: 'application/json; charset=utf-8',
-      body: fs.readFileSync(path.join(fixtures, fixture)),
     };
   }
   if (INLINE_ROUTES[url.pathname]) {
@@ -254,7 +238,7 @@ function mockedResponse(url) {
       const nav = document.querySelector('nav[aria-label="项目导航"]');
       const groups = [...nav.children].map((group) => {
         const labelNode = group.querySelector(':scope > div:first-child');
-        const items = [...group.querySelectorAll('button')].map((b) => {
+        const items = [...group.querySelectorAll('.saker-nav-item')].map((b) => {
           const span = b.querySelector('span');
           return {
             // Accessible name = the label span (a badge would be a separate span).
@@ -277,45 +261,21 @@ function mockedResponse(url) {
       const g = rail.groups.find((x) => x.label === label);
       return g ? g.items.map((i) => i.name) : [];
     };
-    const taskScene = section('项目现场');
     const allItems = rail.groups.flatMap((g) => g.items.map((i) => i.name));
 
+    const expectedGroups = {
+      '项目现场': ['概览', '图谱', '项目文档', '通信'],
+      '意图与执行': ['意图', '执行者', '运行记录', '外部动作', '焦点'],
+      '发现与证据': ['证据', '战场知识', '报告'],
+      '指挥与环境': ['决策', '访问与交接', '执行环境'],
+    };
+    check('侧栏分组顺序', JSON.stringify(groupLabels) === JSON.stringify(Object.keys(expectedGroups)), Object.keys(expectedGroups), groupLabels);
+    for (const [label, names] of Object.entries(expectedGroups)) {
+      check(label, JSON.stringify(section(label)) === JSON.stringify(names), names, section(label));
+    }
+    const merged = ['协作', '资产', 'HTTP 流量', '执行', '工具与能力', '终端', 'REPL', '记忆'];
     check(
-      '3 个分组顺序 = 项目现场 / 发现与证据 / 指挥与运行',
-      JSON.stringify(groupLabels) === JSON.stringify(['项目现场', '发现与证据', '指挥与运行']),
-      ['项目现场', '发现与证据', '指挥与运行'],
-      groupLabels,
-    );
-    check(
-      '侧栏 12 项（21 → 12）',
-      allItems.length === 12,
-      12,
-      allItems,
-    );
-    check(
-      '「项目现场」顺序 = 概览/图谱/状态/通信/运行/访问与交接',
-      JSON.stringify(taskScene) === JSON.stringify(['概览', '图谱', '状态', '通信', '运行', '访问与交接']),
-      ['概览', '图谱', '状态', '通信', '运行', '访问与交接'],
-      taskScene,
-    );
-    const ip = (label) => taskScene.indexOf(label);
-    check('「通信」紧跟「状态」之后', ip('通信') === ip('状态') + 1, '通信 = 状态 + 1', { state: ip('状态'), messages: ip('通信') });
-    check('「访问与交接」是分组最后一项', ip('访问与交接') === taskScene.length - 1, 'index ' + (taskScene.length - 1), ip('访问与交接'));
-    check(
-      '「发现与证据」= 证据/漏洞/战场知识/报告',
-      JSON.stringify(section('发现与证据')) === JSON.stringify(['证据', '漏洞', '战场知识', '报告']),
-      ['证据', '漏洞', '战场知识', '报告'],
-      section('发现与证据'),
-    );
-    check(
-      '「指挥与运行」= 决策/执行环境',
-      JSON.stringify(section('指挥与运行')) === JSON.stringify(['决策', '执行环境']),
-      ['决策', '执行环境'],
-      section('指挥与运行'),
-    );
-    const merged = ['协作', '外部动作', '资产', 'HTTP 流量', '执行', '工具与能力', '终端', 'REPL', '记忆'];
-    check(
-      '被合并的旧页面不再出现在侧栏',
+      '子页不重复占用一级入口',
       merged.every((name) => !allItems.includes(name)),
       '不含 ' + merged.join('/'),
       allItems.filter((name) => merged.includes(name)),
@@ -329,7 +289,7 @@ function mockedResponse(url) {
     const checkAlias = async (path, expected) => {
       try {
         await call('Page.navigate', { url: 'http://saker.test/p/fixture/' + path });
-        await waitJS('Boolean(document.querySelector(\'[data-testid="view-tabs"]\'))', 'view tabs ' + path);
+        await waitJS('Boolean(document.querySelector(\'nav [aria-current="page"]\'))', 'active page ' + path);
         await waitJS(
           'new URL(location.href).searchParams.get("view") === ' + JSON.stringify(expected.view),
           'canonical view ' + path,
@@ -347,8 +307,8 @@ function mockedResponse(url) {
           state.view === expected.view &&
             state.tab === expected.tab &&
             state.active === expected.active &&
-            state.tabId === 'tab-' + expected.tab,
-          { view: expected.view, tab: expected.tab, active: expected.active, tabId: 'tab-' + expected.tab },
+            state.tabId === (expected.nested ? 'tab-' + expected.tab : null),
+          { view: expected.view, tab: expected.tab, active: expected.active, tabId: expected.nested ? 'tab-' + expected.tab : null },
           state,
         );
       } catch (e) {
@@ -360,33 +320,40 @@ function mockedResponse(url) {
         );
       }
     };
-    await checkAlias('?view=workers', { view: 'runs', tab: 'workers', active: '运行' });
-    await checkAlias('?view=traffic', { view: 'evidence', tab: 'traffic', active: '证据' });
-    await checkAlias('?view=focus', { view: 'state', tab: 'focus', active: '状态' });
+    await checkAlias('?view=workers', { view: 'runs', tab: 'workers', active: '执行者' });
+    await checkAlias('?view=traffic', { view: 'evidence', tab: 'traffic', active: '证据', nested: true });
+    await checkAlias('?view=focus', { view: 'state', tab: 'focus', active: '焦点' });
 
     // ---- 跳转跳回：标签记忆 + Page 滚动位置 ---------------------------------
     const base = 'http://saker.test/p/fixture/';
     const clickRail = async (label) => {
       await evalJS(`(() => { const nav = document.querySelector('nav[aria-label="项目导航"]'); const b = [...nav.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) throw Error('missing rail ' + ${JSON.stringify(label)}); b.click(); })()`);
     };
-    await call('Page.navigate', { url: base + '?view=runs&tab=workers' });
-    await waitJS('Boolean(document.querySelector(\'[data-testid="tab-workers"][aria-selected="true"]\'))', 'runs/workers tab');
-    await clickRail('图谱');
-    await waitJS('Boolean(document.querySelector(\'[data-testid="graph-canvas"]\'))', 'graph canvas');
-    await clickRail('运行');
-    await waitJS('Boolean(document.querySelector(\'[data-testid="view-tabs"]\'))', 'runs tabs after return');
-    const rememberedTab = await evalJS(
-      '(document.querySelector(\'[data-testid="view-tabs"] [aria-selected="true"]\') || {}).getAttribute ? document.querySelector(\'[data-testid="view-tabs"] [aria-selected="true"]\').getAttribute("data-testid") : null',
-    );
-    check(
-      '跳转离开再回到「运行」保留上次标签（执行者）',
-      rememberedTab === 'tab-workers',
-      'tab-workers',
-      rememberedTab,
-    );
+    // Siblings sharing a URL group must not restore each other's remembered tab.
+    for (const [label, tab] of [['执行者', 'workers'], ['运行记录', 'runs'], ['意图', 'state'], ['执行者', 'workers']]) {
+      await clickRail(label);
+      await waitJS(`document.querySelector('main h1')?.textContent === ${JSON.stringify(label)}`, label);
+      const selected = await evalJS('new URL(location.href).searchParams.get("tab")');
+      check(label + ' 直接打开对应页面', selected === tab, tab, selected);
+    }
+    await clickRail('通信');
+    await waitJS(`document.querySelector('main h1')?.textContent === '通信'`, 'messages');
+    await checkAlias('?view=runs', { view: 'runs', tab: 'runs', active: '运行记录' });
+    await call('Page.navigate', { url: base + '?view=traffic' });
+    await waitJS(`!!document.querySelector('aside [data-testid="tab-traffic"][aria-selected="true"]')`, 'traffic');
+    await clickRail('执行者');
+    await waitJS(`document.querySelector('main h1')?.textContent === '执行者'`, 'workers');
+    await clickRail('证据');
+    await waitJS(`!!document.querySelector('aside [data-testid="tab-traffic"][aria-selected="true"]')`, 'remembered evidence child');
+    await evalJS(`document.querySelector('[aria-label="收起侧栏"]').click()`);
+    await waitJS(`!!document.querySelector('[role="tablist"][aria-orientation="horizontal"]')`, 'compact tabs');
+    await evalJS(`document.querySelector('[aria-label="展开侧栏"]').click()`);
+    await waitJS(`!!document.querySelector('aside [role="tablist"][aria-orientation="vertical"]')`, 'expanded tabs');
+    check('切换侧栏宽度保留唯一的子页导航', await evalJS(`document.querySelectorAll('[role="tablist"]').length === 1`), 1, await evalJS(`document.querySelectorAll('[role="tablist"]').length`));
 
     await call('Page.navigate', { url: base + '?view=evidence&tab=evidence' });
     await waitJS('Boolean(document.querySelector(\'[data-testid="page-scroll"]\'))', 'evidence scroll body');
+    await waitJS(`document.querySelectorAll('[aria-label="证据文件"] li').length === 80`, 'evidence rows');
     const scrollInfo = await evalJS(`(() => {
       const el = document.querySelector('[data-testid="page-scroll"]');
       const before = { clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };

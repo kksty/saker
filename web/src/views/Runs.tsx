@@ -1,7 +1,7 @@
 import { errorText } from '@/lib/error-text'
 import { RunEventStream } from '@/components/RunEventStream'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Ban, Bot, Clock3, Coins, Copy, FileText, RefreshCw, Search, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Activity, Ban, Bot, Clock3, Coins, Copy, FileText, Maximize2, Minimize2, RefreshCw, Search, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react'
 import { cn } from '@cyber/theme'
 import {
   Badge, Button, Callout, EmptyState, Input, ScrollArea, Skeleton, SkeletonList,
@@ -46,27 +46,6 @@ import type { Event, Intent, Run } from '@/lib/types'
 
 const EVENT_INTERVAL_MS = 3000
 
-/**
- * One run row is 36px, the same height as the graph list rows (GraphListView):
- * status, direction/executor, model, start, duration, tokens and the warning
- * count all stay on the single line. The list body is its own @container (see
- * bodyClassName), so the column breakpoints below react to the left rail's real
- * width rather than the viewport: a narrow rail drops the model/start columns
- * first and keeps the identity column, instead of squeezing every column to
- * nothing. Tokens stay: a run may not have reported any, and then the cell is
- * blank rather than a fabricated 0.
- */
-const RUN_ROW = 'flex h-9 w-full min-w-0 items-center gap-x-1.5 px-2 text-left'
-const RUN_HEAD = 'flex shrink-0 items-center gap-x-1.5 border-b border-hairline px-2 py-1 text-[11px] leading-4 text-ink-3/80'
-const RUN_COL = {
-  status: 'w-[60px] shrink-0',
-  model: 'hidden w-[56px] shrink-0 truncate font-mono text-[11px] @sm:block',
-  start: 'hidden w-[52px] shrink-0 truncate text-right font-mono text-[11px] @md:block',
-  duration: 'w-[38px] shrink-0 text-right font-mono text-[11px]',
-  tokens: 'hidden w-[44px] shrink-0 truncate text-right font-mono text-[11px] @xs:block',
-  warnings: 'w-[22px] shrink-0 text-right text-[11px]',
-} as const
-
 /** This run's ledger token count, or undefined when no figure was reported.
  *  The status strip and the list row must agree on that unknown, so one helper
  *  reads the usage object the same way for both. */
@@ -103,7 +82,7 @@ function PurposeBadge({ purpose }: { purpose: string }) {
       )
     case 'verifier':
       return (
-        <Badge size="sm" variant="info" className={common} title="复核 run：独立重跑并给事实下 verdict">
+        <Badge size="sm" variant="info" className={common} title="按需独立核验并保存记录">
           <ShieldCheck className="h-3.5 w-3.5" /> 复核
         </Badge>
       )
@@ -122,23 +101,86 @@ function PurposeBadge({ purpose }: { purpose: string }) {
   }
 }
 
+// A group names an intent or support role. Its status and usage always
+// describe one concrete record, including when a historical run is selected.
+export function RunRow({ run, executor, count, active, historical, alsoRunning, onSelect }: {
+  run: Run
+  executor: ReturnType<typeof runExecutor>
+  count: number
+  active: boolean
+  historical: boolean
+  alsoRunning: boolean
+  onSelect: () => void
+}) {
+  const tokens = runTokenCount(run)
+  const warnings = !run.warnings_dismissed && run.warnings?.length
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={active}
+      className={cn(
+        'flex w-full min-w-0 flex-col gap-1.5 rounded-lg border px-3 py-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring/50',
+        active ? 'border-info/25 bg-info/[0.07] shadow-[inset_3px_0_0_var(--info)]' : 'border-transparent hover:bg-surface-2/70',
+      )}
+    >
+      <span className="flex w-full min-w-0 items-start gap-2">
+        <span className="saker-break min-w-0 flex-1 text-sm font-semibold leading-5 text-ink">
+          {run.purpose || run.intent_id ? executor.label : run.id}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 text-xs leading-5 text-ink-2">
+          <StatusDot status={statusKind(run.status)} className="size-1.5" />
+          {runStatusLabel(run)}
+        </span>
+      </span>
+      <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+        {run.purpose ? (
+          <span className="flex items-center gap-1.5">
+            <Bot aria-hidden="true" className="size-3.5 text-ink-3" />支持运行
+          </span>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <UserRound aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
+            <span className="shrink-0">执行者</span>
+            <code className="saker-break min-w-0">{executor.participantID || '未记录'}</code>
+          </span>
+        )}
+        <span className="saker-nums ml-auto shrink-0 text-ink-3">共 {fmtInt(count)} 次运行</span>
+      </span>
+      <span className="saker-nums flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
+        {historical && <span className="text-info">历史记录</span>}
+        {alsoRunning && <span className="text-info">另有运行中</span>}
+        <span title={fmtTime(run.started_at)}>开始于 {fmtAgo(run.started_at)}</span>
+        <span className="inline-flex items-center gap-1">
+          <Clock3 aria-hidden="true" className="size-3" />
+          <span className="sr-only">耗时</span>{fmtDuration(run.started_at, run.ended_at)}
+        </span>
+        {tokens != null && <span>{fmtInt(tokens)} Token</span>}
+        {warnings ? (
+          <span className="inline-flex items-center gap-1 font-medium text-warning" title={run.warnings?.join('\n')}>
+            <TriangleAlert aria-hidden="true" className="size-3.5" />{warnings} 条告警
+          </span>
+        ) : null}
+      </span>
+    </button>
+  )
+}
+
 export function Runs({
+  onOpenWorker,
   onOpenIntent,
   onOpenGraphIntent,
 }: {
+  onOpenWorker?: (id: string) => void
   onOpenIntent?: (id: string) => void
-  /** Cross-page link (docs/34 §4): open the run's direction on the graph as
+  /** Open the run's intent on the graph as
    *  `s:<intent id>`. Optional — without it no graph entry is rendered. */
   onOpenGraphIntent?: (intentID: string) => void
 }) {
   const runs = usePoll(api.runs, 4000)
-  // A run is keyed by run id; the direction it executed is the unit the
-  // operator reasons about. Joining intents into the list (and the detail)
-  // is what makes "which direction is this run?" answerable, and lets the
-  // page deep-link back to the state page for that intent.
+  // A single intent can have several runs across different sessions.
   const intents = usePoll(api.intents, 6000)
-  // The operator asks "which executor did the commander send this to", so the
-  // left list names the worker (participant) and its session, not an intent id.
+  // The executor address is stable across sessions.
   const participants = usePoll(api.participants, 8000)
   // The frozen input versions name fact ids; resolve their titles and links. It
   // is a read-only index, and an unloaded/old id still renders as its id.
@@ -148,15 +190,18 @@ export function Runs({
   const location = useConsoleLocation()
   const requestedRun = location.searchParams.get('run')
   const requestedGroup = location.searchParams.get('run_group')
-  const failedOnly = location.searchParams.get('run_status') === 'failed'
+  const status = location.searchParams.get('run_status')
+  const failedOnly = status === 'failed'
+  const runningOnly = status === 'running'
+  const filtered = failedOnly || runningOnly
   // A pending approval names its session, not its run: resolve the owner before
   // the history selector runs so the detail panel opens on the right attempt.
   const requestedSession = location.searchParams.get('session')
   const requestedCall = location.searchParams.get('call')
   const [savedSearch, setSavedSearch] = useSessionState('runs.search', '')
-  const [failureSearch, setFailureSearch] = useState('')
-  const filter = failedOnly ? failureSearch : savedSearch
-  const setFilter = failedOnly ? setFailureSearch : setSavedSearch
+  const [statusSearch, setStatusSearch] = useState('')
+  const filter = filtered ? statusSearch : savedSearch
+  const setFilter = filtered ? setStatusSearch : setSavedSearch
   const [events, setEvents] = useState<Event[]>([])
   const [eventRun, setEventRun] = useState<string | null>(null)
   const [eventError, setEventError] = useState('')
@@ -201,6 +246,7 @@ export function Runs({
 
 
   function selectRun(id: string, replace = false) {
+    if (!replace) setSidebarOpen(false)
     const query = runSelectionQuery(window.location.search, { run: id })
     navigate(window.location.pathname + '?' + query, replace)
   }
@@ -211,11 +257,11 @@ export function Runs({
     navigate(window.location.pathname + '?' + query, replace)
   }
 
-  function setFailedOnly(enabled: boolean) {
-    setFailureSearch('')
+  function setStatus(next: 'failed' | 'running' | 'all') {
+    setStatusSearch('')
     const params = new URLSearchParams(window.location.search)
     for (const key of ['run', 'run_group', 'call', 'session']) params.delete(key)
-    if (enabled) params.set('run_status', 'failed')
+    if (next !== 'all') params.set('run_status', next)
     else params.delete('run_status')
     navigate(`${window.location.pathname}?${params.toString()}`)
   }
@@ -227,6 +273,11 @@ export function Runs({
   }
 
   const groups = useMemo(() => groupRunHistory(runs.data ?? []), [runs.data])
+  const groupsByKey = useMemo(() => new Map(groups.map(group => [group.key, group])), [groups])
+  const runningGroups = useMemo(
+    () => groupRunHistory((runs.data ?? []).filter(run => run.status === 'running')),
+    [runs.data],
+  )
   const failedGroups = useMemo(
     () => groupRunHistory((runs.data ?? []).filter(run => run.status === 'failed'), run => run.ended_at || run.started_at),
     [runs.data],
@@ -252,15 +303,21 @@ export function Runs({
       .toLowerCase()
       .includes(needle)
   }
-  // Search every attempt but keep the full group so historical matches remain
-  // reachable in the selector, even when the latest run has a different model.
-  const filteredGroups = failedOnly ? failedGroups : groups
-  const visible = filteredGroups.filter(g => g.runs.some(matchesFilter))
+  // Keep the history selector intact when only an earlier model or session matches.
+  const filteredGroups = failedOnly ? failedGroups : runningOnly ? runningGroups : groups
+  const visible = filteredGroups.flatMap(group => {
+    const match = needle ? group.runs.find(matchesFilter) : group.runs[0]
+    return match ? [{ group, match }] : []
+  })
   const pinnedRun = requestedRun || requestedSession
-  const selectionGroups = failedOnly && !pinnedRun && !requestedGroup ? visible : filteredGroups
-  const { group: currentGroup, run: current } = selectRunHistory(
-    selectionGroups, requestedRun, requestedGroup, requestedSession,
-  )
+  // A selected live run can finish between polls. Keep its journal open and
+  // let the operator return to all runs without losing the selected record.
+  const selectionGroups = runningOnly && pinnedRun ? groups : filteredGroups
+  const selectFirst = filtered && !pinnedRun && !requestedGroup
+  const { group: currentGroup, run: current } = selectFirst
+    ? { group: visible[0]?.group, run: visible[0]?.match }
+    : selectRunHistory(selectionGroups, requestedRun, requestedGroup, requestedSession)
+  const viewingHistory = currentGroup && current?.id !== currentGroup.runs[0].id
   const selected = current?.id ?? null
   const loadedEvents = eventRun === selected ? events : []
   const lastFailureIndex = current?.status === 'failed'
@@ -283,8 +340,8 @@ export function Runs({
   // The group still follows new attempts within its own history.
   const currentGroupKey = currentGroup?.key
   useEffect(() => {
-    if (!failedOnly && !requestedSession && !requestedCall && !requestedRun && !requestedGroup && currentGroupKey) selectGroup(currentGroupKey, true)
-  }, [failedOnly, requestedSession, requestedCall, requestedRun, requestedGroup, currentGroupKey])
+    if (!filtered && !requestedSession && !requestedCall && !requestedRun && !requestedGroup && currentGroupKey) selectGroup(currentGroupKey, true)
+  }, [filtered, requestedSession, requestedCall, requestedRun, requestedGroup, currentGroupKey])
 
   useEffect(() => {
     const changedRun = eventRun !== selected
@@ -391,12 +448,40 @@ export function Runs({
   const streamLoading = eventsLoading || eventRun !== selected
   const runTokens = current ? runTokenCount(current) : undefined
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [focusedRun, setFocusedRun] = useState<string | null>(null)
+  const focused = !!selected && selected === focusedRun
+  const listRef = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    // A deep link can select an older group below the fold. Only move the list,
+    // without taking focus or scrolling the entire phone page down to the row.
+    const list = listRef.current
+    const viewport = list?.parentElement
+    const row = list?.querySelector<HTMLElement>('button[aria-pressed="true"]')
+    if (!row || !viewport || !viewport.clientHeight) return
+    const box = row.getBoundingClientRect()
+    const bounds = viewport.getBoundingClientRect()
+    if (box.top < bounds.top || box.bottom > bounds.bottom) viewport.scrollTop += box.top - bounds.top
+  }, [currentGroupKey, sidebarOpen, focused, needle])
+  const selectionHidden = current && ((runningOnly && current.status !== 'running') || !matchesFilter(current))
+  function revealCurrent(id: string) {
+    setSavedSearch('')
+    setStatusSearch('')
+    const params = new URLSearchParams(runSelectionQuery(window.location.search, { run: id }))
+    params.delete('run_status')
+    navigate(window.location.pathname + '?' + params)
+  }
+  const activeFilter = filtered ? status : 'all'
+  const filters = [
+    { id: 'all', label: '全部', groups },
+    { id: 'running', label: '运行中', groups: runningGroups },
+    { id: 'failed', label: '仅失败', groups: failedGroups },
+  ] as const
 
   return (
     // The header carries no refresh: the page polls every 4s and the list has
     // its own compact refresh for "I do not want to wait".
-    <Page title="运行" subtitle="查看单次运行的事件、会话、用量和历史记录。" className="@container" scroll={false}>
-      <div className={cn('flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain py-4 sm:py-5 @3xl:grid @3xl:grid-cols-[minmax(288px,32%)_minmax(0,1fr)] @3xl:gap-4 @3xl:overflow-hidden', pageGutter)}>
+    <Page title="运行记录" className="@container" scroll={false}>
+      <div className={cn('flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain py-3 sm:py-4 @3xl:grid @3xl:gap-4 @3xl:overflow-hidden', focused ? 'saker-run-focus @3xl:grid-cols-1' : '@3xl:grid-cols-[clamp(304px,35%,512px)_minmax(0,1fr)]', pageGutter)}>
         {/* Left: who ran. Scan-first, weaker than the detail. */}
         <WorkspaceSidebar
           label="运行列表"
@@ -405,25 +490,20 @@ export function Runs({
           onToggle={() => setSidebarOpen(open => !open)}
         >
           <Panel
-            title={`运行分组（${visible.length}${needle ? ` / ${filteredGroups.length}` : ''}）`}
+            title="按意图或角色分组"
             className="flex max-h-[min(52dvh,24rem)] min-h-0 flex-1 flex-col @3xl:max-h-none"
             bodyClassName="@container flex min-h-0 flex-1 flex-col p-0"
             extra={
-              <span className="saker-nums font-mono text-[11px] text-ink-3">
-                {failedOnly ? `失败 ${fmtInt(failedGroups.reduce((count, group) => count + group.runs.length, 0))} 次` : `共 ${fmtInt(runs.data?.length ?? 0)} 次`}
-              </span>
+              runs.data && <span className="saker-nums text-xs text-ink-3">{fmtInt(visible.length)} 组</span>
             }
           >
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
-              <Button size="xs" variant={failedOnly ? 'soft' : 'outline'} aria-pressed={failedOnly} onClick={() => setFailedOnly(!failedOnly)}>
-                <TriangleAlert aria-hidden="true" className={`size-3.5 ${failedOnly ? 'text-warning' : ''}`} /> 仅失败
-              </Button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2 pt-3">
               <div className="relative min-w-0 flex-1 basis-[110px]">
                 <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
                 <Input
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
-                  placeholder="搜索运行记录"
+                  placeholder="搜索意图、执行者、会话或模型"
                   className="h-8 pl-7 text-[12px]"
                   aria-label="过滤运行" title="按运行 ID、执行者、会话、意图标题或模型搜索"
                   type="search"
@@ -436,6 +516,20 @@ export function Runs({
               <Button size="icon-sm" variant="outline" className="shrink-0" aria-label="刷新执行者与运行记录" title="刷新执行者与运行记录" disabled={refreshing} onClick={refreshAll}>
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
               </Button>
+            </div>
+            <div role="group" aria-label="运行状态筛选" className="mx-3 mb-3 grid shrink-0 grid-cols-3 gap-1 rounded-lg bg-surface-2 p-1">
+              {filters.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={item.id === activeFilter}
+                  onClick={() => { if (activeFilter !== item.id) setStatus(item.id) }}
+                  className="flex min-h-7 items-center justify-center gap-1 rounded-md text-xs text-ink-2 hover:text-ink focus-visible:outline-ring aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm"
+                >
+                  {item.label}
+                  {runs.data && <span className="saker-nums text-[11px] text-ink-3">{fmtInt(item.groups.length)}</span>}
+                </button>
+              ))}
             </div>
             {/* Every poll on this page feeds the same list: a failed intent or
                 roster read degrades titles, executor labels and deep links, so it
@@ -453,23 +547,8 @@ export function Runs({
                 </Callout>
               </div>
             )}
-            {/* Column headers, not a real <table>: the rows are buttons that
-                select a group, and the list keeps its role=list semantics. The
-                same width constants drive both rows and headers so a hidden
-                column never leaves a stray header behind. */}
-            {visible.length > 0 && (
-              <div aria-hidden="true" className={cn(RUN_HEAD, "mx-2")}>
-                <span className={RUN_COL.status} title="分组内最近一次运行的状态">状态</span>
-                <span className="min-w-0 flex-1 truncate">意图 / 执行者</span>
-                <span className={RUN_COL.model}>模型</span>
-                <span className={RUN_COL.start}>开始</span>
-                <span className={RUN_COL.duration}>耗时</span>
-                <span className={RUN_COL.tokens}>tokens</span>
-                <span className={RUN_COL.warnings}>告警</span>
-              </div>
-            )}
             <div
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-hairline p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]"
               aria-busy={firstLoad}
             >
               {firstLoad && <SkeletonList count={5} />}
@@ -490,105 +569,40 @@ export function Runs({
                 <EmptyState
                   compact
                   icon={Search}
-                  title={failedOnly && !needle ? '没有失败运行' : '没有匹配的运行'}
+                  title={needle ? '没有匹配的运行' : failedOnly ? '没有失败运行' : '没有正在进行的运行'}
                   description={needle ? `没有匹配「${filter.trim()}」的运行。` : undefined}
-                  action={<Button size="sm" variant="outline" onClick={() => needle ? setFilter('') : setFailedOnly(false)}>{needle ? '清除搜索' : '查看全部运行'}</Button>}
+                  action={<Button size="sm" variant="outline" onClick={() => needle ? setFilter('') : setStatus('all')}>{needle ? '清除搜索' : '查看全部运行'}</Button>}
                 />
               )}
               <p role="status" aria-live="polite" className="sr-only">
                 显示 {visible.length} / {filteredGroups.length} 组运行
               </p>
-              <ul role="list" className="divide-y divide-hairline/60" aria-label="执行者与运行记录">
-                {visible.map((group, index) => {
-                  const r = group.runs[0]
-                  const executor = executorOf(r)
-                  const active = currentGroup?.key === group.key
-                  const warnCount = r.warnings?.length ?? 0
-                  const tokens = runTokenCount(r)
+              <ul role="list" ref={listRef} className="space-y-1" aria-label="执行者与运行记录">
+                {visible.map(({ group, match: r }, index) => {
+                  const active = currentGroup?.key === group.key && !selectionHidden
+                  const record = active && current ? current : r
+                  const history = groupsByKey.get(group.key)!
                   return (
                     <li
                       key={group.key}
-                      className={cn(
-                        'rounded-md transition-colors',
-                        index >= 6 ? '[contain-intrinsic-size:auto_2.25rem] [content-visibility:auto]' : '',
-                      )}
+                      className={index >= 6 ? '[contain-intrinsic-size:auto_6rem] [content-visibility:auto]' : ''}
                     >
-                      <button
-                        type="button"
-                        onClick={() => selectGroup(group.key)}
-                        aria-pressed={active}
-                        className={cn(
-                          RUN_ROW,
-                          'rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                          active
-                            ? 'bg-info/[0.07] text-ink shadow-[inset_2px_0_0_var(--info)]'
-                            : 'text-ink-2 hover:bg-surface-2/70 hover:text-ink',
-                        )}
-                      >
-                        <span className={cn(RUN_COL.status, 'flex min-w-0 items-center gap-1 overflow-hidden')} title={runStatusLabel(r)}>
-                          <span aria-hidden="true" className="flex shrink-0">
-                            <StatusDot status={statusKind(r.status)} className="h-1.5 w-1.5" />
-                          </span>
-                          <span className="truncate">{runStatusLabel(r)}</span>
-                          {group.running && r.status !== 'running' && (
-                            <span
-                              role="img"
-                              aria-label="组内另有运行中"
-                              title="组内另有运行中"
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-info"
-                            />
-                          )}
-                        </span>
-                        <span
-                          className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
-                          title={[executor.label, executor.detail, r.model].filter(Boolean).join(' · ')}
-                        >
-                          {r.purpose ? (
-                            <PurposeBadge purpose={r.purpose} />
-                          ) : (
-                            <span className="min-w-0 truncate font-medium text-ink">
-                              {executor.label}
-                            </span>
-                          )}
-                          {group.runs.length > 1 && (
-                            <span
-                              className="saker-nums shrink-0 font-mono text-[11px] text-ink-3"
-                              title={`组内共 ${group.runs.length} 次运行；在详情下拉里切换`}
-                            >
-                              ×{group.runs.length}
-                            </span>
-                          )}
-                          {needle && !matchesFilter(r) && (
-                            <span className="shrink-0 rounded bg-info/12 px-1 text-xs text-info" title="匹配历史运行，可在详情下拉选择">
-                              历史
-                            </span>
-                          )}
-                        </span>
-                        <span className={RUN_COL.model} title={r.model || '模型未记录'}>{r.model || '—'}</span>
-                        <span className={RUN_COL.start} title={`开始 ${fmtTime(r.started_at)}`}>{fmtAgo(r.started_at)}</span>
-                        <span
-                          className={RUN_COL.duration}
-                          title={`开始 ${fmtTime(r.started_at)}${r.ended_at ? ` · 结束 ${fmtTime(r.ended_at)}` : ' · 运行中'}`}
-                        >
-                          {fmtDuration(r.started_at, r.ended_at)}
-                        </span>
-                        <span className={RUN_COL.tokens} title={tokens === undefined ? '账本未记录这次运行的 Token' : `这次运行的 Token：${fmtInt(tokens)}`}>
-                          {tokens === undefined ? '' : fmtInt(tokens)}
-                        </span>
-                        {/* The warning count is a visible column, not a title-only
-                            detail: a collapsed row must still show ⚠N at a glance. */}
-                        <span className={RUN_COL.warnings}>
-                          {warnCount > 0 && !r.warnings_dismissed && (
-                            <span
-                              className="font-medium text-warning"
-                              title={(r.warnings ?? []).join('\n')}
-                              aria-label={`${warnCount} 条告警`}
-                            >
-                              ⚠{warnCount}
-                            </span>
-                          )}
-                        </span>
-                      </button>
+                      <RunRow
+                        run={record}
+                        executor={executorOf(record)}
+                        count={history.runs.length}
+                        historical={record.id !== history.runs[0].id}
+                        alsoRunning={history.running && record.status !== 'running'}
+                        active={active}
+                        onSelect={() => {
+                          if (active && record.id !== r.id) {
+                            setSidebarOpen(false)
+                            return
+                          }
+                          if (r !== group.runs[0] || runningOnly) selectRun(r.id)
+                          else selectGroup(group.key)
+                        }}
+                      />
                     </li>
                   )
                 })}
@@ -599,15 +613,41 @@ export function Runs({
 
         {/* Right: the selected run — heavier: status strip, config, stream. */}
         <Panel
-          className="flex min-h-0 min-w-0 shrink-0 flex-col"
+          className="saker-run-detail flex min-h-0 min-w-0 shrink-0 flex-col"
           bodyClassName="flex min-h-0 flex-1 flex-col p-0 @3xl:overflow-y-auto @3xl:overscroll-contain"
-          title={currentIntent?.title || (current ? purposeLabel(current.purpose || '') || '运行详情' : '运行详情')}
+          title={
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="saker-break text-base font-semibold">
+                {current && <span className="mr-2 text-xs font-normal text-ink-3">{current.purpose ? '支持运行' : current.intent_id ? '意图' : '运行'}</span>}
+                {currentIntent?.title || (current && purposeLabel(current.purpose)) || currentExecutor?.label || '运行详情'}
+              </h2>
+              {current && <StatusIndicator compact status={statusKind(current.status)} label={runStatusLabel(current)} />}
+            </div>
+          }
           extra={
             current && (
               <>
-                <span className="saker-nums hidden font-mono text-[11px] text-ink-3 sm:inline">
-                  {fmtTime(current.started_at)}
-                </span>
+                {currentGroup && !runningOnly ? (
+                  <>
+                    <span className="shrink-0 text-xs text-ink-3">{failedOnly ? '失败记录' : '历史'} {currentGroup.runs.length}</span>
+                    <Select
+                      value={pinnedRun || viewingHistory ? `run:${current.id}` : 'latest'}
+                      onValueChange={value => value === 'latest' ? selectGroup(currentGroup.key) : selectRun(value.slice(4))}
+                    >
+                      <SelectTrigger className="h-8 w-auto min-w-0 max-w-full gap-2 bg-card text-[12px]" aria-label="选择历史运行">
+                        <SelectValue>{pinnedRun || viewingHistory ? fmtTime(current.started_at) + ' · ' + runStatusLabel(current) : undefined}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent className="max-w-[calc(100vw-2rem)]">
+                        <SelectItem value="latest">{failedOnly ? '最近一次失败' : '跟随最新'}</SelectItem>
+                        {currentGroup.runs.map((run, index) => (
+                          <SelectItem key={run.id} value={`run:${run.id}`} className="text-[12px] [&>span:last-child]:break-all">
+                            {index === 0 ? '最新 · ' : ''}{fmtTime(run.started_at)} · {runStatusLabel(run)} · {run.generation ? `第 ${run.generation} 代 · ` : ''}{run.continued_from ? '续话 · ' : ''}{run.model ? `${run.model} · ` : ''}{run.id}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </>
+                ) : null}
                 {current.status === 'running' && (
                   <Button
                     size="xs"
@@ -631,7 +671,7 @@ export function Runs({
           {!current && !firstLoad && !runs.error && (
             <EmptyState
               icon={Activity}
-              title={requestedRun || requestedGroup || requestedSession ? '未找到指定运行' : failedOnly ? '没有可显示的失败运行' : '还没有运行'}
+              title={requestedRun || requestedGroup || requestedSession ? '未找到指定运行' : failedOnly ? '没有可显示的失败运行' : runningOnly ? '没有正在进行的运行' : '还没有运行'}
               description={requestedSession ? `没有找到会话 ${requestedSession} 对应的运行。` : "按执行者或角色选择一组运行，再从历史下拉框查看具体记录。"}
               action={
                 requestedRun || requestedGroup || requestedSession ? (
@@ -641,30 +681,35 @@ export function Runs({
             />
           )}
           {current && (
-            <div className="flex min-h-0 flex-col @3xl:h-full">
+            <div key={current.id} className="saker-run-content flex min-h-0 flex-col @3xl:h-full">
               {/* Status strip: the one-glance verdict + run totals. */}
-              <div className="saker-detail-header saker-run-summary shrink-0 space-y-2.5 border-b border-hairline px-3 py-3">
+              {selectionHidden && (
+                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface-2 px-3 py-1.5 text-xs text-ink-2">
+                  当前记录不在筛选结果中
+                  <Button size="xs" variant="outline" onClick={() => revealCurrent(current.id)}>清除筛选并定位</Button>
+                </div>
+              )}
+              {notice && <p role="status" className="px-3 py-1 text-xs text-ink-2">{notice}</p>}
+              {error && <p role="alert" className="saker-break px-3 py-1 text-xs text-destructive">操作失败：{error}。请检查连接后重试。</p>}
+              <div className="saker-detail-header saker-run-summary shrink-0 space-y-2 border-b border-hairline px-3 py-2" hidden={focused}>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-2 sm:gap-x-4">
-                  <StatusIndicator compact status={statusKind(current.status)} label={runStatusLabel(current)} />
-                  {pinnedRun && currentGroup && current.id !== currentGroup.runs[0].id && (
+                  {viewingHistory && (
                     <Badge size="sm" variant="secondary">历史记录</Badge>
                   )}
-                  <span className="saker-nums font-mono text-[11px] text-ink-3 sm:hidden">{fmtTime(current.started_at)}</span>
-                  <span className="saker-break min-w-0 text-[11px]">
-                    启动配置 · {current.configured_model || '未知'}　会话上报 · {current.session_model || '未知'}
-                    {!current.configured_model && !current.session_model && current.model && `　原记录 · ${current.model}`}
-                  </span>
-                  <span className="saker-break text-[11px] text-ink-3" title={current.controller_revision}>
-                    Saker · {current.controller_revision?.slice(0, 10) || '提交未知'}
-                    {current.controller_build_state === 'dirty' && '（构建时有未提交修改）'}
-                  </span>
-                  {current.node && <span className="saker-break min-w-0 text-xs text-ink-3">{current.node}</span>}
+                  {currentExecutor?.kind === 'executor' && currentExecutor.participantID && (
+                    <span className="saker-break text-xs">执行者 <code>{currentExecutor.participantID}</code></span>
+                  )}
+                  <span className="saker-nums text-xs">开始 {fmtTime(current.started_at)}</span>
+                  {current.session_model ? (
+                    <span className="saker-break text-xs">会话上报 {current.session_model}</span>
+                  ) : current.configured_model ? (
+                    <span className="saker-break text-xs">启动配置 {current.configured_model}</span>
+                  ) : current.model && <span className="saker-break text-xs">模型 {current.model}</span>}
+                  {current.node && <span className="saker-break min-w-0 text-xs text-ink-3">节点 {current.node}</span>}
                   {current.warnings?.length && !current.warnings_dismissed ? (
                     <span className="text-warning">⚠ {current.warnings.length} 条交接告警</span>
                   ) : null}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                  <div className="flex min-w-0 flex-1 basis-52 items-center gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1">
                     <span className="shrink-0 text-ink-3">运行 ID</span>
                     <code className="saker-break min-w-0 select-text text-ink-2">{current.id}</code>
                     <Button size="icon-sm" variant="ghost" aria-label="复制运行 ID" title="复制运行 ID"
@@ -675,10 +720,14 @@ export function Runs({
                       <span role="status">{copyFeedback.status === 'ok' ? '已复制' : '复制失败，请手动选择 ID'}</span>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                  <div className="ml-auto flex flex-wrap items-center gap-2 empty:hidden">
                     {!current.purpose && currentIntent && onOpenIntent && (
                       <Button size="xs" variant="outline" data-testid="run-intent-link"
                         onClick={() => onOpenIntent(currentIntent.id)}>查看意图</Button>
+                    )}
+                    {!current.purpose && current.intent_id && onOpenWorker && (
+                      <Button size="xs" variant="outline" data-testid="run-open-worker"
+                        onClick={() => onOpenWorker(current.intent_id)}>查看执行者</Button>
                     )}
                     {!current.purpose && current.intent_id && onOpenGraphIntent && (
                       <Button size="xs" variant="outline" data-testid="run-open-graph"
@@ -686,7 +735,7 @@ export function Runs({
                     )}
                   </div>
                 </div>
-                <div className="saker-run-metrics grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-hairline bg-hairline @3xl:grid-cols-4 [&>div]:bg-card [&>div]:px-2.5 [&>div]:py-2">
+                <div className="saker-run-metrics grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-hairline bg-hairline @min-[22rem]:grid-cols-4 [&>div]:bg-card [&>div]:px-2.5 [&>div]:py-2">
                   <StatTile label="耗时" icon={<Clock3 className="size-3.5 text-info" aria-hidden="true" />} value={fmtDuration(current.started_at, current.ended_at)} />
                   <StatTile label="事件" icon={<Activity className="size-3.5 text-info" aria-hidden="true" />} value={current.events == null ? '—' : fmtInt(current.events)} />
                   <StatTile label="Token 用量" icon={<Coins className="size-3.5 text-ai" aria-hidden="true" />} value={runTokens == null ? '—' : fmtInt(runTokens)} />
@@ -738,41 +787,16 @@ export function Runs({
                     )}
                   </div>
                 )}
-                {notice && <p role="status" className="text-[12px] text-ink-2">{notice}</p>}
-                {error && <p role="alert" className="text-[12px] text-destructive">操作失败：{error}。请检查连接后重试。</p>}
                 {/* Evaluator verdict: the pass/fail/error sentence already lives
                     in a status event; surface it before the raw stream. */}
                 <RunEvaluator events={loadedEvents} />
               </div>
 
-              {/* One 12px toolbar: history, copy, evidence. */}
-              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
-                {currentGroup ? (
-                  <>
-                    <span className="shrink-0 text-xs text-ink-3">{failedOnly ? '失败记录' : '历史'}（{currentGroup.runs.length}）</span>
-                    <Select
-                      value={pinnedRun ? `run:${current.id}` : 'latest'}
-                      onValueChange={value => value === 'latest' ? selectGroup(currentGroup.key) : selectRun(value.slice(4))}
-                    >
-                      <SelectTrigger className="h-8 min-w-0 flex-1 basis-[170px] text-[12px]" aria-label="选择历史运行">
-                        <SelectValue>{pinnedRun ? fmtTime(current.started_at) + ' · ' + runStatusLabel(current) : undefined}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent className="max-w-[calc(100vw-2rem)]">
-                        <SelectItem value="latest">{failedOnly ? '最近一次失败' : '最新一次（自动跟随）'}</SelectItem>
-                        {currentGroup.runs.map((run, index) => (
-                          <SelectItem key={run.id} value={`run:${run.id}`} className="text-[12px] [&>span:last-child]:break-all">
-                            {index === 0 ? '最新 · ' : ''}{fmtTime(run.started_at)} · {runStatusLabel(run)} · {run.generation ? `第 ${run.generation} 代 · ` : ''}{run.continued_from ? '续话 · ' : ''}{run.model ? `${run.model} · ` : ''}{run.id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </>
-                ) : null}
-              </div>
-
               {/* Event stream: mono, timestamps in ink-3, the raw source of truth. */}
-              <div className="saker-panel-header sticky top-0 bg-card z-10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-3 py-2">
-                <h2 className="saker-section-title text-caption font-semibold text-ink">事件流</h2>
+              <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-card px-3 py-2">
+                <h2 className="saker-section-title flex items-center gap-2">
+                  <Activity aria-hidden="true" className="size-4 text-info" />事件流
+                </h2>
                 {locateNote ? (
                   <span className={`text-xs ${locateNote.tone === 'warning' ? 'text-warning' : 'text-primary'}`}>{locateNote.text}</span>
                 ) : reviewFocus !== null ? (
@@ -787,9 +811,14 @@ export function Runs({
                   }}
                   intervalMs={EVENT_INTERVAL_MS}
                 />
+                <Button size="xs" variant="outline" aria-pressed={focused}
+                  onClick={() => setFocusedRun(focused ? null : current.id)}>
+                  {focused ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                  {focused ? '退出专注' : '专注查看'}
+                </Button>
               </div>
               <ScrollArea className="saker-run-stream min-h-0 max-h-[65dvh] @3xl:max-h-none @3xl:min-h-40 @3xl:flex-1">
-                <div className="space-y-0.5 p-2">
+                <div className="space-y-1 p-2">
                   {eventRun === selected && eventError && eventMissing && (
                     <Callout tone="info">
                       <div className="flex flex-wrap items-center gap-2">
@@ -834,14 +863,15 @@ export function Runs({
                       events={loadedEvents}
                       totalTokens={current.tokens}
                       focusIndex={reviewFocus}
-                      onSelect={setReviewFocus}
+                      onSelect={index => { setLocateNote(null); setReviewFocus(index) }}
                     />
                   )}
-                  {loadedEvents.length > 0 && <RunEventStream key={current.id} runID={current.id} sessionID={current.session_id} events={loadedEvents} focusIndex={reviewFocus} />}
+                  {loadedEvents.length > 0 && <RunEventStream key={current.id} runID={current.id} sessionID={current.session_id} events={loadedEvents} focusIndex={reviewFocus}
+                    onFilterChange={() => { setReviewFocus(null); setLocateNote(null) }} />}
 
                 </div>
               </ScrollArea>
-              <section aria-label="来源与运行参数" className="saker-detail-footer shrink-0 border-t border-hairline">
+              <section hidden={focused} aria-label="来源与运行参数" className="saker-detail-footer shrink-0 border-t border-hairline">
                 {/* Reference material, not the stream the operator watches:
                     configuration/evidence, tool approvals, the native session and
                     the project token split sit behind one default-collapsed
@@ -861,6 +891,14 @@ export function Runs({
                     </summary>
                     <div className="max-h-[38vh] space-y-2 overflow-y-auto px-3 py-2 text-[12px]">
                       <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                        <span className="saker-break min-w-0 text-[11px]">
+                          启动配置 · {current.configured_model || '未知'}　会话上报 · {current.session_model || '未知'}
+                          {!current.configured_model && !current.session_model && current.model && `　原记录 · ${current.model}`}
+                        </span>
+                        <span className="saker-break text-[11px] text-ink-3" title={current.controller_revision}>
+                          Saker · {current.controller_revision?.slice(0, 10) || '提交未知'}
+                          {current.controller_build_state === 'dirty' && '（构建时有未提交修改）'}
+                        </span>
                         {(current.resolved_profile || current.profile) && (
                           <Badge size="sm" variant="secondary" title="历史运行记录：本次 run 所在的模型配置">
                             profile {current.resolved_profile || current.profile}

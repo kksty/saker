@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupRunEvents, eventArguments, eventOutcome, runEventMetrics } from '../src/lib/run-events.ts'
+import { filterEventGroups, groupRunEvents, eventArguments, eventOutcome, runEventMetrics } from '../src/lib/run-events.ts'
 import type { Event } from '../src/lib/types.ts'
 
 test('tool outcomes are three-way: explicit false fails, a missing ok is unknown',()=>{
@@ -75,4 +75,19 @@ test('results pair by call id only, and repeated timestamps still get distinct k
  assert.deepEqual(groups[0].indices,[0,3]);assert.deepEqual(groups[1].indices,[1,2])
  assert.deepEqual(groups[2].indices,[4])
  assert.equal(new Set(groups.map(g=>g.key)).size,groups.length)
+})
+
+test('event search keeps paired rows together and permits explicit review targets outside the filter', () => {
+  // Results can contain the only matching text. Filtering individual rows loses
+  // the initiating call and can hide an exception opened from the run summary.
+  const events: Event[] = [
+    { kind: 'tool_call', call_id: 'A1', tool: 'read', at: '' },
+    { kind: 'tool_result', call_id: 'A1', text: '权限不足', ok: false, at: '' },
+    { kind: 'input', text: '备注', at: '' },
+  ]
+  const groups = groupRunEvents(events)
+  assert.deepEqual(filterEventGroups(groups, events, 'errors', ' 权限 ', null), [groups[0]])
+  assert.deepEqual(filterEventGroups(groups, events, 'all', 'a1', null), [groups[0]])
+  assert.deepEqual(filterEventGroups(groups, events, 'input', 'read', null), [])
+  assert.deepEqual(filterEventGroups(groups, events, 'input', '备注', 1), groups)
 })

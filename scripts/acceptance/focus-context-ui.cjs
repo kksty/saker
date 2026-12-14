@@ -827,9 +827,11 @@ const webFile = (pathname) => {
       await pause(150);
     };
 
-    // ---- 1. 焦点 view, opened from 状态 → 焦点 (docs/34 merged IA) --------
+    // ---- 1. 焦点 view, opened via the project rail --------
     await goto(pageURL + '?view=graph&case=focus', '!!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
     await waitText('快照已载');
+    await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
+    await evaluate('document.querySelector(\'button[aria-label="更多项目操作"]\').click()');
     await wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "追加目标并继续" && b.getClientRects().length)');
     await clickText('追加目标并继续');
     await wait('!!document.querySelector(\'[data-testid="append-goal-dialog"]\')');
@@ -846,6 +848,8 @@ const webFile = (pathname) => {
     await evaluate('window.__appendReloadPending = true');
     await call('Page.reload');
     await wait('window.__appendReloadPending !== true && !!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
+    await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
+    await evaluate('document.querySelector(\'button[aria-label="更多项目操作"]\').click()');
     await wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "追加目标并继续" && b.getClientRects().length)');
     await clickText('追加目标并继续');
     await wait('document.querySelector(\'[data-testid="append-goal-dialog"] textarea[rows="3"]\')?.value === "隔离续发目标"');
@@ -853,23 +857,9 @@ const webFile = (pathname) => {
     await wait('!!document.querySelector(\'[data-testid="append-goal-success"]\')');
     check('追加目标部分成功后刷新仍恢复同一提交，默认反馈不暴露协议术语', friendlyRetry && appendGoalWrites.length === 2 && appendGoalWrites[0].idempotency_key === appendGoalWrites[1].idempotency_key, '一次目标、同一操作身份、可安全继续', { friendlyRetry, writes: appendGoalWrites.length });
     await clickTextIn('[data-testid="append-goal-dialog"]', '完成');
-    await evaluate(
-      '(() => { const nav = document.querySelector("nav[aria-label=\\"项目导航\\"]"); if (!nav) throw Error("missing project nav");' +
-        ' const b = [...nav.querySelectorAll("button")].find((b) => b.textContent.trim() === "状态"); if (!b) throw Error("missing 状态 rail item"); b.click(); })()',
-    );
-    await wait('!!document.querySelector(\'[data-testid="view-tabs"]\')');
-    const stateTabs = await evaluate(
-      '[...document.querySelectorAll(\'[data-testid="view-tabs"] [data-testid^="tab-"]\')].map((b) => ({ id: b.getAttribute("data-testid"), selected: b.getAttribute("aria-selected") }))',
-    );
-    check(
-      '旧「焦点」页并入 状态，标签栏为 执行者/焦点',
-      stateTabs.length === 2 &&
-        stateTabs.some((t) => t.id === 'tab-state') &&
-        stateTabs.some((t) => t.id === 'tab-focus'),
-      'tab-state + tab-focus',
-      stateTabs,
-    );
-    await evaluate('document.querySelector(\'[data-testid="tab-focus"]\').click()');
+    await clickTextIn('nav[aria-label="项目导航"]', '意图');
+    await wait(`document.querySelector('main h1')?.textContent === '意图'`);
+    await clickTextIn('nav[aria-label="项目导航"]', '焦点');
     await wait('!!document.querySelector(\'[data-testid="focus-panel"]\')');
     await wait('document.querySelectorAll(\'select[aria-label="焦点意图"] option\').length > 1');
     await setSelect('select[aria-label="焦点意图"]', 'intent_in_1');
@@ -1001,11 +991,10 @@ const webFile = (pathname) => {
     );
     check(
       '点击焦点事实切到图谱并携带该事实的深链',
-      // The hash carries the graph node id (`f:<factID>`), the same identity the
-      // canvas model and NodePanel use; the ledger's `fact:` prefix is API-only
-      // and would select nothing in the graph.
-      deepLinkView && deepLinkState.search.includes('view=graph') && deepLinkState.hash === '#f:f_hot_1',
-      'view=graph 且 hash 为 #f:f_hot_1',
+      // A record link uses the fact query parameter. A stale graph selection
+      // in the hash would take precedence and open a different node.
+      deepLinkView && new URLSearchParams(deepLinkState.search).get('fact') === 'f_hot_1' && deepLinkState.hash === '',
+      'view=graph 且 fact=f_hot_1，无其他节点选中',
       deepLinkState,
     );
     check(

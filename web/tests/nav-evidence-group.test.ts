@@ -1,49 +1,36 @@
 import test from 'node:test'
+import { GROUP_TABS } from '../src/lib/project-tabs.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-
-// P1-5 reproduction, source-level (the runner has no DOM). On the pre-fix tree
-// 漏洞 was a 13th rail entry with its own view: EvidenceTab had no 'vulns',
-// EVIDENCE_TABS started with 'evidence', and `?view=vulns` still resolved to
-// `{ view: 'vulns' }`. The global rail also carried 漏洞库, which is what this
-// file pins after the merge.
 
 async function source(kind: 'views' | 'components', name: string): Promise<string> {
   return readFile(fileURLToPath(new URL(`../src/${kind}/${name}`, import.meta.url)), 'utf8')
 }
 
-/** Tab ids in the order they appear in a `const …_TABS = [...]` literal. */
-function tabOrder(literal: string): string[] {
-  return [...literal.matchAll(/\{ id: '([^']+)'/g)].map((match) => match[1])
-}
+test('the rail, quick switch and router share the same ordered subpages and defaults', () => {
+  // A separate list for the router used to allow a visible child to be unreachable.
+  for (const { tabs, default: initial } of Object.values(GROUP_TABS)) {
+    assert.ok(tabs.some(tab => tab.id === initial))
+    assert.equal(new Set(tabs.map(tab => tab.id)).size, tabs.length)
+  }
+  assert.deepEqual(GROUP_TABS.runs.tabs.map(tab => tab.label), ['运行记录', '执行者', '外部动作'])
+  assert.deepEqual(GROUP_TABS.evidence.tabs.map(tab => tab.id), ['vulns', 'evidence', 'traffic', 'assets'])
+  assert.equal(GROUP_TABS.evidence.default, 'evidence')
+})
 
 test('project evidence group starts with vulns and keeps evidence as its default tab', async () => {
   const hub = await source('views', 'EvidenceHub.tsx')
   const graph = await source('views', 'GraphView.tsx')
 
-  assert.match(hub, /export type EvidenceTab = 'vulns' \| 'evidence' \| 'traffic' \| 'assets'/)
-  const hubTabs = hub.match(/const EVIDENCE_TABS[^=]*= \[[\s\S]*?\]/)
-  assert.ok(hubTabs, 'EvidenceHub must define the tab strip')
-  assert.deepEqual(tabOrder(hubTabs[0]), ['vulns', 'evidence', 'traffic', 'assets'], '漏洞 must lead the tab strip')
   assert.match(
     hub,
     /tab === 'vulns' \? \(\s*<Vulns lockedProject=\{lockedProject\} \/>/,
     'the vulns tab renders the same component locked to the open project',
   )
 
-  // The shell's copy of the order and its default must agree with the container.
-  assert.match(
-    graph,
-    /const EVIDENCE_TABS = \['vulns', 'evidence', 'traffic', 'assets'\] as const satisfies readonly EvidenceTab\[\]/,
-  )
-  assert.match(graph, /evidence: \{ tabs: EVIDENCE_TABS, default: 'evidence' \}/, 'default tab stays evidence')
-  assert.match(
-    graph,
-    /<EvidenceHub tab=\{tab as EvidenceTab\} onTab=\{selectTab\} lockedProject=\{current\} \/>/,
-    'the shell must pass the open project through the evidence group',
-  )
-  assert.doesNotMatch(graph, /id: 'vulns'/, 'vulns is a tab now, not a rail row')
+  assert.match(graph, /<EvidenceHub tab=\{tab as TabID<'evidence'>\} lockedProject=\{current\} \/>/)
+  assert.doesNotMatch(graph, /id: 'vulns'/, 'vulns belongs inside the evidence group')
 })
 
 test('project deep links: ?view=vulns opens the vulns tab and leaves ?view=evidence on evidence', async () => {
