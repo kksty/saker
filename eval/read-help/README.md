@@ -4,7 +4,9 @@
 
 这不是产品路径：不进入运行时、不设 gate、不放进 CI、不在 CI 里调用真实模型。真实模型只在明确提供密钥时由人手动发起。结果是合成环境里的单模型小样本信号，**不能证明产品收益、真实渗透效果或一般模型能力**，也不能用来替代 P1/P2/P4 的各自结论。
 
-## 当前状态（2026-12-14）
+> **2026-12-15 后续修订（离线，尚未真实复测）**：按 6.12 建议，`saker_facts` 短常驻补回“单个 id 默认自动装页到预算内，无需自行猜小窗口”，并把 `saker_help` 指针移到开头、点名边界情况；help 描述也增加了“何时先查”。当前字节：facts 1,272 B（P5 时点 1,205）、help 描述 389 B（P5 时点 287）、wire 15,235 B（full 15,818；P5 时点 15,066）。假模型复验见下文“2026-12-15 后续修订”；**真实 A/B 未重跑**，本文件其余 30-run 结果仍对应 1,205 B 的 P5 旧短常驻。详见 [05 §6.13](../../docs/05-tool-contracts.md#613-p5-后续短常驻修订2026-12-15离线)。
+
+## P5 原始状态（2026-12-14）
 
 - 固定题目/夹具（3 题）、冻结 Skill 夹具、Go runner（真实 + 假模型）、离线 `score.py` + 30 条单元测试、README：已完成。
 - **假模型/脚本化验证：已通过**。3 题 × 2 臂 × 1 次 = 6 runs，均在真实 harness/scan/Saker 会话中跑通；两臂 arm contract 均通过，`auto correct 6/6`，误读 0，anomalies 0；`layered` 的 `saker_help(topic=facts)` 返回原文与 `full` 臂 `saker_facts` 长描述逐字节一致（2556 B）。证据：`D:\code\saker\.tmp\p5-read-help\fake-20261214-151423-verify\`（`meta.json`、`runs.jsonl`、`runs/`、`scored/`）。
@@ -232,6 +234,14 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 5. **异常/失败**：无失败 run、无重跑；`layered/large-fact/r4` 一次 `context canceled` 为瞬时上游/收尾错误，run 仍 done 且答案经复核正确，按 §5.4 保留并报告，不重跑、不补数。
 6. **决策信号**：本次数据不支持把 layered 变为默认，也不支持宣称“省字节=收益”：正确性无差异、help 未被使用、`large-fact` 成本更高、其余题差异与探索/采样混杂。保留 full 默认（现状）；若继续 layered，优先修 help 可发现性/短描述分页默认提示，并补更大样本、第二模型、更窄工具面后再判断。
 
+### 2026-12-15 后续修订与离线复验（无 key，未重跑真实模型）
+
+- **改动**：harness `exts/sakerread` 的 `factsLayeredDescription` 补“单个 id 默认自动装页到预算内，无需自行猜小窗口”，把 `saker_help({topic:"facts"})` 指针移到开头并点名 `blocked` 单条证据、跨页版本变化、多 id 预览、错误边界；`helpToolDescription` 增加“遇到 blocked、跨页版本变化、多 id 预览、错误等边界或不确定怎么续读时，先查对应 topic”。full 六工具描述与 schema 逐字节不变；help 仍返回 full 描述原文。
+- **字节**（`fake-20261214-160733-followup1`）：facts 2,556 → 1,272 B；help 描述 287 → 389 B；wire 15,818 → 15,235 B（净省 583 B）；`tool_descriptions_bytes` 9,456 → 8,561；工具数 13 → 14。六个读工具描述 7,699 → 6,415 B（6.13 同时更正 P5 文档的合计口径：P5 时点六个读工具 6,348 B；加 help 287 B 后 6,635 B）。
+- **假模型复验**：6 runs（3 题 × 2 臂 × 1），全部 done、auto 6/6、误读 0、anomalies 0；full facts 2,556 B / layered 1,272 B；layered 每 task 调 `saker_help` 1 次（3/3），返回 2,556 B 与 full 描述逐字节一致；结果在 `D:\code\saker\.tmp\p5-read-help\fake-20261214-160733-followup1\`（`meta.json`、`runs.jsonl`、`runs/`、`scored/`），未入库。
+- **离线验证**：harness `go test ./exts/sakerread -count=1` 通过；Saker `SAKER_HARNESS_DIR=... go test ./cmd/saker -run 'TestReadContract|TestCLI' -count=1` 通过；`python -m unittest discover -s eval/read-help -p 'test_*.py'` 30 tests OK；`score.py` 对假模型 6 runs 复算 auto 6/6、anomalies 0。
+- **未做**：真实 A/B 未用新短常驻重跑（无密钥）；新边界题（`blocked` 原子证据 ID、跨页 `claim_version` 变化/撤回、多 id 预览、错误边界）尚未加入固定题集。因此现在不能判断“补回自动装页/前置 help”是否改善 large-fact 成本或 help 使用率；P5 的 30-run 结论仍只适用于旧短常驻。
+
 ## 已知边界与未完成项
 
 1. **真实 30 runs 与人工复核已完成**（30/30 done、30/30 correct、0 误读、0 失败、0 重跑）。未完成：第二模型、更大样本/更多题、更窄工具面（或探索分层）复验。
@@ -242,3 +252,4 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 6. P5 的 console-auth 包装使会话读与生产一致，但与 P2/P4 历史 run 的测试装配不同；P2 是旧契约历史，禁止混用；P5 也不与 P1 展示实验互替。
 7. 结果只写独立目录：默认 `D:\code\saker\.tmp\p5-read-help\` 或 `P5_OUT_DIR`；runner 有受保护路径/源码路径拒绝。真实结果在 `real-20261214-152143-real1\`，假模型在 `fake-20261214-151423-verify\`；`lead-scored\` 是 lead 并行独立复算的 pre-manual 版本，保留未改。没有 commit、没有 push、未改产品 Skill、未碰主树与并行 WIP。
 8. **密钥/凭据安全（真实运行后实测）**：两个用户模型 key 在结果目录（含 `runs/`、`runs.jsonl`、`scored/`、`lead-scored/`、`manual_review*.json`、`meta.json`）与 `real-run1.log` 中 **0 命中**；模型 key 只从 `P5_KEY_FILE`/`P5_KEY_FILE_2` 读入内存并放进上游 `Authorization`。模型在若干真实 run 中通过可见 `read` 工具读过 `.saker/auth`、`.saker/identity.json`，这些是**临时实例 session token**（run 收口即失效）；落盘前/后处理已把 7 个不同的临时 token 值替换为 `<redacted-temp-token>`，最终扫描未脱敏的 `Bearer`/`"token"` 0 命中（runner 现已内置落盘前脱敏，后续重跑同样生效）。即便如此，`trace_text`/`facts_trace_text` 仍是本地评估证据（含夹具内容与临时环境信息），**不提交、不外传**。key 文件已在实验后由 lead 删除。
+9. **2026-12-15 后续修订尚未真实复测**：当前代码的短常驻为 1,272 B、help 描述 389 B、wire 15,235 B；P5 的 30-run 数字对应 1,205 B 旧版。补题与真实 A/B 待新密钥；默认仍为 full。
