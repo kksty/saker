@@ -33,40 +33,21 @@ func (h *hub) settingsOnlineLink() (base, token, agent string, ok bool) {
 // when the host is live, the direct probe otherwise. A transport failure falls
 // back; a definitive host rejection (invalid_argument with the host's reason) is
 // returned as the probe answer so a bad key is not masked by a second attempt.
-func (h *hub) checkModel(ctx context.Context) settings.ModelProbe {
+func (h *hub) checkModel(ctx context.Context, m settings.Model, includeModels bool) settings.ModelProbe {
 	if h.settings == nil {
 		return settings.ModelProbe{Error: "设置存储未初始化"}
 	}
 	if base, token, _, ok := h.settingsOnlineLink(); ok {
-		probe, err := h.settings.CheckModelOnline(ctx, base, token)
+		probe, err := h.settings.CheckModelOnline(ctx, base, token, m, includeModels)
 		if err == nil {
 			return probe
 		}
-		log.Printf("settings: 宿主连通性检测失败，回退自探测：%v", err)
+		if ctx.Err() != nil {
+			return settings.ModelProbe{Error: ctx.Err().Error(), Source: "host"}
+		}
+		log.Printf("settings: 宿主连通性检测失败，回退自探测：%s", h.settings.ProbeError(m, err.Error()))
 	}
-	probe := h.settings.CheckModel(ctx)
+	probe := h.settings.CheckModel(ctx, m)
 	probe.Source = "self"
 	return probe
-}
-
-// onlineModels asks the live host for its model catalogue. ok=false means the
-// caller should use its own probe (host absent, no catalogue support, or the
-// call failed): an empty list is not a successful answer.
-func (h *hub) onlineModels(ctx context.Context) (models []string, ok bool) {
-	if h.settings == nil {
-		return nil, false
-	}
-	base, token, _, linked := h.settingsOnlineLink()
-	if !linked {
-		return nil, false
-	}
-	models, supported, err := h.settings.ModelsOnline(ctx, base, token)
-	if err != nil {
-		log.Printf("settings: 宿主模型列表失败，回退自探测：%v", err)
-		return nil, false
-	}
-	if !supported || len(models) == 0 {
-		return nil, false
-	}
-	return models, true
 }

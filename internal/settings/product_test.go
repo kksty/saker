@@ -313,7 +313,7 @@ func TestModelsOnlineUsesHostCatalogue(t *testing.T) {
 	}))
 	defer srv.Close()
 	st, _ := productStore(t)
-	models, ok, err := st.ModelsOnline(context.Background(), srv.URL, "host-token")
+	models, ok, err := st.ModelsOnline(context.Background(), srv.URL, "host-token", st.Effective())
 	if err != nil || !ok || len(models) != 2 || request["model"] != "route" {
 		t.Fatalf("models = %v ok=%v err=%v request=%v", models, ok, err, request)
 	}
@@ -321,7 +321,7 @@ func TestModelsOnlineUsesHostCatalogue(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":false,"supported":false}`))
 	}))
 	defer unsupported.Close()
-	if _, ok, err := st.ModelsOnline(context.Background(), unsupported.URL, "tok"); err != nil || ok {
+	if _, ok, err := st.ModelsOnline(context.Background(), unsupported.URL, "tok", st.Effective()); err != nil || ok {
 		t.Fatalf("unsupported catalogue = ok=%v err=%v", ok, err)
 	}
 }
@@ -345,7 +345,7 @@ func TestCheckModelOnlineUsesHostProbeAndCatalogue(t *testing.T) {
 	}))
 	defer srv.Close()
 	st, _ := productStore(t)
-	probe, err := st.CheckModelOnline(context.Background(), srv.URL, "host-token")
+	probe, err := st.CheckModelOnline(context.Background(), srv.URL, "host-token", st.Effective(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestCheckModelOnlineReturnsErrorOnlyOnRPCFailure(t *testing.T) {
 	}))
 	defer unreachable.Close()
 	st, _ := productStore(t)
-	if _, err := st.CheckModelOnline(context.Background(), unreachable.URL, "host-token"); err == nil {
+	if _, err := st.CheckModelOnline(context.Background(), unreachable.URL, "host-token", st.Effective(), true); err == nil {
 		t.Fatal("a missing ConfigService was reported as a probe answer")
 	}
 
@@ -381,7 +381,7 @@ func TestCheckModelOnlineReturnsErrorOnlyOnRPCFailure(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"bad key"}`))
 	}))
 	defer rejected.Close()
-	probe, err := st.CheckModelOnline(context.Background(), rejected.URL, "host-token")
+	probe, err := st.CheckModelOnline(context.Background(), rejected.URL, "host-token", st.Effective(), true)
 	if err != nil {
 		t.Fatalf("a host-side probe rejection is an answer, not a transport error: %v", err)
 	}
@@ -407,12 +407,16 @@ func TestCheckModelOnlineKeepsHostVerdictWithProtoJSONLatency(t *testing.T) {
 	}))
 	defer srv.Close()
 	st, _ := productStore(t)
-	probe, err := st.CheckModelOnline(context.Background(), srv.URL, "host-token")
+	probe, err := st.CheckModelOnline(context.Background(), srv.URL, "host-token", st.Effective(), true)
 	if err != nil {
 		t.Fatalf("a host answer was read as a transport failure: %v", err)
 	}
 	if !probe.Probed || probe.Source != "host" || probe.Available {
 		t.Fatalf("probe = %+v", probe)
+	}
+	// A rejected request may echo the configured alias without any response model.
+	if probe.ReturnedModel != "" {
+		t.Fatal("failed check claimed a returned model")
 	}
 	if probe.MS != 1608 {
 		t.Fatalf("latency = %d", probe.MS)
@@ -456,5 +460,31 @@ extensions:
 	}
 	if product.SearchKeys != "legacy-key" {
 		t.Fatalf("legacy search keys = %q", product.SearchKeys)
+	}
+}
+
+// A slow catalogue once held the host verdict hostage. Draft checks only
+// call TestLLM, and a catalogue rejection must retain its own reason.
+func TestCheckModelOnlineDraftIsIndependent(t *testing.T) {
+	calls := 0
+	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if strings.HasSuffix(r.URL.Path, "/TestLLM") {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		} else {
+			_, _ = w.Write([]byte(`{"error":"invalid draft-secret"}`))
+		}
+	}))
+	defer srv.Close()
+	st, _ := productStore(t)
+	m := st.Effective()
+	m.APIKey = "draft-secret"
+	res, err := st.CheckModelOnline(t.Context(), srv.URL, "tok", m, false)
+	if !res.Available || err != nil || calls != 1 {
+		t.Fatalf("probe=%v err=%v calls=%d", res, err, calls)
+	}
+	_, _, err = st.ModelsOnline(t.Context(), srv.URL, "tok", m)
+	if err == nil || err.Error() != "invalid ***" {
+		t.Fatalf("catalogue error=%v", err)
 	}
 }

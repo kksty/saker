@@ -153,8 +153,9 @@ type hub struct {
 	// modelLimits is what the last /api/models probe learned about each model's
 	// max_output_tokens. It exists so a saved max_tokens is clamped to what the
 	// model actually accepts; an empty map simply means "not detected yet".
-	modelLimitsMu sync.Mutex
-	modelLimits   map[string]int
+	modelLimitsMu                        sync.Mutex
+	modelLimitsBase, modelLimitsProvider string
+	modelLimits                          map[string]int
 }
 
 func newHub(ctx context.Context, cfg hubConfig, mgr *project.Manager,
@@ -193,34 +194,24 @@ func egressDocument(st *settings.Store) func() ([]byte, error) {
 	return st.EgressProbeDocument
 }
 
-// rememberModelLimits merges one /models catalogue into the cache.
-func (h *hub) rememberModelLimits(limits map[string]int) {
-	if len(limits) == 0 {
-		return
-	}
-	h.modelLimitsMu.Lock()
-	if h.modelLimits == nil {
-		h.modelLimits = map[string]int{}
-	}
-	for id, n := range limits {
-		h.modelLimits[id] = n
-	}
-	h.modelLimitsMu.Unlock()
-}
-
-// modelOutputLimit is the detected max_output_tokens for a model, or 0 when it
-// has not been detected (Anthropic does not publish one).
-func (h *hub) modelOutputLimit(model string) int {
+// Limits belong to a particular gateway. A refresh can also remove a cap.
+func (h *hub) rememberModelLimits(m settings.Model, limits map[string]int) {
 	h.modelLimitsMu.Lock()
 	defer h.modelLimitsMu.Unlock()
-	return h.modelLimits[strings.TrimSpace(model)]
+	h.modelLimitsBase, h.modelLimitsProvider = m.BaseURL, m.Provider
+	h.modelLimits = limits
 }
 
 // clampMaxTokens applies the model's upper bound to an explicitly configured
 // max_tokens. Zero means "not set" and stays zero: the harness/provider default
 // then applies, which is already within the model's limit.
 func (h *hub) clampMaxTokens(m settings.Model) settings.Model {
-	limit := h.modelOutputLimit(m.Model)
+	h.modelLimitsMu.Lock()
+	defer h.modelLimitsMu.Unlock()
+	if m.BaseURL != h.modelLimitsBase || m.Provider != h.modelLimitsProvider {
+		return m
+	}
+	limit := h.modelLimits[strings.TrimSpace(m.Model)]
 	if limit > 0 && m.MaxTokens > limit {
 		log.Printf("settings: max_tokens %d 超过模型 %s 的上限 %d，按上限使用", m.MaxTokens, m.Model, limit)
 		m.MaxTokens = limit

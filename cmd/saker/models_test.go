@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kksty/saker/internal/settings"
@@ -127,5 +130,91 @@ func TestClampMaxTokensUsesDetectedLimit(t *testing.T) {
 	}
 	if got := h.clampMaxTokens(settings.Model{Model: "unknown", MaxTokens: 40000}); got.MaxTokens != 40000 {
 		t.Fatalf("unknown model must not be clamped, got %d", got.MaxTokens)
+	}
+}
+
+// A draft used to need a save and an inference before the catalogue was
+// reachable. Exercise both HTTP handlers against a different, unsaved URL.
+func TestModelsDraftDoesNotSaveOrMixRequests(t *testing.T) {
+	h, _ := singleModelHub(t)
+	saved := h.settings.Effective()
+	posts, gets := 0, 0
+	url := newInProcessHost(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer draft-key" {
+			t.Error("unexpected key")
+		}
+		switch r.URL.Path {
+		case "/v1/models":
+			gets++
+			items := make([]modelLimitDoc, 350)
+			for i := range items {
+				items[i].ID = fmt.Sprintf("model-%03d", i)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": items})
+		case "/v1/chat/completions":
+			posts++
+			fmt.Fprint(w, `{"model":"served","choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}`)
+		default:
+			t.Error(r.URL.Path)
+		}
+	}))
+	call := func(handler http.HandlerFunc, model, key string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(settings.Model{BaseURL: url, APIKey: key, Model: model, Provider: "openai"})
+		rec := httptest.NewRecorder()
+		handler(rec, httptest.NewRequest("POST", "/", strings.NewReader(string(body))))
+		return rec
+	}
+	for _, handler := range []http.HandlerFunc{h.serveModels, h.serveModelCheck} {
+		if res := call(handler, "alias", ""); res.Code != 400 {
+			t.Fatalf("reused stored key: %d", res.Code)
+		}
+	}
+	if posts+gets != 0 {
+		t.Fatal("sent a credential to an edited URL")
+	}
+	if res := call(h.serveModels, "", "draft-key"); res.Code != 200 || !strings.Contains(res.Body.String(), "model-349") || posts != 0 || gets != 1 {
+		t.Fatalf("list truncated or coupled to inference: %d, %d/%d", res.Code, posts, gets)
+	}
+	if res := call(h.serveModelCheck, "alias", "draft-key"); res.Code != 200 || !strings.Contains(res.Body.String(), "served") || posts != 1 || gets != 1 {
+		t.Fatalf("check: %s, %d/%d", res.Body, posts, gets)
+	}
+	if h.settings.Effective() != saved {
+		t.Error("probe changed settings")
+	}
+}
+
+// The output limit for an identically named model can differ by gateway,
+// and a refreshed catalogue may no longer advertise a cap.
+func TestModelLimitsBelongToEndpoint(t *testing.T) {
+	h := &hub{}
+	m := settings.Model{BaseURL: "https://one.test", Model: "route", MaxTokens: 80}
+	h.rememberModelLimits(m, map[string]int{"route": 40})
+	if h.clampMaxTokens(m).MaxTokens != 40 {
+		t.Error("missing cap")
+	}
+	other := m
+	other.BaseURL = "https://two.test"
+	if h.clampMaxTokens(other).MaxTokens != 80 {
+		t.Error("cap crossed endpoints")
+	}
+	h.rememberModelLimits(m, nil)
+	if h.clampMaxTokens(m).MaxTokens != 80 {
+		t.Error("obsolete cap")
+	}
+}
+
+// List and inference errors can echo a key which isn't on disk yet.
+func TestModelsDraftErrorsMaskKey(t *testing.T) {
+	h, _ := singleModelHub(t)
+	url := newInProcessHost(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "invalid draft-secret", 401)
+	}))
+	for _, handler := range []http.HandlerFunc{h.serveModels, h.serveModelCheck} {
+		rec := httptest.NewRecorder()
+		body, _ := json.Marshal(settings.Model{BaseURL: url, APIKey: "draft-secret", Model: "alias"})
+		handler(rec, httptest.NewRequest("POST", "/", strings.NewReader(string(body))))
+		if strings.Contains(rec.Body.String(), "draft-secret") || !strings.Contains(rec.Body.String(), "401") {
+			t.Errorf("bad error: %s", rec.Body)
+		}
 	}
 }

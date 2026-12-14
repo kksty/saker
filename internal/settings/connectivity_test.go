@@ -35,7 +35,7 @@ func TestConnectivityUsesInferenceOnlyWhenRequested(t *testing.T) {
 	}))
 	defer gateway.Close()
 	s, _ := loadConnection(t, fmt.Sprintf("llm:\n    active_profile: test\n    providers:\n        - id: test\n          base_url: %s\n          api_key: fixture-key\n          model: requested\n", gateway.URL))
-	probe := s.CheckModel(context.Background())
+	probe := s.CheckModel(context.Background(), s.Effective())
 	if !probe.Probed || !probe.Available || probe.ReturnedModel != "served-alias" {
 		t.Fatalf("probe=%+v", probe)
 	}
@@ -66,7 +66,7 @@ func TestConnectivityRejectsErrorsAndDoesNotInventReturnedModel(t *testing.T) {
 			gateway := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); fmt.Fprint(w, tc.body) }))
 			defer gateway.Close()
 			s, _ := loadConnection(t, fmt.Sprintf("llm:\n    providers:\n        - id: test\n          base_url: %s\n          api_key: fixture-key\n          model: configured\n", gateway.URL))
-			probe := s.CheckModel(context.Background())
+			probe := s.CheckModel(context.Background(), s.Effective())
 			if probe.Available != tc.ok || !probe.Probed {
 				t.Fatalf("probe=%+v", probe)
 			}
@@ -98,7 +98,7 @@ func TestConnectivityUsesAnthropicMessages(t *testing.T) {
 	}))
 	defer gateway.Close()
 	s, _ := loadConnection(t, fmt.Sprintf("llm:\n    providers:\n        - id: test\n          provider: anthropic\n          base_url: %s\n          api_key: fixture-key\n          model: requested\n", gateway.URL))
-	probe := s.CheckModel(context.Background())
+	probe := s.CheckModel(context.Background(), s.Effective())
 	if !probe.Available || probe.ReturnedModel != "served-anthropic" || calls != 1 {
 		t.Fatalf("probe=%+v calls=%d", probe, calls)
 	}

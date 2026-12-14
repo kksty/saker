@@ -42,7 +42,7 @@ func TestCheckModelFallsBackToSelfProbeWithoutHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &hub{settings: st}
-	probe := h.checkModel(context.Background())
+	probe := h.checkModel(context.Background(), st.Effective(), true)
 	if !probe.Probed || !probe.Available || probe.Source != "self" || probe.ReturnedModel != "served-alias" {
 		t.Fatalf("fallback probe = %+v", probe)
 	}
