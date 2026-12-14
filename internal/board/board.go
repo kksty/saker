@@ -355,6 +355,12 @@ type Item struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
 	Summary string `json:"summary,omitempty"`
+	// SummaryTruncated marks that a prompt/session projection actually clipped
+	// Summary to PromptSummaryRunes. It is derived display state, never stored:
+	// Build leaves it false so the operator board keeps the full text, and a
+	// summary the author already ended with "…" is not marked unless this
+	// projection cut it. See clipItemSummary.
+	SummaryTruncated bool `json:"summary_truncated,omitempty"`
 	// LatestFactID rides a running intent: the newest recorded, not withdrawn
 	// fact produced under it. The full description is gone from running rows —
 	// it is the assignment, not a live status — while open rows keep it so an
@@ -606,12 +612,14 @@ const PromptSummaryRunes = 240
 // still complete; slots are copied per item so the input view is not mutated.
 func ForPrompt(v View) View {
 	out := ForSession(v)
-	out.Open = promptItems(v.Open)
-	out.Stopped = promptItems(v.Stopped)
-	out.Waiting = promptItems(v.Waiting)
-	out.Running = promptItems(out.Running)
-	out.RecentFindings = promptItems(out.RecentFindings)
-	out.RecentNotes = promptItems(out.RecentNotes)
+	// ForSession already clipped RecentFindings and RecentNotes and dropped the
+	// assignment from Running rows; clipping those lists a second time would
+	// cut the ellipsis again and could not report which projection actually
+	// truncated (a 240-rune summary plus this path's ellipsis is 241 runes).
+	// Only the intent lists that ForSession leaves whole are clipped here.
+	out.Open = promptItems(out.Open)
+	out.Stopped = promptItems(out.Stopped)
+	out.Waiting = promptItems(out.Waiting)
 	// The interface view keeps the evaluator's full reason; the round prompt
 	// carries the gist, and the run/intent APIs hold the rest.
 	out.Frontier = promptFrontier(v.Frontier)
@@ -660,6 +668,8 @@ func ForSession(v View) View {
 			// description stays on the open row and on the intent API. Copy the
 			// slice first — the caller's view keeps its text.
 			running[i].Summary = ""
+			// No summary is displayed, so no truncation is claimed.
+			running[i].SummaryTruncated = false
 		}
 		v.Running = running
 	}
@@ -682,7 +692,7 @@ func decisionFacts(items []Item) []Item {
 	out := make([]Item, len(items))
 	for i, it := range items {
 		if it.Kind != "note" {
-			it.Summary = promptClip(it.Summary, PromptSummaryRunes)
+			clipItemSummary(&it)
 			it.Tags = append([]string(nil), it.Tags...)
 		} else {
 			// A clue is reference material, so its body stays out of the
@@ -691,6 +701,8 @@ func decisionFacts(items []Item) []Item {
 			// next round had no way to see that a route was already tried
 			// (f_3uyhqjz was re-probed across intents).
 			it.Summary = "线索：正文不进入决策上下文"
+			// The fixed clue sentence is not a clipped summary of the note.
+			it.SummaryTruncated = false
 			it.Tags = resultTags(it.Tags)
 		}
 		out[i] = it
@@ -731,10 +743,23 @@ func promptItems(items []Item) []Item {
 	}
 	out := make([]Item, len(items))
 	for i, it := range items {
-		it.Summary = promptClip(it.Summary, PromptSummaryRunes)
+		clipItemSummary(&it)
 		out[i] = it
 	}
 	return out
+}
+
+// clipItemSummary clips one row's summary to the prompt budget and records
+// whether this projection actually cut it. The flag is recomputed from the
+// current text: a summary within budget — including one the author already
+// ended with "…" — is not marked, and a longer one is marked only because this
+// call removed runes. Failure here would make an intact summary ending in an
+// author's ellipsis indistinguishable from a clipped one, or hide the cut from
+// the reader.
+func clipItemSummary(it *Item) {
+	truncated := len([]rune(it.Summary)) > PromptSummaryRunes
+	it.Summary = promptClip(it.Summary, PromptSummaryRunes)
+	it.SummaryTruncated = truncated
 }
 
 func promptClip(s string, n int) string {

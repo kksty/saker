@@ -49,7 +49,11 @@ func claimHash(f model.Fact) string {
 		ObservedAt                                             any
 		Scope                                                  *model.FactScope `json:"applies_to,omitempty"`
 		ClaimForm                                              string           `json:"claim_form,omitempty"`
-	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm})
+		// EffectiveAt is appended after the legacy fields with omitempty so a
+		// row written before effective dates existed keeps its stored hash
+		// byte-for-byte; a declared effective time becomes a new claim.
+		EffectiveAt *time.Time `json:"effective_at,omitempty"`
+	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm, f.EffectiveAt})
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
 }

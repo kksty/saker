@@ -595,6 +595,11 @@ type Fact struct {
 	// "when it was recorded". It is part of the claim: a redated observation is
 	// a new assertion version.
 	ObservedAt *time.Time `json:"observed_at,omitempty"`
+	// EffectiveAt is when the thing takes effect, as declared by the document
+	// or writer. It is deliberately separate from ObservedAt (when it was seen)
+	// and from the ledger's writer/entry clocks: no read path fills one from
+	// another. Absent means the document did not provide an effective time.
+	EffectiveAt *time.Time `json:"effective_at,omitempty"`
 	// ExecutionContextRef is the explicit site the observation came from (a
 	// browser resource, a run context). It is recorded identity, never inferred
 	// from prose, and it is part of the claim fingerprint.
@@ -611,7 +616,18 @@ type Fact struct {
 	Kind           string     `json:"kind"` // host|service|cred|vuln|loot|artifact|note
 	Title          string     `json:"title"`
 	Summary        string     `json:"summary"`
-	Doc            string     `json:"doc,omitempty"`
+	// SummaryTruncated is set by the read projection when Summary was actually
+	// clipped for a prompt. It is display state, not claim content: the stored
+	// summary and its claim hash are unchanged. A summary that already ended
+	// with "…" is not marked unless this read clipped it.
+	SummaryTruncated bool `json:"summary_truncated,omitempty"`
+	// Withheld is set only on a session read projection for a row whose content
+	// is not shown (the assertion changed, the row was withdrawn, or it is
+	// missing from the current ledger). It is never written to the ledger; the
+	// JSON projection emits only the known identity and this state. A normal
+	// record with an empty summary has Withheld == nil and keeps its fields.
+	Withheld *FactWithheld `json:"withheld,omitempty"`
+	Doc      string        `json:"doc,omitempty"`
 	// DeclaredConfidence is the writer's own claim about how this was obtained:
 	// observed (something was seen) or inferred (read off, guessed, derived).
 	// The store never rewrites it — an inference must not become an observation

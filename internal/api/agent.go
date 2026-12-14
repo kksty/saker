@@ -786,19 +786,24 @@ type factView struct {
 	// AppliesTo is the claim's tested scope (endpoint|prefix|host). A reader
 	// of the participant fact list needs it for the same reason the task book
 	// prints it: a route-level observation is not a host-wide premise.
-	AppliesTo          *model.FactScope `json:"applies_to,omitempty"`
-	SourceRunID        string           `json:"source_run_id,omitempty"`
-	DeclarationRef     string           `json:"declaration_ref,omitempty"`
-	DeclarationID      string           `json:"declaration_id,omitempty"`
-	ClaimVersion       uint64           `json:"claim_version"`
-	ObservedAt         *time.Time       `json:"observed_at,omitempty"`
-	ContextRef         string           `json:"execution_context_ref,omitempty"`
-	ID                 string           `json:"id"`
-	IntentID           string           `json:"intent_id"`
-	Kind               string           `json:"kind"`
-	Title              string           `json:"title"`
-	Summary            string           `json:"summary,omitempty"`
-	DeclaredConfidence string           `json:"declared_confidence,omitempty"`
+	AppliesTo      *model.FactScope `json:"applies_to,omitempty"`
+	SourceRunID    string           `json:"source_run_id,omitempty"`
+	DeclarationRef string           `json:"declaration_ref,omitempty"`
+	DeclarationID  string           `json:"declaration_id,omitempty"`
+	ClaimVersion   uint64           `json:"claim_version"`
+	ObservedAt     *time.Time       `json:"observed_at,omitempty"`
+	EffectiveAt    *time.Time       `json:"effective_at,omitempty"`
+	// Withheld is set on a session read whose assertion content is not shown
+	// (changed, withdrawn or missing). A withheld row emits only its known
+	// identity, withdrawal state and this marker, never zero business values.
+	Withheld           *model.FactWithheld `json:"withheld,omitempty"`
+	ContextRef         string              `json:"execution_context_ref,omitempty"`
+	ID                 string              `json:"id"`
+	IntentID           string              `json:"intent_id"`
+	Kind               string              `json:"kind"`
+	Title              string              `json:"title"`
+	Summary            string              `json:"summary,omitempty"`
+	DeclaredConfidence string              `json:"declared_confidence,omitempty"`
 	// ClaimForm is the declared reach of the assertion (observation,
 	// generalization, hypothesis); the row states what was declared and never
 	// rewrites a legacy empty value into one of the named forms.
@@ -818,6 +823,53 @@ type factView struct {
 type factJSON struct {
 	model.Fact
 	Withdrawn bool `json:"withdrawn"`
+}
+
+// MarshalJSON keeps the participant view's withheld shape distinct from a
+// normal row with an empty summary: a withheld row carries identity, the
+// withdrawn bit and `withheld` only; it does not emit claim_version:0,
+// created_at:"0001-…" or empty title fields as if they were values.
+func (v factView) MarshalJSON() ([]byte, error) {
+	if v.Withheld == nil {
+		type viewAlias factView
+		return json.Marshal(viewAlias(v))
+	}
+	return json.Marshal(struct {
+		ID        string              `json:"id"`
+		IntentID  string              `json:"intent_id,omitempty"`
+		Kind      string              `json:"kind"`
+		Withdrawn bool                `json:"withdrawn"`
+		Withheld  *model.FactWithheld `json:"withheld"`
+	}{
+		ID:        v.ID,
+		IntentID:  v.IntentID,
+		Kind:      v.Kind,
+		Withdrawn: v.Withdrawn,
+		Withheld:  v.Withheld,
+	})
+}
+
+// MarshalJSON keeps the derived withdrawal bit while preserving the Fact
+// projection's withheld-shape rules. Without this method the embedded
+// model.Fact.MarshalJSON would be promoted and the withdrawn bit would vanish.
+func (f factJSON) MarshalJSON() ([]byte, error) {
+	if f.Fact.Withheld == nil {
+		type factAlias model.Fact
+		return json.Marshal(struct {
+			factAlias
+			Withdrawn bool `json:"withdrawn"`
+		}{factAlias(f.Fact), f.Withdrawn})
+	}
+	raw, err := f.Fact.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, err
+	}
+	obj["withdrawn"] = json.RawMessage(strconv.FormatBool(f.Withdrawn))
+	return json.Marshal(obj)
 }
 
 func factJSONOf(f model.Fact) factJSON {
@@ -851,6 +903,7 @@ func toFactView(f model.Fact) factView {
 		AppliesTo: f.AppliesTo,
 		ID:        f.ID, IntentID: f.IntentID, Kind: f.Kind, Title: f.Title, SourceRunID: f.SourceRunID, DeclarationRef: f.DeclarationRef,
 		DeclarationID: f.DeclarationID, ClaimVersion: f.ClaimVersion, ObservedAt: f.ObservedAt, ContextRef: f.ExecutionContextRef,
+		EffectiveAt: f.EffectiveAt, Withheld: f.Withheld,
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
 		Proof: f.Proof, Withdrawn: f.Withdrawn(), EvidenceIDs: f.EvidenceIDs,
 		Tags: f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,

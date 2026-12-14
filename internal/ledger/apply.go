@@ -67,6 +67,7 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 		f, err := st.AddFact(model.Fact{
 			DeclarationID:       df.DeclarationID,
 			ObservedAt:          cloneTime(df.ObservedAt),
+			EffectiveAt:         cloneTime(df.EffectiveAt),
 			ExecutionContextRef: df.ExecutionContextRef,
 			EntityRef:           df.EntityRef,
 			AppliesTo:           cloneScope(df.AppliesTo),
@@ -106,7 +107,7 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 	if _, err := st.UpdateFact(existing.ID, func(f *model.Fact) {
 		f.SourceRunID = next.SourceRunID
 		f.DeclarationRef = next.DeclarationRef
-		f.DeclarationID, f.ObservedAt, f.ExecutionContextRef = next.DeclarationID, next.ObservedAt, next.ExecutionContextRef
+		f.DeclarationID, f.ObservedAt, f.EffectiveAt, f.ExecutionContextRef = next.DeclarationID, next.ObservedAt, next.EffectiveAt, next.ExecutionContextRef
 		f.EntityRef = next.EntityRef
 		f.AppliesTo = next.AppliesTo
 		f.Summary = next.Summary
@@ -157,6 +158,12 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 	// declaration call, file save, tool end or entry time for it.
 	if df.ObservedAt != nil {
 		next.ObservedAt = cloneTime(df.ObservedAt)
+	}
+	// EffectiveAt follows the same optional-value rule as ObservedAt: a later
+	// re-read that omits it does not erase a recorded effective time, and a
+	// changed value starts a new assertion version through the claim hash.
+	if df.EffectiveAt != nil {
+		next.EffectiveAt = cloneTime(df.EffectiveAt)
 	}
 	next.ExecutionContextRef = df.ExecutionContextRef
 	next.EntityRef = df.EntityRef
@@ -248,6 +255,12 @@ func sameDeclarationFields(a, b model.Fact) bool {
 		return false
 	}
 	if a.ObservedAt != nil && !a.ObservedAt.Equal(*b.ObservedAt) {
+		return false
+	}
+	if (a.EffectiveAt == nil) != (b.EffectiveAt == nil) {
+		return false
+	}
+	if a.EffectiveAt != nil && !a.EffectiveAt.Equal(*b.EffectiveAt) {
 		return false
 	}
 	return slices.Equal(a.Tags, b.Tags) && slices.Equal(a.EvidenceIDs, b.EvidenceIDs) &&

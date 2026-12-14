@@ -727,6 +727,12 @@ func factTimeLines(f model.Fact) string {
 	} else {
 		b.WriteString("入账时刻未记录")
 	}
+	b.WriteString(" · ")
+	if f.EffectiveAt != nil {
+		b.WriteString("生效于 " + f.EffectiveAt.Format(observedAtLayout) + "（文档声明）")
+	} else {
+		b.WriteString("生效时间未提供（文档未声明；不以观察或入账时间代填）")
+	}
 	if c := model.FactTimeConflict(f); c != nil {
 		fmt.Fprintf(&b, "\n时间矛盾：观察时间 %s 晚于入账时间 %s（相差 %s）；两个原值并列保留，不能据此判断观察先后。",
 			c.ObservedAt.Format(observedAtLayout), c.EnteredAt.Format(observedAtLayout), formatTimeGap(c.DifferenceSeconds))
@@ -1464,6 +1470,7 @@ func writeHandoff(b *strings.Builder, eval string) {
 	// and states the non-substitution rule: the platform records when it stored
 	// the row, never when the scene was seen.
 	b.WriteString("观察时间（可选，不要估算）：只有原件能指明是哪次观察、何时发生时才写 `\"observed_at\":\"2026-12-13T10:02:00+08:00\"`（RFC3339，带时区）；没有原件时间依据就省略，平台按「观察时间未知」保留，不用提示生成、文件保存、工具结束或入账时刻代填，也不要按当前时间估算。平台自己记录声明调用与入账时刻；已有事实行会把观察时间（声明者填写）与入账时间（平台记录）分列，并标明出处。\n")
+	b.WriteString("生效时间（可选，文档声明）：只有原件或文档明确说明何时生效时才写 `\"effective_at\":\"2026-12-13T10:02:00+08:00\"`（RFC3339，带时区）；没有就省略，读取时显示「未提供」。生效时间与观察时间、平台记录的入账时间分列，不用其中一个补齐另一个。\n")
 	b.WriteString("断言形态（可选，写了就进 claim）：`claim_form` 取 `observation`（一次见证，默认）/`generalization`（全称结论）/`hypothesis`（推断）。`generalization` 要计入覆盖，这条事实自己得是一条只引用一份原件的结果事实，并且同一 selector 上还有另一个条件也有这样一条结果事实；否则不作为覆盖；不要把一次 403 写成「接口不可访问」。\n")
 	b.WriteString("覆盖与回执按『一条结果观察引用支持它的原件』归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件保留可查。跨条件的结论按条件拆成多条事实。\n")
 	// The structural additions (claim form, scope, evidence conditions) get

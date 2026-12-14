@@ -724,6 +724,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/graph/export", s.graphExport)
 	mux.HandleFunc("GET /api/facts/{id}/history", s.factHistory)
 	mux.HandleFunc("GET /api/facts/{id}/compare", s.factCompare)
+	mux.HandleFunc("GET /api/facts/{id}/revisions", s.factRevisions)
 	mux.HandleFunc("GET /api/runs/{id}/output", s.runOutput)
 	mux.HandleFunc("GET /api/runs/{id}/history", s.runHistory)
 	mux.HandleFunc("GET /api/runs/{id}/commands", s.runCommands)

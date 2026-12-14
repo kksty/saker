@@ -386,6 +386,8 @@ func (s *Store) UpdateIntentWhen(id string, allow func(model.Intent) bool, fn fu
 func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	s.mu.Lock()
 	f = detachFact(f)
+	// Read-projection state is never persisted in the ledger.
+	f.Withheld, f.SummaryTruncated = nil, false
 	f.ID = s.uniqueIDLocked("f")
 	if f.CreatedAt.IsZero() {
 		f.CreatedAt = time.Now()
@@ -449,6 +451,8 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 		s.db.Facts[i] = detachFact(previous)
 		fn(&s.db.Facts[i])
 		row := &s.db.Facts[i]
+		// Read-projection state is never persisted in the ledger.
+		row.Withheld, row.SummaryTruncated = nil, false
 		// A declaration write may name a new base; the store only normalizes it.
 		if row.DeclaredConfidence == "" {
 			row.DeclaredConfidence = previous.DeclaredConfidence
@@ -1752,15 +1756,25 @@ func (s *Store) ProjectSessionFacts(facts []model.Fact) {
 	defer s.mu.RUnlock()
 	for i, f := range facts {
 		current, ok := s.records[recordKey("fact", f.ID)]
+		reason, note := model.WithheldMissing, "本次读取未展示正文：当前账本中找不到该记录"
 		if ok {
 			live := current.value.(model.Fact)
 			if !live.Withdrawn() && f.ClaimVersion == live.ClaimVersion && f.ClaimHash == live.ClaimHash {
 				facts[i] = live
 				continue
 			}
-			f.RetractedAt = live.RetractedAt
+			if live.Withdrawn() {
+				reason, note = model.WithheldWithdrawn, "本次读取未展示正文：该记录已撤回"
+				f.RetractedAt = live.RetractedAt
+			} else {
+				reason, note = model.WithheldAssertionChanged, "本次读取未展示正文：该记录已有更新断言"
+				f.RetractedAt = nil
+			}
 		}
-		facts[i] = model.FactPlaceholder(f)
+		placeholder := model.FactPlaceholder(f)
+		placeholder.Withheld.Reason = reason
+		placeholder.Withheld.Note = note
+		facts[i] = placeholder
 	}
 }
 

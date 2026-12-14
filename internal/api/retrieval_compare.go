@@ -75,3 +75,26 @@ func (s *Server) factCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// factRevisions is the operator-side revision view for one fact: every
+// assertion version oldest-to-newest plus the notes/records that name it.
+// Like compare and history it is absent from harness sessions (the review
+// receipts and old content are operator material).
+//
+// GET /api/facts/{id}/revisions
+func (s *Server) factRevisions(w http.ResponseWriter, r *http.Request) {
+	if harnessSession(r) {
+		http.NotFound(w, r)
+		return
+	}
+	out, err := retrieval.Revisions(s.Store, r.PathValue("id"), s.CaseRoot, 0)
+	if errors.Is(err, retrieval.ErrCompareFactNotFound) {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		retrievalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}

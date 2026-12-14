@@ -103,6 +103,10 @@ type CompareTimes struct {
 	FirstCreatedAt *time.Time `json:"first_created_at,omitempty"`
 	EnteredAt      *time.Time `json:"entered_at,omitempty"`
 	DeclaredAt     *time.Time `json:"declared_at,omitempty"`
+	// EffectiveAt is the effective time the document declared for this
+	// assertion version. It is separate from the observation and ledger entry
+	// clocks; absent means the document did not provide one.
+	EffectiveAt *time.Time `json:"effective_at,omitempty"`
 	// Unknown names which time is unknown and why, in a stable order.
 	Unknown []string `json:"unknown,omitempty"`
 }
@@ -170,11 +174,22 @@ type CompareDirect struct {
 type CompareMention struct {
 	// RecordType is intent|intent_note|interjection|handoff|goal|run|playbook|
 	// playbook_confirmation|review.
-	RecordType string     `json:"record_type"`
-	RecordID   string     `json:"record_id"`
-	Label      string     `json:"label,omitempty"`
-	Fields     []string   `json:"fields"`
-	At         *time.Time `json:"at,omitempty"`
+	RecordType string `json:"record_type"`
+	RecordID   string `json:"record_id"`
+	Label      string `json:"label,omitempty"`
+	// By is the recorded writer of a note when one exists (the commander
+	// notebook has an explicit writer). Empty means the record did not record
+	// its author; the reader must not infer one.
+	By string `json:"by,omitempty"`
+	// Text is the note or message body for note-like records (notebook,
+	// intent note, interjection, handoff note). It is the material the reader
+	// checks against the version they still rely on.
+	Text string `json:"text,omitempty"`
+	// Version is the note's own revision when the record keeps one (the
+	// commander notebook); zero is omitted.
+	Version uint64     `json:"version,omitempty"`
+	Fields  []string   `json:"fields"`
+	At      *time.Time `json:"at,omitempty"`
 	// ClaimVersions maps a named fact id to the assertion version that record
 	// bound. A fact id absent from the map was cited without an assertion
 	// version, so "which version did this record read" stays unknown.
@@ -224,6 +239,12 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 		return CompareResult{}, fmt.Errorf("compare: both fact ids are required")
 	}
 	db, version := s.ReadView()
+	// The commander notebook is current state, not part of the fact snapshot;
+	// attach its current revision so direct references can show it with the
+	// versions it names.
+	if n, ok := s.Notebook(); ok {
+		db.Notebooks = []model.Notebook{n}
+	}
 	facts := make(map[string]model.Fact, len(db.Facts))
 	for _, f := range db.Facts {
 		facts[f.ID] = f
@@ -480,6 +501,10 @@ func compareTimes(s *store.Store, current model.Fact, version uint64, row *compa
 		at := *assertion.ObservedAt
 		t.ObservedAt = &at
 	}
+	if assertion != nil && assertion.EffectiveAt != nil {
+		at := *assertion.EffectiveAt
+		t.EffectiveAt = &at
+	}
 	// First creation: the live row's created_at is the record's own first entry;
 	// fall back to the journal's create row, never to a baseline write time.
 	if !current.CreatedAt.IsZero() {
@@ -591,6 +616,9 @@ type rawRef struct {
 	kind           string
 	id             string
 	label          string
+	by             string
+	text           string
+	version        uint64
 	intentID       string
 	at             *time.Time
 	field          string
@@ -630,6 +658,7 @@ func scanCompareDirect(db store.DB, leftID, rightID string, max int) CompareDire
 		if !ok {
 			a = &acc{mention: CompareMention{
 				RecordType: r.kind, RecordID: r.id, Label: r.label,
+				By: r.by, Text: r.text, Version: r.version,
 				Fields: []string{}, Targets: []string{}, IntentID: r.intentID,
 				ClaimVersions: map[string]uint64{}, RecordVersions: map[string]uint64{},
 			}, side: map[string]bool{}}
@@ -638,6 +667,15 @@ func scanCompareDirect(db store.DB, leftID, rightID string, max int) CompareDire
 		}
 		if a.mention.Label == "" {
 			a.mention.Label = r.label
+		}
+		if a.mention.By == "" {
+			a.mention.By = r.by
+		}
+		if a.mention.Text == "" {
+			a.mention.Text = r.text
+		}
+		if a.mention.Version == 0 {
+			a.mention.Version = r.version
 		}
 		if a.mention.At == nil && r.at != nil {
 			at := *r.at
@@ -754,7 +792,7 @@ func scanReferences(db store.DB, leftID, rightID string) []rawRef {
 				continue
 			}
 			at := note.At
-			refs = append(refs, rawRef{kind: "intent_note", id: fmt.Sprintf("%s#note[%d]", in.ID, i), label: "意图笔记（" + note.Kind + "）", intentID: in.ID, at: &at, field: fmt.Sprintf("notes[%d].ref_fact_ids", i), ids: ids})
+			refs = append(refs, rawRef{kind: "intent_note", id: fmt.Sprintf("%s#note[%d]", in.ID, i), label: "意图笔记（" + note.Kind + "）", text: note.Text, intentID: in.ID, at: &at, field: fmt.Sprintf("notes[%d].ref_fact_ids", i), ids: ids})
 		}
 		for i, ij := range in.Interjections {
 			ids := mergeCompareIDs(ij.RefFact, ij.RefFactIDs)
@@ -766,7 +804,7 @@ func scanReferences(db store.DB, leftID, rightID string) []rawRef {
 				id = fmt.Sprintf("%s#interjection[%d]", in.ID, i)
 			}
 			at := ij.At
-			refs = append(refs, rawRef{kind: "interjection", id: id, label: "运行中投递的消息", intentID: in.ID, at: &at, field: fmt.Sprintf("interjections[%d].ref_fact_ids", i), ids: ids})
+			refs = append(refs, rawRef{kind: "interjection", id: id, label: "运行中投递的消息", text: ij.Text, intentID: in.ID, at: &at, field: fmt.Sprintf("interjections[%d].ref_fact_ids", i), ids: ids})
 		}
 		if h := in.Handoff; h != nil && len(h.Facts) > 0 {
 			id := h.ID
@@ -776,10 +814,49 @@ func scanReferences(db store.DB, leftID, rightID string) []rawRef {
 			at := h.CreatedAt
 			refs = append(refs, rawRef{
 				kind: "handoff", id: id, label: "执行者交接（v" + fmt.Sprint(h.Version) + "）", intentID: in.ID, at: &at,
+				text:  h.Note,
 				field: "facts",
 				ids:   h.Facts, claimVersions: h.FactClaimVersions, recordVersions: h.FactVersions,
 			})
 		}
+	}
+	// The commander's notebook (state.md) is the project's standing written
+	// judgment. Its current revision records who wrote it, when, and which fact
+	// record/assertion versions it read. Listing it with the versions it names
+	// lets a reader check whether the note still applies instead of treating
+	// the latest prose as fact. A note that names a fact without a recorded
+	// assertion version keeps that absence (claim_versions has no entry).
+	for _, n := range db.Notebooks {
+		ids := mapKeysUint64(n.FactClaimVersions)
+		for id := range n.FactVersions {
+			found := false
+			for _, existing := range ids {
+				if existing == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		at := n.WrittenAt
+		fields := []string{}
+		if len(n.FactClaimVersions) > 0 {
+			fields = append(fields, "fact_claim_versions")
+		}
+		if len(n.FactVersions) > 0 {
+			fields = append(fields, "fact_versions")
+		}
+		refs = append(refs, rawRef{
+			kind: "notebook", id: fmt.Sprintf("notebook:%s@v%d", n.ID, n.Version),
+			label: fmt.Sprintf("指挥官笔记 v%d", n.Version), by: n.Writer, text: n.State, version: n.Version,
+			at: &at, field: strings.Join(fields, "/"), ids: ids,
+			claimVersions: n.FactClaimVersions, recordVersions: n.FactVersions,
+		})
 	}
 	for _, g := range db.Goals {
 		if len(g.From) == 0 {

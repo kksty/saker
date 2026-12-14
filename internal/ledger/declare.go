@@ -39,8 +39,13 @@ const MaxDeclaredFacts = 200
 
 // DeclaredFact is one line of the handoff file.
 type DeclaredFact struct {
-	DeclarationID       string     `json:"declaration_id,omitempty"`
-	ObservedAt          *time.Time `json:"observed_at,omitempty"`
+	DeclarationID string     `json:"declaration_id,omitempty"`
+	ObservedAt    *time.Time `json:"observed_at,omitempty"`
+	// EffectiveAt is the document-declared effective time, if the source says
+	// when the described state takes effect. It is independent of ObservedAt
+	// (when the writer saw it) and of the ledger's entry clocks; omitting it
+	// means the document did not provide one.
+	EffectiveAt         *time.Time `json:"effective_at,omitempty"`
 	ExecutionContextRef string     `json:"execution_context_ref,omitempty"`
 	EntityRef           string     `json:"entity_ref,omitempty"`
 	// AppliesTo is the tested scope of the assertion (endpoint|prefix|host).
@@ -488,6 +493,9 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 		}
 		if df.ObservedAt != nil && df.ObservedAt.IsZero() {
 			df.ObservedAt = nil
+		}
+		if df.EffectiveAt != nil && df.EffectiveAt.IsZero() {
+			df.EffectiveAt = nil
 		}
 		if len(df.DeclarationID) > maxDeclarationID || len(df.ExecutionContextRef) > maxExecutionContextRef {
 			// An identity longer than this is not a stable token anyone can

@@ -26,6 +26,10 @@ type premiseReadiness struct {
 	// reader gets the age as a fact and judges freshness against the current
 	// time. Empty when the fact states no observation time.
 	ObservedAt string `json:"observed_at,omitempty"`
+	// EffectiveAt is the document-declared effective time, rendered in the
+	// stored zone. Empty means the document did not provide one; it is not
+	// filled from observed_at or the ledger clocks.
+	EffectiveAt string `json:"effective_at,omitempty"`
 	// Integrity is the byte check of the fact's registered originals.
 	Integrity string `json:"integrity"`
 	// Reason explains a missing row or a non-intact original.
@@ -110,6 +114,9 @@ func (s *Server) readinessFromInputs(inputs readinessInputs, in model.Intent, ch
 		}
 		if f.ObservedAt != nil {
 			row.ObservedAt = f.ObservedAt.Format(observedAtLayout)
+		}
+		if f.EffectiveAt != nil {
+			row.EffectiveAt = f.EffectiveAt.Format(observedAtLayout)
 		}
 		if s.Store != nil {
 			if owner := s.Store.PremiseOwnerStillLive(f, in.ID); owner != "" {

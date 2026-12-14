@@ -154,6 +154,10 @@ type FocusFact struct {
 	RecordVersion *uint64    `json:"record_version,omitempty"`
 	SourceRun     string     `json:"source_run_id,omitempty"`
 	ObservedAt    *time.Time `json:"observed_at,omitempty"`
+	EffectiveAt   *time.Time `json:"effective_at,omitempty"`
+	// SummaryTruncated marks that this index row clipped the fact's summary to
+	// FocusSummaryRunes. A short summary ending in "…" is not marked.
+	SummaryTruncated bool `json:"summary_truncated,omitempty"`
 	// Query is the read path for the full record. A missing premise keeps the
 	// same pointer so the reason it is absent is inspectable.
 	Query string `json:"query"`
@@ -426,15 +430,16 @@ func factScopeKey(f model.Fact) string {
 
 func focusRow(f model.Fact, reasons map[string][]string, versions map[string]uint64) FocusFact {
 	row := FocusFact{
-		ID:        f.ID,
-		Kind:      f.Kind,
-		Title:     clip(f.Title, FocusTitleRunes),
-		Summary:   clip(f.Summary, FocusSummaryRunes),
-		AppliesTo: f.AppliesTo,
-		Withdrawn: f.Withdrawn(),
-		Reasons:   reasons[f.ID],
-		SourceRun: f.SourceRunID,
-		Query:     "/api/facts/" + f.ID,
+		ID:               f.ID,
+		Kind:             f.Kind,
+		Title:            clip(f.Title, FocusTitleRunes),
+		Summary:          clip(f.Summary, FocusSummaryRunes),
+		SummaryTruncated: len([]rune(f.Summary)) > FocusSummaryRunes,
+		AppliesTo:        f.AppliesTo,
+		Withdrawn:        f.Withdrawn(),
+		Reasons:          reasons[f.ID],
+		SourceRun:        f.SourceRunID,
+		Query:            "/api/facts/" + f.ID,
 	}
 	if row.Reasons == nil {
 		row.Reasons = []string{}
@@ -452,6 +457,10 @@ func focusRow(f model.Fact, reasons map[string][]string, versions map[string]uin
 	if f.ObservedAt != nil {
 		at := *f.ObservedAt
 		row.ObservedAt = &at
+	}
+	if f.EffectiveAt != nil {
+		at := *f.EffectiveAt
+		row.EffectiveAt = &at
 	}
 	row.Temperature = focusTemperature(row.Reasons)
 	return row

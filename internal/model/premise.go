@@ -1,5 +1,28 @@
 package model
 
+// FactWithheld describes why a session read did not show a row's assertion
+// content. The reason is one of the constants below; Note is a stable human-
+// readable statement for readers that shows alongside it. A withheld row still
+// carries its identity and, when known, its withdrawal time — never the old
+// title, summary, body or assertion version.
+type FactWithheld struct {
+	Reason string `json:"reason"`
+	Note   string `json:"note,omitempty"`
+}
+
+const (
+	// WithheldAssertionChanged: the frozen row's assertion is no longer the
+	// live one, so its body is not a current premise.
+	WithheldAssertionChanged = "assertion_changed"
+	// WithheldWithdrawn: the live row was withdrawn.
+	WithheldWithdrawn = "withdrawn"
+	// WithheldMissing: the row is absent from the current ledger.
+	WithheldMissing = "missing"
+	// WithheldUnknown is the fallback for a direct placeholder construction
+	// without a reason (kept for the identity helper's callers).
+	WithheldUnknown = "unknown"
+)
+
 // Read-side helpers around a fact's independent reviews. ReviewableKind says
 // which kinds an independent read-only proof can establish; LatestReviewForClaim
 // and CurrentProof resolve the record bound to a fact's current assertion;
@@ -81,8 +104,13 @@ func CurrentProof(f Fact, reviews []Review) (Review, bool) {
 }
 
 // FactPlaceholder is the session-visible identity of an assertion whose content
-// is withheld. The withdrawal fields are kept so a reader can tell a withheld
-// row from an active one.
+// is withheld. Only identity and (when known) the withdrawal time are kept;
+// the caller that knows the reason sets Withheld.Reason.
 func FactPlaceholder(f Fact) Fact {
-	return Fact{ID: f.ID, Kind: f.Kind, RetractedAt: f.RetractedAt}
+	return Fact{
+		ID:          f.ID,
+		Kind:        f.Kind,
+		RetractedAt: f.RetractedAt,
+		Withheld:    &FactWithheld{Reason: WithheldUnknown, Note: "本次读取未展示正文"},
+	}
 }

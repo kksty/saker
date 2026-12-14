@@ -85,6 +85,9 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	if df.ObservedAt != nil && df.ObservedAt.IsZero() {
 		df.ObservedAt = nil
 	}
+	if df.EffectiveAt != nil && df.EffectiveAt.IsZero() {
+		df.EffectiveAt = nil
+	}
 	evidence, from, conditions, refs, evidenceWarnings, ok := resolveEvidenceRefs(casesRoot, workDir, df.Title, df.EvidenceRaw)
 	warnings = append(warnings, evidenceWarnings...)
 	if !ok {
