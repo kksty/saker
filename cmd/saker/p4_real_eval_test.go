@@ -10,10 +10,11 @@ package main
 // the run's requests and final answer can be scored. Keys are never logged or
 // written to the results.
 //
-// A condition excludes `sakerread` (shell/API path); C excludes only the
-// harness benchmark role and uses the native read tools + trimmed Skill;
-// E (when a harness build can exclude bash) keeps the full Skill and removes
-// bash. The Saker source tree selects the Skill/prompt variant.
+// A excludes `sakerread` (shell/API path); C excludes only the harness
+// benchmark role and uses the native read tools + trimmed Skill; E keeps the
+// full Skill and hides the bash tool definition from the provider request in
+// this recording proxy (the harness still owns bash; P4_STRIP_TOOLS=bash).
+// The Saker source tree selects the Skill/prompt variant.
 
 import (
 	"bufio"
