@@ -807,14 +807,18 @@ type factView struct {
 	// ClaimForm is the declared reach of the assertion (observation,
 	// generalization, hypothesis); the row states what was declared and never
 	// rewrites a legacy empty value into one of the named forms.
-	ClaimForm   string      `json:"claim_form,omitempty"`
-	Origin      string      `json:"origin,omitempty"`
-	Proof       string      `json:"proof,omitempty"`
-	Withdrawn   bool        `json:"withdrawn"`
-	EvidenceIDs []string    `json:"evidence_ids,omitempty"`
-	Tags        []string    `json:"tags,omitempty"`
-	Refs        []model.Ref `json:"refs,omitempty"`
-	CreatedAt   time.Time   `json:"created_at"`
+	ClaimForm   string   `json:"claim_form,omitempty"`
+	Origin      string   `json:"origin,omitempty"`
+	Proof       string   `json:"proof,omitempty"`
+	Withdrawn   bool     `json:"withdrawn"`
+	EvidenceIDs []string `json:"evidence_ids,omitempty"`
+	// PendingEvidence is declared but not yet registered. The list is the
+	// participant read's evidence-preservation gap, not empty evidence; the
+	// native tool exposes the count and the same declared paths stay readable.
+	PendingEvidence []string    `json:"pending_evidence,omitempty"`
+	Tags            []string    `json:"tags,omitempty"`
+	Refs            []model.Ref `json:"refs,omitempty"`
+	CreatedAt       time.Time   `json:"created_at"`
 }
 
 // factJSON is one ledger row as the HTTP read views show it: the stored fact
@@ -906,6 +910,7 @@ func toFactView(f model.Fact) factView {
 		EffectiveAt: f.EffectiveAt, Withheld: f.Withheld,
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
 		Proof: f.Proof, Withdrawn: f.Withdrawn(), EvidenceIDs: f.EvidenceIDs,
-		Tags: f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
+		PendingEvidence: f.PendingEvidence,
+		Tags:            f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
 	}
 }

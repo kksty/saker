@@ -2496,7 +2496,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	// model's account of them. The text comes from this task book (the same
 	// bytes the prompt already carries) and the pointer comes from the run row,
 	// which only the control plane can read.
-	handoffAuth := handoffAuthorization{Briefing: brief}
+	handoffAuth := handoffAuthorization{Briefing: brief, CaseRoot: s.CaseRoot}
 	if s.Project != nil {
 		handoffAuth.BriefRevision = s.Project.BriefRevision()
 	}

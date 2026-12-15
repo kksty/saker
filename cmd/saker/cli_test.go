@@ -293,7 +293,7 @@ func cliBoardFixture(t *testing.T) string {
 			}},
 			Progress: &board.ProgressStats{Activity: 4, Knowledge: 1, Acceptance: 1, At: &progressAt},
 			Open: []board.Item{
-				{ID: "in_1", Title: longTitle, Status: "pending", Attempts: 1, CreatedAt: cliTestTime()},
+				{ID: "in_1", Title: longTitle, Status: "pending", Attempts: 1, CreatedBy: "pt_in_peer", CreatedAt: cliTestTime()},
 				{ID: "in_4", Title: "第二条开放意图", Status: "pending", Attempts: 1, CreatedAt: cliTestTime()},
 			},
 			Stopped: []board.Item{{ID: "in_2", Title: "\x1b[31m停止\x1b[0m意图", Status: "pending", Attempts: 2, CreatedAt: cliTestTime()}},
@@ -304,7 +304,8 @@ func cliBoardFixture(t *testing.T) string {
 			Frontier: []board.FrontierItem{
 				{
 					ID: "in_1", Title: "开放意图", Status: "pending", Ready: true, Prerequisites: 1,
-					Blocked: []string{"f_9"}, PremiseChanged: []string{"f_8"},
+					CreatedBy: "pt_in_peer",
+					Blocked:   []string{"f_9"}, PremiseChanged: []string{"f_8"},
 					PremiseOutOfScope: []string{"f_7"}, LastStop: "completed", Declared: 2,
 					EvalPass: &pass, EvalReason: "验收标准已满足", EvalRounds: 1,
 				},
@@ -535,7 +536,7 @@ func TestCLIBoardFormatting(t *testing.T) {
 		"type=counts\tscope=intents\ttotal=30\tpending=12\tstopped=2\trunning=1\twaiting=0\tdone=17\tparked=0",
 		"type=counts\tscope=facts\ttotal=5\twithdrawn=1\twith_evidence=2\tnotes=2",
 		"type=counts\tscope=runs\ttotal=2\trunning=1",
-		"type=counts\tscope=goals\ttotal=1\tmet=0\topen=1",
+		"type=counts\tscope=goals\ttotal=1\tmet=0\tclosed=0\topen=1\tneeds_review=0",
 		// Bounded readings come before the lists.
 		"type=capacity\tlimit=4\trunning=1\tfree=3",
 		"type=coordination\tentities=1\tentity_total=2\tunreconciled=1\tunreconciled_total=1\trunning_without_entity=1",
@@ -609,6 +610,13 @@ func TestCLIBoardFormatting(t *testing.T) {
 	if got := cliFieldValue(openLine, "title"); utf8.RuneCountInString(got) > cliFieldRunes {
 		t.Fatalf("title field = %d runes, want <= %d: %q", utf8.RuneCountInString(got), cliFieldRunes, got)
 	}
+	if got := cliFieldValue(openLine, "created_by_participant_id"); got != "pt_in_peer" {
+		t.Fatalf("open intent creator = %q, want pt_in_peer: %q", got, openLine)
+	}
+	frontierLine := cliFindLine(t, out, "type=frontier\tid=in_1")
+	if got := cliFieldValue(frontierLine, "created_by_participant_id"); got != "pt_in_peer" {
+		t.Fatalf("frontier creator = %q, want pt_in_peer: %q", got, frontierLine)
+	}
 	// The ANSI sequence copied into a title is stripped but the text stays.
 	heldLine := cliFindLine(t, out, "type=intent\tstatus=stopped")
 	if !strings.Contains(heldLine, "停止意图") {
@@ -677,6 +685,93 @@ func TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier(t *testing.T) {
 	if !strings.Contains(line, "declared=0") {
 		t.Fatalf("frontier row lost declared: %q", line)
 	}
+}
+
+// cliGoalItems builds a compact bounded goal list for board fixtures.
+func cliGoalItems(prefix string, n int) []board.GoalItem {
+	items := make([]board.GoalItem, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, board.GoalItem{ID: fmt.Sprintf("%s_%02d", prefix, i), Statement: fmt.Sprintf("目标 %02d", i)})
+	}
+	return items
+}
+
+// The goal lists are capped at the server's top-N (20), so their lengths are
+// not the ledger counts. Before this fix the CLI printed open=len(Open) and
+// needs_review=len(NeedsReview), hiding a 25-goal backlog as 20 with no
+// limits row, and never printed closed. The counts must come from the true
+// ledger totals (open = total - met - closed, needs_review = the real stale
+// receipt count) while the lists keep their bounded rows; both cut lists then
+// report shown/total/cut under the digest's list names.
+func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
+	view := board.View{
+		GeneratedAt: cliTestTime(),
+		Goals: board.GoalStats{
+			Total: 56, Met: 29, Closed: 2, NeedsReviewTotal: 25,
+			Open:        cliGoalItems("g_open", 20),
+			NeedsReview: cliGoalItems("g_review", 20),
+		},
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/board"): cliBoardJSON(t, view)})
+	out, errOut, code := runCLITest(t, srv, "board")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	// The fixture fits under the display budget: limits is the server's top-N,
+	// never a display clip.
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	goals := cliFindLine(t, out, "type=counts\tscope=goals")
+	want := "type=counts\tscope=goals\ttotal=56\tmet=29\tclosed=2\topen=25\tneeds_review=25"
+	if goals != want {
+		t.Fatalf("goal counts row = %q, want %q", goals, want)
+	}
+	// Both goal lists are still the bounded 20 rows; the limits rows carry the
+	// ledger totals and the true open count derived from total-met-closed.
+	openLimit := cliFindLine(t, out, "type=limits\tlist=goals.open")
+	if openLimit != "type=limits\tlist=goals.open\tshown=20\ttotal=25\tcut=true" {
+		t.Fatalf("goals.open limit = %q, want shown=20 total=25 cut=true", openLimit)
+	}
+	reviewLimit := cliFindLine(t, out, "type=limits\tlist=goals.needs_review")
+	if reviewLimit != "type=limits\tlist=goals.needs_review\tshown=20\ttotal=25\tcut=true" {
+		t.Fatalf("goals.needs_review limit = %q, want shown=20 total=25 cut=true", reviewLimit)
+	}
+	if strings.Contains(out, "type=limits\tlist=open\tshown=20\ttotal=25") {
+		t.Fatalf("goal limit reused the intent list name open:\n%s", out)
+	}
+	// The limit rows are in the same order as the goal lists and each list
+	// still renders its bounded rows (20 + 20), not the ledger total.
+	if got := len(cliFindLines(out, "type=goal\t")); got != 40 {
+		t.Fatalf("goal rows = %d, want 20 open + 20 needs_review", got)
+	}
+	if openIdx, reviewIdx := cliLineIndex(t, out, "type=limits\tlist=goals.open"), cliLineIndex(t, out, "type=limits\tlist=goals.needs_review"); openIdx > reviewIdx {
+		t.Fatalf("goals.open limit at line %d came after goals.needs_review at %d", openIdx, reviewIdx)
+	}
+
+	// Boundary: exactly at the cap (shown == total) is not a cut and gets no
+	// limits row; the true counts are still printed.
+	t.Run("exactly at cap", func(t *testing.T) {
+		atCap := board.View{
+			GeneratedAt: cliTestTime(),
+			Goals: board.GoalStats{
+				Total: 42, Met: 20, Closed: 2, NeedsReviewTotal: 20,
+				Open:        cliGoalItems("g_open", 20),
+				NeedsReview: cliGoalItems("g_review", 20),
+			},
+		}
+		_, srv := newCLITestServer(t, map[string]string{cliTestPath("/board"): cliBoardJSON(t, atCap)})
+		out, errOut, code := runCLITest(t, srv, "board")
+		if code != 0 {
+			t.Fatalf("exit = %d, stderr = %s", code, errOut)
+		}
+		cliAssertTrailer(t, out, false, "")
+		if strings.Contains(out, "type=limits\t") {
+			t.Fatalf("a list exactly at the cap was marked cut:\n%s", out)
+		}
+		if got, want := cliFindLine(t, out, "type=counts\tscope=goals"), "type=counts\tscope=goals\ttotal=42\tmet=20\tclosed=2\topen=20\tneeds_review=20"; got != want {
+			t.Fatalf("at-cap goal counts = %q, want %q", got, want)
+		}
+	})
 }
 
 // ---- focus ----
@@ -991,9 +1086,88 @@ func TestCLIFactsSummaryTruncated(t *testing.T) {
 			t.Fatalf("withheld facts row missing %q: %q", want, withheld)
 		}
 	}
-	for _, absent := range []string{"claim_version", "summary", "summary_truncated", "title"} {
+	for _, absent := range []string{"claim_version", "summary", "summary_truncated", "title", "evidence", "pending_evidence"} {
 		if cliHasField(withheld, absent) {
 			t.Fatalf("withheld facts row leaked %s: %q", absent, withheld)
+		}
+	}
+}
+
+// A fact declared by a still-running direction names evidence paths the ledger
+// has not registered yet (PendingEvidence): EvidenceIDs is empty until
+// settlement. The list row used to print only evidence=0, which a model could
+// read as "this fact has no evidence". pending_evidence=N now appears only when
+// the list is non-zero; evidence stays len(EvidenceIDs) (so evidence=0 is still
+// printed), and only the count is emitted — the declared paths stay out of the
+// list. A withheld row stays a placeholder even when the wire row carries old
+// body fields and a pending list.
+func TestCLIFactsPendingEvidenceVisibility(t *testing.T) {
+	pending := model.Fact{
+		ID: "f_pending", Kind: "vuln", IntentID: "in_1", ClaimVersion: 1,
+		PendingEvidence: []string{"raw/secret-proof.txt", "raw/second.txt"},
+	}
+	mixed := model.Fact{
+		ID: "f_mixed", Kind: "vuln", IntentID: "in_1", ClaimVersion: 2,
+		EvidenceIDs: []string{"e_1"}, PendingEvidence: []string{"raw/more.txt"},
+	}
+	settled := model.Fact{
+		ID: "f_settled", Kind: "vuln", IntentID: "in_1", ClaimVersion: 3,
+		EvidenceIDs: []string{"e_1"},
+	}
+	withheld := map[string]any{
+		"id": "f_withdrawn", "kind": "vuln",
+		"title": "OLD-TITLE", "summary": "OLD-SUMMARY", "doc": "OLD-DOC",
+		"evidence_ids":     []string{"e_old"},
+		"pending_evidence": []string{"raw/old.txt"},
+		"retracted_at":     "2026-01-02T03:04:05Z",
+		"withheld":         map[string]any{"reason": model.WithheldWithdrawn, "note": "本次读取未展示正文：该记录已撤回"},
+	}
+	payload, err := json.Marshal(map[string]any{
+		"facts":            []any{pending, mixed, settled, withheld},
+		"total":            4,
+		"snapshot_version": map[string]any{"epoch": "ep", "seq": 6},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): string(payload)})
+	out, errOut, code := runCLITest(t, srv, "facts")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+
+	pendingRow := cliFindLine(t, out, "type=fact\tid=f_pending")
+	if got := cliFieldValue(pendingRow, "evidence"); got != "0" {
+		t.Fatalf("pending-only fact evidence = %q, want 0 (pending is not evidence)", got)
+	}
+	if got := cliFieldValue(pendingRow, "pending_evidence"); got != "2" {
+		t.Fatalf("pending-only fact pending_evidence = %q, want 2: %q", got, pendingRow)
+	}
+	mixedRow := cliFindLine(t, out, "type=fact\tid=f_mixed")
+	if cliFieldValue(mixedRow, "evidence") != "1" || cliFieldValue(mixedRow, "pending_evidence") != "1" {
+		t.Fatalf("partially settled row = %q, want evidence=1 pending_evidence=1", mixedRow)
+	}
+	settledRow := cliFindLine(t, out, "type=fact\tid=f_settled")
+	if cliFieldValue(settledRow, "evidence") != "1" || cliHasField(settledRow, "pending_evidence") {
+		t.Fatalf("settled row = %q, want evidence=1 and no pending_evidence", settledRow)
+	}
+	withheldRow := cliFindLine(t, out, "type=fact\tid=f_withdrawn")
+	if !strings.Contains(withheldRow, "withheld=true") || !strings.Contains(withheldRow, "withdrawn=true") {
+		t.Fatalf("withheld row lost its placeholder state: %q", withheldRow)
+	}
+	for _, absent := range []string{"evidence", "pending_evidence", "title", "summary"} {
+		if cliHasField(withheldRow, absent) {
+			t.Fatalf("withheld row leaked %s: %q", absent, withheldRow)
+		}
+	}
+	for _, leaked := range []string{
+		"raw/secret-proof.txt", "raw/second.txt", "raw/more.txt", "raw/old.txt",
+		"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old",
+	} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("facts list leaked old content or pending path %q:\n%s", leaked, out)
 		}
 	}
 }
@@ -1210,7 +1384,7 @@ func TestCLIReadiness(t *testing.T) {
 	// A missing premise has no claim version: it must be omitted, never printed
 	// as claim_version=0, and it carries no review/out-of-scope marker.
 	missing := cliFindLine(t, out, "type=premise\tid=f_missing")
-	for _, absent := range []string{"claim_version", "premise_out_of_scope", "review_id", "verifier_run"} {
+	for _, absent := range []string{"claim_version", "premise_out_of_scope", "review_id", "verifier_run", "pending_evidence"} {
 		if cliHasField(missing, absent) {
 			t.Fatalf("missing premise printed %s: %q", absent, missing)
 		}
@@ -1229,6 +1403,42 @@ func TestCLIReadiness(t *testing.T) {
 	}
 	if noticeIdx, premiseIdx := cliLineIndex(t, out, "type=notice\t"), cliLineIndex(t, out, "type=premise\t"); noticeIdx > premiseIdx {
 		t.Fatalf("readiness notice at line %d came after the first premise at %d", noticeIdx, premiseIdx)
+	}
+}
+
+// The readiness fixture above has no pending evidence, so its exact premise
+// rows are also the "no pending -> field absent" control. This fixture carries
+// one premise with pending_evidence=2 and one without: the count is printed
+// only for the first and never as paths or body.
+const cliReadinessPendingFixture = `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
+	`"premises":[` +
+	`{"id":"f_pending","title":"待登记证据的前提","claim_version":2,"status":"recorded","integrity":"none",` +
+	`"pending_evidence":2,"observed_at":"2026-11-30 12:58","effective_at":"","entity_ref":"host:10.0.0.5","scope":"own"},` +
+	`{"id":"f_plain","title":"没有待登记证据","claim_version":1,"status":"recorded","integrity":"none",` +
+	`"observed_at":"","effective_at":"","entity_ref":"","scope":"unknown"}]}`
+
+func TestCLIReadinessPendingEvidence(t *testing.T) {
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/intents/in_1/readiness"): cliReadinessPendingFixture,
+	})
+	out, errOut, code := runCLITest(t, srv, "readiness", "--intent", "in_1")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	pending := cliFindLine(t, out, "type=premise\tid=f_pending")
+	if got := cliFieldValue(pending, "pending_evidence"); got != "2" {
+		t.Fatalf("pending premise pending_evidence = %q, want 2: %q", got, pending)
+	}
+	// The count rides after claim_version, before the always-present times and
+	// scope, so it cannot be confused with an evidence-integrity verdict.
+	if !strings.Contains(pending, "\tclaim_version=2\tpending_evidence=2\tobserved_at=2026-11-30 12:58\teffective_at=\t") {
+		t.Fatalf("pending premise field order = %q", pending)
+	}
+	plain := cliFindLine(t, out, "type=premise\tid=f_plain")
+	if cliHasField(plain, "pending_evidence") {
+		t.Fatalf("premise without pending evidence printed pending_evidence: %q", plain)
 	}
 }
 

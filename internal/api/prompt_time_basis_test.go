@@ -88,7 +88,7 @@ func TestPromptCurrentTimeIsAGenerationTime(t *testing.T) {
 }
 
 // 正文里出现的日期时间不自动提取为观察时间：只有 observed_at 字段才承载观察
-// 时间。正文照录供核对原文，平台不从摘要或 doc 里解析时间。
+// 时间。摘要层照录供核对原文，平台不从摘要或 doc 里解析时间。
 func TestFactRowDoesNotExtractObservationTimeFromProse(t *testing.T) {
 	db := testDB()
 	f := db.Facts[0]

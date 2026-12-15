@@ -39,8 +39,9 @@ func TestBuildPromptTruncationStillNamesEveryMountedPremise(t *testing.T) {
 		}
 	}
 	// The index is the fallback name list, not a second summary layer: the bound
-	// stays the facts budget plus the fixed sections plus the index budget.
-	if n := len([]rune(p)); n > factsBudget+6000+premiseIndexBudget+200 {
+	// stays the facts budget plus the fixed sections plus the index budget, plus
+	// a little slack for the per-row summary-truncation marker lines.
+	if n := len([]rune(p)); n > factsBudget+6000+premiseIndexBudget+600 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }

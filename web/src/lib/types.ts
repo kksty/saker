@@ -1769,6 +1769,8 @@ export interface IOAObservations {
 export interface BoardItem {
   id: string
   title: string
+  /** Registering participant for intent rows; attribution, not permission. */
+  created_by_participant_id?: string
   summary?: string
   /** Fact rows only: the author/operator withdrew the record. Board lists do not
    *  carry fact verdict states (there are none). */
@@ -1839,7 +1841,15 @@ export interface BoardView {
   evidence: number
   runs: { total: number; running: number; done: number; failed: number; canceled: number }
   /** A closed goal is neither open nor met (withdrawn by the operator). */
-  goals: { total: number; met: number; closed?: number; needs_review?: GoalItem[]; open: GoalItem[] }
+  goals: {
+    total: number
+    met: number
+    closed?: number
+    /** Ledger-wide count of met goals whose receipt is stale (not the capped list length). */
+    needs_review_total?: number
+    needs_review?: GoalItem[]
+    open: GoalItem[]
+  }
   /** Knowledge-table size, never its text: a playbook is not a finding (D70). */
   playbooks?: { total: number; confirmed: number; candidates: number; retired?: number;archived?:number }
   open_intents: BoardItem[]
@@ -1951,6 +1961,8 @@ export interface CoverageResponse {
 export interface FrontierItem {
   id: string
   title: string
+  /** Registering participant; attribution, not permission. */
+  created_by_participant_id?: string
   status?: string
   /** True when the direction itself can start: it carries no stop fields.
    *  It says nothing about the mounted facts. */

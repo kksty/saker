@@ -80,10 +80,13 @@ type factDetailOptions struct {
 	evidenceMode   bool
 }
 
-// factDetailHeadRecord is unchanged from the pre-paging detail row: identity,
-// withdrawal state, counts and title. It is small and always fits.
+// factDetailHeadRecord is the identity/counts/title head shared by single-id
+// detail and multi-id previews. It is small and always fits. pending_evidence
+// appears only when the writer declared evidence the ledger has not registered
+// yet, and carries only the count: declared paths and the body stay out of the
+// head, and evidence stays len(EvidenceIDs).
 func factDetailHeadRecord(f model.Fact) string {
-	return cliRecord("fact",
+	pairs := []string{
 		"id", f.ID,
 		"kind", f.Kind,
 		"withdrawn", cliBool(f.Withdrawn()),
@@ -91,8 +94,14 @@ func factDetailHeadRecord(f model.Fact) string {
 		"origin", f.Origin,
 		"declared_confidence", f.DeclaredConfidence,
 		"evidence", cliInt(len(f.EvidenceIDs)),
+	}
+	if n := len(f.PendingEvidence); n > 0 {
+		pairs = append(pairs, "pending_evidence", cliInt(n))
+	}
+	pairs = append(pairs,
 		"claim_version", cliUint(f.ClaimVersion),
 		"title", f.Title)
+	return cliRecord("fact", pairs...)
 }
 
 // factWithheldRecord is the session read's placeholder for content this

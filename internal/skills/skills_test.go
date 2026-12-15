@@ -654,6 +654,61 @@ func TestCommanderSkillExplainsPulseSessionActivity(t *testing.T) {
 	}
 }
 
+// The task book and the continue prompt only name the worker note's path and
+// say its prose was not injected; they never paste the note. The skills used to
+// promise the note would enter the next task book and ride along on a continue,
+// so a model could expect text that is not there. The real contract is a path
+// plus a read hint, while the note stays judgement rather than fact.
+func TestSkillsPromiseOnlyAPointerToWorkerNote(t *testing.T) {
+	collab := readInstalledSkill(t, Collaborate)
+	for _, want := range []string{
+		"任务书给出路径与读取提示，正文不自动注入",
+		"给出这份笔记的路径与读取提示，正文不自动注入",
+		"需要时读本轮 case 目录下的 `.saker/worker-note.md`",
+		"笔记不是事实、不能当证据，也不是第二份账本",
+		"笔记供操作员查看",
+	} {
+		if !strings.Contains(collab, want) {
+			t.Errorf("collaborate skill missing the worker-note pointer contract %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"这份笔记会进入下一次该意图的任务书",
+		"带上上一轮的上下文峰值、压缩状态与你的笔记",
+		"那一轮私有的",
+	} {
+		if strings.Contains(collab, banned) {
+			t.Errorf("collaborate skill still promises the worker-note prose rides the prompt: %q", banned)
+		}
+	}
+
+	commander := readInstalledSkill(t, Commander)
+	for _, want := range []string{
+		"任务书给出笔记路径与读取提示（正文不自动注入）",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander skill missing the worker-note pointer contract %q", want)
+		}
+	}
+	if strings.Contains(commander, "另附上一轮的上下文与笔记") {
+		t.Error("commander skill still says a continue copies the previous worker note into the prompt")
+	}
+}
+
+func readInstalledSkill(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	p, err := Install(name, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
 // Executors receive no mandatory skill: the handoff contract lives in the
 // dispatch prompt so it cannot fail to load (D32). Two skills still ship: the
 // commander reads commander via /skill: expansion (D78), and collaborate is

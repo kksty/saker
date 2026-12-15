@@ -624,11 +624,16 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 		"done", cliInt(v.Runs.Done),
 		"failed", cliInt(v.Runs.Failed),
 		"canceled", cliInt(v.Runs.Canceled)))
+	// Goal lists are capped at the server's top-N: open comes from the ledger
+	// counters (total - met - closed), needs_review from the real stale-receipt
+	// total, and closed is printed so the arithmetic can be checked. The lists
+	// below keep their bounded rows; cliBoardLimits marks the cuts.
 	out.line(cliRecord("counts", "scope", "goals",
 		"total", cliInt(v.Goals.Total),
 		"met", cliInt(v.Goals.Met),
-		"open", cliInt(len(v.Goals.Open)),
-		"needs_review", cliInt(len(v.Goals.NeedsReview))))
+		"closed", cliInt(v.Goals.Closed),
+		"open", cliInt(cliGoalsOpenTotal(v.Goals)),
+		"needs_review", cliInt(v.Goals.NeedsReviewTotal)))
 	out.line(cliRecord("counts", "scope", "evidence", "total", cliInt(v.Evidence)))
 	out.line(cliRecord("counts", "scope", "playbooks",
 		"total", cliInt(v.Playbooks.Total),
@@ -661,24 +666,36 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 			fmt.Sprintf("parked=%d：board 只给计数；意图 id 用 /api/intents?status=parked", v.Intents.Parked)))
 	}
 	for _, it := range v.Open {
-		out.line(cliRecord("intent", "status", "open",
+		pairs := []string{"status", "open",
 			"id", it.ID,
 			"title", it.Title,
-			"attempts", cliInt(it.Attempts)))
+			"attempts", cliInt(it.Attempts)}
+		if it.CreatedBy != "" {
+			pairs = append(pairs, "created_by_participant_id", it.CreatedBy)
+		}
+		out.line(cliRecord("intent", pairs...))
 	}
 	for _, it := range v.Stopped {
-		out.line(cliRecord("intent", "status", "stopped",
+		pairs := []string{"status", "stopped",
 			"id", it.ID,
 			"title", it.Title,
-			"attempts", cliInt(it.Attempts)))
+			"attempts", cliInt(it.Attempts)}
+		if it.CreatedBy != "" {
+			pairs = append(pairs, "created_by_participant_id", it.CreatedBy)
+		}
+		out.line(cliRecord("intent", pairs...))
 	}
 	for _, it := range v.Waiting {
-		out.line(cliRecord("intent", "status", "waiting",
+		pairs := []string{"status", "waiting",
 			"id", it.ID,
 			"title", it.Title,
 			"attempts", cliInt(it.Attempts),
 			"profile", it.Profile,
-			"tier", it.Tier))
+			"tier", it.Tier}
+		if it.CreatedBy != "" {
+			pairs = append(pairs, "created_by_participant_id", it.CreatedBy)
+		}
+		out.line(cliRecord("intent", pairs...))
 	}
 	// The frontier is the dispatch view: an open direction whose premise was
 	// withdrawn is dead work, not pending work. The row also carries how the
@@ -704,6 +721,9 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 			"eval_reason", f.EvalReason,
 			"last_stop", f.LastStop,
 			"declared", cliInt(f.Declared))
+		if f.CreatedBy != "" {
+			pairs = append(pairs, "created_by_participant_id", f.CreatedBy)
+		}
 		out.line(cliRecord("frontier", pairs...))
 	}
 	// Done titles only: the ledger has no detail row for them in the board.
@@ -711,11 +731,15 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 		out.line(cliRecord("done", "title", title))
 	}
 	for _, it := range v.Running {
-		out.line(cliRecord("intent", "status", "running",
+		pairs := []string{"status", "running",
 			"id", it.ID,
 			"title", it.Title,
 			"attempts", cliInt(it.Attempts),
-			"latest_fact", it.LatestFactID))
+			"latest_fact", it.LatestFactID}
+		if it.CreatedBy != "" {
+			pairs = append(pairs, "created_by_participant_id", it.CreatedBy)
+		}
+		out.line(cliRecord("intent", pairs...))
 		if it.Pulse != nil {
 			out.line(cliRecord("pulse",
 				"intent", it.ID,
@@ -814,7 +838,11 @@ type cliBoardLimit struct {
 
 // cliBoardLimits derives the cut lists from the same counts the board prints
 // (open = pending - stopped; findings = all facts - notes), so a limits total
-// can never disagree with a counts row.
+// can never disagree with a counts row. Goals derive their open total the same
+// way (total - met - closed) and their needs_review total from the ledger-wide
+// count, because both goal lists are capped at the server's top-N.
+// A limits list name is the prompt digest's list name: goals.open and
+// goals.needs_review, never the bare open (which is the intent list).
 func cliBoardLimits(v board.View) []cliBoardLimit {
 	openTotal := v.Intents.Pending - v.Intents.Stopped
 	if openTotal < 0 {
@@ -833,6 +861,8 @@ func cliBoardLimits(v board.View) []cliBoardLimit {
 		{"frontier", len(v.Frontier), v.Intents.Pending},
 		{"findings", len(v.RecentFindings), findingsTotal},
 		{"notes", len(v.RecentNotes), v.Facts.Notes},
+		{"goals.open", len(v.Goals.Open), cliGoalsOpenTotal(v.Goals)},
+		{"goals.needs_review", len(v.Goals.NeedsReview), v.Goals.NeedsReviewTotal},
 	}
 	out := make([]cliBoardLimit, 0, len(all))
 	for _, l := range all {
@@ -841,6 +871,19 @@ func cliBoardLimits(v board.View) []cliBoardLimit {
 		}
 	}
 	return out
+}
+
+// cliGoalsOpenTotal derives the ledger-wide count of open goals from the same
+// counters the digest uses: total - met - closed. Neither goal list is the
+// ledger count, because both are capped at the server's top-N. A negative
+// derived value cannot describe a real ledger, so it clamps to zero instead of
+// printing a negative count.
+func cliGoalsOpenTotal(g board.GoalStats) int {
+	n := g.Total - g.Met - g.Closed
+	if n < 0 {
+		return 0
+	}
+	return n
 }
 
 // ---- focus ----
@@ -1092,7 +1135,10 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 // like every label; summary_truncated appears only when that clip actually
 // happened (an exactly-80-rune summary or a short one ending in "…" is not
 // marked). A withheld fact keeps its withheld identity record and gains no
-// summary fields.
+// summary fields. pending_evidence=N appears only when the writer declared
+// evidence the ledger has not registered yet; it is a count only (the declared
+// paths stay out of the list), so an evidence=0 row is not read as "no
+// evidence". Evidence itself stays len(EvidenceIDs), never folded with pending.
 func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent string) {
 	out.line(cliRecord("page",
 		"scope", "facts",
@@ -1115,10 +1161,15 @@ func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent strin
 			"origin", f.Origin,
 			"declared_confidence", f.DeclaredConfidence,
 			"evidence", cliInt(len(f.EvidenceIDs)),
+		}
+		if n := len(f.PendingEvidence); n > 0 {
+			pairs = append(pairs, "pending_evidence", cliInt(n))
+		}
+		pairs = append(pairs,
 			"claim_version", cliUint(f.ClaimVersion),
 			"title", f.Title,
 			"summary", f.Summary,
-		}
+		)
 		if len([]rune(cliClean(f.Summary))) > cliFieldRunes {
 			pairs = append(pairs, "summary_truncated", "true")
 		}
@@ -1218,6 +1269,11 @@ type cliReadiness struct {
 		Reason      string `json:"reason,omitempty"`
 		Notice      string `json:"notice,omitempty"`
 		Integrity   string `json:"integrity"`
+		// PendingEvidence is how many evidence paths the writer declared but
+		// the ledger has not registered yet. It is a count only (never paths or
+		// body) and omitted when zero, so a premise whose evidence is still
+		// waiting is not read as having no evidence.
+		PendingEvidence int `json:"pending_evidence,omitempty"`
 		// EntityRef/Scope position the premise against this direction's target
 		// entity set (own|other|unknown); OutOfScope repeats "other" as a
 		// non-blocking hint, never a dispatch refusal.
@@ -1263,8 +1319,8 @@ func cliReadinessCmd(args []string, stdout, stderr io.Writer, getenv func(string
 // renderReadiness prints the readiness header, the top notice and one row per
 // mounted premise. claim_version is omitted when unknown (0), never printed as
 // 0; effective_at/entity_ref/scope are always present (empty = unknown);
-// premise_out_of_scope appears only when true; review_id/verifier_run only when
-// a review record exists.
+// premise_out_of_scope appears only when true; pending_evidence only when it
+// is non-zero; review_id/verifier_run only when a review record exists.
 func renderReadiness(out *cliWriter, r *cliReadiness) {
 	out.line(cliRecord("readiness",
 		"intent", r.IntentID,
@@ -1284,6 +1340,9 @@ func renderReadiness(out *cliWriter, r *cliReadiness) {
 		}
 		if p.ClaimVersion != 0 {
 			pairs = append(pairs, "claim_version", cliUint(p.ClaimVersion))
+		}
+		if p.PendingEvidence > 0 {
+			pairs = append(pairs, "pending_evidence", cliInt(p.PendingEvidence))
 		}
 		pairs = append(pairs,
 			"observed_at", p.ObservedAt,

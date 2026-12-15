@@ -775,6 +775,130 @@ func TestCLIFactsWithheldStaysVisibleAsPlaceholder(t *testing.T) {
 	}
 }
 
+// The detail head is the same record in single-id and multi-id reads. A fact
+// whose declared evidence is not registered yet keeps evidence=0 and adds
+// pending_evidence=N; a settled fact omits the field. Only the count is
+// printed: the declared paths stay out of the head and the fact_meta row.
+func TestCLIFactsDetailPendingEvidenceHead(t *testing.T) {
+	pending := cliDetailFact("f_pending", "仍在运行的正文", nil)
+	pending.PendingEvidence = []string{"raw/secret-proof.txt", "raw/second.txt"}
+	plain := cliDetailFact("f_plain", "普通正文", []string{"e_1"})
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/facts/f_pending"): cliDetailFixture(t, pending),
+		cliTestPath("/facts/f_plain"):   cliDetailFixture(t, plain),
+	})
+
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_pending")
+	if code != 0 {
+		t.Fatalf("single id exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	head := cliFindLine(t, out, "type=fact\tid=f_pending")
+	if got := cliFieldValue(head, "evidence"); got != "0" {
+		t.Fatalf("pending-only head evidence = %q, want 0 (pending is not evidence)", got)
+	}
+	if got := cliFieldValue(head, "pending_evidence"); got != "2" {
+		t.Fatalf("pending-only head pending_evidence = %q, want 2: %q", got, head)
+	}
+	for _, leaked := range []string{"raw/secret-proof.txt", "raw/second.txt"} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("detail output leaked declared evidence path %q:\n%s", leaked, out)
+		}
+	}
+
+	// The multi-id preview reuses the head: pending_evidence appears only on
+	// the fact that has pending evidence, never as a zero-valued field.
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_pending,f_plain")
+	if code != 0 {
+		t.Fatalf("multi id exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	pendingHead := cliFindLine(t, out, "type=fact\tid=f_pending")
+	plainHead := cliFindLine(t, out, "type=fact\tid=f_plain")
+	if cliFieldValue(pendingHead, "evidence") != "0" || cliFieldValue(pendingHead, "pending_evidence") != "2" {
+		t.Fatalf("pending preview head = %q, want evidence=0 pending_evidence=2", pendingHead)
+	}
+	if cliFieldValue(plainHead, "evidence") != "1" || cliHasField(plainHead, "pending_evidence") {
+		t.Fatalf("settled preview head = %q, want evidence=1 and no pending_evidence", plainHead)
+	}
+	if strings.Contains(out, "raw/") {
+		t.Fatalf("multi-id preview leaked a declared evidence path:\n%s", out)
+	}
+}
+
+// A withheld row is a placeholder in both the list and detail paths. Even a
+// wire row that still carries old body fields, evidence ids and a pending list
+// must not surface any of them: adding pending_evidence to visible rows cannot
+// make a withheld row leak. Failure guarded: the placeholder only carries
+// identity, withdrawal state and the withheld reason/note.
+func TestCLIFactsWithheldPendingDoesNotLeak(t *testing.T) {
+	wire := map[string]any{
+		"id": "f_hidden", "kind": "vuln", "intent_id": "in_1",
+		"title": "OLD-TITLE", "summary": "OLD-SUMMARY", "doc": "OLD-DOC",
+		"evidence_ids":     []string{"e_old"},
+		"pending_evidence": []string{"raw/old.txt"},
+		"retracted_at":     "2026-01-02T03:04:05Z",
+		"withheld":         map[string]any{"reason": model.WithheldAssertionChanged, "note": "本次读取未展示正文：该记录已有更新断言"},
+	}
+	page, err := json.Marshal(map[string]any{"facts": []any{wire}, "total": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := json.Marshal(map[string]any{
+		"fact":     wire,
+		"version":  map[string]any{"epoch": "ep", "seq": 1},
+		"evidence": []any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/facts"):          string(page),
+		cliTestPath("/facts/f_hidden"): string(detail),
+	})
+
+	out, errOut, code := runCLITest(t, srv, "facts")
+	if code != 0 {
+		t.Fatalf("list exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	row := cliFindLine(t, out, "type=fact\tid=f_hidden")
+	if !strings.Contains(row, "withheld=true") {
+		t.Fatalf("withheld list row lost its placeholder: %q", row)
+	}
+	for _, absent := range []string{"evidence", "pending_evidence"} {
+		if cliHasField(row, absent) {
+			t.Fatalf("withheld list row leaked %s: %q", absent, row)
+		}
+	}
+	for _, leaked := range []string{"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old", "raw/old.txt"} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("withheld list leaked %q:\n%s", leaked, out)
+		}
+	}
+
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_hidden")
+	if code != 0 {
+		t.Fatalf("detail exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	for _, contentRow := range []string{"type=fact_meta", "type=fact_doc", "type=fact_evidence", "type=evidence\t"} {
+		if strings.Contains(out, contentRow) {
+			t.Fatalf("withheld detail rendered content row %q:\n%s", contentRow, out)
+		}
+	}
+	if strings.Contains(out, "pending_evidence") {
+		t.Fatalf("withheld detail printed pending_evidence:\n%s", out)
+	}
+	for _, leaked := range []string{"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old", "raw/old.txt"} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("withheld detail leaked %q:\n%s", leaked, out)
+		}
+	}
+}
+
 // A fact detail page is a fresh read of the current assertion, not a snapshot
 // pinned across calls. If the fact changes between pages, the next page's fact
 // row carries the new claim_version and the notice tells the model to restart

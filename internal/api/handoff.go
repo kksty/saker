@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -275,8 +276,15 @@ type handoffAuthorization struct {
 	BriefRevision time.Time
 	// SourceRun is the run being replaced (model.Handoff.FromRun).
 	SourceRun string
-	// SourceBrief is that run's archived dispatch text, empty when it has none.
+	// SourceBrief is that run's archived dispatch path as the ledger stores it:
+	// relative to the cases root (or absolute when the archive could not be made
+	// relative). handoffSection converts it for display; the stored form is not
+	// rewritten.
 	SourceBrief string
+	// CaseRoot is the cases root the dispatch runs against. It is display-only
+	// here: an absolute SourceBrief inside this case is shown relative to the
+	// case, and an absolute path elsewhere is left as written.
+	CaseRoot string
 	// SourceArchiveStatus/Error say whether the path above is trustworthy. A
 	// half-written archive (file exists, ledger path did not commit) must not be
 	// presented as readable just because a path string was found.
@@ -290,11 +298,70 @@ type handoffAuthorization struct {
 // instead of assuming the list is complete.
 const handoffFactsShown = 30
 
+// briefPathForCase renders a stored archived-brief path relative to the current
+// case directory. The ledger stores the path relative to the cases root
+// (`in_1/.saker/briefs/r.md`), while the executor's workDir is the case itself;
+// printing the stored form in the handoff made the only pointer to the previous
+// task book resolve one directory too high. The stored value is display input
+// only and is never rewritten.
+//
+// Already case-relative paths (`.saker/...`, `../...`) are kept as written, an
+// absolute path inside this case is shown relative to it, and any other absolute
+// or outside path is left as written rather than mangled into a fake relative
+// path.
+func briefPathForCase(caseRoot, caseID, p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	native := filepath.FromSlash(p)
+	if filepath.IsAbs(native) {
+		if caseRoot != "" && caseID != "" {
+			caseDir := filepath.Join(caseRoot, caseID)
+			if rel, err := filepath.Rel(caseDir, native); err == nil &&
+				rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return filepath.ToSlash(rel)
+			}
+		}
+		return filepath.ToSlash(native)
+	}
+	raw := filepath.ToSlash(native)
+	first := raw
+	if i := strings.IndexByte(raw, '/'); i >= 0 {
+		first = raw[:i]
+	}
+	cleaned := filepath.ToSlash(filepath.Clean(native))
+	// A path that already starts with "." is relative to the case (or to a
+	// directory the caller resolved): keep it instead of treating its first
+	// segment as a case name.
+	if strings.HasPrefix(first, ".") {
+		return strings.TrimPrefix(cleaned, "./")
+	}
+	if caseID != "" {
+		if rel, err := filepath.Rel(filepath.FromSlash(caseID), filepath.FromSlash(cleaned)); err == nil && rel != "." {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return cleaned
+}
+
 func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffAuthorization) string {
 	var b strings.Builder
 	b.WriteString("\n\n## 交接（新执行者）\n")
-	b.WriteString("旧对话没有带过来。以下是交接索引，完整事实与历史可按 ID 续读；本轮前提和约束以当前任务书为准。")
+	b.WriteString("旧对话没有带过来。以下是交接索引，当前事实与证据可按 ID 续读，当前断言是唯一前提；旧版本正文不在本会话读取范围，由操作员核对；本轮前提和约束以当前任务书为准。")
 	b.WriteString("历史判断描述当时条件；结合当前观察自主决定后续行动。\n")
+	// A direction can be handed over more than once. Name the snapshot's own
+	// version and time so a reader can tell which handoff this advice came from;
+	// the generation fields stay untouched.
+	version := "交接版本未记录"
+	if h.Version > 0 {
+		version = fmt.Sprintf("交接 v%d", h.Version)
+	}
+	created := "记录时间未记录"
+	if !h.CreatedAt.IsZero() {
+		created = h.CreatedAt.Format(time.RFC3339)
+	}
+	fmt.Fprintf(&b, "交接快照：%s，记录于 %s。\n", version, created)
 	// The operator's own text comes before the previous model's account: a
 	// replacement that reads the handoff first has already formed its picture by
 	// the time it reaches the operator's words. The text is rendered verbatim;
@@ -306,8 +373,20 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 	}
 	b.WriteString("简报修订时间：" + revision + "。\n")
 	b.WriteString("\n### 原文出处\n")
-	if strings.TrimSpace(auth.SourceBrief) != "" {
-		fmt.Fprintf(&b, "- 被替换的 run：%s；它的下发全文归档：`%s`（按路径可回看当时逐字原文）", auth.SourceRun, auth.SourceBrief)
+	sourceRun := strings.TrimSpace(auth.SourceRun)
+	sourceBrief := briefPathForCase(auth.CaseRoot, in.ID, auth.SourceBrief)
+	switch {
+	case sourceBrief != "":
+		where := "相对当前 case"
+		if filepath.IsAbs(filepath.FromSlash(sourceBrief)) {
+			where = "绝对路径，在当前 case 之外"
+		}
+		if sourceRun != "" {
+			fmt.Fprintf(&b, "- 被替换的 run：%s；它的下发全文归档（%s）：`%s`（按路径可回看当时逐字原文）", sourceRun, where, sourceBrief)
+		} else {
+			// No replaced run was recorded; do not print an empty "被替换的 run：；".
+			fmt.Fprintf(&b, "- 交接时没有记录被替换的 run；下发全文归档（%s）：`%s`（按路径可回看当时逐字原文）", where, sourceBrief)
+		}
 		switch auth.SourceArchiveStatus {
 		case model.BriefArchiveArchived:
 			b.WriteString("；归档状态：已归档\n")
@@ -318,15 +397,19 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 		default:
 			b.WriteString("；归档状态：旧记录未记录状态\n")
 		}
-	} else {
+	case sourceRun != "":
 		switch auth.SourceArchiveStatus {
 		case model.BriefArchiveWriteFailed:
-			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有下发归档：写入失败（%s），上一任读到的原文无法回看\n", auth.SourceRun, auth.SourceArchiveError)
+			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有下发归档：写入失败（%s），上一任读到的原文无法回看\n", sourceRun, auth.SourceArchiveError)
 		case model.BriefArchivePending:
-			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有可引用的下发归档：文件可能已写但账本路径未写回，上一任读到的原文无法按引用回看\n", auth.SourceRun)
+			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有可引用的下发归档：文件可能已写但账本路径未写回，上一任读到的原文无法按引用回看\n", sourceRun)
 		default:
-			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有下发归档，本节只能代表当前任务书的原文，上一任读到的那一份无法回看\n", auth.SourceRun)
+			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有下发归档，本节只能代表当前任务书的原文，上一任读到的那一份无法回看\n", sourceRun)
 		}
+	default:
+		// A handoff of a direction that never ran has no previous run and no
+		// archived brief; say that instead of leaving an empty run id.
+		b.WriteString("- 交接时还没有上一任运行：没有可回看的下发归档，本节只能代表当前任务书的原文。\n")
 	}
 	if h.Note != "" {
 		b.WriteString("\n### 交接说明\n" + h.Note + "\n")
@@ -344,12 +427,32 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 // snapshot stores all of them (and their versions); only this view is bounded,
 // and the omitted ids are named so the reader can read them by id instead of
 // mistaking the first screen for the whole set.
+//
+// The snapshot keeps facts in collection order (oldest first), so taking the
+// first 30 showed the oldest rows and could hide the latest conclusion. The
+// display sorts by the ledger's CreatedAt newest-first before cutting; the
+// ledger order, the snapshot and its frozen versions are untouched.
 func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
 	byID := map[string]model.Fact{}
 	for _, f := range db.Facts {
 		byID[f.ID] = f
 	}
-	shown := h.Facts
+	ordered := append([]string(nil), h.Facts...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		fi, iOK := byID[ordered[i]]
+		fj, jOK := byID[ordered[j]]
+		switch {
+		case iOK && jOK:
+			return fi.CreatedAt.After(fj.CreatedAt)
+		case iOK != jOK:
+			// A row the current ledger cannot resolve has no time to compare;
+			// keep it after the dated rows rather than guessing its age.
+			return iOK
+		default:
+			return false
+		}
+	})
+	shown := ordered
 	if len(shown) > handoffFactsShown {
 		shown = shown[:handoffFactsShown]
 	}
@@ -364,7 +467,7 @@ func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
 			continue
 		}
 		if f.Unusable() {
-			fmt.Fprintf(b, "- `%s`：已撤回；只能按 ID 查阅历史，不再作为依据\n", id)
+			fmt.Fprintf(b, "- `%s`：已撤回；不再作为依据；旧版本正文不在当前会话读取范围，由操作员核对\n", id)
 			continue
 		}
 		if version, known := h.FactClaimVersions[id]; known && version != f.ClaimVersion {
@@ -386,9 +489,9 @@ func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
 		// row and claim version.
 		b.WriteString(renderFact(f, factConditionLabels(db, f)...))
 	}
-	if omitted := len(h.Facts) - len(shown); omitted > 0 {
-		fmt.Fprintf(b, "\n另有 %d 条未展开（%s 可回查）；快照保存了全部所引事实 ID 与交接时版本，按 ID 读取当前账本。\n",
-			omitted, strings.Join(h.Facts[len(shown):], "、"))
+	if omitted := len(ordered) - len(shown); omitted > 0 {
+		fmt.Fprintf(b, "\n另有 %d 条未展开（%s）；快照保存了全部所引事实 ID 与交接时版本，可按 ID 读取当前账本；旧版本正文不在当前会话读取范围，由操作员核对。\n",
+			omitted, strings.Join(ordered[len(shown):], "、"))
 	}
 }
 
@@ -414,18 +517,23 @@ func writeHandoffAttempts(b *strings.Builder, h model.Handoff) {
 	}
 }
 
+// writeHandoffWait renders the wait condition recorded in the handoff snapshot.
+// It is a snapshot, not this round's current wait: the claim may have consumed,
+// rebound or replaced it, and any current wait is rendered separately by
+// readyWaitSection. The data itself is printed unchanged.
 func writeHandoffWait(b *strings.Builder, w *model.Wait) {
+	b.WriteString("\n### 交接时记录的等待条件（本轮是否仍有效看当前输入）\n")
 	if w.Operator != nil {
-		fmt.Fprintf(b, "\n### 人工交接\n请求 %s：%s。人工是否完成以控制面收据为准，不能自行确认。\n", w.Operator.ID, w.Operator.Request)
+		fmt.Fprintf(b, "交接时记录的人工请求 %s：%s。人工是否完成以控制面收据为准，不能自行确认。\n", w.Operator.ID, w.Operator.Request)
 		if w.Operator.Resolution == model.OperatorUnavailable {
-			fmt.Fprintf(b, "操作员明确无法完成：%s。缺失登录前提未获得，相关测试未覆盖，按授权与当前实际访问能力重新判断。\n", w.Operator.Response)
+			fmt.Fprintf(b, "交接时操作员明确无法完成：%s。缺失登录前提未获得，相关测试未覆盖，按授权与当前实际访问能力重新判断。\n", w.Operator.Response)
 		} else if w.Operator.CompletedAt != nil {
-			fmt.Fprintf(b, "操作员完成说明：%s。完成回执不等于登录有效；继续前核对实际会话与访问权限。\n", w.Operator.Response)
+			fmt.Fprintf(b, "交接时操作员完成说明：%s。完成回执不等于登录有效；继续前核对实际会话与访问权限。\n", w.Operator.Response)
 		}
 		return
 	}
 	if len(w.Actions) > 0 {
-		fmt.Fprintf(b, "\n### 外部动作等待\n仍在等待：%s（mode=%s，deadline=%s）。结果未知时需要核对，记录不代表执行或成功。\n", strings.Join(w.Actions, ", "), w.Mode, deadlineText(w.Deadline))
+		fmt.Fprintf(b, "交接时记录仍在等待：%s（mode=%s，deadline=%s）。结果未知时需要核对，记录不代表执行或成功。\n", strings.Join(w.Actions, ", "), w.Mode, deadlineText(w.Deadline))
 	}
 }
 

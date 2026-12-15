@@ -70,7 +70,7 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 
 ## 先看 board
 
-先调 `saker_board`；需要一次看 board + 当前意图的 focus/readiness 时调 `saker_wake`。它们都是只读工具，参数、输出与 trailer 语义见工具说明；`saker_focus`、`saker_facts`、`saker_changes` 用于续读和深查。
+本轮输入已经给出 board，先读当前输入里的 board；需要独立刷新或核对工具原始输出时再调 `saker_board`，需要一次看 board + 当前意图的 focus/readiness 时调 `saker_wake`。它们都是只读工具，参数、输出与 trailer 语义见工具说明；`saker_focus`、`saker_facts`、`saker_changes` 用于续读和深查。
 
 `truncated` / `dropped` 是展示预算截断，`has_more` / `next_cursor` 是服务端分页，两者分开读。分页的
 `saker_focus`、`saker_facts`、`saker_changes` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，
@@ -83,8 +83,9 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 
 board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`run_attention` 与 `progress`；列表为服务端有界摘要：
 `done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带
-`type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断），完整枚举用 HTTP API
-（`/api/intents`、`/api/facts`、`/api/changes`、`/api/graph`、`/api/focus`）。深度要靠自己查：
+`type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）。`goals.open`/`goals.needs_review` 也同样最多 20 行；
+计数里的 goal `open`/`needs_review` 是账本总数，不是列表长度；完整枚举用 HTTP API
+（`/api/intents`、`/api/facts`、`/api/changes`、`/api/graph`、`/api/focus`、`/api/goals`）。深度要靠自己查：
 
 > **空 board 先读终点。** 项目简报已有内容、但 intents / facts / goals 都为 0 时，先核对项目简报与 board 里的操作员终点目标；
 > 项目还没有终点目标时不要自行创建：把这个缺口写进笔记并请操作员补充，之后只推进项目文档范围内的工作。
@@ -138,7 +139,7 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 | 插话（同一个 run，不取消） | `POST /api/intents/in_x/say`，`{"text":"…","ref_fact_ids":["f_x"],"interrupt":false}`（`ref_fact_ids` 可省） |
 | 停放 / 重派 / 重开 | `POST /api/intents/in_x/park\|retry\|reopen`，`{"reason":"…"}` / `{"note":"…"}` / 无 body：不再做、被取代、等事实被更正、先停下之后再说都用 park，理由必写——运行中的意图也可以直接 park，控制面会先停运行再停放。停放与重开是一对——等的事实到手就 `reopen` 接回原意图（无 body），不要新建意图接盘；执行者没有 park/retry/reopen，它要改停或重开时用消息把意图 id 与理由交给你（handoff 只更换执行会话，不停意图） |
 | 判定完成（没有 run 收口的意图） | `POST /api/intents/in_x/settle`，`{"note":"为什么这一轮算达成","fact_ids":["f_x"]}`（或 `run_ids`）：只对 parked，或带停止字段（上一轮失败或被停）的 pending 生效，必须写说明并至少引用一条已记录的事实或运行；完成行带 `done_declared_by`，与 run 自己收口的完成区分开；操作员停的意图不能这样翻案 |
-| 续跑已结束/停放/上一轮失败的意图 | `POST /api/intents/in_x/continue`，`{"note":"…"}`：续同一个 harness 会话，任务书按当前状态重建后随本轮输入重发（会话里的旧原文只是历史），另附上一轮的上下文与笔记；done/parked 可用，带停止字段的 pending（上一轮失败或被停）也可以；没有原会话时改用 retry 重派新会话。continue 不改变意图的目标与 `eval`（任务书按原意图正文重建）；要让执行者做另一个目标，新建带自己 `eval` 的意图，消息不改任务书 |
+| 续跑已结束/停放/上一轮失败的意图 | `POST /api/intents/in_x/continue`，`{"note":"…"}`：续同一个 harness 会话，任务书按当前状态重建后随本轮输入重发（会话里的旧原文只是历史），另附上一轮的上下文状态，任务书给出笔记路径与读取提示（正文不自动注入）；done/parked 可用，带停止字段的 pending（上一轮失败或被停）也可以；没有原会话时改用 retry 重派新会话。continue 不改变意图的目标与 `eval`（任务书按原意图正文重建）；要让执行者做另一个目标，新建带自己 `eval` 的意图，消息不改任务书 |
 | 请求停止项目（全局暂停，等操作员恢复） | `POST /api/project/standby`，`{"reason":"…","stop_reason":"blocked|low_value|goal_achieved"}`，请求头额外带 `-H "X-Saker-Actor: commander"`：项目暂停、在跑意图取消、本轮正常收尾；恢复只能由操作员点「继续项目」。`goal_achieved` 只能用于目标已经完成的情况：必须先用 `POST /api/goals/g_x/complete` 盖章，否则控制面返回 409；目标未达成但继续无价值时用 `blocked` 或 `low_value`。控制面只接受“有进行中的指挥官轮次可归因 + 指挥官身份声明”的停止请求，执行者不能停整个项目。先写清笔记与证据，判断边界见「判断」一节 |
 | 目标完成 | `POST /api/goals/g_x/complete`，`{"from":["f_x"],"note":"说清目标口径怎么被证据满足"}`。`from` 里的每条事实都要有自己的证据。 |
 | 提名打法 | `POST /api/playbooks/nominate`，`{"title":"…","when":"…","doc":"…","tags":["product:x"],"outcome":"success","from_fact_ids":["f_x"]}`（只写候选，必须有出处；对已确认、已退役的条目不改写，返回 `changed=false`，改它们的正文用 PATCH） |
@@ -156,7 +157,8 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 readiness 列出意图挂载的事实各自的当前状态。首行给 `intent`、`target_entity_refs`、`premises`，随后顶部
 `notice` 说明它不分页：被截断时不要据此断言全部前提，完整读取用 `GET /api/intents/{id}/readiness`。每条 premise
 给 `status`、`integrity`、`claim_version`（未知省略）、`observed_at`/`effective_at`、`entity_ref`/`scope`、
-`premise_out_of_scope`（仅跨目标时为 true）、`review_id`/`verifier_run`（有核验记录才有）、`reason`/`notice`/`title`。
+`premise_out_of_scope`（仅跨目标时为 true）、`review_id`/`verifier_run`（只有当前断言存在有效通过核验时才有；
+缺失不等于未核验或未通过）、`reason`/`notice`/`title`。
 native 的 `integrity=not_checked` 是未校验，逐字节校验经 HTTP 带 `?verify_bytes=1`。
 
 - 这一步实际依赖的事实要挂在 `from_fact_ids` 上，挪进 `context_fact_ids` 只是把它变成阅读参考，不会改变「这一步建立在它之上」的事实。发现挂载的事实已被撤回：让作者用同一 `declaration_id` 更正后重声明，或者明确这一步不依赖它并说明无法完成的部分。

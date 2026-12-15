@@ -196,6 +196,10 @@ type PlaybookStats struct {
 type FrontierItem struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// CreatedBy is the participant that registered the direction. A commander can
+	// tell an executor-registered pending direction from its own/operator-created
+	// one without retaining a separate intent query. It is attribution only.
+	CreatedBy string `json:"created_by_participant_id,omitempty"`
 	// Status is pending: the frontier is the queued working view, and a
 	// direction carrying stop fields is shown with Ready false — it needs an
 	// explicit run/retry, not the auto-dispatcher.
@@ -331,10 +335,18 @@ type RunCounts struct {
 // `complete`, not just a count.
 type GoalStats struct {
 	NeedsReview []GoalItem `json:"needs_review,omitempty"`
-	Total       int        `json:"total"`
-	Closed      int        `json:"closed,omitempty"`
-	Met         int        `json:"met"`
-	Open        []GoalItem `json:"open"`
+	// NeedsReviewTotal is the ledger-wide count of met-not-closed goals whose
+	// completion receipt is stale (a cited fact changed, was withdrawn or is
+	// missing since the stamp). NeedsReview above is a bounded top-N, so its
+	// length is not the count past the limit. Zero is omitted from JSON (the
+	// same convention as Closed); a non-zero count is always emitted, and Build
+	// computes it from the same snapshot as the list, so the count can never be
+	// smaller than the rows shown.
+	NeedsReviewTotal int        `json:"needs_review_total,omitempty"`
+	Total            int        `json:"total"`
+	Closed           int        `json:"closed,omitempty"`
+	Met              int        `json:"met"`
+	Open             []GoalItem `json:"open"`
 }
 
 // GoalItem is one unmet goal: the id is what a complete action names, Start is
@@ -352,9 +364,12 @@ type GoalItem struct {
 
 // Item is the L1/L2 projection row: identity, label, gist. Never a full doc.
 type Item struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Summary string `json:"summary,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// CreatedBy is the registering participant for intent rows, empty for fact
+	// rows. It records who published the direction; it is not permission.
+	CreatedBy string `json:"created_by_participant_id,omitempty"`
+	Summary   string `json:"summary,omitempty"`
 	// SummaryTruncated marks that a prompt/session projection actually clipped
 	// Summary to PromptSummaryRunes. It is derived display state, never stored:
 	// Build leaves it false so the operator board keeps the full text, and a
@@ -894,6 +909,7 @@ func BuildFromDB(db store.DB, limit int) View {
 		it := Item{
 			ID:        in.ID,
 			Title:     in.Title,
+			CreatedBy: in.CreatedBy,
 			Summary:   in.Description,
 			Status:    in.Status,
 			Attempts:  in.Attempts,
@@ -967,6 +983,7 @@ func BuildFromDB(db store.DB, limit int) View {
 		// decider wait for work it had itself stopped.
 		fi := FrontierItem{
 			ID: in.ID, Title: in.Title, Status: in.Status,
+			CreatedBy:      in.CreatedBy,
 			Ready:          in.StoppedBy == "" && in.StoppedReason == "",
 			Prerequisites:  len(in.FromFactIDs),
 			NoPremise:      len(in.FromFactIDs) == 0,
@@ -1077,8 +1094,12 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 		if g.Met {
 			v.Goals.Met++
-			if g.ReceiptStale && len(v.Goals.NeedsReview) < limit {
-				v.Goals.NeedsReview = append(v.Goals.NeedsReview, GoalItem{ID: g.ID, Statement: g.Statement, Start: g.Start, Quantified: g.QuantifiedTarget, ChangedFacts: append([]string(nil), g.ReceiptChanged...)})
+			if g.ReceiptStale {
+				// Count every stale receipt, then keep the bounded list.
+				v.Goals.NeedsReviewTotal++
+				if len(v.Goals.NeedsReview) < limit {
+					v.Goals.NeedsReview = append(v.Goals.NeedsReview, GoalItem{ID: g.ID, Statement: g.Statement, Start: g.Start, Quantified: g.QuantifiedTarget, ChangedFacts: append([]string(nil), g.ReceiptChanged...)})
+				}
 			}
 			continue
 		}

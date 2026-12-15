@@ -218,6 +218,7 @@ const (
 	taskSourceUnknown taskSource = iota // empty or unclassifiable CreatedBy
 	taskSourceCommander
 	taskSourceOperator
+	taskSourceExecutor
 )
 
 // taskSourceOf maps the ledger's CreatedBy participant to the source class. The
@@ -231,6 +232,8 @@ func taskSourceOf(createdBy string) taskSource {
 		return taskSourceCommander
 	case collab.RoleOperator:
 		return taskSourceOperator
+	case collab.RoleExecutor:
+		return taskSourceExecutor
 	default:
 		return taskSourceUnknown
 	}
@@ -255,6 +258,8 @@ func taskSourceLine(in model.Intent) string {
 			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走；要不要回话由你判断，回的话带上依据。"
 	case taskSourceOperator:
 		return "【任务来源：操作员】" + executor
+	case taskSourceExecutor:
+		return "【任务来源：同项目执行者 " + in.CreatedBy + "】" + executor
 	default:
 		// Unclassifiable CreatedBy: keep the plain executor opening. Naming a
 		// source the ledger cannot resolve would misattribute the direction.
@@ -504,7 +509,10 @@ func attemptEntityRefs(db store.DB, in model.Intent) []string {
 func factStatusMarker(f model.Fact) string {
 	switch {
 	case f.Withdrawn():
-		return "【已撤回：不构成结论；仅可按 id 查阅历史】\n"
+		// A withdrawn row's old version cannot be read from a harness session
+		// (the fact history route answers 404 there and only the operator can
+		// open it), so the marker must not promise "read history by id".
+		return "【已撤回：不构成结论；当前断言不可用，旧版本正文不在本会话读取范围，由操作员核对】\n"
 	case f.Kind == "note":
 		return "【线索：note 只用于验证或反证】\n"
 	default:
@@ -652,6 +660,15 @@ func factScopeLabel(scope string) string {
 	}
 }
 
+// factSummaryTruncationNote is the line a fact row adds only when the summary
+// layer was cut at factSummaryRunes. The old renderer appended the same "…" a
+// writer may legitimately end their own summary with, so a model could not tell
+// "the author wrote an ellipsis" from "the platform dropped the tail". The
+// marker is derived from the rune count, never from the trailing text.
+func factSummaryTruncationNote() string {
+	return fmt.Sprintf("（摘要已截断：原文超过 %d 字，后文未显示；完整摘要、正文与证据按 fact id 取）", factSummaryRunes)
+}
+
 func renderFactWith(f model.Fact, provenance, conditions string, conditionCount int) string {
 	var s strings.Builder
 	s.WriteString(factStatusMarker(f))
@@ -687,8 +704,13 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 		fmt.Fprintf(&s, "结果：%s\n", result)
 	}
 	if summary := strings.TrimSpace(f.Summary); summary != "" {
-		s.WriteString(clipRunes(summary, factSummaryRunes))
+		clipped, truncated := clipRunesMarked(summary, factSummaryRunes)
+		s.WriteString(clipped)
 		s.WriteString("\n")
+		if truncated {
+			s.WriteString(factSummaryTruncationNote())
+			s.WriteString("\n")
+		}
 	}
 	switch {
 	case len(f.EvidenceIDs) > 0 && len(f.PendingEvidence) > 0:
@@ -803,11 +825,12 @@ func writeContextFacts(b *strings.Builder, db store.DB, in model.Intent) {
 		return
 	}
 	target := board.TargetEntityRefs(in, model.FactIndex(db.Facts))
-	b.WriteString("\n## 参考事实\n这些是阅读选择，不是本意图挂载的事实；正文照录，是否采信结合证据自行判断，记录状态见账本。\n")
+	b.WriteString("\n## 参考事实\n这些是阅读选择，不是本意图挂载的事实；摘要层照录，正文与证据按 fact id 取，是否采信结合证据自行判断，记录状态见账本。\n")
 	b.WriteString("这些是观察当时的断言：行内分列「观察时间（声明者填写，带时区）」与「入账时间（平台记录）」；观察时间未知的不会用入账时间折算。对照本提示生成时刻判断现场是否已变，隔得久或现场已经变过的先复现再依赖；时间只供判断，不替你排序或采信。\n")
-	// A reference that belongs to another target is still shown in full: the
-	// reader may be deliberately borrowing a tactic. The label only stops the
-	// borrowed observation from silently reading as this target's evidence.
+	// A reference that belongs to another target is still shown in the same
+	// summary layer: the reader may be deliberately borrowing a tactic. The
+	// label only stops the borrowed observation from silently reading as this
+	// target's evidence.
 	b.WriteString("实体归属按本意图的目标实体集合（interest_entity_refs；为空时由挂载/参考事实的 entity_ref 推导）标出：本目标 / 其他目标（类比参考） / 未知目标。跨目标的参考事实仅作类比，不构成本目标证据。\n")
 	seen := map[string]bool{}
 	used := 0
@@ -1396,8 +1419,8 @@ type workerNoteProvenance struct {
 }
 
 var workerNoteFromPreviousRun = workerNoteProvenance{
-	label: "来自上一次运行",
-	intro: "上一次运行留有自由文本笔记，正文由操作员审阅。恢复时按当前任务书和账本事实 ID 核对状态。",
+	label: "由之前运行留下",
+	intro: "之前运行留有自由文本笔记，是历史判断，不是事实或证据。恢复时按当前任务书和账本事实 ID 核对状态。",
 }
 
 // writeWorkerNote records that a prior note exists without loading its prose
@@ -1471,8 +1494,10 @@ func writeEvidence(b *strings.Builder) {
 // handoffIndexNote bounds what the model may infer from the handoff snapshot
 // (audit F12.6). The snapshot is a capped, curated index (up to 30 evidenced
 // facts and a few attempts); the full ledger is always larger. It must never be
-// read as "all known context".
-const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：完整事实、证据、版本与历史按 ID 或分页从账本续读；未列出不表示不存在。"
+// read as "all known context". It also states the real read boundary: current
+// facts and evidence are readable by id, while older assertion versions are not
+// in a harness session's read scope and stay with the operator.
+const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：当前事实与证据可按 ID 或分页从账本续读，当前断言是唯一前提；旧版本正文不在当前会话读取范围，由操作员核对；未列出不表示不存在。"
 
 // continuationBriefHeader marks the rebuilt brief a continued run receives as
 // the authoritative task text. The session's history still holds the brief it
@@ -1544,12 +1569,20 @@ func failureReason(r model.Run) string {
 
 // clipRunes shortens s to n runes, appending an ellipsis when it cuts.
 func clipRunes(s string, n int) string {
+	out, _ := clipRunesMarked(s, n)
+	return out
+}
+
+// clipRunesMarked is clipRunes that also reports whether it actually cut. A
+// caller that has to tell a cut apart from the author's own trailing "…" must
+// use the flag instead of guessing from the clipped text.
+func clipRunesMarked(s string, n int) (string, bool) {
 	s = strings.TrimSpace(s)
 	r := []rune(s)
 	if len(r) <= n {
-		return s
+		return s, false
 	}
-	return string(r[:n]) + "…"
+	return string(r[:n]) + "…", true
 }
 
 // promptBoardAnchor is the only insertion marker for the commander round. The

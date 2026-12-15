@@ -140,7 +140,7 @@ func TestWorkerNoteBodyIsExcludedFromPrompt(t *testing.T) {
 	p := BuildPromptWithWorkerNote(testDB(), testDB().Intents[0], "", "", "", 0, false, note)
 
 	for _, want := range []string{
-		"正文由操作员审阅",
+		"是历史判断，不是事实或证据",
 		"按当前任务书和账本事实 ID 核对状态",
 	} {
 		if !strings.Contains(p, want) {
@@ -326,14 +326,23 @@ func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 	if !strings.Contains(prompt, handoffIndexNote) {
 		t.Fatalf("handoff brief is missing the index caveat:\n%s", prompt)
 	}
-	for _, want := range []string{"不是全部已知信息", "不是完整账本", "按 ID 或分页从账本续读"} {
+	for _, want := range []string{
+		"不是全部已知信息",
+		"不是完整账本",
+		"当前事实与证据可按 ID 或分页从账本续读",
+		"当前断言是唯一前提",
+		// Fact history (older assertion versions) answers 404 to a harness
+		// session; only the operator can read it. The caveat must not send the
+		// model to a route it cannot open.
+		"旧版本正文不在当前会话读取范围，由操作员核对",
+	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("handoff brief does not bound the snapshot %q:\n%s", want, prompt)
 		}
 	}
-	for _, banned := range []string{"全部已知上下文", "以下是全部", "包含所有已知"} {
+	for _, banned := range []string{"全部已知上下文", "以下是全部", "包含所有已知", "完整事实、证据、版本与历史", "按 ID 查阅历史"} {
 		if strings.Contains(prompt, banned) {
-			t.Errorf("handoff brief claims complete context: %q", banned)
+			t.Errorf("handoff brief makes an untrue completeness/history claim: %q", banned)
 		}
 	}
 }

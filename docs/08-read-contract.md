@@ -1,13 +1,13 @@
-# 读契约来源清单与 parity 守卫（P5 → 读契约 v2，2026-12-15）
+# 读契约来源清单与 parity 守卫（P5 → 读契约 v2 → 读面真实性修复，2026-12-15）
 
 读契约是模型和操作员看到的“读账本”那一面，分布在两个仓库：
 
 - **harness（`D:\code\cyber-harness`，`exts/sakerread`）** 拥有模型可见的 6 个原生只读工具：工具名、JSON schema、参数到 CLI flag 的映射、工具描述（含 `saker_facts` 长描述与 layered 短常驻）、执行与错误文本边界。
 - **Saker（本仓库）** 拥有只读 CLI（`saker board|wake|focus|facts|changes|readiness` 的 flag、输出记录、trailer）、`SAKER_BIN` 等会话环境、把模型引到这些工具的 Skill / 任务书 / prompt、以及评估代码。
 
-本文件记录两类工作：P5（2026-12-14）把来源盘清并加一组可离线运行的 parity 测试；读契约 v2（2026-12-15）在不新增工具、不改默认 `full` 的前提下，把读工具输出从有损投影改成可核对字段并补齐截断/分页归属与可执行出路（[05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15)）。默认基线仍是 **full 模式**（`SAKER_READ_HELP` 未设置）：6 个读工具、`saker_facts` 长描述；layered 仍是显式 A/B 原型，A/B 与整合结果见 [05 §6.12](05-tool-contracts.md#612-p5-读契约单一事实来源与-saker_facts-分层-help-ab2026-12-14)。
+本文件记录三类工作：P5（2026-12-14）把来源盘清并加一组可离线运行的 parity 测试；读契约 v2（2026-12-15）在不新增工具、不改默认 `full` 的前提下，把读工具输出从有损投影改成可核对字段并补齐截断/分页归属与可执行出路（[05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15)）；独立审查后的读面真实性修复（2026-12-15）修正了会话检索的假否定、待保全证据、goal 计数以及任务书/交接中的错误承诺（[05 §6.17](05-tool-contracts.md#617-读面真实性修复2026-12-15)）。默认基线仍是 **full 模式**（`SAKER_READ_HELP` 未设置）：6 个读工具、`saker_facts` 长描述；layered 仍是显式 A/B 原型，A/B 与整合结果见 [05 §6.12](05-tool-contracts.md#612-p5-读契约单一事实来源与-saker_facts-分层-help-ab2026-12-14)。
 
-**当前基线（2026-12-15）**：6 个 full 描述合计 **9,846 B**（P5 时点 7,699 B），`saker_facts` 3,205 B；layered 短常驻 1,601 B、`saker_help` 描述 389 B（full facts 3,205 B 的一半以内）；full 快照 `exts/sakerread/testdata/read-contract.json` **18,055 B**，SHA-256 `b2248cc5b17640144c60db661a2ca3e909e442a34138307e3f9a0b4ebd30d6f6`。六个 verb 的 CLI flag 集合、schema 属性、harness 实际发出的 flag 集合仍三方一致；trailer 四个字段/顺序未变；当前 Skill/prompt 已随 v2 更新，冻结的 `eval/read-help` 夹具与历史结果保持 P5 原样。
+**当前基线（2026-12-15）**：6 个 full 描述合计 **11,296 B**（v2 时点 9,846 B），其中 `saker_facts` 3,523 B；layered 短常驻 1,754 B、`saker_help` 描述 389 B（full facts 的一半以内）；full 快照 `exts/sakerread/testdata/read-contract.json` **19,510 B**，SHA-256 `bd8c07b5fc208e3367c61481b48d500bd52cf839e83658c5ab64fe3b8d8319a0`。六个 verb 的 CLI flag 集合、schema 属性、harness 实际发出的 flag 集合仍三方一致；trailer 四个字段/顺序未变；当前 Skill/prompt 已同步，冻结的 `eval/read-help` 夹具与历史结果保持 P5 原样。
 
 ## 1. 改动
 
@@ -37,6 +37,17 @@ P5 未改 `exts/sakerread/tools.go`、`tools_test.go`、help 实现文件、`cmd
 | Saker | `docs/01-architecture.md`、`docs/02-key-mechanisms.md`、`docs/04-harness-design.md`、`docs/05-tool-contracts.md`、`docs/06-reading-context.md`、`docs/08-read-contract.md`、`docs/09-development-priorities.md`、`eval/read-help/README.md` | 当前行为、历史口径与基线说明 |
 
 v2 未改：6 个工具名/verb/顺序、CLI 六个读 verb 的 flag 集合（focus 参数值增 `focus` 别名）、trailer 四字段与顺序、默认 `full`、`saker_help` 机制、未新增 readiness 分页、未改 `## Available Tools` 去重、未改冻结的 `eval/read-help` 夹具与历史 P5 结果；**未调用真实模型**。
+
+### 1.3 读面真实性修复（2026-12-15，独立审查后）
+
+| 仓库 | 文件 | 作用 |
+| --- | --- | --- |
+| Saker | `internal/retrieval/query.go`、`session_query_test.go` | 会话查询先按冻结快照的原始字段匹配/排序，再遮罩；被遮罩的命中仍计入 `total` 和分页位置，返回占位行不泄露旧正文 |
+| Saker | `cmd/saker/cli.go`、`cli_facts_detail.go`、`internal/board/board.go`、`prompt_digest.go`、`internal/api/readiness.go` | 原生事实列表/详情 head 与 readiness 在非零时输出 `pending_evidence=N`；goal counts 用真实总数并输出 `closed`、`goals.open`/`goals.needs_review` 的 `type=limits` |
+| Saker | `internal/api/prompt.go`、`internal/api/handoff.go`、`internal/api/api.go`、`internal/api/agent.go` 的 facts 摘要、`internal/board/board.go`、`cmd/saker/cli.go`、`internal/decider/decider.go`、`internal/skills/assets/{commander,collaborate}/SKILL.md` | 修正“正文照录”、任务书摘要截断标记、旧历史正文的可读性承诺、交接任务书路径、交接最新 30 条、交接等待条件的历史定性、worker-note 注入契约、登记参与者/执行者任务来源、线索用词与 HTTP 摘要的待保全证据 |
+| harness | `exts/sakerread/tools.go`、相关测试与快照 | 描述同步 `pending_evidence`、goal 计数/limits、hot 不是真值、review 引用只代表通过、changes 的 `version` 是记录版本；快照刷新到 19,510 B |
+
+本轮不新增工具、参数、schema、默认层或模型调用规则；不改变旧版本正文只对操作员开放的产品边界。若要让执行者读取旧断言正文、保存旧正文快照或统一所有读面为单一记录形状，仍需先做产品决定。
 
 ## 2. 来源清单
 
@@ -77,7 +88,8 @@ v2 未改：6 个工具名/verb/顺序、CLI 六个读 verb 的 flag 集合（fo
 8. `TestToolDescriptionsStateTheReadContractV2`（v2 新增）：六个描述必须分别写出 focus 默认层/withheld/`summary_truncated`、facts `type=page`/`fact_meta`/`type=evidence`/`unavailable`/blocked 后续 offset/多 id 原子、changes `fields`/`tx`/`reason`/`fields_truncated`、readiness 首行/notice/`not_checked`/`verify_bytes=1`、board `limits`/读数/API 枚举、wake 分段 notice 与游标归属。
 9. `TestReadContractSnapshotFocusLayerEnumIncludesFocus`（v2 新增）：快照 `focus.layer` enum 为 `hot,warm,cold,focus`，description 写明“省略或 focus”“hot+warm”“不含 cold”“cold 用 layer=cold”。
 10. `TestFocusSchemaCarriesTheLayerEnum`、`TestArgumentsMapToReadVerbFlags`（含 `{"layer":"focus"}` 回传）、`TestInvalidArgumentsAreRejectedBeforeRunningTheCLI`：schema/flag/非法参数边界。
-11. `TestLayeredFactsDescriptionKeepsHonestySemantics`（v2 扩展）：layered 短常驻必须短于 full 一半（实测 1,601 vs 3,205 B），并包含 trailer、blocked、多 id 原子、`type=page`、`summary_truncated`、`type=evidence`、`has_more=false 时忽略 next_cursor`、`evidence_offset=<offset+1>` 等诚实性语义。
+11. `TestLayeredFactsDescriptionKeepsHonestySemantics`（v2 扩展）：layered 短常驻必须短于 full 一半（当前实测 1,754 vs 3,523 B），并包含 trailer、blocked、多 id 原子、`type=page`、`summary_truncated`、`type=evidence`、`pending_evidence`、`has_more=false 时忽略 next_cursor`、`evidence_offset=<offset+1>` 等诚实性语义。
+12. `TestToolDescriptionsPinTheReadContractClarifications`（真实性修复新增）：钉住 goal 真实计数与 `goals.open`/`goals.needs_review` limits、`pending_evidence=N`、hot/missing/applies_to 的语义、review 引用只代表当前断言有效通过、changes 的 `version` 是记录版本；与只查 token 的 v2 测试分开，防止只留下字段名而删掉解释。
 
 ### 3.2 Saker 侧（`cmd/saker/read_contract_parity_test.go`）
 
@@ -181,25 +193,27 @@ go test ./internal/retrieval -count=1 -timeout 180s
 6. **记录字段 golden 仍只覆盖部分**：快照含 trailer、描述全文、schema、flags 与分页表，但不含 board/focus/changes/readiness/wake 的逐字段记录布局与顺序；`TestReadContractV2RecordTokens` 只检查核心 v2 token 在描述与渲染源码中出现，`TestToolDescriptionsStateTheReadContractV2` 只检查描述关键字；其余字段/组合/边界由 Saker `cli_test.go`、`cli_facts_detail_test.go` 与 `internal/api` 测试约束。若要“每行记录字段”成为跨仓契约，需要把记录字段表纳入快照或新增全字段 golden。
 7. **错误文本与环境约定**：`SAKER_BIN` 等变量名、错误文案（“没有 Saker 只读环境”“参数无效”“仅 Saker 会话可用”）是两侧手写；`exec_test.go` 与 `p4_readtools_e2e_test.go` 覆盖行为，但没有结构化 parity。v2 让多 id 失败错误文本带失败 id，但**单个错误 body 仍被 `cliConn.get` 裁到 200 rune**；控制面当前错误都短，长错误且关键信息靠后仍可能被裁。`SAKER_BIN` 显式覆盖时 native 与 shell 可能指向不同 CLI 的历史注意项见 [05 §6.11 U5](05-tool-contracts.md#611-p4-后续闭环验收状态审计发现与决策2026-12-14)。
 8. **Skill 文案重复是有意保留**：trailer 规则、v2 读法与 `$SAKER_BIN`/`$SAKER_BATTLE` 兜底在 Skill、工具描述与 API 之间重复；没有原生工具的会话仍需要，未删除，只做来源校验。v2 描述更详细后，Skill 与描述的重复有所增加；API 路由清单仍未逐条纳入校验。
-9. **layered `saker_help` 不在 full 快照内**：`SAKER_READ_HELP=layered` 下 `saker_facts` 用短常驻描述（v2 后 1,601 B）并追加 `saker_help`（描述 389 B，topic enum 六 verb，返回 full 描述同源文本）；`TestReadContractHelpMirrorsFullDescriptions` 校验 help 返回文本 == full 描述、只有 facts 常驻描述变短、schema 不变；layered 短常驻的 v2 诚实语义由 `TestLayeredFactsDescriptionKeepsHonestySemantics` 覆盖。默认 Skill/prompt 不宣传 `saker_help`；评估可引用它。若 layered 将来成为默认，需要新增 layered 基线快照与跨仓检查。2026-12-15 的 v2 压缩把 full facts 从 4,310 B 压到 3,205 B、layered 短常驻从 2,068 B 压到 1,601 B；A/B 历史结果（[05 §6.13](05-tool-contracts.md#613-p5-后续短常驻修订与-7-题边界-ab2026-12-15)、[§6.14](05-tool-contracts.md#614-p5-后续-n10-复验2026-12-15-晚)、[§6.15](05-tool-contracts.md#615-blocked-题面收紧复验2026-12-15-晚)）仍对应 v1 契约与 P5 时点字节。
+9. **layered `saker_help` 不在 full 快照内**：`SAKER_READ_HELP=layered` 下 `saker_facts` 用短常驻描述（当前 1,754 B）并追加 `saker_help`（描述 389 B，topic enum 六 verb，返回 full 描述同源文本）；`TestReadContractHelpMirrorsFullDescriptions` 校验 help 返回文本 == full 描述、只有 facts 常驻描述变短、schema 不变；layered 短常驻的诚实语义由 `TestLayeredFactsDescriptionKeepsHonestySemantics` 覆盖。默认 Skill/prompt 不宣传 `saker_help`；评估可引用它。若 layered 将来成为默认，需要新增 layered 基线快照与跨仓检查。2026-12-15 的 v2 压缩把 full facts 从 4,310 B 压到 3,205 B、layered 短常驻从 2,068 B 压到 1,601 B；后续真实性修复使 full facts 为 3,523 B、layered 为 1,754 B。A/B 历史结果（[05 §6.13](05-tool-contracts.md#613-p5-后续短常驻修订与-7-题边界-ab2026-12-15)、[§6.14](05-tool-contracts.md#614-p5-后续-n10-复验2026-12-15-晚)、[§6.15](05-tool-contracts.md#615-blocked-题面收紧复验2026-12-15-晚)）仍对应 v1 契约与 P5 时点字节。
 10. **评估扫描的例外与规则**：`saker_bin` 是 `p4_real_eval_test.go` 中识别 `$SAKER_BIN` bash 兜底的字符串启发式，`saker_tools` 是 P5 评估记录工具清单的字段名，二者都不是工具名，明确允许；以已注册工具名、`saker_help` 或 `saker_tools` 加 `_` 开头的指标字段也允许。Go 评估文件按 AST 只扫描字符串字面量并跳过 struct tag 与注释；`eval/**/results/` 视为评估产物不扫描。`eval/read-help` 定稿后扫描源为 27 个；以后新增评估文件时数量会变，以测试日志为准。
-11. **文档只做链接/路径/预算校验，不校验内容**：01/04/05 描述当前行为/历史验证；[05](05-tool-contracts.md) 含历史数字与未建候选 `saker_intents`。描述字节/SHA 的当前基线以本文件第 7 节与快照为准；[05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 的 9,846 B / 18,055 B / 1,601 B 与当前实测一致。
-12. **读契约 v2 仍保留的产品边界**：readiness 无分页（只加 notice 与 HTTP 全量路径）；board 列表是服务端 top-N（`done` ≤10、其余 ≤20；`limits` 使其可见，完整枚举须 HTTP）；summary 上限（facts 列表 80 rune、`fact_meta`/focus 行 400 rune，完整摘要走 HTTP/原件）；`type=evidence` 仅在显式证据窗口；harness 描述仍重复共享 guide 且无 `## Available Tools` 去重；错误 body 200 rune 上限；wake 任一段截断清空 focus 游标。另有三项低优先边界：board 的 `goals.open`/`goals.needs_review` 同样 cap 20 且不在 `type=limits` 内（counts 的 open/needs_review 用列表长度）；多 id 预览中单条证据被卡时只有 `blocked=true`、不单独给 notice（需先单独传该 id）；`tx`/`reason`/evidence `name` 等长字段裁到 80/400 时只有省略号、没有逐字段 `*_truncated` 标志。均见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15)。
-13. **未重跑真实模型 / 无第二模型**：v2 未调用真实模型；P5 的 30/70/140/20 runs 是 v1 契约与冻结 Skill 的历史证据；第二模型按操作员决定未跑。当前 Skill 已更新到 v2，但冻结的 `eval/read-help` Skill 仍是 P5 版本；v2 的真实模型效果、`unavailable`/证据行/分段 notice/`limits` 的发现率与成本均未知。
+11. **文档只做链接/路径/预算校验，不校验内容**：01/04/05 描述当前行为/历史验证；[05](05-tool-contracts.md) 含历史数字与未建候选 `saker_intents`。描述字节/SHA 的当前基线以本文件第 7 节与快照为准；[05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 的 9,846 B / 18,055 B / 1,601 B 是 v2 历史值，当前为 [§6.17](05-tool-contracts.md#617-读面真实性修复2026-12-15) 的 11,296 B / 19,510 B；layered 1,754 B 的当前值在本文件 §6.9 与 §7。
+12. **读契约仍保留的产品边界**：readiness 无分页（只加 notice 与 HTTP 全量路径）；board 列表是服务端 top-N（`done` ≤10、其余 ≤20；`limits` 使其可见，完整枚举须 HTTP）；summary 上限（facts 列表 80 rune、`fact_meta`/focus 行 400 rune，完整摘要走 HTTP/原件）；`type=evidence` 仅在显式证据窗口；harness 描述仍重复共享 guide 且无 `## Available Tools` 去重；错误 body 200 rune 上限；wake 任一段截断清空 focus 游标。goal 列表的 top-N 计数已用真实总数并进入 `type=limits`；会话 facts 词法查询的 status/q/kind/intent/tag 均按冻结快照匹配，但 `mode=semantic|hybrid` 检索路径仍是先遮罩后过滤（native `saker_facts` 不暴露 mode）。仍在的低优先边界是：多 id 预览中单条证据被卡时只有 `blocked=true`、不单独给 notice（需先单独传该 id）；`tx`/`reason`/evidence `name` 等长字段裁到 80/400 时只有省略号、没有逐字段 `*_truncated` 标志；`title` 及 `blocked`/`premise_changed` 等 ID 列表仍是 80 rune 裁剪，没有独立截断标志。见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [§6.17](05-tool-contracts.md#617-读面真实性修复2026-12-15)。
+13. **未重跑真实模型 / 无第二模型**：v2 与 6.17 都没有调用真实模型；P5 的 30/70/140/20 runs 是 v1 契约与冻结 Skill 的历史证据；第二模型按操作员决定未跑。当前 Skill 已更新到 v2 + 6.17，但冻结的 `eval/read-help` Skill 仍是 P5 版本；v2/6.17 的真实模型效果、`unavailable`/证据行/分段 notice/`limits` 的发现率与成本均未知。
 
 ## 7. 基线（full 模式，2026-12-15）
 
-快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**18,055 B**，SHA-256 `b2248cc5b17640144c60db661a2ca3e909e442a34138307e3f9a0b4ebd30d6f6`，`schema=saker-read-contract/1`，`mode=full`。
+快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**19,510 B**，SHA-256 `bd8c07b5fc208e3367c61481b48d500bd52cf839e83658c5ab64fe3b8d8319a0`，`schema=saker-read-contract/1`，`mode=full`。
 
 | 工具 | verb | 描述字节 | 描述 SHA-256 | CLI flags（快照/CLI 一致） | 分页能力 |
 | --- | --- | ---: | --- | --- | --- |
-| `saker_board` | board | 1372 | `785a8c417a08a8f0a4aab23102401d6451b8e9e58b9fff61ad88e3f23c1d53ff` | （无） | 无 limit/cursor，不分页；列表为服务端 top-N，`type=limits` 标出被裁剪项 |
+| `saker_board` | board | 1708 | `aa6874187d9cf6b4447ee1a7acfe71792f6b677c89de05107125a0bb6a22416c` | （无） | 无 limit/cursor，不分页；列表为服务端 top-N，`type=limits` 标出被裁剪项 |
 | `saker_wake` | wake | 1240 | `155cacaa264c8f552d66acb0cba786c5c95b070e1d5a85f4a24b88f10e89685c` | `--intent` | 无 limit/cursor；trailer 游标来自 focus 段，属于 `saker_focus` |
-| `saker_focus` | focus | 1625 | `310b953b5320c4162c16de8db13b844382dc0c56cbba5181809714d4aa0be966` | `--intent --layer --limit --cursor` | 分页；`layer` enum `hot,warm,cold,focus`（省略/focus=hot+warm） |
-| `saker_facts` | facts | 3205 | `e8ddb7c92de6a9f4760fd56c0236cde57d5d8d037adae428e53cc1874c55983f` | `--ids --q --kind --intent --limit --cursor --doc-offset --doc-limit --evidence-offset --evidence-limit` | 列表分页；单 id 详情窗口四个；显式证据窗口给 `type=evidence` |
-| `saker_changes` | changes | 1147 | `e9ce64137b12c2683d9a563dbd9decde0b4cf59bbf49c4fa536641d90f56c523` | `--since --limit --cursor` | 分页；行含 `fields`/`tx`/`reason` |
-| `saker_readiness` | readiness | 1257 | `09a5b63688c206526631ac9d95e50fadce5209a490ca8e82f1640d64a298aaaa` | `--intent` | 无 limit/cursor，不分页；顶部 notice 指路 HTTP 全量 |
+| `saker_focus` | focus | 2015 | `dd1b592dc8b836c57501087204844bac4e4b4a7bdc8e4e217cba9730d0439396` | `--intent --layer --limit --cursor` | 分页；`layer` enum `hot,warm,cold,focus`（省略/focus=hot+warm） |
+| `saker_facts` | facts | 3523 | `b9eeba7c2e7b1111a84b9777101505daf71849e1741abdf690ee9c0b2af65d8f` | `--ids --q --kind --intent --limit --cursor --doc-offset --doc-limit --evidence-offset --evidence-limit` | 列表分页；单 id 详情窗口四个；显式证据窗口给 `type=evidence` |
+| `saker_changes` | changes | 1281 | `42cc879664108f44eb4be58df378fae98083bbcfb7eab431a7299ccd3fb1c369` | `--since --limit --cursor` | 分页；行含 `fields`/`tx`/`reason` |
+| `saker_readiness` | readiness | 1529 | `1cbfa375e713e01b1e3f6116fdb43183c386040ff7afa17cf73d613998bf8aea` | `--intent` | 无 limit/cursor，不分页；顶部 notice 指路 HTTP 全量 |
 
-合计描述 **9,846 B**。layered（`SAKER_READ_HELP=layered`）：`saker_facts` 短常驻 **1,601 B**（full 3,205 B 的一半以内），`saker_help` 描述 389 B（+schema 226 B / OpenAI 工具定义 JSON 596 B，沿用 P5 时点的 wire 口径；本轮未重测 wire 字节）；其余五个描述与六个 schema 与 full 相同；`saker_help` 返回的 full 描述与上表同源。公共连接 flag：`--base`、`--token`、`--project`（`newCLIFlags`，不进入模型 schema）。trailer 字段顺序：`truncated`、`dropped`、`has_more`、`next_cursor`。
+合计描述 **11,296 B**。layered（`SAKER_READ_HELP=layered`）：`saker_facts` 短常驻 **1,754 B**（full 3,523 B 的一半以内），`saker_help` 描述 389 B（+schema 226 B / OpenAI 工具定义 JSON 596 B，沿用 P5 时点的 wire 口径；本轮未重测 wire 字节）；其余五个描述与六个 schema 与 full 相同；`saker_help` 返回的 full 描述与上表同源。公共连接 flag：`--base`、`--token`、`--project`（`newCLIFlags`，不进入模型 schema）。trailer 字段顺序：`truncated`、`dropped`、`has_more`、`next_cursor`。
 
 历史 P5 基线（2026-12-14）：快照 15,470 B / SHA `16b0d33f856fb1145b38aebb0dc33123d9450a03fe16fddf6135598e9eb46353`；描述合计 7,699 B（board 831、wake 1258、focus 1127、facts 2556、changes 1080、readiness 847）；见 §4.2。
+
+历史 v2 基线（2026-12-15 读面真实性修复前）：快照 18,055 B / SHA `b2248cc5b17640144c60db661a2ca3e909e442a34138307e3f9a0b4ebd30d6f6`；描述合计 9,846 B（board 1372、wake 1240、focus 1625、facts 3205、changes 1147、readiness 1257）。

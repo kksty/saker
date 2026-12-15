@@ -843,8 +843,10 @@ func TestBuildPromptTruncatesSourceFacts(t *testing.T) {
 	// The fixed sections grew with the time-basis contract: each fact row now
 	// states its observation/entry times (and says "unknown" when absent), and
 	// the handoff contract carries the optional observed_at rule. Those lines are
-	// bounded per row and the fact section is still clipped at factsBudget.
-	if n := len([]rune(p)); n > factsBudget+6800 {
+	// bounded per row and the fact section is still clipped at factsBudget. Each
+	// clipped summary row also carries one explicit truncation-marker line, so
+	// the fixed slack covers up to a handful of those lines.
+	if n := len([]rune(p)); n > factsBudget+7300 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }
@@ -884,6 +886,82 @@ func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
 	}
 }
 
+// A clipped summary must say so. The renderer used to append the same "…" a
+// writer may end their own summary with, so a model could not tell an author's
+// ellipsis from a platform cut. The marker is derived from the rune count:
+// 400 runes (including an author-written trailing ellipsis) stay untouched,
+// 401 runes are cut and carry the marker, and a 401-rune summary whose last
+// rune is the author's ellipsis still triggers the marker even though the
+// clipped text looks identical to what the author wrote.
+func TestFactSummaryTruncationIsMarked(t *testing.T) {
+	const marker = "（摘要已截断：原文超过 400 字，后文未显示；完整摘要、正文与证据按 fact id 取）"
+	if got := factSummaryTruncationNote(); got != marker {
+		t.Fatalf("truncation note = %q, want %q", got, marker)
+	}
+	cases := []struct {
+		name        string
+		summary     string
+		wantMarker  bool
+		wantSummary string
+	}{
+		{
+			name:        "exactly at limit",
+			summary:     strings.Repeat("甲", factSummaryRunes),
+			wantSummary: strings.Repeat("甲", factSummaryRunes),
+		},
+		{
+			name:        "author ellipsis within limit",
+			summary:     strings.Repeat("乙", factSummaryRunes-1) + "…",
+			wantSummary: strings.Repeat("乙", factSummaryRunes-1) + "…",
+		},
+		{
+			name:        "one over limit",
+			summary:     strings.Repeat("丙", factSummaryRunes) + "尾",
+			wantMarker:  true,
+			wantSummary: strings.Repeat("丙", factSummaryRunes) + "…",
+		},
+		{
+			name:        "author ellipsis cut at limit",
+			summary:     strings.Repeat("丁", factSummaryRunes) + "…",
+			wantMarker:  true,
+			wantSummary: strings.Repeat("丁", factSummaryRunes) + "…",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderFact(model.Fact{ID: "f_1", Kind: "note", Title: "摘要边界", Summary: tc.summary})
+			if !strings.Contains(got, tc.wantSummary) {
+				t.Fatalf("rendered summary lost the expected text:\n%s", got)
+			}
+			hasMarker := strings.Contains(got, marker)
+			if hasMarker != tc.wantMarker {
+				t.Fatalf("truncation marker present = %v, want %v:\n%s", hasMarker, tc.wantMarker, got)
+			}
+			// The marker is its own line, right after the summary.
+			if tc.wantMarker && !strings.Contains(got, tc.wantSummary+"\n"+marker+"\n") {
+				t.Fatalf("truncation marker is not the line after the summary:\n%s", got)
+			}
+			if !tc.wantMarker && strings.Contains(got, "摘要已截断") {
+				t.Fatalf("untruncated summary claimed truncation:\n%s", got)
+			}
+		})
+	}
+
+	// Integration: the dispatch brief carries the same marker.
+	long := strings.Repeat("戊", factSummaryRunes+1)
+	db := store.DB{
+		Intents: []model.Intent{{ID: "in_x", Title: "任务书", FromFactIDs: []string{"f_1"}}},
+		Facts:   []model.Fact{{ID: "f_1", Kind: "host", Title: "主机", Summary: long}},
+	}
+	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	if !strings.Contains(p, marker) {
+		t.Fatalf("dispatch brief did not mark a clipped summary:\n%s", p)
+	}
+	if strings.Contains(p, long) {
+		t.Fatalf("dispatch brief pasted the untruncated summary:\n%s", p)
+	}
+}
+
 // Knowledge that does not speak to this direction must not open an empty
 // section: a header with nothing under it costs tokens and teaches nothing.
 func TestNoPlaybookSectionWhenNothingMatches(t *testing.T) {
@@ -908,8 +986,8 @@ func TestBuildPromptRecordsRecoveredWorkerNoteWithoutBody(t *testing.T) {
 	p := BuildPromptWithWorkerNote(db, db.Intents[0], "", "", "", 0, false, note)
 
 	for _, want := range []string{
-		"## 你的笔记（worker-note.md，来自上一次运行）",
-		"正文由操作员审阅",
+		"## 你的笔记（worker-note.md，由之前运行留下）",
+		"是历史判断，不是事实或证据",
 		// The recycling contract is always there for a worker, note or not.
 		"## 上下文与回收",
 		"`.saker/worker-note.md`",
@@ -1003,6 +1081,7 @@ func TestTaskSourceLine(t *testing.T) {
 	}{
 		{name: "commander", createdBy: collab.CommanderID, sourceTag: "【任务来源：指挥官全局派发】", extra: commanderExtra},
 		{name: "operator", createdBy: collab.OperatorID, sourceTag: "【任务来源：操作员】"},
+		{name: "executor", createdBy: collab.ParticipantID("in_peer"), sourceTag: "【任务来源：同项目执行者 pt_in_peer】"},
 		// Old rows carry no CreatedBy, and a non-collab string is not an
 		// initiator the ledger can resolve: the prompt names no source.
 		{name: "legacy empty", createdBy: ""},
@@ -1155,7 +1234,7 @@ func TestFactMarkers(t *testing.T) {
 		{"note", model.Fact{ID: "f_note", Kind: "note", Title: "线索"},
 			"【线索：note 只用于验证或反证】\n"},
 		{"withdrawn", model.Fact{ID: "f_wd", Kind: "note", Title: "已撤回", RetractedAt: &withdrawnAt},
-			"【已撤回：不构成结论；仅可按 id 查阅历史】\n"},
+			"【已撤回：不构成结论；当前断言不可用，旧版本正文不在本会话读取范围，由操作员核对】\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1184,7 +1263,7 @@ func TestFactMarkers(t *testing.T) {
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	for _, want := range []string{
 		"【线索：note 只用于验证或反证】",
-		"【已撤回：不构成结论；仅可按 id 查阅历史】",
+		"【已撤回：不构成结论；当前断言不可用，旧版本正文不在本会话读取范围，由操作员核对】",
 		"### f_note · note",
 		"### f_live · host",
 		"### f_wd · vuln",
@@ -1197,6 +1276,9 @@ func TestFactMarkers(t *testing.T) {
 		if strings.Contains(p, retired) {
 			t.Fatalf("prompt resurrected the retired review-state wording %q:\n%s", retired, p)
 		}
+	}
+	if strings.Contains(p, "仅可按 id 查阅历史") {
+		t.Fatalf("prompt promises a fact history read a harness session cannot do:\n%s", p)
 	}
 }
 
@@ -1211,7 +1293,7 @@ func TestContextFactsAreReadingChoicesNotPremises(t *testing.T) {
 
 	for _, want := range []string{
 		"## 参考事实",
-		"这些是阅读选择，不是本意图挂载的事实；正文照录，是否采信结合证据自行判断，记录状态见账本。",
+		"这些是阅读选择，不是本意图挂载的事实；摘要层照录，正文与证据按 fact id 取，是否采信结合证据自行判断，记录状态见账本。",
 		"【线索：note 只用于验证或反证】",
 	} {
 		if !strings.Contains(p, want) {
@@ -1220,6 +1302,9 @@ func TestContextFactsAreReadingChoicesNotPremises(t *testing.T) {
 	}
 	if strings.Contains(p, "## 参考事实与待复核假设") {
 		t.Fatalf("context-facts section still uses the old heading:\n%s", p)
+	}
+	if strings.Contains(p, "正文照录") {
+		t.Fatalf("context-facts section still claims the body is copied verbatim:\n%s", p)
 	}
 	if !strings.Contains(p, "### f_ctx · host · LIVE-TITLE") || !strings.Contains(p, "LIVE-SUMMARY") {
 		t.Fatal("a live context fact must show its title and summary")

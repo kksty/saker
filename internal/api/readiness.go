@@ -32,6 +32,11 @@ type premiseReadiness struct {
 	EffectiveAt string `json:"effective_at,omitempty"`
 	// Integrity is the byte check of the fact's registered originals.
 	Integrity string `json:"integrity"`
+	// PendingEvidence is how many evidence paths the writer declared but the
+	// ledger has not registered yet. It is a count only (never the paths or
+	// the body), omitted when zero, so a fact whose evidence is still waiting
+	// is not read as having no evidence. It is display state, not a verdict.
+	PendingEvidence int `json:"pending_evidence,omitempty"`
 	// Reason explains a missing row or a non-intact original.
 	Reason string `json:"reason,omitempty"`
 	// Notice is the reminder that the producing direction has not settled.
@@ -109,7 +114,8 @@ func (s *Server) readinessFromInputs(inputs readinessInputs, in model.Intent, ch
 		}
 		scope := board.FactEntityScope(f, target)
 		row := premiseReadiness{
-			ID: id, Title: f.Title, Status: status, ClaimVersion: f.ClaimVersion, Integrity: "none",
+			ID: id, Title: f.Title, Status: status, ClaimVersion: f.ClaimVersion,
+			PendingEvidence: len(f.PendingEvidence), Integrity: "none",
 			EntityRef: f.EntityRef, Scope: scope, OutOfScope: scope == board.EntityScopeOther,
 		}
 		if f.ObservedAt != nil {

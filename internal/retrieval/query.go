@@ -187,16 +187,24 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 	rows := []ranked{}
 	terms := strings.Fields(strings.ToLower(q.Q))
 	for i := range facts {
-		f := &facts[i]
-		if q.Kind != "" && f.Kind != q.Kind || q.Intent != "" && original[i].IntentID != q.Intent {
+		// Match and score the frozen snapshot row, not the session projection:
+		// masking clears a row's text and tags, and filtering the masked copy
+		// would shrink the match set mid-pagination and drop withheld hits from
+		// total. The returned row still follows current visibility through facts.
+		o := &original[i]
+		if q.Kind != "" && o.Kind != q.Kind || q.Intent != "" && o.IntentID != q.Intent {
 			continue
 		}
-		if matchStatus != nil && !matchStatus(*f) {
+		// Status is part of the snapshot query too. Filtering it against the
+		// current projection after a cursor was taken would shrink the matched
+		// set mid-pagination and skip rows whose state changed; the returned
+		// row still carries current visibility through facts.
+		if matchStatus != nil && !matchStatus(*o) {
 			continue
 		}
 		if q.Tag != "" {
 			ok := false
-			for _, t := range f.Tags {
+			for _, t := range o.Tags {
 				if strings.EqualFold(t, q.Tag) {
 					ok = true
 				}
@@ -207,7 +215,7 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 		}
 		score, ok := 0, true
 		if len(terms) > 0 {
-			score, ok = textScore(terms, f.ID+" "+f.Title, f.Summary, f.Doc)
+			score, ok = textScore(terms, o.ID+" "+o.Title, o.Summary, o.Doc)
 		}
 		if ok {
 			rows = append(rows, ranked{i, score})
@@ -216,7 +224,9 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if q.Sort == "severity" {
-			if ra, rb := model.SeverityRank(facts[a.index].Severity), model.SeverityRank(facts[b.index].Severity); ra != rb {
+			// Severity is a sort key too: read it from the frozen row so a
+			// masked row keeps its rank position instead of sliding to the end.
+			if ra, rb := model.SeverityRank(original[a.index].Severity), model.SeverityRank(original[b.index].Severity); ra != rb {
 				return ra > rb
 			}
 		}

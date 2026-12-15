@@ -7,13 +7,16 @@ package api
 // all: no id, no version, and no statement that anything was omitted.
 //
 // This reproduces the boundary with 31 active facts: the saved snapshot must
-// carry all 31 ids and versions, the rendered brief may show only the first 30,
-// and it must say how many were not expanded and which ids can be read back.
+// carry all 31 ids and versions, the rendered brief may show only the newest 30
+// (the snapshot's collection order is oldest first, so taking the first 30 would
+// hide the latest conclusion), and it must say how many were not expanded and
+// which ids can be read back.
 
 import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -35,11 +38,15 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		t.Fatal(err)
 	}
 	var factIDs []string
+	// Distinct entry times make the newest-first display order deterministic and
+	// model the real case: fact 31 is the latest conclusion of the replaced run.
+	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	for i := 0; i < 31; i++ {
 		f, err := p.Store.AddFact(model.Fact{
 			IntentID: in.ID, Kind: "host",
-			Title:   fmt.Sprintf("10.0.0.%d:8080", i+1),
-			Summary: fmt.Sprintf("fixture fact %d", i+1),
+			Title:     fmt.Sprintf("10.0.0.%d:8080", i+1),
+			Summary:   fmt.Sprintf("fixture fact %d", i+1),
+			CreatedAt: base.Add(time.Duration(i) * time.Minute),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -72,9 +79,9 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		t.Fatalf("saved snapshot scope = facts %d / record versions %d / claim versions %d, want 31 each",
 			len(h.Facts), len(h.FactVersions), len(h.FactClaimVersions))
 	}
-	omittedID := factIDs[len(factIDs)-1]
+	omittedID := factIDs[0] // the oldest fact is the one beyond the first screen
 	if h.FactVersions[omittedID] == 0 || h.FactClaimVersions[omittedID] == 0 {
-		t.Fatalf("the 31st cited fact lost its frozen versions: record=%d claim=%d",
+		t.Fatalf("the omitted fact lost its frozen versions: record=%d claim=%d",
 			h.FactVersions[omittedID], h.FactClaimVersions[omittedID])
 	}
 
@@ -85,7 +92,8 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 	for _, want := range []string{
 		"另有 1 条未展开",
 		omittedID,
-		"可回查",
+		"可按 ID 读取当前账本",
+		"旧版本正文不在当前会话读取范围，由操作员核对",
 	} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("brief does not expose the omitted citation %q:\n%s", want, section)
@@ -94,11 +102,26 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 	if got := strings.Count(section, omittedID); got != 1 {
 		t.Fatalf("the omitted fact id appears %d times, want once in the omission notice:\n%s", got, section)
 	}
-	// The rows that fit still render: the display boundary is the 30th/31st row,
-	// not a silent drop somewhere earlier.
-	for _, shown := range []string{factIDs[0], factIDs[handoffFactsShown-1]} {
-		if !strings.Contains(section, shown) {
+	// The first screen is the newest 30 facts in newest-to-oldest order; the
+	// oldest fact (factIDs[0]) is the one named as omitted.
+	newest, secondNewest, oldestShown := factIDs[len(factIDs)-1], factIDs[len(factIDs)-2], factIDs[1]
+	for _, shown := range []string{newest, secondNewest, oldestShown} {
+		if !strings.Contains(section, "### "+shown) {
 			t.Fatalf("brief lost a fact inside the first screen (%s):\n%s", shown, section)
 		}
+	}
+	if strings.Contains(section, "### "+omittedID) {
+		t.Fatalf("brief rendered the oldest fact beyond the first screen:\n%s", section)
+	}
+	firstAt := strings.Index(section, "### "+newest)
+	secondAt := strings.Index(section, "### "+secondNewest)
+	lastAt := strings.Index(section, "### "+oldestShown)
+	if firstAt < 0 || secondAt < 0 || lastAt < 0 || !(firstAt < secondAt && secondAt < lastAt) {
+		t.Fatalf("first-screen facts are not newest-first (newest=%d second=%d last=%d):\n%s",
+			firstAt, secondAt, lastAt, section)
+	}
+	// The omission notice names the sorted tail, not the snapshot's original tail.
+	if !strings.Contains(section, "另有 1 条未展开（"+omittedID+"）") {
+		t.Fatalf("omission list is not ordered with the displayed rows:\n%s", section)
 	}
 }
