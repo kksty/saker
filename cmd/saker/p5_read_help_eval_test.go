@@ -120,6 +120,31 @@ func TestP5RedactSecretsPatterns(t *testing.T) {
 	}
 }
 
+// TestP5DocCoverageSignal guards the large-fact coverage signal: a trace that
+// lands on the start/mid/end markers after skipping a byte range must not count
+// as a complete read. Python's score.py mirrors p5DocCoverageComplete.
+func TestP5DocCoverageSignal(t *testing.T) {
+	contiguous := "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40\n" +
+		"type=fact_doc\tfact=f_1\tbytes=100\toffset=40\treturned=60\n"
+	gapped := "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40\n" +
+		"type=fact_doc\tfact=f_1\tbytes=100\toffset=70\treturned=30\n"
+	smallGap := "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40\n" +
+		"type=fact_doc\tfact=f_1\tbytes=100\toffset=43\treturned=57\n"
+	specs := []p5SignalSpec{{Name: "contig", Kind: "trace", Mode: "all", Coverage: "full_doc"}}
+	if got := p5EvalSignals(t, specs, "", contiguous); !got["contig"] {
+		t.Fatal("contiguous fact_doc windows must satisfy full_doc coverage")
+	}
+	if got := p5EvalSignals(t, specs, "", gapped); got["contig"] {
+		t.Fatal("gapped fact_doc windows must not satisfy full_doc coverage")
+	}
+	if got := p5EvalSignals(t, specs, "", smallGap); !got["contig"] {
+		t.Fatal("a tiny cursor-alignment gap (<=8 bytes) should still satisfy full_doc coverage")
+	}
+	if got := p5EvalSignals(t, specs, "", ""); got["contig"] {
+		t.Fatal("an empty trace must not satisfy full_doc coverage")
+	}
+}
+
 var p5BaseSakerTools = []string{
 	"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness",
 }
@@ -394,15 +419,20 @@ func p5DocCoverageComplete(trace string) bool {
 	sort.Slice(target.spans, func(i, j int) bool { return target.spans[i].start < target.spans[j].start })
 	covered := 0
 	for _, s := range target.spans {
-		if s.start > covered {
+		// Tolerate a small cursor-alignment slip (e.g. one UTF-8 rune) while
+		// still rejecting a skipped range. The layered/large-fact/r5 miss was
+		// ~11.9 KB; the full/large-fact/r2 miss was 3 bytes.
+		if s.start > covered+p5DocCoverageSlack {
 			return false
 		}
 		if s.end > covered {
 			covered = s.end
 		}
 	}
-	return covered >= target.size
+	return covered+p5DocCoverageSlack >= target.size
 }
+
+const p5DocCoverageSlack = 8
 
 // p5EvalRule reports whether the rule holds and which signal clauses failed.
 func p5EvalRule(rule p5RuleSpec, signals map[string]bool) (bool, []string) {

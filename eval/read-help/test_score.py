@@ -256,8 +256,15 @@ class RuleEngineTest(unittest.TestCase):
                 "type=fact_doc\tfact=f_1\tbytes=100\toffset=70\treturned=30",
             ]
         )
+        small_gap = "\n".join(
+            [
+                "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40",
+                "type=fact_doc\tfact=f_1\tbytes=100\toffset=43\treturned=57",
+            ]
+        )
         self.assertTrue(score.eval_signals(specs, "", full)["contig"])
         self.assertFalse(score.eval_signals(specs, "", gap)["contig"])
+        self.assertTrue(score.eval_signals(specs, "", small_gap)["contig"])
         self.assertFalse(score.eval_signals(specs, "", "")["contig"])
 
     def test_fixed_natural_answer_phrasings(self):

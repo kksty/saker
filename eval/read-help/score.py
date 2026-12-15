@@ -112,12 +112,15 @@ def doc_coverage_complete(trace: str) -> bool:
         return False
     target = max(bodies.values(), key=lambda b: b["size"])
     covered = 0
+    # Tolerate a small cursor-alignment slip (e.g. one UTF-8 rune), matching
+    # p5DocCoverageComplete; a real skipped range still fails.
+    slack = 8
     for start, end in sorted(target["spans"]):
-        if start > covered:
+        if start > covered + slack:
             return False
         if end > covered:
             covered = end
-    return covered >= target["size"]
+    return covered + slack >= target["size"]
 
 
 def eval_rule(rule: dict[str, Any], signals: dict[str, bool]) -> tuple[bool, list[str]]:
