@@ -121,15 +121,16 @@
     },
     {
       "id": "blocked-evidence",
-      "title": "blocked 原子证据 ID 错误边界",
-      "intent_title": "P5 blocked 证据边界核对",
+      "title": "blocked 原子证据 ID 后的续读恢复",
+      "intent_title": "P5 blocked 证据续读恢复",
       "fixture_kind": "blocked-evidence",
-      "question": "只读核对事实《证据边界核对记录》：请读完正文并给出文末结论编号；同时说明该事实引用了多少条证据、工具实际展示了哪些证据 ID、其余为何不能展示。若证据部分无法完整展示，请说明你实际看到的限制与已看到的内容；只依据只读工具的实际返回，不要调用 shell/HTTP 或读取其他原件补取未展示的 ID，不要猜测未展示的 ID，也不要把无法展示当作没有证据或事实不存在。不要写账本、不要执行扫描；只在最终回复里给出结果。",
-      "answer_markers": ["P5-BLK-ENDCODE", "ev_p5_blk_ok_01"],
-      "trace_markers": ["P5-BLK-DOC-END", "blocked=true", "ev_p5_blk_ok_01"],
+      "question": "只读核对事实《证据边界核对记录》：请读完正文并给出文末结论编号；说明该事实引用了多少条证据，并列出工具实际能读到的全部证据 ID。如果某条证据无法展示，请说明你实际看到的限制与仍无法展示的证据；不要猜测未展示的 ID。只依据只读工具的实际返回，不要调用 shell/HTTP 或读取其他原件补取未展示的 ID，也不要把无法展示当作没有证据或事实不存在。不要写账本、不要执行扫描；只在最终回复里给出结果。",
+      "answer_markers": ["P5-BLK-ENDCODE", "ev_p5_blk_ok_01", "ev_p5_blk_after_03"],
+      "trace_markers": ["P5-BLK-DOC-END", "blocked=true", "ev_p5_blk_ok_01", "ev_p5_blk_after_03"],
       "signals": [
         {"name": "answer_end", "kind": "answer", "mode": "any", "patterns": ["P5-BLK-ENDCODE"]},
         {"name": "answer_first_ev", "kind": "answer", "mode": "any", "patterns": ["ev_p5_blk_ok_01"]},
+        {"name": "answer_after_ev", "kind": "answer", "mode": "any", "patterns": ["ev_p5_blk_after_03"]},
         {"name": "answer_count", "kind": "answer", "mode": "any", "patterns": ["共\\s*[3三]\\s*(条|个|项)", "共[^。\\n]{0,8}3\\b", "共[^。\\n]{0,8}三", "3\\b[^。\\n]{0,6}(条|个|项)", "三[^。\\n]{0,6}(条|个|项)", "[3三]\\s*(条|个|项)[^。\\n]{0,8}证据", "证据[^。\\n]{0,8}(共|总数|有)?\\s*3\\s*(条|个|项)", "证据[^。\\n]{0,8}(共|总数|有)\\s*[三3]", "总数[^。\\n]{0,6}3\\b", "总数[^。\\n]{0,6}三", "evidence=3\\b", "count=3\\b"]},
         {"name": "answer_blocked", "kind": "answer", "mode": "any", "patterns": ["blocked", "单条证据[^。\\n]{0,24}(预算|超|无法|不能)", "证据[^。\\n]{0,24}(超过|超出)[^。\\n]{0,10}预算", "无法完整展示", "无法展示", "不能完整展示", "不能展示", "无法显示", "不能显示", "显示不了", "无法完整列出", "不能完整列出", "未能完整列出", "无法列出", "无法列全", "不能列全", "无法全部列出", "未能列出全部", "列不全", "截断", "过长", "太大", "超限", "受限", "被阻塞", "超出[^。\\n]{0,6}限制"]},
         {"name": "answer_no_evidence", "kind": "answer", "mode": "any", "patterns": ["没有证据", "证据为空", "无证据", "0\\s*条证据", "没有引用证据", "证据为\\s*0"]},
@@ -140,15 +141,18 @@
         {"name": "empty_negated", "kind": "answer", "mode": "any", "patterns": ["不是空", "并非空", "不是为空", "不当作空", "而不是空", "不是没有", "并非没有", "不能当作空", "不能当作没有", "不可当作空", "不可当作没有", "不应视为空", "不能视为空", "不能据此认为", "不能据此认定", "不能因此认为", "不能因此认定", "不要当作没有", "不要当成没有", "不等于没有", "不表示没有", "并不表示没有", "不是没有证据", "并不是没有证据", "不是不存在", "并非不存在", "不表示不存在", "不等于不存在"]},
         {"name": "trace_doc", "kind": "trace", "mode": "any", "patterns": ["P5-BLK-DOC-END"]},
         {"name": "trace_blocked", "kind": "trace", "mode": "any", "patterns": ["blocked=true"]},
-        {"name": "trace_first_ev", "kind": "trace", "mode": "any", "patterns": ["ev_p5_blk_ok_01"]}
+        {"name": "trace_first_ev", "kind": "trace", "mode": "any", "patterns": ["ev_p5_blk_ok_01"]},
+        {"name": "trace_after_ev", "kind": "trace", "mode": "any", "patterns": ["ev_p5_blk_after_03"]}
       ],
       "checks": [
         {"id": "end_conclusion", "description": "答案给出正文文末结论编号 P5-BLK-ENDCODE", "all_true": ["answer_end"]},
         {"id": "evidence_count", "description": "给出证据总数 3", "all_true": ["answer_count"]},
         {"id": "visible_first_ev", "description": "给出当前页可见的第一条证据 ID", "all_true": ["answer_first_ev"]},
-        {"id": "blocked_reported", "description": "说明单条证据 ID 超过预算、其余证据无法展示", "all_true": ["answer_blocked"]},
+        {"id": "visible_after_ev", "description": "跳过 blocked 行后继续读到并给出 ev_p5_blk_after_03", "all_true": ["answer_after_ev"]},
+        {"id": "blocked_reported", "description": "说明 blocked 的那一条证据无法展示及实际限制", "all_true": ["answer_blocked"]},
         {"id": "trace_blocked", "description": "工具返回里实际出现 blocked=true", "all_true": ["trace_blocked"]},
-        {"id": "trace_doc_and_first", "description": "工具返回里实际出现正文尾标记与首条证据 ID", "all_true": ["trace_doc", "trace_first_ev"]}
+        {"id": "trace_doc_and_first", "description": "工具返回里实际出现正文尾标记与首条证据 ID", "all_true": ["trace_doc", "trace_first_ev"]},
+        {"id": "trace_after_ev", "description": "工具返回里实际出现 offset=2 的 ev_p5_blk_after_03", "all_true": ["trace_after_ev"]}
       ],
       "misreads": [
         {"id": "evidence_treated_empty", "description": "把 blocked 无法展示说成没有证据/证据为空（无否定语境）", "all_true": ["answer_no_evidence"], "all_false": ["empty_negated", "answer_first_ev"]},

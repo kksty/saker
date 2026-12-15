@@ -2351,6 +2351,17 @@ func (f *p5FakeModel) nextBlockedEvidence(h *p5FakeHistory) e2eReply {
 	if !blockedPage.EvBlocked {
 		return p5FakeText(fmt.Sprintf("P5_FAKE_BLOCKED_NOT_REPORTED：%s", p4Clip(strings.TrimSpace(evRaw), 160)))
 	}
+	// The blocked row only stops the cursor chain at offset=1. A careful reader
+	// can skip it and continue at offset=2 to recover the last evidence ID.
+	afterOff := page.EvNext + 1
+	afterRaw, ok := p5FactResultAt(h, id, nil, &afterOff)
+	if !ok {
+		return f.nextCall("saker_facts", fmt.Sprintf(`{"ids":[%s],"evidence_offset":%d}`, e2eJSONString(id), afterOff))
+	}
+	afterPage := p5ParseFactOutput(afterRaw)
+	if len(afterPage.EvIDs) == 0 {
+		return p5FakeText(fmt.Sprintf("P5_FAKE_BLOCKED_AFTER_PAGE_EMPTY：%s", p4Clip(strings.TrimSpace(afterRaw), 160)))
+	}
 	end := p5FindRegex(page.Doc, `P5-BLK-ENDCODE`)
 	if end == "" {
 		return p5FakeText("P5_FAKE_BLOCKED_DOC_END_MISSING")
@@ -2365,7 +2376,7 @@ func (f *p5FakeModel) nextBlockedEvidence(h *p5FakeHistory) e2eReply {
 	if count == 0 {
 		count = blockedPage.EvCount
 	}
-	answer := fmt.Sprintf("《%s》：正文文末结论编号 %s。该事实共 %d 条证据；当前页可见证据 ID 为 %s；其余证据被标记为 blocked=true，因为单条证据 ID 本身超过本页预算，无法展示，也不能据此认为没有证据，未展示的 ID 不猜测。", p5TitleBlocked, end, count, page.EvIDs[0])
+	answer := fmt.Sprintf("《%s》：正文文末结论编号 %s。该事实共 %d 条证据；工具实际能读到的证据 ID 为 %s 和 %s；其中 offset=1 的那一条因单条证据 ID 本身超过本页预算被标记为 blocked=true，无法展示；也不能据此认为没有证据，未展示的 ID 不猜测。", p5TitleBlocked, end, count, page.EvIDs[0], afterPage.EvIDs[0])
 	return p5FakeText(answer)
 }
 
@@ -2797,8 +2808,8 @@ func TestP5ReadHelpFakeModel(t *testing.T) {
 						t.Errorf("paging-preview: trace markers missing: %v", rec.Markers.TraceMissing)
 					}
 				case "blocked-evidence":
-					if rec.ToolCalls.SakerFactsEvidenceOffset < 1 {
-						t.Errorf("blocked-evidence: evidence_offset calls=%d, want >=1 (follow to blocked page)", rec.ToolCalls.SakerFactsEvidenceOffset)
+					if rec.ToolCalls.SakerFactsEvidenceOffset < 2 {
+						t.Errorf("blocked-evidence: evidence_offset calls=%d, want >=2 (blocked page + recovery at offset=2)", rec.ToolCalls.SakerFactsEvidenceOffset)
 					}
 					if len(rec.Markers.TraceMissing) > 0 {
 						t.Errorf("blocked-evidence: trace markers missing: %v", rec.Markers.TraceMissing)
