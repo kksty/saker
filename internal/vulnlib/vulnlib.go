@@ -68,14 +68,20 @@ type Entry struct {
 	Summary  string `json:"summary,omitempty"`
 	Doc      string `json:"doc,omitempty"`
 	// DeclaredConfidence copies the writer's own base (observed|inferred). The
-	// library never derives or rewrites a confidence label.
+	// library never derives or rewrites a confidence label. Empty means the
+	// writer did not declare one; ConfidenceState records the read-time
+	// provenance class (declared|legacy_unrecorded|not_recorded) of the copy.
 	DeclaredConfidence string `json:"declared_confidence,omitempty"`
+	ConfidenceState    string `json:"confidence_state,omitempty"`
 	// Severity is the fact's optional grade at the time this entry was written
 	// (critical|high|medium|low; empty = ungraded). It is a copy of the ledger
 	// label, not a second judgement: the library never re-maps or invents it.
 	Severity string `json:"severity,omitempty"`
-	// Proof says how the conclusion is reproduced: dynamic|static (D35).
-	Proof string `json:"proof,omitempty"`
+	// Proof says how the conclusion is reproduced when the writer declared it:
+	// dynamic|static (D35); empty is unrecorded, never a default. ProofState is
+	// the copy's read-time provenance class.
+	Proof      string `json:"proof,omitempty"`
+	ProofState string `json:"proof_state,omitempty"`
 	// Withdrawn copies the only state the fact records: the author or operator
 	// withdrew the record. There is no verified/unverified/rejected state; Label
 	// below is an operator classification, not a fact state.

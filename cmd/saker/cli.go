@@ -1139,6 +1139,9 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 // evidence the ledger has not registered yet; it is a count only (the declared
 // paths stay out of the list), so an evidence=0 row is not read as "no
 // evidence". Evidence itself stays len(EvidenceIDs), never folded with pending.
+// confidence_state/proof_state expose the provenance class of the raw values:
+// explicit declaration, old compatibility default (legacy_unrecorded), or not
+// recorded. proof is the raw value and is never defaulted to dynamic.
 func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent string) {
 	out.line(cliRecord("page",
 		"scope", "facts",
@@ -1160,6 +1163,9 @@ func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent strin
 			"intent", f.IntentID,
 			"origin", f.Origin,
 			"declared_confidence", f.DeclaredConfidence,
+			"confidence_state", f.ConfidenceState(),
+			"proof", f.Proof,
+			"proof_state", f.ProofState(),
 			"evidence", cliInt(len(f.EvidenceIDs)),
 		}
 		if n := len(f.PendingEvidence); n > 0 {

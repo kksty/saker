@@ -74,10 +74,56 @@ type FactQuery struct {
 	// weights. The cursor carries the query, so pages cannot mix orders.
 	Sort string `json:"sort,omitempty"`
 }
+
+// AppliedQuery echoes the filters and ordering a fact read actually applied.
+// It is returned with the page so a reader never has to remember which of the
+// query parameters were accepted or silently lost. For lexical reads Order is
+// oldest/newest (the time tie-break); semantic and hybrid reads reject sort and
+// order and report their ranking mode instead.
+type AppliedQuery struct {
+	Q      string `json:"q"`
+	Kind   string `json:"kind"`
+	Intent string `json:"intent"`
+	Status string `json:"status"`
+	Tag    string `json:"tag"`
+	Mode   string `json:"mode"`
+	Sort   string `json:"sort"`
+	Order  string `json:"order"`
+}
+
+// echo renders the effective read shape for the given mode. mode is passed in
+// by the caller because the zero FactQuery.Mode is the lexical read, while a
+// direct SemanticFacts call with an empty Mode still runs semantic ranking.
+func (q FactQuery) echo(mode string) *AppliedQuery {
+	order := "newest"
+	sort := q.Sort
+	switch mode {
+	case "semantic":
+		order = "semantic_rank"
+		sort = ""
+	case "hybrid":
+		order = "hybrid_rank"
+		sort = ""
+	default:
+		mode = "lexical"
+		if q.Ascending {
+			order = "oldest"
+		}
+	}
+	return &AppliedQuery{
+		Q: q.Q, Kind: q.Kind, Intent: q.Intent, Status: q.Status, Tag: q.Tag,
+		Mode: mode, Sort: sort, Order: order,
+	}
+}
+
 type FactPage struct {
 	Search  *SearchStatus          `json:"search,omitempty"`
 	Matches map[string]SearchMatch `json:"matches,omitempty"`
 	Facts   []model.Fact           `json:"facts"`
+	// Query is the effective filter/ordering echo for this page. It is set for
+	// every read built by Facts/SemanticFacts; working-context survey pages get
+	// the same echo so a reader can see that no user query narrowed them.
+	Query *AppliedQuery `json:"query,omitempty"`
 	PageInfo
 }
 
@@ -242,7 +288,7 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 		}
 		return facts[a.index].ID < facts[b.index].ID
 	})
-	out := FactPage{Facts: []model.Fact{}, PageInfo: PageInfo{Total: len(rows), Version: c.Version}}
+	out := FactPage{Facts: []model.Fact{}, Query: q.echo("lexical"), PageInfo: PageInfo{Total: len(rows), Version: c.Version}}
 	if c.Offset > len(rows) {
 		return out, fmt.Errorf("invalid_cursor: offset outside snapshot")
 	}

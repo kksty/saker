@@ -807,11 +807,17 @@ type factView struct {
 	// ClaimForm is the declared reach of the assertion (observation,
 	// generalization, hypothesis); the row states what was declared and never
 	// rewrites a legacy empty value into one of the named forms.
-	ClaimForm   string   `json:"claim_form,omitempty"`
-	Origin      string   `json:"origin,omitempty"`
-	Proof       string   `json:"proof,omitempty"`
-	Withdrawn   bool     `json:"withdrawn"`
-	EvidenceIDs []string `json:"evidence_ids,omitempty"`
+	ClaimForm string `json:"claim_form,omitempty"`
+	Origin    string `json:"origin,omitempty"`
+	Proof     string `json:"proof,omitempty"`
+	// ConfidenceState/ProofState are the derived read-time provenance classes
+	// (not_recorded | declared | legacy_unrecorded). They let a reader see
+	// whether a non-empty value was explicitly declared or may be an old
+	// compatibility default; they are never stored or written back.
+	ConfidenceState string   `json:"confidence_state"`
+	ProofState      string   `json:"proof_state"`
+	Withdrawn       bool     `json:"withdrawn"`
+	EvidenceIDs     []string `json:"evidence_ids,omitempty"`
 	// PendingEvidence is declared but not yet registered. The list is the
 	// participant read's evidence-preservation gap, not empty evidence; the
 	// native tool exposes the count and the same declared paths stay readable.
@@ -826,7 +832,9 @@ type factView struct {
 // verification status to serialize, so this derived bit is the whole state.
 type factJSON struct {
 	model.Fact
-	Withdrawn bool `json:"withdrawn"`
+	Withdrawn       bool   `json:"withdrawn"`
+	ConfidenceState string `json:"confidence_state"`
+	ProofState      string `json:"proof_state"`
 }
 
 // MarshalJSON keeps the participant view's withheld shape distinct from a
@@ -861,8 +869,10 @@ func (f factJSON) MarshalJSON() ([]byte, error) {
 		type factAlias model.Fact
 		return json.Marshal(struct {
 			factAlias
-			Withdrawn bool `json:"withdrawn"`
-		}{factAlias(f.Fact), f.Withdrawn})
+			Withdrawn       bool   `json:"withdrawn"`
+			ConfidenceState string `json:"confidence_state"`
+			ProofState      string `json:"proof_state"`
+		}{factAlias(f.Fact), f.Withdrawn, f.Fact.ConfidenceState(), f.Fact.ProofState()})
 	}
 	raw, err := f.Fact.MarshalJSON()
 	if err != nil {
@@ -877,7 +887,10 @@ func (f factJSON) MarshalJSON() ([]byte, error) {
 }
 
 func factJSONOf(f model.Fact) factJSON {
-	return factJSON{Fact: f, Withdrawn: f.Withdrawn()}
+	return factJSON{
+		Fact: f, Withdrawn: f.Withdrawn(),
+		ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
+	}
 }
 
 func factJSONList(facts []model.Fact) []factJSON {
@@ -909,7 +922,8 @@ func toFactView(f model.Fact) factView {
 		DeclarationID: f.DeclarationID, ClaimVersion: f.ClaimVersion, ObservedAt: f.ObservedAt, ContextRef: f.ExecutionContextRef,
 		EffectiveAt: f.EffectiveAt, Withheld: f.Withheld,
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
-		Proof: f.Proof, Withdrawn: f.Withdrawn(), EvidenceIDs: f.EvidenceIDs,
+		Proof: f.Proof, ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
+		Withdrawn: f.Withdrawn(), EvidenceIDs: f.EvidenceIDs,
 		PendingEvidence: f.PendingEvidence,
 		Tags:            f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
 	}

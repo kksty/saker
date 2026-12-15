@@ -939,7 +939,14 @@ function NodeWorkspace({
 
           {fact && (
             <Section title="事实元数据">
-              <Prop label="置信" value={fact.declared_confidence || '—'} />
+              <Prop
+                label="置信"
+                value={
+                  fact.declared_confidence
+                    ? `${fact.declared_confidence}${fact.confidence_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                    : '未声明'
+                }
+              />
               {/* The grade lives on the fact (like the title): show it here so
                   clicking a vulnerability node answers "how severe" without
                   leaving the graph. Absent means ungraded, not low. */}
@@ -954,7 +961,14 @@ function NodeWorkspace({
                   )
                 }
               />
-              <Prop label="证明" value={fact.proof ?? '未记录'} />
+              <Prop
+                label="证明"
+                value={
+                  fact.proof
+                    ? `${fact.proof}${fact.proof_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                    : '未记录'
+                }
+              />
               <Prop label="创建" value={fmtTime(fact.created_at)} />
               {detailFact && <FactClaimProvenance fact={detailFact} />}
             </Section>

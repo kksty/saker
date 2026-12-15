@@ -392,11 +392,19 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	if f.CreatedAt.IsZero() {
 		f.CreatedAt = time.Now()
 	}
-	// DeclaredConfidence is the writer's own claim about how the observation was
-	// obtained. Unknown values normalize to observed rather than becoming a third
-	// state: a row is either observed or inferred.
-	if f.DeclaredConfidence != "inferred" {
-		f.DeclaredConfidence = "observed"
+	// DeclaredConfidence/Proof are optional declarations: empty means the
+	// writer did not declare a value and is never rewritten to observed/dynamic.
+	// A non-empty value supplied on a new row is explicit provenance; the
+	// declaration channel preserves the old value and source on updates.
+	if f.DeclaredConfidence == "" {
+		f.ConfidenceSource = ""
+	} else if f.ConfidenceSource == "" {
+		f.ConfidenceSource = model.ValueSourceDeclared
+	}
+	if f.Proof == "" {
+		f.ProofSource = ""
+	} else if f.ProofSource == "" {
+		f.ProofSource = model.ValueSourceDeclared
 	}
 	// Withdrawal is a state change on an existing assertion, never a birth
 	// state: a new row is active and its retraction fields are empty.
@@ -453,12 +461,24 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 		row := &s.db.Facts[i]
 		// Read-projection state is never persisted in the ledger.
 		row.Withheld, row.SummaryTruncated = nil, false
-		// A declaration write may name a new base; the store only normalizes it.
-		if row.DeclaredConfidence == "" {
-			row.DeclaredConfidence = previous.DeclaredConfidence
+		// DeclaredConfidence/Proof are not defaulted here: an empty field stays
+		// empty, and a correction that omits the field leaves the stored value
+		// untouched (the declaration layer preserves it). An actual value change
+		// in the closure is an explicit new declaration unless the caller set a
+		// provenance source itself.
+		if row.DeclaredConfidence != previous.DeclaredConfidence {
+			if row.DeclaredConfidence == "" {
+				row.ConfidenceSource = ""
+			} else if row.ConfidenceSource == previous.ConfidenceSource {
+				row.ConfidenceSource = model.ValueSourceDeclared
+			}
 		}
-		if row.DeclaredConfidence != "inferred" {
-			row.DeclaredConfidence = "observed"
+		if row.Proof != previous.Proof {
+			if row.Proof == "" {
+				row.ProofSource = ""
+			} else if row.ProofSource == previous.ProofSource {
+				row.ProofSource = model.ValueSourceDeclared
+			}
 		}
 		row.ClaimEnteredAt = previous.ClaimEnteredAt
 		row.ClaimHash = claimHash(*row)

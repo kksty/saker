@@ -101,6 +101,7 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 	bookkeeping.DeclarationRef, bookkeeping.DeclarationID, bookkeeping.ID = ".saker/facts.jsonl#bytes=1-2", "obs", "f_1"
 	bookkeeping.Title = "another display label"
 	bookkeeping.Severity = model.SeverityHigh
+	bookkeeping.ConfidenceSource, bookkeeping.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
 	at := base.CreatedAt
 	bookkeeping.RetractedAt, bookkeeping.RetractedBy = &at, "operator"
 	bookkeeping.RetractionReason, bookkeeping.RetractedClaimVersion = "withdrawn later", 1
@@ -116,6 +117,7 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 		func(f *model.Fact) { f.EntityRef = "host:10.0.0.6" },
 		func(f *model.Fact) { f.ExecutionContextRef = "browser:ac_1" },
 		func(f *model.Fact) { f.DeclaredConfidence = "inferred" },
+		func(f *model.Fact) { f.Proof = "static" },
 		func(f *model.Fact) { f.AppliesTo = &model.FactScope{Kind: model.ScopeEndpoint, Value: "/api/x"} },
 		func(f *model.Fact) { f.ClaimForm = model.ClaimFormGeneralization },
 	} {
@@ -130,7 +132,7 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 // The claim form is part of the assertion, not a display label: "this identity
 // was refused" (observation) and "this route is inaccessible" (generalization)
 // must not share a fingerprint, or a review of the witness would silently bless
-// the generalization. Empty stays legacy observation and keeps the old hash.
+// the generalization. Empty means undeclared and keeps the old hash.
 func TestClaimHashSeparatesClaimForms(t *testing.T) {
 	base := model.Fact{Kind: "note", Summary: "GET /admin 返回 403", EntityRef: "host:10.0.0.5"}
 	generalized := base
@@ -140,6 +142,27 @@ func TestClaimHashSeparatesClaimForms(t *testing.T) {
 	}
 	if claimHash(base) != claimHash(func() model.Fact { f := base; f.ClaimForm = ""; return f }()) {
 		t.Fatal("empty claim form changed the legacy fingerprint")
+	}
+}
+
+// ConfidenceSource/ProofSource are provenance for readers, not part of the
+// claim: adding or upgrading them must not change the fingerprint or invalidate
+// a review bound to the assertion.
+func TestClaimHashExcludesProvenanceSources(t *testing.T) {
+	base := model.Fact{Kind: "vuln", Summary: "s", DeclaredConfidence: "observed", Proof: "dynamic"}
+	withSource := base
+	withSource.ConfidenceSource, withSource.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
+	if claimHash(base) != claimHash(withSource) {
+		t.Fatal("provenance source fields changed the claim fingerprint")
+	}
+	empty := model.Fact{Kind: "vuln", Summary: "s"}
+	withStraySource := empty
+	withStraySource.ConfidenceSource, withStraySource.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
+	if claimHash(empty) != claimHash(withStraySource) {
+		t.Fatal("source markers on an empty value changed the claim fingerprint")
+	}
+	if claimHash(empty) == claimHash(base) {
+		t.Fatal("omitted and explicitly declared values hash the same; the base is part of the claim")
 	}
 }
 

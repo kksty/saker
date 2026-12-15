@@ -108,6 +108,10 @@ func factText(f model.Fact) string {
 
 type IndexPage struct {
 	PageInfo
+	// Indexed counts the rows whose new embedding was written on this page;
+	// PageInfo.Total is the number of facts in the index snapshot, not the
+	// ledger's overall indexing coverage. Remaining is how many snapshot rows
+	// this cursor has not visited yet.
 	Indexed   int            `json:"indexed_this_page"`
 	Remaining int            `json:"remaining_to_visit"`
 	Usage     EmbeddingUsage `json:"usage"`
@@ -186,12 +190,24 @@ func IndexFacts(ctx context.Context, s *store.Store, e Embedder, token string) (
 }
 
 type SearchStatus struct {
-	Mode     string         `json:"mode"`
-	Model    string         `json:"model,omitempty"`
-	Indexed  int            `json:"indexed"`
+	Mode  string `json:"mode"`
+	Model string `json:"model,omitempty"`
+	// Indexed is the number of eligible snapshot rows whose vector was found at
+	// the cursor's frozen vector watermark. It is not the number of rows indexed
+	// in the ledger (nor an overall coverage figure); on a complete response it
+	// equals Total because every eligible row was scored. An incomplete response
+	// returns Indexed < Total instead.
+	Indexed int `json:"indexed"`
+	// Total is the number of eligible rows in the frozen snapshot: the rows
+	// matching the effective filters (including withheld/unusable rows that the
+	// session projection later covers). On a complete response PageInfo.Total
+	// equals it. It is a filter-scoped snapshot count, never the ledger total.
 	Total    int            `json:"total"`
 	Complete bool           `json:"complete"`
 	Usage    EmbeddingUsage `json:"usage"`
+	// Query mirrors FactPage.Query. The participant face returns Search
+	// directly, so this is how those callers see the effective filters/mode.
+	Query *AppliedQuery `json:"query,omitempty"`
 }
 type SearchMatch struct {
 	Semantic float64 `json:"semantic_similarity"`
@@ -209,6 +225,19 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 	}
 	if strings.TrimSpace(q.Q) == "" {
 		return FactPage{}, fmt.Errorf("semantic query is required")
+	}
+	// Similarity ranking defines the order. A caller asking for another sort or
+	// for the oldest-first time order must use the lexical path instead of
+	// having the request silently ignored.
+	mode := "semantic"
+	if q.Mode == "hybrid" {
+		mode = "hybrid"
+	}
+	if q.Sort != "" {
+		return FactPage{}, fmt.Errorf("sort is not supported with mode=%s (semantic search returns similarity order); use mode=lexical", mode)
+	}
+	if q.Ascending {
+		return FactPage{}, fmt.Errorf("order=oldest is not supported with mode=%s (semantic search returns similarity order); use mode=lexical", mode)
 	}
 	matchStatus, err := factStatusFilter(q.Status)
 	if err != nil {
@@ -255,31 +284,36 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 		c.Semantic = upper
 	}
 	type ranked struct {
-		fact     model.Fact
+		index    int
 		semantic float64
 		lexical  int
 		score    float64
 	}
 	rows := []ranked{}
-	eligible := []model.Fact{}
-	facts := db.Facts
+	// Eligibility, filtering, scoring and pagination all run on the frozen
+	// snapshot rows. Session masking is only applied to the output row: a
+	// withdrawn, corrected or missing hit must still occupy its frozen page
+	// position and count toward total, exactly like the lexical path. Using the
+	// live-projected row here also made a title-only edit (same claim, new
+	// title) require a vector that the cursor's frozen watermark cannot see.
+	original := db.Facts
+	facts := original
 	if q.Session {
-		facts = append([]model.Fact(nil), facts...)
+		facts = append([]model.Fact(nil), original...)
 		s.ProjectSessionFacts(facts)
 	}
-	for _, f := range facts {
-		if q.Session && f.ClaimHash == "" {
+	eligible := make([]int, 0, len(original))
+	for i := range original {
+		o := &original[i]
+		if q.Kind != "" && o.Kind != q.Kind || q.Intent != "" && o.IntentID != q.Intent {
 			continue
 		}
-		if q.Kind != "" && f.Kind != q.Kind || q.Intent != "" && f.IntentID != q.Intent {
-			continue
-		}
-		if matchStatus != nil && !matchStatus(f) {
+		if matchStatus != nil && !matchStatus(*o) {
 			continue
 		}
 		if q.Tag != "" {
 			found := false
-			for _, tag := range f.Tags {
+			for _, tag := range o.Tags {
 				if strings.EqualFold(tag, q.Tag) {
 					found = true
 				}
@@ -288,7 +322,7 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 				continue
 			}
 		}
-		eligible = append(eligible, f)
+		eligible = append(eligible, i)
 	}
 	indexed := 0
 	for start := 0; start < len(eligible); start += 512 {
@@ -297,14 +331,15 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 			end = len(eligible)
 		}
 		hashes := make([]string, end-start)
-		for i, f := range eligible[start:end] {
-			hashes[i] = textHash(factText(f))
+		for i, idx := range eligible[start:end] {
+			hashes[i] = textHash(factText(original[idx]))
 		}
 		vectors, err := s.ReadVectors(e.Key(), hashes, c.Semantic)
 		if err != nil {
 			return FactPage{}, err
 		}
-		for i, f := range eligible[start:end] {
+		for i, idx := range eligible[start:end] {
+			o := &original[idx]
 			v, ok := vectors[hashes[i]]
 			if !ok {
 				continue
@@ -313,24 +348,30 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 			if err != nil {
 				return FactPage{}, err
 			}
-			lexical, _ := TextScore(q.Q, f.Title, f.Summary, f.Doc)
-			rows = append(rows, ranked{fact: f, semantic: similarity, lexical: lexical})
+			lexical, _ := TextScore(q.Q, o.Title, o.Summary, o.Doc)
+			rows = append(rows, ranked{index: idx, semantic: similarity, lexical: lexical})
 			indexed++
 		}
 	}
 	if indexed != len(eligible) {
-		return FactPage{Search: &SearchStatus{Mode: q.Mode, Model: e.Name(), Indexed: indexed, Total: len(eligible), Usage: usage}}, &IndexIncomplete{indexed, len(eligible)}
+		echo := q.echo(mode)
+		return FactPage{
+			Query: echo,
+			Search: &SearchStatus{
+				Mode: mode, Model: e.Name(), Indexed: indexed, Total: len(eligible), Usage: usage, Query: echo,
+			},
+		}, &IndexIncomplete{indexed, len(eligible)}
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].semantic != rows[j].semantic {
 			return rows[i].semantic > rows[j].semantic
 		}
-		return rows[i].fact.ID < rows[j].fact.ID
+		return original[rows[i].index].ID < original[rows[j].index].ID
 	})
 	for i := range rows {
 		rows[i].score = 1 / float64(60+i+1)
 	}
-	if q.Mode == "hybrid" {
+	if mode == "hybrid" {
 		order := make([]int, len(rows))
 		for i := range order {
 			order[i] = i
@@ -340,7 +381,7 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 			if a.lexical != b.lexical {
 				return a.lexical > b.lexical
 			}
-			return a.fact.ID < b.fact.ID
+			return original[a.index].ID < original[b.index].ID
 		})
 		for rank, i := range order {
 			if rows[i].lexical > 0 {
@@ -351,10 +392,17 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 			if rows[i].score != rows[j].score {
 				return rows[i].score > rows[j].score
 			}
-			return rows[i].fact.ID < rows[j].fact.ID
+			return original[rows[i].index].ID < original[rows[j].index].ID
 		})
 	}
-	out := FactPage{Facts: []model.Fact{}, PageInfo: PageInfo{Version: c.Version, Total: len(rows)}, Search: &SearchStatus{Mode: q.Mode, Model: e.Name(), Indexed: indexed, Total: len(rows), Complete: true, Usage: usage}, Matches: map[string]SearchMatch{}}
+	echo := q.echo(mode)
+	out := FactPage{
+		Facts:    []model.Fact{},
+		Query:    echo,
+		PageInfo: PageInfo{Version: c.Version, Total: len(rows)},
+		Search:   &SearchStatus{Mode: mode, Model: e.Name(), Indexed: indexed, Total: len(rows), Complete: true, Usage: usage, Query: echo},
+		Matches:  map[string]SearchMatch{},
+	}
 	if c.Offset > len(rows) {
 		return out, fmt.Errorf("invalid_cursor")
 	}
@@ -363,8 +411,14 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 		end = len(rows)
 	}
 	for _, v := range rows[c.Offset:end] {
-		out.Facts = append(out.Facts, v.fact)
-		out.Matches[v.fact.ID] = SearchMatch{v.semantic, v.lexical}
+		row := facts[v.index]
+		out.Facts = append(out.Facts, row)
+		// A withheld row carries only identity, state and reason. Its score was
+		// computed from the old assertion text, so it is not returned as match
+		// metadata; the row still counts in total and keeps its page position.
+		if row.Withheld == nil {
+			out.Matches[original[v.index].ID] = SearchMatch{v.semantic, v.lexical}
+		}
 	}
 	out.HasMore = end < len(rows)
 	if out.HasMore {

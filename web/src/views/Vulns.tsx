@@ -928,6 +928,15 @@ export function Vulns({
  * 列表行里只给「核验过但没通过（缺证据）」补一个小标：pass/reject 已经写在
  * 详情里的核验记录列表中，行上不再重复状态结论。
  */
+/** A copied value without a provenance state (old library entry or old server)
+ *  must not read as an explicit declaration; only a known declared state stays
+ *  unmarked. */
+function sourceProvenanceNote(state?: string): string {
+  if (state === 'legacy_unrecorded') return '（历史兼容，未确认显式声明）'
+  if (!state) return '（来源未记录）'
+  return ''
+}
+
 function ReviewChip({ review }: { review: VulnReview }) {
   return (
     <Badge
@@ -1033,7 +1042,14 @@ function VulnSheet({
                     <MetaItem label="意图" mono={!vuln.intent} title={vuln.intent_id}>
                       {vuln.intent || vuln.intent_id || '—'}
                     </MetaItem>
-                    <MetaItem label="置信度">{vuln.declared_confidence || '—'}</MetaItem>
+                    <MetaItem
+                      label="置信度"
+                      title="来源事实写入的基础值；标「历史兼容」表示旧规则缺省写入，不能确认作者显式声明。"
+                    >
+                      {vuln.declared_confidence
+                        ? `${vuln.declared_confidence}${sourceProvenanceNote(vuln.confidence_state)}`
+                        : '未声明'}
+                    </MetaItem>
                     <MetaItem
                       label="等级"
                       title="事实上的展示标签（严重/高/中/低），与模板等级是两套；空表示还没判定过，不是低危。"
@@ -1067,9 +1083,11 @@ function VulnSheet({
                     </MetaItem>
                     <MetaItem
                       label="证明方式"
-                      title="dynamic＝有真实运行回显（动态验证）；static＝仅静态推断。旧数据缺该字段时按事实默认 dynamic 显示，与事实图一致。"
+                      title="dynamic＝有真实运行回显（动态验证）；static＝仅静态推断。缺失即未记录，不默认成 dynamic 或 static；标「历史兼容」表示旧规则缺省写入。"
                     >
-                      {`proof:${vuln.proof ?? 'dynamic'}`}
+                      {vuln.proof
+                        ? `proof:${vuln.proof}${sourceProvenanceNote(vuln.proof_state)}`
+                        : '未记录（不默认 dynamic/static）'}
                     </MetaItem>
                   </dl>
                 </section>

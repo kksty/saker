@@ -670,32 +670,53 @@ func MaterialBoundaryBytes(prompt string) int {
 
 // BuildPrompt is the whole brief of a verifier run.
 //
-// Two kinds of proof exist (D35). A dynamic finding is reproduced by re-running
-// the attack; a static finding has no live surface, so it is reproduced by
-// replaying the command over the same artifact. Asking a static finding for a
-// live exploit would reject it for the wrong reason.
+// Two declared kinds of proof exist (D35). A dynamic finding is reproduced by
+// re-running the attack; a static finding has no live surface, so it is
+// reproduced by replaying the command over the same artifact. Asking a static
+// finding for a live exploit would reject it for the wrong reason. An absent
+// proof mode, or a non-empty legacy value whose provenance cannot be confirmed,
+// is neither: the brief says so and lets the reviewer choose the minimal read
+// from the doc and evidence instead of defaulting to a live re-run.
 //
 // The premises are part of the brief, not a detail the reviewer is expected to
 // fetch: a conclusion can be re-proved by its own command while the necessary
 // premise it was derived under has changed, and the record should say so even
 // though the verdict itself stays about the evidence and the assertion version.
 func BuildPrompt(f model.Fact, evidence []string, scope string, premises []premiseRow) string {
-	static := f.Proof == "static"
+	state := f.ProofState()
+	static := f.Proof == "static" && state == model.ValueStateDeclared
+	dynamic := f.Proof == "dynamic" && state == model.ValueStateDeclared
 
 	var b strings.Builder
-	if static {
+	switch {
+	case static:
 		b.WriteString("你是复核者。这条结论来自**静态分析**：没有可重跑的攻击面。\n")
 		b.WriteString("只做一件事：用结论里写明的命令，对同一份材料重放一次，确认你看到的东西和结论一致。\n")
 		b.WriteString("不要重新攻击任何目标、不要扩大范围、不要改动任何已有文件（除了写 review.json）。\n\n")
-	} else {
+	case dynamic:
 		b.WriteString("你是复核者。只做一件事：为下面这条结论**重新跑一次最小只读证明**。\n")
 		b.WriteString("不要扩大范围、不要扫描新目标、不要改动任何已有文件（除了写 review.json）。\n\n")
+	default:
+		b.WriteString("你是复核者。这条结论的**复现方式未记录**（值可能为空，或只是旧规则的历史兼容默认；不能默认按 dynamic 重跑攻击，也不能默认按 static 重放）。\n")
+		b.WriteString("只做一件事：按结论的 doc 与所列证据判断哪一种最小只读复核最贴近记录，并在 notes 写明依据；判断不了就写明缺口，不要扩大范围、不要扫描新目标、不要改动任何已有文件（除了写 review.json）。\n\n")
 	}
 
 	b.WriteString("## 待复核结论\n")
 	fmt.Fprintf(&b, "类型：%s\n标题：%s\n", f.Kind, f.Title)
-	if static {
+	if label := f.ConfidenceStateLabel(); label != "" {
+		fmt.Fprintf(&b, "%s\n", label)
+	}
+	switch {
+	case static:
 		b.WriteString("证明方式：静态（重放命令，不重跑攻击）\n")
+	case dynamic:
+		b.WriteString("证明方式：动态（重跑攻击）\n")
+	default:
+		if f.Proof == "" {
+			b.WriteString("复现方式：未记录（不能默认 dynamic 或 static）\n")
+		} else {
+			fmt.Fprintf(&b, "复现方式：未记录（存储值 %q 为历史兼容默认，不能作为作者显式声明；不能默认 dynamic 或 static）\n", f.Proof)
+		}
 	}
 	if f.Summary != "" {
 		b.WriteString("摘要：" + f.Summary + "\n")
@@ -746,10 +767,13 @@ func BuildPrompt(f model.Fact, evidence []string, scope string, premises []premi
 	b.WriteString("- pass：证据足以支持该断言\n")
 	b.WriteString("- reject：证据不支持该断言，或证据指向的复现失败\n")
 	b.WriteString("- needs_evidence：缺少可核验材料，无法判断证据是否支持该断言\n")
-	if static {
+	switch {
+	case static:
 		b.WriteString("你的证明就是重放的命令和它打印了什么；不要用结论自己的说法当你的结果。\n")
-	} else {
+	case dynamic:
 		b.WriteString("不要复用原证据里的结论当自己的结果——必须自己再跑一次。\n")
+	default:
+		b.WriteString("不要默认按重跑攻击或静态重放处理；按 doc 与证据做最小只读复核，判断不了就写明依据缺口。\n")
 	}
 	b.WriteString("你的判定只作为一条记录保存：它不改账本里的事实，也不决定派发或报告。\n")
 

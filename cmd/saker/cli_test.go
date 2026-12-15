@@ -991,7 +991,7 @@ func TestCLIFactsQuery(t *testing.T) {
 	if lines[0] != "type=page\tscope=facts\tq=thinkphp\tkind=vuln\tintent=in_1\ttotal=7\tepoch=ep\tseq=9" {
 		t.Fatalf("first line = %q, want the facts page row:\n%s", lines[0], out)
 	}
-	if !strings.Contains(out, "type=fact\tid=f_1\tkind=vuln\twithdrawn=false\tintent=in_1\torigin=declared\tdeclared_confidence=observed\tevidence=1\tclaim_version=2\ttitle=ThinkPHP RCE\tsummary=命令执行") {
+	if !strings.Contains(out, "type=fact\tid=f_1\tkind=vuln\twithdrawn=false\tintent=in_1\torigin=declared\tdeclared_confidence=observed\tconfidence_state=legacy_unrecorded\tproof=\tproof_state=not_recorded\tevidence=1\tclaim_version=2\ttitle=ThinkPHP RCE\tsummary=命令执行") {
 		t.Fatalf("facts output:\n%s", out)
 	}
 	req := ts.snapshot()[0]

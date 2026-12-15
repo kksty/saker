@@ -7,23 +7,23 @@ package store
 // bookkeeping rule that replaces it.
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/kksty/saker/internal/model"
 )
 
-// AddFact normalizes the declared base to observed|inferred and clears any
+// AddFact never fills an omitted declared base with observed, and it clears any
 // retraction fields a caller passed in: a new row is active, and a forgotten
-// call site cannot mint an inferred/withdrawn row by accident. Boundary: the
-// store never derives a second confidence label, so the returned row carries
-// exactly the declared base and nothing else.
-func TestAddFactNormalizesBaseAndBirthState(t *testing.T) {
+// call site cannot mint an inferred/withdrawn row by accident. Boundary: a
+// non-empty value on a new row is explicit provenance ("declared"); an empty
+// value stays empty and reads as not recorded.
+func TestAddFactKeepsDeclaredBaseWithoutDefault(t *testing.T) {
 	s := open(t)
-	cases := []struct{ in, want string }{
-		{"", "observed"},
-		{"garbage", "observed"},
-		{"observed", "observed"},
-		{"inferred", "inferred"},
+	cases := []struct{ in, want, source string }{
+		{"", "", ""},
+		{"observed", "observed", model.ValueSourceDeclared},
+		{"inferred", "inferred", model.ValueSourceDeclared},
 	}
 	for _, tc := range cases {
 		f, err := s.AddFact(model.Fact{Kind: "vuln", Title: "row-" + tc.in, DeclaredConfidence: tc.in})
@@ -31,11 +31,29 @@ func TestAddFactNormalizesBaseAndBirthState(t *testing.T) {
 			t.Fatal(err)
 		}
 		if f.DeclaredConfidence != tc.want {
-			t.Fatalf("declared %q normalized to %q, want %q", tc.in, f.DeclaredConfidence, tc.want)
+			t.Fatalf("declared %q stored as %q, want %q", tc.in, f.DeclaredConfidence, tc.want)
+		}
+		if f.ConfidenceSource != tc.source {
+			t.Fatalf("declared %q source = %q, want %q", tc.in, f.ConfidenceSource, tc.source)
 		}
 		if f.Assumption() != (tc.want == "inferred") {
 			t.Fatalf("assumption = %v for base %q", f.Assumption(), f.DeclaredConfidence)
 		}
+	}
+	// Proof follows the same rule: empty is not defaulted to dynamic.
+	emptyProof, err := s.AddFact(model.Fact{Kind: "vuln", Title: "no proof"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emptyProof.Proof != "" || emptyProof.ProofState() != model.ValueStateNotRecorded {
+		t.Fatalf("omitted proof became %q / %q", emptyProof.Proof, emptyProof.ProofState())
+	}
+	static, err := s.AddFact(model.Fact{Kind: "vuln", Title: "static proof", Proof: "static"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if static.Proof != "static" || static.ProofSource != model.ValueSourceDeclared || static.ProofState() != model.ValueStateDeclared {
+		t.Fatalf("explicit static proof = %q source=%q state=%q", static.Proof, static.ProofSource, static.ProofState())
 	}
 	// A caller-supplied retraction on a brand-new row is dropped: withdrawal is
 	// a state change on an existing assertion, not a way to publish one dead.
@@ -51,6 +69,103 @@ func TestAddFactNormalizesBaseAndBirthState(t *testing.T) {
 	}
 	if f.ClaimVersion != 1 {
 		t.Fatalf("a new row started at v%d, want v1", f.ClaimVersion)
+	}
+}
+
+// A bookkeeping-only update leaves an empty base/proof empty and a legacy
+// value untouched; only a value the closure actually changes is marked as an
+// explicit declaration. Nothing is backfilled to observed/dynamic on update.
+func TestUpdateFactDoesNotDefaultOrRelabelLegacyValues(t *testing.T) {
+	s := open(t)
+	f, err := s.AddFact(model.Fact{Kind: "vuln", Title: "空值行", Summary: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.UpdateFact(f.ID, func(row *model.Fact) { row.Summary = "改正文" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DeclaredConfidence != "" || got.ConfidenceSource != "" ||
+		got.Proof != "" || got.ProofSource != "" {
+		t.Fatalf("update defaulted empty values: base %q/%q proof %q/%q",
+			got.DeclaredConfidence, got.ConfidenceSource, got.Proof, got.ProofSource)
+	}
+	// A legacy value is preserved with its unknown provenance by a no-op write.
+	legacy, err := s.AddFact(model.Fact{Kind: "vuln", Title: "旧行", DeclaredConfidence: "observed", Proof: "dynamic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateFact(legacy.ID, func(row *model.Fact) {
+		row.ConfidenceSource, row.ProofSource = "", ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacy, _ = s.FactByID(legacy.ID)
+	renamed, err := s.UpdateFact(legacy.ID, func(row *model.Fact) { row.Title = "改名" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.ConfidenceSource != "" || renamed.ProofSource != "" ||
+		renamed.ConfidenceState() != model.ValueStateLegacyUnrecorded {
+		t.Fatalf("bookkeeping update relabelled a legacy row: %+v", renamed)
+	}
+	// An actual value change in the closure is an explicit declaration.
+	changed, err := s.UpdateFact(legacy.ID, func(row *model.Fact) {
+		row.DeclaredConfidence = "inferred"
+		row.Proof = "static"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.DeclaredConfidence != "inferred" || changed.ConfidenceSource != model.ValueSourceDeclared ||
+		changed.Proof != "static" || changed.ProofSource != model.ValueSourceDeclared {
+		t.Fatalf("explicit value change did not mark provenance: %+v", changed)
+	}
+}
+
+// A legacy row (non-empty value, no source marker) keeps its bytes across a
+// ledger reopen: loading and reading must never backfill provenance or rewrite
+// observed/dynamic into a declaration. The read state stays legacy_unrecorded.
+func TestLegacySourceFieldsSurviveReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.sqlite")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.AddFact(model.Fact{
+		Kind: "vuln", Title: "旧行", DeclaredConfidence: "observed", Proof: "dynamic",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateFact(f.ID, func(row *model.Fact) {
+		row.ConfidenceSource, row.ProofSource = "", ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.FactByID(f.ID)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	after, ok := reopened.FactByID(f.ID)
+	if !ok {
+		t.Fatal("fact vanished on reopen")
+	}
+	if after.DeclaredConfidence != "observed" || after.Proof != "dynamic" ||
+		after.ConfidenceSource != "" || after.ProofSource != "" {
+		t.Fatalf("reopen rewrote legacy values: %+v", after)
+	}
+	if after.ClaimVersion != before.ClaimVersion || after.ClaimHash != before.ClaimHash {
+		t.Fatalf("reopen changed the claim: v%d → v%d", before.ClaimVersion, after.ClaimVersion)
+	}
+	if after.ConfidenceState() != model.ValueStateLegacyUnrecorded || after.ProofState() != model.ValueStateLegacyUnrecorded {
+		t.Fatalf("reopened state = %q/%q, want legacy_unrecorded", after.ConfidenceState(), after.ProofState())
 	}
 }
 

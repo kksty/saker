@@ -81,14 +81,14 @@ func TestGoalCoverageScopeAndBlindSpotsJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// The form is a label, not a rewrite: an empty value is the legacy row and
-// reads as observation, while an unknown value is rejected at write time rather
-// than silently becoming an observation.
-func TestClaimFormOrDefaultAndNormalize(t *testing.T) {
-	if got := (Fact{}).ClaimFormOrDefault(); got != ClaimFormObservation {
-		t.Fatalf("empty form reads as %q, want observation", got)
+// The form is a label, not a rewrite: an empty value stays undeclared (no read
+// helper turns it into observation), while an unknown value is rejected at
+// write time rather than silently becoming an observation.
+func TestNormalizeClaimFormAndOmittedStaysUndeclared(t *testing.T) {
+	if got := (Fact{}).ClaimForm; got != "" {
+		t.Fatalf("empty form was rewritten to %q", got)
 	}
-	if got := (Fact{ClaimForm: ClaimFormHypothesis}).ClaimFormOrDefault(); got != ClaimFormHypothesis {
+	if got := (Fact{ClaimForm: ClaimFormHypothesis}).ClaimForm; got != ClaimFormHypothesis {
 		t.Fatalf("recorded form = %q", got)
 	}
 	for _, tc := range []struct{ in, want string }{

@@ -327,9 +327,23 @@ export function GraphInspector({
           <div className="space-y-2.5">
             {fact && (
               <Section title="事实">
-                <Meta label="置信" value={fact.declared_confidence || '—'} />
+                <Meta
+                  label="置信"
+                  value={
+                    fact.declared_confidence
+                      ? `${fact.declared_confidence}${fact.confidence_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                      : '未声明'
+                  }
+                />
                 {fact.severity && <Meta label="等级" value={severityLabel(fact.severity)} />}
-                <Meta label="证明" value={fact.proof ?? 'dynamic'} />
+                <Meta
+                  label="证明"
+                  value={
+                    fact.proof
+                      ? `${fact.proof}${fact.proof_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                      : '未记录'
+                  }
+                />
                 <Meta label="证据" value={`${fmtInt(evidenceCount)}`} />
                 <Meta label="引用" value={`${fmtInt(refCount)}`} />
                 <Meta label="创建" value={fmtTime(fact.created_at)} />

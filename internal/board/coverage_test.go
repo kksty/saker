@@ -26,6 +26,7 @@ func TestCoverageSummaryAndBlindSpots(t *testing.T) {
 				ID:          "f-tested",
 				EntityRef:   "host:10.0.0.5",
 				AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/a"},
+				ClaimForm:   model.ClaimFormObservation,
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon"},
 				CreatedAt:   seen,

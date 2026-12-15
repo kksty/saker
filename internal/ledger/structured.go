@@ -67,12 +67,27 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 			clipRunes(df.Title, 80)))
 		df.FromFactIDs = nil
 	}
-	if df.Confidence != "observed" && df.Confidence != "inferred" {
-		df.Confidence = "observed"
+	// Empty means "not declared". An unknown value is reported and left empty;
+	// it is never rewritten into observed/dynamic.
+	rawConfidence := df.Confidence
+	df.Confidence = strings.ToLower(strings.TrimSpace(rawConfidence))
+	switch df.Confidence {
+	case "", "observed", "inferred":
+	default:
+		df.Confidence = ""
+		warnings = append(warnings, fmt.Sprintf(
+			"事实「%s」的 confidence %q 不在 observed|inferred 内，已忽略该值，事实本身保留",
+			clipRunes(df.Title, 80), clipRunes(rawConfidence, 40)))
 	}
-	df.Proof = strings.ToLower(strings.TrimSpace(df.Proof))
-	if df.Proof != "static" {
-		df.Proof = "dynamic"
+	rawProof := df.Proof
+	df.Proof = strings.ToLower(strings.TrimSpace(rawProof))
+	switch df.Proof {
+	case "", "static", "dynamic":
+	default:
+		df.Proof = ""
+		warnings = append(warnings, fmt.Sprintf(
+			"事实「%s」的 proof %q 不在 dynamic|static 内，已忽略该值，事实本身保留",
+			clipRunes(df.Title, 80), clipRunes(rawProof, 40)))
 	}
 	if raw := strings.TrimSpace(df.Severity); raw != "" {
 		df.Severity = model.NormalizeSeverity(raw)

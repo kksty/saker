@@ -1023,9 +1023,9 @@ func TestCLIFactsDetailFactMetaFields(t *testing.T) {
 
 // Missing declared values must stay empty on fact_meta: an empty scope, time,
 // ref, severity or tag list means the writer did not provide one, not a
-// guessed default drawn from another field or from the read clock. claim_form
-// is the one derived value: an unset form reads as observation by the model's
-// own definition.
+// guessed default drawn from another field or from the read clock. An unset
+// claim_form is undeclared too and stays empty rather than reading as
+// observation.
 func TestCLIFactsDetailFactMetaMissingFieldsStayEmpty(t *testing.T) {
 	f := model.Fact{ID: "f_min", Kind: "note", IntentID: "in_1", Title: "最小事实", Doc: "正文"}
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts/f_min"): cliDetailFixture(t, f)})
@@ -1036,7 +1036,7 @@ func TestCLIFactsDetailFactMetaMissingFieldsStayEmpty(t *testing.T) {
 	}
 	cliAssertTrailer(t, out, false, "")
 	want := "type=fact_meta\tfact=f_min\tsummary=\tsummary_truncated=false" +
-		"\tclaim_form=observation\tapplies_to=\tentity_ref=\tobserved_at=\teffective_at=" +
+		"\tclaim_form=\tapplies_to=\tentity_ref=\tobserved_at=\teffective_at=" +
 		"\tsource_ref=\tseverity=\ttags="
 	if meta := cliFindLine(t, out, "type=fact_meta"); meta != want {
 		t.Fatalf("fact_meta =\n%s\nwant\n%s", meta, want)

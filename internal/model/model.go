@@ -629,17 +629,23 @@ type Fact struct {
 	Withheld *FactWithheld `json:"withheld,omitempty"`
 	Doc      string        `json:"doc,omitempty"`
 	// DeclaredConfidence is the writer's own claim about how this was obtained:
-	// observed (something was seen) or inferred (read off, guessed, derived).
-	// The store never rewrites it — an inference must not become an observation
-	// by being forgotten. It is part of the assertion fingerprint, so re-declaring
-	// a different base is a new claim version.
+	// observed (something was seen) or inferred (read off, guessed, derived), or
+	// empty when the writer did not declare a base. Empty is never defaulted to
+	// observed; the store preserves what was explicitly supplied. It is part of
+	// the assertion fingerprint, so re-declaring a different base is a new claim
+	// version.
 	DeclaredConfidence string `json:"declared_confidence,omitempty"`
-	// ClaimForm says how far the assertion reaches: observation (default),
+	// ConfidenceSource records whether a non-empty DeclaredConfidence was
+	// explicitly supplied by the write path: "declared" when it was, empty when
+	// the value was omitted or the row predates this field. It is provenance for
+	// readers only, never part of claimHash, and a read never backfills it.
+	ConfidenceSource string `json:"confidence_source,omitempty"`
+	// ClaimForm says how far the assertion reaches: observation,
 	// generalization (a pattern stated across conditions) or hypothesis (not yet
-	// confirmed). Empty is a legacy row and reads as observation; a read never
-	// rewrites it. The form is a reader-facing annotation — it does not decide
-	// whether the conclusion holds — and it is not part of store.claimHash, so
-	// re-labelling it does not bump the claim version.
+	// confirmed). Empty means no form was declared (legacy rows and omissions);
+	// no read path turns it into observation. The form is part of store.claimHash,
+	// so declaring or changing it starts a new claim version; a read never
+	// rewrites the stored value.
 	ClaimForm string `json:"claim_form,omitempty"`
 	Origin    string `json:"origin,omitempty"` // declared|derived|heuristic
 	// Severity is an optional label: critical|high|medium|low, empty = ungraded.
@@ -653,11 +659,16 @@ type Fact struct {
 	// different findings; before this, the importer deduped by evidence overlap
 	// and silently dropped the second one (D74).
 	SourceRef string `json:"source_ref,omitempty"`
-	// Proof says how the conclusion is reproduced: "dynamic" (default) re-runs
-	// the attack, "static" replays the command over the same artifact. A static
+	// Proof says how the conclusion is reproduced, when the writer declared it:
+	// "dynamic" re-runs the attack, "static" replays the command over the same
+	// artifact. Empty means no proof mode was declared, never a default. A static
 	// finding has no live surface to attack, so re-running an exploit would
 	// reject it for the wrong reason (D35).
-	Proof       string   `json:"proof,omitempty"` // dynamic|static
+	Proof string `json:"proof,omitempty"` // dynamic|static
+	// ProofSource mirrors ConfidenceSource for Proof: "declared" when a
+	// non-empty value was explicitly supplied, empty when omitted or legacy.
+	// Provenance only, excluded from claimHash, never backfilled on read.
+	ProofSource string   `json:"proof_source,omitempty"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty"`
 	// PendingEvidence is what a still-running declaration named as evidence
 	// before the ledger preserved it. Files are only admitted at settlement, so
@@ -711,9 +722,84 @@ func (f Fact) Unusable() bool { return f.Withdrawn() }
 const AssumptionLabel = "假设（推断）"
 
 // Assumption reports whether the writer declared this assertion as inferred
-// rather than observed. DeclaredConfidence is the writer's own claim and the
-// store never rewrites it (store.AddFact only fills it when empty).
+// rather than observed. DeclaredConfidence is the writer's own claim; the write
+// path preserves it and no longer fills an omitted base with observed.
 func (f Fact) Assumption() bool { return f.DeclaredConfidence == "inferred" }
+
+// ValueSourceDeclared is the only value this build writes into
+// ConfidenceSource/ProofSource: the non-empty value was explicitly supplied by
+// the write path. Empty source is the absence of that provenance (omitted or
+// legacy rows); it is never backfilled on read.
+const ValueSourceDeclared = "declared"
+
+// Read-time provenance states for declared_confidence and proof. They are
+// derived, never stored, and distinguish an explicit declaration from a value
+// written by the old compatibility default.
+const (
+	// ValueStateNotRecorded: the stored value is empty (undeclared).
+	ValueStateNotRecorded = "not_recorded"
+	// ValueStateDeclared: the value was explicitly supplied, or is one the old
+	// rules could only have produced from an explicit declaration
+	// (old confidence=inferred, old proof=static).
+	ValueStateDeclared = "declared"
+	// ValueStateLegacyUnrecorded: the value is non-empty but its provenance is
+	// unknown; under the old rules it may be the compatibility default
+	// (confidence=observed, proof=dynamic) rather than a writer declaration.
+	ValueStateLegacyUnrecorded = "legacy_unrecorded"
+)
+
+// valueSourceState derives the read-time provenance class of one optional
+// field. necessarilyExplicit is the value that the old write rules could only
+// have stored when the writer explicitly named it.
+func valueSourceState(value, source, necessarilyExplicit string) string {
+	if value == "" {
+		return ValueStateNotRecorded
+	}
+	if source == ValueSourceDeclared || value == necessarilyExplicit {
+		return ValueStateDeclared
+	}
+	return ValueStateLegacyUnrecorded
+}
+
+// ConfidenceState reports whether the stored confidence base was declared,
+// omitted, or is a non-empty legacy value whose provenance cannot be told.
+func (f Fact) ConfidenceState() string {
+	return valueSourceState(f.DeclaredConfidence, f.ConfidenceSource, "inferred")
+}
+
+// ProofState reports the read-time provenance class of the stored proof mode.
+func (f Fact) ProofState() string {
+	return valueSourceState(f.Proof, f.ProofSource, "static")
+}
+
+// ConfidenceStateLabel is the reader-facing reminder for a confidence base
+// that is absent or whose provenance cannot be confirmed. Explicitly declared
+// values add no label (inferred already carries AssumptionLabel). A label is
+// display text only and never changes what was stored.
+func (f Fact) ConfidenceStateLabel() string {
+	switch f.ConfidenceState() {
+	case ValueStateNotRecorded:
+		return "基础值未声明"
+	case ValueStateLegacyUnrecorded:
+		return "基础值：" + f.DeclaredConfidence + "（历史兼容，未确认显式声明）"
+	default:
+		return ""
+	}
+}
+
+// ProofStateLabel is the reader-facing reminder for an unrecorded proof mode or
+// one whose provenance cannot be confirmed. Explicitly declared static/dynamic
+// values keep their existing rendering.
+func (f Fact) ProofStateLabel() string {
+	switch f.ProofState() {
+	case ValueStateNotRecorded:
+		return "复现方式未记录"
+	case ValueStateLegacyUnrecorded:
+		return "复现方式：" + f.Proof + "（历史兼容，未确认显式声明）"
+	default:
+		return ""
+	}
+}
 
 // Claim forms. They label how far a recorded assertion reaches; none of them is
 // a verification state, and no read path converts one into another.
@@ -726,8 +812,8 @@ const (
 // NormalizeClaimForm is the single write-time normaliser for a declared form.
 // It returns the trimmed lowercase value and, for a value that cannot be
 // recorded as written, an empty value plus the reason. An empty input is not an
-// error: it means the line did not declare a form, and the row reads as
-// observation. Nothing is silently downgraded to observation.
+// error: it means the line did not declare a form. Nothing is silently
+// downgraded to observation, and no read path turns empty into observation.
 func NormalizeClaimForm(raw string) (string, string) {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	switch value {
@@ -735,15 +821,6 @@ func NormalizeClaimForm(raw string) (string, string) {
 		return value, ""
 	}
 	return "", fmt.Sprintf("claim_form 只能是 observation|generalization|hypothesis（得到 %q）", raw)
-}
-
-// ClaimFormOrDefault returns the recorded form, or observation when the row
-// predates the field. It never writes the fallback back onto the row.
-func (f Fact) ClaimFormOrDefault() string {
-	if f.ClaimForm == "" {
-		return ClaimFormObservation
-	}
-	return f.ClaimForm
 }
 
 // Ref is where a claim says its support lives, when that place is not a file

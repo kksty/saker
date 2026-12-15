@@ -80,8 +80,10 @@ type factDetailOptions struct {
 	evidenceMode   bool
 }
 
-// factDetailHeadRecord is the identity/counts/title head shared by single-id
-// detail and multi-id previews. It is small and always fits. pending_evidence
+// factDetailHeadRecord is the identity/counts/provenance/title head shared by
+// single-id detail and multi-id previews. It is small and always fits.
+// confidence_state/proof_state are derived classes; proof is the raw value
+// (empty means unrecorded, never dynamic). pending_evidence
 // appears only when the writer declared evidence the ledger has not registered
 // yet, and carries only the count: declared paths and the body stay out of the
 // head, and evidence stays len(EvidenceIDs).
@@ -93,6 +95,9 @@ func factDetailHeadRecord(f model.Fact) string {
 		"intent", f.IntentID,
 		"origin", f.Origin,
 		"declared_confidence", f.DeclaredConfidence,
+		"confidence_state", f.ConfidenceState(),
+		"proof", f.Proof,
+		"proof_state", f.ProofState(),
 		"evidence", cliInt(len(f.EvidenceIDs)),
 	}
 	if n := len(f.PendingEvidence); n > 0 {
@@ -134,7 +139,9 @@ func factWithheldRecord(f model.Fact) string {
 // cap (400 runes) and an explicit summary_truncated flag, so a clipped summary
 // is never mistaken for the whole claim; an empty observed_at/effective_at
 // means the writer recorded none (never "now" and never copied from the other
-// clock), and applies_to is "kind:value" or empty when no scope was declared.
+// clock), applies_to is "kind:value" or empty when no scope was declared, and
+// claim_form is the declared form or empty when no form was declared (never
+// rewritten to observation at read time).
 //
 // cliRecordText always puts its long field last, but the contract prints
 // summary right after fact, so this row applies the same cliClean/cliField/
@@ -157,7 +164,7 @@ func factMetaRecord(f model.Fact) string {
 		"\tfact=" + cliField(f.ID) +
 		"\tsummary=" + summary +
 		"\tsummary_truncated=" + cliBool(summaryTruncated) +
-		"\tclaim_form=" + cliField(f.ClaimFormOrDefault()) +
+		"\tclaim_form=" + cliField(f.ClaimForm) +
 		"\tapplies_to=" + cliField(f.AppliesTo.Label()) +
 		"\tentity_ref=" + cliField(f.EntityRef) +
 		"\tobserved_at=" + cliField(observedAt) +

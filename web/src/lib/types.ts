@@ -574,8 +574,13 @@ export interface Fact {
   withheld?: FactWithheld
   doc?: string
   /** The writer's own base, not a derived trust score: observed|inferred. A
-   *  review record never changes it. */
+   *  review record never changes it. Absent means the writer did not declare
+   *  one (it is never defaulted to observed). */
   declared_confidence?: string
+  /** Read-time provenance class of declared_confidence: declared (explicit,
+   *  or old inferred which could only be explicit), legacy_unrecorded (old
+   *  compatibility default), or not_recorded (empty). */
+  confidence_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   /** The only state a fact carries: the author or operator withdrew the record.
    *  There is no verified/unverified/rejected verdict state; independent reviews
    *  are separate append-only records (GET /api/reviews?fact=). The view derives
@@ -594,6 +599,10 @@ export interface Fact {
   /** Optional reuse labels (playbook recall); the graph projection clears them. */
   tags?: string[]
   proof?: string // dynamic|static
+  /** Read-time provenance class of proof; see confidence_state. */
+  proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
+  /** Declared reach of the assertion; absent means no form was declared. */
+  claim_form?: 'observation' | 'generalization' | 'hypothesis'
   evidence_ids?: string[]
   refs?: Ref[]
   /** Withdrawal audit: who retracted this assertion, when, and why. */
@@ -2278,15 +2287,20 @@ export interface VulnEntry {
   summary?: string
   doc?: string
   /** The writer's own base copied from the source fact (observed|inferred). The
-   *  library never derives or rewrites a confidence label. */
+   *  library never derives or rewrites a confidence label. Absent = not
+   *  declared, never a default. */
   declared_confidence?: string
+  /** Read-time provenance class copied from the source fact. */
+  confidence_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   /** Copied from the source fact when the library entry was written (the library
    *  is a projection, not a second judge): critical|high|medium|low, absent =
    *  unlabelled. */
   severity?: string
-  /** dynamic|static, mirrored from the source fact; absent falls back to the
-   *  fact default (dynamic), same as the graph inspector reads it. */
+  /** dynamic|static, mirrored from the source fact only when declared; absent
+   *  means no proof mode was recorded and must not be read as dynamic. */
   proof?: 'dynamic' | 'static'
+  /** Read-time provenance class of proof copied from the source fact. */
+  proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   /** One independent review record copied from the project ledger. It is a
    *  record, not the entry's state: it changes no field of the entry. */
   review?: VulnReview

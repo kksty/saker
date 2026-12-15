@@ -10,8 +10,9 @@
 // citing several originals cannot say which original supports which condition,
 // so its result stays fact-level: the originals are listed under Unattributed
 // and every condition it touched keeps an untested cell. A cell is Tested only
-// when it holds such an Observation whose claim form counts as a test (a
-// hypothesis never counts; a generalization counts only when the same selector
+// when it holds such an Observation whose claim form counts as a test (only an
+// explicitly declared observation counts; an undeclared/empty form and a
+// hypothesis never do; a generalization counts only when the same selector
 // enumerates at least two distinct conditions). Conditions that were seen but
 // never got an attributable result stay as Tested=false cells, so "the
 // anonymous path was tested, the token path was only discovered" stays visible
@@ -239,16 +240,18 @@ func Build(db store.DB) Coverage {
 			}
 			ids := citeIDs(f.EvidenceIDs)
 			result := f.Result()
-			form := f.ClaimFormOrDefault()
+			form := f.ClaimForm
 			// Attributable: exactly one cited original whose row exists in the
-			// ledger, a fact-level result, and a form that is not hypothesis.
-			// The result's condition is that original's condition (unrecorded
-			// conditions read as the unknown condition "").
+			// ledger, a fact-level result, and an explicitly declared form that
+			// can carry a condition-level observation. An empty form (legacy or
+			// omitted) is not declared and cannot supply one; a hypothesis never
+			// does. The result's condition is that original's condition
+			// (unrecorded conditions read as the unknown condition "").
 			attributable := false
 			if len(ids) == 1 {
 				_, attributable = conditionsByEvidence[ids[0]]
 			}
-			if attributable && result != "" && form != model.ClaimFormHypothesis {
+			if attributable && result != "" && (form == model.ClaimFormObservation || form == model.ClaimFormGeneralization) {
 				a := accFor(conditionsByEvidence[ids[0]].Label())
 				obs := Observation{
 					Result:       result,
@@ -277,8 +280,9 @@ func Build(db store.DB) Coverage {
 				continue
 			}
 			// No condition-level result: no result tag, a cited original the
-			// ledger has no row for, a single-original hypothesis, or several
-			// originals. Every touched condition keeps an untested cell.
+			// ledger has no row for, a form that was not declared as observation
+			// or generalization (undeclared/hypothesis), or several originals.
+			// Every touched condition keeps an untested cell.
 			for _, label := range conditionLabels(f.EvidenceIDs, conditionsByEvidence) {
 				touchContrib(accFor(label), f, at)
 			}
@@ -452,15 +456,20 @@ func buildCell(host, kind, selector, cond string, a *cellAcc, enumerated bool) C
 }
 
 // observationCounts reports whether one observation satisfies the assertion
-// form rule for Tested. An observation (or a legacy empty form) counts; a
-// generalization counts only when its selector enumerates at least two
-// distinct conditions with observations. A hypothesis never generates an
-// observation at all, so it never reaches this check.
+// form rule for Tested. Only an explicitly declared observation counts
+// unconditionally; a generalization counts only when its selector enumerates at
+// least two distinct conditions with observations. An undeclared form (empty)
+// never reaches this check because no observation is created for it, and a
+// hypothesis never generates an observation at all.
 func observationCounts(form string, enumerated bool) bool {
-	if form != model.ClaimFormGeneralization {
+	switch form {
+	case model.ClaimFormObservation:
 		return true
+	case model.ClaimFormGeneralization:
+		return enumerated
+	default:
+		return false
 	}
-	return enumerated
 }
 
 // preferObs reports whether o should supply the cell's display fields.

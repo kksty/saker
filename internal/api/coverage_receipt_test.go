@@ -178,6 +178,7 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 	tested := addFact(model.Fact{
 		Kind: "vuln", Title: "/web/a 拒绝匿名访问", EntityRef: "host:10.0.0.5",
 		AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/a"},
+		ClaimForm:   model.ClaimFormObservation,
 		Tags:        []string{model.ResultDenied},
 		EvidenceIDs: []string{anon.ID},
 	})
@@ -186,6 +187,7 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 	addFact(model.Fact{
 		Kind: "vuln", Title: "/web/a 再次确认", EntityRef: "host:10.0.0.5",
 		AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/a"},
+		ClaimForm:   model.ClaimFormObservation,
 		Tags:        []string{model.ResultDenied},
 		EvidenceIDs: []string{anon.ID},
 	})
@@ -320,7 +322,8 @@ func manifestReceiptFixture(t *testing.T, members int) (*Server, *store.Store, m
 	factA, err := st.AddFact(model.Fact{
 		ID: "f_a", IntentID: "in_1", Kind: "vuln", Title: "接口 A 有结果",
 		EntityRef: "host:10.0.0.5", AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/a"},
-		Tags: []string{model.ResultDenied}, EvidenceIDs: []string{e.ID},
+		ClaimForm: model.ClaimFormObservation,
+		Tags:      []string{model.ResultDenied}, EvidenceIDs: []string{e.ID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -537,7 +540,8 @@ func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 	tested, err := st.AddFact(model.Fact{
 		ID: "f_a", IntentID: "in_1", Kind: "vuln", Title: "/web/a 有结果",
 		EntityRef: "host:10.0.0.5", AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/a"},
-		Tags: []string{model.ResultDenied}, EvidenceIDs: []string{anon.ID},
+		ClaimForm: model.ClaimFormObservation,
+		Tags:      []string{model.ResultDenied}, EvidenceIDs: []string{anon.ID},
 	})
 	if err != nil {
 		t.Fatal(err)

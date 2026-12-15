@@ -164,8 +164,8 @@ func TestAddFactDefaultsToLeastTrustedOrigin(t *testing.T) {
 	if f.Origin != model.OriginHeuristic {
 		t.Fatalf("default origin = %q, want %q", f.Origin, model.OriginHeuristic)
 	}
-	if f.DeclaredConfidence != "observed" || f.Withdrawn() {
-		t.Fatalf("defaults: base=%q withdrawn=%v", f.DeclaredConfidence, f.Withdrawn())
+	if f.DeclaredConfidence != "" || f.ConfidenceState() != model.ValueStateNotRecorded || f.Withdrawn() {
+		t.Fatalf("defaults: base=%q state=%q withdrawn=%v", f.DeclaredConfidence, f.ConfidenceState(), f.Withdrawn())
 	}
 }
 

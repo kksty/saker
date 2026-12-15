@@ -112,8 +112,9 @@ not json at all
 	if got := d.Facts[0].Evidence; len(got) != 1 || got[0] != "admin-200.html" {
 		t.Fatalf("evidence not kept: %v", got)
 	}
-	if d.Facts[1].Confidence != "observed" {
-		t.Fatalf("default confidence not applied: %q", d.Facts[1].Confidence)
+	// An omitted confidence is undeclared, not observed.
+	if d.Facts[1].Confidence != "" {
+		t.Fatalf("omitted confidence became %q, want empty", d.Facts[1].Confidence)
 	}
 	if len(d.Facts[4].Tags) != 2 || d.Facts[4].Tags[0] != "product:thinkphp" {
 		t.Fatalf("playbook tags not carried: %+v", d.Facts[4].Tags)
@@ -166,9 +167,13 @@ func TestReadDeclaredArtifactAndProof(t *testing.T) {
 	if d.Facts[1].Proof != "static" {
 		t.Fatalf("static proof not kept: %q", d.Facts[1].Proof)
 	}
-	// A typo must fall back to the stricter proof, never to the looser one.
-	if d.Facts[0].Proof != "dynamic" || d.Facts[2].Proof != "dynamic" {
-		t.Fatalf("proof default wrong: %q / %q", d.Facts[0].Proof, d.Facts[2].Proof)
+	// Omitted and misspelled proof modes stay empty; neither becomes dynamic,
+	// and the typo is reported rather than silently upgraded.
+	if d.Facts[0].Proof != "" || d.Facts[2].Proof != "" {
+		t.Fatalf("proof was defaulted: %q / %q", d.Facts[0].Proof, d.Facts[2].Proof)
+	}
+	if !strings.Contains(strings.Join(d.Warnings, " "), "proof \"statc\"") {
+		t.Fatalf("unknown proof was not reported: %v", d.Warnings)
 	}
 }
 
@@ -536,21 +541,44 @@ func TestDeclaredIdentityAndObservationMetadata(t *testing.T) {
 
 // The structured channel keeps its input name "confidence" but normalizes to the
 // writer's declared base, the same rule the file channel applies: observed or
-// inferred, with anything else treated as observed rather than becoming a third
-// state. There is no derived label for it to feed any more.
+// inferred after trim/lowercase; empty stays empty; an unknown value is reported
+// and ignored rather than coerced to observed.
 func TestNormalizeStructuredNormalizesTheDeclaredBase(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"", "observed"},
+		{"", ""},
 		{"observed", "observed"},
 		{"inferred", "inferred"},
-		{"guess", "observed"},
+		{" Inferred ", "inferred"},
+		{"guess", ""},
 	} {
 		df := DeclaredFact{Kind: "note", Title: "结构化观察", DeclarationID: "obs-1", Confidence: tc.in}
-		if _, err := NormalizeStructured(&df, "", ""); err != nil {
+		warnings, err := NormalizeStructured(&df, "", "")
+		if err != nil {
 			t.Fatalf("%q: %v", tc.in, err)
 		}
 		if df.Confidence != tc.want {
 			t.Fatalf("input %q normalized to %q, want %q", tc.in, df.Confidence, tc.want)
+		}
+		if tc.in == "guess" && !strings.Contains(strings.Join(warnings, " "), "confidence \"guess\"") {
+			t.Fatalf("unknown confidence was not reported: %v", warnings)
+		}
+	}
+	for _, tc := range []struct{ in, want string }{
+		{"", ""},
+		{"dynamic", "dynamic"},
+		{" Static ", "static"},
+		{"statc", ""},
+	} {
+		df := DeclaredFact{Kind: "vuln", Title: "结构化证明", DeclarationID: "obs-proof", Proof: tc.in}
+		warnings, err := NormalizeStructured(&df, "", "")
+		if err != nil {
+			t.Fatalf("proof %q: %v", tc.in, err)
+		}
+		if df.Proof != tc.want {
+			t.Fatalf("proof input %q normalized to %q, want %q", tc.in, df.Proof, tc.want)
+		}
+		if tc.in == "statc" && !strings.Contains(strings.Join(warnings, " "), "proof \"statc\"") {
+			t.Fatalf("unknown proof was not reported: %v", warnings)
 		}
 	}
 }

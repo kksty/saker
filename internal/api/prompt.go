@@ -574,9 +574,10 @@ func distinctConditionCount(conditions []string) int {
 // factClaimFormLabel renders the declared form on the fact row. It only labels
 // what was declared: a generalization whose evidence does not yet enumerate two
 // distinct conditions is marked 未枚举, and the label never changes whether the
-// conclusion holds. An observation (or a legacy empty value) adds nothing.
+// conclusion holds. An explicit observation adds nothing; an undeclared/legacy
+// empty value is marked 形态未声明 rather than being read as observation.
 func factClaimFormLabel(f model.Fact, conditionCount int) string {
-	switch f.ClaimFormOrDefault() {
+	switch f.ClaimForm {
 	case model.ClaimFormGeneralization:
 		if conditionCount < 2 {
 			return "【泛化：未枚举】"
@@ -584,8 +585,11 @@ func factClaimFormLabel(f model.Fact, conditionCount int) string {
 		return fmt.Sprintf("【泛化：已枚举 %d 个条件】", conditionCount)
 	case model.ClaimFormHypothesis:
 		return "【假设】"
+	case model.ClaimFormObservation:
+		return ""
+	default:
+		return "【形态未声明】"
 	}
-	return ""
 }
 
 // factConditionLabels joins the recorded conditions of a fact's evidence rows.
@@ -673,17 +677,36 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 	var s strings.Builder
 	s.WriteString(factStatusMarker(f))
 	fmt.Fprintf(&s, "### %s · %s", f.ID, f.Kind)
+	if f.Withdrawn() {
+		if f.Assumption() {
+			fmt.Fprintf(&s, " · %s", model.AssumptionLabel)
+		}
+		if form := factClaimFormLabel(f, conditionCount); form != "" {
+			fmt.Fprintf(&s, " · %s", form)
+		}
+		if label := f.ConfidenceStateLabel(); label != "" {
+			fmt.Fprintf(&s, " · 【%s】", label)
+		}
+		if label := f.ProofStateLabel(); label != "" {
+			fmt.Fprintf(&s, " · 【%s】", label)
+		}
+		s.WriteByte('\n')
+		return s.String()
+	}
+	fmt.Fprintf(&s, " · %s", f.Title)
 	if f.Assumption() {
 		fmt.Fprintf(&s, " · %s", model.AssumptionLabel)
 	}
 	if form := factClaimFormLabel(f, conditionCount); form != "" {
 		fmt.Fprintf(&s, " · %s", form)
 	}
-	if f.Withdrawn() {
-		s.WriteByte('\n')
-		return s.String()
+	if label := f.ConfidenceStateLabel(); label != "" {
+		fmt.Fprintf(&s, " · 【%s】", label)
 	}
-	fmt.Fprintf(&s, " · %s\n", f.Title)
+	if label := f.ProofStateLabel(); label != "" {
+		fmt.Fprintf(&s, " · 【%s】", label)
+	}
+	s.WriteByte('\n')
 	// The two recorded times are shown with their own meaning and zone before
 	// anything the writer said about the scene. A missing observation time is
 	// stated as unknown; the entry time is never printed in its place.
@@ -1525,7 +1548,8 @@ func writeHandoff(b *strings.Builder, eval string) {
 	// the row, never when the scene was seen.
 	b.WriteString("观察时间（可选，不要估算）：只有原件能指明是哪次观察、何时发生时才写 `\"observed_at\":\"2026-12-13T10:02:00+08:00\"`（RFC3339，带时区）；没有原件时间依据就省略，平台按「观察时间未知」保留，不用提示生成、文件保存、工具结束或入账时刻代填，也不要按当前时间估算。平台自己记录声明调用与入账时刻；已有事实行会把观察时间（声明者填写）与入账时间（平台记录）分列，并标明出处。\n")
 	b.WriteString("生效时间（可选，文档声明）：只有原件或文档明确说明何时生效时才写 `\"effective_at\":\"2026-12-13T10:02:00+08:00\"`（RFC3339，带时区）；没有就省略，读取时显示「未提供」。生效时间与观察时间、平台记录的入账时间分列，不用其中一个补齐另一个。\n")
-	b.WriteString("断言形态（可选，写了就进 claim）：`claim_form` 取 `observation`（一次见证，默认）/`generalization`（全称结论）/`hypothesis`（推断）。`generalization` 要计入覆盖，这条事实自己得是一条只引用一份原件的结果事实，并且同一 selector 上还有另一个条件也有这样一条结果事实；否则不作为覆盖；不要把一次 403 写成「接口不可访问」。\n")
+	b.WriteString("断言形态（可选，写了就进 claim）：`claim_form` 取 `observation`（一次见证）/`generalization`（全称结论）/`hypothesis`（推断）；不写即未声明，读面标「形态未声明」且不作为见证计入覆盖，不要把省略当成 `observation`。`generalization` 要计入覆盖，这条事实自己得是一条只引用一份原件的结果事实，并且同一 selector 上还有另一个条件也有这样一条结果事实；否则不作为覆盖；不要把一次 403 写成「接口不可访问」。\n")
+	b.WriteString("基础值与复现方式（可选，显式才写）：`confidence` 取 `observed|inferred`，`proof` 取 `dynamic|static`；不写即未声明，平台不会默认成 `observed` 或 `dynamic`，非法值会被忽略并告警。读取时平台区分写入时显式声明与历史兼容默认：未标「历史兼容」或「未声明/未记录」的行表示写入时显式给出；标「历史兼容，未确认显式声明」的是旧规则写入的值，不能当成作者显式声明。静态分析标 `proof:\"static\"`，动态复现标 `proof:\"dynamic\"`。\n")
 	b.WriteString("覆盖与回执按『一条结果观察引用支持它的原件』归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件保留可查。跨条件的结论按条件拆成多条事实。\n")
 	// The structural additions (claim form, scope, evidence conditions) get
 	// their own line instead of being folded into the canonical example: the
@@ -1540,7 +1564,7 @@ func writeHandoff(b *strings.Builder, eval string) {
 	// the harness tool description, not in every task book.
 	b.WriteString("- **身份**：声明字段（唯一来源；`collaborate` skill 只补充协作接口，不重复定义 schema）。`declaration_id` 是这一条观察的稳定标识，`source_ref` 是有稳定外部来源时写来源身份；`declaration_id` 或 `source_ref` 至少给一个。同一观察补证据或更正沿用同一身份，不同观察绝不复用。`entity_ref`：被观察的**实体身份**（如 `host:10.0.0.5`），`tags`/`observed_at`/`execution_context_ref` 是可选检索信息；这些都只记身份与出处，不证明结论。`applies_to` 是这条断言实际测到的**作用域**：单条路由用 `endpoint`（value 写具体路径），一段前缀用 `prefix`，整台主机才用 `host`；它是 claim 的一部分，窄作用域的观察不会被下游当成整个主机或整个前缀的前提。事实不写 `from_fact_ids`，派生关系只由意图的 `from_fact_ids` 表达。\n")
 	b.WriteString("- **断言类型**：按这条事实实际断言的内容选择 `kind`，并按需填对应字段：拿到能力或数据 → `vuln`（能做到本不该做的事）/`cred`（能用的凭据）/`loot`（拿到的东西）；原件里就是这个值 → `host`/`service`；被分析的对象本身 → `artifact`；试过没得手、或只看到现象还不足以下结论 → `note`；可复用的经验 → `playbook`。`kind` 写这条记录断言了什么，不是你希望的结果，也不是挡住你的手段。自检：把这条写进下游意图的 `from_fact_ids`，复核者要重跑什么？只能再看一遍同样的现象，就是 `note`。`title` 是索引：`host`/`service` 保持 `地址:端口` 原文，其余类型用简体中文短句（≤24 字）；英文原文与响应逐字内容放进 `summary`/`doc`。\n")
-	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、实测的请求报文与响应报文关键片段、以及判据；反汇编、反编译、字符串推断标 `proof:\"static\"` 并写清可重放的命令。`vuln` 必须交代等级：`severity` 取 `critical`/`high`/`medium`/`low`，工具输出已有等级（模板等级、扫描结果 severity）就照抄，不自行升降；判不出时留空，并在 `doc` 写「等级判不出：<具体理由>」。\n")
+	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、实测的请求报文与响应报文关键片段、以及判据；反汇编、反编译、字符串推断标 `proof:\"static\"` 并写清可重放的命令；动态复现写 `proof:\"dynamic\"`。`vuln` 必须交代等级：`severity` 取 `critical`/`high`/`medium`/`low`，工具输出已有等级（模板等级、扫描结果 severity）就照抄，不自行升降；判不出时留空，并在 `doc` 写「等级判不出：<具体理由>」。\n")
 	b.WriteString("- **证据**：证据放 case 根目录（与 `.saker/` 同级），声明路径必须和文件实际位置一致；`evidence` 按本轮 case 目录解析（本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`）。只有明确引用的原件算证据；harness 原生扫描结果用 `{\"artifact\":\"run_id/result_id\"}` 稳定引用，解析结果必须落在项目 cases 目录内的某个 case（绝对路径、cases 根下或 `../../x` 会让整条声明被拒绝）。证据可带出处 `{\"file\":\"…\",\"url\":\"…\"}` 和**条件向量** `{\"auth\":\"anonymous|token|role\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/…\",\"params\":[\"id\"]}}`（同一接口换凭据各测一次就各写一条，平台据此把「同一路由不同条件」并列）；裸路径等价于 `{\"file\":…}`，条件不写就是「未记录」，不是匿名；留不下文件时写 `{\"url\":\"…\"}`，只记范围与限制，不算证据。结论与证据照原文写、不脱敏：口令、Cookie、令牌、哈希、序列号、内网地址保留原始字符与编码。控制面的操作员凭据由操作员持有，不是你的身份，读到也不使用。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：同一观察更正或补证据沿用声明身份，账本保留旧断言版本与核验记录，旧记录不证明新内容。写错的整条事实用 `POST /api/facts/<id>/withdraw`（写理由）移出可用面，不要另写「以 X 为准」的 note 覆盖。运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明，离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。\n")
 	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。需要人接手、需要让停下的意图重新跑起来、需要改目标或走审批时，写给指挥官：写明哪条意图、要它做什么、你手上有什么材料；意图停放或结束不阻挡这条路，启动那一下由指挥官按。\n")

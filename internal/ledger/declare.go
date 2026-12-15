@@ -70,12 +70,15 @@ type DeclaredFact struct {
 	// Confidence is the input channel's name for the writer's declared base
 	// (observed|inferred). It maps to model.Fact.DeclaredConfidence; the ledger
 	// never derives a second, review-dependent confidence label and never
-	// rewrites this value.
+	// rewrites this value. Empty means the line did not declare one; a value
+	// outside observed|inferred is reported and ignored (stored empty), never
+	// coerced to observed.
 	Confidence string `json:"confidence"`
-	// ClaimForm is how far the assertion reaches: observation (default),
-	// generalization or hypothesis. Absent means a line written before the field
-	// existed and reads as observation; a value outside the three is rejected
-	// with the line, never downgraded in place.
+	// ClaimForm is how far the assertion reaches: observation, generalization or
+	// hypothesis. Absent means no form was declared (a line written before the
+	// field existed or an omission) and reads as undeclared, never observation;
+	// a value outside the three is rejected with the line, never downgraded in
+	// place.
 	ClaimForm string `json:"claim_form,omitempty"`
 	// Severity is the optional grade the writer declares for this conclusion:
 	// critical|high|medium|low. It is a label, not part of the assertion; an
@@ -86,9 +89,11 @@ type DeclaredFact struct {
 	// (an audit finding: "report:<reportID>#<findingID>"). The ledger dedupes
 	// on it before falling back to (kind,title) (D74).
 	SourceRef string `json:"source_ref"`
-	// Proof is "dynamic" (default) or "static". Static findings are reproduced
-	// by replaying the command over the same artifact, never by attacking a
-	// live target (D35).
+	// Proof is "dynamic" or "static", only when the writer declared it. Empty
+	// means no proof mode was declared; a value outside the two is reported and
+	// ignored (stored empty), never coerced to dynamic. Static findings are
+	// reproduced by replaying the command over the same artifact, never by
+	// attacking a live target (D35).
 	Proof string `json:"proof"`
 	// Tags are optional labels; playbooks use them for recall.
 	Tags []string `json:"tags"`
@@ -446,15 +451,29 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 				clipRunes(df.Title, 80)))
 			df.FromFactIDs = nil
 		}
-		if df.Confidence != "observed" && df.Confidence != "inferred" {
-			df.Confidence = "observed"
+		// Empty means "not declared". An unknown value is reported and left
+		// empty; it is never rewritten into observed.
+		rawConfidence := df.Confidence
+		df.Confidence = strings.ToLower(strings.TrimSpace(rawConfidence))
+		switch df.Confidence {
+		case "", "observed", "inferred":
+		default:
+			df.Confidence = ""
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"facts.jsonl 第 %d 行的 confidence %q 不在 observed|inferred 内，已忽略该值，事实本身保留",
+				d.Lines, clipRunes(rawConfidence, 40)))
 		}
-		// Only "static" is honoured; anything else means the conclusion is
-		// reproduced dynamically, which is the stricter claim and the safe
-		// default for a typo.
-		df.Proof = strings.ToLower(strings.TrimSpace(df.Proof))
-		if df.Proof != "static" {
-			df.Proof = "dynamic"
+		// Empty means "not declared". An unknown value is reported and left
+		// empty; it is never rewritten into dynamic.
+		rawProof := df.Proof
+		df.Proof = strings.ToLower(strings.TrimSpace(rawProof))
+		switch df.Proof {
+		case "", "static", "dynamic":
+		default:
+			df.Proof = ""
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"facts.jsonl 第 %d 行的 proof %q 不在 dynamic|static 内，已忽略该值，事实本身保留",
+				d.Lines, clipRunes(rawProof, 40)))
 		}
 		df.Outcome = strings.ToLower(strings.TrimSpace(df.Outcome))
 		if df.Outcome != model.PlaybookDeadEnd {
@@ -528,6 +547,18 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 			identity = "ref\x00" + df.SourceRef
 		}
 		if idx, repeated := seen[identity]; repeated {
+			// A correction line that omits confidence/proof is not proof the
+			// earlier line's declaration became unknown. Carry the earlier value
+			// forward inside one batch, matching the stored-row update rule, so
+			// neither a summary correction nor a live/settlement split can lose
+			// it. An explicit value on the later line still wins.
+			previous := d.Facts[idx]
+			if df.Confidence == "" {
+				df.Confidence = previous.Confidence
+			}
+			if df.Proof == "" {
+				df.Proof = previous.Proof
+			}
 			df.Offset = consumed - n
 			d.Facts[idx] = df
 			superseded[df.DeclarationID]++
