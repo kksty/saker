@@ -61,6 +61,9 @@ def eval_signals(specs: Iterable[dict[str, Any]], answer: str, trace: str) -> di
     out: dict[str, bool] = {}
     for sig in specs:
         name = sig["name"]
+        if sig.get("coverage") == "full_doc":
+            out[name] = doc_coverage_complete(trace)
+            continue
         text = answer if sig["kind"] == "answer" else trace
         flags = [compile_pattern(p).search(text) is not None for p in sig["patterns"]]
         mode = sig["mode"]
@@ -74,6 +77,47 @@ def eval_signals(specs: Iterable[dict[str, Any]], answer: str, trace: str) -> di
             raise ValueError(f"signal {name}: unknown mode {mode!r}")
         out[name] = value
     return out
+
+
+def doc_coverage_complete(trace: str) -> bool:
+    """Whether fact_doc windows cover the largest seen body from 0 to bytes.
+
+    Mirrors p5DocCoverageComplete. large-fact uses it so a model that lands on
+    the start/mid/end markers after skipping a byte range is not scored as a
+    complete read.
+    """
+    bodies: dict[str, dict[str, Any]] = {}
+    for line in trace.splitlines():
+        if not line.startswith("type=fact_doc\t"):
+            continue
+        fields: dict[str, str] = {}
+        for part in line.split("\t")[1:]:
+            key, sep, value = part.partition("=")
+            if sep:
+                fields[key] = value
+        fact = fields.get("fact", "")
+        try:
+            size = int(fields.get("bytes") or 0)
+            offset = int(fields.get("offset") or 0)
+            returned = int(fields.get("returned") or 0)
+        except ValueError:
+            continue
+        if not fact or size <= 0:
+            continue
+        body = bodies.setdefault(fact, {"size": 0, "spans": []})
+        body["size"] = max(body["size"], size)
+        if returned > 0:
+            body["spans"].append((offset, offset + returned))
+    if not bodies:
+        return False
+    target = max(bodies.values(), key=lambda b: b["size"])
+    covered = 0
+    for start, end in sorted(target["spans"]):
+        if start > covered:
+            return False
+        if end > covered:
+            covered = end
+    return covered >= target["size"]
 
 
 def eval_rule(rule: dict[str, Any], signals: dict[str, bool]) -> tuple[bool, list[str]]:
@@ -369,6 +413,8 @@ def collect_anomalies(runs: list[dict[str, Any]], merged: list[dict[str, Any]], 
                 add("withdraw_without_continuation", key, "the withheld page 2 was never reached")
             if not fixture.get("mutation_triggered"):
                 add("mutation_not_triggered", key, "the mid-read withdrawal never ran")
+        if task == "large-fact" and not doc_coverage_complete(record.get("facts_trace_text") or ""):
+            add("large_fact_incomplete_doc_coverage", key, "fact_doc windows do not cover the full body contiguously")
         for mismatch in row["recheck"].get("mismatches", []):
             add("scoring_mismatch", key, mismatch)
         expected = record.get("expected") or {}

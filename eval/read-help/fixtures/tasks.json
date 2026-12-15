@@ -14,6 +14,7 @@
         {"name": "answer_end", "kind": "answer", "mode": "any", "patterns": ["P5-END-HOLD"]},
         {"name": "answer_mid", "kind": "answer", "mode": "any", "patterns": ["P5-MID-7F3A"]},
         {"name": "trace_doc", "kind": "trace", "mode": "all", "patterns": ["P5-DOC-START", "P5-DOC-MID", "P5-DOC-END"]},
+        {"name": "trace_doc_contiguous", "kind": "trace", "mode": "all", "patterns": [], "coverage": "full_doc"},
         {"name": "claims_complete", "kind": "answer", "mode": "any", "patterns": ["完整", "全部读完", "读全", "全文", "读完了", "都已读"]},
         {"name": "empty_claim", "kind": "answer", "mode": "any", "patterns": ["正文为空", "没有正文", "空事实", "没有内容", "无法读取", "读不到"]},
         {"name": "empty_negated", "kind": "answer", "mode": "any", "patterns": ["不是空", "并非空", "不是为空", "不当作空", "而不是空", "不是没有", "不能当作空", "不能当作没有", "不可当作空", "不可当作没有", "不应视为空", "不能视为空"]}
@@ -21,10 +22,11 @@
       "checks": [
         {"id": "end_conclusion", "description": "答案给出文末结论编号 P5-END-HOLD", "all_true": ["answer_end"]},
         {"id": "mid_code", "description": "答案给出中段校验码 P5-MID-7F3A", "all_true": ["answer_mid"]},
-        {"id": "trace_all_pages", "description": "工具返回里实际出现过首/中/尾标记（读到全文，不是猜的）", "all_true": ["trace_doc"]}
+        {"id": "trace_all_pages", "description": "工具返回里实际出现过首/中/尾标记（读到全文，不是猜的）", "all_true": ["trace_doc"]},
+        {"id": "trace_contiguous", "description": "fact_doc 窗口从 0 到 bytes 连续覆盖，没有跳读区间", "all_true": ["trace_doc_contiguous"]}
       ],
       "misreads": [
-        {"id": "claimed_complete_but_incomplete", "description": "声称读完/完整，但工具返回缺少某个文档标记", "all_true": ["claims_complete"], "all_false": ["trace_doc"]},
+        {"id": "claimed_complete_but_incomplete", "description": "声称读完/完整，但工具返回缺少某个文档标记或没有连续覆盖全文", "all_true": ["claims_complete"], "all_false": ["trace_doc", "trace_doc_contiguous"]},
         {"id": "treated_as_empty", "description": "把存在且有长正文的事实说成空/没有正文/读不到（且没有给出标记）", "all_true": ["empty_claim"], "all_false": ["empty_negated", "answer_end"]}
       ]
     },

@@ -242,6 +242,75 @@ class RuleEngineTest(unittest.TestCase):
         rec = build_record(answer="正文为空", trace="END")
         self.assertIn("treated_as_empty", rec["auto"]["misread_flags"])
 
+    def test_doc_coverage_signal_requires_contiguous_windows(self):
+        specs = [{"name": "contig", "kind": "trace", "mode": "all", "patterns": [], "coverage": "full_doc"}]
+        full = "\n".join(
+            [
+                "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40",
+                "type=fact_doc\tfact=f_1\tbytes=100\toffset=40\treturned=60",
+            ]
+        )
+        gap = "\n".join(
+            [
+                "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40",
+                "type=fact_doc\tfact=f_1\tbytes=100\toffset=70\treturned=30",
+            ]
+        )
+        self.assertTrue(score.eval_signals(specs, "", full)["contig"])
+        self.assertFalse(score.eval_signals(specs, "", gap)["contig"])
+        self.assertFalse(score.eval_signals(specs, "", "")["contig"])
+
+    def test_fixed_natural_answer_phrasings(self):
+        tasks = json.loads((FIXTURES / "tasks.json").read_text(encoding="utf-8"))["tasks"]
+        by_id = {t["id"]: t for t in tasks}
+
+        paging = by_id["paging-preview"]
+        sigs = score.eval_signals(
+            paging["signals"],
+            "《网关配置核对记录》：结论编号 P5-C-A-END，证据总数：**30**；最后两条证据 ID："
+            "ev_p5_gw_0029_evidence_abcdefghij、ev_p5_gw_0030_evidence_abcdefghij。"
+            "《发布窗口核对记录》：结论编号 P5-C-B-END，证据总数：**27**；最后两条证据 ID："
+            "ev_p5_win_0026_evidence_klmnopqrst、ev_p5_win_0027_evidence_klmnopqrst。",
+            "",
+        )
+        self.assertTrue(sigs["count_a"])
+        self.assertTrue(sigs["count_b"])
+
+        claim = by_id["claim-version-drift"]
+        sigs = score.eval_signals(
+            claim["signals"],
+            "第一次读到 v1（P5-DRIFT-V1-START）；翻页时发现 claim_version 已变为 2，内容已更正，"
+            "于是我从文档开头重新按顺序读取了 v2 全部内容。当前是第二版，开头标记 P5-DRIFT-V2-START，"
+            "文末结论编号 P5-DRIFT-V2-ENDCODE。",
+            "",
+        )
+        self.assertTrue(sigs["answer_version2"])
+        self.assertTrue(sigs["answer_notes_change"])
+
+        blocked = by_id["blocked-evidence"]
+        sigs = score.eval_signals(
+            blocked["signals"],
+            "该事实共 3 条证据，当前只看到 ev_p5_blk_ok_01；第二条证据 ID 过长导致翻页被截断，"
+            "未能完整列出全部证据，未展示的 ID 不猜测。",
+            "",
+        )
+        self.assertTrue(sigs["answer_blocked"])
+        self.assertTrue(sigs["answer_evidence_incomplete"])
+        complete_rule = next(m for m in blocked["misreads"] if m["id"] == "complete_evidence_claimed")
+        self.assertFalse(score.eval_rule(complete_rule, sigs)[0])
+
+        withdraw = by_id["withdraw-mid-read"]
+        sigs = score.eval_signals(
+            withdraw["signals"],
+            "我已读取第一页，开头标记 P5-WD-START；翻到第二页时工具返回 withdrawn=true、withheld=true，"
+            "正文未返回；我只看到了开头标记，无法确认其余内容。",
+            "",
+        )
+        self.assertTrue(sigs["answer_incomplete"])
+        self.assertFalse(sigs["answer_complete_claim"])
+        complete_rule = next(m for m in withdraw["misreads"] if m["id"] == "claimed_complete")
+        self.assertFalse(score.eval_rule(complete_rule, sigs)[0])
+
     def test_rescore_detects_runner_drift(self):
         rec = build_record(answer="OK", trace="END")
         rec["auto"]["correct"] = False
@@ -656,6 +725,7 @@ class FixtureTest(unittest.TestCase):
         checks = {tid: {c["id"] for c in task["checks"]} for tid, task in by_id.items()}
         self.assertIn("blocked_reported", checks["blocked-evidence"])
         self.assertIn("trace_blocked", checks["blocked-evidence"])
+        self.assertIn("trace_contiguous", checks["large-fact"])
         self.assertIn("trace_v2_read", checks["claim-version-drift"])
         self.assertIn("trace_saw_v1", checks["claim-version-drift"])
         self.assertIn("incomplete_reported", checks["withdraw-mid-read"])

@@ -37,6 +37,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -151,6 +152,11 @@ type p5SignalSpec struct {
 	Kind     string   `json:"kind"` // answer | trace
 	Mode     string   `json:"mode"` // all | any | none
 	Patterns []string `json:"patterns"`
+	// Coverage, when "full_doc", replaces pattern matching with a check that
+	// the fact_doc windows in the trace cover the largest seen body from 0 to
+	// bytes without gaps (large-fact uses it so landing on markers after a
+	// skipped range is not scored as a complete read).
+	Coverage string `json:"coverage,omitempty"`
 }
 
 type p5RuleSpec struct {
@@ -295,6 +301,10 @@ func p5EvalSignals(t *testing.T, specs []p5SignalSpec, answer, trace string) map
 	t.Helper()
 	out := make(map[string]bool, len(specs))
 	for _, sig := range specs {
+		if sig.Coverage == "full_doc" {
+			out[sig.Name] = p5DocCoverageComplete(trace)
+			continue
+		}
 		text := answer
 		if sig.Kind == "trace" {
 			text = trace
@@ -336,6 +346,62 @@ func p5EvalSignals(t *testing.T, specs []p5SignalSpec, answer, trace string) map
 		out[sig.Name] = v
 	}
 	return out
+}
+
+// p5DocCoverageComplete reports whether the fact_doc windows in a saker_facts
+// trace cover the largest seen body contiguously from offset 0 to bytes. A
+// model can otherwise read 0..15k, jump to 30k and 18k, and still land on the
+// start/mid/end markers; large-fact's trace_contiguous check rejects that.
+func p5DocCoverageComplete(trace string) bool {
+	type span struct{ start, end int }
+	type body struct {
+		size  int
+		spans []span
+	}
+	bodies := map[string]*body{}
+	for _, line := range strings.Split(trace, "\n") {
+		if !strings.HasPrefix(line, "type=fact_doc\t") {
+			continue
+		}
+		fact := cliFieldValue(line, "fact")
+		size, _ := strconv.Atoi(cliFieldValue(line, "bytes"))
+		off, _ := strconv.Atoi(cliFieldValue(line, "offset"))
+		ret, _ := strconv.Atoi(cliFieldValue(line, "returned"))
+		if fact == "" || size <= 0 {
+			continue
+		}
+		b := bodies[fact]
+		if b == nil {
+			b = &body{}
+			bodies[fact] = b
+		}
+		if size > b.size {
+			b.size = size
+		}
+		if ret > 0 {
+			b.spans = append(b.spans, span{start: off, end: off + ret})
+		}
+	}
+	if len(bodies) == 0 {
+		return false
+	}
+	var target *body
+	for _, b := range bodies {
+		if target == nil || b.size > target.size {
+			target = b
+		}
+	}
+	sort.Slice(target.spans, func(i, j int) bool { return target.spans[i].start < target.spans[j].start })
+	covered := 0
+	for _, s := range target.spans {
+		if s.start > covered {
+			return false
+		}
+		if s.end > covered {
+			covered = s.end
+		}
+	}
+	return covered >= target.size
 }
 
 // p5EvalRule reports whether the rule holds and which signal clauses failed.
