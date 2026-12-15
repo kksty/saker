@@ -978,12 +978,15 @@ func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
 }
 
 // cliFocusFactRecord renders one focus row. A visible row carries its assertion
-// summary layer (claim version, title, summary, scope and times); a withheld
-// row carries only identity, state, heat and reasons plus why the content is
-// absent, so a withheld row cannot be read as an empty fact. claim_version is
-// omitted when unknown (0), never printed as 0; applies_to and the times are
-// omitted when absent; summary_truncated appears only when the summary was
-// actually clipped (by the projection or by this row's 400-rune budget).
+// summary layer (claim version, record version, title, summary, scope and
+// times); a withheld row carries only identity, state, heat and reasons plus why
+// the content is absent, so a withheld row cannot be read as an empty fact.
+// claim_version is the assertion version and is omitted when unknown (0), never
+// printed as 0. record_version is the snapshot row's record/row revision and is
+// omitted when the projection has no version for it. applies_to and the times
+// are omitted when absent; summary_truncated appears only when the summary was
+// actually clipped (by the projection or by this row's defensive 400-rune
+// budget; the Focus projection itself clips to FocusSummaryRunes=240).
 func cliFocusFactRecord(f retrieval.FocusFact) string {
 	base := []string{
 		"scope", "focus",
@@ -1004,6 +1007,9 @@ func cliFocusFactRecord(f retrieval.FocusFact) string {
 	before := base
 	if f.ClaimVersion != 0 {
 		before = append(before, "claim_version", cliUint(f.ClaimVersion))
+	}
+	if f.RecordVersion != nil {
+		before = append(before, "record_version", cliUint(*f.RecordVersion))
 	}
 	before = append(before, "title", f.Title)
 	var after []string
@@ -1082,6 +1088,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		// failing id in the error, and no partial rows are printed. A caller
 		// that wants partial results reads the ids one at a time.
 		facts := make([]model.Fact, 0, len(factIDs))
+		recordVersions := make(map[string]uint64, len(factIDs))
 		evidenceByID := make(map[string]model.Evidence)
 		for _, id := range factIDs {
 			body, err := conn.get("/facts/"+url.PathEscape(id), nil)
@@ -1091,16 +1098,24 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			var one struct {
 				Fact     model.Fact       `json:"fact"`
 				Evidence []model.Evidence `json:"evidence"`
+				// /api/facts/{id}'s top-level version is the current record
+				// version, not the assertion's claim_version and not the
+				// snapshot version. Keep it separate so both labels can be
+				// printed without conflating the two counters.
+				Version *uint64 `json:"version"`
 			}
 			if err := cliDecode(body, &one); err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
 			facts = append(facts, one.Fact)
+			if one.Version != nil {
+				recordVersions[one.Fact.ID] = *one.Version
+			}
 			for _, ev := range one.Evidence {
 				evidenceByID[ev.ID] = ev
 			}
 		}
-		renderFactDetails(out, facts, evidenceByID, factDetailOptions{
+		renderFactDetails(out, facts, recordVersions, evidenceByID, factDetailOptions{
 			docOffset:      *docOffset,
 			docLimit:       *docLimit,
 			evidenceOffset: *evidenceOffset,

@@ -39,7 +39,9 @@ func cliDetailFixture(t *testing.T, f model.Fact) string {
 }
 
 // cliDetailFixtureWithEvidence serves the shape `/facts/{id}` really returns:
-// the fact, its version and the session-visible evidence rows. An evidence id
+// the fact, its current record version and the session-visible evidence rows.
+// The top-level `version` is the record/row revision (a number), not a
+// snapshot object; claim_version lives inside the fact row. An evidence id
 // in fact.EvidenceIDs with no row here stands for a support-run product the
 // session may not read (or a row the response omitted); the CLI must render it
 // as unavailable=true instead of pretending the id has no row or skipping it.
@@ -47,7 +49,7 @@ func cliDetailFixtureWithEvidence(t *testing.T, f model.Fact, evidence []model.E
 	t.Helper()
 	b, err := json.Marshal(map[string]any{
 		"fact":     f,
-		"version":  map[string]any{"epoch": "ep", "seq": 1},
+		"version":  uint64(7),
 		"evidence": evidence,
 	})
 	if err != nil {
@@ -749,6 +751,11 @@ func TestCLIFactsWithheldStaysVisibleAsPlaceholder(t *testing.T) {
 			t.Fatalf("withheld detail leaked %q:\n%s", leaked, out)
 		}
 	}
+	for _, absent := range []string{"record_version", "claim_version"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("withheld detail leaked %s:\n%s", absent, out)
+		}
+	}
 	if !strings.Contains(out, "type=notice") || !strings.Contains(out, "withheld") || !strings.Contains(out, "不是空事实") {
 		t.Fatalf("withheld detail has no placeholder notice:\n%s", out)
 	}
@@ -772,6 +779,43 @@ func TestCLIFactsWithheldStaysVisibleAsPlaceholder(t *testing.T) {
 	}
 	if !strings.Contains(out, "type=fact\tid=f_hidden\tkind=vuln") || strings.Contains(out, "type=fact_doc\tfact=f_hidden") {
 		t.Fatalf("withheld preview row is wrong:\n%s", out)
+	}
+}
+
+// The two counters must stay visibly separate on the ids head: claim_version is
+// the assertion version, record_version is the current record/row revision from
+// /api/facts/{id}'s top-level version. They are routinely different numbers
+// (e.g. a title-only edit moves record_version without moving claim_version).
+func TestCLIFactsDetailHeadSeparatesClaimAndRecordVersions(t *testing.T) {
+	f := cliDetailFact("f_versions", "两个版本", []string{"e_1"})
+	f.ClaimVersion = 3
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/facts/f_versions"): cliDetailFixture(t, f),
+	})
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_versions")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	head := cliFindLine(t, out, "type=fact\tid=f_versions")
+	if got := cliFieldValue(head, "claim_version"); got != "3" {
+		t.Fatalf("claim_version = %q, want 3: %q", got, head)
+	}
+	if got := cliFieldValue(head, "record_version"); got != "7" {
+		t.Fatalf("record_version = %q, want 7: %q", got, head)
+	}
+	// A withheld row must not expose either version counter.
+	withheld := cliWithheldFact("f_versions_hidden", model.WithheldWithdrawn, "本次读取未展示正文：该记录已撤回")
+	_, srv = newCLITestServer(t, map[string]string{
+		cliTestPath("/facts/f_versions_hidden"): cliDetailFixture(t, withheld),
+	})
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_versions_hidden")
+	if code != 0 {
+		t.Fatalf("withheld exit = %d, stderr = %s", code, errOut)
+	}
+	for _, absent := range []string{"record_version", "claim_version"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("withheld head leaked %s:\n%s", absent, out)
+		}
 	}
 }
 
@@ -848,7 +892,7 @@ func TestCLIFactsWithheldPendingDoesNotLeak(t *testing.T) {
 	}
 	detail, err := json.Marshal(map[string]any{
 		"fact":     wire,
-		"version":  map[string]any{"epoch": "ep", "seq": 1},
+		"version":  uint64(7),
 		"evidence": []any{},
 	})
 	if err != nil {

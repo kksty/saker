@@ -4445,6 +4445,20 @@ func (s *Server) putState(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, store.ErrNoteConflict) {
 			status = http.StatusConflict
 		}
+		var factConflict *store.NoteFactConflict
+		if errors.As(err, &factConflict) {
+			body := map[string]any{
+				"error":                    err.Error(),
+				"code":                     factConflict.Reason,
+				"fact_id":                  factConflict.FactID,
+				"submitted_record_version": factConflict.Submitted,
+			}
+			if factConflict.CurrentKnown {
+				body["current_record_version"] = factConflict.Current
+			}
+			writeJSON(w, status, body)
+			return
+		}
 		writeErr(w, status, err.Error())
 		return
 	}

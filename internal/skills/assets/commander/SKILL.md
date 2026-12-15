@@ -92,12 +92,12 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 
 | 要看什么 | 调用 |
 |---|---|
-| 事实 | `saker_facts`，或 `GET /api/facts?q=&kind=&intent=in_x&limit=50`：列表首行 `type=page` 给 `total` 与快照 `epoch`/`seq`；`has_more=false` 时忽略 `next_cursor` |
-| 变更页 | `saker_changes`，或 `GET /api/changes`：给 `fields`/`tx`/`reason`，不打印值或标题；值/标题用 `saker_facts` 查 |
+| 事实 | `saker_facts`，或 `GET /api/facts?q=&kind=&intent=in_x&limit=50`：列表首行 `type=page` 给 `total` 与快照 `epoch`/`seq`；`has_more=false` 时忽略 `next_cursor`。列表行给 `claim_version`（断言版本）；`ids` 详情头另给 `record_version`（当前记录/行修订版本），两者不是同一个版本 |
+| 变更页 | `saker_changes`，或 `GET /api/changes`：给 `fields`/`tx`/`reason`，不打印值或标题；行里的 `version` 是该事件写行后的记录版本（事件版本），不是当前记录版本，也不是断言版本；当前记录版本用 `saker_facts ids`/`saker_focus` 的 `record_version`，断言版本用 `claim_version`；值/标题用 `saker_facts` 查 |
 | 焦点 | `saker_focus`，或 `GET /api/focus?intent=in_x`：省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引，冷层用 `layer=cold`，输出的 `layer=focus` 可回传；`withheld=true` 不是空；截断/未列出不表示不存在，正文按 id 读 |
 | 执行现场资源 | `GET /api/resources?intent=in_x`（可加 `kind=browser\|action\|wait\|session`）：浏览器、动作、等待、会话的持有者与状态；只读投影，不代替领取/归还或结果登记 |
 | 持续指令与版本 | `GET /api/instructions?cursor=...`、`GET /api/instructions/<id>`、`GET /api/instructions/<id>/history` |
-| 一条事实的正文与证据行 | `saker_facts` 的 `ids` 模式，或 `GET /api/facts/f_x`：默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实；复核记录不在会话接口里 |
+| 一条事实的正文与证据行 | `saker_facts` 的 `ids` 模式，或 `GET /api/facts/f_x`：默认给 `fact_meta`、正文与证据 ID；详情头给 `claim_version`（断言版本）与 `record_version`（当前记录/行修订版本；对应 `/api/facts/{id}` 顶层 `version`）；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实；复核记录不在会话接口里 |
 | 意图列表 / 单条 | `GET /api/intents`、`GET /api/intents/in_x` |
 | 在跑 run 的事件尾部 | `GET /api/runs/r_x/events?limit=40`（board 的 `pulse` 有脉搏：`last_tool` 是它最近的动作；`session_activity=active` 表示它的子会话还有回合在跑，`ended` 是已观察到的子会话都结束了，`unknown` 是派生了但没观察到子会话，空表示没派生过） |
 | 本项目 HTTP 观察 | `GET /api/traffic/flows?q=&run=&offset=0&limit=100` 查摘要，`GET /api/traffic/flow?ref=<URL 编码引用>` 按需读请求/响应；捕获不等于漏洞 |
@@ -149,7 +149,7 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 | 提名世界事实 | `POST /api/kb/candidates`，`{"entry":{"id":"稳定ID","title":"…","description":"何时查","detail":"事实","applicability":"适用条件","source":"来源说明","source_refs":["来源引用"],"tags":["主题"]},"reason":"为何跨项目成立"}`；只提名，不改已发布知识，不为提炼额外开轮 |
 | 创建/补齐授权请求 | `POST /api/operator-requests`，`{"action":"…","asset":"…","impact":"…","authorization":"…"}` 创建具体请求（action 必填；已有 pending generic 会复用同一行，已有具体请求返回 409）；`PUT /api/operator-requests/or_x` 补已有明细。只登记请求，状态由操作员处理 |
 | 执行者登记的待派发意图 | 每轮看 board / frontier 里 `status=pending` 的意图：`created_by_participant_id` 是参与者身份的可能就是执行者登记的。派发 `POST /api/intents/in_x/run`（执行者也可能自己派发，已 running 的不必再派）；改写 `PATCH /api/intents/in_x`；停放 `POST /api/intents/in_x/park`（理由必写）。登记不产生执行授权，见「执行者登记的意图」 |
-| 写笔记 | 先 `GET /api/state`，再 `PUT /api/state`，`{"state":"…","version":<读到的版本>,"run_id":"<本轮 run_id>","fact_versions":{"f_x":<已读记录版本>}}`（整份覆盖；fact_versions 按实际引用填写；409 后重读并核对；保存返回 receipt） |
+| 写笔记 | 先 `GET /api/state`，再 `PUT /api/state`，`{"state":"…","version":<读到的版本>,"run_id":"<本轮 run_id>","fact_versions":{"f_x":<已读记录版本>}}`（整份覆盖；`fact_versions` 按实际引用填写，值取 `saker_facts ids` 或 `saker_focus` 的 `record_version`，或 `GET /api/facts/{id}` 顶层 `version`，不要用 `claim_version` 充当；409 后按错误里的 fact id/当前记录版本重读再写；保存返回 receipt） |
 | 给自己设截止提醒 | `PUT /api/commander/deadline`，`{"due_at":"<带时区的 RFC3339>","note":"到点时要提醒自己的事"}`：到点控制面唤醒一轮，`note` 作为本轮的判断原因；每轮输入都带当前时间和这条截止时间。一个项目只有一条，再 `PUT` 即替换；`GET` 查看，`DELETE /api/commander/deadline` 清除 |
 
 并发口径：`max_runs` 是并发槽，只统计同时 running 的意图 run，限制的是并发数，不是账本里意图的数量，也不是目标机器数；`commander` / `verifier` / `report` 的 purpose run 不计入，不要为它们留槽。槽不按机器分配：一台机器上有几条意图在跑，占的就是几个槽，与其他机器无关。待派发意图可以多于并发数；槽空出来不会自动派发，由你或执行者决定派哪几条——看的是哪条最值得起，不是哪台机器还空着；执行者也可能直接派发，冲突以 `POST /api/intents/in_x/run` 的 409 为准。board 的 `coordination` 按实体列出各自在跑的意图，用来核对同一实体上的分工。
@@ -210,7 +210,9 @@ curl -s -H "$SAKER_AUTH" -H 'Content-Type: application/json' \
 ```
 
 示例中的 `version`、`run_id` 必须换成 GET 返回的当前值；0 只表示旧文件尚无账本版本。
-`fact_versions` 记录你实际读到的事实记录版本（按 ID 引用，不复制正文），陈旧或不存在的引用会返回 409。
+`fact_versions` 记录你实际读到的事实记录版本（按 ID 引用，不复制正文），不是断言版本 `claim_version`。
+记录版本从 `saker_facts`/`saker_focus` 的 `record_version` 或 `GET /api/facts/{id}` 顶层 `version` 读取；`claim_version` 只说明断言版本。
+引用校验失败返回 409：错误与响应体给出 `fact_id`、`submitted_record_version`、`current_record_version`（事实仍在时）以及 `code`（`fact_not_found` 或 `record_version_changed`）；按其中的 fact id 重读后重试，不要只刷新笔记版本。
 写入者由令牌决定；其他轮次、操作员写入或仅有 state 动作摘要都不能满足本轮交接。成功后保留返回的
 `receipt`（version / sha256 / writer / run_id / round），历史正文可用 `GET /api/state?version=N` 读取。
 `stale_fact_refs` 提示引用后来有变，需按 ID 重读后再使用旧判断。`projection_warning` 只表示文件镜像未更新，

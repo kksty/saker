@@ -209,7 +209,7 @@ try {
 ### 7.2 阅读材料里的缺口
 
 - **占位**：会话读取把已更正、已撤回、缺失的行投影为 `withheld`（`reason` 为 `assertion_changed`、`withdrawn`、`missing`，附说明），只输出 ID、类型、撤回时间和该状态；不输出旧标题、摘要、正文、断言版本、入账时间或来源。正常但摘要为空的记录不带 `withheld`，保留空摘要和其余字段。交付 ID、分页位置、游标和账本原件不变；回放时重新按当前账本可见性投影。读契约 v2 让 `saker_focus`/`saker_facts` 的会话输出沿用同一套占位语义：`withheld=true` 的行给 `withheld_reason`/`withheld_note`（facts 详情另附 notice 说明不是空事实、无字段窗口），并清空标题、摘要、版本、时间与作用域；磁盘 `.saker/focus` 页同样带占位说明而非空字符串。见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15)。
-- **摘要截断**：board 提示与会话 board 的摘要实际被裁剪时标 `summary_truncated: true`；工作上下文 survey 与焦点索引行同样按真实裁剪结果标记。刚好 240 字不标；原文自带的省略号不标；正常空摘要不标；占位行不标。只改展示投影，不改账本摘要与 `claim_hash`。读工具结果同样给出裁剪信号：facts 列表 summary 裁到 80 rune、`fact_meta` 与 focus 行裁到 400 rune，裁剪时 `summary_truncated=true`；完整摘要仍走 HTTP 或原件。任务书按 400 字裁剪事实摘要时，在实际超限的行后追加“摘要已截断”说明；作者自带的省略号和平台裁剪仍可区分。任务书不因这一说明改变保存的摘要或 `claim_hash`。
+- **摘要截断**：board 提示与会话 board 的摘要实际被裁剪时标 `summary_truncated: true`；工作上下文 survey 与焦点索引行同样按真实裁剪结果标记。刚好 240 字不标；原文自带的省略号不标；正常空摘要不标；占位行不标。只改展示投影，不改账本摘要与 `claim_hash`。读工具结果同样给出裁剪信号：facts 列表 summary 裁到 80 rune、`fact_meta` 裁到 400 rune、focus 行裁到 240 rune（投影 title 上限 160；三者均按保留内容 rune 预算，裁剪时末尾再加省略号），裁剪时 `summary_truncated=true`；完整摘要仍走 HTTP 或原件。任务书按 400 字裁剪事实摘要时，在实际超限的行后追加“摘要已截断”说明；作者自带的省略号和平台裁剪仍可区分。任务书不因这一说明改变保存的摘要或 `claim_hash`。
 - **变更通知**：非 `create` 的事实变更行在保留原有 `fields`（已知哪些字段变了）之外，补充当前可见的 `title`、`claim_version`、`summary`（含 `summary_truncated`）、`source_ref`、`effective_at`、`observed_at`、`claim_entered_at` 和 `content_state`（`visible`）；撤回、缺失或回放时发现断言已变化，只保留状态并清空这些新值，不把旧内容重新带回。`create` 行与旧 payload 仍保持身份行，不虚构新值；交付 ID、顺序、游标、待处理计数不变。
 
 ### 7.3 验证

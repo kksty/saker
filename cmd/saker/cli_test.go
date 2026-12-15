@@ -333,6 +333,7 @@ func cliFocusFixture(t *testing.T) string {
 	t.Helper()
 	observedAt := cliTestTime()
 	effectiveAt := cliTestTime().Add(24 * time.Hour)
+	recordVersion := uint64(5)
 	fixture := retrieval.FocusPage{
 		Intent: "in_1",
 		Layer:  "hot",
@@ -341,7 +342,7 @@ func cliFocusFixture(t *testing.T) string {
 		Facts: []retrieval.FocusFact{{
 			ID: "f_1", Kind: "vuln", Title: "ThinkPHP RCE", Summary: "入口已确认",
 			Temperature: "hot", Reasons: []string{"required", "pinned"},
-			ClaimVersion: 2, Query: "/api/facts/f_1",
+			ClaimVersion: 2, RecordVersion: &recordVersion, Query: "/api/facts/f_1",
 			AppliesTo:  &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
 			ObservedAt: &observedAt, EffectiveAt: &effectiveAt,
 		}},
@@ -378,7 +379,7 @@ func cliFactsFixture(t *testing.T) string {
 }
 
 func cliFactFixture(id, title string) string {
-	return fmt.Sprintf(`{"fact":{"id":%q,"kind":"vuln","intent_id":"in_1","title":%q,"summary":"s","declared_confidence":"observed","origin":"declared","evidence_ids":["e_1"],"withdrawn":false},"version":{"epoch":"ep","seq":1},"reviews":[{"id":"rv_1","fact_id":%q,"verdict":"pass","claim_version":2,"verifier_run":"r_9","notes":"重跑一致","created_at":"2026-01-02T03:04:05Z"}]}`, id, title, id)
+	return fmt.Sprintf(`{"fact":{"id":%q,"kind":"vuln","intent_id":"in_1","title":%q,"summary":"s","declared_confidence":"observed","origin":"declared","evidence_ids":["e_1"],"withdrawn":false},"version":7,"reviews":[{"id":"rv_1","fact_id":%q,"verdict":"pass","claim_version":2,"verifier_run":"r_9","notes":"重跑一致","created_at":"2026-01-02T03:04:05Z"}]}`, id, title, id)
 }
 
 func cliChangesFixture(t *testing.T) string {
@@ -786,7 +787,7 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
 		"type=counts\tscope=focus\tintent=in_1\tlayer=hot\thot=1\twarm=0\tcold=2\ttotal=3\tepoch=ep\tseq=7",
-		"type=fact\tscope=focus\tid=f_1\tkind=vuln\twithdrawn=false\tmissing=false\ttemperature=hot\treasons=required,pinned\tclaim_version=2\ttitle=ThinkPHP RCE\tsummary=入口已确认\tapplies_to=endpoint:/admin\tobserved_at=2026-01-02T03:04:05Z\teffective_at=2026-01-03T03:04:05Z",
+		"type=fact\tscope=focus\tid=f_1\tkind=vuln\twithdrawn=false\tmissing=false\ttemperature=hot\treasons=required,pinned\tclaim_version=2\trecord_version=5\ttitle=ThinkPHP RCE\tsummary=入口已确认\tapplies_to=endpoint:/admin\tobserved_at=2026-01-02T03:04:05Z\teffective_at=2026-01-03T03:04:05Z",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("focus output missing %q:\n%s", want, out)
@@ -830,18 +831,19 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 	observedAt := cliTestTime()
 	effectiveAt := cliTestTime().Add(24 * time.Hour)
+	plainRecord, longRecord, projRecord := uint64(2), uint64(9), uint64(5)
 	page := retrieval.FocusPage{
 		Intent: "in_1", Layer: "focus", Hot: 3, Warm: 1, Cold: 1,
 		Facts: []retrieval.FocusFact{
 			{
 				ID: "f_plain", Kind: "vuln", Title: "可见行", Summary: "短摘要…",
 				Temperature: "hot", Reasons: []string{"required"},
-				Query: "/api/facts/f_plain",
+				RecordVersion: &plainRecord, Query: "/api/facts/f_plain",
 			},
 			{
 				ID: "f_long", Kind: "vuln", Title: "长摘要行", Summary: strings.Repeat("长", 450),
 				Temperature: "warm", Reasons: []string{"same_recorded_entity"},
-				ClaimVersion: 3, SummaryTruncated: true, Query: "/api/facts/f_long",
+				ClaimVersion: 3, RecordVersion: &longRecord, SummaryTruncated: true, Query: "/api/facts/f_long",
 				AppliesTo:  &model.FactScope{Kind: model.ScopeHost, Value: "10.0.0.5"},
 				ObservedAt: &observedAt, EffectiveAt: &effectiveAt,
 			},
@@ -850,7 +852,7 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 				// budget even though the row itself is short for the CLI.
 				ID: "f_proj", Kind: "vuln", Title: "投影已裁", Summary: "投影摘要…",
 				Temperature: "warm", Reasons: []string{"reference"},
-				ClaimVersion: 0, SummaryTruncated: true, Query: "/api/facts/f_proj",
+				ClaimVersion: 0, RecordVersion: &projRecord, SummaryTruncated: true, Query: "/api/facts/f_proj",
 			},
 			{
 				ID: "f_missing", Kind: "host", Missing: true,
@@ -897,15 +899,21 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 			t.Fatalf("visible row invented %s: %q", absent, plain)
 		}
 	}
+	if got := cliFieldValue(plain, "record_version"); got != "2" {
+		t.Fatalf("plain row record_version = %q, want 2: %q", got, plain)
+	}
 
-	// Long summary is clipped to the 400-rune prose budget and marked; claim
-	// version, scope and RFC3339 times are present.
+	// The fixture bypasses the 240-rune Focus projection to pin the CLI's
+	// defensive 400-rune prose cap; claim/record versions (two separate
+	// counters), scope and RFC3339 times are present. The real projection's
+	// 240-rune cap is covered end-to-end by
+	// TestCLIFocusRealProjectionClipsSummaryAt240 and the API focus test.
 	long := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_long")
 	if got := cliFieldValue(long, "summary"); utf8.RuneCountInString(got) != cliTextRunes {
 		t.Fatalf("long summary = %d runes, want %d: %q", utf8.RuneCountInString(got), cliTextRunes, got)
 	}
 	for _, want := range []string{
-		"claim_version=3", "summary_truncated=true", "applies_to=host:10.0.0.5",
+		"claim_version=3", "record_version=9", "summary_truncated=true", "applies_to=host:10.0.0.5",
 		"observed_at=2026-01-02T03:04:05Z", "effective_at=2026-01-03T03:04:05Z",
 	} {
 		if !strings.Contains(long, want) {
@@ -921,6 +929,9 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 	}
 	if cliHasField(proj, "claim_version") {
 		t.Fatalf("unknown claim version printed on f_proj: %q", proj)
+	}
+	if got := cliFieldValue(proj, "record_version"); got != "5" {
+		t.Fatalf("projection-truncated row lost record_version: %q", proj)
 	}
 
 	// Withheld rows: identity/state/heat/reasons + withheld reason/note only.
@@ -943,7 +954,7 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 		}
 	}
 	for name, line := range map[string]string{"missing": missing, "withdrawn": withdrawn} {
-		for _, absent := range []string{"title", "summary", "claim_version", "summary_truncated", "applies_to", "observed_at", "effective_at"} {
+		for _, absent := range []string{"title", "summary", "claim_version", "record_version", "summary_truncated", "applies_to", "observed_at", "effective_at"} {
 			if cliHasField(line, absent) {
 				t.Fatalf("withheld row %s leaked %s: %q", name, absent, line)
 			}
@@ -1185,6 +1196,12 @@ func TestCLIFactsByIDs(t *testing.T) {
 			t.Fatalf("facts --ids output missing %q:\n%s", want, out)
 		}
 	}
+	for _, id := range []string{"f_1", "f_2"} {
+		head := cliFindLine(t, out, "type=fact\tid="+id+"\t")
+		if got := cliFieldValue(head, "record_version"); got != "7" {
+			t.Fatalf("multi-id head %s record_version = %q, want 7: %q", id, got, head)
+		}
+	}
 	// Multi-id stays a bounded preview: metadata and the evidence id list, but
 	// no per-evidence rows (those belong to an explicit single-id evidence
 	// window).
@@ -1260,7 +1277,7 @@ func TestCLIFactsByIDErrorNamesFailedID(t *testing.T) {
 func TestCLIFactsEvidenceRowsDecodedByID(t *testing.T) {
 	fixture := `{"fact":{"id":"f_ev","kind":"vuln","intent_id":"in_1","title":"带原件的事实","summary":"s","claim_version":2,"declared_confidence":"observed","origin":"declared","evidence_ids":["e_1","e_hidden"],"withdrawn":false},` +
 		`"evidence":[{"id":"e_1","intent_id":"in_1","name":"resp.txt","size":12,"uri":".evidence/objects/abc","digest":"abc"}],` +
-		`"version":{"epoch":"ep","seq":1}}`
+		`"version":7}`
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts/f_ev"): fixture})
 	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ev", "--evidence-offset", "0", "--evidence-limit", "2")
 	if code != 0 {

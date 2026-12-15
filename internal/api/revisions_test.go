@@ -127,6 +127,7 @@ func TestFactViewKeepsWithheldShape(t *testing.T) {
 	at := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)
 	raw, err := json.Marshal(toFactView(model.Fact{
 		ID: "f_z", IntentID: "in_1", Kind: "vuln", RetractedAt: &at,
+		Severity: "high", SourceRef: "report:r_1#f_1",
 		Withheld: &model.FactWithheld{Reason: model.WithheldWithdrawn, Note: "本次读取未展示正文：该记录已撤回"},
 	}))
 	if err != nil {
@@ -142,7 +143,7 @@ func TestFactViewKeepsWithheldShape(t *testing.T) {
 	if w, ok := obj["withheld"].(map[string]any); !ok || w["reason"] != model.WithheldWithdrawn {
 		t.Fatalf("factView withheld state = %s", raw)
 	}
-	for _, forbidden := range []string{"title", "summary", "claim_version", "created_at", "evidence_ids"} {
+	for _, forbidden := range []string{"title", "summary", "claim_version", "created_at", "evidence_ids", "severity", "source_ref"} {
 		if _, ok := obj[forbidden]; ok {
 			t.Fatalf("factView leaked %s for withheld row: %s", forbidden, raw)
 		}

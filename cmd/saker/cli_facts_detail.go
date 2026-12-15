@@ -82,12 +82,15 @@ type factDetailOptions struct {
 
 // factDetailHeadRecord is the identity/counts/provenance/title head shared by
 // single-id detail and multi-id previews. It is small and always fits.
+// claim_version is the assertion version; record_version is the current
+// record/row revision from /api/facts/{id}'s top-level version (a different
+// counter: title-only edits move record_version without moving claim_version).
 // confidence_state/proof_state are derived classes; proof is the raw value
 // (empty means unrecorded, never dynamic). pending_evidence
 // appears only when the writer declared evidence the ledger has not registered
 // yet, and carries only the count: declared paths and the body stay out of the
 // head, and evidence stays len(EvidenceIDs).
-func factDetailHeadRecord(f model.Fact) string {
+func factDetailHeadRecord(f model.Fact, recordVersion *uint64) string {
 	pairs := []string{
 		"id", f.ID,
 		"kind", f.Kind,
@@ -104,8 +107,11 @@ func factDetailHeadRecord(f model.Fact) string {
 		pairs = append(pairs, "pending_evidence", cliInt(n))
 	}
 	pairs = append(pairs,
-		"claim_version", cliUint(f.ClaimVersion),
-		"title", f.Title)
+		"claim_version", cliUint(f.ClaimVersion))
+	if recordVersion != nil {
+		pairs = append(pairs, "record_version", cliUint(*recordVersion))
+	}
+	pairs = append(pairs, "title", f.Title)
 	return cliRecord("fact", pairs...)
 }
 
@@ -286,7 +292,7 @@ func factDetailBody(f model.Fact) (string, []string) {
 // rendered as unavailable=true in an explicit evidence window. It is keyed by
 // evidence id because that is what the evidence window lists; hidden support-run
 // rows never appear in it.
-func renderFactDetails(out *cliWriter, facts []model.Fact, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
+func renderFactDetails(out *cliWriter, facts []model.Fact, recordVersions map[string]uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
 	if len(facts) == 1 {
 		if facts[0].Withheld != nil {
 			out.line(factWithheldRecord(facts[0]))
@@ -298,23 +304,30 @@ func renderFactDetails(out *cliWriter, facts []model.Fact, evidenceByID map[stri
 		// exactly and the writer never has to drop a row. In the CLI path
 		// out.used is 0; reading it keeps the planner correct if detail rows
 		// are ever appended after other output on the same writer.
-		rows, _ := planSingleFactDetail(facts[0], evidenceByID, opts, out.maxBody-out.used)
+		rows, _ := planSingleFactDetail(facts[0], recordVersionFor(recordVersions, facts[0].ID), evidenceByID, opts, out.maxBody-out.used)
 		for _, row := range rows {
 			out.line(row)
 		}
 		return
 	}
 	for _, f := range facts {
-		renderFactDetailPreview(out, f)
+		renderFactDetailPreview(out, f, recordVersionFor(recordVersions, f.ID))
 	}
 }
 
-func renderFactDetailPreview(out *cliWriter, f model.Fact) {
+func recordVersionFor(versions map[string]uint64, id string) *uint64 {
+	if v, ok := versions[id]; ok {
+		return &v
+	}
+	return nil
+}
+
+func renderFactDetailPreview(out *cliWriter, f model.Fact, recordVersion *uint64) {
 	if f.Withheld != nil {
 		out.line(factWithheldRecord(f))
 		return
 	}
-	out.line(factDetailHeadRecord(f))
+	out.line(factDetailHeadRecord(f, recordVersion))
 	out.line(factMetaRecord(f))
 	doc, ev := factDetailBody(f)
 	if doc != "" {
@@ -356,8 +369,8 @@ type factDetailBuild struct {
 // fit (practically unreachable with the 16 KiB budget, kept for correctness).
 // blocked reports that an atomic evidence id was larger than a page, so the
 // notice tells the caller not to loop on the same offset.
-func planSingleFactDetail(f model.Fact, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
-	head := factDetailHeadRecord(f)
+func planSingleFactDetail(f model.Fact, recordVersion *uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
+	head := factDetailHeadRecord(f, recordVersion)
 	meta := factMetaRecord(f)
 	doc, ev := factDetailBody(f)
 	includeDoc := opts.docMode || !opts.evidenceMode

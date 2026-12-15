@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -206,6 +207,68 @@ func TestNotebookRejectsStaleFactAndRollsBackFailedCommit(t *testing.T) {
 	run, _ = s.GetRun(run.ID)
 	if len(run.NoteWrites) != 0 || len(s.History("notebook", "commander")) != 0 {
 		t.Fatal("failed transaction left a receipt")
+	}
+}
+
+// A fact_versions binding failure distinguishes an absent fact from a moved
+// record version and reports both versions, so the caller knows whether to fix
+// the id or re-read the fact. ErrNoteConflict stays the sentinel for every
+// existing 409 check.
+func TestNotebookFactVersionConflictCarriesFactAndVersions(t *testing.T) {
+	s := noteStore(t)
+	run := noteRun(t, s)
+	f, err := s.AddFact(model.Fact{Kind: "note", Title: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, err := s.FactVersionsAt(s.Watermark())
+	if err != nil || refs[f.ID] == 0 {
+		t.Fatalf("fixture versions = %v, err=%v", refs, err)
+	}
+	submitted := refs[f.ID]
+	if _, err := s.UpdateFact(f.ID, func(cur *model.Fact) { cur.Title = "after" }); err != nil {
+		t.Fatal(err)
+	}
+	_, current, _ := s.FactVersion(f.ID)
+	if current <= submitted {
+		t.Fatalf("record version did not move: %d -> %d", submitted, current)
+	}
+
+	_, err = s.SaveNotebook(0, "stale source", "commander", run.ID, map[string]uint64{f.ID: submitted})
+	var stale *NoteFactConflict
+	if !errors.As(err, &stale) || !errors.Is(err, ErrNoteConflict) {
+		t.Fatalf("stale err = %T %v, want *NoteFactConflict wrapping ErrNoteConflict", err, err)
+	}
+	if stale.Reason != NoteFactVersionChanged || stale.FactID != f.ID ||
+		stale.Submitted != submitted || stale.Current != current || !stale.CurrentKnown {
+		t.Fatalf("stale conflict = %+v", stale)
+	}
+	for _, want := range []string{f.ID, "记录版本已变化", "v" + strconv.FormatUint(submitted, 10), "v" + strconv.FormatUint(current, 10)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("stale error %q missing %q", err, want)
+		}
+	}
+
+	_, err = s.SaveNotebook(0, "absent source", "commander", run.ID, map[string]uint64{"f_absent": 4})
+	var missing *NoteFactConflict
+	if !errors.As(err, &missing) || !errors.Is(err, ErrNoteConflict) {
+		t.Fatalf("missing err = %T %v, want *NoteFactConflict wrapping ErrNoteConflict", err, err)
+	}
+	if missing.Reason != NoteFactNotFound || missing.FactID != "f_absent" || missing.Submitted != 4 || missing.CurrentKnown {
+		t.Fatalf("missing conflict = %+v", missing)
+	}
+	for _, want := range []string{"f_absent", "不存在", "v4"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing error %q missing %q", err, want)
+		}
+	}
+
+	// Version 0 is not a valid read token for an existing fact; it is a
+	// changed/unknown binding, not "the fact is missing".
+	_, err = s.SaveNotebook(0, "zero source", "commander", run.ID, map[string]uint64{f.ID: 0})
+	var zero *NoteFactConflict
+	if !errors.As(err, &zero) || zero.Reason != NoteFactVersionChanged || zero.Current != current || !zero.CurrentKnown {
+		t.Fatalf("zero-version conflict = %+v (%v)", zero, err)
 	}
 }
 

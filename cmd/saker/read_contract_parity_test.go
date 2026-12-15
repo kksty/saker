@@ -991,7 +991,7 @@ func TestReadContractFactsDetailProtocol(t *testing.T) {
 	// The harness description must promise every detail-protocol name.
 	for _, token := range []string{
 		"fact_doc", "fact_evidence", "next_offset", "blocked=true", "withheld=true",
-		"claim_version", "doc_offset", "doc_limit", "evidence_offset", "evidence_limit",
+		"claim_version", "record_version", "doc_offset", "doc_limit", "evidence_offset", "evidence_limit",
 		"has_more", "next_cursor",
 	} {
 		if !strings.Contains(facts.Description, token) {
@@ -1004,7 +1004,7 @@ func TestReadContractFactsDetailProtocol(t *testing.T) {
 	detailSource := readContractRepoFile(t, repoRoot, "cmd/saker/cli_facts_detail.go")
 	for _, token := range []string{
 		"type=fact_doc", "type=fact_evidence", "next_offset=", "blocked=true",
-		"claim_version", `"withheld"`, "doc_offset=", "evidence_offset=",
+		"claim_version", "record_version", `"withheld"`, "doc_offset=", "evidence_offset=",
 	} {
 		if !strings.Contains(detailSource, token) {
 			t.Errorf("cli_facts_detail.go no longer emits the protocol token %q; the harness facts description still promises it", token)
@@ -1026,9 +1026,9 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	// The harness description must name the new record types and continuation
 	// tokens; without these the model cannot use the output.
 	for verb, tokens := range map[string][]string{
-		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子"},
-		"focus":     {"withheld_reason", "withheld_note", "summary_truncated=true", "layer=focus", "cold"},
-		"changes":   {"fields", "fields_truncated=true", "tx", "reason"},
+		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子", "record_version", "confidence_state", "proof_state", "claim_form 空=未声明"},
+		"focus":     {"withheld_reason", "withheld_note", "summary_truncated=true", "layer=focus", "cold", "record_version", "最多 240 字符"},
+		"changes":   {"fields", "fields_truncated=true", "tx", "reason", "事件版本", "当前记录的 record_version"},
 		"readiness": {"premises", "not_checked", "verify_bytes=1", "premise_out_of_scope"},
 		"board":     {"type=limits", "generated_at", "capacity", "coordination", "run_attention", "progress", "premise_out_of_scope"},
 		"wake":      {"type=notice section=", "dropped=", "saker_focus"},
@@ -1045,7 +1045,7 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	cliSource := readContractRepoFile(t, repoRoot, "cmd/saker/cli.go")
 	for _, token := range []string{
 		`cliRecord("page"`, `cliRecord("limits"`, "summary_truncated", "withheld_reason", "fields_truncated",
-		"notice", "premises", "generated_at", "capacity", "coordination",
+		"notice", "premises", "generated_at", "capacity", "coordination", "record_version",
 		"run_attention", "progress",
 	} {
 		if !strings.Contains(cliSource, token) {
@@ -1056,6 +1056,7 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	for _, token := range []string{
 		"type=fact_meta", "type=evidence", "unavailable=true", "summary_truncated=",
 		"evidence_offset=", "claim_form", "applies_to", "observed_at", "effective_at",
+		"record_version", "confidence_state", "proof_state",
 	} {
 		if !strings.Contains(detailSource, token) {
 			t.Errorf("cmd/saker/cli_facts_detail.go no longer emits the v2 token %q; the harness description still promises it", token)

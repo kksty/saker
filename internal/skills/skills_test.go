@@ -1056,6 +1056,13 @@ func TestReadSkillsCarryReadContractV2(t *testing.T) {
 		"后续用 `evidence_offset=<offset+1>` 续读",
 		"多 `ids` 任一失败整批失败并报 id，部分结果逐个读",
 		"`withheld=true` 不是空事实",
+		// Record version vs assertion version: the commander can find the
+		// record version for note fact_versions without guessing from
+		// claim_version, and changes' event version is not the current one.
+		"`ids` 详情头另给 `record_version`",
+		"值取 `saker_facts ids` 或 `saker_focus` 的 `record_version`",
+		"`fact_not_found` 或 `record_version_changed`",
+		"行里的 `version` 是该事件写行后的记录版本（事件版本）",
 		// Changes: field names and reason only; values/titles come from facts.
 		"给 `fields`/`tx`/`reason`",
 		"不打印值或标题",

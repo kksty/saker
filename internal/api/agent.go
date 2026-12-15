@@ -817,6 +817,8 @@ type factView struct {
 	ConfidenceState string   `json:"confidence_state"`
 	ProofState      string   `json:"proof_state"`
 	Withdrawn       bool     `json:"withdrawn"`
+	Severity        string   `json:"severity,omitempty"`
+	SourceRef       string   `json:"source_ref,omitempty"`
 	EvidenceIDs     []string `json:"evidence_ids,omitempty"`
 	// PendingEvidence is declared but not yet registered. The list is the
 	// participant read's evidence-preservation gap, not empty evidence; the
@@ -923,7 +925,8 @@ func toFactView(f model.Fact) factView {
 		EffectiveAt: f.EffectiveAt, Withheld: f.Withheld,
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
 		Proof: f.Proof, ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
-		Withdrawn: f.Withdrawn(), EvidenceIDs: f.EvidenceIDs,
+		Withdrawn: f.Withdrawn(), Severity: f.Severity, SourceRef: f.SourceRef,
+		EvidenceIDs:     f.EvidenceIDs,
 		PendingEvidence: f.PendingEvidence,
 		Tags:            f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
 	}
