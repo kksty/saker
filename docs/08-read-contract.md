@@ -112,7 +112,7 @@ v2 未改：6 个工具名/verb/顺序、CLI 六个读 verb 的 flag 集合（fo
 
 ### 4.1 读契约 v2 运行记录（2026-12-15）
 
-环境：Windows + PowerShell，Go 1.27.3；Saker worktree `D:\code\saker\.tmp\wt-readfix`（分支 `feat/read-contract-final`，P5 合并 `7e0ffca1` 之上完成 v2）；harness `D:\code\cyber-harness`（`saker/fixes@25784749`，在 `b901b170` 之上完成 v2）。两仓改动已提交到本地分支、未推送；未调用真实模型。
+环境：Windows + PowerShell，Go 1.27.3；Saker worktree `D:\code\saker\.tmp\wt-readfix`（分支 `feat/read-contract-final`，P5 合并 `7e0ffca1` 之上完成 v2，提交 `a71a466e`）；harness `D:\code\cyber-harness`（`saker/fixes@25784749`，在 `b901b170` 之上完成 v2）。两仓改动已提交到本地分支、未推送；未调用真实模型。
 
 **harness 快照与测试**
 
