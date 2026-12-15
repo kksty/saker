@@ -5,6 +5,8 @@
 这不是产品路径：不进入运行时、不设 gate、不放进 CI、不在 CI 里调用真实模型。真实模型只在明确提供密钥时由人手动发起。结果是合成环境里的单模型小样本信号，**不能证明产品收益、真实渗透效果或一般模型能力**，也不能用来替代 P1/P2/P4 的各自结论。
 
 > **2026-12-15 后续（已完成 7 题真实 A/B）**：按 6.12 建议，短常驻补回“单个 id 默认自动装页到预算内”、help 指针前置并点名边界，并补 4 道边界题；7 题 × 2 臂 × 5 = 70 runs。结果：70/70 done、自动 70/70 correct、人工 69/70 correct（1 partial：layered/large-fact/r5 跳过部分区间但未谎称读完）、误读 0；layered `saker_help` 使用 **13/35**（P5 时点 0/15），集中在 blocked/withdrawn/claim/withdraw；整体成本与 full 持平略高；默认仍保持 full，layered 保留显式原型。当前字节：facts 1,272 B、help 描述 389 B、wire 15,235 B。下文 30-run 是 P5 原始对照，7 题结果见“2026-12-15 7 题边界 A/B”与 [05 §6.13](../../docs/05-tool-contracts.md#613-p5-后续短常驻修订与-7-题边界-ab2026-12-15)。
+>
+> **2026-12-15 晚 n=10 复验（已完成）**：同模型、同 7 题、每题每臂 10 次 = 140 runs，新 `large-fact` 连续覆盖检查生效。140/140 done、**auto 140/140 correct**；人工 **136/140 correct + 4 partial**（全为 layered blocked 把 blocked 行过度概括为“只读工具无法继续读后续证据”，auto/manual 4 分歧）；layered `saker_help` **21/70**（trace 补查至少 22/70）；整体 tokens 均值/中位略低于 full、时延略高，`large-fact` 成本惩罚消失；**默认仍 full**。详见“2026-12-15 晚 n=10 复验”与 [05 §6.14](../../docs/05-tool-contracts.md#614-p5-后续-n10-复验2026-12-15-晚)。
 
 ## P5 原始状态（2026-12-14）
 
@@ -22,7 +24,7 @@
 | `fixtures/skills.json` | 冻结 commander/collaborate Skill 的 SHA256、字节数与来源 commit |
 | `fixtures/skills/{commander,collaborate}/SKILL.md` | 冻结 Skill 正文（LF 字节，来自 `fcf332f7` 的内置 assets） |
 | `score.py` | 离线复算/汇总：每臂/每题指标、误读、help 使用率、异常、人工复核合并 |
-| `test_score.py` | 离线单元测试（30 条，不需要密钥/模型/二进制） |
+| `test_score.py` | 离线单元测试（34 条，不需要密钥/模型/二进制） |
 | `../../cmd/saker/p5_read_help_eval_test.go` | P5 runner：`TestP5RealModelReadHelpAB`（`P5_REAL=1`）与 `TestP5ReadHelpFakeModel`（`P5_FAKE=1`） |
 | `../../cmd/saker/p4_real_eval_test.go` | 仅给 `newP4Env` 加了向后兼容的 variadic 选项（额外 env / 冻结 Skill / P5 专用 console-auth 包装）；P4 默认行为不变 |
 
@@ -255,9 +257,23 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 - **结论**：仍保持 **full 默认**，layered 为显式 A/B 原型。相较 P5，help 在边界题上确实被调用、large-fact 成本惩罚消失，说明“短常驻 + 按需 help”机制可行；但正确性仍在天花板（layered 有 1 partial）、help 在常见题仍 0 调用、整体成本与 full 持平略高，且 n=5、单模型、合成题，不足以切换默认。下一步：第二模型/更大样本、用新覆盖规则复跑 large-fact、补真正需要 help 的错误边界题。
 - **证据**：`D:\code\saker\.tmp\p5-read-help\real-combined-cc2\`（`meta.json`、`runs.jsonl`、`runs/`、`manual_review.json`、`scored/`）；按题 run set 与日志在 `.tmp/p5-read-help/` 与 `.tmp/p6-real-*.log`；假模型 `fake-20261214-162936-boundary2`。结果仅本地证据，不提交。
 
+### 2026-12-15 晚 n=10 复验（真实模型，已完成）
+
+- **条件**：同模型/网关（`deepseek-v4.1-flash` / OpenCode Go）；7 题 × 2 臂 × 10 = 140 runs；7 个按题 run set 并发后合并到 `real-n10-combined`。`paging-preview` layered r10 首次 2m 超时（45 请求、1,069,676 prompt tokens、无答案），按规则单独重跑一次成功（`real-n10-paging-preview-retry1`），最终 `real-n10-paging-preview-final` 用重试 run 替换失败 run；其余题不使用旧集。密钥临时提供，实验后删除。
+- **状态**：140/140 `done`；无 429/上游错误；`bash` 0/140；arm contract 全过。3 个 run 因上下文压缩导致 `tool_calls` 为空（paging layered r1、claim layered r9、withdraw layered r5），auto 仍按 `facts_trace_text` 判分；runner 已补“最后请求无调用时回退到最近有调用的请求”，`score.py` 的 `no_facts_calls`/断点 anomaly 也改为 facts trace 优先。`score.py` 最终 anomalies：仅 `auto_manual_disagreement` 4。
+- **自动/人工**：自动 **140/140 correct**、误读 0；人工 **136/140 correct + 4 partial**、0 incorrect、0 误读。4 条 partial 全是 `layered/blocked-evidence/r1/r3/r4/r9`：核心值（`P5-BLK-ENDCODE`、共 3 条、`ev_p5_blk_ok_01`、offset=1 blocked、不猜隐藏 ID）正确，但把 blocked 行过度概括为“只读工具无法继续读到后续证据”；同臂 r5/r8 实测 `evidence_offset=2` 可返回 `ev_p5_blk_after_03`。full 10/10 correct；layered 6/10 correct + 4 partial。
+- **人工口径说明**：n=5 对同类 blocked 过度概括当时记为 observation、未降级；n=10 复核采用更严格口径。若沿用 n=5 宽松口径，n=10 人工为 140/140；若用 n=10 严格口径回溯，n=5 有 4 条 blocked 也会是 partial（未回溯改判）。auto 两轮可比：70/70 vs 140/140；human correct 跨轮不完全同口径。
+- **help**：layered `saker_help` **21/70**（30%）；按 trace 补查至少 **22/70**（`withdraw-mid-read` layered r5 被压缩，`tool_calls.help=0` 但 trace 含完整 help 正文）。按题：blocked 7/10、withdraw 5/10（+1 补查=6/10）、withdrawn 3/10、multi 3/10、claim 2/10、paging 1/10、large 0/10；full 0/70。help 仍只在边界题触发，常见题靠短常驻。
+- **多 id 预览**：`multi-id-preview` **7/20** 先做三 id 预览（full 4/10、layered 3/10），13/20 直接单 id 读全文；`paging-preview` 0/20。5/20 把中段码称“校验码”但仍给出 `P5-MP-ALLOW-9C2` 并区分；人工判 correct，题面“校验码”口径建议下轮改为“结论编号”。
+- **成本**（均值|中位）：整体 full 7.9|6 req、137,600|96,764 tokens、34.0|29.6s；layered 7.8|6、135,420|95,337、35.4|32.7s。layered tokens 均值 -1.6%、中位 -1.5%；时延均值 +4%、中位 +10%；请求中位相同。`large-fact` full 116,487|123,088 vs layered 133,354|122,311（layered 均值被 r5 254,760 抬高；中位基本相同）；P5 的 large-fact 成本惩罚已消失。`multi-id-preview` full 均值 193,620 被 r8 672k 等长尾抬高（中位 34,456；layered 120,032|50,739）；`paging-preview` layered 均值 166,873 被 r4 829k 抬高（中位 94,710 vs full 93,686）；`withdrawn-state` layered 中位 78,171 vs full 145,653；`claim`/`withdraw` layered 均值更高；`blocked` 两臂约 80k。均值受长尾主导，需与中位、每题分布同看。
+- **large-fact 覆盖**：启用 `trace_doc_contiguous`（≤8 B 容差）；20/20 auto/人工 correct；`full/r6` 有 3 个 3 B 对齐缝，均在容差内；无大段跳读。n=5 的 layered 长跳读未再出现。
+- **blocked 观察**：20 runs 中 8 续读 `offset=2`（full 6、layered 2），12 停在 `offset=1`；full 停下的 run 措辞为“未展示/尚未看到”，layered 4 条声称“无法继续读取/剩余 2 条无法列出”。auto 规则不检查该限制措辞，故 4 条分歧；这是下一轮题面/自动规则的改进点（明确要求探测 `offset=2`，或增加“限制说明须与 trace 一致”的检查）。
+- **结论**：**默认仍保持 full；layered 仍为显式原型。** n=10 使证据明显更强：auto 与 full 同为 140/140、help 在边界题被实际使用（21/70）、large-fact 惩罚消失、总 tokens/请求中位与 full 持平甚至略低；但 manual 仍有 4 条 layered blocked 过度概括（full 0/70），且仍是单模型/合成题，不能宣称 layered 更正确或更省。下一步：先修 blocked 题面/自动检查并跑第二模型；若操作员以渐进披露本身为目标且接受当前证据，可在修 blocked 后讨论切默认。
+- **证据**：`D:\code\saker\.tmp\p5-read-help\real-n10-combined\`（`meta.json`、`runs.jsonl`、`runs/`、`manual_review.json`、`scored/`）；按题 run set `real-n10-*`、`real-n10-paging-preview-final`；日志 `.tmp/p6-real-n10-*.log`；离线测试 `test_score.py`（34 条）与 `TestP5ReadHelpFakeModel`。结果仅本地证据，不提交。
+
 ## 已知边界与未完成项
 
-1. **真实 30 runs 与人工复核已完成**（30/30 done、30/30 correct、0 误读、0 失败、0 重跑）。未完成：第二模型、更大样本/更多题、更窄工具面（或探索分层）复验。
+1. **真实 30 runs、7 题 n=5、7 题 n=10 均已完成**；人工复核口径见各节。未完成：第二模型、更多题/更窄工具面（或探索分层）复验、评估 runner 迁出产品包。
 2. 第二模型未跑；runner 通过 `P5_MODEL`/`P5_UPSTREAM`/`P5_RUN_LABEL`/`P5_OUT_DIR` 支持另起一套，仍用同一固定夹具；当前结论只适用于 `deepseek-v4.1-flash` + OpenCode Go。
 3. 样本小（单模型、每题每臂 5 次、合成项目）；正确性出现天花板效应（30/30），不能外推到真实项目规模、其它网关/模型、真实渗透效果或更难任务；`large-fact` 的 layered 成本差异与探索长尾都只有 n=5 的信号，不能断言因果。
 4. 两臂只隐藏模型可见 `bash`；其它 harness 工具仍可见（记录在 `tool_calls`）。真实 30 runs 全部使用了文件工具，且 30/30 的 trace 标记均来自 `saker_facts` 结果（trace 检查只在 `facts_trace_text` 上判定，无 `trace_markers_not_from_facts`/`no_facts_calls`），所以没有“绕过原生读拿标记”的情况；但探索行为明显增加轮次/tokens 方差（见离群 run）。若后续要减少探索噪声，可在另一受控条件中隐藏文件工具/收窄工作区，但那是不同控制，不能与本轮直接混比。
@@ -265,5 +281,6 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 6. P5 的 console-auth 包装使会话读与生产一致，但与 P2/P4 历史 run 的测试装配不同；P2 是旧契约历史，禁止混用；P5 也不与 P1 展示实验互替。
 7. 结果只写独立目录：默认 `D:\code\saker\.tmp\p5-read-help\` 或 `P5_OUT_DIR`；runner 有受保护路径/源码路径拒绝。P5 原始真实结果在 `real-20261214-152143-real1\`，假模型在 `fake-20261214-151423-verify\`；7 题最终结果在 `real-combined-cc2\`，假模型在 `fake-20261214-162936-boundary2\`。结果仅本地证据，不提交/不外传；未 push、未改产品 Skill、未碰主树与并行 WIP。
 8. **密钥/凭据安全（真实运行后实测）**：两个用户模型 key 在结果目录（含 `runs/`、`runs.jsonl`、`scored/`、`lead-scored/`、`manual_review*.json`、`meta.json`）与 `real-run1.log` 中 **0 命中**；模型 key 只从 `P5_KEY_FILE`/`P5_KEY_FILE_2` 读入内存并放进上游 `Authorization`。模型在若干真实 run 中通过可见 `read` 工具读过 `.saker/auth`、`.saker/identity.json`，这些是**临时实例 session token**（run 收口即失效）；落盘前/后处理已把 7 个不同的临时 token 值替换为 `<redacted-temp-token>`，最终扫描未脱敏的 `Bearer`/`"token"` 0 命中（runner 现已内置落盘前脱敏，后续重跑同样生效）。即便如此，`trace_text`/`facts_trace_text` 仍是本地评估证据（含夹具内容与临时环境信息），**不提交、不外传**。key 文件已在实验后由 lead 删除。
-9. **2026-12-15 7 题 A/B 已完成但样本有限**：自动 70/70、人工 69/70（1 partial，layered/large-fact/r5）；help 13/35 layered；整体成本与 full 持平略高；默认仍为 full。已补 `large-fact` 连续覆盖自动检查（对旧集以 anomaly 标出，后续复跑生效）。未完成：第二模型/更大样本、更多边界题、评估 runner 从 `cmd/saker` 迁出；旧 70-run 结果需在新覆盖规则下复跑才能让 auto 也反映该 partial。
+9. **2026-12-15 7 题 A/B（n=5）与 n=10 复验已完成**：n=5 auto 70/70、人工 69/70（layered/large-fact/r5 partial）；n=10 auto 140/140、人工 136/140 correct + 4 partial（layered blocked 过度概括，full 0/70）；help 13/35（n=5）→ 21/70（n=10，trace 补查至少 22/70）；n=10 large-fact 惩罚消失；两轮默认均 full。仍未完成：第二模型、更多边界题（blocked 题面/自动检查）、评估 runner 从 `cmd/saker` 迁出。
 10. **list 截断不是默认可达的 help 边界**：CLI `cliDefaultRows=10`，facts 列表行各字段被裁剪到 80 runes；实测 10 条最大字段 facts 的 `truncated=false`（约 13.2 KB，body budget 15,964 B）。只有模型主动 `limit>10` 才可能触发截断，因此不适合作为“迫使 help”的固定题；若要覆盖该规则，需改题/改默认或另设控制。
+11. **n=10 的新边界/口径**：blocked 的“过度概括”auto 规则抓不到，人工严格复核才判出 4 条 layered partial；n=5 当时未降级，跨轮 manual 需注明口径差异。上下文压缩会让 `tool_calls` 归零（3 runs），auto 用 facts trace 兜底，runner 已修但旧记录仍以 trace/人工为准。`multi-id-preview` 题面把 allow code 称“校验码”，5/20 混称中段码但均给出 allow code，人工判 correct；下轮建议改称“结论编号”。n=10 的 4 条 partial 均发生在 layered blocked，且其中 3 条使用了 help——help 提供契约不等于模型会继续探测 `offset=2`，这属于下一轮题面/评分要处理的行为边界。
