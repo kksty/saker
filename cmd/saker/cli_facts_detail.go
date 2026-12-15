@@ -4,9 +4,12 @@ package main
 //
 // The old detail projection put the whole fact body into one `fact_doc` line
 // and clipped it to 400 runes; a single large fact could never be read in full
-// through the read-only tool. This file windows the two unbounded detail
-// fields independently:
+// through the read-only tool. This file windows the unbounded detail fields
+// independently:
 //
+//   - fact_meta: the metadata a reader needs to judge the claim — summary (up
+//     to 400 runes) with its truncation flag, claim form, scope, recorded
+//     times, entity/source refs, severity and tags;
 //   - fact_doc: a byte window over the cleaned body, with bytes/offset/returned/
 //     has_more/next_offset on the record;
 //   - fact_evidence: an item window over the evidence ids, with count/offset/
@@ -18,6 +21,19 @@ package main
 // has_more=false/next_cursor empty because there is no server page there.
 // Only when the caller passes several ids do we emit bounded previews; that is
 // the one case where splitting ids or reading one id at a time is the remedy.
+//
+// An explicit evidence window (any --evidence-offset/--evidence-limit) also
+// prints one `type=evidence` row per returned evidence id, so the reader can
+// follow the claim to the original (name/size/uri/digest/conditions) instead of
+// stopping at an opaque id list. Those rows ride on the same page budget: when
+// they do not all fit, a notice says how many were shown and how to read the
+// rest; they are never silently dropped. The default auto page (no evidence
+// flag) keeps the cheaper ids-only window so paging the id list stays small.
+//
+// One atomic evidence id can still be larger than a whole page. That id is
+// "blocked": the fact_evidence row keeps has_more=true and next_offset empty,
+// and the notice says the item itself needs HTTP/original, never a loop on the
+// same offset, and whether later ids remain at offset+1 or there are none.
 
 import (
 	"fmt"
@@ -43,6 +59,12 @@ const (
 	// factNoticeMaxBytes bounds the continuation/blocked notice. The notice is
 	// part of the page body, not a trailer.
 	factNoticeMaxBytes = 1600
+	// factEvidenceRowsNoticeReserve is kept out of the body window when an
+	// explicit evidence window also renders `type=evidence` rows. The page still
+	// needs room for the continuation notice and, if the rows are cut, for the
+	// partial-rows notice; without this reserve a large body could leave no
+	// space to mark the cut and the rows would disappear without a trace.
+	factEvidenceRowsNoticeReserve = 1200
 )
 
 // factDetailOptions carries the validated --ids detail window flags. docMode /
@@ -98,6 +120,135 @@ func factWithheldRecord(f model.Fact) string {
 		"withheld_note", note)
 }
 
+// factMetaRecord renders `type=fact_meta`: the judgement-relevant metadata that
+// is not part of the body or the evidence id list. Summary gets the long-field
+// cap (400 runes) and an explicit summary_truncated flag, so a clipped summary
+// is never mistaken for the whole claim; an empty observed_at/effective_at
+// means the writer recorded none (never "now" and never copied from the other
+// clock), and applies_to is "kind:value" or empty when no scope was declared.
+//
+// cliRecordText always puts its long field last, but the contract prints
+// summary right after fact, so this row applies the same cliClean/cliField/
+// cliLongField treatment in the contract's field order.
+func factMetaRecord(f model.Fact) string {
+	summary := cliLongField(f.Summary)
+	summaryTruncated := len([]rune(cliClean(f.Summary))) > cliTextRunes
+	observedAt, effectiveAt := "", ""
+	if f.ObservedAt != nil {
+		observedAt = cliTime(*f.ObservedAt)
+	}
+	if f.EffectiveAt != nil {
+		effectiveAt = cliTime(*f.EffectiveAt)
+	}
+	tags := make([]string, 0, len(f.Tags))
+	for _, tag := range f.Tags {
+		tags = append(tags, cliClean(tag))
+	}
+	return "type=fact_meta" +
+		"\tfact=" + cliField(f.ID) +
+		"\tsummary=" + summary +
+		"\tsummary_truncated=" + cliBool(summaryTruncated) +
+		"\tclaim_form=" + cliField(f.ClaimFormOrDefault()) +
+		"\tapplies_to=" + cliField(f.AppliesTo.Label()) +
+		"\tentity_ref=" + cliField(f.EntityRef) +
+		"\tobserved_at=" + cliField(observedAt) +
+		"\teffective_at=" + cliField(effectiveAt) +
+		"\tsource_ref=" + cliField(f.SourceRef) +
+		"\tseverity=" + cliField(f.Severity) +
+		"\ttags=" + cliField(strings.Join(tags, ","))
+}
+
+// factEvidenceUnavailableRecord marks an evidence id that is listed in
+// fact_evidence but has no session-visible row (a support-run product the
+// session may not read, or a row absent from the response). It keeps the id so
+// the reader can see it exists and ask through HTTP, instead of mistaking the
+// missing row for "no evidence".
+func factEvidenceUnavailableRecord(factID, evidenceID string) string {
+	return "type=evidence\tfact=" + cliField(factID) +
+		"\tid=" + cliField(evidenceID) +
+		"\tunavailable=true"
+}
+
+// factEvidenceDetailRecord renders one session-visible evidence row. `uri` is
+// the address the reader opens to reach the original, and `.evidence/objects/
+// <sha256>` is already 82 runes; clipping it with the 80-rune label cap would
+// silently break the hop to the original, so it uses the long-field cap (400
+// runes) instead. Every other field is a short label and uses cliField.
+func factEvidenceDetailRecord(factID, evidenceID string, e model.Evidence) string {
+	conditions := ""
+	if e.Conditions != nil {
+		conditions = e.Conditions.Label()
+	}
+	return "type=evidence" +
+		"\tfact=" + cliField(factID) +
+		"\tid=" + cliField(evidenceID) +
+		"\tname=" + cliField(e.Name) +
+		"\tsize=" + strconv.FormatInt(e.Size, 10) +
+		"\turi=" + cliLongField(e.URI) +
+		"\tdigest=" + cliField(e.Digest) +
+		"\tconditions=" + cliField(conditions)
+}
+
+// factEvidenceDetailRows renders one type=evidence row per id in the window,
+// in window order. An id missing from evidenceByID becomes unavailable=true;
+// it is never skipped, because the id is still listed in fact_evidence.
+func factEvidenceDetailRows(factID string, ids []string, evidenceByID map[string]model.Evidence) []string {
+	rows := make([]string, 0, len(ids))
+	for _, id := range ids {
+		e, ok := evidenceByID[id]
+		if !ok {
+			rows = append(rows, factEvidenceUnavailableRecord(factID, id))
+			continue
+		}
+		rows = append(rows, factEvidenceDetailRecord(factID, id, e))
+	}
+	return rows
+}
+
+// factEvidenceRowsPartialNotice explains that only the first `shown` evidence
+// rows of the current window are on this page. The remaining ids are still in
+// fact_evidence; a smaller evidence_limit (or HTTP) reaches their rows. It
+// deliberately avoids an `evidence_offset=` continuation token: the next id is
+// not the remedy for cut rows, re-reading this window with a smaller limit is.
+func factEvidenceRowsPartialNotice(factID string, shown, window int) string {
+	var text string
+	if shown <= 0 {
+		text = fmt.Sprintf("本页预算不足以展示本窗口（共 %d 个证据 ID）的证据行；fact_evidence 的 ID 仍完整列出，不是没有证据；要逐条查看原件信息，请在相同 evidence_offset 上用更小的 evidence_limit 重读，或改用 HTTP 读取该事实。", window)
+	} else {
+		text = fmt.Sprintf("证据行只展示了前 %d 条（本窗口共 %d 个证据 ID）；其余证据 ID 仍列在 fact_evidence 中，但它们的原件元数据行未展示，不是证据不存在或被删；要逐条查看原件信息，请在相同 evidence_offset 上用更小的 evidence_limit 重读，或改用 HTTP 读取该事实。", shown, window)
+	}
+	return factNoticeRecord(factID, text)
+}
+
+// fitFactEvidenceDetailRows picks the longest prefix of rows that fits in
+// `remaining` bytes together with the partial notice it needs when not all rows
+// fit. ok=false means even the zero-row partial notice does not fit; the caller
+// then shrinks the body or retries with a smaller evidence window so the cut is
+// always marked. It never returns rows the writer would have to drop.
+func fitFactEvidenceDetailRows(factID string, rows []string, remaining int) (shown []string, partialNotice string, ok bool) {
+	if len(rows) == 0 {
+		return nil, "", true
+	}
+	all := 0
+	for _, row := range rows {
+		all += len(row) + 1
+	}
+	if all <= remaining {
+		return rows, "", true
+	}
+	for k := len(rows) - 1; k >= 0; k-- {
+		notice := factEvidenceRowsPartialNotice(factID, k, len(rows))
+		used := len(notice) + 1
+		for _, row := range rows[:k] {
+			used += len(row) + 1
+		}
+		if used <= remaining {
+			return rows[:k], notice, true
+		}
+	}
+	return nil, "", false
+}
+
 // factDetailBody cleans the two unbounded fields once. Offsets are defined on
 // this cleaned text, which is exactly the text printed after `doc=` / `ids=`.
 func factDetailBody(f model.Fact) (string, []string) {
@@ -110,16 +261,28 @@ func factDetailBody(f model.Fact) (string, []string) {
 }
 
 // renderFactDetails replaces the old fixed-clip renderer. One id gets the full
-// windowed projection; several ids get bounded previews so every requested id
-// can still be represented in the page before the writer drops rows.
-func renderFactDetails(out *cliWriter, facts []model.Fact, opts factDetailOptions) {
+// windowed projection (head + metadata + field windows); several ids get
+// bounded previews so every requested id can still be represented in the page
+// before the writer drops rows.
+//
+// evidenceByID maps an evidence id to the session-visible row returned by
+// `/facts/{id}`; an id absent from the map means no session-visible row and is
+// rendered as unavailable=true in an explicit evidence window. It is keyed by
+// evidence id because that is what the evidence window lists; hidden support-run
+// rows never appear in it.
+func renderFactDetails(out *cliWriter, facts []model.Fact, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
 	if len(facts) == 1 {
 		if facts[0].Withheld != nil {
 			out.line(factWithheldRecord(facts[0]))
 			out.line(factNoticeRecord(facts[0].ID, "该事实当前不可见（withheld）：正文与证据未展示，doc_offset/evidence_offset 不适用；它不是空事实、0 条或不存在，不要据空字段判断内容为空。"))
 			return
 		}
-		rows, _ := planSingleFactDetail(facts[0], opts, out.maxBody)
+		// Plan against what is left of this writer's body budget, so the page
+		// (including the evidence rows and their notices) is sized to fit
+		// exactly and the writer never has to drop a row. In the CLI path
+		// out.used is 0; reading it keeps the planner correct if detail rows
+		// are ever appended after other output on the same writer.
+		rows, _ := planSingleFactDetail(facts[0], evidenceByID, opts, out.maxBody-out.used)
 		for _, row := range rows {
 			out.line(row)
 		}
@@ -136,6 +299,7 @@ func renderFactDetailPreview(out *cliWriter, f model.Fact) {
 		return
 	}
 	out.line(factDetailHeadRecord(f))
+	out.line(factMetaRecord(f))
 	doc, ev := factDetailBody(f)
 	if doc != "" {
 		runes := []rune(doc)
@@ -157,13 +321,28 @@ func renderFactDetailPreview(out *cliWriter, f model.Fact) {
 	}
 }
 
+// factDetailBuild is the fixed input for one single-fact detail build attempt.
+type factDetailBuild struct {
+	fact              model.Fact
+	head, meta, doc   string
+	ev                []string
+	includeDoc        bool
+	includeEvidence   bool
+	evidenceRows      bool
+	docStart, evStart int
+	docWant, evWant   int
+	evBudget, maxBody int
+	evidenceByID      map[string]model.Evidence
+}
+
 // planSingleFactDetail builds the complete output for one fact. It returns
 // rows that fit maxBody; ok=false means even the minimal representation did not
 // fit (practically unreachable with the 16 KiB budget, kept for correctness).
 // blocked reports that an atomic evidence id was larger than a page, so the
 // notice tells the caller not to loop on the same offset.
-func planSingleFactDetail(f model.Fact, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
+func planSingleFactDetail(f model.Fact, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
 	head := factDetailHeadRecord(f)
+	meta := factMetaRecord(f)
 	doc, ev := factDetailBody(f)
 	includeDoc := opts.docMode || !opts.evidenceMode
 	includeEvidence := opts.evidenceMode || !opts.docMode
@@ -176,7 +355,7 @@ func planSingleFactDetail(f model.Fact, opts factDetailOptions, maxBody int) (ro
 	docStart := alignUTF8Offset(doc, opts.docOffset)
 	evStart := clampInt(opts.evidenceOffset, 0, len(ev))
 
-	if len(head)+1 > maxBody {
+	if len(head)+1+len(meta)+1 > maxBody {
 		return []string{factNoticeRecord(f.ID, "单条事实的元数据本身超过本页预算；拆 ids 无效；可改用 HTTP 读取该事实或读原件。")}, true
 	}
 
@@ -187,7 +366,7 @@ func planSingleFactDetail(f model.Fact, opts factDetailOptions, maxBody int) (ro
 	// When the body itself needs paging, keep a bounded evidence window and
 	// give the remaining page to the body. Otherwise try to fit everything and
 	// only shrink the evidence window if the complete attempt overflows.
-	docCanBeFull := includeDoc && docRemaining+len(head)+1+1200 <= maxBody
+	docCanBeFull := includeDoc && docRemaining+len(head)+1+len(meta)+1+1200 <= maxBody
 	var evBudgets []int
 	switch {
 	case includeEvidence && includeDoc:
@@ -205,13 +384,22 @@ func planSingleFactDetail(f model.Fact, opts factDetailOptions, maxBody int) (ro
 		if evBudget > maxBody {
 			evBudget = maxBody
 		}
-		if built, isBlocked, ok := buildSingleFactDetail(f, head, doc, ev, includeDoc, includeEvidence, docStart, evStart, opts.docLimit, opts.evidenceLimit, evBudget, maxBody); ok {
+		in := factDetailBuild{
+			fact: f, head: head, meta: meta, doc: doc, ev: ev,
+			includeDoc: includeDoc, includeEvidence: includeEvidence,
+			evidenceRows: opts.evidenceMode,
+			docStart:     docStart, evStart: evStart,
+			docWant: opts.docLimit, evWant: opts.evidenceLimit,
+			evBudget: evBudget, maxBody: maxBody,
+			evidenceByID: evidenceByID,
+		}
+		if built, isBlocked, ok := buildSingleFactDetail(in); ok {
 			return built, isBlocked
 		}
 	}
 	fallback := factNoticeRecord(f.ID, "单条事实详情超过本页预算，无法在当前预算内返回字段窗口；拆 ids 无效；可改用 HTTP 读取该事实或读原件，或减少读取字段。")
-	if len(head)+1+len(fallback)+1 <= maxBody {
-		return []string{head, fallback}, true
+	if len(head)+1+len(meta)+1+len(fallback)+1 <= maxBody {
+		return []string{head, meta, fallback}, true
 	}
 	if len(fallback)+1 <= maxBody {
 		return []string{fallback}, true
@@ -220,39 +408,60 @@ func planSingleFactDetail(f model.Fact, opts factDetailOptions, maxBody int) (ro
 }
 
 // buildSingleFactDetail fits the evidence window, then sizes the doc window to
-// the remaining page budget and shrinks it until all rows (including notice)
-// fit. It never splits a UTF-8 rune and always advances at least one rune when
-// more body remains.
-func buildSingleFactDetail(
-	f model.Fact,
-	head, doc string,
-	ev []string,
-	includeDoc, includeEvidence bool,
-	docStart, evStart, docWant, evWant, evBudget, maxBody int,
-) (rows []string, blocked, ok bool) {
+// the remaining page budget and shrinks it until all rows (including every
+// notice and the optional type=evidence rows) fit. It never splits a UTF-8 rune
+// and always advances at least one rune when more body remains.
+//
+// Rows are emitted in the contract order: fact, fact_meta, fact_doc,
+// fact_evidence, type=evidence rows (explicit evidence window only), the
+// partial-rows notice if some evidence rows were cut, then the continuation /
+// blocked notice.
+func buildSingleFactDetail(in factDetailBuild) (rows []string, blocked, ok bool) {
+	f := in.fact
 	var evRow string
 	var evTotal, evOffset, evReturned int
 	var evHasMore, evBlocked bool
-	evTotal = len(ev)
-	evOffset = clampInt(evStart, 0, evTotal)
-	if includeEvidence {
-		page, hasMore, isBlocked, next := fitFactEvidence(ev, evStart, evWant, evBudget, f.ID)
+	var evDetailRows []string
+	evTotal = len(in.ev)
+	evOffset = clampInt(in.evStart, 0, evTotal)
+	if in.includeEvidence {
+		page, hasMore, isBlocked, next := fitFactEvidence(in.ev, in.evStart, in.evWant, in.evBudget, f.ID)
 		evReturned = len(page)
 		evHasMore = hasMore
 		evBlocked = isBlocked
 		evRow = factEvidenceRecord(f.ID, evTotal, evOffset, page, hasMore, isBlocked, next)
+		if in.evidenceRows {
+			evDetailRows = factEvidenceDetailRows(f.ID, page, in.evidenceByID)
+		}
 	}
-	budgetForDoc := maxBody - len(head) - 1
-	if includeEvidence {
-		budgetForDoc -= len(evRow) + 1
+	fixed := len(in.head) + 1 + len(in.meta) + 1
+	if in.includeEvidence {
+		fixed += len(evRow) + 1
+	}
+	evRowsWanted := 0
+	for _, row := range evDetailRows {
+		evRowsWanted += len(row) + 1
+	}
+	budgetForDoc := in.maxBody - fixed
+	// When the body and the evidence rows share the page, split the spare
+	// budget between them: a large body must not starve the rows the explicit
+	// evidence window asked for, and the rows must not hide the body. The extra
+	// reserve keeps room for the notices that mark a cut.
+	if in.includeDoc && evRowsWanted > 0 {
+		spare := budgetForDoc
+		reserve := evRowsWanted + factEvidenceRowsNoticeReserve
+		if half := spare / 2; reserve > half {
+			reserve = half
+		}
+		budgetForDoc -= reserve
 	}
 	if budgetForDoc < 0 {
 		budgetForDoc = 0
 	}
-	if includeDoc && len(doc) > docStart && budgetForDoc == 0 {
+	if in.includeDoc && len(in.doc) > in.docStart && budgetForDoc == 0 {
 		return nil, evBlocked, false
 	}
-	currentLimit := docWant
+	currentLimit := in.docWant
 	if currentLimit <= 0 {
 		currentLimit = budgetForDoc
 	}
@@ -260,36 +469,65 @@ func buildSingleFactDetail(
 		var docRow string
 		var docOffset, docReturned int
 		var docHasMore bool
-		if includeDoc {
-			offset, window, hasMore, next := fitFactDoc(doc, docStart, currentLimit)
+		if in.includeDoc {
+			offset, window, hasMore, next := fitFactDoc(in.doc, in.docStart, currentLimit)
 			docOffset = offset
 			docReturned = len(window)
 			docHasMore = hasMore
-			docRow = factDocRecord(f.ID, len(doc), offset, window, hasMore, next)
+			docRow = factDocRecord(f.ID, len(in.doc), offset, window, hasMore, next)
 		}
-		notice := factDetailNotice(f.ID, includeDoc, len(doc), docOffset, docReturned, docHasMore,
-			includeEvidence, evTotal, evOffset, evReturned, evHasMore, evBlocked)
-		rows = []string{head}
-		total := len(head) + 1
-		if includeDoc {
-			rows = append(rows, docRow)
-			total += len(docRow) + 1
+		notice := factDetailNotice(f.ID, in.includeDoc, len(in.doc), docOffset, docReturned, docHasMore,
+			in.includeEvidence, evTotal, evOffset, evReturned, evHasMore, evBlocked)
+		baseTotal := len(in.head) + 1 + len(in.meta) + 1
+		if in.includeDoc {
+			baseTotal += len(docRow) + 1
 		}
-		if includeEvidence {
-			rows = append(rows, evRow)
-			total += len(evRow) + 1
+		if in.includeEvidence {
+			baseTotal += len(evRow) + 1
 		}
 		if notice != "" {
-			rows = append(rows, notice)
-			total += len(notice) + 1
+			baseTotal += len(notice) + 1
 		}
-		if total <= maxBody {
-			return rows, evBlocked, true
+
+		remaining := in.maxBody - baseTotal
+		shownRows, partialNotice, fits := fitFactEvidenceDetailRows(f.ID, evDetailRows, remaining)
+		total := baseTotal
+		if fits {
+			for _, row := range shownRows {
+				total += len(row) + 1
+			}
+			if partialNotice != "" {
+				total += len(partialNotice) + 1
+			}
+		} else {
+			// Not even the zero-row partial notice fits; count the notice it
+			// needs so the body can shrink (or the next, smaller evidence
+			// window can be tried) instead of dropping the evidence rows
+			// silently.
+			total += len(factEvidenceRowsPartialNotice(f.ID, 0, len(evDetailRows))) + 1
 		}
-		if !includeDoc || !docHasMore || docReturned <= 0 {
+		if fits && total <= in.maxBody {
+			out := make([]string, 0, 4+len(shownRows))
+			out = append(out, in.head, in.meta)
+			if in.includeDoc {
+				out = append(out, docRow)
+			}
+			if in.includeEvidence {
+				out = append(out, evRow)
+			}
+			out = append(out, shownRows...)
+			if partialNotice != "" {
+				out = append(out, partialNotice)
+			}
+			if notice != "" {
+				out = append(out, notice)
+			}
+			return out, evBlocked, true
+		}
+		if !in.includeDoc || !docHasMore || docReturned <= 0 {
 			return nil, evBlocked, false
 		}
-		excess := total - maxBody
+		excess := total - in.maxBody
 		newLimit := docReturned - excess
 		if newLimit <= 0 {
 			newLimit = 1
@@ -307,7 +545,10 @@ func buildSingleFactDetail(
 
 // factDetailNotice explains how to continue a partial window without implying
 // that the unshown content is empty or absent. A blocked atomic evidence id is
-// called out as a single-record budget failure; splitting ids cannot help.
+// called out as a single-record budget failure; splitting ids cannot help, the
+// blocked item itself needs HTTP/original, and the notice says whether later
+// evidence ids remain or there are none, so the caller never loops on the same
+// offset.
 func factDetailNotice(
 	factID string,
 	includeDoc bool, docTotal, docOffset, docReturned int, docHasMore bool,
@@ -322,7 +563,13 @@ func factDetailNotice(
 	if includeEvidence {
 		switch {
 		case evBlocked:
-			parts = append(parts, "单条证据 ID 本身超过本页预算；拆 ids 无效；可改用 HTTP 读取该事实或读原件，不要循环重试同一 offset。")
+			text := "单条证据 ID 本身超过本页预算，该条无法在本页展示（不是 0 条，也不是不存在）；拆 ids 无效；该条请改用 HTTP 读取该事实或读原件，不要循环重试同一 offset。"
+			if later := evTotal - (evOffset + 1); later > 0 {
+				text += fmt.Sprintf("其后还有 %d 个证据 ID，可用 evidence_offset=%d 继续读取后续证据。", later, evOffset+1)
+			} else {
+				text += "其后没有更多证据 ID，没有后续证据可续读。"
+			}
+			parts = append(parts, text)
 		case evHasMore:
 			parts = append(parts, fmt.Sprintf(
 				"fact_evidence 未列完（共 %d 个，本页 offset=%d 返回 %d 个）；保持同一 id，用 evidence_offset=%d 续读；未列出的证据 id 仍然存在。",
@@ -436,7 +683,8 @@ func fitFactDoc(doc string, wantOffset, wantLimit int) (offset int, window strin
 // fitFactEvidence takes at most wantLimit evidence ids starting at wantOffset
 // while keeping the record within maxRowBytes. An id is atomic: if the next id
 // alone cannot fit, blocked=true and next stays empty so the caller does not
-// loop on an offset that can never make progress.
+// loop on an offset that can never make progress; the notice then points at
+// HTTP/original for that item and at offset+1 for any later ids.
 func fitFactEvidence(ids []string, wantOffset, wantLimit, maxRowBytes int, factID string) (page []string, hasMore, blocked bool, next int) {
 	total := len(ids)
 	offset := clampInt(wantOffset, 0, total)

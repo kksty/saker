@@ -84,7 +84,13 @@ var Corpus = []Text{
 		Path:        "docs/05-tool-contracts.md",
 		Load:        Reference,
 		Audience:    "read-contract experiment record",
-		BudgetBytes: 82_000,
+		// On-demand reference, never loaded on every turn. The P5 real-model
+		// record and the v2 implementation record live in this one file; after
+		// the p5/read-contract merge and v2 it is ~105 KB. The budget was raised
+		// from 82 KB deliberately on 2026-12-15, with docs/08 carrying the source
+		// inventory and the current baseline. Growth beyond this needs the same
+		// explicit review, not a silent edit.
+		BudgetBytes: 108_000,
 	},
 	{
 		Path:        "docs/06-reading-context.md",
@@ -97,6 +103,12 @@ var Corpus = []Text{
 		Load:        Reference,
 		Audience:    "console reliability verification plan",
 		BudgetBytes: 17_000,
+	},
+	{
+		Path:        "docs/08-read-contract.md",
+		Load:        Reference,
+		Audience:    "read-contract source inventory and parity baseline",
+		BudgetBytes: 45_000,
 	},
 	{
 		Path:        "docs/09-development-priorities.md",

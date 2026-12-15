@@ -961,3 +961,124 @@ func TestCollaborateSkillNamesTheDeliverableAddresses(t *testing.T) {
 		}
 	}
 }
+
+// The read contract v2 is what the model sees before it calls a read tool: the
+// Skills carry the protocol when the tool descriptions are not re-read. The old
+// wording let the commander believe board was only counts and top-N (no
+// capacity/coordination/attention/progress), focus defaulted to all layers, a
+// fact's ids stopped at opaque evidence ids, changes printed row titles,
+// readiness had no clipped-read path, and a round without mounted/reference/
+// pinned facts had to read run-input first. Each sentence pinned here names
+// the final behavior; cmd/saker's TestReadContractSkillPaginationAndFallback
+// separately binds the parity wording and the fallback verb list to the
+// harness snapshot.
+func TestReadSkillsCarryReadContractV2(t *testing.T) {
+	commander, err := Body(Commander)
+	if err != nil {
+		t.Fatalf("commander body: %v", err)
+	}
+	for _, want := range []string{
+		// Trailer split: has_more decides continuation; a watermark cursor is
+		// ignored when has_more=false; a display cut is not "no next page".
+		"`has_more=false` 时忽略 `next_cursor`",
+		"换小 `limit` 重试",
+		"原样传给 `cursor`",
+		"截断不表示没有后页",
+		// Focus: default is the bounded hot+warm index; cold is explicit and
+		// the printed layer can be passed back; withheld is not empty.
+		"省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引",
+		"冷层用 `layer=cold`",
+		"输出的 `layer=focus` 可回传",
+		"`withheld=true` 不是空",
+		// Facts: list header names the snapshot; ids give metadata/body/evidence
+		// ids, an explicit evidence window gives original metadata, a blocked id
+		// is read via HTTP/original and later ids at offset+1, a batch is atomic,
+		// and withheld is not empty.
+		"列表首行 `type=page` 给 `total` 与快照 `epoch`/`seq`",
+		"默认给 `fact_meta`、正文与证据 ID",
+		"`type=evidence` 行（`uri`/`digest` 等原件信息）",
+		"`blocked=true` 的条目走 HTTP/原件",
+		"后续用 `evidence_offset=<offset+1>` 续读",
+		"多 `ids` 任一失败整批失败并报 id，部分结果逐个读",
+		"`withheld=true` 不是空事实",
+		// Changes: field names and reason only; values/titles come from facts.
+		"给 `fields`/`tx`/`reason`",
+		"不打印值或标题",
+		"值/标题用 `saker_facts` 查",
+		// Board: server top-N with limits rows, plus the readings beyond counts.
+		"还给出 `capacity`、`coordination`、`run_attention` 与 `progress`",
+		"`done` 最多 10 行",
+		"`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行",
+		"`type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）",
+		"完整枚举用 HTTP API",
+		// Readiness: header fields, top notice with the complete-read path, and
+		// native not_checked vs HTTP byte verification.
+		"首行给 `intent`、`target_entity_refs`、`premises`",
+		"`notice` 说明它不分页",
+		"`GET /api/intents/{id}/readiness`",
+		"native 的 `integrity=not_checked` 是未校验",
+		"`?verify_bytes=1`",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander skill missing read-contract v2 rule %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"board 只有计数和 top-N",
+		"按任务给出 hot/warm/cold 计数与页目录",
+		"saker_help",
+	} {
+		if strings.Contains(commander, banned) {
+			t.Errorf("commander skill still carries the retired read wording %q", banned)
+		}
+	}
+
+	collaborate, err := Body(Collaborate)
+	if err != nil {
+		t.Fatalf("collaborate body: %v", err)
+	}
+	for _, want := range []string{
+		"`has_more=false` 时忽略 `next_cursor`",
+		"换小 `limit` 重试",
+		"原样传给 `cursor`",
+		"截断不表示没有后页",
+		"省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引",
+		"`&layer=cold` 续读冷层",
+		"输出的 `layer=focus` 可回传",
+		"`withheld=true` 不是空事实",
+		"`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`",
+		"其 `ids` 模式默认给 `fact_meta`、正文与证据 ID",
+		"`type=evidence` 行（`uri`/`digest` 等原件信息）",
+		"`blocked=true` 的条目走 HTTP/原件",
+		"后续用 `evidence_offset=<offset+1>` 续读",
+		"多 `ids` 任一失败整批失败并报 id，部分结果逐个读",
+		"`saker_changes` 的变更行给 `fields`/`tx`/`reason`",
+		"不打印字段值或标题",
+		"按 id 用 `saker_facts` 查",
+		// Board bounded lists and readings.
+		"`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行",
+		"`type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）",
+		"还给出 `capacity`、`coordination`、`run_attention` 与 `progress`",
+		// No-material rounds skip the manifest and start from native tools.
+		"没有时 `run-input.json` 与 context 文件可跳过",
+		"优先用原生只读工具",
+		// Readiness fields, top notice, native not_checked and HTTP verify_bytes.
+		"首行给 `intent`、`target_entity_refs`、`premises`",
+		"`notice` 说明它不分页",
+		"原生读不哈希原件：有证据的前提默认 `integrity=not_checked`",
+		"经 HTTP 请求同地址加 `?verify_bytes=1`",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing read-contract v2 rule %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"列表只有标题/摘要/证据引用；正文和证据行在单条接口里",
+		"按任务返回 hot/warm/cold 计数与页目录",
+		"saker_help",
+	} {
+		if strings.Contains(collaborate, banned) {
+			t.Errorf("collaborate skill still carries the retired read wording %q", banned)
+		}
+	}
+}

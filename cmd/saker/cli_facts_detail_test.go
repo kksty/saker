@@ -7,16 +7,26 @@ package main
 // ids (useless for one record). These tests read a >16 KiB fact to the last
 // byte, page evidence ids independently, and verify a single atomic evidence id
 // that cannot fit yields a blocked notice instead of a split-ids suggestion.
+//
+// Read contract v2 adds three layers pinned below: the `fact_meta` metadata row
+// (summary with its 400-rune clip flag, claim form, scope, recorded times,
+// refs, severity, tags); `type=evidence` rows inside an explicit evidence
+// window (a session-visible row prints its original's name/size/uri/digest/
+// conditions, an id without a visible row prints unavailable=true, and cut rows
+// are marked by a notice rather than dropped); and the blocked notice's
+// next-offset guidance so a blocked id never makes the caller loop.
 
 import (
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/kksty/saker/internal/model"
@@ -25,9 +35,20 @@ import (
 
 func cliDetailFixture(t *testing.T, f model.Fact) string {
 	t.Helper()
+	return cliDetailFixtureWithEvidence(t, f, nil)
+}
+
+// cliDetailFixtureWithEvidence serves the shape `/facts/{id}` really returns:
+// the fact, its version and the session-visible evidence rows. An evidence id
+// in fact.EvidenceIDs with no row here stands for a support-run product the
+// session may not read (or a row the response omitted); the CLI must render it
+// as unavailable=true instead of pretending the id has no row or skipping it.
+func cliDetailFixtureWithEvidence(t *testing.T, f model.Fact, evidence []model.Evidence) string {
+	t.Helper()
 	b, err := json.Marshal(map[string]any{
-		"fact":    f,
-		"version": map[string]any{"epoch": "ep", "seq": 1},
+		"fact":     f,
+		"version":  map[string]any{"epoch": "ep", "seq": 1},
+		"evidence": evidence,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +139,29 @@ func cliEvidenceRow(t *testing.T, out string) cliEvidenceWindow {
 	}
 }
 
+// cliEvidenceLines collects the `type=evidence` rows of an explicit evidence
+// window in output order. `type=fact_evidence` is a different row and is not
+// matched by the tab-terminated prefix.
+func cliEvidenceLines(out string) []string {
+	var rows []string
+	for _, line := range cliLines(out) {
+		if strings.HasPrefix(line, "type=evidence\t") {
+			rows = append(rows, line)
+		}
+	}
+	return rows
+}
+
+func cliNoticeLines(out string) []string {
+	var rows []string
+	for _, line := range cliLines(out) {
+		if strings.HasPrefix(line, "type=notice\t") {
+			rows = append(rows, line)
+		}
+	}
+	return rows
+}
+
 func cliLargeDetailDoc() string {
 	var b strings.Builder
 	b.WriteString("DOC-START\n")
@@ -164,6 +208,12 @@ func TestCLIFactsDetailPagesLargeBodyToEnd(t *testing.T) {
 	}
 	if !strings.Contains(out, "type=fact\tid=f_big") || !strings.Contains(out, "title=大事实 f_big") {
 		t.Fatalf("first page lost the fact metadata:\n%s", out)
+	}
+	if !strings.Contains(out, "type=fact_meta\tfact=f_big\t") {
+		t.Fatalf("first page lost the fact_meta row:\n%s", out)
+	}
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("default auto page must keep evidence ids only, got %d type=evidence row(s):\n%s", len(rows), out)
 	}
 
 	got := first.doc
@@ -241,6 +291,9 @@ func TestCLIFactsDetailPagesEvidenceIDs(t *testing.T) {
 	if len(out) > cliMaxBytes {
 		t.Fatalf("first page = %d bytes, want <= %d", len(out), cliMaxBytes)
 	}
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("default auto page must keep evidence ids only, got %d type=evidence row(s):\n%s", len(rows), out)
+	}
 	doc := cliDocRow(t, out)
 	if doc.hasMore || doc.doc != "短正文" {
 		t.Fatalf("short doc should be complete: %+v", doc)
@@ -285,7 +338,10 @@ func TestCLIFactsDetailPagesEvidenceIDs(t *testing.T) {
 			if window.next != 0 {
 				t.Fatalf("last evidence page next_offset = %d, want empty", window.next)
 			}
-			if strings.Contains(out, "type=notice") {
+			// The last page can carry the explicit-window partial-rows notice
+			// (only the first K type=evidence rows fit); it must not carry a
+			// fact_evidence continuation notice or the cross-version warning.
+			if strings.Contains(out, "用 evidence_offset=") || strings.Contains(out, "不拼接跨版本窗口") {
 				t.Fatalf("complete last evidence page still carries a continuation notice:\n%s", out)
 			}
 			break
@@ -321,6 +377,9 @@ func TestCLIFactsDetailPagesBothFields(t *testing.T) {
 	if len(out) > cliMaxBytes {
 		t.Fatalf("first page = %d bytes, want <= %d", len(out), cliMaxBytes)
 	}
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("default auto page must keep evidence ids only, got %d type=evidence row(s):\n%s", len(rows), out)
+	}
 	doc := cliDocRow(t, out)
 	ev := cliEvidenceRow(t, out)
 	if !doc.hasMore || !ev.hasMore {
@@ -353,6 +412,14 @@ func TestCLIFactsDetailPagesBothFields(t *testing.T) {
 	if cliEvidenceRow(t, out).offset != ev.next {
 		t.Fatalf("evidence continuation offset = %d, want %d", cliEvidenceRow(t, out).offset, ev.next)
 	}
+	// The explicit evidence window renders one type=evidence row per id in its
+	// window; the fixture has no visible rows, so they are unavailable=true
+	// rather than omitted.
+	if rows := cliEvidenceLines(out); len(rows) == 0 {
+		t.Fatalf("explicit evidence window rendered no type=evidence rows:\n%s", out)
+	} else if cliFieldValue(rows[0], "unavailable") != "true" {
+		t.Fatalf("row without a session-visible evidence record should be unavailable=true: %s", rows[0])
+	}
 }
 
 func TestCLIFactsDetailMultiIDReturnsBoundedPreviews(t *testing.T) {
@@ -380,6 +447,20 @@ func TestCLIFactsDetailMultiIDReturnsBoundedPreviews(t *testing.T) {
 	}
 	if !strings.Contains(out, "type=fact\tid=f_big") || !strings.Contains(out, "type=fact\tid=f_small") {
 		t.Fatalf("multi-id output lost a fact head:\n%s", out)
+	}
+	// Each requested fact carries its metadata row; a multi-id preview never
+	// renders evidence rows (the evidence flags are single-id only).
+	if strings.Count(out, "type=fact_meta\t") != 2 {
+		t.Fatalf("multi-id output should carry one fact_meta row per fact:\n%s", out)
+	}
+	if !strings.Contains(out, "type=fact_meta\tfact=f_big") || !strings.Contains(out, "type=fact_meta\tfact=f_small") {
+		t.Fatalf("multi-id output lost a fact_meta row:\n%s", out)
+	}
+	if strings.Index(out, "type=fact_meta\tfact=f_big") > strings.Index(out, "type=fact_doc\tfact=f_big") {
+		t.Fatalf("fact_meta should come before the body window:\n%s", out)
+	}
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("multi-id preview rendered %d type=evidence row(s):\n%s", len(rows), out)
 	}
 	if strings.Contains(out, "type=notice") {
 		t.Fatalf("multi-id previews should not pretend a single record is over budget:\n%s", out)
@@ -439,8 +520,23 @@ func TestCLIFactsDetailBlockedAtomicEvidenceID(t *testing.T) {
 	if !ev.blocked || ev.returned != 0 || !ev.hasMore || ev.next != 0 {
 		t.Fatalf("blocked evidence row = %+v, want blocked=true returned=0 has_more=true next=0", ev)
 	}
-	if !strings.Contains(out, "单条证据 ID 本身超过本页预算") || !strings.Contains(out, "拆 ids 无效") {
-		t.Fatalf("blocked notice is missing the single-record guidance:\n%s", out)
+	// The blocked notice says the item itself cannot be shown here, sends the
+	// reader to HTTP/original instead of looping, and (because this is the only
+	// and last id) says explicitly that no later evidence id remains.
+	for _, want := range []string{
+		"单条证据 ID 本身超过本页预算", "该条无法在本页展示", "不是 0 条，也不是不存在",
+		"拆 ids 无效", "改用 HTTP 读取该事实或读原件", "不要循环重试同一 offset",
+		"其后没有更多证据 ID", "没有后续证据可续读",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("blocked notice missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "其后还有") {
+		t.Fatalf("blocked notice invented later evidence for the last id:\n%s", out)
+	}
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("blocked evidence window rendered %d type=evidence row(s):\n%s", len(rows), out)
 	}
 	if strings.Contains(out, "拆成更小") || strings.Contains(out, "把 ids 拆") {
 		t.Fatalf("single-record overflow still suggests splitting ids:\n%s", out)
@@ -475,8 +571,13 @@ func TestCLIFactsDetailBlockedSingleFieldOnly(t *testing.T) {
 	if !ev.blocked || ev.returned != 0 || !ev.hasMore || ev.next != 0 {
 		t.Fatalf("blocked single-field row = %+v", ev)
 	}
-	if !strings.Contains(out, "单条证据 ID 本身超过本页预算") || !strings.Contains(out, "拆 ids 无效") {
-		t.Fatalf("single-field overflow notice is wrong:\n%s", out)
+	for _, want := range []string{
+		"单条证据 ID 本身超过本页预算", "该条无法在本页展示", "拆 ids 无效",
+		"改用 HTTP 读取该事实或读原件", "不要循环重试同一 offset", "其后没有更多证据 ID",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("single-field overflow notice missing %q:\n%s", want, out)
+		}
 	}
 	if strings.Contains(out, "拆成更小") || strings.Contains(out, "把 ids 拆") {
 		t.Fatalf("single-field overflow still suggests splitting ids:\n%s", out)
@@ -637,7 +738,10 @@ func TestCLIFactsWithheldStaysVisibleAsPlaceholder(t *testing.T) {
 	}
 	cliAssertTrailer(t, out, false, "")
 	cliAssertModelReadable(t, out)
-	if strings.Contains(out, "type=fact_doc") || strings.Contains(out, "type=fact_evidence") {
+	// A withheld row keeps the existing placeholder shape: no fact_meta, no
+	// body/evidence windows and no type=evidence rows, because the content
+	// fields it would print were cleared by the session projection.
+	if strings.Contains(out, "type=fact_meta") || strings.Contains(out, "type=fact_doc") || strings.Contains(out, "type=fact_evidence") || strings.Contains(out, "type=evidence\t") {
 		t.Fatalf("withheld detail rendered content rows:\n%s", out)
 	}
 	for _, leaked := range []string{"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old"} {
@@ -655,6 +759,9 @@ func TestCLIFactsWithheldStaysVisibleAsPlaceholder(t *testing.T) {
 	}
 	if strings.Contains(out, "type=fact_doc") || strings.Contains(out, "next_offset=") {
 		t.Fatalf("withheld detail offered a doc window:\n%s", out)
+	}
+	if strings.Contains(out, "type=fact_meta") || strings.Contains(out, "type=evidence\t") {
+		t.Fatalf("withheld detail exposed metadata rows:\n%s", out)
 	}
 
 	// A withheld row mixed with normal rows in the multi-id preview path also
@@ -731,5 +838,396 @@ func TestCLIFactsDetailSurfacesClaimVersionChange(t *testing.T) {
 	page2 := cliDocRow(t, out)
 	if page2.offset != page1.next || page2.returned <= 0 || strings.Trim(page2.doc, "B") != "" {
 		t.Fatalf("page 2 window = %+v, want new-version B bytes at offset %d", page2, page1.next)
+	}
+}
+
+// ---- fact_meta metadata row ----
+
+// fact_meta carries the judgement-relevant metadata the head and body rows do
+// not: summary with its clip flag, claim form, declared scope, recorded times,
+// refs, severity and tags, in the contract field order and after the fact head
+// but before the unbounded windows. Failure guarded: summary was previously
+// absent from the detail projection, so the reader had to guess the claim from
+// the title, and an unset scope/time could be filled with a guessed default.
+func TestCLIFactsDetailFactMetaFields(t *testing.T) {
+	observed := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	effective := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	f := model.Fact{
+		ID: "f_meta", Kind: "vuln", IntentID: "in_1", Title: "元数据事实",
+		Summary: "短摘要", Doc: "正文",
+		ClaimForm:          model.ClaimFormGeneralization,
+		AppliesTo:          &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin/orders"},
+		EntityRef:          "host:10.0.0.5",
+		ObservedAt:         &observed,
+		EffectiveAt:        &effective,
+		SourceRef:          "report:rpt_1#finding-2",
+		Severity:           "high",
+		Tags:               []string{"product:demo", "technique:rce"},
+		DeclaredConfidence: "observed", Origin: "declared", ClaimVersion: 4,
+		EvidenceIDs: []string{"e_1"},
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts/f_meta"): cliDetailFixture(t, f)})
+
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_meta")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	meta := cliFindLine(t, out, "type=fact_meta")
+	want := "type=fact_meta\tfact=f_meta\tsummary=短摘要\tsummary_truncated=false" +
+		"\tclaim_form=generalization\tapplies_to=endpoint:/admin/orders\tentity_ref=host:10.0.0.5" +
+		"\tobserved_at=2026-02-03T04:05:06Z\teffective_at=2026-03-04T05:06:07Z" +
+		"\tsource_ref=report:rpt_1#finding-2\tseverity=high\ttags=product:demo,technique:rce"
+	if meta != want {
+		t.Fatalf("fact_meta =\n%s\nwant\n%s", meta, want)
+	}
+	// Order: the metadata row follows the fact head and precedes the windows.
+	headAt := strings.Index(out, "type=fact\tid=f_meta")
+	metaAt := strings.Index(out, "type=fact_meta\tfact=f_meta")
+	docAt := strings.Index(out, "type=fact_doc\tfact=f_meta")
+	evAt := strings.Index(out, "type=fact_evidence\tfact=f_meta")
+	if !(headAt >= 0 && metaAt > headAt && docAt > metaAt && evAt > docAt) {
+		t.Fatalf("row order is wrong (head=%d meta=%d doc=%d evidence=%d):\n%s", headAt, metaAt, docAt, evAt, out)
+	}
+	// The common explicit legacy path still fits: no evidence flag means ids
+	// only, never type=evidence rows.
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("default auto page rendered %d type=evidence row(s):\n%s", len(rows), out)
+	}
+}
+
+// Missing declared values must stay empty on fact_meta: an empty scope, time,
+// ref, severity or tag list means the writer did not provide one, not a
+// guessed default drawn from another field or from the read clock. claim_form
+// is the one derived value: an unset form reads as observation by the model's
+// own definition.
+func TestCLIFactsDetailFactMetaMissingFieldsStayEmpty(t *testing.T) {
+	f := model.Fact{ID: "f_min", Kind: "note", IntentID: "in_1", Title: "最小事实", Doc: "正文"}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts/f_min"): cliDetailFixture(t, f)})
+
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_min")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	want := "type=fact_meta\tfact=f_min\tsummary=\tsummary_truncated=false" +
+		"\tclaim_form=observation\tapplies_to=\tentity_ref=\tobserved_at=\teffective_at=" +
+		"\tsource_ref=\tseverity=\ttags="
+	if meta := cliFindLine(t, out, "type=fact_meta"); meta != want {
+		t.Fatalf("fact_meta =\n%s\nwant\n%s", meta, want)
+	}
+}
+
+// summary is the long field on fact_meta: it is clipped at 400 runes
+// (ellipsis included) and the clip is flagged, so a 401-rune summary can never
+// look complete. Exactly 400 runes is not clipped and is not flagged; cleaning
+// happens before the rune count, so an embedded newline/tab/ANSI sequence is
+// not a reason to claim truncation. Failure guarded: the old renderer clipped
+// summary to 80 runes without any flag.
+func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
+	exact := strings.Repeat("甲", cliTextRunes)
+	exactLine := factMetaRecord(model.Fact{ID: "f_400", Summary: exact})
+	if got := cliFieldValue(exactLine, "summary"); got != exact {
+		t.Fatalf("400-rune summary was altered: got %d runes, want %d", utf8.RuneCountInString(got), cliTextRunes)
+	}
+	if got := cliFieldValue(exactLine, "summary_truncated"); got != "false" {
+		t.Fatalf("exactly-%d-rune summary summary_truncated=%q, want false", cliTextRunes, got)
+	}
+
+	// A summary that already ended with an ellipsis is not marked unless this
+	// read clipped it.
+	already := strings.Repeat("甲", cliTextRunes-1) + "…"
+	alreadyLine := factMetaRecord(model.Fact{ID: "f_dots", Summary: already})
+	if got := cliFieldValue(alreadyLine, "summary"); got != already {
+		t.Fatalf("already-ellipsised summary was altered: %q", got)
+	}
+	if got := cliFieldValue(alreadyLine, "summary_truncated"); got != "false" {
+		t.Fatalf("already-ellipsised summary summary_truncated=%q, want false", got)
+	}
+
+	over := strings.Repeat("甲", cliTextRunes+1)
+	overLine := factMetaRecord(model.Fact{ID: "f_401", Summary: over})
+	got := cliFieldValue(overLine, "summary")
+	if n := utf8.RuneCountInString(got); n != cliTextRunes {
+		t.Fatalf("over-long summary = %d runes, want %d", n, cliTextRunes)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Fatalf("clipped summary does not show the clip: %q", got)
+	}
+	if v := cliFieldValue(overLine, "summary_truncated"); v != "true" {
+		t.Fatalf("over-long summary summary_truncated=%q, want true", v)
+	}
+	// CJK text is counted in runes, not bytes: 400 runes is 1200 bytes.
+	if len(exactLine) <= 1200 {
+		t.Fatalf("fixture summary too small to prove rune counting: line=%d bytes", len(exactLine))
+	}
+
+	cleaned := factMetaRecord(model.Fact{ID: "f_clean", Summary: "第一行\n第二行\t末\x1b[31m"})
+	if got := cliFieldValue(cleaned, "summary"); got != "第一行 第二行 末" {
+		t.Fatalf("summary was not cleaned before counting: %q", got)
+	}
+	if v := cliFieldValue(cleaned, "summary_truncated"); v != "false" {
+		t.Fatalf("cleaned short summary summary_truncated=%q, want false", v)
+	}
+}
+
+// ---- explicit evidence window rows ----
+
+// An explicit evidence window (any --evidence-offset/--evidence-limit) renders
+// one type=evidence row per id in the returned window, in order, so the reader
+// can follow a claim to its original (name/size/uri/digest/conditions) instead
+// of only receiving opaque ids. Failure guarded: the ids-only window left the
+// model to guess what an id was or issue another read per id; a support-run row
+// the session may not see arrives as unavailable=true rather than as a silent
+// gap or a fabricated row.
+func TestCLIFactsDetailExplicitEvidenceWindowRows(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	uri := ".evidence/objects/" + digest
+	if utf8.RuneCountInString(uri) <= cliFieldRunes {
+		t.Fatalf("fixture uri = %d runes, want longer than the %d-rune label cap so the openable address is pinned", utf8.RuneCountInString(uri), cliFieldRunes)
+	}
+	visible := model.Evidence{
+		ID: "e_1", Name: "order.png", Size: 12345, URI: uri, Digest: digest,
+		Conditions: &model.EvidenceConditions{
+			Auth: model.AuthToken, Principal: "alice",
+			Request: &model.EvidenceRequest{Method: "GET", Path: "/admin/orders", Params: []string{"page", "limit"}},
+		},
+	}
+	minimal := model.Evidence{ID: "e_3"}
+	f := cliDetailFact("f_ev", "正文", []string{"e_1", "e_2", "e_3"})
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/facts/f_ev"): cliDetailFixtureWithEvidence(t, f, []model.Evidence{visible, minimal}),
+	})
+
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ev", "--evidence-offset", "0", "--evidence-limit", "10")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	if len(out) > cliMaxBytes {
+		t.Fatalf("evidence window = %d bytes, want <= %d", len(out), cliMaxBytes)
+	}
+	ev := cliEvidenceRow(t, out)
+	if ev.count != 3 || ev.offset != 0 || ev.returned != 3 || ev.hasMore || ev.blocked || ev.next != 0 {
+		t.Fatalf("evidence window = %+v, want count=3 offset=0 returned=3 complete", ev)
+	}
+	rows := cliEvidenceLines(out)
+	if len(rows) != 3 {
+		t.Fatalf("type=evidence rows = %d, want 3:\n%s", len(rows), out)
+	}
+	wantE1 := "type=evidence\tfact=f_ev\tid=e_1\tname=order.png\tsize=12345\turi=" + uri +
+		"\tdigest=" + digest + "\tconditions=auth=token principal=alice request=GET /admin/orders params=page,limit"
+	if rows[0] != wantE1 {
+		t.Fatalf("visible evidence row =\n%s\nwant\n%s", rows[0], wantE1)
+	}
+	if rows[1] != "type=evidence\tfact=f_ev\tid=e_2\tunavailable=true" {
+		t.Fatalf("id without a session-visible row = %q, want unavailable=true", rows[1])
+	}
+	if rows[2] != "type=evidence\tfact=f_ev\tid=e_3\tname=\tsize=0\turi=\tdigest=\tconditions=" {
+		t.Fatalf("minimal evidence row = %q, want empty fields rather than omitted", rows[2])
+	}
+	// Evidence-only window: no doc row; all rows fit, so no notice at all.
+	if strings.Contains(out, "type=fact_doc") {
+		t.Fatalf("evidence-only window rendered a doc row:\n%s", out)
+	}
+	if notices := cliNoticeLines(out); len(notices) != 0 {
+		t.Fatalf("complete evidence window should carry no notice:\n%s", out)
+	}
+
+	// The default auto page (no evidence flag) keeps ids only.
+	auto, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ev")
+	if code != 0 {
+		t.Fatalf("auto page exit = %d, stderr = %s", code, errOut)
+	}
+	if rows := cliEvidenceLines(auto); len(rows) != 0 {
+		t.Fatalf("default auto page rendered %d type=evidence row(s):\n%s", len(rows), auto)
+	}
+	if !strings.Contains(auto, "type=fact_evidence\tfact=f_ev\t") {
+		t.Fatalf("default auto page lost the evidence id window:\n%s", auto)
+	}
+
+	// A limited window returns only the requested ids and their rows; the
+	// continuation notice covers the remaining ids, and no row is cut.
+	limited, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ev", "--evidence-offset", "0", "--evidence-limit", "2")
+	if code != 0 {
+		t.Fatalf("limited window exit = %d, stderr = %s", code, errOut)
+	}
+	evLimited := cliEvidenceRow(t, limited)
+	if evLimited.count != 3 || evLimited.returned != 2 || !evLimited.hasMore || evLimited.next != 2 {
+		t.Fatalf("limited evidence window = %+v, want returned=2 has_more next=2", evLimited)
+	}
+	if rows := cliEvidenceLines(limited); len(rows) != 2 || cliFieldValue(rows[0], "id") != "e_1" || cliFieldValue(rows[1], "id") != "e_2" {
+		t.Fatalf("limited evidence rows = %v, want e_1,e_2", rows)
+	}
+	if strings.Contains(limited, "证据行只展示了前") {
+		t.Fatalf("two rows for a two-id window were wrongly marked partial:\n%s", limited)
+	}
+
+	// A doc window and an explicit evidence window can share one page.
+	both, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ev", "--doc-offset", "0", "--doc-limit", "3", "--evidence-offset", "0", "--evidence-limit", "10")
+	if code != 0 {
+		t.Fatalf("both-windows exit = %d, stderr = %s", code, errOut)
+	}
+	if !strings.Contains(both, "type=fact_doc\tfact=f_ev") {
+		t.Fatalf("both-windows read lost the doc row:\n%s", both)
+	}
+	if rows := cliEvidenceLines(both); len(rows) != 3 {
+		t.Fatalf("both-windows read rendered %d type=evidence row(s), want 3:\n%s", len(rows), both)
+	}
+}
+
+// The evidence rows are a heavier layer than the id window: the window stays
+// large so paging the ids forward is cheap, but only the prefix of rows that
+// fits the page is emitted, and a notice says exactly how many were shown and
+// how to read the rest (smaller evidence_limit or HTTP). Failure guarded: the
+// page budget must never silently drop rows, and a cut must not look like the
+// remaining evidence does not exist.
+func TestCLIFactsDetailEvidenceRowsPartialNotice(t *testing.T) {
+	const count = 300
+	ids := make([]string, count)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("evidence-%04d", i)
+	}
+	f := cliDetailFact("f_rows", "正文", ids)
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts/f_rows"): cliDetailFixture(t, f)})
+
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_rows", "--evidence-offset", "0")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	// Nothing was silently dropped by the writer: the page was planned to fit.
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	if len(out) > cliMaxBytes {
+		t.Fatalf("partial-rows page = %d bytes, want <= %d", len(out), cliMaxBytes)
+	}
+	ev := cliEvidenceRow(t, out)
+	if ev.count != count || ev.offset != 0 || ev.returned != count || ev.hasMore || ev.blocked {
+		t.Fatalf("id window = %+v, want all %d ids in the cheap row", ev, count)
+	}
+	rows := cliEvidenceLines(out)
+	notices := cliNoticeLines(out)
+	if len(notices) != 1 {
+		t.Fatalf("partial-rows page notices = %d, want exactly the partial-rows notice:\n%s", len(notices), out)
+	}
+	notice := notices[0]
+	m := regexp.MustCompile(`证据行只展示了前 (\d+) 条（本窗口共 (\d+) 个证据 ID）`).FindStringSubmatch(notice)
+	if m == nil {
+		t.Fatalf("partial-rows notice lacks the shown/window counts: %s", notice)
+	}
+	shown, _ := strconv.Atoi(m[1])
+	window, _ := strconv.Atoi(m[2])
+	if window != count || shown <= 0 || shown >= count {
+		t.Fatalf("partial-rows notice says shown=%d window=%d, want 0<shown<%d", shown, window, count)
+	}
+	if len(rows) != shown {
+		t.Fatalf("type=evidence rows = %d, notice claims %d:\n%s", len(rows), shown, out)
+	}
+	for i, row := range rows {
+		if got := cliFieldValue(row, "id"); got != ids[i] {
+			t.Fatalf("row %d = %q, want the first %d ids in order (%q)", i, got, shown, ids[i])
+		}
+	}
+	for _, want := range []string{"更小的 evidence_limit", "HTTP", "不是证据不存在或被删"} {
+		if !strings.Contains(notice, want) {
+			t.Fatalf("partial-rows notice missing %q: %s", want, notice)
+		}
+	}
+	// Moving the offset is not the remedy for cut rows; the notice must not
+	// advertise evidence_offset as a way to recover them.
+	if strings.Contains(notice, "evidence_offset=") {
+		t.Fatalf("partial-rows notice points at evidence_offset instead of a smaller limit: %s", notice)
+	}
+
+	// A smaller evidence_limit makes the window small enough that every row fits.
+	small, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_rows", "--evidence-offset", "0", "--evidence-limit", "5")
+	if code != 0 {
+		t.Fatalf("small window exit = %d, stderr = %s", code, errOut)
+	}
+	if rows := cliEvidenceLines(small); len(rows) != 5 {
+		t.Fatalf("small window rows = %d, want 5:\n%s", len(rows), small)
+	}
+	if strings.Contains(small, "证据行只展示了前") || strings.Contains(small, "本页预算不足以展示") {
+		t.Fatalf("a 5-row window should fit without a partial-rows notice:\n%s", small)
+	}
+	if len(small) > cliMaxBytes {
+		t.Fatalf("small window = %d bytes, want <= %d", len(small), cliMaxBytes)
+	}
+}
+
+// A blocked evidence id is an atomic budget failure: the item itself cannot be
+// shown, but later evidence ids remain reachable. The notice must send the
+// reader to HTTP/original for the blocked item, must not invite a loop on the
+// same offset, and must give the exact next offset and count of later ids.
+func TestCLIFactsDetailBlockedEvidenceStillListsLaterIDs(t *testing.T) {
+	hugeID := "evidence-" + strings.Repeat("x", 20000)
+	f := cliDetailFact("f_more", "正文仍可读", []string{hugeID, "e_next"})
+	digest := strings.Repeat("b", 64)
+	visible := model.Evidence{
+		ID: "e_next", Name: "ok.txt", Size: 7,
+		URI: ".evidence/objects/" + digest, Digest: digest,
+	}
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/facts/f_more"): cliDetailFixtureWithEvidence(t, f, []model.Evidence{visible}),
+	})
+
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_more", "--evidence-offset", "0", "--evidence-limit", "2")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	if len(out) > cliMaxBytes {
+		t.Fatalf("blocked page = %d bytes, want <= %d", len(out), cliMaxBytes)
+	}
+	ev := cliEvidenceRow(t, out)
+	if !ev.blocked || ev.returned != 0 || !ev.hasMore || ev.next != 0 || ev.count != 2 || ev.offset != 0 {
+		t.Fatalf("blocked window = %+v, want blocked=true returned=0 has_more=true next empty count=2 offset=0", ev)
+	}
+	if rows := cliEvidenceLines(out); len(rows) != 0 {
+		t.Fatalf("blocked page rendered %d type=evidence row(s):\n%s", len(rows), out)
+	}
+	notice := cliFindLine(t, out, "type=notice")
+	for _, want := range []string{
+		"单条证据 ID 本身超过本页预算", "该条无法在本页展示",
+		"拆 ids 无效", "改用 HTTP 读取该事实或读原件", "不要循环重试同一 offset",
+		"其后还有 1 个证据 ID", "可用 evidence_offset=1 继续",
+	} {
+		if !strings.Contains(notice, want) {
+			t.Fatalf("blocked notice missing %q: %s", want, notice)
+		}
+	}
+	if strings.Contains(notice, "没有后续证据") || strings.Contains(notice, "其后没有更多") {
+		t.Fatalf("blocked notice denied later evidence that exists: %s", notice)
+	}
+
+	// Following the stated offset reaches the later id and shows its row; the
+	// blocked item is not re-requested and the notice does not repeat.
+	next, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_more", "--evidence-offset", "1", "--evidence-limit", "2")
+	if code != 0 {
+		t.Fatalf("follow-up exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, next, false, "")
+	ev2 := cliEvidenceRow(t, next)
+	if ev2.blocked || ev2.offset != 1 || ev2.returned != 1 || ev2.hasMore || ev2.next != 0 || ev2.count != 2 {
+		t.Fatalf("follow-up window = %+v, want offset=1 returned=1 complete", ev2)
+	}
+	rows := cliEvidenceLines(next)
+	if len(rows) != 1 {
+		t.Fatalf("follow-up type=evidence rows = %d, want 1:\n%s", len(rows), next)
+	}
+	if got := cliFieldValue(rows[0], "id"); got != "e_next" {
+		t.Fatalf("follow-up row id = %q, want e_next", got)
+	}
+	if got := cliFieldValue(rows[0], "name"); got != "ok.txt" {
+		t.Fatalf("follow-up row name = %q, want ok.txt", got)
+	}
+	if got := cliFieldValue(rows[0], "uri"); got != ".evidence/objects/"+digest {
+		t.Fatalf("follow-up row uri = %q, want the full openable address", got)
+	}
+	if strings.Contains(next, "该条无法在本页展示") || strings.Contains(next, "其后还有") {
+		t.Fatalf("follow-up page repeated the blocked notice:\n%s", next)
 	}
 }

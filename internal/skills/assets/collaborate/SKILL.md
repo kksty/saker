@@ -5,7 +5,7 @@ description: 执行者平台手册：身份、登录材料与浏览器现场、�
 
 # 协作
 
-`GET $API/intents/<id>/readiness` 列出本意图挂载的事实：各自的状态、断言版本、观察时间、原件校验结果；默认只检查证据行是否可核对（`not_checked`），要在返回里得到 `intact`/`missing`/`invalid` 需加 `?verify_bytes=1`（会重新哈希原件）。挂载表示这条意图建立在这些事实上，不代表它们已成立；是否采信按正文、证据和核验记录自己判断。执行者不改别人的事实与核验记录；自己的声明可更正，写错的整条可撤回。
+`GET $API/intents/<id>/readiness`（原生 `saker_readiness` 同口径）列出本意图挂载的事实：首行给 `intent`、`target_entity_refs`、`premises`，随后顶部 `notice` 说明它不分页、被截断时走 HTTP 读全部；每条给状态、断言版本（未知省略）、观察/生效时间、`entity_ref`/`scope`（跨目标标 `premise_out_of_scope=true`，不拦派发）、`integrity` 与原因，有核验记录时给 `review_id`/`verifier_run`。原生读不哈希原件：有证据的前提默认 `integrity=not_checked`（不是通过）；要在返回里得到 `intact`/`missing`/`invalid`，经 HTTP 请求同地址加 `?verify_bytes=1`（会重新哈希原件）。挂载表示这条意图建立在这些事实上，不代表它们已成立；是否采信按正文、证据和核验记录自己判断。执行者不改别人的事实与核验记录；自己的声明可更正，写错的整条可撤回。
 
 事实可声明 `entity_ref` 记录明确的实体身份；经验声明可带 `from_fact_ids` 和 `pattern`，关联已有来源及明确的有向关系；系统记录本轮来源 run 和事实版本。未声明的身份和来源不自动猜补。匹配结果只描述已记录的条件，`unknown` 不表示成立。
 
@@ -47,7 +47,9 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 `$BATTLE` 只读：动作仍走 `$API`；多数动作由服务端按你的身份限定范围，整理打法（见「整理打法」）对全项目的条目生效；
 操作员收件箱不在只读范围里。
 
-只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是本次输出被展示预算截断（此时 `next_cursor` 为空，换小 `limit` 重试同一段），`has_more`/`next_cursor` 是服务端分页（完整页把 `next_cursor` 原样传给 `cursor`）；`board`、`wake`、`readiness` 不分页。工具不可用时，再用 `"$SAKER_BIN"` 的读命令或 `$BATTLE` 接口兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
+只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`board`、`wake`、`readiness` 不分页：没有 `limit`/`cursor`，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容，截断不表示没有后页。
+
+`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。完整枚举用 HTTP API（`/api/intents`、`/api/facts`、`/api/changes`、`/api/graph`、`/api/focus`）。工具不可用时，再用 `"$SAKER_BIN"` 的读命令或 `$BATTLE` 接口兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
 
 ## 本轮工作
 
@@ -199,7 +201,7 @@ curl -s -H "$AUTH" -X POST "$API/intents/in_x/run"
 
 ## 读当前事实
 
-`.saker/run-input.json` 的 `graph` 指向本轮的冻结快照。下面的接口读取当前账本：
+本轮有挂载、参考或固定事实时，`.saker/run-input.json` 的 `graph` 指向本轮的冻结快照；没有时 `run-input.json` 与 context 文件可跳过，优先用原生只读工具按需查看账本。下面的接口读取当前账本：
 
 ```sh
 curl -s -H "$AUTH" "$API/facts?intent=in_x&limit=20"
@@ -207,7 +209,7 @@ curl -s -H "$AUTH" "$API/facts?q=thinkphp&kind=vuln"
 curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记录）
 ```
 
-列表只有标题/摘要/证据引用；正文和证据行在单条接口里。证据行的 `uri` 相对 cases 根（保全后的原件形如
+`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
 `.evidence/objects/<摘要>`），按本轮 case 目录解析时在前面加 `../`；已有原件就引用它，不要重复采集。
 复核记录不在执行者的接口里，原件是否完整看 readiness 的校验结果。别人的结论按账本现状读取，要引用就说明来源与证据。
 
@@ -272,12 +274,12 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$API/intents/$SE
 
 `.saker/run-input.json` 就绪时，`context` 指向本轮完整的挂载事实目录和分页文件，`graph` 指向有界图谱。使用同一参与者身份可实时查询：
 
-- `GET $API/facts?q=&kind=&intent=&status=&tag=&cursor=&limit=50`，过滤取交集，沿 next_cursor 读到 has_more=false。
+- `GET $API/facts?q=&kind=&intent=&status=&tag=&cursor=&limit=50`，过滤取交集；以 `has_more` 为准续读（false 时忽略 `next_cursor`）。
 - `GET $API/graph?root=intent:<自己的 intent_id>&direction=ancestors&depth=0`，或从 fact 读前驱/后继。边界 not_loaded 可以继续展开，与 missing、withdrawn 不同。
 - `.saker/inputs/<run_id>/.saker/context/premises-*.json` 是本意图挂载事实的目录（`run-input.json` 的 `context` 指向 `.saker/inputs/<run_id>/.saker/context.json`，其 `pages` 列出各页；每行只有 `id`/`version`/`state`，可带 `applies_to`）：`recorded` 记录在账本里（登记的原件打不开只算证据缺口：派发照常，另记 gap）；`withdrawn` 已被作者撤回；`missing` 被引用但账本里没有。挂载不是背书。
 - `POST $API/facts/<id>/withdraw`，正文 `{"reason":"…"}`：撤回本意图写错的整条事实（写入探针、重复项）。它只把记录移出可用面（不能支持目标完成、交接或报告），不删除记录与证据；作者可撤回自己写的事实，操作员可撤回任何事实。不要再用一条“已作废”的 note 去覆盖脏记录。
 - `PUT $API/intents/$SELF/context`：整份替换自己意图的阅读选择，正文 `{"version":<当前 context_version>,"references":["f_x"],"pins":["f_y"],"entities":["entity:…"]}`。版本 CAS：409 表示版本或当前 run 所有权已变化，重读后再提交；参与者只能编辑自己当前 run 持有的意图。
-- `GET $API/focus?intent=$SELF`：按任务返回 hot/warm/cold 计数与页目录；`&layer=cold` 续读冷层索引，冷层或索引没列出的条目仍可按 id 读正文。
+- `GET $API/focus?intent=$SELF`：省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引，`&layer=cold` 续读冷层；输出的 `layer=focus` 可回传；`withheld=true` 不是空事实；冷层或索引没列出的条目仍可按 id 读正文。
 - `GET $API/resources?intent=$SELF`：查看浏览器、动作、等待、会话等执行现场资源的持有者与状态；只读投影，不代替领取/归还或结果登记。
 - `GET $API/experience?intent=<自己的 intent_id>` 获取带条件与来源的经验候选，是否适用由你判断；它不自动创建意图。
 - `GET $API/context` 获取本意图的持久化交付；处理后或保存待处理引用后，`POST $API/context/ack`，正文 delivery_id。投递成功不表示已经处理。

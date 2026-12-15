@@ -131,6 +131,8 @@ type FocusQuery struct {
 // FocusFact is one index row. It carries the summary layer only — the doc body
 // (commands, raw output) stays in the ledger and is read by fact id, and a
 // missing record_version is honest: it is omitted rather than reported as 0.
+// A session-facing row whose assertion content is withheld keeps its identity
+// and read path and carries Withheld in place of the summary layer.
 type FocusFact struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind,omitempty"`
@@ -147,14 +149,19 @@ type FocusFact struct {
 	// Missing marks a referenced premise that is absent from this snapshot. It
 	// is a property of the projection, not of a ledger row; a present row with
 	// no withdrawal is active. Missing and withdrawn are independent.
-	Missing       bool       `json:"missing,omitempty"`
-	Temperature   string     `json:"temperature"`
-	Reasons       []string   `json:"reasons"`
-	ClaimVersion  uint64     `json:"claim_version,omitempty"`
-	RecordVersion *uint64    `json:"record_version,omitempty"`
-	SourceRun     string     `json:"source_run_id,omitempty"`
-	ObservedAt    *time.Time `json:"observed_at,omitempty"`
-	EffectiveAt   *time.Time `json:"effective_at,omitempty"`
+	Missing bool `json:"missing,omitempty"`
+	// Withheld is set only on a session-facing view: it names why the row's
+	// assertion content is not shown. Identity, heat, reasons and the read path
+	// stay, so the reader can re-read the current version by id. An operator
+	// read and the ledger itself never set it.
+	Withheld      *model.FactWithheld `json:"withheld,omitempty"`
+	Temperature   string              `json:"temperature"`
+	Reasons       []string            `json:"reasons"`
+	ClaimVersion  uint64              `json:"claim_version,omitempty"`
+	RecordVersion *uint64             `json:"record_version,omitempty"`
+	SourceRun     string              `json:"source_run_id,omitempty"`
+	ObservedAt    *time.Time          `json:"observed_at,omitempty"`
+	EffectiveAt   *time.Time          `json:"effective_at,omitempty"`
 	// SummaryTruncated marks that this index row clipped the fact's summary to
 	// FocusSummaryRunes. A short summary ending in "…" is not marked.
 	SummaryTruncated bool `json:"summary_truncated,omitempty"`
@@ -464,6 +471,43 @@ func focusRow(f model.Fact, reasons map[string][]string, versions map[string]uin
 	}
 	row.Temperature = focusTemperature(row.Reasons)
 	return row
+}
+
+// The stable notes a withheld focus row carries alongside its reason. The
+// reasons are model.Withheld*; the notes say what happened and, for a changed
+// assertion, how to re-read the current version. A withheld row keeps its id
+// and Query, so the note can be acted on without guessing.
+const (
+	FocusWithheldNoteMissing          = "本次读取未展示正文：该记录当前不可见，已不在账本中"
+	FocusWithheldNoteWithdrawn        = "本次读取未展示正文：该记录已撤回"
+	FocusWithheldNoteAssertionChanged = "本次读取未展示正文：该记录已有更新断言，请按 id 重读当前版本"
+)
+
+// WithholdFocusFact replaces one row's assertion content with a withheld
+// placeholder. Every value that belonged to the old assertion (title, summary,
+// claim/record version, times, scope, source run) is cleared; identity, Kind,
+// Temperature, Reasons and Query stay so the row is still locatable. Withdrawn
+// and Missing are derived from the reason, so the state flags and the withheld
+// reason cannot disagree: missing -> Missing, withdrawn -> Withdrawn,
+// assertion_changed -> neither. SummaryTruncated is cleared too: it describes
+// the summary that was withheld, and a withheld row must not claim its hidden
+// summary was truncated.
+//
+// The caller decides the reason from the authority: the live ledger for a
+// session read, or the projection's own state for the on-disk index.
+func WithholdFocusFact(row *FocusFact, reason, note string) {
+	row.Withheld = &model.FactWithheld{Reason: reason, Note: note}
+	row.Withdrawn = reason == model.WithheldWithdrawn
+	row.Missing = reason == model.WithheldMissing
+	row.Title = ""
+	row.Summary = ""
+	row.ClaimVersion = 0
+	row.RecordVersion = nil
+	row.ObservedAt = nil
+	row.EffectiveAt = nil
+	row.AppliesTo = nil
+	row.SourceRun = ""
+	row.SummaryTruncated = false
 }
 
 // focusTemperature is the projection rule: required/pinned/reference are hot,

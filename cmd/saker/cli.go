@@ -8,7 +8,7 @@ package main
 // can read the battlefield directly:
 //
 //	saker board
-//	saker focus --intent in_x [--layer hot|warm|cold] [--limit N] [--cursor C]
+//	saker focus --intent in_x [--layer focus|hot|warm|cold] [--limit N] [--cursor C]
 //	saker facts [--ids f_1,f_2] [--q 关键词] [--kind vuln] [--intent in_x] [--limit N] [--cursor C]
 //	saker facts --ids f_1 [--doc-offset N] [--doc-limit N] [--evidence-offset N] [--evidence-limit N]
 //	saker changes [--since N] [--cursor C] [--limit N]
@@ -338,10 +338,19 @@ func cliDecode(body []byte, v any) error {
 
 // ---- errors ----
 
+// cliFail prints a failed read. A direct API error keeps the `error=<status>
+// <body>` shape; a wrapped one (for example "读取事实 f_x 失败：…") keeps its
+// wrapper text, because that context is what tells the reader which id in a
+// batch failed. The wrapped API error's own Error() still embeds "<status>
+// <body>", so the status and body stay readable either way.
 func cliFail(stderr io.Writer, err error) int {
 	var apiErr *cliAPIError
 	if errors.As(err, &apiErr) {
-		fmt.Fprintf(stderr, "error=%d %s\n", apiErr.status, apiErr.body)
+		if err == apiErr {
+			fmt.Fprintf(stderr, "error=%d %s\n", apiErr.status, apiErr.body)
+			return 1
+		}
+		fmt.Fprintf(stderr, "error=%s\n", cliClean(err.Error()))
 		return 1
 	}
 	fmt.Fprintf(stderr, "error=request %s\n", cliClean(err.Error()))
@@ -446,6 +455,31 @@ func cliRecordText(kind, key, text string, pairs ...string) string {
 	b.WriteString(key)
 	b.WriteString("=")
 	b.WriteString(cliLongField(text))
+	return b.String()
+}
+
+// cliRecordProse is cliRecord with one long prose field at a chosen position:
+// the values before it are clipped labels, the prose keeps cliLongField's
+// 400-rune budget, and the values after it are labels again. The fixed field
+// order of the record survives without forcing the prose to the end of the line.
+func cliRecordProse(kind, key, prose string, before, after []string) string {
+	var b strings.Builder
+	b.WriteString("type=")
+	b.WriteString(kind)
+	writePairs := func(pairs []string) {
+		for i := 0; i+1 < len(pairs); i += 2 {
+			b.WriteString("\t")
+			b.WriteString(pairs[i])
+			b.WriteString("=")
+			b.WriteString(cliField(pairs[i+1]))
+		}
+	}
+	writePairs(before)
+	b.WriteString("\t")
+	b.WriteString(key)
+	b.WriteString("=")
+	b.WriteString(cliLongField(prose))
+	writePairs(after)
 	return b.String()
 }
 
@@ -569,7 +603,8 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 	v := resp.View
 	out.line(cliRecord("project",
 		"paused", cliBool(resp.ProjectPaused),
-		"pause_kind", resp.ProjectPauseKind))
+		"pause_kind", resp.ProjectPauseKind,
+		"generated_at", cliTime(v.GeneratedAt)))
 	out.line(cliRecord("counts", "scope", "intents",
 		"total", cliInt(v.Intents.Total),
 		"pending", cliInt(v.Intents.Pending),
@@ -602,6 +637,11 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 	out.line(cliRecord("counts", "scope", "redispatch",
 		"directions", cliInt(v.Redispatch.Directions),
 		"extra_attempts", cliInt(v.Redispatch.Total)))
+	// The bounded readings sit between the ledger counts and the lists: a
+	// reader sees how full the project is, who is on the same recorded entity,
+	// which live sessions need a look, how the last counted round moved, and
+	// which lists the server cut to its top-N before reading any list row.
+	renderBoardReadings(out, v)
 	// The goal statement is the anchor a cold-loaded commander has to see; the
 	// count alone cannot say what "done" means.
 	for _, g := range v.Goals.Open {
@@ -641,9 +681,12 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 			"tier", it.Tier))
 	}
 	// The frontier is the dispatch view: an open direction whose premise was
-	// withdrawn is dead work, not pending work.
+	// withdrawn is dead work, not pending work. The row also carries how the
+	// previous attempt ended, how many facts it declared, and the latest
+	// evaluator verdict: an unjudged direction omits eval_pass (absent is not
+	// "failed"), and a cross-target premise is named without blocking dispatch.
 	for _, f := range v.Frontier {
-		out.line(cliRecord("frontier",
+		pairs := []string{
 			"id", f.ID,
 			"title", f.Title,
 			"status", f.Status,
@@ -651,7 +694,17 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 			"prerequisites", cliInt(f.Prerequisites),
 			"no_premise", cliBool(f.NoPremise),
 			"blocked", strings.Join(f.Blocked, ","),
-			"premise_changed", strings.Join(f.PremiseChanged, ",")))
+			"premise_changed", strings.Join(f.PremiseChanged, ","),
+			"premise_out_of_scope", strings.Join(f.PremiseOutOfScope, ","),
+		}
+		if f.EvalPass != nil {
+			pairs = append(pairs, "eval_pass", cliBool(*f.EvalPass))
+		}
+		pairs = append(pairs,
+			"eval_reason", f.EvalReason,
+			"last_stop", f.LastStop,
+			"declared", cliInt(f.Declared))
+		out.line(cliRecord("frontier", pairs...))
 	}
 	// Done titles only: the ledger has no detail row for them in the board.
 	for _, title := range v.Done {
@@ -695,12 +748,107 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 	}
 }
 
+// renderBoardReadings prints the board's bounded readings before its lists:
+// concurrency capacity, cross-direction coordination, session-health attention,
+// the last counted round's progress counters, and one limits row for every list
+// the server cut to its top-N. A limits row is the server's bound, not this
+// writer's display truncation: truncated/dropped in the trailer stay separate.
+func renderBoardReadings(out *cliWriter, v board.View) {
+	// Capacity.Free is nil when the project is uncapped: the field is omitted
+	// rather than printed as 0 or an empty value that could read as "no slot".
+	if c := v.Capacity; c != nil {
+		pairs := []string{"limit", cliInt(c.Limit), "running", cliInt(c.Running)}
+		if c.Free != nil {
+			pairs = append(pairs, "free", cliInt(*c.Free))
+		}
+		out.line(cliRecord("capacity", pairs...))
+	}
+	if c := v.Coordination; c != nil {
+		out.line(cliRecord("coordination",
+			"entities", cliInt(len(c.Entities)),
+			"entity_total", cliInt(c.EntityTotal),
+			"unreconciled", cliInt(len(c.Unreconciled)),
+			"unreconciled_total", cliInt(c.UnreconciledTotal),
+			"running_without_entity", cliInt(c.RunningWithoutEntityCount)))
+		for _, e := range c.Entities {
+			out.line(cliRecord("coordination_entity",
+				"entity", e.EntityRef,
+				"running", cliInt(e.Running),
+				"intents", strings.Join(e.RunningIntents, ","),
+				"facts", cliInt(e.Facts)))
+		}
+	}
+	for _, a := range v.RunAttention {
+		out.line(cliRecordText("run_attention", "detail", a.Detail,
+			"run", a.Run,
+			"intent", a.IntentID,
+			"reasons", strings.Join(a.Reasons, ",")))
+	}
+	if p := v.Progress; p != nil {
+		at := ""
+		if p.At != nil {
+			at = cliTime(*p.At)
+		}
+		out.line(cliRecord("progress",
+			"activity", cliInt(p.Activity),
+			"knowledge", cliInt(p.Knowledge),
+			"acceptance", cliInt(p.Acceptance),
+			"at", at))
+	}
+	for _, l := range cliBoardLimits(v) {
+		out.line(cliRecord("limits",
+			"list", l.list,
+			"shown", cliInt(l.shown),
+			"total", cliInt(l.total),
+			"cut", "true"))
+	}
+}
+
+// cliBoardLimit is one server-side cut list: the rows in the view versus the
+// ledger total. Only shown < total is emitted, so an uncut list has no limits
+// row and the reader never mistakes the bound for a display truncation.
+type cliBoardLimit struct {
+	list         string
+	shown, total int
+}
+
+// cliBoardLimits derives the cut lists from the same counts the board prints
+// (open = pending - stopped; findings = all facts - notes), so a limits total
+// can never disagree with a counts row.
+func cliBoardLimits(v board.View) []cliBoardLimit {
+	openTotal := v.Intents.Pending - v.Intents.Stopped
+	if openTotal < 0 {
+		openTotal = 0
+	}
+	findingsTotal := v.Facts.Total - v.Facts.Notes
+	if findingsTotal < 0 {
+		findingsTotal = 0
+	}
+	all := []cliBoardLimit{
+		{"open", len(v.Open), openTotal},
+		{"stopped", len(v.Stopped), v.Intents.Stopped},
+		{"waiting", len(v.Waiting), v.Intents.Waiting},
+		{"running", len(v.Running), v.Intents.Running},
+		{"done", len(v.Done), v.Intents.Done},
+		{"frontier", len(v.Frontier), v.Intents.Pending},
+		{"findings", len(v.RecentFindings), findingsTotal},
+		{"notes", len(v.RecentNotes), v.Facts.Notes},
+	}
+	out := make([]cliBoardLimit, 0, len(all))
+	for _, l := range all {
+		if l.shown < l.total {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // ---- focus ----
 
 func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("focus")
 	intent := fs.String("intent", "", "意图 id（缺省取 $SAKER_SELF）")
-	layer := fs.String("layer", "", "hot|warm|cold（缺省全部）")
+	layer := fs.String("layer", "", "focus|hot|warm|cold（缺省 focus = 热层+温层；cold 为冷层续读）")
 	cursor := fs.String("cursor", "", "上一页返回的 next_cursor（原样透传）")
 	limit := fs.Int("limit", 0, "每页条数（0 = CLI 默认页大小）")
 	if ok, code := cliParse(fs, args, stdout, stderr); !ok {
@@ -717,10 +865,12 @@ func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		return cliInvalid(stderr, "--intent 必填（或设置 SAKER_SELF）")
 	}
 	layerName := strings.TrimSpace(*layer)
+	// "focus" is the task's default bounded layer (hot + warm); omitted and
+	// focus are the same request. cold is the explicit continuation.
 	switch layerName {
-	case "", "hot", "warm", "cold":
+	case "", "focus", "hot", "warm", "cold":
 	default:
-		return cliInvalid(stderr, "--layer 只能是 hot/warm/cold")
+		return cliInvalid(stderr, "--layer 只能是 focus/hot/warm/cold")
 	}
 	conn, err := cfg.resolve(getenv)
 	if err != nil {
@@ -749,24 +899,20 @@ func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) strin
 // the digest's trailer already carries the focus page's has_more/next_cursor and
 // a second cursor in the body could contradict a later display cut.
 func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
+	// The counts line names the frozen snapshot (epoch/seq) the page was read
+	// at, so a reader can tell two pages of one projection from a projection
+	// that moved between reads.
 	out.line(cliRecord("counts", "scope", "focus",
 		"intent", page.Intent,
 		"layer", page.Layer,
 		"hot", cliInt(page.Hot),
 		"warm", cliInt(page.Warm),
 		"cold", cliInt(page.Cold),
-		"total", cliInt(page.Total)))
+		"total", cliInt(page.Total),
+		"epoch", page.Version.Epoch,
+		"seq", cliUint(page.Version.Seq)))
 	for _, f := range page.Facts {
-		out.line(cliRecordText("fact", "summary", f.Summary,
-			"scope", "focus",
-			"id", f.ID,
-			"kind", f.Kind,
-			"withdrawn", cliBool(f.Withdrawn),
-			"missing", cliBool(f.Missing),
-			"temperature", f.Temperature,
-			"reasons", strings.Join(f.Reasons, ","),
-			"claim_version", cliUint(f.ClaimVersion),
-			"title", f.Title))
+		out.line(cliFocusFactRecord(f))
 	}
 	if !pageRow {
 		return
@@ -786,6 +932,51 @@ func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
 		"has_more", cliBool(page.HasMore),
 		"next_cursor", cursor,
 		"total", cliInt(page.Total)))
+}
+
+// cliFocusFactRecord renders one focus row. A visible row carries its assertion
+// summary layer (claim version, title, summary, scope and times); a withheld
+// row carries only identity, state, heat and reasons plus why the content is
+// absent, so a withheld row cannot be read as an empty fact. claim_version is
+// omitted when unknown (0), never printed as 0; applies_to and the times are
+// omitted when absent; summary_truncated appears only when the summary was
+// actually clipped (by the projection or by this row's 400-rune budget).
+func cliFocusFactRecord(f retrieval.FocusFact) string {
+	base := []string{
+		"scope", "focus",
+		"id", f.ID,
+		"kind", f.Kind,
+		"withdrawn", cliBool(f.Withdrawn),
+		"missing", cliBool(f.Missing),
+		"temperature", f.Temperature,
+		"reasons", strings.Join(f.Reasons, ","),
+	}
+	if f.Withheld != nil {
+		base = append(base,
+			"withheld", "true",
+			"withheld_reason", f.Withheld.Reason,
+			"withheld_note", f.Withheld.Note)
+		return cliRecord("fact", base...)
+	}
+	before := base
+	if f.ClaimVersion != 0 {
+		before = append(before, "claim_version", cliUint(f.ClaimVersion))
+	}
+	before = append(before, "title", f.Title)
+	var after []string
+	if f.SummaryTruncated || len([]rune(cliClean(f.Summary))) > cliTextRunes {
+		after = append(after, "summary_truncated", "true")
+	}
+	if f.AppliesTo != nil {
+		after = append(after, "applies_to", f.AppliesTo.Label())
+	}
+	if f.ObservedAt != nil {
+		after = append(after, "observed_at", cliTime(*f.ObservedAt))
+	}
+	if f.EffectiveAt != nil {
+		after = append(after, "effective_at", cliTime(*f.EffectiveAt))
+	}
+	return cliRecordProse("fact", "summary", f.Summary, before, after)
 }
 
 // ---- facts ----
@@ -844,21 +1035,29 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	if len(factIDs) > 0 {
 		// The list endpoint cannot filter by id; one depth read per id is the
 		// honest shape and keeps the total request count visible to the model.
+		// The batch is atomic: any id that fails aborts the whole read with the
+		// failing id in the error, and no partial rows are printed. A caller
+		// that wants partial results reads the ids one at a time.
 		facts := make([]model.Fact, 0, len(factIDs))
+		evidenceByID := make(map[string]model.Evidence)
 		for _, id := range factIDs {
 			body, err := conn.get("/facts/"+url.PathEscape(id), nil)
 			if err != nil {
-				return cliFail(stderr, err)
+				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
 			var one struct {
-				Fact model.Fact `json:"fact"`
+				Fact     model.Fact       `json:"fact"`
+				Evidence []model.Evidence `json:"evidence"`
 			}
 			if err := cliDecode(body, &one); err != nil {
-				return cliFail(stderr, err)
+				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
 			facts = append(facts, one.Fact)
+			for _, ev := range one.Evidence {
+				evidenceByID[ev.ID] = ev
+			}
 		}
-		renderFactDetails(out, facts, factDetailOptions{
+		renderFactDetails(out, facts, evidenceByID, factDetailOptions{
 			docOffset:      *docOffset,
 			docLimit:       *docLimit,
 			evidenceOffset: *evidenceOffset,
@@ -881,18 +1080,34 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	if err := cliDecode(body, &page); err != nil {
 		return cliFail(stderr, err)
 	}
-	renderFacts(out, page.Facts)
+	renderFacts(out, &page, *query, *kind, *intent)
 	out.finish(page.HasMore, page.NextCursor)
 	return 0
 }
 
-func renderFacts(out *cliWriter, facts []model.Fact) {
-	for _, f := range facts {
+// renderFacts prints the facts page header first — even for a zero-result query,
+// so "the page was read and matched nothing" cannot look like a failed read —
+// then one row per fact. The header echoes the filters and the snapshot
+// epoch/seq the rows were read at. A row's summary is clipped to cliFieldRunes
+// like every label; summary_truncated appears only when that clip actually
+// happened (an exactly-80-rune summary or a short one ending in "…" is not
+// marked). A withheld fact keeps its withheld identity record and gains no
+// summary fields.
+func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent string) {
+	out.line(cliRecord("page",
+		"scope", "facts",
+		"q", q,
+		"kind", kind,
+		"intent", intent,
+		"total", cliInt(page.Total),
+		"epoch", page.Version.Epoch,
+		"seq", cliUint(page.Version.Seq)))
+	for _, f := range page.Facts {
 		if f.Withheld != nil {
 			out.line(factWithheldRecord(f))
 			continue
 		}
-		out.line(cliRecord("fact",
+		pairs := []string{
 			"id", f.ID,
 			"kind", f.Kind,
 			"withdrawn", cliBool(f.Withdrawn()),
@@ -900,8 +1115,14 @@ func renderFacts(out *cliWriter, facts []model.Fact) {
 			"origin", f.Origin,
 			"declared_confidence", f.DeclaredConfidence,
 			"evidence", cliInt(len(f.EvidenceIDs)),
+			"claim_version", cliUint(f.ClaimVersion),
 			"title", f.Title,
-			"summary", f.Summary))
+			"summary", f.Summary,
+		}
+		if len([]rune(cliClean(f.Summary))) > cliFieldRunes {
+			pairs = append(pairs, "summary_truncated", "true")
+		}
+		out.line(cliRecord("fact", pairs...))
 	}
 }
 
@@ -947,13 +1168,33 @@ func cliChanges(args []string, stdout, stderr io.Writer, getenv func(string) str
 		"seq", cliUint(page.HighWatermark.Seq),
 		"pending", cliInt(page.Pending)))
 	for _, c := range page.Changes {
-		out.line(cliRecord("change",
+		// A change row carries identity and what changed, never the changed
+		// values or row titles: a value may be withheld or large, and the row
+		// is a pointer to the fact. fields/tx/reason appear only when recorded;
+		// fields clipped to 80 runes is marked so a short list does not look
+		// complete.
+		pairs := []string{
 			"seq", cliUint(c.Seq),
 			"kind", c.Kind,
 			"operation", c.Operation,
 			"id", c.ID,
 			"version", cliUint(c.Version),
-			"at", cliTime(c.At)))
+			"at", cliTime(c.At),
+		}
+		if len(c.Fields) > 0 {
+			joined := strings.Join(c.Fields, ",")
+			pairs = append(pairs, "fields", joined)
+			if len([]rune(cliClean(joined))) > cliFieldRunes {
+				pairs = append(pairs, "fields_truncated", "true")
+			}
+		}
+		if c.Transaction != "" {
+			pairs = append(pairs, "tx", c.Transaction)
+		}
+		if c.Reason != "" {
+			pairs = append(pairs, "reason", c.Reason)
+		}
+		out.line(cliRecord("change", pairs...))
 	}
 	out.finish(page.HasMore, page.NextCursor)
 	return 0
@@ -962,16 +1203,29 @@ func cliChanges(args []string, stdout, stderr io.Writer, getenv func(string) str
 // ---- readiness ----
 
 type cliReadiness struct {
-	IntentID string `json:"intent_id"`
-	Premises []struct {
+	IntentID         string   `json:"intent_id"`
+	TargetEntityRefs []string `json:"target_entity_refs"`
+	Premises         []struct {
 		ID           string `json:"id"`
 		Title        string `json:"title,omitempty"`
 		ClaimVersion uint64 `json:"claim_version,omitempty"`
 		Status       string `json:"status"`
 		ObservedAt   string `json:"observed_at,omitempty"`
-		Reason       string `json:"reason,omitempty"`
-		Notice       string `json:"notice,omitempty"`
-		Integrity    string `json:"integrity"`
+		// EffectiveAt is the document-declared effective time in the stored
+		// zone; empty means the document did not provide one, never filled
+		// from observed_at.
+		EffectiveAt string `json:"effective_at,omitempty"`
+		Reason      string `json:"reason,omitempty"`
+		Notice      string `json:"notice,omitempty"`
+		Integrity   string `json:"integrity"`
+		// EntityRef/Scope position the premise against this direction's target
+		// entity set (own|other|unknown); OutOfScope repeats "other" as a
+		// non-blocking hint, never a dispatch refusal.
+		EntityRef   string `json:"entity_ref,omitempty"`
+		Scope       string `json:"scope,omitempty"`
+		OutOfScope  bool   `json:"premise_out_of_scope,omitempty"`
+		ReviewID    string `json:"review_id,omitempty"`
+		VerifierRun string `json:"verifier_run,omitempty"`
 	} `json:"premises"`
 }
 
@@ -1006,19 +1260,58 @@ func cliReadinessCmd(args []string, stdout, stderr io.Writer, getenv func(string
 	return 0
 }
 
+// renderReadiness prints the readiness header, the top notice and one row per
+// mounted premise. claim_version is omitted when unknown (0), never printed as
+// 0; effective_at/entity_ref/scope are always present (empty = unknown);
+// premise_out_of_scope appears only when true; review_id/verifier_run only when
+// a review record exists.
 func renderReadiness(out *cliWriter, r *cliReadiness) {
 	out.line(cliRecord("readiness",
+		"intent", r.IntentID,
+		"target_entity_refs", strings.Join(r.TargetEntityRefs, ","),
+		"premises", cliInt(len(r.Premises))))
+	// readiness has no pagination: a clipped output cannot be continued with a
+	// cursor, so the notice names the HTTP endpoint that returns every premise
+	// and says what not_checked means (the native read does not hash originals;
+	// ?verify_bytes=1 asks the HTTP path to check them).
+	out.line(cliRecordText("notice", "text", cliReadinessNotice(r.IntentID),
 		"intent", r.IntentID))
 	for _, p := range r.Premises {
-		out.line(cliRecordText("premise", "reason", p.Reason,
+		pairs := []string{
 			"id", p.ID,
 			"status", p.Status,
 			"integrity", p.Integrity,
-			"claim_version", cliUint(p.ClaimVersion),
+		}
+		if p.ClaimVersion != 0 {
+			pairs = append(pairs, "claim_version", cliUint(p.ClaimVersion))
+		}
+		pairs = append(pairs,
 			"observed_at", p.ObservedAt,
+			"effective_at", p.EffectiveAt,
+			"entity_ref", p.EntityRef,
+			"scope", p.Scope)
+		if p.OutOfScope {
+			pairs = append(pairs, "premise_out_of_scope", "true")
+		}
+		if p.ReviewID != "" {
+			pairs = append(pairs, "review_id", p.ReviewID)
+		}
+		if p.VerifierRun != "" {
+			pairs = append(pairs, "verifier_run", p.VerifierRun)
+		}
+		pairs = append(pairs,
 			"notice", p.Notice,
-			"title", p.Title))
+			"title", p.Title)
+		out.line(cliRecordText("premise", "reason", p.Reason, pairs...))
 	}
+}
+
+// cliReadinessNotice is the top readiness row: no pagination, the complete read
+// path, and the two integrity facts (native not_checked, HTTP ?verify_bytes=1).
+func cliReadinessNotice(intentID string) string {
+	path := "/api/intents/" + url.PathEscape(intentID) + "/readiness"
+	return "readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET " + path +
+		"；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。"
 }
 
 // ---- reviews ----
@@ -1082,8 +1375,11 @@ func renderReviews(out *cliWriter, reviews []model.Review) {
 // `## name`; each has its own budget inside cliWakeMaxBytes. The focus section
 // omits its `focus_page` row: the digest's trailer carries the focus page's
 // has_more/next_cursor, keeping the server's pagination answer while a display
-// cut still empties next_cursor. Messages are IOA-native now and are read with
-// the `ioa` tool, not through this digest.
+// cut still empties next_cursor. When a section drops rows, a
+// `type=notice section=<board|focus|readiness> dropped=<N>` row follows that
+// section before the next header, so the cut is attributed to the section that
+// lost rows without changing the trailer's cursor rule. Messages are IOA-native
+// now and are read with the `ioa` tool, not through this digest.
 func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("wake")
 	intent := fs.String("intent", "", "意图 id（缺省取 $SAKER_SELF）")
@@ -1132,11 +1428,30 @@ func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 
 	out := newCLIWriter(stdout, cliWakeMaxBytes)
+	// wakeNoticeReserve is held back from a section's budget so the notice that
+	// reports that section's dropped rows can still be written after the cap is
+	// restored. Without it a section that spent the whole output budget would
+	// drop the very notice that says rows were lost. The notice is part of the
+	// spare total budget, never the section's.
+	const wakeNoticeReserve = 128
 	writeSection := func(title string, budget int, render func()) {
+		// Count drops from before the section header: if the header itself
+		// could not be written, the section was cut too.
+		before := out.dropped
 		out.line("## " + title)
-		restore := out.cap(budget)
+		limit := budget
+		if spare := out.maxBody - out.used - wakeNoticeReserve; spare < limit {
+			limit = spare
+		}
+		if limit < 0 {
+			limit = 0
+		}
+		restore := out.cap(limit)
 		render()
 		restore()
+		if lost := out.dropped - before; lost > 0 {
+			out.line(cliRecord("notice", "section", title, "dropped", cliInt(lost)))
+		}
 	}
 	writeSection("board", 8<<10, func() { renderBoard(out, &boardResp) })
 	switch {

@@ -142,6 +142,41 @@ func cliFindLine(t *testing.T, out, prefix string) string {
 	return ""
 }
 
+// cliFindLines returns every line that starts with prefix, in output order.
+func cliFindLines(out, prefix string) []string {
+	var rows []string
+	for _, line := range cliLines(out) {
+		if strings.HasPrefix(line, prefix) {
+			rows = append(rows, line)
+		}
+	}
+	return rows
+}
+
+// cliHasField reports whether a record carries key=... at all, so a test can
+// tell an omitted optional field (claim_version when unknown, eval_pass when no
+// verdict exists) from one that is present with an empty value.
+func cliHasField(line, key string) bool {
+	for _, field := range strings.Split(line, "\t") {
+		if strings.HasPrefix(field, key+"=") {
+			return true
+		}
+	}
+	return false
+}
+
+// cliLineIndex returns the output line index of the first line with prefix.
+func cliLineIndex(t *testing.T, out, prefix string) int {
+	t.Helper()
+	for i, line := range cliLines(out) {
+		if strings.HasPrefix(line, prefix) {
+			return i
+		}
+	}
+	t.Fatalf("no line starts with %q in:\n%s", prefix, out)
+	return -1
+}
+
 // cliTrailer splits the four-line trailer every read verb ends with: display
 // truncation (truncated/dropped) and server pagination (has_more/next_cursor).
 // Reading it by position keeps a body row that mentions one of those keys from
@@ -223,30 +258,66 @@ func cliTestTime() time.Time {
 func cliBoardFixture(t *testing.T) string {
 	t.Helper()
 	longTitle := strings.Repeat("A", 100)
+	free := 3
+	pass := true
+	progressAt := cliTestTime().Add(2 * time.Minute)
 	fixture := struct {
 		board.View
 		ProjectPaused    bool   `json:"project_paused"`
 		ProjectPauseKind string `json:"project_pause_kind,omitempty"`
 	}{
 		View: board.View{
-			Intents:  board.Counts{Total: 4, Pending: 2, Stopped: 1, Running: 1, Done: 1},
-			Facts:    board.FactStats{Total: 3, WithEvidence: 2, Withdrawn: 1, Notes: 1},
+			GeneratedAt: cliTestTime(),
+			// Counts are deliberately larger than the top-N lists so every
+			// bounded list produces a limits row (open/stopped/done/frontier/
+			// findings/notes), while waiting and running are not cut.
+			Intents:  board.Counts{Total: 30, Pending: 12, Stopped: 2, Running: 1, Done: 17},
+			Facts:    board.FactStats{Total: 5, WithEvidence: 2, Withdrawn: 1, Notes: 2},
 			Evidence: 2,
 			Runs:     board.RunCounts{Total: 2, Running: 1, Done: 1},
 			Goals:    board.GoalStats{Total: 1, Open: []board.GoalItem{{ID: "g_1", Statement: "拿下管理员"}}},
-			Open: []board.Item{{
-				ID: "in_1", Title: longTitle, Status: "pending", Attempts: 1, CreatedAt: cliTestTime(),
+			Capacity: &board.Capacity{Limit: 4, Running: 1, Free: &free},
+			Coordination: &board.Coordination{
+				Entities: []board.EntityOccupancy{{
+					EntityRef: "host:10.0.0.5", Running: 1, RunningIntents: []string{"in_3"}, Facts: 2,
+				}},
+				EntityTotal:               2,
+				Unreconciled:              []board.ActionReconcile{{ActionID: "a_1", IntentID: "in_1", Name: "probe", Status: board.ActionNoStateFact}},
+				UnreconciledTotal:         1,
+				RunningWithoutEntity:      []string{"in_0"},
+				RunningWithoutEntityCount: 1,
+			},
+			RunAttention: []board.RunAttention{{
+				Run: "r_1", IntentID: "in_3", Reasons: []string{"compactions"},
+				Detail: "本会话已压缩 2 次（记忆有损）。可考虑换执行者接手或收口；不自动停止。",
 			}},
+			Progress: &board.ProgressStats{Activity: 4, Knowledge: 1, Acceptance: 1, At: &progressAt},
+			Open: []board.Item{
+				{ID: "in_1", Title: longTitle, Status: "pending", Attempts: 1, CreatedAt: cliTestTime()},
+				{ID: "in_4", Title: "第二条开放意图", Status: "pending", Attempts: 1, CreatedAt: cliTestTime()},
+			},
 			Stopped: []board.Item{{ID: "in_2", Title: "\x1b[31m停止\x1b[0m意图", Status: "pending", Attempts: 2, CreatedAt: cliTestTime()}},
 			Running: []board.Item{{
 				ID: "in_3", Title: "在跑意图", Status: "running", Attempts: 1, CreatedAt: cliTestTime(),
 				Pulse: &board.RunPulse{Run: "r_1", IdleSeconds: 42, Events: 17, DeclaredFacts: 1, LastKind: "tool_call", LastTool: "bash", LastText: "nmap -sV 10.0.0.5", OpenTools: 1, SessionActivity: "active"},
 			}},
+			Frontier: []board.FrontierItem{
+				{
+					ID: "in_1", Title: "开放意图", Status: "pending", Ready: true, Prerequisites: 1,
+					Blocked: []string{"f_9"}, PremiseChanged: []string{"f_8"},
+					PremiseOutOfScope: []string{"f_7"}, LastStop: "completed", Declared: 2,
+					EvalPass: &pass, EvalReason: "验收标准已满足", EvalRounds: 1,
+				},
+				// No evaluator verdict: eval_pass must be absent, not false.
+				{ID: "in_4", Title: "未评估意图", Status: "pending", Ready: false, LastStop: "error"},
+			},
+			Done: []string{"已完成的旧意图"},
 			RecentFindings: []board.Item{{
 				ID: "f_1", Title: "ThinkPHP RCE", Summary: "命令执行",
 				Kind: "vuln", Origin: "declared", Evidence: 2, IntentID: "in_1", CreatedAt: cliTestTime(),
 			}},
-			Playbooks: board.PlaybookStats{},
+			RecentNotes: []board.Item{{ID: "f_n", Title: "一条笔记", IntentID: "in_1", Tags: []string{"note"}}},
+			Playbooks:   board.PlaybookStats{},
 		},
 		ProjectPaused: false,
 	}
@@ -259,6 +330,8 @@ func cliBoardFixture(t *testing.T) string {
 
 func cliFocusFixture(t *testing.T) string {
 	t.Helper()
+	observedAt := cliTestTime()
+	effectiveAt := cliTestTime().Add(24 * time.Hour)
 	fixture := retrieval.FocusPage{
 		Intent: "in_1",
 		Layer:  "hot",
@@ -268,8 +341,13 @@ func cliFocusFixture(t *testing.T) string {
 			ID: "f_1", Kind: "vuln", Title: "ThinkPHP RCE", Summary: "入口已确认",
 			Temperature: "hot", Reasons: []string{"required", "pinned"},
 			ClaimVersion: 2, Query: "/api/facts/f_1",
+			AppliesTo:  &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
+			ObservedAt: &observedAt, EffectiveAt: &effectiveAt,
 		}},
-		PageInfo: retrieval.PageInfo{HasMore: true, NextCursor: "cur-focus-1", Total: 3},
+		PageInfo: retrieval.PageInfo{
+			HasMore: true, NextCursor: "cur-focus-1", Total: 3,
+			Version: store.ReadVersion{Epoch: "ep", Seq: 7},
+		},
 	}
 	b, err := json.Marshal(fixture)
 	if err != nil {
@@ -283,10 +361,13 @@ func cliFactsFixture(t *testing.T) string {
 	fixture := retrieval.FactPage{
 		Facts: []model.Fact{{
 			ID: "f_1", Kind: "vuln", IntentID: "in_1", Title: "ThinkPHP RCE",
-			Summary: "命令执行", DeclaredConfidence: "observed", Origin: "declared",
+			Summary: "命令执行", ClaimVersion: 2, DeclaredConfidence: "observed", Origin: "declared",
 			EvidenceIDs: []string{"e_1"}, CreatedAt: cliTestTime(),
 		}},
-		PageInfo: retrieval.PageInfo{HasMore: true, NextCursor: "cur-facts-1", Total: 7},
+		PageInfo: retrieval.PageInfo{
+			HasMore: true, NextCursor: "cur-facts-1", Total: 7,
+			Version: store.ReadVersion{Epoch: "ep", Seq: 9},
+		},
 	}
 	b, err := json.Marshal(fixture)
 	if err != nil {
@@ -302,10 +383,16 @@ func cliFactFixture(id, title string) string {
 func cliChangesFixture(t *testing.T) string {
 	t.Helper()
 	fixture := retrieval.ChangePage{
-		Changes: []store.Change{{
-			Seq: 3, Transaction: "tx", Kind: "fact", ID: "f_1", Version: 2,
-			Operation: "update", At: cliTestTime(),
-		}},
+		Changes: []store.Change{
+			{
+				Seq: 3, Transaction: "tx", Kind: "fact", ID: "f_1", Version: 2,
+				Operation: "update", Fields: []string{"summary", "title"},
+				Reason: "premise_lost:f_9", At: cliTestTime(),
+			},
+			// A create row with no transaction/fields/reason: those fields are
+			// omitted rather than printed empty.
+			{Seq: 4, Kind: "fact", ID: "f_2", Version: 1, Operation: "create", At: cliTestTime()},
+		},
 		NextCursor:    "cur-chg-1",
 		HasMore:       true,
 		HighWatermark: store.ReadVersion{Epoch: "ep", Seq: 5},
@@ -318,9 +405,20 @@ func cliChangesFixture(t *testing.T) string {
 	return string(b)
 }
 
-const cliReadinessFixture = `{"intent_id":"in_1",` +
-	`"premises":[{"id":"f_1","title":"前提：入口可达","claim_version":3,"status":"recorded",` +
-	`"observed_at":"2026-11-30 12:58","integrity":"not_checked","notice":"来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读"}]}`
+// cliReadinessFixture covers the three premise shapes the CLI must render
+// faithfully: a recorded premise with every optional field, a missing premise
+// (claim_version is unknown and must be omitted, never printed as 0), and an
+// out-of-scope premise (premise_out_of_scope=true, no review record).
+const cliReadinessFixture = `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
+	`"premises":[` +
+	`{"id":"f_1","title":"前提：入口可达","claim_version":3,"status":"recorded",` +
+	`"observed_at":"2026-11-30 12:58","effective_at":"2026-11-30 13:00","integrity":"not_checked",` +
+	`"entity_ref":"host:10.0.0.5","scope":"own","review_id":"rv_1","verifier_run":"r_9",` +
+	`"notice":"来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读"},` +
+	`{"id":"f_missing","status":"missing","integrity":"unknown","reason":"挂载记录不存在"},` +
+	`{"id":"f_other","title":"跨目标前提","claim_version":1,"status":"recorded","integrity":"none",` +
+	`"observed_at":"2026-11-30 13:05","effective_at":"","entity_ref":"host:10.0.0.9","scope":"other",` +
+	`"premise_out_of_scope":true}]}`
 
 func cliReviewsFixture(t *testing.T) string {
 	t.Helper()
@@ -433,12 +531,27 @@ func TestCLIBoardFormatting(t *testing.T) {
 	cliAssertTrailer(t, out, false, "")
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
-		"type=project\tpaused=false",
-		"type=counts\tscope=intents\ttotal=4\tpending=2\tstopped=1",
-		"type=counts\tscope=facts\ttotal=3\twithdrawn=1\twith_evidence=2\tnotes=1",
+		"type=project\tpaused=false\tpause_kind=\tgenerated_at=2026-01-02T03:04:05Z",
+		"type=counts\tscope=intents\ttotal=30\tpending=12\tstopped=2\trunning=1\twaiting=0\tdone=17\tparked=0",
+		"type=counts\tscope=facts\ttotal=5\twithdrawn=1\twith_evidence=2\tnotes=2",
 		"type=counts\tscope=runs\ttotal=2\trunning=1",
 		"type=counts\tscope=goals\ttotal=1\tmet=0\topen=1",
+		// Bounded readings come before the lists.
+		"type=capacity\tlimit=4\trunning=1\tfree=3",
+		"type=coordination\tentities=1\tentity_total=2\tunreconciled=1\tunreconciled_total=1\trunning_without_entity=1",
+		"type=coordination_entity\tentity=host:10.0.0.5\trunning=1\tintents=in_3\tfacts=2",
+		"type=run_attention\trun=r_1\tintent=in_3\treasons=compactions\tdetail=本会话已压缩 2 次（记忆有损）。可考虑换执行者接手或收口；不自动停止。",
+		"type=progress\tactivity=4\tknowledge=1\tacceptance=1\tat=2026-01-02T03:06:05Z",
+		// Only cut lists get a limits row: waiting (0/0) and running (1/1)
+		// are complete, so they are absent; the rest name their ledger total.
+		"type=limits\tlist=open\tshown=2\ttotal=10\tcut=true",
+		"type=limits\tlist=stopped\tshown=1\ttotal=2\tcut=true",
+		"type=limits\tlist=done\tshown=1\ttotal=17\tcut=true",
+		"type=limits\tlist=frontier\tshown=2\ttotal=12\tcut=true",
+		"type=limits\tlist=findings\tshown=1\ttotal=3\tcut=true",
+		"type=limits\tlist=notes\tshown=1\ttotal=2\tcut=true",
 		"type=intent\tstatus=open\tid=in_1",
+		"type=intent\tstatus=open\tid=in_4",
 		"type=intent\tstatus=stopped\tid=in_2",
 		"type=intent\tstatus=running\tid=in_3",
 		"type=pulse\tintent=in_3\tidle_seconds=42\tevents=17",
@@ -447,10 +560,49 @@ func TestCLIBoardFormatting(t *testing.T) {
 		// sees that the run has a subagent turn open, not only that it waits.
 		"session_activity=active",
 		"type=fact\tid=f_1\tkind=vuln\torigin=declared",
+		"type=note\tid=f_n\tintent=in_1\ttitle=一条笔记\ttags=note",
+		// Frontier: the cross-target premise, the evaluator verdict, the last
+		// stop and the declared-fact count all ride the row.
+		"type=frontier\tid=in_1\ttitle=开放意图\tstatus=pending\tready=true\tprerequisites=1\tno_premise=false\tblocked=f_9\tpremise_changed=f_8\tpremise_out_of_scope=f_7\teval_pass=true\teval_reason=验收标准已满足\tlast_stop=completed\tdeclared=2",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("board output missing %q:\n%s", want, out)
 		}
+	}
+	// A frontier row with no evaluator verdict omits eval_pass instead of
+	// claiming "not passed"; last_stop and declared still print.
+	unjudged := cliFindLine(t, out, "type=frontier\tid=in_4")
+	if cliHasField(unjudged, "eval_pass") {
+		t.Fatalf("unjudged frontier row invented eval_pass: %q", unjudged)
+	}
+	if !strings.Contains(unjudged, "last_stop=error") || !strings.Contains(unjudged, "declared=0") {
+		t.Fatalf("unjudged frontier row lost last_stop/declared: %q", unjudged)
+	}
+	// Uncut lists never get a limits row.
+	for _, uncut := range []string{"list=waiting", "list=running"} {
+		if strings.Contains(out, "type=limits\t"+uncut) {
+			t.Fatalf("uncut list %q got a limits row:\n%s", uncut, out)
+		}
+	}
+	// The cut sentences are ordered by list, and the readings/limits precede
+	// the first list row (a goal here).
+	var limits []string
+	for _, line := range cliFindLines(out, "type=limits\t") {
+		limits = append(limits, cliFieldValue(line, "list"))
+	}
+	if got, want := strings.Join(limits, ","), "open,stopped,done,frontier,findings,notes"; got != want {
+		t.Fatalf("limits order = %q, want %q", got, want)
+	}
+	firstList := cliLineIndex(t, out, "type=goal\t")
+	for _, prefix := range []string{"type=capacity\t", "type=coordination\t", "type=coordination_entity\t", "type=run_attention\t", "type=progress\t", "type=limits\t"} {
+		if idx := cliLineIndex(t, out, prefix); idx > firstList {
+			t.Fatalf("%s row at line %d came after the first list row at line %d:\n%s", prefix, idx, firstList, out)
+		}
+	}
+	// limits is the server's top-N bound; it must not be confused with the
+	// writer's display truncation.
+	if truncated, dropped, _, _ := cliTrailer(t, out); truncated || dropped != 0 {
+		t.Fatalf("limits rows set display truncation: truncated=%t dropped=%d:\n%s", truncated, dropped, out)
 	}
 	// Every field is clipped to 80 runes inclusive of the ellipsis.
 	openLine := cliFindLine(t, out, "type=intent\tstatus=open")
@@ -471,6 +623,62 @@ func TestCLIBoardFormatting(t *testing.T) {
 	}
 }
 
+// A minimal board fixture for tests that only need one reading or frontier
+// shape. It lets a test leave Capacity/Coordination/Progress nil and prove the
+// omitted readings stay absent.
+func cliBoardJSON(t *testing.T, view board.View) string {
+	t.Helper()
+	b, err := json.Marshal(struct {
+		board.View
+		ProjectPaused bool `json:"project_paused"`
+	}{View: view})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier pins the honest absent
+// cases: an uncapped project omits capacity.free (it must not print 0 or an
+// empty free= that reads like no slot), absent readings print no rows, and a
+// long evaluator reason is clipped to the 80-rune label budget while an
+// unjudged direction still omits eval_pass.
+func TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier(t *testing.T) {
+	longReason := strings.Repeat("评", 100)
+	view := board.View{
+		GeneratedAt: cliTestTime(),
+		Capacity:    &board.Capacity{Limit: 0, Running: 2},
+		Frontier: []board.FrontierItem{{
+			ID: "in_1", Title: "未评估意图", Status: "pending", Ready: true,
+			LastStop: "error", EvalReason: longReason,
+		}},
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/board"): cliBoardJSON(t, view)})
+	out, errOut, code := runCLITest(t, srv, "board")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	capLine := cliFindLine(t, out, "type=capacity\t")
+	if capLine != "type=capacity\tlimit=0\trunning=2" {
+		t.Fatalf("uncapped capacity row = %q, want limit/running only (free omitted)", capLine)
+	}
+	for _, absent := range []string{"type=coordination\t", "type=coordination_entity\t", "type=run_attention\t", "type=progress\t", "type=limits\t"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("absent reading %q printed a row:\n%s", absent, out)
+		}
+	}
+	line := cliFindLine(t, out, "type=frontier\tid=in_1")
+	if cliHasField(line, "eval_pass") {
+		t.Fatalf("frontier without a verdict printed eval_pass: %q", line)
+	}
+	if got := cliFieldValue(line, "eval_reason"); utf8.RuneCountInString(got) > cliFieldRunes {
+		t.Fatalf("eval_reason = %d runes, want <= %d: %q", utf8.RuneCountInString(got), cliFieldRunes, got)
+	}
+	if !strings.Contains(line, "declared=0") {
+		t.Fatalf("frontier row lost declared: %q", line)
+	}
+}
+
 // ---- focus ----
 
 func TestCLIFocusLayerAndCursor(t *testing.T) {
@@ -482,8 +690,8 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	cliAssertTrailer(t, out, true, "cur-focus-1")
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
-		"type=counts\tscope=focus\tintent=in_1\tlayer=hot\thot=1\twarm=0\tcold=2\ttotal=3",
-		"type=fact\tscope=focus\tid=f_1\tkind=vuln\twithdrawn=false\tmissing=false\ttemperature=hot\treasons=required,pinned",
+		"type=counts\tscope=focus\tintent=in_1\tlayer=hot\thot=1\twarm=0\tcold=2\ttotal=3\tepoch=ep\tseq=7",
+		"type=fact\tscope=focus\tid=f_1\tkind=vuln\twithdrawn=false\tmissing=false\ttemperature=hot\treasons=required,pinned\tclaim_version=2\ttitle=ThinkPHP RCE\tsummary=入口已确认\tapplies_to=endpoint:/admin\tobserved_at=2026-01-02T03:04:05Z\teffective_at=2026-01-03T03:04:05Z",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("focus output missing %q:\n%s", want, out)
@@ -493,15 +701,158 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	if !strings.Contains(req.query, "intent=in_1") || !strings.Contains(req.query, "layer=hot") || !strings.Contains(req.query, "limit=10") {
 		t.Fatalf("query = %q", req.query)
 	}
-	// SAKER_SELF fills in the intent when --intent is omitted.
+	// SAKER_SELF fills in the intent when --intent is omitted, and an omitted
+	// layer sends no layer parameter (server default = focus layer).
 	out, _, code = runCLITest(t, srv, "focus")
 	if code != 0 || !strings.Contains(out, "intent=in_1") {
 		t.Fatalf("SAKER_SELF fallback broken: code=%d out=%q", code, out)
+	}
+	if got := ts.snapshot()[1].query; strings.Contains(got, "layer=") {
+		t.Fatalf("omitted --layer sent a layer parameter: %q", got)
+	}
+	// --layer focus is accepted and forwarded; it is the same bounded layer as
+	// the omitted default (hot + warm), with cold as the explicit continuation.
+	out, errOut, code = runCLITest(t, srv, "focus", "--intent", "in_1", "--layer", "focus")
+	if code != 0 {
+		t.Fatalf("--layer focus exit = %d, stderr = %s", code, errOut)
+	}
+	if got := ts.snapshot()[2].query; !strings.Contains(got, "layer=focus") {
+		t.Fatalf("--layer focus query = %q, want layer=focus", got)
 	}
 	// An unknown layer is a usage error, never a silent "all".
 	_, errOut, code = runCLITest(t, srv, "focus", "--intent", "in_1", "--layer", "warmm")
 	if code != 2 || !strings.Contains(errOut, "error=invalid_args") {
 		t.Fatalf("bad layer: code=%d stderr=%q", code, errOut)
+	}
+}
+
+// TestCLIFocusWithheldAndSummaryRows pins the focus row contract: a withheld
+// row carries only identity/state/heat/reasons plus why the content is absent
+// (no title, summary, claim_version, scope or times), missing and withheld can
+// appear together, a visible row omits claim_version when unknown and marks
+// summary_truncated only when the summary was really clipped, and times/scope
+// are emitted only when present.
+func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
+	observedAt := cliTestTime()
+	effectiveAt := cliTestTime().Add(24 * time.Hour)
+	page := retrieval.FocusPage{
+		Intent: "in_1", Layer: "focus", Hot: 3, Warm: 1, Cold: 1,
+		Facts: []retrieval.FocusFact{
+			{
+				ID: "f_plain", Kind: "vuln", Title: "可见行", Summary: "短摘要…",
+				Temperature: "hot", Reasons: []string{"required"},
+				Query: "/api/facts/f_plain",
+			},
+			{
+				ID: "f_long", Kind: "vuln", Title: "长摘要行", Summary: strings.Repeat("长", 450),
+				Temperature: "warm", Reasons: []string{"same_recorded_entity"},
+				ClaimVersion: 3, SummaryTruncated: true, Query: "/api/facts/f_long",
+				AppliesTo:  &model.FactScope{Kind: model.ScopeHost, Value: "10.0.0.5"},
+				ObservedAt: &observedAt, EffectiveAt: &effectiveAt,
+			},
+			{
+				// The projection clipped the summary to its 240-rune index
+				// budget even though the row itself is short for the CLI.
+				ID: "f_proj", Kind: "vuln", Title: "投影已裁", Summary: "投影摘要…",
+				Temperature: "warm", Reasons: []string{"reference"},
+				ClaimVersion: 0, SummaryTruncated: true, Query: "/api/facts/f_proj",
+			},
+			{
+				ID: "f_missing", Kind: "host", Missing: true,
+				Temperature: "hot", Reasons: []string{"required"},
+				Withheld: &model.FactWithheld{Reason: model.WithheldMissing, Note: retrieval.FocusWithheldNoteMissing},
+				Query:    "/api/facts/f_missing",
+			},
+			{
+				ID: "f_withdrawn", Kind: "vuln", Withdrawn: true,
+				Temperature: "cold", Reasons: []string{},
+				Withheld: &model.FactWithheld{Reason: model.WithheldWithdrawn, Note: retrieval.FocusWithheldNoteWithdrawn},
+				Query:    "/api/facts/f_withdrawn",
+			},
+		},
+		PageInfo: retrieval.PageInfo{Total: 5, Version: store.ReadVersion{Epoch: "ep", Seq: 11}},
+	}
+	b, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/focus"): string(b)})
+	out, errOut, code := runCLITest(t, srv, "focus", "--intent", "in_1", "--layer", "focus")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	if !strings.Contains(out, "type=counts\tscope=focus\tintent=in_1\tlayer=focus\thot=3\twarm=1\tcold=1\ttotal=5\tepoch=ep\tseq=11") {
+		t.Fatalf("focus counts line:\n%s", out)
+	}
+
+	// Visible row with unknown claim version: no claim_version=0, no
+	// summary_truncated (a short summary ending in "…" was not clipped here),
+	// no applies_to/times.
+	plain := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_plain")
+	if cliHasField(plain, "claim_version") {
+		t.Fatalf("visible row with unknown claim version printed claim_version: %q", plain)
+	}
+	if cliHasField(plain, "summary_truncated") {
+		t.Fatalf("unclipped summary was marked truncated: %q", plain)
+	}
+	for _, absent := range []string{"applies_to", "observed_at", "effective_at", "withheld"} {
+		if cliHasField(plain, absent) {
+			t.Fatalf("visible row invented %s: %q", absent, plain)
+		}
+	}
+
+	// Long summary is clipped to the 400-rune prose budget and marked; claim
+	// version, scope and RFC3339 times are present.
+	long := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_long")
+	if got := cliFieldValue(long, "summary"); utf8.RuneCountInString(got) != cliTextRunes {
+		t.Fatalf("long summary = %d runes, want %d: %q", utf8.RuneCountInString(got), cliTextRunes, got)
+	}
+	for _, want := range []string{
+		"claim_version=3", "summary_truncated=true", "applies_to=host:10.0.0.5",
+		"observed_at=2026-01-02T03:04:05Z", "effective_at=2026-01-03T03:04:05Z",
+	} {
+		if !strings.Contains(long, want) {
+			t.Fatalf("long row missing %q: %q", want, long)
+		}
+	}
+
+	// The projection's own truncation flag is carried even for a short summary,
+	// and claim_version stays omitted when 0.
+	proj := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_proj")
+	if !strings.Contains(proj, "summary_truncated=true") {
+		t.Fatalf("projection-truncated summary lost its flag: %q", proj)
+	}
+	if cliHasField(proj, "claim_version") {
+		t.Fatalf("unknown claim version printed on f_proj: %q", proj)
+	}
+
+	// Withheld rows: identity/state/heat/reasons + withheld reason/note only.
+	missing := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_missing")
+	for _, want := range []string{
+		"withdrawn=false", "missing=true", "temperature=hot", "reasons=required",
+		"withheld=true", "withheld_reason=missing", "withheld_note=" + retrieval.FocusWithheldNoteMissing,
+	} {
+		if !strings.Contains(missing, want) {
+			t.Fatalf("missing row missing %q: %q", want, missing)
+		}
+	}
+	withdrawn := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_withdrawn")
+	for _, want := range []string{
+		"withdrawn=true", "missing=false", "temperature=cold", "withheld=true",
+		"withheld_reason=withdrawn", "withheld_note=" + retrieval.FocusWithheldNoteWithdrawn,
+	} {
+		if !strings.Contains(withdrawn, want) {
+			t.Fatalf("withdrawn row missing %q: %q", want, withdrawn)
+		}
+	}
+	for name, line := range map[string]string{"missing": missing, "withdrawn": withdrawn} {
+		for _, absent := range []string{"title", "summary", "claim_version", "summary_truncated", "applies_to", "observed_at", "effective_at"} {
+			if cliHasField(line, absent) {
+				t.Fatalf("withheld row %s leaked %s: %q", name, absent, line)
+			}
+		}
 	}
 }
 
@@ -539,13 +890,110 @@ func TestCLIFactsQuery(t *testing.T) {
 	}
 	cliAssertTrailer(t, out, true, "cur-facts-1")
 	cliAssertModelReadable(t, out)
-	if !strings.Contains(out, "type=fact\tid=f_1\tkind=vuln\twithdrawn=false\tintent=in_1\torigin=declared\tdeclared_confidence=observed\tevidence=1") {
+	// The page row is the first line and echoes the filters and the snapshot
+	// the rows were read at.
+	lines := cliLines(out)
+	if lines[0] != "type=page\tscope=facts\tq=thinkphp\tkind=vuln\tintent=in_1\ttotal=7\tepoch=ep\tseq=9" {
+		t.Fatalf("first line = %q, want the facts page row:\n%s", lines[0], out)
+	}
+	if !strings.Contains(out, "type=fact\tid=f_1\tkind=vuln\twithdrawn=false\tintent=in_1\torigin=declared\tdeclared_confidence=observed\tevidence=1\tclaim_version=2\ttitle=ThinkPHP RCE\tsummary=命令执行") {
 		t.Fatalf("facts output:\n%s", out)
 	}
 	req := ts.snapshot()[0]
 	for _, want := range []string{"q=thinkphp", "kind=vuln", "intent=in_1", "limit=5"} {
 		if !strings.Contains(req.query, want) {
 			t.Fatalf("query %q missing %q", req.query, want)
+		}
+	}
+}
+
+// A zero-result list read still prints its page row: "read, matched nothing" is
+// a different statement from "the read failed", and the model needs to tell
+// them apart. The trailer stays complete and non-truncated.
+func TestCLIFactsZeroResultStillPrintsPage(t *testing.T) {
+	page := retrieval.FactPage{
+		Facts: []model.Fact{},
+		PageInfo: retrieval.PageInfo{
+			HasMore: false, Total: 0,
+			Version: store.ReadVersion{Epoch: "ep", Seq: 3},
+		},
+	}
+	b, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): string(b)})
+	out, errOut, code := runCLITest(t, srv, "facts", "--q", "nope", "--kind", "host", "--intent", "in_9")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	lines := cliLines(out)
+	if lines[0] != "type=page\tscope=facts\tq=nope\tkind=host\tintent=in_9\ttotal=0\tepoch=ep\tseq=3" {
+		t.Fatalf("first line = %q, want the zero-result page row:\n%s", lines[0], out)
+	}
+	if strings.Contains(out, "type=fact\t") {
+		t.Fatalf("zero-result page printed fact rows:\n%s", out)
+	}
+}
+
+// summary_truncated is an actual-clip signal, not an "ends with …" heuristic:
+// a summary of exactly 80 runes is not clipped, 81 runes is, an author's own
+// ellipsis is not, and a withheld row keeps its withheld identity record with
+// no summary fields. Boundary: the clip is on the cleaned summary and the
+// flag appears only when the printed summary lost content.
+func TestCLIFactsSummaryTruncated(t *testing.T) {
+	retractedAt := cliTestTime()
+	page := retrieval.FactPage{
+		Facts: []model.Fact{
+			{ID: "f_exact80", Kind: "vuln", Summary: strings.Repeat("甲", 80), ClaimVersion: 1},
+			{ID: "f_long81", Kind: "vuln", Summary: strings.Repeat("乙", 81), ClaimVersion: 1},
+			{ID: "f_author_ellipsis", Kind: "vuln", Summary: "作者自带…", ClaimVersion: 1},
+			{ID: "f_withdrawn", Kind: "vuln", RetractedAt: &retractedAt, ClaimVersion: 1,
+				Withheld: &model.FactWithheld{Reason: model.WithheldWithdrawn, Note: "本次读取未展示正文：该记录已撤回"}},
+		},
+		PageInfo: retrieval.PageInfo{Total: 4, Version: store.ReadVersion{Epoch: "ep", Seq: 4}},
+	}
+	b, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): string(b)})
+	out, errOut, code := runCLITest(t, srv, "facts")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+
+	exact := cliFindLine(t, out, "type=fact\tid=f_exact80")
+	if cliHasField(exact, "summary_truncated") {
+		t.Fatalf("exactly-80-rune summary was marked truncated: %q", exact)
+	}
+	if got := cliFieldValue(exact, "summary"); utf8.RuneCountInString(got) != cliFieldRunes {
+		t.Fatalf("exact summary = %d runes, want %d: %q", utf8.RuneCountInString(got), cliFieldRunes, got)
+	}
+	long := cliFindLine(t, out, "type=fact\tid=f_long81")
+	if !strings.Contains(long, "summary_truncated=true") {
+		t.Fatalf("81-rune summary lost summary_truncated: %q", long)
+	}
+	if got := cliFieldValue(long, "summary"); utf8.RuneCountInString(got) != cliFieldRunes {
+		t.Fatalf("clipped summary = %d runes, want %d: %q", utf8.RuneCountInString(got), cliFieldRunes, got)
+	}
+	ellipsis := cliFindLine(t, out, "type=fact\tid=f_author_ellipsis")
+	if cliHasField(ellipsis, "summary_truncated") {
+		t.Fatalf("author ellipsis was marked truncated: %q", ellipsis)
+	}
+	withheld := cliFindLine(t, out, "type=fact\tid=f_withdrawn")
+	for _, want := range []string{"withheld=true", "withheld_reason=withdrawn", "withdrawn=true"} {
+		if !strings.Contains(withheld, want) {
+			t.Fatalf("withheld facts row missing %q: %q", want, withheld)
+		}
+	}
+	for _, absent := range []string{"claim_version", "summary", "summary_truncated", "title"} {
+		if cliHasField(withheld, absent) {
+			t.Fatalf("withheld facts row leaked %s: %q", absent, withheld)
 		}
 	}
 }
@@ -563,9 +1011,98 @@ func TestCLIFactsByIDs(t *testing.T) {
 			t.Fatalf("facts --ids output missing %q:\n%s", want, out)
 		}
 	}
+	// Multi-id stays a bounded preview: metadata and the evidence id list, but
+	// no per-evidence rows (those belong to an explicit single-id evidence
+	// window).
+	for _, want := range []string{"type=fact_meta\tfact=f_1", "type=fact_meta\tfact=f_2"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("facts --ids output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "type=evidence\t") {
+		t.Fatalf("multi-id preview printed evidence rows:\n%s", out)
+	}
 	requests := ts.snapshot()
 	if len(requests) != 2 || requests[0].path != cliTestPath("/facts/f_1") || requests[1].path != cliTestPath("/facts/f_2") {
 		t.Fatalf("requests = %+v, want one depth read per id", requests)
+	}
+}
+
+// facts --ids is atomic: one failing id aborts the whole batch, prints no
+// partial rows, and names the failed id. Before this the error printed only the
+// API status/body, so a batch failure could not say which id failed.
+func TestCLIFactsByIDErrorNamesFailedID(t *testing.T) {
+	t.Run("api error", func(t *testing.T) {
+		ts, srv := newCLITestServer(t, cliFullRoutes(t))
+		out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_2,f_bad")
+		if code != 1 {
+			t.Fatalf("exit = %d, want 1 (stderr=%q out=%q)", code, errOut, out)
+		}
+		if out != "" {
+			t.Fatalf("failed batch printed partial rows: %q", out)
+		}
+		if !strings.Contains(errOut, "error=读取事实 f_bad 失败：404") {
+			t.Fatalf("stderr = %q, want the wrapped error naming f_bad", errOut)
+		}
+		if strings.Contains(errOut, cliTestToken) {
+			t.Fatalf("error leaked the token: %q", errOut)
+		}
+		requests := ts.snapshot()
+		if len(requests) != 2 || requests[0].path != cliTestPath("/facts/f_2") || requests[1].path != cliTestPath("/facts/f_bad") {
+			t.Fatalf("requests = %+v, want f_2 then the failing f_bad", requests)
+		}
+	})
+	t.Run("decode error", func(t *testing.T) {
+		routes := cliFullRoutes(t)
+		routes[cliTestPath("/facts/f_bad")] = "not-json"
+		_, srv := newCLITestServer(t, routes)
+		out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_1,f_bad")
+		if code != 1 {
+			t.Fatalf("exit = %d, want 1 (stderr=%q out=%q)", code, errOut, out)
+		}
+		if out != "" {
+			t.Fatalf("failed batch printed partial rows: %q", out)
+		}
+		if !strings.Contains(errOut, "读取事实 f_bad 失败") || !strings.Contains(errOut, "解析响应失败") {
+			t.Fatalf("stderr = %q, want the failed id and decode reason", errOut)
+		}
+	})
+	t.Run("first id fails and later ids are not read", func(t *testing.T) {
+		ts, srv := newCLITestServer(t, cliFullRoutes(t))
+		_, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_bad,f_1")
+		if code != 1 || !strings.Contains(errOut, "读取事实 f_bad 失败") {
+			t.Fatalf("exit = %d, stderr = %q", code, errOut)
+		}
+		if requests := ts.snapshot(); len(requests) != 1 {
+			t.Fatalf("requests = %+v, want only the first (failing) id read", requests)
+		}
+	})
+}
+
+// A single-id explicit evidence window reaches the evidence map: the response's
+// evidence rows are decoded and passed to the detail renderer by evidence id, so
+// a visible row prints its original metadata and an id the session cannot see
+// prints unavailable=true without inventing a row.
+func TestCLIFactsEvidenceRowsDecodedByID(t *testing.T) {
+	fixture := `{"fact":{"id":"f_ev","kind":"vuln","intent_id":"in_1","title":"带原件的事实","summary":"s","claim_version":2,"declared_confidence":"observed","origin":"declared","evidence_ids":["e_1","e_hidden"],"withdrawn":false},` +
+		`"evidence":[{"id":"e_1","intent_id":"in_1","name":"resp.txt","size":12,"uri":".evidence/objects/abc","digest":"abc"}],` +
+		`"version":{"epoch":"ep","seq":1}}`
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts/f_ev"): fixture})
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ev", "--evidence-offset", "0", "--evidence-limit", "2")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	visible := cliFindLine(t, out, "type=evidence\tfact=f_ev\tid=e_1\t")
+	for _, want := range []string{"name=resp.txt", "size=12", "uri=.evidence/objects/abc", "digest=abc"} {
+		if !strings.Contains(visible, want) {
+			t.Fatalf("evidence row missing %q: %q", want, visible)
+		}
+	}
+	hidden := cliFindLine(t, out, "type=evidence\tfact=f_ev\tid=e_hidden")
+	if !strings.Contains(hidden, "unavailable=true") {
+		t.Fatalf("evidence id without a session-visible row = %q, want unavailable=true", hidden)
 	}
 }
 
@@ -581,10 +1118,20 @@ func TestCLIChangesCursor(t *testing.T) {
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
 		"type=window\tepoch=ep\tseq=5\tpending=2",
-		"type=change\tseq=3\tkind=fact\toperation=update\tid=f_1\tversion=2",
+		// fields/tx/reason ride the row only when recorded; the field names are
+		// printed, never the values or titles.
+		"type=change\tseq=3\tkind=fact\toperation=update\tid=f_1\tversion=2\tat=2026-01-02T03:04:05Z\tfields=summary,title\ttx=tx\treason=premise_lost:f_9",
+		"type=change\tseq=4\tkind=fact\toperation=create\tid=f_2\tversion=1\tat=2026-01-02T03:04:05Z",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("changes output missing %q:\n%s", want, out)
+		}
+	}
+	// A change without fields/transaction/reason omits those fields entirely.
+	bare := cliFindLine(t, out, "type=change\tseq=4\t")
+	for _, absent := range []string{"fields", "fields_truncated", "tx", "reason"} {
+		if cliHasField(bare, absent) {
+			t.Fatalf("bare change row printed %s: %q", absent, bare)
 		}
 	}
 	req := ts.snapshot()[0]
@@ -601,6 +1148,42 @@ func TestCLIChangesCursor(t *testing.T) {
 	}
 }
 
+// A fields list clipped to the 80-rune label budget says so; a list that fits
+// is not marked. Without the flag a cut list would read as the complete set of
+// changed columns.
+func TestCLIChangesFieldsTruncated(t *testing.T) {
+	page := retrieval.ChangePage{
+		Changes: []store.Change{
+			{Seq: 1, Kind: "fact", ID: "f_fit", Version: 2, Operation: "update",
+				Fields: []string{"summary", "title"}, At: cliTestTime()},
+			{Seq: 2, Kind: "fact", ID: "f_cut", Version: 2, Operation: "update",
+				Fields: []string{strings.Repeat("f", 40), strings.Repeat("g", 40)}, At: cliTestTime()},
+		},
+		HighWatermark: store.ReadVersion{Epoch: "ep", Seq: 2},
+	}
+	b, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/changes"): string(b)})
+	out, errOut, code := runCLITest(t, srv, "changes")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	fit := cliFindLine(t, out, "type=change\tseq=1\t")
+	if !strings.Contains(fit, "fields=summary,title") || cliHasField(fit, "fields_truncated") {
+		t.Fatalf("fitted fields row = %q", fit)
+	}
+	cut := cliFindLine(t, out, "type=change\tseq=2\t")
+	if !strings.Contains(cut, "fields_truncated=true") {
+		t.Fatalf("cut fields row lost fields_truncated: %q", cut)
+	}
+	if got := cliFieldValue(cut, "fields"); utf8.RuneCountInString(got) != cliFieldRunes {
+		t.Fatalf("cut fields = %d runes, want %d: %q", utf8.RuneCountInString(got), cliFieldRunes, got)
+	}
+}
+
 // ---- readiness / reviews ----
 
 func TestCLIReadiness(t *testing.T) {
@@ -612,12 +1195,40 @@ func TestCLIReadiness(t *testing.T) {
 	cliAssertTrailer(t, out, false, "")
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
-		"type=readiness\tintent=in_1",
-		"type=premise\tid=f_1\tstatus=recorded\tintegrity=not_checked\tclaim_version=3\tobserved_at=2026-11-30 12:58\tnotice=来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读\ttitle=前提：入口可达",
+		"type=readiness\tintent=in_1\ttarget_entity_refs=host:10.0.0.5\tpremises=3",
+		// Top notice: no pagination, the complete HTTP read, native not_checked
+		// and the verify_bytes opt-in. It sits after the header, before rows.
+		"type=notice\tintent=in_1\ttext=readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET /api/intents/in_1/readiness；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。",
+		"type=premise\tid=f_1\tstatus=recorded\tintegrity=not_checked\tclaim_version=3\tobserved_at=2026-11-30 12:58\teffective_at=2026-11-30 13:00\tentity_ref=host:10.0.0.5\tscope=own\treview_id=rv_1\tverifier_run=r_9\tnotice=来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读\ttitle=前提：入口可达\treason=",
+		// Out-of-scope premise: flagged, no review record.
+		"type=premise\tid=f_other\tstatus=recorded\tintegrity=none\tclaim_version=1\tobserved_at=2026-11-30 13:05\teffective_at=\tentity_ref=host:10.0.0.9\tscope=other\tpremise_out_of_scope=true\tnotice=\ttitle=跨目标前提\treason=",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("readiness output missing %q:\n%s", want, out)
 		}
+	}
+	// A missing premise has no claim version: it must be omitted, never printed
+	// as claim_version=0, and it carries no review/out-of-scope marker.
+	missing := cliFindLine(t, out, "type=premise\tid=f_missing")
+	for _, absent := range []string{"claim_version", "premise_out_of_scope", "review_id", "verifier_run"} {
+		if cliHasField(missing, absent) {
+			t.Fatalf("missing premise printed %s: %q", absent, missing)
+		}
+	}
+	if !strings.Contains(missing, "status=missing") || !strings.Contains(missing, "reason=挂载记录不存在") {
+		t.Fatalf("missing premise row = %q", missing)
+	}
+	// The top notice is the second line, before any premise row; every premise
+	// is still printed.
+	lines := cliLines(out)
+	if !strings.HasPrefix(lines[1], "type=notice\tintent=in_1\ttext=") {
+		t.Fatalf("line 2 = %q, want the readiness notice after the header", lines[1])
+	}
+	if got := len(cliFindLines(out, "type=premise\t")); got != 3 {
+		t.Fatalf("premise rows = %d, want 3", got)
+	}
+	if noticeIdx, premiseIdx := cliLineIndex(t, out, "type=notice\t"), cliLineIndex(t, out, "type=premise\t"); noticeIdx > premiseIdx {
+		t.Fatalf("readiness notice at line %d came after the first premise at %d", noticeIdx, premiseIdx)
 	}
 }
 
@@ -667,6 +1278,11 @@ func TestCLIAPIError(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "error=500") {
 		t.Fatalf("stderr = %q, want error=500 line", errOut)
+	}
+	// A direct API error keeps the `<status> <body>` shape: the wrapper text is
+	// only for callers that add context (facts --ids names the failed id).
+	if !strings.HasPrefix(errOut, "error=500 ") || strings.HasPrefix(errOut, "error=request") {
+		t.Fatalf("direct API error shape changed: %q", errOut)
 	}
 	if strings.Contains(errOut, cliTestToken) {
 		t.Fatalf("error leaked the token: %q", errOut)
@@ -734,6 +1350,10 @@ func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 			t.Fatalf("wake output missing section %q:\n%s", section, out)
 		}
 	}
+	// A digest that lost no rows prints no section-drop notice.
+	if strings.Contains(out, "type=notice\tsection=") {
+		t.Fatalf("complete wake digest printed a section drop notice:\n%s", out)
+	}
 	requests := ts.snapshot()
 	if len(requests) != 3 {
 		t.Fatalf("wake made %d requests (%+v), want exactly one round of 3", len(requests), requests)
@@ -771,6 +1391,178 @@ func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 	if !strings.Contains(out, "跳过焦点") || !strings.Contains(out, "跳过 readiness") {
 		t.Fatalf("wake without intent should explain skipped sections:\n%s", out)
 	}
+}
+
+// cliSectionNotice finds the section-drop notice for one wake section. It
+// returns dropped=0 and index -1 when the section lost no rows.
+func cliSectionNotice(t *testing.T, out, section string) (line string, dropped, idx int) {
+	t.Helper()
+	prefix := "type=notice\tsection=" + section + "\t"
+	for i, l := range cliLines(out) {
+		if !strings.HasPrefix(l, prefix) {
+			continue
+		}
+		n, err := strconv.Atoi(cliFieldValue(l, "dropped"))
+		if err != nil {
+			t.Fatalf("section notice dropped = %q: %v", l, err)
+		}
+		return l, n, i
+	}
+	return "", 0, -1
+}
+
+// A wake section that loses rows says so right after that section, so the cut is
+// attributed to the section that lost rows instead of leaving the reader to
+// guess which of board/focus/readiness was incomplete. The notice is written
+// with the spare total budget after the section cap is restored (a notice must
+// never be dropped by the cap it reports), and the trailer cursor rule is
+// unchanged: a display cut empties next_cursor while has_more keeps the focus
+// page's answer. Each subtest makes exactly one section too large.
+func TestCLIWakeSectionDropNotices(t *testing.T) {
+	t.Run("board", func(t *testing.T) {
+		view := board.View{
+			Intents: board.Counts{Total: 300, Pending: 300},
+			RecentFindings: func() []board.Item {
+				items := make([]board.Item, 0, 200)
+				for i := 0; i < 200; i++ {
+					items = append(items, board.Item{
+						ID: fmt.Sprintf("f_%d", i), Kind: "vuln",
+						Origin: "declared", Title: strings.Repeat("B", 120),
+					})
+				}
+				return items
+			}(),
+		}
+		routes := cliFullRoutes(t)
+		routes[cliTestPath("/board")] = cliBoardJSON(t, view)
+		_, srv := newCLITestServer(t, routes)
+		out, errOut, code := runCLITest(t, srv, "wake", "--intent", "in_1")
+		if code != 0 {
+			t.Fatalf("exit = %d, stderr = %s", code, errOut)
+		}
+		cliAssertClipped(t, out, true, "cur-focus-1")
+		_, dropped, idx := cliSectionNotice(t, out, "board")
+		if dropped <= 0 {
+			t.Fatalf("board section dropped no rows, test fixture too small:\n%s", out)
+		}
+		boardIdx := cliLineIndex(t, out, "## board")
+		focusIdx := cliLineIndex(t, out, "## focus")
+		if idx <= boardIdx || idx >= focusIdx {
+			t.Fatalf("board notice at line %d, want between ## board (%d) and ## focus (%d):\n%s", idx, boardIdx, focusIdx, out)
+		}
+		if _, _, i := cliSectionNotice(t, out, "focus"); i >= 0 {
+			t.Fatalf("focus section fit but printed a drop notice:\n%s", out)
+		}
+		if _, _, i := cliSectionNotice(t, out, "readiness"); i >= 0 {
+			t.Fatalf("readiness section fit but printed a drop notice:\n%s", out)
+		}
+		truncated, total, hasMore, cursor := cliTrailer(t, out)
+		if !truncated || !hasMore || cursor != "" {
+			t.Fatalf("trailer = truncated=%t has_more=%t next_cursor=%q, want cut with focus has_more kept and cursor empty", truncated, hasMore, cursor)
+		}
+		if total != dropped {
+			t.Fatalf("trailer dropped=%d, section notices sum to %d; every dropped row must be attributed", total, dropped)
+		}
+	})
+
+	t.Run("focus", func(t *testing.T) {
+		facts := make([]retrieval.FocusFact, 0, 10)
+		for i := 0; i < 10; i++ {
+			facts = append(facts, retrieval.FocusFact{
+				ID: fmt.Sprintf("f_%d", i), Kind: "vuln", Title: "焦点事实",
+				Summary: strings.Repeat("焦", 300), Temperature: "hot",
+				Reasons: []string{"required"}, ClaimVersion: 2,
+				Query: fmt.Sprintf("/api/facts/f_%d", i),
+			})
+		}
+		focus := retrieval.FocusPage{
+			Intent: "in_1", Layer: "focus", Hot: len(facts),
+			Facts: facts,
+			PageInfo: retrieval.PageInfo{
+				HasMore: true, NextCursor: "cur-wake-focus", Total: len(facts),
+				Version: store.ReadVersion{Epoch: "ep", Seq: 5},
+			},
+		}
+		raw, err := json.Marshal(focus)
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := cliFullRoutes(t)
+		routes[cliTestPath("/focus")] = string(raw)
+		_, srv := newCLITestServer(t, routes)
+		out, errOut, code := runCLITest(t, srv, "wake", "--intent", "in_1")
+		if code != 0 {
+			t.Fatalf("exit = %d, stderr = %s", code, errOut)
+		}
+		_, dropped, idx := cliSectionNotice(t, out, "focus")
+		if dropped <= 0 {
+			t.Fatalf("focus section dropped no rows, test fixture too small:\n%s", out)
+		}
+		focusIdx := cliLineIndex(t, out, "## focus")
+		readyIdx := cliLineIndex(t, out, "## readiness")
+		if idx <= focusIdx || idx >= readyIdx {
+			t.Fatalf("focus notice at line %d, want between ## focus (%d) and ## readiness (%d):\n%s", idx, focusIdx, readyIdx, out)
+		}
+		for _, fit := range []string{"board", "readiness"} {
+			if _, _, i := cliSectionNotice(t, out, fit); i >= 0 {
+				t.Fatalf("%s section fit but printed a drop notice:\n%s", fit, out)
+			}
+		}
+		truncated, total, hasMore, cursor := cliTrailer(t, out)
+		if !truncated || !hasMore || cursor != "" {
+			t.Fatalf("trailer = truncated=%t has_more=%t next_cursor=%q, want cut with focus has_more kept and cursor empty", truncated, hasMore, cursor)
+		}
+		if total != dropped {
+			t.Fatalf("trailer dropped=%d, section notices sum to %d; every dropped row must be attributed", total, dropped)
+		}
+	})
+
+	t.Run("readiness", func(t *testing.T) {
+		premises := make([]map[string]any, 0, 120)
+		for i := 0; i < 120; i++ {
+			premises = append(premises, map[string]any{
+				"id": fmt.Sprintf("f_%d", i), "title": "前提", "claim_version": 1,
+				"status": "recorded", "integrity": "none",
+			})
+		}
+		raw, err := json.Marshal(map[string]any{"intent_id": "in_1", "premises": premises})
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := cliFullRoutes(t)
+		routes[cliTestPath("/intents/in_1/readiness")] = string(raw)
+		_, srv := newCLITestServer(t, routes)
+		out, errOut, code := runCLITest(t, srv, "wake", "--intent", "in_1")
+		if code != 0 {
+			t.Fatalf("exit = %d, stderr = %s", code, errOut)
+		}
+		_, dropped, idx := cliSectionNotice(t, out, "readiness")
+		if dropped <= 0 {
+			t.Fatalf("readiness section dropped no rows, test fixture too small:\n%s", out)
+		}
+		readyIdx := cliLineIndex(t, out, "## readiness")
+		trailerIdx := len(cliLines(out)) - 4
+		if idx <= readyIdx || idx >= trailerIdx {
+			t.Fatalf("readiness notice at line %d, want after ## readiness (%d) and before the trailer (%d):\n%s", idx, readyIdx, trailerIdx, out)
+		}
+		for _, fit := range []string{"board", "focus"} {
+			if _, _, i := cliSectionNotice(t, out, fit); i >= 0 {
+				t.Fatalf("%s section fit but printed a drop notice:\n%s", fit, out)
+			}
+		}
+		truncated, total, hasMore, cursor := cliTrailer(t, out)
+		if !truncated || !hasMore || cursor != "" {
+			t.Fatalf("trailer = truncated=%t has_more=%t next_cursor=%q, want cut with focus has_more kept and cursor empty", truncated, hasMore, cursor)
+		}
+		if total != dropped {
+			t.Fatalf("trailer dropped=%d, section notices sum to %d; every dropped row must be attributed", total, dropped)
+		}
+		// The readiness top notice (no pagination / HTTP read path) still
+		// rides the section even when rows were dropped.
+		if !strings.Contains(out, "type=notice\tintent=in_1\ttext=readiness 不分页") {
+			t.Fatalf("readiness section lost its top notice:\n%s", out)
+		}
+	})
 }
 
 // ---- byte caps ----

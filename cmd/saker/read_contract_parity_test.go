@@ -1012,6 +1012,57 @@ func TestReadContractFactsDetailProtocol(t *testing.T) {
 	}
 }
 
+// TestReadContractV2RecordTokens pins the cross-repo names that the read
+// contract v2 added beyond the P4 detail windows. The full field layout is
+// pinned by cli_test.go / cli_facts_detail_test.go; this test only fails when
+// one side renames a token while the other still promises it.
+func TestReadContractV2RecordTokens(t *testing.T) {
+	snapshot := readContractLoadSnapshot(t)
+	repoRoot := readContractRepoRoot(t)
+	tool := func(verb string) readContractTool {
+		return readContractSnapshotTool(t, snapshot, verb)
+	}
+
+	// The harness description must name the new record types and continuation
+	// tokens; without these the model cannot use the output.
+	for verb, tokens := range map[string][]string{
+		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子"},
+		"focus":     {"withheld_reason", "withheld_note", "summary_truncated=true", "layer=focus", "cold"},
+		"changes":   {"fields", "fields_truncated=true", "tx", "reason"},
+		"readiness": {"premises", "not_checked", "verify_bytes=1", "premise_out_of_scope"},
+		"board":     {"type=limits", "generated_at", "capacity", "coordination", "run_attention", "progress", "premise_out_of_scope"},
+		"wake":      {"type=notice section=", "dropped=", "saker_focus"},
+	} {
+		desc := tool(verb).Description
+		for _, token := range tokens {
+			if !strings.Contains(desc, token) {
+				t.Errorf("%s description no longer states the v2 token %q", tool(verb).Name, token)
+			}
+		}
+	}
+
+	// The Saker CLI must actually emit the record types/fields it advertises.
+	cliSource := readContractRepoFile(t, repoRoot, "cmd/saker/cli.go")
+	for _, token := range []string{
+		`cliRecord("page"`, `cliRecord("limits"`, "summary_truncated", "withheld_reason", "fields_truncated",
+		"notice", "premises", "generated_at", "capacity", "coordination",
+		"run_attention", "progress",
+	} {
+		if !strings.Contains(cliSource, token) {
+			t.Errorf("cmd/saker/cli.go no longer emits the v2 token %q; the harness description still promises it", token)
+		}
+	}
+	detailSource := readContractRepoFile(t, repoRoot, "cmd/saker/cli_facts_detail.go")
+	for _, token := range []string{
+		"type=fact_meta", "type=evidence", "unavailable=true", "summary_truncated=",
+		"evidence_offset=", "claim_form", "applies_to", "observed_at", "effective_at",
+	} {
+		if !strings.Contains(detailSource, token) {
+			t.Errorf("cmd/saker/cli_facts_detail.go no longer emits the v2 token %q; the harness description still promises it", token)
+		}
+	}
+}
+
 // readContractSchemaProperty decodes one property of a snapshot tool schema.
 func readContractSchemaProperty(t *testing.T, tool readContractTool, property string) (propertyType string, enum []string) {
 	t.Helper()

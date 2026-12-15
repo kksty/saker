@@ -158,10 +158,13 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 		b.WriteString("字段：title/description/detail/commands/tags。这是通用事实（世界知识），不是本项目的事实；项目事实按本轮输入清单与账本查询。可按需查询；条目是背景知识，不是本轮已验证事实。\n")
 	}
 
-	// The premise catalogue pointer is hard material: the run must always know
-	// where the complete premise directory is. The graph/focus rows are optional
-	// indexes and only name files this dispatch actually wrote.
-	writeInputPointers(&b, graph, focus, optional)
+	// The premise catalogue pointer is hard material when the intent selected
+	// any: the run must always know where the complete premise directory is.
+	// Without mounted/referenced/pinned facts the manifest and context pages
+	// have nothing for this round, so the pointer says they can be skipped and
+	// native read tools come first. The graph/focus rows are optional indexes
+	// and only name files this dispatch actually wrote.
+	writeInputPointers(&b, graph, focus, optional, in)
 	// It sits after the pointer section and before every piece of material it
 	// describes, and outside the optional branch: the context-limit render must
 	// not lose the boundary, or degrading a long prompt would open the window it
@@ -1262,15 +1265,41 @@ func briefTitle(title string) string {
 	return clipRunes(singleLine(title), briefTitleRunes)
 }
 
+// inputMaterialPresent reports whether the intent selected any mounted,
+// referenced or pinned fact. It reads the selection lists frozen by
+// PrepareRunInput (the dispatch intent carries the same lists), not a live
+// re-read. A round with none carries no mounted
+// premise for the input manifest/context files to enumerate, so pointing the
+// first tool call at `.saker/run-input.json` is pure exploration overhead;
+// native read tools already list the ledger. The intent's own entity interests
+// and the graph's ancestor facts are not material here: they stay discoverable
+// through the native read tools and the optional graph/focus indexes.
+func inputMaterialPresent(in model.Intent) bool {
+	for _, ids := range [][]string{in.FromFactIDs, in.ContextFactIDs, in.PinnedFactIDs} {
+		for _, id := range ids {
+			if id != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // The slim brief keeps the premise pointer and omits the optional index guidance.
-func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
+func writeInputPointers(b *strings.Builder, graph, focus, optional bool, in model.Intent) {
 	b.WriteString("\n## 本轮输入文件（只读）\n")
-	if (graph || focus) && !optional {
-		b.WriteString("按本轮 run_id 和账本版本核对 `" + runInputFile + "`，state 为 ready 时使用清单里的 context 路径枚举挂载的事实。\n")
-	} else if graph || focus {
-		b.WriteString("读取 `" + runInputFile + "`，按本轮 run_id 和账本版本确认清单，state 为 ready 时使用清单里的 graph、focus 和 context 路径。图谱和焦点是有界索引，**不要把整份文件读进上下文**。\n")
-	} else {
+	if !graph && !focus {
 		b.WriteString("本轮输入文件不可用。\n")
+	} else if !inputMaterialPresent(in) {
+		// The file exists but this round has no mounted/referenced/pinned fact to
+		// enumerate. Name it so a reader who already knows the path is not left
+		// guessing, but say plainly it can be skipped; the native read tools are
+		// the first stop, and the indexes stay available on demand.
+		b.WriteString("本轮意图没有挂载、参考或固定事实：`" + runInputFile + "` 与 context 文件可跳过，优先用原生只读工具按需查看账本；确实需要图谱或焦点索引时再读清单里的 graph/focus，不要把整份文件读进上下文。\n")
+	} else if !optional {
+		b.WriteString("按本轮 run_id 和账本版本核对 `" + runInputFile + "`，state 为 ready 时使用清单里的 context 路径枚举挂载的事实。\n")
+	} else {
+		b.WriteString("读取 `" + runInputFile + "`，按本轮 run_id 和账本版本确认清单，state 为 ready 时使用清单里的 graph、focus 和 context 路径。图谱和焦点是有界索引，**不要把整份文件读进上下文**。\n")
 	}
 	b.WriteString("完整的挂载事实可通过 `GET /api/focus?intent=<id>` 的 `premises_query` 枚举，事实按 ID 查 `GET /api/facts/<id>`。截断或未列出不表示不存在：有 `has_more`/`next_cursor` 时只能说「本页未列出」；同一 `snapshot_version` 下该查询 `has_more=false` 且 `total=0`，才能说「该快照的该查询范围没有匹配记录」。不同查询、筛选或快照不能合并成一个否定结论。\n")
 	if optional && focus {
@@ -1282,7 +1311,7 @@ func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
 	// instead of re-deriving it. It is a read view, not authorization. The
 	// detailed read commands belong to the collaborate skill; the prompt names
 	// only the entry points, so a solo dispatch does not carry a tool manual.
-	b.WriteString("战场态势（只读）：优先用原生只读工具 saker_board / saker_wake / saker_focus / saker_facts / saker_changes / saker_readiness（参数、分页与 trailer 语义见工具说明）；工具不可用时用 `\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）兜底；写操作走 `$SAKER_AGENT`。分页标记不是全集，截断时换小页重试；命令细节见 `collaborate` skill。\n")
+	b.WriteString("战场态势（只读）：优先用原生只读工具 saker_board / saker_wake / saker_focus / saker_facts / saker_changes / saker_readiness（参数、分页与 trailer 语义见工具说明）；工具不可用时用 `\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）兜底；写操作走 `$SAKER_AGENT`。分页与截断按工具说明处理：saker_focus / saker_facts / saker_changes 带 limit/cursor，按工具说明续读，truncated 时按说明缩小页重试；saker_board / saker_wake / saker_readiness 没有 limit/cursor，被截断时按各自工具说明改用次级读取或 HTTP/API 读完整内容；截断或未列出不表示没有后页或不存在。命令细节见 `collaborate` skill。\n")
 }
 
 // singleLine collapses a field that has to stay on one line. A newline in a

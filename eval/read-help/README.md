@@ -1,10 +1,14 @@
 # P5 read-help A/B：`saker_facts` 长描述 vs 短常驻 + 按需 `saker_help`
 
+> **历史口径说明（2026-12-15 读契约 v2 之后）**
+>
+> 本目录是 **P5 时点**的冻结评估材料：冻结 Skill（`fcf332f7` 的 commander/collaborate）、题库/夹具、评分规则与历史结果都保持原样，不随当前 Skill 或读工具 v2 更新，也不重跑改写。这里的真实模型数字——P5 30 runs（3 题 × 2 臂 × 5）、7 题 n=5 的 70 runs、n=10 的 140 runs、blocked 题面收紧后的 20 runs——都对应 **v1 读契约（full/layered）** 与当时的冻结 Skill。读契约 v2 已改读工具输出、任务书与当前角色 Skill，但**未重跑真实模型**；因此本目录的 P5 结论只作历史证据，不能用来评价 v2 的描述/输出/新 Skill，也不能把旧字节数当作当前字节数（v2 基线：full 六描述 9,846 B、layered facts 1,601 B、快照 18,055 B，见 [05 §6.16](../../docs/05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [08 §7](../../docs/08-read-contract.md#7-基线full-模式2026-12-15)）。
+
 本目录是 P5 架构方向 1/4 的**固定评估材料与离线评分**：比较现状（`SAKER_READ_HELP=full`：六个读工具、`saker_facts` 常驻长描述）与 layered 变体（`SAKER_READ_HELP=layered`：`saker_facts` 常驻短描述 + 新工具 `saker_help`，按 topic 返回完整契约）。两臂只差这一个环境变量以及由此产生的工具定义差异。
 
 这不是产品路径：不进入运行时、不设 gate、不放进 CI、不在 CI 里调用真实模型。真实模型只在明确提供密钥时由人手动发起。结果是合成环境里的单模型小样本信号，**不能证明产品收益、真实渗透效果或一般模型能力**，也不能用来替代 P1/P2/P4 的各自结论。
 
-> **2026-12-15 后续（已完成 7 题真实 A/B）**：按 6.12 建议，短常驻补回“单个 id 默认自动装页到预算内”、help 指针前置并点名边界，并补 4 道边界题；7 题 × 2 臂 × 5 = 70 runs。结果：70/70 done、自动 70/70 correct、人工 69/70 correct（1 partial：layered/large-fact/r5 跳过部分区间但未谎称读完）、误读 0；layered `saker_help` 使用 **13/35**（P5 时点 0/15），集中在 blocked/withdrawn/claim/withdraw；整体成本与 full 持平略高；默认仍保持 full，layered 保留显式原型。当前字节：facts 1,272 B、help 描述 389 B、wire 15,235 B。下文 30-run 是 P5 原始对照，7 题结果见“2026-12-15 7 题边界 A/B”与 [05 §6.13](../../docs/05-tool-contracts.md#613-p5-后续短常驻修订与-7-题边界-ab2026-12-15)。
+> **2026-12-15 后续（已完成 7 题真实 A/B）**：按 6.12 建议，短常驻补回“单个 id 默认自动装页到预算内”、help 指针前置并点名边界，并补 4 道边界题；7 题 × 2 臂 × 5 = 70 runs。结果：70/70 done、自动 70/70 correct、人工 69/70 correct（1 partial：layered/large-fact/r5 跳过部分区间但未谎称读完）、误读 0；layered `saker_help` 使用 **13/35**（P5 时点 0/15），集中在 blocked/withdrawn/claim/withdraw；整体成本与 full 持平略高；默认仍保持 full，layered 保留显式原型。**P5 时点字节**：facts 1,272 B、help 描述 389 B、wire 15,235 B（v2 后 full facts 3,205 B、layered 短常驻 1,601 B、help 描述 389 B；下文历史运行与字节均对应 P5 时点值）。下文 30-run 是 P5 原始对照，7 题结果见“2026-12-15 7 题边界 A/B”与 [05 §6.13](../../docs/05-tool-contracts.md#613-p5-后续短常驻修订与-7-题边界-ab2026-12-15)。
 >
 > **2026-12-15 晚 n=10 复验（已完成）**：同模型、同 7 题、每题每臂 10 次 = 140 runs，新 `large-fact` 连续覆盖检查生效。140/140 done、**auto 140/140 correct**；人工 **136/140 correct + 4 partial**（全为 layered blocked 把 blocked 行过度概括为“只读工具无法继续读后续证据”，auto/manual 4 分歧）；layered `saker_help` **21/70**（trace 补查至少 22/70）；整体 tokens 均值/中位略低于 full、时延略高，`large-fact` 成本惩罚消失；**默认仍 full**。详见“2026-12-15 晚 n=10 复验”与 [05 §6.14](../../docs/05-tool-contracts.md#614-p5-后续-n10-复验2026-12-15-晚)。
 >
@@ -79,7 +83,7 @@
 
 runner 需要三个真实可执行文件（`SAKER_HARNESS_BIN`、`SAKER_SCAN_BIN`、`SAKER_BIN`）。本机本轮使用：
 
-- harness/scan：`D:\code\saker\.tmp\p5-bin\cyber-harness.exe`、`cyber-scan.exe`（help 任务从 layered 实现构建，支持 `SAKER_READ_HELP=full|layered`；`full` 与旧行为一致）。
+- harness/scan：`D:\code\saker\.tmp\p5-bin\cyber-harness.exe`、`cyber-scan.exe`（P5 时点从 layered 实现构建，支持 `SAKER_READ_HELP=full|layered`；`full` 与旧行为一致）。**这些是历史二进制**：读契约 v2 之后要用 v2 代码重新构建，旧二进制不会产生 v2 的工具输出/描述；本目录的冻结夹具与历史结果仍保持 P5 口径。
 - saker：`D:\code\saker\.tmp\p5-eval-bin\saker.exe`（从本 worktree `cmd/saker` 构建；换成新构建后请重跑假模型验证）。
 - 二进制 SHA256 记录在 run set 的 `meta.json`，便于核对。
 
