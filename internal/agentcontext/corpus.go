@@ -98,4 +98,10 @@ var Corpus = []Text{
 		Audience:    "console reliability verification plan",
 		BudgetBytes: 17_000,
 	},
+	{
+		Path:        "docs/09-development-priorities.md",
+		Load:        Reference,
+		Audience:    "maintainers planning verification and daily use",
+		BudgetBytes: 6_144,
+	},
 }
