@@ -671,24 +671,24 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	kept, dropped := h.vulns.KeepEvidence(p.ID, p.CaseDir, uris)
 	in, _ := p.Store.GetIntent(f.IntentID)
 	// The library outlives the project, so it carries the proof mode and the
-	// latest review record: after a delete there is no ledger left to ask (D105).
-	// Reviews are newest first; an entry with no review is left nil rather than
-	// given an empty verdict. A review attempt that delivered no verdict
-	// (model.ReviewKindAttempt) is skipped: its verdict is a placeholder and its
-	// diagnostic is platform text, so copying it here would turn "the verifier
-	// did not hand in" into a model opinion in the vulnerability library.
+	// judgment bound to the assertion it mirrors: after a delete there is no
+	// ledger left to ask (D105). Only a judgment whose ClaimVersion and ClaimHash
+	// match this fact's current assertion is copied; a judgment of an older
+	// assertion and a review attempt (model.ReviewKindAttempt) are not. When no
+	// judgment is bound to the current assertion, Review stays nil rather than
+	// borrowing the newest record of another version. The binding fields are
+	// copied too, so old library entries without them read as unknown, never as
+	// current.
 	var review *vulnlib.Review
-	for _, r := range p.Store.Reviews(f.ID) {
-		if !r.IsJudgment() {
-			continue
-		}
+	if r, ok := model.LatestReviewForClaim(f, p.Store.Reviews(f.ID)); ok {
 		review = &vulnlib.Review{
-			Verdict:     r.Verdict,
-			Notes:       r.Notes,
-			VerifierRun: r.VerifierRun,
-			CreatedAt:   r.CreatedAt,
+			Verdict:      r.Verdict,
+			Notes:        r.Notes,
+			VerifierRun:  r.VerifierRun,
+			CreatedAt:    r.CreatedAt,
+			ClaimVersion: r.ClaimVersion,
+			ClaimHash:    r.ClaimHash,
 		}
-		break
 	}
 	_, err := h.vulns.Upsert(vulnlib.Entry{
 		ProjectID:          p.ID,
@@ -699,6 +699,8 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 		Title:              f.Title,
 		Summary:            f.Summary,
 		Doc:                f.Doc,
+		ClaimVersion:       f.ClaimVersion,
+		ClaimHash:          f.ClaimHash,
 		DeclaredConfidence: f.DeclaredConfidence,
 		ConfidenceState:    f.ConfidenceState(),
 		Severity:           f.Severity,
@@ -717,7 +719,11 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 
 // backfill mirrors vulns that were declared before the library existed (or
 // before this process started). Upsert is idempotent, so running it at every
-// start is safe.
+// start is safe. For an existing project it recomputes the review binding from
+// the current ledger (clearing a review of an older assertion); orphaned library
+// entries belong to no project and are left as stored, with their binding
+// fields unchanged, so old entries stay "unknown" rather than being guessed as
+// current.
 func (h *hub) backfill(p *project.Project) {
 	db := p.Store.Snapshot()
 	for _, f := range db.Facts {

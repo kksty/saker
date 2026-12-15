@@ -78,6 +78,50 @@ type factDetailOptions struct {
 	evidenceLimit  int
 	docMode        bool
 	evidenceMode   bool
+	// versionRow is the explicit-version selection row (`type=fact_version`)
+	// emitted only when the caller passed --claim-version/--record-version.
+	// Empty keeps the default current read byte-for-byte unchanged.
+	versionRow string
+}
+
+// factVersionInfo carries the selection metadata returned by
+// GET /api/facts/{id} for an explicit version read.
+type factVersionInfo struct {
+	FactID                 string
+	Historical             bool
+	Selection              string
+	ClaimVersion           uint64
+	RecordVersion          uint64
+	CurrentClaimVersion    uint64
+	CurrentRecordVersion   uint64
+	ClaimHash              string
+	RequestedClaimVersion  *uint64
+	RequestedRecordVersion *uint64
+}
+
+// factVersionRecord renders the explicit version selection. It is separate from
+// the `fact` head so a withheld current row still states which version selector
+// was used and what the current versions are, without exposing a withheld body.
+func factVersionRecord(v factVersionInfo) string {
+	pairs := []string{
+		"fact", cliField(v.FactID),
+		"historical", cliBool(v.Historical),
+		"selection", cliField(v.Selection),
+		"claim_version", cliUint(v.ClaimVersion),
+		"record_version", cliUint(v.RecordVersion),
+		"current_claim_version", cliUint(v.CurrentClaimVersion),
+		"current_record_version", cliUint(v.CurrentRecordVersion),
+	}
+	if v.ClaimHash != "" {
+		pairs = append(pairs, "claim_hash", cliField(v.ClaimHash))
+	}
+	if v.RequestedClaimVersion != nil {
+		pairs = append(pairs, "requested_claim_version", cliUint(*v.RequestedClaimVersion))
+	}
+	if v.RequestedRecordVersion != nil {
+		pairs = append(pairs, "requested_record_version", cliUint(*v.RequestedRecordVersion))
+	}
+	return cliRecord("fact_version", pairs...)
 }
 
 // factDetailHeadRecord is the identity/counts/provenance/title head shared by
@@ -295,6 +339,9 @@ func factDetailBody(f model.Fact) (string, []string) {
 func renderFactDetails(out *cliWriter, facts []model.Fact, recordVersions map[string]uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
 	if len(facts) == 1 {
 		if facts[0].Withheld != nil {
+			if opts.versionRow != "" {
+				out.line(opts.versionRow)
+			}
 			out.line(factWithheldRecord(facts[0]))
 			out.line(factNoticeRecord(facts[0].ID, "该事实当前不可见（withheld）：正文与证据未展示，doc_offset/evidence_offset 不适用；它不是空事实、0 条或不存在，不要据空字段判断内容为空。"))
 			return
@@ -370,6 +417,22 @@ type factDetailBuild struct {
 // blocked reports that an atomic evidence id was larger than a page, so the
 // notice tells the caller not to loop on the same offset.
 func planSingleFactDetail(f model.Fact, recordVersion *uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
+	versionRow := opts.versionRow
+	prepend := func(rows []string, blocked bool) ([]string, bool) {
+		if versionRow == "" {
+			return rows, blocked
+		}
+		out := make([]string, 0, len(rows)+1)
+		out = append(out, versionRow)
+		out = append(out, rows...)
+		return out, blocked
+	}
+	if versionRow != "" {
+		maxBody -= len(versionRow) + 1
+		if maxBody < 0 {
+			maxBody = 0
+		}
+	}
 	head := factDetailHeadRecord(f, recordVersion)
 	meta := factMetaRecord(f)
 	doc, ev := factDetailBody(f)
@@ -385,7 +448,7 @@ func planSingleFactDetail(f model.Fact, recordVersion *uint64, evidenceByID map[
 	evStart := clampInt(opts.evidenceOffset, 0, len(ev))
 
 	if len(head)+1+len(meta)+1 > maxBody {
-		return []string{factNoticeRecord(f.ID, "单条事实的元数据本身超过本页预算；拆 ids 无效；可改用 HTTP 读取该事实或读原件。")}, true
+		return prepend([]string{factNoticeRecord(f.ID, "单条事实的元数据本身超过本页预算；拆 ids 无效；可改用 HTTP 读取该事实或读原件。")}, true)
 	}
 
 	docRemaining := len(doc) - docStart
@@ -423,17 +486,17 @@ func planSingleFactDetail(f model.Fact, recordVersion *uint64, evidenceByID map[
 			evidenceByID: evidenceByID,
 		}
 		if built, isBlocked, ok := buildSingleFactDetail(in); ok {
-			return built, isBlocked
+			return prepend(built, isBlocked)
 		}
 	}
 	fallback := factNoticeRecord(f.ID, "单条事实详情超过本页预算，无法在当前预算内返回字段窗口；拆 ids 无效；可改用 HTTP 读取该事实或读原件，或减少读取字段。")
 	if len(head)+1+len(meta)+1+len(fallback)+1 <= maxBody {
-		return []string{head, meta, fallback}, true
+		return prepend([]string{head, meta, fallback}, true)
 	}
 	if len(fallback)+1 <= maxBody {
-		return []string{fallback}, true
+		return prepend([]string{fallback}, true)
 	}
-	return nil, true
+	return prepend(nil, true)
 }
 
 // buildSingleFactDetail fits the evidence window, then sizes the doc window to

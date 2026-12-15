@@ -800,6 +800,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/project/append-goal", s.appendGoalAndContinue)
 	mux.HandleFunc("GET /api/decisions", s.listDecisions)
 	mux.HandleFunc("GET /api/runs", s.listRuns)
+	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
 	// Operator scope is the operator's own append-only record (authorization /
 	// stop). It is operator-only and answered 404 to any harness session
 	// (new file operator_scope.go).
@@ -2302,6 +2303,50 @@ func (s *Server) archiveBrief(workDir, runID, prompt string) (rel, digest string
 	return filepath.ToSlash(rel), digest, len(body), nil
 }
 
+// verifyBriefArchive checks the archived brief bytes against the size and
+// SHA-256 recorded with the run. It never writes or repairs: a missing or
+// changed file is reported so the handoff does not promise text it cannot read.
+func (s *Server) verifyBriefArchive(src model.Run) (integrity, note string) {
+	if src.BriefArchive == nil || src.BriefArchive.Status != model.BriefArchiveArchived {
+		return "", ""
+	}
+	rel := strings.TrimSpace(src.BriefPath)
+	if rel == "" {
+		return BriefArchiveIntegrityMissing, "账本没有记录归档路径"
+	}
+	full := filepath.FromSlash(rel)
+	if !filepath.IsAbs(full) {
+		full = filepath.Join(s.CaseRoot, full)
+	}
+	raw, err := os.ReadFile(full)
+	if err != nil {
+		return BriefArchiveIntegrityMissing, "归档文件不存在或不可读"
+	}
+	if src.BriefArchive.Bytes > 0 && len(raw) != src.BriefArchive.Bytes {
+		return BriefArchiveIntegrityMismatch, fmt.Sprintf("归档文件为 %d 字节，账本记录 %d 字节", len(raw), src.BriefArchive.Bytes)
+	}
+	digest := strings.TrimSpace(src.BriefArchive.SHA256)
+	if digest == "" {
+		return BriefArchiveIntegrityUnchecked, "记录没有归档摘要，无法校验文件内容"
+	}
+	sum := sha256.Sum256(raw)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
+		return BriefArchiveIntegrityMismatch, "归档文件内容与账本记录摘要不符"
+	}
+	return BriefArchiveIntegrityVerified, ""
+}
+
+func cloneVersionMap(in map[string]uint64) map[string]uint64 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]uint64, len(in))
+	for id, version := range in {
+		out[id] = version
+	}
+	return out
+}
+
 // writeBriefArchivePath is the one ledger write that makes an archive traceable.
 // It is a package variable so the failure path (file written, path update
 // failed) can be exercised in a test; production uses the store directly.
@@ -2503,11 +2548,16 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	if in.Handoff != nil {
 		handoffAuth.SourceRun = in.Handoff.FromRun
 		if src, ok := s.Store.GetRun(in.Handoff.FromRun); ok {
+			handoffAuth.SourceRunFound = true
 			handoffAuth.SourceBrief = src.BriefPath
+			handoffAuth.SourcePremiseClaimVersions = cloneVersionMap(src.PremiseClaimVersions)
+			handoffAuth.SourcePremiseVersions = cloneVersionMap(src.PremiseVersions)
+			handoffAuth.SourceContextFactVersions = cloneVersionMap(src.ContextFactVersions)
 			if src.BriefArchive != nil {
 				handoffAuth.SourceArchiveStatus = src.BriefArchive.Status
 				handoffAuth.SourceArchiveError = src.BriefArchive.Error
 			}
+			handoffAuth.SourceArchiveIntegrity, handoffAuth.SourceArchiveIntegrityNote = s.verifyBriefArchive(src)
 		}
 	}
 	waitSection := s.readyWaitSection(in)
@@ -3201,18 +3251,110 @@ func (s *Server) sessionEvidence(r *http.Request, ids []string) []model.Evidence
 // verification status; the view adds the derived withdrawal bit, since
 // "withdrawn or not" is the only state a fact has. A harness session gets the
 // same body and the engagement's evidence rows, and no review records.
+//
+// Optional claim_version=N / record_version=M select one historical version
+// from the existing fact journal (mutually exclusive; only with the fact id).
+// The current projection, including a session's withheld placeholder, still
+// applies whenever the current row is selected; a historical row is returned
+// raw and never rewritten by the current projection. Unknown versions are 404
+// and never fall back to the current row.
 func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	f, version, ok := s.Store.FactVersion(id)
-	if !ok {
-		writeErr(w, 404, "fact not found")
+	claimVersion, recordVersion, err := factVersionQuery(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if harnessSession(r) {
-		facts := []model.Fact{f}
-		s.Store.ProjectSessionFacts(facts)
-		writeJSON(w, 200, map[string]any{"fact": factJSONOf(facts[0]), "version": version, "evidence": s.sessionEvidence(r, facts[0].EvidenceIDs), "reviews": []model.Review{}})
+	read, err := retrieval.ReadFactVersion(s.Store, retrieval.FactVersionQuery{
+		ID: id, ClaimVersion: claimVersion, RecordVersion: recordVersion,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, retrieval.ErrFactNotFound):
+			writeErr(w, 404, "fact not found")
+		case errors.Is(err, retrieval.ErrFactVersionNotFound):
+			writeErr(w, 404, err.Error())
+		case errors.Is(err, retrieval.ErrFactVersionInvalid):
+			writeErr(w, 400, err.Error())
+		default:
+			writeErr(w, http.StatusInternalServerError, err.Error())
+		}
 		return
+	}
+	f := read.Fact
+	if !read.Historical {
+		if harnessSession(r) {
+			facts := []model.Fact{f}
+			s.Store.ProjectSessionFacts(facts)
+			f = facts[0]
+		}
+	}
+	reviews := []model.Review{}
+	if !harnessSession(r) {
+		reviews = s.Store.Reviews(id)
+	}
+	payload := map[string]any{
+		"fact":                   factJSONOf(f),
+		"version":                read.RecordVersion,
+		"evidence":               s.factEvidenceRows(r, f),
+		"reviews":                reviews,
+		"historical":             read.Historical,
+		"selection":              read.Selection,
+		"current_claim_version":  read.CurrentClaimVersion,
+		"current_record_version": read.CurrentRecordVersion,
+		"record_version":         read.RecordVersion,
+		"claim_version":          read.ClaimVersion,
+		"claim_hash":             read.ClaimHash,
+	}
+	if read.RequestedClaimVersion != nil {
+		payload["requested_claim_version"] = *read.RequestedClaimVersion
+	}
+	if read.RequestedRecordVersion != nil {
+		payload["requested_record_version"] = *read.RequestedRecordVersion
+	}
+	writeJSON(w, 200, payload)
+}
+
+// factVersionQuery parses the mutually exclusive version selectors. Empty,
+// zero, non-numeric and negative values are 400; an omitted selector means the
+// current row.
+func factVersionQuery(r *http.Request) (claim, record *uint64, err error) {
+	q := r.URL.Query()
+	hasClaim, hasRecord := q.Has("claim_version"), q.Has("record_version")
+	if hasClaim && hasRecord {
+		return nil, nil, fmt.Errorf("claim_version 与 record_version 互斥，只能给一个")
+	}
+	parse := func(name, raw string) (*uint64, error) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return nil, fmt.Errorf("%s 必须是从 1 开始的整数（空值无效）", name)
+		}
+		v, parseErr := strconv.ParseUint(raw, 10, 64)
+		if parseErr != nil || v == 0 {
+			return nil, fmt.Errorf("%s 必须是从 1 开始的整数（得到 %q）", name, raw)
+		}
+		return &v, nil
+	}
+	if hasClaim {
+		if claim, err = parse("claim_version", q.Get("claim_version")); err != nil {
+			return nil, nil, err
+		}
+	}
+	if hasRecord {
+		if record, err = parse("record_version", q.Get("record_version")); err != nil {
+			return nil, nil, err
+		}
+	}
+	return claim, record, nil
+}
+
+// factEvidenceRows returns the evidence rows named by the selected fact. A
+// harness session keeps the existing support-run narrowing; an operator and a
+// reviewer keep the full rows. A historical fact's evidence ids are the ids in
+// that recorded row, not the current row's ids.
+func (s *Server) factEvidenceRows(r *http.Request, f model.Fact) []model.Evidence {
+	if harnessSession(r) {
+		return s.sessionEvidence(r, f.EvidenceIDs)
 	}
 	want := make(map[string]bool, len(f.EvidenceIDs))
 	for _, eid := range f.EvidenceIDs {
@@ -3224,7 +3366,7 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 			evs = append(evs, e)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"fact": factJSONOf(f), "version": version, "evidence": evs, "reviews": s.Store.Reviews(id)})
+	return evs
 }
 
 // listPlaybooks is the console's read view of the project's knowledge table.
@@ -4545,6 +4687,25 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		runs = trimmed
 	}
 	writeJSON(w, 200, map[string]any{"runs": runs})
+}
+
+// getRun is the single-run read behind the handoff's source-run pointer. It
+// returns the same run row /api/runs lists, so premise_claim_versions,
+// premise_versions and context_fact_versions are readable without scanning the
+// whole list. Visibility matches the journal reads: support runs are absent
+// from a harness session, and a participant reads only its own direction's
+// run; the operator keeps the whole project.
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	run, ok := s.Store.GetRun(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "没有这个 run："+id)
+		return
+	}
+	if !s.authorizeRunRead(w, r, run) {
+		return
+	}
+	writeJSON(w, 200, map[string]any{"run": run})
 }
 
 // graphRunProjection drops the fields the graph page's model and its node panel

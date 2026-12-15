@@ -330,11 +330,12 @@ func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 		"不是全部已知信息",
 		"不是完整账本",
 		"当前事实与证据可按 ID 或分页从账本续读",
-		"当前断言是唯一前提",
+		"当前断言是唯一当前前提",
 		// Fact history (older assertion versions) answers 404 to a harness
-		// session; only the operator can read it. The caveat must not send the
-		// model to a route it cannot open.
-		"旧版本正文不在当前会话读取范围，由操作员核对",
+		// session; an explicit version selector now reads the historical row,
+		// but it is not a current premise and review records stay operator-only.
+		"旧断言可按显式版本读取核对",
+		"旧版本核验记录仍仅操作员可读",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("handoff brief does not bound the snapshot %q:\n%s", want, prompt)

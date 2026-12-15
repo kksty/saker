@@ -213,6 +213,8 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 `.evidence/objects/<摘要>`），按本轮 case 目录解析时在前面加 `../`；已有原件就引用它，不要重复采集。
 复核记录不在执行者的接口里，原件是否完整看 readiness 的校验结果。别人的结论按账本现状读取，要引用就说明来源与证据。
 
+旧断言或旧记录版本按显式版本读取：`saker_facts --ids f_x --claim-version N` / `--record-version M`，或 `GET $API/facts/f_x?claim_version=N` / `?record_version=M`（互斥，只允许单 id）。返回先给 `type=fact_version`（`historical`、`selection`、所选 `claim_version`/`record_version`、`current_claim_version`/`current_record_version`、`claim_hash`），再给所选版本原值 `fact`/`evidence`；当前版本（含当前 claim）仍走当前遮罩，未知版本 404 不回退当前。历史版本只供核对当时依据，不构成本轮当前前提；旧版核验记录仍仅操作员可读。要核对某次运行冻结的前提/上下文版本，读 `GET $API/runs/<run_id>` 的 `premise_claim_versions` / `premise_versions` / `context_fact_versions`（context 只有记录版本）。
+
 ## 笔记与回收
 
 默认策略是**一轮跑完就回收**：结束一轮不是失败。长会话的压缩由 harness 负责；跨轮记忆是
@@ -223,7 +225,7 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 - 核对 `.saker/run-input.json` 的 `run_id` 和 `state=ready` 后，按清单读取所需图谱摘要；需要细节按 fact ID 查。
   （`GET /agent/<项目>/api/facts/{id}`）或只读相关段落——图是索引，不是要背下来的文档。
 - 边做边把**判断与未决问题**写进 `.saker/worker-note.md`；这一轮做完，或判断继续挖的边际收益变小，就收口。不用为了交接预写下一步：没想好就保留未决，接班者会按当时的证据重新判断。下一次该意图的任务书（续跑/重派/换人接班时）会给出这份笔记的路径与读取提示，正文不自动注入；需要时读本轮 case 目录下的 `.saker/worker-note.md`。笔记供操作员查看；续跑或换人由指挥官决定。
-- 接手时用当前任务书和账本版本核对笔记。未确认的状态保留为未知，按 ID 查阅原记录。
+- 接手时用当前任务书和账本版本核对笔记。未确认的状态保留为未知，按 ID 查阅原记录；来源 run 的冻结前提版本在 `GET $API/runs/<run_id>`，旧正文按显式版本读取，当前断言仍是唯一当前前提，旧版本不会自动成为当前前提。
 - 续跑（同一会话的下一轮）不是默认动作：只在长链重活需要保留轨迹、且原会话还在时由
   指挥官/操作员发起；被续跑时提示词会带上上一轮的上下文峰值与压缩状态，并给出笔记路径
   与读取提示（正文不自动注入），任务书按当前状态重建后重发在前文；会话里的旧原文只是历史。

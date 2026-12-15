@@ -509,10 +509,11 @@ func attemptEntityRefs(db store.DB, in model.Intent) []string {
 func factStatusMarker(f model.Fact) string {
 	switch {
 	case f.Withdrawn():
-		// A withdrawn row's old version cannot be read from a harness session
-		// (the fact history route answers 404 there and only the operator can
-		// open it), so the marker must not promise "read history by id".
-		return "【已撤回：不构成结论；当前断言不可用，旧版本正文不在本会话读取范围，由操作员核对】\n"
+		// A withdrawn row's old version can be read by explicit record/claim
+		// version (a current-version selector still returns the withheld
+		// placeholder), so the marker names that read path without calling the
+		// old content a current premise.
+		return "【已撤回：不构成结论；当前断言不可用；旧版本可按显式 record_version/claim_version 读取核对（不构成本轮当前前提）；核验记录仍仅操作员可读】\n"
 	case f.Kind == "note":
 		return "【线索：note 只用于验证或反证】\n"
 	default:
@@ -1518,9 +1519,9 @@ func writeEvidence(b *strings.Builder) {
 // (audit F12.6). The snapshot is a capped, curated index (up to 30 evidenced
 // facts and a few attempts); the full ledger is always larger. It must never be
 // read as "all known context". It also states the real read boundary: current
-// facts and evidence are readable by id, while older assertion versions are not
-// in a harness session's read scope and stay with the operator.
-const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：当前事实与证据可按 ID 或分页从账本续读，当前断言是唯一前提；旧版本正文不在当前会话读取范围，由操作员核对；未列出不表示不存在。"
+// facts and evidence are readable by id, older assertions are readable only by
+// an explicit version selector, and review records stay with the operator.
+const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：当前事实与证据可按 ID 或分页从账本续读，当前断言是唯一当前前提；旧断言可按显式版本读取核对，但不构成本轮当前前提；旧版本核验记录仍仅操作员可读；未列出不表示不存在。"
 
 // continuationBriefHeader marks the rebuilt brief a continued run receives as
 // the authoritative task text. The session's history still holds the brief it

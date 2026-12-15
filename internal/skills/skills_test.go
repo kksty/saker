@@ -1056,6 +1056,14 @@ func TestReadSkillsCarryReadContractV2(t *testing.T) {
 		"后续用 `evidence_offset=<offset+1>` 续读",
 		"多 `ids` 任一失败整批失败并报 id，部分结果逐个读",
 		"`withheld=true` 不是空事实",
+		// Explicit historical version reads: the selection row states the old
+		// and current versions, and the old body is never a current premise.
+		"--claim-version",
+		"`type=fact_version`",
+		"`current_claim_version`/`current_record_version`",
+		"旧版本只供核对当时依据，不构成本轮当前前提",
+		"旧版核验记录仍仅操作员可读",
+		"`GET /api/runs/r_x`",
 		// Record version vs assertion version: the commander can find the
 		// record version for note fact_versions without guessing from
 		// claim_version, and changes' event version is not the current one.
@@ -1108,6 +1116,12 @@ func TestReadSkillsCarryReadContractV2(t *testing.T) {
 		"`&layer=cold` 续读冷层",
 		"输出的 `layer=focus` 可回传",
 		"`withheld=true` 不是空事实",
+		"旧断言或旧记录版本按显式版本读取",
+		"`type=fact_version`",
+		"`current_claim_version`/`current_record_version`",
+		"历史版本只供核对当时依据，不构成本轮当前前提",
+		"旧版核验记录仍仅操作员可读",
+		"`GET $API/runs/<run_id>`",
 		"`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`",
 		"其 `ids` 模式默认给 `fact_meta`、正文与证据 ID",
 		"`type=evidence` 行（`uri`/`digest` 等原件信息）",

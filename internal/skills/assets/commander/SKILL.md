@@ -98,6 +98,7 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 | 执行现场资源 | `GET /api/resources?intent=in_x`（可加 `kind=browser\|action\|wait\|session`）：浏览器、动作、等待、会话的持有者与状态；只读投影，不代替领取/归还或结果登记 |
 | 持续指令与版本 | `GET /api/instructions?cursor=...`、`GET /api/instructions/<id>`、`GET /api/instructions/<id>/history` |
 | 一条事实的正文与证据行 | `saker_facts` 的 `ids` 模式，或 `GET /api/facts/f_x`：默认给 `fact_meta`、正文与证据 ID；详情头给 `claim_version`（断言版本）与 `record_version`（当前记录/行修订版本；对应 `/api/facts/{id}` 顶层 `version`）；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实；复核记录不在会话接口里 |
+| 旧断言 / 旧记录版本 | `saker_facts --ids f_x --claim-version N` 或 `--record-version M`，或 `GET /api/facts/f_x?claim_version=N` / `?record_version=M`（互斥，单 id）：先给 `type=fact_version`（`historical`、`selection`、所选版本、`current_claim_version`/`current_record_version`、`claim_hash`），再给所选版本原值 `fact`/`evidence`；当前版本（含当前 claim）仍走当前遮罩，未知版本 404 不回退当前。旧版本只供核对当时依据，不构成本轮当前前提；旧版核验记录仍仅操作员可读 |
 | 意图列表 / 单条 | `GET /api/intents`、`GET /api/intents/in_x` |
 | 在跑 run 的事件尾部 | `GET /api/runs/r_x/events?limit=40`（board 的 `pulse` 有脉搏：`last_tool` 是它最近的动作；`session_activity=active` 表示它的子会话还有回合在跑，`ended` 是已观察到的子会话都结束了，`unknown` 是派生了但没观察到子会话，空表示没派生过） |
 | 本项目 HTTP 观察 | `GET /api/traffic/flows?q=&run=&offset=0&limit=100` 查摘要，`GET /api/traffic/flow?ref=<URL 编码引用>` 按需读请求/响应；捕获不等于漏洞 |
@@ -131,7 +132,7 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 |---|---|
 | 派意图 | `POST /api/intents` 建意图，再 `POST /api/intents/in_x/run` 开跑；`from_fact_ids` 挂载这一步建立在其上的事实，它们的当前状态见 readiness。`context_fact_ids` / `pinned_fact_ids` 用于提供阅读参考。确实没有可挂的事实时，在 description 写清这一轮的依据，并在 `interest_entity_refs` 写**本轮目标**实体（如 `host:10.0.0.5`）：无前提意图直接运行、在图上挂到项目节点，不会挂起等操作员。不要编造 id |
 | 改未派发意图的正文 | `PATCH /api/intents/in_x`，`{"version":<edit_version>,"title":"…","description":"…","eval":"…"}`（只写要改的字段；可改 title / description / eval / eval_rounds）：只对尚无 run 的 pending 意图生效；派发后的正文随任务书归档，改用 say/steer。409 `intent_edit_conflict` 重读后再改；409 `intent_not_editable` 表示不在可编辑窗口（已有运行、已停放或已收口），不要再试 |
-| 看一次运行用了什么 | `GET /api/runs`，看 `provider` / `model` / `usage`；run 行的 `premise_claim_versions` / `context_fact_versions` 记录这次运行实际读到的挂载事实的断言版本与参考/固定版本 |
+| 看一次运行用了什么 | `GET /api/runs` 或 `GET /api/runs/r_x`，看 `provider` / `model` / `usage`；run 行的 `premise_claim_versions` / `premise_versions` / `context_fact_versions` 记录这次运行冻结的挂载事实断言/记录版本与上下文/置顶记录版本（context 只有记录版本，没有断言版本；也不覆盖运行中后来通过工具读到的其他事实） |
 | 看 token 用量 | `GET /api/intents/in_x/usage`（本意图） |
 | 看外部动作状态 | `GET /api/actions`，状态为 started / completed / unknown；这是执行历史，不自动构成事实或结论 |
 | 新执行者接班 | `POST /api/intents/in_x/handoff`，`{"note":"交接说明","expected_version":N}`（先 GET 意图拿 handoff_version） |
@@ -184,7 +185,7 @@ native 的 `integrity=not_checked` 是未校验，逐字节校验经 HTTP 带 `?
 - 事实图里只有**已记录的事实节点**能触发新意图；消息、经验候选、外部动作状态都不自动成为前提。
 - `from_fact_ids` 必须指向账本里已记录、且当前断言未撤回的事实；真没有时，在 description 写清这一轮的依据（没有可挂事实的原因），不要编造 id。
 - 零前提（`no_premise`）与挂载事实的断言变化（`premise_changed`）会在 board / frontier 上标出；断言变化是判断输入，不是自动许可，也不是自动阻断。
-- 挂载事实的断言版本变了就按 id 重读：`premise_changed` 只说明当时记录的声明与现在不同，不说明原结论仍然成立。
+- 挂载事实的断言版本变了就按 id 重读：`premise_changed` 以登记/最近一次挂载列表修改时的断言版本为基线，只说明当时记录的声明与现在不同，不说明原结论仍然成立；要核对某次运行采用了哪一版，读该 run 的 `premise_claim_versions`，旧内容按显式 `claim_version`/`record_version` 读取，旧版本不会自动成为当前前提。
 - 挂载不要求来源意图已收口：来源还在跑的按当前断言版本冻结，run 记 `dispatch_gap`，之后更正以 `premise_changed` 提示重读；等不等它收口由你按现场判断。
 - 打法迁移按 playbook 的措辞使用：来源事实属于其他目标的条目标「打法参考」，只作打法参考，不写成当前目标的事实前提。
 

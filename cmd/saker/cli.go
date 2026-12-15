@@ -11,6 +11,7 @@ package main
 //	saker focus --intent in_x [--layer focus|hot|warm|cold] [--limit N] [--cursor C]
 //	saker facts [--ids f_1,f_2] [--q 关键词] [--kind vuln] [--intent in_x] [--limit N] [--cursor C]
 //	saker facts --ids f_1 [--doc-offset N] [--doc-limit N] [--evidence-offset N] [--evidence-limit N]
+//	saker facts --ids f_1 [--claim-version N | --record-version M]
 //	saker changes [--since N] [--cursor C] [--limit N]
 //	saker readiness --intent in_x
 //	saker reviews [--fact f_x]
@@ -1042,6 +1043,8 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	docLimit := fs.Int("doc-limit", 0, "单个 id 本次返回正文字节上限（0 = 按页面预算自动）")
 	evidenceOffset := fs.Int("evidence-offset", 0, "单个 id 的证据 id 起始下标（非负整数）")
 	evidenceLimit := fs.Int("evidence-limit", 0, "单个 id 本次返回证据 id 个数上限（0 = 按页面预算自动）")
+	claimVersion := fs.String("claim-version", "", "按断言版本读取历史事实（从 1 开始；只允许单个 --ids；与 --record-version 互斥）")
+	recordVersion := fs.String("record-version", "", "按记录版本读取历史事实（从 1 开始；只允许单个 --ids；与 --claim-version 互斥）")
 	if ok, code := cliParse(fs, args, stdout, stderr); !ok {
 		return code
 	}
@@ -1062,17 +1065,56 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		}
 	}
 	docMode, evidenceMode := false, false
+	claimSet, recordSet := false, false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "doc-offset", "doc-limit":
 			docMode = true
 		case "evidence-offset", "evidence-limit":
 			evidenceMode = true
+		case "claim-version":
+			claimSet = true
+		case "record-version":
+			recordSet = true
 		}
 	})
+	var wantClaim, wantRecord *uint64
+	if claimSet && recordSet {
+		return cliInvalid(stderr, "--claim-version 与 --record-version 互斥，只能给一个")
+	}
+	parseVersion := func(name, raw string) (*uint64, error) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return nil, fmt.Errorf("%s 必须是从 1 开始的整数（空值无效）", name)
+		}
+		v, parseErr := strconv.ParseUint(raw, 10, 64)
+		if parseErr != nil || v == 0 {
+			return nil, fmt.Errorf("%s 必须是从 1 开始的整数（得到 %q）", name, raw)
+		}
+		return &v, nil
+	}
+	if claimSet {
+		v, err := parseVersion("--claim-version", *claimVersion)
+		if err != nil {
+			return cliInvalid(stderr, err.Error())
+		}
+		wantClaim = v
+	}
+	if recordSet {
+		v, err := parseVersion("--record-version", *recordVersion)
+		if err != nil {
+			return cliInvalid(stderr, err.Error())
+		}
+		wantRecord = v
+	}
 	if docMode || evidenceMode {
 		if len(factIDs) != 1 {
 			return cliInvalid(stderr, "doc-offset/doc-limit/evidence-offset/evidence-limit 只能与恰好一个 --ids 一起使用；多个 id 请逐个读取，单条记录不能靠拆 ids 解决")
+		}
+	}
+	if wantClaim != nil || wantRecord != nil {
+		if len(factIDs) != 1 {
+			return cliInvalid(stderr, "claim-version/record-version 只能与恰好一个 --ids 一起使用；多个 id 请逐个读取")
 		}
 	}
 	conn, err := cfg.resolve(getenv)
@@ -1090,8 +1132,16 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		facts := make([]model.Fact, 0, len(factIDs))
 		recordVersions := make(map[string]uint64, len(factIDs))
 		evidenceByID := make(map[string]model.Evidence)
+		var versionInfo *factVersionInfo
 		for _, id := range factIDs {
-			body, err := conn.get("/facts/"+url.PathEscape(id), nil)
+			query := url.Values{}
+			if wantClaim != nil {
+				query.Set("claim_version", strconv.FormatUint(*wantClaim, 10))
+			}
+			if wantRecord != nil {
+				query.Set("record_version", strconv.FormatUint(*wantRecord, 10))
+			}
+			body, err := conn.get("/facts/"+url.PathEscape(id), query)
 			if err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
@@ -1102,18 +1152,53 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 				// version, not the assertion's claim_version and not the
 				// snapshot version. Keep it separate so both labels can be
 				// printed without conflating the two counters.
-				Version *uint64 `json:"version"`
+				Version                *uint64 `json:"version"`
+				RecordVersion          *uint64 `json:"record_version"`
+				ClaimVersion           *uint64 `json:"claim_version"`
+				CurrentRecordVersion   *uint64 `json:"current_record_version"`
+				CurrentClaimVersion    *uint64 `json:"current_claim_version"`
+				Historical             *bool   `json:"historical"`
+				Selection              string  `json:"selection"`
+				ClaimHash              string  `json:"claim_hash"`
+				RequestedClaimVersion  *uint64 `json:"requested_claim_version"`
+				RequestedRecordVersion *uint64 `json:"requested_record_version"`
 			}
 			if err := cliDecode(body, &one); err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
 			facts = append(facts, one.Fact)
-			if one.Version != nil {
-				recordVersions[one.Fact.ID] = *one.Version
+			recordVersion := one.RecordVersion
+			if recordVersion == nil {
+				recordVersion = one.Version
+			}
+			if recordVersion != nil {
+				recordVersions[one.Fact.ID] = *recordVersion
+			}
+			if wantClaim != nil || wantRecord != nil {
+				if one.Selection == "" || one.Historical == nil || one.RecordVersion == nil || one.ClaimVersion == nil ||
+					one.CurrentRecordVersion == nil || one.CurrentClaimVersion == nil {
+					return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：服务端没有返回版本选择信息（selection/historical/current versions）", id))
+				}
+				versionInfo = &factVersionInfo{
+					FactID:                 one.Fact.ID,
+					Historical:             *one.Historical,
+					Selection:              one.Selection,
+					ClaimVersion:           *one.ClaimVersion,
+					RecordVersion:          *one.RecordVersion,
+					CurrentClaimVersion:    *one.CurrentClaimVersion,
+					CurrentRecordVersion:   *one.CurrentRecordVersion,
+					ClaimHash:              one.ClaimHash,
+					RequestedClaimVersion:  one.RequestedClaimVersion,
+					RequestedRecordVersion: one.RequestedRecordVersion,
+				}
 			}
 			for _, ev := range one.Evidence {
 				evidenceByID[ev.ID] = ev
 			}
+		}
+		versionRow := ""
+		if versionInfo != nil {
+			versionRow = factVersionRecord(*versionInfo)
 		}
 		renderFactDetails(out, facts, recordVersions, evidenceByID, factDetailOptions{
 			docOffset:      *docOffset,
@@ -1122,6 +1207,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			evidenceLimit:  *evidenceLimit,
 			docMode:        docMode,
 			evidenceMode:   evidenceMode,
+			versionRow:     versionRow,
 		})
 		out.finish(false, "")
 		return 0

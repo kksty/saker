@@ -277,6 +277,10 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	// choose a profile it can actually start instead of guessing an id.
 	// Read-only tail of any run in this project: the participant-side "peek".
 	mux.HandleFunc("GET /api/runs/{id}/events/tail", s.agentRunEventsTail)
+	// The handoff source-run pointer: a participant reads its own direction's
+	// frozen input maps without scanning the whole run list. Visibility is the
+	// same authorizeRunRead rule as the journal reads.
+	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
 	// Ownership gates controls for recorded workers.
 	mux.HandleFunc("GET /api/workers", s.agentWorkers)
 	mux.HandleFunc("POST /api/messages", s.agentSendMessage)

@@ -2252,14 +2252,19 @@ export interface Poc {
   metadata_error?: string
 }
 
-/** The latest verifier verdict on a mirrored vuln row. The library keeps only
- *  the newest review per entry (the full history stays on the source fact), so
- *  a row can explain why it did not pass without a second request. */
+/** A judgment bound to the mirrored assertion. The library copies only the
+ *  newest judgment whose claim version/hash matches the entry's current
+ *  assertion (the full history stays on the source fact). Older library entries
+ *  predate the binding fields: absent means binding unknown, never current. */
 export interface VulnReview {
   verdict: 'pass' | 'needs_evidence' | 'reject'
   notes?: string
   verifier_run?: string
   created_at: string
+  /** Assertion the judgment judged; absent on old library entries = unknown. */
+  claim_version?: number
+  /** Assertion fingerprint the judgment judged; absent = unknown. */
+  claim_hash?: string
 }
 
 /** Operator classification for a vulnerability library entry, matching
@@ -2286,6 +2291,11 @@ export interface VulnEntry {
   title: string
   summary?: string
   doc?: string
+  /** Assertion this entry mirrors at the time it was written; the copied
+   *  review must match it to count as current. Absent on old entries =
+   *  unknown, never the current version. */
+  claim_version?: number
+  claim_hash?: string
   /** The writer's own base copied from the source fact (observed|inferred). The
    *  library never derives or rewrites a confidence label. Absent = not
    *  declared, never a default. */
@@ -2301,8 +2311,9 @@ export interface VulnEntry {
   proof?: 'dynamic' | 'static'
   /** Read-time provenance class of proof copied from the source fact. */
   proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
-  /** One independent review record copied from the project ledger. It is a
-   *  record, not the entry's state: it changes no field of the entry. */
+  /** The newest independent judgment bound to this entry's current assertion,
+   *  copied from the project ledger. Absent when no judgment is bound to the
+   *  current assertion. It is a record, not the entry's state. */
   review?: VulnReview
   /** The source fact was withdrawn: kept for audit, not as a conclusion. */
   withdrawn?: boolean

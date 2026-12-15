@@ -51,7 +51,22 @@ type Review struct {
 	Notes       string    `json:"notes,omitempty"`
 	VerifierRun string    `json:"verifier_run,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
+	// ClaimVersion/ClaimHash are the assertion the copied judgment was bound to.
+	// Older library entries predate these fields: absent/zero means the binding
+	// is unknown, never "current". They are copied, not inferred on read.
+	ClaimVersion uint64 `json:"claim_version,omitempty"`
+	ClaimHash    string `json:"claim_hash,omitempty"`
 }
+
+// Read-time review-binding classes for a mirrored entry. They are derived from
+// the stored ClaimVersion/ClaimHash on the entry and its review; missing binding
+// fields on either side are unknown, never treated as the current assertion.
+const (
+	ReviewBindingBound   = "bound"
+	ReviewBindingStale   = "stale"
+	ReviewBindingUnknown = "unknown"
+	ReviewBindingNone    = "none"
+)
 
 // Entry is one vulnerability, attributed to the project that found it.
 type Entry struct {
@@ -67,6 +82,11 @@ type Entry struct {
 	Title    string `json:"title"`
 	Summary  string `json:"summary,omitempty"`
 	Doc      string `json:"doc,omitempty"`
+	// ClaimVersion/ClaimHash identify the assertion this entry mirrors at the
+	// time of the last write. They are what a copied Review must match to count
+	// as current; old entries predate them and therefore have unknown binding.
+	ClaimVersion uint64 `json:"claim_version,omitempty"`
+	ClaimHash    string `json:"claim_hash,omitempty"`
 	// DeclaredConfidence copies the writer's own base (observed|inferred). The
 	// library never derives or rewrites a confidence label. Empty means the
 	// writer did not declare one; ConfidenceState records the read-time
@@ -94,9 +114,12 @@ type Entry struct {
 	// LabeledAt is when the current label was set; zero while the entry has
 	// never been labelled.
 	LabeledAt time.Time `json:"labeled_at,omitzero"`
-	// Review is the latest independent review record copied from the project
-	// ledger, so the library can still say what was judged after the project is
-	// deleted (D105). It is a record, not the entry's state.
+	// Review is the newest judgment bound to the mirrored assertion (same
+	// ClaimVersion and ClaimHash) copied from the project ledger, so the library
+	// can still say what was judged after the project is deleted (D105). A
+	// review of an older assertion is never stored here: when no judgment is
+	// bound to the current assertion, Review is nil. It is a record, not the
+	// entry's state.
 	Review *Review `json:"review,omitempty"`
 	// Evidence paths are relative to the library root.
 	Evidence []string `json:"evidence,omitempty"`
@@ -107,6 +130,30 @@ type Entry struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// Orphaned is set when the owning project is deleted.
 	Orphaned bool `json:"orphaned,omitempty"`
+}
+
+// ReviewBinding reports whether the copied review can be read as a judgment of
+// this entry's current assertion. It only reads stored fields and never mutates
+// the entry:
+//
+//   - none:    no review is copied (never reviewed, or no judgment bound to the
+//     current assertion when the entry was mirrored);
+//   - unknown: the entry or its review predates the binding fields (old library
+//     JSON), so binding cannot be verified — not evidence of pass/fail;
+//   - stale:   both sides carry binding fields but they differ (an old assertion);
+//   - bound:   the review's ClaimVersion and ClaimHash match the entry's current
+//     assertion.
+func (e Entry) ReviewBinding() string {
+	if e.Review == nil {
+		return ReviewBindingNone
+	}
+	if e.ClaimVersion == 0 || e.ClaimHash == "" || e.Review.ClaimVersion == 0 || e.Review.ClaimHash == "" {
+		return ReviewBindingUnknown
+	}
+	if e.ClaimVersion == e.Review.ClaimVersion && e.ClaimHash == e.Review.ClaimHash {
+		return ReviewBindingBound
+	}
+	return ReviewBindingStale
 }
 
 type file struct {

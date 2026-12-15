@@ -1866,8 +1866,10 @@ type Run struct {
 	QueueMS            *int64     `json:"queue_ms,omitempty"`
 	ExecutionMS        *int64     `json:"execution_ms,omitempty"`
 	// ContextFactVersions records the record revisions of the intent's explicit
-	// references/pins at the moment this run's input was frozen; it answers
-	// "what did this run actually read" after later edits.
+	// references/pins at the moment this run's input was frozen. It is not an
+	// assertion-version map and does not cover every fact the turn later reads
+	// through tools: a later change is resolved against the fact history, not
+	// written back here.
 	ContextFactVersions map[string]uint64 `json:"context_fact_versions,omitempty"`
 	// PremiseClaimVersions records the assertion versions of the required
 	// premises, so a reviewer or the operator can tell whether the conclusion

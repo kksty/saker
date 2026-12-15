@@ -1234,7 +1234,7 @@ func TestFactMarkers(t *testing.T) {
 		{"note", model.Fact{ID: "f_note", Kind: "note", Title: "线索"},
 			"【线索：note 只用于验证或反证】\n"},
 		{"withdrawn", model.Fact{ID: "f_wd", Kind: "note", Title: "已撤回", RetractedAt: &withdrawnAt},
-			"【已撤回：不构成结论；当前断言不可用，旧版本正文不在本会话读取范围，由操作员核对】\n"},
+			"【已撤回：不构成结论；当前断言不可用；旧版本可按显式 record_version/claim_version 读取核对（不构成本轮当前前提）；核验记录仍仅操作员可读】\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1263,7 +1263,7 @@ func TestFactMarkers(t *testing.T) {
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	for _, want := range []string{
 		"【线索：note 只用于验证或反证】",
-		"【已撤回：不构成结论；当前断言不可用，旧版本正文不在本会话读取范围，由操作员核对】",
+		"【已撤回：不构成结论；当前断言不可用；旧版本可按显式 record_version/claim_version 读取核对（不构成本轮当前前提）；核验记录仍仅操作员可读】",
 		"### f_note · note",
 		"### f_live · host",
 		"### f_wd · vuln",

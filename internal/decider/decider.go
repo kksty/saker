@@ -550,7 +550,7 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	sb.WriteString("- 某意图的焦点/冷层：`GET /api/focus?intent=in_x`（`&layer=cold` 读旧事实）；焦点行带入选原因、状态与按 id 查询入口。\n")
 	sb.WriteString("- 执行现场资源：`GET /api/resources?intent=in_x`（浏览器租约、材料、人工等待、外部动作、会话的持有者/状态/版本；读取不获取也不重放）。\n")
 	sb.WriteString("- 调整某意图的显式参考/固定/兴趣实体：`PUT /api/intents/in_x/context`，正文带 `version`（从意图行读 `context_version`）。\n")
-	sb.WriteString("- run 的 `premise_claim_versions`/`context_fact_versions` 说明那次运行实际读到哪一版断言和参考；断言版本与事实状态不符时以事实当前状态为准。\n\n")
+	sb.WriteString("- run 的 `premise_claim_versions`（断言）/`premise_versions`（记录）/`context_fact_versions`（context/置顶仅记录版本）说明那次运行冻结的输入，不覆盖运行中后来读到的其他事实；断言版本与事实状态不符时以事实当前状态为准。旧断言可按显式版本读取核对，不自动成为当前前提。\n\n")
 	// The board is the round's reading material, and most of it is a
 	// transcription of a system the platform does not control: fact titles and
 	// summaries come from an executor reading a target, direction titles and

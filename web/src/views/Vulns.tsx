@@ -53,6 +53,7 @@ import {
 import { useConsoleLocation, useDebounced, useLoad } from '@/lib/hooks'
 import { navigate } from '@/lib/navigation'
 import type { ProjectInfo, VulnEntry, VulnExportFormat, VulnLabel, VulnReview } from '@/lib/types'
+import { vulnReviewBinding, vulnReviewBindingBadge, vulnReviewBindingNote } from '@/lib/vuln-review'
 
 /** Select sentinel: Radix forbids an empty value, "" means "no filter". */
 const ALL_PROJECTS = '__all'
@@ -123,8 +124,9 @@ export function LabelMenu({
  *
  * A row is a summary, not the whole conclusion. The list response already
  * carries the full doc (repro command, request/response packets), the evidence
- * copies and the latest verifier verdict, so the detail sheet needs no extra
- * request — "what the row says" and "what the detail says" can never disagree.
+ * copies and the verifier judgment bound to the current assertion (if any), so
+ * the detail sheet needs no extra request — "what the row says" and "what the
+ * detail says" can never disagree.
  * The open row is named in the URL (`?vuln=<library id>`): the view stays
  * linkable and headless verification can open one directly.
  */
@@ -734,6 +736,7 @@ export function Vulns({
           <ul role="list" className="divide-y divide-hairline" aria-label="漏洞条目">
             {rows.map((v, index) => {
               const active = v.id === selectedId
+              const reviewBinding = vulnReviewBinding(v)
               return (
                 <li
                   key={v.id}
@@ -795,7 +798,14 @@ export function Vulns({
                           <ChevronDown className="h-3 w-3 opacity-70" />
                         </button>
                       </LabelMenu>
-                      {v.review?.verdict === 'needs_evidence' && <ReviewChip review={v.review} />}
+                      {reviewBinding === 'bound' && v.review?.verdict === 'needs_evidence' && (
+                        <ReviewChip review={v.review} />
+                      )}
+                      {(reviewBinding === 'stale' || reviewBinding === 'unknown') && (
+                        <Badge size="sm" variant="warning" title={vulnReviewBindingNote(v)}>
+                          {vulnReviewBindingBadge(v)}
+                        </Badge>
+                      )}
                       {v.orphaned && (
                         <Badge size="sm" variant="warning">
                           orphaned
@@ -814,7 +824,7 @@ export function Vulns({
                         {v.summary}
                       </div>
                     )}
-                    {v.review && v.review.verdict !== 'pass' && (
+                    {reviewBinding === 'bound' && v.review && v.review.verdict !== 'pass' && (
                       // 不打开面板也能看到「为什么没过」，不留下只有「复核未通过」一个词。
                       // 记录没写说明时说「未写理由」，不把状态枚举当成模型理由。
                       <div className="saker-break mt-1 text-[12px] leading-relaxed text-warning">
@@ -975,8 +985,9 @@ function VulnSheet({
   onVerify: () => void
   onRelabel: (label: VulnLabel) => void
   onPreviewEvidence: (path: string) => void
-}) {
+  }) {
   const review = vuln?.review
+  const reviewBinding = vuln ? vulnReviewBinding(vuln) : 'none'
   const evidence = vuln?.evidence ?? []
   const dropped = vuln?.evidence_dropped ?? []
   // 项目还在才给事实图链接：orphaned 条目背后没有项目页可打开。图里的节点 id
@@ -1095,27 +1106,32 @@ function VulnSheet({
                 <section
                   className={cn(
                     'space-y-2 rounded-lg border p-3',
-                    review && review.verdict !== 'pass'
+                    reviewBinding === 'bound' && review && review.verdict !== 'pass'
                       ? 'border-warning/35 bg-warning/[0.05]'
                       : 'border-hairline bg-surface-2/40',
                   )}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="saker-section-title">核验记录</h3>
-                    {review && (
+                    {reviewBinding === 'bound' && review && (
                       <StatusIndicator
                         compact
                         status={statusKind(review.verdict)}
                         label={statusLabel(review.verdict)}
                       />
                     )}
-                    {review && (
+                    {reviewBinding === 'bound' && review && (
+                      <Badge size="sm" variant="outline">
+                        断言 v{review.claim_version ?? '?'}
+                      </Badge>
+                    )}
+                    {reviewBinding === 'bound' && review && (
                       <span className="saker-nums ml-auto font-mono text-[11px] text-ink-3">
                         {fmtTime(review.created_at)}
                       </span>
                     )}
                   </div>
-                  {review ? (
+                  {reviewBinding === 'bound' && review ? (
                     <>
                       {review.verifier_run && (
                         <div className="saker-break font-mono text-[11px] text-ink-3">
@@ -1134,9 +1150,13 @@ function VulnSheet({
                         </p>
                       )}
                     </>
+                  ) : reviewBinding === 'stale' || reviewBinding === 'unknown' ? (
+                    <p className="saker-break text-[12px] leading-relaxed text-ink-2">
+                      {vuln ? vulnReviewBindingNote(vuln) : ''}
+                    </p>
                   ) : (
                     <p className="saker-break text-[12px] leading-relaxed text-ink-2">
-                      还没有核验记录。核验会排一次真实的 verifier run（消耗 token）：结论作为一条只读记录追加，事实行本身不变；人工按钮不会代替它。
+                      当前断言没有绑定核验记录。核验会排一次真实的 verifier run（消耗 token）：结论作为一条只读记录追加，事实行本身不变；人工按钮不会代替它。
                     </p>
                   )}
                 </section>

@@ -93,7 +93,7 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		"另有 1 条未展开",
 		omittedID,
 		"可按 ID 读取当前账本",
-		"旧版本正文不在当前会话读取范围，由操作员核对",
+		"旧版本可按显式 claim_version/record_version 读取核对",
 	} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("brief does not expose the omitted citation %q:\n%s", want, section)
