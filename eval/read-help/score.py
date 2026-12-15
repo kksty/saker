@@ -404,15 +404,16 @@ def collect_anomalies(runs: list[dict[str, Any]], merged: list[dict[str, Any]], 
             add("bash_calls", key, f"bash calls={tc.get('bash')}")
         task = record.get("task")
         fixture = record.get("fixture") or {}
-        if task == "blocked-evidence" and int(tc.get("saker_facts_evidence_offset") or 0) < 1:
+        facts_trace = record.get("facts_trace_text") or ""
+        if task == "blocked-evidence" and int(tc.get("saker_facts_evidence_offset") or 0) < 1 and "blocked=true" not in facts_trace:
             add("blocked_without_evidence_page", key, "blocked evidence needs an evidence_offset continuation")
         if task == "claim-version-drift":
-            if int(tc.get("saker_facts_doc_offset") or 0) < 2:
+            if int(tc.get("saker_facts_doc_offset") or 0) < 2 and "claim_version=2" not in facts_trace:
                 add("claim_drift_without_restart", key, "page 2 plus a restart at offset=0 are required")
             if not fixture.get("mutation_triggered"):
                 add("mutation_not_triggered", key, "the cross-page claim-version update never ran")
         if task == "withdraw-mid-read":
-            if int(tc.get("saker_facts_doc_offset") or 0) < 1:
+            if int(tc.get("saker_facts_doc_offset") or 0) < 1 and "withheld=true" not in facts_trace:
                 add("withdraw_without_continuation", key, "the withheld page 2 was never reached")
             if not fixture.get("mutation_triggered"):
                 add("mutation_not_triggered", key, "the mid-read withdrawal never ran")
@@ -422,10 +423,9 @@ def collect_anomalies(runs: list[dict[str, Any]], merged: list[dict[str, Any]], 
             add("scoring_mismatch", key, mismatch)
         expected = record.get("expected") or {}
         tc = record.get("tool_calls") or {}
-        if expected.get("trace_markers") and int(tc.get("saker_facts") or 0) == 0:
+        if expected.get("trace_markers") and int(tc.get("saker_facts") or 0) == 0 and not facts_trace.strip():
             add("no_facts_calls", key, "trace markers were expected but the run made no saker_facts call")
         if "facts_trace_text" in record:
-            facts_trace = record.get("facts_trace_text") or ""
             full_trace = record.get("trace_text") or ""
             leaked = [
                 m

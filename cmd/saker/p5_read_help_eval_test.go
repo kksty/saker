@@ -1822,6 +1822,21 @@ func p5BuildRecord(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, run
 	rec.Contract = p5CheckArmContract(arm, rec.ModelVisible)
 
 	calls := p5ToolCallsOf(last)
+	if len(calls) == 0 {
+		// Context compaction can leave the last main request without the
+		// earlier tool calls; fall back to the latest request that still has
+		// them so help/offset stats are not silently zeroed. The facts trace
+		// above already uses the same fallback for auto scoring.
+		for i := len(reqs) - 1; i >= 0; i-- {
+			if reqs[i] == nil {
+				continue
+			}
+			if earlier := p5ToolCallsOf(reqs[i]); len(earlier) > 0 {
+				calls = earlier
+				break
+			}
+		}
+	}
 	rec.ToolCalls = p5ClassifyCalls(t, calls)
 
 	expected := p5SubstituteTask(t, task, seed.Repl)

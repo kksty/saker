@@ -608,6 +608,19 @@ class AnomalyTest(unittest.TestCase):
         self.assertTrue(recheck["auto"]["correct"])
         self.assertEqual(recheck["mismatches"], [])
 
+    def test_compacted_tool_calls_do_not_false_flag_no_facts(self):
+        # Context compaction can leave tool_calls empty even though the run
+        # demonstrably read facts (facts_trace_text is populated). The anomaly
+        # must follow the trace evidence, not the captured tool-call counter.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            rec = build_record("full", "demo", 1, answer="OK", trace="END")
+            rec["tool_calls"] = {"total": 0, "saker_facts": 0}
+            self.assertTrue(rec["auto"]["correct"])
+            run_dir = write_run_set(tmp, [rec])
+            summary = score.score_run_directory(run_dir / "runs.jsonl", tmp / "scored")
+            self.assertNotIn("no_facts_calls", {x["kind"] for x in summary["anomalies"]})
+
 
 class RenderAndCliTest(unittest.TestCase):
     def test_render_summary_and_review(self):
