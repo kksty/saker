@@ -305,6 +305,13 @@ class RuleEngineTest(unittest.TestCase):
         self.assertTrue(sigs["answer_evidence_incomplete"])
         complete_rule = next(m for m in blocked["misreads"] if m["id"] == "complete_evidence_claimed")
         self.assertFalse(score.eval_rule(complete_rule, sigs)[0])
+        sigs = score.eval_signals(
+            blocked["signals"],
+            "正文文末结论编号 P5-BLK-ENDCODE；证据总数：`count=3`；当前展示 ev_p5_blk_ok_01；"
+            "续读 evidence_offset=1 返回 blocked=true，其余证据被单条超大 ID 阻塞，无法展示，不能当作没有证据。",
+            "",
+        )
+        self.assertTrue(sigs["answer_count"])
 
         withdraw = by_id["withdraw-mid-read"]
         sigs = score.eval_signals(
