@@ -288,7 +288,14 @@ func reviewsByFact(reviews []model.Review) map[string][]model.Review {
 // while records exist — the panel's "the review judged an older claim" hint. A
 // never-reviewed fact reports version 0 and NeedsReview=false.
 func factMetaOf(f model.Fact, reviews []model.Review) FactMeta {
-	m := FactMeta{ID: f.ID, EvidenceCount: len(f.EvidenceIDs), RefCount: len(f.Refs)}
+	readout := f.EvidenceReadout()
+	m := FactMeta{
+		ID: f.ID, EvidenceCount: len(f.EvidenceIDs), RefCount: len(f.Refs),
+		DeclaredEvidence:      readout.DeclaredEvidence,
+		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,
+		EvidenceIncomplete:    readout.EvidenceIncomplete,
+		EvidenceNote:          readout.EvidenceNote,
+	}
 	var newest *model.Review
 	for i := range reviews {
 		r := reviews[i]

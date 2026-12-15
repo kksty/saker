@@ -1838,6 +1838,7 @@ export interface BoardView {
   }
   facts: {
     notes?: number
+    /** Active records of every kind and claim form, notes included; withdrawn excluded. */
     total: number
     with_evidence: number
     with_refs?: number
@@ -1845,6 +1846,7 @@ export interface BoardView {
     /** Rows the author/operator withdrew: audit material, not work. */
     withdrawn?: number
     by_kind: Record<string, number>
+    /** Active records by read-time origin: declared | derived | heuristic | unknown. */
     by_origin: Record<string, number>
   }
   evidence: number
@@ -1901,7 +1903,12 @@ export interface IngestPendingItem {
 export interface CoverageItem {
   host: string
   services?: number
-  last_seen: string
+  /** Newest declared observation time; absent means unknown, never the entry time. */
+  last_observed_at?: string
+  /** Newest ledger entry time among the contributing observed facts. */
+  last_entered_at?: string
+  /** Contributing observed facts whose observation time is unknown. */
+  observation_unknown?: number
   last_intent?: string
   open?: boolean
   running?: boolean

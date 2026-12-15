@@ -301,8 +301,10 @@ func TestExecutorToolDeclarationIsStoredVerbatim(t *testing.T) {
 		ID: "f_pending", Kind: "vuln", Title: "evidence still being registered",
 		PendingEvidence: []string{"raw/pending.txt"},
 	})
-	if len(pending.PendingEvidence) != 1 || pending.PendingEvidence[0] != "raw/pending.txt" {
-		t.Fatalf("fact view lost pending evidence: %+v", pending.PendingEvidence)
+	if pending.Evidence != 0 || pending.DeclaredEvidence != 1 || len(pending.DeclaredEvidencePaths) != 1 ||
+		pending.DeclaredEvidencePaths[0] != "raw/pending.txt" || !pending.EvidenceIncomplete ||
+		!strings.Contains(pending.EvidenceNote, "可能尚未收口或保全未成功") {
+		t.Fatalf("fact view lost declared evidence readout: %+v", pending)
 	}
 	// The statement is one note; the platform did not add its own tool advice
 	// fact, and it did not turn the declaration into another kind.

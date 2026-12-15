@@ -62,7 +62,11 @@ func feed(o *Observer, ev executor.Event) {
 	}
 }
 
-func fact(id, kind string) model.Fact { return model.Fact{ID: id, Kind: kind} }
+// fact builds an explicitly declared observation. Tests about hypotheses or
+// undeclared rows construct model.Fact directly so the form is visible.
+func fact(id, kind string) model.Fact {
+	return model.Fact{ID: id, Kind: kind, ClaimForm: model.ClaimFormObservation}
+}
 
 // The eval_rounds spec is prose. Only the number that names rounds is a hard
 // ceiling; several stated numbers resolve to the largest stated ceiling, and a
@@ -180,13 +184,13 @@ func TestNotesAreCluesNotAcceptanceEvidence(t *testing.T) {
 // counted only new facts, so a run that mapped negative space looked dry and the
 // evaluator loop cut it (and the 503 routes were re-probed across intents).
 // The key is selector×condition×result, so re-probing the same pair is still dry.
-func TestScopedNegativeNoteWithOriginalIsProgress(t *testing.T) {
+func TestScopedNegativeObservationWithRegisteredOriginalIsProgress(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	empty := NewEvidence()
 	denied := fact("f_denied", "note")
 	denied.AppliesTo = &model.FactScope{Kind: model.ScopeEndpoint, Value: "/ybgfw/queryUserByStatusPage"}
 	denied.Tags = []string{"result:denied"}
-	denied.PendingEvidence = []string{"raw/empty-list.json"} // named original, not yet settled
+	denied.EvidenceIDs = []string{"e_empty_list"} // registered original (caller filters to registered rows)
 
 	judge(t, o, startEvent(1, 0), empty, false)
 	d := judge(t, o, endEvent(1, 0, false, ""), denialEvidence(denied), false)
@@ -205,6 +209,149 @@ func TestScopedNegativeNoteWithOriginalIsProgress(t *testing.T) {
 	judge(t, o, startEvent(3, 0), empty, false)
 	if d := judge(t, o, endEvent(3, 0, false, ""), denialEvidence(bare), false); !d.Stop || d.Cause != CauseNoProgress {
 		t.Fatalf("bare clue = %+v, want the no-progress stop", d)
+	}
+}
+
+// A hypothesis is an assumption and an undeclared form is not an observation;
+// neither may count as acceptance progress by kind. The old AddFact counted any
+// non-note kind, so "the model only wrote a hypothesis" kept the loop alive.
+func TestHypothesisAndUndeclaredFactsAreNotProgress(t *testing.T) {
+	o := New(Policy{DryRounds: 2}, time.Time{})
+	scope := &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"}
+	hypothesis := model.Fact{
+		ID: "f_hyp", Kind: "vuln", ClaimForm: model.ClaimFormHypothesis,
+		AppliesTo: scope, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e_hyp"},
+	}
+	undeclared := model.Fact{
+		ID: "f_undeclared", Kind: "host", Title: "10.0.0.5", EvidenceIDs: []string{"e_undeclared"},
+	}
+	evidence := NewEvidence()
+	evidence.AddFact(hypothesis, "auth=anonymous")
+	evidence.AddFact(undeclared)
+
+	judge(t, o, startEvent(1, 0), NewEvidence(), false)
+	d := judge(t, o, endEvent(1, 0, false, ""), evidence, false)
+	if d.Gain.Total() != 0 || d.DryRounds != 1 {
+		t.Fatalf("hypothesis/undeclared round = gain %+v dry %d, want no gain and dry 1", d.Gain, d.DryRounds)
+	}
+	judge(t, o, startEvent(2, 0), NewEvidence(), false)
+	d = judge(t, o, endEvent(2, 0, false, ""), evidence, false)
+	if !d.Stop || d.Cause != CauseNoProgress {
+		t.Fatalf("two hypothesis-only rounds = %+v, want a no-progress stop", d)
+	}
+}
+
+// A named original in PendingEvidence is declared, not registered: it neither
+// supports coverage nor turns a hypothesis/undeclared row into progress. The
+// stop line used to treat the pending path as a registered original.
+func TestPendingEvidenceIsNotARegisteredOriginal(t *testing.T) {
+	o := New(Policy{DryRounds: 2}, time.Time{})
+	pending := fact("f_pending", "note")
+	pending.AppliesTo = &model.FactScope{Kind: model.ScopeEndpoint, Value: "/ybgfw/empty"}
+	pending.Tags = []string{"result:denied"}
+	pending.PendingEvidence = []string{"raw/empty-list.json"}
+	evidence := NewEvidence()
+	evidence.AddFact(pending)
+
+	judge(t, o, startEvent(1, 0), NewEvidence(), false)
+	d := judge(t, o, endEvent(1, 0, false, ""), evidence, false)
+	if d.Gain.Total() != 0 || d.DryRounds != 1 {
+		t.Fatalf("pending-original round = gain %+v dry %d, want no gain and dry 1", d.Gain, d.DryRounds)
+	}
+	judge(t, o, startEvent(2, 0), NewEvidence(), false)
+	d = judge(t, o, endEvent(2, 0, false, ""), evidence, false)
+	if !d.Stop || d.Cause != CauseNoProgress {
+		t.Fatalf("two pending-original rounds = %+v, want a no-progress stop", d)
+	}
+}
+
+// A generalization is not a witness on its own: it counts only when the same
+// selector enumerates two distinct conditions with attributable observations,
+// matching coverage.Build. A second condition makes the earlier generalization
+// count at that boundary, and re-reading the same evidence is dry again.
+func TestGeneralizationCountsOnlyWhenEnumerated(t *testing.T) {
+	o := New(Policy{DryRounds: 2}, time.Time{})
+	scope := &model.FactScope{Kind: model.ScopeEndpoint, Value: "/api/orders"}
+	gen := model.Fact{
+		ID: "f_gen", Kind: "vuln", ClaimForm: model.ClaimFormGeneralization,
+		AppliesTo: scope, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e_gen"},
+	}
+	oneCondition := NewEvidence()
+	oneCondition.AddFact(gen, "auth=anonymous")
+	judge(t, o, startEvent(1, 0), NewEvidence(), false)
+	d := judge(t, o, endEvent(1, 0, false, ""), oneCondition, false)
+	if d.Gain.Total() != 0 || d.DryRounds != 1 {
+		t.Fatalf("one-condition generalization = gain %+v dry %d, want no gain and dry 1", d.Gain, d.DryRounds)
+	}
+
+	other := fact("f_obs", "note")
+	other.AppliesTo = scope
+	other.Tags = []string{model.ResultDenied}
+	other.EvidenceIDs = []string{"e_obs"}
+	twoConditions := NewEvidence()
+	twoConditions.AddFact(gen, "auth=anonymous")
+	twoConditions.AddFact(other, "auth=token")
+	judge(t, o, startEvent(2, 0), NewEvidence(), false)
+	d = judge(t, o, endEvent(2, 0, false, ""), twoConditions, false)
+	if d.Stop || d.Gain.Coverage != 2 || d.Gain.Capabilities != 1 || d.DryRounds != 0 {
+		t.Fatalf("enumerated generalization = %+v, want 2 coverage gains + 1 capability and no dry", d)
+	}
+
+	judge(t, o, startEvent(3, 0), NewEvidence(), false)
+	d = judge(t, o, endEvent(3, 0, false, ""), twoConditions, false)
+	if d.Gain.Total() != 0 || d.DryRounds != 1 {
+		t.Fatalf("repeated enumeration = gain %+v dry %d, want no gain and dry 1", d.Gain, d.DryRounds)
+	}
+	judge(t, o, startEvent(4, 0), NewEvidence(), false)
+	d = judge(t, o, endEvent(4, 0, false, ""), twoConditions, false)
+	if !d.Stop || d.Cause != CauseNoProgress {
+		t.Fatalf("second dry round after enumeration = %+v, want a no-progress stop", d)
+	}
+}
+
+// An eval_end without a structured verdict (an old/plain event with no
+// EvalDetail) is neither passed nor failed: it must not count as a dry judged
+// round. Verified failures still count, and a later eval_start still enforces
+// the cumulative round ceiling before another round works.
+func TestUnjudgedEvalEndIsNotAFailedRound(t *testing.T) {
+	o := New(Policy{DryRounds: 2, MaxRounds: 1}, time.Time{})
+	unjudged := func(round int) executor.Event {
+		return executor.Event{Kind: executor.KindStatus, State: StateEnd, EvalRound: round}
+	}
+	empty := NewEvidence()
+	judge(t, o, startEvent(1, 0), empty, false)
+	d := judge(t, o, unjudged(1), empty, false)
+	if d.Stop {
+		t.Fatalf("unjudged eval_end stopped at the ceiling: %+v", d)
+	}
+	if !d.Unjudged || d.UnjudgedRounds != 1 || d.DryRounds != 0 {
+		t.Fatalf("unjudged boundary = %+v, want unjudged=1 and no dry round", d)
+	}
+	// The next start is round 2 of a 1-round cap: the ceiling still applies.
+	d = judge(t, o, startEvent(2, 0), empty, false)
+	if !d.Stop || d.Cause != CauseBudget || d.RoundCap != 1 {
+		t.Fatalf("start past cap after unjudged end = %+v, want a budget stop", d)
+	}
+
+	// Without a cap, repeated unjudged ends never count as dry, while judged
+	// failures still do.
+	o = New(Policy{DryRounds: 2}, time.Time{})
+	for round := 1; round <= 3; round++ {
+		judge(t, o, startEvent(round, 0), empty, false)
+		d = judge(t, o, unjudged(round), empty, false)
+		if d.Stop || d.DryRounds != 0 || d.UnjudgedRounds != round {
+			t.Fatalf("unjudged round %d = %+v, want no stop, dry 0, unjudged %d", round, d, round)
+		}
+	}
+	judge(t, o, startEvent(4, 0), empty, false)
+	d = judge(t, o, endEvent(4, 0, false, ""), empty, false)
+	if d.Stop || d.DryRounds != 1 || d.UnjudgedRounds != 3 {
+		t.Fatalf("first judged dry round = %+v, want dry 1 and the unjudged total kept", d)
+	}
+	judge(t, o, startEvent(5, 0), empty, false)
+	d = judge(t, o, endEvent(5, 0, false, ""), empty, false)
+	if !d.Stop || d.Cause != CauseNoProgress || d.DryRounds != 2 || d.UnjudgedRounds != 3 {
+		t.Fatalf("second judged dry round = %+v, want a no-progress stop", d)
 	}
 }
 

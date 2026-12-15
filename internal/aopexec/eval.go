@@ -53,10 +53,15 @@ func findEvalDetail(ev *pb.Event) (evalDetail, bool) {
 
 // decodeEvalDetail decodes the generated cyber.agent.EvalDetail. A proto3 bool
 // omits false on the wire, so field presence cannot mean "judged": an eval_end
-// state is the judged marker and its pass value (true or the omitted false) is
-// the verdict. eval_start / eval_error are never verdicts. Reading an absent
-// pass field as "not judged" journaled every failed round as unjudged and could
-// only ever report a 100% evaluator pass rate.
+// state carrying EvalDetail is the judged marker and its pass value (true or
+// the omitted false) is the verdict. eval_start / eval_error are never verdicts.
+// Reading an absent pass field as "not judged" journaled every failed round as
+// unjudged and could only ever report a 100% evaluator pass rate.
+//
+// Only an event that actually carries this extension reaches here: a plain
+// eval_end from an old host (or a status event without EvalDetail) has no
+// structured verdict and keeps Pass nil through findEvalDetail's absence, so it
+// is not mistaken for a failed round.
 func decodeEvalDetail(raw []byte, state string) (evalDetail, error) {
 	var decoded types.EvalDetail
 	if err := proto.Unmarshal(raw, &decoded); err != nil {

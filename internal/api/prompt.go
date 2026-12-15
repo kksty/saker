@@ -677,6 +677,13 @@ func factSummaryTruncationNote() string {
 func renderFactWith(f model.Fact, provenance, conditions string, conditionCount int) string {
 	var s strings.Builder
 	s.WriteString(factStatusMarker(f))
+	// A withheld row is a placeholder, not an empty fact: do not render its
+	// (possibly stale) evidence readout or declared path set. It carries only
+	// identity, state and why the content is not shown.
+	if f.Withheld != nil {
+		fmt.Fprintf(&s, "### %s · %s · 【本次读取未展示正文：%s】\n", f.ID, f.Kind, f.Withheld.Reason)
+		return s.String()
+	}
 	fmt.Fprintf(&s, "### %s · %s", f.ID, f.Kind)
 	if f.Withdrawn() {
 		if f.Assumption() {
@@ -736,23 +743,37 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 			s.WriteString("\n")
 		}
 	}
+	// PendingEvidence stores the whole declared path set, not the unregistered
+	// subset. Never print those paths under an "unregistered" heading, and never
+	// subtract the counts to invent which path is missing: the ledger does not
+	// record the per-path outcome. Say what is verifiable instead — registered
+	// count, declared original count, and whether preservation is incomplete.
+	evidence := f.EvidenceReadout()
 	switch {
-	case len(f.EvidenceIDs) > 0 && len(f.PendingEvidence) > 0:
-		// Settlement kept some but not all of what was declared: the row is
-		// backed, and it still says which declared paths are not in the ledger.
-		fmt.Fprintf(&s, "证据：%d 条；另有声明但未登记：%s\n",
-			len(f.EvidenceIDs), clipRunes(strings.Join(f.PendingEvidence, "、"), 240))
-	case len(f.EvidenceIDs) > 0:
-		fmt.Fprintf(&s, "证据：%d 条\n", len(f.EvidenceIDs))
-	case len(f.PendingEvidence) > 0:
-		// A running declaration carries its evidence paths, but the ledger only
-		// preserves the files at settlement. Calling that "no evidence" made a
-		// commander demand a re-declaration that cannot change anything mid-run;
-		// the paths are readable under the case directory, so show them.
-		fmt.Fprintf(&s, "（已声明 %d 条证据，收口时才登记，不是没有证据：%s）\n",
-			len(f.PendingEvidence), clipRunes(strings.Join(f.PendingEvidence, "、"), 240))
+	case evidence.EvidenceIncomplete:
+		if evidence.Evidence == 0 {
+			fmt.Fprintf(&s,
+				"证据：已登记 0 条；声明原件 %d 份，可能尚未收口，或收口时未能保全。具体未登记项账本未记录，无法确定。\n",
+				evidence.DeclaredEvidence)
+		} else if evidence.Evidence < evidence.DeclaredEvidence {
+			fmt.Fprintf(&s,
+				"证据：已登记 %d 条；声明原件 %d 份，未完整保全。具体未登记项账本未记录，无法确定。\n",
+				evidence.Evidence, evidence.DeclaredEvidence)
+		} else {
+			fmt.Fprintf(&s,
+				"证据：已登记 %d 条；账本保留了声明原件 %d 份的声明路径集合，未确认全部声明路径已登记。具体未登记项账本未记录，无法确定。\n",
+				evidence.Evidence, evidence.DeclaredEvidence)
+		}
+		paths, truncated := clipRunesMarked(strings.Join(evidence.DeclaredEvidencePaths, "、"), 240)
+		label := "声明路径（其中可能已有登记项）"
+		if truncated {
+			label = "声明路径（其中可能已有登记项；已截断）"
+		}
+		fmt.Fprintf(&s, "%s：%s\n", label, paths)
+	case evidence.Evidence > 0:
+		fmt.Fprintf(&s, "证据：已登记 %d 条\n", evidence.Evidence)
 	default:
-		s.WriteString("（无证据）\n")
+		s.WriteString("证据：无（未声明证据或无已知原件）\n")
 	}
 	return s.String()
 }
@@ -1568,7 +1589,7 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、实测的请求报文与响应报文关键片段、以及判据；反汇编、反编译、字符串推断标 `proof:\"static\"` 并写清可重放的命令；动态复现写 `proof:\"dynamic\"`。`vuln` 必须交代等级：`severity` 取 `critical`/`high`/`medium`/`low`，工具输出已有等级（模板等级、扫描结果 severity）就照抄，不自行升降；判不出时留空，并在 `doc` 写「等级判不出：<具体理由>」。\n")
 	b.WriteString("- **证据**：证据放 case 根目录（与 `.saker/` 同级），声明路径必须和文件实际位置一致；`evidence` 按本轮 case 目录解析（本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`）。只有明确引用的原件算证据；harness 原生扫描结果用 `{\"artifact\":\"run_id/result_id\"}` 稳定引用，解析结果必须落在项目 cases 目录内的某个 case（绝对路径、cases 根下或 `../../x` 会让整条声明被拒绝）。证据可带出处 `{\"file\":\"…\",\"url\":\"…\"}` 和**条件向量** `{\"auth\":\"anonymous|token|role\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/…\",\"params\":[\"id\"]}}`（同一接口换凭据各测一次就各写一条，平台据此把「同一路由不同条件」并列）；裸路径等价于 `{\"file\":…}`，条件不写就是「未记录」，不是匿名；留不下文件时写 `{\"url\":\"…\"}`，只记范围与限制，不算证据。结论与证据照原文写、不脱敏：口令、Cookie、令牌、哈希、序列号、内网地址保留原始字符与编码。控制面的操作员凭据由操作员持有，不是你的身份，读到也不使用。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：同一观察更正或补证据沿用声明身份，账本保留旧断言版本与核验记录，旧记录不证明新内容。写错的整条事实用 `POST /api/facts/<id>/withdraw`（写理由）移出可用面，不要另写「以 X 为准」的 note 覆盖。运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明，离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。\n")
-	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。需要人接手、需要让停下的意图重新跑起来、需要改目标或走审批时，写给指挥官：写明哪条意图、要它做什么、你手上有什么材料；意图停放或结束不阻挡这条路，启动那一下由指挥官按。\n")
+	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件、作用域、`result:*` 且显式 `claim_form=observation` 的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；未声明形态或 `hypothesis` 只作线索，不计验收进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。需要人接手、需要让停下的意图重新跑起来、需要改目标或走审批时，写给指挥官：写明哪条意图、要它做什么、你手上有什么材料；意图停放或结束不阻挡这条路，启动那一下由指挥官按。\n")
 	// With an evaluator waiting after the stop, "本轮结束" in a message reads as
 	// settled to both sides: the commander dispatches the successor while the
 	// evaluator may still reopen the very target it just closed. Only an

@@ -140,12 +140,33 @@ const (
 
 // Fact origins. Declared facts come from <workdir>/.saker/facts.jsonl, derived
 // facts are computed by the ledger from the filesystem, heuristic facts are the
-// fallback extraction. The board ranks them in that order (docs/06, D18).
+// historical fallback extraction. Those are the three values a writer may
+// record; the board ranks declared above derived above heuristic (docs/06, D18).
+//
+// OriginUnknown is a read-time label only: it stands for an origin that was not
+// recorded (empty) or is not one of the three known values. No write path turns
+// an empty origin into heuristic and no read path turns unknown into heuristic;
+// historical rows that already store "heuristic" stay heuristic. Origin is
+// provenance, not part of claimHash, so this read label never changes a stored
+// row.
 const (
 	OriginDeclared  = "declared"
 	OriginDerived   = "derived"
 	OriginHeuristic = "heuristic"
+	OriginUnknown   = "unknown"
 )
+
+// OriginLabel is the one read-time origin label. Empty and unrecognized stored
+// values read as OriginUnknown instead of being promoted or demoted to
+// heuristic; the three recorded values are returned as stored.
+func OriginLabel(raw string) string {
+	switch raw {
+	case OriginDeclared, OriginDerived, OriginHeuristic:
+		return raw
+	default:
+		return OriginUnknown
+	}
+}
 
 // Interjection is one message a human or the commander delivered into a live
 // run. MessageID is the IOA message id; delivery is best-effort from the
@@ -647,7 +668,10 @@ type Fact struct {
 	// so declaring or changing it starts a new claim version; a read never
 	// rewrites the stored value.
 	ClaimForm string `json:"claim_form,omitempty"`
-	Origin    string `json:"origin,omitempty"` // declared|derived|heuristic
+	// Origin is writer-declared provenance: declared|derived|heuristic. Empty
+	// means the writer did not record one; a reader labels it unknown and never
+	// infers heuristic. Historical heuristic values stay as written.
+	Origin string `json:"origin,omitempty"`
 	// Severity is an optional label: critical|high|medium|low, empty = ungraded.
 	// It is bookkeeping, not part of the assertion — it is deliberately absent
 	// from store.claimHash, so re-grading a proven conclusion keeps its version
@@ -670,14 +694,16 @@ type Fact struct {
 	// Provenance only, excluded from claimHash, never backfilled on read.
 	ProofSource string   `json:"proof_source,omitempty"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty"`
-	// PendingEvidence is what a still-running declaration named as evidence
-	// before the ledger preserved it. Files are only admitted at settlement, so
-	// until then the fact has no evidence rows; without this field a reader
-	// cannot tell "wrote no evidence" from "evidence not preserved yet", and a
-	// commander reading the brief would demand a re-declaration that cannot
-	// change anything mid-run. It is display state, not part of the assertion:
-	// it is excluded from claimHash, never counts as evidence, and settlement
-	// clears it when the authoritative set is attached.
+	// PendingEvidence is the full declared original path set retained while a
+	// declaration is not confirmed fully registered (still running, or
+	// settlement failed to preserve one or more declared paths). The legacy
+	// field name and JSON key are kept for storage/old-JSON compatibility; it is
+	// NOT a list of only-unregistered paths and its length is NOT a pending
+	// count: already registered items may appear in it. Read projections expose
+	// declared_evidence/declared_evidence_paths plus the registered count and
+	// evidence_incomplete instead. It is display state, not part of the
+	// assertion: excluded from claimHash, never counts as evidence, and a fully
+	// registered settlement clears it.
 	PendingEvidence []string `json:"pending_evidence,omitempty"`
 	// Tags are optional labels for reuse: playbooks use them for recall
 	// (`product:thinkphp`, `technique:rce`, `port:8080`). They are not an
@@ -1830,8 +1856,13 @@ type EvalStop struct {
 	// be read completely (a legacy run declaring through .saker/facts.jsonl,
 	// whose rows reach the ledger only at settlement). Such rounds never counted
 	// as dry, and saying so keeps "no evidence" from looking measured.
-	UnmeasuredRounds int       `json:"unmeasured_rounds,omitempty"`
-	At               time.Time `json:"at"`
+	UnmeasuredRounds int `json:"unmeasured_rounds,omitempty"`
+	// UnjudgedRounds counts eval_end events that carried no structured verdict
+	// (an old/plain status event without EvalDetail). They are neither failed
+	// nor dry: only the cumulative round ceiling and a later eval_start decide
+	// whether another round may run.
+	UnjudgedRounds int       `json:"unjudged_rounds,omitempty"`
+	At             time.Time `json:"at"`
 }
 
 // Run is one executor invocation for one intent.

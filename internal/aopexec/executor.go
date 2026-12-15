@@ -1090,9 +1090,10 @@ func event(ev *pb.Event) executor.Event {
 		// The evaluator's verdict rides the status event as a typed extension,
 		// not as status text. Fold it into the text so the existing run page
 		// shows it without a front-end change, and keep the structured fields
-		// for future consumers. decodeEvalDetail derives the verdict presence
-		// from the state (an eval_end is a judged round even though proto3 omits
-		// a false pass field).
+		// for future consumers. When the extension is present, decodeEvalDetail
+		// derives the verdict presence from the state (an eval_end with
+		// EvalDetail is a judged round even though proto3 omits a false pass
+		// field); an eval_end without the extension keeps EvalPass nil.
 		if detail, ok := findEvalDetail(ev); ok {
 			out.EvalRound, out.EvalMaxRounds = detail.Round, detail.MaxRounds
 			out.EvalPass = detail.Pass

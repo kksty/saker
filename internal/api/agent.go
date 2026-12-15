@@ -824,13 +824,21 @@ type factView struct {
 	Severity        string   `json:"severity,omitempty"`
 	SourceRef       string   `json:"source_ref,omitempty"`
 	EvidenceIDs     []string `json:"evidence_ids,omitempty"`
-	// PendingEvidence is declared but not yet registered. The list is the
-	// participant read's evidence-preservation gap, not empty evidence; the
-	// native tool exposes the count and the same declared paths stay readable.
-	PendingEvidence []string    `json:"pending_evidence,omitempty"`
-	Tags            []string    `json:"tags,omitempty"`
-	Refs            []model.Ref `json:"refs,omitempty"`
-	CreatedAt       time.Time   `json:"created_at"`
+	// Evidence is the registered evidence count. When the row retains a full
+	// declared original path set without confirmed complete preservation,
+	// DeclaredEvidence/DeclaredEvidencePaths expose that whole set (the paths
+	// may already include registered entries — it is NOT a pending-path list),
+	// EvidenceIncomplete marks it, and EvidenceNote states that the specific
+	// unregistered items are not recorded. The legacy stored pending_evidence
+	// list is never emitted on read surfaces.
+	Evidence              int         `json:"evidence"`
+	DeclaredEvidence      int         `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string    `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool        `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string      `json:"evidence_note,omitempty"`
+	Tags                  []string    `json:"tags,omitempty"`
+	Refs                  []model.Ref `json:"refs,omitempty"`
+	CreatedAt             time.Time   `json:"created_at"`
 }
 
 // factJSON is one ledger row as the HTTP read views show it: the stored fact
@@ -838,9 +846,14 @@ type factView struct {
 // verification status to serialize, so this derived bit is the whole state.
 type factJSON struct {
 	model.Fact
-	Withdrawn       bool   `json:"withdrawn"`
-	ConfidenceState string `json:"confidence_state"`
-	ProofState      string `json:"proof_state"`
+	Withdrawn             bool     `json:"withdrawn"`
+	ConfidenceState       string   `json:"confidence_state"`
+	ProofState            string   `json:"proof_state"`
+	Evidence              int      `json:"evidence"`
+	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string   `json:"evidence_note,omitempty"`
 }
 
 // MarshalJSON keeps the participant view's withheld shape distinct from a
@@ -872,13 +885,52 @@ func (v factView) MarshalJSON() ([]byte, error) {
 // model.Fact.MarshalJSON would be promoted and the withdrawn bit would vanish.
 func (f factJSON) MarshalJSON() ([]byte, error) {
 	if f.Fact.Withheld == nil {
-		type factAlias model.Fact
-		return json.Marshal(struct {
-			factAlias
-			Withdrawn       bool   `json:"withdrawn"`
-			ConfidenceState string `json:"confidence_state"`
-			ProofState      string `json:"proof_state"`
-		}{factAlias(f.Fact), f.Withdrawn, f.Fact.ConfidenceState(), f.Fact.ProofState()})
+		raw, err := json.Marshal(f.Fact)
+		if err != nil {
+			return nil, err
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, err
+		}
+		// The persisted field name is kept for old-JSON compatibility, but it
+		// names the whole declared path set, not unregistered paths. Read
+		// projections carry the derived fields instead.
+		delete(obj, "pending_evidence")
+		set := func(key string, v any) error {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			obj[key] = b
+			return nil
+		}
+		for key, value := range map[string]any{
+			"withdrawn":        f.Withdrawn,
+			"confidence_state": f.Fact.ConfidenceState(),
+			"proof_state":      f.Fact.ProofState(),
+		} {
+			if err := set(key, value); err != nil {
+				return nil, err
+			}
+		}
+		readout := f.Fact.EvidenceReadout()
+		if err := set("evidence", readout.Evidence); err != nil {
+			return nil, err
+		}
+		if readout.EvidenceIncomplete {
+			for key, value := range map[string]any{
+				"declared_evidence":       readout.DeclaredEvidence,
+				"declared_evidence_paths": readout.DeclaredEvidencePaths,
+				"evidence_incomplete":     readout.EvidenceIncomplete,
+				"evidence_note":           readout.EvidenceNote,
+			} {
+				if err := set(key, value); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return json.Marshal(obj)
 	}
 	raw, err := f.Fact.MarshalJSON()
 	if err != nil {
@@ -893,9 +945,13 @@ func (f factJSON) MarshalJSON() ([]byte, error) {
 }
 
 func factJSONOf(f model.Fact) factJSON {
+	readout := f.EvidenceReadout()
 	return factJSON{
 		Fact: f, Withdrawn: f.Withdrawn(),
 		ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
+		Evidence: readout.Evidence, DeclaredEvidence: readout.DeclaredEvidence,
+		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,
+		EvidenceIncomplete:    readout.EvidenceIncomplete, EvidenceNote: readout.EvidenceNote,
 	}
 }
 
@@ -921,6 +977,7 @@ func (s *Server) agentFacts(w http.ResponseWriter, r *http.Request) {
 }
 
 func toFactView(f model.Fact) factView {
+	readout := f.EvidenceReadout()
 	return factView{
 		EntityRef: f.EntityRef,
 		AppliesTo: f.AppliesTo,
@@ -930,8 +987,10 @@ func toFactView(f model.Fact) factView {
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
 		Proof: f.Proof, ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
 		Withdrawn: f.Withdrawn(), Severity: f.Severity, SourceRef: f.SourceRef,
-		EvidenceIDs:     f.EvidenceIDs,
-		PendingEvidence: f.PendingEvidence,
-		Tags:            f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
+		EvidenceIDs: f.EvidenceIDs,
+		Evidence:    readout.Evidence, DeclaredEvidence: readout.DeclaredEvidence,
+		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,
+		EvidenceIncomplete:    readout.EvidenceIncomplete, EvidenceNote: readout.EvidenceNote,
+		Tags: f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
 	}
 }

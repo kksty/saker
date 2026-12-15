@@ -209,7 +209,7 @@ curl -s -H "$AUTH" "$API/facts?q=thinkphp&kind=vuln"
 curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记录）
 ```
 
-`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
+`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。`evidence` 是已登记证据数；若同时出现 `declared_evidence`、`declared_evidence_paths` 与 `evidence_incomplete=true`，表示账本保留了完整的声明路径集合但尚未确认全部登记（可能尚未收口或保全未成功）：声明路径是原始件清单、其中可能已有登记项，不是未登记项清单；`evidence_note` 说明具体未登记项账本未记录、无法确定，不要用数量相减猜缺失项。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
 `.evidence/objects/<摘要>`），按本轮 case 目录解析时在前面加 `../`；已有原件就引用它，不要重复采集。
 复核记录不在执行者的接口里，原件是否完整看 readiness 的校验结果。别人的结论按账本现状读取，要引用就说明来源与证据。
 
@@ -238,7 +238,8 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 - `entity_ref`：被试的实体身份，如 `host:10.0.0.5`。
 - `applies_to`：被试的路由或前缀（如 `{"kind":"endpoint","value":"/api/x"}`）；没有作用域的结果不计入验收进展。
 - `tags`：至少 `attempt`；结果带 `result:blocked` / `result:denied` / `result:not-found`（可再带自己的标签）。
-- 至少一个原件：死路也是带原件的否定/覆盖观察；没有原件的只算线索。
+- `claim_form`：写 `observation`（死路是按原件实测到的结果）；不写或写 `hypothesis` 时平台不把它当作观察，也不计入覆盖或验收进展。
+- 至少一个原件：死路也是带原件的否定/覆盖观察；没有原件，或只有尚未确认保全的声明路径（已登记 0 份）的只算线索。
 - `doc`：技术/载荷族、实际结果、证据 ID 或原件位置——写清下次为什么可以跳过或该换什么。
 - 标题只是索引；后续挂载该实体（或把实体记进 `interest_entity_refs`）的意图，任务书会在「本目标已试」自动列出这些记录，不需要指挥官手动挂 `context_fact_ids`。
 

@@ -820,15 +820,30 @@ func TestCLIFactsDetailHeadSeparatesClaimAndRecordVersions(t *testing.T) {
 }
 
 // The detail head is the same record in single-id and multi-id reads. A fact
-// whose declared evidence is not registered yet keeps evidence=0 and adds
-// pending_evidence=N; a settled fact omits the field. Only the count is
-// printed: the declared paths stay out of the head and the fact_meta row.
-func TestCLIFactsDetailPendingEvidenceHead(t *testing.T) {
-	pending := cliDetailFact("f_pending", "仍在运行的正文", nil)
-	pending.PendingEvidence = []string{"raw/secret-proof.txt", "raw/second.txt"}
+// whose declared set is not confirmed fully registered keeps evidence=2,
+// declared_evidence=3 (the whole declared set, not a pending count) and
+// evidence_incomplete=true; a settled fact omits those fields. Only counts and
+// the uncertainty note are printed: the declared paths stay out of the head and
+// fact_meta.
+func TestCLIFactsDetailDeclaredEvidenceHead(t *testing.T) {
+	pending := map[string]any{
+		"id": "f_pending", "kind": "note", "intent_id": "in_1", "title": "大事实 f_pending",
+		"summary": "短摘要", "doc": "仍在运行的正文", "origin": "declared", "claim_version": 3,
+		"evidence": 2, "evidence_ids": []string{"e_1", "e_2"},
+		"declared_evidence": 3,
+		"declared_evidence_paths": []string{
+			"raw/secret-proof.txt", "raw/second.txt", "raw/third.txt",
+		},
+		"evidence_incomplete": true,
+		"evidence_note":       "已登记 2 份；声明原件 3 份，未完整保全；声明路径（其中可能已有登记项）；具体未登记项账本未记录，无法确定。",
+	}
 	plain := cliDetailFact("f_plain", "普通正文", []string{"e_1"})
+	pendingDetail, err := json.Marshal(map[string]any{"fact": pending, "version": uint64(7), "evidence": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, srv := newCLITestServer(t, map[string]string{
-		cliTestPath("/facts/f_pending"): cliDetailFixture(t, pending),
+		cliTestPath("/facts/f_pending"): string(pendingDetail),
 		cliTestPath("/facts/f_plain"):   cliDetailFixture(t, plain),
 	})
 
@@ -839,20 +854,25 @@ func TestCLIFactsDetailPendingEvidenceHead(t *testing.T) {
 	cliAssertTrailer(t, out, false, "")
 	cliAssertModelReadable(t, out)
 	head := cliFindLine(t, out, "type=fact\tid=f_pending")
-	if got := cliFieldValue(head, "evidence"); got != "0" {
-		t.Fatalf("pending-only head evidence = %q, want 0 (pending is not evidence)", got)
+	if got := cliFieldValue(head, "evidence"); got != "2" {
+		t.Fatalf("partial head evidence = %q, want 2", got)
 	}
-	if got := cliFieldValue(head, "pending_evidence"); got != "2" {
-		t.Fatalf("pending-only head pending_evidence = %q, want 2: %q", got, head)
+	if got := cliFieldValue(head, "declared_evidence"); got != "3" {
+		t.Fatalf("partial head declared_evidence = %q, want 3: %q", got, head)
 	}
-	for _, leaked := range []string{"raw/secret-proof.txt", "raw/second.txt"} {
+	if cliFieldValue(head, "evidence_incomplete") != "true" ||
+		!strings.Contains(cliFieldValue(head, "evidence_note"), "未完整保全") ||
+		cliHasField(head, "pending_evidence") {
+		t.Fatalf("partial head readout wrong: %q", head)
+	}
+	for _, leaked := range []string{"raw/secret-proof.txt", "raw/second.txt", "raw/third.txt"} {
 		if strings.Contains(out, leaked) {
 			t.Fatalf("detail output leaked declared evidence path %q:\n%s", leaked, out)
 		}
 	}
 
-	// The multi-id preview reuses the head: pending_evidence appears only on
-	// the fact that has pending evidence, never as a zero-valued field.
+	// The multi-id preview reuses the head: the declared-evidence fields appear
+	// only on the incomplete fact, never as zero-valued fields.
 	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_pending,f_plain")
 	if code != 0 {
 		t.Fatalf("multi id exit = %d, stderr = %s", code, errOut)
@@ -861,11 +881,13 @@ func TestCLIFactsDetailPendingEvidenceHead(t *testing.T) {
 	cliAssertModelReadable(t, out)
 	pendingHead := cliFindLine(t, out, "type=fact\tid=f_pending")
 	plainHead := cliFindLine(t, out, "type=fact\tid=f_plain")
-	if cliFieldValue(pendingHead, "evidence") != "0" || cliFieldValue(pendingHead, "pending_evidence") != "2" {
-		t.Fatalf("pending preview head = %q, want evidence=0 pending_evidence=2", pendingHead)
+	if cliFieldValue(pendingHead, "evidence") != "2" || cliFieldValue(pendingHead, "declared_evidence") != "3" ||
+		cliFieldValue(pendingHead, "evidence_incomplete") != "true" {
+		t.Fatalf("partial preview head = %q, want evidence=2 declared_evidence=3 incomplete", pendingHead)
 	}
-	if cliFieldValue(plainHead, "evidence") != "1" || cliHasField(plainHead, "pending_evidence") {
-		t.Fatalf("settled preview head = %q, want evidence=1 and no pending_evidence", plainHead)
+	if cliFieldValue(plainHead, "evidence") != "1" || cliHasField(plainHead, "pending_evidence") ||
+		cliHasField(plainHead, "declared_evidence") || cliHasField(plainHead, "evidence_incomplete") {
+		t.Fatalf("settled preview head = %q, want evidence=1 and no declared/incomplete fields", plainHead)
 	}
 	if strings.Contains(out, "raw/") {
 		t.Fatalf("multi-id preview leaked a declared evidence path:\n%s", out)
@@ -912,7 +934,7 @@ func TestCLIFactsWithheldPendingDoesNotLeak(t *testing.T) {
 	if !strings.Contains(row, "withheld=true") {
 		t.Fatalf("withheld list row lost its placeholder: %q", row)
 	}
-	for _, absent := range []string{"evidence", "pending_evidence"} {
+	for _, absent := range []string{"evidence", "pending_evidence", "declared_evidence", "evidence_incomplete", "evidence_note"} {
 		if cliHasField(row, absent) {
 			t.Fatalf("withheld list row leaked %s: %q", absent, row)
 		}
@@ -933,8 +955,10 @@ func TestCLIFactsWithheldPendingDoesNotLeak(t *testing.T) {
 			t.Fatalf("withheld detail rendered content row %q:\n%s", contentRow, out)
 		}
 	}
-	if strings.Contains(out, "pending_evidence") {
-		t.Fatalf("withheld detail printed pending_evidence:\n%s", out)
+	for _, stale := range []string{"pending_evidence", "declared_evidence", "evidence_incomplete", "evidence_note"} {
+		if strings.Contains(out, stale) {
+			t.Fatalf("withheld detail printed %s:\n%s", stale, out)
+		}
 	}
 	for _, leaked := range []string{"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old", "raw/old.txt"} {
 		if strings.Contains(out, leaked) {

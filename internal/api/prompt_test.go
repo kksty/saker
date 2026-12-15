@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -871,7 +872,7 @@ func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
 	for _, want := range []string{
 		"### f_1 · vuln · SQL 注入",
 		"可复现的注入点。",
-		"证据：1 条",
+		"证据：已登记 1 条",
 		"（摘要层；正文与证据按 fact id 取）",
 		"…",
 	} {
@@ -1334,7 +1335,7 @@ func TestParkedReasonSurvivesTheBriefClip(t *testing.T) {
 func TestRenderFactShowsLiveText(t *testing.T) {
 	f := model.Fact{ID: "f_x", Kind: "host", Title: "TITLE-X", Summary: "SUMMARY-X"}
 	shown := renderFact(f)
-	for _, want := range []string{"TITLE-X", "SUMMARY-X", "（无证据）"} {
+	for _, want := range []string{"TITLE-X", "SUMMARY-X", "证据：无（未声明证据或无已知原件）"} {
 		if !strings.Contains(shown, want) {
 			t.Fatalf("rendering missing %q: %q", want, shown)
 		}
@@ -1351,5 +1352,84 @@ func TestRenderFactShowsLiveText(t *testing.T) {
 	withdrawn.RetractedAt = &retractedAt
 	if got := renderFact(withdrawn); strings.Contains(got, "TITLE-X") || strings.Contains(got, "SUMMARY-X") {
 		t.Fatalf("withdrawn rendering exposed the text: %q", got)
+	}
+}
+
+// PendingEvidence is the whole declared path set, never the unregistered
+// subset. The task-book/handoff row must state registered count, declared
+// original count, incomplete preservation and the unrecorded per-path gap;
+// declared paths may only be listed under a "declared paths (may already be
+// registered)" label. M=0 must not claim evidence is only registered at
+// settlement — it may still be running or preservation may have failed.
+func TestRenderFactEvidencePreservationStates(t *testing.T) {
+	partial := model.Fact{
+		ID: "f_partial", Kind: "vuln", Title: "部分保全",
+		EvidenceIDs:     []string{"e_a", "e_b"},
+		PendingEvidence: []string{"raw/a.txt", "raw/b.txt", "raw/c.txt"},
+	}
+	shown := renderFact(partial)
+	for _, want := range []string{
+		"证据：已登记 2 条；声明原件 3 份，未完整保全。具体未登记项账本未记录，无法确定。",
+		"声明路径（其中可能已有登记项）：raw/a.txt、raw/b.txt、raw/c.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("partial rendering missing %q:\n%s", want, shown)
+		}
+	}
+	for _, bad := range []string{"另有声明但未登记", "未登记 1", "未登记 2", "收口时才登记", "pending_evidence"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("partial rendering carries misleading %q:\n%s", bad, shown)
+		}
+	}
+
+	declaredOnly := model.Fact{
+		ID: "f_declared", Kind: "vuln", Title: "只声明",
+		PendingEvidence: []string{"raw/x.txt"},
+	}
+	shown = renderFact(declaredOnly)
+	for _, want := range []string{
+		"证据：已登记 0 条；声明原件 1 份，可能尚未收口，或收口时未能保全。具体未登记项账本未记录，无法确定。",
+		"声明路径（其中可能已有登记项）：raw/x.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("declared-only rendering missing %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "收口时才登记") {
+		t.Fatalf("declared-only rendering still claims settlement-only registration:\n%s", shown)
+	}
+
+	complete := model.Fact{ID: "f_ok", Kind: "vuln", Title: "完整", EvidenceIDs: []string{"e_1", "e_2"}}
+	shown = renderFact(complete)
+	if !strings.Contains(shown, "证据：已登记 2 条") || strings.Contains(shown, "声明路径") ||
+		strings.Contains(shown, "未完整保全") {
+		t.Fatalf("complete rendering wrong:\n%s", shown)
+	}
+
+	// Many declared paths: the path list is clipped, but the declared count
+	// remains the full N and the label says the list is truncated.
+	many := model.Fact{ID: "f_many", Kind: "vuln", Title: "多条声明", EvidenceIDs: []string{"e_1"}}
+	for i := 0; i < 50; i++ {
+		many.PendingEvidence = append(many.PendingEvidence, fmt.Sprintf("raw/%02d.txt", i))
+	}
+	shown = renderFact(many)
+	for _, want := range []string{"声明原件 50 份，未完整保全", "声明路径（其中可能已有登记项；已截断）"} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("many-path rendering missing %q:\n%s", want, shown)
+		}
+	}
+
+	// Withheld rows stop before the evidence section; a pending list must not
+	// leak through the placeholder.
+	hidden := model.Fact{
+		ID: "f_hidden", Kind: "vuln", Title: "旧标题",
+		PendingEvidence: []string{"raw/old.txt"},
+		Withheld:        &model.FactWithheld{Reason: model.WithheldWithdrawn, Note: "本次读取未展示正文：该记录已撤回"},
+	}
+	shown = renderFact(hidden)
+	for _, bad := range []string{"raw/old.txt", "声明路径", "已登记"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("withheld rendering leaked %q:\n%s", bad, shown)
+		}
 	}
 }

@@ -120,6 +120,14 @@ type FactPage struct {
 	Search  *SearchStatus          `json:"search,omitempty"`
 	Matches map[string]SearchMatch `json:"matches,omitempty"`
 	Facts   []model.Fact           `json:"facts"`
+	// DeclaredEvidence carries a fact's read-side evidence summary when it
+	// retains a declared original path set without confirmed complete
+	// preservation. Only the context survey fills it: there the facts' raw
+	// pending_evidence field is cleared so the declared set is never presented
+	// as a list of unregistered paths. Each entry's declared_evidence is the
+	// size of the whole declared set (not a pending count), and evidence is the
+	// registered count.
+	DeclaredEvidence map[string]model.EvidenceReadout `json:"declared_evidence,omitempty"`
 	// Query is the effective filter/ordering echo for this page. It is set for
 	// every read built by Facts/SemanticFacts; working-context survey pages get
 	// the same echo so a reader can see that no user query narrowed them.

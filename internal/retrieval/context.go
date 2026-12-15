@@ -231,9 +231,31 @@ func copyTime(t *time.Time) *time.Time {
 // ~44 KB per commander round, ~23 KB of it `doc` bodies the reader can fetch by
 // id; that was the dominant prompt cost, not the board. Clipping is applied
 // after projection so a changed row cannot restore its body either.
-func clipSurveyFacts(facts []model.Fact) {
-	for i := range facts {
-		f := &facts[i]
+//
+// The raw model.Fact field pending_evidence stores the whole declared path set,
+// so the survey does not emit it under that name: it clears the field and
+// publishes a per-fact readout under survey.declared_evidence instead. The
+// readout's declared_evidence is the full declared count even when the path
+// list is clipped to five; registered evidence is counted separately, and the
+// note says the per-path gap is not recorded.
+func clipSurveyFacts(page *FactPage) {
+	page.DeclaredEvidence = nil
+	var declared map[string]model.EvidenceReadout
+	for i := range page.Facts {
+		f := &page.Facts[i]
+		if f.Withheld == nil {
+			if readout := f.EvidenceReadout(); readout.EvidenceIncomplete {
+				if len(readout.DeclaredEvidencePaths) > 5 {
+					readout.DeclaredEvidencePaths = append([]string(nil), readout.DeclaredEvidencePaths[:5]...)
+					readout.DeclaredEvidencePathsTruncated = true
+				}
+				if declared == nil {
+					declared = map[string]model.EvidenceReadout{}
+				}
+				declared[f.ID] = readout
+			}
+		}
+		f.PendingEvidence = nil
 		f.Doc = ""
 		f.Invocation = nil
 		f.DeclarationRef = ""
@@ -246,12 +268,8 @@ func clipSurveyFacts(facts []model.Fact) {
 		full := f.Summary
 		f.SummaryTruncated = len([]rune(full)) > displaySummaryRunes
 		f.Summary = clip(full, displaySummaryRunes)
-		// The declared-but-not-settled list is a signal, not a file manifest:
-		// keep the first few names and let the reader fetch the rest by id.
-		if len(f.PendingEvidence) > 5 {
-			f.PendingEvidence = append([]string(nil), f.PendingEvidence[:5]...)
-		}
 	}
+	page.DeclaredEvidence = declared
 }
 
 func clip(s string, n int) string {
@@ -268,7 +286,7 @@ func clip(s string, n int) string {
 // written separately.
 func projectAndClipSurvey(s *store.Store, out *Context) {
 	projectSessionDelivery(s, out)
-	clipSurveyFacts(out.Survey.Facts)
+	clipSurveyFacts(&out.Survey)
 }
 
 // A delivery preserves its ID and cursors until explicitly acknowledged. Its

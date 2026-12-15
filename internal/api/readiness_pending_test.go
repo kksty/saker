@@ -9,47 +9,76 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A fact declared by a still-running direction can name evidence paths the
-// ledger has not registered yet (model.Fact.PendingEvidence): EvidenceIDs stays
-// empty until settlement. Readiness used to expose only integrity, so a premise
-// with pending evidence looked like a fact with no evidence at all.
-// pending_evidence must carry the declared count (never the paths), appear only
-// when non-zero, and leave the zero-pending JSON unchanged.
-func TestReadinessReportsPendingEvidenceCount(t *testing.T) {
+// PendingEvidence stores the whole declared original path set, not the
+// unregistered subset. A premise read must therefore expose the registered
+// count, the full declared count, and an explicit incomplete marker/note —
+// never call the declared set "pending" paths, never derive a pending count
+// from its length, and never leak the paths into readiness. The M=0 case says
+// the declaration may still be running or preservation may have failed; it
+// must not claim "only registered at settlement".
+func TestReadinessReportsDeclaredEvidenceWithoutPendingCount(t *testing.T) {
 	s, p := newBindingServer(t)
-	pending, err := p.Store.AddFact(model.Fact{
+	partial, err := p.Store.AddFact(model.Fact{
 		Kind:            "vuln",
-		Title:           "待登记证据的观察",
-		PendingEvidence: []string{"raw/secret-proof.txt", "raw/second.txt"},
+		Title:           "部分保全的观察",
+		EvidenceIDs:     []string{"e_a", "e_b"},
+		PendingEvidence: []string{"raw/a.txt", "raw/b.txt", "raw/c.txt"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "没有待登记证据的观察"})
+	declaredOnly, err := p.Store.AddFact(model.Fact{
+		Kind:            "vuln",
+		Title:           "只声明未登记的观察",
+		PendingEvidence: []string{"raw/x.txt"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := p.Store.CreateIntent(model.Intent{Title: "使用两个前提", FromFactIDs: []string{pending.ID, plain.ID}})
+	settled, err := p.Store.AddFact(model.Fact{
+		Kind: "vuln", Title: "已完整登记的观察", EvidenceIDs: []string{"e_ok"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "没有证据的观察"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := p.Store.CreateIntent(model.Intent{
+		Title:       "使用四个前提",
+		FromFactIDs: []string{partial.ID, declaredOnly.ID, settled.ID, plain.ID},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	got := s.readiness(p.Store.Snapshot(), in, false)
-	if len(got.Premises) != 2 {
-		t.Fatalf("premises = %d, want 2", len(got.Premises))
+	if len(got.Premises) != 4 {
+		t.Fatalf("premises = %d, want 4", len(got.Premises))
 	}
 	byID := map[string]premiseReadiness{}
 	for _, row := range got.Premises {
 		byID[row.ID] = row
 	}
-	if byID[pending.ID].PendingEvidence != 2 {
-		t.Fatalf("pending premise = %+v, want pending_evidence=2", byID[pending.ID])
+	if row := byID[partial.ID]; row.Evidence != 2 || row.DeclaredEvidence != 3 ||
+		!row.EvidenceIncomplete || !strings.Contains(row.EvidenceNote, "未完整保全") ||
+		!strings.Contains(row.EvidenceNote, "具体未登记项账本未记录，无法确定") {
+		t.Fatalf("partial premise = %+v", row)
 	}
-	if byID[pending.ID].Integrity != "none" {
-		t.Fatalf("pending evidence must not read as registered evidence: integrity=%q", byID[pending.ID].Integrity)
+	if row := byID[declaredOnly.ID]; row.Evidence != 0 || row.DeclaredEvidence != 1 ||
+		!row.EvidenceIncomplete || row.Integrity != "none" ||
+		!strings.Contains(row.EvidenceNote, "可能尚未收口或保全未成功") ||
+		strings.Contains(row.EvidenceNote, "收口时才登记") {
+		t.Fatalf("declared-only premise = %+v", row)
 	}
-	if byID[plain.ID].PendingEvidence != 0 {
-		t.Fatalf("plain premise = %+v, want pending_evidence=0", byID[plain.ID])
+	if row := byID[settled.ID]; row.Evidence != 1 || row.DeclaredEvidence != 0 ||
+		row.EvidenceIncomplete || row.EvidenceNote != "" {
+		t.Fatalf("settled premise = %+v", row)
+	}
+	if row := byID[plain.ID]; row.Evidence != 0 || row.DeclaredEvidence != 0 ||
+		row.EvidenceIncomplete || row.EvidenceNote != "" {
+		t.Fatalf("plain premise = %+v", row)
 	}
 
 	rec := call(t, s, http.MethodGet, "/api/intents/"+in.ID+"/readiness", nil)
@@ -57,10 +86,11 @@ func TestReadinessReportsPendingEvidenceCount(t *testing.T) {
 		t.Fatalf("readiness = %d %s", rec.Code, rec.Body.String())
 	}
 	raw := rec.Body.String()
-	// Only the count travels; the declared paths stay out of the readiness body.
-	for _, path := range []string{"raw/secret-proof.txt", "raw/second.txt"} {
-		if strings.Contains(raw, path) {
-			t.Fatalf("readiness leaked declared evidence path %q: %s", path, raw)
+	// Readiness exposes counts and the uncertainty note; the declared paths stay
+	// out of the body, and the old misleading field name is gone.
+	for _, leaked := range []string{"raw/a.txt", "raw/b.txt", "raw/c.txt", "raw/x.txt", "pending_evidence"} {
+		if strings.Contains(raw, leaked) {
+			t.Fatalf("readiness leaked %q: %s", leaked, raw)
 		}
 	}
 	var out struct {
@@ -72,23 +102,37 @@ func TestReadinessReportsPendingEvidenceCount(t *testing.T) {
 	seen := 0
 	for _, row := range out.Premises {
 		id, _ := row["id"].(string)
-		count, has := row["pending_evidence"]
 		switch id {
-		case pending.ID:
+		case partial.ID:
 			seen++
-			if !has || count != float64(2) {
-				t.Fatalf("pending premise JSON = %v, want pending_evidence=2", row)
+			if row["evidence"] != float64(2) || row["declared_evidence"] != float64(3) ||
+				row["evidence_incomplete"] != true ||
+				!strings.Contains(row["evidence_note"].(string), "具体未登记项账本未记录") {
+				t.Fatalf("partial premise JSON = %v", row)
+			}
+		case declaredOnly.ID:
+			seen++
+			if row["evidence"] != float64(0) || row["declared_evidence"] != float64(1) ||
+				row["evidence_incomplete"] != true {
+				t.Fatalf("declared-only premise JSON = %v", row)
+			}
+		case settled.ID:
+			seen++
+			if row["evidence"] != float64(1) || row["declared_evidence"] != nil ||
+				row["evidence_incomplete"] != nil {
+				t.Fatalf("settled premise JSON = %v", row)
 			}
 		case plain.ID:
 			seen++
-			if has {
-				t.Fatalf("premise without pending evidence emitted pending_evidence: %v", row)
+			if row["evidence"] != float64(0) || row["declared_evidence"] != nil ||
+				row["evidence_incomplete"] != nil {
+				t.Fatalf("plain premise JSON = %v", row)
 			}
 		default:
 			t.Fatalf("unexpected premise row %v", row)
 		}
 	}
-	if seen != 2 {
-		t.Fatalf("premise rows seen = %d, want 2: %v", seen, out.Premises)
+	if seen != 4 {
+		t.Fatalf("premise rows seen = %d, want 4: %v", seen, out.Premises)
 	}
 }

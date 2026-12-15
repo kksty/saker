@@ -100,8 +100,22 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 			r.Partial = append(r.Partial, model.ReceiptItem{Fact: id, Reason: "盖章引用的事实不在当前快照里"})
 			continue
 		}
+		// A cited fact is not "full material" merely because the goal names it.
+		// The same evidence rule as the rest of the receipt applies: registered
+		// originals must be verifiable, and an unconfirmed declaration path set
+		// keeps the item partial instead of being called complete.
+		reason := partialReason(f, byEvidence)
+		if reason == "" && len(f.EvidenceIDs) == 0 {
+			reason = "没有可核对的原件"
+		}
+		if reason != "" {
+			if len(r.Partial) < maxReceiptItems {
+				r.Partial = append(r.Partial, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: reason})
+			}
+			continue
+		}
 		if len(r.Full) < maxReceiptItems {
-			r.Full = append(r.Full, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: "原件完整（摘要校验通过）"})
+			r.Full = append(r.Full, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: "原件已登记且带可校验摘要（本次未重算字节）"})
 		}
 	}
 
@@ -494,7 +508,7 @@ func conditionInCell(label string, wanted []string) bool {
 func partialReason(f model.Fact, byEvidence map[string]model.Evidence) string {
 	if len(f.EvidenceIDs) == 0 {
 		if len(f.PendingEvidence) > 0 {
-			return "声明了原件但尚未入账"
+			return "声明了原件但未确认登记（可能尚未收口或保全未成功；具体未登记项未记录）"
 		}
 		if len(f.Refs) > 0 {
 			return "只有引用，没有可核对的原件"
@@ -509,6 +523,9 @@ func partialReason(f model.Fact, byEvidence map[string]model.Evidence) string {
 		if !store.EvidenceVerifiable(e) {
 			return "原件没有保全摘要，不能复核"
 		}
+	}
+	if len(f.PendingEvidence) > 0 {
+		return "声明原件未完整保全（具体未登记项未记录）"
 	}
 	if !model.ReviewableKind(f.Kind) {
 		// A clue with a verified original is still a clue: material to read,

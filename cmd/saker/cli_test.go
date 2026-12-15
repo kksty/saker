@@ -414,11 +414,11 @@ func cliChangesFixture(t *testing.T) string {
 const cliReadinessFixture = `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
 	`"premises":[` +
 	`{"id":"f_1","title":"前提：入口可达","claim_version":3,"status":"recorded",` +
-	`"observed_at":"2026-11-30 12:58","effective_at":"2026-11-30 13:00","integrity":"not_checked",` +
+	`"observed_at":"2026-11-30 12:58","effective_at":"2026-11-30 13:00","integrity":"not_checked","evidence":1,` +
 	`"entity_ref":"host:10.0.0.5","scope":"own","review_id":"rv_1","verifier_run":"r_9",` +
 	`"notice":"来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读"},` +
 	`{"id":"f_missing","status":"missing","integrity":"unknown","reason":"挂载记录不存在"},` +
-	`{"id":"f_other","title":"跨目标前提","claim_version":1,"status":"recorded","integrity":"none",` +
+	`{"id":"f_other","title":"跨目标前提","claim_version":1,"status":"recorded","integrity":"none","evidence":0,` +
 	`"observed_at":"2026-11-30 13:05","effective_at":"","entity_ref":"host:10.0.0.9","scope":"other",` +
 	`"premise_out_of_scope":true}]}`
 
@@ -1104,26 +1104,42 @@ func TestCLIFactsSummaryTruncated(t *testing.T) {
 	}
 }
 
-// A fact declared by a still-running direction names evidence paths the ledger
-// has not registered yet (PendingEvidence): EvidenceIDs is empty until
-// settlement. The list row used to print only evidence=0, which a model could
-// read as "this fact has no evidence". pending_evidence=N now appears only when
-// the list is non-zero; evidence stays len(EvidenceIDs) (so evidence=0 is still
-// printed), and only the count is emitted — the declared paths stay out of the
-// list. A withheld row stays a placeholder even when the wire row carries old
-// body fields and a pending list.
-func TestCLIFactsPendingEvidenceVisibility(t *testing.T) {
-	pending := model.Fact{
-		ID: "f_pending", Kind: "vuln", IntentID: "in_1", ClaimVersion: 1,
-		PendingEvidence: []string{"raw/secret-proof.txt", "raw/second.txt"},
+// PendingEvidence is the whole declared path set, not the unregistered subset.
+// The CLI reads current projections (evidence/declared_evidence/
+// evidence_incomplete/evidence_note, no pending_evidence) and still decodes the
+// old raw pending_evidence wire shape. It prints the registered count, the
+// declared original count, the incomplete marker/note, and never the declared
+// paths or a pending count. A withheld row stays a placeholder even when the
+// wire row carries old body fields or a declared path set.
+func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
+	pending := map[string]any{
+		"id": "f_pending", "kind": "vuln", "intent_id": "in_1", "claim_version": 1,
+		"evidence": 0, "declared_evidence": 2,
+		"declared_evidence_paths": []string{"raw/secret-proof.txt", "raw/second.txt"},
+		"evidence_incomplete":     true,
+		"evidence_note":           "已登记 0 份；声明原件 2 份，可能尚未收口或保全未成功；具体未登记项账本未记录，无法确定。",
 	}
-	mixed := model.Fact{
-		ID: "f_mixed", Kind: "vuln", IntentID: "in_1", ClaimVersion: 2,
-		EvidenceIDs: []string{"e_1"}, PendingEvidence: []string{"raw/more.txt"},
+	mixed := map[string]any{
+		"id": "f_mixed", "kind": "vuln", "intent_id": "in_1", "claim_version": 2,
+		"evidence": 2, "declared_evidence": 3,
+		"declared_evidence_paths": []string{"raw/more.txt", "raw/a.txt", "raw/b.txt"},
+		"evidence_incomplete":     true,
+		"evidence_note":           "已登记 2 份；声明原件 3 份，未完整保全；声明路径（其中可能已有登记项）；具体未登记项账本未记录，无法确定。",
+		"evidence_ids":            []string{"e_1", "e_2"},
 	}
-	settled := model.Fact{
-		ID: "f_settled", Kind: "vuln", IntentID: "in_1", ClaimVersion: 3,
-		EvidenceIDs: []string{"e_1"},
+	settled := map[string]any{
+		"id": "f_settled", "kind": "vuln", "intent_id": "in_1", "claim_version": 3,
+		"evidence": 1, "evidence_ids": []string{"e_1"},
+	}
+	plain := map[string]any{
+		"id": "f_plain", "kind": "vuln", "intent_id": "in_1", "claim_version": 4,
+		"evidence": 0,
+	}
+	// Old wire shape: only the raw stored pending_evidence path set. It must
+	// still decode, with the same declared-evidence readout and no old sentence.
+	legacy := map[string]any{
+		"id": "f_legacy", "kind": "vuln", "intent_id": "in_1", "claim_version": 5,
+		"pending_evidence": []string{"raw/legacy.txt"},
 	}
 	withheld := map[string]any{
 		"id": "f_withdrawn", "kind": "vuln",
@@ -1134,8 +1150,8 @@ func TestCLIFactsPendingEvidenceVisibility(t *testing.T) {
 		"withheld":         map[string]any{"reason": model.WithheldWithdrawn, "note": "本次读取未展示正文：该记录已撤回"},
 	}
 	payload, err := json.Marshal(map[string]any{
-		"facts":            []any{pending, mixed, settled, withheld},
-		"total":            4,
+		"facts":            []any{pending, mixed, settled, plain, legacy, withheld},
+		"total":            6,
 		"snapshot_version": map[string]any{"epoch": "ep", "seq": 6},
 	})
 	if err != nil {
@@ -1153,28 +1169,49 @@ func TestCLIFactsPendingEvidenceVisibility(t *testing.T) {
 	if got := cliFieldValue(pendingRow, "evidence"); got != "0" {
 		t.Fatalf("pending-only fact evidence = %q, want 0 (pending is not evidence)", got)
 	}
-	if got := cliFieldValue(pendingRow, "pending_evidence"); got != "2" {
-		t.Fatalf("pending-only fact pending_evidence = %q, want 2: %q", got, pendingRow)
+	if got := cliFieldValue(pendingRow, "declared_evidence"); got != "2" {
+		t.Fatalf("pending-only fact declared_evidence = %q, want 2: %q", got, pendingRow)
+	}
+	if cliFieldValue(pendingRow, "evidence_incomplete") != "true" ||
+		!strings.Contains(cliFieldValue(pendingRow, "evidence_note"), "可能尚未收口或保全未成功") ||
+		cliHasField(pendingRow, "pending_evidence") {
+		t.Fatalf("pending-only fact readout wrong: %q", pendingRow)
 	}
 	mixedRow := cliFindLine(t, out, "type=fact\tid=f_mixed")
-	if cliFieldValue(mixedRow, "evidence") != "1" || cliFieldValue(mixedRow, "pending_evidence") != "1" {
-		t.Fatalf("partially settled row = %q, want evidence=1 pending_evidence=1", mixedRow)
+	if cliFieldValue(mixedRow, "evidence") != "2" || cliFieldValue(mixedRow, "declared_evidence") != "3" ||
+		cliFieldValue(mixedRow, "evidence_incomplete") != "true" ||
+		!strings.Contains(cliFieldValue(mixedRow, "evidence_note"), "未完整保全") ||
+		cliHasField(mixedRow, "pending_evidence") {
+		t.Fatalf("partially preserved row = %q, want evidence=2 declared_evidence=3 + incomplete", mixedRow)
 	}
 	settledRow := cliFindLine(t, out, "type=fact\tid=f_settled")
-	if cliFieldValue(settledRow, "evidence") != "1" || cliHasField(settledRow, "pending_evidence") {
-		t.Fatalf("settled row = %q, want evidence=1 and no pending_evidence", settledRow)
+	if cliFieldValue(settledRow, "evidence") != "1" || cliHasField(settledRow, "pending_evidence") ||
+		cliHasField(settledRow, "declared_evidence") || cliHasField(settledRow, "evidence_incomplete") ||
+		cliHasField(settledRow, "evidence_note") {
+		t.Fatalf("settled row = %q, want evidence=1 and no declared/incomplete fields", settledRow)
+	}
+	plainRow := cliFindLine(t, out, "type=fact\tid=f_plain")
+	if cliFieldValue(plainRow, "evidence") != "0" || cliHasField(plainRow, "declared_evidence") ||
+		cliHasField(plainRow, "evidence_incomplete") {
+		t.Fatalf("no-evidence row = %q", plainRow)
+	}
+	legacyRow := cliFindLine(t, out, "type=fact\tid=f_legacy")
+	if cliFieldValue(legacyRow, "evidence") != "0" || cliFieldValue(legacyRow, "declared_evidence") != "1" ||
+		cliFieldValue(legacyRow, "evidence_incomplete") != "true" ||
+		!strings.Contains(cliFieldValue(legacyRow, "evidence_note"), "可能尚未收口或保全未成功") {
+		t.Fatalf("legacy pending wire row = %q", legacyRow)
 	}
 	withheldRow := cliFindLine(t, out, "type=fact\tid=f_withdrawn")
 	if !strings.Contains(withheldRow, "withheld=true") || !strings.Contains(withheldRow, "withdrawn=true") {
 		t.Fatalf("withheld row lost its placeholder state: %q", withheldRow)
 	}
-	for _, absent := range []string{"evidence", "pending_evidence", "title", "summary"} {
+	for _, absent := range []string{"evidence", "pending_evidence", "declared_evidence", "evidence_incomplete", "evidence_note", "title", "summary"} {
 		if cliHasField(withheldRow, absent) {
 			t.Fatalf("withheld row leaked %s: %q", absent, withheldRow)
 		}
 	}
 	for _, leaked := range []string{
-		"raw/secret-proof.txt", "raw/second.txt", "raw/more.txt", "raw/old.txt",
+		"raw/secret-proof.txt", "raw/second.txt", "raw/more.txt", "raw/a.txt", "raw/b.txt", "raw/legacy.txt", "raw/old.txt",
 		"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old",
 	} {
 		if strings.Contains(out, leaked) {
@@ -1390,9 +1427,9 @@ func TestCLIReadiness(t *testing.T) {
 		// Top notice: no pagination, the complete HTTP read, native not_checked
 		// and the verify_bytes opt-in. It sits after the header, before rows.
 		"type=notice\tintent=in_1\ttext=readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET /api/intents/in_1/readiness；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。",
-		"type=premise\tid=f_1\tstatus=recorded\tintegrity=not_checked\tclaim_version=3\tobserved_at=2026-11-30 12:58\teffective_at=2026-11-30 13:00\tentity_ref=host:10.0.0.5\tscope=own\treview_id=rv_1\tverifier_run=r_9\tnotice=来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读\ttitle=前提：入口可达\treason=",
+		"type=premise\tid=f_1\tstatus=recorded\tintegrity=not_checked\tevidence=1\tclaim_version=3\tobserved_at=2026-11-30 12:58\teffective_at=2026-11-30 13:00\tentity_ref=host:10.0.0.5\tscope=own\treview_id=rv_1\tverifier_run=r_9\tnotice=来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读\ttitle=前提：入口可达\treason=",
 		// Out-of-scope premise: flagged, no review record.
-		"type=premise\tid=f_other\tstatus=recorded\tintegrity=none\tclaim_version=1\tobserved_at=2026-11-30 13:05\teffective_at=\tentity_ref=host:10.0.0.9\tscope=other\tpremise_out_of_scope=true\tnotice=\ttitle=跨目标前提\treason=",
+		"type=premise\tid=f_other\tstatus=recorded\tintegrity=none\tevidence=0\tclaim_version=1\tobserved_at=2026-11-30 13:05\teffective_at=\tentity_ref=host:10.0.0.9\tscope=other\tpremise_out_of_scope=true\tnotice=\ttitle=跨目标前提\treason=",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("readiness output missing %q:\n%s", want, out)
@@ -1401,7 +1438,7 @@ func TestCLIReadiness(t *testing.T) {
 	// A missing premise has no claim version: it must be omitted, never printed
 	// as claim_version=0, and it carries no review/out-of-scope marker.
 	missing := cliFindLine(t, out, "type=premise\tid=f_missing")
-	for _, absent := range []string{"claim_version", "premise_out_of_scope", "review_id", "verifier_run", "pending_evidence"} {
+	for _, absent := range []string{"claim_version", "premise_out_of_scope", "review_id", "verifier_run", "pending_evidence", "declared_evidence", "evidence_incomplete", "evidence_note"} {
 		if cliHasField(missing, absent) {
 			t.Fatalf("missing premise printed %s: %q", absent, missing)
 		}
@@ -1423,18 +1460,26 @@ func TestCLIReadiness(t *testing.T) {
 	}
 }
 
-// The readiness fixture above has no pending evidence, so its exact premise
-// rows are also the "no pending -> field absent" control. This fixture carries
-// one premise with pending_evidence=2 and one without: the count is printed
-// only for the first and never as paths or body.
+// The readiness fixture above has no incomplete declared path set, so its
+// exact premise rows are also the "no declared/incomplete fields" control. This
+// fixture carries a declared-only premise (0 registered / 3 declared), a
+// partially preserved premise (2 registered / 3 declared), and a settled one:
+// the count fields and the uncertainty note are printed, and the declared paths
+// never leak.
 const cliReadinessPendingFixture = `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
 	`"premises":[` +
 	`{"id":"f_pending","title":"待登记证据的前提","claim_version":2,"status":"recorded","integrity":"none",` +
-	`"pending_evidence":2,"observed_at":"2026-11-30 12:58","effective_at":"","entity_ref":"host:10.0.0.5","scope":"own"},` +
-	`{"id":"f_plain","title":"没有待登记证据","claim_version":1,"status":"recorded","integrity":"none",` +
+	`"evidence":0,"declared_evidence":3,"evidence_incomplete":true,` +
+	`"evidence_note":"已登记 0 份；声明原件 3 份，可能尚未收口或保全未成功；具体未登记项账本未记录，无法确定。",` +
+	`"observed_at":"2026-11-30 12:58","effective_at":"","entity_ref":"host:10.0.0.5","scope":"own"},` +
+	`{"id":"f_partial","title":"部分保全的前提","claim_version":2,"status":"recorded","integrity":"not_checked",` +
+	`"evidence":2,"declared_evidence":3,"evidence_incomplete":true,` +
+	`"evidence_note":"已登记 2 份；声明原件 3 份，未完整保全；声明路径（其中可能已有登记项）；具体未登记项账本未记录，无法确定。",` +
+	`"observed_at":"2026-11-30 12:59","effective_at":"","entity_ref":"host:10.0.0.5","scope":"own"},` +
+	`{"id":"f_plain","title":"完整登记的前提","claim_version":1,"status":"recorded","integrity":"none","evidence":1,` +
 	`"observed_at":"","effective_at":"","entity_ref":"","scope":"unknown"}]}`
 
-func TestCLIReadinessPendingEvidence(t *testing.T) {
+func TestCLIReadinessDeclaredEvidence(t *testing.T) {
 	_, srv := newCLITestServer(t, map[string]string{
 		cliTestPath("/intents/in_1/readiness"): cliReadinessPendingFixture,
 	})
@@ -1445,17 +1490,37 @@ func TestCLIReadinessPendingEvidence(t *testing.T) {
 	cliAssertTrailer(t, out, false, "")
 	cliAssertModelReadable(t, out)
 	pending := cliFindLine(t, out, "type=premise\tid=f_pending")
-	if got := cliFieldValue(pending, "pending_evidence"); got != "2" {
-		t.Fatalf("pending premise pending_evidence = %q, want 2: %q", got, pending)
+	if got := cliFieldValue(pending, "declared_evidence"); got != "3" {
+		t.Fatalf("declared-only premise declared_evidence = %q, want 3: %q", got, pending)
 	}
-	// The count rides after claim_version, before the always-present times and
-	// scope, so it cannot be confused with an evidence-integrity verdict.
-	if !strings.Contains(pending, "\tclaim_version=2\tpending_evidence=2\tobserved_at=2026-11-30 12:58\teffective_at=\t") {
-		t.Fatalf("pending premise field order = %q", pending)
+	if cliFieldValue(pending, "evidence") != "0" || cliFieldValue(pending, "evidence_incomplete") != "true" ||
+		!strings.Contains(cliFieldValue(pending, "evidence_note"), "可能尚未收口或保全未成功") ||
+		strings.Contains(cliFieldValue(pending, "evidence_note"), "收口时才登记") ||
+		cliHasField(pending, "pending_evidence") {
+		t.Fatalf("declared-only premise fields = %q", pending)
+	}
+	// The counts ride after evidence/integrity and before the always-present
+	// times/scope, so they cannot be confused with an evidence-integrity verdict.
+	if !strings.Contains(pending, "\tintegrity=none\tevidence=0\tclaim_version=2\tdeclared_evidence=3\tevidence_incomplete=true\tevidence_note=") {
+		t.Fatalf("declared-only premise field order = %q", pending)
+	}
+	partial := cliFindLine(t, out, "type=premise\tid=f_partial")
+	if cliFieldValue(partial, "evidence") != "2" || cliFieldValue(partial, "declared_evidence") != "3" ||
+		cliFieldValue(partial, "evidence_incomplete") != "true" ||
+		!strings.Contains(cliFieldValue(partial, "evidence_note"), "未完整保全") ||
+		cliHasField(partial, "pending_evidence") {
+		t.Fatalf("partial premise fields = %q", partial)
 	}
 	plain := cliFindLine(t, out, "type=premise\tid=f_plain")
-	if cliHasField(plain, "pending_evidence") {
-		t.Fatalf("premise without pending evidence printed pending_evidence: %q", plain)
+	if cliFieldValue(plain, "evidence") != "1" || cliHasField(plain, "pending_evidence") ||
+		cliHasField(plain, "declared_evidence") || cliHasField(plain, "evidence_incomplete") ||
+		cliHasField(plain, "evidence_note") {
+		t.Fatalf("complete premise printed declared/incomplete fields: %q", plain)
+	}
+	for _, leaked := range []string{"raw/a.txt", "raw/b.txt", "raw/c.txt"} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("readiness leaked declared path %q:\n%s", leaked, out)
+		}
 	}
 }
 

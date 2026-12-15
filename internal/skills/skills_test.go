@@ -203,11 +203,14 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 		"`eval` 是验收，不是计划",
 		"把结果落成一条带可复核原件的事实",
 		// Acceptance progress is what the control plane's stop line can observe:
-		// new non-note facts / capabilities / target access, plus scoped negative
-		// or coverage observations carrying an original and a result, deduped by
-		// scope×condition×result (docs/01 §4).
-		"验收进展指该意图下新增的非 note 事实、新能力、新目标访问",
-		"带原件、作用域与 `result:*` 的否定/覆盖观察",
+		// new explicitly declared observations (non-note facts / capabilities /
+		// target access), plus scoped negative or coverage observations carrying
+		// an original and a result, deduped by scope×condition×result (docs/01
+		// §4, docs/02 §6.4). Hypothesis/undeclared rows and pending evidence do
+		// not count.
+		"验收进展指该意图下新增的显式 `claim_form=observation` 非 note 事实、新能力、新目标访问",
+		"带原件、作用域与 `result:*` 的否定/覆盖观察（`claim_form=observation`，或满足枚举的 `generalization`",
+		"`hypothesis` 与未声明形态不计，`pending_evidence` 不是已登记原件",
 		"按 作用域×条件×结果 去重，重复探测同一组合不算新增",
 		"换更大的字典、重复爆破同一个点不算新支路",
 		"连续 2 轮没有新增验收证据就停止续轮、结算运行并交回你决定重派、停放或改写验收",
@@ -419,6 +422,7 @@ func TestCommanderSkillTracksCurrentHostAndEvidenceTiming(t *testing.T) {
 	for _, banned := range []string{
 		"宿主跑在 Windows 上",
 		"运行中补的证据在意图收口时登记进账本",
+		"只有旧的 `.saker/facts.jsonl` 入口仍可能在意图收口时登记",
 	} {
 		if strings.Contains(string(body), banned) {
 			t.Errorf("commander skill still states the stale rule %q", banned)
@@ -426,7 +430,9 @@ func TestCommanderSkillTracksCurrentHostAndEvidenceTiming(t *testing.T) {
 	}
 	for _, want := range []string{
 		"按系统提示的 `## Environment` 与 bash 工具描述判断",
-		"证据在声明时即保全",
+		"结构化声明提交时平台当场尝试保全证据",
+		"可能尚未收口，或收口时未能保全",
+		"账本没有记录逐条结果",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("commander skill missing the current rule %q", want)
@@ -1116,6 +1122,8 @@ func TestReadSkillsCarryReadContractV2(t *testing.T) {
 		"`&layer=cold` 续读冷层",
 		"输出的 `layer=focus` 可回传",
 		"`withheld=true` 不是空事实",
+		"声明路径是原始件清单、其中可能已有登记项，不是未登记项清单",
+		"`evidence_note` 说明具体未登记项账本未记录、无法确定",
 		"旧断言或旧记录版本按显式版本读取",
 		"`type=fact_version`",
 		"`current_claim_version`/`current_record_version`",

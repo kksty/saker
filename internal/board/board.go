@@ -242,22 +242,36 @@ type FrontierItem struct {
 	EvalRounds int    `json:"eval_rounds,omitempty"`
 }
 
-// PortGroup is one port and the hosts that have a service fact on it. The
-// members are the service titles, kept as the raw observation.
+// PortGroup is one port and the hosts that have an observed service fact on
+// it. Members are the service titles of those observed facts. Withdrawn rows
+// and rows whose claim form does not count as an observation (an empty form, a
+// hypothesis, or a generalization that is not enumerated) are absent; the
+// facts counters still count all active records.
 type PortGroup struct {
 	Port    string   `json:"port"`
 	Hosts   []string `json:"hosts"`
 	Members []string `json:"members"`
 }
 
-// CoverageItem is one host the ledger has observed. Open/Running are derived
-// from intent text mentioning the host, not from a target assignment: the
-// program does not decide what a run is aimed at (D58/D59).
+// CoverageItem is one host with an observed service or host fact. Open/Running
+// are derived from intent text mentioning the host, not from a target
+// assignment: the program does not decide what a run is aimed at (D58/D59).
 type CoverageItem struct {
-	Host     string    `json:"host"`
-	Services int       `json:"services,omitempty"`
-	LastSeen time.Time `json:"last_seen"`
-	// LastIntent is the intent that produced the most recent fact for this host.
+	Host     string `json:"host"`
+	Services int    `json:"services,omitempty"`
+	// LastObservedAt is the newest usable declared observation time among this
+	// host's observed service/host facts. Nil means the observation time is
+	// unknown (absent, or contradicted by the entry record); the entry time is
+	// never substituted here.
+	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`
+	// LastEnteredAt is the newest ledger entry time (created_at) among those
+	// facts: entry order, not an observation time or an observation-order claim.
+	LastEnteredAt *time.Time `json:"last_entered_at,omitempty"`
+	// ObservationUnknown counts those facts without a usable observation time;
+	// they cannot prove observation order.
+	ObservationUnknown int `json:"observation_unknown,omitempty"`
+	// LastIntent is the intent that produced the most recently recorded
+	// (created_at) observed fact for this host.
 	LastIntent string `json:"last_intent,omitempty"`
 	// Open means a pending direction mentions it; Running means a live run
 	// does. Neither is a lease.
@@ -305,7 +319,13 @@ type Counts struct {
 }
 
 type FactStats struct {
-	Total        int `json:"total"`
+	// Total counts every current (not withdrawn) record, of every kind and
+	// claim form: notes, observations, generalizations, hypotheses and rows
+	// that declared no form. It is not an observation count.
+	Total int `json:"total"`
+	// WithEvidence counts active records that cite at least one evidence id
+	// (notes included). It is a citation count, not a claim that the original
+	// is registered or intact.
 	WithEvidence int `json:"with_evidence"`
 	// WithRefs counts facts that cited something the ledger cannot open (a url,
 	// an artifact, a file that is gone). They are not evidence, but the
@@ -316,10 +336,18 @@ type FactStats struct {
 	WithRefsOnly int `json:"with_refs_only,omitempty"`
 	// Withdrawn counts rows that were withdrawn: audit material, not work. It is
 	// part of the digest so the decider sees that the usable fact base shrank.
-	Withdrawn int            `json:"withdrawn,omitempty"`
-	Notes     int            `json:"notes"`
-	ByKind    map[string]int `json:"by_kind"`
-	ByOrigin  map[string]int `json:"by_origin"`
+	// Withdrawn rows are excluded from Total, Notes, ByKind and ByOrigin.
+	// GET /api/facts without a status filter includes withdrawn rows, so its
+	// total differs from Total by exactly Withdrawn (use ?status=active to match).
+	Withdrawn int `json:"withdrawn,omitempty"`
+	// Notes counts active kind=note rows; they are included in Total and ByKind.
+	Notes int `json:"notes"`
+	// ByKind counts every active row by kind, including note.
+	ByKind map[string]int `json:"by_kind"`
+	// ByOrigin counts every active row by read-time origin label
+	// (declared|derived|heuristic|unknown), notes included. Empty stored origins
+	// count as unknown; historical heuristic values stay heuristic.
+	ByOrigin map[string]int `json:"by_origin"`
 }
 
 type RunCounts struct {
@@ -876,6 +904,13 @@ func BuildFromDB(db store.DB, limit int) View {
 		})
 	}
 
+	// Coverage is derived once from this frozen snapshot. The summary cells and
+	// the observed-fact rule used by the port and known-host aggregates must
+	// come from the same build, so a hypothesis or undeclared row cannot be
+	// presented as an observed service/host while coverage refuses to count it.
+	cov := coverage.Build(db)
+	countedObservations := coverageCountedObservations(cov, factsByID)
+
 	for _, in := range db.Intents {
 		v.Intents.Total++
 		if in.Attempts > 1 {
@@ -1015,7 +1050,9 @@ func BuildFromDB(db store.DB, limit int) View {
 	}
 
 	// Declared facts lead regardless of age: a heuristic row is a trace, a
-	// declared row is evidence of work (docs/06, D18).
+	// declared row is evidence of work (docs/06, D18). Unknown origin ranks
+	// after both: it is not promoted to declared work and not folded into
+	// heuristic.
 	type ranked struct {
 		it   Item
 		rank int
@@ -1029,6 +1066,9 @@ func BuildFromDB(db store.DB, limit int) View {
 			v.Facts.Withdrawn++
 			continue
 		}
+		// Total/ByKind/ByOrigin count every active record, including notes,
+		// hypotheses and rows that declared no claim form; they answer "how
+		// many current records are there", not "how many observations".
 		v.Facts.Total++
 		if f.Kind == "note" {
 			v.Facts.Notes++
@@ -1180,18 +1220,21 @@ func BuildFromDB(db store.DB, limit int) View {
 		v.RunAttention = append(v.RunAttention, settledRunAttention(in, r))
 	}
 
-	// Port aggregate: the service facts the ledger holds, grouped by port. This
-	// is an observation the decider can start from, not a conclusion it can
-	// reuse: same port ≠ same product, and one product may span ports (D54).
-	// Any judgment about what belongs together is made from facts, with the
-	// decider's read tools, never here.
+	// Port aggregate: the observed service facts, grouped by port. "Observed"
+	// means an explicit observation, or a generalization that coverage counts
+	// as tested by enumeration; withdrawn rows and hypothesis/undeclared forms
+	// are not observations and do not appear here. This is an observation the
+	// decider can start from, not a conclusion it can reuse: same port ≠ same
+	// product, and one product may span ports (D54). Any judgment about what
+	// belongs together is made from facts, with the decider's read tools, never
+	// here.
 	type portGroup struct {
 		hosts   map[string]bool
 		members []string
 	}
 	byPort := make(map[string]*portGroup, 8)
 	for _, f := range db.Facts {
-		if f.Kind != "service" {
+		if f.Kind != "service" || !observedFact(f, countedObservations) {
 			continue
 		}
 		host, port, ok := serviceHostPort(f.Title)
@@ -1222,18 +1265,25 @@ func BuildFromDB(db store.DB, limit int) View {
 		v.Ports = v.Ports[:12]
 	}
 
-	// Known-host coverage. It is derived from observations (host/service facts)
-	// and from intent text, not from a scope parser: the program does not decide
-	// what is in scope (D59), it only highlights hosts nobody is working on.
+	// Known-host coverage. It is derived from observed host/service facts (the
+	// same observation rule as the port aggregate: explicit observation or an
+	// enumerated generalization; withdrawn/hypothesis/undeclared rows are not
+	// observations) and from intent text, not from a scope parser: the program
+	// does not decide what is in scope (D59), it only highlights hosts nobody is
+	// working on. Observation time and entry time stay separate: LastObservedAt
+	// is nil when no usable observation time was declared, never filled from
+	// CreatedAt.
 	type covStat struct {
-		services   int
-		last       time.Time
-		lastIntent string
-		open       bool
-		running    bool
+		services           int
+		lastEntered        time.Time
+		lastObserved       *time.Time
+		observationUnknown int
+		lastIntent         string
+		open               bool
+		running            bool
 	}
 	byHost := make(map[string]*covStat, 16)
-	addHost := func(host string, at time.Time, intent string) {
+	addHost := func(host string, f model.Fact) {
 		host = strings.TrimSpace(host)
 		if host == "" {
 			return
@@ -1243,12 +1293,23 @@ func BuildFromDB(db store.DB, limit int) View {
 			c = &covStat{}
 			byHost[host] = c
 		}
-		if at.After(c.last) {
-			c.last = at
-			c.lastIntent = intent
+		if f.CreatedAt.After(c.lastEntered) {
+			c.lastEntered = f.CreatedAt
+			c.lastIntent = f.IntentID
+		}
+		if at, ok := model.FactObservationOrder(f); ok {
+			if c.lastObserved == nil || at.After(*c.lastObserved) {
+				v := at
+				c.lastObserved = &v
+			}
+		} else {
+			c.observationUnknown++
 		}
 	}
 	for _, f := range db.Facts {
+		if !observedFact(f, countedObservations) {
+			continue
+		}
 		switch f.Kind {
 		case "service":
 			if host, _, ok := serviceHostPort(f.Title); ok {
@@ -1258,10 +1319,10 @@ func BuildFromDB(db store.DB, limit int) View {
 					byHost[host] = c
 				}
 				c.services++
-				addHost(host, f.CreatedAt, f.IntentID)
+				addHost(host, f)
 			}
 		case "host":
-			addHost(f.Title, f.CreatedAt, f.IntentID)
+			addHost(f.Title, f)
 		}
 	}
 	for _, in := range db.Intents {
@@ -1284,14 +1345,23 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 	}
 	for host, c := range byHost {
-		v.Coverage = append(v.Coverage, CoverageItem{
-			Host:       host,
-			Services:   c.services,
-			LastSeen:   c.last,
-			LastIntent: c.lastIntent,
-			Open:       c.open,
-			Running:    c.running,
-		})
+		item := CoverageItem{
+			Host:               host,
+			Services:           c.services,
+			ObservationUnknown: c.observationUnknown,
+			LastIntent:         c.lastIntent,
+			Open:               c.open,
+			Running:            c.running,
+		}
+		if !c.lastEntered.IsZero() {
+			at := c.lastEntered
+			item.LastEnteredAt = &at
+		}
+		if c.lastObserved != nil {
+			at := *c.lastObserved
+			item.LastObservedAt = &at
+		}
+		v.Coverage = append(v.Coverage, item)
 	}
 	sort.SliceStable(v.Coverage, func(i, j int) bool {
 		if v.Coverage[i].Running != v.Coverage[j].Running {
@@ -1300,7 +1370,20 @@ func BuildFromDB(db store.DB, limit int) View {
 		if v.Coverage[i].Open != v.Coverage[j].Open {
 			return !v.Coverage[i].Open
 		}
-		return v.Coverage[i].LastSeen.Before(v.Coverage[j].LastSeen)
+		// Oldest ledger entry first, matching the previous "least recent first"
+		// order without claiming an observation time. A missing entry time sorts
+		// before a recorded one; equal times are ordered by host for a stable
+		// result.
+		a, b := v.Coverage[i].LastEnteredAt, v.Coverage[j].LastEnteredAt
+		switch {
+		case a == nil && b != nil:
+			return true
+		case a != nil && b == nil:
+			return false
+		case a != nil && b != nil && !a.Equal(*b):
+			return a.Before(*b)
+		}
+		return v.Coverage[i].Host < v.Coverage[j].Host
 	})
 	if len(v.Coverage) > 30 {
 		v.Coverage = v.Coverage[:30]
@@ -1309,9 +1392,10 @@ func BuildFromDB(db store.DB, limit int) View {
 	// snapshot, so its counts and the board's counts describe one moment.
 	v.Coordination = coordinationOf(db, limit)
 	// Scope-cell coverage: same snapshot, same "what was actually observed"
-	// rule as the host map above. An empty ledger leaves both fields nil so the
-	// existing board JSON keeps its shape; the API still reports zero cells.
-	if cov := coverage.Build(db); len(cov.Cells) > 0 {
+	// rule as the port and host aggregates above (one shared coverage build). An
+	// empty ledger leaves both fields nil so the existing board JSON keeps its
+	// shape; the API still reports zero cells.
+	if len(cov.Cells) > 0 {
 		v.CoverageSummary = &CoverageSummary{
 			Tested:   cov.Tested,
 			Untested: cov.Untested,
@@ -1381,22 +1465,78 @@ func serviceHostPort(title string) (string, string, bool) {
 	return "", "", false
 }
 
-func originOf(o string) string {
-	switch o {
-	case model.OriginDeclared, model.OriginDerived, model.OriginHeuristic:
-		return o
+// coverageCountedObservations returns the generalization fact IDs that satisfy
+// coverage's enumeration rule: their host×selector group has at least two
+// distinct non-empty conditions carrying attributable observations. Explicit
+// observations count without this map (see observedFact). A generalization in
+// the same cell as a tested explicit observation does not become enumerated
+// merely because the cell is tested.
+func coverageCountedObservations(cov coverage.Coverage, facts map[string]model.Fact) map[string]bool {
+	selectorKey := func(c coverage.Cell) string {
+		return c.Host + "\x00" + c.SelectorKind + "\x00" + c.Selector
+	}
+	conditions := make(map[string]map[string]bool)
+	for _, cell := range cov.Cells {
+		if len(cell.Observations) == 0 || cell.Condition == "" {
+			continue
+		}
+		key := selectorKey(cell)
+		if conditions[key] == nil {
+			conditions[key] = make(map[string]bool)
+		}
+		conditions[key][cell.Condition] = true
+	}
+	counted := make(map[string]bool)
+	for _, cell := range cov.Cells {
+		if len(cell.Observations) == 0 || len(conditions[selectorKey(cell)]) < 2 {
+			continue
+		}
+		for _, obs := range cell.Observations {
+			if facts[obs.Fact].ClaimForm == model.ClaimFormGeneralization {
+				counted[obs.Fact] = true
+			}
+		}
+	}
+	return counted
+}
+
+// observedFact reports whether a fact may be presented as an observed service
+// or host in the board aggregates: active, with an explicit observation form or
+// a generalization coverage counts as tested. Empty forms and hypotheses never
+// count; neither do withdrawn rows.
+func observedFact(f model.Fact, counted map[string]bool) bool {
+	if f.Withdrawn() {
+		return false
+	}
+	switch f.ClaimForm {
+	case model.ClaimFormObservation:
+		return true
+	case model.ClaimFormGeneralization:
+		return counted[f.ID]
 	default:
-		return model.OriginHeuristic
+		return false
 	}
 }
 
+// originOf maps a stored origin to the read-time label without inferring:
+// declared/derived/heuristic stay as recorded; empty and unrecognized values
+// read as unknown. A historical "heuristic" is never re-read as unknown, and
+// unknown is never folded into heuristic.
+func originOf(o string) string { return model.OriginLabel(o) }
+
+// originRank orders fact rows for the board's bounded lists: declared work
+// leads, derived next, historical heuristic traces after them, and rows whose
+// origin was not recorded last. Unknown is not promoted to declared work and
+// not treated as heuristic; the rank is display order only.
 func originRank(o string) int {
 	switch originOf(o) {
 	case model.OriginDeclared:
 		return 0
 	case model.OriginDerived:
 		return 1
-	default:
+	case model.OriginHeuristic:
 		return 2
+	default:
+		return 3
 	}
 }

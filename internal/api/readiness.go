@@ -32,11 +32,18 @@ type premiseReadiness struct {
 	EffectiveAt string `json:"effective_at,omitempty"`
 	// Integrity is the byte check of the fact's registered originals.
 	Integrity string `json:"integrity"`
-	// PendingEvidence is how many evidence paths the writer declared but the
-	// ledger has not registered yet. It is a count only (never the paths or
-	// the body), omitted when zero, so a fact whose evidence is still waiting
-	// is not read as having no evidence. It is display state, not a verdict.
-	PendingEvidence int `json:"pending_evidence,omitempty"`
+	// Evidence is the number of registered evidence rows (len(EvidenceIDs)).
+	// DeclaredEvidence is the size of the full declared original path set the
+	// row retains while preservation is incomplete; it is NOT the number of
+	// pending/unregistered items and the declared paths may include already
+	// registered entries. EvidenceIncomplete marks that retained set, and
+	// EvidenceNote spells out the uncertainty (which paths are unregistered is
+	// not recorded by the ledger). These are read-side fields, not a verdict;
+	// readiness never carries the declared paths themselves.
+	Evidence           int    `json:"evidence"`
+	DeclaredEvidence   int    `json:"declared_evidence,omitempty"`
+	EvidenceIncomplete bool   `json:"evidence_incomplete,omitempty"`
+	EvidenceNote       string `json:"evidence_note,omitempty"`
 	// Reason explains a missing row or a non-intact original.
 	Reason string `json:"reason,omitempty"`
 	// Notice is the reminder that the producing direction has not settled.
@@ -113,9 +120,12 @@ func (s *Server) readinessFromInputs(inputs readinessInputs, in model.Intent, ch
 			status = premiseWithdrawn
 		}
 		scope := board.FactEntityScope(f, target)
+		readout := f.EvidenceReadout()
 		row := premiseReadiness{
 			ID: id, Title: f.Title, Status: status, ClaimVersion: f.ClaimVersion,
-			PendingEvidence: len(f.PendingEvidence), Integrity: "none",
+			Evidence: readout.Evidence, DeclaredEvidence: readout.DeclaredEvidence,
+			EvidenceIncomplete: readout.EvidenceIncomplete, EvidenceNote: readout.EvidenceNote,
+			Integrity: "none",
 			EntityRef: f.EntityRef, Scope: scope, OutOfScope: scope == board.EntityScopeOther,
 		}
 		if f.ObservedAt != nil {

@@ -410,11 +410,10 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	// state: a new row is active and its retraction fields are empty.
 	f.RetractedAt, f.RetractedBy, f.RetractedRunID = nil, "", ""
 	f.RetractionReason, f.RetractedClaimVersion = "", 0
-	// Unknown origin is treated as the least-trusted one: a forgotten call site
-	// must not be able to inflate the board's declared count.
-	if f.Origin == "" {
-		f.Origin = model.OriginHeuristic
-	}
+	// Origin is writer-declared provenance, never inferred: an empty value stays
+	// empty and reads as unknown on the board instead of being defaulted to
+	// heuristic. A historical row that already carries "heuristic" is left as
+	// written.
 	// A new row is the first version of its assertion. The fingerprint is
 	// computed from the claim only, never from the withdrawal bookkeeping or the
 	// display title (see claimHash).

@@ -130,11 +130,13 @@ func factVersionRecord(v factVersionInfo) string {
 // record/row revision from /api/facts/{id}'s top-level version (a different
 // counter: title-only edits move record_version without moving claim_version).
 // confidence_state/proof_state are derived classes; proof is the raw value
-// (empty means unrecorded, never dynamic). pending_evidence
-// appears only when the writer declared evidence the ledger has not registered
-// yet, and carries only the count: declared paths and the body stay out of the
-// head, and evidence stays len(EvidenceIDs).
+// (empty means unrecorded, never dynamic). evidence is the registered count.
+// When preservation is incomplete, declared_evidence is the size of the full
+// declared path set (not a pending count), evidence_incomplete=true, and
+// evidence_note states that the unregistered items are not recorded; declared
+// paths and the body stay out of the head.
 func factDetailHeadRecord(f model.Fact, recordVersion *uint64) string {
+	evidence := f.EvidenceReadout()
 	pairs := []string{
 		"id", f.ID,
 		"kind", f.Kind,
@@ -145,10 +147,15 @@ func factDetailHeadRecord(f model.Fact, recordVersion *uint64) string {
 		"confidence_state", f.ConfidenceState(),
 		"proof", f.Proof,
 		"proof_state", f.ProofState(),
-		"evidence", cliInt(len(f.EvidenceIDs)),
+		"evidence", cliInt(evidence.Evidence),
 	}
-	if n := len(f.PendingEvidence); n > 0 {
-		pairs = append(pairs, "pending_evidence", cliInt(n))
+	if evidence.EvidenceIncomplete {
+		pairs = append(pairs,
+			"declared_evidence", cliInt(evidence.DeclaredEvidence),
+			"evidence_incomplete", "true")
+		if evidence.EvidenceNote != "" {
+			pairs = append(pairs, "evidence_note", evidence.EvidenceNote)
+		}
 	}
 	pairs = append(pairs,
 		"claim_version", cliUint(f.ClaimVersion))

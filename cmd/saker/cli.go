@@ -1146,7 +1146,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
 			var one struct {
-				Fact     model.Fact       `json:"fact"`
+				Fact     cliFact          `json:"fact"`
 				Evidence []model.Evidence `json:"evidence"`
 				// /api/facts/{id}'s top-level version is the current record
 				// version, not the assertion's claim_version and not the
@@ -1166,7 +1166,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			if err := cliDecode(body, &one); err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
-			facts = append(facts, one.Fact)
+			facts = append(facts, one.Fact.readModel())
 			recordVersion := one.RecordVersion
 			if recordVersion == nil {
 				recordVersion = one.Version
@@ -1220,13 +1220,50 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	if err != nil {
 		return cliFail(stderr, err)
 	}
-	var page retrieval.FactPage
-	if err := cliDecode(body, &page); err != nil {
+	var wire cliFactsPage
+	if err := cliDecode(body, &wire); err != nil {
 		return cliFail(stderr, err)
+	}
+	page := wire.FactPage
+	page.Facts = make([]model.Fact, 0, len(wire.Facts))
+	for _, f := range wire.Facts {
+		page.Facts = append(page.Facts, f.readModel())
 	}
 	renderFacts(out, &page, *query, *kind, *intent)
 	out.finish(page.HasMore, page.NextCursor)
 	return 0
+}
+
+// cliFact decodes both the current read projection (derived evidence fields,
+// no pending_evidence) and the older wire shape that only carried the raw
+// pending_evidence path set. readModel reconstructs the stored Fact shape the
+// renderer works on: a current projection's declared_evidence_paths are the
+// full declared set, so placing them in PendingEvidence yields the same
+// registered/declared/incomplete readout. A truncated path list (context
+// survey only, not this CLI) is never passed here.
+type cliFact struct {
+	model.Fact
+	Evidence              int      `json:"evidence"`
+	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string   `json:"evidence_note,omitempty"`
+}
+
+func (f cliFact) readModel() model.Fact {
+	out := f.Fact
+	if out.Withheld == nil && len(out.PendingEvidence) == 0 &&
+		(f.EvidenceIncomplete || f.DeclaredEvidence > 0 || len(f.DeclaredEvidencePaths) > 0) {
+		out.PendingEvidence = append([]string(nil), f.DeclaredEvidencePaths...)
+	}
+	return out
+}
+
+// cliFactsPage shadows FactPage.Facts so the wire projection decodes through
+// cliFact, while the page envelope/cursor fields are promoted unchanged.
+type cliFactsPage struct {
+	retrieval.FactPage
+	Facts []cliFact `json:"facts"`
 }
 
 // renderFacts prints the facts page header first — even for a zero-result query,
@@ -1236,10 +1273,13 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 // like every label; summary_truncated appears only when that clip actually
 // happened (an exactly-80-rune summary or a short one ending in "…" is not
 // marked). A withheld fact keeps its withheld identity record and gains no
-// summary fields. pending_evidence=N appears only when the writer declared
-// evidence the ledger has not registered yet; it is a count only (the declared
-// paths stay out of the list), so an evidence=0 row is not read as "no
-// evidence". Evidence itself stays len(EvidenceIDs), never folded with pending.
+// summary fields. evidence is the registered evidence count. When the row
+// retains a full declared original path set without confirmed complete
+// preservation, declared_evidence=N (the whole declared count, not a pending
+// count), evidence_incomplete=true and a plain-language evidence_note appear;
+// the declared paths themselves stay out of the list. An evidence=0 row with
+// declared_evidence>0 is not "no evidence", and the reader is never told that
+// N-M paths are unregistered (the ledger does not record which).
 // confidence_state/proof_state expose the provenance class of the raw values:
 // explicit declaration, old compatibility default (legacy_unrecorded), or not
 // recorded. proof is the raw value and is never defaulted to dynamic.
@@ -1257,6 +1297,7 @@ func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent strin
 			out.line(factWithheldRecord(f))
 			continue
 		}
+		evidence := f.EvidenceReadout()
 		pairs := []string{
 			"id", f.ID,
 			"kind", f.Kind,
@@ -1267,10 +1308,15 @@ func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent strin
 			"confidence_state", f.ConfidenceState(),
 			"proof", f.Proof,
 			"proof_state", f.ProofState(),
-			"evidence", cliInt(len(f.EvidenceIDs)),
+			"evidence", cliInt(evidence.Evidence),
 		}
-		if n := len(f.PendingEvidence); n > 0 {
-			pairs = append(pairs, "pending_evidence", cliInt(n))
+		if evidence.EvidenceIncomplete {
+			pairs = append(pairs,
+				"declared_evidence", cliInt(evidence.DeclaredEvidence),
+				"evidence_incomplete", "true")
+			if evidence.EvidenceNote != "" {
+				pairs = append(pairs, "evidence_note", evidence.EvidenceNote)
+			}
 		}
 		pairs = append(pairs,
 			"claim_version", cliUint(f.ClaimVersion),
@@ -1376,11 +1422,15 @@ type cliReadiness struct {
 		Reason      string `json:"reason,omitempty"`
 		Notice      string `json:"notice,omitempty"`
 		Integrity   string `json:"integrity"`
-		// PendingEvidence is how many evidence paths the writer declared but
-		// the ledger has not registered yet. It is a count only (never paths or
-		// body) and omitted when zero, so a premise whose evidence is still
-		// waiting is not read as having no evidence.
-		PendingEvidence int `json:"pending_evidence,omitempty"`
+		// Evidence is the registered evidence count. DeclaredEvidence is the
+		// size of the retained full declared original path set when preservation
+		// is incomplete — not a pending count; paths may already be registered.
+		// EvidenceIncomplete marks that retained set and EvidenceNote states the
+		// uncertainty; declared paths themselves stay out of the readiness row.
+		Evidence           int    `json:"evidence"`
+		DeclaredEvidence   int    `json:"declared_evidence,omitempty"`
+		EvidenceIncomplete bool   `json:"evidence_incomplete,omitempty"`
+		EvidenceNote       string `json:"evidence_note,omitempty"`
 		// EntityRef/Scope position the premise against this direction's target
 		// entity set (own|other|unknown); OutOfScope repeats "other" as a
 		// non-blocking hint, never a dispatch refusal.
@@ -1425,9 +1475,11 @@ func cliReadinessCmd(args []string, stdout, stderr io.Writer, getenv func(string
 
 // renderReadiness prints the readiness header, the top notice and one row per
 // mounted premise. claim_version is omitted when unknown (0), never printed as
-// 0; effective_at/entity_ref/scope are always present (empty = unknown);
-// premise_out_of_scope appears only when true; pending_evidence only when it
-// is non-zero; review_id/verifier_run only when a review record exists.
+// 0; evidence is the registered count; declared_evidence/evidence_incomplete/
+// evidence_note appear only when a declared path set has not been confirmed
+// fully registered; effective_at/entity_ref/scope are always present (empty =
+// unknown); premise_out_of_scope appears only when true; review_id/verifier_run
+// only when a review record exists.
 func renderReadiness(out *cliWriter, r *cliReadiness) {
 	out.line(cliRecord("readiness",
 		"intent", r.IntentID,
@@ -1444,12 +1496,18 @@ func renderReadiness(out *cliWriter, r *cliReadiness) {
 			"id", p.ID,
 			"status", p.Status,
 			"integrity", p.Integrity,
+			"evidence", cliInt(p.Evidence),
 		}
 		if p.ClaimVersion != 0 {
 			pairs = append(pairs, "claim_version", cliUint(p.ClaimVersion))
 		}
-		if p.PendingEvidence > 0 {
-			pairs = append(pairs, "pending_evidence", cliInt(p.PendingEvidence))
+		if p.EvidenceIncomplete {
+			pairs = append(pairs,
+				"declared_evidence", cliInt(p.DeclaredEvidence),
+				"evidence_incomplete", "true")
+			if p.EvidenceNote != "" {
+				pairs = append(pairs, "evidence_note", p.EvidenceNote)
+			}
 		}
 		pairs = append(pairs,
 			"observed_at", p.ObservedAt,

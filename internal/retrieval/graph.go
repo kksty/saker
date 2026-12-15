@@ -42,6 +42,17 @@ type FactMeta struct {
 	ReviewedClaimVersion uint64 `json:"reviewed_claim_version"`
 	EvidenceCount        int    `json:"evidence_count"`
 	RefCount             int    `json:"ref_count"`
+	// The graph row carries a summary only; when the fact still retains a full
+	// declared original path set without confirmed complete preservation,
+	// these fields mirror the other read projections. DeclaredEvidence is the
+	// whole declared count (not a pending count; paths may include registered
+	// ones), the paths are labelled declared, and the note says the per-path gap
+	// is not recorded. The raw persisted pending_evidence array is cleared from
+	// graph facts so it cannot be read as an unregistered-path list.
+	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string   `json:"evidence_note,omitempty"`
 }
 
 type GraphPage struct {
@@ -200,6 +211,11 @@ func Graph(s *store.Store, q GraphQuery) (GraphPage, error) {
 	for _, id := range ids {
 		if f, ok := nodes[id].(model.Fact); ok {
 			factMeta[id] = factMetaOf(f, byFact[f.ID])
+			// The raw field stores the whole declared path set. The read
+			// projection exposes the derived readout in fact_meta and never
+			// emits that legacy array as a pending-path list.
+			f.PendingEvidence = nil
+			nodes[id] = f
 		}
 	}
 	ids = orderGraphIDs(q, db, ids)

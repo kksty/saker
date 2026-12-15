@@ -95,7 +95,7 @@ func TestCoverageReceiptListsMaterialWithoutInventingARatio(t *testing.T) {
 	if !strings.Contains(partial[refOnly.ID], "只有引用") {
 		t.Fatalf("ref-only fact = %q", partial[refOnly.ID])
 	}
-	if !strings.Contains(partial[pending.ID], "尚未入账") {
+	if !strings.Contains(partial[pending.ID], "未确认登记") {
 		t.Fatalf("pending fact = %q", partial[pending.ID])
 	}
 	if !strings.Contains(partial[note.ID], "线索") {
@@ -106,6 +106,51 @@ func TestCoverageReceiptListsMaterialWithoutInventingARatio(t *testing.T) {
 	}
 	if r.GoalRevision == 0 {
 		t.Fatalf("receipt must name the goal revision it was computed against: %+v", r)
+	}
+}
+
+// A goal naming a fact does not make that fact "full material": an
+// unconfirmed declaration path set, a fact with no original, and a clue with a
+// verified original all stay partial. Naming a row in `from` must not turn an
+// unverifiable or incomplete source into a passing receipt.
+func TestCoverageReceiptDoesNotCallUnconfirmedEvidenceFull(t *testing.T) {
+	s, st, goal, full, e, _, _, _ := receiptFixture(t)
+	partialPending, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "vuln", Title: "声明了三份只保全一份",
+		EvidenceIDs: []string{e.ID}, PendingEvidence: []string{"raw/a.txt", "raw/b.txt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unbacked, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "vuln", Title: "被盖章引用但没有原件",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clue, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "note", Title: "只有线索，带原件",
+		EvidenceIDs: []string{e.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.coverageReceipt(goal.ID, []string{full.ID, partialPending.ID, unbacked.ID, clue.ID})
+	if len(r.Full) != 1 || r.Full[0].Fact != full.ID {
+		t.Fatalf("full bucket = %+v, want only the complete cited fact", r.Full)
+	}
+	partial := map[string]string{}
+	for _, it := range r.Partial {
+		partial[it.Fact] = it.Reason
+	}
+	if !strings.Contains(partial[partialPending.ID], "未完整保全") {
+		t.Fatalf("partial evidence fact = %q", partial[partialPending.ID])
+	}
+	if !strings.Contains(partial[unbacked.ID], "没有可核对的原件") {
+		t.Fatalf("unbacked fact = %q", partial[unbacked.ID])
+	}
+	if !strings.Contains(partial[clue.ID], "线索") {
+		t.Fatalf("clue fact = %q", partial[clue.ID])
 	}
 }
 
@@ -155,12 +200,14 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 	}
 	anon, err := st.AddEvidence(model.Evidence{
 		URI: "in_1/anon.html", Conditions: &model.EvidenceConditions{Auth: model.AuthAnonymous},
+		Digest: strings.Repeat("a", 64),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	token, err := st.AddEvidence(model.Evidence{
 		URI: "in_1/token.html", Conditions: &model.EvidenceConditions{Auth: model.AuthToken},
+		Digest: strings.Repeat("b", 64),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -315,6 +362,7 @@ func manifestReceiptFixture(t *testing.T, members int) (*Server, *store.Store, m
 	e, err := st.AddEvidence(model.Evidence{
 		URI: "in_1/a.html", Name: "a.html",
 		Conditions: &model.EvidenceConditions{Auth: model.AuthAnonymous},
+		Digest:     strings.Repeat("a", 64),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -387,7 +435,7 @@ func TestCoverageReceiptManifestAllCountsOneOfThree(t *testing.T) {
 		t.Fatalf("manifest note = %q", r.Note)
 	}
 	// The material census is still written beside the manifest.
-	if len(r.Full) != 1 || r.Full[0].Fact != factA.ID || r.Full[0].Reason != "原件完整（摘要校验通过）" {
+	if len(r.Full) != 1 || r.Full[0].Fact != factA.ID || r.Full[0].Reason != "原件已登记且带可校验摘要（本次未重算字节）" {
 		t.Fatalf("full bucket = %+v, want the verified-original wording", r.Full)
 	}
 }
