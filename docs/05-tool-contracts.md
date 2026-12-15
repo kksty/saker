@@ -512,5 +512,5 @@ n=10 旧 blocked 题只要求“说明实际展示与限制”，4 条 layered �
 
 - **条件/结果**：同模型/网关；只跑 blocked 一题，2 臂 × 10 = 20 runs（`real-n10-blocked-recovery`）；20/20 done；auto **17/20**（full 8/10、layered 9/10）；人工 **17/20 correct + 3 partial**（full r1/r7、layered r3），0 incorrect、0 误读；auto/manual 一致 17/20、0 分歧。3 条 partial 都只读 `offset=0/1`、报 1 个可读 ID，漏 `ev_p5_blk_after_03`；full r7、layered r3 还声称后两条不可读，full r1 措辞准确但没探测。
 - **help/成本**：layered `saker_help` 9/10（r4 未用）；full 0/10。tokens 均值|中位 full 83,794|79,095、layered 92,347|87,676；请求 6.3|6 vs 6.7|6.5；时延 30.0|28.8s vs 35.9|36.3s。
-- **读法/决策**：收紧题面后 full 也会失败（2/10），layered 9/10 仅高 1 条且 n=10，不显著；旧题 4 partial 不能当作稳定 layered 弱点，更多是题面歧义 + 停止策略。新题 auto 能抓住漏读，旧题不能。默认仍 full 的理由回到“无净收益/保持简洁”，不再是“layered 明显不诚实”；若操作员以渐进披露为目标，本复验 + n=10 已无明显回归，但是否切默认仍需明确决定并同步 layered 基线/parity/文档。
+- **读法/决策**：收紧题面后 full 也会失败（2/10），layered 9/10 仅高 1 条且 n=10，不显著；旧题 4 partial 不能当作稳定 layered 弱点，更多是题面歧义 + 停止策略。新题 auto 能抓住漏读，旧题不能。操作员已决定不跑第二模型（认为模型间差异不大）；默认仍 full 的理由回到“无净收益/保持简洁”，不再是“layered 明显不诚实”；若以渐进披露为目标，本复验 + n=10 已无明显回归，但是否切默认仍需明确决定并同步 layered 基线/parity/文档。
 - **证据**：`.tmp/p5-read-help/real-n10-blocked-recovery/`（`meta.json`、`runs.jsonl`、`runs/`、`manual_review.json`、`scored/`）；日志 `.tmp/p6-real-n10-blocked-recovery.log`。

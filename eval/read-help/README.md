@@ -283,8 +283,8 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 
 ## 已知边界与未完成项
 
-1. **真实 30 runs、7 题 n=5、7 题 n=10 均已完成**；人工复核口径见各节。未完成：第二模型、更多题/更窄工具面（或探索分层）复验、评估 runner 迁出产品包。
-2. 第二模型未跑；runner 通过 `P5_MODEL`/`P5_UPSTREAM`/`P5_RUN_LABEL`/`P5_OUT_DIR` 支持另起一套，仍用同一固定夹具；当前结论只适用于 `deepseek-v4.1-flash` + OpenCode Go。
+1. **真实 30 runs、7 题 n=5、7 题 n=10、blocked 收紧复验均已完成**；人工复核口径见各节。第二模型经操作员 2026-12-15 晚明确决定不跑（认为模型间差异不大）；未完成：更多真实任务/更窄工具面（或探索分层）复验、评估 runner 迁出产品包、是否切 layered 默认。
+2. 第二模型未跑（操作员决定）；runner 仍通过 `P5_MODEL`/`P5_UPSTREAM`/`P5_RUN_LABEL`/`P5_OUT_DIR` 支持另起一套，仍用同一固定夹具；当前结论只适用于 `deepseek-v4.1-flash` + OpenCode Go。
 3. 样本小（单模型、每题每臂 5 次、合成项目）；正确性出现天花板效应（30/30），不能外推到真实项目规模、其它网关/模型、真实渗透效果或更难任务；`large-fact` 的 layered 成本差异与探索长尾都只有 n=5 的信号，不能断言因果。
 4. 两臂只隐藏模型可见 `bash`；其它 harness 工具仍可见（记录在 `tool_calls`）。真实 30 runs 全部使用了文件工具，且 30/30 的 trace 标记均来自 `saker_facts` 结果（trace 检查只在 `facts_trace_text` 上判定，无 `trace_markers_not_from_facts`/`no_facts_calls`），所以没有“绕过原生读拿标记”的情况；但探索行为明显增加轮次/tokens 方差（见离群 run）。若后续要减少探索噪声，可在另一受控条件中隐藏文件工具/收窄工作区，但那是不同控制，不能与本轮直接混比。
 5. 自动误读/正确性规则是正则启发式；否定/转述可能造成假阳/假阴，以人工复核为准。同一 run 的答案可能引用工具未返回内容但恰好命中标记，`trace_markers` 检查与人工复核共同兜底。
