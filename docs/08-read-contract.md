@@ -34,7 +34,7 @@ P5 未改 `exts/sakerread/tools.go`、`tools_test.go`、help 实现文件、`cmd
 | Saker | `internal/api/focus.go`、`internal/retrieval/focus.go`、`internal/api/focus_withheld_test.go` | 会话 focus 对 changed/withdrawn/missing 行的 `withheld` 占位与字段清理；磁盘 `redactFocusProse` 同源 |
 | Saker | `internal/api/prompt.go`、`internal/api/prompt_contract_test.go`、`internal/api/testdata/prompt-golden/dispatch-and-commander.json` | 无挂载/参考/固定事实时可跳过 run-input/context、优先原生读工具；截断指引按工具区分；golden 更新 |
 | Saker | `internal/skills/assets/{commander,collaborate}/SKILL.md`、`internal/skills/skills_test.go`、`cmd/saker/read_contract_parity_test.go` | 当前 Skill 同步 v2 读法；新增 `TestReadContractV2RecordTokens` 把描述里的 v2 token 与 CLI 输出源码对接 |
-| Saker | `docs/01-architecture.md`、`docs/02-key-mechanisms.md`、`docs/04-harness-design.md`、`docs/05-tool-contracts.md`、`docs/06-reading-context.md`、`docs/08-read-contract.md`、`docs/09-development-priorities.md`、`eval/read-help/README.md` | 当前行为、历史口径与基线说明 |
+| Saker | `docs/01-architecture.md`、`docs/02-key-mechanisms.md`、`docs/04-harness-design.md`、`docs/05-tool-contracts.md`、`docs/06-reading-context.md`、`docs/08-read-contract.md`、`docs/09-state-models.md`、`eval/read-help/README.md` | 当前行为、历史口径与基线说明 |
 
 v2 未改：6 个工具名/verb/顺序、CLI 六个读 verb 的 flag 集合（focus 参数值增 `focus` 别名）、trailer 四字段与顺序、默认 `full`、`saker_help` 机制、未新增 readiness 分页、未改 `## Available Tools` 去重、未改冻结的 `eval/read-help` 夹具与历史 P5 结果；**未调用真实模型**。
 
@@ -299,7 +299,7 @@ go test ./internal/retrieval -count=1 -timeout 180s
 
 合计描述 **15,092 B**。layered（`SAKER_READ_HELP=layered`）：`saker_facts` 短常驻 **3,053 B**（full 6,461 B 的一半以内），`saker_help` 描述 389 B（+schema 226 B / OpenAI 工具定义 JSON 596 B，沿用 P5 时点的 wire 口径；本轮未重测 wire 字节）；其余五个描述与六个 schema 与 full 相同；`saker_help` 返回的 full 描述与上表同源。公共连接 flag：`--base`、`--token`、`--project`（`newCLIFlags`，不进入模型 schema）。trailer 字段顺序：`truncated`、`dropped`、`has_more`、`next_cursor`。
 
-**Skill 与文档 LF 字节（2026-12-16 收尾实测；docs/*.md、AGENTS.md、`internal/skills/assets/**`、`eval/read-help/fixtures/**` 由 `.gitattributes` 固定 LF）**：
+**Skill 与文档 LF 字节（28bf6d27 历史快照，含当时的 07 和 09，当前文件以仓库实测为准；docs/*.md、AGENTS.md、`internal/skills/assets/**`、`eval/read-help/fixtures/**` 由 `.gitattributes` 固定 LF）**：
 
 | 文件 | LF 字节 | 预算 | 说明 |
 | --- | ---: | ---: | --- |

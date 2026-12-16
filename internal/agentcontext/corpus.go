@@ -36,7 +36,7 @@ type Text struct {
 // classifying it here fails TestCorpusCoversAgentFacingText. That makes context
 // growth a reviewable change instead of an invisible by-product of adding docs.
 //
-// Budget policy (re-reviewed 2026-12-16 after the final audit; see docs/09,
+// Budget policy (re-reviewed 2026-12-16 after the final audit; see
 // docs/05 §6.24.7 and docs/08 §7):
 //
 //   - Always: the standing guard, unchanged at 8,500 B (AGENTS.md is 8,174 B).
@@ -52,13 +52,13 @@ type Text struct {
 //     guardrail, not a claim that the cost is small: v2/6.24 token cost is
 //     still unmeasured (P2-1).
 //   - Reference: read on demand, so each ceiling follows the document's role
-//     and measured LF size. 09 is the concise decision record (capped at
+//     and measured LF size. 09 is the state model guide (capped at
 //     10 KiB); 05 is the append-only validation/audit record (the detailed
 //     6.24 audit moved here at the user's direction); 08 is the current source
 //     inventory and single baseline; 01/02 are core architecture references.
 //
 // These are per-entry ceilings, not a uniform raise: 01/02/05/07/08 are set
-// from measured LF sizes and their role, 09 is shortened, and 04/06 keep their
+// from measured LF sizes and their role. 04/06/09 keep their
 // existing guards. A future overrun needs the same explicit review; never
 // delete verification history to satisfy a byte budget.
 var Corpus = []Text{
@@ -96,7 +96,7 @@ var Corpus = []Text{
 		Path:     "docs/01-architecture.md",
 		Load:     Reference,
 		Audience: "operator, commander and executor reference",
-		// 54,897 B LF measured 2026-12-16; core reference read in full, 56 KiB.
+		// Core reference read in full, 56 KiB.
 		BudgetBytes: 57_344,
 	},
 	{
@@ -134,29 +134,26 @@ var Corpus = []Text{
 		BudgetBytes: 33_000,
 	},
 	{
-		Path:     "docs/07-console-reliability.md",
+		Path:     "docs/07-project-recovery.md",
 		Load:     Reference,
-		Audience: "console reliability verification plan and status",
-		// 19,048 B LF after §1/§3 moved to implemented/verified on 2026-12-16;
-		// the old 17,000 guard was for the shorter pre-round plan. Ceiling 20 KiB.
-		BudgetBytes: 20_480,
+		Audience: "operator: project settings, receipts and recovery",
+		// A short operator guide replaces the implementation plan.
+		BudgetBytes: 6_144,
 	},
 	{
 		Path:     "docs/08-read-contract.md",
 		Load:     Reference,
 		Audience: "read-contract source inventory and current baseline",
-		// 79,048 B LF measured 2026-12-16 after the 6.24 refs contract and §7
+		// Measured after the 6.24 refs contract and §7
 		// baseline were recorded; 08 is the single source for current numbers.
 		// Old 45,000 was for the smaller v2 inventory. Ceiling 80 KiB.
 		BudgetBytes: 81_920,
 	},
 	{
-		Path:     "docs/09-development-priorities.md",
+		Path:     "docs/09-state-models.md",
 		Load:     Reference,
-		Audience: "maintainers: final decisions, trial gate and open boundaries",
-		// Decision record only; detailed audit/experiment evidence is in 05 §6.24,
-		// 06 and 08. Old 6,144 guarded a short priority list; the 2026-12-16
-		// rewrite keeps it concise (10 KiB cap) instead of the 38 KB audit draft.
+		Audience: "maintainers: state diagrams, invariants and verification bounds",
+		// Keep the 10 KiB limit. Executable models live in verification/.
 		BudgetBytes: 10_240,
 	},
 }
