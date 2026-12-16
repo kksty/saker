@@ -153,7 +153,9 @@ type NavID = (typeof NAV)[number]['id']
 // Intent, executor and run are distinct destinations. The existing view/tab
 // addresses still open the same records and keep browser history intact.
 const NAV_GROUPS: { label: string; items: readonly NavID[] }[] = [
-  { label: '项目现场', items: ['overview', 'graph', 'docs', 'messages'] },
+  // Read the live state first, talk to the people doing the work next, and
+  // keep reference documents at the end of the section.
+  { label: '项目现场', items: ['overview', 'graph', 'messages', 'docs'] },
   { label: '意图与执行', items: ['state', 'workers', 'runs', 'actions', 'focus'] },
   { label: '发现与证据', items: ['evidence', 'playbooks', 'reports'] },
   { label: '指挥与环境', items: ['commander', 'access', 'runtime'] },
@@ -405,7 +407,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const view = route.view
   const tab = route.tab
   const panelId = useId()
-  const [railExpanded, setRailExpanded] = useState(false)
   const activeNav = directGroup(view) ? tab : view
   const pageLabel = NAV.find(item => item.id === activeNav)!.label
   const subpages = nestedGroup(view) ? GROUP_TABS[view].tabs : undefined
@@ -661,7 +662,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const tabBar = subpages && tab && (
     <TabBar<TabID> tabs={subpages} tab={tab} onTab={next => {
       if (next !== tab) openView(view, { tab: next })
-    }} ariaLabel={pageLabel} panelId={panelId} vertical={railExpanded} />
+    }} ariaLabel={pageLabel} panelId={panelId} />
   )
 
   /** Open the selected intent. */
@@ -1006,7 +1007,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         title="项目工作区"
         projectName={projectName || current}
         active={activeNav}
-        onExpandedChange={setRailExpanded}
         destinations={() => [
           ...NAV_GROUPS.flatMap(group => group.items.flatMap<Destination>(id => {
             const item = NAV.find(entry => entry.id === id)!
@@ -1052,7 +1052,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         <RailNavigation label="项目导航" grouped>
           {NAV_GROUPS.map((group) => (
             <div key={group.label}>
-              <div className="saker-eyebrow mb-2 px-3">{group.label}</div>
+              <div className="saker-eyebrow mb-1 px-3">{group.label}</div>
               <div className="space-y-0.5">
                 {group.items.map((id) => {
                   const item = NAV.find((entry) => entry.id === id)!
@@ -1068,7 +1068,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                         onClick={() => selectRail(item.id)}
                         onIntent={() => prefetchRegistry.prefetch(VIEW_ALIASES[item.id].view)}
                       />
-                      {railExpanded && view === item.id && tabBar}
                     </div>
                   )
                 })}
@@ -1115,7 +1114,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
             </Suspense>
           ) : (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              {!railExpanded && tabBar}
+              {tabBar}
               {subpages && tab ? (
                 <TabPanel panelId={panelId} tab={tab}>
                   <Suspense fallback={<PageSkeleton />}>{panel}</Suspense>

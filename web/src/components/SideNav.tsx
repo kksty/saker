@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { ChevronRight, type LucideIcon } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { cn } from '@cyber/theme'
 
 /** One rail item: icon + label, with the active row reading as "you are here". */
@@ -78,7 +78,6 @@ export function SideNav({
           {badge}
         </span>
       ) : null}
-      {subpages && <ChevronRight aria-hidden="true" className={cn('saker-wide-label size-3.5 text-ink-3', active && 'rotate-90')} />}
     </button>
   )
 }

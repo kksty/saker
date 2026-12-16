@@ -31,14 +31,16 @@ import {
   focusColdAlpha,
   isEdgeVisible,
   isNodeVisible,
+  labelHitAt,
   lod,
   nodeColor,
   paint,
+  SCREEN_INTENT_LABEL_K,
   selectionLabelAlpha,
   viewportOf,
   wrapText,
 } from '../src/graph/render.ts'
-import type { Box, EdgeCurve } from '../src/graph/render.ts'
+import type { Box, EdgeCurve, LabelHit } from '../src/graph/render.ts'
 import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
 import { readGraphPalette } from '../src/graph/palette.ts'
 
@@ -196,6 +198,14 @@ test('lod honours showLabels and a monotonic label budget', () => {
   // silently dropping the whole picture to dots.
   assert.deepEqual(lod(0, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
   assert.deepEqual(lod(Number.NaN, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
+})
+
+test('intent titles switch to screen space below 1:1 instead of using scaled text', () => {
+  // The 12px title would be under 12 screen pixels below 1:1; overview drawing
+  // keeps it at 12px in screen space, so that is the contract's boundary.
+  assert.equal(SCREEN_INTENT_LABEL_K, 1)
+  assert.equal(lod(SCREEN_INTENT_LABEL_K - 0.01, { layered: false, showLabels: false }).stepLabels, false)
+  assert.equal(lod(SCREEN_INTENT_LABEL_K, { layered: false, showLabels: false }).stepLabels, true)
 })
 
 // --- label collision grid -------------------------------------------------
@@ -714,17 +724,30 @@ test('pans reuse geometry, but moving a node with the same edge id changes the c
   assert.ok(ends.at(-1)! > ends[0] + 150)
 })
 
-test('tree overview avoids unreadable labels but names a keyboard target', () => {
-  // Fitting a large tree previously rasterised every pill title at 3 pixels.
+test('tree overview keeps every intent name and its hit target at readable size', () => {
+  // Fitting a large tree used to rasterise pill titles at 3 pixels and then
+  // drop most of them; zooming out must not hide intent names. Both intents
+  // draw at the fixed screen-space size, and each title's rectangle is
+  // reported so the pointer can pick the node by its visible name.
   const nodes = [pill('one', 200, 300), pill('two', 800, 300)]
   for (const n of nodes) n.type = 'step'
   const { ctx, labels } = labelRecorder()
+  const hits: LabelHit[] = []
   paint({
     ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 0.25 },
     nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])), keyboardFocus: 'two',
     selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
-    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true, hitLabels: hits,
   })
+  assert.ok(labels.some(l => l.text === 'one'), 'a background intent keeps its name at overview zoom')
   assert.ok(labels.some(l => l.text === 'two'))
-  assert.ok(!labels.some(l => l.text === 'one'))
+  assert.equal(hits.length, 2, 'each drawn intent title has one screen-space hit rectangle')
+  for (const hit of hits) {
+    assert.ok(hit.y2 - hit.y1 >= 20, `the title box stays at a readable height, got ${hit.y2 - hit.y1}`)
+    assert.equal(
+      labelHitAt(hits, (hit.x1 + hit.x2) / 2, (hit.y1 + hit.y2) / 2),
+      hit.id,
+      'pointing at the visible title picks the same intent',
+    )
+  }
 })

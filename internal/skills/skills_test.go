@@ -51,6 +51,39 @@ func TestEnsureIsIdempotent(t *testing.T) {
 	}
 }
 
+// The harness's skill catalog and the intent's skills field are different
+// namespaces. The commander session sees harness skills such as cyber in its
+// Available Skills list, and the real failure was reading that as an allowed
+// value for Intent.skills. Both role documents must name the boundary.
+func TestSkillDocsSeparateHarnessCatalogFromIntentSkills(t *testing.T) {
+	commander, err := Body(Commander)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"不是 harness 的技能列表",
+		"`cyber` 这类 harness 自带技能",
+		"不要写进意图 `skills`",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander skill missing the intent-skills boundary %q", want)
+		}
+	}
+	collaborate, err := Body(Collaborate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"只接受实例里安装、可供执行者读取的技能名或绝对 `SKILL.md` 路径",
+		"harness 会话自带的技能（如 `cyber`）",
+		"不要写进这个字段",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing the intent-skills boundary %q", want)
+		}
+	}
+}
+
 func TestResolveByNameAndPath(t *testing.T) {
 	dir := t.TempDir()
 	paths, err := Ensure(dir)
