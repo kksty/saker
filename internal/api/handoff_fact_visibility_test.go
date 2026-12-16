@@ -65,3 +65,46 @@ func TestHandoffFactsUseTheSameVisibilityRuleAsDispatch(t *testing.T) {
 		t.Fatalf("a withdrawn cited fact was presented as usable:\n%s", got)
 	}
 }
+
+// A handoff snapshot can cite a fact whose only support was a live URL or a
+// file that is now gone; those citations live in Refs. The handoff renders the
+// same fact row as dispatch, so it must name them as citations without a
+// registered original (not as "未声明证据"), and a withdrawn cited fact must not
+// expose its refs.
+func TestHandoffFactsShowRefsWithoutPretendingTheyAreEvidence(t *testing.T) {
+	urlFact := model.Fact{
+		ID: "f_url", Kind: "vuln", Title: "只在线上", ClaimVersion: 1,
+		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target.example/admin"}},
+	}
+	missingFact := model.Fact{
+		ID: "f_missing", Kind: "vuln", Title: "文件已丢失", ClaimVersion: 1,
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}},
+	}
+	db := store.DB{Facts: []model.Fact{urlFact, missingFact}}
+	h := model.Handoff{
+		Facts:             []string{urlFact.ID, missingFact.ID},
+		FactClaimVersions: map[string]uint64{urlFact.ID: 1, missingFact.ID: 1},
+	}
+	got := handoffSection(db, model.Intent{ID: "in_1"}, h, handoffAuthorization{})
+	for _, want := range []string{
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：url:https://target.example/admin",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：file:raw/missing.txt",
+		"证据：已登记 0 条",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("handoff missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "未声明证据") {
+		t.Fatalf("handoff called a cited-ref fact 未声明证据:\n%s", got)
+	}
+
+	retractedAt := time.Now()
+	withdrawn := urlFact
+	withdrawn.RetractedAt = &retractedAt
+	withdrawnDB := store.DB{Facts: []model.Fact{withdrawn}}
+	got = handoffSection(withdrawnDB, model.Intent{ID: "in_1"}, h, handoffAuthorization{})
+	if strings.Contains(got, "https://target.example/admin") || strings.Contains(got, "引用：") {
+		t.Fatalf("handoff exposed refs for a withdrawn fact:\n%s", got)
+	}
+}

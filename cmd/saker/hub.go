@@ -1737,22 +1737,22 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// applyCreateOptions persists the options a project is created with, through the
-// same setters the settings endpoints use (a manifest rewrite that restores the
-// field when the write fails). It runs before attach, so nothing has to be
-// restarted or re-armed for the first round to see them. An omitted option
+// applyCreateOptions persists the options a project is created with through the
+// same atomic settings commit the settings endpoint uses (one manifest write
+// for both fields, restored on failure). It runs before attach, so nothing has
+// to be restarted or re-armed for the first round to see them. An omitted option
 // writes nothing: "inherit the instance default" is the manifest's own zero
 // value, not a second stored copy of the instance flag.
 func (h *hub) applyCreateOptions(p *project.Project, maxRuns *int, roundTimeout *string) error {
-	if maxRuns != nil {
-		if err := h.mgr.SetMaxRuns(p.ID, maxRuns); err != nil {
-			return fmt.Errorf("max_runs: %w", err)
-		}
+	if maxRuns == nil && roundTimeout == nil {
+		return nil
 	}
-	if roundTimeout != nil {
-		if err := h.mgr.SetRoundTimeout(p.ID, *roundTimeout); err != nil {
-			return fmt.Errorf("round_timeout: %w", err)
-		}
+	if err := h.mgr.UpdateSettings(p.ID, project.SettingsUpdate{
+		SetMaxRuns:   maxRuns != nil,
+		MaxRuns:      maxRuns,
+		RoundTimeout: roundTimeout,
+	}); err != nil {
+		return fmt.Errorf("项目设置: %w", err)
 	}
 	return nil
 }
@@ -2176,15 +2176,29 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		})
 		return
 	}
-	if len(req.MaxRuns) > 0 {
-		if err := h.mgr.SetMaxRuns(id, limit); err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
-			return
-		}
+	// One commit for both fields. Calling the two setters in sequence used to
+	// leave the first value on disk when the second write failed, and both
+	// failures answered 404 (indistinguishable from a missing project). Now the
+	// update is applied to one manifest candidate and written once; a storage
+	// failure is a 500 with the reason, and only a missing project is a 404.
+	update := project.SettingsUpdate{
+		SetMaxRuns:   len(req.MaxRuns) > 0,
+		MaxRuns:      limit,
+		RoundTimeout: req.RoundTimeout,
 	}
-	if req.RoundTimeout != nil {
-		if err := h.mgr.SetRoundTimeout(id, *req.RoundTimeout); err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+	if update.SetMaxRuns || update.RoundTimeout != nil {
+		if err := h.mgr.UpdateSettings(id, update); err != nil {
+			if errors.Is(err, project.ErrProjectNotFound) {
+				writeJSON(w, http.StatusNotFound, map[string]any{
+					"error": "项目不存在（已被删除）",
+					"code":  "project_deleted",
+				})
+				return
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error": "项目设置未保存（两个字段都没有写入）：" + err.Error(),
+				"code":  "project_settings_write_failed",
+			})
 			return
 		}
 	}

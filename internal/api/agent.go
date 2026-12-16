@@ -825,20 +825,25 @@ type factView struct {
 	SourceRef       string   `json:"source_ref,omitempty"`
 	EvidenceIDs     []string `json:"evidence_ids,omitempty"`
 	// Evidence is the registered evidence count. When the row retains a full
-	// declared original path set without confirmed complete preservation,
-	// DeclaredEvidence/DeclaredEvidencePaths expose that whole set (the paths
-	// may already include registered entries — it is NOT a pending-path list),
-	// EvidenceIncomplete marks it, and EvidenceNote states that the specific
-	// unregistered items are not recorded. The legacy stored pending_evidence
-	// list is never emitted on read surfaces.
-	Evidence              int         `json:"evidence"`
-	DeclaredEvidence      int         `json:"declared_evidence,omitempty"`
-	DeclaredEvidencePaths []string    `json:"declared_evidence_paths,omitempty"`
-	EvidenceIncomplete    bool        `json:"evidence_incomplete,omitempty"`
-	EvidenceNote          string      `json:"evidence_note,omitempty"`
-	Tags                  []string    `json:"tags,omitempty"`
-	Refs                  []model.Ref `json:"refs,omitempty"`
-	CreatedAt             time.Time   `json:"created_at"`
+	// resolvable-file declaration path set without confirmed complete
+	// preservation, DeclaredEvidence/DeclaredEvidencePaths expose that retained
+	// set (the paths may already include registered entries — it is NOT a
+	// pending-path list, and NOT the complete declared citation set: missing
+	// files/URLs/artifacts are in Refs), EvidenceIncomplete marks it, and
+	// EvidenceNote states that the specific unregistered items are not
+	// recorded. Refs are citations without a registered original and never
+	// count as evidence. The legacy stored pending_evidence list is never
+	// emitted on read surfaces.
+	Evidence              int      `json:"evidence"`
+	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string   `json:"evidence_note,omitempty"`
+	Tags                  []string `json:"tags,omitempty"`
+	// Refs are the citations that have no registered original (missing file,
+	// URL, artifact). They are shown separately and never counted as evidence.
+	Refs      []model.Ref `json:"refs,omitempty"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 // factJSON is one ledger row as the HTTP read views show it: the stored fact
@@ -894,8 +899,9 @@ func (f factJSON) MarshalJSON() ([]byte, error) {
 			return nil, err
 		}
 		// The persisted field name is kept for old-JSON compatibility, but it
-		// names the whole declared path set, not unregistered paths. Read
-		// projections carry the derived fields instead.
+		// names the retained resolvable-file declaration path set, not
+		// unregistered paths and not missing/URL/artifact citations (those stay
+		// in refs). Read projections carry the derived fields instead.
 		delete(obj, "pending_evidence")
 		set := func(key string, v any) error {
 			b, err := json.Marshal(v)

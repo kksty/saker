@@ -41,14 +41,21 @@ type FactMeta struct {
 	NeedsReview          bool   `json:"needs_review"`
 	ReviewedClaimVersion uint64 `json:"reviewed_claim_version"`
 	EvidenceCount        int    `json:"evidence_count"`
-	RefCount             int    `json:"ref_count"`
-	// The graph row carries a summary only; when the fact still retains a full
-	// declared original path set without confirmed complete preservation,
-	// these fields mirror the other read projections. DeclaredEvidence is the
-	// whole declared count (not a pending count; paths may include registered
-	// ones), the paths are labelled declared, and the note says the per-path gap
-	// is not recorded. The raw persisted pending_evidence array is cleared from
-	// graph facts so it cannot be read as an unregistered-path list.
+	// RefCount is the number of citations without a registered original
+	// (missing file, URL, artifact). Refs are never evidence and are not part
+	// of the declared path set; the fact node's refs list (or the detail read)
+	// names them.
+	RefCount int `json:"ref_count"`
+	// The graph row carries a summary only; when the fact still retains a
+	// resolvable-file declaration path set without confirmed complete
+	// preservation, these fields mirror the other read projections.
+	// DeclaredEvidence is the size of that retained set (not a pending count;
+	// paths may include registered ones), the paths are labelled declared, and
+	// the note says the per-path gap is not recorded. Missing files, URLs and
+	// artifacts are not part of that set; they are counted by RefCount and, on
+	// the full projection, listed in the fact's refs. The raw persisted
+	// pending_evidence array is cleared from graph facts so it cannot be read
+	// as an unregistered-path list.
 	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
 	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
 	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`

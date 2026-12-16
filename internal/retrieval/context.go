@@ -232,12 +232,14 @@ func copyTime(t *time.Time) *time.Time {
 // id; that was the dominant prompt cost, not the board. Clipping is applied
 // after projection so a changed row cannot restore its body either.
 //
-// The raw model.Fact field pending_evidence stores the whole declared path set,
-// so the survey does not emit it under that name: it clears the field and
-// publishes a per-fact readout under survey.declared_evidence instead. The
-// readout's declared_evidence is the full declared count even when the path
-// list is clipped to five; registered evidence is counted separately, and the
-// note says the per-path gap is not recorded.
+// The raw model.Fact field pending_evidence stores the retained resolvable-file
+// declaration path set, so the survey does not emit it under that name: it
+// clears the field and publishes a per-fact readout under
+// survey.declared_evidence instead. The readout's declared_evidence is the
+// full retained count even when the path list is clipped to five; registered
+// evidence is counted separately, and the note says the per-path gap is not
+// recorded. Citations without a registered original (missing file, URL,
+// artifact) are not in that set: they stay on the fact row as refs.
 func clipSurveyFacts(page *FactPage) {
 	page.DeclaredEvidence = nil
 	var declared map[string]model.EvidenceReadout

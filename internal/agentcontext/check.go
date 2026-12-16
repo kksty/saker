@@ -515,10 +515,30 @@ func checkRouteRefs(file, body string, routes *routeIndex, report *Report) int {
 	// Absolute /api/ references are checked wherever they appear, not only in
 	// code spans or after a verb. Target-system examples are the explicit
 	// allow-list above; a new one must be classified.
-	for _, match := range inlineAPIPathRE.FindAllStringSubmatch(scan, -1) {
-		add("", "", match[1])
+	for _, match := range inlineAPIPathRE.FindAllStringSubmatchIndex(scan, -1) {
+		start, end := match[2], match[3]
+		// A slash list such as `internal/store`/`internal/api`/`internal/skills`
+		// is a set of repository directories, not a route: after backticks are
+		// stripped it reads `.../internal/api/internal/skills`, and matching the
+		// inner `/api/` would invent a route from a path segment. An inline
+		// reference only names a route when `/api/` starts the token; a path
+		// character immediately before it means it is part of a longer path.
+		if start > 0 && isPathChar(scan[start-1]) {
+			continue
+		}
+		add("", "", scan[start:end])
 	}
 	return count
+}
+
+// isPathChar reports whether b can continue a repository path token. The
+// characters are the ones that appear in the paths this checker audits
+// (letters, digits, and the `_`, `.` and `-` filename separators). Real route
+// references in the corpus start after whitespace, backticks, parentheses,
+// quotes, `|` or a `<placeholder>`, none of which are path characters.
+func isPathChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
+		(b >= '0' && b <= '9') || b == '_' || b == '.' || b == '-'
 }
 
 func resolveAPIPath(variable, raw string) string {
@@ -616,10 +636,49 @@ func checkRepoPaths(root, file, body string, report *Report) int {
 		seen[candidate] = true
 		count++
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(candidate))); err != nil {
+			if matches, shorthand := resolveDocsShorthand(root, candidate); shorthand {
+				switch len(matches) {
+				case 1:
+					continue
+				case 0:
+					report.Findings = append(report.Findings, Finding{File: file, Rule: "text/path", Message: fmt.Sprintf("inline path %s does not exist in the repository (no docs/%s-*.md shorthand target)", candidate, candidate[len("docs/"):])})
+				default:
+					names := make([]string, 0, len(matches))
+					for _, match := range matches {
+						names = append(names, filepath.Base(match))
+					}
+					report.Findings = append(report.Findings, Finding{File: file, Rule: "text/path", Message: fmt.Sprintf("inline path %s is ambiguous: matches %s; spell the full filename", candidate, strings.Join(names, ", "))})
+				}
+				continue
+			}
 			report.Findings = append(report.Findings, Finding{File: file, Rule: "text/path", Message: fmt.Sprintf("inline path %s does not exist in the repository", candidate)})
 		}
 	}
 	return count
+}
+
+// docsShorthandRE matches the numbered reference-document shorthand agents use
+// in prose: `docs/01`, `docs/02`, `docs/06`. The canonical filename carries a
+// slug (`docs/01-architecture.md`); the shorthand is accepted only when it
+// resolves to exactly one docs/NN-*.md file, so a deleted or ambiguous target
+// is still reported instead of being guessed.
+var docsShorthandRE = regexp.MustCompile(`^docs/([0-9]{2})$`)
+
+// resolveDocsShorthand reports whether candidate is docs/NN shorthand and, if
+// so, the docs/NN-*.md files it matches. shorthand is false for every other
+// candidate, including full paths that happen to start with docs/NN; those
+// keep the ordinary existence check.
+func resolveDocsShorthand(root, candidate string) (matches []string, shorthand bool) {
+	m := docsShorthandRE.FindStringSubmatch(candidate)
+	if m == nil {
+		return nil, false
+	}
+	found, err := filepath.Glob(filepath.Join(root, "docs", m[1]+"-*.md"))
+	if err != nil {
+		return nil, true
+	}
+	sort.Strings(found)
+	return found, true
 }
 
 var envRefRE = regexp.MustCompile(`\$\{?(SAKER_[A-Z0-9_]+)\}?`)

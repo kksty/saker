@@ -126,6 +126,153 @@ func TestBudgetFinding(t *testing.T) {
 	}
 }
 
+// Regression: a slash-separated list of repository directories is not a route.
+// The checker strips backticks before matching `/api/`, so
+// `internal/store`/`internal/api`/`internal/skills` collapsed into
+// `internal/store/internal/api/internal/skills` and the inner `/api/` invented
+// a route `/api/internal/skills` (false positive). A `/api/` that continues a
+// longer path token (preceded by a letter, digit, `_`, `.` or `-`) must not
+// start a route match, while real route references still must.
+func TestRouteRefsIgnorePathPrefixedAPI(t *testing.T) {
+	routes := &routeIndex{
+		methods: map[string]map[string]bool{
+			"/api/facts":   {"GET": true},
+			"/api/intents": {"POST": true},
+		},
+		anyPath: map[string]bool{},
+	}
+	cases := []struct {
+		name        string
+		body        string
+		wantRef     bool // the text contains a route reference
+		wantFinding bool // that reference is broken (must produce text/route)
+	}{
+		{"slash list internal/api", "`internal/store`/`internal/api`/`internal/skills`", false, false},
+		{"single internal/api", "handlers live in `internal/api`", false, false},
+		{"docs/api path", "see `docs/api/facts` for the directory layout", false, false},
+		{"letter prefix", "x/api/__nope__", false, false},
+		{"digit prefix", "v1/api/__nope__", false, false},
+		{"underscore prefix", "a_/api/__nope__", false, false},
+		{"dot prefix", "a./api/__nope__", false, false},
+		{"dash prefix", "a-/api/__nope__", false, false},
+		{"unknown route after backticked path", "`internal/api/__nope__`", false, false},
+		{"real route after verb", "GET /api/facts", true, false},
+		{"real route in code span", "`GET /api/facts`", true, false},
+		{"real route inline", "read `/api/facts` for state", true, false},
+		{"real route after parenthesis", "(/api/facts)", true, false},
+		{"real route at line start", "/api/facts\n", true, false},
+		{"broken route inline", "read `/api/__nope__` for state", true, true},
+		{"real variable route", "`$API/facts`", true, false},
+	}
+	for _, tc := range cases {
+		var report Report
+		refs := checkRouteRefs("doc.md", tc.body, routes, &report)
+		routeFindings := 0
+		for _, finding := range report.Findings {
+			if finding.Rule == "text/route" {
+				routeFindings++
+			}
+		}
+		if tc.wantRef && refs == 0 {
+			t.Errorf("%s: route reference was not checked for %q", tc.name, tc.body)
+		}
+		if !tc.wantRef && refs != 0 {
+			t.Errorf("%s: path was misdetected as a route for %q (refs=%d, findings=%+v)", tc.name, tc.body, refs, report.Findings)
+		}
+		if tc.wantFinding && routeFindings == 0 {
+			t.Errorf("%s: broken route was not reported for %q", tc.name, tc.body)
+		}
+		if !tc.wantFinding && routeFindings != 0 {
+			t.Errorf("%s: unexpected route finding for %q (findings=%+v)", tc.name, tc.body, report.Findings)
+		}
+	}
+}
+
+// Regression: agent prose writes `docs/01`, `docs/02`, `docs/06` for the
+// numbered reference documents instead of repeating the full slug. The path
+// checker used to stat `docs/01` literally and report a missing repository
+// path. The shorthand now resolves only when it names exactly one
+// docs/NN-*.md file, so a deleted target, a full broken filename and an
+// ambiguous prefix (two docs/01-*.md files) are still findings.
+func TestRepoPathsResolveDocsShorthand(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("docs/01-architecture.md", "architecture\n")
+	write("docs/02-key-mechanisms.md", "mechanisms\n")
+	write("docs/06-reading-context.md", "reading\n")
+	cases := []struct {
+		name     string
+		body     string
+		wantPath bool
+	}{
+		{"docs/01 shorthand", "见 `docs/01` 第 3 节", false},
+		{"docs/02 shorthand", "细节见 `docs/02`", false},
+		{"docs/06 shorthand", "对照 `docs/06`", false},
+		{"shorthand list", "`docs/01`、`docs/02`、`docs/06` 同步", false},
+		{"full filename", "见 `docs/01-architecture.md`", false},
+		{"deleted shorthand target", "见 `docs/99`", true},
+		{"broken full filename", "见 `docs/01-missing.md`", true},
+		{"broken non-shorthand path", "见 `docs/__adversarial_0__.md`", true},
+	}
+	for _, tc := range cases {
+		var report Report
+		checkRepoPaths(root, "doc.md", tc.body, &report)
+		pathFindings := 0
+		for _, finding := range report.Findings {
+			if finding.Rule == "text/path" {
+				pathFindings++
+			}
+		}
+		if tc.wantPath && pathFindings == 0 {
+			t.Errorf("%s: broken path was not detected for %q (findings=%+v)", tc.name, tc.body, report.Findings)
+		}
+		if !tc.wantPath && pathFindings != 0 {
+			t.Errorf("%s: valid path was rejected for %q (findings=%+v)", tc.name, tc.body, report.Findings)
+		}
+	}
+
+	// Two docs/01-*.md files make the shorthand ambiguous; the checker must
+	// report it rather than silently picking one.
+	write("docs/01-second.md", "another architecture\n")
+	var report Report
+	checkRepoPaths(root, "doc.md", "见 `docs/01`", &report)
+	if len(report.Findings) != 1 || report.Findings[0].Rule != "text/path" ||
+		!strings.Contains(report.Findings[0].Message, "ambiguous") {
+		t.Fatalf("ambiguous docs shorthand was not reported: %+v", report.Findings)
+	}
+}
+
+// The real reference documents must stay reachable through the shorthand the
+// corpus uses. If a docs file is renumbered, update the corpus and this test
+// together; a stale shorthand is a broken reference, not a naming preference.
+func TestRepoPathsResolveRealDocsShorthand(t *testing.T) {
+	root := repoRoot(t)
+	for _, body := range []string{
+		"`docs/01`", "`docs/02`", "`docs/04`", "`docs/05`",
+		"`docs/06`", "`docs/07`", "`docs/08`", "`docs/09`",
+	} {
+		var report Report
+		checkRepoPaths(root, "doc.md", body, &report)
+		if len(report.Findings) != 0 {
+			t.Errorf("real docs shorthand %q was rejected: %+v", body, report.Findings)
+		}
+	}
+	var report Report
+	checkRepoPaths(root, "doc.md", "`docs/99`", &report)
+	if len(report.Findings) != 1 || report.Findings[0].Rule != "text/path" {
+		t.Fatalf("nonexistent docs shorthand was not reported: %+v", report.Findings)
+	}
+}
+
 // TestThousandAdversarialMutations is the 1,000-match campaign. Each case is a
 // concrete way an agent-facing text can quietly stop matching the code. A
 // missed mutation is a gap in the linter/contract, not a test-flake: it fails

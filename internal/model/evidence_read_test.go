@@ -123,3 +123,40 @@ func TestLegacyStoredPendingJSONStillDecodesAndRoundTrips(t *testing.T) {
 		t.Fatalf("stored Fact JSON shape changed: %s", raw)
 	}
 }
+
+// Refs are citations without bytes (a missing file, a URL, an artifact id).
+// They are not evidence and not part of the retained resolvable-file declaration
+// set: a refs-only fact has no evidence readout at all, and a fact carrying both
+// keeps the declared set limited to its declared file paths.
+func TestEvidenceReadoutKeepsRefsSeparateFromDeclaredOriginals(t *testing.T) {
+	refsOnly := Fact{Refs: []Ref{
+		{Scheme: RefFile, Locator: "raw/missing.txt"},
+		{Scheme: RefURL, Locator: "https://target.example/admin"},
+	}}
+	got := refsOnly.EvidenceReadout()
+	if got.Evidence != 0 || got.DeclaredEvidence != 0 || got.EvidenceIncomplete ||
+		got.EvidenceNote != "" || len(got.DeclaredEvidencePaths) != 0 {
+		t.Fatalf("refs-only readout = %+v, want an empty evidence readout", got)
+	}
+
+	both := Fact{
+		EvidenceIDs:     []string{"e1"},
+		PendingEvidence: []string{"raw/a", "raw/b"},
+		Refs:            []Ref{{Scheme: RefFile, Locator: "raw/missing.txt"}},
+	}
+	got = both.EvidenceReadout()
+	if got.Evidence != 1 || got.DeclaredEvidence != 2 || !got.EvidenceIncomplete ||
+		len(got.DeclaredEvidencePaths) != 2 {
+		t.Fatalf("mixed readout = %+v, want evidence=1 declared=2 incomplete", got)
+	}
+	for _, p := range got.DeclaredEvidencePaths {
+		if strings.Contains(p, "missing") {
+			t.Fatalf("refs leaked into declared paths: %v", got.DeclaredEvidencePaths)
+		}
+	}
+	// The note describes the retained declared-file set only; refs are reported
+	// separately by the read surfaces and never counted here.
+	if strings.Contains(got.EvidenceNote, "missing") {
+		t.Fatalf("note counted refs: %q", got.EvidenceNote)
+	}
+}

@@ -67,13 +67,15 @@ import { FreshnessPill } from '@/components/FreshnessPill'
 import { AppendGoalDialog } from '@/components/AppendGoalDialog'
 import { CreateIntentDialog } from '@/components/CreateIntentDialog'
 import { SealGoalDialog, type SealGoalRef } from '@/components/SealGoalDialog'
-import { ProjectChromeContext } from '@/components/Page'
+import { ProjectTransferNotice } from '@/components/ProjectTransferNotice'
+import { ProjectChromeContext, pageGutter } from '@/components/Page'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { SideNav } from '@/components/SideNav'
 import type { Destination } from '@/components/QuickSwitch'
 import { TabBar, TabPanel } from '@/components/TabBar'
 import { GROUP_TABS, type GroupID, type ProjectTab as TabID } from '@/lib/project-tabs'
 import { api, gotoProject } from '@/lib/api'
+import { clearTransferReceipt, loadTransferReceipt, type ProjectTransferReceipt } from '@/lib/project-transfer'
 import { projectCloseoutGoal, projectPauseState } from '@/lib/project-controls'
 import { inboxBadge } from '@/lib/inbox-summary'
 import { useGraphSnapshot } from '@/lib/graph-data'
@@ -496,6 +498,21 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   // The runs poll lives in GraphPanel (it only feeds the map model); its error
   // is still part of the page chrome, so the panel reports it up.
   const [runsError, setRunsError] = useState<string>()
+  // Import receipt: the Projects page stores the accepted manifest under the
+  // imported project id before navigating here, so the known-missing list (and
+  // the "restore not verified" answer) survives the redirect. It is read once
+  // per project and stays until the operator dismisses it; restricted storage
+  // only means no receipt, never a failed-looking project.
+  const [transferReceipt, setTransferReceipt] = useState<ProjectTransferReceipt | null>(null)
+  useEffect(() => {
+    let receipt: ProjectTransferReceipt | null = null
+    try { receipt = loadTransferReceipt(window.sessionStorage, current) } catch { receipt = null }
+    setTransferReceipt(receipt)
+  }, [current])
+  function dismissTransferReceipt() {
+    try { clearTransferReceipt(window.sessionStorage, current) } catch { /* restricted storage */ }
+    setTransferReceipt(null)
+  }
 
   const graph = useGraphSnapshot(graphActive, current)
 
@@ -1063,6 +1080,11 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
 
       {/* ---- main ---- */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {transferReceipt && (
+          <div className={`shrink-0 pt-4 ${pageGutter}`}>
+            <ProjectTransferNotice receipt={transferReceipt} onDismiss={dismissTransferReceipt} />
+          </div>
+        )}
         <ProjectChromeContext.Provider
           value={{
             stats,

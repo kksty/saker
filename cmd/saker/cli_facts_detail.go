@@ -129,13 +129,14 @@ func factVersionRecord(v factVersionInfo) string {
 // claim_version is the assertion version; record_version is the current
 // record/row revision from /api/facts/{id}'s top-level version (a different
 // counter: title-only edits move record_version without moving claim_version).
-// confidence_state/proof_state are derived classes; proof is the raw value
-// (empty means unrecorded, never dynamic). evidence is the registered count.
-// When preservation is incomplete, declared_evidence is the size of the full
-// declared path set (not a pending count), evidence_incomplete=true, and
+// withdrawn/confidence_state/proof_state come from the wire-derived state when
+// the read projection carried it, else from the stored fields; proof is the raw
+// value (empty means unrecorded, never dynamic). evidence is the registered
+// count. When preservation is incomplete, declared_evidence is the size of the
+// full declared path set (not a pending count), evidence_incomplete=true, and
 // evidence_note states that the unregistered items are not recorded; declared
-// paths and the body stay out of the head.
-func factDetailHeadRecord(f model.Fact, recordVersion *uint64) string {
+// paths, refs and the body stay out of the head.
+func factDetailHeadRecord(f cliFactState, recordVersion *uint64) string {
 	evidence := f.EvidenceReadout()
 	pairs := []string{
 		"id", f.ID,
@@ -168,10 +169,13 @@ func factDetailHeadRecord(f model.Fact, recordVersion *uint64) string {
 
 // factWithheldRecord is the session read's placeholder for content this
 // session may not see (changed assertion, withdrawn row or missing row). It
-// carries only identity and the withholding state; title, summary, body and
-// evidence are deliberately absent so the model cannot read an empty-looking
-// record as an empty fact.
-func factWithheldRecord(f model.Fact) string {
+// carries only identity and the withholding state; title, summary, body,
+// evidence and refs are deliberately absent so the model cannot read an
+// empty-looking record as an empty fact. withdrawn prefers the wire-derived
+// bit (a factView withheld row has no retracted_at to recompute from) and
+// falls back to the stored retraction fields on old wire; withdrawn_at still
+// comes only from a real retracted_at and is never synthesized from the bit.
+func factWithheldRecord(f cliFactState) string {
 	reason, note := "", ""
 	if f.Withheld != nil {
 		reason, note = f.Withheld.Reason, f.Withheld.Note
@@ -200,10 +204,16 @@ func factWithheldRecord(f model.Fact) string {
 // claim_form is the declared form or empty when no form was declared (never
 // rewritten to observation at read time).
 //
+// When the fact carries refs (citations the ledger has no registered original
+// for), refs_count and a compact refs=file:...,url:...,artifact:... list are
+// appended, with refs_truncated=true when the joined list was clipped to
+// cliRefsRunes. A fact without refs keeps the exact previous fields and order.
+// Declared/pending paths are never printed here.
+//
 // cliRecordText always puts its long field last, but the contract prints
 // summary right after fact, so this row applies the same cliClean/cliField/
 // cliLongField treatment in the contract's field order.
-func factMetaRecord(f model.Fact) string {
+func factMetaRecord(f cliFactState) string {
 	summary := cliLongField(f.Summary)
 	summaryTruncated := len([]rune(cliClean(f.Summary))) > cliTextRunes
 	observedAt, effectiveAt := "", ""
@@ -217,7 +227,7 @@ func factMetaRecord(f model.Fact) string {
 	for _, tag := range f.Tags {
 		tags = append(tags, cliClean(tag))
 	}
-	return "type=fact_meta" +
+	row := "type=fact_meta" +
 		"\tfact=" + cliField(f.ID) +
 		"\tsummary=" + summary +
 		"\tsummary_truncated=" + cliBool(summaryTruncated) +
@@ -229,6 +239,14 @@ func factMetaRecord(f model.Fact) string {
 		"\tsource_ref=" + cliField(f.SourceRef) +
 		"\tseverity=" + cliField(f.Severity) +
 		"\ttags=" + cliField(strings.Join(tags, ","))
+	if len(f.Refs) > 0 {
+		refsText, refsTruncated := cliRefsText(f.Refs)
+		row += "\trefs_count=" + cliInt(len(f.Refs)) + "\trefs=" + cliLongField(refsText)
+		if refsTruncated {
+			row += "\trefs_truncated=true"
+		}
+	}
+	return row
 }
 
 // factEvidenceUnavailableRecord marks an evidence id that is listed in
@@ -324,7 +342,7 @@ func fitFactEvidenceDetailRows(factID string, rows []string, remaining int) (sho
 
 // factDetailBody cleans the two unbounded fields once. Offsets are defined on
 // this cleaned text, which is exactly the text printed after `doc=` / `ids=`.
-func factDetailBody(f model.Fact) (string, []string) {
+func factDetailBody(f cliFactState) (string, []string) {
 	doc := cliClean(f.Doc)
 	ids := make([]string, len(f.EvidenceIDs))
 	for i, id := range f.EvidenceIDs {
@@ -343,7 +361,7 @@ func factDetailBody(f model.Fact) (string, []string) {
 // rendered as unavailable=true in an explicit evidence window. It is keyed by
 // evidence id because that is what the evidence window lists; hidden support-run
 // rows never appear in it.
-func renderFactDetails(out *cliWriter, facts []model.Fact, recordVersions map[string]uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
+func renderFactDetails(out *cliWriter, facts []cliFactState, recordVersions map[string]uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
 	if len(facts) == 1 {
 		if facts[0].Withheld != nil {
 			if opts.versionRow != "" {
@@ -376,7 +394,7 @@ func recordVersionFor(versions map[string]uint64, id string) *uint64 {
 	return nil
 }
 
-func renderFactDetailPreview(out *cliWriter, f model.Fact, recordVersion *uint64) {
+func renderFactDetailPreview(out *cliWriter, f cliFactState, recordVersion *uint64) {
 	if f.Withheld != nil {
 		out.line(factWithheldRecord(f))
 		return
@@ -406,7 +424,7 @@ func renderFactDetailPreview(out *cliWriter, f model.Fact, recordVersion *uint64
 
 // factDetailBuild is the fixed input for one single-fact detail build attempt.
 type factDetailBuild struct {
-	fact              model.Fact
+	fact              cliFactState
 	head, meta, doc   string
 	ev                []string
 	includeDoc        bool
@@ -423,7 +441,7 @@ type factDetailBuild struct {
 // fit (practically unreachable with the 16 KiB budget, kept for correctness).
 // blocked reports that an atomic evidence id was larger than a page, so the
 // notice tells the caller not to loop on the same offset.
-func planSingleFactDetail(f model.Fact, recordVersion *uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
+func planSingleFactDetail(f cliFactState, recordVersion *uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
 	versionRow := opts.versionRow
 	prepend := func(rows []string, blocked bool) ([]string, bool) {
 		if versionRow == "" {

@@ -86,6 +86,18 @@ class FixtureOfflineTest(unittest.TestCase):
         self.assertEqual(checks["diffs"], [])
         self.assertEqual(self.summary["exit_code"], 0)
 
+    def test_evidence_scope_marks_s_material_historical(self):
+        # Current suite must not present the frozen S material as current
+        # projection parity; it only validates the frozen material internally.
+        scope = self.summary["evidence_scope"]
+        self.assertIn("historical", scope["s_material"])
+        self.assertIn("current-applicable", scope["o_material"])
+        self.assertIn("old-material historical", scope["model_results"])
+        report = score.render_report(self.summary)
+        self.assertIn("证据范围", report)
+        self.assertIn("6.19 前", report)
+        self.assertIn("当前 S 投影一致", report)
+
     def test_session_material_hides_old_content_and_revisions(self):
         for variant in self.data["variants"]:
             s_material = variant["runs"]["S"]["material"]
@@ -293,18 +305,55 @@ class SyntheticScoringTest(unittest.TestCase):
 
 
 class ProjectionOverlayTest(unittest.TestCase):
+    """Current-applicable projection parity vs the known historical S drift.
+
+    The frozen S material is a 2026-12-14 snapshot (pre-6.19). The current
+    projection no longer matches it, so the S comparison is an explicit,
+    opt-in historical diagnostic. These tests make sure the default suite
+    passes on the current-applicable O-side check, that the S diagnostic is
+    skipped with a reason by default, and that the known drift stays visible
+    when the diagnostic is requested instead of being silently dropped.
+    """
+
     @unittest.skipUnless(shutil.which("go"), "Go toolchain is required for the overlay projection check")
-    def test_real_projection_matches_fixed_material(self):
+    def test_current_operator_projection_matches_fixed_materials(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = check_projection.main(["--quiet"])
         self.assertEqual(
             code, 0,
-            msg=f"projection overlay check failed:\n{stdout.getvalue()}\n{stderr.getvalue()}",
+            msg=f"current O-side projection check failed:\n{stdout.getvalue()}\n{stderr.getvalue()}",
         )
+        out = stdout.getvalue()
+        self.assertIn("current-applicable", out)
+        self.assertIn("O-side operator revisions", out)
+        self.assertIn("historical S-side session-material drift diagnostic skipped", out)
+        self.assertIn("re-freeze + re-run required", out)
         self.assertFalse((Path(__file__).resolve().parent.parent.parent
                           / "internal" / "retrieval" / "p1_display_consistency_test.go").exists(),
                          "overlay must not write a product test file")
+
+    @unittest.skipUnless(shutil.which("go"), "Go toolchain is required for the overlay projection check")
+    def test_historical_s_drift_is_visible_when_requested(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = check_projection.main(["--quiet", "--include-historical-s"])
+        out, err = stdout.getvalue(), stderr.getvalue()
+        # Known state until S material is re-frozen from current projection:
+        # O-side passes, S-side differs (declared_confidence/claim_hash).
+        self.assertEqual(
+            code, 1,
+            msg=(
+                "historical S diagnostic no longer fails as expected; if S material was "
+                f"re-frozen from current projection, update the current-vs-historical scope "
+                f"and READMEs:\n{out}\n{err}"
+            ),
+        )
+        self.assertIn(f"--- PASS: {check_projection.CURRENT_TEST}", out)
+        self.assertIn(f"--- FAIL: {check_projection.HISTORICAL_TEST}", out)
+        self.assertIn("[drift]", err)
+        self.assertIn("expected after 6.19", err)
+        self.assertIn("current-applicable O-side operator projection passed", err)
 
 
 class RunnerOfflineTest(unittest.TestCase):

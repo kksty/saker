@@ -33,6 +33,17 @@ DEFAULT_OUT_DIR = HERE / "results"
 READING_DIR = REPO_ROOT / "eval" / "reading"
 FROZEN_FIXTURE_SHA256 = "384f5c8f875b25d4dd30b6ed672e71a114c0724fb994826f236a642749bc33df"
 
+# 证据范围说明（不是评分规则）：2026-12-14 冻结材料早于 6.19；当前投影已不同。
+# 该字段只用于让 summary/report 明确“哪些是当前可适用、哪些是历史”，不改评分。
+EVIDENCE_SCOPE = {
+    "frozen_material_date": "2026-12-14",
+    "s_material": "historical (pre-6.19): frozen S material carries declared_confidence: observed and the old claim_hash; current board/WorkingContext projection differs, so S-side current parity is not claimed",
+    "o_material": "current-applicable: operator-view rendering (node) and Go O-side retrieval.Revisions projection parity still pass",
+    "material_checks": "186/186 checks only validate the frozen material's internal boundary/source rules, not parity with current projection",
+    "model_results": "42/42 and 186/186 are 2026-12-14 old-material historical results; re-freeze S material and re-run before using S as current evidence",
+    "projection_check": "check_projection.py checks current-applicable O-side parity; the historical S drift diagnostic is skipped by default and visible with --include-historical-s",
+}
+
 RULES_VERSION = "saker.eval.p1-display.rules/1"
 SUMMARY_SCHEMA = "saker.eval.p1-display.summary/1"
 GROUP_ORDER = ("S", "O")
@@ -497,6 +508,7 @@ def analyze(data: dict, *, sample_path: Path) -> dict:
             "max_tokens": data.get("max_tokens"),
             "thinking": data.get("thinking"),
         },
+        "evidence_scope": EVIDENCE_SCOPE,
         "rules": RULES,
         "structure": {
             "variants": len(data["variants"]),
@@ -554,6 +566,8 @@ def render_report(summary: dict) -> str:
         f"- 固定材料：{structure['variants']} 个变体 × {len(structure['groups'])} 组（{'、'.join(structure['groups'])}），共 {structure['questions']} 个答案单元",
         f"- 规则：`{summary['rules_version']}`",
         f"- 证据状态：{'已评分（样本含模型答案）' if scoring['run'] else '未评分（真实模型复验尚未运行或样本为 dry-run 计划）'}",
+        "- 证据范围：S 组材料为 2026-12-14（6.19 前）历史冻结；当前投影已不同，材料检查只验证冻结材料自身，不表示当前 S 投影一致；"
+        "O 侧操作员视图仍与当前代码一致；42/42 是旧材料历史结果，重新冻结/重跑前不能作为当前展示或当前模型证据（详见 README 与 `check_projection.py`）。",
         "",
         f"> {scoring['note']}",
         "",

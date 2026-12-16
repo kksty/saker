@@ -1119,7 +1119,7 @@ func TestCLIFactsDetailFactMetaMissingFieldsStayEmpty(t *testing.T) {
 // summary to 80 runes without any flag.
 func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	exact := strings.Repeat("甲", cliTextRunes)
-	exactLine := factMetaRecord(model.Fact{ID: "f_400", Summary: exact})
+	exactLine := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_400", Summary: exact}})
 	if got := cliFieldValue(exactLine, "summary"); got != exact {
 		t.Fatalf("400-rune summary was altered: got %d runes, want %d", utf8.RuneCountInString(got), cliTextRunes)
 	}
@@ -1130,7 +1130,7 @@ func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	// A summary that already ended with an ellipsis is not marked unless this
 	// read clipped it.
 	already := strings.Repeat("甲", cliTextRunes-1) + "…"
-	alreadyLine := factMetaRecord(model.Fact{ID: "f_dots", Summary: already})
+	alreadyLine := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_dots", Summary: already}})
 	if got := cliFieldValue(alreadyLine, "summary"); got != already {
 		t.Fatalf("already-ellipsised summary was altered: %q", got)
 	}
@@ -1139,7 +1139,7 @@ func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	}
 
 	over := strings.Repeat("甲", cliTextRunes+1)
-	overLine := factMetaRecord(model.Fact{ID: "f_401", Summary: over})
+	overLine := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_401", Summary: over}})
 	got := cliFieldValue(overLine, "summary")
 	if n := utf8.RuneCountInString(got); n != cliTextRunes {
 		t.Fatalf("over-long summary = %d runes, want %d", n, cliTextRunes)
@@ -1155,12 +1155,165 @@ func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 		t.Fatalf("fixture summary too small to prove rune counting: line=%d bytes", len(exactLine))
 	}
 
-	cleaned := factMetaRecord(model.Fact{ID: "f_clean", Summary: "第一行\n第二行\t末\x1b[31m"})
+	cleaned := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_clean", Summary: "第一行\n第二行\t末\x1b[31m"}})
 	if got := cliFieldValue(cleaned, "summary"); got != "第一行 第二行 末" {
 		t.Fatalf("summary was not cleaned before counting: %q", got)
 	}
 	if v := cliFieldValue(cleaned, "summary_truncated"); v != "false" {
 		t.Fatalf("cleaned short summary summary_truncated=%q, want false", v)
+	}
+}
+
+// Refs on a fact detail are citations the ledger has no registered original for
+// (a missing file, a URL, an artifact). The detail wire already carries them on
+// the fact row, but fact_meta silently dropped them, so a reader could not see
+// that a URL-only conclusion had any citation or that a second declared file
+// was never preserved. When refs are present fact_meta appends refs_count and
+// the same compact refs=file:...,url:...,artifact:... list after its existing
+// fields; the fact head stays unchanged, long lists are clipped and marked
+// refs_truncated=true, and a fact without refs keeps the exact previous
+// fact_meta. Withheld rows never print refs, and declared/pending paths are
+// never printed.
+func TestCLIFactsDetailRefsMeta(t *testing.T) {
+	// Real /api/facts/{id} shape (factJSON): the fact carries the stored
+	// sources/derived state and its refs; the detail body may also hold doc and
+	// evidence rows.
+	withRefs := `{"fact":{"id":"f_ck2taq3","kind":"vuln","intent_id":"in_mw753h3","title":"部分缺失的结论","summary":"两份声明，其中一份不可读","declared_confidence":"observed","confidence_source":"declared","confidence_state":"declared","proof":"dynamic","proof_source":"declared","proof_state":"declared","origin":"declared","evidence":1,"evidence_ids":["e_3pu4x25"],"refs":[{"scheme":"file","locator":"raw/missing.txt"}],"withdrawn":false,"claim_version":1},"evidence":[{"id":"e_3pu4x25","name":"ok.txt","size":16,"uri":".evidence/objects/x","digest":"x"}],"version":1}`
+	plain := `{"fact":{"id":"f_plain","kind":"vuln","intent_id":"in_1","title":"无引用事实","summary":"无引用摘要","declared_confidence":"observed","confidence_source":"declared","confidence_state":"declared","proof":"dynamic","proof_source":"declared","proof_state":"declared","origin":"declared","evidence":0,"withdrawn":false,"claim_version":1},"evidence":[],"version":1}`
+	mixed := `{"fact":{"id":"f_mixed","kind":"vuln","intent_id":"in_1","title":"部分保全并缺文件","summary":"已登记一份，另缺一份","doc":"正文","declared_confidence":"observed","confidence_source":"declared","confidence_state":"declared","proof":"dynamic","proof_source":"declared","proof_state":"declared","origin":"declared","evidence":1,"evidence_ids":["e_1"],"declared_evidence":2,"declared_evidence_paths":["raw/secret-proof.txt","raw/ok.txt"],"evidence_incomplete":true,"evidence_note":"已登记 1 份；声明原件 2 份，未完整保全；声明路径（其中可能已有登记项）；具体未登记项账本未记录，无法确定。","refs":[{"scheme":"url","locator":"https://target.example/admin"}],"withdrawn":false,"claim_version":1},"evidence":[],"version":1}`
+	withheld := `{"fact":{"id":"f_hidden","kind":"vuln","withdrawn":true,"refs":[{"scheme":"file","locator":"raw/withheld-secret.txt"}],"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"}},"evidence":[],"version":1}`
+	withdrawnOpen := `{"fact":{"id":"f_withdrawn_open","kind":"vuln","intent_id":"in_1","title":"已撤回未遮罩","summary":"旧结论仍可读版本","doc":"旧正文","declared_confidence":"observed","confidence_source":"declared","confidence_state":"declared","proof":"dynamic","proof_source":"declared","proof_state":"declared","origin":"declared","evidence":0,"refs":[{"scheme":"url","locator":"https://target.example/withdrawn-link"}],"withdrawn":true,"claim_version":1},"evidence":[],"version":1}`
+	longRefs := make([]model.Ref, 0, 8)
+	for i := 0; i < 8; i++ {
+		longRefs = append(longRefs, model.Ref{
+			Scheme:  model.RefURL,
+			Locator: fmt.Sprintf("https://target.example/very/long/path/%d?token=abcdefghijklmnopqrstuvwxyz", i),
+		})
+	}
+	longRefsJSON, err := json.Marshal(longRefs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	longDetail := fmt.Sprintf(`{"fact":{"id":"f_long","kind":"vuln","intent_id":"in_1","title":"长引用","summary":"很多引用","doc":"正文","declared_confidence":"observed","confidence_source":"declared","confidence_state":"declared","proof":"dynamic","proof_source":"declared","proof_state":"declared","origin":"declared","evidence":0,"claim_version":1,"refs":%s},"evidence":[],"version":1}`, longRefsJSON)
+
+	_, srv := newCLITestServer(t, map[string]string{
+		cliTestPath("/facts/f_ck2taq3"):        withRefs,
+		cliTestPath("/facts/f_plain"):          plain,
+		cliTestPath("/facts/f_mixed"):          mixed,
+		cliTestPath("/facts/f_hidden"):         withheld,
+		cliTestPath("/facts/f_withdrawn_open"): withdrawnOpen,
+		cliTestPath("/facts/f_long"):           longDetail,
+	})
+
+	// Single-id detail: refs fields follow the unchanged fact_meta fields; the
+	// fact head gains no refs fields.
+	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_ck2taq3")
+	if code != 0 {
+		t.Fatalf("single-id exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+	metaWant := "type=fact_meta\tfact=f_ck2taq3\tsummary=两份声明，其中一份不可读\tsummary_truncated=false" +
+		"\tclaim_form=\tapplies_to=\tentity_ref=\tobserved_at=\teffective_at=" +
+		"\tsource_ref=\tseverity=\ttags=\trefs_count=1\trefs=file:raw/missing.txt"
+	if meta := cliFindLine(t, out, "type=fact_meta\tfact=f_ck2taq3"); meta != metaWant {
+		t.Fatalf("fact_meta =\n%s\nwant\n%s", meta, metaWant)
+	}
+	if meta := cliFindLine(t, out, "type=fact_meta\tfact=f_ck2taq3"); cliHasField(meta, "refs_truncated") {
+		t.Fatalf("fitting refs list was marked truncated: %q", meta)
+	}
+	head := cliFindLine(t, out, "type=fact\tid=f_ck2taq3")
+	for _, absent := range []string{"refs_count", "refs", "refs_truncated"} {
+		if cliHasField(head, absent) {
+			t.Fatalf("detail head gained %s: %q", absent, head)
+		}
+	}
+
+	// Long refs: clipped to the shared refs budget and marked; the rest of the
+	// detail (doc/evidence) still fits and is not lost.
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_long")
+	if code != 0 {
+		t.Fatalf("long-refs exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	longMeta := cliFindLine(t, out, "type=fact_meta\tfact=f_long")
+	if got := cliFieldValue(longMeta, "refs_count"); got != "8" {
+		t.Fatalf("long refs_count = %q, want 8: %q", got, longMeta)
+	}
+	if got := cliFieldValue(longMeta, "refs"); cliFieldValue(longMeta, "refs_truncated") != "true" ||
+		utf8.RuneCountInString(got) != cliRefsRunes || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long refs = %d runes (truncated=%q), want %d runes ending in … and refs_truncated=true: %q",
+			utf8.RuneCountInString(got), cliFieldValue(longMeta, "refs_truncated"), cliRefsRunes, longMeta)
+	}
+	if !strings.Contains(out, "type=fact_doc\tfact=f_long") {
+		t.Fatalf("long refs displaced the doc row:\n%s", out)
+	}
+
+	// Multi-id preview reuses fact_meta: refs appear on the row that has them,
+	// and the no-ref row keeps the exact previous fields.
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_ck2taq3,f_plain")
+	if code != 0 {
+		t.Fatalf("multi-id exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	plainMetaWant := "type=fact_meta\tfact=f_plain\tsummary=无引用摘要\tsummary_truncated=false" +
+		"\tclaim_form=\tapplies_to=\tentity_ref=\tobserved_at=\teffective_at=" +
+		"\tsource_ref=\tseverity=\ttags="
+	if meta := cliFindLine(t, out, "type=fact_meta\tfact=f_plain"); meta != plainMetaWant {
+		t.Fatalf("no-ref fact_meta =\n%s\nwant\n%s", meta, plainMetaWant)
+	}
+	if meta := cliFindLine(t, out, "type=fact_meta\tfact=f_ck2taq3"); !strings.Contains(meta, "\trefs_count=1\trefs=file:raw/missing.txt") {
+		t.Fatalf("preview fact_meta lost refs: %q", meta)
+	}
+
+	// Mixed declared-evidence + refs: both readouts appear and the declared
+	// paths never leak.
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_mixed")
+	if code != 0 {
+		t.Fatalf("mixed exit = %d, stderr = %s", code, errOut)
+	}
+	mixedHead := cliFindLine(t, out, "type=fact\tid=f_mixed")
+	if cliFieldValue(mixedHead, "declared_evidence") != "2" || cliFieldValue(mixedHead, "evidence_incomplete") != "true" {
+		t.Fatalf("mixed head lost declared-evidence readout: %q", mixedHead)
+	}
+	mixedMeta := cliFindLine(t, out, "type=fact_meta\tfact=f_mixed")
+	if !strings.Contains(mixedMeta, "\trefs_count=1\trefs=url:https://target.example/admin") {
+		t.Fatalf("mixed fact_meta lost refs: %q", mixedMeta)
+	}
+	for _, leaked := range []string{"raw/secret-proof.txt", "raw/ok.txt"} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("mixed detail leaked declared path %q:\n%s", leaked, out)
+		}
+	}
+
+	// A withdrawn row that is not withheld (an explicit historical/operator
+	// read) keeps its stored refs on the detail path; only withheld rows omit
+	// them.
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_withdrawn_open")
+	if code != 0 {
+		t.Fatalf("withdrawn-open exit = %d, stderr = %s", code, errOut)
+	}
+	openHead := cliFindLine(t, out, "type=fact\tid=f_withdrawn_open")
+	if cliFieldValue(openHead, "withdrawn") != "true" {
+		t.Fatalf("non-withheld withdrawn detail lost withdrawn=true: %q", openHead)
+	}
+	openMeta := cliFindLine(t, out, "type=fact_meta\tfact=f_withdrawn_open")
+	if !strings.HasSuffix(openMeta, "\tsource_ref=\tseverity=\ttags=\trefs_count=1\trefs=url:https://target.example/withdrawn-link") {
+		t.Fatalf("non-withheld withdrawn fact_meta lost its stored refs: %q", openMeta)
+	}
+
+	// A withheld row never prints refs, even if a wire row carries them.
+	out, errOut, code = runCLITest(t, srv, "facts", "--ids", "f_hidden")
+	if code != 0 {
+		t.Fatalf("withheld exit = %d, stderr = %s", code, errOut)
+	}
+	for _, contentRow := range []string{"type=fact_meta", "refs_count", "refs=", "refs_truncated"} {
+		if strings.Contains(out, contentRow) {
+			t.Fatalf("withheld detail rendered %q:\n%s", contentRow, out)
+		}
+	}
+	if strings.Contains(out, "raw/withheld-secret.txt") {
+		t.Fatalf("withheld detail leaked a ref locator:\n%s", out)
 	}
 }
 

@@ -1026,10 +1026,10 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	// The harness description must name the new record types and continuation
 	// tokens; without these the model cannot use the output.
 	for verb, tokens := range map[string][]string{
-		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子", "record_version", "confidence_state", "proof_state", "claim_form 空=未声明"},
+		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子", "record_version", "confidence_state", "proof_state", "claim_form 空=未声明", "refs_count", "refs=", "refs_truncated=true"},
 		"focus":     {"withheld_reason", "withheld_note", "summary_truncated=true", "layer=focus", "cold", "record_version", "最多 240 字符"},
 		"changes":   {"fields", "fields_truncated=true", "tx", "reason", "事件版本", "当前记录的 record_version"},
-		"readiness": {"premises", "not_checked", "verify_bytes=1", "premise_out_of_scope"},
+		"readiness": {"premises", "not_checked", "verify_bytes=1", "premise_out_of_scope", "refs_count", "refs_truncated"},
 		"board":     {"type=limits", "generated_at", "capacity", "coordination", "run_attention", "progress", "premise_out_of_scope"},
 		"wake":      {"type=notice section=", "dropped=", "saker_focus"},
 	} {
@@ -1046,7 +1046,7 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	for _, token := range []string{
 		`cliRecord("page"`, `cliRecord("limits"`, "summary_truncated", "withheld_reason", "fields_truncated",
 		"notice", "premises", "generated_at", "capacity", "coordination", "record_version",
-		"run_attention", "progress",
+		"run_attention", "progress", "refs_count", "refs_truncated",
 	} {
 		if !strings.Contains(cliSource, token) {
 			t.Errorf("cmd/saker/cli.go no longer emits the v2 token %q; the harness description still promises it", token)
@@ -1056,7 +1056,7 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	for _, token := range []string{
 		"type=fact_meta", "type=evidence", "unavailable=true", "summary_truncated=",
 		"evidence_offset=", "claim_form", "applies_to", "observed_at", "effective_at",
-		"record_version", "confidence_state", "proof_state",
+		"record_version", "confidence_state", "proof_state", "refs_count", "refs_truncated",
 	} {
 		if !strings.Contains(detailSource, token) {
 			t.Errorf("cmd/saker/cli_facts_detail.go no longer emits the v2 token %q; the harness description still promises it", token)

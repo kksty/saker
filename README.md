@@ -274,7 +274,7 @@ pwsh -File scripts/gate.ps1 # Windows PowerShell
 
 ### 实验与验证
 
-- [近期开发优先级](docs/09-development-priorities.md) — 阅读契约收尾、日常试用与可靠性验证
+- [最终开发决策](docs/09-development-priorities.md) — 读契约收尾、反向审查结论、不做清单与受监督试用门槛
 - [05 · 工具契约](docs/05-tool-contracts.md) — 记录模型实际收到的工具结果，比较读取成本和正确性
 - [06 · 信息组织与理解成本](docs/06-reading-context.md) — 用文档更正、材料缺失和时间顺序检验理解偏差
 - [独立评估套件](eval/README.md) — 合成材料、评分规则与复现方法

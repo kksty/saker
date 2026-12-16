@@ -79,6 +79,16 @@ const (
 	// fact bodies). A 500-character operator instruction must not become an
 	// 80-rune stub.
 	cliTextRunes = 400
+	// cliRefsRunes bounds the compact `refs` field shared by facts list rows,
+	// fact_meta and readiness premise rows. A refs list names places to verify
+	// (a missing file, a URL, a tool artifact), not prose, but one URL can be
+	// long; it uses the prose budget so a realistic URL stays whole. It is
+	// deliberately the same value as cliTextRunes: the list and readiness rows
+	// print refs through cliRecordProse's long-field slot, which clips at
+	// cliTextRunes. refs_count always states the full count and
+	// refs_truncated=true marks a cut, so a clipped list is never read as the
+	// complete set.
+	cliRefsRunes = cliTextRunes
 	// cliFooterReserve is the space kept for the four trailer lines: the opaque
 	// cursor has no fixed size, so the body budget is not the cap.
 	cliFooterReserve = 420
@@ -494,6 +504,22 @@ func cliField(s string) string {
 // a fact body): longer than a label, still one line.
 func cliLongField(s string) string {
 	return cliClipRunes(cliClean(s), cliTextRunes)
+}
+
+// cliRefsText renders one compact refs value for the read rows: each wire ref
+// becomes `<scheme>:<locator>` (file:/url:/artifact:), joined with commas in
+// wire order. The joined value is cleaned item by item and clipped to
+// cliRefsRunes; the bool reports whether that clip lost content so the caller
+// can print refs_truncated=true. A refs list is citations the ledger has no
+// bytes for, so it is printed as a reader-facing location list, never as raw
+// JSON, and it is never filled in from pending_evidence/declared paths.
+func cliRefsText(refs []model.Ref) (string, bool) {
+	items := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		items = append(items, cliClean(ref.Scheme+":"+ref.Locator))
+	}
+	joined := strings.Join(items, ",")
+	return cliClipRunes(joined, cliRefsRunes), len([]rune(joined)) > cliRefsRunes
 }
 
 // cliClean makes a value safe for a one-line key=value record: no line breaks,
@@ -1129,7 +1155,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		// The batch is atomic: any id that fails aborts the whole read with the
 		// failing id in the error, and no partial rows are printed. A caller
 		// that wants partial results reads the ids one at a time.
-		facts := make([]model.Fact, 0, len(factIDs))
+		facts := make([]cliFactState, 0, len(factIDs))
 		recordVersions := make(map[string]uint64, len(factIDs))
 		evidenceByID := make(map[string]model.Evidence)
 		var versionInfo *factVersionInfo
@@ -1166,7 +1192,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			if err := cliDecode(body, &one); err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
-			facts = append(facts, one.Fact.readModel())
+			facts = append(facts, one.Fact.state())
 			recordVersion := one.RecordVersion
 			if recordVersion == nil {
 				recordVersion = one.Version
@@ -1224,23 +1250,26 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	if err := cliDecode(body, &wire); err != nil {
 		return cliFail(stderr, err)
 	}
-	page := wire.FactPage
-	page.Facts = make([]model.Fact, 0, len(wire.Facts))
-	for _, f := range wire.Facts {
-		page.Facts = append(page.Facts, f.readModel())
-	}
-	renderFacts(out, &page, *query, *kind, *intent)
-	out.finish(page.HasMore, page.NextCursor)
+	renderFacts(out, &wire, *query, *kind, *intent)
+	out.finish(wire.HasMore, wire.NextCursor)
 	return 0
 }
 
-// cliFact decodes both the current read projection (derived evidence fields,
-// no pending_evidence) and the older wire shape that only carried the raw
-// pending_evidence path set. readModel reconstructs the stored Fact shape the
-// renderer works on: a current projection's declared_evidence_paths are the
-// full declared set, so placing them in PendingEvidence yields the same
-// registered/declared/incomplete readout. A truncated path list (context
-// survey only, not this CLI) is never passed here.
+// cliFact decodes both the current read projection (derived evidence and
+// provenance fields, no pending_evidence) and the older wire shape that only
+// carried the raw model.Fact fields and pending_evidence path set. It is only
+// the decode shape; state reconstructs the stored-shape Fact the renderers
+// work on.
+//
+// The wire-derived state fields are pointers on purpose: a current projection
+// carries `withdrawn`, `confidence_state` and `proof_state` even when the row
+// omits the stored fields they were derived from (a factView row has no
+// `retracted_at`, a declared observed/dynamic row has no source), while old
+// wire omits them and only has `retracted_at`/`confidence_source`/
+// `proof_source`. Pointers keep "absent" distinct from false/empty, so the
+// renderer prefers the wire value when it is present and falls back to the
+// model-derived value only for old wire. Decoding the wire value is what keeps
+// the facts list and detail from contradicting each other (P0-2).
 type cliFact struct {
 	model.Fact
 	Evidence              int      `json:"evidence"`
@@ -1248,13 +1277,66 @@ type cliFact struct {
 	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
 	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
 	EvidenceNote          string   `json:"evidence_note,omitempty"`
+	WithdrawnWire         *bool    `json:"withdrawn,omitempty"`
+	ConfidenceStateWire   *string  `json:"confidence_state,omitempty"`
+	ProofStateWire        *string  `json:"proof_state,omitempty"`
 }
 
-func (f cliFact) readModel() model.Fact {
-	out := f.Fact
-	if out.Withheld == nil && len(out.PendingEvidence) == 0 &&
+// cliFactState is one fact row as the renderers print it: the stored-shape Fact
+// reconstructed from the read projection, plus the wire-derived read state. It
+// overrides the three derived accessors so a value the wire carried always
+// wins over the model derivation, while old wire rows fall through to the model
+// derivation. The stored fields are never rewritten: withdrawn_at still comes
+// only from a real retracted_at, never synthesized from a derived bit.
+type cliFactState struct {
+	model.Fact
+	wireWithdrawn       *bool
+	wireConfidenceState *string
+	wireProofState      *string
+}
+
+// Withdrawn prefers the wire's derived withdrawal bit and falls back to the
+// stored retraction fields on old wire.
+func (f cliFactState) Withdrawn() bool {
+	if f.wireWithdrawn != nil {
+		return *f.wireWithdrawn
+	}
+	return f.Fact.Withdrawn()
+}
+
+// ConfidenceState prefers the wire's derived provenance class and falls back to
+// the model derivation on old wire.
+func (f cliFactState) ConfidenceState() string {
+	if f.wireConfidenceState != nil {
+		return *f.wireConfidenceState
+	}
+	return f.Fact.ConfidenceState()
+}
+
+// ProofState prefers the wire's derived provenance class and falls back to the
+// model derivation on old wire.
+func (f cliFactState) ProofState() string {
+	if f.wireProofState != nil {
+		return *f.wireProofState
+	}
+	return f.Fact.ProofState()
+}
+
+// state resolves one decoded wire row into the renderer's fact state. A
+// current projection's declared_evidence_paths are the full declared set, so
+// placing them in PendingEvidence yields the same registered/declared/
+// incomplete readout the old raw pending_evidence shape produced. A truncated
+// path list (context survey only, not this CLI) is never passed here.
+func (f cliFact) state() cliFactState {
+	out := cliFactState{
+		Fact:                f.Fact,
+		wireWithdrawn:       f.WithdrawnWire,
+		wireConfidenceState: f.ConfidenceStateWire,
+		wireProofState:      f.ProofStateWire,
+	}
+	if out.Fact.Withheld == nil && len(out.Fact.PendingEvidence) == 0 &&
 		(f.EvidenceIncomplete || f.DeclaredEvidence > 0 || len(f.DeclaredEvidencePaths) > 0) {
-		out.PendingEvidence = append([]string(nil), f.DeclaredEvidencePaths...)
+		out.Fact.PendingEvidence = append([]string(nil), f.DeclaredEvidencePaths...)
 	}
 	return out
 }
@@ -1273,17 +1355,26 @@ type cliFactsPage struct {
 // like every label; summary_truncated appears only when that clip actually
 // happened (an exactly-80-rune summary or a short one ending in "…" is not
 // marked). A withheld fact keeps its withheld identity record and gains no
-// summary fields. evidence is the registered evidence count. When the row
-// retains a full declared original path set without confirmed complete
-// preservation, declared_evidence=N (the whole declared count, not a pending
-// count), evidence_incomplete=true and a plain-language evidence_note appear;
-// the declared paths themselves stay out of the list. An evidence=0 row with
-// declared_evidence>0 is not "no evidence", and the reader is never told that
-// N-M paths are unregistered (the ledger does not record which).
+// summary, refs or evidence fields. evidence is the registered evidence count.
+// When the row retains a full declared original path set without confirmed
+// complete preservation, declared_evidence=N (the whole declared count, not a
+// pending count), evidence_incomplete=true and a plain-language evidence_note
+// appear; the declared paths themselves stay out of the list. An evidence=0 row
+// with declared_evidence>0 is not "no evidence", and the reader is never told
+// that N-M paths are unregistered (the ledger does not record which).
 // confidence_state/proof_state expose the provenance class of the raw values:
 // explicit declaration, old compatibility default (legacy_unrecorded), or not
-// recorded. proof is the raw value and is never defaulted to dynamic.
-func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent string) {
+// recorded. proof is the raw value and is never defaulted to dynamic. The
+// three derived values come from the wire projection when it carries them (the
+// list row has no retracted_at/source to recompute from); old wire without them
+// falls back to the model derivation, so list and detail print the same state.
+//
+// When the row carries refs (citations the ledger has no registered original
+// for: a missing file, a URL or an artifact), refs_count=N and a compact
+// refs=file:...,url:...,artifact:... list are appended after the summary
+// fields; a clipped list adds refs_truncated=true. Withheld rows never carry
+// refs, and pending/declared paths are never printed as refs.
+func renderFacts(out *cliWriter, page *cliFactsPage, q, kind, intent string) {
 	out.line(cliRecord("page",
 		"scope", "facts",
 		"q", q,
@@ -1292,7 +1383,8 @@ func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent strin
 		"total", cliInt(page.Total),
 		"epoch", page.Version.Epoch,
 		"seq", cliUint(page.Version.Seq)))
-	for _, f := range page.Facts {
+	for _, wire := range page.Facts {
+		f := wire.state()
 		if f.Withheld != nil {
 			out.line(factWithheldRecord(f))
 			continue
@@ -1325,6 +1417,16 @@ func renderFacts(out *cliWriter, page *retrieval.FactPage, q, kind, intent strin
 		)
 		if len([]rune(cliClean(f.Summary))) > cliFieldRunes {
 			pairs = append(pairs, "summary_truncated", "true")
+		}
+		if len(f.Refs) > 0 {
+			refsText, refsTruncated := cliRefsText(f.Refs)
+			pairs = append(pairs, "refs_count", cliInt(len(f.Refs)))
+			var after []string
+			if refsTruncated {
+				after = append(after, "refs_truncated", "true")
+			}
+			out.line(cliRecordProse("fact", "refs", refsText, pairs, after))
+			continue
 		}
 		out.line(cliRecord("fact", pairs...))
 	}
@@ -1431,6 +1533,12 @@ type cliReadiness struct {
 		DeclaredEvidence   int    `json:"declared_evidence,omitempty"`
 		EvidenceIncomplete bool   `json:"evidence_incomplete,omitempty"`
 		EvidenceNote       string `json:"evidence_note,omitempty"`
+		// Refs are the citations without a registered original (missing file,
+		// URL or artifact) the readiness API exposes on recorded premises. The
+		// CLI prints them only when the wire carries them and never derives them
+		// from pending/declared paths; withdrawn and missing rows carry no refs
+		// on the wire (the readiness surface decides visibility).
+		Refs []model.Ref `json:"refs,omitempty"`
 		// EntityRef/Scope position the premise against this direction's target
 		// entity set (own|other|unknown); OutOfScope repeats "other" as a
 		// non-blocking hint, never a dispatch refusal.
@@ -1479,7 +1587,12 @@ func cliReadinessCmd(args []string, stdout, stderr io.Writer, getenv func(string
 // evidence_note appear only when a declared path set has not been confirmed
 // fully registered; effective_at/entity_ref/scope are always present (empty =
 // unknown); premise_out_of_scope appears only when true; review_id/verifier_run
-// only when a review record exists.
+// only when a review record exists. When the readiness API carries refs on the
+// premise (citations without a registered original), refs_count and a compact
+// refs=file:...,url:...,artifact:... list appear after the evidence block and
+// before observed_at, with refs_truncated=true when clipped; rows without refs
+// keep the exact previous field order, and reason stays the trailing prose
+// field.
 func renderReadiness(out *cliWriter, r *cliReadiness) {
 	out.line(cliRecord("readiness",
 		"intent", r.IntentID,
@@ -1509,23 +1622,36 @@ func renderReadiness(out *cliWriter, r *cliReadiness) {
 				pairs = append(pairs, "evidence_note", p.EvidenceNote)
 			}
 		}
-		pairs = append(pairs,
+		tail := []string{
 			"observed_at", p.ObservedAt,
 			"effective_at", p.EffectiveAt,
 			"entity_ref", p.EntityRef,
-			"scope", p.Scope)
+			"scope", p.Scope,
+		}
 		if p.OutOfScope {
-			pairs = append(pairs, "premise_out_of_scope", "true")
+			tail = append(tail, "premise_out_of_scope", "true")
 		}
 		if p.ReviewID != "" {
-			pairs = append(pairs, "review_id", p.ReviewID)
+			tail = append(tail, "review_id", p.ReviewID)
 		}
 		if p.VerifierRun != "" {
-			pairs = append(pairs, "verifier_run", p.VerifierRun)
+			tail = append(tail, "verifier_run", p.VerifierRun)
 		}
-		pairs = append(pairs,
+		tail = append(tail,
 			"notice", p.Notice,
 			"title", p.Title)
+		if len(p.Refs) > 0 {
+			refsText, refsTruncated := cliRefsText(p.Refs)
+			pairs = append(pairs, "refs_count", cliInt(len(p.Refs)))
+			var after []string
+			if refsTruncated {
+				after = append(after, "refs_truncated", "true")
+			}
+			after = append(after, tail...)
+			out.line(cliRecordProse("premise", "refs", refsText, pairs, after) + "\treason=" + cliLongField(p.Reason))
+			continue
+		}
+		pairs = append(pairs, tail...)
 		out.line(cliRecordText("premise", "reason", p.Reason, pairs...))
 	}
 }

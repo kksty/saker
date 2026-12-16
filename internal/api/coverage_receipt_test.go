@@ -624,3 +624,104 @@ func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 		t.Fatalf("note = %q, want the manifest wording", r.Note)
 	}
 }
+
+// A citation without a registered original is not evidence: a fact with refs
+// never becomes full material, whether the refs are its only support (URL-only,
+// missing file) or sit beside registered evidence (mixed). "Full" stays
+// reserved for facts whose declared citations are all verifiable registered
+// originals with no retained pending set. The partial reasons say which gap it
+// is: refs only vs. refs besides other material.
+func TestCoverageReceiptRefsKeepFactsPartial(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: st, DataDir: dir}
+	goal, err := st.AddGoal(model.Goal{Statement: "引用不是已登记原件"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := st.AddEvidence(model.Evidence{
+		ID: "e_ok", IntentID: "in_1", URI: "in_1/raw/ok.txt", Digest: strings.Repeat("a", 64),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(f model.Fact) model.Fact {
+		t.Helper()
+		f.IntentID = "in_1"
+		out, err := st.AddFact(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	full := add(model.Fact{Kind: "vuln", Title: "全部是可核对原件", EvidenceIDs: []string{e.ID}})
+	mixed := add(model.Fact{
+		Kind: "vuln", Title: "一条已登记加一条缺失引用",
+		EvidenceIDs: []string{e.ID},
+		Refs:        []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}},
+	})
+	urlOnly := add(model.Fact{
+		Kind: "vuln", Title: "只有外部链接",
+		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target.example/admin"}},
+	})
+	pendingAndRefs := add(model.Fact{
+		Kind: "vuln", Title: "未完整保全且另有缺失引用",
+		EvidenceIDs:     []string{e.ID},
+		PendingEvidence: []string{"raw/pending.txt"},
+		Refs:            []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing2.txt"}},
+	})
+
+	r := s.coverageReceipt(goal.ID, []string{full.ID, mixed.ID, urlOnly.ID, pendingAndRefs.ID})
+	if len(r.Full) != 1 || r.Full[0].Fact != full.ID {
+		t.Fatalf("full bucket = %+v, want only the fully verifiable fact", r.Full)
+	}
+	partial := map[string]string{}
+	for _, it := range r.Partial {
+		partial[it.Fact] = it.Reason
+	}
+	if got := partial[mixed.ID]; got != refsAlsoPartialReason {
+		t.Fatalf("mixed evidence+refs reason = %q, want %q", got, refsAlsoPartialReason)
+	}
+	if !strings.Contains(partial[mixed.ID], "未计入已登记证据") {
+		t.Fatalf("mixed reason does not say refs are not evidence: %q", partial[mixed.ID])
+	}
+	if got := partial[urlOnly.ID]; got != "只有引用，没有可核对的原件" {
+		t.Fatalf("url-only reason = %q, want the refs-only wording", got)
+	}
+	if got := partial[pendingAndRefs.ID]; !strings.Contains(got, "未完整保全") ||
+		!strings.Contains(got, "另有引用没有可核对的原件") {
+		t.Fatalf("pending+refs reason = %q, want both gaps named", got)
+	}
+	for _, f := range []model.Fact{full, mixed, urlOnly, pendingAndRefs} {
+		// The gap accounts for refs only: a refs-only fact has no evidence
+		// readout, and registering evidence never removes the refs gap.
+		if _, ok := partial[f.ID]; ok && len(f.Refs) == 0 {
+			t.Fatalf("fact without refs landed in Partial: %q", partial[f.ID])
+		}
+	}
+}
+
+// The refs gap is a separate axis from the retained declared-path set: a
+// missing-file ref alone does not create a pending declaration, and an
+// unconfirmed declared set without refs keeps its old reason.
+func TestPartialReasonDistinguishesRefsFromPendingSet(t *testing.T) {
+	byEvidence := map[string]model.Evidence{
+		"e_ok": {ID: "e_ok", Digest: strings.Repeat("b", 64)},
+	}
+	if got := partialReason(model.Fact{ID: "f_1", Kind: "vuln", Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}}}, byEvidence); got != refsOnlyPartialReason {
+		t.Fatalf("missing-file-only reason = %q", got)
+	}
+	if got := partialReason(model.Fact{ID: "f_2", Kind: "vuln", EvidenceIDs: []string{"e_ok"}, PendingEvidence: []string{"raw/a.txt"}}, byEvidence); got != "声明原件未完整保全（具体未登记项未记录）" {
+		t.Fatalf("pending-only reason = %q", got)
+	}
+	if got := partialReason(model.Fact{ID: "f_3", Kind: "vuln", EvidenceIDs: []string{"e_ok"}, Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target/x"}}}, byEvidence); got != refsAlsoPartialReason {
+		t.Fatalf("evidence+url-ref reason = %q", got)
+	}
+	// No refs, no pending, verifiable evidence, reviewable kind: full.
+	if got := partialReason(model.Fact{ID: "f_4", Kind: "vuln", EvidenceIDs: []string{"e_ok"}}, byEvidence); got != "" {
+		t.Fatalf("verifiable fact with no refs = %q, want full", got)
+	}
+}

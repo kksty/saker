@@ -39,6 +39,10 @@ const (
 	// all — it is read by fact id.
 	factSummaryRunes = 400
 
+	// factRefsRunes bounds the citations line of one fact row. The count stays
+	// the full number of refs; only the printed list is clipped and marked.
+	factRefsRunes = 240
+
 	// taskSourceTitleRunes bounds the source direction's title in the task-source
 	// line. The title is a label that says who dispatched this direction, not a
 	// second task statement, so it is clipped like the other index labels.
@@ -743,12 +747,15 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 			s.WriteString("\n")
 		}
 	}
-	// PendingEvidence stores the whole declared path set, not the unregistered
-	// subset. Never print those paths under an "unregistered" heading, and never
-	// subtract the counts to invent which path is missing: the ledger does not
-	// record the per-path outcome. Say what is verifiable instead — registered
-	// count, declared original count, and whether preservation is incomplete.
+	// PendingEvidence stores the retained resolvable-file declaration path set,
+	// not the unregistered subset and not the complete set of declared
+	// citations (missing files, URLs and artifacts are in Refs). Never print
+	// those paths under an "unregistered" heading, and never subtract the counts
+	// to invent which path is missing: the ledger does not record the per-path
+	// outcome. Say what is verifiable instead — registered count, declared
+	// original count, and whether preservation is incomplete.
 	evidence := f.EvidenceReadout()
+	refsLine := factRefsLine(f)
 	switch {
 	case evidence.EvidenceIncomplete:
 		if evidence.Evidence == 0 {
@@ -772,10 +779,53 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 		fmt.Fprintf(&s, "%s：%s\n", label, paths)
 	case evidence.Evidence > 0:
 		fmt.Fprintf(&s, "证据：已登记 %d 条\n", evidence.Evidence)
+	case refsLine != "":
+		// A citation that never had bytes is still a declaration. Do not call
+		// this row "未声明证据": state the registered count and name the
+		// citations that have no registered original.
+		s.WriteString("证据：已登记 0 条\n")
 	default:
 		s.WriteString("证据：无（未声明证据或无已知原件）\n")
 	}
+	if refsLine != "" {
+		s.WriteString(refsLine)
+	}
 	return s.String()
+}
+
+// factRefsLine renders a fact's citations that have no registered original
+// (missing file, URL, artifact). Refs are never evidence: the line names them
+// and says they are not counted as registered evidence, so a reader cannot
+// mistake "a declared citation with no bytes" for "no declaration at all" or
+// for registered proof. The count is the full number of refs; the printed list
+// is clipped at factRefsRunes and marked when it is cut.
+func factRefsLine(f model.Fact) string {
+	if len(f.Refs) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(f.Refs))
+	for _, ref := range f.Refs {
+		locator := strings.TrimSpace(ref.Locator)
+		if locator == "" {
+			continue
+		}
+		if scheme := strings.TrimSpace(ref.Scheme); scheme != "" {
+			locator = scheme + ":" + locator
+		}
+		parts = append(parts, locator)
+	}
+	if len(parts) == 0 {
+		// A stored ref with no locator is still a recorded citation: never let
+		// the row fall back to "no declaration" just because the location text
+		// is empty.
+		parts = []string{"（引用位置未记录）"}
+	}
+	list, truncated := clipRunesMarked(strings.Join(parts, "、"), factRefsRunes)
+	label := "（不计入已登记证据）"
+	if truncated {
+		label = "（不计入已登记证据；列表已截断）"
+	}
+	return fmt.Sprintf("引用：另有 %d 项引用无已登记原件%s：%s\n", len(f.Refs), label, list)
 }
 
 // factTimeLines renders one fact's two recorded time bases: the observation time

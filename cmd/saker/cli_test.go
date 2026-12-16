@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/board"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/retrieval"
@@ -1220,6 +1221,118 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 	}
 }
 
+// Refs are citations the ledger has no bytes for: a file the writer named that
+// is gone, a URL only a human can open, or a tool artifact. The real factView
+// row carries refs, but the list row dropped them, so a URL-only fact looked
+// like "no support declared" and a fact with evidence=1 hid that another
+// declared file was never preserved. When refs are present the list row appends
+// refs_count and a compact refs=file:...,url:...,artifact:... list after the
+// summary fields; a long list is clipped to the shared refs budget and marked
+// refs_truncated=true. A row without refs keeps the exact previous fields and
+// order. Withheld rows never print refs, and pending/declared paths are never
+// printed as refs.
+func TestCLIFactsListRefsVisibility(t *testing.T) {
+	longRefs := make([]string, 0, 8)
+	for i := 0; i < 8; i++ {
+		longRefs = append(longRefs, fmt.Sprintf(`{"scheme":"url","locator":"https://target.example/very/long/path/%d?token=abcdefghijklmnopqrstuvwxyz"}`, i))
+	}
+	page := `{"facts":[` +
+		// Real factView shape: file + URL + artifact citations, no registered
+		// evidence, explicit observed/dynamic provenance.
+		`{"id":"f_refs","kind":"vuln","intent_id":"in_1","title":"带引用的结论","summary":"缺文件、外部链接与工具产物","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":0,"claim_version":1,"refs":[{"scheme":"file","locator":"raw/missing.txt"},{"scheme":"url","locator":"https://target.example/admin"},{"scheme":"artifact","locator":"tool-artifact-7"}]},` +
+		// A row whose declared-path set is not confirmed complete AND which has
+		// refs: both readouts appear and the declared paths never leak.
+		`{"id":"f_mixed","kind":"vuln","intent_id":"in_1","title":"部分保全并缺文件","summary":"已登记一份，另缺一份","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence_ids":["e_1"],"evidence":1,"declared_evidence":2,"declared_evidence_paths":["raw/secret-proof.txt","raw/ok.txt"],"evidence_incomplete":true,"evidence_note":"已登记 1 份；声明原件 2 份，未完整保全；声明路径（其中可能已有登记项）；具体未登记项账本未记录，无法确定。","claim_version":1,"refs":[{"scheme":"file","locator":"raw/missing.txt"}]},` +
+		// No refs: the list row keeps its exact previous fields/order.
+		`{"id":"f_plain","kind":"vuln","intent_id":"in_1","title":"无引用","summary":"无引用摘要","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":1,"evidence_ids":["e_1"],"claim_version":1},` +
+		// Long refs: clipped to the refs budget and marked.
+		`{"id":"f_long","kind":"vuln","intent_id":"in_1","title":"长引用","summary":"很多引用","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":0,"claim_version":1,"refs":[` + strings.Join(longRefs, ",") + `]},` +
+		// A withheld row whose wire still carries refs must not print them.
+		`{"id":"f_withheld","kind":"vuln","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"},"refs":[{"scheme":"file","locator":"raw/withheld-secret.txt"}]},` +
+		// A withdrawn row that is NOT withheld (an explicit historical/operator
+		// read) still carries its stored refs: the rule is "withheld rows omit
+		// refs", not "withdrawn rows are hidden".
+		`{"id":"f_withdrawn_open","kind":"vuln","intent_id":"in_1","title":"已撤回未遮罩","summary":"旧结论仍可读版本","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":true,"evidence":0,"claim_version":1,"refs":[{"scheme":"url","locator":"https://target.example/withdrawn-link"}]}` +
+		`],"has_more":false,"next_cursor":"","snapshot_version":{"epoch":"ep","seq":1},"total":6}`
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): page})
+	out, errOut, code := runCLITest(t, srv, "facts", "--limit", "10")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+
+	refsRow := cliFindLine(t, out, "type=fact\tid=f_refs")
+	wantRefs := "type=fact\tid=f_refs\tkind=vuln\twithdrawn=false\tintent=in_1\torigin=declared" +
+		"\tdeclared_confidence=observed\tconfidence_state=declared\tproof=dynamic\tproof_state=declared" +
+		"\tevidence=0\tclaim_version=1\ttitle=带引用的结论\tsummary=缺文件、外部链接与工具产物" +
+		"\trefs_count=3\trefs=file:raw/missing.txt,url:https://target.example/admin,artifact:tool-artifact-7"
+	if refsRow != wantRefs {
+		t.Fatalf("refs list row =\n%s\nwant\n%s", refsRow, wantRefs)
+	}
+	if cliHasField(refsRow, "refs_truncated") {
+		t.Fatalf("fitting refs list was marked truncated: %q", refsRow)
+	}
+
+	mixedRow := cliFindLine(t, out, "type=fact\tid=f_mixed")
+	for _, want := range []string{
+		"evidence=1", "declared_evidence=2", "evidence_incomplete=true",
+		"refs_count=1", "refs=file:raw/missing.txt",
+	} {
+		if !strings.Contains(mixedRow, want) {
+			t.Fatalf("mixed refs row missing %q: %q", want, mixedRow)
+		}
+	}
+	// Order: evidence -> declared-evidence block -> summary -> refs.
+	if !(strings.Index(mixedRow, "evidence_note=") < strings.Index(mixedRow, "claim_version=") &&
+		strings.Index(mixedRow, "claim_version=") < strings.Index(mixedRow, "summary=") &&
+		strings.Index(mixedRow, "summary=") < strings.Index(mixedRow, "\trefs_count=1\trefs=")) {
+		t.Fatalf("mixed refs field order is wrong: %q", mixedRow)
+	}
+
+	plainRow := cliFindLine(t, out, "type=fact\tid=f_plain")
+	wantPlain := "type=fact\tid=f_plain\tkind=vuln\twithdrawn=false\tintent=in_1\torigin=declared" +
+		"\tdeclared_confidence=observed\tconfidence_state=declared\tproof=dynamic\tproof_state=declared" +
+		"\tevidence=1\tclaim_version=1\ttitle=无引用\tsummary=无引用摘要"
+	if plainRow != wantPlain {
+		t.Fatalf("no-ref list row =\n%s\nwant\n%s", plainRow, wantPlain)
+	}
+
+	longRow := cliFindLine(t, out, "type=fact\tid=f_long")
+	if got := cliFieldValue(longRow, "refs_count"); got != "8" {
+		t.Fatalf("long refs_count = %q, want 8: %q", got, longRow)
+	}
+	if got := cliFieldValue(longRow, "refs"); cliFieldValue(longRow, "refs_truncated") != "true" ||
+		utf8.RuneCountInString(got) != cliRefsRunes || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long refs = %d runes (truncated=%q), want %d runes ending in … and refs_truncated=true: %q",
+			utf8.RuneCountInString(got), cliFieldValue(longRow, "refs_truncated"), cliRefsRunes, longRow)
+	}
+
+	withheldRow := cliFindLine(t, out, "type=fact\tid=f_withheld")
+	if !strings.Contains(withheldRow, "withheld=true") || cliFieldValue(withheldRow, "withdrawn") != "true" {
+		t.Fatalf("withheld row lost its placeholder state: %q", withheldRow)
+	}
+	for _, absent := range []string{"refs_count", "refs", "refs_truncated", "pending_evidence", "declared_evidence", "evidence_incomplete", "evidence_note"} {
+		if cliHasField(withheldRow, absent) {
+			t.Fatalf("withheld row leaked %s: %q", absent, withheldRow)
+		}
+	}
+	openWithdrawn := cliFindLine(t, out, "type=fact\tid=f_withdrawn_open")
+	if cliFieldValue(openWithdrawn, "withdrawn") != "true" || cliHasField(openWithdrawn, "withheld") {
+		t.Fatalf("non-withheld withdrawn row wrong: %q", openWithdrawn)
+	}
+	if !strings.HasSuffix(openWithdrawn, "\tsummary=旧结论仍可读版本\trefs_count=1\trefs=url:https://target.example/withdrawn-link") {
+		t.Fatalf("non-withheld withdrawn row lost its stored refs: %q", openWithdrawn)
+	}
+	for _, leaked := range []string{
+		"raw/secret-proof.txt", "raw/ok.txt", "raw/withheld-secret.txt", "pending_evidence",
+	} {
+		if strings.Contains(out, leaked) {
+			t.Fatalf("facts list leaked %q:\n%s", leaked, out)
+		}
+	}
+}
+
 func TestCLIFactsByIDs(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "facts", "--ids", "f_1, f_2")
@@ -1521,6 +1634,309 @@ func TestCLIReadinessDeclaredEvidence(t *testing.T) {
 		if strings.Contains(out, leaked) {
 			t.Fatalf("readiness leaked declared path %q:\n%s", leaked, out)
 		}
+	}
+}
+
+// Readiness carries refs only on recorded premises (the API omits them on
+// withdrawn/missing rows, and the CLI never derives them from declared paths).
+// A URL-only or missing-file premise used to look like evidence=0 with no
+// citation at all. When the wire carries refs the premise row appends
+// refs_count and a compact refs=file:...,url:...,artifact:... list after the
+// evidence block and before observed_at, with refs_truncated=true when clipped;
+// a premise without refs keeps the exact previous field order, and missing or
+// withdrawn rows still print no refs fields.
+func TestCLIReadinessRefs(t *testing.T) {
+	longRefs := make([]string, 0, 8)
+	for i := 0; i < 8; i++ {
+		longRefs = append(longRefs, fmt.Sprintf(`{"scheme":"url","locator":"https://target.example/very/long/path/%d?token=abcdefghijklmnopqrstuvwxyz"}`, i))
+	}
+	ready := `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
+		`"premises":[` +
+		// Recorded premise with file + URL citations and no registered evidence.
+		`{"id":"f_refs","title":"带引用的前提","claim_version":3,"status":"recorded","observed_at":"2026-11-30 12:58","effective_at":"","integrity":"none","evidence":0,"entity_ref":"host:10.0.0.5","scope":"own","notice":"","refs":[{"scheme":"file","locator":"raw/missing.txt"},{"scheme":"url","locator":"https://target.example/admin"}]},` +
+		// Recorded premise that also retains an incomplete declared path set:
+		// both readouts appear and the declared paths never leak.
+		`{"id":"f_mixed","title":"有声明集也有引用","claim_version":2,"status":"recorded","integrity":"none","evidence":0,"declared_evidence":2,"evidence_incomplete":true,"evidence_note":"已登记 0 份；声明原件 2 份，可能尚未收口或保全未成功；具体未登记项账本未记录，无法确定。","entity_ref":"","scope":"unknown","refs":[{"scheme":"artifact","locator":"tool-artifact-7"}]},` +
+		// Long refs: clipped to the refs budget and marked.
+		`{"id":"f_long","title":"长引用前提","claim_version":1,"status":"recorded","integrity":"none","evidence":0,"entity_ref":"","scope":"unknown","refs":[` + strings.Join(longRefs, ",") + `]},` +
+		// No refs: the premise row keeps its exact previous fields and order.
+		`{"id":"f_plain","title":"无引用前提","claim_version":1,"status":"recorded","integrity":"none","evidence":1,"entity_ref":"","scope":"unknown"},` +
+		// Missing and withdrawn rows carry no refs on the wire and gain none.
+		`{"id":"f_missing","status":"missing","integrity":"unknown","reason":"挂载记录不存在"},` +
+		`{"id":"f_withdrawn","title":"","claim_version":1,"status":"withdrawn","integrity":"none","evidence":1}` +
+		`]}`
+	routes := cliFullRoutes(t)
+	routes[cliTestPath("/intents/in_1/readiness")] = ready
+	_, srv := newCLITestServer(t, routes)
+
+	out, errOut, code := runCLITest(t, srv, "readiness", "--intent", "in_1")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, out, false, "")
+	cliAssertModelReadable(t, out)
+
+	refsRow := cliFindLine(t, out, "type=premise\tid=f_refs")
+	wantRefs := "type=premise\tid=f_refs\tstatus=recorded\tintegrity=none\tevidence=0\tclaim_version=3" +
+		"\trefs_count=2\trefs=file:raw/missing.txt,url:https://target.example/admin" +
+		"\tobserved_at=2026-11-30 12:58\teffective_at=\tentity_ref=host:10.0.0.5\tscope=own" +
+		"\tnotice=\ttitle=带引用的前提\treason="
+	if refsRow != wantRefs {
+		t.Fatalf("refs premise =\n%s\nwant\n%s", refsRow, wantRefs)
+	}
+	if cliHasField(refsRow, "refs_truncated") {
+		t.Fatalf("fitting readiness refs were marked truncated: %q", refsRow)
+	}
+
+	mixedRow := cliFindLine(t, out, "type=premise\tid=f_mixed")
+	for _, want := range []string{
+		"declared_evidence=2", "evidence_incomplete=true",
+		"refs_count=1", "refs=artifact:tool-artifact-7",
+	} {
+		if !strings.Contains(mixedRow, want) {
+			t.Fatalf("mixed premise missing %q: %q", want, mixedRow)
+		}
+	}
+	if !(strings.Index(mixedRow, "evidence_note=") < strings.Index(mixedRow, "\trefs_count=1\t") &&
+		strings.Index(mixedRow, "\trefs_count=1\t") < strings.Index(mixedRow, "\tobserved_at=")) {
+		t.Fatalf("readiness refs order is wrong: %q", mixedRow)
+	}
+
+	longRow := cliFindLine(t, out, "type=premise\tid=f_long")
+	if got := cliFieldValue(longRow, "refs_count"); got != "8" {
+		t.Fatalf("long readiness refs_count = %q, want 8: %q", got, longRow)
+	}
+	if got := cliFieldValue(longRow, "refs"); cliFieldValue(longRow, "refs_truncated") != "true" ||
+		utf8.RuneCountInString(got) != cliRefsRunes || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long readiness refs = %d runes (truncated=%q), want %d runes ending in … and refs_truncated=true: %q",
+			utf8.RuneCountInString(got), cliFieldValue(longRow, "refs_truncated"), cliRefsRunes, longRow)
+	}
+	if !strings.Contains(longRow, "\trefs_truncated=true\tobserved_at=") {
+		t.Fatalf("readiness refs_truncated is not before observed_at: %q", longRow)
+	}
+
+	plainRow := cliFindLine(t, out, "type=premise\tid=f_plain")
+	wantPlain := "type=premise\tid=f_plain\tstatus=recorded\tintegrity=none\tevidence=1\tclaim_version=1" +
+		"\tobserved_at=\teffective_at=\tentity_ref=\tscope=unknown\tnotice=\ttitle=无引用前提\treason="
+	if plainRow != wantPlain {
+		t.Fatalf("no-ref premise =\n%s\nwant\n%s", plainRow, wantPlain)
+	}
+	for _, id := range []string{"f_missing", "f_withdrawn"} {
+		row := cliFindLine(t, out, "type=premise\tid="+id)
+		for _, absent := range []string{"refs_count", "refs", "refs_truncated", "pending_evidence"} {
+			if cliHasField(row, absent) {
+				t.Fatalf("premise %s printed %s: %q", id, absent, row)
+			}
+		}
+	}
+	if strings.Contains(out, "raw/secret-proof.txt") || strings.Contains(out, "raw/ok.txt") {
+		t.Fatalf("readiness leaked a declared path:\n%s", out)
+	}
+
+	// The wake readiness section shares renderReadiness, so refs appear there
+	// too without a separate code path.
+	wakeOut, errOut, code := runCLITest(t, srv, "wake", "--intent", "in_1")
+	if code != 0 {
+		t.Fatalf("wake exit = %d, stderr = %s", code, errOut)
+	}
+	if !strings.Contains(wakeOut, "type=premise\tid=f_refs\tstatus=recorded\tintegrity=none\tevidence=0\tclaim_version=3\trefs_count=2\trefs=file:raw/missing.txt,url:https://target.example/admin\tobserved_at=") {
+		t.Fatalf("wake readiness section lost refs:\n%s", wakeOut)
+	}
+}
+
+// The CLI reads the real session projections (the agent mux: /api/facts,
+// /api/facts/{id}, /api/intents/{id}/readiness), not a hand-built guess at
+// their shape. This pins the API -> CLI contract across the boundary:
+//   - a recorded premise / list row / fact_meta whose fact carries refs prints
+//     them, so a URL-only or missing-file fact no longer looks like evidence=0
+//     with no citation;
+//   - a withdrawn fact that is withheld prints withdrawn=true in the list even
+//     though the factView row omits retracted_at, and its old refs/title/body
+//     never leak; the list and detail head agree on confidence_state/proof_state
+//     and withdrawn;
+//   - a withdrawn premise and a missing mount print no refs, and no declared
+//     path leaks.
+func TestCLIFactsAndReadinessFromRealAPI(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.OpenSQLite(filepath.Join(dir, "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := api.New(st, nil, dir, dir)
+	agent := s.AgentHandler()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Model the harness session surface: the real gate marks the request;
+		// this fixture talks to the participant mux without the auth middleware.
+		r = r.WithContext(api.WithAgentSurface(r.Context()))
+		if strings.HasPrefix(r.URL.Path, "/p/p1/") {
+			scoped := r.Clone(r.Context())
+			scoped.URL.Path = strings.TrimPrefix(r.URL.Path, "/p/p1")
+			agent.ServeHTTP(w, scoped)
+			return
+		}
+		agent.ServeHTTP(w, r)
+	})
+	srv := testutil.NewServer(t, handler)
+	t.Cleanup(srv.Close)
+
+	ev, err := st.AddEvidence(model.Evidence{URI: "in_1/raw/ok.txt", Name: "ok.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := st.AddFact(model.Fact{
+		Kind: "vuln", Title: "部分缺失的结论", Summary: "两份声明，其中一份不可读",
+		Doc: "正文", EvidenceIDs: []string{ev.ID},
+		DeclaredConfidence: "observed", ConfidenceSource: model.ValueSourceDeclared,
+		Proof: "dynamic", ProofSource: model.ValueSourceDeclared,
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	urlOnly, err := st.AddFact(model.Fact{
+		Kind: "vuln", Title: "只有外部链接的结论", Summary: "只留外部链接",
+		Refs: []model.Ref{
+			{Scheme: model.RefURL, Locator: "https://target.example/admin"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawn, err := st.AddFact(model.Fact{
+		Kind: "vuln", Title: "已撤回的引用", Summary: "旧摘要",
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/old.txt"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.WithdrawFact(withdrawn.ID, "operator", "", "测试撤回：不再作为当前前提"); err != nil {
+		t.Fatal(err)
+	}
+	in, err := st.CreateIntent(model.Intent{
+		Title:       "挂载引用前提",
+		FromFactIDs: []string{mixed.ID, urlOnly.ID, withdrawn.ID, "f_missing"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env := cliTestEnv(srv.URL + "/p/p1/api")
+
+	// 1) List: real factView rows. The explicit observed/dynamic fact renders
+	// declared (it has no source on the wire to recompute from), refs appear,
+	// and the withdrawn withheld row prints withdrawn=true with no refs/body.
+	listOut, errOut, code := runCLITestEnv(t, srv, env, "facts", "--limit", "10")
+	if code != 0 {
+		t.Fatalf("list exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, listOut, false, "")
+	cliAssertModelReadable(t, listOut)
+	mixedRow := cliFindLine(t, listOut, "type=fact\tid="+mixed.ID)
+	for key, want := range map[string]string{
+		"withdrawn": "false", "declared_confidence": "observed", "confidence_state": "declared",
+		"proof": "dynamic", "proof_state": "declared", "evidence": "1",
+		"refs_count": "1", "refs": "file:raw/missing.txt",
+	} {
+		if got := cliFieldValue(mixedRow, key); got != want {
+			t.Fatalf("real list row %s = %q, want %q: %q", key, got, want, mixedRow)
+		}
+	}
+	if !strings.HasSuffix(mixedRow, "\tsummary=两份声明，其中一份不可读\trefs_count=1\trefs=file:raw/missing.txt") {
+		t.Fatalf("real list row does not append refs after the summary fields: %q", mixedRow)
+	}
+	urlRow := cliFindLine(t, listOut, "type=fact\tid="+urlOnly.ID)
+	if cliFieldValue(urlRow, "refs_count") != "1" || cliFieldValue(urlRow, "refs") != "url:https://target.example/admin" {
+		t.Fatalf("real url-only list row lost refs: %q", urlRow)
+	}
+	withdrawnRow := cliFindLine(t, listOut, "type=fact\tid="+withdrawn.ID)
+	if cliFieldValue(withdrawnRow, "withdrawn") != "true" || cliFieldValue(withdrawnRow, "withdrawn_at") != "" ||
+		cliFieldValue(withdrawnRow, "withheld_reason") != "withdrawn" {
+		t.Fatalf("real withdrawn list row wrong: %q", withdrawnRow)
+	}
+	for _, absent := range []string{"refs_count", "refs", "refs_truncated", "claim_version", "title", "summary", "evidence"} {
+		if cliHasField(withdrawnRow, absent) {
+			t.Fatalf("real withdrawn list row leaked %s: %q", absent, withdrawnRow)
+		}
+	}
+	for _, leaked := range []string{"raw/old.txt", "已撤回的引用", "旧摘要"} {
+		if strings.Contains(listOut, leaked) {
+			t.Fatalf("real facts list leaked withdrawn content %q:\n%s", leaked, listOut)
+		}
+	}
+
+	// 2) Detail: real factJSON. List and detail agree on the derived state; the
+	// fact_meta appends refs; the withheld detail prints the real retracted_at
+	// (which the factView list omits) and no refs/body.
+	detailOut, errOut, code := runCLITestEnv(t, srv, env, "facts", "--ids", mixed.ID)
+	if code != 0 {
+		t.Fatalf("detail exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, detailOut, false, "")
+	cliAssertModelReadable(t, detailOut)
+	mixedHead := cliFindLine(t, detailOut, "type=fact\tid="+mixed.ID)
+	for _, key := range []string{"withdrawn", "confidence_state", "proof_state"} {
+		if l, d := cliFieldValue(mixedRow, key), cliFieldValue(mixedHead, key); l != d {
+			t.Fatalf("list/detail disagree on %s: list=%q detail=%q\nlist: %q\ndetail: %q", key, l, d, mixedRow, mixedHead)
+		}
+	}
+	if cliFieldValue(mixedHead, "confidence_state") != "declared" || cliFieldValue(mixedHead, "proof_state") != "declared" {
+		t.Fatalf("real detail head wrong provenance: %q", mixedHead)
+	}
+	mixedMeta := cliFindLine(t, detailOut, "type=fact_meta\tfact="+mixed.ID)
+	if !strings.HasSuffix(mixedMeta, "\tsource_ref=\tseverity=\ttags=\trefs_count=1\trefs=file:raw/missing.txt") {
+		t.Fatalf("real fact_meta does not append refs after its existing fields: %q", mixedMeta)
+	}
+
+	detailWithdrawn, errOut, code := runCLITestEnv(t, srv, env, "facts", "--ids", withdrawn.ID)
+	if code != 0 {
+		t.Fatalf("withdrawn detail exit = %d, stderr = %s", code, errOut)
+	}
+	withdrawnHead := cliFindLine(t, detailWithdrawn, "type=fact\tid="+withdrawn.ID)
+	if cliFieldValue(withdrawnHead, "withdrawn") != "true" || cliFieldValue(withdrawnHead, "withheld_reason") != "withdrawn" {
+		t.Fatalf("real withdrawn detail row wrong: %q", withdrawnHead)
+	}
+	if cliFieldValue(withdrawnHead, "withdrawn_at") == "" {
+		t.Fatalf("real withdrawn detail dropped the retracted_at the detail wire carries: %q", withdrawnHead)
+	}
+	for _, contentRow := range []string{"type=fact_meta", "refs_count", "refs=", "refs_truncated"} {
+		if strings.Contains(detailWithdrawn, contentRow) {
+			t.Fatalf("real withheld detail rendered %q:\n%s", contentRow, detailWithdrawn)
+		}
+	}
+	for _, leaked := range []string{"raw/old.txt", "已撤回的引用", "旧摘要"} {
+		if strings.Contains(detailWithdrawn, leaked) {
+			t.Fatalf("real withheld detail leaked %q:\n%s", leaked, detailWithdrawn)
+		}
+	}
+
+	// 3) Readiness: recorded premises carry the refs the API exposes; the
+	// withdrawn premise and missing mount carry none, and no old ref leaks.
+	readyOut, errOut, code := runCLITestEnv(t, srv, env, "readiness", "--intent", in.ID)
+	if code != 0 {
+		t.Fatalf("readiness exit = %d, stderr = %s", code, errOut)
+	}
+	cliAssertTrailer(t, readyOut, false, "")
+	cliAssertModelReadable(t, readyOut)
+	for id, wantRefs := range map[string]string{
+		mixed.ID:   "file:raw/missing.txt",
+		urlOnly.ID: "url:https://target.example/admin",
+	} {
+		row := cliFindLine(t, readyOut, "type=premise\tid="+id)
+		if !strings.Contains(row, "\trefs_count=1\trefs="+wantRefs+"\tobserved_at=") {
+			t.Fatalf("real readiness premise %s refs wrong: %q", id, row)
+		}
+	}
+	for _, id := range []string{withdrawn.ID, "f_missing"} {
+		other := cliFindLine(t, readyOut, "type=premise\tid="+id)
+		for _, absent := range []string{"refs_count", "refs", "refs_truncated"} {
+			if cliHasField(other, absent) {
+				t.Fatalf("real premise %s printed %s: %q", id, absent, other)
+			}
+		}
+	}
+	if strings.Contains(readyOut, "raw/old.txt") {
+		t.Fatalf("real readiness exposed the withdrawn premise's old refs:\n%s", readyOut)
 	}
 }
 

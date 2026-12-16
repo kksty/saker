@@ -5,13 +5,13 @@ description: 执行者平台手册：身份、登录材料与浏览器现场、�
 
 # 协作
 
-`GET $API/intents/<id>/readiness`（原生 `saker_readiness` 同口径）列出本意图挂载的事实：首行给 `intent`、`target_entity_refs`、`premises`，随后顶部 `notice` 说明它不分页、被截断时走 HTTP 读全部；每条给状态、断言版本（未知省略）、观察/生效时间、`entity_ref`/`scope`（跨目标标 `premise_out_of_scope=true`，不拦派发）、`integrity` 与原因，有当前断言的有效通过核验时给 `review_id`/`verifier_run`；缺失不等于未核验或未通过。原生读不哈希原件：有证据的前提默认 `integrity=not_checked`（不是通过）；要在返回里得到 `intact`/`missing`/`invalid`，经 HTTP 请求同地址加 `?verify_bytes=1`（会重新哈希原件）。挂载表示这条意图建立在这些事实上，不代表它们已成立；是否采信按正文、证据和核验记录自己判断。执行者不改别人的事实与核验记录；自己的声明可更正，写错的整条可撤回。
+`GET $API/intents/<id>/readiness`（原生 `saker_readiness` 同口径）列出本意图挂载的事实：首行给 `intent`、`target_entity_refs`、`premises`，随后顶部 `notice` 说明它不分页、被截断时走 HTTP 读全部；每条给状态、断言版本（未知省略）、观察/生效时间、`entity_ref`/`scope`（跨目标标 `premise_out_of_scope=true`，不拦派发）、`integrity` 与原因，有当前断言的有效通过核验时给 `review_id`/`verifier_run`，缺失不等于未核验或未通过；`recorded` 行还给 `evidence`（已登记证据数）、按需的 `declared_evidence`/`evidence_incomplete`/`evidence_note`（保留可解析文件声明路径集合但未确认全部登记时）与 `refs`（缺失文件/URL/artifact 引用，无已登记原件，不计入证据）；`withdrawn`/`missing` 行不输出 `refs`。原生读不哈希原件：有证据的前提默认 `integrity=not_checked`（不是通过）；要在返回里得到 `intact`/`missing`/`invalid`，经 HTTP 请求同地址加 `?verify_bytes=1`（会重新哈希原件）。挂载表示这条意图建立在这些事实上，不代表它们已成立；是否采信按正文、证据和核验记录自己判断。执行者不改别人的事实与核验记录；自己的声明可更正，写错的整条可撤回。
 
 事实可声明 `entity_ref` 记录明确的实体身份；经验声明可带 `from_fact_ids` 和 `pattern`，关联已有来源及明确的有向关系；系统记录本轮来源 run 和事实版本。未声明的身份和来源不自动猜补。匹配结果只描述已记录的条件，`unknown` 不表示成立。
 
 发消息引用事实时用事实 ID（`POST $API/messages` 的引用字段是 `fact_refs`）；对方提示词会渲染所引事实的 `entity_ref` 与相对其目标的归属，其他目标的记录只作类比，不构成本目标证据。没有引用事实的判断会标「未附本目标证据」。跨目标的经验只作打法参考，不当成当前目标的事实前提。
 
-声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的声明 schema 只有一处：本轮任务书的「事实写入」。本节只说明这些身份字段在协作接口里的用途，不重复定义另一套 schema。`claim_form`、`confidence`、`proof` 不写即未声明：平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面用「形态未声明」「基础值未声明」「复现方式未记录」或「历史兼容，未确认显式声明」标出缺省与旧兼容值，不要把它们当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图（intent），事实行不写：事实级引用不入账，写了会被忽略并记一条告警。
+声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的 schema 只有一处：本轮任务书的「事实写入」，不重复定义；本节只说明身份字段在协作接口里的用途。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
 
 一条事实只写一种断言。观察句与判断句混写，会让自动重算把判断当成观察盖章：
 
@@ -22,11 +22,7 @@ description: 执行者平台手册：身份、登录材料与浏览器现场、�
 
 一条事实是否成立由读它的人按正文、证据判断，不由账本盖状态：只重申原件里能直接读出的值的条目（`host`/`service` 的原值条目、`artifact`/`loot` 的原件属性）是观察，其余判断要写清能证伪它的最小重跑。`note` 只作线索。
 
-你的身份在 case 目录的 `.saker/identity.json`：`token` 只对**本轮**有效，`api_base` 是控制面地址，
-`project_id`、`participant_id`、`run_id`、`generation` 是服务端发给你的身份。不要在 fact、
-playbook、证据、消息正文或日志里复制 token；本轮结束它就失效。`.saker/auth` 是同一凭据的一行现成
-`Authorization: Bearer …`；每个命令里 `$SAKER_AUTH` / `$SAKER_API` / `$SAKER_AGENT` / `$SAKER_BATTLE` /
-`$SAKER_PROJECT` / `$SAKER_SELF` 已经注入（本轮令牌），优先直接用，文件只在为空时兜底。
+你的身份在 case 目录的 `.saker/identity.json`：`token` 只对**本轮**有效，`api_base` 是控制面地址，`project_id`、`participant_id`、`run_id`、`generation` 是服务端发给你的身份。不要在 fact、playbook、证据、消息正文或日志里复制 token。`.saker/auth` 是同一凭据的一行现成 `Authorization: Bearer …`；`$SAKER_AUTH` / `$SAKER_API` / `$SAKER_AGENT` / `$SAKER_BATTLE` / `$SAKER_PROJECT` / `$SAKER_SELF` 已注入（本轮令牌），优先直接用，文件只在为空时兜底。
 
 控制面接口在 `${api_base}/agent/${project_id}/api`。下面的变量已经可用；为空时（非 bash 或注入失败）
 再按文件构造（Git Bash 自带 sed）：
@@ -65,16 +61,16 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 
 操作员可直接在意图或插话中提供用户名密码；在当前指派内自行登录，不要求对方先导入文件或提前登录。只有扫码、验证码、手机或设备确认等需要真人介入时才申请交接。
 
-多站点可复用同一浏览器，先用 harness 原生工具列出页面并根据实际 URL 选中目标标签页，不能假定 attach 的第一个页面就是目标。相同站点的不同账号必须分别建立独立浏览器上下文/会话，并记录账号与 session 的对应关系；不能用两个共享上下文的标签页隔离账号，也不能在同伴使用的现场里切换身份。外部 CDP 的账号隔离需要不同用户目录与端口。同一 CDP 只登记一次，由持有者串行操作。
+多站点可复用同一浏览器，先用 harness 原生工具列出页面并按实际 URL 选中目标标签页，不能假定 attach 的第一个页面就是目标。相同站点的不同账号必须分别建立独立浏览器上下文/会话，并记录账号与 session 的对应关系；不能用两个共享上下文的标签页隔离账号，也不能在同伴使用的现场里切换身份。外部 CDP 的账号隔离需要不同用户目录与端口；同一 CDP 只登记一次，由持有者串行操作。
 
-- `GET $API/access`：操作员提供的登录材料元数据。状态/请求材料可由 `GET $API/access/<id>/material` 读取，派发时也会准备 `.saker/access/index.json` 和对应文件。浏览器绑定在领取后读取，不再无条件复制给每个执行者。
+- `GET $API/access`：操作员提供的登录材料元数据。状态/请求材料可由 `GET $API/access/<id>/material` 读取；派发时也会准备 `.saker/access/index.json` 和对应文件。浏览器绑定在领取后读取，不再无条件复制给每个执行者。
 - 使用共享浏览器现场前，`POST $API/access/<id>/lease`，正文 `{"action":"acquire","note":"本轮使用目的"}`。服务端绑定你的 run 和代次，返回 `lease.id`；重复领取同一份占用是幂等的，其他持有者占用时返回 409，不循环抢占。占用者与状态由 `GET $API/access` 查看；可与同伴协商或转做其他独立工作。
 - 领取成功后，`GET $API/access/<id>/material?lease_id=<领取返回的 id>` 获取浏览器 session 和可选 CDP 地址。现场必须与本轮的执行宿主一致；跨宿主使用状态文件。工具用法由 harness 提供，租约不验证登录有效性。
 - 浏览器操作全部完成后，`POST $API/access/<id>/lease`，正文 `{"action":"release","lease_id":"bl_x"}` 归还。lease_id 属于这一次领取，旧 run/旧代次不能归还新占用。人工交接或本轮结束前，若现场没有在途操作则先归还；若结果不明，保留占用并说明情况。结束、取消、重启或超时不会自动把未知现场转交别人，操作员确认空闲后才能恢复。此协作锁覆盖已注册现场与控制面操作，不是原生工具或外部 CDP 的沙箱。
 - 状态文件只覆盖 Cookie 和 localStorage；使用后验证实际账号、角色、租户及受保护资源。一次工具返回或人工点击完成，都不是登录有效的证据。材料过期或无法迁移时交回人工，保留原现场。
 - `GET $API/artifacts?run=<run_id>&q=<关键词>&limit=50` 查原生结果元数据，`GET $API/artifacts/data?ref=<URL 编码后的 ref>` 读原件。原件不是已确认发现；确实使用它支持结论时，在 facts 声明的 evidence 中写 `{"artifact":"run_id/result_id"}`，由控制面取回对应字节。
 - 需要人工登录、扫码、验证码或设备确认时，先保存事实和交接笔记，再 `POST $API/intents/<自己的 intent_id>/operator`，正文 `{"request":"需要操作员完成什么、当前页面在哪里","access_ids":["ac_x"]}`。登记后控制面以 `operator_wait` 停止当前 turn 并保留会话，意图转为 waiting、不占执行槽，也不让控制面空转等人。
-- 自己已打开的登录窗口尚未登记时，可在同一次申请中带 `browser`：`{"request":"请在已打开的窗口扫码；目标页面 https://app.example/login，当前使用测试账号 A","browser":{"origin":"https://app.example/login","session":"本轮真实的浏览器session","name":"站点 · 账号 A"}}`。先用 harness 原生工具打开可见（headed）的独立会话，再填写真实 session；控制面自动绑定本轮实际宿主并关联材料，操作员无需选择宿主。不要填 AOP 会话 ID 或编造浏览器 session。复用已经登记的现场时只传 access_ids，不重复登记。同一申请可关联多份现场，说明每个站点和账号分别需要什么操作，不在说明里重复密码或 Token。
+- 自己已打开的登录窗口尚未登记时，可在同一次申请中带 `browser`：`{"request":"请在已打开的窗口扫码；目标页面 https://app.example/login，当前使用测试账号 A","browser":{"origin":"https://app.example/login","session":"本轮真实的浏览器session","name":"站点 · 账号 A"}}`。先用 harness 原生工具打开可见（headed）的独立会话，再填写真实 session；控制面自动绑定本轮实际宿主并关联材料，操作员无需选择宿主。不要填 AOP 会话 ID 或编造浏览器 session。复用已登记的现场时只传 access_ids；同一申请可关联多份现场，说明每个站点和账号分别需要什么操作，不在说明里重复密码或 Token。
 - 尚未打开窗口时可省略 `browser.session`，保留 `browser.origin`；操作员点击打开时会在你的宿主新建可见浏览器。外部调试浏览器可提供 `browser.cdp_url`，不强制填写 origin。已有真实 session 的打开按钮只检查当前页面，保留二维码、验证码及原页面，不重新导航。完成回执后读取关联材料、领取现场并验证，再继续原任务。
 - 人工回执从控制台「访问与交接」提交，参与者不能代替操作员确认。`resolution=completed` 仅表示操作员完成动作，仍须核对现场；`resolution=unavailable` 表示没有完成且前提未获得，读取原因与测试约束，按当前实际访问能力继续。需要登录才能验证的部分注明未覆盖或停放，不等于安全结论；没有新条件时不重复索要同一已明确不可用的前提。
 
@@ -209,7 +205,7 @@ curl -s -H "$AUTH" "$API/facts?q=thinkphp&kind=vuln"
 curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记录）
 ```
 
-`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。`evidence` 是已登记证据数；若同时出现 `declared_evidence`、`declared_evidence_paths` 与 `evidence_incomplete=true`，表示账本保留了完整的声明路径集合但尚未确认全部登记（可能尚未收口或保全未成功）：声明路径是原始件清单、其中可能已有登记项，不是未登记项清单；`evidence_note` 说明具体未登记项账本未记录、无法确定，不要用数量相减猜缺失项。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
+`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。`evidence` 是已登记证据数；若同时出现 `declared_evidence`、`declared_evidence_paths` 与 `evidence_incomplete=true`，表示账本保留了可解析文件声明路径集合但尚未确认全部登记（可能尚未收口或保全未成功）：声明路径是原始件清单、其中可能已有登记项，不是未登记项清单，也不是完整声明集合；`evidence_note` 说明具体未登记项账本未记录、无法确定，不要用数量相减猜缺失项。缺失文件、URL、artifact 等无已登记原件的引用另给 `refs_count`/`refs`（逗号分隔 `file:`/`url:`/`artifact:`，400 字符截断带 `refs_truncated`；`refs_count` 为全量；不计入 `evidence`，不是「没有证据」）；`withheld` 行不输出 refs，未遮罩的 withdrawn 行（操作员/显式历史读）仍按其 refs 输出。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
 `.evidence/objects/<摘要>`），按本轮 case 目录解析时在前面加 `../`；已有原件就引用它，不要重复采集。
 复核记录不在执行者的接口里，原件是否完整看 readiness 的校验结果。别人的结论按账本现状读取，要引用就说明来源与证据。
 

@@ -1433,3 +1433,136 @@ func TestRenderFactEvidencePreservationStates(t *testing.T) {
 		}
 	}
 }
+
+// Refs are citations that have no registered original (a file the run named
+// that is gone, a URL, an artifact id). They are not evidence and not part of
+// the retained declared-file path set. The task-book/handoff row must name
+// them and say they are not counted as registered evidence; it must never call
+// such a fact "未声明证据". A withheld or withdrawn row renders no refs, and a
+// fact without refs keeps its previous bytes.
+func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
+	missing := model.Fact{ID: "f_missing", Kind: "vuln", Title: "缺失材料的结论",
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}}}
+	shown := renderFact(missing)
+	for _, want := range []string{
+		"证据：已登记 0 条",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：file:raw/missing.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("missing-file rendering missing %q:\n%s", want, shown)
+		}
+	}
+	for _, bad := range []string{"未声明证据", "无已知原件", "声明路径"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("missing-file rendering carries misleading %q:\n%s", bad, shown)
+		}
+	}
+
+	mixed := model.Fact{ID: "f_mixed", Kind: "vuln", Title: "部分缺失的结论",
+		EvidenceIDs: []string{"e_ok"},
+		Refs:        []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}}}
+	shown = renderFact(mixed)
+	for _, want := range []string{
+		"证据：已登记 1 条",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：file:raw/missing.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("mixed rendering missing %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "未声明证据") || strings.Contains(shown, "未完整保全") {
+		t.Fatalf("mixed evidence+refs rendering is misleading:\n%s", shown)
+	}
+
+	urlOnly := model.Fact{ID: "f_url", Kind: "vuln", Title: "只有外部链接的结论",
+		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target.example/admin"}}}
+	shown = renderFact(urlOnly)
+	for _, want := range []string{
+		"证据：已登记 0 条",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：url:https://target.example/admin",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("url-only rendering missing %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "未声明证据") {
+		t.Fatalf("url-only rendering still says 未声明证据:\n%s", shown)
+	}
+
+	// A fact that is both partially preserved and missing a cited file: the
+	// existing evidence/declared-path lines stay, and the refs line follows
+	// them with the artifact scheme named.
+	both := model.Fact{ID: "f_both", Kind: "vuln", Title: "部分保全且缺文件",
+		EvidenceIDs:     []string{"e_ok"},
+		PendingEvidence: []string{"raw/a.txt", "raw/b.txt"},
+		Refs:            []model.Ref{{Scheme: model.RefArtifact, Locator: "ax_1"}}}
+	shown = renderFact(both)
+	evidenceAt := strings.Index(shown, "证据：已登记 1 条；声明原件 2 份，未完整保全。")
+	declaredAt := strings.Index(shown, "声明路径（其中可能已有登记项）：raw/a.txt、raw/b.txt")
+	refsAt := strings.Index(shown, "引用：另有 1 项引用无已登记原件（不计入已登记证据）：artifact:ax_1")
+	if evidenceAt < 0 || declaredAt < 0 || refsAt < 0 || !(evidenceAt < declaredAt && declaredAt < refsAt) {
+		t.Fatalf("pending+refs rendering/order wrong (evidence=%d declared=%d refs=%d):\n%s",
+			evidenceAt, declaredAt, refsAt, shown)
+	}
+
+	// Many refs: the count is the full number, the printed list is clipped and
+	// marked as truncated.
+	many := model.Fact{ID: "f_many", Kind: "vuln", Title: "多条引用"}
+	for i := 0; i < 60; i++ {
+		many.Refs = append(many.Refs, model.Ref{Scheme: model.RefFile, Locator: fmt.Sprintf("raw/ref-%02d.txt", i)})
+	}
+	shown = renderFact(many)
+	for _, want := range []string{
+		"证据：已登记 0 条",
+		"引用：另有 60 项引用无已登记原件（不计入已登记证据；列表已截断）：file:raw/ref-00.txt、",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("many-refs rendering missing %q:\n%s", want, shown)
+		}
+	}
+
+	// A stored ref whose locator text is empty is still a recorded citation:
+	// the row must not fall back to "未声明证据".
+	blank := model.Fact{ID: "f_blank", Kind: "vuln", Title: "引用位置缺失",
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "  "}}}
+	shown = renderFact(blank)
+	if strings.Contains(shown, "未声明证据") ||
+		!strings.Contains(shown, "引用：另有 1 项引用无已登记原件（不计入已登记证据）：（引用位置未记录）") {
+		t.Fatalf("blank-locator ref rendering wrong:\n%s", shown)
+	}
+
+	// No refs: the old bytes stay byte-for-byte (no refs line at all).
+	plain := model.Fact{ID: "f_plain", Kind: "vuln", Title: "没有证据"}
+	shown = renderFact(plain)
+	if !strings.Contains(shown, "证据：无（未声明证据或无已知原件）") || strings.Contains(shown, "引用：") {
+		t.Fatalf("no-ref rendering changed:\n%s", shown)
+	}
+
+	// Withheld rows stop before the evidence section: a stale refs list must
+	// not leak through the placeholder.
+	hidden := model.Fact{
+		ID: "f_hidden", Kind: "vuln", Title: "旧标题",
+		Refs:     []model.Ref{{Scheme: model.RefFile, Locator: "raw/old.txt"}},
+		Withheld: &model.FactWithheld{Reason: model.WithheldAssertionChanged, Note: "本次读取未展示正文：该记录已有更新断言"},
+	}
+	shown = renderFact(hidden)
+	for _, bad := range []string{"raw/old.txt", "引用：", "已登记"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("withheld rendering leaked %q:\n%s", bad, shown)
+		}
+	}
+
+	// A withdrawn row is not a current premise: its refs are not rendered.
+	retractedAt := time.Now()
+	withdrawn := model.Fact{
+		ID: "f_withdrawn", Kind: "vuln", Title: "已撤回的结论",
+		Refs:        []model.Ref{{Scheme: model.RefFile, Locator: "raw/old.txt"}},
+		RetractedAt: &retractedAt,
+	}
+	shown = renderFact(withdrawn)
+	for _, bad := range []string{"raw/old.txt", "引用：", "已登记"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("withdrawn rendering leaked %q:\n%s", bad, shown)
+		}
+	}
+}

@@ -539,3 +539,28 @@ test('filtering project settings retains an unsaved field on the hidden card', a
   await act(async () => field('筛选项目设置').props.onChange({ target: { value: '' } }))
   assert.equal(field('甲 的执行者并发').props.value, '3')
 })
+
+// The settings save is one atomic manifest write server-side now; when that
+// write fails the answer is a 500 with the storage reason (not 404). The card
+// must keep the operator's draft, keep the "未保存" marker and show that
+// reason, so the same save can be retried instead of silently reverting.
+test('a failed project settings save keeps the draft and shows the server reason', async () => {
+  await mountSettings({}, undefined, [
+    { id: 'alpha', name: '甲', running: 0, max_runs: 1, max_runs_effective: 1 },
+  ])
+  await act(async () => button('项目设置').props.onClick())
+  const field = (label: string) => renderer!.root.findAllByType('input').find(n => n.props['aria-label'] === label)!
+  await act(async () => field('甲 的执行者并发').props.onChange({ target: { value: '3' } }))
+  assert.match(renderedText(renderer!.root), /未保存/)
+
+  api.updateProject = async () => {
+    throw new ApiError(500, '项目设置未保存（两个字段都没有写入）：rename project.json.tmp: Access is denied.', 'project_settings_write_failed')
+  }
+  await act(async () => button('保存项目设置').props.onClick())
+
+  // The draft the operator typed is still there (not rolled back to 1), the
+  // dirty marker remains, and the server's reason is visible.
+  assert.equal(field('甲 的执行者并发').props.value, '3')
+  assert.match(renderedText(renderer!.root), /保存失败：项目设置未保存（两个字段都没有写入）：rename project\.json\.tmp: Access is denied\./)
+  assert.match(renderedText(renderer!.root), /未保存/)
+})

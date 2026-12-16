@@ -14,6 +14,14 @@
     "max_tokens": 1100,
     "thinking": "disabled"
   },
+  "evidence_scope": {
+    "frozen_material_date": "2026-12-14",
+    "s_material": "historical (pre-6.19): frozen S material carries declared_confidence: observed and the old claim_hash; current board/WorkingContext projection differs, so S-side current parity is not claimed",
+    "o_material": "current-applicable: operator-view rendering (node) and Go O-side retrieval.Revisions projection parity still pass",
+    "material_checks": "186/186 checks only validate the frozen material's internal boundary/source rules, not parity with current projection",
+    "model_results": "42/42 and 186/186 are 2026-12-14 old-material historical results; re-freeze S material and re-run before using S as current evidence",
+    "projection_check": "check_projection.py checks current-applicable O-side parity; the historical S drift diagnostic is skipped by default and visible with --include-historical-s"
+  },
   "rules": {
     "version": "saker.eval.p1-display.rules/1",
     "groups": [

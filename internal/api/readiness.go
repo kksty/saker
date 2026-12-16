@@ -33,17 +33,27 @@ type premiseReadiness struct {
 	// Integrity is the byte check of the fact's registered originals.
 	Integrity string `json:"integrity"`
 	// Evidence is the number of registered evidence rows (len(EvidenceIDs)).
-	// DeclaredEvidence is the size of the full declared original path set the
-	// row retains while preservation is incomplete; it is NOT the number of
-	// pending/unregistered items and the declared paths may include already
-	// registered entries. EvidenceIncomplete marks that retained set, and
-	// EvidenceNote spells out the uncertainty (which paths are unregistered is
-	// not recorded by the ledger). These are read-side fields, not a verdict;
-	// readiness never carries the declared paths themselves.
+	// DeclaredEvidence is the size of the retained resolvable-file declaration
+	// path set the row keeps while preservation is incomplete; it is NOT the
+	// number of pending/unregistered items and the declared paths may include
+	// already registered entries. It is also NOT the complete citation set the
+	// writer declared: missing files, URLs and artifacts live in Refs, are never
+	// counted as evidence and are not part of this set. EvidenceIncomplete
+	// marks that retained set, and EvidenceNote spells out the uncertainty
+	// (which paths are unregistered is not recorded by the ledger). These are
+	// read-side fields, not a verdict; readiness never carries the declared
+	// paths themselves.
 	Evidence           int    `json:"evidence"`
 	DeclaredEvidence   int    `json:"declared_evidence,omitempty"`
 	EvidenceIncomplete bool   `json:"evidence_incomplete,omitempty"`
 	EvidenceNote       string `json:"evidence_note,omitempty"`
+	// Refs are the fact's citations that have no registered original (a file
+	// that is gone, a URL, an artifact id), in the same {scheme,locator} shape
+	// as the agent fact view. They are citations, not evidence, and are not the
+	// declared path set. Only a recorded premise row exposes them: a withdrawn
+	// row is not a current premise and a missing mount has no fact to read, so
+	// neither newly exposes citations (operator and session alike).
+	Refs []model.Ref `json:"refs,omitempty"`
 	// Reason explains a missing row or a non-intact original.
 	Reason string `json:"reason,omitempty"`
 	// Notice is the reminder that the producing direction has not settled.
@@ -127,6 +137,9 @@ func (s *Server) readinessFromInputs(inputs readinessInputs, in model.Intent, ch
 			EvidenceIncomplete: readout.EvidenceIncomplete, EvidenceNote: readout.EvidenceNote,
 			Integrity: "none",
 			EntityRef: f.EntityRef, Scope: scope, OutOfScope: scope == board.EntityScopeOther,
+		}
+		if status == premiseRecorded && len(f.Refs) > 0 {
+			row.Refs = append([]model.Ref(nil), f.Refs...)
 		}
 		if f.ObservedAt != nil {
 			row.ObservedAt = f.ObservedAt.Format(observedAtLayout)

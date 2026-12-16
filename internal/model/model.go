@@ -694,12 +694,15 @@ type Fact struct {
 	// Provenance only, excluded from claimHash, never backfilled on read.
 	ProofSource string   `json:"proof_source,omitempty"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty"`
-	// PendingEvidence is the full declared original path set retained while a
-	// declaration is not confirmed fully registered (still running, or
-	// settlement failed to preserve one or more declared paths). The legacy
-	// field name and JSON key are kept for storage/old-JSON compatibility; it is
-	// NOT a list of only-unregistered paths and its length is NOT a pending
-	// count: already registered items may appear in it. Read projections expose
+	// PendingEvidence is the retained resolvable-file declaration path set while
+	// a declaration is not confirmed fully registered (still running, or
+	// settlement failed to preserve one or more declared file paths). It is NOT
+	// the complete set of citations the writer declared: files that were already
+	// missing at declaration time, URLs and artifact ids never enter it; they
+	// are recorded in Refs and are never counted as evidence. The legacy field
+	// name and JSON key are kept for storage/old-JSON compatibility; it is NOT a
+	// list of only-unregistered paths and its length is NOT a pending count:
+	// already registered items may appear in it. Read projections expose
 	// declared_evidence/declared_evidence_paths plus the registered count and
 	// evidence_incomplete instead. It is display state, not part of the
 	// assertion: excluded from claimHash, never counts as evidence, and a fully
@@ -714,7 +717,10 @@ type Fact struct {
 	// a URL (only a human can open it), a tool artifact (waiting for the
 	// artifact store), or a file the run named that is gone. They are recorded
 	// instead of dropping the fact: a finding whose only support was a live URL
-	// still deserves a line in "scope and limitations" (D44).
+	// still deserves a line in "scope and limitations" (D44). They are separate
+	// from PendingEvidence/declared evidence: never registered, never counted as
+	// evidence, never part of the declared original path set, and read surfaces
+	// must present them as citations without a registered original.
 	Refs []Ref `json:"refs,omitempty"`
 	// The withdrawal bookkeeping below records that the authoring direction or
 	// the operator said "this record should not stand". Withdrawn is the only

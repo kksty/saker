@@ -502,35 +502,65 @@ func conditionInCell(label string, wanted []string) bool {
 	return false
 }
 
+// refsOnlyPartialReason / refsAlsoPartialReason name the gap left by citations
+// that have no registered original (a missing file, a URL, an artifact id).
+// Refs are never evidence, so any fact carrying them is partial material even
+// when its registered evidence rows are verifiable: "full" means every
+// declared citation has a verifiable registered original and nothing is
+// pending. There are two wordings because a ref-only fact has no other
+// material at all, while a fact with registered evidence (or another gap) has
+// these citations *besides* what is already listed.
+const (
+	refsOnlyPartialReason = "只有引用，没有可核对的原件"
+	refsAlsoPartialReason = "另有引用没有可核对的原件（文件缺失、URL 或 artifact，未计入已登记证据）"
+)
+
 // partialReason says why one fact is only partial material, or "" when it is
-// not material this receipt classifies. It reads recorded fields only: the
-// declared citations, the pending declaration list, and the evidence rows.
+// not material this receipt classifies (or is full material: every registered
+// evidence row is verifiable, no retained declaration set is unconfirmed, no
+// citation lacks an original, and the kind can support a conclusion). It reads
+// recorded fields only: the registered evidence rows, the retained
+// resolvable-file declaration set (PendingEvidence), and the refs.
 func partialReason(f model.Fact, byEvidence map[string]model.Evidence) string {
+	refs := len(f.Refs) > 0
+	withRefs := func(reason string) string {
+		if !refs {
+			return reason
+		}
+		if reason == "" {
+			return refsAlsoPartialReason
+		}
+		return reason + "；" + refsAlsoPartialReason
+	}
 	if len(f.EvidenceIDs) == 0 {
 		if len(f.PendingEvidence) > 0 {
-			return "声明了原件但未确认登记（可能尚未收口或保全未成功；具体未登记项未记录）"
+			return withRefs("声明了原件但未确认登记（可能尚未收口或保全未成功；具体未登记项未记录）")
 		}
-		if len(f.Refs) > 0 {
-			return "只有引用，没有可核对的原件"
+		if refs {
+			return refsOnlyPartialReason
 		}
 		return ""
 	}
 	for _, id := range f.EvidenceIDs {
 		e, ok := byEvidence[id]
 		if !ok {
-			return "引用的证据行不在账本里"
+			return withRefs("引用的证据行不在账本里")
 		}
 		if !store.EvidenceVerifiable(e) {
-			return "原件没有保全摘要，不能复核"
+			return withRefs("原件没有保全摘要，不能复核")
 		}
 	}
 	if len(f.PendingEvidence) > 0 {
-		return "声明原件未完整保全（具体未登记项未记录）"
+		return withRefs("声明原件未完整保全（具体未登记项未记录）")
 	}
 	if !model.ReviewableKind(f.Kind) {
 		// A clue with a verified original is still a clue: material to read,
 		// not a conclusion the goal can rest on.
-		return "线索（" + f.Kind + "），不是结论"
+		clue := "线索（" + f.Kind + "），不是结论"
+		if refs {
+			return clue + "；" + refsAlsoPartialReason
+		}
+		return clue
 	}
-	return ""
+	return withRefs("")
 }

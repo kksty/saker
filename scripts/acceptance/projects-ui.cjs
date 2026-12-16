@@ -12,6 +12,33 @@ const chrome = spawn(process.env.SAKER_CHROME || 'C:/Program Files/Google/Chrome
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const projects = ['第一个项目', '第二个项目'].map((name, i) => ({ id: 'p' + i, name, scope: i ? 'portal.example.test' : undefined, running: 0, intents: 0, facts: 0, evidence: 0, created: '2026-11-12', max_runs_effective: 4 }));
 let holdReads = false, reads = [], deletes = [], failures = false;
+// ---- export/import receipt fixtures (docs/07 §3) ----
+// Synthetic manifest only: these tests never build or read a real .sakerproj.
+const exportProjectFixture = { id: 'p_export', name: '导出项目', scope: 'export.example.test', running: 0, intents: 2, facts: 3, evidence: 4, runs: 1, created: '2026-11-12', max_runs_effective: 4 };
+const exportPackage = 'p_export-20261216-080000.sakerproj';
+const exportManifest = {
+  format: 'saker-project', version: 1, exported_at: '2026-12-16T08:00:00Z', source_version: 'fixture',
+  project: { id: 'p_export', name: '导出项目', created: '2026-11-12T00:00:00Z', schema_version: 1 },
+  counts: { intents: 2, facts: 3, evidence: 4, runs: 1, files: 9, bytes: 2048 },
+  files: [{ path: 'project.json', size: 100, sha256: '0'.repeat(64) }],
+  missing: ['in_1/gone.txt', 'cases/in_2/lost.bin'],
+};
+const importedProject = { id: 'p_imported', name: '导入项目', scope: 'imported.example.test', running: 0, intents: 1, facts: 2, evidence: 3, created: '2026-11-13', max_runs_effective: 4 };
+const importManifest = {
+  format: 'saker-project', version: 1, exported_at: '2026-12-16T09:30:00Z', source_version: 'fixture',
+  project: { id: 'p_imported', name: '导入项目', created: '2026-11-13T00:00:00Z', schema_version: 1 },
+  counts: { intents: 1, facts: 2, evidence: 3, runs: 0, files: 7, bytes: 1024 },
+  files: [{ path: 'project.json', size: 100, sha256: '1'.repeat(64) }],
+  missing: ['in_9/gone.txt'],
+};
+const transferBoard = {
+  scope: 'imported.example.test', project_paused: true, project_pause_kind: 'manual_pause',
+  decider: { enabled: false, paused: true, paused_reason: '隔离验收：导入后暂停' },
+  running_intents: [], intents: { total: 0, running: 0 }, facts: { total: 0 },
+  goals: { total: 0, open: [], closed: 0 }, runs: { total: 0 }, recent_facts: [], open: [], running: [],
+  frontier: [], operator_frontier: [], pulse: [], alerts: [], generated_at: '2026-12-16T09:30:00Z',
+};
+let exportRequests = [], exportDownloads = [], importRequests = [], importFailure = null;
 async function api(url, request) {
   if (url.pathname === '/api/projects') {
     const snapshot = structuredClone(projects);
@@ -25,6 +52,22 @@ async function api(url, request) {
     if (failures) return { code: 409, value: { error: '还有运行没收尾，稍后重试' } };
     projects.splice(projects.findIndex(p => p.id === id), 1);
     return { deleted: id, vulns_kept: 0, projects: projects.length };
+  }
+  if (request.method === 'POST' && url.pathname === '/api/projects/p_export/export') {
+    exportRequests.push(url.pathname);
+    return { value: { name: exportPackage, url: '/api/exports/' + exportPackage, size: 4096, manifest: exportManifest } };
+  }
+  if (request.method === 'POST' && url.pathname === '/api/projects/import') {
+    importRequests.push({ method: request.method });
+    if (importFailure) return { code: 400, value: { error: importFailure } };
+    projects.push(importedProject);
+    return { code: 201, value: { project: importedProject, manifest: importManifest } };
+  }
+  // The imported project's own page reads these after the full navigation; the
+  // rest of the project API defaults to {} below.
+  if (url.pathname === '/p/p_imported/api/board') return { value: transferBoard };
+  if (url.pathname === '/p/p_imported/api/operator-inbox') {
+    return { value: { authorization: [], handoff: [], acceptance: [], warnings: [], total: 0 } };
   }
   return {};
 }
@@ -49,7 +92,13 @@ async function api(url, request) {
       if (msg.method === 'Fetch.requestPaused') {
         const { requestId, request } = msg.params, url = new URL(request.url); let body, type = 'application/json', code = 200;
         try {
-          if (url.pathname.startsWith('/static/')) {
+          if (url.pathname.startsWith('/api/exports/')) {
+            // The export button hands this URL to the browser; answer as an
+            // attachment so the page stays put (the receipt is what we assert).
+            exportDownloads.push(url.pathname);
+            await call('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/zip' }, { name: 'Content-Disposition', value: 'attachment; filename="' + exportPackage + '"' }], body: Buffer.from('PK\u0003\u0004fixture').toString('base64') });
+            return;
+          } else if (url.pathname.startsWith('/static/')) {
             const file = path.join(webRoot, url.pathname.slice('/static/'.length));
             body = fs.readFileSync(file); type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream';
           } else if (url.pathname.includes('/api/')) { const result = await api(url, request); code = result.code || 200; body = Buffer.from(JSON.stringify(result.value || result)); }
@@ -143,6 +192,53 @@ async function api(url, request) {
     check('retry succeeds without a page reload', !await evaluate(rowExists('p1')) && deletes.length === 3);
     await click('完成'); await text('还没有项目');
     check('last project deletion updates empty state and sidebar', await evaluate(`document.querySelectorAll('[aria-label="项目列表"] li').length===0&&document.body.innerText.includes('还没有项目')`));
+
+    // ---- export/import receipts (docs/07 §3): manifest info, missing list,
+    // separate "server done / download requested / restore unverified" steps,
+    // and an import receipt that survives the full navigation into the project.
+    projects.push(exportProjectFixture);
+    await call('Page.navigate', { url: 'http://saker.test/g/?view=projects' }); await text('导出项目');
+    await click('导出项目「导出项目」');
+    await wait(`!!document.querySelector('[data-testid="project-transfer-export"]')`);
+    await text('项目包已生成（服务端）');
+    const exportNotice = `document.querySelector('[data-testid="project-transfer-export"]')`;
+    check('export receipt names the package, generated time, version, counts and known gaps', await evaluate(`(()=>{const t=${exportNotice}.textContent;return t.includes(${JSON.stringify(exportPackage)}) && t.includes('格式版本 1') && t.includes('导出时间') && t.includes('已知缺失 2') && t.includes('意图') && t.includes('证据') && t.includes('2.0K')})()`));
+    check('export receipt keeps the missing originals behind a closed, expandable disclosure', await evaluate(`(()=>{const d=${exportNotice}.querySelector('details[data-testid="transfer-missing-list"]');return !!d && !d.open && d.querySelector('summary').textContent.includes('查看缺失原件清单（2）') && d.textContent.includes('in_1/gone.txt') && d.textContent.includes('cases/in_2/lost.bin')})()`));
+    await evaluate(`(()=>{${exportNotice}.querySelector('details[data-testid="transfer-missing-list"] summary').click()})()`);
+    await wait(`${exportNotice}.querySelector('details[data-testid="transfer-missing-list"]').open`);
+    check('the export missing list expands on demand', await evaluate(`${exportNotice}.querySelector('details[data-testid="transfer-missing-list"]').open`));
+    check('export separates server generation, browser download request and unverified restore', await evaluate(`(()=>{const t=${exportNotice}.textContent;return t.includes('服务端：项目包已生成') && t.includes('浏览器：已发起下载请求') && t.includes('是否保存到本机由浏览器决定') && t.includes('恢复：未核验') && !/已恢复|已校验|已保存/.test(t)})()`));
+    check('the browser download was requested for the generated package', exportDownloads.length === 1 && exportDownloads[0] === '/api/exports/' + exportPackage, { exportDownloads });
+    check('the export receipt stays on the page after the download request', await evaluate(`location.pathname === '/g/' && document.body.innerText.includes('项目包已生成（服务端）')`));
+
+    // A refused archive (version mismatch here; the handler-level tamper and
+    // version tests live in cmd/saker) surfaces the server's reason and does
+    // not navigate or create a project.
+    importFailure = '项目包版本 99 不受支持（当前 1）';
+    const beforeRejectedImport = projects.length;
+    const pickFile = name => evaluate(`(()=>{const input=document.querySelector('input[type=file]');const dt=new DataTransfer();dt.items.add(new File(['PKfixture'],${JSON.stringify(name)},{type:'application/zip'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await pickFile('bad.sakerproj');
+    await text('项目包版本 99 不受支持（当前 1）');
+    check('a rejected import surfaces the server reason and stays on the project list', await evaluate(`location.pathname === '/g/' && new URLSearchParams(location.search).get('view') === 'projects' && [...document.querySelectorAll('[role=alert]')].some(n => n.textContent.includes('项目包版本 99 不受支持（当前 1）'))`));
+    check('a rejected import creates no project', projects.length === beforeRejectedImport && await evaluate(`![...document.querySelectorAll('[aria-label="项目列表"] li')].some(r => r.textContent.includes('p_imported'))`));
+
+    // Import success: the browser does a full navigation to /p/p_imported/;
+    // only the sessionStorage receipt can carry the manifest there.
+    importFailure = null;
+    await pickFile('restore.sakerproj');
+    await wait(`location.pathname === '/p/p_imported/'`);
+    await text('项目包已导入，恢复结果未核验');
+    const importNotice = `document.querySelector('[data-testid="project-transfer-import"]')`;
+    check('the import receipt is rendered after the full navigation to the imported project', await evaluate(`location.pathname === '/p/p_imported/' && !!${importNotice}`));
+    check('the post-navigation receipt keeps package info, counts and the missing list', await evaluate(`(()=>{const t=${importNotice}.textContent;return t.includes('格式版本 1') && t.includes('导出时间') && t.includes('已知缺失 1') && t.includes('in_9/gone.txt') && t.includes('服务端：项目包已接收并解出') && t.includes('恢复：未核验') && !/已恢复|已校验|已保存/.test(t)})()`));
+    check('the import receipt does not claim a browser download', await evaluate(`!${importNotice}.textContent.includes('已发起下载请求') && !${importNotice}.textContent.includes('浏览器：')`));
+    check('the import receipt is stored under the imported project id', await evaluate(`(()=>{try{const r=JSON.parse(sessionStorage.getItem('saker:project-transfer:p_imported'));return !!r && r.kind==='import' && r.manifest.missing[0]==='in_9/gone.txt'}catch{return false}})()`));
+    await evaluate(`(()=>{${importNotice}.querySelector('details[data-testid="transfer-missing-list"] summary').click()})()`);
+    await wait(`${importNotice}.querySelector('details[data-testid="transfer-missing-list"]').open`);
+    check('the import missing list expands after the navigation', await evaluate(`${importNotice}.querySelector('details[data-testid="transfer-missing-list"]').open && ${importNotice}.textContent.includes('in_9/gone.txt')`));
+    check('the import result is visible above the project content', await evaluate(`(()=>{const n=${importNotice};const main=document.querySelector('#saker-main');return !!main && n.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING ? true : false})()`));
+    check('the imported project row exists in the project list data', await evaluate(`fetch('/api/projects').then(r=>r.json()).then(b=>b.projects.some(p=>p.id==='p_imported'))`));
+
     check('no browser runtime exceptions', errors.length === 0, errors);
     process.stdout.write(JSON.stringify({ checks, passed: checks.every(c => c.passed) }) + '\n');
   } finally { if (ws) ws.close(); chrome.kill(); }
