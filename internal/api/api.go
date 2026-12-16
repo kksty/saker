@@ -943,6 +943,18 @@ func (s *Server) createIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": message, "code": code})
 		return
 	}
+	// The intent's skills select additional instance skills for this run. The
+	// harness's own skill catalog (cyber and friends) is already present in each
+	// session and is not addressable from this field; accepting a name here that
+	// dispatch can never resolve would record an intent that fails every run.
+	if name := firstUnresolvable(req.Skills, s.SkillsDir); name != "" {
+		_, err := skills.ResolveOne(name, s.SkillsDir)
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": fmt.Sprintf("意图技能 %s 不可用（%v）；当前可选实例技能：%s。意图的 skills 只接受实例里安装、可供执行者读取的技能名或绝对 SKILL.md 路径；harness 会话自带的技能（如 cyber）由会话自己提供，不需要写进这个字段。", name, err, s.availableSkillList()),
+			"code":  "intent_skill_unavailable",
+		})
+		return
+	}
 	// A no-premise direction is a genuine first touch: it runs, and the graph
 	// anchors it to the project node.
 	//

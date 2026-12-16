@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,51 @@ import (
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/skills"
 )
+
+// Intent.skills is a selection of installed instance skills, not the harness's
+// own skill catalog. A harness built-in name (cyber is the real case that
+// produced three doomed intents) must be refused at registration: recording it
+// would produce an intent whose every run fails at dispatch, and retrying could
+// never repair it. The message has to say that the harness skill is still
+// available without being listed here.
+func TestCreateIntentRejectsUnresolvableSkillBeforeRecording(t *testing.T) {
+	s, _ := newScriptedServer(t, &scriptedExec{})
+	if _, err := skills.Ensure(s.SkillsDir); err != nil {
+		t.Fatal(err)
+	}
+	before := len(s.Store.ListIntents())
+	rec := call(t, s, http.MethodPost, "/api/intents", map[string]any{
+		"title":  "带 harness 内置技能名",
+		"skills": []string{"cyber"},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+	}
+	for _, want := range []string{
+		"意图技能 cyber 不可用",
+		"harness 会话自带的技能",
+		"当前可选实例技能：" + skills.Collaborate,
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("registration rejection %q does not contain %q", rec.Body.String(), want)
+		}
+	}
+	if got := len(s.Store.ListIntents()); got != before {
+		t.Fatalf("rejected registration created an intent: %d -> %d", before, got)
+	}
+
+	// The same field still selects a resolvable instance skill.
+	rec = call(t, s, http.MethodPost, "/api/intents", map[string]any{
+		"title":  "带实例技能",
+		"skills": []string{skills.Collaborate},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("valid selection status = %d, want 201; body = %s", rec.Code, rec.Body.String())
+	}
+	if got := len(s.Store.ListIntents()); got != before+1 {
+		t.Fatalf("valid registration was not recorded: %d -> %d", before, got)
+	}
+}
 
 func TestDispatchRefusesAnIncompleteSkillSelectionBeforeRunningExecutor(t *testing.T) {
 	ex := &scriptedExec{}

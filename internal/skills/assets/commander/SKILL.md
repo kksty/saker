@@ -131,6 +131,8 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 
 并发口径：`max_runs` 是并发槽，只统计同时 running 的意图 run，限制的是并发数，不是账本里意图的数量，也不是目标机器数；`commander` / `verifier` / `report` 的 purpose run 不计入，不要为它们留槽。槽不按机器分配：一台机器上有几条意图在跑，占的就是几个槽，与其他机器无关。待派发意图可以多于并发数；槽空出来不会自动派发，由你或执行者决定派哪几条——看的是哪条最值得起，不是哪台机器还空着；执行者也可能直接派发，冲突以 `POST /api/intents/in_x/run` 的 409 为准。
 
+意图的 `skills` 是额外的实例技能选择，只接受实例里安装、可供执行者读取的技能名或绝对 `SKILL.md` 路径，不是 harness 的技能列表；`cyber` 这类 harness 自带技能由会话自己提供（`Available Skills` 里可见），不要写进意图 `skills`，写进去会被登记拒绝。
+
 readiness 列出意图挂载的事实各自的当前状态。首行给 `intent`、`target_entity_refs`、`premises`，随后顶部 `notice` 说明它不分页：被截断时不要据此断言全部前提，完整读取用 `GET /api/intents/{id}/readiness`。每条 premise 给 `status`、`integrity`、`claim_version`（未知省略）、`observed_at`/`effective_at`、`entity_ref`/`scope`、`premise_out_of_scope`（仅跨目标时为 true）、`review_id`/`verifier_run`（只有当前断言存在有效通过核验时才有；缺失不等于未核验或未通过）、`reason`/`notice`/`title`；`recorded` 行还给 `evidence`（已登记证据数）、按需的 `declared_evidence`/`evidence_incomplete`/`evidence_note`（保留可解析文件声明路径集合但未确认全部登记时；声明原件数不是未登记数，也不是完整声明集合，不能与 `evidence` 相减猜缺失项）与 `refs`（缺失文件/URL/artifact 引用，无已登记原件，不计入证据）；`withdrawn`/`missing` 行不输出 `refs`。native 的 `integrity=not_checked` 是未校验，逐字节校验经 HTTP 带 `?verify_bytes=1`。
 
 - 这一步实际依赖的事实要挂在 `from_fact_ids` 上，挪进 `context_fact_ids` 只是把它变成阅读参考，不会改变「这一步建立在它之上」的事实。发现挂载的事实已被撤回：让作者用同一 `declaration_id` 更正后重声明，或者明确这一步不依赖它并说明无法完成的部分。

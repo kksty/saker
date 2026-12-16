@@ -182,7 +182,7 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$API/intents" -d
 }'
 ```
 
-可选字段（`doc`、`eval`、`context_fact_ids`、`pinned_fact_ids`、`interest_entity_refs`、`skills`、`node`、`max_turns`）只在有值时写，不填占位默认值；没有可挂事实时省略 `from_fact_ids` 并在 `description` 写明依据。
+可选字段（`doc`、`eval`、`context_fact_ids`、`pinned_fact_ids`、`interest_entity_refs`、`skills`、`node`、`max_turns`）只在有值时写，不填占位默认值；没有可挂事实时省略 `from_fact_ids` 并在 `description` 写明依据。其中 `skills` 只接受实例里安装、可供执行者读取的技能名或绝对 `SKILL.md` 路径；harness 会话自带的技能（如 `cyber`）由会话自己提供（`Available Skills` 里可见），不要写进这个字段。
 
 登记后可以直接起跑（409 表示已被别人派发、并发已满或状态已变）：
 

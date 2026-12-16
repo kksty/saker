@@ -262,8 +262,10 @@ type Intent struct {
 	// the board frontier as "premise_changed": it is a judgement input for the
 	// commander, not an automatic block.
 	FromFactClaims map[string]uint64 `json:"from_fact_claims,omitempty"`
-	// Skills are extra harness skills for this intent: a name under
-	// <data>/skills/ or an absolute SKILL.md path (docs/06, D23).
+	// Skills selects additional instance skills for this intent: a name under
+	// <data>/skills/ or an absolute SKILL.md path (docs/06, D23). The harness's
+	// own skill catalog is visible to every session already; those names are not
+	// part of this selection.
 	Skills []string `json:"skills,omitempty"`
 	// Eval is the optional acceptance criterion for the harness's own goal
 	// evaluator (-e). Empty means "stop when the agent stops calling tools";
