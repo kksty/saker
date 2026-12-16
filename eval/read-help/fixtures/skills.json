@@ -1,0 +1,22 @@
+{
+  "schema": "p5-read-help-skills/1",
+  "note": "Frozen copies of the product-embedded commander/collaborate Skills used by both P5 arms. The bytes are taken from git blob at the base commit (LF, matching internal/skills/assets embedded by go:embed); the working tree may check them out as CRLF on Windows, so SHA256 is computed on the frozen LF files under fixtures/skills/.",
+  "source_commit": "fcf332f739e87fa907ace5e0c61a281b271969ce",
+  "source_repo": "D:/code/saker",
+  "skills": [
+    {
+      "name": "commander",
+      "source_path": "internal/skills/assets/commander/SKILL.md",
+      "frozen_path": "eval/read-help/fixtures/skills/commander/SKILL.md",
+      "sha256": "df98ed00a8df9916556f3dd87896ea6ed436741c3b289681ee016b10650ca8f2",
+      "bytes": 41200
+    },
+    {
+      "name": "collaborate",
+      "source_path": "internal/skills/assets/collaborate/SKILL.md",
+      "frozen_path": "eval/read-help/fixtures/skills/collaborate/SKILL.md",
+      "sha256": "f0139f50b0a9c07a6056ff0d031bc18134dda6758e4c1d317069c46784e53fe5",
+      "bytes": 34476
+    }
+  ]
+}

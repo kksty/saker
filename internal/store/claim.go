@@ -23,9 +23,11 @@ var ErrReviewConflict = errors.New("复核依据的断言版本已变化：旧�
 // included because adding evidence changes what the claim rests on — that is a
 // new assertion, not the old one with a nicer label.
 //
-// The confidence slot holds the declared base, never a derived label: a base
-// that moved because a premise was withdrawn is not an assertion change. Rows
-// from schema 17 on always carry DeclaredConfidence.
+// The confidence slot holds the stored base (empty when undeclared), never a
+// derived label: a base that moved because a premise was withdrawn is not an
+// assertion change. ConfidenceSource/ProofSource are provenance for readers and
+// are deliberately excluded, so adding or upgrading them cannot invalidate a
+// review of the same assertion.
 func claimHash(f model.Fact) string {
 	tags, evidence, refs := slices.Clone(f.Tags), slices.Clone(f.EvidenceIDs), slices.Clone(f.Refs)
 	slices.Sort(tags)
@@ -49,7 +51,11 @@ func claimHash(f model.Fact) string {
 		ObservedAt                                             any
 		Scope                                                  *model.FactScope `json:"applies_to,omitempty"`
 		ClaimForm                                              string           `json:"claim_form,omitempty"`
-	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm})
+		// EffectiveAt is appended after the legacy fields with omitempty so a
+		// row written before effective dates existed keeps its stored hash
+		// byte-for-byte; a declared effective time becomes a new claim.
+		EffectiveAt *time.Time `json:"effective_at,omitempty"`
+	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm, f.EffectiveAt})
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
 }

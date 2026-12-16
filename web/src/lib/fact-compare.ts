@@ -19,6 +19,7 @@ import type {
 const RECORD_TYPE_LABELS: Record<string, string> = {
   intent: '意图',
   intent_note: '意图笔记',
+  notebook: '指挥官笔记',
   interjection: '运行中投递的消息',
   handoff: '执行者交接',
   goal: '目标完成回执',
@@ -77,6 +78,96 @@ export function compareMentionVersionText(mention: Pick<FactCompareMention, 'cla
   const version = mention.claim_versions?.[factID]
   if (version && version > 0) return `引用断言 v${version}`
   return '引用断言版本未记录'
+}
+
+/**
+ * Stable identity of one mention: record type + record id. A title, label or
+ * prose that happens to match another record is never part of the key, so
+ * same-named records stay separate rows.
+ */
+export function compareMentionKey(mention: Pick<FactCompareMention, 'record_type' | 'record_id'>): string {
+  return `${mention.record_type}\u0000${mention.record_id}`
+}
+
+/**
+ * Records whose own body is a note the reader checks against a version: the
+ * commander notebook, intent notes and in-run interjections. A handoff carries
+ * a note body too but is listed with the other direct references; its text is
+ * still shown, without inventing an author.
+ */
+export function compareMentionIsNoteLike(mention: Pick<FactCompareMention, 'record_type'>): boolean {
+  return mention.record_type === 'notebook' || mention.record_type === 'intent_note' || mention.record_type === 'interjection'
+}
+
+/** The recorded author of a note, or an explicit unknown. Never inferred. */
+export function compareMentionAuthorText(mention: Pick<FactCompareMention, 'by'>): string {
+  const by = mention.by?.trim()
+  return by ? by : '作者未记录'
+}
+
+/** Display line for a note's writer: "作者：X", or the explicit "作者未记录". */
+export function compareMentionAuthorLine(mention: Pick<FactCompareMention, 'by'>): string {
+  const by = mention.by?.trim()
+  return by ? `作者：${by}` : '作者未记录'
+}
+
+/** When a note was written (its own `at`), or an explicit unknown; never
+ *  another clock such as an assertion's observed/entered time. */
+export function compareMentionWrittenAtText(
+  mention: Pick<FactCompareMention, 'at'>,
+  format: (iso: string) => string = (iso) => iso,
+): string {
+  return mention.at ? format(mention.at) : '时间未记录'
+}
+
+/** The note's own revision when it keeps one (e.g. the commander notebook).
+ *  This is not the assertion version the note references. */
+export function compareMentionNoteVersionText(mention: Pick<FactCompareMention, 'version'>): string {
+  return mention.version && mention.version > 0 ? `笔记版本 v${mention.version}` : ''
+}
+
+/** Label for a mention's body, so a note and a handoff note are not mixed up. */
+export function compareMentionTextLabel(type: string): string {
+  switch (type) {
+    case 'notebook':
+    case 'intent_note':
+      return '笔记正文'
+    case 'interjection':
+      return '消息正文'
+    case 'handoff':
+      return '交接说明'
+    default:
+      return '正文'
+  }
+}
+
+/**
+ * Where a side's effective date stands. `provided` only when the assertion
+ * content exists and the read carries `times.effective_at`; otherwise the gap
+ * is named ("not_provided" when the version exists without one, "unknown" when
+ * the version content itself is unknown). It is never filled from observed_at,
+ * entered_at or declared_at.
+ */
+export interface CompareEffectiveDate {
+  kind: 'provided' | 'not_provided' | 'unknown'
+  at?: string
+}
+
+export function compareEffectiveDate(side: Pick<FactCompareSide, 'assertion' | 'times'>): CompareEffectiveDate {
+  if (!side.assertion || side.assertion.withheld) return { kind: 'unknown' }
+  const at = side.times?.effective_at
+  if (at) return { kind: 'provided', at }
+  return { kind: 'not_provided' }
+}
+
+/** Display text for the effective date: the recorded value, or "未提供"/"未知". */
+export function compareEffectiveDateText(
+  side: Pick<FactCompareSide, 'assertion' | 'times'>,
+  format: (iso: string) => string = (iso) => iso,
+): string {
+  const state = compareEffectiveDate(side)
+  if (state.kind === 'provided' && state.at) return format(state.at)
+  return state.kind === 'not_provided' ? '未提供' : '未知'
 }
 
 /** "from_fact_ids、context_fact_ids" — fields are the record's own vocabulary. */

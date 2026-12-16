@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Cable, Loader2, Monitor } from 'lucide-react'
-import { Button, Callout, Field, Input } from '@cyber/ui'
+import { Button, Callout, Field, Input, ToggleGroup, ToggleGroupItem } from '@cyber/ui'
 import { Panel } from '@/components/Page'
 import { api } from '@/lib/api'
 import type { OperatorRequest } from '@/lib/types'
@@ -51,23 +51,14 @@ export function BrowserConnectionForm({ context, busy, onClose, onSave }: {
       extra={<Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>取消</Button>}
     >
       <form onSubmit={save} className="space-y-4">
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="连接方式">
+        <ToggleGroup className="grid grid-cols-2" ariaLabel="连接方式" disabled={busy} value={mode}
+          onValueChange={value => { setMode(value as Mode); setError('') }}>
           {modes.map(({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              type="button"
-              className="h-auto min-h-9 justify-start whitespace-normal py-2 text-left"
-              size="sm"
-              disabled={busy}
-              variant={mode === id ? 'soft' : 'outline'}
-              aria-pressed={mode === id}
-              active={mode === id}
-              onClick={() => { setMode(id); setError('') }}
-            >
-              <Icon className="h-4 w-4 shrink-0" /> {label}
-            </Button>
+            <ToggleGroupItem key={id} value={id} className="px-1.5 py-2">
+              <Icon className="size-4" />{label}
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <Field
           label={mode === 'cdp' ? 'CDP 地址' : '站点 / 登录页'}
           hint={mode === 'cdp' ? '填写已开启调试的浏览器地址。连接后沿用现有标签页和登录状态。' : '在执行宿主上启动可见窗口。网页使用该宿主提供的字体。'}

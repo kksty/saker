@@ -7,6 +7,7 @@ package api
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -28,10 +29,49 @@ func TestDeclarationExampleLeavesObservedAtOptional(t *testing.T) {
 		"没有原件时间依据就省略",
 		"不用提示生成、文件保存、工具结束或入账时刻代填",
 		"也不要按当前时间估算",
+		`"effective_at":"2026-12-13T10:02:00+08:00"`,
+		"生效时间（可选，文档声明）",
+		"读取时显示「未提供」",
+		"不用其中一个补齐另一个",
 	} {
 		if !strings.Contains(handoff, want) {
 			t.Fatalf("可选的观察时间说明缺失 %q", want)
 		}
+	}
+}
+
+// 生效时间由文档声明；缺失时事实行显示「未提供」，不拿观察或入账时间代填。
+func TestFactRowSeparatesDeclaredEffectiveTime(t *testing.T) {
+	db := testDB()
+	f := db.Facts[0]
+	effective := time.Date(2026, 12, 3, 17, 30, 0, 0, time.FixedZone("CST", 8*3600))
+	f.EffectiveAt = &effective
+	observed := time.Date(2026, 12, 4, 9, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	f.ObservedAt = &observed
+	f.CreatedAt = time.Date(2026, 12, 4, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	db.Facts = []model.Fact{f}
+	in := db.Intents[0]
+	in.FromFactIDs = []string{f.ID}
+	p := BuildPrompt(db, in, "", "", "", 0, false)
+	for _, want := range []string{
+		"生效于 2026-12-03 17:30+08:00（文档声明）",
+		"观察于 2026-12-04 09:00+08:00（声明者填写）",
+		"入账于 ",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("fact row missing %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "生效时间未提供") {
+		t.Fatalf("a declared effective time still showed 未提供:\n%s", p)
+	}
+
+	// Absent effective time must say so, not reuse observed/entered.
+	f.EffectiveAt = nil
+	db.Facts = []model.Fact{f}
+	p = BuildPrompt(db, in, "", "", "", 0, false)
+	if !strings.Contains(p, "生效时间未提供（文档未声明；不以观察或入账时间代填）") {
+		t.Fatalf("missing effective time was not left unprovided:\n%s", p)
 	}
 }
 
@@ -48,7 +88,7 @@ func TestPromptCurrentTimeIsAGenerationTime(t *testing.T) {
 }
 
 // 正文里出现的日期时间不自动提取为观察时间：只有 observed_at 字段才承载观察
-// 时间。正文照录供核对原文，平台不从摘要或 doc 里解析时间。
+// 时间。摘要层照录供核对原文，平台不从摘要或 doc 里解析时间。
 func TestFactRowDoesNotExtractObservationTimeFromProse(t *testing.T) {
 	db := testDB()
 	f := db.Facts[0]

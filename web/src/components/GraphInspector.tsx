@@ -258,7 +258,7 @@ export function GraphInspector({
             variant="warning"
             title={`当前断言 v${currentClaimVersion}，最新核验只到 v${reviewedClaimVersion}（0 = 无核验记录）：核验的是旧断言`}
           >
-            复核的是旧断言
+            核验的是旧断言
           </Badge>
         )}
         <span className="ml-auto font-mono text-[11px] text-ink-3">
@@ -327,18 +327,32 @@ export function GraphInspector({
           <div className="space-y-2.5">
             {fact && (
               <Section title="事实">
-                <Meta label="置信" value={fact.declared_confidence || '—'} />
+                <Meta
+                  label="置信"
+                  value={
+                    fact.declared_confidence
+                      ? `${fact.declared_confidence}${fact.confidence_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                      : '未声明'
+                  }
+                />
                 {fact.severity && <Meta label="等级" value={severityLabel(fact.severity)} />}
-                <Meta label="证明" value={fact.proof ?? 'dynamic'} />
+                <Meta
+                  label="证明"
+                  value={
+                    fact.proof
+                      ? `${fact.proof}${fact.proof_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                      : '未记录'
+                  }
+                />
                 <Meta label="证据" value={`${fmtInt(evidenceCount)}`} />
                 <Meta label="引用" value={`${fmtInt(refCount)}`} />
                 <Meta label="创建" value={fmtTime(fact.created_at)} />
                 {needsReview && (
                   <Meta
-                    label="复核"
-                    value={`旧断言 · 复核 v${reviewedClaimVersion}（当前 v${currentClaimVersion}）`}
+                    label="核验"
+                    value={`旧断言 · 核验 v${reviewedClaimVersion}（当前 v${currentClaimVersion}）`}
                     className="text-warning"
-                    title="claim_version 高于最新复核版本：这次复核证明的不是当前断言"
+                    title="claim_version 高于最新核验版本：这次核验证明的不是当前断言"
                   />
                 )}
               </Section>

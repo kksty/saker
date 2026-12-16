@@ -77,6 +77,7 @@ func coverageTestAddScopeFacts(t *testing.T, st *store.Store, intentID string, c
 			CreatedAt: seen.Add(time.Duration(i) * time.Minute),
 		}
 		if i < tested {
+			f.ClaimForm = model.ClaimFormObservation
 			f.Tags = []string{model.ResultDenied}
 			f.EvidenceIDs = []string{evidenceID}
 		}

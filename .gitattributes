@@ -1,4 +1,16 @@
 # prompt-golden 是提示词契约的金标准，比对的是精确文本。
 # Windows 默认 core.autocrlf 会把 checkout 转成 CRLF，新克隆上会出现假失败。
-# 规则只收窄到这几份 fixture，不做全仓行尾改写。
+# 行尾规则只固定有字节契约或按 LF 计量的文件（提示词 golden、评估 fixtures、
+# 内置 Skill、agent 语料），不做全仓行尾改写。
 internal/api/testdata/prompt-golden/** -text
+
+# 下列文件按 LF 字节冻结或用 LF 字节计量，行尾是契约的一部分：
+# - eval/read-help/fixtures/**：冻结 Skill 的 SHA256/字节数与 tasks/skills JSON；
+# - internal/skills/assets/**：go:embed 直接嵌入工作树字节，Skill 字节数/预算按 LF；
+# - docs/*.md 与 AGENTS.md：agentcontext 的上下文预算按 LF 字节测量。
+# 用 text eol=lf 而不是 -text：入库统一为 LF、checkout 也是 LF，同时保留可读 diff。
+# 只固定这些路径，不做全仓行尾改写。
+eval/read-help/fixtures/** text eol=lf
+internal/skills/assets/** text eol=lf
+docs/*.md text eol=lf
+AGENTS.md text eol=lf

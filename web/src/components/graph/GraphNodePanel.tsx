@@ -25,12 +25,15 @@ import {
   Input,
   ScrollArea,
   StatusIndicator,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { EvidencePreview } from '@/components/EvidencePreview'
 import { DoneDeclaredBadge } from '@/components/DoneDeclaredBadge'
 import { FactClaimDetail, FactClaimProvenance } from '@/components/FactClaimDetail'
 import { FactCompare } from '@/components/FactCompare'
+import { FactRevisions } from '@/components/FactRevisions'
 import { IntentContextEditor } from '@/components/IntentContextEditor'
 import { IntentPlanEditor } from '@/components/IntentPlanEditor'
 import { RetryIntentDialog } from '@/components/RetryIntentDialog'
@@ -892,6 +895,10 @@ function NodeWorkspace({
             />
           )}
 
+          {/* 文档修订对照：点「修订对照」时才读取全部断言版本与引用它的笔记；
+              不随面板自动请求。按事实 ID 重置，避免把上一条事实的版本留在新事实下。 */}
+          {isFact && detailFact && <FactRevisions key={detailFact.id} fact={detailFact} />}
+
           {isFact && detailEvidence && (
             <Section id="graph-node-evidence" title={`证据（${detailEvidence.length}）`}>
               {detailEvidence.length === 0 && (
@@ -932,7 +939,14 @@ function NodeWorkspace({
 
           {fact && (
             <Section title="事实元数据">
-              <Prop label="置信" value={fact.declared_confidence || '—'} />
+              <Prop
+                label="置信"
+                value={
+                  fact.declared_confidence
+                    ? `${fact.declared_confidence}${fact.confidence_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                    : '未声明'
+                }
+              />
               {/* The grade lives on the fact (like the title): show it here so
                   clicking a vulnerability node answers "how severe" without
                   leaving the graph. Absent means ungraded, not low. */}
@@ -947,7 +961,14 @@ function NodeWorkspace({
                   )
                 }
               />
-              <Prop label="证明" value={fact.proof ?? '未记录'} />
+              <Prop
+                label="证明"
+                value={
+                  fact.proof
+                    ? `${fact.proof}${fact.proof_state === 'legacy_unrecorded' ? '（历史兼容，未确认显式声明）' : ''}`
+                    : '未记录'
+                }
+              />
               <Prop label="创建" value={fmtTime(fact.created_at)} />
               {detailFact && <FactClaimProvenance fact={detailFact} />}
             </Section>
@@ -1363,22 +1384,10 @@ function NodeWorkspace({
 
           {intervening && intent && intent.status === 'running' && (
             <div className="space-y-2 rounded-lg border border-primary/25 bg-primary/[0.05] p-2.5">
-              <div className="flex gap-1.5">
-                <Button
-                  size="xs"
-                  variant={interveneMode === 'say' ? 'soft' : 'ghost'}
-                  onClick={() => setInterveneMode('say')}
-                >
-                  插话
-                </Button>
-                <Button
-                  size="xs"
-                  variant={interveneMode === 'steer' ? 'soft' : 'ghost'}
-                  onClick={() => setInterveneMode('steer')}
-                >
-                  中断续话
-                </Button>
-              </div>
+              <ToggleGroup ariaLabel="沟通方式" value={interveneMode} onValueChange={value => setInterveneMode(value as typeof interveneMode)}>
+                <ToggleGroupItem value="say">插话</ToggleGroupItem>
+                <ToggleGroupItem value="steer">中断续话</ToggleGroupItem>
+              </ToggleGroup>
               <div className="text-ink-3">
                 {interveneMode === 'say'
                   ? '进入当前 run，不取消、不重开；默认在下一轮模型调用前生效。不设硬上限，但每条会多一轮模型步。'
@@ -1530,4 +1539,3 @@ function isnStatus(s: string): boolean {
 }
 
 export default GraphNodePanel
-

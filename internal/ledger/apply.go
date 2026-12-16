@@ -67,6 +67,7 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 		f, err := st.AddFact(model.Fact{
 			DeclarationID:       df.DeclarationID,
 			ObservedAt:          cloneTime(df.ObservedAt),
+			EffectiveAt:         cloneTime(df.EffectiveAt),
 			ExecutionContextRef: df.ExecutionContextRef,
 			EntityRef:           df.EntityRef,
 			AppliesTo:           cloneScope(df.AppliesTo),
@@ -106,15 +107,17 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 	if _, err := st.UpdateFact(existing.ID, func(f *model.Fact) {
 		f.SourceRunID = next.SourceRunID
 		f.DeclarationRef = next.DeclarationRef
-		f.DeclarationID, f.ObservedAt, f.ExecutionContextRef = next.DeclarationID, next.ObservedAt, next.ExecutionContextRef
+		f.DeclarationID, f.ObservedAt, f.EffectiveAt, f.ExecutionContextRef = next.DeclarationID, next.ObservedAt, next.EffectiveAt, next.ExecutionContextRef
 		f.EntityRef = next.EntityRef
 		f.AppliesTo = next.AppliesTo
 		f.Summary = next.Summary
 		f.Doc = next.Doc
 		f.DeclaredConfidence = next.DeclaredConfidence
+		f.ConfidenceSource = next.ConfidenceSource
 		f.ClaimForm = next.ClaimForm
 		f.Severity = next.Severity
 		f.Proof = next.Proof
+		f.ProofSource = next.ProofSource
 		f.Tags = next.Tags
 		f.SourceRef = next.SourceRef
 		f.Origin = next.Origin
@@ -158,15 +161,29 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 	if df.ObservedAt != nil {
 		next.ObservedAt = cloneTime(df.ObservedAt)
 	}
+	// EffectiveAt follows the same optional-value rule as ObservedAt: a later
+	// re-read that omits it does not erase a recorded effective time, and a
+	// changed value starts a new assertion version through the claim hash.
+	if df.EffectiveAt != nil {
+		next.EffectiveAt = cloneTime(df.EffectiveAt)
+	}
 	next.ExecutionContextRef = df.ExecutionContextRef
 	next.EntityRef = df.EntityRef
 	next.AppliesTo = cloneScope(df.AppliesTo)
 	next.Summary = summary
 	next.Doc = df.Doc
-	next.DeclaredConfidence = df.Confidence
+	// A declared confidence, once recorded, is not erased or downgraded by a
+	// later line that omits it: the same rule as ClaimForm, Severity and the
+	// two time fields. An explicit value updates it and marks the provenance as
+	// declared; an omitted value keeps whatever the row already recorded (which
+	// may be a legacy value with unknown provenance).
+	if df.Confidence != "" {
+		next.DeclaredConfidence = df.Confidence
+		next.ConfidenceSource = model.ValueSourceDeclared
+	}
 	// A declared form, once recorded, is not erased by a later line that omits
-	// it: the same rule Severity and SourceRef follow. An empty value still
-	// reads as observation on old rows.
+	// it: the same rule Severity and SourceRef follow. An empty value stays
+	// undeclared (old empty rows read as 形态未声明, not observation).
 	if df.ClaimForm != "" {
 		next.ClaimForm = df.ClaimForm
 	}
@@ -175,7 +192,19 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 	if df.Severity != "" {
 		next.Severity = df.Severity
 	}
-	next.Proof = df.Proof
+	// Proof follows the same optional-value rule as confidence: omission keeps
+	// the recorded value and its provenance; an explicit value marks itself
+	// declared.
+	if df.Proof != "" {
+		next.Proof = df.Proof
+		next.ProofSource = model.ValueSourceDeclared
+	}
+	if next.DeclaredConfidence == "" {
+		next.ConfidenceSource = ""
+	}
+	if next.Proof == "" {
+		next.ProofSource = ""
+	}
 	next.Tags = cloneList(df.Tags)
 	// SourceRef is provenance the ledger learned, never a field a later line
 	// may blank by omission: the same declaration re-read without a source ref
@@ -238,9 +267,10 @@ func sameDeclarationFields(a, b model.Fact) bool {
 		a.DeclarationID != b.DeclarationID || a.ExecutionContextRef != b.ExecutionContextRef ||
 		a.EntityRef != b.EntityRef || !sameScope(a.AppliesTo, b.AppliesTo) ||
 		a.Summary != b.Summary || a.Doc != b.Doc ||
-		a.DeclaredConfidence != b.DeclaredConfidence || a.ClaimForm != b.ClaimForm ||
+		a.DeclaredConfidence != b.DeclaredConfidence || a.ConfidenceSource != b.ConfidenceSource ||
+		a.ClaimForm != b.ClaimForm ||
 		a.Severity != b.Severity ||
-		a.Proof != b.Proof || a.SourceRef != b.SourceRef ||
+		a.Proof != b.Proof || a.ProofSource != b.ProofSource || a.SourceRef != b.SourceRef ||
 		a.Origin != b.Origin {
 		return false
 	}
@@ -248,6 +278,12 @@ func sameDeclarationFields(a, b model.Fact) bool {
 		return false
 	}
 	if a.ObservedAt != nil && !a.ObservedAt.Equal(*b.ObservedAt) {
+		return false
+	}
+	if (a.EffectiveAt == nil) != (b.EffectiveAt == nil) {
+		return false
+	}
+	if a.EffectiveAt != nil && !a.EffectiveAt.Equal(*b.EffectiveAt) {
 		return false
 	}
 	return slices.Equal(a.Tags, b.Tags) && slices.Equal(a.EvidenceIDs, b.EvidenceIDs) &&

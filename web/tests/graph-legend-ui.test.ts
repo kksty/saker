@@ -81,3 +81,20 @@ test('the host edge and the fact-withdrawal cross are drawn as the legend says',
   const body = cross.slice(0, cross.indexOf('\n}'))
   assert.equal((body.match(/lineTo\(/g) ?? []).length, 2, 'the cross has both diagonals')
 })
+
+test('the legend names relations with the inspector wording and explains the premise gate', async () => {
+  // The inspector labels a premise edge with edgeKindLabel ('必要前提'); the
+  // legend used to call the same line '挂载事实' and never said that missing it
+  // blocks dispatch. Both surfaces must use one name and one meaning.
+  const html = await openLegend()
+  for (const label of ['必要前提', '引用（绿色虚线）', '固定（绿色实线双线）', '支持目标']) {
+    assert.ok(html.includes(label), `legend is missing ${label}`)
+  }
+  assert.ok(html.includes('挂载的事实'), 'the legend still connects 必要前提 to from_fact_ids')
+  assert.ok(html.includes('硬门槛'), 'the premise row explains the gate')
+  assert.ok(html.includes('from_fact_ids'))
+  assert.ok(html.includes('context_fact_ids'))
+  assert.ok(html.includes('pinned_fact_ids'))
+  assert.ok(html.includes('阅读选择'))
+  assert.equal(html.includes('挂载事实失效'), false, 'the relation uses the same name in its failure state')
+})

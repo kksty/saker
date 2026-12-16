@@ -22,10 +22,17 @@ import {
 import { Page, Panel } from '@/components/Page'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { DeleteProjectDialog } from '@/components/DeleteProjectDialog'
+import { ProjectTransferNotice } from '@/components/ProjectTransferNotice'
 import { api, gotoProject } from '@/lib/api'
 import { DOCUMENT_KINDS, DOCUMENT_META } from '@/lib/documents'
 import type { DocumentsResponse } from '@/lib/types'
 import { fmtInt, fmtTime } from '@/lib/format'
+import {
+  buildExportReceipt,
+  buildImportReceipt,
+  saveTransferReceipt,
+  type ProjectTransferReceipt,
+} from '@/lib/project-transfer'
 import type { ProjectInfo, SkippedProject, VulnLibraryQuarantine } from '@/lib/types'
 
 /**
@@ -133,6 +140,12 @@ export function Projects({
   const [exporting, setExporting] = useState('')
   const [importing, setImporting] = useState(false)
   const [transferError, setTransferError] = useState('')
+  // The export result stays on this page as a readable receipt (package name,
+  // generated time, counts, known gaps). The import receipt is stored under the
+  // imported project id and rendered by the project shell after the redirect,
+  // so the missing list is still there once the page changes.
+  const [localImport, setLocalImport] = useState<ProjectTransferReceipt | null>(null)
+  const [exportReceipt, setExportReceipt] = useState<ProjectTransferReceipt | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState('')
@@ -181,8 +194,13 @@ export function Projects({
     if (exporting) return
     setExporting(p.id)
     setTransferError('')
+    setExportReceipt(null)
     try {
       const res = await api.exportProject(p.id)
+      // The server generated the package. Record what the manifest said BEFORE
+      // asking the browser for the attachment: the response cannot tell this
+      // page whether the file was saved, and the receipt must not pretend it can.
+      setExportReceipt(buildExportReceipt(p, res, true))
       // The endpoint answers with a download path; the browser saves the
       // attachment and stays on this page.
       window.location.assign(api.projectExportURL(res.name))
@@ -199,7 +217,18 @@ export function Projects({
     setTransferError('')
     try {
       const res = await api.importProject(file)
+      // Keep the receipt across the redirect: the project page reads it from
+      // sessionStorage and shows it (including the known-missing list) until
+      // the operator dismisses it. A rejected archive throws above and never
+      // reaches this line, so the error stays visible on this page.
+      const receipt = buildImportReceipt(res)
+      let stored = false
+      try { stored = saveTransferReceipt(window.sessionStorage, receipt) } catch { /* storage getter denied */ }
       onChanged()
+      if (!stored) {
+        setLocalImport(receipt)
+        return
+      }
       gotoProject(res.project.id)
     } catch (e) {
       setTransferError(errorText(e))
@@ -236,7 +265,7 @@ export function Projects({
             aria-hidden="true"
             onChange={(e) => void importFile(e.target.files?.[0])}
           />
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => fileInput.current?.click()} disabled={importing} aria-busy={importing}>
+          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => fileInput.current?.click()} disabled={importing || !!localImport} aria-busy={importing}>
             {importing ? <Spinner size="sm" className="h-3.5 w-3.5" /> : <Upload className="h-3.5 w-3.5" />}
             {importing ? '导入中…' : '导入项目'}
           </Button>
@@ -250,6 +279,13 @@ export function Projects({
         <span role="status" aria-live="polite" className="sr-only">
           {unavailable ? '项目列表读取失败' : loading ? '读取项目中' : refreshing ? '刷新项目中' : query ? `找到 ${fmtInt(visibleProjects.length)} 个项目` : `共 ${fmtInt(projects.length)} 个项目`}
         </span>
+        {localImport && (
+          <div role="status" className="space-y-2">
+            <ProjectTransferNotice receipt={localImport} onDismiss={() => setLocalImport(null)} />
+            <p className="text-sm">浏览器无法保存回执。离开本页前，请先核对并记录缺失清单。</p>
+            <Button size="sm" onClick={() => gotoProject(localImport.projectId)}>打开导入的项目</Button>
+          </div>
+        )}
         {projects.length > 0 && (
           <section aria-label="项目统计" className="saker-metric-grid saker-metric-cards grid-cols-3">
             <StatTile size="lg" label="项目总数" value={fmtInt(projects.length)} icon={<FolderKanban aria-hidden="true" className="size-3.5" />} />
@@ -401,6 +437,10 @@ export function Projects({
           )}
         </section>
 
+        {exportReceipt && (
+          <ProjectTransferNotice receipt={exportReceipt} onDismiss={() => setExportReceipt(null)} />
+        )}
+
         {transferError && (
           <div role="alert">
             <Callout tone="destructive" icon={<TriangleAlert className="h-4 w-4" />}>
@@ -416,6 +456,9 @@ export function Projects({
           </summary>
           <p className="text-caption leading-relaxed text-ink-2">
             导出前请暂停项目并等运行结束。导出的 <span className="font-mono">.sakerproj</span> 包含项目清单、账本、状态笔记、运行日志、证据与登录材料。导入会创建一个暂停的项目，允许同名。确认删除后会停止运行并清理项目图谱、工作区和运行日志。已镜像的漏洞条目与全局工具会保留。
+          </p>
+          <p className="text-caption leading-relaxed text-ink-2">
+            导出清单会列出导出时已经缺失的原件，可在导出结果里展开查看；导入后同一份清单会留在项目页。生成成功不代表文件已保存到本机，导入成功也不代表恢复已经核验——要确认请在空临时目录导入并抽查原件。
           </p>
         </details>
       </div>

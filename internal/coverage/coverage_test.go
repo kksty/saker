@@ -35,12 +35,12 @@ func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
 		Facts: []model.Fact{
 			{
 				ID: "f-conflict", EntityRef: "host:10.0.0.7", AppliesTo: endpoint("/same"),
-				ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-a"},
+				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-a"},
 				ObservedAt: &conflicting, CreatedAt: base.Add(2 * time.Minute), // 10:02 声明观察于 18:00
 			},
 			{
 				ID: "f-real", EntityRef: "host:10.0.0.7", AppliesTo: endpoint("/same"),
-				ClaimVersion: 1, Tags: []string{"result:blocked"}, EvidenceIDs: []string{"e-b"},
+				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{"result:blocked"}, EvidenceIDs: []string{"e-b"},
 				ObservedAt: &observed, CreatedAt: base.Add(61 * time.Minute), // 11:00 观察、11:01 入账
 			},
 		},
@@ -125,7 +125,7 @@ func TestTestedCellWithoutObservationTimeDoesNotInventObservationOrder(t *testin
 		},
 		Facts: []model.Fact{
 			{ID: "f-tested-undated", EntityRef: "host:10.0.0.9", AppliesTo: endpoint("/t"),
-				ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-anon"},
+				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-anon"},
 				CreatedAt: base.Add(time.Minute)},
 		},
 	}
@@ -179,6 +179,7 @@ func TestBuildThreeRoutesOneTested(t *testing.T) {
 				ID:          "f-tested",
 				EntityRef:   "host:10.0.0.5",
 				AppliesTo:   endpoint("/web/a"),
+				ClaimForm:   model.ClaimFormObservation,
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon"},
 				ObservedAt:  ptrTime(seen),
@@ -274,6 +275,7 @@ func TestUntestedConditionIsBlindSpot(t *testing.T) {
 				ID:          "f-anon",
 				EntityRef:   "host:api.example.test",
 				AppliesTo:   endpoint("/api/users"),
+				ClaimForm:   model.ClaimFormObservation,
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon"},
 				CreatedAt:   seen,
@@ -371,6 +373,7 @@ func TestWithdrawnFactExcluded(t *testing.T) {
 				ID:          "f-live",
 				EntityRef:   "host:10.0.0.1",
 				AppliesTo:   endpoint("/live"),
+				ClaimForm:   model.ClaimFormObservation,
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-live"},
 				CreatedAt:   seen.Add(time.Minute),
@@ -412,6 +415,7 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 				ID:           "f-1",
 				EntityRef:    "host:10.0.0.2",
 				AppliesTo:    endpoint("/same"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 1,
 				Tags:         []string{model.ResultDenied},
 				EvidenceIDs:  []string{"e-1"},
@@ -421,6 +425,7 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 				ID:             "f-2",
 				EntityRef:      "host:10.0.0.2",
 				AppliesTo:      endpoint("/same"),
+				ClaimForm:      model.ClaimFormObservation,
 				ClaimEnteredAt: ptrTime(t2), // The corrected observation is dated by its own journal entry.
 				ClaimVersion:   2,
 				Tags:           []string{"result:blocked"},
@@ -476,6 +481,7 @@ func TestTestedFactWinsOverNewerUntestedFact(t *testing.T) {
 				ID:          "f-tested",
 				EntityRef:   "host:10.0.0.3",
 				AppliesTo:   endpoint("/keep"),
+				ClaimForm:   model.ClaimFormObservation,
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-old"},
 				ObservedAt:  ptrTime(older),
@@ -741,6 +747,7 @@ func TestSameConditionTwoOriginalsTwoResults(t *testing.T) {
 				ID:           "f-a",
 				EntityRef:    "host:10.0.0.7",
 				AppliesTo:    endpoint("/dup"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 1,
 				Tags:         []string{model.ResultDenied},
 				EvidenceIDs:  []string{"e-a"},
@@ -750,6 +757,7 @@ func TestSameConditionTwoOriginalsTwoResults(t *testing.T) {
 				ID:           "f-b",
 				EntityRef:    "host:10.0.0.7",
 				AppliesTo:    endpoint("/dup"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 1,
 				Tags:         []string{"result:blocked"},
 				EvidenceIDs:  []string{"e-b"},
@@ -934,6 +942,7 @@ func TestCoverageJSONKeepsOldKeysAndAddsNewOnes(t *testing.T) {
 				ID:           "f-ok",
 				EntityRef:    "host:10.0.2.1",
 				AppliesTo:    endpoint("/tested"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 5,
 				Tags:         []string{model.ResultDenied},
 				EvidenceIDs:  []string{"e-ok"},
@@ -1059,6 +1068,46 @@ func TestSingleOriginalHypothesisIsNotAnObservation(t *testing.T) {
 	}
 }
 
+// An undeclared/empty claim form is not an observation either: legacy rows and
+// lines that omitted the field must not be counted as tested or carry a
+// condition-level result. Only an explicit observation is attributable; the
+// same fixture with ClaimForm=observation is the positive control.
+func TestUndeclaredClaimFormIsNotObservation(t *testing.T) {
+	evidence := []model.Evidence{
+		{ID: "e-anon", Conditions: conditions(model.AuthAnonymous, "")},
+	}
+	fact := func(form string) model.Fact {
+		return model.Fact{
+			ID:           "f-form",
+			EntityRef:    "host:10.0.3.5",
+			AppliesTo:    endpoint("/undeclared"),
+			ClaimForm:    form,
+			ClaimVersion: 1,
+			Tags:         []string{model.ResultDenied},
+			EvidenceIDs:  []string{"e-anon"},
+			CreatedAt:    time.Date(2026, 12, 8, 8, 10, 0, 0, time.UTC),
+		}
+	}
+
+	empty := coverage.Build(store.DB{Evidence: evidence, Facts: []model.Fact{fact("")}})
+	if len(empty.Cells) != 1 || empty.Tested != 0 || empty.Untested != 1 {
+		t.Fatalf("undeclared form cells/tested/untested = %d/%d/%d, want 1/0/1: %+v",
+			len(empty.Cells), empty.Tested, empty.Untested, empty.Cells)
+	}
+	c := empty.Cells[0]
+	if c.Tested || c.Result != "" || len(c.Observations) != 0 {
+		t.Fatalf("undeclared form became an observation: %+v", c)
+	}
+	if len(empty.Unattributed) != 0 {
+		t.Fatalf("single-original undeclared form listed as unattributed: %+v", empty.Unattributed)
+	}
+
+	explicit := coverage.Build(store.DB{Evidence: evidence, Facts: []model.Fact{fact(model.ClaimFormObservation)}})
+	if explicit.Tested != 1 || explicit.Untested != 0 || len(explicit.Cells) != 1 || len(explicit.Cells[0].Observations) != 1 {
+		t.Fatalf("explicit observation control = tested %d untested %d cells %+v", explicit.Tested, explicit.Untested, explicit.Cells)
+	}
+}
+
 // TestEvidenceWithoutConditionsAttributesToUnknownCondition: an in-ledger
 // original whose conditions were never recorded is still attributable, its
 // observation lands on the unknown-condition cell. A repeated citation id
@@ -1075,6 +1124,7 @@ func TestEvidenceWithoutConditionsAttributesToUnknownCondition(t *testing.T) {
 				ID:           "f-cond",
 				EntityRef:    "host:10.0.3.3",
 				AppliesTo:    endpoint("/raw"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 1,
 				Tags:         []string{model.ResultDenied},
 				EvidenceIDs:  []string{"e-x"},
@@ -1084,6 +1134,7 @@ func TestEvidenceWithoutConditionsAttributesToUnknownCondition(t *testing.T) {
 				ID:           "f-dup",
 				EntityRef:    "host:10.0.3.3",
 				AppliesTo:    endpoint("/raw"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 1,
 				Tags:         []string{"result:blocked"},
 				EvidenceIDs:  []string{"e-x", "e-x"},
@@ -1134,11 +1185,11 @@ func TestObservationBeatsNewerUnenumeratedGeneralization(t *testing.T) {
 				ID:           "f-obs",
 				EntityRef:    "host:10.0.3.4",
 				AppliesTo:    endpoint("/mix"),
+				ClaimForm:    model.ClaimFormObservation,
 				ClaimVersion: 1,
 				Tags:         []string{model.ResultDenied},
 				EvidenceIDs:  []string{"e-obs"},
 				ObservedAt:   ptrTime(t1),
-				// ClaimForm empty is a legacy observation.
 			},
 			{
 				ID:           "f-gen",

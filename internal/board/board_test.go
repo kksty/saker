@@ -220,11 +220,11 @@ func TestCoverageShowsKnownHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, title := range []string{"10.0.0.5:80", "10.0.0.6:22", "10.0.0.5:443"} {
-		if _, err := st.AddFact(model.Fact{Kind: "service", Title: title}); err != nil {
+		if _, err := st.AddFact(model.Fact{Kind: "service", Title: title, ClaimForm: model.ClaimFormObservation}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.AddFact(model.Fact{Kind: "host", Title: "10.0.0.7"}); err != nil {
+	if _, err := st.AddFact(model.Fact{Kind: "host", Title: "10.0.0.7", ClaimForm: model.ClaimFormObservation}); err != nil {
 		t.Fatal(err)
 	}
 	run, _ := st.CreateIntent(model.Intent{Title: "打 10.0.0.5", Description: "80/443"})
@@ -259,7 +259,7 @@ func TestPortsGroupHostsByPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, title := range []string{"10.0.0.5:8080", "10.0.0.9:8080", "10.0.0.5:22", "http://10.0.0.7:8080/login"} {
-		if _, err := st.AddFact(model.Fact{Kind: "service", Title: title}); err != nil {
+		if _, err := st.AddFact(model.Fact{Kind: "service", Title: title, ClaimForm: model.ClaimFormObservation}); err != nil {
 			t.Fatal(err)
 		}
 	}

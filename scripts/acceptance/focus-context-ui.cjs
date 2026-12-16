@@ -565,7 +565,11 @@ async function api(url, req) {
   if (p.endsWith('/api/operator-requests')) return { requests: [] };
   if (p.endsWith('/api/retrieval/status')) return { configured: false };
   if (p.endsWith('/api/runs')) return { runs: [run1] };
-  if (p.endsWith('/readiness')) return { intent_id: 'intent_in_1', policy: 'verified_only', ready: false, premises: [{ id: allFacts[0].id, title: allFacts[0].title, claim_version: 2, status: 'unverified', usable: false, reason: '断言 v2 尚未通过独立核验', integrity: 'unknown' }] };
+  // Current readiness contract (internal/api/readiness.go): a view of each
+  // mounted fact as the ledger holds it now. There is no verification state,
+  // no `ready` verdict and no policy gate; the old fixture's `verified_only`
+  // shape was what made the panel's readiness check impossible to pass.
+  if (p.endsWith('/readiness')) return { intent_id: 'intent_in_1', target_entity_refs: ['host:10.0.0.5'], premises: [{ id: allFacts[0].id, title: allFacts[0].title, claim_version: 2, status: 'recorded', integrity: 'none', observed_at: '2026-11-12 10:00' }] };
   if (p.endsWith('/api/premise-policy')) return { premise_policy: 'verified_only', effective: 'verified_only' };
 
   // Primary timeline/graph read. A root focus request is answered with the same
@@ -827,9 +831,11 @@ const webFile = (pathname) => {
       await pause(150);
     };
 
-    // ---- 1. 焦点 view, opened from 状态 → 焦点 (docs/34 merged IA) --------
+    // ---- 1. 焦点 view, opened via the project rail --------
     await goto(pageURL + '?view=graph&case=focus', '!!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
     await waitText('快照已载');
+    await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
+    await evaluate('document.querySelector(\'button[aria-label="更多项目操作"]\').click()');
     await wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "追加目标并继续" && b.getClientRects().length)');
     await clickText('追加目标并继续');
     await wait('!!document.querySelector(\'[data-testid="append-goal-dialog"]\')');
@@ -846,6 +852,8 @@ const webFile = (pathname) => {
     await evaluate('window.__appendReloadPending = true');
     await call('Page.reload');
     await wait('window.__appendReloadPending !== true && !!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
+    await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
+    await evaluate('document.querySelector(\'button[aria-label="更多项目操作"]\').click()');
     await wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "追加目标并继续" && b.getClientRects().length)');
     await clickText('追加目标并继续');
     await wait('document.querySelector(\'[data-testid="append-goal-dialog"] textarea[rows="3"]\')?.value === "隔离续发目标"');
@@ -853,23 +861,9 @@ const webFile = (pathname) => {
     await wait('!!document.querySelector(\'[data-testid="append-goal-success"]\')');
     check('追加目标部分成功后刷新仍恢复同一提交，默认反馈不暴露协议术语', friendlyRetry && appendGoalWrites.length === 2 && appendGoalWrites[0].idempotency_key === appendGoalWrites[1].idempotency_key, '一次目标、同一操作身份、可安全继续', { friendlyRetry, writes: appendGoalWrites.length });
     await clickTextIn('[data-testid="append-goal-dialog"]', '完成');
-    await evaluate(
-      '(() => { const nav = document.querySelector("nav[aria-label=\\"项目导航\\"]"); if (!nav) throw Error("missing project nav");' +
-        ' const b = [...nav.querySelectorAll("button")].find((b) => b.textContent.trim() === "状态"); if (!b) throw Error("missing 状态 rail item"); b.click(); })()',
-    );
-    await wait('!!document.querySelector(\'[data-testid="view-tabs"]\')');
-    const stateTabs = await evaluate(
-      '[...document.querySelectorAll(\'[data-testid="view-tabs"] [data-testid^="tab-"]\')].map((b) => ({ id: b.getAttribute("data-testid"), selected: b.getAttribute("aria-selected") }))',
-    );
-    check(
-      '旧「焦点」页并入 状态，标签栏为 执行者/焦点',
-      stateTabs.length === 2 &&
-        stateTabs.some((t) => t.id === 'tab-state') &&
-        stateTabs.some((t) => t.id === 'tab-focus'),
-      'tab-state + tab-focus',
-      stateTabs,
-    );
-    await evaluate('document.querySelector(\'[data-testid="tab-focus"]\').click()');
+    await clickTextIn('nav[aria-label="项目导航"]', '意图');
+    await wait(`document.querySelector('main h1')?.textContent === '意图'`);
+    await clickTextIn('nav[aria-label="项目导航"]', '焦点');
     await wait('!!document.querySelector(\'[data-testid="focus-panel"]\')');
     await wait('document.querySelectorAll(\'select[aria-label="焦点意图"] option\').length > 1');
     await setSelect('select[aria-label="焦点意图"]', 'intent_in_1');
@@ -969,6 +963,66 @@ const webFile = (pathname) => {
       focusNarrow,
     );
     await shot('focus-mobile.png', 390, 844);
+
+    // 320x568: the long explanation folds so the list can start on the first
+    // screen; the summary and an explicit disclosure keep the full text one
+    // tap away. The first row must be visible without scrolling.
+    await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+    await pause(400);
+    const focus320 = await evaluate(`(() => {
+      const panel = document.querySelector('[data-testid="focus-panel"]');
+      const intro = document.querySelector('[data-testid="focus-intro-body"]');
+      const toggle = document.querySelector('[data-testid="focus-intro-toggle"]');
+      const summary = document.querySelector('[data-testid="focus-intro-summary"]');
+      const first = document.querySelector('[data-testid="focus-fact"]')?.getBoundingClientRect();
+      return {
+        innerWidth,
+        docScroll: document.documentElement.scrollWidth,
+        panelScroll: panel ? panel.scrollWidth : 0,
+        panelClient: panel ? panel.clientWidth : 0,
+        introGone: !intro || intro.getClientRects().length === 0,
+        toggle: toggle ? toggle.textContent.trim() : null,
+        expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+        summary: summary ? summary.textContent.trim() : null,
+        firstTop: first ? Math.round(first.top) : null,
+        firstBottom: first ? Math.round(first.bottom) : null,
+        viewport: innerHeight,
+        rowCount: document.querySelectorAll('[data-testid="focus-fact"]').length,
+      };
+    })()`);
+    check(
+      '320px 焦点首屏折叠说明并露出第一条焦点事实',
+      focus320.docScroll <= focus320.innerWidth + 1 &&
+        focus320.panelScroll <= focus320.panelClient + 1 &&
+        focus320.rowCount >= 2 &&
+        focus320.introGone &&
+        focus320.expanded === 'false' &&
+        focus320.toggle === '查看说明' &&
+        Boolean(focus320.summary && focus320.summary.includes('只读、不是新结论')) &&
+        focus320.firstTop !== null &&
+        focus320.firstTop >= 0 &&
+        focus320.firstTop < focus320.viewport - 24,
+      '无横向溢出；说明默认折叠、摘要与「查看说明」可见；第一条焦点事实顶部在 568 视口内',
+      focus320,
+    );
+    await shot('focus-320.png', 320, 568);
+    await evaluate('document.querySelector(\'[data-testid="focus-intro-toggle"]\').click()');
+    const focus320Open = await waitMaybe(
+      '(() => { const body = document.querySelector(\'[data-testid="focus-intro-body"]\');' +
+        ' const toggle = document.querySelector(\'[data-testid="focus-intro-toggle"]\');' +
+        ' return !!body && body.getClientRects().length > 0 && body.innerText.includes("完整前提目录")' +
+        ' && toggle.getAttribute("aria-expanded") === "true" && toggle.textContent.trim() === "收起说明"' +
+        ' && document.documentElement.scrollWidth <= innerWidth + 1; })()',
+      3000,
+    );
+    check(
+      '320px 焦点说明可展开并在视口内换行',
+      focus320Open,
+      '点击「查看说明」后正文可见、含 完整前提目录、按钮变为「收起说明」且无横向溢出',
+      await evaluate('(() => { const body = document.querySelector(\'[data-testid="focus-intro-body"]\'); return { expanded: document.querySelector(\'[data-testid="focus-intro-toggle"]\')?.getAttribute("aria-expanded"), text: body?.innerText.slice(0, 120), docScroll: document.documentElement.scrollWidth, innerWidth } })()'),
+    );
+    await evaluate('document.querySelector(\'[data-testid="focus-intro-toggle"]\').click()');
+    await waitMaybe('document.querySelector(\'[data-testid="focus-intro-body"]\')?.getClientRects().length === 0', 2000);
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await pause(400);
     // A viewport change saves the camera; drop it so the next full page opens
@@ -1001,17 +1055,16 @@ const webFile = (pathname) => {
     );
     check(
       '点击焦点事实切到图谱并携带该事实的深链',
-      // The hash carries the graph node id (`f:<factID>`), the same identity the
-      // canvas model and NodePanel use; the ledger's `fact:` prefix is API-only
-      // and would select nothing in the graph.
-      deepLinkView && deepLinkState.search.includes('view=graph') && deepLinkState.hash === '#f:f_hot_1',
-      'view=graph 且 hash 为 #f:f_hot_1',
+      // A record link uses the fact query parameter. A stale graph selection
+      // in the hash would take precedence and open a different node.
+      deepLinkView && new URLSearchParams(deepLinkState.search).get('fact') === 'f_hot_1' && deepLinkState.hash === '',
+      'view=graph 且 fact=f_hot_1，无其他节点选中',
       deepLinkState,
     );
     check(
-      '焦点事实深链在图谱中选中该事实节点（NodePanel 显示断言与复核）',
+      '焦点事实深链在图谱中选中该事实节点（NodePanel 显示断言与核验记录）',
       panelOpened,
-      '图谱 NodePanel 显示「' + deepLinkFactTitle + '」与断言与复核（断言 v2）',
+      '图谱 NodePanel 显示「' + deepLinkFactTitle + '」与断言与核验记录（断言 v2）',
       { panelOpened, panel: deepLinkPanel, url: deepLinkState },
     );
     await shot('focus-deeplink.png', 1440, 1000);
@@ -1172,13 +1225,19 @@ const webFile = (pathname) => {
       'document.body.innerText.includes("上下文（引用/固定）")',
     );
     await waitText('引用 1 · 固定 1 · 实体 1');
-    await waitText('暂不可执行：前提需要处理');
+    await waitText('挂载的事实');
+    await waitText('断言 v2');
     const readinessText = await bodyText();
     check(
-      '意图详情解释当前断言的核验阻塞，并区分图的历史快照',
-      readinessText.includes('断言 v2 尚未通过独立核验') && readinessText.includes('图的历史快照与当前断言分别保留'),
-      '待核验版本及当前/历史边界明确可见',
-      readinessText.split('\n').filter(line => line.includes('核验') || line.includes('历史快照')).slice(0, 5),
+      '意图详情按当前账本显示挂载事实的状态、断言版本与原件状态',
+      readinessText.includes('挂载的事实') &&
+        readinessText.includes('按当前账本显示每条事实的现状') &&
+        readinessText.includes('硬前提：登录口可达') &&
+        readinessText.includes('已记录') &&
+        readinessText.includes('断言 v2') &&
+        readinessText.includes('原件无'),
+      '含 挂载的事实 / 按当前账本显示每条事实的现状 / 硬前提：登录口可达 / 已记录 / 断言 v2 / 原件无',
+      readinessText.split('\n').filter(line => line.includes('挂载的事实') || line.includes('当前账本') || line.includes('硬前提') || line.includes('已记录')).slice(0, 6),
     );
     const editorHeader = await evaluate('document.querySelector("[data-intent-context-editor]").innerText');
     check(
@@ -1378,33 +1437,35 @@ const webFile = (pathname) => {
 
     // ---- 4. fact claim detail: assertion version vs review binding -------
     await goto(pageURL + '?view=graph&case=claim-stale#f%3Af_stale', '!!document.querySelector("[data-fact-claim-detail]")');
-    await waitText('断言与复核');
+    await waitText('断言与核验记录');
     const staleText = await evaluate('document.querySelector("[data-fact-claim-detail]").innerText');
     check(
-      'claim_version 2 但复核证明 v1 时显示「复核的是旧断言」而不是已复核',
+      'claim_version 2 但核验只证明 v1 时显示「核验的是旧断言」而不是已通过',
       staleText.includes('断言 v2') &&
-        staleText.includes('复核的是旧断言') &&
-        !staleText.includes('当前断言已复核通过') &&
+        staleText.includes('核验的是旧断言') &&
+        !staleText.includes('核验记录：通过 v2') &&
+        !staleText.includes('当前断言已核验通过') &&
         staleText.includes('旧断言') &&
         staleText.includes('证明 v1') &&
         staleText.includes('最近通过 v1') &&
-        staleText.includes('复核通过的是 v1 的断言；当前断言已是 v2 且未复核，旧结论不能证明新内容。'),
-      '含 断言 v2 / 复核的是旧断言 / 旧断言 / 证明 v1 / 最近通过 v1 / 旧结论说明，且不出现 当前断言已复核通过',
+        staleText.includes('通过记录针对的是 v1 的断言；当前断言已是 v2 且没有对应记录，旧记录不能证明新内容。'),
+      '含 断言 v2 / 核验的是旧断言 / 旧断言 / 证明 v1 / 最近通过 v1 / 旧记录说明，且不出现 核验记录：通过 v2 或 当前断言已核验通过',
       staleText.split('\n').slice(0, 16),
     );
     await shot('claim-stale.png', 1440, 1000);
 
     await goto(pageURL + '?view=graph&case=claim-verified#f%3Af_verified', '!!document.querySelector("[data-fact-claim-detail]")');
-    await waitText('断言与复核');
+    await waitText('断言与核验记录');
     const verifiedText = await evaluate('document.querySelector("[data-fact-claim-detail]").innerText');
     check(
-      '当前断言的复核通过时显示已复核且不再标记旧断言',
+      '当前断言的核验通过时显示通过且不再标记旧断言',
       verifiedText.includes('断言 v1') &&
-        verifiedText.includes('当前断言已复核通过') &&
+        verifiedText.includes('核验记录：通过 v1') &&
         verifiedText.includes('证明 v1') &&
-        !verifiedText.includes('复核的是旧断言') &&
+        verifiedText.includes('最近通过 v1') &&
+        !verifiedText.includes('核验的是旧断言') &&
         !verifiedText.includes('旧断言'),
-      '含 断言 v1 / 当前断言已复核通过 / 证明 v1，且不出现 旧断言',
+      '含 断言 v1 / 核验记录：通过 v1 / 证明 v1 / 最近通过 v1，且不出现 旧断言',
       verifiedText.split('\n').slice(0, 14),
     );
     await shot('claim-verified.png', 1440, 1000);
@@ -1492,8 +1553,15 @@ const webFile = (pathname) => {
       await evaluate('({ hash: decodeURIComponent(location.hash), active: document.activeElement && document.activeElement.tagName })'),
     );
     // List view opens from the toolbar and Esc returns to the canvas.
-    await evaluate('(() => { const b = document.querySelector(\'button[aria-label="列表视图"]\'); if (!b) throw Error("missing 列表视图"); b.click(); })()');
+    // The list is one of the map's display tools, so it lives in the 视图
+    // popover now (not a standalone top-level toolbar button). Open the
+    // popover first, then activate it — the list box takes focus and Esc
+    // returns to the canvas.
+    await evaluate('(() => { const b = document.querySelector(\'button[aria-label="视图"]\'); if (!b) throw Error("missing 视图"); b.click(); })()');
+    await wait('[...document.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "列表视图" && b.getClientRects().length)');
+    await evaluate('(() => { const b = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "列表视图" && b.getClientRects().length); if (!b) throw Error("missing 列表视图"); b.click(); })()');
     await wait('!!document.querySelector(\'[data-testid="graph-list-view"]\')');
+    await wait('document.activeElement?.getAttribute("role") === "listbox"');
     await key('Escape', 'Escape', 27);
     const listClosed = await waitMaybe('!document.querySelector(\'[data-testid="graph-list-view"]\')', 3000);
     check('列表视图可打开并用 Esc 关闭', listClosed, 'graph-list-view 打开后 Esc 关闭', listClosed);

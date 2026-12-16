@@ -1,6 +1,7 @@
 package vulnlib
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,9 +42,10 @@ func TestUpsertKeepsOneRowPerFact(t *testing.T) {
 	}
 }
 
-// The library must be self-contained: proof mode and the latest review record
-// are copied in at capture time, so they survive a restart (and a project
-// delete) with no ledger left to ask (D105).
+// The library must be self-contained: proof mode and the review bound to the
+// mirrored assertion (including its claim version/hash) are copied in at capture
+// time, so they survive a restart (and a project delete) with no ledger left to
+// ask (D105).
 func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	root := t.TempDir()
 	l, err := Open(root)
@@ -53,12 +55,15 @@ func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	created := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	if _, err := l.Upsert(Entry{
 		ProjectID: "acme", SourceID: "f_1", Title: "固件里的硬编码密钥",
-		Proof: "static",
+		Proof:        "static",
+		ClaimVersion: 2, ClaimHash: "hash-v2",
 		Review: &Review{
-			Verdict:     "pass",
-			Notes:       "在 v2.1 固件里重放 strings 命令，密钥一致",
-			VerifierRun: "r_99",
-			CreatedAt:   created,
+			Verdict:      "pass",
+			Notes:        "在 v2.1 固件里重放 strings 命令，密钥一致",
+			VerifierRun:  "r_99",
+			CreatedAt:    created,
+			ClaimVersion: 2,
+			ClaimHash:    "hash-v2",
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -81,6 +86,111 @@ func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	}
 	if r.Verdict != "pass" || r.Notes == "" || r.VerifierRun != "r_99" || !r.CreatedAt.Equal(created) {
 		t.Fatalf("review = %+v", r)
+	}
+	if r.ClaimVersion != 2 || r.ClaimHash != "hash-v2" || got[0].ClaimVersion != 2 || got[0].ClaimHash != "hash-v2" {
+		t.Fatalf("review binding lost on reload: entry=%+v review=%+v", got[0], r)
+	}
+	if bound := got[0].ReviewBinding(); bound != ReviewBindingBound {
+		t.Fatalf("review binding = %q, want bound", bound)
+	}
+}
+
+// A copied judgment counts as current only when both its ClaimVersion and its
+// ClaimHash match the mirrored entry. Old library entries that predate these
+// fields stay unknown; they must never be read as a current pass or fail.
+func TestReviewBindingStates(t *testing.T) {
+	cases := []struct {
+		name  string
+		entry Entry
+		want  string
+	}{
+		{
+			name: "bound",
+			entry: Entry{
+				ClaimVersion: 2, ClaimHash: "hash-v2",
+				Review: &Review{Verdict: "pass", ClaimVersion: 2, ClaimHash: "hash-v2"},
+			},
+			want: ReviewBindingBound,
+		},
+		{
+			name: "older assertion",
+			entry: Entry{
+				ClaimVersion: 2, ClaimHash: "hash-v2",
+				Review: &Review{Verdict: "pass", ClaimVersion: 1, ClaimHash: "hash-v1"},
+			},
+			want: ReviewBindingStale,
+		},
+		{
+			name: "same version different hash",
+			entry: Entry{
+				ClaimVersion: 2, ClaimHash: "hash-v2",
+				Review: &Review{Verdict: "reject", ClaimVersion: 2, ClaimHash: "hash-other"},
+			},
+			want: ReviewBindingStale,
+		},
+		{
+			name: "old entry without entry binding",
+			entry: Entry{
+				Review: &Review{Verdict: "pass", ClaimVersion: 2, ClaimHash: "hash-v2"},
+			},
+			want: ReviewBindingUnknown,
+		},
+		{
+			name: "old review without review binding",
+			entry: Entry{
+				ClaimVersion: 2, ClaimHash: "hash-v2",
+				Review: &Review{Verdict: "pass"},
+			},
+			want: ReviewBindingUnknown,
+		},
+		{
+			name: "old shape missing both bindings",
+			entry: Entry{
+				Review: &Review{Verdict: "pass"},
+			},
+			want: ReviewBindingUnknown,
+		},
+		{
+			name:  "no review",
+			entry: Entry{ClaimVersion: 2, ClaimHash: "hash-v2"},
+			want:  ReviewBindingNone,
+		},
+	}
+	for _, tc := range cases {
+		if got := tc.entry.ReviewBinding(); got != tc.want {
+			t.Fatalf("%s: binding = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Old library JSON has a review without claim_version/claim_hash. Decoding must
+// keep it unknown, not invent a binding to the current entry.
+func TestOldLibraryJSONReviewBindingIsUnknown(t *testing.T) {
+	var old Entry
+	if err := json.Unmarshal([]byte(`{
+		"id":"gv_old","project_id":"acme","source_id":"f_1","title":"旧条目","label":"pending",
+		"review":{"verdict":"pass","notes":"旧判定","created_at":"2026-11-05T10:00:00Z"}
+	}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Review == nil || old.Review.Verdict != "pass" {
+		t.Fatalf("old review did not decode: %+v", old.Review)
+	}
+	if old.Review.ClaimVersion != 0 || old.Review.ClaimHash != "" || old.ClaimVersion != 0 || old.ClaimHash != "" {
+		t.Fatalf("old JSON invented binding fields: entry=%+v review=%+v", old, old.Review)
+	}
+	if got := old.ReviewBinding(); got != ReviewBindingUnknown {
+		t.Fatalf("old library binding = %q, want unknown", got)
+	}
+	// A new entry with a review and no binding is equally unknown; an entry with
+	// current claim fields and a matching review is bound.
+	old.ClaimVersion, old.ClaimHash = 2, "hash-v2"
+	if got := old.ReviewBinding(); got != ReviewBindingUnknown {
+		t.Fatalf("old review under current entry = %q, want unknown", got)
+	}
+	old.Review.ClaimVersion, old.Review.ClaimHash = 2, "hash-v2"
+	if got := old.ReviewBinding(); got != ReviewBindingBound {
+		t.Fatalf("matching binding = %q, want bound", got)
 	}
 }
 

@@ -57,3 +57,22 @@ func TestSessionToolEnvIsNilWithoutIdentity(t *testing.T) {
 		t.Fatalf("empty dir produced %+v", env)
 	}
 }
+
+// An explicit SAKER_BIN names the executable the read tools and the shell
+// should call (a test harness or an explicitly launched binary); otherwise the
+// running executable is used.
+func TestSessionToolEnvUsesExplicitBinary(t *testing.T) {
+	dir := t.TempDir()
+	sakerDir := filepath.Join(dir, ".saker")
+	if err := os.MkdirAll(sakerDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sakerDir, "identity.json"), []byte(
+		`{"api_base":"http://127.0.0.1:8080","project_id":"p-1","intent_id":"in-9"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SAKER_BIN", "/custom/bin/saker")
+	if env := sessionToolEnv(dir); env["SAKER_BIN"] != "/custom/bin/saker" {
+		t.Fatalf("SAKER_BIN = %q, want explicit binary", env["SAKER_BIN"])
+	}
+}

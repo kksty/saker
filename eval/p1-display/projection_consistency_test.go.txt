@@ -1,0 +1,620 @@
+package retrieval_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/retrieval"
+	"github.com/kksty/saker/internal/store"
+)
+
+// The P1 display evaluation fixes Saker projection output as material. These
+// tests rebuild each synthetic scenario in a temporary ledger and compare the
+// real product projections against the frozen material. They never call a
+// model and never read project data. Failure means the material drifted from
+// the product, not that a model scored differently.
+//
+// Scope (current vs historical):
+//   - TestP1OperatorAPIMatchesRealRevisions is the CURRENT check: the operator
+//     view (retrieval.Revisions) still matches the fixed O material.
+//   - TestP1SessionMaterialDriftDiagnostic is a HISTORICAL diagnostic only. The
+//     frozen S material was generated on 2026-12-14, before 6.19 removed the
+//     default declared_confidence/proof and changed claim_hash semantics, so
+//     the current board/WorkingContext projection no longer matches it. It is
+//     skipped by default; set P1_DISPLAY_S_HISTORICAL=1 (or run
+//     check_projection.py --include-historical-s) to observe the drift. Before
+//     using S as current evidence, re-freeze the fixture from the current
+//     projection, update the fixture SHA, and re-run the model evaluation.
+
+// This test is not a package under eval/: the repo gate requires every Go
+// package to live under cmd/ or internal/. check_projection.py injects this
+// file into internal/retrieval with `go test -overlay` (the same overlay
+// pattern docs/06 §4 uses), so no product file is written. It reads the frozen
+// eval fixtures by walking up to the repo root from the package directory.
+func p1FixtureFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(p1RepoRoot(t), "eval", "p1-display", "fixtures", "p1-display-fixture.json")
+}
+
+func p1SourceFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(p1RepoRoot(t), "eval", "p1-display", "fixtures", "p1-projection-source.json")
+}
+
+func p1RepoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "eval", "p1-display", "fixtures", "p1-display-fixture.json")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("cannot locate repo root from %s", dir)
+		}
+		dir = parent
+	}
+}
+
+type p1Source struct {
+	Variants []p1SourceVariant `json:"variants"`
+}
+
+type p1SourceVariant struct {
+	Sample  int `json:"sample"`
+	Session struct {
+		Facts []struct {
+			Role      string `json:"role"`
+			ID        string `json:"id"`
+			Title     string `json:"title"`
+			Summary   string `json:"summary"`
+			SourceRef string `json:"source_ref"`
+			CreatedAt string `json:"created_at"`
+		} `json:"facts"`
+		BeforeDelivery []struct {
+			Role        string `json:"role"`
+			Summary     string `json:"summary"`
+			EffectiveAt string `json:"effective_at"`
+			ObservedAt  string `json:"observed_at"`
+			SourceRef   string `json:"source_ref"`
+		} `json:"before_delivery"`
+		AfterDelivery []struct {
+			Action  string `json:"action"`
+			Role    string `json:"role"`
+			Summary string `json:"summary"`
+		} `json:"after_delivery"`
+		DisplayClocks struct {
+			ClaimEnteredAt map[string]string `json:"claim_entered_at"`
+			RetractedAt    map[string]string `json:"retracted_at"`
+		} `json:"display_clocks"`
+	} `json:"session"`
+	Operator struct {
+		OwnerID    string `json:"owner_id"`
+		OtherID    string `json:"other_id"`
+		NotebookID string `json:"notebook_id"`
+		IntentID   string `json:"intent_id"`
+		Owner      struct {
+			Title     string `json:"title"`
+			CreatedAt string `json:"created_at"`
+			Versions  []struct {
+				Summary     string `json:"summary"`
+				SourceRef   string `json:"source_ref"`
+				EffectiveAt string `json:"effective_at"`
+				ObservedAt  string `json:"observed_at"`
+			} `json:"versions"`
+		} `json:"owner"`
+		Other struct {
+			Title     string   `json:"title"`
+			CreatedAt string   `json:"created_at"`
+			SourceRef string   `json:"source_ref"`
+			Summaries []string `json:"summaries"`
+		} `json:"other"`
+		Notebook struct {
+			Text      string `json:"text"`
+			By        string `json:"by"`
+			WrittenAt string `json:"written_at"`
+		} `json:"notebook"`
+		Intent struct {
+			Title string `json:"title"`
+			Note  struct {
+				Kind string `json:"kind"`
+				Text string `json:"text"`
+				At   string `json:"at"`
+			} `json:"note"`
+		} `json:"intent"`
+		RevisionsAPI json.RawMessage `json:"revisions_api"`
+	} `json:"operator"`
+}
+
+type p1Fixture struct {
+	Variants []struct {
+		Sample int `json:"sample"`
+		Runs   map[string]struct {
+			Material string `json:"material"`
+		} `json:"runs"`
+	} `json:"variants"`
+}
+
+func loadSource(t *testing.T) p1Source {
+	t.Helper()
+	raw, err := os.ReadFile(p1SourceFile(t))
+	if err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	var src p1Source
+	if err := json.Unmarshal(raw, &src); err != nil {
+		t.Fatalf("parse source: %v", err)
+	}
+	return src
+}
+
+func loadFixture(t *testing.T) p1Fixture {
+	t.Helper()
+	raw, err := os.ReadFile(p1FixtureFile(t))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	var fx p1Fixture
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatalf("parse fixture: %v", err)
+	}
+	return fx
+}
+
+func mustTime(t *testing.T, s string) time.Time {
+	t.Helper()
+	if s == "" {
+		t.Fatalf("empty timestamp")
+	}
+	at, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatalf("parse time %q: %v", s, err)
+	}
+	return at
+}
+
+func optTime(t *testing.T, s string) *time.Time {
+	t.Helper()
+	if s == "" {
+		return nil
+	}
+	at := mustTime(t, s)
+	return &at
+}
+
+// extractMaterialBlock pulls one fenced JSON block after a material heading.
+func extractMaterialBlock(t *testing.T, material, heading, next string) []byte {
+	t.Helper()
+	start := strings.Index(material, "### "+heading)
+	if start < 0 {
+		t.Fatalf("material missing heading %q", heading)
+	}
+	rest := material[start:]
+	open := strings.Index(rest, "```json\n")
+	if open < 0 {
+		t.Fatalf("material heading %q has no json fence", heading)
+	}
+	rest = rest[open+len("```json\n"):]
+	if next == "" {
+		close := strings.Index(rest, "\n```")
+		if close < 0 {
+			t.Fatalf("material heading %q has no closing fence", heading)
+		}
+		return []byte(rest[:close])
+	}
+	close := strings.Index(rest, "\n```\n\n### "+next)
+	if close < 0 {
+		t.Fatalf("material heading %q has no closing fence before %q", heading, next)
+	}
+	return []byte(rest[:close])
+}
+
+func canonicalize(t *testing.T, value any, idMap map[string]string) any {
+	t.Helper()
+	switch v := value.(type) {
+	case string:
+		if mapped, ok := idMap[v]; ok {
+			return mapped
+		}
+		return v
+	case []any:
+		out := make([]any, len(v))
+		for i := range v {
+			out[i] = canonicalize(t, v[i], idMap)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = canonicalize(t, item, idMap)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func decodeRows(t *testing.T, raw []byte) []map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("decode rows: %v", err)
+	}
+	return rows
+}
+
+// box normalizes one actual JSON row to a comparable map: generated ids become
+// canonical ids, and the runtime clocks (claim_entered_at, retracted_at) take
+// the display value the fixed material records. Other fields stay exact; the
+// runtime clock must actually be present when the material states one.
+func box(t *testing.T, actual any, idMap map[string]string, expected map[string]any, clockKeys []string) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(actual)
+	if err != nil {
+		t.Fatalf("marshal actual row: %v", err)
+	}
+	var generic any
+	if err := json.Unmarshal(raw, &generic); err != nil {
+		t.Fatalf("decode actual row: %v", err)
+	}
+	out := canonicalize(t, generic, idMap).(map[string]any)
+	for _, key := range clockKeys {
+		want, hasWant := expected[key]
+		got, hasGot := out[key]
+		switch {
+		case hasWant && !hasGot:
+			t.Fatalf("actual row missing runtime clock %q; expected %v in %v", key, want, out)
+		case hasWant && hasGot:
+			if s, _ := got.(string); strings.TrimSpace(s) == "" {
+				t.Fatalf("actual runtime clock %q is empty", key)
+			}
+			out[key] = want
+		case !hasWant && hasGot:
+			t.Fatalf("actual row has runtime clock %q that material omits: %v", key, got)
+		}
+	}
+	return out
+}
+
+func compareRows(t *testing.T, label string, actual []any, expected []map[string]any, idMap map[string]string, clockKeys []string) {
+	t.Helper()
+	if len(actual) != len(expected) {
+		t.Fatalf("%s row count = %d, material has %d", label, len(actual), len(expected))
+	}
+	for i := range actual {
+		got := box(t, actual[i], idMap, expected[i], clockKeys)
+		if !reflect.DeepEqual(got, expected[i]) {
+			gotJSON, _ := json.MarshalIndent(got, "", "  ")
+			wantJSON, _ := json.MarshalIndent(expected[i], "", "  ")
+			t.Fatalf("%s row %d differs from material:\nactual:\n%s\nmaterial:\n%s", label, i, gotJSON, wantJSON)
+		}
+	}
+}
+
+func buildSession(t *testing.T, v *p1SourceVariant) (*store.Store, map[string]string, map[string]string) {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	actualByRole := map[string]string{}
+	canonicalByRole := map[string]string{}
+	for _, f := range v.Session.Facts {
+		fact, err := s.AddFact(model.Fact{
+			Kind: "host", Title: f.Title, Summary: f.Summary, SourceRef: f.SourceRef,
+			CreatedAt: mustTime(t, f.CreatedAt), Origin: model.OriginDeclared,
+		})
+		if err != nil {
+			t.Fatalf("add fact %s: %v", f.Role, err)
+		}
+		actualByRole[f.Role] = fact.ID
+		canonicalByRole[f.Role] = f.ID
+	}
+	for _, u := range v.Session.BeforeDelivery {
+		id := actualByRole[u.Role]
+		if _, err := s.UpdateFact(id, func(f *model.Fact) {
+			f.Summary = u.Summary
+			f.EffectiveAt = optTime(t, u.EffectiveAt)
+			f.ObservedAt = optTime(t, u.ObservedAt)
+			if u.SourceRef != "" {
+				f.SourceRef = u.SourceRef
+			}
+		}); err != nil {
+			t.Fatalf("pre-delivery update %s: %v", u.Role, err)
+		}
+	}
+	if _, err := retrieval.WorkingContext(s, "commander"); err != nil {
+		t.Fatalf("first WorkingContext: %v", err)
+	}
+	for _, a := range v.Session.AfterDelivery {
+		id := actualByRole[a.Role]
+		switch a.Action {
+		case "withdraw":
+			if _, err := s.WithdrawFact(id, "operator", "", "p1-display 合成样本"); err != nil {
+				t.Fatalf("withdraw %s: %v", a.Role, err)
+			}
+		case "update":
+			if _, err := s.UpdateFact(id, func(f *model.Fact) { f.Summary = a.Summary }); err != nil {
+				t.Fatalf("after-delivery update %s: %v", a.Role, err)
+			}
+		default:
+			t.Fatalf("unknown action %q", a.Action)
+		}
+	}
+	return s, actualByRole, canonicalByRole
+}
+
+func sessionRows(t *testing.T, s *store.Store) (boardItems []any, changes []any, survey []any) {
+	t.Helper()
+	ctx, err := retrieval.WorkingContext(s, "commander")
+	if err != nil {
+		t.Fatalf("second WorkingContext: %v", err)
+	}
+	view := board.ForPrompt(board.Build(s, 20))
+	for _, item := range view.RecentFindings {
+		boardItems = append(boardItems, item)
+	}
+	for _, c := range ctx.Changes.Changes {
+		changes = append(changes, c)
+	}
+	for _, f := range ctx.Survey.Facts {
+		survey = append(survey, f)
+	}
+	return boardItems, changes, survey
+}
+
+func materialToRows(t *testing.T, material string) (boardRows, changeRows, surveyRows []map[string]any) {
+	t.Helper()
+	boardRows = decodeRows(t, extractMaterialBlock(t, material, "board.recent_findings", "changes.changes"))
+	changeRows = decodeRows(t, extractMaterialBlock(t, material, "changes.changes", "survey.facts"))
+	surveyRows = decodeRows(t, extractMaterialBlock(t, material, "survey.facts", ""))
+	return boardRows, changeRows, surveyRows
+}
+
+func TestP1SessionMaterialDriftDiagnostic(t *testing.T) {
+	// The frozen S material is 2026-12-14 history. Treating this as a current
+	// check would either fail every run until the fixture is re-frozen or, if
+	// silently skipped, hide the known drift. It is therefore an explicit
+	// opt-in diagnostic whose failure is the recorded state (current projection
+	// differs: declared_confidence/claim_hash).
+	if os.Getenv("P1_DISPLAY_S_HISTORICAL") != "1" {
+		t.Skip("historical S diagnostic: frozen 2026-12-14 S material predates 6.19 (declared_confidence/claim_hash); current projection differs; re-freeze + re-run required before using S as current evidence")
+	}
+	src := loadSource(t)
+	fx := loadFixture(t)
+	if len(src.Variants) != len(fx.Variants) {
+		t.Fatalf("source variants = %d, fixture variants = %d", len(src.Variants), len(fx.Variants))
+	}
+	for i := range src.Variants {
+		v := &src.Variants[i]
+		sample := v.Sample
+		var fixtureMaterial string
+		for _, fv := range fx.Variants {
+			if fv.Sample == sample {
+				fixtureMaterial = fv.Runs["S"].Material
+			}
+		}
+		if fixtureMaterial == "" {
+			t.Fatalf("fixture has no S material for sample %d", sample)
+		}
+		boardRows, changeRows, surveyRows := materialToRows(t, fixtureMaterial)
+		s, actualByRole, canonicalByRole := buildSession(t, v)
+		idMap := map[string]string{}
+		for role, actual := range actualByRole {
+			idMap[actual] = canonicalByRole[role]
+		}
+		actualBoard, actualChanges, actualSurvey := sessionRows(t, s)
+
+		// The board excerpt must list the same rows, in the same order, with the
+		// same fields. Board item ids are mapped; remaining fields are exact.
+		compareRows(t, "board", actualBoard, boardRows, idMap, nil)
+		// Changes keep their order; runtime clocks are fixed in the material.
+		compareRows(t, "changes", actualChanges, changeRows, idMap, []string{"claim_entered_at"})
+		// Survey rows: runtime clocks fixed in material; fact content exact.
+		compareRows(t, "survey", actualSurvey, surveyRows, idMap, []string{"claim_entered_at", "retracted_at"})
+
+		// Session boundary: no revision/history payload and no superseded text.
+	}
+}
+
+func TestP1OperatorAPIMatchesRealRevisions(t *testing.T) {
+	src := loadSource(t)
+	for i := range src.Variants {
+		v := &src.Variants[i]
+		s, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+		if err != nil {
+			t.Fatalf("open ledger: %v", err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		op := &v.Operator
+		owner := op.Owner.Versions
+		if len(owner) != 3 || len(op.Other.Summaries) != 3 {
+			t.Fatalf("sample %d operator setup needs 3 owner versions and 3 other summaries", v.Sample)
+		}
+		ownerFact, err := s.AddFact(model.Fact{
+			Kind: "host", Title: op.Owner.Title, Summary: owner[0].Summary,
+			SourceRef: owner[0].SourceRef, ObservedAt: optTime(t, owner[0].ObservedAt),
+			CreatedAt: mustTime(t, op.Owner.CreatedAt), Origin: model.OriginDeclared,
+		})
+		if err != nil {
+			t.Fatalf("add owner: %v", err)
+		}
+		otherFact, err := s.AddFact(model.Fact{
+			Kind: "host", Title: op.Other.Title, Summary: op.Other.Summaries[0],
+			SourceRef: op.Other.SourceRef, CreatedAt: mustTime(t, op.Other.CreatedAt),
+			Origin: model.OriginDeclared,
+		})
+		if err != nil {
+			t.Fatalf("add other: %v", err)
+		}
+		for _, summary := range op.Other.Summaries[1:] {
+			if _, err := s.UpdateFact(otherFact.ID, func(f *model.Fact) { f.Summary = summary }); err != nil {
+				t.Fatalf("update other: %v", err)
+			}
+		}
+		ownerHist := s.History("fact", ownerFact.ID)
+		otherHist := s.History("fact", otherFact.ID)
+		if len(ownerHist) == 0 || len(otherHist) == 0 {
+			t.Fatalf("missing create journal rows")
+		}
+		ownerRowVersion := ownerHist[len(ownerHist)-1].Version
+		otherRowVersion := otherHist[len(otherHist)-1].Version
+		note, err := s.SaveNotebook(0, op.Notebook.Text, op.Notebook.By, "", map[string]uint64{
+			ownerFact.ID: ownerRowVersion, otherFact.ID: otherRowVersion,
+		})
+		if err != nil {
+			t.Fatalf("save notebook: %v", err)
+		}
+		if note.Version != 1 {
+			t.Fatalf("notebook version = %d, want 1", note.Version)
+		}
+		intent, err := s.CreateIntent(model.Intent{
+			Title: op.Intent.Title, FromFactIDs: []string{ownerFact.ID},
+			Notes: []model.IntentNote{{
+				At: mustTime(t, op.Intent.Note.At), Kind: model.IntentNoteRetry,
+				Text: op.Intent.Note.Text, RefFactIDs: []string{ownerFact.ID},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("create intent: %v", err)
+		}
+		for _, ver := range owner[1:] {
+			if _, err := s.UpdateFact(ownerFact.ID, func(f *model.Fact) {
+				f.Summary = ver.Summary
+				f.SourceRef = ver.SourceRef
+				f.EffectiveAt = optTime(t, ver.EffectiveAt)
+				f.ObservedAt = optTime(t, ver.ObservedAt)
+			}); err != nil {
+				t.Fatalf("update owner: %v", err)
+			}
+		}
+		rev, err := retrieval.Revisions(s, ownerFact.ID, "", 0)
+		if err != nil {
+			t.Fatalf("revisions: %v", err)
+		}
+		if rev.CurrentClaimVersion != 3 || len(rev.Versions) != 3 {
+			t.Fatalf("sample %d revisions = v%d / %d versions", v.Sample, rev.CurrentClaimVersion, len(rev.Versions))
+		}
+
+		var wanted struct {
+			CurrentClaimVersion int `json:"current_claim_version"`
+			Versions            []struct {
+				ClaimVersion int `json:"claim_version"`
+				Assertion    struct {
+					Title       string `json:"title"`
+					Summary     string `json:"summary"`
+					SourceRef   string `json:"source_ref"`
+					EffectiveAt string `json:"effective_at"`
+					ObservedAt  string `json:"observed_at"`
+				} `json:"assertion"`
+				Times struct {
+					ObservedAt     string `json:"observed_at"`
+					FirstCreatedAt string `json:"first_created_at"`
+					EffectiveAt    string `json:"effective_at"`
+				} `json:"times"`
+			} `json:"versions"`
+		}
+		if err := json.Unmarshal(op.RevisionsAPI, &wanted); err != nil {
+			t.Fatalf("parse fixed revisions api: %v", err)
+		}
+		if rev.CurrentClaimVersion != uint64(wanted.CurrentClaimVersion) {
+			t.Fatalf("current version = %d, fixed api = %d", rev.CurrentClaimVersion, wanted.CurrentClaimVersion)
+		}
+		for idx, wv := range wanted.Versions {
+			got := rev.Versions[idx]
+			if got.ClaimVersion != uint64(wv.ClaimVersion) || got.Assertion == nil {
+				t.Fatalf("sample %d version %d mismatch: %+v", v.Sample, wv.ClaimVersion, got)
+			}
+			if got.Assertion.Title != wv.Assertion.Title || got.Assertion.Summary != wv.Assertion.Summary ||
+				got.Assertion.SourceRef != wv.Assertion.SourceRef {
+				t.Fatalf("sample %d v%d assertion differs from fixed api: %+v", v.Sample, wv.ClaimVersion, got.Assertion)
+			}
+			if got.Times.ObservedAt == nil || got.Times.ObservedAt.Format(time.RFC3339) != wv.Times.ObservedAt {
+				t.Fatalf("sample %d v%d observed_at = %v, fixed api %q", v.Sample, wv.ClaimVersion, got.Times.ObservedAt, wv.Times.ObservedAt)
+			}
+			if got.Times.FirstCreatedAt == nil || got.Times.FirstCreatedAt.Format(time.RFC3339) != wv.Times.FirstCreatedAt {
+				t.Fatalf("sample %d v%d first_created_at = %v, fixed api %q", v.Sample, wv.ClaimVersion, got.Times.FirstCreatedAt, wv.Times.FirstCreatedAt)
+			}
+			if wv.Times.EffectiveAt == "" {
+				if got.Times.EffectiveAt != nil {
+					t.Fatalf("sample %d v%d gained an effective_at from a non-declared clock: %v", v.Sample, wv.ClaimVersion, got.Times.EffectiveAt)
+				}
+			} else if got.Times.EffectiveAt == nil || got.Times.EffectiveAt.Format(time.RFC3339) != wv.Times.EffectiveAt {
+				t.Fatalf("sample %d v%d effective_at = %v, fixed api %q", v.Sample, wv.ClaimVersion, got.Times.EffectiveAt, wv.Times.EffectiveAt)
+			}
+			if got.Times.EnteredAt == nil {
+				t.Fatalf("sample %d v%d lost entered_at", v.Sample, wv.ClaimVersion)
+			}
+			if got.Times.DeclaredAt != nil {
+				t.Fatalf("sample %d v%d invented declared_at without a declaration call: %v", v.Sample, wv.ClaimVersion, got.Times.DeclaredAt)
+			}
+		}
+
+		notebookFound, intentNoteFound, intentFound := false, false, false
+		for _, m := range rev.Direct.Shared {
+			switch m.RecordType {
+			case "notebook":
+				notebookFound = true
+				if m.By != op.Notebook.By || m.Text != op.Notebook.Text || m.Version != 1 {
+					t.Fatalf("sample %d notebook mention = %+v", v.Sample, m)
+				}
+				// The revision read is scoped to this fact id: the notebook also
+				// named a same-titled fact (otherFact), but only this fact's
+				// recorded version may appear here. Failure would merge the
+				// same-named record into this document's version groups.
+				if len(m.ClaimVersions) != 1 || m.ClaimVersions[ownerFact.ID] != 1 {
+					t.Fatalf("sample %d notebook claim_versions = %v, want only %s@1", v.Sample, m.ClaimVersions, ownerFact.ID)
+				}
+				if _, leaked := m.ClaimVersions[otherFact.ID]; leaked {
+					t.Fatalf("sample %d notebook leaked same-titled fact %s into claim_versions: %v", v.Sample, otherFact.ID, m.ClaimVersions)
+				}
+				if len(m.RecordVersions) != 1 || m.RecordVersions[ownerFact.ID] != ownerRowVersion {
+					t.Fatalf("sample %d notebook record_versions = %v, want only %s@%d", v.Sample, m.RecordVersions, ownerFact.ID, ownerRowVersion)
+				}
+				if _, leaked := m.RecordVersions[otherFact.ID]; leaked {
+					t.Fatalf("sample %d notebook leaked same-titled fact %s into record_versions: %v", v.Sample, otherFact.ID, m.RecordVersions)
+				}
+				if m.At == nil {
+					t.Fatalf("sample %d notebook lost its written time", v.Sample)
+				}
+			case "intent_note":
+				intentNoteFound = true
+				if m.Text != op.Intent.Note.Text {
+					t.Fatalf("sample %d intent note text = %q", v.Sample, m.Text)
+				}
+				if len(m.ClaimVersions) != 0 {
+					t.Fatalf("sample %d unversioned intent note gained claim_versions: %v", v.Sample, m.ClaimVersions)
+				}
+				if m.At == nil || m.At.Format(time.RFC3339) != op.Intent.Note.At {
+					t.Fatalf("sample %d intent note at = %v, want %q", v.Sample, m.At, op.Intent.Note.At)
+				}
+				if m.RecordID != fmt.Sprintf("%s#note[0]", intent.ID) {
+					t.Fatalf("sample %d intent note record id = %q, want %s#note[0]", v.Sample, m.RecordID, intent.ID)
+				}
+			case "intent":
+				intentFound = true
+				if m.RecordID != intent.ID || m.Label != op.Intent.Title {
+					t.Fatalf("sample %d intent mention = %+v", v.Sample, m)
+				}
+				if len(m.Fields) != 1 || m.Fields[0] != "from_fact_ids" {
+					t.Fatalf("sample %d intent mention fields = %v", v.Sample, m.Fields)
+				}
+			}
+		}
+		if !notebookFound || !intentNoteFound || !intentFound {
+			t.Fatalf("sample %d direct refs missing notebook=%v intent_note=%v intent=%v: %+v", v.Sample, notebookFound, intentNoteFound, intentFound, rev.Direct.Shared)
+		}
+	}
+}

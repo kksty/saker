@@ -14,12 +14,15 @@
 
 ## 版本证据
 
+下表是 **2026-12-13 的版本证据快照**；12 月 15 日的读契约 v2 当前状态见末行，随后独立审查的读面真实性修复见 [05 §6.17](05-tool-contracts.md#617-读面真实性修复2026-12-15) 与 [08 §1.3](08-read-contract.md#13-读面真实性修复2026-12-15独立审查后)，不改写前四行的时点结论。
+
 | 层次 | 核对到的提交 | 能据此判断什么 |
 | --- | --- | --- |
 | 上游默认分支 | [`master@9b0d42a6`](https://github.com/chainreactors/cyber-harness/commit/9b0d42a64c66070bdad3fcabd48fb125f2c87332)，提交于 12 月 10 日 | 远端 HEAD、默认分支和本地上游引用一致。全文以该提交形成固定快照。 |
 | 维护者远端 | `kksty/cyber-harness:saker/fixes@ba1ce04b` | 查询时远端比本地分叉少 17 个提交，未包含下述上游合并。 |
 | 本地维护分叉 | `saker/fixes@db2ac2c2` | `67ea656a` 合入上游。共同祖先就是 `9b0d42a6`。本地独有 70 个提交，上游独有 0 个。比较两棵树有 128 个文件修改、51 个新增。 |
 | 本机磁盘文件（12 月 13 日复核） | `cyber-harness.exe` 和 `cyber-scan.exe` 均为 `db2ac2c2` | 两份 Go 构建元数据均标记 `vcs.modified=false`。安装文件只覆盖构建时提交的内容。 |
+| 当前状态（12 月 15 日复核） | harness `saker/fixes@25784749`（在 `b901b170` 之上完成读契约 v2）；Saker 读契约 v2 `a71a466e`（P5 合并 `7e0ffca1` 之上） | 读契约 v2 的实现基线：六读工具描述/schema/快照、Saker 读输出与任务书更新，见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [08](08-read-contract.md)。随后真实性修复更新描述/快照与读面；提交以实际分支为准。磁盘二进制、运行中实例与分支头仍按上行各自核对。 |
 
 提交是否可达和具体能力是否相同要分别核对。分叉可能有等价补丁，磁盘上的文件也不能证明进程内状态。上表没有从启动参数推断实际使用频次。
 
@@ -203,9 +206,9 @@ flowchart LR
 | Go 嵌入宿主 | 可以只拥有工具运行时，也可以拥有会话。构造、加载和关闭各有职责。 | [pkg/harness](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/harness.go) · [宿主说明](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/docs/developer/hosting.md) |
 | 生成与验证 | `cmd/gen` 生成协议代码，`cmd/harness` 放置验证套件与样例。两者均未计为额外产品。 | [cmd 目录](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd) |
 
-### 5.2 全部 36 个扩展目录
+### 5.2 全部 37 个扩展目录（上游 36 + 分叉 `sakerread`）
 
-按[上游 exts 树](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts)逐目录核对，行名与目录一一对应。基础组合取自 [BaseExtensions](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/base.go)。表中“条件”表示装配受产品、编译条件或配置影响，不能用来判断线上是否正在运行。专用安全组件仅记录职责与归属。
+按[上游 exts 树](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts)逐目录核对，行名与目录一一对应；`sakerread` 是分叉新增的 Saker 只读工具扩展。基础组合取自 [BaseExtensions](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/base.go)。表中“条件”表示装配受产品、编译条件或配置影响，不能用来判断线上是否正在运行。专用安全组件仅记录职责与归属。
 
 | 扩展 | 职责 | 上游装配与 Saker 观察 |
 | --- | --- | --- |
@@ -235,6 +238,7 @@ flowchart LR
 | `recap` | 生成供人回看的简短摘要 | 上游 scan 会话路径启用，恢复时不进入模型对话。Saker 所用分叉[有意关闭](#75-单机单-scan-的接入取舍) |
 | `record` | 原生桌面或窗口录制 | [构建条件](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd/cyber-scan/record_linked.go)包含专用标签。本机 scan 构建元数据没有该标签，不能据此否定普通 AOP 事件记录 |
 | `relay` | 外部服务适配和相关知识贡献 | 最新 scan 有此组合，磁盘文件对应的旧提交没有该目录 |
+| `sakerread` | Saker 只读账本的原生工具（board/wake/focus/facts/changes/readiness） | 分叉新增，scan 会话组合按需装载；执行时用 per-turn ToolEnv 调 `$SAKER_BIN` 只读 CLI，不写账本；默认 full 为 6 个模型可见工具，`SAKER_READ_HELP=layered` 时 `saker_facts` 改用短常驻契约并追加本地 `saker_help`（只返回契约，不读账本）；`CYBER_EXCLUDE_TOOLS=sakerread` 移除整个扩展（layered 下连带 `saker_help`），CLI 与 API 兜底保留。2026-12-15 读契约 v2 只更新描述/schema 与输出契约（focus 默认层与 withheld、facts page/fact_meta/evidence 行、blocked 后续 offset、多 id 原子、changes fields、readiness 字段/notice、board limits/读数、wake 分段 notice），不新增工具、默认仍 full |
 | `scanner` | 领域引擎与专用知识组合 | scan 按产品配置选择。与通用会话注册表分开统计 |
 | `search` | 资料检索提供方适配 | scan 选配。安装扩展不代表外部服务可用 |
 | `session` | 对话历史、输入队列、协议和控制台接口 | 需要会话配置。Saker 部分远程命令依赖分叉 |
@@ -316,13 +320,13 @@ Saker 当前在产品配置和角色输入两层按需选择。Go 库 `pkg/harne
 
 | 证据 | 已核实的位置 | 能回答的问题 |
 | --- | --- | --- |
-| 产品声明 | 上游 [Web 清单](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/web/manifest.go)及其[注册位置](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts/web/extension.go) | Hub 声明了哪些功能、协议类型、界面贡献和可连接的产品？ |
+| 产品声明 | 上游 [Web 清单](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/web/manifest.go)及其[注册位置](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts/web/extension.go)；Saker [本机诊断](../internal/api/host_diagnostics.go)按需调用 `ProductManifest` 读取 Hub 的 `GET /api/manifest`（仅 Hub，scan 节点没有该路由） | Hub 声明了哪些功能、协议类型、界面贡献和可连接的产品？ |
 | 实际构建 | 本机两个可执行文件的 Go 构建信息、[构建脚本](../scripts/build-harness.ps1) | 使用了哪一版源码、哪些构建标签？例如 Hub 有 `full`，scan 没有，两者都无 `record`。 |
 | 节点状态 | 上游 [runtime_info.go](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/node/runtime_info.go)及 Saker [本机就绪判断](../internal/host/host.go) | 哪个节点已报告运行环境、模型和就绪信息？ |
 | 会话声明 | 上游 [会话命令目录](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/agent/session/commands.go)和 Saker [session_rpc.go](../internal/api/session_rpc.go) | 当前会话列出了哪些命令？目录还可能包含 Skill 和注册命令，不能替代完整工具清单。 |
 | 实际记录 | Saker [AOP 事件查询](../internal/aop/connect.go)和[运行观测](../internal/api/observation.go) | 发生过哪些调用、回报、用量和终态？缺少某类观测时结论保持未知。 |
 
-Saker 已使用节点信息、会话命令和事件。对控制面生产代码检索，未找到直接读取上游 `/api/manifest` 的调用。本机节点的 `observeKinds` 默认只选择 HTTP，存在 OTLP 端点配置时还选择工具、命令和进程。它没有直接选择文件观察。不能据此推断其他类型的 AOP 事件都不存在。
+Saker 已使用节点信息、会话命令和事件；[本机诊断](../internal/api/host_diagnostics.go)在操作员打开节点页时按需读取 Hub 的 `GET /api/manifest`（`ProductManifest`），这是产品声明的实际来源，只代表 Hub，不覆盖 scan（见 7.5 与 [02 构建与配置诊断](02-key-mechanisms.md#构建与配置诊断)）。除该诊断外，对控制面生产代码检索未找到其它直接读取 `/api/manifest` 的调用。本机节点的 `observeKinds` 默认只选择 HTTP，存在 OTLP 端点配置时还选择工具、命令和进程。它没有直接选择文件观察。不能据此推断其他类型的 AOP 事件都不存在。
 
 ### 7.2 同一名称下的版本差异
 

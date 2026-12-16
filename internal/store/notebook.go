@@ -15,6 +15,38 @@ import (
 
 var ErrNoteConflict = errors.New("笔记版本或写入轮次已变化")
 
+// NoteFactConflict is one cited fact in a note whose recorded version cannot
+// be bound: the fact is absent from the ledger (fact_not_found) or its record
+// version moved since the caller read it (record_version_changed). The message
+// names the fact, the submitted record version and, when the fact exists, the
+// current record version, so a caller can tell "wrong fact id" from "re-read
+// and retry" instead of only seeing a generic note conflict. It wraps
+// ErrNoteConflict so every existing 409/conflict check keeps its meaning.
+type NoteFactConflict struct {
+	Reason       string // fact_not_found | record_version_changed
+	FactID       string
+	Submitted    uint64
+	Current      uint64
+	CurrentKnown bool
+}
+
+const (
+	NoteFactNotFound       = "fact_not_found"
+	NoteFactVersionChanged = "record_version_changed"
+)
+
+func (e *NoteFactConflict) Error() string {
+	if e.Reason == NoteFactNotFound {
+		return fmt.Sprintf("笔记引用的事实不存在：事实 %s 不在账本里（提交记录版本 v%d）；请先核对事实 id", e.FactID, e.Submitted)
+	}
+	if e.Reason == NoteFactVersionChanged && e.CurrentKnown {
+		return fmt.Sprintf("笔记引用的事实记录版本已变化：事实 %s 提交记录版本 v%d，当前记录版本 v%d；请按 id 重读当前版本后再写笔记", e.FactID, e.Submitted, e.Current)
+	}
+	return fmt.Sprintf("笔记引用的事实记录版本不可用：事实 %s 提交记录版本 v%d", e.FactID, e.Submitted)
+}
+
+func (e *NoteFactConflict) Unwrap() error { return ErrNoteConflict }
+
 func NoteHash(text string) string {
 	h := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(h[:])
@@ -90,8 +122,16 @@ func (s *Store) SaveNotebook(expected uint64, text, writer, runID string, refs m
 	claims := map[string]uint64{}
 	for id, version := range refs {
 		r, ok := s.records[recordKey("fact", id)]
-		if !ok || version == 0 || r.version != version {
-			return model.Notebook{}, fmt.Errorf("%w：事实 %s", ErrNoteConflict, id)
+		if !ok {
+			return model.Notebook{}, &NoteFactConflict{
+				Reason: NoteFactNotFound, FactID: id, Submitted: version,
+			}
+		}
+		if version == 0 || r.version != version {
+			return model.Notebook{}, &NoteFactConflict{
+				Reason: NoteFactVersionChanged, FactID: id, Submitted: version,
+				Current: r.version, CurrentKnown: true,
+			}
 		}
 		claims[id] = r.value.(model.Fact).ClaimVersion
 	}

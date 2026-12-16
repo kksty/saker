@@ -139,9 +139,11 @@ test('the phase label distinguishes missing and unknown states from idle', async
 test('a page group links its selected tab to the current content after navigation', async () => {
   // The old wrappers only rendered a tablist. The content had no accessible name
   // and a screen reader could not associate it with the selected tab.
-  const { TabbedPage } = await server.ssrLoadModule('/src/components/TabBar.tsx')
+  const { TabPanel } = await server.ssrLoadModule('/src/components/TabBar.tsx')
   const tabs = [{ id: 'one', label: '一' }, { id: 'two', label: '二' }]
-  const page = (tab: string) => React.createElement(TabbedPage, { tabs, tab, ariaLabel: '页面', onTab() {} }, tab)
+  const page = (tab: string) => React.createElement(React.Fragment, null,
+    React.createElement(TabBar, { panelId: 'panel', tabs, tab, ariaLabel: '页面', onTab() {}, vertical: true }),
+    React.createElement(TabPanel, { panelId: 'panel', tab }, tab))
   await act(async () => { renderer = create(page('one')) })
   for (const tab of tabs) {
     await act(async () => { renderer!.update(page(tab.id)) })
@@ -249,4 +251,40 @@ test('the current navigation row is revealed when a small drawer opens', async (
     })
   })
   assert.deepEqual(revealed, ['two'])
+})
+
+test('vertical subpages follow up/down and leave horizontal navigation to the compact strip', async () => {
+  // Moving the horizontal control into the rail without changing key handling
+  // made the visual next/previous direction disagree with the keyboard.
+  const selected: string[] = []
+  const tabs = [{ id: 'a', label: '第一页' }, { id: 'b', label: '第二页' }]
+  await act(async () => {
+    renderer = create(React.createElement(TabBar, { vertical: true, tabs, tab: 'a',
+      ariaLabel: '组', onTab: (id: string) => selected.push(id) }))
+  })
+  const list = renderer!.root.findByProps({ role: 'tablist' })
+  assert.equal(list.props['aria-orientation'], 'vertical')
+  for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'Home', 'End']) {
+    list.props.onKeyDown({ key, preventDefault() {} })
+  }
+  assert.deepEqual(selected, ['b', 'b', 'a', 'b'])
+})
+
+test('segmented buttons expose the selected option and lock during a pending change', async () => {
+  // The previous control communicated the active choice only through a fill.
+  // Both options must keep their labels and pressed state even while disabled.
+  const { ToggleGroup, ToggleGroupItem } = await server.ssrLoadModule('@cyber/ui')
+  const changes: string[] = []
+  const group = (value: string, disabled: boolean) => React.createElement(ToggleGroup, {
+    ariaLabel: '来源', value, disabled, onValueChange: (id: string) => changes.push(id),
+  }, ...['all', 'instance'].map(id => React.createElement(ToggleGroupItem, { key: id, value: id }, id)))
+  await act(async () => { renderer = create(group('all', false)) })
+  const options = () => renderer!.root.findAllByType('button')
+  assert.deepEqual(options().map(b => b.props['aria-pressed']), [true, false])
+  await act(async () => { options()[1].props.onClick() })
+  await act(async () => { renderer!.update(group('instance', true)) })
+  assert.deepEqual(options().map(b => b.props['aria-pressed']), [false, true])
+  assert.ok(options().every(b => b.props.disabled && b.props.type === 'button'))
+  await act(async () => { options()[0].props.onClick() })
+  assert.deepEqual(changes, ['instance'])
 })

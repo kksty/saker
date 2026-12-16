@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
@@ -210,6 +211,55 @@ func TestFocusAPIPaginatesOneFrozenSnapshot(t *testing.T) {
 	// An expired cursor is a conflict, not a fresh page at the live watermark.
 	if rr := focusRequest(t, mux, "/api/focus?intent="+in.ID+"&layer=cold&cursor=not-a-cursor", nil); rr.Code != http.StatusBadRequest {
 		t.Fatalf("invalid cursor = %d %s, want 400", rr.Code, rr.Body.String())
+	}
+}
+
+// The Focus projection caps title and summary before the row reaches the API or
+// the CLI: FocusTitleRunes=160 and FocusSummaryRunes=240, not the 400 runes the
+// harness description used to claim. A reader must see the real clip and its
+// flag, not a 300-rune summary that looks complete.
+func TestFocusAPIClipsTitleAndSummaryToProjectionBudget(t *testing.T) {
+	s, st := newFocusTestServer(t)
+	in, _ := focusIntentFixture(t, st)
+	title := strings.Repeat("题", retrieval.FocusTitleRunes+40)
+	summary := strings.Repeat("摘", retrieval.FocusSummaryRunes+60)
+	f, err := st.AddFact(model.Fact{IntentID: in.ID, Kind: "note", Title: title, Summary: summary})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.registerFocusRoutes(mux)
+	rr := focusRequest(t, mux, "/api/focus?intent="+in.ID+"&layer=cold&limit=100", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("focus = %d %s", rr.Code, rr.Body.String())
+	}
+	var page retrieval.FocusPage
+	if err := json.Unmarshal(rr.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	var row *retrieval.FocusFact
+	for i := range page.Facts {
+		if page.Facts[i].ID == f.ID {
+			row = &page.Facts[i]
+			break
+		}
+	}
+	if row == nil {
+		t.Fatalf("projected fact %s missing from cold page: %+v", f.ID, page.Facts)
+	}
+	// The projection keeps FocusTitleRunes/FocusSummaryRunes content runes and
+	// appends one ellipsis when it clips (the same convention as the survey).
+	if want := strings.Repeat("题", retrieval.FocusTitleRunes) + "…"; row.Title != want {
+		t.Fatalf("focus title = %q (%d runes), want %d content runes + ellipsis", row.Title, utf8.RuneCountInString(row.Title), retrieval.FocusTitleRunes)
+	}
+	if want := strings.Repeat("摘", retrieval.FocusSummaryRunes) + "…"; row.Summary != want {
+		t.Fatalf("focus summary = %q (%d runes), want %d content runes + ellipsis", row.Summary, utf8.RuneCountInString(row.Summary), retrieval.FocusSummaryRunes)
+	}
+	if !row.SummaryTruncated {
+		t.Fatalf("projection-clipped summary was not flagged: %+v", row)
+	}
+	if row.RecordVersion == nil {
+		t.Fatalf("focus row lost record_version: %+v", row)
 	}
 }
 

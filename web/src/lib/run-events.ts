@@ -74,3 +74,25 @@ export function runEventMetrics(events: Event[]) {
   const seconds=timestamps.length>1?(Math.max(...timestamps)-Math.min(...timestamps))/1000:0
   return {events:events.length,perMinute:seconds>0?Math.round(events.length*60/seconds):undefined,completed:completed.length,failures:completed.filter(eventFailed).length,unknown:completed.filter(e=>eventOutcome(e)==='unknown').length}
 }
+
+// Match the whole event group so a hit in a result keeps the paired call visible.
+// Only journal text and identifiers are searched, never stringified raw payloads.
+export function filterEventGroups(
+  groups: EventGroup[], events: Event[], filter: string, query: string, focusIndex: number | null,
+): EventGroup[] {
+  const term = query.trim().toLowerCase()
+  return groups.filter(group => {
+    if (focusIndex !== null && group.indices.includes(focusIndex)) return true
+    const inCategory = filter === 'all' || group.indices.some(index => {
+      const event = events[index]
+      if (filter === 'errors') return eventFailed(event)
+      if (filter === 'input') return ['input', 'prompt', 'injected'].includes(event.kind)
+      return event.kind === 'injected' || event.state?.includes('compact') || event.kind === 'state'
+    })
+    return inCategory && (!term || group.indices.some(index => {
+      const event = events[index]
+      return [event.text, event.kind, event.tool, event.call_id, event.event_id, event.role]
+        .some(value => value?.toLowerCase().includes(term))
+    }))
+  })
+}

@@ -34,6 +34,10 @@ type HistoryEntry struct {
 	FirstCreatedAt *time.Time `json:"first_created_at,omitempty"`
 	DeclaredAt     *time.Time `json:"declared_at,omitempty"`
 	EnteredAt      *time.Time `json:"entered_at,omitempty"`
+	// EffectiveAt is the effective time the document declared for this
+	// assertion version. It is separate from the observation and ledger clocks;
+	// nil means the document did not provide one.
+	EffectiveAt *time.Time `json:"effective_at,omitempty"`
 	// Unknown names which time is unknown and why, in a stable order.
 	Unknown []string `json:"unknown,omitempty"`
 }
@@ -151,6 +155,7 @@ type historyRow struct {
 	ClaimVersion uint64                       `json:"claim_version"`
 	ClaimHash    string                       `json:"claim_hash"`
 	Invocation   *model.DeclarationInvocation `json:"invocation"`
+	EffectiveAt  *time.Time                   `json:"effective_at,omitempty"`
 }
 
 func decodeHistoryRow(c store.Change) (historyRow, bool) {
@@ -185,6 +190,10 @@ func (b historyBasis) entry(c store.Change) HistoryEntry {
 	}
 
 	row, decoded := decodeHistoryRow(c)
+	if decoded && row.EffectiveAt != nil {
+		at := *row.EffectiveAt
+		out.EffectiveAt = &at
+	}
 	if c.Operation == "baseline" {
 		out.Unknown = append(out.Unknown, "只有历史基线，断言版本的入账时刻未知")
 		out.Unknown = append(out.Unknown, "缺少声明调用引用，声明调用时刻未知")

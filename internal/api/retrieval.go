@@ -27,7 +27,14 @@ func factQuery(r *http.Request) (retrieval.FactQuery, error) {
 	default:
 		return retrieval.FactQuery{}, fmt.Errorf("status 只能是 active 或 withdrawn：事实已没有核验状态")
 	}
-	return retrieval.FactQuery{Session: harnessSession(r), Mode: q.Get("mode"), Q: q.Get("q"), Kind: q.Get("kind"), Intent: q.Get("intent"), Status: status, Tag: q.Get("tag"), Cursor: q.Get("cursor"), Limit: limit, Ascending: q.Get("order") == "oldest", Sort: q.Get("sort")}, nil
+	order := strings.TrimSpace(q.Get("order"))
+	switch order {
+	case "", "newest":
+	case "oldest":
+	default:
+		return retrieval.FactQuery{}, fmt.Errorf("order 只能是 oldest 或 newest（得到 %q）", order)
+	}
+	return retrieval.FactQuery{Session: harnessSession(r), Mode: q.Get("mode"), Q: q.Get("q"), Kind: q.Get("kind"), Intent: q.Get("intent"), Status: status, Tag: q.Get("tag"), Cursor: q.Get("cursor"), Limit: limit, Ascending: order == "oldest", Sort: q.Get("sort")}, nil
 }
 
 // factPageJSON is retrieval.FactPage with each row carrying the derived
@@ -37,6 +44,10 @@ type factPageJSON struct {
 	Search  *retrieval.SearchStatus          `json:"search,omitempty"`
 	Matches map[string]retrieval.SearchMatch `json:"matches,omitempty"`
 	Facts   []factJSON                       `json:"facts"`
+	// Query echoes the effective filters and ordering. It is additive: older
+	// readers ignore it, while a model can verify which q/kind/intent/status/
+	// tag/sort/order/mode the server actually applied.
+	Query *retrieval.AppliedQuery `json:"query,omitempty"`
 	retrieval.PageInfo
 }
 
@@ -44,6 +55,7 @@ func factPageView(page retrieval.FactPage) factPageJSON {
 	return factPageJSON{
 		Search:   page.Search,
 		Matches:  page.Matches,
+		Query:    page.Query,
 		PageInfo: page.PageInfo,
 		Facts:    factJSONList(page.Facts),
 	}

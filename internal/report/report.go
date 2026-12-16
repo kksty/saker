@@ -583,7 +583,10 @@ type factView struct {
 	// into an unattributed statement about the asset.
 	AppliesTo  *model.FactScope `json:"applies_to,omitempty"`
 	ObservedAt *time.Time       `json:"observed_at,omitempty"`
-	Evidence   []string         `json:"evidence"`
+	// EffectiveAt is the document-declared effective time, kept separate from
+	// when the writer observed it and when the ledger recorded it.
+	EffectiveAt *time.Time `json:"effective_at,omitempty"`
+	Evidence    []string   `json:"evidence"`
 	// EvidenceDigests records the SHA-256 of every frozen original behind the
 	// copied evidence path. The validator re-hashes the report's copy against
 	// it, so "same path, same length, altered bytes" is caught at delivery
@@ -651,7 +654,8 @@ func writeSnapshot(dir string, db store.DB, evidence map[string][]string, scope 
 		v := factView{
 			ID: f.ID, ClaimVersion: f.ClaimVersion, ClaimForm: f.ClaimForm, Kind: f.Kind, Title: f.Title, Summary: f.Summary,
 			Doc: f.Doc, EntityRef: f.EntityRef, AppliesTo: f.AppliesTo, ObservedAt: f.ObservedAt,
-			Evidence: evidence[f.ID], Refs: f.Refs,
+			EffectiveAt: f.EffectiveAt,
+			Evidence:    evidence[f.ID], Refs: f.Refs,
 		}
 		// Only the copies the generator actually wrote are describable here; a
 		// missing original already failed generation, so an expected path that is

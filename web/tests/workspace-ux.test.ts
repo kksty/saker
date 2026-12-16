@@ -287,13 +287,15 @@ test('single model gateway saves one key and connectivity runs only on explicit 
  api.projectIndex=async()=>({projects:[]})
  api.runtimeSettings=async()=>({auxiliary_concurrency:1,max_auxiliary_concurrency:8})
  api.saveSettings=async(body:any)=>{writes.push(body);saved={...saved,...body,api_key:undefined};return saved}
+ api.models=async()=>({models:['new-route']})
  api.checkModel=async()=>{checks++;return {available:true,returned_model:'actual-model'}}
  await act(async()=>{renderer=create(React.createElement(ConfirmProvider,null,React.createElement(SettingsPage)))})
  assert.equal(checks,0)
  assert.equal(renderer!.root.findAllByProps({'aria-label':'暂停使用 one'}).length,0)
  await act(async()=>{renderer!.root.findByProps({'aria-label':'模型名称'}).props.onChange({target:{value:'new-route'}})})
  const button=(label:string)=>renderer!.root.findAllByType('button').find(node=>node.children.includes(label))!
- assert.equal(button('检测连接').props.disabled,true)
+ assert.equal(button('检测连接').props.disabled,false)
+ assert.equal(checks,0)
  await act(async()=>{await button('保存并应用').props.onClick()})
  assert.equal(writes.length,1)
  assert.equal(writes[0].model,'new-route')

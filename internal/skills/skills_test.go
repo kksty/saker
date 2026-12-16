@@ -203,11 +203,14 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 		"`eval` 是验收，不是计划",
 		"把结果落成一条带可复核原件的事实",
 		// Acceptance progress is what the control plane's stop line can observe:
-		// new non-note facts / capabilities / target access, plus scoped negative
-		// or coverage observations carrying an original and a result, deduped by
-		// scope×condition×result (docs/01 §4).
-		"验收进展指该意图下新增的非 note 事实、新能力、新目标访问",
-		"带原件、作用域与 `result:*` 的否定/覆盖观察",
+		// new explicitly declared observations (non-note facts / capabilities /
+		// target access), plus scoped negative or coverage observations carrying
+		// an original and a result, deduped by scope×condition×result (docs/01
+		// §4, docs/02 §6.4). Hypothesis/undeclared rows and pending evidence do
+		// not count.
+		"验收进展指该意图下新增的显式 `claim_form=observation` 非 note 事实、新能力、新目标访问",
+		"带原件、作用域与 `result:*` 的否定/覆盖观察（`claim_form=observation`，或满足枚举的 `generalization`",
+		"`hypothesis` 与未声明形态不计，`pending_evidence` 不是已登记原件",
 		"按 作用域×条件×结果 去重，重复探测同一组合不算新增",
 		"换更大的字典、重复爆破同一个点不算新支路",
 		"连续 2 轮没有新增验收证据就停止续轮、结算运行并交回你决定重派、停放或改写验收",
@@ -419,6 +422,7 @@ func TestCommanderSkillTracksCurrentHostAndEvidenceTiming(t *testing.T) {
 	for _, banned := range []string{
 		"宿主跑在 Windows 上",
 		"运行中补的证据在意图收口时登记进账本",
+		"只有旧的 `.saker/facts.jsonl` 入口仍可能在意图收口时登记",
 	} {
 		if strings.Contains(string(body), banned) {
 			t.Errorf("commander skill still states the stale rule %q", banned)
@@ -426,7 +430,9 @@ func TestCommanderSkillTracksCurrentHostAndEvidenceTiming(t *testing.T) {
 	}
 	for _, want := range []string{
 		"按系统提示的 `## Environment` 与 bash 工具描述判断",
-		"证据在声明时即保全",
+		"结构化声明提交时平台当场尝试保全证据",
+		"可能尚未收口，或收口时未能保全",
+		"账本没有记录逐条结果",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("commander skill missing the current rule %q", want)
@@ -654,6 +660,61 @@ func TestCommanderSkillExplainsPulseSessionActivity(t *testing.T) {
 	}
 }
 
+// The task book and the continue prompt only name the worker note's path and
+// say its prose was not injected; they never paste the note. The skills used to
+// promise the note would enter the next task book and ride along on a continue,
+// so a model could expect text that is not there. The real contract is a path
+// plus a read hint, while the note stays judgement rather than fact.
+func TestSkillsPromiseOnlyAPointerToWorkerNote(t *testing.T) {
+	collab := readInstalledSkill(t, Collaborate)
+	for _, want := range []string{
+		"任务书给出路径与读取提示，正文不自动注入",
+		"给出这份笔记的路径与读取提示，正文不自动注入",
+		"需要时读本轮 case 目录下的 `.saker/worker-note.md`",
+		"笔记不是事实、不能当证据，也不是第二份账本",
+		"笔记供操作员查看",
+	} {
+		if !strings.Contains(collab, want) {
+			t.Errorf("collaborate skill missing the worker-note pointer contract %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"这份笔记会进入下一次该意图的任务书",
+		"带上上一轮的上下文峰值、压缩状态与你的笔记",
+		"那一轮私有的",
+	} {
+		if strings.Contains(collab, banned) {
+			t.Errorf("collaborate skill still promises the worker-note prose rides the prompt: %q", banned)
+		}
+	}
+
+	commander := readInstalledSkill(t, Commander)
+	for _, want := range []string{
+		"任务书给出笔记路径与读取提示（正文不自动注入）",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander skill missing the worker-note pointer contract %q", want)
+		}
+	}
+	if strings.Contains(commander, "另附上一轮的上下文与笔记") {
+		t.Error("commander skill still says a continue copies the previous worker note into the prompt")
+	}
+}
+
+func readInstalledSkill(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	p, err := Install(name, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
 // Executors receive no mandatory skill: the handoff contract lives in the
 // dispatch prompt so it cannot fail to load (D32). Two skills still ship: the
 // commander reads commander via /skill: expansion (D78), and collaborate is
@@ -740,7 +801,7 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 			t.Errorf("collaborate skill documents an interface that is not there %q", banned)
 		}
 	}
-	for _, want := range []string{"`fact_refs`", "其 `pages` 列出各页", "不分页，也不接受 `--limit`"} {
+	for _, want := range []string{"`fact_refs`", "其 `pages` 列出各页", "`wake`、`readiness` 不分页", "saker_board"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing %q", want)
 		}
@@ -958,6 +1019,150 @@ func TestCollaborateSkillNamesTheDeliverableAddresses(t *testing.T) {
 	for _, banned := range []string{"run/session 地址", "`run_id` 是定位入口"} {
 		if strings.Contains(body, banned) {
 			t.Errorf("collaborate skill still presents run_id as an address: %q", banned)
+		}
+	}
+}
+
+// The read contract v2 is what the model sees before it calls a read tool: the
+// Skills carry the protocol when the tool descriptions are not re-read. The old
+// wording let the commander believe board was only counts and top-N (no
+// capacity/coordination/attention/progress), focus defaulted to all layers, a
+// fact's ids stopped at opaque evidence ids, changes printed row titles,
+// readiness had no clipped-read path, and a round without mounted/reference/
+// pinned facts had to read run-input first. Each sentence pinned here names
+// the final behavior; cmd/saker's TestReadContractSkillPaginationAndFallback
+// separately binds the parity wording and the fallback verb list to the
+// harness snapshot.
+func TestReadSkillsCarryReadContractV2(t *testing.T) {
+	commander, err := Body(Commander)
+	if err != nil {
+		t.Fatalf("commander body: %v", err)
+	}
+	for _, want := range []string{
+		// Trailer split: has_more decides continuation; a watermark cursor is
+		// ignored when has_more=false; a display cut is not "no next page".
+		"`has_more=false` 时忽略 `next_cursor`",
+		"换小 `limit` 重试",
+		"原样传给 `cursor`",
+		"截断不表示没有后页",
+		// Focus: default is the bounded hot+warm index; cold is explicit and
+		// the printed layer can be passed back; withheld is not empty.
+		"省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引",
+		"冷层用 `layer=cold`",
+		"输出的 `layer=focus` 可回传",
+		"`withheld=true` 不是空",
+		// Facts: list header names the snapshot; ids give metadata/body/evidence
+		// ids, an explicit evidence window gives original metadata, a blocked id
+		// is read via HTTP/original and later ids at offset+1, a batch is atomic,
+		// and withheld is not empty.
+		"列表首行 `type=page` 给 `total` 与快照 `epoch`/`seq`",
+		"默认给 `fact_meta`、正文与证据 ID",
+		"`type=evidence` 行（`uri`/`digest` 等原件信息）",
+		"`blocked=true` 的条目走 HTTP/原件",
+		"后续用 `evidence_offset=<offset+1>` 续读",
+		"多 `ids` 任一失败整批失败并报 id，部分结果逐个读",
+		"`withheld=true` 不是空事实",
+		// Explicit historical version reads: the selection row states the old
+		// and current versions, and the old body is never a current premise.
+		"--claim-version",
+		"`type=fact_version`",
+		"`current_claim_version`/`current_record_version`",
+		"旧版本只供核对当时依据，不构成本轮当前前提",
+		"旧版核验记录仍仅操作员可读",
+		"`GET /api/runs/r_x`",
+		// Record version vs assertion version: the commander can find the
+		// record version for note fact_versions without guessing from
+		// claim_version, and changes' event version is not the current one.
+		"`ids` 详情头另给 `record_version`",
+		"值取 `saker_facts ids` 或 `saker_focus` 的 `record_version`",
+		"`fact_not_found` 或 `record_version_changed`",
+		"行里的 `version` 是该事件写行后的记录版本（事件版本）",
+		// Changes: field names and reason only; values/titles come from facts.
+		"给 `fields`/`tx`/`reason`",
+		"不打印值或标题",
+		"值/标题用 `saker_facts` 查",
+		// Board: server top-N with limits rows, plus the readings beyond counts.
+		"还给出 `capacity`、`coordination`、`run_attention` 与 `progress`",
+		"`done` 最多 10 行",
+		"`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行",
+		"`type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）",
+		"完整枚举用 HTTP API",
+		// Readiness: header fields, top notice with the complete-read path, and
+		// native not_checked vs HTTP byte verification.
+		"首行给 `intent`、`target_entity_refs`、`premises`",
+		"`notice` 说明它不分页",
+		"`GET /api/intents/{id}/readiness`",
+		"native 的 `integrity=not_checked` 是未校验",
+		"`?verify_bytes=1`",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander skill missing read-contract v2 rule %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"board 只有计数和 top-N",
+		"按任务给出 hot/warm/cold 计数与页目录",
+		"saker_help",
+	} {
+		if strings.Contains(commander, banned) {
+			t.Errorf("commander skill still carries the retired read wording %q", banned)
+		}
+	}
+
+	collaborate, err := Body(Collaborate)
+	if err != nil {
+		t.Fatalf("collaborate body: %v", err)
+	}
+	for _, want := range []string{
+		"`has_more=false` 时忽略 `next_cursor`",
+		"换小 `limit` 重试",
+		"原样传给 `cursor`",
+		"截断不表示没有后页",
+		"省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引",
+		"`&layer=cold` 续读冷层",
+		"输出的 `layer=focus` 可回传",
+		"`withheld=true` 不是空事实",
+		"声明路径是原始件清单、其中可能已有登记项，不是未登记项清单",
+		"`evidence_note` 说明具体未登记项账本未记录、无法确定",
+		"旧断言或旧记录版本按显式版本读取",
+		"`type=fact_version`",
+		"`current_claim_version`/`current_record_version`",
+		"历史版本只供核对当时依据，不构成本轮当前前提",
+		"旧版核验记录仍仅操作员可读",
+		"`GET $API/runs/<run_id>`",
+		"`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`",
+		"其 `ids` 模式默认给 `fact_meta`、正文与证据 ID",
+		"`type=evidence` 行（`uri`/`digest` 等原件信息）",
+		"`blocked=true` 的条目走 HTTP/原件",
+		"后续用 `evidence_offset=<offset+1>` 续读",
+		"多 `ids` 任一失败整批失败并报 id，部分结果逐个读",
+		"`saker_changes` 的变更行给 `fields`/`tx`/`reason`",
+		"不打印字段值或标题",
+		"按 id 用 `saker_facts` 查",
+		// Board bounded lists and readings.
+		"`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行",
+		"`type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）",
+		"还给出 `capacity`、`coordination`、`run_attention` 与 `progress`",
+		// No-material rounds skip the manifest and start from native tools.
+		"没有时 `run-input.json` 与 context 文件可跳过",
+		"优先用原生只读工具",
+		// Readiness fields, top notice, native not_checked and HTTP verify_bytes.
+		"首行给 `intent`、`target_entity_refs`、`premises`",
+		"`notice` 说明它不分页",
+		"原生读不哈希原件：有证据的前提默认 `integrity=not_checked`",
+		"经 HTTP 请求同地址加 `?verify_bytes=1`",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing read-contract v2 rule %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"列表只有标题/摘要/证据引用；正文和证据行在单条接口里",
+		"按任务返回 hot/warm/cold 计数与页目录",
+		"saker_help",
+	} {
+		if strings.Contains(collaborate, banned) {
+			t.Errorf("collaborate skill still carries the retired read wording %q", banned)
 		}
 	}
 }

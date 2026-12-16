@@ -805,6 +805,28 @@
   }
 }
 
+/* Keep the stream mounted when the operator makes room for it. */
+.saker-run-focus > :first-child { display: none; }
+.saker-run-focus .saker-run-detail { height: 100%; min-height: 26rem; }
+.saker-run-focus .saker-run-content { height: 100%; }
+.saker-run-focus .saker-run-stream { flex: 1; max-height: none; min-height: 10rem; }
+.saker-run-detail { overflow: hidden; }
+.saker-run-detail > .saker-panel-header { padding: .65rem .875rem; }
+.saker-run-detail > .saker-panel-header .saker-section-title { flex: 1 1 12rem; }
+.saker-run-detail .saker-run-metrics .saker-stat-label { font-size: 12px; }
+.saker-run-detail .saker-run-stream { container-type: inline-size; }
+.saker-run-stream [data-event-index] { scroll-margin-top: 5rem; }
+@container (max-width: 32rem) {
+  .saker-run-stream [data-event-index] { scroll-margin-top: 7rem; }
+}
+@container (max-width: 30rem) {
+  .saker-run-metrics .saker-stat-label > span:first-child { display: none; }
+  .saker-run-metrics > div { padding-inline: .375rem; }
+  .saker-run-detail > .saker-panel-header { padding: .625rem .75rem; }
+  .saker-run-detail > .saker-panel-header > div:last-child { margin-left: 0; gap: .25rem; }
+  .saker-run-detail > .saker-panel-header [role="combobox"] { padding-inline: .5rem; }
+}
+
 /* Radix measures scrollbars with a table wrapper. Use block sizing so a long
    event or toolbar cannot stretch the vertical stream beyond the viewport. */
 .saker-run-stream [data-radix-scroll-area-viewport] > div {
@@ -833,14 +855,6 @@
 }
 .saker-settings input:not([type="checkbox"]) {
   block-size: var(--saker-control, 36px);
-}
-.saker-settings-tabs [aria-selected="true"] {
-  background: var(--card);
-  color: var(--ink-1);
-  box-shadow: var(--shadow-soft);
-}
-.saker-settings-tabs [aria-selected="true"] svg {
-  color: var(--primary);
 }
 .saker-settings-actions {
   padding-block-start: 0.875rem;
@@ -1573,7 +1587,7 @@ aside.saker-rail[data-compact="true"] {
   border-color: var(--border);
 }
 .saker-switcher [role="listbox"] { scroll-padding: .5rem; }
-.saker-rail nav { scrollbar-width: thin; }
+.saker-rail nav { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 @media (width >= 64rem) {
   aside .saker-search-launch { display: flex; }
   .saker-rail-brand { padding-block: .85rem; }
@@ -1593,28 +1607,83 @@ aside.saker-rail[data-compact="true"] {
   .saker-rail .saker-search-launch { min-height: 32px; margin-bottom: .5rem; }
   .saker-rail > nav .saker-nav-item { padding-block: .25rem; }
   .saker-rail > nav > div:not(:last-child) { margin-bottom: .375rem; }
-  .saker-rail > nav > div > div > .saker-nav-item { margin-block: 0; }
+  .saker-rail > nav > div > div > div { margin-block: 0; }
   .saker-rail > nav { padding-bottom: .25rem; }
   .saker-rail-footer { margin-bottom: .5rem; padding-top: .375rem; }
   .saker-rail-context > div:has([role="combobox"]) { margin-block: .5rem; }
 }
+.saker-rail [aria-current="page"]:has(+ .saker-subnav) {
+  background: transparent;
+  box-shadow: none;
+}
+.saker-rail [aria-current="page"]:has(+ .saker-subnav)::before { content: none; }
+.saker-subnav {
+  margin: .15rem 0 .3rem 1.2rem;
+  padding-left: .625rem;
+  border-left: 1px solid var(--border);
+  gap: 2px;
+}
+.saker-subnav [role="tab"] {
+  min-height: clamp(29px, 3.6vh, 36px);
+  gap: .625rem;
+  border-radius: .45rem;
+  padding-inline: .625rem;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.saker-subnav [role="tab"][aria-selected="true"] {
+  color: var(--ink-1);
+  background: color-mix(in oklab, var(--primary) 10%, var(--surface-1));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 18%, transparent);
+}
+.saker-subnav [role="tab"][aria-selected="true"]::before {
+  content: '';
+  position: absolute;
+  left: calc(-.625rem - 2px);
+  width: 3px;
+  height: 55%;
+  border-radius: 2px;
+  background: var(--primary);
+}
+@media (min-width: 1024px) {
+  .saker-rail > nav[aria-label="项目导航"] .saker-nav-item {
+    min-height: clamp(30px, 3.5vh, 42px);
+    padding-block: .25rem;
+  }
+  .saker-rail > nav[aria-label="项目导航"] > div:not(:last-child) { margin-bottom: .5rem; }
+}
+@media (min-width: 1024px) and (max-height: 960px) {
+  .saker-rail:has(> nav[aria-label="项目导航"]) .saker-rail-brand { padding-block: .55rem; }
+  .saker-rail:has(> nav[aria-label="项目导航"]) .saker-search-launch { margin-bottom: .5rem; }
+  .saker-rail > nav[aria-label="项目导航"] > div > div { margin-block: 0; }
+  .saker-rail > nav[aria-label="项目导航"] > div > div > div { margin-block: 0; }
+}
 .saker-tabs {
   scrollbar-width: thin;
   scroll-padding-inline: 1rem;
-  padding-block: .375rem;
-  gap: .25rem;
+  gap: .375rem;
   background: var(--surface-1);
 }
-.saker-tabs [role="tab"] { border-radius: .5rem; min-height: 34px; color: var(--ink-2); }
+.saker-tabs [role="tab"] {
+  min-height: 46px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
 .saker-tabs [role="tab"][aria-selected="true"] {
   color: var(--ink-1);
+  background: linear-gradient(to top, color-mix(in srgb, var(--primary) 7%, transparent), transparent);
+}
+.saker-tabs [aria-selected="true"]::after { inset: auto .5rem 0; height: 3px; }
+.saker-tabs [role="tab"]:disabled { opacity: .55; cursor: wait; }
+.saker-local-tabs { background: transparent; }
+.saker-tab-count {
+  padding: 0 .375rem;
+  border-radius: .375rem;
+  font-size: .75rem;
+  line-height: 1.25rem;
   background: var(--surface-3);
-  box-shadow: inset 0 0 0 1px var(--border);
 }
-.saker-tabs [aria-selected="true"]::after {
-  inset: auto 35% 0;
-  height: 2px;
-}
+[aria-selected="true"] > .saker-tab-count { background: color-mix(in srgb, var(--primary) 13%, transparent); }
 .saker-metric-cards .saker-stat-label { color: var(--ink-2); font-size: 13px; }
 .saker-metric-cards > :nth-child(2) { --tile-ink: var(--success); }
 .saker-metric-cards > :nth-child(3) { --tile-ink: var(--info); }
@@ -1634,9 +1703,13 @@ aside.saker-rail[data-compact="true"] {
   inset-block-start: 0;
   z-index: 5;
   background: var(--background);
-  padding-block: .625rem;
   border-bottom: 1px solid var(--hairline);
   margin-top: -.625rem;
+}
+.saker-settings-bar > :not([role="tablist"]) { padding-block: .375rem; }
+@media (width < 40rem) {
+  .saker-settings-bar { gap: 0; }
+  .saker-settings-bar .saker-tabs { flex: 1 1 100%; }
 }
 .saker-settings [role="tabpanel"] :is(input, textarea, button) { scroll-margin-block-start: 7rem; }
 .saker-settings [role="tabpanel"] > section > h2 {
@@ -1655,7 +1728,14 @@ aside.saker-rail[data-compact="true"] {
 @media (width < 40rem) {
   .saker-page-header:not(.saker-dashboard-header) :is(.saker-page-context, .saker-page-separator) { display: none; }
   .saker-page-header .saker-page-tools { gap: .5rem; }
-  .saker-tabs [role="tab"] { min-height: 38px; }
+  .saker-tabs { padding-inline: .5rem; gap: .125rem; }
+  .saker-local-tabs { padding-inline: 0; }
+  .saker-tabs [role="tab"] { min-height: 44px; justify-content: center; flex-grow: 1; padding-inline: .375rem; font-size: 13px; }
+}
+@media (width < 26rem) {
+  .saker-tabs [role="tab"] svg { display: none; }
+}
+@media (width < 40rem) {
   .saker-metric-cards .saker-stat-label { font-size: 12px; gap: .25rem; }
   .saker-metric-cards .saker-nums + div { font-size: 11px; }
   .saker-dashboard-header .saker-subtitle { margin-top: .25rem; }
@@ -1692,7 +1772,7 @@ aside.saker-rail[data-compact="true"] {
 .saker-drawer .saker-rail-footer { margin-bottom: .5rem; padding-top: .5rem; }
 @media (height <= 860px) {
   .saker-drawer > nav .saker-nav-item { min-height: 38px; }
-  .saker-drawer > nav > div > div > .saker-nav-item { margin-block: 0; }
+  .saker-drawer > nav > div > div > div { margin-block: 0; }
 }
 @media (height < 580px) {
   .saker-drawer { overflow-y: auto; }

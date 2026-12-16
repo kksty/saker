@@ -5,13 +5,13 @@ description: 执行者平台手册：身份、登录材料与浏览器现场、�
 
 # 协作
 
-`GET $API/intents/<id>/readiness` 列出本意图挂载的事实：各自的状态、断言版本、观察时间、原件校验结果；默认只检查证据行是否可核对（`not_checked`），要在返回里得到 `intact`/`missing`/`invalid` 需加 `?verify_bytes=1`（会重新哈希原件）。挂载表示这条意图建立在这些事实上，不代表它们已成立；是否采信按正文、证据和核验记录自己判断。执行者不改别人的事实与核验记录；自己的声明可更正，写错的整条可撤回。
+`GET $API/intents/<id>/readiness`（原生 `saker_readiness` 同口径）列出本意图挂载的事实：首行给 `intent`、`target_entity_refs`、`premises`，随后顶部 `notice` 说明它不分页、被截断时走 HTTP 读全部；每条给状态、断言版本（未知省略）、观察/生效时间、`entity_ref`/`scope`（跨目标标 `premise_out_of_scope=true`，不拦派发）、`integrity` 与原因，有当前断言的有效通过核验时给 `review_id`/`verifier_run`，缺失不等于未核验或未通过；`recorded` 行还给 `evidence`（已登记证据数）、按需的 `declared_evidence`/`evidence_incomplete`/`evidence_note`（保留可解析文件声明路径集合但未确认全部登记时）与 `refs`（缺失文件/URL/artifact 引用，无已登记原件，不计入证据）；`withdrawn`/`missing` 行不输出 `refs`。原生读不哈希原件：有证据的前提默认 `integrity=not_checked`（不是通过）；要在返回里得到 `intact`/`missing`/`invalid`，经 HTTP 请求同地址加 `?verify_bytes=1`（会重新哈希原件）。挂载表示这条意图建立在这些事实上，不代表它们已成立；是否采信按正文、证据和核验记录自己判断。执行者不改别人的事实与核验记录；自己的声明可更正，写错的整条可撤回。
 
 事实可声明 `entity_ref` 记录明确的实体身份；经验声明可带 `from_fact_ids` 和 `pattern`，关联已有来源及明确的有向关系；系统记录本轮来源 run 和事实版本。未声明的身份和来源不自动猜补。匹配结果只描述已记录的条件，`unknown` 不表示成立。
 
 发消息引用事实时用事实 ID（`POST $API/messages` 的引用字段是 `fact_refs`）；对方提示词会渲染所引事实的 `entity_ref` 与相对其目标的归属，其他目标的记录只作类比，不构成本目标证据。没有引用事实的判断会标「未附本目标证据」。跨目标的经验只作打法参考，不当成当前目标的事实前提。
 
-声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `confidence` / `proof`）的声明 schema 只有一处：本轮任务书的「事实写入」。本节只说明这些身份字段在协作接口里的用途，不重复定义另一套 schema。`from_fact_ids` 只属于 `playbook` 行和意图（intent），事实行不写：事实级引用不入账，写了会被忽略并记一条告警。
+声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的 schema 只有一处：本轮任务书的「事实写入」，不重复定义；本节只说明身份字段在协作接口里的用途。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
 
 一条事实只写一种断言。观察句与判断句混写，会让自动重算把判断当成观察盖章：
 
@@ -22,11 +22,7 @@ description: 执行者平台手册：身份、登录材料与浏览器现场、�
 
 一条事实是否成立由读它的人按正文、证据判断，不由账本盖状态：只重申原件里能直接读出的值的条目（`host`/`service` 的原值条目、`artifact`/`loot` 的原件属性）是观察，其余判断要写清能证伪它的最小重跑。`note` 只作线索。
 
-你的身份在 case 目录的 `.saker/identity.json`：`token` 只对**本轮**有效，`api_base` 是控制面地址，
-`project_id`、`participant_id`、`run_id`、`generation` 是服务端发给你的身份。不要在 fact、
-playbook、证据、消息正文或日志里复制 token；本轮结束它就失效。`.saker/auth` 是同一凭据的一行现成
-`Authorization: Bearer …`；每个命令里 `$SAKER_AUTH` / `$SAKER_API` / `$SAKER_AGENT` / `$SAKER_BATTLE` /
-`$SAKER_PROJECT` / `$SAKER_SELF` 已经注入（本轮令牌），优先直接用，文件只在为空时兜底。
+你的身份在 case 目录的 `.saker/identity.json`：`token` 只对**本轮**有效，`api_base` 是控制面地址，`project_id`、`participant_id`、`run_id`、`generation` 是服务端发给你的身份。不要在 fact、playbook、证据、消息正文或日志里复制 token。`.saker/auth` 是同一凭据的一行现成 `Authorization: Bearer …`；`$SAKER_AUTH` / `$SAKER_API` / `$SAKER_AGENT` / `$SAKER_BATTLE` / `$SAKER_PROJECT` / `$SAKER_SELF` 已注入（本轮令牌），优先直接用，文件只在为空时兜底。
 
 控制面接口在 `${api_base}/agent/${project_id}/api`。下面的变量已经可用；为空时（非 bash 或注入失败）
 再按文件构造（Git Bash 自带 sed）：
@@ -47,11 +43,9 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 `$BATTLE` 只读：动作仍走 `$API`；多数动作由服务端按你的身份限定范围，整理打法（见「整理打法」）对全项目的条目生效；
 操作员收件箱不在只读范围里。
 
-会话还导出了 `$SAKER_BIN`，读命令的输出已格式化，直接读，不要再拿 python 解析：
-`"$SAKER_BIN" board`、`"$SAKER_BIN" wake`、`"$SAKER_BIN" facts --ids f_x`、`"$SAKER_BIN" changes`、
-`"$SAKER_BIN" focus --intent in_x [--limit N --cursor C]`、`"$SAKER_BIN" readiness --intent in_x`。
-输出末尾的 `truncated/dropped/has_more/next_cursor` 是分页契约：`facts`、`focus`、`changes` 未读完时换小 `--limit` 重试；`board`、`wake`、`readiness` 不分页，也不接受 `--limit`。不要把截断当成全集。
-变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
+只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`board`、`wake`、`readiness` 不分页：没有 `limit`/`cursor`，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容，截断不表示没有后页。
+
+`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用 HTTP API（`/api/intents`、`/api/facts`、`/api/changes`、`/api/graph`、`/api/focus`、`/api/goals`）。工具不可用时，再用 `"$SAKER_BIN"` 的读命令或 `$BATTLE` 接口兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
 
 ## 本轮工作
 
@@ -67,16 +61,16 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 
 操作员可直接在意图或插话中提供用户名密码；在当前指派内自行登录，不要求对方先导入文件或提前登录。只有扫码、验证码、手机或设备确认等需要真人介入时才申请交接。
 
-多站点可复用同一浏览器，先用 harness 原生工具列出页面并根据实际 URL 选中目标标签页，不能假定 attach 的第一个页面就是目标。相同站点的不同账号必须分别建立独立浏览器上下文/会话，并记录账号与 session 的对应关系；不能用两个共享上下文的标签页隔离账号，也不能在同伴使用的现场里切换身份。外部 CDP 的账号隔离需要不同用户目录与端口。同一 CDP 只登记一次，由持有者串行操作。
+多站点可复用同一浏览器，先用 harness 原生工具列出页面并按实际 URL 选中目标标签页，不能假定 attach 的第一个页面就是目标。相同站点的不同账号必须分别建立独立浏览器上下文/会话，并记录账号与 session 的对应关系；不能用两个共享上下文的标签页隔离账号，也不能在同伴使用的现场里切换身份。外部 CDP 的账号隔离需要不同用户目录与端口；同一 CDP 只登记一次，由持有者串行操作。
 
-- `GET $API/access`：操作员提供的登录材料元数据。状态/请求材料可由 `GET $API/access/<id>/material` 读取，派发时也会准备 `.saker/access/index.json` 和对应文件。浏览器绑定在领取后读取，不再无条件复制给每个执行者。
+- `GET $API/access`：操作员提供的登录材料元数据。状态/请求材料可由 `GET $API/access/<id>/material` 读取；派发时也会准备 `.saker/access/index.json` 和对应文件。浏览器绑定在领取后读取，不再无条件复制给每个执行者。
 - 使用共享浏览器现场前，`POST $API/access/<id>/lease`，正文 `{"action":"acquire","note":"本轮使用目的"}`。服务端绑定你的 run 和代次，返回 `lease.id`；重复领取同一份占用是幂等的，其他持有者占用时返回 409，不循环抢占。占用者与状态由 `GET $API/access` 查看；可与同伴协商或转做其他独立工作。
 - 领取成功后，`GET $API/access/<id>/material?lease_id=<领取返回的 id>` 获取浏览器 session 和可选 CDP 地址。现场必须与本轮的执行宿主一致；跨宿主使用状态文件。工具用法由 harness 提供，租约不验证登录有效性。
 - 浏览器操作全部完成后，`POST $API/access/<id>/lease`，正文 `{"action":"release","lease_id":"bl_x"}` 归还。lease_id 属于这一次领取，旧 run/旧代次不能归还新占用。人工交接或本轮结束前，若现场没有在途操作则先归还；若结果不明，保留占用并说明情况。结束、取消、重启或超时不会自动把未知现场转交别人，操作员确认空闲后才能恢复。此协作锁覆盖已注册现场与控制面操作，不是原生工具或外部 CDP 的沙箱。
 - 状态文件只覆盖 Cookie 和 localStorage；使用后验证实际账号、角色、租户及受保护资源。一次工具返回或人工点击完成，都不是登录有效的证据。材料过期或无法迁移时交回人工，保留原现场。
 - `GET $API/artifacts?run=<run_id>&q=<关键词>&limit=50` 查原生结果元数据，`GET $API/artifacts/data?ref=<URL 编码后的 ref>` 读原件。原件不是已确认发现；确实使用它支持结论时，在 facts 声明的 evidence 中写 `{"artifact":"run_id/result_id"}`，由控制面取回对应字节。
 - 需要人工登录、扫码、验证码或设备确认时，先保存事实和交接笔记，再 `POST $API/intents/<自己的 intent_id>/operator`，正文 `{"request":"需要操作员完成什么、当前页面在哪里","access_ids":["ac_x"]}`。登记后控制面以 `operator_wait` 停止当前 turn 并保留会话，意图转为 waiting、不占执行槽，也不让控制面空转等人。
-- 自己已打开的登录窗口尚未登记时，可在同一次申请中带 `browser`：`{"request":"请在已打开的窗口扫码；目标页面 https://app.example/login，当前使用测试账号 A","browser":{"origin":"https://app.example/login","session":"本轮真实的浏览器session","name":"站点 · 账号 A"}}`。先用 harness 原生工具打开可见（headed）的独立会话，再填写真实 session；控制面自动绑定本轮实际宿主并关联材料，操作员无需选择宿主。不要填 AOP 会话 ID 或编造浏览器 session。复用已经登记的现场时只传 access_ids，不重复登记。同一申请可关联多份现场，说明每个站点和账号分别需要什么操作，不在说明里重复密码或 Token。
+- 自己已打开的登录窗口尚未登记时，可在同一次申请中带 `browser`：`{"request":"请在已打开的窗口扫码；目标页面 https://app.example/login，当前使用测试账号 A","browser":{"origin":"https://app.example/login","session":"本轮真实的浏览器session","name":"站点 · 账号 A"}}`。先用 harness 原生工具打开可见（headed）的独立会话，再填写真实 session；控制面自动绑定本轮实际宿主并关联材料，操作员无需选择宿主。不要填 AOP 会话 ID 或编造浏览器 session。复用已登记的现场时只传 access_ids；同一申请可关联多份现场，说明每个站点和账号分别需要什么操作，不在说明里重复密码或 Token。
 - 尚未打开窗口时可省略 `browser.session`，保留 `browser.origin`；操作员点击打开时会在你的宿主新建可见浏览器。外部调试浏览器可提供 `browser.cdp_url`，不强制填写 origin。已有真实 session 的打开按钮只检查当前页面，保留二维码、验证码及原页面，不重新导航。完成回执后读取关联材料、领取现场并验证，再继续原任务。
 - 人工回执从控制台「访问与交接」提交，参与者不能代替操作员确认。`resolution=completed` 仅表示操作员完成动作，仍须核对现场；`resolution=unavailable` 表示没有完成且前提未获得，读取原因与测试约束，按当前实际访问能力继续。需要登录才能验证的部分注明未覆盖或停放，不等于安全结论；没有新条件时不重复索要同一已明确不可用的前提。
 
@@ -203,7 +197,7 @@ curl -s -H "$AUTH" -X POST "$API/intents/in_x/run"
 
 ## 读当前事实
 
-`.saker/run-input.json` 的 `graph` 指向本轮的冻结快照。下面的接口读取当前账本：
+本轮有挂载、参考或固定事实时，`.saker/run-input.json` 的 `graph` 指向本轮的冻结快照；没有时 `run-input.json` 与 context 文件可跳过，优先用原生只读工具按需查看账本。下面的接口读取当前账本：
 
 ```sh
 curl -s -H "$AUTH" "$API/facts?intent=in_x&limit=20"
@@ -211,34 +205,37 @@ curl -s -H "$AUTH" "$API/facts?q=thinkphp&kind=vuln"
 curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记录）
 ```
 
-列表只有标题/摘要/证据引用；正文和证据行在单条接口里。证据行的 `uri` 相对 cases 根（保全后的原件形如
+`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。`evidence` 是已登记证据数；若同时出现 `declared_evidence`、`declared_evidence_paths` 与 `evidence_incomplete=true`，表示账本保留了可解析文件声明路径集合但尚未确认全部登记（可能尚未收口或保全未成功）：声明路径是原始件清单、其中可能已有登记项，不是未登记项清单，也不是完整声明集合；`evidence_note` 说明具体未登记项账本未记录、无法确定，不要用数量相减猜缺失项。缺失文件、URL、artifact 等无已登记原件的引用另给 `refs_count`/`refs`（逗号分隔 `file:`/`url:`/`artifact:`，400 字符截断带 `refs_truncated`；`refs_count` 为全量；不计入 `evidence`，不是「没有证据」）；`withheld` 行不输出 refs，未遮罩的 withdrawn 行（操作员/显式历史读）仍按其 refs 输出。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
 `.evidence/objects/<摘要>`），按本轮 case 目录解析时在前面加 `../`；已有原件就引用它，不要重复采集。
 复核记录不在执行者的接口里，原件是否完整看 readiness 的校验结果。别人的结论按账本现状读取，要引用就说明来源与证据。
+
+旧断言或旧记录版本按显式版本读取：`saker_facts --ids f_x --claim-version N` / `--record-version M`，或 `GET $API/facts/f_x?claim_version=N` / `?record_version=M`（互斥，只允许单 id）。返回先给 `type=fact_version`（`historical`、`selection`、所选 `claim_version`/`record_version`、`current_claim_version`/`current_record_version`、`claim_hash`），再给所选版本原值 `fact`/`evidence`；当前版本（含当前 claim）仍走当前遮罩，未知版本 404 不回退当前。历史版本只供核对当时依据，不构成本轮当前前提；旧版核验记录仍仅操作员可读。要核对某次运行冻结的前提/上下文版本，读 `GET $API/runs/<run_id>` 的 `premise_claim_versions` / `premise_versions` / `context_fact_versions`（context 只有记录版本）。
 
 ## 笔记与回收
 
 默认策略是**一轮跑完就回收**：结束一轮不是失败。长会话的压缩由 harness 负责；跨轮记忆是
-本轮交接声明与 `.saker/worker-note.md`，不是会话上下文里还没写下来的细节。
+本轮交接声明与 `.saker/worker-note.md`（任务书给出路径与读取提示，正文不自动注入），不是会话上下文里还没写下来的细节。
 
 - 写入事实时按任务书「事实写入」节的写法；笔记不是事实、不能当证据，也不是第二份账本：事实与证据用 id / 位置引用，别抄正文。
-- 笔记是你的：写判断与下一步，过时内容随时删改或整份重写；篇幅由你判断，控制面不截断，写长了只会多占你下一轮的上下文。
+- 笔记是你的：写判断与下一步，过时内容随时删改或整份重写；篇幅由你判断，控制面不截断；正文不自动注入，写长了只会在需要读取时多占上下文。
 - 核对 `.saker/run-input.json` 的 `run_id` 和 `state=ready` 后，按清单读取所需图谱摘要；需要细节按 fact ID 查。
   （`GET /agent/<项目>/api/facts/{id}`）或只读相关段落——图是索引，不是要背下来的文档。
-- 边做边把**判断与未决问题**写进 `.saker/worker-note.md`；这一轮做完，或判断继续挖的边际收益变小，就收口。不用为了交接预写下一步：没想好就保留未决，接班者会按当时的证据重新判断。这份笔记会进入下一次该意图的任务书（续跑/重派时），供下一轮与操作员查看；续跑或换人由指挥官决定。
-- 接手时用当前任务书和账本版本核对笔记。未确认的状态保留为未知，按 ID 查阅原记录。
+- 边做边把**判断与未决问题**写进 `.saker/worker-note.md`；这一轮做完，或判断继续挖的边际收益变小，就收口。不用为了交接预写下一步：没想好就保留未决，接班者会按当时的证据重新判断。下一次该意图的任务书（续跑/重派/换人接班时）会给出这份笔记的路径与读取提示，正文不自动注入；需要时读本轮 case 目录下的 `.saker/worker-note.md`。笔记供操作员查看；续跑或换人由指挥官决定。
+- 接手时用当前任务书和账本版本核对笔记。未确认的状态保留为未知，按 ID 查阅原记录；来源 run 的冻结前提版本在 `GET $API/runs/<run_id>`，旧正文按显式版本读取，当前断言仍是唯一当前前提，旧版本不会自动成为当前前提。
 - 续跑（同一会话的下一轮）不是默认动作：只在长链重活需要保留轨迹、且原会话还在时由
-  指挥官/操作员发起；被续跑时提示词会带上上一轮的上下文峰值、压缩状态与你的笔记，
-  任务书按当前状态重建后重发在前文；会话里的旧原文只是历史。
+  指挥官/操作员发起；被续跑时提示词会带上上一轮的上下文峰值与压缩状态，并给出笔记路径
+  与读取提示（正文不自动注入），任务书按当前状态重建后重发在前文；会话里的旧原文只是历史。
   你之前轮次的判断也一样是线索：先按账本现状重建当前判断，再决定下一步。
 
 ## 死路记录（共享记忆）
 
-试过但没走通的路不能只留在 `.saker/worker-note.md`：那份笔记是这一轮私有的，别的意图看不到，后来的执行者会重付同一笔成本。把死路按普通 `note` 记进账本，不新增实体类型；字段写法以任务书「事实写入」的「收口」段为准：
+试过但没走通的路不能只留在 `.saker/worker-note.md`：那份笔记只在当前意图的 case 目录里，别的意图看不到，后来的执行者会重付同一笔成本。把死路按普通 `note` 记进账本，不新增实体类型；字段写法以任务书「事实写入」的「收口」段为准：
 
 - `entity_ref`：被试的实体身份，如 `host:10.0.0.5`。
 - `applies_to`：被试的路由或前缀（如 `{"kind":"endpoint","value":"/api/x"}`）；没有作用域的结果不计入验收进展。
 - `tags`：至少 `attempt`；结果带 `result:blocked` / `result:denied` / `result:not-found`（可再带自己的标签）。
-- 至少一个原件：死路也是带原件的否定/覆盖观察；没有原件的只算线索。
+- `claim_form`：写 `observation`（死路是按原件实测到的结果）；不写或写 `hypothesis` 时平台不把它当作观察，也不计入覆盖或验收进展。
+- 至少一个原件：死路也是带原件的否定/覆盖观察；没有原件，或只有尚未确认保全的声明路径（已登记 0 份）的只算线索。
 - `doc`：技术/载荷族、实际结果、证据 ID 或原件位置——写清下次为什么可以跳过或该换什么。
 - 标题只是索引；后续挂载该实体（或把实体记进 `interest_entity_refs`）的意图，任务书会在「本目标已试」自动列出这些记录，不需要指挥官手动挂 `context_fact_ids`。
 
@@ -269,19 +266,19 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$API/intents/$SE
 
 - 版本不匹配说明已经有人交接过，不要覆盖；先重新读意图。
 - 交接说明写当前结果、证据位置与未决事项：能写下一步就写，没想好就保留未决，让接班者按当前证据判断。不要写操作者约束或未核实结论。
-- 提交后旧执行者会被取消；不要继续发消息或重复提交。新执行者会带着同一意图的任务书、事实版本、证据位置和仍待处理的回执继续。
+- 提交后旧执行者会被取消；不要继续发消息或重复提交。新执行者会带着同一意图的任务书、事实版本、证据位置和仍待处理的回执继续；任务书会给出 `.saker/worker-note.md` 的路径与读取提示（正文不自动注入），需要时读该文件。
 - token 用量可查：`GET $API/intents/$SELF/usage`（本意图 direct 小计）。
 
 ## 按任务补齐上下文
 
 `.saker/run-input.json` 就绪时，`context` 指向本轮完整的挂载事实目录和分页文件，`graph` 指向有界图谱。使用同一参与者身份可实时查询：
 
-- `GET $API/facts?q=&kind=&intent=&status=&tag=&cursor=&limit=50`，过滤取交集，沿 next_cursor 读到 has_more=false。
+- `GET $API/facts?q=&kind=&intent=&status=&tag=&cursor=&limit=50`，过滤取交集；以 `has_more` 为准续读（false 时忽略 `next_cursor`）。
 - `GET $API/graph?root=intent:<自己的 intent_id>&direction=ancestors&depth=0`，或从 fact 读前驱/后继。边界 not_loaded 可以继续展开，与 missing、withdrawn 不同。
 - `.saker/inputs/<run_id>/.saker/context/premises-*.json` 是本意图挂载事实的目录（`run-input.json` 的 `context` 指向 `.saker/inputs/<run_id>/.saker/context.json`，其 `pages` 列出各页；每行只有 `id`/`version`/`state`，可带 `applies_to`）：`recorded` 记录在账本里（登记的原件打不开只算证据缺口：派发照常，另记 gap）；`withdrawn` 已被作者撤回；`missing` 被引用但账本里没有。挂载不是背书。
 - `POST $API/facts/<id>/withdraw`，正文 `{"reason":"…"}`：撤回本意图写错的整条事实（写入探针、重复项）。它只把记录移出可用面（不能支持目标完成、交接或报告），不删除记录与证据；作者可撤回自己写的事实，操作员可撤回任何事实。不要再用一条“已作废”的 note 去覆盖脏记录。
 - `PUT $API/intents/$SELF/context`：整份替换自己意图的阅读选择，正文 `{"version":<当前 context_version>,"references":["f_x"],"pins":["f_y"],"entities":["entity:…"]}`。版本 CAS：409 表示版本或当前 run 所有权已变化，重读后再提交；参与者只能编辑自己当前 run 持有的意图。
-- `GET $API/focus?intent=$SELF`：按任务返回 hot/warm/cold 计数与页目录；`&layer=cold` 续读冷层索引，冷层或索引没列出的条目仍可按 id 读正文。
+- `GET $API/focus?intent=$SELF`：省略 `layer` 或 `layer=focus` 是 hot+warm 焦点索引，`&layer=cold` 续读冷层；输出的 `layer=focus` 可回传；`withheld=true` 不是空事实；冷层或索引没列出的条目仍可按 id 读正文。
 - `GET $API/resources?intent=$SELF`：查看浏览器、动作、等待、会话等执行现场资源的持有者与状态；只读投影，不代替领取/归还或结果登记。
 - `GET $API/experience?intent=<自己的 intent_id>` 获取带条件与来源的经验候选，是否适用由你判断；它不自动创建意图。
 - `GET $API/context` 获取本意图的持久化交付；处理后或保存待处理引用后，`POST $API/context/ack`，正文 delivery_id。投递成功不表示已经处理。

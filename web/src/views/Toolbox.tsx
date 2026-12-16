@@ -4,13 +4,14 @@ import {
   Badge,
   Button,
   Callout,
-  Chip,
   EmptyState,
   Input,
   Meter,
   SkeletonList,
   StatTile,
   StatusIndicator,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
@@ -151,17 +152,17 @@ export function Toolbox() {
           {runtime.data?.error && <div className="mb-3"><Callout tone="warning">{runtime.data.error}</Callout></div>}
           {runtime.data?.model_error && <div className="mb-3"><Callout tone="warning">模型配置异常：{runtime.data.model_error}</Callout></div>}
 
-          <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="能力类别">
+          <ToggleGroup className="mb-3" ariaLabel="能力类别" value={kind} onValueChange={value => setKind(value as CommandKind)}>
             {categories.map(({ id, label, icon: Icon }) => (
-              <Chip key={id} active={kind === id} onClick={() => setKind(id)}>
+              <ToggleGroupItem key={id} value={id}>
                 <Icon className="h-3.5 w-3.5" />
                 {label}
                 <span className="saker-nums font-mono text-[11px] opacity-70">
                   {commands.filter(command => commandKind(command) === id).length}
                 </span>
-              </Chip>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
           {runtime.loading ? (
             <SkeletonList count={3} />
@@ -214,14 +215,11 @@ export function Toolbox() {
                 {/* The API's own order is calls; the operator may ask a different
                     question of the same rows. Rate and duration come from the
                     totals the server already sends. */}
-                <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="排行排序">
-                  <span className="text-xs text-ink-3">排序</span>
+                <ToggleGroup className="mb-3" ariaLabel="排行排序" value={sort} onValueChange={value => setSort(value as ToolSort)}>
                   {TOOL_SORTS.map(option => (
-                    <Chip key={option.id} active={sort === option.id} onClick={() => setSort(option.id)}>
-                      {option.label}
-                    </Chip>
+                    <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>
                   ))}
-                </div>
+                </ToggleGroup>
                 <div className="space-y-3">
                   {visible.map((row, index) => {
                     const rate = failureRate(row)

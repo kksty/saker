@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# Optional rerun / dry-run plans are local outputs; the fixed fixture and its
+# offline results (results/report.md, results/summary.json) are tracked.
+results/rerun-*.json

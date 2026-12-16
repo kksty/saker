@@ -27,6 +27,8 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import type { LayoutMode } from '@/graph/sim'
 import { useZoomPercent } from '@/graph/view-store'
@@ -125,51 +127,39 @@ export function GraphViewPanel({
   return (
     <>
       <div className="px-1.5 pb-1 pt-0.5 text-[10.5px] uppercase tracking-wide text-ink-3">视图</div>
-      <div className="flex gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          className={`flex-1 justify-start gap-1.5 ${view === 'intent' ? ON : ''}`}
-          aria-pressed={view === 'intent'}
+      <ToggleGroup className="grid grid-cols-2" value={view} ariaLabel="图谱视图" onValueChange={value => onView(value as GraphViewKind)}>
+        <ToggleGroupItem value="intent" className="px-1.5"
           title="意图图：每个节点是一个意图，它产出的事实折叠在节点里（发现数显示在徽标上）。查看意图间的依赖和发现"
-          onClick={() => onView('intent')}
         >
           <Layers className="h-3.5 w-3.5" /> 意图图
           <span className="saker-nums ml-auto text-[11px] text-ink-3">{viewStats.intents}</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className={`flex-1 justify-start gap-1.5 ${view === 'fact' ? ON : ''}`}
-          aria-pressed={view === 'fact'}
-          title="事实图：逐个事实，点开看断言、证据与关系。默认折叠 note"
-          onClick={() => onView('fact')}
+        </ToggleGroupItem>
+        <ToggleGroupItem value="fact" className="px-1.5"
+          title="事实图：逐个事实，点开看断言、证据与关系。引用/固定的 note 保留，其余默认折叠"
         >
           <GitBranch className="h-3.5 w-3.5" /> 事实图
           <span className="saker-nums ml-auto text-[11px] text-ink-3">{viewStats.facts}</span>
-        </Button>
-      </div>
+        </ToggleGroupItem>
+      </ToggleGroup>
       <p className="px-1.5 pb-1.5 pt-0.5 text-[10.5px] leading-4 text-ink-3">
         {view === 'intent'
           ? `${viewStats.intents} 个意图 / ${viewStats.edges} 条聚合边；${viewStats.findings} 个发现，折叠 ${viewStats.notes} 条 note。点意图节点在右侧看它的事实。`
-          : `逐个事实：${viewStats.nodes} 个节点 / ${viewStats.edges} 条边；note ${viewStats.notes} 条（默认折叠，可在筛选里打开）。`}
+          : `逐个事实：${viewStats.nodes} 个节点 / ${viewStats.edges} 条边；note ${viewStats.notes} 条（引用/固定保留，其余默认折叠，可在筛选里打开）。`}
       </p>
 
       <div className="border-t border-hairline" />
       <div className="px-1.5 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide text-ink-3">布局</div>
-      <div className="grid grid-cols-3 gap-1">
+      <ToggleGroup className="grid grid-cols-3" value={layout} ariaLabel="图谱布局" onValueChange={value => onLayout(value as LayoutMode)}>
         {([
           ['layered', '链路树', GitBranch, '沿依赖从左向右读'],
           ['orbit', '星轨图', Orbit, '从项目中心逐层向外读，悬停可追踪主路径'],
           ['force', '力导向', Network, '按连接关系查看聚类和离群节点'],
         ] as const).map(([mode, label, Icon, hint]) => (
-          <Button key={mode} size="sm" variant="ghost"
-            className={`h-14 flex-col gap-1 px-1 ${layout === mode ? ON : ''}`}
-            aria-pressed={layout === mode} title={hint} onClick={() => onLayout(mode)}>
+          <ToggleGroupItem key={mode} value={mode} title={hint} className="min-h-14 flex-col gap-1 px-1">
             <Icon className="size-4" />{label}
-          </Button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
       <p className="px-1.5 py-1 text-[11px] leading-4 text-ink-2">
         {layout === 'orbit' ? '从中心向外读层级，悬停查看路径，点击打开详情。'
           : layout === 'layered' ? '从左向右读依赖。节点密集时，可切换星轨图看全貌。' : '按连接关系聚类，查看分支和离群节点。'}
@@ -228,6 +218,7 @@ export function GraphViewPanel({
         variant="ghost"
         className={`w-full justify-start gap-1.5 ${listView ? ON : ''}`}
         aria-pressed={listView}
+        aria-label="列表视图"
         title="列表视图（画布的可访问等价入口；键盘可达，Esc 关闭）"
         onClick={onToggleListView}
       >
@@ -348,7 +339,10 @@ export function GraphToolbar({
             showLabels={showLabels}
             onToggleLabels={onToggleLabels}
             listView={listView}
-            onToggleListView={onToggleListView}
+            // Opening the list covers the map and moves focus into its listbox;
+            // leaving the popover open would keep a focus scope over the list
+            // and swallow the first Escape. Close it like timeline/layout do.
+            onToggleListView={() => { onToggleListView(); setViewOpen(false) }}
             timelineOpen={timelineOpen}
             onToggleTimeline={() => {
               onToggleTimeline()

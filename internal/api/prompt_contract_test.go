@@ -140,7 +140,7 @@ func TestWorkerNoteBodyIsExcludedFromPrompt(t *testing.T) {
 	p := BuildPromptWithWorkerNote(testDB(), testDB().Intents[0], "", "", "", 0, false, note)
 
 	for _, want := range []string{
-		"正文由操作员审阅",
+		"是历史判断，不是事实或证据",
 		"按当前任务书和账本事实 ID 核对状态",
 	} {
 		if !strings.Contains(p, want) {
@@ -326,14 +326,24 @@ func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 	if !strings.Contains(prompt, handoffIndexNote) {
 		t.Fatalf("handoff brief is missing the index caveat:\n%s", prompt)
 	}
-	for _, want := range []string{"不是全部已知信息", "不是完整账本", "按 ID 或分页从账本续读"} {
+	for _, want := range []string{
+		"不是全部已知信息",
+		"不是完整账本",
+		"当前事实与证据可按 ID 或分页从账本续读",
+		"当前断言是唯一当前前提",
+		// Fact history (older assertion versions) answers 404 to a harness
+		// session; an explicit version selector now reads the historical row,
+		// but it is not a current premise and review records stay operator-only.
+		"旧断言可按显式版本读取核对",
+		"旧版本核验记录仍仅操作员可读",
+	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("handoff brief does not bound the snapshot %q:\n%s", want, prompt)
 		}
 	}
-	for _, banned := range []string{"全部已知上下文", "以下是全部", "包含所有已知"} {
+	for _, banned := range []string{"全部已知上下文", "以下是全部", "包含所有已知", "完整事实、证据、版本与历史", "按 ID 查阅历史"} {
 		if strings.Contains(prompt, banned) {
-			t.Errorf("handoff brief claims complete context: %q", banned)
+			t.Errorf("handoff brief makes an untrue completeness/history claim: %q", banned)
 		}
 	}
 }
@@ -414,10 +424,12 @@ func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
 // The battlefield read commands belong to the collaborate skill. The dispatch
 // prompt names the entry points only, so a solo run does not carry a tool manual
 // (AGENTS.md: the executor prompt carries intent, authorization, acceptance and
-// the handoff contract — not tool usage).
+// the handoff contract — not tool usage. The read tools' protocol lives in the
+// harness tool descriptions; the prompt only names the entry points and the
+// CLI/API fallback, while the skill keeps judgment rules and trailer reading.)
 func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	p := BuildPrompt(testDB(), testDB().Intents[0], "", "", "", 0, false)
-	for _, want := range []string{"战场态势（只读）", "命令细节见 `collaborate` skill"} {
+	for _, want := range []string{"战场态势（只读）", "命令细节见 `collaborate` skill", "saker_board", "saker_facts"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("dispatch prompt lost the battlefield entry point %q:\n%s", want, p)
 		}
@@ -429,10 +441,13 @@ func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	}
 
 	skill := readSkillAsset(t, "collaborate")
-	for _, want := range []string{`"$SAKER_BIN" board`, "truncated/dropped/has_more/next_cursor", "不要再拿 python 解析"} {
+	for _, want := range []string{"saker_board", "saker_facts", "truncated", "dropped", "has_more", "next_cursor", "不要再用 python 解析"} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("collaborate skill lost the moved read detail %q", want)
 		}
+	}
+	if strings.Contains(skill, `"$SAKER_BIN" board`) {
+		t.Error("collaborate skill still carries the read command manual instead of the native tools")
 	}
 }
 
@@ -454,5 +469,133 @@ func TestPromptStatesTheReadingContractVerbatim(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt is missing the reading-contract sentence %q:\n%s", want, p)
 		}
+	}
+}
+
+// An intent whose selection has no mounted/referenced/pinned fact has nothing
+// for the run-input manifest or context pages to enumerate. Before this fix the
+// prompt still told every run to read `.saker/run-input.json` first, and 97/140
+// P5 runs did exactly that before any native read tool. With material (a mounted
+// premise, a reference, or a pin) the pointer and its check stay required.
+// Falsification: restore the unconditional "读取 `.saker/run-input.json` ..."
+// line and the no-material case fails.
+func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
+	db := testDB()
+	db.Intents[0].FromFactIDs = nil
+	base := db.Intents[0]
+	noMaterial := base
+	material := []struct {
+		name string
+		in   model.Intent
+	}{
+		{"mounted", func() model.Intent {
+			in := base
+			in.FromFactIDs = []string{"f_1"}
+			return in
+		}()},
+		{"referenced", func() model.Intent {
+			in := base
+			in.ContextFactIDs = []string{"f_1"}
+			return in
+		}()},
+		{"pinned", func() model.Intent {
+			in := base
+			in.PinnedFactIDs = []string{"f_1"}
+			return in
+		}()},
+	}
+	for _, tc := range material {
+		t.Run(tc.name, func(t *testing.T) {
+			p := BuildPrompt(db, tc.in, "", "", "", 0, true)
+			for _, want := range []string{
+				"读取 `" + runInputFile + "`",
+				"按本轮 run_id 和账本版本确认清单",
+				"不要把整份文件读进上下文",
+				"premises_query",
+			} {
+				if !strings.Contains(p, want) {
+					t.Errorf("material prompt missing the required run-input pointer %q:\n%s", want, p)
+				}
+			}
+		})
+	}
+
+	// No material: the file is named only so it can be skipped; nothing asks the
+	// run to read it first, and the native read tools are the first stop.
+	p := BuildPrompt(db, noMaterial, "", "", "", 0, true)
+	for _, want := range []string{
+		"本轮意图没有挂载、参考或固定事实",
+		"`" + runInputFile + "` 与 context 文件可跳过",
+		"优先用原生只读工具",
+		untrustedInputSection(),
+		"GET /api/focus?intent=<id>",
+		"GET /api/facts/<id>",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("no-material prompt missing %q:\n%s", want, p)
+		}
+	}
+	for _, banned := range []string{
+		"读取 `" + runInputFile + "`",
+		"按本轮 run_id 和账本版本核对",
+		"按本轮 run_id 和账本版本确认清单",
+	} {
+		if strings.Contains(p, banned) {
+			t.Errorf("no-material prompt still requires reading run-input (%q):\n%s", banned, p)
+		}
+	}
+	if ptr, boundary := strings.Index(p, "## 本轮输入文件（只读）"), strings.Index(p, untrustedInputHeading); ptr < 0 || boundary < 0 || ptr > boundary {
+		t.Fatalf("input pointer moved across the untrusted-input boundary: pointer=%d boundary=%d\n%s", ptr, boundary, p)
+	}
+
+	// The context-limit slim brief follows the same rule: no pointer requirement
+	// when the round has no material.
+	slim := buildPromptWithoutOptionalSummaries(db, noMaterial, "", "", "", 0, true, true, "")
+	if !strings.Contains(slim, "可跳过") || strings.Contains(slim, "读取 `"+runInputFile+"`") {
+		t.Errorf("slim no-material prompt still requires run-input:\n%s", slim)
+	}
+
+	// Without a published snapshot there is no file to skip, material or not.
+	missing := BuildPrompt(db, noMaterial, "", "", "", 0, false)
+	if !strings.Contains(missing, "本轮输入文件不可用") {
+		t.Errorf("prompt without a snapshot lost the unavailable notice:\n%s", missing)
+	}
+	if strings.Contains(missing, "可跳过") || strings.Contains(missing, runInputFile) {
+		t.Errorf("prompt without a snapshot points at or offers to skip a file that was never written:\n%s", missing)
+	}
+}
+
+// The read tools differ on what a cut page means. focus/facts/changes paginate
+// with limit/cursor; board/wake/readiness have neither, and their tool
+// descriptions say what to read instead. The old blanket "分页标记不是全集，
+// 截断时换小页重试" told a run to retry board/readiness with a smaller page
+// they do not accept, and made a truncated page read like a missing cursor.
+// Falsification: restore that sentence and the banned-phrase checks fail.
+func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
+	db := testDB()
+	noMaterial := db.Intents[0]
+	noMaterial.FromFactIDs = nil
+	cases := map[string]model.Intent{
+		"material":    db.Intents[0],
+		"no material": noMaterial,
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := BuildPrompt(db, in, "", "", "", 0, true)
+			for _, want := range []string{
+				"saker_focus / saker_facts / saker_changes 带 limit/cursor，按工具说明续读，truncated 时按说明缩小页重试",
+				"saker_board / saker_wake / saker_readiness 没有 limit/cursor，被截断时按各自工具说明改用次级读取或 HTTP/API 读完整内容",
+				"截断或未列出不表示没有后页或不存在",
+			} {
+				if !strings.Contains(p, want) {
+					t.Errorf("truncation guidance missing %q:\n%s", want, p)
+				}
+			}
+			for _, banned := range []string{"分页标记不是全集", "截断时换小页重试"} {
+				if strings.Contains(p, banned) {
+					t.Errorf("overbroad truncation guidance survived (%q):\n%s", banned, p)
+				}
+			}
+		})
 	}
 }

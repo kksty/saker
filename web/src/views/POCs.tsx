@@ -2,7 +2,7 @@ import { Pagination } from '@/components/Pagination'
 import { errorText } from '@/lib/error-text'
 import { useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, FileCode2, Search, TriangleAlert, Upload } from 'lucide-react'
-import { Badge, Button, Callout, Chip, EmptyState, Field, Input, SkeletonList, Spinner } from '@cyber/ui'
+import { Badge, Button, Callout, Chip, EmptyState, Field, Input, SkeletonList, Spinner, ToggleGroup, ToggleGroupItem } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
 import { fmtBytes, severityDot, severityLabel, severityVariant, SEVERITY_TIERS } from '@/lib/format'
@@ -210,10 +210,10 @@ function ImportPanel({ inputRef, onImport }: { inputRef: React.RefObject<HTMLInp
   return (
     <Panel title="导入 YAML" bodyClassName="space-y-4">
       <form className="space-y-3" onSubmit={submit}>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="导入方式">
-          <Chip active={mode === 'files'} disabled={busy} onClick={() => switchMode('files')}>选择文件</Chip>
-          <Chip active={mode === 'path'} disabled={busy} onClick={() => switchMode('path')}>服务器路径</Chip>
-        </div>
+        <ToggleGroup ariaLabel="导入方式" disabled={busy} value={mode} onValueChange={value => switchMode(value as typeof mode)}>
+          <ToggleGroupItem value="files">选择文件</ToggleGroupItem>
+          <ToggleGroupItem value="path">服务器路径</ToggleGroupItem>
+        </ToggleGroup>
         {mode === 'files' ? (
           <Field label="YAML 文件" hint="支持多选 .yaml / .yml，单个文件最多 2 MiB，单次上传最多 32 MiB。">
             <Input key="files" ref={inputRef} type="file" name="files" accept=".yaml,.yml" multiple disabled={busy}

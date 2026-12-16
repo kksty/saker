@@ -1,3 +1,4 @@
+import { executorAddress } from '@/lib/run-history'
 import { ProjectPhase } from '@/components/ProjectPhase'
 import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useState } from 'react'
@@ -83,6 +84,7 @@ export function ProjectState({
   onNavigate,
   onOpenIntent,
   onOpenRun,
+  onOpenWorker,
   onOpenFact,
 }: {
   /** The shell's board poll. The page rendered its own copy of the same poll,
@@ -95,6 +97,7 @@ export function ProjectState({
   onOpenIntent?: (id: string) => void
   /** Open one run in the run ledger. */
   onOpenRun?: (id: string) => void
+  onOpenWorker?: (id: string) => void
   /** Open one fact on the graph (a goal receipt's cited/changed facts). */
   onOpenFact?: (id: string) => void
 }) {
@@ -186,8 +189,8 @@ export function ProjectState({
 
   return (
     <Page
-      title="状态"
-      subtitle="查看意图现状、等待原因、关联事实与最近一次运行。"
+      title="意图"
+      subtitle="查看目标、验收标准与进展，跟踪执行者的历次运行。"
       meta={<ProjectPhase decider={board.data?.decider} unavailable={!!error || loading} />}
       scroll={false}
       className="@container"
@@ -300,6 +303,7 @@ export function ProjectState({
                   run={latestRun}
                   actionError={actionError}
                   onOpenIntent={onOpenIntent}
+                  onOpenWorker={onOpenWorker}
                   onOpenRun={onOpenRun}
                   onOpenFact={onOpenFact}
                   onRunsChanged={retry}
@@ -481,7 +485,7 @@ function Roster({
           <EmptyState
             compact
             icon={Gauge}
-            title="还没有执行者"
+            title="还没有意图"
             description="项目里还没有意图。指挥官/复核/报告的运行是支持运行，不会出现在这里；等指挥官派发第一条意图后，这里按意图显示尝试链。"
           />
         )}
@@ -581,7 +585,7 @@ function Roster({
           className="ml-auto rounded px-1 font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           onClick={() => onNavigate?.('runs')}
         >
-          运行页 →
+          运行记录 →
         </button>
       </footer>
     </section>
@@ -634,13 +638,11 @@ function UnitRow({
       leading={<span className={cn('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', stateDot(intent))} />}
       className="items-start rounded-none px-3 py-2.5 [&>span]:block"
     >
-      <div className="flex items-center gap-2">
-        <span className={cn('min-w-0 flex-1 truncate text-[12.5px] leading-5', active ? 'font-medium text-ink' : 'text-ink')}>
-          {intent.title}
-        </span>
+      <div className="saker-break text-sm font-medium leading-5 text-ink">{intent.title}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
         {attemptCount > 1 && (
           <Badge size="sm" variant="muted" className="shrink-0" title={`已派发 ${attemptCount} 次（首派 + 重派）`}>
-            ×{attemptCount}
+            {attemptCount} 次运行
           </Badge>
         )}
         <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-xs leading-4', stateTint(intent))}>
@@ -853,6 +855,7 @@ function UnitDetail({
   actionError,
   onOpenIntent,
   onOpenRun,
+  onOpenWorker,
   onOpenFact,
   onRunsChanged,
   onStop,
@@ -867,6 +870,7 @@ function UnitDetail({
   actionError?: string
   onOpenIntent?: (id: string) => void
   onOpenRun?: (id: string) => void
+  onOpenWorker?: (id: string) => void
   /** Open one fact on the graph (premises and the direction's own facts). */
   onOpenFact?: (id: string) => void
   /** Leave for the run ledger: logs and native sessions live there. */
@@ -883,7 +887,7 @@ function UnitDetail({
         <EmptyState
           icon={Gauge}
           title="没有可查看的意图"
-          description="指挥官、复核和报告的运行记录可在运行页查看。"
+          description="可在「运行记录」查看指挥官、复核和报告的运行。"
         />
       </section>
     )
@@ -912,6 +916,11 @@ function UnitDetail({
                 {intent.title}
               </h2>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {onOpenWorker && (
+                  <Button size="xs" variant="outline" data-testid="intent-open-worker" onClick={() => onOpenWorker(intent.id)}>
+                    执行者 <code className="saker-break">{executorAddress(intent.id)}</code> →
+                  </Button>
+                )}
                 <Badge
                   size="sm"
                   variant={intentStatusVariant(intent)}

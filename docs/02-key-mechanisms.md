@@ -16,35 +16,47 @@
 
 同一意图同一时刻只有一个认领。运行记录与意图状态分别保留，迟到终态只结算仍归属该运行的意图。派发时若挂载事实的来源仍在运行，会记录 `dispatch_gap`。
 
-**同一事实有三个版本参照。** 回看一次运行时，以该次保存的版本为准。历史记录未保存版本时保留未知。
+**同一事实有多个版本时点。** 回看一次运行时，以各记录实际冻结的版本为准；历史记录未保存版本或版本缺失时保留未知，不拿当前值补。`claim_version` 是断言版本，记录/行版本（`record_version`、`Change.version`）含标题编辑与撤回等行修订，两者不是同一个计数。
 
 | 要核对的问题 | 读取位置 |
 | --- | --- |
-| 登记意图时依据哪一版 | [意图的 `from_fact_claims`](../internal/store/graphcheck.go) |
-| 某次运行采用哪一版 | [运行的 `premise_claim_versions`](../internal/store/input.go) 保存断言版本，`premise_versions` 保存记录版本 |
-| 现在是哪一版 | 事实的 `claim_version`。[看板](../internal/board/board.go)以登记时的断言版本为基准，变化的事实列入 `premise_changed` |
+| 登记/最近一次挂载列表修改时依据哪一版 | [意图的 `from_fact_claims`](../internal/store/graphcheck.go)（只含 `from_fact_ids`，不含 context/pin；结构性修改会重拍） |
+| 某次运行冻结的输入 | [运行的 `premise_claim_versions`](../internal/store/input.go) 保存挂载事实的断言版本，`premise_versions` 保存记录版本；`context_fact_versions` 只保存 context/pin 的记录版本，不保存断言版本，也不覆盖运行中后来通过工具读到的其他事实 |
+| 交接时依据哪一版 | 交接快照的 `fact_claim_versions`（断言）与 `fact_versions`（记录），只收该意图未撤回事实；不含其他意图前提与 context/pin。来源 run 的冻结前提仍读 run 行；保存时点不等于旧 run 或接班 run 的输入冻结时点 |
+| 现在是哪一版 | 事实的 `claim_version`（断言）；当前记录版本用 `GET /api/facts/{id}` 的 `record_version`/`version`。[看板](../internal/board/board.go)的 `premise_changed` 以登记/结构修改时的断言版本为基线，不代表“上次运行以后变了” |
+| 其他回执引用 | 复核 `Review.ClaimVersion`、目标 `from_claim_versions`、打法 `from_fact_claims`/`from_fact_versions`、笔记 `fact_claim_versions`/`fact_versions`、停放 `parked_premise_claims`、结算 `done_fact_claims`；各自绑定写入时点，不能互代 |
 
-**时间基准。** [断言历史](../internal/retrieval/history.go)与对照视图分列首次创建、该版声明调用、该版入账和本次读取时刻。仅改标题不刷新断言时间。历史基线不提供原始入账时刻，缺少调用引用时声明时刻标为未知。
+旧版本按显式版本读取：`GET /api/facts/{id}?claim_version=N` 或 `?record_version=M`（互斥，只允许单 id；`saker_facts` 的 `ids` 模式对应同名参数）。当前记录/当前断言仍走当前遮罩（会话对当前撤回或更正行仍得 `withheld`）；`claim_version` 小于当前读取该断言在历史中的最后一行（含当时标题），`record_version` 小于当前读取该精确记录行（可读当前断言被撤回/更正前的正文）；未知或缺失版本 404，不回退当前。历史版本只供核对当时依据，不构成本轮当前前提；旧版核验记录仍只供操作员读取。
+
+**时间基准。** [断言历史](../internal/retrieval/history.go)与对照视图分列首次创建、该版声明调用、该版入账、文档声明的生效时间和本次读取时刻。仅改标题不刷新断言时间。历史基线不提供原始入账时刻，缺少调用引用时声明时刻标为未知。
 
 [`observed_at`](../internal/model/fact_time.go) 记录原件所示的观察时刻，需带时区。首版与首次入账时间 `created_at` 比较，更正版本与该版写入日志的时间 `claim_entered_at` 比较。只改标题保留原时间。观察时间晚于该版入账时，[事实提示](../internal/api/prompt.go)并列显示两个原值及差值。时间矛盾、缺少观察时间或更正版本缺少入账时间时，不参与观察排序。
 
-带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按整轮累计的轮数、墙钟与 token 预算，以及连续没有新增验收证据的轮数决定是否结束续轮。停止时 run 保存 `eval_stop`（cause、原因与累计计数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。
+`effective_at` 记录文档声明的生效时间，需带时区；它是断言字段（写入或更正生效时间会产生新的断言版本），与 `observed_at`、`created_at`、`claim_entered_at` 及声明调用时刻分列。缺失时显示「未提供」，任何读路径都不用观察或入账时间代填；只写生效时间而未写观察时间时，观察时间仍为未知，不参与观察排序。
+
+带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按整轮累计的轮数、墙钟与 token 预算，以及连续没有新增验收证据的轮数决定是否结束续轮。验收证据只认显式 `observation`（按事实/能力/访问计）与满足枚举规则、带作用域、`result:*` 和已登记原件的覆盖观察；`hypothesis`、未声明形态、`pending_evidence` 保留的声明路径集合与无已登记原件的 `refs`（缺失文件/URL/artifact 引用）不计，普通 `note` 也不按 kind 计。带 `EvalDetail` 的 `eval_end` 是已判定（proto3 省略 false 视作未通过）；`eval_start`/`eval_error` 和不带 `EvalDetail` 的旧/普通 `eval_end` 是未判定，不计失败也不计干轮，累计轮次上限在下一个 `eval_start` 仍适用。停止时 run 保存 `eval_stop`（cause、原因与累计计数，含未判定轮数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。口径表见[统计口径](#6-统计口径)。
 
 ## 2. 渗透结论、证据与报告
 
-- **记录断言**：每条事实使用稳定 ID，并可声明 `claim_form`（`observation` 见证 / `generalization` 全称结论 / `hypothesis` 推断）与 `applies_to` 作用域；没有枚举证据的 generalization 只作标注、不计覆盖——覆盖里 generalization 只在同一 selector 上枚举出至少两个不同条件的可归属观察时才计已测。覆盖与回执按「一条结果观察引用支持它的原件」归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件列入未归属清单保留可查；跨条件的结论按条件拆成多条事实。更正生成新的断言版本，撤回保留原记录与理由。证据引用关联来源、摘要与原件；原件可记录条件向量（`auth`、`principal`、请求 `method`/`path`/参数名），同一路由在不同凭据下的抓取因此可并列比较。
-- **挂载事实**：`from_fact_ids` 要求事实存在且未撤回。线索类型 `note` 和已有核验记录的事实也可挂载，供参与者读取。任务书与 readiness 显示每条事实的 `entity_ref` 与 `applies_to`（endpoint/prefix/host 作用域，属 claim，窄观察不会被当成整主机前提），并按意图的目标实体集合（`interest_entity_refs`；为空时由挂载/参考事实推导）标为本目标 / 其他目标（类比参考） / 未知；跨目标的挂载事实标 `premise_out_of_scope`（只提示，不拦派发），跨目标的参考事实只作类比，不构成本目标证据。
+- **记录断言**：每条事实使用稳定 ID，并可声明 `claim_form`（`observation` 见证 / `generalization` 全称结论 / `hypothesis` 推断）与 `applies_to` 作用域；没写形态即未声明，不按 `observation` 读，只有显式 `observation` 才作为见证计入覆盖；没有枚举证据的 generalization 只作标注、不计覆盖——覆盖里 generalization 只在同一 selector 上枚举出至少两个不同条件的可归属观察时才计已测。`declared_confidence`/`proof` 不写即未声明，不默认 `observed`/`dynamic`，非法非空值告警后留空；读取派生 `not_recorded`/`declared`/`legacy_unrecorded`（旧 `observed`/`dynamic` 可能来自历史缺省，不能当成作者显式声明），来源字段不进 claim_hash。覆盖与回执按「一条结果观察引用支持它的原件」归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件列入未归属清单保留可查；跨条件的结论按条件拆成多条事实。更正生成新的断言版本，撤回保留原记录与理由。证据引用关联来源、摘要与原件；原件可记录条件向量（`auth`、`principal`、请求 `method`/`path`/参数名），同一路由在不同凭据下的抓取因此可并列比较。
+- **挂载事实**：`from_fact_ids` 要求事实存在且未撤回。线索类型 `note` 和已有核验记录的事实也可挂载，供参与者读取。任务书与图谱显示每条事实的 `entity_ref` 与 `applies_to`（endpoint/prefix/host 作用域，属 claim，窄观察不会被当成整主机前提），并按意图的目标实体集合（`interest_entity_refs`；为空时由挂载/参考事实的 `entity_ref` 推导）标为本目标 / 其他目标（类比参考） / 未知；跨目标的挂载事实在任务书与 readiness 标 `premise_out_of_scope`（只提示，不拦派发），跨目标的参考事实只作类比，不构成本目标证据。readiness 行显示 `entity_ref`、`scope`、`claim_version`（未知省略）、`observed_at`、`effective_at`、`evidence`（已登记证据数）、`declared_evidence`/`evidence_incomplete`/`evidence_note`（保留可解析文件声明路径集合但未确认全部登记时；声明原件数不是未登记数，可能含已登记项，具体未登记项账本未记录、无法确定）、`refs`（`[{scheme,locator}]`，缺失文件/URL/artifact 引用，无已登记原件，不计入证据；只在 `recorded` 行输出，`withdrawn`/`missing` 行不输出）、`review_id`/`verifier_run`（只有当前断言存在有效通过核验时）与 `integrity`；它不分页，顶部 notice 说明被截断时用 `GET /api/intents/<id>/readiness` 读全部前提，native 返回的 `integrity=not_checked` 表示未校验原件字节（HTTP 加 `?verify_bytes=1` 才校验）。`review_id` 缺失不等于未核验或未通过；未确认保全的声明路径与无已登记原件的 `refs` 不计入已登记证据或完整性通过。
 - **确认目标完成**：引用的事实必须存在、未撤回，具有自身且校验通过的原始证据。线索不满足完成证据条件。完成回执保存验收说明和引用的断言版本，并附覆盖回执（已测按观察归属判定：一条结果只指向支持它的原件，多原件不可归属的条件不计已测，原件在未归属清单可查）。验收范围按目标保存的东西回答：带验收清单的逐成员回答有结果/缺证据/缺可归属证据/已排除，分母就是清单成员——清单随目标定义保存，清单 `revision` 与目标修订号分离，编辑时省略沿用、显式 `null` 清除、对象替换；目标定义或清单被编辑时撤回当前达成收据（与撤销盖章同口径：达成标记、回执对象、盖章人一并清除），历史修订里盖章那一版原样保留；只声明覆盖范围的写「已观察 N 项，验收总量未知」，covered/untested/total 只是已发现 surface 的计数；都没有的列充分证据/部分材料/操作员排除并写「总量未知」。历史回执经 `GET /api/goals/{id}/revisions` 按当时版本可读，修订行的作者在盖章版本显示盖章人（指挥官轮次或操作员手工），其余版本显示定义编辑者。未豁免盲区不阻止派发，但阻止自动暂停，直到补测或把 Key 写入豁免。断言变化时保留原回执并提示重新确认。
-- **独立核验**。每次核验追加操作者、时间、断言版本、内容摘要、结论和说明。有效判断与未交卷尝试分列：正常结束但没交出可用判定时记 `kind=attempt` 的尝试，平台诊断单独存放。读取判断时跳过尝试，保留此前有效的判断。只有 `pass` 而缺少依据时显示依据缺口，不代填说明。原件完整性检查拒绝会留下带告警的有效判断。旧记录仍对应当时的断言。
+- **独立核验**。每次核验追加操作者、时间、断言版本、内容摘要、结论和说明。有效判断与未交卷尝试分列：正常结束但没交出可用判定时记 `kind=attempt` 的尝试，平台诊断单独存放。读取判断时跳过尝试，保留此前有效的判断。只有 `pass` 而缺少依据时显示依据缺口，不代填说明。原件完整性检查拒绝会留下带告警的有效判断。旧记录仍对应当时的断言。漏洞库镜像只复制绑定当前断言（`claim_version` 与 `claim_hash` 均匹配）的最新有效判断，旧版本判断与尝试不落到当前条目；旧库条目缺绑定字段按未知读取，不能当成当前通过或失败。
 - **生成报告**。独立运行按生成时的账本快照汇总发现。合并条目的每个来源保留事实 ID、断言版本、证据和该版有效核验判断。当前断言没有有效判断时，快照以 `review_gap` 区分未记录、最近一次尝试未交卷和只有旧断言记录。
 - **审计导入**：审计工具产物导入时区分未产出、读取失败、格式错误、明确空结果与已导入，保留原件与诊断；导入行数不是已验证结论数，异常状态进入运行事件与告警。
-- **漏洞库镜像与分类标签**：执行者声明 `vuln` 事实时，控制面将其镜像入实例级漏洞库；重新声明与启动回放会覆盖条目内容但保留库内 ID、首次入库时间与分类标签，项目删除后条目与证据副本保留并标 `orphaned`。批量改标签先校验标签并解析全部条目引用，再单次原子落盘；任一条目不存在或写盘失败则整批不改（写盘失败时回滚内存），确保内存与磁盘一致。
+- **漏洞库镜像与分类标签**：执行者声明 `vuln` 事实时，控制面将其镜像入实例级漏洞库；重新声明与启动回放会覆盖条目内容但保留库内 ID、首次入库时间与分类标签，项目删除后条目与证据副本保留并标 `orphaned`。条目记录镜像时的当前断言 `claim_version`/`claim_hash`，`review` 只复制与当前断言版本和指纹都匹配的最新有效判断（`LatestReviewForClaim` 同口径）；旧版本判断与 `kind=attempt` 尝试不落库，没有当前绑定判断时 `review` 为空。旧库条目缺这两个绑定字段时读取为「未知」，不能当成当前通过或失败。启动回放对仍存在的项目按当前账本重算绑定（旧版本判断随之清除）；已删除项目的旧条目保持原字段，只显示未绑定/不可核对，不猜测当前版本。批量改标签先校验标签并解析全部条目引用，再单次原子落盘；任一条目不存在或写盘失败则整批不改（写盘失败时回滚内存），确保内存与磁盘一致。
 
 ### 只读事实对照
 
 操作员可从事实详情打开对照，或读取 [`GET /api/facts/{id}/compare?with=<id>`](../internal/api/retrieval_compare.go)。`claim` 和 `with_claim` 分别指定左右断言版本，从 1 开始，省略时使用当前版本。找不到指定历史版本时标为未知，不用当前正文替代。harness 会话访问该接口返回 404。
 
-[对照视图](../internal/retrieval/compare.go)在同一账本快照内读取两侧材料，分列有效核验判断与尝试。两侧 ID 相同归入 `same_fact_versions`，具体版本看两侧版本号。不同 ID 只有被同一条记录明确引用时才算直接共同引用，还需查看该记录的 `claim_versions` 才能确定引用的版本。仅有图谱路径、未找到共同引用分别列示。正文提示（`hints`）供查阅，资料缺口（`gaps`）保留未知，对照不写回判定。
+[对照视图](../internal/retrieval/compare.go)在同一账本快照内读取两侧材料，分列有效核验判断与尝试；指挥官笔记不在账本快照里，取读取时的当前修订并带上自己的版本与写入时间。两侧 ID 相同归入 `same_fact_versions`，具体版本看两侧版本号。不同 ID 只有被同一条记录明确引用时才算直接共同引用，还需查看该记录的 `claim_versions` 才能确定引用的版本。仅有图谱路径、未找到共同引用分别列示。正文提示（`hints`）供查阅，资料缺口（`gaps`）保留未知，对照不写回判定。
+
+指挥官笔记（`state.md`）以当前修订出现在直接引用里：带写出人 `by`、写入时间 `at`、笔记版本 `version`、笔记正文 `text`，以及它引用的 `fact_claim_versions`/`fact_versions`。笔记没有记录某条事实的断言版本时，`claim_versions` 缺该键，读取保持未知，不拿当前版本补齐。笔记只是材料，对照不判断它是否仍适用；同名不同 ID 的事实按 ID 分开，不按标题合并。
+
+### 事实修订对照
+
+操作员可从事实详情打开「修订对照」，或读取 [`GET /api/facts/{id}/revisions`](../internal/api/retrieval_compare.go)。[修订视图](../internal/retrieval/revisions.go)在一个账本快照内按断言版本从旧到新并列同一事实的每版内容、来源、原件、核验判断与时间，并附引用该事实的笔记与记录（含指挥官笔记）。它与对照共用同一套材料读取：未知版本、缺失原件、未记录版本号的笔记和各自的未知说明都保留；关系缺口（hints/gaps）仍由对照区给出。`effective_at` 缺失时显示「未提供」，版本本身未知时显示「未知」。revisions/compare/history 仍不对 harness 会话开放（404）；旧版本正文改由 `/api/facts/{id}` 的显式版本选择读取，核验回执仍只供操作员核对。
 
 ### 报告交付检查
 
@@ -99,13 +111,15 @@ AOP 运行观测与账本记录提供不同来源的信号。节点连接反映�
 | 场景 | 持久化约定 |
 | --- | --- |
 | 指挥官会话交接 | 以当前运行、笔记版本和有效写入回执确认交接。接手会话读取笔记、账本和当前项目约束。空正文笔记仍带版本与读写入口，空白写入不构成有效回执。 |
-| 执行者会话交接 | 在原意图保留交接快照。校验当前运行归属和版本后保存任务书归档信息、该意图全部未撤回事实的 ID、记录版本与断言版本，以及证据引用和等待条件。提示词首屏最多展示 30 条事实，截断处写明另有 M 条未展开及可回查 ID，展示上限不是保存上限。接班启动失败时，快照仍可用于恢复。 |
+| 执行者会话交接 | 在原意图保留交接快照。校验当前运行归属和版本后保存任务书归档信息、该意图全部未撤回事实的 ID、记录版本与断言版本，以及证据引用和等待条件。提示词首屏按记录时间展示最新 30 条事实，截断处写明另有 M 条未展开及 ID；当前事实按 ID 读，旧断言可按显式版本读取核对但不构成本轮当前前提，旧版核验记录仍仅操作员可读；提示词另引用被替换 run 的 `premise_claim_versions` / `premise_versions` / `context_fact_versions` 并标出与当前断言的差异，不复制旧正文。展示上限不是保存上限。接班启动失败时，快照仍可用于恢复。 |
 | 操作员停放与在途交接 | 停放晚于在途交接时优先：停放写回让较早取得的交接操作失效，已停放意图保留停放人、理由与已存快照，旧交接不能再保存快照或启动接班；重启对账只清残留操作，不改写操作员的停放。操作员显式重开或重试仍可运行。 |
 | 控制面重启 | 先对账再恢复。可定位的宿主终态按实际结果结算，仍在运行的会话可接续观察，无法定位的遗留运行按取消处理。 |
 | 项目暂停 | 因控制面重启暂停的项目在对账成功后继续。操作员暂停、指挥官停止、完成待命和新建未开始的项目保留其暂停决定。 |
 | 交付异常 | 运行结束与声明入账分别记录。未提交声明保留标识、字节范围与原因，供离线核对。 |
 
 任务书归档状态随运行保存，可区分归档成功、文件写入失败和文件已写入但账本回写失败。等待结果随认领写入运行，分别记录结果就绪、输入归档和接收确认。未就绪表示本轮仍在等待、尚无结果可归档或接收，不是写入失败。归档与接收都以该次认领实际绑定的等待结果为准，归档失败或归档后未确认接收时下一次认领重投同一结果，不重放外部动作。
+
+执行者另有 `.saker/worker-note.md` 私有笔记：正文保存在本轮 case，任务书只给路径和读取提示，不自动注入；它不是事实、证据或交接快照，接班需要时按当前任务书与账本核对。交接快照中的等待条件是交接时记录，不等于新 run 当前的等待；当前条件另由本轮输入给出。执行者默认只读当前断言；旧断言须按显式 `claim_version`/`record_version` 读取核对，不自动进入当前前提；旧版核验记录与 revisions/compare/history 仍只对操作员开放。
 
 接手后的普通续跑与当轮接班分开描述：续跑提示写明「上一轮接班记录（历史，不是本轮交接）」、来源运行、交接版本与当前代次，旧快照与旧等待条件只作历史，当前前提以本轮任务书与账本为准。历史恢复的时间线读取未确认完整时（达到分页上限而宿主没有报告末页、游标不推进）明确失败并写明原因，不用部分事件覆盖已有历史文件；确实为空、读取失败与未能确认读完分别报告。
 
@@ -119,6 +133,10 @@ AOP 运行观测与账本记录提供不同来源的信号。节点连接反映�
 | 执行者 | 本轮意图与验收标准、内置约束原文、挂载依据与会话记录 | [任务书](../internal/api/prompt.go) · [输入清单](../internal/api/run_input.go) · [续跑](../internal/api/continue.go) · [交接](../internal/api/handoff.go) |
 | 独立核验 | 指定断言版本及其证据 | [核验运行](../internal/verifier/verifier.go) |
 | 报告 | 生成时的账本快照、项目文档和原件 | [报告运行](../internal/report/report.go) |
+
+- **项目文档的可见范围**：指挥官每轮读取当前项目文档（`约束`、`起点`、`目标`，见 [01 §1](01-architecture.md#1-系统边界)）；执行者任务书只自动带内置约束，起点与终点不进入执行者输入。首次编辑前，起点/描述来自项目清单（没有 Document revision），编辑后读账本当前修订。实际下发文本保存在执行者任务书归档与运行日志的 `input` 事件；commander 没有 BriefArchive，只有运行日志 `input`。两者都按既有规则脱敏，不能当作未脱敏原文或“模型已理解”的证明。
+- **打法的可见范围**：指挥官不自动注入打法；执行者只有完整任务书会按当前意图查询选入打法（confirmed 最多 3 条、proposed 最多 2 条，按评分/ID 排序，跨目标等只打标签），精简重试不注入，commander 只在显式调用 `/api/experience` 时读取。项目里存在一条打法不等于某次运行实际收到它。当前 Run 不保存实际注入的 ID/`ContentVersion`；归档与日志保存的是渲染并脱敏后的文本和 ID，不能可靠反推版本号。
+- **运行输入版本依据的边界**：`Run` 保存挂载/参考事实的冻结版本、交接版本与 brief 归档摘要；它**不绑定**本次实际注入的项目文档 `Document.revision` 或打法 `ContentVersion`。`BriefRevision` 是当前项目文档的时间戳，不是某个 Run 起始时的 revision。要按版本号直接核对，需要后续只读引用；当前能核对的是任务书归档/运行日志中的实际下发文本、账本文档历史与打法历史。旧 Run 缺这些引用时按未知处理，不回填。
 
 - [角色内置材料](../internal/skills/skills.go)标记为 `internal: true`。指挥官与报告角色按职责取得各自的材料。执行者候选列表排除这些材料，显式指定路径也会检查标记。
 - [执行者运行目录](../internal/api/run_skills.go)中，`collaborate` 可按需查阅。未安装或无法读取时说明缺口。仅提供入口不会自动注入全文。
@@ -137,3 +155,74 @@ go build -o bin/saker-repair.exe ./cmd/saker-repair
 预览仅读取数据。输出中的 `persisted` 表示已核对声明数，`pending` 列出待处理声明的 ID、字节范围及原因，`skipped` 和 `truncated` 分别提示跳过的行数和本批读取是否达到上限。
 
 核对预览后可加 `--commit` 写回。带 `--ingest` 时，修复工具根据结构化入账结果重读 `facts.jsonl` 的同一批声明，幂等补写账本与消费游标。提交保留修复前的备份和审计记录。工具入口见 [cmd/saker-repair](../cmd/saker-repair)。
+
+## 6. 统计口径
+
+同一账本在不同读面回答不同问题。下表固定每个计数字段和聚合视图的问题，避免把“当前记录数”“观察聚合”“覆盖 cell”“验收进展”合成一个数。实现见 [board](../internal/board/board.go)、[coverage](../internal/coverage/coverage.go) 与 [evalstop](../internal/evalstop/evalstop.go)。
+
+### 6.1 事实来源（`origin`）
+
+| 读侧标签 | 含义 | 写入与读取 |
+| --- | --- | --- |
+| `declared` | 声明通道写入（`.saker/facts.jsonl`、结构化声明等） | 写入方显式声明；声明通道写 `declared` |
+| `derived` | 账本从文件系统、流量等材料派生 | 派生写入方显式声明 |
+| `heuristic` | 历史兜底抽取 | 只保留历史行，不回改；当前写入不默认生成 |
+| `unknown` | 来源未记录：存储值为空，或不是以上三值 | **读取时派生，不落库**；空值保持空，读取标 `unknown`，不并入 `heuristic` |
+
+- 写入侧不把空 `origin` 补成 `heuristic`；历史已写 `heuristic` 不回改成 `unknown`。`unknown` 与 `heuristic` 分列计数。
+- `origin` 是写入来源，不是断言内容，不进 `claim_hash`；`/api/facts` 返回原始存储值（空即未记录），board 的 `by_origin` 与事实行 `origin` 使用读侧标签。
+- 图谱行与参与者事实面同样保留存储原值（空即省略/未记录），不补写 `unknown`；需要按四态汇总或排序时读 board 的 `by_origin` 与事实行。
+- board 事实行排序：`declared` → `derived` → `heuristic` → `unknown`，同组按入账时间倒序。这是展示顺序，不表示 `unknown` 是 `heuristic`。
+
+### 6.2 board 事实计数（`facts`）
+
+| 字段 | 回答的问题 | 含 `note` | 含 `hypothesis`/未声明形态 | 含 withdrawn | 与 `/api/facts` 的关系 |
+| --- | --- | --- | --- | --- | --- |
+| `facts.total` | 当前未撤回记录数（任意 kind、任意 `claim_form`） | 是 | 是 | 否 | 与 `/api/facts?status=active` 的 total 相同；默认 `/api/facts` 含 withdrawn，total 比它多 `facts.withdrawn` |
+| `facts.withdrawn` | 已撤回、仅作审计的记录数 | 是 | 是 | 只在此计 | 默认 `/api/facts?status=withdrawn` 的 total |
+| `facts.notes` | 当前 `kind=note` 的记录数 | 是 | 是 | 否 | 按 kind 过滤 |
+| `facts.by_kind` | 当前记录按 kind 的分布 | 是 | 是 | 否 | — |
+| `facts.by_origin` | 当前记录按读侧 origin 的分布 | 是 | 是 | 否 | 由存储 origin 读取；空或未知归 `unknown` |
+| `facts.with_evidence` | 当前记录中引用了至少一个 `evidence_ids` 的条数 | 是 | 是 | 否 | 只是引用计数，不校验原件是否登记或完整 |
+| `facts.with_refs` / `with_refs_only` | 有 refs 的当前记录数 / 仅有 refs、无 evidence_ids 的当前记录数 | 是 | 是 | 否 | — |
+| `evidence` | 账本证据行数 | — | — | — | 不是事实数，也不是观察数 |
+
+`facts.total` 是当前记录数，不是观察数：假设和未声明形态都在其中。`recent_findings` 与 `recent_notes` 按 kind 拆分、同样排除 withdrawn；`recent_findings` 的账本总数是 `facts.total - facts.notes`，因此它包含非 note 的假设/未声明记录，不等于观察集合；观察看 `ports`/`coverage`。
+
+决策日志的 `new_facts` 数的是本轮新增的记录行：回合前的原始行数是 `facts.total + facts.withdrawn`，再与回合后的原始行数比较；历史撤回行不会再被当成每轮新增事实。
+
+### 6.3 board 观察聚合（`ports` / `coverage`）与覆盖（`coverage_summary`）
+
+| 输出 | 回答的问题 | 计入 | 不计入 |
+| --- | --- | --- | --- |
+| `ports` | 哪些端口上有被观察到的 service，以及对应主机和标题 | `kind=service` 且显式 `observation`，或满足枚举规则的 `generalization`；标题可解析出 `host:port` | withdrawn、`hypothesis`、空/未声明形态；不解析正文或推断主机 |
+| `coverage`（known-host map） | 哪些主机有被观察到的 service/host，哪些意图文本提到它 | 同上；`kind=host` 同样只认观察或满足枚举的 generalization | withdrawn、`hypothesis`、空形态；有记录但非观察的主机不出现 |
+| `coverage[].services` | 该主机上被观察到的 service 记录数 | 同 `ports` 的观察规则 | 同上 |
+| `coverage[].last_observed_at` | 这些观察中最新的可用观察时间 | 声明了 `observed_at` 且不与入账记录矛盾的时间 | 缺失或矛盾时保持未知，不填 `created_at` |
+| `coverage[].last_entered_at` | 这些记录中最新入账时间 | `created_at` | 不声称观察先后 |
+| `coverage[].observation_unknown` | 没有可用观察时间的贡献记录数 | 计入聚合但观察时间未知的记录 | — |
+| `coverage[].last_intent` | 最新入账的那条观察所属意图 | 按 `created_at` 选 | 不表示最新观察意图 |
+| `coverage[].open` / `running` | 是否有 pending/在跑意图文本提到该主机 | 意图标题、说明、文档的文本匹配 | 不表示目标或授权范围 |
+| `coverage_summary` / `coverage_blind_spots` | 覆盖 cell 的已测/未测计数与前 10 个盲区 | [coverage](../internal/coverage/coverage.go) 的 cell：显式 `observation`，或同 selector 枚举出至少两个不同条件的 `generalization`；一条结果只引用一份已登记原件 | withdrawn、`hypothesis`、未声明形态、多原件不可归属；不是整站枚举，也不是验收比例 |
+
+- `ports` / `coverage` 是观察索引，不判断同一端口是否同一产品或主机是否已测；判断留给读者与账本工具。
+- 观察聚合与 `coverage_summary` 的“已测”是不同问题：前者问“谁被观察到”，后者问“哪个 host × selector × 条件 cell 有可归属结果”。一个 service 观察没有 `result:*` 或原件时仍可进入 `ports`/`coverage`，但不会被计为已测 cell。
+- 已知主机覆盖的 host 来自 service/host 标题；覆盖 cell 的 host 来自事实的 `entity_ref`（`host:` 前缀），不能拿标题里的主机去补齐 cell。
+
+### 6.4 评估停手线（`evalstop`）的验收证据
+
+| 类别 | 计入条件 | 不计入 |
+| --- | --- | --- |
+| 能力（`cred` / `vuln` / `loot` / `artifact`） | 该 run 新增、显式 `claim_form=observation` 的事实 | `hypothesis`、空/未声明形态、withdrawn、note |
+| 目标访问（`host` / `service`） | 同上；另有 HTTP flow 事件中的可达主机（按 host[:port] 去重） | 同上 |
+| 其他 kind | 同上；note 永不按 kind 计 | 同上 |
+| 覆盖观察 | 作用域（`applies_to`，或 host 的 `entity_ref`）+ `result:*` + **一条已登记原件** + 显式 `observation`；或满足“同一 selector 枚举出至少两个不同条件”的 `generalization` | 空/未声明形态、`hypothesis`、`pending_evidence` 保留的可解析文件声明路径集合（未确认保全，不是已登记原件）、无已登记原件的 `refs`（缺失文件/URL/artifact 引用）、多原件不可归属、无作用域或无结果 |
+| 轮次 / 墙钟 / token 预算 | 按整轮累计，不随新一轮重置 | — |
+
+- 验收证据按稳定键去重：事实/能力/访问按事实 ID，覆盖按 host×selector×条件×结果；重复写同一观察不算新增。与 [coverage](../internal/coverage/coverage.go) 的已测规则对齐：显式 `observation`，或满足枚举的 `generalization`；`hypothesis`/空形态、多原件不可归属、未登记原件都不计。
+- `eval_end` 语义：带 `EvalDetail` 的 `eval_end` 是已判定，proto3 省略 false 视为未通过；`eval_start`/`eval_error` 与不带 `EvalDetail` 的旧/普通 `eval_end` 没有结构化判决，属未判定——不计失败、不进通过率分母、不计干轮。未通过的已判定轮才进入连续干轮计数；后续 `eval_start` 仍按累计轮次上限拦截；`eval_error` 立即按评估失败停手。
+
+### 6.5 目标完成回执的材料分类（`full` / `partial`）
+
+回执是材料清单，不是对结论的独立复核。`full` 要求该事实（含被盖章引用的事实）的已登记证据行都存在且带可校验摘要，声明路径集合没有未确认保全，**`refs` 为空**，且 kind 可作为结论材料；`partial` 覆盖没有可核对原件、引用原件缺失、摘要不可校验、只有引用、线索、**另有引用无已登记原件（缺失文件/URL/artifact，`refs` 非空）**、声明原件未确认登记或未完整保全。回执只检查记录与摘要形状，**不重新哈希原件字节**，因此 `full` 的说明写「本次未重算字节」，不声称本次校验通过。被盖章 `from` 引用本身不会把不完整材料变成 `full`；历史回执中原先写下的理由保持原样，不重写。`PendingEvidence` 只用来识别未确认保全，不推断具体未登记路径。refs 非空时 partial 理由为「另有引用没有可核对的原件（文件缺失、URL 或 artifact，未计入已登记证据）」；refs 只有引用时沿用「只有引用，没有可核对的原件」；含 pending 或线索时在原有理由后追加同一 refs 子句；混合 evidence+refs 不再判 `full`。
+- `pending_evidence`（读面字段 `declared_evidence`/`declared_evidence_paths`）只覆盖账本保留的**可解析文件声明路径集合**（声明时存在且被保留、尚未确认全部登记的文件路径；不含缺失文件/URL/artifact 引用；引用另见 `refs`），未确认全部登记，可能尚未收口或保全失败，其中可能已有登记项；不是已登记原件集合，也不是完整声明集合；不计覆盖或验收。无已登记原件的引用（缺失文件/URL/artifact）由 `refs` 单独表达，不计入证据。旧文件通道（`.saker/facts.jsonl`）尚未入账时，该边界标 `unmeasured`，不计干轮。

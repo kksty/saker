@@ -182,8 +182,8 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 		t.Fatalf("commander identity still tells the commander to wait: %q", id)
 	}
 	for _, want := range []string{
-		"board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示笔记，各最多 20 条",
-		"笔记行只带标题、适用范围和结果标签，正文不进入决策上下文",
+		"board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示线索，各最多 20 条",
+		"线索行只带标题、适用范围和结果标签，正文不进入决策上下文",
 		"现状见 `GET /api/intents/{id}/readiness`",
 		"已撤回的事实不能挂载",
 	} {

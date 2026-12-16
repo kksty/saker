@@ -23,8 +23,10 @@ func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 	if _, err := lib.Upsert(vulnlib.Entry{
 		ProjectID: "acme", SourceID: "f_1", Title: "越权读订单",
 		DeclaredConfidence: "observed", Proof: "dynamic",
+		ClaimVersion: 2, ClaimHash: "hash-v2",
 		Review: &vulnlib.Review{
 			Verdict: "pass", Notes: "重跑 200 且返回全部订单", VerifierRun: "r_7", CreatedAt: created,
+			ClaimVersion: 2, ClaimHash: "hash-v2",
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -70,17 +72,25 @@ func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 	if string(reviewed["proof"]) != `"dynamic"` {
 		t.Fatalf("proof = %s, want \"dynamic\"", reviewed["proof"])
 	}
+	if string(reviewed["claim_version"]) != "2" || string(reviewed["claim_hash"]) != `"hash-v2"` {
+		t.Fatalf("entry binding = %s/%s, want 2/\"hash-v2\"", reviewed["claim_version"], reviewed["claim_hash"])
+	}
 	var review struct {
-		Verdict     string    `json:"verdict"`
-		Notes       string    `json:"notes"`
-		VerifierRun string    `json:"verifier_run"`
-		CreatedAt   time.Time `json:"created_at"`
+		Verdict      string    `json:"verdict"`
+		Notes        string    `json:"notes"`
+		VerifierRun  string    `json:"verifier_run"`
+		CreatedAt    time.Time `json:"created_at"`
+		ClaimVersion uint64    `json:"claim_version"`
+		ClaimHash    string    `json:"claim_hash"`
 	}
 	if err := json.Unmarshal(reviewed["review"], &review); err != nil {
 		t.Fatalf("review = %s: %v", reviewed["review"], err)
 	}
 	if review.Verdict != "pass" || review.Notes == "" || review.VerifierRun != "r_7" || !review.CreatedAt.Equal(created) {
 		t.Fatalf("review = %+v", review)
+	}
+	if review.ClaimVersion != 2 || review.ClaimHash != "hash-v2" {
+		t.Fatalf("review binding = v%d/%s, want v2/hash-v2", review.ClaimVersion, review.ClaimHash)
 	}
 
 	// No review and no proof mode: both are omitted rather than emitted empty.

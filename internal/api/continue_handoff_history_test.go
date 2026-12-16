@@ -84,6 +84,20 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 			t.Fatalf("handoff round missing %q:\n%s", want, handoffPrompt)
 		}
 	}
+	// The fresh/reopen handoff path stores the old wait in the snapshot; it must
+	// be labelled as a handoff-time condition, not as this round's current wait.
+	for _, want := range []string{
+		"### 交接时记录的等待条件（本轮是否仍有效看当前输入）",
+		"交接时记录仍在等待：" + waited.ID,
+		"交接快照：交接 v1，记录于 ",
+	} {
+		if !strings.Contains(handoffPrompt, want) {
+			t.Fatalf("fresh handoff round does not mark the wait as a snapshot (%q):\n%s", want, handoffPrompt)
+		}
+	}
+	if strings.Contains(handoffPrompt, "### 外部动作等待") {
+		t.Fatalf("fresh handoff round presents the snapshot wait as the current wait section:\n%s", handoffPrompt)
+	}
 
 	// 2) The replacement settles; the next turn is an ordinary continue on the
 	// same direction (same session marker on disk).

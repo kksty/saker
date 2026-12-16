@@ -14,14 +14,16 @@
 //  5. embedded-artifact freshness: internal/web/static must not gain differences
 //     the rebuild did not have before; a pre-existing dirty tree is not a failure
 //  6. node scripts/check-docs.mjs
-//  7. vendored-code drift: the generated internal/aop/* files and the vendored
+//  7. agent-facing text: the typed corpus, context budgets, and references to
+//     routes, repository paths, injected variables, skill metadata, and JSON
+//  8. vendored-code drift: the generated internal/aop/* files and the vendored
 //     IOA protocol source (internal/ioa/protocol) must match the harness source
 //     after normalization; a missing harness checkout is recorded as a skip,
 //     not a failure
-//  8. harness: build cyber-harness + cyber-scan from the independent checkout
+//  9. harness: build cyber-harness + cyber-scan from the independent checkout
 //     (unless -skip-harness)
-//  9. control plane: build bin/saker and bin/saker-repair
-//  10. build manifest (.build/build-manifest.json) — source, binaries, versions,
+//  10. control plane: build bin/saker and bin/saker-repair
+//  11. build manifest (.build/build-manifest.json) — source, binaries, versions,
 //     the vendored AOP fingerprint, platform/toolchain, and the real upstream
 //     model id when probing is on
 //
@@ -224,6 +226,9 @@ func run(cfg config) error {
 	}
 	steps = append(steps, step{name: "node scripts/check-docs.mjs", run: func() error {
 		return runCommand(root, nil, "node", "scripts/check-docs.mjs")
+	}})
+	steps = append(steps, step{name: "agent-facing text contracts", run: func() error {
+		return runCommand(root, nil, "go", "run", "./cmd/saker-agenttext", "-root", root)
 	}})
 
 	// Vendored code is a copy of the harness source: generated AOP protocol

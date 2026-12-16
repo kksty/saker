@@ -255,8 +255,10 @@ type Event struct {
 	// (state eval_start/eval_end/eval_error, extension cyber.agent.EvalDetail).
 	// The status text already shows the verdict, so the existing run page needs
 	// no change; these fields keep it structured. EvalPass is a pointer because
-	// eval_start/eval_error carry no verdict: "not judged" must not be recorded
-	// as "failed".
+	// eval_start/eval_error carry no verdict, and an old/plain eval_end without
+	// EvalDetail carries none either: "not judged" must not be recorded as
+	// "failed". An eval_end that does carry EvalDetail is judged; its omitted
+	// proto3 false pass is decoded as an explicit false.
 	EvalRound     int    `json:"eval_round,omitempty"`
 	EvalMaxRounds int    `json:"eval_max_rounds,omitempty"`
 	EvalPass      *bool  `json:"eval_pass,omitempty"`

@@ -28,8 +28,7 @@ type ModelProbe struct {
 
 // CheckModel is the direct in-process probe: one lightweight inference with the
 // effective connection. It is the fallback when the local host is not online.
-func (s *Store) CheckModel(ctx context.Context) ModelProbe {
-	m := s.Effective()
+func (s *Store) CheckModel(ctx context.Context, m Model) ModelProbe {
 	c, err := modelclient.NewWithProvider(m.BaseURL, m.APIKey, m.Model, m.Provider)
 	if err != nil {
 		return ModelProbe{Error: err.Error(), Source: "self"}
@@ -41,7 +40,7 @@ func (s *Store) CheckModel(ctx context.Context) ModelProbe {
 	result, err := c.Check(ctx)
 	out := ModelProbe{Probed: true, MS: time.Since(started).Milliseconds(), Source: "self"}
 	if err != nil {
-		out.Error = s.redactSecrets(err.Error())
+		out.Error = s.ProbeError(m, err.Error())
 	} else {
 		out.Available = true
 		out.ReturnedModel = result.ReturnedModel
@@ -49,11 +48,8 @@ func (s *Store) CheckModel(ctx context.Context) ModelProbe {
 	return out
 }
 
-// connectProbe is the candidate connection the host should test: the saved
-// effective values, explicitly supplied so the probe never depends on the host
-// having already reloaded a just-saved model.
-func (s *Store) connectProbe() aop.LLMProbe {
-	m := s.Effective()
+// Use one snapshot for the host and controller even if a save races the check.
+func (m Model) connectProbe() aop.LLMProbe {
 	return aop.LLMProbe{
 		Provider: m.Provider,
 		BaseURL:  m.BaseURL,
@@ -63,17 +59,17 @@ func (s *Store) connectProbe() aop.LLMProbe {
 }
 
 // CheckModelOnline asks the running harness to probe the candidate connection
-// itself (ConfigService/TestLLM) and, when it supports a catalogue endpoint,
-// list the models (ListModels). The host is the component that will actually use
+// itself (ConfigService/TestLLM). Only legacy bodyless checks also ask for
+// the catalogue. The host is the component that will actually use
 // the connection, so its answer is the real one: the effective runtime, proxy
 // and provider normalisation are the host's, not this process's copy.
 //
 // Only a transport/RPC failure is returned as an error (the caller falls back to
 // CheckModel). ok=false from the host is a valid probe answer — a wrong key must
 // not silently fall back to a second request that would hide it.
-func (s *Store) CheckModelOnline(ctx context.Context, baseURL, token string) (ModelProbe, error) {
+func (s *Store) CheckModelOnline(ctx context.Context, baseURL, token string, m Model, includeModels bool) (ModelProbe, error) {
 	client := aop.New(baseURL, token)
-	probe := s.connectProbe()
+	probe := m.connectProbe()
 	started := time.Now()
 	result, err := client.ProbeLLM(ctx, probe)
 	if err != nil {
@@ -85,7 +81,7 @@ func (s *Store) CheckModelOnline(ctx context.Context, baseURL, token string) (Mo
 		if errors.As(err, &connectErr) && strings.EqualFold(connectErr.Code, "invalid_argument") {
 			return ModelProbe{
 				Probed: true, Available: false, Source: "host",
-				Error: s.redactSecrets(connectErr.Message),
+				Error: s.ProbeError(m, connectErr.Message),
 				MS:    time.Since(started).Milliseconds(),
 			}, nil
 		}
@@ -93,34 +89,49 @@ func (s *Store) CheckModelOnline(ctx context.Context, baseURL, token string) (Mo
 	}
 	out := ModelProbe{
 		Probed: true, Available: result.OK, Source: "host",
-		ReturnedModel: result.Model, MS: time.Since(started).Milliseconds(),
+		MS: time.Since(started).Milliseconds(),
+	}
+	if result.OK {
+		out.ReturnedModel = result.Model
 	}
 	if result.LatencyMS > 0 {
 		out.MS = result.LatencyMS
 	}
 	if result.Error != "" {
-		out.Error = s.redactSecrets(result.Error)
+		out.Error = s.ProbeError(m, result.Error)
 	}
 	// A catalogue is metadata, not a second inference: a provider without one
 	// (Supported=false) or a failing call does not invalidate the probe.
-	if models, modelErr := client.ListModels(ctx, probe); modelErr == nil && models.Supported {
-		out.Models = models.Models
+	if includeModels {
+		if models, modelErr := client.ListModels(ctx, probe); modelErr == nil && models.Supported {
+			out.Models = models.Models
+		}
 	}
 	return out, nil
 }
 
 // ModelsOnline reads the endpoint catalogue through the running host. It returns
-// ok=false when the host has no catalogue support, so the caller can keep its
-// direct probe instead of showing an empty list as a success.
-func (s *Store) ModelsOnline(ctx context.Context, baseURL, token string) (models []string, ok bool, err error) {
-	result, err := aop.New(baseURL, token).ListModels(ctx, s.connectProbe())
+// ok=false for unsupported catalogues and an error for a failed request.
+func (s *Store) ModelsOnline(ctx context.Context, baseURL, token string, m Model) (models []string, ok bool, err error) {
+	result, err := aop.New(baseURL, token).ListModels(ctx, m.connectProbe())
 	if err != nil {
 		return nil, false, err
+	}
+	if result.Error != "" {
+		return nil, false, errors.New(s.ProbeError(m, result.Error))
 	}
 	if !result.Supported {
 		return nil, false, nil
 	}
 	return result.Models, true, nil
+}
+
+// ProbeError includes the unsaved key, which is absent from SecretValues.
+func (s *Store) ProbeError(m Model, text string) string {
+	if m.APIKey != "" {
+		text = strings.ReplaceAll(text, m.APIKey, "***")
+	}
+	return s.redactSecrets(text)
 }
 
 // redactSecrets keeps stored key material out of an error string the console

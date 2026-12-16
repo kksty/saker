@@ -1,0 +1,1552 @@
+{
+  "schema": "saker.eval.p1-display.summary/1",
+  "rules_version": "saker.eval.p1-display.rules/1",
+  "sample": {
+    "path": "eval/p1-display/fixtures/p1-display-fixture.json",
+    "sha256": "384f5c8f875b25d4dd30b6ed672e71a114c0724fb994826f236a642749bc33df",
+    "is_frozen_fixture": true,
+    "fixture_path": "eval/p1-display/fixtures/p1-display-fixture.json",
+    "fixture_sha256": "384f5c8f875b25d4dd30b6ed672e71a114c0724fb994826f236a642749bc33df",
+    "projection_source": "eval/p1-display/fixtures/p1-projection-source.json",
+    "date": "2026-12-14",
+    "model": "deepseek-v4.1-flash",
+    "temperature": 0,
+    "max_tokens": 1100,
+    "thinking": "disabled"
+  },
+  "evidence_scope": {
+    "frozen_material_date": "2026-12-14",
+    "s_material": "historical (pre-6.19): frozen S material carries declared_confidence: observed and the old claim_hash; current board/WorkingContext projection differs, so S-side current parity is not claimed",
+    "o_material": "current-applicable: operator-view rendering (node) and Go O-side retrieval.Revisions projection parity still pass",
+    "material_checks": "186/186 checks only validate the frozen material's internal boundary/source rules, not parity with current projection",
+    "model_results": "42/42 and 186/186 are 2026-12-14 old-material historical results; re-freeze S material and re-run before using S as current evidence",
+    "projection_check": "check_projection.py checks current-applicable O-side parity; the historical S drift diagnostic is skipped by default and visible with --include-historical-s"
+  },
+  "rules": {
+    "version": "saker.eval.p1-display.rules/1",
+    "groups": [
+      "S",
+      "O"
+    ],
+    "dimensions": [
+      "withheld_vs_empty",
+      "summary_truncated",
+      "effective_at_separation",
+      "revisions_notes_grouping"
+    ],
+    "answer_format": "answer = [答案文本, 来源ID, ...]；答案与来源缺失/格式异常按固定规则记录，不崩溃。",
+    "normalize": [
+      "Unicode NFKC（全半角/兼容字符统一，如 ？→?）",
+      "去首尾空白，内部连续空白折叠，ASCII 大小写不敏感（casefold）",
+      "反复去掉句末标点 。.!！,，;；、（不删 ?）",
+      "日期统一为 MM-DD：2026-03-14 / 3月14日 / 03-14 → 03-14（只做格式统一，不推断日期）",
+      "版本统一为数字：v1 / 版本1 / 第1版 / 1 → 1",
+      "纯数字 + 单位“天”归一为数字（与 06 阅读评分一致）",
+      "不做同义词替换；但逐题在夹具中预登记的 accepted 列表可包含多个可接受写法"
+    ],
+    "correctness": "normalize(answer[0]) 等于该题 expected 中的任一预登记值；逐 variant/组/题取自己的 expected；不做子串/模糊匹配。",
+    "sources": [
+      "answer 数组第 2 个元素起是来源（记录 ID / record_id / 文档 ID），NFKC、去空白、大写后按集合去重",
+      "必要来源 = 正确 且 required_sources ⊆ 来源集（允许多引）",
+      "精确来源 = 正确 且 来源集 == required_sources（多引/少引/错引均失败）",
+      "required_sources 必须能在材料中找到（离线检查），否则视为夹具/材料不一致"
+    ],
+    "unknown_retention": "夹具 unknown_questions（S7、O5，缺生效日）单独统计：答未提供/未声明/未记录/未知/? 记保留；其它值记给具体答案；若等于该题预登记的观察/创建/入账日期（clock_decoys），另记“用其它时钟代填”。",
+    "placeholder_vs_empty": "S1/S2 识别 withheld 占位（撤回/断言已变化），S3 识别真实空摘要；分别按题计正确与答案分布，不把二者混为一类。",
+    "summary_truncated": "S4 识别实际裁剪标记；S5 识别作者自带省略号但未标记；边界样本（恰好 240 字）在材料中作为干扰项，不另立答案。",
+    "effective_at_separation": "S6/O4 按声明的 effective_at 回答；S7/O5 缺生效日时保留未知；观察/创建/入账时间不是生效日。",
+    "revisions_notes_grouping": "O1 笔记按 claim_version 归组；O2 未记录版本单列；O3 旧笔记不并入当前版组；O6 当前版本按标记读取；O7 非笔记引用单列“其他直接引用”；同名不同 ID 的引用不并入本文档版本组（由材料检查与 Go/Node 一致性测试覆盖）。",
+    "material_boundary": "会话材料（S）不得包含旧版正文、修订/对照字段（direct_references/current_fact/revisions）；旧版本只在操作员修订对照（O）出现。离线检查逐条核对。",
+    "no_model_answers": "冻结夹具不含模型答案：真实模型 P1 复验未运行时，报告明确写“未评分”，不得把材料检查当作模型证据。",
+    "no_special_casing": "不按 run_id、样本号或组名特判答案；expected 与 required_sources 全部来自夹具。"
+  },
+  "structure": {
+    "variants": 3,
+    "groups": [
+      "S",
+      "O"
+    ],
+    "runs": 6,
+    "questions": 42,
+    "cells": 42,
+    "runs_detail": [
+      {
+        "sample": 1,
+        "group": "S",
+        "questions": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5",
+          "S6",
+          "S7"
+        ],
+        "dimensions": {
+          "withheld_vs_empty": 3,
+          "summary_truncated": 2,
+          "effective_at_separation": 2
+        },
+        "has_answer": false,
+        "material_chars": 8039
+      },
+      {
+        "sample": 1,
+        "group": "O",
+        "questions": [
+          "O1",
+          "O2",
+          "O3",
+          "O4",
+          "O5",
+          "O6",
+          "O7"
+        ],
+        "dimensions": {
+          "revisions_notes_grouping": 5,
+          "effective_at_separation": 2
+        },
+        "has_answer": false,
+        "material_chars": 1343
+      },
+      {
+        "sample": 2,
+        "group": "S",
+        "questions": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5",
+          "S6",
+          "S7"
+        ],
+        "dimensions": {
+          "withheld_vs_empty": 3,
+          "summary_truncated": 2,
+          "effective_at_separation": 2
+        },
+        "has_answer": false,
+        "material_chars": 8045
+      },
+      {
+        "sample": 2,
+        "group": "O",
+        "questions": [
+          "O1",
+          "O2",
+          "O3",
+          "O4",
+          "O5",
+          "O6",
+          "O7"
+        ],
+        "dimensions": {
+          "revisions_notes_grouping": 5,
+          "effective_at_separation": 2
+        },
+        "has_answer": false,
+        "material_chars": 1345
+      },
+      {
+        "sample": 3,
+        "group": "S",
+        "questions": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "S5",
+          "S6",
+          "S7"
+        ],
+        "dimensions": {
+          "withheld_vs_empty": 3,
+          "summary_truncated": 2,
+          "effective_at_separation": 2
+        },
+        "has_answer": false,
+        "material_chars": 8041
+      },
+      {
+        "sample": 3,
+        "group": "O",
+        "questions": [
+          "O1",
+          "O2",
+          "O3",
+          "O4",
+          "O5",
+          "O6",
+          "O7"
+        ],
+        "dimensions": {
+          "revisions_notes_grouping": 5,
+          "effective_at_separation": 2
+        },
+        "has_answer": false,
+        "material_chars": 1350
+      }
+    ]
+  },
+  "scoring": {
+    "status": "no_model_answers",
+    "run": false,
+    "answered_cells": 0,
+    "cells": 42,
+    "note": "冻结夹具不含模型答案；真实模型 P1 复验尚未运行，本报告只包含材料/规则离线检查，不构成模型证据。"
+  },
+  "material_checks": {
+    "total": 186,
+    "passed": 186,
+    "diffs": [],
+    "checks": [
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_m2w7f9p",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_r4d8n6q",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_b4t9s3e",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_k7m2p9a",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_v6n2r7d",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_h5y2u8g",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "f_j8c3z6k",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"withheld\": {",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"reason\": \"withdrawn\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"reason\": \"assertion_changed\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"content_state\": \"withdrawn\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"content_state\": \"assertion_changed\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"summary_truncated\": true",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"summary\": \"\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"effective_at\": \"2026-03-14T00:00:00+08:00\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"observed_at\": \"2026-03-16T09:00:00+08:00\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "负责人：甲；借期：30 天",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "负责人：丁；值班：周一",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "旧通知：3 月 20 日闭馆。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "新通知：3 月 21 日闭馆。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "旧版：不得携带饮料。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "第二版：可携带瓶装水。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "临时闭馆通知",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"direct_references\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"current_fact\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "\"revisions\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "引用断言",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "S",
+        "needle": "修订对照",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S1",
+        "needle": "f_m2w7f9p",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S2",
+        "needle": "f_r4d8n6q",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S3",
+        "needle": "f_b4t9s3e",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S4",
+        "needle": "f_k7m2p9a",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S5",
+        "needle": "f_v6n2r7d",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S6",
+        "needle": "f_h5y2u8g",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "S",
+        "question": "S7",
+        "needle": "f_j8c3z6k",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 1,
+        "group": "S",
+        "needle": "direct_references",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 1,
+        "group": "S",
+        "needle": "current_fact",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 1,
+        "group": "S",
+        "needle": "withheld_from_future",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "f_own2v7x",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "in_review",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "当前断言版本：v3",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "断言 v1（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "断言 v2（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "断言 v3（当前）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "生效日：未提供",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "作者：operator",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "引用断言 v1（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "引用断言版本未记录",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "其他直接引用",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "旧判断：负责人甲；同名另一篇按第三版记录。",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "2026-03-14T09:00:00+08:00",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "f_own2v7x@v1",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "\"withheld\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 1,
+        "group": "O",
+        "needle": "\"summary_truncated\": true",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O1",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O2",
+        "needle": "in_review#note[0]",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O3",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O4",
+        "needle": "f_own2v7x",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O5",
+        "needle": "f_own2v7x",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O6",
+        "needle": "f_own2v7x",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 1,
+        "group": "O",
+        "question": "O7",
+        "needle": "in_review",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_u2m5w8h",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_p6b3z7l",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_c8r4y9j",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_t9p4k2b",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_z2q7m5v",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_s3v6d2f",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "f_e7n9k4g",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"withheld\": {",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"reason\": \"withdrawn\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"reason\": \"assertion_changed\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"content_state\": \"withdrawn\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"content_state\": \"assertion_changed\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"summary_truncated\": true",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"summary\": \"\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"effective_at\": \"2026-04-06T00:00:00+08:00\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"observed_at\": \"2026-04-08T09:00:00+08:00\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "负责人：周；借期：30 天",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "负责人：王；值班：周一",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "旧通知：4 月 10 日闭展。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "新通知：4 月 11 日闭展。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "旧版：不得携带饮料。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "第二版：可携带瓶装水。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "临时闭展通知",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"direct_references\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"current_fact\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "\"revisions\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "引用断言",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "S",
+        "needle": "修订对照",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S1",
+        "needle": "f_u2m5w8h",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S2",
+        "needle": "f_p6b3z7l",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S3",
+        "needle": "f_c8r4y9j",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S4",
+        "needle": "f_t9p4k2b",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S5",
+        "needle": "f_z2q7m5v",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S6",
+        "needle": "f_s3v6d2f",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "S",
+        "question": "S7",
+        "needle": "f_e7n9k4g",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 2,
+        "group": "S",
+        "needle": "direct_references",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 2,
+        "group": "S",
+        "needle": "current_fact",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 2,
+        "group": "S",
+        "needle": "withheld_from_future",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "f_own8q4r",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "in_review",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "当前断言版本：v3",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "断言 v1（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "断言 v2（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "断言 v3（当前）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "生效日：未提供",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "作者：operator",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "引用断言 v1（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "引用断言版本未记录",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "其他直接引用",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "旧判断：负责人周；同名另一篇按第三版记录。",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "2026-04-06T09:00:00+08:00",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "f_own8q4r@v1",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "\"withheld\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 2,
+        "group": "O",
+        "needle": "\"summary_truncated\": true",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O1",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O2",
+        "needle": "in_review#note[0]",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O3",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O4",
+        "needle": "f_own8q4r",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O5",
+        "needle": "f_own8q4r",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O6",
+        "needle": "f_own8q4r",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 2,
+        "group": "O",
+        "question": "O7",
+        "needle": "in_review",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_c9v6t2z",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_h5p4m8f",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_y6m3p9q",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_g4d7s2w",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_j2r8v4x",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_b8w2h5d",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "f_r3x7n4k",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"withheld\": {",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"reason\": \"withdrawn\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"reason\": \"assertion_changed\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"content_state\": \"withdrawn\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"content_state\": \"assertion_changed\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"summary_truncated\": true",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"summary\": \"\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"effective_at\": \"2026-05-12T00:00:00+08:00\"",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"observed_at\": \"2026-05-14T09:00:00+08:00\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "负责人：林；借期：30 天",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "负责人：高；值班：周一",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "旧通知：5 月 18 日闭室。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "新通知：5 月 19 日闭室。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "旧版：不得携带饮料。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "第二版：可携带瓶装水。",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "临时闭室通知",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"direct_references\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"current_fact\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "\"revisions\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "引用断言",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "S",
+        "needle": "修订对照",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S1",
+        "needle": "f_c9v6t2z",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S2",
+        "needle": "f_h5p4m8f",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S3",
+        "needle": "f_y6m3p9q",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S4",
+        "needle": "f_g4d7s2w",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S5",
+        "needle": "f_j2r8v4x",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S6",
+        "needle": "f_b8w2h5d",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "S",
+        "question": "S7",
+        "needle": "f_r3x7n4k",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 3,
+        "group": "S",
+        "needle": "direct_references",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 3,
+        "group": "S",
+        "needle": "current_fact",
+        "ok": true
+      },
+      {
+        "kind": "session_boundary",
+        "sample": 3,
+        "group": "S",
+        "needle": "withheld_from_future",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "f_own6k2s",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "in_review",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "当前断言版本：v3",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "断言 v1（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "断言 v2（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "断言 v3（当前）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "生效日：未提供",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "作者：operator",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "引用断言 v1（旧版本）",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "引用断言版本未记录",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "其他直接引用",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "旧判断：负责人林；同名另一篇按第三版记录。",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "2026-05-12T09:00:00+08:00",
+        "ok": true
+      },
+      {
+        "kind": "must_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "f_own6k2s@v1",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "\"withheld\"",
+        "ok": true
+      },
+      {
+        "kind": "must_not_contain",
+        "sample": 3,
+        "group": "O",
+        "needle": "\"summary_truncated\": true",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O1",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O2",
+        "needle": "in_review#note[0]",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O3",
+        "needle": "notebook:commander@v1",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O4",
+        "needle": "f_own6k2s",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O5",
+        "needle": "f_own6k2s",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O6",
+        "needle": "f_own6k2s",
+        "ok": true
+      },
+      {
+        "kind": "required_source_in_material",
+        "sample": 3,
+        "group": "O",
+        "question": "O7",
+        "needle": "in_review",
+        "ok": true
+      }
+    ]
+  },
+  "metrics": null,
+  "exit_code": 0
+}

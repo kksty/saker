@@ -30,6 +30,8 @@ import {
   StatTile,
   StatusIndicator,
   type StatusKind,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import {
   remainingGoals, sumCounts, cumulativeTokens, runDistribution, minuteUsage, fleetLane, runningSummary, type FleetLane,
@@ -686,27 +688,13 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
       }
       actions={
         <div className="flex items-center gap-1.5 whitespace-nowrap">
-          <div
-            className="flex items-center gap-0.5 rounded-md border border-hairline bg-surface-2 p-0.5"
-            role="group"
-            aria-label="时间窗口"
-          >
-            {WINDOWS.map((w) => (
-              <button
-                key={w.minutes}
-                type="button"
-                onClick={() => setWindowMinutes(w.minutes)}
-                aria-pressed={windowMinutes === w.minutes}
-                className={`saker-nums h-6 rounded px-2 font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-                  windowMinutes === w.minutes
-                    ? 'bg-surface-3 text-ink shadow-soft'
-                    : 'text-ink-2 hover:bg-surface-3/60 hover:text-ink'
-                }`}
-              >
+          <ToggleGroup ariaLabel="时间窗口" value={String(windowMinutes)} onValueChange={value => setWindowMinutes(Number(value))}>
+            {WINDOWS.map(w => (
+              <ToggleGroupItem key={w.minutes} value={String(w.minutes)} className="saker-nums px-2 font-mono">
                 {w.label}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
           <Button size="icon-sm" variant="ghost" onClick={fleet.reload} aria-label="重新拉取态势" title="重新拉取态势">
             <RefreshCw className={`h-3.5 w-3.5 ${fleet.refreshing ? 'motion-safe:animate-spin' : ''}`} />
           </Button>
@@ -823,7 +811,7 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                   <Server className="h-3.5 w-3.5" aria-hidden="true" />
                   节点
                 </span>
-                <Chip active={!nodeFilter} onClick={() => setNodeFilter('')} className="h-7 text-xs">
+                <Chip active={!nodeFilter} onClick={() => setNodeFilter('')} className="text-xs">
                   全部
                 </Chip>
                 {nodes.map((node) => {
@@ -840,7 +828,7 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
                       active={nodeFilter === node.id}
                       onClick={() => setNodeFilter(nodeFilter === node.id ? '' : node.id)}
                       title={`${node.id} · ${label}`}
-                      className="h-7 max-w-full gap-1.5 text-xs"
+                      className="max-w-full gap-1.5 text-xs"
                     >
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
                       <span className="truncate font-mono text-ink-2">{node.id}</span>

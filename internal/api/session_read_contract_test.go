@@ -166,6 +166,52 @@ func TestCommanderOpensAnOriginalFromItsSessionDirectory(t *testing.T) {
 	}
 }
 
+// The single-fact HTTP read's top-level `version` is the current record/row
+// revision, and it moves on a title-only edit while the assertion's
+// claim_version stays put. The CLI's facts --ids `record_version` is read from
+// this field; neither is the snapshot epoch/seq.
+func TestFactDetailTopLevelVersionFollowsRecordVersion(t *testing.T) {
+	s, p := newBindingServer(t)
+	f, err := p.Store.AddFact(model.Fact{Kind: "note", Title: "before title"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, before, ok := p.Store.FactVersion(f.ID)
+	if !ok || before == 0 {
+		t.Fatalf("fixture record version = %d, ok=%v", before, ok)
+	}
+	if _, err := p.Store.UpdateFact(f.ID, func(cur *model.Fact) { cur.Title = "after title" }); err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := p.Store.FactVersion(f.ID)
+	if after <= before {
+		t.Fatalf("title-only edit did not move record version: %d -> %d", before, after)
+	}
+	rec := call(t, s, http.MethodGet, "/api/facts/"+f.ID, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fact detail = %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Version uint64 `json:"version"`
+		Fact    struct {
+			Title        string `json:"title"`
+			ClaimVersion uint64 `json:"claim_version"`
+		} `json:"fact"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Version != after {
+		t.Fatalf("top-level version = %d, want record version %d", out.Version, after)
+	}
+	if out.Fact.ClaimVersion != 1 {
+		t.Fatalf("title-only edit moved claim_version: %d", out.Fact.ClaimVersion)
+	}
+	if out.Fact.Title != "after title" {
+		t.Fatalf("title = %q", out.Fact.Title)
+	}
+}
+
 // probeEmbedder is the smallest embedder that lets one index page build.
 type probeEmbedder struct{}
 

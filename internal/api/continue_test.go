@@ -362,8 +362,8 @@ func TestContinueAfterCompactionInjectsWorkerNote(t *testing.T) {
 	for _, want := range []string{
 		"上一轮峰值 110000/128000（85%）",
 		"压缩过",
-		"## 你的笔记（worker-note.md，来自上一次运行）",
-		"正文由操作员审阅",
+		"## 你的笔记（worker-note.md，由之前运行留下）",
+		"是历史判断，不是事实或证据",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("compacted continue prompt missing %q:\n%s", want, prompt)
@@ -517,8 +517,8 @@ func TestFreshDispatchInjectsRecoveredWorkerNote(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 1 })
 	prompt := ex.requests()[0].Prompt
 	for _, want := range []string{
-		"## 你的笔记（worker-note.md，来自上一次运行）",
-		"正文由操作员审阅",
+		"## 你的笔记（worker-note.md，由之前运行留下）",
+		"是历史判断，不是事实或证据",
 		"## 上下文与回收",
 	} {
 		if !strings.Contains(prompt, want) {

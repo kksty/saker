@@ -17,9 +17,12 @@
 // continuation must end:
 //
 //   - no progress: DryRounds consecutive judged rounds added no acceptance
-//     evidence. Acceptance evidence is a new fact, a new capability or a new
-//     target access under this run's intent — never an arbitrary fact and never
-//     a note (a clue or a blocking note is not acceptance progress);
+//     evidence. Acceptance evidence is a new explicitly declared observation
+//     (a non-note fact, capability or target access) under this run's intent,
+//     or a coverage observation with a recorded scope, result and one
+//     registered original. Hypothesis and undeclared forms never count, and
+//     pending evidence is not a registered original; a note is progress only as
+//     such a coverage observation, never by kind;
 //   - budget: the cumulative number of eval rounds reached the intent's
 //     eval_rounds number (a hard ceiling, cumulative across rounds) or the
 //     cumulative wall-clock/token budget was used up. The counters are never
@@ -130,6 +133,24 @@ type Evidence struct {
 	// run obtained a capability. Repeating the same probe under the same
 	// condition adds nothing.
 	coverage map[string]struct{}
+	// generalizations holds generalization facts until the whole boundary is
+	// known: coverage counts a generalization only when its selector enumerates
+	// at least two distinct conditions with attributable observations.
+	generalizations []generalization
+	// enumConds maps a selector group to the non-empty condition labels of
+	// attributable observations already recorded for it. It is the evidence
+	// behind the enumeration rule.
+	enumConds map[string]map[string]struct{}
+}
+
+// generalization is one attributable generalization fact waiting for the
+// enumeration check. key is its coverage progress identity; enumKey is the
+// host+selector group whose distinct conditions decide whether it counts.
+type generalization struct {
+	id      string
+	kind    string
+	enumKey string
+	key     string
 }
 
 // NewEvidence returns an empty evidence set.
@@ -139,21 +160,36 @@ func NewEvidence() Evidence {
 		capabilities: map[string]struct{}{},
 		access:       map[string]struct{}{},
 		coverage:     map[string]struct{}{},
+		enumConds:    map[string]map[string]struct{}{},
 	}
 }
 
 // AddFact adds one ledger fact as acceptance evidence. conditions are the
-// recorded condition labels of its evidence rows (optional; unavailable while a
-// declaration is still pending settlement). A withdrawn row is not evidence.
+// recorded condition labels of its registered evidence rows. A withdrawn row is
+// not evidence.
 //
-// An ordinary fact counts by kind. A note never counts as a fact, but a note
-// that records a scoped outcome with at least one declared original is
-// information gain: "this route, under this condition, returned denied" is a
-// result the next round can use, and without it a run that only maps negative
-// space would be judged dry (the ybgfw and 503 cases). The b-02 loop's
-// unscoped note still counts as nothing: the key needs a scope, a result and a
-// declared original. The note's body still stays out of decision prompts; only
-// the recorded key is counted.
+// The claim form decides what a row can count as; a kind alone is not enough:
+//
+//   - an explicit observation is a fact of its kind (a note never counts by
+//     kind) and, when it has a recorded scope, a result tag and exactly one
+//     registered original, a coverage observation;
+//   - a generalization counts only when it is itself an attributable result
+//     (scope, result tag, exactly one registered original) and its selector
+//     enumerates at least two distinct conditions with attributable
+//     observations — the same rule coverage.Build applies;
+//   - hypothesis and an undeclared (empty) form never count, by kind or as
+//     coverage. Treating "the model only wrote a hypothesis" as progress would
+//     let the continuation loop keep itself alive on assumptions.
+//
+// A note that records a scoped outcome with a registered original is
+// information gain through the coverage key: "this route, under this
+// condition, returned denied" is a result the next round can use. The b-02
+// loop's unscoped note still counts as nothing: the key needs a scope, a
+// result and a registered original. PendingEvidence is deliberately not an
+// original here: a declared-but-unpreserved path is not evidence yet. The
+// caller supplies only evidence ids that resolve to registered ledger rows.
+// The note's body still stays out of decision prompts; only the recorded key
+// is counted.
 func (e *Evidence) AddFact(f model.Fact, conditions ...string) {
 	if e == nil {
 		return
@@ -166,13 +202,46 @@ func (e *Evidence) AddFact(f model.Fact, conditions ...string) {
 	if e.facts == nil {
 		*e = NewEvidence()
 	}
-	if key := coverageKey(f, conditions); key != "" {
-		e.coverage[key] = struct{}{}
-	}
-	if kind == kindNote {
+	scope, scoped := coverageScope(f)
+	switch f.ClaimForm {
+	case model.ClaimFormObservation:
+		e.addKind(kind, id)
+		if !scoped {
+			return
+		}
+		result := f.Result()
+		if result == "" || !singleRegisteredOriginal(f) {
+			return
+		}
+		cond := conditionLabel(conditions)
+		e.coverage[coverageKeyText(scope, result, cond)] = struct{}{}
+		e.addEnumeration(scope, cond)
+	case model.ClaimFormGeneralization:
+		if !scoped {
+			return
+		}
+		result := f.Result()
+		if result == "" || !singleRegisteredOriginal(f) {
+			return
+		}
+		cond := conditionLabel(conditions)
+		e.generalizations = append(e.generalizations, generalization{
+			id: id, kind: kind, enumKey: scope.enumKey(), key: coverageKeyText(scope, result, cond),
+		})
+		e.addEnumeration(scope, cond)
+	default:
+		// Hypothesis and undeclared forms are not observations: they count
+		// neither by kind nor as coverage.
 		return
 	}
+}
+
+// addKind records one fact under its ledger-kind category. Notes never count by
+// kind.
+func (e *Evidence) addKind(kind, id string) {
 	switch kind {
+	case kindNote:
+		return
 	case kindCred, kindVuln, kindLoot, kindArtifact:
 		e.capabilities[id] = struct{}{}
 	case kindHost, kindService:
@@ -182,33 +251,114 @@ func (e *Evidence) AddFact(f model.Fact, conditions ...string) {
 	}
 }
 
-// coverageKey is the progress identity of one coverage observation: the tested
-// selector, the recorded condition, and the outcome. "" means the fact does not
-// claim coverage: it records no scope, no result, or no original evidence, and
-// counting it would let a bare clue reset the dry-round stop line.
-//
-// Evidence may be pending at an eval boundary (the ledger attaches settled
-// evidence only at settlement), so a named original path is enough here; the
-// prompt contract calls that the declared original.
-func coverageKey(f model.Fact, conditions []string) string {
+// observationScope is the host + scope identity coverage.Build uses for a
+// condition-level observation. A fact without applies_to can still be a host
+// observation when entity_ref records host:<h>; nothing is inferred from prose.
+type observationScope struct {
+	host  string
+	kind  string
+	value string
+}
+
+func (s observationScope) label() string { return s.kind + ":" + s.value }
+
+// enumKey groups observations that coverage would enumerate together: same host
+// and same scope selector.
+func (s observationScope) enumKey() string { return s.host + "\x00" + s.label() }
+
+// coverageScope mirrors coverage.selectorOf's recorded-field mapping: endpoint
+// and prefix need a value, a host scope or a missing applies_to needs the host
+// from entity_ref. Unrecognized shapes are not coverage.
+func coverageScope(f model.Fact) (observationScope, bool) {
+	host := ""
+	if ref := strings.TrimSpace(f.EntityRef); strings.HasPrefix(ref, "host:") {
+		host = strings.TrimSpace(strings.TrimPrefix(ref, "host:"))
+	}
 	if f.AppliesTo == nil {
-		return ""
-	}
-	result := f.Result()
-	if result == "" {
-		return ""
-	}
-	if len(f.EvidenceIDs) == 0 && len(f.PendingEvidence) == 0 {
-		return ""
-	}
-	cond := make([]string, 0, len(conditions))
-	for _, c := range conditions {
-		if c = strings.TrimSpace(c); c != "" {
-			cond = append(cond, c)
+		if host == "" {
+			return observationScope{}, false
 		}
+		return observationScope{host: host, kind: model.ScopeHost, value: host}, true
 	}
-	slices.Sort(cond)
-	return "coverage\x00" + f.AppliesTo.Label() + "\x00" + result + "\x00" + strings.Join(cond, "|")
+	kind := strings.ToLower(strings.TrimSpace(f.AppliesTo.Kind))
+	value := strings.TrimSpace(f.AppliesTo.Value)
+	switch kind {
+	case model.ScopeEndpoint, model.ScopePrefix:
+		if value == "" {
+			return observationScope{}, false
+		}
+		return observationScope{host: host, kind: kind, value: value}, true
+	case model.ScopeHost:
+		if host == "" {
+			return observationScope{}, false
+		}
+		return observationScope{host: host, kind: model.ScopeHost, value: host}, true
+	default:
+		return observationScope{}, false
+	}
+}
+
+// singleRegisteredOriginal reports whether the fact cites exactly one original
+// that the caller has confirmed as registered. coverage.Build attributes a
+// condition-level result only when one fact cites one original; a fact citing
+// several originals cannot say which supports which condition, and a pending
+// declaration has no registered original yet.
+func singleRegisteredOriginal(f model.Fact) bool {
+	return len(f.EvidenceIDs) == 1 && strings.TrimSpace(f.EvidenceIDs[0]) != ""
+}
+
+// conditionLabel reads the recorded condition of one evidence row as one
+// label. The caller normally passes one; if several labels arrive, they are
+// joined into one condition so a single fact can never satisfy the two-
+// condition enumeration rule by itself.
+func conditionLabel(conditions []string) string {
+	seen := make(map[string]bool, len(conditions))
+	out := make([]string, 0, len(conditions))
+	for _, c := range conditions {
+		c = strings.TrimSpace(c)
+		if c == "" || seen[c] {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return strings.Join(out, "|")
+}
+
+// coverageKeyText is the progress identity of one coverage observation: the
+// host+selector, the recorded condition and the outcome.
+func coverageKeyText(scope observationScope, result, record string) string {
+	return "coverage\x00" + scope.enumKey() + "\x00" + result + "\x00" + record
+}
+
+// addEnumeration records the condition of an attributable observation. Only a
+// recorded condition counts: an unrecorded condition cannot prove two different
+// conditions were enumerated.
+func (e *Evidence) addEnumeration(scope observationScope, condition string) {
+	if condition == "" {
+		return
+	}
+	key := scope.enumKey()
+	set := e.enumConds[key]
+	if set == nil {
+		set = make(map[string]struct{})
+		e.enumConds[key] = set
+	}
+	set[condition] = struct{}{}
+}
+
+// seal resolves generalization candidates once every fact of the boundary has
+// been added: a generalization counts only when its selector enumerates at
+// least two distinct conditions. It is idempotent.
+func (e *Evidence) seal() {
+	for _, g := range e.generalizations {
+		if len(e.enumConds[g.enumKey]) < 2 {
+			continue
+		}
+		e.coverage[g.key] = struct{}{}
+		e.addKind(g.kind, g.id)
+	}
 }
 
 // AddAccess adds one reached target. key is the normalized host[:port] identity
@@ -227,8 +377,10 @@ func (e *Evidence) AddAccess(key string) {
 	e.access[key] = struct{}{}
 }
 
-// Count is the number of distinct pieces of evidence in the set.
-func (e Evidence) Count() int {
+// Count is the number of distinct pieces of evidence in the set. Generalization
+// candidates are resolved first so a caller never reads an unsealed count.
+func (e *Evidence) Count() int {
+	e.seal()
 	return len(e.facts) + len(e.capabilities) + len(e.access) + len(e.coverage)
 }
 
@@ -259,11 +411,33 @@ func (e Evidence) union(other Evidence) Evidence {
 	for key := range other.coverage {
 		out.coverage[key] = struct{}{}
 	}
+	out.generalizations = append(out.generalizations, e.generalizations...)
+	out.generalizations = append(out.generalizations, other.generalizations...)
+	for key, conds := range e.enumConds {
+		out.addEnumConds(key, conds)
+	}
+	for key, conds := range other.enumConds {
+		out.addEnumConds(key, conds)
+	}
 	return out
 }
 
+// addEnumConds merges one selector's condition set into out.
+func (e *Evidence) addEnumConds(key string, conds map[string]struct{}) {
+	set := e.enumConds[key]
+	if set == nil {
+		set = make(map[string]struct{}, len(conds))
+		e.enumConds[key] = set
+	}
+	for cond := range conds {
+		set[cond] = struct{}{}
+	}
+}
+
 // gain counts the keys in other that are not in e, without mutating either side.
-func (e Evidence) gain(other Evidence) Gain {
+func (e *Evidence) gain(other *Evidence) Gain {
+	e.seal()
+	other.seal()
 	var g Gain
 	for key := range other.facts {
 		if _, seen := e.facts[key]; !seen {
@@ -312,7 +486,10 @@ type Boundary struct {
 	Round     int
 	MaxRounds int
 	Total     int
-	// Pass is the verdict; nil on eval_start / eval_error (not judged).
+	// Pass is the verdict; nil on eval_start / eval_error (not judged), and
+	// also on an old/plain eval_end that carried no EvalDetail. An eval_end
+	// with EvalDetail is always judged: proto3 omits a false pass, which the
+	// decoder reports as an explicit false pointer.
 	Pass  *bool
 	Error string
 	At    time.Time
@@ -335,6 +512,12 @@ type Decision struct {
 	Unmeasured bool
 	// UnmeasuredRounds is the cumulative number of such boundaries.
 	UnmeasuredRounds int
+	// Unjudged reports that this eval_end carried no structured verdict (an
+	// old/plain event without EvalDetail). It is not a failed round and never
+	// counts as dry.
+	Unjudged bool
+	// UnjudgedRounds is the cumulative number of such boundaries.
+	UnjudgedRounds int
 }
 
 // Observer folds one run's event stream into the cumulative eval budget and
@@ -349,6 +532,7 @@ type Observer struct {
 	dry        int
 	tokens     int
 	unmeasured int
+	unjudged   int
 
 	// access is target access observed on the event stream itself (HTTP flows).
 	// It is merged with the caller's ledger evidence at each boundary.
@@ -437,6 +621,7 @@ func (o *Observer) Judge(b *Boundary, evidence Evidence, unmeasured bool) Decisi
 	d := Decision{
 		Rounds: o.rounds, DryRounds: o.dry, RoundCap: capacity,
 		Tokens: o.tokens, Elapsed: elapsed, UnmeasuredRounds: o.unmeasured,
+		UnjudgedRounds: o.unjudged,
 	}
 	usage := o.usageText(elapsed)
 	switch b.State {
@@ -454,13 +639,23 @@ func (o *Observer) Judge(b *Boundary, evidence Evidence, unmeasured bool) Decisi
 			d.Stop, d.Cause, d.Reason, d.RoundCap = true, CauseBudget, reason, cap
 		}
 	case StateEnd:
-		if b.Pass != nil && *b.Pass {
+		if b.Pass == nil {
+			// An eval_end without a structured verdict is not a failed round:
+			// it is neither a pass nor a fail, so it does not count as dry and
+			// does not spend the budget at the end. A later eval_start still
+			// enforces the cumulative round ceiling before another round works.
+			o.unjudged++
+			d.Unjudged, d.UnjudgedRounds = true, o.unjudged
+			break
+		}
+		if *b.Pass {
 			// Judged done: the turn ends, so the stop line has nothing to stop.
 			break
 		}
-		// A failed (or unjudged on an eval_end: proto3 omits the false verdict)
-		// round means the harness asked for another round. Whether that is
-		// allowed is exactly what the budget and the progress rule answer.
+		// A judged failure means the harness asked for another round. Whether
+		// that is allowed is exactly what the budget and the progress rule
+		// answer. A proto3-omitted false pass on an eval_end that carried
+		// EvalDetail arrives here as an explicit false pointer.
 		if over, cap, reason := o.budgetStop(capacity, capped, true, usage); over {
 			d.Stop, d.Cause, d.Reason, d.RoundCap = true, CauseBudget, reason, cap
 			break
@@ -477,7 +672,7 @@ func (o *Observer) Judge(b *Boundary, evidence Evidence, unmeasured bool) Decisi
 		// produced is already visible when its eval_start arrives, so consuming
 		// it there would make the round's own eval_end look empty.
 		merged := o.access.union(evidence)
-		gain := o.seen.gain(merged)
+		gain := o.seen.gain(&merged)
 		o.seen = o.seen.union(merged)
 		d.Gain = gain
 		if gain.Total() == 0 {

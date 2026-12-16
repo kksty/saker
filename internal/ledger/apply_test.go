@@ -69,17 +69,15 @@ func TestApplyDeclarationCreatesByWriterIdentity(t *testing.T) {
 }
 
 // The input channel still says "confidence"; the model field is the writer's
-// declared base. The mapping is one-way (no derived label exists any more), an
-// unknown value is observed rather than a third state, and the base is part of
-// the claim: re-declaring a different base starts a new assertion version.
+// declared base. Empty stays undeclared (never observed), and the base is part
+// of the claim: re-declaring a different base starts a new assertion version.
 func TestApplyDeclarationMapsInputConfidenceToTheDeclaredBase(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
 	cases := []struct{ in, want string }{
-		{"", "observed"},
+		{"", ""},
 		{"observed", "observed"},
 		{"inferred", "inferred"},
-		{"guess", "observed"},
 	}
 	for _, tc := range cases {
 		line := applyLine("obs-"+tc.in, "base "+tc.in, 0)

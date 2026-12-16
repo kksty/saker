@@ -137,6 +137,92 @@ func TestCommanderCannotWriteAnEmptyHandoffNote(t *testing.T) {
 	}
 }
 
+// A note's fact_versions binding failure must say WHICH fact failed and WHY,
+// with submitted/current record versions: a stale record version is re-read and
+// retried, while an absent fact id is a different mistake. The HTTP status
+// stays 409 for both, and the response body carries the same details as the
+// store error text.
+func TestNoteFactVersionsConflictNamesFactAndRecordVersions(t *testing.T) {
+	s, p := newBindingServer(t)
+	f, err := p.Store.AddFact(model.Fact{Kind: "note", Title: "first title"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, submitted, ok := p.Store.FactVersion(f.ID)
+	if !ok || submitted == 0 {
+		t.Fatalf("fixture fact version = %d, ok=%v", submitted, ok)
+	}
+	if _, err := p.Store.UpdateFact(f.ID, func(cur *model.Fact) { cur.Title = "second title" }); err != nil {
+		t.Fatal(err)
+	}
+	_, current, _ := p.Store.FactVersion(f.ID)
+	if current <= submitted {
+		t.Fatalf("title-only edit did not move record version: %d -> %d", submitted, current)
+	}
+
+	put := func(refs map[string]uint64) *httptest.ResponseRecorder {
+		return call(t, s, http.MethodPut, "/api/state", map[string]any{
+			"state": "note citing facts", "version": 0, "fact_versions": refs,
+		})
+	}
+	var stale struct {
+		Error     string `json:"error"`
+		Code      string `json:"code"`
+		FactID    string `json:"fact_id"`
+		Submitted uint64 `json:"submitted_record_version"`
+		Current   uint64 `json:"current_record_version"`
+	}
+	rec := put(map[string]uint64{f.ID: submitted})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stale record version: %d %s, want 409", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &stale); err != nil {
+		t.Fatalf("decode stale conflict: %v (%s)", err, rec.Body.String())
+	}
+	if stale.Code != "record_version_changed" || stale.FactID != f.ID ||
+		stale.Submitted != submitted || stale.Current != current {
+		t.Fatalf("stale conflict body = %+v, want fact=%s submitted=%d current=%d", stale, f.ID, submitted, current)
+	}
+	for _, want := range []string{f.ID, "记录版本已变化", "提交记录版本", "当前记录版本"} {
+		if !strings.Contains(stale.Error, want) {
+			t.Fatalf("stale conflict error %q missing %q", stale.Error, want)
+		}
+	}
+
+	var missing struct {
+		Error     string  `json:"error"`
+		Code      string  `json:"code"`
+		FactID    string  `json:"fact_id"`
+		Submitted uint64  `json:"submitted_record_version"`
+		Current   *uint64 `json:"current_record_version"`
+	}
+	rec = put(map[string]uint64{"f_absent": 3})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("absent fact: %d %s, want 409", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &missing); err != nil {
+		t.Fatalf("decode missing conflict: %v (%s)", err, rec.Body.String())
+	}
+	if missing.Code != "fact_not_found" || missing.FactID != "f_absent" || missing.Submitted != 3 || missing.Current != nil {
+		t.Fatalf("missing conflict body = %+v", missing)
+	}
+	for _, want := range []string{"f_absent", "不存在", "提交记录版本 v3"} {
+		if !strings.Contains(missing.Error, want) {
+			t.Fatalf("missing conflict error %q missing %q", missing.Error, want)
+		}
+	}
+
+	// The current record version binds successfully and persists the derived
+	// assertion version alongside it.
+	if rec := put(map[string]uint64{f.ID: current}); rec.Code != http.StatusOK {
+		t.Fatalf("current record version: %d %s", rec.Code, rec.Body.String())
+	}
+	note, ok := p.Store.Notebook()
+	if !ok || note.FactVersions[f.ID] != current || note.FactClaimVersions[f.ID] != 1 {
+		t.Fatalf("saved note bindings = %+v", note)
+	}
+}
+
 func TestCommanderHandoffUsesPersistedReceiptAndInputVersion(t *testing.T) {
 	s, ex, st := newCommanderServer(t)
 	s.Collab = collab.NewRegistry(0)

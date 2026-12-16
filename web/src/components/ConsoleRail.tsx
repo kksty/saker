@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { QuickSwitch, type Destination } from './QuickSwitch'
 import { Search, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useTheme } from '@cyber/theme'
@@ -49,12 +49,13 @@ function SkipLink() {
  * the trigger). What this shell adds is the landmark structure — skip link,
  * header for the compact bar, labelled aside for the rail — and scroll
  * containment so a gesture inside the open drawer cannot chain to the page. */
-export function ConsoleRail({ title, active, context, projectName, destinations, children, footer }: {
+export function ConsoleRail({ title, active, context, projectName, destinations, onExpandedChange, children, footer }: {
   title: string
   active: string
   context?: ReactNode
   projectName?: string
   destinations?: () => Destination[]
+  onExpandedChange?: (expanded: boolean) => void
   children: ReactNode
   footer: ReactNode
 }) {
@@ -78,16 +79,20 @@ export function ConsoleRail({ title, active, context, projectName, destinations,
     try { return localStorage.getItem('saker.rail.compact') === '1' } catch { return false }
   })
   useEffect(() => { setOpen(false) }, [active])
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Guarded: tests and restricted embeds can render the shell without
     // matchMedia, and the drawer must not fail just because the breakpoint is
     // unavailable.
     if (typeof window.matchMedia !== 'function') return
     const wide = window.matchMedia('(min-width: 1024px)')
-    const resize = () => { if (wide.matches) setOpen(false) }
+    const resize = () => {
+      if (wide.matches) setOpen(false)
+      onExpandedChange?.(wide.matches && !compact)
+    }
+    resize()
     wide.addEventListener('change', resize)
     return () => wide.removeEventListener('change', resize)
-  }, [])
+  }, [compact, onExpandedChange])
   const contents = <>
     <div className="saker-rail-brand flex shrink-0 items-center gap-1.5 px-2.5 pb-4 pt-5 xl:gap-2.5 xl:px-4">
       <img aria-hidden="true" alt="" src="/static/saker-favicon.svg" width={36} height={36} />

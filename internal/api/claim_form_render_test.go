@@ -115,11 +115,16 @@ func TestRenderFactClaimFormLabels(t *testing.T) {
 		t.Fatalf("the enumerated generalization was also marked 未枚举:\n%s", p)
 	}
 
-	// The same declaration under the same summary but no form is a legacy
-	// observation row: it carries no form label.
+	// A row with no declared form is marked 形态未声明; an explicit observation
+	// carries no form label.
 	legacy := model.Fact{ID: "f_legacy", Kind: "vuln", Title: "旧观察"}
-	if got := renderFact(legacy); strings.Contains(got, "【泛化") || strings.Contains(got, "【假设】") {
-		t.Fatalf("legacy row gained a claim-form label:\n%s", got)
+	if got := renderFact(legacy); !strings.Contains(got, "【形态未声明】") ||
+		strings.Contains(got, "【泛化") || strings.Contains(got, "【假设】") {
+		t.Fatalf("undeclared row label wrong:\n%s", got)
+	}
+	explicit := model.Fact{ID: "f_obs", Kind: "vuln", Title: "显式见证", ClaimForm: model.ClaimFormObservation}
+	if got := renderFact(explicit); strings.Contains(got, "【形态未声明】") || strings.Contains(got, "【泛化") || strings.Contains(got, "【假设】") {
+		t.Fatalf("explicit observation gained a form label:\n%s", got)
 	}
 
 	// Two evidence rows under the same recorded conditions are one condition:

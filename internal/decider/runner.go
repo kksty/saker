@@ -1703,7 +1703,11 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		d.ContextWindow = ctxStatus.Window
 	}
 	d.ContextPercent = (ContextStatus{Used: d.ContextTokens, Window: d.ContextWindow}).PercentPtr()
-	d.NewFacts = len(r.Store.ListFacts("", 0)) - b.Facts.Total
+	// ListFacts returns every stored row (withdrawn rows stay for audit), while
+	// board.Facts.Total counts only active rows. The raw row count before this
+	// round is therefore Total + Withdrawn; subtracting only Total reported
+	// every historical withdrawal as a new fact on every round.
+	d.NewFacts = len(r.Store.ListFacts("", 0)) - (b.Facts.Total + b.Facts.Withdrawn)
 	timedOut := errors.Is(context.Cause(roundCtx), ErrRoundTimeout)
 	d.MS = time.Since(start).Milliseconds()
 	d.Tokens = res.Tokens

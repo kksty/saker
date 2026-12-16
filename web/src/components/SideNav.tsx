@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { LucideIcon } from 'lucide-react'
+import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { cn } from '@cyber/theme'
 
 /** One rail item: icon + label, with the active row reading as "you are here". */
@@ -11,6 +11,7 @@ export function SideNav({
   onIntent,
   badge,
   badgeTitle,
+  subpages,
 }: {
   active: boolean
   icon: LucideIcon
@@ -28,6 +29,7 @@ export function SideNav({
   badge?: number | string
   /** Why the badge is not an exact number; read on hover and by screen readers. */
   badgeTitle?: string
+  subpages?: string
 }) {
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -38,7 +40,7 @@ export function SideNav({
     <button
       ref={button}
       type="button"
-      title={badgeTitle ? `${label} · ${badgeTitle}` : label}
+      title={subpages ? label + ' · ' + subpages : badgeTitle ? `${label} · ${badgeTitle}` : label}
       aria-current={active ? 'page' : undefined}
       // The label already carries the name; the badge is a live count appended to
       // it, and the active row announces "current page" through aria-current, so
@@ -76,6 +78,7 @@ export function SideNav({
           {badge}
         </span>
       ) : null}
+      {subpages && <ChevronRight aria-hidden="true" className={cn('saker-wide-label size-3.5 text-ink-3', active && 'rotate-90')} />}
     </button>
   )
 }

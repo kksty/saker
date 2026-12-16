@@ -54,7 +54,12 @@ func sessionToolEnv(caseDir string) map[string]string {
 			env["SAKER_AUTH"] = line
 		}
 	}
-	if bin, err := os.Executable(); err == nil {
+	// Tests and explicitly launched harnesses may name the Saker executable they
+	// want the read tools to call. Otherwise the running binary is the CLI the
+	// session should use.
+	if bin := strings.TrimSpace(os.Getenv("SAKER_BIN")); bin != "" {
+		env["SAKER_BIN"] = filepath.ToSlash(bin)
+	} else if bin, err := os.Executable(); err == nil {
 		if abs, absErr := filepath.Abs(bin); absErr == nil {
 			bin = abs
 		}

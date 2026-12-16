@@ -538,6 +538,14 @@ export interface Ref {
   locator: string
 }
 
+/** Why a session read projection did not show a row's assertion content. A
+ *  withheld row keeps its identity and this state only; a normal record with an
+ *  empty summary has no `withheld` and keeps its fields. */
+export interface FactWithheld {
+  reason: string
+  note?: string
+}
+
 export interface Fact {
   /** Stable declaration identity from the writer (dedupes re-imports/new observations). */
   declaration_id?: string
@@ -547,6 +555,10 @@ export interface Fact {
   claim_hash?: string
   /** When the observation happened (not when it was recorded). */
   observed_at?: string
+  /** Document-declared effective time: when the claim takes effect. Separate
+   *  from observed_at and the ledger's entry clocks; absent means the document
+   *  did not provide one, and no read path fills it from another time. */
+  effective_at?: string
   /** Execution-site reference the observation came from (context, not a hash). */
   execution_context_ref?: string
   id: string
@@ -554,10 +566,21 @@ export interface Fact {
   kind: string // host|service|cred|vuln|loot|artifact|note
   title: string
   summary: string
+  /** Display state of this read: the summary was clipped for a prompt. Not
+   *  claim content; a summary that already ended with "…" is not marked unless
+   *  this read clipped it. */
+  summary_truncated?: boolean
+  /** Session-read placeholder: assertion content is not shown in that read. */
+  withheld?: FactWithheld
   doc?: string
   /** The writer's own base, not a derived trust score: observed|inferred. A
-   *  review record never changes it. */
+   *  review record never changes it. Absent means the writer did not declare
+   *  one (it is never defaulted to observed). */
   declared_confidence?: string
+  /** Read-time provenance class of declared_confidence: declared (explicit,
+   *  or old inferred which could only be explicit), legacy_unrecorded (old
+   *  compatibility default), or not_recorded (empty). */
+  confidence_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   /** The only state a fact carries: the author or operator withdrew the record.
    *  There is no verified/unverified/rejected verdict state; independent reviews
    *  are separate append-only records (GET /api/reviews?fact=). The view derives
@@ -576,6 +599,10 @@ export interface Fact {
   /** Optional reuse labels (playbook recall); the graph projection clears them. */
   tags?: string[]
   proof?: string // dynamic|static
+  /** Read-time provenance class of proof; see confidence_state. */
+  proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
+  /** Declared reach of the assertion; absent means no form was declared. */
+  claim_form?: 'observation' | 'generalization' | 'hypothesis'
   evidence_ids?: string[]
   refs?: Ref[]
   /** Withdrawal audit: who retracted this assertion, when, and why. */
@@ -934,6 +961,10 @@ export interface FactCompareTimes {
   first_created_at?: string
   entered_at?: string
   declared_at?: string
+  /** Effective time the document declared for this assertion version.
+   *  Absent means the document did not provide one; never filled from
+   *  observed_at/entered_at/declared_at. */
+  effective_at?: string
   unknown?: string[]
 }
 
@@ -1024,6 +1055,7 @@ export interface FactCompareMention {
   record_type:
     | 'intent'
     | 'intent_note'
+    | 'notebook'
     | 'interjection'
     | 'handoff'
     | 'goal'
@@ -1033,6 +1065,15 @@ export interface FactCompareMention {
     | 'review'
   record_id: string
   label?: string
+  /** Recorded writer of a note when one exists (e.g. the commander notebook);
+   *  absent means the record did not record its author. Never inferred. */
+  by?: string
+  /** Note/message body for note-like records (notebook, intent note,
+   *  interjection, handoff note). Undefined means this read carried no body. */
+  text?: string
+  /** The note's own revision when the record keeps one (the commander
+   *  notebook); not an assertion version. Zero/absent = not recorded. */
+  version?: number
   fields: string[]
   at?: string
   claim_versions?: Record<string, number>
@@ -1091,6 +1132,20 @@ export interface FactCompareResult {
   indirect?: FactCompareIndirect
   gaps: string[]
   hints?: FactCompareHint[]
+  read_at: string
+  snapshot_version: { epoch: string; seq: number }
+}
+
+/** GET /api/facts/{id}/revisions (operator only): every assertion version of one
+ *  fact, oldest-to-newest, plus the records that name it. Because the read is
+ *  single-fact, the direct references are all in `direct_references.shared`
+ *  (their `claim_versions` key is the fact id). Absent versions/times stay
+ *  explicit unknowns; nothing is derived or merged by title. */
+export interface FactRevisionsResult {
+  fact_id: string
+  current_claim_version: number
+  versions: FactCompareSide[]
+  direct_references: FactCompareDirect
   read_at: string
   snapshot_version: { epoch: string; seq: number }
 }
@@ -1723,6 +1778,8 @@ export interface IOAObservations {
 export interface BoardItem {
   id: string
   title: string
+  /** Registering participant for intent rows; attribution, not permission. */
+  created_by_participant_id?: string
   summary?: string
   /** Fact rows only: the author/operator withdrew the record. Board lists do not
    *  carry fact verdict states (there are none). */
@@ -1781,6 +1838,7 @@ export interface BoardView {
   }
   facts: {
     notes?: number
+    /** Active records of every kind and claim form, notes included; withdrawn excluded. */
     total: number
     with_evidence: number
     with_refs?: number
@@ -1788,12 +1846,21 @@ export interface BoardView {
     /** Rows the author/operator withdrew: audit material, not work. */
     withdrawn?: number
     by_kind: Record<string, number>
+    /** Active records by read-time origin: declared | derived | heuristic | unknown. */
     by_origin: Record<string, number>
   }
   evidence: number
   runs: { total: number; running: number; done: number; failed: number; canceled: number }
   /** A closed goal is neither open nor met (withdrawn by the operator). */
-  goals: { total: number; met: number; closed?: number; needs_review?: GoalItem[]; open: GoalItem[] }
+  goals: {
+    total: number
+    met: number
+    closed?: number
+    /** Ledger-wide count of met goals whose receipt is stale (not the capped list length). */
+    needs_review_total?: number
+    needs_review?: GoalItem[]
+    open: GoalItem[]
+  }
   /** Knowledge-table size, never its text: a playbook is not a finding (D70). */
   playbooks?: { total: number; confirmed: number; candidates: number; retired?: number;archived?:number }
   open_intents: BoardItem[]
@@ -1836,7 +1903,12 @@ export interface IngestPendingItem {
 export interface CoverageItem {
   host: string
   services?: number
-  last_seen: string
+  /** Newest declared observation time; absent means unknown, never the entry time. */
+  last_observed_at?: string
+  /** Newest ledger entry time among the contributing observed facts. */
+  last_entered_at?: string
+  /** Contributing observed facts whose observation time is unknown. */
+  observation_unknown?: number
   last_intent?: string
   open?: boolean
   running?: boolean
@@ -1905,6 +1977,8 @@ export interface CoverageResponse {
 export interface FrontierItem {
   id: string
   title: string
+  /** Registering participant; attribution, not permission. */
+  created_by_participant_id?: string
   status?: string
   /** True when the direction itself can start: it carries no stop fields.
    *  It says nothing about the mounted facts. */
@@ -2185,14 +2259,19 @@ export interface Poc {
   metadata_error?: string
 }
 
-/** The latest verifier verdict on a mirrored vuln row. The library keeps only
- *  the newest review per entry (the full history stays on the source fact), so
- *  a row can explain why it did not pass without a second request. */
+/** A judgment bound to the mirrored assertion. The library copies only the
+ *  newest judgment whose claim version/hash matches the entry's current
+ *  assertion (the full history stays on the source fact). Older library entries
+ *  predate the binding fields: absent means binding unknown, never current. */
 export interface VulnReview {
   verdict: 'pass' | 'needs_evidence' | 'reject'
   notes?: string
   verifier_run?: string
   created_at: string
+  /** Assertion the judgment judged; absent on old library entries = unknown. */
+  claim_version?: number
+  /** Assertion fingerprint the judgment judged; absent = unknown. */
+  claim_hash?: string
 }
 
 /** Operator classification for a vulnerability library entry, matching
@@ -2219,18 +2298,29 @@ export interface VulnEntry {
   title: string
   summary?: string
   doc?: string
+  /** Assertion this entry mirrors at the time it was written; the copied
+   *  review must match it to count as current. Absent on old entries =
+   *  unknown, never the current version. */
+  claim_version?: number
+  claim_hash?: string
   /** The writer's own base copied from the source fact (observed|inferred). The
-   *  library never derives or rewrites a confidence label. */
+   *  library never derives or rewrites a confidence label. Absent = not
+   *  declared, never a default. */
   declared_confidence?: string
+  /** Read-time provenance class copied from the source fact. */
+  confidence_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   /** Copied from the source fact when the library entry was written (the library
    *  is a projection, not a second judge): critical|high|medium|low, absent =
    *  unlabelled. */
   severity?: string
-  /** dynamic|static, mirrored from the source fact; absent falls back to the
-   *  fact default (dynamic), same as the graph inspector reads it. */
+  /** dynamic|static, mirrored from the source fact only when declared; absent
+   *  means no proof mode was recorded and must not be read as dynamic. */
   proof?: 'dynamic' | 'static'
-  /** One independent review record copied from the project ledger. It is a
-   *  record, not the entry's state: it changes no field of the entry. */
+  /** Read-time provenance class of proof copied from the source fact. */
+  proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
+  /** The newest independent judgment bound to this entry's current assertion,
+   *  copied from the project ledger. Absent when no judgment is bound to the
+   *  current assertion. It is a record, not the entry's state. */
   review?: VulnReview
   /** The source fact was withdrawn: kept for audit, not as a conclusion. */
   withdrawn?: boolean
@@ -2532,7 +2622,7 @@ export interface MCPServerConfig {
   timeoutSeconds?: number
 }
 
-/** GET /api/settings/check: one bounded connectivity probe. */
+/** POST /api/settings/check: one bounded connectivity probe. */
 export interface SettingsCheck {
   probed?: boolean
   available: boolean
@@ -2544,7 +2634,7 @@ export interface SettingsCheck {
   source?: 'host' | 'self' | string
 }
 
-/** GET /api/models: the endpoint's catalogue, read by the controller. */
+/** GET (saved) or POST (draft) /api/models: the endpoint's catalogue, read by the controller. */
 export interface ModelsCatalog {
   models: string[]
   limits: Record<string, number>

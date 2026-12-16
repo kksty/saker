@@ -121,39 +121,47 @@ function api(url, request) {
 
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: 'http://saker.test/g/?view=settings' });
-    await text('统一模型连接');
-    await text('复核与报告并发');
-    check('page explains the one shared gateway', await evaluate("document.body.innerText.includes('指挥官、执行者和复核共用此入口')"));
+    await text('已保存的模型 example-model');
+    check('page explains the one shared gateway', await evaluate("document.body.innerText.includes('指挥官、执行者和复核共用此连接')"));
     check('reading settings issues no inference or model-list request', checkCalls.length === 0 && modelListCalls === 0);
     check('form shows the saved single connection without echoing the key',
-      await evaluate("document.querySelector('input[aria-label=\"接口地址\"]').value==='https://gateway.example.test/v1'&&document.querySelector('input[aria-label=\"模型名称\"]').value==='example-model'&&document.querySelector('input[aria-label=\"协议\"]').value==='openai'&&document.querySelector('input[aria-label=\"上下文窗口\"]').value==='128000'&&document.querySelector('input[aria-label=\"API Key\"]').value===''&&document.body.innerText.includes('留空保留已保存的 Key')"));
+      await evaluate("document.querySelector('input[aria-label=\"接口地址\"]').value==='https://gateway.example.test/v1'&&document.querySelector('input[aria-label=\"模型名称\"]').value==='example-model'&&document.querySelector('[aria-label=\"模型接口协议\"]').textContent.includes('openai')&&document.querySelector('input[aria-label=\"上下文窗口\"]').value==='128000'&&document.querySelector('input[aria-label=\"API Key\"]').value===''&&document.body.innerText.includes('留空保留已保存的密钥')"));
 
     await click('检测连接');
-    await text('连接成功；响应模型：gateway-model-x。');
-    check('connectivity check runs exactly once, only on the explicit click', checkCalls.length === 1 && modelListCalls === 0);
+    await text('返回模型 gateway-model-x');
+    check('the explicit check reads the catalog and probes once', checkCalls.length === 1 && modelListCalls === 1);
 
     await fill('API Key', 'fixture-new-key');
     await fill('模型名称', 'gateway-model-y');
-    check('connectivity stays disabled while the draft is dirty', await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='检测连接').disabled"));
+    // Switching panels must not submit a draft or start a fresh probe.
+    await click('运行默认值');
+    await text('复核与报告并发');
+    await click('模型连接');
+    check('the draft survives switching panels without network writes',
+      await evaluate(`document.querySelector('input[aria-label="模型名称"]').value === 'gateway-model-y'
+        && document.querySelector('input[aria-label="API Key"]').value === 'fixture-new-key'`)
+      && checkCalls.length === 1 && modelListCalls === 1 && saveCalls.length === 0);
     await click('保存并应用');
-    await text('已保存模型连接');
+    await text('已保存的模型 gateway-model-y');
     check('save sends the one connection (endpoint, key, window) and nothing else',
       saveCalls.length === 1 && saveCalls[0].model === 'gateway-model-y' && saveCalls[0].api_key === 'fixture-new-key' && saveCalls[0].context_window === 128000, saveCalls[0]);
     check('saving does not fire a connectivity request', checkCalls.length === 1);
     await fill('上下文窗口', '-1');
     await click('保存并应用');
-    await text('上下文窗口必须是非负整数（留空交给网关）');
+    await text('上下文窗口必须是非负整数（留空表示不设置）');
     check('invalid window never reaches the server', saveCalls.length === 1);
     await fill('上下文窗口', '128000');
     await shot('settings-model-connection-desktop');
 
+    await click('运行默认值');
+    await text('复核与报告并发');
     await fill('复核与报告并发', '0');
     await click('保存并发');
     await text('并发必须是 1–8 的整数');
     check('runtime gate rejects out-of-range values locally', runtimeSaves.length === 0);
     await fill('复核与报告并发', '2');
     await click('保存并发');
-    await text('已保存：之后发起的复核/报告按新并发执行');
+    await text('已保存。新提交的复核与报告按此上限调度。');
     check('runtime gate persists one instance value', runtimeSaves.length === 1 && runtimeSaves[0].auxiliary_concurrency === 2, runtimeSaves[0]);
 
     await click('项目设置');
@@ -164,7 +172,7 @@ function api(url, request) {
     await fill('Touch 的执行者并发', '3');
     await fill('第二个项目 的执行者并发', '5');
     await clickIn('Touch', '保存项目设置');
-    await text('已保存。简报与约束用于之后的派发和决策');
+    await text('已保存。并发从后续派发生效');
     check('saving one project sends only its own override', JSON.stringify(projectSaves[0]) === '{"max_runs":3}', projectSaves[0]);
     check('saving one project preserves the other draft',
       await evaluate("document.querySelector('input[aria-label=\"第二个项目 的执行者并发\"]').value==='5'&&!document.querySelector('input[aria-label=\"第二个项目 的执行者并发\"]').disabled"));

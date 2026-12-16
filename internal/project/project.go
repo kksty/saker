@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kksty/saker/internal/store"
@@ -849,22 +850,7 @@ func (p *Project) BriefRevision() time.Time {
 // the instance default". 0 is legal and means uncapped. The value is copied so
 // the caller cannot mutate the manifest after the write.
 func (m *Manager) SetMaxRuns(id string, limit *int) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	p, ok := m.byID[id]
-	if !ok {
-		return fmt.Errorf("没有这个项目：%s", id)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	before := p.Manifest
-	if limit == nil {
-		p.MaxRuns = nil
-	} else {
-		v := *limit
-		p.MaxRuns = &v
-	}
-	return p.writeOrRestore(func() { p.MaxRuns = before.MaxRuns })
+	return m.UpdateSettings(id, SettingsUpdate{SetMaxRuns: true, MaxRuns: limit})
 }
 
 // SetVerifyAuto is gone on purpose: the control plane must not offer a review
@@ -895,28 +881,113 @@ func ParseRoundTimeout(raw string) (time.Duration, bool, error) {
 // The value is validated here so an invalid file cannot reach the decider
 // through the console.
 func (m *Manager) SetRoundTimeout(id, raw string) error {
-	s := strings.TrimSpace(raw)
-	if _, _, err := ParseRoundTimeout(s); err != nil {
-		return err
+	return m.UpdateSettings(id, SettingsUpdate{RoundTimeout: &raw})
+}
+
+// ErrProjectNotFound reports that the manager holds no project with the
+// requested id. Callers tell it apart with errors.Is so "the project is gone"
+// (404) and "the manifest could not be written" (500) stop sharing one answer:
+// the old setters returned a plain error for both.
+var ErrProjectNotFound = errors.New("没有这个项目")
+
+// SettingsUpdate is one atomic edit of the two project settings the console
+// owns. Every field is optional: an omitted one keeps its stored value, so a
+// save of max_runs cannot rewrite round_timeout (or the reverse).
+type SettingsUpdate struct {
+	// SetMaxRuns applies MaxRuns. Nil MaxRuns clears the project override
+	// ("inherit the instance default"); 0 is a deliberate "uncapped".
+	SetMaxRuns bool
+	MaxRuns    *int
+	// RoundTimeout applies when non-nil: whitespace-only clears the override
+	// ("inherit the instance --round-timeout"), "0" means unlimited, anything
+	// else must parse as a non-negative duration.
+	RoundTimeout *string
+}
+
+// empty reports whether the update names no field. A manager call for an empty
+// update only checks that the project exists; it writes nothing.
+func (u SettingsUpdate) empty() bool { return !u.SetMaxRuns && u.RoundTimeout == nil }
+
+// UpdateSettings applies max_runs and round_timeout to one manifest candidate
+// and writes it once. It is the settings save's single commit: the old handler
+// called SetMaxRuns and SetRoundTimeout in sequence, so a failure on the second
+// write left the first value already on disk while the response reported an
+// error — half a save that the page could not know about. One commit with both
+// fields means either both survive a reopen or neither does, and a failed commit
+// restores both fields in memory before returning.
+//
+// Validation runs before any lock is taken (a malformed value never reaches the
+// manifest), and the returned error tells a missing project (wraps
+// ErrProjectNotFound) apart from a storage failure.
+func (m *Manager) UpdateSettings(id string, update SettingsUpdate) error {
+	timeout := ""
+	if update.RoundTimeout != nil {
+		timeout = strings.TrimSpace(*update.RoundTimeout)
+		if _, _, err := ParseRoundTimeout(timeout); err != nil {
+			return err
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.byID[id]
 	if !ok {
-		return fmt.Errorf("没有这个项目：%s", id)
+		return fmt.Errorf("%w：%s", ErrProjectNotFound, id)
+	}
+	if update.empty() {
+		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	before := p.Manifest
-	p.RoundTimeout = s
-	return p.writeOrRestore(func() { p.RoundTimeout = before.RoundTimeout })
+	if update.SetMaxRuns {
+		if update.MaxRuns == nil {
+			p.MaxRuns = nil
+		} else {
+			// Copy the caller's value so it cannot mutate the manifest after the
+			// write.
+			v := *update.MaxRuns
+			p.MaxRuns = &v
+		}
+	}
+	if update.RoundTimeout != nil {
+		p.RoundTimeout = timeout
+	}
+	return p.writeOrRestore(func() {
+		p.MaxRuns, p.RoundTimeout = before.MaxRuns, before.RoundTimeout
+	})
+}
+
+// manifestCommitForTest wraps the manifest commit for tests in other packages
+// (cmd/saker's settings-save regression). Test seam only: it exists so a test
+// can count commits and fail the second one, which a filesystem blocker cannot
+// do deterministically — blocking project.json.tmp fails the first write too.
+// Production never assigns it; a seam test pins that.
+var manifestCommitForTest atomic.Pointer[func(*Project, func() error) error]
+
+// SetManifestCommitForTests installs fn around every manifest commit and
+// returns a restore. fn receives the project and the real commit; wrapping lets
+// a test count commits or fail a chosen one without losing the real write.
+// Test seam only; production never calls it.
+func SetManifestCommitForTests(fn func(*Project, func() error) error) (restore func()) {
+	if fn == nil {
+		prev := manifestCommitForTest.Swap(nil)
+		return func() { manifestCommitForTest.Store(prev) }
+	}
+	prev := manifestCommitForTest.Swap(&fn)
+	return func() { manifestCommitForTest.Store(prev) }
 }
 
 // writeOrRestore keeps failed edits out of live policy and future saves. The
 // caller holds p.mu and restores only the fields it changed: replacing the whole
 // manifest would also rewrite immutable identity fields read without that lock.
+// The commit is one atomic replace of project.json; the seam above wraps it for
+// tests only.
 func (p *Project) writeOrRestore(restore func()) error {
-	if err := p.write(); err != nil {
+	commit := p.write
+	if wrap := manifestCommitForTest.Load(); wrap != nil {
+		commit = func() error { return (*wrap)(p, p.write) }
+	}
+	if err := commit(); err != nil {
 		restore()
 		return err
 	}

@@ -377,7 +377,22 @@ export function GraphPanel({
       /* private mode: the choice just does not persist */
     }
   }
-  const fullModel = useGraphModel({ data: graph.data, project, runs: runs.data ?? [], defaultModel }, filters, view)
+  // A selected/deep-linked node is an explicit "show me this" request. Display
+  // filters fold notes and narrow the time window, but they must never hide the
+  // node whose panel the operator just opened (or a `?fact=` link landed on).
+  const keepIds = useMemo(() => {
+    if (!selected || selected.includes('->')) return undefined
+    if (!/^[fsgw]:/.test(selected)) return undefined
+    const keep = new Set<string>([selected])
+    if (selected.startsWith('w:')) keep.add(`s:${selected.slice(2)}`)
+    return keep
+  }, [selected])
+  const fullModel = useGraphModel(
+    { data: graph.data, project, runs: runs.data ?? [], defaultModel },
+    filters,
+    view,
+    keepIds,
+  )
   const [pathScope, setPathScope] = useState<{ root: string; chain: Chain } | null>(null)
   const [showPathMap, setShowPathMap] = useState(false)
   const projected = useMemo(() => pathScope ? projectMainPath(fullModel, pathScope.chain) : null, [fullModel, pathScope])

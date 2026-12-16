@@ -302,7 +302,7 @@ export function settingsApplyNotice(
   }
 }
 
-/** The instance model catalogue read (GET /api/models) — limits are per model. */
+/** The instance model catalogue read (/api/models) — limits are per model. */
 export function modelCatalogSummary(
   catalog: { models: string[]; limits?: Record<string, number>; source?: string; base_url?: string },
 ): string {
@@ -314,7 +314,7 @@ export function modelCatalogSummary(
 
 /** The connectivity check answer as one operator sentence. */
 export function checkProbeSummary(result: SettingsCheck): { tone: 'success' | 'warning'; text: string } {
-  const source = result.source === 'host' ? '运行中的宿主实测' : result.source === 'self' ? '控制器自检（宿主未在线）' : '来源未标注'
+  const source = result.source === 'host' ? '运行中的宿主实测' : result.source === 'self' ? '控制器自检' : '来源未标注'
   if (!result.available) {
     return { tone: 'warning', text: `连接不可用（${source}）：${result.error?.trim() || '宿主没有返回原因'}` }
   }

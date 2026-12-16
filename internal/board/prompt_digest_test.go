@@ -81,6 +81,7 @@ func TestPromptDigestLabelsTopNAndPointsAtCompleteEnumeration(t *testing.T) {
 		{"recent_findings", 0, 0, false},
 		{"recent_notes", 20, 60, true},
 		{"goals.open", 1, 1, false},
+		{"goals.needs_review", 0, 0, false},
 	}
 	for _, c := range cases {
 		got, ok := byList[c.list]

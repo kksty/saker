@@ -125,6 +125,7 @@ func (l *evalStopLine) observe(ev executor.Event) {
 		Tokens:           decision.Tokens,
 		ElapsedMs:        decision.Elapsed.Milliseconds(),
 		UnmeasuredRounds: decision.UnmeasuredRounds,
+		UnjudgedRounds:   decision.UnjudgedRounds,
 		At:               now,
 	}
 	// The journal line makes the decision readable in a review package, which
@@ -137,6 +138,7 @@ func (l *evalStopLine) observe(ev executor.Event) {
 		"round_cap": decision.RoundCap, "tokens": decision.Tokens,
 		"elapsed_ms":        decision.Elapsed.Milliseconds(),
 		"unmeasured_rounds": decision.UnmeasuredRounds,
+		"unjudged_rounds":   decision.UnjudgedRounds,
 	})
 	log.Printf("run %s：%s", l.runID, reason)
 	// The direction carries the reason too. It stays pending (the commander
@@ -167,20 +169,24 @@ func (l *evalStopLine) record() *model.EvalStop {
 // declared, not notes and not other runs' rows. The second return says the
 // boundary's evidence is incomplete because the legacy file channel has
 // declarations the ledger has not registered yet.
+//
+// A citation counts as an original only when its evidence id resolves to a
+// registered ledger row: pending evidence is not a registered original. A fact
+// citing more than one id is left as written, so it cannot be turned into a
+// single-original observation here.
 func (l *evalStopLine) evidence() (evalstop.Evidence, bool) {
 	out := evalstop.NewEvidence()
 	if l.store != nil {
 		for _, f := range l.store.RunFacts(l.runID) {
-			// Conditions are recorded on the evidence rows; a declaration that
-			// is still pending settlement has none yet, and its coverage key
-			// then carries the scope and result without a condition. The key is
-			// still a key: the same pending declaration re-read adds nothing.
 			var conditions []string
-			for _, id := range f.EvidenceIDs {
-				if ev, ok := l.store.EvidenceByID(id); ok {
+			if len(f.EvidenceIDs) == 1 {
+				if ev, ok := l.store.EvidenceByID(f.EvidenceIDs[0]); ok {
 					if label := ev.Conditions.Label(); label != "" {
 						conditions = append(conditions, label)
 					}
+				} else {
+					// A citation without a registered row is not an original.
+					f.EvidenceIDs = nil
 				}
 			}
 			out.AddFact(f, conditions...)

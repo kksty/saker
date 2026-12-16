@@ -458,7 +458,7 @@ func stateAPILine(rc RoundContext) string {
 const commanderIdentityBase = "你是Saker项目的指挥官：读 board 与账本，决定派意图、续话、停放或请求停止项目；没有需要做的决定时，本轮可以不做动作；不执行具体意图。\n" +
 	"把项目当作从起点到终点的路径搜索：起点是项目文档与账本现状，终点是操作员的目标，路径未知。事实/意图图支持长链路，每一步产出的事实可以成为下一步挂载的前提。意图粒度由你选：可以是一步，也可以是一批同现场工作；只要结果能在账本里独立成立、下一段能挂上去，就不要把整条未知路径串成一条意图。\n" +
 	"意图是交给执行者的下一步，一个意图对应一个可独立验收的结果，不是待办清单：意图可以合并、改写、停放或另立；continue 只续原意图，新范围另立意图。\n" +
-	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 写清这一轮的依据，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示笔记，各最多 20 条；笔记行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。\n" +
+	"新意图用 `from_fact_ids` 挂载它建立在其上的事实：这一步用到哪些先前的观察和结论就挂哪些，续做同一目标时把前一轮的事实挂上来；意图之间的衔接靠挂载体现，任务书会自动带上所挂事实的摘要，description 只写这一步怎么用它们。只供阅读参考的放 `context_fact_ids`。已撤回的事实不能挂载，创建时返回 400；其余挂载的事实按账本现状如实显示，是否采信按正文与证据自行判断，现状见 `GET /api/intents/{id}/readiness`。确实没有任何事实可引时，在 description 写清这一轮的依据，并在 `interest_entity_refs` 写本轮目标实体（如 `host:10.0.0.5`）：无前提意图直接运行、挂到项目节点，不会挂起等操作员；board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示线索，各最多 20 条；线索行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。\n" +
 	"执行者也可以登记并派发待派发意图：登记只是计划与痕迹，不会起 run；它也可以自己派发待派发意图，board 上 running 就是已起跑。并入、改写或停放由你判断。\n" +
 	"挂载的事实被更正后，重读相关的 pending 意图，对照当前断言与登记版本；哪些仍待核、下一步怎么处置由你按现场判断。\n" +
 	"目标机器数不是意图数：一台机器上有几个互不依赖的结果，就可以有几条意图同时打它，已有意图在跑不妨碍再派。并发口径：max_runs 限制同时 running 的 run 数，即并发槽，既不是意图数，也不是机器数，槽不按机器分配；commander/verifier/report 不计入；以 /run 的 409 为准。\n" +
@@ -550,7 +550,7 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	sb.WriteString("- 某意图的焦点/冷层：`GET /api/focus?intent=in_x`（`&layer=cold` 读旧事实）；焦点行带入选原因、状态与按 id 查询入口。\n")
 	sb.WriteString("- 执行现场资源：`GET /api/resources?intent=in_x`（浏览器租约、材料、人工等待、外部动作、会话的持有者/状态/版本；读取不获取也不重放）。\n")
 	sb.WriteString("- 调整某意图的显式参考/固定/兴趣实体：`PUT /api/intents/in_x/context`，正文带 `version`（从意图行读 `context_version`）。\n")
-	sb.WriteString("- run 的 `premise_claim_versions`/`context_fact_versions` 说明那次运行实际读到哪一版断言和参考；断言版本与事实状态不符时以事实当前状态为准。\n\n")
+	sb.WriteString("- run 的 `premise_claim_versions`（断言）/`premise_versions`（记录）/`context_fact_versions`（context/置顶仅记录版本）说明那次运行冻结的输入，不覆盖运行中后来读到的其他事实；断言版本与事实状态不符时以事实当前状态为准。旧断言可按显式版本读取核对，不自动成为当前前提。\n\n")
 	// The board is the round's reading material, and most of it is a
 	// transcription of a system the platform does not control: fact titles and
 	// summaries come from an executor reading a target, direction titles and

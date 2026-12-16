@@ -30,15 +30,20 @@ export type { GraphFiltersState, GraphModelSource } from '@/lib/graph-model-cach
  * pure functions of the same snapshot, so switching views never re-reads the
  * ledger; the cheap filters are still applied before either is built.
  */
-export function useGraphModel(source: GraphModelSource, filters: GraphFiltersState, view: GraphViewMode = 'fact'): GraphModel {
+export function useGraphModel(
+  source: GraphModelSource,
+  filters: GraphFiltersState,
+  view: GraphViewMode = 'fact',
+  keepIds?: ReadonlySet<string> | null,
+): GraphModel {
   const memoRef = useRef<GraphModelMemo | null>(null)
   const { data, project, runs, defaultModel } = source
   return useMemo(() => {
-    const next = resolveGraphModelMemo(memoRef.current, source, filters, Date.now(), view)
+    const next = resolveGraphModelMemo(memoRef.current, source, filters, Date.now(), view, keepIds)
     memoRef.current = next
     return next.model
     // Each field describes a resource the model is a pure function of. The hook
     // intentionally mirrors the original signature-memo dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, project, runs, defaultModel, filters, view])
+  }, [data, project, runs, defaultModel, filters, view, keepIds])
 }

@@ -178,9 +178,17 @@ func detachFact(f model.Fact) model.Fact {
 		at := *f.ObservedAt
 		f.ObservedAt = &at
 	}
+	if f.EffectiveAt != nil {
+		at := *f.EffectiveAt
+		f.EffectiveAt = &at
+	}
 	if f.RetractedAt != nil {
 		at := *f.RetractedAt
 		f.RetractedAt = &at
+	}
+	if f.Withheld != nil {
+		w := *f.Withheld
+		f.Withheld = &w
 	}
 	if f.AppliesTo != nil {
 		scope := *f.AppliesTo
