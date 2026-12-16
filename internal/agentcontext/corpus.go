@@ -69,20 +69,20 @@ var Corpus = []Text{
 		BudgetBytes: 8_500,
 	},
 	{
-		Path:        "internal/skills/assets/commander/SKILL.md",
-		Load:        Skill,
-		Audience:    "commander session",
+		Path:     "internal/skills/assets/commander/SKILL.md",
+		Load:     Skill,
+		Audience: "commander session",
 		// 44,368 B LF after the 6.24 dedup (gross cut ~1.9 KB incl. refs
 		// wording); old 43,008 was already exceeded. Ceiling = measured + 688 B.
 		BudgetBytes: 45_056,
 		Internal:    true,
 	},
 	{
-		Path:        "internal/skills/assets/collaborate/SKILL.md",
-		Load:        Skill,
-		Audience:    "executor session",
+		Path:     "internal/skills/assets/collaborate/SKILL.md",
+		Load:     Skill,
+		Audience: "executor session",
 		// 39,708 B LF after the 6.24 review; old 36,864 was already exceeded.
-		// Ceiling = measured + 1,270 B. The growth is pinned behavior + refs.
+		// Ceiling = measured + 1,252 B. The growth is pinned behavior + refs.
 		BudgetBytes: 40_960,
 	},
 	{
@@ -93,31 +93,31 @@ var Corpus = []Text{
 		Internal:    true,
 	},
 	{
-		Path:        "docs/01-architecture.md",
-		Load:        Reference,
-		Audience:    "operator, commander and executor reference",
+		Path:     "docs/01-architecture.md",
+		Load:     Reference,
+		Audience: "operator, commander and executor reference",
 		// 54,897 B LF measured 2026-12-16; core reference read in full, 56 KiB.
 		BudgetBytes: 57_344,
 	},
 	{
-		Path:        "docs/02-key-mechanisms.md",
-		Load:        Reference,
-		Audience:    "implementation reference",
+		Path:     "docs/02-key-mechanisms.md",
+		Load:     Reference,
+		Audience: "implementation reference",
 		// 38,340 B LF measured 2026-12-16; mechanism reference, 40 KiB.
 		BudgetBytes: 40_960,
 	},
 	{
-		Path:        "docs/04-harness-design.md",
-		Load:        Reference,
-		Audience:    "harness integration reference",
+		Path:     "docs/04-harness-design.md",
+		Load:     Reference,
+		Audience: "harness integration reference",
 		// 56,869 B LF; existing guard kept (under budget, not changed this round).
 		BudgetBytes: 58_000,
 	},
 	{
-		Path:        "docs/05-tool-contracts.md",
-		Load:        Reference,
-		Audience:    "read-contract experiment and final-audit record",
-		// On-demand reference, never loaded on every turn. 199,630 B LF measured
+		Path:     "docs/05-tool-contracts.md",
+		Load:     Reference,
+		Audience: "read-contract experiment and final-audit record",
+		// On-demand reference, never loaded on every turn. 201,843 B LF measured
 		// 2026-12-16: the 6.24 final reverse audit (~45 KB) was moved here at the
 		// user's direction so the decision record (09) can stay concise and the
 		// detailed evidence lives in one research record. Ceiling 200 KiB; the
@@ -127,33 +127,33 @@ var Corpus = []Text{
 		BudgetBytes: 204_800,
 	},
 	{
-		Path:        "docs/06-reading-context.md",
-		Load:        Reference,
-		Audience:    "reading-context experiment record",
+		Path:     "docs/06-reading-context.md",
+		Load:     Reference,
+		Audience: "reading-context experiment record",
 		// 30,410 B LF; existing guard kept (under budget, not changed this round).
 		BudgetBytes: 33_000,
 	},
 	{
-		Path:        "docs/07-console-reliability.md",
-		Load:        Reference,
-		Audience:    "console reliability verification plan and status",
-		// 19,038 B LF after §1/§3 moved to implemented/verified on 2026-12-16;
+		Path:     "docs/07-console-reliability.md",
+		Load:     Reference,
+		Audience: "console reliability verification plan and status",
+		// 19,048 B LF after §1/§3 moved to implemented/verified on 2026-12-16;
 		// the old 17,000 guard was for the shorter pre-round plan. Ceiling 20 KiB.
 		BudgetBytes: 20_480,
 	},
 	{
-		Path:        "docs/08-read-contract.md",
-		Load:        Reference,
-		Audience:    "read-contract source inventory and current baseline",
-		// 78,918 B LF measured 2026-12-16 after the 6.24 refs contract and §7
+		Path:     "docs/08-read-contract.md",
+		Load:     Reference,
+		Audience: "read-contract source inventory and current baseline",
+		// 79,048 B LF measured 2026-12-16 after the 6.24 refs contract and §7
 		// baseline were recorded; 08 is the single source for current numbers.
 		// Old 45,000 was for the smaller v2 inventory. Ceiling 80 KiB.
 		BudgetBytes: 81_920,
 	},
 	{
-		Path:        "docs/09-development-priorities.md",
-		Load:        Reference,
-		Audience:    "maintainers: final decisions, trial gate and open boundaries",
+		Path:     "docs/09-development-priorities.md",
+		Load:     Reference,
+		Audience: "maintainers: final decisions, trial gate and open boundaries",
 		// Decision record only; detailed audit/experiment evidence is in 05 §6.24,
 		// 06 and 08. Old 6,144 guarded a short priority list; the 2026-12-16
 		// rewrite keeps it concise (10 KiB cap) instead of the 38 KB audit draft.

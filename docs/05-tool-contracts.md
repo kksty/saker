@@ -672,7 +672,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 
 2026-12-16 · 对 05/06/07/08/09 与 2026-12-14/15 独立审查（`.tmp/final-review-2/{truth,experiments,decisions,verify}/report.md`）的反向审查与工程收尾。**用户裁定**：最终 09 保持简洁的决策稿；详细审计与实验证据留在研究记录（本节）；同一结论不在 05/06/08/09 重复维护；历史成绩保留但标明适用版本。**评价原则**：评价一项改动，只看是否让读者更容易理解当前信息、核对依据、发现错误、表达不确定性，并保留独立判断；不以改动数量、已写测试数或架构优雅度计分。**本轮决定**：P0-1/P0-2 修复；P0-3 分类裁决预算；P0-4a 保留历史并标注适用版本；P0-4b 修行尾；P0-5 设置保存与导出/恢复可靠性；P1 修正文档比较口径；P2 与新架构暂停；第二模型不跑。09 只保留决策与链接，本节是详细审计的单一记录；当前读契约基线以 [08 §7](08-read-contract.md#7-基线full-模式2026-12-16) 为准。
 
-**基线变化**：审查起点为 Saker `feat/a@1650384f`、harness `saker/fixes@7746b784`、快照 22,885 B（`2a2b1047…`）、六描述 13,894 B。收尾时读面新增 `refs` 读面与 CLI 派生值修复；harness 描述/快照刷新为六描述 **15,092 B**、快照 **24,118 B** / SHA-256 `6d73c1ab6e66fd5fa35d6da4619310cbc7c736c7629216623731c460a788d2cf`（`saker/fixes@abdbc19f`，基于 `7746b784`；逐工具字节、分层/help 与 Skill LF 大小见 08 §7）。本轮不新增持久化字段/schema、不新增工具/机制、不改默认 `full`、不调用真实模型。
+**基线变化**：审查起点为 Saker `feat/a@1650384f`、harness `saker/fixes@7746b784`、快照 22,885 B（`2a2b1047…`）、六描述 13,894 B。收尾时读面新增 `refs` 读面与 CLI 派生值修复；harness 描述/快照刷新为六描述 **15,092 B**、快照 **24,118 B** / SHA-256 `6d73c1ab6e66fd5fa35d6da4619310cbc7c736c7629216623731c460a788d2cf`（`saker/fixes@abdbc19f`，基于 `7746b784`；逐工具字节、分层/help 与 Skill LF 大小见 08 §7）。**收尾提交**：Saker `feat/a@8c3fd9ba`（C1 实现提交，基于 `1650384f`）、harness `saker/fixes@abdbc19f`（基于 `7746b784`）；C2 只做文档基线与验证补记，无代码变更。本轮不新增持久化字段/schema、不新增工具/机制、不改默认 `full`、不调用真实模型。
 
 #### 6.24.1 审查口径与已跑检查
 
@@ -691,7 +691,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 | 检查 | 结果 |
 | --- | --- |
 | `go test ./internal/model ./internal/project ./internal/bundle ./internal/skills` | 全部通过。 |
-| `go test ./internal/api` | 通过（含真实 `DeclareStructured` 的 P0-1 回归；约 86–90s）。 |
+| `go test ./internal/api` | 通过（含真实 `DeclareStructured` 的 P0-1 回归；工作树约 86–90s，C1 全新克隆 103.217s）。 |
 | `SAKER_HARNESS_DIR=… go test ./cmd/saker` | 通过；P4/P5 真实/fake runner 默认跳过。 |
 | `go test ./internal/retrieval ./internal/ledger` | 通过。 |
 | `go -C D:\code\cyber-harness test ./exts/sakerread`；`go test ./cmd/cyber-scan -run 'Saker|sakerread'` | 通过。 |
@@ -838,7 +838,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 | 旧 09 项 | 定稿状态 |
 | --- | --- |
 | 收尾 05/06 独立复审 | 已进行（前次评审 + 本轮反向审查）；P0-1…P0-5 与文档口径问题已记录并处理（6.24.4）。 |
-| 检查最终使用的版本 / 全新检出通过文档与上下文检查 | **本轮已闭环**：`agentcontext` 两类误报已修；预算按职责分类登记；`.gitattributes` 固定 docs/Skills/fixtures 为 LF；`check-docs` 31 篇/351 链接通过；Lead 提交后由 verifier 在独立全新检出复跑并报告（`.tmp/final-wrap/verify/`）。 |
+| 检查最终使用的版本 / 全新检出通过文档与上下文检查 | **本轮已闭环**：`agentcontext` 两类误报已修；预算按职责分类登记；`.gitattributes` 固定 docs/Skills/fixtures 为 LF；`check-docs` 31 篇/351 链接通过；verifier 已在独立全新检出复跑并报告（C1；结果见 6.24.8）。 |
 | 旧 blocked 4 partial 分歧 | 6.15 已复验：收紧题面后 full 8/10、layered 9/10，两臂都会漏 `offset=2`；旧 4 partial 不作 layered 稳定弱点；v2 notice 未复验（P1-1）。 |
 | 默认 full | 确认保留；layered 不切默认。 |
 | 第二模型 | 操作员 2026-12-15 决定本轮不跑；跨模型未验证，不用“差异不大”替代证据。 |
@@ -889,4 +889,4 @@ python eval/reading/score.py
 
 **历史边界**：P5 30/70/140/20、P4、P1 42/42 与 186/186 均为旧契约/旧材料/单模型/小样本；`.tmp` 是本机证据，换机后不能当作仓库证据；第二模型未跑；v2/6.17–6.24 未跑真实模型；当前读契约基线只以 08 §7 为准。
 
-**全新检出复跑（提交后补记）**：Lead 提交候选后，verifier 在独立全新检出（临时克隆/工作树）按本节命令复跑，并把精确命令、结果与预期历史范围（`--include-historical-s` 预期失败；旧材料/旧契约结果只作历史）补记到本节；最终提交 SHA 以 Lead 提交与 verifier 复核为准，最终实测字节以 08 §7 与 `internal/agentcontext/corpus.go` 为准。
+**全新检出复跑（C1，2026-12-16；verifier 独立验证）**：Lead 提交 C1 后，verifier 用 `git clone --no-hardlinks D:\code\saker .tmp\final-wrap\verify\checkout` 与同法克隆 `D:\code\cyber-harness` 为 `checkout-harness`（`core.autocrlf=true`，两克隆 `git status` 干净，HEAD 分别为 `8c3fd9ba…` / `abdbc19f…`），在克隆内以 `SAKER_HARNESS_DIR=…\checkout-harness` 复跑；日志 `.tmp/final-wrap/verify/logs/final/`，完整报告 `.tmp/final-wrap/verify/PHASE2-C1.md`。结果：Go 核心 12 包（model/ledger/store/retrieval/board/skills/verifier/vulnlib/coverage/project/bundle/agentcontext）全部 ok；`internal/api` ok 103.217s、`cmd/saker` ok 23.119s（P5 真/fake runner 默认跳过；`TestReadContract*` 读克隆 harness）；P1 `unittest` 31 项 OK、`check_projection.py` 默认 O 侧通过且 S 诊断显式跳过、`--include-historical-s` exit 1（预期，`[drift]` 可见）、Node 3/3；read-help 34/34 通过（LF 克隆上冻结 Skill 字节/SHA 校验通过）；reading 20 项 + `score.py` 37/37；`check-docs` 31 篇 / 351 链接 / 0 问题；harness `go test ./exts/sakerread` ok 0.739s、`go test ./cmd/cyber-scan -run 'Saker|sakerread'` ok、`gofmt -l exts/sakerread` 无输出，快照 24,118 B / `6d73c1ab…`、六描述 15,092 B（facts 6,461/`02c415a6…`、readiness 2,096/`43b9d2b4…`、layered 3,053、help 389）；web typecheck 通过、1178/1178；离线无头 Chrome `projects-ui.cjs` `passed:true` 41/41、`errors=[]`；P0-1/P0-2/P0-5 与原子性 overlay 探针 PASS（P0-5：500 `project_settings_write_failed`、两项不变、缺项目 404；第 2 次 commit 注入失败仍 200/1 次提交/两项落盘）；LF 属性在克隆内生效（AGENTS/docs/read-help fixtures/Skills 为 `w/lf`；prompt-golden `-text`；普通 `.go` 为 Windows CRLF 检出属正常）。**预期历史范围**：`--include-historical-s` 预期失败且 `[drift]` 可见、旧材料/旧契约结果只作历史、P5 真/fake runner 默认跳过、旧审计探针按设计失效（其覆盖由新测试与独立探针替代）。克隆耗时与工作树不同（`internal/api` 工作树约 86–90s vs 克隆 103.2s；`cmd/saker` 工作树约 16s vs 克隆 23.1s）；`.tmp/final-wrap/verify/` 是本机证据，换机不可作为仓库真值。最终实测字节以 08 §7 与 `internal/agentcontext/corpus.go` 为准；C2 提交后由 verifier 做 quick re-verify。

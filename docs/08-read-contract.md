@@ -246,7 +246,7 @@ go test ./internal/retrieval -count=1 -timeout 180s
 
 ### 4.4 最终反向审查与工程收尾运行记录（2026-12-16，6.24）
 
-环境：Windows + PowerShell；Saker 工作树基于 `feat/a@1650384f`、harness 工作树基于 `saker/fixes@7746b784`（均由 Lead 成批提交）；未调用真实模型。
+环境：Windows + PowerShell；Saker `feat/a@8c3fd9ba`（C1 实现提交，基于 `1650384f`）、harness `saker/fixes@abdbc19f`（基于 `7746b784`）；本节为提交前工作树实测，C1 全新克隆复跑见 05 §6.24.8；未调用真实模型。
 
 - **快照刷新**：`UPDATE_READ_CONTRACT=1 go test ./exts/sakerread -run TestReadContractSnapshotMatchesFullModeTools -count=1` → `updated testdata/read-contract.json (24118 bytes)`；快照 24,118 B / SHA-256 `6d73c1ab6e66fd5fa35d6da4619310cbc7c736c7629216623731c460a788d2cf`；六描述合计 15,092 B、layered facts 3,053 B（逐工具见 §7）。
 - **harness**：`go test ./exts/sakerread -count=1` → ok；`go test ./cmd/cyber-scan -run 'Saker|sakerread' -count=1` → ok；`gofmt -l exts/sakerread` 无输出。
@@ -286,7 +286,7 @@ go test ./internal/retrieval -count=1 -timeout 180s
 
 ## 7. 基线（full 模式，2026-12-16）
 
-快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**24,118 B**，SHA-256 `6d73c1ab6e66fd5fa35d6da4619310cbc7c736c7629216623731c460a788d2cf`，`schema=saker-read-contract/1`，`mode=full`。环境：Saker `feat/a` 本轮收尾（基于 `1650384f`）；harness `saker/fixes@abdbc19f`（基于 `7746b784`），2026-12-16 6.24。`node scripts/check-docs.mjs` → 31 篇 / 349 链接 / 0 问题。
+快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**24,118 B**，SHA-256 `6d73c1ab6e66fd5fa35d6da4619310cbc7c736c7629216623731c460a788d2cf`，`schema=saker-read-contract/1`，`mode=full`。环境：Saker `feat/a@8c3fd9ba`（C1 实现提交，基于 `1650384f`）；harness `saker/fixes@abdbc19f`（基于 `7746b784`），2026-12-16 6.24；C2 只做文档基线与验证补记。`node scripts/check-docs.mjs` → 31 篇 / 351 链接 / 0 问题。
 
 | 工具 | verb | 描述字节 | 描述 SHA-256 | CLI flags（快照/CLI 一致） | 分页能力 |
 | --- | --- | ---: | --- | --- | --- |
@@ -310,11 +310,11 @@ go test ./internal/retrieval -count=1 -timeout 180s
 | docs/01 | 54,897 | 57,344 | reference（架构，56 KiB） |
 | docs/02 | 38,340 | 40,960 | reference（机制，40 KiB） |
 | docs/04 | 56,869 | 58,000 | harness 设计（本轮未改，保持） |
-| docs/05 | 199,630 | 204,800 | append-only 验证记录（含 §6.24 详细审计，200 KiB） |
+| docs/05 | 201,843 | 204,800 | append-only 验证记录（含 §6.24 详细审计，200 KiB） |
 | docs/06 | 30,410 | 33,000 | 阅读实验记录（保持） |
-| docs/07 | 19,038 | 20,480 | 控制台可靠性（6.24 更新 §1/§3，20 KiB） |
-| docs/08 | 78,918 | 81,920 | 本文件（来源清单与当前基线，80 KiB） |
-| docs/09 | 10,177 | 10,240 | 决策稿（10 KiB；详细审计在 [05 §6.24](05-tool-contracts.md#624-最终反向审查与工程收尾2026-12-16)） |
+| docs/07 | 19,048 | 20,480 | 控制台可靠性（6.24 更新 §1/§3，20 KiB） |
+| docs/08 | 79,048 | 81,920 | 本文件（来源清单与当前基线，80 KiB） |
+| docs/09 | 10,161 | 10,240 | 决策稿（10 KiB；详细审计在 [05 §6.24](05-tool-contracts.md#624-最终反向审查与工程收尾2026-12-16)） |
 
 **预算口径**：这不是统一上调。两处 `agentcontext` 误报（`/api/` 路径字符、`docs/NN-*.md` 简写）已修；09 压缩为决策稿并把 45 KB 详细审计移入 [05 §6.24](05-tool-contracts.md#624-最终反向审查与工程收尾2026-12-16)；01/02/05/07/08 各按职责与实测 LF 单列；04/06 未超限保持。Skills 旧预算本轮前已超，真实去重后剩余为行为规则、兜底、honesty/版本/blocked/limits/eval/readiness/stop 与测试钉住的约定；45,056/40,960 是显式守卫上限，不宣称成本已优化，v2/6.24 token 成本仍未测（P2-1）。完整理由见 `internal/agentcontext/corpus.go` 与 [05 §6.24.7](05-tool-contracts.md#6247-试用门槛观察与停止线09-决策的详细依据)。
 
