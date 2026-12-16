@@ -641,7 +641,7 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 	// that used both) report what it actually declared. Counted before the run
 	// write: the count reads the same lock the update holds.
 	committedFacts := s.o.Store.RunFactCount(runID)
-	_, runErr := s.o.Store.UpdateRun(runID, func(r *model.Run) {
+	applied, runErr := s.o.Store.FinishRunningRun(runID, func(r *model.Run) {
 		r.Status = status
 		r.EndedAt = &now
 		r.ExitReason = reason
@@ -710,6 +710,16 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 	if runErr != nil {
 		log.Printf("finish %s: 保存运行结果失败：%v", runID, runErr)
 		return
+	}
+	if !applied {
+		// The run and intent are separate writes. Retry only the unfinished
+		// second write, with the first receipt's persisted cancellation cause.
+		r, found := s.o.Store.GetRun(runID)
+		in, owned := s.o.Store.GetIntent(intentID)
+		if !found || r.Status != status || !owned || in.RunID != runID || in.Status != model.StatusRunning {
+			return
+		}
+		cause = r.CancelCause
 	}
 	outcome, settleErr := s.o.Store.SettleIntentForRun(intentID, runID, status, cause)
 	if settleErr != nil {
@@ -784,7 +794,7 @@ func (s *Service) ReconcileAfterRestart() (int, error) {
 			if s.RunActive(r.ID) {
 				continue
 			}
-			if _, err := s.o.Store.UpdateRun(r.ID, func(x *model.Run) {
+			if changedRun, err := s.o.Store.FinishRunningRun(r.ID, func(x *model.Run) {
 				x.Status = model.RunCanceled
 				x.CancelCause = model.CancelCauseRestart
 				x.EndedAt = &now
@@ -794,6 +804,8 @@ func (s *Service) ReconcileAfterRestart() (int, error) {
 				x.ExitReason = "进程重启对账：" + x.ExitReason
 			}); err != nil {
 				return settled, fmt.Errorf("重启对账写入运行 %s：%w", r.ID, err)
+			} else if !changedRun {
+				continue
 			}
 			settled++
 			changed = true
@@ -854,13 +866,15 @@ func (s *Service) ReapOrphans() {
 		if r.Status != model.RunRunning || active[r.ID] || now.Sub(r.StartedAt) < 2*time.Minute {
 			continue
 		}
-		if _, err := s.o.Store.UpdateRun(r.ID, func(x *model.Run) {
+		if changedRun, err := s.o.Store.FinishRunningRun(r.ID, func(x *model.Run) {
 			x.Status = model.RunCanceled
 			x.CancelCause = model.CancelCauseWatchdog
 			x.EndedAt = &now
 			x.ExitReason = "守卫回收：未找到该运行的调度句柄"
 		}); err != nil {
 			log.Printf("守卫回收运行 %s 失败：%v", r.ID, err)
+			continue
+		} else if !changedRun {
 			continue
 		}
 		if in, ok := s.o.Store.GetIntent(r.IntentID); ok && in.RunID == r.ID {
@@ -965,6 +979,10 @@ func (s *Service) ReapDanglingIntents() {
 		outcome, err := s.o.Store.SettleIntentForRun(in.ID, in.RunID, run.Status, run.CancelCause)
 		if err != nil {
 			log.Printf("watchdog: 对账意图 %s 失败：%v", in.ID, err)
+			continue
+		}
+		if outcome.Stale {
+			// The ordinary finish already won the race after ListIntents.
 			continue
 		}
 		log.Printf("watchdog: 意图 %s 是 running，但 run %s 已是 %s；对账为 %s", in.ID, in.RunID, run.Status, outcome.Status)

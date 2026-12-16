@@ -23,8 +23,8 @@ type SettleOutcome struct {
 	Status string
 	Wake   bool
 	Wait   *model.Wait
-	// Stale is true when the intent already moved to a newer run; the caller
-	// must not notify a parent or schedule a wake for this turn.
+	// Stale means this run no longer owns a settlement transition. The
+	// caller must not notify a parent or schedule a wake for this turn.
 	Stale bool
 }
 
@@ -70,11 +70,32 @@ func (s *Store) SettleIntentForRun(intentID, runID, runStatus string, cancelCaus
 	if !ok {
 		return SettleOutcome{}, fmt.Errorf("意图 %s 不存在", intentID)
 	}
-	if in.RunID != "" && in.RunID != runID {
-		return SettleOutcome{Status: in.Status, Stale: true}, nil
+	// RunID survives settlement and reopen as history. Recovery alone
+	// can have both an empty ID and an unknown outcome for a running row.
+	stale := SettleOutcome{Status: in.Status, Stale: true}
+	if in.RunID != runID || (runID == "" && runStatus != "") {
+		return stale, nil
+	}
+	yielded := runStatus == model.RunCanceled && len(cancelCause) > 0 &&
+		(cancelCause[0] == model.CancelCauseOperatorWait || cancelCause[0] == model.CancelCauseActionWait) &&
+		in.Wait != nil && in.Wait.RegisteredByRun == runID && in.StoppedBy == "" && in.StoppedReason == "" &&
+		((cancelCause[0] == model.CancelCauseOperatorWait) == (in.Wait.Operator != nil)) &&
+		((cancelCause[0] == model.CancelCauseActionWait) == (len(in.Wait.Actions) > 0))
+	// A waiting row has already settled. A second finish may only collect
+	// a newly satisfied wait belonging to this run; keep the stored receipt
+	// and timestamp untouched if nothing changed.
+	if in.Status == model.StatusWaiting {
+		if runID == "" || (!yielded && runStatus != model.RunDone) ||
+			in.Wait == nil || in.Wait.RegisteredByRun != runID || in.HandoffOperation != "" {
+			return stale, nil
+		}
+	} else if in.Status != model.StatusRunning {
+		return stale, nil
 	}
 	now := time.Now()
-	in.UpdatedAt = now
+	if in.Status == model.StatusRunning {
+		in.UpdatedAt = now
+	}
 	if in.HandoffOperation != "" {
 		// A stop decision that landed while the handoff was still stopping the
 		// old run is later than the handoff token. Park now instead of handing
@@ -106,11 +127,7 @@ func (s *Store) SettleIntentForRun(intentID, runID, runStatus string, cancelCaus
 		}
 		return SettleOutcome{Status: in.Status, Wait: detachWait(in.Wait)}, nil
 	}
-	if runStatus == model.RunCanceled && len(cancelCause) > 0 &&
-		(cancelCause[0] == model.CancelCauseOperatorWait || cancelCause[0] == model.CancelCauseActionWait) &&
-		in.Wait != nil && in.Wait.RegisteredByRun == runID && in.StoppedBy == "" && in.StoppedReason == "" &&
-		((cancelCause[0] == model.CancelCauseOperatorWait) == (in.Wait.Operator != nil)) &&
-		((cancelCause[0] == model.CancelCauseActionWait) == (len(in.Wait.Actions) > 0)) {
+	if yielded {
 		// The actual run stays canceled; only its business settlement follows
 		// the normal yielded-turn path. A concurrent operator cancel that has
 		// cleared the wait cannot accidentally be turned into success.
@@ -121,6 +138,7 @@ func (s *Store) SettleIntentForRun(intentID, runID, runStatus string, cancelCaus
 		if in.Wait != nil && in.Wait.RegisteredByRun == runID {
 			ready, results, _, reason := s.evaluateWaitLocked(in.Wait, now)
 			if ready {
+				in.UpdatedAt = now
 				in.Status = model.StatusPending
 				in.Wait.WakePending = true
 				in.Wait.WakeReason = reason
@@ -129,6 +147,9 @@ func (s *Store) SettleIntentForRun(intentID, runID, runStatus string, cancelCaus
 					return SettleOutcome{}, err
 				}
 				return SettleOutcome{Status: in.Status, Wake: true, Wait: detachWait(in.Wait)}, nil
+			}
+			if in.Status == model.StatusWaiting {
+				return stale, nil
 			}
 			in.Status = model.StatusWaiting
 			if err := s.flush("intent"); err != nil {

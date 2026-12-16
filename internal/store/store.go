@@ -869,11 +869,26 @@ func clipEventText(s string, n int) string {
 }
 
 func (s *Store) UpdateRun(id string, fn func(*model.Run)) (model.Run, error) {
+	r, _, err := s.updateRun(id, false, fn)
+	return r, err
+}
+
+// FinishRunningRun tests ownership of the first terminal write under the same
+// lock as the write. Duplicate receipts do not flush or settle actions again.
+func (s *Store) FinishRunningRun(id string, fn func(*model.Run)) (bool, error) {
+	_, applied, err := s.updateRun(id, true, fn)
+	return applied, err
+}
+
+func (s *Store) updateRun(id string, runningOnly bool, fn func(*model.Run)) (model.Run, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.db.Runs {
 		if s.db.Runs[i].ID != id {
 			continue
+		}
+		if runningOnly && s.db.Runs[i].Status != model.RunRunning {
+			return model.Run{}, false, nil
 		}
 		s.db.Runs[i] = detachRun(s.db.Runs[i])
 		fn(&s.db.Runs[i])
@@ -881,9 +896,9 @@ func (s *Store) UpdateRun(id string, fn func(*model.Run)) (model.Run, error) {
 		if s.db.Runs[i].Status != model.RunRunning && s.db.Runs[i].CancelCause != model.CancelCauseActionWait {
 			s.markActionsUnknownLocked(id)
 		}
-		return detachRun(s.db.Runs[i]), s.flush("run", "action", "intent")
+		return detachRun(s.db.Runs[i]), true, s.flush("run", "action", "intent")
 	}
-	return model.Run{}, fmt.Errorf("run %s not found", id)
+	return model.Run{}, false, fmt.Errorf("run %s not found", id)
 }
 
 // RecordRunIngest stores one run's structured handoff settlement. It is not a
@@ -1399,17 +1414,30 @@ func (s *Store) PlaybookByID(id string) (model.Playbook, bool) {
 // receipt the declaration appends binds that version: a later rewrite makes the
 // old receipt visibly stale on read instead of silently covering new text.
 func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
+	row, receipt, err := s.UpsertPlaybookReceipt(p)
+	return row, receipt.Written, err
+}
+
+// PlaybookWrite separates row creation from a write to an existing row.
+// Both timestamps may be identical even when two commits are distinct.
+type PlaybookWrite struct {
+	Written bool
+	Created bool
+}
+
+// UpsertPlaybookReceipt reports the branch taken under the store lock.
+func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, PlaybookWrite, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.When = strings.TrimSpace(p.When)
 	p.Doc = strings.TrimSpace(p.Doc)
 	p.Tags = cleanTags(p.Tags)
 	p.RequiredTags = cleanRequirements(p.RequiredTags)
 	if err := ValidatePattern(p.Pattern); err != nil {
-		return model.Playbook{}, false, err
+		return model.Playbook{}, PlaybookWrite{}, err
 	}
 	p = detachPlaybook(p)
 	if p.Title == "" {
-		return model.Playbook{}, false, fmt.Errorf("playbook 需要 title")
+		return model.Playbook{}, PlaybookWrite{}, fmt.Errorf("playbook 需要 title")
 	}
 	if p.Outcome != model.PlaybookDeadEnd {
 		p.Outcome = model.PlaybookSuccess
@@ -1451,7 +1479,10 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 			s.appendPlaybookConfirmationLocked(&p, now)
 		}
 		s.db.Playbooks = append(s.db.Playbooks, p)
-		return detachPlaybook(p), true, s.flush("playbook")
+		if err := s.flush("playbook"); err != nil {
+			return model.Playbook{}, PlaybookWrite{}, err
+		}
+		return detachPlaybook(p), PlaybookWrite{Written: true, Created: true}, nil
 	}
 
 	cur := &s.db.Playbooks[idx]
@@ -1519,9 +1550,12 @@ func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 		// A nomination does not rewrite a confirmed or retired entry. Changing
 		// its text is an explicit curation edit (EditPlaybook), and restoring the
 		// confirmed label is the executor re-declaring the tactic.
-		return detachPlaybook(*cur), false, nil
+		return detachPlaybook(*cur), PlaybookWrite{}, nil
 	}
-	return detachPlaybook(*cur), true, s.flush("playbook")
+	if err := s.flush("playbook"); err != nil {
+		return model.Playbook{}, PlaybookWrite{}, err
+	}
+	return detachPlaybook(*cur), PlaybookWrite{Written: true}, nil
 }
 
 // stampPlaybookSourcesLocked records the provenance the write actually cited:

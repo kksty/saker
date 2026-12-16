@@ -202,15 +202,12 @@ func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df Declared
 	if !valid {
 		return ApplyResult{}, warnings, fmt.Errorf("%w：打法的来源事实无法解析，未落库", ErrInvalidDeclaration)
 	}
-	pb, written, err := g.Store.UpsertPlaybook(playbookFromDeclaration(runID, intentID, df, resolved))
+	pb, receipt, err := g.Store.UpsertPlaybookReceipt(playbookFromDeclaration(runID, intentID, df, resolved))
 	if err != nil {
 		return ApplyResult{}, warnings, err
 	}
-	// UpsertPlaybook reports "written" for both a new row and an updated one.
-	// The entry's response reports "created" instead, so an identical repeat
-	// reads as changed:false; a create stamps CreatedAt and UpdatedAt together,
-	// an update only moves UpdatedAt.
-	created := written && pb.CreatedAt.Equal(pb.UpdatedAt)
+	// The declaration receipt counts new rows, not refreshes.
+	created := receipt.Created
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
 	if !pb.Confirmed(knownFacts) {
 		detail := pb.SourceProblem(knownFacts)

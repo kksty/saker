@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kksty/saker/internal/collab"
@@ -359,6 +360,20 @@ func TestStructuredDeclarationCommitsPlaybook(t *testing.T) {
 	if n := len(f.server.Store.Playbooks()); n != 1 {
 		t.Fatalf("repeat added a playbook: %d", n)
 	}
+}
+
+// Two writes in one clock tick used to both claim creation on Windows.
+// Freeze time to reproduce the collision independently of host resolution.
+func TestCreationReceiptSameClockTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newDeclarationFixture(t)
+		body := map[string]any{"declaration_id": "same-time", "kind": "playbook", "title": "文档版本核对", "summary": "测试", "doc": "比较版本号"}
+		first := f.declare(t, body)
+		again := f.declare(t, body)
+		if first["created"] != true || again["created"] != nil || again["changed"] != false || first["playbook_id"] != again["playbook_id"] {
+			t.Fatalf("same-tick receipts: first=%v repeat=%v", first, again)
+		}
+	})
 }
 
 // An unknown source fact is refused while the writer is still in the loop: a

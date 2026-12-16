@@ -249,3 +249,60 @@ func registerActionWait(t *testing.T, h *harness, intentID, runID string) {
 		t.Fatal(err)
 	}
 }
+
+// A duplicate completion used to replace the first durable verdict and time
+// even when the intent itself had already settled. Diagnostics stay separate.
+func TestFinishKeepsFirstRunReceipt(t *testing.T) {
+	h := newHarness(t)
+	in := h.createIntent(t, "duplicate completion")
+	_, run, err := h.store.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.svc.Finish(run.ID, in.ID, model.RunDone, "first", executor.Result{}, 0)
+	before, ok := h.store.GetRun(run.ID)
+	if !ok || before.Status != model.RunDone || before.EndedAt == nil {
+		t.Fatal("first completion missing")
+	}
+	h.svc.Finish(run.ID, in.ID, model.RunFailed, "duplicate", executor.Result{}, 0)
+	after, ok := h.store.GetRun(run.ID)
+	if !ok || after.Status != before.Status || after.ExitReason != before.ExitReason || after.EndedAt == nil || !after.EndedAt.Equal(*before.EndedAt) {
+		t.Fatalf("replay replaced receipt: %s %s", after.Status, after.ExitReason)
+	}
+}
+
+// A late concurrent writer could overwrite the run after another receipt
+// settled the intent. Either winner is legal, but both rows must agree and
+// callers must see a single wake, even for identical simultaneous receipts.
+func TestFinishConcurrentReceiptsAgree(t *testing.T) {
+	for _, second := range []string{model.RunFailed, model.RunDone} {
+		t.Run(second, func(t *testing.T) {
+			h := newHarness(t)
+			in := h.createIntent(t, "concurrent completion")
+			_, run, err := h.store.StartIntentRun(in.ID, "local", "", model.Run{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wakes atomic.Int32
+			h.svc.o.WakeDecider = func(string) { wakes.Add(1) }
+			start := make(chan struct{})
+			finished := make(chan struct{}, 2)
+			for _, status := range []string{model.RunDone, second} {
+				go func() {
+					<-start
+					h.svc.Finish(run.ID, in.ID, status, status, executor.Result{}, 0)
+					finished <- struct{}{}
+				}()
+			}
+			close(start)
+			<-finished
+			<-finished
+			result, _ := h.store.GetRun(run.ID)
+			settled, _ := h.store.GetIntent(in.ID)
+			want := map[string]string{model.RunDone: model.StatusDone, model.RunFailed: model.StatusPending}[result.Status]
+			if want == "" || settled.Status != want || result.ExitReason != result.Status || wakes.Load() != 1 {
+				t.Fatalf("run=%s reason=%s intent=%s wakes=%d", result.Status, result.ExitReason, settled.Status, wakes.Load())
+			}
+		})
+	}
+}
