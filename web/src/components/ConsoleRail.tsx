@@ -7,7 +7,7 @@ import { Brand } from './Brand'
 
 export function RailNavigation({ label, grouped, children }: { label: string; grouped?: boolean; children: ReactNode }) {
   return (
-    <nav aria-label={label} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 ${grouped ? 'space-y-5' : 'space-y-1'}`}>
+    <nav aria-label={label} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2 ${grouped ? 'space-y-2' : 'space-y-1'}`}>
       {children}
     </nav>
   )
@@ -49,13 +49,12 @@ function SkipLink() {
  * the trigger). What this shell adds is the landmark structure — skip link,
  * header for the compact bar, labelled aside for the rail — and scroll
  * containment so a gesture inside the open drawer cannot chain to the page. */
-export function ConsoleRail({ title, active, context, projectName, destinations, onExpandedChange, children, footer }: {
+export function ConsoleRail({ title, active, context, projectName, destinations, children, footer }: {
   title: string
   active: string
   context?: ReactNode
   projectName?: string
   destinations?: () => Destination[]
-  onExpandedChange?: (expanded: boolean) => void
   children: ReactNode
   footer: ReactNode
 }) {
@@ -87,12 +86,11 @@ export function ConsoleRail({ title, active, context, projectName, destinations,
     const wide = window.matchMedia('(min-width: 1024px)')
     const resize = () => {
       if (wide.matches) setOpen(false)
-      onExpandedChange?.(wide.matches && !compact)
     }
     resize()
     wide.addEventListener('change', resize)
     return () => wide.removeEventListener('change', resize)
-  }, [compact, onExpandedChange])
+  }, [])
   const contents = <>
     <div className="saker-rail-brand flex shrink-0 items-center gap-1.5 px-2.5 pb-4 pt-5 xl:gap-2.5 xl:px-4">
       <img aria-hidden="true" alt="" src="/static/saker-favicon.svg" width={36} height={36} />

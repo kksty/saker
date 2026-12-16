@@ -288,7 +288,6 @@ export function GraphPanel({
   }
   const [q, setQ] = useSessionState('graph.search', '')
   const query = useDebounced(q, 200)
-  const [showLabels, setShowLabels] = useState(false)
   // Layered is the reading view (facts → step → next fact, left to right); the
   // force map stays one click away for "what is connected to what".
   const [layout, setLayout] = useState<LayoutMode>(() => {
@@ -1004,7 +1003,10 @@ export function GraphPanel({
         selected={canvasSelection}
         matches={matches}
         activeMatch={activeMatchId}
-        showLabels={showLabels}
+        // Intent names are always drawn now (in screen space when zoomed out);
+        // the old "show all labels" switch is gone, so selection dimming uses
+        // the default reading mode.
+        showLabels={false}
         // The dock (node panel / 下发) covers the right edge; hand its width to
         // the canvas so a label flips to the other side instead of hiding.
         rightInset={chatDock || showNodePanel ? dock.width : 0}
@@ -1123,8 +1125,6 @@ export function GraphPanel({
           setPathScope(null)
           chooseLayout(next)
         }}
-        showLabels={showLabels}
-        onToggleLabels={() => setShowLabels((value) => !value)}
         listView={listView}
         onToggleListView={() => setListView((value) => !value)}
         onZoom={(factor) => canvas.current?.zoom(factor)}

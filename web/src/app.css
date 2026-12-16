@@ -1650,7 +1650,7 @@ aside.saker-rail[data-compact="true"] {
     min-height: clamp(30px, 3.5vh, 42px);
     padding-block: .25rem;
   }
-  .saker-rail > nav[aria-label="项目导航"] > div:not(:last-child) { margin-bottom: .5rem; }
+  .saker-rail > nav[aria-label="项目导航"] > div:not(:last-child) { margin-bottom: .25rem; }
 }
 @media (min-width: 1024px) and (max-height: 960px) {
   .saker-rail:has(> nav[aria-label="项目导航"]) .saker-rail-brand { padding-block: .55rem; }
