@@ -172,7 +172,7 @@ test('counts, version and meta rows come from the manifest, never from the recei
 test('an import receipt survives the redirect via sessionStorage, keyed by project', () => {
   const storage = memoryStorage()
   const receipt = buildImportReceipt(importResult(manifest()), now)
-  saveTransferReceipt(storage, receipt)
+  assert.equal(saveTransferReceipt(storage, receipt), true)
   assert.equal(receiptStorageKey('p_demo'), 'saker:project-transfer:p_demo')
   assert.deepEqual(Object.keys(storage.dump()), ['saker:project-transfer:p_demo'])
 
@@ -220,7 +220,8 @@ test('restricted storage never throws out of the receipt helpers', () => {
     removeItem() { throw new Error('SecurityError') },
   }
   const receipt = buildImportReceipt(importResult(manifest()), now)
-  assert.doesNotThrow(() => saveTransferReceipt(denied, receipt))
+  // A swallowed quota error used to redirect away from the only copy of the missing list.
+  assert.equal(saveTransferReceipt(denied, receipt), false)
   assert.equal(loadTransferReceipt(denied, 'p_demo'), null)
   assert.doesNotThrow(() => clearTransferReceipt(denied, 'p_demo'))
   // The receipt value itself is unaffected by storage failures.

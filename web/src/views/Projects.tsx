@@ -144,6 +144,7 @@ export function Projects({
   // generated time, counts, known gaps). The import receipt is stored under the
   // imported project id and rendered by the project shell after the redirect,
   // so the missing list is still there once the page changes.
+  const [localImport, setLocalImport] = useState<ProjectTransferReceipt | null>(null)
   const [exportReceipt, setExportReceipt] = useState<ProjectTransferReceipt | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -221,8 +222,13 @@ export function Projects({
       // the operator dismisses it. A rejected archive throws above and never
       // reaches this line, so the error stays visible on this page.
       const receipt = buildImportReceipt(res)
-      try { saveTransferReceipt(window.sessionStorage, receipt) } catch { /* restricted storage */ }
+      let stored = false
+      try { stored = saveTransferReceipt(window.sessionStorage, receipt) } catch { /* storage getter denied */ }
       onChanged()
+      if (!stored) {
+        setLocalImport(receipt)
+        return
+      }
       gotoProject(res.project.id)
     } catch (e) {
       setTransferError(errorText(e))
@@ -259,7 +265,7 @@ export function Projects({
             aria-hidden="true"
             onChange={(e) => void importFile(e.target.files?.[0])}
           />
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => fileInput.current?.click()} disabled={importing} aria-busy={importing}>
+          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => fileInput.current?.click()} disabled={importing || !!localImport} aria-busy={importing}>
             {importing ? <Spinner size="sm" className="h-3.5 w-3.5" /> : <Upload className="h-3.5 w-3.5" />}
             {importing ? '导入中…' : '导入项目'}
           </Button>
@@ -273,6 +279,13 @@ export function Projects({
         <span role="status" aria-live="polite" className="sr-only">
           {unavailable ? '项目列表读取失败' : loading ? '读取项目中' : refreshing ? '刷新项目中' : query ? `找到 ${fmtInt(visibleProjects.length)} 个项目` : `共 ${fmtInt(projects.length)} 个项目`}
         </span>
+        {localImport && (
+          <div role="status" className="space-y-2">
+            <ProjectTransferNotice receipt={localImport} onDismiss={() => setLocalImport(null)} />
+            <p className="text-sm">浏览器无法保存回执。离开本页前，请先核对并记录缺失清单。</p>
+            <Button size="sm" onClick={() => gotoProject(localImport.projectId)}>打开导入的项目</Button>
+          </div>
+        )}
         {projects.length > 0 && (
           <section aria-label="项目统计" className="saker-metric-grid saker-metric-cards grid-cols-3">
             <StatTile size="lg" label="项目总数" value={fmtInt(projects.length)} icon={<FolderKanban aria-hidden="true" className="size-3.5" />} />

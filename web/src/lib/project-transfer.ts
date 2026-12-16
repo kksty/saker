@@ -197,12 +197,12 @@ export function buildImportReceipt(result: ProjectImportResult, now: Date = new 
   }
 }
 
-export function saveTransferReceipt(storage: ReceiptStorage, receipt: ProjectTransferReceipt): void {
+export function saveTransferReceipt(storage: ReceiptStorage, receipt: ProjectTransferReceipt): boolean {
   try {
     storage.setItem(receiptStorageKey(receipt.projectId), JSON.stringify(receipt))
+    return true
   } catch {
-    // Restricted storage or quota: the receipt is a convenience for the next
-    // page, never a reason to report the transfer itself failed.
+    return false
   }
 }
 

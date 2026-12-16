@@ -60,6 +60,7 @@ async function api(url, request) {
   if (request.method === 'POST' && url.pathname === '/api/projects/import') {
     importRequests.push({ method: request.method });
     if (importFailure) return { code: 400, value: { error: importFailure } };
+    if (projects.includes(importedProject)) return { code: 201, value: { project: { ...importedProject, id: 'p_quota' }, manifest: importManifest } };
     projects.push(importedProject);
     return { code: 201, value: { project: importedProject, manifest: importManifest } };
   }
@@ -236,8 +237,20 @@ async function api(url, request) {
     await evaluate(`(()=>{${importNotice}.querySelector('details[data-testid="transfer-missing-list"] summary').click()})()`);
     await wait(`${importNotice}.querySelector('details[data-testid="transfer-missing-list"]').open`);
     check('the import missing list expands after the navigation', await evaluate(`${importNotice}.querySelector('details[data-testid="transfer-missing-list"]').open && ${importNotice}.textContent.includes('in_9/gone.txt')`));
+    // The receipt mounts in the shell before the lazy page owns #saker-main.
+    // Wait for both nodes before checking DOM order, without relaxing it.
+    await wait(`!!document.querySelector('#saker-main') && !!${importNotice}`);
     check('the import result is visible above the project content', await evaluate(`(()=>{const n=${importNotice};const main=document.querySelector('#saker-main');return !!main && n.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING ? true : false})()`));
     check('the imported project row exists in the project list data', await evaluate(`fetch('/api/projects').then(r=>r.json()).then(b=>b.projects.some(p=>p.id==='p_imported'))`));
+
+    // Simulate session storage quota exhaustion. A successful import must
+    // leave its only receipt readable before the operator leaves the list.
+    await call('Page.navigate', { url: 'http://saker.test/g/?view=projects' });
+    await wait(rowExists('p_imported'));
+    await evaluate(`Storage.prototype.setItem = function(){ throw new DOMException('quota', 'QuotaExceededError') }; true`);
+    await pickFile('quota.sakerproj');
+    await text('打开导入的项目');
+    check('storage denial keeps the successful import and missing list visible', await evaluate(`location.pathname === '/g/' && ${importNotice}?.textContent.includes('in_9/gone.txt')`));
 
     check('no browser runtime exceptions', errors.length === 0, errors);
     process.stdout.write(JSON.stringify({ checks, passed: checks.every(c => c.passed) }) + '\n');
