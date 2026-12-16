@@ -25,7 +25,6 @@ import {
   ArrowUpRight,
   PanelsTopLeft,
   MonitorPlay,
-  ChevronsUpDown,
   FileText,
   FolderKanban,
   History,
@@ -378,22 +377,23 @@ function ProjectConsoleLinks({ project }: { project: string }) {
         <span className="saker-wide-label flex-1">全局控制台</span>
         <ArrowUpRight aria-hidden="true" className="saker-wide-label size-4 text-ink-3" />
       </a>
-      <a className="saker-console-action" aria-label="大屏（新标签页打开）"
-        href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
-        <MonitorPlay aria-hidden="true" size={17} /><span className="saker-wide-label">大屏</span>
-      </a>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className="saker-console-action" aria-label="控制台选项" title="控制台选项">
-            <Settings aria-hidden="true" size={16} /><span className="saker-wide-label">选项</span>
-            <ChevronsUpDown aria-hidden="true" className="saker-wide-label size-3.5 text-ink-3" />
+            <Settings aria-hidden="true" size={16} />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" sideOffset={8} className="z-[60] min-w-48 rounded-xl p-1.5">
           <DropdownMenuItem asChild>
-            <a href="/g/?view=settings">
+            <a href={`/g/?view=settings&project=${encodeURIComponent(project)}`}>
               <Settings aria-hidden="true" className="size-4" />
               全局设置
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <a href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" aria-label="大屏（新标签页打开）" title="作战大屏（新标签页打开）">
+              <MonitorPlay aria-hidden="true" className="size-4" /> 大屏
+              <ArrowUpRight aria-hidden="true" className="ml-auto size-3.5 text-ink-3" />
             </a>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={toggle}>
@@ -1027,7 +1027,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           })),
           { id: 'global', label: '全局控制台', group: '态势', icon: LayoutDashboard, select: () => navigate('/g/') },
           { id: 'projects', label: '项目列表', group: '全局', icon: FolderKanban, select: () => navigate('/g/?view=projects') },
-          { id: 'settings', label: '设置', group: '全局', icon: Settings, select: () => navigate('/g/?view=settings') },
+          { id: 'settings', label: '设置', group: '全局', icon: Settings, select: () => window.location.assign(`/g/?view=settings&project=${encodeURIComponent(current)}`) },
           ...projects.map(p => ({ id: 'project:' + p.id, label: p.name, group: '切换项目', hint: p.id, icon: FolderKanban,
             current: current === p.id, select: () => switchProject(p.id) })),
         ]}

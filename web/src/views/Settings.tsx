@@ -1,5 +1,5 @@
 import { errorText } from '@/lib/error-text'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Cable, Check, Eye, EyeOff, FolderCog, KeyRound, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, Input, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, Skeleton, Spinner, Textarea } from '@cyber/ui'
 import { TabBar } from '@/components/TabBar'
@@ -66,16 +66,29 @@ const MODEL_PROVIDER_AUTO = '__auto__'
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]['id']
 
+const PROJECTS_PER_PAGE = 10
+const ProjectForm = memo(ProjectSettingsCard)
+
 export function SettingsPage() {
  const settings = useLoad(api.settings, [])
  const index = useLoad(api.projectIndex, [])
  const runtime = useLoad(api.runtimeSettings, [])
  const [tab, setTab] = useState<SettingsTab>('model')
  const [projectQuery, setProjectQuery] = useState('')
+ const [projectPage, setProjectPage] = useState(0)
  const query = projectQuery.trim().toLowerCase()
- const matches = new Set(index.data?.projects
-  .filter(p => !query || [p.name, p.id].some(value => value.toLowerCase().includes(query)))
-  .map(p => p.id))
+ const matches = useMemo(() => (index.data?.projects ?? []).filter(p =>
+   !query || p.name.toLowerCase().includes(query) || p.id.toLowerCase().includes(query)
+ ), [index.data, query])
+ const pages = Math.ceil(matches.length / PROJECTS_PER_PAGE)
+ const page = Math.min(projectPage, Math.max(0, pages - 1))
+ const start = page * PROJECTS_PER_PAGE
+ const visible = new Set(tab === 'projects'
+   ? matches.slice(start, start + PROJECTS_PER_PAGE).map(project => project.id) : [])
+ function filterProjects(value: string) {
+  setProjectQuery(value)
+  setProjectPage(0)
+ }
  const [dirtyProjects, setDirtyProjects] = useState<Set<string>>(new Set())
  const onDirty = useCallback((id: string, dirty: boolean) => {
   setDirtyProjects(current => {
@@ -96,19 +109,19 @@ export function SettingsPage() {
   window.addEventListener('beforeunload', prevent)
   return () => window.removeEventListener('beforeunload', prevent)
  }, [hasProjectDrafts])
- return <Page title="设置" subtitle="管理模型网关、扩展工具和各项目的运行参数。">
+ return <Page title="全局设置" subtitle="管理模型网关、扩展工具和各项目的运行参数。">
   <div className="saker-settings @container mx-auto w-full max-w-[104rem] space-y-6">
    <div className="saker-settings-bar flex flex-wrap items-center justify-between gap-2">
-    {/* Keep each panel mounted so switching never discards an unsaved draft. */}
+    {/* Keep stable panel IDs and retain edited cards across tab and page changes. */}
     <TabBar<SettingsTab> local tabs={SETTINGS_TABS} tab={tab} onTab={setTab}
      ariaLabel="设置分栏" tabId="settings-tab" panelId={id => `settings-panel-${id}`} />
     {tab === 'projects' && index.data && index.data.projects.length > 0 && (
      <div className="flex w-full items-center gap-3 sm:w-auto">
       <span role="status" className="saker-nums shrink-0 text-caption text-ink-2">
-       {matches.size} / {index.data.projects.length} 项目{dirtyProjects.size > 0 && ` · ${dirtyProjects.size} 个未保存`}
+       {matches.length} / {index.data.projects.length} 项目{dirtyProjects.size > 0 && ` · ${dirtyProjects.size} 个未保存`}
       </span>
       <Input className="min-w-0 flex-1 sm:w-60 sm:flex-none" type="search" aria-label="筛选项目设置"
-       placeholder="搜索名称或 ID" value={projectQuery} onChange={event => setProjectQuery(event.target.value)} />
+       placeholder="搜索名称或 ID" value={projectQuery} onChange={event => filterProjects(event.target.value)} />
      </div>
     )}
    </div>
@@ -122,7 +135,7 @@ export function SettingsPage() {
       <ExtensionsPanel settings={settings} />
       {settings.data?.gateway && <GatewayPanel settings={settings} />}
      </div>
-     <EgressStatusPanel />
+     <EgressStatusPanel active={tab === 'model'} />
     </section>
    </div>
    <div role="tabpanel" id="settings-panel-defaults" aria-labelledby="settings-tab-defaults" hidden={tab !== 'defaults'}>
@@ -141,13 +154,19 @@ export function SettingsPage() {
     {index.error && <Callout tone="destructive">{index.error}</Callout>}
     {index.loading && !index.data && <Skeleton className="h-36 w-full rounded-xl" />}
     {index.data && index.data.projects.length === 0 && <EmptyState title="暂无项目" description="创建项目后，可在这里调整它的运行参数。" />}
+    {pages > 1 && <Pagination label="项目设置分页"
+      previous={page > 0 ? () => setProjectPage(page - 1) : undefined}
+      next={page + 1 < pages ? () => setProjectPage(page + 1) : undefined}>
+      {start + 1}–{Math.min(start + PROJECTS_PER_PAGE, matches.length)} / {matches.length}
+    </Pagination>}
     {index.data && (
      <div className="grid items-start gap-4 @min-[70rem]:grid-cols-2">
-      {query && !matches.size && index.data.projects.length > 0 && <EmptyState title="没有匹配的项目"
-       action={<Button variant="outline" size="sm" onClick={() => setProjectQuery('')}>清空筛选</Button>} />}
-      {/* Filter by visibility so an unsaved card never loses its local draft. */}
-      {index.data.projects.map(project => <div key={project.id} hidden={!matches.has(project.id)} className="min-w-0">
-       <ProjectSettingsCard project={project} defaults={index.data!} onSaved={index.reload} onDirty={onDirty} />
+      {query && !matches.length && index.data.projects.length > 0 && <EmptyState title="没有匹配的项目"
+       action={<Button variant="outline" size="sm" onClick={() => filterProjects('')}>清空筛选</Button>} />}
+      {/* Only dirty cards need to survive leaving the visible page. */}
+      {index.data.projects.filter(project => visible.has(project.id) || dirtyProjects.has(project.id)).map(project =>
+       <div key={project.id} hidden={!visible.has(project.id)} className="min-w-0">
+       <ProjectForm project={project} defaults={index.data!} onSaved={index.reload} onDirty={onDirty} />
       </div>)}
      </div>
     )}
@@ -291,8 +310,8 @@ function GatewayPanel({ settings }: { settings: AsyncState<SettingsView> }) {
  * this machine cannot reach the probe target through the saved egress. A check
  * that cannot run (`probe_error`) is reported separately, never as red.
  */
-function EgressStatusPanel() {
-  const status = usePoll(() => api.egress('cached'), 30_000, [])
+function EgressStatusPanel({ active }: { active: boolean }) {
+  const status = usePoll(() => api.egress('cached'), active ? 30_000 : 0, [])
   const [probing, setProbing] = useState(false)
   const [error, setError] = useState('')
   const probedOnMount = useRef(false)

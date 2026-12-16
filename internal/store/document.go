@@ -141,7 +141,7 @@ func (s *Store) currentGoalLocked() *model.Goal {
 	var current *model.Goal
 	for i := range s.db.Goals {
 		g := &s.db.Goals[i]
-		if !g.Closed && (current == nil || g.CreatedAt.Before(current.CreatedAt)) {
+		if !g.Closed && !g.Met && (current == nil || g.CreatedAt.Before(current.CreatedAt)) {
 			current = g
 		}
 	}

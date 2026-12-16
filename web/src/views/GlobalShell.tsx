@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, type ComponentType } from 'react'
 import {
+  ArrowLeft,
   ArrowUpRight,
   BookOpen,
   FolderKanban,
@@ -79,7 +80,32 @@ function FleetRoute() {
 export function GlobalShell() {
   const location = useConsoleLocation()
   const initialParams = new URLSearchParams(location.search)
-  const requested = GLOBAL_VIEWS.find((item) => item.id === initialParams.get('view'))
+  if (initialParams.get('view') === 'settings') {
+    return <SettingsRoute project={initialParams.get('project')} />
+  }
+  return <ConsoleHome initialParams={initialParams} />
+}
+
+function SettingsRoute({ project }: { project: string | null }) {
+  useEffect(() => { document.title = pageTitle(['全局设置']) }, [])
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-surface-1">
+      <nav aria-label="设置导航" className="flex shrink-0 items-center gap-4 border-b border-hairline bg-card px-4 py-2 sm:px-8">
+        <a className="inline-flex items-center gap-1.5 text-caption text-ink-2 hover:text-primary"
+          href={project ? `/p/${encodeURIComponent(project)}/` : '/g/'}>
+          <ArrowLeft className="size-4" />{project ? '返回项目' : '返回全局控制台'}
+        </a>
+        {project && <a className="ml-auto text-caption text-ink-3 hover:text-primary" href="/g/">全局控制台</a>}
+      </nav>
+      <div className="mx-auto min-h-0 w-full max-w-[88rem] flex-1">
+        <Suspense fallback={<PageSkeleton />}><SettingsPage /></Suspense>
+      </div>
+    </div>
+  )
+}
+
+function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
+  const requested = [...GLOBAL_NAV, ...GLOBAL_HIDDEN_VIEWS].find(item => item.id === initialParams.get('view'))
   // 深链接 /g/?vuln=<id> 也要落到漏洞库：没有 view 时按详情参数推断，
   // 否则分享出去的漏洞详情链接会停在态势页。
   const view = requested?.id ?? (initialParams.get('vuln') ? 'vulns' : 'fleet')
@@ -134,7 +160,7 @@ export function GlobalShell() {
           )}
           <ConsoleRailPreferences>
             <SideNav
-              active={view === SETTINGS.id}
+              active={false}
               icon={SETTINGS.icon}
               label={SETTINGS.label}
               onClick={() => select(SETTINGS.id)}
@@ -199,10 +225,8 @@ export function GlobalShell() {
               <Knowledge />
             ) : view === 'vulns' ? (
               <Vulns projects={list} />
-            ) : view === 'pocs' ? (
-              <POCs />
             ) : (
-              <SettingsPage />
+              <POCs />
             )}
           </Suspense>}
         </div>

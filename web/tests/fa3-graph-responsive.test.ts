@@ -131,7 +131,7 @@ test('the legend pins its title row and scrolls its body inside the bounded stac
   const card = String(legend.props.className)
   assert.ok(card.includes('saker-graph-dock'), 'width is clamped by the map')
   assert.ok(card.includes('flex'), 'the card is a column so its body can shrink')
-  assert.ok(card.includes('min-h-10'), 'it shrinks inside the stack, but never below its title row')
+  assert.ok(card.includes('min-h-8'), 'it shrinks inside the stack, but never below its title row')
 
   // The header is the collapse control; it must never scroll away with the body.
   const header = () => renderer!.root.findAllByType('button')[0]
@@ -215,9 +215,10 @@ test('returning to the graph restores its cards for the same project', async (t)
   const expanded = () => [...toggles().map(button => button.props['aria-expanded']), details().props.open]
 
   await act(async () => { renderer = create(renderView(true)) })
-  assert.deepEqual(expanded(), [true, false, false, false])
+  assert.deepEqual(expanded(), [false, false, false, false])
   await act(async () => {
-    const [, legend, filters] = toggles()
+    const [commander, legend, filters] = toggles()
+    commander.props.onClick()
     legend.props.onClick()
     filters.props.onClick()
     details().props.onToggle({ currentTarget: { open: true } })
@@ -236,7 +237,7 @@ test('returning to the graph restores its cards for the same project', async (t)
   await visit(false)
   location.pathname = '/p/second/'
   await visit(true)
-  assert.deepEqual(expanded(), [true, false, false, false], 'another project starts with its own defaults')
+  assert.deepEqual(expanded(), [false, false, false, false], 'another project starts with its own defaults')
 })
 
 test('重新布局 sits on the toolbar row, the labels switch states its state, the focus overlay is gone', async () => {

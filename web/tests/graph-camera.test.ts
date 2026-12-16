@@ -8,6 +8,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   OPEN_ZOOM,
+  orbitOpeningCamera,
+  readableCamera,
   cameraStorageKey,
   focusCamera,
   layoutBounds,
@@ -98,4 +100,20 @@ test('focusCamera clamps insets and refuses a missing canvas', () => {
 test('cameraStorageKey keeps one camera per project', () => {
   assert.notEqual(cameraStorageKey('proj-a'), cameraStorageKey('proj-b'))
   assert.match(cameraStorageKey('proj-a'), /proj-a/)
+})
+
+test('an extreme overview must not reopen as unreadable dots', () => {
+  const camera = { x: 21, y: 13, k: 0.04 }
+  assert.equal(readableCamera(camera), null)
+  assert.equal(readableCamera({ ...camera, k: 5 }), null)
+  assert.deepEqual(readableCamera({ ...camera, k: 1.2 }), { ...camera, k: 1.2 })
+})
+
+test('orbit opens around the hub with the first ring in view', () => {
+  // Bounding only the populated arc shifted the centre. A fixed minimum
+  // zoom could leave only spokes on screen for a broad first ring.
+  assert.deepEqual(orbitOpeningCamera([160, 800], 1000, 720), { x: 500, y: 360, k: 0.82 })
+  assert.deepEqual(orbitOpeningCamera([600, 1200], 1000, 720), { x: 500, y: 360, k: 0.5 })
+  assert.deepEqual(orbitOpeningCamera([160, 500], 1000, 720), { x: 500, y: 360, k: 0.6 })
+  assert.equal(orbitOpeningCamera([], 1000, 720), null)
 })

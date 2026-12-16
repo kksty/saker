@@ -1,3 +1,4 @@
+import { summaryParagraphs } from '@/lib/graph-summary'
 // The pinned node inspector (moved verbatim out of GraphView.tsx by T6, docs/33
 // §4.6). It is loaded with React.lazy so the ~800 lines of fact/intent detail
 // actions do not sit in the GraphView chunk. The logic below is unchanged: this
@@ -472,7 +473,7 @@ function NodeWorkspace({
   const detailFact = detail.data?.fact
   const fullIntent = intentTextOmitted ? intentText.data : undefined
   const heading = detailFact?.title || fullIntent?.title || node.label
-  const summary = detailFact?.summary ?? fullIntent?.description ?? node.sub
+  const summary = summaryParagraphs(detailFact?.summary ?? fullIntent?.description ?? node.sub)
   // The graph's fact record is a lightweight summary and usually has no `doc`;
   // the full text (断言 + 复现过程) comes back on the detail read. Prefer that,
   // fall back to the record's own doc, and render nothing when both are blank.
@@ -695,13 +696,16 @@ function NodeWorkspace({
           scrolls vertically, so lay the ScrollArea content out as a block: it
           stays 100% of the 360px panel and text wraps. */}
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]]:overscroll-contain [&_[data-radix-scroll-area-viewport]>div]:!block">
-        <div className="min-w-0 space-y-5 p-4 text-[12px] leading-5 sm:p-5">
+        <div className="min-w-0 space-y-4 p-4 text-[12px] leading-5">
           <div className="min-w-0 space-y-3">
             <h2 className="saker-break text-base font-semibold leading-6 text-ink">{heading}</h2>
-            {summary && (
-              <section aria-label="摘要" className="min-w-0 space-y-1.5">
-                <h3 className="text-xs font-medium text-ink-3">摘要</h3>
-                <p className="whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink-2">{summary}</p>
+            {summary.length > 0 && (
+              <section aria-label="摘要" className="min-w-0 space-y-2 text-[13px] leading-[1.7] text-ink-2">
+                {summary.map((paragraph, index) => (
+                  <p key={index} className={cn('break-words', paragraph.structured ? 'whitespace-pre-line' : 'whitespace-normal')}>
+                    {paragraph.text}
+                  </p>
+                ))}
               </section>
             )}
             {intentTextOmitted && intentText.error && (

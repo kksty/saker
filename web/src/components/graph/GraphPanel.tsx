@@ -961,7 +961,6 @@ export function GraphPanel({
           >
             {exportBusy ? <LoaderCircle className="size-4 motion-safe:animate-spin" /> : <Download className="size-4" />}
             <span className="whitespace-nowrap">{exportBusy ? '正在导出' : '导出全图'}</span>
-            <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-ink-3">JSON</span>
           </Button>
           <Button
             size="sm"
@@ -1218,12 +1217,14 @@ export function GraphPanel({
               model={model}
               palette={palette}
               layout={activeLayout}
-              defaultSide={stageWidth >= 2000 ? 184 : stageWidth >= 1150 ? 160 : undefined}
+              defaultSide={stageWidth >= 1150 ? 196 : 176}
               live={running > 0}
               matches={matches}
               timeGate={timeGate}
               onCenter={(x, y) => canvas.current?.centerOn(x, y)}
               onFit={() => canvas.current?.fit()}
+              onZoom={(factor) => canvas.current?.zoom(factor)}
+              onReset={() => canvas.current?.zoomTo(1)}
             />}
             {compactMap && (
               <Button size="sm" variant="outline" className="bg-card/95 shadow-lifted" aria-expanded={minimapOpen} onClick={() => setMinimapOpen((value) => !value)}>

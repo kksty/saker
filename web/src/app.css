@@ -1005,11 +1005,7 @@
   max-block-size: max(3.125rem, calc(var(--graph-overlay-height) * 0.48 - var(--graph-filter-offset)));
 }
 .saker-graph-stack {
-  /* Wider than the filter card: the legend is a two-column swatch list and the
-     commander card carries a phase line plus running directions. The old
-     12.5–17rem column wrapped every status label and forced the cards to grow
-     tall; ~16–20rem gives each column room without taking the map's centre. */
-  inline-size: clamp(16rem, 18cqi, 20rem);
+  inline-size: clamp(13.75rem, 16cqi, 16rem);
   min-block-size: 3.5rem;
   /* Goal, commander and an open legend share the column. Goal and commander are
      always whole; the legend takes the remaining height (GraphLegend flexes only
@@ -1349,13 +1345,45 @@
 /* Workspace switcher and quick actions stay reachable in both rail sizes. */
 .saker-console-links {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: center;
   gap: 4px;
-  padding: 4px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 15px;
-  box-shadow: 0 3px 9px #00000008;
+  padding: 4px 0;
+}
+.saker-console-links .saker-switch-console {
+  grid-column: auto;
+  min-height: 34px;
+  gap: 7px;
+  padding: 4px 7px;
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+}
+.saker-console-links .saker-console-icon {
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  color: var(--ink-2);
+}
+.saker-console-links .saker-console-action { min-height: 34px; }
+.saker-graph-stack .saker-section-title { font-size: 12px; line-height: 18px; font-weight: 550; }
+.saker-graph-stack .saker-section-title + span { min-width: 0; }
+.saker-graph-stack > .saker-scroll > div { border-radius: 10px; box-shadow: 0 2px 6px #00000008; }
+.saker-graph-header .saker-page-tools > .saker-page-actions { gap: 6px; }
+.saker-graph-header .saker-page-actions > button {
+  height: 30px;
+  padding-inline: 9px;
+  border-radius: 8px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.saker-graph-header .saker-page-actions > button svg { width: 14px; height: 14px; }
+.saker-graph-header .saker-page-actions > button:disabled { opacity: .48; }
+.saker-graph-header .saker-page-actions > button:enabled:hover { border-color: var(--ring); }
+.saker-graph-stack button[aria-expanded="true"] { color: var(--primary); background: var(--surface-2); }
+@media (pointer: coarse) {
+  .saker-graph-header .saker-page-actions > button, .saker-graph-stack button[aria-expanded] { min-height: 38px; }
 }
 .saker-switch-console, .saker-console-action {
   display: flex;

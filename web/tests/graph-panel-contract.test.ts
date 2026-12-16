@@ -65,9 +65,16 @@ test('the node panel summary wraps at words, not inside every word', () => {
   // Same wrapping bug as the vulnerability summary: saker-break's
   // overflow-wrap:anywhere chopped URLs and JSON keys mid-word even when the
   // whole token would have fit on the next line.
-  assert.match(
-    panel,
-    /<p className="whitespace-pre-wrap break-words text-\[12px\] leading-relaxed text-ink-2">\{summary\}<\/p>/,
-  )
+  assert.match(panel, /'break-words', paragraph.structured .*'whitespace-normal'/)
+  assert.doesNotMatch(panel.slice(panel.indexOf('aria-label="摘要"'), panel.indexOf('intentTextOmitted && intentText.error')), /overflow-wrap:anywhere/)
   assert.ok(!panel.includes('saker-break whitespace-pre-wrap text-[13px]'))
+})
+
+test('summary separates paragraphs and keeps lists distinct from soft-wrapped prose', async () => {
+  const { summaryParagraphs } = await import('../src/lib/graph-summary.ts')
+  assert.deepEqual(summaryParagraphs('  第一行\r\n  接续  \n \n\n- 甲\n- 乙  '), [
+    { text: '第一行\n  接续', structured: false },
+    { text: '- 甲\n- 乙', structured: true },
+  ])
+  assert.deepEqual(summaryParagraphs(' \n  '), [])
 })

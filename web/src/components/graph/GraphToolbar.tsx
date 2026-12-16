@@ -172,10 +172,10 @@ export function GraphViewPanel({
         variant="ghost"
         className={`w-full justify-start gap-1.5 ${showLabels ? ON : ''}`}
         aria-pressed={showLabels}
-        title={showLabels ? '意图标签已显示：点一下隐藏' : '意图标签已隐藏：点一下显示'}
+        title={showLabels ? '恢复默认标题长度和选中时的明暗变化' : '放宽浮动标题长度，选中时保留其他标签亮度'}
         onClick={onToggleLabels}
       >
-        <Tags className="h-3.5 w-3.5" /> 意图标签
+        <Tags className="h-3.5 w-3.5" /> 强调标签
         <span className="ml-auto text-[11px] text-ink-3">{showLabels ? '开' : '关'}</span>
       </Button>
       {/* 时间轴：原先在条上单独占一个时钟键，收进这里；展开时 footer 才存在。 */}

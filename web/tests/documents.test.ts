@@ -14,6 +14,7 @@ import {
   documentSaveBody,
   documentSaveError,
   draftChange,
+  historyMatches,
   documentRevisionNote,
   recordedTime,
   revisionLine,
@@ -154,4 +155,18 @@ test('a goal document save keeps the goal id from the draft base', () => {
   assert.deepEqual(documentSaveBody({ revision: 1, goal_id: 'first' }, 'Draft'), {
     text: 'Draft', revision: 1, goal_id: 'first',
   })
+})
+
+test('a disappeared goal keeps the draft blocked until its base is available', () => {
+  assert.match(draftChange({ goal_id: 'a', revision: 1 }, undefined), /草稿仍保留/)
+})
+
+test('history from an independent read must match the card identity and version', () => {
+  const doc = {goal_id: 'a', revision: 2}
+  const history = {goal_id: 'a', revisions: [{revision: 2}]}
+  assert.ok(historyMatches(doc, history))
+  assert.ok(!historyMatches(doc, {...history, goal_id: 'b'}))
+  assert.ok(!historyMatches(doc, {revisions: history.revisions}))
+  assert.ok(!historyMatches({...doc, revision: 3}, history))
+  assert.ok(historyMatches({revision: 0}, {revisions: []}))
 })

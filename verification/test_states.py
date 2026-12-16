@@ -15,6 +15,17 @@ class StateChecks(unittest.TestCase):
         # Trigger on a real reachable edge. In particular the settlement
         # mutant cannot fire until a real park has been committed.
         faults = {
+            "editor": ("history", lambda s, t: (*t[:3], s[0])),
+            "document-put": ("invalid", lambda s, t: (*s, 1)),
+            "current-goal": ("met", lambda s, t: (*t[:2], 0)),
+            "fleet": ("local", lambda s, t: (t[0], ())),
+            "library-labels": ("write-error", lambda s, t: (1, 0)),
+            "traffic-view": ("late", lambda s, t: (s[0], (3-s[0], 0, 0), False)),
+            "review-record": ("reject", lambda s, t: (2, t[1])),
+            "eval-record": ("unjudged", lambda s, t: (t[0], t[1]+1, t[2])),
+            "host-view": ("missing", lambda s, t: (None, None, "ready")),
+            "node-view": ("poll", lambda s, t: (*t[:3], t[2])),
+            "pause-view": ("read", lambda s, t: (*t[:2], t[1])),
             "settlement": ("1.done", lambda s, t: (1, "done", "done") if s[1] == "parked" else t),
             "wait": ("duplicate", lambda s, t: (*t[:3], 2)),
             "archive-ui": ("reject", lambda s, t: ("imported", *s[1:])),
@@ -51,6 +62,20 @@ class StateChecks(unittest.TestCase):
             with self.subTest(spec=spec.name):
                 with self.assertRaisesRegex(Counterexample, " => "):
                     check(replace(spec, edges=mutant))
+
+    def test_editor_loss_on_refresh(self):
+        # Refresh and replacement may both happen before a save. Losing an
+        # open draft on refresh must fail even when no goal is left to show.
+        spec = next(m for m in specs() if m.name == "editor")
+
+        def lose_draft(s):
+            for event, t in spec.edges(s):
+                if event == "refresh" and not s[0]:
+                    t = (None, None, None, None)
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "close -> edit -> refresh"):
+            check(replace(spec, edges=lose_draft))
 
     def test_closed_cycle(self):
         spec = next(m for m in specs() if m.name == "settings")

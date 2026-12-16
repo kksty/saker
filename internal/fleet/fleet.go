@@ -227,7 +227,7 @@ func Build(now time.Time, sources []Source, nodes []executor.NodeInfo, health ma
 	return out
 }
 
-// tokenSeries buckets finished runs by their end minute (the moment the
+// tokenSeries buckets runs by end minute (start minute while live, before the
 // harness reports the total) and keeps the last three hours. Sparse on
 // purpose: a quiet minute is not worth a JSON object, and the console fills the
 // gaps for its window.
@@ -247,7 +247,7 @@ func tokenSeries(runs []model.Run, now time.Time) []TokenPoint {
 		if r.EndedAt != nil {
 			at = *r.EndedAt
 		}
-		at = at.Truncate(time.Minute)
+		at = at.UTC().Truncate(time.Minute)
 		if at.Before(start) || at.After(end) {
 			continue
 		}

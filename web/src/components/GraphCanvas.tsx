@@ -13,7 +13,7 @@ import {
 } from '@/graph/sim'
 import { PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, paint, wrapText, type Camera } from '@/graph/render'
 import type { GraphPalette } from '@/graph/palette'
-import { layoutBounds, openCamera, parseCamera, focusCamera, type NodeExtent } from '@/graph/camera'
+import { layoutBounds, MIN_OPEN_ZOOM, orbitOpeningCamera, readableCamera, openCamera, parseCamera, focusCamera, type NodeExtent } from '@/graph/camera'
 import { focusFadeMix, initialFocusFade } from '@/graph/focus-fade'
 import { MESSAGE_PULSE_MS, queueMessagePulses, type MessagePair, type MessagePulse } from '@/graph/message-pulses'
 import { GraphIndex, edgeHitTest, pickAt as pickLinear, type GraphPick } from '@/graph/hit'
@@ -202,7 +202,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const perfPublishedAt = useRef(0)
   const firstPaintMs = useRef(0)
   const firstTotalMs = useRef(0)
-  // The saved camera (or, on a first visit, the fixed-zoom centre) is decided
+  // The saved camera (or, on a first visit, the readable centre) is decided
   // once. After that the camera belongs to the operator: polls, resizes and
   // layout switches must not move it (no fit-to-canvas).
   const centeredRef = useRef(false)
@@ -544,14 +544,17 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       paintOnce()
       start()
     }
-    const onVisibility = () => setPaused(document.visibilityState === 'hidden')
+    let intersecting = true
+    const onVisibility = () => setPaused(!intersecting || document.visibilityState === 'hidden')
     document.addEventListener('visibilitychange', onVisibility)
     onVisibility()
     let observer: IntersectionObserver | null = null
     if (el && typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver((entries) => {
         const entry = entries[entries.length - 1]
-        if (entry) setPaused(!entry.isIntersecting)
+        if (!entry) return
+        intersecting = entry.isIntersecting
+        onVisibility()
       })
       observer.observe(el)
     }
@@ -801,6 +804,13 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }
 
   function paintOnce() {
+    if (pausedRef.current) return
+    // A simulation tick or direct hover paint already includes the latest
+    // wheel/pan coordinates. Retire the redundant queued interaction paint.
+    if (paintRafRef.current) {
+      cancelAnimationFrame(paintRafRef.current)
+      paintRafRef.current = 0
+    }
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     const sim = simRef.current
@@ -863,6 +873,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     })
     // 验收钩子：这一帧的绘制耗时写进 data-frame-ms（每 500ms 一次，不全量写 DOM）。
     // 星图观感是纯绘制改动，成本必须能从页面直接读到，不用另开 profiler。
+    lastPaintRef.current = now
     const cost = performance.now() - paintStart
     if (firstPaintMs.current === 0) firstPaintMs.current = cost
     // 整帧成本 = 本次模拟步进 + 绘制，和 2D 基线的「稳态每帧」同口径；绘制单独
@@ -977,7 +988,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       rafRef.current = requestAnimationFrame(loop)
       return
     }
-    lastPaintRef.current = now
     paintOnce()
     rafRef.current = requestAnimationFrame(loop)
   }
@@ -1061,7 +1071,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
 
   /**
    * Place the camera for the first layout that has a canvas to live in: layout
-   * centre at the viewport centre, at the fixed opening zoom. Returns false
+   * centre at the viewport centre, at the readable opening zoom. Returns false
    * while either the layout or the canvas size is still missing, so the caller
    * can retry when it arrives.
    */
@@ -1069,11 +1079,18 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const sim = simRef.current
     const { w, h } = sizeRef.current
     if (!sim) return false
-    if (sim.mode === 'orbit' && w && h && sim.nodes.length) {
-      fit({ capAtOne: true, margin: 0.09 })
+    const orbit = sim.mode === 'orbit' && orbitOpeningCamera(sim.orbits, w, h)
+    if (orbit) {
+      camRef.current = orbit
       return true
     }
-    const cam = openCamera(nodeExtents(sim.nodes, sim.mode === 'layered'), w, h)
+    const extents = nodeExtents(sim.nodes, sim.mode === 'layered')
+    const bounds = layoutBounds(extents)
+    if (!bounds) return false
+    const k = Math.max(MIN_OPEN_ZOOM, Math.min(1,
+      (w - 80) / Math.max(1, bounds.maxX - bounds.minX),
+      (h - 96) / Math.max(1, bounds.maxY - bounds.minY)))
+    const cam = openCamera(extents, w, h, k)
     if (!cam) return false
     camRef.current = cam
     return true
@@ -1081,7 +1098,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
 
   /**
    * The camera this canvas opens with: the operator's saved view for this
-   * project when there is one, otherwise the fixed-zoom centre. Called once;
+   * project when there is one, otherwise the readable centre. Called once;
    * returns false while it still has to wait for data or a canvas size.
    *
    * The opening centre is not persisted: it is derived from the layout, and a
@@ -1089,7 +1106,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
    * half-loaded one. Only the operator's own moves are saved.
    */
   function openingCamera(): boolean {
-    const saved = readSavedCamera()
+    const saved = readableCamera(readSavedCamera())
     if (saved) {
       camRef.current = saved
       return true
