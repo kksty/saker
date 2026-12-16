@@ -139,32 +139,6 @@ export interface PaintOptions {
   /** Left-edge card width in CSS px (the filter card), 0 when it is not drawn.
    *  Labels keep right of it for the same reason as the dock. */
   leftInset?: number
-  /**
-   * Filled by `paint` with the screen-space title rectangles of the intent
-   * labels it drew. The canvas keeps this array and uses it for hit-testing:
-   * at overview zoom the title sits outside the tiny node glyph, so without
-   * the rectangle the visible name is not the thing the pointer finds.
-   */
-  hitLabels?: LabelHit[]
-}
-
-/** One screen-space intent title, in canvas CSS pixels. `paint` writes these in
- *  draw order; the last entry is the one painted on top. */
-export interface LabelHit {
-  id: string
-  x1: number
-  y1: number
-  x2: number
-  y2: number
-}
-
-/** The topmost drawn title under one canvas-space point (x/y in CSS pixels). */
-export function labelHitAt(labels: readonly LabelHit[], x: number, y: number): string | null {
-  for (let i = labels.length - 1; i >= 0; i--) {
-    const label = labels[i]
-    if (x >= label.x1 && x <= label.x2 && y >= label.y1 && y <= label.y2) return label.id
-  }
-  return null
 }
 
 /**
@@ -430,9 +404,12 @@ export function halfExtentX(n: GraphNode, layered: boolean): number {
 }
 
 /** Distance from the centre to the drawn boundary in a given direction. */
-function boundaryAlong(n: GraphNode, ux: number, uy: number): number {
+function boundaryAlong(n: GraphNode, ux: number, uy: number, layered = false): number {
   if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
-  if (n.type === 'step') return 8
+  // A force/orbit step is a small diamond; the chain-tree step is a pill whose
+  // measured box is much wider. Using the diamond radius for a layered step
+  // ended backward cross-links (and their arrowheads) inside the pill.
+  if (n.type === 'step' && !layered) return 8
   const tx = Math.abs(ux) > 1e-6 ? n.w / Math.abs(ux) : Infinity
   const ty = Math.abs(uy) > 1e-6 ? n.h / Math.abs(uy) : Infinity
   return Math.min(tx, ty)
@@ -490,8 +467,8 @@ export function edgeCurve(
   const d = Math.max(Math.hypot(dx, dy), 0.001)
   const ux = dx / d
   const uy = dy / d
-  const r1 = boundaryAlong(s, ux, uy)
-  const r2 = boundaryAlong(t, ux, uy)
+  const r1 = boundaryAlong(s, ux, uy, layered)
+  const r2 = boundaryAlong(t, ux, uy, layered)
   const sx = s.x + ux * r1
   const sy = s.y + uy * r1
   const tx = t.x - ux * r2
@@ -629,14 +606,8 @@ const visibleBuffer: GraphNode[] = []
 export const LOD_SHAPES_K = 0.22
 /** Above this zoom fact names are worth their measured box. */
 export const LOD_FACT_LABEL_K = 1.25
-/** Force-map step titles: readable at 1:1 and above. Below this the title is
- *  drawn in screen space instead of as tiny scaled text. */
-export const LOD_STEP_LABEL_K = 1
-
-/** Below this zoom an intent title is painted in screen space: scaling a 12px
- *  title down would make it unreadable (and it is not a choice of the
- *  background-label budget). */
-export const SCREEN_INTENT_LABEL_K = 1
+/** Force-map step titles: same threshold the painter always used. */
+export const LOD_STEP_LABEL_K = 1.05
 
 export interface Lod {
   /** Draw full pills/paths; false = dots and short straight lines only. */
@@ -1097,6 +1068,22 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: numbe
   return out
 }
 
+// Text width is a pure function of (font, text). The fitted-overview title pass
+// measured the same labels on every painted frame; cache the widths.
+const WIDTH_CACHE_LIMIT = 4096
+const widthCache = new Map<string, number>()
+
+/** `ctx.measureText(text).width`, cached per (font, text). */
+export function textWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  const key = `${ctx.font}\u0000${text}`
+  const cached = widthCache.get(key)
+  if (cached !== undefined) return cached
+  const width = ctx.measureText(text).width
+  if (widthCache.size >= WIDTH_CACHE_LIMIT) widthCache.clear()
+  widthCache.set(key, width)
+  return width
+}
+
 // ---------------------------------------------------------------------------
 // Multi-line pill labels. A pill is read, not skimmed: a 300px single line of
 // CJK forces the reader to pan, and it pushes the chain-tree columns apart. Two
@@ -1209,7 +1196,6 @@ function edgesInDrawOrder(edges: readonly GraphEdge[]): GraphEdge[] {
 export function paint(o: PaintOptions) {
   const { ctx, width, height, dpr, cam, nodes, edges, byId, palette = DEFAULT_GRAPH_PALETTE } = o
   const { colors, rings } = palette
-  if (o.hitLabels) o.hitLabels.length = 0
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.globalAlpha = 1
   paintBackground(ctx, width, height, cam, palette)
@@ -1270,11 +1256,6 @@ export function paint(o: PaintOptions) {
   }
 
   const orbit = Boolean(o.orbits?.length)
-  // Intent titles are readable without zooming in: below 1:1 the glyph is a
-  // small dot/pill, so the name is painted as a screen-space label instead of
-  // being scaled to a few pixels. Orbit draws titles this way at every zoom
-  // because its step glyph is only a diamond.
-  const screenTitlesActive = orbit || cam.k < SCREEN_INTENT_LABEL_K
   if (orbit) {
     const outer = Math.hypot(Math.max(Math.abs(vp.x0), Math.abs(vp.x1)), Math.max(Math.abs(vp.y0), Math.abs(vp.y1)))
     const inner = Math.hypot(Math.max(0, vp.x0, -vp.x1), Math.max(0, vp.y0, -vp.y1))
@@ -1421,6 +1402,9 @@ export function paint(o: PaintOptions) {
   if (!reuse) curveCache.clear()
 
   for (const e of edgesInDrawOrder(edges)) {
+    // Placement-only (a completed goal's converging evidence/support lines):
+    // the goal node is the completion marker, the canvas draws no line into it.
+    if (e.layoutOnly) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
@@ -1620,6 +1604,7 @@ export function paint(o: PaintOptions) {
   // "引用"/"固定" and a hard prerequisite as "必要前提", because the same line
   // used to mean both. Labels stay off the resting picture; the pointer asks.
   for (const e of edges) {
+    if (e.layoutOnly) continue
     const kind = e.kind
     if (
       kind !== 'premise' &&
@@ -1656,8 +1641,6 @@ export function paint(o: PaintOptions) {
     // In the chain-tree view the step is a pill: its title is inside the node,
     // so there is no floating label to collide with the fan of produced facts.
     if (o.layered || orbit) continue
-    // The screen-title pass below draws every intent name at overview zoom.
-    if (screenTitlesActive) continue
     const isSel = n.id === o.selected
     const isHover = n.id === o.hovered
     const isMatch = o.matches?.has(n.id) === true
@@ -1683,8 +1666,6 @@ export function paint(o: PaintOptions) {
   if (!level.shapes) {
     for (const n of visible) {
       if (n.type === 'fact' || (orbit && n.type === 'step')) continue
-      // Intent names have their own screen-space pass at this zoom.
-      if (screenTitlesActive && n.type === 'step') continue
       if (o.layered && n.type === 'step' &&
           (n.id === o.hovered || n.id === o.selected || n.id === o.keyboardFocus || n.id === o.activeMatch)) continue
       const isSel = n.id === o.selected
@@ -1754,25 +1735,6 @@ export function paint(o: PaintOptions) {
     const born = o.appear.get(n.id)
     const age = o.motion && born !== undefined ? o.time - born : 9999
     const entry = o.motion && age < 360 ? 0.55 + 0.45 * (age / 360) : 1
-
-    // At 50% a 12px title would occupy six pixels. Keep the card footprint,
-    // status and a readable label on the subject instead of rasterising every line.
-    if (level.shapes && o.layered && cam.k < 0.55 && n.type === 'step' &&
-        !isSel && !isHover && !keyboard && !isMatch && !n.mainLine && !n.aggregate?.folded && n.status !== 'running') {
-      ctx.fillStyle = colors.surface
-      ctx.globalAlpha = alpha * fadeIn(n.id)
-      ctx.fillRect(n.x - n.w, n.y - n.h, n.w * 2, n.h * 2)
-      ctx.fillStyle = color
-      ctx.globalAlpha *= 0.22
-      ctx.fillRect(n.x - n.w, n.y - n.h, n.w * 2, n.h * 2)
-      ctx.globalAlpha = alpha
-      ctx.fillRect(n.x - n.w, n.y - n.h, 2 / cam.k, n.h * 2)
-      if (n.aggregate?.findings) {
-        ctx.fillStyle = colors.caution
-        ctx.fillRect(n.x + n.w - 4 / cam.k, n.y - n.h, 4 / cam.k, 4 / cam.k)
-      }
-      continue
-    }
 
     if (!level.shapes) {
       // Dot-level zoom: one dot per node, no pill, no per-node text. The
@@ -1945,39 +1907,34 @@ export function paint(o: PaintOptions) {
       // 药丸里的字一律画出来：选中态只按 selectionLabelAlpha 压暗链外标签，
       // 不再整段跳过（跳过会留下有形状没字的药丸）。project 是画布语境节点，
       // 不参与选中链压暗。
-      // Below 1:1 the pill shrinks with the camera; drawing its title at the
-      // same scale would make 12px text unreadable. The screen-title pass below
-      // draws the very same words at a fixed 12px instead.
-      if (!(screenTitlesActive && o.layered && n.type === 'step')) {
-        const textAlpha = alpha * (n.type === 'project' ? 1 : labelAlpha(n.id))
-        ctx.globalAlpha = textAlpha
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        // The label is pre-wrapped by measureNodes; a node measured before the
-        // wrap pass existed (tests, a stale model) still renders one ellipsised
-        // line instead of nothing.
-        const lines =
-          n.labelLines && n.labelLines.length > 0
-            ? n.labelLines
-            : [fitText(ctx, n.label, w - 16)]
-        const hasModel = n.type === 'step' && Boolean(n.model)
-        const titleLineH = 16
-        const modelLineH = 15
-        const blockH = lines.length * titleLineH + (hasModel ? modelLineH : 0)
-        let ty = n.y - blockH / 2 + titleLineH / 2
-        ctx.font = `600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
-        ctx.fillStyle = color
-        for (const line of lines) {
-          ctx.fillText(line, n.x, ty)
-          ty += titleLineH
-        }
-        if (hasModel) {
-          ctx.font = '500 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
-          ctx.fillStyle = colors.ink2
-          ctx.fillText(fitText(ctx, n.model!, w - 16), n.x, ty)
-        }
-        ctx.globalAlpha = alpha
+      const textAlpha = alpha * (n.type === 'project' ? 1 : labelAlpha(n.id))
+      ctx.globalAlpha = textAlpha
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      // The label is pre-wrapped by measureNodes; a node measured before the
+      // wrap pass existed (tests, a stale model) still renders one ellipsised
+      // line instead of nothing.
+      const lines =
+        n.labelLines && n.labelLines.length > 0
+          ? n.labelLines
+          : [fitText(ctx, n.label, w - 16)]
+      const hasModel = n.type === 'step' && Boolean(n.model)
+      const titleLineH = 16
+      const modelLineH = 15
+      const blockH = lines.length * titleLineH + (hasModel ? modelLineH : 0)
+      let ty = n.y - blockH / 2 + titleLineH / 2
+      ctx.font = `600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
+      ctx.fillStyle = color
+      for (const line of lines) {
+        ctx.fillText(line, n.x, ty)
+        ty += titleLineH
       }
+      if (hasModel) {
+        ctx.font = '500 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+        ctx.fillStyle = colors.ink2
+        ctx.fillText(fitText(ctx, n.model!, w - 16), n.x, ty)
+      }
+      ctx.globalAlpha = alpha
       // The seal badge sits on the top-right corner, outside the label box, so
       // a long goal statement never collides with it. A check is shape, not
       // colour: it survives greyscale and colour-blind palettes.
@@ -2283,20 +2240,18 @@ export function paint(o: PaintOptions) {
     }
   }
 
-  // Every intent keeps its name at overview zoom. Scaling a pill's 12px title
-  // with the camera turned it into a few unreadable pixels and then the label
-  // budget dropped it entirely; both are the same failure of reading a map
-  // while zoomed out. The titles are therefore drawn here in screen space, at a
-  // fixed 12px, for every visible step — not only the selected/running ones —
-  // and the rectangles are handed back for hit-testing so pointing at the
-  // visible name names the same node.
-  if (screenTitlesActive) {
+  // Orbit's step glyph is a diamond with no room for a title, so its names are
+  // painted in screen space. A layered pill keeps its title inside the node at
+  // the graph scale — once the pill is drawn, its text is not hidden.
+  if (orbit) {
     const priority = (n: GraphNode) => n.id === o.hovered ? 0 : n.id === o.selected || n.id === o.keyboardFocus ||
       n.id === o.activeMatch ? 1 : o.focus?.has(n.id) ? 2 : n.mainLine || n.status === 'running' ? 3 : 4
-    const titles = visible.filter(n => n.type === 'step').sort((a, b) => priority(a) - priority(b))
+    const titles = visible.filter(n => n.type === 'step' && (priority(n) < 2 ||
+      (orbit && (cam.k >= 0.22 || o.showLabels || priority(n) <= 3))))
+      .sort((a, b) => priority(a) - priority(b))
     ctx.save()
     ctx.scale(1 / cam.k, 1 / cam.k)
-    ctx.font = '600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.font = '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'center'
     if (orbit && cam.k < 0.9) {
@@ -2305,7 +2260,7 @@ export function paint(o: PaintOptions) {
         const x = root.x * cam.k
         const y = root.y * cam.k
         const label = fitText(ctx, root.label, Math.min(150, o.orbits![0] * cam.k * 1.3))
-        const half = ctx.measureText(label).width / 2 + 12
+        const half = textWidth(ctx, label) / 2 + 12
         ctx.globalAlpha = dim(root.id)
         ctx.beginPath()
         roundRect(ctx, x - half, y - 14, half * 2, 28, 14)
@@ -2319,110 +2274,34 @@ export function paint(o: PaintOptions) {
         boxes.insert({ x1: (x - half) / cam.k, x2: (x + half) / cam.k, y1: (y - 14) / cam.k, y2: (y + 14) / cam.k })
       }
     }
-    const safeLeft = Math.max(6, o.leftInset ?? 0)
-    const safeRight = Math.min(width - 6, width - Math.max(0, o.rightInset ?? 0))
-    const safeTop = 6
-    const safeBottom = height - 6
-    const clampTo = (value: number, low: number, high: number) => low <= high
-      ? Math.min(Math.max(value, low), high)
-      : (low + high) / 2
-    type Placed = {
-      node: GraphNode
-      rank: number
-      lines: string[]
-      x: number
-      y: number
-      halfW: number
-      halfH: number
-    }
-    const placed: Placed[] = []
+    let remaining = o.showLabels ? 160 : Math.max(8, Math.floor(level.maxLabels * 0.6))
+    let attempts = remaining * 4
     for (const n of titles) {
       const rank = priority(n)
-      // `measureNodes` already wrapped the title at the same 12px font. A node
-      // that predates that pass (tests, a stale model) wraps here instead of
-      // losing its name to a single-line ellipsis.
-      const lines = n.labelLines && n.labelLines.length > 0
-        ? n.labelLines
-        : wrapText(ctx, n.label, PILL_TEXT_W, 2)
-      let textW = 0
-      for (const line of lines) textW = Math.max(textW, ctx.measureText(line).width)
-      const halfW = Math.max(18, textW / 2 + 8)
-      const lineH = 15
-      const halfH = Math.max(10, (lines.length * lineH + 8) / 2)
-      const nodeX = n.x * cam.k
-      const nodeY = n.y * cam.k
-      const glyph = Math.max(4, Math.max(n.w, n.h) * cam.k)
-      const gap = glyph + 8
-      const candidates = [
-        { x: nodeX, y: nodeY + gap + halfH },
-        { x: nodeX, y: nodeY - gap - halfH },
-        { x: nodeX + gap + halfW, y: nodeY },
-        { x: nodeX - gap - halfW, y: nodeY },
-        { x: nodeX, y: nodeY + gap + halfH + 28 },
-        { x: nodeX, y: nodeY - gap - halfH - 28 },
-      ]
-      // Prefer a spot that neither leaves the readable band nor lands on another
-      // node/title. When there is genuinely no free spot (a dense overview) the
-      // label still draws, clamped into the band, because dropping it is the bug
-      // being fixed.
-      const fits = (c: { x: number; y: number }) => {
-        const left = c.x - halfW + cam.x
-        const right = c.x + halfW + cam.x
-        const top = c.y - halfH + cam.y
-        const bottom = c.y + halfH + cam.y
-        if (left < safeLeft || right > safeRight || top < safeTop || bottom > safeBottom) return false
-        const world = {
-          x1: (c.x - halfW) / cam.k,
-          x2: (c.x + halfW) / cam.k,
-          y1: (c.y - halfH) / cam.k,
-          y2: (c.y + halfH) / cam.k,
-        }
-        return !boxes.overlaps(world, 4 / cam.k)
+      if (rank >= 2 && (remaining <= 0 || --attempts < 0)) break
+      const label = fitText(ctx, n.label, rank < 2 ? 220 : 132)
+      const half = textWidth(ctx, label) / 2 + 8
+      const x = n.x * cam.k
+      const offset = Math.max(8, (orbit ? 8 : n.h) * cam.k) + 15
+      for (const side of [1, -1]) {
+        const y = n.y * cam.k + side * offset
+        if (x - half + cam.x < 0 || x + half + cam.x > width || y + cam.y < 12 || y + cam.y > height - 12) continue
+        const box = { x1: (x - half) / cam.k, x2: (x + half) / cam.k, y1: (y - 11) / cam.k, y2: (y + 11) / cam.k }
+        if (rank > 1 && boxes.overlaps(box, 4 / cam.k)) continue
+        boxes.insert(box)
+        ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
+        ctx.fillStyle = palette.labelBg
+        ctx.beginPath()
+        roundRect(ctx, x - half, y - 11, half * 2, 22, 6)
+        ctx.fill()
+        ctx.strokeStyle = rank < 2 ? nodeColor(n, palette) : palette.divider
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.fillStyle = rank < 2 ? colors.ink : colors.ink2
+        ctx.fillText(label, x, y)
+        remaining--
+        break
       }
-      let spot = candidates.find(fits)
-      if (!spot) {
-        const base = candidates[0]
-        spot = {
-          x: clampTo(base.x, safeLeft + halfW - cam.x, safeRight - halfW - cam.x),
-          y: clampTo(base.y, safeTop + halfH - cam.y, safeBottom - halfH - cam.y),
-        }
-      }
-      boxes.insert({
-        x1: (spot.x - halfW) / cam.k,
-        x2: (spot.x + halfW) / cam.k,
-        y1: (spot.y - halfH) / cam.k,
-        y2: (spot.y + halfH) / cam.k,
-      })
-      placed.push({ node: n, rank, lines, x: spot.x, y: spot.y, halfW, halfH })
-    }
-    // Placement is high-priority first; drawing is the reverse so the label the
-    // operator is acting on stays on top. Hit rectangles follow the same order,
-    // so the topmost drawn name is the first one the pointer picks.
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const label = placed[i]
-      const { node: n, x, y, halfW, halfH } = label
-      ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
-      ctx.fillStyle = palette.labelBg
-      ctx.beginPath()
-      roundRect(ctx, x - halfW, y - halfH, halfW * 2, halfH * 2, 6)
-      ctx.fill()
-      ctx.strokeStyle = nodeColor(n, palette)
-      ctx.lineWidth = label.rank < 2 ? 1.6 : 1
-      ctx.stroke()
-      ctx.fillStyle = label.rank < 2 ? colors.ink : colors.ink2
-      const lineH = 15
-      let ty = y - (label.lines.length * lineH) / 2 + lineH / 2
-      for (const line of label.lines) {
-        ctx.fillText(line, x, ty)
-        ty += lineH
-      }
-      o.hitLabels?.push({
-        id: n.id,
-        x1: cam.x + x - halfW,
-        y1: cam.y + y - halfH,
-        x2: cam.x + x + halfW,
-        y2: cam.y + y + halfH,
-      })
     }
     ctx.restore()
   }

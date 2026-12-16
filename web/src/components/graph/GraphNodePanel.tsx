@@ -701,7 +701,7 @@ function NodeWorkspace({
             {summary && (
               <section aria-label="摘要" className="min-w-0 space-y-1.5">
                 <h3 className="text-xs font-medium text-ink-3">摘要</h3>
-                <p className="saker-break whitespace-pre-wrap text-[13px] leading-[1.8] text-ink-2">{summary}</p>
+                <p className="whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink-2">{summary}</p>
               </section>
             )}
             {intentTextOmitted && intentText.error && (

@@ -636,6 +636,22 @@
     line-height: 1.65;
   }
 
+  /* The vulnerability sheet's 详情 / 复现 is a technical record, not reading
+     prose: keep it denser than the report/document scale so a long reproduction
+     fits without constant scrolling. */
+  .saker-vuln-doc .saker-reading-copy {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .saker-vuln-doc [role="heading"] {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .saker-vuln-doc pre {
+    font-size: 11px;
+    line-height: 1.55;
+  }
+
   .saker-document-text {
     max-inline-size: 76ch;
     line-height: 1.75;

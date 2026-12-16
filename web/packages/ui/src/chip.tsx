@@ -16,7 +16,7 @@ export const Chip = React.forwardRef<HTMLButtonElement, ChipProps>(
         'inline-flex min-h-8 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 text-[13px] font-medium leading-5 [overflow-wrap:anywhere] transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         active
-          ? 'border-primary/45 bg-primary/10 text-ink shadow-[inset_0_-2px_0_var(--primary)]'
+          ? 'border-ink/25 bg-surface-3 font-semibold text-ink shadow-sm'
           : 'border-border bg-transparent text-ink-2 hover:border-ink-3/40 hover:bg-surface-2 hover:text-ink',
         className,
       )}

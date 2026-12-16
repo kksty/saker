@@ -265,6 +265,13 @@ export interface GraphEdge {
   }
   /** Part of the highlighted main chain of the intent graph. */
   mainLine?: boolean
+  /**
+   * Placement-only relation: kept in the model so the layout can anchor the
+   * node, but never drawn or hit-tested. A completed goal uses this for its
+   * support/evidence edges — the goal node itself is the completion marker,
+   * and its many converging lines only bury the map.
+   */
+  layoutOnly?: boolean
 }
 
 /** Fact kinds an independent review can re-prove, so admission may accept them
@@ -763,11 +770,12 @@ export function buildGraph(
     if (hostFact) link(`f:${hostFact.id}`, `f:${f.id}`, 'host')
   }
 
-  // A met goal points at the fact that carries its evidence. That is the line
-  // the map draws for a completed goal: short, on the evidence it rests on. The
-  // brief edge stays only as a fallback for a goal with no evidence fact, so a
-  // goal is never a single line dragged across the whole map. The owner map is
-  // built once (first fact wins) instead of scanning the facts per goal.
+  // A met goal points at the fact that carries its evidence. That link only
+  // anchors the goal node in the tree layout: indexGraph marks every edge into a
+  // goal as layoutOnly, so the canvas draws no converging lines into it. The
+  // brief edge stays as the fallback anchor for a goal with no evidence fact.
+  // The owner map is built once (first fact wins) instead of scanning the facts
+  // per goal.
   const evidenceOwner = new Map<string, Fact>()
   for (const f of facts) {
     for (const ev of f.evidence_ids ?? []) {
@@ -848,6 +856,13 @@ export function indexGraph(
     node.type === 'step' && node.meta?.intent ? [[node.meta.intent.id, node] as const] : [])),
   factsById = new Map(nodes.flatMap((node) => node.meta?.fact ? [[node.meta.fact.id, node.meta.fact] as const] : [])),
 ): GraphModel {
+  // A completed goal is an endpoint marker, not a hub: its incoming evidence
+  // and support lines stay in the model (the node panel still lists them, and
+  // the tree layout still anchors the goal to its evidence) but the canvas
+  // draws no lines into it.
+  for (const e of edges) {
+    if (byId.get(e.target)?.type === 'goal') e.layoutOnly = true
+  }
   const edgesById = new Map(edges.map((e) => [e.id, e]))
   const incoming = new Map<string, string[]>()
   const outgoing = new Map<string, string[]>()

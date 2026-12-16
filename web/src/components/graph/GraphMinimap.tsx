@@ -261,7 +261,7 @@ export function GraphMinimap({
   // 大图不画边：上千条产出边加上百条前提边在小地图里只会变成放射噪点，关系
   // 类型在 184px 上根本读不出来；密度和意图落点已经能说明“图长什么样”。
   const edges = useMemo(() => {
-    const visible = model.edges
+    const visible = model.edges.filter((e) => !e.layoutOnly)
     const crowded = dense || visible.length > MAX_VISIBLE_EDGES
     const candidates = !crowded ? visible : layout === 'layered'
       ? visible.filter((e) => e.kind === 'brief' || e.kind === 'goal' || e.kind === 'supports')

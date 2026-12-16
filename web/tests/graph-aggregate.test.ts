@@ -179,7 +179,9 @@ test('a met goal hangs off the direction that produced its evidence', () => {
     edges: [{ source: 'fact:f_ev', target: 'goal:g1', kind: 'supports' }],
   }))
   assert.ok(model.byId.get('g:g1'), 'a met goal is a real node')
-  assert.ok(edge(model, stepID('in_a'), 'g:g1'), 'the goal hangs off its producing direction')
+  const goalEdge = edge(model, stepID('in_a'), 'g:g1')
+  assert.ok(goalEdge, 'the goal hangs off its producing direction')
+  assert.equal(goalEdge.layoutOnly, true, 'the completed-goal line is placement only')
 })
 
 test('an unmet goal stays out of the intent map', () => {

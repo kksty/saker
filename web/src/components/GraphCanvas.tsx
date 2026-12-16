@@ -11,7 +11,7 @@ import {
   type LayoutMode,
   type MoveCoalescer,
 } from '@/graph/sim'
-import { PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, labelHitAt, paint, wrapText, type Camera, type LabelHit } from '@/graph/render'
+import { PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, paint, wrapText, type Camera } from '@/graph/render'
 import type { GraphPalette } from '@/graph/palette'
 import { layoutBounds, openCamera, parseCamera, focusCamera, type NodeExtent } from '@/graph/camera'
 import { focusFadeMix, initialFocusFade } from '@/graph/focus-fade'
@@ -193,10 +193,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const publishRef = useRef<FramePublisher<GraphView> | null>(null)
   const layoutRevision = useRef(0)
   const geometryOwner = useRef(Symbol())
-  // Screen-space intent titles drawn by the last paint. At overview zoom the
-  // visible name sits outside the tiny node glyph, so picking it must consult
-  // these rectangles rather than only the world-space node box.
-  const labelHitsRef = useRef<LabelHit[]>([])
   // When the loop last painted idle breathing, for the 30fps cap.
   const lastPaintRef = useRef(0)
   // 绘制耗时（验收钩子）：最近 180 帧、首帧、上次写 DOM 的时刻。
@@ -864,7 +860,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       rightInset: state.rightInset,
       leftInset: state.leftInset,
       messagePulses: messagePulses.current,
-      hitLabels: labelHitsRef.current,
     })
     // 验收钩子：这一帧的绘制耗时写进 data-frame-ms（每 500ms 一次，不全量写 DOM）。
     // 星图观感是纯绘制改动，成本必须能从页面直接读到，不用另开 profiler。
@@ -1330,19 +1325,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     // dragged the positions move every frame, so scanning is cheaper than
     // rebuilding an index that would be stale by the next pointer sample.
     const gate = stateRef.current.timeGate
-    // Overview titles are painted above the nodes, so the topmost visible title
-    // is the first thing the pointer should pick. The title's rectangle travels
-    // with the node even when it sits outside the tiny glyph.
-    const box = canvasBox()
-    const labelID = labelHitAt(labelHitsRef.current, clientX - box.left, clientY - box.top)
-    if (labelID) {
-      const labelNode = indexOf(sim).get(labelID)
-      if (labelNode) return { node: labelNode, ghost: null, edge: null }
-    }
-    const hit = isSettled()
-      ? ensureIndex(sim).pickAt(p.x, p.y, pad, edgeTolerance(), gate)
-      : pickLinear(sim.nodes, sim.edges, indexOf(sim), p.x, p.y, pad, edgeTolerance(), sim.mode === 'layered', gate)
-    return hit
+    if (isSettled()) return ensureIndex(sim).pickAt(p.x, p.y, pad, edgeTolerance(), gate)
+    return pickLinear(sim.nodes, sim.edges, indexOf(sim), p.x, p.y, pad, edgeTolerance(), sim.mode === 'layered', gate)
   }
 
   /** Nearest selectable/hoverable edge, sampled on the same curve the renderer draws. */
@@ -1754,7 +1738,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       : '当前未选中节点。'
   // The label is the canvas's *name*; the shortcut help is a description so a
   // screen reader can skip it after the first visit.
-  const ariaLabel = `${model.nodes.length} 个节点，${model.edges.length} 条边。${selectionText}`
+  const drawableEdges = model.edges.filter(e => !e.layoutOnly).length
+  const ariaLabel = `${model.nodes.length} 个节点，${drawableEdges} 条边。${selectionText}`
   const helpID = useId()
 
   return (

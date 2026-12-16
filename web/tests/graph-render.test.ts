@@ -31,18 +31,17 @@ import {
   focusColdAlpha,
   isEdgeVisible,
   isNodeVisible,
-  labelHitAt,
   lod,
   nodeColor,
   paint,
-  SCREEN_INTENT_LABEL_K,
   selectionLabelAlpha,
+  textWidth,
   viewportOf,
   wrapText,
 } from '../src/graph/render.ts'
-import type { Box, EdgeCurve, LabelHit } from '../src/graph/render.ts'
+import type { Box, EdgeCurve } from '../src/graph/render.ts'
 import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
-import { readGraphPalette } from '../src/graph/palette.ts'
+import { DEFAULT_GRAPH_PALETTE, readGraphPalette } from '../src/graph/palette.ts'
 
 test('swimlane culling starts at the lane intersecting the viewport gap', () => {
   // Visibility follows the full stripe between columns, including the gutter.
@@ -198,14 +197,6 @@ test('lod honours showLabels and a monotonic label budget', () => {
   // silently dropping the whole picture to dots.
   assert.deepEqual(lod(0, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
   assert.deepEqual(lod(Number.NaN, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
-})
-
-test('intent titles switch to screen space below 1:1 instead of using scaled text', () => {
-  // The 12px title would be under 12 screen pixels below 1:1; overview drawing
-  // keeps it at 12px in screen space, so that is the contract's boundary.
-  assert.equal(SCREEN_INTENT_LABEL_K, 1)
-  assert.equal(lod(SCREEN_INTENT_LABEL_K - 0.01, { layered: false, showLabels: false }).stepLabels, false)
-  assert.equal(lod(SCREEN_INTENT_LABEL_K, { layered: false, showLabels: false }).stepLabels, true)
 })
 
 // --- label collision grid -------------------------------------------------
@@ -724,30 +715,70 @@ test('pans reuse geometry, but moving a node with the same edge id changes the c
   assert.ok(ends.at(-1)! > ends[0] + 150)
 })
 
-test('tree overview keeps every intent name and its hit target at readable size', () => {
-  // Fitting a large tree used to rasterise pill titles at 3 pixels and then
-  // drop most of them; zooming out must not hide intent names. Both intents
-  // draw at the fixed screen-space size, and each title's rectangle is
-  // reported so the pointer can pick the node by its visible name.
+test('a layered tree never hides a pill title while the pill is drawn', () => {
+  // The zoomed-out layout used to paint unselected steps as blank boxes below
+  // 0.55 zoom, even after the operator zoomed in far enough to read them.
   const nodes = [pill('one', 200, 300), pill('two', 800, 300)]
   for (const n of nodes) n.type = 'step'
   const { ctx, labels } = labelRecorder()
-  const hits: LabelHit[] = []
   paint({
     ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 0.25 },
     nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])), keyboardFocus: 'two',
     selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
-    layered: true, motion: false, appear: new Map(), bands: [], settled: true, hitLabels: hits,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
   })
-  assert.ok(labels.some(l => l.text === 'one'), 'a background intent keeps its name at overview zoom')
-  assert.ok(labels.some(l => l.text === 'two'))
-  assert.equal(hits.length, 2, 'each drawn intent title has one screen-space hit rectangle')
-  for (const hit of hits) {
-    assert.ok(hit.y2 - hit.y1 >= 20, `the title box stays at a readable height, got ${hit.y2 - hit.y1}`)
-    assert.equal(
-      labelHitAt(hits, (hit.x1 + hit.x2) / 2, (hit.y1 + hit.y2) / 2),
-      hit.id,
-      'pointing at the visible title picks the same intent',
-    )
+  assert.ok(labels.some(l => l.text === 'one'), 'a background step keeps its title')
+  assert.ok(labels.some(l => l.text === 'two'), 'and so does the keyboard target')
+})
+
+test('a layered backward cross-link ends on the pill border, not inside it', () => {
+  // The radial fallback for same-column/backward edges treated a layered step
+  // as the 8-unit force diamond. Reference/pin arrows therefore ended inside
+  // the target pill (under its label) instead of pointing into its edge.
+  const s = pill('s', 300, 100, 60, 20)
+  const t = pill('t', 0, 100, 60, 20)
+  s.type = 'step'
+  t.type = 'step'
+  const curve = edgeCurve(s, t, true, 'reference')
+  assert.equal(curve.sx, 240, 'leaves the source at its left border')
+  assert.equal(curve.tx, 60, 'enters the target at its right border')
+})
+
+test('screen title widths are cached per (font, text)', () => {
+  let calls = 0
+  const ctx = {
+    font: '500 12px "Inter"',
+    measureText(text: string) {
+      calls++
+      return { width: text.length * 7 }
+    },
+  } as unknown as CanvasRenderingContext2D
+  assert.equal(textWidth(ctx, 'overview-title-a'), 16 * 7)
+  assert.equal(textWidth(ctx, 'overview-title-a'), 16 * 7)
+  assert.equal(calls, 1)
+  ctx.font = '600 12px "Inter"'
+  assert.equal(textWidth(ctx, 'overview-title-a'), 16 * 7)
+  assert.equal(calls, 2)
+})
+
+test('a completed goal draws no relation lines into it', () => {
+  // The goal stays a node (the completion marker) and its support edges stay
+  // in the model for placement/panels, but the canvas no longer paints the fan
+  // of lines converging on it.
+  const f = fact('f1', 100, 100)
+  const g: GraphNode = { ...pill('g', 400, 100), type: 'goal', status: 'met' }
+  const e: GraphEdge = { id: 'support', source: 'f1', target: 'g', kind: 'supports', layoutOnly: true }
+  const { ctx } = labelRecorder()
+  const strokes: string[] = []
+  ctx.stroke = () => {
+    strokes.push(ctx.strokeStyle as string)
   }
+  paint({
+    ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+    nodes: [f, g], edges: [e], byId: new Map([[f.id, f], [g.id, g]]),
+    selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+  })
+  assert.ok(!strokes.includes(DEFAULT_GRAPH_PALETTE.edges.supports), 'no support line is stroked')
+  assert.ok(!strokes.includes(DEFAULT_GRAPH_PALETTE.edges.goal), 'no goal evidence line is stroked')
 })

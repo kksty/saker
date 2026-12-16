@@ -18,6 +18,7 @@ import {
   Orbit,
   RotateCcw,
   SlidersHorizontal,
+  Tags,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -56,6 +57,8 @@ export interface GraphToolbarProps {
   onToggleChatDock: () => void
   layout: LayoutMode
   onLayout: (layout: LayoutMode) => void
+  showLabels: boolean
+  onToggleLabels: () => void
   /** The accessible list equivalent of the canvas. */
   listView: boolean
   onToggleListView: () => void
@@ -92,6 +95,8 @@ export type GraphViewProps = Pick<
   | 'viewStats'
   | 'layout'
   | 'onLayout'
+  | 'showLabels'
+  | 'onToggleLabels'
   | 'listView'
   | 'onToggleListView'
   | 'timelineOpen'
@@ -109,6 +114,8 @@ export function GraphViewPanel({
   viewStats = EMPTY_VIEW_STATS,
   layout,
   onLayout,
+  showLabels,
+  onToggleLabels,
   listView,
   onToggleListView,
   timelineOpen,
@@ -160,6 +167,17 @@ export function GraphViewPanel({
 
       <div className="border-t border-hairline" />
       <div className="px-1.5 pb-0.5 pt-1.5 text-[10.5px] uppercase tracking-wide text-ink-3">显示</div>
+      <Button
+        size="sm"
+        variant="ghost"
+        className={`w-full justify-start gap-1.5 ${showLabels ? ON : ''}`}
+        aria-pressed={showLabels}
+        title={showLabels ? '意图标签已显示：点一下隐藏' : '意图标签已隐藏：点一下显示'}
+        onClick={onToggleLabels}
+      >
+        <Tags className="h-3.5 w-3.5" /> 意图标签
+        <span className="ml-auto text-[11px] text-ink-3">{showLabels ? '开' : '关'}</span>
+      </Button>
       {/* 时间轴：原先在条上单独占一个时钟键，收进这里；展开时 footer 才存在。 */}
       <Button
         size="sm"
@@ -223,6 +241,8 @@ export function GraphToolbar({
   onToggleChatDock,
   layout,
   onLayout,
+  showLabels,
+  onToggleLabels,
   listView,
   onToggleListView,
   onZoom,
@@ -316,6 +336,8 @@ export function GraphToolbar({
           viewStats={viewStats}
             layout={layout}
             onLayout={next => { onLayout(next); setViewOpen(false) }}
+            showLabels={showLabels}
+            onToggleLabels={onToggleLabels}
             listView={listView}
             // Opening the list covers the map and moves focus into its listbox;
             // leaving the popover open would keep a focus scope over the list

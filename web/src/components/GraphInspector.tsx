@@ -278,7 +278,7 @@ export function GraphInspector({
           /* Hovering is a request to read the node: up to eight lines of summary
              instead of a three-line tease. Clamped so the card height stays
              bounded (the card is pointer-transparent and cannot be scrolled). */
-          <div className="saker-break line-clamp-[8] text-[12.5px] leading-relaxed text-ink-2" title={summary}>
+          <div className="line-clamp-[8] break-words text-[12.5px] leading-relaxed text-ink-2" title={summary}>
             {summary}
           </div>
         )}

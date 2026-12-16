@@ -60,3 +60,14 @@ test('the panel and the claim record keep the panel scale, no page reading class
   )
   assert.match(panel, /<h3 className="min-w-0 text-\[12px\] font-semibold text-ink">\{title\}<\/h3>/)
 })
+
+test('the node panel summary wraps at words, not inside every word', () => {
+  // Same wrapping bug as the vulnerability summary: saker-break's
+  // overflow-wrap:anywhere chopped URLs and JSON keys mid-word even when the
+  // whole token would have fit on the next line.
+  assert.match(
+    panel,
+    /<p className="whitespace-pre-wrap break-words text-\[12px\] leading-relaxed text-ink-2">\{summary\}<\/p>/,
+  )
+  assert.ok(!panel.includes('saker-break whitespace-pre-wrap text-[13px]'))
+})

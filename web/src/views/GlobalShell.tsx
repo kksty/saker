@@ -25,7 +25,7 @@ import { createPrefetchRegistry } from '@/lib/prefetch'
 // one engagement, so it lives outside /p/<id>/ and never shows a project
 // selector.
 //
-// 漏洞库不再是 rail 上的一级入口：项目侧已把它并进「发现与证据」的漏洞 tab，
+// 漏洞库不再是 rail 上的一级入口：项目侧已把它并进「成果」的漏洞 tab，
 // 跨项目库从那个 tab 的「全局漏洞库」链接进入。路由与 loader 保留，所以
 // /g/?view=vulns 仍是一个可分享、可直达的实例库地址。
 const GLOBAL_NAV = [

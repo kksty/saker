@@ -90,7 +90,14 @@ export function LabelMenu({
       <DropdownMenuTrigger asChild disabled={disabled}>
         {children}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="z-[60]">
+      {/* The menu renders in a portal but React events still bubble through the
+          component tree: without this guard picking a label (未处理/处理中/…)
+          reached the row's onClick and opened the detail sheet as well. */}
+      <DropdownMenuContent
+        align="start"
+        className="z-[60]"
+        onClick={(e) => e.stopPropagation()}
+      >
         <DropdownMenuRadioGroup
           aria-label="标签"
           value={value}
@@ -820,7 +827,7 @@ export function Vulns({
 
                     {v.summary && (
                       // 列表只负责扫读：摘要压成两行，完整内容在详情面板里。
-                      <div className="saker-break mt-1 line-clamp-2 text-[12px] leading-relaxed text-ink-2">
+                      <div className="mt-1 line-clamp-2 break-words text-[12px] leading-relaxed text-ink-2">
                         {v.summary}
                       </div>
                     )}
@@ -1164,7 +1171,7 @@ function VulnSheet({
                 <section className="space-y-2 border-t border-hairline pt-4">
                   <h3 className="saker-section-title">摘要</h3>
                   {vuln.summary ? (
-                    <p className="saker-break whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">
+                    <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink-2">
                       {vuln.summary}
                     </p>
                   ) : (
@@ -1175,7 +1182,7 @@ function VulnSheet({
                 <section className="space-y-2 border-t border-hairline pt-4">
                   <h3 className="saker-section-title">详情 / 复现</h3>
                   {vuln.doc ? (
-                    <div className="saker-inset rounded-lg p-3">
+                    <div className="saker-vuln-doc saker-inset rounded-lg p-3">
                       <MiniMarkdown text={vuln.doc} />
                     </div>
                   ) : (
