@@ -93,9 +93,8 @@ func TestStructuredClaimFormRules(t *testing.T) {
 	}
 }
 
-// An omitted form is a legacy/observation line and must stay empty on the row:
-// the read path treats empty as observation, and the write path must not
-// backfill a value the writer never declared.
+// An omitted form is an undeclared line and must stay empty on the row: neither
+// the write path nor a read helper may turn it into observation.
 func TestOmittedClaimFormStaysEmpty(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_x")
@@ -112,7 +111,7 @@ func TestOmittedClaimFormStaysEmpty(t *testing.T) {
 	if got := decl.Facts[0].ClaimForm; got != "" {
 		t.Fatalf("omitted form was backfilled as %q", got)
 	}
-	if got := (model.Fact{ClaimForm: decl.Facts[0].ClaimForm}).ClaimFormOrDefault(); got != model.ClaimFormObservation {
-		t.Fatalf("empty form reads as %q, want observation", got)
+	if got := (model.Fact{ClaimForm: decl.Facts[0].ClaimForm}).ClaimForm; got != "" {
+		t.Fatalf("empty form reads as %q, want undeclared", got)
 	}
 }

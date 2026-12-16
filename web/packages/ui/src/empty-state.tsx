@@ -29,7 +29,7 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <div className={cn(
-      'flex flex-col items-center justify-center gap-3.5 text-center',
+      'saker-empty flex flex-col items-center justify-center gap-3.5 text-center',
       compact ? 'gap-2.5 px-4 py-8' : 'px-6 py-14',
       className
     )}>
@@ -37,7 +37,7 @@ export function EmptyState({
         'flex items-center justify-center rounded-xl border border-hairline bg-surface-2',
         compact ? 'h-9 w-9' : 'h-12 w-12'
       )}>
-        <Icon className={cn(
+        <Icon aria-hidden="true" className={cn(
           'text-ink-3',
           compact ? 'h-4 w-4' : 'h-5 w-5'
         )} />
@@ -45,14 +45,14 @@ export function EmptyState({
       <div className="space-y-1">
         <h3 className={cn(
           'font-semibold tracking-tight text-ink',
-          compact ? 'text-[13px]' : 'text-[14px]'
+          compact ? 'text-[14px]' : 'text-[16px]'
         )}>
           {title}
         </h3>
         {description && (
           <p className={cn(
             'max-w-[340px] leading-relaxed text-ink-2',
-            compact ? 'text-[12px]' : 'text-[12.5px]'
+            compact ? 'text-[12.5px]' : 'text-caption'
           )}>
             {description}
           </p>

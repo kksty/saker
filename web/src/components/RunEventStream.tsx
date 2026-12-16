@@ -1,9 +1,9 @@
 import { runStreamViewport } from '@/lib/run-stream'
 import { useLatestScroll } from '@/lib/latest-scroll'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine } from 'lucide-react'
-import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@cyber/ui'
-import { eventArguments, eventFailed, groupRunEvents, runEventMetrics, type EventGroup } from '@/lib/run-events'
+import { ArrowDownToLine, ChevronRight, Copy, ListCollapse, ListTree, Search } from 'lucide-react'
+import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@cyber/ui'
+import { eventArguments, eventFailed, filterEventGroups, groupRunEvents, runEventMetrics, type EventGroup } from '@/lib/run-events'
 import { evaluatorBadgeVariant, evaluatorRoundText, evaluatorVerdictLabel, parseEvaluatorEvent } from '@/lib/run-evaluator'
 import { guardrailActionLabel, guardrailActionVariant, parseGuardrailEvent } from '@/lib/guardrail'
 import { GuardrailEventRow } from '@/components/GuardrailEventRow'
@@ -54,18 +54,14 @@ const GroupCard = memo(function GroupCard({ group, events, runID, sessionID, ope
   return (
     <article
       role="listitem"
-      className={`rounded-lg border px-3 py-2 ${failed ? 'border-warning/40 bg-warning/5' : 'border-hairline'} ${focused ? 'bg-primary/10' : ''}`}
+      className={`border-l-2 px-2 py-2 transition-colors hover:bg-surface-2/60 ${failed ? 'border-l-warning bg-warning/[0.06]' : 'border-l-transparent'} ${focused ? 'bg-primary/10' : ''}`}
     >
       <button
         className="flex w-full items-start gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-ring"
         aria-expanded={open}
         onClick={() => onToggle(group.key)}
       >
-        <span className="text-xs leading-5 text-ink-3" aria-hidden="true">{open ? '▾' : '▸'}</span>
-        <span
-          aria-hidden="true"
-          className={`mt-[7px] inline-block h-1.5 w-1.5 shrink-0 rounded-full ${failed ? 'bg-warning' : 'bg-ink-3/35'}`}
-        />
+        <ChevronRight aria-hidden="true" className={`mt-0.5 size-4 shrink-0 text-ink-3 ${open ? 'rotate-90' : ''}`} />
         <span className="min-w-0 flex-1 space-y-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {failed && <Badge size="sm" variant="warning">异常</Badge>}
@@ -157,16 +153,19 @@ export function RunEventStream({
   runID,
   sessionID,
   focusIndex,
+  onFilterChange,
 }: {
   events: Event[]
   runID: string
   /** The run's session id: guardrail reviews can approve against it. */
   sessionID?: string
   focusIndex: number | null
+  onFilterChange: () => void
 }) {
   const scope = `run-stream:${window.location.pathname}:${runID}`
   const [expanded, setExpanded] = useState<string[]>(() => readViewMemory<string[]>(scope, 'expanded') ?? [])
   const [filter, setFilter] = useState(() => readViewMemory<string>(scope, 'filter') ?? 'all')
+  const [query, setQuery] = useState('')
   const [copied, setCopied] = useState('')
   const [error, setError] = useState('')
   // First visit lands on the newest event; a remembered position still wins.
@@ -204,35 +203,25 @@ export function RunEventStream({
     })
   }, [scope])
   const visibleGroups = useMemo(
-    () =>
-      groups.filter(
-        (group) =>
-          filter === 'all' ||
-          group.indices.includes(focusIndex ?? -1) ||
-          group.indices.some((index) => {
-            const e = events[index]
-            return filter === 'errors'
-              ? eventFailed(e)
-              : filter === 'input'
-                ? ['input', 'prompt', 'injected'].includes(e.kind)
-                : e.kind === 'injected' || e.state?.includes('compact') || e.kind === 'state'
-          }),
-      ),
-    [groups, events, filter, focusIndex],
+    () => filterEventGroups(groups, events, filter, query, focusIndex),
+    [groups, events, filter, query, focusIndex],
   )
+  const allExpanded = visibleGroups.length > 0 && visibleGroups.every(group => expanded.includes(group.key))
   // Appending events keeps a reader who is already at the bottom at the bottom;
   // scrolling up pauses that until the explicit jump.
   const latest = useLatestScroll(events.length, scope, runStreamViewport, root)
   return (
     <div ref={root} className="space-y-2">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-hairline bg-card p-2 text-xs text-ink-3">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-b border-hairline bg-card px-1 py-2 text-xs text-ink-3">
         <span className="order-last w-full text-[11px]" title="保留最近 400 条事件及本次输入">已载入 {metrics.events} 条 · {metrics.perMinute ?? '—'}/分钟 · 工具失败 {metrics.failures}/{metrics.completed}{metrics.unknown > 0 ? ` · 未知 ${metrics.unknown}` : ''}</span>
-        <Button size="xs" variant="ghost" onClick={() => expand(groups.map((g) => g.key))}>全部展开</Button>
-        <Button size="xs" variant="ghost" onClick={() => expand([])}>全部收起</Button>
-        <Button size="xs" variant="ghost" onClick={() => void copy('all', events)}>{copied === 'all' ? '已复制' : '复制原始 JSON'}</Button>
+        <div className="relative min-w-0 flex-1 basis-32">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2" />
+          <Input type="search" className="h-8 pl-7 text-xs" aria-label="搜索已载入事件" placeholder="搜索事件、工具或 ID"
+            value={query} onChange={event => { setQuery(event.target.value); onFilterChange() }} />
+        </div>
         <label className="sr-only" htmlFor={`${scope}-filter`}>事件筛选</label>
-        <Select value={filter} onValueChange={(value) => { setFilter(value); writeViewMemory(scope, 'filter', value) }}>
-          <SelectTrigger id={`${scope}-filter`} className="h-7 w-28"><SelectValue /></SelectTrigger>
+        <Select value={filter} onValueChange={(value) => { onFilterChange(); setFilter(value); writeViewMemory(scope, 'filter', value) }}>
+          <SelectTrigger id={`${scope}-filter`} className="h-8 w-28"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部事件</SelectItem>
             <SelectItem value="errors">仅异常</SelectItem>
@@ -240,7 +229,19 @@ export function RunEventStream({
             <SelectItem value="input">输入提示词</SelectItem>
           </SelectContent>
         </Select>
-        <span role="status" aria-live="polite" className="sr-only">
+        <Button size="xs" variant="ghost" disabled={!visibleGroups.length}
+          title={allExpanded ? '收起显示的事件组' : '展开显示的事件组'}
+          onClick={() => {
+            const keys = new Set(visibleGroups.map(group => group.key))
+            expand(allExpanded ? expanded.filter(key => !keys.has(key)) : [...new Set([...expanded, ...keys])])
+          }}>
+          {allExpanded ? <ListCollapse className="size-3.5" /> : <ListTree className="size-3.5" />}
+          {allExpanded ? '全部收起' : '全部展开'}
+        </Button>
+        <Button size="xs" variant="ghost" title="复制全部已载入事件的原始 JSON" onClick={() => void copy('all', events)}>
+          <Copy className="size-3.5" />{copied === 'all' ? '已复制' : '复制原始 JSON'}
+        </Button>
+        <span role="status" aria-live="polite" className={query || filter !== 'all' ? 'text-xs' : 'sr-only'}>
           显示 {visibleGroups.length} / {groups.length} 个事件组
         </span>
       </div>
@@ -249,9 +250,16 @@ export function RunEventStream({
         <p className="px-1 py-6 text-center text-xs text-ink-3">这一条 run 还没有事件。</p>
       )}
       {groups.length > 0 && visibleGroups.length === 0 && (
-        <p className="px-1 py-6 text-center text-xs text-ink-3">当前筛选下没有事件。</p>
+        <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-xs text-ink-3">
+          未找到匹配的事件
+          <Button size="xs" variant="outline" onClick={() => {
+            setQuery('')
+            setFilter('all')
+            writeViewMemory(scope, 'filter', 'all')
+          }}>清除筛选</Button>
+        </div>
       )}
-      <div role="list" aria-label="运行事件组" className="space-y-2">
+      <div role="list" aria-label="运行事件组" className="divide-y divide-hairline">
         {visibleGroups.map(group => (
           <GroupCard
             key={group.key}

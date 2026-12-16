@@ -277,6 +277,10 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	// choose a profile it can actually start instead of guessing an id.
 	// Read-only tail of any run in this project: the participant-side "peek".
 	mux.HandleFunc("GET /api/runs/{id}/events/tail", s.agentRunEventsTail)
+	// The handoff source-run pointer: a participant reads its own direction's
+	// frozen input maps without scanning the whole run list. Visibility is the
+	// same authorizeRunRead rule as the journal reads.
+	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
 	// Ownership gates controls for recorded workers.
 	mux.HandleFunc("GET /api/workers", s.agentWorkers)
 	mux.HandleFunc("POST /api/messages", s.agentSendMessage)
@@ -287,6 +291,14 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/context", s.workingContext)
 	mux.HandleFunc("GET /api/experience", s.experienceCandidates)
 	mux.HandleFunc("GET /api/playbooks/{id}/history", s.playbookHistory)
+	// Curation of the project's knowledge table: a tactic is shared between
+	// intents, so these act on every entry, not only the ones this run
+	// declared. Confirmation is decided by content version plus evidence, not
+	// by the caller's role; that rule lives in the store. Deletion and
+	// nominating an entry as world knowledge stay on the project face.
+	mux.HandleFunc("PATCH /api/playbooks/{id}", s.editPlaybook)
+	mux.HandleFunc("POST /api/playbooks/{id}/archive", s.archivePlaybook)
+	mux.HandleFunc("POST /api/playbooks/{id}/retire", s.retirePlaybook)
 	// Neither a fact's version history nor index building is a direction's
 	// call: factHistory and indexFacts refuse a participant identity, so the
 	// routes are not registered here.
@@ -751,28 +763,22 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// postPeerMessage writes one participant-to-participant message into IOA. The
-// retry key is folded into the application id so a retried request reuses the
-// same event; the projection then answers whether it was already written.
+// postPeerMessage writes one participant-to-participant message into IOA. Only
+// a supplied key makes the send idempotent: the key is folded into the
+// application id so a retried request reuses the same event, while an ordinary
+// message gets a fresh id. The replay/conflict answer comes from sendOutgoing's
+// single projection check, which also reports whether this call created a
+// record.
 func (s *Server) postPeerMessage(ctx context.Context, id collab.Identity, req sendMessageReq, to, replyTo, quotedAppID string) (model.Message, bool, error) {
-	eventID := messageEventID("peer\x00" + id.ProjectID + "\x00" + id.ParticipantID + "\x00" + to + "\x00" + req.IdempotencyKey)
-	out := outgoingMessage{
+	eventKey := ""
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		eventKey = "peer\x00" + id.ProjectID + "\x00" + id.ParticipantID + "\x00" + to + "\x00" + key
+	}
+	return s.sendOutgoingWithStatus(ctx, outgoingMessage{
 		To: to, From: id.ParticipantID, Kind: req.Kind, Text: req.Text,
-		EventID: eventID, InReplyTo: quotedAppID, ReplyTo: replyTo,
+		EventID: messageEventID(eventKey), InReplyTo: quotedAppID, ReplyTo: replyTo,
 		FactRefs: req.FactRefs,
-	}
-	if req.IdempotencyKey != "" {
-		if old, ok, err := s.replayOutgoing(out); err != nil {
-			return model.Message{}, false, err
-		} else if ok {
-			return old, false, nil
-		}
-	}
-	msg, err := s.sendOutgoing(ctx, out)
-	if err != nil {
-		return model.Message{}, false, err
-	}
-	return msg, true, nil
+	})
 }
 
 // factView is the participant's summary shape: enough to decide whether to read
@@ -784,30 +790,60 @@ type factView struct {
 	// AppliesTo is the claim's tested scope (endpoint|prefix|host). A reader
 	// of the participant fact list needs it for the same reason the task book
 	// prints it: a route-level observation is not a host-wide premise.
-	AppliesTo          *model.FactScope `json:"applies_to,omitempty"`
-	SourceRunID        string           `json:"source_run_id,omitempty"`
-	DeclarationRef     string           `json:"declaration_ref,omitempty"`
-	DeclarationID      string           `json:"declaration_id,omitempty"`
-	ClaimVersion       uint64           `json:"claim_version"`
-	ObservedAt         *time.Time       `json:"observed_at,omitempty"`
-	ContextRef         string           `json:"execution_context_ref,omitempty"`
-	ID                 string           `json:"id"`
-	IntentID           string           `json:"intent_id"`
-	Kind               string           `json:"kind"`
-	Title              string           `json:"title"`
-	Summary            string           `json:"summary,omitempty"`
-	DeclaredConfidence string           `json:"declared_confidence,omitempty"`
+	AppliesTo      *model.FactScope `json:"applies_to,omitempty"`
+	SourceRunID    string           `json:"source_run_id,omitempty"`
+	DeclarationRef string           `json:"declaration_ref,omitempty"`
+	DeclarationID  string           `json:"declaration_id,omitempty"`
+	ClaimVersion   uint64           `json:"claim_version"`
+	ObservedAt     *time.Time       `json:"observed_at,omitempty"`
+	EffectiveAt    *time.Time       `json:"effective_at,omitempty"`
+	// Withheld is set on a session read whose assertion content is not shown
+	// (changed, withdrawn or missing). A withheld row emits only its known
+	// identity, withdrawal state and this marker, never zero business values.
+	Withheld           *model.FactWithheld `json:"withheld,omitempty"`
+	ContextRef         string              `json:"execution_context_ref,omitempty"`
+	ID                 string              `json:"id"`
+	IntentID           string              `json:"intent_id"`
+	Kind               string              `json:"kind"`
+	Title              string              `json:"title"`
+	Summary            string              `json:"summary,omitempty"`
+	DeclaredConfidence string              `json:"declared_confidence,omitempty"`
 	// ClaimForm is the declared reach of the assertion (observation,
 	// generalization, hypothesis); the row states what was declared and never
 	// rewrites a legacy empty value into one of the named forms.
-	ClaimForm   string      `json:"claim_form,omitempty"`
-	Origin      string      `json:"origin,omitempty"`
-	Proof       string      `json:"proof,omitempty"`
-	Withdrawn   bool        `json:"withdrawn"`
-	EvidenceIDs []string    `json:"evidence_ids,omitempty"`
-	Tags        []string    `json:"tags,omitempty"`
-	Refs        []model.Ref `json:"refs,omitempty"`
-	CreatedAt   time.Time   `json:"created_at"`
+	ClaimForm string `json:"claim_form,omitempty"`
+	Origin    string `json:"origin,omitempty"`
+	Proof     string `json:"proof,omitempty"`
+	// ConfidenceState/ProofState are the derived read-time provenance classes
+	// (not_recorded | declared | legacy_unrecorded). They let a reader see
+	// whether a non-empty value was explicitly declared or may be an old
+	// compatibility default; they are never stored or written back.
+	ConfidenceState string   `json:"confidence_state"`
+	ProofState      string   `json:"proof_state"`
+	Withdrawn       bool     `json:"withdrawn"`
+	Severity        string   `json:"severity,omitempty"`
+	SourceRef       string   `json:"source_ref,omitempty"`
+	EvidenceIDs     []string `json:"evidence_ids,omitempty"`
+	// Evidence is the registered evidence count. When the row retains a full
+	// resolvable-file declaration path set without confirmed complete
+	// preservation, DeclaredEvidence/DeclaredEvidencePaths expose that retained
+	// set (the paths may already include registered entries — it is NOT a
+	// pending-path list, and NOT the complete declared citation set: missing
+	// files/URLs/artifacts are in Refs), EvidenceIncomplete marks it, and
+	// EvidenceNote states that the specific unregistered items are not
+	// recorded. Refs are citations without a registered original and never
+	// count as evidence. The legacy stored pending_evidence list is never
+	// emitted on read surfaces.
+	Evidence              int      `json:"evidence"`
+	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string   `json:"evidence_note,omitempty"`
+	Tags                  []string `json:"tags,omitempty"`
+	// Refs are the citations that have no registered original (missing file,
+	// URL, artifact). They are shown separately and never counted as evidence.
+	Refs      []model.Ref `json:"refs,omitempty"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 // factJSON is one ledger row as the HTTP read views show it: the stored fact
@@ -815,11 +851,114 @@ type factView struct {
 // verification status to serialize, so this derived bit is the whole state.
 type factJSON struct {
 	model.Fact
-	Withdrawn bool `json:"withdrawn"`
+	Withdrawn             bool     `json:"withdrawn"`
+	ConfidenceState       string   `json:"confidence_state"`
+	ProofState            string   `json:"proof_state"`
+	Evidence              int      `json:"evidence"`
+	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
+	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
+	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
+	EvidenceNote          string   `json:"evidence_note,omitempty"`
+}
+
+// MarshalJSON keeps the participant view's withheld shape distinct from a
+// normal row with an empty summary: a withheld row carries identity, the
+// withdrawn bit and `withheld` only; it does not emit claim_version:0,
+// created_at:"0001-…" or empty title fields as if they were values.
+func (v factView) MarshalJSON() ([]byte, error) {
+	if v.Withheld == nil {
+		type viewAlias factView
+		return json.Marshal(viewAlias(v))
+	}
+	return json.Marshal(struct {
+		ID        string              `json:"id"`
+		IntentID  string              `json:"intent_id,omitempty"`
+		Kind      string              `json:"kind"`
+		Withdrawn bool                `json:"withdrawn"`
+		Withheld  *model.FactWithheld `json:"withheld"`
+	}{
+		ID:        v.ID,
+		IntentID:  v.IntentID,
+		Kind:      v.Kind,
+		Withdrawn: v.Withdrawn,
+		Withheld:  v.Withheld,
+	})
+}
+
+// MarshalJSON keeps the derived withdrawal bit while preserving the Fact
+// projection's withheld-shape rules. Without this method the embedded
+// model.Fact.MarshalJSON would be promoted and the withdrawn bit would vanish.
+func (f factJSON) MarshalJSON() ([]byte, error) {
+	if f.Fact.Withheld == nil {
+		raw, err := json.Marshal(f.Fact)
+		if err != nil {
+			return nil, err
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, err
+		}
+		// The persisted field name is kept for old-JSON compatibility, but it
+		// names the retained resolvable-file declaration path set, not
+		// unregistered paths and not missing/URL/artifact citations (those stay
+		// in refs). Read projections carry the derived fields instead.
+		delete(obj, "pending_evidence")
+		set := func(key string, v any) error {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			obj[key] = b
+			return nil
+		}
+		for key, value := range map[string]any{
+			"withdrawn":        f.Withdrawn,
+			"confidence_state": f.Fact.ConfidenceState(),
+			"proof_state":      f.Fact.ProofState(),
+		} {
+			if err := set(key, value); err != nil {
+				return nil, err
+			}
+		}
+		readout := f.Fact.EvidenceReadout()
+		if err := set("evidence", readout.Evidence); err != nil {
+			return nil, err
+		}
+		if readout.EvidenceIncomplete {
+			for key, value := range map[string]any{
+				"declared_evidence":       readout.DeclaredEvidence,
+				"declared_evidence_paths": readout.DeclaredEvidencePaths,
+				"evidence_incomplete":     readout.EvidenceIncomplete,
+				"evidence_note":           readout.EvidenceNote,
+			} {
+				if err := set(key, value); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return json.Marshal(obj)
+	}
+	raw, err := f.Fact.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, err
+	}
+	obj["withdrawn"] = json.RawMessage(strconv.FormatBool(f.Withdrawn))
+	return json.Marshal(obj)
 }
 
 func factJSONOf(f model.Fact) factJSON {
-	return factJSON{Fact: f, Withdrawn: f.Withdrawn()}
+	readout := f.EvidenceReadout()
+	return factJSON{
+		Fact: f, Withdrawn: f.Withdrawn(),
+		ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
+		Evidence: readout.Evidence, DeclaredEvidence: readout.DeclaredEvidence,
+		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,
+		EvidenceIncomplete:    readout.EvidenceIncomplete, EvidenceNote: readout.EvidenceNote,
+	}
 }
 
 func factJSONList(facts []model.Fact) []factJSON {
@@ -844,13 +983,20 @@ func (s *Server) agentFacts(w http.ResponseWriter, r *http.Request) {
 }
 
 func toFactView(f model.Fact) factView {
+	readout := f.EvidenceReadout()
 	return factView{
 		EntityRef: f.EntityRef,
 		AppliesTo: f.AppliesTo,
 		ID:        f.ID, IntentID: f.IntentID, Kind: f.Kind, Title: f.Title, SourceRunID: f.SourceRunID, DeclarationRef: f.DeclarationRef,
 		DeclarationID: f.DeclarationID, ClaimVersion: f.ClaimVersion, ObservedAt: f.ObservedAt, ContextRef: f.ExecutionContextRef,
+		EffectiveAt: f.EffectiveAt, Withheld: f.Withheld,
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
-		Proof: f.Proof, Withdrawn: f.Withdrawn(), EvidenceIDs: f.EvidenceIDs,
+		Proof: f.Proof, ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
+		Withdrawn: f.Withdrawn(), Severity: f.Severity, SourceRef: f.SourceRef,
+		EvidenceIDs: f.EvidenceIDs,
+		Evidence:    readout.Evidence, DeclaredEvidence: readout.DeclaredEvidence,
+		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,
+		EvidenceIncomplete:    readout.EvidenceIncomplete, EvidenceNote: readout.EvidenceNote,
 		Tags: f.Tags, Refs: f.Refs, CreatedAt: f.CreatedAt,
 	}
 }

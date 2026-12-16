@@ -1,3 +1,6 @@
+import { executorAddress } from '@/lib/run-history'
+import { ProjectPhase } from '@/components/ProjectPhase'
+import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
@@ -16,7 +19,7 @@ import {
 } from 'lucide-react'
 import { Badge, Button, Callout, EmptyState, ListRow, Meter, SkeletonCard, Spinner, StatusIndicator, Textarea } from '@cyber/ui'
 import { cn } from '@cyber/theme'
-import { Page, pageGutter } from '@/components/Page'
+import { DetailSection, Page, pageGutter } from '@/components/Page'
 import { WorkspaceSidebar } from '@/components/WorkspaceSidebar'
 import { DoneDeclaredBadge } from '@/components/DoneDeclaredBadge'
 import { IntentPlanEditor } from '@/components/IntentPlanEditor'
@@ -34,7 +37,6 @@ import {
   coverageSummaryText,
   fetchCoverage,
 } from '@/lib/coverage'
-import { PHASE_LABEL, isPhaseActive, phaseDetail, phaseOf } from '@/lib/decider'
 import {
   cancelCauseText,
   fmtDuration,
@@ -82,6 +84,7 @@ export function ProjectState({
   onNavigate,
   onOpenIntent,
   onOpenRun,
+  onOpenWorker,
   onOpenFact,
 }: {
   /** The shell's board poll. The page rendered its own copy of the same poll,
@@ -94,6 +97,7 @@ export function ProjectState({
   onOpenIntent?: (id: string) => void
   /** Open one run in the run ledger. */
   onOpenRun?: (id: string) => void
+  onOpenWorker?: (id: string) => void
   /** Open one fact on the graph (a goal receipt's cited/changed facts). */
   onOpenFact?: (id: string) => void
 }) {
@@ -185,9 +189,9 @@ export function ProjectState({
 
   return (
     <Page
-      title="状态"
-      subtitle="查看意图现状、等待原因、关联事实与最近一次运行。"
-      meta={<LiveBadge board={board.data} unavailable={!!error || loading} />}
+      title="意图"
+      subtitle="查看目标、验收标准与进展，跟踪执行者的历次运行。"
+      meta={<ProjectPhase decider={board.data?.decider} unavailable={!!error || loading} />}
       scroll={false}
       className="@container"
     >
@@ -210,7 +214,7 @@ export function ProjectState({
                 )}
               </Button>
             </div>
-            <details className="mt-1.5 text-[11px] text-ink-3">
+            <details className="mt-1.5 text-xs text-ink-3">
               <summary className="cursor-pointer">错误详情</summary>
               <div className="saker-break mt-1">{error}</div>
             </details>
@@ -299,6 +303,7 @@ export function ProjectState({
                   run={latestRun}
                   actionError={actionError}
                   onOpenIntent={onOpenIntent}
+                  onOpenWorker={onOpenWorker}
                   onOpenRun={onOpenRun}
                   onOpenFact={onOpenFact}
                   onRunsChanged={retry}
@@ -370,13 +375,13 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
         ) : (
           <span className="text-[12px] text-ink-3">读取中…</span>
         )}
-        <span className="text-[11px] text-ink-3 @3xl:ml-auto">账本派生 · 不是整站枚举</span>
+        <span className="text-xs text-ink-3 @3xl:ml-auto">账本派生 · 不是整站枚举</span>
       </div>
       {!failed && data && (
         empty ? (
-          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">{COVERAGE_EMPTY_TEXT}</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-3">{COVERAGE_EMPTY_TEXT}</p>
         ) : spots.length === 0 ? (
-          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">已发现的 cell 都有结果。</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-3">已发现的 cell 都有结果。</p>
         ) : (
           <ul
             data-testid="state-coverage-blind-spots"
@@ -386,7 +391,7 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
             {spots.map((spot) => (
               <li
                 key={spot.key}
-                className="flex min-w-0 items-baseline gap-2 rounded-md bg-surface-2/60 px-2 py-1 text-[11px] leading-5"
+                className="flex min-w-0 items-baseline gap-2 rounded-md bg-surface-2/60 px-2 py-1 text-xs leading-5"
               >
                 <span className="max-w-[42%] shrink-0 truncate font-mono text-ink-2" title={spot.host || '主机未记录'}>
                   {spot.host || '主机未记录'}
@@ -408,7 +413,7 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
                     asking the operator to read a separator from a title. */}
                 <button
                   type="button"
-                  className="shrink-0 rounded px-1 text-[10px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                  className="shrink-0 rounded px-1 text-xs text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                   title={`复制盲区 Key（用于目标覆盖范围的豁免）：${spot.key}`}
                   aria-label={`复制盲区 Key ${spot.key}`}
                   onClick={() => { void navigator.clipboard?.writeText(spot.key) }}
@@ -421,42 +426,9 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
         )
       )}
       {!failed && data?.note && (
-        <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">{data.note}</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-ink-3">{data.note}</p>
       )}
     </section>
-  )
-}
-
-/** A quiet live marker: 11px ink-3, one dot, no chrome competing with the page. */
-function LiveBadge({ board, unavailable }: { board?: BoardResponse; unavailable: boolean }) {
-  if (unavailable) {
-    return (
-      <span role="status" className="inline-flex items-center gap-1.5 text-[11px] text-warning">
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
-        状态待更新
-      </span>
-    )
-  }
-  const phase = phaseOf(board?.decider)
-  const live = isPhaseActive(phase)
-  const label = live ? PHASE_LABEL[phase] ?? phase : phase === 'paused' ? '已暂停' : phase === 'blocked' ? '未就绪' : '空闲'
-  return (
-    <span
-      role="status"
-      className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface-2/60 px-2 py-0.5 text-[11px] text-ink-3"
-    >
-      <span className="relative flex h-1.5 w-1.5">
-        {live && <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-info opacity-60" />}
-        <span
-          className={cn(
-            'relative inline-flex h-1.5 w-1.5 rounded-full',
-            live ? 'bg-info' : phase === 'paused' ? 'bg-warning' : phase === 'blocked' ? 'bg-caution' : 'bg-ink-3/50',
-          )}
-        />
-      </span>
-      {live ? '实时 · ' : ''}
-      {label}
-    </span>
   )
 }
 
@@ -513,7 +485,7 @@ function Roster({
           <EmptyState
             compact
             icon={Gauge}
-            title="还没有执行者"
+            title="还没有意图"
             description="项目里还没有意图。指挥官/复核/报告的运行是支持运行，不会出现在这里；等指挥官派发第一条意图后，这里按意图显示尝试链。"
           />
         )}
@@ -554,7 +526,7 @@ function Roster({
             open={selectedParked || counts.total === 0 ? true : undefined}
             className="border-t border-hairline"
           >
-            <summary className="flex cursor-pointer list-none items-center gap-2 bg-surface-2/40 px-3 py-2 text-[11px] text-ink-3 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none items-center gap-2 bg-surface-2/40 px-3 py-2 text-xs text-ink-3 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
               <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', GROUP_DOT.parked)} />
               <span className="saker-eyebrow">已停放（不进工作视图）</span>
               <span className="ml-auto font-mono text-[11px] saker-nums">{parkedList.length}</span>
@@ -587,7 +559,7 @@ function Roster({
                   <span className="font-mono text-[11px] saker-nums text-ink-3" title={r.id}>
                     {shortID(r.id)}
                   </span>
-                  <span className="ml-auto rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] leading-4 text-destructive">
+                  <span className="ml-auto rounded bg-destructive/10 px-1.5 py-0.5 text-xs leading-4 text-destructive">
                     {runStatusLabel(r)}
                   </span>
                 </div>
@@ -600,7 +572,7 @@ function Roster({
         )}
       </div>
 
-      <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-hairline px-4 py-2 text-[11px] text-ink-3">
+      <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-hairline px-4 py-2 text-xs text-ink-3">
         {/* The 战况 strip is gone; its only unique numbers survive as this one
             line, so support runs are still countable without a dashboard. */}
         <span>
@@ -613,7 +585,7 @@ function Roster({
           className="ml-auto rounded px-1 font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           onClick={() => onNavigate?.('runs')}
         >
-          运行页 →
+          运行记录 →
         </button>
       </footer>
     </section>
@@ -666,16 +638,14 @@ function UnitRow({
       leading={<span className={cn('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', stateDot(intent))} />}
       className="items-start rounded-none px-3 py-2.5 [&>span]:block"
     >
-      <div className="flex items-center gap-2">
-        <span className={cn('min-w-0 flex-1 truncate text-[12.5px] leading-5', active ? 'font-medium text-ink' : 'text-ink')}>
-          {intent.title}
-        </span>
+      <div className="saker-break text-sm font-medium leading-5 text-ink">{intent.title}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
         {attemptCount > 1 && (
           <Badge size="sm" variant="muted" className="shrink-0" title={`已派发 ${attemptCount} 次（首派 + 重派）`}>
-            ×{attemptCount}
+            {attemptCount} 次运行
           </Badge>
         )}
-        <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[11px] leading-4', stateTint(intent))}>
+        <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-xs leading-4', stateTint(intent))}>
           {intentStateLabel(intent)}
         </span>
       </div>
@@ -683,7 +653,7 @@ function UnitRow({
           250px list pane, one `truncate` span sharing the row with the id and the
           token count was clipped to 78px — the time and the stop reason were
           unreadable even at 1280. */}
-      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-3">
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
         <span className="shrink-0 font-mono saker-nums">{shortID(intent.id)}</span>
         {intent.status === 'done' && intent.done_declared_by && (
           <span className={intent.done_receipt_stale ? 'shrink-0 text-warning' : 'shrink-0'} title={doneDeclaredDetail(intent)}>
@@ -838,7 +808,7 @@ function SteerCallout({ intent, onChanged }: { intent: Intent; onChanged?: () =>
       setOpen(false)
       onChanged?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -865,13 +835,13 @@ function SteerCallout({ intent, onChanged }: { intent: Intent; onChanged?: () =>
             <Button size="xs" onClick={() => void steer()} disabled={busy || !text.trim()}>
               {busy ? '处理中…' : '确认停并换向'}
             </Button>
-            <span className="text-[11px] text-ink-3">会取消当前 run，已写出的证据保留。</span>
+            <span className="text-xs text-ink-3">会取消当前 run，已写出的证据保留。</span>
           </div>
         </div>
       )}
-      {note && <p className="mt-1 text-[11px] text-ink-2">{note}</p>}
+      {note && <p className="mt-1 text-xs text-ink-2">{note}</p>}
       {error && (
-        <p role="alert" className="mt-1 text-[11px] text-destructive">
+        <p role="alert" className="mt-1 text-xs text-destructive">
           {error}
         </p>
       )}
@@ -885,6 +855,7 @@ function UnitDetail({
   actionError,
   onOpenIntent,
   onOpenRun,
+  onOpenWorker,
   onOpenFact,
   onRunsChanged,
   onStop,
@@ -899,6 +870,7 @@ function UnitDetail({
   actionError?: string
   onOpenIntent?: (id: string) => void
   onOpenRun?: (id: string) => void
+  onOpenWorker?: (id: string) => void
   /** Open one fact on the graph (premises and the direction's own facts). */
   onOpenFact?: (id: string) => void
   /** Leave for the run ledger: logs and native sessions live there. */
@@ -915,7 +887,7 @@ function UnitDetail({
         <EmptyState
           icon={Gauge}
           title="没有可查看的意图"
-          description="指挥官、复核和报告的运行记录可在运行页查看。"
+          description="可在「运行记录」查看指挥官、复核和报告的运行。"
         />
       </section>
     )
@@ -944,6 +916,11 @@ function UnitDetail({
                 {intent.title}
               </h2>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {onOpenWorker && (
+                  <Button size="xs" variant="outline" data-testid="intent-open-worker" onClick={() => onOpenWorker(intent.id)}>
+                    执行者 <code className="saker-break">{executorAddress(intent.id)}</code> →
+                  </Button>
+                )}
                 <Badge
                   size="sm"
                   variant={intentStatusVariant(intent)}
@@ -1046,7 +1023,7 @@ function UnitDetail({
                   </Badge>
                 )}
                 {(intent.wait.registered_at || intent.wait.deadline) && (
-                  <span className="flex flex-wrap gap-x-2 text-[11px] text-ink-3 lg:ml-auto">
+                  <span className="flex flex-wrap gap-x-2 text-xs text-ink-3 lg:ml-auto">
                     {intent.wait.registered_at && (
                       <span>开始等待 <time dateTime={intent.wait.registered_at} className="font-mono saker-nums">{fmtTime(intent.wait.registered_at)}</time></span>
                     )}
@@ -1307,18 +1284,18 @@ function IntentFacts({
       )}
 
       {summary && summary.missingPremises.length > 0 && (
-        <div className="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+        <div className="mt-1.5 text-xs leading-relaxed text-ink-3">
           前提里有 {summary.missingPremises.length} 条不在这次返回的事实里（
           {summary.missingPremises.join('、')}）：页面不能据此认定它们成立，点开图谱或等下一轮刷新再核对。
         </div>
       )}
       {summary && summary.truncated && (
-        <div className="mt-1.5 text-[11px] text-ink-3">
+        <div className="mt-1.5 text-xs text-ink-3">
           服务端共有 {fmtInt(summary.total)} 条，这里只列出 {fmtInt(summary.listed)} 条；上面的计数只覆盖列出的部分。
         </div>
       )}
       {summary && summary.rows.length > 0 && (
-        <div className="mt-1.5 text-[11px] text-ink-3">
+        <div className="mt-1.5 text-xs text-ink-3">
           打开事实可查看断言版本、核验记录和证据原件。
         </div>
       )}
@@ -1394,7 +1371,7 @@ function RunStatusLine({
           // 一行一个宽度：长原因（操作员原话、多句）在窄卡里被双列切成竖条。
           // 类别 already sits in the badge above, so the body is who + why only.
           <div className="rounded-lg border border-warning/25 bg-warning/[0.07] px-2.5 py-2">
-            <div className="text-[11px] font-medium text-warning">取消原因</div>
+            <div className="text-xs font-medium text-warning">取消原因</div>
             <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2" title={cancelCauseText(run.cancel_cause)}>
               {runCancelDetail(run)}
             </div>
@@ -1403,7 +1380,7 @@ function RunStatusLine({
 
         {live && pulse && (
           <div className="rounded-lg bg-surface-2/60 px-2.5 py-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span
                 className={cn(
                   'flex items-center gap-1.5 font-mono saker-nums',
@@ -1445,27 +1422,6 @@ function RunStatusLine({
         </div>
       </div>
     </div>
-  )
-}
-
-/** A quiet section inside the detail pane: 12px heading + hairline. */
-function DetailSection({
-  label,
-  extra,
-  children,
-}: {
-  label: string
-  extra?: React.ReactNode
-  children: React.ReactNode
-}) {
-  return (
-    <section className="min-w-0 border-t border-hairline pt-3 first:border-t-0 first:pt-0">
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-[12px] font-semibold text-ink">{label}</h3>
-        {extra && <span className="ml-auto text-[11px] text-ink-3">{extra}</span>}
-      </div>
-      {children}
-    </section>
   )
 }
 
@@ -1797,7 +1753,7 @@ function GoalReceiptPanel({
             </div>
             <p className="saker-break text-[13px] leading-relaxed text-ink">{goal.statement}</p>
             {goal.start && (
-              <p className="saker-break text-[11.5px] leading-relaxed text-ink-3">起点：{goal.start}</p>
+              <p className="saker-break text-xs leading-relaxed text-ink-3">起点：{goal.start}</p>
             )}
             {goal.met && (
               <div className="space-y-1 text-[12px] leading-relaxed text-ink-2">
@@ -1807,7 +1763,7 @@ function GoalReceiptPanel({
             )}
             {(goal.receipt_changed ?? []).length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-ink-3">变更事实</span>
+                <span className="text-xs text-ink-3">变更事实</span>
                 {goal.receipt_changed!.map((fid) => (
                   <button
                     key={fid}
@@ -1824,7 +1780,7 @@ function GoalReceiptPanel({
             )}
             {(goal.from ?? []).length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-ink-3">达成依据</span>
+                <span className="text-xs text-ink-3">达成依据</span>
                 {goal.from!.map((fid) => (
                   <button
                     key={fid}

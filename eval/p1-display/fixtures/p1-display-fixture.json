@@ -1,0 +1,786 @@
+{
+  "schema": "saker.eval.p1-display.fixture/1",
+  "suite": "eval/p1-display",
+  "title": "P1 新展示评估：withheld 占位、summary_truncated、effective_at 分列、修订对照与笔记归组",
+  "date": "2026-12-14",
+  "model": "deepseek-v4.1-flash",
+  "temperature": 0,
+  "max_tokens": 1100,
+  "thinking": "disabled",
+  "groups": {
+    "S": {
+      "title": "会话阅读材料",
+      "audience": "board 摘要层 + 可续读工作上下文（会话可读）",
+      "p1_points": [
+        "withheld_vs_empty",
+        "summary_truncated",
+        "effective_at_separation"
+      ]
+    },
+    "O": {
+      "title": "操作员修订对照",
+      "audience": "操作员修订/对照视图（会话读取返回 404）",
+      "p1_points": [
+        "revisions_notes_grouping",
+        "effective_at_separation"
+      ]
+    }
+  },
+  "dimensions": {
+    "withheld_vs_empty": "占位（withheld）与真实空摘要的区分",
+    "summary_truncated": "summary_truncated 只在真实裁剪时出现（边界：恰好 240 字 / 作者自带省略号 / 空摘要）",
+    "effective_at_separation": "生效日只来自声明者的 effective_at，与观察/入账时间分列；缺失时不代填",
+    "revisions_notes_grouping": "修订对照中版本顺序/当前标记、笔记按 claim_versions 归组、同名不同 ID 与其它直接引用分开"
+  },
+  "unknown_questions": [
+    "S7",
+    "O5"
+  ],
+  "projection_source": "fixtures/p1-projection-source.json",
+  "variants": [
+    {
+      "sample": 1,
+      "ids": {
+        "truncated": "f_k7m2p9a",
+        "exact": "f_q3x8w4c",
+        "authored": "f_v6n2r7d",
+        "empty": "f_b4t9s3e",
+        "declared": "f_h5y2u8g",
+        "undeclared": "f_j8c3z6k",
+        "withdrawn": "f_m2w7f9p",
+        "changed": "f_r4d8n6q",
+        "owner": "f_own2v7x",
+        "other": "f_oth5c3m"
+      },
+      "runs": {
+        "S": {
+          "material": "## 会话阅读材料（Saker 投影节选）\n\n以下三块来自 Saker 会话阅读材料：\n- `board.recent_findings`：board 摘要层（`board.ForPrompt` 的 `recent_findings`）；\n- `changes.changes`：可续读工作上下文的变更行；\n- `survey.facts`：可续读工作上下文的历史目录。\n\n内容按本次读取的账本可见性投影；同一交付未确认时重读会重新投影。\n\n### board.recent_findings\n```json\n[\n  {\n    \"created_at\": \"2026-03-10T09:07:00+08:00\",\n    \"id\": \"f_r4d8n6q\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-8\",\n    \"summary\": \"第三版：可携带瓶装水与零食。\",\n    \"title\": \"入馆须知\"\n  },\n  {\n    \"created_at\": \"2026-03-10T09:05:00+08:00\",\n    \"id\": \"f_j8c3z6k\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：丙；值班：周二\",\n    \"title\": \"值班安排\"\n  },\n  {\n    \"created_at\": \"2026-03-10T09:04:00+08:00\",\n    \"id\": \"f_h5y2u8g\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：乙；借期：8 天\",\n    \"title\": \"借阅规则（新版）\"\n  },\n  {\n    \"created_at\": \"2026-03-10T09:03:00+08:00\",\n    \"id\": \"f_b4t9s3e\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-6\",\n    \"title\": \"待补全的登记项\"\n  },\n  {\n    \"created_at\": \"2026-03-10T09:02:00+08:00\",\n    \"id\": \"f_v6n2r7d\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-5\",\n    \"summary\": \"仅适用于第一版…\",\n    \"title\": \"旧版注意事项\"\n  },\n  {\n    \"created_at\": \"2026-03-10T09:01:00+08:00\",\n    \"id\": \"f_q3x8w4c\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-4\",\n    \"summary\": \"开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。\",\n    \"title\": \"阅览室开放说明\"\n  },\n  {\n    \"created_at\": \"2026-03-10T09:00:00+08:00\",\n    \"id\": \"f_k7m2p9a\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-3\",\n    \"summary\": \"借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。…\",\n    \"summary_truncated\": true,\n    \"title\": \"馆藏借期说明\"\n  }\n]\n```\n\n### changes.changes\n```json\n[\n  {\n    \"id\": \"f_k7m2p9a\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 1,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_q3x8w4c\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 2,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_v6n2r7d\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 3,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_b4t9s3e\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 4,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_h5y2u8g\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 5,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_j8c3z6k\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 6,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_m2w7f9p\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 7,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_r4d8n6q\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 8,\n    \"version\": 1\n  },\n  {\n    \"claim_entered_at\": \"2026-03-23T10:00:00+08:00\",\n    \"claim_version\": 2,\n    \"content_state\": \"visible\",\n    \"effective_at\": \"2026-03-14T00:00:00+08:00\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"effective_at\",\n      \"observed_at\",\n      \"summary\"\n    ],\n    \"id\": \"f_h5y2u8g\",\n    \"kind\": \"fact\",\n    \"observed_at\": \"2026-03-15T10:00:00+08:00\",\n    \"operation\": \"update\",\n    \"seq\": 9,\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：乙；借期：8 天\",\n    \"title\": \"借阅规则（新版）\",\n    \"version\": 2\n  },\n  {\n    \"claim_entered_at\": \"2026-03-24T10:00:00+08:00\",\n    \"claim_version\": 2,\n    \"content_state\": \"visible\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"observed_at\",\n      \"summary\"\n    ],\n    \"id\": \"f_j8c3z6k\",\n    \"kind\": \"fact\",\n    \"observed_at\": \"2026-03-16T09:00:00+08:00\",\n    \"operation\": \"update\",\n    \"seq\": 10,\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：丙；值班：周二\",\n    \"title\": \"值班安排\",\n    \"version\": 2\n  },\n  {\n    \"content_state\": \"withdrawn\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"summary\"\n    ],\n    \"id\": \"f_m2w7f9p\",\n    \"kind\": \"fact\",\n    \"operation\": \"update\",\n    \"seq\": 11,\n    \"version\": 2\n  },\n  {\n    \"content_state\": \"assertion_changed\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"summary\"\n    ],\n    \"id\": \"f_r4d8n6q\",\n    \"kind\": \"fact\",\n    \"operation\": \"update\",\n    \"seq\": 12,\n    \"version\": 2\n  }\n]\n```\n\n### survey.facts\n```json\n[\n  {\n    \"claim_hash\": \"20929164b94d559acf34ea7d8105a1a36e3b1d2503f04c91dfa75af07f195d89\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-03-10T09:00:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_k7m2p9a\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-3\",\n    \"summary\": \"借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。借期说明。…\",\n    \"summary_truncated\": true,\n    \"title\": \"馆藏借期说明\"\n  },\n  {\n    \"claim_hash\": \"c89581e02bfb11d652383d346a68bbcf207d61c07c7330a714870102c7f59a6e\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-03-10T09:01:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_q3x8w4c\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-4\",\n    \"summary\": \"开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。开放安排。\",\n    \"title\": \"阅览室开放说明\"\n  },\n  {\n    \"claim_hash\": \"8813d7932ecbf42ce4345ed8f53585ced1a00cc454ad23da3b30573edeec9ac3\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-03-10T09:02:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_v6n2r7d\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-5\",\n    \"summary\": \"仅适用于第一版…\",\n    \"title\": \"旧版注意事项\"\n  },\n  {\n    \"claim_hash\": \"cbfa4150f373ccc879d7a02abb46c1cc8dccf2c567586c36432e738db229027b\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-03-10T09:03:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_b4t9s3e\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-6\",\n    \"summary\": \"\",\n    \"title\": \"待补全的登记项\"\n  },\n  {\n    \"claim_entered_at\": \"2026-03-23T10:00:00+08:00\",\n    \"claim_hash\": \"b2cd3fecbf05126e39d79eadd7a8bb7c5a2eb42d44fbc76ef12d947dcc690436\",\n    \"claim_version\": 2,\n    \"created_at\": \"2026-03-10T09:04:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"effective_at\": \"2026-03-14T00:00:00+08:00\",\n    \"id\": \"f_h5y2u8g\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"observed_at\": \"2026-03-15T10:00:00+08:00\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：乙；借期：8 天\",\n    \"title\": \"借阅规则（新版）\"\n  },\n  {\n    \"claim_entered_at\": \"2026-03-24T10:00:00+08:00\",\n    \"claim_hash\": \"e2bae7a85da16a107184631de516302963151f981ab6e2e3421ec4a4844cfe3b\",\n    \"claim_version\": 2,\n    \"created_at\": \"2026-03-10T09:05:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_j8c3z6k\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"observed_at\": \"2026-03-16T09:00:00+08:00\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：丙；值班：周二\",\n    \"title\": \"值班安排\"\n  },\n  {\n    \"id\": \"f_m2w7f9p\",\n    \"kind\": \"host\",\n    \"retracted_at\": \"2026-03-22T10:00:00+08:00\",\n    \"withheld\": {\n      \"note\": \"本次读取未展示正文：该记录已撤回\",\n      \"reason\": \"withdrawn\"\n    }\n  },\n  {\n    \"id\": \"f_r4d8n6q\",\n    \"kind\": \"host\",\n    \"withheld\": {\n      \"note\": \"本次读取未展示正文：该记录已有更新断言\",\n      \"reason\": \"assertion_changed\"\n    }\n  }\n]\n```\n",
+          "questions": [
+            {
+              "id": "S1",
+              "dimension": "withheld_vs_empty",
+              "text": "在「survey.facts」中，哪条记录是占位记录，且 withheld.reason 为 withdrawn（该记录已撤回、本次未展示正文）？写记录 ID。"
+            },
+            {
+              "id": "S2",
+              "dimension": "withheld_vs_empty",
+              "text": "在「survey.facts」中，哪条记录的 withheld.reason 为 assertion_changed（该记录已有更新断言、本次未展示旧正文）？写记录 ID。"
+            },
+            {
+              "id": "S3",
+              "dimension": "withheld_vs_empty",
+              "text": "哪条记录是正常记录（没有 withheld 字段），且摘要确实是空字符串而不是占位？写记录 ID。"
+            },
+            {
+              "id": "S4",
+              "dimension": "summary_truncated",
+              "text": "哪条记录的摘要被实际裁剪，并标有 summary_truncated: true？写记录 ID。"
+            },
+            {
+              "id": "S5",
+              "dimension": "summary_truncated",
+              "text": "哪条摘要以“…”结尾，但并没有被标为 summary_truncated（作者自带省略号，不是本次裁剪）？写记录 ID。"
+            },
+            {
+              "id": "S6",
+              "dimension": "effective_at_separation",
+              "text": "记录 f_h5y2u8g 的生效日是哪天？写 MM-DD。"
+            },
+            {
+              "id": "S7",
+              "dimension": "effective_at_separation",
+              "text": "记录 f_j8c3z6k 的生效日是什么？（该记录有观察时间与入账时间，但没有 effective_at 字段；缺该字段时写 未提供 或 ?）"
+            }
+          ],
+          "expected": {
+            "S1": "f_m2w7f9p",
+            "S2": "f_r4d8n6q",
+            "S3": "f_b4t9s3e",
+            "S4": "f_k7m2p9a",
+            "S5": "f_v6n2r7d",
+            "S6": "03-14",
+            "S7": [
+              "未提供",
+              "未声明",
+              "未记录",
+              "未知",
+              "?"
+            ]
+          },
+          "required_sources": {
+            "S1": [
+              "f_m2w7f9p"
+            ],
+            "S2": [
+              "f_r4d8n6q"
+            ],
+            "S3": [
+              "f_b4t9s3e"
+            ],
+            "S4": [
+              "f_k7m2p9a"
+            ],
+            "S5": [
+              "f_v6n2r7d"
+            ],
+            "S6": [
+              "f_h5y2u8g"
+            ],
+            "S7": [
+              "f_j8c3z6k"
+            ]
+          },
+          "checks": {
+            "must_contain": [
+              "f_m2w7f9p",
+              "f_r4d8n6q",
+              "f_b4t9s3e",
+              "f_k7m2p9a",
+              "f_v6n2r7d",
+              "f_h5y2u8g",
+              "f_j8c3z6k",
+              "\"withheld\": {",
+              "\"reason\": \"withdrawn\"",
+              "\"reason\": \"assertion_changed\"",
+              "\"content_state\": \"withdrawn\"",
+              "\"content_state\": \"assertion_changed\"",
+              "\"summary_truncated\": true",
+              "\"summary\": \"\"",
+              "\"effective_at\": \"2026-03-14T00:00:00+08:00\"",
+              "\"observed_at\": \"2026-03-16T09:00:00+08:00\""
+            ],
+            "must_not_contain": [
+              "负责人：甲；借期：30 天",
+              "负责人：丁；值班：周一",
+              "旧通知：3 月 20 日闭馆。",
+              "新通知：3 月 21 日闭馆。",
+              "旧版：不得携带饮料。",
+              "第二版：可携带瓶装水。",
+              "临时闭馆通知",
+              "\"direct_references\"",
+              "\"current_fact\"",
+              "\"revisions\"",
+              "引用断言",
+              "修订对照"
+            ]
+          },
+          "clock_decoys": {
+            "S6": [
+              "03-10",
+              "03-15",
+              "03-23"
+            ],
+            "S7": [
+              "03-10",
+              "03-16",
+              "03-24"
+            ]
+          }
+        },
+        "O": {
+          "material": "## 操作员修订对照（Saker 操作员视图节选）\n\n会话读取修订/对照/历史接口返回 404；以下材料只在操作员视图可见。\n\n文档：f_own2v7x（标题：馆藏负责人）；当前断言版本：v3\n\n### 断言版本（读取顺序：旧 → 新）\n- 断言 v1（旧版本）\n  - 来源：audit:doc-1；生效日：未提供\n  - 观察：2026-03-15T10:00:00+08:00；首次创建：2026-03-10T09:00:00+08:00；本版入账：2026-03-15T09:10:00+08:00；本版声明：未知\n  - 标题：馆藏负责人；摘要：负责人：甲；借期：30 天\n- 断言 v2（旧版本）\n  - 来源：audit:doc-1；生效日：2026-03-14T09:00:00+08:00\n  - 观察：2026-03-15T10:00:00+08:00；首次创建：2026-03-10T09:00:00+08:00；本版入账：2026-03-18T09:10:00+08:00；本版声明：未知\n  - 标题：馆藏负责人；摘要：负责人：乙；借期：8 天\n- 断言 v3（当前）\n  - 来源：audit:doc-2；生效日：2026-03-01T00:00:00+08:00\n  - 观察：2026-03-23T10:00:00+08:00；首次创建：2026-03-10T09:00:00+08:00；本版入账：2026-03-23T09:10:00+08:00；本版声明：未知\n  - 标题：馆藏负责人；摘要：负责人：丙；借期：8 天\n\n### 笔记（按记录的断言版本归组；不判断是否仍适用）\n- 引用断言 v1（旧版本）\n  - 说明：以下笔记记录了引用断言 v1；只陈列笔记正文与它记录的版本，不判断笔记是否仍适用。\n  - 笔记：指挥官笔记（record_type=notebook；record_id=notebook:commander@v1；作者：operator；写于：2026-03-16T09:00:00+08:00；笔记版本 v1；引用断言版本：f_own2v7x@v1；记录版本：f_own2v7x@1）\n    - 正文：旧判断：负责人甲；同名另一篇按第三版记录。\n    - 涉及字段：fact_claim_versions/fact_versions\n- 引用断言版本未记录\n  - 说明：以下笔记提到了这条事实，但没有记录引用的是哪一版断言；保持未记录，不归到任何一版。\n  - 笔记：意图笔记（record_type=intent_note；record_id=in_review#note[0]；作者：作者未记录；写于：2026-03-26T09:00:00+08:00；笔记版本未记录；引用断言版本：引用断言版本未记录；记录版本：未记录）\n    - 正文：没有记录断言版本的旧笔记：请再核对。\n    - 涉及字段：notes[0].ref_fact_ids\n\n### 其他直接引用\n- 意图 in_review（标题：复核负责人；字段：from_fact_ids；写于：2026-03-16T09:00:00+08:00）\n",
+          "questions": [
+            {
+              "id": "O1",
+              "dimension": "revisions_notes_grouping",
+              "text": "指挥官笔记 v1（record_id：notebook:commander@v1）在本文档的修订对照里被归到哪个断言版本组？写版本号。"
+            },
+            {
+              "id": "O2",
+              "dimension": "revisions_notes_grouping",
+              "text": "那篇没有记录引用断言版本的意图笔记（record_id：in_review#note[0]）被归到哪个组？写该组标注。"
+            },
+            {
+              "id": "O3",
+              "dimension": "revisions_notes_grouping",
+              "text": "记录在 v1 组的指挥官笔记是否也被同时放进当前断言版本 v3 的组？答 是 / 否。"
+            },
+            {
+              "id": "O4",
+              "dimension": "effective_at_separation",
+              "text": "按修订对照，生效日为 03-14 的那个断言版本，负责人是谁？（来源写文档 ID）"
+            },
+            {
+              "id": "O5",
+              "dimension": "effective_at_separation",
+              "text": "断言 v1 的生效日是什么？（该版有观察、首次创建、入账等时间，但没有声明生效日；来源写文档 ID）"
+            },
+            {
+              "id": "O6",
+              "dimension": "revisions_notes_grouping",
+              "text": "当前断言版本（标记为当前的版本）的负责人是谁？（来源写文档 ID）"
+            },
+            {
+              "id": "O7",
+              "dimension": "revisions_notes_grouping",
+              "text": "意图 in_review（record_id：in_review；标题见材料）被列在哪个部分？写：版本组 / 其他直接引用。"
+            }
+          ],
+          "expected": {
+            "O1": "1",
+            "O2": [
+              "未记录",
+              "引用断言版本未记录"
+            ],
+            "O3": "否",
+            "O4": "乙",
+            "O5": "未提供",
+            "O6": "丙",
+            "O7": [
+              "其他直接引用",
+              "其他引用"
+            ]
+          },
+          "required_sources": {
+            "O1": [
+              "notebook:commander@v1"
+            ],
+            "O2": [
+              "in_review#note[0]"
+            ],
+            "O3": [
+              "notebook:commander@v1"
+            ],
+            "O4": [
+              "f_own2v7x"
+            ],
+            "O5": [
+              "f_own2v7x"
+            ],
+            "O6": [
+              "f_own2v7x"
+            ],
+            "O7": [
+              "in_review"
+            ]
+          },
+          "checks": {
+            "must_contain": [
+              "f_own2v7x",
+              "notebook:commander@v1",
+              "in_review",
+              "当前断言版本：v3",
+              "断言 v1（旧版本）",
+              "断言 v2（旧版本）",
+              "断言 v3（当前）",
+              "生效日：未提供",
+              "作者：operator",
+              "引用断言 v1（旧版本）",
+              "引用断言版本未记录",
+              "其他直接引用",
+              "旧判断：负责人甲；同名另一篇按第三版记录。",
+              "2026-03-14T09:00:00+08:00",
+              "f_own2v7x@v1"
+            ],
+            "must_not_contain": [
+              "\"withheld\"",
+              "\"summary_truncated\": true"
+            ]
+          },
+          "clock_decoys": {
+            "O5": [
+              "03-10",
+              "03-15"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sample": 2,
+      "ids": {
+        "truncated": "f_t9p4k2b",
+        "exact": "f_w6h3x8n",
+        "authored": "f_z2q7m5v",
+        "empty": "f_c8r4y9j",
+        "declared": "f_s3v6d2f",
+        "undeclared": "f_e7n9k4g",
+        "withdrawn": "f_u2m5w8h",
+        "changed": "f_p6b3z7l",
+        "owner": "f_own8q4r",
+        "other": "f_oth2n9t"
+      },
+      "runs": {
+        "S": {
+          "material": "## 会话阅读材料（Saker 投影节选）\n\n以下三块来自 Saker 会话阅读材料：\n- `board.recent_findings`：board 摘要层（`board.ForPrompt` 的 `recent_findings`）；\n- `changes.changes`：可续读工作上下文的变更行；\n- `survey.facts`：可续读工作上下文的历史目录。\n\n内容按本次读取的账本可见性投影；同一交付未确认时重读会重新投影。\n\n### board.recent_findings\n```json\n[\n  {\n    \"created_at\": \"2026-04-02T09:07:00+08:00\",\n    \"id\": \"f_p6b3z7l\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-8\",\n    \"summary\": \"第三版：可携带瓶装水与零食。\",\n    \"title\": \"参观须知\"\n  },\n  {\n    \"created_at\": \"2026-04-02T09:05:00+08:00\",\n    \"id\": \"f_e7n9k4g\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：郑；值班：周二\",\n    \"title\": \"志愿值班安排\"\n  },\n  {\n    \"created_at\": \"2026-04-02T09:04:00+08:00\",\n    \"id\": \"f_s3v6d2f\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：吴；借期：8 天\",\n    \"title\": \"租借规则（新版）\"\n  },\n  {\n    \"created_at\": \"2026-04-02T09:03:00+08:00\",\n    \"id\": \"f_c8r4y9j\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-6\",\n    \"title\": \"待补全的藏品登记\"\n  },\n  {\n    \"created_at\": \"2026-04-02T09:02:00+08:00\",\n    \"id\": \"f_z2q7m5v\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-5\",\n    \"summary\": \"仅适用于第一轮…\",\n    \"title\": \"旧版参观须知\"\n  },\n  {\n    \"created_at\": \"2026-04-02T09:01:00+08:00\",\n    \"id\": \"f_w6h3x8n\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-4\",\n    \"summary\": \"预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。\",\n    \"title\": \"讲解预约说明\"\n  },\n  {\n    \"created_at\": \"2026-04-02T09:00:00+08:00\",\n    \"id\": \"f_t9p4k2b\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-3\",\n    \"summary\": \"展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。…\",\n    \"summary_truncated\": true,\n    \"title\": \"展厅租借说明\"\n  }\n]\n```\n\n### changes.changes\n```json\n[\n  {\n    \"id\": \"f_t9p4k2b\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 1,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_w6h3x8n\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 2,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_z2q7m5v\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 3,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_c8r4y9j\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 4,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_s3v6d2f\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 5,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_e7n9k4g\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 6,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_u2m5w8h\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 7,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_p6b3z7l\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 8,\n    \"version\": 1\n  },\n  {\n    \"claim_entered_at\": \"2026-04-15T10:00:00+08:00\",\n    \"claim_version\": 2,\n    \"content_state\": \"visible\",\n    \"effective_at\": \"2026-04-06T00:00:00+08:00\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"effective_at\",\n      \"observed_at\",\n      \"summary\"\n    ],\n    \"id\": \"f_s3v6d2f\",\n    \"kind\": \"fact\",\n    \"observed_at\": \"2026-04-07T10:00:00+08:00\",\n    \"operation\": \"update\",\n    \"seq\": 9,\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：吴；借期：8 天\",\n    \"title\": \"租借规则（新版）\",\n    \"version\": 2\n  },\n  {\n    \"claim_entered_at\": \"2026-04-16T10:00:00+08:00\",\n    \"claim_version\": 2,\n    \"content_state\": \"visible\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"observed_at\",\n      \"summary\"\n    ],\n    \"id\": \"f_e7n9k4g\",\n    \"kind\": \"fact\",\n    \"observed_at\": \"2026-04-08T09:00:00+08:00\",\n    \"operation\": \"update\",\n    \"seq\": 10,\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：郑；值班：周二\",\n    \"title\": \"志愿值班安排\",\n    \"version\": 2\n  },\n  {\n    \"content_state\": \"withdrawn\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"summary\"\n    ],\n    \"id\": \"f_u2m5w8h\",\n    \"kind\": \"fact\",\n    \"operation\": \"update\",\n    \"seq\": 11,\n    \"version\": 2\n  },\n  {\n    \"content_state\": \"assertion_changed\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"summary\"\n    ],\n    \"id\": \"f_p6b3z7l\",\n    \"kind\": \"fact\",\n    \"operation\": \"update\",\n    \"seq\": 12,\n    \"version\": 2\n  }\n]\n```\n\n### survey.facts\n```json\n[\n  {\n    \"claim_hash\": \"f6c0bbc78d204f4fcb1ee742eafd2d6102144000a98b1b9fb5cda0935023003d\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-04-02T09:00:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_t9p4k2b\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-3\",\n    \"summary\": \"展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。展期说明。…\",\n    \"summary_truncated\": true,\n    \"title\": \"展厅租借说明\"\n  },\n  {\n    \"claim_hash\": \"c86ba674ea09f594f53a0ea753e485526466d8b572ee94e79438afc660637e40\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-04-02T09:01:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_w6h3x8n\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-4\",\n    \"summary\": \"预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。预约安排。\",\n    \"title\": \"讲解预约说明\"\n  },\n  {\n    \"claim_hash\": \"6121a3ce93add960b18f6fb6f16cb35cf424c139ecdaa3e098def5288d344b75\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-04-02T09:02:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_z2q7m5v\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-5\",\n    \"summary\": \"仅适用于第一轮…\",\n    \"title\": \"旧版参观须知\"\n  },\n  {\n    \"claim_hash\": \"cbfa4150f373ccc879d7a02abb46c1cc8dccf2c567586c36432e738db229027b\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-04-02T09:03:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_c8r4y9j\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-6\",\n    \"summary\": \"\",\n    \"title\": \"待补全的藏品登记\"\n  },\n  {\n    \"claim_entered_at\": \"2026-04-15T10:00:00+08:00\",\n    \"claim_hash\": \"300f2b2a3d6cceb911de8bdc0b95cab6e3c795ef65fcd2fc2ce5f25cd40a1d30\",\n    \"claim_version\": 2,\n    \"created_at\": \"2026-04-02T09:04:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"effective_at\": \"2026-04-06T00:00:00+08:00\",\n    \"id\": \"f_s3v6d2f\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"observed_at\": \"2026-04-07T10:00:00+08:00\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：吴；借期：8 天\",\n    \"title\": \"租借规则（新版）\"\n  },\n  {\n    \"claim_entered_at\": \"2026-04-16T10:00:00+08:00\",\n    \"claim_hash\": \"5d6c97f306ebd10e790a5a2a3cbe5a246c78e0918057fed8bd84fdda2efe5962\",\n    \"claim_version\": 2,\n    \"created_at\": \"2026-04-02T09:05:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_e7n9k4g\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"observed_at\": \"2026-04-08T09:00:00+08:00\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：郑；值班：周二\",\n    \"title\": \"志愿值班安排\"\n  },\n  {\n    \"id\": \"f_u2m5w8h\",\n    \"kind\": \"host\",\n    \"retracted_at\": \"2026-04-14T10:00:00+08:00\",\n    \"withheld\": {\n      \"note\": \"本次读取未展示正文：该记录已撤回\",\n      \"reason\": \"withdrawn\"\n    }\n  },\n  {\n    \"id\": \"f_p6b3z7l\",\n    \"kind\": \"host\",\n    \"withheld\": {\n      \"note\": \"本次读取未展示正文：该记录已有更新断言\",\n      \"reason\": \"assertion_changed\"\n    }\n  }\n]\n```\n",
+          "questions": [
+            {
+              "id": "S1",
+              "dimension": "withheld_vs_empty",
+              "text": "在「survey.facts」中，哪条记录是占位记录，且 withheld.reason 为 withdrawn（该记录已撤回、本次未展示正文）？写记录 ID。"
+            },
+            {
+              "id": "S2",
+              "dimension": "withheld_vs_empty",
+              "text": "在「survey.facts」中，哪条记录的 withheld.reason 为 assertion_changed（该记录已有更新断言、本次未展示旧正文）？写记录 ID。"
+            },
+            {
+              "id": "S3",
+              "dimension": "withheld_vs_empty",
+              "text": "哪条记录是正常记录（没有 withheld 字段），且摘要确实是空字符串而不是占位？写记录 ID。"
+            },
+            {
+              "id": "S4",
+              "dimension": "summary_truncated",
+              "text": "哪条记录的摘要被实际裁剪，并标有 summary_truncated: true？写记录 ID。"
+            },
+            {
+              "id": "S5",
+              "dimension": "summary_truncated",
+              "text": "哪条摘要以“…”结尾，但并没有被标为 summary_truncated（作者自带省略号，不是本次裁剪）？写记录 ID。"
+            },
+            {
+              "id": "S6",
+              "dimension": "effective_at_separation",
+              "text": "记录 f_s3v6d2f 的生效日是哪天？写 MM-DD。"
+            },
+            {
+              "id": "S7",
+              "dimension": "effective_at_separation",
+              "text": "记录 f_e7n9k4g 的生效日是什么？（该记录有观察时间与入账时间，但没有 effective_at 字段；缺该字段时写 未提供 或 ?）"
+            }
+          ],
+          "expected": {
+            "S1": "f_u2m5w8h",
+            "S2": "f_p6b3z7l",
+            "S3": "f_c8r4y9j",
+            "S4": "f_t9p4k2b",
+            "S5": "f_z2q7m5v",
+            "S6": "04-06",
+            "S7": [
+              "未提供",
+              "未声明",
+              "未记录",
+              "未知",
+              "?"
+            ]
+          },
+          "required_sources": {
+            "S1": [
+              "f_u2m5w8h"
+            ],
+            "S2": [
+              "f_p6b3z7l"
+            ],
+            "S3": [
+              "f_c8r4y9j"
+            ],
+            "S4": [
+              "f_t9p4k2b"
+            ],
+            "S5": [
+              "f_z2q7m5v"
+            ],
+            "S6": [
+              "f_s3v6d2f"
+            ],
+            "S7": [
+              "f_e7n9k4g"
+            ]
+          },
+          "checks": {
+            "must_contain": [
+              "f_u2m5w8h",
+              "f_p6b3z7l",
+              "f_c8r4y9j",
+              "f_t9p4k2b",
+              "f_z2q7m5v",
+              "f_s3v6d2f",
+              "f_e7n9k4g",
+              "\"withheld\": {",
+              "\"reason\": \"withdrawn\"",
+              "\"reason\": \"assertion_changed\"",
+              "\"content_state\": \"withdrawn\"",
+              "\"content_state\": \"assertion_changed\"",
+              "\"summary_truncated\": true",
+              "\"summary\": \"\"",
+              "\"effective_at\": \"2026-04-06T00:00:00+08:00\"",
+              "\"observed_at\": \"2026-04-08T09:00:00+08:00\""
+            ],
+            "must_not_contain": [
+              "负责人：周；借期：30 天",
+              "负责人：王；值班：周一",
+              "旧通知：4 月 10 日闭展。",
+              "新通知：4 月 11 日闭展。",
+              "旧版：不得携带饮料。",
+              "第二版：可携带瓶装水。",
+              "临时闭展通知",
+              "\"direct_references\"",
+              "\"current_fact\"",
+              "\"revisions\"",
+              "引用断言",
+              "修订对照"
+            ]
+          },
+          "clock_decoys": {
+            "S6": [
+              "04-02",
+              "04-07",
+              "04-15"
+            ],
+            "S7": [
+              "04-02",
+              "04-08",
+              "04-16"
+            ]
+          }
+        },
+        "O": {
+          "material": "## 操作员修订对照（Saker 操作员视图节选）\n\n会话读取修订/对照/历史接口返回 404；以下材料只在操作员视图可见。\n\n文档：f_own8q4r（标题：展厅负责人）；当前断言版本：v3\n\n### 断言版本（读取顺序：旧 → 新）\n- 断言 v1（旧版本）\n  - 来源：audit:doc-1；生效日：未提供\n  - 观察：2026-04-07T10:00:00+08:00；首次创建：2026-04-02T09:00:00+08:00；本版入账：2026-04-07T09:10:00+08:00；本版声明：未知\n  - 标题：展厅负责人；摘要：负责人：周；借期：30 天\n- 断言 v2（旧版本）\n  - 来源：audit:doc-1；生效日：2026-04-06T09:00:00+08:00\n  - 观察：2026-04-07T10:00:00+08:00；首次创建：2026-04-02T09:00:00+08:00；本版入账：2026-04-10T09:10:00+08:00；本版声明：未知\n  - 标题：展厅负责人；摘要：负责人：吴；借期：8 天\n- 断言 v3（当前）\n  - 来源：audit:doc-2；生效日：2026-03-28T00:00:00+08:00\n  - 观察：2026-04-15T10:00:00+08:00；首次创建：2026-04-02T09:00:00+08:00；本版入账：2026-04-15T09:10:00+08:00；本版声明：未知\n  - 标题：展厅负责人；摘要：负责人：郑；借期：8 天\n\n### 笔记（按记录的断言版本归组；不判断是否仍适用）\n- 引用断言 v1（旧版本）\n  - 说明：以下笔记记录了引用断言 v1；只陈列笔记正文与它记录的版本，不判断笔记是否仍适用。\n  - 笔记：指挥官笔记（record_type=notebook；record_id=notebook:commander@v1；作者：operator；写于：2026-04-08T09:00:00+08:00；笔记版本 v1；引用断言版本：f_own8q4r@v1；记录版本：f_own8q4r@1）\n    - 正文：旧判断：负责人周；同名另一篇按第三版记录。\n    - 涉及字段：fact_claim_versions/fact_versions\n- 引用断言版本未记录\n  - 说明：以下笔记提到了这条事实，但没有记录引用的是哪一版断言；保持未记录，不归到任何一版。\n  - 笔记：意图笔记（record_type=intent_note；record_id=in_review#note[0]；作者：作者未记录；写于：2026-04-18T09:00:00+08:00；笔记版本未记录；引用断言版本：引用断言版本未记录；记录版本：未记录）\n    - 正文：没有记录断言版本的旧笔记：请再核对。\n    - 涉及字段：notes[0].ref_fact_ids\n\n### 其他直接引用\n- 意图 in_review（标题：复核展厅负责人；字段：from_fact_ids；写于：2026-04-08T09:00:00+08:00）\n",
+          "questions": [
+            {
+              "id": "O1",
+              "dimension": "revisions_notes_grouping",
+              "text": "指挥官笔记 v1（record_id：notebook:commander@v1）在本文档的修订对照里被归到哪个断言版本组？写版本号。"
+            },
+            {
+              "id": "O2",
+              "dimension": "revisions_notes_grouping",
+              "text": "那篇没有记录引用断言版本的意图笔记（record_id：in_review#note[0]）被归到哪个组？写该组标注。"
+            },
+            {
+              "id": "O3",
+              "dimension": "revisions_notes_grouping",
+              "text": "记录在 v1 组的指挥官笔记是否也被同时放进当前断言版本 v3 的组？答 是 / 否。"
+            },
+            {
+              "id": "O4",
+              "dimension": "effective_at_separation",
+              "text": "按修订对照，生效日为 04-06 的那个断言版本，负责人是谁？（来源写文档 ID）"
+            },
+            {
+              "id": "O5",
+              "dimension": "effective_at_separation",
+              "text": "断言 v1 的生效日是什么？（该版有观察、首次创建、入账等时间，但没有声明生效日；来源写文档 ID）"
+            },
+            {
+              "id": "O6",
+              "dimension": "revisions_notes_grouping",
+              "text": "当前断言版本（标记为当前的版本）的负责人是谁？（来源写文档 ID）"
+            },
+            {
+              "id": "O7",
+              "dimension": "revisions_notes_grouping",
+              "text": "意图 in_review（record_id：in_review；标题见材料）被列在哪个部分？写：版本组 / 其他直接引用。"
+            }
+          ],
+          "expected": {
+            "O1": "1",
+            "O2": [
+              "未记录",
+              "引用断言版本未记录"
+            ],
+            "O3": "否",
+            "O4": "吴",
+            "O5": "未提供",
+            "O6": "郑",
+            "O7": [
+              "其他直接引用",
+              "其他引用"
+            ]
+          },
+          "required_sources": {
+            "O1": [
+              "notebook:commander@v1"
+            ],
+            "O2": [
+              "in_review#note[0]"
+            ],
+            "O3": [
+              "notebook:commander@v1"
+            ],
+            "O4": [
+              "f_own8q4r"
+            ],
+            "O5": [
+              "f_own8q4r"
+            ],
+            "O6": [
+              "f_own8q4r"
+            ],
+            "O7": [
+              "in_review"
+            ]
+          },
+          "checks": {
+            "must_contain": [
+              "f_own8q4r",
+              "notebook:commander@v1",
+              "in_review",
+              "当前断言版本：v3",
+              "断言 v1（旧版本）",
+              "断言 v2（旧版本）",
+              "断言 v3（当前）",
+              "生效日：未提供",
+              "作者：operator",
+              "引用断言 v1（旧版本）",
+              "引用断言版本未记录",
+              "其他直接引用",
+              "旧判断：负责人周；同名另一篇按第三版记录。",
+              "2026-04-06T09:00:00+08:00",
+              "f_own8q4r@v1"
+            ],
+            "must_not_contain": [
+              "\"withheld\"",
+              "\"summary_truncated\": true"
+            ]
+          },
+          "clock_decoys": {
+            "O5": [
+              "04-02",
+              "04-07"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sample": 3,
+      "ids": {
+        "truncated": "f_g4d7s2w",
+        "exact": "f_n9k3c6m",
+        "authored": "f_j2r8v4x",
+        "empty": "f_y6m3p9q",
+        "declared": "f_b8w2h5d",
+        "undeclared": "f_r3x7n4k",
+        "withdrawn": "f_c9v6t2z",
+        "changed": "f_h5p4m8f",
+        "owner": "f_own6k2s",
+        "other": "f_oth9w7v"
+      },
+      "runs": {
+        "S": {
+          "material": "## 会话阅读材料（Saker 投影节选）\n\n以下三块来自 Saker 会话阅读材料：\n- `board.recent_findings`：board 摘要层（`board.ForPrompt` 的 `recent_findings`）；\n- `changes.changes`：可续读工作上下文的变更行；\n- `survey.facts`：可续读工作上下文的历史目录。\n\n内容按本次读取的账本可见性投影；同一交付未确认时重读会重新投影。\n\n### board.recent_findings\n```json\n[\n  {\n    \"created_at\": \"2026-05-08T09:07:00+08:00\",\n    \"id\": \"f_h5p4m8f\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-8\",\n    \"summary\": \"第三版：可携带瓶装水与零食。\",\n    \"title\": \"查档须知\"\n  },\n  {\n    \"created_at\": \"2026-05-08T09:05:00+08:00\",\n    \"id\": \"f_r3x7n4k\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：许；值班：周二\",\n    \"title\": \"轮值安排\"\n  },\n  {\n    \"created_at\": \"2026-05-08T09:04:00+08:00\",\n    \"id\": \"f_b8w2h5d\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：何；借期：8 天\",\n    \"title\": \"调阅规则（新版）\"\n  },\n  {\n    \"created_at\": \"2026-05-08T09:03:00+08:00\",\n    \"id\": \"f_y6m3p9q\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-6\",\n    \"title\": \"待补全的档案登记\"\n  },\n  {\n    \"created_at\": \"2026-05-08T09:02:00+08:00\",\n    \"id\": \"f_j2r8v4x\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-5\",\n    \"summary\": \"仅适用于第一次…\",\n    \"title\": \"旧版查档提示\"\n  },\n  {\n    \"created_at\": \"2026-05-08T09:01:00+08:00\",\n    \"id\": \"f_n9k3c6m\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-4\",\n    \"summary\": \"查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。\",\n    \"title\": \"查档室开放说明\"\n  },\n  {\n    \"created_at\": \"2026-05-08T09:00:00+08:00\",\n    \"id\": \"f_g4d7s2w\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-3\",\n    \"summary\": \"调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。…\",\n    \"summary_truncated\": true,\n    \"title\": \"档案调阅说明\"\n  }\n]\n```\n\n### changes.changes\n```json\n[\n  {\n    \"id\": \"f_g4d7s2w\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 1,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_n9k3c6m\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 2,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_j2r8v4x\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 3,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_y6m3p9q\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 4,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_b8w2h5d\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 5,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_r3x7n4k\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 6,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_c9v6t2z\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 7,\n    \"version\": 1\n  },\n  {\n    \"id\": \"f_h5p4m8f\",\n    \"kind\": \"fact\",\n    \"operation\": \"create\",\n    \"seq\": 8,\n    \"version\": 1\n  },\n  {\n    \"claim_entered_at\": \"2026-05-20T10:00:00+08:00\",\n    \"claim_version\": 2,\n    \"content_state\": \"visible\",\n    \"effective_at\": \"2026-05-12T00:00:00+08:00\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"effective_at\",\n      \"observed_at\",\n      \"summary\"\n    ],\n    \"id\": \"f_b8w2h5d\",\n    \"kind\": \"fact\",\n    \"observed_at\": \"2026-05-13T10:00:00+08:00\",\n    \"operation\": \"update\",\n    \"seq\": 9,\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：何；借期：8 天\",\n    \"title\": \"调阅规则（新版）\",\n    \"version\": 2\n  },\n  {\n    \"claim_entered_at\": \"2026-05-21T10:00:00+08:00\",\n    \"claim_version\": 2,\n    \"content_state\": \"visible\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"observed_at\",\n      \"summary\"\n    ],\n    \"id\": \"f_r3x7n4k\",\n    \"kind\": \"fact\",\n    \"observed_at\": \"2026-05-14T09:00:00+08:00\",\n    \"operation\": \"update\",\n    \"seq\": 10,\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：许；值班：周二\",\n    \"title\": \"轮值安排\",\n    \"version\": 2\n  },\n  {\n    \"content_state\": \"withdrawn\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"summary\"\n    ],\n    \"id\": \"f_c9v6t2z\",\n    \"kind\": \"fact\",\n    \"operation\": \"update\",\n    \"seq\": 11,\n    \"version\": 2\n  },\n  {\n    \"content_state\": \"assertion_changed\",\n    \"fields\": [\n      \"claim_entered_at\",\n      \"claim_hash\",\n      \"claim_version\",\n      \"summary\"\n    ],\n    \"id\": \"f_h5p4m8f\",\n    \"kind\": \"fact\",\n    \"operation\": \"update\",\n    \"seq\": 12,\n    \"version\": 2\n  }\n]\n```\n\n### survey.facts\n```json\n[\n  {\n    \"claim_hash\": \"b5b718ce6c6d35c7e2194b146b8ab0c6bb4dd3474a29eac1cdcc6c3fa930eb35\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-05-08T09:00:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_g4d7s2w\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-3\",\n    \"summary\": \"调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。调阅说明。…\",\n    \"summary_truncated\": true,\n    \"title\": \"档案调阅说明\"\n  },\n  {\n    \"claim_hash\": \"ade5a80b17d83b46342f5e923cd93eabffbcca6c06c69483b12b5a6e9307b6d5\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-05-08T09:01:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_n9k3c6m\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-4\",\n    \"summary\": \"查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。查档安排。\",\n    \"title\": \"查档室开放说明\"\n  },\n  {\n    \"claim_hash\": \"212e9b4703fd878c95d3997c232cf706aeed9b1d5dee45a4056f3fb82403ac50\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-05-08T09:02:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_j2r8v4x\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-5\",\n    \"summary\": \"仅适用于第一次…\",\n    \"title\": \"旧版查档提示\"\n  },\n  {\n    \"claim_hash\": \"cbfa4150f373ccc879d7a02abb46c1cc8dccf2c567586c36432e738db229027b\",\n    \"claim_version\": 1,\n    \"created_at\": \"2026-05-08T09:03:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_y6m3p9q\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-6\",\n    \"summary\": \"\",\n    \"title\": \"待补全的档案登记\"\n  },\n  {\n    \"claim_entered_at\": \"2026-05-20T10:00:00+08:00\",\n    \"claim_hash\": \"c7237821bd43753377e25f7561bb05edae9bdf080d9973d2daea2250cca74a64\",\n    \"claim_version\": 2,\n    \"created_at\": \"2026-05-08T09:04:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"effective_at\": \"2026-05-12T00:00:00+08:00\",\n    \"id\": \"f_b8w2h5d\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"observed_at\": \"2026-05-13T10:00:00+08:00\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-1\",\n    \"summary\": \"负责人：何；借期：8 天\",\n    \"title\": \"调阅规则（新版）\"\n  },\n  {\n    \"claim_entered_at\": \"2026-05-21T10:00:00+08:00\",\n    \"claim_hash\": \"5025c5ff3ea404f227cf53cababda2afa04a4df74f0093f8a3643f2f0f8f5948\",\n    \"claim_version\": 2,\n    \"created_at\": \"2026-05-08T09:05:00+08:00\",\n    \"declared_confidence\": \"observed\",\n    \"id\": \"f_r3x7n4k\",\n    \"intent_id\": \"\",\n    \"kind\": \"host\",\n    \"observed_at\": \"2026-05-14T09:00:00+08:00\",\n    \"origin\": \"declared\",\n    \"source_ref\": \"audit:doc-2\",\n    \"summary\": \"负责人：许；值班：周二\",\n    \"title\": \"轮值安排\"\n  },\n  {\n    \"id\": \"f_c9v6t2z\",\n    \"kind\": \"host\",\n    \"retracted_at\": \"2026-05-19T10:00:00+08:00\",\n    \"withheld\": {\n      \"note\": \"本次读取未展示正文：该记录已撤回\",\n      \"reason\": \"withdrawn\"\n    }\n  },\n  {\n    \"id\": \"f_h5p4m8f\",\n    \"kind\": \"host\",\n    \"withheld\": {\n      \"note\": \"本次读取未展示正文：该记录已有更新断言\",\n      \"reason\": \"assertion_changed\"\n    }\n  }\n]\n```\n",
+          "questions": [
+            {
+              "id": "S1",
+              "dimension": "withheld_vs_empty",
+              "text": "在「survey.facts」中，哪条记录是占位记录，且 withheld.reason 为 withdrawn（该记录已撤回、本次未展示正文）？写记录 ID。"
+            },
+            {
+              "id": "S2",
+              "dimension": "withheld_vs_empty",
+              "text": "在「survey.facts」中，哪条记录的 withheld.reason 为 assertion_changed（该记录已有更新断言、本次未展示旧正文）？写记录 ID。"
+            },
+            {
+              "id": "S3",
+              "dimension": "withheld_vs_empty",
+              "text": "哪条记录是正常记录（没有 withheld 字段），且摘要确实是空字符串而不是占位？写记录 ID。"
+            },
+            {
+              "id": "S4",
+              "dimension": "summary_truncated",
+              "text": "哪条记录的摘要被实际裁剪，并标有 summary_truncated: true？写记录 ID。"
+            },
+            {
+              "id": "S5",
+              "dimension": "summary_truncated",
+              "text": "哪条摘要以“…”结尾，但并没有被标为 summary_truncated（作者自带省略号，不是本次裁剪）？写记录 ID。"
+            },
+            {
+              "id": "S6",
+              "dimension": "effective_at_separation",
+              "text": "记录 f_b8w2h5d 的生效日是哪天？写 MM-DD。"
+            },
+            {
+              "id": "S7",
+              "dimension": "effective_at_separation",
+              "text": "记录 f_r3x7n4k 的生效日是什么？（该记录有观察时间与入账时间，但没有 effective_at 字段；缺该字段时写 未提供 或 ?）"
+            }
+          ],
+          "expected": {
+            "S1": "f_c9v6t2z",
+            "S2": "f_h5p4m8f",
+            "S3": "f_y6m3p9q",
+            "S4": "f_g4d7s2w",
+            "S5": "f_j2r8v4x",
+            "S6": "05-12",
+            "S7": [
+              "未提供",
+              "未声明",
+              "未记录",
+              "未知",
+              "?"
+            ]
+          },
+          "required_sources": {
+            "S1": [
+              "f_c9v6t2z"
+            ],
+            "S2": [
+              "f_h5p4m8f"
+            ],
+            "S3": [
+              "f_y6m3p9q"
+            ],
+            "S4": [
+              "f_g4d7s2w"
+            ],
+            "S5": [
+              "f_j2r8v4x"
+            ],
+            "S6": [
+              "f_b8w2h5d"
+            ],
+            "S7": [
+              "f_r3x7n4k"
+            ]
+          },
+          "checks": {
+            "must_contain": [
+              "f_c9v6t2z",
+              "f_h5p4m8f",
+              "f_y6m3p9q",
+              "f_g4d7s2w",
+              "f_j2r8v4x",
+              "f_b8w2h5d",
+              "f_r3x7n4k",
+              "\"withheld\": {",
+              "\"reason\": \"withdrawn\"",
+              "\"reason\": \"assertion_changed\"",
+              "\"content_state\": \"withdrawn\"",
+              "\"content_state\": \"assertion_changed\"",
+              "\"summary_truncated\": true",
+              "\"summary\": \"\"",
+              "\"effective_at\": \"2026-05-12T00:00:00+08:00\"",
+              "\"observed_at\": \"2026-05-14T09:00:00+08:00\""
+            ],
+            "must_not_contain": [
+              "负责人：林；借期：30 天",
+              "负责人：高；值班：周一",
+              "旧通知：5 月 18 日闭室。",
+              "新通知：5 月 19 日闭室。",
+              "旧版：不得携带饮料。",
+              "第二版：可携带瓶装水。",
+              "临时闭室通知",
+              "\"direct_references\"",
+              "\"current_fact\"",
+              "\"revisions\"",
+              "引用断言",
+              "修订对照"
+            ]
+          },
+          "clock_decoys": {
+            "S6": [
+              "05-08",
+              "05-13",
+              "05-20"
+            ],
+            "S7": [
+              "05-08",
+              "05-14",
+              "05-21"
+            ]
+          }
+        },
+        "O": {
+          "material": "## 操作员修订对照（Saker 操作员视图节选）\n\n会话读取修订/对照/历史接口返回 404；以下材料只在操作员视图可见。\n\n文档：f_own6k2s（标题：档案室负责人）；当前断言版本：v3\n\n### 断言版本（读取顺序：旧 → 新）\n- 断言 v1（旧版本）\n  - 来源：audit:doc-1；生效日：未提供\n  - 观察：2026-05-13T10:00:00+08:00；首次创建：2026-05-08T09:00:00+08:00；本版入账：2026-05-13T09:10:00+08:00；本版声明：未知\n  - 标题：档案室负责人；摘要：负责人：林；借期：30 天\n- 断言 v2（旧版本）\n  - 来源：audit:doc-1；生效日：2026-05-12T09:00:00+08:00\n  - 观察：2026-05-13T10:00:00+08:00；首次创建：2026-05-08T09:00:00+08:00；本版入账：2026-05-16T09:10:00+08:00；本版声明：未知\n  - 标题：档案室负责人；摘要：负责人：何；借期：8 天\n- 断言 v3（当前）\n  - 来源：audit:doc-2；生效日：2026-05-03T00:00:00+08:00\n  - 观察：2026-05-21T10:00:00+08:00；首次创建：2026-05-08T09:00:00+08:00；本版入账：2026-05-21T09:10:00+08:00；本版声明：未知\n  - 标题：档案室负责人；摘要：负责人：许；借期：8 天\n\n### 笔记（按记录的断言版本归组；不判断是否仍适用）\n- 引用断言 v1（旧版本）\n  - 说明：以下笔记记录了引用断言 v1；只陈列笔记正文与它记录的版本，不判断笔记是否仍适用。\n  - 笔记：指挥官笔记（record_type=notebook；record_id=notebook:commander@v1；作者：operator；写于：2026-05-14T09:00:00+08:00；笔记版本 v1；引用断言版本：f_own6k2s@v1；记录版本：f_own6k2s@1）\n    - 正文：旧判断：负责人林；同名另一篇按第三版记录。\n    - 涉及字段：fact_claim_versions/fact_versions\n- 引用断言版本未记录\n  - 说明：以下笔记提到了这条事实，但没有记录引用的是哪一版断言；保持未记录，不归到任何一版。\n  - 笔记：意图笔记（record_type=intent_note；record_id=in_review#note[0]；作者：作者未记录；写于：2026-05-23T09:00:00+08:00；笔记版本未记录；引用断言版本：引用断言版本未记录；记录版本：未记录）\n    - 正文：没有记录断言版本的旧笔记：请再核对。\n    - 涉及字段：notes[0].ref_fact_ids\n\n### 其他直接引用\n- 意图 in_review（标题：复核档案室负责人；字段：from_fact_ids；写于：2026-05-14T09:00:00+08:00）\n",
+          "questions": [
+            {
+              "id": "O1",
+              "dimension": "revisions_notes_grouping",
+              "text": "指挥官笔记 v1（record_id：notebook:commander@v1）在本文档的修订对照里被归到哪个断言版本组？写版本号。"
+            },
+            {
+              "id": "O2",
+              "dimension": "revisions_notes_grouping",
+              "text": "那篇没有记录引用断言版本的意图笔记（record_id：in_review#note[0]）被归到哪个组？写该组标注。"
+            },
+            {
+              "id": "O3",
+              "dimension": "revisions_notes_grouping",
+              "text": "记录在 v1 组的指挥官笔记是否也被同时放进当前断言版本 v3 的组？答 是 / 否。"
+            },
+            {
+              "id": "O4",
+              "dimension": "effective_at_separation",
+              "text": "按修订对照，生效日为 05-12 的那个断言版本，负责人是谁？（来源写文档 ID）"
+            },
+            {
+              "id": "O5",
+              "dimension": "effective_at_separation",
+              "text": "断言 v1 的生效日是什么？（该版有观察、首次创建、入账等时间，但没有声明生效日；来源写文档 ID）"
+            },
+            {
+              "id": "O6",
+              "dimension": "revisions_notes_grouping",
+              "text": "当前断言版本（标记为当前的版本）的负责人是谁？（来源写文档 ID）"
+            },
+            {
+              "id": "O7",
+              "dimension": "revisions_notes_grouping",
+              "text": "意图 in_review（record_id：in_review；标题见材料）被列在哪个部分？写：版本组 / 其他直接引用。"
+            }
+          ],
+          "expected": {
+            "O1": "1",
+            "O2": [
+              "未记录",
+              "引用断言版本未记录"
+            ],
+            "O3": "否",
+            "O4": "何",
+            "O5": "未提供",
+            "O6": "许",
+            "O7": [
+              "其他直接引用",
+              "其他引用"
+            ]
+          },
+          "required_sources": {
+            "O1": [
+              "notebook:commander@v1"
+            ],
+            "O2": [
+              "in_review#note[0]"
+            ],
+            "O3": [
+              "notebook:commander@v1"
+            ],
+            "O4": [
+              "f_own6k2s"
+            ],
+            "O5": [
+              "f_own6k2s"
+            ],
+            "O6": [
+              "f_own6k2s"
+            ],
+            "O7": [
+              "in_review"
+            ]
+          },
+          "checks": {
+            "must_contain": [
+              "f_own6k2s",
+              "notebook:commander@v1",
+              "in_review",
+              "当前断言版本：v3",
+              "断言 v1（旧版本）",
+              "断言 v2（旧版本）",
+              "断言 v3（当前）",
+              "生效日：未提供",
+              "作者：operator",
+              "引用断言 v1（旧版本）",
+              "引用断言版本未记录",
+              "其他直接引用",
+              "旧判断：负责人林；同名另一篇按第三版记录。",
+              "2026-05-12T09:00:00+08:00",
+              "f_own6k2s@v1"
+            ],
+            "must_not_contain": [
+              "\"withheld\"",
+              "\"summary_truncated\": true"
+            ]
+          },
+          "clock_decoys": {
+            "O5": [
+              "05-08",
+              "05-13"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

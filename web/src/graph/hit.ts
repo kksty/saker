@@ -57,7 +57,6 @@ const EDGE_SEGMENTS = 16
 // sparse graph does not collapse into a single bucket). The bucket map is sparse,
 // so empty space costs nothing.
 const MIN_CELL = 32
-const MAX_CELL = 256
 
 /** Guard against a pathological query range; beyond it the grid scans its own
  *  (small) bucket map instead of an enormous rectangle. Correct, just slower. */
@@ -261,7 +260,8 @@ export function pickAt(
  * keeps long edges to one bucket write per sampled segment.
  */
 class UniformGrid {
-  private readonly cell: number
+  private readonly cellX: number
+  private readonly cellY: number
   private readonly ox: number
   private readonly oy: number
   private readonly buckets = new Map<number, number[]>()
@@ -286,14 +286,17 @@ class UniformGrid {
       if (boxes[b + 3] > maxY) maxY = boxes[b + 3]
     }
     if (count === 0 || !Number.isFinite(minX) || !Number.isFinite(maxX)) {
-      this.cell = MIN_CELL
+      this.cellX = this.cellY = MIN_CELL
       this.ox = 0
       this.oy = 0
       return
     }
-    const area = Math.max((maxX - minX) * (maxY - minY), 1)
-    // ~one item per cell where the items are, within sane bounds.
-    this.cell = Math.min(MAX_CELL, Math.max(MIN_CELL, Math.sqrt(area / Math.max(1, density))))
+    // Tall trees have long, nearly vertical fans. A square grid used to
+    // duplicate each edge into thousands of cells. Bound the number of
+    // divisions independently on each axis. Queries still test exact shapes.
+    const divisions = Math.ceil(Math.sqrt(Math.max(1, density)))
+    this.cellX = Math.max(MIN_CELL, (maxX - minX) / divisions)
+    this.cellY = Math.max(MIN_CELL, (maxY - minY) / divisions)
     this.ox = minX
     this.oy = minY
     for (let i = 0; i < count; i++) {
@@ -304,11 +307,10 @@ class UniformGrid {
   }
 
   private insert(index: number, minX: number, minY: number, maxX: number, maxY: number) {
-    const cell = this.cell
-    const ix0 = Math.floor((minX - this.ox) / cell)
-    const ix1 = Math.floor((maxX - this.ox) / cell)
-    const iy0 = Math.floor((minY - this.oy) / cell)
-    const iy1 = Math.floor((maxY - this.oy) / cell)
+    const ix0 = Math.floor((minX - this.ox) / this.cellX)
+    const ix1 = Math.floor((maxX - this.ox) / this.cellX)
+    const iy0 = Math.floor((minY - this.oy) / this.cellY)
+    const iy1 = Math.floor((maxY - this.oy) / this.cellY)
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iy = iy0; iy <= iy1; iy++) {
         const key = (ix + KEY_BIAS) * KEY_SPAN + (iy + KEY_BIAS)
@@ -333,11 +335,10 @@ class UniformGrid {
     if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
       return []
     }
-    const cell = this.cell
-    const ix0 = Math.floor((Math.min(minX, maxX) - this.ox) / cell)
-    const ix1 = Math.floor((Math.max(minX, maxX) - this.ox) / cell)
-    const iy0 = Math.floor((Math.min(minY, maxY) - this.oy) / cell)
-    const iy1 = Math.floor((Math.max(minY, maxY) - this.oy) / cell)
+    const ix0 = Math.floor((Math.min(minX, maxX) - this.ox) / this.cellX)
+    const ix1 = Math.floor((Math.max(minX, maxX) - this.ox) / this.cellX)
+    const iy0 = Math.floor((Math.min(minY, maxY) - this.oy) / this.cellY)
+    const iy1 = Math.floor((Math.max(minY, maxY) - this.oy) / this.cellY)
     const seen = new Set<number>()
     const cells = (ix1 - ix0 + 1) * (iy1 - iy0 + 1)
     if (cells > MAX_CELLS_PER_QUERY) {

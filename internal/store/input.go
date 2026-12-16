@@ -1,11 +1,19 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/kksty/saker/internal/model"
 )
+
+// ErrRunInputFrozen means this run's input versions were already frozen by an
+// earlier PrepareRunInput call and a later call would have changed them. The
+// frozen row is never rewritten: a fact corrected after the freeze appears in
+// the fact's history and as a current-row difference, not as a silent update of
+// what the run read.
+var ErrRunInputFrozen = errors.New("run input versions are already frozen")
 
 // PrepareRunInput freezes the actual input and its versions together.
 // Claiming a task happens earlier: observations can change during preparation.
@@ -19,8 +27,15 @@ import (
 //     record revisions, used by the change views);
 //   - PremiseClaimVersions: the assertion versions a reviewer would need to
 //     reproduce a conclusion from this input;
-//   - ContextFactVersions: the explicit references/pins the task selected, so a
-//     later focus projection can tell what the run actually saw.
+//   - ContextFactVersions: the record revisions of the explicit references/pins
+//     the task selected, so a later focus projection can tell which row
+//     revisions were frozen. It does not store their claim versions and does
+//     not cover facts the run reads later through tools; those remain
+//     reconstructable from the fact history, not from this map.
+//
+// A repeat call is idempotent when the recorded versions are unchanged and
+// returns ErrRunInputFrozen when the proposed freeze would differ. A run's
+// frozen versions are never silently replaced by a later observation.
 func (s *Store) PrepareRunInput(runID string, task model.Intent) (DB, []string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,6 +124,21 @@ func (s *Store) PrepareRunInput(runID string, task model.Intent) (DB, []string, 
 			contextVersions[id] = r.version
 		}
 	}
+	// A second preparation may repeat the same freeze, but it must not replace
+	// what the first call recorded. Comparing all three proposed maps also
+	// catches a fact corrected between calls (its record/claim version moved)
+	// and a changed premise/context key set.
+	if len(s.db.Runs[index].PremiseClaimVersions) > 0 || len(s.db.Runs[index].ContextFactVersions) > 0 {
+		run := s.db.Runs[index]
+		if !sameVersionSet(run.PremiseVersions, versions) ||
+			!sameVersionSet(run.PremiseClaimVersions, claims) ||
+			!sameVersionSet(run.ContextFactVersions, contextVersions) {
+			return DB{}, nil, fmt.Errorf("%w：run %s 的冻结输入版本与本次拟冻结值不同，拒绝覆盖；后来发生的更正只进入事实历史与当前行，不改写这次运行读到的版本", ErrRunInputFrozen, runID)
+		}
+		db := s.db.clone()
+		freezeIntentSelection(&db, task)
+		return db, gaps, nil
+	}
 	s.db.Runs[index].PremiseVersions = versions
 	s.db.Runs[index].PremiseClaimVersions = claims
 	s.db.Runs[index].ContextFactVersions = contextVersions
@@ -116,19 +146,36 @@ func (s *Store) PrepareRunInput(runID string, task model.Intent) (DB, []string, 
 		return DB{}, nil, err
 	}
 	db := s.db.clone()
+	freezeIntentSelection(&db, task)
+	return db, gaps, nil
+}
+
+// freezeIntentSelection copies the selection lists the version maps were taken
+// from onto the snapshot, so prompt/focus builders read the same lists even if
+// the live intent row changes while preparing. The selected IDs are already
+// frozen by the run's version maps; this only makes the snapshot coherent.
+func freezeIntentSelection(db *DB, task model.Intent) {
 	for i := range db.Intents {
 		if db.Intents[i].ID != task.ID {
 			continue
 		}
-		// Freeze the selection on the snapshot too: the prompt builder and the
-		// focus writer must read the same three lists the versions were taken
-		// from, not a live intent row that changed while preparing.
 		db.Intents[i].FromFactIDs = append([]string(nil), task.FromFactIDs...)
 		db.Intents[i].ContextFactIDs = append([]string(nil), task.ContextFactIDs...)
 		db.Intents[i].PinnedFactIDs = append([]string(nil), task.PinnedFactIDs...)
 		db.Intents[i].InterestEntityRefs = append([]string(nil), task.InterestEntityRefs...)
 	}
-	return db, gaps, nil
+}
+
+func sameVersionSet(a, b map[string]uint64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, version := range a {
+		if b[id] != version {
+			return false
+		}
+	}
+	return true
 }
 
 // UnsettledPremiseSourceReason explains the same source state at readiness

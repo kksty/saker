@@ -473,7 +473,7 @@ function writeSnapshot(response) {
 
     for (const width of [320, 2560]) {
       await call('Emulation.setDeviceMetricsOverride', { width, height: width === 320 ? 568 : 1440, deviceScaleFactor: 1, mobile: width < 768 });
-      for (const [route, title] of [['overview', '概览'], ['state&tab=state', '状态'], ['runs&tab=runs', '运行'], ['docs', '项目文档'], ['reports', '报告']]) {
+      for (const [route, title] of [['overview', '概览'], ['state&tab=state', '意图'], ['runs&tab=runs', '运行记录'], ['docs', '项目文档'], ['reports', '报告']]) {
         await evalJS(`history.pushState(null, '', ${JSON.stringify('?view=' + route)}); window.dispatchEvent(new PopStateEvent('popstate'))`);
         await waitJS(`document.querySelector('main h1')?.textContent === ${JSON.stringify(title)}`, title);
         const fits = await evalJS(`(() => {
@@ -529,6 +529,9 @@ function writeSnapshot(response) {
     check('回执更新不会再次播放消息', await evalJS('window.messagePaint.strokes === 0'));
 
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    // The media query change reaches React on the next rendering opportunity.
+    // Wait for the setting before emitting the message whose paint we inspect.
+    await evalJS('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     history.push(pairMessage('message-62', '减少动态效果时提示消息。'));
     streams.forEach(writeSnapshot);
     await waitJS('window.messagePaint.strokes > 0', '减少动态效果的静态端点');

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# Optional rerun / dry-run plans and scored rerun outputs are local; the fixed
+# fixture, projection source and offline check output are tracked.
+results/rerun-*.json
+results/*-scored/

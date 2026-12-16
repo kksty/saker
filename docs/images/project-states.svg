@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 446" role="img" aria-labelledby="title desc">
+  <title id="title">项目从建立到恢复的三条状态链</title>
+  <desc id="desc">创建后可暂停或直接开始。仅因重启暂停时，对账成功后自动继续。意图有自己的运行和等待状态。导入的新项目保持暂停，需核对缺失清单与原件。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6" fill="#60748c"/>
+    </marker>
+    <style>
+      text {font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;fill:#1b3047;text-anchor:middle;font-size:17px}
+      .lane {font-size:19px;font-weight:700;fill:#173e64}
+      .edge {fill:none;stroke:#60748c;stroke-width:1.7;marker-end:url(#arrow)}
+      .label {font-size:14px;fill:#425875}
+      .node {fill:#e6eefb;stroke:#aec9ea}
+      .check {fill:#fff2d8;stroke:#e4bd76}
+      .result {fill:#dcf4ed;stroke:#8bcbbb}
+    </style>
+  </defs>
+  <rect width="960" height="446" rx="14" fill="#f8fafd"/>
+  <path d="M26 149H934 M26 297H934" stroke="#d6e0ed"/>
+  <g transform="translate(0,54)">
+    <text x="62" y="26" class="lane">项目</text>
+    <rect x="122" width="132" height="40" rx="9" class="node"/>
+    <text x="188" y="26">新建</text>
+    <path class="edge" d="M254 20H335"/><text class="label" x="294" y="10">仅创建</text>
+    <rect x="338" width="142" height="40" rx="9" class="check"/>
+    <text x="409" y="26">暂停</text>
+    <path class="edge" d="M480 20H566"/><text class="label" x="523" y="10">继续</text>
+    <rect x="569" width="135" height="40" rx="9" class="result"/>
+    <text x="636" y="26">运行中</text>
+    <path class="edge" d="M636 0V-26H409V-3"/><text x="522" y="-32" class="label">手动暂停</text>
+    <path class="edge" d="M188 40V69H636V43"/><text class="label" x="411" y="63">创建并开始</text>
+    <path class="edge" d="M704 20H791"/><text class="label" x="747" y="10">重启</text>
+    <rect x="794" width="139" height="40" rx="9" class="check"/>
+    <text x="863" y="26">暂停对账</text>
+    <path class="edge" d="M863 40V69H660V43"/><text x="764" y="89" class="label">仅重启暂停且对账成功</text>
+  </g>
+  <g transform="translate(0,203)">
+    <text x="62" y="26" class="lane">意图</text>
+    <rect x="122" width="132" height="40" rx="9" class="node"/>
+    <text x="188" y="26">待派发</text>
+    <path class="edge" d="M254 20H335"/><text class="label" x="294" y="10">派发</text>
+    <rect x="338" width="142" height="40" rx="9" class="node"/>
+    <text x="409" y="26">运行中</text>
+    <path class="edge" d="M480 20H566"/><text class="label" x="523" y="10">运行结束</text>
+    <rect x="569" width="135" height="40" rx="9" class="node"/>
+    <text x="636" y="26">结算</text>
+    <path class="edge" d="M704 20H791"/><text class="label" x="747" y="10">完成</text>
+    <rect x="794" width="139" height="40" rx="9" class="result"/>
+    <text x="863" y="26">意图已完成</text>
+    <path class="edge" d="M636 0V-25H188V-3"/><text class="label" x="410" y="-31">失败后回到待派发</text>
+    <path class="edge" d="M636 40V69H483"/><text x="563" y="62" class="label">条件未满足</text>
+    <rect x="338" y="49" width="142" height="37" rx="9" class="check"/>
+    <text x="409" y="74">等待中</text>
+    <path class="edge" d="M338 69H188V43"/><text class="label" x="266" y="62">条件满足</text>
+  </g>
+  <g transform="translate(0,344)">
+    <text x="62" y="26" class="lane">迁移</text>
+    <rect x="122" width="132" height="40" rx="9" class="node"/>
+    <text x="188" y="26">生成项目包</text>
+    <path class="edge" d="M254 20H335"/><text class="label" x="294" y="10">请求下载</text>
+    <rect x="338" width="142" height="40" rx="9" class="check"/>
+    <text x="409" y="26">确认本地文件</text>
+    <path class="edge" d="M480 20H566"/><text class="label" x="523" y="10">导入</text>
+    <rect x="569" width="135" height="40" rx="9" class="node"/>
+    <text x="636" y="26">校验项目包</text>
+    <path class="edge" d="M704 20H791"/><text class="label" x="747" y="10">通过</text>
+    <rect x="794" width="139" height="40" rx="9" class="check"/>
+    <text x="863" y="26">新项目暂停</text>
+    <path class="edge" d="M636 40V70H483"/><text class="label" x="561" y="63">拒绝</text>
+    <rect x="338" y="50" width="142" height="37" rx="9" class="node"/>
+    <text x="409" y="75">不创建项目</text>
+    <text x="841" y="68" class="label">核对缺失清单和原件</text>
+  </g>
+</svg>

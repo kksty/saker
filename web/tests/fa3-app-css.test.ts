@@ -11,6 +11,12 @@ const css = readFileSync(fileURLToPath(new URL('../src/app.css', import.meta.url
   '',
 )
 
+test('a narrow graph keeps both counter popovers and toolbar controls reachable', () => {
+  // At 390px the token popover extended 88px past the right edge of the header.
+  assert.match(css, /\.saker-graph-meta > \.group > \.bg-popover\s*\{[^}]*left: auto;[^}]*right: 0;/)
+  assert.match(css, /\.saker-graph-toolbar\s*\{[^}]*max-inline-size:\s*calc\(100cqi[^}]*overflow-x:\s*auto;/)
+})
+
 function token(name: string, scope: 'light' | 'dark'): string | null {
   // The light tokens are the first `:root { … }`, the dark ones are `.dark { … }`.
   const start = scope === 'light' ? css.indexOf(':root {') : css.indexOf('.dark {')

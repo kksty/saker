@@ -149,8 +149,16 @@ func TestReviewRefusesDigestTamperedEvidence(t *testing.T) {
 	if review.Verdict != "needs_evidence" {
 		t.Fatalf("verdict = %q, want needs_evidence", review.Verdict)
 	}
-	if !strings.Contains(review.Notes, ev.ID) || !strings.Contains(review.Notes, "摘要") {
-		t.Fatalf("review notes must name the bad evidence and the reason: %q", review.Notes)
+	// The integrity stop is a platform finding about the proof, not the model's
+	// reason: it lives in Diagnostic and never in Notes.
+	if !strings.Contains(review.Diagnostic, ev.ID) || !strings.Contains(review.Diagnostic, "摘要") {
+		t.Fatalf("integrity diagnostic must name the bad evidence and the reason: %q", review.Diagnostic)
+	}
+	if review.Notes != "" {
+		t.Fatalf("platform diagnostic leaked into the reviewer's notes: %q", review.Notes)
+	}
+	if review.Kind == model.ReviewKindAttempt {
+		t.Fatalf("an integrity refusal is a judgment about the proof, not an attempt: %+v", review)
 	}
 	// The model was never asked to re-prove the claim from the altered bytes.
 	if ex.ran {

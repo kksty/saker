@@ -36,14 +36,14 @@ func TestDecisionFactCarriesScopeAndCluePolarity(t *testing.T) {
 	prompt := ForPrompt(Build(st, 20))
 	var got Item
 	found := false
-	for _, item := range prompt.RecentFacts {
+	for _, item := range append(append([]Item{}, prompt.RecentFindings...), prompt.RecentNotes...) {
 		if item.ID != "" && item.Kind == "note" && item.Title == "接口无 token" {
 			got, found = item, true
 			break
 		}
 	}
 	if !found {
-		t.Fatalf("clue row missing from the decision view: %+v", prompt.RecentFacts)
+		t.Fatalf("clue row missing from the decision view: %+v", append(append([]Item{}, prompt.RecentFindings...), prompt.RecentNotes...))
 	}
 	if got.AppliesTo == nil || got.AppliesTo.Kind != model.ScopeEndpoint || got.AppliesTo.Value != scope.Value {
 		t.Fatalf("clue row scope = %+v, want %+v", got.AppliesTo, scope)

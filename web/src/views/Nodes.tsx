@@ -1,5 +1,7 @@
+import { errorText } from '@/lib/error-text'
 import { Suspense, lazy, useState } from 'react'
-import { FileSearch, Network, RefreshCw, SquareTerminal } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Activity, FileSearch, Network, RefreshCw, SquareTerminal } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -12,13 +14,166 @@ import { cn } from '@cyber/theme'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
 import { usePoll } from '@/lib/hooks'
+import {
+  configLoadedLabel,
+  diagnosticProblemText,
+  hubVersionLabel,
+  manifestCapabilityLabel,
+  manifestProductLabel,
+  reportedBoolLabel,
+  sakerBuildLabel,
+  modelIdentityLabel,
+  scanScopeLabel,
+} from '@/lib/host-diagnostics'
 import { hostPresentation } from '@/lib/nodes'
+import type { HostDiagnostics } from '@/lib/types'
 
 // Opening this page must not download xterm: the terminal pane is the only
 // consumer of that ~330 KB chunk, and most visits never open one.
 const NodeTerminal = lazy(() =>
   import('@/components/NodeTerminal').then((m) => ({ default: m.NodeTerminal })),
 )
+
+/**
+ * On-demand local host diagnostics. Nothing is requested until the operator
+ * opens the panel, and the three layers are independent: a failed read only
+ * changes this block (the host readiness above comes from /api/nodes and is not
+ * re-derived here). It never shows a configuration path, credential or raw
+ * configuration — the server does not send them.
+ */
+function HostDiagnosticsPanel() {
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [data, setData] = useState<HostDiagnostics>()
+  const [error, setError] = useState('')
+
+  async function load() {
+    setLoading(true)
+    setError('')
+    try {
+      setData(await api.hostDiagnostics())
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function toggle() {
+    const next = !open
+    setOpen(next)
+    if (next && !loading) void load()
+  }
+
+  return (
+    <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="xs"
+          variant={open ? 'soft' : 'outline'}
+          active={open}
+          aria-expanded={open}
+          onClick={() => void toggle()}
+        >
+          <Activity className="h-3 w-3" />
+          本机诊断
+        </Button>
+        {open && <Button size="xs" variant="ghost" disabled={loading} onClick={() => void load()}>刷新诊断</Button>}
+        <span className="text-[11px] text-ink-3">按需只读；诊断失败不改变宿主就绪判断</span>
+      </div>
+      {open && (
+        <div className="mt-2 space-y-2.5 rounded-lg border border-hairline bg-surface-2/60 p-2.5 text-xs leading-relaxed">
+          {loading && <p className="text-ink-3">正在读取本机 Hub 诊断…</p>}
+          {error && <Callout tone="destructive">{error}</Callout>}
+          {data && (
+            <>
+              <p className="text-ink-3">以下为 {new Date(data.checked_at).toLocaleString()} 的诊断记录</p>
+              <DiagnosticsLayer title="Saker 进程自报构建" source={data.saker.source}>
+                <p className="saker-break text-ink-2">{sakerBuildLabel(data.saker)}</p>
+                {!data.saker.available && data.saker.problem && (
+                  <p className="saker-break text-ink-3">{diagnosticProblemText(data.saker.problem)}</p>
+                )}
+              </DiagnosticsLayer>
+              <DiagnosticsLayer title="磁盘文件" source="Go 构建信息">
+                {(['saker', 'hub', 'scan'] as const).map(key => {
+                  const file = data.disk?.[key]
+                  return <p key={key} className="saker-break text-ink-2">
+                    {key} · {file?.available ? sakerBuildLabel(file) : '未知'}
+                    {key === 'saker' && file?.revision && data.saker.revision && file.revision !== data.saker.revision &&
+                      <span className="text-warning"> · 与运行进程的提交不同</span>}
+                  </p>
+                })}
+                <p className="text-ink-3">磁盘文件可能在进程启动后被替换。Hub 与 scan 的进程版本分别核对。</p>
+              </DiagnosticsLayer>
+              <DiagnosticsLayer title="模型配置" source="读取时点的配置与自报值">
+                <p className="saker-break">已保存 · {modelIdentityLabel(data.saved)}</p>
+                <p className="saker-break">控制面配置（含环境变量） · {modelIdentityLabel(data.effective)}</p>
+                <p className="saker-break">Hub 自报 · {[data.hub.llm_provider, data.hub.llm_model].filter(Boolean).join(' / ') || '未知'}</p>
+                {data.effective?.model && data.hub.llm_model && data.effective.model !== data.hub.llm_model &&
+                  <p className="text-warning">控制面与 Hub 的模型名称不同，可能使用了别名。</p>}
+                <p className="text-ink-3">加载状态由 Hub 报告。具体会话采用的模型见运行详情。</p>
+              </DiagnosticsLayer>
+              <DiagnosticsLayer title="Hub 自报状态" source={data.hub.source}>
+                {data.hub.available ? (
+                  <div className="space-y-0.5 text-ink-2">
+                    <p>
+                      版本 <span className="font-mono">{hubVersionLabel(data.hub)}</span> · 配置{' '}
+                      {configLoadedLabel(data.hub.config_loaded)}
+                    </p>
+                    <p>
+                      模型 {reportedBoolLabel(data.hub.llm_available, '可用', '不可用')}
+                      {data.hub.llm_provider || data.hub.llm_model
+                        ? ` · ${[data.hub.llm_provider, data.hub.llm_model].filter(Boolean).join(' / ')}`
+                        : ''}
+                      {' · '}API key {reportedBoolLabel(data.hub.llm_api_key_configured, '已配置', '未配置')}
+                    </p>
+                    <p>Hub 报告的 agent 数：{data.hub.agents ?? '未知'}</p>
+                  </div>
+                ) : (
+                  <p className="saker-break text-ink-3">{diagnosticProblemText(data.hub.problem)}</p>
+                )}
+                {data.hub.available && data.hub.problem && (
+                  <p className="saker-break text-warning">{diagnosticProblemText(data.hub.problem)}</p>
+                )}
+              </DiagnosticsLayer>
+              <DiagnosticsLayer title="产品声明（仅 Hub）" source={data.manifest.source}>
+                {data.manifest.available ? (
+                  <div className="space-y-0.5 text-ink-2">
+                    <p className="saker-break font-mono">{manifestProductLabel(data.manifest)}</p>
+                    <p className="saker-break">声明能力：{manifestCapabilityLabel(data.manifest)}</p>
+                  </div>
+                ) : (
+                  <p className="saker-break text-ink-3">{diagnosticProblemText(data.manifest.problem)}</p>
+                )}
+                {data.manifest.available && data.manifest.problem && (
+                  <p className="saker-break text-warning">{diagnosticProblemText(data.manifest.problem)}</p>
+                )}
+              </DiagnosticsLayer>
+              <Callout tone="info" className="text-[11px]">
+                {scanScopeLabel(data.scan)}
+              </Callout>
+              <p className="text-[11px] text-ink-3">
+                只读、按需；不显示配置路径、凭据或原始配置。诊断失败只影响本面板，不改变已有宿主就绪判断。
+              </p>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DiagnosticsLayer({ title, source, children }: { title: string; source: string; children: ReactNode }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-[12px] font-medium text-ink">{title}</span>
+        <span className="saker-break font-mono text-[10px] text-ink-3">{source}</span>
+      </div>
+      <div className="mt-0.5 space-y-0.5">{children}</div>
+    </div>
+  )
+}
 
 /** Native Hub scan discovery, project placement and per-node terminals. */
 export function Nodes() {
@@ -35,9 +190,9 @@ export function Nodes() {
     const next=enable?Array.from(new Set([...selected,id])):selected.filter(n=>n!==id)
     const current=list.data?.project_default??''
     const def=makeDefault?id:next.includes(current)?current:next[0]??''
-    try{await api.setNodes(next,def);list.reload()}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setSaving(false)}
+    try{await api.setNodes(next,def);list.reload()}catch(e){setError(errorText(e))}finally{setSaving(false)}
   }
-  async function setup(){try{setJoin(await api.nodeJoin())}catch(e){setError(e instanceof Error?e.message:String(e))}}
+  async function setup(){try{setJoin(await api.nodeJoin())}catch(e){setError(errorText(e))}}
 
 
   return (
@@ -160,7 +315,7 @@ export function Nodes() {
                             <div className="saker-break mt-1 font-mono text-[11px] leading-4 text-ink-3">{where}</div>
                           )}
                           {n.host && (
-                            <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] leading-4 text-ink-3">
+                            <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs leading-4 text-ink-3">
                               {n.host.pid > 0 && (
                                 <span className="saker-nums font-mono">PID {n.host.pid}</span>
                               )}
@@ -175,6 +330,7 @@ export function Nodes() {
                               </div>
                             </Callout>
                           )}
+                          {n.local && <HostDiagnosticsPanel />}
                         </div>
                         {n.terminal && (
                           <Button

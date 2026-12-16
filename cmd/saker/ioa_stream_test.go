@@ -122,3 +122,55 @@ func TestProjectIOAStream(t *testing.T) {
 		t.Fatalf("stream did not close cleanly at shutdown: %v", err)
 	}
 }
+
+// The observer wakes the stream once per ingested page. In a burst those
+// wakeups used to serialize the whole projection per page (100 messages: 22
+// frames × ~360 KiB in the isolated stress sample). The quiet window folds them
+// into one frame; a later wakeup after the quiet window is not swallowed.
+func TestIOAStreamCoalescesABurstIntoOneWakeup(t *testing.T) {
+	signal := &ioaChangeSignal{}
+	done := make(chan bool, 1)
+	window := 80 * time.Millisecond
+	go func() { done <- waitForChangeQuiet(context.Background(), signal, nil, window) }()
+	time.Sleep(10 * time.Millisecond) // let the waiter arm its watch
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		signal.notify()
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("waitForChangeQuiet stopped without a stop signal")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("waitForChangeQuiet did not return after the burst ended")
+	}
+	elapsed := time.Since(start)
+	if elapsed < window {
+		t.Fatalf("returned after %s, before the quiet window %s", elapsed, window)
+	}
+	// A wakeup after the window must be delivered to the next watcher.
+	next := signal.watch()
+	signal.notify()
+	select {
+	case <-next:
+	case <-time.After(time.Second):
+		t.Fatal("a wakeup after the quiet window was swallowed")
+	}
+}
+
+func TestIOAStreamCoalesceStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan bool, 1)
+	go func() { done <- waitForChangeQuiet(ctx, &ioaChangeSignal{}, nil, time.Minute) }()
+	cancel()
+	select {
+	case ok := <-done:
+		if ok {
+			t.Fatal("cancelled wait returned true")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancelled wait did not return")
+	}
+}

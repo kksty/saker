@@ -32,8 +32,24 @@ import { useSessionState } from '@/lib/session-state'
 import type { Fact } from '@/lib/types'
 import { focusGraphCanvas, isTypingTarget } from './focus'
 import type { GraphFiltersState } from './use-graph-model'
+import type { GraphViewCounts, GraphViewKind } from './GraphToolbar'
+
+/** Zero counters for callers that only need the card's static parts. */
+const EMPTY_VIEW_COUNTS: GraphViewCounts = { facts: 0, notes: 0, findings: 0, intents: 0, nodes: 0, edges: 0 }
 
 const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'note']
+
+/**
+ * The direction statuses the intent map lets the operator switch off. `parked`
+ * gets its own chip on purpose: it is the break point of the engagement (the
+ * direction yielded and nothing continues it), not just another finished state.
+ */
+const INTENT_STATUS_FILTERS: readonly { id: string; label: string; dot: string; title: string }[] = [
+  { id: 'running', label: '在跑', dot: 'bg-primary', title: '执行中的意图' },
+  { id: 'pending', label: '待派', dot: 'bg-warning', title: '已登记、等派发的意图' },
+  { id: 'parked', label: '停放', dot: 'bg-ink-3', title: '停放（断点）：意图让步后被搁置，没有在跑也没有完成' },
+  { id: 'done', label: '完成', dot: 'bg-success', title: '已完成的意图；可用「折叠已完成」折进上游' },
+]
 /** Rows the card shows at once; the window follows the active hit. */
 const VISIBLE_HITS = 6
 
@@ -58,6 +74,11 @@ export interface GraphFiltersProps {
   counts: Record<string, number>
   filters: GraphFiltersState
   onFiltersChange: (next: GraphFiltersState) => void
+  /** Active reading level: the drawing options differ per view. Defaults to the
+   *  fact map so the card stays renderable without a view switch (tests, wall). */
+  view?: GraphViewKind
+  /** Counters shown next to the view-specific switches. */
+  viewStats?: GraphViewCounts
   /** Jump the map to a fact found by the whole-ledger search. */
   onFocusFact: (factID: string) => void
   /** 冷热压暗开关：选中后把链路外的节点压暗（默认关，链路高亮与它各自独立）。 */
@@ -78,6 +99,8 @@ export function GraphFilters({
   counts,
   filters,
   onFiltersChange,
+  view = 'fact',
+  viewStats = EMPTY_VIEW_COUNTS,
   onFocusFact,
   coldDim,
   onToggleColdDim,
@@ -254,7 +277,9 @@ export function GraphFilters({
     filters.hiddenKinds.size +
     (filters.timeRange !== 'all' ? 1 : 0) +
     (filters.hideDone ? 1 : 0) +
-    (filters.showHelpers === false ? 1 : 0)
+    (filters.showHelpers === false ? 1 : 0) +
+    (view === 'fact' && filters.hideNotes ? 1 : 0) +
+    (view === 'intent' ? (filters.intentStatuses?.length ?? 0) + (filters.intentOnlyFindings ? 1 : 0) + (filters.intentFoldDone ? 1 : 0) + (filters.intentFoldDepth ? 1 : 0) : 0)
 
   const searchText = q.trim()
   const active = activeIndex >= 0 && activeIndex < hits.length ? activeIndex : -1
@@ -402,7 +427,7 @@ export function GraphFilters({
                     // Say why a row with no visible query text is here: a
                     // description or id hit would otherwise look unrelated.
                     <span className="shrink-0 text-[10px] text-ink-3">
-                      {hit.field === 'sub' ? '描述' : 'ID'}
+                      {hit.field === 'sub' ? '描述' : hit.field === 'fact' ? '事实' : 'ID'}
                     </span>
                   ) : hit.node.status ? (
                     <span className="shrink-0 text-[10px] text-ink-3">{statusLabel(hit.node.status)}</span>
@@ -472,7 +497,7 @@ export function GraphFilters({
               key={k}
               active={!filters.hiddenKinds.has(k)}
               onClick={() => toggleKind(k)}
-              className="min-h-6 gap-1 px-2 py-0.5 text-caption"
+              className="gap-1 px-2 text-caption"
               title={filters.hiddenKinds.has(k) ? `显示 ${k}` : `隐藏 ${k}`}
             >
               {k}
@@ -549,6 +574,82 @@ export function GraphFilters({
               />
               隐藏已完成分支
             </label>
+            {view === 'fact' ? (
+              <label
+                className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
+                title="折叠未被引用或固定的参考材料（note）。作为前提、引用或固定的 note 会保留；它们仍可通过意图面板、整库搜索与深链查看；这里只决定画不画"
+              >
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-primary"
+                  checked={Boolean(filters.hideNotes)}
+                  onChange={(e) => patch({ hideNotes: e.target.checked })}
+                />
+                折叠 note<span className="saker-nums font-mono text-[11px] text-ink-3">（共 {viewStats.notes} 条）</span>
+              </label>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="shrink-0 text-[11px] text-ink-3">意图状态</span>
+                  {INTENT_STATUS_FILTERS.map((status) => {
+                    const on = (filters.intentStatuses?.length ?? 0) === 0 || (filters.intentStatuses ?? []).includes(status.id)
+                    return (
+                      <Chip
+                        key={status.id}
+                        active={on}
+                        className="px-2 text-caption"
+                        title={status.title}
+                        onClick={() => {
+                          const held = new Set(filters.intentStatuses ?? [])
+                          if (held.size === 0) {
+                            // First click: keep every other status, drop this one.
+                            for (const other of INTENT_STATUS_FILTERS) if (other.id !== status.id) held.add(other.id)
+                          } else if (held.has(status.id)) held.delete(status.id)
+                          else held.add(status.id)
+                          patch({ intentStatuses: held.size === INTENT_STATUS_FILTERS.length ? [] : [...held] })
+                        }}
+                      >
+                        <span className={`inline-block h-1.5 w-1.5 rounded-full ${status.dot}`} />
+                        {status.label}
+                      </Chip>
+                    )
+                  })}
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink" title="只画产出过发现（vuln/cred/loot/artifact/service）的意图；被折叠的分支计数仍挂在父意图上">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 accent-primary"
+                    checked={Boolean(filters.intentOnlyFindings)}
+                    onChange={(e) => patch({ intentOnlyFindings: e.target.checked })}
+                  />
+                  只看有发现<span className="saker-nums font-mono text-[11px] text-ink-3">（{viewStats.findings} 个）</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink" title="把已完成的意图折进上游意图（节点上显示 +N 支）；它们仍可通过关掉这个开关看回来">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 accent-primary"
+                    checked={Boolean(filters.intentFoldDone)}
+                    onChange={(e) => patch({ intentFoldDone: e.target.checked })}
+                  />
+                  折叠已完成
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-[11px] text-ink-3">折叠深度</span>
+                  <select
+                    className="h-7 min-w-0 flex-1 rounded-md border border-hairline bg-surface-2/50 px-1.5 text-[11px] text-ink-2 outline-none transition-colors hover:border-ink-3/40 focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/35"
+                    value={String(filters.intentFoldDepth ?? 0)}
+                    aria-label="折叠深度"
+                    title="超过这个层数的分支折进最近的可见意图；0 = 不按深度折叠"
+                    onChange={(e) => patch({ intentFoldDepth: Number(e.target.value) })}
+                  >
+                    <option value="0">全部层级</option>
+                    <option value="4">≤ 4 层</option>
+                    <option value="8">≤ 8 层</option>
+                    <option value="12">≤ 12 层</option>
+                  </select>
+                </div>
+              </>
+            )}
             {/* Two drawing-only switches for the second channel: the 发起者 marks
                 stay (they are the second channel), only the derived 发起边 and the
                 temporary-helper satellites can be hidden. */}

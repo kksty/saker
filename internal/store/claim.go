@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -22,9 +23,11 @@ var ErrReviewConflict = errors.New("复核依据的断言版本已变化：旧�
 // included because adding evidence changes what the claim rests on — that is a
 // new assertion, not the old one with a nicer label.
 //
-// The confidence slot holds the declared base, never a derived label: a base
-// that moved because a premise was withdrawn is not an assertion change. Rows
-// from schema 17 on always carry DeclaredConfidence.
+// The confidence slot holds the stored base (empty when undeclared), never a
+// derived label: a base that moved because a premise was withdrawn is not an
+// assertion change. ConfidenceSource/ProofSource are provenance for readers and
+// are deliberately excluded, so adding or upgrading them cannot invalidate a
+// review of the same assertion.
 func claimHash(f model.Fact) string {
 	tags, evidence, refs := slices.Clone(f.Tags), slices.Clone(f.EvidenceIDs), slices.Clone(f.Refs)
 	slices.Sort(tags)
@@ -48,7 +51,11 @@ func claimHash(f model.Fact) string {
 		ObservedAt                                             any
 		Scope                                                  *model.FactScope `json:"applies_to,omitempty"`
 		ClaimForm                                              string           `json:"claim_form,omitempty"`
-	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm})
+		// EffectiveAt is appended after the legacy fields with omitempty so a
+		// row written before effective dates existed keeps its stored hash
+		// byte-for-byte; a declared effective time becomes a new claim.
+		EffectiveAt *time.Time `json:"effective_at,omitempty"`
+	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm, f.EffectiveAt})
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
 }
@@ -111,6 +118,92 @@ func (s *Store) FindDeclaration(intentID, sourceRef, declarationID string) (mode
 		return detachFact(*adopt), true
 	}
 	return model.Fact{}, false
+}
+
+// ClaimEntry is one assertion version as recorded in the row journal. It
+// separates the two times a reader needs: when the version entered the ledger
+// (EnteredAt) and which tool call declared it. A baseline row was manufactured
+// from an old ledger and has no recorded entry time, so EnteredKnown stays false
+// instead of substituting the baseline write time.
+type ClaimEntry struct {
+	Version   uint64    `json:"version"`
+	Hash      string    `json:"claim_hash,omitempty"`
+	EnteredAt time.Time `json:"entered_at,omitempty"`
+	// EnteredKnown is false when the version is only known from a history
+	// baseline (old ledger with no journal) — its entry time is unknown.
+	EnteredKnown bool `json:"entered_known"`
+	// Baseline marks a version first seen only through a baseline row.
+	Baseline bool `json:"baseline,omitempty"`
+	// Invocation is the declaration call recorded on that row, when present.
+	Invocation *model.DeclarationInvocation `json:"invocation,omitempty"`
+}
+
+// FactClaimEntries returns the assertion versions of one fact in journal order,
+// each with the time it entered the ledger and the declaration call that wrote
+// it. The bool reports whether the fact row exists.
+//
+// A version's entry time is the first non-baseline journal write whose row
+// carries that version; a later display-only edit (title) keeps the same
+// version and therefore keeps the original entry time. A version first seen in
+// a baseline has no entry time: the baseline was written when the journal was
+// created, not when the row entered the ledger.
+func (s *Store) FactClaimEntries(factID string) ([]ClaimEntry, bool) {
+	if s == nil || strings.TrimSpace(factID) == "" {
+		return nil, false
+	}
+	_, exists := s.FactByID(factID)
+	entries := []ClaimEntry{}
+	index := map[uint64]int{}
+	upsert := func(version uint64) *ClaimEntry {
+		if i, ok := index[version]; ok {
+			return &entries[i]
+		}
+		entries = append(entries, ClaimEntry{Version: version})
+		index[version] = len(entries) - 1
+		return &entries[len(entries)-1]
+	}
+	for _, c := range s.History("fact", factID) {
+		var row model.Fact
+		decoded := len(c.Value) > 0 && json.Unmarshal(c.Value, &row) == nil
+		if c.Operation == "baseline" {
+			entry := upsert(versionOf(row, decoded))
+			if entry.Baseline {
+				continue
+			}
+			entry.Baseline = true
+			if decoded && row.ClaimHash != "" {
+				entry.Hash = row.ClaimHash
+			}
+			continue
+		}
+		if !decoded || row.ClaimVersion == 0 {
+			continue
+		}
+		entry := upsert(row.ClaimVersion)
+		// A version first seen through a baseline may have entered the ledger
+		// before the journal existed. A later write of the same version (a title
+		// edit) does not prove when the assertion itself entered, so the entry
+		// time stays unknown.
+		if !entry.Baseline && !entry.EnteredKnown {
+			entry.EnteredAt, entry.EnteredKnown = c.At, true
+		}
+		if row.ClaimHash != "" {
+			entry.Hash = row.ClaimHash
+		}
+		if row.Invocation != nil {
+			copied := *row.Invocation
+			entry.Invocation = &copied
+		}
+	}
+	return entries, exists
+}
+
+// versionOf reads a baseline row's claim version, if it decodes.
+func versionOf(row model.Fact, decoded bool) uint64 {
+	if !decoded {
+		return 0
+	}
+	return row.ClaimVersion
 }
 
 // FindDerivedFact resolves the one derived row a completed run refreshes. It

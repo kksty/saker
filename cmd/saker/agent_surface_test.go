@@ -69,6 +69,13 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodGet, "/p/p1/api/playbooks"},
 		{http.MethodGet, "/p/p1/api/playbooks/pb_1/history"},
 		{http.MethodPost, "/p/p1/api/playbooks/nominate"},
+		// Curation of the project's knowledge table acts on every entry, not on
+		// the caller's own: text, archival (both directions) and retirement are
+		// on the commander's surface. Deletion and nominating an entry as world
+		// knowledge are not.
+		{http.MethodPatch, "/p/p1/api/playbooks/pb_1"},
+		{http.MethodPost, "/p/p1/api/playbooks/pb_1/archive"},
+		{http.MethodPost, "/p/p1/api/playbooks/pb_1/retire"},
 		{http.MethodGet, "/p/p1/api/runs"},
 		{http.MethodGet, "/p/p1/api/runs/r_1/events"},
 		{http.MethodGet, "/p/p1/api/messages"},
@@ -184,7 +191,8 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodGet, "/p/p1/api/evidence"},
 		{http.MethodGet, "/p/p1/api/evidence/ev_1"},
 		{http.MethodGet, "/p/p1/api/facts/f_1/history"},
-		{http.MethodPost, "/p/p1/api/playbooks/pb_1/archive"},
+		{http.MethodDelete, "/p/p1/api/playbooks/pb_1"},
+		{http.MethodPost, "/p/p1/api/playbooks/pb_1/kb-candidate"},
 		{http.MethodPost, "/p/p1/api/retrieval/unknown"},
 		// The proposal chain is gone: an executor registers a pending intent
 		// through the same `/api/intents` handler the commander uses, so no
@@ -246,6 +254,32 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		if got := do(token, http.MethodGet, "/api/settings"); got != http.StatusUnauthorized {
 			t.Errorf("token %q GET /api/settings = %d, want 401", token, got)
 		}
+	}
+}
+
+// The gate used to answer 404 for the commander's playbook retirement while the
+// handler's comment called it "operator/commander curation": the write allowlist
+// named the nomination but not the retirement, so the comment promised a route
+// the surface did not have. This pins the whole path — gate, attribution and
+// handler — so the two cannot drift apart again.
+func TestCommanderSessionReachesPlaybookRetire(t *testing.T) {
+	const console = "console-token"
+	registry := collab.NewRegistry(time.Hour)
+	commander := sessionCredential(t, registry, "p1")
+	var actor string
+	protected := newConsoleAuth(console, registry).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor = r.Header.Get("X-Saker-Actor")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/p/p1/api/playbooks/pb_1/retire", nil)
+	req.Header.Set("Authorization", "Bearer "+commander.Token)
+	rec := httptest.NewRecorder()
+	protected.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("commander POST playbooks/pb_1/retire = %d, want the handler", rec.Code)
+	}
+	if actor != collab.CommanderID {
+		t.Fatalf("retire reached the handler attributed to %q", actor)
 	}
 }
 

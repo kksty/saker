@@ -153,8 +153,9 @@ type hub struct {
 	// modelLimits is what the last /api/models probe learned about each model's
 	// max_output_tokens. It exists so a saved max_tokens is clamped to what the
 	// model actually accepts; an empty map simply means "not detected yet".
-	modelLimitsMu sync.Mutex
-	modelLimits   map[string]int
+	modelLimitsMu                        sync.Mutex
+	modelLimitsBase, modelLimitsProvider string
+	modelLimits                          map[string]int
 }
 
 func newHub(ctx context.Context, cfg hubConfig, mgr *project.Manager,
@@ -193,34 +194,24 @@ func egressDocument(st *settings.Store) func() ([]byte, error) {
 	return st.EgressProbeDocument
 }
 
-// rememberModelLimits merges one /models catalogue into the cache.
-func (h *hub) rememberModelLimits(limits map[string]int) {
-	if len(limits) == 0 {
-		return
-	}
-	h.modelLimitsMu.Lock()
-	if h.modelLimits == nil {
-		h.modelLimits = map[string]int{}
-	}
-	for id, n := range limits {
-		h.modelLimits[id] = n
-	}
-	h.modelLimitsMu.Unlock()
-}
-
-// modelOutputLimit is the detected max_output_tokens for a model, or 0 when it
-// has not been detected (Anthropic does not publish one).
-func (h *hub) modelOutputLimit(model string) int {
+// Limits belong to a particular gateway. A refresh can also remove a cap.
+func (h *hub) rememberModelLimits(m settings.Model, limits map[string]int) {
 	h.modelLimitsMu.Lock()
 	defer h.modelLimitsMu.Unlock()
-	return h.modelLimits[strings.TrimSpace(model)]
+	h.modelLimitsBase, h.modelLimitsProvider = m.BaseURL, m.Provider
+	h.modelLimits = limits
 }
 
 // clampMaxTokens applies the model's upper bound to an explicitly configured
 // max_tokens. Zero means "not set" and stays zero: the harness/provider default
 // then applies, which is already within the model's limit.
 func (h *hub) clampMaxTokens(m settings.Model) settings.Model {
-	limit := h.modelOutputLimit(m.Model)
+	h.modelLimitsMu.Lock()
+	defer h.modelLimitsMu.Unlock()
+	if m.BaseURL != h.modelLimitsBase || m.Provider != h.modelLimitsProvider {
+		return m
+	}
+	limit := h.modelLimits[strings.TrimSpace(m.Model)]
 	if limit > 0 && m.MaxTokens > limit {
 		log.Printf("settings: max_tokens %d 超过模型 %s 的上限 %d，按上限使用", m.MaxTokens, m.Model, limit)
 		m.MaxTokens = limit
@@ -357,6 +348,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	// it is ready (a settings save revives it).
 	if h.cfg.LocalHost != nil {
 		srv.LocalHostStatus = h.cfg.LocalHost.Status
+		srv.LocalBinaryPaths = h.cfg.LocalHost.BinaryPaths
 		// One peak-memory record per settled run: the only way to name a
 		// multi-GiB child process (a PoC interpreter) after the fact. Bookkeeping
 		// only — nothing is capped or killed (internal/api/proc_peak.go).
@@ -364,6 +356,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	}
 	srv.Collab = h.cfg.Collab
 	if h.settings != nil {
+		srv.SavedModelIdentity = h.settings.SavedModelIdentity
 		srv.ModelSettings = func() (string, string, int) { m := h.settings.Effective(); return m.Provider, m.Model, m.ContextWindow }
 	}
 
@@ -601,6 +594,12 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		// prompt only injects the whole note when the memory is really gone
 		// (D89).
 		r.Session = srv.CommanderRoundContext
+		// The capacity line comes from the lifecycle, the same accessor dispatch
+		// admission compares against. Reading it through the server (not a copy
+		// taken here) keeps a project-limit edit visible on the next round.
+		if srv.Lifecycle != nil {
+			r.Capacity = srv.Lifecycle.ProjectCapacity
+		}
 		// A finished engagement pauses itself. Waiting for the operator to notice
 		// an idle commander kept the header button on 「暂停项目」 after every goal
 		// was met (and let heartbeats keep waking for nothing); this flips the
@@ -672,17 +671,23 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	kept, dropped := h.vulns.KeepEvidence(p.ID, p.CaseDir, uris)
 	in, _ := p.Store.GetIntent(f.IntentID)
 	// The library outlives the project, so it carries the proof mode and the
-	// latest review record: after a delete there is no ledger left to ask (D105).
-	// Reviews are newest first; an entry with no review is left nil rather than
-	// given an empty verdict.
+	// judgment bound to the assertion it mirrors: after a delete there is no
+	// ledger left to ask (D105). Only a judgment whose ClaimVersion and ClaimHash
+	// match this fact's current assertion is copied; a judgment of an older
+	// assertion and a review attempt (model.ReviewKindAttempt) are not. When no
+	// judgment is bound to the current assertion, Review stays nil rather than
+	// borrowing the newest record of another version. The binding fields are
+	// copied too, so old library entries without them read as unknown, never as
+	// current.
 	var review *vulnlib.Review
-	if rs := p.Store.Reviews(f.ID); len(rs) > 0 {
-		r := rs[0]
+	if r, ok := model.LatestReviewForClaim(f, p.Store.Reviews(f.ID)); ok {
 		review = &vulnlib.Review{
-			Verdict:     r.Verdict,
-			Notes:       r.Notes,
-			VerifierRun: r.VerifierRun,
-			CreatedAt:   r.CreatedAt,
+			Verdict:      r.Verdict,
+			Notes:        r.Notes,
+			VerifierRun:  r.VerifierRun,
+			CreatedAt:    r.CreatedAt,
+			ClaimVersion: r.ClaimVersion,
+			ClaimHash:    r.ClaimHash,
 		}
 	}
 	_, err := h.vulns.Upsert(vulnlib.Entry{
@@ -694,9 +699,13 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 		Title:              f.Title,
 		Summary:            f.Summary,
 		Doc:                f.Doc,
+		ClaimVersion:       f.ClaimVersion,
+		ClaimHash:          f.ClaimHash,
 		DeclaredConfidence: f.DeclaredConfidence,
+		ConfidenceState:    f.ConfidenceState(),
 		Severity:           f.Severity,
 		Proof:              f.Proof,
+		ProofState:         f.ProofState(),
 		Withdrawn:          f.Withdrawn(),
 		Review:             review,
 		Evidence:           kept,
@@ -710,7 +719,11 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 
 // backfill mirrors vulns that were declared before the library existed (or
 // before this process started). Upsert is idempotent, so running it at every
-// start is safe.
+// start is safe. For an existing project it recomputes the review binding from
+// the current ledger (clearing a review of an older assertion); orphaned library
+// entries belong to no project and are left as stored, with their binding
+// fields unchanged, so old entries stay "unknown" rather than being guessed as
+// current.
 func (h *hub) backfill(p *project.Project) {
 	db := p.Store.Snapshot()
 	for _, f := range db.Facts {
@@ -1260,11 +1273,15 @@ func (h *hub) applyModel(m settings.Model) error {
 // hot failure, or why a restart is required).
 func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason string) (string, bool, string, error) {
 	m = h.clampMaxTokens(m)
-	modelArgs := m.Args()
+	// Audit nodes are one-shot children with no config service, so they keep the
+	// explicit flags. The managed host receives only --config: its document is
+	// rewritten on every save and hot-applied, while a flag would freeze the
+	// value at launch (see runtimeHarnessArgs).
+	modelArgs := m.AuditArgs()
 	hubArgs, args := modelArgs, modelArgs
 	if h.settings != nil && (h.cfg.Nodes != nil || h.cfg.LocalHost != nil) {
 		var err error
-		hubArgs, args, err = runtimeHarnessArgs(h.settings, h.cfg.DataDir, m)
+		hubArgs, args, err = runtimeHarnessArgs(h.settings, h.cfg.DataDir)
 		if err != nil {
 			return "", false, "", err
 		}
@@ -1282,7 +1299,7 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 		}
 	}
 	if h.cfg.Nodes != nil {
-		h.cfg.Nodes.SetLLM(m.Env(), args)
+		h.cfg.Nodes.SetLLM(m.Env(), modelArgs)
 	}
 	restarting := false
 	if h.cfg.LocalHost != nil {
@@ -1720,22 +1737,22 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// applyCreateOptions persists the options a project is created with, through the
-// same setters the settings endpoints use (a manifest rewrite that restores the
-// field when the write fails). It runs before attach, so nothing has to be
-// restarted or re-armed for the first round to see them. An omitted option
+// applyCreateOptions persists the options a project is created with through the
+// same atomic settings commit the settings endpoint uses (one manifest write
+// for both fields, restored on failure). It runs before attach, so nothing has
+// to be restarted or re-armed for the first round to see them. An omitted option
 // writes nothing: "inherit the instance default" is the manifest's own zero
 // value, not a second stored copy of the instance flag.
 func (h *hub) applyCreateOptions(p *project.Project, maxRuns *int, roundTimeout *string) error {
-	if maxRuns != nil {
-		if err := h.mgr.SetMaxRuns(p.ID, maxRuns); err != nil {
-			return fmt.Errorf("max_runs: %w", err)
-		}
+	if maxRuns == nil && roundTimeout == nil {
+		return nil
 	}
-	if roundTimeout != nil {
-		if err := h.mgr.SetRoundTimeout(p.ID, *roundTimeout); err != nil {
-			return fmt.Errorf("round_timeout: %w", err)
-		}
+	if err := h.mgr.UpdateSettings(p.ID, project.SettingsUpdate{
+		SetMaxRuns:   maxRuns != nil,
+		MaxRuns:      maxRuns,
+		RoundTimeout: roundTimeout,
+	}); err != nil {
+		return fmt.Errorf("项目设置: %w", err)
 	}
 	return nil
 }
@@ -2159,15 +2176,29 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		})
 		return
 	}
-	if len(req.MaxRuns) > 0 {
-		if err := h.mgr.SetMaxRuns(id, limit); err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
-			return
-		}
+	// One commit for both fields. Calling the two setters in sequence used to
+	// leave the first value on disk when the second write failed, and both
+	// failures answered 404 (indistinguishable from a missing project). Now the
+	// update is applied to one manifest candidate and written once; a storage
+	// failure is a 500 with the reason, and only a missing project is a 404.
+	update := project.SettingsUpdate{
+		SetMaxRuns:   len(req.MaxRuns) > 0,
+		MaxRuns:      limit,
+		RoundTimeout: req.RoundTimeout,
 	}
-	if req.RoundTimeout != nil {
-		if err := h.mgr.SetRoundTimeout(id, *req.RoundTimeout); err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+	if update.SetMaxRuns || update.RoundTimeout != nil {
+		if err := h.mgr.UpdateSettings(id, update); err != nil {
+			if errors.Is(err, project.ErrProjectNotFound) {
+				writeJSON(w, http.StatusNotFound, map[string]any{
+					"error": "项目不存在（已被删除）",
+					"code":  "project_deleted",
+				})
+				return
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error": "项目设置未保存（两个字段都没有写入）：" + err.Error(),
+				"code":  "project_settings_write_failed",
+			})
 			return
 		}
 	}

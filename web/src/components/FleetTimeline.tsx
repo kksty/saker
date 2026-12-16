@@ -3,7 +3,8 @@ import { Activity } from 'lucide-react'
 import { EmptyState } from '@cyber/ui'
 import { fmtInt, runStatusLabel } from '@/lib/format'
 import { useFleetClock } from '@/lib/fleet-clock'
-import type { FleetProject, FleetRun } from '@/lib/types'
+import type { FleetLane } from '@/lib/dashboard'
+import type { FleetRun } from '@/lib/types'
 
 const LANE_HEIGHT = 36
 // Bars carry the run's verdict as a tint, never a saturated block: the eye should
@@ -48,7 +49,7 @@ export const FleetTimeline = memo(function FleetTimeline({
   windowMinutes,
   onOpen,
 }: {
-  projects: FleetProject[]
+  projects: FleetLane[]
   windowMinutes: number
   onOpen: (project: string, run?: string) => void
 }) {
@@ -78,7 +79,7 @@ export const FleetTimeline = memo(function FleetTimeline({
     const lines = [
       `${run.node || '—'} · ${runStatusLabel(run)}${run.purpose ? ` · ${run.purpose}` : ''}`,
       `开始 ${clock(s)} · 持续 ${span(Math.max(0, e - s))}`,
-      `${fmtInt(run.tokens)} tok · ${fmtInt(run.events)} 事件`,
+      `${run.tokens == null ? '—' : fmtInt(run.tokens)} tok · ${fmtInt(run.events)} 事件`,
     ]
     if (run.declared_facts) lines.push(`声明事实 ${fmtInt(run.declared_facts)}`)
     if (run.stop_reason) lines.push(`停止：${run.stop_reason}`)
@@ -144,7 +145,7 @@ export const FleetTimeline = memo(function FleetTimeline({
                 <span className="truncate text-[11px] lg:text-caption lg:font-medium">{project.name}</span>
                 {project.intents.running > 0 && (
                   <span className="saker-nums ml-auto shrink-0 font-mono text-[11px] text-info">
-                    {project.intents.running}
+                    {project.runningLimited && '≥'}{project.intents.running}
                   </span>
                 )}
               </button>
@@ -191,7 +192,7 @@ export const FleetTimeline = memo(function FleetTimeline({
                 )}
                 {visible.length === 0 && (
                   <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[11px] text-ink-3/80">
-                    这段时间没有运行
+                    窗口内未见运行记录
                   </span>
                 )}
               </div>

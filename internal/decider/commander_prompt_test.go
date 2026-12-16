@@ -113,7 +113,7 @@ func TestCommanderRoundPromptBoardIsTheSummaryLayer(t *testing.T) {
 		Running: []board.Item{{
 			ID: "in_x", Title: "在跑的意图", Status: "running", Summary: long,
 		}},
-		RecentFacts: []board.Item{{
+		RecentFindings: []board.Item{{
 			ID: "f_x", Title: "一条事实", Summary: long,
 		}},
 	}
@@ -182,13 +182,21 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 		t.Fatalf("commander identity still tells the commander to wait: %q", id)
 	}
 	for _, want := range []string{
-		"board 的 recent_facts 展示事实的标题与摘要",
+		"board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示线索，各最多 20 条",
+		"线索行只带标题、适用范围和结果标签，正文不进入决策上下文",
 		"现状见 `GET /api/intents/{id}/readiness`",
 		"已撤回的事实不能挂载",
 	} {
 		if !strings.Contains(id, want) {
 			t.Errorf("commander identity missing %q", want)
 		}
+	}
+	// The board's session face split its fact list into recent_findings and
+	// recent_notes. The identity kept naming the retired mixed list, a field no
+	// payload carries, so the commander was sent after something it could not
+	// read; the board the prompt rides is the session face (board.ForSession).
+	if strings.Contains(id, "recent_facts") {
+		t.Errorf("commander identity still names the board's retired list: %q", id)
 	}
 	// The deleted status vocabulary must not leak back into the prompt: the
 	// ledger has no such state to read.

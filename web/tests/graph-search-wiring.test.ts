@@ -20,7 +20,10 @@ const canvas = await read('../src/components/GraphCanvas.tsx')
 const render = await read('../src/graph/render.ts')
 
 test('the ranked hits feed the card and the panel keeps one active hit', () => {
-  assert.match(panel, /searchGraph\(model, query\)/)
+  // The intent map folds facts away, so the search call takes the produced-fact
+  // index as its optional third argument; the fact map passes none.
+  assert.match(panel, /searchGraph\(model, query, factIndex \? \{ factIndex \} : undefined\)/)
+  assert.match(panel, /intentFactIndex\(/)
   assert.match(panel, /hits=\{search\.hits\}/)
   assert.match(panel, /activeIndex=\{activeHit\}/)
   assert.match(panel, /const activeMatchId = activeHit >= 0/)

@@ -43,7 +43,7 @@ export function StatTile({
 }: StatTileProps) {
   return (
     <div className={cn('min-w-0', className)}>
-      <div className="flex items-center gap-1.5 text-[11px] font-medium tracking-[0.03em] text-ink-3">
+      <div className="saker-stat-label flex items-center gap-1.5 text-[11px] font-medium tracking-[0.03em] text-ink-3">
         {icon && <span className="flex shrink-0 items-center">{icon}</span>}
         <span className="truncate">{label}</span>
       </div>

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/state"
 )
 
@@ -209,10 +210,36 @@ func TestRoundPromptInjectsPointerOnlyOnNormalResume(t *testing.T) {
 	}
 }
 
-func TestRoundPromptOmitsStateSectionWhenEmpty(t *testing.T) {
-	p := CommanderRoundPrompt(board.View{}, "  ", "", ContextStatus{}, RoundContext{Resume: false})
-	if strings.Contains(p, "## 你的笔记") {
-		t.Fatalf("an empty note must not create an empty section:\n%s", p)
+// A blank note is still a note version. Omitting the section left the handoff
+// round — which orders a whole-note rewrite — without the endpoint or the version
+// the write must quote, and the model had no way to tell "empty" from "not
+// shown". The body stays empty and no whole note is claimed as injected.
+func TestEmptyNoteKeepsTheNoteEntryAndVersion(t *testing.T) {
+	ref := &model.NoteRef{Version: 7, SHA256: "fixture", Writer: "operator"}
+	rc := RoundContext{
+		Resume: true, NoteRead: ref,
+		StateAPI:   "http://127.0.0.1:9000/p/p1/api/state",
+		StateToken: "/data/projects/p1/commander/.saker/auth",
+	}
+	p := CommanderRoundPrompt(board.View{}, "  ", "", ContextStatus{Used: 110000, Window: 128000}, rc)
+	for _, want := range []string{
+		StateBlankHeader,
+		"笔记正文当前为空",
+		"version=7",
+		"GET http://127.0.0.1:9000/p/p1/api/state",
+		"PUT http://127.0.0.1:9000/p/p1/api/state",
+		"$SAKER_AUTH",
+		"空白正文不产生交接回执",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("blank-note handoff round missing %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, StateFullHeader) {
+		t.Fatalf("a blank note was announced as the whole note:\n%s", p)
+	}
+	if n := StateInjectionBytes(p); n != 0 {
+		t.Fatalf("blank note reported %d injected note bytes", n)
 	}
 }
 

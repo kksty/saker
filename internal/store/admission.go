@@ -32,7 +32,19 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	if !ok {
 		return model.Intent{}, model.Run{}, fmt.Errorf("intent %s 不存在", id)
 	}
-	if !handoffOwnerMatches(in, owner) {
+	if in.Status == model.StatusParked {
+		// A park is a later decision than any handoff token taken before it:
+		// ParkIntentBy drops the token in the same write, and a token that
+		// survived on the row (a ledger written by an older control plane, or
+		// another stop writer) is still the stale request the park invalidated.
+		// It must not start the direction — that would clear the park/stop fields
+		// and erase who decided what. The explicit run/retry carries no token and
+		// is itself a later decision, so it claims below and clears any leftover
+		// token with the rest of the park/stop fields.
+		if owner != "" {
+			return model.Intent{}, model.Run{}, fmt.Errorf("%w：意图 %s 已停放，旧交接请求不能启动它", ErrHandoffConflict, id)
+		}
+	} else if !handoffOwnerMatches(in, owner) {
 		return model.Intent{}, model.Run{}, ErrHandoffConflict
 	}
 	if in.Status != model.StatusPending && in.Status != model.StatusParked {
@@ -62,22 +74,46 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	// run exists. An earlier run that never confirmed receipt hands its
 	// delivery forward here, so recovery redelivers the same result without
 	// replaying the external action.
+	//
+	// WaitDelivery stays nil when the registered wait is not satisfied yet (and
+	// no earlier delivery is pending): "still waiting" is a real state, not a
+	// failed write, so archive/receipt bookkeeping must read the bound delivery
+	// and not merely the intent's wait row.
+	//
+	// A delivery the previous holder never confirmed is owed to this claim. It
+	// must not be replaced when a newer wait is also ready: the model would
+	// never read the result the interrupted run was denied, and the old
+	// delivery would stay marked unconfirmed on its run forever with nothing
+	// that could ever settle it. Both results ride the one delivery this run
+	// carries; the prompt renders both (readyWaitSection).
+	var recovered *model.WaitDelivery
+	if previous, ok := s.runLocked(previousRun); ok && previous.WaitDelivery != nil &&
+		!previous.WaitDelivery.Settled() && previous.WaitDelivery.Wait != nil {
+		recovered = previous.WaitDelivery
+	}
 	var delivery *model.WaitDelivery
-	if in.Wait != nil && in.Wait.WakePending {
+	switch {
+	case in.Wait != nil && in.Wait.WakePending && recovered != nil:
+		wait := detachWait(in.Wait)
+		carryWaitResults(wait, recovered.Wait)
+		delivery = &model.WaitDelivery{
+			Status:  model.WaitDeliveryReady,
+			Wait:    wait,
+			ReadyAt: &now,
+		}
+	case in.Wait != nil && in.Wait.WakePending:
 		delivery = &model.WaitDelivery{
 			Status:  model.WaitDeliveryReady,
 			Wait:    detachWait(in.Wait),
 			ReadyAt: &now,
 		}
-	} else if previous, ok := s.runLocked(previousRun); ok && previous.WaitDelivery != nil && !previous.WaitDelivery.Settled() {
-		if previous.WaitDelivery.Wait != nil {
-			wait := detachWait(previous.WaitDelivery.Wait)
-			wait.WakePending = true
-			delivery = &model.WaitDelivery{
-				Status:  model.WaitDeliveryReady,
-				Wait:    wait,
-				ReadyAt: &now,
-			}
+	case recovered != nil:
+		wait := detachWait(recovered.Wait)
+		wait.WakePending = true
+		delivery = &model.WaitDelivery{
+			Status:  model.WaitDeliveryReady,
+			Wait:    wait,
+			ReadyAt: &now,
 		}
 	}
 	previousWait := detachWait(in.Wait)
@@ -92,6 +128,7 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	in.Attempts++
 	in.UpdatedAt = now
 	run.ID, run.IntentID, run.Status = s.uniqueIDLocked("r"), id, model.RunRunning
+	stampRunIdentity(&run)
 	run.StartedAt, run.Generation = now, in.Attempts
 	// Stamp the plan version in the same transaction as the claim, so an edit
 	// racing this dispatch cannot make the run claim text it never read.
@@ -115,13 +152,42 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	brief := detachIntent(*in)
 	brief.RunID = previousRun
 	brief.Wait = previousWait
-	if brief.Wait == nil && delivery != nil {
-		// A recovered delivery is not in the intent's current wait row (the old
-		// claim cleared it). The prompt builder reads it from this brief, so the
-		// recovered run gets exactly the result the interrupted one was denied.
+	if delivery != nil {
+		// The prompt builder reads the wait from this brief. A recovered delivery
+		// is not in the intent's current wait row (the old claim cleared it), and
+		// a delivery that carries an earlier result holds more than the current
+		// row does: the claimed run gets exactly the results the interrupted one
+		// was denied.
 		brief.Wait = detachWait(delivery.Wait)
 	}
 	return brief, detachRun(run), nil
+}
+
+// carryWaitResults adds the results and the operator receipt of an earlier,
+// still-unconfirmed delivery to the wait this claim binds. Results are the same
+// wait-row vocabulary, so the prompt renders one external-action section;
+// an operator receipt is kept as well, because readyWaitSection renders an
+// operator handoff and action results together when a carried wait has both.
+// Repeated action results (the same action already in the newer wait) are not
+// duplicated: one action has one settled outcome.
+func carryWaitResults(dst, carried *model.Wait) {
+	if dst == nil || carried == nil {
+		return
+	}
+	if dst.Operator == nil && carried.Operator != nil {
+		dst.Operator = carried.Operator
+	}
+	seen := make(map[string]bool, len(dst.Results))
+	for _, r := range dst.Results {
+		seen[r.ActionID] = true
+	}
+	for _, r := range carried.Results {
+		if seen[r.ActionID] {
+			continue
+		}
+		seen[r.ActionID] = true
+		dst.Results = append(dst.Results, r)
+	}
 }
 
 // MarkWaitDelivery advances one run's delivery node. Ready -> archived ->

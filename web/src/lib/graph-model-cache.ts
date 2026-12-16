@@ -13,6 +13,7 @@
 // re-lays out and the operator's view jumps.
 
 import { buildGraph, type GraphModel } from '../graph/model.ts'
+import { aggregateIntentGraph, type IntentGraphOptions } from '../graph/aggregate.ts'
 import { filterGraphInputs, type GraphTimeRange } from './graph-filter.ts'
 import type { GraphRead } from '@/lib/api'
 import type { Fact, Goal, Intent, ProjectInfo, Run } from '@/lib/types'
@@ -26,6 +27,20 @@ export interface GraphFiltersState {
   timeRange: GraphTimeRange
   /** Hide finished directions (and the output that only they carried). */
   hideDone: boolean
+  /**
+   * Fact view only: hide reference material (`note`). Default on for the page:
+   * 84% of a real ledger's facts are notes, and they are what made the fact
+   * map unreadable. The intent view counts them inside each direction instead.
+   */
+  hideNotes?: boolean
+  /** Intent view: directions statuses to keep. Empty/undefined = every status. */
+  intentStatuses?: string[]
+  /** Intent view: keep only directions that produced a finding. */
+  intentOnlyFindings?: boolean
+  /** Intent view: fold finished directions into their upstream direction. */
+  intentFoldDone?: boolean
+  /** Intent view: fold directions deeper than this layer (0 = off). */
+  intentFoldDepth?: number
   /** 「只看这棵树」的节点集合；未设 = 全量（默认）。 */
   onlyIds?: ReadonlySet<string>
   /** Draw the derived 发起边 (executor-launched peer directions). Drawing-only:
@@ -34,6 +49,11 @@ export interface GraphFiltersState {
    *  aggregate is never hidden. */
   showHelpers: boolean
 }
+
+/** Which graph the canvas draws. The intent map is the readable default for a
+ *  large snapshot; the fact map stays the detail view (and the deep-link target
+ *  for a fact). */
+export type GraphViewMode = 'intent' | 'fact'
 
 export function defaultGraphFilters(): GraphFiltersState {
   return {
@@ -263,9 +283,11 @@ function filterGraphLinks(
   data: GraphRead | undefined,
   inputs: { facts: Fact[]; intents: Intent[]; goals: Goal[] },
   onlyIds?: ReadonlySet<string>,
+  keepIds?: ReadonlySet<string>,
 ): { edges: { source: string; target: string; kind: string }[]; boundary: { id: string; state: string }[] } {
   if (!data) return { edges: [], boundary: [] }
   const only = onlyIds && onlyIds.size > 0 ? onlyIds : null
+  const keep = keepIds && keepIds.size > 0 ? keepIds : null
   const rawFacts = new Set((data.facts ?? []).map((f) => `f:${f.id}`))
   const rawIntents = new Set((data.intents ?? []).map((i) => `s:${i.id}`))
   const rawGoals = new Set((data.goals ?? []).map((g) => `g:${g.id}`))
@@ -279,7 +301,10 @@ function filterGraphLinks(
     if (rawGoals.has(id)) return !keptGoals.has(id)
     return false
   }
-  const inTree = (raw: string): boolean => !only || only.has(renderNodeID(raw))
+  const inTree = (raw: string): boolean => {
+    const id = renderNodeID(raw)
+    return !only || keep?.has(id) === true || only.has(id)
+  }
   return {
     edges: (data.edges ?? []).filter(
       (e) => !filteredOut(e.source) && !filteredOut(e.target) && inTree(e.source) && inTree(e.target),
@@ -311,6 +336,51 @@ function build(
 }
 
 /**
+ * A display filter prunes refs that point at hidden facts so the drawing does
+ * not invent boundary ghosts. The node panel and context editor, however, must
+ * report what the ledger actually records: a folded note is still a premise,
+ * reference or pin. Re-attach the unfiltered intent to the freshly built
+ * model; only the drawing inputs were pruned.
+ */
+function withLedgerIntents(model: GraphModel, intents: readonly Intent[]): GraphModel {
+  if (intents.length === 0) return model
+  const ledger = new Map(intents.map((intent) => [intent.id, intent]))
+  for (const node of model.nodes) {
+    const intent = node.meta?.intent
+    if (!intent) continue
+    const original = ledger.get(intent.id)
+    if (original && original !== intent) node.meta = { ...node.meta, intent: original }
+  }
+  for (const edge of model.edges) {
+    const intent = edge.intent
+    if (!intent) continue
+    const original = ledger.get(intent.id)
+    if (original && original !== intent) edge.intent = original
+  }
+  return model
+}
+
+/**
+ * The raw relation fields that `withLedgerIntents` puts back on a visible
+ * direction. `graphModelSignature` sees the pruned copy (so the drawing stays
+ * keyed by what is drawn); this key keeps a change to a hidden reference from
+ * leaving the panel on stale context when no other signature field moves.
+ */
+function ledgerRefsSignature(inputs: readonly Intent[], raw: readonly Intent[]): string {
+  const byID = new Map(raw.map((intent) => [intent.id, intent]))
+  return JSON.stringify(inputs.map((intent) => {
+    const original = byID.get(intent.id) ?? intent
+    return [
+      intent.id,
+      original.from_fact_ids ?? [],
+      original.context_fact_ids ?? [],
+      original.pinned_fact_ids ?? [],
+      original.interest_entity_refs ?? [],
+    ]
+  }))
+}
+
+/**
  * Keep every node the operator can already see exactly where it is.
  *
  * The force layout writes its settled x/y into the node objects it was handed, so
@@ -334,40 +404,85 @@ export function carryNodePositions(previous: GraphModel | null | undefined, next
   return next
 }
 
+/** The intent map's drawing options, derived from the same filter state. */
+export function intentGraphOptions(filters: GraphFiltersState): IntentGraphOptions {
+  return {
+    statuses: filters.intentStatuses ?? [],
+    onlyFindings: filters.intentOnlyFindings === true,
+    foldDone: filters.intentFoldDone === true,
+    foldDepth: filters.intentFoldDepth ?? 0,
+  }
+}
+
 /**
  * The pure core of the hook: one cache, keyed by the signature above.
  *
  * Exported so the cache rules (unchanged poll → same model object; corrected
  * title/summary/claim version → rebuilt model) are testable without React.
+ *
+ * `view` selects which graph the page draws. Both are pure functions of the same
+ * snapshot: the fact map from buildGraph, the intent map from
+ * graph/aggregate.ts. A view switch therefore never re-reads the ledger.
  */
 export function resolveGraphModelMemo(
   prev: GraphModelMemo | null,
   source: GraphModelSource,
   filters: GraphFiltersState,
   now: number,
+  view: GraphViewMode = 'fact',
+  keepIds?: ReadonlySet<string> | null,
 ): GraphModelMemo {
   const raw = {
     facts: source.data?.facts ?? [],
     intents: source.data?.intents ?? [],
     goals: source.data?.goals ?? [],
   }
+  if (view === 'intent') {
+    const options = intentGraphOptions(filters)
+    // The signature must cover the snapshot CONTENT, not just the view options:
+    // before the first page lands the model is empty, and a content-free key
+    // reused that empty model when the rows arrived (the map stayed blank).
+    const sig = `intent:${JSON.stringify([options, source.project?.id ?? '', source.project?.name ?? '', source.defaultModel])}:${graphModelSignature(source, raw)}`
+    if (prev?.sig === sig) return prev
+    const { model } = aggregateIntentGraph(
+      {
+        ...raw,
+        edges: source.data?.edges ?? [],
+        project: source.project,
+        runs: source.runs,
+        defaultModel: source.defaultModel,
+      },
+      options,
+    )
+    // Positions survive the view switch by node id: a direction keeps the seat
+    // it had as a step node in the fact graph (and vice versa), so toggling the
+    // view never re-lays the whole map from the origin.
+    return { sig, model: carryNodePositions(prev?.model ?? null, model) }
+  }
   const inputs = filterGraphInputs(raw, {
     hiddenKinds: filters.hiddenKinds,
     timeRange: filters.timeRange,
     hideDone: filters.hideDone,
+    hideNotes: filters.hideNotes,
     onlyIds: filters.onlyIds,
+    keepIds,
     now,
   })
   const selectedSubagents = [...(filters.onlyIds ?? [])].filter(id => id.startsWith('subagent:')).sort()
-  const sig = `${filters.showHelpers}:${JSON.stringify(selectedSubagents)}:${graphModelSignature(source, inputs)}`
+  // The keep set is not in the key: it is already reflected in `inputs` when it
+  // actually reveals a node. Selecting a node that was on the map all along
+  // must keep the same model object (no relayout); only revealing a hidden node
+  // changes the filtered rows and therefore the signature.
+  const sig = `${filters.showHelpers}:${JSON.stringify(selectedSubagents)}:${graphModelSignature(source, inputs)}:${ledgerRefsSignature(inputs.intents, raw.intents)}`
   if (prev?.sig === sig) return prev
   // Positions come from the model that was on screen last, never from the fresh
   // build: a rebuild caused by a poll must not move a single node.
+  const model = withLedgerIntents(
+    build(source, inputs, filterGraphLinks(source.data, inputs, filters.onlyIds, keepIds ?? undefined), filters),
+    raw.intents,
+  )
   return {
     sig,
-    model: carryNodePositions(
-      prev?.model ?? null,
-      build(source, inputs, filterGraphLinks(source.data, inputs, filters.onlyIds), filters),
-    ),
+    model: carryNodePositions(prev?.model ?? null, model),
   }
 }

@@ -190,6 +190,24 @@ func TestEvalDetailProto3OmitsAFailingVerdict(t *testing.T) {
 	}
 }
 
+// An eval_end from an old host (or any plain status event) carries no
+// EvalDetail. It has no structured verdict: treating that absence like the
+// proto3-omitted false above would turn an unjudged round into a failed one.
+// Only an eval_end that actually carries EvalDetail is judged; the stop line
+// must see Pass nil here and not count it as a dry judged round.
+func TestEvalEndWithoutDetailCarriesNoVerdict(t *testing.T) {
+	got := event(&pb.Event{Payload: &pb.Event_Status{Status: &pb.Status{State: "eval_end"}}})
+	if got.Kind != executor.KindStatus || got.State != "eval_end" {
+		t.Fatalf("status event = %+v", got)
+	}
+	if got.EvalPass != nil {
+		t.Fatalf("plain eval_end gained a verdict: %v", *got.EvalPass)
+	}
+	if got.Text != "eval_end" {
+		t.Fatalf("plain eval_end text = %q, want the untouched state", got.Text)
+	}
+}
+
 // Unknown fields are skipped (the harness message may grow) and an event with
 // no eval extension keeps the old plain status text.
 func TestEvalDetailSkipsUnknownFieldsAndAbsentExtension(t *testing.T) {

@@ -13,7 +13,7 @@ import type { GraphEdge, GraphModel, GraphNode } from '@/graph/model'
 import { graphNodeOrder } from './graph-filter.ts'
 
 /** Which field the query matched, strongest first. */
-export type GraphSearchField = 'label' | 'sub' | 'id'
+export type GraphSearchField = 'label' | 'sub' | 'id' | 'fact'
 
 export interface GraphSearchHit {
   node: GraphNode
@@ -64,7 +64,13 @@ function edgeMatches(edge: GraphEdge, needle: string): boolean {
  * otherwise surface every finished direction and bury the one node the operator
  * named.
  */
-export function searchGraph(model: SearchableModel, rawQuery: string): GraphSearchResult {
+/** One direction's produced facts, for the intent map: a fact title must find
+ *  the direction that produced it (the fact itself is folded into that node). */
+export interface GraphSearchExtras {
+  factIndex?: ReadonlyMap<string, readonly { id: string; title?: string; summary?: string }[]>
+}
+
+export function searchGraph(model: SearchableModel, rawQuery: string, extras?: GraphSearchExtras): GraphSearchResult {
   const query = rawQuery.trim()
   if (!query) return { query: '', hits: [], matches: null }
   const needle = query.toLocaleLowerCase()

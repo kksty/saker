@@ -48,7 +48,8 @@ test('official Neutron source appears first and severity filtering requests the 
       'https://github.com/chainreactors/templates/tree/master/neutron',
       'https://github.com/projectdiscovery/nuclei-templates',
     ])
-    const next = view.root.findAllByType('button').find(btn => btn.children.includes('下一页 '))!
+    const pager = view.root.findByProps({ role: 'group', 'aria-label': '模板分页' })
+    const next = pager.findAllByType('button').find(btn => btn.children.includes('下一页'))!
     await act(async () => { next.props.onClick() })
     assert.equal(requests.at(-1)?.searchParams.get('offset'), '100')
 

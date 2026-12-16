@@ -87,9 +87,16 @@ func (f Finding) Citations() []FindingCitation {
 // record about a claim, not a state of the fact or of the report: "who looked,
 // when, at which assertion version, with what verdict and notes". The report
 // copies it; it never re-judges the conclusion.
+//
+// The snapshot only copies judgment records: a review attempt that produced no
+// verdict (model.ReviewKindAttempt) is summarized in factView.ReviewGap, never
+// turned into a verdict here. Diagnostic is the platform's own text about the
+// review (e.g. an integrity stop); it is copied as-is and kept out of Notes so
+// a reader cannot quote a system diagnosis as the reviewer's reason.
 type ReviewRecord struct {
 	Verdict      string    `json:"verdict"` // pass|needs_evidence|reject
 	Notes        string    `json:"notes,omitempty"`
+	Diagnostic   string    `json:"diagnostic,omitempty"`
 	ClaimVersion uint64    `json:"claim_version"`
 	At           time.Time `json:"at"`
 	// By names the actor: "verifier" for a verifier run, otherwise the operator.
@@ -387,7 +394,7 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 			r.Events = res.Events
 			r.Tokens = res.Tokens
 			r.StopReason = res.StopReason
-			r.Model = modelName
+			r.Model, r.SessionModel = modelName, modelName
 			r.Usage = executor.UsageOf(res)
 		})
 		return Meta{}, fmt.Errorf("报告生成已取消（%s）", cause)
@@ -414,7 +421,7 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 			// unknown (Known=false), never a fabricated zero.
 			r.Tokens = res.Tokens
 			r.StopReason = res.StopReason
-			r.Model = modelName
+			r.Model, r.SessionModel = modelName, modelName
 			r.Usage = executor.UsageOf(res)
 		})
 	}
@@ -576,15 +583,30 @@ type factView struct {
 	// into an unattributed statement about the asset.
 	AppliesTo  *model.FactScope `json:"applies_to,omitempty"`
 	ObservedAt *time.Time       `json:"observed_at,omitempty"`
-	Evidence   []string         `json:"evidence"`
+	// EffectiveAt is the document-declared effective time, kept separate from
+	// when the writer observed it and when the ledger recorded it.
+	EffectiveAt *time.Time `json:"effective_at,omitempty"`
+	Evidence    []string   `json:"evidence"`
+	// EvidenceDigests records the SHA-256 of every frozen original behind the
+	// copied evidence path. The validator re-hashes the report's copy against
+	// it, so "same path, same length, altered bytes" is caught at delivery
+	// instead of after handover. Reports written before this field say the copy
+	// cannot be confirmed (the digest is missing), not that it matched.
+	EvidenceDigests map[string]string `json:"evidence_digests,omitempty"`
 	// EvidenceConditions maps each copied evidence path to the recorded
 	// condition vector (auth/principal/request). It is the same vector the
 	// evidence row carries; the writer states what was recorded and says
 	// "无记录" when the vector is absent.
 	EvidenceConditions map[string]*model.EvidenceConditions `json:"evidence_conditions,omitempty"`
-	// Review is the review record bound to the current assertion. The report
-	// attaches it as-is; it is not a ledger state.
+	// Review is the newest judgment record bound to the current assertion. The
+	// report attaches it as-is; it is not a ledger state. A review attempt that
+	// delivered no verdict is never placed here.
 	Review *ReviewRecord `json:"review,omitempty"`
+	// ReviewGap explains why there is no Review: the last review attempt on this
+	// assertion produced no usable verdict, or no judgment was ever recorded for
+	// it. Set only together with an absent Review, so a writer cannot read
+	// "absence" as "passed" or silently turn an attempt into a conclusion.
+	ReviewGap string `json:"review_gap,omitempty"`
 	// Refs are citations the ledger could not turn into bytes — a url, an
 	// artifact id, or a file the run named that is gone. They cannot be
 	// evidence, but the writer must not silently drop them: "we saw it at this
@@ -602,14 +624,16 @@ func reviewsByFact(reviews []model.Review) map[string][]model.Review {
 
 // viewOf narrows a ledger review into the record a report carries. The actor is
 // derived from the record itself: a verifier run is named as such, anything else
-// is the operator.
+// is the operator. Only judgment records reach here (LatestReviewForClaim skips
+// ReviewKindAttempt); the platform's Diagnostic is copied separately so it never
+// reads as the reviewer's notes.
 func viewOf(r model.Review) *ReviewRecord {
 	by := "operator"
 	if r.VerifierRun != "" {
 		by = "verifier"
 	}
 	return &ReviewRecord{
-		Verdict: r.Verdict, Notes: r.Notes, ClaimVersion: r.ClaimVersion,
+		Verdict: r.Verdict, Notes: r.Notes, Diagnostic: r.Diagnostic, ClaimVersion: r.ClaimVersion,
 		At: r.CreatedAt, By: by, VerifierRun: r.VerifierRun,
 	}
 }
@@ -630,20 +654,54 @@ func writeSnapshot(dir string, db store.DB, evidence map[string][]string, scope 
 		v := factView{
 			ID: f.ID, ClaimVersion: f.ClaimVersion, ClaimForm: f.ClaimForm, Kind: f.Kind, Title: f.Title, Summary: f.Summary,
 			Doc: f.Doc, EntityRef: f.EntityRef, AppliesTo: f.AppliesTo, ObservedAt: f.ObservedAt,
-			Evidence: evidence[f.ID], Refs: f.Refs,
+			EffectiveAt: f.EffectiveAt,
+			Evidence:    evidence[f.ID], Refs: f.Refs,
+		}
+		// Only the copies the generator actually wrote are describable here; a
+		// missing original already failed generation, so an expected path that is
+		// absent means it was never copied (legacy callers pass an empty map).
+		copied := make(map[string]bool, len(evidence[f.ID]))
+		for _, p := range evidence[f.ID] {
+			copied[p] = true
 		}
 		for _, eid := range f.EvidenceIDs {
 			e, ok := byEvidence[eid]
-			if !ok || e.Conditions == nil {
+			if !ok {
 				continue
 			}
-			if v.EvidenceConditions == nil {
-				v.EvidenceConditions = map[string]*model.EvidenceConditions{}
+			rel := EvidenceDir + "/" + eid + "-" + evidenceCopyName(e)
+			if !copied[rel] {
+				continue
 			}
-			v.EvidenceConditions[EvidenceDir+"/"+eid+"-"+evidenceCopyName(e)] = e.Conditions
+			if e.Conditions != nil {
+				if v.EvidenceConditions == nil {
+					v.EvidenceConditions = map[string]*model.EvidenceConditions{}
+				}
+				v.EvidenceConditions[rel] = e.Conditions
+			}
+			// The digest is what lets a later validator tell "the copy is the
+			// frozen original" from "same path, same length, different bytes".
+			if e.Digest != "" {
+				if v.EvidenceDigests == nil {
+					v.EvidenceDigests = map[string]string{}
+				}
+				v.EvidenceDigests[rel] = e.Digest
+			}
 		}
 		if r, ok := model.LatestReviewForClaim(f, reviews[f.ID]); ok {
 			v.Review = viewOf(r)
+		} else if attempt, ok := model.LatestAttemptForClaim(f, reviews[f.ID]); ok {
+			// There is review history, but none of it is a judgment: state the
+			// gap instead of letting the writer read "no review" as no problem.
+			why := strings.TrimSpace(attempt.Diagnostic)
+			if why == "" {
+				why = "未记录失败原因"
+			}
+			v.ReviewGap = "当前断言没有有效核验记录；最近一次复核尝试未交卷：" + why
+		} else if len(reviews[f.ID]) > 0 {
+			v.ReviewGap = "当前断言没有有效核验记录；已有记录针对更早的断言版本，不能当作当前断言的核验"
+		} else {
+			v.ReviewGap = "当前断言没有核验记录（未记录）"
 		}
 		s.Facts = append(s.Facts, v)
 	}

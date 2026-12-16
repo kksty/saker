@@ -2,9 +2,11 @@ package bundle
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -266,6 +268,60 @@ func TestProjectImportRejectsEvidenceDigestConflict(t *testing.T) {
 	data := t.TempDir()
 	if _, err := ImportProject(archive, data); err == nil {
 		t.Fatal("a bundle with an evidence digest conflict must be refused")
+	}
+}
+
+// docs/07 §3's "版本不兼容" row: an archive written by a newer format is refused
+// with a reason naming both the package version and the supported version, and
+// no project directory is created. The archive itself is left byte-for-byte
+// unchanged.
+func TestProjectImportRejectsUnsupportedVersion(t *testing.T) {
+	dir, st, _ := seedProject(t)
+	archive := filepath.Join(t.TempDir(), "p-test.sakerproj")
+	if _, err := ExportProject(dir, st, archive, "test"); err != nil {
+		t.Fatal(err)
+	}
+	entries := readZipEntries(t, archive)
+	byName := make(map[string][]byte, len(entries))
+	var m ProjectManifest
+	for _, e := range entries {
+		byName[e.name] = e.body
+		if e.name == ProjectManifestFile {
+			if err := json.Unmarshal(e.body, &m); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	bumped := ProjectVersion + 1
+	m.Version = bumped
+	byName[ProjectManifestFile], _ = json.Marshal(m)
+	for i := range entries {
+		entries[i].body = byName[entries[i].name]
+	}
+	writeZipEntries(t, archive, entries)
+	before, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data := t.TempDir()
+	_, err = ImportProject(archive, data)
+	if err == nil {
+		t.Fatal("an unsupported archive version must be refused")
+	}
+	want := fmt.Sprintf("项目包版本 %d 不受支持（当前 %d）", bumped, ProjectVersion)
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error %q does not state %q", err, want)
+	}
+	if _, statErr := os.Stat(filepath.Join(data, "projects", "p-test")); !os.IsNotExist(statErr) {
+		t.Fatalf("a refused import left a project directory: %v", statErr)
+	}
+	after, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("a refused import rewrote the archive")
 	}
 }
 

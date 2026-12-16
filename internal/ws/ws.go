@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -91,6 +92,21 @@ type Conn struct {
 	client bool // client connections must mask their frames
 	mu     sync.Mutex
 	closed bool
+	// readIdle is the read timeout installed by SetReadIdle; zero keeps the
+	// historical behavior (a read blocks until the peer sends, resets or
+	// closes). Only the single reader and SetReadIdle touch it.
+	readIdle time.Duration
+	// externalDeadline is the deadline a caller installed with
+	// SetReadDeadline, in UnixNano (0 = none). It is atomic because a caller
+	// may set it from another goroutine while the reader is blocked; when it is
+	// earlier than the idle window, the caller's deadline wins.
+	externalDeadline atomic.Int64
+	// readDeadline is the deadline the reader installed for the current window,
+	// and readDeadlineExternal records that a caller's earlier deadline
+	// tightened it — that expiry belongs to the caller, not to the idle rule.
+	// Only the reader writes these.
+	readDeadline         time.Time
+	readDeadlineExternal bool
 }
 
 // Upgrade turns an HTTP request into a websocket connection. The caller has
@@ -318,9 +334,129 @@ func (c *Conn) Close() error {
 }
 
 // SetReadDeadline bounds how long ReadMessage may block (zero clears it).
-func (c *Conn) SetReadDeadline(t time.Time) error { return c.conn.SetReadDeadline(t) }
+//
+// When SetReadIdle is in effect, an earlier deadline set here still wins: the
+// reader installs whichever expires first, and that expiry is returned as the
+// caller's own deadline error, not as the idle timeout. A later deadline here
+// cannot extend the idle window.
+func (c *Conn) SetReadDeadline(t time.Time) error {
+	if t.IsZero() {
+		c.externalDeadline.Store(0)
+	} else {
+		c.externalDeadline.Store(t.UnixNano())
+	}
+	return c.conn.SetReadDeadline(t)
+}
+
+// Ping sends an empty ping control frame and returns when it is written (it
+// does not wait for the pong). The write goes through the same masked write
+// path and the same lock as messages, so a keepalive ping cannot interleave
+// with a frame another goroutine is writing.
+func (c *Conn) Ping() error { return c.writeFrame(opPing, nil) }
+
+// SetReadIdle bounds how long a read may wait for the next complete frame.
+//
+// With d > 0 every frame the peer sends — text, binary, continuation and the
+// ping/pong/close control frames, because a pong is exactly the proof a
+// keepalive ping exists to get — renews the read deadline, and a read that
+// expires returns a *ReadIdleTimeoutError. That error is also terminal: the
+// connection is closed, so later reads and writes report the closed connection
+// instead of blocking or pretending the link is still up.
+//
+// d == 0 restores the old behavior: this package installs no read deadline
+// (a server connection from Upgrade starts that way; a Terminal bounds only its
+// greeting with SetReadDeadline and then clears it).
+//
+// Call it before the reader starts: a Conn allows one reader at a time, and
+// this sets that reader's idle window.
+func (c *Conn) SetReadIdle(d time.Duration) {
+	c.readIdle = d
+	if d <= 0 {
+		_ = c.conn.SetReadDeadline(time.Time{})
+		return
+	}
+	c.readDeadline, c.readDeadlineExternal = c.nextReadDeadline(d)
+	_ = c.conn.SetReadDeadline(c.readDeadline)
+}
+
+// nextReadDeadline is the deadline for one fresh idle window: now+d, tightened
+// by a caller's SetReadDeadline when that is earlier. The bool reports that the
+// caller's deadline is the one installed.
+func (c *Conn) nextReadDeadline(idle time.Duration) (time.Time, bool) {
+	d := time.Now().Add(idle)
+	if ns := c.externalDeadline.Load(); ns != 0 {
+		if ext := time.Unix(0, ns); ext.Before(d) {
+			return ext, true
+		}
+	}
+	return d, false
+}
+
+// ReadIdleTimeoutError is the read error after SetReadIdle elapsed with no
+// frame at all.
+//
+// It exists because the three ways a stream can end are different facts: a peer
+// close frame (*CloseError), a peer that vanished (io.EOF), and a link that
+// stopped delivering frames while the socket stayed open (this). Only the last
+// one means the transport itself silently died, so callers need to tell it
+// apart — errors.As is enough. It is a net.Error timeout as well, so code that
+// only asks "was this a deadline?" keeps working.
+type ReadIdleTimeoutError struct {
+	// Idle is the window that elapsed without a frame.
+	Idle time.Duration
+	// Err is the underlying read deadline error.
+	Err error
+}
+
+func (e *ReadIdleTimeoutError) Error() string {
+	return fmt.Sprintf("ws: 读空闲超时：%s 内没有收到任何帧（含 ping/pong）", e.Idle)
+}
+
+// Timeout reports true: this is a read deadline elapsing.
+func (e *ReadIdleTimeoutError) Timeout() bool { return true }
+
+// Temporary reports true for the same reason net timeouts do: a retry means a
+// new connection, not a fixed protocol error.
+func (e *ReadIdleTimeoutError) Temporary() bool { return true }
+
+// Unwrap keeps the underlying deadline error reachable (os.ErrDeadlineExceeded,
+// errno, …) for callers that classify transport failures that way.
+func (e *ReadIdleTimeoutError) Unwrap() error { return e.Err }
 
 func (c *Conn) readFrame() (fin bool, opcode byte, payload []byte, err error) {
+	// Set the window before the header read, so a peer that sends nothing
+	// cannot block the reader forever. A caller's earlier SetReadDeadline
+	// tightens this window and keeps its own error identity.
+	idle := c.readIdle
+	if idle > 0 {
+		c.readDeadline, c.readDeadlineExternal = c.nextReadDeadline(idle)
+		_ = c.conn.SetReadDeadline(c.readDeadline)
+	}
+	// A complete frame renews the window; its remaining reads (length, mask,
+	// payload) are bounded by the deadline set above. This deferred handler also
+	// turns our own expired window into the identifiable error below — a
+	// timeout that arrived before our deadline, or on a deadline a caller
+	// installed, is returned untouched.
+	defer func() {
+		if idle <= 0 {
+			return
+		}
+		now := time.Now()
+		if err == nil {
+			c.readDeadline, c.readDeadlineExternal = c.nextReadDeadline(idle)
+			_ = c.conn.SetReadDeadline(c.readDeadline)
+			return
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() && !c.readDeadlineExternal && !now.Before(c.readDeadline) {
+			// The link carried nothing for a whole window while the socket
+			// stayed open. Closing here is what keeps a half-open peer from
+			// leaving the connection (and its reader) blocked forever; the
+			// error says which failure this was.
+			_ = c.Close()
+			err = &ReadIdleTimeoutError{Idle: idle, Err: err}
+		}
+	}()
 	var head [2]byte
 	if _, err = io.ReadFull(c.br, head[:]); err != nil {
 		return

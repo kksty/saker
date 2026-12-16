@@ -198,7 +198,7 @@ func TestReadingDoesNotRewriteTheStoredDeclaration(t *testing.T) {
 	if version == 0 {
 		t.Fatalf("provenance version was not recorded: %+v", p)
 	}
-	if _, err := s.ArchivePlaybook(p.ID, p.UpdatedAt, true); err != nil {
+	if _, err := s.ArchivePlaybook(p.ID, p.UpdatedAt, true, "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Bot, ChevronRight, Wrench } from 'lucide-react'
-import { EmptyState } from '@cyber/ui'
+import { EmptyState, ToggleGroup, ToggleGroupItem } from '@cyber/ui'
 import { fmtInt } from '@/lib/format'
 import {
   buildRunReview,
@@ -91,25 +91,12 @@ export function RunReview({
       </summary>
       {open && (
         <>
-          <div
-            className="flex items-center gap-1.5 border-t border-hairline px-2 py-1.5"
-            role="group"
-            aria-label="复盘排序"
-          >
-            <span className="text-[11px] text-ink-3">排序</span>
-            {(['time', 'tokens'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={order === value}
-                onClick={() => setOrder(value)}
-                className={`h-6 rounded px-1.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-                  order === value ? 'bg-surface-3 font-medium text-ink' : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
-                }`}
-              >
-                {value === 'time' ? '时间' : '令牌'}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-hairline px-2 py-1.5">
+            <span className="text-xs text-ink-2">排序</span>
+            <ToggleGroup ariaLabel="复盘排序" value={order} onValueChange={value => setOrder(value as typeof order)}>
+              <ToggleGroupItem value="time">时间</ToggleGroupItem>
+              <ToggleGroupItem value="tokens">令牌</ToggleGroupItem>
+            </ToggleGroup>
             <span className="saker-nums ml-auto font-mono text-[11px] text-ink-3">{review.entries.length} 项</span>
           </div>
           {review.entries.length === 0 ? (

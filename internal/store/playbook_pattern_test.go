@@ -2,6 +2,7 @@ package store
 
 import (
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -40,7 +41,7 @@ func TestExperienceSnapshotsAndWriterResultsOwnTheirProvenance(t *testing.T) {
 		t.Fatal("commander rewrote confirmed experience", err)
 	}
 	poison(ignored)
-	retired, err := s.RetirePlaybook(p.ID)
+	retired, err := s.RetirePlaybook(p.ID, time.Time{}, "operator", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestExperienceSnapshotsAndWriterResultsOwnTheirProvenance(t *testing.T) {
 func TestExecutorRedeclarationDoesNotRestoreArchivedExperience(t *testing.T) {
 	s := open(t)
 	p, _, _ := s.UpsertPlaybook(model.Playbook{Title: "experience", Origin: model.PlaybookFromExecutor, Doc: "first"})
-	_, err := s.ArchivePlaybook(p.ID, p.UpdatedAt, true)
+	_, err := s.ArchivePlaybook(p.ID, p.UpdatedAt, true, "operator")
 	if err != nil {
 		t.Fatal(err)
 	}

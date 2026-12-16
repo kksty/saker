@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,25 @@ func TestHandoffStartsNewSessionOnSameGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNoRunning(t, f.p)
+	// The registered wait has no result yet, so the replacement run carries no
+	// delivery node. The archive step must say "still waiting" instead of
+	// treating the absent node as an archive write failure.
+	replacement, ok := f.p.Store.GetRun(resp.RunID)
+	if !ok {
+		t.Fatalf("replacement run %s vanished", resp.RunID)
+	}
+	if replacement.WaitDelivery != nil {
+		t.Fatalf("a wait with no result acquired a delivery node: %+v", replacement.WaitDelivery)
+	}
+	infos := strings.Join(replacement.Infos, "\n")
+	if !strings.Contains(infos, "等待结果尚未就绪") {
+		t.Fatalf("replacement run does not say the wait is still pending: %+v", replacement.Infos)
+	}
+	for _, banned := range []string{"没有待交付的等待结果", "归档失败"} {
+		if strings.Contains(infos, banned) {
+			t.Fatalf("still-pending wait recorded as a failure (%q): %+v", banned, replacement.Infos)
+		}
+	}
 }
 
 func TestHandoffVersionConflictAndFinishedIntent(t *testing.T) {

@@ -40,10 +40,25 @@ func main() {
 	flag.StringVar(&out, "out", buildinfo.ManifestPath, "清单输出路径（相对仓库根）")
 	flag.BoolVar(&probe, "model-probe", false, "对 active provider 发一次极小请求，记录真实 model id（默认关闭，不花钱）")
 	flag.DurationVar(&probeTimeout, "model-probe-timeout", 30*time.Second, "模型探测超时")
+	resolveOnly := flag.Bool("resolve-harness-dir", false, "仅输出按构建门禁规则解析的 harness 源码目录")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "saker-manifest: 无法识别的参数：%v\n", flag.Args())
 		os.Exit(2)
+	}
+	if *resolveOnly {
+		root, err := resolveRoot(repo)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		source := buildinfo.ResolveHarnessSource(root, harnessDir)
+		if !source.Found {
+			fmt.Fprintln(os.Stderr, "找不到 harness 源码 go.mod:", source.Dir)
+			os.Exit(1)
+		}
+		fmt.Println(source.Dir)
+		return
 	}
 	if err := run(repo, harnessDir, binDir, harnessConfig, out, probe, probeTimeout); err != nil {
 		fmt.Fprintf(os.Stderr, "saker-manifest: %v\n", err)

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -99,6 +101,7 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 	bookkeeping.DeclarationRef, bookkeeping.DeclarationID, bookkeeping.ID = ".saker/facts.jsonl#bytes=1-2", "obs", "f_1"
 	bookkeeping.Title = "another display label"
 	bookkeeping.Severity = model.SeverityHigh
+	bookkeeping.ConfidenceSource, bookkeeping.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
 	at := base.CreatedAt
 	bookkeeping.RetractedAt, bookkeeping.RetractedBy = &at, "operator"
 	bookkeeping.RetractionReason, bookkeeping.RetractedClaimVersion = "withdrawn later", 1
@@ -114,6 +117,7 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 		func(f *model.Fact) { f.EntityRef = "host:10.0.0.6" },
 		func(f *model.Fact) { f.ExecutionContextRef = "browser:ac_1" },
 		func(f *model.Fact) { f.DeclaredConfidence = "inferred" },
+		func(f *model.Fact) { f.Proof = "static" },
 		func(f *model.Fact) { f.AppliesTo = &model.FactScope{Kind: model.ScopeEndpoint, Value: "/api/x"} },
 		func(f *model.Fact) { f.ClaimForm = model.ClaimFormGeneralization },
 	} {
@@ -128,7 +132,7 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 // The claim form is part of the assertion, not a display label: "this identity
 // was refused" (observation) and "this route is inaccessible" (generalization)
 // must not share a fingerprint, or a review of the witness would silently bless
-// the generalization. Empty stays legacy observation and keeps the old hash.
+// the generalization. Empty means undeclared and keeps the old hash.
 func TestClaimHashSeparatesClaimForms(t *testing.T) {
 	base := model.Fact{Kind: "note", Summary: "GET /admin 返回 403", EntityRef: "host:10.0.0.5"}
 	generalized := base
@@ -138,6 +142,27 @@ func TestClaimHashSeparatesClaimForms(t *testing.T) {
 	}
 	if claimHash(base) != claimHash(func() model.Fact { f := base; f.ClaimForm = ""; return f }()) {
 		t.Fatal("empty claim form changed the legacy fingerprint")
+	}
+}
+
+// ConfidenceSource/ProofSource are provenance for readers, not part of the
+// claim: adding or upgrading them must not change the fingerprint or invalidate
+// a review bound to the assertion.
+func TestClaimHashExcludesProvenanceSources(t *testing.T) {
+	base := model.Fact{Kind: "vuln", Summary: "s", DeclaredConfidence: "observed", Proof: "dynamic"}
+	withSource := base
+	withSource.ConfidenceSource, withSource.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
+	if claimHash(base) != claimHash(withSource) {
+		t.Fatal("provenance source fields changed the claim fingerprint")
+	}
+	empty := model.Fact{Kind: "vuln", Summary: "s"}
+	withStraySource := empty
+	withStraySource.ConfidenceSource, withStraySource.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
+	if claimHash(empty) != claimHash(withStraySource) {
+		t.Fatal("source markers on an empty value changed the claim fingerprint")
+	}
+	if claimHash(empty) == claimHash(base) {
+		t.Fatal("omitted and explicitly declared values hash the same; the base is part of the claim")
 	}
 }
 
@@ -214,5 +239,141 @@ func TestFindDeclarationAdoptsAcrossSourceRefOmission(t *testing.T) {
 	}
 	if got, _ := s.FindDeclaration("in_1", "report:r1#f1", "d_1"); got.ID != withRef.ID {
 		t.Fatalf("exact source match = %s, want %s", got.ID, withRef.ID)
+	}
+}
+
+// 断言版本的入账时刻只随断言内容变化，不随显示标题变化；观察时间是断言的一部分，
+// 更正它应产生新版本并保留旧指纹，旧回执继续绑定旧版本。
+//
+// 失败原因（旧实现/读取路径）：事实只有 created_at，读者只能拿它当「断言时间」，
+// 改标题也会刷新最后写入时刻，看起来像断言变了；旧回执与新内容的指纹关系也没有
+// 可对照的版本入口。
+func TestClaimEntryTimeFollowsAssertionNotDisplayEdit(t *testing.T) {
+	s := open(t)
+	ev := proof(t, s, "in_1")
+	first, err := s.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "vuln", Title: "越权", Summary: "可读 /admin",
+		EvidenceIDs: []string{ev},
+		Invocation:  &model.DeclarationInvocation{RunID: "r_1", SessionID: "s_1", TurnID: "t_1", CallID: "c_1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, exists := s.FactClaimEntries(first.ID)
+	if !exists || len(entries) != 1 {
+		t.Fatalf("entries = %+v exists=%v", entries, exists)
+	}
+	v1 := entries[0]
+	if v1.Version != 1 || !v1.EnteredKnown || v1.EnteredAt.IsZero() || v1.Hash != first.ClaimHash {
+		t.Fatalf("v1 entry = %+v", v1)
+	}
+	if v1.Invocation == nil || v1.Invocation.CallID != "c_1" {
+		t.Fatalf("声明调用引用丢失: %+v", v1.Invocation)
+	}
+	// 旧回执：复查记录绑定 v1 的指纹。
+	if _, err := s.ReviewFact(model.Review{FactID: first.ID, Verdict: "pass", ClaimVersion: v1.Version, ClaimHash: v1.Hash}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 只改标题：版本与入账时刻都不变，观察时间也不被刷新。
+	renamed, err := s.UpdateFact(first.ID, func(f *model.Fact) { f.Title = "越权（改名）" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ = s.FactClaimEntries(first.ID)
+	if len(entries) != 1 || entries[0].Version != 1 || !entries[0].EnteredAt.Equal(v1.EnteredAt) {
+		t.Fatalf("标题编辑刷新了断言时间: %+v -> %+v", v1, entries)
+	}
+	if renamed.ObservedAt != nil || renamed.ClaimHash != first.ClaimHash {
+		t.Fatalf("标题编辑动了观察时间/断言指纹: %+v", renamed)
+	}
+
+	// 更正观察时间：沿用断言修订（新版本、新指纹），旧指纹与旧回执保留。
+	observed := time.Date(2026, 12, 13, 9, 58, 0, 0, time.FixedZone("CST", 8*3600))
+	corrected, err := s.UpdateFact(first.ID, func(f *model.Fact) { f.ObservedAt = &observed })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if corrected.ClaimVersion != 2 || corrected.ClaimHash == first.ClaimHash {
+		t.Fatalf("更正观察时间 = v%d %q, want v2 + 新指纹", corrected.ClaimVersion, corrected.ClaimHash)
+	}
+	entries, _ = s.FactClaimEntries(first.ID)
+	if len(entries) != 2 {
+		t.Fatalf("entries = %+v, want v1 与 v2", entries)
+	}
+	if entries[0].Version != 1 || entries[0].Hash != first.ClaimHash || !entries[0].EnteredKnown {
+		t.Fatalf("旧版本没有保留指纹/入账时刻: %+v", entries[0])
+	}
+	if entries[1].Version != 2 || entries[1].Hash != corrected.ClaimHash || !entries[1].EnteredKnown {
+		t.Fatalf("新版本没有记录指纹/入账时刻: %+v", entries[1])
+	}
+	if entries[1].EnteredAt.Before(entries[0].EnteredAt) {
+		t.Fatalf("新版本的入账时刻早于旧版本: %+v", entries)
+	}
+	reviews := s.Reviews(first.ID)
+	if len(reviews) != 1 || reviews[0].ClaimVersion != 1 || reviews[0].ClaimHash != first.ClaimHash {
+		t.Fatalf("旧回执被改写或丢失: %+v", reviews)
+	}
+}
+
+// 只有历史基线时，断言版本的入账时刻未知：基线是账本建立日志时写的，不是这一版
+// 进入账本的时刻。不能用基线写入时间或后来的显示编辑冒充。
+func TestClaimEntryTimeUnknownForBaselineOnlyVersion(t *testing.T) {
+	s := open(t)
+	f, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "note", Title: "旧账本记录", Summary: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟旧账本：只有一条 baseline，没有这次写入的变更日志。
+	baseline := storeChangeForTest(t, "fact", f.ID, f)
+	s.mu.Lock()
+	s.db.Memory.History = []Change{baseline}
+	s.mu.Unlock()
+
+	entries, exists := s.FactClaimEntries(f.ID)
+	if !exists || len(entries) != 1 {
+		t.Fatalf("entries = %+v exists=%v", entries, exists)
+	}
+	if entries[0].Version != 1 || !entries[0].Baseline || entries[0].EnteredKnown {
+		t.Fatalf("基线版本应标为入账时刻未知: %+v", entries[0])
+	}
+	if entries[0].Hash != f.ClaimHash {
+		t.Fatalf("基线版本的指纹 = %q, want %q", entries[0].Hash, f.ClaimHash)
+	}
+}
+
+// storeChangeForTest builds one journal row from a typed value, for fixtures that
+// need a journal shape the normal write path would have produced.
+func storeChangeForTest(t *testing.T, kind, id string, value any) Change {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Change{Seq: 1, Kind: kind, ID: id, Version: 1, Operation: "baseline", At: time.Now(), Value: raw}
+}
+
+// An observation later than its correction must not become usable after a rename.
+func TestCorrectionTimeTracksJournal(t *testing.T) {
+	s := open(t)
+	f, err := s.AddFact(model.Fact{Title: "original", Kind: "note", IntentID: "in_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Hour)
+	f, err = s.UpdateFact(f.ID, func(row *model.Fact) { row.ObservedAt = &future })
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := s.FactClaimEntries(f.ID)
+	if f.ClaimEnteredAt == nil || len(entries) != 2 || !f.ClaimEnteredAt.Equal(entries[1].EnteredAt) || model.FactTimeConflict(f) == nil {
+		t.Fatal(f, entries)
+	}
+	f, err = s.UpdateFact(f.ID, func(row *model.Fact) { row.Title = "rename" })
+	if err != nil || f.ClaimEnteredAt == nil || !f.ClaimEnteredAt.Equal(entries[1].EnteredAt) {
+		t.Fatal(f, err)
+	}
+	if _, ok := model.FactObservationOrder(f); ok {
+		t.Fatal("future observation sorted")
 	}
 }

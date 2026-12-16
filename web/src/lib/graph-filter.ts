@@ -44,6 +44,18 @@ export interface GraphFilterOptions {
   timeRange?: GraphTimeRange
   /** Hide finished directions and the facts they produced. */
   hideDone?: boolean
+  /** Hide reference material (`note` facts) from the fact view. The intent view
+   *  folds notes into their direction regardless; this is the fact view's
+   *  declutter switch. Only standalone notes fold: a premise/reference/pin note
+   *  stays, and the toggle reports the total note count. */
+  hideNotes?: boolean
+  /**
+   * Nodes a deliberate selection or deep link asks to show. A display filter
+   * may fold notes or a time window, but it must not make the node the operator
+   * just opened disappear: keep these ids regardless of the drawing switches.
+   * Ids use the render form (`f:` / `s:` / `g:`).
+   */
+  keepIds?: ReadonlySet<string> | null
   /**
    * 「只看这棵树」：只保留这些节点 id（`f:`/`s:`/`w:`/`g:`/`p:` 前缀）。
    * 未设或空集合 = 不筛，默认全量。集合由 `graph/chain.ts` 的 `subtree` 给出。
@@ -114,27 +126,67 @@ export function filterGraphInputs(
     : null
   // 空集合按「没设」处理：一次误传的空树不该把整张图清空。
   const only = options.onlyIds && options.onlyIds.size > 0 ? options.onlyIds : null
+  const keep = options.keepIds && options.keepIds.size > 0 ? options.keepIds : null
+  const kept = (id: string): boolean => Boolean(keep?.has(id))
 
-  const facts = input.facts.filter((fact) => {
+  // The filtered intent set decides which notes still carry a relation. A note
+  // that is a premise/reference/pin is not "reference material" the fold may
+  // drop: hiding it would either orphan its direction at the project brief or
+  // make the panel's context counts disagree with the ledger. Intent view folds
+  // every note into its direction, so this only affects the fact map.
+  const visibleIntents = input.intents.filter((intent) => {
+    if (kept(`s:${intent.id}`)) return true
+    if (doneIntentIDs?.has(intent.id)) return false
+    if (only && !only.has(`s:${intent.id}`) && !only.has(`w:${intent.id}`)) return false
+    return true
+  })
+  const visibleGoals = input.goals.filter((goal) => kept(`g:${goal.id}`) || !only || only.has(`g:${goal.id}`))
+  const relationFacts = new Set<string>()
+  for (const intent of visibleIntents) {
+    for (const id of intent.from_fact_ids ?? []) relationFacts.add(id)
+    for (const id of intent.context_fact_ids ?? []) relationFacts.add(id)
+    for (const id of intent.pinned_fact_ids ?? []) relationFacts.add(id)
+  }
+  // Facts that survive every non-note switch. The goal's drawn support line is
+  // chosen from these (model.ts picks the first owner among the facts it draws),
+  // so an owner outside the time window or hidden by a kind switch must not
+  // keep a note the graph will never use.
+  const baseFacts = input.facts.filter((fact) => {
+    if (kept(`f:${fact.id}`)) return true
     if (fact.kind && hiddenKinds.has(fact.kind)) return false
     if (!factInTimeRange(fact.created_at, windowMs, now)) return false
     if (doneIntentIDs && fact.intent_id && doneIntentIDs.has(fact.intent_id)) return false
     if (only && !only.has(`f:${fact.id}`)) return false
     return true
   })
+  // A goal is drawn only when met and not closed. Its support line rests on the
+  // fact that owns its evidence, or on the facts the seal cited; a closed or
+  // unmet goal keeps no note alive (there is no goal node to connect it to).
+  const evidenceOwner = new Map<string, string>()
+  for (const fact of baseFacts) {
+    for (const evidenceID of fact.evidence_ids ?? []) {
+      if (!evidenceOwner.has(evidenceID)) evidenceOwner.set(evidenceID, fact.id)
+    }
+  }
+  for (const goal of visibleGoals) {
+    if (!goal.met || goal.closed) continue
+    for (const id of goal.from ?? []) relationFacts.add(id)
+    const owner = goal.evidence_id ? evidenceOwner.get(goal.evidence_id) : undefined
+    if (owner) relationFacts.add(owner)
+  }
+
+  const facts = baseFacts.filter((fact) => {
+    // A deep-linked/selected node is the operator's explicit request; show it
+    // even when a display switch would otherwise fold it away.
+    if (kept(`f:${fact.id}`)) return true
+    if (options.hideNotes && fact.kind === 'note' && !relationFacts.has(fact.id)) return false
+    return true
+  })
   const factIDs = new Set(facts.map((fact) => fact.id))
 
-  const intents = input.intents
-    .filter((intent) => {
-      if (doneIntentIDs?.has(intent.id)) return false
-      if (only && !only.has(`s:${intent.id}`) && !only.has(`w:${intent.id}`)) return false
-      return true
-    })
-    .map((intent) => pruneIntentRefs(intent, factIDs))
+  const intents = visibleIntents.map((intent) => pruneIntentRefs(intent, factIDs))
 
-  const goals = input.goals.filter((goal) => !only || only.has(`g:${goal.id}`))
-
-  return { facts, intents, goals }
+  return { facts, intents, goals: visibleGoals }
 }
 
 /**

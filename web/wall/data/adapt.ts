@@ -17,6 +17,12 @@ import { intentStopLabel, oneLine, statusLabel } from '../../src/lib/format.ts'
 import { PHASE_LABEL, isPhaseActive, phaseDetail, phaseOf } from '../../src/lib/decider.ts'
 import { projectStatusSummary } from '../../src/lib/project-status.ts'
 import { sortWorkers } from '../../src/lib/worker-order.ts'
+import { recentFacts } from '../../src/lib/recent-facts.ts'
+
+// Findings and notes are separate board lists; the wall reads both as one
+// chronological list. Re-exported so the suite can pin the merge the wall uses.
+export { recentFacts }
+
 
 function ratioOf(tokens: number | undefined, window: number | undefined): number {
   if (!window || window <= 0 || !tokens || tokens <= 0) return 0
@@ -167,7 +173,7 @@ export function bandItems(board: BoardResponse | undefined): BandItem[] {
   // Stopped directions are a list of their own, and their board rows carry no
   // stop fields: the list is what says they are stopped.
   for (const it of board.stopped_intents ?? []) add(it, '意图 · 已停止')
-  for (const f of board.recent_facts) add(f, factCategory(f.kind))
+  for (const f of recentFacts(board)) add(f, factCategory(f.kind))
   return out
 }
 
@@ -321,7 +327,7 @@ function timeOf(iso: string | undefined): number {
 export function seedFeed(board: BoardResponse): FeedEvent[] {
   const seeds: (FeedEvent & { at: number })[] = [
     ...board.running_intents.map((it) => ({ verb: '派发' as const, text: it.title, at: timeOf(it.created_at) })),
-    ...board.recent_facts.map((f) => ({ verb: '落账' as const, text: f.title, at: timeOf(f.created_at) })),
+    ...recentFacts(board).map((f) => ({ verb: '落账' as const, text: f.title, at: timeOf(f.created_at) })),
   ]
   return seeds.sort((a, b) => a.at - b.at).map(({ verb, text }) => ({ verb, text }))
 }
@@ -337,11 +343,11 @@ export function diffFeed(prev: BoardResponse | undefined, next: BoardResponse): 
       out.push({ verb: '派发', text: it.title, intentID: it.id })
     }
   }
-  const wasListed = new Set(prev.recent_facts.map((f) => f.id))
+  const wasListed = new Set(recentFacts(prev).map((f) => f.id))
   // A bounded list can admit an older fact when a newer one is withdrawn.
   // Only report newly visible facts recorded since the prior board snapshot.
   const previousAt = Date.parse(prev.generated_at)
-  const additions = next.recent_facts
+  const additions = recentFacts(next)
     .map((fact) => ({ fact, at: Date.parse(fact.created_at) }))
     .filter(({ fact, at }) => !wasListed.has(fact.id) && at > previousAt)
     .toSorted((a, b) => a.at - b.at)

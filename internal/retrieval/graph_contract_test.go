@@ -1,6 +1,7 @@
 package retrieval
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -531,4 +532,85 @@ func containsString(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// projection=graph may ask for a page far larger than the historical 256 KiB
+// ceiling: the console reads the whole ledger as one snapshot and a big page
+// turns that read into a few requests instead of dozens. The raised cap is
+// scoped to that projection; every other read keeps the 256 KiB ceiling.
+func TestGraphProjectionPageBudgetAboveHistoricalCeiling(t *testing.T) {
+	s := graphLedger(t)
+	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
+	const rows = 120
+	for i := 0; i < rows; i++ {
+		if _, err := s.AddFact(model.Fact{
+			IntentID: producer.ID, Kind: "note",
+			Title:   fmt.Sprintf("fact %03d", i),
+			Summary: strings.Repeat("s", 4000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const bigBudget = 1 << 20
+	projected, err := Graph(s, GraphQuery{Projection: GraphProjectionGraph, Limit: 500, MaxBytes: bigBudget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(projected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projected.Facts) != rows || projected.HasMore {
+		t.Fatalf("projected page carried %d/%d facts (has_more=%v), want one page", len(projected.Facts), rows, projected.HasMore)
+	}
+	if len(raw) <= 256<<10 {
+		t.Fatalf("fixture page is %d bytes, not above the historical 256 KiB ceiling", len(raw))
+	}
+	full, err := Graph(s, GraphQuery{Limit: 500, MaxBytes: bigBudget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fullRaw, err := json.Marshal(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !full.HasMore || len(full.Facts) >= rows {
+		t.Fatalf("full-body page carried %d/%d facts (has_more=%v), want the 256 KiB ceiling to cut it", len(full.Facts), rows, full.HasMore)
+	}
+	if len(fullRaw) > 256<<10 {
+		t.Fatalf("full-body page is %d bytes, above the 256 KiB ceiling", len(fullRaw))
+	}
+}
+
+// The projection may ask for more rows per page than the historical 500 clamp:
+// the console reads the whole snapshot in one open and a small page count is the
+// point. The byte budget still bounds the page, and the non-projected read keeps
+// the historical clamp.
+func TestGraphProjectionHonoursLargerRowBudget(t *testing.T) {
+	s := graphLedger(t)
+	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
+	const rows = 600
+	for i := 0; i < rows; i++ {
+		if _, err := s.AddFact(model.Fact{
+			IntentID: producer.ID, Kind: "note",
+			Title:   fmt.Sprintf("fact %03d", i),
+			Summary: "small",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projected, err := Graph(s, GraphQuery{Projection: GraphProjectionGraph, Limit: 2000, MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projected.Facts) != rows || projected.HasMore {
+		t.Fatalf("projected page carried %d/%d facts (has_more=%v), want the larger row budget", len(projected.Facts), rows, projected.HasMore)
+	}
+	full, err := Graph(s, GraphQuery{Limit: 2000, MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Facts) != 500 || !full.HasMore {
+		t.Fatalf("full-body page carried %d facts (has_more=%v), want the historical 500-row clamp", len(full.Facts), full.HasMore)
+	}
 }

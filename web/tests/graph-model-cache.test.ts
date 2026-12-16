@@ -289,3 +289,179 @@ test('a rebuild caused by a correction keeps surviving nodes where they were', (
   }
   assert.ok(compared > 1, 'the rebuild keeps more than one node')
 })
+
+// --- view selection (intent map vs fact map) ------------------------------
+
+test('the intent view folds facts into directions and reuses the cache on an unchanged poll', () => {
+  const src = source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln', title: '找到一个漏洞' })],
+    [intent({ id: 'in_task', title: '打点' })],
+  )
+  const first = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW, 'intent')
+  // The fact map draws a fact node per fact; the intent map must not.
+  assert.equal(first.model.nodes.filter((node) => node.type === 'fact').length, 0)
+  const step = first.model.byId.get('s:in_task')!
+  assert.equal(step.aggregate?.facts, 2)
+  assert.equal(step.aggregate?.findings, 1)
+  assert.equal(step.aggregate?.notes, 1)
+  // A poll with the same content must not re-lay the intent map either.
+  const second = resolveGraphModelMemo(first, source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln', title: '找到一个漏洞' })],
+    [intent({ id: 'in_task', title: '打点' })],
+  ), defaultGraphFilters(), NOW, 'intent')
+  assert.equal(second.sig, first.sig)
+  assert.equal(second.model, first.model, 'an unchanged intent poll keeps the same model object')
+})
+
+test('switching views keeps each direction in the seat it already had', () => {
+  const src = source([fact('f_1')], [intent({ id: 'in_task' })])
+  const factModel = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW, 'fact')
+  const step = factModel.model.byId.get('s:in_task')!
+  step.x = 640
+  step.y = -320
+  const intentModel = resolveGraphModelMemo(factModel, src, defaultGraphFilters(), NOW, 'intent')
+  const carried = intentModel.model.byId.get('s:in_task')!
+  assert.equal(carried.x, 640, 'the direction keeps its screen position across a view switch')
+  assert.equal(carried.y, -320)
+  // And back the other way: the fact map is a rebuild, not a relayout.
+  const back = resolveGraphModelMemo(intentModel, src, defaultGraphFilters(), NOW, 'fact')
+  assert.equal(back.model.byId.get('s:in_task')!.x, 640)
+})
+
+test('hideNotes folds reference material out of the fact view without touching the intent view', () => {
+  const src = source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln' })],
+    [intent({ id: 'in_task' })],
+  )
+  const visible = resolveGraphModelMemo(null, src, { ...defaultGraphFilters(), hideNotes: false }, NOW, 'fact')
+  assert.ok(visible.model.byId.get('f:f_note'), 'with the switch off the note is on the map')
+  const folded = resolveGraphModelMemo(visible, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'fact')
+  assert.equal(folded.model.byId.get('f:f_note'), undefined, 'the note is folded away')
+  assert.ok(folded.model.byId.get('f:f_vuln'), 'findings stay')
+  // Counts in the intent view never depend on the fact view switch: the folded
+  // note must still be counted on its direction.
+  const intentView = resolveGraphModelMemo(folded, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'intent')
+  assert.equal(intentView.model.byId.get('s:in_task')!.aggregate?.notes, 1)
+})
+
+test('hideNotes keeps notes that carry a relation, and hides only standalone notes', () => {
+  // A note that is a premise/reference/pin is not mere reference material:
+  // folding it would disconnect the direction or hide its context. Only the
+  // unreferenced note is folded away.
+  const src = source(
+    [
+      fact('f_premise', { intent_id: 'in_task' }),
+      fact('f_ref', { intent_id: 'in_task' }),
+      fact('f_pin'),
+      fact('f_alone'),
+    ],
+    [intent({
+      from_fact_ids: ['f_premise'],
+      context_fact_ids: ['f_ref'],
+      pinned_fact_ids: ['f_pin'],
+    })],
+    [],
+    {
+      edges: [
+        { source: 'fact:f_premise', target: 'intent:in_task', kind: 'premise' },
+        { source: 'fact:f_ref', target: 'intent:in_task', kind: 'reference' },
+        { source: 'fact:f_pin', target: 'intent:in_task', kind: 'pin' },
+      ],
+    },
+  )
+  const folded = resolveGraphModelMemo(null, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'fact')
+  assert.ok(folded.model.byId.get('f:f_premise'), 'a premise note stays drawable')
+  assert.ok(folded.model.byId.get('f:f_ref'), 'a reference note stays drawable')
+  assert.ok(folded.model.byId.get('f:f_pin'), 'a pinned note stays drawable')
+  assert.equal(folded.model.byId.get('f:f_alone'), undefined, 'a standalone note is still folded')
+  const kinds = folded.model.edges.map((edge) => `${edge.source}->${edge.target}:${edge.kind}`)
+  assert.ok(kinds.includes('f:f_premise->s:in_task:premise'))
+  assert.ok(kinds.includes('f:f_ref->s:in_task:reference'))
+  assert.ok(kinds.includes('f:f_pin->s:in_task:pin'))
+})
+
+test('a completed goal keeps the note that owns its evidence', () => {
+  const src = source(
+    [fact('f_proof', { evidence_ids: ['ev_1'] }), fact('f_unused')],
+    [intent()],
+    [goal({ met: true, evidence_id: 'ev_1' })],
+  )
+  const folded = resolveGraphModelMemo(null, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'fact')
+  assert.ok(folded.model.byId.get('f:f_proof'), 'the evidence owner is not folded as an unrelated note')
+  assert.equal(folded.model.byId.get('f:f_unused'), undefined)
+})
+
+test('the node panel keeps ledger intent refs even when display filters prune the drawing', () => {
+  // hiddenKinds is a drawing choice: the note is not drawn and must not become a
+  // boundary ghost, but the direction still records it as a premise/reference/
+  // pin. The panel reads the ledger row, not the pruned copy.
+  const src = source(
+    [fact('f_premise', { kind: 'note' }), fact('f_ref', { kind: 'vuln' })],
+    [intent({
+      from_fact_ids: ['f_premise'],
+      context_fact_ids: ['f_ref'],
+      pinned_fact_ids: ['f_premise'],
+    })],
+  )
+  const folded = resolveGraphModelMemo(
+    null,
+    src,
+    { ...defaultGraphFilters(), hiddenKinds: new Set(['note']) },
+    NOW,
+    'fact',
+  )
+  assert.equal(folded.model.byId.get('f:f_premise'), undefined, 'the drawing still hides the note kind')
+  const intentRow = folded.model.byId.get('s:in_task')?.meta?.intent
+  assert.deepEqual(intentRow?.from_fact_ids, ['f_premise'])
+  assert.deepEqual(intentRow?.context_fact_ids, ['f_ref'])
+  assert.deepEqual(intentRow?.pinned_fact_ids, ['f_premise'])
+})
+
+test('a hidden-reference change rebuilds the model so the panel does not stay stale', () => {
+  // hiddenKinds hides both notes and prunes refs out of the drawing inputs; a
+  // context_version that did not move must not hide the raw selection change
+  // that the panel renders.
+  const src = (context: string) => source(
+    [fact('f_a'), fact('f_b')],
+    [intent({ context_fact_ids: [context], pinned_fact_ids: [context] })],
+  )
+  const filters = { ...defaultGraphFilters(), hiddenKinds: new Set(['note']) }
+  const first = resolveGraphModelMemo(null, src('f_a'), filters, NOW, 'fact')
+  const second = resolveGraphModelMemo(first, src('f_b'), filters, NOW, 'fact')
+  assert.notEqual(second.sig, first.sig, 'the raw hidden refs belong to the signature')
+  assert.notEqual(second.model, first.model)
+  assert.deepEqual(second.model.byId.get('s:in_task')?.meta?.intent?.context_fact_ids, ['f_b'])
+  assert.deepEqual(second.model.byId.get('s:in_task')?.meta?.intent?.pinned_fact_ids, ['f_b'])
+})
+
+test('a selected/deep-linked node survives display filters and rebuilds the model', () => {
+  const src = source(
+    [fact('f_target'), fact('f_other'), fact('f_vuln', { kind: 'vuln' }), fact('f_show', { kind: 'host' })],
+    [intent()],
+    [],
+  )
+  const filters = { ...defaultGraphFilters(), hideNotes: true, hiddenKinds: new Set(['vuln']) }
+  const selected = resolveGraphModelMemo(null, src, filters, NOW, 'fact', new Set(['f:f_target', 'f:f_vuln']))
+  assert.ok(selected.model.byId.get('f:f_target'), 'the deep-linked note is shown even though notes are folded')
+  assert.ok(selected.model.byId.get('f:f_vuln'), 'the deep link wins over a hidden kind')
+  assert.equal(selected.model.byId.get('f:f_other'), undefined, 'other filtered nodes stay hidden')
+  const plain = resolveGraphModelMemo(selected, src, filters, NOW, 'fact')
+  assert.equal(plain.model.byId.get('f:f_target'), undefined)
+  assert.notEqual(plain.sig, selected.sig, 'revealing a hidden node rebuilds the model')
+  // Selecting a node that is already on the map is not a reason to rebuild:
+  // the same model object keeps the canvas, layout and camera untouched.
+  const visibleSelected = resolveGraphModelMemo(plain, src, filters, NOW, 'fact', new Set(['f:f_show']))
+  assert.equal(visibleSelected.model, plain.model, 'selecting a visible node reuses the model')
+  assert.equal(visibleSelected.sig, plain.sig)
+})
+
+test('the intent view never freezes the empty first-poll model when rows arrive', () => {
+  // The first render happens before the snapshot lands: sources are empty and
+  // the intent model is empty. A cache key that omitted the snapshot content
+  // reused that empty model after the rows arrived, and the map stayed blank
+  // with a "project is empty" card while the counters said 1474 nodes loaded.
+  const empty = resolveGraphModelMemo(null, source([], []), defaultGraphFilters(), NOW, 'intent')
+  const loaded = resolveGraphModelMemo(empty, source([fact('f_1')], [intent({ id: 'in_task' })]), defaultGraphFilters(), NOW, 'intent')
+  assert.ok(loaded.model.byId.get('s:in_task'), 'the direction appears once the snapshot lands')
+  assert.notEqual(loaded.sig, empty.sig)
+})

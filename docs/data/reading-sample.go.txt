@@ -1,0 +1,152 @@
+package decider
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/retrieval"
+	"github.com/kksty/saker/internal/store"
+)
+
+// A change entry can locate a row even when neither summary window displays it.
+// Measure only the board and delivery texts, without simulating an LLM.
+func TestReadingVisibilitySample(t *testing.T) {
+	s, e := store.OpenSQLitePooled(filepath.Join(t.TempDir(), "sample.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	ids := []string{}
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for i := 1; i <= 50; i++ {
+		at := start.Add(time.Duration(i) * time.Minute)
+		observed := at.Add(-time.Hour)
+		f, err := s.AddFact(model.Fact{Title: fmt.Sprintf("文档%02d", i), Kind: "host", Summary: fmt.Sprintf("旧负责人%02d", i), CreatedAt: at, ObservedAt: &observed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, f.ID)
+	}
+	read := func() retrieval.Context {
+		c, err := retrieval.WorkingContext(s, "commander")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	ack := func(c retrieval.Context) {
+		if err := s.AcknowledgeDelivery("commander", c.DeliveryID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Drain the original set so the next change page contains just the revisions.
+	for i := 0; i < 5; i++ {
+		ack(read())
+	}
+	for _, i := range []int{3, 25, 48} {
+		f, err := s.UpdateFact(ids[i-1], func(f *model.Fact) { f.Summary = fmt.Sprintf("新负责人%02d", i) })
+		if err != nil || f.ClaimVersion != 2 {
+			t.Fatal(f, err)
+		}
+	}
+	for page := 1; page <= 5; page++ {
+		c := read()
+		if page == 1 && len(c.Changes.Changes) != 3 {
+			t.Fatalf("expected three revisions, got %d", len(c.Changes.Changes))
+		}
+		b := board.Build(s, 20)
+		p := CommanderRoundPrompt(b, "", "", ContextStatus{}, RoundContext{Resume: true})
+		ctx := contextDeliverySection(c, store.Delivery{Attempts: 1})
+		a := p + ctx
+		t.Logf("page=%d changeRows=%d surveyRows=%d bytes=%d", page, len(c.Changes.Changes), len(c.Survey.Facts), len(a))
+		for _, i := range []int{3, 25, 48} {
+			title := fmt.Sprintf("文档%02d", i)
+			cur := fmt.Sprintf("新负责人%02d", i)
+			stale := fmt.Sprintf("旧负责人%02d", i)
+			t.Logf("%d id=%t title=%t current_board=%t current_context=%t stale=%t", i, strings.Contains(a, ids[i-1]), strings.Contains(a, title), strings.Contains(p, cur), strings.Contains(ctx, cur), strings.Contains(a, stale))
+		}
+		ack(c)
+	}
+}
+
+// On replay the old assertion must stay hidden. Inspect how absence is encoded.
+func TestReadingReplaySample(t *testing.T) {
+	s, e := store.OpenSQLitePooled(filepath.Join(t.TempDir(), "replay.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	f, e := s.AddFact(model.Fact{Title: "文档甲", Summary: "负责人甲", Kind: "host"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	orig, e := retrieval.WorkingContext(s, "commander")
+	if e != nil {
+		t.Fatal(e)
+	}
+	updated, e := s.UpdateFact(f.ID, func(f *model.Fact) { f.Summary = "负责人乙" })
+	if e != nil {
+		t.Fatal(e)
+	}
+	again, e := retrieval.WorkingContext(s, "commander")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if again.DeliveryID != orig.DeliveryID {
+		t.Fatal("unexpected new delivery")
+	}
+	if len(again.Survey.Facts) != 1 {
+		t.Fatal("survey missing")
+	}
+	raw, e := json.Marshal(again.Survey.Facts[0])
+	if e != nil {
+		t.Fatal(e)
+	}
+	if strings.Contains(string(raw), "负责人甲") {
+		t.Fatal("stale content reappeared")
+	}
+	t.Logf("same_delivery=%t currentVersion=%d replayRow=%s", again.DeliveryID == orig.DeliveryID, updated.ClaimVersion, raw)
+}
+
+// Changing just the clause beyond the preview limit can leave both visible
+// summaries unchanged. Compare full summaries returned by the two writes as a control.
+func TestReadingQualifierSample(t *testing.T) {
+	s, e := store.OpenSQLitePooled(filepath.Join(t.TempDir(), "qualifier.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	prefix := strings.Repeat("文", 240)
+	a, b := "仅适用于第一版", "仅适用于第二版"
+	f, e := s.AddFact(model.Fact{Title: "文档适用范围", Summary: prefix + a, Kind: "host"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	read := func() (string, string, uint64) {
+		v := board.ForPrompt(board.Build(s, 20))
+		c, err := retrieval.WorkingContext(s, "commander")
+		if err != nil || len(c.Survey.Facts) != 1 || len(v.RecentFindings) != 1 {
+			t.Fatal("expected a single document", err)
+		}
+		if err := s.AcknowledgeDelivery("commander", c.DeliveryID); err != nil {
+			t.Fatal(err)
+		}
+		return v.RecentFindings[0].Summary, c.Survey.Facts[0].Summary, c.Survey.Facts[0].ClaimVersion
+	}
+	b1, s1, v1 := read()
+	updated, e := s.UpdateFact(f.ID, func(f *model.Fact) { f.Summary = prefix + b })
+	if e != nil {
+		t.Fatal(e)
+	}
+	b2, s2, v2 := read()
+	if updated.Summary == f.Summary || v1 == v2 {
+		t.Fatal("fixture did not revise the document")
+	}
+	t.Logf("summary_same_board=%t summary_same_survey=%t end_ellipsis=%t survey_versions=%d,%d changed_clause_visible=%t", b1 == b2, s1 == s2, strings.HasSuffix(b2, "…"), v1, v2, strings.Contains(b2+s2, b))
+}

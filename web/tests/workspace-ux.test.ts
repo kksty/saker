@@ -287,13 +287,15 @@ test('single model gateway saves one key and connectivity runs only on explicit 
  api.projectIndex=async()=>({projects:[]})
  api.runtimeSettings=async()=>({auxiliary_concurrency:1,max_auxiliary_concurrency:8})
  api.saveSettings=async(body:any)=>{writes.push(body);saved={...saved,...body,api_key:undefined};return saved}
+ api.models=async()=>({models:['new-route']})
  api.checkModel=async()=>{checks++;return {available:true,returned_model:'actual-model'}}
  await act(async()=>{renderer=create(React.createElement(ConfirmProvider,null,React.createElement(SettingsPage)))})
  assert.equal(checks,0)
  assert.equal(renderer!.root.findAllByProps({'aria-label':'暂停使用 one'}).length,0)
  await act(async()=>{renderer!.root.findByProps({'aria-label':'模型名称'}).props.onChange({target:{value:'new-route'}})})
  const button=(label:string)=>renderer!.root.findAllByType('button').find(node=>node.children.includes(label))!
- assert.equal(button('检测连接').props.disabled,true)
+ assert.equal(button('检测连接').props.disabled,false)
+ assert.equal(checks,0)
  await act(async()=>{await button('保存并应用').props.onClick()})
  assert.equal(writes.length,1)
  assert.equal(writes[0].model,'new-route')
@@ -483,4 +485,53 @@ test('battlefield knowledge explains each candidate by its recorded origin', asy
   await act(async () => { commander.props.onClick() })
   assert.match(body(), /指挥官提名，目前显示为候选/)
   assert.doesNotMatch(body(), /执行者已声明这条知识/)
+})
+
+// A substantive text edit of a confirmed entry drops it back to candidate (the
+// confirmation receipt belongs to the content version, not to the writer's
+// role), and the detail says why. The entry's curation history is readable in
+// place, with who filed each act and the reason a retirement carried.
+test('battlefield knowledge shows curation records and the edit that demoted it', async () => {
+  const base = {
+    status: 'candidate', when: '示例条件', outcome: 'success', tags: [], content_version: 2,
+    created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
+  }
+  api.playbooksPage = async () => ({
+    playbooks: [
+      {
+        ...base, id: 'pb_e', title: '指挥官改过的样例', origin: 'executor', from_fact_ids: ['f_a'],
+        content_changed: true, content_change: '当前内容已不是最后一次确认的内容（确认 v1，当前 v2）',
+        curations: [{ at: '2026-11-02T00:00:00Z', by: 'commander', action: 'edit', reason: '实质性改写（内容版本 v1→v2）' }],
+        confirmations: [{ at: '2026-11-01T12:00:00Z', from_fact_ids: ['f_a'], from_fact_claims: { f_a: 1 }, content_version: 1 }],
+      },
+      {
+        ...base, id: 'pb_f', title: '执行者整理样例', origin: 'commander',
+        curations: [
+          { at: '2026-11-03T00:00:00Z', by: 'pt_in_1', action: 'retire', reason: '入口已修' },
+          { at: '2026-11-04T00:00:00Z', by: 'operator', action: 'restore' },
+        ],
+      },
+    ],
+    counts: { candidate: 2 }, total: 2,
+  })
+  await act(async () => {
+    renderer = create(React.createElement(ConfirmProvider, null, React.createElement(Playbooks)))
+  })
+  const body = () => JSON.stringify(renderer!.toJSON())
+  assert.match(body(), /内容已变化，原确认保留/)
+  assert.match(body(), /旧回执与整理记录不会被改写/)
+  assert.match(body(), /内容 v1/)
+  assert.doesNotMatch(body(), /执行者已声明这条知识/)
+  assert.match(body(), /整理记录/)
+  assert.match(body(), /改了正文/)
+  const executorRow = renderer!.root.findAllByType('button').find(node =>
+    node.findAllByType('span').some(span => span.children.includes('执行者整理样例')))
+  assert.ok(executorRow)
+  await act(async () => { executorRow.props.onClick() })
+  assert.match(body(), /整理记录/)
+  assert.match(body(), /退役/)
+  assert.match(body(), /入口已修/)
+  assert.match(body(), /pt_in_1/)
+  assert.match(body(), /操作员/)
+  assert.match(body(), /指挥官提名，目前显示为候选/)
 })

@@ -121,6 +121,8 @@ if (themeArg && themeArg !== 'dark' && themeArg !== 'light') throw Error('bad --
 const PAGES = {
   fleet: { route: '/g/?view=fleet', expected: '运行时间线', name: 'fleet.png', height: 900 },
   settings: { route: '/g/?view=settings', expected: '模型与扩展', name: 'models.png', height: 1000 },
+  focus: { route: '/p/fixture/?view=state&tab=focus', expected: '焦点投影', name: 'focus.png', height: 900 },
+  assets: { route: '/p/fixture/?view=evidence&tab=assets', expected: '扫描结果', name: 'assets.png', height: 900 },
   workers: { route: '/p/fixture/?view=runs&tab=workers', expected: '核对账户访问边界', name: 'workers.png', height: 1000 },
   projects: { route: '/g/?view=projects', expected: '应用安全评估示例', name: 'projects.png', height: 640 },
   knowledge: { route: '/g/?view=kb', expected: '归档引用检查', name: 'knowledge.png', height: 900 },
@@ -764,6 +766,7 @@ function api(url) {
       return { generated_at: recent, projects: [active, archive],
         nodes: [{ id: 'local', running: 1, health: { online: true, checked_at: recent, latency_ms: 3 } }] };
     }
+    case 'assets': return { hosts: [] };
     case 'intents': return { intents: fixtureIntents, total: fixtureIntents.length, has_more: false };
     case 'runs': return {
       runs: [
@@ -772,6 +775,7 @@ function api(url) {
         ...(selectedPages.includes('fleet') ? [fleetFailure] : []),
       ],
     };
+    case 'coverage': return { cells: [], blind_spots: [], hosts: [], tested: 0, untested: 0 };
     case 'evidence': return { evidence: [], total: 0, total_bytes: 0 };
     case 'goals': return { goals: twoGoalsArg ? [
       { id: 'g_current', statement: '拿到至少一个可复现的控制点，并留下可复核的证据', met: false, created_at: at,
@@ -826,7 +830,10 @@ function api(url) {
       id: 'archive-citations', title: '归档引用检查', origin: 'instance',
       description: '检查报告中的引用是否对应已保存的记录。',
       detail: '按归档编号查阅文档，核对版本与更新时间。',
-      tags: ['归档'], source: '离线示例', source_refs: [],
+      // Enough tags to wrap into several rows on a phone: the narrow filter
+      // folds them behind a summary instead of filling the first screen.
+      tags: ['归档', '引用检查', '报告', '证据', '检索', '来源', '版本', '离线示例', '归档引用', '版本核对'],
+      source: '离线示例', source_refs: [],
     }] };
     case 'kb/candidates': return { candidates: [] };
     case 'pocs': return { pocs: [], total: 0, matched: 0, severities: {} };
@@ -1007,6 +1014,7 @@ function api(url) {
     let incompleteEvidence = false;
     let contextReads = 0;
     let holdIntentFacts = false;
+    let intercepted = 0;
     let showEvidence = false;
     let startupRoute;
     const failedReads = new Set();
@@ -1017,6 +1025,7 @@ function api(url) {
       if (msg.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = msg.params;
       const url = new URL(request.url);
+      intercepted++;
       try {
         if (startupRoute && (url.pathname.startsWith(startupRoute.chunk) || url.pathname === startupRoute.api)) {
           await pause(startupDelayMs);
@@ -1094,6 +1103,8 @@ function api(url) {
       } catch (error) {
         errors.push(error.message);
         await call('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+      } finally {
+        intercepted--;
       }
     });
     await call('Page.enable'); await call('Runtime.enable');
@@ -1568,6 +1579,40 @@ function api(url) {
         })()`), 'graph canvas base follows the current theme');
       }
       if (id === 'workers') assert.ok(await evaluate('!document.body.innerText.includes("造人") && !document.body.innerText.includes("造一个人")'));
+      if (!clickArg && id === 'vulns' && width <= 390) {
+        // 320/390: the filter stack used to fill the whole first screen. Keep
+        // search/project/severity visible, fold tags+sort+page size+export
+        // behind one disclosure, and keep the current-filter summary outside
+        // it. The first row must be visible without scrolling.
+        await waitFor(`!!document.querySelector('ul[aria-label="漏洞条目"] > li')`, 'vuln rows are loaded');
+        const more = `document.querySelector('[data-testid="vulns-more-filters"]')`;
+        const panel = `document.querySelector('[data-testid="vuln-more-filters-panel"]')`;
+        const labelGroup = `document.querySelector('[data-testid="vuln-label-filters"]')`;
+        const firstRow = `document.querySelector('ul[aria-label="漏洞条目"] > li')`;
+        const firstRowOnScreen = `(() => { const box = ${firstRow}?.getBoundingClientRect(); return Boolean(box) && box.top >= 0 && box.top < innerHeight - 24; })()`;
+        assert.ok(await evaluate(`Boolean(${more}?.getClientRects().length)
+          && ${more}.getAttribute('aria-expanded') === 'false'
+          && !${panel}?.getClientRects().length
+          && !${labelGroup}?.getClientRects().length`), 'narrow vulns fold tags and secondary controls by default');
+        assert.ok(await evaluate(firstRowOnScreen), 'the first vuln row is on the first screen at ' + width + 'x' + height);
+        await evaluate(`${more}.click()`);
+        await waitFor(`${more}.getAttribute('aria-expanded') === 'true'
+          && ${panel}?.getClientRects().length > 0
+          && ${labelGroup}?.getClientRects().length > 0
+          && Boolean(document.querySelector('[aria-label="排序方式"]')?.getClientRects().length)
+          && Boolean(document.querySelector('[aria-label="每页条数"]')?.getClientRects().length)`, 'more filters expand');
+        await evaluate(`(() => { const chip = [...${labelGroup}.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('已确认')); if (!chip) throw Error('missing 已确认 chip'); chip.click(); })()`);
+        await waitFor(`new URLSearchParams(location.search).get('label') === 'confirmed'
+          && document.querySelector('[data-testid="vulns-filter-summary"]')?.innerText.includes('标签 已确认')`,
+          'the filter summary names the active label');
+        assert.ok(await evaluate(`(() => { const box = document.querySelector('[data-testid="vulns-filter-summary"]').getBoundingClientRect(); return box.top >= 0 && box.top < innerHeight - 16; })()`),
+          'the active-filter summary is visible while the secondary filters are open');
+        await evaluate(`document.querySelector('[data-testid="vulns-filter-summary"] button').click()`);
+        await waitFor(`!new URLSearchParams(location.search).get('label') && !document.querySelector('[data-testid="vulns-filter-summary"]')`, 'clear filters');
+        await evaluate(`${more}.click()`);
+        await waitFor(`${more}.getAttribute('aria-expanded') === 'false' && !${panel}?.getClientRects().length`, 'secondary filters fold back');
+        assert.ok(await evaluate(firstRowOnScreen), 'the first vuln row is back on the first screen after closing filters');
+      }
       const overflow = await evaluate(`(() => {
         const w = innerWidth;
         // An element that sticks out horizontally is only a defect when no
@@ -1655,6 +1700,204 @@ function api(url) {
       assert.ok(png.length > (id === 'evidence-preview' ? 8000 : 15000), `unexpectedly small screenshot of ${id}`);
       fs.writeFileSync(path.join(out, name), png);
       captured.push({ page: id, file: path.relative(root, path.join(out, name)), width, height, theme: themeArg || 'default', bytes: png.length });
+      if (!clickArg && (id === 'knowledge' || id === 'settings')) {
+        // The old knowledge tabs controlled no panel. Settings previously hid
+        // instance defaults deep in the model form. Check real layout and ids.
+        const list = `document.querySelector('main [role="tablist"]')`;
+        const checkTab = async index => {
+          await evaluate(`${list}.querySelectorAll('[role="tab"]')[${index}].click()`);
+          await waitFor(`(() => {
+            const tabs = [...${list}.querySelectorAll('[role="tab"]')];
+            const current = tabs[${index}];
+            const panel = document.getElementById(current.getAttribute('aria-controls'));
+            return tabs.every((t, i) => t.tabIndex === (i === ${index} ? 0 : -1)
+              && t.getAttribute('aria-selected') === String(i === ${index})
+              && t.clientHeight >= 40 && t.scrollWidth <= t.clientWidth)
+              && panel?.getClientRects().length && panel.getAttribute('aria-labelledby') === current.id;
+          })()`, 'visible panel belongs to selected tab');
+        };
+        if (id === 'settings') {
+          await checkTab(1);
+          await waitFor(`document.querySelector('[aria-label="复核与报告并发"]')?.offsetHeight`, 'runtime defaults');
+          await checkTab(2);
+          await waitFor(`document.querySelector('[aria-label="筛选项目设置"]')?.offsetHeight`, 'project settings');
+          await checkTab(0);
+        } else {
+          await evaluate(`[...document.querySelectorAll("main button")].find(b => b.textContent.trim() === '新建候选').click()`);
+          const title = `document.querySelector('input[aria-label="标题"]')`;
+          await waitFor(`!!${title}`, 'candidate draft');
+          await evaluate(`(() => {
+            const input = ${title};
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '未保存的标题');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await checkTab(1);
+          assert.equal(await evaluate(`document.querySelector('[aria-label="按来源筛选"]')`), null);
+          await checkTab(0);
+          await evaluate(`document.querySelectorAll('[aria-label="按来源筛选"] button')[1].click()`);
+          await waitFor(`${title}?.value === '未保存的标题'
+            && document.querySelectorAll('[aria-label="按来源筛选"] button')[1].getAttribute('aria-pressed') === 'true'`, 'filter preserves draft');
+        }
+      }
+      if (!clickArg && id === 'knowledge') {
+        // A draft used to vanish on the next row click. A changed draft asks
+        // first: 继续编辑 keeps the form and its text, 放弃修改 exits the form
+        // and opens the clicked entry. The dialog must work on every viewport.
+        const title = `document.querySelector('input[aria-label="标题"]')`;
+        const row = `[...document.querySelectorAll('[role="tabpanel"] aside button')].find(b => b.innerText.includes('归档引用检查'))`;
+        const dialog = `document.querySelector('[role="dialog"]')`;
+        const dialogButton = label => `[...(${dialog}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+        // The draft-preservation check above left the source filter on 内置,
+        // which hides the only instance entry. Reset it without touching the draft.
+        await evaluate(`document.querySelectorAll('[aria-label="按来源筛选"] button')[0].click()`);
+        await waitFor(`document.querySelectorAll('[role="tabpanel"] aside button').length === 1
+          && ${title}?.value === '未保存的标题'`, 'the published row is listed again with the draft intact');
+        assert.equal(await evaluate(`Boolean(${dialog})`), false, 'changing the source filter keeps the draft without asking');
+        await evaluate(`${row}.click()`);
+        await waitFor(`${dialog}?.innerText.includes('放弃未保存的修改？')`, 'a changed draft asks before switching rows');
+        assert.ok(await evaluate(`(() => {
+          const text = ${dialog}.innerText;
+          return text.includes('当前编辑内容尚未保存')
+            && Boolean(${dialogButton('继续编辑')}) && Boolean(${dialogButton('放弃修改')});
+        })()`), 'the unsaved-draft dialog names the unsaved edit and offers 继续编辑 / 放弃修改');
+        await evaluate(`${dialogButton('继续编辑')}.click()`);
+        await waitFor(`!${dialog}?.getClientRects().length && ${title}?.value === '未保存的标题'`,
+          '继续编辑 keeps the draft form open');
+        await evaluate(`${row}.click()`);
+        await waitFor(`${dialog}?.innerText.includes('放弃未保存的修改？')`, 'the row asks again after the draft was kept');
+        await evaluate(`${dialogButton('放弃修改')}.click()`);
+        await waitFor(`!${title} && !${dialog}?.getClientRects().length
+          && ${row}?.getAttribute('aria-pressed') === 'true'
+          && document.querySelector('[role="tabpanel"] section')?.innerText.includes('按归档编号查阅文档，核对版本与更新时间。')`,
+          '放弃修改 closes the form and opens the clicked entry');
+      }
+      if (!clickArg && id === 'knowledge') {
+        // Many tag chips used to fill the filter area above the list on a
+        // phone. Narrow layouts fold them behind a summary disclosure while the
+        // desktop keeps the chip row; the first row must stay on the first screen.
+        const tagToggle = `[...document.querySelectorAll('main button[aria-controls]')].find(b => b.textContent.trim().startsWith('标签：'))`;
+        const tagGroup = `document.querySelector('[role="group"][aria-label="知识标签"]')`;
+        const chips = `[...(${tagGroup}?.querySelectorAll('button[aria-pressed]') ?? [])]`;
+        const firstRow = `document.querySelector('[role="tabpanel"] aside button')`;
+        const firstRowInScreen = `(() => {
+          const box = ${firstRow}?.getBoundingClientRect();
+          return Boolean(box) && box.top >= 0 && box.bottom <= innerHeight;
+        })()`;
+        const narrow = await evaluate(`Boolean(${tagToggle}?.getClientRects().length)`);
+        if (narrow) {
+          assert.equal(await evaluate(`${tagToggle}.getAttribute('aria-expanded')`), 'false', 'the narrow tag filter starts collapsed');
+          assert.ok(await evaluate(`${tagToggle}.textContent.includes('标签：全部') && !${tagGroup}?.getClientRects().length`),
+            'the collapsed tag filter summarises the current tag and hides the chips');
+          assert.ok(await evaluate(firstRowInScreen), 'the first knowledge row stays in the first screen at ' + width + 'x' + height);
+          await evaluate(`${tagToggle}.click()`);
+          await waitFor(`${tagToggle}.getAttribute('aria-expanded') === 'true'
+            && ${tagGroup}?.getClientRects().length > 0
+            && ${chips}.length === 10`, 'narrow tag chips expand');
+          assert.ok(await evaluate(`(() => {
+            const group = ${tagGroup};
+            const bounds = group.getBoundingClientRect();
+            return document.documentElement.scrollWidth <= innerWidth
+              && group.scrollWidth <= group.clientWidth
+              && ${chips}.every(chip => {
+                const box = chip.getBoundingClientRect();
+                return box.left >= 0 && box.right <= innerWidth + 1 && box.top >= bounds.top - 1;
+              });
+          })()`), 'expanded tag chips wrap inside the viewport');
+          await evaluate(`${chips}.find(chip => chip.textContent.trim() === '归档').click()`);
+          await waitFor(`${tagToggle}.textContent.includes('标签：归档')
+            && ${chips}.some(chip => chip.textContent.trim() === '归档' && chip.getAttribute('aria-pressed') === 'true')`, 'the tag summary follows the selected tag');
+          assert.ok(await evaluate(firstRowInScreen), 'the first row stays in the first screen while a tag filters the list');
+          await evaluate(`${tagToggle}.click()`);
+          await waitFor(`${tagToggle}.getAttribute('aria-expanded') === 'false'
+            && ${tagToggle}.textContent.includes('标签：归档')
+            && !${tagGroup}?.getClientRects().length`, 'the collapsed summary keeps the selected tag');
+          assert.ok(await evaluate(firstRowInScreen), 'the first row stays in the first screen after the chips fold again');
+          await evaluate(`[...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '清空筛选').click()`);
+          await waitFor(`${tagToggle}.textContent.includes('标签：全部')`, 'clearing filters restores the tag summary');
+        } else {
+          assert.ok(await evaluate(`!${tagToggle}?.getClientRects().length
+            && ${tagGroup}?.getClientRects().length > 0
+            && ${chips}.length === 10
+            && ${chips}.some(chip => chip.textContent.trim() === '归档')`), 'desktop keeps the tag chip row visible');
+        }
+      }
+      const segmentLabel = { workers: '执行者状态', playbooks: '战场知识状态', focus: '焦点分层', assets: '导入类型', toolbox: '能力类别' }[id];
+      if (!clickArg && segmentLabel) {
+        // Check actual buttons in each layout, including wrapping on a phone.
+        const options = `document.querySelectorAll('[role="group"][aria-label="${segmentLabel}"] button')`;
+        await evaluate(`${options}[1].click()`);
+        await waitFor(`[...${options}].every((button, i) =>
+          button.getAttribute('aria-pressed') === String(i === 1)
+          && button.clientHeight >= 30 && button.scrollWidth <= button.clientWidth)`, segmentLabel);
+      }
+      if (id === 'run-failures' && width >= 1024) {
+        // Search for a historic attempt behind a newer retry. A group-only click
+        // used to lose the match and show the latest, still-running attempt.
+        await evaluate(`document.querySelector('[aria-label="运行状态筛选"] button').click()`);
+        await evaluate(`(() => {
+          const input = document.querySelector('[aria-label="过滤运行"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'r_failed_new');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitFor(`document.querySelector('[aria-label="执行者与运行记录"] button')?.textContent.includes('历史记录')`, 'history hit');
+        await evaluate(`document.querySelector('[aria-label="执行者与运行记录"] button').click()`);
+        await waitFor(`new URLSearchParams(location.search).get('run') === 'r_failed_new'
+          && document.querySelector('[data-testid="run-failure-summary"]')?.innerText.includes('示例日志异常')`, 'history hit opens the matching journal');
+        await evaluate(`(() => {
+          const input = document.querySelector('[aria-label="过滤运行"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+      }
+      if (id === 'runs' && !clickArg) {
+        // A single-line row previously cut off the intent and hid its owner in
+        // a tooltip. Check the actual list width, including the phone disclosure.
+        const toggle = `[...document.querySelectorAll('main button[aria-expanded]')].find(b => b.textContent.startsWith('运行列表'))`;
+        const narrow = await evaluate(`Boolean(${toggle}.offsetWidth)`);
+        if (narrow) await evaluate(`${toggle}.click()`);
+        await waitFor(`(() => {
+          const list = document.querySelector('[aria-label="执行者与运行记录"]');
+          const row = list.querySelector('button');
+          return row.clientHeight >= 72 && row.innerText.includes('核对账户访问边界')
+            && row.innerText.includes('pt_in_access') && row.scrollWidth <= row.clientWidth
+            && list.scrollWidth <= list.clientWidth;
+        })()`, 'the intent and executor are readable together');
+        if (narrow) await evaluate(`${toggle}.click()`);
+        const query = 'document.querySelector(\'[aria-label="搜索已载入事件"]\')';
+        await evaluate(`(() => {
+          const input = ${query};
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '超时');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitFor(`document.querySelectorAll('[aria-label="运行事件组"] article').length === 1`, 'event search narrows results');
+        const focus = `[...document.querySelectorAll('main button')].find(b => b.textContent.includes('专注'))`;
+        await evaluate(`${focus}.click()`);
+        await waitFor(`${focus}.textContent.includes('退出') && !document.querySelector('.saker-run-summary').offsetHeight
+          && ${query}.value === '超时' && document.querySelector('.saker-run-stream').clientHeight > 140`, 'focus preserves search');
+        await evaluate(`${focus}.click()`);
+        await waitFor(`document.querySelector('.saker-run-summary').offsetHeight && ${query}.value === '超时'`, 'restore details');
+        // The three destinations must resolve the same record, including on mobile.
+        const follow = async (id, target) => {
+          await evaluate(`document.querySelector('[data-testid="${id}"]').click()`);
+          await waitFor(target, id);
+        };
+        const worker = `document.querySelector('[data-worker-id="in_access"][data-selected="true"]')?.innerText.includes('pt_in_access')`;
+        await follow('run-open-worker', worker);
+        await follow('worker-open-intent', `document.querySelector('[data-testid="detail-title"]')?.textContent.includes('核对账户访问边界')`);
+        await follow('intent-open-worker', worker);
+        await follow('worker-open-run', `new URLSearchParams(location.search).get('run') === 'r_access'
+          && document.querySelector('.saker-run-summary')?.innerText.includes('r_access')`);
+        await waitFor(`!!document.querySelector('[aria-label="运行事件组"] article')`, 'the selected journal loads');
+        assert.deepEqual(errors, []);
+      }
+      if (id === 'workers') {
+        // A short phone viewport used to shrink the roster underneath the policy panel.
+        assert.ok(await evaluate(`(() => {
+          const roster = document.querySelector('[aria-label="执行者名单"]').closest('section');
+          const policy = document.querySelector('main details');
+          return roster.getBoundingClientRect().bottom <= policy.getBoundingClientRect().top;
+        })()`), 'the policy panel follows the roster without covering its rows');
+      }
       if (id === 'fleet' && width >= 1024 && !clickArg) {
         await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === '只看在跑').click()`);
         await waitFor(`!document.querySelector('[aria-label="时间窗内的失败运行"]')
@@ -1936,6 +2179,11 @@ function api(url) {
           fullCanvas, 'leaving the path restores the full canvas and its selection');
       }
     }
+    // A delayed intent read may outlive the last assertion after switching
+    // back to a run. Let its intercepted response finish before closing CDP.
+    for (let i = 0; i < 100 && intercepted; i++) await pause(25);
+    assert.equal(intercepted, 0, 'all fixture responses finished');
+    assert.deepEqual(errors, []);
     console.log(JSON.stringify({
       passed: true, screenshots: captured, synthetic: true, runtimeErrors: errors,
       ...(measureStartup ? { startupDelayMs, startup } : {}),

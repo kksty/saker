@@ -25,6 +25,7 @@ import { useViewWidth } from '@/graph/view-store'
 import { useGraphPalette } from '@/graph/use-palette'
 import type { GraphNode } from '@/graph/model'
 import type { LayoutMode } from '@/graph/sim'
+import { intentFactIndex } from '@/graph/aggregate'
 import { buildTimelineFromSnapshot, playbackCursorAt, revealedCount, timelineGate, revealedIn, timelineAnchor, timelineCursor, type TimelineAnchor } from '@/graph/timeline'
 import { chainView, projectMainPath, type Chain } from '@/graph/chain'
 import { graphRelations } from '@/graph/relations'
@@ -49,6 +50,7 @@ import { GraphToolbar } from './GraphToolbar'
 import { useDockSize } from './DockResize'
 import { GraphResizeHandle, useGraphCardResize } from './GraphResize'
 import { defaultGraphFilters, useGraphModel, type GraphFiltersState } from './use-graph-model'
+import type { GraphViewMode } from '@/lib/graph-model-cache'
 
 /** The ledger snapshot lives in the shell; props stay structural so this file
  *  does not need to re-export T2's hook type. */
@@ -68,6 +70,15 @@ const PLAYBACK_MAX_FRAME_MS = 250
 const OVERLAY_GAP = 12
 /** 44rem in CSS px: the same narrow-map breakpoint app.css uses for the cards. */
 const NARROW_MAP_PX = 704
+/**
+ * Snapshot size at which the map opens as the intent graph instead of the fact
+ * graph. Below it (a small project) the fact map is already readable and keeping
+ * it preserves the familiar hand. Above it the fact map is not a picture: this
+ * project's real ledger is 1474 fact-level nodes for 288 directions.
+ */
+const INTENT_VIEW_THRESHOLD = 600
+/** Where the operator's explicit view choice is kept (same habit as layout). */
+const VIEW_STORAGE_KEY = 'saker.graph.view'
 
 // The pinned node panel is ~800 lines of detail/actions. Lazy loading it keeps
 // the GraphView chunk inside the P1-c budget; the map is usable before it lands.
@@ -93,6 +104,11 @@ interface GraphPanelProps {
   onRefresh: () => void
   /** Runs poll errors are part of the page chrome; the shell shows them. */
   onError: (error: string | undefined) => void
+  /** Deep link: assertion version named by `?claim=` on the fact panel. */
+  claimVersion?: number
+  /** Deep link: comparison carried by `?compare=` / `?compare_claim=`. */
+  compareWith?: string
+  compareWithClaim?: number
 }
 
 export function GraphPanel({
@@ -108,6 +124,9 @@ export function GraphPanel({
   onCreateIntent,
   onRefresh,
   onError,
+  claimVersion,
+  compareWith,
+  compareWithClaim,
 }: GraphPanelProps) {
   const canvas = useRef<GraphControls | null>(null)
   const exporting = useRef<AbortController | null>(null)
@@ -180,7 +199,7 @@ export function GraphPanel({
       const narrow = stage.clientWidth < NARROW_MAP_PX
       const leftEdge = (el: HTMLDivElement) => el.offsetWidth > 0 ? el.offsetLeft + el.offsetWidth + OVERLAY_GAP : 0
       const filterEdge = leftEdge(filter)
-      const left = narrow ? filterEdge : Math.max(filterEdge, leftEdge(stack))
+      const left = narrow ? 0 : Math.max(filterEdge, leftEdge(stack))
       const bottom = Math.max(
         ...[narrow ? stack : null, footer].map((overlay) =>
           overlay && overlay.offsetHeight > 0 ? stage.clientHeight - overlay.offsetTop + OVERLAY_GAP : 0),
@@ -201,8 +220,10 @@ export function GraphPanel({
   }, [timelineOpen])
   // The runs poll is the only source of per-direction warnings, the resolved
   // profile and the model each direction actually ran on. It stops with the
-  // page (this component unmounts when the rail moves to another view).
-  const runs = usePoll(api.runs, 6000)
+  // page (this component unmounts when the rail moves to another view). It asks
+  // for the graph projection: the same rows minus the journal/usage payload the
+  // map never draws, which at ~900 runs is most of the response.
+  const runs = usePoll(api.graphRuns, 6000)
   const connection = useLoad(api.settings, [])
   // A graph can change while the operator reads it. The changes probe is a
   // *notice*, never a merge: a new ledger version must be admitted by reloading
@@ -236,7 +257,17 @@ export function GraphPanel({
   const lastLiveReload = useRef(0)
   const attemptedUpdate = useRef('')
 
-  const [savedFilters, saveFilters] = useSessionState('graph.filters', { ...defaultGraphFilters(), hiddenKinds: [] as string[] })
+  const [savedFilters, saveFilters] = useSessionState('graph.filters', {
+    ...defaultGraphFilters(),
+    hiddenKinds: [] as string[],
+    // The fact map opens with reference material folded away: 84% of a real
+    // ledger's facts are notes, and they are what made the full map unreadable.
+    hideNotes: true,
+    intentStatuses: [] as string[],
+    intentOnlyFindings: false,
+    intentFoldDone: false,
+    intentFoldDepth: 0,
+  })
   // A session saved before a switch existed must not read as "off": merge over the
   // defaults so old persisted filters gain the new drawing switches as on.
   const filters = useMemo<GraphFiltersState>(
@@ -245,7 +276,15 @@ export function GraphPanel({
   )
   const setFilters = (next: GraphFiltersState | ((previous: GraphFiltersState) => GraphFiltersState)) => {
     const value = typeof next === 'function' ? next(filters) : next
-    saveFilters({ ...value, hiddenKinds: [...value.hiddenKinds] })
+    saveFilters({
+      ...value,
+      hiddenKinds: [...value.hiddenKinds],
+      hideNotes: value.hideNotes ?? false,
+      intentStatuses: value.intentStatuses ?? [],
+      intentOnlyFindings: value.intentOnlyFindings ?? false,
+      intentFoldDone: value.intentFoldDone ?? false,
+      intentFoldDepth: value.intentFoldDepth ?? 0,
+    })
   }
   const [q, setQ] = useSessionState('graph.search', '')
   const query = useDebounced(q, 200)
@@ -254,7 +293,8 @@ export function GraphPanel({
   // force map stays one click away for "what is connected to what".
   const [layout, setLayout] = useState<LayoutMode>(() => {
     try {
-      return localStorage.getItem('saker.graph.layout') === 'force' ? 'force' : 'layered'
+      const saved = localStorage.getItem('saker.graph.layout')
+      return saved === 'force' || saved === 'orbit' ? saved : 'layered'
     } catch {
       return 'layered'
     }
@@ -314,7 +354,45 @@ export function GraphPanel({
   }
 
   const defaultModel = connection.data?.model ?? ''
-  const fullModel = useGraphModel({ data: graph.data, project, runs: runs.data ?? [], defaultModel }, filters)
+  // ---- view: intent map (readable default on a large snapshot) or fact map ----
+  const [viewChoice, setViewChoice] = useState<'auto' | GraphViewMode>(() => {
+    try {
+      const stored = localStorage.getItem(VIEW_STORAGE_KEY)
+      return stored === 'intent' || stored === 'fact' ? stored : 'auto'
+    } catch {
+      return 'auto'
+    }
+  })
+  const snapshotNodeCount =
+    (graph.data?.facts?.length ?? 0) + (graph.data?.intents?.length ?? 0) + (graph.data?.goals?.length ?? 0)
+  const view: GraphViewMode =
+    viewChoice === 'auto'
+      ? snapshotNodeCount > INTENT_VIEW_THRESHOLD ? 'intent' : 'fact'
+      : viewChoice
+  const chooseView = (next: GraphViewMode) => {
+    setViewChoice(next)
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next)
+    } catch {
+      /* private mode: the choice just does not persist */
+    }
+  }
+  // A selected/deep-linked node is an explicit "show me this" request. Display
+  // filters fold notes and narrow the time window, but they must never hide the
+  // node whose panel the operator just opened (or a `?fact=` link landed on).
+  const keepIds = useMemo(() => {
+    if (!selected || selected.includes('->')) return undefined
+    if (!/^[fsgw]:/.test(selected)) return undefined
+    const keep = new Set<string>([selected])
+    if (selected.startsWith('w:')) keep.add(`s:${selected.slice(2)}`)
+    return keep
+  }, [selected])
+  const fullModel = useGraphModel(
+    { data: graph.data, project, runs: runs.data ?? [], defaultModel },
+    filters,
+    view,
+    keepIds,
+  )
   const [pathScope, setPathScope] = useState<{ root: string; chain: Chain } | null>(null)
   const [showPathMap, setShowPathMap] = useState(false)
   const projected = useMemo(() => pathScope ? projectMainPath(fullModel, pathScope.chain) : null, [fullModel, pathScope])
@@ -346,6 +424,18 @@ export function GraphPanel({
     return () => cancelAnimationFrame(id)
   }, [frameMode, layout])
 
+  // A view is a different picture, so the camera that was right for the other
+  // one can leave most of this one off-screen (the intent map is 17 columns
+  // wide). Fit once per explicit view switch; the initial camera keeps the
+  // per-project memory the 相机 contract gives it.
+  const framedView = useRef(view)
+  useEffect(() => {
+    if (framedView.current === view) return
+    framedView.current = view
+    const id = requestAnimationFrame(() => canvas.current?.fit({ margin: 0.08, capAtOne: true }))
+    return () => cancelAnimationFrame(id)
+  }, [view])
+
   useEffect(() => {
     onError(graph.error || runs.error)
   }, [graph.error, runs.error, onError])
@@ -367,16 +457,58 @@ export function GraphPanel({
     return rows
   }, [chain, model])
 
+  // The intent map has no fact nodes, so search has to know which direction owns
+  // a fact title: a hit in the fact list locates the direction that produced it.
+  const factIndex = useMemo(
+    () => view === 'intent' && graph.data
+      ? intentFactIndex({ facts: graph.data.facts ?? [], intents: graph.data.intents ?? [] })
+      : undefined,
+    [view, graph.data],
+  )
+
+  // Deep link to a fact must open the fact map: the fact is folded away on the
+  // intent map, and a link that silently pointed at nothing would be a broken
+  // link. The switch is explicit (persisted like any view choice), so the next
+  // fact deep link lands in the same view.
+  useEffect(() => {
+    if (view !== 'intent') return
+    if (selected?.startsWith('f:') || selected?.startsWith('w:')) chooseView('fact')
+  }, [view, selected])
+
   // Deep link: a hash naming a node that is not in the snapshot (yet) asks the
   // snapshot for the neighborhood around it. The shell owns the hash; this is
   // just the read side that turns it into a focused page. An edge selection
   // names a panel subject, not a snapshot root: `graphSelectionRoot` keeps it
-  // from re-rooting the map at a nonexistent `fact:…->s:…` record.
+  // from re-rooting the map at a nonexistent `fact:…->s:…` record. A fact root
+  // is a fact-map read: the view switch above handles it before this read.
   useEffect(() => {
     if (!graph.data || graph.loading || !selected) return
     const root = graphSelectionRoot(selected)
-    if (root && graph.root !== root && !fullModel.byId.has(selected)) void graph.focus(root)
-  }, [graph.data, graph.loading, graph.root, selected, fullModel])
+    if (!root) return
+    if (view === 'intent' && root.startsWith('fact:')) return
+    if (graph.root !== root && !fullModel.byId.has(selected)) void graph.focus(root)
+  }, [graph.data, graph.loading, graph.root, selected, fullModel, view])
+
+  // Counters the toolbar and the page meta line read for the active view. They
+  // are derived, never stored: the snapshot rows are the only source of truth.
+  const viewStats = useMemo(() => {
+    const facts = graph.data?.facts ?? []
+    let notes = 0
+    let findings = 0
+    for (const fact of facts) {
+      if (fact.kind === 'note') notes++
+      else if (fact.kind !== 'host') findings++
+    }
+    const intentNodes = model.nodes.filter((node) => node.type === 'step').length
+    return {
+      facts: facts.length,
+      notes,
+      findings,
+      intents: intentNodes,
+      nodes: model.nodes.length,
+      edges: model.edges.length,
+    }
+  }, [graph.data, model])
 
   // The three ledger polls that shaped the old graph are now one snapshot, so
   // "settled" is simply "the snapshot request finished". Settled (not "has
@@ -385,8 +517,12 @@ export function GraphPanel({
   const graphReady = !graph.loading
 
   // Node search runs over the drawn model (lib/graph-search.ts): the ranking,
-  // the keyboard cycle and the canvas highlight all read the same result.
-  const search = useMemo(() => searchGraph(model, query), [query, model])
+  // the keyboard cycle and the canvas highlight all read the same result. On the
+  // intent map the produced-fact index lets a fact title locate its direction.
+  const search = useMemo(
+    () => searchGraph(model, query, factIndex ? { factIndex } : undefined),
+    [query, model, factIndex],
+  )
   const matches = search.matches
   // The row the keyboard/pointer is on. The canvas paints it with a stronger
   // ring so ↑↓ gives feedback even before Enter opens the panel.
@@ -458,6 +594,10 @@ export function GraphPanel({
       ? (fullModel.byId.get(selected) ?? null)
       : null
   const showNodePanel = !chatDock && Boolean(node) && !(chainActive && compactMap && showPathMap)
+  const panelIntentID = node?.meta?.intent?.id
+  const intentTextOmitted = useMemo(() => !!panelIntentID && graph.data?.details?.some(
+    item => item.id === `intent:${panelIntentID}` && item.omitted.includes('full_text'),
+  ), [graph.data?.details, panelIntentID])
 
   /** The intent a selection names, for the focus overlay. Edges and step/goal
    *  nodes all resolve to the direction whose work they describe. */
@@ -685,6 +825,21 @@ export function GraphPanel({
     onRefresh()
   }
 
+  /**
+   * Open one fact from anywhere the operator can name it (a direction's produced
+   * list, the whole-ledger search, a preview link). A fact lives on the fact map:
+   * switch there, and only re-root the snapshot when this read does not carry the
+   * row. Deep links keep working because they go through the same path.
+   */
+  function openFact(factID: string) {
+    chooseView('fact')
+    // Entering a fact from a direction (or from search) is a "show me this"
+    // read: focus the fact's neighborhood instead of swapping in the whole map,
+    // so the one hop around it stays readable. 全图概览 is always one click away.
+    if (graph.root !== `fact:${factID}`) void graph.focus(`fact:${factID}`)
+    onSelect(`f:${factID}`)
+  }
+
   function handleCanvasSelect(id: string | null) {
     // Opening a node means "show me this", so the chat dock yields the right
     // side instead of sitting on top of the inspector.
@@ -718,8 +873,24 @@ export function GraphPanel({
         // 一条状态线：账本计数（收纳成下拉）→ 用量 → 实时。整行 28px 高、垂直居中，
         // 组间只用同一条 1px 竖线（两侧各 10px），不再混字符 `|`；数字全部
         // tabular-nums。计数与快照节点都收在同一个下拉里，窄窗口也不隐藏。
-        <div className="flex h-7 items-center text-[11px] leading-4 text-ink-3">
+        <div className="saker-graph-meta flex min-h-7 min-w-0 flex-wrap items-center gap-y-1 text-[11px] leading-4 text-ink-3">
           <BoardSummary board={board} running={running} loadedNodes={loadedNodes} totalNodes={totalNodes} />
+          {view === 'intent' && (
+            <span
+              className="saker-nums ml-3 inline-flex items-center gap-1 whitespace-nowrap font-mono text-[11px] text-ink-3"
+              title="意图图：每个节点是一个意图，事实折叠进所属意图（面板里按类型展开）。切换到事实图可逐条看图上的事实。"
+            >
+              意图图 <span className="text-ink-2">{viewStats.intents}</span>
+              <span className="text-ink-3/70">/</span>
+              边 <span className="text-ink-2">{viewStats.edges}</span>
+              {viewStats.notes > 0 && (
+                <>
+                  <span className="text-ink-3/70">·</span>
+                  折叠 note <span className="text-ink-2">{viewStats.notes}</span>
+                </>
+              )}
+            </span>
+          )}
           {(!live || graph.error) && hasNewChanges && !graph.loading && (
             <Button
               size="xs"
@@ -821,7 +992,7 @@ export function GraphPanel({
           </DropdownMenu>
         </>
       }
-      headerClassName="min-h-10 gap-y-1 py-1.5"
+      headerClassName="saker-graph-header min-h-10 gap-y-1 py-1.5"
     >
       {/* The canvas is the first and only full-bleed child of the page body. At
           390px the other cards wrap around it instead of taking its place. */}
@@ -886,9 +1057,11 @@ export function GraphPanel({
           counts={board?.facts.by_kind ?? {}}
           filters={filters}
           onFiltersChange={setFilters}
+          view={view}
+          viewStats={viewStats}
           coldDim={coldDim}
           onToggleColdDim={toggleColdDim}
-          onFocusFact={(factID) => void graph.focus(`fact:${factID}`)}
+          onFocusFact={openFact}
         />
         <GraphResizeHandle resize={filterResize} label="搜索与筛选" testId="graph-filter-resize" />
       </div>
@@ -936,6 +1109,9 @@ export function GraphPanel({
       />
 
       <GraphToolbar
+        view={view}
+        onView={chooseView}
+        viewStats={viewStats}
         chatDock={chatDock}
         onToggleChatDock={() => {
           setChatDock((open) => !open)
@@ -1062,6 +1238,7 @@ export function GraphPanel({
         <Suspense fallback={null}>
           <GraphNodePanel
             node={node}
+            intentTextOmitted={intentTextOmitted}
             relations={relations}
             onSelectRelation={id => {
               handleCanvasSelect(id)
@@ -1070,10 +1247,7 @@ export function GraphPanel({
             facts={graph.data?.facts ?? []}
             runs={runs.data ?? []}
             dock={dock}
-            onSelectFact={(id) => {
-              if (!fullModel.byId.get(`f:${id}`)?.meta?.fact) void graph.focus(`fact:${id}`)
-              onSelect(`f:${id}`)
-            }}
+            onSelectFact={openFact}
             onClose={() => onSelect(null)}
             onChanged={refresh}
             onOpenRun={onOpenRun}
@@ -1085,6 +1259,9 @@ export function GraphPanel({
             } : undefined}
             onViewPath={chainActive && compactMap ? () => setShowPathMap(true) : undefined}
             onShowAll={() => setPathScope(null)}
+            claimVersion={claimVersion}
+            compareWith={compareWith}
+            compareWithClaim={compareWithClaim}
           />
         </Suspense>
       )}

@@ -151,6 +151,26 @@ func TestStartCommanderResumesWithoutSkillPrefix(t *testing.T) {
 	}
 }
 
+// The commander role material is not an executor skill selection: no staged
+// file list is attached to a commander round, and a resumed round (whose session
+// already carries the expanded body) neither re-stages nor re-expands it. The
+// file-selection chain says nothing about roles or permissions.
+func TestCommanderRoundsCarryNoExecutorSkillSelection(t *testing.T) {
+	s, ex, _ := newCommanderServer(t)
+	ex.resumable = true
+	for _, resume := range []bool{false, true} {
+		if _, _, err := s.StartCommander(context.Background(), withBoardAnchor("## 本轮\nboard"), resume); err != nil {
+			t.Fatal(err)
+		}
+		if len(ex.req.Skills) != 0 {
+			t.Fatalf("resume=%v commander round carried executor skills %v", resume, ex.req.Skills)
+		}
+		if strings.Contains(ex.req.Prompt, "执行前读取完整契约") {
+			t.Fatalf("resume=%v commander round got the executor read requirement: %q", resume, ex.req.Prompt)
+		}
+	}
+}
+
 // The commander's skill is expanded into the session's first turn. Compaction is
 // lossy, so the round right after a compacted turn re-loads it once — otherwise
 // a long campaign runs on a skill nobody can prove is still in context.

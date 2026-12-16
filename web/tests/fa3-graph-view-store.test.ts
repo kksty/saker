@@ -77,3 +77,18 @@ test('the dock is clamped against the measured map, not the window', () => {
   // absolute cap instead of clamping every dock to the minimum.
   assert.deepEqual(dockBounds(0), { min: DOCK_MIN_WIDTH, max: DOCK_MAX_WIDTH })
 })
+
+test('fitting a very tall tree does not report zero zoom', async () => {
+  // A tree with thousands of leaves can fit below half a percent.
+  let percent = 0
+  function ZoomProbe() {
+    percent = store.useZoomPercent()
+    return null
+  }
+  await act(async () => {
+    renderer?.unmount()
+    renderer = create(React.createElement(ZoomProbe))
+    store.setView({ camera: { x: 0, y: 0, k: 0.003 }, width: 800, height: 600 })
+  })
+  assert.equal(percent, 0.3)
+})

@@ -4,13 +4,14 @@ import {
   Badge,
   Button,
   Callout,
-  Chip,
   EmptyState,
   Input,
   Meter,
   SkeletonList,
   StatTile,
   StatusIndicator,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
@@ -151,17 +152,17 @@ export function Toolbox() {
           {runtime.data?.error && <div className="mb-3"><Callout tone="warning">{runtime.data.error}</Callout></div>}
           {runtime.data?.model_error && <div className="mb-3"><Callout tone="warning">模型配置异常：{runtime.data.model_error}</Callout></div>}
 
-          <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="能力类别">
+          <ToggleGroup className="mb-3" ariaLabel="能力类别" value={kind} onValueChange={value => setKind(value as CommandKind)}>
             {categories.map(({ id, label, icon: Icon }) => (
-              <Chip key={id} active={kind === id} onClick={() => setKind(id)}>
+              <ToggleGroupItem key={id} value={id}>
                 <Icon className="h-3.5 w-3.5" />
                 {label}
                 <span className="saker-nums font-mono text-[11px] opacity-70">
                   {commands.filter(command => commandKind(command) === id).length}
                 </span>
-              </Chip>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
           {runtime.loading ? (
             <SkeletonList count={3} />
@@ -214,14 +215,11 @@ export function Toolbox() {
                 {/* The API's own order is calls; the operator may ask a different
                     question of the same rows. Rate and duration come from the
                     totals the server already sends. */}
-                <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="排行排序">
-                  <span className="text-[11px] text-ink-3">排序</span>
+                <ToggleGroup className="mb-3" ariaLabel="排行排序" value={sort} onValueChange={value => setSort(value as ToolSort)}>
                   {TOOL_SORTS.map(option => (
-                    <Chip key={option.id} active={sort === option.id} onClick={() => setSort(option.id)}>
-                      {option.label}
-                    </Chip>
+                    <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>
                   ))}
-                </div>
+                </ToggleGroup>
                 <div className="space-y-3">
                   {visible.map((row, index) => {
                     const rate = failureRate(row)
@@ -246,7 +244,7 @@ export function Toolbox() {
                             value={Math.max(2, (row.calls / max) * 100)}
                             aria-label={`${row.tool} 调用占比`}
                           />
-                          <p className="saker-nums flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] leading-4 text-ink-3">
+                          <p className="saker-nums flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs leading-4 text-ink-3">
                             <span title="失败数 / 有结果的调用数">
                               失败 {formatRate(rate)}
                               {rate !== null && <span className="opacity-70">（{fmtInt(row.failures ?? 0)}/{fmtInt(row.completed ?? 0)}）</span>}
@@ -258,7 +256,7 @@ export function Toolbox() {
                             // Top three labels only: enough to see "it keeps dying
                             // on --tlsv1.2", not a log viewer. Native details keeps
                             // it keyboard- and screen-reader-usable with no state.
-                            <details className="mt-1 text-[11px] leading-4 text-ink-3">
+                            <details className="mt-1 text-xs leading-4 text-ink-3">
                               <summary className="cursor-pointer select-none">
                                 失败原因 · {row.error_kinds.length} 类
                               </summary>
@@ -321,13 +319,13 @@ export function Toolbox() {
                 or PATH not set" — the two failures have different fixes. */}
             {roots.length > 0 && (
               <div className="mt-3 border-t border-hairline pt-2.5">
-                <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-ink-3">
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-3">
                   <FolderSearch className="h-3.5 w-3.5" />
                   工具根目录
                 </h3>
                 <div className="space-y-2">
                   {roots.map(root => (
-                    <div key={`${root.source}:${root.path}`} className="min-w-0 text-[11px] leading-4">
+                    <div key={`${root.source}:${root.path}`} className="min-w-0 text-xs leading-4">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="saker-break font-mono text-ink-2">{root.bin}</span>
                         <Badge size="sm" variant="muted">{root.source}</Badge>
@@ -339,7 +337,7 @@ export function Toolbox() {
                   ))}
                 </div>
                 {data.data?.tool_roots_note && (
-                  <p className="saker-break mt-1.5 text-[11px] leading-4 text-ink-3">{data.data.tool_roots_note}</p>
+                  <p className="saker-break mt-1.5 text-xs leading-4 text-ink-3">{data.data.tool_roots_note}</p>
                 )}
               </div>
             )}

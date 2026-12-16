@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -31,6 +32,43 @@ func (s *ioaChangeSignal) notify() {
 	if s.next != nil {
 		close(s.next)
 		s.next = nil
+	}
+}
+
+// ioaStreamCoalesce is the quiet window that turns an observer burst into one
+// frame. The observer publishes a wakeup per ingested page; a batch of records
+// otherwise makes this loop serialize the full message projection once per
+// wakeup. A burst of 100 messages was measured at 22 frames × ~360 KiB each in
+// the isolated stress sample; one frame after the window is enough for the
+// console, and it adds at most this window to a 5s observer cadence.
+const ioaStreamCoalesce = 150 * time.Millisecond
+
+// waitForChangeQuiet waits until the coalesce window passes without another
+// observer wakeup. It returns false when the caller must stop (request ended or
+// the instance is shutting down).
+func waitForChangeQuiet(ctx context.Context, signal *ioaChangeSignal, shutdown <-chan struct{}, window time.Duration) bool {
+	timer := time.NewTimer(window)
+	defer timer.Stop()
+	for {
+		ch := signal.watch()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-shutdown:
+			return false
+		case <-ch:
+			// Another page was observed while waiting: restart the window so the
+			// burst is folded into one frame.
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(window)
+		case <-timer.C:
+			return true
+		}
 	}
 }
 
@@ -78,6 +116,11 @@ func (h *hub) serveProjectIOAStream(w http.ResponseWriter, r *http.Request, k *k
 			return
 		case <-reconcile.C:
 		case <-changed:
+			// Fold the observer's page-by-page wakeups into one frame. Without
+			// this a burst of N pages serialized the same projection N times.
+			if !waitForChangeQuiet(r.Context(), &h.ioaChanges, shutdown, ioaStreamCoalesce) {
+				return
+			}
 		}
 	}
 }

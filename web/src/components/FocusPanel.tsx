@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Crosshair, RefreshCw } from 'lucide-react'
-import { Button, Callout, EmptyState, SkeletonList } from '@cyber/ui'
+import { cn } from '@cyber/theme'
+import { Button, Callout, EmptyState, SkeletonList, ToggleGroup, ToggleGroupItem } from '@cyber/ui'
 import { api, projectID } from '@/lib/api'
 import { usePoll } from '@/lib/hooks'
 import {
@@ -48,6 +49,13 @@ export function FocusPanel({
   const [page, setPage] = useState<FocusPage>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // On narrow screens the long explanation does not need to stay open above the
+  // list: the one-line summary and the toggle stay, the full text is one tap
+  // away. The breakpoint is CSS (`sm:`), not a pixel measurement, so a render
+  // without a window (SSR/tests) has no viewport default to get wrong and the
+  // desktop layout is always the expanded one.
+  const [introOpen, setIntroOpen] = useState(false)
+  const introID = useId()
   const generation = useRef(0)
   const target = intent ?? picked
   const project = projectID()
@@ -94,54 +102,83 @@ export function FocusPanel({
   const counts = focusCounts(page)
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="focus-panel">
-      <div className="shrink-0 border-b border-hairline px-5 py-3 text-[12px] leading-5 text-ink-2 sm:px-6 lg:px-8">
-        焦点是本次派发的有界索引：热层是必要前提、固定与参考事实，温层是来源链与同一记录实体的跨分支观察，冷层是其余事实。索引截断或未列出不等于事实不存在；冷层、完整前提目录（
-        <code className="font-mono text-[11px] text-ink-3">.saker/context.json</code>）与按 id 读取始终可用。只读，不是新结论。
-      </div>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain" data-testid="focus-panel">
+      <section
+        data-testid="focus-intro"
+        className="shrink-0 border-b border-hairline px-5 py-2 text-[12px] leading-5 text-ink-2 sm:px-6 sm:py-3 lg:px-8"
+      >
+        {/* Narrow: a readable one-line summary plus the disclosure. The full
+            text below stays in the DOM so aria-controls always resolves. */}
+        <div data-testid="focus-intro-summary-row" className="flex items-start gap-2 sm:hidden">
+          <p data-testid="focus-intro-summary" className="saker-break min-w-0 flex-1">
+            有界索引；只读、不是新结论
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-testid="focus-intro-toggle"
+            aria-expanded={introOpen}
+            aria-controls={introID}
+            onClick={() => setIntroOpen((open) => !open)}
+            className="shrink-0"
+          >
+            {introOpen ? '收起说明' : '查看说明'}
+          </Button>
+        </div>
+        {/* Desktop: `sm:block` always shows the full explanation regardless of
+            the narrow toggle state; narrow: collapsed by default, opened by the
+            toggle above. */}
+        <div
+          id={introID}
+          data-testid="focus-intro-body"
+          className={cn('saker-break', introOpen ? 'block' : 'hidden', 'sm:block')}
+        >
+          焦点是本次派发的有界索引：热层是必要前提、固定与参考事实，温层是来源链与同一记录实体的跨分支观察，冷层是其余事实。索引截断或未列出不等于事实不存在；冷层、完整前提目录（
+          <code className="font-mono text-[11px] text-ink-3">.saker/context.json</code>）与按 id 读取始终可用。只读，不是新结论。
+        </div>
+      </section>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-5 py-2 sm:px-6 lg:px-8">
-        {intent ? null : (
-          <select
-            aria-label="焦点意图"
-            className="h-8 min-w-0 max-w-[320px] rounded-md border border-hairline bg-surface-2/60 px-2 text-[12px] text-ink transition-colors hover:border-ink-3/40 focus-visible:border-ring/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
-            value={picked}
-            onChange={(event) => setPicked(event.target.value)}
-          >
-            <option value="">选择一个意图…</option>
-            {intents.data?.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.title}（{row.id}）
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="flex items-center gap-2" data-testid="focus-layer-switch">
-          {FOCUS_LAYERS.map((option) => (
-            <Button
-              key={option.id}
-              size="sm"
-              variant="ghost"
-              active={layer === option.id}
-              disabled={loading}
-              title={option.hint}
-              onClick={() => setLayer(option.id)}
+        {/* Narrow: the intent picker and its refresh share the first row so the
+            layer switch and counts are not pushed down by a wrapped button.
+            Desktop: `sm:contents` puts both back in the single toolbar row. */}
+        <div className="flex w-full min-w-0 items-center gap-2 sm:contents">
+          {intent ? null : (
+            <select
+              aria-label="焦点意图"
+              className="h-8 min-w-0 max-w-[320px] flex-1 rounded-md border border-hairline bg-surface-2/60 px-2 text-[12px] text-ink transition-colors hover:border-ink-3/40 focus-visible:border-ring/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 sm:flex-initial"
+              value={picked}
+              onChange={(event) => setPicked(event.target.value)}
             >
-              {option.label}
-            </Button>
-          ))}
+              <option value="">选择一个意图…</option>
+              {intents.data?.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.title}（{row.id}）
+                </option>
+              ))}
+            </select>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto shrink-0 sm:order-1"
+            disabled={loading || !target}
+            onClick={() => void load('')}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'motion-safe:animate-spin' : ''}`} />
+            刷新
+          </Button>
         </div>
-        <span className="min-w-0 truncate text-[11px] text-ink-3">{focusLayerHint(layer)}</span>
-        <Button
-          size="sm"
-          variant="outline"
-          className="ml-auto shrink-0"
-          disabled={loading || !target}
-          onClick={() => void load('')}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'motion-safe:animate-spin' : ''}`} />
-          刷新
-        </Button>
+        <ToggleGroup data-testid="focus-layer-switch" value={layer} disabled={loading} ariaLabel="焦点分层"
+          onValueChange={value => setLayer(value as FocusLayer)}>
+          {FOCUS_LAYERS.map(option => (
+            <ToggleGroupItem key={option.id} value={option.id} title={option.hint} className="min-w-10">
+              {option.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <span className="min-w-0 text-xs text-ink-2">{focusLayerHint(layer)}</span>
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-hairline px-5 py-2 text-[11px] text-ink-3 sm:px-6 lg:px-8" data-testid="focus-counts">
@@ -169,7 +206,7 @@ export function FocusPanel({
       )}
 
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin] sm:px-6 lg:px-8"
+        className="min-h-40 flex-1 overflow-y-auto px-5 py-3 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin] sm:px-6 lg:px-8"
         aria-busy={loading}
       >
         {loading && !page && <SkeletonList count={5} />}

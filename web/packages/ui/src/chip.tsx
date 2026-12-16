@@ -5,13 +5,7 @@ export interface ChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
   active?: boolean
 }
 
-/**
- * A toggleable filter chip — a small pill button that reads as selected (soft
- * primary) or unselected (ink-2, hover to ink). The recurring segmented-filter
- * control in the findings/asset views (severity filters, view tabs).
- * Shape/size is the caller's via className (rounded-full ↔ rounded); this owns
- * the active/inactive colour logic that was hand-rolled per call site.
- */
+/** Independent, wrapping filters for tags and other variable-length lists. */
 export const Chip = React.forwardRef<HTMLButtonElement, ChipProps>(
   ({ active = false, className, type = 'button', ...props }, ref) => (
     <button
@@ -19,10 +13,10 @@ export const Chip = React.forwardRef<HTMLButtonElement, ChipProps>(
       type={type}
       aria-pressed={active}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium leading-4 transition-colors',
+        'inline-flex min-h-8 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 text-[13px] font-medium leading-5 [overflow-wrap:anywhere] transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         active
-          ? 'border-primary/35 bg-primary/12 text-primary'
+          ? 'border-primary/45 bg-primary/10 text-ink shadow-[inset_0_-2px_0_var(--primary)]'
           : 'border-border bg-transparent text-ink-2 hover:border-ink-3/40 hover:bg-surface-2 hover:text-ink',
         className,
       )}

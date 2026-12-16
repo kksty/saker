@@ -93,6 +93,44 @@ func TestCurrentProofTakesNewestPassOnCurrentAssertion(t *testing.T) {
 	}
 }
 
+// A review attempt that produced no verdict is not a judgment: it must not win
+// as "the latest review" or count as proof, while the earlier judgment stays
+// readable and the attempt itself is available by its own query.
+func TestAttemptRecordsAreNotJudgments(t *testing.T) {
+	f := Fact{ID: "f_7", ClaimVersion: 1, ClaimHash: "hash-1"}
+	pass := Review{
+		ID: "rv_pass", FactID: "f_7", ClaimVersion: 1, ClaimHash: "hash-1",
+		Verdict: "pass", Notes: "重跑一致", VerifierRun: "run-1", CreatedAt: time.Unix(100, 0),
+	}
+	attempt := Review{
+		ID: "rv_attempt", FactID: "f_7", ClaimVersion: 1, ClaimHash: "hash-1",
+		Kind: ReviewKindAttempt, Verdict: "needs_evidence",
+		Diagnostic: "复核运行没有给出可用判定：没写 review.json",
+		VerifierRun: "run-2", CreatedAt: time.Unix(200, 0),
+	}
+	if attempt.IsJudgment() {
+		t.Fatal("an attempt read as a judgment")
+	}
+	if got, ok := LatestReviewForClaim(f, []Review{pass, attempt}); !ok || got.ID != "rv_pass" {
+		t.Fatalf("latest review = %+v (ok=%v), want the earlier judgment", got, ok)
+	}
+	if got, ok := CurrentProof(f, []Review{attempt, pass}); !ok || got.ID != "rv_pass" {
+		t.Fatalf("current proof = %+v (ok=%v), want the reasoned pass", got, ok)
+	}
+	if got, ok := LatestAttemptForClaim(f, []Review{pass, attempt}); !ok || got.ID != "rv_attempt" {
+		t.Fatalf("latest attempt = %+v (ok=%v), want rv_attempt", got, ok)
+	}
+	// A pass with no notes is still a judgment: the gap is the missing basis,
+	// not a nonexistent verdict.
+	bare := Review{ID: "rv_bare", FactID: "f_7", ClaimVersion: 1, ClaimHash: "hash-1", Verdict: "pass", CreatedAt: time.Unix(300, 0)}
+	if !bare.IsJudgment() {
+		t.Fatal("a historical row with no kind read as an attempt")
+	}
+	if got, ok := LatestReviewForClaim(f, []Review{bare}); !ok || got.ID != "rv_bare" {
+		t.Fatalf("basis-less pass = %+v (ok=%v), want it recorded as the judgment", got, ok)
+	}
+}
+
 // FactPlaceholder keeps only the identity of a withheld assertion: a session
 // reader must be able to see that the row exists and was withdrawn, but not the
 // text the frozen read no longer covers.

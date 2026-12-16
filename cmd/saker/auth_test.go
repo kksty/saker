@@ -265,6 +265,11 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		{http.MethodGet, "/p/prj-1/api/instructions/instruction_1/history"},
 		{http.MethodGet, "/p/prj-1/api/evidence"},
 		{http.MethodGet, "/p/prj-1/api/facts/f_1/history"},
+		// Playbook curation is a write: an executor does it on /agent/, never on
+		// the project face, where every write is absent.
+		{http.MethodPatch, "/p/prj-1/api/playbooks/pb_1"},
+		{http.MethodPost, "/p/prj-1/api/playbooks/pb_1/archive"},
+		{http.MethodPost, "/p/prj-1/api/playbooks/pb_1/retire"},
 		{http.MethodGet, "/p/prj-2/api/board"},
 	} {
 		if code := call(tc.method, tc.path); code != http.StatusNotFound {

@@ -362,8 +362,8 @@ func TestContinueAfterCompactionInjectsWorkerNote(t *testing.T) {
 	for _, want := range []string{
 		"上一轮峰值 110000/128000（85%）",
 		"压缩过",
-		"## 你的笔记（worker-note.md，来自上一次运行）",
-		"正文由操作员审阅",
+		"## 你的笔记（worker-note.md，由之前运行留下）",
+		"是历史判断，不是事实或证据",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("compacted continue prompt missing %q:\n%s", want, prompt)
@@ -517,8 +517,8 @@ func TestFreshDispatchInjectsRecoveredWorkerNote(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 1 })
 	prompt := ex.requests()[0].Prompt
 	for _, want := range []string{
-		"## 你的笔记（worker-note.md，来自上一次运行）",
-		"正文由操作员审阅",
+		"## 你的笔记（worker-note.md，由之前运行留下）",
+		"是历史判断，不是事实或证据",
 		"## 上下文与回收",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -594,5 +594,42 @@ func TestConcurrentContinuesStartOneRunAndLeaveItRunning(t *testing.T) {
 	}
 	if cur.RunID == prev.ID {
 		t.Fatal("the direction still points at the finished run")
+	}
+}
+
+// A refused continue must leave a done direction done.
+//
+// continueIntentRun writes pending before it starts the turn (the claim
+// refuses done), and the failure path used to test in.Status again: by then it
+// was pending, so the rollback never ran. A continue refused by the run cap
+// therefore left the direction as bare queued work the scheduler would dispatch
+// as a fresh session. Boundary: only the failure path changes; the successful
+// continue still leaves the direction running on the new run.
+func TestContinueRefusedByMaxRunsLeavesTheDirectionDone(t *testing.T) {
+	s, _, in, _ := finishedServer(t, model.StatusDone, model.RunDone, true)
+	s.MaxRuns = 1
+	defer s.CancelAll()
+
+	// One other direction holds the only concurrent slot for the whole test:
+	// blockingExec does not return until it is cancelled.
+	busy, err := s.Store.CreateIntent(model.Intent{Title: "占住并发位", Description: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(busy.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		got, ok := s.Store.GetIntent(busy.ID)
+		return ok && got.Status == model.StatusRunning
+	})
+
+	rec := continueHTTP(t, s, in.ID, `{"note":"接着补"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "续跑未能启动") {
+		t.Fatalf("continue at the cap = %d %s, want 409 续跑未能启动", rec.Code, rec.Body.String())
+	}
+	got, _ := s.Store.GetIntent(in.ID)
+	if got.Status != model.StatusDone {
+		t.Fatalf("refused continue left the direction %s, want done", got.Status)
 	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -35,17 +36,72 @@ func TestDispatchInputAndRecordedVersionsUseSameObservation(t *testing.T) {
 		t.Fatal("frozen input changed")
 	}
 	// A mounted fact that has since been withdrawn is frozen the same way:
-	// mounting records the basis, it does not judge it. The receipt moves to the
-	// assertion as it stands now (withdrawal does not bump the claim version).
+	// mounting records the basis, it does not judge it. A repeat preparation must
+	// not replace that freeze: the correction and withdrawal are later
+	// observations, not a rewrite of what this run read.
 	if _, err := s.WithdrawFact(f.ID, "operator", "", "撤回该观察"); err != nil {
 		t.Fatal(err)
 	}
-	_, now, _ := s.FactVersion(f.ID)
-	if _, _, err = s.PrepareRunInput(run.ID, in); err != nil {
-		t.Fatalf("a withdrawn premise stopped the dispatch: %v", err)
+	if _, _, err = s.PrepareRunInput(run.ID, in); !errors.Is(err, ErrRunInputFrozen) {
+		t.Fatalf("repeat preparation = %v, want ErrRunInputFrozen", err)
 	}
-	if saved, _ = s.GetRun(run.ID); saved.PremiseVersions[f.ID] != now {
-		t.Fatalf("re-freeze did not pin the current revision: %+v", saved.PremiseVersions)
+	if saved, _ = s.GetRun(run.ID); saved.PremiseVersions[f.ID] != version || saved.PremiseClaimVersions[f.ID] != 1 {
+		t.Fatalf("frozen input changed after later observations: %+v", saved)
+	}
+}
+
+// Repeating PrepareRunInput with the same state is idempotent: it returns the
+// same frozen versions without a second rewrite. Only a changed proposed freeze
+// is refused (the correction case above).
+func TestPrepareRunInputRepeatIsIdempotentWhenUnchanged(t *testing.T) {
+	s := open(t)
+	e, _ := s.AddEvidence(model.Evidence{URI: "proof.txt", Digest: testDigest})
+	f, _ := s.AddFact(model.Fact{Kind: "vuln", Title: "premise", Summary: "first", EvidenceIDs: []string{e.ID}})
+	in, _ := s.CreateIntent(model.Intent{Title: "task", FromFactIDs: []string{f.ID}})
+	_, run, _ := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	first, _, err := s.PrepareRunInput(run.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.GetRun(run.ID)
+	second, _, err := s.PrepareRunInput(run.ID, in)
+	if err != nil {
+		t.Fatalf("unchanged repeat preparation = %v, want idempotent success", err)
+	}
+	after, _ := s.GetRun(run.ID)
+	if !sameVersionSet(before.PremiseVersions, after.PremiseVersions) ||
+		!sameVersionSet(before.PremiseClaimVersions, after.PremiseClaimVersions) ||
+		!sameVersionSet(before.ContextFactVersions, after.ContextFactVersions) {
+		t.Fatalf("idempotent repeat changed frozen versions: before=%+v after=%+v", before, after)
+	}
+	if first.Facts[0].ID != second.Facts[0].ID || first.Facts[0].Summary != "first" || second.Facts[0].Summary != "first" {
+		t.Fatalf("idempotent repeat changed the frozen snapshot: %+v / %+v", first.Facts[0], second.Facts[0])
+	}
+}
+
+// A context-only input is frozen too: a later correction to a referenced fact
+// must not rewrite the run's context_fact_versions on a repeat preparation.
+func TestPrepareRunInputRepeatRefusesChangedContextVersion(t *testing.T) {
+	s := open(t)
+	ref, _ := s.AddFact(model.Fact{Title: "参考", Summary: "before"})
+	in, _ := s.CreateIntent(model.Intent{Title: "task", ContextFactIDs: []string{ref.ID}})
+	_, run, _ := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	if _, _, err := s.PrepareRunInput(run.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.GetRun(run.ID)
+	if before.ContextFactVersions[ref.ID] == 0 {
+		t.Fatalf("context version not frozen: %+v", before.ContextFactVersions)
+	}
+	if _, err := s.UpdateFact(ref.ID, func(cur *model.Fact) { cur.Summary = "after" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.PrepareRunInput(run.ID, in); !errors.Is(err, ErrRunInputFrozen) {
+		t.Fatalf("repeat context preparation = %v, want ErrRunInputFrozen", err)
+	}
+	after, _ := s.GetRun(run.ID)
+	if after.ContextFactVersions[ref.ID] != before.ContextFactVersions[ref.ID] {
+		t.Fatalf("frozen context version changed: before=%+v after=%+v", before.ContextFactVersions, after.ContextFactVersions)
 	}
 }
 

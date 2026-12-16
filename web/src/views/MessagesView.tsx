@@ -11,10 +11,8 @@ export function MessagesView({
   boardState: AsyncState<BoardResponse>
 } & Omit<Parameters<typeof Messages>[0], 'boardState'>) {
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
-      <div className="isolate min-h-0 min-w-0 flex-1 overflow-hidden">
-        <Messages boardState={boardState} {...conversation} />
-      </div>
+    <div className="isolate h-full min-h-0 min-w-0 overflow-hidden bg-background">
+      <Messages boardState={boardState} {...conversation} />
     </div>
   )
 }

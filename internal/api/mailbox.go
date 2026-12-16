@@ -7,6 +7,7 @@ package api
 // section, shared by a commander round and an executor dispatch.
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -39,17 +40,55 @@ func (s *Server) liveCommanderRun() (model.Run, bool) {
 	return model.Run{}, false
 }
 
-// startupInbox is the single explicit-start entry for a registered run: it
-// renders the participant's saved IOA-native mail and advances the cursor. The
-// commander round and an executor dispatch differ only in the participant and
-// the optional prefix; keeping the audit here is what makes the two call sites
-// one flow instead of two concatenations that can drift.
-func (s *Server) startupInbox(participant, runID, prefix, _ string) string {
-	native := s.nativeInboxSection(participant, runID)
-	if native != "" {
-		s.NoteInjected(runID, "message", "", len(native), "native_inbox")
+// inboxInjection is one startup read: the rendered text plus what it actually
+// listed. ConversationShown is deliberately separate from "a non-notice row is
+// queued": only a listed row is in front of the model, and only the cursor
+// advances for listed rows. A caller deciding how to scope a round reads this
+// result, not a second projection read that could disagree with the text.
+type inboxInjection struct {
+	Text              string
+	ConversationShown bool
+	NoticesShown      int
+	// ReadFailed records that the projection read failed. The section is then
+	// empty, which is not the same as "nothing queued": a round must not claim
+	// the queue was empty when it could not be read.
+	ReadFailed bool
+}
+
+// startupInboxDetailed is the single explicit-start entry for a registered run:
+// it renders the participant's saved IOA-native mail, advances the cursor and
+// journals the construction once. The commander round and an executor dispatch
+// differ only in the participant and the optional prefix; keeping the audit here
+// is what makes the two call sites one flow instead of two concatenations that
+// can drift.
+//
+// The journal event proves the section was built, not that a model request was
+// made: archiving, session creation and the dispatch can still fail. Callers
+// that need to say what the model could read must use the returned counts.
+func (s *Server) startupInboxDetailed(participant, runID string) inboxInjection {
+	built := s.buildNativeInbox(participant)
+	if built.ReadErr != nil {
+		log.Printf("run %s：IOA 原生未读消息注入失败（%s）：%v", runID, participant, built.ReadErr)
 	}
-	return prefix + native
+	if built.Section != "" {
+		s.NoteInjected(runID, "message", "", len(built.Section), "native_inbox")
+	}
+	if built.CursorErr != nil {
+		log.Printf("run %s：推进参与者 %s 的 IOA 游标失败：%v", runID, participant, built.CursorErr)
+	}
+	return inboxInjection{
+		Text:              built.Section,
+		ConversationShown: built.MessagesShown > 0,
+		NoticesShown:      built.NoticesShown,
+		ReadFailed:        built.ReadErr != nil,
+	}
+}
+
+// startupInbox is startupInboxDetailed with the caller's prefix prepended. The
+// prefix is composed outside the journaled section on purpose: it explains why
+// the round exists, while the injection record is about the mail that rode it.
+func (s *Server) startupInbox(participant, runID, prefix, _ string) string {
+	return prefix + s.startupInboxDetailed(participant, runID).Text
 }
 
 // actorOf resolves who is speaking on the console API. The gate stamps

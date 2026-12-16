@@ -22,8 +22,11 @@ var assets embed.FS
 
 // Report is the skill the report run receives. Executors get no mandatory
 // skill: their handoff contract lives in the dispatch prompt, where it cannot
-// fail to load (D32). Collaborate is different: it is discoverable content
-// installed under .cyber/skills and read only when the executor needs it.
+// fail to load (D32). Like Commander it is role material: its frontmatter marks
+// it internal, so the harness hides it from the executor-facing skill list and
+// Resolve refuses to select it for an executor. Collaborate is different: it is
+// discoverable content installed under .cyber/skills and read only when the
+// executor needs it.
 const Report = "saker-report"
 
 // Collaborate documents the per-run participant API. Harness lists it in the
@@ -124,7 +127,10 @@ func Body(name string) (string, error) {
 // the session workspace and reject an absolute path outside it; passing a
 // control-plane path therefore made the model rely on a shell to read the
 // contract. A skill directory is copied whole so adjacent assets keep working;
-// a standalone file is copied under a directory of its own.
+// a standalone file is copied under a directory of its own. One source file is
+// copied once even if the caller lists it twice: the same asset under two names
+// reads as two contracts. Same-named skills from different directories keep
+// both copies, suffixed.
 func Stage(workDir string, paths []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -138,6 +144,7 @@ func Stage(workDir string, paths []string) ([]string, error) {
 	}
 	var out []string
 	used := make(map[string]bool, len(paths))
+	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		p = strings.TrimSpace(p)
 		if p == "" {
@@ -147,6 +154,10 @@ func Stage(workDir string, paths []string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取技能 %s：%w", p, err)
 		}
+		if seen[abs] {
+			continue // the same source staged twice is one file, not two contracts
+		}
+		seen[abs] = true
 		info, err := os.Stat(abs)
 		if err != nil {
 			return nil, fmt.Errorf("读取技能 %s：%w", p, err)
@@ -218,6 +229,9 @@ func stageSkillName(abs string) string {
 // A bare name is looked up under base/<name>/SKILL.md (the extracted copy); a
 // path is used as given. An explicit selection must resolve completely: a
 // partial list would silently discard part of the operator's run contract.
+// Role-only material (frontmatter internal: true) is refused: the commander
+// skill and the report outline belong to their own roles, and the marker that
+// hides them from the harness list must mean the same thing here.
 func Resolve(list []string, base string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
@@ -226,27 +240,100 @@ func Resolve(list []string, base string) ([]string, error) {
 		if item == "" {
 			continue
 		}
-		p := item
-		if !strings.ContainsAny(item, `/\\`) && !strings.HasSuffix(strings.ToLower(item), ".md") {
-			p = filepath.Join(base, item, "SKILL.md")
-		}
-		if abs, err := filepath.Abs(p); err == nil {
-			p = abs
+		p, err := ResolveOne(item, base)
+		if err != nil {
+			return nil, err
 		}
 		if seen[p] {
 			continue
-		}
-		st, err := os.Stat(p)
-		if err != nil {
-			return nil, fmt.Errorf("读取技能 %s：%w", item, err)
-		}
-		if !st.Mode().IsRegular() || st.Size() == 0 {
-			return nil, fmt.Errorf("技能文件为空或不是普通文件：%s", item)
 		}
 		seen[p] = true
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// ResolveOne applies Resolve's rules to one entry. Callers that must report
+// which entry of a selection failed use it instead of parsing Resolve's error:
+// the same rejection can come from an instance-level default or from the intent
+// itself, and the way out differs.
+func ResolveOne(item, base string) (string, error) {
+	item = strings.TrimSpace(item)
+	if item == "" {
+		return "", fmt.Errorf("技能名为空")
+	}
+	p := item
+	if !strings.ContainsAny(item, `/\\`) && !strings.HasSuffix(strings.ToLower(item), ".md") {
+		p = filepath.Join(base, item, "SKILL.md")
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", fmt.Errorf("读取技能 %s：%w", item, err)
+	}
+	if !st.Mode().IsRegular() || st.Size() == 0 {
+		return "", fmt.Errorf("技能文件为空或不是普通文件：%s", item)
+	}
+	if isRoleOnlyFile(p) {
+		return "", fmt.Errorf("技能 %s 是角色专用材料（internal: true），不作为执行者候选", item)
+	}
+	return p, nil
+}
+
+// isRoleOnlyFile reports whether a skill file declares itself role material.
+// The marker is the same one the harness reads, so display and selection cannot
+// drift apart: a file hidden from the executor skill list is also refused here.
+// A file that cannot be read is left to the caller's stat/read error.
+func isRoleOnlyFile(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
+		return false
+	}
+	end := strings.Index(text[4:], "\n---")
+	if end < 0 {
+		return false
+	}
+	for _, line := range strings.Split(text[4:4+end], "\n") {
+		if strings.TrimSpace(line) == "internal: true" {
+			return true
+		}
+	}
+	return false
+}
+
+// Installed lists the skill names a dispatch can resolve from base: a
+// directory holding a non-empty SKILL.md that is not role material, sorted. It
+// performs the same lookup Resolve does for a bare name, so a name in this list
+// is selectable and every other name would fail dispatch after the intent was
+// already recorded.
+func Installed(base string) []string {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		p := filepath.Join(base, e.Name(), "SKILL.md")
+		st, err := os.Stat(p)
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			continue
+		}
+		if isRoleOnlyFile(p) {
+			continue
+		}
+		out = append(out, e.Name())
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Names lists the embedded skill names, for help text and diagnostics.

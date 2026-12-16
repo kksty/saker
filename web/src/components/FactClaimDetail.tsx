@@ -16,6 +16,7 @@ import { fmtTime, statusKind, statusLabel } from '@/lib/format'
 import {
   claimReviewSummary,
   claimVersionLabel,
+  isReviewAttempt,
   reviewCoversCurrentClaim,
   reviewVersionLabel,
   sortReviewsNewestFirst,
@@ -31,8 +32,13 @@ export function FactClaimDetail({
 }) {
   const summary = useMemo(() => claimReviewSummary(fact, reviews), [fact, reviews])
   const sortedReviews = useMemo(() => sortReviewsNewestFirst(reviews), [reviews])
+  const judgments = useMemo(() => sortedReviews.filter((r) => !isReviewAttempt(r)), [sortedReviews])
+  const attempts = useMemo(() => sortedReviews.filter(isReviewAttempt), [sortedReviews])
   const needsAttention =
-    summary.state === 'stale' || summary.state === 'changed' || summary.state === 'unbound'
+    summary.state === 'stale' ||
+    summary.state === 'changed' ||
+    summary.state === 'unbound' ||
+    summary.state === 'attempt_only'
 
   return (
     <div className="space-y-2.5" data-fact-claim-detail>
@@ -78,19 +84,22 @@ export function FactClaimDetail({
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2.5">
-        <span className="saker-eyebrow">核验记录（{sortedReviews.length}）</span>
+        <span className="saker-eyebrow">核验记录（{judgments.length}）</span>
         {summary.proved && (
           <span className="font-mono text-[11px] saker-nums text-ink-3" title="最近一次通过结论所证明的断言版本">
             最近通过 {reviewVersionLabel(summary.proved.review)}
           </span>
         )}
       </div>
-      {sortedReviews.length === 0 ? (
-        <div className="text-[12px] text-ink-3">没有核验记录</div>
+      {judgments.length === 0 ? (
+        <div className="text-[12px] text-ink-3">
+          {attempts.length > 0 ? '还没有有效核验记录：下面只有未交卷的复核尝试。' : '没有核验记录'}
+        </div>
       ) : (
         <div className="space-y-1.5">
-          {sortedReviews.map((review) => {
+          {judgments.map((review) => {
             const covers = reviewCoversCurrentClaim(review, fact)
+            const basisMissing = review.verdict === 'pass' && !review.notes?.trim() && !review.diagnostic?.trim()
             return (
               <div
                 key={review.id}
@@ -115,13 +124,29 @@ export function FactClaimDetail({
                       旧断言
                     </Badge>
                   )}
+                  {basisMissing && (
+                    <Badge size="sm" variant="warning" title="pass 没有 notes/proof：判定存在，依据缺口未补">
+                      依据缺口
+                    </Badge>
+                  )}
                   <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">
                     {fmtTime(review.created_at)}
                   </span>
                 </div>
-                {review.notes && (
-                  <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2">
-                    {review.notes}
+                {basisMissing ? (
+                  <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-3">
+                    这次 pass 没有写理由或证明：依据缺口已标明，不从判定本身补理由。
+                  </div>
+                ) : (
+                  review.notes && (
+                    <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2">
+                      {review.notes}
+                    </div>
+                  )
+                )}
+                {review.diagnostic && (
+                  <div className="saker-break mt-1 rounded border border-warning/30 bg-warning/[0.06] px-2 py-1 text-[12px] leading-relaxed text-ink-2">
+                    <span className="font-medium">平台诊断</span>（不是复核者的说明）：{review.diagnostic}
                   </div>
                 )}
                 {review.verifier_run && (
@@ -132,6 +157,36 @@ export function FactClaimDetail({
               </div>
             )
           })}
+        </div>
+      )}
+      {attempts.length > 0 && (
+        <div className="space-y-1.5" data-testid="review-attempts">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="saker-eyebrow">复核尝试（{attempts.length}，未交卷，不算判定）</span>
+          </div>
+          {attempts.map((attempt) => (
+            <div
+              key={attempt.id}
+              className="rounded-md border border-hairline bg-surface-2/30 px-2.5 py-1.5"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge size="sm" variant="warning" title="这次复核运行没有交回可用的判定，记录的是尝试，不是模型意见">
+                  未交卷
+                </Badge>
+                <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">
+                  {fmtTime(attempt.created_at)}
+                </span>
+              </div>
+              <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2">
+                {attempt.diagnostic || '平台没有记录失败原因。'}
+              </div>
+              {attempt.verifier_run && (
+                <div className="truncate font-mono text-[11px] text-ink-3" title={attempt.verifier_run}>
+                  复核 run {attempt.verifier_run}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -37,7 +37,12 @@ export function groupRunHistory(runs: readonly Run[], orderBy: (run: Run) => str
 }
 
 /** An explicit run pins history; choosing a group follows its latest run. */
-export function selectRunHistory(groups: readonly RunGroup[], runID: string | null, groupKey: string | null) {
+export function selectRunHistory(groups: readonly RunGroup[], runID: string | null, groupKey: string | null, sessionID: string | null = null) {
+  if (!runID && sessionID) {
+    const group = groups.find(g => g.runs.some(r => r.session_id === sessionID))
+    const run = group?.runs.find(r => r.session_id === sessionID)
+    return { group: group ?? null, run: run ?? null }
+  }
   const group = runID
     ? groups.find(g => g.runs.some(r => r.id === runID))
     : groupKey ? groups.find(g => g.key === groupKey) : groups[0]
@@ -52,7 +57,7 @@ export type ExecutorKind = 'executor' | 'commander' | 'verifier' | 'report' | 's
  *  pt_in_<intent id>, plus the harness session the newest attempt ran in. */
 export interface RunExecutor {
   kind: ExecutorKind
-  /** Primary name: the direction dispatched to, or the support role. */
+  /** Intent title or support role. */
   label: string
   /** Executor participant id (commander / pt_in_…); empty for support jobs. */
   participantID: string
@@ -62,11 +67,20 @@ export interface RunExecutor {
   detail: string
 }
 
+/** Stable address of the intent, defined by internal/collab.ParticipantID. */
+export function executorAddress(intentID: string) {
+  return 'pt_' + intentID
+}
+
 /** Participants are the executors; index them by the intent they execute. */
 export function participantsByIntent(people: readonly Participant[]): Map<string, Participant> {
   const byIntent = new Map<string, Participant>()
   for (const person of people) {
-    if (person.intent_id) byIntent.set(person.intent_id, person)
+    if (!person.intent_id) continue
+    // An additional address for the same intent must not overwrite that identity.
+    if (!byIntent.has(person.intent_id) || person.id === executorAddress(person.intent_id)) {
+      byIntent.set(person.intent_id, person)
+    }
   }
   return byIntent
 }
@@ -120,7 +134,7 @@ export function runExecutor(
       detail: [run.purpose, session].filter(Boolean).join(' · '),
     }
   }
-  const participantID = participant?.id ?? (run.intent_id ? `pt_${run.intent_id}` : '')
+  const participantID = participant?.id ?? (run.intent_id ? executorAddress(run.intent_id) : '')
   const label = intent?.title || participant?.title || run.intent_id || '执行者'
   return {
     kind: 'executor',
@@ -129,4 +143,13 @@ export function runExecutor(
     sessionID,
     detail: [participantID ? `执行者 ${participantID}` : '', session].filter(Boolean).join(' · '),
   }
+}
+
+// Session and call identify the old record. Keep unrelated view filters on navigation.
+export function runSelectionQuery(search: string, target: { run: string } | { group: string }): string {
+  const params = new URLSearchParams(search)
+  for (const key of ['run', 'run_group', 'session', 'call']) params.delete(key)
+  if ('run' in target) params.set('run', target.run)
+  else params.set('run_group', target.group)
+  return params.toString()
 }

@@ -67,12 +67,27 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 			clipRunes(df.Title, 80)))
 		df.FromFactIDs = nil
 	}
-	if df.Confidence != "observed" && df.Confidence != "inferred" {
-		df.Confidence = "observed"
+	// Empty means "not declared". An unknown value is reported and left empty;
+	// it is never rewritten into observed/dynamic.
+	rawConfidence := df.Confidence
+	df.Confidence = strings.ToLower(strings.TrimSpace(rawConfidence))
+	switch df.Confidence {
+	case "", "observed", "inferred":
+	default:
+		df.Confidence = ""
+		warnings = append(warnings, fmt.Sprintf(
+			"事实「%s」的 confidence %q 不在 observed|inferred 内，已忽略该值，事实本身保留",
+			clipRunes(df.Title, 80), clipRunes(rawConfidence, 40)))
 	}
-	df.Proof = strings.ToLower(strings.TrimSpace(df.Proof))
-	if df.Proof != "static" {
-		df.Proof = "dynamic"
+	rawProof := df.Proof
+	df.Proof = strings.ToLower(strings.TrimSpace(rawProof))
+	switch df.Proof {
+	case "", "static", "dynamic":
+	default:
+		df.Proof = ""
+		warnings = append(warnings, fmt.Sprintf(
+			"事实「%s」的 proof %q 不在 dynamic|static 内，已忽略该值，事实本身保留",
+			clipRunes(df.Title, 80), clipRunes(rawProof, 40)))
 	}
 	if raw := strings.TrimSpace(df.Severity); raw != "" {
 		df.Severity = model.NormalizeSeverity(raw)
@@ -84,6 +99,9 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	}
 	if df.ObservedAt != nil && df.ObservedAt.IsZero() {
 		df.ObservedAt = nil
+	}
+	if df.EffectiveAt != nil && df.EffectiveAt.IsZero() {
+		df.EffectiveAt = nil
 	}
 	evidence, from, conditions, refs, evidenceWarnings, ok := resolveEvidenceRefs(casesRoot, workDir, df.Title, df.EvidenceRaw)
 	warnings = append(warnings, evidenceWarnings...)
@@ -184,15 +202,12 @@ func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df Declared
 	if !valid {
 		return ApplyResult{}, warnings, fmt.Errorf("%w：打法的来源事实无法解析，未落库", ErrInvalidDeclaration)
 	}
-	pb, written, err := g.Store.UpsertPlaybook(playbookFromDeclaration(runID, intentID, df, resolved))
+	pb, receipt, err := g.Store.UpsertPlaybookReceipt(playbookFromDeclaration(runID, intentID, df, resolved))
 	if err != nil {
 		return ApplyResult{}, warnings, err
 	}
-	// UpsertPlaybook reports "written" for both a new row and an updated one.
-	// The entry's response reports "created" instead, so an identical repeat
-	// reads as changed:false; a create stamps CreatedAt and UpdatedAt together,
-	// an update only moves UpdatedAt.
-	created := written && pb.CreatedAt.Equal(pb.UpdatedAt)
+	// The declaration receipt counts new rows, not refreshes.
+	created := receipt.Created
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
 	if !pb.Confirmed(knownFacts) {
 		detail := pb.SourceProblem(knownFacts)

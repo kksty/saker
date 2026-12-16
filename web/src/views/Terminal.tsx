@@ -14,7 +14,7 @@ const NodeTerminal = lazy(() =>
 
 function TerminalFallback() {
   return (
-    <div className="saker-panel flex h-full min-h-[160px] flex-col gap-3 rounded-xl p-4" aria-busy="true">
+    <div className="saker-panel flex h-full min-h-[160px] flex-col gap-3 rounded-xl p-4" role="status" aria-busy="true">
       <span className="text-[12px] text-ink-2">终端内核加载中…</span>
       <SkeletonList count={4} />
     </div>

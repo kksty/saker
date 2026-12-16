@@ -206,22 +206,53 @@ func (s *Server) goalsClosed() bool {
 	return active > 0
 }
 
-// hasOperatorInput reports whether the commander has IOA mail it has not read
-// yet. Mechanical fact notices are bookkeeping, not a new direction.
-func (s *Server) hasOperatorInput() bool {
+// operatorInputState is the outcome of the one read behind "a closed engagement
+// has a message to act on". A read error is its own answer: it is neither "no
+// mail" nor "mail", and turning it into false made an unreadable queue look like
+// a finished project (docs/05 §3). A row counts as conversation only when the
+// record says so (kind/content_type); the sender field is attribution, not the
+// classification.
+type operatorInputState struct {
+	Messages int
+	Notices  int
+	Err      error
+}
+
+// Queued reports a readable, non-empty conversation queue.
+func (st operatorInputState) Queued() bool { return st.Err == nil && st.Messages > 0 }
+
+// Unreadable reports that the queue could not be read, so both "queued" and
+// "empty" are unknown.
+func (st operatorInputState) Unreadable() bool { return st.Err != nil }
+
+// operatorInputState reads the commander's IOA mail at its cursor. The read only
+// answers what is waiting; whether this round lists it is decided by
+// startupInboxDetailed, which is the only place the prompt text is built.
+func (s *Server) operatorInputState() operatorInputState {
 	if s == nil || s.Store == nil || s.NativeInbox == nil {
-		return false
+		// No ledger or no IOA projection: there is no queue to read, which is a
+		// known empty answer (an audit-only instance has no native mail), not a
+		// failed read.
+		return operatorInputState{}
 	}
 	msgs, err := s.NativeInbox(collab.CommanderID, s.Store.NativeInboxCursor(collab.CommanderID))
 	if err != nil {
-		return false
+		return operatorInputState{Err: err}
 	}
+	var out operatorInputState
 	for _, m := range msgs {
-		if !nativeMessageIsNotice(m) {
-			return true
+		// The construction path skips rows without an id or a body; counting them
+		// here would report a queue that can never be listed.
+		if strings.TrimSpace(m.IOAMessageID) == "" || strings.TrimSpace(m.Text) == "" {
+			continue
+		}
+		if nativeMessageIsNotice(m) {
+			out.Notices++
+		} else {
+			out.Messages++
 		}
 	}
-	return false
+	return out
 }
 
 // closedRoundSection scopes a round that only exists because the operator spoke
@@ -232,6 +263,48 @@ const closedRoundSection = `
 ## 已收口项目的补测轮
 所有终点目标都已达成，完成收据保持不变。本轮之所以开轮，是因为队列里有操作员/执行者消息：按这些消息和当前有效指令处理，产出照常写成事实（结论仍需证据，候选仍按复核规则处理）。不要创建、改写或追加目标，也不要把本轮工作说成新的目标达成；如果消息要求的工作已经超出这些目标的范围，先说明并请操作员追加目标。处理完就结束本轮：没有待办时项目会再次自动暂停。
 `
+
+// closedRoundInputUnreadableSection scopes a round whose reason cannot be
+// verified. It must not claim a message exists, and it must not claim the queue
+// is empty either: both are unknown while the read fails.
+const closedRoundInputUnreadableSection = `
+## 已收口项目的补测轮（消息读取失败）
+所有终点目标都已达成，完成收据保持不变。本轮无法读取 IOA 消息队列（读取失败，原因见运行记录），因此不能确认是否有操作员/执行者留言。不要据此声称收到或没收到消息，也不要创建、改写或追加目标；按现有输入处理，没有可做的事就结束本轮。
+`
+
+// closedRoundHeldSection scopes a round where a conversation is known to be
+// queued but this prompt's bounds did not carry its text. Construction is not
+// reading: the round must not act as if it saw the body, and the row stays at
+// the cursor for a later run.
+const closedRoundHeldSection = `
+## 已收口项目的补测轮（消息未列出）
+所有终点目标都已达成，完成收据保持不变。队列里还有未列出的操作员/执行者消息：本次输入受条数或字节上限限制，没有带上正文。不要按没有看到的正文推断或声称已读；正文仍在 IOA，按后续运行或通信页查看。不要创建、改写或追加目标，没有可做的事就结束本轮。
+`
+
+// closedRoundPrefix picks the scoping section for a commander round. It is a
+// pure decision so the four read states can be tested apart from the round:
+// open project (no section), closed with nothing read, closed with an unreadable
+// queue, closed with a listed conversation, and closed with a queued but
+// unlisted conversation.
+//
+// The rendered section wins over the state read: when the prompt lists a
+// conversation, that is what the model can read, whatever a later queue read
+// says. The state read is only consulted when nothing was listed, so a caller
+// that lists a row does not spend a second projection read.
+func closedRoundPrefix(closed bool, state operatorInputState, injection inboxInjection) string {
+	if !closed {
+		return ""
+	}
+	switch {
+	case injection.ConversationShown:
+		return closedRoundSection
+	case state.Unreadable() || injection.ReadFailed:
+		return closedRoundInputUnreadableSection
+	case state.Queued():
+		return closedRoundHeldSection
+	}
+	return ""
+}
 
 // continueWork reports whether an explicit resume has anything to act on.
 //

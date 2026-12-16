@@ -69,9 +69,14 @@ func TestCompletedActionWithoutRecordedStateFactStaysVisible(t *testing.T) {
 	}
 
 	// A fact the *acting* direction's peer recorded on the same entity after the
-	// action closes the gap: coordination is per entity, not per intent.
+	// action closes the gap: coordination is per entity, not per intent. The
+	// closing fact must carry an evidence-backed observation time at/after the
+	// completion — a merely late ledger entry no longer counts (see the
+	// observation-order tests below).
+	observedAfterAction := base.Add(47 * time.Minute)
 	db.Facts = append(db.Facts, model.Fact{ID: "f_new", IntentID: "in_b", Kind: "host", Title: "10.0.185.16",
-		Summary: "internal network moved to 172.19", EntityRef: entity, CreatedAt: base.Add(48 * time.Minute)})
+		Summary: "internal network moved to 172.19", EntityRef: entity,
+		ObservedAt: &observedAfterAction, CreatedAt: base.Add(48 * time.Minute)})
 	if got := BuildFromDB(db, 20).Coordination; got != nil && got.UnreconciledTotal != 0 {
 		t.Fatalf("a post-action fact on the entity did not reconcile: %+v", got.Unreconciled)
 	}
@@ -215,4 +220,129 @@ func entityRow(t *testing.T, c *Coordination, ref string) EntityOccupancy {
 	}
 	t.Fatalf("entity %s not on the board: %+v", ref, c.Entities)
 	return EntityOccupancy{}
+}
+
+// 入账顺序与观察顺序必须分开：账本记录的 created_at 只说明这条材料何时进入账本，
+// 不说明现场何时被看到。10:02 声明「观察于 18:00」的样本不能因为 18:00 更晚就排
+// 成最新观察，也不能消除一次变更之后的观察缺口；恰好 11:00 观察、11:01 入账的
+// 另一条才是有依据的观察。矛盾时把两个原值、出处和差值并列交给读者。
+//
+// 旧实现用 stateFactTime 在缺失 observed_at 时取 created_at，于是晚入账的无时间
+// 材料会被读成「之后观察过」，18:00 的未来观察也会直接顶掉真实观察。
+func TestObservationOrderSeparatesEnteredFromEvidencedTime(t *testing.T) {
+	base := time.Date(2026, 12, 13, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	const entity = "host:10.0.0.7"
+	conflictingObserved := base.Add(8 * time.Hour) // 18:00
+	realObserved := base.Add(time.Hour)            // 11:00
+	db := store.DB{
+		Intents: []model.Intent{
+			{ID: "in_a", Title: "route A", Status: model.StatusRunning, InterestEntityRefs: []string{entity}},
+		},
+		Facts: []model.Fact{
+			{ID: "f_conflict", Kind: "host", EntityRef: entity, ClaimVersion: 1,
+				ObservedAt: &conflictingObserved, CreatedAt: base.Add(2 * time.Minute)}, // 10:02 声明观察于 18:00
+			{ID: "f_real", Kind: "host", EntityRef: entity, ClaimVersion: 1,
+				ObservedAt: &realObserved, CreatedAt: base.Add(61 * time.Minute)}, // 11:00 观察、11:01 入账
+		},
+		Actions: []model.ExternalAction{
+			{ID: "ax_1", IntentID: "in_a", Name: "restart service", State: model.ActionCompleted,
+				EntityRef: entity, Version: 2,
+				CreatedAt: base.Add(80 * time.Minute), UpdatedAt: base.Add(90 * time.Minute)}, // 11:30 完成
+		},
+	}
+
+	v := BuildFromDB(db, 20)
+	c := v.Coordination
+	if c == nil {
+		t.Fatal("coordination missing")
+	}
+	occ := entityRow(t, c, entity)
+	// 入账顺序：最新一条是 11:01 入账的 f_real。旧字段 LastFactAt 只表达入账。
+	if occ.LastFactAt == nil || !occ.LastFactAt.Equal(base.Add(61*time.Minute)) {
+		t.Fatalf("入账顺序 LastFactAt = %v, want 11:01", occ.LastFactAt)
+	}
+	// 有依据的观察顺序：只有 11:00，不能让 18:00 的矛盾值成为「最新观察」。
+	if occ.LastObservedAt == nil || !occ.LastObservedAt.Equal(realObserved) {
+		t.Fatalf("有依据的最晚观察 = %v, want 11:00（18:00 是矛盾值）", occ.LastObservedAt)
+	}
+	if occ.TimeConflictCount != 1 || len(occ.TimeConflicts) != 1 {
+		t.Fatalf("矛盾时间 = %+v, want f_conflict 一条", occ.TimeConflicts)
+	}
+	conflict := occ.TimeConflicts[0]
+	if conflict.Fact != "f_conflict" || !conflict.ObservedAt.Equal(conflictingObserved) ||
+		!conflict.EnteredAt.Equal(base.Add(2*time.Minute)) ||
+		conflict.DifferenceSeconds != int64((7*time.Hour+58*time.Minute)/time.Second) {
+		t.Fatalf("矛盾时间没有并列原值/出处/差值: %+v", conflict)
+	}
+	// 11:30 的变更之后没有有依据的观察：11:00 在它之前，18:00 不能算数。
+	if c.UnreconciledTotal != 1 || len(c.Unreconciled) != 1 {
+		t.Fatalf("变更后的观察缺口 = %+v, want 仍保留", c.Unreconciled)
+	}
+	row := c.Unreconciled[0]
+	if row.Status != ActionNoStateFact {
+		t.Fatalf("gap status = %q", row.Status)
+	}
+	if row.LastObservedAt == nil || !row.LastObservedAt.Equal(realObserved) {
+		t.Fatalf("gap 的已证观察 = %v, want 11:00", row.LastObservedAt)
+	}
+	if row.TimeConflictCount != 1 {
+		t.Fatalf("gap 没说明 18:00 不参与判断: %+v", row)
+	}
+}
+
+// 晚入账但没有任何观察时间的材料不能证明先后：11:00 完成变更，11:05 才入账的
+// 无时间事实既不能关闭缺口，也不能被读成「变更之后的观察」。
+func TestLateEnteredFactWithoutObservedAtCannotProveOrder(t *testing.T) {
+	base := time.Date(2026, 12, 13, 11, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	const entity = "host:10.0.0.8"
+	db := store.DB{
+		Facts: []model.Fact{
+			{ID: "f_late", Kind: "host", EntityRef: entity, CreatedAt: base.Add(5 * time.Minute), Summary: "topology changed"},
+		},
+		Actions: []model.ExternalAction{
+			{ID: "ax_2", IntentID: "in_a", Name: "restart service", State: model.ActionCompleted,
+				EntityRef: entity, Version: 2, CreatedAt: base, UpdatedAt: base},
+		},
+	}
+	c := BuildFromDB(db, 20).Coordination
+	if c == nil || c.UnreconciledTotal != 1 || len(c.Unreconciled) != 1 {
+		t.Fatalf("无观察时间的晚入账材料消除了缺口: %+v", c)
+	}
+	gap := c.Unreconciled[0]
+	if gap.LastObservedAt != nil {
+		t.Fatalf("无观察时间被读成观察时间: %v", gap.LastObservedAt)
+	}
+	if gap.UnobservedFacts != 1 {
+		t.Fatalf("未说明无观察时间的材料数: %+v", gap)
+	}
+	if gap.LastEnteredAt == nil || !gap.LastEnteredAt.Equal(base.Add(5*time.Minute)) {
+		t.Fatalf("入账顺序 = %v, want 11:05", gap.LastEnteredAt)
+	}
+	occ := entityRow(t, c, entity)
+	if occ.LastObservedAt != nil {
+		t.Fatalf("无观察时间被读成观察时间: %v", occ.LastObservedAt)
+	}
+	if occ.ObservedUnknown != 1 {
+		t.Fatalf("无观察时间的计数 = %d, want 1", occ.ObservedUnknown)
+	}
+}
+
+// 有依据的观察时间在变更之后时，缺口应关闭：证据来自观察时间，不是入账时间。
+func TestEvidencedObservationAfterCompletionClosesGap(t *testing.T) {
+	base := time.Date(2026, 12, 13, 12, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	const entity = "host:10.0.0.9"
+	observed := base.Add(2 * time.Minute)
+	db := store.DB{
+		Facts: []model.Fact{
+			{ID: "f_state", Kind: "host", EntityRef: entity, ObservedAt: &observed, CreatedAt: base.Add(3 * time.Minute)},
+		},
+		Actions: []model.ExternalAction{
+			{ID: "ax_3", IntentID: "in_a", Name: "restart service", State: model.ActionCompleted,
+				EntityRef: entity, Version: 2, CreatedAt: base, UpdatedAt: base},
+		},
+	}
+	c := BuildFromDB(db, 20).Coordination
+	if c != nil && c.UnreconciledTotal != 0 {
+		t.Fatalf("有依据的变更后观察没有关闭缺口: %+v", c.Unreconciled)
+	}
 }

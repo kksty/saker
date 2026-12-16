@@ -1,51 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Saker</title>
   <defs>
-    <linearGradient id="tile" x1="8" y1="3" x2="53" y2="60" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#282a36"/>
-      <stop offset=".58" stop-color="#161a24"/>
-      <stop offset="1" stop-color="#10131c"/>
+    <linearGradient id="ember" x1="12" y1="6" x2="45" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff9265"/><stop offset=".48" stop-color="#ff5140"/><stop offset="1" stop-color="#d91e34"/>
     </linearGradient>
-    <linearGradient id="rim" x1="6" y1="3" x2="60" y2="61" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#757786"/>
-      <stop offset=".46" stop-color="#3f4352"/>
-      <stop offset="1" stop-color="#272b37"/>
-    </linearGradient>
-    <radialGradient id="reflection" cx="30" cy="23" r="32" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#f27b64" stop-opacity=".18"/>
-      <stop offset="1" stop-color="#f27b64" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="metal" x1="25" y1="12" x2="42" y2="52" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffae91"/>
-      <stop offset=".56" stop-color="#ff7d66"/>
-      <stop offset="1" stop-color="#f45d54"/>
-    </linearGradient>
-    <linearGradient id="crown" x1="29" y1="12" x2="40" y2="27" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffe0c4"/>
-      <stop offset="1" stop-color="#ffac8f"/>
-    </linearGradient>
-    <linearGradient id="plume" x1="22" y1="53" x2="44" y2="30" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fa695c"/>
-      <stop offset="1" stop-color="#ae362e"/>
-    </linearGradient>
-    <linearGradient id="beak" x1="49" y1="24" x2="55" y2="40" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffb69a"/>
-      <stop offset="1" stop-color="#ff654f"/>
-    </linearGradient>
-    <path id="falcon" fill-rule="evenodd" clip-rule="evenodd" d="
-      M8.5 29.2 23.4 17.2c4.7-3.8 10.9-5.7 16.5-4.3 6.1 1.4 10.3 5.8 11.4 11.8
-      l4.3 4.2c3 3.1 2.3 7.7-1.7 11.8l-1.4-4.7c-.6-2-2.8-3.2-5.5-3.2
-      -6.1 0-10.6 4.6-14.7 10.7-4.1 5.9-11.8 8.9-21.1 9.4L22 38.5l-7.8 2.1 8.5-12Z
-      M34.5 20.5 47 24.3l-5.6 6.6Z
-    "/>
-    <clipPath id="silhouette"><use href="#falcon"/></clipPath>
   </defs>
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="url(#tile)" stroke="url(#rim)" stroke-width="1.5"/>
-  <rect x="3.5" y="3.5" width="57" height="57" rx="13.5" fill="url(#reflection)"/>
-  <use href="#falcon" transform="translate(0 1.5)" fill="#07080c" opacity=".7"/>
-  <use href="#falcon" fill="url(#metal)"/>
-  <g clip-path="url(#silhouette)">
-    <path d="M8 30 26 10h17l9 15-5-.7-12.5-3.8Z" fill="url(#crown)"/>
-    <path d="m10 54 13-15 18.4-8.1L49 28l6 7-16 20Z" fill="url(#plume)"/>
-    <path d="m41.4 30.9 9.9-6.2 7.3 6.8-1.7 11.6-6.1-4.6-1.2-5.8Z" fill="url(#beak)"/>
-  </g>
+  <path fill="url(#ember)" fill-rule="evenodd" d="M1 9h33c10 0 15 3 20 10 8 3 10 8 8 18-4-5-9-7-15-5-8 3-15 13-23 26l2-17L7 53l17-23L5 23h23L1 9Zm30 9 12 8 8-5-20-3Z"/>
+  <path fill="#ffb088" d="M1 9h33c10 0 15 3 20 10L32 13 16 17Z" opacity=".44"/>
+  <path fill="#b8152b" d="m24 58 2-17 16-10-9 11Z" opacity=".65"/>
 </svg>

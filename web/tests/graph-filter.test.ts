@@ -187,6 +187,78 @@ test('hideDone also strips a surviving intent premise that pointed at a hidden f
   assert.deepEqual(out.intents[0].from_fact_ids, [])
 })
 
+test('hideNotes keeps notes that carry a relation and folds only standalone notes', () => {
+  const premise = fact('f_premise')
+  const ref = fact('f_ref')
+  const pin = fact('f_pin')
+  const alone = fact('f_alone')
+  const task = intent('in_a', {
+    from_fact_ids: ['f_premise'],
+    context_fact_ids: ['f_ref'],
+    pinned_fact_ids: ['f_pin'],
+  })
+  const out = filterGraphInputs(
+    { facts: [premise, ref, pin, alone], intents: [task], goals: [] },
+    { hideNotes: true, now: NOW },
+  )
+  assert.deepEqual(out.facts.map((f) => f.id), ['f_premise', 'f_ref', 'f_pin'])
+  assert.deepEqual(out.intents[0].from_fact_ids, ['f_premise'])
+  assert.deepEqual(out.intents[0].context_fact_ids, ['f_ref'])
+  assert.deepEqual(out.intents[0].pinned_fact_ids, ['f_pin'])
+  // With the switch off the standalone note is drawn again.
+  const visible = filterGraphInputs(
+    { facts: [premise, ref, pin, alone], intents: [task], goals: [] },
+    { hideNotes: false, now: NOW },
+  )
+  assert.ok(visible.facts.some((f) => f.id === 'f_alone'))
+})
+
+test('keepIds shows a deep-linked node despite the drawing switches', () => {
+  const note = fact('f_target')
+  const otherNote = fact('f_other')
+  const vuln = fact('f_vuln', { kind: 'vuln' })
+  const out = filterGraphInputs(
+    { facts: [note, otherNote, vuln], intents: [], goals: [] },
+    { hideNotes: true, hiddenKinds: new Set(['vuln']), now: NOW, keepIds: new Set(['f:f_target', 'f:f_vuln']) },
+  )
+  assert.deepEqual(out.facts.map((f) => f.id), ['f_target', 'f_vuln'])
+})
+
+test('hideDone does not keep a note referenced only by a hidden direction', () => {
+  const note = fact('f_premise')
+  const done = intent('in_done', { status: 'done', from_fact_ids: ['f_premise'] })
+  const live = intent('in_live', { status: 'running' })
+  const out = filterGraphInputs(
+    { facts: [note], intents: [done, live], goals: [] },
+    { hideDone: true, hideNotes: true, now: NOW },
+  )
+  assert.deepEqual(out.facts, [])
+})
+
+test('hideNotes keeps only notes a drawn goal can actually connect to', () => {
+  // Two facts share the goal's evidence: the older owner is outside the time
+  // window, so the graph will pick the newer one. A closed goal and an unmet
+  // goal draw no goal node; their cited notes must not stay as isolated dots.
+  const oldOwner = fact('f_old_owner', {
+    created_at: '2026-11-10T10:00:00Z',
+    evidence_ids: ['ev_goal'],
+  })
+  const newOwner = fact('f_new_owner', { evidence_ids: ['ev_goal'] })
+  const cited = fact('f_cited')
+  const closedCited = fact('f_closed_cited', { evidence_ids: ['ev_closed'] })
+  const unmetCited = fact('f_unmet_cited')
+  const goals = [
+    goal('g_open', { met: true, evidence_id: 'ev_goal', from: ['f_cited'] }),
+    goal('g_closed', { met: true, closed: true, evidence_id: 'ev_closed', from: ['f_closed_cited'] }),
+    goal('g_unmet', { met: false, from: ['f_unmet_cited'] }),
+  ]
+  const out = filterGraphInputs(
+    { facts: [oldOwner, newOwner, cited, closedCited, unmetCited], intents: [], goals },
+    { hideNotes: true, timeRange: '24h', now: NOW },
+  )
+  assert.deepEqual(out.facts.map((f) => f.id), ['f_new_owner', 'f_cited'])
+})
+
 // ---- graphNodeOrder ----
 
 test('graphNodeOrder is depth, then y, then x, then id — and never mutates', () => {

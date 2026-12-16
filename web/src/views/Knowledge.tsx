@@ -1,5 +1,8 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, FilePlus2, RefreshCw, Search, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { TabBar } from '@/components/TabBar'
+import { cn } from '@cyber/theme'
+import { BookOpen, ChevronDown, Files, FilePlus2, RefreshCw, Search, Tag, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -11,11 +14,10 @@ import {
   ListRow,
   SkeletonList,
   Spinner,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   Textarea,
   useConfirm,
+  ToggleGroup,
+  ToggleGroupItem,
 } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
@@ -26,6 +28,7 @@ const blank = (): KBEntry => ({id: '', title: '', description: '', detail: '', s
 const lines = (s: string) => s.split('\n').map(v => v.trim()).filter(Boolean)
 const noEntries: readonly KBEntry[] = []
 const noCandidates: readonly KBCandidate[] = []
+const tagPanelID = 'knowledge-tag-filters'
 
 // Built-in entries ship in the binary and belong to the repository; instance
 // entries live only in this instance's data directory. An instance entry may
@@ -34,6 +37,54 @@ function layerBadge(entry: KBEntry): { label: string; variant: 'muted' | 'primar
   if (entry.origin === 'builtin') return {label: '内置', variant: 'muted'}
   if (entry.covers_builtin) return {label: '实例覆盖内置', variant: 'warning'}
   return {label: '实例', variant: 'primary'}
+}
+
+// The edit form changes two things: the entry fields and the promotion reason.
+// Keep a copy of both when editing starts so a row click can tell a real draft
+// from an untouched form. save() trims the tag and source-ref inputs before it
+// writes, so the dirty check compares that same trimmed shape: a stray comma or
+// blank line that would be written away is not an unsaved change.
+export interface KBEditBaseline {
+  entry: KBEntry
+  reason: string
+}
+
+type KBEditing = {
+  entry: KBEntry
+  reason: string
+  base_revision: string
+  id_locked: boolean
+  source?: {id: string; project: string; updated_at: string}
+  id?: string
+  version?: number
+  baseline: KBEditBaseline
+}
+
+function kbEntryFingerprint(entry: KBEntry): string {
+  const record = {
+    ...entry,
+    tags: (entry.tags ?? []).map(t => t.trim()).filter(Boolean),
+    source_refs: (entry.source_refs ?? []).map(v => v.trim()).filter(Boolean),
+  } as Record<string, unknown>
+  return JSON.stringify(Object.keys(record).filter(key => record[key] !== undefined).sort().map(key => [key, record[key]]))
+}
+
+export function kbEditBaseline(entry: KBEntry, reason: string): KBEditBaseline {
+  return {
+    // Copy the arrays the form can replace, so later edits to the source entry
+    // cannot leak into the starting point.
+    entry: {
+      ...entry,
+      ...(entry.tags ? { tags: [...entry.tags] } : {}),
+      ...(entry.source_refs ? { source_refs: [...entry.source_refs] } : {}),
+      ...(entry.commands ? { commands: [...entry.commands] } : {}),
+    },
+    reason,
+  }
+}
+
+export function kbDraftDirty(draft: Pick<KBEditing, 'entry' | 'reason'>, baseline: KBEditBaseline): boolean {
+  return draft.reason !== baseline.reason || kbEntryFingerprint(draft.entry) !== kbEntryFingerprint(baseline.entry)
 }
 
 export function Knowledge() {
@@ -50,8 +101,12 @@ export function Knowledge() {
   const [q, setQ] = useState('')
   const query = useDebounced(q, 150)
   const [tag, setTag] = useState<string | null>(null)
+  // Narrow screens fold the tag chips behind a summary disclosure so many tags
+  // cannot fill the first screen; the desktop layout keeps the chip row.
+  const [tagsOpen, setTagsOpen] = useState(false)
   const [selected, setSelected] = useState('')
-  const [editing, setEditing] = useState<{entry: KBEntry; reason: string; base_revision: string; id_locked: boolean; source?: {id: string; project: string; updated_at: string}; id?: string; version?: number} | null>(null)
+  const [editing, setEditing] = useState<KBEditing | null>(null)
+  const switching = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -72,25 +127,58 @@ export function Knowledge() {
     [rows, tag, needle],
   )
   const current = filtered.find(row => row.key === selected) ?? filtered[0]
-  const tags = useMemo(() => [...new Set(entries.flatMap(e => e.tags ?? []))].sort(), [entries])
+  const tags = useMemo(() => [...new Set(rows.flatMap(row => row.entry.tags ?? []))].sort(), [rows])
   // 选中的标签可能因条目被删除或重新加载而从 tags 消失：它不再渲染成可点的 chip，
   // 列表却会一直空着、刷新也救不回来。标签集合变化时清掉这个悬空筛选。
   useEffect(() => {
     if (tag && !tags.includes(tag)) setTag(null)
   }, [tag, tags])
+  const hasFilters = Boolean(q || tag || (tab === 'published' && layer !== 'all'))
+  const hasDetail = Boolean(current || editing || source.data || source.error || error || notice)
+  function clearFilters() {
+    setQ('')
+    setTag(null)
+    setLayer('all')
+  }
   const refresh = () => { list.reload(); drafts.reload() }
   const pendingCandidates = candidates.filter(c => !c.published).length
   async function act(action: () => Promise<unknown>, message: string) {
     setBusy(true); setError(''); setNotice('')
     try { await action(); refresh(); setNotice(message) }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    catch (e) { setError(errorText(e)) }
     finally { setBusy(false) }
   }
   function edit(entry: KBEntry, candidate?: KBCandidate, playbook?: Playbook) {
     sourceOpened.current = true
-    setEditing({entry: {...entry}, reason: candidate?.reason ?? '', base_revision: candidate?.base_revision ?? list.data?.revisions?.[entry.id] ?? '', id_locked:!!candidate?.id || !!entry.id, source:playbook ? {id:playbook.id,project:sourceProject,updated_at:playbook.updated_at} : undefined, id: candidate?.id, version: candidate?.version}); setError(''); setNotice('')
+    const reason = candidate?.reason ?? ''
+    setEditing({entry: {...entry}, reason, base_revision: candidate?.base_revision ?? list.data?.revisions?.[entry.id] ?? '', id_locked:!!candidate?.id || !!entry.id, source:playbook ? {id:playbook.id,project:sourceProject,updated_at:playbook.updated_at} : undefined, id: candidate?.id, version: candidate?.version, baseline: kbEditBaseline(entry, reason)}); setError(''); setNotice('')
   }
   useEffect(() => { if (source.data && !sourceOpened.current) edit({...blank(),title:source.data.title},undefined,source.data) }, [source.data])
+  // Switching the list used to discard the draft silently. Ask only when the
+  // form has real changes; tabs, sources and tags keep the draft without a
+  // prompt (see onTab/onValueChange/setTag above). The ref makes a repeated
+  // click or key press while the confirm is open a no-op, so one answer settles
+  // one switch.
+  async function openRow(key: string) {
+    if (busy || switching.current) return
+    if (editing && kbDraftDirty(editing, editing.baseline)) {
+      switching.current = true
+      try {
+        const discard = await confirm({
+          title: '放弃未保存的修改？',
+          description: '当前编辑内容尚未保存，切换条目会丢失这些修改。',
+          cancelLabel: '继续编辑',
+          confirmLabel: '放弃修改',
+          destructive: true,
+        })
+        if (!discard) return
+      } finally {
+        switching.current = false
+      }
+    }
+    setSelected(key)
+    setEditing(null)
+  }
   async function save(event: FormEvent) {
     event.preventDefault()
     if (!editing) return
@@ -119,15 +207,15 @@ export function Knowledge() {
   return (
     <Page
       title="世界知识"
-      subtitle={`${entries.length} 条已发布（内置 ${builtinCount} · 实例 ${instanceCount}） · ${pendingCandidates} 条待晋升 · 实例共享，按需检索`}
+      subtitle={!list.data || !drafts.data ? '实例共享，按需检索' : `${entries.length} 条已发布（内置 ${builtinCount} · 实例 ${instanceCount}） · ${pendingCandidates} 条待晋升 · 实例共享，按需检索`}
       className="@container"
       actions={
         <>
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => act(api.reloadKB, '已重新加载磁盘条目，查询立即使用新版本。')}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(api.reloadKB, '已重新加载磁盘条目，查询立即使用新版本。')}>
             <RefreshCw className="h-3.5 w-3.5" />重新加载
           </Button>
           {!editing && (
-            <Button size="xs" disabled={busy} onClick={() => edit(blank())}>
+            <Button size="sm" disabled={busy} onClick={() => edit(blank())}>
               <FilePlus2 className="h-3.5 w-3.5" />新建候选
             </Button>
           )}
@@ -136,33 +224,27 @@ export function Knowledge() {
       scroll={false}
     >
       <div className="flex h-full min-h-0 flex-col">
-        {/* One filter row: category tabs, search, tag filters and the match
-            count all at h-8 so the list starts high on the page. */}
-        <div className="shrink-0 border-b border-hairline px-4 py-3 sm:px-5">
+        <div className="shrink-0 border-b border-hairline px-4 sm:px-5">
+          <TabBar<typeof tab> local tab={tab} disabled={busy} ariaLabel="世界知识分栏" panelId="knowledge-panel"
+            tabs={[
+              { id: 'published', label: '已发布知识', icon: BookOpen, count: list.data ? entries.length : '—' },
+              { id: 'candidates', label: '晋升候选', icon: Files, count: drafts.data ? candidates.length : '—' },
+            ]}
+            onTab={value => { setTab(value); setSelected('') }}
+          />
+        </div>
+        {/* The draft is shared. Switching the list never discards edits. */}
+        <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-hairline px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
-            <Tabs value={tab} onValueChange={(value) => { setTab(value as 'published' | 'candidates'); setSelected(''); setEditing(null) }}>
-              <TabsList className="h-8">
-                <TabsTrigger value="published" className="h-6 gap-1.5 px-2.5 text-[12px]" disabled={busy}>
-                  已发布知识 <span className="saker-nums font-mono text-[11px] text-ink-3">{entries.length}</span>
-                </TabsTrigger>
-                <TabsTrigger value="candidates" className="h-6 gap-1.5 px-2.5 text-[12px]" disabled={busy}>
-                  晋升候选 <span className="saker-nums font-mono text-[11px] text-ink-3">{pendingCandidates}</span>
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
             {tab === 'published' && (
-              <div className="flex items-center gap-1" role="group" aria-label="按来源筛选">
+              <ToggleGroup value={layer} ariaLabel="按来源筛选" className="w-full @lg:w-auto"
+                onValueChange={value => { if (value !== layer) { setLayer(value as typeof layer); setSelected('') } }}>
                 {([['all', '全部', entries.length], ['builtin', '内置', builtinCount], ['instance', '实例', instanceCount]] as const).map(([value, label, count]) => (
-                  <Chip
-                    key={value}
-                    active={layer === value}
-                    onClick={() => { setLayer(value); setSelected(''); setEditing(null) }}
-                    className="h-7 px-2 text-[11px]"
-                  >
-                    {label} <span className="saker-nums font-mono text-[10px] text-ink-3">{count}</span>
-                  </Chip>
+                  <ToggleGroupItem key={value} value={value}>
+                    {label} <span className="saker-nums font-mono text-[11px] text-ink-3">{list.data ? count : '—'}</span>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
             <div className="relative min-w-[180px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" aria-hidden="true" />
@@ -174,30 +256,55 @@ export function Knowledge() {
                 className="h-8 pl-8 text-[12px]"
               />
             </div>
-            <span className="saker-nums shrink-0 font-mono text-[11px] text-ink-3">
-              显示 {filtered.length} / {rows.length}
+            {hasFilters && <Button size="sm" variant="ghost" onClick={clearFilters}>清空筛选</Button>}
+            <span role="status" aria-live="polite" className="saker-nums shrink-0 font-mono text-xs text-ink-3">
+              {(tab === 'published' ? list.data : drafts.data) ? `显示 ${filtered.length} / ${rows.length}` : '—'}
             </span>
             <Button size="sm" variant="ghost" disabled={busy} onClick={refresh}>刷新列表</Button>
           </div>
           {tags.length > 0 && (
-            <div className="mt-2 flex max-h-16 flex-wrap gap-1 overflow-auto">
-              {tag && (
-                <Chip active onClick={() => setTag(null)} className="text-[11px]">
-                  全部
-                </Chip>
-              )}
-              {tags.map(t => (
-                <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-[11px]">
-                  {t}
-                </Chip>
-              ))}
-            </div>
+            <>
+              {/* Many tags wrapped into a wall above the list on a phone. Narrow
+                  widths show the active tag as a summary and fold the chips
+                  behind it; the desktop layout keeps the chip row. */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-expanded={tagsOpen}
+                aria-controls={tagPanelID}
+                onClick={() => setTagsOpen(open => !open)}
+                className="mt-2 h-8 w-full justify-between gap-2 rounded-lg text-[12px] @lg:hidden"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Tag aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
+                  <span className="min-w-0 truncate">标签：{tag ?? '全部'}</span>
+                </span>
+                <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 text-ink-3 transition-transform', tagsOpen && 'rotate-180')} />
+              </Button>
+              <div
+                id={tagPanelID}
+                role="group"
+                aria-label="知识标签"
+                className={cn('flex-wrap gap-1.5', tagsOpen ? 'mt-2 flex' : 'hidden @lg:mt-2 @lg:flex')}
+              >
+                {tag && (
+                  <Button size="sm" variant="ghost" onClick={() => setTag(null)}>清除标签</Button>
+                )}
+                {tags.map(t => (
+                  <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="text-xs">
+                    {t}
+                  </Chip>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
-          <aside className="flex h-[min(42vh,22rem)] min-h-[280px] w-full shrink-0 flex-col border-b border-hairline @3xl:h-auto @3xl:min-h-0 @3xl:w-[320px] @3xl:border-b-0 @3xl:border-r @5xl:w-[360px]">
-            <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]">
+        <div role="tabpanel" id="knowledge-panel" aria-labelledby={`knowledge-panel-${tab}`}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
+          <aside className={hasDetail ? "flex max-h-[min(32dvh,18rem)] w-full shrink-0 flex-col border-b border-hairline @3xl:max-h-none @3xl:min-h-0 @3xl:w-[320px] @3xl:border-b-0 @3xl:border-r @5xl:w-[360px]" : "mx-auto flex w-full max-w-2xl flex-1 flex-col py-4"}>
+            <div className="min-h-0 flex-auto overflow-auto overscroll-contain p-2 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]">
               {(list.loading || drafts.loading) && <SkeletonList count={5} />}
               {errorCallout}
               {filtered.map((row, index) => {
@@ -207,7 +314,7 @@ export function Knowledge() {
                     key={row.key}
                     active={active}
                     disabled={busy}
-                    onClick={() => { setSelected(row.key); setEditing(null) }}
+                    onClick={() => { void openRow(row.key) }}
                     className={`mb-1 min-h-[56px] gap-2.5 px-2.5 py-2.5 ${index >= 8 ? '[contain-intrinsic-size:auto_4.5rem] [content-visibility:auto]' : ''}`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -225,7 +332,7 @@ export function Knowledge() {
                   </ListRow>
                 )
               })}
-              {!list.loading && !drafts.loading && filtered.length === 0 && (
+              {!list.loading && !drafts.loading && !(tab === 'published' ? list.error : drafts.error) && filtered.length === 0 && (
                 <EmptyState
                   compact
                   icon={BookOpen}
@@ -238,13 +345,9 @@ export function Knowledge() {
                 />
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-3 py-2 text-[11px] text-ink-3">
-              <span role="status" aria-live="polite" className="saker-nums font-mono">显示 {filtered.length} / {rows.length}</span>
-              <Button size="xs" variant="ghost" disabled={busy} onClick={refresh} className="ml-auto">刷新列表</Button>
-            </div>
           </aside>
 
-          <section className="min-h-[280px] min-w-0 flex-1 overflow-auto overscroll-contain @3xl:min-h-0">
+          <section hidden={!hasDetail} className="min-w-0 shrink-0 @3xl:min-h-0 @3xl:flex-1 @3xl:overflow-auto @3xl:overscroll-contain">
             <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
               {error && <div role="alert"><Callout tone="destructive">{error}</Callout></div>}
               {notice && <Callout tone="success">{notice}</Callout>}
@@ -330,6 +433,7 @@ export function Knowledge() {
                           {busy && <Spinner size="sm" className="h-3.5 w-3.5" />}
                           {busy ? '保存中…' : '保存候选'}
                         </Button>
+                        {/* 取消 is an explicit discard; it leaves the form without asking again. */}
                         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(null)}>取消</Button>
                       </div>
                     </fieldset>
@@ -360,7 +464,7 @@ export function Knowledge() {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Badge variant="muted" className="font-mono sm:hidden">{current.entry.id}</Badge>
                     {current.entry.tags?.map(t => (
-                      <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="h-6 px-2 text-[11px]">{t}</Chip>
+                      <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="px-2 text-xs">{t}</Chip>
                     ))}
                   </div>
                   {!current.candidate && (
@@ -398,19 +502,10 @@ export function Knowledge() {
                     {current.entry.source_refs?.map((ref, i) => <p key={i} className="break-all font-mono">{ref}</p>)}
                   </footer>
                 </Panel>
-              ) : (
-                <div className="saker-panel rounded-xl">
-                  <EmptyState
-                    icon={BookOpen}
-                    title="尚无知识"
-                    description="从左侧选择条目，或点右上角「新建候选」补充事实与来源后发布。内置条目随 saker 二进制发布，实例条目只属于当前实例。"
-                    action={<Button size="sm" variant="outline" disabled={busy} onClick={() => edit(blank())}><FilePlus2 className="h-3.5 w-3.5" />新建候选</Button>}
-                  />
-                </div>
-              )}
+              ) : null}
 
               <p className="rounded-lg border border-hairline bg-surface-2/40 p-3 text-[12px] leading-6 text-ink-3">
-                内置条目随 saker 二进制发布，只有仓库作者维护 <code className="font-mono text-[11px] text-ink-2">internal/kb/assets/entries</code>；本页的发布和删除只写当前实例的 <code className="font-mono text-[11px] text-ink-2">&lt;data&gt;/kb</code>，不会进入仓库，也没有导入脚本。
+                内置条目随 Saker 发布。在这里发布或删除条目只影响当前实例。
               </p>
             </div>
           </section>

@@ -69,6 +69,8 @@ func reportRunFixture(t *testing.T) (st *store.Store, caseRoot string, fact mode
 // writeCompleteReport writes the two artifacts Validate expects, referencing the
 // evidence copy the generator has already made. The body is deliberately
 // free-form: only findings.json and the evidence it cites are structural.
+// The review record is copied from the frozen snapshot, exactly as the report
+// skill requires: the validator compares it with the same file.
 func writeCompleteReport(t *testing.T, workDir, factID, evidenceRel string) {
 	t.Helper()
 	writeFile := func(rel, body string) {
@@ -81,11 +83,20 @@ func writeCompleteReport(t *testing.T, workDir, factID, evidenceRel string) {
 			t.Fatal(err)
 		}
 	}
+	s := readSnapshotFile(t, workDir)
+	var review *ReviewRecord
+	for _, f := range s.Facts {
+		if f.ID == factID {
+			review = f.Review
+			break
+		}
+	}
 	findings, err := json.Marshal([]Finding{{
 		Fact: factID, FactClaimVersion: 1, Title: "/admin 越权",
 		Description:  "普通用户可直接读取 /admin 的全部订单",
 		Reproduction: "用普通用户会话 GET /admin，返回 200 与全部订单",
 		Evidence:     []string{evidenceRel},
+		Review:       review,
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +192,8 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 	if meta.Status != StatusReady {
 		t.Fatalf("report status = %q, want ready; checks = %+v", meta.Status, meta.Checks)
 	}
-	if len(meta.Checks) != 6 {
-		t.Fatalf("checks = %+v, want six report checks", meta.Checks)
+	if len(meta.Checks) != 9 {
+		t.Fatalf("checks = %+v, want nine report checks", meta.Checks)
 	}
 	for _, c := range meta.Checks {
 		if !c.OK {
@@ -446,4 +457,19 @@ func TestFailedOrCanceledReportLeavesNoAdvertisedDraft(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Valid JSON with missing sources used to bypass both snapshot comparisons.
+func TestEmptySnapshotCannotPassDelivery(t *testing.T) {
+	dir, fx := fixture(t)
+	if err := os.WriteFile(filepath.Join(dir, Snapshot), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	failed := map[string]bool{}
+	for _, c := range Validate(dir, fx.db) {
+		failed[c.Rule] = !c.OK
+	}
+	if !failed["evidence_copies"] || !failed["finding_reviews"] {
+		t.Fatal(failed)
+	}
 }

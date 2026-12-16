@@ -71,7 +71,9 @@ type Config struct {
 	// Env is applied. CYBER_* inherited from the parent must not override
 	// the shared model connection.
 	DropEnvPrefixes []string
-	// Args configure the scan node (--config, --context-window, …).
+	// Args configure the scan node (--config). Model limits travel in the
+	// generated document, not as launch flags: a flag would pin them for the
+	// process lifetime and survive a settings save.
 	Args []string
 	// HubArgs configure the Hub process. The Hub and the scan read different
 	// runtime documents: the Hub's strict validator rejects the scan-only
@@ -370,6 +372,9 @@ func Start(ctx context.Context, cfg Config) (*Host, error) {
 
 // Endpoint is the host's base URL (AOP application socket + management API).
 func (h *Host) Endpoint() string { return h.addr }
+
+// BinaryPaths returns the configured local files for operator diagnostics only.
+func (h *Host) BinaryPaths() (string, string) { return h.cfg.Bin, h.cfg.NodeBin }
 
 // Token is the access key the node entry carries.
 func (h *Host) Token() string { return h.token }

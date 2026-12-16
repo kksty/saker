@@ -683,3 +683,48 @@ test('paint draws the unselected pill label dimmed, not missing', () => {
     `未选中标签应压暗但仍可见，实际 alpha=${unselected.alpha}`,
   )
 })
+
+test('long overview labels use bounded measurements and retain whole code points', () => {
+  // Shaping every shorter prefix made one long label block an entire frame.
+  let calls = 0
+  const ctx = { font: 'test', measureText(text: string) { calls++; return { width: Array.from(text).length } } }
+  assert.equal(fitText(ctx as CanvasRenderingContext2D, '🪶'.repeat(4096), 7), '🪶'.repeat(6) + '…')
+  assert.ok(calls <= 15)
+})
+
+test('pans reuse geometry, but moving a node with the same edge id changes the curve', () => {
+  // A settled force and orbit picture can have identical edge ids. A stale
+  // curve here points into empty space after a layout switch or manual drop.
+  const nodes = [fact('a', 100, 100), fact('b', 250, 200)]
+  const { ctx } = labelRecorder()
+  const ends: number[] = []
+  ctx.bezierCurveTo = (_x, _y, _u, _v, x) => ends.push(x)
+  const frame = {
+    ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+    nodes, edges: [edge('same', 'a', 'b', 'premise')], byId: new Map(nodes.map(n => [n.id, n])),
+    selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
+    layered: false, motion: false, appear: new Map(), bands: [], settled: true, geometryOwner: Symbol(),
+  }
+  paint(frame)
+  frame.cam.x = 20
+  paint(frame)
+  assert.equal(ends[0], ends[1])
+  nodes[1].x += 200
+  paint({ ...frame, geometryOwner: Symbol(), orbits: [180] })
+  assert.ok(ends.at(-1)! > ends[0] + 150)
+})
+
+test('tree overview avoids unreadable labels but names a keyboard target', () => {
+  // Fitting a large tree previously rasterised every pill title at 3 pixels.
+  const nodes = [pill('one', 200, 300), pill('two', 800, 300)]
+  for (const n of nodes) n.type = 'step'
+  const { ctx, labels } = labelRecorder()
+  paint({
+    ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 0.25 },
+    nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])), keyboardFocus: 'two',
+    selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+  })
+  assert.ok(labels.some(l => l.text === 'two'))
+  assert.ok(!labels.some(l => l.text === 'one'))
+})

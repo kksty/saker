@@ -73,6 +73,11 @@ func TestCommanderRunRecordsProviderAndModel(t *testing.T) {
 	if run.Provider != "openai" || run.Model != "fast-actual" {
 		t.Fatalf("provider/model = %q/%q", run.Provider, run.Model)
 	}
+	// The startup binding is frozen separately from the session observation:
+	// the console shows "启动配置 / 会话上报" as two facts, not one.
+	if run.ConfiguredModel != "gateway-model" || run.SessionModel != "fast-actual" {
+		t.Fatalf("configured/session model = %q/%q", run.ConfiguredModel, run.SessionModel)
+	}
 	if run.ResolvedProfile != "" || run.ProfileSource != "" || run.Tier != "" {
 		t.Fatalf("binding = %+v", run)
 	}

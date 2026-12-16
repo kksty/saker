@@ -44,8 +44,8 @@ const connectionNumberLabels: Record<ConnectionNumberField, string> = {
  */
 export function connectionNumberHint(field: ConnectionNumberField): string {
   return field === 'context_window'
-    ? '留空时由 harness 按模型名称推断窗口；填写时必须是非负整数。'
-    : '留空时用 harness 的默认输出上限；填写时必须是非负整数。'
+    ? '留空时由 harness 按模型名称推断窗口；填写时必须是非负整数。保存后热更新到宿主，下一回合生效；正在跑的回合保留启动时的值。'
+    : '留空时用 harness 的默认输出上限；填写时必须是非负整数。保存后热更新到宿主，下一回合生效；正在跑的回合保留启动时的值。'
 }
 
 /**
@@ -286,7 +286,7 @@ export function settingsApplyNotice(
   const reason = view.restart_reason?.trim()
   switch (view.applied) {
     case 'online':
-      return { tone: 'success', text: '已在线应用：运行中的宿主已接受新配置，之后的会话直接使用新值，无需重启。' }
+      return { tone: 'success', text: '已在线应用：运行中的宿主已按新配置更新，之后的回合直接使用新值，无需重启；正在跑的回合保留启动时的设置。' }
     case 'restart':
       return { tone: 'warning', text: `配置已保存，本机宿主正在按新配置重启，就绪后生效。${reason ? `原因：${reason}` : ''}` }
     case 'saved':
@@ -302,7 +302,7 @@ export function settingsApplyNotice(
   }
 }
 
-/** The instance model catalogue read (GET /api/models) — limits are per model. */
+/** The instance model catalogue read (/api/models) — limits are per model. */
 export function modelCatalogSummary(
   catalog: { models: string[]; limits?: Record<string, number>; source?: string; base_url?: string },
 ): string {
@@ -314,7 +314,7 @@ export function modelCatalogSummary(
 
 /** The connectivity check answer as one operator sentence. */
 export function checkProbeSummary(result: SettingsCheck): { tone: 'success' | 'warning'; text: string } {
-  const source = result.source === 'host' ? '运行中的宿主实测' : result.source === 'self' ? '控制器自检（宿主未在线）' : '来源未标注'
+  const source = result.source === 'host' ? '运行中的宿主实测' : result.source === 'self' ? '控制器自检' : '来源未标注'
   if (!result.available) {
     return { tone: 'warning', text: `连接不可用（${source}）：${result.error?.trim() || '宿主没有返回原因'}` }
   }

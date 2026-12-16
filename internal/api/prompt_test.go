@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -840,7 +841,13 @@ func TestBuildPromptTruncatesSourceFacts(t *testing.T) {
 	// The bound is the facts budget plus the fixed sections (identity, subtasks,
 	// discipline, evidence, handoff, playbook pointers). The slack covers those,
 	// not extra facts: the 40 big summaries would be ~16000 runes on their own.
-	if n := len([]rune(p)); n > factsBudget+6000 {
+	// The fixed sections grew with the time-basis contract: each fact row now
+	// states its observation/entry times (and says "unknown" when absent), and
+	// the handoff contract carries the optional observed_at rule. Those lines are
+	// bounded per row and the fact section is still clipped at factsBudget. Each
+	// clipped summary row also carries one explicit truncation-marker line, so
+	// the fixed slack covers up to a handful of those lines.
+	if n := len([]rune(p)); n > factsBudget+7300 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }
@@ -865,7 +872,7 @@ func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
 	for _, want := range []string{
 		"### f_1 · vuln · SQL 注入",
 		"可复现的注入点。",
-		"证据：1 条",
+		"证据：已登记 1 条",
 		"（摘要层；正文与证据按 fact id 取）",
 		"…",
 	} {
@@ -877,6 +884,82 @@ func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
 		if strings.Contains(p, bad) {
 			t.Fatalf("prompt carries the doc body or the full summary (%q):\n%s", bad, p)
 		}
+	}
+}
+
+// A clipped summary must say so. The renderer used to append the same "…" a
+// writer may end their own summary with, so a model could not tell an author's
+// ellipsis from a platform cut. The marker is derived from the rune count:
+// 400 runes (including an author-written trailing ellipsis) stay untouched,
+// 401 runes are cut and carry the marker, and a 401-rune summary whose last
+// rune is the author's ellipsis still triggers the marker even though the
+// clipped text looks identical to what the author wrote.
+func TestFactSummaryTruncationIsMarked(t *testing.T) {
+	const marker = "（摘要已截断：原文超过 400 字，后文未显示；完整摘要、正文与证据按 fact id 取）"
+	if got := factSummaryTruncationNote(); got != marker {
+		t.Fatalf("truncation note = %q, want %q", got, marker)
+	}
+	cases := []struct {
+		name        string
+		summary     string
+		wantMarker  bool
+		wantSummary string
+	}{
+		{
+			name:        "exactly at limit",
+			summary:     strings.Repeat("甲", factSummaryRunes),
+			wantSummary: strings.Repeat("甲", factSummaryRunes),
+		},
+		{
+			name:        "author ellipsis within limit",
+			summary:     strings.Repeat("乙", factSummaryRunes-1) + "…",
+			wantSummary: strings.Repeat("乙", factSummaryRunes-1) + "…",
+		},
+		{
+			name:        "one over limit",
+			summary:     strings.Repeat("丙", factSummaryRunes) + "尾",
+			wantMarker:  true,
+			wantSummary: strings.Repeat("丙", factSummaryRunes) + "…",
+		},
+		{
+			name:        "author ellipsis cut at limit",
+			summary:     strings.Repeat("丁", factSummaryRunes) + "…",
+			wantMarker:  true,
+			wantSummary: strings.Repeat("丁", factSummaryRunes) + "…",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderFact(model.Fact{ID: "f_1", Kind: "note", Title: "摘要边界", Summary: tc.summary})
+			if !strings.Contains(got, tc.wantSummary) {
+				t.Fatalf("rendered summary lost the expected text:\n%s", got)
+			}
+			hasMarker := strings.Contains(got, marker)
+			if hasMarker != tc.wantMarker {
+				t.Fatalf("truncation marker present = %v, want %v:\n%s", hasMarker, tc.wantMarker, got)
+			}
+			// The marker is its own line, right after the summary.
+			if tc.wantMarker && !strings.Contains(got, tc.wantSummary+"\n"+marker+"\n") {
+				t.Fatalf("truncation marker is not the line after the summary:\n%s", got)
+			}
+			if !tc.wantMarker && strings.Contains(got, "摘要已截断") {
+				t.Fatalf("untruncated summary claimed truncation:\n%s", got)
+			}
+		})
+	}
+
+	// Integration: the dispatch brief carries the same marker.
+	long := strings.Repeat("戊", factSummaryRunes+1)
+	db := store.DB{
+		Intents: []model.Intent{{ID: "in_x", Title: "任务书", FromFactIDs: []string{"f_1"}}},
+		Facts:   []model.Fact{{ID: "f_1", Kind: "host", Title: "主机", Summary: long}},
+	}
+	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	if !strings.Contains(p, marker) {
+		t.Fatalf("dispatch brief did not mark a clipped summary:\n%s", p)
+	}
+	if strings.Contains(p, long) {
+		t.Fatalf("dispatch brief pasted the untruncated summary:\n%s", p)
 	}
 }
 
@@ -904,8 +987,8 @@ func TestBuildPromptRecordsRecoveredWorkerNoteWithoutBody(t *testing.T) {
 	p := BuildPromptWithWorkerNote(db, db.Intents[0], "", "", "", 0, false, note)
 
 	for _, want := range []string{
-		"## 你的笔记（worker-note.md，来自上一次运行）",
-		"正文由操作员审阅",
+		"## 你的笔记（worker-note.md，由之前运行留下）",
+		"是历史判断，不是事实或证据",
 		// The recycling contract is always there for a worker, note or not.
 		"## 上下文与回收",
 		"`.saker/worker-note.md`",
@@ -999,6 +1082,7 @@ func TestTaskSourceLine(t *testing.T) {
 	}{
 		{name: "commander", createdBy: collab.CommanderID, sourceTag: "【任务来源：指挥官全局派发】", extra: commanderExtra},
 		{name: "operator", createdBy: collab.OperatorID, sourceTag: "【任务来源：操作员】"},
+		{name: "executor", createdBy: collab.ParticipantID("in_peer"), sourceTag: "【任务来源：同项目执行者 pt_in_peer】"},
 		// Old rows carry no CreatedBy, and a non-collab string is not an
 		// initiator the ledger can resolve: the prompt names no source.
 		{name: "legacy empty", createdBy: ""},
@@ -1091,7 +1175,7 @@ func TestCommanderSourcedOpeningLeavesTheSceneToTheExecutor(t *testing.T) {
 	db := testDB()
 	in := model.Intent{ID: "in_target", Title: "验证订单越权", CreatedBy: collab.CommanderID}
 	first := strings.SplitN(BuildPrompt(db, in, "", "", "", time.Minute, false), "\n", 2)[1]
-	for _, want := range []string{"指挥官不在现场", "先到现场确认再依赖", "与现场不符就按现场走，并回话告诉它"} {
+	for _, want := range []string{"指挥官不在现场", "先到现场确认再依赖", "与现场不符就按现场走；要不要回话由你判断"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("commander-sourced opening missing %q: %q", want, first)
 		}
@@ -1151,7 +1235,7 @@ func TestFactMarkers(t *testing.T) {
 		{"note", model.Fact{ID: "f_note", Kind: "note", Title: "线索"},
 			"【线索：note 只用于验证或反证】\n"},
 		{"withdrawn", model.Fact{ID: "f_wd", Kind: "note", Title: "已撤回", RetractedAt: &withdrawnAt},
-			"【已撤回：不构成结论；仅可按 id 查阅历史】\n"},
+			"【已撤回：不构成结论；当前断言不可用；旧版本可按显式 record_version/claim_version 读取核对（不构成本轮当前前提）；核验记录仍仅操作员可读】\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1180,7 +1264,7 @@ func TestFactMarkers(t *testing.T) {
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	for _, want := range []string{
 		"【线索：note 只用于验证或反证】",
-		"【已撤回：不构成结论；仅可按 id 查阅历史】",
+		"【已撤回：不构成结论；当前断言不可用；旧版本可按显式 record_version/claim_version 读取核对（不构成本轮当前前提）；核验记录仍仅操作员可读】",
 		"### f_note · note",
 		"### f_live · host",
 		"### f_wd · vuln",
@@ -1193,6 +1277,9 @@ func TestFactMarkers(t *testing.T) {
 		if strings.Contains(p, retired) {
 			t.Fatalf("prompt resurrected the retired review-state wording %q:\n%s", retired, p)
 		}
+	}
+	if strings.Contains(p, "仅可按 id 查阅历史") {
+		t.Fatalf("prompt promises a fact history read a harness session cannot do:\n%s", p)
 	}
 }
 
@@ -1207,7 +1294,7 @@ func TestContextFactsAreReadingChoicesNotPremises(t *testing.T) {
 
 	for _, want := range []string{
 		"## 参考事实",
-		"这些是阅读选择，不是本意图挂载的事实；正文照录，是否采信结合证据自行判断，记录状态见账本。",
+		"这些是阅读选择，不是本意图挂载的事实；摘要层照录，正文与证据按 fact id 取，是否采信结合证据自行判断，记录状态见账本。",
 		"【线索：note 只用于验证或反证】",
 	} {
 		if !strings.Contains(p, want) {
@@ -1216,6 +1303,9 @@ func TestContextFactsAreReadingChoicesNotPremises(t *testing.T) {
 	}
 	if strings.Contains(p, "## 参考事实与待复核假设") {
 		t.Fatalf("context-facts section still uses the old heading:\n%s", p)
+	}
+	if strings.Contains(p, "正文照录") {
+		t.Fatalf("context-facts section still claims the body is copied verbatim:\n%s", p)
 	}
 	if !strings.Contains(p, "### f_ctx · host · LIVE-TITLE") || !strings.Contains(p, "LIVE-SUMMARY") {
 		t.Fatal("a live context fact must show its title and summary")
@@ -1245,7 +1335,7 @@ func TestParkedReasonSurvivesTheBriefClip(t *testing.T) {
 func TestRenderFactShowsLiveText(t *testing.T) {
 	f := model.Fact{ID: "f_x", Kind: "host", Title: "TITLE-X", Summary: "SUMMARY-X"}
 	shown := renderFact(f)
-	for _, want := range []string{"TITLE-X", "SUMMARY-X", "（无证据）"} {
+	for _, want := range []string{"TITLE-X", "SUMMARY-X", "证据：无（未声明证据或无已知原件）"} {
 		if !strings.Contains(shown, want) {
 			t.Fatalf("rendering missing %q: %q", want, shown)
 		}
@@ -1262,5 +1352,217 @@ func TestRenderFactShowsLiveText(t *testing.T) {
 	withdrawn.RetractedAt = &retractedAt
 	if got := renderFact(withdrawn); strings.Contains(got, "TITLE-X") || strings.Contains(got, "SUMMARY-X") {
 		t.Fatalf("withdrawn rendering exposed the text: %q", got)
+	}
+}
+
+// PendingEvidence is the whole declared path set, never the unregistered
+// subset. The task-book/handoff row must state registered count, declared
+// original count, incomplete preservation and the unrecorded per-path gap;
+// declared paths may only be listed under a "declared paths (may already be
+// registered)" label. M=0 must not claim evidence is only registered at
+// settlement — it may still be running or preservation may have failed.
+func TestRenderFactEvidencePreservationStates(t *testing.T) {
+	partial := model.Fact{
+		ID: "f_partial", Kind: "vuln", Title: "部分保全",
+		EvidenceIDs:     []string{"e_a", "e_b"},
+		PendingEvidence: []string{"raw/a.txt", "raw/b.txt", "raw/c.txt"},
+	}
+	shown := renderFact(partial)
+	for _, want := range []string{
+		"证据：已登记 2 条；声明原件 3 份，未完整保全。具体未登记项账本未记录，无法确定。",
+		"声明路径（其中可能已有登记项）：raw/a.txt、raw/b.txt、raw/c.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("partial rendering missing %q:\n%s", want, shown)
+		}
+	}
+	for _, bad := range []string{"另有声明但未登记", "未登记 1", "未登记 2", "收口时才登记", "pending_evidence"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("partial rendering carries misleading %q:\n%s", bad, shown)
+		}
+	}
+
+	declaredOnly := model.Fact{
+		ID: "f_declared", Kind: "vuln", Title: "只声明",
+		PendingEvidence: []string{"raw/x.txt"},
+	}
+	shown = renderFact(declaredOnly)
+	for _, want := range []string{
+		"证据：已登记 0 条；声明原件 1 份，可能尚未收口，或收口时未能保全。具体未登记项账本未记录，无法确定。",
+		"声明路径（其中可能已有登记项）：raw/x.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("declared-only rendering missing %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "收口时才登记") {
+		t.Fatalf("declared-only rendering still claims settlement-only registration:\n%s", shown)
+	}
+
+	complete := model.Fact{ID: "f_ok", Kind: "vuln", Title: "完整", EvidenceIDs: []string{"e_1", "e_2"}}
+	shown = renderFact(complete)
+	if !strings.Contains(shown, "证据：已登记 2 条") || strings.Contains(shown, "声明路径") ||
+		strings.Contains(shown, "未完整保全") {
+		t.Fatalf("complete rendering wrong:\n%s", shown)
+	}
+
+	// Many declared paths: the path list is clipped, but the declared count
+	// remains the full N and the label says the list is truncated.
+	many := model.Fact{ID: "f_many", Kind: "vuln", Title: "多条声明", EvidenceIDs: []string{"e_1"}}
+	for i := 0; i < 50; i++ {
+		many.PendingEvidence = append(many.PendingEvidence, fmt.Sprintf("raw/%02d.txt", i))
+	}
+	shown = renderFact(many)
+	for _, want := range []string{"声明原件 50 份，未完整保全", "声明路径（其中可能已有登记项；已截断）"} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("many-path rendering missing %q:\n%s", want, shown)
+		}
+	}
+
+	// Withheld rows stop before the evidence section; a pending list must not
+	// leak through the placeholder.
+	hidden := model.Fact{
+		ID: "f_hidden", Kind: "vuln", Title: "旧标题",
+		PendingEvidence: []string{"raw/old.txt"},
+		Withheld:        &model.FactWithheld{Reason: model.WithheldWithdrawn, Note: "本次读取未展示正文：该记录已撤回"},
+	}
+	shown = renderFact(hidden)
+	for _, bad := range []string{"raw/old.txt", "声明路径", "已登记"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("withheld rendering leaked %q:\n%s", bad, shown)
+		}
+	}
+}
+
+// Refs are citations that have no registered original (a file the run named
+// that is gone, a URL, an artifact id). They are not evidence and not part of
+// the retained declared-file path set. The task-book/handoff row must name
+// them and say they are not counted as registered evidence; it must never call
+// such a fact "未声明证据". A withheld or withdrawn row renders no refs, and a
+// fact without refs keeps its previous bytes.
+func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
+	missing := model.Fact{ID: "f_missing", Kind: "vuln", Title: "缺失材料的结论",
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}}}
+	shown := renderFact(missing)
+	for _, want := range []string{
+		"证据：已登记 0 条",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：file:raw/missing.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("missing-file rendering missing %q:\n%s", want, shown)
+		}
+	}
+	for _, bad := range []string{"未声明证据", "无已知原件", "声明路径"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("missing-file rendering carries misleading %q:\n%s", bad, shown)
+		}
+	}
+
+	mixed := model.Fact{ID: "f_mixed", Kind: "vuln", Title: "部分缺失的结论",
+		EvidenceIDs: []string{"e_ok"},
+		Refs:        []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}}}
+	shown = renderFact(mixed)
+	for _, want := range []string{
+		"证据：已登记 1 条",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：file:raw/missing.txt",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("mixed rendering missing %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "未声明证据") || strings.Contains(shown, "未完整保全") {
+		t.Fatalf("mixed evidence+refs rendering is misleading:\n%s", shown)
+	}
+
+	urlOnly := model.Fact{ID: "f_url", Kind: "vuln", Title: "只有外部链接的结论",
+		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target.example/admin"}}}
+	shown = renderFact(urlOnly)
+	for _, want := range []string{
+		"证据：已登记 0 条",
+		"引用：另有 1 项引用无已登记原件（不计入已登记证据）：url:https://target.example/admin",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("url-only rendering missing %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "未声明证据") {
+		t.Fatalf("url-only rendering still says 未声明证据:\n%s", shown)
+	}
+
+	// A fact that is both partially preserved and missing a cited file: the
+	// existing evidence/declared-path lines stay, and the refs line follows
+	// them with the artifact scheme named.
+	both := model.Fact{ID: "f_both", Kind: "vuln", Title: "部分保全且缺文件",
+		EvidenceIDs:     []string{"e_ok"},
+		PendingEvidence: []string{"raw/a.txt", "raw/b.txt"},
+		Refs:            []model.Ref{{Scheme: model.RefArtifact, Locator: "ax_1"}}}
+	shown = renderFact(both)
+	evidenceAt := strings.Index(shown, "证据：已登记 1 条；声明原件 2 份，未完整保全。")
+	declaredAt := strings.Index(shown, "声明路径（其中可能已有登记项）：raw/a.txt、raw/b.txt")
+	refsAt := strings.Index(shown, "引用：另有 1 项引用无已登记原件（不计入已登记证据）：artifact:ax_1")
+	if evidenceAt < 0 || declaredAt < 0 || refsAt < 0 || !(evidenceAt < declaredAt && declaredAt < refsAt) {
+		t.Fatalf("pending+refs rendering/order wrong (evidence=%d declared=%d refs=%d):\n%s",
+			evidenceAt, declaredAt, refsAt, shown)
+	}
+
+	// Many refs: the count is the full number, the printed list is clipped and
+	// marked as truncated.
+	many := model.Fact{ID: "f_many", Kind: "vuln", Title: "多条引用"}
+	for i := 0; i < 60; i++ {
+		many.Refs = append(many.Refs, model.Ref{Scheme: model.RefFile, Locator: fmt.Sprintf("raw/ref-%02d.txt", i)})
+	}
+	shown = renderFact(many)
+	for _, want := range []string{
+		"证据：已登记 0 条",
+		"引用：另有 60 项引用无已登记原件（不计入已登记证据；列表已截断）：file:raw/ref-00.txt、",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("many-refs rendering missing %q:\n%s", want, shown)
+		}
+	}
+
+	// A stored ref whose locator text is empty is still a recorded citation:
+	// the row must not fall back to "未声明证据".
+	blank := model.Fact{ID: "f_blank", Kind: "vuln", Title: "引用位置缺失",
+		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "  "}}}
+	shown = renderFact(blank)
+	if strings.Contains(shown, "未声明证据") ||
+		!strings.Contains(shown, "引用：另有 1 项引用无已登记原件（不计入已登记证据）：（引用位置未记录）") {
+		t.Fatalf("blank-locator ref rendering wrong:\n%s", shown)
+	}
+
+	// No refs: the old bytes stay byte-for-byte (no refs line at all).
+	plain := model.Fact{ID: "f_plain", Kind: "vuln", Title: "没有证据"}
+	shown = renderFact(plain)
+	if !strings.Contains(shown, "证据：无（未声明证据或无已知原件）") || strings.Contains(shown, "引用：") {
+		t.Fatalf("no-ref rendering changed:\n%s", shown)
+	}
+
+	// Withheld rows stop before the evidence section: a stale refs list must
+	// not leak through the placeholder.
+	hidden := model.Fact{
+		ID: "f_hidden", Kind: "vuln", Title: "旧标题",
+		Refs:     []model.Ref{{Scheme: model.RefFile, Locator: "raw/old.txt"}},
+		Withheld: &model.FactWithheld{Reason: model.WithheldAssertionChanged, Note: "本次读取未展示正文：该记录已有更新断言"},
+	}
+	shown = renderFact(hidden)
+	for _, bad := range []string{"raw/old.txt", "引用：", "已登记"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("withheld rendering leaked %q:\n%s", bad, shown)
+		}
+	}
+
+	// A withdrawn row is not a current premise: its refs are not rendered.
+	retractedAt := time.Now()
+	withdrawn := model.Fact{
+		ID: "f_withdrawn", Kind: "vuln", Title: "已撤回的结论",
+		Refs:        []model.Ref{{Scheme: model.RefFile, Locator: "raw/old.txt"}},
+		RetractedAt: &retractedAt,
+	}
+	shown = renderFact(withdrawn)
+	for _, bad := range []string{"raw/old.txt", "引用：", "已登记"} {
+		if strings.Contains(shown, bad) {
+			t.Fatalf("withdrawn rendering leaked %q:\n%s", bad, shown)
+		}
 	}
 }

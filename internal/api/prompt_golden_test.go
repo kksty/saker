@@ -7,9 +7,9 @@ package api
 //
 //   - the dispatch brief and the commander round prompt are built from fixed
 //     fixtures, with the only dynamic datum (the "当前时间：" line) normalized;
-//   - the global sizes the contract depends on (factsBudget, briefBudget,
-//     maxBriefItems, factSummaryRunes) are pinned as values, so a silent budget
-//     change fails the test;
+//   - the global sizes the contract depends on (factsBudget, maxBriefItems,
+//     factSummaryRunes) are pinned as values, so a silent budget change fails
+//     the test;
 //   - the section anchors let a run log locate a versioned segment: the journal
 //     writes kind=injected events with prompt_section/bytes, and each
 //     prompt_section value is mapped to a stable "## ..." marker plus the hash of
@@ -249,7 +249,6 @@ func logAnchorRegistry() []goldenLogAnchor {
 func goldenBudgets() map[string]int {
 	return map[string]int{
 		"facts_budget":       factsBudget,
-		"brief_budget":       briefBudget,
 		"max_brief_items":    maxBriefItems,
 		"fact_summary_runes": factSummaryRunes,
 	}
@@ -272,7 +271,7 @@ func buildGolden(t *testing.T) goldenDoc {
 	}
 	return goldenDoc{
 		Schema:         "saker.prompt-golden/v1",
-		Version:        17,
+		Version:        20,
 		Description:    "P0-5 提示词/日志金样：固定夹具下的派发任务书与指挥官回合提示词版本化段落、预算常量与日志锚点。",
 		Normalization:  []string{"统一换行到 \\n", "唯一动态数据「当前时间：<RFC3339>」整行替换为「当前时间：<normalized-time>」", "夹具不含绝对路径、随机 id 或平台相关路径"},
 		Budgets:        goldenBudgets(),
@@ -303,6 +302,10 @@ func buildGolden(t *testing.T) goldenDoc {
 			"v15 长链路与自选粒度：项目按事实/意图图的长链路推进，每一步产出的事实成为下一步挂载的前提；意图粒度由指挥官与执行者各自按现场选（一步或一批同现场工作），平台不设固定粒度，只禁止把整条未知路径串成一条；派发首行与执行者 skill 同步（结果成为下一段挂载前提、下一步粒度自己选并可自行派发）。",
 			"v16 关联分工、现场判断与子任务（操作员，2026-12-11）：指挥官回合写明目标机器数不是意图数、并发槽（max_runs）既不是意图数也不是机器数且不按机器分配、意图之间相关联时分工与合作是必须的、对现场的判断写成可能性而不写成定论；派发首行（指挥官来源）补「指挥官不在现场，判断先到现场确认再依赖」；子任务段标题去掉「（可选）」并鼓励 sync/async/fork 三种形态（机制仍只在 harness 工具描述定义）；简报在跑意图标题改为「相关联的先分工，避免重复」。",
 			"v16 接口对齐：任务书的读命令清单去掉已删除的 `inbox`；证据路径说明改为「图里带 `../` 的路径照原样登记、接口证据行的 `uri` 相对 cases 根（登记时前面加 `../`）」；指挥官回合身份不再让指挥官按「核验记录」判断——会话的单条事实读取只带证据行、`/api/reviews` 对所有会话隐藏，采信按正文与证据。",
+			"v18 交接与容量边界（2026-12-13）：指挥官回合身份删去「可以起的就立即 run，不停到下一轮」与「不得自行设更低上限」——前者替模型推下一步，后者被读成要用满额度；保留事实被更正后的重读出处、待核问题与平台实际并发读数。空正文笔记不再整段省略：仍给读写入口、当前版本和「空白不产生交接回执」的说明（整份笔记的注入审计只在有正文时记）。",
+			"v19 任务书/交接真实性（2026-12-15）：参考事实段改为「摘要层照录，正文与证据按 fact id 取」（不再声称正文照录）；事实摘要确实截断时在摘要后加单独一行标记，作者自带省略号不触发；撤回标记与交接索引不再承诺按 id 读历史（当前事实/证据可按 id 读，旧版本正文只对操作员开放）；交接等待条件标为交接时快照并显示交接版本/时间；归档任务书路径按当前 case 显示。",
+			"v20 来源与用词（2026-12-15）：board 的待派发意图/frontier 带登记参与者，执行者来源的任务书写明同项目执行者与参与者身份；commander 提示里的事实线索改称「线索」，不再与私人笔记混名；worker-note 只称由之前运行留下，不再声称正文经操作员审阅。",
+			"v21 历史版本与交接前提（2026-12-16）：旧断言按显式 claim_version/record_version 读取，历史版本不自动成为当前前提；commander 可续读入口写明 run 的 premise_versions 与 context 仅记录版本；交接来源 run 版本与归档校验见 6.22（本 golden 只生成 commander 回合）。",
 		},
 	}
 }
@@ -402,14 +405,13 @@ func TestPromptGoldenBudgets(t *testing.T) {
 	}
 	want := map[string]int{
 		"facts_budget":       4000,
-		"brief_budget":       1000,
 		"max_brief_items":    8,
 		"fact_summary_runes": 400,
 	}
 	if !reflect.DeepEqual(doc.Budgets, want) {
 		t.Fatalf("budget constants changed: got %v want %v", doc.Budgets, want)
 	}
-	if factsBudget != want["facts_budget"] || briefBudget != want["brief_budget"] ||
+	if factsBudget != want["facts_budget"] ||
 		maxBriefItems != want["max_brief_items"] || factSummaryRunes != want["fact_summary_runes"] {
 		t.Fatalf("package budget constants drifted from the golden: %v", goldenBudgets())
 	}

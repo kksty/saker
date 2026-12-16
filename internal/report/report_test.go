@@ -16,6 +16,10 @@ import (
 // fixture builds a complete, valid report directory and returns its parts so a
 // test can break exactly one invariant at a time. The report body is free-form;
 // only findings.json and the evidence it cites are structural.
+//
+// The directory carries the same snapshot the generator writes: the validator
+// compares the finding rows and copied evidence against the frozen input, so a
+// fixture without one would only exercise the read error.
 func fixture(t *testing.T) (dir string, db fixtureDB) {
 	t.Helper()
 	dir = t.TempDir()
@@ -29,26 +33,45 @@ func fixture(t *testing.T) (dir string, db fixtureDB) {
 		}
 	}
 
+	now := time.Now().UTC()
 	fact := model.Fact{
 		ID: "f_1", IntentID: "in_1", Kind: "vuln", Title: "/admin 越权", ClaimVersion: 1,
 		Summary:     "普通用户可读全部订单",
-		EvidenceIDs: []string{"e_1"}, CreatedAt: time.Now(),
+		EvidenceIDs: []string{"e_1"}, CreatedAt: now,
 	}
-	ev := model.Evidence{ID: "e_1", URI: "in_1/admin.html", Name: "admin.html"}
+	ev := model.Evidence{ID: "e_1", URI: "in_1/admin.html", Name: "admin.html", Digest: digestOf([]byte("HTTP/1.1 200 OK"))}
 
 	write(EvidenceDir+"/e_1-admin.html", "HTTP/1.1 200 OK")
-	write(Findings, `[{"fact":"f_1","fact_claim_version":1,"title":"/admin 越权",
-		"description":"普通用户可直接读取 /admin 的全部订单",
-		"reproduction":"用普通用户会话 GET /admin，返回 200 与全部订单",
-		"evidence":["`+EvidenceDir+`/e_1-admin.html"]}]`)
 	write(IndexFile, "# 报告\n\n### f_1 /admin 越权\n\n- 描述：普通用户可直接读取 /admin 的全部订单\n- 复现方式：用普通用户会话 GET /admin\n- 证据文件：[e_1-admin.html]("+EvidenceDir+"/e_1-admin.html)\n")
 
 	ledger := dbWith(fact, ev)
 	ledger.Reviews = []model.Review{{
 		ID: "rv_1", FactID: "f_1", ClaimVersion: 1, Verdict: "pass",
-		VerifierRun: "run-fixture", CreatedAt: time.Now(),
+		Notes: "重跑一致", VerifierRun: "run-fixture", CreatedAt: now,
 	}}
-	return dir, fixtureDB{db: ledger}
+	fx := fixtureDB{db: ledger}
+	copied := map[string][]string{"f_1": {EvidenceDir + "/e_1-admin.html"}}
+	if err := writeSnapshot(dir, ledger, copied, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	row := Finding{
+		Fact: "f_1", FactClaimVersion: 1, Title: "/admin 越权",
+		Description:  "普通用户可直接读取 /admin 的全部订单",
+		Reproduction: "用普通用户会话 GET /admin，返回 200 与全部订单",
+		Evidence:     []string{EvidenceDir + "/e_1-admin.html"},
+		Review:       viewOf(ledger.Reviews[0]),
+	}
+	writeFindings(t, dir, string(mustJSON(t, []Finding{row})))
+	return dir, fx
+}
+
+// fixtureReviewJSON is the frozen review record as a findings row must copy it.
+func fixtureReviewJSON(t *testing.T, fx fixtureDB) string {
+	t.Helper()
+	if len(fx.db.Reviews) == 0 {
+		t.Fatal("fixture has no review to copy")
+	}
+	return string(mustJSON(t, viewOf(fx.db.Reviews[0])))
 }
 
 type fixtureDB struct {
@@ -78,8 +101,8 @@ func writeFindings(t *testing.T, dir, body string) {
 func TestValidatePassesOnCompleteReport(t *testing.T) {
 	dir, fx := fixture(t)
 	checks := validate(t, dir, fx)
-	if len(checks) != 6 {
-		t.Fatalf("expected six report checks to run, got %d: %v", len(checks), checks)
+	if len(checks) != 9 {
+		t.Fatalf("expected nine report checks to run, got %d: %v", len(checks), checks)
 	}
 	for rule, c := range checks {
 		if !c.OK {
@@ -95,18 +118,35 @@ func TestValidateAccountsForEveryMergedFact(t *testing.T) {
 	fx.db.Facts = append(fx.db.Facts, model.Fact{
 		ID: "f_2", Kind: "vuln", ClaimVersion: 2, EvidenceIDs: []string{"e_2"},
 	})
-	fx.db.Evidence = append(fx.db.Evidence, model.Evidence{ID: "e_2", Name: "sample.txt"})
+	fx.db.Evidence = append(fx.db.Evidence, model.Evidence{ID: "e_2", Name: "sample.txt", Digest: digestOf([]byte("sample"))})
 	if err := os.WriteFile(filepath.Join(dir, EvidenceDir, "e_2-sample.txt"), []byte("sample"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Rewrite the snapshot for the two-fact registry: the validator compares
+	// each citation with this frozen input.
+	if err := writeSnapshot(dir, fx.db, map[string][]string{
+		"f_1": {EvidenceDir + "/e_1-admin.html"},
+		"f_2": {EvidenceDir + "/e_2-sample.txt"},
+	}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	review := fixtureReviewJSON(t, fx)
+	inner := `"fact":"f_1","fact_claim_version":1,"title":"/admin 越权","description":"d","reproduction":"r",` +
+		`"evidence":["` + EvidenceDir + `/e_1-admin.html"],"review":` + review
+	base := `{` + inner + `}`
+	merged := `{"fact":"f_2","fact_claim_version":2,"evidence":["` + EvidenceDir + `/e_2-sample.txt"]}`
+	stale := `{"fact":"f_2","fact_claim_version":1,"evidence":["` + EvidenceDir + `/e_2-sample.txt"]}`
+	misattributed := `{"fact":"f_2","fact_claim_version":2,"evidence":["` + EvidenceDir + `/e_1-admin.html","` + EvidenceDir + `/e_2-sample.txt"]}`
+	f2row := `{"fact":"f_2","fact_claim_version":2,"title":"t","description":"d","reproduction":"r","evidence":["` + EvidenceDir + `/e_2-sample.txt"]}`
+	mergedRow := `{` + inner + `,"merged":[`
 	for _, tc := range []struct {
 		name, rows, rule, detail string
 	}{
-		{"merged", `[{"fact":"f_1","fact_claim_version":1,"merged":[{"fact":"f_2","fact_claim_version":2,"evidence":["evidence/e_2-sample.txt"]}]}]`, "", ""},
-		{"omitted", `[{"fact":"f_1","fact_claim_version":1}]`, "finding_coverage", "缺少引用 f_2"},
-		{"repeated", `[{"fact":"f_1","fact_claim_version":1,"merged":[{"fact":"f_2","fact_claim_version":2}]},{"fact":"f_2","fact_claim_version":2}]`, "finding_coverage", "重复引用 f_2"},
-		{"stale merged assertion", `[{"fact":"f_1","fact_claim_version":1,"merged":[{"fact":"f_2","fact_claim_version":1}]}]`, "finding_claim_versions", "f_2"},
-		{"misattributed evidence", `[{"fact":"f_1","fact_claim_version":1,"merged":[{"fact":"f_2","fact_claim_version":2,"evidence":["evidence/e_1-admin.html"]}]}]`, "evidence_inside", "f_2"},
+		{"merged", `[` + mergedRow + merged + `]}]`, "", ""},
+		{"omitted", `[` + base + `]`, "finding_coverage", "缺少引用 f_2"},
+		{"repeated", `[` + mergedRow + merged + `]},` + f2row + `]`, "finding_coverage", "重复引用 f_2"},
+		{"stale merged assertion", `[` + mergedRow + stale + `]}]`, "finding_claim_versions", "f_2"},
+		{"misattributed evidence", `[` + mergedRow + misattributed + `]}]`, "evidence_inside", "f_2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFindings(t, dir, tc.rows)
@@ -225,6 +265,289 @@ func TestValidateCatchesMissingEvidenceFile(t *testing.T) {
 	c := validate(t, dir, fx)["evidence_inside"]
 	if c.OK || !strings.Contains(c.Detail, "证据不存在") {
 		t.Fatalf("a row citing a missing report file must fail, got %+v", c)
+	}
+}
+
+// An entry whose evidence list is emptied while the frozen snapshot still holds
+// a copied original leaves the client with a conclusion whose proof is inside
+// the folder but unlinked. The path-only rule used to pass this.
+func TestValidateCatchesOmittedEvidenceCopy(t *testing.T) {
+	dir, fx := fixture(t)
+	rows, err := ReadFindings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Evidence = nil
+	writeFindings(t, dir, string(mustJSON(t, rows)))
+
+	checks := validate(t, dir, fx)
+	c := checks["evidence_copies"]
+	if c.OK || !strings.Contains(c.Detail, "f_1") || !strings.Contains(c.Detail, "漏引证据") {
+		t.Fatalf("an emptied evidence list must fail and name the source+path, got %+v", c)
+	}
+	if c := checks["finding_fields"]; !c.OK {
+		t.Fatalf("field check should not fire: %+v", c)
+	}
+}
+
+// A refs-only source is legitimate: the ledger could not turn its citation into
+// bytes, so the snapshot has no copied original and the row cites no evidence.
+// The omission rule must not treat "nothing to copy" as "forgot to cite".
+func TestValidateDoesNotFlagRefsOnlySource(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, EvidenceDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db := store.DB{Facts: []model.Fact{{
+		ID: "f_ref", Kind: "vuln", Title: "只在线上可见", ClaimVersion: 1,
+		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target/admin"}},
+	}}}
+	if err := writeSnapshot(dir, db, map[string][]string{}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, IndexFile), []byte("# 报告\n\n- 只有 refs\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeFindings(t, dir, `[{"fact":"f_ref","fact_claim_version":1,"title":"只在线上可见",
+		"description":"报告里只有引用","reproduction":"无法重放，只有当时地址"}]`)
+	for rule, c := range validate(t, dir, fixtureDB{db: db}) {
+		if !c.OK {
+			t.Fatalf("refs-only source was flagged by %s: %+v", rule, c)
+		}
+	}
+}
+
+// A snapshot is a file inside the report folder, so the writer can rewrite it.
+// A row that keeps its id and claim version but drops the frozen evidence copies
+// and review record used to pass: check 6 had nothing to cite and check 7
+// compared nil with nil, so an emptied findings row still read as a complete
+// report (9/9). The frozen db is the reference; the snapshot must carry what it
+// froze.
+func TestValidateRefusesSnapshotThatDroppedEvidenceAndReview(t *testing.T) {
+	dir, fx := fixture(t)
+	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	for i := range s.Facts {
+		s.Facts[i].Evidence = nil
+		s.Facts[i].EvidenceDigests = nil
+		s.Facts[i].EvidenceConditions = nil
+		s.Facts[i].Review = nil
+		s.Facts[i].ReviewGap = ""
+	}
+	if err := os.WriteFile(filepath.Join(dir, Snapshot), mustJSON(t, s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ReadFindings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Evidence = nil
+	rows[0].Review = nil
+	writeFindings(t, dir, string(mustJSON(t, rows)))
+
+	checks := validate(t, dir, fx)
+	if c := checks["evidence_copies"]; c.OK || !strings.Contains(c.Detail, "快照缺少证据副本") {
+		t.Fatalf("a snapshot that dropped the frozen evidence must fail and name it, got %+v", c)
+	}
+	if c := checks["finding_reviews"]; c.OK || !strings.Contains(c.Detail, "快照丢失核验记录") {
+		t.Fatalf("a snapshot that dropped the frozen review must fail and name it, got %+v", c)
+	}
+}
+
+// The finding was recorded as passed, then the report rewrote the verdict to
+// reject. The old checks never compared the copied review with the frozen one.
+func TestValidateCatchesRewrittenReview(t *testing.T) {
+	dir, fx := fixture(t)
+	rows, err := ReadFindings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Review.Verdict = "reject"
+	rows[0].Review.Notes = "报告自己改的结论"
+	writeFindings(t, dir, string(mustJSON(t, rows)))
+
+	c := validate(t, dir, fx)["finding_reviews"]
+	if c.OK || !strings.Contains(c.Detail, "f_1") || !strings.Contains(c.Detail, "判定") {
+		t.Fatalf("a rewritten verdict must fail and name the field, got %+v", c)
+	}
+}
+
+// A platform diagnostic is part of the frozen record too: the report may copy
+// it, but it must not invent or edit a system reason.
+func TestValidateCatchesRewrittenReviewDiagnostic(t *testing.T) {
+	dir, fx := fixture(t)
+	rows, err := ReadFindings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Review.Diagnostic = "平台说证据被改过"
+	writeFindings(t, dir, string(mustJSON(t, rows)))
+
+	c := validate(t, dir, fx)["finding_reviews"]
+	if c.OK || !strings.Contains(c.Detail, "平台诊断") {
+		t.Fatalf("an invented platform diagnostic must fail, got %+v", c)
+	}
+}
+
+// Dropping the review record entirely is the other direction: the frozen input
+// had a reasoned judgment, and the delivered row no longer carries it.
+func TestValidateCatchesLostReviewRecord(t *testing.T) {
+	dir, fx := fixture(t)
+	rows, err := ReadFindings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Review = nil
+	writeFindings(t, dir, string(mustJSON(t, rows)))
+
+	c := validate(t, dir, fx)["finding_reviews"]
+	if c.OK || !strings.Contains(c.Detail, "丢失核验记录") || !strings.Contains(c.Detail, "重跑一致") {
+		t.Fatalf("a missing review record must fail and show the frozen record, got %+v", c)
+	}
+}
+
+// Writing a review the snapshot never handed the writer is a fabricated claim
+// about the assertion, even when the values look plausible.
+func TestValidateCatchesInventedReviewRecord(t *testing.T) {
+	dir, fx := fixture(t)
+	fx.db.Reviews = nil
+	if err := writeSnapshot(dir, fx.db, map[string][]string{"f_1": {EvidenceDir + "/e_1-admin.html"}}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	c := validate(t, dir, fx)["finding_reviews"]
+	if c.OK || !strings.Contains(c.Detail, "增写") {
+		t.Fatalf("a review with no frozen record must fail, got %+v", c)
+	}
+}
+
+// Same path, same filename and same length are not the same bytes: the frozen
+// digest recorded in the snapshot is what detects an altered report copy.
+func TestValidateCatchesAlteredEvidenceCopy(t *testing.T) {
+	dir, fx := fixture(t)
+	copyPath := filepath.Join(dir, EvidenceDir, "e_1-admin.html")
+	original := []byte("HTTP/1.1 200 OK")
+	if err := os.WriteFile(copyPath, []byte("HTTP/1.1 404 OK"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(copyPath); err != nil || st.Size() != int64(len(original)) {
+		t.Fatalf("fixture did not keep the length: %v", err)
+	}
+	c := validate(t, dir, fx)["evidence_copies"]
+	if c.OK || !strings.Contains(c.Detail, "摘要不同") || !strings.Contains(c.Detail, "e_1-admin.html") {
+		t.Fatalf("an altered report copy must fail and name the file, got %+v", c)
+	}
+}
+
+// A report written before the snapshot recorded digests cannot confirm the
+// copy. That is an explicit unknown, not a silent pass and not a false alarm.
+func TestValidateMarksUnconfirmedEvidenceCopy(t *testing.T) {
+	dir, fx := fixture(t)
+	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	s.Facts[0].EvidenceDigests = nil
+	if err := os.WriteFile(filepath.Join(dir, Snapshot), mustJSON(t, s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The frozen row itself predates digests: only then is "unconfirmed" the
+	// honest answer. If the ledger has a digest, a snapshot that dropped it is a
+	// lost frozen reference and must fail (see the digest-tamper test below).
+	fx.db.Evidence[0].Digest = ""
+	c := validate(t, dir, fx)["evidence_copies"]
+	if !c.OK {
+		t.Fatalf("a missing historical digest must not fail delivery: %+v", c)
+	}
+	if !strings.Contains(c.Detail, "无法确认") {
+		t.Fatalf("unconfirmed copy must say so, got %+v", c)
+	}
+}
+
+// The digest reference must come from the frozen ledger, not from snapshot.json:
+// a writer who controls the report directory could otherwise clear or rewrite
+// the digest and keep check 6 green. The bytes on disk stay the frozen copy.
+func TestValidateRefusesSnapshotDigestThatDisagreesWithFrozenLedger(t *testing.T) {
+	dir, fx := fixture(t)
+	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	for rel := range s.Facts[0].EvidenceDigests {
+		s.Facts[0].EvidenceDigests[rel] = strings.Repeat("0", 64)
+	}
+	if err := os.WriteFile(filepath.Join(dir, Snapshot), mustJSON(t, s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := validate(t, dir, fx)["evidence_copies"]
+	if c.OK || !strings.Contains(c.Detail, "快照证据摘要与账本不符") {
+		t.Fatalf("a rewritten snapshot digest must fail against the frozen ledger, got %+v", c)
+	}
+}
+
+// Emptying title/description/reproduction while leaving index.md non-empty used
+// to pass: the body check only looked at the file. The machine-readable fields
+// the reader opens are now checked for presence (prose is still not judged).
+func TestValidateCatchesEmptyFindingFields(t *testing.T) {
+	dir, fx := fixture(t)
+	rows, err := ReadFindings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].Title, rows[0].Description, rows[0].Reproduction = "", "", ""
+	writeFindings(t, dir, string(mustJSON(t, rows)))
+
+	checks := validate(t, dir, fx)
+	if c := checks["report_body"]; !c.OK {
+		t.Fatalf("body check should still pass (index.md is non-empty): %+v", c)
+	}
+	c := checks["finding_fields"]
+	if c.OK {
+		t.Fatal("empty title/description/reproduction must fail")
+	}
+	for _, want := range []string{"title", "description", "reproduction"} {
+		if !strings.Contains(c.Detail, want) {
+			t.Fatalf("detail must name the missing field %q: %+v", want, c)
+		}
+	}
+}
+
+// The snapshot marks the gap when the only review history is an attempt that
+// delivered no verdict: the report writer must not read that as "no review".
+func TestSnapshotMarksReviewGapForFailedAttempt(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	db := store.DB{
+		Facts: []model.Fact{{ID: "f_1", Kind: "vuln", Title: "待复核", ClaimVersion: 1}},
+		Reviews: []model.Review{{
+			Kind: model.ReviewKindAttempt, FactID: "f_1", ClaimVersion: 1,
+			Verdict: "needs_evidence", Diagnostic: "复核运行没有给出可用判定：没写 review.json",
+			VerifierRun: "run_attempt", CreatedAt: now,
+		}},
+	}
+	if err := writeSnapshot(dir, db, map[string][]string{}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	s := readSnapshotFile(t, dir)
+	if s.Facts[0].Review != nil {
+		t.Fatalf("an attempt was copied as a judgment: %+v", s.Facts[0].Review)
+	}
+	if !strings.Contains(s.Facts[0].ReviewGap, "没有有效核验记录") ||
+		!strings.Contains(s.Facts[0].ReviewGap, "没写 review.json") {
+		t.Fatalf("review_gap = %q, want the attempt's diagnostic", s.Facts[0].ReviewGap)
 	}
 }
 
@@ -383,6 +706,53 @@ func TestSnapshotCarriesCurrentClaimReview(t *testing.T) {
 	if f3 == nil || f3.Review == nil || f3.Review.Verdict != "pass" ||
 		f3.Review.By != "operator" || f3.Review.VerifierRun != "" {
 		t.Fatalf("f_3 review = %+v, want the operator record", f3)
+	}
+}
+
+// An integrity stop is a judgment about the proof recorded by the platform. The
+// report copies it with the diagnostic kept separate from the reviewer's notes;
+// a rewritten diagnostic is caught the same way a rewritten verdict is.
+func TestSnapshotCarriesIntegrityDiagnostic(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	db := store.DB{
+		Facts: []model.Fact{{ID: "f_1", Kind: "vuln", Title: "断言的越权", ClaimVersion: 1, EvidenceIDs: []string{"e_1"}}},
+		Evidence: []model.Evidence{{
+			ID: "e_1", URI: "in_1/proof.html", Name: "proof.html", Digest: digestOf([]byte("proof")),
+		}},
+		Reviews: []model.Review{{
+			FactID: "f_1", ClaimVersion: 1, Verdict: "needs_evidence",
+			Diagnostic:  "宣称的证据无法通过完整性校验，本轮不做复核",
+			VerifierRun: "run_integrity", CreatedAt: now,
+		}},
+	}
+	if err := writeSnapshot(dir, db, map[string][]string{"f_1": {EvidenceDir + "/e_1-proof.html"}}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	s := readSnapshotFile(t, dir)
+	r := s.Facts[0].Review
+	if r == nil || r.Notes != "" || !strings.Contains(r.Diagnostic, "完整性校验") {
+		t.Fatalf("snapshot review = %+v, want the platform diagnostic with empty notes", r)
+	}
+}
+
+// The snapshot carries the sha256 of the frozen original behind each copied
+// path, so a same-length edit is detectable at delivery time.
+func TestSnapshotRecordsFrozenEvidenceDigests(t *testing.T) {
+	dir := t.TempDir()
+	db := store.DB{
+		Facts: []model.Fact{{ID: "f_1", Kind: "vuln", ClaimVersion: 1, EvidenceIDs: []string{"e_1"}}},
+		Evidence: []model.Evidence{{
+			ID: "e_1", URI: "in_1/proof.html", Name: "proof.html", Digest: digestOf([]byte("proof")),
+		}},
+	}
+	copied := map[string][]string{"f_1": {EvidenceDir + "/e_1-proof.html"}}
+	if err := writeSnapshot(dir, db, copied, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	s := readSnapshotFile(t, dir)
+	if got := s.Facts[0].EvidenceDigests[EvidenceDir+"/e_1-proof.html"]; got != digestOf([]byte("proof")) {
+		t.Fatalf("evidence digest = %q, want the frozen row digest", got)
 	}
 }
 

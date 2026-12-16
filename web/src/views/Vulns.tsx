@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Pagination } from '@/components/Pagination'
+import { errorText } from '@/lib/error-text'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Bug, ChevronDown, Download, ExternalLink, Eye, Search, ShieldCheck, Waypoints } from 'lucide-react'
 import {
   Badge,
@@ -51,6 +53,7 @@ import {
 import { useConsoleLocation, useDebounced, useLoad } from '@/lib/hooks'
 import { navigate } from '@/lib/navigation'
 import type { ProjectInfo, VulnEntry, VulnExportFormat, VulnLabel, VulnReview } from '@/lib/types'
+import { vulnReviewBinding, vulnReviewBindingBadge, vulnReviewBindingNote } from '@/lib/vuln-review'
 
 /** Select sentinel: Radix forbids an empty value, "" means "no filter". */
 const ALL_PROJECTS = '__all'
@@ -121,8 +124,9 @@ export function LabelMenu({
  *
  * A row is a summary, not the whole conclusion. The list response already
  * carries the full doc (repro command, request/response packets), the evidence
- * copies and the latest verifier verdict, so the detail sheet needs no extra
- * request — "what the row says" and "what the detail says" can never disagree.
+ * copies and the verifier judgment bound to the current assertion (if any), so
+ * the detail sheet needs no extra request — "what the row says" and "what the
+ * detail says" can never disagree.
  * The open row is named in the URL (`?vuln=<library id>`): the view stays
  * linkable and headless verification can open one directly.
  */
@@ -138,6 +142,14 @@ export function Vulns({
   const query = useDebounced(q, 250)
   // Default stays 200 so `?vuln=<id>` deep links keep resolving on the first page.
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  // Narrow screens keep the primary filters (search, project, severity) in the
+  // first viewport and put tags, sort, page size and export behind one
+  // disclosure. The layout is CSS (`sm:`), so desktop always shows every
+  // control and a render without a window (SSR/tests) has no viewport default
+  // to get wrong. When active, the summary row stays outside the fold and names
+  // what is selected even while the secondary controls are collapsed.
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreFiltersID = useId()
 
   const location = useConsoleLocation()
   const params = new URLSearchParams(location.search)
@@ -178,6 +190,10 @@ export function Vulns({
   const hasSeverity = severityScopeTotal > (bySeverity.none ?? 0)
   const labelScopeTotal = Object.values(byLabel).reduce((sum, n) => sum + n, 0)
   const hasActiveFilters = Boolean(q || query || label || severity || sort)
+  const searchText = q.trim()
+  const severityText = severity === 'none' ? '未标注' : severity ? severityLabel(severity) : ''
+  const labelText = label ? vulnLabelText(label) : ''
+  const sortText = sort === 'severity' ? '按等级' : sort === 'time' ? '按时间' : sort
 
   // 详情用库内 id 记录「打开的是哪一条」，再从最新的 rows 派生：批量/复核轮询刷新
   // 后，面板会自己换成新的复核结论，而不是停在打开那一刻的快照。
@@ -283,7 +299,7 @@ export function Vulns({
           : `已将 ${res.changed} 条改为「${text}」`,
       )
     } catch (e) {
-      setLabelError(`改标签失败：${e instanceof Error ? e.message : String(e)}`)
+      setLabelError(`改标签失败：${errorText(e)}`)
     } finally {
       setLabelBusy(false)
     }
@@ -314,7 +330,7 @@ export function Vulns({
         delete next[id]
         return next
       })
-      setVerifyError(`复核「${v.title}」失败：${e instanceof Error ? e.message : String(e)}`)
+      setVerifyError(`复核「${v.title}」失败：${errorText(e)}`)
     }
   }
 
@@ -333,7 +349,7 @@ export function Vulns({
       setBatchActive(r.queued > 0 || r.skipped > 0)
       list.reload()
     } catch (e) {
-      setVerifyError(e instanceof Error ? e.message : String(e))
+      setVerifyError(errorText(e))
     } finally {
       setBatchBusy(false)
     }
@@ -444,42 +460,62 @@ export function Vulns({
       {labelNote && <Callout tone="info" className="mb-3">{labelNote}</Callout>}
       {labelError && <Callout tone="destructive" className="mb-3">{labelError}</Callout>}
 
-      {/* 筛选工具条：三行，每行 12px、控件 h-8，放不下就换行，绝不横向滚动。 */}
-      <div className="mb-3 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full min-w-[180px] sm:w-[240px]">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索标题 / 摘要"
-              aria-label="搜索漏洞"
-              className="h-8 w-full pl-7 text-[12px]"
-              type="search"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-          {!locked && (
-            <Select
-              value={project || ALL_PROJECTS}
-              onValueChange={(v) => pickProject(v === ALL_PROJECTS ? '' : v)}
+      {/* 筛选工具条：
+          桌面（sm 及以上）保持原来的三行——搜索/项目/排序/每页/导出/页码状态，
+          等级，标签；所有控件始终展开。
+          窄屏只把搜索、项目、等级留在外面，标签、排序、每页条数与导出收进
+          「更多筛选」折叠区；当前筛选摘要与清除入口留在外面，收起时也能看到
+          选了什么。断点走 CSS（sm:），不量像素：桌面始终是展开态，无 window 的
+          渲染也没有需要猜的视口默认值；放不下就换行，绝不横向滚动。 */}
+      <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="vuln-filters">
+        <div className="relative order-1 w-full min-w-[180px] sm:order-none sm:w-[240px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="搜索标题 / 摘要"
+            aria-label="搜索漏洞"
+            className="h-8 w-full pl-7 text-[12px]"
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        {!locked && (
+          <Select
+            value={project || ALL_PROJECTS}
+            onValueChange={(v) => pickProject(v === ALL_PROJECTS ? '' : v)}
+          >
+            <SelectTrigger
+              className="order-2 h-8 w-full text-[12px] sm:order-none sm:w-[170px]"
+              aria-label="按项目过滤"
             >
-              <SelectTrigger className="h-8 w-[170px] text-[12px]" aria-label="按项目过滤">
-                <SelectValue placeholder="全部项目" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_PROJECTS}>全部项目</SelectItem>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <SelectValue placeholder="全部项目" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_PROJECTS}>全部项目</SelectItem>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {/* 折叠区。窄屏：收起 hidden、展开 flex（占满一行）。桌面：sm:contents
+            让排序/每页/导出回到第一行、标签在等级之后独占一行，保持原有完整展示。 */}
+        <div
+          id={moreFiltersID}
+          data-testid="vuln-more-filters-panel"
+          role="group"
+          aria-label="标签、排序、每页条数与导出"
+          className={cn(
+            'order-7 w-full flex-wrap items-center gap-2 sm:contents',
+            moreOpen ? 'flex' : 'hidden',
           )}
+        >
           <Select value={sort || 'time'} onValueChange={pickSort}>
             <SelectTrigger className="h-8 w-[110px] text-[12px]" aria-label="排序方式">
               <SelectValue />
@@ -523,19 +559,46 @@ export function Vulns({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <span role="status" aria-live="polite" className="saker-nums ml-auto font-mono text-[11px] text-ink-3">
-            第 {page} / {pages} 页 · 本页 {rows.length} 条 · 共 {matched} 条
-          </span>
+          <div
+            className="flex w-full flex-wrap items-center gap-1.5 sm:order-2"
+            role="group"
+            aria-label="按标签过滤"
+            data-testid="vuln-label-filters"
+            title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
+          >
+            <span className="text-xs text-ink-3">标签</span>
+            <Chip active={label === ''} onClick={() => pickLabel('')}>
+              全部
+              <span className="saker-nums font-mono text-[11px] opacity-70">{labelScopeTotal}</span>
+            </Chip>
+            {VULN_LABELS.map((lbl) => (
+              <Chip
+                key={lbl}
+                active={label === lbl}
+                onClick={() => pickLabel(label === lbl ? '' : lbl)}
+                title={`${vulnLabelHints[lbl]}（计数为当前项目与搜索范围内）`}
+              >
+                {vulnLabelText(lbl)}
+                <span className="saker-nums font-mono text-[11px] opacity-70">{byLabel[lbl] ?? 0}</span>
+              </Chip>
+            ))}
+          </div>
         </div>
-
+        <span
+          role="status"
+          aria-live="polite"
+          className="saker-nums order-3 ml-auto font-mono text-[11px] text-ink-3 sm:order-none"
+        >
+          第 {page} / {pages} 页 · 本页 {rows.length} 条 · 共 {matched} 条
+        </span>
         {hasSeverity && (
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="order-4 flex w-full flex-wrap items-center gap-1.5 sm:order-1"
             role="group"
             aria-label="按等级过滤"
             title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
           >
-            <span className="text-[11px] text-ink-3">等级</span>
+            <span className="text-xs text-ink-3">等级</span>
             <Chip active={severity === ''} onClick={() => pickSeverity('')}>
               全部
               <span className="saker-nums font-mono text-[11px] opacity-70">{severityScopeTotal}</span>
@@ -563,30 +626,38 @@ export function Vulns({
             </Chip>
           </div>
         )}
-
-        <div
-          className="flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label="按标签过滤"
-          title="计数为当前项目与搜索范围内的条数，不受标签或等级筛选影响"
+        {hasActiveFilters && (
+          <div
+            data-testid="vulns-filter-summary"
+            className="order-5 flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-ink-3 sm:order-3"
+          >
+            <span>当前筛选</span>
+            {searchText && <span className="saker-break">搜索「{searchText}」</span>}
+            {severityText && <span>等级 {severityText}</span>}
+            {labelText && <span>标签 {labelText}</span>}
+            {sortText && <span>排序 {sortText}</span>}
+            <Button type="button" size="xs" variant="outline" className="ml-auto shrink-0" onClick={clearFilters}>
+              清除筛选
+            </Button>
+          </div>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="vulns-more-filters"
+          aria-expanded={moreOpen}
+          aria-controls={moreFiltersID}
+          title="标签、排序、每页条数与导出"
+          onClick={() => setMoreOpen((open) => !open)}
+          className="order-6 h-9 w-full justify-between gap-2 rounded-lg bg-card text-left sm:hidden"
         >
-          <span className="text-[11px] text-ink-3">标签</span>
-          <Chip active={label === ''} onClick={() => pickLabel('')}>
-            全部
-            <span className="saker-nums font-mono text-[11px] opacity-70">{labelScopeTotal}</span>
-          </Chip>
-          {VULN_LABELS.map((lbl) => (
-            <Chip
-              key={lbl}
-              active={label === lbl}
-              onClick={() => pickLabel(label === lbl ? '' : lbl)}
-              title={`${vulnLabelHints[lbl]}（计数为当前项目与搜索范围内）`}
-            >
-              {vulnLabelText(lbl)}
-              <span className="saker-nums font-mono text-[11px] opacity-70">{byLabel[lbl] ?? 0}</span>
-            </Chip>
-          ))}
-        </div>
+          <span>{moreOpen ? '收起筛选' : '更多筛选'}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn('size-4 shrink-0 text-ink-3 transition-transform', moreOpen && 'rotate-180')}
+          />
+        </Button>
       </div>
 
       {checkedIds.size > 0 && (
@@ -665,6 +736,7 @@ export function Vulns({
           <ul role="list" className="divide-y divide-hairline" aria-label="漏洞条目">
             {rows.map((v, index) => {
               const active = v.id === selectedId
+              const reviewBinding = vulnReviewBinding(v)
               return (
                 <li
                   key={v.id}
@@ -726,7 +798,14 @@ export function Vulns({
                           <ChevronDown className="h-3 w-3 opacity-70" />
                         </button>
                       </LabelMenu>
-                      {v.review?.verdict === 'needs_evidence' && <ReviewChip review={v.review} />}
+                      {reviewBinding === 'bound' && v.review?.verdict === 'needs_evidence' && (
+                        <ReviewChip review={v.review} />
+                      )}
+                      {(reviewBinding === 'stale' || reviewBinding === 'unknown') && (
+                        <Badge size="sm" variant="warning" title={vulnReviewBindingNote(v)}>
+                          {vulnReviewBindingBadge(v)}
+                        </Badge>
+                      )}
                       {v.orphaned && (
                         <Badge size="sm" variant="warning">
                           orphaned
@@ -745,10 +824,11 @@ export function Vulns({
                         {v.summary}
                       </div>
                     )}
-                    {v.review && v.review.verdict !== 'pass' && (
+                    {reviewBinding === 'bound' && v.review && v.review.verdict !== 'pass' && (
                       // 不打开面板也能看到「为什么没过」，不留下只有「复核未通过」一个词。
+                      // 记录没写说明时说「未写理由」，不把状态枚举当成模型理由。
                       <div className="saker-break mt-1 text-[12px] leading-relaxed text-warning">
-                        复核未通过：{oneLine(v.review.notes, 80) || statusLabel(v.review.verdict)}
+                        复核未通过：{oneLine(v.review.notes, 80) || '记录没有写理由'}
                       </div>
                     )}
                     {(v.evidence ?? []).length > 0 && (
@@ -772,14 +852,14 @@ export function Vulns({
                           </button>
                         ))}
                         {v.evidence!.length > 3 && (
-                          <span className="saker-nums text-[11px] text-ink-3">
+                          <span className="saker-nums text-xs text-ink-3">
                             还有 {v.evidence!.length - 3} 个（详情里看全部）
                           </span>
                         )}
                       </div>
                     )}
                     {(v.evidence_dropped ?? []).length > 0 && (
-                      <div className="saker-nums mt-1 text-[11px] text-warning">
+                      <div className="saker-nums mt-1 text-xs text-warning">
                         缺失证据 {v.evidence_dropped!.length} 个（项目删除时已不存在）
                       </div>
                     )}
@@ -818,27 +898,13 @@ export function Vulns({
       </Panel>
 
       {matched > 0 && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-[12px]">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={page <= 1}
-            onClick={() => goPage(page - 1)}
-          >
-            上一页
-          </Button>
-          <span className="saker-nums font-mono text-[11px] text-ink-3">
-            第 {page} / {pages} 页
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={page >= pages}
-            onClick={() => goPage(page + 1)}
-          >
-            下一页
-          </Button>
-        </div>
+        <Pagination
+          label="漏洞分页"
+          previous={page <= 1 ? undefined : () => goPage(page - 1)}
+          next={page >= pages ? undefined : () => goPage(page + 1)}
+        >
+          第 {page} / {pages} 页
+        </Pagination>
       )}
 
       <VulnSheet
@@ -872,6 +938,15 @@ export function Vulns({
  * 列表行里只给「核验过但没通过（缺证据）」补一个小标：pass/reject 已经写在
  * 详情里的核验记录列表中，行上不再重复状态结论。
  */
+/** A copied value without a provenance state (old library entry or old server)
+ *  must not read as an explicit declaration; only a known declared state stays
+ *  unmarked. */
+function sourceProvenanceNote(state?: string): string {
+  if (state === 'legacy_unrecorded') return '（历史兼容，未确认显式声明）'
+  if (!state) return '（来源未记录）'
+  return ''
+}
+
 function ReviewChip({ review }: { review: VulnReview }) {
   return (
     <Badge
@@ -910,8 +985,9 @@ function VulnSheet({
   onVerify: () => void
   onRelabel: (label: VulnLabel) => void
   onPreviewEvidence: (path: string) => void
-}) {
+  }) {
   const review = vuln?.review
+  const reviewBinding = vuln ? vulnReviewBinding(vuln) : 'none'
   const evidence = vuln?.evidence ?? []
   const dropped = vuln?.evidence_dropped ?? []
   // 项目还在才给事实图链接：orphaned 条目背后没有项目页可打开。图里的节点 id
@@ -977,7 +1053,14 @@ function VulnSheet({
                     <MetaItem label="意图" mono={!vuln.intent} title={vuln.intent_id}>
                       {vuln.intent || vuln.intent_id || '—'}
                     </MetaItem>
-                    <MetaItem label="置信度">{vuln.declared_confidence || '—'}</MetaItem>
+                    <MetaItem
+                      label="置信度"
+                      title="来源事实写入的基础值；标「历史兼容」表示旧规则缺省写入，不能确认作者显式声明。"
+                    >
+                      {vuln.declared_confidence
+                        ? `${vuln.declared_confidence}${sourceProvenanceNote(vuln.confidence_state)}`
+                        : '未声明'}
+                    </MetaItem>
                     <MetaItem
                       label="等级"
                       title="事实上的展示标签（严重/高/中/低），与模板等级是两套；空表示还没判定过，不是低危。"
@@ -1011,9 +1094,11 @@ function VulnSheet({
                     </MetaItem>
                     <MetaItem
                       label="证明方式"
-                      title="dynamic＝有真实运行回显（动态验证）；static＝仅静态推断。旧数据缺该字段时按事实默认 dynamic 显示，与事实图一致。"
+                      title="dynamic＝有真实运行回显（动态验证）；static＝仅静态推断。缺失即未记录，不默认成 dynamic 或 static；标「历史兼容」表示旧规则缺省写入。"
                     >
-                      {`proof:${vuln.proof ?? 'dynamic'}`}
+                      {vuln.proof
+                        ? `proof:${vuln.proof}${sourceProvenanceNote(vuln.proof_state)}`
+                        : '未记录（不默认 dynamic/static）'}
                     </MetaItem>
                   </dl>
                 </section>
@@ -1021,27 +1106,32 @@ function VulnSheet({
                 <section
                   className={cn(
                     'space-y-2 rounded-lg border p-3',
-                    review && review.verdict !== 'pass'
+                    reviewBinding === 'bound' && review && review.verdict !== 'pass'
                       ? 'border-warning/35 bg-warning/[0.05]'
                       : 'border-hairline bg-surface-2/40',
                   )}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="saker-section-title">核验记录</h3>
-                    {review && (
+                    {reviewBinding === 'bound' && review && (
                       <StatusIndicator
                         compact
                         status={statusKind(review.verdict)}
                         label={statusLabel(review.verdict)}
                       />
                     )}
-                    {review && (
+                    {reviewBinding === 'bound' && review && (
+                      <Badge size="sm" variant="outline">
+                        断言 v{review.claim_version ?? '?'}
+                      </Badge>
+                    )}
+                    {reviewBinding === 'bound' && review && (
                       <span className="saker-nums ml-auto font-mono text-[11px] text-ink-3">
                         {fmtTime(review.created_at)}
                       </span>
                     )}
                   </div>
-                  {review ? (
+                  {reviewBinding === 'bound' && review ? (
                     <>
                       {review.verifier_run && (
                         <div className="saker-break font-mono text-[11px] text-ink-3">
@@ -1050,15 +1140,23 @@ function VulnSheet({
                       )}
                       {review.notes ? (
                         <MiniMarkdown text={review.notes} />
+                      ) : review.verdict === 'pass' ? (
+                        <p className="text-[12px] leading-relaxed text-warning">
+                          这次 pass 没有写理由或证明：判定已经记录，依据缺口未补。
+                        </p>
                       ) : (
                         <p className="text-[12px] leading-relaxed text-ink-2">
                           这次复核没有留下文字理由。
                         </p>
                       )}
                     </>
+                  ) : reviewBinding === 'stale' || reviewBinding === 'unknown' ? (
+                    <p className="saker-break text-[12px] leading-relaxed text-ink-2">
+                      {vuln ? vulnReviewBindingNote(vuln) : ''}
+                    </p>
                   ) : (
                     <p className="saker-break text-[12px] leading-relaxed text-ink-2">
-                      还没有核验记录。核验会排一次真实的 verifier run（消耗 token）：结论作为一条只读记录追加，事实行本身不变；人工按钮不会代替它。
+                      当前断言没有绑定核验记录。核验会排一次真实的 verifier run（消耗 token）：结论作为一条只读记录追加，事实行本身不变；人工按钮不会代替它。
                     </p>
                   )}
                 </section>
@@ -1165,7 +1263,7 @@ function VulnSheet({
                   )}
                 </div>
                 {verifyEligible && (
-                  <p className="text-[11px] leading-relaxed text-ink-3">
+                  <p className="text-xs leading-relaxed text-ink-3">
                     核验是真实模型 run（消耗 token）：跑完后判定、理由和复核 run id 会写进上面的核验记录；事实行本身不变。
                   </p>
                 )}
@@ -1193,7 +1291,7 @@ function MetaItem({
 }) {
   return (
     <div className="min-w-0" title={title}>
-      <dt className="text-[11px] font-medium leading-4 text-ink-3">{label}</dt>
+      <dt className="text-xs font-medium leading-4 text-ink-3">{label}</dt>
       <dd
         className={cn(
           'saker-break mt-1 text-[12px] leading-5 text-ink-2',

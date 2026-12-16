@@ -15,17 +15,22 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Prompt budgets (docs/06, D17). Big enough to carry the reasoning that led to
-// the intent, small enough that dispatch stays cheap and predictable.
+// Prompt bounds (docs/06, D17). Each list row is bounded by count and by its own
+// clip; there is deliberately no section-wide byte budget. The old section-wide
+// limit let the long park reasons in the first list eat the budget, so the lists
+// after it showed only one or two rows.
 const (
 	factsBudget   = 4000
-	briefBudget   = 1000
 	maxBriefItems = 8
+
+	// briefTitleRunes bounds one task-book list title. With no section budget
+	// this is the row's own ceiling; the title is also folded to one line so a
+	// newline in it cannot forge another row of the list.
+	briefTitleRunes = 80
 
 	// parkReasonRunes is wider than the failed-run clip. A park decision often
 	// puts "why not again" at the end of a sentence, and clipping at 80 dropped
 	// exactly that tail in the 9006 EyouCMS case (the text ended at "；ru").
-	// The brief budget still bounds the section as a whole.
 	parkReasonRunes = 160
 
 	// factSummaryRunes is the summary layer of one source fact in the dispatch
@@ -34,15 +39,21 @@ const (
 	// all — it is read by fact id.
 	factSummaryRunes = 400
 
+	// factRefsRunes bounds the citations line of one fact row. The count stays
+	// the full number of refs; only the printed list is clipped and marked.
+	factRefsRunes = 240
+
 	// taskSourceTitleRunes bounds the source direction's title in the task-source
 	// line. The title is a label that says who dispatched this direction, not a
 	// second task statement, so it is clipped like the other index labels.
 	taskSourceTitleRunes = 40
 
-	// observedAtLayout renders a fact's observation time in the brief and in
-	// readiness. The stored zone is kept: both readers compare it against the
-	// round's own clock, so a conversion would only add a second truth.
-	observedAtLayout = "2006-01-02 15:04"
+	// observedAtLayout renders a fact's declared observation time in the brief and
+	// in readiness. The stored zone is kept (RFC3339 offset), because both
+	// readers compare it against the round's own clock: a conversion to a second
+	// zone would hide the writer's original frame and make a same-instant,
+	// different-offset pair look contradictory.
+	observedAtLayout = "2006-01-02 15:04Z07:00"
 )
 
 // BuildPrompt assembles the dispatch prompt: the task source, hard timeout, the
@@ -55,8 +66,9 @@ func BuildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 
 // BuildPromptWithWorkerNote is BuildPrompt for a fresh dispatch that recovered
 // the previous run's `.saker/worker-note.md` from the case. A recycled worker
-// starts a new session with no conversation memory, so the note is injected
-// whole (the caller has already redacted secrets, but does not clip it); a first
+// starts a new session with no conversation memory: the section points at the
+// file in the case directory so the model can read it, but the prose is not
+// pasted into every prompt (it may be long and is unverified history). A first
 // dispatch has no note and the section is absent.
 func BuildPromptWithWorkerNote(db store.DB, in model.Intent, scope, pocDir, kbDir string, budget time.Duration, graph bool, workerNote string) string {
 	return buildPrompt(db, in, scope, pocDir, kbDir, budget, graph, false, workerNote, "", true)
@@ -120,7 +132,7 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 	}
 	b.WriteString("\n")
 
-	b.WriteString("当前时间：" + time.Now().Format(time.RFC3339) + "。\n\n")
+	b.WriteString("当前时间：" + time.Now().Format(time.RFC3339) + "（本提示生成时刻；不是观察时间，也不要拿它代填 observed_at）。\n\n")
 
 	if budget > 0 {
 		b.WriteString("## 硬超时\n")
@@ -150,10 +162,13 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 		b.WriteString("字段：title/description/detail/commands/tags。这是通用事实（世界知识），不是本项目的事实；项目事实按本轮输入清单与账本查询。可按需查询；条目是背景知识，不是本轮已验证事实。\n")
 	}
 
-	// The premise catalogue pointer is hard material: the run must always know
-	// where the complete premise directory is. The graph/focus rows are optional
-	// indexes and only name files this dispatch actually wrote.
-	writeInputPointers(&b, graph, focus, optional)
+	// The premise catalogue pointer is hard material when the intent selected
+	// any: the run must always know where the complete premise directory is.
+	// Without mounted/referenced/pinned facts the manifest and context pages
+	// have nothing for this round, so the pointer says they can be skipped and
+	// native read tools come first. The graph/focus rows are optional indexes
+	// and only name files this dispatch actually wrote.
+	writeInputPointers(&b, graph, focus, optional, in)
 	// It sits after the pointer section and before every piece of material it
 	// describes, and outside the optional branch: the context-limit render must
 	// not lose the boundary, or degrading a long prompt would open the window it
@@ -207,6 +222,7 @@ const (
 	taskSourceUnknown taskSource = iota // empty or unclassifiable CreatedBy
 	taskSourceCommander
 	taskSourceOperator
+	taskSourceExecutor
 )
 
 // taskSourceOf maps the ledger's CreatedBy participant to the source class. The
@@ -220,6 +236,8 @@ func taskSourceOf(createdBy string) taskSource {
 		return taskSourceCommander
 	case collab.RoleOperator:
 		return taskSourceOperator
+	case collab.RoleExecutor:
+		return taskSourceExecutor
 	default:
 		return taskSourceUnknown
 	}
@@ -241,9 +259,11 @@ func taskSourceLine(in model.Intent) string {
 			// believes about the target as a possibility. This is the other half
 			// of that contract: a「可能是 X」in the brief is checked on scene
 			// before it is relied on, and a scene that disagrees wins.
-			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走，并回话告诉它。"
+			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走；要不要回话由你判断，回的话带上依据。"
 	case taskSourceOperator:
 		return "【任务来源：操作员】" + executor
+	case taskSourceExecutor:
+		return "【任务来源：同项目执行者 " + in.CreatedBy + "】" + executor
 	default:
 		// Unclassifiable CreatedBy: keep the plain executor opening. Naming a
 		// source the ledger cannot resolve would misattribute the direction.
@@ -281,11 +301,13 @@ func writeSourceFacts(b *strings.Builder, db store.DB, in model.Intent) {
 	// (docs/17 §3.1). Title, summary and doc are three layers; only the first two
 	// ride the prompt.
 	b.WriteString("（摘要层；正文与证据按 fact id 取）\n")
-	// These are assertions as observed at the time; the row front carries when
-	// that was, to compare against the round's current time. Whether the scene
-	// has moved since is the reader's judgement to make — and a stale one is
-	// re-established first, by whichever reading the model chooses.
-	b.WriteString("这些是观察当时的断言（行首带观察时间，对照本轮的当前时间）；隔得久或现场已经变过的，先复现再依赖。\n")
+	// These are assertions as recorded, not re-dated by the platform. Each row
+	// states its two time bases explicitly: the writer-declared observation time
+	// (with its zone) and the ledger's own entry time. A missing observation time
+	// stays unknown; the entry time is never promoted into one. Whether the scene
+	// has moved since is the reader's judgement — a stale one is re-established
+	// first, by whichever reading the model chooses.
+	b.WriteString("这些是观察当时的断言：行内分列「观察时间（声明者填写，带时区）」与「入账时间（平台记录）」；观察时间未知的不会用入账时间折算。对照本提示生成时刻判断现场是否已变，隔得久或现场已经变过的先复现再依赖；时间只供判断，不替你排序或采信。\n")
 	// Provenance is shown next to each row, but it is a label, not a gate: a
 	// premise recorded under another target still dispatches (the reader may be
 	// deliberately reusing a tactic), and a fact with no entity at all stays a
@@ -293,7 +315,8 @@ func writeSourceFacts(b *strings.Builder, db store.DB, in model.Intent) {
 	b.WriteString("实体归属按本意图的目标实体集合（interest_entity_refs；为空时由挂载/参考事实的 entity_ref 推导）标出：本目标 / 其他目标（类比参考） / 未知目标。跨目标的挂载事实标 premise_out_of_scope：只提示归属不符、不阻止本轮；它仅作类比，不构成本目标证据。\n")
 	used := 0
 	clipped := false
-	for _, id := range in.FromFactIDs {
+	clippedAt := 0
+	for i, id := range in.FromFactIDs {
 		f, ok := byID[id]
 		block := ""
 		if !ok {
@@ -306,6 +329,7 @@ func writeSourceFacts(b *strings.Builder, db store.DB, in model.Intent) {
 		}
 		if used+len([]rune(block)) > factsBudget {
 			clipped = true
+			clippedAt = i
 			break
 		}
 		b.WriteString(block)
@@ -313,6 +337,44 @@ func writeSourceFacts(b *strings.Builder, db store.DB, in model.Intent) {
 	}
 	if clipped {
 		b.WriteString("（已截断，其余事实未列出；需要时按 fact id 取）\n")
+		// The rows above are the run's frozen basis. Truncating them is a budget
+		// decision, but dropping the remaining ids entirely is not: a later
+		// reader (the executor itself, a reviewer, or the archived brief after a
+		// session rotation) could no longer tell which facts this run mounted, so
+		// the recorded premise set and the task book would disagree. The index
+		// below is bare ids — the summary layer stays in the ledger — so every
+		// mounted fact is at least nameable from the brief.
+		writePremiseIndex(b, in.FromFactIDs[clippedAt:])
+	}
+}
+
+// premiseIndexBudget bounds the compact index a clipped premise section ends
+// with. The full rows already spent factsBudget; this is the fallback that keeps
+// the mounted set nameable, not a second summary layer.
+const premiseIndexBudget = 600
+
+// writePremiseIndex renders the mounted facts a clipped section could not print:
+// bare ids, so the frozen basis is still fully nameable from the brief. It
+// carries no titles or summaries — those are the summary layer and stay in the
+// ledger, read by id.
+func writePremiseIndex(b *strings.Builder, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	b.WriteString("其余挂载事实（按 id 取正文）：\n")
+	used := 0
+	written := 0
+	for _, id := range ids {
+		row := "- " + id + "\n"
+		if used+len([]rune(row)) > premiseIndexBudget {
+			break
+		}
+		b.WriteString(row)
+		used += len([]rune(row))
+		written++
+	}
+	if rest := len(ids) - written; rest > 0 {
+		fmt.Fprintf(b, "- …另有 %d 条未展开，按 `GET /api/focus?intent=<id>` 的 `premises_query` 枚举\n", rest)
 	}
 }
 
@@ -451,7 +513,11 @@ func attemptEntityRefs(db store.DB, in model.Intent) []string {
 func factStatusMarker(f model.Fact) string {
 	switch {
 	case f.Withdrawn():
-		return "【已撤回：不构成结论；仅可按 id 查阅历史】\n"
+		// A withdrawn row's old version can be read by explicit record/claim
+		// version (a current-version selector still returns the withheld
+		// placeholder), so the marker names that read path without calling the
+		// old content a current premise.
+		return "【已撤回：不构成结论；当前断言不可用；旧版本可按显式 record_version/claim_version 读取核对（不构成本轮当前前提）；核验记录仍仅操作员可读】\n"
 	case f.Kind == "note":
 		return "【线索：note 只用于验证或反证】\n"
 	default:
@@ -513,9 +579,10 @@ func distinctConditionCount(conditions []string) int {
 // factClaimFormLabel renders the declared form on the fact row. It only labels
 // what was declared: a generalization whose evidence does not yet enumerate two
 // distinct conditions is marked 未枚举, and the label never changes whether the
-// conclusion holds. An observation (or a legacy empty value) adds nothing.
+// conclusion holds. An explicit observation adds nothing; an undeclared/legacy
+// empty value is marked 形态未声明 rather than being read as observation.
 func factClaimFormLabel(f model.Fact, conditionCount int) string {
-	switch f.ClaimFormOrDefault() {
+	switch f.ClaimForm {
 	case model.ClaimFormGeneralization:
 		if conditionCount < 2 {
 			return "【泛化：未枚举】"
@@ -523,8 +590,11 @@ func factClaimFormLabel(f model.Fact, conditionCount int) string {
 		return fmt.Sprintf("【泛化：已枚举 %d 个条件】", conditionCount)
 	case model.ClaimFormHypothesis:
 		return "【假设】"
+	case model.ClaimFormObservation:
+		return ""
+	default:
+		return "【形态未声明】"
 	}
-	return ""
 }
 
 // factConditionLabels joins the recorded conditions of a fact's evidence rows.
@@ -599,24 +669,61 @@ func factScopeLabel(scope string) string {
 	}
 }
 
+// factSummaryTruncationNote is the line a fact row adds only when the summary
+// layer was cut at factSummaryRunes. The old renderer appended the same "…" a
+// writer may legitimately end their own summary with, so a model could not tell
+// "the author wrote an ellipsis" from "the platform dropped the tail". The
+// marker is derived from the rune count, never from the trailing text.
+func factSummaryTruncationNote() string {
+	return fmt.Sprintf("（摘要已截断：原文超过 %d 字，后文未显示；完整摘要、正文与证据按 fact id 取）", factSummaryRunes)
+}
+
 func renderFactWith(f model.Fact, provenance, conditions string, conditionCount int) string {
 	var s strings.Builder
 	s.WriteString(factStatusMarker(f))
+	// A withheld row is a placeholder, not an empty fact: do not render its
+	// (possibly stale) evidence readout or declared path set. It carries only
+	// identity, state and why the content is not shown.
+	if f.Withheld != nil {
+		fmt.Fprintf(&s, "### %s · %s · 【本次读取未展示正文：%s】\n", f.ID, f.Kind, f.Withheld.Reason)
+		return s.String()
+	}
 	fmt.Fprintf(&s, "### %s · %s", f.ID, f.Kind)
+	if f.Withdrawn() {
+		if f.Assumption() {
+			fmt.Fprintf(&s, " · %s", model.AssumptionLabel)
+		}
+		if form := factClaimFormLabel(f, conditionCount); form != "" {
+			fmt.Fprintf(&s, " · %s", form)
+		}
+		if label := f.ConfidenceStateLabel(); label != "" {
+			fmt.Fprintf(&s, " · 【%s】", label)
+		}
+		if label := f.ProofStateLabel(); label != "" {
+			fmt.Fprintf(&s, " · 【%s】", label)
+		}
+		s.WriteByte('\n')
+		return s.String()
+	}
+	fmt.Fprintf(&s, " · %s", f.Title)
 	if f.Assumption() {
 		fmt.Fprintf(&s, " · %s", model.AssumptionLabel)
 	}
 	if form := factClaimFormLabel(f, conditionCount); form != "" {
 		fmt.Fprintf(&s, " · %s", form)
 	}
-	if f.ObservedAt != nil {
-		fmt.Fprintf(&s, " · 观察于 %s", f.ObservedAt.Format(observedAtLayout))
+	if label := f.ConfidenceStateLabel(); label != "" {
+		fmt.Fprintf(&s, " · 【%s】", label)
 	}
-	if f.Withdrawn() {
-		s.WriteByte('\n')
-		return s.String()
+	if label := f.ProofStateLabel(); label != "" {
+		fmt.Fprintf(&s, " · 【%s】", label)
 	}
-	fmt.Fprintf(&s, " · %s\n", f.Title)
+	s.WriteByte('\n')
+	// The two recorded times are shown with their own meaning and zone before
+	// anything the writer said about the scene. A missing observation time is
+	// stated as unknown; the entry time is never printed in its place.
+	s.WriteString(factTimeLines(f))
+	s.WriteByte('\n')
 	if provenance != "" {
 		s.WriteString(provenance)
 		s.WriteByte('\n')
@@ -632,28 +739,179 @@ func renderFactWith(f model.Fact, provenance, conditions string, conditionCount 
 		fmt.Fprintf(&s, "结果：%s\n", result)
 	}
 	if summary := strings.TrimSpace(f.Summary); summary != "" {
-		s.WriteString(clipRunes(summary, factSummaryRunes))
+		clipped, truncated := clipRunesMarked(summary, factSummaryRunes)
+		s.WriteString(clipped)
 		s.WriteString("\n")
+		if truncated {
+			s.WriteString(factSummaryTruncationNote())
+			s.WriteString("\n")
+		}
 	}
+	// PendingEvidence stores the retained resolvable-file declaration path set,
+	// not the unregistered subset and not the complete set of declared
+	// citations (missing files, URLs and artifacts are in Refs). Never print
+	// those paths under an "unregistered" heading, and never subtract the counts
+	// to invent which path is missing: the ledger does not record the per-path
+	// outcome. Say what is verifiable instead — registered count, declared
+	// original count, and whether preservation is incomplete.
+	evidence := f.EvidenceReadout()
+	refsLine := factRefsLine(f)
 	switch {
-	case len(f.EvidenceIDs) > 0 && len(f.PendingEvidence) > 0:
-		// Settlement kept some but not all of what was declared: the row is
-		// backed, and it still says which declared paths are not in the ledger.
-		fmt.Fprintf(&s, "证据：%d 条；另有声明但未登记：%s\n",
-			len(f.EvidenceIDs), clipRunes(strings.Join(f.PendingEvidence, "、"), 240))
-	case len(f.EvidenceIDs) > 0:
-		fmt.Fprintf(&s, "证据：%d 条\n", len(f.EvidenceIDs))
-	case len(f.PendingEvidence) > 0:
-		// A running declaration carries its evidence paths, but the ledger only
-		// preserves the files at settlement. Calling that "no evidence" made a
-		// commander demand a re-declaration that cannot change anything mid-run;
-		// the paths are readable under the case directory, so show them.
-		fmt.Fprintf(&s, "（已声明 %d 条证据，收口时才登记，不是没有证据：%s）\n",
-			len(f.PendingEvidence), clipRunes(strings.Join(f.PendingEvidence, "、"), 240))
+	case evidence.EvidenceIncomplete:
+		if evidence.Evidence == 0 {
+			fmt.Fprintf(&s,
+				"证据：已登记 0 条；声明原件 %d 份，可能尚未收口，或收口时未能保全。具体未登记项账本未记录，无法确定。\n",
+				evidence.DeclaredEvidence)
+		} else if evidence.Evidence < evidence.DeclaredEvidence {
+			fmt.Fprintf(&s,
+				"证据：已登记 %d 条；声明原件 %d 份，未完整保全。具体未登记项账本未记录，无法确定。\n",
+				evidence.Evidence, evidence.DeclaredEvidence)
+		} else {
+			fmt.Fprintf(&s,
+				"证据：已登记 %d 条；账本保留了声明原件 %d 份的声明路径集合，未确认全部声明路径已登记。具体未登记项账本未记录，无法确定。\n",
+				evidence.Evidence, evidence.DeclaredEvidence)
+		}
+		paths, truncated := clipRunesMarked(strings.Join(evidence.DeclaredEvidencePaths, "、"), 240)
+		label := "声明路径（其中可能已有登记项）"
+		if truncated {
+			label = "声明路径（其中可能已有登记项；已截断）"
+		}
+		fmt.Fprintf(&s, "%s：%s\n", label, paths)
+	case evidence.Evidence > 0:
+		fmt.Fprintf(&s, "证据：已登记 %d 条\n", evidence.Evidence)
+	case refsLine != "":
+		// A citation that never had bytes is still a declaration. Do not call
+		// this row "未声明证据": state the registered count and name the
+		// citations that have no registered original.
+		s.WriteString("证据：已登记 0 条\n")
 	default:
-		s.WriteString("（无证据）\n")
+		s.WriteString("证据：无（未声明证据或无已知原件）\n")
+	}
+	if refsLine != "" {
+		s.WriteString(refsLine)
 	}
 	return s.String()
+}
+
+// factRefsLine renders a fact's citations that have no registered original
+// (missing file, URL, artifact). Refs are never evidence: the line names them
+// and says they are not counted as registered evidence, so a reader cannot
+// mistake "a declared citation with no bytes" for "no declaration at all" or
+// for registered proof. The count is the full number of refs; the printed list
+// is clipped at factRefsRunes and marked when it is cut.
+func factRefsLine(f model.Fact) string {
+	if len(f.Refs) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(f.Refs))
+	for _, ref := range f.Refs {
+		locator := strings.TrimSpace(ref.Locator)
+		if locator == "" {
+			continue
+		}
+		if scheme := strings.TrimSpace(ref.Scheme); scheme != "" {
+			locator = scheme + ":" + locator
+		}
+		parts = append(parts, locator)
+	}
+	if len(parts) == 0 {
+		// A stored ref with no locator is still a recorded citation: never let
+		// the row fall back to "no declaration" just because the location text
+		// is empty.
+		parts = []string{"（引用位置未记录）"}
+	}
+	list, truncated := clipRunesMarked(strings.Join(parts, "、"), factRefsRunes)
+	label := "（不计入已登记证据）"
+	if truncated {
+		label = "（不计入已登记证据；列表已截断）"
+	}
+	return fmt.Sprintf("引用：另有 %d 项引用无已登记原件%s：%s\n", len(f.Refs), label, list)
+}
+
+// factTimeLines renders one fact's two recorded time bases: the observation time
+// the writer declared (with its zone) and the time the ledger itself recorded the
+// assertion. It also renders the contradiction when the declared observation time
+// is later than the entry time: both original values and the difference stay
+// visible, and the row says this cannot establish observation order.
+func factTimeLines(f model.Fact) string {
+	var b strings.Builder
+	b.WriteString("时间：")
+	if f.ObservedAt != nil {
+		b.WriteString("观察于 " + f.ObservedAt.Format(observedAtLayout) + "（声明者填写）")
+	} else {
+		b.WriteString("观察时间未知（未填 observed_at；入账时刻不代填）")
+	}
+	b.WriteString(" · ")
+	if entered, ok := model.FactEnteredAt(f); ok {
+		b.WriteString("入账于 " + entered.Format(observedAtLayout) + "（平台记录）")
+	} else {
+		b.WriteString("入账时刻未记录")
+	}
+	b.WriteString(" · ")
+	if f.EffectiveAt != nil {
+		b.WriteString("生效于 " + f.EffectiveAt.Format(observedAtLayout) + "（文档声明）")
+	} else {
+		b.WriteString("生效时间未提供（文档未声明；不以观察或入账时间代填）")
+	}
+	if c := model.FactTimeConflict(f); c != nil {
+		fmt.Fprintf(&b, "\n时间矛盾：观察时间 %s 晚于入账时间 %s（相差 %s）；两个原值并列保留，不能据此判断观察先后。",
+			c.ObservedAt.Format(observedAtLayout), c.EnteredAt.Format(observedAtLayout), formatTimeGap(c.DifferenceSeconds))
+	}
+	if source := factSourceLine(f); source != "" {
+		b.WriteString("\n" + source)
+	}
+	return b.String()
+}
+
+// formatTimeGap renders a seconds difference in Chinese units (magnitude only:
+// the sentence around it already states which value is later). It is display text
+// for the reader's judgement, never a derived observation time.
+func formatTimeGap(seconds int64) string {
+	if seconds < 0 {
+		seconds = -seconds
+	}
+	switch {
+	case seconds >= 86400:
+		return fmt.Sprintf("%d 天 %d 小时", seconds/86400, (seconds%86400)/3600)
+	case seconds >= 3600:
+		return fmt.Sprintf("%d 小时 %d 分", seconds/3600, (seconds%3600)/60)
+	case seconds >= 60:
+		return fmt.Sprintf("%d 分 %d 秒", seconds/60, seconds%60)
+	default:
+		return fmt.Sprintf("%d 秒", seconds)
+	}
+}
+
+// factSourceLine names where the row came from: the declaration call when one was
+// verified, otherwise the source run, plus the recorded location/source identity.
+// It is provenance, not a claim about the observation.
+func factSourceLine(f model.Fact) string {
+	var parts []string
+	if inv := f.Invocation; inv != nil {
+		call := "run=" + inv.RunID
+		if inv.SessionID != "" {
+			call += " session=" + inv.SessionID
+		}
+		if inv.TurnID != "" {
+			call += " turn=" + inv.TurnID
+		}
+		if inv.CallID != "" {
+			call += " call=" + inv.CallID
+		}
+		parts = append(parts, "声明调用 "+call)
+	} else if run := strings.TrimSpace(f.SourceRunID); run != "" {
+		parts = append(parts, "来源运行 "+run)
+	}
+	if ref := strings.TrimSpace(f.DeclarationRef); ref != "" {
+		parts = append(parts, "记录位置 "+ref)
+	}
+	if ref := strings.TrimSpace(f.SourceRef); ref != "" {
+		parts = append(parts, "来源身份 "+ref)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "出处：" + strings.Join(parts, " · ")
 }
 
 func writeContextFacts(b *strings.Builder, db store.DB, in model.Intent) {
@@ -662,11 +920,12 @@ func writeContextFacts(b *strings.Builder, db store.DB, in model.Intent) {
 		return
 	}
 	target := board.TargetEntityRefs(in, model.FactIndex(db.Facts))
-	b.WriteString("\n## 参考事实\n这些是阅读选择，不是本意图挂载的事实；正文照录，是否采信结合证据自行判断，记录状态见账本。\n")
-	b.WriteString("这些是观察当时的断言（行首带观察时间，对照本轮的当前时间）；隔得久或现场已经变过的，先复现再依赖。\n")
-	// A reference that belongs to another target is still shown in full: the
-	// reader may be deliberately borrowing a tactic. The label only stops the
-	// borrowed observation from silently reading as this target's evidence.
+	b.WriteString("\n## 参考事实\n这些是阅读选择，不是本意图挂载的事实；摘要层照录，正文与证据按 fact id 取，是否采信结合证据自行判断，记录状态见账本。\n")
+	b.WriteString("这些是观察当时的断言：行内分列「观察时间（声明者填写，带时区）」与「入账时间（平台记录）」；观察时间未知的不会用入账时间折算。对照本提示生成时刻判断现场是否已变，隔得久或现场已经变过的先复现再依赖；时间只供判断，不替你排序或采信。\n")
+	// A reference that belongs to another target is still shown in the same
+	// summary layer: the reader may be deliberately borrowing a tactic. The
+	// label only stops the borrowed observation from silently reading as this
+	// target's evidence.
 	b.WriteString("实体归属按本意图的目标实体集合（interest_entity_refs；为空时由挂载/参考事实的 entity_ref 推导）标出：本目标 / 其他目标（类比参考） / 未知目标。跨目标的参考事实仅作类比，不构成本目标证据。\n")
 	seen := map[string]bool{}
 	used := 0
@@ -751,7 +1010,10 @@ func writePlaybooks(b *strings.Builder, db store.DB, in model.Intent) {
 	confirmed, proposed := []model.Playbook{}, []model.Playbook{}
 	selected := map[string]retrieval.Experience{}
 	for _, c := range candidates {
-		p := c.Playbook
+		// The candidate path derives only the stored status; the reader-side
+		// judgement (source claim moved / content rewritten after the receipt)
+		// is what the label has to distinguish, so attach it before bucketing.
+		p := c.Playbook.WithSourceState(facts)
 		if p.Outcome == model.PlaybookDeadEnd {
 			continue
 		}
@@ -797,6 +1059,12 @@ func writePlaybookRows(b *strings.Builder, rows []model.Playbook, confirmed bool
 		label := "候选·来源待补"
 		if confirmed {
 			label = "确认"
+		} else if p.ContentChanged {
+			// A confirmed entry whose text was substantially rewritten is a
+			// candidate for a different reason than a missing source: the old
+			// receipt still covers the old content. Say which one it is, so the
+			// reader knows a re-confirmation on the new content is what is due.
+			label = "候选·内容已变，待按新内容确认"
 		}
 		cross := playbookCrossesTarget(p, facts, target)
 		if cross {
@@ -864,9 +1132,12 @@ func writeOwnHistory(b *strings.Builder, db store.DB, in model.Intent) {
 		hidden, rows = len(rows)-historyRunMax, rows[:historyRunMax]
 	}
 	for i, r := range rows {
-		span := r.StartedAt.Format("01-02 15:04")
+		// The event times keep their stored zone: "上次结束" is a platform record,
+		// and a reader comparing it against the round's current time must not have
+		// to guess which offset it was written in.
+		span := r.StartedAt.Format("01-02 15:04Z07:00")
 		if r.EndedAt != nil {
-			span += "–" + r.EndedAt.Format("15:04")
+			span += "–" + r.EndedAt.Format("15:04Z07:00")
 		}
 		prefix := "结束"
 		if i == 0 {
@@ -941,7 +1212,7 @@ func writeHandoffWarnings(b *strings.Builder, db store.DB, in model.Intent) {
 		return
 	}
 	b.WriteString("\n## 上一轮交接问题\n")
-	b.WriteString("上一轮声明的这些证据路径没能登记。本轮如果沿用同一份结论，按文件实际位置修正路径；不能打开的不要当证据：\n")
+	b.WriteString("上一轮有声明没有完整入账（可能是证据路径、整行格式或字段被拒）。本轮如果沿用同一份结论，按下面的原文逐条修正：路径问题按文件实际位置改，声明字段问题按任务书「事实写入」的 schema 改；不能打开的材料不要当证据：\n")
 	const maxShown = 10
 	for i, w := range prev.Warnings {
 		if i >= maxShown {
@@ -1015,17 +1286,15 @@ func writeIngestPending(b *strings.Builder, db store.DB, in model.Intent) {
 // audit F12). Handing a worker the whole goal list would give it a second,
 // implicit task set — and goal creation/rewrite belongs to the operator alone.
 func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
-	// Budget is measured from the start of the brief, not from the start of the
-	// whole prompt: the intent and its source facts are usually already over
-	// 1 KB, and measuring the builder made the loop stop after the first list.
-	start := b.Len()
-	over := func() bool { return b.Len()-start > briefBudget }
-
 	b.WriteString("\n## 简报\n")
 	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由指挥官掌握。本轮的目标就是本意图及其「验收标准」，不承担其他意图的目标。\n")
 
 	b.WriteString("\n已停放（不是待办，可显式重开）：\n")
-	n := 0
+	// Each list collects its rows first and cuts only when a row would exceed
+	// the count bound: a list of exactly maxBriefItems rows has no "more" to
+	// point at, so it carries no truncation tail.
+	type parkedRow struct{ title, reason string }
+	var parked []parkedRow
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusParked {
 			continue
@@ -1034,15 +1303,18 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		if reason == "" {
 			reason = "没有记录理由"
 		}
-		fmt.Fprintf(b, "- %s：%s\n", other.Title, clipRunes(reason, parkReasonRunes))
-		n++
-		if n >= maxBriefItems || over() {
-			b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
-			break
-		}
+		parked = append(parked, parkedRow{title: other.Title, reason: reason})
 	}
-	if n == 0 {
+	if len(parked) == 0 {
 		b.WriteString("（无）\n")
+	} else {
+		for i, row := range parked {
+			if i >= maxBriefItems {
+				b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
+				break
+			}
+			fmt.Fprintf(b, "- %s：%s\n", briefTitle(row.title), clipRunes(row.reason, parkReasonRunes))
+		}
 	}
 
 	// A last-run failure is history, not a verdict: node loss, a timeout and a
@@ -1054,7 +1326,8 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		runs[r.ID] = r
 	}
 	b.WriteString("\n上一轮运行失败（历史记录，不是结论；是否重走由本轮判断）：\n")
-	failed := 0
+	type failedRow struct{ title, reason string }
+	var failed []failedRow
 	for _, other := range db.Intents {
 		// A last-round failure is a pending row with the failure recorded and no
 		// stop actor; a direction someone decided to stop is not offered here.
@@ -1070,44 +1343,81 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 		if r, ok := runs[other.RunID]; ok {
 			reason = failureReason(r)
 		}
-		fmt.Fprintf(b, "- %s：%s\n", other.Title, clipRunes(reason, 80))
-		failed++
-		if failed >= maxBriefItems || over() {
-			b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
-			break
-		}
+		failed = append(failed, failedRow{title: other.Title, reason: reason})
 	}
-	if failed == 0 {
+	if len(failed) == 0 {
 		b.WriteString("（无）\n")
+	} else {
+		for i, row := range failed {
+			if i >= maxBriefItems {
+				b.WriteString("- …（清单已截断，完整列表按 `GET /api/intents` 续读；未列出不表示不存在）\n")
+				break
+			}
+			fmt.Fprintf(b, "- %s：%s\n", briefTitle(row.title), clipRunes(row.reason, 80))
+		}
 	}
 
 	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复）：\n")
-	r := 0
+	var peers []string
 	for _, other := range db.Intents {
 		if other.ID == in.ID || other.Status != model.StatusRunning {
 			continue
 		}
-		fmt.Fprintf(b, "- %s\n", other.Title)
-		r++
-		if r >= maxBriefItems || over() {
-			b.WriteString("- …（其余在跑意图见 `GET /api/intents`；未列出不表示不存在）\n")
-			break
-		}
+		peers = append(peers, other.Title)
 	}
-	if r == 0 {
+	if len(peers) == 0 {
 		b.WriteString("（无）\n")
+	} else {
+		for i, title := range peers {
+			if i >= maxBriefItems {
+				b.WriteString("- …（其余在跑意图见 `GET /api/intents`；未列出不表示不存在）\n")
+				break
+			}
+			fmt.Fprintf(b, "- %s\n", briefTitle(title))
+		}
 	}
 }
 
+// briefTitle keeps one task-book list row to one line with a bounded width.
+func briefTitle(title string) string {
+	return clipRunes(singleLine(title), briefTitleRunes)
+}
+
+// inputMaterialPresent reports whether the intent selected any mounted,
+// referenced or pinned fact. It reads the selection lists frozen by
+// PrepareRunInput (the dispatch intent carries the same lists), not a live
+// re-read. A round with none carries no mounted
+// premise for the input manifest/context files to enumerate, so pointing the
+// first tool call at `.saker/run-input.json` is pure exploration overhead;
+// native read tools already list the ledger. The intent's own entity interests
+// and the graph's ancestor facts are not material here: they stay discoverable
+// through the native read tools and the optional graph/focus indexes.
+func inputMaterialPresent(in model.Intent) bool {
+	for _, ids := range [][]string{in.FromFactIDs, in.ContextFactIDs, in.PinnedFactIDs} {
+		for _, id := range ids {
+			if id != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // The slim brief keeps the premise pointer and omits the optional index guidance.
-func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
+func writeInputPointers(b *strings.Builder, graph, focus, optional bool, in model.Intent) {
 	b.WriteString("\n## 本轮输入文件（只读）\n")
-	if (graph || focus) && !optional {
-		b.WriteString("按本轮 run_id 和账本版本核对 `" + runInputFile + "`，state 为 ready 时使用清单里的 context 路径枚举挂载的事实。\n")
-	} else if graph || focus {
-		b.WriteString("读取 `" + runInputFile + "`，按本轮 run_id 和账本版本确认清单，state 为 ready 时使用清单里的 graph、focus 和 context 路径。图谱和焦点是有界索引，**不要把整份文件读进上下文**。\n")
-	} else {
+	if !graph && !focus {
 		b.WriteString("本轮输入文件不可用。\n")
+	} else if !inputMaterialPresent(in) {
+		// The file exists but this round has no mounted/referenced/pinned fact to
+		// enumerate. Name it so a reader who already knows the path is not left
+		// guessing, but say plainly it can be skipped; the native read tools are
+		// the first stop, and the indexes stay available on demand.
+		b.WriteString("本轮意图没有挂载、参考或固定事实：`" + runInputFile + "` 与 context 文件可跳过，优先用原生只读工具按需查看账本；确实需要图谱或焦点索引时再读清单里的 graph/focus，不要把整份文件读进上下文。\n")
+	} else if !optional {
+		b.WriteString("按本轮 run_id 和账本版本核对 `" + runInputFile + "`，state 为 ready 时使用清单里的 context 路径枚举挂载的事实。\n")
+	} else {
+		b.WriteString("读取 `" + runInputFile + "`，按本轮 run_id 和账本版本确认清单，state 为 ready 时使用清单里的 graph、focus 和 context 路径。图谱和焦点是有界索引，**不要把整份文件读进上下文**。\n")
 	}
 	b.WriteString("完整的挂载事实可通过 `GET /api/focus?intent=<id>` 的 `premises_query` 枚举，事实按 ID 查 `GET /api/facts/<id>`。截断或未列出不表示不存在：有 `has_more`/`next_cursor` 时只能说「本页未列出」；同一 `snapshot_version` 下该查询 `has_more=false` 且 `total=0`，才能说「该快照的该查询范围没有匹配记录」。不同查询、筛选或快照不能合并成一个否定结论。\n")
 	if optional && focus {
@@ -1119,19 +1429,21 @@ func writeInputPointers(b *strings.Builder, graph, focus, optional bool) {
 	// instead of re-deriving it. It is a read view, not authorization. The
 	// detailed read commands belong to the collaborate skill; the prompt names
 	// only the entry points, so a solo dispatch does not carry a tool manual.
-	b.WriteString("战场态势（只读）：`\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 输出已格式化；或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）；写操作走 `$SAKER_AGENT`。分页标记不是全集，截断时换小页重试；命令细节见 `collaborate` skill。\n")
+	b.WriteString("战场态势（只读）：优先用原生只读工具 saker_board / saker_wake / saker_focus / saker_facts / saker_changes / saker_readiness（参数、分页与 trailer 语义见工具说明）；工具不可用时用 `\"$SAKER_BIN\"` 的 board/wake/facts/changes/focus/readiness 或读 `$SAKER_BATTLE`（board、intents、goals、playbooks、runs，`-H \"$SAKER_AUTH\"`）兜底；写操作走 `$SAKER_AGENT`。分页与截断按工具说明处理：saker_focus / saker_facts / saker_changes 带 limit/cursor，按工具说明续读，truncated 时按说明缩小页重试；saker_board / saker_wake / saker_readiness 没有 limit/cursor，被截断时按各自工具说明改用次级读取或 HTTP/API 读完整内容；截断或未列出不表示没有后页或不存在。命令细节见 `collaborate` skill。\n")
 }
 
 // singleLine collapses a field that has to stay on one line. A newline in a
 // title would otherwise start a new line of the brief, where a leading '#'
-// becomes a section the reader cannot tell from the platform's own. Interior
-// spacing is kept so the title still reads as written, and the label at the
-// call site keeps a leading '#' from starting the line at all.
+// becomes a section the reader cannot tell from the platform's own. U+2028 and
+// U+2029 are line/paragraph separators but not control characters, so they are
+// folded too: a title carrying one would otherwise start a line the same way.
+// Interior spacing is kept so the title still reads as written, and the label
+// at the call site keeps a leading '#' from starting the line at all.
 func singleLine(s string) string {
 	var b strings.Builder
 	pendingSpace := false
 	for _, r := range s {
-		if r == '\u00a0' || unicode.IsControl(r) {
+		if r == '\u00a0' || unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
 			pendingSpace = true
 			continue
 		}
@@ -1202,8 +1514,8 @@ type workerNoteProvenance struct {
 }
 
 var workerNoteFromPreviousRun = workerNoteProvenance{
-	label: "来自上一次运行",
-	intro: "上一次运行留有自由文本笔记，正文由操作员审阅。恢复时按当前任务书和账本事实 ID 核对状态。",
+	label: "由之前运行留下",
+	intro: "之前运行留有自由文本笔记，是历史判断，不是事实或证据。恢复时按当前任务书和账本事实 ID 核对状态。",
 }
 
 // writeWorkerNote records that a prior note exists without loading its prose
@@ -1214,7 +1526,7 @@ func writeWorkerNote(b *strings.Builder, from workerNoteProvenance, workerNote s
 		return
 	}
 	b.WriteString("\n## 你的笔记（worker-note.md，" + from.label + "）\n")
-	b.WriteString(from.intro + "\n")
+	b.WriteString(from.intro + "\n正文未注入；需要时读本轮 case 目录下的 `.saker/worker-note.md`。\n")
 }
 
 // writeRecycling states the context contract of a long-running worker. The
@@ -1277,8 +1589,10 @@ func writeEvidence(b *strings.Builder) {
 // handoffIndexNote bounds what the model may infer from the handoff snapshot
 // (audit F12.6). The snapshot is a capped, curated index (up to 30 evidenced
 // facts and a few attempts); the full ledger is always larger. It must never be
-// read as "all known context".
-const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：完整事实、证据、版本与历史按 ID 或分页从账本续读；未列出不表示不存在。"
+// read as "all known context". It also states the real read boundary: current
+// facts and evidence are readable by id, older assertions are readable only by
+// an explicit version selector, and review records stay with the operator.
+const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：当前事实与证据可按 ID 或分页从账本续读，当前断言是唯一当前前提；旧断言可按显式版本读取核对，但不构成本轮当前前提；旧版本核验记录仍仅操作员可读；未列出不表示不存在。"
 
 // continuationBriefHeader marks the rebuilt brief a continued run receives as
 // the authoritative task text. The session's history still holds the brief it
@@ -1299,8 +1613,15 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("\n## 事实写入\n")
 	b.WriteString("发现的事实写入账本：声明一条事实时带上本轮工具调用身份，共享事实实时可见，相关意图收到只带 ID 与版本的机械通知。用会话命令提交（身份、地址、令牌由环境提供，不要自己拼 curl 或填 session/turn/call）：\n")
 	b.WriteString("\"$SAKER_BIN\" declare <<'JSON'\n{\"kind\":\"vuln\",…}\nJSON\n")
-	b.WriteString("声明体：`{\"kind\":\"vuln|host|service|cred|loot|artifact|note|playbook\",\"declaration_id\":\"…\",\"observed_at\":\"…\",\"execution_context_ref\":\"…\",\"entity_ref\":\"host:10.0.0.5\",\"source_ref\":\"…\",\"title\":\"…\",\"summary\":\"…\",\"doc\":\"…\",\"severity\":\"critical\",\"tags\":[\"technique:rce\"],\"evidence\":[\"api-users.json\"],\"claim_form\":\"observation|generalization|hypothesis\",\"confidence\":\"observed|inferred\",\"proof\":\"dynamic|static\"}`\n")
-	b.WriteString("断言形态（可选，写了就进 claim）：`claim_form` 取 `observation`（一次见证，默认）/`generalization`（全称结论）/`hypothesis`（推断）。`generalization` 要计入覆盖，这条事实自己得是一条只引用一份原件的结果事实，并且同一 selector 上还有另一个条件也有这样一条结果事实；否则不作为覆盖；不要把一次 403 写成「接口不可访问」。\n")
+	b.WriteString("声明体：`{\"kind\":\"vuln|host|service|cred|loot|artifact|note|playbook\",\"declaration_id\":\"…\",\"execution_context_ref\":\"…\",\"entity_ref\":\"host:10.0.0.5\",\"source_ref\":\"…\",\"title\":\"…\",\"summary\":\"…\",\"doc\":\"…\",\"severity\":\"critical\",\"tags\":[\"technique:rce\"],\"evidence\":[\"api-users.json\"],\"claim_form\":\"observation|generalization|hypothesis\",\"confidence\":\"observed|inferred\",\"proof\":\"dynamic|static\"}`\n")
+	// Observation time is optional and evidence-bound. It sits in its own
+	// paragraph after the canonical example (the example is a pinned contract)
+	// and states the non-substitution rule: the platform records when it stored
+	// the row, never when the scene was seen.
+	b.WriteString("观察时间（可选，不要估算）：只有原件能指明是哪次观察、何时发生时才写 `\"observed_at\":\"2026-12-13T10:02:00+08:00\"`（RFC3339，带时区）；没有原件时间依据就省略，平台按「观察时间未知」保留，不用提示生成、文件保存、工具结束或入账时刻代填，也不要按当前时间估算。平台自己记录声明调用与入账时刻；已有事实行会把观察时间（声明者填写）与入账时间（平台记录）分列，并标明出处。\n")
+	b.WriteString("生效时间（可选，文档声明）：只有原件或文档明确说明何时生效时才写 `\"effective_at\":\"2026-12-13T10:02:00+08:00\"`（RFC3339，带时区）；没有就省略，读取时显示「未提供」。生效时间与观察时间、平台记录的入账时间分列，不用其中一个补齐另一个。\n")
+	b.WriteString("断言形态（可选，写了就进 claim）：`claim_form` 取 `observation`（一次见证）/`generalization`（全称结论）/`hypothesis`（推断）；不写即未声明，读面标「形态未声明」且不作为见证计入覆盖，不要把省略当成 `observation`。`generalization` 要计入覆盖，这条事实自己得是一条只引用一份原件的结果事实，并且同一 selector 上还有另一个条件也有这样一条结果事实；否则不作为覆盖；不要把一次 403 写成「接口不可访问」。\n")
+	b.WriteString("基础值与复现方式（可选，显式才写）：`confidence` 取 `observed|inferred`，`proof` 取 `dynamic|static`；不写即未声明，平台不会默认成 `observed` 或 `dynamic`，非法值会被忽略并告警。读取时平台区分写入时显式声明与历史兼容默认：未标「历史兼容」或「未声明/未记录」的行表示写入时显式给出；标「历史兼容，未确认显式声明」的是旧规则写入的值，不能当成作者显式声明。静态分析标 `proof:\"static\"`，动态复现标 `proof:\"dynamic\"`。\n")
 	b.WriteString("覆盖与回执按『一条结果观察引用支持它的原件』归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件保留可查。跨条件的结论按条件拆成多条事实。\n")
 	// The structural additions (claim form, scope, evidence conditions) get
 	// their own line instead of being folded into the canonical example: the
@@ -1315,10 +1636,10 @@ func writeHandoff(b *strings.Builder, eval string) {
 	// the harness tool description, not in every task book.
 	b.WriteString("- **身份**：声明字段（唯一来源；`collaborate` skill 只补充协作接口，不重复定义 schema）。`declaration_id` 是这一条观察的稳定标识，`source_ref` 是有稳定外部来源时写来源身份；`declaration_id` 或 `source_ref` 至少给一个。同一观察补证据或更正沿用同一身份，不同观察绝不复用。`entity_ref`：被观察的**实体身份**（如 `host:10.0.0.5`），`tags`/`observed_at`/`execution_context_ref` 是可选检索信息；这些都只记身份与出处，不证明结论。`applies_to` 是这条断言实际测到的**作用域**：单条路由用 `endpoint`（value 写具体路径），一段前缀用 `prefix`，整台主机才用 `host`；它是 claim 的一部分，窄作用域的观察不会被下游当成整个主机或整个前缀的前提。事实不写 `from_fact_ids`，派生关系只由意图的 `from_fact_ids` 表达。\n")
 	b.WriteString("- **断言类型**：按这条事实实际断言的内容选择 `kind`，并按需填对应字段：拿到能力或数据 → `vuln`（能做到本不该做的事）/`cred`（能用的凭据）/`loot`（拿到的东西）；原件里就是这个值 → `host`/`service`；被分析的对象本身 → `artifact`；试过没得手、或只看到现象还不足以下结论 → `note`；可复用的经验 → `playbook`。`kind` 写这条记录断言了什么，不是你希望的结果，也不是挡住你的手段。自检：把这条写进下游意图的 `from_fact_ids`，复核者要重跑什么？只能再看一遍同样的现象，就是 `note`。`title` 是索引：`host`/`service` 保持 `地址:端口` 原文，其余类型用简体中文短句（≤24 字）；英文原文与响应逐字内容放进 `summary`/`doc`。\n")
-	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、实测的请求报文与响应报文关键片段、以及判据；反汇编、反编译、字符串推断标 `proof:\"static\"` 并写清可重放的命令。`vuln` 必须交代等级：`severity` 取 `critical`/`high`/`medium`/`low`，工具输出已有等级（模板等级、扫描结果 severity）就照抄，不自行升降；判不出时留空，并在 `doc` 写「等级判不出：<具体理由>」。\n")
+	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、实测的请求报文与响应报文关键片段、以及判据；反汇编、反编译、字符串推断标 `proof:\"static\"` 并写清可重放的命令；动态复现写 `proof:\"dynamic\"`。`vuln` 必须交代等级：`severity` 取 `critical`/`high`/`medium`/`low`，工具输出已有等级（模板等级、扫描结果 severity）就照抄，不自行升降；判不出时留空，并在 `doc` 写「等级判不出：<具体理由>」。\n")
 	b.WriteString("- **证据**：证据放 case 根目录（与 `.saker/` 同级），声明路径必须和文件实际位置一致；`evidence` 按本轮 case 目录解析（本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`）。只有明确引用的原件算证据；harness 原生扫描结果用 `{\"artifact\":\"run_id/result_id\"}` 稳定引用，解析结果必须落在项目 cases 目录内的某个 case（绝对路径、cases 根下或 `../../x` 会让整条声明被拒绝）。证据可带出处 `{\"file\":\"…\",\"url\":\"…\"}` 和**条件向量** `{\"auth\":\"anonymous|token|role\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/…\",\"params\":[\"id\"]}}`（同一接口换凭据各测一次就各写一条，平台据此把「同一路由不同条件」并列）；裸路径等价于 `{\"file\":…}`，条件不写就是「未记录」，不是匿名；留不下文件时写 `{\"url\":\"…\"}`，只记范围与限制，不算证据。结论与证据照原文写、不脱敏：口令、Cookie、令牌、哈希、序列号、内网地址保留原始字符与编码。控制面的操作员凭据由操作员持有，不是你的身份，读到也不使用。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：同一观察更正或补证据沿用声明身份，账本保留旧断言版本与核验记录，旧记录不证明新内容。写错的整条事实用 `POST /api/facts/<id>/withdraw`（写理由）移出可用面，不要另写「以 X 为准」的 note 覆盖。运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明，离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。\n")
-	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。需要人接手、需要让停下的意图重新跑起来、需要改目标或走审批时，写给指挥官：写明哪条意图、要它做什么、你手上有什么材料；意图停放或结束不阻挡这条路，启动那一下由指挥官按。\n")
+	b.WriteString("- **收口**：`note` 用来记录试过什么、为什么放弃，`doc` 写清止于何处（试了什么、没试什么）。死路也按共享记忆记：`note` + `entity_ref`（被试实体）+ `applies_to`（被试路由/前缀）+ `tags`（至少 `attempt`，结果带 `result:blocked|denied|not-found`）+ 至少一个原件 + `doc`（技术/载荷族、结果、证据 ID）；带原件、作用域、`result:*` 且显式 `claim_form=observation` 的否定/覆盖结论也是本轮产出，不会因为没有新增正结果被判为无进展；未声明形态或 `hypothesis` 只作线索，不计验收进展；后续挂载同一实体的意图会在任务书「本目标已试」里自动看到，不用手动挂 context_fact_ids。需要人接手、需要让停下的意图重新跑起来、需要改目标或走审批时，写给指挥官：写明哪条意图、要它做什么、你手上有什么材料；意图停放或结束不阻挡这条路，启动那一下由指挥官按。\n")
 	// With an evaluator waiting after the stop, "本轮结束" in a message reads as
 	// settled to both sides: the commander dispatches the successor while the
 	// evaluator may still reopen the very target it just closed. Only an
@@ -1344,12 +1665,20 @@ func failureReason(r model.Run) string {
 
 // clipRunes shortens s to n runes, appending an ellipsis when it cuts.
 func clipRunes(s string, n int) string {
+	out, _ := clipRunesMarked(s, n)
+	return out
+}
+
+// clipRunesMarked is clipRunes that also reports whether it actually cut. A
+// caller that has to tell a cut apart from the author's own trailing "…" must
+// use the flag instead of guessing from the clipped text.
+func clipRunesMarked(s string, n int) (string, bool) {
 	s = strings.TrimSpace(s)
 	r := []rune(s)
 	if len(r) <= n {
-		return s
+		return s, false
 	}
-	return string(r[:n]) + "…"
+	return string(r[:n]) + "…", true
 }
 
 // promptBoardAnchor is the only insertion marker for the commander round. The

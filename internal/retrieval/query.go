@@ -74,10 +74,66 @@ type FactQuery struct {
 	// weights. The cursor carries the query, so pages cannot mix orders.
 	Sort string `json:"sort,omitempty"`
 }
+
+// AppliedQuery echoes the filters and ordering a fact read actually applied.
+// It is returned with the page so a reader never has to remember which of the
+// query parameters were accepted or silently lost. For lexical reads Order is
+// oldest/newest (the time tie-break); semantic and hybrid reads reject sort and
+// order and report their ranking mode instead.
+type AppliedQuery struct {
+	Q      string `json:"q"`
+	Kind   string `json:"kind"`
+	Intent string `json:"intent"`
+	Status string `json:"status"`
+	Tag    string `json:"tag"`
+	Mode   string `json:"mode"`
+	Sort   string `json:"sort"`
+	Order  string `json:"order"`
+}
+
+// echo renders the effective read shape for the given mode. mode is passed in
+// by the caller because the zero FactQuery.Mode is the lexical read, while a
+// direct SemanticFacts call with an empty Mode still runs semantic ranking.
+func (q FactQuery) echo(mode string) *AppliedQuery {
+	order := "newest"
+	sort := q.Sort
+	switch mode {
+	case "semantic":
+		order = "semantic_rank"
+		sort = ""
+	case "hybrid":
+		order = "hybrid_rank"
+		sort = ""
+	default:
+		mode = "lexical"
+		if q.Ascending {
+			order = "oldest"
+		}
+	}
+	return &AppliedQuery{
+		Q: q.Q, Kind: q.Kind, Intent: q.Intent, Status: q.Status, Tag: q.Tag,
+		Mode: mode, Sort: sort, Order: order,
+	}
+}
+
 type FactPage struct {
 	Search  *SearchStatus          `json:"search,omitempty"`
 	Matches map[string]SearchMatch `json:"matches,omitempty"`
 	Facts   []model.Fact           `json:"facts"`
+	// DeclaredEvidence carries a fact's read-side evidence summary when it
+	// retains a resolvable-file declaration path set without confirmed complete
+	// preservation. Only the context survey fills it: there the facts' raw
+	// pending_evidence field is cleared so the retained set is never presented
+	// as a list of unregistered paths. Each entry's declared_evidence is the
+	// size of that retained set (not a pending count), and evidence is the
+	// registered count. It does not cover citations without a registered
+	// original (missing files, URLs, artifacts): those stay on each fact row as
+	// refs.
+	DeclaredEvidence map[string]model.EvidenceReadout `json:"declared_evidence,omitempty"`
+	// Query is the effective filter/ordering echo for this page. It is set for
+	// every read built by Facts/SemanticFacts; working-context survey pages get
+	// the same echo so a reader can see that no user query narrowed them.
+	Query *AppliedQuery `json:"query,omitempty"`
 	PageInfo
 }
 
@@ -187,16 +243,24 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 	rows := []ranked{}
 	terms := strings.Fields(strings.ToLower(q.Q))
 	for i := range facts {
-		f := &facts[i]
-		if q.Kind != "" && f.Kind != q.Kind || q.Intent != "" && original[i].IntentID != q.Intent {
+		// Match and score the frozen snapshot row, not the session projection:
+		// masking clears a row's text and tags, and filtering the masked copy
+		// would shrink the match set mid-pagination and drop withheld hits from
+		// total. The returned row still follows current visibility through facts.
+		o := &original[i]
+		if q.Kind != "" && o.Kind != q.Kind || q.Intent != "" && o.IntentID != q.Intent {
 			continue
 		}
-		if matchStatus != nil && !matchStatus(*f) {
+		// Status is part of the snapshot query too. Filtering it against the
+		// current projection after a cursor was taken would shrink the matched
+		// set mid-pagination and skip rows whose state changed; the returned
+		// row still carries current visibility through facts.
+		if matchStatus != nil && !matchStatus(*o) {
 			continue
 		}
 		if q.Tag != "" {
 			ok := false
-			for _, t := range f.Tags {
+			for _, t := range o.Tags {
 				if strings.EqualFold(t, q.Tag) {
 					ok = true
 				}
@@ -207,7 +271,7 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 		}
 		score, ok := 0, true
 		if len(terms) > 0 {
-			score, ok = textScore(terms, f.ID+" "+f.Title, f.Summary, f.Doc)
+			score, ok = textScore(terms, o.ID+" "+o.Title, o.Summary, o.Doc)
 		}
 		if ok {
 			rows = append(rows, ranked{i, score})
@@ -216,7 +280,9 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if q.Sort == "severity" {
-			if ra, rb := model.SeverityRank(facts[a.index].Severity), model.SeverityRank(facts[b.index].Severity); ra != rb {
+			// Severity is a sort key too: read it from the frozen row so a
+			// masked row keeps its rank position instead of sliding to the end.
+			if ra, rb := model.SeverityRank(original[a.index].Severity), model.SeverityRank(original[b.index].Severity); ra != rb {
 				return ra > rb
 			}
 		}
@@ -232,7 +298,7 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 		}
 		return facts[a.index].ID < facts[b.index].ID
 	})
-	out := FactPage{Facts: []model.Fact{}, PageInfo: PageInfo{Total: len(rows), Version: c.Version}}
+	out := FactPage{Facts: []model.Fact{}, Query: q.echo("lexical"), PageInfo: PageInfo{Total: len(rows), Version: c.Version}}
 	if c.Offset > len(rows) {
 		return out, fmt.Errorf("invalid_cursor: offset outside snapshot")
 	}

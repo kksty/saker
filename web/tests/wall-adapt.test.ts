@@ -20,6 +20,7 @@ import {
   hubGoals,
   projectNote,
   pushFeed,
+  recentFacts,
   reconcileGoalSlots,
   rotateGoalSlots,
   seedFeed,
@@ -45,6 +46,26 @@ import {
 } from '../wall/data/typer.ts'
 import { wallProjectID } from '../wall/data/client.ts'
 
+// The board splits findings and notes; the console and the wall draw them as one
+// list. Concatenating the two lists (findings first) put a note recorded after
+// the last finding behind hours-old findings, because each list is ranked
+// separately.
+test('a note newer than a finding is listed first', () => {
+  const olderFinding = item('f_old', '几小时前的发现', { kind: 'vuln', created_at: at(0) })
+  const newerNote = item('f_new', '刚记下的笔记', { kind: 'note', created_at: at(20) })
+  const merged = recentFacts(board({ recent_findings: [olderFinding], recent_notes: [newerNote] }))
+  assert.deepEqual(merged.map((f) => f.id), ['f_new', 'f_old'])
+})
+
+// The merge is a time order, not a kind order: a finding written after a note
+// still comes first.
+test('the merged list is ordered by created_at, not by kind', () => {
+  const note = item('f_note', '早先的笔记', { kind: 'note', created_at: at(5) })
+  const finding = item('f_finding', '后来的发现', { kind: 'vuln', created_at: at(25) })
+  const merged = recentFacts(board({ recent_findings: [finding], recent_notes: [note] }))
+  assert.deepEqual(merged.map((f) => f.id), ['f_finding', 'f_note'])
+})
+
 const at = (minute: number, second = 0) =>
   `2026-12-10T09:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}+08:00`
 
@@ -62,7 +83,7 @@ function board(over: Partial<BoardResponse> = {}): BoardResponse {
     open_intents: [],
     running_intents: [],
     waiting_intents: [],
-    recent_facts: [],
+    recent_findings: [],
     done_intents: [],
     frontier: [],
     ...over,
@@ -211,7 +232,7 @@ test('the band is the working set, most alive first, then the recent facts', () 
     running_intents: [item('in_RUNNNNN', '跑着的方向')],
     waiting_intents: [item('in_WAITTTT', '等结果的方向')],
     open_intents: [item('in_OPENNNN', '排队的方向')],
-    recent_facts: [
+    recent_findings: [
       item('f_vuln', 'SQL 注入', { kind: 'vuln' }),
       item('f_host', '10.0.0.5', { kind: 'host' }),
       item('f_new_kind', '账本以后才加的类别', { kind: 'a_new_kind' }),
@@ -240,7 +261,7 @@ test('the band lists the stopped directions after the queued ones, before the fa
   const b = board({
     open_intents: [item('in_OPENNNN', '排队的方向')],
     stopped_intents: [item('in_STOPPPPP', '被叫停的方向')],
-    recent_facts: [item('f_host', '10.0.0.5', { kind: 'host' })],
+    recent_findings: [item('f_host', '10.0.0.5', { kind: 'host' })],
   })
   const band = bandItems(b)
   assert.deepEqual(band.map((row) => row.id), ['in_OPENNNN', 'in_STOPPPPP', 'f_host'])
@@ -403,7 +424,7 @@ test('the first board is listed as it stands, in the order it was recorded', () 
     seedFeed(
       board({
         running_intents: [item('in_LATEEEE', '后派的方向', { created_at: at(5) })],
-        recent_facts: [item('f_early', '更早的事实', { created_at: at(0) }), item('f_late', '最晚的事实', { created_at: at(10) })],
+        recent_findings: [item('f_early', '更早的事实', { created_at: at(0) }), item('f_late', '最晚的事实', { created_at: at(10) })],
       }),
     ),
     [
@@ -417,14 +438,14 @@ test('the first board is listed as it stands, in the order it was recorded', () 
 test('between two boards only additions are events', () => {
   const prev = board({
     running_intents: [item('in_1', '一直在跑')],
-    recent_facts: [item('f_1', '旧事实')],
+    recent_findings: [item('f_1', '旧事实')],
     done_intents: ['做完的旧方向'],
     goals: { total: 3, met: 0, open: [goal('g1'), goal('g2'), goal('g3')] },
   })
   const next = board({
     running_intents: [item('in_2', '新派的方向')],
     generated_at: at(31),
-    recent_facts: [item('f_2', '新事实', { created_at: at(30, 15), intent_id: 'in_2', kind: 'service' })],
+    recent_findings: [item('f_2', '新事实', { created_at: at(30, 15), intent_id: 'in_2', kind: 'service' })],
     stopped_intents: [item('in_1', '一直在跑')],
     done_intents: ['做完的新意图', '做完的旧方向'],
     goals: { total: 3, met: 1, open: [goal('g2'), goal('g3')] },
@@ -442,17 +463,17 @@ test('between two boards only additions are events', () => {
 })
 
 test('a bounded fact window can admit older rows without reporting a new ledger entry', () => {
-  const prev = board({ generated_at: at(30), recent_facts: [item('f_visible', '已显示')] })
+  const prev = board({ generated_at: at(30), recent_findings: [item('f_visible', '已显示')] })
   const next = board({
     generated_at: at(31),
-    recent_facts: [
+    recent_findings: [
       item('f_backfill', '先前排在窗口之外', { created_at: at(29) }),
       item('f_new', '刚入账', { created_at: at(30, 10), kind: 'note' }),
     ],
   })
   // A withdrawal freed a slot while another fact was recorded in the same poll.
   assert.deepEqual(diffFeed(prev, next), [{ verb: '落账', text: '刚入账', intentID: undefined, factKind: 'note' }])
-  assert.deepEqual(diffFeed(prev, { ...next, recent_facts: [next.recent_facts[0]] }), [])
+  assert.deepEqual(diffFeed(prev, { ...next, recent_findings: [next.recent_findings[0]] }), [])
 })
 
 test('a second intent with the same title still emits its own completion', () => {

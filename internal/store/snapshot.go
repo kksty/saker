@@ -156,6 +156,7 @@ func detachPlaybook(p model.Playbook) model.Playbook {
 		p.Confirmations[i].FromFactIDs = append([]string(nil), p.Confirmations[i].FromFactIDs...)
 		p.Confirmations[i].FromFactClaims = copyVersions(p.Confirmations[i].FromFactClaims)
 	}
+	p.Curations = append([]model.PlaybookCuration(nil), p.Curations...)
 	if p.Pattern != nil {
 		pattern := *p.Pattern
 		pattern.Nodes = append([]model.PatternNode(nil), pattern.Nodes...)
@@ -169,13 +170,25 @@ func detachPlaybook(p model.Playbook) model.Playbook {
 }
 
 func detachFact(f model.Fact) model.Fact {
+	if f.ClaimEnteredAt != nil {
+		at := *f.ClaimEnteredAt
+		f.ClaimEnteredAt = &at
+	}
 	if f.ObservedAt != nil {
 		at := *f.ObservedAt
 		f.ObservedAt = &at
 	}
+	if f.EffectiveAt != nil {
+		at := *f.EffectiveAt
+		f.EffectiveAt = &at
+	}
 	if f.RetractedAt != nil {
 		at := *f.RetractedAt
 		f.RetractedAt = &at
+	}
+	if f.Withheld != nil {
+		w := *f.Withheld
+		f.Withheld = &w
 	}
 	if f.AppliesTo != nil {
 		scope := *f.AppliesTo

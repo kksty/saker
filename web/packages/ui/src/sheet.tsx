@@ -52,7 +52,7 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = 'right', className, children, overlayClassName, closeLabel = 'Close', ...props }, ref) => (
+>(({ side = 'right', className, children, overlayClassName, closeLabel = '关闭', ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay className={overlayClassName} />
     <SheetPrimitive.Content
@@ -61,7 +61,7 @@ const SheetContent = React.forwardRef<
       {...props}
     >
       {children}
-      <SheetPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-ink-3 opacity-80 ring-offset-background transition hover:bg-surface-2 hover:text-ink hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none">
+      <SheetPrimitive.Close className="absolute right-3 top-3 rounded-lg p-2 text-ink-3 opacity-80 ring-offset-background transition hover:bg-surface-2 hover:text-ink hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none">
         <X className="h-4 w-4" />
         <span className="sr-only">{closeLabel}</span>
       </SheetPrimitive.Close>

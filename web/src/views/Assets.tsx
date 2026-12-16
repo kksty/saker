@@ -1,6 +1,7 @@
+import { errorText } from '@/lib/error-text'
 import { useState } from 'react'
 import { Boxes, Download, Loader2, Network } from 'lucide-react'
-import { Badge, Button, Callout, Chip, EmptyState, Field, Input, SkeletonList } from '@cyber/ui'
+import { Badge, Button, Callout, EmptyState, Field, Input, SkeletonList, ToggleGroup, ToggleGroupItem } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
@@ -34,7 +35,7 @@ export function Assets() {
       setPath('')
       list.reload()
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e))
+      setNote(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -114,7 +115,7 @@ export function Assets() {
                               {p.port}
                             </span>
                             {p.summary && (
-                              <span className="max-w-[220px] truncate text-[11px] leading-4 text-ink-3">
+                              <span className="max-w-[220px] truncate text-xs leading-4 text-ink-3">
                                 {p.summary}
                               </span>
                             )}
@@ -131,14 +132,10 @@ export function Assets() {
 
         <Panel title="导入" extra={<Badge size="sm" variant="muted">服务器文件</Badge>}>
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="导入类型">
-              <Chip active={kind === 'assets'} onClick={() => setKind('assets')}>
-                扫描结果
-              </Chip>
-              <Chip active={kind === 'traffic'} onClick={() => setKind('traffic')}>
-                HAR 流量
-              </Chip>
-            </div>
+            <ToggleGroup ariaLabel="导入类型" value={kind} onValueChange={value => setKind(value as typeof kind)}>
+              <ToggleGroupItem value="assets">扫描结果</ToggleGroupItem>
+              <ToggleGroupItem value="traffic">HAR 流量</ToggleGroupItem>
+            </ToggleGroup>
             <Field
               label="文件路径"
               hint={

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +96,9 @@ func TestHandoffDispatchCarriesAuthorizationVerbatim(t *testing.T) {
 		t.Fatal(err)
 	}
 	if src, err = p.Store.UpdateRun(src.ID, func(r *model.Run) {
-		r.BriefPath = ".saker/briefs/" + r.ID + ".md"
+		// The ledger stores the archive path relative to the cases root; the
+		// handoff view must show it relative to the executor's case directory.
+		r.BriefPath = in.ID + "/.saker/briefs/" + r.ID + ".md"
 		// Freeze the set the replaced session actually read: the handoff has to
 		// name these ids so the replacement can re-read them by id.
 		r.InstructionVersions = map[string]uint64{instr.ID: instr.Version}
@@ -136,6 +139,9 @@ func TestHandoffDispatchCarriesAuthorizationVerbatim(t *testing.T) {
 			t.Fatalf("handoff prompt missing %q:\n%s", want, prompt)
 		}
 	}
+	if strings.Contains(prompt, "`"+in.ID+"/.saker/") {
+		t.Fatalf("handoff printed the cases-root-relative archive path instead of the case-relative one:\n%s", prompt)
+	}
 	if strings.Contains(prompt, nonce) || !strings.Contains(prompt, "简报修订时间：") {
 		t.Fatal("handoff exposed saved messages or omitted brief revision")
 	}
@@ -159,6 +165,159 @@ func TestHandoffNamesArchiveState(t *testing.T) {
 	got = handoffSection(store.DB{}, model.Intent{ID: "in_1"}, model.Handoff{FromRun: "r_old"}, base)
 	if !strings.Contains(got, "写入失败") || !strings.Contains(got, "磁盘只读") {
 		t.Fatalf("a failed archive did not name its reason:\n%s", got)
+	}
+}
+
+// The ledger stores the archived brief path relative to the cases root
+// (`in_1/.saker/briefs/r_old.md`), while the executor's workDir is the case
+// directory. Printing the stored form verbatim pointed one directory too high.
+// The handoff view converts it for display without changing the stored form:
+// already case-relative paths stay as written, case-root paths lose the case
+// directory, an absolute path inside this case becomes relative, and an
+// absolute path elsewhere stays absolute.
+func TestHandoffSourceBriefPathIsShownRelativeToTheCurrentCase(t *testing.T) {
+	root := t.TempDir()
+	caseDir := filepath.Join(root, "in_1")
+	insideAbs := filepath.Join(caseDir, ".saker", "briefs", "r_old.md")
+	outsideAbs := filepath.Join(t.TempDir(), "elsewhere", "r_old.md")
+	cases := []struct {
+		name     string
+		auth     handoffAuthorization
+		want     string
+		unwanted []string
+	}{
+		{
+			name:     "cases-root-relative",
+			auth:     handoffAuthorization{SourceRun: "r_old", SourceBrief: "in_1/.saker/briefs/r_old.md"},
+			want:     "`.saker/briefs/r_old.md`",
+			unwanted: []string{"`in_1/.saker"},
+		},
+		{
+			name: "already case-relative",
+			auth: handoffAuthorization{SourceRun: "r_old", SourceBrief: ".saker/briefs/r_old.md"},
+			want: "`.saker/briefs/r_old.md`",
+		},
+		{
+			name: "absolute inside the case",
+			auth: handoffAuthorization{
+				SourceRun: "r_old", SourceBrief: filepath.ToSlash(insideAbs), CaseRoot: root,
+			},
+			want:     "`.saker/briefs/r_old.md`",
+			unwanted: []string{"`in_1/.saker"},
+		},
+		{
+			name: "absolute outside the case",
+			auth: handoffAuthorization{
+				SourceRun: "r_old", SourceBrief: filepath.ToSlash(outsideAbs), CaseRoot: root,
+			},
+			want:     "（绝对路径，在当前 case 之外）：`" + filepath.ToSlash(outsideAbs) + "`",
+			unwanted: []string{"../", "（相对当前 case）"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := handoffSection(store.DB{}, model.Intent{ID: "in_1"}, model.Handoff{FromRun: "r_old"}, tc.auth)
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("handoff source path missing %q:\n%s", tc.want, got)
+			}
+			for _, bad := range tc.unwanted {
+				if strings.Contains(got, bad) {
+					t.Fatalf("handoff source path kept the wrong form %q:\n%s", bad, got)
+				}
+			}
+		})
+	}
+}
+
+// A handoff of a direction that never ran has no replaced run and no archived
+// brief. The old block printed "- 被替换的 run：；..." with an empty run id. The
+// empty-run case must read as a sentence, with or without a stray archive path.
+func TestHandoffWithoutAReplacedRunDoesNotPrintAnEmptyRunID(t *testing.T) {
+	cases := []struct {
+		name   string
+		auth   handoffAuthorization
+		want   []string
+		banned []string
+	}{
+		{
+			name:   "no run and no archive",
+			auth:   handoffAuthorization{},
+			want:   []string{"交接时还没有上一任运行", "没有可回看的下发归档"},
+			banned: []string{"被替换的 run：", "；它没有", "它的下发全文归档"},
+		},
+		{
+			name:   "archive path without a recorded run",
+			auth:   handoffAuthorization{SourceBrief: "in_1/.saker/briefs/r_old.md"},
+			want:   []string{"交接时没有记录被替换的 run", "`.saker/briefs/r_old.md`"},
+			banned: []string{"被替换的 run：", "它的下发全文归档"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := handoffSection(store.DB{}, model.Intent{ID: "in_1"}, model.Handoff{Note: "换人"}, tc.auth)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Fatalf("empty-run handoff missing %q:\n%s", want, got)
+				}
+			}
+			for _, bad := range tc.banned {
+				if strings.Contains(got, bad) {
+					t.Fatalf("empty-run handoff carries a malformed phrase %q:\n%s", bad, got)
+				}
+			}
+		})
+	}
+}
+
+// A handoff snapshot's Wait is the condition recorded when the old turn yielded,
+// not this round's current wait (that is readyWaitSection). It used to be
+// rendered under "### 外部动作等待 / 仍在等待" as if still current on a fresh
+// or reopened handoff. The snapshot's version and time are shown so a reader can
+// tell which handoff this advice came from.
+func TestHandoffWaitIsLabelledAsTheHandoffSnapshot(t *testing.T) {
+	created := time.Date(2026, 12, 13, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	deadline := created.Add(time.Hour)
+	h := model.Handoff{
+		FromRun: "r_old", Version: 2, CreatedAt: created,
+		Wait: &model.Wait{Actions: []string{"ax_old"}, Mode: model.WaitAll, Deadline: &deadline},
+	}
+	got := handoffSection(store.DB{}, model.Intent{ID: "in_1"}, h,
+		handoffAuthorization{SourceRun: "r_old", SourceBrief: "in_1/.saker/briefs/r_old.md"})
+	for _, want := range []string{
+		"交接快照：交接 v2，记录于 2026-12-13T10:00:00+08:00。",
+		"### 交接时记录的等待条件（本轮是否仍有效看当前输入）",
+		"交接时记录仍在等待：ax_old",
+		"mode=all",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("snapshot wait missing %q:\n%s", want, got)
+		}
+	}
+	for _, banned := range []string{"### 外部动作等待", "\n仍在等待：", "### 人工交接"} {
+		if strings.Contains(got, banned) {
+			t.Fatalf("snapshot wait still reads as current (%q):\n%s", banned, got)
+		}
+	}
+
+	// The operator wait uses the same snapshot heading and wording.
+	opCompleted := created.Add(30 * time.Minute)
+	h.Wait = &model.Wait{Operator: &model.OperatorWait{
+		ID: "op_1", Request: "请扫码登录", Response: "已登录",
+		Resolution: model.OperatorCompleted, CompletedAt: &opCompleted,
+	}}
+	got = handoffSection(store.DB{}, model.Intent{ID: "in_1"}, h,
+		handoffAuthorization{SourceRun: "r_old", SourceBrief: "in_1/.saker/briefs/r_old.md"})
+	for _, want := range []string{
+		"### 交接时记录的等待条件（本轮是否仍有效看当前输入）",
+		"交接时记录的人工请求 op_1：请扫码登录",
+		"交接时操作员完成说明：已登录",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("snapshot operator wait missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "### 人工交接") || strings.Contains(got, "\n请求 op_1") {
+		t.Fatalf("snapshot operator wait still reads as current:\n%s", got)
 	}
 }
 

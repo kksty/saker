@@ -62,8 +62,11 @@ func digest(v View, withRuns bool) string {
 	for _, it := range v.Running {
 		fmt.Fprintf(h, "|r:%s", it.ID)
 	}
-	for _, it := range v.RecentFacts {
+	for _, it := range v.RecentFindings {
 		fmt.Fprintf(h, "|f:%s:%d", it.ID, it.Evidence)
+	}
+	for _, it := range v.RecentNotes {
+		fmt.Fprintf(h, "|n:%s:%d", it.ID, it.Evidence)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }

@@ -72,10 +72,11 @@ type Registry struct {
 	def   string
 	path  string
 
-	// llmEnv / llmArgs are the instance's harness configuration from the
-	// settings page (CYBER_* and --context-window / --max-tokens). The local
-	// host saker starts inherits them; a remote AOP host keeps its own host-side
-	// configuration.
+	// llmEnv / llmArgs are the instance's model settings for a one-shot audit
+	// child (CYBER_* and --context-window / --max-tokens). The managed host does
+	// not inherit them: its generated runtime document carries the limits and a
+	// settings save hot-applies them, whereas a launch flag would freeze the
+	// startup value. A remote AOP host keeps its own host-side configuration.
 	llmMu   sync.RWMutex
 	llmEnv  []string
 	llmArgs []string

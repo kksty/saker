@@ -381,6 +381,25 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				// This run's own runtime session: the parent is the stable
 				// root id the harness uses for the turn's content events.
 				rootAlias = started.GetParentSessionId()
+			default:
+				// A subagent spawned by a subagent. Its parent is not the run's
+				// session, so the direct check above cannot see it; bind it when
+				// the parent child is already observed. Without this a nested
+				// subagent is invisible to the run, and a park leaves it working:
+				// the hub archives its events on the root timeline, but neither
+				// this turn's observation nor the close list contains its id.
+				if parent := children[started.GetParentSessionId()]; parent != nil {
+					if call := started.GetParentToolCallId(); call != "" &&
+						ev.GetSessionId() != "" && ev.GetSessionId() != sess.GetId() {
+						if _, exists := children[ev.GetSessionId()]; !exists {
+							runMode, contextMode := delegationModes(ev)
+							children[ev.GetSessionId()] = &childSession{
+								SessionID: ev.GetSessionId(), ParentToolCallID: call,
+								RunMode: runMode, ContextMode: contextMode,
+							}
+						}
+					}
+				}
 			}
 		}
 		sid := ev.GetSessionId()
@@ -476,9 +495,13 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				err := endChildSessions(childCtx, client, conn, accept, sess.GetId(), continued, children, why, canceledEvent)
 				cancelChildren()
 				if err != nil {
-					// The run is over either way: the gap goes where the run's
-					// timeline is read, it is not retried.
-					emit(executor.Event{Kind: executor.KindError, At: time.Now(), Text: truncate("停止时没能结束子会话："+err.Error(), 400)})
+					// The run is over either way, but a subagent that accepted the
+					// close and kept working must not vanish silently: the same text
+					// rides the journal error line and the run's warning list
+					// (appendRunEvent maps ev.Warning onto run.Warnings), so the
+					// operator's banner and the archived log both name it.
+					report := truncate("停止时没能结束子会话（意图 "+req.IntentID+"）："+err.Error(), 600)
+					emit(executor.Event{Kind: executor.KindError, At: time.Now(), Text: report, Warning: report})
 				}
 			}
 			noteObservation()
@@ -677,15 +700,22 @@ func (e *Executor) sessionAgent(ctx context.Context, c *aop.Client, nodeID strin
 // ErrNoSession means the case has no AOP session to continue.
 var ErrNoSession = errors.New("要续话，但这个 case 没有 AOP 会话（.saker/aop-session.json）")
 
-// skillPrompt references explicitly selected files. AOP has no per-turn -s
-// field; discoverable skills use the harness's /skill:name input instead.
-// Do not inline their bodies: that loses the skill's base directory and
+// skillPrompt references the files this run explicitly selected. AOP has no
+// per-turn -s field; discoverable skills use the harness's /skill:name input
+// instead. Do not inline their bodies: that loses the skill's base directory and
 // duplicates the harness's formatting/asset handling.
+//
+// Only an explicit selection reaches this function. The optional collaboration
+// contract is staged into the case for on-demand reading and pointed at by the
+// dispatch prompt; it must not carry the "read the whole contract before
+// acting" requirement (docs/05 §2). The same source listed twice is one file
+// with one read requirement.
 func skillPrompt(paths []string, workDir string) (string, error) {
 	if len(paths) == 0 {
 		return "", nil
 	}
 	var b strings.Builder
+	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		p = strings.TrimSpace(p)
 		if p == "" {
@@ -695,6 +725,11 @@ func skillPrompt(paths []string, workDir string) (string, error) {
 		if !filepath.IsAbs(target) && workDir != "" {
 			target = filepath.Join(workDir, target)
 		}
+		target = filepath.Clean(target)
+		if seen[target] {
+			continue
+		}
+		seen[target] = true
 		info, err := os.Stat(target)
 		if err != nil {
 			return "", fmt.Errorf("AOP 节点读不到技能 %s：%w", p, err)
@@ -1055,9 +1090,10 @@ func event(ev *pb.Event) executor.Event {
 		// The evaluator's verdict rides the status event as a typed extension,
 		// not as status text. Fold it into the text so the existing run page
 		// shows it without a front-end change, and keep the structured fields
-		// for future consumers. decodeEvalDetail derives the verdict presence
-		// from the state (an eval_end is a judged round even though proto3 omits
-		// a false pass field).
+		// for future consumers. When the extension is present, decodeEvalDetail
+		// derives the verdict presence from the state (an eval_end with
+		// EvalDetail is a judged round even though proto3 omits a false pass
+		// field); an eval_end without the extension keeps EvalPass nil.
 		if detail, ok := findEvalDetail(ev); ok {
 			out.EvalRound, out.EvalMaxRounds = detail.Round, detail.MaxRounds
 			out.EvalPass = detail.Pass

@@ -34,7 +34,7 @@ gate 默认发一次 `max_tokens=1` 的模型请求以记录真实 model id；�
 
 前端测试包含纯函数和真实 React 组件的状态回归，不需要运行控制面或调用模型。`internal/web/static` 是入库的嵌入产物，前端源码修改后必须重新构建并一并提交；gate 在构建前后比较该目录，只有本次重建新产生的差异才算失败（工作树原本就脏不算失败）。资源不足时可用 `go test -p 1 ./cmd/... ./internal/...`。并发敏感改动（调度/唤醒、store 事务、decider）还应在有 C 工具链的环境跑 race 检测（Go race detector，需要 `CGO_ENABLED=1` 与 gcc）：Windows 用 `powershell -ExecutionPolicy Bypass -File scripts/race.ps1`，git-bash/WSL 用 `make race`，两者跑同一组包。Windows 上没有 gcc 时，可先用 winget 安装 MinGW-w64（`winget install BrechtSanders.WinLibs.POSIX.UCRT`，装完重开终端；`gcc --version` 应输出版本）。装好后也可以直接跑 `CGO_ENABLED=1 go test -race -count=1 -timeout 30m ./internal/api ./internal/lifecycle ./internal/verifier ./internal/store ./internal/decider ./internal/board ./internal/collab`。也可以改用 WSL/Docker。
 
-harness 独立维护在 `kksty/cyber-harness` 的 `saker/fixes` 分支，本地构建使用 `scripts/build-harness.ps1` 或 `scripts/build-harness.sh`。gate 通过 `-harness-dir` / `HARNESS_DIR` 或默认的 `.build/harness-src` 找到源码，并按与 `scripts/build-harness.*` 相同的 tags 重建 Hub 与 scan；不要把 harness 源码或二进制复制进本仓库。需要宿主集成测试时，显式设置 `SAKER_HARNESS_BIN` 和 `SAKER_SCAN_BIN` 分别指向 Hub 与 scan 二进制；未设置时相关测试跳过，它们不替代 gate 的 harness 重建与清单记录。隔离验证及浏览器脚本见[验收说明](scripts/acceptance/README.md)。
+harness 独立维护在 `kksty/cyber-harness` 的 `saker/fixes` 分支，本地构建使用 `scripts/build-harness.ps1` 或 `scripts/build-harness.sh`。门禁、清单和脚本共用源码解析规则，依次采用显式目录、`HARNESS_DIR`、`.build/harness-src` 和同级 `cyber-harness`。相对目录以 Saker 仓库根为基准。可用 PowerShell 的 `-ResolveOnly` 或 Shell 的 `--resolve-only` 单独核对来源。门禁与构建脚本使用相同的 tags。不要把 harness 源码或二进制复制进本仓库。需要宿主集成测试时，显式设置 `SAKER_HARNESS_BIN` 和 `SAKER_SCAN_BIN` 分别指向 Hub 与 scan 二进制；未设置时相关测试跳过，它们不替代 gate 的 harness 重建与清单记录。隔离验证及浏览器脚本见[验收说明](scripts/acceptance/README.md)。
 
 AOP 生成代码是 vendored，不在 Saker 侧手改：`internal/aop/{pb,pty,traffic,tool,types,operation,guardrail}` 的 `*.pb.go` 是 cyber-harness 生成文件的副本，只允许把 import 改写到 `internal/aop` 路径（`core/types` 的四份文件放在 `internal/aop/types`，保持上游 package 名，因为生成代码在同一包内互相引用）。gate 的“vendored 代码漂移检查”步骤逐对比较 vendored 文件与 harness 源：比较前规范化 protoc 版本头、package 行、import 路径、本地注释与换行，再算 SHA-256；不一致时 gate 失败并打印首个差异与修复命令，harness 源缺失时该步骤记录 skip、不使 gate 失败（harness 构建步骤自己的缺失规则不变）。`-skip-harness` 只跳过 harness 二进制构建，只要源存在该检查仍会运行。构建清单的 `aop_proto` 字段记录状态、fingerprint、per-file 摘要与 harness commit；文件映射见 [internal/aop/pb/README.md](internal/aop/pb/README.md)。
 
@@ -64,6 +64,8 @@ bash scripts/sync-aop-protos.sh -aop-dry-run
 - `internal/aop` 下的 `*.pb.go` 是 vendored 生成代码：不要手改，先改 harness fork 再运行同步脚本；任何 AOP 漂移检查失败都按修复指引重新同步，而不是放宽检查。
 - `internal/ioa/protocol` 是 vendored 的 harness 源文件：不要手改，先改 harness 的 `core/collaboration/message.go` 再运行 `-sync-vendored-sources`；`internal/ioa` 的适配层与调用方不保留第二套校验。
 - 系统边界与组件职责见[架构文档](docs/01-architecture.md)，持久化契约与恢复细节见[关键机制详解](docs/02-key-mechanisms.md)。修改行为时同步更新对应文档。
+- 设计模型可见的只读接口时，参照[原生工具与重复管理工作的开发验证方案](docs/05-tool-contracts.md)，核对职责、结果完整性和模型实际收到的内容。
+- 调整摘要、版本或交接信息的展示时，参考[信息组织与理解成本实验](docs/06-reading-context.md)，分别验证记录可见性与阅读理解。
 - 一个 PR 聚焦一个问题，描述触发条件、前后行为与验证结果。
 - 不提交 `data/`、`.build/`、`bin/`、`logs/`、`platform.yaml` 或数据快照。发布前用仓库的 `.gitleaks.toml` 扫描待发布内容。
 - 不重启正在使用的控制面或宿主，不修改运行中的项目数据。验证使用临时目录与本地假模型。

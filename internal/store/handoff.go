@@ -182,14 +182,26 @@ func handoffOwnerMatches(in *model.Intent, owner string) bool {
 // parked, watchdog-stamped. Restarting a partially replaced session
 // automatically could duplicate work, so the direction waits for an explicit
 // reopen.
+//
+// A direction that is already parked was parked by a later decision: a park
+// that landed while the handoff was in flight is the operator's (or the
+// commander's) call, and recovery must not rewrite its actor, reason, time or
+// saved snapshot into a watchdog stop. The stale token is still dropped so an
+// explicit reopen/retry can dispatch again.
 func (s *Store) RecoverHandoffs() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var affected []string
+	var affected, keptParks []string
 	now := time.Now()
 	for i := range s.db.Intents {
 		in := &s.db.Intents[i]
 		if in.HandoffOperation == "" {
+			continue
+		}
+		if in.Status == model.StatusParked {
+			keptParks = append(keptParks, in.ID)
+			in.HandoffOperation, in.ClaimedBy = "", ""
+			in.UpdatedAt = now
 			continue
 		}
 		affected = append(affected, in.ID+"（"+in.HandoffOperation+"）")
@@ -202,9 +214,9 @@ func (s *Store) RecoverHandoffs() error {
 		in.Wait = nil
 		in.UpdatedAt = now
 	}
-	if len(affected) > 0 {
+	if len(affected)+len(keptParks) > 0 {
 		if err := s.flush("intent"); err != nil {
-			return fmt.Errorf("意图及交接操作 %v：%w", affected, err)
+			return fmt.Errorf("意图及交接操作 %v（保留的停放 %v）：%w", affected, keptParks, err)
 		}
 	}
 	return nil

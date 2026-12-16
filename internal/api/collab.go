@@ -228,15 +228,22 @@ func (s *Server) startWake(in model.Intent) {
 	if resume {
 		runID, err = s.startRunWith(in.ID, prompt, prevRun, true, true)
 	} else {
-		runID, err = s.startRunWith(in.ID, prompt, "", false, true)
+		// A fresh wake session has no conversation to continue. Leaving the brief
+		// to the dispatcher builds the current one exactly once and lets it name
+		// the input files it actually wrote; the wait results are appended by
+		// readyWaitSection. Passing a separately built brief here produced two
+		// briefs (one with a premature "input file unavailable" line) under a
+		// continuation header with no history to continue.
+		runID, err = s.startRunWith(in.ID, "", "", false, false)
 	}
 	if err != nil && resume && s.hasCapacity() {
 		// The marker may point at a host/session that no longer exists (restart,
 		// DB replaced). Do not leave the direction waiting on a dead trajectory:
 		// build a fresh brief with the child results and say so honestly.
 		log.Printf("scheduler: 唤醒 %s 续话失败，改走新会话：%v", in.ID, err)
-		prompt = s.wakePrompt(in, false)
-		runID, err = s.startRunWith(in.ID, prompt, "", false, true)
+		// Same rule as above: a fresh session gets the dispatcher's one current
+		// brief, not a second one built before the run inputs exist.
+		runID, err = s.startRunWith(in.ID, "", "", false, false)
 	}
 	if err != nil {
 		// Capacity or a transient host error: leave the wait (and WakePending)
@@ -251,24 +258,25 @@ func (s *Server) wakePrompt(in model.Intent, resume bool) string {
 	if resume {
 		return "等待已结束，继续原意图；结果由控制面附在本轮交接中。"
 	}
-	// A fresh wake session is built before the dispatcher writes this turn's
-	// optional indexes, so this prompt cannot name them as written (audit
-	// F12.6). The dispatcher appends the truthful "本轮已写" pointer when the
-	// write actually succeeded; this text only survives a failed write honestly.
-	prompt := BuildPrompt(s.Store.Snapshot(), in, s.Constraints(), s.pocDir(), s.KBDir, s.Timeout, false)
-	return prompt + "\n\n按本轮输入清单查询有界索引，细节按 fact ID 查。"
+	// A fresh wake session has nothing to continue: the dispatcher builds the one
+	// current brief (after writing this turn's input files) and appends the ready
+	// wait results. A brief built here would be a second copy that cannot name
+	// those files and would run under a continuation header.
+	return ""
 }
 
 // readyWaitSection is attached by dispatch for every path that consumes a ready
-// wait, including explicit retry/run and replacement sessions.
+// wait, including explicit retry/run and replacement sessions. One wait can
+// carry both an operator receipt and external-action results: the claim merges
+// a still-unconfirmed delivery from the previous holder into the newly ready
+// wait (store.startIntentRunLocked), and dropping either half would lose a
+// result the model was already denied once. Both sections are then rendered.
 func (s *Server) readyWaitSection(in model.Intent) string {
 	if in.Wait == nil || !in.Wait.WakePending {
 		return ""
 	}
-	if len(in.Wait.Actions) > 0 {
-		return "\n\n## 外部动作结果（执行状态，不是事实结论）\n" + s.waitResultsSection(in) + "\nunknown 表示结果尚未确认；核对外部状态后自行决定下一步。"
-	}
-	if in.Wait != nil && in.Wait.Operator != nil {
+	var b strings.Builder
+	if in.Wait.Operator != nil {
 		o := in.Wait.Operator
 		section := "\n\n## 人工操作交接（操作员声明，尚未验证）\n请求：" + o.Request +
 			"\n完成说明：" + o.Response + "\n关联登录材料：" + strings.Join(o.AccessIDs, ", ") +
@@ -278,9 +286,16 @@ func (s *Server) readyWaitSection(in model.Intent) string {
 				"\n操作员原因与约束：" + o.Response +
 				"\n人工操作没有完成，不得视为登录成功。仅在原授权和当前实际可用的访问范围内继续；依赖缺失登录条件的覆盖项应注明未覆盖或停放，不得写成已验证安全。遵守操作员明确的仅未登录测试约束。除非操作员提供新条件，不重复索要这次已明确不可用的前提。\n"
 		}
-		return section
+		b.WriteString(section)
 	}
-	return ""
+	// Results can exist without Actions on a merged wait: a carried action
+	// result appended to a newer operator wait. Rendering by results as well
+	// keeps that half visible.
+	if len(in.Wait.Actions) > 0 || len(in.Wait.Results) > 0 {
+		b.WriteString("\n\n## 外部动作结果（执行状态，不是事实结论）\n" + s.waitResultsSection(in) +
+			"\nunknown 表示结果尚未确认；核对外部状态后自行决定下一步。")
+	}
+	return b.String()
 }
 
 func (s *Server) waitResultsSection(in model.Intent) string {

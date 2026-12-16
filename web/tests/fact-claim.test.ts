@@ -31,9 +31,25 @@ function review(over: Partial<FactReview> = {}): FactReview {
     id: 'rv_example',
     fact_id: 'f_example',
     verdict: 'pass',
+    notes: '重跑一致，返回 200',
     claim_version: 2,
     claim_hash: 'hash-v2',
     created_at: '2026-11-11T01:00:00Z',
+    ...over,
+  }
+}
+
+/** A review run that ended without a usable verdict: an attempt, not a judgment. */
+function attempt(over: Partial<FactReview> = {}): FactReview {
+  return {
+    id: 'rv_attempt',
+    fact_id: 'f_example',
+    verdict: 'needs_evidence', // placeholder required by the ledger enum
+    kind: 'attempt',
+    diagnostic: '复核运行没有给出可用判定：没写 review.json',
+    claim_version: 2,
+    claim_hash: 'hash-v2',
+    created_at: '2026-11-11T02:00:00Z',
     ...over,
   }
 }
@@ -156,4 +172,62 @@ test('reviews of older assertions without a proof read as changed, waiting for r
   assert.equal(summary.state, 'changed')
   assert.equal(summary.assertionChangedAfterReview, false)
   assert.match(summary.detail, /v3/)
+})
+
+test('an attempt record is not a judgment: it explains a gap and never masks the earlier judgment', () => {
+  const summary = claimReviewSummary(fact(), [
+    attempt(),
+    review({ id: 'rv_pass', notes: '实测 200，可见全部订单', created_at: '2026-11-11T01:00:00Z' }),
+  ])
+  // The earlier reasoned pass is still the latest valid judgment...
+  assert.equal(summary.state, 'pass')
+  assert.equal(summary.latestReview?.id, 'rv_pass')
+  assert.equal(summary.currentReviews.length, 1)
+  // ...while the attempt is separately available with its platform diagnostic.
+  assert.equal(summary.latestAttempt?.id, 'rv_attempt')
+  assert.match(summary.latestAttempt?.diagnostic ?? '', /没写 review\.json/)
+})
+
+test('only attempts on the current assertion read as attempt, not as unreviewed or needs_evidence', () => {
+  const summary = claimReviewSummary(fact(), [attempt()])
+  assert.equal(summary.state, 'attempt_only')
+  assert.equal(summary.currentReviews.length, 0)
+  assert.match(summary.label, /未交卷/)
+  assert.match(summary.detail, /不是模型对证据的结论/)
+  assert.match(summary.detail, /没写 review\.json/)
+})
+
+// An attempt on an older assertion is not a gap in the current assertion's
+// review history. Falling back to it used to hide a real old reject behind
+//「核验未交卷（无有效判断）」instead of saying the assertion changed.
+test('an older attempt does not mask an older judgment or claim the current assertion was attempted', () => {
+  const summary = claimReviewSummary(fact({ claim_version: 2 }), [
+    review({ id: 'rv_reject', verdict: 'reject', claim_version: 1, notes: '复现失败', created_at: '2026-11-10T00:00:00Z' }),
+    attempt({ claim_version: 1, created_at: '2026-11-10T02:00:00Z' }),
+  ])
+  assert.equal(summary.state, 'changed')
+  assert.equal(summary.latestAttempt, undefined)
+  assert.match(summary.detail, /没有针对当前/)
+})
+
+test('a pass without notes or proof shows the basis gap instead of inventing a reason', () => {
+  const summary = claimReviewSummary(fact(), [review({ notes: undefined })])
+  assert.equal(summary.state, 'pass')
+  assert.equal(summary.passWithoutBasis, true)
+  assert.match(summary.detail, /没有写理由或证明/)
+  assert.match(summary.detail, /依据缺口/)
+})
+
+test('a platform diagnostic on a judgment stays separate from the reviewer notes', () => {
+  const summary = claimReviewSummary(fact(), [
+    review({
+      id: 'rv_integrity',
+      verdict: 'needs_evidence',
+      notes: undefined,
+      diagnostic: '宣称的证据无法通过完整性校验，本轮不做复核',
+    }),
+  ])
+  assert.equal(summary.state, 'needs_evidence')
+  assert.equal(summary.latestReview?.diagnostic, '宣称的证据无法通过完整性校验，本轮不做复核')
+  assert.equal(summary.latestReview?.notes, undefined)
 })

@@ -142,7 +142,7 @@ func (s *Server) probeSection(in model.Intent, db store.DB) string {
 	b.WriteString(probeTableTitle)
 	b.WriteString("\n")
 	for _, e := range entries {
-		fmt.Fprintf(&b, "- %s — 探过 %d 次，最近 run %s（%s）\n",
+		fmt.Fprintf(&b, "- %s — 在 %d 个 run 里探过，最近 run %s（%s）\n",
 			e.addr, e.runs, e.lastRun, e.lastAt.Format("2006-01-02 15:04"))
 		if e.command != "" {
 			fmt.Fprintf(&b, "  原命令首行：%s\n", e.command)

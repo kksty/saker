@@ -71,6 +71,11 @@ type Runner struct {
 	// can answer CanResume; nil means the zero RoundContext, which injects the
 	// note in full (the safe side). Set before Start.
 	Session func() RoundContext
+	// Capacity reports the project's live intent count and cap (0 = uncapped).
+	// The hub wires it to the lifecycle's ProjectCapacity, the same reading
+	// admission uses, and it is read at the start of every round. nil means no
+	// reading; the prompt then omits the concurrency line.
+	Capacity func() (running, limit int)
 	// Settled is called once the project has nothing left to attend to: every
 	// goal is met and no intent is still waiting on the decider. The hub uses it
 	// to pause the project automatically, so a finished engagement stops
@@ -1113,7 +1118,7 @@ func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
 	} else {
 		sb.WriteString("本轮若确实无可推进，写明卡在哪、在等什么即可；也可以：\n")
 		sb.WriteString("1. 派发或续跑一个在三份项目文档范围内的意图；\n")
-		sb.WriteString("2. 提交一条具体的操作员请求：资产 / 动作 / 影响 / 回滚或清理 / 请求上限（有 `or_x` 用 `PUT /api/operator-requests/or_x` 补，没有用 `POST /api/operator-requests` 新建）；\n")
+		sb.WriteString("2. 提交一条具体的操作员请求：`action` / `asset` / `impact` / `authorization`；回滚或清理办法与请求上限写进 `authorization`（有 `or_x` 用 `PUT /api/operator-requests/or_x` 补，没有用 `POST /api/operator-requests` 新建）；\n")
 		sb.WriteString("3. 判定目标在三份项目文档下不可达，写清缺哪一项口径或哪类证据，请操作员改口径或关闭目标。\n")
 	}
 	sb.WriteString("局部止损只关闭那一条，不等于项目停工。\n")
@@ -1567,6 +1572,12 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}
 	rc.NoteRead = d.NoteRead
 	rc.StaleNoteFacts = staleNoteFacts
+	// Read at the start of every round: the cap can be changed from the console,
+	// and a cached reading would describe the previous round's project.
+	if r.Capacity != nil {
+		running, limit := r.Capacity()
+		rc.Capacity = &Capacity{Running: running, Limit: limit}
+	}
 	r.mu.Lock()
 	if d.NoteRead != nil {
 		if r.last == nil {
@@ -1692,7 +1703,11 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		d.ContextWindow = ctxStatus.Window
 	}
 	d.ContextPercent = (ContextStatus{Used: d.ContextTokens, Window: d.ContextWindow}).PercentPtr()
-	d.NewFacts = len(r.Store.ListFacts("", 0)) - b.Facts.Total
+	// ListFacts returns every stored row (withdrawn rows stay for audit), while
+	// board.Facts.Total counts only active rows. The raw row count before this
+	// round is therefore Total + Withdrawn; subtracting only Total reported
+	// every historical withdrawal as a new fact on every round.
+	d.NewFacts = len(r.Store.ListFacts("", 0)) - (b.Facts.Total + b.Facts.Withdrawn)
 	timedOut := errors.Is(context.Cause(roundCtx), ErrRoundTimeout)
 	d.MS = time.Since(start).Milliseconds()
 	d.Tokens = res.Tokens

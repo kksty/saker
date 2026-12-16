@@ -9,6 +9,7 @@
 package verifier
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -219,14 +220,20 @@ func (v *Verifier) runClaimed(ctx context.Context, f model.Fact, factID string) 
 		// model would ask it to launder tampering into a verdict. Refuse before
 		// the prompt, settle this run failed with the reason, and record
 		// needs_evidence so the gap is on record (the fact itself is unchanged).
+		//
+		// This is a platform finding about the evidence, not the model's opinion:
+		// the reason goes in Diagnostic, and Notes stays empty so a reader cannot
+		// quote it as a reviewer's conclusion. It is still a judgment record (the
+		// integrity stop is a real conclusion about this assertion: the proof
+		// cannot be used), so it must win over an older pass in reports.
 		now := time.Now()
 		_, _ = v.Store.UpdateRun(run.ID, func(r *model.Run) {
 			r.Status, r.ExitReason, r.EndedAt = model.RunFailed, err.Error(), &now
 		})
 		review := model.Review{
-			Verdict: "needs_evidence",
-			Notes:   "宣称的证据无法通过完整性校验，本轮不做复核：" + err.Error(),
-			FactID:  factID,
+			Verdict:    "needs_evidence",
+			Diagnostic: "宣称的证据无法通过完整性校验，本轮不做复核：" + err.Error(),
+			FactID:     factID,
 		}
 		review.ClaimVersion, review.ClaimHash = f.ClaimVersion, f.ClaimHash
 		review.VerifierRun = run.ID
@@ -366,7 +373,7 @@ func (v *Verifier) runClaimed(ctx context.Context, f model.Fact, factID string) 
 			r.ExitReason = "复核被取消：控制面停止（原因见 cancel_cause）"
 			r.Tokens = res.Tokens
 			r.StopReason = res.StopReason
-			r.Model = modelName
+			r.Model, r.SessionModel = modelName, modelName
 			r.Usage = executor.UsageOf(res)
 		})
 		return model.Review{}, fmt.Errorf("复核已取消（%s）", cause)
@@ -391,7 +398,7 @@ func (v *Verifier) runClaimed(ctx context.Context, f model.Fact, factID string) 
 		// usage stays unknown (Known=false), not a fabricated zero.
 		r.Tokens = res.Tokens
 		r.StopReason = res.StopReason
-		r.Model = modelName
+		r.Model, r.SessionModel = modelName, modelName
 		r.Usage = executor.UsageOf(res)
 	})
 
@@ -422,14 +429,35 @@ func (v *Verifier) runClaimed(ctx context.Context, f model.Fact, factID string) 
 	var review model.Review
 	review, err = readVerdict(filepath.Join(workDir, VerdictPath))
 	if err != nil {
-		review = model.Review{
-			Verdict: "needs_evidence",
-			Notes:   "复核运行没有给出可用结论：" + err.Error(),
+		// The run ended normally but handed in no usable verdict (missing file,
+		// malformed JSON, unknown enum, or a non-pass judgment without the reason
+		// the contract requires). That is an attempt, not a judgment about the
+		// assertion: "the reviewer did not deliver" must not be stored as "the
+		// model judged the evidence insufficient". The attempt record keeps the
+		// platform's diagnostic and is skipped by every judgment reader
+		// (LatestReviewForClaim / CurrentProof / report snapshot / UI), so an
+		// earlier reasoned judgment stays the latest valid one while the operator
+		// can still see why this attempt produced nothing.
+		//
+		// Verdict carries needs_evidence only because the ledger enum has no
+		// "none"; Kind=attempt is what says it means nothing. The reason the run
+		// itself ended is on the run row (diagnostic), not in Notes.
+		attempt := model.Review{
+			Kind:       model.ReviewKindAttempt,
+			Verdict:    "needs_evidence",
+			Diagnostic: "复核运行没有给出可用判定：" + err.Error(),
 		}
 		if reason != "" {
-			review.Notes += "；运行输出：" + clip(reason, 300)
+			attempt.Diagnostic += "；运行输出：" + clip(reason, 300)
 		}
+		attempt.FactID = factID
+		attempt.ClaimVersion, attempt.ClaimHash = f.ClaimVersion, f.ClaimHash
+		attempt.VerifierRun = run.ID
+		return v.Store.ReviewFact(attempt)
 	}
+	// A pass with neither notes nor proof is still the verdict the model gave;
+	// the missing basis is shown as a gap by the console and copied to reports
+	// with empty notes. It is never filled in by the platform.
 	review.FactID = factID
 	review.ClaimVersion, review.ClaimHash = f.ClaimVersion, f.ClaimHash
 	review.VerifierRun = run.ID
@@ -476,14 +504,67 @@ type verdictFile struct {
 	Proof   string `json:"proof"`
 }
 
+// decodeVerdictFile decodes review.json before the field values are validated.
+//
+// encoding/json matches an object key to a struct field case-insensitively, so a
+// document that carries both "verdict" and "Verdict" (or notes/Notes, proof/Proof)
+// assigns the same field twice and the last key in the document wins. The stored
+// judgment could then be the opposite of the value under the field the contract
+// names. An ambiguous document is refused as an unusable attempt instead of
+// silently choosing one occurrence; the reviewer can rewrite it unambiguously.
+func decodeVerdictFile(b []byte) (verdictFile, error) {
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	token, err := decoder.Token()
+	if err != nil {
+		return verdictFile{}, err
+	}
+	if delim, ok := token.(json.Delim); !ok || delim != '{' {
+		return verdictFile{}, fmt.Errorf("顶层必须是 JSON 对象")
+	}
+	seen := map[string]string{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return verdictFile{}, err
+		}
+		key, ok := token.(string)
+		if !ok {
+			return verdictFile{}, fmt.Errorf("字段名不是字符串")
+		}
+		// Only the contract's three fields participate. encoding/json ignores an
+		// unknown key such as " verdict" (it does not trim), so that document is
+		// unambiguous and must keep parsing; EqualFold matches the same
+		// case-insensitive field assignment encoding/json performs.
+		for _, field := range []string{"verdict", "notes", "proof"} {
+			if !strings.EqualFold(key, field) {
+				continue
+			}
+			if previous, duplicate := seen[field]; duplicate {
+				return verdictFile{}, fmt.Errorf("字段 %q 与 %q 同名或仅大小写不同，无法确定采用哪个", previous, key)
+			}
+			seen[field] = key
+			break
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return verdictFile{}, err
+		}
+	}
+	var vf verdictFile
+	if err := json.Unmarshal(b, &vf); err != nil {
+		return verdictFile{}, err
+	}
+	return vf, nil
+}
+
 func readVerdict(path string) (model.Review, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return model.Review{}, fmt.Errorf("没写 %s", VerdictPath)
 	}
-	var vf verdictFile
-	if err := json.Unmarshal(b, &vf); err != nil {
-		return model.Review{}, fmt.Errorf("%s 不是合法 JSON", VerdictPath)
+	vf, err := decodeVerdictFile(b)
+	if err != nil {
+		return model.Review{}, fmt.Errorf("%s 不可用：%v", VerdictPath, err)
 	}
 	vf.Verdict = strings.ToLower(strings.TrimSpace(vf.Verdict))
 	switch vf.Verdict {
@@ -589,32 +670,53 @@ func MaterialBoundaryBytes(prompt string) int {
 
 // BuildPrompt is the whole brief of a verifier run.
 //
-// Two kinds of proof exist (D35). A dynamic finding is reproduced by re-running
-// the attack; a static finding has no live surface, so it is reproduced by
-// replaying the command over the same artifact. Asking a static finding for a
-// live exploit would reject it for the wrong reason.
+// Two declared kinds of proof exist (D35). A dynamic finding is reproduced by
+// re-running the attack; a static finding has no live surface, so it is
+// reproduced by replaying the command over the same artifact. Asking a static
+// finding for a live exploit would reject it for the wrong reason. An absent
+// proof mode, or a non-empty legacy value whose provenance cannot be confirmed,
+// is neither: the brief says so and lets the reviewer choose the minimal read
+// from the doc and evidence instead of defaulting to a live re-run.
 //
 // The premises are part of the brief, not a detail the reviewer is expected to
 // fetch: a conclusion can be re-proved by its own command while the necessary
 // premise it was derived under has changed, and the record should say so even
 // though the verdict itself stays about the evidence and the assertion version.
 func BuildPrompt(f model.Fact, evidence []string, scope string, premises []premiseRow) string {
-	static := f.Proof == "static"
+	state := f.ProofState()
+	static := f.Proof == "static" && state == model.ValueStateDeclared
+	dynamic := f.Proof == "dynamic" && state == model.ValueStateDeclared
 
 	var b strings.Builder
-	if static {
+	switch {
+	case static:
 		b.WriteString("你是复核者。这条结论来自**静态分析**：没有可重跑的攻击面。\n")
 		b.WriteString("只做一件事：用结论里写明的命令，对同一份材料重放一次，确认你看到的东西和结论一致。\n")
 		b.WriteString("不要重新攻击任何目标、不要扩大范围、不要改动任何已有文件（除了写 review.json）。\n\n")
-	} else {
+	case dynamic:
 		b.WriteString("你是复核者。只做一件事：为下面这条结论**重新跑一次最小只读证明**。\n")
 		b.WriteString("不要扩大范围、不要扫描新目标、不要改动任何已有文件（除了写 review.json）。\n\n")
+	default:
+		b.WriteString("你是复核者。这条结论的**复现方式未记录**（值可能为空，或只是旧规则的历史兼容默认；不能默认按 dynamic 重跑攻击，也不能默认按 static 重放）。\n")
+		b.WriteString("只做一件事：按结论的 doc 与所列证据判断哪一种最小只读复核最贴近记录，并在 notes 写明依据；判断不了就写明缺口，不要扩大范围、不要扫描新目标、不要改动任何已有文件（除了写 review.json）。\n\n")
 	}
 
 	b.WriteString("## 待复核结论\n")
 	fmt.Fprintf(&b, "类型：%s\n标题：%s\n", f.Kind, f.Title)
-	if static {
+	if label := f.ConfidenceStateLabel(); label != "" {
+		fmt.Fprintf(&b, "%s\n", label)
+	}
+	switch {
+	case static:
 		b.WriteString("证明方式：静态（重放命令，不重跑攻击）\n")
+	case dynamic:
+		b.WriteString("证明方式：动态（重跑攻击）\n")
+	default:
+		if f.Proof == "" {
+			b.WriteString("复现方式：未记录（不能默认 dynamic 或 static）\n")
+		} else {
+			fmt.Fprintf(&b, "复现方式：未记录（存储值 %q 为历史兼容默认，不能作为作者显式声明；不能默认 dynamic 或 static）\n", f.Proof)
+		}
 	}
 	if f.Summary != "" {
 		b.WriteString("摘要：" + f.Summary + "\n")
@@ -665,10 +767,13 @@ func BuildPrompt(f model.Fact, evidence []string, scope string, premises []premi
 	b.WriteString("- pass：证据足以支持该断言\n")
 	b.WriteString("- reject：证据不支持该断言，或证据指向的复现失败\n")
 	b.WriteString("- needs_evidence：缺少可核验材料，无法判断证据是否支持该断言\n")
-	if static {
+	switch {
+	case static:
 		b.WriteString("你的证明就是重放的命令和它打印了什么；不要用结论自己的说法当你的结果。\n")
-	} else {
+	case dynamic:
 		b.WriteString("不要复用原证据里的结论当自己的结果——必须自己再跑一次。\n")
+	default:
+		b.WriteString("不要默认按重跑攻击或静态重放处理；按 doc 与证据做最小只读复核，判断不了就写明依据缺口。\n")
 	}
 	b.WriteString("你的判定只作为一条记录保存：它不改账本里的事实，也不决定派发或报告。\n")
 
@@ -687,6 +792,7 @@ func BuildPrompt(f model.Fact, evidence []string, scope string, premises []premi
 	b.WriteString("\n## 输出\n")
 	fmt.Fprintf(&b, "把结论写进当前目录的 %s：\n", VerdictPath)
 	b.WriteString(`{"verdict":"pass|needs_evidence|reject","notes":"一句判断理由","proof":"你执行了什么、看到的关键输出"}` + "\n")
+	b.WriteString("非 pass 的判定必须写 notes；没写 notes 的非 pass 会被按「未交卷」处理，本次判定不入账，也不会覆盖已有记录。\n")
 	return b.String()
 }
 

@@ -8,11 +8,19 @@ import { deepEqual } from '@/lib/equal'
 import { fmtTime } from '@/lib/format'
 import { messageKindLabel, type ParticipantRole } from '@/lib/ioa'
 import { PROJECTION_REPLIED_LABEL, type ProjectedMessageView } from '@/lib/ioa-projection'
+import { messageDeliveryView } from '@/lib/message-delivery'
 
 /** The status the hub can prove for one IOA projection row. */
 function statusVariant(status: string): 'info' | 'muted' | 'warning' {
   if (status === 'delivered') return 'info'
   if (status === 'saved') return 'muted'
+  return 'warning'
+}
+
+/** The input-record cross-check is evidence, not a receipt: never green. */
+function inputCheckVariant(status: string): 'info' | 'muted' | 'warning' {
+  if (status === 'entered_input') return 'info'
+  if (status === 'addressed_not_shown') return 'muted'
   return 'warning'
 }
 
@@ -54,6 +62,10 @@ export const ProjectedMessage = memo(function ProjectedMessage({
   const kind = (view.message.kind ?? '').trim()
   const kindLabel = kind === 'fact_notice' ? '共享发现' : kind ? messageKindLabel(kind) : ''
   const facts = view.message.fact_refs ?? []
+  // Read-only delivery columns: raw address, resolved recipient, the run live at
+  // send, the first later run and the input-record cross-check. The hub computes
+  // them from records and run journals; this component only lays them out.
+  const delivery = messageDeliveryView(view.message)
   return (
     <article
       data-projected-message="true"
@@ -80,6 +92,15 @@ export const ProjectedMessage = memo(function ProjectedMessage({
           {view.replied && (
             <Badge size="sm" variant="success" title="后来有消息通过 IOA refs.messages 指向这条">
               {PROJECTION_REPLIED_LABEL}
+            </Badge>
+          )}
+          {delivery.inputStatusLabel && (
+            <Badge
+              size="sm"
+              variant={inputCheckVariant(delivery.inputStatus)}
+              title={delivery.inputDetail || delivery.inputProgress}
+            >
+              {delivery.inputStatusLabel}
             </Badge>
           )}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -120,6 +141,43 @@ export const ProjectedMessage = memo(function ProjectedMessage({
               {view.sender.node && <span>发送节点 {view.sender.node}</span>}
               {view.message.event_id && <span title="回复与去重引用此事件 ID">事件 {view.message.event_id}</span>}
             </div>
+          </details>
+          <details data-message-delivery className="group min-w-0">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded py-0.5 hover:text-ink focus-visible:outline-2 focus-visible:outline-ring">
+              <ChevronRight className="size-3 group-open:rotate-90" aria-hidden="true" />
+              投递核对
+            </summary>
+            <dl className="saker-break mt-1 grid max-w-xl grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
+              <dt className="text-ink-3/80">原始地址</dt>
+              <dd className="min-w-0 break-all">
+                {delivery.rawAddress
+                  ? `${delivery.rawAddress}${delivery.targetTaskID ? `（task_id ${delivery.targetTaskID}）` : ''}`
+                  : '未知（记录没有地址字段）'}
+              </dd>
+              <dt className="text-ink-3/80">实际收件人</dt>
+              <dd className="min-w-0 break-all" title={view.to.hint}>
+                {view.to.label}
+                {(view.message.to ?? '').trim()
+                  ? `（${view.to.id}）`
+                  : delivery.rawAddress
+                    ? '（原始地址未解析到参与者）'
+                    : '（记录没有收件地址字段）'}
+              </dd>
+              <dt className="text-ink-3/80">发送时的运行</dt>
+              <dd className="min-w-0 break-all">{delivery.sendRunText}</dd>
+              <dt className="text-ink-3/80">下一次运行</dt>
+              <dd className="min-w-0 break-all">{delivery.nextRunText}</dd>
+              <dt className="text-ink-3/80">输入记录</dt>
+              <dd className="min-w-0 break-all">
+                {delivery.inputStatusLabel || '未做输入记录核对'}
+                {delivery.inputRun ? `（运行 ${delivery.inputRun}）` : ''}
+              </dd>
+            </dl>
+            <p className="mt-1 text-ink-3">{delivery.inputProgress}</p>
+            {delivery.inputDetail && <p className="mt-0.5 text-ink-3">{delivery.inputDetail}</p>}
+            <p className="mt-0.5 text-[10.5px] text-ink-3/80">
+              输入记录核对只读运行日志；已进入运行输入不等于模型已读，也不构成已读回执。
+            </p>
           </details>
           {facts.length > 0 && (
             <span className="flex flex-wrap items-center gap-1" title={facts.join('\n')}>

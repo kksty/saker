@@ -203,6 +203,18 @@ func (s *Store) harnessModel() Model {
 	return m
 }
 
+// SavedModelIdentity excludes environment overrides, credentials and raw parse errors.
+func (s *Store) SavedModelIdentity() (provider, name string, ok bool) {
+	m, _, err := readHarnessModel(s.harness)
+	if err != nil {
+		return "", "", false
+	}
+	if !m.any() {
+		m = s.Get().Model
+	}
+	return m.Provider, m.Model, true
+}
+
 // Effective is the configuration a decider and a local run actually use.
 func (s *Store) Effective() Model {
 	return withEnv(s.harnessModel())
@@ -233,9 +245,10 @@ func withEnv(m Model) Model {
 			m.MaxTokens = n
 		}
 	}
-	// No default here on purpose: 0 means "not set", Args() omits --max-tokens
-	// and the decider omits max_tokens, so both sides use the harness/provider
-	// default. An invented cap is how the two consumers drifted apart.
+	// No default here on purpose: 0 means "not set", AuditArgs() omits
+	// --max-tokens and the decider omits max_tokens, so both sides use the
+	// harness/provider default. An invented cap is how the two consumers drifted
+	// apart.
 	m.BaseURL = modelclient.NormalizeOpenCodeBase(m.BaseURL)
 	return m
 }
@@ -342,9 +355,15 @@ func (m Model) Env() []string {
 	return out
 }
 
-// Args are the harness flags the console exposes. They are appended to every
-// local run; an AOP node keeps its host-side configuration (docs/14).
-func (m Model) Args() []string {
+// AuditArgs are the model flags for the standalone audit runner. They are
+// deliberately NOT passed to the managed harness host: the generated runtime
+// document already carries max_tokens/context_window, and a settings save
+// hot-applies the same values through the host's config service. A launch flag
+// would pin the value as an explicit CLI override for the lifetime of the
+// process, so a later save rewrote the file while the host kept resolving the
+// startup value (the "saved but still uses the old limit" trap). An audit node
+// is a one-shot child with no config service, so it keeps the flags.
+func (m Model) AuditArgs() []string {
 	var out []string
 	if m.ContextWindow > 0 {
 		out = append(out, "--context-window", strconv.Itoa(m.ContextWindow))

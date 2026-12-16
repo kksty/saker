@@ -83,8 +83,17 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 	if budget < 4096 {
 		budget = 4096
 	}
-	if budget > 256<<10 {
-		budget = 256 << 10
+	// projection=graph has already dropped the body fields before the budget is
+	// measured, and the console reads the whole ledger in one snapshot: its
+	// pages may be up to 4 MiB so that a whole engagement arrives in a handful
+	// of requests instead of dozens. Every other projection keeps the historical
+	// 256 KiB ceiling, and an unparameterised caller keeps 128 KiB.
+	maxBudget := 256 << 10
+	if q.Projection == GraphProjectionGraph {
+		maxBudget = 4 << 20
+	}
+	if budget > maxBudget {
+		budget = maxBudget
 	}
 	used := 1500 // cursor, counts and envelope, including the query fingerprint
 	canAdd := func(v any) bool {
@@ -96,7 +105,7 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 		return true
 	}
 	projectedFact := q.Projection == GraphProjectionGraph
-	for count := 0; c.Offset < len(ids) && count < pageLimit(q.Limit); count++ {
+	for count := 0; c.Offset < len(ids) && count < graphPageRowLimit(q.Limit, projectedFact); count++ {
 		id := ids[c.Offset]
 		node, detail := graphNode(id, nodes[id], budget-1500, projectedFact)
 		raw, _ := json.Marshal(node)
@@ -140,9 +149,9 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 	}
 	edgeLimit := q.EdgeLimit
 	if edgeLimit <= 0 {
-		edgeLimit = pageLimit(q.Limit)
+		edgeLimit = q.Limit
 	}
-	for count := 0; c.Edge < len(edges) && count < pageLimit(edgeLimit); count++ {
+	for count := 0; c.Edge < len(edges) && count < graphPageRowLimit(edgeLimit, projectedFact); count++ {
 		if !canAdd(edges[c.Edge]) {
 			break
 		}
@@ -151,9 +160,9 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 	}
 	boundaryLimit := q.BoundaryLimit
 	if boundaryLimit <= 0 {
-		boundaryLimit = pageLimit(q.Limit)
+		boundaryLimit = q.Limit
 	}
-	for count := 0; c.Boundary < len(boundaries) && count < pageLimit(boundaryLimit); count++ {
+	for count := 0; c.Boundary < len(boundaries) && count < graphPageRowLimit(boundaryLimit, projectedFact); count++ {
 		if !canAdd(boundaries[c.Boundary]) {
 			break
 		}
@@ -168,6 +177,25 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 		out.NextCursor = encode(c)
 	}
 	return out, nil
+}
+
+// graphPageRowLimit is the per-stream row budget of one page. Every read
+// without projection=graph keeps the historical 500-row clamp; the projection
+// exists for the console's whole-snapshot map, which pages to the end in one
+// open, so it may ask for up to 3000 rows per stream. Rows are a safety cap,
+// not the size bound: the byte budget above still decides where a page ends.
+func graphPageRowLimit(limit int, projected bool) int {
+	if limit <= 0 {
+		return 50
+	}
+	max := 500
+	if projected {
+		max = 3000
+	}
+	if limit > max {
+		return max
+	}
+	return limit
 }
 
 func graphNode(id string, node any, budget int, projected bool) (any, NodeDetail) {
@@ -260,7 +288,14 @@ func reviewsByFact(reviews []model.Review) map[string][]model.Review {
 // while records exist — the panel's "the review judged an older claim" hint. A
 // never-reviewed fact reports version 0 and NeedsReview=false.
 func factMetaOf(f model.Fact, reviews []model.Review) FactMeta {
-	m := FactMeta{ID: f.ID, EvidenceCount: len(f.EvidenceIDs), RefCount: len(f.Refs)}
+	readout := f.EvidenceReadout()
+	m := FactMeta{
+		ID: f.ID, EvidenceCount: len(f.EvidenceIDs), RefCount: len(f.Refs),
+		DeclaredEvidence:      readout.DeclaredEvidence,
+		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,
+		EvidenceIncomplete:    readout.EvidenceIncomplete,
+		EvidenceNote:          readout.EvidenceNote,
+	}
 	var newest *model.Review
 	for i := range reviews {
 		r := reviews[i]

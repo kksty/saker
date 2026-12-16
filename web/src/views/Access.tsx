@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/error-text'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownRight, ArrowRight, Check, FileKey2, History, KeyRound, Loader2, Monitor, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import {
@@ -24,7 +25,6 @@ import { authorizationOverlap, authorizationOverlapNote } from '@/lib/authorizat
 import type { AccessEntry, AuthorizationRequest, OperatorInbox, OperatorRequest } from '@/lib/types'
 
 const LABEL = { browser: '浏览器现场', state: '登录状态文件', request: '已认证请求' }
-const message = (e: unknown) => e instanceof Error ? e.message : String(e)
 type BrowserAction = 'open' | 'detach'
 const browserResult = {
   open: '浏览器已准备',
@@ -117,7 +117,7 @@ export function Access({ inbox, onOpenInbox }: {
         output: result.output,
       })
     } catch (e) {
-      setNotice({ id: entry.id, summary: message(e), error: true })
+      setNotice({ id: entry.id, summary: errorText(e), error: true })
     }
   }
 
@@ -138,7 +138,7 @@ export function Access({ inbox, onOpenInbox }: {
       const summary = { acquire: '现场已由你领取', release: '现场已归还', recover: '现场已恢复为空闲' }
       setNotice({ id: entry.id, summary: summary[action] })
     }).catch(e => {
-      setNotice({ id: entry.id, summary: message(e), error: true })
+      setNotice({ id: entry.id, summary: errorText(e), error: true })
       return false
     })
   }
@@ -152,7 +152,7 @@ export function Access({ inbox, onOpenInbox }: {
       cancelLabel: '取消',
     })) return
     await runChange(entry.id, async () => { await api.deleteAccess(entry.id) }).catch(e => {
-      setNotice({ id: entry.id, summary: message(e), error: true })
+      setNotice({ id: entry.id, summary: errorText(e), error: true })
     })
   }
 
@@ -181,7 +181,7 @@ export function Access({ inbox, onOpenInbox }: {
       })
       refresh()
     } catch (e) {
-      setResolveReceipt({ id: request.id, error: true, text: message(e) })
+      setResolveReceipt({ id: request.id, error: true, text: errorText(e) })
     } finally {
       setResolveBusy('')
     }
@@ -252,11 +252,11 @@ export function Access({ inbox, onOpenInbox }: {
                     {focusedRequest.action || '目标未达成，没有在办意图'}
                   </span>
                   {focusedRequest.generic && (
-                    <span className="rounded border border-hairline px-1.5 py-0.5 text-[10px] text-ink-3">通用请求</span>
+                    <span className="rounded border border-hairline px-1.5 py-0.5 text-xs text-ink-3">通用请求</span>
                   )}
                   <StatusIndicator compact status="warning" label={focusedOverlap?.statusLabel ?? '状态未记录'} />
                   {focusedOverlap?.bodyState && !focusedOverlap.contradicts && (
-                    <span className="text-[10px] text-ink-3">正文自带 {focusedOverlap.bodyState}</span>
+                    <span className="text-xs text-ink-3">正文自带 {focusedOverlap.bodyState}</span>
                   )}
                 </div>
                 {/* Two rows from the ledger disagree with themselves; showing one
@@ -278,7 +278,7 @@ export function Access({ inbox, onOpenInbox }: {
                     需要授权：{focusedRequest.authorization}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
                   {focusedRequest.requested_by && <span>发起：{focusedRequest.requested_by}</span>}
                   <span>创建 <span className="font-mono saker-nums">{fmtTime(focusedRequest.created_at)}</span></span>
                   {focusedRequest.detail_requested && <span>已请求明细</span>}
@@ -305,7 +305,7 @@ export function Access({ inbox, onOpenInbox }: {
                         去概览收件箱处理 <ArrowRight className="size-3.5" aria-hidden="true" />
                       </Button>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-ink-3">
+                    <p className="text-xs leading-relaxed text-ink-3">
                       只关闭这条收件箱记录，不会通知指挥官；要让指挥官知道结果，请自己发消息说明。
                     </p>
                   </div>
@@ -521,7 +521,7 @@ export function Access({ inbox, onOpenInbox }: {
                         </span>
                         <StatusIndicator compact status="warning" label={overlap.statusLabel} />
                       </span>
-                      <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-2">
+                      <span className="mt-0.5 block text-xs leading-relaxed text-ink-2">
                         {authorizationOverlapNote(overlap)}
                       </span>
                     </button>
@@ -616,7 +616,7 @@ function OperatorCard({ item, focused, entries, disabled, onPrepare, onSubmit }:
         await api.completeOperator(item.intent_id, item.request.id, response, skipping ? 'unavailable' : 'completed')
       })
     } catch (e) {
-      setError(message(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -634,7 +634,7 @@ function OperatorCard({ item, focused, entries, disabled, onPrepare, onSubmit }:
           <StatusIndicator compact status="pending" label="等待人工" className="ml-auto" />
         </div>
         {(item.at || item.run_id) && (
-          <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-ink-2">
+          <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-2">
             {item.at && <time dateTime={item.at}>{fmtTime(item.at)}</time>}
             {item.run_id && <a className="text-info hover:underline" href={`?view=runs&run=${encodeURIComponent(item.run_id)}`}>查看发起运行</a>}
           </div>
@@ -689,7 +689,7 @@ function OperatorCard({ item, focused, entries, disabled, onPrepare, onSubmit }:
           </Button>
         </div>
         {linked.some(entry => entry.kind === 'browser') && (
-          <p className="text-[11px] leading-relaxed text-ink-2">提交时会归还你领取的关联现场。原意图恢复后由执行者核对登录状态。</p>
+          <p className="text-xs leading-relaxed text-ink-2">提交时会归还你领取的关联现场。原意图恢复后由执行者核对登录状态。</p>
         )}
       </div>
     </article>

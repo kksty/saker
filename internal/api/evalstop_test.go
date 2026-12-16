@@ -42,6 +42,9 @@ type evalScriptRound struct {
 	fact      model.Fact
 	pass      bool
 	errorText string
+	// noVerdict emits eval_end without EvalPass, like an old host or a plain
+	// status event that carried no EvalDetail. It is not a failed verdict.
+	noVerdict bool
 	// beforeError runs after eval_start and before eval_error, the window in
 	// which a real control plane stops the run. It reproduces a live stop
 	// (park/pause/operator) racing the evaluator: the cancellation then
@@ -93,9 +96,13 @@ func (e *evalScriptExec) Run(ctx context.Context, req executor.Request, emit fun
 			}
 			return executor.Result{ExitCode: -1, StopReason: "error"}, errors.New(round.errorText)
 		}
+		var pass *bool
+		if !round.noVerdict {
+			pass = executor.BoolPtr(round.pass)
+		}
 		emit(executor.Event{
 			Kind: executor.KindStatus, State: "eval_end", EvalRound: number,
-			EvalPass: executor.BoolPtr(round.pass), EvalReason: "验收未满足",
+			EvalPass: pass, EvalReason: "验收未满足",
 		})
 		if round.pass {
 			break
@@ -226,8 +233,8 @@ func TestEvalStopLineCancelsRoundsWithoutAcceptanceEvidence(t *testing.T) {
 // is not cut by the progress rule.
 func TestEvalStopLineKeepsRoundsWithNewAcceptanceEvidence(t *testing.T) {
 	_, p, ex, in, runID := startEvalRun(t, []evalScriptRound{
-		{fact: model.Fact{Kind: "host", Title: "新目标 10.0.0.5 可达"}},
-		{fact: model.Fact{Kind: "vuln", Title: "未授权入口返回管理页"}},
+		{fact: model.Fact{Kind: "host", Title: "新目标 10.0.0.5 可达", ClaimForm: model.ClaimFormObservation}},
+		{fact: model.Fact{Kind: "vuln", Title: "未授权入口返回管理页", ClaimForm: model.ClaimFormObservation}},
 		{pass: true},
 	}, "提交返回 correct=true，或产出带原件的可复核结论", "")
 
@@ -340,7 +347,7 @@ func TestEvalStopLineHonorsEvalRoundsAsCumulativeCeiling(t *testing.T) {
 	rounds := make([]evalScriptRound, 0, 6)
 	for i := 0; i < 6; i++ {
 		rounds = append(rounds, evalScriptRound{
-			fact: model.Fact{Kind: "service", Title: "第 " + string(rune('1'+i)) + " 个服务指纹"},
+			fact: model.Fact{Kind: "service", Title: "第 " + string(rune('1'+i)) + " 个服务指纹", ClaimForm: model.ClaimFormObservation},
 		})
 	}
 	_, p, ex, _, runID := startEvalRun(t, rounds, "提交返回 correct=true", "最多 3 轮")
@@ -379,6 +386,60 @@ func TestEvalStopLineDoesNotStopLegacyFileDeclarations(t *testing.T) {
 		t.Fatalf("loop ran %d rounds (completed=%v), want all 3", ex.roundCount(), ex.completed())
 	}
 	// Settlement registers the file declarations; the intent is done on its own.
+	settled, _ := p.Store.GetIntent(in.ID)
+	if settled.Status != model.StatusDone {
+		t.Fatalf("intent = %s, want done", settled.Status)
+	}
+}
+
+// A hypothesis and a declared-but-pending original are not acceptance
+// evidence: the old AddFact counted a non-note hypothesis by kind and treated
+// PendingEvidence as an original, so two rounds of "assumptions plus a named
+// file" would keep the continuation loop alive.
+func TestEvalStopLineIgnoresHypothesesAndPendingEvidence(t *testing.T) {
+	_, p, ex, in, runID := startEvalRun(t, []evalScriptRound{
+		{fact: model.Fact{Kind: "vuln", Title: "猜测的管理入口", ClaimForm: model.ClaimFormHypothesis}},
+		{fact: model.Fact{
+			Kind: "note", Title: "/ybgfw/empty", ClaimForm: model.ClaimFormObservation,
+			AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/ybgfw/empty"},
+			Tags:      []string{model.ResultDenied}, PendingEvidence: []string{"raw/empty-list.json"},
+		}},
+		{pass: true},
+	}, "提交返回 correct=true", "")
+
+	run, _ := p.Store.GetRun(runID)
+	if run.Status != model.RunCanceled || run.CancelCause != model.CancelCauseEvalNoProgress {
+		t.Fatalf("run = %s/%s, want canceled/eval_no_progress", run.Status, run.CancelCause)
+	}
+	if run.EvalStop == nil || run.EvalStop.Rounds != 2 || run.EvalStop.DryRounds != 2 {
+		t.Fatalf("eval stop = %+v, want 2 rounds / 2 dry", run.EvalStop)
+	}
+	if ex.completed() || ex.roundCount() != 2 {
+		t.Fatalf("loop ran %d rounds (completed=%v), want 2 then a cancel", ex.roundCount(), ex.completed())
+	}
+	settled, _ := p.Store.GetIntent(in.ID)
+	if settled.Status != model.StatusPending {
+		t.Fatalf("intent = %s, want pending for the commander", settled.Status)
+	}
+}
+
+// An eval_end without EvalPass is an unjudged old/plain event, not a failed
+// verdict. Counting it as a dry judged round cut the loop before its third
+// round even though nothing had been judged.
+func TestEvalStopLineDoesNotCountUnjudgedEvalEndAsDry(t *testing.T) {
+	_, p, ex, in, runID := startEvalRun(t, []evalScriptRound{
+		{noVerdict: true},
+		{noVerdict: true},
+		{pass: true},
+	}, "提交返回 correct=true", "")
+
+	run, _ := p.Store.GetRun(runID)
+	if run.Status != model.RunDone || run.EvalStop != nil {
+		t.Fatalf("unjudged rounds = %s eval_stop=%+v, want done without a stop", run.Status, run.EvalStop)
+	}
+	if !ex.completed() || ex.roundCount() != 3 {
+		t.Fatalf("loop ran %d rounds (completed=%v), want all 3", ex.roundCount(), ex.completed())
+	}
 	settled, _ := p.Store.GetIntent(in.ID)
 	if settled.Status != model.StatusDone {
 		t.Fatalf("intent = %s, want done", settled.Status)

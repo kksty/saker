@@ -76,10 +76,18 @@ func promptDigest(v View) *PromptDigest {
 	add("stopped_intents", len(v.Stopped), v.Intents.Stopped)
 	add("waiting_intents", len(v.Waiting), v.Intents.Waiting)
 	add("running_intents", len(v.Running), v.Intents.Running)
-	add("recent_facts", len(v.RecentFacts), v.Facts.Total)
+	findingsTotal := v.Facts.Total - v.Facts.Notes
+	if findingsTotal < 0 {
+		findingsTotal = 0
+	}
+	add("recent_findings", len(v.RecentFindings), findingsTotal)
+	add("recent_notes", len(v.RecentNotes), v.Facts.Notes)
 	add("done_intents", len(v.Done), v.Intents.Done)
 	add("frontier", len(v.Frontier), frontierTotal)
 	add("goals.open", len(v.Goals.Open), openGoals)
+	// needs_review is bounded the same way; its total is the ledger-wide count
+	// Build keeps, never the length of the capped list.
+	add("goals.needs_review", len(v.Goals.NeedsReview), v.Goals.NeedsReviewTotal)
 	// The coordination lists are bounded the same way and must say so, or a
 	// reader takes "the 12 entity rows" for the ledger's whole occupancy.
 	if v.Coordination != nil {

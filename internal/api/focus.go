@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/retrieval"
 )
 
@@ -51,30 +52,43 @@ func (s *Server) focusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if harnessSession(r) {
-		// Withhold prose for a row the live ledger says is gone or withdrawn, or
-		// whose assertion changed since the projection was frozen. The store, not
-		// the projection's state field, is the authority: a fact has no
-		// verification state, only existence and withdrawal.
+		// Withhold the assertion content of a row the live ledger says is gone or
+		// withdrawn, or whose assertion changed since the projection was frozen.
+		// The store, not the projection's state field, is the authority: a fact
+		// has no verification state, only existence and withdrawal. Order
+		// matters: a row that is both re-stated and withdrawn is reported as
+		// withdrawn; a missing row that a later direction now sees as live is
+		// reported as assertion_changed so the reader re-reads by id.
 		for i := range out.Facts {
 			item := &out.Facts[i]
 			fact, _, ok := s.Store.FactVersion(item.ID)
-			if !ok || fact.Unusable() || fact.ClaimVersion != item.ClaimVersion {
-				item.Title, item.Summary = "", ""
+			switch {
+			case !ok:
+				retrieval.WithholdFocusFact(item, model.WithheldMissing, retrieval.FocusWithheldNoteMissing)
+			case fact.Unusable():
+				retrieval.WithholdFocusFact(item, model.WithheldWithdrawn, retrieval.FocusWithheldNoteWithdrawn)
+			case fact.ClaimVersion != item.ClaimVersion:
+				retrieval.WithholdFocusFact(item, model.WithheldAssertionChanged, retrieval.FocusWithheldNoteAssertionChanged)
 			}
 		}
 	}
 	writeJSON(w, 200, out)
 }
 
-// redactFocusProse withholds the prose of rows the projection already marks as
-// not standing: a withdrawn record should not be read as project knowledge, and
-// a missing row has no text to show. Ordering and routing metadata stay, and the
-// row stays readable by id. A fact carries no verification state, so there is
-// nothing else to redact for.
+// redactFocusProse marks rows the projection already says do not stand: a
+// withdrawn record should not be read as project knowledge, and a missing row
+// has no text to show. It uses the same placeholder and cleanup as a session
+// page, so the on-disk `.saker/focus` pages a restored or handed-off case reads
+// say why a row has no content instead of looking like an empty fact. Ordering
+// and routing metadata stay, and the row stays readable by id. A fact carries no
+// verification state, so there is nothing else to redact for.
 func redactFocusProse(facts []retrieval.FocusFact) {
 	for i := range facts {
-		if facts[i].Withdrawn || facts[i].Missing {
-			facts[i].Title, facts[i].Summary = "", ""
+		switch {
+		case facts[i].Missing:
+			retrieval.WithholdFocusFact(&facts[i], model.WithheldMissing, retrieval.FocusWithheldNoteMissing)
+		case facts[i].Withdrawn:
+			retrieval.WithholdFocusFact(&facts[i], model.WithheldWithdrawn, retrieval.FocusWithheldNoteWithdrawn)
 		}
 	}
 }

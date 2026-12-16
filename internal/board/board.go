@@ -51,7 +51,12 @@ type View struct {
 	// triggered run; it is visible material for the commander, never an
 	// automatic stop or rotation.
 	RunAttention []RunAttention `json:"run_attention,omitempty"`
-	RecentFacts  []Item         `json:"recent_facts"`
+	// RecentFindings and RecentNotes split the old mixed recent_facts list: a
+	// project with hundreds of notes used to push its findings out of the top
+	// 20 the prompt shows. Findings carry a clipped summary; notes keep only
+	// title and result polarity.
+	RecentFindings []Item `json:"recent_findings"`
+	RecentNotes    []Item `json:"recent_notes"`
 	// Done is titles only: the decider needs to know what has already been
 	// covered, not the details of it.
 	Done []string `json:"done_intents"`
@@ -110,6 +115,33 @@ type View struct {
 	// the whole ledger. Build leaves it nil: the API/console board keeps its
 	// exact existing shape.
 	PromptDigest *PromptDigest `json:"prompt_digest,omitempty"`
+	// Capacity is the project's live concurrency reading. The API handler fills
+	// it from the same accessor admission uses; Build leaves it nil because the
+	// ledger alone cannot answer "is another run admissible". Limit 0 means
+	// uncapped, and then Free is absent instead of invented.
+	Capacity *Capacity `json:"capacity,omitempty"`
+}
+
+// Capacity is one reading of the project's intent slots.
+type Capacity struct {
+	Limit   int  `json:"limit"`
+	Running int  `json:"running"`
+	Free    *int `json:"free,omitempty"`
+}
+
+// CapacityOf builds the board view from the running/limit pair admission
+// compares. A cap lowered below the live count reports 0 free, never a
+// negative slot.
+func CapacityOf(running, limit int) *Capacity {
+	c := &Capacity{Limit: limit, Running: running}
+	if limit > 0 {
+		free := limit - running
+		if free < 0 {
+			free = 0
+		}
+		c.Free = &free
+	}
+	return c
 }
 
 // IngestPendingItem is one run with an incomplete handoff settlement.
@@ -164,6 +196,10 @@ type PlaybookStats struct {
 type FrontierItem struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// CreatedBy is the participant that registered the direction. A commander can
+	// tell an executor-registered pending direction from its own/operator-created
+	// one without retaining a separate intent query. It is attribution only.
+	CreatedBy string `json:"created_by_participant_id,omitempty"`
 	// Status is pending: the frontier is the queued working view, and a
 	// direction carrying stop fields is shown with Ready false — it needs an
 	// explicit run/retry, not the auto-dispatcher.
@@ -174,9 +210,9 @@ type FrontierItem struct {
 	Ready   bool     `json:"ready"`
 	Blocked []string `json:"blocked_on,omitempty"`
 	// Prerequisites is how many from_fact_ids the direction names. NoPremise
-	// marks a direction that was created without any recorded premise: legal for
-	// a first authorized reconnaissance, but the commander should see it instead
-	// of discovering later that the graph has no causal edge there.
+	// marks a direction that mounts no fact: mounting is no condition for
+	// registering or starting one, and the graph simply has no edge to it. It
+	// is shown so a reader sees that instead of discovering it later.
 	Prerequisites int  `json:"prerequisites"`
 	NoPremise     bool `json:"no_premise,omitempty"`
 	// PremiseChanged lists premises whose claim version differs from the
@@ -195,24 +231,47 @@ type FrontierItem struct {
 	// are what the evidence ladder keys on — not the attempt count.
 	LastStop string `json:"last_stop,omitempty"`
 	Declared int    `json:"last_declared,omitempty"`
+	// EvalPass / EvalReason / EvalRounds are the latest run's evaluator verdict.
+	// LastStop only says how the harness turn ended (completed / canceled /
+	// error); an evaluator that judged the work unfinished is a different
+	// statement, and hiding it left directions that still had a way forward
+	// reading as completed. A run without a verdict keeps all three absent:
+	// EvalPass is a pointer so "no judgement" never reads as "not passed".
+	EvalPass   *bool  `json:"eval_pass,omitempty"`
+	EvalReason string `json:"eval_reason,omitempty"`
+	EvalRounds int    `json:"eval_rounds,omitempty"`
 }
 
-// PortGroup is one port and the hosts that have a service fact on it. The
-// members are the service titles, kept as the raw observation.
+// PortGroup is one port and the hosts that have an observed service fact on
+// it. Members are the service titles of those observed facts. Withdrawn rows
+// and rows whose claim form does not count as an observation (an empty form, a
+// hypothesis, or a generalization that is not enumerated) are absent; the
+// facts counters still count all active records.
 type PortGroup struct {
 	Port    string   `json:"port"`
 	Hosts   []string `json:"hosts"`
 	Members []string `json:"members"`
 }
 
-// CoverageItem is one host the ledger has observed. Open/Running are derived
-// from intent text mentioning the host, not from a target assignment: the
-// program does not decide what a run is aimed at (D58/D59).
+// CoverageItem is one host with an observed service or host fact. Open/Running
+// are derived from intent text mentioning the host, not from a target
+// assignment: the program does not decide what a run is aimed at (D58/D59).
 type CoverageItem struct {
-	Host     string    `json:"host"`
-	Services int       `json:"services,omitempty"`
-	LastSeen time.Time `json:"last_seen"`
-	// LastIntent is the intent that produced the most recent fact for this host.
+	Host     string `json:"host"`
+	Services int    `json:"services,omitempty"`
+	// LastObservedAt is the newest usable declared observation time among this
+	// host's observed service/host facts. Nil means the observation time is
+	// unknown (absent, or contradicted by the entry record); the entry time is
+	// never substituted here.
+	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`
+	// LastEnteredAt is the newest ledger entry time (created_at) among those
+	// facts: entry order, not an observation time or an observation-order claim.
+	LastEnteredAt *time.Time `json:"last_entered_at,omitempty"`
+	// ObservationUnknown counts those facts without a usable observation time;
+	// they cannot prove observation order.
+	ObservationUnknown int `json:"observation_unknown,omitempty"`
+	// LastIntent is the intent that produced the most recently recorded
+	// (created_at) observed fact for this host.
 	LastIntent string `json:"last_intent,omitempty"`
 	// Open means a pending direction mentions it; Running means a live run
 	// does. Neither is a lease.
@@ -260,7 +319,13 @@ type Counts struct {
 }
 
 type FactStats struct {
-	Total        int `json:"total"`
+	// Total counts every current (not withdrawn) record, of every kind and
+	// claim form: notes, observations, generalizations, hypotheses and rows
+	// that declared no form. It is not an observation count.
+	Total int `json:"total"`
+	// WithEvidence counts active records that cite at least one evidence id
+	// (notes included). It is a citation count, not a claim that the original
+	// is registered or intact.
 	WithEvidence int `json:"with_evidence"`
 	// WithRefs counts facts that cited something the ledger cannot open (a url,
 	// an artifact, a file that is gone). They are not evidence, but the
@@ -271,10 +336,18 @@ type FactStats struct {
 	WithRefsOnly int `json:"with_refs_only,omitempty"`
 	// Withdrawn counts rows that were withdrawn: audit material, not work. It is
 	// part of the digest so the decider sees that the usable fact base shrank.
-	Withdrawn int            `json:"withdrawn,omitempty"`
-	Notes     int            `json:"notes"`
-	ByKind    map[string]int `json:"by_kind"`
-	ByOrigin  map[string]int `json:"by_origin"`
+	// Withdrawn rows are excluded from Total, Notes, ByKind and ByOrigin.
+	// GET /api/facts without a status filter includes withdrawn rows, so its
+	// total differs from Total by exactly Withdrawn (use ?status=active to match).
+	Withdrawn int `json:"withdrawn,omitempty"`
+	// Notes counts active kind=note rows; they are included in Total and ByKind.
+	Notes int `json:"notes"`
+	// ByKind counts every active row by kind, including note.
+	ByKind map[string]int `json:"by_kind"`
+	// ByOrigin counts every active row by read-time origin label
+	// (declared|derived|heuristic|unknown), notes included. Empty stored origins
+	// count as unknown; historical heuristic values stay heuristic.
+	ByOrigin map[string]int `json:"by_origin"`
 }
 
 type RunCounts struct {
@@ -290,10 +363,18 @@ type RunCounts struct {
 // `complete`, not just a count.
 type GoalStats struct {
 	NeedsReview []GoalItem `json:"needs_review,omitempty"`
-	Total       int        `json:"total"`
-	Closed      int        `json:"closed,omitempty"`
-	Met         int        `json:"met"`
-	Open        []GoalItem `json:"open"`
+	// NeedsReviewTotal is the ledger-wide count of met-not-closed goals whose
+	// completion receipt is stale (a cited fact changed, was withdrawn or is
+	// missing since the stamp). NeedsReview above is a bounded top-N, so its
+	// length is not the count past the limit. Zero is omitted from JSON (the
+	// same convention as Closed); a non-zero count is always emitted, and Build
+	// computes it from the same snapshot as the list, so the count can never be
+	// smaller than the rows shown.
+	NeedsReviewTotal int        `json:"needs_review_total,omitempty"`
+	Total            int        `json:"total"`
+	Closed           int        `json:"closed,omitempty"`
+	Met              int        `json:"met"`
+	Open             []GoalItem `json:"open"`
 }
 
 // GoalItem is one unmet goal: the id is what a complete action names, Start is
@@ -311,9 +392,23 @@ type GoalItem struct {
 
 // Item is the L1/L2 projection row: identity, label, gist. Never a full doc.
 type Item struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Summary string `json:"summary,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// CreatedBy is the registering participant for intent rows, empty for fact
+	// rows. It records who published the direction; it is not permission.
+	CreatedBy string `json:"created_by_participant_id,omitempty"`
+	Summary   string `json:"summary,omitempty"`
+	// SummaryTruncated marks that a prompt/session projection actually clipped
+	// Summary to PromptSummaryRunes. It is derived display state, never stored:
+	// Build leaves it false so the operator board keeps the full text, and a
+	// summary the author already ended with "…" is not marked unless this
+	// projection cut it. See clipItemSummary.
+	SummaryTruncated bool `json:"summary_truncated,omitempty"`
+	// LatestFactID rides a running intent: the newest recorded, not withdrawn
+	// fact produced under it. The full description is gone from running rows —
+	// it is the assignment, not a live status — while open rows keep it so an
+	// executor can decide whether to take the next step.
+	LatestFactID string `json:"latest_fact_id,omitempty"`
 	// Status is the intent state for direction items; fact items leave it empty
 	// (a fact has no state beyond its withdrawal flag).
 	Status string `json:"status,omitempty"`
@@ -560,10 +655,17 @@ const PromptSummaryRunes = 240
 // still complete; slots are copied per item so the input view is not mutated.
 func ForPrompt(v View) View {
 	out := ForSession(v)
-	out.Open = promptItems(v.Open)
-	out.Stopped = promptItems(v.Stopped)
-	out.Waiting = promptItems(v.Waiting)
-	out.Running = promptItems(v.Running)
+	// ForSession already clipped RecentFindings and RecentNotes and dropped the
+	// assignment from Running rows; clipping those lists a second time would
+	// cut the ellipsis again and could not report which projection actually
+	// truncated (a 240-rune summary plus this path's ellipsis is 241 runes).
+	// Only the intent lists that ForSession leaves whole are clipped here.
+	out.Open = promptItems(out.Open)
+	out.Stopped = promptItems(out.Stopped)
+	out.Waiting = promptItems(out.Waiting)
+	// The interface view keeps the evaluator's full reason; the round prompt
+	// carries the gist, and the run/intent APIs hold the rest.
+	out.Frontier = promptFrontier(v.Frontier)
 	// Blind spots are label rows (host/selector/condition plus the fact id),
 	// so there is no prose to clip. Keep the bounded list and the counts; the
 	// full enumeration is a read, not part of the round prompt.
@@ -599,7 +701,21 @@ func promptBlindSpots(spots []CoverageBlindSpot) []CoverageBlindSpot {
 // prompt carries.
 func ForSession(v View) View {
 	v.Facts.WithRefsOnly = 0
-	v.RecentFacts = decisionFacts(v.RecentFacts)
+	v.RecentFindings = decisionFacts(v.RecentFindings)
+	v.RecentNotes = decisionFacts(v.RecentNotes)
+	if len(v.Running) > 0 {
+		running := make([]Item, len(v.Running))
+		copy(running, v.Running)
+		for i := range running {
+			// A running row is a live status, not the assignment: the
+			// description stays on the open row and on the intent API. Copy the
+			// slice first — the caller's view keeps its text.
+			running[i].Summary = ""
+			// No summary is displayed, so no truncation is claimed.
+			running[i].SummaryTruncated = false
+		}
+		v.Running = running
+	}
 	v.Coverage, v.Ports = nil, nil
 	for i := range v.IngestPending {
 		pending := append([]model.PendingDeclaration(nil), v.IngestPending[i].Pending...)
@@ -619,7 +735,7 @@ func decisionFacts(items []Item) []Item {
 	out := make([]Item, len(items))
 	for i, it := range items {
 		if it.Kind != "note" {
-			it.Summary = promptClip(it.Summary, PromptSummaryRunes)
+			clipItemSummary(&it)
 			it.Tags = append([]string(nil), it.Tags...)
 		} else {
 			// A clue is reference material, so its body stays out of the
@@ -628,6 +744,8 @@ func decisionFacts(items []Item) []Item {
 			// next round had no way to see that a route was already tried
 			// (f_3uyhqjz was re-probed across intents).
 			it.Summary = "线索：正文不进入决策上下文"
+			// The fixed clue sentence is not a clipped summary of the note.
+			it.SummaryTruncated = false
 			it.Tags = resultTags(it.Tags)
 		}
 		out[i] = it
@@ -648,16 +766,43 @@ func resultTags(tags []string) []string {
 	return out
 }
 
+// promptFrontier copies the frontier and clips the evaluator's reason. The
+// verdict itself (pass/rounds) is short and stays exact.
+func promptFrontier(items []FrontierItem) []FrontierItem {
+	if len(items) == 0 {
+		return items
+	}
+	out := make([]FrontierItem, len(items))
+	for i, it := range items {
+		it.EvalReason = promptClip(it.EvalReason, PromptSummaryRunes)
+		out[i] = it
+	}
+	return out
+}
+
 func promptItems(items []Item) []Item {
 	if len(items) == 0 {
 		return items
 	}
 	out := make([]Item, len(items))
 	for i, it := range items {
-		it.Summary = promptClip(it.Summary, PromptSummaryRunes)
+		clipItemSummary(&it)
 		out[i] = it
 	}
 	return out
+}
+
+// clipItemSummary clips one row's summary to the prompt budget and records
+// whether this projection actually cut it. The flag is recomputed from the
+// current text: a summary within budget — including one the author already
+// ended with "…" — is not marked, and a longer one is marked only because this
+// call removed runes. Failure here would make an intact summary ending in an
+// author's ellipsis indistinguishable from a clipped one, or hide the cut from
+// the reader.
+func clipItemSummary(it *Item) {
+	truncated := len([]rune(it.Summary)) > PromptSummaryRunes
+	it.Summary = promptClip(it.Summary, PromptSummaryRunes)
+	it.SummaryTruncated = truncated
 }
 
 func promptClip(s string, n int) string {
@@ -697,22 +842,32 @@ func BuildFromDB(db store.DB, limit int) View {
 	for _, r := range db.Runs {
 		runsByID[r.ID] = r
 	}
+	// Newest recorded fact per intent (write order; withdrawn rows do not
+	// count). Running rows name it instead of repeating the assignment.
+	latestFact := make(map[string]string, len(db.Facts))
+	for _, f := range db.Facts {
+		if f.Withdrawn() {
+			continue
+		}
+		latestFact[f.IntentID] = f.ID
+	}
 	now := time.Now()
 	v := View{
-		ContentHash: db.ContentHash,
-		GeneratedAt: now,
-		Revision:    db.ReadRevision,
-		Facts:       FactStats{ByKind: map[string]int{}, ByOrigin: map[string]int{}},
-		Goals:       GoalStats{Open: []GoalItem{}},
-		Open:        []Item{},
-		Stopped:     []Item{},
-		Waiting:     []Item{},
-		Running:     []Item{},
-		RecentFacts: []Item{},
-		Done:        []string{},
-		Frontier:    []FrontierItem{},
-		Ports:       []PortGroup{},
-		Coverage:    []CoverageItem{},
+		ContentHash:    db.ContentHash,
+		GeneratedAt:    now,
+		Revision:       db.ReadRevision,
+		Facts:          FactStats{ByKind: map[string]int{}, ByOrigin: map[string]int{}},
+		Goals:          GoalStats{Open: []GoalItem{}},
+		Open:           []Item{},
+		Stopped:        []Item{},
+		Waiting:        []Item{},
+		Running:        []Item{},
+		RecentFindings: []Item{},
+		RecentNotes:    []Item{},
+		Done:           []string{},
+		Frontier:       []FrontierItem{},
+		Ports:          []PortGroup{},
+		Coverage:       []CoverageItem{},
 	}
 	// The board shows exactly the reading the decision stall used (store
 	// keeps it with the episode state). A ledger with no counted round yet has
@@ -749,6 +904,13 @@ func BuildFromDB(db store.DB, limit int) View {
 		})
 	}
 
+	// Coverage is derived once from this frozen snapshot. The summary cells and
+	// the observed-fact rule used by the port and known-host aggregates must
+	// come from the same build, so a hypothesis or undeclared row cannot be
+	// presented as an observed service/host while coverage refuses to count it.
+	cov := coverage.Build(db)
+	countedObservations := coverageCountedObservations(cov, factsByID)
+
 	for _, in := range db.Intents {
 		v.Intents.Total++
 		if in.Attempts > 1 {
@@ -782,6 +944,7 @@ func BuildFromDB(db store.DB, limit int) View {
 		it := Item{
 			ID:        in.ID,
 			Title:     in.Title,
+			CreatedBy: in.CreatedBy,
 			Summary:   in.Description,
 			Status:    in.Status,
 			Attempts:  in.Attempts,
@@ -798,6 +961,11 @@ func BuildFromDB(db store.DB, limit int) View {
 			}
 		}
 		if in.Status == model.StatusRunning {
+			// The assignment text belongs to open rows; a running row names the
+			// newest fact instead, so a long description is not repeated in
+			// every board read.
+			it.Summary = ""
+			it.LatestFactID = latestFact[in.ID]
 			if r, ok := runsByID[in.RunID]; ok {
 				it.Pulse = pulseOf(r)
 				v.Supervision = append(v.Supervision, *it.Pulse)
@@ -850,6 +1018,7 @@ func BuildFromDB(db store.DB, limit int) View {
 		// decider wait for work it had itself stopped.
 		fi := FrontierItem{
 			ID: in.ID, Title: in.Title, Status: in.Status,
+			CreatedBy:      in.CreatedBy,
 			Ready:          in.StoppedBy == "" && in.StoppedReason == "",
 			Prerequisites:  len(in.FromFactIDs),
 			NoPremise:      len(in.FromFactIDs) == 0,
@@ -870,12 +1039,20 @@ func BuildFromDB(db store.DB, limit int) View {
 		if r, ok := runsByID[in.RunID]; ok {
 			fi.LastStop = r.StopReason
 			fi.Declared = r.DeclaredFacts
+			if r.EvalPass != nil {
+				pass := *r.EvalPass
+				fi.EvalPass = &pass
+				fi.EvalReason = r.EvalReason
+				fi.EvalRounds = r.EvalRounds
+			}
 		}
 		v.Frontier = append(v.Frontier, fi)
 	}
 
 	// Declared facts lead regardless of age: a heuristic row is a trace, a
-	// declared row is evidence of work (docs/06, D18).
+	// declared row is evidence of work (docs/06, D18). Unknown origin ranks
+	// after both: it is not promoted to declared work and not folded into
+	// heuristic.
 	type ranked struct {
 		it   Item
 		rank int
@@ -889,6 +1066,9 @@ func BuildFromDB(db store.DB, limit int) View {
 			v.Facts.Withdrawn++
 			continue
 		}
+		// Total/ByKind/ByOrigin count every active record, including notes,
+		// hypotheses and rows that declared no claim form; they answer "how
+		// many current records are there", not "how many observations".
 		v.Facts.Total++
 		if f.Kind == "note" {
 			v.Facts.Notes++
@@ -929,8 +1109,19 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 		return all[i].it.CreatedAt.After(all[j].it.CreatedAt)
 	})
-	for i := 0; i < len(all) && len(v.RecentFacts) < limit; i++ {
-		v.RecentFacts = append(v.RecentFacts, all[i].it)
+	for i := 0; i < len(all); i++ {
+		it := all[i].it
+		if it.Kind == "note" {
+			if len(v.RecentNotes) >= limit {
+				continue
+			}
+			v.RecentNotes = append(v.RecentNotes, it)
+			continue
+		}
+		if len(v.RecentFindings) >= limit {
+			continue
+		}
+		v.RecentFindings = append(v.RecentFindings, it)
 	}
 
 	v.Evidence = len(db.Evidence)
@@ -943,8 +1134,12 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 		if g.Met {
 			v.Goals.Met++
-			if g.ReceiptStale && len(v.Goals.NeedsReview) < limit {
-				v.Goals.NeedsReview = append(v.Goals.NeedsReview, GoalItem{ID: g.ID, Statement: g.Statement, Start: g.Start, Quantified: g.QuantifiedTarget, ChangedFacts: append([]string(nil), g.ReceiptChanged...)})
+			if g.ReceiptStale {
+				// Count every stale receipt, then keep the bounded list.
+				v.Goals.NeedsReviewTotal++
+				if len(v.Goals.NeedsReview) < limit {
+					v.Goals.NeedsReview = append(v.Goals.NeedsReview, GoalItem{ID: g.ID, Statement: g.Statement, Start: g.Start, Quantified: g.QuantifiedTarget, ChangedFacts: append([]string(nil), g.ReceiptChanged...)})
+				}
 			}
 			continue
 		}
@@ -1025,18 +1220,21 @@ func BuildFromDB(db store.DB, limit int) View {
 		v.RunAttention = append(v.RunAttention, settledRunAttention(in, r))
 	}
 
-	// Port aggregate: the service facts the ledger holds, grouped by port. This
-	// is an observation the decider can start from, not a conclusion it can
-	// reuse: same port ≠ same product, and one product may span ports (D54).
-	// Any judgment about what belongs together is made from facts, with the
-	// decider's read tools, never here.
+	// Port aggregate: the observed service facts, grouped by port. "Observed"
+	// means an explicit observation, or a generalization that coverage counts
+	// as tested by enumeration; withdrawn rows and hypothesis/undeclared forms
+	// are not observations and do not appear here. This is an observation the
+	// decider can start from, not a conclusion it can reuse: same port ≠ same
+	// product, and one product may span ports (D54). Any judgment about what
+	// belongs together is made from facts, with the decider's read tools, never
+	// here.
 	type portGroup struct {
 		hosts   map[string]bool
 		members []string
 	}
 	byPort := make(map[string]*portGroup, 8)
 	for _, f := range db.Facts {
-		if f.Kind != "service" {
+		if f.Kind != "service" || !observedFact(f, countedObservations) {
 			continue
 		}
 		host, port, ok := serviceHostPort(f.Title)
@@ -1067,18 +1265,25 @@ func BuildFromDB(db store.DB, limit int) View {
 		v.Ports = v.Ports[:12]
 	}
 
-	// Known-host coverage. It is derived from observations (host/service facts)
-	// and from intent text, not from a scope parser: the program does not decide
-	// what is in scope (D59), it only highlights hosts nobody is working on.
+	// Known-host coverage. It is derived from observed host/service facts (the
+	// same observation rule as the port aggregate: explicit observation or an
+	// enumerated generalization; withdrawn/hypothesis/undeclared rows are not
+	// observations) and from intent text, not from a scope parser: the program
+	// does not decide what is in scope (D59), it only highlights hosts nobody is
+	// working on. Observation time and entry time stay separate: LastObservedAt
+	// is nil when no usable observation time was declared, never filled from
+	// CreatedAt.
 	type covStat struct {
-		services   int
-		last       time.Time
-		lastIntent string
-		open       bool
-		running    bool
+		services           int
+		lastEntered        time.Time
+		lastObserved       *time.Time
+		observationUnknown int
+		lastIntent         string
+		open               bool
+		running            bool
 	}
 	byHost := make(map[string]*covStat, 16)
-	addHost := func(host string, at time.Time, intent string) {
+	addHost := func(host string, f model.Fact) {
 		host = strings.TrimSpace(host)
 		if host == "" {
 			return
@@ -1088,12 +1293,23 @@ func BuildFromDB(db store.DB, limit int) View {
 			c = &covStat{}
 			byHost[host] = c
 		}
-		if at.After(c.last) {
-			c.last = at
-			c.lastIntent = intent
+		if f.CreatedAt.After(c.lastEntered) {
+			c.lastEntered = f.CreatedAt
+			c.lastIntent = f.IntentID
+		}
+		if at, ok := model.FactObservationOrder(f); ok {
+			if c.lastObserved == nil || at.After(*c.lastObserved) {
+				v := at
+				c.lastObserved = &v
+			}
+		} else {
+			c.observationUnknown++
 		}
 	}
 	for _, f := range db.Facts {
+		if !observedFact(f, countedObservations) {
+			continue
+		}
 		switch f.Kind {
 		case "service":
 			if host, _, ok := serviceHostPort(f.Title); ok {
@@ -1103,10 +1319,10 @@ func BuildFromDB(db store.DB, limit int) View {
 					byHost[host] = c
 				}
 				c.services++
-				addHost(host, f.CreatedAt, f.IntentID)
+				addHost(host, f)
 			}
 		case "host":
-			addHost(f.Title, f.CreatedAt, f.IntentID)
+			addHost(f.Title, f)
 		}
 	}
 	for _, in := range db.Intents {
@@ -1129,14 +1345,23 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 	}
 	for host, c := range byHost {
-		v.Coverage = append(v.Coverage, CoverageItem{
-			Host:       host,
-			Services:   c.services,
-			LastSeen:   c.last,
-			LastIntent: c.lastIntent,
-			Open:       c.open,
-			Running:    c.running,
-		})
+		item := CoverageItem{
+			Host:               host,
+			Services:           c.services,
+			ObservationUnknown: c.observationUnknown,
+			LastIntent:         c.lastIntent,
+			Open:               c.open,
+			Running:            c.running,
+		}
+		if !c.lastEntered.IsZero() {
+			at := c.lastEntered
+			item.LastEnteredAt = &at
+		}
+		if c.lastObserved != nil {
+			at := *c.lastObserved
+			item.LastObservedAt = &at
+		}
+		v.Coverage = append(v.Coverage, item)
 	}
 	sort.SliceStable(v.Coverage, func(i, j int) bool {
 		if v.Coverage[i].Running != v.Coverage[j].Running {
@@ -1145,7 +1370,20 @@ func BuildFromDB(db store.DB, limit int) View {
 		if v.Coverage[i].Open != v.Coverage[j].Open {
 			return !v.Coverage[i].Open
 		}
-		return v.Coverage[i].LastSeen.Before(v.Coverage[j].LastSeen)
+		// Oldest ledger entry first, matching the previous "least recent first"
+		// order without claiming an observation time. A missing entry time sorts
+		// before a recorded one; equal times are ordered by host for a stable
+		// result.
+		a, b := v.Coverage[i].LastEnteredAt, v.Coverage[j].LastEnteredAt
+		switch {
+		case a == nil && b != nil:
+			return true
+		case a != nil && b == nil:
+			return false
+		case a != nil && b != nil && !a.Equal(*b):
+			return a.Before(*b)
+		}
+		return v.Coverage[i].Host < v.Coverage[j].Host
 	})
 	if len(v.Coverage) > 30 {
 		v.Coverage = v.Coverage[:30]
@@ -1154,9 +1392,10 @@ func BuildFromDB(db store.DB, limit int) View {
 	// snapshot, so its counts and the board's counts describe one moment.
 	v.Coordination = coordinationOf(db, limit)
 	// Scope-cell coverage: same snapshot, same "what was actually observed"
-	// rule as the host map above. An empty ledger leaves both fields nil so the
-	// existing board JSON keeps its shape; the API still reports zero cells.
-	if cov := coverage.Build(db); len(cov.Cells) > 0 {
+	// rule as the port and host aggregates above (one shared coverage build). An
+	// empty ledger leaves both fields nil so the existing board JSON keeps its
+	// shape; the API still reports zero cells.
+	if len(cov.Cells) > 0 {
 		v.CoverageSummary = &CoverageSummary{
 			Tested:   cov.Tested,
 			Untested: cov.Untested,
@@ -1226,22 +1465,78 @@ func serviceHostPort(title string) (string, string, bool) {
 	return "", "", false
 }
 
-func originOf(o string) string {
-	switch o {
-	case model.OriginDeclared, model.OriginDerived, model.OriginHeuristic:
-		return o
+// coverageCountedObservations returns the generalization fact IDs that satisfy
+// coverage's enumeration rule: their host×selector group has at least two
+// distinct non-empty conditions carrying attributable observations. Explicit
+// observations count without this map (see observedFact). A generalization in
+// the same cell as a tested explicit observation does not become enumerated
+// merely because the cell is tested.
+func coverageCountedObservations(cov coverage.Coverage, facts map[string]model.Fact) map[string]bool {
+	selectorKey := func(c coverage.Cell) string {
+		return c.Host + "\x00" + c.SelectorKind + "\x00" + c.Selector
+	}
+	conditions := make(map[string]map[string]bool)
+	for _, cell := range cov.Cells {
+		if len(cell.Observations) == 0 || cell.Condition == "" {
+			continue
+		}
+		key := selectorKey(cell)
+		if conditions[key] == nil {
+			conditions[key] = make(map[string]bool)
+		}
+		conditions[key][cell.Condition] = true
+	}
+	counted := make(map[string]bool)
+	for _, cell := range cov.Cells {
+		if len(cell.Observations) == 0 || len(conditions[selectorKey(cell)]) < 2 {
+			continue
+		}
+		for _, obs := range cell.Observations {
+			if facts[obs.Fact].ClaimForm == model.ClaimFormGeneralization {
+				counted[obs.Fact] = true
+			}
+		}
+	}
+	return counted
+}
+
+// observedFact reports whether a fact may be presented as an observed service
+// or host in the board aggregates: active, with an explicit observation form or
+// a generalization coverage counts as tested. Empty forms and hypotheses never
+// count; neither do withdrawn rows.
+func observedFact(f model.Fact, counted map[string]bool) bool {
+	if f.Withdrawn() {
+		return false
+	}
+	switch f.ClaimForm {
+	case model.ClaimFormObservation:
+		return true
+	case model.ClaimFormGeneralization:
+		return counted[f.ID]
 	default:
-		return model.OriginHeuristic
+		return false
 	}
 }
 
+// originOf maps a stored origin to the read-time label without inferring:
+// declared/derived/heuristic stay as recorded; empty and unrecognized values
+// read as unknown. A historical "heuristic" is never re-read as unknown, and
+// unknown is never folded into heuristic.
+func originOf(o string) string { return model.OriginLabel(o) }
+
+// originRank orders fact rows for the board's bounded lists: declared work
+// leads, derived next, historical heuristic traces after them, and rows whose
+// origin was not recorded last. Unknown is not promoted to declared work and
+// not treated as heuristic; the rank is display order only.
 func originRank(o string) int {
 	switch originOf(o) {
 	case model.OriginDeclared:
 		return 0
 	case model.OriginDerived:
 		return 1
-	default:
+	case model.OriginHeuristic:
 		return 2
+	default:
+		return 3
 	}
 }

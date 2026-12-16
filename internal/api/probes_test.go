@@ -101,7 +101,7 @@ func TestProbeTableListsThisDirectionsProbesWithTheCommandItRan(t *testing.T) {
 	section := s.probeSection(intents[0], p.Store.Snapshot())
 	for _, want := range []string{
 		probeTableTitle,
-		"113.219.171.189:9012 — 探过 2 次，最近 run " + later.ID,
+		"113.219.171.189:9012 — 在 2 个 run 里探过，最近 run " + later.ID,
 		"原命令首行：nuclei -u 113.219.171.189:9012 -tags cve",
 		"另有 1 个意图也探过",
 		probeTableFooter,
@@ -129,7 +129,7 @@ func TestProbeTableKeepsTheNewestEntriesAndSaysHowManyAreHidden(t *testing.T) {
 	writeProbeJournal(t, s, runs[0].ID, lines...)
 
 	section := s.probeSection(intents[0], p.Store.Snapshot())
-	if got := strings.Count(section, " — 探过 "); got != probeTableMax {
+	if got := strings.Count(section, " 个 run 里探过"); got != probeTableMax {
 		t.Fatalf("listed %d addresses, want %d:\n%s", got, probeTableMax, section)
 	}
 	if !strings.Contains(section, fmt.Sprintf("还有 %d 个更早探过的地址未列出", 5)) {

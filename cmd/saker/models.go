@@ -14,52 +14,52 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// serveModels asks the configured endpoint which models it exposes, so the
-// settings page can offer a list instead of a free-text model id. The request is
-// made by the controller, not the browser: the API key never leaves this host.
-//
-// When the local host is online its own ListModels answers for the endpoint the
-// model calls actually use; the direct probe remains the fallback (and the only
-// path on an audit instance).
+// GET lists the saved endpoint. POST checks the form without saving it.
+// A host rejection is definitive: repeating the request directly can hide
+// an authentication failure or a different network configuration.
 func (h *hub) serveModels(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		writeJSON(w, 405, map[string]string{"error": "只支持 GET / POST"})
 		return
 	}
-	m := h.settings.Effective()
+	m, err := h.probeModel(r)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
 	if strings.TrimSpace(m.BaseURL) == "" || strings.TrimSpace(m.APIKey) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "先保存 API 地址与 Key，再检测模型"})
+		writeJSON(w, 400, map[string]string{"error": "请填写接口地址和 API Key"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	if models, ok := h.onlineModels(ctx); ok {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"models":   models,
-			"limits":   map[string]int{},
-			"base_url": m.BaseURL,
-			"provider": m.Provider,
-			"source":   "host",
-		})
-		return
+	var models []string
+	limits := map[string]int{}
+	source := "self"
+	if base, token, _, linked := h.settingsOnlineLink(); linked {
+		source = "host"
+		var supported bool
+		models, supported, err = h.settings.ModelsOnline(ctx, base, token, m)
+		if err == nil && !supported {
+			err = fmt.Errorf("此接口不支持列出模型，请手动填写模型名称")
+		}
+	} else {
+		models, limits, err = listModels(ctx, m)
 	}
-	models, limits, err := listModels(ctx, m)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		writeJSON(w, 502, map[string]string{"error": h.settings.ProbeError(m, err.Error())})
 		return
 	}
-	// Remember the per-model output caps: a later "save settings" clamps
-	// max_tokens to them so the value sent to the decider and the local harness
-	// can never exceed what the model accepts.
-	// The existing output-cap cache belongs to the default endpoint. A second
-	// gateway may serve the same model id with a different cap.
-	h.rememberModelLimits(limits)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"models":   models,
-		"limits":   limits,
-		"base_url": m.BaseURL,
-		"provider": m.Provider,
-		"source":   "self",
+	if len(models) == 0 {
+		writeJSON(w, 502, map[string]string{"error": "接口未返回模型，请手动填写模型名称"})
+		return
+	}
+	if source == "self" {
+		h.rememberModelLimits(m, limits)
+	}
+	writeJSON(w, 200, map[string]any{
+		"models": models, "limits": limits, "base_url": m.BaseURL, "provider": m.Provider, "source": source,
 	})
 }
 
@@ -87,9 +87,16 @@ func listModels(ctx context.Context, m settings.Model) ([]string, map[string]int
 		return nil, nil, fmt.Errorf("连不上 %s：%w", u, err)
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	const maxCatalogue = 8 << 20
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxCatalogue+1))
+	if err != nil {
+		return nil, nil, fmt.Errorf("读取模型列表失败：%w", err)
+	}
+	if len(body) > maxCatalogue {
+		return nil, nil, fmt.Errorf("模型列表响应超过 8 MiB")
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, nil, fmt.Errorf("%s 返回 %d：%s", u, res.StatusCode, strings.TrimSpace(string(body)))
+		return nil, nil, fmt.Errorf("模型列表请求返回 HTTP %d", res.StatusCode)
 	}
 	var payload struct {
 		Data   []modelLimitDoc `json:"data"`
@@ -103,7 +110,7 @@ func listModels(ctx context.Context, m settings.Model) ([]string, map[string]int
 	limits := map[string]int{}
 	add := func(id string, maxOutput int) {
 		id = strings.TrimSpace(id)
-		if id == "" || seen[id] || len(out) >= 300 {
+		if id == "" || seen[id] {
 			return
 		}
 		seen[id] = true

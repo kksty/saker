@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"sort"
 	"time"
+
+	"github.com/kksty/saker/internal/model"
 )
 
 type Change struct {
@@ -330,6 +332,16 @@ func (s *Store) prepareMemory(selected ...string) (*Memory, map[string]record, [
 				next[key] = old
 			}
 			return
+		}
+		// Use the journal clock for both views of a correction.
+		if kind == "fact" && ok {
+			f := value.(model.Fact)
+			if f.ClaimVersion > 1 && f.ClaimVersion != old.value.(model.Fact).ClaimVersion {
+				at := now
+				f.ClaimEnteredAt = &at
+				s.db.Facts[pos] = f
+				value = f
+			}
 		}
 		raw, _ := json.Marshal(value)
 		// Keep an owned typed copy: mutable slices must not alter the baseline.

@@ -108,7 +108,9 @@ export function useViewWidth(): number {
   return useSyncExternalStore(subscribeView, readViewWidth, readViewWidth)
 }
 
-const readZoomPercent = () => Math.round(view.camera.k * 100)
+const readZoomPercent = () => view.camera.k < 0.01
+  ? Math.round(view.camera.k * 1000) / 10
+  : Math.round(view.camera.k * 100)
 
 export function useZoomPercent(): number {
   return useSyncExternalStore(subscribeView, readZoomPercent, readZoomPercent)

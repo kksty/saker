@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
@@ -56,4 +57,30 @@ func TestFrontierMarksPremiseStateWithoutChangingReadiness(t *testing.T) {
 		t.Fatalf("changed premise marker = %+v", item)
 	}
 
+}
+
+// The commander and an executor both create pending directions. The source
+// participant must travel with the row; otherwise the commander cannot follow
+// its own instruction to identify an executor-registered pending direction
+// without opening each intent separately. This is attribution, not permission.
+func TestOpenAndFrontierCarryRegisteringParticipant(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creator := collab.ParticipantID("in_peer")
+	in, err := st.CreateIntent(model.Intent{Title: "peer direction", CreatedBy: creator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Build(st, 20)
+	if len(v.Open) != 1 || v.Open[0].CreatedBy != creator {
+		t.Fatalf("open row creator = %+v, want %q", v.Open, creator)
+	}
+	if len(v.Frontier) != 1 || v.Frontier[0].CreatedBy != creator {
+		t.Fatalf("frontier creator = %+v, want %q", v.Frontier, creator)
+	}
+	if v.Open[0].ID != in.ID || v.Frontier[0].ID != in.ID {
+		t.Fatalf("source direction lost: open=%+v frontier=%+v", v.Open, v.Frontier)
+	}
 }

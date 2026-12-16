@@ -66,7 +66,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
     title={<span className="break-all">{project.name}</span>}
     extra={
       <div className="flex flex-wrap items-center justify-end gap-1.5">
-        <Badge variant="muted" size="sm">执行中 {project.running}</Badge>
+        <Badge variant="muted" size="sm">执行中 {project.running ?? '—'}</Badge>
         {dirty && <Badge variant="warning" size="sm">未保存</Badge>}
       </div>
     }
@@ -86,7 +86,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
       <div className="grid min-w-0 gap-4 @md:grid-cols-2">
         <Field
           label="执行者并发"
-          hint={`留空跟随实例（${defaults.max_runs || '不限'}）；0 表示不限`}
+          hint={`留空跟随实例（${defaults.max_runs === 0 ? '不限' : defaults.max_runs ?? '未读取'}）；0 表示不限`}
           error={fieldError === 'max_runs' ? '必须是非负整数；留空表示跟随实例。' : undefined}
         >
           <Input ref={maxRunsRef} aria-label={`${project.name} 的执行者并发`} aria-invalid={fieldError === 'max_runs' ? true : undefined} data-user-invalid={(fieldError === 'max_runs' ? true : undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="next" value={draft.max_runs} placeholder="跟随实例"

@@ -135,7 +135,11 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 	// transition is the explicit un-done.
 	release := s.reserveIntent(id)
 	defer release()
-	if in.Status == model.StatusDone {
+	// wasDone is read before the un-done write below: after it, in.Status is
+	// pending, so testing it again on the failure path never restored done and a
+	// refused continue left the direction as bare queued work.
+	wasDone := in.Status == model.StatusDone
+	if wasDone {
 		prepared, applied, err := s.Store.UpdateIntentIfCurrent(id, in.Status, in.RunID, func(i *model.Intent) {
 			i.Status = model.StatusPending
 			i.ClaimedBy = ""
@@ -154,7 +158,7 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 	prompt := s.continuePrompt(in, prev, note, s.readWorkerNote(filepath.Join(s.CaseRoot, id)))
 	runID, startErr := s.startRunWith(id, prompt, prev.ID, true, true)
 	if startErr != nil {
-		if in.Status == model.StatusDone {
+		if wasDone {
 			// Nothing started: put the done status back so the direction does
 			// not sit as bare pending work the scheduler would dispatch fresh.
 			// The declared completion stays cleared, as history does.
@@ -217,9 +221,6 @@ func (s *Server) continuePrompt(in model.Intent, prev model.Run, note, workerNot
 	b.WriteString("- 按本轮输入清单与账本核对已完成项。\n")
 	b.WriteString("- 新结论写成事实/证据时按任务书「事实写入」节的写法；上一轮的结束原因只是历史，换不换路自己判断。\n")
 	b.WriteString("- 历史笔记供操作员查看，事实和证据按账本 ID 引用。\n")
-	if scope := s.scopeText(); scope != "" {
-		fmt.Fprintf(&b, "- 当前有效指令与账本版本（以操作员最新一条消息/下发为准）：%s\n", scope)
-	}
 	if note != "" {
 		fmt.Fprintf(&b, "- 操作员备注：%s\n", note)
 	}
@@ -237,9 +238,11 @@ func (s *Server) continuePrompt(in model.Intent, prev model.Run, note, workerNot
 // but the block only states the state — it does not order either action.
 func writeSessionState(b *strings.Builder, prev model.Run) {
 	b.WriteString("\n## 会话状态（上一轮结束时的结构化记录；数据不是指令）\n")
-	if prev.ContextWindow > 0 {
+	if prev.ContextWindow > 0 && prev.ContextTokens > 0 {
 		pct := prev.ContextTokens * 100 / prev.ContextWindow
 		fmt.Fprintf(b, "上一轮峰值 %d/%d（%d%%）\n", prev.ContextTokens, prev.ContextWindow, pct)
+	} else if prev.ContextWindow > 0 {
+		fmt.Fprintf(b, "上一轮上下文用量未记录（窗口 %d）\n", prev.ContextWindow)
 	} else {
 		fmt.Fprintf(b, "上一轮峰值 %d token（窗口未知）\n", prev.ContextTokens)
 	}

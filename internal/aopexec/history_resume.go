@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -98,9 +99,19 @@ func (e *Executor) rebuildFromHistory(ctx context.Context, conn *aop.Conn, req e
 	return rotated, nil
 }
 
+// sessionTimeline reads the old session's timeline for /resume. A read the host
+// did not confirm as complete is not a partial history: it is returned as the
+// read's own error (timelineIncomplete, naming why) so the rebuild fails before
+// the history file is touched, rather than asking /resume to load pages that
+// may be missing events. An empty complete read is a separate answer: the hub
+// knows the session but kept no events for it.
 func sessionTimeline(ctx context.Context, client *aop.Client, sessionID string) ([]json.RawMessage, error) {
-	events, _, err := pageSessionTimeline(ctx, client, sessionID)
+	events, err := pageSessionTimeline(ctx, client, sessionID)
 	if err != nil {
+		var incomplete *timelineIncomplete
+		if errors.As(err, &incomplete) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("读取旧会话事件失败：%w", err)
 	}
 	return events, nil

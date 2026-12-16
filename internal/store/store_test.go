@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -154,17 +155,31 @@ func TestFindDeclarationUsesWriterIdentity(t *testing.T) {
 	}
 }
 
-func TestAddFactDefaultsToLeastTrustedOrigin(t *testing.T) {
+// An unrecorded origin must stay unrecorded: the old write path filled
+// "heuristic", which made an unknown source look like a known fallback
+// extraction (and inflated the board's heuristic count). A historical
+// "heuristic" row stays heuristic; nothing is rewritten in either direction.
+func TestAddFactLeavesUnknownOriginUnrecorded(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "note", Title: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Origin != model.OriginHeuristic {
-		t.Fatalf("default origin = %q, want %q", f.Origin, model.OriginHeuristic)
+	if f.Origin != "" {
+		t.Fatalf("unrecorded origin = %q, want empty (unknown on read), never inferred", f.Origin)
 	}
-	if f.DeclaredConfidence != "observed" || f.Withdrawn() {
-		t.Fatalf("defaults: base=%q withdrawn=%v", f.DeclaredConfidence, f.Withdrawn())
+	if got := model.OriginLabel(f.Origin); got != model.OriginUnknown {
+		t.Fatalf("read label = %q, want %q", got, model.OriginUnknown)
+	}
+	keep, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "note", Title: "y", Origin: model.OriginHeuristic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keep.Origin != model.OriginHeuristic || model.OriginLabel(keep.Origin) != model.OriginHeuristic {
+		t.Fatalf("historical heuristic = %q / %q, want it kept as written", keep.Origin, model.OriginLabel(keep.Origin))
+	}
+	if f.DeclaredConfidence != "" || f.ConfidenceState() != model.ValueStateNotRecorded || f.Withdrawn() {
+		t.Fatalf("defaults: base=%q state=%q withdrawn=%v", f.DeclaredConfidence, f.ConfidenceState(), f.Withdrawn())
 	}
 }
 
@@ -349,7 +364,7 @@ func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 		t.Fatalf("commander rewrote confirmed content: %+v", again)
 	}
 
-	retired, err := s.RetirePlaybook(conf.ID)
+	retired, err := s.RetirePlaybook(conf.ID, time.Time{}, "operator", "")
 	if err != nil || retired.Status != model.PlaybookRetired {
 		t.Fatalf("retire: %+v err=%v", retired, err)
 	}

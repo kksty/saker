@@ -1,4 +1,5 @@
 import { createContext, useContext, useId, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '@cyber/theme'
 import { Callout } from '@cyber/ui'
 import { useScrollMemory } from '@/lib/view-memory'
@@ -29,6 +30,19 @@ export interface ProjectChrome {
 export const ProjectChromeContext = createContext<ProjectChrome | null>(null)
 
 export const pageGutter = 'px-3.5 sm:px-6 lg:px-8 min-[2200px]:px-10'
+
+/** Secondary sections share a wrapping header even inside narrow split panes. */
+export function DetailSection({ label, extra, children }: { label: string; extra?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mt-3 min-w-0 border-t border-hairline pt-3 first:mt-0 first:border-t-0 first:pt-0">
+      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="saker-break text-caption font-semibold text-ink">{label}</h3>
+        {extra && <div className="saker-break ml-auto min-w-0 max-w-full text-xs text-ink-3">{extra}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
 
 interface PageProps {
   title: string
@@ -80,7 +94,7 @@ export function Page({ title, status, subtitle, meta, actions, children, scroll 
             at 640, which printed the project name as 「应用…」. With the floor the
             header wraps instead: 640 → two rows, 768 and up → still one row. */}
         <div className="min-w-[9rem] flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <div className="saker-page-heading flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="saker-page-context saker-eyebrow min-w-0 max-w-[16rem] truncate text-ink-3">
               {chrome ? (chrome.projectName || '项目工作区') : '全局控制台'}
             </span>
@@ -88,7 +102,7 @@ export function Page({ title, status, subtitle, meta, actions, children, scroll 
                 together they wrap as one unit, so a narrow header never spends
                 a whole line on a slash that carries no information. */}
             <span className="inline-flex shrink-0 items-center gap-x-2.5">
-              <span aria-hidden="true" className="saker-page-separator text-ink-3/45">/</span>
+              <ChevronRight aria-hidden="true" className="saker-page-separator size-3.5" />
               <h1 id={headingID} className="saker-page-title min-w-0 break-words font-semibold tracking-tight text-ink">{title}</h1>
             </span>
             {status}
@@ -98,9 +112,9 @@ export function Page({ title, status, subtitle, meta, actions, children, scroll 
           )}
         </div>
         {(hasTopRow || hasMetaRow) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 xl:ml-auto">
+          <div className="saker-page-tools flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 xl:ml-auto">
             {hasMetaRow && (
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4">
+              <div className="saker-page-meta flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4">
                 {chrome?.stats}
                 {meta}
               </div>
@@ -167,7 +181,7 @@ export function Panel({
           {typeof title === 'string'
             ? <h2 className="saker-section-title min-w-0">{title}</h2>
             : <div className="saker-section-title min-w-0">{title}</div>}
-          <div className="ml-auto flex items-center gap-2">{extra}</div>
+          {extra && <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">{extra}</div>}
         </header>
       )}
       <div className={cn('p-4', bodyClassName)}>{children}</div>

@@ -50,6 +50,20 @@ func TestOpenChildSessionsListsOnlyWhatIsStillWorking(t *testing.T) {
 	}
 }
 
+// The hub archives a grandchild's events on the root timeline, and its
+// SessionStarted names the native child, not the root. Matching only direct
+// children would leave nested subagents running after a park.
+func TestOpenChildSessionsFollowsTheArchivedParentChain(t *testing.T) {
+	timeline := []*pb.Event{
+		childStart("child", "parent-1", "call-1"),
+		childStart("grandchild", "child", "call-2"), childTurnStarted("grandchild"),
+		childStart("idle-grandchild", "child", "call-3"), childTurnStarted("idle-grandchild"), childTurnEnded("idle-grandchild"),
+	}
+	if got := openChildSessions(timeline, "parent-1"); !slices.Equal(got, []string{"grandchild"}) {
+		t.Fatalf("working nested subagents = %v, want [grandchild]", got)
+	}
+}
+
 // A subagent session outlives the turn that spawned it: the harness ends it
 // only with the parent session, and an intent run keeps its session for a later
 // continuation. Before this test a parked or canceled run left its background

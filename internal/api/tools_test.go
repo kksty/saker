@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/skills"
 )
 
@@ -295,6 +296,15 @@ func TestExecutorToolDeclarationIsStoredVerbatim(t *testing.T) {
 	view := toFactView(f)
 	if len(view.Tags) != 2 || view.Tags[0] != tagUnavailable || view.Tags[1] != tagSelfInstalled {
 		t.Fatalf("fact view dropped the declaration: %+v", view.Tags)
+	}
+	pending := toFactView(model.Fact{
+		ID: "f_pending", Kind: "vuln", Title: "evidence still being registered",
+		PendingEvidence: []string{"raw/pending.txt"},
+	})
+	if pending.Evidence != 0 || pending.DeclaredEvidence != 1 || len(pending.DeclaredEvidencePaths) != 1 ||
+		pending.DeclaredEvidencePaths[0] != "raw/pending.txt" || !pending.EvidenceIncomplete ||
+		!strings.Contains(pending.EvidenceNote, "可能尚未收口或保全未成功") {
+		t.Fatalf("fact view lost declared evidence readout: %+v", pending)
 	}
 	// The statement is one note; the platform did not add its own tool advice
 	// fact, and it did not turn the declaration into another kind.
