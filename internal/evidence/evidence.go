@@ -18,6 +18,7 @@ package evidence
 
 import (
 	"errors"
+	"fmt"
 	"mime"
 	"os"
 	"path/filepath"
@@ -58,6 +59,36 @@ var (
 // the containment check is the same one the report and the API need: anything
 // that leaves the root is refused outright.
 func Path(caseRoot string, row model.Evidence) (string, error) {
+	rel, err := relativePath(caseRoot, row)
+	if err != nil {
+		return "", err
+	}
+	abs := filepath.Join(caseRoot, rel)
+	st, err := os.Stat(abs)
+	if err != nil || st.IsDir() {
+		return "", ErrMissing
+	}
+	return abs, nil
+}
+
+// VerifyArchived uses the digest of the bytes actually written to the ZIP.
+// Keys are slash-separated paths relative to cases/, without runtime files.
+func VerifyArchived(caseRoot string, row model.Evidence, digests map[string]string) error {
+	rel, err := relativePath(caseRoot, row)
+	if err != nil {
+		return err
+	}
+	got, ok := digests[filepath.ToSlash(rel)]
+	if !ok {
+		return ErrMissing
+	}
+	if strings.TrimSpace(row.Digest) == "" {
+		return fmt.Errorf("%w：证据 %s", ErrNoDigest, evidenceLabel(row))
+	}
+	return compareDigest(row, got)
+}
+
+func relativePath(caseRoot string, row model.Evidence) (string, error) {
 	uri := strings.TrimSpace(row.URI)
 	if uri == "" {
 		return "", ErrMissing
@@ -71,11 +102,7 @@ func Path(caseRoot string, row model.Evidence) (string, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", ErrOutside
 	}
-	st, err := os.Stat(abs)
-	if err != nil || st.IsDir() {
-		return "", ErrMissing
-	}
-	return abs, nil
+	return rel, nil
 }
 
 // Read returns the bytes of one evidence row, verifying the recorded digest.

@@ -61,7 +61,7 @@ type ProjectCounts struct {
 //
 // Files carries a SHA-256 per entry so a dropped or corrupted transfer is
 // refused instead of imported as a project that merely looks complete. Missing
-// records evidence rows whose original was already gone at export time; the
+// records originals unavailable in the archive, including excluded paths; the
 // ledger keeps the row, and the receiver shows the same gap rather than
 // inventing proof.
 type ProjectManifest struct {
@@ -100,9 +100,12 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	if err != nil {
 		return ProjectManifest{}, fmt.Errorf("读项目清单失败：%w", err)
 	}
-	var doc projectDoc
+	var doc *projectDoc
 	if err := json.Unmarshal(rawProject, &doc); err != nil {
 		return ProjectManifest{}, fmt.Errorf("项目清单不是合法 JSON：%w", err)
+	}
+	if doc == nil {
+		return ProjectManifest{}, errors.New("project.json 必须是 JSON 对象")
 	}
 	// The directory name is the project's address: the loader overrides a
 	// manifest copied from another project with it, so the transfer must use the
@@ -117,7 +120,23 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 		}
 	}
 
-	snap := st.Snapshot()
+	// A private temp file means a failed VACUUM cannot leave a half-written
+	// ledger where a later retry would mistake it for a complete backup.
+	tmpDir, err := os.MkdirTemp("", "saker-project-ledger-")
+	if err != nil {
+		return ProjectManifest{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+	ledgerCopy := filepath.Join(tmpDir, "ledger.sqlite")
+	if err := st.BackupTo(ledgerCopy); err != nil {
+		return ProjectManifest{}, fmt.Errorf("导出项目账本：%w", err)
+	}
+
+	// Base counts and evidence checks on the exact ledger bytes in the ZIP.
+	snap, err := store.ReadSnapshot(ledgerCopy)
+	if err != nil {
+		return ProjectManifest{}, fmt.Errorf("复核导出账本：%w", err)
+	}
 	m := ProjectManifest{
 		Format:        ProjectFormat,
 		Version:       ProjectVersion,
@@ -141,40 +160,31 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	}
 
 	caseRoot := filepath.Join(projectDir, "cases")
-	missing, err := projectEvidenceGaps(caseRoot, snap)
-	if err != nil {
+	// Preserve the exact metadata parsed above, even if another save follows.
+	projectCopy := filepath.Join(tmpDir, "project.json")
+	if err := os.WriteFile(projectCopy, rawProject, 0o600); err != nil {
 		return m, err
 	}
-	m.Missing = missing
-
-	// A private temp file means a failed VACUUM cannot leave a half-written
-	// ledger where a later retry would mistake it for a complete backup.
-	tmpDir, err := os.MkdirTemp("", "saker-project-ledger-")
-	if err != nil {
-		return m, err
-	}
-	defer os.RemoveAll(tmpDir)
-	ledgerCopy := filepath.Join(tmpDir, "ledger.sqlite")
-	if err := st.BackupTo(ledgerCopy); err != nil {
-		return m, fmt.Errorf("导出项目账本：%w", err)
-	}
-
 	entries := []struct{ name, abs string }{
-		{"project.json", filepath.Join(projectDir, "project.json")},
+		{"project.json", projectCopy},
 		{"ledger.sqlite", ledgerCopy},
 	}
-	addTop := func(name string) {
+	// Absence is allowed, but a failed read of a durable file must not
+	// silently replace a good backup with an incomplete one.
+	for _, name := range []string{"state.md", "decisions.jsonl", "operator-actions.jsonl"} {
 		p := filepath.Join(projectDir, name)
-		if info, statErr := os.Stat(p); statErr == nil && info.Mode().IsRegular() {
-			entries = append(entries, struct{ name, abs string }{name, p})
+		info, err := os.Lstat(p)
+		if os.IsNotExist(err) {
+			continue
 		}
+		if err != nil {
+			return m, err
+		}
+		if !info.Mode().IsRegular() {
+			return m, fmt.Errorf("项目文件 %s 不是普通文件", name)
+		}
+		entries = append(entries, struct{ name, abs string }{name, p})
 	}
-	addTop("state.md")
-	addTop("decisions.jsonl")
-	// The operator's own goal decisions (met/reopen) exist nowhere else once a
-	// reopen clears the goal row, so a backup that drops this file would lose
-	// the only record of who stamped the goal and why.
-	addTop("operator-actions.jsonl")
 
 	if err := walkProjectEntries(filepath.Join(projectDir, "runs"), "runs", func(string) bool { return true }, &entries); err != nil {
 		return m, err
@@ -186,13 +196,8 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	}
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
-	for _, e := range entries {
-		info, statErr := os.Stat(e.abs)
-		if statErr != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		m.Counts.Files++
-		m.Counts.Bytes += info.Size()
+	if len(entries)+1 > maxProjectArchiveFiles {
+		return m, fmt.Errorf("项目包条目过多：%d", len(entries)+1)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
@@ -219,12 +224,27 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 			return m, addErr
 		}
 		m.Files = append(m.Files, rec)
+		m.Counts.Files++
+		m.Counts.Bytes += rec.Size
+	}
+	// Check the bytes added to the archive, including intentional omissions
+	// such as runtime files. A file present on the sender may not travel.
+	m.Missing, err = projectEvidenceGaps(caseRoot, snap, m.Files)
+	if err != nil {
+		_ = zw.Close()
+		_ = f.Close()
+		return m, err
 	}
 	mb, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		_ = zw.Close()
 		_ = f.Close()
 		return m, err
+	}
+	if len(mb) > maxProjectManifestBytes || len(rawProject) > maxProjectManifestBytes || m.Counts.Bytes > maxProjectArchiveBytes {
+		_ = zw.Close()
+		_ = f.Close()
+		return m, errors.New("项目包或元数据超过导入大小限制")
 	}
 	w, err := zw.Create(ProjectManifestFile)
 	if err != nil {
@@ -375,6 +395,9 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		if _, err := safeName(zf.Name); err != nil {
 			return ProjectManifest{}, err
 		}
+		if seen[zf.Name] {
+			return ProjectManifest{}, fmt.Errorf("项目包重复条目：%s", zf.Name)
+		}
 		w, ok := want[zf.Name]
 		if !ok {
 			return ProjectManifest{}, fmt.Errorf("项目包里有清单外的条目：%s", zf.Name)
@@ -448,7 +471,7 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 	if m.Project.SchemaVersion != 0 && m.Project.SchemaVersion != db.Version {
 		return ProjectManifest{}, fmt.Errorf("项目包清单的账本版本 %d 与实际 %d 不一致", m.Project.SchemaVersion, db.Version)
 	}
-	gaps, err := projectEvidenceGaps(filepath.Join(staging, "cases"), db)
+	gaps, err := projectEvidenceGaps(filepath.Join(staging, "cases"), db, nil)
 	if err != nil {
 		return ProjectManifest{}, err
 	}
@@ -460,6 +483,19 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		if !recorded[gap] {
 			return ProjectManifest{}, fmt.Errorf("证据 %s 缺失，但导出清单没有记录", gap)
 		}
+	}
+
+	// Gaps are deduplicated by projectEvidenceGaps. Once every real gap
+	// is present, a longer list necessarily contains repeats or false gaps.
+	if len(m.Missing) != len(gaps) {
+		return ProjectManifest{}, errors.New("项目包缺失清单含重复项或与实际缺失不符")
+	}
+	actual := ProjectCounts{
+		Intents: len(db.Intents), Facts: len(db.Facts), Evidence: len(db.Evidence),
+		Runs: len(db.Runs), Files: len(seen), Bytes: int64(total),
+	}
+	if m.Counts != actual {
+		return ProjectManifest{}, fmt.Errorf("项目包清单统计与实际内容不一致：清单 %+v，实际 %+v", m.Counts, actual)
 	}
 
 	// Rewrite the manifest into the only state a fresh receiver may start in:
@@ -583,11 +619,25 @@ func projectCaseFileWanted(rel string) bool {
 // case root, and refuses a row whose bytes no longer match its recorded digest.
 // Export and import share it so both sides answer "is this proof still here?"
 // the same way.
-func projectEvidenceGaps(caseRoot string, db store.DB) ([]string, error) {
+func projectEvidenceGaps(caseRoot string, db store.DB, archived []File) ([]string, error) {
+	var digests map[string]string
+	if archived != nil {
+		digests = make(map[string]string, len(archived))
+		for _, f := range archived {
+			if rel, ok := strings.CutPrefix(f.Path, "cases/"); ok {
+				digests[rel] = f.SHA256
+			}
+		}
+	}
 	var missing []string
 	seen := map[string]bool{}
 	for _, e := range db.Evidence {
-		err := evidence.Verify(caseRoot, e)
+		var err error
+		if digests != nil {
+			err = evidence.VerifyArchived(caseRoot, e, digests)
+		} else {
+			err = evidence.Verify(caseRoot, e)
+		}
 		switch {
 		case err == nil:
 		case errors.Is(err, evidence.ErrMissing), errors.Is(err, evidence.ErrOutside):
@@ -617,6 +667,9 @@ func readProjectManifest(zr *zip.ReadCloser) (ProjectManifest, []byte, error) {
 	for _, zf := range zr.File {
 		switch zf.Name {
 		case ProjectManifestFile:
+			if found {
+				return m, nil, fmt.Errorf("项目包重复条目：%s", ProjectManifestFile)
+			}
 			body, err := readLimited(zf, maxProjectManifestBytes)
 			if err != nil {
 				return m, nil, err
