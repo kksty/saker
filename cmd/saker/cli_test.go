@@ -1539,7 +1539,7 @@ func TestCLIReadiness(t *testing.T) {
 		"type=readiness\tintent=in_1\ttarget_entity_refs=host:10.0.0.5\tpremises=3",
 		// Top notice: no pagination, the complete HTTP read, native not_checked
 		// and the verify_bytes opt-in. It sits after the header, before rows.
-		"type=notice\tintent=in_1\ttext=readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET /api/intents/in_1/readiness；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。",
+		"type=notice\tintent=in_1\ttext=readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET $SAKER_BATTLE/intents/in_1/readiness；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。",
 		"type=premise\tid=f_1\tstatus=recorded\tintegrity=not_checked\tevidence=1\tclaim_version=3\tobserved_at=2026-11-30 12:58\teffective_at=2026-11-30 13:00\tentity_ref=host:10.0.0.5\tscope=own\treview_id=rv_1\tverifier_run=r_9\tnotice=来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读\ttitle=前提：入口可达\treason=",
 		// Out-of-scope premise: flagged, no review record.
 		"type=premise\tid=f_other\tstatus=recorded\tintegrity=none\tevidence=0\tclaim_version=1\tobserved_at=2026-11-30 13:05\teffective_at=\tentity_ref=host:10.0.0.9\tscope=other\tpremise_out_of_scope=true\tnotice=\ttitle=跨目标前提\treason=",

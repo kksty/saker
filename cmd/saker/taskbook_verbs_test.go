@@ -33,7 +33,7 @@ func TestTaskBookNamesOnlyRealReadTools(t *testing.T) {
 			t.Errorf("task book advertises saker_%s, which is not a CLI read verb", m[1])
 		}
 	}
-	for _, verb := range []string{"board", "wake", "focus", "facts", "changes", "readiness"} {
+	for _, verb := range []string{"board", "wake", "focus", "facts", "changes", "readiness", "playbooks"} {
 		if !named[verb] {
 			t.Errorf("task book does not name the native read tool saker_%s", verb)
 		}

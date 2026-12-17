@@ -305,6 +305,9 @@ func TestWriteFocusWritesBoundedIndexAndSweepsStalePages(t *testing.T) {
 	if manifest.ColdQuery != "/api/focus?intent="+in.ID+"&layer=cold" || manifest.Premises != ".saker/context.json" {
 		t.Fatalf("manifest read paths = %+v", manifest)
 	}
+	if manifest.Experience != "/api/experience?intent="+in.ID+"&projection=index" {
+		t.Fatalf("experience read path = %q, want the index projection", manifest.Experience)
+	}
 	if strings.Contains(string(raw), "resources") {
 		t.Fatalf("manifest advertises the unimplemented resources entry: %s", raw)
 	}
@@ -350,7 +353,7 @@ func TestFocusPromptNamesTheBoundedIndexAndDeclarationIdentity(t *testing.T) {
 	in, _ := focusIntentFixture(t, st)
 	db := st.Snapshot()
 	prompt := BuildPromptWithFocus(db, in, "", "", "", 0, false, true, "")
-	for _, want := range []string{runInputFile, "不等于", "layer=cold", "/api/facts/", "premises_query"} {
+	for _, want := range []string{runInputFile, "不等于", "layer=cold", "$SAKER_BATTLE/facts/", "premises_query"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("focus prompt missing %q:\n%s", want, prompt)
 		}

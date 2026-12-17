@@ -43,9 +43,9 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 `$BATTLE` 只读：动作仍走 `$API`；多数动作由服务端按你的身份限定范围，整理打法（见「整理打法」）对全项目的条目生效；
 操作员收件箱不在只读范围里。
 
-只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`board`、`wake`、`readiness` 不分页：没有 `limit`/`cursor`，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容，截断不表示没有后页。
+只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`board`、`wake`、`readiness` 不分页：没有 `limit`/`cursor`，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容，截断不表示没有后页。
 
-`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用 HTTP API（`/api/intents`、`/api/facts`、`/api/changes`、`/api/graph`、`/api/focus`、`/api/goals`）。工具不可用时，再用 `"$SAKER_BIN"` 的读命令或 `$BATTLE` 接口兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
+`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用项目面 HTTP API（`$BATTLE/intents`、`$BATTLE/facts`、`$BATTLE/changes`、`$BATTLE/graph`、`$BATTLE/focus`、`$BATTLE/goals`）。工具不可用时，再用 `"$SAKER_BIN"` 的读命令或 `$BATTLE` 接口兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
 
 ## 本轮工作
 
@@ -168,7 +168,7 @@ Saker 不在账本里保存消息副本，也没有消息队列、撤回、ack �
 
 ## 登记下一步意图
 
-下一步做什么由你判断：在当前意图范围内能继续就在当前意图里做；发现下一步值得独立开展、又不属于本轮剩余范围时，可以（不是必须）直接登记一条待派发意图。登记是计划与痕迹，不产生执行授权：它不会起 run；你可以直接派发待派发意图（自己、同伴或指挥官登记的；`POST /api/intents/<id>/run`，受项目并发上限，与其他派发者共用同一检查；只派发 pending，已停放或已结束的由指挥官或操作员重开），也可以交给指挥官或操作员派发。并入已有意图、改写或停放由指挥官或操作员判断。完成当前意图、把结果落成事实本身就是合格结果，不要求每轮都登记。
+下一步做什么由你判断：在当前意图范围内能继续就在当前意图里做；发现下一步值得独立开展、又不属于本轮剩余范围时，可以（不是必须）直接登记一条待派发意图。登记是计划与痕迹，不产生执行授权：它不会起 run；你可以直接派发待派发意图（自己、同伴或指挥官登记的；`POST $API/intents/<id>/run`，受项目并发上限，与其他派发者共用同一检查；只派发 pending，已停放或已结束的由指挥官重开），也可以交给指挥官派发。并入已有意图、改写或停放由指挥官判断。完成当前意图、把结果落成事实本身就是合格结果，不要求每轮都登记。
 
 下一步是长链路的一环：登记时挂上本步产出的可复核事实（`from_fact_ids`），下一步的产出才能接上。粒度由你选：同一现场、同类别的工作（如一台主机的多个端口/服务）留在一轮里通常更省，长上下文在这里是资源；互不依赖、各自能独立复核的分支也可以登记成各自的意图，让每个分支在自己的上下文里展开——平台没有固定粒度，落点是这条意图的结果能独立成立、下一段能挂上它。不要拆成只做一次请求的碎片，也不要把整条未知路径串成一条（「打通到终点」不是下一步，终点是目标口径，路径还没发现）。一台机器上可以同时有多条意图：同机还有互不依赖、各自可验收的结果时，可以另登记一条并直接派发（写明这条负责哪一块、与它相关联的在跑意图），不必等手头这条做完。
 
@@ -220,7 +220,7 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 - 笔记是你的：写判断与下一步，过时内容随时删改或整份重写；篇幅由你判断，控制面不截断；正文不自动注入，写长了只会在需要读取时多占上下文。
 - 核对 `.saker/run-input.json` 的 `run_id` 和 `state=ready` 后，按清单读取所需图谱摘要；需要细节按 fact ID 查。
   （`GET /agent/<项目>/api/facts/{id}`）或只读相关段落——图是索引，不是要背下来的文档。
-- 边做边把**判断与未决问题**写进 `.saker/worker-note.md`；这一轮做完，或判断继续挖的边际收益变小，就收口。不用为了交接预写下一步：没想好就保留未决，接班者会按当时的证据重新判断。下一次该意图的任务书（续跑/重派/换人接班时）会给出这份笔记的路径与读取提示，正文不自动注入；需要时读本轮 case 目录下的 `.saker/worker-note.md`。笔记供操作员查看；续跑或换人由指挥官决定。
+- 边做边把**判断与未决问题**写进 `.saker/worker-note.md`；这一轮做完，或判断继续挖的边际收益变小，就收口。不用为了交接预写下一步：没想好就保留未决，接班者会按当时的证据重新判断。下一次该意图的任务书（续跑/重派/换人接班时）会给出这份笔记的路径与读取提示，正文不自动注入；需要时读本轮 case 目录下的 `.saker/worker-note.md`。笔记供后续接手轮次核对；续跑或换人由指挥官决定。
 - 接手时用当前任务书和账本版本核对笔记。未确认的状态保留为未知，按 ID 查阅原记录；来源 run 的冻结前提版本在 `GET $API/runs/<run_id>`，旧正文按显式版本读取，当前断言仍是唯一当前前提，旧版本不会自动成为当前前提。
 - 续跑（同一会话的下一轮）不是默认动作：只在长链重活需要保留轨迹、且原会话还在时由
   指挥官/操作员发起；被续跑时提示词会带上上一轮的上下文峰值与压缩状态，并给出笔记路径
@@ -243,7 +243,7 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 
 ## 整理打法（战场知识）
 
-打法在意图与项目之间共享：你可以整理任意一条，不限于自己声明的那几条。整理走 `$API/playbooks/<id>…`（`$BATTLE` 只读），先 `GET $BATTLE/playbooks` 读到条目的 `updated_at` 再动手；条目在那之后变过就回 409，重读后再改。
+打法在意图与项目之间共享：你可以整理任意一条，不限于自己声明的那几条。整理走 `$API/playbooks/<id>…`（`$BATTLE` 只读），先 `saker_playbooks` 按 id 读到条目的 `updated_at`（工具不可用时 `GET $BATTLE/playbooks/<id>`）再动手；条目在那之后变过就回 409，重读后再改。
 
 - 改正文：`PATCH $API/playbooks/<id>`，`{"updated_at":<读到的 updated_at>,"when":"…","doc":"…","tags":["…"],"outcome":"success","from_fact_ids":["f_x"]}`，只写要改的字段（可改 when / doc / tags / outcome；`tags` 出现就是整组替换，空组即清空）。标题是下一次声明时的匹配键，不在这里改。确认绑定内容与依据，与谁改写无关：只改 tags / 空白时确认不变；改 when / doc / outcome 是实质改写，内容版本 +1、已确认条目回到候选，旧确认回执保留在历史里。要恢复确认，带上 `from_fact_ids` 引用账本里已有、可复核、有原始证据且未撤回的事实；store 校验并按当前断言版本盖章，内容与依据都成立时追加一条新回执。
 - 归档 / 恢复：`POST $API/playbooks/<id>/archive`，`{"archived":true,"updated_at":<读到的 updated_at>}`（恢复传 `false`）。归档的条目不进召回与派发简报，可以恢复；来源关系与确认历史原样保留。

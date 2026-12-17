@@ -88,7 +88,7 @@ func newHarness(t *testing.T, configure ...func(*harness)) *harness {
 			}
 			return model.Run{IntentID: in.ID, ContinuedFrom: continuedFrom}, "local", nil
 		},
-		Dispatch: func(ctx context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool) {
+		Dispatch: func(ctx context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool, lead string) {
 			h.started <- runID
 			if h.dispatchOverride != nil {
 				h.dispatchOverride(ctx, in, runID)

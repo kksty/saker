@@ -307,7 +307,7 @@ func TestDispatchContextContractIsSessionIndependentForOldPremise(t *testing.T) 
 	fresh := BuildPromptWithFocus(db, in, "", "", "", 0, false, true, "")
 	continued := continuationBriefHeader + fresh
 	for name, prompt := range map[string]string{"fresh": fresh, "continued": continued} {
-		for _, want := range []string{runInputFile, "/api/facts/", "premises_query", "不等于", "layer=cold"} {
+		for _, want := range []string{runInputFile, "$SAKER_BATTLE/facts/", "premises_query", "不等于", "layer=cold"} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s prompt missing %q", name, want)
 			}

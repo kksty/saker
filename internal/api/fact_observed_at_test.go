@@ -38,11 +38,15 @@ func TestFactRowsCarryObservationTime(t *testing.T) {
 	if !strings.Contains(p, "入账于 2026-11-30 13:02+08:00（平台记录）") {
 		t.Fatalf("fact row missing the platform entry time:\n%s", p)
 	}
-	// Both the premise and the reference section state what the two times are
-	// and that one is never substituted for the other.
+	// The two fact sections share one reading key. Repeating it under both
+	// headings duplicated a long paragraph in every brief; the reference section
+	// points back when the premise section already stated it.
 	const header = "这些是观察当时的断言：行内分列「观察时间（声明者填写，带时区）」与「入账时间（平台记录）」"
-	if n := strings.Count(p, header); n != 2 {
-		t.Fatalf("time header sentence appeared %d times, want it in both sections:\n%s", n, p)
+	if n := strings.Count(p, header); n != 1 {
+		t.Fatalf("time header sentence appeared %d times, want it once per brief:\n%s", n, p)
+	}
+	if !strings.Contains(p, "时间与实体归属的读法同「派生自这些事实」") {
+		t.Fatalf("reference facts lost their pointer to the shared reading key:\n%s", p)
 	}
 
 	// A fact without a stated observation time says so: absence must not render

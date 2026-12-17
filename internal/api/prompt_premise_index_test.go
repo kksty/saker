@@ -40,8 +40,10 @@ func TestBuildPromptTruncationStillNamesEveryMountedPremise(t *testing.T) {
 	}
 	// The index is the fallback name list, not a second summary layer: the bound
 	// stays the facts budget plus the fixed sections plus the index budget, plus
-	// a little slack for the per-row summary-truncation marker lines.
-	if n := len([]rune(p)); n > factsBudget+6000+premiseIndexBudget+600 {
+	// a little slack for the per-row summary-truncation marker lines. The fixed
+	// section now carries explicit $SAKER_BATTLE read paths and the input
+	// manifest *_query base rule, so keep 800 runes of slack for those.
+	if n := len([]rune(p)); n > factsBudget+6000+premiseIndexBudget+800 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }

@@ -14,6 +14,11 @@ import (
 )
 
 func (s *Server) getPlaybook(w http.ResponseWriter, r *http.Request) {
+	projection := r.URL.Query().Get("projection")
+	if err := validatePlaybookProjection(projection); err != nil {
+		retrievalError(w, err)
+		return
+	}
 	p, ok := s.Store.PlaybookByID(r.PathValue("id"))
 	if !ok {
 		writeErr(w, 404, "战场知识不存在")
@@ -27,7 +32,7 @@ func (s *Server) getPlaybook(w http.ResponseWriter, r *http.Request) {
 	if !p.Confirmed(facts) && p.Status != model.PlaybookCandidate && p.Status != model.PlaybookRetired {
 		p.Status = model.PlaybookCandidate
 	}
-	writeJSON(w, 200, p)
+	writeJSON(w, 200, projectPlaybook(projection, p))
 }
 
 func (s *Server) deletePlaybook(w http.ResponseWriter, r *http.Request) {

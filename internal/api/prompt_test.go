@@ -140,7 +140,7 @@ func TestBuildPromptSections(t *testing.T) {
 		"10.0.0.5 开放 8080",
 		"tomcat 9.0.31",
 		"## 简报",
-		"已停放（不是待办，可显式重开）",
+		"已停放（不是待办；如需重开，交给指挥官）",
 		"测 SSRF",
 		"需要内网出口",
 		"上一轮运行失败（历史记录，不是结论；是否重走由本轮判断）",
@@ -214,7 +214,7 @@ func TestBuildPromptSections(t *testing.T) {
 	}
 
 	// A failed run is history, not a verdict: it must not be listed as parked.
-	if strings.Contains(p, "已停放（不是待办，可显式重开）：\n- 扫端口") {
+	if strings.Contains(p, "已停放（不是待办；如需重开，交给指挥官）：\n- 扫端口") {
 		t.Error("failed intent listed as parked")
 	}
 	if strings.Contains(p, "上次执行失败") {
@@ -222,7 +222,7 @@ func TestBuildPromptSections(t *testing.T) {
 	}
 
 	// The intent itself must never be excluded from the brief by budget.
-	if strings.Contains(p, "已停放（不是待办，可显式重开）：\n- 验证 /admin 越权") {
+	if strings.Contains(p, "已停放（不是待办；如需重开，交给指挥官）：\n- 验证 /admin 越权") {
 		t.Error("intent listed as its own exclusion")
 	}
 	if strings.Contains(p, "- 测登录限速\n- 测登录限速") {
@@ -274,7 +274,7 @@ func TestHandoffSectionDescribesWritesWithoutRequirementFraming(t *testing.T) {
 			t.Errorf("fact-writing section labels itself %q:\n%s", banned, section)
 		}
 	}
-	for _, want := range []string{"**身份**", "**断言类型**", "**结论可复核**", "**证据**", "**更正、撤回与死后打捞**", "**收口**"} {
+	for _, want := range []string{"**身份**", "**断言类型**", "**结论可复核**", "**证据**", "**更正、撤回与死后打捞**", "`POST $SAKER_AGENT/facts/<id>/withdraw`", "**收口**"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("fact-writing section lost declaration rule %q", want)
 		}
@@ -300,7 +300,7 @@ func TestHandoffContractStaysCompact(t *testing.T) {
 	if rules != 6 {
 		t.Fatalf("handoff has %d top-level rules, want 6:\n%s", rules, plain.String())
 	}
-	for _, want := range []string{"**身份**", "**断言类型**", "**结论可复核**", "**证据**", "**更正、撤回与死后打捞**", "**收口**"} {
+	for _, want := range []string{"**身份**", "**断言类型**", "**结论可复核**", "**证据**", "**更正、撤回与死后打捞**", "`POST $SAKER_AGENT/facts/<id>/withdraw`", "**收口**"} {
 		if !strings.Contains(plain.String(), want) {
 			t.Fatalf("handoff lost rule %q:\n%s", want, plain.String())
 		}
@@ -345,6 +345,11 @@ func TestBuildPromptEvidenceBaseIsUnified(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt missing the unified evidence rule %q\n---\n%s", want, p)
 		}
+	}
+	// The rule is defined once, in the write contract; input pointers must not
+	// repeat the same path examples beside it.
+	if n := strings.Count(p, "`evidence` 路径以**本轮 case 目录**为基准"); n != 1 {
+		t.Errorf("unified evidence rule appears %d times in the brief, want once:\n%s", n, p)
 	}
 
 	for _, unwanted := range []string{
@@ -634,9 +639,16 @@ func TestBuildPromptCarriesEvalAndPlaybooks(t *testing.T) {
 		},
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "/data/kb", 0, false)
-	for _, want := range []string{"## 验收标准", "可复现的凭据复用", "## 可复用打法", "[确认] ThinkPHP RCE", "curl /index.php", ".saker/kb/entries", "已复制到本轮 case", "### f_note · note"} {
+	for _, want := range []string{"## 验收标准", "可复现的凭据复用", "## 可复用打法", "[确认] ThinkPHP RCE（pb_1）：5.0.x 可用", "GET $SAKER_BATTLE/playbooks/<id>", ".saker/kb/entries", "已复制到本轮 case", "### f_note · note"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
+		}
+	}
+	// Playbook recall is an index, not a manual: the body is read by id, so a
+	// long recipe and the internal recall diagnostics do not ride every brief.
+	for _, unwanted := range []string{"curl /index.php", "前提匹配=", "关系核对="} {
+		if strings.Contains(p, unwanted) {
+			t.Fatalf("prompt embedded playbook detail %q instead of indexing it:\n%s", unwanted, p)
 		}
 	}
 	// A playbook is knowledge, not a fact: it must not leak into the fact
@@ -846,8 +858,10 @@ func TestBuildPromptTruncatesSourceFacts(t *testing.T) {
 	// the handoff contract carries the optional observed_at rule. Those lines are
 	// bounded per row and the fact section is still clipped at factsBudget. Each
 	// clipped summary row also carries one explicit truncation-marker line, so
-	// the fixed slack covers up to a handful of those lines.
-	if n := len([]rune(p)); n > factsBudget+7300 {
+	// the fixed slack covers up to a handful of those lines. The task book also
+	// carries explicit $SAKER_BATTLE read paths and the *_query base rule for
+	// input/focus/graph manifests; keep those in the fixed-section allowance.
+	if n := len([]rune(p)); n > factsBudget+7400 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }
@@ -1014,7 +1028,7 @@ func TestBuildPromptRecordsRecoveredWorkerNoteWithoutBody(t *testing.T) {
 func TestWorkerPromptCarriesTheSoftNoteContract(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	for _, want := range []string{"供操作员查看的历史笔记", "事实和证据按 ID 引用"} {
+	for _, want := range []string{"供后续接手核对", "事实和证据按 ID 引用"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("worker prompt missing %q:\n%s", want, p)
 		}
@@ -1047,7 +1061,7 @@ func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 	if !strings.Contains(p, "不要把整份文件读进上下文") {
 		t.Fatalf("graph pointer does not warn against reading the whole snapshot:\n%s", p)
 	}
-	if !strings.Contains(p, "事实按 ID 查 `GET /api/facts/<id>`") {
+	if !strings.Contains(p, "事实按 ID 用 `saker_facts` 读（HTTP 兜底 `GET $SAKER_BATTLE/facts/<id>`）") {
 		t.Fatalf("graph pointer does not say how to read details:\n%s", p)
 	}
 	if strings.Contains(p, "先看它：") {
@@ -1063,7 +1077,7 @@ func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 // follow, and no role may be claimed in the first person.
 func TestTaskSourceLine(t *testing.T) {
 	const (
-		commanderExtra    = "该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官或操作员判断。"
+		commanderExtra    = "该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官判断。"
 		authorizationNote = "授权来源"
 	)
 	const sourceTitle = "发现 /admin 的独立线索"

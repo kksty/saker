@@ -103,6 +103,7 @@ var cliVerbNames = map[string]bool{
 	"focus":     true,
 	"facts":     true,
 	"changes":   true,
+	"playbooks": true,
 	"readiness": true,
 	"reviews":   true,
 	"wake":      true,
@@ -138,7 +139,7 @@ func runCLIWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) 
 // stdin (the declaration body); the read verbs never do.
 func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 || !cliVerbNames[args[0]] {
-		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/readiness/reviews/wake/declare）")
+		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/playbooks/readiness/reviews/wake/declare）")
 		return 2
 	}
 	switch args[0] {
@@ -150,6 +151,8 @@ func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, gete
 		return cliFacts(args[1:], stdout, stderr, getenv)
 	case "changes":
 		return cliChanges(args[1:], stdout, stderr, getenv)
+	case "playbooks":
+		return cliPlaybooks(args[1:], stdout, stderr, getenv)
 	case "readiness":
 		return cliReadinessCmd(args[1:], stdout, stderr, getenv)
 	case "reviews":
@@ -1432,6 +1435,153 @@ func renderFacts(out *cliWriter, page *cliFactsPage, q, kind, intent string) {
 	}
 }
 
+// ---- playbooks ----
+
+// cliPlaybooks is the read-only knowledge surface. It has two list views and
+// one detail view:
+//
+//   - --id reads one stored tactic by id, including its body and source facts;
+//     the body is windowed so a long document can be read in full;
+//   - --intent uses the project's experience recall (/api/experience), ranking
+//     the recallable candidates for that direction;
+//   - no --intent reads the whole project knowledge table (/api/playbooks),
+//     with the table's q/tag/status/archived filters.
+//
+// The two list views answer different questions and must not be silently
+// mixed: tag/status/archived belong to the table, while intent is a recall
+// context. Detail mode rejects list flags too, so a caller cannot believe a
+// list filter narrowed an id read.
+func cliPlaybooks(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	fs, cfg := newCLIFlags("playbooks")
+	id := fs.String("id", "", "按 id 读取一条战场知识详情及正文")
+	intent := fs.String("intent", "", "按该意图召回/排序候选（不带时读取完整知识表）")
+	q := fs.String("q", "", "关键词过滤")
+	tag := fs.String("tag", "", "标签过滤（仅知识表模式）")
+	status := fs.String("status", "", "状态过滤：confirmed/candidate/retired（仅知识表模式）")
+	archived := fs.String("archived", "", "归档过滤：exclude/include/only（仅知识表模式；缺省 exclude）")
+	cursor := fs.String("cursor", "", "上一页返回的 next_cursor（原样透传）")
+	limit := fs.Int("limit", 0, "每页条数（0 = CLI 默认页大小；仅列表模式）")
+	docOffset := fs.Int("doc-offset", 0, "单个 id 的正文起始字节偏移（非负整数；仅与 --id 一起用）")
+	docLimit := fs.Int("doc-limit", 0, "单个 id 本次返回正文字节上限（0 = 按页面预算自动；仅与 --id 一起用）")
+	if ok, code := cliParse(fs, args, stdout, stderr); !ok {
+		return code
+	}
+	if *limit < 0 {
+		return cliInvalid(stderr, "--limit 必须是非负整数")
+	}
+	if *docOffset < 0 || *docLimit < 0 {
+		return cliInvalid(stderr, "--doc-offset/--doc-limit 必须是非负整数")
+	}
+	seen := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	idValue := strings.TrimSpace(*id)
+	intentValue := strings.TrimSpace(*intent)
+	qValue := strings.TrimSpace(*q)
+	tagValue := strings.TrimSpace(*tag)
+	statusValue := strings.TrimSpace(*status)
+	archivedValue := strings.TrimSpace(*archived)
+	cursorValue := strings.TrimSpace(*cursor)
+	if seen["id"] && idValue == "" {
+		return cliInvalid(stderr, "--id 不能为空")
+	}
+	if idValue != "" {
+		for _, name := range []string{"intent", "q", "tag", "status", "archived", "limit", "cursor"} {
+			if seen[name] {
+				return cliInvalid(stderr, fmt.Sprintf("--id 读取详情时不能同时给列表参数（冲突：--%s）", name))
+			}
+		}
+	} else {
+		if seen["doc-offset"] || seen["doc-limit"] {
+			return cliInvalid(stderr, "--doc-offset/--doc-limit 只能与 --id 一起使用")
+		}
+		if intentValue != "" {
+			if tagValue != "" || statusValue != "" || archivedValue != "" {
+				return cliInvalid(stderr, "--intent 召回模式不使用 --tag/--status/--archived；去掉 --intent 读知识表")
+			}
+		} else {
+			if archivedValue == "" {
+				archivedValue = "exclude"
+			}
+			switch archivedValue {
+			case "exclude", "include", "only":
+			default:
+				return cliInvalid(stderr, "--archived 只能是 exclude/include/only")
+			}
+			switch statusValue {
+			case "", "confirmed", "candidate", "retired":
+			default:
+				return cliInvalid(stderr, "--status 只能是 confirmed/candidate/retired")
+			}
+		}
+	}
+
+	conn, err := cfg.resolve(getenv)
+	if err != nil {
+		return cliConfigFail(stderr, err)
+	}
+	if idValue != "" {
+		// The detail read carries the body and source metadata, not the
+		// structured pattern or append-only confirmation/curation history.
+		body, err := conn.get("/playbooks/"+url.PathEscape(idValue), url.Values{"projection": {"read"}})
+		if err != nil {
+			return cliFail(stderr, fmt.Errorf("读取打法 %s 失败：%w", idValue, err))
+		}
+		var p model.Playbook
+		if err := cliDecode(body, &p); err != nil {
+			return cliFail(stderr, fmt.Errorf("解析打法 %s 失败：%w", idValue, err))
+		}
+		out := newCLIWriter(stdout, cliMaxBytes)
+		for _, row := range planPlaybookDetail(p, *docOffset, *docLimit, out.maxBody) {
+			out.line(row)
+		}
+		out.finish(false, "")
+		return 0
+	}
+	if *limit == 0 {
+		*limit = cliDefaultRows
+	}
+	if intentValue != "" {
+		query := cliPageQuery(map[string]string{
+			"intent":     intentValue,
+			"q":          qValue,
+			"cursor":     cursorValue,
+			"projection": "index",
+		}, *limit)
+		body, err := conn.get("/experience", query)
+		if err != nil {
+			return cliFail(stderr, err)
+		}
+		var page retrieval.ExperiencePage
+		if err := cliDecode(body, &page); err != nil {
+			return cliFail(stderr, err)
+		}
+		out := newCLIWriter(stdout, cliMaxBytes)
+		renderPlaybookRecallPage(out, &page, intentValue, qValue)
+		out.finish(page.HasMore, page.NextCursor)
+		return 0
+	}
+	query := cliPageQuery(map[string]string{
+		"q":          qValue,
+		"tag":        tagValue,
+		"status":     statusValue,
+		"archived":   archivedValue,
+		"cursor":     cursorValue,
+		"projection": "index",
+	}, *limit)
+	body, err := conn.get("/playbooks", query)
+	if err != nil {
+		return cliFail(stderr, err)
+	}
+	var page retrieval.PlaybookPage
+	if err := cliDecode(body, &page); err != nil {
+		return cliFail(stderr, err)
+	}
+	out := newCLIWriter(stdout, cliMaxBytes)
+	renderPlaybookTablePage(out, &page, qValue, tagValue, statusValue, archivedValue)
+	out.finish(page.HasMore, page.NextCursor)
+	return 0
+}
+
 // ---- changes ----
 
 func cliChanges(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -1659,7 +1809,7 @@ func renderReadiness(out *cliWriter, r *cliReadiness) {
 // cliReadinessNotice is the top readiness row: no pagination, the complete read
 // path, and the two integrity facts (native not_checked, HTTP ?verify_bytes=1).
 func cliReadinessNotice(intentID string) string {
-	path := "/api/intents/" + url.PathEscape(intentID) + "/readiness"
+	path := "$SAKER_BATTLE/intents/" + url.PathEscape(intentID) + "/readiness"
 	return "readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET " + path +
 		"；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。"
 }

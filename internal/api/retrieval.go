@@ -220,11 +220,19 @@ func (s *Server) graphExport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) experienceCandidates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	projection := q.Get("projection")
+	if err := validatePlaybookProjection(projection); err != nil {
+		retrievalError(w, err)
+		return
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	out, err := retrieval.Experiences(s.Store, retrieval.ExperienceQuery{Q: q.Get("q"), Intent: q.Get("intent"), Cursor: q.Get("cursor"), Limit: limit})
 	if err != nil {
 		retrievalError(w, err)
 		return
+	}
+	for i := range out.Candidates {
+		out.Candidates[i].Playbook = projectPlaybook(projection, out.Candidates[i].Playbook)
 	}
 	writeJSON(w, 200, out)
 }
