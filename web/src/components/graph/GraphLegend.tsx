@@ -159,7 +159,7 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
     // that scrolled a few pixels instead of the stack scrolling. The stack is the
     // scroll container; each card keeps its full height inside it.
     <div
-      className={`saker-graph-dock flex min-h-10 w-full flex-col overflow-hidden rounded-xl border border-hairline bg-card text-caption shadow-lifted ${
+      className={`saker-graph-dock flex min-h-8 w-full flex-col overflow-hidden rounded-xl border border-hairline bg-card text-caption shadow-lifted ${
         open ? 'min-h-40 flex-1' : 'shrink-0'
       } ${className ?? ''}`}
       data-testid="graph-legend"
@@ -169,9 +169,9 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
         onClick={() => setOpen(value => !value)}
         aria-expanded={open}
         aria-controls={open ? bodyID : undefined}
-        className="flex min-h-10 w-full shrink-0 items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="flex min-h-8 w-full shrink-0 items-center gap-1.5 px-2.5 py-1 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
-        <Map className="size-4 shrink-0 text-info" aria-hidden="true" />
+        <Map className="size-3.5 shrink-0 text-info" aria-hidden="true" />
         <span className="saker-section-title">图例</span>
         {!open && (
           <span className="ml-auto hidden items-center gap-2 whitespace-nowrap text-[11px] text-ink-3 @sm/graph:flex">

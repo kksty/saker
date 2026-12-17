@@ -77,7 +77,8 @@ export function documentSaveError(error: unknown): string {
 // Two different goals can have the same revision number.
 type DocumentBase = { revision: number; goal_id?: string }
 
-export function draftChange(base: DocumentBase, current: DocumentBase) {
+export function draftChange(base: DocumentBase, current: DocumentBase | undefined) {
+  if (!current) return '当前文档已不可用。草稿仍保留，可复制后取消编辑。'
   if (base.goal_id !== current.goal_id) return '当前目标已切换。请复制草稿，取消编辑后核对目标。'
   if (base.revision !== current.revision) return `草稿基于第 ${base.revision} 版，当前为第 ${current.revision} 版。`
   return ''
@@ -91,4 +92,10 @@ export function documentSaveBody(
 ): { text: string; revision: number; goal_id?: string } {
   const body = { text, revision: doc.revision }
   return doc.goal_id ? { ...body, goal_id: doc.goal_id } : body
+}
+
+// A revision is local to a goal. The history endpoint resolves its own
+// current goal, potentially after the document list was fetched.
+export function historyMatches(doc: DocumentBase, history: {goal_id?: string; revisions: {revision: number}[]}) {
+  return doc.goal_id === history.goal_id && doc.revision === (history.revisions[0]?.revision ?? 0)
 }

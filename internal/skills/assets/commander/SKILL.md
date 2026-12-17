@@ -47,8 +47,9 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 `$SAKER_AUTH` 是一行现成的 `Authorization: Bearer …`，`$SAKER_BATTLE` 是战场与笔记基址，
 `$SAKER_AGENT` 是参与者基址，`$SAKER_API` 是控制面地址，`$SAKER_PROJECT` 是项目 id，
 `$SAKER_BIN` 是 saker 可执行文件；读状态优先用原生只读工具（见「先看 board」）。它们随会话更新，
-不必自己读文件或拼地址；若为空（非 bash 或注入失败），用 `-H "$(cat .saker/auth)"` 并以
+不必读文件或拼地址；若为空（非 bash 或注入失败），用 `-H "$(cat .saker/auth)"` 并以
 `.saker/identity.json` 的 `api_base` / `project_id` 兜底。
+以 `/api` 开头的路径属项目面：去掉 `/api` 接 `$SAKER_BATTLE`；参与者面接 `$SAKER_AGENT`。
 
 ## 推进义务
 
@@ -66,9 +67,9 @@ board 的 `goals.needs_review` 表示旧完成证明的依据已变化。核对�
 
 本轮输入已经给出 board，先读当前输入里的 board；需要独立刷新或核对工具原始输出时再调 `saker_board`，需要一次看 board + 当前意图的 focus/readiness 时调 `saker_wake`。它们都是只读工具，参数、输出与 trailer 语义见工具说明；`saker_focus`、`saker_facts`、`saker_changes` 用于续读和深查。
 
-`truncated` / `dropped` 是展示预算截断，`has_more` / `next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`；`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`saker_board`、`saker_wake`、`saker_readiness` 不分页，没有 `limit`/`cursor`，被截断或 `dropped>0` 时按各自工具说明用次级读取或 HTTP/API 重读，截断不表示没有后页；`saker_wake` 的游标续读用 `saker_focus`。
+`truncated` / `dropped` 是展示预算截断，`has_more` / `next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`；`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`saker_board`、`saker_wake`、`saker_readiness` 不分页，没有 `limit`/`cursor`，被截断或 `dropped>0` 时按各自工具说明用次级读取或 HTTP/API 重读，截断不表示没有后页；`saker_wake` 的游标续读用 `saker_focus`。
 
-工具不可用时（非 Saker 会话或 `saker_*` 未注入）再用 `"$SAKER_BIN" board|wake|focus|facts|changes|readiness` 或 `$SAKER_BATTLE` 接口兜底；写操作仍用 API/curl。
+工具不可用时（非 Saker 会话或 `saker_*` 未注入）再用 `"$SAKER_BIN" board|wake|focus|facts|changes|readiness|playbooks` 或 `$SAKER_BATTLE` 接口兜底；写操作仍用 API/curl。
 
 board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`run_attention` 与 `progress`；列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 同样最多 20 行，但计数里的 goal `open`/`needs_review` 是账本总数，不是列表长度。完整枚举用 HTTP API（`/api/intents`、`/api/facts`、`/api/changes`、`/api/graph`、`/api/focus`、`/api/goals`）：
 
@@ -86,7 +87,7 @@ board 除计数和 top-N 列表外，还给出 `capacity`、`coordination`、`ru
 | 意图列表 / 单条 | `GET /api/intents`、`GET /api/intents/in_x` |
 | 在跑 run 的事件尾部 | `GET /api/runs/r_x/events?limit=40`（board 的 `pulse` 有脉搏：`last_tool` 是它最近的动作；`session_activity=active` 表示它的子会话还有回合在跑，`ended` 是已观察到的子会话都结束了，`unknown` 是派生了但没观察到子会话，空表示没派生过） |
 | 本项目 HTTP 观察 | `GET /api/traffic/flows?q=&run=&offset=0&limit=100` 查摘要，`GET /api/traffic/flow?ref=<URL 编码引用>` 按需读请求/响应；捕获不等于漏洞 |
-| 战场知识 / 世界知识 | `GET /api/playbooks`、`GET $SAKER_API/api/kb?q=<关键词>&tags=<标签1,标签2>&limit=10`（实例级，路径在控制面根上；不带参数返回整库）。查询只回摘要（id/title/description/tags/has_detail/n_commands），正文用 `GET $SAKER_API/api/kb?id=<id>` 单条取 |
+| 战场知识 / 世界知识 | 战场知识优先用 `saker_playbooks`（工具不可用时 `GET /api/playbooks` 与 `/api/playbooks/<id>`）；世界知识 `GET $SAKER_API/api/kb?q=<关键词>&tags=<标签1,标签2>&limit=10`（实例级，路径在控制面根上；不带参数返回整库）。查询只回摘要（id/title/description/tags/has_detail/n_commands），正文用 `GET $SAKER_API/api/kb?id=<id>` 单条取 |
 | 自己的笔记 | `GET /api/state`（与战场同一令牌） |
 | 人工交接 / 登录材料 / 原生工具结果 | `GET /api/operator-requests`、`GET /api/access`、`GET /api/artifacts?run=&q=&limit=50`；原件按引用读取 |
 
@@ -202,11 +203,11 @@ curl -s -H "$SAKER_AUTH" -H 'Content-Type: application/json' \
 
 `GET /api/facts` 的 q/kind/intent/status/tag 同时生效；返回 has_more、next_cursor、snapshot_version。`GET /api/graph?root=fact:f_x&direction=ancestors&depth=0` 可追溯前提，direction=descendants 查影响范围；not_loaded 表示尚未读到，missing 才是账本缺失，withdrawn 表示已撤回。
 
-`GET /api/experience?intent=in_x` 返回适用条件、缺失前提和来源。候选只供判断，相似度不代表事实或授权。`GET /api/runs/r_x/output?call_id=...&offset=0&limit=4000` 可续读长工具输出原件。
+经验候选优先用 `saker_playbooks`，工具不可用时 `GET /api/experience?intent=in_x&projection=index`；给出适用条件、缺失前提与命中信号，具体来源按 id 读。候选只供判断，相似度不代表事实或授权。`GET /api/runs/r_x/output?call_id=...&offset=0&limit=4000` 可续读长工具输出原件。
 
 全文为默认检索，不依赖 embedding。语义服务配置后可用 `mode=semantic|hybrid`；未配置或索引未就绪会明确返回状态，不能据此判断没有事实。索引通过显式 `POST /api/retrieval/index` 分页构建：首次不带正文，之后正文带上一页返回的 `next_cursor`（`{"cursor":"…"}`）；模型与调用凭据由操作员配置。
 
-图分页同时限制节点、边、边界引用和响应字节；`has_more` 也可能表示还有关系页。沿同一游标读完；`details` 标记本页省略的长字段及详情入口，不表示前提不存在。经验候选的 `match_method=recorded_graph` 返回明确的关系绑定；`precondition_match=unknown` 表示身份或计算信息不足，不能当作已匹配。归档经验不自动召回，仍可通过 `/api/playbooks?archived=only` 和 `/api/playbooks/<id>/history` 查询。
+图分页同时限制节点、边、边界引用和响应字节；`has_more` 也可能表示还有关系页。沿同一游标读完；`details` 标记本页省略的长字段及详情入口，不表示前提不存在。HTTP 经验候选的 `match_method=recorded_graph` 返回明确的关系绑定；`precondition_match=unknown` 表示身份或计算信息不足，不能当作已匹配。归档经验不自动召回，仍可通过 `/api/playbooks?archived=only` 和 `/api/playbooks/<id>/history` 查询。
 
 ## 中断、重拉取与目标变更
 

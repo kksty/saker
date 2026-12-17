@@ -145,6 +145,8 @@ func TestP5DocCoverageSignal(t *testing.T) {
 	}
 }
 
+// p5BaseSakerTools is the P5 evaluation's fixed minimum tool set, not the
+// current native surface (later contracts add saker_playbooks).
 var p5BaseSakerTools = []string{
 	"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness",
 }

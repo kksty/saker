@@ -1254,6 +1254,14 @@ func (s *Server) startRunWith(id, prompt, continuedFrom string, resume, keepProm
 	return s.startRunOwned(id, prompt, continuedFrom, resume, keepPrompt, "")
 }
 
+// startRunWithLead is startRunWith for a turn whose latest input is an
+// operator directive. The prompt is still built by the dispatcher at dispatch
+// time; the lead only travels beside it so the directive can be placed before
+// the rebuilt brief and the optional recall can be omitted for that turn.
+func (s *Server) startRunWithLead(id, prompt, lead, continuedFrom string, resume, keepPrompt bool) (string, error) {
+	return s.Lifecycle.StartWithLead(id, prompt, lead, continuedFrom, resume, keepPrompt, "")
+}
+
 // planRun resolves the execution location and model binding for an admitted
 // direction and returns the run row whose frozen versions the CAS claim will
 // persist. It is the API's half of Start: routing reads the node registry and
@@ -1470,9 +1478,11 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 // SteerIntent stops the turn that is running on an intent and starts a
 // continuation of it from the case's trajectory (D42).
 //
-// The note is the *whole* prompt of the new turn. Everything else — the brief,
-// the file it read, the dead end it already walked — comes back from the
-// trajectory, which is the point: a steered turn costs a note, not a re-brief.
+// The note is the leading directive of the new turn. The dispatcher still
+// rebuilds the current brief, because the task can have moved since the turn
+// that was cancelled, but this focused turn omits the optional recall; the
+// session already holds the trajectory it walked. The directive is placed
+// before that brief and is fenced as operator input.
 //
 // refFact is the single-reference form; SteerIntentWithRefs supports a list.
 func (s *Server) SteerIntent(id, note, refFact string) (string, error) {
@@ -1522,7 +1532,9 @@ func (s *Server) SteerIntentWithRefs(id, note string, refFacts []string) (string
 	if !executor.CanResume(s.Exec, in.Node, filepath.Join(s.CaseRoot, in.ID)) {
 		return "", ErrNoSession
 	}
-	return s.startRun(id, steerPrompt(in, note, refs, s.Store.Snapshot()), prevRun)
+	db := s.Store.Snapshot()
+	directive := annotateMessage(note, db, in, refs)
+	return s.startRunWithLead(id, steerPrompt(in), directive, prevRun, true, true)
 }
 
 // waitStatus blocks until the intent reaches want, or the deadline passes. A
@@ -1577,22 +1589,17 @@ func (s *Server) validateFactRefs(refs []string) error {
 	return nil
 }
 
-// steerPrompt is deliberately short: the harness already holds the brief, the
-// tool results and its own reasoning. Only what changed is sent, plus the one
-// thing a resumed run can get wrong — declaring the same facts twice.
-//
-// The cited facts are rendered with their entity and target-relative scope, and
-// a note that cites nothing says so: a steered turn is exactly where a bare
-// instruction can otherwise be mistaken for this target's evidence.
-func steerPrompt(in model.Intent, note string, refs []string, db store.DB) string {
+// steerPrompt is the continuation half of a steer: the operator's own words
+// travel as the dispatcher's leading directive (annotated with any cited facts),
+// so this text only says what changed and what a resumed run can get wrong —
+// declaring the same facts twice.
+func steerPrompt(in model.Intent) string {
 	var b strings.Builder
 	b.WriteString("## 续话：上一轮已被中止\n\n")
 	b.WriteString("意图：" + in.Title + "\n\n")
-	b.WriteString("你之前在这个意图上的工作仍然有效，上下文与工具结果都已恢复。现在按下面的指示继续，")
+	b.WriteString("你之前在这个意图上的工作仍然有效，上下文与工具结果都已恢复。现在按本轮开头的「操作员最新指令」继续，")
 	b.WriteString("不要重做已经完成的部分。\n\n")
-	b.WriteString(note)
-	b.WriteString(annotateMessage("", db, in, refs))
-	b.WriteString("\n\n运行中需要把结论写入账本时按任务书「事实写入」节的写法；上一轮已经记过的事实不要重复声明。")
+	b.WriteString("运行中需要把结论写入账本时按任务书「事实写入」节的写法；上一轮已经记过的事实不要重复声明。")
 	return b.String()
 }
 
@@ -2447,7 +2454,7 @@ func (s *Server) confirmWaitDelivery(runID string) bool {
 	return true
 }
 
-func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool) {
+func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool, lead string) {
 	if base.Err() != nil {
 		s.finish(runID, in.ID, model.RunCanceled, s.cancelReason(runID), executor.Result{}, 0)
 		return
@@ -2593,6 +2600,8 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	// Derived from this direction's own run journals, read-only: the executor
 	// gets its own命令原文 as a reminder, never as a fact or a coverage claim.
 	probes := s.probeSection(in, db)
+	lead = strings.TrimSpace(lead)
+	leadPlaced := false
 	switch {
 	case slimPrompt:
 		prompt = buildPromptWithoutOptionalSummaries(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK, probes)
@@ -2615,8 +2624,20 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		// working on the task as it was then — the one failure mode nobody can see
 		// from outside. The current brief is rebuilt and re-sent, declared
 		// authoritative over history; the continuation text follows it.
-		current := buildDispatchPrompt(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK,
-			s.readWorkerNote(workDir), probes)
+		//
+		// When the turn's latest input is an operator directive, that directive
+		// goes before the rebuilt brief and optional recall stays out of this
+		// message: the operator's sentence is the current prioritization, while
+		// the old summaries are history the session still holds or can read by id.
+		// Hard material (assignment, constraints, input pointers and the write
+		// contract) is unchanged.
+		var current string
+		if lead != "" {
+			current = buildFocusedDispatchPrompt(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK, probes)
+		} else {
+			current = buildDispatchPrompt(db, in, brief, s.pocDir(), s.KBDir, s.Timeout, graphOK, focusOK,
+				s.readWorkerNote(workDir), probes)
+		}
 		if in.Handoff != nil {
 			// A continued turn runs on the session the handoff already started:
 			// the snapshot is historical provenance, not a new replacement. The
@@ -2624,7 +2645,14 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			// next to「本轮续跑」and re-present the handoff-time wait as current.
 			current += handoffHistorySection(db, in, *in.Handoff) + "\n\n" + handoffIndexNote
 		}
-		prompt = continuationBriefHeader + current + "\n\n## 本轮续跑\n" + prompt
+		prompt = continuationBriefHeader + operatorDirectiveSection(lead) + current + "\n\n## 本轮续跑\n" + prompt
+		leadPlaced = lead != ""
+	}
+	// A lead can only normally arrive on a continued turn; keep the precedence
+	// rule even if a caller supplies it on a fresh or slim rebuild rather than
+	// dropping the operator's sentence.
+	if lead != "" && !leadPlaced {
+		prompt = operatorDirectiveSection(lead) + prompt
 	}
 	// The injection boundary is journaled like the other injected sections: the
 	// prompt lives only in the harness session, so without this event a later
@@ -3386,11 +3414,19 @@ func (s *Server) factEvidenceRows(r *http.Request, f model.Fact) []model.Evidenc
 // finding, so it has its own endpoint and its own vocabulary (D70).
 func (s *Server) listPlaybooks(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	projection := q.Get("projection")
+	if err := validatePlaybookProjection(projection); err != nil {
+		retrievalError(w, err)
+		return
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	out, err := retrieval.Playbooks(s.Store, retrieval.PlaybookQuery{Q: q.Get("q"), Tag: q.Get("tag"), Status: q.Get("status"), Archived: q.Get("archived"), Cursor: q.Get("cursor"), Limit: limit})
 	if err != nil {
 		retrievalError(w, err)
 		return
+	}
+	for i := range out.Playbooks {
+		out.Playbooks[i] = projectPlaybook(projection, out.Playbooks[i])
 	}
 	writeJSON(w, 200, out)
 }

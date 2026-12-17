@@ -571,7 +571,7 @@ func Focus(s *store.Store, q FocusQuery) (FocusPage, error) {
 		FactQuery:     "/api/facts?intent=" + q.Intent,
 		Premises:      ".saker/context.json",
 		PremisesQuery: FocusPremisesQuery(q.Intent),
-		Experience:    "/api/experience?intent=" + q.Intent,
+		Experience:    "/api/experience?intent=" + q.Intent + "&projection=index",
 		ReasonCounts:  plan.reasonCounts,
 		Contract:      FocusContractValue(),
 	}

@@ -165,7 +165,7 @@ func TestInstallPutsSkillWhereHarnessLooks(t *testing.T) {
 	// The PATCH example must name every field the handler accepts: eval_rounds is
 	// editable (editIntent's "没有可修改的字段" message lists it) but was missing
 	// from the skill, so a reader would not know it can be changed.
-	for _, needle := range []string{"name: commander", "$SAKER_API", "$SAKER_API/api/kb", "has_detail", "api/kb?id=", "$SAKER_AUTH", "$SAKER_BATTLE", "`PUT /api/state`", ".saker/auth", "整份重写", "不是轮次日志", "只留对下一轮有价值", "可以自己整份重写或删改", "操作员定义", "说清目标口径怎么被证据满足", "目标是否达成由你", "没有待办、在途意图或显式等待事项", "结束本轮", "可复核的原始证据", "不当作结论或目标完成证明", "不依赖项目是否启用约束文档", "项目里已有事实时", "不会挂起等操作员", "一个意图对应一个可独立验收的结果", "待派发意图可以多于并发数", "槽空出来不会自动派发", "可改 title / description / eval / eval_rounds"} {
+	for _, needle := range []string{"name: commander", "$SAKER_API", "$SAKER_API/api/kb", "has_detail", "api/kb?id=", "$SAKER_AUTH", "$SAKER_BATTLE", "以 `/api` 开头的路径属项目面：去掉 `/api` 接 `$SAKER_BATTLE`；参与者面接 `$SAKER_AGENT`", "给出适用条件、缺失前提与命中信号，具体来源按 id 读", "HTTP 经验候选的 `match_method=recorded_graph`", "`PUT /api/state`", ".saker/auth", "整份重写", "不是轮次日志", "只留对下一轮有价值", "可以自己整份重写或删改", "操作员定义", "说清目标口径怎么被证据满足", "目标是否达成由你", "没有待办、在途意图或显式等待事项", "结束本轮", "可复核的原始证据", "不当作结论或目标完成证明", "不依赖项目是否启用约束文档", "项目里已有事实时", "不会挂起等操作员", "一个意图对应一个可独立验收的结果", "待派发意图可以多于并发数", "槽空出来不会自动派发", "可改 title / description / eval / eval_rounds"} {
 		if !strings.Contains(string(body), needle) {
 			t.Errorf("skill body missing %q", needle)
 		}
@@ -705,7 +705,7 @@ func TestSkillsPromiseOnlyAPointerToWorkerNote(t *testing.T) {
 		"给出这份笔记的路径与读取提示，正文不自动注入",
 		"需要时读本轮 case 目录下的 `.saker/worker-note.md`",
 		"笔记不是事实、不能当证据，也不是第二份账本",
-		"笔记供操作员查看",
+		"笔记供后续接手轮次核对",
 	} {
 		if !strings.Contains(collab, want) {
 			t.Errorf("collaborate skill missing the worker-note pointer contract %q", want)
@@ -871,7 +871,8 @@ func TestCollaborateSkillCarriesIdentityAndBoundary(t *testing.T) {
 		"也不要把整条未知路径串成一条",
 		"路径还没发现",
 		"你可以直接派发待派发意图",
-		"`POST /api/intents/<id>/run`",
+		"完整枚举用项目面 HTTP API",
+		"`POST $API/intents/<id>/run`",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("collaborate skill missing split-judgement guidance %q", want)

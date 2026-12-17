@@ -283,7 +283,7 @@ test('the card shows the whole graph whatever the camera does', async () => {
   assert.equal(huge, small, 'the miniature must not depend on the viewport')
 })
 
-test('the default square stays the same across graph layouts', async () => {
+test('the chain overview leaves more vertical room for the graph', async () => {
   // The graph can turn from a cloud into a narrow chain without resizing its overview.
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 1200, height: 900 })
   const props = { model, onCenter() {}, onFit() {} }
@@ -293,7 +293,7 @@ test('the default square stays the same across graph layouts', async () => {
   const dimensions = () => renderer!.root.findByProps({ 'data-testid': 'graph-minimap' }).props.style
   assert.deepEqual(dimensions(), { width: MINI_LONG, height: MINI_LONG })
   await act(async () => renderer!.update(React.createElement(GraphMinimap, { ...props, layout: 'layered' })))
-  assert.deepEqual(dimensions(), { width: MINI_LONG, height: MINI_LONG })
+  assert.deepEqual(dimensions(), { width: MINI_LONG, height: Math.round(MINI_LONG * 0.62) })
 })
 
 test('the canvas fills the card, so no dead band sits on its right', async () => {
@@ -496,4 +496,43 @@ test('a double-click recenters without jumping; a drag only positions while movi
   up(80, 80)
   await new Promise((resolve) => setTimeout(resolve, 350))
   assert.equal(centers.length, 3, 'lifting after a drag must not add another jump')
+})
+
+test('the miniature separates current zoom, resetting scale and fitting the entire graph', async () => {
+  setView({ camera: { x: 0, y: 0, k: 1.5 }, width: 1200, height: 900 })
+  const actions: (number | string)[] = []
+  await act(async () => {
+    renderer = create(React.createElement(GraphMinimap, {
+      model, onCenter() {}, onFit: () => actions.push('fit'),
+      onZoom: (zoom: number) => actions.push(zoom), onReset: () => actions.push('reset'),
+    }), { createNodeMock: () => fakeCanvas })
+  })
+  const buttons = renderer!.root.findByProps({ 'aria-label': '缩略图视图控制' }).findAllByType('button')
+  assert.equal(buttons[1].children.join(''), '150%')
+  for (const button of buttons) button.props.onClick()
+  assert.deepEqual(actions, [0.8, 'reset', 1.25, 'fit'])
+})
+
+test('dense minimap reuses pixels on pan and redraws after layout changes', async () => {
+  // Panning moves the viewport only. In-place simulation updates still invalidate the layer.
+  const nodes = Array.from({ length: 300 }, (_, i) => ({ ...model.nodes[0], id: String(i), x: i, y: i }))
+  const dense = { ...model, nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])) }
+  let draws = 0, copies = 0
+  const canvas = {
+    ...fakeCanvas,
+    ownerDocument: { createElement: () => ({ getContext: () => ({ ...fakeContext(), fillRect: () => draws++ }) }) },
+    getContext: () => ({ ...ctx, drawImage: () => copies++ }),
+  }
+  const view = { camera: { x: 0, y: 0, k: 4 }, width: 200, height: 160, layoutRevision: 10 }
+  setView(view)
+  await act(async () => {
+    renderer = create(React.cloneElement(element(false), { model: dense }), { createNodeMock: () => canvas })
+  })
+  const initial = draws, frames = copies
+  assert.ok(initial > 0)
+  await act(async () => setView({ ...view, camera: { ...view.camera, x: -40 } }))
+  assert.ok(copies > frames)
+  assert.equal(draws, initial)
+  await act(async () => setView({ ...view, layoutRevision: 11 }))
+  assert.ok(draws > initial)
 })

@@ -195,7 +195,7 @@ export function edgeHitTest(
   let best: GraphEdge | null = null
   let bestD = Infinity
   for (const e of edges) {
-    if (!HOVERABLE_EDGE_KINDS.has(e.kind) || !isRevealed(gate, e.source) || !isRevealed(gate, e.target)) continue
+    if (e.layoutOnly || !HOVERABLE_EDGE_KINDS.has(e.kind) || !isRevealed(gate, e.source) || !isRevealed(gate, e.target)) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
@@ -395,7 +395,7 @@ export class GraphIndex {
 
     const edgeData: FlatBoxes = { indexes: [], boxes: [] }
     for (const e of edges) {
-      if (!HOVERABLE_EDGE_KINDS.has(e.kind)) continue
+      if (e.layoutOnly || !HOVERABLE_EDGE_KINDS.has(e.kind)) continue
       const s = this.byId.get(e.source)
       const t = this.byId.get(e.target)
       if (!s || !t) continue

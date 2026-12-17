@@ -142,9 +142,11 @@ test('the first open shows the complete summary even when the graph returned onl
   const summary = '归档清单\n' + '第一个版本与原件一致。'.repeat(50) + '\n摘要末尾'
   api.fact = async () => ({ fact: factRecord('full', { summary }), evidence: [], reviews: [] })
   await renderPanel({ ...factNode('full'), sub: summary.slice(0, 240) })
-  const text = renderer!.root.findByProps({ 'aria-label': '摘要' }).findByType('p')
+  const preview = renderer!.root.findByProps({ 'aria-label': '摘要' })
+  assert.equal(preview.findAllByType('h3').length, 0, 'the title leads straight into the preview')
+  const text = preview.findByType('p')
   assert.deepEqual(text.children, [summary])
-  assert.match(text.props.className, /whitespace-pre-wrap/)
+  assert.match(text.props.className, /whitespace-normal/)
   assert.doesNotMatch(text.props.className, /line-clamp|truncate|max-h-|overflow-hidden/)
 })
 

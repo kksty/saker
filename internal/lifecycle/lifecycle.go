@@ -62,7 +62,9 @@ type Options struct {
 	PlanRun func(in model.Intent, continuedFrom string) (model.Run, string, error)
 	// Dispatch runs one admitted run to settlement. The service owns the
 	// goroutine and the cancel handle; Dispatch owns prompt/session/journal.
-	Dispatch func(ctx context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool)
+	// lead is the operator's instruction for a continued turn, placed before
+	// the rebuilt brief; it is empty for every other path.
+	Dispatch func(ctx context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool, lead string)
 
 	// Settlement seams keep journal/identity/ingest/prompt in the API.
 	RevokeRun            func(runID string)
@@ -522,15 +524,23 @@ func (s *Service) ProjectCapacity() (running, limit int) {
 // wake or a replacement session all arrive here with the prompt already built
 // (keeping prompt assembly in the API).
 func (s *Service) Start(id, prompt, continuedFrom string, resume, keepPrompt bool, owner string) (string, error) {
-	return s.start(id, prompt, continuedFrom, resume, keepPrompt, owner, "")
+	return s.start(id, prompt, "", continuedFrom, resume, keepPrompt, owner, "")
+}
+
+// StartWithLead starts a continued turn whose latest input is an operator
+// directive. The lead travels with the prompt the same turn carries; it is not
+// a separate admission decision and does not change resume or prompt
+// construction, which stay the API's job.
+func (s *Service) StartWithLead(id, prompt, lead, continuedFrom string, resume, keepPrompt bool, owner string) (string, error) {
+	return s.start(id, prompt, lead, continuedFrom, resume, keepPrompt, owner, "")
 }
 
 // StartAutoRedispatch records provenance on the same transaction as the new run.
 func (s *Service) StartAutoRedispatch(id, prompt, continuedFrom string, resume, keepPrompt bool, previousRun string) (string, error) {
-	return s.start(id, prompt, continuedFrom, resume, keepPrompt, "", previousRun)
+	return s.start(id, prompt, "", continuedFrom, resume, keepPrompt, "", previousRun)
 }
 
-func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt bool, owner string, autoRedispatchedFrom string) (string, error) {
+func (s *Service) start(id, prompt, lead, continuedFrom string, resume, keepPrompt bool, owner string, autoRedispatchedFrom string) (string, error) {
 	if s.o.Gates.Closing.Load() {
 		return "", errors.New("控制台正在关闭：不能再派发")
 	}
@@ -602,7 +612,7 @@ func (s *Service) start(id, prompt, continuedFrom string, resume, keepPrompt boo
 			delete(s.cancelCauses, run.ID)
 			s.mu.Unlock()
 		}()
-		s.o.Dispatch(ctx, claimed, run.ID, nodeID, resume, prompt, keepPrompt)
+		s.o.Dispatch(ctx, claimed, run.ID, nodeID, resume, prompt, keepPrompt, lead)
 	}()
 	return run.ID, nil
 }

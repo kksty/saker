@@ -26,7 +26,7 @@ import (
 // `exts/sakerread/testdata/read-contract.json` (default full mode) and checks
 // this side against it:
 //
-//   - the six read verbs' CLI flags (parsed from cmd/saker/cli.go) match the
+//   - the registered read verbs' CLI flags (parsed from cmd/saker/cli.go) match the
 //     harness schema properties and the flags the harness emits; the shared
 //     connection flags --base/--token/--project are the only ignored ones;
 //   - the CLI trailer written by cliWriter.finish has exactly the snapshot's
@@ -381,7 +381,7 @@ func readContractFlagFromProperty(property string) string {
 	return strings.ReplaceAll(property, "_", "-")
 }
 
-// TestReadContractCLIFlagsMatchSnapshotSchema checks the six read verbs' CLI
+// TestReadContractCLIFlagsMatchSnapshotSchema checks the registered read verbs' CLI
 // flag definitions against the harness snapshot: every schema property reaches
 // the CLI under the matching flag, every harness-emitted flag is declared by
 // the CLI, and no CLI read flag is left unreachable from the model tool. The
@@ -402,7 +402,7 @@ func TestReadContractCLIFlagsMatchSnapshotSchema(t *testing.T) {
 		}
 		nativeVerbs[tool.Verb] = tool.Name
 	}
-	// The CLI verb set is the six model-facing read verbs plus two verbs that
+	// The CLI verb set is the registered model-facing read verbs plus two verbs that
 	// are deliberately not tools. A new read verb must either get a native tool
 	// (snapshot + Skills) or be added here with its reason.
 	for verb := range cliVerbNames {
@@ -877,7 +877,7 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 		{"collaborate", collaborate, "`board`、`wake`、`readiness` 不分页"},
 	}
 	nonPaged := []string{"board", "wake", "readiness"}
-	paged := []string{"focus", "facts", "changes"}
+	paged := []string{"focus", "facts", "changes", "playbooks"}
 	for _, c := range claims {
 		if !strings.Contains(c.body, c.claim) {
 			t.Errorf("%s SKILL.md lost the non-pagination claim %q", c.rel, c.claim)

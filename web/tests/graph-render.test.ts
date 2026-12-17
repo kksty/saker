@@ -31,18 +31,17 @@ import {
   focusColdAlpha,
   isEdgeVisible,
   isNodeVisible,
-  labelHitAt,
   lod,
   nodeColor,
   paint,
-  SCREEN_INTENT_LABEL_K,
   selectionLabelAlpha,
+  textWidth,
   viewportOf,
   wrapText,
 } from '../src/graph/render.ts'
-import type { Box, EdgeCurve, LabelHit } from '../src/graph/render.ts'
+import type { Box, EdgeCurve } from '../src/graph/render.ts'
 import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
-import { readGraphPalette } from '../src/graph/palette.ts'
+import { DEFAULT_GRAPH_PALETTE, readGraphPalette } from '../src/graph/palette.ts'
 
 test('swimlane culling starts at the lane intersecting the viewport gap', () => {
   // Visibility follows the full stripe between columns, including the gutter.
@@ -146,13 +145,11 @@ test('lod lowers detail as the camera zooms out', () => {
   const close = lod(2, { layered: false, showLabels: false })
   assert.equal(close.shapes, true)
   assert.equal(close.factLabels, true, 'fact names are worth their box when zoomed in')
-  assert.equal(close.stepLabels, true)
   assert.ok(close.maxLabels >= 100)
 
   const far = lod(0.1, { layered: false, showLabels: false })
-  assert.equal(far.shapes, false, 'far out the map costs dots and lines only')
+  assert.equal(far.shapes, false, 'far out background geometry is simplified')
   assert.equal(far.factLabels, false)
-  assert.equal(far.stepLabels, false)
   assert.equal(far.maxLabels, 12)
 })
 
@@ -181,12 +178,7 @@ test('dot radius does not inherit a pill label footprint', () => {
   assert.ok(Math.abs(dotRadius(goal, 0.02) - 100) < 1e-9, `floor ${dotRadius(goal, 0.02)}`)
 })
 
-test('lod honours showLabels and a monotonic label budget', () => {
-  // showLabels is the operator saying "give me every intent name", so it turns
-  // background step labels on even when the zoom alone would not.
-  assert.equal(lod(0.3, { layered: false, showLabels: false }).stepLabels, false)
-  assert.equal(lod(0.3, { layered: false, showLabels: true }).stepLabels, true)
-
+test('lod keeps a monotonic background label budget', () => {
   let previous = 0
   for (const k of [0.05, 0.2, 0.4, 0.6, 0.9, 1.2, 1.7, 3]) {
     const level = lod(k, { layered: false, showLabels: false })
@@ -198,14 +190,6 @@ test('lod honours showLabels and a monotonic label budget', () => {
   // silently dropping the whole picture to dots.
   assert.deepEqual(lod(0, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
   assert.deepEqual(lod(Number.NaN, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
-})
-
-test('intent titles switch to screen space below 1:1 instead of using scaled text', () => {
-  // The 12px title would be under 12 screen pixels below 1:1; overview drawing
-  // keeps it at 12px in screen space, so that is the contract's boundary.
-  assert.equal(SCREEN_INTENT_LABEL_K, 1)
-  assert.equal(lod(SCREEN_INTENT_LABEL_K - 0.01, { layered: false, showLabels: false }).stepLabels, false)
-  assert.equal(lod(SCREEN_INTENT_LABEL_K, { layered: false, showLabels: false }).stepLabels, true)
 })
 
 // --- label collision grid -------------------------------------------------
@@ -724,30 +708,179 @@ test('pans reuse geometry, but moving a node with the same edge id changes the c
   assert.ok(ends.at(-1)! > ends[0] + 150)
 })
 
-test('tree overview keeps every intent name and its hit target at readable size', () => {
-  // Fitting a large tree used to rasterise pill titles at 3 pixels and then
-  // drop most of them; zooming out must not hide intent names. Both intents
-  // draw at the fixed screen-space size, and each title's rectangle is
-  // reported so the pointer can pick the node by its visible name.
+test('a layered tree never hides a pill title while the pill is drawn', () => {
+  // The zoomed-out layout used to paint unselected steps as blank boxes below
+  // 0.55 zoom, even after the operator zoomed in far enough to read them.
   const nodes = [pill('one', 200, 300), pill('two', 800, 300)]
   for (const n of nodes) n.type = 'step'
   const { ctx, labels } = labelRecorder()
-  const hits: LabelHit[] = []
   paint({
     ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 0.25 },
     nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])), keyboardFocus: 'two',
     selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
-    layered: true, motion: false, appear: new Map(), bands: [], settled: true, hitLabels: hits,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
   })
-  assert.ok(labels.some(l => l.text === 'one'), 'a background intent keeps its name at overview zoom')
-  assert.ok(labels.some(l => l.text === 'two'))
-  assert.equal(hits.length, 2, 'each drawn intent title has one screen-space hit rectangle')
-  for (const hit of hits) {
-    assert.ok(hit.y2 - hit.y1 >= 20, `the title box stays at a readable height, got ${hit.y2 - hit.y1}`)
-    assert.equal(
-      labelHitAt(hits, (hit.x1 + hit.x2) / 2, (hit.y1 + hit.y2) / 2),
-      hit.id,
-      'pointing at the visible title picks the same intent',
-    )
+  assert.ok(labels.some(l => l.text === 'one'), 'a background step keeps its title')
+  assert.ok(labels.some(l => l.text === 'two'), 'and so does the keyboard target')
+})
+
+test('a layered backward cross-link ends on the pill border, not inside it', () => {
+  // The radial fallback for same-column/backward edges treated a layered step
+  // as the 8-unit force diamond. Reference/pin arrows therefore ended inside
+  // the target pill (under its label) instead of pointing into its edge.
+  const s = pill('s', 300, 100, 60, 20)
+  const t = pill('t', 0, 100, 60, 20)
+  s.type = 'step'
+  t.type = 'step'
+  const curve = edgeCurve(s, t, true, 'reference')
+  assert.equal(curve.sx, 240, 'leaves the source at its left border')
+  assert.equal(curve.tx, 60, 'enters the target at its right border')
+})
+
+test('screen title widths are cached per (font, text)', () => {
+  let calls = 0
+  const ctx = {
+    font: '500 12px "Inter"',
+    measureText(text: string) {
+      calls++
+      return { width: text.length * 7 }
+    },
+  } as unknown as CanvasRenderingContext2D
+  assert.equal(textWidth(ctx, 'overview-title-a'), 16 * 7)
+  assert.equal(textWidth(ctx, 'overview-title-a'), 16 * 7)
+  assert.equal(calls, 1)
+  ctx.font = '600 12px "Inter"'
+  assert.equal(textWidth(ctx, 'overview-title-a'), 16 * 7)
+  assert.equal(calls, 2)
+})
+
+test('a completed goal draws no relation lines into it', () => {
+  // The goal stays a node (the completion marker) and its support edges stay
+  // in the model for placement/panels, but the canvas no longer paints the fan
+  // of lines converging on it.
+  const f = fact('f1', 100, 100)
+  const g: GraphNode = { ...pill('g', 400, 100), type: 'goal', status: 'met' }
+  const e: GraphEdge = { id: 'support', source: 'f1', target: 'g', kind: 'supports', layoutOnly: true }
+  const { ctx } = labelRecorder()
+  const strokes: string[] = []
+  ctx.stroke = () => {
+    strokes.push(ctx.strokeStyle as string)
+  }
+  paint({
+    ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+    nodes: [f, g], edges: [e], byId: new Map([[f.id, f], [g.id, g]]),
+    selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+  })
+  assert.ok(!strokes.includes(DEFAULT_GRAPH_PALETTE.edges.supports), 'no support line is stroked')
+  assert.ok(!strokes.includes(DEFAULT_GRAPH_PALETTE.edges.goal), 'no goal evidence line is stroked')
+})
+
+test('arrows follow the inspected edge or either endpoint, never an unrelated node', async () => {
+  const { touchesEdge } = await import('../src/graph/render.ts')
+  const edge = { id: 'e', source: 'step', target: 'fact' }
+  assert.deepEqual([null, 'other', 'e', 'step', 'fact'].map(id => touchesEdge(edge, id)),
+    [false, false, true, true, true])
+})
+
+test('selected fact keeps a fine tinted ring and leaves the adjacent pill clear', () => {
+  // A white halo swallowed the fact. The first free row can be two rows away.
+  const f = fact('a long selected title', 200, 200)
+  const p: GraphNode = { ...pill('p', 345, 200, 70, 24), type: 'step' }
+  const e: GraphEdge = { id: 'e', source: f.id, target: p.id, kind: 'pin' }
+  const { ctx } = labelRecorder()
+  let ring = false, pins = 0, arrows = 0, row = 200
+  ctx.stroke = () => {
+    if (ctx.strokeStyle === nodeColor(f) && ctx.lineWidth === 1 && ctx.globalAlpha === 0.55) ring = true
+    if (ctx.strokeStyle === edgeStyle(e).color) pins++
+  }
+  ctx.fill = () => { if (ctx.fillStyle === edgeStyle(e).color) arrows++ }
+  ctx.fillText = (text, _, y) => { if (text === f.label) row = y }
+  const draw = (hovered: string | null) => paint({
+    ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+    nodes: [f, p], edges: [e], byId: new Map([[f.id, f], [p.id, p]]),
+    selected: f.id, hovered, matches: null, focus: null, showLabels: false, time: 0,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+  })
+  draw(null)
+  assert.ok(ring)
+  assert.ok(Math.abs(row - p.y) > p.h + 9)
+  assert.equal(pins, 2)
+  assert.equal(arrows, 0)
+  draw(f.id)
+  assert.equal(arrows, 1)
+})
+
+test('every visible intent retains one title across zoom levels and dense layouts', () => {
+  // The old zoom cut-off, collision fallback and label cap could each drop
+  // unselected names. Deliberately exceed the budget and crowd both sides.
+  const nodes: GraphNode[] = Array.from({ length: 180 }, (_, i) => ({
+    ...pill('name-' + i, 200 + i % 20 * 18, 180 + Math.floor(i / 20) * 20), type: 'step',
+  }))
+  for (const layout of [{ layered: true }, { layered: false }, { layered: false, orbits: [80] }]) {
+    for (const k of [0.1, 0.5, 1.2]) {
+      const { ctx, labels } = labelRecorder()
+      paint({
+        ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k },
+        nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])), keyboardFocus: 'name-2',
+        selected: 'name-0', hovered: 'name-1', matches: null, focus: new Set(['name-0']),
+        showLabels: false, time: 0, ...layout, motion: false, appear: new Map(), bands: [], settled: true,
+      })
+      assert.deepEqual(labels.filter(l => l.alpha > 0).map(l => l.text).sort(), nodes.map(n => n.label).sort())
+    }
+  }
+})
+
+test('orbit titles stagger above a crowded row without losing a name', () => {
+  // A row of diamonds leaves no horizontal slot. Two vertical slots alone
+  // would put the third title directly over a neighbour at the top of a ring.
+  const nodes: GraphNode[] = Array.from({ length: 7 }, (_, i) => ({
+    ...pill('orbit label ' + i, 200 + i * 36, 200), type: 'step',
+  }))
+  const { ctx } = labelRecorder()
+  const rows = new Map<string, number>()
+  ctx.fillText = (name, _, y) => { rows.set(name, y) }
+  paint({
+    ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+    nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])), orbits: [200],
+    selected: null, hovered: null, matches: null, focus: null, showLabels: false, time: 0,
+    layered: false, motion: false, appear: new Map(), bands: [], settled: true,
+  })
+  assert.equal(rows.size, nodes.length)
+  assert.ok([...rows.values()].some(y => Math.abs(y - 200) > 40))
+})
+
+test('origin marks leave the entire findings count clear at every zoom', () => {
+  // Both marks used the same top-left corner. The last fill covered the
+  // digit, especially obvious at 400%. Check actual painted coordinates.
+  for (const origin of ['commander', 'executor', 'operator'] as const) {
+    for (const layout of [{ layered: true }, { layered: false }, { layered: false, orbits: [100] }]) {
+      for (const k of [0.25, 1, 4]) {
+        const n: GraphNode = {
+          ...pill('title', 125, 80), type: 'step', origin,
+          aggregate: { facts: 3, findings: 3, notes: 0, children: 0, folded: 0, doneReceipt: false },
+        }
+        const { ctx } = labelRecorder()
+        let badgeLeft = NaN, markRight = -Infinity
+        let edge = NaN, left = NaN
+        ctx.arc = (x, _, r) => { edge = x + r; left = x - r }
+        ctx.lineTo = (x) => { edge = Math.max(edge, x) }
+        ctx.beginPath = () => { edge = -Infinity }
+        ctx.fill = () => {
+          if (ctx.fillStyle === DEFAULT_GRAPH_PALETTE.colors.caution) badgeLeft = left
+          if (ctx.fillStyle === DEFAULT_GRAPH_PALETTE.originMarker) markRight = edge
+        }
+        ctx.stroke = () => {
+          if (ctx.strokeStyle === DEFAULT_GRAPH_PALETTE.originMarker) markRight = edge + ctx.lineWidth / 2
+        }
+        paint({
+          ctx, width: 1000, height: 600, dpr: 1, cam: { x: 0, y: 0, k },
+          nodes: [n], edges: [], byId: new Map([[n.id, n]]), selected: null, hovered: null,
+          matches: null, focus: null, showLabels: false, time: 0, ...layout,
+          motion: false, appear: new Map(), bands: [], settled: true,
+        })
+        assert.ok(Number.isFinite(markRight) && markRight < badgeLeft, origin + ' at ' + k)
+      }
+    }
   }
 })

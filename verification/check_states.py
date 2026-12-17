@@ -380,7 +380,176 @@ def artifact(s):
     yield "cite", (identity, body, body if identity and body else None)
 
 
+# Documents: both goals can be at v1. A draft can outlive its goal and
+# the history endpoint observes the ledger independently of the card.
+def editor(s):
+    live, card, draft, shown = s
+    if live:
+        yield "close", (None, card, draft, shown)
+        if live[1] == 1:
+            yield "advance", ((live[0], 2), card, draft, shown)
+    else:
+        yield "replace", (("B", 1), card, draft, shown)
+    yield "refresh", (live, live, draft, None)
+    if draft:
+        yield "cancel", (live, card, None, None)
+        if card and draft[0] == card[0] and draft != card:
+            yield "rebase", (live, card, card, None)
+        if draft == live == card:
+            yield "unchanged", (live, card, None, None)
+            if live[1] == 1:
+                yield "save", ((live[0], 2), card, None, None)
+        else:
+            yield "conflict", s
+    elif card:
+        yield "edit", (live, card, card, None)
+        yield "history", (live, card, None, live if live == card else None)
+
+
+def valid_editor(s, event, t):
+    live, card, draft, shown = t
+    return ((shown is None or shown == card) and
+            (event != "history" or (shown is not None) == (live == card)) and
+            (not s[2] or draft == s[2] or event in ("cancel", "save", "unchanged", "rebase")) and
+            (event != "rebase" or (draft == s[1] and draft[0] == s[2][0])) and
+            (event != "refresh" or card == s[0]) and
+            (event != "edit" or draft == s[1]) and
+            (event not in ("save", "unchanged") or s[0] == s[1] == s[2]) and
+            (event != "save" or live == (s[0][0], s[0][1] + 1)) and
+            (event != "conflict" or t == s))
+
+
+def submission(s):
+    if not s:
+        for text, rev, extra in product((None, "", "x"), (None, 0, 1), (False, True)):
+            yield "submit", (text, rev, extra)
+    elif len(s) == 3:
+        text, rev, extra = s
+        if extra or text is None or rev is None:
+            yield "invalid", (*s, 0)
+        elif rev:
+            yield "stale", (*s, 0)
+        else:
+            yield "commit", (*s, 1)
+
+
+def goals(s):
+    a, b, _ = s
+    for i, status in enumerate((a, b)):
+        for event, value in (("met", "met"), ("close", "closed"), ("reopen", "open")):
+            if status == value or (status != "open" and value != "open"):
+                continue
+            pair = [a, b]
+            pair[i] = value
+            yield event, (*pair, next((j for j in range(2) if pair[j] == "open"), None))
+
+
+# UTC minutes 0 and 1, two nodes. An observation can be read in either
+# time zone. Keep the raw events for an independent conservation check.
+def buckets(s):
+    events, rows = s
+    if len(events) < 2:
+        for node, minute, offset in product("ab", (0, 1), (0, 480)):
+            local = minute + offset
+            totals = dict(rows)
+            key = node, local - offset
+            totals[key] = totals.get(key, 0) + 1
+            yield "local" if offset else "utc", (events + ((node, minute),), tuple(sorted(totals.items())))
+
+
+def valid_buckets(s, event, t):
+    events, rows = t
+    return (events[:-1] == s[0] and len(rows) == len(set(events)) and
+            all(dict(rows).get(k) == events.count(k) for k in events))
+
+
+def labels(s):
+    yield "unknown", s
+    yield "write-error", s
+    yield "redeclare", s
+    yield "single", (1-s[0], s[1])
+    for value in (0, 1):
+        yield "batch", (value, value)
+
+
+def traffic(s):
+    selected, reply, partial = s
+    yield "switch", (3-selected, None, None)
+    for ref, preview, truncated in product((1, 2), (0, 1), (0, 1)):
+        if ref == selected:
+            yield "read", (selected, (ref, preview, truncated), bool(preview or truncated))
+        else:
+            yield "late", s
+
+
+def reviews(s):
+    version, records = s
+    if version == 1:
+        yield "correct", (2, records)
+    if len(records) < 2:
+        for event in ("attempt", "pass", "reject"):
+            yield event, (version, records + ((version, event),))
+
+
+def evaluation(s):
+    if len(s[0]) < 3:
+        for event in ("unjudged", "failed", "passed"):
+            yield event, (s[0] + (event,), s[1] + (event == "failed"), s[2] + (event == "unjudged"))
+
+
+def host_view(s):
+    yield "missing", (None, None, "unknown")
+    for online, ready in product((False, True), repeat=2):
+        yield "sample", (online, ready, "offline" if not online else "ready" if ready else "limited")
+
+
+def node_view(s):
+    for checked, online, busy in product((False, True), repeat=3):
+        yield "poll", (checked, online, busy, online if checked else None)
+
+
+def pause_view(s):
+    for contract, legacy in product((None, False, True), (False, True)):
+        yield "read", (contract, legacy, legacy if contract is None else contract)
+
+
 def specs():
+    yield Spec("editor", (("A", 1), ("A", 1), None, None), editor, valid_editor,
+               lambda s: not s[2] and s[0] == s[1], "edit close replace refresh history save unchanged conflict advance cancel rebase")
+    yield Spec("document-put", (), submission,
+               lambda s, e, t: not s or (t[:3] == s and t[3] == int(s[0] is not None and s[1] == 0 and not s[2])
+                                         and (e == "invalid") == (None in s[:2] or s[2])),
+               lambda s: len(s) == 4, "submit invalid stale commit")
+    yield Spec("current-goal", ("open", "open", 0), goals,
+               lambda s, e, t: t[2] == (0 if t[0] == "open" else 1 if t[1] == "open" else None),
+               lambda s: s[2] is None, "met close reopen")
+    yield Spec("fleet", ((), ()), buckets, valid_buckets,
+               lambda s: len(s[0]) == 2, "local utc")
+    yield Spec("library-labels", (0, 0), labels,
+               lambda s, e, t: (t[0] == t[1] if e == "batch" else t[1] == s[1] if e == "single" else s == t),
+               lambda s: s[0] == s[1], "unknown write-error redeclare batch single")
+    yield Spec("traffic-view", (1, None, None), traffic,
+               lambda s, e, t: (e != "late" or t == s) and
+               (e != "read" or (t[1] is not None and t[0] == s[0])) and
+               (e != "switch" or (t[0] != s[0] and t[1:] == (None, None))) and
+               (t[1] is None or (t[0] == t[1][0] and t[2] == any(t[1][1:]))),
+               lambda s: s[1] is not None, "switch read late")
+    yield Spec("review-record", (1, ()), reviews,
+               lambda s, e, t: t == ((2, s[1]) if e == "correct" else (s[0], s[1] + ((s[0], e),))),
+               lambda s: bool(s[1]), "correct pass reject attempt")
+    yield Spec("eval-record", ((), 0, 0), evaluation,
+               lambda s, e, t: t[0] == s[0] + (e,) and t[1:] == (t[0].count("failed"), t[0].count("unjudged")),
+               lambda s: len(s[0]) == 3, "unjudged failed passed")
+    yield Spec("host-view", (None, None, "unknown"), host_view,
+               lambda s, e, t: t[2] == {(None, None): "unknown", (False, False): "offline",
+                   (False, True): "offline", (True, False): "limited", (True, True): "ready"}[t[:2]],
+               lambda s: s[2] == "ready", "sample missing")
+    yield Spec("node-view", (False, False, False, None), node_view,
+               lambda s, e, t: (t[3] is None) == (not t[0]) and (not t[0] or t[3] == t[1]),
+               lambda s: s[0], "poll")
+    yield Spec("pause-view", (None, False, False), pause_view,
+               lambda s, e, t: t[2] == t[int(t[0] is None)],
+               lambda s: s[0] is not None, "read")
     yield Spec("metric", (0, 0, "pending"), metric,
                lambda s, e, t: e != "compute" or (t[2] is None if not t[0] else
                    t[2] is not None and t[2]*t[0] == t[1]),

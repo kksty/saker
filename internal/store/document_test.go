@@ -334,3 +334,30 @@ func TestDetachGoalIsolatesManifestAndReceiptRows(t *testing.T) {
 		t.Fatalf("receipt rows leaked through detach: %+v / %+v", fresh.Coverage.Manifest, fresh.Coverage.Full)
 	}
 }
+
+// An already stamped goal must not become editable via the current document.
+func TestCurrentGoalDocumentSkipsMet(t *testing.T) {
+	st, err := OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	first, err := st.AddGoal(model.Goal{Statement: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stampFixture(t, st, first, "r_cmd")
+	if _, _, ok := st.CurrentGoal(); ok {
+		t.Fatal("stamped goal still selected")
+	}
+	if _, err := st.SaveCurrentGoalStatement(st.GoalRevision(first.ID), first.ID, "changed", "operator"); err != ErrDocumentConflict {
+		t.Fatal(err)
+	}
+	next, err := st.AddGoal(model.Goal{Statement: "next"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, ok := st.CurrentGoal(); !ok || got.ID != next.ID {
+		t.Fatal(got)
+	}
+}

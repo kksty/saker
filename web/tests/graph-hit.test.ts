@@ -70,6 +70,17 @@ test('indexed and moving-canvas picks skip unrevealed nodes and relations', () =
   assert.equal(pickAt(nodes, edges, byId, mid.x, mid.y, 0, 4, true, gate).edge, null)
 })
 
+test('a layout-only edge is neither hovered nor picked', () => {
+  const f: GraphNode = { id: 'f', type: 'fact', label: 'f', x: 0, y: 0, vx: 0, vy: 0, degree: 0, w: 6, h: 6, depth: 1 }
+  const g: GraphNode = { id: 'g', type: 'goal', label: 'g', x: 200, y: 0, vx: 0, vy: 0, degree: 0, w: 40, h: 14, depth: 2, status: 'met' }
+  const e: GraphEdge = { id: 'goal-edge', source: 'f', target: 'g', kind: 'goal', layoutOnly: true }
+  const byId = new Map([[f.id, f], [g.id, g]])
+  const mid = pointOnCurve(edgeCurve(f, g, true, 'goal'), 0.5)
+  const index = new GraphIndex([f, g], [e], { layered: true })
+  assert.equal(index.edgeAt(mid.x, mid.y, 4), null)
+  assert.equal(pickAt([f, g], [e], byId, mid.x, mid.y, 0, 4, true).edge, null)
+})
+
 function makeEdges(nodes: GraphNode[], count: number, rand: () => number): GraphEdge[] {
   const edges: GraphEdge[] = []
   for (let i = 0; i < count; i++) {

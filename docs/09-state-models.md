@@ -4,6 +4,20 @@
 
 三行独立阅读。项目暂停是项目级决定，意图停放只描述一条意图。运行终态记录一次运行的结果，项目是否完成仍需单独核对依据。图中「结算」「对账」「校验」表示处理步骤，未给账本增加状态字段。
 
+## 项目文档与历史
+
+![保存、核对冲突和读取历史](images/document-states.svg)
+
+终点卡片显示最早创建、尚未达成且未撤回的目标。两个目标可以同为第 1 版。历史接口返回它实际读取的目标 ID，页面同时核对 ID 和最新修订号。刷新时目标消失，编辑框仍可复制和取消。切换目标后须重新开始编辑。相同目标有新版时，可核对正文后保留草稿并更新编辑基准。
+
+| 审查路径 | 应看到的结果 | 实现验证 |
+| --- | --- | --- |
+| 首次保存只传修订号，或在正文对象后追加第二个 JSON 值 | 返回 400，修订号仍为 0 | [接口用例](../internal/api/documents_test.go) |
+| 达成第一个目标，再打开终点 | 选中下一条未收口目标。没有时不提供编辑入口 | [存储用例](../internal/store/document_test.go) |
+| 卡片读到 A，历史返回同版号的 B | 隐藏 B 的正文，提示刷新 | [组件用例](../web/tests/documents-refresh.test.ts) |
+| 目标关闭后从旧卡片开始编辑，再刷新 | 草稿保留，禁止提交 | [反例测试](../verification/test_states.py) |
+| 同一节点的同一分钟分别以 UTC 和 UTC+8 写入 | 合并用量，其他节点独立计数 | [集群用例](../internal/fleet/fleet_test.go) |
+
 ## 1. 保存与重启
 
 ```mermaid
@@ -105,6 +119,9 @@ stateDiagram-v2
 ```sh
 python -B verification/check_states.py
 python -B -m unittest discover -s verification
+go test -timeout 120s ./internal/api ./internal/store -run 'Document|GoalManifest'
+go test -timeout 120s ./internal/web ./internal/fleet
+pnpm --dir web exec node --test --test-force-exit "tests/documents*.test.ts" tests/dashboard.test.ts tests/fleet-clock.test.ts tests/requests.test.ts tests/nodes.test.ts tests/project-status.test.ts tests/traffic.test.ts tests/vulns-label.test.ts
 go test -timeout 150s ./internal/store ./internal/lifecycle ./internal/bundle ./internal/evidence
 go test -timeout 150s ./internal/api -run 'TestCreationReceiptSameClockTick|TestStructuredDeclarationCommitsPlaybook'
 go test -race -timeout 90s ./internal/lifecycle -run TestFinishConcurrentReceiptsAgree -count=10
@@ -123,7 +140,13 @@ node scripts/acceptance/projects-ui.cjs
 | --- | --- | --- |
 | 项目管理 `project`、`pause` | 一个在途写入，两个暂停原因。删除后旧写入不能复活项目，重启不解除手动暂停 | [更新与删除](../cmd/saker/project_update_delete_test.go)、[启动对账](../cmd/saker/hub_boot_pause_test.go) |
 | 设置 `settings` | 两字段、两组值。失败和重启后不得只保存其中一项 | [设置](../cmd/saker/hub_settings_test.go) |
-| 文档 `document` | 一个草稿、三版。旧修订不能删除新版知识条目 | [知识管理](../cmd/saker/kb_management_test.go) |
+| 项目文档 `document-put`、`editor`、`current-goal` | 首次写入、两条目标和两版正文。分别跟踪账本、卡片、草稿基准和已展示历史 | [文档接口](../internal/api/documents.go)、[编辑器](../web/src/views/Documents.tsx) |
+| 宿主与节点 `host-view`、`node-view` | 宿主缺失、在线与就绪组合。节点没有检查时间时，负载不能推出在线 | [宿主展示](../web/src/lib/nodes.ts)、[节点展示](../web/src/views/Fleet.tsx) |
+| 集群 `fleet` | 两个节点、两分钟、两种时区、两次采样。逐桶核对原始计数 | [分钟统计](../internal/fleet/fleet.go) |
+| 暂停显示 `pause-view` | 操作回执与旧字段冲突时采用前者，缺失时读取旧字段 | [项目概览](../web/src/lib/project-status.ts) |
+| 评估记录 `eval-record`、复核记录 `review-record` | 三次评估区分未判与失败。两版事实、两次复核，追加记录不改事实版本 | [评估用例](../internal/evalstop/evalstop_test.go)、[复核用例](../internal/verifier/verifier_test.go) |
+| 流量展示 `traffic-view`、漏洞库标签 `library-labels` | 两条记录。迟到的详情不会显示在另一条记录下，截断与预览保留标识。批量写入失败保留原标签 | [展示用例](../web/tests/traffic.test.ts)、[标签用例](../internal/vulnlib/label_test.go) |
+| 知识条目 `document` | 一个草稿、三版。旧修订不能删除新版知识条目 | [知识管理](../cmd/saker/kb_management_test.go) |
 | 运行 `settlement` | 两个运行 ID、四类结果。迟到、重复、重开、分步写入失败 | [结算](../internal/store/collab.go) |
 | 等待 `wait`、`action-receipt` | 一次等待。先回执或先结束都只能收取一次，断线保留未知 | [回执](../internal/store/cancel_settlement_test.go) |
 | 交接 `handoff`、`handoff-input` | 两任持有者、三版输入。停止决定优先，已冻结版本不漂移 | [恢复](../internal/lifecycle/lifecycle.go) |
@@ -139,4 +162,4 @@ node scripts/acceptance/projects-ui.cjs
 
 **怎样读结果**　状态数和转换数按模型分别加总，含重复请求形成的自环。数字反映抽象模型大小，不能换算成代码覆盖率。检查器给出的第一条反例是模型内的最短路径。把这条路径变成实际接口调用，复现并比较写入前后的持久化结果，才能确认实现缺陷。
 
-**适用范围**　各模型分别枚举，快照与交接输入复用同一条冻结规则。没有穷举整个程序的并发组合、磁盘掉电、长时间运行、所有浏览器或外部宿主。当前视图的撤回遮罩只抽象为一种读法，各读面的字段范围见[读取契约](08-read-contract.md)。模型不覆盖真实模型判断、跨模型收益、外部工具行为或真实目标。没有独立建模宿主协议、节点与集群、调度决策、评估停止、流量、漏洞库和复核执行等链路。打包、构建等无持续业务状态的环节另用构建和测试检查。
+**适用范围**　各模型分别枚举，快照与交接输入复用同一条冻结规则。没有穷举整个程序的并发组合、磁盘掉电、长时间运行、所有浏览器或外部宿主。当前视图的撤回遮罩只抽象为一种读法，各读面的字段范围见[读取契约](08-read-contract.md)。模型不覆盖真实模型判断、跨模型收益、外部工具行为或真实目标。宿主、节点、暂停、评估、流量与复核模型只检查表内的展示或记录语义。宿主协议、调度决策、停止策略、采集与复核执行仍未建模。打包、构建等无持续业务状态的环节另用构建和测试检查。

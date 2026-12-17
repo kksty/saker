@@ -666,13 +666,19 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     if (havePremiseTarget.has(id)) continue
     addEdge(projectID, id, 'premise', { premise: 0, reference: 0, pin: 0 }, intent)
   }
-  // A met goal with no visible support line still hangs off the brief, so it is
-  // connected rather than floating.
+  // A met goal with no visible support line still hangs off the brief, so the
+  // layout keeps a slot for it. Goal edges are layoutOnly: the canvas marks the
+  // finished goal node instead of drawing lines into it.
   const haveTarget = new Set(edges.map((edge) => edge.target))
   for (const goal of goalNodeIDs) {
     const id = `g:${goal}`
     if (haveTarget.has(id)) continue
     addEdge(projectID, id, 'brief', { premise: 0, reference: 0, pin: 0 })
+  }
+  // Completed goals are endpoint markers: their support/goal lines stay in the
+  // model for relations and layout, but the canvas does not draw them.
+  for (const edge of edges) {
+    if (byId.get(edge.target)?.type === 'goal') edge.layoutOnly = true
   }
   for (const node of nodes) if (main.nodes.has(node.id)) node.mainLine = true
 
@@ -712,7 +718,8 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     intentTotal: snapshot.intents.length,
     intentShown: visible.size,
     intentHidden: snapshot.intents.length - visible.size,
-    edges: edges.length,
+    // Goal links are placement-only now; the count must match the lines drawn.
+    edges: edges.filter((edge) => !edge.layoutOnly).length,
     facts: totalFacts,
     findings,
     notes,

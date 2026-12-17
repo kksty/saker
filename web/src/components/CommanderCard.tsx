@@ -35,7 +35,7 @@ function useTick(active: boolean): number {
 }
 
 export function CommanderCard({ board, compact = false, onOpen }: { board?: BoardResponse; compact?: boolean; onOpen: () => void }) {
-  const [open, setOpen] = useSessionState(compact ? 'graph.commanderOpenCompact' : 'graph.commanderOpen', !compact)
+  const [open, setOpen] = useSessionState(compact ? 'graph.commanderOpenCompact' : 'graph.commanderOpen', false)
   const bodyID = useId()
   const dec = board?.decider
   const activity = dec?.activity
@@ -62,10 +62,10 @@ export function CommanderCard({ board, compact = false, onOpen }: { board?: Boar
         aria-expanded={open}
         aria-controls={open ? bodyID : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="flex min-h-8 w-full items-center gap-1.5 px-2.5 py-1 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         title={open ? '收起指挥官状态' : '展开指挥官状态'}
       >
-        <Bot className="h-4 w-4 shrink-0 text-ai" aria-hidden="true" />
+        <Bot className="size-3.5 shrink-0 text-ai" aria-hidden="true" />
         <span className="saker-section-title">指挥官</span>
         <span className="saker-nums ml-auto flex min-w-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-2/60 px-2 py-0.5 text-[11px] text-ink-2">
           <span className={`size-1.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />

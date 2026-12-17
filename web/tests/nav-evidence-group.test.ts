@@ -33,6 +33,20 @@ test('project evidence group starts with vulns and keeps evidence as its default
   assert.doesNotMatch(graph, /id: 'vulns'/, 'vulns belongs inside the evidence group')
 })
 
+test('state and runs stay single rail entries with their subpages as tabs', async () => {
+  const graph = await source('views', 'GraphView.tsx')
+  const nav = graph.slice(graph.indexOf('const NAV ='), graph.indexOf('type ViewID'))
+  assert.doesNotMatch(nav, /GROUP_TABS\.state\.tabs/, 'intent/focus must not be flattened into rail rows')
+  assert.doesNotMatch(nav, /GROUP_TABS\.runs\.tabs/, 'runs/workers/actions must not be flattened into rail rows')
+  assert.match(nav, /\{ id: 'state', label: '意图', icon: ListTree \}/)
+  assert.match(nav, /\{ id: 'runs', label: '运行记录', icon: History \}/)
+  assert.match(graph, /\{ label: '推进', items: \['state', 'runs'\] \}/)
+  assert.match(graph, /filter\(child => child\.label !== item\.label\)/, 'the rail tooltip does not repeat its own label')
+  assert.match(graph, /\{ label: '现场', items: \['overview', 'graph', 'messages', 'docs'\] \}/)
+  assert.match(graph, /\{ label: '成果', items: \['evidence', 'playbooks', 'reports'\] \}/)
+  assert.match(graph, /\{ label: '指挥', items: \['commander', 'access', 'runtime'\] \}/)
+})
+
 test('project deep links: ?view=vulns opens the vulns tab and leaves ?view=evidence on evidence', async () => {
   const graph = await source('views', 'GraphView.tsx')
   // Old project bookmark/alias keeps working, but lands inside the merged page.

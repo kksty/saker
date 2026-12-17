@@ -144,11 +144,20 @@ func TestSteerContinuesTheExistingRun(t *testing.T) {
 	if !second.Resume {
 		t.Fatal("the continued turn was dispatched without Resume")
 	}
-	if !strings.Contains(second.Prompt, "改成先试 GET /admin") || !strings.Contains(second.Prompt, ref.ID) {
-		t.Fatalf("continuation prompt lost the note:\n%s", second.Prompt)
+	if !strings.Contains(second.Prompt, "## 操作员最新指令") || !strings.Contains(second.Prompt, "改成先试 GET /admin") || !strings.Contains(second.Prompt, ref.ID) {
+		t.Fatalf("continuation prompt lost the directive:\n%s", second.Prompt)
 	}
 	if !strings.Contains(second.Prompt, "实体：host:10.0.0.5") {
 		t.Fatalf("continuation prompt did not render the cited fact's entity:\n%s", second.Prompt)
+	}
+	noteAt, assignmentAt := strings.Index(second.Prompt, "改成先试 GET /admin"), strings.Index(second.Prompt, "## 本轮指派")
+	if noteAt < 0 || assignmentAt < 0 || noteAt > assignmentAt {
+		t.Fatalf("steer directive is not before the rebuilt brief (note=%d assignment=%d):\n%s", noteAt, assignmentAt, second.Prompt)
+	}
+	// A steer is a focused turn: hard contract and current assignment are
+	// rebuilt, but the optional recall the session already holds is not injected.
+	if strings.Contains(second.Prompt, "## 简报") || strings.Contains(second.Prompt, "## 可复用打法") {
+		t.Fatalf("steer re-injected optional recall:\n%s", second.Prompt)
 	}
 	if strings.Contains(second.Prompt, "授权范围") {
 		t.Fatal("the continuation re-sent the whole brief: that is the cost D42 avoids")

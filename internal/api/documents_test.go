@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -245,5 +246,58 @@ func TestGoalDocumentSaveIsBoundToTheDisplayedGoal(t *testing.T) {
 	got := getDocuments(t, s).Documents[store.DocumentGoal]
 	if rec.Code != http.StatusConflict || got.GoalID != second.ID || got.Text != second.Statement {
 		t.Fatalf("stale save = %d, current goal = %+v", rec.Code, got)
+	}
+}
+
+// Missing/null fields used to become an intentional blank revision-zero write.
+func TestDocumentExplicitFields(t *testing.T) {
+	s, _ := newBindingServer(t)
+	for _, body := range []map[string]any{
+		{"revision": 0}, {"text": "x"}, {"text": nil, "revision": 0}, {"text": "x", "revision": nil},
+	} {
+		rec := call(t, s, http.MethodPut, "/api/documents/scope", body)
+		if rec.Code != 400 || getDocuments(t, s).Documents["scope"].Revision != 0 {
+			t.Fatalf("%v: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	rec := call(t, s, http.MethodPut, "/api/documents/scope", map[string]any{"text": "", "revision": 0})
+	if rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+}
+
+// A history request can resolve after the card switched goals, even at v1.
+func TestDocumentHistoryIdentity(t *testing.T) {
+	s, p := newBindingServer(t)
+	goal, err := p.Store.AddGoal(model.Goal{Statement: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := call(t, s, http.MethodGet, "/api/documents/goal/history", nil)
+	var result struct {
+		GoalID string `json:"goal_id"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.GoalID != goal.ID {
+		t.Fatal(rec.Body)
+	}
+}
+
+// Decode must reach EOF before writing, and blank goal statements are invalid input.
+func TestDocumentRejectsTrailingValueAndBlankGoal(t *testing.T) {
+	s, p := newBindingServer(t)
+	mux := http.NewServeMux()
+	s.Register(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/documents/scope", strings.NewReader(`{"text":"x","revision":0}{}`)))
+	if rec.Code != 400 || getDocuments(t, s).Documents["scope"].Revision != 0 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	g, err := p.Store.AddGoal(model.Goal{Statement: "original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = call(t, s, http.MethodPut, "/api/documents/goal", map[string]any{"goal_id": g.ID, "revision": p.Store.GoalRevision(g.ID), "text": " "})
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "document_invalid") || getDocuments(t, s).Documents["goal"].Text != "original" {
+		t.Fatal(rec.Code, rec.Body)
 	}
 }

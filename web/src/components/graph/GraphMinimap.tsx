@@ -14,19 +14,18 @@
 // 订阅者随相机变化重渲染，图谱根组件不因平移/缩放而重渲染。点击或拖动把屏幕
 // 坐标换算回世界坐标交给 onCenter（GraphPanel 接 canvas.centerOn）。
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Maximize, Minus, Plus } from 'lucide-react'
 import { isRevealed, type TimelineGate } from '@/graph/timeline'
 import type { EdgeKind, GraphModel, GraphNode } from '@/graph/model'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from '@/graph/palette'
 import { edgeStyle, halfExtentX, nodeColor } from '@/graph/render'
 import { radiusOf, type LayoutMode } from '@/graph/sim'
-import { useHovered, useView, type GraphView } from '@/graph/view-store'
+import { useHovered, useZoomPercent, useView, type GraphView } from '@/graph/view-store'
 import { GraphResizeHandle, useGraphResize, type OverlaySize } from './GraphResize'
 
 /**
- * 小地图是「整张图」（LoL 那种）：永远画全图的完整形状，只有代表当前视野的
- * 方框在变。卡片默认方形、尺寸恒定，不跟着包围盒变——力导向每帧都在动，卡片
- * 跟着包围盒变宽变窄会一直抖，表头也会跟着挤；点击目标恒定，眼睛也知道往哪看。
- * 极端比例（细长链路、横条）就在方卡里居中留边，仍是「整图」。
+ * 缩略图始终等比展示全图，视口框随镜头移动。横向链图默认缩短卡片高度，
+ * 纵向链图和动态布局使用方卡。手动调整后的宽高优先。
  *
  * 尺寸可从左上角拖动，范围 [MINI_MIN, 画布的三分之一]，写进
  * localStorage（与相机、面板宽度同一类「几何记忆」，重启后仍在）。
@@ -82,11 +81,7 @@ export function clampMiniSize(size: OverlaySize, canvas: OverlaySize): OverlaySi
 }
 
 /**
- * 卡片尺寸：默认 MINI_LONG 见方，之后由操作员拖出来（clampMiniSize）。
- *
- * 以前这里按包围盒比例算短边，出过两次事：表头把卡片撑到比画布宽（右侧 49px
- * 死区），以及力导向每帧改包围盒时卡片宽度跟着跳。小地图只需要「整图 + 视野框」，
- * 尺寸恒定（或由人决定）比贴合形状有用。
+ * 同一变换用于绘制和点击定位。
  */
 interface MinimapTransform {
   scale: number
@@ -157,8 +152,7 @@ function worldBounds(model: GraphModel, layout: LayoutMode): WorldBounds | null 
 /**
  * 等比装进卡片（contain），世界坐标 → 缩略图像素；反向换算用于点击定位。
  *
- * 这里画的是整张图：不裁、不跟镜头。卡片形状由 minimapSize 按包围盒比例给出，
- * 所以 contain 之后四周只留 PADDING 那圈边；绝不拉伸——两个意图同一 scale。
+ * 横纵轴使用同一比例，避免拉伸。
  */
 function minimapTransform(bounds: WorldBounds, width: number, height: number, pad: number): MinimapTransform {
   const spanX = bounds.maxX - bounds.minX
@@ -217,6 +211,8 @@ export function GraphMinimap({
   layout = 'force',
   onCenter,
   onFit,
+  onZoom,
+  onReset,
   live = false,
   matches = null,
   timeGate,
@@ -228,6 +224,8 @@ export function GraphMinimap({
   onCenter: (worldX: number, worldY: number) => void
   /** 双击：整图居中 + 默认缩放。和工具条的「适配画布」同一个动作，不切换布局。 */
   onFit: () => void
+  onZoom?: (factor: number) => void
+  onReset?: () => void
   /** 有意图在跑/复核：只在这时画呼吸环，静止时不保留常驻 rAF。 */
   live?: boolean
   /** 搜索命中的节点 id：在缩略图上圈出来，整图范围也能看到命中位置。 */
@@ -237,6 +235,7 @@ export function GraphMinimap({
   palette?: GraphPalette
 }) {
   const view = useView()
+  const zoom = useZoomPercent()
   const hovered = useHovered()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const dragging = useRef(false)
@@ -251,9 +250,16 @@ export function GraphMinimap({
   // The simulation moves the model's nodes in place, even when the camera is still.
   const bounds = useMemo(() => worldBounds(model, layout), [model, layout, view.layoutRevision])
   const clamp = (size: OverlaySize) => clampMiniSize(size, { w: view.width, h: view.height })
+  // Leave more canvas for the graph on wide horizontal layouts. An explicit
+  // resize always wins, including when a later snapshot changes its shape.
+  const tall = bounds && bounds.maxY - bounds.minY > bounds.maxX - bounds.minX
+  const preferred = {
+    w: defaultSide,
+    h: layout === 'layered' && !tall ? Math.round(defaultSide * 0.62) : defaultSide,
+  }
   const resize = useGraphResize(MINI_SIZE_KEY, 'top-left',
-    (saved) => clamp(saved ?? { w: defaultSide, h: defaultSide }), clamp)
-  const size = clamp(resize.size ?? { w: defaultSide, h: defaultSide })
+    (saved) => clamp(saved ?? preferred), clamp)
+  const size = clamp(resize.size ?? preferred)
   const dense = model.nodes.length > DENSE_NODES
   const viewport = useMemo(() => viewportOf(view), [view])
 
@@ -261,7 +267,7 @@ export function GraphMinimap({
   // 大图不画边：上千条产出边加上百条前提边在小地图里只会变成放射噪点，关系
   // 类型在 184px 上根本读不出来；密度和意图落点已经能说明“图长什么样”。
   const edges = useMemo(() => {
-    const visible = model.edges
+    const visible = model.edges.filter((e) => !e.layoutOnly)
     const crowded = dense || visible.length > MAX_VISIBLE_EDGES
     const candidates = !crowded ? visible : layout === 'layered'
       ? visible.filter((e) => e.kind === 'brief' || e.kind === 'goal' || e.kind === 'supports')
@@ -332,6 +338,11 @@ export function GraphMinimap({
   const sceneRef = useRef<DrawScene | null>(null)
   sceneRef.current = scene
 
+  // The viewport, pointer and live rings move independently of the map.
+  // Cache just the static pixels. A layout revision creates new bounds even
+  // if the simulation mutated node positions without replacing the model.
+  const layerKey = useMemo(() => ({}), [bounds, edges, dust, marks, palette, layout, timeGate, timeGate?.cursor, size.w, size.h])
+  const base = useRef<{ key: object; dpr: number; canvas: HTMLCanvasElement } | null>(null)
   // 画布：骨架边 → 事实密度 → 意图/目标 → 视口边框 → 命中/悬停/实时环。
   const draw = (now: number) => {
     const canvas = canvasRef.current
@@ -353,62 +364,86 @@ export function GraphMinimap({
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
 
-    // 1. 关系骨架：只有小图才画边；大图的边见 edges memo，全部跳过。
-    ctx.lineWidth = 0.7
-    for (const e of current.edges) {
-      if (!isRevealed(timeGate, e.source.id) || !isRevealed(timeGate, e.target.id)) continue
-      ctx.globalAlpha = e.alpha * 0.55
-      ctx.strokeStyle = e.color
-      ctx.beginPath()
-      ctx.moveTo(xOf(e.source.x), yOf(e.source.y))
-      ctx.lineTo(xOf(e.target.x), yOf(e.target.y))
-      ctx.stroke()
-    }
-
-    // 2. 事实（以及边界/未产出端）：密集图里是中性灰的密度底图，小图里保留种类色。
-    //    密集图的样式是常量，必须提到循环外：1100 次 fillStyle/globalAlpha 赋值
-    //    会在首帧堆出几十毫秒的 long task，而 1100 个 1px 方块本身并不慢。
-    if (current.dense) {
-      ctx.globalAlpha = 0.42
-      ctx.fillStyle = palette.colors.ink3
-      for (const n of current.dust) {
-        if (!isRevealed(timeGate, n.id)) continue
-        ctx.fillRect(xOf(n.x) - 0.7, yOf(n.y) - 0.7, 1.4, 1.4)
+    const drawBase = (ctx: CanvasRenderingContext2D) => {
+      // 1. 关系骨架：只有小图才画边；大图的边见 edges memo，全部跳过。
+      ctx.lineWidth = 1.1
+      for (const e of current.edges) {
+        if (!isRevealed(timeGate, e.source.id) || !isRevealed(timeGate, e.target.id)) continue
+        ctx.globalAlpha = e.alpha * 0.9
+        ctx.strokeStyle = e.color
+        ctx.beginPath()
+        ctx.moveTo(xOf(e.source.x), yOf(e.source.y))
+        ctx.lineTo(xOf(e.target.x), yOf(e.target.y))
+        ctx.stroke()
       }
-    } else {
-      for (const n of current.dust) {
+
+      // 2. 事实（以及边界/未产出端）：密集图里是中性灰的密度底图，小图里保留种类色。
+      //    密集图的样式是常量，必须提到循环外：1100 次 fillStyle/globalAlpha 赋值
+      //    会在首帧堆出几十毫秒的 long task，而 1100 个 1px 方块本身并不慢。
+      if (current.dense) {
+        ctx.globalAlpha = 0.42
+        ctx.fillStyle = palette.colors.ink3
+        for (const n of current.dust) {
+          if (!isRevealed(timeGate, n.id)) continue
+          ctx.fillRect(xOf(n.x) - 0.7, yOf(n.y) - 0.7, 1.4, 1.4)
+        }
+      } else {
+        for (const n of current.dust) {
+          if (!isRevealed(timeGate, n.id)) continue
+          ctx.globalAlpha = n.type === 'ghost' ? 0.6 : 0.9
+          ctx.fillStyle = nodeColor(n, palette)
+          ctx.fillRect(xOf(n.x) - 1.5, yOf(n.y) - 1.5, 3, 3)
+        }
+      }
+
+      // 3. 意图/目标/项目。大图里已收口（done/parked）的意图退成半透明，只让还在
+      //    跑、待处理或失败的意图保持高对比：既看得到意图的分布，又不会被一片完成
+      //    状态的色块淹没；小图信息量小，全部保留完整状态色。
+      for (const n of current.marks) {
         if (!isRevealed(timeGate, n.id)) continue
-        ctx.globalAlpha = n.type === 'ghost' ? 0.6 : 0.9
+        const x = xOf(n.x)
+        const y = yOf(n.y)
+        const quiet = n.status === 'done' || n.status === 'parked'
+        ctx.globalAlpha = quiet && current.dense ? 0.55 : 0.96
         ctx.fillStyle = nodeColor(n, palette)
-        ctx.fillRect(xOf(n.x) - 1, yOf(n.y) - 1, 2, 2)
+        if (n.type !== 'step' || current.layout === 'layered') {
+          const halfWidth = n.type === 'project' ? 3.4 : n.type === 'goal' ? 4.1 : 3.7
+          const halfHeight = n.type === 'step' && quiet ? 1.15 : 1.75
+          ctx.fillRect(x - halfWidth, y - halfHeight, halfWidth * 2, halfHeight * 2)
+          continue
+        }
+        const r = quiet ? 2 : 2.8
+        ctx.beginPath()
+        ctx.moveTo(x, y - r)
+        ctx.lineTo(x + r, y)
+        ctx.lineTo(x, y + r)
+        ctx.lineTo(x - r, y)
+        ctx.closePath()
+        ctx.fill()
       }
     }
-
-    // 3. 意图/目标/项目。大图里已收口（done/parked）的意图退成半透明，只让还在
-    //    跑、待处理或失败的意图保持高对比：既看得到意图的分布，又不会被一片完成
-    //    状态的色块淹没；小图信息量小，全部保留完整状态色。
-    for (const n of current.marks) {
-      if (!isRevealed(timeGate, n.id)) continue
-      const x = xOf(n.x)
-      const y = yOf(n.y)
-      const quiet = n.status === 'done' || n.status === 'parked'
-      ctx.globalAlpha = quiet ? 0.55 : 0.96
-      ctx.fillStyle = nodeColor(n, palette)
-      if (n.type !== 'step' || current.layout === 'layered') {
-        const halfWidth = n.type === 'project' ? 3.4 : n.type === 'goal' ? 4.1 : 3.7
-        const halfHeight = n.type === 'step' && quiet ? 1.15 : 1.75
-        ctx.fillRect(x - halfWidth, y - halfHeight, halfWidth * 2, halfHeight * 2)
-        continue
+    if (current.dense && canvas.ownerDocument) {
+      let cached = base.current
+      if (!cached || cached.key !== layerKey || cached.dpr !== dpr) {
+        const layer = cached?.canvas ?? canvas.ownerDocument.createElement('canvas')
+        layer.width = pixelW
+        layer.height = pixelH
+        const context = layer.getContext('2d')
+        if (context) {
+          context.setTransform(dpr, 0, 0, dpr, 0, 0)
+          drawBase(context)
+          cached = { key: layerKey, dpr, canvas: layer }
+        } else {
+          cached = null
+        }
+        base.current = cached
       }
-      const r = quiet ? 2 : 2.8
-      ctx.beginPath()
-      ctx.moveTo(x, y - r)
-      ctx.lineTo(x + r, y)
-      ctx.lineTo(x, y + r)
-      ctx.lineTo(x - r, y)
-      ctx.closePath()
-      ctx.fill()
+      if (cached) ctx.drawImage(cached.canvas, 0, 0, pixelW / dpr, pixelH / dpr)
+      else drawBase(ctx)
+    } else {
+      drawBase(ctx)
     }
+    ctx.globalAlpha = 1
 
     // 4. 视口：外面压暗、里面留亮，再描一圈白框。视口已经罩住几乎整张图时
     //    不画框（否则框会跑到画布外，只剩一条莫名其妙的边）；视口被画布裁掉
@@ -498,7 +533,7 @@ export function GraphMinimap({
   // 关掉实时或系统减少动态效果时必须补画一帧，否则上一帧的呼吸环会留在画布上。
   useEffect(() => {
     drawRef.current(typeof performance !== 'undefined' ? performance.now() : 0)
-  }, [bounds, model, view, live, motion, hovered, matches, palette, timeGate])
+  }, [layerKey, model, view, live, motion, hovered, matches, palette, timeGate])
 
   // prefers-reduced-motion 是无障碍设置：环仍画出来，但不再转动。
   useEffect(() => {
@@ -512,7 +547,7 @@ export function GraphMinimap({
 
   // 只在 live 且允许动效时申请动画帧；静止/卸载即停，不留常驻 rAF。
   useEffect(() => {
-    if (!live || !motion || typeof requestAnimationFrame !== 'function') return
+    if (!live || !motion || !active.length || typeof requestAnimationFrame !== 'function') return
     let raf = 0
     let last = 0
     const loop = (now: number) => {
@@ -523,7 +558,7 @@ export function GraphMinimap({
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [live, motion])
+  }, [live, motion, active.length])
 
   const cancelPendingClick = () => {
     if (clickTimer.current === null) return
@@ -575,9 +610,10 @@ export function GraphMinimap({
         ref={canvasRef}
         data-testid="graph-minimap"
         aria-label="图谱缩略图：显示整张图的节点与当前视口；点击定位，拖动移动视图，双击回到整图居中"
-        className="block cursor-crosshair"
+        className="block touch-none cursor-crosshair active:cursor-grabbing"
         style={{ width: size.w, height: size.h }}
         onPointerDown={(event) => {
+          if (event.button != null && event.button !== 0) return
           event.preventDefault()
           // 双击的第一下会先到这里：把还没落地的单击取消，双击就不会先跳一次。
           cancelPendingClick()
@@ -602,6 +638,7 @@ export function GraphMinimap({
           centerAt(event.clientX, event.clientY)
         }}
         onPointerUp={(event) => {
+          if (!dragging.current) return
           dragging.current = false
           try {
             event.currentTarget.releasePointerCapture(event.pointerId)
@@ -629,6 +666,14 @@ export function GraphMinimap({
           onFit()
         }}
       />
+      {onZoom && onReset && (
+        <div role="group" aria-label="缩略图视图控制" className="flex flex-wrap items-center justify-evenly border-t border-hairline bg-card py-0.5 text-ink-2 [&>button]:grid [&>button]:h-6 [&>button]:min-w-6 [&>button]:place-items-center [&>button]:rounded-md [&>button:hover]:bg-surface-2 [&>button:hover]:text-primary">
+          <button type="button" aria-label="缩小图谱" title="缩小" onClick={() => onZoom(1 / 1.25)}><Minus size={14} /></button>
+          <button type="button" aria-label="恢复图谱原始比例" title="恢复 100%" className="saker-nums px-1 text-[11px] font-medium" onClick={onReset}>{zoom}%</button>
+          <button type="button" aria-label="放大图谱" title="放大" onClick={() => onZoom(1.25)}><Plus size={14} /></button>
+          <button type="button" aria-label="缩略图适配全图" title="适配全图" onClick={onFit}><Maximize size={13} /></button>
+        </div>
+      )}
       <GraphResizeHandle resize={resize} label="全图缩略" testId="graph-minimap-resize" />
     </div>
   )

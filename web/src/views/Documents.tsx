@@ -16,6 +16,7 @@ import {
   documentSaveBody,
   documentSaveError,
   draftChange,
+  historyMatches,
   revisionLine,
 } from '@/lib/documents'
 import { useLoad } from '@/lib/hooks'
@@ -30,19 +31,27 @@ export function Documents() {
   // 未收口 = neither sealed (met) nor withdrawn (closed). Only the earliest one is
   // the `goal` document; the rest are announced and left alone.
   const openGoals = (goals.data ?? []).filter((goal) => !goal.closed && !goal.met)
-  const otherOpenGoals = Math.max(0, openGoals.length - 1)
   const byKind = documents.data?.documents
+  const otherOpenGoals = byKind?.goal && !goals.error && openGoals.some(g => g.id === byKind.goal?.goal_id)
+    ? openGoals.length - 1
+    : 0
+  function refreshDocuments() {
+    documents.reload()
+    goals.reload()
+  }
 
   return (
     <Page
       title="项目文档"
-      subtitle="起点、终点、内置约束三份文档；模型每轮读当前版，每次保存留一版历史。"
+      subtitle="起点、终点、内置约束三份文档；模型每轮读当前版，正文变更后保留历史版本。"
     >
       {documents.error && (
         <Callout tone="destructive" className="mb-4">
           文档没读到：{documents.error}
+          <Button size="xs" variant="outline" onClick={refreshDocuments}>重新读取</Button>
         </Callout>
       )}
+      {goals.error && <Callout tone="destructive">未收口目标数量没读到：{goals.error}</Callout>}
       <div className="mx-auto grid w-full max-w-[66rem] gap-4">
         {byKind && (
           <nav aria-label="文档目录" className="sticky top-0 z-10 flex flex-wrap gap-1.5 rounded-xl border border-hairline bg-card p-2">
@@ -60,9 +69,10 @@ export function Documents() {
             key={kind}
             kind={kind}
             doc={byKind?.[kind]}
+            documentsFailed={!!documents.error}
             loading={documents.loading && !documents.data}
             otherOpenGoals={kind === 'goal' ? otherOpenGoals : 0}
-            reload={documents.reload}
+            reload={refreshDocuments}
           />
         ))}
       </div>
@@ -73,12 +83,14 @@ export function Documents() {
 function DocumentCard({
   kind,
   doc,
+  documentsFailed,
   loading,
   otherOpenGoals,
   reload,
 }: {
   kind: DocumentKind
   doc?: ProjectDocument
+  documentsFailed: boolean
   loading: boolean
   otherOpenGoals: number
   reload: () => void
@@ -93,13 +105,8 @@ function DocumentCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showHistory, setShowHistory] = useState(false)
-  const history = useLoad(
-    () => (showHistory && doc ? api.documentHistory(kind) : Promise.resolve(null)),
-    [showHistory, kind, doc?.goal_id, doc?.revision],
-  )
-
   if (loading) return <SkeletonCard />
-  const change = editing && editBase && doc ? draftChange(editBase, doc) : ''
+  const change = editing && editBase ? draftChange(editBase, doc) : ''
 
   function startEdit() {
     setDraft(doc?.text ?? '')
@@ -114,7 +121,7 @@ function DocumentCard({
   }
 
   async function save() {
-    if (!editBase || busy) return
+    if (!editBase || busy || change) return
     setBusy(true)
     setError('')
     try {
@@ -171,18 +178,18 @@ function DocumentCard({
           </a>
         </p>
       )}
-      {!doc ? (
-        <p className="text-[12px] text-ink-3">这份文档没读到，刷新后再看。</p>
+      {!doc && !editing ? (
+        <p className="text-[12px] text-ink-3">{kind === 'goal' && !documentsFailed ? '当前没有未收口的目标。' : '这份文档没读到，刷新后再看。'}</p>
       ) : editing ? (
         <>
           {change && (
             <div className="space-y-2 rounded-lg border border-hairline p-3 text-caption">
               <p role="status">{change}</p>
-              <details>
+              {doc && <details>
                 <summary className="cursor-pointer">查看当前正文</summary>
                 <div className="saker-break mt-2 max-h-60 overflow-auto whitespace-pre-wrap">{doc.text || '（空白）'}</div>
-              </details>
-              {editBase?.goal_id === doc.goal_id && (
+              </details>}
+              {doc && editBase?.goal_id === doc.goal_id && (
                 <Button size="xs" variant="outline" disabled={busy} onClick={() => {
                   setEditBase(doc)
                   setError('')
@@ -214,7 +221,7 @@ function DocumentCard({
             <Button size="xs" variant="ghost" onClick={() => reload()} disabled={busy}>刷新当前版（保留草稿）</Button>
           </div>
         </>
-      ) : (
+      ) : doc && (
         <>
           <div className="saker-break whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2/40 px-3.5 py-3 text-body text-ink sm:px-4">
             <div className="saker-document-text">
@@ -228,28 +235,44 @@ function DocumentCard({
         </>
       )}
 
-      {showHistory && !editing && (
-        <div className="space-y-1.5 border-t border-hairline pt-2">
-          {history.loading && <p className="text-xs text-ink-3">读历史中…</p>}
-          {history.error && (
-            <p className="text-xs text-destructive">历史没读到：{history.error}</p>
-          )}
-          {(history.data?.revisions ?? []).map((revision, index) => (
-            <details key={revision.revision} className="rounded-md border border-hairline px-2 py-1.5" open={index === 0}>
-              <summary className="cursor-pointer text-caption text-ink-2">
-                {revisionLine(revision)}
-                {index === 0 ? <span className="ml-2 text-ink-3">当前</span> : null}
-              </summary>
-              <pre className="saker-break mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-ink-2">
-                {revision.diff ?? revision.text}
-              </pre>
-            </details>
-          ))}
-          {!history.loading && !history.error && (history.data?.revisions ?? []).length === 0 && (
-            <p className="text-xs text-ink-3">还没有历史版本。</p>
-          )}
-        </div>
+      {showHistory && !editing && doc && (
+        <DocumentHistory key={JSON.stringify([kind, doc.goal_id, doc.revision])} kind={kind} doc={doc} reload={reload} />
       )}
     </Panel>
+  )
+}
+
+function DocumentHistory({ kind, doc, reload }: { kind: DocumentKind; doc: ProjectDocument; reload: () => void }) {
+  const history = useLoad(() => api.documentHistory(kind), [kind])
+  const data = history.data
+  if (!history.error && data && !historyMatches(doc, data)) {
+    return (
+      <div role="status" className="text-caption">
+        历史与当前文档不一致。
+        <Button size="xs" variant="outline" onClick={() => { reload(); history.reload() }}>刷新当前版和历史</Button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-1.5 border-t border-hairline pt-2">
+      {history.loading && <p className="text-xs text-ink-3">读历史中…</p>}
+      {history.error && (
+        <p className="text-xs text-destructive">历史没读到：{history.error}</p>
+      )}
+      {!history.error && (data?.revisions ?? []).map((revision, index) => (
+        <details key={revision.revision} className="rounded-md border border-hairline px-2 py-1.5" open={index === 0}>
+          <summary className="cursor-pointer text-caption text-ink-2">
+            {revisionLine(revision)}
+            {index === 0 ? <span className="ml-2 text-ink-3">当前</span> : null}
+          </summary>
+          <pre className="saker-break mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-ink-2">
+            {revision.diff ?? revision.text}
+          </pre>
+        </details>
+      ))}
+      {!history.loading && !history.error && data && data.revisions.length === 0 && (
+        <p className="text-xs text-ink-3">还没有历史版本。</p>
+      )}
+    </div>
   )
 }

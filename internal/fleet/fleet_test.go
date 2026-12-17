@@ -129,3 +129,18 @@ func TestBuildAggregatesProjectsAndNodes(t *testing.T) {
 		t.Fatalf("empty collections should encode as arrays: %s", raw)
 	}
 }
+
+// The same minute can come from live local timestamps and reloaded UTC rows.
+// Distinct time.Location pointers must not split a node's bucket.
+func TestTokenSeriesSameInstant(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	local := now.In(time.FixedZone("east", 8*3600))
+	points := tokenSeries([]model.Run{
+		{Node: "a", EndedAt: &local, Tokens: 2},
+		{Node: "a", EndedAt: &now, Tokens: 3},
+		{Node: "b", EndedAt: &now, Tokens: 1},
+	}, now)
+	if len(points) != 2 || points[0].Node != "a" || points[0].Runs != 2 || points[0].Tokens != 5 {
+		t.Fatalf("%+v", points)
+	}
+}

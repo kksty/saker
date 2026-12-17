@@ -56,6 +56,8 @@ const toolbar = {
   onToggleChatDock() {},
   layout: 'force',
   onLayout() {},
+  showLabels: true,
+  onToggleLabels() {},
   listView: false,
   onToggleListView() {},
   onZoom() {},

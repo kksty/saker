@@ -223,10 +223,13 @@ test('goal evidence ownership takes the first fact carrying that evidence', () =
   assert.equal(goalEdges.length, 1)
   assert.equal(goalEdges[0].source, 'f:f_first')
   assert.equal(goalEdges[0].target, 'g:g_1')
+  assert.equal(goalEdges[0].layoutOnly, true, 'a completed goal keeps its line for placement only')
   // No owner → the brief fallback edge, not a guessed goal line.
   const fallback = buildGraph([], [], [goal({ evidence_id: 'e_missing' })])
   assert.equal(fallback.edges.filter((e) => e.kind === 'goal').length, 0)
-  assert.equal(fallback.edges.filter((e) => e.kind === 'brief').length, 1)
+  const fallbackBrief = fallback.edges.filter((e) => e.kind === 'brief')
+  assert.equal(fallbackBrief.length, 1)
+  assert.equal(fallbackBrief[0].layoutOnly, true)
 })
 
 test('an unmet goal stays off the map, unconnected, until it is achieved', () => {
@@ -242,6 +245,7 @@ test('an unmet goal stays off the map, unconnected, until it is achieved', () =>
   )
   assert.equal(done.byId.get('g:g_1')?.status, 'met')
   assert.equal(done.edges.filter((e) => e.kind === 'goal').length, 1)
+  assert.equal(done.edges.find((e) => e.kind === 'goal')?.layoutOnly, true)
 })
 
 test('fact_meta merges onto the matching fact nodes only', () => {

@@ -564,3 +564,23 @@ test('a failed project settings save keeps the draft and shows the server reason
   assert.match(renderedText(renderer!.root), /保存失败：项目设置未保存（两个字段都没有写入）：rename project\.json\.tmp: Access is denied\./)
   assert.match(renderedText(renderer!.root), /未保存/)
 })
+
+test('only mount the open project page and keep drafts across pages', async () => {
+  // Opening model settings used to construct every hidden project form.
+  await mountSettings({}, undefined, Array.from({ length: 25 }, (_, i) => ({
+    id: 'p' + i, name: '项目' + i, running: 0, max_runs: 1, max_runs_effective: 1,
+  })))
+  const panel = () => renderer!.root.findByProps({ id: 'settings-panel-projects' })
+  const count = () => panel().findAllByType('fieldset').length
+  const input = (label: string) => renderer!.root.findAllByType('input').find(n => n.props['aria-label'] === label)!
+  assert.equal(count(), 0)
+  await act(async () => button('项目设置').props.onClick())
+  assert.equal(count(), 10)
+  await act(async () => input('项目0 的执行者并发').props.onChange({ target: { value: '3' } }))
+  await act(async () => panel().findByProps({ 'aria-label': '项目设置分页' }).findAllByType('button')[1].props.onClick())
+  assert.equal(count(), 11)
+  await act(async () => input('筛选项目设置').props.onChange({ target: { value: 'p24' } }))
+  assert.equal(count(), 2)
+  await act(async () => input('筛选项目设置').props.onChange({ target: { value: '' } }))
+  assert.equal(input('项目0 的执行者并发').props.value, '3')
+})

@@ -139,32 +139,6 @@ export interface PaintOptions {
   /** Left-edge card width in CSS px (the filter card), 0 when it is not drawn.
    *  Labels keep right of it for the same reason as the dock. */
   leftInset?: number
-  /**
-   * Filled by `paint` with the screen-space title rectangles of the intent
-   * labels it drew. The canvas keeps this array and uses it for hit-testing:
-   * at overview zoom the title sits outside the tiny node glyph, so without
-   * the rectangle the visible name is not the thing the pointer finds.
-   */
-  hitLabels?: LabelHit[]
-}
-
-/** One screen-space intent title, in canvas CSS pixels. `paint` writes these in
- *  draw order; the last entry is the one painted on top. */
-export interface LabelHit {
-  id: string
-  x1: number
-  y1: number
-  x2: number
-  y2: number
-}
-
-/** The topmost drawn title under one canvas-space point (x/y in CSS pixels). */
-export function labelHitAt(labels: readonly LabelHit[], x: number, y: number): string | null {
-  for (let i = labels.length - 1; i >= 0; i--) {
-    const label = labels[i]
-    if (x >= label.x1 && x <= label.x2 && y >= label.y1 && y <= label.y2) return label.id
-  }
-  return null
 }
 
 /**
@@ -430,9 +404,12 @@ export function halfExtentX(n: GraphNode, layered: boolean): number {
 }
 
 /** Distance from the centre to the drawn boundary in a given direction. */
-function boundaryAlong(n: GraphNode, ux: number, uy: number): number {
+function boundaryAlong(n: GraphNode, ux: number, uy: number, layered = false): number {
   if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
-  if (n.type === 'step') return 8
+  // A force/orbit step is a small diamond; the chain-tree step is a pill whose
+  // measured box is much wider. Using the diamond radius for a layered step
+  // ended backward cross-links (and their arrowheads) inside the pill.
+  if (n.type === 'step' && !layered) return 8
   const tx = Math.abs(ux) > 1e-6 ? n.w / Math.abs(ux) : Infinity
   const ty = Math.abs(uy) > 1e-6 ? n.h / Math.abs(uy) : Infinity
   return Math.min(tx, ty)
@@ -490,8 +467,8 @@ export function edgeCurve(
   const d = Math.max(Math.hypot(dx, dy), 0.001)
   const ux = dx / d
   const uy = dy / d
-  const r1 = boundaryAlong(s, ux, uy)
-  const r2 = boundaryAlong(t, ux, uy)
+  const r1 = boundaryAlong(s, ux, uy, layered)
+  const r2 = boundaryAlong(t, ux, uy, layered)
   const sx = s.x + ux * r1
   const sy = s.y + uy * r1
   const tx = t.x - ux * r2
@@ -621,30 +598,20 @@ function clipInto(nodes: readonly GraphNode[], vp: Viewport, out: GraphNode[]): 
 const visibleBuffer: GraphNode[] = []
 
 // ---------------------------------------------------------------------------
-// Level of detail (docs/33 §4.3): at low zoom a frame must cost a dot, not a
-// pill plus a measured label.
+// Zoom simplifies geometry and background facts. Intent titles stay visible.
 // ---------------------------------------------------------------------------
 
 /** Below this zoom the force map drops pills and curves for dots and lines. */
 export const LOD_SHAPES_K = 0.22
 /** Above this zoom fact names are worth their measured box. */
 export const LOD_FACT_LABEL_K = 1.25
-/** Force-map step titles: readable at 1:1 and above. Below this the title is
- *  drawn in screen space instead of as tiny scaled text. */
-export const LOD_STEP_LABEL_K = 1
-
-/** Below this zoom an intent title is painted in screen space: scaling a 12px
- *  title down would make it unreadable (and it is not a choice of the
- *  background-label budget). */
-export const SCREEN_INTENT_LABEL_K = 1
+const LOD_HELPER_COUNT_K = 1.05
 
 export interface Lod {
-  /** Draw full pills/paths; false = dots and short straight lines only. */
+  /** Draw detailed geometry beyond intent titles. */
   shapes: boolean
   /** Draw unselected fact labels at this zoom. */
   factLabels: boolean
-  /** Draw background step labels at this zoom (showLabels forces them on). */
-  stepLabels: boolean
   /** Background floating-label budget for one frame (sel/hover/hits exempt). */
   maxLabels: number
 }
@@ -656,9 +623,8 @@ export function lod(camK: number, flags: { layered: boolean; showLabels: boolean
   const shapesFrom = flags.layered ? LOD_SHAPES_K * 0.7 : LOD_SHAPES_K
   const shapes = k >= shapesFrom
   const factLabels = k >= LOD_FACT_LABEL_K
-  const stepLabels = flags.showLabels || k >= LOD_STEP_LABEL_K
   const maxLabels = k >= 1.6 ? 160 : k >= 1.1 ? 90 : k >= 0.7 ? 48 : k >= 0.4 ? 24 : 12
-  return { shapes, factLabels, stepLabels, maxLabels }
+  return { shapes, factLabels, maxLabels }
 }
 
 // ---------------------------------------------------------------------------
@@ -980,7 +946,13 @@ function nodeRing(ctx: CanvasRenderingContext2D, n: GraphNode, layered: boolean,
     return
   }
   if (n.type === 'step' && !layered) {
-    ctx.arc(n.x, n.y, Math.max(radiusOf(n), Math.hypot(n.w, n.h)) + pad, 0, TAU)
+    // The force glyph is a diamond. Its label width is not its radius.
+    const half = 7 * 0.72 + pad
+    ctx.save()
+    ctx.translate(n.x, n.y)
+    ctx.rotate(Math.PI / 4)
+    roundRect(ctx, -half, -half, 2 * half, 2 * half, 3)
+    ctx.restore()
     return
   }
   roundRect(ctx, n.x - n.w - pad, n.y - n.h - pad, 2 * n.w + 2 * pad, 2 * n.h + 2 * pad, 9)
@@ -1097,6 +1069,22 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: numbe
   return out
 }
 
+// Text width is a pure function of (font, text). The fitted-overview title pass
+// measured the same labels on every painted frame; cache the widths.
+const WIDTH_CACHE_LIMIT = 4096
+const widthCache = new Map<string, number>()
+
+/** `ctx.measureText(text).width`, cached per (font, text). */
+export function textWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  const key = `${ctx.font}\u0000${text}`
+  const cached = widthCache.get(key)
+  if (cached !== undefined) return cached
+  const width = ctx.measureText(text).width
+  if (widthCache.size >= WIDTH_CACHE_LIMIT) widthCache.clear()
+  widthCache.set(key, width)
+  return width
+}
+
 // ---------------------------------------------------------------------------
 // Multi-line pill labels. A pill is read, not skimmed: a 300px single line of
 // CJK forces the reader to pan, and it pushes the chain-tree columns apart. Two
@@ -1206,10 +1194,15 @@ function edgesInDrawOrder(edges: readonly GraphEdge[]): GraphEdge[] {
   return orderedEdges
 }
 
+// Hover previews one relation at a time. A click pins its context until
+// deselection, and keyboard focus receives the same treatment as hover.
+export function touchesEdge(edge: Pick<GraphEdge, 'id' | 'source' | 'target'>, id?: string | null) {
+  return !!id && (edge.id === id || edge.source === id || edge.target === id)
+}
+
 export function paint(o: PaintOptions) {
   const { ctx, width, height, dpr, cam, nodes, edges, byId, palette = DEFAULT_GRAPH_PALETTE } = o
   const { colors, rings } = palette
-  if (o.hitLabels) o.hitLabels.length = 0
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.globalAlpha = 1
   paintBackground(ctx, width, height, cam, palette)
@@ -1241,8 +1234,10 @@ export function paint(o: PaintOptions) {
   // information (who is in the neighbourhood) is unchanged, only how fast the
   // rest of the map recedes. The cold dim itself is a switch (default off).
   const coldDimOn = o.coldDim === true
+  const pointer = o.hovered || o.keyboardFocus
+  const adjacent = new Set<string>()
   const dim = (id: string): number =>
-    chainDimAlpha(id, {
+    id === pointer || id === o.selected || adjacent.has(id) ? 1 : chainDimAlpha(id, {
       focus: o.focus,
       near: o.near,
       matches: o.matches,
@@ -1270,11 +1265,6 @@ export function paint(o: PaintOptions) {
   }
 
   const orbit = Boolean(o.orbits?.length)
-  // Intent titles are readable without zooming in: below 1:1 the glyph is a
-  // small dot/pill, so the name is painted as a screen-space label instead of
-  // being scaled to a few pixels. Orbit draws titles this way at every zoom
-  // because its step glyph is only a diamond.
-  const screenTitlesActive = orbit || cam.k < SCREEN_INTENT_LABEL_K
   if (orbit) {
     const outer = Math.hypot(Math.max(Math.abs(vp.x0), Math.abs(vp.x1)), Math.max(Math.abs(vp.y0), Math.abs(vp.y1)))
     const inner = Math.hypot(Math.max(0, vp.x0, -vp.x1), Math.max(0, vp.y0, -vp.y1))
@@ -1285,10 +1275,7 @@ export function paint(o: PaintOptions) {
       ctx.beginPath()
       ctx.arc(0, 0, radius, 0, TAU)
       ctx.strokeStyle = colors.info
-      ctx.globalAlpha = 0.045
-      ctx.lineWidth = 12 / cam.k
-      ctx.stroke()
-      ctx.globalAlpha = 0.26
+      ctx.globalAlpha = 0.16
       ctx.lineWidth = 1 / cam.k
       ctx.stroke()
     }
@@ -1329,8 +1316,10 @@ export function paint(o: PaintOptions) {
   // label may only be drawn where it does not sit on a node or another label.
   // Without this, nine intents pile their titles on top of each other at fit
   // zoom and the picture is unreadable.
-  const boxes = new BoxGrid()
-  for (const n of visible) {
+  const boxes = new BoxGrid(BOX_CELL / Math.min(1, cam.k))
+  // Layered intent names stay inside their cards. Only floating labels
+  // need a collision index when the background is reduced to dots.
+  if (level.shapes || !o.layered || orbit) for (const n of visible) {
     if (n.type === 'subagent' || n.type === 'project' || n.type === 'goal' || (o.layered && n.type === 'step')) {
       boxes.insert({ x1: n.x - n.w - 6, y1: n.y - n.h - 6, x2: n.x + n.w + 6, y2: n.y + n.h + 6 })
     } else if (n.type === 'fact') {
@@ -1343,23 +1332,17 @@ export function paint(o: PaintOptions) {
     }
   }
 
-  // A label budget for the whole frame: unselected background labels stop at
-  // lod().maxLabels; sel/hover/hit labels are exempt and always draw.
-  const budget = { left: level.maxLabels }
-  const takeLabel = (exempt: boolean): boolean => {
-    if (exempt) return true
-    if (budget.left <= 0) return false
-    budget.left--
-    return true
-  }
+  // Only background facts share a frame budget. Intent titles are independent.
+  let remainingFacts = level.maxLabels
   /**
    * A fact label has three tiers:
-   *  - `always`: the pointer/search/selection is on it — full title, no budget;
+   *  - `always`: the pointer/search/selection is on it — wider title, no budget;
    *  - `focus`:  a fact on the selected node's chain — short, no budget, but it
    *              still refuses to sit on top of another label;
    *  - `budget`: a background label at a zoomed-in view — short and budgeted.
    */
   const drawFactLabel = (n: GraphNode, alpha: number, tier: 'always' | 'focus' | 'budget'): void => {
+    if (tier === 'budget' && remainingFacts <= 0) return
     const r = radiusOf(n)
     ctx.font = '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
     ctx.textAlign = 'left'
@@ -1383,17 +1366,36 @@ export function paint(o: PaintOptions) {
     // The pointer asks for the name: give hover/selection more of the title
     // before it is ellipsised. Background labels stay short so they do not
     // crowd the map; a chain fact gets just enough to tell two facts apart.
-    const text =
-      tier === 'always' ? clip(n.label, 60) : tier === 'focus' ? focusFactLabel(n.label) : clip(n.label, 26)
-    const w = ctx.measureText(text).width
-    // 两侧都有浮层时以可用带为准：会伸到左侧筛选卡或右侧面板底下的标签改画到
-    // 节点另一边，1280 实测右侧链上事实原来只能露出「示例：」三个字。
-    const flip = factLabelFlip(n.x * cam.k + cam.x, w, r, width, o.rightInset ?? 0, o.leftInset ?? 0)
+    const text = tier === 'always' ? fitText(ctx, n.label, 260)
+      : tier === 'focus' ? focusFactLabel(n.label) : clip(n.label, 26)
+    const w = textWidth(ctx, text)
+    // A long name can run into the neighbouring pill, hiding both text
+    // and arrow. Prefer an uncluttered row above or below the selected dot.
+    if (tier === 'always' && level.shapes) {
+      const left = ((o.leftInset ?? 0) - cam.x) / cam.k
+      const right = (width - (o.rightInset ?? 0) - cam.x) / cam.k
+      const x = Math.max(left + w / 2 + 4, Math.min(n.x, right - w / 2 - 4))
+      for (const y of [n.y - r - 18, n.y + r + 18, n.y - r - 36, n.y + r + 36]) {
+        const box = { x1: x - w / 2 - 4, y1: y - 9, x2: x + w / 2 + 4, y2: y + 9 }
+        if (box.x2 > right || box.y1 * cam.k + cam.y < 0 || box.y2 * cam.k + cam.y > height || boxes.overlaps(box, 2)) continue
+        boxes.insert(box)
+        ctx.globalAlpha = alpha
+        ctx.fillStyle = palette.labelBg
+        ctx.beginPath()
+        roundRect(ctx, box.x1, box.y1, w + 8, 18, 4)
+        ctx.fill()
+        ctx.fillStyle = palette.labelInk
+        ctx.textAlign = 'center'
+        ctx.fillText(text, x, y)
+        return
+      }
+    }
+    const flip = factLabelFlip(n.x * cam.k + cam.x, w * cam.k, r * cam.k, width, o.rightInset ?? 0, o.leftInset ?? 0)
     const box = flip
       ? { x1: n.x - r - 2 - w - 8, y1: n.y - 10, x2: n.x - r - 2, y2: n.y + 10 }
       : { x1: n.x + r + 2, y1: n.y - 10, x2: n.x + r + 2 + w + 8, y2: n.y + 10 }
     if (tier !== 'always' && boxes.overlaps(box, 2)) return
-    if (tier === 'budget' && !takeLabel(false)) return
+    if (tier === 'budget') remainingFacts--
     boxes.insert(box)
     ctx.globalAlpha = alpha * 0.92
     ctx.fillStyle = palette.labelBg
@@ -1420,7 +1422,11 @@ export function paint(o: PaintOptions) {
   curveCache.begin(edgeSetIdentity(edges, o.layered))
   if (!reuse) curveCache.clear()
 
+  const namedEdges: GraphEdge[] = []
   for (const e of edgesInDrawOrder(edges)) {
+    // Placement-only (a completed goal's converging evidence/support lines):
+    // the goal node is the completion marker, the canvas draws no line into it.
+    if (e.layoutOnly) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
@@ -1442,11 +1448,20 @@ export function paint(o: PaintOptions) {
     const kind = e.kind
     const isSel = e.id === o.selected
     const isHover = e.id === o.hovered
-    const directlyConnected = o.selected === s.id || o.selected === t.id
+    if (isSel || isHover) namedEdges.push(e)
+    const preview = touchesEdge(e, pointer)
+    const directlyConnected = preview || touchesEdge(e, o.selected)
     const curve = cachedEdgeCurve(curveCache, e, s, t, o.layered, reuse)
     if (!curveInViewport(curve, vp)) continue
 
-    const alpha = Math.min(dim(s.id), dim(t.id)) * Math.min(fadeIn(s.id), fadeIn(t.id))
+    if (directlyConnected) {
+      adjacent.add(s.id)
+      adjacent.add(t.id)
+    }
+    const chainEdge = o.chainEdges?.has(e.id) ?? false
+    const active = directlyConnected || chainEdge
+    const contrast = active ? 1 : pointer || o.selected ? 0.42 : e.mainLine ? 0.9 : 0.76
+    const alpha = contrast * (active || !coldDimOn ? 1 : Math.min(dim(s.id), dim(t.id))) * Math.min(fadeIn(s.id), fadeIn(t.id))
     const intentEdge = kind === 'intent'
     // A step→fact edge is one leaf of a fan: dozens of them must not out-shout
     // the chain. They are thinner and quieter until the pointer or a selection
@@ -1454,82 +1469,34 @@ export function paint(o: PaintOptions) {
     const fan = intentEdge && t.type === 'fact'
     // 主干上的边单独提一档：整条链路按 1、2、3 的顺序读下来，跨节点的线必须是
     // 最显眼的那几根，否则「高亮」只剩节点，读不出先后。
-    const chainEdge = o.chainEdges?.has(e.id) ?? false
-    const emphasized =
-      isSel ||
-      isHover ||
-      chainEdge ||
-      e.mainLine === true ||
-      Boolean(o.focus && (o.focus.has(s.id) || o.focus.has(t.id)))
+    const emphasized = active || e.mainLine === true
 
     // At overview scale the shafts carry the structure. Keep the same cubic
     // as hit-testing, but omit arrowheads, shadows and layered strokes.
     if (!level.shapes || ((orbit || (o.layered && cam.k < 0.55)) && !emphasized && !directlyConnected && e.status !== 'running')) {
       ctx.globalAlpha = alpha * (emphasized ? 1 : orbit ? 0.45 : 0.55)
-      const stroke = edgeStyle(e, palette)
-      ctx.strokeStyle = stroke.color
+      ctx.strokeStyle = edgeColor(e, palette)
       ctx.lineWidth = orbit
         ? (emphasized ? 1.8 : 0.9) / cam.k
-        : (isSel || isHover || directlyConnected || chainEdge ? 2.4 : 1.3) / Math.max(cam.k, 0.5)
-      ctx.setLineDash(level.shapes && stroke.dashed ? [4 / cam.k, 4 / cam.k] : [])
-      ctx.lineDashOffset = 0
-      ctx.beginPath()
+        : (active ? 1.7 : 1.1) / Math.max(cam.k, 0.5)
+      if (level.shapes) {
+        ctx.setLineDash(edgeStyle(e, palette).dashed ? [4 / cam.k, 4 / cam.k] : [])
+        ctx.lineDashOffset = 0
+      }
       traceCurve(ctx, curve)
       ctx.stroke()
       continue
     }
 
     const style = edgeStyle(e, palette)
-    // 航道的光：只在被聚焦的那几条线上加一层宽而淡的描边，读起来像亮着的航道，
-    // 而不是给 798 条边各画一遍光（那会直接吃掉每帧预算）。
-    if (emphasized) {
-      ctx.save()
-      ctx.globalAlpha = alpha * (directlyConnected ? 0.24 : 0.13)
-      ctx.strokeStyle = style.color
-      ctx.lineWidth = (isSel || isHover || directlyConnected ? 9 : 5.5) / Math.max(cam.k, 0.4)
-      ctx.setLineDash([])
-      traceCurve(ctx, curve)
-      ctx.stroke()
-      ctx.restore()
-    }
-    ctx.globalAlpha = alpha * (!emphasized && kind === 'delegation' ? 0.58 : fan && !emphasized ? 0.85 : 1)
+    // A single stroke retains the semantic dash and avoids stacked halos
+    // where a fan shares its first few pixels. Pins have two rails below.
+    const scale = Math.max(cam.k, 0.5)
+    ctx.globalAlpha = alpha * (!active && kind === 'delegation' ? 0.58 : fan && !active ? 0.85 : 1)
     ctx.strokeStyle = style.color
-    ctx.lineWidth =
-      (intentEdge
-        ? (isSel ? 3.4 : fan ? 1.6 : 2.2)
-        : kind === 'premise'
-          ? (isSel ? 3 : 1.55)
-          : kind === 'brief'
-                ? 1.5
-                : kind === 'reference'
-                  ? (isSel ? 2.5 : 1.65)
-                  : kind === 'pin'
-                    ? (isSel ? 2.7 : 1.7)
-                    : kind === 'supports'
-                      ? (isSel ? 2.3 : 1.4)
-                      : kind === 'goal'
-                        ? (isSel ? 2.3 : 1.4)
-                        : 1.2) / Math.max(cam.k, 0.5)
-    if (chainEdge) {
-      // 主干边：比同层最粗的一档再粗一点，但保持整条链一样粗，读的是顺序不是
-      // 粗细变化。叠在主干的暗色分离线上，交叉处也分得开。
-      ctx.lineWidth = Math.max(ctx.lineWidth, 3.2 / Math.max(cam.k, 0.5))
-      ctx.globalAlpha = Math.max(ctx.globalAlpha, alpha * 0.95)
-    }
-    if (directlyConnected) ctx.lineWidth = Math.max(ctx.lineWidth, 2.5 / Math.max(cam.k, 0.5))
-    // Chain edges get a dark separation stroke first: where a dozen faint
-    // relations cross, the halo clears a little gutter underneath the structural
-    // line so the chain stays readable without making every relation loud.
-    if (intentEdge || kind === 'brief') {
-      ctx.save()
-      ctx.globalAlpha = alpha * 0.85
-      ctx.strokeStyle = palette.labelBg
-      ctx.lineWidth = ctx.lineWidth + 2.6 / Math.max(cam.k, 0.5)
-      ctx.setLineDash([])
-      traceCurve(ctx, curve)
-      ctx.stroke()
-      ctx.restore()
-    }
+    const baseWidth = intentEdge && !fan ? 1.55 : fan ? 1.15 : 1.25
+    ctx.lineWidth = (kind === 'pin' ? (active ? 1.25 : 0.95)
+      : preview ? 1.95 : directlyConnected ? 1.8 : chainEdge ? 1.65 : baseWidth) / scale
     const running = intentEdge && e.status === 'running'
     const dashed = style.dashed
     ctx.setLineDash(
@@ -1552,8 +1519,10 @@ export function paint(o: PaintOptions) {
     ctx.lineDashOffset = running
       ? -((o.time / 45) % 12) / Math.max(cam.k, 0.5)
       : 0
-    traceCurve(ctx, curve)
-    ctx.stroke()
+    if (kind !== 'pin') {
+      traceCurve(ctx, curve)
+      ctx.stroke()
+    }
 
     // A pin is a solid *double* teal line: the second parallel stroke is what
     // keeps it apart from the dashed reference at a glance.
@@ -1570,27 +1539,28 @@ export function paint(o: PaintOptions) {
       ctx.stroke()
     }
 
-    // Arrowheads point into the node the hop produced. A leaf fan is only
-    // arrowed when it is the subject; otherwise 30 triangles are noise. Relation
-    // edges (premise/reference/pin/supports/goal) always point at what they feed.
-    if (
-      (intentEdge && (!fan || emphasized)) ||
-      kind === 'brief' ||
-      kind === 'premise' ||
-      kind === 'reference' ||
-      kind === 'pin' ||
-      kind === 'supports' ||
-      kind === 'goal'
-    ) {
-      const ang = Math.atan2(curve.ty - curve.c2y, curve.tx - curve.c2x)
-      const size = 6 / Math.max(cam.k, 0.5)
-      ctx.beginPath()
-      ctx.moveTo(curve.tx, curve.ty)
-      ctx.lineTo(curve.tx - Math.cos(ang - 0.4) * size, curve.ty - Math.sin(ang - 0.4) * size)
-      ctx.lineTo(curve.tx - Math.cos(ang + 0.4) * size, curve.ty - Math.sin(ang + 0.4) * size)
-      ctx.closePath()
-      ctx.fillStyle = style.color
-      ctx.fill()
+    // At rest keep the map clear. Only a directly inspected relation
+    // needs an arrow; chain context keeps its line weight.
+    if (preview && (intentEdge || kind === 'brief' || kind === 'premise' ||
+        kind === 'reference' || kind === 'pin' || kind === 'supports' || kind === 'goal')) {
+      // Use the tangent, leaving a narrow gap to the node outline. An
+      // overlapping pair has no room for a meaningful arrowhead.
+      const dx = curve.tx - curve.c2x
+      const dy = curve.ty - curve.c2y
+      const len = Math.hypot(dx, dy)
+      if (len * cam.k > 3 && Math.hypot(curve.tx - curve.sx, curve.ty - curve.sy) * cam.k > 14) {
+        const ux = dx / len / cam.k
+        const uy = dy / len / cam.k
+        const x = curve.tx - ux * 1.5
+        const y = curve.ty - uy * 1.5
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x - 6 * ux - 2.8 * uy, y - 6 * uy + 2.8 * ux)
+        ctx.lineTo(x - 6 * ux + 2.8 * uy, y - 6 * uy - 2.8 * ux)
+        ctx.closePath()
+        ctx.fillStyle = style.color
+        ctx.fill()
+      }
     }
 
     // Travelling comet: the live work visibly moves from context to output.
@@ -1611,15 +1581,13 @@ export function paint(o: PaintOptions) {
     alpha: number
     priority: number
     color: string
-    /** Selected/hovered/searched labels never count against the budget. */
-    exempt: boolean
   }
   const floaters: Floating[] = []
   ctx.font = `600 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
   // Hover/selection names the relation it is on: a reference/pin must read as
   // "引用"/"固定" and a hard prerequisite as "必要前提", because the same line
   // used to mean both. Labels stay off the resting picture; the pointer asks.
-  for (const e of edges) {
+  for (const e of namedEdges) {
     const kind = e.kind
     if (
       kind !== 'premise' &&
@@ -1648,45 +1616,13 @@ export function paint(o: PaintOptions) {
       alpha: Math.min(dim(s.id), dim(t.id)),
       priority: isSel ? 0 : 1,
       color: edgeStyle(e, palette).color,
-      exempt: true,
-    })
-  }
-  for (const n of visible) {
-    if (n.type !== 'step') continue
-    // In the chain-tree view the step is a pill: its title is inside the node,
-    // so there is no floating label to collide with the fan of produced facts.
-    if (o.layered || orbit) continue
-    // The screen-title pass below draws every intent name at overview zoom.
-    if (screenTitlesActive) continue
-    const isSel = n.id === o.selected
-    const isHover = n.id === o.hovered
-    const isMatch = o.matches?.has(n.id) === true
-    const running = n.status === 'running'
-    if (!isSel && !isHover && !isMatch && !running && !level.stepLabels) continue
-    // Hover/selection is the operator asking to read the direction: use the
-    // wider label budget before ellipsising.
-    const text = fitText(ctx, n.label, isSel || isHover ? 260 : 190)
-    floaters.push({
-      lx: n.x,
-      ly: n.y + 20,
-      text,
-      width: ctx.measureText(text).width + 10,
-      // 选中链外的步骤标签同样保留，只是随链一起压暗（selectionLabelAlpha）。
-      alpha: dim(n.id) * labelAlpha(n.id),
-      priority: isSel ? 0 : isHover ? 1 : running ? 2 : isMatch ? 2 : 3,
-      color: nodeColor(n, palette),
-      exempt: isSel || isHover || isMatch,
     })
   }
   // Dot-level zoom keeps the names of the nodes the operator is acting on: the
   // glyph is a dot, so the label is the only identity left on screen.
   if (!level.shapes) {
     for (const n of visible) {
-      if (n.type === 'fact' || (orbit && n.type === 'step')) continue
-      // Intent names have their own screen-space pass at this zoom.
-      if (screenTitlesActive && n.type === 'step') continue
-      if (o.layered && n.type === 'step' &&
-          (n.id === o.hovered || n.id === o.selected || n.id === o.keyboardFocus || n.id === o.activeMatch)) continue
+      if (n.type === 'fact' || n.type === 'step' || n.type === 'intent') continue
       const isSel = n.id === o.selected
       const isHover = n.id === o.hovered
       const isMatch = o.matches?.has(n.id) === true
@@ -1700,7 +1636,6 @@ export function paint(o: PaintOptions) {
         alpha: dim(n.id),
         priority: isSel ? 0 : isHover ? 1 : 2,
         color: nodeColor(n, palette),
-        exempt: true,
       })
     }
   }
@@ -1708,25 +1643,8 @@ export function paint(o: PaintOptions) {
   for (const label of floaters) {
     if (!pointInViewport(label.lx, label.ly, vp)) continue
     const { lx, width } = label
-    let ly = label.ly
-    let box = { x1: lx - width / 2, y1: ly - 9, x2: lx + width / 2, y2: ly + 9 }
-    if (label.priority > 2) {
-      // A background label may step down/up a little to get out of the way of
-      // its own node or a neighbouring one; skipping it entirely used to hide
-      // every non-running step title behind its own glyph box.
-      let placed = false
-      for (const dy of [0, 20, -20, 40, -40]) {
-        const candidate = { x1: box.x1, y1: box.y1 + dy, x2: box.x2, y2: box.y2 + dy }
-        if (!boxes.overlaps(candidate, 3)) {
-          ly += dy
-          box = candidate
-          placed = true
-          break
-        }
-      }
-      if (!placed) continue
-    }
-    if (!takeLabel(label.exempt)) continue
+    const ly = label.ly
+    const box = { x1: lx - width / 2, y1: ly - 9, x2: lx + width / 2, y2: ly + 9 }
     boxes.insert(box)
     ctx.globalAlpha = label.alpha
     ctx.fillStyle = colors.surface
@@ -1741,11 +1659,13 @@ export function paint(o: PaintOptions) {
   }
 
   // ---- nodes ----
-  // 不发光：星点就是纯色点。状态（选中/悬停/命中/键盘焦点）只用环来表示，
-  // 不再靠亮度或光晕——亮度既看不清层级，也会在 563 个点上互相淹没。
+  // Rings distinguish selection and hover even without the contrast change.
   for (const n of visible) {
     const color = nodeColor(n, palette)
-    const alpha = dim(n.id)
+    const foreground = adjacent.has(n.id) || n.id === pointer || n.id === o.selected ||
+      o.matches?.has(n.id) || o.focus?.has(n.id)
+    const alpha = !coldDimOn && !foreground && (o.selected || pointer)
+      ? (o.selected ? 0.74 : 0.86) : dim(n.id)
     const isSel = n.id === o.selected
     const isHover = n.id === o.hovered
     const isMatch = o.matches?.has(n.id) === true
@@ -1755,28 +1675,8 @@ export function paint(o: PaintOptions) {
     const age = o.motion && born !== undefined ? o.time - born : 9999
     const entry = o.motion && age < 360 ? 0.55 + 0.45 * (age / 360) : 1
 
-    // At 50% a 12px title would occupy six pixels. Keep the card footprint,
-    // status and a readable label on the subject instead of rasterising every line.
-    if (level.shapes && o.layered && cam.k < 0.55 && n.type === 'step' &&
-        !isSel && !isHover && !keyboard && !isMatch && !n.mainLine && !n.aggregate?.folded && n.status !== 'running') {
-      ctx.fillStyle = colors.surface
-      ctx.globalAlpha = alpha * fadeIn(n.id)
-      ctx.fillRect(n.x - n.w, n.y - n.h, n.w * 2, n.h * 2)
-      ctx.fillStyle = color
-      ctx.globalAlpha *= 0.22
-      ctx.fillRect(n.x - n.w, n.y - n.h, n.w * 2, n.h * 2)
-      ctx.globalAlpha = alpha
-      ctx.fillRect(n.x - n.w, n.y - n.h, 2 / cam.k, n.h * 2)
-      if (n.aggregate?.findings) {
-        ctx.fillStyle = colors.caution
-        ctx.fillRect(n.x + n.w - 4 / cam.k, n.y - n.h, 4 / cam.k, 4 / cam.k)
-      }
-      continue
-    }
-
-    if (!level.shapes) {
-      // Dot-level zoom: one dot per node, no pill, no per-node text. The
-      // emphasised node still gets its ring and (below) its label.
+    // Keep the title-bearing node even when other shapes become dots.
+    if (!level.shapes && n.type !== 'intent' && !(o.layered && n.type === 'step')) {
       ctx.globalAlpha = alpha * fadeIn(n.id)
       const r = orbit && !isSel && !isHover && !isMatch && !keyboard
         ? Math.max(1.35 / cam.k, Math.min(10, radiusOf(n))) : dotRadius(n, cam.k)
@@ -1801,13 +1701,14 @@ export function paint(o: PaintOptions) {
         ctx.strokeStyle = keyboard
           ? rings.keyboard
           : isSel
-            ? rings.selection
+            ? color
             : isActiveMatch
               ? rings.activeMatch
               : isMatch
                 ? rings.match
                 : rings.hover
-        ctx.lineWidth = (isSel ? 1.8 : isActiveMatch ? 2.2 : 1.4) / Math.max(cam.k, 0.5)
+        if (isSel && !keyboard) ctx.globalAlpha = 0.6
+        ctx.lineWidth = (keyboard ? 1.6 : isSel ? 1 : isActiveMatch ? 2.2 : 1.4) / cam.k
         ctx.stroke()
         if (isActiveMatch && !isSel) {
           // A soft outer ring makes the active hit read as one subject rather
@@ -1834,14 +1735,14 @@ export function paint(o: PaintOptions) {
 
 
     // New node: expanding ripple, drawn under the glyph.
-    if (o.motion && age < 1100) {
+    if (o.motion && age < 1100 && n.type !== 'project') {
       const k = age / 1100
-      const r = Math.max(radiusOf(n), 9) + k * 26
+      const r = Math.max(radiusOf(n), 9) + k * 14
       ctx.beginPath()
       ctx.arc(n.x, n.y, r, 0, TAU)
       ctx.strokeStyle = color
       ctx.lineWidth = 1.4 / cam.k
-      ctx.globalAlpha = alpha * (1 - k) * 0.55
+      ctx.globalAlpha = alpha * (1 - k) * 0.32
       ctx.stroke()
       ctx.globalAlpha = alpha * fadeIn(n.id)
     }
@@ -1852,9 +1753,9 @@ export function paint(o: PaintOptions) {
     if (o.motion && n.type === 'fact' && age >= 0 && age < 900) {
       const t = age / 900
       ctx.beginPath()
-      ctx.arc(n.x, n.y, Math.max(radiusOf(n), 7) + 16 * (1 - t), 0, TAU)
+      ctx.arc(n.x, n.y, Math.max(radiusOf(n), 7) + 8 * (1 - t), 0, TAU)
       ctx.fillStyle = color
-      ctx.globalAlpha = alpha * 0.2 * (1 - t)
+      ctx.globalAlpha = alpha * 0.09 * (1 - t)
       ctx.fill()
       ctx.globalAlpha = alpha * fadeIn(n.id)
     }
@@ -1867,7 +1768,7 @@ export function paint(o: PaintOptions) {
       ctx.fillStyle = colors.surface
       ctx.fill()
       ctx.strokeStyle = color
-      ctx.lineWidth = (isSel ? 2.4 : 1.2) / cam.k
+      ctx.lineWidth = (isSel ? 1.45 : 1.2) / cam.k
       ctx.stroke()
 
       ctx.beginPath()
@@ -1918,7 +1819,7 @@ export function paint(o: PaintOptions) {
       // The main chain of the intent map gets a firmer outline, so "which way
       // did the engagement actually go" reads before the labels do. Selection
       // still outranks it.
-      ctx.lineWidth = (isSel ? 2.4 : n.mainLine ? 2.1 : 1.4) / cam.k
+      ctx.lineWidth = (isSel || n.mainLine ? 1.5 : 1.2) / Math.max(0.4, cam.k)
       ctx.strokeStyle = color
       ctx.stroke()
       if (n.mainLine && !isSel) {
@@ -1945,39 +1846,34 @@ export function paint(o: PaintOptions) {
       // 药丸里的字一律画出来：选中态只按 selectionLabelAlpha 压暗链外标签，
       // 不再整段跳过（跳过会留下有形状没字的药丸）。project 是画布语境节点，
       // 不参与选中链压暗。
-      // Below 1:1 the pill shrinks with the camera; drawing its title at the
-      // same scale would make 12px text unreadable. The screen-title pass below
-      // draws the very same words at a fixed 12px instead.
-      if (!(screenTitlesActive && o.layered && n.type === 'step')) {
-        const textAlpha = alpha * (n.type === 'project' ? 1 : labelAlpha(n.id))
-        ctx.globalAlpha = textAlpha
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        // The label is pre-wrapped by measureNodes; a node measured before the
-        // wrap pass existed (tests, a stale model) still renders one ellipsised
-        // line instead of nothing.
-        const lines =
-          n.labelLines && n.labelLines.length > 0
-            ? n.labelLines
-            : [fitText(ctx, n.label, w - 16)]
-        const hasModel = n.type === 'step' && Boolean(n.model)
-        const titleLineH = 16
-        const modelLineH = 15
-        const blockH = lines.length * titleLineH + (hasModel ? modelLineH : 0)
-        let ty = n.y - blockH / 2 + titleLineH / 2
-        ctx.font = `600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
-        ctx.fillStyle = color
-        for (const line of lines) {
-          ctx.fillText(line, n.x, ty)
-          ty += titleLineH
-        }
-        if (hasModel) {
-          ctx.font = '500 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
-          ctx.fillStyle = colors.ink2
-          ctx.fillText(fitText(ctx, n.model!, w - 16), n.x, ty)
-        }
-        ctx.globalAlpha = alpha
+      const textAlpha = alpha * (n.type === 'project' ? 1 : labelAlpha(n.id))
+      ctx.globalAlpha = textAlpha
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      // The label is pre-wrapped by measureNodes; a node measured before the
+      // wrap pass existed (tests, a stale model) still renders one ellipsised
+      // line instead of nothing.
+      const lines =
+        n.labelLines && n.labelLines.length > 0
+          ? n.labelLines
+          : [fitText(ctx, n.label, w - 16)]
+      const hasModel = n.type === 'step' && Boolean(n.model)
+      const titleLineH = 16
+      const modelLineH = 15
+      const blockH = lines.length * titleLineH + (hasModel ? modelLineH : 0)
+      let ty = n.y - blockH / 2 + titleLineH / 2
+      ctx.font = `600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
+      ctx.fillStyle = color
+      for (const line of lines) {
+        ctx.fillText(line, n.x, ty)
+        ty += titleLineH
       }
+      if (hasModel) {
+        ctx.font = '500 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+        ctx.fillStyle = colors.ink2
+        ctx.fillText(fitText(ctx, n.model!, w - 16), n.x, ty)
+      }
+      ctx.globalAlpha = alpha
       // The seal badge sits on the top-right corner, outside the label box, so
       // a long goal statement never collides with it. A check is shape, not
       // colour: it survives greyscale and colour-blind palettes.
@@ -2024,7 +1920,7 @@ export function paint(o: PaintOptions) {
       ctx.fillStyle = orbit ? color : colors.surface
       ctx.fill()
       ctx.strokeStyle = color
-      ctx.lineWidth = (isSel ? 2.2 : 1.5) / cam.k
+      ctx.lineWidth = (isSel ? 1.55 : 1.25) / cam.k
       ctx.stroke()
       ctx.restore()
 
@@ -2066,7 +1962,7 @@ export function paint(o: PaintOptions) {
       // fact, so it paints no halo.
       if ((n.evidenceCount ?? 0) > 0) {
         ctx.beginPath()
-        ctx.arc(n.x, n.y, r + 4, 0, TAU)
+        ctx.arc(n.x, n.y, r + 3, 0, TAU)
         ctx.fillStyle = color
         ctx.globalAlpha = alpha * 0.1
         ctx.fill()
@@ -2076,8 +1972,8 @@ export function paint(o: PaintOptions) {
       ctx.arc(n.x, n.y, r, 0, TAU)
       ctx.fillStyle = color
       ctx.fill()
-      ctx.lineWidth = (isSel ? 2 : 1) / cam.k
-      ctx.strokeStyle = isSel ? colors.ink : colors.background
+      ctx.lineWidth = Math.min(1 / cam.k, r * 0.28)
+      ctx.strokeStyle = colors.background
       ctx.stroke()
       // needs_review: the claim asserted a version newer than the last review.
       // A dashed outer ring says "read this before trusting it" without touching
@@ -2148,13 +2044,11 @@ export function paint(o: PaintOptions) {
       // that hid rows without saying how many would be a silent deletion.
       const aggregate = n.aggregate
       if (aggregate) {
-        const bhw = o.layered ? n.w : 8
         const bhh = o.layered ? n.h : 8
         if (aggregate.findings > 0) {
-          const bx = n.x - bhw + 1
-          const by = n.y - bhh - 1
+          const { x: bx, y: by } = findingBadgeAt(n, o.layered)
           ctx.beginPath()
-          ctx.arc(bx, by, 6.5, 0, TAU)
+          ctx.arc(bx, by, FINDING_RADIUS, 0, TAU)
           ctx.fillStyle = colors.caution
           ctx.fill()
           ctx.lineWidth = 1 / Math.max(cam.k, 0.5)
@@ -2235,20 +2129,15 @@ export function paint(o: PaintOptions) {
       }
     }
 
-    // A selected node keeps a standing marker on the canvas. The panel carries
-    // the words; the map must still answer "where is the thing I clicked" after
-    // the pointer leaves. Full alpha and drawn last, so neither the focus dim
-    // nor a hover sweep can hide it.
+    // Keep the node's own hue. A single fine outline leaves space for
+    // evidence and review markers without stacking white borders.
     if (isSel) {
-      nodeRing(ctx, n, o.layered, screenPad(cam.k, 4.5))
-      ctx.strokeStyle = colors.primary
-      ctx.globalAlpha = 0.45
-      ctx.lineWidth = 5 / Math.max(cam.k, 0.5)
+      nodeRing(ctx, n, o.layered, screenPad(cam.k, n.needsReview ? 7 : 3))
+      ctx.strokeStyle = color
+      ctx.globalAlpha = 0.55
+      ctx.lineWidth = 1 / cam.k
       ctx.stroke()
-      ctx.strokeStyle = rings.selection
-      ctx.globalAlpha = 1
-      ctx.lineWidth = 2.2 / Math.max(cam.k, 0.5)
-      ctx.stroke()
+      ctx.globalAlpha = alpha
     }
 
     // Keyboard focus (canvas arrow keys) is a separate ring: the operator can
@@ -2283,20 +2172,16 @@ export function paint(o: PaintOptions) {
     }
   }
 
-  // Every intent keeps its name at overview zoom. Scaling a pill's 12px title
-  // with the camera turned it into a few unreadable pixels and then the label
-  // budget dropped it entirely; both are the same failure of reading a map
-  // while zoomed out. The titles are therefore drawn here in screen space, at a
-  // fixed 12px, for every visible step — not only the selected/running ones —
-  // and the rectangles are handed back for hit-testing so pointing at the
-  // visible name names the same node.
-  if (screenTitlesActive) {
+  // Diamond layouts put titles next to the glyph. Reserve clear space for
+  // focused titles first, then draw those titles last so they stay legible.
+  if (!o.layered || orbit) {
     const priority = (n: GraphNode) => n.id === o.hovered ? 0 : n.id === o.selected || n.id === o.keyboardFocus ||
       n.id === o.activeMatch ? 1 : o.focus?.has(n.id) ? 2 : n.mainLine || n.status === 'running' ? 3 : 4
-    const titles = visible.filter(n => n.type === 'step').sort((a, b) => priority(a) - priority(b))
+    const titles = visible.filter(n => n.type === 'step')
+      .sort((a, b) => priority(a) - priority(b))
     ctx.save()
     ctx.scale(1 / cam.k, 1 / cam.k)
-    ctx.font = '600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.font = '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'center'
     if (orbit && cam.k < 0.9) {
@@ -2305,7 +2190,7 @@ export function paint(o: PaintOptions) {
         const x = root.x * cam.k
         const y = root.y * cam.k
         const label = fitText(ctx, root.label, Math.min(150, o.orbits![0] * cam.k * 1.3))
-        const half = ctx.measureText(label).width / 2 + 12
+        const half = textWidth(ctx, label) / 2 + 12
         ctx.globalAlpha = dim(root.id)
         ctx.beginPath()
         roundRect(ctx, x - half, y - 14, half * 2, 28, 14)
@@ -2319,110 +2204,71 @@ export function paint(o: PaintOptions) {
         boxes.insert({ x1: (x - half) / cam.k, x2: (x + half) / cam.k, y1: (y - 14) / cam.k, y2: (y + 14) / cam.k })
       }
     }
-    const safeLeft = Math.max(6, o.leftInset ?? 0)
-    const safeRight = Math.min(width - 6, width - Math.max(0, o.rightInset ?? 0))
-    const safeTop = 6
-    const safeBottom = height - 6
-    const clampTo = (value: number, low: number, high: number) => low <= high
-      ? Math.min(Math.max(value, low), high)
-      : (low + high) / 2
-    type Placed = {
-      node: GraphNode
-      rank: number
-      lines: string[]
-      x: number
-      y: number
-      halfW: number
-      halfH: number
-    }
-    const placed: Placed[] = []
+    const placed = []
     for (const n of titles) {
       const rank = priority(n)
-      // `measureNodes` already wrapped the title at the same 12px font. A node
-      // that predates that pass (tests, a stale model) wraps here instead of
-      // losing its name to a single-line ellipsis.
-      const lines = n.labelLines && n.labelLines.length > 0
-        ? n.labelLines
-        : wrapText(ctx, n.label, PILL_TEXT_W, 2)
-      let textW = 0
-      for (const line of lines) textW = Math.max(textW, ctx.measureText(line).width)
-      const halfW = Math.max(18, textW / 2 + 8)
-      const lineH = 15
-      const halfH = Math.max(10, (lines.length * lineH + 8) / 2)
-      const nodeX = n.x * cam.k
-      const nodeY = n.y * cam.k
-      const glyph = Math.max(4, Math.max(n.w, n.h) * cam.k)
-      const gap = glyph + 8
-      const candidates = [
-        { x: nodeX, y: nodeY + gap + halfH },
-        { x: nodeX, y: nodeY - gap - halfH },
-        { x: nodeX + gap + halfW, y: nodeY },
-        { x: nodeX - gap - halfW, y: nodeY },
-        { x: nodeX, y: nodeY + gap + halfH + 28 },
-        { x: nodeX, y: nodeY - gap - halfH - 28 },
-      ]
-      // Prefer a spot that neither leaves the readable band nor lands on another
-      // node/title. When there is genuinely no free spot (a dense overview) the
-      // label still draws, clamped into the band, because dropping it is the bug
-      // being fixed.
-      const fits = (c: { x: number; y: number }) => {
-        const left = c.x - halfW + cam.x
-        const right = c.x + halfW + cam.x
-        const top = c.y - halfH + cam.y
-        const bottom = c.y + halfH + cam.y
-        if (left < safeLeft || right > safeRight || top < safeTop || bottom > safeBottom) return false
-        const world = {
-          x1: (c.x - halfW) / cam.k,
-          x2: (c.x + halfW) / cam.k,
-          y1: (c.y - halfH) / cam.k,
-          y2: (c.y + halfH) / cam.k,
-        }
-        return !boxes.overlaps(world, 4 / cam.k)
+      const label = fitText(ctx, n.label, rank < 2 || o.showLabels ? 220 : orbit ? 132 : 190)
+      const half = textWidth(ctx, label) / 2 + 8
+      const anchor = n.x * cam.k
+      let x = anchor
+      const offset = Math.max(8, 8 * cam.k) + 17
+      const sign = n.y * cam.k + cam.y + offset + 12 > height ? -1 : 1
+      let y = n.y * cam.k + sign * offset
+      let clear = false
+      // A neighbour on the same orbit often occupies both vertical slots.
+      // Try the radial sides as well before using a compact unboxed title.
+      const outward = n.x >= 0 ? 1 : -1
+      const slots = orbit ? 10 : 4
+      for (let slot = 0; slot < slots; slot++) {
+        const side = slot === 2 || slot === 3
+        const cx = side ? anchor + (slot === 2 ? outward : -outward) * (half + offset - 10) : anchor
+        const distance = offset + Math.max(0, Math.floor(slot / 2) - 1) * 27
+        const cy = n.y * cam.k + (side ? 0 : (slot % 2 === 0 ? sign : -sign) * distance)
+        if (cy + cam.y < 12 || cy + cam.y > height - 12 || cx + cam.x - half < 0 || cx + cam.x + half > width) continue
+        const box = { x1: (cx - half) / cam.k, x2: (cx + half) / cam.k, y1: (cy - 11) / cam.k, y2: (cy + 11) / cam.k }
+        if (boxes.overlaps(box, 2 / cam.k)) continue
+        boxes.insert(box)
+        x = cx
+        y = cy
+        clear = true
+        break
       }
-      let spot = candidates.find(fits)
-      if (!spot) {
-        const base = candidates[0]
-        spot = {
-          x: clampTo(base.x, safeLeft + halfW - cam.x, safeRight - halfW - cam.x),
-          y: clampTo(base.y, safeTop + halfH - cam.y, safeBottom - halfH - cam.y),
+      // In a crowd keep the name at graph scale, without an opaque box
+      // covering adjacent nodes. Never discard a name to meet a frame budget.
+      if (!clear && rank > 1) {
+        ctx.save()
+        const scale = Math.min(1, cam.k)
+        ctx.scale(scale, scale)
+        ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
+        ctx.fillStyle = colors.ink2
+        ctx.fillText(label, x / scale, (n.y * cam.k + sign * (Math.max(2, 8 * cam.k) + 12 * scale)) / scale)
+        ctx.restore()
+      } else {
+        // Leaders are below the labels and carry no arrow or relation semantics.
+        const dy = y - n.y * cam.k
+        if (Math.abs(dy) > offset + 1) {
+          ctx.globalAlpha = dim(n.id) * 0.5
+          ctx.strokeStyle = nodeColor(n, palette)
+          ctx.lineWidth = 0.8
+          ctx.beginPath()
+          ctx.moveTo(x, n.y * cam.k + Math.sign(dy) * (offset - 14))
+          ctx.lineTo(x, y - Math.sign(dy) * 11)
+          ctx.stroke()
         }
+        placed.push({ n, rank, x, y, half, label })
       }
-      boxes.insert({
-        x1: (spot.x - halfW) / cam.k,
-        x2: (spot.x + halfW) / cam.k,
-        y1: (spot.y - halfH) / cam.k,
-        y2: (spot.y + halfH) / cam.k,
-      })
-      placed.push({ node: n, rank, lines, x: spot.x, y: spot.y, halfW, halfH })
     }
-    // Placement is high-priority first; drawing is the reverse so the label the
-    // operator is acting on stays on top. Hit rectangles follow the same order,
-    // so the topmost drawn name is the first one the pointer picks.
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const label = placed[i]
-      const { node: n, x, y, halfW, halfH } = label
+    for (const { n, rank, x, y, half, label } of placed.reverse()) {
       ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
       ctx.fillStyle = palette.labelBg
       ctx.beginPath()
-      roundRect(ctx, x - halfW, y - halfH, halfW * 2, halfH * 2, 6)
+      roundRect(ctx, x - half, y - 11, half * 2, 22, 6)
       ctx.fill()
-      ctx.strokeStyle = nodeColor(n, palette)
-      ctx.lineWidth = label.rank < 2 ? 1.6 : 1
+      ctx.strokeStyle = rank < 2 ? nodeColor(n, palette) : palette.divider
+      ctx.lineWidth = 1
       ctx.stroke()
-      ctx.fillStyle = label.rank < 2 ? colors.ink : colors.ink2
-      const lineH = 15
-      let ty = y - (label.lines.length * lineH) / 2 + lineH / 2
-      for (const line of label.lines) {
-        ctx.fillText(line, x, ty)
-        ty += lineH
-      }
-      o.hitLabels?.push({
-        id: n.id,
-        x1: cam.x + x - halfW,
-        y1: cam.y + y - halfH,
-        x2: cam.x + x + halfW,
-        y2: cam.y + y + halfH,
-      })
+      ctx.fillStyle = rank < 2 ? colors.ink : colors.ink2
+      ctx.fillText(label, x, y)
     }
     ctx.restore()
   }
@@ -2512,6 +2358,12 @@ export function paint(o: PaintOptions) {
   }
 }
 
+const FINDING_RADIUS = 6.5
+
+function findingBadgeAt(n: GraphNode, layered: boolean) {
+  return { x: n.x - (layered ? n.w : 8) + 1, y: n.y - (layered ? n.h : 8) - 1 }
+}
+
 /**
  * Where the provenance mark sits: the pill's top-left corner in the chain-tree
  * view (the top-right corner already carries retry/attempt/warning badges), just
@@ -2520,8 +2372,14 @@ export function paint(o: PaintOptions) {
  */
 function originMarkAt(n: GraphNode, layered: boolean): { x: number; y: number; r: number } {
   if (n.type === 'ghost') return { x: n.x - 9, y: n.y - 9, r: 3.2 }
-  if (layered) return { x: n.x - n.w + 1, y: n.y - n.h - 3, r: 4.2 }
-  return { x: n.x - 11, y: n.y - 10, r: 4.2 }
+  const r = 4.2
+  if ((n.aggregate?.findings ?? 0) > 0) {
+    // The count owns the corner. Leave room for both strokes and a gap.
+    const badge = findingBadgeAt(n, layered)
+    return { x: badge.x - FINDING_RADIUS - r - 4, y: badge.y, r }
+  }
+  if (layered) return { x: n.x - n.w + 1, y: n.y - n.h - 3, r }
+  return { x: n.x - 11, y: n.y - 10, r }
 }
 
 function drawOriginMark(
@@ -2607,8 +2465,8 @@ function drawHelperSatellites(
     ctx.arc(base.x + i * 6, base.y + (i % 2 === 0 ? 0 : 1.5), 2.1, 0, TAU)
     ctx.fill()
   }
-  // The count is text, so it obeys the same LOD rule as background step titles.
-  if (o.layered || o.showLabels || camK >= LOD_STEP_LABEL_K) {
+  // Auxiliary counts have their own zoom threshold.
+  if (o.layered || o.showLabels || camK >= LOD_HELPER_COUNT_K) {
     ctx.globalAlpha = alpha * pulse
     ctx.fillStyle = markerColor
     ctx.font = `600 9px "JetBrains Mono","Cascadia Code",monospace`

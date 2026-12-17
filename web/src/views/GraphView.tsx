@@ -25,10 +25,11 @@ import {
   ArrowUpRight,
   PanelsTopLeft,
   MonitorPlay,
-  ChevronsUpDown,
   FileText,
   FolderKanban,
+  History,
   LayoutDashboard,
+  ListTree,
   MessagesSquare,
   Moon,
   Paperclip,
@@ -135,12 +136,12 @@ const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
 const NAV = [
   { id: 'overview', label: '概览', icon: LayoutDashboard },
   { id: 'graph', label: '图谱', icon: Waypoints },
-  ...GROUP_TABS.state.tabs,
+  { id: 'state', label: '意图', icon: ListTree },
   { id: 'docs', label: '项目文档', icon: ScrollText },
   { id: 'messages', label: '通信', icon: MessagesSquare },
-  ...GROUP_TABS.runs.tabs,
+  { id: 'runs', label: '运行记录', icon: History },
   { id: 'access', label: '访问与交接', icon: ShieldCheck },
-  { id: 'evidence', label: '证据', icon: Paperclip },
+  { id: 'evidence', label: '漏洞与证据', icon: Paperclip },
   { id: 'playbooks', label: '战场知识', icon: BookMarked },
   { id: 'reports', label: '报告', icon: FileText },
   { id: 'commander', label: '决策', icon: BrainCircuit },
@@ -153,22 +154,19 @@ type NavID = (typeof NAV)[number]['id']
 // Intent, executor and run are distinct destinations. The existing view/tab
 // addresses still open the same records and keep browser history intact.
 const NAV_GROUPS: { label: string; items: readonly NavID[] }[] = [
-  // Read the live state first, talk to the people doing the work next, and
-  // keep reference documents at the end of the section.
-  { label: '项目现场', items: ['overview', 'graph', 'messages', 'docs'] },
-  { label: '意图与执行', items: ['state', 'workers', 'runs', 'actions', 'focus'] },
-  { label: '发现与证据', items: ['evidence', 'playbooks', 'reports'] },
-  { label: '指挥与环境', items: ['commander', 'access', 'runtime'] },
+  // Read the live state first, then the work moving forward, then results and
+  // the command/environment surfaces. State/runs keep their subpages as tabs
+  // instead of flattening them into extra rail entries.
+  { label: '现场', items: ['overview', 'graph', 'messages', 'docs'] },
+  { label: '推进', items: ['state', 'runs'] },
+  { label: '成果', items: ['evidence', 'playbooks', 'reports'] },
+  { label: '指挥', items: ['commander', 'access', 'runtime'] },
 ]
 
-// State and run records keep their old grouped URLs, but each destination
-// now has a dedicated rail entry. Only nested sections restore the last tab.
-function directGroup(view: string): view is 'state' | 'runs' {
-  return view === 'state' || view === 'runs'
-}
-
-function nestedGroup(id: string): id is Exclude<GroupID, 'state' | 'runs'> {
-  return Object.hasOwn(GROUP_TABS, id) && !directGroup(id)
+// Every rail group (state and runs included) keeps its subpages as tabs and
+// restores the last tab when the operator returns to it.
+function nestedGroup(id: string): id is GroupID {
+  return Object.hasOwn(GROUP_TABS, id)
 }
 
 // Old `?view=` ids → merged group + tab (docs/34 §1.1). Plain pages map to
@@ -309,9 +307,17 @@ interface ViewRoute {
 /** A record param already names the tab that renders it: `?view=runs&run=…`
  *  must open 运行记录 even when another tab of that group was visited last. */
 function recordTab(view: ViewID, params: URLSearchParams): TabID | undefined {
-  if (view === 'runs' && params.get('worker')) return 'workers'
-  if (view === 'runs') return 'runs'
-  if (view === 'state') return 'state'
+  if (view === 'runs') {
+    if (params.get('worker')) return 'workers'
+    if (
+      params.get('run') ||
+      params.get('run_group') ||
+      params.get('run_status') ||
+      params.get('call') ||
+      params.get('session')
+    ) return 'runs'
+  }
+  if (view === 'state' && (params.get('intent') || params.get('goal'))) return 'state'
   // 一条漏洞记录由漏洞 tab 渲染；`?vuln=` 单独出现时 resolveRoute 也已补上
   // `view=vulns`，这里保证显式 `?view=evidence&vuln=…` 也打开那个 tab。
   if (view === 'evidence' && params.get('vuln')) return 'vulns'
@@ -371,22 +377,23 @@ function ProjectConsoleLinks({ project }: { project: string }) {
         <span className="saker-wide-label flex-1">全局控制台</span>
         <ArrowUpRight aria-hidden="true" className="saker-wide-label size-4 text-ink-3" />
       </a>
-      <a className="saker-console-action" aria-label="大屏（新标签页打开）"
-        href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
-        <MonitorPlay aria-hidden="true" size={17} /><span className="saker-wide-label">大屏</span>
-      </a>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className="saker-console-action" aria-label="控制台选项" title="控制台选项">
-            <Settings aria-hidden="true" size={16} /><span className="saker-wide-label">选项</span>
-            <ChevronsUpDown aria-hidden="true" className="saker-wide-label size-3.5 text-ink-3" />
+            <Settings aria-hidden="true" size={16} />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" sideOffset={8} className="z-[60] min-w-48 rounded-xl p-1.5">
           <DropdownMenuItem asChild>
-            <a href="/g/?view=settings">
+            <a href={`/g/?view=settings&project=${encodeURIComponent(project)}`}>
               <Settings aria-hidden="true" className="size-4" />
               全局设置
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <a href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" aria-label="大屏（新标签页打开）" title="作战大屏（新标签页打开）">
+              <MonitorPlay aria-hidden="true" className="size-4" /> 大屏
+              <ArrowUpRight aria-hidden="true" className="ml-auto size-3.5 text-ink-3" />
             </a>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={toggle}>
@@ -407,7 +414,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const view = route.view
   const tab = route.tab
   const panelId = useId()
-  const activeNav = directGroup(view) ? tab : view
+  const activeNav = view
   const pageLabel = NAV.find(item => item.id === activeNav)!.label
   const subpages = nestedGroup(view) ? GROUP_TABS[view].tabs : undefined
   const tabLabel = subpages?.find(item => item.id === tab)?.label
@@ -648,7 +655,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   /** Rail clicks and alias navigation: `?view` may be an old view id. */
   function selectView(next: string) {
     const target = resolveView(next)
-    if (target) openView(target.view, { tab: target.tab ?? (directGroup(target.view) ? target.view : undefined) })
+    if (target) openView(target.view, { tab: target.tab })
   }
 
   function openWorker(intentID: string) {
@@ -1020,7 +1027,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           })),
           { id: 'global', label: '全局控制台', group: '态势', icon: LayoutDashboard, select: () => navigate('/g/') },
           { id: 'projects', label: '项目列表', group: '全局', icon: FolderKanban, select: () => navigate('/g/?view=projects') },
-          { id: 'settings', label: '设置', group: '全局', icon: Settings, select: () => navigate('/g/?view=settings') },
+          { id: 'settings', label: '设置', group: '全局', icon: Settings, select: () => window.location.assign(`/g/?view=settings&project=${encodeURIComponent(current)}`) },
           ...projects.map(p => ({ id: 'project:' + p.id, label: p.name, group: '切换项目', hint: p.id, icon: FolderKanban,
             current: current === p.id, select: () => switchProject(p.id) })),
         ]}
@@ -1062,7 +1069,12 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                         active={activeNav === item.id}
                         icon={item.icon}
                         label={item.label}
-                        subpages={nestedGroup(id) ? GROUP_TABS[id].tabs.map(child => child.label).join(' / ') : undefined}
+                        subpages={nestedGroup(id)
+                          ? GROUP_TABS[id].tabs
+                              .filter(child => child.label !== item.label)
+                              .map(child => child.label)
+                              .join(' / ')
+                          : undefined}
                         badge={item.id === 'overview' ? badge?.text : undefined}
                         badgeTitle={item.id === 'overview' ? badge?.title : undefined}
                         onClick={() => selectRail(item.id)}

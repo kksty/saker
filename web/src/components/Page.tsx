@@ -120,7 +120,7 @@ export function Page({ title, status, subtitle, meta, actions, children, scroll 
               </div>
             )}
             {hasTopRow && (
-              <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <div className="saker-page-actions flex min-w-0 flex-wrap items-center gap-2.5">
                 {chrome?.controls}
                 {actions}
               </div>

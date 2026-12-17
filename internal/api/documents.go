@@ -86,7 +86,9 @@ func (s *Server) documentHistory(w http.ResponseWriter, r *http.Request) {
 	if kind == store.DocumentGoal {
 		// The goal document's history is the goal row's own version journal; the
 		// document kind has no rows of its own (the statement is the only copy).
+		var goalID string
 		if g, ok := s.currentGoalDocument(); ok {
+			goalID = g.ID
 			for _, d := range s.Store.GoalDocumentHistory(g.ID) {
 				revisions = append(revisions, documentRevision{Text: d.Text, Revision: d.Revision, UpdatedAt: d.UpdatedAt, UpdatedBy: d.UpdatedBy})
 			}
@@ -95,7 +97,7 @@ func (s *Server) documentHistory(w http.ResponseWriter, r *http.Request) {
 		if len(revisions) > limit {
 			revisions = revisions[:limit]
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"revisions": revisions})
+		writeJSON(w, http.StatusOK, map[string]any{"goal_id": goalID, "revisions": revisions})
 		return
 	}
 	for _, c := range s.Store.History("document", kind) {
@@ -154,15 +156,23 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Text     string `json:"text"`
-		Revision uint64 `json:"revision"`
-		GoalID   string `json:"goal_id"`
+		Text     *string `json:"text"`
+		Revision *uint64 `json:"revision"`
+		GoalID   string  `json:"goal_id"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求体不是合法 JSON")
+	if !decodeOptionalJSON(w, http.MaxBytesReader(w, r.Body, 256<<10), &req) {
 		return
 	}
+	if req.Text == nil || req.Revision == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "document_invalid", "error": "请提交正文 text 和修订号 revision"})
+		return
+	}
+	text, revision := *req.Text, *req.Revision
 	if kind == store.DocumentGoal {
+		if strings.TrimSpace(text) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"code": "document_invalid", "error": "目标文档不能为空"})
+			return
+		}
 		_, ok := s.currentGoalDocument()
 		if !ok {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": "没有未收口的目标可写", "code": "document_no_open_goal"})
@@ -176,9 +186,9 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 	// later mount change cannot make the ledger lie about who saved.
 	by := documentAuthor(r)
 	if kind == store.DocumentGoal {
-		doc, err = s.Store.SaveCurrentGoalStatement(req.Revision, req.GoalID, req.Text, by)
+		doc, err = s.Store.SaveCurrentGoalStatement(revision, req.GoalID, text, by)
 	} else {
-		doc, err = s.Store.SaveDocument(req.Revision, kind, req.Text, by)
+		doc, err = s.Store.SaveDocument(revision, kind, text, by)
 	}
 	if errors.Is(err, store.ErrDocumentConflict) {
 		current := s.documentsView()[kind]
@@ -193,7 +203,7 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if doc.Revision != req.Revision {
+	if doc.Revision != revision {
 		s.recordAction("document_save", kind, doc.Text)
 		s.wakeAfterOperatorWrite(r, "document")
 	}
@@ -201,6 +211,6 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 	// the one that is really stored, and changed=false says why it did not move.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"revision": doc.Revision, "updated_at": doc.UpdatedAt,
-		"changed": doc.Revision != req.Revision,
+		"changed": doc.Revision != revision,
 	})
 }

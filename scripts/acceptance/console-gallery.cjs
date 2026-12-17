@@ -42,7 +42,8 @@ const startupRoutes = {
 // is the premise of every root direction, so its chain closure is the whole map.
 // That is the case that must open on the main path instead of lighting 200 of
 // 301 nodes. Offline sample data only.
-const hubArg = argv.includes('--hub');
+const measureUI = argv.includes('--measure-ui');
+const hubArg = measureUI || argv.includes('--hub');
 // --expand opens every <details> before the shot (tool failure reasons, legend).
 const expandArg = argv.includes('--expand');
 const searchArg = argValue('search');
@@ -474,14 +475,14 @@ const fixtureGraph = {
   facts_total: fixtureFacts.length, intents_total: 2, goals_total: 0, edges_total: 8, boundary_total: 0,
 };
 
-const hubIntents = Array.from({ length: 60 }, (_, i) => ({
+const hubIntents = Array.from({ length: measureUI ? 600 : 60 }, (_, i) => ({
   id: `in_h${i}`, title: `示例意图 ${i + 1}`, status: 'done', attempts: 1,
-  created_at: `2026-11-16T09:${String(i).padStart(2, '0')}:00+08:00`,
-  updated_at: `2026-11-16T09:${String(i).padStart(2, '0')}:30+08:00`, node: 'local', notes: [],
+  created_at: `2026-11-16T09:${String(i % 60).padStart(2, '0')}:00+08:00`,
+  updated_at: `2026-11-16T09:${String(i % 60).padStart(2, '0')}:30+08:00`, node: 'local', notes: [],
 }));
 const hubFacts = hubIntents.flatMap((it, i) => [0, 1, 2, 3].map((j) => fixtureFactOf(
   `f_h${i}_${j}`, `示例产出 ${i + 1}-${j + 1}`, 'low',
-  `2026-11-16T09:${String(i).padStart(2, '0')}:${String(10 + j * 5).padStart(2, '0')}+08:00`,
+  `2026-11-16T09:${String(i % 60).padStart(2, '0')}:${String(10 + j * 5).padStart(2, '0')}+08:00`,
 )));
 hubFacts.forEach((f, i) => { f.intent_id = hubIntents[Math.floor(i / 4)].id; });
 const fixtureHubGraph = {
@@ -811,7 +812,9 @@ function api(url) {
           .map(kind => ({ kind, state: 'none', count: 0, items: [] })),
       },
     };
-    case 'projects': return { projects: [project, { ...project, id: 'fixture-archive', name: '交接归档示例',
+    case 'projects': return { projects: measureUI
+      ? Array.from({ length: 300 }, (_, i) => ({ ...project, id: i ? 'sample-' + i : 'fixture', name: '离线示例 ' + i }))
+      : [project, { ...project, id: 'fixture-archive', name: '交接归档示例',
       running: 0, intents: 8, facts: 16, evidence: 24,
       // One project pins reviews closed; the first one follows the instance default.
       reviews_disabled: true, reviews_disabled_effective: false }], max_runs: 3, round_timeout_seconds: 900,
@@ -1147,6 +1150,12 @@ function api(url) {
       }
       assert.fail(message);
     }
+    if (argv.includes('--orbit')) await call('Page.addScriptToEvaluateOnNewDocument', {
+      source: "localStorage.setItem('saker.graph.layout', 'orbit')",
+    });
+    if (measureUI) await call('Page.addScriptToEvaluateOnNewDocument', {
+      source: "localStorage.setItem('saker.graph.view', 'fact')",
+    });
     const captured = [];
     const startup = {};
     for (const id of selectedPages) {
@@ -1571,11 +1580,18 @@ function api(url) {
         assert.ok(await evaluate(`(() => {
           const canvas = document.querySelector('[data-testid="graph-canvas"]');
           const ctx = canvas.getContext('2d');
-          const actual = ctx.getImageData(1, 2, 1, 1).data;
+          const actual = ctx.getImageData(0, 0, canvas.width, 4).data;
           const sample = document.createElement('canvas').getContext('2d');
           sample.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
           sample.fillRect(0, 0, 1, 1);
-          return actual.every((channel, i) => channel === sample.getImageData(0, 0, 1, 1).data[i]);
+          // Pan and zoom can put the old (1,2) sample on a dot or a tinted
+          // lane. Check the untinted part of the strip against the exact token.
+          const base = sample.getImageData(0, 0, 1, 1).data;
+          let matches = 0;
+          for (let i = 0; i < actual.length; i += 4) {
+            if (base.every((value, channel) => actual[i + channel] === value)) matches++;
+          }
+          return matches >= canvas.width / 2;
         })()`), 'graph canvas base follows the current theme');
       }
       if (id === 'workers') assert.ok(await evaluate('!document.body.innerText.includes("造人") && !document.body.innerText.includes("造一个人")'));
@@ -1652,7 +1668,8 @@ function api(url) {
           'element outside the viewport on ' + id + ' at ' + width + 'px: ' + JSON.stringify(overflow.bad.slice(0, 5)),
         );
       }
-      // The header token panel is left-anchored below `lg` (1024) and right-
+      // Narrow graph headers anchor to the metadata row to avoid clipping.
+      // Other token panels are left-anchored below `lg` (1024) and right-
       // anchored above it. Both anchors must end up inside the viewport, so the
       // assertion is the same condition on every width — checking only <=700
       // left the whole 701–1023 left-anchored range untested, and the switch
@@ -1671,6 +1688,8 @@ function api(url) {
         return {
           left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width),
           capsuleLeft: Math.round(h.left), capsuleRight: Math.round(h.right),
+          metaRight: matchMedia('(width < 48rem)').matches
+            ? host.closest('.saker-graph-meta')?.getBoundingClientRect().right : undefined,
           lg: matchMedia('(min-width: 1024px)').matches,
         };
       })()`);
@@ -1685,7 +1704,8 @@ function api(url) {
         const anchoredRight = Math.abs(tokenPanel.right - tokenPanel.capsuleRight) <= 1;
         const anchoredLeft = Math.abs(tokenPanel.left - tokenPanel.capsuleLeft) <= 1;
         assert.equal(
-          tokenPanel.lg ? anchoredRight : anchoredLeft,
+          tokenPanel.metaRight != null ? Math.abs(tokenPanel.right - tokenPanel.metaRight) <= 1 :
+            tokenPanel.lg ? anchoredRight : anchoredLeft,
           true,
           'token panel anchored to the wrong side at ' + width + 'px (lg=' + tokenPanel.lg + '): ' + JSON.stringify(tokenPanel),
         );
@@ -1700,6 +1720,64 @@ function api(url) {
       assert.ok(png.length > (id === 'evidence-preview' ? 8000 : 15000), `unexpectedly small screenshot of ${id}`);
       fs.writeFileSync(path.join(out, name), png);
       captured.push({ page: id, file: path.relative(root, path.join(out, name)), width, height, theme: themeArg || 'default', bytes: png.length });
+      // Opt-in synthetic workload. Keep the fixture, browser and interaction
+      // sequence identical when comparing two --web builds.
+      if (measureUI && id === 'graph-map') {
+        await evaluate("document.querySelector('[aria-label=适配画布]').click()");
+        await pause(500);
+        console.log('graph', await evaluate(`(async () => {
+          const canvas = document.querySelector('[data-testid="graph-canvas"]');
+          const rect = canvas.getBoundingClientRect();
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+          const times = [];
+          for (let i = 0; i < 60; i++) {
+            const start = await frame();
+            canvas.dispatchEvent(new WheelEvent('wheel', { bubbles:true, cancelable:true,
+              clientX:rect.left+rect.width/2, clientY:rect.top+rect.height/2, deltaY:i%2 ? 24 : -24 }));
+            times.push((await frame()) - start);
+          }
+          times.sort((a,b) => a-b);
+          return { size:canvas.getAttribute('aria-label'), gapP95:times[56], ...JSON.parse(canvas.dataset.frameMs) };
+        })()`));
+      }
+      if (measureUI && id === 'settings') {
+        console.log('settings', await evaluate(`(async () => {
+          const panel = document.getElementById('settings-panel-projects');
+          const count = () => panel.querySelectorAll('fieldset').length;
+          const hiddenCards = count();
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+          const start = performance.now();
+          document.getElementById('settings-tab-projects').click();
+          await frame(); await frame();
+          const openMs = performance.now() - start, visibleCards = count();
+          const input = document.querySelector('[aria-label="筛选项目设置"]');
+          const before = performance.now();
+          for (const query of ['1', '12', '123', '']) {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            await frame(); await frame();
+          }
+          return {hiddenCards, visibleCards, openMs, filterMs:performance.now() - before};
+        })()`));
+      }
+      if (id === 'graph-map' && argv.includes('--check-camera')) {
+        // Reproduce opening an extreme overview left by a previous fit.
+        const origin = await evaluate('performance.timeOrigin');
+        await evaluate("localStorage.setItem('saker.graph.camera:fixture', JSON.stringify({x: 15, y: 15, k: 0.04}))");
+        await call('Page.reload', { ignoreCache: true });
+        await waitFor(`performance.timeOrigin !== ${origin} && document.body.innerText.includes('快照已载') &&
+          !!document.querySelector('[data-testid="graph-canvas"]')`, 'graph reload finished');
+        await pause(300);
+        const zoom = await evaluate("parseFloat(document.querySelector('.saker-graph-zoom').textContent)");
+        assert.ok(zoom >= 82 && zoom <= 100, 'readable scale after refresh, got ' + zoom);
+        if (width >= 1024) {
+          await evaluate("document.querySelector('[aria-label=放大图谱]').click()");
+          await waitFor(`parseFloat(document.querySelector('.saker-graph-zoom').textContent) > ${zoom}`, 'minimap zoom in');
+          await evaluate("document.querySelector('[aria-label=恢复图谱原始比例]').click()");
+          await waitFor("document.querySelector('.saker-graph-zoom').textContent === '100%'", 'minimap reset');
+        }
+        await evaluate("localStorage.removeItem('saker.graph.camera:fixture')");
+      }
       if (!clickArg && (id === 'knowledge' || id === 'settings')) {
         // The old knowledge tabs controlled no panel. Settings previously hid
         // instance defaults deep in the model form. Check real layout and ids.
@@ -1992,9 +2070,10 @@ function api(url) {
             const home = ${footerButton('a[href="/g/"]')}?.getBoundingClientRect();
             const trigger = ${menuTrigger}.getBoundingClientRect();
             return home?.width > 0 && home.top === trigger.top && home.right <= trigger.left
-              && !(${settings}) && !(${light});
+              && !(${settings}) && !(${light}) && !(${menuItem("大屏")});
           })()`), 'project footer hides settings and theme until the menu opens');
           await pointerClick(menuTrigger);
+          assert.ok(await evaluate(`(${menuItem('大屏')})?.getAttribute('href') === '/p/fixture/wall'`), 'wall opens from the options menu');
           assert.ok(await evaluate(`(${settings})?.getBoundingClientRect().bottom <= ${menuTrigger}.getBoundingClientRect().top`), 'project menu opens above the footer');
         }
         assert.ok(await evaluate(`document.documentElement.classList.contains('dark') && Boolean(${light})`), 'the default theme is dark');
@@ -2028,12 +2107,13 @@ function api(url) {
           if (!settingsReady) await pause(50);
         }
         assert.ok(settingsReady, 'settings content renders after navigation from the footer');
-        assert.ok(await evaluate(`location.pathname === '/g/' && location.search === '?view=settings'`), 'footer opens global settings');
+        assert.ok(await evaluate(`location.pathname === '/g/' && new URLSearchParams(location.search).get('view') === 'settings'`), 'footer opens global settings');
         if (mobile) {
           assert.ok(await evaluate(`!document.querySelector('[role="dialog"][data-state="open"]')`), 'settings closes the mobile drawer');
-        } else {
-          assert.ok(await evaluate(`document.querySelector('aside[aria-label="全局控制台导航"] nav[aria-label="控制台设置"] button')?.getAttribute('aria-current') === 'page'`), 'footer marks settings as the current page');
         }
+        assert.ok(await evaluate(`!document.querySelector('aside[aria-label="全局控制台导航"]') &&
+          Boolean(document.querySelector('nav[aria-label="设置导航"] a[href="${projectRail ? '/p/fixture/' : '/g/'}"]'))`),
+          'settings has a dedicated page and a return link to the originating workspace');
         if (projectRail) {
           assert.ok(await evaluate(`!document.documentElement.classList.contains('dark')`), 'theme survives the move from project to global settings');
           await evaluate(`localStorage.removeItem('aspect-theme')`);

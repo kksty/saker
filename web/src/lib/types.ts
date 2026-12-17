@@ -3066,7 +3066,7 @@ export interface ProjectDocument {
 }
 
 export interface DocumentsResponse {
-  documents: Record<DocumentKind, ProjectDocument>
+  documents: Record<Exclude<DocumentKind, 'goal'>, ProjectDocument> & { goal?: ProjectDocument }
 }
 
 export interface DocumentRevision {
@@ -3083,6 +3083,7 @@ export interface DocumentRevision {
 }
 
 export interface DocumentHistoryResponse {
+  goal_id?: string
   revisions: DocumentRevision[]
 }
 

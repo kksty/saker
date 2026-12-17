@@ -134,8 +134,16 @@ func TestContinueDoneIntentResumesTheSameSession(t *testing.T) {
 	if !strings.Contains(req.Prompt, "## 上一轮") || !strings.Contains(req.Prompt, "## 继续的方式") {
 		t.Fatalf("continue prompt lacks the structured handover:\n%s", req.Prompt)
 	}
-	if !strings.Contains(req.Prompt, "操作员备注：把越权链补完整") {
-		t.Fatalf("continue prompt lost the operator note:\n%s", req.Prompt)
+	if !strings.Contains(req.Prompt, "## 操作员最新指令\n```\n把越权链补完整\n```") {
+		t.Fatalf("continue prompt lost the operator directive at the top:\n%s", req.Prompt)
+	}
+	if strings.Contains(req.Prompt, "操作员备注") || strings.Count(req.Prompt, "把越权链补完整") != 1 {
+		t.Fatalf("operator directive is mislabelled or duplicated in the continuation:\n%s", req.Prompt)
+	}
+	noteAt := strings.Index(req.Prompt, "把越权链补完整")
+	assignmentAt := strings.Index(req.Prompt, "## 本轮指派")
+	if noteAt < 0 || assignmentAt < 0 || noteAt > assignmentAt {
+		t.Fatalf("operator directive is not before the rebuilt assignment (note=%d assignment=%d):\n%s", noteAt, assignmentAt, req.Prompt)
 	}
 	if strings.Contains(req.Prompt, "完整任务书不再重发") {
 		t.Fatalf("continue still tells the model the brief was not re-sent:\n%s", req.Prompt)
@@ -143,8 +151,17 @@ func TestContinueDoneIntentResumesTheSameSession(t *testing.T) {
 	if !strings.HasPrefix(req.Prompt, continuationBriefHeader) {
 		t.Fatalf("continue did not lead with the authoritative brief:\n%s", req.Prompt)
 	}
-	if !strings.Contains(req.Prompt, "## 事实写入") || !strings.Contains(req.Prompt, "## 简报") {
-		t.Fatalf("continue did not carry the current brief:\n%s", req.Prompt)
+	if !strings.Contains(req.Prompt, "## 事实写入") || !strings.Contains(req.Prompt, "## 本轮指派") {
+		t.Fatalf("continue did not carry the current hard brief:\n%s", req.Prompt)
+	}
+	// A note-led continuation keeps hard material but does not re-inject the
+	// optional recall: the session already holds the old brief, and the current
+	// facts stay readable from the manifest / by id.
+	if strings.Contains(req.Prompt, "## 简报") || strings.Contains(req.Prompt, "## 可复用打法") {
+		t.Fatalf("note-led continue re-injected optional recall:\n%s", req.Prompt)
+	}
+	if !strings.Contains(req.Prompt, "本轮由操作员的直接指令主导") {
+		t.Fatalf("note-led continue did not state the focused omission:\n%s", req.Prompt)
 	}
 
 	run, ok := s.Store.GetRun(runID)
@@ -198,6 +215,24 @@ func (nativeMarkerBlockingExec) CanResume(_ string, workDir string) bool {
 }
 
 // The console route answers 202 with the resume contract the dialog shows.
+func TestContinueResumeNoteIsNotAnOperatorRemark(t *testing.T) {
+	// Pause/restart recovery uses the same continuation builder with a short
+	// control-plane note. It is not an operator instruction: operator notes on
+	// continue/steer now arrive as the dispatcher's leading directive.
+	p := (&Server{}).continuePrompt(
+		model.Intent{ID: "in_x", Title: "继续"},
+		model.Run{ID: "r_x", Status: model.RunCanceled},
+		"项目暂停或进程重启后恢复",
+		"",
+	)
+	if strings.Contains(p, "操作员备注") {
+		t.Fatalf("system resume note is mislabelled as an operator remark:\n%s", p)
+	}
+	if !strings.Contains(p, "本轮恢复说明：项目暂停或进程重启后恢复") {
+		t.Fatalf("continue prompt lost the resume note:\n%s", p)
+	}
+}
+
 func TestContinueEndpointAcceptsFinishedDirection(t *testing.T) {
 	s, ex, in, prev := finishedServer(t, model.StatusDone, model.RunDone, true)
 
@@ -392,6 +427,11 @@ func TestContinueAfterCompactionInjectsWorkerNote(t *testing.T) {
 	// history and must not outrank the ledger.
 	if !strings.HasPrefix(prompt, continuationBriefHeader) || !strings.Contains(prompt, "## 事实写入") {
 		t.Fatalf("compacted continue did not carry the current brief:\n%s", prompt)
+	}
+	// No operator directive means the normal brief: optional recall is still
+	// sent, and no operator-lead section appears.
+	if !strings.Contains(prompt, "## 简报") || strings.Contains(prompt, "## 操作员最新指令") {
+		t.Fatalf("plain continue changed the optional-summary policy:\n%s", prompt)
 	}
 }
 

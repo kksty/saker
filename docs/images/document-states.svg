@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 490" role="img" aria-labelledby="title desc">
+  <title id="title">项目文档的保存、冲突与历史核对</title>
+  <desc id="desc">草稿绑定开始编辑时的目标和修订号。冲突后保留草稿，目标切换时不能直接提交。历史与卡片身份及修订号相符时才展示。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 7 4 0 8Z" fill="#556d87"/></marker>
+    <style>
+      text{font:16px "Microsoft YaHei","PingFang SC",sans-serif;text-anchor:middle;fill:#173550}
+      .title{font-size:19px;font-weight:bold;text-anchor:start}
+      .small{font-size:14px;fill:#455e76}
+      .edge{fill:none;stroke:#556d87;stroke-width:1.7;marker-end:url(#arrow)}
+      .node{fill:#e4efff;stroke:#afcbe8}
+      .ok{fill:#dcf4ed;stroke:#8bcbbb}
+      .warn{fill:#fff1d8;stroke:#dfb466}
+    </style>
+  </defs>
+  <rect width="1000" height="490" rx="16" fill="#f8fafd"/>
+  <text class="title" x="28" y="38">01　编辑与保存</text>
+  <g class="node">
+    <rect x="28" y="80" width="150" height="52" rx="10"/>
+    <rect x="259" y="80" width="156" height="52" rx="10"/>
+    <rect x="500" y="80" width="178" height="52" rx="10"/>
+  </g>
+  <rect class="ok" x="785" y="80" width="186" height="52" rx="10"/>
+  <rect class="warn" x="500" y="195" width="178" height="52" rx="10"/>
+  <rect class="warn" x="785" y="195" width="186" height="52" rx="10"/>
+  <text x="103" y="112">读取当前版</text><text x="337" y="112">保留草稿与原版号</text>
+  <text x="589" y="112">核对身份与修订号</text><text x="878" y="112">已保存，重读当前版</text>
+  <text x="589" y="227">保留草稿，刷新核对</text><text x="878" y="227">复制草稿后取消编辑</text>
+  <path class="edge" d="M178 106H259"/><path class="edge" d="M415 106H500"/><path class="edge" d="M678 106H785"/>
+  <path class="edge" d="M589 132V195"/><path class="edge" d="M500 221H337V132"/><path class="edge" d="M678 221H785"/>
+  <g class="small">
+    <text x="218" y="96">编辑</text><text x="458" y="96">提交</text><text x="731" y="96">写入成功</text>
+    <text x="667" y="168">冲突或保存失败</text><text x="417" y="208">同一目标，确认新版</text><text x="732" y="208">切换或消失</text>
+    <text x="500" y="284">起点和内置约束可显式清空。缺少正文或修订号会被拒绝。终点另需匹配目标，正文不能为空。</text>
+  </g>
+  <path d="M28 309H972" stroke="#d1dcea"/>
+  <text class="title" x="28" y="345">02　核对历史</text>
+  <rect class="node" x="28" y="383" width="150" height="52" rx="10"/>
+  <rect class="node" x="259" y="383" width="250" height="52" rx="10"/>
+  <rect class="ok" x="666" y="345" width="305" height="52" rx="10"/>
+  <rect class="warn" x="666" y="419" width="305" height="52" rx="10"/>
+  <path class="edge" d="M178 409H259"/><path class="edge" d="M509 409H553V371H666"/><path class="edge" d="M553 409V445H666"/>
+  <text x="103" y="415">展开历史</text><text x="384" y="415">目标 ID 与最新修订号都一致？</text>
+  <text class="small" x="609" y="361">一致</text><text class="small" x="609" y="435">不一致</text>
+  <text x="818" y="377">展示历史，标明当前版</text><text x="818" y="451">隐藏不匹配记录，提示刷新两处</text>
+</svg>

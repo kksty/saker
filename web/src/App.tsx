@@ -95,7 +95,7 @@ function ProjectApp({ pid }: { pid: string }) {
 
   return (
     <IOAStreamProvider key={pid}>
-      <OperatorAlerts projectID={pid} />
+      <OperatorAlerts key={pid} projectID={pid} />
       {/* The project index and board effects commit while the shell loads. */}
       <Suspense fallback={<Boot />}>
         <GraphView

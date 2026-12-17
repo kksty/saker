@@ -68,6 +68,32 @@ func TestVerifiedOnlyGuidanceSeparatesPremisesFromLeads(t *testing.T) {
 // F12.4: the mandatory handoff contract is the one place that defines the
 // declaration schema; the collaborate skill defers to it instead of repeating a
 // competing example.
+// Executor handoffs have one route: the commander. The participant surface
+// rejects messages to the operator (403), and the skill itself says so; a
+// parallel "commander or operator" branch would send the executor into that
+// wall and split coordination between two inboxes.
+func TestExecutorHandoffRoutesThroughCommander(t *testing.T) {
+	skill := readSkillAsset(t, "collaborate")
+	for _, banned := range []string{
+		"交给指挥官或操作员",
+		"由指挥官或操作员判断",
+		"由指挥官或操作员重开",
+	} {
+		if strings.Contains(skill, banned) {
+			t.Errorf("executor skill still hands work to the operator (%q):\n%s", banned, skill)
+		}
+	}
+	for _, want := range []string{
+		"发给指挥官",
+		"交给指挥官派发",
+		"由指挥官判断",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("executor skill lost its commander handoff route (%q)", want)
+		}
+	}
+}
+
 func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 	var b strings.Builder
 	writeHandoff(&b, "")
@@ -408,7 +434,7 @@ func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
 		})
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(p, "清单已截断") || !strings.Contains(p, "GET /api/intents") {
+	if !strings.Contains(p, "清单已截断") || !strings.Contains(p, "GET $SAKER_BATTLE/intents") {
 		t.Fatalf("truncated list has no stable pointer:\n%s", p)
 	}
 	if strings.Contains(p, "…（清单已截断）\n") {
@@ -512,6 +538,7 @@ func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 				"按本轮 run_id 和账本版本确认清单",
 				"不要把整份文件读进上下文",
 				"premises_query",
+				"本轮输入与 focus/graph 文件里的 `/api` 查询路径（含 `*_query` 和行的 `query`）都是项目面逻辑路径",
 			} {
 				if !strings.Contains(p, want) {
 					t.Errorf("material prompt missing the required run-input pointer %q:\n%s", want, p)
@@ -528,8 +555,8 @@ func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 		"`" + runInputFile + "` 与 context 文件可跳过",
 		"优先用原生只读工具",
 		untrustedInputSection(),
-		"GET /api/focus?intent=<id>",
-		"GET /api/facts/<id>",
+		"GET $SAKER_BATTLE/focus?intent=<id>",
+		"GET $SAKER_BATTLE/facts/<id>",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("no-material prompt missing %q:\n%s", want, p)
@@ -565,8 +592,8 @@ func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 	}
 }
 
-// The read tools differ on what a cut page means. focus/facts/changes paginate
-// with limit/cursor; board/wake/readiness have neither, and their tool
+// The read tools differ on what a cut page means. focus/facts/changes/playbooks
+// paginate with limit/cursor; board/wake/readiness have neither, and their tool
 // descriptions say what to read instead. The old blanket "分页标记不是全集，
 // 截断时换小页重试" told a run to retry board/readiness with a smaller page
 // they do not accept, and made a truncated page read like a missing cursor.
@@ -583,7 +610,7 @@ func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := BuildPrompt(db, in, "", "", "", 0, true)
 			for _, want := range []string{
-				"saker_focus / saker_facts / saker_changes 带 limit/cursor，按工具说明续读，truncated 时按说明缩小页重试",
+				"saker_focus / saker_facts / saker_changes / saker_playbooks 带 limit/cursor，按工具说明续读，truncated 时按说明缩小页重试",
 				"saker_board / saker_wake / saker_readiness 没有 limit/cursor，被截断时按各自工具说明改用次级读取或 HTTP/API 读完整内容",
 				"截断或未列出不表示没有后页或不存在",
 			} {
@@ -597,5 +624,33 @@ func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Executor task books must name the actual project-face and participant-face
+// bases. A bare /api path is a control-plane root path, not the /p/<id>/api or
+// /agent/<id>/api mount the executor environment exposes, so a literal copy
+// would 404 before reaching the ledger.
+func TestTaskBookQualifiesProjectReadsAndParticipantWrites(t *testing.T) {
+	db := testDB()
+	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	for _, want := range []string{
+		"事实按 ID 用 `saker_facts` 读（HTTP 兜底 `GET $SAKER_BATTLE/facts/<id>`）",
+		"GET $SAKER_BATTLE/focus?intent=<id>",
+		"POST $SAKER_AGENT/facts/<id>/withdraw",
+		"去掉 `/api` 接 `$SAKER_BATTLE`",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("task book missing base-qualified route %q:\n%s", want, p)
+		}
+	}
+	for _, banned := range []string{
+		"GET /api/facts/<id>",
+		"GET /api/focus?intent=<id>",
+		"POST /api/facts/<id>/withdraw",
+	} {
+		if strings.Contains(p, banned) {
+			t.Errorf("task book still tells the executor to use a bare route %q:\n%s", banned, p)
+		}
 	}
 }

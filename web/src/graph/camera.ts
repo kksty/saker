@@ -10,6 +10,13 @@ import type { Camera } from './render'
  * deliberately inert.
  */
 export const OPEN_ZOOM = 1
+export const MIN_OPEN_ZOOM = 0.82
+
+// A saved overview can be far below text size. Reframe those views on open
+// only. Manual fit and live polling still use the full camera range.
+export function readableCamera(saved: Camera | null): Camera | null {
+  return saved && saved.k >= MIN_OPEN_ZOOM && saved.k <= 4 ? saved : null
+}
 
 /** A node's drawn footprint in graph coordinates: anchor + half extents, label
  *  margin included. The canvas derives these from the rendered shape, so this
@@ -130,4 +137,18 @@ export function focusCamera(
     x: left + bandW / 2 - target.x * k,
     y: bandH / 2 - target.y * k,
   }
+}
+
+/** An incomplete outer ring must not pull the hub off centre. Fit the
+ * innermost neighbours before spending space on distant rings. */
+export function orbitOpeningCamera(radii: readonly number[], width: number, height: number): Camera | null {
+  const first = radii[0]
+  const outer = radii.at(-1)
+  if (!first || !outer || width <= 0 || height <= 0) return null
+  const room = Math.max(1, Math.min(width - 96, height - 120) / 2)
+  // Orbit captions use screen pixels. If the full set fits at half scale,
+  // include the outer branches without shrinking any of their titles.
+  const fit = room / outer
+  const k = Math.min(1, fit >= 0.5 ? fit : Math.min(MIN_OPEN_ZOOM, room / first))
+  return { x: width / 2, y: height / 2, k: Math.max(0.02, k) }
 }

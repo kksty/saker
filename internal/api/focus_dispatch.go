@@ -110,7 +110,7 @@ func writeFocusFilesAt(workDir, prefix string, db store.DB, intentID string) err
 		FactQuery:     "/api/facts?intent=" + intentID,
 		Premises:      path.Join(prefix, ".saker/context.json"),
 		PremisesQuery: retrieval.FocusPremisesQuery(intentID),
-		Experience:    "/api/experience?intent=" + intentID,
+		Experience:    "/api/experience?intent=" + intentID + "&projection=index",
 		ReasonCounts:  retrieval.FocusReasonCounts(items),
 		Contract:      retrieval.FocusContractValue(),
 	}

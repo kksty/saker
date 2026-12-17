@@ -2,6 +2,7 @@
 // pagination flows, using react-test-renderer + createTestServer (no jsdom).
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
@@ -245,6 +246,33 @@ test('inline LabelMenu onPick calls api.labelVulns once and reloads the list', a
   })
   assert.deepEqual(labelCalls, [{ ids: ['gv_1'], label: 'confirmed' }])
   assert.equal(listCalls, 2)
+})
+
+test('picking a label inside the row menu stops the click before the row opens', async () => {
+  // The menu is a portal, but React events still bubble through the component
+  // tree: an unguarded item click reached the row's onClick and opened the
+  // detail sheet as well as relabelling. The menu content must swallow it.
+  const source = await readFile(fileURLToPath(new URL('../src/views/Vulns.tsx', import.meta.url)), 'utf8')
+  const labelMenu = source.slice(source.indexOf('export function LabelMenu'), source.indexOf('export function Vulns'))
+  assert.match(
+    labelMenu,
+    /<DropdownMenuContent[\s\S]*?onClick=\{\(e\) => e\.stopPropagation\(\)\}/,
+    'menu content clicks must not reach the row',
+  )
+})
+
+test('the selected filter chip uses a neutral wash, not the red accent', async () => {
+  const chip = await readFile(fileURLToPath(new URL('../packages/ui/src/chip.tsx', import.meta.url)), 'utf8')
+  assert.match(chip, /border-ink\/25 bg-surface-3 font-semibold text-ink shadow-sm/)
+  assert.ok(!chip.includes('border-primary/45'), 'the old red-outline selection is gone')
+  assert.ok(!chip.includes('inset_0_-2px_0_var(--primary)'), 'and so is the red underline')
+})
+
+test('the vulnerability 详情 / 复现 body uses the compact reading size', async () => {
+  const source = await readFile(fileURLToPath(new URL('../src/views/Vulns.tsx', import.meta.url)), 'utf8')
+  const css = await readFile(fileURLToPath(new URL('../src/app.css', import.meta.url)), 'utf8')
+  assert.match(source, /className="saker-vuln-doc saker-inset rounded-lg p-3"/)
+  assert.match(css, /\.saker-vuln-doc \.saker-reading-copy \{\s*font-size: 12px;/)
 })
 
 test('selecting two rows and picking a batch label sends both ids once and clears selection', async () => {
@@ -498,4 +526,14 @@ test('page size Select resets page and requests the chosen pageSize', async () =
   const p = new URLSearchParams((globalThis as any).window.location.search)
   assert.equal(p.has('page'), false)
   assert.equal(calls[calls.length - 1].pageSize, 50)
+})
+
+test('vulnerability summaries wrap at words and only break oversized tokens', async () => {
+  // `overflow-wrap: anywhere` (saker-break) turned every English word into a
+  // break opportunity, so URLs and JSON keys were chopped mid-word even when
+  // moving the token to the next line would have fit.
+  const source = await readFile(fileURLToPath(new URL('../src/views/Vulns.tsx', import.meta.url)), 'utf8')
+  assert.match(source, /className="whitespace-pre-wrap break-words text-\[13px\] leading-relaxed text-ink-2"/)
+  assert.match(source, /className="mt-1 line-clamp-2 break-words text-\[12px\] leading-relaxed text-ink-2"/)
+  assert.ok(!source.includes('saker-break whitespace-pre-wrap'), 'the summary no longer uses everywhere-breaking')
 })
