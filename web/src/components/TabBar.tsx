@@ -62,6 +62,7 @@ export function TabBar<T extends string>({
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const current = tabs.findIndex((item) => item.id === tab)
     switch (event.key) {
       case vertical ? 'ArrowDown' : 'ArrowRight':

@@ -288,3 +288,27 @@ test('segmented buttons expose the selected option and lock during a pending cha
   await act(async () => { options()[0].props.onClick() })
   assert.deepEqual(changes, ['instance'])
 })
+
+test('tab navigation leaves browser shortcuts and handled keys alone', async () => {
+  // Alt+Left/Right used to cancel browser history and switch tabs instead.
+  // Only unmodified, unhandled navigation keys belong to the focused strip.
+  const selected: string[] = []
+  const tabs = [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }]
+  await act(async () => {
+    renderer = create(React.createElement(TabBar, {
+      tabs, tab: 'a', panelId: 'panel', ariaLabel: '分栏', onTab: (id: string) => selected.push(id),
+    }))
+  })
+  const list = renderer!.root.findByProps({ role: 'tablist' })
+  let prevented = 0
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+    for (const flag of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey', 'defaultPrevented']) {
+      list.props.onKeyDown({ key, [flag]: true, preventDefault() { prevented++ } })
+    }
+  }
+  assert.equal(prevented, 0)
+  assert.deepEqual(selected, [])
+  list.props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented++ } })
+  assert.equal(prevented, 1)
+  assert.deepEqual(selected, ['b'])
+})
