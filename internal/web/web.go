@@ -33,12 +33,14 @@ const assetCache = "public, max-age=31536000, immutable"
 
 // Static serves /static/, at the instance root, for every project.
 func Static() http.Handler {
-	serve := http.FileServer(http.FS(sub()))
+	root := sub()
+	serve := http.FileServer(http.FS(root))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
 		if strings.HasPrefix(r.URL.Path, "assets/") {
-			w.Header().Set("Cache-Control", assetCache)
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
+			if info, err := fs.Stat(root, r.URL.Path); err == nil && info.Mode().IsRegular() {
+				w.Header().Set("Cache-Control", assetCache)
+			}
 		}
 		serve.ServeHTTP(w, r)
 	}))

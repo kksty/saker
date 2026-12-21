@@ -568,11 +568,18 @@ export function fmtUptime(seconds?: number): string {
   return `${Math.max(1, m)}m`
 }
 
-/** First line, clipped — for table cells that must stay one row. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** First nonblank line, clipped to max visible characters. */
 export function oneLine(s?: string, max = 120): string {
   if (!s) return ''
   const line = s.split(/\r?\n/).find((l) => l.trim()) ?? ''
-  return line.length > max ? `${line.slice(0, max)}…` : line
+  if (line.length <= max) return line
+  let count = 0
+  for (const { index } of graphemes.segment(line)) {
+    if (count++ >= max) return `${line.slice(0, index)}…`
+  }
+  return line
 }
 
 export function shortID(id?: string): string {

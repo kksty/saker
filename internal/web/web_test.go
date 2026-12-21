@@ -42,6 +42,16 @@ func TestStaticCacheHeaders(t *testing.T) {
 	}
 }
 
+// The directory URL survives upgrades but its listing changes with each
+// build. Only the hashed files inside it can be cached for a year.
+func TestAssetDirectoryRevalidates(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Static().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/assets/", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("asset listing: %d %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+}
+
 func TestMissingStaticAssetDoesNotGetImmutableCaching(t *testing.T) {
 	rec := httptest.NewRecorder()
 	Static().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/assets/missing-fixture.js", nil))

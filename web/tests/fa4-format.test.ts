@@ -5,7 +5,17 @@
 // equal to the old hand-rolled formatting.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fmtBytes, fmtDuration, fmtInt, fmtTime, fmtUptime } from '../src/lib/format.ts'
+import { fmtBytes, fmtDuration, fmtInt, fmtTime, fmtUptime, oneLine } from '../src/lib/format.ts'
+
+test('oneLine clips only between visible characters', () => {
+  // UTF-16 slicing left half an emoji or dropped the accent at the cutoff.
+  // An exact fit must not get an ellipsis, even with joined characters.
+  for (const symbol of ['😀', '👩‍💻', 'e\u0301']) {
+    assert.equal(oneLine('甲' + symbol + '乙', 2), '甲' + symbol + '…')
+    assert.equal(oneLine('甲' + symbol, 2), '甲' + symbol)
+  }
+  assert.equal(oneLine('\r\n甲乙丙\n第二行', 2), '甲乙…')
+})
 
 test('fmtTime renders MM-DD HH:mm:ss and is deterministic for an explicit zone', () => {
   assert.equal(fmtTime('2026-11-01T02:03:04Z', 'UTC'), '11-01 02:03:04')
