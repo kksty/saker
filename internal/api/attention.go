@@ -7,6 +7,16 @@ func (s *Server) wakeCommanderIfNeeded(reason string) {
 		return
 	}
 	a := s.Store.CommanderAttention()
+	if pending := s.autoResumePendingIntents(); len(pending) > 0 {
+		kept := a.Reasons[:0]
+		for _, r := range a.Reasons {
+			if r.Code == "unowned_result" && r.Kind == "intent" && pending[r.IntentID] {
+				continue
+			}
+			kept = append(kept, r)
+		}
+		a.Reasons = kept
+	}
 	if a.More || reason == "watchdog" {
 		s.Decider.Wake(reason)
 		return

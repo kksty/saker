@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kksty/saker/internal/model"
@@ -49,6 +50,18 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	for _, f := range s.db.Facts {
 		facts[f.ID] = f
 	}
+	commanderDone := func(runID string) bool {
+		runID = strings.TrimSpace(runID)
+		if runID == "" {
+			return false
+		}
+		r, ok := s.records[recordKey("run", runID)]
+		if !ok {
+			return false
+		}
+		run := r.value.(model.Run)
+		return run.Purpose == "commander" && run.Status == model.RunDone
+	}
 	reasons := map[string]AttentionReason{}
 	var routing *routeIndex
 	live := []model.Intent{}
@@ -81,6 +94,10 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 						continue
 					}
 				}
+			}
+			if commanderDone(g.UpdatedBy) {
+				out.Local++
+				continue
 			}
 			add("goal:"+c.ID, c, "goal_changed", "目标或完成证明发生变化", "")
 		case "document":

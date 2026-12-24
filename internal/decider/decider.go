@@ -163,8 +163,10 @@ type RoundContext struct {
 }
 
 type Capacity struct {
-	Running int
-	Limit   int
+	Running         int
+	Limit           int
+	InstanceRunning int
+	InstanceLimit   int
 }
 
 const StateFullHeader = "## 你的笔记（state.md，全文）"
@@ -278,14 +280,24 @@ const commanderIdentityBase = "你是Saker项目的指挥官：读 board 与账�
 	"你不在现场：说明与 say/steer 里对现场的判断（目标是什么、哪条路可能通）都是隔着账本的推断，写成可能性并带上依据的事实 id（「可能是…」「预计…」「待现场确认」），不写成定论（「就是…」「直接打…」）——执行者会把定论当成已确认的前提，而先到现场的是它。\n\n"
 
 func capacityLine(c Capacity) string {
+	line := ""
 	if c.Limit <= 0 {
-		return fmt.Sprintf("并发：上限不限，在跑 %d。", c.Running)
+		line = fmt.Sprintf("并发：上限不限，在跑 %d。", c.Running)
+	} else {
+		free := c.Limit - c.Running
+		if free < 0 {
+			free = 0
+		}
+		line = fmt.Sprintf("并发：上限 %d，在跑 %d，空闲 %d。", c.Limit, c.Running, free)
 	}
-	free := c.Limit - c.Running
-	if free < 0 {
-		free = 0
+	if c.InstanceLimit > 0 {
+		free := c.InstanceLimit - c.InstanceRunning
+		if free < 0 {
+			free = 0
+		}
+		line += fmt.Sprintf(" 实例并发：上限 %d，在跑 %d，空闲 %d。", c.InstanceLimit, c.InstanceRunning, free)
 	}
-	return fmt.Sprintf("并发：上限 %d，在跑 %d，空闲 %d。", c.Limit, c.Running, free)
+	return line
 }
 
 func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatus, rc RoundContext) string {

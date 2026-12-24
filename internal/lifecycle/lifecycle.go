@@ -367,30 +367,57 @@ func (s *Service) hasPurposeRun() bool {
 
 func (s *Service) HasCapacity() bool {
 	limit := s.o.ProjectLimit()
-	return limit <= 0 || s.o.RunningIntentCount() < limit
+	if limit > 0 && s.o.RunningIntentCount() >= limit {
+		return false
+	}
+	if maxWorkers := s.o.MaxWorkers(); maxWorkers > 0 && s.o.GlobalRunning != nil &&
+		s.o.GlobalRunning() >= maxWorkers {
+		return false
+	}
+	return true
 }
 
 func (s *Service) ProjectCapacity() (running, limit int) {
 	return s.o.RunningIntentCount(), s.o.ProjectLimit()
 }
 
+func (s *Service) InstanceCapacity() (running, limit int) {
+	limit = s.o.MaxWorkers()
+	if s.o.GlobalRunning != nil {
+		running = s.o.GlobalRunning()
+	}
+	return running, limit
+}
+
 func (s *Service) Start(id, prompt, continuedFrom string, resume, keepPrompt bool, owner string) (string, error) {
-	return s.start(id, prompt, "", "", "", continuedFrom, resume, keepPrompt, owner, "")
+	return s.start(id, prompt, "", "", "", continuedFrom, resume, keepPrompt, owner, "", false)
+}
+
+func (s *Service) StartAllowParked(id, prompt, continuedFrom string, resume, keepPrompt bool, owner string) (string, error) {
+	return s.start(id, prompt, "", "", "", continuedFrom, resume, keepPrompt, owner, "", true)
 }
 
 func (s *Service) StartDispatched(id, prompt, continuedFrom string, resume, keepPrompt bool, owner, dispatchedBy string) (string, error) {
-	return s.start(id, prompt, "", "", dispatchedBy, continuedFrom, resume, keepPrompt, owner, "")
+	return s.start(id, prompt, "", "", dispatchedBy, continuedFrom, resume, keepPrompt, owner, "", false)
+}
+
+func (s *Service) StartDispatchedAllowParked(id, prompt, continuedFrom string, resume, keepPrompt bool, owner, dispatchedBy string) (string, error) {
+	return s.start(id, prompt, "", "", dispatchedBy, continuedFrom, resume, keepPrompt, owner, "", true)
 }
 
 func (s *Service) StartWithLead(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool, owner string) (string, error) {
-	return s.start(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, owner, "")
+	return s.start(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, owner, "", false)
+}
+
+func (s *Service) StartWithLeadAllowParked(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool, owner string) (string, error) {
+	return s.start(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, owner, "", true)
 }
 
 func (s *Service) StartAutoRedispatch(id, prompt, continuedFrom string, resume, keepPrompt bool, previousRun string) (string, error) {
-	return s.start(id, prompt, "", "", "", continuedFrom, resume, keepPrompt, "", previousRun)
+	return s.start(id, prompt, "", "", "", continuedFrom, resume, keepPrompt, "", previousRun, false)
 }
 
-func (s *Service) start(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool, owner string, autoRedispatchedFrom string) (string, error) {
+func (s *Service) start(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool, owner string, autoRedispatchedFrom string, allowParked bool) (string, error) {
 	if s.o.Gates.Closing.Load() {
 		return "", errors.New("控制台正在关闭：不能再派发")
 	}
@@ -426,6 +453,9 @@ func (s *Service) start(id, prompt, lead, leadActor, dispatchedBy, continuedFrom
 	}
 	if in.Status == model.StatusRunning {
 		return "", fmt.Errorf("intent %s 已在运行", id)
+	}
+	if in.Status == model.StatusParked && !allowParked {
+		return "", fmt.Errorf("意图 %s 已停放：请先由操作员或指挥官重开", id)
 	}
 	run, nodeID, err := s.o.PlanRun(in, continuedFrom)
 	if err != nil {
@@ -556,7 +586,7 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 		go s.o.AfterProviderFailure(runID, intentID, status, res)
 	}
 	go s.o.AfterSettle(intentID, runID, status)
-	if cause != model.CancelCauseActionWait && cause != model.CancelCauseOperatorWait {
+	if status != model.RunFailed && cause != model.CancelCauseActionWait && cause != model.CancelCauseOperatorWait {
 		s.o.WakeDecider("intent_" + status)
 	}
 }

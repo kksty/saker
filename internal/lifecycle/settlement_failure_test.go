@@ -283,7 +283,11 @@ func TestFinishConcurrentReceiptsAgree(t *testing.T) {
 			result, _ := h.store.GetRun(run.ID)
 			settled, _ := h.store.GetIntent(in.ID)
 			want := map[string]string{model.RunDone: model.StatusDone, model.RunFailed: model.StatusPending}[result.Status]
-			if want == "" || settled.Status != want || result.ExitReason != result.Status || wakes.Load() != 1 {
+			wantWakes := int32(1)
+			if result.Status == model.RunFailed {
+				wantWakes = 0
+			}
+			if want == "" || settled.Status != want || result.ExitReason != result.Status || wakes.Load() != wantWakes {
 				t.Fatalf("run=%s reason=%s intent=%s wakes=%d", result.Status, result.ExitReason, settled.Status, wakes.Load())
 			}
 		})

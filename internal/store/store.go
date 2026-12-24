@@ -918,6 +918,10 @@ func (s *Store) PinGoalByRun(id, evidenceID, note string, from []string, byRun s
 		s.db.Goals[i].FromClaimVersions = claims
 		s.db.Goals[i].CompletedAt = &now
 		s.db.Goals[i].MetByRun = strings.TrimSpace(byRun)
+		s.db.Goals[i].UpdatedBy = strings.TrimSpace(byRun)
+		if s.db.Goals[i].UpdatedBy == "" {
+			s.db.Goals[i].UpdatedBy = "operator"
+		}
 		s.db.Goals[i].Coverage = coverage
 		s.noteRunAcceptanceLocked(byRun, now)
 		return markGoalReceipt(detachGoal(s.db.Goals[i]), s.db.Facts), s.flush("goal")
@@ -926,6 +930,17 @@ func (s *Store) PinGoalByRun(id, evidenceID, note string, from []string, byRun s
 }
 
 func (s *Store) ReopenGoal(id string) (model.Goal, error) {
+	return s.reopenGoalByRun(id, "operator")
+}
+
+func (s *Store) ReopenGoalByRun(id, by string) (model.Goal, error) {
+	if strings.TrimSpace(by) == "" {
+		by = "operator"
+	}
+	return s.reopenGoalByRun(id, by)
+}
+
+func (s *Store) reopenGoalByRun(id, by string) (model.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.db.Goals {
@@ -946,6 +961,7 @@ func (s *Store) ReopenGoal(id string) (model.Goal, error) {
 		s.db.Goals[i].FromClaimVersions = nil
 		s.db.Goals[i].CompletedAt = nil
 		s.db.Goals[i].MetByRun = ""
+		s.db.Goals[i].UpdatedBy = strings.TrimSpace(by)
 		s.db.Goals[i].ReceiptStale, s.db.Goals[i].ReceiptChanged = false, nil
 		return detachGoal(s.db.Goals[i]), s.flush("goal")
 	}

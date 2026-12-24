@@ -405,6 +405,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		r.Session = srv.CommanderRoundContext
 		if srv.Lifecycle != nil {
 			r.Capacity = srv.Lifecycle.ProjectCapacity
+			r.InstanceCapacity = srv.Lifecycle.InstanceCapacity
 		}
 		r.Settled = func() {
 			srv.AutoPause("目标已完成：项目自动暂停；新增工作后点「继续项目」重新派发")

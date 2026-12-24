@@ -132,7 +132,7 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 		return model.Intent{}, model.Handoff{}, "", err
 	}
 	snapshot = *saved.Handoff
-	runID, err := s.startRunOwned(id, "", "", false, false, owner, "")
+	runID, err := s.startRunOwned(id, "", "", false, false, owner, "", false)
 	if err != nil {
 		s.releaseHandoffHold(id, "新执行者启动失败", owner)
 		return saved, snapshot, "", err

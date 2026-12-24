@@ -165,6 +165,10 @@ type Server struct {
 	verifyBatch    bool
 	slimRetryMu    sync.Mutex
 	slimRetryFor   map[string]bool
+	autoResumeMu   sync.Mutex
+	autoResumeWait map[string]string
+	dispatchWakeMu sync.Mutex
+	dispatchWake   map[string]string
 	reserved       intentReservations
 }
 
@@ -336,7 +340,7 @@ func newLifecycle(s *Server, st *store.Store) *lifecycle.Service {
 		},
 		RemoveRunIdentity: s.removeRunIdentity,
 		Redact:            s.redactSecrets,
-		AfterSettle:       func(string, string, string) { s.afterIntentSettled() },
+		AfterSettle:       func(_, _, status string) { s.afterIntentSettled(status) },
 		WakeDecider: func(reason string) {
 			s.wakeCommanderIfNeeded(reason)
 		},
@@ -777,7 +781,15 @@ func (s *Server) runIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
-	runID, err := s.StartRunFor(id, dispatchActorOf(r))
+	s.runIntentAdmitted(w, r, id, true)
+}
+
+func (s *Server) runIntentAdmitted(w http.ResponseWriter, r *http.Request, id string, allowParked bool) {
+	if msg, blocked := s.operatorStopRefusal(r, id); blocked {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
+		return
+	}
+	runID, err := s.startRunAfterInterruption(id, "", dispatchActorOf(r), allowParked)
 	if err != nil {
 		writeErr(w, 409, err.Error())
 		return
@@ -790,13 +802,16 @@ func (s *Server) StartRun(id string) (string, error) {
 }
 
 func (s *Server) StartRunFor(id, dispatchedBy string) (string, error) {
-	return s.startRunAfterInterruption(id, "", dispatchedBy)
+	return s.startRunAfterInterruption(id, "", dispatchedBy, false)
 }
 
-func (s *Server) startRunAfterInterruption(id, autoRedispatchedFrom, dispatchedBy string) (string, error) {
+func (s *Server) startRunAfterInterruption(id, autoRedispatchedFrom, dispatchedBy string, allowParked bool) (string, error) {
 	start := func(prompt, continuedFrom string, resume bool) (string, error) {
 		if autoRedispatchedFrom != "" {
 			return s.Lifecycle.StartAutoRedispatch(id, prompt, continuedFrom, resume, resume, autoRedispatchedFrom)
+		}
+		if allowParked {
+			return s.startRunOwned(id, prompt, continuedFrom, resume, resume, "", dispatchedBy, true)
 		}
 		return s.startRunWithDispatcher(id, prompt, continuedFrom, resume, resume, dispatchedBy)
 	}
@@ -852,11 +867,19 @@ func (s *Server) startRunWith(id, prompt, continuedFrom string, resume, keepProm
 }
 
 func (s *Server) startRunWithDispatcher(id, prompt, continuedFrom string, resume, keepPrompt bool, dispatchedBy string) (string, error) {
-	return s.startRunOwned(id, prompt, continuedFrom, resume, keepPrompt, "", dispatchedBy)
+	return s.startRunOwned(id, prompt, continuedFrom, resume, keepPrompt, "", dispatchedBy, false)
+}
+
+func (s *Server) startRunWithDispatcherAllowParked(id, prompt, continuedFrom string, resume, keepPrompt bool, dispatchedBy string) (string, error) {
+	return s.startRunOwned(id, prompt, continuedFrom, resume, keepPrompt, "", dispatchedBy, true)
 }
 
 func (s *Server) startRunWithLead(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool) (string, error) {
 	return s.Lifecycle.StartWithLead(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, "")
+}
+
+func (s *Server) startRunWithLeadAllowParked(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool) (string, error) {
+	return s.Lifecycle.StartWithLeadAllowParked(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, "")
 }
 
 func (s *Server) planRun(in model.Intent, continuedFrom string) (model.Run, string, error) {
@@ -885,7 +908,13 @@ func (s *Server) planRun(in model.Intent, continuedFrom string) (model.Run, stri
 	return run, nodeID, nil
 }
 
-func (s *Server) startRunOwned(id, prompt, continuedFrom string, resume, keepPrompt bool, owner, dispatchedBy string) (string, error) {
+func (s *Server) startRunOwned(id, prompt, continuedFrom string, resume, keepPrompt bool, owner, dispatchedBy string, allowParked bool) (string, error) {
+	if allowParked {
+		if dispatchedBy == "" {
+			return s.Lifecycle.StartAllowParked(id, prompt, continuedFrom, resume, keepPrompt, owner)
+		}
+		return s.Lifecycle.StartDispatchedAllowParked(id, prompt, continuedFrom, resume, keepPrompt, owner, dispatchedBy)
+	}
 	if dispatchedBy == "" {
 		return s.Lifecycle.Start(id, prompt, continuedFrom, resume, keepPrompt, owner)
 	}
@@ -1416,7 +1445,7 @@ func (s *Server) retryIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
-	runID, redelivered, err := s.retryIntentRunAs(id, req.Note, req.Resume, actorOf(r))
+	runID, redelivered, err := s.retryIntentRunAs(id, req.Note, req.Resume, actorOf(r), true)
 	if err != nil {
 		var re *retryError
 		if errors.As(err, &re) {
@@ -1472,15 +1501,15 @@ func (s *Server) retryPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) RetryIntent(id, note string, resume bool) (string, error) {
-	runID, _, err := s.retryIntentRunAs(id, note, resume, collab.OperatorID)
+	runID, _, err := s.retryIntentRunAs(id, note, resume, collab.OperatorID, true)
 	return runID, err
 }
 
 func (s *Server) retryIntentRun(id, note string, resume bool) (string, int, error) {
-	return s.retryIntentRunAs(id, note, resume, collab.OperatorID)
+	return s.retryIntentRunAs(id, note, resume, collab.OperatorID, true)
 }
 
-func (s *Server) retryIntentRunAs(id, note string, resume bool, actor string) (string, int, error) {
+func (s *Server) retryIntentRunAs(id, note string, resume bool, actor string, allowParked bool) (string, int, error) {
 	in, ok := s.Store.GetIntent(id)
 	if !ok {
 		return "", 0, &retryError{"retry_conflict", fmt.Sprintf("意图 %s 不存在", id)}
@@ -1488,6 +1517,9 @@ func (s *Server) retryIntentRunAs(id, note string, resume bool, actor string) (s
 	if in.Status != model.StatusPending && in.Status != model.StatusParked {
 		return "", 0, &retryError{"retry_conflict",
 			fmt.Sprintf("意图 %s 是 %s，只有 pending / parked 的意图可以 retry", id, in.Status)}
+	}
+	if in.Status == model.StatusParked && !allowParked {
+		return "", 0, &retryError{"retry_conflict", "意图已停放：自动续跑不能重开"}
 	}
 	note = strings.TrimSpace(note)
 	if len([]rune(note)) > 500 {
@@ -1528,13 +1560,24 @@ func (s *Server) retryIntentRunAs(id, note string, resume bool, actor string) (s
 	}
 	if resume {
 		prompt := s.retryResumePrompt(in, prev, note)
-		runID, startErr := s.startRunWithDispatcher(id, prompt, prev.ID, true, true, actor)
+		var runID string
+		var startErr error
+		if allowParked {
+			runID, startErr = s.startRunWithDispatcherAllowParked(id, prompt, prev.ID, true, true, actor)
+		} else {
+			runID, startErr = s.startRunWithDispatcher(id, prompt, prev.ID, true, true, actor)
+		}
 		if startErr != nil {
 			return "", 0, &retryError{"retry_refused", "续跑未能启动：" + startErr.Error()}
 		}
 		return runID, 0, nil
 	}
-	runID, err := s.startRunWithDispatcher(id, "", "", false, false, actor)
+	var runID string
+	if allowParked {
+		runID, err = s.startRunWithDispatcherAllowParked(id, "", "", false, false, actor)
+	} else {
+		runID, err = s.startRunWithDispatcher(id, "", "", false, false, actor)
+	}
 	if err != nil {
 		return "", 0, err
 	}
@@ -2158,9 +2201,12 @@ func (s *Server) fallbackToFreshSession(oldRunID, intentID string) {
 
 func (s *Server) finish(runID, intentID, status, reason string, res executor.Result, declared int) {
 	s.Lifecycle.Finish(runID, intentID, status, reason, res, declared)
-	s.routeAndDeliver()
 	s.redispatchAfterCancel(runID, intentID)
 	s.autoResumeAfterFailure(runID, intentID, status, res)
+	s.routeAndDeliver()
+	if status == model.RunFailed {
+		s.wakeCommanderIfNeeded("intent_failed")
+	}
 	if status == model.RunDone {
 		resetAutoResumeBudget(intentID)
 		autoResumeBrake.Reset(s.recoveryKey(runID))
@@ -3297,16 +3343,16 @@ func (s *Server) reopenGoal(w http.ResponseWriter, r *http.Request) {
 	if goal.CompletedAt != nil {
 		stampedAt = goal.CompletedAt.Format(time.RFC3339)
 	}
-	g, err := s.Store.ReopenGoal(id)
+	by := "operator"
+	if who, ok := identityOf(r); ok {
+		by = who.RunID
+	}
+	g, err := s.Store.ReopenGoalByRun(id, by)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.recordAction("reopen", g.ID, fmt.Sprintf("撤销盖章（原盖章 %s，%s）：%s", stampedBy, stampedAt, goal.Note))
-	by := "operator"
-	if who, ok := identityOf(r); ok {
-		by = who.RunID
-	}
 	if err := s.recordOperatorAction(operatorAction{
 		Action: "goal_reopen", GoalID: g.ID, By: by,
 		StampedBy: stampedBy, StampedAt: stampedAt, StampedNote: goal.Note,
@@ -3582,7 +3628,9 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
 	db := s.Store.Snapshot()
 	v := board.BuildFromDB(db, 20)
 	if s.Lifecycle != nil {
-		v.Capacity = board.CapacityOf(s.Lifecycle.ProjectCapacity())
+		prun, plimit := s.Lifecycle.ProjectCapacity()
+		irun, ilimit := s.Lifecycle.InstanceCapacity()
+		v.Capacity = board.CapacityWithInstance(prun, plimit, irun, ilimit)
 	}
 	var operatorFrontier []operatorFrontierItem
 	if !harnessSession(r) {

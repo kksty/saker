@@ -34,6 +34,10 @@ func (s *Store) CloseGoal(id, reason, instructionRef, runID string) (model.Goal,
 		g.ClosedReason = reason
 		g.InstructionRef = instructionRef
 		g.CreatedByRun = runID
+		g.UpdatedBy = strings.TrimSpace(runID)
+		if g.UpdatedBy == "" {
+			g.UpdatedBy = "operator"
+		}
 		if err := s.flush("goal", "message"); err != nil {
 			return model.Goal{}, err
 		}

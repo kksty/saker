@@ -21,22 +21,23 @@ import (
 )
 
 type Runner struct {
-	Store         *store.Store
-	State         *state.File
-	ModelName     string
-	ContextWindow int
-	Docs          func() string
-	Debounce      time.Duration
-	Heartbeat     time.Duration
-	RoundTimeout  time.Duration
-	RetryBase     time.Duration
-	OnWake        func(reasons []string, heartbeat bool, promptBytes int)
-	LogPath       string
-	DispatchReady func() error
-	Commander     func(ctx context.Context, round string, resume bool) (RoundResult, error)
-	Session       func() RoundContext
-	Capacity      func() (running, limit int)
-	Settled       func()
+	Store            *store.Store
+	State            *state.File
+	ModelName        string
+	ContextWindow    int
+	Docs             func() string
+	Debounce         time.Duration
+	Heartbeat        time.Duration
+	RoundTimeout     time.Duration
+	RetryBase        time.Duration
+	OnWake           func(reasons []string, heartbeat bool, promptBytes int)
+	LogPath          string
+	DispatchReady    func() error
+	Commander        func(ctx context.Context, round string, resume bool) (RoundResult, error)
+	Session          func() RoundContext
+	Capacity         func() (running, limit int)
+	InstanceCapacity func() (running, limit int)
+	Settled          func()
 
 	mu                sync.Mutex
 	runMu             sync.Mutex
@@ -344,15 +345,9 @@ func (r *Runner) Wake(reason string) {
 		return
 	}
 	select {
-	case old := <-r.wake:
-		if isForced(old) {
-			select {
-			case r.wake <- old:
-			default:
-			}
-			return
-		}
+	case <-r.wake:
 	default:
+		return
 	}
 	select {
 	case r.wake <- reason:
@@ -689,9 +684,12 @@ const wakeRestart = "restart"
 
 const wakeDeadline = "deadline"
 
+const wakeDispatchFailed = "dispatch_failed"
+
 func isForced(reason string) bool {
 	return reason == "operator" || reason == "manual" || reason == "hint" || reason == "idle" ||
-		reason == wakeHandoffContinue || reason == wakeRestart || reason == wakeDeadline
+		reason == wakeHandoffContinue || reason == wakeRestart || reason == wakeDeadline ||
+		reason == wakeRetry || reason == wakeDispatchFailed
 }
 
 func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
@@ -1042,6 +1040,10 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 				code, detail = "restart_recovery", "控制面重启后自动恢复：核对断点与当前账本后继续"
 			case wakeDeadline:
 				code, detail = "commander_deadline", deadlineDetail
+			case wakeRetry:
+				code, detail = "retry", "上一轮判断没有完成交付，退避后自动重试"
+			case wakeDispatchFailed:
+				code, detail = "dispatch_failed", "一次自动派发未能启动，需要判断重试、换节点或停放"
 			}
 		}
 		d.Attention = []store.AttentionReason{{Code: code, Kind: "control", Detail: detail}}
@@ -1076,6 +1078,13 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	if r.Capacity != nil {
 		running, limit := r.Capacity()
 		rc.Capacity = &Capacity{Running: running, Limit: limit}
+	}
+	if r.InstanceCapacity != nil {
+		running, limit := r.InstanceCapacity()
+		if rc.Capacity == nil {
+			rc.Capacity = &Capacity{}
+		}
+		rc.Capacity.InstanceRunning, rc.Capacity.InstanceLimit = running, limit
 	}
 	r.mu.Lock()
 	if d.NoteRead != nil {

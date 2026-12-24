@@ -97,18 +97,22 @@ func (s *Server) redispatchOne(runID, intentID, cause string) {
 	used := s.redispatchesUsed(intentID, runID)
 	if used >= maxRedispatches {
 		s.noteRedispatch(runID, intentID, used+1, cause, "skipped", "超过重派上限，留给指挥官决定", "")
+		s.notifyDispatchFailure(intentID, "自动重派次数已用尽")
 		return
 	}
-	successor, err := s.startRunAfterInterruption(intentID, runID, "")
+	successor, err := s.startRunAfterInterruption(intentID, runID, "", false)
 	if errors.Is(err, store.ErrAutoRedispatchSkipped) {
 		s.noteRedispatch(runID, intentID, used+1, cause, "skipped", err.Error(), "")
+		s.notifyDispatchFailure(intentID, err.Error())
 		return
 	}
 	if err != nil {
 		log.Printf("重派 %s（第 %d 次）：%v", intentID, used+1, err)
 		s.noteRedispatch(runID, intentID, used+1, cause, "failed", err.Error(), "")
+		s.notifyDispatchFailure(intentID, err.Error())
 		return
 	}
+	s.clearDispatchFailure(intentID)
 	s.noteRedispatch(runID, intentID, used+1, cause, "started", "", successor)
 }
 

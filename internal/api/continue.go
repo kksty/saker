@@ -119,7 +119,13 @@ func (s *Server) continueIntentRunAs(id, note, actor string) (string, string, er
 		in = prepared
 	}
 	prompt := s.continuePrompt(in, prev, "", s.readWorkerNote(filepath.Join(s.CaseRoot, id)))
-	runID, startErr := s.startRunWithLead(id, prompt, note, actor, actor, prev.ID, true, true)
+	var runID string
+	var startErr error
+	if in.Status == model.StatusParked {
+		runID, startErr = s.startRunWithLeadAllowParked(id, prompt, note, actor, actor, prev.ID, true, true)
+	} else {
+		runID, startErr = s.startRunWithLead(id, prompt, note, actor, actor, prev.ID, true, true)
+	}
 	if startErr != nil {
 		if wasDone {
 			_, _, _ = s.Store.UpdateIntentIfCurrent(id, model.StatusPending, prev.ID, func(i *model.Intent) {

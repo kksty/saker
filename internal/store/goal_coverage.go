@@ -9,6 +9,10 @@ import (
 )
 
 func (s *Store) SetGoalCoverageScope(id string, scope *model.GoalCoverage) (model.Goal, error) {
+	return s.SetGoalCoverageScopeBy(id, scope, "operator")
+}
+
+func (s *Store) SetGoalCoverageScopeBy(id string, scope *model.GoalCoverage, by string) (model.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	clean, err := normalizeGoalCoverage(scope)
@@ -21,6 +25,10 @@ func (s *Store) SetGoalCoverageScope(id string, scope *model.GoalCoverage) (mode
 			continue
 		}
 		g.CoverageScope = clean
+		g.UpdatedBy = strings.TrimSpace(by)
+		if g.UpdatedBy == "" {
+			g.UpdatedBy = "operator"
+		}
 		if err := s.flush("goal"); err != nil {
 			return model.Goal{}, err
 		}

@@ -128,6 +128,9 @@ func (s *Server) pump() {
 		}
 		if err := s.continuePaused(in); err != nil {
 			log.Printf("scheduler: 恢复暂停中断的意图 %s 没起来：%v", in.ID, err)
+			s.notifyDispatchFailure(in.ID, err.Error())
+		} else {
+			s.clearDispatchFailure(in.ID)
 		}
 	}
 	for _, in := range s.Store.ListIntents() {
@@ -154,11 +157,16 @@ func (s *Server) pump() {
 			return
 		}
 		if cur.Status == model.StatusWaiting {
-			prepared, err := s.Store.UpdateIntent(cur.ID, func(i *model.Intent) {
+			prepared, applied, err := s.Store.UpdateIntentWhen(cur.ID, func(i model.Intent) bool {
+				return i.Status == model.StatusWaiting && i.Wait != nil && i.Wait.WakePending
+			}, func(i *model.Intent) {
 				i.Status = model.StatusPending
 			})
 			if err != nil {
 				log.Printf("scheduler: 准备唤醒 %s 失败：%v", cur.ID, err)
+				continue
+			}
+			if !applied {
 				continue
 			}
 			cur = prepared
@@ -202,8 +210,14 @@ func (s *Server) startWake(in model.Intent) {
 	}
 	if err != nil {
 		log.Printf("scheduler: 唤醒 %s 失败：%v", in.ID, err)
+		if cur, ok := s.Store.GetIntent(in.ID); ok &&
+			(cur.Status == model.StatusPending || cur.Status == model.StatusWaiting) &&
+			cur.Wait != nil && !s.intentReserved(in.ID) {
+			s.notifyDispatchFailure(in.ID, err.Error())
+		}
 		return
 	}
+	s.clearDispatchFailure(in.ID)
 	log.Printf("scheduler: 唤醒 %s（%s，run %s）", in.ID, in.Wait.WakeReason, runID)
 }
 
@@ -261,7 +275,9 @@ func deadlineText(t *time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-func (s *Server) afterIntentSettled() {
-	s.routeAndDeliver()
+func (s *Server) afterIntentSettled(status string) {
+	if status != model.RunFailed {
+		s.routeAndDeliver()
+	}
 	s.pump()
 }

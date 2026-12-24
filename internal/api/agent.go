@@ -153,7 +153,7 @@ func (s *Server) runIntentFromParticipant(w http.ResponseWriter, r *http.Request
 		})
 		return
 	}
-	s.runIntent(w, r)
+	s.runIntentAdmitted(w, r, id, false)
 }
 
 func (s *Server) AgentHandler() http.Handler { return s.agentMux }

@@ -45,9 +45,12 @@ type View struct {
 }
 
 type Capacity struct {
-	Limit   int  `json:"limit"`
-	Running int  `json:"running"`
-	Free    *int `json:"free,omitempty"`
+	Limit           int  `json:"limit"`
+	Running         int  `json:"running"`
+	Free            *int `json:"free,omitempty"`
+	InstanceLimit   int  `json:"instance_limit,omitempty"`
+	InstanceRunning int  `json:"instance_running,omitempty"`
+	InstanceFree    *int `json:"instance_free,omitempty"`
 }
 
 func CapacityOf(running, limit int) *Capacity {
@@ -58,6 +61,19 @@ func CapacityOf(running, limit int) *Capacity {
 			free = 0
 		}
 		c.Free = &free
+	}
+	return c
+}
+
+func CapacityWithInstance(running, limit, instanceRunning, instanceLimit int) *Capacity {
+	c := CapacityOf(running, limit)
+	c.InstanceRunning, c.InstanceLimit = instanceRunning, instanceLimit
+	if instanceLimit > 0 {
+		free := instanceLimit - instanceRunning
+		if free < 0 {
+			free = 0
+		}
+		c.InstanceFree = &free
 	}
 	return c
 }

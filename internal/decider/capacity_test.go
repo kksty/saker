@@ -29,6 +29,12 @@ func TestCommanderRoundPromptStatesCapacity(t *testing.T) {
 	if strings.Contains(p, "并发：") {
 		t.Fatalf("prompt invented a capacity line without a reading:\n%s", p)
 	}
+	p = CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{
+		Capacity: &Capacity{Running: 1, Limit: 3, InstanceRunning: 2, InstanceLimit: 4},
+	})
+	if !strings.Contains(p, "并发：上限 3，在跑 1，空闲 2。 实例并发：上限 4，在跑 2，空闲 2。") {
+		t.Fatalf("prompt lacks the instance capacity reading:\n%s", p)
+	}
 }
 
 func TestRunnerPassesCapacityReadingIntoTheRoundPrompt(t *testing.T) {

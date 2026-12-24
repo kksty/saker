@@ -31,7 +31,7 @@ func (s *Server) setGoalCoverage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	g, err := s.Store.SetGoalCoverageScope(r.PathValue("id"), scope)
+	g, err := s.Store.SetGoalCoverageScopeBy(r.PathValue("id"), scope, documentAuthor(r))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
