@@ -244,13 +244,6 @@ func TestActionWaitYieldRetainsStartedButInterruptedRunBecomesUnknown(t *testing
 	}
 }
 
-// The action's entity is the join key the board uses to ask "did anyone record
-// what this action changed". Before BeginActionOnEntity there was no way to
-// record it at begin time, so a completed action could never be matched to the
-// entity's facts; the board could only show a bare action row. Boundary: the
-// field is optional (empty means unknown, not a default), it is trimmed, and it
-// is part of the idempotency content — the same key on another entity is a
-// different association, and silently returning the first row would drop it.
 func TestBeginActionRecordsEntityAndKeepsItInTheIdempotencyContent(t *testing.T) {
 	s, in, run := actionFixture(t)
 	a, created, err := s.BeginActionOnEntity(in.ID, run.ID, "restart-1", "reboot node", "job:1", "  host:10.0.185.16  ")
@@ -264,18 +257,13 @@ func TestBeginActionRecordsEntityAndKeepsItInTheIdempotencyContent(t *testing.T)
 	if stored.EntityRef != a.EntityRef {
 		t.Fatalf("reloaded entity_ref = %q", stored.EntityRef)
 	}
-	// Same key, same content: the retry is the same action, entity included.
 	same, created, err := s.BeginActionOnEntity(in.ID, run.ID, "restart-1", "reboot node", "job:1", "host:10.0.185.16")
 	if err != nil || created || same.ID != a.ID {
 		t.Fatalf("same-key replay = %+v created=%v err=%v", same, created, err)
 	}
-	// Same key, different entity: reusing the key for another asset is another
-	// association; returning the first row would make the board attribute the
-	// action to the wrong entity.
 	if _, _, err := s.BeginActionOnEntity(in.ID, run.ID, "restart-1", "reboot node", "job:1", "host:10.0.185.17"); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("different entity under the same key = %v, want ErrIdempotencyConflict", err)
 	}
-	// The old form still works and records "unknown" rather than inventing one.
 	b, _, err := s.BeginAction(in.ID, run.ID, "restart-2", "reboot node", "job:2")
 	if err != nil || b.EntityRef != "" {
 		t.Fatalf("unrecorded entity = %+v %v", b, err)

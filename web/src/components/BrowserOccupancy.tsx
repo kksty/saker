@@ -5,13 +5,6 @@ import { browserOccupancyLabel, canOperateBrowser } from '@/lib/access'
 import { fmtTime } from '@/lib/format'
 import type { AccessEntry } from '@/lib/types'
 
-/**
- * The occupancy strip inside an access card. It owns the whole "who is holding
- * this browser right now" question: one status line, the lease facts in mono,
- * and the two actions that can change it. It is visually recessed (an inset
- * block on the card), so "the material exists" and "someone is using it" read
- * as two different facts instead of one busy row.
- */
 export function BrowserOccupancy({ entry, busy, onChange }: {
   entry: AccessEntry
   busy: boolean

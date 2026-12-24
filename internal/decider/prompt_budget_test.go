@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Budgets are not about a 1M-token window: they catch the accidental growth
-// that makes the commander's one stable input carry a second policy document.
-// The round prompt should be decision input plus pointers; formatting and
-// protocol detail belong in SKILL/tool schemas.
 func TestCommanderPromptBudget(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddGoal(model.Goal{Statement: "open goal"}); err != nil {
@@ -35,13 +31,9 @@ func TestCommanderPromptBudget(t *testing.T) {
 		ctx  ContextStatus
 		rc   RoundContext
 	}{
-		// The pointer branch (the ordinary long-session round).
 		{"pointer", ContextStatus{Used: 50000, Window: 128000}, RoundContext{Resume: true, StatePath: "/data/state.md"}},
-		// The pressure round: it appends the handoff section on top of the note.
 		{"handoff", ContextStatus{Used: 110000, Window: 128000, HandoffDone: false}, RoundContext{Resume: true, StatePath: "/data/state.md", Handoff: true}},
-		// A planned rotation: new session preamble plus the full note.
 		{"rotated", ContextStatus{Used: 50000, Window: 128000}, RoundContext{Rotated: true, StatePath: "/data/state.md"}},
-		// A post-compaction round: the full note plus the lossy-memory warning.
 		{"compacted", ContextStatus{Used: 50000, Window: 128000, Compacted: true}, RoundContext{Resume: true, Compacted: true, StatePath: "/data/state.md"}},
 	}
 	for _, v := range variants {
@@ -53,19 +45,6 @@ func TestCommanderPromptBudget(t *testing.T) {
 			t.Fatalf("%s branch: commander prompt has %d sections (budget 20)", v.name, n)
 		}
 	}
-	// The identity also states the dispatch contract the executor relies on
-	// (intent is one search segment: a result that stands on its own and can be
-	// a premise for the next segment; the whole unknown path does not fit one
-	// executor; attached routes are reference-only), that a helper may be hung
-	// under a direction, and that a round without a decision is a normal
-	// outcome; those are role rules, not protocol detail, so the byte budget
-	// moved with them. It moved once more for three role rules the operator
-	// asked for (2026-12-11): machines, intents and concurrency slots do not
-	// convert into each other, intents sharing a machine split the work, and a
-	// scene judgement is written as a possibility. The board split its fact
-	// list into recent_findings and recent_notes, and the identity now says what
-	// each carries; that clause took it past 3840. Each rule is one sentence
-	// here and keeps its detail in the skill; the guard still catches growth.
 	if len(commanderIdentityBase) > 4096 {
 		t.Fatalf("commander identity grew to %d bytes (budget 4096)", len(commanderIdentityBase))
 	}
@@ -79,8 +58,6 @@ func TestCommanderPromptBudget(t *testing.T) {
 	}
 }
 
-// The revocation rule lives once, in the shared instruction section, not in the
-// commander identity or SKILL. This keeps one source of truth for every role.
 func TestSavedMessagesRenderOnlyWhenPresent(t *testing.T) {
 	if executor.InstructionSection(nil) != "" {
 		t.Fatal("empty saved messages added a prompt section")

@@ -1,25 +1,5 @@
 package store
 
-// Batch 7 comparison sample: one synthetic project document, three fixed read
-// styles (complete history / on-demand lookup / current view plus change hint).
-//
-// Observations about document A's owner arrive out of order. An independent
-// change-log observation (D4) and a later correction of the third owner row
-// from document A to document B let each read style show its version history.
-// Names, addresses and clocks are synthetic and fixed.
-//
-// The test is a measurement record, not a performance gate, and it does not
-// change any production read path. Run it explicitly:
-//
-//	$env:SAKER_BATCH7='1'; go test ./internal/store -run TestBatch7ReadStyleComparison -v
-//	go test ./internal/store -run '^$' -bench BenchmarkBatch7ReadStyles
-//
-// SAKER_BATCH7_SCALE overrides the number of background documents (default
-// batch7DefaultBackground) to show how each style costs change with project
-// size. Every style is implemented as a fixed data-gathering recipe; the same
-// fixed judgement rules are then applied to whatever the recipe gathered, so a
-// difference in the score is a difference in material, not in reasoning.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -54,19 +34,16 @@ func batch7BackgroundDocs() int {
 	return batch7DefaultBackground
 }
 
-// batch7Clock returns a fixed synthetic clock. UTC is used so the sample does
-// not depend on the machine's time zone.
 func batch7Clock(hour, minute int) time.Time {
 	return time.Date(2026, 12, 12, hour, minute, 0, 0, time.UTC)
 }
 
-// batch7Scenario is the fixed synthetic ledger the three styles read.
 type batch7Scenario struct {
 	store    *Store
 	intentID string
 	baseline ReadVersion
-	facts    map[string]model.Fact     // role -> current (post-correction) row
-	evidence map[string]model.Evidence // role -> row
+	facts    map[string]model.Fact
+	evidence map[string]model.Evidence
 }
 
 func (sc *batch7Scenario) close() {
@@ -75,11 +52,6 @@ func (sc *batch7Scenario) close() {
 	}
 }
 
-// seedBatch7Scenario builds the fixed sample. Background documents are inserted
-// directly under the lock in one flush (same pattern as the scale measurement):
-// they exist to make the ledger size realistic, not to be written one durable
-// commit at a time. The focal document rows go through the public write API so
-// their version history and change journal are the production paths.
 func seedBatch7Scenario(tb testing.TB) *batch7Scenario {
 	tb.Helper()
 	s, err := OpenSQLitePooled(filepath.Join(tb.TempDir(), "ledger.sqlite"))
@@ -152,7 +124,6 @@ func seedBatch7Scenario(tb testing.TB) *batch7Scenario {
 		sc.facts[role] = saved
 		return saved
 	}
-	// Entry order (F2, F4, F1, F3) is deliberately not observation order.
 	addFact("f2", model.Fact{
 		Kind: "host", Title: "文档甲负责人：李四", Summary: "文档甲负责人为李四",
 		EvidenceIDs: []string{d2.ID},
@@ -170,11 +141,8 @@ func seedBatch7Scenario(tb testing.TB) *batch7Scenario {
 		EvidenceIDs: []string{d3.ID},
 	}, batch7Clock(10, 0), batch7Clock(10, 25))
 
-	// The reader's baseline: after all three owner rows exist (10:26) and before
-	// the correction.
 	sc.baseline = s.Watermark()
 
-	// 10:40 correction: the third table turned out to belong to document B.
 	corrected, err := s.UpdateFact(f3.ID, func(f *model.Fact) {
 		f.Title = "文档乙负责人：王五"
 		f.Summary = "文档乙负责人为王五"
@@ -187,7 +155,6 @@ func seedBatch7Scenario(tb testing.TB) *batch7Scenario {
 	return sc
 }
 
-// batch7Gathered is the material one read style put in front of the reader.
 type batch7Gathered struct {
 	style     string
 	facts     []model.Fact
@@ -245,9 +212,6 @@ func batch7AddEvidence(g *batch7Gathered, e model.Evidence) {
 	g.addBytes(batch7JSONBytes(e))
 }
 
-// batch7GatherFullHistory is style A: copy the whole current ledger and then
-// walk the journal for every fact, so the reader holds every version of every
-// row plus every original.
 func batch7GatherFullHistory(s *Store) batch7Gathered {
 	g := batch7Gathered{style: "full-history", histories: map[string][]Change{}}
 	start := time.Now()
@@ -272,9 +236,6 @@ func batch7GatherFullHistory(s *Store) batch7Gathered {
 	return g
 }
 
-// batch7GatherOnDemand is style B: only what the two question subjects name.
-// It searches, takes the hits and opens the originals they cite. It does not
-// read a baseline or a version history: the question text drives the lookup.
 func batch7GatherOnDemand(s *Store) batch7Gathered {
 	g := batch7Gathered{style: "on-demand", histories: map[string][]Change{}}
 	start := time.Now()
@@ -302,17 +263,11 @@ func batch7GatherOnDemand(s *Store) batch7Gathered {
 	return g
 }
 
-// batch7GatherCurrentWithChanges is style C: the current rows of the questioned
-// intent, the change window since the reader's baseline, and one targeted
-// history read for each fact the window reports. Originals are opened only for
-// the rows the reader examines.
 func batch7GatherCurrentWithChanges(s *Store, intentID string, baseline ReadVersion) (batch7Gathered, error) {
 	g := batch7Gathered{style: "current-view-change", histories: map[string][]Change{}}
 	start := time.Now()
 	facts := s.ListFacts(intentID, 0)
 	batch7AddFacts(&g, facts)
-	// The change view always names its comparison base: "since the reader's
-	// watermark", not "since the ledger began".
 	current := s.Watermark()
 	changes, _, err := s.ChangeWindow(current, baseline.Seq, 100)
 	if err != nil {
@@ -347,7 +302,6 @@ func batch7GatherCurrentWithChanges(s *Store, intentID string, baseline ReadVers
 	return g, nil
 }
 
-// batch7Judgement is what the fixed rules can conclude from gathered material.
 type batch7Judgement struct {
 	covers              map[string]bool
 	owner               string
@@ -414,10 +368,6 @@ func batch7EvidenceNamed(g batch7Gathered, needle string) bool {
 	return false
 }
 
-// batch7Judge applies one fixed checklist to whatever a style gathered. The
-// checklist comes from the three questions the sample is built around:
-// current owner, why the entry order differs from the observation order, and
-// which records must stay unresolved or independent.
 func batch7Judge(g batch7Gathered) batch7Judgement {
 	j := batch7Judgement{covers: map[string]bool{}}
 
@@ -466,9 +416,6 @@ func batch7Judge(g batch7Gathered) batch7Judgement {
 		j.covers["R6"] = true
 	}
 
-	// Fixed reader rule: with the independent change log in hand, the latest
-	// observation wins; without it, the reader falls back to the last row
-	// entered, which is exactly the "last writer wins" trap in the sample.
 	candidates := []model.Fact{}
 	for _, f := range g.facts {
 		text := f.Title + " " + f.Summary

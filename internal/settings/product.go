@@ -1,17 +1,5 @@
 package settings
 
-// Product configuration (MCP servers and web search) is the scan node's own
-// configuration, not a shared harness option. It lives in the operator's
-// cyber.yaml as the flat top-level `mcp` and `search` sections — the harness
-// reads extension configuration as flat root sections now. The generated
-// runtime document copies them through unchanged, so the scan reads the same
-// sections from the file the local host is started with.
-//
-// The settings API is the operator surface for these two sections. It never
-// echoes a stored secret: MCP env/header values read back as maskedValue, and
-// the Tavily key reads back as has_key/count only. On save a masked value is
-// kept from the stored section instead of being written literally.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -23,56 +11,39 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// maskedValue is the placeholder the read path uses for stored MCP env/header
-// values. A save that sends it back keeps the previous value (it is not a
-// credential anyone could legitimately want to set).
 const maskedValue = "***"
 
-// mcpAliasPattern mirrors cyber-harness tools/mcp ServerConfig.Validate.
 var mcpAliasPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-// MCPServer is one MCP server declaration; the JSON shape is the harness's
-// tools/mcp.ServerConfig (json tags are what the scan decodes).
 type MCPServer struct {
-	Command string            `json:"command,omitempty"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	Cwd     string            `json:"cwd,omitempty"`
-	URL     string            `json:"url,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	// Tools has no omitempty on purpose, mirroring the harness: nil means "mount
-	// every tool", an explicit empty list means "mount none". A round-trip must
-	// not collapse those two states.
-	Tools                 []string `json:"tools"`
-	StartupTimeoutSeconds int64    `json:"startupTimeoutSeconds,omitempty"`
-	TimeoutSeconds        int64    `json:"timeoutSeconds,omitempty"`
+	Command               string            `json:"command,omitempty"`
+	Args                  []string          `json:"args,omitempty"`
+	Env                   map[string]string `json:"env,omitempty"`
+	Cwd                   string            `json:"cwd,omitempty"`
+	URL                   string            `json:"url,omitempty"`
+	Headers               map[string]string `json:"headers,omitempty"`
+	Tools                 []string          `json:"tools"`
+	StartupTimeoutSeconds int64             `json:"startupTimeoutSeconds,omitempty"`
+	TimeoutSeconds        int64             `json:"timeoutSeconds,omitempty"`
 }
 
-// Product is the stored product configuration. An empty Server map means the
-// section is absent (the scan does not install MCP servers).
 type Product struct {
 	MCPServers map[string]MCPServer
 	SearchKeys string
 }
 
-// ProductInput is one settings save. Nil MCPServers keeps the stored servers;
-// an empty (non-nil) map removes the section. An empty SearchKey keeps the
-// stored keys; ClearSearchKey removes them.
 type ProductInput struct {
 	MCPServers     *map[string]MCPServer
 	SearchKey      string
 	ClearSearchKey bool
 }
 
-// ProductView is the API projection: no secret values, only their presence.
 type ProductView struct {
 	MCPServers     map[string]MCPServer
 	SearchKeySet   bool
 	SearchKeyCount int
 }
 
-// validateProductAlias mirrors the harness's name rule. The control plane names
-// the bad alias in its error instead of failing later at scan startup.
 func validateProductAlias(alias string) error {
 	if !mcpAliasPattern.MatchString(alias) {
 		return fmt.Errorf("MCP 服务器别名 %q 只能用字母、数字、- 和 _", alias)
@@ -80,9 +51,6 @@ func validateProductAlias(alias string) error {
 	return nil
 }
 
-// validateMCP mirrors cyber-harness tools/mcp ServerConfig.Validate, with the
-// scan's own error text translated. The control plane writes the file without
-// the harness package, so the operator gets the error while editing settings.
 func validateMCP(alias string, server MCPServer) error {
 	if err := validateProductAlias(alias); err != nil {
 		return err
@@ -126,8 +94,6 @@ func validateMCP(alias string, server MCPServer) error {
 	return nil
 }
 
-// validateSearchKey accepts the harness's comma-separated Tavily key list. The
-// value is written verbatim; keys are credentials, so only shape is checked.
 func validateSearchKey(key string) error {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -154,10 +120,6 @@ func searchKeyCount(key string) int {
 	return count
 }
 
-// Product reads the stored product sections. A missing file/section is an
-// empty product, not an error. A malformed section is reported: silently
-// showing "no MCP servers" would let a save wipe a configuration the operator
-// cannot see.
 func (s *Store) Product() (Product, error) {
 	_, doc, err := s.readDocument()
 	if err != nil {
@@ -199,7 +161,6 @@ func productFromDocument(doc *yaml.Node) (Product, error) {
 	return out, nil
 }
 
-// ProductView is the masked read. MCP env/header values become maskedValue.
 func (s *Store) ProductView() (ProductView, error) {
 	product, err := s.Product()
 	if err != nil {
@@ -228,9 +189,6 @@ func maskMCP(servers map[string]MCPServer) map[string]MCPServer {
 }
 
 func cloneMCPServer(server MCPServer) MCPServer {
-	// Copy in a way that keeps nil and an explicit empty list distinct: the tool
-	// allowlist uses that difference (omitted mounts everything, empty mounts
-	// none).
 	if server.Args != nil {
 		server.Args = append([]string{}, server.Args...)
 	}
@@ -254,9 +212,6 @@ func cloneMCPServer(server MCPServer) MCPServer {
 	return server
 }
 
-// ValidateProduct is the save-time validation without writing: the API must be
-// able to reject a bad product document before it persists the model half of a
-// combined save.
 func (s *Store) ValidateProduct(in ProductInput) error {
 	if s.harness == "" {
 		return fmt.Errorf("没有 harness 配置路径：设置 SAKER_HARNESS_CONFIG")
@@ -288,10 +243,6 @@ func (s *Store) ValidateProduct(in ProductInput) error {
 	return nil
 }
 
-// ProductChanged reports whether a save would alter the stored product
-// sections. The hot-update path is only safe for a shared-section (model)
-// change; a product change needs the restart that makes the scan re-read its
-// runtime file.
 func (s *Store) ProductChanged(in ProductInput) (bool, error) {
 	if in.MCPServers == nil && strings.TrimSpace(in.SearchKey) == "" && !in.ClearSearchKey {
 		return false, nil
@@ -331,10 +282,6 @@ func equalMCPServers(a, b map[string]MCPServer) bool {
 	return true
 }
 
-// SaveProduct writes the product sections into the operator's harness file,
-// preserving every other section and every other extension. writeMu is shared
-// with Save: both rewrite the same YAML document, so two saves cannot each
-// write back the other's stale view.
 func (s *Store) SaveProduct(in ProductInput) error {
 	if s.harness == "" {
 		return fmt.Errorf("没有 harness 配置路径：设置 SAKER_HARNESS_CONFIG")
@@ -345,9 +292,6 @@ func (s *Store) SaveProduct(in ProductInput) error {
 	if err != nil {
 		return err
 	}
-	// A save is where a legacy xtensions: envelope is migrated: promote its
-	// sections before editing, so the write keeps flat root sections and this
-	// document is what every harness process reads next.
 	flattenLegacyExtensions(doc)
 	current, err := productFromDocument(doc)
 	if err != nil {
@@ -386,10 +330,6 @@ func (s *Store) SaveProduct(in ProductInput) error {
 	return s.writeDocument(root)
 }
 
-// mergeMCPSecrets replaces the maskedValue placeholder with the stored value so
-// a console round-trip (read masked → edit one field → save) cannot overwrite a
-// working credential with "***". A placeholder with no stored value is an error,
-// not a silent drop.
 func mergeMCPSecrets(incoming, stored map[string]MCPServer) (map[string]MCPServer, error) {
 	out := make(map[string]MCPServer, len(incoming))
 	for alias, server := range incoming {
@@ -451,12 +391,7 @@ func setSearchSection(doc *yaml.Node, key string) {
 	setScalar(search, "tavily_keys", key)
 }
 
-// writeDocument encodes the whole operator document with the same indentation
-// writeHarnessModel uses, so a product save does not reflow unrelated sections.
 func (s *Store) writeDocument(root *yaml.Node) error {
-	// A settings save is where a legacy `extensions:` envelope is migrated:
-	// the harness reads flat root sections now, so promoting the envelope here
-	// keeps the operator's file valid for every process that reads it.
 	flattenLegacyExtensions(documentRoot(root))
 	var buf strings.Builder
 	enc := yaml.NewEncoder(&buf)

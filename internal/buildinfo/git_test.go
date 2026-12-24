@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// gitRun runs one git command in a throwaway repository.
 func gitRun(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -23,9 +22,6 @@ func gitRun(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// initRepo makes a throwaway git repository with one commit. The patch-digest
-// tests need real git semantics (staged + unstaged + untracked); everything else
-// in the package is pure.
 func initRepo(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -61,8 +57,6 @@ func TestCollectSourceRecordsCommitDirtyAndPatchDigest(t *testing.T) {
 		t.Fatalf("unexpected submodules: %+v", clean.Submodules)
 	}
 
-	// Working-tree change only (no commit): dirty and a different digest, and the
-	// digest must be deterministic while the tree does not change.
 	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("two\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +126,6 @@ func TestResolveHarnessSourceLookupOrder(t *testing.T) {
 		t.Fatalf("explicit source = %+v", got)
 	}
 
-	// No explicit flag: the in-repo scratch dir wins.
 	scratch := filepath.Join(root, ".build", "harness-src")
 	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		t.Fatal(err)
@@ -144,7 +137,6 @@ func TestResolveHarnessSourceLookupOrder(t *testing.T) {
 		t.Fatalf("scratch source = %+v", got)
 	}
 
-	// HARNESS_DIR beats the in-repo scratch dir.
 	envDir := filepath.Join(root, "env-harness")
 	if err := os.MkdirAll(envDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -157,7 +149,6 @@ func TestResolveHarnessSourceLookupOrder(t *testing.T) {
 		t.Fatalf("env source = %+v", got)
 	}
 
-	// Nothing found: the default path is still named so the gate can print it.
 	t.Setenv("HARNESS_DIR", "")
 	empty := t.TempDir()
 	if got := ResolveHarnessSource(empty, ""); got.Found {

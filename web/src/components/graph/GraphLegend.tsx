@@ -1,8 +1,3 @@
-// 图例：把画布上的颜色/线型翻译成人话。
-//
-// 文案必须与 render.ts 的绘制一致：颜色、线型、虚线环都是承诺，不是装饰。
-// 因此这里不重新声明色值，而是直接 import render.ts 的绘制色表——改画笔时
-// 图例自动跟着改，不会再出现「图例说青色、画布画绿色」的漂移。
 import { useId } from 'react'
 import { ChevronDown, Map } from 'lucide-react'
 import { useSessionState } from '@/lib/session-state'
@@ -10,8 +5,6 @@ import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from '@/graph/palette'
 
 const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'note'] as const
 
-/** 中文状态名 → render.ts 的意图状态色键。标签尽量短：两列宽度有限，
- *  详情放在 title 里，图例先保证「一眼扫得完」。 */
 const INTENT_STATUSES: readonly [string, string, string?][] = [
   ['排队/等待', 'pending', '排队（pending）和等待意图（waiting）都还没有执行，统一用琥珀色；等待意图不是停放，它会被唤醒。'],
   ['执行中', 'running'],
@@ -46,9 +39,6 @@ function Line({ color, style }: { color: string; style: 'solid' | 'dashed' | 'do
   )
 }
 
-/** A produced edge is not one colour: it follows the direction's status. A
- *  gradient swatch says that in the legend without pretending the line is
- *  always green or always grey. */
 function StatusLine({ intents }: { intents: GraphPalette['intents'] }) {
   return (
     <span
@@ -71,7 +61,6 @@ function Ring({ color, dashed = false, width = 1 }: { color: string; dashed?: bo
   )
 }
 
-/** 当前搜索项：画布上是一圈实红环 + 一圈淡红外环。 */
 function DoubleRing({ color }: { color: string }) {
   return (
     <span
@@ -84,7 +73,6 @@ function DoubleRing({ color }: { color: string }) {
   )
 }
 
-/** 已撤回的事实：保留事实本身的颜色，但画一到叉。 */
 function CrossedDot({ color, crossColor }: { color: string; crossColor: string }) {
   return (
     <span
@@ -99,7 +87,6 @@ function CrossedDot({ color, crossColor }: { color: string; crossColor: string }
   )
 }
 
-/** 发起者第二通道：形状，不是颜色。与 render.ts 的 originMarker 对应；执行者来源只在旧数据里出现，图例只列当前可产生的两种。 */
 function OriginGlyph({ shape, color }: { shape: 'diamond' | 'double-ring'; color: string }) {
   if (shape === 'diamond') {
     return (
@@ -123,7 +110,6 @@ function OriginGlyph({ shape, color }: { shape: 'diamond' | 'double-ring'; color
   )
 }
 
-/** A legend row reads as a quiet reference line, but still responds to hover. */
 function Row({ children, title }: { children: React.ReactNode; title?: string }) {
   return (
     <span
@@ -149,15 +135,6 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
   const bodyID = useId()
 
   return (
-    // The card is a column: the title row (with the collapse control) is pinned,
-    // the body is the only part that scrolls. The bottom-left stack bounds the
-    // card's height (app.css `.saker-graph-stack`), so an expanded legend scrolls
-    // inside the map instead of growing up under the page banner. `min-h-10` is
-    // the title row: the control stays reachable even in the smallest box.
-    // `shrink-0` keeps that promise: without it the legend is the only flexible
-    // child in the stack, so an expanded 指挥官 card squeezed it into a thin strip
-    // that scrolled a few pixels instead of the stack scrolling. The stack is the
-    // scroll container; each card keeps its full height inside it.
     <div
       className={`saker-graph-dock flex min-h-8 w-full flex-col overflow-hidden rounded-xl border border-hairline bg-card text-caption shadow-lifted ${
         open ? 'min-h-40 flex-1' : 'shrink-0'

@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// capturedExec records the dispatch request the control plane builds. The
-// evaluator trigger and its coverage are decided there: the executor's turn
-// carries the whole brief as input, while the evaluator gets the intent's short
-// goal and its acceptance criterion as separate structured fields.
 type capturedExec struct {
 	mu  sync.Mutex
 	req executor.Request
@@ -29,11 +25,7 @@ func (e *capturedExec) Run(_ context.Context, req executor.Request, emit func(ex
 	return executor.Result{ExitCode: 0, StopReason: "completed"}, nil
 }
 
-// A dispatched executor run is the evaluation trigger: it sends the intent's
-// title as the control-plane goal and its acceptance criterion as the eval
-// criterion, never folded into the executor's brief. The brief stays the turn
-// input, so the evaluator judges the intent and the executor reads its task.
-func TestDispatchSeparatesEvaluatorGoalFromExecutorBrief(t *testing.T) {
+func TestEvaluatorCriteriaCarriesTheSameTaskDescriptionAsTheExecutorBrief(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {
 		t.Fatal(err)
@@ -61,11 +53,11 @@ func TestDispatchSeparatesEvaluatorGoalFromExecutorBrief(t *testing.T) {
 	if req.Goal != in.Title {
 		t.Fatalf("evaluator goal = %q, want the intent title %q", req.Goal, in.Title)
 	}
-	if req.Eval != in.Eval {
-		t.Fatalf("eval criterion = %q, want %q", req.Eval, in.Eval)
+	for _, want := range []string{in.Eval, in.Description} {
+		if !strings.Contains(req.Eval, want) {
+			t.Fatalf("eval criterion does not carry %q: %q", want, req.Eval)
+		}
 	}
-	// The criterion is coverage, not the brief: the executor still receives the
-	// whole task, including the description the evaluator is not asked to judge.
 	for _, want := range []string{in.Title, in.Description} {
 		if !strings.Contains(req.Prompt, want) {
 			t.Fatalf("executor brief does not carry %q:\n%s", want, req.Prompt)

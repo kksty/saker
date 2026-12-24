@@ -1,5 +1,3 @@
-/** Revalidation joins the current request; changed queries and manual refresh
- * replace it. Retired responses cannot update the UI. */
 export function createRequestGate<T>() {
   let generation = 0
   let pending: Promise<void> | undefined

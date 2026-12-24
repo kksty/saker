@@ -1,30 +1,9 @@
 import type { AuthorizationRequest } from './types.ts'
 
-/**
- * Two of a request's fields can disagree, and the console must show both
- * instead of picking a winner.
- *
- *  - `status` is the control plane's record (pending / resolved / dismissed);
- *    `resolution` and `resolved_at` are what the operator's own action left.
- *    "已驳回" with "工作已恢复" is a real combination: the request was dismissed
- *    and the work it asked about resumed anyway.
- *  - the request body is written by the commander, not by the control plane, so
- *    it can describe a state of its own (a 【…】 prefix saying the report was
- *    delivered). A pending row whose body says "已交付" is not a bug in the
- *    panel — it is the two fields saying different things, and the operator
- *    needs to see the disagreement to judge it.
- *
- * This module only *reports* the overlap. It never resolves it: which of the
- * two is right is a decision, and the console is not the decider.
- */
 export interface AuthorizationOverlap {
-  /** Status in operator words. */
   statusLabel: string
-  /** The operator's resolution note, when the status is no longer pending. */
   resolution?: string
-  /** A bracketed status the body itself carries, e.g. 【报告已交付（20:50）】. */
   bodyState?: string
-  /** True when status still says "等你决定" but the body claims it was handled. */
   contradicts: boolean
 }
 
@@ -34,7 +13,6 @@ const STATUS_LABEL: Record<string, string> = {
   dismissed: '已驳回',
 }
 
-/** The body's own 【…】 status marker, if it starts with one. */
 function bodyStateOf(action: string | undefined): string | undefined {
   const text = (action ?? '').trim()
   if (!text.startsWith('【')) return undefined
@@ -51,8 +29,6 @@ export function authorizationOverlap(
   const resolution = request.resolution?.trim() || undefined
   const resolved = Boolean(request.resolved_at)
   const bodyState = bodyStateOf(request.action)
-  // A pending row whose own text says the thing is done, or a closed row whose
-  // resolution says the work is running again: both are "two answers at once".
   const contradicts =
     (status === 'pending' && Boolean(bodyState)) ||
     (status !== 'pending' && Boolean(resolution) && Boolean(resolved) && status !== 'resolved')
@@ -64,7 +40,6 @@ export function authorizationOverlap(
   }
 }
 
-/** One sentence naming both sides; '' when there is nothing to name. */
 export function authorizationOverlapNote(overlap: AuthorizationOverlap): string {
   if (!overlap.contradicts) return ''
   if (overlap.resolution && overlap.statusLabel === '已驳回') {

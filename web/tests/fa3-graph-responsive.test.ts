@@ -1,12 +1,3 @@
-// FA3 responsive contract for the graph's overlays.
-//
-// The graph is not a page: it is a canvas with floating cards. Their usable
-// space is the *map's* box, which the rail and the operator's own dock width
-// shrink well below the window width, so every breakpoint that used to be
-// `sm:`/`md:` has to be a container query against the graph stage. This suite
-// renders the real components through the app's Vite transform and checks the
-// classes they emit — a regression here silently re-introduces the viewport
-// coupling without breaking any behaviour test.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -79,15 +70,11 @@ test('toolbar wraps by container width, not by window width', async () => {
   assert.ok(className.includes('saker-graph-toolbar'), 'toolbar uses the container-driven layout')
   assert.ok(className.includes('saker-graph-corner-tr'), 'toolbar is placed by the safe-area corner recipe')
   assert.ok(html().includes('saker-graph-corner-tr'))
-  // The old viewport breakpoints must be gone from this element.
   assert.equal(/\bsm:|\bmd:/.test(className), false, 'toolbar has no viewport breakpoints')
 })
 
 test('the chat dock is clamped by the map width and the safe area', async () => {
   await act(async () => {
-    // Composer mounting is covered by access-graph-actions.test.ts (this
-    // renderer has no `window`, and ChatComposer reads location at render).
-    // Here the dock shell is what carries the width/safe-area contract.
     renderer = create(React.createElement(GraphChatDock, {
       dock, onClose: noop, paused: false, runningExecutors: 0,
     }))
@@ -97,7 +84,6 @@ test('the chat dock is clamped by the map width and the safe area', async () => 
   assert.ok(className.includes('saker-graph-dock'), 'dock width is clamped against the stage (100cqi)')
   assert.ok(className.includes('saker-graph-dock-right'), 'right inset includes the device safe area')
   assert.equal(className.includes('100vw'), false, 'no viewport-width clamp on the dock')
-  // The resize handle is a touch target on a coarse pointer (styled in app.css).
   assert.ok(html().includes('saker-dock-handle'))
 })
 
@@ -117,9 +103,7 @@ test('the list view switches its wide columns with container queries', async () 
   for (const cls of ['saker-graph-list-id', 'saker-graph-list-hint']) {
     assert.ok(markup.includes(cls), `list view emits ${cls}`)
   }
-  // Scroll region: reserved gutter + contained scroll.
   assert.ok(markup.includes('saker-scroll'))
-  // No column may still answer to the window width.
   assert.equal(/\bsm:|\bmd:|\bxl:/.test(markup), false, 'list view has no viewport breakpoints')
 })
 
@@ -133,7 +117,6 @@ test('the legend pins its title row and scrolls its body inside the bounded stac
   assert.ok(card.includes('flex'), 'the card is a column so its body can shrink')
   assert.ok(card.includes('min-h-8'), 'it shrinks inside the stack, but never below its title row')
 
-  // The header is the collapse control; it must never scroll away with the body.
   const header = () => renderer!.root.findAllByType('button')[0]
   assert.equal(header().props['aria-expanded'], false)
   assert.ok(String(header().props.className).includes('shrink-0'), 'the title row is pinned')
@@ -224,8 +207,6 @@ test('returning to the graph restores its cards for the same project', async (t)
     details().props.onToggle({ currentTarget: { open: true } })
   })
 
-  // Leaving the route unmounts the cards, so ordinary useState lost their
-  // expanded flags. The same project's first render must restore them.
   await visit(false)
   await visit(true)
   assert.deepEqual(expanded(), [true, true, true, true])
@@ -253,13 +234,10 @@ test('重新布局 sits on the toolbar row, the labels switch states its state, 
     }))
   })
   const row = renderer!.root.findByProps({ role: 'toolbar' })
-  // A high-frequency action must not hide behind the 视图 popover: it is on the
-  // row itself, between 适配画布 and 视图.
   const labels = row
     .findAll((node: any) => node.type === 'button')
     .map((node: any) => node.props['aria-label'] || String(node.props.children ?? '').trim())
   assert.deepEqual(labels, ['下发', '放大', '缩小', '适配画布', '重新布局', '视图'])
-  // 低频开关搬进「视图」的「显示」段之后，条上不许再有时钟和箭头。
   assert.equal(labels.includes('时间轴'), false, '时间轴 moved into the 视图 panel')
   assert.equal(labels.includes('悬停预览'), false, '悬停预览 moved into the 视图 panel')
   const all = JSON.stringify(renderer!.toJSON())

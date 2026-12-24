@@ -3,11 +3,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-// FA2 (task-14) contract tests: the "project views and data-dense pages"
-// workstream is mostly CSS/markup, so the guard rails are structural. These are
-// deliberately source-level assertions: the web test runner does not render CSS,
-// so a semantic table can silently lose its caption/sticky header and still
-// "pass" a DOM-only suite.
 async function source(kind: 'views' | 'components', name: string): Promise<string> {
   return readFile(fileURLToPath(new URL(`../src/${kind}/${name}`, import.meta.url)), 'utf8')
 }
@@ -34,9 +29,6 @@ const DEFERRED_LISTS = [
 
 test('data tables carry caption, column/row scopes and a named scroll region', async () => {
   const fleet = await source('views', 'Fleet.tsx')
-  // Guide `responsive-table`: sticky headers only work inside an explicit scroll
-  // container, and that container has to be focusable + named for keyboard and
-  // screen-reader users.
   assert.match(fleet, /<caption id="fleet-tasks-caption"/, 'Fleet table needs a caption')
   assert.match(fleet, /role="region"/, 'Fleet table needs a named scroll region')
   assert.match(fleet, /aria-labelledby="fleet-tasks-caption"/, 'region must be named by the caption')
@@ -45,7 +37,6 @@ test('data tables carry caption, column/row scopes and a named scroll region', a
   assert.match(fleet, /border-separate/, 'sticky + cell borders need border-collapse: separate')
   assert.match(fleet, /<th scope="col"/, 'column headers need scope=col')
   assert.match(fleet, /<th scope="row"/, 'the identifying cell needs scope=row')
-  // Responsive columns must react to the table's own container, not the viewport.
   assert.match(fleet, /@container/, 'table wrapper must be a container-query context')
   assert.match(fleet, /@sm:table-cell/, 'responsive columns must use container variants')
   assert.doesNotMatch(fleet, /(^|[^@\w])sm:table-cell/, 'viewport breakpoints must not drive table columns')
@@ -61,8 +52,6 @@ test('deferred rendering always pairs content-visibility with contain-intrinsic-
   for (const [kind, name] of DEFERRED_LISTS) {
     const src = await source(kind, name)
     assert.ok(src.length > 0, `${name} must exist`)
-    // Hard rule from `defer-rendering-heavy-content`: unpaired content-visibility
-    // collapses off-screen rows to 0px and makes the scrollbar jump.
     if (src.includes('content-visibility')) deferred++
     const cvis = /\[content-visibility:auto\]/.exec(src)
     if (cvis) {
@@ -102,8 +91,6 @@ test('animations are disabled under prefers-reduced-motion', async () => {
   for (const [kind, name] of animated) {
     const src = await source(kind, name)
     for (const match of src.matchAll(/animate-(spin|pulse|ping)/g)) {
-      // A guarded animation either opts in with motion-safe or opts out with
-      // motion-reduce on the same element/class string.
       const tail = src.slice(Math.max(0, match.index - 400), match.index + 260)
       assert.ok(
         tail.includes('motion-reduce:animate-none') || tail.includes('motion-safe:animate'),
@@ -148,8 +135,6 @@ test('data-dense lists use list semantics and live status regions', async () => 
   ]
   for (const [kind, name] of lists) {
     const src = await source(kind, name)
-    // Tailwind preflight removes `list-style`, which makes Safari drop list
-    // semantics; these lists must restore them explicitly.
     assert.match(src, /<ul role="list"[^>]*aria-label=/, `${name}: list needs role=list + an accessible name`)
     assert.match(src, /role="status"/, `${name}: needs a polite status region`)
   }

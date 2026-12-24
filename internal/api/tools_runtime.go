@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// runtimeCatalogueTimeout bounds one AOP ListAgents read. The host is local, so
-// a reachable one answers quickly; a dead one must fail in bounded time and
-// explain itself instead of hanging a page.
 const runtimeCatalogueTimeout = 5 * time.Second
 
 type runtimeToolsResponse struct {
@@ -26,20 +23,12 @@ type runtimeToolsResponse struct {
 	CheckedAt  time.Time         `json:"checked_at"`
 }
 
-// listRuntimeTools reads the running default host's own catalogue. It never
-// launches a profile, opens a session or probes a target. Keep it separate
-// from log statistics so a slow host cannot block their normal polling.
 func (s *Server) listRuntimeTools(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	out := s.runtimeCatalogue(r.Context(), runtimeCatalogueTimeout)
 	writeJSON(w, http.StatusOK, out)
 }
 
-// runtimeCatalogue is the one implementation behind /api/tools/runtime and the
-// runtime section of /api/tools: the host's declared commands/skills plus its
-// model health. Availability is this declaration, not a file on disk. When the
-// host is unreachable the response keeps state="unavailable" and an error, so
-// callers render a reason instead of an empty successful list.
 func (s *Server) runtimeCatalogue(ctx context.Context, timeout time.Duration) runtimeToolsResponse {
 	out := runtimeToolsResponse{State: "unavailable", Commands: []aop.CommandSpec{}, CheckedAt: time.Now()}
 	tn, ok := s.Exec.(executor.TerminalNode)

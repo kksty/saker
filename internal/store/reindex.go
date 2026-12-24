@@ -1,7 +1,5 @@
 package store
 
-// RebuildIndexes is an explicit maintenance operation; it neither changes
-// facts nor emits content changes or replays execution actions.
 func (s *Store) RebuildIndexes() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

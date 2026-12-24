@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// The console's per-project form sends three shapes: null (inherit), 0
-// (uncapped) and a positive integer. Anything else must be a 400, not a
-// silently coerced value.
 func TestParseMaxRuns(t *testing.T) {
 	cases := []struct {
 		name  string

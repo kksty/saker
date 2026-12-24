@@ -1,8 +1,5 @@
 package api
 
-// 4.1 核验降级的复现测试。每个用例都写清失败原因与边界：它们锁住的是"核验只是
-// 追加记录"这一新契约，4.1 之前的行为会在对应断言上先红。
-
 import (
 	"encoding/json"
 	"net/http"
@@ -13,13 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// 失败原因（4.1 前）：verifyFact / verifyPendingFacts 在复核结束后调用
-// wakeCommanderIfNeeded("review")，于是"跑一次核验"会替指挥官买一个决策轮；同时
-// store.ReviewFact 会把事实改成 verified。新契约下核验只追加一条记录，事实原样，
-// 也不唤醒任何方向。
-//
-// 边界：这里用真实 decider.Runner + 桩 Commander 观察"是否买轮"，而不是只看
-// handler 源码有没有那行调用；单条与批量两条入口都覆盖。
 func TestVerifyOnlyAppendsRecordAndNeverWakesCommander(t *testing.T) {
 	ex := &batchExec{body: `{"verdict":"pass","notes":"重跑一致","proof":"p"}`}
 	s, st, mux := newBatchServer(t, ex)
@@ -37,10 +27,8 @@ func TestVerifyOnlyAppendsRecordAndNeverWakesCommander(t *testing.T) {
 	if got, _ := st.FactByID(f.ID); got.Withdrawn() || got.ClaimVersion != before.ClaimVersion || got.ClaimHash != before.ClaimHash {
 		t.Fatalf("核验改了事实：%+v -> %+v", before, got)
 	}
-	// 没有 review 轮的唤醒：任何决策轮（含 settle）都是回归。
 	obs.quiet(t)
 
-	// 批量入口同样不唤醒。再补一条 live vuln 让批次有内容。
 	second := addVerifyFact(t, st, "cred")
 	code, out = doPost(t, mux, "/api/facts/verify-pending")
 	if code != http.StatusAccepted {
@@ -57,12 +45,6 @@ func TestVerifyOnlyAppendsRecordAndNeverWakesCommander(t *testing.T) {
 	obs.quiet(t)
 }
 
-// 失败原因（4.1 前）：unmountableFactRef 把 status=="rejected" 当作不可挂载，作者
-// 或操作员能造出一条"rejected"事实的唯一途径是复核改状态。状态删除后唯一不可挂载
-// 的账本状态是"已撤回"，而一条驳回记录（Review.Verdict=reject）只是记录，不是状态。
-//
-// 边界：不存在的 id 仍是 fact_ref_missing；撤回仍是 fact_ref_unusable；带驳回记录的
-// 事实必须照常 201。如果谁把"有 reject 记录"重新解释成不可挂载，这个用例会红。
 func TestMountRefusesWithdrawnAndAcceptsRejectRecord(t *testing.T) {
 	s, p := newBindingServer(t)
 
@@ -100,8 +82,6 @@ func TestMountRefusesWithdrawnAndAcceptsRejectRecord(t *testing.T) {
 		"from_fact_ids": []string{rejectedRecord.ID},
 	})
 	if rec.Code != http.StatusCreated {
-		// The old contract answered 400 here; the new one has no "rejected"
-		// state for a fact to be in.
 		t.Fatalf("mounting a reject-recorded fact = %d %s, want 201 (a record is not a state)", rec.Code, rec.Body.String())
 	}
 	var created model.Intent
@@ -113,12 +93,6 @@ func TestMountRefusesWithdrawnAndAcceptsRejectRecord(t *testing.T) {
 	}
 }
 
-// 失败原因（4.1 前）：withdrawFact 对作者撤回自己"已核验/已否定"的事实返回 409
-// （"已核验结论不由作者抹去"）。状态删除后，复核记录不再是事实状态，撤回是作者
-// 对自身断言的声明，不该被一条记录挡住。
-//
-// 边界：这一条只测作者与自己的事实；别人的事实仍 403（见 fact_withdraw_test.go），
-// 指挥官仍不能撤回（同上）。
 func TestAuthorWithdrawsOwnFactEvenWithAPassRecord(t *testing.T) {
 	f := newAgentFixture(t)
 	ev, err := f.p.Store.AddEvidence(model.Evidence{IntentID: f.src.ID, URI: f.src.ID + "/proof.txt", Name: "proof.txt"})
@@ -140,8 +114,6 @@ func TestAuthorWithdrawsOwnFactEvenWithAPassRecord(t *testing.T) {
 	if !got.Withdrawn() {
 		t.Fatal("撤回没有落到事实行上")
 	}
-	// The review record is history: it stays readable, and the withdrawal does
-	// not delete or rewrite it.
 	if revs := f.p.Store.Reviews(fact.ID); len(revs) != 1 || revs[0].Verdict != "pass" {
 		t.Fatalf("撤回改动了复核记录：%+v", revs)
 	}

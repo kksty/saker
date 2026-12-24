@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-// SecretValues reads explicit credential-bearing fields in the input formats.
-// Metadata is never inferred to be a secret and model prose is never parsed.
 func SecretValues(cases string) []string {
 	rows, err := List(cases)
 	if err != nil {

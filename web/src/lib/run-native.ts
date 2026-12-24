@@ -1,11 +1,3 @@
-// Run-scoped native-session reads: the host history page and command menu.
-//
-// The host's event payload is proto JSON the console does not own, so it stays
-// raw; these helpers only pull a stable summary out of it when the fields are
-// recognisable, and otherwise show the raw document honestly. The error mapping
-// keeps "no native session" (409) and "no reachable host" (503) as explanations
-// rather than red failures: an old local audit run legitimately has neither.
-
 import type { NativeSessionEvent, RunCommand, RunHistoryPage } from './types.ts'
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -27,11 +19,6 @@ export interface HistoryEventSummary {
   text: string
 }
 
-/**
- * A compact row for one canonical host event. The schema belongs to the
- * harness, so unknown shapes fall back to clipped JSON instead of pretending
- * the event is empty.
- */
 export function historyEventSummary(event: unknown): HistoryEventSummary {
   const record = asRecord(event)
   if (!record) {
@@ -55,11 +42,6 @@ export function historyEventSummary(event: unknown): HistoryEventSummary {
   return summary
 }
 
-/**
- * Append one page to the already-loaded canonical events. Cursors are the
- * host's stable ids: a repeated cursor (a retried page) is ignored instead of
- * duplicated, so "加载更多" can never grow the list twice for one page.
- */
 export function appendRunHistory(previous: NativeSessionEvent[], page: RunHistoryPage): NativeSessionEvent[] {
   const seen = new Set(previous.map((item) => item.cursor))
   const out = [...previous]
@@ -71,11 +53,9 @@ export function appendRunHistory(previous: NativeSessionEvent[], page: RunHistor
   return out
 }
 
-/** The cursor to continue from ('' = no more pages). */
 export function nextRunHistoryCursor(page: RunHistoryPage | undefined): string {
   if (!page) return ''
   if (page.next_cursor) return page.next_cursor
-  // An older host may omit has_more; a missing cursor is the honest end.
   return page.has_more ? page.next_cursor ?? '' : ''
 }
 
@@ -102,7 +82,6 @@ export function nativeSessionErrorText(error: unknown): {
   return { tone: 'warning', text: `读取宿主会话失败：${message}` }
 }
 
-/** Filter command-menu rows by name/alias/usage/description (case-insensitive). */
 export function commandMatches(command: RunCommand, query: string): boolean {
   const needle = query.trim().toLowerCase()
   if (!needle) return true
@@ -112,7 +91,6 @@ export function commandMatches(command: RunCommand, query: string): boolean {
     .includes(needle)
 }
 
-/** `aliases: a, b · 用法` — the second line of a command row. */
 export function commandDetailText(command: RunCommand): string {
   const parts: string[] = []
   if (command.aliases?.length) parts.push(`别名 ${command.aliases.join(' / ')}`)

@@ -31,8 +31,6 @@ func TestTokenTotalsRetainUnknownUsageAndOldRuns(t *testing.T) {
 	}
 }
 
-// Requests and missing usage remain observable even when there are no measured
-// tokens for the run. The board used to drop both counters on Known=false.
 func TestTokenTotalsKeepAllMissingRequestCounts(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -52,8 +50,6 @@ func TestTokenTotalsKeepAllMissingRequestCounts(t *testing.T) {
 	}
 }
 
-// The parent run already includes settled child tokens. Live child tokens
-// appear before the parent settles, then must stop contributing separately.
 func TestTokenTotalsIncludeSubagentUsageOnce(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -96,7 +92,6 @@ func TestGraphTokenTotalsUseRecordedSplitAndDistinguishMissingUsage(t *testing.T
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	now := time.Now()
-	// A run without a usage report used to give the graph a measured zero.
 	if _, err := s.AddRun(model.Run{Usage: model.Usage{Requests: 1, Missing: 1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +111,6 @@ func TestGraphTokenTotalsUseRecordedSplitAndDistinguishMissingUsage(t *testing.T
 		}
 	}
 	check(0, false)
-	// Older stored runs can have measured input/output but no total. Cache
-	// reads are part of input and must not be charged again.
 	if _, err := s.AddRun(model.Run{
 		Usage: model.Usage{Known: true, InputTokens: 110, OutputTokens: 20, CachedInputTokens: 70, Requests: 1},
 	}); err != nil {

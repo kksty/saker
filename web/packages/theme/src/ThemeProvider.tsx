@@ -7,7 +7,7 @@ function readStored(): Theme {
   try {
     const v = localStorage.getItem(STORAGE_KEY)
     if (v === 'light' || v === 'dark') return v
-  } catch { /* noop */ }
+  } catch {   }
   return 'dark'
 }
 
@@ -26,13 +26,13 @@ export function ThemeProvider({ initial, storageKey, className, children }: Them
     try {
       const v = localStorage.getItem(key)
       if (v === 'light' || v === 'dark') return v
-    } catch { /* noop */ }
+    } catch {   }
     return 'dark'
   })
 
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t)
-    try { localStorage.setItem(key, t) } catch { /* noop */ }
+    try { localStorage.setItem(key, t) } catch {   }
   }, [key])
 
   const toggle = useCallback(() => {

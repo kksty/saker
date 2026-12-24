@@ -1,16 +1,5 @@
 package api
 
-// The per-direction budget counts attempts per intent. When one gateway or one
-// scan node is down, every direction fails for the same reason and each may
-// spend its own three chances: nobody exceeds a limit and the fleet still sends
-// N×3 dials at a link that is already down. The brake makes the unit of recovery
-// the shared dependency, so the second direction waits (or is handed back to the
-// commander) instead of arriving with the herd.
-//
-// Falsification: drop the Reserve call in autoResumeAfterFailure and the second
-// direction schedules a resume, so its journal has no skipped reason and its
-// budget is spent.
-
 import (
 	"os"
 	"path/filepath"
@@ -27,8 +16,6 @@ import (
 
 func failedTransportDirection(t *testing.T, p *project.Project, title string) (intentID, runID string) {
 	t.Helper()
-	// The runtime creates the journal directory with the project; the fixture
-	// has to, or the decision cannot be read back from the run log.
 	if err := os.MkdirAll(filepath.Join(p.Dir, "runs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +28,6 @@ func failedTransportDirection(t *testing.T, p *project.Project, title string) (i
 		t.Fatal(err)
 	}
 	if _, err := p.Store.UpdateIntent(in.ID, func(i *model.Intent) {
-		// The settlement of a failed run: pending with the failure recorded.
 		i.RunID = run.ID
 		i.StoppedReason = "运行失败：传输"
 	}); err != nil {
@@ -54,12 +40,9 @@ func failedTransportDirection(t *testing.T, p *project.Project, title string) (i
 
 func TestSharedDependencyGateStopsTheSecondRecovery(t *testing.T) {
 	s, p := newBindingServer(t)
-	// One slot, so the second direction is refused and says why.
 	previousBrake := autoResumeBrake
 	autoResumeBrake = brake.New(brake.Options{Cooldown: time.Hour, Window: time.Hour, Max: 1})
 	t.Cleanup(func() { autoResumeBrake = previousBrake })
-	// Keep the timer from firing inside the test: the subject is the decision,
-	// not the wait.
 	previousDelays := autoResumeDelays
 	autoResumeDelays = []time.Duration{time.Hour}
 	t.Cleanup(func() { autoResumeDelays = previousDelays })
@@ -89,10 +72,6 @@ func TestSharedDependencyGateStopsTheSecondRecovery(t *testing.T) {
 	}
 }
 
-// Once the dependency carries a run to completion again, the gate forgets it:
-// the next failure is a new episode and must not inherit the cooldown. The
-// operator otherwise waits out a window that describes a link that already
-// recovered.
 func TestCompletedRunClearsTheSharedDependencyGate(t *testing.T) {
 	s, p := newBindingServer(t)
 	previousBrake := autoResumeBrake
@@ -110,8 +89,6 @@ func TestCompletedRunClearsTheSharedDependencyGate(t *testing.T) {
 	if slot, _ := autoResumeBrake.Reserve(key); slot != nil {
 		t.Fatal("fixture did not fill the gate")
 	}
-	// A run on the same dependency completes. finish() must clear the gate, or
-	// the operator waits out a window describing a link that already recovered.
 	doneIntent, doneRun := failedTransportDirection(t, p, "同一依赖上的完成")
 	s.finish(doneRun, doneIntent, model.RunDone, "", executor.Result{}, 0)
 	if slot, reason := autoResumeBrake.Reserve(key); slot == nil {
@@ -119,8 +96,6 @@ func TestCompletedRunClearsTheSharedDependencyGate(t *testing.T) {
 	}
 }
 
-// autoresumeSkip returns the skipped reason journaled for a run, or "" when the
-// recovery was scheduled.
 func autoresumeSkip(t *testing.T, s *Server, runID string) string {
 	t.Helper()
 	for _, line := range readJournalFileLines(t, s.DataDir, runID) {

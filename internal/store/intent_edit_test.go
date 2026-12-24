@@ -9,9 +9,6 @@ import (
 
 func editString(s string) *string { return &s }
 
-// A pre-dispatch edit writes only the fields it names, bumps its own version
-// (not context/handoff), and records the editor. A stale editor is refused
-// without touching the row.
 func TestEditIntentPlanBumpsVersionAndKeepsUnsentFields(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "旧标题", Description: "旧说明", Eval: "旧验收"})
@@ -39,8 +36,6 @@ func TestEditIntentPlanBumpsVersionAndKeepsUnsentFields(t *testing.T) {
 		t.Fatalf("a text edit moved another version: context=%d handoff=%d", got.ContextVersion, got.HandoffVersion)
 	}
 
-	// The stale editor read v0; the row is now v1. Its write must fail and
-	// leave the accepted text alone.
 	if _, err := s.EditIntentPlan(in.ID, 0, "commander", IntentPlanEdit{Eval: editString("覆盖")}); !errors.Is(err, ErrIntentEditConflict) {
 		t.Fatalf("stale edit = %v, want ErrIntentEditConflict", err)
 	}
@@ -49,7 +44,6 @@ func TestEditIntentPlanBumpsVersionAndKeepsUnsentFields(t *testing.T) {
 		t.Fatalf("stale edit changed the row: %+v", unchanged)
 	}
 
-	// Clearing the acceptance criterion is a real edit, not "no field".
 	cleared, err := s.EditIntentPlan(in.ID, 1, "commander", IntentPlanEdit{Eval: editString("  ")})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +51,6 @@ func TestEditIntentPlanBumpsVersionAndKeepsUnsentFields(t *testing.T) {
 	if cleared.Eval != "" || cleared.EditVersion != 2 || cleared.EditedBy != "commander" {
 		t.Fatalf("cleared edit = %+v", cleared)
 	}
-	// An empty title is refused before anything is written.
 	if _, err := s.EditIntentPlan(in.ID, 2, "operator", IntentPlanEdit{Title: editString(" ")}); !errors.Is(err, ErrIntentEditInvalid) {
 		t.Fatalf("empty title = %v, want ErrIntentEditInvalid", err)
 	}
@@ -69,9 +62,6 @@ func TestEditIntentPlanBumpsVersionAndKeepsUnsentFields(t *testing.T) {
 	}
 }
 
-// Once a run exists the row stops being the only copy of the plan: that run
-// archived the brief it used. Editing stays out even if the direction later
-// returns to pending (canceled/reset), because it has a dispatched history.
 func TestEditIntentPlanRefusesADispatchedDirection(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "要改的", Eval: "旧验收"})
@@ -93,8 +83,6 @@ func TestEditIntentPlanRefusesADispatchedDirection(t *testing.T) {
 		t.Fatalf("edit while running = %v, want ErrIntentNotEditable", err)
 	}
 
-	// A canceled run puts the intent back to pending but leaves RunID and
-	// Attempts behind; the never-dispatched gate must still hold.
 	if _, err := s.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunDone }); err != nil {
 		t.Fatal(err)
 	}
@@ -110,8 +98,6 @@ func TestEditIntentPlanRefusesADispatchedDirection(t *testing.T) {
 	}
 }
 
-// An unedited direction is dispatched as v0; the run row says which plan
-// version it actually used instead of leaving that to the current row.
 func TestDispatchStampsThePlanVersionItRead(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "未编辑"})

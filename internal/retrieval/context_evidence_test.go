@@ -9,13 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The survey is read directly by the commander. It used to embed the raw
-// model.Fact pending_evidence array (even clipping it to five), which made the
-// declared path set look like a pending-path list and could make the count
-// wrong. The survey now clears that legacy field and publishes a per-fact
-// readout: registered count, full declared count (even when the path list is
-// clipped), declared paths labelled as possibly-registered, incomplete flag and
-// the "per-path gap not recorded" note. Reading must not mutate the ledger.
 func TestSurveyDeclaredEvidenceReadoutAndReplay(t *testing.T) {
 	s := ledger(t)
 	partial, err := s.AddFact(model.Fact{
@@ -98,8 +91,6 @@ func TestSurveyDeclaredEvidenceReadoutAndReplay(t *testing.T) {
 		!strings.Contains(e["evidence_note"].(string), "可能尚未收口或保全未成功") {
 		t.Fatalf("declared-only readout = %v", e)
 	}
-	// Eight declared paths are clipped to five in the survey index, but the
-	// count remains the full declared set and the truncation is explicit.
 	if e := entry(many.ID); e["evidence"] != float64(1) || e["declared_evidence"] != float64(8) ||
 		e["evidence_incomplete"] != true || e["declared_evidence_paths_truncated"] != true {
 		t.Fatalf("many-path readout = %v", e)
@@ -108,9 +99,6 @@ func TestSurveyDeclaredEvidenceReadoutAndReplay(t *testing.T) {
 		t.Fatalf("clipped declared paths = %d, want 5", len(paths))
 	}
 
-	// A pending replay of the same unacknowledged delivery re-projects the
-	// live rows and must rebuild the same readout without reviving the legacy
-	// field; the ledger row itself is untouched.
 	again, err := WorkingContext(s, "commander")
 	if err != nil {
 		t.Fatal(err)
@@ -131,9 +119,6 @@ func TestSurveyDeclaredEvidenceReadoutAndReplay(t *testing.T) {
 	}
 }
 
-// A graph page is another model-visible read of facts. It must not carry the
-// persisted pending_evidence array as a pending-path list; the readout travels
-// in fact_meta (evidence_count is the registered count).
 func TestGraphPageExposesDeclaredEvidenceReadout(t *testing.T) {
 	s := graphLedger(t)
 	f, err := s.AddFact(model.Fact{
@@ -178,14 +163,6 @@ func TestGraphPageExposesDeclaredEvidenceReadout(t *testing.T) {
 	}
 }
 
-// Refs are citations without a registered original (missing file, URL,
-// artifact). Both model-visible projections already read them from the fact
-// row: the survey keeps them on the fact and never folds them into the
-// declared-path readout or the registered evidence count; the graph keeps the
-// refs list on the fact node and the separate ref_count in fact_meta (which
-// survives projection=graph, where the list itself is dropped). A refs-only
-// fact therefore has no declared_evidence entry, and a fact with refs plus a
-// retained declared set reports the two gaps independently.
 func TestSurveyAndGraphExposeRefsSeparatelyFromDeclaredEvidence(t *testing.T) {
 	s := graphLedger(t)
 	refOnly, err := s.AddFact(model.Fact{
@@ -263,16 +240,12 @@ func TestSurveyAndGraphExposeRefsSeparatelyFromDeclaredEvidence(t *testing.T) {
 	if got := refsOf(rows[mixed.ID]); !sameRefs(got, mixedRefs) {
 		t.Fatalf("survey mixed row refs = %+v, want %+v", got, mixedRefs)
 	}
-	// A refs-only fact has no retained declared-file set, so no declared
-	// readout is invented for it; the citation is not counted as evidence.
 	if e, ok := survey.Survey.DeclaredEvidence[refOnly.ID]; ok {
 		t.Fatalf("survey invented declared_evidence for a refs-only fact: %v", e)
 	}
 	if _, ok := rows[refOnly.ID]["evidence_ids"]; ok {
 		t.Fatalf("survey counted refs as evidence ids: %v", rows[refOnly.ID])
 	}
-	// The mixed fact reports the retained declared-file set separately from its
-	// artifact ref; the note/count never names the ref as a declared path.
 	e := survey.Survey.DeclaredEvidence[mixed.ID]
 	if e == nil || e["evidence"] != float64(1) || e["declared_evidence"] != float64(1) ||
 		e["evidence_incomplete"] != true {
@@ -288,8 +261,6 @@ func TestSurveyAndGraphExposeRefsSeparatelyFromDeclaredEvidence(t *testing.T) {
 		}
 	}
 
-	// Graph: the full projection names refs on the fact node and counts them in
-	// fact_meta, separately from the registered evidence count.
 	page, err := Graph(s, GraphQuery{Limit: 100, MaxBytes: 256 << 10})
 	if err != nil {
 		t.Fatal(err)
@@ -315,8 +286,6 @@ func TestSurveyAndGraphExposeRefsSeparatelyFromDeclaredEvidence(t *testing.T) {
 		t.Fatalf("graph full-projection mixed node refs = %+v, want %+v", got, mixedRefs)
 	}
 
-	// projection=graph drops the list by contract, but the separate ref count
-	// stays in fact_meta so "no originals" is still visible.
 	projected, err := Graph(s, GraphQuery{Limit: 100, MaxBytes: 4 << 20, Projection: GraphProjectionGraph})
 	if err != nil {
 		t.Fatal(err)

@@ -6,9 +6,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// DefaultModelExecutor gives auxiliary calls the same host readiness boundary
-// as workers and commander rounds. Resolve at the actual call, after any wait
-// for auxiliary capacity, so queued work observes the latest pause state.
 func (s *Server) DefaultModelExecutor(ex executor.Executor) executor.Executor {
 	return defaultModelExecutor{Executor: ex, server: s}
 }

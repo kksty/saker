@@ -45,8 +45,6 @@ export function TabBar<T extends string>({
   const listRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    // A deep link or history traversal can select a tab outside the phone viewport.
-    // Mounting a local tab strip should not scroll the surrounding form.
     if (local && listRef.current && listRef.current.scrollWidth <= listRef.current.clientWidth) return
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [tab, vertical, local])

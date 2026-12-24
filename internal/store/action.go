@@ -11,8 +11,6 @@ import (
 
 var ErrActionConflict = errors.New("外部动作版本冲突或已经完成")
 
-// ErrIdempotencyConflict means a retried write reused a key for different
-// content. Returning the first record would silently drop the second.
 var ErrIdempotencyConflict = errors.New("同一个幂等键对应不同的内容")
 
 func (s *Store) Actions(intentID string) []model.ExternalAction {
@@ -45,26 +43,10 @@ func (s *Store) actionLocked(id string) (*model.ExternalAction, bool) {
 	return nil, false
 }
 
-// BeginAction records intent BEFORE the external operation. A retry with the
-// same key returns its original state, including unknown, rather than rerunning.
-//
-// It records no entity_ref. A caller that knows which asset the action touches
-// uses BeginActionOnEntity; an empty entity_ref is a recorded "unknown", not a
-// default target, so the board must not infer one from the action's text.
 func (s *Store) BeginAction(intentID, runID, key, name, reference string) (model.ExternalAction, bool, error) {
 	return s.BeginActionOnEntity(intentID, runID, key, name, reference, "")
 }
 
-// BeginActionOnEntity is BeginAction plus the recorded entity the action acts
-// on. entityRef uses the ledger's existing identity vocabulary: the same string
-// an intent lists in interest_entity_refs and a fact carries in entity_ref
-// ("host:10.0.185.16", "account:uid=2"). It is optional and trimmed, and the
-// store never infers it from name/reference text — that inference is exactly
-// what would make the coordination view lie.
-//
-// It is part of the idempotency content: reusing a key for a different entity is
-// a different action, so it is a conflict instead of silently keeping the first
-// registration's association.
 func (s *Store) BeginActionOnEntity(intentID, runID, key, name, reference, entityRef string) (model.ExternalAction, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,28 +77,11 @@ func (s *Store) BeginActionOnEntity(intentID, runID, key, name, reference, entit
 	return a, true, nil
 }
 
-// ResolveAction is CAS. Only a receipt or explicit reconciliation changes an
-// unknown operation to completed; a completed action can never be reset.
 func (s *Store) ResolveAction(id string, version int, state, result, resultRef, resolvedByRun string) (model.ExternalAction, error) {
 	out, _, err := s.ResolveActionIdempotent(id, version, state, result, resultRef, resolvedByRun)
 	return out, err
 }
 
-// ResolveActionIdempotent is the retry-safe form of ResolveAction. The second
-// return value reports that the call restated an outcome already stored, so the
-// caller can answer success without pretending it recorded anything new.
-//
-// A closing-out direction resends the same receipt easily: a retried HTTP call,
-// a reintroduced report line, an operator reconciling an action the previous run
-// had already settled. The outcome is already in the ledger and identical, so
-// the second submission is the same fact, not a conflict — surfacing it as 409
-// taught the fleet to report a failure for work that was actually done, which is
-// exactly the noise a closeout cannot afford.
-//
-// It stays narrower than "ignore conflicts": a completed action still cannot be
-// reset, a different payload for the same action is still a conflict, and a run
-// that is no longer the direction's current run still cannot mutate anything.
-// A duplicate writes nothing: no version bump, no flush, no wake.
 func (s *Store) ResolveActionIdempotent(id string, version int, state, result, resultRef, resolvedByRun string) (model.ExternalAction, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -134,8 +99,6 @@ func (s *Store) ResolveActionIdempotent(id string, version int, state, result, r
 	if resolvedByRun != "" && !s.currentActionRunLocked(a.IntentID, resolvedByRun) {
 		return model.ExternalAction{}, false, ErrActionConflict
 	}
-	// The identity of a resolution is its payload, not the version the caller
-	// read: a retry through a stale version still describes the same receipt.
 	if a.State == state && a.State != model.ActionStarted && a.Result == result && a.ResultRef == resultRef {
 		return *a, true, nil
 	}

@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// The evidence-writing tail must stay a meaningful share of the run budget at
-// both ends: a 60m drill used to get only 90s (2.5%), while a 5m run got 75s.
 func TestCleanupReserveScalesWithTheBudget(t *testing.T) {
 	cases := []struct {
 		name      string

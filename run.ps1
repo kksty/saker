@@ -1,8 +1,4 @@
 #!/usr/bin/env pwsh
-# Run Saker from source on Windows (no build step required).
-#   ./run.ps1                      # default addr/data
-#   ./run.ps1 -Harness "C:\path\cyber-harness.exe" -Scan "C:\path\cyber-scan.exe"
-#   ./run.ps1 -Project acme-web    # open one project
 param(
   [string]$Addr = "127.0.0.1:8080",
   [string]$Data = "./data",

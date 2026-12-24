@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// The prompt must not travel in argv: Linux caps one argument at ~128 KiB, and
-// the harness reads `-p` as a file path first, so a long prompt used to fail
-// with "file name too long" (seen on the first real VPS run). Audit is the one
-// caller left that hands the harness a prompt file on disk.
 func TestPromptGoesThroughAFile(t *testing.T) {
 	dir := t.TempDir()
 	long := strings.Repeat("找一下这个服务有没有越权。", 400)

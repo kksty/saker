@@ -10,15 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// focusHorizonFixture is a synthetic long-horizon ledger in the shape the
-// contract has to survive: one very old required premise, thousands of newer
-// unrelated facts spread over many directions and branches, a few explicitly
-// pinned/referenced rows, and a deep target direction that lists only the old
-// premise as its hard prerequisite.
-//
-// Everything here is recorded structure (intent fields, fact rows). Nothing is
-// inferred from titles or prose: the test asserts the projection reflects the
-// ledger, not a heuristic.
 func focusHorizonFixture(t testing.TB, nFacts int) (*store.Store, model.Intent, model.Fact, model.Fact) {
 	t.Helper()
 	if nFacts < 400 {
@@ -53,7 +44,6 @@ func focusHorizonFixture(t testing.TB, nFacts int) (*store.Store, model.Intent, 
 	}
 
 	facts := make([]model.Fact, 0, nFacts)
-	// The old key fact: a verified credential, produced by the root direction.
 	early := model.Fact{
 		ID:       "f_early",
 		IntentID: root.ID,
@@ -66,8 +56,6 @@ func focusHorizonFixture(t testing.TB, nFacts int) (*store.Store, model.Intent, 
 		CreatedAt:    at,
 	}
 	facts = append(facts, early)
-	// A pinned row and an explicit reference: both are hot by recorded choice,
-	// not by age.
 	pinned := model.Fact{
 		ID: "f_pinned", IntentID: chainLast[0], Kind: "service",
 		Title: "pinned service", EntityRef: "host:web",
@@ -78,8 +66,6 @@ func focusHorizonFixture(t testing.TB, nFacts int) (*store.Store, model.Intent, 
 		Title:        "explicit reference",
 		ClaimVersion: 1, CreatedAt: at.Add(2 * time.Second),
 	}
-	// Provenance row: root derived from it, and the target derives from the
-	// root's old fact, so the recorded source chain has to reach it.
 	provenance := model.Fact{
 		ID: "f_provenance", IntentID: root.ID, Kind: "note",
 		Title:        "root provenance",
@@ -89,8 +75,6 @@ func focusHorizonFixture(t testing.TB, nFacts int) (*store.Store, model.Intent, 
 	root.FromFactIDs = []string{provenance.ID}
 	db.Intents = append(db.Intents, root)
 
-	// Same recorded entity as the pinned fact, but on unrelated directions: the
-	// warm layer must recall all of them without dragging in the whole ledger.
 	const sameEntity = 100
 	for i := 0; i < sameEntity && len(facts) < nFacts; i++ {
 		b := i % branches
@@ -104,8 +88,6 @@ func focusHorizonFixture(t testing.TB, nFacts int) (*store.Store, model.Intent, 
 			CreatedAt: at.Add(time.Duration(10+i) * time.Second),
 		})
 	}
-	// The distractors: newer observations, one per later second, distributed
-	// across every branch. They are cold for the target direction.
 	for len(facts) < nFacts {
 		i := len(facts)
 		b := i % branches
@@ -175,10 +157,6 @@ func focusWalk(t *testing.T, s *store.Store, q FocusQuery, limit int) []FocusFac
 	}
 }
 
-// The contract named in docs/32 stage 3: after thousands of newer facts on many
-// branches, the old required premise is still classified hot, still enumerable
-// through the frozen pagination chain, and still carries its reason, snapshot
-// version and original link.
 func TestOldRequiredPremiseSurvivesThousandsOfNewerFacts(t *testing.T) {
 	s, target, early, _ := focusHorizonFixture(t, 4000)
 
@@ -209,7 +187,6 @@ func TestOldRequiredPremiseSurvivesThousandsOfNewerFacts(t *testing.T) {
 		t.Fatalf("old premise has no original link: %q", got.Query)
 	}
 
-	// The whole heat ledger is still there: the projection never drops a fact.
 	db, snapshot := s.ReadView()
 	versions, err := s.FactVersionsAt(snapshot)
 	if err != nil {
@@ -223,11 +200,7 @@ func TestOldRequiredPremiseSurvivesThousandsOfNewerFacts(t *testing.T) {
 		t.Fatalf("projection length = %d, want every fact %d", len(all), len(db.Facts))
 	}
 
-	// The cold continuation reaches the oldest distractor too; no age deletion.
 	coldRows := focusWalk(t, s, FocusQuery{Intent: target.ID, Layer: FocusCold}, 400)
-	// The first four rows are the named hot/provenance facts; the same-entity
-	// block starts at f_entity_000 and the age-distributed distractors start at
-	// f_000104, so f_000104 is the oldest ordinary observation.
 	oldestDistractor := "f_000104"
 	foundOld := false
 	for _, row := range coldRows {
@@ -241,16 +214,11 @@ func TestOldRequiredPremiseSurvivesThousandsOfNewerFacts(t *testing.T) {
 	if !foundOld {
 		t.Fatalf("oldest cold distractor %s missing from %d cold rows", oldestDistractor, len(coldRows))
 	}
-	// 3 hot (required/pinned/reference) and 101 warm (provenance + 100
-	// same-recorded-entity rows).
 	if len(coldRows) != len(all)-104 {
 		t.Fatalf("cold rows = %d, want %d", len(coldRows), len(all)-104)
 	}
 }
 
-// The projection must be readable from the ledger alone: a fresh model session
-// or a different physical session gets the same stable ids, snapshot and reason
-// for the same frozen ledger. Nothing here comes from session history.
 func TestFocusProjectionIsLedgerDerivedNotSessionDerived(t *testing.T) {
 	s, target, early, _ := focusHorizonFixture(t, 1200)
 	_, v := s.ReadView()
@@ -263,8 +231,6 @@ func TestFocusProjectionIsLedgerDerivedNotSessionDerived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A second reader with a fresh version map (this is what a different
-	// session process would recompute) produces byte-identical rows.
 	db2, v2 := s.ReadView()
 	versions2, err := s.FactVersionsAt(v2)
 	if err != nil {
@@ -280,7 +246,6 @@ func TestFocusProjectionIsLedgerDerivedNotSessionDerived(t *testing.T) {
 	if v != v2 {
 		t.Fatalf("snapshot moved without a write: %+v != %+v", v, v2)
 	}
-	// Committing unrelated new facts must not relabel or move the old premise.
 	if _, err := s.AddFact(model.Fact{Kind: "note", Title: "post-compaction noise"}); err != nil {
 		t.Fatal(err)
 	}
@@ -307,10 +272,6 @@ func TestFocusProjectionIsLedgerDerivedNotSessionDerived(t *testing.T) {
 	}
 }
 
-// A referenced row that is missing from the snapshot is not the same as a hot
-// row that exists: missing keeps a hot reason (the task needs it), no record
-// version, and an explicit "missing" state. A provenance-only missing id is
-// warm, not hot — provenance is a recorded source, not a hard dependency.
 func TestMissingProvenanceIsWarmAndMissingHotPremiseIsExplicit(t *testing.T) {
 	producer := model.Fact{ID: "f_producer", IntentID: "in_producer", Kind: "vuln", Title: "producer"}
 	db := store.DB{
@@ -347,10 +308,6 @@ func TestMissingProvenanceIsWarmAndMissingHotPremiseIsExplicit(t *testing.T) {
 	}
 }
 
-// Heat is task reference, not trust: a withdrawn fact that the task still lists
-// as a required premise stays hot and stays visibly withdrawn. The page carries
-// the contract text so a reader cannot mistake heat for a judgement about the
-// assertion.
 func TestHeatIsNotTrustAndStatesStayDistinct(t *testing.T) {
 	s := ledger(t)
 	t.Cleanup(func() { _ = s.Close() })
@@ -398,15 +355,11 @@ func TestHeatIsNotTrustAndStatesStayDistinct(t *testing.T) {
 		if row.Temperature != FocusHot {
 			t.Fatalf("required row %s temperature = %s, want hot", c.id, row.Temperature)
 		}
-		// Same temperature, different recorded state: heat did not rewrite the
-		// fact's state.
 		if row.Withdrawn != c.withdrawn || row.Missing != c.missing {
 			t.Fatalf("row %s state = withdrawn:%v missing:%v, want withdrawn:%v missing:%v",
 				c.id, row.Withdrawn, row.Missing, c.withdrawn, c.missing)
 		}
 	}
-	// The contract travels with the page: heat is a reference reason, and a
-	// bounded page is not the whole layer.
 	if !strings.Contains(page.Contract.Heat, "不代表") || !strings.Contains(page.Contract.Heat, "为真") {
 		t.Fatalf("heat contract does not disclaim truth: %q", page.Contract.Heat)
 	}
@@ -415,8 +368,6 @@ func TestHeatIsNotTrustAndStatesStayDistinct(t *testing.T) {
 	}
 }
 
-// No age-based deletion: a fact whose CreatedAt is years behind every other row
-// is still classified and enumerable. Nothing in the projection reads age.
 func TestNoAgeBasedEviction(t *testing.T) {
 	s := ledger(t)
 	t.Cleanup(func() { _ = s.Close() })
@@ -451,11 +402,6 @@ func TestNoAgeBasedEviction(t *testing.T) {
 	}
 }
 
-// BenchmarkFocusScaleReadPaths measures the frozen focus path as the ledger
-// grows. The path classifies the whole snapshot on every page (counts describe
-// the whole projection), so the result is linear in facts, not constant; the
-// numbers are recorded in the task report and are the only basis for any
-// optimization.
 func BenchmarkFocusScaleReadPaths(b *testing.B) {
 	for _, n := range []int{1000, 10000, 100000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {

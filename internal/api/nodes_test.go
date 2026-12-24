@@ -41,8 +41,6 @@ func TestNodeListShowsModelFailureWithoutInventingAnUnboundNode(t *testing.T) {
 	t.Fatal("missing local node")
 }
 
-// nodeExec is a registry with the local host, a legacy remote host and an audit
-// node. The single-machine server must treat only the local host as executable.
 type nodeExec struct{}
 
 func (nodeExec) Name() string { return "nodes" }
@@ -68,15 +66,9 @@ func (nodeExec) TerminalEndpoint(id string) (baseURL, token, agent string, ok bo
 	case "lab":
 		return "http://10.0.0.7:18766", "tok", "local", true
 	}
-	// audit has a binary, not a host: no PTY.
 	return "", "", "", false
 }
 
-// testDir is a scratch directory for a fixture. It is not t.TempDir because that
-// asserts the directory is empty at cleanup, and a finished run may still have a
-// background goroutine (afterIntentSettled, the scheduler) writing the ledger a
-// moment later. Waiting for "no running runs" does not cover that window; a
-// best-effort remove does, without hiding it behind a sleep.
 func testDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "saker-api-*")
@@ -89,9 +81,6 @@ func testDir(t *testing.T) string {
 
 func newBindingServer(t *testing.T) (*Server, *project.Project) {
 	t.Helper()
-	// Pooled: the same handle mode a runtime uses, so the fixture pays one
-	// connection instead of one per write. Close it before the temporary tree
-	// goes away — Windows cannot remove a directory whose ledger is open.
 	mgr, err := project.OpenPooled(filepath.Join(testDir(t), "projects"))
 	if err != nil {
 		t.Fatal(err)
@@ -106,8 +95,6 @@ func newBindingServer(t *testing.T) (*Server, *project.Project) {
 	return s, p
 }
 
-// call routes one API request through the server's real mux. It lives here
-// because the node/API tests are the fixture-heavy ones that need it.
 func call(t *testing.T, s *Server, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -125,8 +112,6 @@ func call(t *testing.T, s *Server, method, path string, body any) *httptest.Resp
 	return w
 }
 
-// An unbound project must still dispatch: binding is gone, the local host is the
-// execution position.
 func TestSingleNodeDispatchRecordsLocal(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := p.Store.CreateIntent(model.Intent{Title: "查一遍", Description: "d"})
@@ -202,8 +187,6 @@ func (singleNodeExec) Nodes() []executor.NodeInfo {
 	return []executor.NodeInfo{{ID: "local", Default: true}}
 }
 
-// An older client can still submit an empty placement directly. Reject it in
-// single-node deployments so refreshing the console still shows the local node.
 func TestSingleNodeCannotBeRemoved(t *testing.T) {
 	s, _ := newBindingServer(t)
 	s.Exec = singleNodeExec{}

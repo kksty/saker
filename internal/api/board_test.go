@@ -13,8 +13,6 @@ import (
 	"github.com/kksty/saker/internal/testutil"
 )
 
-// The overview's guard panel reads board.guard: the watchdog must publish its
-// cadence and idle threshold there instead of letting the page hardcode them.
 func TestBoardPublishesGuardCadence(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -63,10 +61,6 @@ func TestBoardPublishesGuardCadence(t *testing.T) {
 	}
 }
 
-// The briefing strip compares board.digest with decider.last_digest to say
-// whether the next heartbeat will wake the commander. That comparison is only
-// honest if the API publishes the value the decider hashes — including a change
-// no count can see, like rewriting a fact's doc (D79).
 func TestBoardPublishesWakeDigest(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -113,7 +107,6 @@ func TestBoardPublishesWakeDigest(t *testing.T) {
 	}
 }
 
-// The previous completion must remain visible while a sweep is blocked.
 func TestGuardWatchCompletionWaitsForSweep(t *testing.T) {
 	s := &Server{}
 	previous := &watchTimes{started: time.Now().Add(-2 * time.Minute), completed: time.Now().Add(-time.Minute)}
@@ -141,7 +134,6 @@ func TestGuardWatchCompletionWaitsForSweep(t *testing.T) {
 	})
 }
 
-// Failed and skipped starts must not be presented as successful redispatches.
 func TestGuardRunCountersUseDurableSuccessors(t *testing.T) {
 	runs := []model.Run{
 		{ID: "old", Status: model.RunCanceled, CancelCause: model.CancelCauseWatchdog},
@@ -164,7 +156,6 @@ func TestGuardRunCountersUseDurableSuccessors(t *testing.T) {
 	}
 }
 
-// Independent observations must survive unrelated harness events and failures.
 func TestGuardActivitySeparatesInFlightToolFromHostAndFacts(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

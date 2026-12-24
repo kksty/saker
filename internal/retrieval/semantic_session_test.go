@@ -11,11 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// sessionSemanticEmbedder gives the fixture rows distinct vectors so paging
-// order is deterministic without depending on generated fact IDs: beta wins
-// (1.0), gamma is second (0.96), alpha is last (0.8) for the query "shared".
-// The query text contains none of the three words, so it gets the default
-// vector {0.8, 0.6}.
 type sessionSemanticEmbedder struct{}
 
 func (sessionSemanticEmbedder) Key() string  { return "session-semantic-fixture" }
@@ -37,9 +32,6 @@ func (sessionSemanticEmbedder) Embed(_ context.Context, texts []string) ([][]flo
 	return out, EmbeddingUsage{Tokens: len(texts), Requests: 1}, nil
 }
 
-// indexSemanticFixtureAll walks the whole index cursor so a session query does
-// not fail with IndexIncomplete for reasons unrelated to the regression under
-// test.
 func indexSemanticFixtureAll(t *testing.T, s *store.Store, e Embedder) {
 	t.Helper()
 	cursor := ""
@@ -94,11 +86,6 @@ func assertSameSet(t *testing.T, what string, got, want map[string]bool) {
 	}
 }
 
-// TestSessionSemanticMatchesLexicalOnWithheldHits compares the semantic session
-// path with the lexical session path on the same frozen scene: a withdrawn row
-// must still count in total and return a withheld placeholder, and kind/intent/
-// status/tag filters must use the snapshot row, not the live-masked placeholder
-// (whose tags/intent/claim hash are cleared).
 func TestSessionSemanticMatchesLexicalOnWithheldHits(t *testing.T) {
 	s := ledger(t)
 	e := sessionSemanticEmbedder{}
@@ -128,8 +115,6 @@ func TestSessionSemanticMatchesLexicalOnWithheldHits(t *testing.T) {
 	}
 	indexSemanticFixtureAll(t, s, e)
 
-	// Withdraw the alpha row after indexing. Its frozen snapshot row still
-	// matches "shared"; the live row projects to a withheld placeholder.
 	if _, err := s.WithdrawFact(f1.ID, "test", "", "fixture withdrawal"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +201,6 @@ func TestSessionSemanticMatchesLexicalOnWithheldHits(t *testing.T) {
 				if sem.Search.Indexed != tc.wantTotal || sem.Search.Total != tc.wantTotal {
 					t.Fatalf("%s search indexed=%d total=%d, want %d", mode, sem.Search.Indexed, sem.Search.Total, tc.wantTotal)
 				}
-				// Effective query echo: every path reports what it applied.
 				if sem.Query == nil || sem.Query.Q != "shared" || sem.Query.Mode != mode ||
 					sem.Query.Kind != tc.kind || sem.Query.Intent != tc.intent ||
 					sem.Query.Status != tc.status || sem.Query.Tag != tc.tag ||
@@ -261,11 +245,6 @@ func TestSessionSemanticMatchesLexicalOnWithheldHits(t *testing.T) {
 	}
 }
 
-// TestSessionSemanticCursorSurvivesWithdrawAndCorrection pins the cursor rule:
-// the first page freezes the snapshot. Withdrawing the first-page row and
-// revising the second-page row afterwards must not drop either row from total,
-// must not move the page offset, and must not turn the next page into
-// IndexIncomplete. The second page returns the revised row as a placeholder.
 func TestSessionSemanticCursorSurvivesWithdrawAndCorrection(t *testing.T) {
 	s := ledger(t)
 	e := sessionSemanticEmbedder{}
@@ -302,7 +281,6 @@ func TestSessionSemanticCursorSurvivesWithdrawAndCorrection(t *testing.T) {
 		t.Fatalf("first page = %+v, want beta first of 3", first)
 	}
 
-	// Mutate both the row already shown and the next row after the cursor.
 	if _, err := s.WithdrawFact(beta.ID, "test", "", "fixture withdrawal"); err != nil {
 		t.Fatal(err)
 	}
@@ -360,9 +338,6 @@ func TestSessionSemanticCursorSurvivesWithdrawAndCorrection(t *testing.T) {
 	}
 }
 
-// A correction to the row already returned on page 1 must not remove that row
-// from the frozen matching set and push page 2's row out of reach. It is the
-// same frozen-position rule as the lexical cursor test, on the semantic path.
 func TestSessionSemanticCursorSurvivesCorrectionOnFirstPage(t *testing.T) {
 	s := ledger(t)
 	e := sessionSemanticEmbedder{}
@@ -418,11 +393,6 @@ func TestSessionSemanticCursorSurvivesCorrectionOnFirstPage(t *testing.T) {
 	}
 }
 
-// TestSessionSemanticTitleEditKeepsCursorOnSnapshotVector reproduces the old
-// failure mode: a title-only edit (claim version and hash unchanged) after page
-// 1 must not make page 2 look for a vector that the cursor's frozen vector
-// watermark cannot see. The page continues from the snapshot text, and the
-// visible row is then projected from the live ledger (new title, not withheld).
 func TestSessionSemanticTitleEditKeepsCursorOnSnapshotVector(t *testing.T) {
 	s := ledger(t)
 	e := sessionSemanticEmbedder{}
@@ -452,7 +422,6 @@ func TestSessionSemanticTitleEditKeepsCursorOnSnapshotVector(t *testing.T) {
 		t.Fatalf("first page = %+v, want beta first of 2", first)
 	}
 
-	// Both a page-1 row and the next-page row get a display-only title edit.
 	if _, err := s.UpdateFact(beta.ID, func(f *model.Fact) { f.Title = "shared beta new-beta-title" }); err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +451,6 @@ func TestSessionSemanticTitleEditKeepsCursorOnSnapshotVector(t *testing.T) {
 		t.Fatalf("visible row lost its match metadata: %+v", second.Matches)
 	}
 
-	// The cursor's hit set is still based on the snapshot text, not the edit.
 	raw, err := json.Marshal(second)
 	if err != nil {
 		t.Fatal(err)
@@ -492,10 +460,6 @@ func TestSessionSemanticTitleEditKeepsCursorOnSnapshotVector(t *testing.T) {
 	}
 }
 
-// TestSemanticSearchRejectsSortAndOrder makes the unsupported axes explicit:
-// semantic/hybrid ranking cannot honor severity sort or oldest-first order, so
-// the request is rejected with the same 400-class error the lexical path uses
-// for an unknown sort instead of silently ignoring it.
 func TestSemanticSearchRejectsSortAndOrder(t *testing.T) {
 	s := ledger(t)
 	e := sessionSemanticEmbedder{}
@@ -555,9 +519,6 @@ func TestSemanticSearchRejectsSortAndOrder(t *testing.T) {
 	}
 }
 
-// TestLexicalFactsEchoAndLegalOrdering keeps the lexical contract intact after
-// the semantic change: sort=severity and order=oldest still work, an unknown
-// sort still errors, and every effective filter is echoed on the page.
 func TestLexicalFactsEchoAndLegalOrdering(t *testing.T) {
 	s := ledger(t)
 	in := semanticFixtureIntent(t, s, "lexical intent")

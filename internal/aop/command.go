@@ -12,10 +12,6 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
-// Command uses the harness's direct-command channel, not a model turn. Watch
-// must already be active. A receipt only acknowledges dispatch; completion is
-// the native message with its CommandDetail extension. The session is dedicated to
-// one command at a time so an earlier command cannot be mistaken for this one.
 func (c *Conn) Command(ctx context.Context, sessionID, line string) (string, error) {
 	result, err := c.CommandResult(ctx, sessionID, line)
 	if err != nil {
@@ -24,9 +20,6 @@ func (c *Conn) Command(ctx context.Context, sessionID, line string) (string, err
 	return commandResultText(result), nil
 }
 
-// CommandResult is Command's structured form. A rotating command reports its
-// continuation in the result's SessionId, so callers that need the id read the
-// field instead of flattening the console text.
 func (c *Conn) CommandResult(ctx context.Context, sessionID, line string) (*types.CommandResult, error) {
 	message := &types.CommandProtocolMessage{Message: &types.CommandProtocolMessage_Request{Request: &types.CommandRequest{SessionId: sessionID, Line: line}}}
 	payload, err := anypb.New(message)
@@ -62,8 +55,6 @@ func (c *Conn) CommandResult(ctx context.Context, sessionID, line string) (*type
 			if env.Payload.UnmarshalTo(&response) != nil {
 				return nil, fmt.Errorf("命令回执无法解析")
 			}
-			// The current harness answers a command with a CommandResult reply
-			// (the receipt+event shape is kept for older hosts).
 			if result := response.GetResult(); result != nil {
 				return result, nil
 			}
@@ -101,16 +92,11 @@ func (c *Conn) CommandResult(ctx context.Context, sessionID, line string) (*type
 					text.WriteString(part.GetText().Text)
 				}
 			}
-			// Older hosts have no structured result: keep the event text in a
-			// result so callers see one shape. The continuation id is not
-			// available on this path and stays empty.
 			return &types.CommandResult{Command: line, Presentation: "plain", Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: text.String()}}}}}, nil
 		}
 	}
 }
 
-// CommandDetail is a harness extension, not a second command protocol. Decode
-// only its declared line field without importing unrelated provider schemas.
 func commandDetailLine(raw []byte) (string, error) {
 	for len(raw) > 0 {
 		n, t, nbytes := protowire.ConsumeTag(raw)
@@ -134,7 +120,6 @@ func commandDetailLine(raw []byte) (string, error) {
 	return "", fmt.Errorf("命令详情缺少 line")
 }
 
-// commandResultText flattens a CommandResult's text parts.
 func commandResultText(result *types.CommandResult) string {
 	var b strings.Builder
 	for _, part := range result.GetContent() {

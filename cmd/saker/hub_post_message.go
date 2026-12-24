@@ -1,15 +1,5 @@
 package main
 
-// Send-time IOA writes.
-//
-// A producer that has switched away from the ledger message service calls
-// Server.PostMessage: the hub resolves the recipient to a live session when one
-// exists and to the participant's stable sentinel otherwise, then writes exactly
-// one v1 record into IOA. The harness delivers a live-session record into that
-// run; a sentinel record stays "saved" for the console projection and the
-// recipient's next prompt. Resolving the address here (not in the API) is what
-// keeps a producer from addressing someone else's session.
-
 import (
 	"context"
 	"fmt"
@@ -23,13 +13,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Sentinel session ids. They are not sessions: the harness cannot route to
-// them, so the record stays in IOA until the recipient's next prompt reads it
-// from the projection. Commander and operator sentinels carry the project id:
-// both participants exist in every project, so an unscoped placeholder would
-// make one project's notice resolve (and be injected) in every other project.
-// Intent ids are already opaque and project-unique, so their sentinel needs no
-// extra scope.
 const (
 	intentSentinelPrefix    = "saker:intent:"
 	commanderSentinelPrefix = "saker:commander:"
@@ -39,11 +22,6 @@ const (
 func commanderSentinel(projectID string) string { return commanderSentinelPrefix + projectID }
 func operatorSentinel(projectID string) string  { return operatorSentinelPrefix + projectID }
 
-// senderSource is the replyable envelope source for a Saker-proxied record.
-// The display attribution stays in content (saker_from); the envelope source is
-// the only side a harness reply can target, so it must be the sender
-// participant's sentinel, never the IOA node id. An unknown sender keeps an
-// empty source instead of guessing a participant.
 func senderSource(from, projectID string) string {
 	from = strings.TrimSpace(from)
 	switch {
@@ -59,10 +37,6 @@ func senderSource(from, projectID string) string {
 	return ""
 }
 
-// postMessage is the hub side of api.PostMessage. It resolves one participant id
-// to its addressing and posts the record. An unknown participant or an audit
-// node is an error: the producer must fall back to the ledger path rather than
-// write into IOA under someone else's identity.
 func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageRequest) (string, error) {
 	if k == nil || k.srv == nil || k.proj == nil {
 		return "", fmt.Errorf("没有可写的项目")
@@ -110,14 +84,9 @@ func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageReques
 			}
 			nodeID = in.Node
 		} else {
-			// A sentinel record is observed by this control plane and injected
-			// by its prompt path, so it can be written to the local IOA regardless
-			// of where the intent will next run.
 			nodeID = h.localNodeID()
 		}
 	case target == collab.OperatorID:
-		// The operator has no model session to wake; the record still belongs to
-		// the participant so the console projection can show it.
 		address.SessionID = operatorSentinel(k.proj.ID)
 		nodeID = h.localNodeID()
 	default:
@@ -155,9 +124,6 @@ func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageReques
 	return msgID, nil
 }
 
-// liveCommanderRun is the commander round running right now, if any. A record
-// written while a round is live enters that session through the harness instead
-// of waiting for the next prompt.
 func liveCommanderRun(k *kit) (model.Run, bool) {
 	if k == nil || k.srv == nil || k.srv.Store == nil {
 		return model.Run{}, false
@@ -170,9 +136,6 @@ func liveCommanderRun(k *kit) (model.Run, bool) {
 	return model.Run{}, false
 }
 
-// liveIntent mirrors the API's live-delivery decision: the intent must be
-// running with a live run and a session marker. It decides the address only;
-// whether the record was accepted is the IOA server's answer.
 func liveIntent(k *kit, in model.Intent) bool {
 	if in.Status != model.StatusRunning || in.RunID == "" {
 		return false
@@ -185,9 +148,6 @@ func liveIntent(k *kit, in model.Intent) bool {
 	return ok
 }
 
-// localNodeID is the node this control plane owns. Product launches call
-// SetLocalID; a registry built without it (tests, embedded) falls back to its
-// default node rather than failing every send-time write.
 func (h *hub) localNodeID() string {
 	if id := strings.TrimSpace(h.cfg.Nodes.LocalID()); id != "" {
 		return id

@@ -93,9 +93,6 @@ func TestSingleConnectionDoesNotSelectSpareKeys(t *testing.T) {
 	}
 }
 
-// runtimeDocument is the generated host runtime config parsed as a plain YAML
-// map: the assertions are about the document the harness will read, not about
-// the node-graph helpers that produced it.
 func runtimeDocument(t *testing.T, path string) map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -159,10 +156,6 @@ func generateRuntime(t *testing.T, source string) string {
 	return path
 }
 
-// The harness's own default for traffic.body_storage is "none", which keeps only
-// truncated previews. The console's traffic page needs the original bytes, so
-// the runtime config has to switch the local scan store to disk while keeping
-// the harness's limits bounded.
 func TestRuntimeConfigWritesBoundedTrafficDefaults(t *testing.T) {
 	dir := t.TempDir()
 	source := writeOperatorConfig(t, dir, `llm:
@@ -187,10 +180,6 @@ func TestRuntimeConfigWritesBoundedTrafficDefaults(t *testing.T) {
 	}
 }
 
-// The AOP client can only assemble an event that fits ws.MaxMessage, and one
-// aop.traffic.Flow event may carry both a request and a response body. The
-// configured per-body cap must therefore leave room for two bodies plus the
-// envelope; the default 8 MiB has to fit.
 func TestTrafficBodyCapFitsTheAOPFrame(t *testing.T) {
 	if got := 2*defaultTrafficBodyMaxBytes + trafficEventEnvelopeReserve; got > ws.MaxMessage {
 		t.Fatalf("two default bodies + envelope = %d bytes, over the %d-byte AOP frame cap", got, ws.MaxMessage)
@@ -200,9 +189,6 @@ func TestTrafficBodyCapFitsTheAOPFrame(t *testing.T) {
 	}
 }
 
-// A body cap that would make one flow event exceed the AOP frame is rejected at
-// save time, not at scan start. 2026-11-29: an 8 MiB heapdump body produced an
-// 8,389,810-byte event and the old 8 MiB cap killed the connection.
 func TestRuntimeConfigRejectsBodyTooLargeForAOPFrame(t *testing.T) {
 	dir := t.TempDir()
 	source := writeOperatorConfig(t, dir, fmt.Sprintf("llm:\n  base_url: http://gateway.test/v1\n  model: route\n  api_key: key\ntraffic:\n  body_max_bytes: %d\n", maxTrafficBodyBytes()+1))
@@ -215,8 +201,6 @@ func TestRuntimeConfigRejectsBodyTooLargeForAOPFrame(t *testing.T) {
 	}
 }
 
-// A partially filled traffic section keeps the operator's explicit fields and
-// only receives defaults for the keys they omitted: merging, not overwriting.
 func TestRuntimeConfigFillsOnlyMissingTrafficKeys(t *testing.T) {
 	dir := t.TempDir()
 	source := writeOperatorConfig(t, dir, `llm:
@@ -239,11 +223,6 @@ traffic:
 	}
 }
 
-// Product sections (mcp, search, guardrail, jev) are copied through on purpose:
-// they are flat top-level sections now, which the scan resolves from this
-// document. The Hub reads the shared-only projection instead
-// (SharedRuntimeConfig), because its strict file validator rejects sections it
-// does not declare. An explicit operator traffic value must win field by field.
 func TestRuntimeConfigPreservesProductSectionsAndExplicitTraffic(t *testing.T) {
 	dir := t.TempDir()
 	source := writeOperatorConfig(t, dir, `llm:
@@ -306,8 +285,6 @@ jev:
 		t.Fatalf("agent.timeout = %d, want 60", got)
 	}
 
-	// The LLM section stays a single explicit connection: the legacy provider
-	// catalogue and its saker metadata never reach the harness.
 	llm := runtimeSection(t, doc, "llm")
 	for _, forbidden := range []string{"providers", "active_profile", "api_keys", "tier", "fallback"} {
 		if _, ok := llm[forbidden]; ok {
@@ -319,10 +296,6 @@ jev:
 	}
 }
 
-// An operator file that still uses the removed `extensions:` envelope is
-// promoted to flat root sections in the generated runtime document. The harness
-// rejects the envelope itself, so neither generated document may carry it, and
-// save-time validation must accept the migrated shape.
 func TestRuntimeConfigPromotesLegacyExtensionsEnvelope(t *testing.T) {
 	dir := t.TempDir()
 	source := writeOperatorConfig(t, dir, `llm:
@@ -361,8 +334,6 @@ extensions:
 	}
 }
 
-// A traffic combination the harness would reject is reported by the control
-// plane with the section named, instead of failing later inside scan startup.
 func TestRuntimeConfigRejectsInvalidTrafficValues(t *testing.T) {
 	for name, document := range map[string]string{
 		"bad storage":       "traffic:\n  body_storage: memory\n",
@@ -384,9 +355,6 @@ func TestRuntimeConfigRejectsInvalidTrafficValues(t *testing.T) {
 	}
 }
 
-// The Hub never declares the scan-side product sections, and its strict file
-// validator rejects them. SharedRuntimeConfig therefore projects the same
-// operator document down to the shared sections plus the opaque gateway section.
 func TestSharedRuntimeConfigDropsScanSections(t *testing.T) {
 	dir := t.TempDir()
 	source := writeOperatorConfig(t, dir, `llm:
@@ -428,7 +396,6 @@ gateway:
 	}
 }
 
-// The saved identity must never borrow an environment fallback or hide a broken file.
 func TestSavedModelIdentityIsDistinctFromEffective(t *testing.T) {
 	t.Setenv("CYBER_MODEL", "env-only")
 	path := filepath.Join(t.TempDir(), "model.yaml")

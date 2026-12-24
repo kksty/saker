@@ -31,10 +31,6 @@ func noteRun(t *testing.T, s *Store) model.Run {
 }
 
 func TestBlankNoteBodyIsNotAHandoffReceipt(t *testing.T) {
-	// The identity, run and hash all line up in this case; only the body is
-	// empty. Counting that as a handoff closes the pressure cycle on top of
-	// empty memory and can arm a rotation to a session that has nothing to
-	// read.
 	for _, body := range []string{"", "   \n\t "} {
 		s := noteStore(t)
 		run := noteRun(t, s)
@@ -210,10 +206,6 @@ func TestNotebookRejectsStaleFactAndRollsBackFailedCommit(t *testing.T) {
 	}
 }
 
-// A fact_versions binding failure distinguishes an absent fact from a moved
-// record version and reports both versions, so the caller knows whether to fix
-// the id or re-read the fact. ErrNoteConflict stays the sentinel for every
-// existing 409 check.
 func TestNotebookFactVersionConflictCarriesFactAndVersions(t *testing.T) {
 	s := noteStore(t)
 	run := noteRun(t, s)
@@ -263,8 +255,6 @@ func TestNotebookFactVersionConflictCarriesFactAndVersions(t *testing.T) {
 		}
 	}
 
-	// Version 0 is not a valid read token for an existing fact; it is a
-	// changed/unknown binding, not "the fact is missing".
 	_, err = s.SaveNotebook(0, "zero source", "commander", run.ID, map[string]uint64{f.ID: 0})
 	var zero *NoteFactConflict
 	if !errors.As(err, &zero) || zero.Reason != NoteFactVersionChanged || zero.Current != current || !zero.CurrentKnown {
@@ -272,9 +262,6 @@ func TestNotebookFactVersionConflictCarriesFactAndVersions(t *testing.T) {
 	}
 }
 
-// The writer is provenance, not a label the caller picks: only a live commander
-// run may carry the commander writer, and only the bare operator writer may
-// write without a run. A forged writer never reaches the ledger.
 func TestNotebookWriterAndRunBindingAreEnforced(t *testing.T) {
 	s := noteStore(t)
 	execRun, err := s.AddRun(model.Run{Purpose: "executor", Status: model.RunRunning})
@@ -302,9 +289,6 @@ func TestNotebookWriterAndRunBindingAreEnforced(t *testing.T) {
 	}
 }
 
-// An operator rewrite during a commander round is audited on that running round
-// and explicitly labelled as not a handoff receipt. Finished rounds and other
-// purposes are not touched.
 func TestOperatorRewriteDuringCommanderRoundIsAudited(t *testing.T) {
 	s := noteStore(t)
 	live := noteRun(t, s)
@@ -332,15 +316,11 @@ func TestOperatorRewriteDuringCommanderRoundIsAudited(t *testing.T) {
 	if len(execAfter.Infos) != 0 {
 		t.Fatalf("executor run was audited: %+v", execAfter.Infos)
 	}
-	// The operator write is not a commander receipt, and the audit does not
-	// turn it into one.
 	if _, ok := s.ValidNoteHandoff(live.ID, 0); ok {
 		t.Fatal("operator write satisfied the live commander round's handoff")
 	}
 }
 
-// A newer round's write supersedes the older receipt: the previous round's
-// receipt still exists on its run row, but it can not prove the current handoff.
 func TestNewerRoundSupersedesOlderReceipt(t *testing.T) {
 	s := noteStore(t)
 	first := noteRun(t, s)

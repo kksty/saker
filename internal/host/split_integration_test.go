@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// Both crash directions must replace the pair without changing its node ID.
-// The binaries, configuration, sessions and gateway are isolated from the app.
 func TestSplitHostRecoversBothProcesses(t *testing.T) {
 	bin, nodeBin := os.Getenv("SAKER_HARNESS_BIN"), os.Getenv("SAKER_SCAN_BIN")
 	if bin == "" || nodeBin == "" {

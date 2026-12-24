@@ -17,9 +17,6 @@ type NodeDetail struct {
 }
 
 func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map[string]bool, ids []string, c cursor, q GraphQuery, factMeta map[string]FactMeta) (GraphPage, error) {
-	// All three streams have stable independent offsets in the same snapshot.
-	// Historical reconstruction contains the full project. Keep only edges
-	// incident to this query's selected nodes, including boundary references.
 	relevant := make([]Edge, 0, len(edges))
 	for _, edge := range edges {
 		if selected[edge.Source] || selected[edge.Target] {
@@ -48,9 +45,6 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 		if known, ok := db.ReadExistence[id]; ok {
 			state = known
 		}
-		// A selected fact can still be withdrawn: the neighbourhood read exposes
-		// it because an edge points at it. Withdrawal is the only state a fact
-		// records; "rejected" no longer exists.
 		if f, ok := nodes[id].(model.Fact); ok && f.Withdrawn() {
 			state = "withdrawn"
 		}
@@ -83,11 +77,6 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 	if budget < 4096 {
 		budget = 4096
 	}
-	// projection=graph has already dropped the body fields before the budget is
-	// measured, and the console reads the whole ledger in one snapshot: its
-	// pages may be up to 4 MiB so that a whole engagement arrives in a handful
-	// of requests instead of dozens. Every other projection keeps the historical
-	// 256 KiB ceiling, and an unparameterised caller keeps 128 KiB.
 	maxBudget := 256 << 10
 	if q.Projection == GraphProjectionGraph {
 		maxBudget = 4 << 20
@@ -95,7 +84,7 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 	if budget > maxBudget {
 		budget = maxBudget
 	}
-	used := 1500 // cursor, counts and envelope, including the query fingerprint
+	used := 1500
 	canAdd := func(v any) bool {
 		raw, _ := json.Marshal(v)
 		if used+len(raw)+2 > budget {
@@ -123,8 +112,6 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 		}
 		cost := len(raw) + len(detailRaw) + 4
 		if isFact {
-			// fact_meta counts against the same byte budget as the node itself:
-			// a page must stay bounded including the fields it always ships.
 			cost += len(metaRaw) + 2
 		}
 		if used+cost > budget {
@@ -179,11 +166,6 @@ func paginateGraph(db store.DB, nodes map[string]any, edges []Edge, selected map
 	return out, nil
 }
 
-// graphPageRowLimit is the per-stream row budget of one page. Every read
-// without projection=graph keeps the historical 500-row clamp; the projection
-// exists for the console's whole-snapshot map, which pages to the end in one
-// open, so it may ask for up to 3000 rows per stream. Rows are a safety cap,
-// not the size bound: the byte budget above still decides where a page ends.
 func graphPageRowLimit(limit int, projected bool) int {
 	if limit <= 0 {
 		return 50
@@ -209,10 +191,6 @@ func graphNode(id string, node any, budget int, projected bool) (any, NodeDetail
 	case model.Fact:
 		d.Query = "/api/facts/" + parts[1]
 		if projected {
-			// projection=graph already dropped the body before the budget was
-			// measured. Only a pathological title/summary is truncated here, and
-			// that is a real size cut, not the graph projection: it must not
-			// claim doc/evidence_ids/refs/tags were omitted.
 			if tooLarge(v) {
 				v = model.Fact{ID: v.ID, IntentID: v.IntentID, Kind: v.Kind, RetractedAt: v.RetractedAt, Title: clip(v.Title, 160), Summary: clip(v.Summary, 240)}
 				d.Omitted = append(d.Omitted, "full_text", "remaining_fields")
@@ -252,7 +230,7 @@ func graphNode(id string, node any, budget int, projected bool) (any, NodeDetail
 			d.Omitted = append(d.Omitted, "from_fact_ids", "skills", "wait", "full_text")
 		}
 		if tooLarge(v) {
-			v = model.Intent{ID: v.ID, Status: v.Status, Title: clip(v.Title, 160), Description: clip(v.Description, 240)}
+			v = model.Intent{ID: v.ID, Status: v.Status, ParentIntentID: v.ParentIntentID, Title: clip(v.Title, 160), Description: clip(v.Description, 240)}
 			d.Omitted = append(d.Omitted, "remaining_fields", "from_fact_ids")
 		}
 		node = v
@@ -269,8 +247,6 @@ func graphNode(id string, node any, budget int, projected bool) (any, NodeDetail
 	return node, d
 }
 
-// reviewsByFact groups the append-only review records by fact, so a caller can
-// ask model.LatestReviewForClaim per fact instead of rescanning the table.
 func reviewsByFact(reviews []model.Review) map[string][]model.Review {
 	out := make(map[string][]model.Review, len(reviews))
 	for _, r := range reviews {
@@ -279,14 +255,6 @@ func reviewsByFact(reviews []model.Review) map[string][]model.Review {
 	return out
 }
 
-// factMetaOf derives the graph-page metadata from the original fact (before any
-// projection/size truncation), so counts and the review hint stay truthful.
-//
-// Reviews are append-only records bound to the assertion version they judged;
-// they are not fact state. ReviewedClaimVersion is the version the newest record
-// judged, and NeedsReview says that no record is bound to the current assertion
-// while records exist — the panel's "the review judged an older claim" hint. A
-// never-reviewed fact reports version 0 and NeedsReview=false.
 func factMetaOf(f model.Fact, reviews []model.Review) FactMeta {
 	readout := f.EvidenceReadout()
 	m := FactMeta{
@@ -310,8 +278,6 @@ func factMetaOf(f model.Fact, reviews []model.Review) FactMeta {
 		return m
 	}
 	m.ReviewedClaimVersion = newest.ClaimVersion
-	// A session-masked placeholder carries no assertion (ClaimVersion 0), so
-	// there is nothing for a review to be stale against; it is not flagged.
 	if f.ClaimVersion > 0 {
 		if _, ok := model.LatestReviewForClaim(f, reviews); !ok {
 			m.NeedsReview = true

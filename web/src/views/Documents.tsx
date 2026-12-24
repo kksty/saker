@@ -1,9 +1,3 @@
-// 约束: the project's three documents, read and edited as whole text.
-//
-// The page exists so the operator can answer one question without opening the
-// database: "what does the model read as 起点 / 目标 / 约束 right now, and what
-// did it read before?" Editing is whole-document, saves carry the revision they
-// read, and every save leaves a revision behind. There is no per-item list.
 import { useState } from 'react'
 import { History, Pencil, Save, X } from 'lucide-react'
 import { Badge, Button, Callout, SkeletonCard, Textarea } from '@cyber/ui'
@@ -24,12 +18,7 @@ import type { DocumentKind, ProjectDocument } from '@/lib/types'
 
 export function Documents() {
   const documents = useLoad(api.documents, [])
-  // Only the earliest open goal is the `goal` document. Any other open goal is
-  // announced here and left alone: editing two goals from one card would make
-  // "which goal did that save land on" unanswerable.
   const goals = useLoad(api.goals, [])
-  // 未收口 = neither sealed (met) nor withdrawn (closed). Only the earliest one is
-  // the `goal` document; the rest are announced and left alone.
   const openGoals = (goals.data ?? []).filter((goal) => !goal.closed && !goal.met)
   const byKind = documents.data?.documents
   const otherOpenGoals = byKind?.goal && !goals.error && openGoals.some(g => g.id === byKind.goal?.goal_id)
@@ -96,8 +85,6 @@ function DocumentCard({
   reload: () => void
 }) {
   const meta = DOCUMENT_META[kind]
-  // The goal document is the statement of the one current goal; say so in the
-  // title instead of leaving "目标" to mean whichever goal was edited last.
   const title = kind === 'goal' ? `${meta.title}（当前）` : meta.title
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')

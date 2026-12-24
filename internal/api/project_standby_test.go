@@ -15,11 +15,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// The commander's stop request is a real project pause that only the operator can
-// undo, and the round that asked for it must be allowed to finish. The failure
-// this covers: the commander could only park a direction, so the parked result and
-// an already-answered native message woke it again for a round that did nothing
-// (431k tokens on the unreachable-target project).
 func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Decider = decider.NewRunner(s.Store, nil, "")
@@ -28,8 +23,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 		t.Error("standby did not stop the next commander round")
 		return decider.RoundResult{}, nil
 	}
-	// The asking round: a live commander purpose run, plus an unrelated purpose
-	// run that the stop must cancel.
 	cmdRun, err := s.Store.AddRun(model.Run{Purpose: "commander"})
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +42,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 		return rec
 	}
 
-	// The operator cannot borrow the commander's action; the operator switch is
-	// /api/project/pause.
 	rec := do(httptest.NewRequest(http.MethodPost, "/api/project/standby",
 		strings.NewReader(`{"reason":"目标不可达"}`)))
 	if rec.Code != http.StatusForbidden {
@@ -60,9 +51,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/project/standby",
 		strings.NewReader(`{"reason":"目标不可达"}`))
 	req.Header.Set("Content-Type", "application/json")
-	// The gate stamps this header for the shared harness credential; the handler
-	// additionally proves the caller is a commander and that a commander round is
-	// live (see the negative cases below).
 	req.Header.Set("X-Saker-Actor", collab.CommanderID)
 	req = req.WithContext(WithAgentSurface(req.Context()))
 	rec = do(req)
@@ -91,7 +79,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 	default:
 		t.Fatal("other purpose run was not canceled")
 	}
-	// The asking round was spared: it still has to write its answer and note.
 	if cause := cmdSettle(); cause != "" {
 		t.Fatalf("asking commander run was canceled: %q", cause)
 	}
@@ -115,7 +102,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 		t.Fatalf("paused commander ran after standby: %+v", d)
 	}
 
-	// The console reads the machine kind, not the reason prose.
 	boardRec := do(httptest.NewRequest(http.MethodGet, "/api/board", nil))
 	if boardRec.Code != http.StatusOK {
 		t.Fatalf("board = %d: %s", boardRec.Code, boardRec.Body.String())
@@ -131,8 +117,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 		t.Fatalf("board pause = %+v, want commander_standby", boardBody)
 	}
 
-	// Operator recovery is the explicit append-and-continue action: the paused
-	// project is resumed from the commander stop and the new goal is kept.
 	rec = do(httptest.NewRequest(http.MethodPost, "/api/project/append-goal",
 		strings.NewReader(`{"statement":"验证新入口","idempotency_key":"standby-resume-1"}`)))
 	if rec.Code != http.StatusOK {
@@ -159,11 +143,6 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 	}
 }
 
-// The commander's global stop is a declared role action, not a credential every
-// harness session may use: the handler needs a commander attribution (the auth
-// gate stamps X-Saker-Actor for the shared harness credential; a commander
-// participant identity also counts) and a live commander round. This is a
-// declarative boundary for a trusted internal session, not a sandbox (D78).
 func TestProjectStandbyRequiresCommanderDeclaration(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if _, err := s.Store.AddRun(model.Run{Purpose: "commander"}); err != nil {
@@ -177,12 +156,9 @@ func TestProjectStandbyRequiresCommanderDeclaration(t *testing.T) {
 		return rec
 	}
 
-	// The operator's own switch is /api/project/pause; it must not borrow the
-	// commander action.
 	if rec := do(standbyRequest(t, `{"reason":"越权"}`)); rec.Code != http.StatusForbidden {
 		t.Fatalf("operator standby = %d, want 403: %s", rec.Code, rec.Body.String())
 	}
-	// A harness session without a commander attribution is refused as well.
 	undeclared := standbyRequest(t, `{"reason":"无声明"}`)
 	undeclared = undeclared.WithContext(WithAgentSurface(undeclared.Context()))
 	if rec := do(undeclared); rec.Code != http.StatusForbidden {
@@ -191,7 +167,6 @@ func TestProjectStandbyRequiresCommanderDeclaration(t *testing.T) {
 	if s.paused.Load() {
 		t.Fatal("a refused standby paused the project")
 	}
-	// A commander participant identity is also a valid declaration.
 	identity := standbyRequest(t, `{"reason":"身份声明"}`)
 	identity = identity.WithContext(WithIdentity(identity.Context(), collab.Identity{
 		ProjectID: s.Project.ID, ParticipantID: collab.CommanderID,
@@ -204,9 +179,6 @@ func TestProjectStandbyRequiresCommanderDeclaration(t *testing.T) {
 	}
 }
 
-// A declaration without a live commander round is not a stop request the control
-// plane can attribute to the current round: refuse it instead of pausing a live
-// project on a stale/forged call.
 func TestProjectStandbyRequiresLiveCommanderRound(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if _, live := s.liveCommanderRun(); live {
@@ -230,10 +202,6 @@ func TestProjectStandbyRequiresLiveCommanderRound(t *testing.T) {
 	}
 }
 
-// "goal achieved" is a structured claim, not prose: the control plane checks it
-// against the ledger and refuses to park a project whose goal is still open. The
-// commander must call complete first; blocked/low_value remain available when the
-// goal is genuinely not reached but continuing is not worth it.
 func TestCommanderStandbyGoalAchievedRequiresMetGoal(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if _, err := s.Store.AddGoal(model.Goal{Statement: "拿到管理员立足点"}); err != nil {
@@ -267,8 +235,6 @@ func TestCommanderStandbyGoalAchievedRequiresMetGoal(t *testing.T) {
 		t.Fatal("a refused goal_achieved standby was recorded as an action")
 	}
 
-	// A blocked stop is still legal while the goal is open: only the
-	// "goal achieved" claim is gated by the ledger.
 	rec = stop(`{"reason":"授权阻塞","stop_reason":"blocked"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("blocked standby = %d: %s", rec.Code, rec.Body.String())
@@ -277,15 +243,8 @@ func TestCommanderStandbyGoalAchievedRequiresMetGoal(t *testing.T) {
 		t.Fatal("blocked standby did not pause the project")
 	}
 
-	// The allowed path (goal met, then goal_achieved) needs a real completed goal
-	// with an evidence-bound seal; the store's PinGoal enforces that and the
-	// existing goal-completion tests cover it. This case is about the refusal:
-	// an open goal cannot be parked under a "done" claim.
 }
 
-// The operator's "continue current goal" is an explicit scope: the resume names
-// the open goal and the next commander round consumes it once. It creates no
-// goal and does not leak into a later round.
 func TestProjectResumeWithGoalIDAttachesOneShotScope(t *testing.T) {
 	s, p := newBindingServer(t)
 	goal, err := s.Store.AddGoal(model.Goal{Statement: "继续打剩余候选"})
@@ -313,9 +272,6 @@ func TestProjectResumeWithGoalIDAttachesOneShotScope(t *testing.T) {
 	}
 }
 
-// Parking snapshots the premises that were unready, so a later review pass can
-// be distinguished from the prose written at park time. Reopen clears the
-// snapshot: it describes that attempt, not the next one.
 func TestParkRecordsBlockedPremisesAndReopenClearsThem(t *testing.T) {
 	s, _ := newBindingServer(t)
 	e, err := s.Store.AddEvidence(model.Evidence{
@@ -374,9 +330,6 @@ func TestParkRecordsBlockedPremisesAndReopenClearsThem(t *testing.T) {
 	}
 }
 
-// standbyRequest is the wire shape every standby case shares: the reason body is
-// optional to the handler, and the surface/declaration headers are added per
-// case.
 func standbyRequest(t *testing.T, body string) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/project/standby", strings.NewReader(body))
@@ -384,8 +337,6 @@ func standbyRequest(t *testing.T, body string) *http.Request {
 	return req
 }
 
-// actionsKinds is the one-line observation the test needs from the round action
-// log; the decision log is asserted through the real ActionsSince path elsewhere.
 func actionsKinds(s *Server) []string {
 	s.recentMu.Lock()
 	defer s.recentMu.Unlock()

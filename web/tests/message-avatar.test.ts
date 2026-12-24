@@ -1,8 +1,3 @@
-// The 通信 page used to print the sender name's first character in the avatar
-// circle. For the console's own 「操作员」 that glyph is 「操」, and for a
-// direction it is an arbitrary character of a long title. These tests pin the
-// replacement: the role resolves from identity (id / kind), and the avatar
-// renders a role icon instead of text.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -20,10 +15,7 @@ const people: Participant[] = [
 test('the role comes from the participant id and kind, never from the title', () => {
   assert.equal(participantRole('operator', people), 'operator')
   assert.equal(participantRole('commander', people), 'commander')
-  // A direction titled 「操作…」 is still an executor: its first glyph must not
-  // decide the avatar.
   assert.equal(participantRole('pt_in_cao', people), 'executor')
-  // An id missing from the participant list still gets a role, not a title.
   assert.equal(participantRole('pt_missing', people), 'executor')
 })
 

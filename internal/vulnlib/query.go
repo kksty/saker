@@ -26,18 +26,16 @@ var severityBuckets = []string{
 	SeverityNone,
 }
 
-// Filter narrows the library for one list or export request.
 type Filter struct {
-	Project  string // "" = whole library
-	Q        string // case-insensitive substring of title, summary, or doc
-	Label    string // "" = all labels
-	Severity string // "" = all; SeverityNone = ungraded
-	Sort     string // SortTime | SortSeverity
-	Page     int    // 1-based
-	PageSize int    // 1..MaxPageSize
+	Project  string
+	Q        string
+	Label    string
+	Severity string
+	Sort     string
+	Page     int
+	PageSize int
 }
 
-// QueryError reports one invalid query parameter.
 type QueryError struct {
 	Param  string
 	Reason string
@@ -47,8 +45,6 @@ func (e *QueryError) Error() string {
 	return fmt.Sprintf("查询参数 %s 无效：%s", e.Param, e.Reason)
 }
 
-// FilterFromQuery parses list/export query parameters. Invalid values are
-// rejected instead of silently clamped to defaults so callers notice typos.
 func FilterFromQuery(v url.Values) (Filter, error) {
 	f := Filter{
 		Project:  v.Get("project"),
@@ -94,8 +90,6 @@ func FilterFromQuery(v url.Values) (Filter, error) {
 		f.Page = n
 	}
 
-	// limit is accepted as an alias for page_size to stay compatible with older
-	// callers; page_size takes precedence when both are present.
 	rawSize := v.Get("page_size")
 	if rawSize == "" {
 		rawSize = v.Get("limit")
@@ -111,7 +105,6 @@ func FilterFromQuery(v url.Values) (Filter, error) {
 	return f, nil
 }
 
-// ListPage is one page of query results plus facet counts over the scope set.
 type ListPage struct {
 	Vulns      []Entry        `json:"vulns"`
 	Total      int            `json:"total"`
@@ -122,7 +115,6 @@ type ListPage struct {
 	PageSize   int            `json:"page_size"`
 }
 
-// Query filters, counts, sorts, and paginates the library in a single snapshot.
 func (l *Library) Query(f Filter) ListPage {
 	if f.Sort == "" {
 		f.Sort = SortTime
@@ -139,9 +131,6 @@ func (l *Library) Query(f Filter) ListPage {
 
 	total, byLabel, bySeverity, matched := l.matchAll(f)
 
-	// Compare against total pages using division before multiplying to compute
-	// the slice offset, so huge page numbers (e.g. math.MaxInt64) cannot overflow
-	// into a negative index and panic.
 	pages := (len(matched) + f.PageSize - 1) / f.PageSize
 	var pageVulns []Entry
 	if f.Page > pages {
@@ -167,9 +156,6 @@ func (l *Library) Query(f Filter) ListPage {
 	}
 }
 
-// matchAll snapshots the library under l.mu, computes ByLabel and BySeverity over
-// the Project+Q scope set, and returns all entries matching the full filter in
-// stable sort order.
 func (l *Library) matchAll(f Filter) (total int, byLabel, bySeverity map[string]int, matched []Entry) {
 	byLabel = make(map[string]int, len(Labels))
 	for _, lbl := range Labels {
@@ -214,9 +200,6 @@ func (l *Library) matchAll(f Filter) (total int, byLabel, bySeverity map[string]
 	return total, byLabel, bySeverity, matched
 }
 
-// sortEntries orders entries stably for pagination. CreatedAt is used instead
-// of UpdatedAt because startup replay refreshes UpdatedAt across rows, which
-// would scramble page boundaries after a restart.
 func sortEntries(entries []Entry, mode string) {
 	sort.SliceStable(entries, func(i, j int) bool {
 		a, b := entries[i], entries[j]

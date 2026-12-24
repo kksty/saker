@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// guardrailStore writes one operator cyber.yaml and loads it. TYPESAFE_API_KEY
-// is cleared so a developer environment cannot change the jev_configured
-// assertions.
 func guardrailStore(t *testing.T, body string) *Store {
 	t.Helper()
 	t.Setenv("TYPESAFE_API_KEY", "")
@@ -136,8 +133,6 @@ jev:
 }
 
 func TestGuardrailPolicyReportsInvalidConfiguration(t *testing.T) {
-	// The fork rejects incomplete bindings and top-level on_error for JEV.
-	// The console used to report these saved configurations as enabled.
 	for name, tc := range map[string]struct {
 		body string
 		want string
@@ -260,8 +255,6 @@ func TestGuardrailJEVKeyFromEnvironment(t *testing.T) {
 	}
 }
 
-// The settings View is the console's one read: the guardrail summary must be in
-// its JSON and no credential may ride along.
 func TestSettingsViewJSONIncludesGuardrailPolicy(t *testing.T) {
 	st := guardrailStore(t, `extensions:
   guardrail:

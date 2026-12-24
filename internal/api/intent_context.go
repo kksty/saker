@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// taskContextRequest is the whole selection, not a delta: an update replaces
-// references, pins and interest entities together. version is the optimistic
-// token the caller read, so two editors cannot silently overwrite each other.
 type taskContextRequest struct {
 	Version    uint64   `json:"version"`
 	References []string `json:"references"`
@@ -18,9 +15,6 @@ type taskContextRequest struct {
 	Entities   []string `json:"entities"`
 }
 
-// updateTaskContext lets the operator (no run) or the current participant run
-// change what an existing direction explicitly reads. It does not touch the
-// intent's mounted facts (from_fact_ids), the project scope or its state.
 func (s *Server) updateTaskContext(w http.ResponseWriter, r *http.Request) {
 	var req taskContextRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&req); err != nil {

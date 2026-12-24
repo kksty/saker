@@ -11,7 +11,6 @@ function worker(id: string, running = false): WorkerView {
 }
 
 test('a reorder keeps current workers at their desks and admits a newly running worker into a freed slot', () => {
-  // Sorting into new positions on every poll made event paths hit the wrong desk.
   const workers = Array.from({ length: 13 }, (_, i) => worker(String(i)))
   const initial = reconcileWorkers(EMPTY_SLOTS, workers)
   const updated = reconcileWorkers(initial, [worker('12', true), worker('1', true), ...workers.filter((w) => !['12', '1'].includes(w.intent_id))])
@@ -26,7 +25,6 @@ test('context heat records same-run growth, ages out old readings and blanks ina
   }) as BoardResponse
   let samples = appendContextSample([], undefined, at(1, 500))
   samples = appendContextSample(samples, at(1, 500), at(6, 580))
-  // Compaction and a replacement run must not turn absolute context into growth.
   samples = appendContextSample(samples, at(6, 580), at(11, 5))
   samples = appendContextSample(samples, at(11, 5), at(16, 1500, 'run2'))
   assert.deepEqual(contextHeat(samples, 'run1', 16000), [0, 0, 0, 80, 0, 0])
@@ -40,7 +38,6 @@ test('the worker roster and scene omit context from a different run of the same 
   const stale = { running_intents: [{ id: 'intent', pulse: {
     run: 'old', context_tokens: 32000, context_window: 64000, last_kind: 'old event',
   } }] } as BoardResponse
-  // A newer roster poll can arrive before the board sees the replacement run.
   const slot = sceneWorkers(stale, [current], ['intent'])[0]
   assert.deepEqual([slot?.pulse, slot?.tokens, slot?.ratio], [undefined, undefined, null])
   const row = executorRows(stale, [current]).rows[1] as Executor
@@ -61,7 +58,6 @@ test('a theme mount never replays history and a later stop drives a pulse', () =
 })
 
 test('the latest historical run is selected by settlement, ignoring runs without an end', () => {
-  // Newest start and newest end can be different when runs overlap.
   const runs = [
     { id: 'live' },
     { id: 'newer-start', ended_at: '2026-12-10T03:00:00Z' },

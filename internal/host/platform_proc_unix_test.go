@@ -8,16 +8,10 @@ import (
 	"testing"
 )
 
-// sleeperCommand returns a long-running child. The host's PTY/tool children are
-// in the same process group, so the group kill is what the test exercises.
 func sleeperCommand() *exec.Cmd {
 	return exec.Command("sleep", "60")
 }
 
-// POSIX side of the process-tree semantic: setProcAttr must put the host into
-// its own process group so one negative-PID signal reaches its children too.
-// The Windows counterpart (platform_proc_windows_test.go) asserts the HideWindow
-// half of the same semantic; both are necessary for killGroup to be safe.
 func TestSetProcAttrPreparesPOSIXGroup(t *testing.T) {
 	cmd := sleeperCommand()
 	setProcAttr(cmd)

@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The board is the commander's and operator's shared glance: an incomplete
-// delivery must be visible there even when the run itself ended cleanly, with
-// the declaration id and byte span that a repair needs.
 func TestBoardExposesIncompleteIngestSeparatelyFromRunStatus(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{ID: "in_1", Title: "方向", Status: model.StatusDone}},
@@ -40,7 +37,6 @@ func TestBoardExposesIncompleteIngestSeparatelyFromRunStatus(t *testing.T) {
 	if loc := row.Pending[0].Location; loc != ".saker/facts.jsonl#bytes=120-180" {
 		t.Fatalf("location = %q", loc)
 	}
-	// A settled run does not appear, so "done" is not mistaken for "still owed".
 	db.Runs[0].Ingest = &model.IngestOutcome{Status: model.IngestSettled, Committed: true}
 	if got := BuildFromDB(db, 20).IngestPending; len(got) != 0 {
 		t.Fatalf("settled run appeared as pending: %+v", got)

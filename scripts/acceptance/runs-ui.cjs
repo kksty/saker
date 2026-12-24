@@ -1,10 +1,3 @@
-// Live UI acceptance for the 运行 page (?view=runs) against the preview proxy
-// (.build/preview.mjs serves the current build and proxies /api, /p/<id>/api and
-// /login to the running 8080 console). Read-only: one POST /login for the
-// console cookie, then the page's own GETs. The only clicks are the left-column
-// group rows (pure front-end selection); pause/resume/rerun are never clicked.
-// Run with node scripts/acceptance/runs-ui.cjs; SAKER_PREVIEW_URL / SAKER_PROJECT /
-// SAKER_CHROME override the preview origin, the project route and Chrome.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -14,13 +7,10 @@ const root = path.resolve(__dirname, '../..');
 const out = path.join(root, '.build/ui-qa');
 fs.mkdirSync(out, { recursive: true });
 const previewURL = (process.env.SAKER_PREVIEW_URL || 'http://127.0.0.1:5173').replace(/\/$/, '');
-// No project id is committed here; name the live project via SAKER_PROJECT.
 const projectID = process.env.SAKER_PROJECT || 'fixture';
 const pageURL = previewURL + '/p/' + projectID + '/?view=runs';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Kill Chrome together with its helper processes: on Windows the crashpad and
- *  utility children outlive the main process, so plain kill() leaks them. */
 function stopChrome(proc) {
   if (!proc) return;
   try {
@@ -48,8 +38,6 @@ function pngSize(buffer) {
   if (!fs.existsSync(tokenFile)) throw new Error('missing data/console.token');
   const token = fs.readFileSync(tokenFile, 'utf8').trim();
 
-  // One login POST through the proxy; the console names its session cookie
-  // saker_session (cmd/saker/auth.go) and sets it with Path=/; HttpOnly.
   const login = await fetch(previewURL + '/login', {
     method: 'POST',
     redirect: 'manual',
@@ -155,22 +143,18 @@ function pngSize(buffer) {
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: pageURL });
 
-    // The left panel's grouping header is the marker that the new view is up.
     await waitJS('document.body.innerText.includes("执行者与角色")', '执行者与角色');
     await waitJS('document.body.innerText.includes("次运行")', '次运行');
     await waitJS(
       `(() => { const p = [...document.querySelectorAll('section.saker-panel')].find((s) => s.innerText.includes('执行者与角色')); return Boolean(p && p.querySelectorAll('button').length); })()`,
       '左列分组行',
     );
-    // The project is paused by the auto-pause rule; the header control must show 继续项目.
     await waitJS(
       `[...document.querySelectorAll('button')].some((b) => ['继续项目', '暂停项目'].includes(b.textContent.trim()))`,
       '项目控制按钮',
     );
-    await pause(1800); // runs(4s)/intents(6s)/participants(8s)/board(5s) settle
+    await pause(1800);
 
-    // Left rows are <button>s inside the 执行者与角色 panel; capture the three
-    // lines that matter for an operator (direction / identity / latest run).
     const snap = await evalJS(`(() => {
       const panels = [...document.querySelectorAll('section.saker-panel')];
       const left = panels.find((s) => s.innerText.includes('执行者与角色')) || null;
@@ -199,7 +183,6 @@ function pngSize(buffer) {
       };
     })()`);
 
-    // ---- assertions (a)-(e), (g), (h) ------------------------------------
     check('a. 左列面板标题含「执行者与角色」', snap.leftTitle.includes('执行者与角色'), '标题含「执行者与角色」', snap.leftTitle);
     check('b. 左列分组行 = 9（指挥官 1 + 执行者 8）', snap.leftRowCount === 9, 9, snap.leftRowCount);
     check(
@@ -211,13 +194,9 @@ function pngSize(buffer) {
     check('d. 至少一行含「指挥官会话」', snap.rows.some((r) => r.text.includes('指挥官会话')), '存在含「指挥官会话」的行', snap.rows.filter((r) => r.text.includes('指挥官会话')).map((r) => r.direction));
     check('e. 搜索框 placeholder 含「执行者」', snap.searchPlaceholder.includes('执行者'), 'placeholder 含「执行者」', snap.searchPlaceholder);
     check('g. 顶部按钮显示「继续项目」', snap.projectButton === '继续项目', '继续项目', snap.projectButton);
-    // Bare intent ids (in_…) must not be the visible identity in the left list;
-    // pt_in_… contains the substring, so require a non-word char before in_.
     const bareID = /(^|[^a-z_])in_[0-9a-f]{8}/;
     const offenders = snap.rows.map((r, i) => ({ row: i + 1, direction: r.direction, match: (r.text.match(bareID) || [])[0] || '' })).filter((x) => x.match);
     check('h. 左列行文本不出现裸 in_ 意图 id', offenders.length === 0, '0 处裸 in_ id', offenders);
-    // (2) The commander row's metric spans must stay whole after the flex-wrap/
-    // whitespace-nowrap fix: no more "39 / 事件" broken across wrapped lines.
     const commanderRow = snap.rows[0] || { lines: [], text: '' };
     const commanderMetrics = ['39 事件', '0 事实', '1,650,369 tok'];
     check(
@@ -235,7 +214,6 @@ function pngSize(buffer) {
 
     const afterShot = await shot('runs-after.png');
 
-    // ---- (f) click one executor group; the right detail must name it ------
     const executorRow = snap.rows.find((r) => r.text.includes('执行者 pt_in_'));
     if (!executorRow) throw new Error('no executor row to click');
     const participantID = (/执行者 (pt_in_[0-9a-z]+)/.exec(executorRow.text) || [])[1] || '';
@@ -259,8 +237,6 @@ function pngSize(buffer) {
     })()`);
     check('f. 点执行者组后详情显示「执行者」标签与 pt_in_', Boolean(detail && detail.text.includes('执行者') && detail.text.includes(participantID)), '详情含「执行者」与 ' + participantID, detail && detail.text.split('\n').filter((l) => l.includes('执行者') || l.includes(participantID)).slice(0, 4));
     check('f2. 点击后 URL 记录选中的组', Boolean(detail && /run_group=/.test(detail.href)), 'URL 含 run_group=', detail && detail.href);
-    // (1) The executor detail line must now carry a literal space before the
-    // separator: `pt_in_xxx · 会话 9e8106504a…`, not `pt_in_xxx· 会话`.
     const detailLines = detail ? detail.text.split('\n').map((l) => l.trim()) : [];
     const executorLine = detailLines.find((l) => /pt_in_[0-9a-z]+/.test(l) && l.includes('会话')) || '';
     check(
@@ -278,7 +254,6 @@ function pngSize(buffer) {
       [afterShot, detailShot].map((s) => [s.size, s.bytes]),
     );
 
-    // ---- artifacts -------------------------------------------------------
     const dump = [];
     dump.push('运行页「执行者与角色」DOM 快照（headless Chrome 1440x1000，活数据 5173 预览）');
     dump.push('URL: ' + pageURL);

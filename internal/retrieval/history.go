@@ -13,40 +13,18 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// HistoryEntry is one journal row plus the time bases a reader needs to compare
-// it against other versions and against the view itself.
-//
-// The embedded store.Change keeps its meaning: At is when the ledger wrote this
-// row, which is also the row-version time. The added fields separate the four
-// times that used to be conflated:
-//
-//   - FirstCreatedAt: when the record first entered the ledger;
-//   - DeclaredAt: when the tool call that declared this assertion version ran
-//     (resolved from the run journal by the recorded invocation);
-//   - EnteredAt: when this assertion version entered the ledger (a display-only
-//     edit keeps the version's own entry time, not the edit time);
-//   - the page's ReadAt: when this view was read.
-//
-// A missing time is left absent with a reason in Unknown; the reader must not
-// substitute another time for it.
 type HistoryEntry struct {
 	store.Change
 	FirstCreatedAt *time.Time `json:"first_created_at,omitempty"`
 	DeclaredAt     *time.Time `json:"declared_at,omitempty"`
 	EnteredAt      *time.Time `json:"entered_at,omitempty"`
-	// EffectiveAt is the effective time the document declared for this
-	// assertion version. It is separate from the observation and ledger clocks;
-	// nil means the document did not provide one.
-	EffectiveAt *time.Time `json:"effective_at,omitempty"`
-	// Unknown names which time is unknown and why, in a stable order.
-	Unknown []string `json:"unknown,omitempty"`
+	EffectiveAt    *time.Time `json:"effective_at,omitempty"`
+	Unknown        []string   `json:"unknown,omitempty"`
 }
 
 type HistoryPage struct {
 	History []HistoryEntry `json:"history"`
-	// ReadAt is when this page was built: the view time, not an observation or
-	// entry time.
-	ReadAt time.Time `json:"read_at"`
+	ReadAt  time.Time      `json:"read_at"`
 	PageInfo
 }
 
@@ -93,8 +71,6 @@ func History(s *store.Store, kind, id, token string, limit int) (HistoryPage, er
 	return out, nil
 }
 
-// historyBasis is the per-page context shared by every row: the object's first
-// creation time, its assertion versions, and a cache for journal lookups.
 type historyBasis struct {
 	store        *store.Store
 	kind         string
@@ -104,9 +80,6 @@ type historyBasis struct {
 	callTimes    map[string]callTime
 }
 
-// newHistoryBasis computes the shared time basis. Only facts have assertion
-// versions and declaration calls; other record kinds still get the first
-// creation time and the per-row entry time.
 func newHistoryBasis(s *store.Store, kind, id string, rows []store.Change) historyBasis {
 	b := historyBasis{store: s, kind: kind, claims: map[uint64]store.ClaimEntry{}, callTimes: map[string]callTime{}}
 	if kind != "fact" {
@@ -127,10 +100,6 @@ func newHistoryBasis(s *store.Store, kind, id string, rows []store.Change) histo
 	return b
 }
 
-// firstCreatedFromJournal derives the first creation time from the journal when
-// the live row cannot supply it. A baseline-only history has no creation time:
-// the baseline was written when the journal was created, which is not when the
-// record entered the ledger.
 func firstCreatedFromJournal(rows []store.Change) (*time.Time, string) {
 	sawBaseline := false
 	for _, c := range rows {
@@ -148,9 +117,6 @@ func firstCreatedFromJournal(rows []store.Change) (*time.Time, string) {
 	return nil, "历史中没有创建记录，首次创建时刻未知"
 }
 
-// historyRow is the recorded content of one journal row, decoded only for the
-// fields the time basis needs. A row that does not decode keeps its ledger time
-// and reports the unknown time instead of guessing.
 type historyRow struct {
 	ClaimVersion uint64                       `json:"claim_version"`
 	ClaimHash    string                       `json:"claim_hash"`
@@ -169,7 +135,6 @@ func decodeHistoryRow(c store.Change) (historyRow, bool) {
 	return row, true
 }
 
-// entry annotates one journal row with its creation/declaration/entry times.
 func (b historyBasis) entry(c store.Change) HistoryEntry {
 	out := HistoryEntry{Change: c}
 	if b.firstCreated != nil {
@@ -199,8 +164,6 @@ func (b historyBasis) entry(c store.Change) HistoryEntry {
 		out.Unknown = append(out.Unknown, "缺少声明调用引用，声明调用时刻未知")
 		return out
 	}
-	// The assertion version's entry time, not this row's write time: a title
-	// edit is a journal row but not a new assertion version.
 	entry, hasClaim := b.claims[row.ClaimVersion]
 	if decoded && hasClaim && entry.EnteredKnown {
 		at := entry.EnteredAt
@@ -239,9 +202,6 @@ type callTime struct {
 	ok bool
 }
 
-// callTime resolves the tool call's own journal timestamp. It reads the run
-// journal the same way the console does (the ledger row alone records the call
-// identity, not its time) and treats an unreadable/absent journal as unknown.
 func (b historyBasis) callTime(inv *model.DeclarationInvocation) (time.Time, bool) {
 	if b.store == nil || inv == nil || inv.RunID == "" || inv.CallID == "" {
 		return time.Time{}, false
@@ -255,9 +215,6 @@ func (b historyBasis) callTime(inv *model.DeclarationInvocation) (time.Time, boo
 	return at, ok
 }
 
-// readDeclarationCallTime finds the journal line of the exact tool call. Run ids
-// come from the ledger but are still validated before they are joined into a
-// path: a malformed historical id must not escape the runs directory.
 func readDeclarationCallTime(s *store.Store, inv *model.DeclarationInvocation) (time.Time, bool) {
 	if strings.ContainsAny(inv.RunID, `/\`) || strings.Contains(inv.RunID, "..") {
 		return time.Time{}, false
@@ -286,8 +243,6 @@ func readDeclarationCallTime(s *store.Store, inv *model.DeclarationInvocation) (
 		if json.Unmarshal(line, &ev) != nil {
 			continue
 		}
-		// executor.KindToolCall is "tool_call"; the constant lives in
-		// internal/executor, which this read path does not otherwise depend on.
 		if ev.Kind != "tool_call" || ev.CallID != inv.CallID {
 			continue
 		}
@@ -305,7 +260,6 @@ func readDeclarationCallTime(s *store.Store, inv *model.DeclarationInvocation) (
 	return time.Time{}, false
 }
 
-// clipHistory bounds a recorded identity in a reason string.
 func clipHistory(s string) string {
 	const max = 60
 	if len(s) <= max {

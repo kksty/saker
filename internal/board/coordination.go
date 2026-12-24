@@ -10,149 +10,71 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Coordination is the read-only cross-direction view of the ledger: which
-// entities several directions are working on at once, and which completed
-// external actions changed an entity without a fact recording what changed.
-//
-// It exists because the ledger has no waitable coordination point between
-// directions: two runs can act on the same host in the same minute and neither
-// sees the other until one of them happens to write a fact. This projection does
-// not create a lease or a gate. It makes the overlap visible on the same board
-// the commander reads, and it reuses only recorded identities — an intent's
-// interest_entity_refs, a fact's entity_ref, an action's entity_ref. Titles and
-// prose are never parsed into an entity; a direction that recorded no ref is
-// reported as unknown instead of being guessed onto some asset.
 type Coordination struct {
-	// Note states the derivation and the non-blocking contract once, next to the
-	// rows, so a reader cannot mistake the list for a lease or a verdict.
-	Note string `json:"note,omitempty"`
-	// Entities is the bounded occupancy list, ordered by running directions
-	// first. EntityTotal is the ledger-wide number of entities the projection
-	// found; the list is a top-N of it.
-	Entities    []EntityOccupancy `json:"entities,omitempty"`
-	EntityTotal int               `json:"entity_total"`
-	// Unreconciled are completed external actions on which nobody recorded what
-	// changed: either the entity was recorded and no live fact on it was observed
-	// at or after the completion, or no entity was recorded at all. It is a hint
-	// to write a state fact, never a refusal, and it clears by itself once such a
-	// fact is in the ledger.
-	Unreconciled      []ActionReconcile `json:"unreconciled_actions,omitempty"`
-	UnreconciledTotal int               `json:"unreconciled_total"`
-	// RunningWithoutEntity are running directions whose interest_entity_refs is
-	// empty. The board cannot place them on an entity and does not infer one
-	// from their text, so they are listed as unknown; the count is ledger-wide.
-	RunningWithoutEntity      []string `json:"running_without_entity,omitempty"`
-	RunningWithoutEntityCount int      `json:"running_without_entity_count"`
+	Note                      string            `json:"note,omitempty"`
+	Entities                  []EntityOccupancy `json:"entities,omitempty"`
+	EntityTotal               int               `json:"entity_total"`
+	Unreconciled              []ActionReconcile `json:"unreconciled_actions,omitempty"`
+	UnreconciledTotal         int               `json:"unreconciled_total"`
+	RunningWithoutEntity      []string          `json:"running_without_entity,omitempty"`
+	RunningWithoutEntityCount int               `json:"running_without_entity_count"`
 }
 
-// The two reasons a completed action has no recorded state fact. They are
-// projection codes, not action states: the action row itself is untouched.
 const (
-	// ActionNoStateFact: the action recorded an entity and no live fact on that
-	// entity was observed at or after the action completed.
-	ActionNoStateFact = "no_fact"
-	// ActionEntityUnknown: the action recorded no entity_ref, so no fact can be
-	// matched to it. The board shows the association as unknown; it never
-	// derives the entity from the action's name or reference.
+	ActionNoStateFact   = "no_fact"
 	ActionEntityUnknown = "no_entity"
 )
 
-// coordinationNote is one sentence about derivation and one about the contract.
-// It rides the board JSON (and so the commander round prompt) once, not per row.
 const coordinationNote = "coordination 按账本记录的实体身份聚合（意图 interest_entity_refs、事实 entity_ref、动作 entity_ref），不从标题或正文推断实体；" +
 	"last_fact_at 是平台记录的入账顺序（created_at），last_observed_at 是声明者填写且未被入账时间否定的观察时间（observed_at）；没有 observed_at 的材料只算入账、不能证明观察先后，observed_unknown 与 time_conflicts 列出这些材料；" +
 	"unreconciled_actions 只是提示：动作已完成但同一实体之后没有有依据的观察，落一条带观察时间的状态事实即消失，不拦动作、不挡派发；" +
 	"running_without_entity 列出没有记录实体的 running 意图，它们无法归到任何实体上。"
 
-// The board is a bounded view; coordination follows the same rule.
 const (
-	coordinationEntities = 12
-	coordinationRunning  = 8
-	coordinationActions  = 5
-	coordinationGaps     = 8
-	coordinationUnknown  = 12
-	// coordinationTimeConflicts bounds the contradictory time pairs shown per
-	// row; TimeConflictCount keeps the ledger-wide number so a cut list cannot
-	// read as "no other conflicts".
+	coordinationEntities      = 12
+	coordinationRunning       = 8
+	coordinationActions       = 5
+	coordinationGaps          = 8
+	coordinationUnknown       = 12
 	coordinationTimeConflicts = 3
 )
 
-// EntityOccupancy is one recorded entity and who is on it. Running counts
-// running directions whose interest_entity_refs names this entity; it is not a
-// lease, and it does not stop the dispatcher from starting another one.
 type EntityOccupancy struct {
-	EntityRef string `json:"entity_ref"`
-	// Running is the ledger-wide count; RunningIntents is its bounded id list.
-	Running        int      `json:"running"`
-	RunningIntents []string `json:"running_intents,omitempty"`
-	// Actions are the external actions recorded on this entity, any state,
-	// newest first. They are the other half of "who is acting on the same
-	// entity": a done direction's action still tells a running one what changed.
-	Actions []EntityAction `json:"actions,omitempty"`
-	// Facts is how many live facts carry this entity_ref.
-	Facts int `json:"facts,omitempty"`
-	// LastFactAt is the newest ledger write time (created_at) of a live fact on
-	// this entity: the platform's own entry order for those rows. It says nothing
-	// about when the scene was observed, and for a corrected fact it is the row's
-	// first creation time — the corrected assertion version's entry time is only
-	// in the fact's history page.
-	LastFactAt *time.Time `json:"last_fact_at,omitempty"`
-	// LastObservedAt is the newest declared observation time that the ledger's
-	// own entry record does not contradict. Nil means no evidenced observation
-	// order at all; it is not the entry time.
-	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`
-	// ObservedUnknown counts live facts whose observation order is unknown:
-	// no observed_at, or an observed_at contradicted by the entry time.
-	ObservedUnknown int `json:"observed_unknown,omitempty"`
-	// TimeConflicts are the bounded pairs of contradictory times (declared
-	// observation later than the recorded entry); both original values, their
-	// sources and the difference are kept for the reader.
-	TimeConflicts []model.TimeConflict `json:"time_conflicts,omitempty"`
-	// TimeConflictCount is the ledger-wide number of such pairs on this entity.
-	TimeConflictCount int `json:"time_conflict_count,omitempty"`
-}
-
-// EntityAction is one external action as seen from the entity it recorded.
-type EntityAction struct {
-	ID       string `json:"id"`
-	IntentID string `json:"intent_id"`
-	Name     string `json:"name"`
-	State    string `json:"state"`
-	// At is when the action was last resolved (completed/unknown), or when it
-	// was registered while still started.
-	At time.Time `json:"at"`
-}
-
-// ActionReconcile is one completed action with no recorded state fact.
-type ActionReconcile struct {
-	ActionID string `json:"action_id"`
-	IntentID string `json:"intent_id"`
-	Name     string `json:"name"`
-	// EntityRef is what the action recorded; empty means unknown.
-	EntityRef   string    `json:"entity_ref,omitempty"`
-	CompletedAt time.Time `json:"completed_at"`
-	// Status is ActionNoStateFact or ActionEntityUnknown.
-	Status string `json:"status"`
-	// LastEnteredAt / LastObservedAt are the entity's newest ledger entry and
-	// newest evidenced observation at the time the gap was computed. They say
-	// why the gap stayed: a later entry alone does not prove a later
-	// observation, and an observation before Status=completed does not describe
-	// the state the action left.
-	LastEnteredAt  *time.Time `json:"last_entered_at,omitempty"`
-	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`
-	// UnobservedFacts counts the entity's live facts without a usable
-	// observation time; they cannot close this gap.
-	UnobservedFacts int `json:"unobserved_facts,omitempty"`
-	// TimeConflicts keeps the entity's contradictory time pairs so the reader
-	// sees which values were not used for the comparison.
+	EntityRef         string               `json:"entity_ref"`
+	Running           int                  `json:"running"`
+	RunningIntents    []string             `json:"running_intents,omitempty"`
+	Actions           []EntityAction       `json:"actions,omitempty"`
+	Facts             int                  `json:"facts,omitempty"`
+	LastFactAt        *time.Time           `json:"last_fact_at,omitempty"`
+	LastObservedAt    *time.Time           `json:"last_observed_at,omitempty"`
+	ObservedUnknown   int                  `json:"observed_unknown,omitempty"`
 	TimeConflicts     []model.TimeConflict `json:"time_conflicts,omitempty"`
 	TimeConflictCount int                  `json:"time_conflict_count,omitempty"`
-	// Hint says what to record; it is a suggestion, not a state of the action.
-	Hint string `json:"hint,omitempty"`
 }
 
-// coordinationOf builds the projection from one frozen ledger clone. limit is
-// the board's list bound and only decides how many entity rows are shown.
+type EntityAction struct {
+	ID       string    `json:"id"`
+	IntentID string    `json:"intent_id"`
+	Name     string    `json:"name"`
+	State    string    `json:"state"`
+	At       time.Time `json:"at"`
+}
+
+type ActionReconcile struct {
+	ActionID          string               `json:"action_id"`
+	IntentID          string               `json:"intent_id"`
+	Name              string               `json:"name"`
+	EntityRef         string               `json:"entity_ref,omitempty"`
+	CompletedAt       time.Time            `json:"completed_at"`
+	Status            string               `json:"status"`
+	LastEnteredAt     *time.Time           `json:"last_entered_at,omitempty"`
+	LastObservedAt    *time.Time           `json:"last_observed_at,omitempty"`
+	UnobservedFacts   int                  `json:"unobserved_facts,omitempty"`
+	TimeConflicts     []model.TimeConflict `json:"time_conflicts,omitempty"`
+	TimeConflictCount int                  `json:"time_conflict_count,omitempty"`
+	Hint              string               `json:"hint,omitempty"`
+}
+
 func coordinationOf(db store.DB, limit int) *Coordination {
 	if limit <= 0 {
 		limit = 20
@@ -177,10 +99,6 @@ func coordinationOf(db store.DB, limit int) *Coordination {
 		return e
 	}
 
-	// Facts contribute the entity's existence, its live fact count, the
-	// platform's entry order (created_at) and — only when the writer recorded a
-	// usable observation time — the observation order. A withdrawn row is audit
-	// material and is not state.
 	for _, f := range db.Facts {
 		ref := strings.TrimSpace(f.EntityRef)
 		if ref == "" || f.Unusable() {
@@ -196,8 +114,6 @@ func coordinationOf(db store.DB, limit int) *Coordination {
 				e.lastObserved = at
 			}
 		} else {
-			// No observed_at, or an observation time the entry record
-			// contradicts: unknown order, not "entered then observed".
 			e.observedGap++
 		}
 		if c := model.FactTimeConflict(f); c != nil {
@@ -208,8 +124,6 @@ func coordinationOf(db store.DB, limit int) *Coordination {
 		}
 	}
 
-	// Running directions: the recorded intent -> entity edge. A running
-	// direction without refs goes to the unknown list; its title is not parsed.
 	var withoutEntity []string
 	for _, in := range db.Intents {
 		if in.Status != model.StatusRunning {
@@ -235,8 +149,6 @@ func coordinationOf(db store.DB, limit int) *Coordination {
 		}
 	}
 
-	// Actions contribute occupancy too: an action on an entity is evidence that
-	// some direction is (or was) acting there, even if its direction is over.
 	for _, a := range db.Actions {
 		ref := strings.TrimSpace(a.EntityRef)
 		if ref == "" {
@@ -310,12 +222,6 @@ func coordinationOf(db store.DB, limit int) *Coordination {
 		out.Entities = append(out.Entities, row)
 	}
 
-	// Reconciliation: every completed action, newest first. A gap is not "the
-	// action failed"; it is "nobody recorded the state the action left behind".
-	// Only an evidence-backed observation at or after the completion closes it:
-	// the writer's observed_at, when the entry record does not contradict it. A
-	// late ledger entry with no observation time proves nothing about the scene,
-	// so it is not a state fact for this test.
 	completed := make([]model.ExternalAction, 0, len(db.Actions))
 	for _, a := range db.Actions {
 		if a.State == model.ActionCompleted {

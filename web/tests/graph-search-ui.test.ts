@@ -1,10 +1,3 @@
-// The graph search box's interaction contract.
-//
-// The old box only fed a substring set to the canvas: no list, no keyboard, no
-// clear. This suite renders the real component and pins the behaviour an
-// operator relies on: combobox semantics, ↑↓ walking the ranked hits, Enter /
-// Shift+Enter locating them, Escape/× clearing, IME-safe typing, and Enter
-// falling back to the whole-ledger index on a local miss.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -103,7 +96,6 @@ before(async () => {
       },
     },
   })
-  // Only focusGraphCanvas (Escape with an empty box) touches the document.
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
@@ -185,7 +177,6 @@ test('a query lists ranked hits with the active row wired to aria-activedescenda
   assert.ok(String(input.props['aria-controls']).includes('r'))
   assert.equal(input.props['aria-activedescendant'], options[0].props.id)
   assert.equal(list.props['aria-label'], '搜索命中节点')
-  // The matched fragment is marked without changing the label text.
   const marks = renderer!.root.findAllByType('mark')
   assert.equal(marks.length, 2)
   assert.equal(marks[0].children.join(''), '登录')

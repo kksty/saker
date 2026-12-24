@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// listProcessesPlatform scans /proc for harness processes. Linux only: other
-// Unixes have no stable process table this cheap, and the host feature is
-// documented for Linux and Windows.
 func listProcessesPlatform(ctx context.Context) ([]procInfo, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -54,7 +51,6 @@ func listProcessesPlatform(ctx context.Context) ([]procInfo, error) {
 	return out, nil
 }
 
-// readParentPID reads PPid from /proc/<pid>/status.
 func readParentPID(pid string) int {
 	data, err := os.ReadFile(filepath.Join("/proc", pid, "status"))
 	if err != nil {
@@ -72,8 +68,6 @@ func readParentPID(pid string) int {
 	return 0
 }
 
-// terminateProcessPlatform sends SIGTERM first (so the host can reap its PTY
-// children), then SIGKILL after a short grace period.
 func terminateProcessPlatform(pid int, tryGraceful bool) error {
 	if pid <= 0 {
 		return fmt.Errorf("无效 PID %d", pid)
@@ -99,7 +93,6 @@ func terminateProcessPlatform(pid int, tryGraceful bool) error {
 	return nil
 }
 
-// processAlive reports whether a PID still exists.
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil

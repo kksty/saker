@@ -1,5 +1,3 @@
-// The time axis rules (graph/timeline.ts): ledger order by created_at, undated
-// rows never hidden, and the one gate predicate the painter uses.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -18,7 +16,6 @@ import {
 } from '../src/graph/timeline.ts'
 
 test('a live refresh keeps the historical cutoff on the same ledger record', () => {
-  // The same slider index used to point at another record after an earlier row arrived.
   const first = node('f:a', '2026-11-20T10:00:00Z')
   const picked = node('f:c', '2026-11-20T10:00:02Z')
   const inserted = node('f:b', '2026-11-20T10:00:01Z')
@@ -69,8 +66,6 @@ test('an undated row is counted and never hidden', () => {
   ])
   assert.deepEqual(t.order, ['f:a', 'f:b'])
   assert.deepEqual(t.untimed, ['f:x', 'f:y'])
-  // Cursor 0 hides the second timed row but keeps both undated ones: a scrub may
-  // only hide what it can put in order.
   assert.equal(visibleAt(t, 'f:b', 0), false)
   assert.equal(visibleAt(t, 'f:x', 0), true)
   assert.equal(visibleAt(t, 'f:y', 0), true)
@@ -139,8 +134,6 @@ test('the gate is rank <= cursor, and an unranked id always passes', () => {  co
 })
 
 test('the snapshot axis keeps every row when the drawing is filtered', () => {
-  // Entering the single-chain view draws three nodes; the axis must still count
-  // the whole snapshot, or a 300-row engagement turns into a two-row slider.
   const snapshot = {
     facts: [{ id: 'a', created_at: '2026-11-20T10:00:00Z' }, { id: 'b', created_at: '2026-11-20T10:01:00Z' }],
     intents: [{ id: 'i1', created_at: '2026-11-20T10:02:00Z' }],
@@ -160,8 +153,6 @@ test('a snapshot row without a usable time is counted, not ordered', () => {
   assert.deepEqual(axis.untimed, ['f:no-time', 'f:bad'])
 })
 
-// 收起时间轴 = 看完整张图：光标留在中间也不许再把节点藏起来。曾经门的判断只看
-// 光标，于是「收起」之后图仍停在被截断的那一帧。
 test('closing the axis drops the gate, so every node draws again', () => {
   const axis = buildTimeline([
     node('f:a', '2026-11-20T10:00:00Z'),
@@ -172,12 +163,10 @@ test('closing the axis drops the gate, so every node draws again', () => {
   const visible = (gate: ReturnType<typeof timelineGate>) =>
     ids.filter((id) => (gate ? revealedIn(gate.rank, gate.cursor, id) : true)).length
 
-  // 开着且光标在中间：只露前两行。
   const open = timelineGate(axis, true, 1)
   assert.notEqual(open, null)
   assert.equal(visible(open), 3)
 
-  // 同一光标、时间轴收起：门为 null，整张图（含简报这类未排序节点）全画。
   assert.equal(timelineGate(axis, false, 1), null)
   assert.equal(visible(timelineGate(axis, false, 1)), ids.length)
 })

@@ -1,5 +1,3 @@
-// Clicking a stopped pending direction on the graph has to answer "why did it
-// stop" (who stopped it + reason, or "上一轮运行失败" + failure reason).
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -43,7 +41,6 @@ test('the graph panel renders a stopped direction reason with its stopper', () =
   )
   assert.match(html, /已停止 · 操作员/)
   assert.match(html, /停放 · d-05 flag 已 submit/, 'the sentence starts with the same status label as the run page')
-  // The tooltip keeps the mechanism text; the visible line must not say the category twice.
   const visible = html.replace(/title="[^"]*"/g, '')
   assert.doesNotMatch(visible, /停放：/, 'the category is not said twice in one line')
   assert.match(html, /f_rkvxog5/, 'the evidence id stays readable')

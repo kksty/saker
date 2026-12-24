@@ -1,6 +1,3 @@
-// Browser acceptance on a loopback fixture server with native EventSource.
-// Build the frontend, then run node scripts/acceptance/conversation-ui.cjs.
-// SAKER_CHROME overrides the local Chrome executable.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -29,7 +26,6 @@ const chrome = spawn(
 );
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Kill Chrome together with its helper processes (Windows leaks crashpad kids). */
 function stopChrome(proc) {
   if (!proc) return;
   try {
@@ -284,14 +280,12 @@ function writeSnapshot(response) {
       fs.writeFileSync(path.join(out, name), Buffer.from(screenshot.data, 'base64'));
     };
 
-    // Native EventSource receives full snapshots, including on reconnect.
     await call('Page.navigate', { url: messagesURL });
     const body = (id) => `document.querySelector('[data-message-id="${id}"] [data-message-body]')`;
     await waitJS(`${body('message-2')}?.innerText === ${JSON.stringify(history[1].text)}`, '历史对话');
     check('历史消息完整显示，操作员气泡靠右', await evalJS(
       `${body('message-1')}.getBoundingClientRect().x > ${body('message-2')}.getBoundingClientRect().x`,
     ), '操作员气泡在指挥官气泡右侧');
-    // Transport provenance belongs to the existing details, not the chat header.
     const commanderRow = `${body('message-2')}.closest('article')`;
     check('消息头只显示参与者姓名，恢复角色头像并在详情保留节点', await evalJS(String.raw`(() => {
       const row = ${commanderRow};
@@ -355,8 +349,6 @@ function writeSnapshot(response) {
     })()`), '宽度 390px');
     await shot('conversation-mobile.png');
 
-    // The graph used to show the run alone, leaving the participant in IOA
-    // impossible to identify from the selected intent.
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     history.push(
       message('message-10', 'pt_in_run_1', 'commander', '该执行者发出的消息'),
@@ -369,7 +361,6 @@ function writeSnapshot(response) {
     await waitJS(hasExecutor, '选中意图的执行者信息');
     check('同一张卡显示正确的意图、参与者、运行和会话', await evalJS(hasExecutor));
     await shot('graph-executor.png');
-    // Selecting a node clicks outside the ledger. The next hover must still work.
     await clickSelector('main h1');
     const ledgerTrigger = 'document.querySelector(\'[data-testid="board-counts"] button\')';
     const ledgerPanel = 'document.querySelector(\'[data-testid="board-counts-panel"]\')';
@@ -485,7 +476,6 @@ function writeSnapshot(response) {
         })()`);
         check(`${width}px ${title}页的共享导航和页头`, fits);
         if (width === 2560 && route === 'runs&tab=runs') {
-          // A newer completed run must not push the older, still-live executor down.
           const list = 'document.querySelector(\'[aria-label="执行者与运行记录"]\')';
           await waitJS(`${list}?.querySelectorAll('li').length === 2`, '左侧运行分组');
           check('左侧正在运行的执行者排在较新的已完成分组前', await evalJS(
@@ -495,8 +485,6 @@ function writeSnapshot(response) {
       }
     }
 
-    // Exercise the actual Canvas 2D paint path with two mapped intent nodes.
-    // The app source has no test-only flag or synthetic message trigger.
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await call('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
@@ -529,8 +517,6 @@ function writeSnapshot(response) {
     check('回执更新不会再次播放消息', await evalJS('window.messagePaint.strokes === 0'));
 
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    // The media query change reaches React on the next rendering opportunity.
-    // Wait for the setting before emitting the message whose paint we inspect.
     await evalJS('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     history.push(pairMessage('message-62', '减少动态效果时提示消息。'));
     streams.forEach(writeSnapshot);

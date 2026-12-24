@@ -11,12 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// goalBoundsStore builds a ledger whose goal lists are both longer than the
-// board limit: 25 open goals, 25 met goals whose completion receipt cites a
-// fact that has since changed (stale -> needs_review), 4 fresh met goals and 2
-// closed goals. Ledger truth: total=56, met=29, closed=2, open=25,
-// needs_review=25. A board that counts list lengths reports 20/20 and hides
-// the backlog past the cap.
 func goalBoundsStore(t *testing.T) *store.Store {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
@@ -28,8 +22,6 @@ func goalBoundsStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// cited is the support fact a later correction invalidates; stable is the
-	// control receipt pointer that never changes.
 	cited, err := st.AddFact(model.Fact{Kind: "vuln", Title: "被收据引用的支撑事实", EvidenceIDs: []string{ev.ID}})
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +39,6 @@ func goalBoundsStore(t *testing.T) *store.Store {
 			t.Fatalf("pin stale goal %d: %v", i, err)
 		}
 	}
-	// Correcting the cited claim makes all 25 receipts stale; the stamp itself
-	// is preserved, so the count must come from the computed stale flag.
 	if _, err := st.UpdateFact(cited.ID, func(f *model.Fact) { f.Summary = "更正后的支撑事实" }); err != nil {
 		t.Fatalf("change cited claim: %v", err)
 	}
@@ -78,10 +68,6 @@ func goalBoundsStore(t *testing.T) *store.Store {
 	return st
 }
 
-// The goal lists are bounded top-N; the counts must stay ledger-wide. A
-// regression here reported open=20/needs_review=20 for a 25/25 ledger and gave
-// the commander no cutoff signal. needs_review_total is omitted when zero
-// (same convention as closed) and always present when non-zero.
 func TestGoalCountsAndNeedsReviewTotalAreLedgerWide(t *testing.T) {
 	st := goalBoundsStore(t)
 	v := BuildFromDB(st.Snapshot(), 20)
@@ -94,7 +80,6 @@ func TestGoalCountsAndNeedsReviewTotalAreLedgerWide(t *testing.T) {
 	if v.Goals.NeedsReviewTotal != 25 {
 		t.Fatalf("needs_review_total = %d, want 25 (a capped list must not set the count)", v.Goals.NeedsReviewTotal)
 	}
-	// The derived open count is total - met - closed: 56 - 29 - 2 = 25.
 	if open := v.Goals.Total - v.Goals.Met - v.Goals.Closed; open != 25 {
 		t.Fatalf("derived open count = %d, want 25", open)
 	}
@@ -107,8 +92,6 @@ func TestGoalCountsAndNeedsReviewTotalAreLedgerWide(t *testing.T) {
 		t.Fatalf("board JSON lost the real needs_review_total: %s", raw)
 	}
 
-	// Zero is omitted, matching closed: a ledger with no stale receipt must not
-	// grow a zero-valued counter that reads like a reported count.
 	quiet := BuildFromDB(store.DB{Goals: []model.Goal{{ID: "g_open", Statement: "未达成"}}}, 20)
 	quietJSON, err := json.Marshal(quiet)
 	if err != nil {
@@ -119,10 +102,6 @@ func TestGoalCountsAndNeedsReviewTotalAreLedgerWide(t *testing.T) {
 	}
 }
 
-// The commander's digest lists both goal lists as bounded. goals.open must
-// keep its derived total (total - met - closed), and goals.needs_review must
-// carry the real stale-receipt total rather than the capped list length, so a
-// prompt reader sees the 25-goal backlog rather than the 20 shown rows.
 func TestPromptDigestBoundsBothGoalLists(t *testing.T) {
 	st := goalBoundsStore(t)
 	p := ForPrompt(Build(st, 20))

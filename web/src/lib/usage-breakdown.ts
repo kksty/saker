@@ -1,35 +1,21 @@
-// Project token accounting (GET /api/usage/breakdown) presentation rules.
-//
-// Every number is model-reported usage. The console renders exactly what the
-// server reported: an absent bucket/field is UNKNOWN and prints "—", never a
-// measured 0 (fmtInt(undefined) would happily print "0", so presence is checked
-// first). A real zero that the server did report stays "0".
-//
-// The layout mirrors the contract: commander / executor(+review/report) /
-// combined, then the judge split into JEV and LLM, then the all-in total.
-
 import { fmtInt } from './format.ts'
 import type { UsageBreakdown, UsageBucket } from './types.ts'
 
 export type UsageField = 'total' | 'input' | 'output' | 'runs' | 'calls'
 
-/** A reported finite number, or undefined when the field is absent/malformed. */
 export function usageNumber(bucket: UsageBucket | undefined, field: UsageField): number | undefined {
   const value = bucket?.[field]
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-/** Format a reported number; an absent one stays "—" (never a fabricated 0). */
 export function usageText(value: number | undefined): string {
   return value === undefined ? '—' : fmtInt(value)
 }
 
-/** The bucket's total as text. */
 export function usageBucketText(bucket: UsageBucket | undefined): string {
   return usageText(usageNumber(bucket, 'total'))
 }
 
-/** `runs 3 · 入 1,200 · 出 300` — only the fields that were actually reported. */
 export function usageDetailText(bucket: UsageBucket | undefined): string {
   if (!bucket) return ''
   const parts: string[] = []
@@ -48,27 +34,20 @@ export interface UsagePart {
   key: string
   label: string
   bucket?: UsageBucket
-  /** Reported total; absent means the server did not report this bucket. */
   total?: number
-  /** Already formatted total ("—" when unknown). */
   text: string
   detail: string
   available: boolean
 }
 
 export interface UsageBreakdownView {
-  /** 指挥官 / 执行者（含复核·报告）/ 合计（指挥官+执行者） */
   main: UsagePart[]
-  /** 裁判：JEV / LLM，kept separate on purpose. */
   judge: UsagePart[]
   judgeTotal: UsagePart
   all: UsagePart
-  /** True when at least one total was reported (including a real 0). */
   anyData: boolean
-  /** Labels whose total is absent, for the degradation note. */
   missing: string[]
   note: string
-  /** `journal=available · ledger=unavailable`, only for scalar source notes. */
   sources: string
 }
 
@@ -85,11 +64,8 @@ function part(key: string, label: string, bucket: UsageBucket | undefined): Usag
   }
 }
 
-/** Normalise one breakdown response into labelled, pre-formatted rows. */
 export function usageBreakdownView(breakdown?: UsageBreakdown | null): UsageBreakdownView {
   const commander = part('commander', '指挥官', breakdown?.commander)
-  // The contract names executor_total as executor + review/report; a server
-  // that only reports `executor` is still shown, at the same label.
   const executor = part('executor', '执行者（含复核·报告）', breakdown?.executor_total ?? breakdown?.executor)
   const combined = part('combined', '合计（指挥官+执行者）', breakdown?.combined)
   const jev = part('jev', 'JEV', breakdown?.judge?.jev)
@@ -119,7 +95,6 @@ export function usageBreakdownView(breakdown?: UsageBreakdown | null): UsageBrea
   }
 }
 
-/** The optional `sources` availability notes, scalar entries only. */
 export function usageSourcesText(sources?: Record<string, unknown>): string {
   if (!sources || typeof sources !== 'object') return ''
   const parts: string[] = []
@@ -131,7 +106,6 @@ export function usageSourcesText(sources?: Record<string, unknown>): string {
   return parts.join(' · ')
 }
 
-/** The one-line summary used when the card is collapsed. */
 export function usageSummaryText(view: UsageBreakdownView): string {
   return view.main.map((entry) => `${entry.label} ${entry.text}`).join(' · ')
 }

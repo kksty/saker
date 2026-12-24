@@ -10,14 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The dedupe of an event's Warning lives inside UpdateRun's mutator. A
-// read-then-append outside it would let two events of the same run both see
-// "not present" and append the same reason twice, and flushRunWarnings would
-// then write two identical journal rows and the console would repeat the banner.
-//
-// Serial appends cannot tell the two implementations apart (the second one sees
-// the first one's write), so concurrency is the input that separates them. This
-// is the case the serial test does not cover.
 func TestRunWarningDedupeHoldsUnderConcurrentEvents(t *testing.T) {
 	s, st := redactTestServer(t)
 	const reason = "工具参数不是合法 base64：已按原文记录"
@@ -73,9 +65,6 @@ func TestRunWarningDedupeHoldsUnderConcurrentEvents(t *testing.T) {
 	}
 }
 
-// Control for the loop above: distinct reasons under the same concurrency must
-// all survive. Without it, an implementation that dropped warnings entirely
-// would satisfy "exactly one".
 func TestConcurrentDistinctWarningsAllSurvive(t *testing.T) {
 	s, st := redactTestServer(t)
 	run, err := st.AddRun(model.Run{Node: "local"})

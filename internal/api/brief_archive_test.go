@@ -1,10 +1,5 @@
 package api
 
-// A new dispatch archives the mission text it was actually given under the
-// case's .saker/briefs. Resumes do not rewrite it (there is nothing new to
-// archive), retries keep one file per run, the file never becomes evidence, and
-// known credentials are redacted before it lands on disk (task-25).
-
 import (
 	"context"
 	"encoding/json"
@@ -49,9 +44,6 @@ func (e *briefExec) promptAt(i int) string {
 	return e.prompts[i]
 }
 
-// count is the locked way for a waitPoll closure to see whether the run reached
-// the executor. Reading e.prompts directly is a data race: Run appends from the
-// dispatch goroutine while the test polls.
 func (e *briefExec) count() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -99,12 +91,10 @@ func TestFreshDispatchArchivesBrief(t *testing.T) {
 		}
 	}
 
-	// /api/runs exposes the field.
 	runs := call(t, s, http.MethodGet, "/api/runs", nil)
 	if !strings.Contains(runs.Body.String(), `"brief_path"`) || !strings.Contains(runs.Body.String(), runID) {
 		t.Fatalf("/api/runs does not expose brief_path: %s", runs.Body.String())
 	}
-	// The archive is operator material, not evidence: the ingestor skips .saker.
 	for _, e := range p.Store.Snapshot().Evidence {
 		if strings.Contains(e.URI, ".saker/") {
 			t.Fatalf("ingest harvested a .saker file as evidence: %+v", e)
@@ -112,10 +102,6 @@ func TestFreshDispatchArchivesBrief(t *testing.T) {
 	}
 }
 
-// A resume carries the current brief plus its continuation, and archives
-// exactly that: the file answers "what did this run believe it was asked", and a
-// resumed run's answer is not the session's older copy. A retry keeps its own
-// file next to the old one.
 func TestResumeArchivesTheBriefItActuallyCarried(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {
@@ -137,8 +123,6 @@ func TestResumeArchivesTheBriefItActuallyCarried(t *testing.T) {
 		t.Fatal("the first dispatch did not archive its brief")
 	}
 
-	// Resume path: prompt != "" -> keepPrompt=true. The rebuild still happens,
-	// so the run receives and archives a brief of its own.
 	resumeID, err := s.startRunWith(in.ID, "## 续话\n继续原来的意图", run1ID, true, true)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +142,6 @@ func TestResumeArchivesTheBriefItActuallyCarried(t *testing.T) {
 		}
 	}
 
-	// Fresh retry: a second dispatch archives a second file.
 	run2ID, err := s.StartRun(in.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -178,9 +161,6 @@ func TestResumeArchivesTheBriefItActuallyCarried(t *testing.T) {
 	}
 }
 
-// The policy: a continued session must see the task as it is now, not the copy
-// it was started with. Changing the direction between runs must show up in the
-// continuation prompt, marked as authoritative over history.
 func TestResumeSendsTheCurrentBriefNotTheSessionCopy(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {
@@ -201,7 +181,6 @@ func TestResumeSendsTheCurrentBriefNotTheSessionCopy(t *testing.T) {
 		t.Fatalf("fixture: first dispatch lacks the acceptance text:\n%s", ex.promptAt(0))
 	}
 
-	// The direction moves while the session is idle (operator/commander edit).
 	if _, err := p.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.Eval = "新验收：拿到导出文件的哈希" }); err != nil {
 		t.Fatal(err)
 	}
@@ -225,8 +204,6 @@ func TestResumeSendsTheCurrentBriefNotTheSessionCopy(t *testing.T) {
 	}
 }
 
-// The archived copy goes through the same secret boundary as the journal: a
-// credential in the prompt must not become durable in the brief.
 func TestArchivedBriefRedactsKnownSecrets(t *testing.T) {
 	const secret = "sk-super-secret-123456"
 	s := &Server{CaseRoot: t.TempDir()}
@@ -251,9 +228,6 @@ func TestArchivedBriefRedactsKnownSecrets(t *testing.T) {
 	}
 }
 
-// An archive failure is a recorded state, not just a log line. A file that could
-// not be written and a file that was written but whose ledger path did not commit
-// are different operator problems and must stay distinguishable after the run.
 func TestBriefArchiveRecordsWriteFailureAndPathWritebackGap(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {
@@ -265,7 +239,6 @@ func TestBriefArchiveRecordsWriteFailureAndPathWritebackGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Make the briefs directory uncreatable: .saker exists, and "briefs" is a file.
 	caseDir := filepath.Join(p.CaseDir, in.ID)
 	if err := os.MkdirAll(filepath.Join(caseDir, ".saker"), 0o755); err != nil {
 		t.Fatal(err)
@@ -286,8 +259,6 @@ func TestBriefArchiveRecordsWriteFailureAndPathWritebackGap(t *testing.T) {
 		t.Fatalf("a failed archive claims a path: %q", run.BriefPath)
 	}
 
-	// Second run: the file writes, but the ledger path write fails. The run must
-	// keep the pending state even though the bytes are on disk.
 	s2, p2 := newBindingServer(t)
 	if err := p2.SetNodeBinding([]string{"local"}, "local"); err != nil {
 		t.Fatal(err)
@@ -318,14 +289,12 @@ func TestBriefArchiveRecordsWriteFailureAndPathWritebackGap(t *testing.T) {
 	if _, err := os.Stat(archived); err != nil {
 		t.Fatalf("the file the run actually read is missing from disk: %v", err)
 	}
-	// The console surface carries the state, not only the run row.
 	body := call(t, s2, http.MethodGet, "/api/runs", nil).Body.String()
 	if !strings.Contains(body, `"brief_archive"`) || !strings.Contains(body, model.BriefArchivePending) {
 		t.Fatalf("/api/runs does not expose the archive state: %s", body)
 	}
 }
 
-// Old run rows have no brief_path; new ones can be written and read back.
 func TestRunBriefPathJSONCompatibility(t *testing.T) {
 	var old model.Run
 	if err := json.Unmarshal([]byte(`{"id":"r_old","status":"done"}`), &old); err != nil {

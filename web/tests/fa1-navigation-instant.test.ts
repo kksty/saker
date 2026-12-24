@@ -1,16 +1,3 @@
-// Navigation contract: the visible change is synchronous.
-//
-// A rail click, a tab click and a graph node selection all go through
-// `navigate()`. It must mutate history and notify React *in the same task* and
-// never ask the browser to animate the swap.
-//
-// That `never` is the part worth pinning. The View Transitions wrapper that used
-// to sit here captured the page's snapshot on the rendering opportunity that
-// followed the callback, but React commits the state change after it, so every
-// switch cross-faded two identical frames and the real change appeared
-// afterwards — a page-wide flash, most obvious when clicking a graph node, where
-// only one dock panel changes. It also added a snapshot pass and 120–160ms of
-// fade to every click on a data-dense page.
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { navigate, subscribeLocation } from '../src/lib/navigation.ts'
@@ -21,7 +8,6 @@ const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 interface Harness {
   calls: { mode: string; url: string }[]
   events: number
-  /** How often the app asked the platform to animate the swap. */
   transitions: number
 }
 
@@ -49,7 +35,6 @@ function harness(): Harness {
     },
   }
   Object.defineProperty(globalThis, 'window', { configurable: true, value: fakeWindow })
-  // A browser that does expose the API: the app must still never use it.
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
@@ -76,7 +61,6 @@ test('a route change commits history and notifies readers before navigate return
   try {
     const before = changed
     navigate('/g/?view=settings')
-    // No tick, no promise, no frame: the click paints the new route next frame.
     assert.deepEqual(state.calls, [{ mode: 'push', url: '/g/?view=settings' }])
     assert.equal(changed, before + 1, 'readers see the new path synchronously')
   } finally {
@@ -114,7 +98,6 @@ test('selecting a graph node is a hash-only commit, so the map is not re-rooted'
   const state = harness()
   navigate('/p/demo/?view=graph')
   const before = state.calls.length
-  // This is exactly what GraphView.select does: one replaceState with the hash.
   navigate('/p/demo/?view=graph#s%3Aintent_7', true)
   assert.deepEqual(state.calls.slice(before), [{ mode: 'replace', url: '/p/demo/?view=graph#s%3Aintent_7' }])
   assert.equal(state.transitions, 0)

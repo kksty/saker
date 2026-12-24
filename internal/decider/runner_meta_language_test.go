@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The runner-side fragments were outside the retired-phrase list: that list only
-// scanned prompt.go and decider.go, so eight commander-facing strings kept the
-// word after the earlier cleanup. Assert on the products that carry them, not on
-// the wording, so a reworded variant cannot slip back.
 func TestRunnerFragmentsCarryNoAuthorizationWording(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -25,18 +21,12 @@ func TestRunnerFragmentsCarryNoAuthorizationWording(t *testing.T) {
 	if _, err := st.UpdateIntent(done.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
 		t.Fatal(err)
 	}
-	r.refreshIdleOperatorRequest()
-	<-r.wake
-
 	b := board.Build(st, 20)
 	products := map[string]string{
 		"idle replan":    r.idleReplanSection(b, false),
 		"handoff replan": r.idleReplanSection(b, true),
 		"idle detail":    r.heartbeatIdleDetail(),
 	}
-	// A "does not contain X" assertion is vacuous on an empty string, so pin each
-	// product to a known marker first. Without this the guard would pass if the
-	// section silently stopped rendering.
 	markers := map[string]string{
 		"idle replan":    "本轮若确实无可推进",
 		"handoff replan": "交付交接笔记",

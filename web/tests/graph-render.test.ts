@@ -1,9 +1,3 @@
-// Render budget rules from docs/33 §4.3: viewport clipping, level of detail,
-// the label collision grid and the settled-frame geometry cache.
-//
-// These tests deliberately run without a canvas: the DOM-touching part of
-// render.ts is `paint` only (and even there the background tile is built lazily),
-// so the pure rules can be pinned under `node --test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -44,7 +38,6 @@ import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
 import { DEFAULT_GRAPH_PALETTE, readGraphPalette } from '../src/graph/palette.ts'
 
 test('swimlane culling starts at the lane intersecting the viewport gap', () => {
-  // Visibility follows the full stripe between columns, including the gutter.
   const bands = [
     { depth: 0, x1: -20, x2: 20 },
     { depth: 1, x1: 80, x2: 110 },
@@ -80,14 +73,10 @@ function edge(id: string, source: string, target: string, kind: GraphEdge['kind'
   return { id, source, target, kind }
 }
 
-// --- viewport -------------------------------------------------------------
-
 test('viewportOf maps the camera to world coordinates with a draw margin', () => {
   const vp = viewportOf({ x: 100, y: -50, k: 2 }, 800, 600)
-  // screen (0,0) → world ((0 - cam.x)/k, (0 - cam.y)/k) = (-50, 25)
   assert.equal(vp.x0, -50 - VIEWPORT_MARGIN)
   assert.equal(vp.y0, 25 - VIEWPORT_MARGIN)
-  // screen (800,600) → ((800-100)/2, (600+50)/2) = (350, 325)
   assert.equal(vp.x1, 350 + VIEWPORT_MARGIN)
   assert.equal(vp.y1, 325 + VIEWPORT_MARGIN)
 })
@@ -100,9 +89,7 @@ test('viewportOf survives a degenerate zoom without producing infinities', () =>
 test('isNodeVisible keeps nodes that straddle the edge and drops far ones', () => {
   const vp = viewportOf({ x: 0, y: 0, k: 1 }, 800, 600)
   assert.equal(isNodeVisible(fact('f:in', 400, 300), vp), true)
-  // A pill whose centre is outside but whose body reaches into the rect draws.
   assert.equal(isNodeVisible(pill('f:straddle', vp.x1 + 40, 300), vp), true)
-  // A dot well past the right edge does not.
   assert.equal(isNodeVisible(fact('f:out', vp.x1 + 200, 300), vp), false)
   assert.equal(isNodeVisible(fact('f:far', 1e6, 1e6), vp), false)
 })
@@ -130,16 +117,10 @@ test('clipping filters the draw list without touching the model', () => {
 
 test('isEdgeVisible keeps an edge that crosses the viewport between off-screen nodes', () => {
   const vp = viewportOf({ x: 0, y: 0, k: 1 }, 800, 600)
-  // Both endpoints are far outside, but the spoke runs through the screen: the
-  // control-point hull test has to keep it.
   assert.equal(isEdgeVisible(fact('f:s', -5000, 300), fact('f:t', 5000, 300), 'intent', false, vp), true)
-  // An edge that passes entirely below the viewport is dropped.
   assert.equal(isEdgeVisible(fact('f:s', -5000, -5000), fact('f:t', 5000, -5000), 'intent', false, vp), false)
-  // Layered curves are tested on the same hull.
   assert.equal(isEdgeVisible(fact('f:s', -5000, 300), fact('f:t', 5000, 300), 'intent', true, vp), true)
 })
-
-// --- LOD ------------------------------------------------------------------
 
 test('lod lowers detail as the camera zooms out', () => {
   const close = lod(2, { layered: false, showLabels: false })
@@ -156,14 +137,10 @@ test('lod lowers detail as the camera zooms out', () => {
 test('lod shape threshold is where the contract says it is', () => {
   assert.equal(lod(LOD_SHAPES_K, { layered: false, showLabels: false }).shapes, true)
   assert.equal(lod(LOD_SHAPES_K - 0.01, { layered: false, showLabels: false }).shapes, false)
-  // The chain tree keeps its pills a little longer than the force map.
   assert.equal(lod(LOD_SHAPES_K, { layered: true, showLabels: false }).shapes, true)
   assert.equal(lod(LOD_SHAPES_K * 0.7, { layered: true, showLabels: false }).shapes, true)
 })
 
-// A dot stands for the node, not for its label: a goal with a long statement
-// used to become a ball twenty times a fact's size as soon as the zoom dropped
-// below the shape threshold (docs/33 §4.3).
 test('dot radius does not inherit a pill label footprint', () => {
   const goal: GraphNode = { id: 'g', type: 'goal', label: 'g', x: 0, y: 0, vx: 0, vy: 0, degree: 0, w: 140, h: 18, depth: 2 }
   const wideIntent = pill('i', 0, 0, 120, 20)
@@ -172,9 +149,7 @@ test('dot radius does not inherit a pill label footprint', () => {
 
   assert.ok(dotRadius(goal, 0.2) <= 11, `goal dot ${dotRadius(goal, 0.2)}`)
   assert.ok(dotRadius(wideIntent, 0.2) <= 11, `intent dot ${dotRadius(wideIntent, 0.2)}`)
-  // A fact keeps its degree weighting: the cap is about pills only.
   assert.ok(dotRadius(factNode, 1) >= 7)
-  // Far out, the screen-space floor keeps every dot visible.
   assert.ok(Math.abs(dotRadius(goal, 0.02) - 100) < 1e-9, `floor ${dotRadius(goal, 0.02)}`)
 })
 
@@ -186,15 +161,10 @@ test('lod keeps a monotonic background label budget', () => {
     assert.ok(level.maxLabels >= previous, `budget must not fall as the map gets bigger (k=${k})`)
     previous = level.maxLabels
   }
-  // A degenerate camera (zoom 0 / NaN) falls back to the 1:1 level instead of
-  // silently dropping the whole picture to dots.
   assert.deepEqual(lod(0, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
   assert.deepEqual(lod(Number.NaN, { layered: false, showLabels: false }), lod(1, { layered: false, showLabels: false }))
 })
 
-// --- label collision grid -------------------------------------------------
-
-/** The linear implementation the grid must agree with. */
 function linearOverlaps(boxes: Box[], box: Box, pad: number): boolean {
   return boxes.some(
     (b) =>
@@ -218,7 +188,6 @@ test('BoxGrid agrees with the linear collision check', () => {
     const y = (rnd() - 0.5) * 4000
     boxes.push({ x1: x, y1: y, x2: x + 10 + rnd() * 260, y2: y + 10 + rnd() * 40 })
   }
-  // One very wide box exercises the "kept off the buckets" path.
   boxes.push({ x1: -3000, y1: -30, x2: 3000, y2: 30 })
 
   const grid = new BoxGrid()
@@ -245,14 +214,11 @@ test('BoxGrid buckets by 64 world units and keeps clear space empty', () => {
   grid.insert({ x1: 0, y1: 0, x2: 10, y2: 10 })
   assert.equal(grid.overlaps({ x1: 20, y1: 20, x2: 30, y2: 30 }), false)
   assert.equal(grid.overlaps({ x1: 20, y1: 20, x2: 30, y2: 30 }, 20), true)
-  // Exactly the contract's cell size: -1 and +1 land in different buckets.
   assert.equal(BOX_CELL, 64)
   grid.clear()
   assert.equal(grid.size, 0)
   assert.equal(grid.overlaps({ x1: 0, y1: 0, x2: 10, y2: 10 }), false)
 })
-
-// --- edge geometry cache --------------------------------------------------
 
 test('settled frames reuse edge curves by id; moving frames rebuild them', () => {
   const a = fact('f:a', 0, 0)
@@ -266,7 +232,6 @@ test('settled frames reuse edge curves by id; moving frames rebuild them', () =>
   const again = cachedEdgeCurve(cache, e, a, b, false, true)
   assert.equal(again, first, 'a settled frame hands back the same curve object')
 
-  // A moving frame (settled=false) must not read or write the cache.
   b.x = 300
   b.y = -50
   const moving = cachedEdgeCurve(cache, e, a, b, false, false)
@@ -288,11 +253,9 @@ test('a new edge picture drops every cached curve; the same picture keeps them',
   cachedEdgeCurve(cache, one, a, b, false, true)
   assert.equal(cache.size, 1)
 
-  // Same edge set → same identity → entries stay.
   assert.equal(cache.begin(edgeSetIdentity([one], false)), false)
   assert.equal(cache.size, 1)
 
-  // A poll that added an edge is a different picture.
   const withMore = edgeSetIdentity([one, two], false)
   assert.notEqual(withMore, base)
   assert.equal(cache.begin(withMore), true)
@@ -303,7 +266,6 @@ test('edge set identity also separates layout modes', () => {
   const e = edge('f:a->f:b:intent:', 'f:a', 'f:b')
   assert.equal(edgeSetIdentity([e], false), edgeSetIdentity([edge(e.id, e.source, e.target)], false))
   assert.notEqual(edgeSetIdentity([e], true), edgeSetIdentity([e], false))
-  // A different edge count or a different id is a different picture.
   assert.notEqual(edgeSetIdentity([e], false), edgeSetIdentity([], false))
   assert.notEqual(
     edgeSetIdentity([e], false),
@@ -321,8 +283,6 @@ test('edgeCurve stays consistent with the cached path', () => {
   assert.deepEqual(cached, edgeCurve(a, b, false, 'premise'))
 })
 
-// --- bounded text fitting ------------------------------------------------
-
 test('fitText caches measurements and still shortens long text', () => {
   let measured = 0
   const ctx = {
@@ -333,7 +293,6 @@ test('fitText caches measurements and still shortens long text', () => {
     },
   }
 
-  // Unique strings keep this test independent of the module-level cache.
   const short = 'render-fit-short-label'
   assert.equal(fitText(ctx, short, 100000), short)
   const afterShort = measured
@@ -348,11 +307,7 @@ test('fitText caches measurements and still shortens long text', () => {
   assert.ok(measured > afterShort, 'the first fit of a new string measures it')
 })
 
-// --- multi-line pill labels ----------------------------------------------
-
 test('wrapText keeps Latin words whole, breaks CJK, caps lines and ellipsises', () => {
-  // Width model: 7px per latin glyph, 12px per CJK glyph — enough to prove the
-  // break decisions without a real canvas.
   const ctx = {
     font: '600 12px "Inter",sans-serif',
     measureText(text: string) {
@@ -371,7 +326,6 @@ test('wrapText keeps Latin words whole, breaks CJK, caps lines and ellipsises', 
   assert.ok(cjk.length > 1, 'CJK with no spaces still wraps')
   for (const line of cjk) assert.ok(ctx.measureText(line).width <= 60, `"${line}" fits the box`)
 
-  // A single unbroken token (a URL / run id) is broken per character.
   const id = wrapText(ctx, 'r_03f938be6983c2036be3639279e17e98', 70, 3)
   assert.ok(id.length > 1)
   for (const line of id) assert.ok(ctx.measureText(line).width <= 70)
@@ -382,14 +336,6 @@ test('wrapText keeps Latin words whole, breaks CJK, caps lines and ellipsises', 
 
   assert.deepEqual(wrapText(ctx, '   ', 50, 2), [''], 'blank labels stay one empty line')
 })
-
-// --- relation encoding ---------------------------------------------------
-//
-// edgeStyle is the one contract the painter and the legend describe: solid blue
-// is the mounted-fact edge, a non-standing mounted-fact edge is dotted red, and
-// pre-run / waiting / parked intent edges are dashed while done stays solid.
-// `paint` calls the same function and picks the exact dash pattern (dotted for
-// a blocked gate, long dashes for live execution).
 
 function relation(over: Partial<GraphEdge> = {}): GraphEdge {
   return { id: 'e', source: 'f:x', target: 's:in_x', kind: 'premise', ...over }
@@ -428,8 +374,6 @@ test('every intent status has a colour; pre-run states share amber', () => {
   }
   assert.equal(INTENT_COLORS.claimed, undefined)
   assert.equal(INTENT_COLORS.failed, undefined)
-  // Waiting and pending are both "not executing yet"; the panel labels separate
-  // them, while the graph keeps them in one amber family.
   assert.equal(INTENT_COLORS.waiting, INTENT_COLORS.pending)
 })
 
@@ -452,8 +396,6 @@ test('a waiting direction is amber, not the parked grey', () => {
   assert.notEqual(nodeColor(node), INTENT_COLORS.parked)
 })
 
-// A stopped pending direction (stopped_by or last-run failure) takes its own
-// hue instead of looking like plain queued pending work.
 test('a stopped pending direction is painted distinct from plain pending', () => {
   const stopped: GraphNode = {
     id: 's:in_stopped',
@@ -490,7 +432,6 @@ test('pre-run, waiting and parked intent edges are dashed; done is solid', () =>
 })
 
 test('graph colors adopt semantic theme tokens without changing relation encoding', () => {
-  // Dark-only node fills and lane bands dominated the light canvas and its labels.
   const tokens: Record<string, string> = {
     '--background': '#f4f5f7', '--card': '#ffffff', '--ink-3': '#6a7280',
     '--primary': '#c92a2a', '--info': '#1f5fbf', '--success': '#147a41',
@@ -508,29 +449,19 @@ test('graph colors adopt semantic theme tokens without changing relation encodin
 })
 
 test('no accidental duplicate colour inside one channel', () => {
-  // Fact kinds are one channel: seven kinds, seven hues.
   const factColors = Object.values(FACT_COLORS)
   assert.equal(new Set(factColors).size, factColors.length, 'two fact kinds share a colour')
-  // Relations are one channel: each relation keeps its own stroke (the alpha
-  // variants are deliberate, but the literal values must stay distinct).
   const edgeColors = Object.values(EDGE_COLORS)
   assert.equal(new Set(edgeColors).size, edgeColors.length, 'two relations share a colour')
-  // Intent families: pending/waiting share amber; running, done, stopped and
-  // parked each keep their own distinct hue.
   const families = ['pending', 'running', 'done', 'stopped', 'parked'].map(
     (status) => INTENT_COLORS[status],
   )
   assert.equal(new Set(families).size, families.length, 'two intent families share a colour')
 })
 
-// --- motion helpers -------------------------------------------------------
-
 test('focusColdAlpha eases from no dim to the cold alpha, clamped', () => {
-  // 0 = the frame before the selection fades in: nothing recedes yet.
   assert.equal(focusColdAlpha(0), 1)
-  // 1 = settled: the documented cold alpha, exactly.
   assert.equal(focusColdAlpha(1), FOCUS_COLD_ALPHA)
-  // Monotone in between, and a malformed/NaN mix never breaks the paint.
   const half = focusColdAlpha(0.5)
   assert.ok(half > FOCUS_COLD_ALPHA && half < 1)
   assert.equal(focusColdAlpha(-1), 1)
@@ -539,40 +470,29 @@ test('focusColdAlpha eases from no dim to the cold alpha, clamped', () => {
 })
 
 test('a search hit never dims behind a selection', () => {
-  // Selecting a node used to hide the operator's search results: the hit ring
-  // was painted, but at the cold alpha. match wins over focus now.
   const focus = new Set(['n:sel', 'n:neighbour'])
   const matches = new Set(['n:sel', 'n:hit_far_away'])
   assert.equal(focusAlpha('n:hit_far_away', { focus, matches }), 1)
   assert.equal(focusAlpha('n:sel', { focus, matches }), 1)
   assert.equal(focusAlpha('n:unrelated', { focus, matches }), FOCUS_COLD_ALPHA)
-  // Nothing selected: the whole map is at full brightness.
   assert.equal(focusAlpha('n:unrelated', { focus: null, matches }), 1)
 })
 
-// 冷热压暗是独立开关（默认关）：关着时链路高亮照常——主干与旁支都不被压暗，
-// 链外节点也保持原亮度，链路靠加粗的主干边与跳表读出来；打开才是三级压暗。
 test('the cold dim is a switch, and the chain highlight does not depend on it', () => {
   const focus = new Set(['f:main'])
   const near = new Set(['f:near'])
   const cold = FOCUS_COLD_ALPHA
 
-  // 关：主干、旁支、链外全是不透明度 1。
   for (const id of ['f:main', 'f:near', 'f:other']) {
     assert.equal(chainDimAlpha(id, { focus, near, coldDim: false }), 1, id)
   }
-  // 开：主干满亮、旁支往满亮拉一半、链外压到冷层。
   assert.equal(chainDimAlpha('f:main', { focus, near, coldDim: true }), 1)
   assert.ok(Math.abs(chainDimAlpha('f:near', { focus, near, coldDim: true }) - (cold + (1 - cold) * 0.55)) < 1e-9)
   assert.equal(chainDimAlpha('f:other', { focus, near, coldDim: true }), cold)
-  // 没有选中：两种状态都不压暗。
   assert.equal(chainDimAlpha('f:other', { coldDim: true }), 1)
   assert.equal(chainDimAlpha('f:other', { coldDim: false }), 1)
 })
 
-// 修复前：宽画布选中一个意图后，paint 里的 `labelOnSelection` 对焦点链外的 id
-// 直接跳过标签绘制；而冷压暗默认关着（节点本体 alpha=1），于是未选中的 B 只剩
-// 一个空药丸，读者看不出 B 是什么。现在标签一律保留，链外只压到半亮。
 test('selecting an intent dims the other labels instead of skipping them', () => {
   const focus = new Set(['i:a', 'f:main'])
   const base: Parameters<typeof selectionLabelAlpha>[1] = {
@@ -581,30 +501,21 @@ test('selecting an intent dims the other labels instead of skipping them', () =>
     focus,
     showLabels: false,
   }
-  // 选中节点与链上节点：满亮，它才是这一屏的主语。
   assert.equal(selectionLabelAlpha('i:a', base), 1)
   assert.equal(selectionLabelAlpha('f:main', base), 1)
-  // 链外：文字还在，压到可读的半亮（修复前这里根本没有标签）。
   const dim = selectionLabelAlpha('i:b', base)
   assert.equal(dim, FOCUS_LABEL_DIM_ALPHA)
   assert.ok(dim > 0 && dim < 1, '链外标签必须保留文字，只是压暗')
-  // 操作员正在看的对象不压暗：悬停、键盘焦点、搜索命中、链上的关系标签。
   assert.equal(selectionLabelAlpha('i:b', { ...base, hovered: 'i:b' }), 1)
   assert.equal(selectionLabelAlpha('i:b', { ...base, keyboardFocus: 'i:b' }), 1)
   assert.equal(selectionLabelAlpha('i:b', { ...base, matches: new Set(['i:b']) }), 1)
   assert.equal(selectionLabelAlpha('i:b', { ...base, directLabels: new Set(['i:b']) }), 1)
-  // 边界：窄画布 / 操作员开了「显示全部标签」/ 没有选中 / 没有 focus 集时
-  // 恢复全亮——压暗只发生在原本就会「只读选中链」的宽画布选中态。
   assert.equal(selectionLabelAlpha('i:b', { ...base, width: 799 }), 1)
   assert.equal(selectionLabelAlpha('i:b', { ...base, showLabels: true }), 1)
   assert.equal(selectionLabelAlpha('i:b', { ...base, selected: null }), 1)
   assert.equal(selectionLabelAlpha('i:b', { ...base, focus: null }), 1)
 })
 
-/**
- * 只记录 `fillText` 的假画布：本测试只看标签文字与当时的不透明度，背景点阵
- * 和边都用 no-op 桩掉。paint 在没有 `document` 时会退回逐个点绘制，不建 pattern。
- */
 function labelRecorder(): { ctx: CanvasRenderingContext2D; labels: { text: string; alpha: number }[] } {
   const labels: { text: string; alpha: number }[] = []
   const target = {
@@ -637,9 +548,6 @@ function labelRecorder(): { ctx: CanvasRenderingContext2D; labels: { text: strin
   return { ctx: ctx as unknown as CanvasRenderingContext2D, labels }
 }
 
-// 同一 bug 的绘制侧复现：选中 A 后，B 的标签必须真的走到 fillText（压暗而不是
-// 跳过）。修复前 `labelOnSelection('off-B')` 为 false，这一帧里 B 的药丸只剩
-// 形状没有字，读者看不出 B 是什么。边界：只断言标签文字，不绑定背景/边细节。
 test('paint draws the unselected pill label dimmed, not missing', () => {
   const nodes = [pill('sel-A', 400, 300, 80, 18), pill('off-B', 700, 300, 80, 18)]
   const { ctx, labels } = labelRecorder()
@@ -679,7 +587,6 @@ test('paint draws the unselected pill label dimmed, not missing', () => {
 })
 
 test('long overview labels use bounded measurements and retain whole code points', () => {
-  // Shaping every shorter prefix made one long label block an entire frame.
   let calls = 0
   const ctx = { font: 'test', measureText(text: string) { calls++; return { width: Array.from(text).length } } }
   assert.equal(fitText(ctx as CanvasRenderingContext2D, '🪶'.repeat(4096), 7), '🪶'.repeat(6) + '…')
@@ -687,8 +594,6 @@ test('long overview labels use bounded measurements and retain whole code points
 })
 
 test('pans reuse geometry, but moving a node with the same edge id changes the curve', () => {
-  // A settled force and orbit picture can have identical edge ids. A stale
-  // curve here points into empty space after a layout switch or manual drop.
   const nodes = [fact('a', 100, 100), fact('b', 250, 200)]
   const { ctx } = labelRecorder()
   const ends: number[] = []
@@ -709,8 +614,6 @@ test('pans reuse geometry, but moving a node with the same edge id changes the c
 })
 
 test('a layered tree never hides a pill title while the pill is drawn', () => {
-  // The zoomed-out layout used to paint unselected steps as blank boxes below
-  // 0.55 zoom, even after the operator zoomed in far enough to read them.
   const nodes = [pill('one', 200, 300), pill('two', 800, 300)]
   for (const n of nodes) n.type = 'step'
   const { ctx, labels } = labelRecorder()
@@ -725,9 +628,6 @@ test('a layered tree never hides a pill title while the pill is drawn', () => {
 })
 
 test('a layered backward cross-link ends on the pill border, not inside it', () => {
-  // The radial fallback for same-column/backward edges treated a layered step
-  // as the 8-unit force diamond. Reference/pin arrows therefore ended inside
-  // the target pill (under its label) instead of pointing into its edge.
   const s = pill('s', 300, 100, 60, 20)
   const t = pill('t', 0, 100, 60, 20)
   s.type = 'step'
@@ -755,9 +655,6 @@ test('screen title widths are cached per (font, text)', () => {
 })
 
 test('a completed goal draws no relation lines into it', () => {
-  // The goal stays a node (the completion marker) and its support edges stay
-  // in the model for placement/panels, but the canvas no longer paints the fan
-  // of lines converging on it.
   const f = fact('f1', 100, 100)
   const g: GraphNode = { ...pill('g', 400, 100), type: 'goal', status: 'met' }
   const e: GraphEdge = { id: 'support', source: 'f1', target: 'g', kind: 'supports', layoutOnly: true }
@@ -784,7 +681,6 @@ test('arrows follow the inspected edge or either endpoint, never an unrelated no
 })
 
 test('selected fact keeps a fine tinted ring and leaves the adjacent pill clear', () => {
-  // A white halo swallowed the fact. The first free row can be two rows away.
   const f = fact('a long selected title', 200, 200)
   const p: GraphNode = { ...pill('p', 345, 200, 70, 24), type: 'step' }
   const e: GraphEdge = { id: 'e', source: f.id, target: p.id, kind: 'pin' }
@@ -812,8 +708,6 @@ test('selected fact keeps a fine tinted ring and leaves the adjacent pill clear'
 })
 
 test('every visible intent retains one title across zoom levels and dense layouts', () => {
-  // The old zoom cut-off, collision fallback and label cap could each drop
-  // unselected names. Deliberately exceed the budget and crowd both sides.
   const nodes: GraphNode[] = Array.from({ length: 180 }, (_, i) => ({
     ...pill('name-' + i, 200 + i % 20 * 18, 180 + Math.floor(i / 20) * 20), type: 'step',
   }))
@@ -832,8 +726,6 @@ test('every visible intent retains one title across zoom levels and dense layout
 })
 
 test('orbit titles stagger above a crowded row without losing a name', () => {
-  // A row of diamonds leaves no horizontal slot. Two vertical slots alone
-  // would put the third title directly over a neighbour at the top of a ring.
   const nodes: GraphNode[] = Array.from({ length: 7 }, (_, i) => ({
     ...pill('orbit label ' + i, 200 + i * 36, 200), type: 'step',
   }))
@@ -851,8 +743,6 @@ test('orbit titles stagger above a crowded row without losing a name', () => {
 })
 
 test('origin marks leave the entire findings count clear at every zoom', () => {
-  // Both marks used the same top-left corner. The last fill covered the
-  // digit, especially obvious at 400%. Check actual painted coordinates.
   for (const origin of ['commander', 'executor', 'operator'] as const) {
     for (const layout of [{ layered: true }, { layered: false }, { layered: false, orbits: [100] }]) {
       for (const k of [0.25, 1, 4]) {

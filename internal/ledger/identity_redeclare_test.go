@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// 反方反例（清扫第 1 轮）：同一 intent 两轮各写一行完全相同的 note。
-// 身份现在是行文本摘要，两行落到同一身份；要回答的是「第二次声明会不会把
-// 断言洗成新版本」——版本一变，绑定在该断言上的复核记录就作废。
 func TestIdenticalRedeclarationAcrossRunsKeepsTheAssertion(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -38,7 +35,6 @@ func TestIdenticalRedeclarationAcrossRunsKeepsTheAssertion(t *testing.T) {
 		t.Fatal("first declaration was not stored")
 	}
 
-	// The next round appends a byte-identical line.
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -82,9 +78,6 @@ func TestIdenticalRedeclarationAcrossRunsKeepsTheAssertion(t *testing.T) {
 		t.Fatalf("an identical re-declaration changed the withdrawal state: %v → %v", before.Withdrawn(), after.Withdrawn())
 	}
 
-	// Positive control: a line whose claim really changed — same identity, new
-	// sentence — starts a new version on the same row, so the check above is not
-	// vacuous.
 	ctlA := `{"kind":"note","title":"对照","summary":"第一句","declaration_id":"ctl-1"}`
 	writeFile(t, path, ctlA+"\n")
 	dA, err := ReadDeclared(casesRoot, dir)

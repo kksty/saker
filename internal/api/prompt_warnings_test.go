@@ -1,9 +1,5 @@
 package api
 
-// The next round's brief carries the previous attempt's handoff problems, so a
-// path mistake is corrected instead of silently repeated (task-17). It is a
-// short list of observed problems, not a workflow and not a tool tutorial.
-
 import (
 	"strings"
 	"testing"
@@ -32,21 +28,17 @@ func TestBuildPromptCarriesPreviousHandoffWarnings(t *testing.T) {
 	if n := strings.Count(p, previousWarning); n != 1 {
 		t.Fatalf("warning repeated %d times:\n%s", n, p)
 	}
-	// It is a separate section from the failure history, not a repeat of it.
 	if !strings.Contains(p, "## 本意图历史") {
 		t.Fatalf("failure history disappeared:\n%s", p)
 	}
 }
 
-// A first dispatch and a previous run with nothing to report both stay quiet.
 func TestBuildPromptOmitsWarningSectionWithoutPreviousWarnings(t *testing.T) {
 	clean := store.DB{Runs: []model.Run{{ID: "r_prev", IntentID: "in_1", Status: model.RunDone}}}
 	in := model.Intent{ID: "in_1", Title: "t", RunID: "r_prev"}
 	if p := BuildPrompt(clean, in, "", "", "", 0, false); strings.Contains(p, "## 上一轮交接问题") {
 		t.Fatalf("a clean previous run produced a warning section:\n%s", p)
 	}
-	// First dispatch: in.RunID is empty even though other runs in the ledger have
-	// warnings — they are not "this direction's previous attempt".
 	first := model.Intent{ID: "in_new", Title: "t"}
 	db := store.DB{Runs: []model.Run{{ID: "r_other", Warnings: []string{previousWarning}}}}
 	if p := BuildPrompt(db, first, "", "", "", 0, false); strings.Contains(p, "## 上一轮交接问题") {
@@ -54,8 +46,6 @@ func TestBuildPromptOmitsWarningSectionWithoutPreviousWarnings(t *testing.T) {
 	}
 }
 
-// The section is bounded: a run with many warnings must not turn the brief into
-// a warning dump.
 func TestBuildPromptCapsWarningList(t *testing.T) {
 	many := make([]string, 0, 15)
 	for i := 0; i < 15; i++ {

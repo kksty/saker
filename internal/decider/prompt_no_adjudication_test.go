@@ -7,12 +7,6 @@ import (
 	"github.com/kksty/saker/internal/board"
 )
 
-// TestCommanderDocsAreNotAdjudicated is the third bad-input class: start and
-// goal contradict each other. The commander is the one role that reads all
-// three documents, so a template sentence ranking them ("起点优先"/"终点优先")
-// would decide a conflict the operator never resolved. The invariant is
-// positional, not lexical: the documents arrive as one verbatim block, and the
-// very next thing after it must be the round section — nothing in between.
 func TestCommanderDocsAreNotAdjudicated(t *testing.T) {
 	const start = "起点：只测 10.0.0.0/24 这一段。"
 	const goal = "终点：拿到 10.0.1.9 的 shell。"

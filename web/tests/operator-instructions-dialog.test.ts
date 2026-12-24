@@ -1,10 +1,3 @@
-// The 持续指令 management dialog's inline body edit.
-//
-// The version compare-and-set is the point: the server refuses a stale write
-// (409) instead of overwriting a revision another window wrote, so the dialog
-// must send the row snapshot it showed when 编辑 was clicked, keep the draft
-// when the server refuses, and discard it on 取消. A revoked row must not offer
-// the editor at all — reviving it is a create decision, not a body change.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -13,11 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import react from '@vitejs/plugin-react-swc'
 import { createTestServer } from './helpers/vite.ts'
 
-// @cyber/ui's Dialog is a Radix portal and needs a DOM; the surface only uses
-// plain primitives, so the stub renders native elements and exposes the close
-// control Dialog's onOpenChange would call. `@cyber/theme` is stubbed too
-// because Page.tsx (imported for Panel) pulls `cn` from it, and the real
-// package is source-only under `configFile: false`.
 const uiStub = {
   name: 'stub-cyber-ui-instructions',
   enforce: 'pre' as const,
@@ -117,8 +105,6 @@ function rowButtons(r: ReactTestRenderer, id: string) {
   return r.root.findByProps({ 'data-instruction': id }).findAllByType('button')
 }
 
-/** The inline editor is the textarea the surface labels for it (the create form
- *  has its own textarea, so locate by the edit label instead of by position). */
 function editors(r: ReactTestRenderer) {
   return r.root.findAll((node) => node.type === 'textarea' && node.props['aria-label'] === '修改持续指令正文')
 }
@@ -159,7 +145,6 @@ test('saving an edit sends the version and state the row had when 编辑 was cli
   await act(async () => { button(r, '编辑').props.onClick() })
   const editorNode = editor(r)
   assert.equal(editorNode.props.value, '只读优先', 'the editor starts from the stored body')
-  // Trimming back to the stored body is not a change: the save stays disabled.
   assert.equal(button(r, '保存修改').props.disabled, true)
   await act(async () => { editorNode.props.onChange({ target: { value: '  只读优先  ' } }) })
   assert.equal(button(r, '保存修改').props.disabled, true, 'a trimmed no-op must not save')
@@ -235,8 +220,6 @@ test('a revoked row offers no edit, so the dialog cannot silently revive it', as
     ],
     { closed: 0, changed: 0 },
   )
-  // Revoked rows are hidden by default; show the history group before asserting
-  // that the editor is still absent from it.
   await act(async () => { button(r, '显示已撤销').props.onClick() })
   const editButtons = (id: string) => rowButtons(r, id).filter((node) => textOf(node.children).trim() === '编辑')
   assert.equal(editButtons('instr_active').length, 1)
@@ -246,7 +229,6 @@ test('a revoked row offers no edit, so the dialog cannot silently revive it', as
     0,
     'a revoked row has nothing to revoke either',
   )
-  // The only editor that can open belongs to the active row.
   await act(async () => { editButtons('instr_active')[0].props.onClick() })
   assert.equal(editor(r).props.value, '生效中的正文')
 })

@@ -9,17 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A session query must match the frozen snapshot's original row before the
-// visibility projection masks it. Regression: Facts used to run the query over
-// the already-projected rows, whose Title/Summary/Doc/Tags had been cleared for
-// a withdrawn row. A keyword that only existed on that withdrawn row therefore
-// returned total=0 with no withheld row, making "no match" indistinguishable
-// from "the only match is withheld".
-//
-// Boundary: matching uses old title/summary/doc (and tags in the tag test);
-// status is part of the frozen snapshot filter (a row that changes state after
-// a cursor does not leave the match set), while the returned row is still an
-// identity-only placeholder carrying current visibility — never the old content.
 func TestSessionQueryMatchesWithdrawnSnapshotTextAsWithheldRow(t *testing.T) {
 	s := ledger(t)
 	withdrawn, err := s.AddFact(model.Fact{
@@ -72,9 +61,6 @@ func TestSessionQueryMatchesWithdrawnSnapshotTextAsWithheldRow(t *testing.T) {
 		})
 	}
 
-	// A fresh query's snapshot already sees the withdrawal, so active excludes it.
-	// Status is not matching current visibility at each page: below, a row that
-	// changes after the cursor must stay in its frozen match position.
 	active, err := Facts(s, FactQuery{Session: true, Q: "legacy", Status: FactStatusActive, Limit: 50})
 	if err != nil {
 		t.Fatal(err)
@@ -91,9 +77,6 @@ func TestSessionQueryMatchesWithdrawnSnapshotTextAsWithheldRow(t *testing.T) {
 	}
 }
 
-// A state change after a cursor must not shrink the active-status match set and
-// skip a still-active row. The first page freezes two active matches; hiding the
-// first row later must not make the second page return empty.
 func TestSessionQueryPaginationKeepsFrozenStatusMatches(t *testing.T) {
 	s := ledger(t)
 	var facts []model.Fact
@@ -120,17 +103,11 @@ func TestSessionQueryPaginationKeepsFrozenStatusMatches(t *testing.T) {
 	}
 }
 
-// A withdrawal or correction between pages must not change the snapshot match
-// set. The old code masked rows before matching, so mutating the first of two
-// matching rows shrank the matched set to one; the old cursor offset then
-// pointed past the end and skipped the still-active second match (or dropped the
-// masked match from total). The match set, total and page slots must stay pinned
-// to the cursor's frozen snapshot while only each returned row is projected.
 func TestSessionQueryPaginationKeepsFrozenMatchPositionsAcrossMasking(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		mutate       func(t *testing.T, s *store.Store, facts *[2]model.Fact)
-		wantWithheld string // "" means the second-page row must stay readable
+		wantWithheld string
 	}{
 		{
 			name: "withdraw first match leaves the active second match in place",
@@ -217,9 +194,6 @@ func TestSessionQueryPaginationKeepsFrozenMatchPositionsAcrossMasking(t *testing
 	}
 }
 
-// A tag filter runs on the frozen row too: a tag that exists only on a masked
-// row must still find it (and return it withheld), rather than dropping it from
-// total because the placeholder no longer carries tags.
 func TestSessionQueryTagUsesMaskedRowsOriginalTags(t *testing.T) {
 	s := ledger(t)
 	masked, err := s.AddFact(model.Fact{Kind: "note", Title: "tagged row", Tags: []string{"product:legacy"}})

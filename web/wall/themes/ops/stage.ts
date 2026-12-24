@@ -13,12 +13,9 @@
 import type { BandItem, HubGoal } from '../../data/adapt.ts'
 
 const TAU = Math.PI * 2
-/** Wheel speed in radians per second. */
 const SPIN = 0.16
 const GLYPH = '01#%&*+=/<>▚▞▙▟░▒'
-/** Streak base alphas, one per bucket. */
 const BA = [0.09, 0.17, 0.27, 0.4]
-/** A goal statement is cut to this width so the label stays clear of the top rail. */
 const LABEL_WIDTH = 200
 
 interface Theme {
@@ -79,26 +76,21 @@ interface Block {
   id: string
   lines: string[]
   h: number
-  /** Angle now, on the wheel. */
   th: number
-  /** Where the record belongs once the ring has settled. */
   target: number
   col: number
   ind: number
   seed: number
 }
 
-/** What the theme knows about the stage; the engine owns everything that moves. */
 export interface StageModel {
   goals: (HubGoal | null)[]
-  /** The small line under every hub label. */
   caption: string
   band: readonly BandItem[]
 }
 
 const wrapPI = (a: number) => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI
 
-/** Small deterministic generator, for layers that must look the same on every rebuild. */
 function mulberry32(a: number): () => number {
   return function () {
     a |= 0
@@ -109,7 +101,6 @@ function mulberry32(a: number): () => number {
   }
 }
 
-/** Stable per-record jitter, so a record keeps its place on a rebuild. */
 function hashOf(id: string): number {
   let h = 2166136261
   for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
@@ -135,7 +126,6 @@ function rgba(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
 }
 
-/** The line clipped to one screen width, with an ellipsis where it was cut. */
 function clip(c: CanvasRenderingContext2D, text: string, maxW: number): string {
   if (c.measureText(text).width <= maxW) return text
   const chars = Array.from(text)
@@ -164,10 +154,8 @@ export class OpsStage {
 
   private hubs: Hub[] = []
   private goals: (string | null)[] = [null, null, null]
-  /** Each hub's goal statement, whole, and cut to the label's width. */
   private statements: (string | null)[] = [null, null, null]
   private labels: (string | null)[] = [null, null, null]
-  /** Wheel time of each hub's last change; -10 so nothing animates before the first board. */
   private changedAt = [-10, -10, -10]
   private caption = ''
   private band: readonly BandItem[] = []
@@ -178,7 +166,6 @@ export class OpsStage {
   private blockFS = 8
   private blockLH = 11
 
-  /** Each record's column on the wheel, and the angle it is at right now. */
   private cols = new Map<string, number>()
   private angles = new Map<string, number>()
 
@@ -193,7 +180,6 @@ export class OpsStage {
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('这台设备的浏览器无法在 canvas 上绘制 2D 图形')
     this.ctx = ctx
-    // Colours and font come from the theme's CSS variables, as upstream reads them.
     const cs = getComputedStyle(root)
     const v = (name: string) => cs.getPropertyValue(name).trim()
     this.T = {
@@ -214,9 +200,6 @@ export class OpsStage {
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
-  // ---- model -----------------------------------------------------------------
-
-  /** A new snapshot: goals per hub, the caption, the records on the wheel. */
   setModel(model: StageModel) {
     model.goals.forEach((goal, i) => {
       const id = goal?.id ?? null
@@ -225,11 +208,9 @@ export class OpsStage {
       if (!switched && this.statements[i] === statement) return
       this.goals[i] = id
       this.statements[i] = statement
-      // Only a hub that changes hands animates; an edited statement just re-cuts its label.
       if (!switched) return
       this.changedAt[i] = this.t
       const hub = this.hubs[i]
-      // Upstream sends a burst of fast pulses into a hub that just switched.
       if (id && hub && this.pulses.length) {
         for (let k = 0; k < 10; k++) {
           this.pulses[(Math.random() * this.pulses.length) | 0] = {
@@ -246,7 +227,6 @@ export class OpsStage {
     this.buildBlocks()
   }
 
-  /** The goal a hub shows, with its whole statement: the hover tip reads this. */
   goalAt(hub: number): HubGoal | null {
     const id = this.goals[hub]
     return id === null ? null : { id, statement: this.statements[hub] ?? '' }
@@ -260,7 +240,6 @@ export class OpsStage {
     this.hover = hub
   }
 
-  /** A hub's position in stage coordinates; the hover tip anchors to it. */
   hubPoint(hub: number): { x: number; y: number } {
     const h = this.hubs[hub]
     return h ? { x: h.x, y: h.y } : { x: 0, y: 0 }
@@ -270,7 +249,6 @@ export class OpsStage {
     return { w: this.W, h: this.H }
   }
 
-  /** Which hub (if any) sits under a stage-relative point. */
   hubAt(x: number, y: number): number {
     let hit = -1
     this.hubs.forEach((hub, i) => {
@@ -279,18 +257,10 @@ export class OpsStage {
     return hit
   }
 
-  /** Relayout on the next frame (a resize, or fonts that finished loading). */
   markDirty() {
     this.dirty = true
   }
 
-  /**
-   * The ring's records and where each belongs. Upstream fills the whole circle
-   * with generated blocks; real records are fewer, so they are spread evenly
-   * round the whole ring — one pitch for both columns, the second column on the
-   * half step — and what they cannot fill stays empty. A record keeps its
-   * column while it exists; a new one joins the shorter column.
-   */
   private spread(): string[][] {
     const narrow = this.G?.narrow ?? false
     const live = new Set(this.band.map((item) => item.id))
@@ -345,7 +315,6 @@ export class OpsStage {
         id: item.id,
         lines: [clip(c, item.category, maxW), clip(c, item.title, maxW)],
         h: 2 * this.blockLH + 4,
-        // A record already on the wheel glides to its new place; a new one appears at its place.
         th: this.angles.get(item.id) ?? goal,
         target: goal,
         col: at,
@@ -354,8 +323,6 @@ export class OpsStage {
       })
     }
   }
-
-  // ---- layout ----------------------------------------------------------------
 
   private layer(): [HTMLCanvasElement, CanvasRenderingContext2D] {
     const cv = document.createElement('canvas')
@@ -367,7 +334,6 @@ export class OpsStage {
     return [cv, c]
   }
 
-  /** Dark mode's glow: the layer's own blur added back on top. */
   private bloom(cv: HTMLCanvasElement, c: CanvasRenderingContext2D, amount: number) {
     if (typeof c.filter !== 'string') return
     const g = document.createElement('canvas')
@@ -398,7 +364,6 @@ export class OpsStage {
     const wasNarrow = this.G?.narrow
     this.G = { cx, cy: this.H * 0.5 + (narrow ? 70 : 22), R1, R2: R1 + this.W * (narrow ? 0.26 : 0.22), narrow }
     if (wasNarrow !== narrow) {
-      // A narrow stage has one column: every record's column is decided again.
       this.cols.clear()
     }
     this.buildStreaks()
@@ -416,8 +381,6 @@ export class OpsStage {
   private visAng(R: number, pad: number): number {
     return Math.asin(Math.min(1, (Math.max(this.G!.cy, this.H - this.G!.cy) + pad) / R))
   }
-
-  // ---- 飞轮谱线：整圈生成，每帧只画可见扇区 --------------------------------------
 
   private buildStreaks() {
     const G = this.G!
@@ -445,8 +408,6 @@ export class OpsStage {
     for (let j = 0; j < nl; j++) mk(rr() * TAU, 0.15 + rr() * 0.85, false)
     this.streaks = streaks
   }
-
-  // --- 汇聚连线层：静止的线路图，离屏缓存 ---
 
   private buildThreads() {
     const [cv, c] = this.layer()
@@ -578,8 +539,6 @@ export class OpsStage {
     }
   }
 
-  // --- 环带底板：只放不转的部分（底色、弧线） ---
-
   private buildRing() {
     const [cv, c] = this.layer()
     const { cx, cy, R1, R2 } = this.G!
@@ -616,9 +575,6 @@ export class OpsStage {
     this.layRing = cv
   }
 
-  // ---- per frame ---------------------------------------------------------------
-
-  /** Advance the clock and draw one frame. `dt` is capped at 50 ms, as upstream. */
   frame(dt: number) {
     if (this.dirty) {
       this.dirty = false
@@ -654,7 +610,6 @@ export class OpsStage {
         this.nextGlitch = t + 5 + Math.random() * 5
       }
       if (t < this.glitchUntil) {
-        // 横向故障毛刺：三条横带各错位一次
         c.setTransform(1, 0, 0, 1, 0, 0)
         for (let k = 0; k < 3; k++) {
           const y = Math.random() * sc.height
@@ -666,7 +621,6 @@ export class OpsStage {
     }
   }
 
-  /** --- 环带数据块：随飞轮一起转，文字沿半径方向 --- */
   private drawBlocks(c: CanvasRenderingContext2D, t: number, dt: number) {
     const { cx, cy, R1, R2, narrow } = this.G!
     const rot = t * SPIN
@@ -675,7 +629,6 @@ export class OpsStage {
     const T = this.T
     c.font = `500 ${this.blockFS}px ${T.font}`
     c.textBaseline = 'top'
-    // A record whose place moved (the ring was re-spread) eases there instead of jumping.
     const glide = dt > 0 ? 1 - Math.exp(-dt * 8) : 0
     for (const b of this.blocks) {
       const off = wrapPI(b.target - b.th)
@@ -688,8 +641,6 @@ export class OpsStage {
       c.save()
       c.translate(cx, cy)
       c.rotate(th)
-      // Upstream's code block walks its highlight down the lines; a two-line
-      // record walks it between its category and its title, each on its own clock.
       const hi = (Math.floor(t * 0.6) + b.seed) % 2
       for (let i = 0; i < b.lines.length; i++) {
         const ly = y + 2 + i * this.blockLH
@@ -710,7 +661,6 @@ export class OpsStage {
     c.globalAlpha = 1
   }
 
-  /** --- 飞轮刻度，跟着转 --- */
   private drawWheelMarks(c: CanvasRenderingContext2D, t: number) {
     const { cx, cy, R1, R2 } = this.G!
     const rot = t * SPIN
@@ -746,7 +696,6 @@ export class OpsStage {
     c.globalAlpha = 1
   }
 
-  /** --- 飞轮谱线：基础细线 + 荧光扇区 + 滑动亮段 --- */
   private drawWheelStreaks(c: CanvasRenderingContext2D, t: number, dt: number) {
     const { cx, cy, R2 } = this.G!
     const rot = t * SPIN
@@ -814,7 +763,6 @@ export class OpsStage {
     c.globalAlpha = 1
   }
 
-  /** --- 沿贝塞尔曲线飞入汇聚节点的脉冲 --- */
   private drawPulses(c: CanvasRenderingContext2D, dt: number) {
     const p = new Path2D()
     for (let i = 0; i < this.pulses.length; i++) {
@@ -844,7 +792,6 @@ export class OpsStage {
     c.globalAlpha = 1
   }
 
-  /** --- 三个汇聚节点的呼吸圆环 --- */
   private drawHubMarks(c: CanvasRenderingContext2D, t: number) {
     this.hubs.forEach((h, i) => {
       const on = i === this.hover
@@ -869,7 +816,6 @@ export class OpsStage {
     c.globalAlpha = 1
   }
 
-  /** --- 扫光：一道光束绕圆心快速扫过飞轮 --- */
   private drawBeam(c: CanvasRenderingContext2D, t: number) {
     const { cx, cy, R1 } = this.G!
     const a = wrapPI(t * 0.85)
@@ -907,7 +853,6 @@ export class OpsStage {
     c.restore()
   }
 
-  /** --- 齿环：外圈反向快转、内圈反向慢转 --- */
   private drawGears(c: CanvasRenderingContext2D, t: number) {
     const { cx, cy, R1, R2 } = this.G!
     const ro = -t * SPIN * 2.6
@@ -955,7 +900,6 @@ export class OpsStage {
     c.globalAlpha = 1
   }
 
-  /** --- 三个汇聚节点的标签：切换时乱码跳动，并扩散一圈 --- */
   private drawHubLabels(c: CanvasRenderingContext2D, t: number) {
     const narrow = this.G!.narrow
     const fs = narrow ? 6.5 : 9

@@ -28,7 +28,6 @@ const STATE_CLASS: Record<ReviewState, string> = {
   interrupted: 'text-warning',
 }
 
-/** The review's state marker is a small tinted dot + label, never a full row. */
 const STATE_DOT: Record<ReviewState, string> = {
   completed: 'bg-success',
   failed: 'bg-destructive',
@@ -37,13 +36,6 @@ const STATE_DOT: Record<ReviewState, string> = {
   interrupted: 'bg-warning',
 }
 
-/**
- * The execution review sits above the raw event stream: one row per tool
- * invocation (evidence, elapsed, success) and per reported model call (tokens,
- * cache hit, retries), sortable by time or tokens. Clicking a row highlights
- * the event stream row the evidence came from; the stream itself stays the
- * source of truth and keeps rendering every recorded event.
- */
 export function RunReview({
   events,
   totalTokens,
@@ -51,19 +43,14 @@ export function RunReview({
   onSelect,
 }: {
   events: Event[]
-  /** The run record's token total; the event tail may be partial. */
   totalTokens?: number
-  /** Event row currently highlighted in the stream. */
   focusIndex?: number | null
-  /** Highlight and scroll the stream to one event row. */
   onSelect: (eventIndex: number) => void
 }) {
   const [open, setOpen] = useState(false)
   const [order, setOrder] = useState<ReviewOrder>('time')
   const review = useMemo(() => buildRunReview(events), [events])
   const ordered = useMemo(() => orderReviewEntries(review.entries, order), [review, order])
-  // The run record is the authoritative whole-run number; the review entries
-  // only see the journal tail. They are the same recorded usage, not a guess.
   const tokens = totalTokens !== undefined && totalTokens > 0 ? totalTokens : review.totalTokens
   const counts = (Object.keys(STATE_LABEL) as ReviewState[])
     .filter((state) => review.counts[state] > 0)

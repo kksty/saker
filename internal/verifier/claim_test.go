@@ -10,13 +10,8 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The verdict records which assertion version it proved. A reviewer that ran
-// against "summary A" and finishes after "summary B" landed must be refused:
-// otherwise an old proof would silently bless new content.
 func TestReviewCannotBindToAnAssertionChangedMidReview(t *testing.T) {
 	st, fact, root := setup(t)
-	// The reviewer starts here; the claim moves while the proof runs (the model
-	// itself is not the writer in production, but the store API is the same).
 	reviewed := *fact
 	if _, err := st.UpdateFact(reviewed.ID, func(f *model.Fact) { f.Summary = "普通用户可读全部订单" }); err != nil {
 		t.Fatal(err)
@@ -50,8 +45,6 @@ func TestReviewPassRecordsTheCurrentClaimVersion(t *testing.T) {
 	if len(reviews) != 1 || reviews[0].ClaimVersion != 1 {
 		t.Fatalf("reviews = %+v", reviews)
 	}
-	// A display rename does not invalidate the recorded proof: the title is
-	// outside the claim hash, so the record stays bound to version 1.
 	if _, err := st.UpdateFact(fact.ID, func(f *model.Fact) { f.Title = "改个名字" }); err != nil {
 		t.Fatal(err)
 	}

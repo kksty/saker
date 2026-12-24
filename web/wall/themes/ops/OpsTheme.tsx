@@ -27,7 +27,6 @@ import type { SolverReadout } from './solver.ts'
 import './ops.css'
 
 const NO_GOALS: readonly GoalItem[] = []
-/** Before the first board there is nothing to say about the project. */
 const UNREAD_NOTE: ProjectNote = { main: '—', sub: '' }
 const QUIET: SolverReadout = { step: 0, cfl: 0 }
 

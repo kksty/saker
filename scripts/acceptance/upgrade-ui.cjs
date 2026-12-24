@@ -1,5 +1,3 @@
-// Offline upgrade acceptance. Every HTTP response is synthetic;
-// no Saker service, saved project, model or credential is used.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');

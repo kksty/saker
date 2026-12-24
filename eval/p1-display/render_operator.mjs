@@ -1,11 +1,3 @@
-// Render the operator revision-compare material used by eval/p1-display.
-//
-// The fixed material is not hand-written prose: this module calls the same
-// web/src/lib/fact-revisions.ts helpers the Saker console uses, so the
-// material's version rows, note groups and "other direct references" are the
-// real operator projection of a fixed /api/facts/{id}/revisions payload.
-// Run `node eval/p1-display/render_operator.mjs --write` to regenerate the
-// fixture's O materials; the node test checks the fixture stays in sync.
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'

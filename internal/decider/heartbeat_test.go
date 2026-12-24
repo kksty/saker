@@ -10,12 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A start point or built-in constraint the operator just rewrote is global
-// demand. SaveDocument always wrote a history row, but attention routed kind
-// "document" to the local bucket, so with nothing running the heartbeat found
-// nothing worth a round and a non-forced wake was admitted for zero rounds: the
-// commander never saw the new words until some other event woke it. The row now
-// carries document_changed, exactly one reason for the newest revision.
 func TestHeartbeatWorthwhileAfterProjectDocumentEdit(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -52,8 +46,6 @@ func TestHeartbeatWorthwhileAfterProjectDocumentEdit(t *testing.T) {
 		if _, err := st.SaveDocument(0, tc.kind, "revised "+tc.kind, "operator"); err != nil {
 			t.Fatal(err)
 		}
-		// A second save before the round supersedes the first: only the newest
-		// revision is demand, so the round still carries one reason per document.
 		if _, err := st.SaveDocument(1, tc.kind, "final "+tc.kind, "operator"); err != nil {
 			t.Fatal(err)
 		}
@@ -67,8 +59,6 @@ func TestHeartbeatWorthwhileAfterProjectDocumentEdit(t *testing.T) {
 		if !r.heartbeatWorthwhile() {
 			t.Fatalf("%s edit: the heartbeat found nothing worth a round", tc.kind)
 		}
-		// The wake an operator edit schedules is not forced; the journal reason
-		// is what admits it.
 		before := calls
 		d := r.Run(context.Background(), "document", false)
 		if calls-before != 1 || d == nil || len(d.Attention) != 1 || d.Attention[0].Code != "document_changed" {
@@ -76,7 +66,6 @@ func TestHeartbeatWorthwhileAfterProjectDocumentEdit(t *testing.T) {
 		}
 	}
 
-	// A save whose text did not change writes no revision and is not demand.
 	if _, err := st.SaveDocument(2, store.DocumentScope, "final "+store.DocumentScope, "operator"); err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +90,6 @@ func TestNoNewFactsDoesNotImposeAStrategyOrFeeBreaker(t *testing.T) {
 	}
 }
 
-// Durable event routing ignores commander bookkeeping while preserving a new
-// unowned discovery, even if the raw board fingerprint changes in both cases.
 func TestHeartbeatIgnoresTheRoundsOwnRunBookkeeping(t *testing.T) {
 	st := newStore(t)
 	in, err := st.CreateIntent(model.Intent{Title: "已停放的意图", Description: "d"})
@@ -120,15 +107,11 @@ func TestHeartbeatIgnoresTheRoundsOwnRunBookkeeping(t *testing.T) {
 	r := NewRunner(st, nil, "")
 	r.stalled = 3
 	contentDigest := board.ContentDigest(before)
-	// This fixture models a previous successful global delivery. The durable
-	// attention cursor, rather than a process-local digest, owns that receipt.
 	if err := st.AdvanceCommanderAttention(st.CommanderAttention().Through); err != nil {
 		t.Fatal(err)
 	}
 	wakeDigest := board.Digest(before)
 
-	// The round the heartbeat itself runs: one commander run row, then its
-	// settle. This is bookkeeping, not content.
 	run, err := st.AddRun(model.Run{IntentID: in.ID, Purpose: "commander"})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +133,6 @@ func TestHeartbeatIgnoresTheRoundsOwnRunBookkeeping(t *testing.T) {
 		t.Fatal("a heartbeat woke for its own run bookkeeping: an idle project keeps paying for commander rounds")
 	}
 
-	// Content that the commander has not seen yet still deserves a round.
 	if _, err := st.AddFact(model.Fact{Title: "新的侦察结果", IntentID: in.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -159,9 +141,6 @@ func TestHeartbeatIgnoresTheRoundsOwnRunBookkeeping(t *testing.T) {
 	}
 }
 
-// An open goal with no pending or running direction is the state the operator
-// has to resolve. The idle card must name that decision instead of claiming
-// nothing changed; otherwise "not done, not paused, not running" looks dead.
 func TestHeartbeatIdleDetailNamesAnOpenGoalWithoutWork(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -181,9 +160,6 @@ func TestHeartbeatIdleDetailNamesAnOpenGoalWithoutWork(t *testing.T) {
 	if got := r.heartbeatIdleDetail(); !strings.Contains(got, "没有需要处理") {
 		t.Fatalf("pending direction detail = %q", got)
 	}
-	// A parked direction is settled, not work in flight. Counting it as live
-	// made the card claim "没有需要处理的变化" while the goal was open and nothing
-	// could move: the operator never saw the decision they had to make.
 	if _, err := st.UpdateIntent(live.ID, func(i *model.Intent) {
 		i.Status = model.StatusParked
 		i.ParkReason = "测定完成"

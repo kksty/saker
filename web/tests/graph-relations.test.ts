@@ -42,8 +42,6 @@ test('a hard prerequisite and a reference are drawn as different relations', () 
     '',
     [],
     [
-      // The ledger repeats the premise edge and adds the reference edge; the
-      // console must not collapse them back into one "intent" line.
       { source: 'fact:f_hard', target: 'intent:in_task', kind: 'premise' },
       { source: 'fact:f_ref', target: 'intent:in_task', kind: 'reference' },
     ],
@@ -54,7 +52,6 @@ test('a hard prerequisite and a reference are drawn as different relations', () 
   const ref = graph.edges.find((e) => e.source === 'f:f_ref' && e.target === 's:in_task')
   assert.equal(ref?.kind, 'reference')
   assert.notEqual(ref?.kind, hard[0].kind)
-  // Both edges point at the direction, so both can open its panel.
   assert.equal(hard[0].intent?.id, 'in_task')
   assert.equal(ref?.intent?.id, 'in_task')
 })
@@ -105,8 +102,6 @@ test('relation labels say what each edge means, and the produced fan stays unlab
   assert.equal(edgeKindLabel('reference'), '引用')
   assert.equal(edgeKindLabel('pin'), '固定')
   assert.equal(edgeKindLabel('supports'), '支持目标')
-  // Goal proof has two spellings: the ledger's supports edge and the legacy
-  // evidence-id line; both must be named so the legend can tell them apart.
   assert.equal(edgeKindLabel('goal'), '目标证据')
   assert.equal(edgeKindLabel('brief'), '项目范围')
   assert.equal(edgeKindLabel('host'), '宿主机')

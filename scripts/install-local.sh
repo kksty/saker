@@ -1,20 +1,4 @@
 #!/usr/bin/env sh
-# Install locally built saker programs from a candidate directory into bin/.
-#
-# This is the POSIX counterpart of scripts/install-local.ps1 and has the same
-# contract:
-#   * only the four programs under bin/ are replaced (saker, cyber-harness,
-#     cyber-scan, saker-repair);
-#   * no service is started or restarted;
-#   * runtime data (data/, projects, ledgers, evidence) is never read or written.
-#
-# The candidate directory defaults to .build/release relative to the repository
-# root. Files are copied to a temporary name, hash-verified, and only then moved
-# into place; a failed verification leaves the current bin/ untouched.
-#
-# Usage:
-#   scripts/install-local.sh [--from <dir>]
-#   scripts/install-local.sh --help
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -60,10 +44,6 @@ install_bin="$root/bin"
 
 names="saker cyber-harness cyber-scan saker-repair"
 
-# 1) Refuse to replace a program that is still running. The Windows script uses
-# WMI; here the process table is read directly on Linux (/proc) and through
-# pgrep elsewhere. If neither is available the check is skipped with a warning:
-# an install over a running control plane would leave mixed binaries.
 running=""
 if [ -d /proc ] && [ -r /proc/self/exe ]; then
   for proc in /proc/[0-9]*; do
@@ -91,7 +71,6 @@ if [ -n "$running" ]; then
   exit 1
 fi
 
-# 2) Validate every candidate before touching bin/.
 for name in $names; do
   if [ ! -f "$source_dir/$name" ]; then
     echo "缺少候选程序：$name（候选目录 $source_dir）" >&2
@@ -102,8 +81,6 @@ if [ "$source_dir" = "$install_bin" ]; then
   echo "候选目录不能是安装目录 bin" >&2
   exit 1
 fi
-# The same directory can be spelled logically and physically (symlinked /tmp,
-# macOS /private/tmp): compare the resolved forms too.
 if [ -d "$install_bin" ]; then
   install_real=$(CDPATH= cd -- "$install_bin" && pwd -P)
   if [ "$source_dir" = "$install_real" ]; then
@@ -127,7 +104,6 @@ sha256() {
 
 mkdir -p "$install_bin"
 
-# 3) Stage and verify each program under bin/<name>.new.
 for name in $names; do
   candidate="$source_dir/$name"
   pending="$install_bin/$name.new"
@@ -141,13 +117,11 @@ for name in $names; do
   fi
 done
 
-# 4) Swap them into place (the .new files are complete and verified).
 for name in $names; do
   chmod 0755 "$install_bin/$name.new"
   mv -f "$install_bin/$name.new" "$install_bin/$name"
 done
 
-# 5) Post-install verification: the installed bytes must be the candidate bytes.
 for name in $names; do
   if [ "$(sha256 "$source_dir/$name")" != "$(sha256 "$install_bin/$name")" ]; then
     echo "安装校验失败：$name" >&2
@@ -155,13 +129,8 @@ for name in $names; do
   fi
 done
 
-# 6) Remove stale local build leftovers at the top level of .build, never
-# directories, toolchains, project data or the release pair used above (same
-# eligibility rule as the PowerShell script).
 build_dir="$root/.build"
 if [ -d "$build_dir" ]; then
-  # Physical path: /tmp is a symlinked mount in some shells (Git Bash), so the
-  # boundary check below must compare like with like.
   build_real=$(CDPATH= cd -- "$build_dir" && pwd -P)
   for stale in "$build_dir"/*; do
     [ -f "$stale" ] || continue

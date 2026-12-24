@@ -16,9 +16,6 @@ import (
 
 const testAPIKey = "sk-test-abcdef0123456789"
 
-// The probe exists to record the real upstream model id. A gateway that echoes
-// the aggregate alias in the body but reports the upstream model in a header must
-// have both recorded, and the request must be the documented minimal one.
 func TestProbeRecordsReturnedModelAndUpstreamAttribution(t *testing.T) {
 	var gotPath, gotAuth string
 	var gotBody map[string]any
@@ -57,7 +54,6 @@ func TestProbeRecordsReturnedModelAndUpstreamAttribution(t *testing.T) {
 	if probe.UpstreamProvider == nil || *probe.UpstreamProvider != "opencode-go" {
 		t.Fatalf("upstream provider = %v", probe.UpstreamProvider)
 	}
-	// The one thing the manifest must never contain: the key itself.
 	encoded, err := json.Marshal(probe)
 	if err != nil {
 		t.Fatal(err)
@@ -129,8 +125,6 @@ func TestProbeSkipsWithoutConfiguration(t *testing.T) {
 	}
 }
 
-// The manifest reads the same active profile the harness does, and records only
-// the URL's scheme+host — never userinfo or query.
 func TestCollectModelFromHarnessConfig(t *testing.T) {
 	root := t.TempDir()
 	config := filepath.Join(root, "cyber.yaml")

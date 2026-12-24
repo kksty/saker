@@ -1,8 +1,3 @@
-// 「只看这棵树」：`graph/chain.ts` 的 `subtree` + `onlyIds` 过滤。
-//
-// 这条动作的用途是「顺着起点读过来，别被无关节点打扰」，所以它必须是**树**：
-// 全部祖先（DAG 里同一步的每个前提、每条分支都算）加自己，再带向下两跳产物；
-// 不是 mainPath 那根单线。过滤只在这个动作开着时生效，未设/空集合与现在一模一样。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildGraph } from '../src/graph/model.ts'
@@ -41,14 +36,6 @@ function intent(over: Partial<Intent> = {}): Intent {
   }
 }
 
-/**
- * 分叉的 DAG：
- *   简报 → in_scan ─┬→ f_a ─┐
- *                   └→ f_b ─┴→ in_join ─┬→ f_join_a → in_deep1 → f_deep_1
- *                                       └→ f_join_b
- * 点 in_join：祖先里两条分支（f_a / f_b）都要在；兄弟产物 f_join_b 也在；
- * 向下只到两跳（f_deep_1 是第三跳，不在）。
- */
 function fixture() {
   return buildGraph(
     [
@@ -90,7 +77,6 @@ test('祖先走全部分支，不是主干单线', () => {
   for (const id of ['s:in_join', 'f:f_a', 'f:f_b', 's:in_scan', 'p:project']) {
     assert.equal(ids.has(id), true, `${id} 必须在树里`)
   }
-  // 同一步的另一个产物（兄弟）也在这棵树里，否则读不出这一步产出了什么。
   assert.equal(ids.has('f:f_join_b'), true, '兄弟产物在树里')
 })
 
@@ -120,7 +106,6 @@ test('不设或空集合时与现在逐节点相同', () => {
   const model = fixture()
   const src = sourceOf(model)
   const plain = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW)
-  // 同一次轮询再算一遍：缓存必须原样复用。
   assert.equal(resolveGraphModelMemo(plain, src, defaultGraphFilters(), NOW), plain)
   const empty = resolveGraphModelMemo(null, src, { ...defaultGraphFilters(), onlyIds: new Set() }, NOW)
   assert.deepEqual(
@@ -134,8 +119,6 @@ test('未知 id 与空环：不造树，环按它的意图算', () => {
   const model = fixture()
   assert.equal(subtree(model, null), null)
   assert.equal(subtree(model, 'f:missing'), null)
-  // 没有产出的事实在模型里是空环（w:），点它等价于点那一步；环本身也留在这棵树里
-  // （它就是同一个意图的另一种画法，数节点时要和屏幕一致）。
   const bare = buildGraph([], [intent({ id: 'in_bare' })], [])
   const ring = bare.nodes.find((n) => n.type === 'ghost')
   assert.ok(ring, '空意图应当有一个空环')

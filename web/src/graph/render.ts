@@ -1,21 +1,3 @@
-// Painting the engagement graph.
-//
-// This module owns what a frame costs, not what the graph means. Positions come
-// from the simulation, relations from the ledger, and docs/33 §4.3 keeps the
-// budget honest here:
-//
-//   viewport clipping — a node/edge/label outside the camera rectangle is not
-//                       drawn (clipping is a draw filter: the model is untouched)
-//   LOD               — at low zoom the map is dots and short lines; floating
-//                       labels obey a per-frame budget, emphasis labels never do
-//   geometry cache    — while the layout is settled the Bézier of every edge is
-//                       reused by edge id; a new picture (edge set change) drops it
-//   label occupancy   — collision boxes live in a 64 world-unit grid, not a list
-//
-// Everything here must stay loadable without a DOM: node tests import this
-// module (and the value imports below carry their .ts extension for Node ESM),
-// so `document` is only touched lazily inside `paint`.
-
 import type { GraphEdge, GraphNode, IntentOrigin } from './model.ts'
 import { edgeKindLabel } from './model.ts'
 import { revealedIn } from './timeline.ts'
@@ -32,14 +14,12 @@ export interface Camera {
   k: number
 }
 
-/** Right boundary of a lane, halfway to the next lane (or outer padding). */
 function laneEnd(bands: readonly DepthBand[], index: number): number {
   const here = bands[index]
   const next = bands[index + 1]
   return next ? (here.x2 + next.x1) / 2 : here.x2 + 60
 }
 
-/** Bands are in ascending column order. Find the first one in the viewport. */
 export function firstVisibleLane(bands: readonly DepthBand[], left: number): number {
   let start = 0
   let end = bands.length
@@ -51,15 +31,6 @@ export function firstVisibleLane(bands: readonly DepthBand[], left: number): num
   return start
 }
 
-/**
- * The circle drawn for one node at dot-level zoom.
- *
- * `radiusOf` is the collision circle: for a pill it scales with the label
- * footprint, which is right while the pill is drawn and wrong the moment the
- * zoom drops to dots — a 200px goal statement became a ball twenty times the
- * size of a fact. A dot represents the node, not its text, so pills are capped;
- * the screen-space floor keeps every dot visible when zoomed far out.
- */
 export function dotRadius(n: GraphNode, camK: number): number {
   const floor = 2 / Math.max(Number.isFinite(camK) && camK > 0 ? camK : 1, 0.001)
   const base =
@@ -82,86 +53,36 @@ export interface PaintOptions {
   selected: string | null
   hovered: string | null
   matches: Set<string> | null
-  /** The search row the list is on: a doubled ring, distinct from a plain match. */
   activeMatch?: string | null
   relationLabels?: ReadonlySet<string>
   focus: Set<string> | null
-  /**
-   * 一跳旁支：主干之外留在图上、但次一档亮的节点（渗透链路，graph/chain.ts）。
-   * 主干（`focus`）满亮、旁支在满亮与压暗之间、其余压暗——三级都看得见。
-   */
   near?: ReadonlySet<string> | null
-  /** 主干上的边：比同层其它边粗一档，顺序才读得出来。 */
   chainEdges?: ReadonlySet<string> | null
-  /**
-   * 冷热压暗（工具条「画什么」里的开关，默认关）：开时链外节点压到
-   * `FOCUS_COLD_ALPHA`、一跳旁支半亮；关时链外节点照常不透明度，链路靠加粗的
-   * 主干边和节点编号读出来。两种状态下「当前链路」都是同一份 `chainView` 集合。
-   */
   coldDim?: boolean
-  /** Operator toggle: show every intent label, not only the focused/running ones. */
   showLabels: boolean
   time: number
-  /** Layered layout draws depth bands; the force map stays paper-like. */
   layered: boolean
-  /** False honours `prefers-reduced-motion`: no comets, pulses or ripples. */
   motion: boolean
   messagePulses?: readonly MessagePulse[]
-  /** Node id → performance.now() when it first appeared (scale-in + ripple). */
   appear: Map<string, number>
-  /** Depth columns, computed by the layered simulation. */
   bands: DepthBand[]
   orbits?: readonly number[]
   geometryOwner?: symbol
-  /** True = layout and drags are at rest: edge geometry and label buckets may be
-   *  reused. False = rebuild the geometry every frame (nodes are still moving). */
   settled: boolean
   pathMode?: boolean
-  /** 0..1 eased focus dim (selection transition). undefined/1 = the cold alpha
-   *  applies in full; a smaller value fades the dim in without moving anything. */
   focusMix?: number
-  /** Keyboard focus node (canvas arrow-key selection); undefined = none. */
   keyboardFocus?: string | null
-  /** Operator toggle (GraphFilters): draw the native-subagent satellites. A
-   *  drawing-only switch; the panel aggregate is never hidden. Default true. */
   showHelpers?: boolean
-  /** Time axis gate: rows ranked beyond `cursor` are not drawn. Untimed ids are
-   *  absent from `rank` and always pass (graph/timeline.ts). A Map lookup per
-   *  node keeps the frame O(drawn), not O(model): the cursor advances an index
-   *  into a pre-sorted order instead of re-filtering the nodes every frame. */
   timeGate?: { rank: ReadonlyMap<string, number>; cursor: number } | null
-  /**
-   * Right-edge dock width in CSS px (node panel / 下发), 0 when closed. Labels
-   * treat `width - rightInset` as the usable edge: a label that would run under
-   * the panel flips to the node's other side instead of disappearing behind it.
-   */
   rightInset?: number
-  /** Left-edge card width in CSS px (the filter card), 0 when it is not drawn.
-   *  Labels keep right of it for the same reason as the dock. */
   leftInset?: number
 }
 
-/**
- * 选中后的“冷”不透明度：0.06 时非邻域只剩一层几乎看不见的底纹，选中的链满亮、
- * 一跳旁支半亮——三档一眼分得开。0.38 那版“被压暗”但仍会抢注意力，0.12 那版
- * 与旁支拉不开（旁支 = cold + (1-cold)*0.55 ≈ 0.52），所以再压一档。
- * 节点、边、标签都走同一处 `dim()`/`focusAlpha()`，不会只压点不压线。
- */
 export const FOCUS_COLD_ALPHA = 0.06
 
-/** 链上事实的短标签：够分辨两条事实，又不至于在地图上铺成一片。 */
 export const FOCUS_FACT_LABEL_CHARS = 6
-/** 闭包超过这个规模就不再逐条命名：链路太长时标签只会互相压住。 */
 export const FOCUS_LABEL_MAX = 40
 
-/**
- * 一条事实在焦点链上的短标签。画布与页面那份 DOM 清单共用它，否则肉眼看到的
- * 和读屏/自动化读到的是两套截断规则。
- *
- * 冒号前一般是分类前缀（示例／事实／主机），冒号后才是这条事实的名字：直接截前
- * 6 个字会让同前缀的事实全叫一个名字（实测 5 条链上事实都读成「示例：网关…」）。
- * 没有冒号、或冒号后不足两个字，才退回整串的前 6 个字。
- */
 export function focusFactLabel(label: string): string {
   const text = (label ?? '').trim()
   const at = text.search(/[：:]/)
@@ -169,13 +90,6 @@ export function focusFactLabel(label: string): string {
   return clip(tail.length >= 2 ? tail : text, FOCUS_FACT_LABEL_CHARS)
 }
 
-/**
- * 标签该不该画到节点左边。
- *
- * 左侧筛选卡与右侧面板（节点面板 / 下发 dock）都会盖住画布边：可用边界是
- * `[leftInset, canvasWidth - rightInset]`。标签会伸到面板底下就翻到左边；左边
- * 也放不下才留在右边——宁可被压住一点，也不能跑到卡片或画布外。
- */
 export function factLabelFlip(
   screenX: number,
   textWidth: number,
@@ -191,25 +105,13 @@ export function factLabelFlip(
   return screenX - radius - 2 - textWidth - 8 >= usableLeft
 }
 
-/**
- * Eased focus dim. `mix` 0 = no dimming (the frame before a selection fades in),
- * 1 = the full cold alpha. Exported so the canvas and its tests share one rule.
- */
 export function focusColdAlpha(mix: number): number {
   const m = Math.min(1, Math.max(0, Number.isFinite(mix) ? mix : 1))
-  // Exact endpoints: the settled frame must be exactly the documented cold alpha
-  // (not 0.17999999999999994), and the pre-transition frame must be fully opaque.
   if (m >= 1) return FOCUS_COLD_ALPHA
   if (m <= 0) return 1
   return 1 - (1 - FOCUS_COLD_ALPHA) * m
 }
 
-/** Which nodes dim, and by how much.
- *
- *  A selected node dims everything outside its focus set, but a **search hit
- *  never dims**: the operator asked to find it, and letting the selection hide
- *  the result meant the hit ring was painted at 38% and effectively lost. Pure,
- *  so the coexistence of `matches` and `focus` can be asserted without a canvas. */
 export function focusAlpha(
   id: string,
   o: {
@@ -223,13 +125,6 @@ export function focusAlpha(
   return o.focus.has(id) ? 1 : focusColdAlpha(o.focusMix ?? 1)
 }
 
-/**
- * 一条链的高亮口径（力导向和链路树共用 `graph/chain.ts` 的同一份集合）：
- * 主干满亮、一跳旁支次亮、其余按「冷热压暗」开关。
- *
- * 开关关掉（默认）时链外节点不压暗：默认显示就是「当前链路高亮」——主干边加粗、
- * 节点按顺序编号，冷压暗只是可选加深。搜索命中仍满亮（focusAlpha 的既有规则）。
- */
 export function chainDimAlpha(
   id: string,
   o: {
@@ -246,26 +141,8 @@ export function chainDimAlpha(
   return focusAlpha(id, { focus: o.focus, matches: o.matches, focusMix: o.coldDim ? o.focusMix : 0 })
 }
 
-/**
- * 选中态下焦点链外的标签压到多暗：0.55 是「一跳旁支」那档半亮，仍读得出字，
- * 又明显让选中链成为主语。这里刻意不压到 `FOCUS_COLD_ALPHA`——那样文字等于
- * 消失，正是本次要修的 bug。
- */
 export const FOCUS_LABEL_DIM_ALPHA = 0.55
 
-/**
- * 选中一个节点后，一条标签该以多少不透明度绘制。
- *
- * 修复前这里是一个布尔闸门（`labelOnSelection`）：宽画布上选中节点后，
- * 焦点链外的标签直接被跳过绘制，而冷压暗默认关着（节点本体 alpha=1），于是
- * 画面上留下一排有形状没有字的药丸——读者看不出未选中的 B 是什么。现在改为
- * 「文字保留、压暗」，与 `chainDimAlpha` 的节点分档同一语义：选中链满亮，
- * 链外仍可读。搜索命中 / 悬停 / 键盘焦点 / 链上关系标签保持满亮。
- *
- * 边界：只有宽画布（>=800px）、有选中且拿到 focus 集、操作员没开「显示全部
- * 标签」时才压暗；窄画布与无选中态恢复全亮，和修复前的可见范围一致。
- * 纯函数，导出给测试钉住「不是 0」这一条。
- */
 export function selectionLabelAlpha(
   id: string,
   o: {
@@ -293,19 +170,18 @@ export function selectionLabelAlpha(
   return FOCUS_LABEL_DIM_ALPHA
 }
 
-/** The shape drawn for one provenance class; null = no mark at all. */
 export type OriginMarker = 'diamond' | 'circle' | 'double-ring' | null
 
 export function originMarker(origin: IntentOrigin | undefined): OriginMarker {
   switch (origin) {
     case 'commander':
-      return 'diamond' // 实心菱形
+      return 'diamond'
     case 'executor':
-      return 'circle' // 空心圆
+      return 'circle'
     case 'operator':
-      return 'double-ring' // 双环
+      return 'double-ring'
     default:
-      return null // unknown / legacy: nothing is claimed
+      return null
   }
 }
 
@@ -316,10 +192,6 @@ export function nodeColor(n: GraphNode, palette = DEFAULT_GRAPH_PALETTE): string
   }
   if (n.type === 'subagent') return palette.colors.ai
   if (n.type === 'goal') return n.status === 'met' ? palette.goals.met : palette.goals.open
-  // A boundary leaf is not a fact: its colour says why it is not on the map.
-  // not_loaded is expandable; missing is gone from the ledger; withdrawn exists
-  // but its author/operator retracted it. The same grey for all three hid the
-  // difference.
   if (n.type === 'boundary') {
     if (n.boundaryState === 'missing') return palette.boundaries.missing
     if (n.boundaryState === 'withdrawn') return palette.boundaries.withdrawn
@@ -343,43 +215,24 @@ function edgeColor(e: GraphEdge, palette: GraphPalette): string {
       return palette.edges.host
     case 'goal':
       return palette.edges.goal
-    // Solid blue = a hard prerequisite; a reference must never borrow that
-    // colour. A blocked gate (unreviewable/withdrawn/missing source) is dotted
-    // red — never the live-execution red.
     case 'premise':
       return e.blocked ? palette.edges.premiseBlocked : palette.edges.premise
-    // Green dashed = a reading choice (reference); green solid double = a pin.
     case 'reference':
       return palette.edges.reference
     case 'pin':
       return palette.edges.pin
-    // Gold = a fact that backs an achieved goal's evidence.
     case 'supports':
       return palette.edges.supports
-    // Unknown/legacy relation kind: keep the historical quiet produced stroke.
-    // The console never invents a new relation colour for a kind it does not know.
     default:
       return palette.edges.produced
   }
 }
 
-/** The static visual encoding of one relation: colour plus whether the line
- *  itself is dashed. `running` intent edges are not `dashed` here: their dashes
- *  march (animated in the paint loop), which is the live-execution signal. */
 export interface EdgeStyle {
   color: string
   dashed: boolean
 }
 
-/**
- * A relation's colour and line type, as one contract the painter and the legend
- * both describe. The rules that matter:
- *   - solid blue is reserved for a necessary premise (the only hard-gate style);
- *   - a blocked premise is dotted red (admission would refuse it);
- *   - an intent that has not started (pending/waiting/parked) draws a
- *     dashed produced edge;
- *   - references and goal support are dashed families of their own.
- */
 export function edgeStyle(e: GraphEdge, palette = DEFAULT_GRAPH_PALETTE): EdgeStyle {
   const intentEdge = e.kind === 'intent'
   const dashed =
@@ -394,28 +247,20 @@ export function edgeStyle(e: GraphEdge, palette = DEFAULT_GRAPH_PALETTE): EdgeSt
   return { color: edgeColor(e, palette), dashed }
 }
 
-/** Horizontal half-extent of the drawn shape: where an edge may touch it. */
 export function halfExtentX(n: GraphNode, layered: boolean): number {
   if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
-  // In the chain-tree view a step is a labelled pill; the force map keeps the
-  // small diamond so springs still read as a force picture.
   if (n.type === 'step') return layered ? Math.max(n.w, 8) : 8
   return Math.max(n.w, radiusOf(n))
 }
 
-/** Distance from the centre to the drawn boundary in a given direction. */
 function boundaryAlong(n: GraphNode, ux: number, uy: number, layered = false): number {
   if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
-  // A force/orbit step is a small diamond; the chain-tree step is a pill whose
-  // measured box is much wider. Using the diamond radius for a layered step
-  // ended backward cross-links (and their arrowheads) inside the pill.
   if (n.type === 'step' && !layered) return 8
   const tx = Math.abs(ux) > 1e-6 ? n.w / Math.abs(ux) : Infinity
   const ty = Math.abs(uy) > 1e-6 ? n.h / Math.abs(uy) : Infinity
   return Math.min(tx, ty)
 }
 
-/** A cubic Bézier in graph coordinates, shared by the painter and hit-testing. */
 export interface EdgeCurve {
   sx: number
   sy: number
@@ -427,13 +272,6 @@ export interface EdgeCurve {
   ty: number
 }
 
-/**
- * Edge geometry. In the chain-tree view every hop goes right, so an edge leaves
- * the right side of its source and enters the left side of its target with
- * horizontal tangents: a fan of children nests instead of crossing, and a line
- * never runs through the pill it starts from. The force map keeps the radial,
- * slightly bent spoke.
- */
 export function edgeCurve(
   s: GraphNode,
   t: GraphNode,
@@ -458,9 +296,6 @@ export function edgeCurve(
         ty,
       }
     }
-    // A cross-link pointing back (host edge between two fact columns, a retry
-    // lineage, …) is not a forward hop: draw it as the ordinary curved spoke so
-    // it visibly differs from the chain.
   }
   const dx = t.x - s.x
   const dy = t.y - s.y
@@ -490,7 +325,6 @@ export function edgeCurve(
   }
 }
 
-/** Point on a cubic at t ∈ [0,1]; the live comet rides this. */
 export function pointOnCurve(c: EdgeCurve, t: number): { x: number; y: number } {
   const inv = 1 - t
   const a = inv * inv * inv
@@ -503,11 +337,6 @@ export function pointOnCurve(c: EdgeCurve, t: number): { x: number; y: number } 
   }
 }
 
-// ---------------------------------------------------------------------------
-// Viewport clipping (docs/33 §4.3). These are pure helpers on purpose: the node
-// tests assert the draw filter with no canvas involved.
-// ---------------------------------------------------------------------------
-
 export interface Viewport {
   x0: number
   y0: number
@@ -515,11 +344,8 @@ export interface Viewport {
   y1: number
 }
 
-/** World-space margin around the visible rectangle, so a node straddling the
- *  canvas edge still draws. */
 export const VIEWPORT_MARGIN = 80
 
-/** The world rectangle the camera can currently see (plus the margin). */
 export function viewportOf(cam: Camera, width: number, height: number): Viewport {
   const k = Math.max(cam.k, 0.001)
   return {
@@ -534,8 +360,6 @@ function pointInViewport(x: number, y: number, vp: Viewport): boolean {
   return x >= vp.x0 && x <= vp.x1 && y >= vp.y0 && y <= vp.y1
 }
 
-/** Half extents of a node's drawn footprint (labels excluded; a label's own box
- *  is what the label pass measures). */
 function nodeHalfW(n: GraphNode): number {
   if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
   return Math.max(n.w, radiusOf(n))
@@ -546,7 +370,6 @@ function nodeHalfH(n: GraphNode): number {
   return Math.max(n.h, radiusOf(n))
 }
 
-/** Is any part of the node's glyph inside the viewport? */
 export function isNodeVisible(n: GraphNode, vp: Viewport): boolean {
   return (
     n.x + nodeHalfW(n) >= vp.x0 &&
@@ -556,9 +379,6 @@ export function isNodeVisible(n: GraphNode, vp: Viewport): boolean {
   )
 }
 
-/** Conservative curve-vs-rectangle test: the Bézier lies inside the convex hull
- *  of its four control points, so a hull that misses the viewport misses the
- *  viewport too. */
 function curveInViewport(c: EdgeCurve, vp: Viewport): boolean {
   const minX = Math.min(c.sx, c.c1x, c.c2x, c.tx)
   const maxX = Math.max(c.sx, c.c1x, c.c2x, c.tx)
@@ -568,8 +388,6 @@ function curveInViewport(c: EdgeCurve, vp: Viewport): boolean {
   return !(maxY < vp.y0 || minY > vp.y1)
 }
 
-/** Is the drawn curve inside the viewport? Uses the control-point hull, so an
- *  edge that crosses the screen between two off-screen nodes still draws. */
 export function isEdgeVisible(
   s: GraphNode,
   t: GraphNode,
@@ -580,59 +398,36 @@ export function isEdgeVisible(
   return curveInViewport(edgeCurve(s, t, layered, kind), vp)
 }
 
-/** The nodes the paint pass may draw: clipping is a filter over the same array,
- *  never a mutation of the model. Exported so the test can count the draws. */
 export function clipNodes(nodes: readonly GraphNode[], vp: Viewport): GraphNode[] {
   return clipInto(nodes, vp, [])
 }
 
-/** `clipNodes` into a caller-owned buffer, so a frame can reuse one array. */
 function clipInto(nodes: readonly GraphNode[], vp: Viewport, out: GraphNode[]): GraphNode[] {
   out.length = 0
   for (const n of nodes) if (isNodeVisible(n, vp)) out.push(n)
   return out
 }
 
-// The canvas repaints the same graph frame after frame; reusing one scratch
-// array keeps the clip pass allocation-free (paint is not reentrant).
 const visibleBuffer: GraphNode[] = []
 
-// ---------------------------------------------------------------------------
-// Zoom simplifies geometry and background facts. Intent titles stay visible.
-// ---------------------------------------------------------------------------
-
-/** Below this zoom the force map drops pills and curves for dots and lines. */
 export const LOD_SHAPES_K = 0.22
-/** Above this zoom fact names are worth their measured box. */
 export const LOD_FACT_LABEL_K = 1.25
 const LOD_HELPER_COUNT_K = 1.05
 
 export interface Lod {
-  /** Draw detailed geometry beyond intent titles. */
   shapes: boolean
-  /** Draw unselected fact labels at this zoom. */
   factLabels: boolean
-  /** Background floating-label budget for one frame (sel/hover/hits exempt). */
   maxLabels: number
 }
 
 export function lod(camK: number, flags: { layered: boolean; showLabels: boolean }): Lod {
   const k = Number.isFinite(camK) && camK > 0 ? camK : 1
-  // The chain tree is read through its pill text, so it keeps its shapes a
-  // little longer than the paper-like force map when the operator zooms out.
   const shapesFrom = flags.layered ? LOD_SHAPES_K * 0.7 : LOD_SHAPES_K
   const shapes = k >= shapesFrom
   const factLabels = k >= LOD_FACT_LABEL_K
   const maxLabels = k >= 1.6 ? 160 : k >= 1.1 ? 90 : k >= 0.7 ? 48 : k >= 0.4 ? 24 : 12
   return { shapes, factLabels, maxLabels }
 }
-
-// ---------------------------------------------------------------------------
-// Label occupancy grid (docs/33 §4.3). Boxes are inserted into 64 world-unit
-// buckets; a query only walks the buckets its own box (plus the collision pad)
-// touches. `overlaps` is equivalent to a linear scan by construction (widened
-// boxes always share a bucket) and the test asserts that equivalence.
-// ---------------------------------------------------------------------------
 
 export interface Box {
   x1: number
@@ -642,11 +437,7 @@ export interface Box {
 }
 
 export const BOX_CELL = 64
-/** A box covering more than this many cells is kept on a short "wide" list and
- *  tested linearly: a label that spans half the map must not allocate thousands
- *  of bucket arrays. */
 const MAX_BUCKET_CELLS = 256
-/** A query covering more than this many cells scans every box instead. */
 const MAX_QUERY_CELLS = 1024
 
 export class BoxGrid {
@@ -659,7 +450,6 @@ export class BoxGrid {
     this.cell = Number.isFinite(cell) && cell > 0 ? cell : BOX_CELL
   }
 
-  /** Number of boxes inserted since the last clear. */
   get size(): number {
     return this.all.length
   }
@@ -700,7 +490,6 @@ export class BoxGrid {
     }
   }
 
-  /** Would `box` overlap any inserted box, with `pad` world units of slack? */
   overlaps(box: Box, pad = 0): boolean {
     if (this.all.length === 0) return false
     const c = this.cell
@@ -737,14 +526,6 @@ function boxesOverlap(a: Box, b: Box, pad: number): boolean {
   return a.x1 < b.x2 + pad && a.x2 > b.x1 - pad && a.y1 < b.y2 + pad && a.y2 > b.y1 - pad
 }
 
-// ---------------------------------------------------------------------------
-// Edge geometry cache (docs/33 §4.3). A settled frame reuses last frame's
-// curves by edge id; `settled === false` clears them because the nodes moved.
-// The identity string folds the edge set in, so a poll that added/removed any
-// edge cannot hand a stale curve to a new picture.
-// ---------------------------------------------------------------------------
-
-/** Generic identity-scoped map: the picture key decides whether entries live. */
 export class GeometryCache<V> {
   private readonly values = new Map<string, V>()
   private identity = ''
@@ -753,7 +534,6 @@ export class GeometryCache<V> {
     return this.values.size
   }
 
-  /** The identity of the picture the current entries belong to. */
   get currentIdentity(): string {
     return this.identity
   }
@@ -774,8 +554,6 @@ export class GeometryCache<V> {
     this.values.clear()
   }
 
-  /** Start a picture. Returns true (and drops every entry) when the identity
-   *  changed, i.e. the operator is looking at a different edge set now. */
   begin(identity: string): boolean {
     if (identity === this.identity) return false
     this.identity = identity
@@ -784,8 +562,6 @@ export class GeometryCache<V> {
   }
 }
 
-// Hashing the whole edge list every frame is avoidable: the simulation keeps the
-// same edge array until it rebuilds the model, so the array reference is the key.
 const identityMemo = new WeakMap<readonly GraphEdge[], string>()
 
 function hashEdges(edges: readonly GraphEdge[]): string {
@@ -796,8 +572,6 @@ function hashEdges(edges: readonly GraphEdge[]): string {
       h ^= id.charCodeAt(i)
       h = Math.imul(h, 16777619)
     }
-    // The id already carries source/target/kind/intent, but mixing the kind in
-    // keeps an unchanged id with a changed meaning a distinct identity.
     const kind = e.kind
     for (let i = 0; i < kind.length; i++) {
       h ^= kind.charCodeAt(i)
@@ -807,7 +581,6 @@ function hashEdges(edges: readonly GraphEdge[]): string {
   return (h >>> 0).toString(36)
 }
 
-/** Identity of "the edge picture": edge count + id/kind hash + layout mode. */
 export function edgeSetIdentity(edges: readonly GraphEdge[], layered: boolean): string {
   let base = identityMemo.get(edges)
   if (base === undefined) {
@@ -817,7 +590,6 @@ export function edgeSetIdentity(edges: readonly GraphEdge[], layered: boolean): 
   return `${layered ? 'layered' : 'force'}:${base}`
 }
 
-/** The curve for one edge, from the cache when the frame may reuse geometry. */
 export function cachedEdgeCurve(
   cache: GeometryCache<EdgeCurve>,
   edge: GraphEdge,
@@ -836,12 +608,6 @@ export function cachedEdgeCurve(
 
 const curveCache = new GeometryCache<EdgeCurve>()
 let curveOwner: symbol | undefined
-
-// ---------------------------------------------------------------------------
-// Background: one 26×26 offscreen tile + createPattern instead of a double
-// fillRect loop per frame. Built lazily per context: the module top level must
-// not touch `document`, because the node tests import this file.
-// ---------------------------------------------------------------------------
 
 const BACKGROUND_GAP = 26
 const patternCache = new WeakMap<CanvasRenderingContext2D, { color: string; pattern: CanvasPattern | null }>()
@@ -877,7 +643,6 @@ function paintBackground(
   cam: Camera,
   palette: GraphPalette,
 ): void {
-  // 背景回到星云之前的样子：底色 + 点阵。星图观感只留在力导向的节点、光晕与航道里。
   const ox = cam.x % BACKGROUND_GAP
   const oy = cam.y % BACKGROUND_GAP
   ctx.fillStyle = palette.colors.background
@@ -886,14 +651,11 @@ function paintBackground(
   if (pattern) {
     ctx.save()
     ctx.fillStyle = pattern
-    // The tile's dot sits at its origin; scrolling the pattern origin with the
-    // camera keeps the paper still under the graph.
     ctx.translate(ox, oy)
     ctx.fillRect(-BACKGROUND_GAP, -BACKGROUND_GAP, width + BACKGROUND_GAP * 2, height + BACKGROUND_GAP * 2)
     ctx.restore()
     return
   }
-  // No DOM (node tests never paint; this is for exotic 2d implementations).
   ctx.fillStyle = palette.dots
   for (let x = ox; x < width; x += BACKGROUND_GAP) {
     for (let y = oy; y < height; y += BACKGROUND_GAP) {
@@ -912,14 +674,10 @@ function hashString(s: string): number {
 }
 
 const TAU = Math.PI * 2
-/** A screen-space-ish pad in world units: rings stay visible when zoomed out. */
 function screenPad(camK: number, pixels: number): number {
   return pixels / Math.max(camK, 0.35)
 }
 
-/** A withdrawn fact keeps its kind colour but gets a true × cut-out.
- *  It must be both diagonals: the older single slash read as a rendering
- *  artifact and did not match the legend's ×. */
 function drawStatusCross(
   ctx: CanvasRenderingContext2D,
   n: GraphNode,
@@ -938,7 +696,6 @@ function drawStatusCross(
   ctx.stroke()
 }
 
-/** A ring around a node's drawn shape, following the pill for boxed nodes. */
 function nodeRing(ctx: CanvasRenderingContext2D, n: GraphNode, layered: boolean, pad: number): void {
   ctx.beginPath()
   if (n.type === 'fact' || n.type === 'ghost') {
@@ -946,7 +703,6 @@ function nodeRing(ctx: CanvasRenderingContext2D, n: GraphNode, layered: boolean,
     return
   }
   if (n.type === 'step' && !layered) {
-    // The force glyph is a diamond. Its label width is not its radius.
     const half = 7 * 0.72 + pad
     ctx.save()
     ctx.translate(n.x, n.y)
@@ -998,8 +754,6 @@ function paintMessagePulses(o: PaintOptions, vp: Viewport, shapes: boolean, colo
     const sourceWidth = (shapes ? halfExtentX(source, o.layered) : dotRadius(source, cam.k)) + 4 * pixel
     const targetWidth = (shapes ? halfExtentX(target, o.layered) : dotRadius(target, cam.k)) + 4 * pixel
     const across = Math.abs(target.x - source.x) > sourceWidth + targetWidth
-    // Use the open side of stacked pills so the light travels outside the
-    // labels and remains visible even when the nodes are in the same column.
     const roomOnRight = Math.max(source.x + sourceWidth, target.x + targetWidth) + 32 * pixel < vp.x1
     const side = across ? Math.sign(target.x - source.x) : (roomOnRight ? 1 : -1)
     const sx = source.x + side * sourceWidth
@@ -1029,30 +783,21 @@ function paintMessagePulses(o: PaintOptions, vp: Viewport, shapes: boolean, colo
   ctx.restore()
 }
 
-/** Trace one curve into the current path; the caller strokes it. */
 function traceCurve(ctx: CanvasRenderingContext2D, c: EdgeCurve, dx = 0, dy = 0): void {
   ctx.beginPath()
   ctx.moveTo(c.sx + dx, c.sy + dy)
   ctx.bezierCurveTo(c.c1x + dx, c.c1y + dy, c.c2x + dx, c.c2y + dy, c.tx + dx, c.ty + dy)
 }
 
-// ---------------------------------------------------------------------------
-// Text fitting cache. Measuring a long title character by character every frame
-// showed up on large maps; the result is a pure function of (font, text, maxW),
-// so it can be reused until the bounded cache is dropped.
-// ---------------------------------------------------------------------------
-
 const FIT_CACHE_LIMIT = 2048
 const fitCache = new Map<string, string>()
 
-/** Shorten to what fits the pill, measured rather than guessed. */
 export function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
   const key = `${ctx.font}\u0000${maxW}\u0000${text}`
   const cached = fitCache.get(key)
   if (cached !== undefined) return cached
   let out = text
   if (ctx.measureText(text).width > maxW) {
-    // Avoid shaping every shrinking prefix of a long title on a cache miss.
     const chars = Array.from(text)
     let lo = 0
     let hi = chars.length
@@ -1063,18 +808,14 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: numbe
     }
     out = chars.slice(0, lo).join('') + '…'
   }
-  // Bounded: a cache miss is always cheaper than unbounded growth on a long run.
   if (fitCache.size >= FIT_CACHE_LIMIT) fitCache.clear()
   fitCache.set(key, out)
   return out
 }
 
-// Text width is a pure function of (font, text). The fitted-overview title pass
-// measured the same labels on every painted frame; cache the widths.
 const WIDTH_CACHE_LIMIT = 4096
 const widthCache = new Map<string, number>()
 
-/** `ctx.measureText(text).width`, cached per (font, text). */
 export function textWidth(ctx: CanvasRenderingContext2D, text: string): number {
   const key = `${ctx.font}\u0000${text}`
   const cached = widthCache.get(key)
@@ -1085,27 +826,11 @@ export function textWidth(ctx: CanvasRenderingContext2D, text: string): number {
   return width
 }
 
-// ---------------------------------------------------------------------------
-// Multi-line pill labels. A pill is read, not skimmed: a 300px single line of
-// CJK forces the reader to pan, and it pushes the chain-tree columns apart. Two
-// to three wrapped lines keep the same text in a quarter of the horizontal
-// footprint. The layout already derives row heights from node h and column
-// widths from node w (sim.placeLayered), so the wrapped box feeds straight back
-// into placement without a second layout pass.
-// ---------------------------------------------------------------------------
-
-/** Text width a pill may use; the box adds the horizontal padding on top. */
 export const PILL_TEXT_W = 232
-/** A box never shows more than this many title lines (then it ellipsises). */
 export const PILL_MAX_LINES = 3
 
 const WRAP_BREAK_BEFORE = /[，。；：、！？）】」』》]/u
 
-/**
- * Wrap `text` to `maxW`, breaking Latin words at spaces and CJK at any
- * character. Returns at most `maxLines`; the last line is ellipsised with
- * {@link fitText} so no text is silently dropped.
- */
 export function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -1116,9 +841,6 @@ export function wrapText(
   if (!trimmed) return ['']
   if (ctx.measureText(trimmed).width <= maxW) return [trimmed]
 
-  // Tokens: keep Latin words together, CJK characters on their own, and
-  // punctuation attached to the preceding character so a line never starts
-  // with a comma or a closing bracket.
   const tokens = trimmed.match(/[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]|[^\s\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|\s+/gu) ?? [trimmed]
   const lines: string[] = []
   let line = ''
@@ -1127,8 +849,6 @@ export function wrapText(
     line = ''
   }
   const pushChars = (token: string) => {
-    // A single token wider than the line (a long URL, a run id): break it by
-    // character instead of overflowing the pill.
     for (const ch of token) {
       if (line && ctx.measureText(line + ch).width > maxW) flush()
       line += ch
@@ -1149,7 +869,6 @@ export function wrapText(
       continue
     }
     if (WRAP_BREAK_BEFORE.test(token)) {
-      // Hang closing punctuation off the previous line when it still fits.
       if (line && ctx.measureText(line + token).width <= maxW) {
         line += token
         continue
@@ -1166,13 +885,6 @@ export function wrapText(
   return kept
 }
 
-/**
- * Context lines are painted before the chain: a faded blue premise under a
- * bright intent edge reads as scaffolding, while the same stroke painted last
- * covers the chain it explains. Unknown kinds keep the middle position.
- * `rankFor` is a pure lookup; the sort is cached against the edges array
- * identity, so a settled frame reuses the order (no per-frame allocation).
- */
 const EDGE_DRAW_RANK: Record<string, number> = {
   premise: 0,
   premiseBlocked: 0,
@@ -1194,8 +906,6 @@ function edgesInDrawOrder(edges: readonly GraphEdge[]): GraphEdge[] {
   return orderedEdges
 }
 
-// Hover previews one relation at a time. A click pins its context until
-// deselection, and keyboard focus receives the same treatment as hover.
 export function touchesEdge(edge: Pick<GraphEdge, 'id' | 'source' | 'target'>, id?: string | null) {
   return !!id && (edge.id === id || edge.source === id || edge.target === id)
 }
@@ -1213,7 +923,6 @@ export function paint(o: PaintOptions) {
   const directLabels = readingSelection && o.relationLabels && o.relationLabels.size <= FOCUS_LABEL_MAX
     ? o.relationLabels
     : undefined
-  // 选中态只压暗链外标签，不删：选项只分配一次，避免每帧每个节点建对象。
   const labelOptions = {
     width,
     selected: o.selected,
@@ -1230,9 +939,6 @@ export function paint(o: PaintOptions) {
   ctx.translate(cam.x, cam.y)
   ctx.scale(cam.k, cam.k)
 
-  // The selection transition eases the cold alpha instead of snapping it: the
-  // information (who is in the neighbourhood) is unchanged, only how fast the
-  // rest of the map recedes. The cold dim itself is a switch (default off).
   const coldDimOn = o.coldDim === true
   const pointer = o.hovered || o.keyboardFocus
   const adjacent = new Set<string>()
@@ -1251,12 +957,7 @@ export function paint(o: PaintOptions) {
     return Math.min(1, Math.max(0, (o.time - t) / 380))
   }
 
-  // Clipping is a draw filter only: the model, search and focus keep everything.
   const visible = clipInto(nodes, vp, visibleBuffer)
-  // The time axis is a second draw filter, applied in place on the same buffer
-  // so the frame never allocates. Undated nodes (the brief, boundary leaves) are
-  // not in the rank map and stay visible: the axis may only hide what it can
-  // actually order.
   if (o.timeGate) {
     const gate = o.timeGate
     let kept = 0
@@ -1282,13 +983,8 @@ export function paint(o: PaintOptions) {
     ctx.restore()
   }
 
-  // ---- depth bands (layered mode only) ----
   const firstLane = o.layered ? firstVisibleLane(o.bands, vp.x0) : 0
   if (o.layered && o.bands.length > 0) {
-    // Bands span the visible world (not just the nodes) so the columns read as
-    // lanes. They tile the whole width — a column owns the space up to the
-    // midpoint of the gap to the next column — so the alternating stripes frame
-    // the hops instead of floating around each node cluster.
     const top = -cam.y / Math.max(cam.k, 0.001) - 40
     const bottom = (height - cam.y) / Math.max(cam.k, 0.001) + 40
     for (let i = firstLane; i < o.bands.length; i++) {
@@ -1312,13 +1008,7 @@ export function paint(o: PaintOptions) {
     }
   }
 
-  // Screen-space occupancy, in world units (the camera scales uniformly): a
-  // label may only be drawn where it does not sit on a node or another label.
-  // Without this, nine intents pile their titles on top of each other at fit
-  // zoom and the picture is unreadable.
   const boxes = new BoxGrid(BOX_CELL / Math.min(1, cam.k))
-  // Layered intent names stay inside their cards. Only floating labels
-  // need a collision index when the background is reduced to dots.
   if (level.shapes || !o.layered || orbit) for (const n of visible) {
     if (n.type === 'subagent' || n.type === 'project' || n.type === 'goal' || (o.layered && n.type === 'step')) {
       boxes.insert({ x1: n.x - n.w - 6, y1: n.y - n.h - 6, x2: n.x + n.w + 6, y2: n.y + n.h + 6 })
@@ -1332,15 +1022,7 @@ export function paint(o: PaintOptions) {
     }
   }
 
-  // Only background facts share a frame budget. Intent titles are independent.
   let remainingFacts = level.maxLabels
-  /**
-   * A fact label has three tiers:
-   *  - `always`: the pointer/search/selection is on it — wider title, no budget;
-   *  - `focus`:  a fact on the selected node's chain — short, no budget, but it
-   *              still refuses to sit on top of another label;
-   *  - `budget`: a background label at a zoomed-in view — short and budgeted.
-   */
   const drawFactLabel = (n: GraphNode, alpha: number, tier: 'always' | 'focus' | 'budget'): void => {
     if (tier === 'budget' && remainingFacts <= 0) return
     const r = radiusOf(n)
@@ -1348,7 +1030,6 @@ export function paint(o: PaintOptions) {
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     if (o.pathMode) {
-      // Put the caption below the path so a selected title cannot cover an arrow.
       const label = fitText(ctx, n.label, 132)
       const labelWidth = ctx.measureText(label).width
       const y = n.y + r + 24
@@ -1363,14 +1044,9 @@ export function paint(o: PaintOptions) {
       ctx.fillText(label, n.x, y)
       return
     }
-    // The pointer asks for the name: give hover/selection more of the title
-    // before it is ellipsised. Background labels stay short so they do not
-    // crowd the map; a chain fact gets just enough to tell two facts apart.
     const text = tier === 'always' ? fitText(ctx, n.label, 260)
       : tier === 'focus' ? focusFactLabel(n.label) : clip(n.label, 26)
     const w = textWidth(ctx, text)
-    // A long name can run into the neighbouring pill, hiding both text
-    // and arrow. Prefer an uncluttered row above or below the selected dot.
     if (tier === 'always' && level.shapes) {
       const left = ((o.leftInset ?? 0) - cam.x) / cam.k
       const right = (width - (o.rightInset ?? 0) - cam.x) / cam.k
@@ -1411,9 +1087,6 @@ export function paint(o: PaintOptions) {
     }
   }
 
-  // ---- edges ----
-  // A fresh layout can keep every edge id while moving its endpoints.
-  // Limit reuse to the same simulation and placement revision.
   const reuse = o.settled
   if (curveOwner !== o.geometryOwner) {
     curveOwner = o.geometryOwner
@@ -1424,19 +1097,14 @@ export function paint(o: PaintOptions) {
 
   const namedEdges: GraphEdge[] = []
   for (const e of edgesInDrawOrder(edges)) {
-    // Placement-only (a completed goal's converging evidence/support lines):
-    // the goal node is the completion marker, the canvas draws no line into it.
     if (e.layoutOnly) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
-    // Both ends must have been revealed: an edge to a row the axis has not
-    // reached yet would draw a line into nothing.
     if (o.timeGate) {
       const gate = o.timeGate
       if (!revealedIn(gate.rank, gate.cursor, s.id) || !revealedIn(gate.rank, gate.cursor, t.id)) continue
     }
-    // Cheap reject before any geometry: both ends on the same outside side.
     if (
       (s.x < vp.x0 && t.x < vp.x0) ||
       (s.x > vp.x1 && t.x > vp.x1) ||
@@ -1463,16 +1131,9 @@ export function paint(o: PaintOptions) {
     const contrast = active ? 1 : pointer || o.selected ? 0.42 : e.mainLine ? 0.9 : 0.76
     const alpha = contrast * (active || !coldDimOn ? 1 : Math.min(dim(s.id), dim(t.id))) * Math.min(fadeIn(s.id), fadeIn(t.id))
     const intentEdge = kind === 'intent'
-    // A step→fact edge is one leaf of a fan: dozens of them must not out-shout
-    // the chain. They are thinner and quieter until the pointer or a selection
-    // makes that direction the subject.
     const fan = intentEdge && t.type === 'fact'
-    // 主干上的边单独提一档：整条链路按 1、2、3 的顺序读下来，跨节点的线必须是
-    // 最显眼的那几根，否则「高亮」只剩节点，读不出先后。
     const emphasized = active || e.mainLine === true
 
-    // At overview scale the shafts carry the structure. Keep the same cubic
-    // as hit-testing, but omit arrowheads, shadows and layered strokes.
     if (!level.shapes || ((orbit || (o.layered && cam.k < 0.55)) && !emphasized && !directlyConnected && e.status !== 'running')) {
       ctx.globalAlpha = alpha * (emphasized ? 1 : orbit ? 0.45 : 0.55)
       ctx.strokeStyle = edgeColor(e, palette)
@@ -1489,8 +1150,6 @@ export function paint(o: PaintOptions) {
     }
 
     const style = edgeStyle(e, palette)
-    // A single stroke retains the semantic dash and avoids stacked halos
-    // where a fan shares its first few pixels. Pins have two rails below.
     const scale = Math.max(cam.k, 0.5)
     ctx.globalAlpha = alpha * (!active && kind === 'delegation' ? 0.58 : fan && !active ? 0.85 : 1)
     ctx.strokeStyle = style.color
@@ -1504,8 +1163,6 @@ export function paint(o: PaintOptions) {
           ? [8 / cam.k, 4 / cam.k]
           : kind === 'supports'
             ? [3 / cam.k, 4 / cam.k]
-            // A blocked gate is dotted so it never reads as the long marching
-            // dashes of a live running edge (both are red by design).
             : kind === 'premise' && e.blocked
               ? [2 / cam.k, 3 / cam.k]
               : dashed
@@ -1524,8 +1181,6 @@ export function paint(o: PaintOptions) {
       ctx.stroke()
     }
 
-    // A pin is a solid *double* teal line: the second parallel stroke is what
-    // keeps it apart from the dashed reference at a glance.
     if (kind === 'pin') {
       const dx = t.x - s.x
       const dy = t.y - s.y
@@ -1539,12 +1194,8 @@ export function paint(o: PaintOptions) {
       ctx.stroke()
     }
 
-    // At rest keep the map clear. Only a directly inspected relation
-    // needs an arrow; chain context keeps its line weight.
     if (preview && (intentEdge || kind === 'brief' || kind === 'premise' ||
         kind === 'reference' || kind === 'pin' || kind === 'supports' || kind === 'goal')) {
-      // Use the tangent, leaving a narrow gap to the node outline. An
-      // overlapping pair has no room for a meaningful arrowhead.
       const dx = curve.tx - curve.c2x
       const dy = curve.ty - curve.c2y
       const len = Math.hypot(dx, dy)
@@ -1563,7 +1214,6 @@ export function paint(o: PaintOptions) {
       }
     }
 
-    // Travelling comet: the live work visibly moves from context to output.
     if (running && o.motion) {
       const phase = (o.time / 1100 + hashString(e.id) * 0.7) % 1
       drawComet(ctx, o, curve, phase, style.color, palette.labelInk)
@@ -1572,7 +1222,6 @@ export function paint(o: PaintOptions) {
   ctx.setLineDash([])
   ctx.lineDashOffset = 0
 
-  // ---- floating labels (intent steps + emphasised names) ----
   type Floating = {
     lx: number
     ly: number
@@ -1584,9 +1233,6 @@ export function paint(o: PaintOptions) {
   }
   const floaters: Floating[] = []
   ctx.font = `600 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
-  // Hover/selection names the relation it is on: a reference/pin must read as
-  // "引用"/"固定" and a hard prerequisite as "必要前提", because the same line
-  // used to mean both. Labels stay off the resting picture; the pointer asks.
   for (const e of namedEdges) {
     const kind = e.kind
     if (
@@ -1618,8 +1264,6 @@ export function paint(o: PaintOptions) {
       color: edgeStyle(e, palette).color,
     })
   }
-  // Dot-level zoom keeps the names of the nodes the operator is acting on: the
-  // glyph is a dot, so the label is the only identity left on screen.
   if (!level.shapes) {
     for (const n of visible) {
       if (n.type === 'fact' || n.type === 'step' || n.type === 'intent') continue
@@ -1658,8 +1302,6 @@ export function paint(o: PaintOptions) {
     ctx.fillText(label.text, lx, ly + 0.5)
   }
 
-  // ---- nodes ----
-  // Rings distinguish selection and hover even without the contrast change.
   for (const n of visible) {
     const color = nodeColor(n, palette)
     const foreground = adjacent.has(n.id) || n.id === pointer || n.id === o.selected ||
@@ -1675,7 +1317,6 @@ export function paint(o: PaintOptions) {
     const age = o.motion && born !== undefined ? o.time - born : 9999
     const entry = o.motion && age < 360 ? 0.55 + 0.45 * (age / 360) : 1
 
-    // Keep the title-bearing node even when other shapes become dots.
     if (!level.shapes && n.type !== 'intent' && !(o.layered && n.type === 'step')) {
       ctx.globalAlpha = alpha * fadeIn(n.id)
       const r = orbit && !isSel && !isHover && !isMatch && !keyboard
@@ -1684,8 +1325,6 @@ export function paint(o: PaintOptions) {
       ctx.arc(n.x, n.y, r, 0, TAU)
       ctx.fillStyle = color
       ctx.fill()
-      // A sealed goal keeps its shape channel even as a dot, so a zoomed-out map
-      // still shows where the engagement ended.
       if (n.type === 'goal' && n.status === 'met') {
         ctx.beginPath()
         ctx.arc(n.x, n.y, r + screenPad(cam.k, 3), 0, TAU)
@@ -1711,8 +1350,6 @@ export function paint(o: PaintOptions) {
         ctx.lineWidth = (keyboard ? 1.6 : isSel ? 1 : isActiveMatch ? 2.2 : 1.4) / cam.k
         ctx.stroke()
         if (isActiveMatch && !isSel) {
-          // A soft outer ring makes the active hit read as one subject rather
-          // than a louder version of the other matches.
           ctx.beginPath()
           ctx.arc(n.x, n.y, r + screenPad(cam.k, 7), 0, TAU)
           ctx.globalAlpha = alpha * 0.35
@@ -1722,8 +1359,6 @@ export function paint(o: PaintOptions) {
         }
       }
       if (n.type === 'fact' && (isSel || isHover || isMatch)) drawFactLabel(n, alpha, 'always')
-      // Status stays legible even at dot zoom: a withdrawn fact keeps its fact
-      // colour but is crossed out.
       if (n.type === 'fact' && n.withdrawn) {
         drawStatusCross(ctx, n, r, cam.k, colors.background)
       }
@@ -1734,7 +1369,6 @@ export function paint(o: PaintOptions) {
     ctx.globalAlpha = alpha * fadeIn(n.id)
 
 
-    // New node: expanding ripple, drawn under the glyph.
     if (o.motion && age < 1100 && n.type !== 'project') {
       const k = age / 1100
       const r = Math.max(radiusOf(n), 9) + k * 14
@@ -1747,9 +1381,6 @@ export function paint(o: PaintOptions) {
       ctx.globalAlpha = alpha * fadeIn(n.id)
     }
 
-    // A newly recorded fact gets one extra beat on top of the generic ripple: a
-    // soft halo behind the dot, so "evidence just landed" reads as a fact event
-    // rather than another node appearing. One-shot; it never loops.
     if (o.motion && n.type === 'fact' && age >= 0 && age < 900) {
       const t = age / 900
       ctx.beginPath()
@@ -1791,11 +1422,6 @@ export function paint(o: PaintOptions) {
       const x = n.x - n.w
       const y = n.y - n.h
       const r = 7
-      // A goal only reaches the map once it is met, and it is the operator's
-      // endpoint rather than another piece of work: give it a sealed look —
-      // a steady halo plus one slow breath, so it cannot be read as a running
-      // intent (whose pulse is 0.42s, five times faster). Reduced motion keeps
-      // the halo and drops the breath.
       const sealedGoal = n.type === 'goal' && n.status === 'met'
       if (sealedGoal) {
         const phase = o.motion ? 0.5 + 0.5 * Math.sin(o.time / 1600) : 0.5
@@ -1816,9 +1442,6 @@ export function paint(o: PaintOptions) {
       roundRect(ctx, x, y, w, h, r)
       ctx.fillStyle = sealedGoal ? palette.sealed : colors.surface
       ctx.fill()
-      // The main chain of the intent map gets a firmer outline, so "which way
-      // did the engagement actually go" reads before the labels do. Selection
-      // still outranks it.
       ctx.lineWidth = (isSel || n.mainLine ? 1.5 : 1.2) / Math.max(0.4, cam.k)
       ctx.strokeStyle = color
       ctx.stroke()
@@ -1843,16 +1466,10 @@ export function paint(o: PaintOptions) {
         ctx.globalAlpha = alpha
       }
 
-      // 药丸里的字一律画出来：选中态只按 selectionLabelAlpha 压暗链外标签，
-      // 不再整段跳过（跳过会留下有形状没字的药丸）。project 是画布语境节点，
-      // 不参与选中链压暗。
       const textAlpha = alpha * (n.type === 'project' ? 1 : labelAlpha(n.id))
       ctx.globalAlpha = textAlpha
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      // The label is pre-wrapped by measureNodes; a node measured before the
-      // wrap pass existed (tests, a stale model) still renders one ellipsised
-      // line instead of nothing.
       const lines =
         n.labelLines && n.labelLines.length > 0
           ? n.labelLines
@@ -1874,9 +1491,6 @@ export function paint(o: PaintOptions) {
         ctx.fillText(fitText(ctx, n.model!, w - 16), n.x, ty)
       }
       ctx.globalAlpha = alpha
-      // The seal badge sits on the top-right corner, outside the label box, so
-      // a long goal statement never collides with it. A check is shape, not
-      // colour: it survives greyscale and colour-blind palettes.
       if (sealedGoal) {
         const bx = x + w - 1
         const by = y + 1
@@ -1935,8 +1549,6 @@ export function paint(o: PaintOptions) {
         ctx.globalAlpha = alpha
       }
     } else if (n.type === 'ghost') {
-      // The un-produced end of an intent step: a small pulsing ring, never a
-      // pill. It disappears when the fact node replaces it.
       const pulse =
         n.status === 'running' && o.motion
           ? 0.55 + 0.45 * Math.sin(o.time / 320)
@@ -1954,12 +1566,6 @@ export function paint(o: PaintOptions) {
       ctx.globalAlpha = alpha
     } else {
       const r = radiusOf(n) * entry
-      // Halo for nodes that carry evidence. The graph projection clears
-      // evidence_ids from the fact body, so the count carried by the model
-      // (fact_meta) is the only honest source; asking the body made this branch
-      // unreachable on the page that actually draws it, while the node panel
-      // showed "证据 N" for the same node. A review record is not a state of the
-      // fact, so it paints no halo.
       if ((n.evidenceCount ?? 0) > 0) {
         ctx.beginPath()
         ctx.arc(n.x, n.y, r + 3, 0, TAU)
@@ -1975,9 +1581,6 @@ export function paint(o: PaintOptions) {
       ctx.lineWidth = Math.min(1 / cam.k, r * 0.28)
       ctx.strokeStyle = colors.background
       ctx.stroke()
-      // needs_review: the claim asserted a version newer than the last review.
-      // A dashed outer ring says "read this before trusting it" without touching
-      // the evidence halo above (which stays a soft fill).
       if (n.type === 'fact' && n.needsReview) {
         ctx.beginPath()
         ctx.arc(n.x, n.y, r + 4.5, 0, TAU)
@@ -1994,14 +1597,9 @@ export function paint(o: PaintOptions) {
       }
     }
 
-    // Step decorations live outside the shape branch: the chain-tree view draws
-    // a step as a pill, the force map as a diamond; both carry the same attempt
-    // count and "continued from an earlier session" arc.
     if (n.type === 'step') {
       const hw = o.layered ? n.w : 8
       const hh = o.layered ? n.h : 8
-      // Attempt badge: "×N" means the direction was retried, so the reader can
-      // tell one clean attempt from a path that was walked again.
       if (n.attempts && n.attempts > 1) {
         const bx = n.x + hw - 1
         const by = n.y - hh - 1
@@ -2018,7 +1616,6 @@ export function paint(o: PaintOptions) {
         ctx.textBaseline = 'middle'
         ctx.fillText(`×${Math.min(n.attempts, 99)}`, bx, by + 0.5)
       }
-      // Retry/resume arc: the step was continued from an earlier session.
       if (n.retried) {
         const top = n.y - hh - (o.layered ? 26 : 26)
         ctx.beginPath()
@@ -2039,9 +1636,6 @@ export function paint(o: PaintOptions) {
         }
         ctx.globalAlpha = alpha
       }
-      // Intent map badges: how many findings this direction produced, and how
-      // many branches a fold collapsed here. Both are counts on purpose — a fold
-      // that hid rows without saying how many would be a silent deletion.
       const aggregate = n.aggregate
       if (aggregate) {
         const bhh = o.layered ? n.h : 8
@@ -2071,25 +1665,16 @@ export function paint(o: PaintOptions) {
       }
     }
 
-    // 发起者 (second channel, shape only) and 本轮助手 satellites. Both are
-    // decorations: no node, edge, depth, layout input or selectable target.
     if (n.type === 'step' || n.type === 'ghost') {
       const decorationAlpha = alpha * fadeIn(n.id)
       drawOriginMark(ctx, n, o.layered, cam.k, decorationAlpha, palette)
       if (o.showHelpers !== false) drawHelperSatellites(ctx, n, o, decorationAlpha, cam.k, palette.helperMarker)
     }
 
-    // Hover/search get a quiet halo. A selected node uses the focus dim instead
-    // of a big ring: the related graph staying bright is the highlight. The
-    // ring hugs the drawn glyph (a ~2.5px screen-space pad); the old +6 world
-    // units read as a loud "big ring", and non-layered steps used to get a
-    // Math.hypot-sized circle around their diamond.
     if ((isHover || isMatch) && !isSel) {
       const ringPath = (pad: number) => {
         ctx.beginPath()
         if (n.type === 'step' && !o.layered) {
-          // Force-map steps are diamonds: trace the same rounded box rotated onto
-          // the diamond, so the ring sits just outside the glyph's real outline.
           const rr = 7 * entry * 0.72 + pad
           ctx.save()
           ctx.translate(n.x, n.y)
@@ -2102,7 +1687,6 @@ export function paint(o: PaintOptions) {
           n.type === 'project' ||
           (o.layered && n.type === 'step')
         ) {
-          // Pill nodes: follow the box (radius 7) at a 2.5px offset.
           roundRect(
             ctx,
             n.x - n.w - pad,
@@ -2112,7 +1696,6 @@ export function paint(o: PaintOptions) {
             7 + pad,
           )
         } else {
-          // Facts, ghosts and boundary leaves: a thin ring one pad outside the dot.
           ctx.arc(n.x, n.y, radiusOf(n) + pad, 0, TAU)
         }
       }
@@ -2129,8 +1712,6 @@ export function paint(o: PaintOptions) {
       }
     }
 
-    // Keep the node's own hue. A single fine outline leaves space for
-    // evidence and review markers without stacking white borders.
     if (isSel) {
       nodeRing(ctx, n, o.layered, screenPad(cam.k, n.needsReview ? 7 : 3))
       ctx.strokeStyle = color
@@ -2140,8 +1721,6 @@ export function paint(o: PaintOptions) {
       ctx.globalAlpha = alpha
     }
 
-    // Keyboard focus (canvas arrow keys) is a separate ring: the operator can
-    // move the focus without selecting, so it must be visible next to selection.
     if (keyboard) {
       nodeRing(ctx, n, o.layered, screenPad(cam.k, 4))
       ctx.strokeStyle = rings.keyboard
@@ -2150,15 +1729,6 @@ export function paint(o: PaintOptions) {
       ctx.stroke()
     }
 
-    // Labels for facts and boundary leaves: only what the pointer/search is on,
-    // or a genuinely zoomed-in view. The graph is a map, not a table; hover is
-    // the detail. A boundary leaf's label is what says why it is not a node
-    // (`未载入` expandable vs `引用缺失` gone from the ledger vs `已撤回`).
-    //
-    // Selecting a node also names the facts on its chain: before this, reading
-    // any fact meant opening the panel (a chain task cost one click per fact).
-    // The short label is the answer to "which fact is this", nothing more; a
-    // closure too large for a readable map stays unlabelled.
     const onChain =
       n.type === 'fact' && (directLabels?.has(n.id) || o.pathMode || (o.focus?.has(n.id) && o.focus.size <= FOCUS_LABEL_MAX))
     if (
@@ -2167,13 +1737,10 @@ export function paint(o: PaintOptions) {
     ) {
       const tier: 'always' | 'focus' | 'budget' =
         isSel || isHover || isMatch ? 'always' : onChain ? 'focus' : 'budget'
-      // 链外的事实标签同样保留，只随选中态压暗（不再直接跳过）。
       drawFactLabel(n, alpha * labelAlpha(n.id), tier)
     }
   }
 
-  // Diamond layouts put titles next to the glyph. Reserve clear space for
-  // focused titles first, then draw those titles last so they stay legible.
   if (!o.layered || orbit) {
     const priority = (n: GraphNode) => n.id === o.hovered ? 0 : n.id === o.selected || n.id === o.keyboardFocus ||
       n.id === o.activeMatch ? 1 : o.focus?.has(n.id) ? 2 : n.mainLine || n.status === 'running' ? 3 : 4
@@ -2215,8 +1782,6 @@ export function paint(o: PaintOptions) {
       const sign = n.y * cam.k + cam.y + offset + 12 > height ? -1 : 1
       let y = n.y * cam.k + sign * offset
       let clear = false
-      // A neighbour on the same orbit often occupies both vertical slots.
-      // Try the radial sides as well before using a compact unboxed title.
       const outward = n.x >= 0 ? 1 : -1
       const slots = orbit ? 10 : 4
       for (let slot = 0; slot < slots; slot++) {
@@ -2233,8 +1798,6 @@ export function paint(o: PaintOptions) {
         clear = true
         break
       }
-      // In a crowd keep the name at graph scale, without an opaque box
-      // covering adjacent nodes. Never discard a name to meet a frame budget.
       if (!clear && rank > 1) {
         ctx.save()
         const scale = Math.min(1, cam.k)
@@ -2244,7 +1807,6 @@ export function paint(o: PaintOptions) {
         ctx.fillText(label, x / scale, (n.y * cam.k + sign * (Math.max(2, 8 * cam.k) + 12 * scale)) / scale)
         ctx.restore()
       } else {
-        // Leaders are below the labels and carry no arrow or relation semantics.
         const dy = y - n.y * cam.k
         if (Math.abs(dy) > offset + 1) {
           ctx.globalAlpha = dim(n.id) * 0.5
@@ -2273,9 +1835,6 @@ export function paint(o: PaintOptions) {
     ctx.restore()
   }
 
-  // Warnings badge: a small amber disc with a count, drawn last so it sits on
-  // top of every node family. Hover/selection still reads the full text in the
-  // inspector; the badge is only "this direction has something to read".
   for (const n of visible) {
     const count = n.warnings?.length ?? 0
     if (count === 0) continue
@@ -2318,10 +1877,6 @@ export function paint(o: PaintOptions) {
   ctx.globalAlpha = 1
   ctx.restore()
 
-  // Depth labels are screen-space: readable at any zoom, never clipped by the
-  // fit padding, and fixed while panning. The top corners are occupied by the
-  // DOM filter card (left) and the view controls (right); a label that would sit
-  // under one of them is dropped instead of peeking out from behind it.
   if (o.layered && o.bands.length > 0) {
     ctx.font = `600 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
     ctx.textAlign = 'center'
@@ -2364,17 +1919,10 @@ function findingBadgeAt(n: GraphNode, layered: boolean) {
   return { x: n.x - (layered ? n.w : 8) + 1, y: n.y - (layered ? n.h : 8) - 1 }
 }
 
-/**
- * Where the provenance mark sits: the pill's top-left corner in the chain-tree
- * view (the top-right corner already carries retry/attempt/warning badges), just
- * left of the force-map diamond, or the ghost ring's top-left diagonal. The mark
- * is deliberately outside the label box so a long title never collides with it.
- */
 function originMarkAt(n: GraphNode, layered: boolean): { x: number; y: number; r: number } {
   if (n.type === 'ghost') return { x: n.x - 9, y: n.y - 9, r: 3.2 }
   const r = 4.2
   if ((n.aggregate?.findings ?? 0) > 0) {
-    // The count owns the corner. Leave room for both strokes and a gap.
     const badge = findingBadgeAt(n, layered)
     return { x: badge.x - FINDING_RADIUS - r - 4, y: badge.y, r }
   }
@@ -2399,7 +1947,6 @@ function drawOriginMark(
   ctx.fillStyle = palette.originMarker
   ctx.lineWidth = 1.3 / Math.max(camK, 0.5)
   if (shape === 'diamond') {
-    // 实心菱形: commander
     ctx.beginPath()
     ctx.moveTo(x, y - r)
     ctx.lineTo(x + r, y)
@@ -2408,7 +1955,6 @@ function drawOriginMark(
     ctx.closePath()
     ctx.fill()
   } else if (shape === 'circle') {
-    // 空心圆: executor (peer-launch)
     ctx.beginPath()
     ctx.arc(x, y, r, 0, TAU)
     ctx.fillStyle = palette.labelBg
@@ -2417,7 +1963,6 @@ function drawOriginMark(
     ctx.arc(x, y, r, 0, TAU)
     ctx.stroke()
   } else {
-    // 双环: operator
     ctx.beginPath()
     ctx.arc(x, y, r, 0, TAU)
     ctx.fillStyle = palette.labelBg
@@ -2432,13 +1977,6 @@ function drawOriginMark(
   ctx.restore()
 }
 
-/**
- * Native-subagent satellites: at most three dots plus the real count ("助×N"),
- * at the step pill's top-right / above-right of the force diamond or ghost ring.
- * `active > 0` breathes slowly (a live helper is being waited on); with reduced
- * motion the shape stays and the pulse goes. Drawing-only: nothing here can be
- * selected and nothing joins the layout.
- */
 function drawHelperSatellites(
   ctx: CanvasRenderingContext2D,
   n: GraphNode,
@@ -2465,7 +2003,6 @@ function drawHelperSatellites(
     ctx.arc(base.x + i * 6, base.y + (i % 2 === 0 ? 0 : 1.5), 2.1, 0, TAU)
     ctx.fill()
   }
-  // Auxiliary counts have their own zoom threshold.
   if (o.layered || o.showLabels || camK >= LOD_HELPER_COUNT_K) {
     ctx.globalAlpha = alpha * pulse
     ctx.fillStyle = markerColor
@@ -2477,7 +2014,6 @@ function drawHelperSatellites(
   ctx.restore()
 }
 
-/** A comet moving along one edge: context → step → produced fact. */
 function drawComet(
   ctx: CanvasRenderingContext2D,
   o: PaintOptions,
@@ -2488,8 +2024,6 @@ function drawComet(
 ) {
   const r = 3.2 / Math.max(o.cam.k, 0.5)
   const at = (t: number) => pointOnCurve(curve, t)
-  // A contrasting core over a coloured halo reads on top of both the dashed
-  // running edge and the node colours; the tail makes the direction obvious.
   const head = at(phase)
   ctx.beginPath()
   ctx.arc(head.x, head.y, r * 2.1, 0, TAU)

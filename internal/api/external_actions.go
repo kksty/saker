@@ -47,10 +47,6 @@ func (s *Server) beginAction(w http.ResponseWriter, r *http.Request) {
 		Key       string `json:"idempotency_key"`
 		Name      string `json:"name"`
 		Reference string `json:"reference"`
-		// EntityRef is the recorded entity this action acts on (the same identity
-		// an intent names in interest_entity_refs and a fact carries in
-		// entity_ref). Optional: when absent the board shows the action's entity
-		// association as unknown instead of guessing it from name/reference.
 		EntityRef string `json:"entity_ref"`
 	}
 	if json.NewDecoder(r.Body).Decode(&req) != nil {
@@ -110,16 +106,10 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, status, err.Error())
 		return
 	}
-	// A resubmission of the same outcome is a success, and saying so is the
-	// point: a closeout that treats "already recorded" as a failure reports a
-	// problem where the ledger is correct. The body stays the action so existing
-	// callers keep working; the header is for a client that wants to tell the two
-	// apart.
 	if duplicate {
 		w.Header().Set("X-Saker-Duplicate-Result", "1")
 	}
 	writeJSON(w, 200, out)
-	// No commander wake: only explicitly registered waits become ready.
 	if !duplicate {
 		go s.pump()
 	}

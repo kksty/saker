@@ -41,8 +41,6 @@ test('unattributed runs remain individually accessible', () => {
 })
 
 test('running groups move above newer finished groups without changing their histories or selection', () => {
-  // Recent completions used to bury live executors. A support role may also
-  // have a live run alongside a newer completed attempt.
   const previous = [run('executor', 10), run('other', 30, { intent_id: 'intent-b' })]
   const selected = groupRunHistory(previous)[0].key
   const groups = groupRunHistory([
@@ -78,8 +76,6 @@ test('missing explicit links never silently display an unrelated run', () => {
 })
 
 test('failure order uses recorded finish time across timestamp offsets', () => {
-  // A long run can fail after a later-started run, and offsets make raw string
-  // ordering unreliable for choosing the most recent failure.
   const groups = groupRunHistory([
     run('later-start', 20, { status: 'failed', ended_at: '2026-11-10T08:01:00+08:00' }),
     run('last-failed', 0, { status: 'failed', ended_at: '2026-11-10T00:02:00Z', intent_id: 'intent-b' }),
@@ -113,8 +109,6 @@ test('the runs list names the executor the commander dispatched to, with partici
   assert.equal(executor.participantID, 'pt_in_a484fc1d')
   assert.equal(executor.sessionID, '9da4e9bb76501b6b364c7345664e6c5a')
   assert.equal(executor.detail, '执行者 pt_in_a484fc1d · 会话 9da4e9bb76…')
-  // Participants may load after runs: the executor id is still derivable from
-  // the intent id, and the missing title falls back honestly.
   const early = runExecutor(run('r2', 0, { intent_id: 'in_a484fc1d', session_id: '' }), undefined, new Map())
   assert.equal(early.participantID, 'pt_in_a484fc1d')
   assert.equal(early.label, 'in_a484fc1d')
@@ -142,7 +136,6 @@ test('participants are indexed by the intent they execute', () => {
   assert.equal(byIntent.size, 1, 'the commander has no intent and is not an executor entry')
 })
 
-// A leftover session overrode a newly chosen group. Preserve independent filters.
 test('switching groups clears the previous deep link', () => {
   const query = runSelectionQuery('?view=runs&run_status=failed&run=a&session=s&call=c', { group: 'b/2' })
   assert.deepEqual(Object.fromEntries(new URLSearchParams(query)), {
@@ -150,7 +143,6 @@ test('switching groups clears the previous deep link', () => {
   })
 })
 
-// Consuming a call used to drop the historical selection on the next render.
 test('consuming a session call pins the exact historical run', () => {
   const query = runSelectionQuery('?session=s&call=c&run_group=g', { run: 'old' })
   assert.equal(query, 'run=old')
@@ -158,7 +150,6 @@ test('consuming a session call pins the exact historical run', () => {
   assert.equal(selectRunHistory(groups, new URLSearchParams(query).get('run'), null).run?.id, 'old')
 })
 
-// Session links must not fall through to the newest attempt when the session is missing.
 test('session history resolves an older attempt or shows no selection', () => {
   const groups = groupRunHistory([run('latest', 20), run('old', 0, { session_id: 's' })])
   assert.equal(selectRunHistory(groups, null, null, 's').run?.id, 'old')
@@ -167,8 +158,6 @@ test('session history resolves an older attempt or shows no selection', () => {
 })
 
 test('a secondary participant for the same intent cannot replace the stable executor address', () => {
-  // Imported participant lists can contain more than one address for an intent.
-  // Both response orders must show the same worker as the executor roster.
   const owner = people[1]
   const alias = { ...owner, id: 'other' }
   for (const rows of [[owner, alias], [alias, owner]]) {

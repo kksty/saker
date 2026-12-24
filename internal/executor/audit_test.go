@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// TestAuditCommandHasNoAgentSubcommand pins the difference that made a plain
-// "bin points at cyber-audit" node impossible: the audit binary runs the audit
-// directly, and its report directory must be per run (D47).
 func TestAuditCommandHasNoAgentSubcommand(t *testing.T) {
 	a := Audit{Extra: []string{"--debug"}, Timeout: 90 * time.Second}
 	args := a.command("/cases/i-1", "audit-1", ".saker/audit-prompt.txt", []string{"src-audit"})
@@ -29,8 +26,6 @@ func TestAuditCommandHasNoAgentSubcommand(t *testing.T) {
 		"-s src-audit",
 		"--debug",
 	} {
-		// filepath.Join on Windows renders /cases/i-1\audit-1, so compare the
-		// report flag by its final segment instead of the full path.
 		if strings.Contains(want, "/cases/i-1") {
 			continue
 		}
@@ -46,9 +41,6 @@ func TestAuditCommandHasNoAgentSubcommand(t *testing.T) {
 	}
 }
 
-// The imported grade is mapped once, at import: a critical finding keeps its
-// own tier (it is not folded down), and an info-tier observation becomes a note
-// with no grade instead of a vulnerability.
 func TestImportAuditFactsMapsSeverityAtImport(t *testing.T) {
 	dir := t.TempDir()
 	report := "audit-20260102-000000"
@@ -93,9 +85,6 @@ func TestImportAuditFactsMapsSeverityAtImport(t *testing.T) {
 	}
 }
 
-// TestImportAuditFacts is the contract between the audit report and the ledger:
-// confirmed/candidate become vuln facts, inconclusive becomes a note, dismissed
-// is dropped, and only citations that exist are attached.
 func TestImportAuditFacts(t *testing.T) {
 	dir := t.TempDir()
 	report := "audit-20260101-000000"
@@ -179,8 +168,6 @@ func TestImportAuditFacts(t *testing.T) {
 	if second.SourceRef != "report:"+report+"#AUD-002" {
 		t.Fatalf("inconclusive source_ref = %q", second.SourceRef)
 	}
-	// The second run appends rather than replacing: a retry declares its own
-	// findings only, and the ledger reads from its stored offset.
 	if again, err := importAuditFacts(dir, report); err != nil || again.Imported != 2 {
 		t.Fatalf("re-import = %+v, %v", again, err)
 	}
@@ -190,8 +177,6 @@ func TestImportAuditFacts(t *testing.T) {
 	}
 }
 
-// TestImportAuditFactsWithoutReport: a failed or report-less run must not
-// invent facts. "No file" is its own status, not an empty result.
 func TestImportAuditFactsWithoutReport(t *testing.T) {
 	imp, err := importAuditFacts(t.TempDir(), "audit-none")
 	if err != nil || imp.Status != AuditImportNotProduced || imp.Total != 0 || imp.Imported != 0 {
@@ -202,10 +187,6 @@ func TestImportAuditFactsWithoutReport(t *testing.T) {
 	}
 }
 
-// Four zero-ish outcomes that used to be one silent (0,0,nil): no file, an
-// unreadable file, malformed JSON, and an explicitly empty array. Only the
-// last is a result; the others are reasons the count is zero. The original
-// findings.json is preserved in every case.
 func TestImportAuditFactsDistinguishesZeroOutcomes(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -222,8 +203,6 @@ func TestImportAuditFactsDistinguishesZeroOutcomes(t *testing.T) {
 		{
 			name: "unreadable",
 			setup: func(t *testing.T, dir, report string) {
-				// A directory at the file's path exists but has no readable bytes
-				// as a findings array; os.ReadFile fails and the path is still there.
 				if err := os.MkdirAll(filepath.Join(dir, report, "findings.json"), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -276,8 +255,6 @@ func TestImportAuditFactsDistinguishesZeroOutcomes(t *testing.T) {
 	}
 }
 
-// A JSON null is not the explicit empty array: it has no findings collection at
-// all, so it is a format error rather than "the audit found nothing".
 func TestImportAuditFactsRejectsNullFindings(t *testing.T) {
 	dir := t.TempDir()
 	report := "audit-null"
@@ -291,9 +268,6 @@ func TestImportAuditFactsRejectsNullFindings(t *testing.T) {
 	}
 }
 
-// The imported count is facts.jsonl lines, not verified conclusions: confirmed
-// rows become vuln facts, inconclusive rows become notes, dismissed rows are
-// dropped. The summary must say the difference instead of equating them.
 func TestImportAuditFactsReportsRowsVersusConclusions(t *testing.T) {
 	dir := t.TempDir()
 	report := "audit-mixed"
@@ -318,11 +292,6 @@ func TestImportAuditFactsReportsRowsVersusConclusions(t *testing.T) {
 	}
 }
 
-// The import outcome must reach the run's record, not just the function's return
-// value: a done run's Result.Text is not persisted by settlement. The status line
-// is journaled for every outcome, and only the anomaly statuses become a run
-// warning (so the operator can see why a zero import is not "the audit was
-// clean"); an explicit empty array stays quiet on purpose.
 func TestAuditImportOutcomeReachesRunEvents(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -351,7 +320,6 @@ func TestAuditImportOutcomeReachesRunEvents(t *testing.T) {
 	}
 }
 
-// writeAuditFindings lays down one report directory with the given findings body.
 func writeAuditFindings(t *testing.T, dir, report, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, report), 0o755); err != nil {
@@ -363,9 +331,6 @@ func writeAuditFindings(t *testing.T, dir, report, body string) {
 }
 
 func TestAuditRelRejectsEscapes(t *testing.T) {
-	// The Windows forms are rejected on Linux too: a report citation is portable
-	// material, and the reading host's separator must not turn an absolute path
-	// into a relative one (P0-6, same assertion on both platforms).
 	for _, bad := range []string{"", "../x", "evidence/../../x", "/etc/passwd", `C:\Windows\win.ini`, `C:\Windows/win.ini`, `\\server\share\x`, "c:win.ini", "a/./b"} {
 		if _, ok := auditRel(bad); ok {
 			t.Fatalf("auditRel(%q) accepted an escaping path", bad)
@@ -378,9 +343,6 @@ func TestAuditRelRejectsEscapes(t *testing.T) {
 	}
 }
 
-// Two findings that cite the same report file are still two findings. The old
-// evidence-overlap guard silently dropped the second one; identity now comes
-// from source_ref, not from which file the finding happened to quote.
 func TestImportAuditFactsKeepsFindingsThatShareEvidence(t *testing.T) {
 	dir := t.TempDir()
 	report := "audit-shared"
@@ -422,8 +384,6 @@ func TestImportAuditFactsKeepsFindingsThatShareEvidence(t *testing.T) {
 	}
 }
 
-// A finding without evidence still has an identity when the report gives it an
-// id; the ledger dedupes on that ref, not by dropping evidence-less rows.
 func TestImportAuditFactsKeepsFindingsWithoutEvidence(t *testing.T) {
 	dir := t.TempDir()
 	report := "audit-bare"

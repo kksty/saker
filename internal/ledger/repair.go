@@ -14,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// CursorRepair only advances past declarations already preserved verbatim in
-// the ledger. It never re-applies historical claims or invalidates reviews.
 type CursorRepair struct {
 	Before    int64                `json:"before"`
 	Through   int64                `json:"through"`
@@ -30,8 +28,6 @@ type CursorRepair struct {
 	Warnings  []string             `json:"warnings,omitempty"`
 }
 
-// UnconfirmedHandoff locates a declaration whose current ledger state could
-// not be confirmed against the unconsumed handoff file.
 type UnconfirmedHandoff struct {
 	DeclarationID string   `json:"declaration_id"`
 	SourceRef     string   `json:"source_ref,omitempty"`
@@ -92,8 +88,6 @@ func checkRepairFact(db store.DB, caseRoot, workDir, intentID string, df Declare
 			continue
 		}
 		matches++
-		// Settlement supplies a non-nil evidence list. Using the live-read
-		// form here would mark an already preserved declaration as pending.
 		evidenceIDs := f.EvidenceIDs
 		if len(df.Evidence) > 0 && evidenceIDs == nil {
 			evidenceIDs = []string{}
@@ -156,9 +150,6 @@ func CommitCursorRepair(workDir string, p CursorRepair) error {
 	return CommitDeclared(workDir, p.Through)
 }
 
-// A repair never discards a valid, uncommitted playbook. Invalid references are
-// not automatically reinterpreted; normal settlement can skip them with its
-// diagnostic, while the offline repair remains conservative.
 func checkRepairPlaybook(db store.DB, intentID string, df DeclaredFact) string {
 	var refs []string
 	for _, ref := range df.FromFactIDs {

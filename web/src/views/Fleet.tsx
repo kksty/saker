@@ -54,7 +54,6 @@ function openProject(id: string, opts: { view?: string; run?: string; intent?: s
   window.location.assign(`/p/${encodeURIComponent(id)}/${qs ? `?${qs}` : ''}${hash}`)
 }
 
-/** Commander phase → the one status vocabulary every list shares. */
 function phaseStatus(phase: string): StatusKind {
   if (isPhaseActive(phase)) return 'running'
   if (phase === 'paused') return 'warning'
@@ -63,7 +62,6 @@ function phaseStatus(phase: string): StatusKind {
   return 'idle'
 }
 
-/** Direction / run status → the same status vocabulary. */
 function openTimelineRun(project: string, run?: string) {
   openProject(project, run ? { view: 'runs', run } : {})
 }
@@ -97,15 +95,6 @@ const STATUS_TEXT: Record<string, string> = {
   parked: '停放',
 }
 
-/**
- * One project row in the density-first table: the name is the entity, the
- * status and commander columns say what it is doing now, and the last columns
- * carry the numbers an operator compares across projects. The previous
- * per-project card repeated the same labels once per card and pushed the
- * comparison off-screen. The two things that must survive the switch are the
- * link into the project and the pause reason, so both live in the first two
- * cells instead of in a hover-only tooltip.
- */
 function ProjectRound({ project }: { project: FleetProject }) {
   const dec = project.decider
   const phase = phaseOf(dec)
@@ -303,8 +292,6 @@ function rowStart(row: Row): number {
 
 function openRow(row: Row) {
   if (row.kind === 'open') {
-    // The graph selects by graph key: a bare id is not in model.byId, so the
-    // page would open with nothing selected. `s:` is the step/intent key.
     openProject(row.project.id, { view: 'graph', intent: `s:${row.task.id}` })
     return
   }
@@ -315,7 +302,6 @@ function openRow(row: Row) {
   openProject(row.project.id, { view: 'runs', run: row.run.id })
 }
 
-/** The row list: live directions first, then queued, then what just finished. */
 const TasksTable = memo(function TasksTable({
   projects,
   nodeFilter,
@@ -342,9 +328,6 @@ const TasksTable = memo(function TasksTable({
       }
       if (!onlyRunning) {
         for (const task of project.open) {
-          // A queued direction has no node yet (the fleet projection only
-          // assigns one once it runs), so a node filter must not hide it: the
-          // 待派 count above still includes it.
           open.push({ key: `o:${project.id}:${task.id}`, kind: 'open', project, task })
         }
         let finished = 0
@@ -381,10 +364,6 @@ const TasksTable = memo(function TasksTable({
   }
 
   return (
-    // Guide `responsive-table`: the scroll container is the region that carries
-    // the accessible name, is focusable so a keyboard can scroll it, and is the
-    // container-query context for the column set (container, not viewport, so
-    // the table adapts when the console is docked narrow).
     <div
       role="region"
       aria-labelledby="fleet-tasks-caption"
@@ -395,8 +374,7 @@ const TasksTable = memo(function TasksTable({
         <caption id="fleet-tasks-caption" className="sr-only">
           每条运行：项目、运行、状态、时长、上下文占用、事件数、token
         </caption>
-        {/* Sticky needs an opaque fill of its own; `border-collapse: separate`
-            keeps cell borders painted while the header moves over the rows. */}
+        { }
         <thead className="sticky top-0 z-10 bg-surface-2 text-left text-xs font-medium text-ink-3">
           <tr>
             <th scope="col" className="hidden w-[130px] border-b border-hairline px-2.5 py-2 font-medium @sm:table-cell">
@@ -626,8 +604,6 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
   const [onlyRunning, setOnlyRunning] = useState(false)
 
   const data = fleet.data
-  // The wire format is Go's: an empty slice marshals as null, not []. Normalise
-  // once here so every consumer can treat the lists as arrays.
   const projects = useMemo(
     () =>
       (data?.projects ?? []).map((p) => ({
@@ -646,8 +622,6 @@ export function Fleet({ fleet }: { fleet: AsyncState<FleetResponse> }) {
     [projects, projectFilter],
   )
 
-  // The timeline is node-aware: filtering by node drops the other nodes' bars
-  // and adjusts the lane's running count instead of hiding the project.
   const timelineProjects = useMemo(
     () => filteredProjects.map(project => fleetLane(project, nodeFilter)),
     [filteredProjects, nodeFilter],

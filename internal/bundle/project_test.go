@@ -17,8 +17,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// seedProject builds a project directory with the durable files a real
-// engagement has, plus the runtime files a transfer must not carry.
 func seedProject(t *testing.T) (dir string, st *store.Store, proofDigest string) {
 	t.Helper()
 	dir = filepath.Join(t.TempDir(), "projects", "p-test")
@@ -157,7 +155,6 @@ func TestProjectExportImportRoundTrip(t *testing.T) {
 		t.Fatalf("imported project must be paused: %s", raw)
 	}
 
-	// The ledger is readable from the receiver's copy and still names the proof.
 	copyStore, err := store.OpenSQLite(filepath.Join(target, "ledger.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -238,10 +235,6 @@ func TestProjectImportRejectsEvidenceDigestConflict(t *testing.T) {
 	if _, err := ExportProject(dir, st, archive, "test"); err != nil {
 		t.Fatal(err)
 	}
-	// Rebuild the archive with different proof bytes and update every manifest
-	// hash, so the zip's own integrity check passes. Only the ledger's evidence
-	// digest can catch that these are not the admitted bytes: exactly the
-	// "internally consistent but lying" archive import must refuse.
 	entries := readZipEntries(t, archive)
 	byName := make(map[string][]byte, len(entries))
 	var m ProjectManifest
@@ -271,10 +264,6 @@ func TestProjectImportRejectsEvidenceDigestConflict(t *testing.T) {
 	}
 }
 
-// docs/07 §3's "版本不兼容" row: an archive written by a newer format is refused
-// with a reason naming both the package version and the supported version, and
-// no project directory is created. The archive itself is left byte-for-byte
-// unchanged.
 func TestProjectImportRejectsUnsupportedVersion(t *testing.T) {
 	dir, st, _ := seedProject(t)
 	archive := filepath.Join(t.TempDir(), "p-test.sakerproj")
@@ -360,7 +349,6 @@ func TestCleanTransferRootRemovesCrashedStaging(t *testing.T) {
 			t.Fatalf("staging survived: %s: %v", path, err)
 		}
 	}
-	// Only project-* staging is this helper's business.
 	if _, err := os.Stat(other); err != nil {
 		t.Fatalf("unrelated entry removed: %s: %v", other, err)
 	}
@@ -376,8 +364,6 @@ func TestCleanTransferRootKeepsCompletedArchives(t *testing.T) {
 	if err := os.WriteFile(archive, []byte("export"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A process can crash while receiving the body, before creating an import
-	// staging directory.
 	root := filepath.Join(data, ".transfer")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -464,8 +450,6 @@ func corruptZipEntry(t *testing.T, path, name string, body []byte) {
 	writeZipEntries(t, path, entries)
 }
 
-// Boot sweep after an interrupted upload must clean the staging file a previous
-// build left behind.
 func TestCleanTransferRootRemovesAbandonedUpload(t *testing.T) {
 	data := t.TempDir()
 	root := filepath.Join(data, ".transfer")

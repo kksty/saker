@@ -42,8 +42,6 @@ func TestClaimOnlyFromPendingOrParked(t *testing.T) {
 	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusParked }); err != nil {
 		t.Fatal(err)
 	}
-	// Parked claims directly: running it again is the explicit decision, and
-	// the claim clears the park snapshot.
 	got2, _, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
 	if err != nil {
 		t.Fatalf("parked must be claimable: %v", err)
@@ -84,7 +82,6 @@ func TestUpdateFactKeepsIdentityAndVersionsTheClaim(t *testing.T) {
 	if f.ClaimVersion != 1 || f.ClaimHash == "" {
 		t.Fatalf("new fact claim version = %d hash=%q", f.ClaimVersion, f.ClaimHash)
 	}
-	// Bookkeeping and display fields are not the claim: the version must hold.
 	if _, err := s.UpdateFact(f.ID, func(x *model.Fact) { x.Title = "/admin 越权（改标题）" }); err != nil {
 		t.Fatal(err)
 	}
@@ -104,9 +101,6 @@ func TestUpdateFactKeepsIdentityAndVersionsTheClaim(t *testing.T) {
 	}
 }
 
-// Declaration identity comes from the writer: a source ref outranks the
-// declaration id, a line that later gains one adopts its own row, and two
-// different declarations never merge because their titles match.
 func TestFindDeclarationUsesWriterIdentity(t *testing.T) {
 	s := open(t)
 	first, err := s.AddFact(model.Fact{
@@ -133,7 +127,6 @@ func TestFindDeclarationUsesWriterIdentity(t *testing.T) {
 		t.Fatal("a declaration without any identity must not resolve")
 	}
 
-	// Same title, different declaration ids: two observations, not one.
 	plainA, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "vuln", Title: "先声明后导入", DeclarationID: "obs-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -145,8 +138,6 @@ func TestFindDeclarationUsesWriterIdentity(t *testing.T) {
 	if plainA.ID == plainB.ID {
 		t.Fatal("different declarations with one title merged")
 	}
-	// The report import later supplies a source ref for obs-1: it adopts the
-	// row recorded for that declaration instead of adding a second fact.
 	if got, ok := s.FindDeclaration("in_1", "report:r1#AUD-003", "obs-1"); !ok || got.ID != plainA.ID {
 		t.Fatalf("accepted row was not adopted: %+v %v", got, ok)
 	}
@@ -155,10 +146,6 @@ func TestFindDeclarationUsesWriterIdentity(t *testing.T) {
 	}
 }
 
-// An unrecorded origin must stay unrecorded: the old write path filled
-// "heuristic", which made an unknown source look like a known fallback
-// extraction (and inflated the board's heuristic count). A historical
-// "heuristic" row stays heuristic; nothing is rewritten in either direction.
 func TestAddFactLeavesUnknownOriginUnrecorded(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "note", Title: "x"})
@@ -183,9 +170,6 @@ func TestAddFactLeavesUnknownOriginUnrecorded(t *testing.T) {
 	}
 }
 
-// verifiedSupport creates a reviewable fact carrying original evidence. Goal and
-// input fixtures use this: the only rules they need are "exists, not withdrawn,
-// has evidence", so no review record is required to build one.
 func verifiedSupport(t *testing.T, s *Store, evidenceID, title string) model.Fact {
 	t.Helper()
 	f, err := s.AddFact(model.Fact{Kind: "vuln", Title: title, EvidenceIDs: []string{evidenceID}})
@@ -195,9 +179,6 @@ func verifiedSupport(t *testing.T, s *Store, evidenceID, title string) model.Fac
 	return f
 }
 
-// proof admits one preserved evidence row for a fixture finding. A vuln/cred
-// fact that a test reviews must cite material a reviewer can replay; the store
-// records the pass either way, so the fixture makes the review meaningful.
 func proof(t *testing.T, s *Store, intentID string) string {
 	t.Helper()
 	ev, err := s.AddEvidence(model.Evidence{
@@ -254,9 +235,6 @@ func TestPinGoalRequiresRealEvidenceAndReason(t *testing.T) {
 	}
 }
 
-// A wrong stamp has to be reversible: the goal returns to the open list and the
-// receipt leaves with the stamp, because a reason next to "未达成" would read as
-// if the goal were still met (D98).
 func TestReopenGoalWithdrawsTheStamp(t *testing.T) {
 	s := open(t)
 	ev, err := s.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -319,9 +297,6 @@ func mustFact(t *testing.T, s *Store, f model.Fact) {
 	}
 }
 
-// The two writers are not equal: a commander nomination only creates a
-// candidate or refines one, while an executor declaration (a run that used the
-// tactic) confirms, overwrites and revives the same row (D70).
 func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 	s := open(t)
 	cand, changed, err := s.UpsertPlaybook(model.Playbook{
@@ -376,8 +351,6 @@ func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 	}
 }
 
-// An empty ledger file is corruption, not a new project. Treating it as empty
-// let the next write overwrite the only copy and silently zero the engagement.
 func TestOpenRejectsAnEmptyLedgerFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	if err := os.WriteFile(path, []byte("  \n"), 0o644); err != nil {
@@ -386,7 +359,6 @@ func TestOpenRejectsAnEmptyLedgerFile(t *testing.T) {
 	if _, err := Open(path); err == nil {
 		t.Fatal("an existing empty ledger must be an error, not a fresh start")
 	}
-	// Nothing was written over it.
 	if b, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(b)) != "" {
 		t.Fatalf("Open modified the corrupt file: %q %v", b, err)
 	}
@@ -406,13 +378,6 @@ func TestOpenRejectsNullLedgerWithoutModifyingIt(t *testing.T) {
 	}
 }
 
-// A snapshot is taken while runs keep writing (a dispatch builds its prompt
-// from it). It must not alias the live rows: in-place updates would otherwise
-// change a prompt or a report after it was frozen, and read/write races would
-// follow. This is the unit-level proof that the copy is detached.
-// The harness reports the window with the first usage event; the live run must
-// carry it before it settles so the console pressure bar has a denominator
-// (D80).
 func TestProgressWindowIsVisibleWhileTheRunIsLive(t *testing.T) {
 	s := open(t)
 	run, err := s.AddRun(model.Run{Purpose: "commander"})
@@ -478,10 +443,6 @@ func TestOpenRefusesUnsupportedSQLiteSchema(t *testing.T) {
 	}
 }
 
-// RunFacts is the evaluator stop line's live read: only this run's rows, as
-// detached copies. Reading the whole ledger (Snapshot) per eval round would copy
-// every fact in the project, and a row not detached could be mutated by a later
-// write while the caller holds it.
 func TestRunFactsScopesToTheRun(t *testing.T) {
 	s := open(t)
 	mine, err := s.AddFact(model.Fact{Kind: "vuln", Title: "本轮结论", SourceRunID: "r_1"})
@@ -498,8 +459,6 @@ func TestRunFactsScopesToTheRun(t *testing.T) {
 	if got := s.RunFacts(""); got != nil {
 		t.Fatalf("RunFacts(\"\") = %+v, want nil", got)
 	}
-	// The copy is detached: rewriting the ledger row must not change the row the
-	// caller is holding.
 	rows[0].Title = "本地改名"
 	if _, err := s.UpdateFact(mine.ID, func(f *model.Fact) { f.Title = "账本改名" }); err != nil {
 		t.Fatal(err)

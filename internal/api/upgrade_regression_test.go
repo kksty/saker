@@ -50,7 +50,6 @@ func TestGoalChangesRequireLiveCommanderAndOperatorSource(t *testing.T) {
 	if g.InstructionRef != "evt-op-goal" || g.CreatedByRun != run.ID {
 		t.Fatalf("provenance: %+v", g)
 	}
-	// The goal edit is the goal document, so it carries the revision the caller read.
 	rec = request("/api/goals/"+g.ID+"/update", map[string]any{"statement": "corrected endpoint", "operator_message_id": "evt-op-goal", "revision": s.Store.GoalRevision(g.ID)})
 	if rec.Code != 200 {
 		t.Fatal(rec.Body.String())
@@ -70,7 +69,6 @@ func TestGoalChangesRequireLiveCommanderAndOperatorSource(t *testing.T) {
 		t.Fatal("old commander could change endpoints")
 	}
 }
-
 
 func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 	s, p := newBindingServer(t)
@@ -107,8 +105,6 @@ func TestExecutorBroadcastWritesOneRecordPerLiveDirection(t *testing.T) {
 		t.Fatal("broadcast wrote a ledger message row")
 	}
 }
-
-
 
 func TestNodeJoinCredentialIsExplicitOperatorOnly(t *testing.T) {
 	s, _ := newBindingServer(t)

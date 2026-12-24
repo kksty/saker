@@ -1,9 +1,3 @@
-// 操作员指令: the standing-guidance surface.
-//
-// These cases pin the parts a screenshot cannot: a persistent directive is
-// composed by this surface (never by the one-shot composer), the copy keeps
-// saying "guidance, not a boundary", revoke carries the version it read, and the
-// history rows show the instruction's own version.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -79,7 +73,6 @@ test('a persistent instruction is the same directive endpoint with its own lifet
       idempotency_key: 'key-2',
     },
   )
-  // Trimming is the surface's job: the server stores exactly what it reads.
   assert.equal(instructionCreateBody(draft({ text: '  hi  ' }), 'k').text, 'hi')
 })
 
@@ -117,11 +110,8 @@ test('a retried save reuses the key; an edited instruction gets a new one', () =
 
 test('the copy describes permanent messages to the commander', () => {
   assert.match(INSTRUCTION_GUIDANCE, /保存给指挥官的偏好、待办和提醒/)
-  // Editing is part of the surface, not a hidden API: the same card says so.
   assert.match(INSTRUCTION_GUIDANCE, /可修改/)
   assert.match(INSTRUCTION_EMPTY, /下发/)
-  // The one-shot composer must not grow a lifetime switch back: persistent
-  // instructions are created only by the dedicated surface.
   const composer = readFileSync(
     fileURLToPath(new URL('../src/components/ChatComposer.tsx', import.meta.url)),
     'utf8',
@@ -134,18 +124,13 @@ test('the copy describes permanent messages to the commander', () => {
   assert.match(surface, /api\.instructions\('all'\)/)
   assert.match(surface, /api\.instructionHistory/)
   assert.match(surface, /api\.revokeInstruction/)
-  // Editing lives in the management dialog's rows, and only there: the inline
-  // body editor is the one labelled control.
   assert.match(surface, /api\.updateInstruction/)
   assert.match(surface, /aria-label="修改持续指令正文"/)
   assert.match(surface, /保存修改/)
   assert.match(surface, /export function OperatorInstructionsDialog/)
-  // The surface is reachable from the 通信 sidebar, not buried in a settings card.
   const messages = readFileSync(fileURLToPath(new URL('../src/views/Messages.tsx', import.meta.url)), 'utf8')
   assert.match(messages, /import \{ OperatorInstructionsCard \}/)
   assert.match(messages, /<OperatorInstructionsCard \/>/)
-  // The sidebar card stays read-only: it opens the dialog and never draws an
-  // editor of its own.
   const card = /export function OperatorInstructionsCard\(\) \{([\s\S]*?)\r?\n\}\r?\n/.exec(surface)
   assert.ok(card, 'the sidebar card must stay its own component')
   assert.doesNotMatch(card[1], /<Textarea/)
@@ -171,8 +156,6 @@ test('scope labels name the direction when the ledger can, and keep the id when 
   assert.equal(instructionScopeLabel(scoped), '意图 in_x')
   assert.equal(instructionScopeLabel(scoped, new Map([['in_x', '打点门户']])), '意图「打点门户」')
   assert.equal(instructionScopeLabel(scoped, { in_x: '打点门户' }), '意图「打点门户」')
-  // The picker keeps every intent: a persistent scope also covers a direction
-  // that is retried or continued later.
   assert.deepEqual(
     instructionIntentOptions([{ id: 'in_x', title: 'A', status: 'done' }]),
     [{ id: 'in_x', title: 'A', status: 'done' }],
@@ -190,15 +173,11 @@ test('revoking carries the version and text this page read, so a stale revocatio
 
 test('an edit carries the clicked row version and its state, not the new text', () => {
   const target = row({ id: 'instr_7', version: 4, text: '只读优先', state: 'active' })
-  // The CAS travels back as the version the operator read: saving a second time
-  // after a background reload must still name that row version.
   assert.deepEqual(instructionUpdateBody(target, '  只读与最小改动  '), {
     version: 4,
     text: '只读与最小改动',
     state: 'active',
   })
-  // An edit is not a revoke and never changes the state; a revoked row reaching
-  // this helper would keep its state instead of being silently revived.
   assert.equal(instructionUpdateBody(row({ version: 9, state: 'revoked' }), 'x').state, 'revoked')
 })
 
@@ -225,12 +204,10 @@ test('edit failures say what to do: conflict, missing row, or the server reason'
     instructionUpdateError(new ApiError(404, '指令不存在', 'not_found')),
     /这条指令不在了：刷新后再试/,
   )
-  // Anything else keeps the server's wording instead of inventing local copy.
   assert.equal(
     instructionUpdateError(new ApiError(403, '只有操作员能写持续指令', 'forbidden')),
     '只有操作员能写持续指令',
   )
-  // A 400 keeps the server's own reason (the capacity body is not generic).
   assert.equal(
     instructionUpdateError(new ApiError(400, '有效指令上下文合计超过 64 KiB，请先整理或撤销旧指令')),
     '有效指令上下文合计超过 64 KiB，请先整理或撤销旧指令',

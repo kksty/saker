@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# 本机跑数据竞争检测（需要 cgo / C 工具链）。
-#
-# 与 scripts/race.ps1 和 Makefile 的 race 目标是同一组包、同一组参数：
-#   bash scripts/race.sh
-#   make race
-#   powershell -ExecutionPolicy Bypass -File scripts/race.ps1
-#
-# 需要 Go 1.26+ 和 gcc。Windows 可用 winget 安装 MinGW-w64：
-#   winget install BrechtSanders.WinLibs.POSIX.UCRT
-# 装完重开终端，`gcc --version` 应输出版本。没有 C 工具链时用
-# WSL/容器/Linux 跑同一脚本。
 set -uo pipefail
 
-# 与 Makefile 的 RACE_PKGS、scripts/race.ps1 的 $packages 保持一致。
 packages=(
   ./internal/api
   ./internal/lifecycle

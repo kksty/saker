@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// finish writes the run and the intent in two steps. A crash (or a failed
-// second write) between them leaves run=done + intent=running, a shape none of
-// the other reapers look at: run says "already running", cancel says "not
-// running", park/retry/reopen all refuse. The guard repairs it.
 func TestDanglingRunningIntentIsReconciled(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -46,8 +42,6 @@ func TestDanglingRunningIntentIsReconciled(t *testing.T) {
 	}
 }
 
-// A canceled run's intent goes back to pending without spending an attempt, the
-// same transition finish would have written.
 func TestDanglingCanceledRunReleasesTheAttempt(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -81,8 +75,6 @@ func TestDanglingCanceledRunReleasesTheAttempt(t *testing.T) {
 	}
 }
 
-// The grace window keeps the reaper away from a run that finish is closing right
-// now (UpdateRun happened, UpdateIntent has not).
 func TestRecentTerminalRunIsLeftToFinish(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

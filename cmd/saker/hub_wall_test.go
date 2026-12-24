@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Wall links bookmarked with a trailing slash used to hit the default 404.
-// Both exact page paths share the same embedded shell and cache contract.
 func TestProjectWallRoutes(t *testing.T) {
 	h, _ := createOptionsHub(t, hubConfig{})
 	t.Cleanup(func() { shutdownKits(h) })

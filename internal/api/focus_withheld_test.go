@@ -18,10 +18,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// withheldHotFixture builds a target direction whose hot layer is exactly the
-// n facts it requires. Every fact carries distinctive prose, scope, times and a
-// source run so a test can tell a cleared withheld row from a row that merely
-// happened to be empty.
 func withheldHotFixture(t *testing.T, st *store.Store, n int) (model.Intent, []model.Fact) {
 	t.Helper()
 	producer, err := st.CreateIntent(model.Intent{Title: "focus withheld producer"})
@@ -58,8 +54,6 @@ func withheldHotFixture(t *testing.T, st *store.Store, n int) (model.Intent, []m
 	return target, facts
 }
 
-// withheldClip is the index cut FocusSummaryRunes applies before a row is
-// withheld; the operator's frozen read keeps it while a session row clears it.
 func withheldClip(s string) string {
 	r := []rune(s)
 	if len(r) <= retrieval.FocusSummaryRunes {
@@ -73,8 +67,6 @@ func withheldParticipant(t *testing.T, intentID string) *collab.Identity {
 	return &collab.Identity{ProjectID: "p", ParticipantID: "pt_withheld", IntentID: intentID, RunID: "r_withheld"}
 }
 
-// withheldCommanderRequest is a commander session request: the agent-surface
-// marker with no participant identity, the shape the auth gate hands a session.
 func withheldCommanderRequest(path string) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	return req.WithContext(WithAgentSurface(req.Context()))
@@ -92,9 +84,6 @@ func withheldPage(t *testing.T, rr *httptest.ResponseRecorder) retrieval.FocusPa
 	return page
 }
 
-// withheldPageTarget returns the one row of the last page and fails if the page
-// held anything else: these fixtures cut pages so the changed fact is the only
-// row on page 2.
 func withheldLastPageRow(t *testing.T, page retrieval.FocusPage, wantID string) retrieval.FocusFact {
 	t.Helper()
 	if len(page.Facts) != 1 || page.Facts[0].ID != wantID {
@@ -103,9 +92,6 @@ func withheldLastPageRow(t *testing.T, page retrieval.FocusPage, wantID string) 
 	return page.Facts[0]
 }
 
-// withheldAssertCleared pins the withheld contract: the row keeps identity,
-// heat, reasons and the read path, while every value that belonged to the old
-// assertion is gone and cannot be recovered from the JSON.
 func withheldAssertCleared(t *testing.T, row retrieval.FocusFact, raw string) {
 	t.Helper()
 	if row.Title != "" || row.Summary != "" {
@@ -129,13 +115,6 @@ func withheldAssertCleared(t *testing.T, row retrieval.FocusFact, raw string) {
 	}
 }
 
-// TestFocusSessionWithholdsChangedRowAfterPageCut is the reader-visible failure:
-// a cursor snapshot was frozen at assertion v1, the fact was re-stated to v2
-// before page 2 was read, and page 2 used to show the stale v1 title/summary as
-// if it were current. The session page must instead say assertion_changed,
-// point at the id to re-read, and clear the old assertion. The operator read of
-// the same cursor is not withheld: the operator may still see the frozen row and
-// the ledger keeps the old version.
 func TestFocusSessionWithholdsChangedRowAfterPageCut(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, facts := withheldHotFixture(t, st, 4)
@@ -205,8 +184,6 @@ func TestFocusSessionWithholdsChangedRowAfterPageCut(t *testing.T) {
 		}
 	}
 
-	// The operator and the ledger are not withheld: the same cursor still shows
-	// the frozen v1 row in full, and a fresh operator read shows the live v2 row.
 	operatorRaw := focusRequest(t, mux, "/api/focus?intent="+in.ID+"&limit=3&cursor="+first.NextCursor, nil)
 	operator := withheldPage(t, operatorRaw)
 	frozen := withheldLastPageRow(t, operator, target.ID)
@@ -236,11 +213,6 @@ func TestFocusSessionWithholdsChangedRowAfterPageCut(t *testing.T) {
 	}
 }
 
-// TestFocusSessionWithholdsWithdrawnRowAfterPageCut is the withdrawal case: the
-// cursor snapshot still carries the v1 row as active, and the row is withdrawn
-// before page 2 is read. The session page must report withdrawn=true with a
-// withheld reason and show no old prose; a row that was already withdrawn in the
-// snapshot is withheld the same way, and the operator read stays complete.
 func TestFocusSessionWithholdsWithdrawnRowAfterPageCut(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, facts := withheldHotFixture(t, st, 4)
@@ -288,8 +260,6 @@ func TestFocusSessionWithholdsWithdrawnRowAfterPageCut(t *testing.T) {
 		}
 	}
 
-	// A fresh session read of the now-withdrawn row is withheld as well; the live
-	// state, not the frozen cursor, is the authority.
 	fresh := withheldPage(t, focusRequest(t, mux, "/api/focus?limit=10", identity))
 	found := false
 	for _, row := range fresh.Facts {
@@ -309,12 +279,6 @@ func TestFocusSessionWithholdsWithdrawnRowAfterPageCut(t *testing.T) {
 	}
 }
 
-// TestFocusSessionWithholdsMissingReferenceRow covers a referenced premise that
-// is not in the ledger at all. The projection already marks it missing; a
-// session must also get the withheld reason so the row is not read as an empty
-// fact. A commander (agent surface without a participant identity) sees the same
-// withheld row, and the operator sees the projection's missing row without a
-// withheld marker.
 func TestFocusSessionWithholdsMissingReferenceRow(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	producer, err := st.CreateIntent(model.Intent{Title: "focus missing producer"})
@@ -349,8 +313,6 @@ func TestFocusSessionWithholdsMissingReferenceRow(t *testing.T) {
 		t.Fatalf("missing row lost heat/reasons/read path: %+v", row)
 	}
 
-	// The commander is a harness session too: no participant identity, but its
-	// page must withhold the same row as the participant's.
 	commanderReq := withheldCommanderRequest("/api/focus?intent=" + in.ID + "&limit=10")
 	commanderRec := httptest.NewRecorder()
 	mux.ServeHTTP(commanderRec, commanderReq)
@@ -360,9 +322,6 @@ func TestFocusSessionWithholdsMissingReferenceRow(t *testing.T) {
 		t.Fatalf("commander missing row = %+v, want withheld missing", commanderRow)
 	}
 
-	// The operator is not a session read: the projection's missing row is honest
-	// about its state but is not withheld and gets the same reason-free shape as
-	// before this change.
 	operator := withheldPage(t, focusRequest(t, mux, "/api/focus?intent="+in.ID+"&limit=10", nil))
 	operatorRow := withheldLastPageRow(t, operator, missingID)
 	if operatorRow.Withheld != nil {
@@ -373,11 +332,6 @@ func TestFocusSessionWithholdsMissingReferenceRow(t *testing.T) {
 	}
 }
 
-// TestFocusOperatorReadIsNotWithheld pins the role boundary on a row that was
-// already withdrawn before any read: the operator sees the complete record
-// (title, summary, scope, versions), while both session faces (participant and
-// commander) see the withdrawn placeholder. Withholding is a session projection,
-// not a ledger state.
 func TestFocusOperatorReadIsNotWithheld(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, facts := withheldHotFixture(t, st, 2)
@@ -437,12 +391,6 @@ func TestFocusOperatorReadIsNotWithheld(t *testing.T) {
 	}
 }
 
-// TestWriteFocusRedactsWithdrawnAndMissingRows covers the on-disk `.saker/focus`
-// pages a restored or handed-off case reads. Failure guarded: those pages used
-// to keep a withdrawn row's title/summary (and had no way to say why a missing
-// row was empty), so a model that lost the API saw withdrawn prose as current
-// knowledge. The same withheld placeholder and cleanup as the live session page
-// must be written to disk; a live row keeps its full index entry.
 func TestWriteFocusRedactsWithdrawnAndMissingRows(t *testing.T) {
 	_, st := newFocusTestServer(t)
 	producer, err := st.CreateIntent(model.Intent{Title: "focus disk producer"})
@@ -550,8 +498,6 @@ func TestWriteFocusRedactsWithdrawnAndMissingRows(t *testing.T) {
 		t.Fatalf("on-disk missing row = %+v", onDiskMissing)
 	}
 
-	// The live row keeps its full index entry: SummaryTruncated is still set by
-	// the FocusSummaryRunes cut and no withheld marker is attached.
 	onDiskLive, ok := rows[live.ID]
 	if !ok {
 		t.Fatalf("live row missing from focus pages: %+v", rows)

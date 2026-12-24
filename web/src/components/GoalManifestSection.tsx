@@ -12,20 +12,6 @@ import {
 } from '@/lib/goal-manifest'
 import type { CoverageManifest } from '@/lib/types'
 
-/**
- * The 验收清单 (coverage_manifest) section shared by the goal editor and the
- * create dialog. It owns the draft; the parent receives the three-state patch
- * through onPatchChange — undefined (omit the field), null (clear), or an
- * object (replace) — and reads it at save time.
- *
- * The editor's goal rows can be compact graph rows that carry no
- * coverage_manifest field: on first open the section then reads the full row
- * via GET /api/goals and uses its list as the baseline. Until that read lands
- * (or if it fails) the controls stay disabled with 读不到当前清单 and the
- * patch stays undefined, so a save omits the field and the server keeps the
- * saved list. A row that carries the field (present or absent list) never
- * triggers the read.
- */
 export function GoalManifestSection({
   goal,
   busy,
@@ -34,15 +20,11 @@ export function GoalManifestSection({
 }: {
   goal: { id: string; coverage_manifest?: CoverageManifest }
   busy: boolean
-  /** create: the baseline is "not declared" and no full-row read happens. */
   create?: boolean
   onPatchChange: (patch: CoverageManifest | null | undefined) => void
 }) {
   const [open, setOpen] = useState(false)
   const carriesField = create || goal.coverage_manifest !== undefined
-  // baseline === undefined means "unknown": the row carried no field and the
-  // full-row read has not landed (or failed). Unknown keeps the controls
-  // disabled and the patch undefined, so a save never guesses at a saved list.
   const [baseline, setBaseline] = useState<ManifestDraft | undefined>(() =>
     carriesField ? manifestDraftFrom(create ? null : goal.coverage_manifest) : undefined,
   )

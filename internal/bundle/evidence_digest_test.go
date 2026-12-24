@@ -15,8 +15,6 @@ import (
 	"github.com/kksty/saker/internal/evidence"
 )
 
-// preservedBundleCase creates a case root with one preserved evidence object and
-// a ledger that points at it with the digest, like a real export input.
 func preservedBundleCase(t *testing.T) (caseRoot, ledgerPath, uri string) {
 	t.Helper()
 	base := t.TempDir()
@@ -40,8 +38,6 @@ func preservedBundleCase(t *testing.T) (caseRoot, ledgerPath, uri string) {
 	return caseRoot, ledgerPath, p.URI
 }
 
-// Export must not launder tampered evidence into a transfer: the manifest hash
-// proves the bytes traveled intact, not that they are the admitted proof.
 func TestExportRefusesTamperedPreservedEvidence(t *testing.T) {
 	caseRoot, ledgerPath, uri := preservedBundleCase(t)
 	objectPath := filepath.Join(caseRoot, filepath.FromSlash(uri))
@@ -60,8 +56,6 @@ func TestExportRefusesTamperedPreservedEvidence(t *testing.T) {
 	}
 }
 
-// A healthy case travels with its preserved objects, and Import verifies the
-// restored ledger's digests before publishing the destination.
 func TestExportCarriesPreservedObjectsAndImportVerifiesThem(t *testing.T) {
 	caseRoot, ledgerPath, uri := preservedBundleCase(t)
 	zipPath := filepath.Join(t.TempDir(), "case.zip")
@@ -92,9 +86,6 @@ func TestExportCarriesPreservedObjectsAndImportVerifiesThem(t *testing.T) {
 	}
 }
 
-// A bundle can be internally consistent (manifest hash matches the zip) while
-// the ledger says the evidence is different bytes. Import must refuse it rather
-// than publish a restored case whose ledger lies about its proof.
 func TestImportRefusesBundleWhoseLedgerDigestConflicts(t *testing.T) {
 	original := "HTTP/1.1 200 OK"
 	tampered := "HTTP/1.1 500 OK"
@@ -105,7 +96,7 @@ func TestImportRefusesBundleWhoseLedgerDigestConflicts(t *testing.T) {
 	zipPath := filepath.Join(t.TempDir(), "forged.zip")
 	writeSignedBundle(t, zipPath, map[string][]byte{
 		"ledger.json": []byte(ledger),
-		"case/" + uri: []byte(tampered), // manifest hash matches this tampered body
+		"case/" + uri: []byte(tampered),
 	})
 
 	dest := filepath.Join(t.TempDir(), "restored")
@@ -118,9 +109,6 @@ func TestImportRefusesBundleWhoseLedgerDigestConflicts(t *testing.T) {
 	}
 }
 
-// A preserved original that was already gone at export time keeps the old
-// Missing contract: the import still succeeds, but the gap is reported — this is
-// a missing file, not tampering.
 func TestExportRecordsMissingPreservedOriginal(t *testing.T) {
 	caseRoot, ledgerPath, uri := preservedBundleCase(t)
 	if err := os.Remove(filepath.Join(caseRoot, filepath.FromSlash(uri))); err != nil {
@@ -135,9 +123,6 @@ func TestExportRecordsMissingPreservedOriginal(t *testing.T) {
 	}
 }
 
-// writeSignedBundle writes a zip whose manifest hashes match the bytes written,
-// i.e. a transfer that is internally consistent. The ledger inside can still
-// disagree with the bytes, which is exactly the case Import must catch.
 func writeSignedBundle(t *testing.T, zipPath string, files map[string][]byte) {
 	t.Helper()
 	names := make([]string, 0, len(files))

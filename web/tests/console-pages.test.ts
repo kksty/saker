@@ -39,7 +39,6 @@ after(async () => {
 })
 
 test('an empty knowledge index has one explanation and one refresh action', async () => {
-  // The list and details used to present simultaneous, conflicting empty states.
   api.kb = async () => ({ entries: [] })
   api.kbCandidates = async () => []
   const { Knowledge } = await server.ssrLoadModule('/src/views/Knowledge.tsx')
@@ -51,8 +50,6 @@ test('an empty knowledge index has one explanation and one refresh action', asyn
 
 for (const cited of [undefined, 0, 2]) {
   test('report progress respects the returned cited field ' + String(cited), async () => {
-    // Recent report rows cannot supply this count. An absent field in older
-    // servers must not draw an empty progress bar as though zero was measured.
     api.reports = async () => []
     api.runs = async () => []
     api.reportPrecheck = async () => ({ reportable: 3, running: false, cited })

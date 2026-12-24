@@ -35,20 +35,11 @@ const categories = [
   { id: 'runtime', label: '会话控制', icon: Command },
 ] as const
 
-/**
- * Toolbox is a read-only capability directory: three metrics, then the host's
- * registered commands (filterable), then two side-by-side lists (call
- * leaderboard and local tool files). Every block has an explicit empty state —
- * "no host directory" is a state, not a blank panel.
- */
 export function Toolbox() {
   const data = usePoll(api.tools, 10000)
   const runtime = useLoad(api.runtimeTools, [])
   const [kind, setKind] = useState<CommandKind>('native')
   const [query, setQuery] = useState('')
-  // The order is the operator's: the API sorts by calls, but "which tool keeps
-  // failing" and "which tool is slow" are different questions asked on the same
-  // page. Expanding the list is a separate choice from its order.
   const [sort, setSort] = useState<ToolSort>('calls')
   const [expanded, setExpanded] = useState(false)
   const rows = data.data?.leaderboard ?? []
@@ -212,9 +203,7 @@ export function Toolbox() {
               />
             ) : (
               <div>
-                {/* The API's own order is calls; the operator may ask a different
-                    question of the same rows. Rate and duration come from the
-                    totals the server already sends. */}
+                { }
                 <ToggleGroup className="mb-3" ariaLabel="排行排序" value={sort} onValueChange={value => setSort(value as ToolSort)}>
                   {TOOL_SORTS.map(option => (
                     <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>
@@ -253,9 +242,6 @@ export function Toolbox() {
                             <span>最近 {fmtTime(row.last_at)}</span>
                           </p>
                           {row.error_kinds?.length ? (
-                            // Top three labels only: enough to see "it keeps dying
-                            // on --tlsv1.2", not a log viewer. Native details keeps
-                            // it keyboard- and screen-reader-usable with no state.
                             <details className="mt-1 text-xs leading-4 text-ink-3">
                               <summary className="cursor-pointer select-none">
                                 失败原因 · {row.error_kinds.length} 类
@@ -276,8 +262,6 @@ export function Toolbox() {
                   })}
                 </div>
                 {sorted.length > TOOL_ROWS_VISIBLE && (
-                  // The list is capped so a long arsenal does not push the page
-                  // down; the total stays in the title and on this button.
                   <div className="mt-3 border-t border-hairline pt-2.5">
                     <Button size="xs" variant="ghost" onClick={() => setExpanded(value => !value)}>
                       {expanded ? `收起（只显示前 ${TOOL_ROWS_VISIBLE}）` : `展开全部 ${sorted.length} 种`}
@@ -314,9 +298,7 @@ export function Toolbox() {
               </div>
             )}
 
-            {/* Where the instance looked, and whether PATH carries it. Without
-                this, "no tool files" is indistinguishable from "wrong directory
-                or PATH not set" — the two failures have different fixes. */}
+            { }
             {roots.length > 0 && (
               <div className="mt-3 border-t border-hairline pt-2.5">
                 <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-3">

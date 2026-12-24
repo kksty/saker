@@ -1,17 +1,3 @@
-// Offline browser acceptance for the 通信 page (?view=messages) AFTER the display
-// fix: every HTTP response is mocked (fixtures from .build/ui-qa/messages-fixture,
-// static files from internal/web/static), so no console, model or live data is
-// touched. The run asserts the final DOM contract and writes the messages-after-*
-// screenshots under .build/ui-qa.
-//
-// The pre-fix baseline (messages-before-native.png / messages-before-project.png,
-// messages-before-dom.txt) was produced by the same harness against the previous
-// build; this script only writes the after artifacts, so those stay intact.
-// Run with node scripts/acceptance/messages-ui.cjs; SAKER_CHROME overrides Chrome.
-// A live-data shot is opt-in: start `node scripts/acceptance/preview-proxy.mjs`
-// (serves internal/web/static, proxies to the running console) and set
-// SAKER_PREVIEW_URL=http://127.0.0.1:5173; SAKER_PREVIEW_PROJECT names the project
-// route for that shot (default `fixture`). Without it the run stays fully offline.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -41,8 +27,6 @@ const chrome = spawn(
 );
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Kill Chrome together with its helper processes: on Windows the crashpad and
- *  utility children outlive the main process, so plain kill() leaks them. */
 function stopChrome(proc) {
   if (!proc) return;
   try {
@@ -56,10 +40,6 @@ function stopChrome(proc) {
   }
 }
 
-// ---- mocked HTTP -----------------------------------------------------------
-// The payloads were captured from a live console, and every occurrence of its
-// project id was rewritten to `fixture`; the mock serves the fixture project
-// route verbatim, and the page itself asks for /p/fixture/.
 const apiRoutes = new Map([
   ['/api/projects', 'projects.json'],
   ['/p/fixture/api/board', 'board.json'],
@@ -99,12 +79,9 @@ function mockedResponse(url) {
       body: fs.readFileSync(path.join(fixtures, fixture)),
     };
   }
-  // Other polls of the shell (health, operator requests) are not part
-  // of this page's contract; an empty object keeps them from failing loudly.
   if (url.pathname.includes('/api/')) {
     return { code: 200, type: 'application/json; charset=utf-8', body: Buffer.from('{}') };
   }
-  // Everything else is the console shell itself (client-side routing).
   return {
     code: 200,
     type: 'text/html; charset=utf-8',
@@ -112,7 +89,6 @@ function mockedResponse(url) {
   };
 }
 
-/** Width/height straight from the PNG IHDR, so a wrong/blank shot is caught. */
 function pngSize(buffer) {
   if (buffer.length < 24 || buffer.toString('ascii', 1, 4) !== 'PNG') return null;
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
@@ -120,8 +96,6 @@ function pngSize(buffer) {
 
 const count = (text, re) => (text.match(re) || []).length;
 
-/** Expected labels are read from the mocked fixtures, so this script never
- *  embeds the captured project's own titles. */
 const fixtureLabels = (() => {
   const read = (name) => {
     try {
@@ -140,14 +114,6 @@ const fixtureLabels = (() => {
   };
 })();
 
-/**
- * Live-data shot through the preview proxy (.build/preview.mjs): it serves the
- * new build and forwards /api, /p/<id>/api and /login to the running console, so
- * this is the one place that reads real data. It performs a single POST /login
- * (the proxy's auth endpoint, not an application command) to obtain the console
- * cookie, then only lets the page issue its own read-only GETs and screenshots
- * the result. Nothing is clicked and nothing is written.
- */
 async function verifyLivePreview() {
   const previewURL = process.env.SAKER_PREVIEW_URL || '';
   const liveProject = process.env.SAKER_PREVIEW_PROJECT || 'fixture';
@@ -194,9 +160,6 @@ async function verifyLivePreview() {
         ? login.headers.getSetCookie()
         : [login.headers.get('set-cookie')].filter(Boolean);
     const pairs = rawCookies.map((c) => c.split(';')[0]);
-    // The console names its session cookie saker_session (cmd/saker/auth.go). Accept
-    // whichever cookie the proxy forwards and prefer that one, so a rename does
-    // not break the live shot.
     const pair = pairs.find((p) => p.startsWith('saker_session=')) || pairs.find((p) => p.includes('=')) || '';
     const cookieName = pair.slice(0, pair.indexOf('='));
     const cookieValue = pair.slice(pair.indexOf('=') + 1);
@@ -458,7 +421,6 @@ async function verifyLivePreview() {
       fs.writeFileSync(path.join(out, name), buffer);
       return { path: '.build/ui-qa/' + name, bytes: buffer.length, size: pngSize(buffer) };
     };
-    /** One native card, read through the final data-* contract. */
     const readCard = (recordSeq) =>
       evalJS(`(() => {
         const el = document.querySelector('article[data-ioa-seq="${recordSeq}"]');
@@ -489,23 +451,17 @@ async function verifyLivePreview() {
     const check = (name, passed, expected, actual) =>
       checks.push({ name, passed: Boolean(passed), expected, actual });
 
-    // ---- render the 通信 page as it is built right now ---------------------
-    // The read-only 对话 tab is the default since the composer moved to the
-    // graph dock; the native IOA cards live behind the 原生 IOA tab.
     await call('Page.navigate', { url: pageURL });
     await waitText('参与者');
     await clickText('原生 IOA');
     await waitJS('document.querySelectorAll("article[data-ioa-seq]").length === 18', '18 条原生 IOA 卡片');
-    await pause(1500); // let the 4s/8s polls settle on their first response
+    await pause(1500);
 
     const nativeCount = await evalJS('document.querySelectorAll("article[data-ioa-seq]").length');
     const initialText = await evalJS('document.body.innerText');
     const card1 = await readCard(1);
     const card6 = await readCard(6);
     const card9 = await readCard(9);
-    // Capture the native cards while the native tab is the one on screen (the
-    // dump below is written after switching tabs, so each side is collected at
-    // its own moment).
     const nativeDump = await evalJS(`(() => [...document.querySelectorAll('article[data-ioa-seq]')].map((el) => {
       const text = (selector) => { const node = el.querySelector(selector); return node ? node.innerText : ''; };
       return [
@@ -515,19 +471,13 @@ async function verifyLivePreview() {
       ];
     }))()`);
 
-    // Native tab in its default (details collapsed) state: comparison shot.
     const nativeShot = await shot('messages-after-native.png');
 
-    // ---- 1. the raw prelude and the placeholder are gone from the body ----
     check('正文不含原始 [collab] 头部', !initialText.includes('[collab] from='), '不含 "[collab] from="', count(initialText, /\[collab\] from=/g));
     check('正文不含「未提供地址」', !initialText.includes('未提供地址'), '不含「未提供地址」', count(initialText, /未提供地址/g));
 
-    // ---- 2. one card per IOA record ---------------------------------------
     check('原生 IOA 卡片数 = 18', nativeCount === 18, 18, nativeCount);
 
-    // ---- 3. the first commander message -----------------------------------
-    // The first record targets a session id; its readable label comes from the
-    // mocked session map (a fixture), never from a title hard-coded here.
     const surveyTitle = fixtureLabels.session('9da4e9bb76501b6b364c7345664e6c5a');
     check('seq=1 来源是「指挥官」', Boolean(card1 && card1.source && card1.source.includes('指挥官')), '含「指挥官」', card1 && card1.source);
     check('seq=1 目标是完整会话标题', Boolean(card1 && surveyTitle && card1.target === surveyTitle), surveyTitle, card1 && card1.target);
@@ -538,15 +488,12 @@ async function verifyLivePreview() {
     check('seq=1 正文不含消息编号 m_20f911f4', Boolean(card1 && card1.body && !card1.body.includes('m_20f911f4')), '不含 m_20f911f4', card1 && card1.body && card1.body.includes('m_20f911f4'));
     check('seq=1 卡片元数据仍显示消息编号', Boolean(card1 && card1.text.includes('m_20f911f4')), '卡片文本含 m_20f911f4', card1 && card1.text.includes('m_20f911f4'));
 
-    // ---- 4. a worker reply comes back to the control plane ----------------
     check('seq=9 目标是「控制台」', Boolean(card9 && card9.target === '控制台'), '控制台', card9 && card9.target);
     check('seq=9 目标说明含「控制台节点 cd3ecb7f65」', Boolean(card9 && card9.targetNote && card9.targetNote.includes('控制台节点 cd3ecb7f65')), '含「控制台节点 cd3ecb7f65」', card9 && card9.targetNote);
 
-    // ---- 5. a participant-addressed record resolves to its title ----------
     const peerTitle = fixtureLabels.participant('pt_in_fb5e6d72');
     check('seq=6 目标是参与者可读标题', Boolean(card6 && peerTitle && card6.target && card6.target.includes(peerTitle)), '含「' + peerTitle + '」', card6 && card6.target);
 
-    // ---- 6. per-record details expand to the raw ids + sender ------------
     const detailsSummary = await evalJS(`document.querySelector('article[data-ioa-seq="1"] [data-ioa-details] summary')?.innerText ?? null`);
     check('记录详情 summary 文案', detailsSummary === '记录详情（原始 id 与时间）', '记录详情（原始 id 与时间）', detailsSummary);
     await clickSelector('article[data-ioa-seq="1"] [data-ioa-details] summary');
@@ -556,7 +503,6 @@ async function verifyLivePreview() {
     check('展开详情含「发送节点」', detailsText.includes('发送节点'), '含「发送节点」', detailsText.includes('发送节点'));
     check('记录详情标签为「事件 id」', detailsText.includes('事件 id'), '含「事件 id」', detailsText.split('\n').slice(0, 8));
 
-    // ---- 7. the "how to read" explainer ----------------------------------
     await clickSummary('这些记录怎么读？');
     await pause(150);
     const nativeExplainer = await explainerText('这些记录怎么读？');
@@ -564,8 +510,6 @@ async function verifyLivePreview() {
     check('说明区块含「会话短串」', nativeExplainer.includes('会话短串'), '含「会话短串」', nativeExplainer.includes('会话短串'));
     check('说明区块含「不是」', nativeExplainer.includes('不是'), '含「不是」', nativeExplainer.includes('不是'));
 
-    // ---- 8. project-message tab ------------------------------------------
-    // The tab label is 对话 {N} now (the 项目消息 wording is gone).
     await clickText('对话');
     await waitJS('document.querySelectorAll("article[data-message-id]").length === 11', '11 条对话消息');
     await waitText('投递状态怎么读？');
@@ -601,8 +545,6 @@ async function verifyLivePreview() {
     ]))()`);
     check('对话 article[data-message-id] 数 = 11', project.count === 11, 11, project.count);
     check('第一条消息来源是「指挥官」', project.firstText.includes('指挥官'), '含「指挥官」', project.firstText.split('\n').slice(0, 4));
-    // The project-message target is a participant id; its readable label also
-    // comes from the mocked participant list.
     const projectTarget = fixtureLabels.participant('pt_in_a484fc1d');
     check('第一条消息目标是可读标题', Boolean(projectTarget) && project.firstText.includes(projectTarget), '含「' + projectTarget + '」', project.firstText.includes(projectTarget));
     check(
@@ -613,21 +555,16 @@ async function verifyLivePreview() {
     );
     check('第一条消息含消息编号 m_20f911f4', project.firstText.includes('m_20f911f4'), '含 m_20f911f4', project.firstText.includes('m_20f911f4'));
     check('「现场发言」出现 11 次', count(project.bodyText, /现场发言/g) === 11, 11, count(project.bodyText, /现场发言/g));
-    // The operator message must read 操作员 in BOTH tabs; a bare `operator` in a
-    // direction line is the regression this catches (whole-page innerText is not
-    // a valid probe here because the explainer may name ids deliberately).
     const operatorRow = project.directions.find((d) => d.id === 'm_221ec659');
     check('m_221ec659 意图显示「操作员」', Boolean(operatorRow && operatorRow.lines[0] === '操作员'), '意图首行「操作员」', operatorRow && operatorRow.lines);
     check('项目消息意图行不再出现裸 operator', project.directions.every((d) => d.lines[0] !== 'operator'), '所有行首行 ≠ operator', project.directions.filter((d) => d.lines[0] === 'operator'));
 
-    // ---- 9. delivery-state explainer -------------------------------------
     await clickSummary('投递状态怎么读？');
     await pause(150);
     const projectExplainer = await explainerText('投递状态怎么读？');
     check('投递状态说明含「宿主收下了」', projectExplainer.includes('宿主收下了'), '含「宿主收下了」', projectExplainer.includes('宿主收下了'));
     check('投递状态说明含「不要自动重发」', projectExplainer.includes('不要自动重发'), '含「不要自动重发」', projectExplainer.includes('不要自动重发'));
 
-    // ---- 900px project messages tab --------------------------------------
     await call('Emulation.setDeviceMetricsOverride', { width: 900, height: 1000, deviceScaleFactor: 1, mobile: false });
     await pause(600);
     const projectCompact = await evalJS(`(() => {
@@ -645,7 +582,6 @@ async function verifyLivePreview() {
     check('900px 对话仍为 11 条', projectCompact.rowCount === 11, 11, projectCompact.rowCount);
     check('900px 对话首行意图可读', projectCompact.firstDirection[0] === '指挥官', '指挥官', projectCompact.firstDirection);
 
-    // ---- compact viewport: the cards must still be readable at 900px ------
     await clickText('原生 IOA');
     await waitJS('document.querySelectorAll("article[data-ioa-seq]").length === 18', '窄屏前的原生卡片');
     await call('Emulation.setDeviceMetricsOverride', { width: 900, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -668,15 +604,10 @@ async function verifyLivePreview() {
     check('900px 下卡片仍为 18 条', compact.cardCount === 18, 18, compact.cardCount);
     check('900px 下正文块可读', compact.bodyWidth > 240 && compact.bodyHeight > 20, '> 240px 宽 / 20px 高', [compact.bodyWidth, compact.bodyHeight]);
 
-    // ---- live console through the preview proxy (real data, read-only) ----
-    // Opt-in: scripts/acceptance/preview-proxy.mjs serves the new build and
-    // proxies to the running 8080; this proves the new UI works against real
-    // data, not only the fixtures. Unset SAKER_PREVIEW_URL keeps the run offline.
     const live = await verifyLivePreview();
     live.checks.forEach((c) => check('活数据：' + c.name, c.passed, c.expected, c.actual));
     if (live.error) check('活数据：预览页可登录并截图', false, '登录并渲染出原生 IOA 卡片', live.error);
 
-    // ---- artifacts -------------------------------------------------------
     const dump = [];
     dump.push('通信页修改后 DOM 快照（headless Chrome 1440x1000，离线 mock，无控制台/模型）');
     dump.push('URL: ' + pageURL);
@@ -693,7 +624,6 @@ async function verifyLivePreview() {
     projectDump.forEach((row) => dump.push('[' + row[0] + '] ' + row[1]));
     fs.writeFileSync(path.join(out, 'messages-after-dom.txt'), dump.join('\n') + '\n', 'utf8');
 
-    // ---- runtime exceptions ---------------------------------------------
     check('无浏览器运行时异常', errors.length === 0, [], errors);
 
     const screenshots = [nativeShot, projectShot, projectCompactShot, compactShot];

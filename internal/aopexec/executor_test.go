@@ -26,98 +26,47 @@ import (
 	"github.com/kksty/saker/internal/ws"
 )
 
-// fakeHost is the smallest AOP host that behaves like the real one on the wire:
-// requests answered with reply_to, events delivered under the subscription id,
-// and a turn that ends with turn_ended.
 type fakeHost struct {
-	mu       sync.Mutex
-	opened   int
-	sessions map[string]bool
-	prompts  []string
-	cont     []bool
-	titles   []string
-	cancels  int
-	closes   int
-	// closedIDs is the session id of every CloseSessionRequest, in order: what
-	// a stopped run asked the host to end.
-	closedIDs []string
-	// timeline is what ListEvents answers for any session, i.e. what the hub
-	// archived on it before a continued run's cursor. timelineFail makes that
-	// read answer 500 instead.
-	timeline     []*pb.Event
-	timelineFail bool
-	// workDirs records the working directory each OpenSessionRequest carried
-	// (the harness fork's session workspace extension, D110).
-	workDirs []string
-	// watchCursors records the after_cursor of each WatchEvents request; the
-	// second run must not replay from zero.
-	watchCursors []string
-	// watchIDs records the envelope id of each WatchEvents subscription. The
-	// host sends that subscription's events under it and expects a
-	// CancelOperation naming it; the executor must send one at turn end.
-	watchIDs []string
-	// cancelOps records CancelOperation requests (subscription/PTY release).
-	cancelOps []*pb.CancelOperation
-	// runGoals records the decoded saker.RunGoal extension of each RunTurn
-	// request, and runCriteria the AgentRunOptions eval criterion if present.
-	runGoals    []runGoalFixture
-	runCriteria []string
-	// hold parks the turn until a cancel arrives (the cancellation test).
-	hold bool
-	// rejectTurn makes RunTurn answer with a ProtocolError.
-	rejectTurn bool
-	// hostDir is what ListAgents reports as the agent's working directory; ""
-	// means this fake host does not report one.
-	hostDir string
-	// replay makes a continued turn arrive after the previous turn's history,
-	// the way an un-cursored WatchEvents subscription does.
-	replay bool
-	// child publishes one subagent session under this turn. It is nil for the
-	// parent-only fixtures; when set, the turn goroutine also sends the
-	// spawning tool call and the child lifecycle.
-	child *fakeChild
-	// idleChild publishes a second subagent whose turn already ended: its
-	// session stays open for follow-ups and it does no work.
-	idleChild *fakeChild
-	// spawnOnCancel holds the subagent's events back until the run has asked
-	// for the stop (hold only), so they are read by the cancel drain.
+	mu            sync.Mutex
+	opened        int
+	sessions      map[string]bool
+	prompts       []string
+	cont          []bool
+	titles        []string
+	cancels       int
+	closes        int
+	closedIDs     []string
+	timeline      []*pb.Event
+	timelineFail  bool
+	workDirs      []string
+	watchCursors  []string
+	watchIDs      []string
+	cancelOps     []*pb.CancelOperation
+	runGoals      []runGoalFixture
+	runCriteria   []string
+	hold          bool
+	rejectTurn    bool
+	hostDir       string
+	replay        bool
+	child         *fakeChild
+	idleChild     *fakeChild
 	spawnOnCancel bool
-	// closeStuck makes the host accept a CloseSessionRequest without ever
-	// ending the session: the shape a background subagent that keeps working
-	// past the parent's stop has on the wire. It publishes one more child event
-	// so a test can prove the report names the last activity it saw.
-	closeStuck bool
-	// noParentUsage omits the parent's usage event and terminal usage, so the
-	// parent coverage stays unknown while a child reports real tokens.
+	closeStuck    bool
 	noParentUsage bool
-	// rootParent makes the host publish its own SessionStarted with this parent
-	// id, the shape the harness uses for `<base>` on `<base>-session-runtime:…`.
-	// It is runtime lineage, not a delegation, and must not reach executor.Event
-	// as ParentSessionID.
-	rootParent string
+	rootParent    string
 }
 
-// fakeChild makes the fake host publish a subagent session: its own
-// SessionStarted (with the structured parent link and delegation mode), a usage
-// event, one assistant message and a terminal. late moves the terminal after
-// the parent's turn_ended, which is what an async subagent looks like on the
-// parent subscription.
 type fakeChild struct {
-	sessionID   string
-	turnID      string
-	parentCall  string
-	parent      string // override for the "belongs to another parent" case
-	runMode     string
-	contextMode string
-	tokens      int
-	requests    int
-	missing     int
-	// toolCall overrides the parent tool call id the fake publishes. Leaving it
-	// empty publishes the call the child names, so the child binds; setting a
-	// different value is the "call was never seen" case.
-	toolCall string
-	// terminalOnly omits the per-call usage event so a test can prove that
-	// usage carried only by a late terminal is not invented from nothing.
+	sessionID    string
+	turnID       string
+	parentCall   string
+	parent       string
+	runMode      string
+	contextMode  string
+	tokens       int
+	requests     int
+	missing      int
+	toolCall     string
 	terminalOnly bool
 	late         bool
 }
@@ -160,8 +109,6 @@ func (c *fakeChild) usage() *pb.TokenUsage {
 	return u
 }
 
-// delegationExtension builds the cyber.agent.DelegationDetail Any the harness
-// attaches to a child SessionStarted, from the vendored generated type.
 func delegationExtension(t *testing.T, runMode, contextMode string) *anypb.Any {
 	t.Helper()
 	extension, err := anypb.New(&types.DelegationDetail{ContextMode: contextMode, RunMode: runMode})
@@ -171,8 +118,6 @@ func delegationExtension(t *testing.T, runMode, contextMode string) *anypb.Any {
 	return extension
 }
 
-// runGoalFixture is one decoded saker.RunGoal extension as the fake host read
-// it off the wire, plus whether the request carried it at all.
 type runGoalFixture struct {
 	Goal       string `json:"goal"`
 	EvalRounds string `json:"eval_rounds"`
@@ -305,8 +250,6 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 						}
 					case "type.googleapis.com/cyber.agent.AgentRunOptions":
 						raw := append([]byte(nil), extension.GetValue()...)
-						// eval_criteria is field 1 (string); decode it by hand
-						// so the fake does not link the harness module either.
 						for len(raw) > 0 {
 							num, typ, n := protowire.ConsumeTag(raw)
 							if n < 0 {
@@ -355,9 +298,6 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 				}})
 				go func(sub, sid, tid string) {
 					if h.replay {
-						// WatchEvents without a cursor replays the session: the
-						// previous turn's events arrive before ours, and its
-						// turn_ended must not end the new run.
 						event(sub, &pb.Event{SessionId: sid, TurnId: "turn-old", Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{TotalTokens: 20015}}})
 						event(sub, &pb.Event{SessionId: sid, TurnId: "turn-old", Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
 							StopReason: "canceled", Error: &pb.ProtocolError{Code: "canceled", Message: "context canceled"},
@@ -370,9 +310,6 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 					}
 					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}}})
 					if h.rootParent != "" {
-						// After the runtime session's lifecycle events, the harness
-						// emits the turn's content under the stable root id. These
-						// are the run's own work and must not be filtered out.
 						event(sub, &pb.Event{SessionId: h.rootParent, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
 							Id: "call-root", Name: "bash", Kind: "bash",
 						}}})
@@ -380,23 +317,16 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 							CallId: "call-root", Name: "bash", IsError: false,
 							Output: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "root-ok"}}}},
 						}}})
-						// A later turn's event under the same root id is not this
-						// turn's work; the alias must not widen the turn boundary.
 						event(sub, &pb.Event{SessionId: h.rootParent, TurnId: "turn-stale", Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
 							Id: "call-stale", Name: "bash", Kind: "bash",
 						}}})
 					}
-					// spawnChild publishes the spawning tool call and the child's
-					// SessionStarted under this turn: what a run observes while a
-					// background subagent is still working.
 					spawnChild := func(sub, sid string) {
 						child := h.child
 						parent := child.parent
 						if parent == "" {
 							parent = sid
 						}
-						// The parent tool call is what the child start binds to;
-						// an id the executor never saw must leave the child out.
 						call := child.call()
 						if child.toolCall != "" {
 							call = child.toolCall
@@ -412,9 +342,6 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 							}},
 						})
 					}
-					// spawnIdle publishes a subagent that already finished its turn
-					// and keeps its session for follow-ups, the way a sync child or
-					// a background one that already reported looks.
 					spawnIdle := func(sub, sid string) {
 						idle := h.idleChild
 						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
@@ -438,8 +365,6 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 						case <-time.After(10 * time.Second):
 						}
 						if h.child != nil && h.spawnOnCancel {
-							// The subagent's events reach the run only after it
-							// asked for the stop, so the cancel drain is what reads them.
 							spawnChild(sub, sid)
 						}
 						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
@@ -511,15 +436,10 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 				}})
 				if isChild {
 					if h.closeStuck {
-						// The host accepted the close but the session stays open:
-						// a background subagent that keeps working. Only a later
-						// event arrives, never the turn/session terminal.
 						event(watchID, &pb.Event{SessionId: closedID, TurnId: h.child.turn(), Payload: &pb.Event_Message{Message: &pb.Message{
 							Role: "assistant", Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "still working"}}}},
 						}}})
 					} else {
-						// Closing a subagent session ends its turn and archives the
-						// terminals on the parent's timeline, as the harness does.
 						event(watchID, &pb.Event{SessionId: closedID, TurnId: h.child.turn(), Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{StopReason: "canceled"}}})
 						event(watchID, &pb.Event{SessionId: closedID, Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "canceled"}}})
 					}
@@ -568,8 +488,6 @@ func TestRunStreamsTurnEvents(t *testing.T) {
 	if n := len(events); n != res.Events {
 		t.Fatalf("emitted %d events, result says %d", n, res.Events)
 	}
-	// The session workspace travels with OpenSession (D110), and the prompt
-	// names the absolute case directory so writes land inside it.
 	if len(h.workDirs) != 1 || h.workDirs[0] != work {
 		t.Fatalf("session work dirs = %v, want %v", h.workDirs, work)
 	}
@@ -587,11 +505,6 @@ func TestRunStreamsTurnEvents(t *testing.T) {
 	}
 }
 
-// An evaluated run keeps the executor brief as the turn input and sends the
-// short control-plane goal as the separate RunGoal extension: the evaluator
-// judges the goal, the agent reads the whole brief. The old workaround (write
-// the brief to a case file, send a short "read that file" input) is gone, so no
-// `.saker/brief.md` may appear and the turn input must carry the full brief.
 func TestEvaluatedRunSendsGoalExtensionAndFullBrief(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}
@@ -625,8 +538,6 @@ func TestEvaluatedRunSendsGoalExtensionAndFullBrief(t *testing.T) {
 	}
 }
 
-// A plain (unevaluated) run must not grow a RunGoal extension: an old harness
-// ignores it, but a new one would otherwise read a goal nobody meant to send.
 func TestRunWithoutEvalCarriesNoRunGoalExtension(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}
@@ -643,9 +554,6 @@ func TestRunWithoutEvalCarriesNoRunGoalExtension(t *testing.T) {
 	}
 }
 
-// The event subscription is an operation on the host: when the turn is over the
-// executor cancels it by the WatchEvents envelope id instead of leaving it to
-// socket teardown.
 func TestTurnEndCancelsTheWatchSubscription(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}
@@ -709,9 +617,6 @@ func TestRunReferencesSkillFileAndKeepsItsBaseDirectory(t *testing.T) {
 	}
 }
 
-// A staged skill is referenced relative to the case, so the executor's file
-// tools can open it inside the session workspace. Before this, only an absolute
-// control-plane path was emitted and the file tools rejected it.
 func TestRelativeSkillReferenceResolvesInsideTheCase(t *testing.T) {
 	work := t.TempDir()
 	dir := filepath.Join(work, ".saker", "skills", "demo")
@@ -730,10 +635,6 @@ func TestRelativeSkillReferenceResolvesInsideTheCase(t *testing.T) {
 	}
 }
 
-// The read-before-acting requirement belongs to an explicit selection only.
-// An empty list must add nothing (the optional collaboration copy is pointed at
-// by the dispatch prompt, not forced here), and the same source listed twice is
-// one file with one requirement rather than two blocks.
 func TestSkillPromptRequiresReadingOnlyForExplicitSelection(t *testing.T) {
 	work := t.TempDir()
 	if got, err := skillPrompt(nil, work); err != nil || got != "" {
@@ -757,8 +658,6 @@ func TestSkillPromptRequiresReadingOnlyForExplicitSelection(t *testing.T) {
 	if n := strings.Count(got, ref); n != 1 {
 		t.Fatalf("file referenced %d times, want 1: %q", n, got)
 	}
-	// The explicit file missing at the node is a visible failure, not a silently
-	// dropped contract.
 	if _, err := skillPrompt([]string{".saker/skills/absent/SKILL.md"}, work); err == nil || !strings.Contains(err.Error(), "absent") {
 		t.Fatalf("missing explicit skill = %v, want an error naming it", err)
 	}
@@ -775,7 +674,6 @@ func TestCommanderSkillInvocationReachesHostAtInputStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Match the public harness command grammar at the actual wire boundary.
 	name, args, found := strings.Cut(strings.TrimPrefix(h.prompts[0], "/skill:"), " ")
 	if !strings.HasPrefix(h.prompts[0], "/skill:") || !found || name != "commander" || !strings.Contains(args, work) {
 		t.Fatalf("native skill command cannot expand: %q", h.prompts[0])
@@ -822,7 +720,6 @@ func TestRunResumesTheMarkedSession(t *testing.T) {
 	if err := writeMarker(work, marker{URL: ex.BaseURL, Agent: "local", Session: "s-old"}); err != nil {
 		t.Fatal(err)
 	}
-	// The fake only knows sessions it opened itself, so teach it this one.
 	h.mu.Lock()
 	h.sessions["s-old"] = true
 	h.mu.Unlock()
@@ -851,9 +748,6 @@ func TestRunResumesTheMarkedSession(t *testing.T) {
 	}
 }
 
-// A continued turn must ask the host for the tail, not replay the session from
-// zero. The cursor is opaque; the test only checks that the marker's value is
-// what the second WatchEvents request carries.
 func TestResumeUsesTheDeliveryCursor(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}
@@ -879,10 +773,6 @@ func TestResumeUsesTheDeliveryCursor(t *testing.T) {
 	}
 }
 
-// TestResumeIgnoresReplayedTurns is the regression for the bug that made every
-// steered AOP run "finish" one second in, cancelled, without running a turn:
-// WatchEvents replays the session, and an old turn_ended used to end the new t
-// urn.
 func TestResumeIgnoresReplayedTurns(t *testing.T) {
 	h := &fakeHost{sessions: map[string]bool{"s-old": true}, replay: true}
 	ex, done := newFake(t, h)
@@ -943,9 +833,6 @@ func TestResumeRefusesASessionFromAnotherHost(t *testing.T) {
 	}
 }
 
-// TestResumeOfADeadSessionDropsTheMarker: a session the host no longer knows
-// must not stay "resumable" forever — the next attempt should be a plain "no
-// session", which is the degrade path the decider understands.
 func TestResumeOfADeadSessionDropsTheMarker(t *testing.T) {
 	h := &fakeHost{sessions: map[string]bool{}}
 	ex, done := newFake(t, h)
@@ -984,8 +871,6 @@ func TestCancelAsksTheHostToStop(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// Cancel an accepted turn, rather than racing host/session setup against a
-	// wall-clock sleep when the full suite runs under load.
 	res, err := ex.Run(ctx, executor.Request{
 		IntentID: "i1", Prompt: "x", WorkDir: t.TempDir(),
 	}, func(ev executor.Event) {
@@ -1006,9 +891,6 @@ func TestCancelAsksTheHostToStop(t *testing.T) {
 	}
 }
 
-// TestEventMapping pins the payload-to-kind mapping, including the two details
-// that cost time on the wire: the error belongs to turn_ended, and usage is a
-// uint64 that must reach Result.Tokens.
 func TestEventMapping(t *testing.T) {
 	ev := event(&pb.Event{Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
 		StopReason: "error",
@@ -1022,8 +904,6 @@ func TestEventMapping(t *testing.T) {
 		t.Fatalf("mapped event = %+v", ev)
 	}
 
-	// The host attaches protocol payloads we have no descriptor for; recording
-	// the event must not fail because of them.
 	withExt := &pb.Event{
 		Extensions: []*anypb.Any{{TypeUrl: "type.googleapis.com/unknown.Thing", Value: []byte{1, 2}}},
 		Payload:    &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}},
@@ -1033,10 +913,6 @@ func TestEventMapping(t *testing.T) {
 	}
 }
 
-// The execution review pairs a result with its call and shows the harness's
-// own execution time, so the protocol mapping must carry ToolCall.id and
-// ToolResult.call_id/duration_ms into the journal (and thus onto the wire the
-// console reads).
 func TestEventMappingCarriesToolCallIdentityAndDuration(t *testing.T) {
 	call := event(&pb.Event{Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Id: "call-1", Name: "bash", Kind: "bash"}}})
 	if call.Kind != executor.KindToolCall || call.CallID != "call-1" {
@@ -1056,7 +932,6 @@ func TestEventMappingCarriesToolCallIdentityAndDuration(t *testing.T) {
 	if !strings.Contains(string(encoded), `"call_id":"call-1"`) || !strings.Contains(string(encoded), `"duration_ms":250`) {
 		t.Fatalf("journal line lost the review fields: %s", encoded)
 	}
-	// An absent duration must stay omitted, not become a measured 0 on the wire.
 	failed := event(&pb.Event{Payload: &pb.Event_ToolResult{ToolResult: &pb.ToolResult{
 		CallId: "call-2", Name: "bash", IsError: true,
 	}}})
@@ -1072,8 +947,6 @@ func TestEventMappingCarriesToolCallIdentityAndDuration(t *testing.T) {
 	}
 }
 
-// The harness puts the window it resolved for the model in usage.detail; the
-// control plane must not re-derive it from its own model table (D80).
 func TestEventMappingCarriesResolvedContextWindow(t *testing.T) {
 	ev := event(&pb.Event{Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{
 		TotalTokens: 100,
@@ -1108,9 +981,6 @@ func TestMarkerRoundTrip(t *testing.T) {
 	}
 }
 
-// A purpose run gets no marker, so nothing will ever continue or close its
-// session: the executor must close it, or reviews and reports accumulate one
-// dead session per call on the host.
 func TestPurposeRunClosesItsSession(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}
@@ -1129,9 +999,6 @@ func TestPurposeRunClosesItsSession(t *testing.T) {
 	}
 }
 
-// The commander is a long session across rounds (D78): its purpose must not
-// take the one-shot close path, or every round starts from an empty context and
-// the model has to relearn the skill and rebuild its memory from state.md.
 func TestCommanderRunKeepsItsSessionForTheNextRound(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}
@@ -1172,7 +1039,6 @@ func TestEventMappingCarriesUsageBreakdown(t *testing.T) {
 		res.CachedInputTokens != 40 || res.UsageRequests != 2 {
 		t.Fatalf("absorbed = %+v", res)
 	}
-	// A turn whose calls all returned no usage is unknown, not zero.
 	missing := event(&pb.Event{Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
 		StopReason: "completed",
 		Usage:      &pb.TokenUsage{Detail: map[string]uint64{"requests": 2, "usage_missing": 2}},
@@ -1183,10 +1049,6 @@ func TestEventMappingCarriesUsageBreakdown(t *testing.T) {
 	}
 }
 
-// The live harness reports per-call usage events (with requests/usage_missing)
-// but its turn_ended usage carries only the token totals: detail has cache_*
-// and no request counters. The totals are real usage, so the run must not be
-// reported as "usage missing / 0 tokens" just because the counters are absent.
 func TestTurnEndedTotalsWithoutRequestCountersStayKnown(t *testing.T) {
 	res := executor.Result{}
 	absorb(&res, event(&pb.Event{Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{
@@ -1203,14 +1065,11 @@ func TestTurnEndedTotalsWithoutRequestCountersStayKnown(t *testing.T) {
 	if !res.UsageKnown || res.Tokens != 1900 || res.InputTokens != 1600 || res.OutputTokens != 300 {
 		t.Fatalf("absorbed = %+v", res)
 	}
-	// The request count is per-call, not zero just because turn_ended omitted it.
 	if res.UsageRequests != 1 {
 		t.Fatalf("requests = %d, want the per-call count", res.UsageRequests)
 	}
 }
 
-// A build that emits no per-call usage events still reports equivalent totals
-// on turn_ended; those are enough to price the run.
 func TestTurnEndedTotalsAloneAreKnown(t *testing.T) {
 	res := executor.Result{}
 	absorb(&res, event(&pb.Event{Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
@@ -1222,7 +1081,6 @@ func TestTurnEndedTotalsAloneAreKnown(t *testing.T) {
 	}
 }
 
-// Without any reported usage at all the run stays unknown, never a measured 0.
 func TestTurnEndedWithoutUsageStaysUnknown(t *testing.T) {
 	res := executor.Result{}
 	absorb(&res, event(&pb.Event{Payload: &pb.Event_TurnEnded{TurnEnded: &pb.TurnEnded{
@@ -1249,8 +1107,6 @@ func TestEventMappingPartialUsageIsKnownWithMissingCount(t *testing.T) {
 	}
 }
 
-// The AOP producer must write the arguments as text too: the journal is the one
-// place secret redaction runs, and base64 bytes never match a known secret.
 func TestToolCallRawCarriesPlainArguments(t *testing.T) {
 	ev := event(&pb.Event{Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
 		Id: "call-9", Name: "bash", Kind: "bash",

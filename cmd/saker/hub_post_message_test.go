@@ -1,11 +1,5 @@
 package main
 
-// Send-time IOA writes resolve the recipient here, not in the producer: a live
-// run gets its session (the harness delivers into it), and a participant without
-// one gets the stable sentinel plus its task id (the record stays in IOA for the
-// projection and the next prompt). The record carries the sender attribution and
-// the caller's stable event id.
-
 import (
 	"context"
 	"encoding/json"
@@ -63,7 +57,6 @@ func TestPostMessageResolvesLiveSessionOrSentinel(t *testing.T) {
 	h := &hub{cfg: hubConfig{Nodes: reg}, ioaClients: map[string]*ioa.Client{}}
 	k := &kit{proj: p, srv: srv}
 
-	// Commander without a live round: the sentinel keeps the record in IOA.
 	if _, err := h.postMessage(context.Background(), k, api.PostMessageRequest{
 		ToParticipantID: collab.CommanderID, From: collab.OperatorID,
 		Kind: "operator_request_resolved", EventID: "evt-notice", Text: "通知",
@@ -110,8 +103,6 @@ func TestPostMessageResolvesLiveSessionOrSentinel(t *testing.T) {
 		t.Fatalf("offline source = %v, want the commander sentinel", offlineMeta["source"])
 	}
 
-	// A live intent: the record goes to its session so the harness delivers it
-	// into the running turn.
 	writeSessionMarker(t, p.CaseDir, in.ID, "sess-live")
 	run, err := p.Store.AddRun(model.Run{IntentID: in.ID, Node: "local", SessionID: "sess-live"})
 	if err != nil {

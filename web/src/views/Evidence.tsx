@@ -10,14 +10,6 @@ import { evidencePreviewFile, type PreviewFile } from '@/lib/evidence-preview'
 import { fmtBytes, fmtTime, shortID } from '@/lib/format'
 import { useLoad } from '@/lib/hooks'
 
-/**
- * The evidence list is a reading surface, not a download tray: a click previews
- * the original in the sheet, and the row's download button is the only action
- * that saves a file. See EvidencePreview for why HTML is shown as source.
- *
- * Each request fetches one server-ordered page of metadata. Artifact bytes
- * are fetched on demand by the preview or download action.
- */
 const PAGE_ROWS = 50
 
 export function EvidenceView() {
@@ -126,10 +118,6 @@ export function EvidenceView() {
         )}
 
         {page && page.evidence.length > 0 && (() => {
-          // The server derives `fact_ids` from model.Fact.EvidenceIDs per
-          // response (no stored field, no cursor change). A row no fact cites
-          // keeps the field absent; the column appears as soon as any visible
-          // row has a citation instead of showing an empty column everywhere.
           const showFacts = page.evidence.some((row) => (row.fact_ids?.length ?? 0) > 0)
           return (
             <div
@@ -263,9 +251,7 @@ export function EvidenceView() {
           )
         })()}
 
-        {/* The evidence list is one of the data-dense panes; a polite live
-            region states what the current page holds so a screen reader does
-            not have to count rows (fa2-modernization-contract). */}
+        { }
         <div role="status" aria-live="polite" className="sr-only">
           {busy
             ? '正在读取证据文件'

@@ -9,8 +9,6 @@ export function EvidenceHub({
   lockedProject,
 }: {
   tab: ProjectTab<'evidence'>
-  /** The open project, passed through to the shared vulnerability library so the
-   *  tab reads that project's slice instead of the instance-wide list. */
   lockedProject: string
 }) {
   return (

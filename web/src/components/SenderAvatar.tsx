@@ -2,18 +2,6 @@ import { Bot, Terminal, UserRound } from 'lucide-react'
 import { cn } from '@cyber/theme'
 import type { ParticipantRole } from '@/lib/ioa'
 
-/**
- * The identity mark on a chat row.
- *
- * It is a role icon, not the first character of the sender's name: one glyph of
- * 「操作员」 is 「操」, and a direction title has no meaningful first letter. The
- * glyph was also ambiguous — 指 / 操 / W told the operator nothing that the
- * sender line does not already say.
- *
- * Role colours follow the rest of the console: the operator gets the accent, the
- * commander the `ai` hue used by the commander card and its run badges, and a
- * direction session stays neutral.
- */
 export function SenderAvatar({
   role,
   className,

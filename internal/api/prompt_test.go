@@ -25,7 +25,6 @@ func testDB() store.DB {
 				Doc:         "用 uid=2 的 cookie 请求 GET /admin",
 				FromFactIDs: []string{"f_1"},
 			},
-			// A last-round failure: a pending row with the failure recorded.
 			{ID: "in_old", Title: "扫端口", Status: model.StatusPending, StoppedReason: "运行失败：测试"},
 			{ID: "in_park", Title: "测 SSRF", Status: model.StatusParked, ParkReason: "需要内网出口"},
 			{ID: "in_run", Title: "测登录限速", Status: model.StatusRunning},
@@ -43,10 +42,6 @@ func testDB() store.DB {
 	}
 }
 
-// A conclusion must carry the conditions it was observed under. "403" alone is
-// not a fact about the endpoint: it is a fact about one identity under one
-// request. The row says what was recorded, and says "无记录" when no condition
-// was recorded — never "anonymous" and never "other identities were tested".
 func TestFactRenderingKeepsObservationConditions(t *testing.T) {
 	db := testDB()
 	db.Evidence = []model.Evidence{
@@ -85,8 +80,6 @@ func TestFactRenderingKeepsObservationConditions(t *testing.T) {
 			t.Fatalf("premise does not carry the recorded condition %q:\n%s", want, p)
 		}
 	}
-	// The legacy row must not be upgraded to anonymous, and the renderer must
-	// not claim the other identities were tested.
 	for _, unwanted := range []string{"auth=anonymous principal=none request=GET /admin；身份/现场：无记录"} {
 		if strings.Contains(p, unwanted) {
 			t.Fatalf("unexpected condition rendering %q", unwanted)
@@ -100,9 +93,6 @@ func TestFactRenderingKeepsObservationConditions(t *testing.T) {
 	}
 }
 
-// A dispatch names its premises by fact id. When the ledger cannot resolve one,
-// the brief must say the premise is unproven — not that it may be ignored, which
-// is the same as defaulting an unknown to "does not matter".
 func TestMissingSourceFactIsNotSilentlyIgnorable(t *testing.T) {
 	db := testDB()
 	db.Intents[0].FromFactIDs = []string{"f_missing"}
@@ -117,7 +107,6 @@ func TestMissingSourceFactIsNotSilentlyIgnorable(t *testing.T) {
 	}
 }
 
-// The opening leaves judgment with the executor for every source, including old rows.
 const expectedExecutorOpening = "你是执行者。下面的意图是发起者给出的下一步：它说明这一步要做什么、怎样算完成，不规定你怎么做。照做、改造、换路或上报由你按现场判断，平台不校验你是否照做；派发者附带的路线与步骤只是参考，不是完成条件。判断与理由写进交接。"
 
 func TestBuildPromptSections(t *testing.T) {
@@ -125,9 +114,6 @@ func TestBuildPromptSections(t *testing.T) {
 	p := BuildPrompt(db, db.Intents[0], "10.0.0.0/24", "", "", 0, true)
 
 	for _, want := range []string{
-		// The brief opens with the task source, not with an anonymous role line.
-		// The testDB fixture has no CreatedBy (legacy row), so the source is
-		// omitted and only the plain executor opening remains.
 		expectedExecutorOpening,
 		"意图标题、说明和验收标准用简体中文撰写，通过接口保存时同样适用",
 		"命令和引用原文按原样保留",
@@ -149,24 +135,15 @@ func TestBuildPromptSections(t *testing.T) {
 		"在跑的其他意图",
 		"测登录限速",
 		"10.0.0.0/24",
-		// The boundary is a dynamic snapshot: assets come and go during a test
-		// and the operator updates it through messages, never through a parser.
-		// The snapshot is the only cross-intent view a run has (D58).
 		"## 本轮输入文件（只读）",
 		runInputFile,
 		"不要把整份文件读进上下文",
 		"## 事实写入",
 		`"$SAKER_BIN" declare`,
 		"发现的事实写入账本",
-		// The evidence example must be a path the model can copy: the old
-		// placeholder ("本目录真实文件") said nothing about where to put it, and
-		// the false rule "`.saker/` 里的不算" contradicted the ledger (any real
-		// file under the case counts, as long as the declared path matches).
 		`"evidence":["api-users.json"]`,
-		"证据放 case 根目录",
+		"证据放在本轮 case 目录内",
 		"路径必须和文件实际位置一致",
-		// Titles are what the graph and board show; host/service stay machine
-		// keys, everything else is Chinese prose with the raw text in doc.
 		"`title` 是索引",
 		"简体中文短句",
 	} {
@@ -175,37 +152,25 @@ func TestBuildPromptSections(t *testing.T) {
 		}
 	}
 
-	// The worker brief must not carry the operator-defined project goals (audit
-	// F12.3): the operator owns them and the worker's target is its own intent +
-	// Eval.
 	for _, unwanted := range []string{"拿到管理员权限", "vault fact", "## 目标"} {
 		if strings.Contains(p, unwanted) {
 			t.Errorf("worker brief leaked a global goal (%q):\n%s", unwanted, p)
 		}
 	}
-	// The project endpoint goal is the operator's; the brief states that fact and
-	// keeps the worker's own target boundary (its own intent + Eval).
 	if !strings.Contains(p, "项目终点目标由操作员定义") || !strings.Contains(p, "本轮的目标就是本意图及其「验收标准」") {
 		t.Errorf("brief does not state the worker's own target boundary:\n%s", p)
 	}
 
-	// The brief must not prescribe a penetration method or name a specific
-	// harness tool: the harness supplies tool guidance, the operator owns the
-	// method constraints.
 	for _, unwanted := range []string{"换入口、换工具", "neutron 模板"} {
 		if strings.Contains(p, unwanted) {
 			t.Errorf("prompt still prescribes method or names a harness tool (%q):\n%s", unwanted, p)
 		}
 	}
 
-	// The long contract moved into the skill (D23): the prompt keeps only the
-	// minimum that must survive a missing skill.
 	for _, unwanted := range []string{
 		"交接契约（必读）",
 		"不要用 `.saker/` 里的文件当证据",
 		"`.saker/`、`.cyber/` 里的不算",
-		// The fact doc (commands, raw response) must not ride the brief: it is
-		// read by fact id (docs/17 §3.1).
 		"Apache-Coyote/1.1",
 	} {
 		if strings.Contains(p, unwanted) {
@@ -213,7 +178,6 @@ func TestBuildPromptSections(t *testing.T) {
 		}
 	}
 
-	// A failed run is history, not a verdict: it must not be listed as parked.
 	if strings.Contains(p, "已停放（不是待办；如需重开，交给指挥官）：\n- 扫端口") {
 		t.Error("failed intent listed as parked")
 	}
@@ -221,7 +185,6 @@ func TestBuildPromptSections(t *testing.T) {
 		t.Error("prompt invented a failure reason")
 	}
 
-	// The intent itself must never be excluded from the brief by budget.
 	if strings.Contains(p, "已停放（不是待办；如需重开，交给指挥官）：\n- 验证 /admin 越权") {
 		t.Error("intent listed as its own exclusion")
 	}
@@ -229,8 +192,6 @@ func TestBuildPromptSections(t *testing.T) {
 		t.Error("running list duplicated")
 	}
 
-	// Without a snapshot there is no pointer: the brief must not promise a file
-	// that was never written.
 	noGraph := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	if strings.Contains(noGraph, runInputFile) {
 		t.Error("prompt points at a snapshot that was not written")
@@ -247,11 +208,6 @@ func TestHandoffAllowsProgressiveDeclarations(t *testing.T) {
 	}
 }
 
-// The fact-writing section says how a discovered fact is written into the
-// ledger: it carries no mandatory/optional framing, and the retired
-// "no declaration = no handoff" sentence stays gone (operator, 2026-12-03).
-// Other brief sections keep their own "（可选）" labels (subtasks, playbooks), so
-// that check is scoped to the fact-writing section itself.
 func TestHandoffSectionDescribesWritesWithoutRequirementFraming(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
@@ -281,13 +237,6 @@ func TestHandoffSectionDescribesWritesWithoutRequirementFraming(t *testing.T) {
 	}
 }
 
-// The handoff contract is a task book, not a manual: every extra rule costs
-// evidence budget and repeats what the skill or the harness tool description
-// already says. It is compressed to six statements (identity, claim type,
-// reproducibility, evidence, correction/withdrawal/salvage, closure) plus the
-// conditional evaluator note. This pins the shape so a later edit cannot grow it
-// back into a numbered manual without a deliberate review; the failing case is a
-// seventh top-level rule, which is what the pre-narrowing section had.
 func TestHandoffContractStaysCompact(t *testing.T) {
 	var plain strings.Builder
 	writeHandoff(&plain, "")
@@ -306,8 +255,6 @@ func TestHandoffContractStaysCompact(t *testing.T) {
 		}
 	}
 
-	// The evaluator note is conditional: only an evaluated run can be reopened
-	// after the stop, so a plain run must not be told it will be evaluated.
 	if strings.Contains(plain.String(), "你停手后本轮还要过验收评估") {
 		t.Fatal("plain run was told it will be evaluated")
 	}
@@ -318,12 +265,6 @@ func TestHandoffContractStaysCompact(t *testing.T) {
 	}
 }
 
-// The graph and the handoff declare evidence on one base: the run's own case
-// directory. The old prompt taught the "../" shape for `.saker/graph.json` and then
-// required every declared facts path to open "在 case 根下", so models copied
-// the graph form into facts.jsonl and the ledger dropped whole fact lines.
-// Reused cross-case evidence is legal; the boundary is the project cases
-// directory, not the single case directory.
 func TestBuildPromptEvidenceBaseIsUnified(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "10.0.0.0/24", "", "", 0, true)
@@ -332,28 +273,19 @@ func TestBuildPromptEvidenceBaseIsUnified(t *testing.T) {
 		"`evidence` 路径以**本轮 case 目录**为基准",
 		"本 run 写 `raw/x`",
 		"复用别的 case 写 `../in_x/…`",
-		// The graph spells a ledger URI with a parent hop ("../.evidence/objects/x",
-		// "../in_x/file") and that form is registrable as it stands; the evidence
-		// rows an API read returns are relative to the cases root and need the
-		// hop added. Neither carries an "in_xxx/" prefix to strip.
-		"图里的证据路径带 `../`，照原样登记即可",
-		"接口里证据行的 `uri` 相对 cases 根，登记时在前面加 `../`",
 		"声明路径必须和文件实际位置一致",
-		"解析结果必须落在项目 cases 目录内的某个 case",
-		"`../../x` 会让整条声明被拒绝",
+		"证据保留工具实际返回的原始响应/输出",
+		"脚本、说明、中间产物不算证据",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt missing the unified evidence rule %q\n---\n%s", want, p)
 		}
 	}
-	// The rule is defined once, in the write contract; input pointers must not
-	// repeat the same path examples beside it.
 	if n := strings.Count(p, "`evidence` 路径以**本轮 case 目录**为基准"); n != 1 {
 		t.Errorf("unified evidence rule appears %d times in the brief, want once:\n%s", n, p)
 	}
 
 	for _, unwanted := range []string{
-		// The old rule rejected the very "../in_x/…" form graph.json shows.
 		"每个路径都能在 case 根下打开",
 		"形如 `../in_x/file`",
 	} {
@@ -361,50 +293,45 @@ func TestBuildPromptEvidenceBaseIsUnified(t *testing.T) {
 			t.Errorf("prompt still carries the old contradicting rule %q\n---\n%s", unwanted, p)
 		}
 	}
+	collaborate := readSkillAsset(t, "collaborate")
+	for _, want := range []string{
+		"图里的证据路径带 `../` 照原样登记",
+		"接口证据行的 `uri` 相对 cases 根，登记时前面加 `../`",
+		"解析结果必须在项目 cases 目录内",
+		"`../../x` 会被拒",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing the unified evidence rule %q", want)
+		}
+	}
 }
 
-// Evidence quality: the prompt must say what makes a file useful as proof, not
-// only where to put it. The report copies declared evidence verbatim, so a
-// script or a model-written note declared as evidence reaches the client as
-// "proof" while proving nothing (D94).
 func TestBuildPromptDefinesUsefulEvidence(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "10.0.0.0/24", "", "", 0, false)
 
 	for _, want := range []string{
-		"## 证据（原始材料）",
-		"目标、请求/命令、响应/输出原文",
+		"有可复核原件的结论才按事实声明",
+		"没有原件时记 `kind=note` 或明确 `claim_form=hypothesis`",
+		"`confidence` 是作者声明的基础值，不是证据的替代品",
+		"证据保留工具实际返回的原始响应/输出",
 		"脚本、说明、中间产物不算证据",
-		"它们跑出来的原始输出才算",
-		"每条结论附可复核的原始证据",
-		"只登记为线索（confidence=inferred）",
-		"核验只是可选的独立记录",
-		"结论是否成立以证据为准",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing evidence standard %q:\n%s", want, p)
 		}
 	}
 
-	// The standard belongs to the deliverable, stated before the declaration
-	// mechanics: read after the fact-writing header, it is just an afterthought.
-	if strings.Index(p, "## 证据") > strings.Index(p, "## 事实写入") {
-		t.Fatalf("evidence contract placed after fact writing:\n%s", p)
-	}
 }
 
 func TestEvidenceContractRemainsWithoutProjectConstraints(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(p, "每条结论附可复核的原始证据") || !strings.Contains(p, "核验只是可选的独立记录") {
+	if !strings.Contains(p, "没有原件时记 `kind=note` 或明确 `claim_form=hypothesis`") || !strings.Contains(p, "不是证据的替代品") {
 		t.Fatal("disabling project constraints removed the executor evidence contract")
 	}
 }
 
-// A retry note is decider commentary for humans, not an intent constraint. It
-// lives in Intent.Notes, which BuildPrompt never reads; the failure line uses
-// structured state, never the harness exit log, so evaluator internals
-// ("verdict") cannot leak through history either.
 func TestBuildPromptSeparatesRetryNotesAndHarnessLog(t *testing.T) {
 	db := testDB()
 	db.Intents[0].Doc = "原约束：只读枚举。"
@@ -435,15 +362,6 @@ func TestBuildPromptSeparatesRetryNotesAndHarnessLog(t *testing.T) {
 	}
 }
 
-// A stray `n in a Go string literal looks like a newline and is not one; it
-// reaches the executor as literal backtick-n. Cheap to check, silent when
-// broken. Backticked words (`note`, `neutron`) are fine — only a `n that is
-// not followed by a letter is a broken escape.
-// Tool use belongs to the harness, not to our dispatch prompt. The executor
-// already gets the harness's own tool descriptions and shell; writing shell or
-// file-tool instructions here contradicted them (the old cmd.exe line made the
-// model wrap commands in another shell). Keep only the task and handoff
-// contract.
 func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "10.0.0.0/24", "/data/pocs", "/data/kb", 0, false)
@@ -461,8 +379,6 @@ func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 		"curl -o",
 		"neutron -u",
 		"neutron -i",
-		// The POC library pointer must stay vendor-neutral: the executor finds
-		// templates from the case path, not from a named harness tool.
 		"neutron 模板",
 	} {
 		if strings.Contains(low, unwanted) {
@@ -470,30 +386,16 @@ func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 		}
 	}
 
-	// The 4.1 subtask section is the one exception that names a harness tool on
-	// purpose: the native `subagent` modes (sync/fork/async) are a capability the
-	// executor would otherwise not know it has, and the section only says what
-	// the tool buys plus the "material must be refined into a fact/lead/evidence"
-	// rule — it does not teach how to call any tool, and the mode mechanics stay
-	// in the harness tool description. Since 2026-12-11 it encourages the modes
-	// instead of only offering them, and names the tool without a conditional:
-	// Saker excludes only `benchmark` and the operator does not exclude
-	// `subagent`, so every round's tool surface carries it.
 	if !strings.Contains(p, "本轮工具面有 harness 原生 `subagent`，鼓励用") {
 		t.Errorf("prompt lost the native subagent capability line")
 	}
 
-	// The task contract must survive the cleanup. Playbook recording moved out
-	// of the mandatory handoff into its own optional section; its two anchors
-	// moved with it.
 	for _, want := range []string{
 		"## 纪律",
 		"## 事实写入",
-		"证据放 case 根目录",
+		"证据放在本轮 case 目录内",
 		`"$SAKER_BIN" declare`,
 		"写入账本",
-		"## 打法（可选）",
-		"是否记录由你判断",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lost task contract %q", want)
@@ -501,19 +403,8 @@ func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 	}
 }
 
-// toolCommandLine matches a harness tool name followed by a flag — the shape of
-// an actual invocation, not a bare tool or directory name. The harness's own
-// tool descriptions are already in the model's context, so a command line
-// restated in the prompt is a second truth: update one side and the model reads
-// the stale copy.
 var toolCommandLinePattern = regexp.MustCompile(`(?i)\b(neutron|gogo|katana|proton|spray|zombie|terminal|curl|nuclei)\s+-{1,2}[a-zA-Z]`)
 
-// TestPromptCarriesNoToolCommandLines pins the boundary between what the control
-// plane owns and what the harness owns: a prompt assigns which library or file
-// belongs to this round, which endpoint and request header reach the battlefield,
-// and what counts as done; how a harness tool is invoked — curl included —
-// belongs to that tool's description. It covers the dispatch brief and the
-// commander round prompt.
 func TestPromptCarriesNoToolCommandLines(t *testing.T) {
 	db := testDB()
 	in := db.Intents[0]
@@ -541,8 +432,6 @@ func TestPromptCarriesNoToolCommandLines(t *testing.T) {
 	}
 }
 
-// promptLineAt returns the 1-based line number of byte offset at and that line's
-// text, so a gate failure points at the exact segment to remove.
 func promptLineAt(p string, at int) (int, string) {
 	start := strings.LastIndex(p[:at], "\n") + 1
 	end := strings.Index(p[at:], "\n")
@@ -554,9 +443,6 @@ func promptLineAt(p string, at int) (int, string) {
 	return strings.Count(p[:at], "\n") + 1, p[start:end]
 }
 
-// The POC section assigns this round's library and nothing more. How to point
-// the scanner at it is the harness tool description's contract; restating the
-// flag and its default here duplicated that contract and could drift from it.
 func TestPOCSectionAssignsLibraryWithoutToolUsage(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "/data/pocs", "", 0, false)
@@ -627,9 +513,6 @@ func TestBuildPromptCarriesEvalAndPlaybooks(t *testing.T) {
 		}},
 		Facts: []model.Fact{
 			{ID: "f_note", Kind: "note", Title: "普通事实", Summary: "不是打法"},
-			// A confirmed playbook needs sources that carry bytes and match the
-			// claim version the confirmation bound; otherwise the brief labels it
-			// a candidate.
 			{ID: "f_src", Kind: "vuln", Title: "有证据来源", ClaimVersion: 1, EvidenceIDs: []string{"ev_1"}},
 		},
 		Playbooks: []model.Playbook{
@@ -639,134 +522,50 @@ func TestBuildPromptCarriesEvalAndPlaybooks(t *testing.T) {
 		},
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "/data/kb", 0, false)
-	for _, want := range []string{"## 验收标准", "可复现的凭据复用", "## 可复用打法", "[确认] ThinkPHP RCE（pb_1）：5.0.x 可用", "GET $SAKER_BATTLE/playbooks/<id>", ".saker/kb/entries", "已复制到本轮 case", "### f_note · note"} {
+	for _, want := range []string{"## 验收标准", "可复现的凭据复用", "## 可复用打法", "saker_playbooks", ".saker/kb/entries", "已复制到本轮 case", "### f_note · note"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
 		}
 	}
-	// Playbook recall is an index, not a manual: the body is read by id, so a
-	// long recipe and the internal recall diagnostics do not ride every brief.
-	for _, unwanted := range []string{"curl /index.php", "前提匹配=", "关系核对="} {
+	for _, unwanted := range []string{"ThinkPHP RCE", "curl /index.php", "前提匹配=", "关系核对="} {
 		if strings.Contains(p, unwanted) {
 			t.Fatalf("prompt embedded playbook detail %q instead of indexing it:\n%s", unwanted, p)
 		}
 	}
-	// A playbook is knowledge, not a fact: it must not leak into the fact
-	// sections, and the prompt must say it needs checking.
-	if !strings.Contains(p, "用之前先按现场核对") {
+	if !strings.Contains(p, "打法不是当前目标的结论或前提") {
 		t.Fatalf("playbook section lost its untrusted-data warning:\n%s", p)
 	}
-	// No posture section: division of labor comes from the direction itself,
-	// not from a role the commander labels the executor with (D65).
 	if strings.Contains(p, "## 角色") {
 		t.Fatalf("executor prompt still carries a role section:\n%s", p)
 	}
 }
 
-func TestPlaybookRecallKeepsRelevantAndOmitsUnrelatedEntries(t *testing.T) {
-	now := time.Now()
+func TestTaskBriefPointsToPlaybookToolWithoutInjectingEntries(t *testing.T) {
 	db := store.DB{
-		Intents: []model.Intent{{
-			ID: "in_x", Title: "打 ThinkPHP", Description: "thinkphp 5.0 的站",
-		}},
+		Intents: []model.Intent{{ID: "in_x", Title: "打 ThinkPHP", Description: "thinkphp 5.0 的站"}},
 		Playbooks: []model.Playbook{
-			{ID: "pb_recent", Title: "Redis 未授权", When: "6379", Status: model.PlaybookConfirmed, UpdatedAt: now},
-			{ID: "pb_tag", Title: "ThinkPHP RCE", When: "5.0.x 可用",
-				Tags: []string{"product:thinkphp", "technique:rce"}, Status: model.PlaybookConfirmed, UpdatedAt: now.Add(-time.Hour)},
+			{ID: "pb_1", Title: "ThinkPHP RCE", When: "5.0.x 可用", Status: model.PlaybookConfirmed},
+			{ID: "pb_2", Title: "Redis 未授权", When: "6379", Status: model.PlaybookCandidate},
+			{ID: "pb_3", Title: "老打法", When: "thinkphp 已修", Status: model.PlaybookRetired},
 		},
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	relevant := strings.Index(p, "ThinkPHP RCE")
-	recent := strings.Index(p, "Redis 未授权")
-	if relevant < 0 || recent >= 0 {
-		t.Fatalf("relevant playbook not first (relevant=%d recent=%d):\n%s", relevant, recent, p)
-	}
-}
-
-// Only three confirmed entries fit in the brief, and the slots go to entries
-// whose sources actually back them: a writer's declaration with a source that
-// carries no evidence is a candidate line, never a fourth "[确认]" and never a
-// displaced qualified entry.
-func TestUnevidencedDeclarationDoesNotTakeAConfirmedSlot(t *testing.T) {
-	qualified := func(id, title string) model.Playbook {
-		return model.Playbook{ID: id, Title: title, When: "thinkphp 5.0", Status: model.PlaybookConfirmed,
-			FromFactIDs: []string{"f_good"}, FromFactClaims: map[string]uint64{"f_good": 1}}
-	}
-	db := store.DB{
-		Intents: []model.Intent{{ID: "in_x", Title: "打 ThinkPHP", Description: "thinkphp 5.0"}},
-		Facts: []model.Fact{
-			{ID: "f_good", Kind: "vuln", Title: "有证据来源", ClaimVersion: 1, EvidenceIDs: []string{"ev_1"}},
-			{ID: "f_bad", Kind: "vuln", Title: "无证据来源", ClaimVersion: 1},
-		},
-		Playbooks: []model.Playbook{
-			qualified("pb_a", "ThinkPHP 打法 A"),
-			qualified("pb_b", "ThinkPHP 打法 B"),
-			qualified("pb_c", "ThinkPHP 打法 C"),
-			{ID: "pb_bad", Title: "ThinkPHP 无证据打法", When: "thinkphp 5.0",
-				Status: model.PlaybookConfirmed, FromFactIDs: []string{"f_bad"}},
-		},
-	}
-	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	for _, want := range []string{"[确认] ThinkPHP 打法 A", "[确认] ThinkPHP 打法 B", "[确认] ThinkPHP 打法 C"} {
+	for _, want := range []string{"## 可复用打法", "saker_playbooks"} {
 		if !strings.Contains(p, want) {
-			t.Fatalf("qualified entry missing %q:\n%s", want, p)
+			t.Fatalf("playbook entry missing %q:\n%s", want, p)
 		}
 	}
-	if got := strings.Count(p, "[确认]"); got != 3 {
-		t.Fatalf("confirmed lines = %d, want the 3 qualified entries:\n%s", got, p)
+	for _, unwanted := range []string{"ThinkPHP RCE", "Redis 未授权", "老打法"} {
+		if strings.Contains(p, unwanted) {
+			t.Fatalf("task brief still injects playbook entry %q:\n%s", unwanted, p)
+		}
 	}
-	if !strings.Contains(p, "[候选·来源待补] ThinkPHP 无证据打法") {
-		t.Fatalf("unqualified declaration is not a candidate line:\n%s", p)
+	retired := store.DB{
+		Intents:   db.Intents,
+		Playbooks: []model.Playbook{{ID: "pb_3", Title: "老打法", Status: model.PlaybookRetired}},
 	}
-	if strings.Contains(p, "[确认] ThinkPHP 无证据打法") {
-		t.Fatalf("an unevidenced source was labelled confirmed:\n%s", p)
-	}
-}
-
-func TestNegativePlaybooksRemainHistoryWithoutAutomaticReuse(t *testing.T) {
-	db := store.DB{Intents: []model.Intent{{ID: "in_x", Title: "current task"}}, Playbooks: []model.Playbook{
-		{ID: "pb_negative", Title: "historical-negative-marker", Outcome: model.PlaybookDeadEnd, Status: model.PlaybookConfirmed},
-		{ID: "pb_positive", Title: "reusable-success-marker", When: "current task", Outcome: model.PlaybookSuccess, Status: model.PlaybookConfirmed},
-	}}
-	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if strings.Contains(p, "historical-negative-marker") || !strings.Contains(p, "reusable-success-marker") {
-		t.Fatalf("recall=%s", p)
-	}
-	if len(db.Playbooks) != 2 {
-		t.Fatal("history was changed")
-	}
-}
-
-// A commander's candidate is a lead, not knowledge: it appears only when it
-// matches the direction, it is labelled, and it never displaces the confirmed
-// entry it may be about.
-func TestPlaybookCandidatesAreLabelledAndRankedBelowConfirmed(t *testing.T) {
-	db := store.DB{
-		Intents: []model.Intent{{ID: "in_x", Title: "打 ThinkPHP", Description: "thinkphp 5.0"}},
-		Facts: []model.Fact{
-			{ID: "f_src", Kind: "vuln", Title: "有证据来源", EvidenceIDs: []string{"ev_1"}},
-		},
-		Playbooks: []model.Playbook{
-			{ID: "pb_confirmed", Title: "ThinkPHP RCE", When: "5.0.x 可用", Status: model.PlaybookConfirmed, FromFactIDs: []string{"f_src"}},
-			{ID: "pb_candidate", Title: "ThinkPHP 反序列化", When: "thinkphp 版本上探到 5.1 再试",
-				Tags:   []string{"product:thinkphp"},
-				Status: model.PlaybookCandidate, Origin: model.PlaybookFromCommander},
-			{ID: "pb_unrelated", Title: "Redis 未授权", When: "6379", Status: model.PlaybookCandidate, Origin: model.PlaybookFromCommander},
-			{ID: "pb_dead", Title: "旧入口", When: "thinkphp 已修", Status: model.PlaybookRetired},
-		},
-	}
-	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(p, "[候选·来源待补] ThinkPHP 反序列化") {
-		t.Fatalf("candidate missing or unlabelled:\n%s", p)
-	}
-	if strings.Contains(p, "Redis 未授权") {
-		t.Fatalf("an unrelated candidate took a slot:\n%s", p)
-	}
-	if strings.Contains(p, "旧入口") {
-		t.Fatalf("retired playbook still recalled:\n%s", p)
-	}
-	if strings.Index(p, "ThinkPHP RCE") > strings.Index(p, "ThinkPHP 反序列化") {
-		t.Fatalf("confirmed entry must come first:\n%s", p)
+	if got := BuildPrompt(retired, retired.Intents[0], "", "", "", 0, false); strings.Contains(got, "## 可复用打法") {
+		t.Fatalf("retired-only project still gets a playbook section:\n%s", got)
 	}
 }
 
@@ -787,8 +586,6 @@ func TestBuildPromptCarriesOwnLastFailure(t *testing.T) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
 		}
 	}
-	// The history section is a record, not advice: the old line prescribed
-	// switching entry/tool/evidence on retry, which is the model's own call.
 	if !strings.Contains(p, "以上只是历史记录，不代表本轮必须怎么做") {
 		t.Fatalf("history section does not mark itself as non-prescriptive:\n%s", p)
 	}
@@ -797,11 +594,6 @@ func TestBuildPromptCarriesOwnLastFailure(t *testing.T) {
 	}
 }
 
-// The worker must not receive the operator-defined project goals (audit F12.3):
-// the operator owns them and the worker's target is its own intent + Eval.
-// This is a role boundary, not a size optimisation — a long prompt used to emit
-// only the first goal, and the old test pinned "every goal survives"; now no
-// goal survives, on purpose.
 func TestBuildPromptDoesNotInjectGlobalGoals(t *testing.T) {
 	var long strings.Builder
 	for i := 0; i < 800; i++ {
@@ -825,7 +617,6 @@ func TestBuildPromptDoesNotInjectGlobalGoals(t *testing.T) {
 			t.Fatalf("worker brief carried global goal %q:\n%s", banned, p)
 		}
 	}
-	// The worker's own target and acceptance criterion must still be there.
 	for _, want := range []string{"本意图自己的验收标准", "项目终点目标由操作员定义", "多个意图之间的取舍由指挥官掌握", "本轮的目标就是本意图及其「验收标准」"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
@@ -834,7 +625,7 @@ func TestBuildPromptDoesNotInjectGlobalGoals(t *testing.T) {
 }
 
 func TestBuildPromptTruncatesSourceFacts(t *testing.T) {
-	big := strings.Repeat("细节", 400) // over the per-fact summary budget
+	big := strings.Repeat("细节", 400)
 	var facts []model.Fact
 	var ids []string
 	for i := 0; i < 40; i++ {
@@ -850,28 +641,13 @@ func TestBuildPromptTruncatesSourceFacts(t *testing.T) {
 	if !strings.Contains(p, "（已截断，其余事实未列出；需要时按 fact id 取）") {
 		t.Fatalf("expected truncation marker, got:\n%s", p)
 	}
-	// The bound is the facts budget plus the fixed sections (identity, subtasks,
-	// discipline, evidence, handoff, playbook pointers). The slack covers those,
-	// not extra facts: the 40 big summaries would be ~16000 runes on their own.
-	// The fixed sections grew with the time-basis contract: each fact row now
-	// states its observation/entry times (and says "unknown" when absent), and
-	// the handoff contract carries the optional observed_at rule. Those lines are
-	// bounded per row and the fact section is still clipped at factsBudget. Each
-	// clipped summary row also carries one explicit truncation-marker line, so
-	// the fixed slack covers up to a handful of those lines. The task book also
-	// carries explicit $SAKER_BATTLE read paths and the *_query base rule for
-	// input/focus/graph manifests; keep those in the fixed-section allowance.
 	if n := len([]rune(p)); n > factsBudget+7400 {
 		t.Fatalf("prompt not bounded: %d runes", n)
 	}
 }
 
-// The dispatch brief carries the summary layer: id/kind/title, a clipped summary
-// and the evidence state. Commands and raw output (the doc) stay in the ledger
-// and are read by id (docs/17 §3.1). There is no review-state column: a fact row
-// has no verdict, and the only state marker is withdrawal.
 func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
-	summary := strings.Repeat("可复现的注入点。", 100) // 800 runes
+	summary := strings.Repeat("可复现的注入点。", 100)
 	db := store.DB{
 		Intents: []model.Intent{{ID: "in_x", Title: "看一条事实", FromFactIDs: []string{"f_1"}}},
 		Facts: []model.Fact{{
@@ -901,13 +677,6 @@ func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
 	}
 }
 
-// A clipped summary must say so. The renderer used to append the same "…" a
-// writer may end their own summary with, so a model could not tell an author's
-// ellipsis from a platform cut. The marker is derived from the rune count:
-// 400 runes (including an author-written trailing ellipsis) stay untouched,
-// 401 runes are cut and carry the marker, and a 401-rune summary whose last
-// rune is the author's ellipsis still triggers the marker even though the
-// clipped text looks identical to what the author wrote.
 func TestFactSummaryTruncationIsMarked(t *testing.T) {
 	const marker = "（摘要已截断：原文超过 400 字，后文未显示；完整摘要、正文与证据按 fact id 取）"
 	if got := factSummaryTruncationNote(); got != marker {
@@ -952,7 +721,6 @@ func TestFactSummaryTruncationIsMarked(t *testing.T) {
 			if hasMarker != tc.wantMarker {
 				t.Fatalf("truncation marker present = %v, want %v:\n%s", hasMarker, tc.wantMarker, got)
 			}
-			// The marker is its own line, right after the summary.
 			if tc.wantMarker && !strings.Contains(got, tc.wantSummary+"\n"+marker+"\n") {
 				t.Fatalf("truncation marker is not the line after the summary:\n%s", got)
 			}
@@ -962,7 +730,6 @@ func TestFactSummaryTruncationIsMarked(t *testing.T) {
 		})
 	}
 
-	// Integration: the dispatch brief carries the same marker.
 	long := strings.Repeat("戊", factSummaryRunes+1)
 	db := store.DB{
 		Intents: []model.Intent{{ID: "in_x", Title: "任务书", FromFactIDs: []string{"f_1"}}},
@@ -977,24 +744,6 @@ func TestFactSummaryTruncationIsMarked(t *testing.T) {
 	}
 }
 
-// Knowledge that does not speak to this direction must not open an empty
-// section: a header with nothing under it costs tokens and teaches nothing.
-func TestNoPlaybookSectionWhenNothingMatches(t *testing.T) {
-	db := store.DB{
-		Intents: []model.Intent{{ID: "in_x", Title: "打 SSH", Description: "22 端口"}},
-		Playbooks: []model.Playbook{
-			{ID: "pb_1", Title: "Redis 未授权", When: "6379", Status: model.PlaybookCandidate},
-			{ID: "pb_2", Title: "老打法", When: "x", Status: model.PlaybookRetired},
-		},
-	}
-	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if strings.Contains(p, "## 可复用打法") {
-		t.Fatalf("empty playbook section must not be emitted:\n%s", p)
-	}
-}
-
-// A fresh dispatch of a recycled direction must carry the note the previous
-// run left behind: the new session has no conversation memory at all.
 func TestBuildPromptRecordsRecoveredWorkerNoteWithoutBody(t *testing.T) {
 	db := testDB()
 	note := "已确认：/admin 对普通用户返回 200\n下一步：导出订单并留原始响应"
@@ -1003,10 +752,7 @@ func TestBuildPromptRecordsRecoveredWorkerNoteWithoutBody(t *testing.T) {
 	for _, want := range []string{
 		"## 你的笔记（worker-note.md，由之前运行留下）",
 		"是历史判断，不是事实或证据",
-		// The recycling contract is always there for a worker, note or not.
-		"## 上下文与回收",
 		"`.saker/worker-note.md`",
-		// The shared battlefield is readable with the round's own token.
 		"战场态势（只读）",
 	} {
 		if !strings.Contains(p, want) {
@@ -1016,52 +762,32 @@ func TestBuildPromptRecordsRecoveredWorkerNoteWithoutBody(t *testing.T) {
 	if strings.Contains(p, note) {
 		t.Fatal("worker note prose entered the dispatch prompt")
 	}
-	if !strings.Contains(p, "harness 会在上下文接近上限时自动压缩") {
-		t.Fatalf("recycling section must say compaction is automatic:\n%s", p)
-	}
 }
 
-// The worker note contract is soft and about role, like the commander's: no
-// line/byte quota, facts cited by id instead of copied, and the length stays the
-// worker's judgement. A hard cap would turn the note into a form to fill and
-// would silently cut the tail where the next step lives (D106).
 func TestWorkerPromptCarriesTheSoftNoteContract(t *testing.T) {
-	db := testDB()
-	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	for _, want := range []string{"供后续接手核对", "事实和证据按 ID 引用"} {
-		if !strings.Contains(p, want) {
-			t.Fatalf("worker prompt missing %q:\n%s", want, p)
-		}
-	}
-	for _, banned := range []string{"8KB", "笔记预算"} {
-		if strings.Contains(p, banned) {
-			t.Fatalf("worker prompt states a hard note quota (%q):\n%s", banned, p)
+	collaborate := readSkillAsset(t, "collaborate")
+	for _, want := range []string{".saker/worker-note.md", "笔记供后续接手轮次核对"} {
+		if !strings.Contains(collaborate, want) {
+			t.Fatalf("collaborate skill missing worker note contract %q", want)
 		}
 	}
 }
 
-// A first dispatch has no note to recover: the section is absent, not empty.
 func TestBuildPromptWithoutWorkerNoteHasNoNoteSection(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	if strings.Contains(p, "## 你的笔记") {
 		t.Fatalf("first dispatch carried a recovered-note section:\n%s", p)
 	}
-	if !strings.Contains(p, "## 上下文与回收") {
-		t.Fatalf("first dispatch must still state the context/recycling contract:\n%s", p)
-	}
 }
 
-// The graph snapshot is a bounded index, not a document to paste into the turn.
-// A prompt that says "read it first" makes every short-lived run pay for the
-// whole file even when only one fact matters; the cost grows with the campaign.
 func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, true)
 	if !strings.Contains(p, "不要把整份文件读进上下文") {
 		t.Fatalf("graph pointer does not warn against reading the whole snapshot:\n%s", p)
 	}
-	if !strings.Contains(p, "事实按 ID 用 `saker_facts` 读（HTTP 兜底 `GET $SAKER_BATTLE/facts/<id>`）") {
+	if !strings.Contains(p, "事实按 ID 用 `saker_facts` 读") {
 		t.Fatalf("graph pointer does not say how to read details:\n%s", p)
 	}
 	if strings.Contains(p, "先看它：") {
@@ -1069,12 +795,6 @@ func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 	}
 }
 
-// TestTaskSourceLine pins the opening "task source" line. The first line says
-// where the direction came from — commander dispatch, a peer executor's parallel
-// publication, or the operator — and falls back to the plain executor opening
-// when CreatedBy is empty/unclassifiable (old rows). It is attribution, not
-// permission: the authorization boundary and the persistent instructions still
-// follow, and no role may be claimed in the first person.
 func TestTaskSourceLine(t *testing.T) {
 	const (
 		commanderExtra    = "该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官判断。"
@@ -1085,20 +805,14 @@ func TestTaskSourceLine(t *testing.T) {
 	cases := []struct {
 		name      string
 		createdBy string
-		// sourceTag is the expected bracketed source tag; empty means the
-		// legacy fallback opening with no tag at all.
 		sourceTag string
 		extra     string
-		// titled is true when the source direction's title must appear inside
-		// the tag; untitled is true when the tag must omit the 「title」 part.
-		titled   bool
-		untitled bool
+		titled    bool
+		untitled  bool
 	}{
 		{name: "commander", createdBy: collab.CommanderID, sourceTag: "【任务来源：指挥官全局派发】", extra: commanderExtra},
 		{name: "operator", createdBy: collab.OperatorID, sourceTag: "【任务来源：操作员】"},
-		{name: "executor", createdBy: collab.ParticipantID("in_peer"), sourceTag: "【任务来源：同项目执行者 pt_in_peer】"},
-		// Old rows carry no CreatedBy, and a non-collab string is not an
-		// initiator the ledger can resolve: the prompt names no source.
+		{name: "executor", createdBy: collab.ParticipantID("in_peer"), sourceTag: "【任务来源：同项目执行者 pt_in_peer 派发】"},
 		{name: "legacy empty", createdBy: ""},
 		{name: "legacy unknown participant", createdBy: "pt"},
 	}
@@ -1116,14 +830,10 @@ func TestTaskSourceLine(t *testing.T) {
 			if len(lines) < 2 || lines[0] == "" {
 				t.Fatalf("prompt has no opening line:\n%s", p)
 			}
-			// The operator-priority paragraph comes first; the task-source line and
-			// the current time follow it.
 			if strings.TrimSpace(lines[0]) != strings.TrimSpace(contract.OperatorPriority) {
 				t.Fatalf("first paragraph = %q, want the operator priority sentence", lines[0])
 			}
 			first := lines[1]
-			// Everything after the source line is one block: 约束 and the
-			// assignment come before the current-time line.
 			if rest := lines[2]; strings.Index(rest, "当前时间：") < 0 ||
 				strings.Index(rest, "## 约束") > strings.Index(rest, "当前时间：") {
 				t.Fatalf("constraint/time order changed after the source line:\n%s", p)
@@ -1158,13 +868,11 @@ func TestTaskSourceLine(t *testing.T) {
 			if strings.Contains(p, authorizationNote) {
 				t.Fatalf("prompt still explains that the task source is not permission:\n%s", p)
 			}
-			// No first-person role claims anywhere in the prompt.
 			for _, banned := range []string{"我是执行者", "我是指挥官", "我是操作员"} {
 				if strings.Contains(p, banned) {
 					t.Fatalf("prompt claims a role in the first person: %q", banned)
 				}
 			}
-			// Order: opening → 约束 → 本轮指派 → current time → hard timeout.
 			at := func(marker string) int { return strings.Index(p, marker) }
 			opening, constraints, assignment := at(expectedExecutorOpening), at("## 约束"), at("## 本轮指派")
 			now, hardTimeout := at("当前时间："), at("## 硬超时")
@@ -1179,12 +887,6 @@ func TestTaskSourceLine(t *testing.T) {
 	}
 }
 
-// The commander writes from the ledger and phrases what it believes about the
-// target as a possibility; this sentence is the other half of that contract. A
-// 「可能是 X」that the executor treats as established skips the on-scene check,
-// so the commander-sourced opening says whose reading of the scene wins. It
-// rides the commander-sourced line only: for any other source there is no
-// remote commander whose inference it would describe.
 func TestCommanderSourcedOpeningLeavesTheSceneToTheExecutor(t *testing.T) {
 	db := testDB()
 	in := model.Intent{ID: "in_target", Title: "验证订单越权", CreatedBy: collab.CommanderID}
@@ -1203,20 +905,13 @@ func TestCommanderSourcedOpeningLeavesTheSceneToTheExecutor(t *testing.T) {
 	}
 }
 
-// Two headings used to understate what their section asks for. The subtask
-// heading read「（可选）」and the body only offered the tool, so the three
-// native modes went unused; and the running-intent list said only「避免重复」,
-// which says what not to do on a shared machine and not what comes first —
-// splitting the work with the intents already on it. Both now say so (operator,
-// 2026-12-11); the mode mechanics stay in the harness tool description.
 func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, true)
 	for _, want := range []string{
 		"## 子任务\n",
-		"`sync`/`async`/`fork` 三种形态都鼓励用",
-		"各自的上下文与返回方式见工具描述",
-		"需要当轮拿到的结果就用 `sync` 等它返回",
+		"本轮工具面有 harness 原生 `subagent`，鼓励用",
+		"子任务的回答是材料，不是事实",
 		"在跑的其他意图（相关联的先分工，避免重复）：",
 	} {
 		if !strings.Contains(p, want) {
@@ -1230,14 +925,6 @@ func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
 	}
 }
 
-// TestTaskSourceTitleFoldedAndClipped pins the source-title treatment: old
-// titles may carry newlines, and a title is only a label, so it is folded to one
-// line and clipped at 40 runes. An empty title omits the「title」part instead of
-// producing empty quotes.
-// TestFactMarkers pins the one-line label in front of a fact row. A fact has no
-// verification state, so there are only three shapes: a live record (no label),
-// a note (reference material, not a conclusion) and a withdrawn record. The old
-// blanket "待复核假设" label and the verified/unverified/rejected wording are gone.
 func TestFactMarkers(t *testing.T) {
 	withdrawnAt := time.Now()
 	cases := []struct {
@@ -1266,8 +953,6 @@ func TestFactMarkers(t *testing.T) {
 		})
 	}
 
-	// Integration: source-facts rows use the same renderer, and no retired
-	// review-state word survives in the prompt.
 	db := testDB()
 	db.Intents[0].FromFactIDs = []string{"f_note", "f_live", "f_wd"}
 	db.Facts = []model.Fact{
@@ -1333,8 +1018,6 @@ func TestContextFactsAreReadingChoicesNotPremises(t *testing.T) {
 	}
 }
 
-// A parked reason often puts the decision at the end ("不再重开"). The brief
-// must not cut it at the old 80-rune limit while still bounding the section.
 func TestParkedReasonSurvivesTheBriefClip(t *testing.T) {
 	db := testDB()
 	db.Intents[2].ParkReason = "测定完成：" + strings.Repeat("覆盖矩阵完整，", 6) + "run 末段因网关错误 failed，不再重开。"
@@ -1344,8 +1027,6 @@ func TestParkedReasonSurvivesTheBriefClip(t *testing.T) {
 	}
 }
 
-// A live fact renders its title and summary with no caveat: the row has no
-// review state, and the evidence line is the reader's material.
 func TestRenderFactShowsLiveText(t *testing.T) {
 	f := model.Fact{ID: "f_x", Kind: "host", Title: "TITLE-X", Summary: "SUMMARY-X"}
 	shown := renderFact(f)
@@ -1359,8 +1040,6 @@ func TestRenderFactShowsLiveText(t *testing.T) {
 			t.Fatalf("live rendering carries retired wording %q: %q", unwanted, shown)
 		}
 	}
-	// Withdrawal is the only state that changes the rendering: the text is
-	// withheld and the row says why it cannot be used.
 	retractedAt := time.Now()
 	withdrawn := f
 	withdrawn.RetractedAt = &retractedAt
@@ -1369,12 +1048,6 @@ func TestRenderFactShowsLiveText(t *testing.T) {
 	}
 }
 
-// PendingEvidence is the whole declared path set, never the unregistered
-// subset. The task-book/handoff row must state registered count, declared
-// original count, incomplete preservation and the unrecorded per-path gap;
-// declared paths may only be listed under a "declared paths (may already be
-// registered)" label. M=0 must not claim evidence is only registered at
-// settlement — it may still be running or preservation may have failed.
 func TestRenderFactEvidencePreservationStates(t *testing.T) {
 	partial := model.Fact{
 		ID: "f_partial", Kind: "vuln", Title: "部分保全",
@@ -1420,8 +1093,6 @@ func TestRenderFactEvidencePreservationStates(t *testing.T) {
 		t.Fatalf("complete rendering wrong:\n%s", shown)
 	}
 
-	// Many declared paths: the path list is clipped, but the declared count
-	// remains the full N and the label says the list is truncated.
 	many := model.Fact{ID: "f_many", Kind: "vuln", Title: "多条声明", EvidenceIDs: []string{"e_1"}}
 	for i := 0; i < 50; i++ {
 		many.PendingEvidence = append(many.PendingEvidence, fmt.Sprintf("raw/%02d.txt", i))
@@ -1433,8 +1104,6 @@ func TestRenderFactEvidencePreservationStates(t *testing.T) {
 		}
 	}
 
-	// Withheld rows stop before the evidence section; a pending list must not
-	// leak through the placeholder.
 	hidden := model.Fact{
 		ID: "f_hidden", Kind: "vuln", Title: "旧标题",
 		PendingEvidence: []string{"raw/old.txt"},
@@ -1448,12 +1117,6 @@ func TestRenderFactEvidencePreservationStates(t *testing.T) {
 	}
 }
 
-// Refs are citations that have no registered original (a file the run named
-// that is gone, a URL, an artifact id). They are not evidence and not part of
-// the retained declared-file path set. The task-book/handoff row must name
-// them and say they are not counted as registered evidence; it must never call
-// such a fact "未声明证据". A withheld or withdrawn row renders no refs, and a
-// fact without refs keeps its previous bytes.
 func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
 	missing := model.Fact{ID: "f_missing", Kind: "vuln", Title: "缺失材料的结论",
 		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "raw/missing.txt"}}}
@@ -1503,9 +1166,6 @@ func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
 		t.Fatalf("url-only rendering still says 未声明证据:\n%s", shown)
 	}
 
-	// A fact that is both partially preserved and missing a cited file: the
-	// existing evidence/declared-path lines stay, and the refs line follows
-	// them with the artifact scheme named.
 	both := model.Fact{ID: "f_both", Kind: "vuln", Title: "部分保全且缺文件",
 		EvidenceIDs:     []string{"e_ok"},
 		PendingEvidence: []string{"raw/a.txt", "raw/b.txt"},
@@ -1519,8 +1179,6 @@ func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
 			evidenceAt, declaredAt, refsAt, shown)
 	}
 
-	// Many refs: the count is the full number, the printed list is clipped and
-	// marked as truncated.
 	many := model.Fact{ID: "f_many", Kind: "vuln", Title: "多条引用"}
 	for i := 0; i < 60; i++ {
 		many.Refs = append(many.Refs, model.Ref{Scheme: model.RefFile, Locator: fmt.Sprintf("raw/ref-%02d.txt", i)})
@@ -1535,8 +1193,6 @@ func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
 		}
 	}
 
-	// A stored ref whose locator text is empty is still a recorded citation:
-	// the row must not fall back to "未声明证据".
 	blank := model.Fact{ID: "f_blank", Kind: "vuln", Title: "引用位置缺失",
 		Refs: []model.Ref{{Scheme: model.RefFile, Locator: "  "}}}
 	shown = renderFact(blank)
@@ -1545,15 +1201,12 @@ func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
 		t.Fatalf("blank-locator ref rendering wrong:\n%s", shown)
 	}
 
-	// No refs: the old bytes stay byte-for-byte (no refs line at all).
 	plain := model.Fact{ID: "f_plain", Kind: "vuln", Title: "没有证据"}
 	shown = renderFact(plain)
 	if !strings.Contains(shown, "证据：无（未声明证据或无已知原件）") || strings.Contains(shown, "引用：") {
 		t.Fatalf("no-ref rendering changed:\n%s", shown)
 	}
 
-	// Withheld rows stop before the evidence section: a stale refs list must
-	// not leak through the placeholder.
 	hidden := model.Fact{
 		ID: "f_hidden", Kind: "vuln", Title: "旧标题",
 		Refs:     []model.Ref{{Scheme: model.RefFile, Locator: "raw/old.txt"}},
@@ -1566,7 +1219,6 @@ func TestRenderFactRefsAreCitationsWithoutOriginals(t *testing.T) {
 		}
 	}
 
-	// A withdrawn row is not a current premise: its refs are not rendered.
 	retractedAt := time.Now()
 	withdrawn := model.Fact{
 		ID: "f_withdrawn", Kind: "vuln", Title: "已撤回的结论",

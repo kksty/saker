@@ -16,10 +16,6 @@ import (
 	"github.com/kksty/saker/internal/verifier"
 )
 
-// F8: one identity-based upsert is shared by the live watcher and the finish
-// settlement. These tests drive the watcher and the real Ingestor, not just the
-// helper, so the cursor and notification contracts are covered too.
-
 func newLiveDeclarationServer(t *testing.T) (*Server, *store.Store, string, model.Intent, model.Run) {
 	t.Helper()
 	dir := t.TempDir()
@@ -73,10 +69,6 @@ func findFactByTitle(t *testing.T, st *store.Store, intentID, title string) mode
 	return model.Fact{}
 }
 
-// The writer re-declares the same observation with a corrected summary. Both the
-// mid-run view and the finish settlement (which replays the whole file segment)
-// must show the correction: the later line supersedes, and a live row is
-// updated, never duplicated.
 func TestLiveDeclarationCorrectionIsVisibleImmediatelyAndSurvivesFinish(t *testing.T) {
 	s, st, work, in, run := newLiveDeclarationServer(t)
 	appendHandoff(t, work, `{"kind":"vuln","title":"同一观察","declaration_id":"obs-1","summary":"第一次"}`)
@@ -97,9 +89,6 @@ func TestLiveDeclarationCorrectionIsVisibleImmediatelyAndSurvivesFinish(t *testi
 		t.Fatalf("a batch with one final declaration produced v%d", liveVersion)
 	}
 
-	// The finish still reads from the persisted cursor (the watcher never
-	// commits it), so it replays both lines. The superseding line must be the
-	// one applied: the correction is not reverted by the settlement.
 	stop()
 	if n := s.Ingest.OnFinish(run.ID, in.ID, s.CaseRoot, work, time.Now().Add(time.Hour)); n != 1 {
 		t.Fatalf("declared = %d, want one observation", n)
@@ -111,8 +100,6 @@ func TestLiveDeclarationCorrectionIsVisibleImmediatelyAndSurvivesFinish(t *testi
 	if settled.Summary != "更正后的结论" {
 		t.Fatalf("finish reverted the live correction: %q", settled.Summary)
 	}
-	// The replayed declaration was identical to the settled state, so the
-	// duplicate read did not start another assertion version.
 	if settled.ClaimVersion != liveVersion {
 		t.Fatalf("duplicate read bumped the claim version v%d -> v%d", liveVersion, settled.ClaimVersion)
 	}
@@ -121,9 +108,6 @@ func TestLiveDeclarationCorrectionIsVisibleImmediatelyAndSurvivesFinish(t *testi
 	}
 }
 
-// A failed live commit must not advance the consumed cursor: the next pass
-// re-reads the same range, and rows already committed by the failed pass dedupe
-// without a claim-version bump.
 func TestFailedLiveDeclarationKeepsTheCursorAndRetries(t *testing.T) {
 	s, st, work, in, run := newLiveDeclarationServer(t)
 	path := filepath.Join(filepath.Dir(s.CaseRoot), "ledger.json")
@@ -135,8 +119,6 @@ func TestFailedLiveDeclarationKeepsTheCursorAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// The first fact commits; every later fact insert fails. The second line is
-	// therefore a real failure after a committed row.
 	if _, err := db.Exec("CREATE TRIGGER fail_later_fact BEFORE INSERT ON objects WHEN NEW.kind='fact' AND (SELECT COUNT(*) FROM objects WHERE kind='fact') >= 1 BEGIN SELECT RAISE(ABORT,'fixture failure'); END"); err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +155,6 @@ func TestFailedLiveDeclarationKeepsTheCursorAndRetries(t *testing.T) {
 	findFactByTitle(t, st, in.ID, "会被阻断")
 }
 
-// A mid-run correction is a new assertion version, so a review that started
-// against the old version must be refused (ErrReviewConflict) instead of letting
-// the old proof bless the corrected content.
 func TestLiveCorrectionInvalidatesAnInflightReview(t *testing.T) {
 	s, st, work, in, run := newLiveDeclarationServer(t)
 	appendHandoff(t, work, `{"kind":"vuln","title":"会被复核的结论","declaration_id":"obs-r","summary":"旧断言"}`)
@@ -186,8 +165,6 @@ func TestLiveCorrectionInvalidatesAnInflightReview(t *testing.T) {
 		t.Fatalf("fresh live fact is already withdrawn: %+v", fact)
 	}
 
-	// A review needs material to replay: the live row gains one before it is
-	// admitted (a zero-evidence finding is never reviewed at all now).
 	proof, err := st.AddEvidence(model.Evidence{IntentID: in.ID, URI: in.ID + "/proof.txt", Name: "proof.txt"})
 	if err != nil {
 		t.Fatal(err)
@@ -212,9 +189,8 @@ func TestLiveCorrectionInvalidatesAnInflightReview(t *testing.T) {
 		t.Fatal("review never started")
 	}
 
-	// Correct the observation while the review is proving the old assertion.
 	appendHandoff(t, work, `{"kind":"vuln","title":"会被复核的结论","declaration_id":"obs-r","summary":"更正后的断言"}`)
-	stop() // final live read applies the correction
+	stop()
 	if got := findFactByTitle(t, st, in.ID, "会被复核的结论"); got.ClaimVersion != 3 {
 		t.Fatalf("live correction version = v%d, want v3 (v1 live, v2 evidence)", got.ClaimVersion)
 	}
@@ -234,8 +210,6 @@ func TestLiveCorrectionInvalidatesAnInflightReview(t *testing.T) {
 	}
 }
 
-// The finish path owns evidence. A live row without evidence must gain the
-// preserved ids at settle while keeping the live content, on the same row.
 func TestFinishFillsEvidenceWithoutLosingTheLiveDeclaration(t *testing.T) {
 	s, st, work, in, run := newLiveDeclarationServer(t)
 	if err := os.WriteFile(filepath.Join(work, "proof.txt"), []byte("PROOF-BYTES"), 0o644); err != nil {
@@ -268,8 +242,6 @@ func TestFinishFillsEvidenceWithoutLosingTheLiveDeclaration(t *testing.T) {
 	}
 }
 
-// blockingVerdictExec stands in for a review that is still proving its claim
-// when the live declaration corrects it.
 type blockingVerdictExec struct {
 	entered chan struct{}
 	release chan struct{}

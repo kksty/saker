@@ -14,11 +14,6 @@ import type { CoverageManifest, Goal } from '@/lib/types'
 import { GoalPresets } from './GoalPresets'
 import { GoalManifestSection } from './GoalManifestSection'
 
-/**
- * The fields the editor actually reads. The goals card on the graph page shows
- * the board's compact goal rows, so it must be able to open the editor without
- * inventing the ledger-only fields; a full `Goal` satisfies this shape.
- */
 export type EditableGoal = Pick<Goal, 'id' | 'statement'>
   & Partial<Pick<Goal, 'start' | 'closed' | 'closed_reason' | 'instruction_ref' | 'revision' | 'coverage_scope' | 'coverage_manifest'>>
 
@@ -32,23 +27,12 @@ function Editor({goal,onClose,onSaved}:{goal:EditableGoal;onClose:()=>void;onSav
   const [reason,setReason]=useState('')
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
-  // The statement *is* the `goal` document, so the save has to carry the
-  // revision this dialog read. The goal row may already carry it; otherwise it
-  // comes from the documents read, which is the same value the 约束 page shows.
   const [revision,setRevision]=useState<number|undefined>(goal.revision)
   const [revisionChecked,setRevisionChecked]=useState(goal.revision!==undefined)
-  // The coverage scope is a separate recorded selection, not the goal document:
-  // it has its own draft, its own in-flight flag and its own error, and it never
-  // carries the statement's revision. An empty draft is sent as empty lists,
-  // which the server stores as "not declared" (clears the scope).
   const [coverageOpen,setCoverageOpen]=useState(false)
   const [coverageDraft,setCoverageDraft]=useState<GoalCoverageDraft>(()=>goalCoverageDraft(goal.coverage_scope))
   const [coverageError,setCoverageError]=useState('')
   const [coverageBusy,setCoverageBusy]=useState(false)
-  // The acceptance manifest rides on the same save as the statement: the
-  // section reports its three-state patch here, and undefined means the field
-  // is omitted (nothing changed, or the baseline could not be read — the
-  // server then keeps the saved list).
   const manifestPatchRef=useRef<CoverageManifest|null|undefined>(undefined)
   const statementRef=useRef<HTMLTextAreaElement>(null)
   useEffect(()=>{

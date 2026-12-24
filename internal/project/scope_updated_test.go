@@ -10,11 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The brief's revision time is what lets a reader tell "the operator changed the
-// boundary after this authorization" from "this authorization is newer than the
-// boundary". It must move only on a real text change, and it must survive a
-// restart — an in-memory-only stamp would silently invert every precedence
-// decision after a redeploy.
 func TestBriefRevisionMovesOnlyOnRealEditsAndPersists(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)
@@ -29,8 +24,6 @@ func TestBriefRevisionMovesOnlyOnRealEditsAndPersists(t *testing.T) {
 	if created.IsZero() || !created.Equal(p.Created) {
 		t.Fatalf("fresh project revises at %v, created %v (want the creation time)", created, p.Created)
 	}
-	// Writing the same text is not an edit: a settings card that submits the
-	// whole form must not keep pushing the boundary into the future.
 	if err := m.SetScope(p.ID, "初始边界"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +44,6 @@ func TestBriefRevisionMovesOnlyOnRealEditsAndPersists(t *testing.T) {
 	if !afterDesc.After(afterScope) && !afterDesc.Equal(afterScope) {
 		t.Fatalf("description edit went backwards: %v -> %v", afterScope, afterDesc)
 	}
-	// Reopen: the stamp is manifest state, not process state.
 	reopened, err := Open(root)
 	if err != nil {
 		t.Fatal(err)
@@ -62,13 +54,6 @@ func TestBriefRevisionMovesOnlyOnRealEditsAndPersists(t *testing.T) {
 	}
 }
 
-// A manifest written before this field existed has neither stamp nor, in the
-// oldest case, a creation time. Zero is reported as zero — the reader must say
-// "revision time unknown" instead of comparing it as if the brief were ancient.
-// A project written before this field existed must not read as "the brief was
-// just revised": load() dates such a manifest by its ledger's mtime, so an
-// authorization issued after that mtime stays newer than the brief instead of
-// being silently outranked.
 func TestLegacyManifestIsDatedByItsLedgerNotByStartup(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)
@@ -113,8 +98,6 @@ func TestLegacyManifestIsDatedByItsLedgerNotByStartup(t *testing.T) {
 	if stamp.After(time.Now().Add(-time.Hour)) {
 		t.Fatalf("legacy brief reads as freshly revised: %v", stamp)
 	}
-	// The first real edit from the operator establishes the current stamp, so
-	// the state cannot stay dated to the old ledger forever.
 	if err := reopened.SetScope(created.ID, "新边界"); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +106,6 @@ func TestLegacyManifestIsDatedByItsLedgerNotByStartup(t *testing.T) {
 	}
 }
 
-// Once a document is edited, its ledger revision survives a manifest that still has the initial text.
 func TestBriefUsesLedgerDocumentsAfterReopen(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := Open(root)

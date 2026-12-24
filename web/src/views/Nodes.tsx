@@ -28,19 +28,10 @@ import {
 import { hostPresentation } from '@/lib/nodes'
 import type { HostDiagnostics } from '@/lib/types'
 
-// Opening this page must not download xterm: the terminal pane is the only
-// consumer of that ~330 KB chunk, and most visits never open one.
 const NodeTerminal = lazy(() =>
   import('@/components/NodeTerminal').then((m) => ({ default: m.NodeTerminal })),
 )
 
-/**
- * On-demand local host diagnostics. Nothing is requested until the operator
- * opens the panel, and the three layers are independent: a failed read only
- * changes this block (the host readiness above comes from /api/nodes and is not
- * re-derived here). It never shows a configuration path, credential or raw
- * configuration — the server does not send them.
- */
 function HostDiagnosticsPanel() {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -175,7 +166,6 @@ function DiagnosticsLayer({ title, source, children }: { title: string; source: 
   )
 }
 
-/** Native Hub scan discovery, project placement and per-node terminals. */
 export function Nodes() {
   const list = usePoll(api.nodes, 4000)
   const nodes = list.data?.nodes ?? []

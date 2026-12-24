@@ -2,11 +2,6 @@ package executor
 
 import "testing"
 
-// The samples below are protojson for cyber-harness's aop.Event with
-// UseProtoNames: the payload key equals the oneof field name (docs/11-protocol.md).
-// Content is itself a oneof, so a text part is {"text":{"text":"…"}} — the
-// nesting is not decoration, and reading it flat silently produced empty
-// messages for a long time.
 func TestParseEventMessage(t *testing.T) {
 	line := `{"id":"e1","session_id":"s1","turn_id":"t1","seq":3,"message":{"role":"assistant","content":[{"text":{"text":"先看 "}},{"text":{"text":"/admin"}}]}}`
 	ev := parseEvent(line)
@@ -21,9 +16,6 @@ func TestParseEventMessage(t *testing.T) {
 	}
 }
 
-// A flat text part is not what the harness emits, but a fixture or a future
-// producer may use it, and dropping the whole message because of the shape
-// would be the same bug in the other direction.
 func TestParseEventMessageFlatText(t *testing.T) {
 	ev := parseEvent(`{"seq":3,"message":{"role":"assistant","content":[{"text":"x"}]}}`)
 	if ev.Kind != KindMessage || ev.Text != "x" {
@@ -53,10 +45,6 @@ func TestParseEventToolResult(t *testing.T) {
 	}
 }
 
-// The execution review pairs a result with its call and measures elapsed time
-// from duration_ms. Both fields arrive as protojson (the 64-bit duration is a
-// string), so the parser must keep them instead of dropping them like it used
-// to; without them every review row is an unpaired, timeless result.
 func TestParseEventToolCallResultIdentityAndDuration(t *testing.T) {
 	call := parseEvent(`{"seq":4,"tool_call":{"id":"call-1","name":"bash","kind":"bash"}}`)
 	if call.Kind != KindToolCall || call.CallID != "call-1" {
@@ -73,8 +61,6 @@ func TestParseEventToolCallResultIdentityAndDuration(t *testing.T) {
 	if numericDuration.DurationMs != 25 {
 		t.Fatalf("numeric duration = %d, want 25", numericDuration.DurationMs)
 	}
-	// Absent must stay 0 (not reported), and a failed result must still be
-	// recognisable by ok=false rather than a missing duration.
 	failed := parseEvent(`{"seq":7,"tool_result":{"name":"bash","is_error":true}}`)
 	if failed.IsOK() || failed.DurationMs != 0 || failed.CallID != "" {
 		t.Fatalf("failed result = %+v", failed)
@@ -89,7 +75,6 @@ func TestParseEventStatusCarriesState(t *testing.T) {
 }
 
 func TestParseEventTurnEnded(t *testing.T) {
-	// protojson writes int64 as a string; both shapes must read the same.
 	ev := parseEvent(`{"seq":9,"turn_ended":{"stop_reason":"completed","usage":{"input_tokens":"10","output_tokens":"4","total_tokens":"14","model":"m"}}}`)
 	if ev.Kind != KindTurnEnd || ev.StopReason != "completed" || !ev.IsOK() || ev.Tokens != 14 {
 		t.Fatalf("event = %+v", ev)
@@ -112,9 +97,6 @@ func TestParseEventUsageIsAStringInProtojson(t *testing.T) {
 }
 
 func TestParseEventContextTokens(t *testing.T) {
-	// The harness puts the context size in usage.detail.context_tokens; the
-	// console uses it for the live pressure bar. context_window rides with it so
-	// the control plane measures against the harness's resolved window (D80).
 	usage := parseEvent(`{"seq":1,"usage":{"total_tokens":"5703","detail":{"context_tokens":"12345","context_window":"1000000"}}}`)
 	if usage.Kind != KindUsage || usage.ContextTokens != 12345 {
 		t.Fatalf("usage = %+v", usage)
@@ -142,12 +124,10 @@ func TestParseEventErrorAndUnknown(t *testing.T) {
 	if ev.Kind != KindError || ev.Text == "" {
 		t.Fatalf("event = %+v", ev)
 	}
-	// A payload we do not model must stay raw instead of being misread.
 	unknown := parseEvent(`{"seq":3,"provider_frame":{"x":1}}`)
 	if unknown.Kind != KindRaw {
 		t.Fatalf("unknown payload = %+v", unknown)
 	}
-	// Non-JSON noise (a stray print, a crash message) is raw too.
 	if noise := parseEvent("panic: something"); noise.Kind != KindRaw {
 		t.Fatalf("noise = %+v", noise)
 	}
@@ -170,8 +150,6 @@ func TestAbsorbKeepsRunFacts(t *testing.T) {
 	}
 }
 
-// The handoff line is measured against the last context size, not the peak: a
-// pre-compaction peak would schedule a second handoff after the context reset.
 func TestAbsorbTracksFinalContextAndCompaction(t *testing.T) {
 	var res Result
 	absorb(&res, Event{Kind: KindUsage, ContextTokens: 90000})
@@ -189,8 +167,6 @@ func TestAbsorbTracksFinalContextAndCompaction(t *testing.T) {
 	}
 }
 
-// When compaction is the last thing the turn did, its pre-compaction size is
-// stale: the next round must read "unknown", not the old 110k.
 func TestAbsorbDropsPreCompactionSize(t *testing.T) {
 	var res Result
 	absorb(&res, Event{Kind: KindUsage, ContextTokens: 110000})
@@ -200,7 +176,6 @@ func TestAbsorbDropsPreCompactionSize(t *testing.T) {
 	}
 }
 
-// Only compaction statuses count; a budget warning is not a lost context.
 func TestAbsorbIgnoresOtherStatuses(t *testing.T) {
 	var res Result
 	absorb(&res, Event{Kind: KindStatus, State: "token_budget_warning"})

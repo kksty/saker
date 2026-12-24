@@ -17,8 +17,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// Empty history must connect immediately. A durable message then arrives over
-// the same connection and reconnecting recovers it without another delivery.
 func TestProjectIOAStream(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -115,7 +113,6 @@ func TestProjectIOAStream(t *testing.T) {
 	defer reconnected.Body.Close()
 	check(read(next))
 	stopHub()
-	// An open browser stream must end during graceful console shutdown.
 	for next.Scan() {
 	}
 	if err := next.Err(); err != nil {
@@ -123,16 +120,12 @@ func TestProjectIOAStream(t *testing.T) {
 	}
 }
 
-// The observer wakes the stream once per ingested page. In a burst those
-// wakeups used to serialize the whole projection per page (100 messages: 22
-// frames × ~360 KiB in the isolated stress sample). The quiet window folds them
-// into one frame; a later wakeup after the quiet window is not swallowed.
 func TestIOAStreamCoalescesABurstIntoOneWakeup(t *testing.T) {
 	signal := &ioaChangeSignal{}
 	done := make(chan bool, 1)
 	window := 80 * time.Millisecond
 	go func() { done <- waitForChangeQuiet(context.Background(), signal, nil, window) }()
-	time.Sleep(10 * time.Millisecond) // let the waiter arm its watch
+	time.Sleep(10 * time.Millisecond)
 	start := time.Now()
 	for i := 0; i < 5; i++ {
 		signal.notify()
@@ -150,7 +143,6 @@ func TestIOAStreamCoalescesABurstIntoOneWakeup(t *testing.T) {
 	if elapsed < window {
 		t.Fatalf("returned after %s, before the quiet window %s", elapsed, window)
 	}
-	// A wakeup after the window must be delivered to the next watcher.
 	next := signal.watch()
 	signal.notify()
 	select {

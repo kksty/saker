@@ -64,7 +64,6 @@ func TestExternalResultOnlyResumesItsWaiterAfterExplicitProjectResume(t *testing
 		t.Fatal(err)
 	}
 	a := created.Action
-	// An unrelated action/wait must remain untouched by the receipt for a.
 	other, _ := st.CreateIntent(model.Intent{Title: "unrelated waiter"})
 	_, otherRun, err := st.StartIntentRun(other.ID, "local", "", model.Run{})
 	if err != nil {

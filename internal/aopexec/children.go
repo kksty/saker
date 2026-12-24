@@ -12,31 +12,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// Subagent observation.
-//
-// The Hub archives a child session's events on its parent's timeline, so the
-// run's existing WatchEvents subscription already receives them. They carry
-// the child's own session and turn ids; the SessionStarted event carries the
-// parent session, the parent tool call and the delegation mode. This file turns
-// that stream into one observation record per child and a usage subtotal, so
-// the run's total includes the work its subagents spent without inventing a
-// second ledger run or a parallel queue.
-//
-// Boundaries:
-//   - Only a child whose SessionStarted names a parent tool call seen in this
-//     turn is accepted. A child from an earlier turn of a long session is not
-//     rebound to this run.
-//   - Events are deduped by the executor's own stream (no reconnect handling
-//     here); the durable projection (internal/api observation.go) resumes from
-//     the settle cursor and dedupes by event identity.
-//   - A child's message/status never overwrites the parent's last message,
-//     context pressure or stop reason; only its usage and terminal state are
-//     folded into the run.
-//   - Usage is kept per turn, keyed by (turn id, generation). A late terminal
-//     can then replace the turn it belongs to instead of adding a second copy,
-//     and a reused turn id starts a new generation instead of overwriting the
-//     previous execution's total.
-
 type childUsage struct {
 	tokens     int
 	input      int
@@ -48,7 +23,6 @@ type childUsage struct {
 	known      bool
 }
 
-// addEvent accumulates per-call usage. A turn final is handled by setFinal.
 func (u *childUsage) addEvent(ev executor.Event) {
 	u.tokens += ev.Tokens
 	u.input += ev.InputTokens
@@ -60,8 +34,6 @@ func (u *childUsage) addEvent(ev executor.Event) {
 	u.known = u.known || usageReported(ev)
 }
 
-// setFinal replaces the running sum for one turn with the harness's final
-// usage payload. An absent payload keeps the observed per-call sum.
 func (u *childUsage) setFinal(ev executor.Event) {
 	u.tokens = ev.Tokens
 	u.input = ev.InputTokens
@@ -79,7 +51,6 @@ func (u *childUsage) setFinal(ev executor.Event) {
 	u.known = u.known || usageReported(ev)
 }
 
-// merge adds another accumulator (a finished turn or another child).
 func (u *childUsage) merge(other childUsage) {
 	u.tokens += other.tokens
 	u.input += other.input
@@ -95,8 +66,6 @@ func usageReported(ev executor.Event) bool {
 	return ev.UsageRequests > 0 || ev.Tokens > 0 || ev.InputTokens > 0 || ev.OutputTokens > 0 || ev.CachedInputTokens > 0 || ev.CacheWriteTokens > 0
 }
 
-// childTurn is one turn of one child session. The map key is its TurnKey, so a
-// reused id with a higher generation is a different entry.
 type childTurn struct {
 	id      string
 	gen     int
@@ -105,8 +74,6 @@ type childTurn struct {
 	started bool
 }
 
-// childSession is one subagent observed under the current run. turns holds
-// every turn seen; current names the one whose usage events are still arriving.
 type childSession struct {
 	SessionID        string
 	ParentToolCallID string
@@ -114,24 +81,16 @@ type childSession struct {
 	ContextMode      string
 	TurnID           string
 	Ended            bool
-	// Closed is the session-level terminal. Waiting for it (rather than only
-	// the turn terminal) keeps the child's session_ended in the journal; it is
-	// also what "the child session is gone" means.
-	Closed  bool
-	turns   map[string]*childTurn
-	current *childTurn
+	Closed           bool
+	turns            map[string]*childTurn
+	current          *childTurn
 }
 
-// turnFor returns the open turn for an id, or opens the next generation when
-// that id already ended. Generation is max(existing)+1, so a re-delivered
-// terminal keeps replacing its own turn instead of minting a new one.
 func (c *childSession) turnFor(turnID string) *childTurn {
 	if c.turns == nil {
 		c.turns = map[string]*childTurn{}
 	}
 	if turnID == "" && c.current != nil {
-		// An event without a turn id belongs to the turn in flight; opening an
-		// anonymous second turn would split one execution's usage in two.
 		return c.current
 	}
 	if c.current != nil && c.current.id == turnID && !c.current.ended {
@@ -157,8 +116,6 @@ func (c *childSession) turnFor(turnID string) *childTurn {
 
 func (t *childTurn) key() string { return t.id + "#" + strconv.Itoa(t.gen) }
 
-// generationFor reports which execution of a turn an event belongs to after it
-// was observed. It never creates a turn: an unknown id stays generation 0.
 func (c *childSession) generationFor(turnID string) int {
 	if c == nil {
 		return 0
@@ -178,9 +135,6 @@ func (c *childSession) generationFor(turnID string) int {
 	return gen
 }
 
-// observe folds one child event into its turn. A Start after the same id's
-// terminal opens the next generation; a terminal without a Start is accepted as
-// generation 0 so a truncated stream still records what it saw.
 func (c *childSession) observe(ev executor.Event) {
 	if c == nil {
 		return
@@ -209,9 +163,6 @@ func (c *childSession) observe(ev executor.Event) {
 	}
 }
 
-// snapshot reports the child's current best total and terminal state. Every
-// turn is included, in flight or not, so a stream that dies mid-child keeps
-// what it observed; Ended says whether the harness reported a terminal.
 func (c *childSession) snapshot() executor.ChildSession {
 	total := childUsage{}
 	turns := make([]executor.ChildTurn, 0, len(c.turns))
@@ -254,10 +205,6 @@ func (c *childSession) snapshot() executor.ChildSession {
 	}
 }
 
-// childrenActivity is the run's observed subagent state: a child with an open
-// turn is active, every observed child finished its last turn is ended, and no
-// child at all is empty (the run never delegated). It is a state derived from
-// the children themselves, so it cannot drift from their events.
 func childrenActivity(children map[string]*childSession) string {
 	if len(children) == 0 {
 		return ""
@@ -278,9 +225,6 @@ func childrenActivity(children map[string]*childSession) string {
 	return executor.SessionActivityEnded
 }
 
-// runningChildren lists the observed subagent sessions that still have a turn
-// open, by session id. A child that finished its turn keeps its session for
-// follow-ups and does no work, so it is not one of these.
 func runningChildren(children map[string]*childSession) []string {
 	var ids []string
 	for id, child := range children {
@@ -292,10 +236,6 @@ func runningChildren(children map[string]*childSession) []string {
 	return ids
 }
 
-// foldChildren writes the child observation into the run result. It is called
-// once on the way out, after every observation path (normal terminal, cancel
-// drain, dropped stream) has finished, so the run total is the same no matter
-// how the turn ended.
 func foldChildren(res *executor.Result, children map[string]*childSession) {
 	if len(children) == 0 {
 		return
@@ -337,17 +277,8 @@ func foldChildren(res *executor.Result, children map[string]*childSession) {
 	res.CacheWriteTokens += total.cacheWrite
 	res.UsageRequests += total.requests
 	res.UsageMissing += total.missing
-	// The run's own Known flag stays the parent session's coverage. A child's
-	// reported tokens are already in Tokens/Requests/Missing above, but letting
-	// a known child flip an unknown parent to "known" would claim the whole run
-	// was measured. ChildUsage.UsageKnown carries the child's own coverage.
 }
 
-// delegationModes reads the two string fields Saker needs from the harness's
-// cyber.agent.DelegationDetail extension. The generated type is vendored in
-// internal/aop/types, so the field numbers are the harness's own and a change
-// is caught by the vendoring gate; an unknown or unreadable extension leaves
-// both modes empty rather than guessing them.
 func delegationModes(ev *pb.Event) (runMode, contextMode string) {
 	const delegationDetailURL = "type.googleapis.com/cyber.agent.DelegationDetail"
 	for _, extension := range ev.GetExtensions() {

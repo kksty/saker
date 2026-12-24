@@ -1,10 +1,5 @@
 package aopexec
 
-// /resume reports its continuation as CommandResult.session_id (the harness
-// fills it after the rotation). Saker reads that field; the console sentence is
-// display text, not a parse contract. A host that reports no id must fail the
-// rebuild with a named error instead of silently running on a fresh session.
-
 import (
 	"strings"
 	"testing"

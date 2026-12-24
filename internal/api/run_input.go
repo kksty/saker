@@ -21,8 +21,6 @@ type runInputManifest struct {
 	Context  string             `json:"context,omitempty"`
 }
 
-// publishRunInput publishes one manifest after the entire directory is ready.
-// Until then readers see an unavailable manifest for the new run.
 func publishRunInput(workDir, runID string, db store.DB, scope, intentID string) error {
 	if runID == "." || !filepath.IsLocal(runID) || filepath.Base(runID) != runID {
 		return fmt.Errorf("invalid run input ID")

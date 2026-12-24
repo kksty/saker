@@ -42,9 +42,6 @@ func TestListModelsOpenAI(t *testing.T) {
 	if len(models) != 2 || models[0] != "gpt-4o" || models[1] != "gpt-4o-mini" {
 		t.Fatalf("models = %v", models)
 	}
-	// The output ceiling is part of the catalogue: settings uses it to clamp
-	// max_tokens so the decider and harness never ask for more than the model
-	// accepts.
 	if limits["gpt-4o"] != 16384 {
 		t.Fatalf("limits = %v", limits)
 	}
@@ -53,9 +50,6 @@ func TestListModelsOpenAI(t *testing.T) {
 	}
 }
 
-// The configured base is usually a bare host (the harness contract adds /v1).
-// The model list has to follow chat completions there instead of asking the
-// gateway for /models, which is why "检测" failed on such a profile.
 func TestListModelsAddsV1LikeChat(t *testing.T) {
 	base := newInProcessHost(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
@@ -116,8 +110,6 @@ func TestListModelsReportsHTTPError(t *testing.T) {
 	}
 }
 
-// The detected catalogue's max_output_tokens caps an explicit setting; zero
-// (not set) stays zero so the harness/provider default applies.
 func TestClampMaxTokensUsesDetectedLimit(t *testing.T) {
 	h := &hub{modelLimits: map[string]int{"kimi-k3-1": 32000}}
 
@@ -133,8 +125,6 @@ func TestClampMaxTokensUsesDetectedLimit(t *testing.T) {
 	}
 }
 
-// A draft used to need a save and an inference before the catalogue was
-// reachable. Exercise both HTTP handlers against a different, unsaved URL.
 func TestModelsDraftDoesNotSaveOrMixRequests(t *testing.T) {
 	h, _ := singleModelHub(t)
 	saved := h.settings.Effective()
@@ -183,8 +173,6 @@ func TestModelsDraftDoesNotSaveOrMixRequests(t *testing.T) {
 	}
 }
 
-// The output limit for an identically named model can differ by gateway,
-// and a refreshed catalogue may no longer advertise a cap.
 func TestModelLimitsBelongToEndpoint(t *testing.T) {
 	h := &hub{}
 	m := settings.Model{BaseURL: "https://one.test", Model: "route", MaxTokens: 80}
@@ -203,7 +191,6 @@ func TestModelLimitsBelongToEndpoint(t *testing.T) {
 	}
 }
 
-// List and inference errors can echo a key which isn't on disk yet.
 func TestModelsDraftErrorsMaskKey(t *testing.T) {
 	h, _ := singleModelHub(t)
 	url := newInProcessHost(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

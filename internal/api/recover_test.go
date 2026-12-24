@@ -9,14 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Recover settles the ledger: a run recorded as running belongs to a process
-// that is gone, so it becomes canceled with the restart cause and its root
-// intent goes back to pending without spending an attempt.
-//
-// It does not touch the case's AOP session pointer. That is the host layer's
-// job (host.SweepStaleSessions at startup / endpoint change): Recover has no
-// data-directory-wide view and rescanning every project here would repeat the
-// same work per attach (watchdog-liveness §4.2).
 func TestRecoverSettlesRunningRunsAndLeavesSessionMarkers(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -29,8 +21,6 @@ func TestRecoverSettlesRunningRunsAndLeavesSessionMarkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Build the same linked current-run identity as actual dispatch. An old
-	// unrelated run must not reset a replacement intent during recovery.
 	_, run, err := st.StartIntentRun(in.ID, "local", "", model.Run{})
 	if err != nil {
 		t.Fatal(err)

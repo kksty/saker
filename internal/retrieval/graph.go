@@ -17,13 +17,10 @@ type GraphQuery struct {
 	Roots         []string `json:"roots,omitempty"`
 	Direction     string   `json:"direction,omitempty"`
 	Depth         int      `json:"depth"`
-	// Order and Projection are optional additions to the shared read contract
-	// (docs/33 §3). Empty keeps the historical id-lexicographic, full-body
-	// behaviour every existing caller (the agent included) already relies on.
-	Order      string `json:"order,omitempty"`
-	Projection string `json:"projection,omitempty"`
-	Cursor     string `json:"-"`
-	Limit      int    `json:"-"`
+	Order         string   `json:"order,omitempty"`
+	Projection    string   `json:"projection,omitempty"`
+	Cursor        string   `json:"-"`
+	Limit         int      `json:"-"`
 }
 type Edge = store.Relation
 type Boundary struct {
@@ -31,31 +28,12 @@ type Boundary struct {
 	State string `json:"state"`
 }
 
-// FactMeta is the count/review projection of one fact returned by a graph
-// page. It always accompanies the fact so a client that dropped the original
-// lists (projection=graph) can still show "N evidence / M refs" and whether the
-// append-only review records predate the current assertion; the详情 panel
-// re-fetches the bytes by id instead of the graph inventing them.
 type FactMeta struct {
-	ID                   string `json:"id"`
-	NeedsReview          bool   `json:"needs_review"`
-	ReviewedClaimVersion uint64 `json:"reviewed_claim_version"`
-	EvidenceCount        int    `json:"evidence_count"`
-	// RefCount is the number of citations without a registered original
-	// (missing file, URL, artifact). Refs are never evidence and are not part
-	// of the declared path set; the fact node's refs list (or the detail read)
-	// names them.
-	RefCount int `json:"ref_count"`
-	// The graph row carries a summary only; when the fact still retains a
-	// resolvable-file declaration path set without confirmed complete
-	// preservation, these fields mirror the other read projections.
-	// DeclaredEvidence is the size of that retained set (not a pending count;
-	// paths may include registered ones), the paths are labelled declared, and
-	// the note says the per-path gap is not recorded. Missing files, URLs and
-	// artifacts are not part of that set; they are counted by RefCount and, on
-	// the full projection, listed in the fact's refs. The raw persisted
-	// pending_evidence array is cleared from graph facts so it cannot be read
-	// as an unregistered-path list.
+	ID                    string   `json:"id"`
+	NeedsReview           bool     `json:"needs_review"`
+	ReviewedClaimVersion  uint64   `json:"reviewed_claim_version"`
+	EvidenceCount         int      `json:"evidence_count"`
+	RefCount              int      `json:"ref_count"`
 	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
 	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
 	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
@@ -78,17 +56,12 @@ type GraphPage struct {
 	PageInfo
 }
 
-// GraphOrderStructural / GraphOrderRecent are the accepted non-default orders.
-// GraphProjectionGraph is the fact projection that removes body fields before
-// the byte budget is measured (docs/33 §3.1).
 const (
 	GraphOrderStructural = "structural"
 	GraphOrderRecent     = "recent"
 	GraphProjectionGraph = "graph"
 )
 
-// Graph keeps all explicit premise edges. Pagination exposes boundary refs
-// rather than turning a not-yet-loaded predecessor into a project-root edge.
 func Graph(s *store.Store, q GraphQuery) (GraphPage, error) {
 	if q.Direction != "" && q.Direction != "both" && q.Direction != "ancestors" && q.Direction != "descendants" {
 		return GraphPage{}, fmt.Errorf("invalid graph direction")
@@ -205,10 +178,6 @@ func Graph(s *store.Store, q GraphQuery) (GraphPage, error) {
 			ids = append(ids, id)
 		}
 	}
-	// Depth/fact_meta use the same frozen snapshot the page is cut from. The
-	// neighbourhood read (root-scoped queries) does not carry the review table,
-	// so fall back to the live review list there; a full ReadAt snapshot already
-	// has the snapshot-era reviews.
 	reviews := db.Reviews
 	if db.ReadExistence != nil {
 		reviews = s.Reviews("")
@@ -218,16 +187,11 @@ func Graph(s *store.Store, q GraphQuery) (GraphPage, error) {
 	for _, id := range ids {
 		if f, ok := nodes[id].(model.Fact); ok {
 			factMeta[id] = factMetaOf(f, byFact[f.ID])
-			// The raw field stores the whole declared path set. The read
-			// projection exposes the derived readout in fact_meta and never
-			// emits that legacy array as a pending-path list.
 			f.PendingEvidence = nil
 			nodes[id] = f
 		}
 	}
 	ids = orderGraphIDs(q, db, ids)
-	// Projection must happen before paginateGraph measures bytes, otherwise the
-	// budget would be spent on body fields the caller explicitly dropped.
 	if q.Projection == GraphProjectionGraph {
 		for id, node := range nodes {
 			if f, ok := node.(model.Fact); ok {
@@ -238,7 +202,6 @@ func Graph(s *store.Store, q GraphQuery) (GraphPage, error) {
 	return paginateGraph(db, nodes, edges, selected, ids, c, q, factMeta)
 }
 
-// GraphRelations projects the recorded relationships of one ledger view.
 func GraphRelations(db store.DB) []Edge {
 	edges := []Edge{}
 	for _, f := range db.Facts {
@@ -253,9 +216,6 @@ func GraphRelations(db store.DB) []Edge {
 		for _, id := range in.ContextFactIDs {
 			edges = append(edges, Edge{Source: "fact:" + id, Target: "intent:" + in.ID, Kind: "reference"})
 		}
-		// A pin is recorded focus, not a premise and not a reference: it is its
-		// own ledger field, so it gets its own edge. The two lists never consume
-		// each other (docs/33 §3.2).
 		for _, id := range in.PinnedFactIDs {
 			edges = append(edges, Edge{Source: "fact:" + id, Target: "intent:" + in.ID, Kind: "pin"})
 		}
@@ -281,10 +241,6 @@ func GraphRelations(db store.DB) []Edge {
 	return edges
 }
 
-// graphProjectedFact removes the body fields the graph page never draws. The
-// omitted content is re-fetched by id from /api/facts/<id>; it must not become
-// a `details` entry, because "not in this projection" is a contract, not a
-// truncation (docs/33 §3.1).
 func graphProjectedFact(f model.Fact) model.Fact {
 	f.Doc = ""
 	f.EvidenceIDs = nil
@@ -293,16 +249,6 @@ func graphProjectedFact(f model.Fact) model.Fact {
 	return f
 }
 
-// orderGraphIDs orders the selected ids for the requested page order. Default
-// (empty) is the historical lexicographic order: every existing caller keeps
-// exactly the bytes and page boundaries it saw before.
-//
-// structural pages by chain depth, not by node type: depth asc, then same-depth
-// rank (fact=0, intent=1, goal=2), then created_at desc (undated last), then id.
-// A premise fact sits one depth above its intent and every produced fact one
-// depth below it, so any page prefix is a legal subgraph: an intent never
-// appears without the premises it cites, and buildGraph does not have to draw
-// them as boundary "expand" nodes on the first page.
 func orderGraphIDs(q GraphQuery, db store.DB, ids []string) []string {
 	switch q.Order {
 	case GraphOrderStructural:
@@ -319,7 +265,7 @@ func orderGraphIDs(q GraphQuery, db store.DB, ids []string) []string {
 			ca, cb := created[a], created[b]
 			az, bz := ca.IsZero(), cb.IsZero()
 			if az != bz {
-				return bz // undated rows last
+				return bz
 			}
 			if !ca.Equal(cb) {
 				return ca.After(cb)
@@ -333,7 +279,7 @@ func orderGraphIDs(q GraphQuery, db store.DB, ids []string) []string {
 			ca, cb := created[a], created[b]
 			az, bz := ca.IsZero(), cb.IsZero()
 			if az != bz {
-				return bz // undated rows last
+				return bz
 			}
 			if !ca.Equal(cb) {
 				return ca.After(cb)
@@ -346,8 +292,6 @@ func orderGraphIDs(q GraphQuery, db store.DB, ids []string) []string {
 	return ids
 }
 
-// graphNodeTimes maps prefixed graph ids to their created_at and same-depth
-// rank used by the structural page order (fact=0, intent=1, goal=2).
 func graphNodeTimes(db store.DB) (map[string]time.Time, map[string]int) {
 	created := make(map[string]time.Time, len(db.Facts)+len(db.Intents)+len(db.Goals))
 	rank := make(map[string]int, len(created))
@@ -373,19 +317,12 @@ func graphNodeID(id string) string {
 	return id
 }
 
-// graphDepths is the ledger-derived chain depth of every intent and fact,
-// recomputed from the same snapshot the page is cut from.
 type graphDepths struct {
 	step map[string]int
 	fact map[string]int
-	// goal is model.ts's goalDepth: one below the deepest produced fact (1 when
-	// the ledger has no facts).
 	goal int
 }
 
-// of returns the structural paging depth of one prefixed graph id: stepDepth
-// for intents, factDepth for facts (1 when the producer is missing), and the
-// goal depth for goals.
 func (d graphDepths) of(id string) int {
 	switch {
 	case strings.HasPrefix(id, "intent:"):
@@ -406,11 +343,6 @@ func (d graphDepths) of(id string) int {
 	}
 }
 
-// deriveGraphDepths mirrors web/src/graph/model.ts: intents are visited in
-// created_at/id order, stepDepth = max(premise fact depth, parent stepDepth)+1
-// (floored at 1), and a fact produced by a step sits at stepDepth+1. A fact with
-// no producer has depth 1. Goals sit at goalDepth = maxFactDepth+1 (or 1 when
-// the ledger has no facts).
 func deriveGraphDepths(db store.DB) graphDepths {
 	factsOut := map[string][]string{}
 	for _, f := range db.Facts {

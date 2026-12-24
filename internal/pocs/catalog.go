@@ -39,8 +39,6 @@ func (s *Store) readCatalog() (map[string]Poc, error) {
 	return rows, nil
 }
 
-// Catalog combines existing YAML files and imported metadata for the console.
-// List is the existing file inventory used by the dispatch brief.
 func (s *Store) Catalog() ([]Poc, error) {
 	s.importMu.Lock()
 	records, err := s.readCatalog()
@@ -104,7 +102,6 @@ func (batch *catalogImport) add(source string, r io.Reader) {
 	batch.result.IDs = append(batch.result.IDs, row.ID)
 }
 
-// Import reads one server-local file or a directory of template files.
 func (s *Store) Import(path string) (ImportResult, error) {
 	info, err := os.Lstat(path)
 	if err != nil {

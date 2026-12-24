@@ -1,5 +1,3 @@
-# Build the rc10 Hub + scan node from the independent saker/fixes fork.
-# -Out names the Hub; -ScanOut defaults beside it.
 param(
     [string]$HarnessDir = "",
     [string]$Out = "./bin/cyber-harness.exe",
@@ -14,16 +12,11 @@ $root = Split-Path -Parent $PSScriptRoot
 $go = Get-Command go -ErrorAction SilentlyContinue
 if (-not $go) { throw "找不到 go：请安装 Go 1.26+ 并确保在 PATH 中（新开一个终端再试）。" }
 
-# The resolver below is itself a Go program that may need to download modules
-# (cold cache / restricted network). Set the proxy before it runs, not only
-# before the harness build, or -Proxy has no effect on the first failure.
 $env:GOPROXY = if ($env:GOPROXY) { $env:GOPROXY } else { $Proxy }
 
-# Resolve relative paths from the Saker root, using the gate's source precedence.
 $targetOS = $env:GOOS
 $targetArch = $env:GOARCH
 try {
-    # The resolver runs on the build host even when the output targets another OS.
     $env:GOOS = & go env GOHOSTOS
     $env:GOARCH = & go env GOHOSTARCH
     $harnessPath = & go -C $root run ./cmd/saker-manifest -resolve-harness-dir "-repo=$root" "-harness-dir=$HarnessDir"
@@ -41,8 +34,6 @@ if (-not $ScanOut) { $ScanOut = Join-Path (Split-Path -Parent $Out) 'cyber-scan.
 if (-not [System.IO.Path]::IsPathRooted($ScanOut)) { $ScanOut = Join-Path $root $ScanOut }
 New-Item -ItemType Directory -Path (Split-Path -Parent $ScanOut) -Force | Out-Null
 $tags = "forceposix emptytemplates noembed osusergo sqlite"
-# Windows' native resolver does not require CGO. Forcing netgo bypasses the
-# system DNS cache/NRPT and can fail while ordinary Windows clients work.
 $targetOS = $env:GOOS
 if (-not $targetOS) { $targetOS = (& go env GOOS).Trim() }
 if ($targetOS -ne "windows") { $tags += " netgo" }

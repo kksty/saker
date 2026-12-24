@@ -1,10 +1,5 @@
 package api
 
-// Contract tests for GET /api/nodes/host/diagnostics. The panel is read-only
-// and on demand: these tests pin the three layers, the per-layer failure codes,
-// the Hub-only scope of the product declaration, and the rule that a failed
-// diagnosis never changes the existing host readiness or node view.
-
 import (
 	"context"
 	"encoding/json"
@@ -19,7 +14,6 @@ import (
 	"github.com/kksty/saker/internal/host"
 )
 
-// hostDiagExec is a one-AOP-node registry whose local endpoint is a fake Hub.
 type hostDiagExec struct {
 	endpoint string
 	token    string
@@ -44,8 +38,6 @@ func (e hostDiagExec) TerminalEndpoint(id string) (baseURL, token, agent string,
 	return e.endpoint, e.token, "local", true
 }
 
-// fakeDiagHub answers the two read-only routes. Bodies/statuses are fixed per
-// test so each failure shape is explicit.
 type fakeDiagHub struct {
 	statusCode   int
 	statusBody   string
@@ -114,7 +106,6 @@ func readHostDiagnostics(t *testing.T, s *Server) (hostDiagnosticsResponse, map[
 
 func TestHostDiagnosticsShowsThreeLayers(t *testing.T) {
 	hub := &fakeDiagHub{
-		// configPath is present on purpose: the panel must never display it.
 		statusBody:   `{"status":{"version":"v1.2.3","llmAvailable":true,"llmProvider":"openai","llmModel":"served","llmApiKeyConfigured":true,"configPath":"C:/secret/host.yaml","configLoaded":true,"agents":1,"serverUrl":"http://127.0.0.1:18766"}}`,
 		manifestBody: `{"product":"cyber-harness","version":"v1.2.3","capabilities":[{"id":"core","title":"Cyber Harness","version":"1"}],"profiles":[{"id":"cyber-scan","title":"Scan"}]}`,
 	}
@@ -123,7 +114,6 @@ func TestHostDiagnosticsShowsThreeLayers(t *testing.T) {
 
 	view, raw := readHostDiagnostics(t, s)
 
-	// The three layers are present under their fixed keys.
 	for _, key := range []string{"node", "checked_at", "saker", "hub", "manifest", "scan"} {
 		if _, ok := raw[key]; !ok {
 			t.Fatalf("missing top-level layer %q in %v", key, raw)
@@ -147,14 +137,12 @@ func TestHostDiagnosticsShowsThreeLayers(t *testing.T) {
 	if len(view.Manifest.Capabilities) != 1 || view.Manifest.Capabilities[0].ID != "core" {
 		t.Fatalf("manifest capabilities = %+v", view.Manifest.Capabilities)
 	}
-	// The declaration is the Hub's, never the scan's.
 	if view.Scan.ManifestAvailable || view.Scan.VersionKnown {
 		t.Fatalf("scan scope claimed Hub facts: %+v", view.Scan)
 	}
 	if !strings.Contains(view.Scan.Note, "scan 节点不提供 /api/manifest") {
 		t.Fatalf("scan note = %q", view.Scan.Note)
 	}
-	// Read-only requests carried the host token, and the token/path never came back.
 	if hub.statusCalls != 1 || hub.manifestHits != 1 {
 		t.Fatalf("calls = %d status / %d manifest", hub.statusCalls, hub.manifestHits)
 	}
@@ -177,8 +165,6 @@ func recBody(t *testing.T, s *Server) string {
 	return rec.Body.String()
 }
 
-// A Hub that answers without a version must keep it unknown; the panel shows
-// the reason instead of borrowing the Hub's declared build or Saker's.
 func TestHostDiagnosticsEmptyVersionStaysUnknown(t *testing.T) {
 	hub := &fakeDiagHub{
 		statusBody:   `{"status":{"configLoaded":true}}`,
@@ -245,8 +231,6 @@ func TestHostDiagnosticsClassifiesUnauthorized(t *testing.T) {
 	}
 }
 
-// A diagnosis against a stopped Hub must not disturb the existing readiness
-// signal or the node view: the panel is the only thing that changes.
 func TestHostDiagnosticsFailureKeepsHostReadiness(t *testing.T) {
 	srv := newFakeDiagHub(t, &fakeDiagHub{})
 	s := newDiagnosticServer(t, srv.URL)
@@ -255,7 +239,7 @@ func TestHostDiagnosticsFailureKeepsHostReadiness(t *testing.T) {
 	if before.Code != http.StatusOK {
 		t.Fatalf("nodes before: %d %s", before.Code, before.Body.String())
 	}
-	srv.Close() // the Hub process is gone; the endpoint now refuses connections
+	srv.Close()
 
 	view, _ := readHostDiagnostics(t, s)
 	if view.Hub.Available || view.Hub.Problem == nil || view.Hub.Problem.Code != "unreachable" {
@@ -290,8 +274,6 @@ func TestHostDiagnosticsMalformedJSON(t *testing.T) {
 	}
 }
 
-// A scan-style endpoint (Hub status present, no /api/manifest route) keeps the
-// manifest layer unknown and never falls back to the Hub declaration.
 func TestHostDiagnosticsScanHasNoManifest(t *testing.T) {
 	hub := &fakeDiagHub{
 		statusBody:   `{"status":{"version":"v1.2.3","configLoaded":true}}`,
@@ -316,8 +298,6 @@ func TestHostDiagnosticsScanHasNoManifest(t *testing.T) {
 	}
 }
 
-// Without a local AOP host the panel says why, with 200 so the rest of the
-// nodes page (and dispatch readiness) is unaffected.
 func TestHostDiagnosticsWithoutHostLink(t *testing.T) {
 	s, _ := newBindingServer(t)
 	s.Exec = auditOnlyExec{}
@@ -338,7 +318,6 @@ func TestHostDiagnosticsWithoutHostLink(t *testing.T) {
 	}
 }
 
-// auditOnlyExec is a registry with a single non-AOP audit node.
 type auditOnlyExec struct{}
 
 func (auditOnlyExec) Name() string { return "audit" }
@@ -357,16 +336,12 @@ func (auditOnlyExec) TerminalEndpoint(string) (string, string, string, bool) {
 	return "", "", "", false
 }
 
-// The diagnostics read shares one bounded budget; this keeps the 5s contract
-// visible in the source even though the timeout path itself is covered at the
-// aop layer (a 5s test would slow the suite without testing more).
 func TestHostDiagnosticsUsesHostReadBudget(t *testing.T) {
 	if hostReadTimeout <= 0 || hostReadTimeout > 10*time.Second {
 		t.Fatalf("hostReadTimeout = %s, want a 5s-scale read budget", hostReadTimeout)
 	}
 }
 
-// A disk build and a saved alias cannot substitute for a missing host report.
 func TestHostDiagnosticsDiskAndSavedAreIndependent(t *testing.T) {
 	s := newDiagnosticServer(t, "")
 	exe, err := os.Executable()

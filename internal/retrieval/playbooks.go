@@ -43,11 +43,6 @@ func Playbooks(s *store.Store, q PlaybookQuery) (PlaybookPage, error) {
 		if q.Archived == "only" && !p.Archived || q.Archived != "only" && q.Archived != "include" && p.Archived {
 			continue
 		}
-		// The stored Status is the writer's declaration; the list, its counts and
-		// its filter all use the same derived label so a row cannot be a candidate
-		// in the header and confirmed in the table (or the reverse). The source
-		// judgement is attached before the label moves: a stored confirmation
-		// whose claim changed is still shown as "来源已变", not silently relabelled.
 		p = p.WithSourceState(facts)
 		if !p.Confirmed(facts) && p.Status != model.PlaybookCandidate && p.Status != model.PlaybookRetired {
 			p.Status = model.PlaybookCandidate
@@ -73,8 +68,6 @@ func Playbooks(s *store.Store, q PlaybookQuery) (PlaybookPage, error) {
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
-		// Confirmed entries lead, and "confirmed" is the same derived label as
-		// above — never the raw declaration.
 		aConfirmed, bConfirmed := a.Confirmed(facts), b.Confirmed(facts)
 		if aConfirmed != bConfirmed {
 			return aConfirmed

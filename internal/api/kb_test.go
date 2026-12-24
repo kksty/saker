@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/kb"
 )
 
-// The hit list names entries and says what opening one costs, but ships no
-// body: the caller pays for the entry it actually opens, with ?id=.
 func TestWorldKBHitListIsBriefAndOneEntryOpensByID(t *testing.T) {
 	s, _ := newBindingServer(t)
 	dir := t.TempDir()
@@ -143,12 +141,6 @@ func TestParticipantNominatesWithServerIdentityAndReadsLiveWorldKnowledge(t *tes
 	}
 }
 
-// TestCommanderNominatesWorldKnowledgeOnTheProjectFace covers the call the
-// commander skill documents: POST /api/kb/candidates on the project face,
-// stamped X-Saker-Actor by the gate. The gate's half (the session write
-// allowlist names this route) is pinned in cmd/saker; this is the handler's:
-// the nomination is stored as a candidate attributed to the project and the
-// commander, with nothing published and a caller-supplied origin ignored.
 func TestCommanderNominatesWorldKnowledgeOnTheProjectFace(t *testing.T) {
 	s, _ := newBindingServer(t)
 	dir := t.TempDir()

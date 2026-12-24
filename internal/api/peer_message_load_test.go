@@ -1,15 +1,5 @@
 package api
 
-// Peer-message send load sample: executor-to-executor sends through the real
-// participant HTTP handler, with the IOA write seam replaced by the in-memory
-// fixture recorder. It measures Saker's control-plane cost per send (identity,
-// peer policy, idempotency lookup, addressing, response) and writes nothing;
-// it is not an IOA/Hub throughput measurement.
-//
-// Env-gated so the normal gate does not pay for it:
-//
-//	$env:SAKER_LOAD_MSG='1'; go test ./internal/api -run TestPeerMessageSendLoad -v -count=1
-
 import (
 	"bytes"
 	"encoding/json"

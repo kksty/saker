@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The crash window this closes: the claim that consumes a ready wait commits,
-// then the process dies before the executor receives the prompt. The next
-// dispatch must carry the original results, not lose them with the cleared wait
-// and not replay the external action that produced them.
 func TestInterruptedClaimRedeliversWaitResults(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -56,7 +52,6 @@ func TestInterruptedClaimRedeliversWaitResults(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Claim without dispatching: this is the state a crash leaves behind.
 	_, stale, err := st.StartIntentRun(in.ID, "local", "", model.Run{})
 	if err != nil {
 		t.Fatal(err)

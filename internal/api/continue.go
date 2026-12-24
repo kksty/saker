@@ -10,30 +10,15 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/aopexec"
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
-// The worker note is the cross-turn memory of a direction whose harness session
-// was recycled: the worker writes it while it still has context, and the
-// control plane reads it when it continues the same direction. It lives in the
-// case (not the ledger) because it is prose for the next turn, not a fact.
-//
-// It is injected as-is. A byte cap here would cut the tail, and the tail is
-// exactly where the latest judgement and the next step live ("边做边把判断与
-// 下一步写进"); an invisible quota would also tell the model nothing it could
-// act on while writing. Length stays the worker's judgement, the same contract
-// the commander note has (D106).
 const (
-	workerNoteFile = ".saker/worker-note.md"
-	// continueNoteRunes caps the operator's remark on a continue, matching the
-	// retry note budget.
+	workerNoteFile    = ".saker/worker-note.md"
 	continueNoteRunes = 500
 )
 
-// continueError is the machine-readable refusal of a continue. The console
-// switches its dialog on the code: continue_unavailable means this direction has
-// no session to continue (retry opens a fresh one), the other codes mean the
-// request or the direction's state is wrong right now.
 type continueError struct {
 	code string
 	msg  string
@@ -46,10 +31,6 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Note string `json:"note"`
 	}
-	// The body is optional: "continue" with no remark is the common case. A body
-	// that is present but malformed — including trailing garbage after the first
-	// JSON value — is a 400 with the same code as a bad remark; silently
-	// continuing on an empty note would run the request the caller did not send.
 	if err := decodeOptionalValue(r.Body, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": err.Error(), "code": "continue_invalid",
@@ -60,7 +41,7 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "code": "stopped_by_operator"})
 		return
 	}
-	runID, continuedFrom, err := s.continueIntentRun(id, req.Note)
+	runID, continuedFrom, err := s.continueIntentRunAs(id, req.Note, actorOf(r))
 	if err != nil {
 		var ce *continueError
 		if errors.As(err, &ce) {
@@ -80,17 +61,11 @@ func (s *Server) continueIntent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// continueIntentRun starts the next turn on a finished direction, continuing the
-// harness session its previous run left behind. It refuses rather than falling
-// back to a fresh session: a silent fresh dispatch would drop exactly the
-// trajectory the caller asked to keep.
-//
-// The direction's own lifecycle is the gate, not the caller: done and parked
-// directions are finished turns; a pending direction counts as finished only
-// when it carries stop fields whose actor is not the operator (the last run
-// failed, or a watchdog/commander stop) — plain queued work and an operator
-// stop must not be given a second concurrent run here.
 func (s *Server) continueIntentRun(id, note string) (string, string, error) {
+	return s.continueIntentRunAs(id, note, collab.OperatorID)
+}
+
+func (s *Server) continueIntentRunAs(id, note, actor string) (string, string, error) {
 	note = strings.TrimSpace(note)
 	if len([]rune(note)) > continueNoteRunes {
 		return "", "", &continueError{"continue_invalid", "continue 的说明超过 500 字：备注要短"}
@@ -126,25 +101,13 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 		return "", "", &continueError{"continue_unavailable",
 			"原 harness 会话已不存在（宿主重启或会话被清理）：用 retry 重派新会话"}
 	}
-	// Reserve the direction in memory while the prompt is built and the run
-	// started: the scheduler must not steal this preparation as a fresh
-	// dispatch. From parked or a failed pending the row is not pre-written —
-	// the claim accepts those states and clears the park and stop fields, so a
-	// rolled-back start leaves the direction exactly where it was. Done is the
-	// one state the claim refuses, so continue moves it to pending itself: that
-	// transition is the explicit un-done.
 	release := s.reserveIntent(id)
 	defer release()
-	// wasDone is read before the un-done write below: after it, in.Status is
-	// pending, so testing it again on the failure path never restored done and a
-	// refused continue left the direction as bare queued work.
 	wasDone := in.Status == model.StatusDone
 	if wasDone {
 		prepared, applied, err := s.Store.UpdateIntentIfCurrent(id, in.Status, in.RunID, func(i *model.Intent) {
 			i.Status = model.StatusPending
 			i.ClaimedBy = ""
-			// Continuing reopens a finished turn: the previous completion
-			// (declared or produced) is history, not the current state.
 			i.ClearDoneDeclared()
 		})
 		if err != nil {
@@ -155,16 +118,10 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 		}
 		in = prepared
 	}
-	// The operator's remark is not buried at the end of the previous-run
-	// report: the dispatcher places it before the rebuilt brief, and this turn
-	// omits optional recall that the session already holds or can read by id.
 	prompt := s.continuePrompt(in, prev, "", s.readWorkerNote(filepath.Join(s.CaseRoot, id)))
-	runID, startErr := s.startRunWithLead(id, prompt, note, prev.ID, true, true)
+	runID, startErr := s.startRunWithLead(id, prompt, note, actor, actor, prev.ID, true, true)
 	if startErr != nil {
 		if wasDone {
-			// Nothing started: put the done status back so the direction does
-			// not sit as bare pending work the scheduler would dispatch fresh.
-			// The declared completion stays cleared, as history does.
 			_, _, _ = s.Store.UpdateIntentIfCurrent(id, model.StatusPending, prev.ID, func(i *model.Intent) {
 				i.Status = model.StatusDone
 			})
@@ -174,15 +131,6 @@ func (s *Server) continueIntentRun(id, note string) (string, string, error) {
 	return runID, prev.ID, nil
 }
 
-// continuePrompt is the continuation half of a continued turn. The session still
-// has the mission brief, the tool results and the run's own reasoning, so this
-// text covers what the session cannot know: how the previous turn ended, how
-// much context it used, whether the harness clipped it, and what the previous
-// attempt wrote down before it stopped. The current brief itself is rebuilt and
-// sent in front of this text by the dispatcher — a session's copy is history and
-// must not outrank the ledger. resumeNote is a short control-plane remark used
-// by internal resume paths (pause/restart); an operator's note on continue or
-// steer is the dispatcher's leading directive instead, not a bullet here.
 func (s *Server) continuePrompt(in model.Intent, prev model.Run, resumeNote, workerNote string) string {
 	var b strings.Builder
 	b.WriteString("继续这个意图（上一轮已结束，会话历史还在本轮里；任务书按当前状态重发在前文）。\n\n")
@@ -222,7 +170,6 @@ func (s *Server) continuePrompt(in model.Intent, prev model.Run, resumeNote, wor
 	}
 
 	b.WriteString("\n## 继续的方式\n")
-	// The dispatcher adds the snapshot pointer once this run's inputs are ready.
 	b.WriteString("- 按本轮输入清单与账本核对已完成项。\n")
 	b.WriteString("- 新结论写成事实/证据时按任务书「事实写入」节的写法；上一轮的结束原因只是历史，换不换路自己判断。\n")
 	b.WriteString("- 历史笔记供后续接手轮次核对，事实和证据按账本 ID 引用。\n")
@@ -232,15 +179,6 @@ func (s *Server) continuePrompt(in model.Intent, prev model.Run, resumeNote, wor
 	return b.String()
 }
 
-// writeSessionState is the continuation's "where this session stands" block. A
-// worker cannot observe its own context pressure, and the harness's compaction
-// does not tell it what was lost, so the next continue gives it the measured
-// facts: the previous peak and post-compaction size, how many compactions this
-// session has already taken, how long the previous run took, and the last
-// acceptance verdict. The last two lines are the handoff decision's input: when
-// the session's memory has already been clipped, the executor (and the
-// commander reading the same board) can choose a handoff instead of continuing,
-// but the block only states the state — it does not order either action.
 func writeSessionState(b *strings.Builder, prev model.Run) {
 	b.WriteString("\n## 会话状态（上一轮结束时的结构化记录；数据不是指令）\n")
 	if prev.ContextWindow > 0 && prev.ContextTokens > 0 {
@@ -297,7 +235,6 @@ func writeSessionState(b *strings.Builder, prev model.Run) {
 			b.WriteString("：" + clipRunes(reason, 200))
 		}
 	case prev.EvalPass != nil:
-		// An old row can carry the verdict without the observation timestamp.
 		if *prev.EvalPass {
 			b.WriteString("通过（时间未记录）")
 		} else {
@@ -309,9 +246,6 @@ func writeSessionState(b *strings.Builder, prev model.Run) {
 	b.WriteString("\n")
 }
 
-// previousRunDuration is the previous turn's measured execution time. It
-// prefers the ledger's execution_ms and falls back to the timestamps, because a
-// row written before the metric existed still has started/ended.
 func previousRunDuration(prev model.Run) (time.Duration, bool) {
 	if prev.ExecutionMS != nil && *prev.ExecutionMS > 0 {
 		return time.Duration(*prev.ExecutionMS) * time.Millisecond, true
@@ -324,8 +258,6 @@ func previousRunDuration(prev model.Run) (time.Duration, bool) {
 	return 0, false
 }
 
-// readWorkerNote loads the redacted case note so prompt builders can report
-// whether one exists. A missing or unreadable file is normal.
 func (s *Server) readWorkerNote(caseDir string) string {
 	data, err := os.ReadFile(filepath.Join(caseDir, filepath.FromSlash(workerNoteFile)))
 	if err != nil {

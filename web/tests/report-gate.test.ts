@@ -2,12 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError, api } from '../src/lib/api.ts'
 
-/**
- * A report body is only served for a report that passed its checks and still
- * matches the ledger. The refusal comes back as 409 with the reason in `error`;
- * the console has to show that reason, not a generic read failure, because the
- * reason *is* the gate ("still generating", "checks failed: fact_exists").
- */
 async function withFetch(
   respond: (url: string) => Response,
   fn: () => Promise<void>,

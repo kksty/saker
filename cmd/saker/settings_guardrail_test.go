@@ -12,8 +12,6 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// settingsHubWith writes one operator cyber.yaml (model block + extra sections)
-// and returns a hub that serves the instance settings API.
 func settingsHubWith(t *testing.T, sections string) *hub {
 	t.Helper()
 	t.Setenv("TYPESAFE_API_KEY", "")
@@ -50,8 +48,6 @@ type settingsGuardrailJSON struct {
 	APIKey string `json:"api_key"`
 }
 
-// The console's one settings read must carry the guardrail posture, and never a
-// credential, for every operator configuration an instance can have.
 func TestSettingsGETExposesGuardrailPolicy(t *testing.T) {
 	for name, tc := range map[string]struct {
 		sections string
@@ -66,8 +62,6 @@ func TestSettingsGETExposesGuardrailPolicy(t *testing.T) {
 			},
 		},
 		"flat sections": {
-			// The harness now reads flat root sections; the legacy `extensions:`
-			// fixtures around it keep pinning the read fallback for old files.
 			sections: `guardrail:
   provider: jev
 jev:
@@ -166,8 +160,6 @@ jev:
 }
 
 func TestSettingsPUTGuardrailAppliesConnectionWithoutEchoingSecrets(t *testing.T) {
-	// The summary previously had no write path. The actual operator route must
-	// save the judge while preserving the stored model and write-only secrets.
 	h := settingsHubWith(t, "")
 	put := func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

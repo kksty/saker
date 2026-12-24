@@ -10,7 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// runsOf returns the run rows of one direction, oldest first.
 func runsOf(t *testing.T, st *store.Store, intentID string) []model.Run {
 	t.Helper()
 	out := []model.Run{}
@@ -22,8 +21,6 @@ func runsOf(t *testing.T, st *store.Store, intentID string) []model.Run {
 	return out
 }
 
-// An interrupted run restarts the same direction on its own. This is the whole
-// point of P1: coverage must not depend on the commander re-creating the intent.
 func TestWatchdogCancelRedispatchesSameIntent(t *testing.T) {
 	s, ex, in := newSteerServer(t)
 	live, _ := s.Store.GetIntent(in.ID)
@@ -31,7 +28,6 @@ func TestWatchdogCancelRedispatchesSameIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, func() bool { return len(runsOf(t, s.Store, in.ID)) == 2 })
-	// The restarted run must actually reach the executor, not just exist as a row.
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 2 })
 	got, _ := s.Store.GetIntent(in.ID)
 	if got.Status != model.StatusRunning {
@@ -44,8 +40,6 @@ func TestWatchdogCancelRedispatchesSameIntent(t *testing.T) {
 	stopRunning(t, s)
 }
 
-// The operator's cancel is a decision. The run settles parked, and the
-// redispatch path must never undo that stop.
 func TestOperatorCancelDoesNotRedispatch(t *testing.T) {
 	s, ex, in := newSteerServer(t)
 	live, _ := s.Store.GetIntent(in.ID)
@@ -65,8 +59,6 @@ func TestOperatorCancelDoesNotRedispatch(t *testing.T) {
 	}
 }
 
-// Three restarts is the stop-loss: the fourth interruption is left to the
-// commander instead of spending another run on the same wall.
 func TestRedispatchStopsAfterThree(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	for i := 0; i < maxRedispatches; i++ {
@@ -77,7 +69,6 @@ func TestRedispatchStopsAfterThree(t *testing.T) {
 		}
 		waitFor(t, 5*time.Second, func() bool { return len(runsOf(t, s.Store, in.ID)) == want })
 	}
-	// The fourth cancel has no budget left.
 	live, _ := s.Store.GetIntent(in.ID)
 	if err := s.CancelRunWithCause(live.RunID, model.CancelCauseWatchdog, "静默 15m"); err != nil {
 		t.Fatal(err)
@@ -92,10 +83,6 @@ func TestRedispatchStopsAfterThree(t *testing.T) {
 	}
 }
 
-// A control-plane restart is not a failure of the direction. Counting
-// restart-canceled runs as interruptions spent the budget on routine stop/resume
-// cycles, so a few deployment restarts silently stopped continuing a direction
-// that was interrupted for real later. Restart cycles must not spend a slot.
 func TestRedispatchBudgetIgnoresRestartCycles(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -113,8 +100,6 @@ func TestRedispatchBudgetIgnoresRestartCycles(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 1 })
-	// One cycle more than the budget: if a restart counted, that last resume
-	// would refuse to continue.
 	for cycle := 1; cycle <= maxRedispatches+1; cycle++ {
 		s.paused.Store(true)
 		live, _ := s.Store.GetIntent(in.ID)
@@ -136,8 +121,6 @@ func TestRedispatchBudgetIgnoresRestartCycles(t *testing.T) {
 	stopRunning(t, s)
 }
 
-// A paused project must not restart anything: the pause is what the operator
-// asked for, and resuming is when the interrupted work may continue.
 func TestPausedProjectDoesNotRedispatch(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	s.paused.Store(true)
@@ -155,7 +138,6 @@ func TestPausedProjectDoesNotRedispatch(t *testing.T) {
 	}
 }
 
-// A restart-interrupted direction is restarted on explicit resume, not at boot.
 func TestResumeRedispatchesRestartCanceled(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -193,18 +175,11 @@ func TestResumeRedispatchesRestartCanceled(t *testing.T) {
 	stopRunning(t, s)
 }
 
-// stopRunning settles every live run before the test ends, with the full
-// teardown sequence from teardownRuns: waiting for RunningIntentCount (or any
-// other ledger status) is not enough, because dispatch's deferred teardown and
-// the observation consumer it launches are still writing after the status
-// lands — the exact race that made t.TempDir's cleanup fail intermittently.
 func stopRunning(t *testing.T, s *Server) {
 	t.Helper()
 	teardownRuns(t, s)
 }
 
-// A crash after registering an external action leaves its result unknown.
-// Automatic redispatch must leave that state available for reconciliation.
 func TestWatchdogRedispatchSkipsUnknownExternalAction(t *testing.T) {
 	s, ex, in := newSteerServer(t)
 	live, _ := s.Store.GetIntent(in.ID)

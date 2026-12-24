@@ -1,8 +1,3 @@
-// 图谱里「关掉浮层」的两条硬要求（2026-11-24 巡查）：
-//   1) 按钮上写「关闭（Esc）」就真接 Esc，焦点在浮层里时也生效；
-//   2) 关掉之后焦点回主画布，别掉到 BODY（否则下一次 Tab 从文档头开始）。
-//
-// 断言同时覆盖 `isTypingTarget` 的输入边界，以及节点详情上实际的关闭与焦点回交。
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -151,8 +146,6 @@ test('isEscapeToClose leaves Esc to a layer above, and to the draft being typed'
   const button = new FakeElement('BUTTON')
   assert.equal(isEscapeToClose({ key: 'Escape', defaultPrevented: false, target: button }), true)
   assert.equal(isEscapeToClose({ key: 'Enter', defaultPrevented: false, target: button }), false)
-  // 证据预览/确认框这类 Portal 弹层：Radix 在 document 捕获阶段已经处理并 preventDefault，
-  // 面板不能再关一次（2026-11-24 实测：否则一次 Esc 关掉两层）。
   assert.equal(
     isEscapeToClose({ key: 'Escape', defaultPrevented: true, target: button }),
     false,
@@ -199,7 +192,6 @@ test('Escape in the node panel clears the selection and returns focus to the can
   assert.match(queriedSelector, /graph-canvas/, 'focus goes to the canvas, not to BODY')
   assert.deepEqual(canvas?.focusedWith, { preventScroll: true })
 
-  // 面板关闭按钮也交回焦点。
   frames.length = 0
   act(() => {
     renderer!.root

@@ -83,9 +83,6 @@ func withCommanderActorClaim(req *http.Request) *http.Request {
 	return req
 }
 
-// Every operator-scope surface is operator-only: a harness session that reaches
-// the project mux is answered 404 (not 403 — a 404 does not confirm the surface
-// exists), and so is a request carrying the commander actor claim.
 func TestOperatorScopeOperatorOnly(t *testing.T) {
 	s, _, _ := newOperatorScopeServer(t, &blockingExec{})
 	body := map[string]any{"kind": "authorization", "summary": "允许新增资产"}
@@ -114,7 +111,6 @@ func TestOperatorScopeOperatorOnly(t *testing.T) {
 			}
 		})
 	}
-	// The operator credential (no identity, no actor claim) can write and read.
 	w := callOperatorScope(t, s, http.MethodPost, "/api/operator-scope", body)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("operator post = %d %s", w.Code, w.Body.String())
@@ -124,7 +120,6 @@ func TestOperatorScopeOperatorOnly(t *testing.T) {
 	}
 }
 
-// The POST validates the file contract and reports machine-readable codes.
 func TestOperatorScopeCreateValidates(t *testing.T) {
 	s, _, dir := newOperatorScopeServer(t, &blockingExec{})
 	for _, tc := range []struct {
@@ -151,8 +146,6 @@ func TestOperatorScopeCreateValidates(t *testing.T) {
 	}
 }
 
-// A double-clicked composer with an idempotency key appends once and replays the
-// first row on the retry: append-only means no second line for one decision.
 func TestOperatorScopeCreateIdempotent(t *testing.T) {
 	s, _, dir := newOperatorScopeServer(t, &blockingExec{})
 	body := map[string]any{
@@ -186,9 +179,6 @@ func TestOperatorScopeCreateIdempotent(t *testing.T) {
 	}
 }
 
-// A stop only affects the directions the operator explicitly listed. Listing an
-// entity_ref does not cancel anything (that is the late-fact annotation rule),
-// and no direction is inferred from titles or interest entities.
 func TestOperatorScopeStopCancelsOnlyListedDirections(t *testing.T) {
 	s, st, _ := newOperatorScopeServer(t, &blockingExec{})
 	a, _ := st.CreateIntent(model.Intent{Title: "意图 A", InterestEntityRefs: []string{"host:a"}})
@@ -224,8 +214,6 @@ func TestOperatorScopeStopCancelsOnlyListedDirections(t *testing.T) {
 		t.Fatalf("applied intents = %+v", result.Applied.Intents)
 	}
 
-	// A is parked and its run is cancelled; B (same interest entity) and C are
-	// untouched.
 	waitFor(t, 5*time.Second, func() bool {
 		ia, _ := st.GetIntent(a.ID)
 		ra, _ := st.GetRun(aRunID)
@@ -248,7 +236,6 @@ func TestOperatorScopeStopCancelsOnlyListedDirections(t *testing.T) {
 		t.Fatalf("direction C (%s) was affected by the stop: %+v", ic.ID, ic)
 	}
 
-	// The GET view derives the hold from the ledger and shows the stop entry.
 	get := callOperatorScope(t, s, http.MethodGet, "/api/operator-scope", nil)
 	if get.Code != http.StatusOK {
 		t.Fatalf("get = %d %s", get.Code, get.Body.String())
@@ -270,8 +257,6 @@ func TestOperatorScopeStopCancelsOnlyListedDirections(t *testing.T) {
 	}
 }
 
-// No explicit selection means "record the stop decision, cancel nothing". A
-// listed entity_ref alone never cancels a direction.
 func TestOperatorScopeStopWithoutSelectionOnlyRecords(t *testing.T) {
 	s, st, _ := newOperatorScopeServer(t, &blockingExec{})
 	in, _ := st.CreateIntent(model.Intent{Title: "意图 A", InterestEntityRefs: []string{"host:a"}})
@@ -293,9 +278,6 @@ func TestOperatorScopeStopWithoutSelectionOnlyRecords(t *testing.T) {
 	}
 }
 
-// Repeating a stop is safe: a replay with the same key writes one row, and a
-// second stop decision finds the direction already held without cancelling it
-// again (one run per direction, no duplicate work).
 func TestOperatorScopeStopRepeatedSafe(t *testing.T) {
 	s, st, _ := newOperatorScopeServer(t, &blockingExec{})
 	in, _ := st.CreateIntent(model.Intent{Title: "意图 A"})
@@ -327,8 +309,6 @@ func TestOperatorScopeStopRepeatedSafe(t *testing.T) {
 		got, _ := st.GetIntent(in.ID)
 		return got.Status == model.StatusParked && got.StoppedBy == model.StopActorOperator
 	})
-	// A second, distinct stop decision is also safe: a settled direction is a
-	// no-op, not a second cancellation.
 	second := callOperatorScope(t, s, http.MethodPost, "/api/operator-scope", map[string]any{
 		"kind": "stop", "summary": "再次停测 A", "intent_ids": []string{in.ID},
 	})
@@ -351,8 +331,6 @@ func TestOperatorScopeStopRepeatedSafe(t *testing.T) {
 	}
 }
 
-// The console board carries operator_scope and late_after_stop at the JSON layer;
-// a harness session gets the plain board (operator scope is operator-side data).
 func TestOperatorScopeBoardProjection(t *testing.T) {
 	s, st, _ := newOperatorScopeServer(t, &blockingExec{})
 	w := callOperatorScope(t, s, http.MethodPost, "/api/operator-scope", map[string]any{
@@ -363,14 +341,10 @@ func TestOperatorScopeBoardProjection(t *testing.T) {
 	}
 	var stopResult operatorScopeCreateResult
 	decodeScopeResponse(t, w, &stopResult)
-	// Recorded after the stop on the explicitly listed entity -> late annotation.
-	// The recorded time is set explicitly so the identity+time rule is tested
-	// deterministically rather than racing the wall clock.
 	fact, err := st.AddFact(model.Fact{Kind: "service", Title: "10.0.0.9:443", EntityRef: "host:a", DeclaredConfidence: "observed", CreatedAt: stopResult.Entry.At.Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A fact on another entity is not annotated.
 	if _, err := st.AddFact(model.Fact{Kind: "host", Title: "other", EntityRef: "host:b", DeclaredConfidence: "observed"}); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +371,6 @@ func TestOperatorScopeBoardProjection(t *testing.T) {
 		t.Fatalf("board late_after_stop = %+v", boardBody.LateAfterStop)
 	}
 
-	// A harness session must not receive the operator-only fields at all.
 	harnessBoard := callOperatorScope(t, s, http.MethodGet, "/api/board", nil, withAgentSurface)
 	if harnessBoard.Code != http.StatusOK {
 		t.Fatalf("harness board = %d %s", harnessBoard.Code, harnessBoard.Body.String())
@@ -408,8 +381,6 @@ func TestOperatorScopeBoardProjection(t *testing.T) {
 	}
 }
 
-// The graph projection carries late_after_stop for the facts in its page; the
-// harness-session graph (agent mux) keeps the untouched shape.
 func TestOperatorScopeGraphProjection(t *testing.T) {
 	s, st, _ := newOperatorScopeServer(t, &blockingExec{})
 	w := callOperatorScope(t, s, http.MethodPost, "/api/operator-scope", map[string]any{

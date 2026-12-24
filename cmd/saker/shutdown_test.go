@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// The cleanup budget must outlive the drain window plus the host stop. At 10s the
-// process exited while DrainRunning was still waiting for executors to write down
-// evidence; with the host stop sharing that same window, a full drain left the Hub
-// and scan listening after saker was gone.
 func TestShutdownCleanupGraceExceedsDrainWindow(t *testing.T) {
 	if shutdownCleanupGrace <= shutdownDrainTimeout {
 		t.Fatalf("shutdownCleanupGrace=%s must exceed shutdownDrainTimeout=%s", shutdownCleanupGrace, shutdownDrainTimeout)

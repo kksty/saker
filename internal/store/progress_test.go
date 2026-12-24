@@ -16,8 +16,6 @@ func openProgressStore(t *testing.T, path string) *Store {
 	return st
 }
 
-// A dry direction gets exactly one alert per episode. The durable flag is what
-// stops the round after the threshold (and a restart) from repeating it.
 func TestObserveDecisionRoundEscalatesOncePerDryEpisode(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -46,10 +44,6 @@ func TestObserveDecisionRoundEscalatesOncePerDryEpisode(t *testing.T) {
 	}
 }
 
-// 用例②: acceptance progress in between zeroes the count, and a later episode
-// must earn the full limit again. Removing the reset makes this test escalate at
-// round 3 instead of 0/2. A new fact is knowledge, not acceptance (see
-// TestDeadEndNoteIsKnowledgeNotAcceptance), so the reset is a closed direction.
 func TestProgressResetsStallCounter(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -73,7 +67,6 @@ func TestProgressResetsStallCounter(t *testing.T) {
 	if obs.Rounds != 0 || obs.Escalate || obs.ClosedIntents != 1 || obs.Acceptance != 1 {
 		t.Fatalf("round with a closed direction = %+v, want count 0, acceptance 1 and no alert", obs)
 	}
-	// The new episode starts here: two dry rounds are not enough.
 	for i := 1; i <= 2; i++ {
 		obs, err = st.ObserveDecisionRound(3)
 		if err != nil {
@@ -92,12 +85,6 @@ func TestProgressResetsStallCounter(t *testing.T) {
 	}
 }
 
-// A dead-end note is shared knowledge, not acceptance evidence. Before this,
-// ObserveDecisionRound counted every new fact as progress, so one "卡点 note"
-// reset StallRounds: a direction that kept hitting the same wall could stay
-// quiet forever while producing nothing acceptable (b-02, 2026-11-24). The
-// boundary is deliberate: the note still counts as Knowledge (it is what makes
-// peers stop repeating the path), and only a real acceptance row resets.
 func TestDeadEndNoteIsKnowledgeNotAcceptance(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -124,7 +111,6 @@ func TestDeadEndNoteIsKnowledgeNotAcceptance(t *testing.T) {
 		t.Fatalf("dead-end note counted as acceptance: %+v", obs)
 	}
 
-	// A first valid current proof is acceptance evidence: it ends the episode.
 	e, err := st.AddEvidence(model.Evidence{URI: "fixture/result.txt", Name: "result.txt"})
 	if err != nil {
 		t.Fatal(err)
@@ -142,11 +128,6 @@ func TestDeadEndNoteIsKnowledgeNotAcceptance(t *testing.T) {
 	}
 }
 
-// The three counters answer three different questions and must not collapse
-// into one "progress" number: a run can move a lot (Activity), grow shared
-// memory (Knowledge) and still add no acceptance evidence (Acceptance). Event
-// totals are deltas between counted rounds, and the fact/evidence count is the
-// journal's creation order.
 func TestProgressCountsActivityKnowledgeAcceptance(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -202,8 +183,6 @@ func TestProgressCountsActivityKnowledgeAcceptance(t *testing.T) {
 	}
 }
 
-// Closing a direction is progress too. Only the status transition counts: a
-// later edit of an already-settled direction must not fake a second round.
 func TestClosedIntentCountsAsProgress(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -229,7 +208,6 @@ func TestClosedIntentCountsAsProgress(t *testing.T) {
 	if obs.Rounds != 0 || obs.ClosedIntents != 1 || obs.Opened != 0 {
 		t.Fatalf("closed direction = %+v, want progress on the close and a reset", obs)
 	}
-	// Editing a finished direction (not its status) is bookkeeping, not progress.
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) { i.Description = "结果已归档" }); err != nil {
 		t.Fatal(err)
 	}
@@ -242,9 +220,6 @@ func TestClosedIntentCountsAsProgress(t *testing.T) {
 	}
 }
 
-// Opening directions is not progress. It is still counted per episode so the
-// alert can report "opened N directions, zero new facts". Counting creates as
-// progress was what let those dry stretches pass unnoticed in the live ledger.
 func TestNewDirectionIsNotProgress(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -264,7 +239,6 @@ func TestNewDirectionIsNotProgress(t *testing.T) {
 			t.Fatalf("round %d escalate = %v, want %v", i, obs.Escalate, want)
 		}
 	}
-	// One alert per episode, even while the directions keep coming.
 	if _, err := st.CreateIntent(model.Intent{Title: "再拆一条"}); err != nil {
 		t.Fatal(err)
 	}
@@ -277,8 +251,6 @@ func TestNewDirectionIsNotProgress(t *testing.T) {
 	}
 }
 
-// The counter is ledger memory: a restart continues the same dry episode
-// instead of hiding it behind a fresh zero.
 func TestStallCounterSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.json")
 	st := openProgressStore(t, path)
@@ -311,8 +283,6 @@ func TestStallCounterSurvivesReopen(t *testing.T) {
 	}
 }
 
-// Parking, failure and review failure in the sixth dry round must not suppress
-// its alert.
 func TestStallCountsIntentTransitionsWithoutReset(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -321,8 +291,6 @@ func TestStallCountsIntentTransitionsWithoutReset(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// One parked direction and one whose run failed (settled to a stopped
-	// pending row) in the sixth dry round must not suppress its alert.
 	for _, failed := range []bool{false, true} {
 		in, err := st.CreateIntent(model.Intent{Title: "stall"})
 		if err != nil {
@@ -351,9 +319,6 @@ func TestStallCountsIntentTransitionsWithoutReset(t *testing.T) {
 	}
 }
 
-// Only the first valid receipt for the assertion that is current at the
-// checkpoint is progress. A repeat verdict or proof superseded before the
-// checkpoint must not erase a dry episode.
 func TestStallResetsOnFirstCurrentProof(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()
@@ -385,11 +350,7 @@ func TestStallResetsOnFirstCurrentProof(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	observe() // Consume the new fact.
-	// The baseline round itself is dry under the acceptance definition (the
-	// fixture fact was created before the first watermark), so four more dry
-	// rounds leave the episode at five and the superseded proof round below is
-	// the sixth that escalates.
+	observe()
 	for i := 0; i < 4; i++ {
 		observe()
 	}
@@ -411,10 +372,6 @@ func TestStallResetsOnFirstCurrentProof(t *testing.T) {
 	}
 }
 
-// A goal completion receipt is the explicit acceptance record: it must cite
-// evidence and the facts it rests on, so it resets the dry episode. The run
-// that stamped it also gets LastAcceptanceAt, the field the eval branch's
-// continuation gate reads; the stamp time is the ledger write time.
 func TestGoalReceiptCountsAcceptanceAndStampsTheRun(t *testing.T) {
 	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
 	defer st.Close()

@@ -13,8 +13,6 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
-// fakePTYHost speaks just enough of the host side: it accepts one PTY stream,
-// answers Open with Opened + a greeting, echoes Input and reports Resize.
 func fakePTYHost(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -114,7 +112,6 @@ func TestTerminalOpenWriteResizeClose(t *testing.T) {
 }
 
 func TestTerminalRejectsBadNode(t *testing.T) {
-	// A host that closes the stream is what a missing agent looks like.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := ws.Upgrade(w, r)
 		if err != nil {

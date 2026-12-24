@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// The executor brief carries the built-in constraint document verbatim and never
-// the project's start/end text; the commander reads all three documents. The
-// boundary is the documents' own wording, so the control plane must neither
-// interpret it nor leak the parts the executor is not given: the assignment and
-// its acceptance criterion are what the direction is judged by.
 func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
@@ -34,15 +29,11 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The project server's read surface, without the hub's background loops: this
-	// test is about what the two prompt inputs contain, not about runtime wiring.
 	srv := api.New(p.Store, nil, p.Dir, p.CaseDir)
 	srv.Project = p
 	srv.Scope = p.ScopeText()
 	srv.Description = p.DescriptionText()
 
-	// The executor's whole input is the constraint document, the assignment and
-	// its acceptance criterion — no start text, no goal text.
 	if got := srv.Constraints(); !strings.Contains(got, constraints) {
 		t.Fatalf("executor constraints = %q, want the constraint document", got)
 	}
@@ -63,8 +54,6 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 		t.Fatalf("executor brief lost the assignment or its acceptance criterion:\n%s", brief)
 	}
 
-	// The commander reads the three documents as they are written: constraint,
-	// start and the current goal all reach its round input.
 	docs := srv.CommanderDocs()
 	for _, want := range []string{constraints, start, goalStatement} {
 		if !strings.Contains(docs, want) {

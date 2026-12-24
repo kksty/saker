@@ -67,8 +67,6 @@ function node(id: string, over: Partial<GraphNode> = {}): GraphNode {
   }
 }
 
-// ---- filterGraphInputs: hiddenKinds ----
-
 test('hiddenKinds drops matching facts and prunes references to them', () => {
   const hidden = fact('f_vuln', { kind: 'vuln' })
   const kept = fact('f_note', { kind: 'note' })
@@ -83,12 +81,9 @@ test('hiddenKinds drops matching facts and prunes references to them', () => {
     { hiddenKinds: new Set(['vuln']), now: NOW },
   )
   assert.deepEqual(out.facts.map((f) => f.id), ['f_note'])
-  // The hidden fact is a display choice, not a missing ledger row: the intent
-  // copy must not keep a reference buildGraph would draw as a boundary node.
   assert.deepEqual(out.intents[0].from_fact_ids, ['f_note'])
   assert.deepEqual(out.intents[0].context_fact_ids, [])
   assert.deepEqual(out.intents[0].pinned_fact_ids, ['f_note'])
-  // Untouched intents keep their identity, so memo signatures do not churn.
   assert.equal(out.intents[1], other)
 })
 
@@ -109,8 +104,6 @@ test('no filters is the identity (same arrays, same intent objects)', () => {
   assert.equal(out.intents[0], intents[0])
   assert.deepEqual(out.goals, goals)
 })
-
-// ---- filterGraphInputs: timeRange ----
 
 test('timeRange keeps the window (inclusive) and never hides unknown timestamps', () => {
   const boundary = new Date(NOW - 60 * 60 * 1000).toISOString()
@@ -154,13 +147,10 @@ test('time range table is ordered and timeRangeMs is defensive', () => {
   )
   assert.equal(timeRangeMs('24h'), 24 * 60 * 60 * 1000)
   assert.equal(timeRangeMs('all'), 0)
-  // Unknown garbage never widens or narrows the view by accident.
   assert.equal(timeRangeMs('nonsense' as never), 0)
   assert.equal(factInTimeRange(undefined, 1000, NOW), true)
   assert.equal(factInTimeRange('not a date', 1000, NOW), true)
 })
-
-// ---- filterGraphInputs: hideDone ----
 
 test('hideDone drops finished directions and the facts they produced, keeps goals', () => {
   const doneFact = fact('f_done', { intent_id: 'in_done' })
@@ -205,7 +195,6 @@ test('hideNotes keeps notes that carry a relation and folds only standalone note
   assert.deepEqual(out.intents[0].from_fact_ids, ['f_premise'])
   assert.deepEqual(out.intents[0].context_fact_ids, ['f_ref'])
   assert.deepEqual(out.intents[0].pinned_fact_ids, ['f_pin'])
-  // With the switch off the standalone note is drawn again.
   const visible = filterGraphInputs(
     { facts: [premise, ref, pin, alone], intents: [task], goals: [] },
     { hideNotes: false, now: NOW },
@@ -236,9 +225,6 @@ test('hideDone does not keep a note referenced only by a hidden direction', () =
 })
 
 test('hideNotes keeps only notes a drawn goal can actually connect to', () => {
-  // Two facts share the goal's evidence: the older owner is outside the time
-  // window, so the graph will pick the newer one. A closed goal and an unmet
-  // goal draw no goal node; their cited notes must not stay as isolated dots.
   const oldOwner = fact('f_old_owner', {
     created_at: '2026-11-10T10:00:00Z',
     evidence_ids: ['ev_goal'],
@@ -259,8 +245,6 @@ test('hideNotes keeps only notes a drawn goal can actually connect to', () => {
   assert.deepEqual(out.facts.map((f) => f.id), ['f_new_owner', 'f_cited'])
 })
 
-// ---- graphNodeOrder ----
-
 test('graphNodeOrder is depth, then y, then x, then id — and never mutates', () => {
   const nodes = [
     node('z', { depth: 2, y: 0, x: 0 }),
@@ -272,12 +256,10 @@ test('graphNodeOrder is depth, then y, then x, then id — and never mutates', (
   const original = [...nodes]
   const ordered = graphNodeOrder(nodes)
   assert.deepEqual(ordered.map((n) => n.id), ['top', 'left', 'a', 'b', 'z'])
-  // The input array order is untouched (callers pass model.nodes directly).
   assert.deepEqual(
     nodes.map((n) => n.id),
     original.map((n) => n.id),
   )
-  // Deterministic: a second call on the same input returns the same order.
   assert.deepEqual(
     graphNodeOrder(nodes).map((n) => n.id),
     ordered.map((n) => n.id),
@@ -292,8 +274,6 @@ test('graphNodeOrder compares coordinates, not truthiness (negative and zero y)'
   )
 })
 
-// ---- breadcrumbPath ----
-
 function edge(source: string, target: string, kind: GraphEdge['kind'] = 'premise'): GraphEdge {
   return { id: `${source}->${target}:${kind}`, source, target, kind }
 }
@@ -306,10 +286,8 @@ test('breadcrumbPath returns the shortest upstream path project → … → node
     node('f:b', { depth: 3 }),
   ]
   const edges = [edge('p:proj', 'f:a'), edge('f:a', 's:in_a'), edge('s:in_a', 'f:b')]
-  // Minimal model (no incoming index): falls back to building it from edges.
   const path = breadcrumbPath({ nodes, edges }, 'f:b')
   assert.deepEqual(path.map((n) => n.id), ['p:proj', 'f:a', 's:in_a', 'f:b'])
-  // The built model's incoming index takes precedence when present.
   const incoming = new Map([
     ['f:a', ['p:proj']],
     ['s:in_a', ['f:a']],
@@ -317,7 +295,6 @@ test('breadcrumbPath returns the shortest upstream path project → … → node
   ])
   const viaIndex = breadcrumbPath({ nodes, edges: [], incoming }, 'f:b')
   assert.deepEqual(viaIndex.map((n) => n.id), ['p:proj', 'f:a', 's:in_a', 'f:b'])
-  // The project is its own breadcrumb.
   assert.deepEqual(breadcrumbPath({ nodes, edges }, 'p:proj').map((n) => n.id), ['p:proj'])
 })
 
@@ -326,7 +303,7 @@ test('breadcrumbPath takes a shorter route when two paths reach the project', ()
   const edges = [
     edge('p:proj', 'f:long'),
     edge('f:long', 'f:short'),
-    edge('f:short', 'p:proj'), // cycle back to the project
+    edge('f:short', 'p:proj'),
     edge('p:proj', 'f:short'),
     edge('f:short', 's:in_a'),
     edge('s:in_a', 'f:b'),
@@ -337,11 +314,9 @@ test('breadcrumbPath takes a shorter route when two paths reach the project', ()
 test('breadcrumbPath handles cycles, unknown ids and a missing project', () => {
   const nodes = [node('a'), node('b'), node('c')]
   const edges = [edge('a', 'b'), edge('b', 'a'), edge('b', 'c')]
-  // No project anywhere: the path is not invented, it is empty.
   assert.deepEqual(breadcrumbPath({ nodes, edges }, 'c'), [])
   assert.deepEqual(breadcrumbPath({ nodes, edges }, 'nope'), [])
   assert.deepEqual(breadcrumbPath({ nodes, edges }, null), [])
-  // Self-loop and two-node cycle: terminates and still finds no project.
   const cyclic = [node('x'), node('y')]
   assert.deepEqual(breadcrumbPath({ nodes: cyclic, edges: [edge('x', 'x'), edge('x', 'y'), edge('y', 'x')] }, 'y'), [])
 })

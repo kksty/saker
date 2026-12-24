@@ -16,8 +16,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// currentJournalLine stamps the current schema version on one fixture line, so
-// a test exercises the format this build reads without hardcoding the number.
 func currentJournalLine(t *testing.T, line string) string {
 	t.Helper()
 	var obj map[string]any
@@ -32,9 +30,6 @@ func currentJournalLine(t *testing.T, line string) string {
 	return string(out)
 }
 
-// stampJournalVersion rewrites a fixture journal so every line carries the
-// current version. Tests keep their readable literals; the file is what the
-// readers see.
 func stampJournalVersion(t *testing.T, path string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -46,8 +41,6 @@ func stampJournalVersion(t *testing.T, path string) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		// A fixture may carry a deliberately broken line (a test that the
-		// reader skips it); the version stamp leaves it exactly as written.
 		var obj map[string]any
 		if json.Unmarshal([]byte(line), &obj) != nil {
 			out.WriteString(line)
@@ -62,9 +55,6 @@ func stampJournalVersion(t *testing.T, path string) {
 	}
 }
 
-// Four readers, one answer: a journal written by another build is not read by
-// any of them, and the same file, once stamped, is read by all of them. Two
-// halves so a constant "skip everything" would not pass.
 func TestReadersRefuseAnUnversionedJournal(t *testing.T) {
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
@@ -82,7 +72,6 @@ func TestReadersRefuseAnUnversionedJournal(t *testing.T) {
 	}
 	s := New(nil, nil, dir, filepath.Join(dir, "cases"))
 
-	// Before: nothing reads it.
 	if rows, _ := s.toolLeaderboard(); len(rows) != 0 {
 		t.Fatalf("leaderboard read an unversioned journal: %+v", rows)
 	}
@@ -96,7 +85,6 @@ func TestReadersRefuseAnUnversionedJournal(t *testing.T) {
 		t.Fatalf("event window err = %v, want the version refusal", err)
 	}
 
-	// After: the same file, written by this build, is read by every reader.
 	stampJournalVersion(t, path)
 	if rows, _ := s.toolLeaderboard(); len(rows) == 0 || rows[0].Tool != "bash" {
 		t.Fatalf("leaderboard did not read the stamped journal: %+v", rows)
@@ -112,9 +100,6 @@ func TestReadersRefuseAnUnversionedJournal(t *testing.T) {
 	}
 }
 
-// The journal writer has five line shapes. Every one of them must say which
-// format it is; a shape nobody stamped would be refused by the reader with no
-// clue, and the fix would be guesswork about which field is missing.
 func TestEveryJournalLineCarriesTheSchemaVersion(t *testing.T) {
 	s, st := redactServerWithSecrets(t, "sk-live-unused-0000000000")
 	run, logPath := newJournalRun(t, s, st)
@@ -155,8 +140,6 @@ func TestEveryJournalLineCarriesTheSchemaVersion(t *testing.T) {
 	}
 }
 
-// The reader does not negotiate: a journal without the version is from another
-// build and the API says so, instead of inferring the shape from missing fields.
 func TestToolOutputRefusesAnUnversionedJournal(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -174,7 +157,7 @@ func TestToolOutputRefusesAnUnversionedJournal(t *testing.T) {
 	}
 	raw, _ := json.Marshal(map[string]any{"tool_result": map[string]any{"output": []any{map[string]any{"text": map[string]any{"text": "body"}}}}})
 	ev := executor.Event{Kind: executor.KindToolResult, CallID: "c_old", Raw: raw}
-	body, _ := json.Marshal(ev) // no V: the old writer's line
+	body, _ := json.Marshal(ev)
 	path := filepath.Join(dir, "runs", run.ID+".jsonl")
 	if err := os.WriteFile(path, append(body, '\n'), 0600); err != nil {
 		t.Fatal(err)
@@ -188,7 +171,6 @@ func TestToolOutputRefusesAnUnversionedJournal(t *testing.T) {
 		t.Fatalf("unversioned journal = %d %s, want 500 naming the old format", rr.Code, rr.Body.String())
 	}
 
-	// Positive control: the same line, written by this build, is read normally.
 	ev.V = executor.JournalSchemaVersion
 	body, _ = json.Marshal(ev)
 	if err := os.WriteFile(path, append(body, '\n'), 0600); err != nil {

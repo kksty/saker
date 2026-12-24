@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// A draft never updates the profile. An edited URL must not receive a saved
-// key just because the password field was left empty.
 func (h *hub) probeModel(r *http.Request) (settings.Model, error) {
 	if h.settings == nil {
 		return settings.Model{}, errors.New("设置存储未初始化")
@@ -38,9 +36,6 @@ func (h *hub) probeModel(r *http.Request) (settings.Model, error) {
 	return m, nil
 }
 
-// serveModelCheck runs the settings page's explicit connectivity probe: one
-// lightweight inference through the live host when it is online, the direct
-// probe otherwise. It never issues a request unless the operator asks for one.
 func (h *hub) serveModelCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")

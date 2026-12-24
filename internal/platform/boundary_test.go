@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// P0-6 boundary rule: process and network isolation are not claimed on either
-// platform. This test asserts the Windows and Linux declarations are the same
-// shape and the same "not enforced" answer; a future platform that really
-// enforces one of them has to change this test deliberately.
 func TestIsolationBoundariesAreNotClaimedOnEitherPlatform(t *testing.T) {
 	want := map[string]bool{"process": false, "network": false, "filesystem": false, "credentials": false}
 	for _, goos := range []string{"windows", "linux"} {
@@ -35,7 +31,6 @@ func TestIsolationBoundariesAreNotClaimedOnEitherPlatform(t *testing.T) {
 			}
 		}
 	}
-	// The declaration must not differ merely because the host is Windows.
 	windowsBoundary := IsolationBoundaries("windows")
 	linuxBoundary := IsolationBoundaries("linux")
 	if len(windowsBoundary) != len(linuxBoundary) {
@@ -68,8 +63,6 @@ func TestBoundaryReportNamesBothPlatformsAsEquallySupported(t *testing.T) {
 	}
 }
 
-// The boundary document is status data, not a policy grant: it must be plain
-// values with no writer/authority field that a caller could misread.
 func TestBoundaryReportIsReadOnlyStatus(t *testing.T) {
 	report := Report("linux", "arm64")
 	if len(report.Isolation) == 0 || len(report.Limitations) == 0 {

@@ -1,5 +1,3 @@
-// Package access owns operator-provided login material. It is project state,
-// not evidence, and never makes an authentication or vulnerability claim.
 package access
 
 import (
@@ -21,7 +19,7 @@ const MaxMaterial = 2 << 20
 type Entry struct {
 	ID        string        `json:"id"`
 	Name      string        `json:"name"`
-	Kind      string        `json:"kind"` // browser|state|request
+	Kind      string        `json:"kind"`
 	Origin    string        `json:"origin"`
 	URL       string        `json:"url"`
 	Account   string        `json:"account,omitempty"`
@@ -59,8 +57,6 @@ type BrowserBinding struct {
 	Connected       bool   `json:"connected,omitempty"`
 }
 
-// SaveBrowserBinding updates only connection metadata, preserving the resource
-// and its lease. Callers serialize this with native operations.
 func SaveBrowserBinding(cases, id string, binding BrowserBinding) error {
 	dir, err := path(cases, id)
 	if err != nil {
@@ -216,12 +212,6 @@ func Create(cases string, in Input) (Entry, error) {
 	return entry, nil
 }
 
-// localCDPHost reports whether host can name a browser this control plane can
-// take over. Loopback is the ordinary case; a private or link-local address is
-// the same operator's machine seen through WSL or Docker (Chrome 136+ refuses
-// to bind DevTools to a non-loopback interface, so WSL reaches Windows Chrome
-// through a host port proxy and names it by the gateway IP). A public host is
-// not a local browser.
 func localCDPHost(host string) bool {
 	if strings.EqualFold(strings.TrimSpace(host), "localhost") {
 		return true
@@ -234,9 +224,6 @@ func localCDPHost(host string) bool {
 	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
 }
 
-// Loopback aliases and HTTP/WebSocket URLs for the same debugging port share
-// one browser. Registering them twice would bypass resource ownership. The host
-// is part of the identity: two private hosts on the same port are two browsers.
 func sameCDP(a, b string) bool {
 	if b == "" {
 		return false
@@ -259,9 +246,6 @@ func cdpPort(u *url.URL) string {
 	return "80"
 }
 
-// cdpHostKey folds the loopback spellings (localhost, 127.0.0.0/8, ::1) into
-// one key and keeps every other host literal, so a WSL gateway and a Docker
-// host do not collapse into one resource.
 func cdpHostKey(host string) string {
 	host = strings.ToLower(strings.TrimSpace(host))
 	if host == "localhost" {
@@ -294,7 +278,7 @@ func List(cases string) ([]Entry, error) {
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
-			} // unpublished or explicitly retired entry
+			}
 			return nil, err
 		}
 		rows = append(rows, entry)
@@ -335,8 +319,6 @@ func Material(cases, id string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(dir, "material.json"))
 }
 
-// Delete only removes the exact two owned files; no recursive delete follows a
-// caller-provided path or a directory inserted by an executor.
 func Delete(cases, id string) error {
 	entry, err := Get(cases, id)
 	if err != nil {
@@ -346,8 +328,6 @@ func Delete(cases, id string) error {
 		return fmt.Errorf("浏览器现场仍被占用，请先归还或恢复")
 	}
 	dir, _ := path(cases, id)
-	// Remove only files owned by this resource. Retire metadata last, so a
-	// failed delete remains visible and can be retried.
 	for _, name := range []string{"material.json", "control-session.json", "state-export.json"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
 			return err
@@ -356,8 +336,6 @@ func Delete(cases, id string) error {
 	if err := os.Remove(filepath.Join(dir, "entry.json")); err != nil {
 		return err
 	}
-	// An executor may have left unrelated files; keep them rather than deleting
-	// recursively or reviving a resource whose metadata has been retired.
 	_ = os.Remove(dir)
 	return nil
 }

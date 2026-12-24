@@ -17,9 +17,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The repair tool edits a project while the control plane is stopped, so its
-// argument checks are the first guard: a typo must not run against a relative
-// path or a broad intent selector.
 func TestRunRejectsUnsafeArguments(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct {
@@ -69,8 +66,6 @@ func TestRunPreviewsPlanAndRefusesEmptyCommit(t *testing.T) {
 	dir := t.TempDir()
 	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
 	intentID := seedLedger(t, filepath.Join(dir, "ledger.sqlite"))
-	// A handoff file that was already fully consumed: the plan has nothing to
-	// advance, so the dry run prints it and --commit refuses to write.
 	work := filepath.Join(dir, "cases", intentID)
 	if err := os.MkdirAll(filepath.Join(work, ledger.HandoffDir), 0o700); err != nil {
 		t.Fatal(err)
@@ -135,8 +130,6 @@ func TestCursorPreviewLocatesFailedFactAfterPartialSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// Interrupt settlement after one fact and its original are persisted. The
-	// preview must isolate the missing declaration without consuming either line.
 	_, err = db.Exec(`CREATE TRIGGER fail_fixture_fact BEFORE INSERT ON objects
 		WHEN NEW.kind = 'fact' AND instr(CAST(NEW.payload AS TEXT), '"declaration_id":"missing"') > 0
 		BEGIN SELECT RAISE(ABORT,'fixture write failure'); END`)
@@ -270,8 +263,6 @@ func writeManifest(t *testing.T, dir string, content map[string]any) {
 	}
 }
 
-// seedLedger writes a real ledger with one pending direction and returns the
-// generated intent id (the store owns the short-id scheme).
 func seedLedger(t *testing.T, path string) string {
 	t.Helper()
 	st, err := store.Open(path)

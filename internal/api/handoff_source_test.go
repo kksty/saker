@@ -16,10 +16,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The handoff index points at the replaced run's frozen input versions (from the
-// run row) and compares each premise's frozen assertion with the current
-// assertion. It copies versions only: the old fact body is never pasted into the
-// prompt, and a missing row or unrecorded map stays unknown.
 func TestHandoffSectionRendersSourceRunPremiseVersions(t *testing.T) {
 	db := store.DB{Facts: []model.Fact{
 		{ID: "f_changed", Kind: "vuln", Title: "当前标题", Summary: "CURRENT-BODY", Doc: "CURRENT-DOC", ClaimVersion: 3},
@@ -55,8 +51,6 @@ func TestHandoffSectionRendersSourceRunPremiseVersions(t *testing.T) {
 	}
 }
 
-// A missing run, a run with no frozen maps and a handoff with no replaced run
-// are three different statements; none is filled from the current ledger.
 func TestHandoffSectionNamesUnknownSourceRunVersions(t *testing.T) {
 	db := store.DB{Facts: []model.Fact{{ID: "f_1", Kind: "note", Title: "当前", ClaimVersion: 5}}}
 	missing := handoffSection(db, model.Intent{ID: "in_1"}, model.Handoff{FromRun: "r_missing"},
@@ -75,9 +69,6 @@ func TestHandoffSectionNamesUnknownSourceRunVersions(t *testing.T) {
 	}
 }
 
-// A continuation turn sees the same snapshot as history: its source run is
-// located from the snapshot and its frozen premise versions are rendered the
-// same way, without turning them into this round's current premises.
 func TestHandoffHistorySectionRendersSourceRunVersions(t *testing.T) {
 	db := store.DB{
 		Runs: []model.Run{{
@@ -101,9 +92,6 @@ func TestHandoffHistorySectionRendersSourceRunVersions(t *testing.T) {
 	}
 }
 
-// A handoff written before both version maps existed must not print a made-up
-// "v0": a missing record version is reported as unrecorded, and the old read
-// hint uses only the version that is actually known.
 func TestHandoffFactsDoesNotInventZeroVersion(t *testing.T) {
 	db := store.DB{Facts: []model.Fact{
 		{ID: "f_changed", Kind: "vuln", Title: "当前", ClaimVersion: 2},
@@ -124,7 +112,6 @@ func TestHandoffFactsDoesNotInventZeroVersion(t *testing.T) {
 			t.Fatalf("handoff facts missing %q:\n%s", want, got)
 		}
 	}
-	// A zero value in an old/malformed map is unknown, not "v0".
 	zero := handoffSection(db, model.Intent{ID: "in_1"}, model.Handoff{
 		Version: 1, Facts: []string{"f_changed"},
 		FactClaimVersions: map[string]uint64{"f_changed": 0},
@@ -143,8 +130,6 @@ func timePtr() *time.Time {
 	return &t
 }
 
-// The archived brief is a redacted copy, not the live prompt. The handoff says
-// so and reports the file/digest check instead of promising the bytes exist.
 func TestHandoffSectionSourceArchiveIntegrity(t *testing.T) {
 	base := handoffAuthorization{
 		Briefing: "范围", SourceRun: "r_old", SourceBrief: "in_1/.saker/briefs/r_old.md",
@@ -180,8 +165,6 @@ func TestHandoffSectionSourceArchiveIntegrity(t *testing.T) {
 			}
 		})
 	}
-	// An archived status with no path is still a missing archive, not a
-	// readable one.
 	noPath := handoffSection(store.DB{}, model.Intent{ID: "in_1"}, model.Handoff{FromRun: "r_old"},
 		handoffAuthorization{SourceRun: "r_old", SourceArchiveStatus: model.BriefArchiveArchived})
 	if !strings.Contains(noPath, "标记为已归档，但没有可读取的归档路径") || !strings.Contains(noPath, "不能按路径回看") {
@@ -189,9 +172,6 @@ func TestHandoffSectionSourceArchiveIntegrity(t *testing.T) {
 	}
 }
 
-// verifyBriefArchive resolves the stored (cases-root relative) path, checks the
-// recorded byte count and SHA-256, and reports missing/mismatch/unchecked. It
-// never rewrites the file or the ledger.
 func TestVerifyBriefArchiveChecksFileAndDigest(t *testing.T) {
 	s, _ := newBindingServer(t)
 	caseDir := filepath.Join(s.CaseRoot, "in_1", ".saker", "briefs")
@@ -232,9 +212,6 @@ func TestVerifyBriefArchiveChecksFileAndDigest(t *testing.T) {
 	}
 }
 
-// The source-run pointer is readable as one run, with the same visibility rules
-// as the run journal: an executor sees its own direction, and a support run is
-// absent from a session.
 func TestGetRunReturnsFrozenInputVersions(t *testing.T) {
 	f := newAgentFixture(t)
 	run, err := f.p.Store.AddRun(model.Run{
@@ -266,7 +243,6 @@ func TestGetRunReturnsFrozenInputVersions(t *testing.T) {
 	if out.Run.PremiseClaimVersions["f_1"] != 2 || out.Run.PremiseVersions["f_1"] != 4 || out.Run.ContextFactVersions["f_ctx"] != 7 {
 		t.Fatalf("frozen run maps = %+v", out.Run)
 	}
-	// The participant face ($SAKER_AGENT) serves the same single-run read.
 	if rec := f.call(t, f.srcID, http.MethodGet, "/api/runs/"+run.ID, nil); rec.Code != http.StatusOK ||
 		!strings.Contains(rec.Body.String(), `"premise_claim_versions"`) {
 		t.Fatalf("participant own run = %d %s", rec.Code, rec.Body.String())
@@ -274,14 +250,12 @@ func TestGetRunReturnsFrozenInputVersions(t *testing.T) {
 	if rec := f.call(t, f.tgtID, http.MethodGet, "/api/runs/"+run.ID, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("participant peer run = %d %s", rec.Code, rec.Body.String())
 	}
-	// A peer's run is not readable through the per-run read.
 	req = httptest.NewRequest(http.MethodGet, "/api/runs/"+run.ID, nil)
 	req = req.WithContext(WithIdentity(req.Context(), f.tgtID))
 	req = req.WithContext(WithAgentSurface(req.Context()))
 	if rec := serveMux(t, f.srv, req); rec.Code != http.StatusForbidden {
 		t.Fatalf("peer run = %d %s", rec.Code, rec.Body.String())
 	}
-	// Support runs stay absent from a session.
 	support, err := f.p.Store.AddRun(model.Run{IntentID: f.src.ID, Node: "local", Purpose: "verifier"})
 	if err != nil {
 		t.Fatal(err)
@@ -295,16 +269,11 @@ func TestGetRunReturnsFrozenInputVersions(t *testing.T) {
 	if rec := f.call(t, f.srcID, http.MethodGet, "/api/runs/"+support.ID, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("support run for participant face = %d %s", rec.Code, rec.Body.String())
 	}
-	// The operator still sees it.
 	if rec := call(t, f.srv, http.MethodGet, "/api/runs/"+support.ID, nil); rec.Code != http.StatusOK {
 		t.Fatalf("support run for operator = %d %s", rec.Code, rec.Body.String())
 	}
 }
 
-// The dispatch path fills handoffAuthorization from the source run and checks
-// the archived file against BriefArchive. The delivered prompt therefore names
-// the frozen premise versions and the file/digest result, not the old body and
-// not an unverified "verbatim" promise.
 func TestHandoffDispatchCarriesSourcePremiseVersionsAndArchiveIntegrity(t *testing.T) {
 	s, p := newBindingServer(t)
 	ex := &briefExec{}
@@ -380,9 +349,6 @@ func TestHandoffDispatchCarriesSourcePremiseVersionsAndArchiveIntegrity(t *testi
 		t.Fatalf("handoff prompt still claims verbatim live text:\n%s", prompt)
 	}
 
-	// Tampering with the archived bytes is reported on the next replacement
-	// prompt: the source run still names a path, but the digest no longer
-	// matches and the prompt must not promise the file is usable.
 	if err := os.WriteFile(abs, []byte("tampered brief bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -6,14 +6,6 @@ import (
 	"time"
 )
 
-// The commander's deadline is the one schedule the round loop cannot learn from
-// the journal: the commander sets it for itself, and the loop recomputes its
-// timer for it. Setting or clearing it buys no round.
-
-// authorizeCommanderDeadline admits the operator, or a live commander round.
-// The deadline is the commander's own planning state: an executor has no claim
-// on it, and a commander request without a running round has no run to be
-// attributed to.
 func (s *Server) authorizeCommanderDeadline(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if !harnessSession(r) {
 		return "", true
@@ -43,9 +35,6 @@ func (s *Server) getCommanderDeadline(w http.ResponseWriter, r *http.Request) {
 	writeCommanderDeadline(w, s)
 }
 
-// setCommanderDeadline replaces the commander's time box. due_at must carry its
-// own offset: the round prompt shows the current time as RFC3339 with one, and
-// guessing a zone for a bare local time would move the deadline silently.
 func (s *Server) setCommanderDeadline(w http.ResponseWriter, r *http.Request) {
 	runID, ok := s.authorizeCommanderDeadline(w, r)
 	if !ok {
@@ -90,8 +79,6 @@ func (s *Server) clearCommanderDeadline(w http.ResponseWriter, r *http.Request) 
 	writeCommanderDeadline(w, s)
 }
 
-// rescheduleDecider tells the loop its timer is stale. It is not a wake: the
-// deadline changes when the next round may be bought, not whether one is due.
 func (s *Server) rescheduleDecider() {
 	if s.Decider != nil {
 		s.Decider.Reschedule()

@@ -3,27 +3,11 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@cyber/theme'
 
 export interface DisclosureCardProps {
-  /**
-   * Header content between the left edge and the trailing chevron — the leading
-   * glyph, title, pills and any status icon. The chevron is owned by the card;
-   * the header is laid out in a `flex-1 min-w-0` row, so a `flex-1 truncate`
-   * middle element and an `ml-auto` trailing element behave as expected.
-   */
   header: ReactNode
   defaultExpanded?: boolean
-  /** Controlled expansion; pair with `onToggle`. */
   expanded?: boolean
   onToggle?: (expanded: boolean) => void
-  /**
-   * Body reveal style:
-   *  - `false` (default): body mounts only when expanded; `collapsedPreview`
-   *    (if any) takes its place when collapsed.
-   *  - `true`: body stays mounted and animates open/closed via a `grid-rows`
-   *    transition — use when the body owns a ref / scroll position that must
-   *    survive a collapse (e.g. a streaming log pinned to the bottom).
-   */
   animated?: boolean
-  /** Shown in place of the body when collapsed and not `animated`. */
   collapsedPreview?: ReactNode
   className?: string
   headerClassName?: string
@@ -31,19 +15,6 @@ export interface DisclosureCardProps {
   children: ReactNode
 }
 
-/**
- * A bordered card whose header row toggles a collapsible body — the shared
- * skeleton behind the scan-progress, tool-call, code-call and attachment cards.
- * Owns the header `<button>` chrome (flex row, hover, `aria-expanded`) and the
- * chevron; callers supply tone/shadow/fill via `className`/`headerClassName`
- * and the rich header content via `header`. The two body modes (`animated`)
- * cover both the grid-animated streaming logs and the collapsed-preview /
- * expanded-full tool panels, so those hand-rolled cards collapse to one atom.
- *
- * Unlike `Collapsible` (a plain string-titled section), this carries a card
- * shell + arbitrary header node + an animated body — the reason those tool /
- * progress cards couldn't use `Collapsible`.
- */
 export function DisclosureCard({
   header,
   defaultExpanded = false,

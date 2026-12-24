@@ -1,25 +1,5 @@
 package main
 
-// The console's message detail must line up four things a reader needs to judge
-// whether a message was acted on (docs/03 §9.5 / docs/05 §3):
-//
-//   - the raw address the sender wrote, next to the participant it resolved to;
-//   - the run that was live at the send (the only condition under which the
-//     harness could hand the record to an inbox);
-//   - the first run of the recipient that started afterwards;
-//   - the input-record cross-check, with the step it got to: the message entered
-//     a submitted input, it waits for a later run, later runs exist but their
-//     input records are missing, they are readable and do not name it, or the
-//     address/record is not enough to tell.
-//
-// The same synthetic sentence is sent once to a run session address and once to
-// the participant address: the session address is only live for that run, while
-// the participant address waits for the next run. Both must be readable from the
-// same detail row without guessing from the text.
-//
-// The check is read-only, uses the run journal (Saker's submitted input text) and
-// never changes delivery, the ledger or the IOA record.
-
 import (
 	"encoding/json"
 	"os"
@@ -74,7 +54,6 @@ func writeIOARecords(t *testing.T, root string, records []ioa.Record) {
 	}
 }
 
-// messageRecord is one synthetic v1 message.
 func messageRecord(seq int64, id, at, from, to, text string) ioa.Record {
 	return ioa.Record{
 		Seq: seq, IOAMessageID: id, CreatedAt: at,
@@ -132,15 +111,11 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	mkRun(b.ID, "sess-b-old", day.Add(9*time.Hour), day.Add(9*time.Hour+30*time.Minute))
 	runBClean := mkRun(b.ID, "sess-b-clean", day.Add(11*time.Hour), day.Add(11*time.Hour+30*time.Minute))
 
-	// The next run of A names m-entered by its application identity, which is what
-	// the prompt renders. The injected event and a tool event ride along so the
-	// scan is exercised on a real-shaped journal.
 	writeRunJournal(t, root, runNext, []map[string]any{
 		{"kind": "injected", "source": "message", "prompt_section": "native_inbox", "bytes": 120},
 		{"kind": "input", "text": "## 未读消息（IOA）\n- [IOA 消息] from=pt_in_b message_id=e-m-entered\n  请复核这条"},
 		{"kind": "tool_call", "tool": "bash", "text": "ls"},
 	})
-	// A readable journal with no model-input record at all.
 	writeRunJournal(t, root, runNoJournal, []map[string]any{{"kind": "tool_call", "tool": "bash", "text": "ls"}})
 	writeRunJournal(t, root, runBClean, []map[string]any{{"kind": "input", "text": "只带本轮任务书，没有引用任何消息"}})
 
@@ -148,22 +123,12 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 		return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).Format(time.RFC3339Nano)
 	}
 	records := []ioa.Record{
-		// Same sentence to a live run session: delivered into that run's inbox.
 		messageRecord(1, "m-live", at(10, 2), "sess-a", "sess-live", "同一句话"),
-		// Same sentence to the stable participant address: no live session, the
-		// next run read it.
 		messageRecord(2, "m-entered", at(10, 30), "sess-b", collab.ParticipantID(a.ID), "同一句话"),
-		// A later run exists with a readable input record that does not name it.
 		messageRecord(3, "m-clean", at(10, 40), "sess-a", collab.ParticipantID(b.ID), "这条没有进入输入"),
-		// A later run exists but its journal has no model-input record.
 		messageRecord(4, "m-record-missing", at(10, 33), "sess-b", collab.ParticipantID(a.ID), "日志里没有输入记录"),
-		// Created after every run started: it waits for a run that does not exist.
 		messageRecord(5, "m-waiting", at(12, 40), "sess-b", collab.ParticipantID(a.ID), "留给下一次运行"),
-		// An address that resolves to no participant here.
 		messageRecord(6, "m-unknown", at(10, 20), "sess-a", "sess-foreign", "地址解析不出来"),
-		// The operator is a participant, but it has no model runs: no
-		// input-record check can ever confirm this message. It must read
-		// 记录不足, not "waiting for the next run".
 		messageRecord(7, "m-operator", at(10, 15), "sess-a", collab.OperatorID, "发给操作员"),
 	}
 	writeIOARecords(t, root, records)
@@ -211,9 +176,6 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	if len(entered.InputCheck.CheckedRuns) == 0 || entered.InputCheck.CheckedRuns[0] != runNext {
 		t.Fatalf("m-entered checked runs = %v", entered.InputCheck.CheckedRuns)
 	}
-	// The two sends of the same sentence must be distinguishable without reading
-	// the body: the session address was delivered live, the participant address
-	// waited and the next run read it.
 	if live.Text != entered.Text {
 		t.Fatalf("fixture texts differ: %q vs %q", live.Text, entered.Text)
 	}
@@ -260,9 +222,6 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 		t.Fatalf("m-operator detail = %q, want a 记录不足 answer, not waiting for a run", operator.InputCheck.Detail)
 	}
 
-	// The prompt inbox and the console read the same projection: every saved row
-	// the prompt path would inject has the same attribution and status here.
-	// (The console only adds the instance-wide dead-letter judgment.)
 	got, err := h.nativeInbox(k, collab.ParticipantID(a.ID), "")
 	if err != nil {
 		t.Fatal(err)
@@ -281,9 +240,6 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 		}
 	}
 
-	// Observation time is when the hub saw the record, not when it was sent and
-	// certainly not when anyone read it. Changing it must not move any delivery
-	// or input-record answer.
 	observed := make([]ioa.Record, len(records))
 	copy(observed, records)
 	for i := range observed {
@@ -301,8 +257,6 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	}
 }
 
-// A record without a parsable creation time cannot be ordered against runs; the
-// console must say the record is insufficient rather than inventing a run.
 func TestProjectedMessageInputCheckWithoutCreatedAtIsInsufficient(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -339,12 +293,6 @@ func TestProjectedMessageInputCheckWithoutCreatedAtIsInsufficient(t *testing.T) 
 	}
 }
 
-// A message to an intent that has never had a session is still addressable: the
-// offline address Saker writes is the intent sentinel, and the participant id
-// exists as soon as the intent is registered (docs/01 §2: any state). Resolving
-// only observed sessions made the first such message bounce as undelivered and
-// kept it out of the intent's first prompt, because the prompt is built before
-// the run's session marker is written.
 func TestMessageToAnIntentThatNeverRanStaysDeliverableAndIsInjected(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -365,7 +313,6 @@ func TestMessageToAnIntentThatNeverRanStaysDeliverableAndIsInjected(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The sender has a session; the target deliberately has no marker and no run.
 	writeSessionMarker(t, p.CaseDir, sender.ID, "sess-sender")
 	rec := messageRecord(1, "m-idle-target", "2026-12-03T10:00:00Z", "sess-sender",
 		intentSentinelPrefix+target.ID, "发给从未运行过的意图")

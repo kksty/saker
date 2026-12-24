@@ -15,8 +15,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The inbox is the one operator read: the fallback authorization request is
-// structured and visible even when the commander wrote nothing to state.md.
 func TestOperatorInboxAndRequestLifecycle(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	req, created, err := st.EnsureIdleOperatorRequest()
@@ -91,8 +89,6 @@ func TestOperatorRequestDetailsRideOneCommanderPrompt(t *testing.T) {
 	}
 }
 
-// The detail request is the operator's one-shot click: it sets the flag and
-// wakes the commander; a harness session cannot trigger it.
 func TestRequestOperatorDetailsIsOperatorOnly(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	s.Decider = decider.NewRunner(st, nil, "")
@@ -116,7 +112,6 @@ func TestRequestOperatorDetailsIsOperatorOnly(t *testing.T) {
 	}
 }
 
-// The commander may fill details but cannot resolve the operator's request.
 func TestOperatorRequestResolveIsOperatorOnly(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	req, _, err := st.EnsureIdleOperatorRequest()
@@ -145,10 +140,6 @@ func jsonBody(body string) io.ReadCloser {
 	return io.NopCloser(strings.NewReader(body))
 }
 
-// Filing an authorization request is a todo, not a project stop: the dispatch
-// gate stays open, the commander keeps running, and other directions start while
-// the operator decides. The request row waits for its own answer and never turns
-// into a project pause.
 func TestOperatorRequestDoesNotPauseOrBlockDispatch(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	mux := requestMux(s)
@@ -171,8 +162,6 @@ func TestOperatorRequestDoesNotPauseOrBlockDispatch(t *testing.T) {
 		t.Fatal("filing a request paused the project")
 	}
 
-	// Another direction keeps running: the request is not a dispatch gate. The
-	// paused flag and the run claim are the two places a pause would show up.
 	in, err := st.CreateIntent(model.Intent{Title: "其余方向继续"})
 	if err != nil {
 		t.Fatal(err)
@@ -190,9 +179,6 @@ func TestOperatorRequestDoesNotPauseOrBlockDispatch(t *testing.T) {
 	}
 }
 
-// "标记已处理" is the operator's own inbox bookkeeping. It closes the row and
-// must not spend a commander round or write any message: reaching the commander
-// is the operator's explicit message, not a side effect of clearing the inbox.
 func TestOperatorRequestResolutionStaysInTheOperatorsInbox(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	req, _, err := st.CreateOperatorRequest("对上传接口做受控写入", "36.103.225.219", "可能新增一条测试文件", "允许写并清理", model.OperatorRequestFromCommander)
@@ -210,9 +196,6 @@ func TestOperatorRequestResolutionStaysInTheOperatorsInbox(t *testing.T) {
 		return decider.RoundResult{}, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	// After the context is cancelled the runner still writes its final ledger
-	// entry as the loop winds down. Wait blocks until the loop has exited and the
-	// write has landed, so the temp directory is gone when cleanup removes it.
 	t.Cleanup(func() { cancel(); r.Wait() })
 	r.Start(ctx)
 	s.Decider = r
@@ -225,7 +208,6 @@ func TestOperatorRequestResolutionStaysInTheOperatorsInbox(t *testing.T) {
 		t.Fatalf("resolve = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// A human-only click: no commander round and no message to it.
 	select {
 	case <-calls:
 		t.Fatal("resolving a request woke the commander")
@@ -244,7 +226,6 @@ func TestOperatorRequestResolutionStaysInTheOperatorsInbox(t *testing.T) {
 	if !ok || got.Status != model.OperatorRequestResolved || got.Resolution == "" {
 		t.Fatalf("resolved request = %+v", got)
 	}
-	// The row stays in the console as recorded history for the operator.
 	rec = call(t, s, "GET", "/api/operator-inbox", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), req.ID) {
 		t.Fatalf("inbox lost the resolved request: %d %s", rec.Code, rec.Body.String())
@@ -257,9 +238,6 @@ func record(mux *http.ServeMux, req *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-// The commander can file a concrete request directly (no "列明细" detour). It
-// reuses the generic fallback, rejects a duplicate concrete request, refuses an
-// executor, and records the right provenance.
 func TestCommanderCreatesConcreteOperatorRequest(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	mux := requestMux(s)
@@ -283,14 +261,12 @@ func TestCommanderCreatesConcreteOperatorRequest(t *testing.T) {
 		t.Fatalf("created request = %+v created=%v", out.Request, out.Created)
 	}
 
-	// A second concrete request would duplicate the operator's decision.
 	req = harnessRequest("POST", "/api/operator-requests")
 	req.Body = jsonBody(body)
 	if rec := record(mux, req); rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// An executor may not file a request for its own scope.
 	exec := harnessRequest("POST", "/api/operator-requests")
 	exec = exec.WithContext(WithIdentity(exec.Context(), collab.Identity{
 		ProjectID: "default", ParticipantID: collab.ParticipantID("in_x"), IntentID: "in_x", RunID: "r_1",
@@ -311,7 +287,6 @@ func TestCommanderCreatesConcreteOperatorRequest(t *testing.T) {
 		t.Fatalf("operator create = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Reusing a generic fallback keeps the same row.
 	pending := st.PendingOperatorRequests()
 	if len(pending) != 1 {
 		t.Fatalf("pending before fallback = %+v", pending)

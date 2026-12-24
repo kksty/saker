@@ -1,14 +1,3 @@
-// Package bundle moves a case or a whole project between machines.
-//
-// A case bundle is a zip with a manifest that carries a sha256 per entry: a
-// transfer that silently drops or corrupts evidence is worse than no transfer,
-// because the report keeps pointing at proof that is no longer there
-// (docs/08, D28). The project archive (project.go) adds the SQLite ledger and
-// the rest of the durable project state; both formats share the same
-// verify-before-extract rule.
-//
-// The hash is for搬运完整性 only. It is not written back into the ledger and
-// it proves nothing about the evidence itself, which is D6's boundary.
 package bundle
 
 import (
@@ -29,30 +18,22 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Version is the bundle format version. Bump only when an old reader would
-// misread a new bundle.
 const Version = 1
 
-// ManifestFile is always the last entry of the archive.
 const ManifestFile = "manifest.json"
 
-// File is one entry of the bundle.
 type File struct {
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
 }
 
-// Counts is the summary a human reads before importing.
 type Counts struct {
 	Facts    int `json:"facts"`
 	Evidence int `json:"evidence"`
 	Reports  int `json:"reports"`
 }
 
-// Manifest describes the archive. Missing lists evidence whose original was
-// already gone at export time: the import still succeeds, but that evidence is
-// unreadable, and saying so beats letting the report fail months later.
 type Manifest struct {
 	Version    int       `json:"version"`
 	ExportedAt time.Time `json:"exported_at"`
@@ -62,12 +43,8 @@ type Manifest struct {
 	Missing    []string  `json:"missing,omitempty"`
 }
 
-// skipDirs never travel: .saker is the handoff channel, .verify is a judgement,
-// .cyber is harness runtime state.
 var skipDirs = map[string]bool{".saker": true, ".verify": true, ".cyber": true, ".access": true, ".native": true}
 
-// ledgerFacts is the sliver of the ledger export needs: counts, and the evidence
-// rows whose original bytes must still be checkable.
 type ledgerFacts struct {
 	Facts    []json.RawMessage `json:"facts"`
 	Evidence []struct {
@@ -77,7 +54,6 @@ type ledgerFacts struct {
 	} `json:"evidence"`
 }
 
-// Export writes one archive to out and returns its manifest.
 func Export(caseRoot, ledgerPath, out string) (Manifest, error) {
 	m := Manifest{Version: Version, ExportedAt: time.Now(), Source: filepath.Base(caseRoot)}
 
@@ -130,7 +106,6 @@ func Export(caseRoot, ledgerPath, out string) (Manifest, error) {
 		}
 		name := filepath.ToSlash(filepath.Join(caseDirName, rel))
 		entries = append(entries, struct{ name, abs string }{name, p})
-		// One report = one directory carrying report.json.
 		if strings.HasSuffix(rel, "report.json") && strings.Contains(rel, "reports") {
 			m.Counts.Reports++
 		}
@@ -144,7 +119,6 @@ func Export(caseRoot, ledgerPath, out string) (Manifest, error) {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return m, err
 	}
-	// Keep the output private until the ZIP central directory is complete.
 	f, err := os.CreateTemp(filepath.Dir(out), ".case-export-*")
 	if err != nil {
 		return m, err
@@ -193,9 +167,6 @@ func addFile(zw *zip.Writer, name, abs string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	// Keep the executable bit: a case can carry a compiled helper or script
-	// that the next direction runs from its working directory. Everything else
-	// is owner-only on extraction (extractEntry).
 	hdr := &zip.FileHeader{Name: name, Method: zip.Deflate}
 	hdr.SetMode(info.Mode().Perm())
 	w, err := zw.CreateHeader(hdr)
@@ -210,8 +181,6 @@ func addFile(zw *zip.Writer, name, abs string) (File, error) {
 	return File{Path: name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-// Import verifies the whole archive first, then extracts it. A single bad
-// checksum rejects the transfer, so a half-written case can never appear.
 func Import(zipPath, destDir string) (Manifest, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -232,7 +201,6 @@ func Import(zipPath, destDir string) (Manifest, error) {
 		want[f.Path] = f
 	}
 
-	// Pass 1: verify everything before writing anything.
 	seen := make(map[string]bool, len(m.Files))
 	for _, zf := range zr.File {
 		if zf.Name == ManifestFile {
@@ -256,8 +224,6 @@ func Import(zipPath, destDir string) (Manifest, error) {
 		}
 	}
 
-	// Pass 2: extract into a private sibling directory. Existing imports
-	// belong to the caller and must survive both failures and retries.
 	if _, err := os.Lstat(destDir); err == nil {
 		return Manifest{}, fmt.Errorf("导入目录已存在：%w", os.ErrExist)
 	} else if !os.IsNotExist(err) {
@@ -288,8 +254,6 @@ func Import(zipPath, destDir string) (Manifest, error) {
 			return Manifest{}, err
 		}
 	}
-	// Pass 3: the zip manifest proves the transfer, not the ledger's own
-	// invariant. Re-check preserved digests before publishing the directory.
 	if err := verifyImportedEvidence(tmp); err != nil {
 		return Manifest{}, err
 	}
@@ -299,15 +263,8 @@ func Import(zipPath, destDir string) (Manifest, error) {
 	return m, nil
 }
 
-// caseDirName is the prefix Export gives every case file inside the archive, so
-// the extracted case root is <dest>/case.
 const caseDirName = "case"
 
-// verifyImportedEvidence checks the restored ledger's digests against the
-// extracted bytes. Missing originals are tolerated: Export records them in
-// Manifest.Missing and the import keeps the ledger as it was. A digest conflict
-// is a refusal, because accepting it would make the recipient's ledger point at
-// bytes that are not the admitted proof (F2/D150).
 func verifyImportedEvidence(tmp string) error {
 	b, err := os.ReadFile(filepath.Join(tmp, "ledger.json"))
 	if os.IsNotExist(err) {
@@ -326,8 +283,6 @@ func verifyImportedEvidence(tmp string) error {
 		switch {
 		case err == nil:
 		case errors.Is(err, evidence.ErrMissing), errors.Is(err, evidence.ErrOutside):
-			// The manifest already carries this as Missing; the ledger keeps
-			// the row and the operator sees the gap.
 		case errors.Is(err, evidence.ErrDigestMismatch):
 			return fmt.Errorf("%w：bundle 里证据 %s（%s）的字节与登记摘要不符，拒绝导入", evidence.ErrDigestMismatch, e.ID, e.URI)
 		default:
@@ -382,10 +337,6 @@ func extractEntry(zf *zip.File, dst string) error {
 		return err
 	}
 	defer rc.Close()
-	// A project transfer carries evidence and login material. Extraction keeps
-	// it owner-only; a case bundle is no less sensitive. The one exception is
-	// the executable bit, which is part of a case tool's usability and cannot
-	// be recreated from content.
 	perm := os.FileMode(0o600)
 	if zf.Mode().Perm()&0o111 != 0 {
 		perm = 0o700
@@ -399,13 +350,9 @@ func extractEntry(zf *zip.File, dst string) error {
 	return err
 }
 
-// safeName rejects entries that could escape the destination. Zip entries are
-// attacker-controlled input the moment a bundle arrives from another host.
 func safeName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed != name {
-		// A trailing space/dot is silently normalized by Windows, so the
-		// extracted name would not be the name the manifest verified.
 		return "", fmt.Errorf("bundle 条目路径带首尾空白：%q", name)
 	}
 	n := filepath.ToSlash(trimmed)
@@ -424,10 +371,6 @@ func safeName(name string) (string, error) {
 	return n, nil
 }
 
-// reservedWindowsName rejects DOS device names in any path segment. They are
-// legal file names on other systems but become devices on Windows, where this
-// control plane runs; a project archive must not be able to create projects/CON
-// or a case file named NUL.
 func reservedWindowsName(segment string) bool {
 	base := strings.TrimSpace(segment)
 	if i := strings.IndexByte(base, '.'); i >= 0 {

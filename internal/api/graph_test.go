@@ -15,7 +15,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// graphExec reads the snapshot the way an agent would, before handing off.
 type graphExec struct {
 	raw    string
 	prompt string
@@ -45,18 +44,12 @@ func (e *graphExec) Run(ctx context.Context, req executor.Request, emit func(exe
 	return executor.Result{ExitCode: 0, StopReason: "completed"}, nil
 }
 
-// The snapshot must exist before the executor starts, carry the earlier run's
-// facts, and never carry the port aggregate (D58).
 func TestDispatchWritesTheGraphSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Close the ledger before t.TempDir cleanup: a run's background settlement
-	// write can still hold a SQLite transaction when the test body returns, and on
-	// Linux that races the directory removal ("directory not empty", leftover
-	// ledger.json-journal). Windows timing hides the same race.
 	t.Cleanup(func() { _ = st.Close() })
 	prev, err := st.CreateIntent(model.Intent{Title: "上一轮：10.0.0.5:443"})
 	if err != nil {
@@ -70,9 +63,6 @@ func TestDispatchWritesTheGraphSnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// A withdrawn observation must not ride the executor's graph: the executor
-	// reads that file and acts, and only withdrawal removes a row from the
-	// decision surface. Every live row rides it, review record or not.
 	retracted, err := st.AddFact(model.Fact{
 		IntentID: prev.ID, Kind: "service", Title: "10.0.0.5:8443", Summary: "已撤回",
 	})

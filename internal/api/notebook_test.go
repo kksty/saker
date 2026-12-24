@@ -109,8 +109,6 @@ func TestCommanderCannotWriteAnEmptyHandoffNote(t *testing.T) {
 	ex.during = func() {
 		ident := *s.commanderIdent
 		roundRun = ident.RunID
-		// A blank body is not a handoff: it carries no conclusion, lead or next
-		// step and would erase the memory the round is supposed to preserve.
 		for _, blank := range []string{`""`, `"  \n "`} {
 			body := fmt.Sprintf(`{"state":%s,"version":0,"run_id":%q}`, blank, ident.RunID)
 			if rec := call(body, ident); rec.Code != http.StatusBadRequest {
@@ -137,11 +135,6 @@ func TestCommanderCannotWriteAnEmptyHandoffNote(t *testing.T) {
 	}
 }
 
-// A note's fact_versions binding failure must say WHICH fact failed and WHY,
-// with submitted/current record versions: a stale record version is re-read and
-// retried, while an absent fact id is a different mistake. The HTTP status
-// stays 409 for both, and the response body carries the same details as the
-// store error text.
 func TestNoteFactVersionsConflictNamesFactAndRecordVersions(t *testing.T) {
 	s, p := newBindingServer(t)
 	f, err := p.Store.AddFact(model.Fact{Kind: "note", Title: "first title"})
@@ -212,8 +205,6 @@ func TestNoteFactVersionsConflictNamesFactAndRecordVersions(t *testing.T) {
 		}
 	}
 
-	// The current record version binds successfully and persists the derived
-	// assertion version alongside it.
 	if rec := put(map[string]uint64{f.ID: current}); rec.Code != http.StatusOK {
 		t.Fatalf("current record version: %d %s", rec.Code, rec.Body.String())
 	}

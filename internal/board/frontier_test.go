@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The frontier carries the DAG hygiene signals the commander needs: zero-premise
-// directions, premises whose assertion changed since creation, and how much open
-// work hangs below a direction. None of these change readiness; they are
-// judgement inputs.
 func TestFrontierMarksPremiseStateWithoutChangingReadiness(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -47,8 +43,6 @@ func TestFrontierMarksPremiseStateWithoutChangingReadiness(t *testing.T) {
 		t.Fatalf("bootstrap frontier = %+v", boot)
 	}
 
-	// A claim revision makes the premise "changed"; it does not block dispatch
-	// by itself (the record still exists and is not rejected).
 	if _, err := st.UpdateFact(premise.ID, func(f *model.Fact) { f.Summary = "v2" }); err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +53,6 @@ func TestFrontierMarksPremiseStateWithoutChangingReadiness(t *testing.T) {
 
 }
 
-// The commander and an executor both create pending directions. The source
-// participant must travel with the row; otherwise the commander cannot follow
-// its own instruction to identify an executor-registered pending direction
-// without opening each intent separately. This is attribution, not permission.
 func TestOpenAndFrontierCarryRegisteringParticipant(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

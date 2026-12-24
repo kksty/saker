@@ -7,9 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Withdrawal is a state change on the existing row, not a delete: the fact, its
-// evidence and its history stay, it becomes unusable, a repeated withdrawal is
-// inert, and a later correction clears the mark for the new assertion only.
 func TestWithdrawFactKeepsTheRowAndBindsToTheClaimVersion(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "note", Title: "9006 测试B1", Summary: "写入探针"})
@@ -45,7 +42,6 @@ func TestWithdrawFactKeepsTheRowAndBindsToTheClaimVersion(t *testing.T) {
 		t.Fatalf("review after withdrawal = %v", err)
 	}
 
-	// A retry may not rewrite the first actor or reason.
 	again, err := s.WithdrawFact(f.ID, "pt_other", "r_2", "另一个理由")
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +50,6 @@ func TestWithdrawFactKeepsTheRowAndBindsToTheClaimVersion(t *testing.T) {
 		t.Fatalf("repeated withdrawal overwrote the record: %+v", again)
 	}
 
-	// New content is a new assertion: the old withdrawal does not bless it.
 	corrected, err := s.UpdateFact(f.ID, func(x *model.Fact) { x.Summary = "更正后的断言" })
 	if err != nil {
 		t.Fatal(err)

@@ -1,8 +1,3 @@
-// The time axis is an occasional tool. It renders nothing at all until the
-// operator opens it from the map toolbar: no footer, no summary line, no strip of
-// height taken from every graph screen. The open flag belongs to the page, so the
-// toolbar switch and the strip's own collapse control drive the same value — and
-// a reload starts closed because nothing is remembered outside React state.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +15,6 @@ before(async () => {
   server = await createTestServer({ root: fileURLToPath(new URL('..', import.meta.url)) })
   GraphTimeline = (await server.ssrLoadModule('/src/components/graph/GraphTimeline.tsx')).GraphTimeline
   GraphToolbar = (await server.ssrLoadModule('/src/components/graph/GraphToolbar.tsx')).GraphToolbar
-  // 时间轴的开关在「视图」面板里；面板单独导出，测试不必穿 Radix 的 Portal。
   GraphViewPanel = (await server.ssrLoadModule('/src/components/graph/GraphToolbar.tsx')).GraphViewPanel
 })
 

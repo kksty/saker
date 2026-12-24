@@ -21,7 +21,6 @@ import { navigate } from '@/lib/navigation'
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
 
-/** The one way to add work: an intent is the unit the executor receives. */
 export function CreateIntentDialog({
   open,
   onOpenChange,
@@ -46,8 +45,6 @@ export function CreateIntentDialog({
   const checking = nodes.loading || nodes.refreshing
   const dependencyError = nodes.error
   const missing = invalid && !title.trim() && !description.trim()
-  // The choice is persisted per tab: the node may have been unbound since, and the
-  // server rejects a dispatch to an unbound node (nodes.go checkNode).
   const nodeReady = nodeID === 'default' || bound.some((n) => n.id === nodeID)
   const ready = !checking && !dependencyError && bound.length > 0 && nodeReady
 
@@ -66,8 +63,6 @@ export function CreateIntentDialog({
         title: title.trim(),
         description: description.trim(),
         eval: evalText.trim() || undefined,
-        // Authorization and prohibitions live in the project brief + built-in
-        // constraints; an intent does not carry its own scope document.
         node: nodeID==='default'?undefined:nodeID,
 
       })

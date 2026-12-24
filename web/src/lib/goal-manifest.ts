@@ -1,13 +1,5 @@
-// The operator's acceptance manifest for one goal (saved with the goal
-// definition via POST /api/goals / POST /api/goals/{id}/update).
-//
-// Like goal-coverage.ts this module is deliberately mechanical: trim, drop
-// blank rows, compare. It never guesses a key format and never rewrites what
-// the operator typed — a malformed member key is surfaced through
-// manifestKeyHint next to the field, not silently repaired.
 import type { CoverageManifest } from './types.ts'
 
-/** none = 不声明清单（mode=any/all 是后端认识的两种清单）。 */
 export type ManifestModeChoice = 'none' | 'any' | 'all'
 
 export interface ManifestMemberDraft {
@@ -35,7 +27,6 @@ export const EMPTY_MANIFEST_DRAFT: ManifestDraft = {
   excluded: [],
 }
 
-/** The saved manifest reloaded into the editable draft; no manifest → 'none'. */
 export function manifestDraftFrom(manifest?: CoverageManifest | null): ManifestDraft {
   if (!manifest) return { ...EMPTY_MANIFEST_DRAFT, members: [], excluded: [] }
   return {
@@ -50,19 +41,12 @@ export function manifestDraftFrom(manifest?: CoverageManifest | null): ManifestD
   }
 }
 
-/** The draft → the manifest object for the request body. 'none' → null
- *  (explicit clear); blank-key rows are dropped; values are trimmed; the
- *  server-owned revision never travels from the client. mode=any carries no
- *  member rows (the server refuses any+members); the typed rows stay in the
- *  draft so switching back to "逐项清单" does not lose them. */
 export function manifestFromDraft(draft: ManifestDraft): CoverageManifest | null {
   if (draft.mode === 'none') return null
   if (draft.mode === 'any') return { mode: 'any', source: draft.source.trim() }
   return {
     mode: 'all',
     source: draft.source.trim(),
-    // Empty label/condition are omitted, mirroring the server's omitempty
-    // shape instead of carrying empty strings on the wire.
     members: draft.members
       .map((m) => ({
         key: m.key.trim(),
@@ -76,8 +60,6 @@ export function manifestFromDraft(draft: ManifestDraft): CoverageManifest | null
   }
 }
 
-/** Compare two drafts as manifests: normalized, members sorted by key, so a
- *  pure reordering is the same list. */
 function sameManifest(a: ManifestDraft, b: ManifestDraft): boolean {
   const normalize = (draft: ManifestDraft) => {
     const m = manifestFromDraft(draft)
@@ -94,24 +76,12 @@ function sameManifest(a: ManifestDraft, b: ManifestDraft): boolean {
   return left !== null && right !== null && left === right
 }
 
-/**
- * The three-state patch for the update request. undefined = omit the field
- * (nothing changed, including a pure member reorder, or both sides are
- * 'none'); null = explicit clear (baseline has a list, draft became 'none');
- * an object = replace.
- */
 export function manifestPatch(baseline: ManifestDraft, draft: ManifestDraft): CoverageManifest | null | undefined {
   if (baseline.mode === 'none' && draft.mode === 'none') return undefined
   if (sameManifest(baseline, draft)) return undefined
   return manifestFromDraft(draft)
 }
 
-/**
- * A key hint for one member row: host|selector_kind|selector with exactly
- * three non-empty segments, kind one of endpoint|prefix|host, and a leading
- * "/" on endpoint/prefix selectors. It only reports what is wrong — the value
- * is never rewritten.
- */
 export function manifestKeyHint(key: string): string | undefined {
   const trimmed = key.trim()
   if (trimmed === '') {

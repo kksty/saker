@@ -1,9 +1,5 @@
 package ledger
 
-// Evidence paths that cannot be registered used to be a bare count in the log.
-// They are now structured warnings on the run row, so the operator — and the
-// next round's prompt — can see which path to fix (task-17).
-
 import (
 	"encoding/json"
 	"path/filepath"
@@ -28,9 +24,6 @@ func newWarningLedger(t *testing.T) (*store.Store, model.Run) {
 	return st, run
 }
 
-// A batch that fails to commit must name the offending item, not only say
-// "not fully persisted": the d_-instead-of-f_ playbook source was the real
-// failure behind the opaque warning on the live project.
 func TestUncommittedBatchNamesThePlaybookSource(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_1")
@@ -60,9 +53,6 @@ func TestUncommittedBatchNamesThePlaybookSource(t *testing.T) {
 	}
 }
 
-// Expected in-batch corrections are notes, not warnings: they must not raise
-// the status page's handoff-warning count or enter the next prompt's problem
-// section.
 func TestRepeatedDeclarationIsInfoNotWarning(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_1")
@@ -108,12 +98,6 @@ func TestDeclaredEvidenceWarningsAcrossThreeStates(t *testing.T) {
 	if !ok {
 		t.Fatal("run missing")
 	}
-	// Two invalid paths: one resolves directly into the cases root (a file
-	// there belongs to no case), the other leaves the project cases tree
-	// entirely. Both are refused, and both are named on the run row; only the
-	// missing file is kept (as a ref). The fourth warning is the batch-level
-	// sentence: the two dropped lines are already behind the read offset, so the
-	// fix is a new declaration rather than a retry.
 	if len(run.Warnings) != 4 {
 		t.Fatalf("warnings = %v, want one per invalid path, one for the missing file and the batch sentence", run.Warnings)
 	}
@@ -136,9 +120,6 @@ func TestDeclaredEvidenceWarningsAcrossThreeStates(t *testing.T) {
 		}
 	}
 
-	// The valid declaration is still evidence; the missing one is kept as a ref
-	// (D44) and the invalid line was dropped. The evidence address is the
-	// preserved copy, with the working path kept as provenance (D150).
 	db := st.Snapshot()
 	if len(db.Evidence) != 1 || db.Evidence[0].SourceURI != "in_1/ok.txt" || db.Evidence[0].Digest == "" {
 		t.Fatalf("evidence = %+v", db.Evidence)
@@ -195,8 +176,6 @@ func TestMergeWarningsDedupesAndBounds(t *testing.T) {
 	}
 }
 
-// A run row serialised without warnings keeps its old shape; a warning list
-// written today must survive a round trip.
 func TestRunWarningsJSONRoundTrip(t *testing.T) {
 	old := []byte(`{"id":"r_old","intent_id":"in_1","node":"local","status":"done"}`)
 	var r model.Run
@@ -222,9 +201,6 @@ func TestRunWarningsJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// A missing citation that is one edit away from an existing file names that
-// file in the warning, so the next round corrects the path instead of guessing
-// it again. The hint is a lead — the fact still keeps the dangling ref.
 func TestMissingEvidenceHintNamesTheNearMiss(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_1")
@@ -263,8 +239,6 @@ func TestMissingEvidenceHintNamesTheNearMiss(t *testing.T) {
 	}
 }
 
-// Two equally close candidates are a guess, not a hint: stay silent and let the
-// writer read the directory.
 func TestAmbiguousMissingEvidenceHintStaysSilent(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_1")
@@ -284,8 +258,6 @@ func TestAmbiguousMissingEvidenceHintStaysSilent(t *testing.T) {
 	}
 }
 
-// A hint must not cross extensions: the .hdr and the .html of one request are
-// different artifacts, and the warning says which one is missing.
 func TestMissingEvidenceHintDoesNotCrossExtensions(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_1")

@@ -59,8 +59,6 @@ test('a premise is marked blocked unless admission could accept it', () => {  co
     [
       fact('f_active', { kind: 'host' }),
       fact('f_withdrawn', { kind: 'host', withdrawn: true }),
-      // A note can never be a necessary premise (model.ReviewableKind): this is
-      // the "存在一条边≠已被证明" case.
       fact('f_note', { kind: 'note' }),
     ],
     [
@@ -82,9 +80,6 @@ test('a premise is marked blocked unless admission could accept it', () => {  co
   assert.equal(premise('in_note')?.blocked, true, 'an unreviewable kind can never satisfy the gate')
 })
 
-// Pending directions with stop fields (an actor stop or a last-run failure)
-// mark the step, its ghost and the produced edge as stopped; parked keeps its
-// own parked status and is not flagged as stopped.
 test('stop fields on pending mark the step, its ghost and the produced edge as stopped', () => {
   const byActor = buildGraph(
     [],
@@ -142,10 +137,8 @@ test('pin and reference are distinct relations; the dedupe key carries the kind'
     [],
     [
       { source: 'fact:f_ref', target: 'intent:in_task', kind: 'reference' },
-      // The ledger may repeat an edge; same source/target/kind must still dedupe.
       { source: 'fact:f_ref', target: 'intent:in_task', kind: 'reference' },
       { source: 'fact:f_pin', target: 'intent:in_task', kind: 'pin' },
-      // One fact can be both read as context and pinned: both relations survive.
       { source: 'fact:f_both', target: 'intent:in_task', kind: 'reference' },
       { source: 'fact:f_both', target: 'intent:in_task', kind: 'pin' },
     ],
@@ -158,7 +151,6 @@ test('pin and reference are distinct relations; the dedupe key carries the kind'
   assert.equal(at('f:f_pin', 'reference').length, 0, 'a pin never turns into a reference')
   assert.equal(at('f:f_both', 'reference').length, 1)
   assert.equal(at('f:f_both', 'pin').length, 1, 'pair+kind dedupe keeps both relations')
-  // A pin still names the direction whose panel it opens.
   assert.equal(at('f:f_pin', 'pin')[0].intent?.id, 'in_task')
   assert.equal(edgeKindLabel('reference'), '引用')
   assert.equal(edgeKindLabel('pin'), '固定')
@@ -171,16 +163,12 @@ test('the model indexes every edge and derives step/fact/incoming/outgoing looku
     [intent({ from_fact_ids: ['f_pre'] })],
     [],
   )
-  // edge.id → edge.
   assert.equal(graph.edgesById.size, new Set(graph.edges.map((e) => e.id)).size)
   for (const e of graph.edges) assert.equal(graph.edgesById.get(e.id), e)
-  // intent.id → its step node (the one the canvas selects).
   assert.equal(graph.stepByIntent.get('in_task'), graph.byId.get(stepID('in_task')))
   assert.equal(graph.stepByIntent.get('in_task')?.type, 'step')
-  // fact.id (unprefixed) → the fact body, for detail re-fetch.
   assert.equal(graph.factsById.get('f_out'), produced)
   assert.equal(graph.factsById.get('f_pre')?.id, 'f_pre')
-  // Adjacency indexes match the edges exactly.
   assert.deepEqual(graph.incoming.get('s:in_task'), ['f:f_pre'])
   assert.deepEqual(graph.outgoing.get('s:in_task'), ['f:f_out'])
   assert.deepEqual(graph.incoming.get('f:f_out'), ['s:in_task'])
@@ -224,7 +212,6 @@ test('goal evidence ownership takes the first fact carrying that evidence', () =
   assert.equal(goalEdges[0].source, 'f:f_first')
   assert.equal(goalEdges[0].target, 'g:g_1')
   assert.equal(goalEdges[0].layoutOnly, true, 'a completed goal keeps its line for placement only')
-  // No owner → the brief fallback edge, not a guessed goal line.
   const fallback = buildGraph([], [], [goal({ evidence_id: 'e_missing' })])
   assert.equal(fallback.edges.filter((e) => e.kind === 'goal').length, 0)
   const fallbackBrief = fallback.edges.filter((e) => e.kind === 'brief')
@@ -237,7 +224,6 @@ test('an unmet goal stays off the map, unconnected, until it is achieved', () =>
   assert.equal(graph.byId.has('g:g_1'), false, 'an unmet goal must not be drawn as a node')
   assert.equal(graph.edges.some((e) => e.target === 'g:g_1'), false, 'an unmet goal must not be connected')
 
-  // Once achieved it is a target node anchored to the fact carrying its evidence.
   const done = buildGraph(
     [fact('f_done', { evidence_ids: ['e_done'] })],
     [],
@@ -267,7 +253,6 @@ test('fact_meta merges onto the matching fact nodes only', () => {
         evidence_count: 3,
         ref_count: 1,
       },
-      // A meta row for a fact that is not on this page is ignored.
       {
         id: 'f_elsewhere',
         needs_review: false,
@@ -287,28 +272,20 @@ test('fact_meta merges onto the matching fact nodes only', () => {
 })
 
 test('a selection wins over hover, and a line is a subject like a node', () => {
-  // While an edge selection let hover win, moving the pointer off the line
-  // released the dim and every other line came back to full brightness: a click
-  // looked like it had done nothing. The selection is the subject now.
   assert.equal(focusTarget('e:premise', null), 'e:premise')
   assert.equal(focusTarget('e:premise', 'f:f_out'), 'e:premise')
   assert.equal(focusTarget('s:in_1', null), 's:in_1')
   assert.equal(focusTarget('s:in_1', 'e:intent'), 's:in_1')
-  // Hover leads only while nothing is selected.
   assert.equal(focusTarget(null, 'e:intent'), 'e:intent')
   assert.equal(focusTarget(null, null), null)
 })
 
 test('edgeFocus is exactly the relation, so sibling lines dim', () => {
-  // Two premises into the same step: a *node* focus on the step would light both
-  // (each is an ancestor hop), but a selected line lights only its own two ends,
-  // so the sibling premise and the direction's produced-fact line fade.
   const premise = { id: 'e:premise', source: 'f:inject', target: 's:in_reuse' }
   const sibling = { id: 'e:sibling', source: 'f:other', target: 's:in_reuse' }
   const focus = edgeFocus(premise)
   assert.deepEqual([...focus].sort(), ['f:inject', 's:in_reuse'])
   assert.equal(focus.has(sibling.source), false, 'a sibling premise fact is not part of this line')
-  // A produced-fact line is a peer of a premise line: same rule, its own ends.
   const produced = edgeFocus({ source: 's:in_reuse', target: 'f:out' })
   assert.deepEqual([...produced].sort(), ['f:out', 's:in_reuse'])
 })
@@ -327,10 +304,6 @@ function run(over: Partial<Run> = {}): Run {
 }
 
 test('a fact keeps only the handoff warning that names it', () => {
-  // One bad evidence path used to put its "事实「A」的证据…" row on every sibling
-  // fact of the direction, because warnings were aggregated per intent and then
-  // copied to every node. A fact now carries only what names it; the direction
-  // still carries the run's whole record.
   const citation = '事实「A」的证据「raw/x.hdr」无法登记：文件不存在（已作为引用保留）'
   const direction = '交接未全部持久化：游标保留'
   const runs = [run({ warnings: [citation, direction] })]
@@ -347,8 +320,6 @@ test('a fact keeps only the handoff warning that names it', () => {
 })
 
 test('a warned title longer than the ledger clip still matches its fact', () => {
-  // internal/ledger/ingest.go clips a warned title at 80 runes and appends "…";
-  // the graph must reproduce the clip, or a long title would never match.
   const title = '长'.repeat(100)
   const clipped = '长'.repeat(80) + '…'
   const warning = `事实「${clipped}」的证据「raw/x.hdr」无法登记：文件不存在`
@@ -374,10 +345,6 @@ function bareNode(id: string, type: GraphNode['type'], orderTime?: string): Grap
 }
 
 test('mainPath takes the deepest premise and never a sibling branch', () => {
-  // Two premise facts of the same kind but different depth: the path follows the
-  // one that continues further back, because "how did we get here" is the
-  // question a path exists to answer. A sibling sharing only the root stays out:
-  // a branch is a different chain, not a wider one.
   const graph = buildGraph(
     [
       fact('f_root', { intent_id: 'in_root' }),
@@ -424,13 +391,10 @@ test('mainPath breaks a tie by newer created_at, then by smaller id', () => {
       ],
       [],
     )
-  // Equal depth on both sides: the later recorded row wins, so the path prefers
-  // what the engagement learned most recently.
   const newer = mainPath(build(['2026-11-11T00:00:00Z', '2026-11-11T02:00:00Z']), 's:in_target')
   assert.ok(newer, 'the subject has a path')
   assert.equal(newer.includes('f:f_b'), true, 'the newer premise wins the tie')
   assert.equal(newer.includes('f:f_a'), false)
-  // Same timestamp: the id decides, so a replay draws the same path.
   const sameTime = mainPath(build(['2026-11-11T00:00:00Z', '2026-11-11T00:00:00Z']), 's:in_target')
   assert.ok(sameTime)
   assert.equal(sameTime.includes('f:f_a'), true, 'equal time falls back to the smaller id')
@@ -438,10 +402,6 @@ test('mainPath breaks a tie by newer created_at, then by smaller id', () => {
 })
 
 test('mainPath ignores delegation, reference and brief edges', () => {
-  // Only premise and produced edges advance work. Counting spawn would make
-  // "one long chain" the whole delegation tree, which is not one penetration.
-  // The child cites a *different* premise, so its only tie to the parent is the
-  // delegation edge.
   const graph = buildGraph(
     [
       fact('f_root', { intent_id: 'in_root' }),
@@ -470,7 +430,6 @@ test('a ghost ring is its direction, not a step of the chain', () => {
     ],
     [],
   )
-  // in_bare declared nothing, so the model draws a ghost ring instead of a fact.
   const fromGhost = mainPath(graph, 'w:in_bare')
   const fromStep = mainPath(graph, 's:in_bare')
   assert.deepEqual(fromGhost, fromStep, 'clicking the ring selects the direction')
@@ -482,8 +441,6 @@ test('a ghost ring is its direction, not a step of the chain', () => {
 test('mainPath refuses an unknown id and keeps a lone node', () => {
   assert.equal(mainPath(buildGraph([], [], []), 'f:missing'), null)
   assert.equal(mainPath(buildGraph([], [], []), null), null)
-  // A node with no chain edges is a chain of one, not an error: the caller shows
-  // "1 节点" rather than an empty panel.
   const nodes = [bareNode('g:g_1', 'goal')]
   const edges: GraphEdge[] = [{ id: 'e:brief:g:g_1', source: 'p:project', target: 'g:g_1', kind: 'brief' }]
   const model = { nodes, edges } as Pick<GraphModel, 'nodes' | 'edges'>
@@ -495,8 +452,6 @@ test('node type labels are operator language, not graph enums', () => {
   assert.equal(nodeTypeLabel('intent'), '意图')
   assert.equal(nodeTypeLabel('ghost'), '意图')
   assert.equal(nodeTypeLabel('fact', 'host'), 'host')
-  // The ledger kind stands alone: a 事实 prefix was a second taxonomy on a badge
-  // that already sits inside the fact panel.
   assert.equal(nodeTypeLabel('fact', 'artifact'), 'artifact')
   assert.equal(nodeTypeLabel('fact'), '事实')
   assert.equal(nodeTypeLabel('goal'), '目标')
@@ -504,8 +459,6 @@ test('node type labels are operator language, not graph enums', () => {
   assert.equal(nodeTypeLabel('boundary'), '引用')
 })
 
- // Aggregate helper marks could not distinguish sessions or open their details.
- // A live session must keep the same node address after its parent settles.
 test('subagent branches retain their mode, status and node id across settlement', () => {
   const children = {
     a: { session_id: 'a', run_mode: 'foreground', context_mode: 'fresh', turns: [{}], usage: {} },

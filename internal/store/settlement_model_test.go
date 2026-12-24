@@ -7,10 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Model boundary: the run ID is retained after settlement for history. It
-// alone must never let a delayed callback overwrite a later operator decision,
-// or refund the same attempt twice. Waiting has a separate receipt transition
-// exercised in cancel_settlement_test.go.
 func TestSettlementModelReplay(t *testing.T) {
 	type event struct{ result, cause, after string }
 	events := []event{
@@ -27,7 +23,6 @@ func TestSettlementModelReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Replay every terminal event at each quiescent state. A stale event must not change even UpdatedAt.
 			check := func(id string, want string) {
 				t.Helper()
 				before, ok := s.GetIntent(in.ID)
@@ -60,7 +55,6 @@ func TestSettlementModelReplay(t *testing.T) {
 	}
 }
 
-// No run can legitimately have finished for a never-dispatched intent.
 func TestNeverStartedIntentRejectsCompletion(t *testing.T) {
 	s := open(t)
 	defer s.Close()
@@ -76,8 +70,6 @@ func TestNeverStartedIntentRejectsCompletion(t *testing.T) {
 	}
 }
 
-// A failed or unrelated terminal callback could erase an existing wait.
-// Only the receipt for this very wait can yield a new pending transition.
 func TestSettlementPreservesOpenWait(t *testing.T) {
 	s, in := operatorStore(t)
 	defer s.Close()
@@ -97,8 +89,6 @@ func TestSettlementPreservesOpenWait(t *testing.T) {
 	}
 }
 
-// Recovery has a distinct unknown outcome when a running row lost its run.
-// Rejecting all empty IDs would leave that row stuck indefinitely.
 func TestSettlementRecoversMissingRun(t *testing.T) {
 	s, in := operatorStore(t)
 	defer s.Close()

@@ -15,16 +15,11 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// observedRound is what the stub commander saw: the round's prompt and the wake
-// that started it.
 type observedRound struct {
 	prompt string
 	wake   string
 }
 
-// wakeObserver runs a real decider loop with a stub commander and no heartbeat,
-// so a round happens only when a handler schedules one. settled records the
-// AutoPause hand-off (Settled) the loop makes without a model round.
 type wakeObserver struct {
 	rounds  chan observedRound
 	settled chan struct{}
@@ -39,8 +34,6 @@ func startWakeObserver(t *testing.T, s *Server) *wakeObserver {
 	r.Debounce = 5 * time.Millisecond
 	r.Heartbeat = time.Hour
 	r.Commander = func(_ context.Context, prompt string, _ bool) (decider.RoundResult, error) {
-		// Activity carries the wake when the round starts, before the model is
-		// called; the decision log's copy is only written when the round ends.
 		obs.rounds <- observedRound{prompt: prompt, wake: r.Status().Activity.Wake}
 		return decider.RoundResult{}, nil
 	}
@@ -52,8 +45,6 @@ func startWakeObserver(t *testing.T, s *Server) *wakeObserver {
 	return obs
 }
 
-// round waits for the one round a write scheduled and checks the journal
-// reason it carried and the wake that started it.
 func (o *wakeObserver) round(t *testing.T, code, wake string) string {
 	t.Helper()
 	select {
@@ -73,7 +64,6 @@ func (o *wakeObserver) round(t *testing.T, code, wake string) string {
 	return ""
 }
 
-// quiet asserts that nothing was scheduled: no round and no settle.
 func (o *wakeObserver) quiet(t *testing.T) {
 	t.Helper()
 	select {
@@ -85,7 +75,6 @@ func (o *wakeObserver) quiet(t *testing.T) {
 	}
 }
 
-// settle waits for the AutoPause hand-off and asserts it cost no model round.
 func (o *wakeObserver) settle(t *testing.T) {
 	t.Helper()
 	select {
@@ -97,12 +86,6 @@ func (o *wakeObserver) settle(t *testing.T) {
 	}
 }
 
-// The console's goal editor and documents page rewrite the operator's endpoint
-// and constraints. None of those handlers scheduled a round, so an idle
-// commander saw a goal edit only when the next five-minute heartbeat found it,
-// and a start/constraint edit never (attention routed it as a local event).
-// Every operator write that changes something now schedules one non-forced
-// wake; the journal reason is what admits the round.
 func TestOperatorGoalAndDocumentEditsScheduleTheCommander(t *testing.T) {
 	s, _ := newBindingServer(t)
 	obs := startWakeObserver(t, s)
@@ -138,7 +121,6 @@ func TestOperatorGoalAndDocumentEditsScheduleTheCommander(t *testing.T) {
 		}
 	}
 	update("改短的终点", false)
-	// A save that did not move the revision changed nothing and buys nothing.
 	update("改短的终点", true)
 
 	save := func(path, text string, revision uint64, wantQuiet bool) {
@@ -158,12 +140,6 @@ func TestOperatorGoalAndDocumentEditsScheduleTheCommander(t *testing.T) {
 	obs.round(t, "document_changed", "document")
 }
 
-// The end of an engagement must not cost a model round. The wake is not
-// forced, so the round's gate finds nothing to attend to: hand-stamping the last
-// open goal hands the project straight to AutoPause, and withdrawing (closing)
-// it leaves a quiet project. Closing is a withdrawal, not a completion, so it
-// does not settle the project — only a stamp does. Reopening the stamp is a real
-// goal change and does buy the round.
 func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	s, _ := newBindingServer(t)
 	obs := startWakeObserver(t, s)
@@ -182,7 +158,6 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 		return g
 	}
 
-	// A withdrawal: no round, and the project is not reported as finished.
 	first := create("第一个终点")
 	rec := call(t, s, http.MethodPost, "/api/goals/"+first.ID+"/close", map[string]any{"reason": "操作员撤回"})
 	if rec.Code != http.StatusOK {
@@ -190,7 +165,6 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	}
 	obs.quiet(t)
 
-	// A manual stamp is the other way an engagement ends, and it settles.
 	e, err := s.Store.AddEvidence(model.Evidence{URI: "in_new/proof.txt"})
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +178,6 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	}
 	obs.settle(t)
 
-	// Withdrawing the stamp reopens the goal: the commander is told.
 	rec = call(t, s, http.MethodPost, "/api/goals/"+second.ID+"/reopen", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reopen goal = %d %s", rec.Code, rec.Body.String())
@@ -212,10 +185,6 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	obs.round(t, "goal_changed", "goal")
 }
 
-// A goal change the live commander round makes on an operator's instruction is
-// that round's own action. Scheduling the operator's follow-up wake for it
-// bought a second round for work the round had just done itself; the journal
-// entry still reaches the next ordinary round.
 func TestCommanderSessionGoalWriteDoesNotScheduleTheOperatorWake(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander"})
@@ -264,9 +233,6 @@ func TestCommanderSessionGoalWriteDoesNotScheduleTheOperatorWake(t *testing.T) {
 	}
 }
 
-// The manifest rides on the goal definition, so a manifest-only edit moves the
-// goal revision and buys the commander one round — while saving the identical
-// manifest again moves nothing and buys nothing.
 func TestGoalManifestEditSchedulesTheCommander(t *testing.T) {
 	s, _ := newBindingServer(t)
 	obs := startWakeObserver(t, s)

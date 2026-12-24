@@ -5,11 +5,6 @@ import (
 	"testing"
 )
 
-// The commander's goal writes need their run identity attached by the gate:
-// update/close re-check operator provenance, complete records MetByRun, and
-// reopen decides whether the session may withdraw the stamp. A path that slips
-// out of this list silently loses that distinction (the handler then sees only
-// "a session"), so pin the whole family plus the two paths that must stay out.
 func TestGoalWritesCarryRunIdentity(t *testing.T) {
 	cases := []struct {
 		method, path string
@@ -20,7 +15,7 @@ func TestGoalWritesCarryRunIdentity(t *testing.T) {
 		{http.MethodPost, "/api/goals/g_1/close", true},
 		{http.MethodPost, "/api/goals/g_1/complete", true},
 		{http.MethodPost, "/api/goals/g_1/reopen", true},
-		{http.MethodPost, "/api/goals/g_1/met", false}, // operator-only pin
+		{http.MethodPost, "/api/goals/g_1/met", false},
 		{http.MethodGet, "/api/goals/g_1/complete", false},
 		{http.MethodPost, "/api/intents/in_1/run", false},
 		{http.MethodPost, "/api/messages", false},

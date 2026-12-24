@@ -1,29 +1,15 @@
-// 项目横幅里的账本计数（意图 / 事实 / 证据 / 在跑 / 快照节点）。
-//
-// 两种形态，同一份数字口径：
-//   - `BoardSummary`：图谱页的收纳态。触发器只写「账本」，展开是逐行明细，
-//     形式与同一行的 tokens 用量一致——窄窗口也不隐藏、不缩字号。
-//   - `BoardCounters`：其他页的平铺一行（意图 | 事实 | 证据 | 在跑）。
-//
-// 分隔线是 1px 竖线（14px 高、两侧各 10px），不再用字符 `|`——字符随字体缩放，和真实
-// 分隔线对不齐。数值一律等宽 tabular，行内小数点对齐。
-//
-// 账本明细内联定位，支持鼠标悬停、键盘聚焦和触屏点按。
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { BoardResponse } from '@/lib/types'
 import { fmtInt } from '@/lib/format'
 
-/** 状态线里的一条分隔线：1px 宽、14px 高、两侧各 10px。 */
 export function MetaRule({ className = '' }: { className?: string }) {
   return <span className={`mx-2.5 h-3.5 w-px shrink-0 bg-hairline ${className}`} aria-hidden />
 }
 
-/** 与 tokens 触发器同一套尺寸与圆角：28px 行内 24px 高的小胶囊。 */
 const TRIGGER =
   'group inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm font-mono text-[11px] text-ink-3 outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background'
 
-/** 一行明细：标签左、数值右（等宽，右对齐）。 */
 function Row({
   label,
   value,
@@ -46,14 +32,6 @@ function Row({
   )
 }
 
-/**
- * 收纳态：触发器只写一个名词 `账本 ▾`，不留数字；展开是全部五项（意图、事实、
- * 证据、在跑、快照已载）。收起的数字放在触发器的 title 里，悬停即可读到。
- *
- * 鼠标每次重新进入都能展开，即使上次用 Esc 或点外部收起。
- * Firefox 触屏点按可能漏送或重复发送 `click`，所以按下就开，随后 700ms 内的 click 忽略。
- * 收起时留一份 sr-only「快照已载 …」：验收脚本与读屏都按这四个字找这条状态。
- */
 export function BoardSummary({
   board,
   running,
@@ -67,13 +45,9 @@ export function BoardSummary({
 }) {
   const panelID = useId()
   const wrapRef = useRef<HTMLSpanElement>(null)
-  // `open`：本轮被显式打开（触摸按下 / 鼠标点击 / 键盘回车）。
-  // `suppressed`：本次悬停或聚焦已被主动收起。
   const [open, setOpen] = useState(false)
   const [hovering, setHovering] = useState(false)
   const [suppressed, setSuppressed] = useState(false)
-  // 触屏上一次 tap 可能先来 pointerdown、再补一到两次 click。既然按下就开了，
-  // 紧随其后的 click 一律忽略，不再取反——「箭头转了、面板一闪就没」就是这么来的。
   const touchAt = useRef(0)
   const snapshot = loadedNodes === undefined ? '节点数未读全' : `${loadedNodes}/${totalNodes} 节点`
 
@@ -124,11 +98,8 @@ export function BoardSummary({
         type="button"
         className={TRIGGER}
         aria-controls={panelID}
-        // 面板是一段说明文字，不是对话框：读屏按 group 读，数值直接作为按钮的描述，
-        // 不必先「进入」一个并不存在的对话框（旧写法 aria-haspopup="dialog" 会这么承诺）。
         aria-describedby={panelID}
         onPointerDown={(event) => {
-          // 触摸：按下就开，不等 click（Firefox 的 tap 不一定送 click，送两次也常见）。
           if (event.pointerType !== 'touch') return
           touchAt.current = Date.now()
           setSuppressed(false)
@@ -167,7 +138,6 @@ export function BoardSummary({
   )
 }
 
-/** 平铺一行（其他页）：标签 11px ink-3、数值等宽 tabular ink-2，标签与数值之间 6px。 */
 export function BoardCounters({ board, running }: { board?: BoardResponse; running: number }) {
   return (
     <div className="flex items-center text-[11px] leading-4 text-ink-3">

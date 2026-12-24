@@ -14,9 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A run journal must never keep a copy of a credential. The harness echoes
-// environment/configuration in error text and some executors dump requests, so
-// the journal's single write point replaces known secrets with *** (task-13).
 const (
 	testAPIKey      = "sk-live-0123456789abcdef" // gitleaks:allow -- deliberately fictional redaction fixture
 	testConsoleTok  = "console-token-abcdef0123456789"
@@ -69,7 +66,6 @@ func TestJournalRedactsKnownSecrets(t *testing.T) {
 	if _, err := s.openJournal(run.ID, logPath); err != nil {
 		t.Fatal(err)
 	}
-	// 1) A harness error echoing the key in text and in the raw event JSON.
 	raw := json.RawMessage(`{"request":{"authorization":"Bearer ` + testAPIKey + `"},"console":"` + testConsoleTok + `"}`)
 	if err := s.appendRunEvent(run.ID, executor.Event{
 		Kind: executor.KindError,
@@ -79,16 +75,12 @@ func TestJournalRedactsKnownSecrets(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 2) A secret with JSON-special characters: it appears escaped in the line,
-	// and redaction must keep the line valid.
 	if err := s.appendRunEvent(run.ID, executor.Event{
 		Kind: executor.KindMessage, Role: "assistant", Text: "token is " + testWeirdSecret,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 3) A synthetic collaboration event (same write point).
 	s.appendCollabEvent(run.ID, model.Message{ID: "m1", Text: "forwarded " + testConsoleTok}, "in", "accepted")
-	// 4) The live pulse path, which is persisted in the ledger separately.
 	s.noteRunEvent(run.ID, time.Now(), executor.KindError, "", "leak "+testAPIKey)
 	s.closeJournal(run.ID)
 
@@ -112,7 +104,6 @@ func TestJournalRedactsKnownSecrets(t *testing.T) {
 	if !strings.Contains(content, "***") {
 		t.Fatalf("journal has no redaction marker:\n%s", content)
 	}
-	// Short values are not credentials; replacing them would corrupt the log.
 	if strings.Contains(content, "sh***") || strings.Contains(content, "shor") {
 		t.Fatalf("short non-secret value was redacted:\n%s", content)
 	}
@@ -129,8 +120,6 @@ func TestJournalRedactsKnownSecrets(t *testing.T) {
 	}
 }
 
-// Without a provider (bare test server) the journal is untouched: redaction is
-// a backstop wired by the hub, not a global text filter.
 func TestJournalWithoutSecretProviderKeepsText(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -171,8 +160,6 @@ func mustJSON(t *testing.T, v any) []byte {
 	return encoded
 }
 
-// redactServerWithSecrets builds a bare server whose redaction table is exactly
-// the values given.
 func redactServerWithSecrets(t *testing.T, secrets ...string) (*Server, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
@@ -201,16 +188,11 @@ func newJournalRun(t *testing.T, s *Server, st *store.Store) (model.Run, string)
 	return run, logPath
 }
 
-// The real leak from acceptance: the harness clips tool output to 400 runes, so
-// a key printed into a tool_result survives as a *prefix* (`sk-test-key-30`
-// of a 62-character key). Full-value matching cannot find that fragment; every
-// prefix down to 12 characters is redacted instead (task-20).
 func TestJournalRedactsTruncatedSecretPrefixes(t *testing.T) {
 	key := "sk-test-key-30" + "abcdefghijklmnopqrstuvwxyz0123456789"
 	s, st := redactServerWithSecrets(t, key)
 	run, logPath := newJournalRun(t, s, st)
 
-	// What truncated output looks like: only a prefix reaches the event.
 	for _, n := range []int{12, 16, 30} {
 		if err := s.appendRunEvent(run.ID, executor.Event{
 			Kind: executor.KindToolResult, Tool: "shell",
@@ -219,7 +201,6 @@ func TestJournalRedactsTruncatedSecretPrefixes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// And the pulse path (plain text, not JSON).
 	s.noteRunEvent(run.ID, time.Now(), executor.KindToolResult, "shell", "pulse "+key[:30])
 	s.closeJournal(run.ID)
 
@@ -249,8 +230,6 @@ func TestJournalRedactsTruncatedSecretPrefixes(t *testing.T) {
 	}
 }
 
-// Prefixes of a secret with JSON-special characters: the line must stay valid
-// JSON after the escaped prefix is replaced.
 func TestJournalRedactsWeirdSecretPrefixes(t *testing.T) {
 	secret := `sk-"weird\key-0123456789abcdefghij`
 	s, st := redactServerWithSecrets(t, secret)
@@ -264,7 +243,7 @@ func TestJournalRedactsWeirdSecretPrefixes(t *testing.T) {
 		}
 	}
 	s.closeJournal(run.ID)
-	lines := readJournalLines(t, logPath) // helper asserts every line is valid JSON
+	lines := readJournalLines(t, logPath)
 	if len(lines) != 3 {
 		t.Fatalf("lines = %d", len(lines))
 	}
@@ -284,8 +263,6 @@ func TestJournalRedactsWeirdSecretPrefixes(t *testing.T) {
 	}
 }
 
-// The prefix rule must not redact ordinary short values: a 12-byte prefix of a
-// secret is specific, shorter fragments are not generated.
 func TestJournalPrefixRuleIgnoresShorterFragments(t *testing.T) {
 	key := "sk-test-key-30" + "abcdefghijklmnopqrstuvwxyz0123456789"
 	s, st := redactServerWithSecrets(t, key)
@@ -311,10 +288,6 @@ func readFile(t *testing.T, path string) []byte {
 	return data
 }
 
-// The journal's redaction works on the encoded line, and the protocol's argument
-// bytes arrive base64-encoded: a key inside that base64 never matched, so base64
-// was a blind spot rather than protection. Decoding the arguments at the
-// producer is what lets the existing write-point redaction see the key.
 func TestPlainToolArgumentsBecomeRedactable(t *testing.T) {
 	key := "sk-live-arguments-abcdef0123456789"
 	s, st := redactServerWithSecrets(t, key)
@@ -323,8 +296,6 @@ func TestPlainToolArgumentsBecomeRedactable(t *testing.T) {
 	command := `{"command":"curl -H 'Authorization: Bearer ` + key + `' https://10.0.0.5/"}`
 	encoded := base64.StdEncoding.EncodeToString([]byte(command))
 	harness := json.RawMessage(`{"tool_call":{"id":"c1","name":"bash","arguments":{"data":"` + encoded + `","media_type":"application/json"}}}`)
-	// Positive control for the blind spot: the key is not in the harness shape at
-	// all, so nothing scanning that line could have found it.
 	if strings.Contains(string(harness), key) {
 		t.Fatal("fixture is wrong: the harness shape is supposed to hide the key in base64")
 	}
@@ -353,9 +324,6 @@ func TestPlainToolArgumentsBecomeRedactable(t *testing.T) {
 	}
 }
 
-// A payload the writer cannot decode must still leave a readable journal: the
-// arguments land as text and the anomaly is named on the same line, so neither
-// the console nor the command index ever meets a shape nothing decodes.
 func TestUndecodableArgumentsAreTextAndNamed(t *testing.T) {
 	s, st := redactServerWithSecrets(t, "sk-live-unused-0000000000")
 	run, logPath := newJournalRun(t, s, st)

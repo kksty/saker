@@ -45,7 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from score import (  # 同目录的固定评分器；只复用常量、装载/展示与归一化辅助
+from score import (
     FIXTURE_PATH,
     GROUP_ORDER,
     QUESTION_IDS,
@@ -74,10 +74,6 @@ class RunError(Exception):
     """参数、选择或输出保护条件不满足。"""
 
 
-# ---------------------------------------------------------------------------
-# 材料与请求
-# ---------------------------------------------------------------------------
-
 def build_material(header: str, variant: dict, run: dict) -> str:
     """按 §5.3 重建一次材料；顺序、suffix、questions 全部来自该 run/变体。"""
     lines = variant["lines"]
@@ -93,9 +89,6 @@ def build_material(header: str, variant: dict, run: dict) -> str:
         parts.append(lines[row_id] + (suffix.get(row_id, "") if isinstance(suffix, dict) else ""))
     parts.append(QUESTION_HEADER)
     if isinstance(questions, str):
-        # The frozen 06 fixture stores all questions in one string (some
-        # separated only by spaces); a future fixture may use one item per
-        # line. Both are appended verbatim after the 问题 line.
         parts.append(questions)
     else:
         parts.extend(str(q) for q in questions)
@@ -128,10 +121,6 @@ def build_payload(*, model: str, material: str, temperature: float, max_tokens: 
         raise RunError(f"未知 thinking 模式：{thinking_mode}")
     return payload
 
-
-# ---------------------------------------------------------------------------
-# 密钥与 HTTP
-# ---------------------------------------------------------------------------
 
 def resolve_api_key(*, api_key: str | None = None, api_key_env: str = DEFAULT_KEY_ENV,
                     api_key_file: str | None = None) -> tuple[str, str]:
@@ -188,8 +177,6 @@ def call_gateway(base_url: str, api_key: str, payload: dict, *, timeout: float) 
             "Accept": "application/json",
             "Authorization": f"Bearer {api_key}",
             "User-Agent": RUNNER_VERSION,
-            # OpenCode Go rejects requests without this routing header
-            # ("MissingSessionID"); other compatible providers ignore it.
             "x-opencode-session": "reading-eval-" + uuid.uuid4().hex[:12],
         },
     )
@@ -221,10 +208,6 @@ def call_gateway(base_url: str, api_key: str, payload: dict, *, timeout: float) 
         error = "网关响应不是合法 JSON"
     return {"status": status, "raw": raw, "json": parsed, "error": error}
 
-
-# ---------------------------------------------------------------------------
-# 响应解析
-# ---------------------------------------------------------------------------
 
 def _content_text(content: Any) -> str | None:
     if isinstance(content, str):
@@ -303,10 +286,6 @@ def extract_finish_reason(response_json: Any) -> Any:
     except (KeyError, IndexError, TypeError):
         return None
 
-
-# ---------------------------------------------------------------------------
-# 选择与输出
-# ---------------------------------------------------------------------------
 
 def _parse_selection(value: str | None, available: list[str], kind: str) -> list[str]:
     if value is None or value.strip() in ("", "all"):
@@ -467,7 +446,6 @@ def main(argv: list[str] | None = None) -> int:
         max_tokens = int(args.max_tokens if args.max_tokens is not None else data.get("max_tokens", 1100))
         thinking_mode = args.thinking if args.thinking is not None else _thinking_mode_from_fixture(data)
 
-        # 先整体构造计划，参数/材料错误在发任何请求前失败。
         plan: list[dict] = []
         for sample_id in selected_samples:
             variant = variant_map[sample_id]
@@ -548,7 +526,6 @@ def main(argv: list[str] | None = None) -> int:
             entry = results_by_variant.get(sample_id)
             if entry is None:
                 continue
-            # 保持组顺序：先按夹具中该变体的 runs 顺序。
             fixture_order = list((variant_map[sample_id].get("runs") or {}).keys())
             ordered_runs = {g: entry["runs"][g] for g in fixture_order if g in entry["runs"]}
             entry["runs"] = ordered_runs

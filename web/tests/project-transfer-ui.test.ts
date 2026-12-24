@@ -1,11 +1,3 @@
-// The export/import receipt card and its wiring into the Projects page and the
-// project shell (docs/07 §3).
-//
-// The card must show what the server's manifest says — package name, generated
-// time, format version, counts, known-missing count and an expandable list of
-// missing originals — and must not turn a 200/201 into "file saved" or "restore
-// verified". After an import the receipt lives in sessionStorage, so the shell
-// can show it again once the operator has landed on the imported project.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -68,8 +60,6 @@ after(async () => {
   await server?.close()
 })
 
-// No rendered sentence may claim the restore was verified or the file saved: the
-// responses do not carry that evidence.
 function assertNoOverclaim(html: string) {
   assert.doesNotMatch(html, /已恢复/)
   assert.doesNotMatch(html, /已校验/)
@@ -79,28 +69,24 @@ function assertNoOverclaim(html: string) {
 
 test('an export with known gaps shows package info, counts and an expandable missing list', () => {
   const html = renderToStaticMarkup(React.createElement(Notice, { receipt: exportReceipt() }))
-  // Package identity: name, generated time, format version.
   assert.match(html, /项目包已生成（服务端）/)
   assert.match(html, /p_demo-20261216-080000\.sakerproj/)
   assert.match(html, /导出时间/)
   assert.ok(html.includes(fmtTime('2026-12-16T08:00:00Z')), 'the package exported_at is shown')
   assert.match(html, /格式版本 1/)
   assert.match(html, /演示项目（p_demo）/)
-  // Counts: intents, facts, evidence, runs, files, bytes.
   assert.match(html, /<dt[^>]*>意图<\/dt><dd[^>]*>2<\/dd>/)
   assert.match(html, /<dt[^>]*>事实<\/dt><dd[^>]*>3<\/dd>/)
   assert.match(html, /<dt[^>]*>证据<\/dt><dd[^>]*>4<\/dd>/)
   assert.match(html, /<dt[^>]*>运行<\/dt><dd[^>]*>1<\/dd>/)
   assert.match(html, /<dt[^>]*>文件<\/dt><dd[^>]*>9<\/dd>/)
   assert.match(html, /2\.0K/)
-  // Known-missing count and the expandable list of paths.
   assert.match(html, /已知缺失 2/)
   assert.match(html, /清单记录了 2 个已知缺失原件/)
   assert.match(html, /<details/)
   assert.match(html, /<summary[^>]*>[\s\S]*?查看缺失原件清单（2）[\s\S]*?<\/summary>/)
   assert.match(html, /in_1\/gone\.txt/)
   assert.match(html, /cases\/in_2\/lost\.bin/)
-  // The three steps are named separately.
   assert.match(html, /服务端：项目包已生成/)
   assert.match(html, /浏览器：已发起下载请求/)
   assert.match(html, /是否保存到本机由浏览器决定/)
@@ -115,7 +101,6 @@ test('an export with no known gaps still says restore is unverified and renders 
   assert.match(html, /清单没有已知缺失项/)
   assert.match(html, /不等于已核验恢复/)
   assert.match(html, /恢复：未核验/)
-  // No missing list is rendered for a clean manifest; no green "complete" claim.
   assert.doesNotMatch(html, /查看缺失原件清单/)
   assert.equal(html.includes('data-testid="transfer-missing-list"'), false)
   assertNoOverclaim(html)
@@ -134,7 +119,6 @@ test('an import receipt shows the same manifest and gaps after the redirect, wit
   assert.match(html, /查看缺失原件清单（2）/)
   assert.match(html, /in_1\/gone\.txt/)
   assert.match(html, /cases\/in_2\/lost\.bin/)
-  // An upload never asked the browser to download anything.
   assert.doesNotMatch(html, /已发起下载请求/)
   assert.doesNotMatch(html, /浏览器：/)
   assertNoOverclaim(html)
@@ -157,8 +141,6 @@ test('the receipt is dismissible but never auto-hides', () => {
   const noDismiss = renderToStaticMarkup(React.createElement(Notice, { receipt: importReceipt() }))
   assert.doesNotMatch(noDismiss, /aria-label="Dismiss"/, 'the export receipt on the list page is dismissed by its own button state')
 })
-
-// ---- wiring: the receipts come from the real handler responses ----
 
 const srcRoot = fileURLToPath(new URL('../src', import.meta.url))
 
@@ -197,7 +179,6 @@ test('Projects stores the import receipt before navigating, and a rejected impor
   assert.ok(receipt > request, 'the receipt is built from the import response')
   assert.ok(save > receipt, 'the receipt is persisted under the imported project id')
   assert.ok(goto > save, 'the redirect happens only after the receipt is stored')
-  // The catch path surfaces the server's reason and does not navigate.
   const catchAt = body.indexOf('catch (e)')
   assert.ok(catchAt > goto, 'the catch block follows the success path')
   const caught = body.slice(catchAt)

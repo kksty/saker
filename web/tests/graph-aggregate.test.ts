@@ -1,11 +1,3 @@
-// The intent-level graph's aggregation contract (graph/aggregate.ts).
-//
-// These tests pin what the readable view may and may not do with the snapshot:
-// fold produced facts into their direction (counted, never dropped), turn
-// many-fact/many-kind relations between two directions into ONE counted edge,
-// keep unproduced facts visible through one counted pseudo node, and keep every
-// direction a fold hides reachable by count. A regression here shows up as a
-// map that silently loses relations or draws N parallel lines for one hop.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -71,7 +63,6 @@ test('produced facts are folded into their direction and counted by kind', () =>
   assert.equal(node.aggregate?.facts, 4, 'every produced fact is folded into the direction')
   assert.equal(node.aggregate?.findings, 2, 'vuln/loot count as findings')
   assert.equal(node.aggregate?.notes, 2, 'notes are counted, not treated as findings')
-  // The fact graph draws one node per fact; the intent map must not.
   assert.equal(model.nodes.filter((row) => row.type === 'fact').length, 0)
   assert.equal(stats.facts, 4)
   assert.equal(stats.findings, 2)
@@ -79,9 +70,6 @@ test('produced facts are folded into their direction and counted by kind', () =>
 })
 
 test('one direction pair joined by many facts and kinds is one counted edge', () => {
-  // in_a produced: f_p1 (premise of in_b), f_r1/f_r2 (references), f_pin (pin),
-  // and a second premise fact f_p2. The fact graph would draw five lines; the
-  // intent map must draw one line with premise=2, reference=2, pin=1.
   const { model } = aggregateIntentGraph(snapshot({
     intents: [
       intent('in_a', { created_at: '2026-11-11T00:00:00Z' }),
@@ -110,9 +98,6 @@ test('one direction pair joined by many facts and kinds is one counted edge', ()
 })
 
 test('the relation stream and the direction row describe the same premise once', () => {
-  // The snapshot carries both the direction's from_fact_ids and the ledger
-  // premise edge for the same fact. Counting both would show "2 premises" for a
-  // hop gated by one fact.
   const { model } = aggregateIntentGraph(snapshot({
     intents: [
       intent('in_a'),
@@ -160,9 +145,6 @@ test('facts without a producer direction get one counted pseudo node', () => {
 })
 
 test('a relation to a fact the snapshot does not carry is counted, not dropped', () => {
-  // Boundary references: the direction mounts a fact id whose row is outside
-  // this read. The fact graph draws an expandable boundary node; the intent map
-  // must keep the hop visible (owner unknown) instead of deleting the gate.
   const { model, stats } = aggregateIntentGraph(snapshot({
     intents: [intent('in_b', { from_fact_ids: ['f_missing'] })],
   }))
@@ -210,7 +192,6 @@ test('direction depth counts direction hops, not fact layers', () => {
   assert.equal(model.byId.get(stepID('in_b'))?.depth, 2)
   assert.equal(model.byId.get(stepID('in_c'))?.depth, 3)
   assert.equal(stats.maxDepth, 3)
-  // A root direction hangs off the project brief.
   assert.ok(edge(model, 'p:project', stepID('in_a')))
 })
 

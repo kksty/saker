@@ -15,12 +15,10 @@ html,body,#root{height:100%}
 body{margin:0;padding:0;overflow:hidden;background:var(--wall-page);color:var(--wall-sheet-ink);-webkit-font-smoothing:antialiased}
 #root{display:flex;flex-direction:column}
 
-/* A request that failed says so at the top; the picture below keeps its last data. */
 .wall-err{flex:none;box-sizing:border-box;padding:5px 16px;border-bottom:1px solid #5a2622;background:#2a1211;color:#ffd9d5;font:500 11px/1.45 var(--wall-font);white-space:pre-wrap;overflow-wrap:anywhere}
 
 .wall-theme{position:relative;flex:1;min-height:0}
 
-/* 主题面板：固定用深色，盖在任何主题上都清楚 */
 .wall-picker{overflow:auto;position:fixed;z-index:100;inset:0;display:grid;place-items:center;box-sizing:border-box;padding-top:16px;padding-bottom:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));background:var(--wall-scrim)}
 .wall-pk{width:min(560px,100%);box-sizing:border-box;background:var(--wall-sheet);border:1px solid var(--wall-sheet-line);border-radius:8px;padding:16px 16px 12px;font-family:var(--wall-font);color:var(--wall-sheet-ink);box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .wall-pk-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-bottom:12px}
@@ -39,7 +37,6 @@ body{margin:0;padding:0;overflow:hidden;background:var(--wall-page);color:var(--
 .wall-tn b{font-size:13px;font-weight:800;letter-spacing:.04em}
 .wall-tn small{font-size:10.5px;color:var(--wall-sheet-mute);font-family:var(--wall-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wall-sw{width:84px;height:48px;border-radius:4px;display:block;box-sizing:border-box}
-/* 缩略图：舞台的两条环弧和一束斜线 */
 .wall-loading{display:grid;place-items:center;height:100%;margin:0;color:var(--wall-sheet-ink);font:13px var(--wall-font)}
 .wall-sw-spider{background:repeating-linear-gradient(0deg,transparent 0 10px,#69e8f15e 11px 12px),repeating-linear-gradient(90deg,#182238 0 13px,#42526e 14px 15px)}
 .wall-sw-neural{background:radial-gradient(circle,#d3faff 1%,#6789fc90 13%,transparent 36%,#69dcfa80 38%,transparent 45%),#04070d}

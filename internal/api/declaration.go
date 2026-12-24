@@ -1,15 +1,5 @@
 package api
 
-// Structured declaration entry.
-//
-// A tool subprocess cannot write a line into facts.jsonl with a provable
-// identity: the file only says what bytes were appended. The harness now puts
-// the invocation's session/turn/call into the tool environment, so the tool can
-// submit the same declaration through this endpoint and Saker can check the
-// three ids against the run journal it wrote itself. The file channel remains
-// the default until the switch is accepted; both channels share the ledger's
-// declaration identity and upsert.
-
 import (
 	"bufio"
 	"encoding/json"
@@ -26,9 +16,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// structuredDeclarationRequest is one declaration plus the invocation identity
-// the harness exported to the tool process. DeclaredFact is embedded so the body
-// field names are exactly the handoff contract's (kind/title/summary/evidence…).
 type structuredDeclarationRequest struct {
 	SessionID string `json:"session_id"`
 	TurnID    string `json:"turn_id"`
@@ -46,9 +33,6 @@ type structuredDeclarationResponse struct {
 	Warnings      []string `json:"warnings,omitempty"`
 }
 
-// declarationInvocationWait bounds the journal race: the harness publishes the
-// ToolCall before executing the tool, but Saker's journal line may still be in
-// flight when the tool submits. The event exists by then; we wait for the copy.
 var declarationInvocationWait = 2 * time.Second
 
 func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
@@ -154,9 +138,6 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// A changed fact is live the moment it commits: the same routing and wake a
-	// file declaration got from the periodic reader, so switching transport does
-	// not delay the related-intent notice or the commander's attention.
 	if res.FactID != "" && res.Changed {
 		s.routeAndDeliver()
 		s.wakeCommanderIfNeeded("fact")
@@ -167,15 +148,10 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// runWorkDir is the case directory the run's evidence paths resolve against.
 func (s *Server) runWorkDir(run model.Run) string {
 	return filepath.Join(s.CaseRoot, run.IntentID)
 }
 
-// declarationInvocationAllowed scans the run journal for the exact tool call and
-// proves the session belongs to this run. The journal is Saker's own record of
-// the AOP stream, so a fabricated id cannot pass: the harness must have emitted
-// the call first.
 func (s *Server) declarationInvocationAllowed(run model.Run, sessionID, turnID, callID string) (bool, string, string) {
 	path := s.journalPath(run)
 	f, err := os.Open(path)

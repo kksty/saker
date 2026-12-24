@@ -11,10 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The in-process reservation is what keeps the scheduler, auto-resume and
-// redispatch away from a direction an explicit retry/continue/handoff is
-// preparing. These tests pin the contract: visible while held, gone after
-// release, and skipped by every automatic path that used to read Hold.
 func TestReservationLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -37,8 +33,6 @@ func TestReservationLifecycle(t *testing.T) {
 	if s.intentReserved(in.ID) {
 		t.Fatal("release left the reservation behind")
 	}
-	// A second reservation for the same direction is one entry: releasing once
-	// clears it (the callers own their window; no counting is needed).
 	r1 := s.reserveIntent(in.ID)
 	r2 := s.reserveIntent(in.ID)
 	r1()
@@ -49,8 +43,6 @@ func TestReservationLifecycle(t *testing.T) {
 	if s.intentReserved(in.ID) {
 		t.Fatal("the second release left the reservation behind")
 	}
-	// Shutdown and delete seal admission separately; neither may leave a stale
-	// preparation hiding a direction from the sweeps.
 	s.reserveIntent(in.ID)
 	s.BeginShutdown()
 	if s.intentReserved(in.ID) {
@@ -63,9 +55,6 @@ func TestReservationLifecycle(t *testing.T) {
 	}
 }
 
-// A reserved direction is invisible to the scheduler: the pump must not start
-// it, whether it sits as pause-interrupted work or as a satisfied wait waiting
-// to wake.
 func TestPumpSkipsAReservedDirection(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -73,8 +62,6 @@ func TestPumpSkipsAReservedDirection(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(st, &blockingExec{}, dir, filepath.Join(dir, "cases"))
-	// The wake dispatch opens a run log; Windows cannot remove the temp dir
-	// while the handle is open, so settle everything before cleanup.
 	t.Cleanup(func() {
 		s.BeginShutdown()
 		s.WaitIdle(5 * time.Second)
@@ -110,8 +97,6 @@ func TestPumpSkipsAReservedDirection(t *testing.T) {
 		return ok && got.Status == model.StatusRunning
 	})
 
-	// The wake half: a waiting direction whose condition is satisfied wakes
-	// only when nothing reserves it.
 	waked, err := st.CreateIntent(model.Intent{Title: "等唤醒的方向"})
 	if err != nil {
 		t.Fatal(err)
@@ -137,8 +122,6 @@ func TestPumpSkipsAReservedDirection(t *testing.T) {
 	})
 }
 
-// Auto-resume and redispatch read the reservation too: a direction an explicit
-// request is preparing must not be restarted under it.
 func TestAutomaticPathsSkipAReservedDirection(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -160,7 +143,6 @@ func TestAutomaticPathsSkipAReservedDirection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// An unclassified interruption is what the redispatch budget counts.
 	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {
 		r.Status = model.RunCanceled
 		ended := time.Now()

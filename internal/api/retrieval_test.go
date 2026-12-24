@@ -21,8 +21,6 @@ import (
 )
 
 func TestGraphExportCarriesFullLedgerRelationships(t *testing.T) {
-	// A graph download formerly carried rows without the relationships that
-	// join them. A focused root and limit are deliberately irrelevant here.
 	dir := t.TempDir()
 	st, err := store.OpenSQLite(filepath.Join(dir, "ledger.sqlite"))
 	if err != nil {
@@ -145,9 +143,6 @@ func TestCleanupUsesNativeInboxWithoutExtendingDeadline(t *testing.T) {
 	work := filepath.Join(dir, in.ID)
 	writeSayMarker(t, work)
 	s := New(st, nil, dir, dir)
-	// The last quarter includes session-file I/O and a durable SQLite write.
-	// Give that work room on loaded Windows runners while still asserting that
-	// delivery happens within the original, unextended hard deadline.
 	s.Timeout = 2 * time.Second
 	sent := make(chan string, 1)
 	s.SayEvent = func(ctx context.Context, in model.Intent, sess aopexec.SessionInfo, text string, interrupt bool, id string, _ DeliveryMeta) (string, error) {
@@ -166,9 +161,6 @@ func TestCleanupUsesNativeInboxWithoutExtendingDeadline(t *testing.T) {
 		if !strings.Contains(text, "按「事实写入」的写法提交") {
 			t.Fatal("lost handoff contract")
 		}
-		// The wrap-up must point at the command output already on disk; without
-		// it the notice asks for observations but never says where the artifact
-		// is, and the tail window is spent guessing instead of reading.
 		if !strings.Contains(text, "已落盘的命令输出原件") || !strings.Contains(text, "按原件复核") {
 			t.Fatalf("cleanup notice lost the persisted-output instruction: %q", text)
 		}

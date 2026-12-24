@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// Cleanup can block in a transport or a child process. It must not keep the
-// console listener and the terminal alive indefinitely after Ctrl+C.
 func shutdownConsole(srv *http.Server, grace time.Duration, cleanup func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()

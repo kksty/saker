@@ -10,13 +10,6 @@ import (
 	"time"
 )
 
-// deleteProject and updateProject both end at the same manifest and the same
-// kit. The delete holds the project's lifecycle lock for its whole run, so a
-// settings save that arrived while it was working waits and then sees the
-// project gone instead of writing project.json into a removed directory.
-//
-// Before the lock existed there was nothing to wait on: this delete returned
-// immediately while the simulated save still held the project.
 func TestDeleteWaitsForInFlightSettingsUpdate(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("busy", "acme.example")
@@ -24,7 +17,6 @@ func TestDeleteWaitsForInFlightSettingsUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Stand in for a settings save inside its critical section.
 	release := p.LockLifecycle()
 	done := make(chan int, 1)
 	go func() {
@@ -58,15 +50,6 @@ func TestDeleteWaitsForInFlightSettingsUpdate(t *testing.T) {
 	}
 }
 
-// PUT /api/projects/{id} used to end with h.info(h.mgr.Get(id)) and no nil
-// check: a delete that removed the project between the first Get and that last
-// call sent nil into h.info, whose first line dereferences p.Store. The whole
-// connection died instead of answering.
-//
-// The concurrent form below is the regression guard for the status codes. The
-// panic window itself is scheduling-dependent, so the deterministic proof is
-// the lifecycle-lock test above; here we only require that every interleaving
-// ends in one of the honest answers and in a clean final state.
 func TestConcurrentSettingsUpdateAndDeleteNeverPanic(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	const rounds = 20
@@ -75,9 +58,6 @@ func TestConcurrentSettingsUpdateAndDeleteNeverPanic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Attach a real runtime: the settings save then takes the live path
-		// (settings push) that used to run against the runtime the delete had
-		// already canceled.
 		if k := h.attach(p); k == nil {
 			t.Fatalf("round %d: create attached no runtime", i)
 		}
@@ -124,11 +104,6 @@ func TestConcurrentSettingsUpdateAndDeleteNeverPanic(t *testing.T) {
 		if delCode != http.StatusOK {
 			t.Fatalf("round %d: delete = %d %s, want 200", i, delCode, delBody)
 		}
-		// A 200 means the save ran while the project still existed; a 404 means
-		// the delete won the race; a 409 means the save found the project busy
-		// (the delete already held its lifecycle lock) and said so instead of
-		// queueing behind the drain. Anything else (notably the old nil-deref
-		// crash or a 500 from a write into the removed tree) is a defect.
 		if putCode != http.StatusOK && putCode != http.StatusNotFound && putCode != http.StatusConflict {
 			t.Fatalf("round %d: update = %d %s, want 200, 404 or 409", i, putCode, putBody)
 		}
@@ -144,18 +119,12 @@ func TestConcurrentSettingsUpdateAndDeleteNeverPanic(t *testing.T) {
 	}
 }
 
-// A settings save that arrives while the delete is working must answer at once:
-// the delete holds the lifecycle lock across its cancel + settle (a 10s budget
-// for a run that ignores the cancel) and the tree removal, and the console's
-// request has no timeout, so queuing would leave the dialog spinning with no
-// answer. It reports project_busy instead.
 func TestSettingsUpdateWhileDeleteRunsReportsBusy(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("busy", "acme.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Stand in for a delete inside its critical section.
 	release := p.LockLifecycle()
 	defer release()
 	type answer struct {
@@ -175,9 +144,6 @@ func TestSettingsUpdateWhileDeleteRunsReportsBusy(t *testing.T) {
 		if got.code != http.StatusConflict {
 			t.Fatalf("update during a delete = %d %s, want 409", got.code, got.body)
 		}
-		// Another 409 branch must not satisfy this guard: the console shows the
-		// code's own sentence, and the operator's retry depends on knowing the
-		// project is busy rather than gone.
 		if !strings.Contains(got.body, `"project_busy"`) {
 			t.Fatalf("update during a delete answered %s, want code project_busy", got.body)
 		}
@@ -186,10 +152,6 @@ func TestSettingsUpdateWhileDeleteRunsReportsBusy(t *testing.T) {
 	}
 }
 
-// A settings save on an id that is already gone is a plain 404 for the console
-// to drop, not a panic and not a 500. This is the post-delete path (the first
-// Manager.Get sees nothing); the guard for the old nil dereference inside a
-// live request is TestConcurrentSettingsUpdateAndDeleteNeverPanic.
 func TestSettingsUpdateAfterDeleteIs404(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("gone", "acme.example")

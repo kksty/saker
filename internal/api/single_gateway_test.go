@@ -23,7 +23,6 @@ func TestGatewayRejectionPausesWithoutRotatingOrReplaying(t *testing.T) {
 	ex := &rejectedGateway{}
 	f.srv.Exec = ex
 	f.srv.ModelSettings = func() (string, string, int) { return "openai", "gateway", 64000 }
-	// Old bindings are preserved in the ledger but cannot select a new route.
 	in, err := f.p.Store.CreateIntent(model.Intent{Title: "legacy intent", Profile: "retired"})
 	if err != nil {
 		t.Fatal(err)

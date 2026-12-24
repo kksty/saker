@@ -7,11 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The model-visible CLI fact read must show the derived provenance state next
-// to the raw values: explicit declarations, legacy compatibility values (old
-// observed/dynamic without a source) and undeclared values are distinguishable.
-// A missing proof is never rendered as dynamic; an undeclared claim form stays
-// empty rather than reading as observation.
 func TestCLIFactSourceStates(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -74,23 +69,10 @@ func TestCLIFactSourceStates(t *testing.T) {
 	}
 }
 
-// A real /api/facts row is a factView, not a model.Fact: it carries the derived
-// withdrawn/confidence_state/proof_state fields but omits the stored fields
-// they were derived from (retracted_at, confidence_source, proof_source), and a
-// withheld withdrawn row carries withdrawn:true without retracted_at. Recomputing
-// from model.Fact printed withdrawn=false beside withheld_reason=withdrawn and
-// legacy_unrecorded for an explicit observed/dynamic declaration while the
-// detail row printed declared. The list must render the wire-derived values;
-// only old wire without them falls back to the model derivation.
 func TestCLIFactsListPrefersWireDerivedState(t *testing.T) {
 	page := `{"facts":[` +
-		// Real factView shape from /api/facts: derived provenance, no source.
 		`{"id":"f_explicit","kind":"vuln","intent_id":"in_1","title":"显式声明","summary":"显式 observed/dynamic","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":0,"claim_version":1},` +
-		// Old wire: model.Fact shape with no derived fields. The raw observed/
-		// dynamic values still derive legacy_unrecorded, as before.
 		`{"id":"f_legacy","kind":"vuln","intent_id":"in_1","title":"旧 wire","summary":"旧的 observed/dynamic","declared_confidence":"observed","origin":"declared","proof":"dynamic","claim_version":1},` +
-		// Real withdrawn factView withheld row (facts_page_withdrawn.json):
-		// withdrawn:true and no retracted_at, no title/summary.
 		`{"id":"f_withdrawn","kind":"vuln","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"}}` +
 		`],"has_more":false,"next_cursor":"","snapshot_version":{"epoch":"ep","seq":5},"total":3}`
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): page})
@@ -135,8 +117,6 @@ func TestCLIFactsListPrefersWireDerivedState(t *testing.T) {
 			t.Fatalf("withdrawn withheld row missing %q: %q", want, withdrawn)
 		}
 	}
-	// The factView projection has no retracted_at, so withdrawn_at stays empty;
-	// the derived withdrawn bit is never turned into a fabricated time.
 	if got := cliFieldValue(withdrawn, "withdrawn_at"); got != "" {
 		t.Fatalf("withdrawn_at = %q, want empty (never synthesized): %q", got, withdrawn)
 	}
@@ -147,25 +127,13 @@ func TestCLIFactsListPrefersWireDerivedState(t *testing.T) {
 	}
 }
 
-// The facts list and the single-fact detail head must print the same derived
-// state for the same row. These fixtures are the real wire shapes captured from
-// /api/facts, /api/facts/{id} and a session withheld read: the list row omits
-// the stored source/retraction fields, the detail row keeps them. Before the
-// fix the explicit observed/dynamic row printed declared in detail but
-// legacy_unrecorded in the list, and the withdrawn withheld row printed
-// withdrawn=true in detail but withdrawn=false in the list.
 func TestCLIFactsListAndDetailAgreeOnWireDerivedState(t *testing.T) {
 	list := `{"facts":[` +
 		`{"id":"f_ck2taq3","kind":"vuln","intent_id":"in_mw753h3","title":"部分缺失的结论","summary":"两份声明，其中一份不可读","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence_ids":["e_3pu4x25"],"evidence":1,"refs":[{"scheme":"file","locator":"raw/missing.txt"}],"claim_version":1},` +
 		`{"id":"f_qa7nijm","kind":"vuln","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"}}` +
 		`],"has_more":false,"next_cursor":"","snapshot_version":{"epoch":"ep","seq":1},"total":2}`
 	detailExplicit := `{"fact":{"id":"f_ck2taq3","kind":"vuln","intent_id":"in_mw753h3","title":"部分缺失的结论","summary":"两份声明，其中一份不可读","declared_confidence":"observed","confidence_source":"declared","confidence_state":"declared","proof":"dynamic","proof_source":"declared","proof_state":"declared","origin":"declared","evidence":1,"evidence_ids":["e_3pu4x25"],"refs":[{"scheme":"file","locator":"raw/missing.txt"}],"withdrawn":false,"claim_version":1},"evidence":[{"id":"e_3pu4x25","name":"ok.txt","size":16,"uri":".evidence/objects/x","digest":"x"}],"version":1}`
-	// Real session detail for the withdrawn row: the detail projection keeps the
-	// retracted_at the list row omits.
 	detailWithdrawn := `{"fact":{"id":"f_qa7nijm","kind":"vuln","retracted_at":"2026-12-16T07:41:34.3697187+08:00","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"}},"evidence":[],"version":2,"claim_version":1,"current_claim_version":1,"current_record_version":2,"record_version":2,"historical":false,"selection":"current"}`
-	// A withheld detail fact that carries only the derived bit (no
-	// retracted_at): the placeholder must still print withdrawn=true and must
-	// not invent withdrawn_at.
 	detailBitOnly := `{"fact":{"id":"f_only_bit","kind":"vuln","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"}},"evidence":[],"version":1}`
 	_, srv := newCLITestServer(t, map[string]string{
 		cliTestPath("/facts"):            list,
@@ -203,8 +171,6 @@ func TestCLIFactsListAndDetailAgreeOnWireDerivedState(t *testing.T) {
 	if cliFieldValue(listWithdrawn, "withdrawn") != "true" || cliFieldValue(detailWithdrawnHead, "withdrawn") != "true" {
 		t.Fatalf("withdrawn row should be withdrawn=true in both reads: list=%q detail=%q", listWithdrawn, detailWithdrawnHead)
 	}
-	// Only the detail wire carries the real retraction time; the list stays
-	// empty rather than deriving a time from the derived bit.
 	if got := cliFieldValue(listWithdrawn, "withdrawn_at"); got != "" {
 		t.Fatalf("list withdrawn_at = %q, want empty: %q", got, listWithdrawn)
 	}

@@ -7,7 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// InstructionSection renders the commander’s saved operator messages.
 func InstructionSection(rows []model.Instruction) string {
 	if len(rows) == 0 {
 		return ""

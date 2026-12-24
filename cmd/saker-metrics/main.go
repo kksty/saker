@@ -1,21 +1,3 @@
-// Command saker-metrics computes the seven P0-5 vertical metrics plus the six P3-H
-// capability-use metrics over one project directory and prints them as stable,
-// sorted JSON or a human summary.
-//
-// It is a strictly read-only tool. The ledger is opened through
-// store.ReadSnapshot (SQLite mode=ro, which cannot create or checkpoint files);
-// if that fails because a live writer holds the file, the read is retried once
-// and then falls back to a temporary copy of ledger.sqlite plus its -wal/-shm
-// siblings. Beyond the ledger it reads only structured sidecars: decisions.jsonl,
-// operator-scope.jsonl, the run journals below runs/*.jsonl, and the HTTP capture
-// index below cases/.http/*.json (the capture body .pb files are not read).
-// Nothing is ever written next to the project data, and the command fingerprints
-// the files it read before and after so the output itself says whether the source
-// bytes changed while it was reading.
-//
-// Usage:
-//
-//	saker-metrics --project <项目目录> [--json]
 package main
 
 import (
@@ -37,14 +19,8 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// envelopeSchema is the stable top-level output contract of --json. It stays
-// v1: the P3-H change only appends metric entries to the existing array and
-// additive counts fields, so a v1 consumer reading documented fields keeps
-// working. The metrics payload itself carries its own version below.
 const envelopeSchema = "saker.metrics/v1"
 
-// readSourceNames are the top-level files the tool may read. They are also part
-// of the set whose bytes are fingerprinted before/after the run.
 var readSourceNames = []string{
 	"ledger.sqlite",
 	"ledger.sqlite-wal",
@@ -53,9 +29,6 @@ var readSourceNames = []string{
 	"operator-scope.jsonl",
 }
 
-// readTreeSources are the directories whose matching files the capability-use
-// metrics read (run journals and the HTTP capture index). They are fingerprinted
-// too, so source_unchanged covers every byte the measurement touched.
 var readTreeSources = []struct {
 	Dir string
 	Ext string
@@ -64,10 +37,6 @@ var readTreeSources = []struct {
 	{Dir: filepath.Join("cases", ".http"), Ext: ".json"},
 }
 
-// Counts records what the snapshot contained, so a zero metric can be read
-// together with the amount of data behind it. The journal/capture fields were
-// appended for the P3-H capability-use metrics; their absence in older output
-// consumers is harmless (encoding/json ignores unknown fields).
 type Counts struct {
 	Facts                  int  `json:"facts"`
 	Intents                int  `json:"intents"`
@@ -89,8 +58,6 @@ type Counts struct {
 	CapturesMalformed      int  `json:"captures_malformed"`
 }
 
-// Envelope is the --json document. MetricsSchema is the metrics payload version
-// (metrics.SchemaVersion); Schema stays the envelope shape version.
 type Envelope struct {
 	Schema          string           `json:"schema"`
 	MetricsSchema   int              `json:"metrics_schema"`
@@ -136,8 +103,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	// Fingerprint the read set before and after: unchanged bytes are the
-	// read-only claim the tool can make about itself.
 	before, err := fingerprintSources(dir)
 	if err != nil {
 		fmt.Fprintf(stderr, "saker-metrics: 读取源文件指纹失败：%v\n", err)
@@ -237,8 +202,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// writeHuman prints the same numbers as the JSON in a stable one-metric-per-block
-// layout; unavailable reasons are printed instead of a fake value.
 func writeHuman(w io.Writer, env Envelope) {
 	fmt.Fprintf(w, "saker-metrics schema=%s metrics_schema=%d project=%s read_mode=%s ledger_schema=%d source_unchanged=%t\n",
 		env.Schema, env.MetricsSchema, env.Project, env.ReadMode, env.LedgerSchema, env.SourceUnchanged)
@@ -302,13 +265,6 @@ func sortStrings(xs []string) {
 	}
 }
 
-// loadLedger opens the committed ledger without letting the reader write to it.
-// A non-empty WAL means the newest committed rows still live beside the main
-// file, so the tool reads a temporary copy (which includes the WAL/SHM rows) and
-// never opens the source writable. Otherwise it reads the source through
-// SQLite's immutable URI mode, which creates no journal/lock files at all. A
-// failed direct read is retried once (the file may be momentarily inaccessible)
-// and then falls back to the same temporary copy.
 func loadLedger(projectDir string) (store.DB, string, []string, error) {
 	ledgerPath := filepath.Join(projectDir, "ledger.sqlite")
 	info, err := os.Stat(ledgerPath)
@@ -349,8 +305,6 @@ func loadLedger(projectDir string) (store.DB, string, []string, error) {
 	return db, "temp_copy", warnings, nil
 }
 
-// readLedgerCopy copies ledger.sqlite plus any WAL/SHM siblings to a fresh temp
-// dir and reads that copy read-only. The temp dir is removed before returning.
 func readLedgerCopy(ledgerPath string) (store.DB, error) {
 	tmp, err := os.MkdirTemp("", "saker-metrics-ledger-*")
 	if err != nil {
@@ -390,10 +344,6 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// readDecisions parses decisions.jsonl tolerantly: a missing file is not an
-// error (older or non-commander projects have none), invalid lines are counted
-// and skipped. A trailing partial line therefore degrades to one malformed count
-// instead of losing the whole measure.
 func readDecisions(path string) ([]metrics.Decision, bool, int, []string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -426,10 +376,6 @@ func readDecisions(path string) ([]metrics.Decision, bool, int, []string) {
 	return out, true, malformed, warnings
 }
 
-// readOperatorScope parses the P0-4 append-only operator-scope.jsonl by its
-// published schema. A missing file is a normal historical state and is reported
-// as absent; malformed lines are counted and skipped (the file is append-only,
-// so a crash can leave a partial tail line).
 func readOperatorScope(path string) ([]metrics.OperatorScopeEntry, bool, int, []string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -462,13 +408,6 @@ func readOperatorScope(path string) ([]metrics.OperatorScopeEntry, bool, int, []
 	return out, true, malformed, warnings
 }
 
-// readRunJournals parses <project>/runs/*.jsonl, the run event journals the
-// capability-use metrics read. The file name (minus .jsonl) is the run id. A
-// missing directory is a normal historical state (runs from before journals were
-// written) and is reported as absent; unreadable files and malformed rows are
-// counted/skipped, never guessed at. Only rows whose kind the metrics consume
-// are decoded into full events (the rest are counted but not retained), so a
-// large journal does not become a second in-memory copy.
 func readRunJournals(projectDir string) ([]metrics.RunJournal, bool, []string) {
 	dir := filepath.Join(projectDir, "runs")
 	entries, err := os.ReadDir(dir)
@@ -514,8 +453,6 @@ func readOneJournal(path, runID string) (metrics.RunJournal, string, error) {
 		if len(line) == 0 {
 			continue
 		}
-		// Decode only the discriminator first: non-capability events (message,
-		// tool_call, raw, …) are the bulk of a journal and are not retained.
 		var head struct {
 			Kind string `json:"kind"`
 		}
@@ -541,11 +478,6 @@ func readOneJournal(path, runID string) (metrics.RunJournal, string, error) {
 	return j, warning, nil
 }
 
-// readTrafficCaptures parses the HTTP capture index (<project>/cases/.http/
-// *.json, one internal/traffic.Capture per row). The body files (.pb) are not
-// read: the coverage metric only needs the index's structured flags and byte
-// counters. A missing directory is a normal project without HTTP observation;
-// malformed index rows are counted and skipped.
 func readTrafficCaptures(projectDir string) ([]metrics.CaptureRecord, bool, int, []string) {
 	dir := filepath.Join(projectDir, "cases", ".http")
 	entries, err := os.ReadDir(dir)
@@ -578,10 +510,6 @@ func readTrafficCaptures(projectDir string) ([]metrics.CaptureRecord, bool, int,
 	return records, true, malformed, warnings
 }
 
-// fingerprintSources hashes the read set (missing files are recorded as "-") so
-// the command can state whether any source byte changed while it was reading.
-// Top-level files are fingerprinted by name; the capability-use trees are walked
-// for exactly the extensions the readers consume.
 func fingerprintSources(projectDir string) (map[string]string, error) {
 	out := make(map[string]string, len(readSourceNames))
 	for _, name := range readSourceNames {
@@ -640,9 +568,6 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// diffFingerprints lists the read-set entries whose bytes (or presence) differ
-// between the two passes, in a stable order. It iterates the union so appearing
-// or disappearing journal/capture files are reported too.
 func diffFingerprints(before, after map[string]string) []string {
 	seen := make(map[string]bool, len(before)+len(after))
 	names := make([]string, 0, len(before)+len(after))

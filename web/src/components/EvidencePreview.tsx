@@ -21,23 +21,6 @@ import {
 import { redirectToLogin } from '@/lib/api'
 import { fmtBytes, fmtTime, shortID } from '@/lib/format'
 
-/**
- * Clicking an evidence row opens this sheet: the bytes are read for the operator
- * instead of being pushed to the browser's download tray. Downloading is an
- * explicit second action (the header button), so "look at it" and "save it"
- * stop being the same click.
- *
- * It takes a PreviewFile rather than a ledger Evidence so the evidence page, the
- * graph inspector and the vulnerability library's copied evidence share one
- * reading surface. Evidence is untrusted by definition (a captured response
- * body, a dumped binary): nothing here is ever inserted as markup. Readable
- * content goes into a <pre> as text, images/pdf are handed to the browser's own
- * viewer, and inline HTML evidence shows as source — a preview must not execute
- * the target's script in the console origin.
- *
- * The fixed header identifies the file. The scrollable body sits between the
- * header and the source metadata.
- */
 export function EvidencePreview({
   file,
   onOpenChange,
@@ -82,8 +65,6 @@ function PreviewBody({ file }: { file: PreviewFile }) {
 
     void (async () => {
       try {
-        // Check embedded project files before the browser viewer opens them.
-        // Text reads carry the same integrity result on the bounded response.
         const res = await fetch(contentURL, {
           method: embedded ? 'HEAD' : 'GET',
           headers: embedded ? undefined : { Range: `bytes=0-${EVIDENCE_PREVIEW_BYTES - 1}` },
@@ -115,9 +96,6 @@ function PreviewBody({ file }: { file: PreviewFile }) {
           })
           return
         }
-        // A library copy has no ledger size; the Content-Range total is the
-        // server's own measurement of the same file, so it can answer "is this
-        // the whole thing" without inventing metadata.
         const total = contentRangeTotal(res.headers.get('Content-Range'))
         setPreview({
           state: 'text',
@@ -261,13 +239,6 @@ function PreviewBody({ file }: { file: PreviewFile }) {
   )
 }
 
-/**
- * Bytes → text, or null when the file is binary. The stored mime is not enough:
- * most captured HTTP bodies are registered as application/octet-stream, so the
- * content itself decides. NUL is the hard signal; a high share of C0 controls
- * means binary. UTF-8 is tried strictly, then GBK (the usual Chinese-target
- * response encoding) before giving up.
- */
 function decodeText(bytes: Uint8Array): string | null {
   if (bytes.length === 0) return ''
   const sample = bytes.subarray(0, Math.min(bytes.length, 8192))

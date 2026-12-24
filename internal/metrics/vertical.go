@@ -1,24 +1,5 @@
 package metrics
 
-// P0-5 vertical metrics: seven read-only, machine-checkable measurements over a
-// committed ledger snapshot plus the project sidecar files. The taskbook asks for
-// measurements, not goals: every metric is "只记录、不设阈值", carries its own
-// definition string, and says explicitly when the available structured data
-// cannot support it (unavailable reason) instead of substituting a keyword guess.
-//
-// The functions here are pure: the caller (cmd/saker-metrics) does all file IO and
-// passes a Snapshot. That keeps the unit tests off the real data directory and
-// makes "source data zero writes" a property of the caller, testable in isolation.
-//
-// Ground rules (AGENTS.md):
-//   - structured fields only: run purpose/status/window, ledger note writes and
-//     notebook versions, message delivery rows, verifier timing fields, and the
-//     explicit operator-scope sidecar. No title/summary/tag keyword rules, no
-//     model-name special cases.
-//   - a missing structured signal is reported as unavailable with a reason; it
-//     is never reconstructed from prose.
-//   - token counts are not part of these metrics and no threshold is applied.
-
 import (
 	"encoding/json"
 	"math"
@@ -30,32 +11,17 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// SchemaVersion is the stable output contract of Compute. Bump it when a metric
-// key, unit or numerator/denominator meaning changes.
-//
-// v2 appends the P3-H capability-use metrics (orders 8-13, capability.go); the
-// seven v1 metrics keep their keys, units, orders and numerator/denominator
-// meanings, so a v1 consumer that reads them by key is unaffected.
-//
-// v3 rewrites the denominator of orders 4 and 6 from the removed fact state
-// "verified" to the facts' recorded state: orders 4 and 6 now count active
-// (not withdrawn) vuln/cred conclusions. Keys, orders and units stay the same;
-// a v2 consumer that reads the value must read the new definition too.
 const SchemaVersion = 3
 
-// Metric keys, in taskbook order.
 const (
-	KeyHandoffReceiptValidRate               = "handoff_receipt_valid_rate"
-	KeyFactsAfterStop                        = "facts_after_stop"
-	KeyUnconsumedVerifiedFacts               = "unconsumed_verified_facts"
-	KeyDirectionStallRate                    = "direction_stall_rate"
-	KeyEnvironmentMisjudgementRatio          = "environment_misjudgement_ratio"
-	KeyReviewQueueAndExecutionMS             = "review_queue_and_execution_ms"
+	KeyHandoffReceiptValidRate      = "handoff_receipt_valid_rate"
+	KeyFactsAfterStop               = "facts_after_stop"
+	KeyUnconsumedVerifiedFacts      = "unconsumed_verified_facts"
+	KeyDirectionStallRate           = "direction_stall_rate"
+	KeyEnvironmentMisjudgementRatio = "environment_misjudgement_ratio"
+	KeyReviewQueueAndExecutionMS    = "review_queue_and_execution_ms"
 )
 
-// Metric is one measurement. Value is nil exactly when Unavailable is non-empty;
-// for a count metric Value equals Numerator, for a rate or mean it is derived
-// from Numerator/Denominator and rounded so the JSON is stable.
 type Metric struct {
 	Key         string           `json:"key"`
 	Order       int              `json:"order"`
@@ -70,17 +36,12 @@ type Metric struct {
 	Details     []Detail         `json:"details,omitempty"`
 }
 
-// Detail is one named secondary number of a metric (counts, medians, maxima).
 type Detail struct {
 	Name  string  `json:"name"`
 	Value float64 `json:"value"`
 	Unit  string  `json:"unit"`
 }
 
-// Snapshot is the complete read-only input of Compute: one committed ledger and
-// the project files that carry structured control-plane records. Present flags
-// distinguish "file absent" from "file present but empty" so a metric can say
-// why it is unavailable instead of silently reporting zero.
 type Snapshot struct {
 	DB store.DB
 
@@ -92,9 +53,6 @@ type Snapshot struct {
 	OperatorScopePresent   bool
 	OperatorScopeMalformed int
 
-	// Capability-use sources (P3-H). The caller parses <project>/runs/*.jsonl and
-	// <project>/cases/.http/*.json and passes the structured rows; malformed rows
-	// are counted by the caller or per source, never guessed at here.
 	Journals        []RunJournal
 	JournalsPresent bool
 
@@ -103,9 +61,6 @@ type Snapshot struct {
 	CapturesMalformed int
 }
 
-// Decision mirrors the structured fields of one line of <project>/decisions.jsonl
-// (internal/decider.Decision). Only the fields the vertical metrics use are
-// modelled; the project file is a control-plane record, not a second fact store.
 type Decision struct {
 	RunID          string           `json:"run_id,omitempty"`
 	Handoff        bool             `json:"handoff,omitempty"`
@@ -116,17 +71,12 @@ type Decision struct {
 	At             time.Time        `json:"at,omitempty"`
 }
 
-// DecisionAction is one ledger mutation the round's API handler recorded.
 type DecisionAction struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id,omitempty"`
 	Text string `json:"text,omitempty"`
 }
 
-// OperatorScopeEntry is one line of <project>/operator-scope.jsonl (P0-4
-// contract). Only kind, at and entity_refs participate in metrics; the other
-// fields are parsed so a malformed row is still visible and so the file is read
-// per its published contract.
 type OperatorScopeEntry struct {
 	V          int       `json:"v"`
 	ID         string    `json:"id"`
@@ -139,10 +89,6 @@ type OperatorScopeEntry struct {
 	Note       string    `json:"note,omitempty"`
 }
 
-// Compute returns the metrics in taskbook order: the six P0-5 vertical
-// metrics (orders 1-7) followed by the appended P3-H capability-use metrics
-// (orders 8-13). It is deterministic for a given Snapshot; Maps are encoded with
-// sorted keys by encoding/json.
 func Compute(s Snapshot) []Metric {
 	out := []Metric{
 		metricHandoffReceiptValid(s),
@@ -161,8 +107,6 @@ func Compute(s Snapshot) []Metric {
 	sort.Slice(out, func(i, j int) bool { return out[i].Order < out[j].Order })
 	return out
 }
-
-// ---- shared helpers -------------------------------------------------------
 
 func f64(v float64) *float64 { return &v }
 
@@ -219,9 +163,6 @@ func detailMS(name string, v float64) Detail {
 	return Detail{Name: name, Value: round(v, 3), Unit: "ms"}
 }
 
-// notebookWrite is one version of the commander notebook as recovered from the
-// ledger's version history. It is the structured memory of every handoff attempt:
-// a handoff round is expected to write one of these.
 type notebookWrite struct {
 	Version uint64
 	Writer  string
@@ -293,8 +234,6 @@ func notebookWriteInWindow(r model.Run, writes []notebookWrite) bool {
 	return false
 }
 
-// ---- 1. handoff receipt valid rate ---------------------------------------
-
 func metricHandoffReceiptValid(s Snapshot) Metric {
 	const key = KeyHandoffReceiptValidRate
 	m := Metric{
@@ -317,9 +256,6 @@ func metricHandoffReceiptValid(s Snapshot) Metric {
 	}
 	writes := notebookWrites(db)
 
-	// Attempts are keyed by commander run id; the evidence basis is kept for the
-	// breakdown so a reader can see whether a round came from the ledger window
-	// or the structured decision flag.
 	basis := map[string]map[string]bool{}
 	addBasis := func(runID, b string) {
 		if runID == "" {
@@ -337,8 +273,6 @@ func metricHandoffReceiptValid(s Snapshot) Metric {
 		}
 		addBasis(d.RunID, "decisions_handoff")
 		if d.HandoffReceipt != nil {
-			// The decision file is append-only and chronological, so the last
-			// receipt seen for a run is the one that run settled with.
 			decReceipt[d.RunID] = d.HandoffReceipt
 		}
 	}
@@ -412,9 +346,6 @@ func metricHandoffReceiptValid(s Snapshot) Metric {
 	return m
 }
 
-// validHandoffReceipt recomputes receipt validity from the committed ledger, not
-// from the decision log's claim. The decision receipt is only cross-checked: a
-// log line cannot make an operator-written note into a commander handoff.
 func validHandoffReceipt(r model.Run, writes []notebookWrite, recorded *model.NoteRef) (bool, string) {
 	if r.Status != model.RunDone {
 		return false, "run_not_done"
@@ -454,16 +385,12 @@ func validHandoffReceipt(r model.Run, writes []notebookWrite, recorded *model.No
 	return true, ""
 }
 
-// ---- 2. operator instruction consumption latency -------------------------
-
 func executionStart(r model.Run) time.Time {
 	if r.ExecutionStartedAt != nil {
 		return *r.ExecutionStartedAt
 	}
 	return r.StartedAt
 }
-
-// ---- 3. facts after stop --------------------------------------------------
 
 func metricFactsAfterStop(s Snapshot) Metric {
 	const key = KeyFactsAfterStop
@@ -536,18 +463,10 @@ func metricFactsAfterStop(s Snapshot) Metric {
 	return m
 }
 
-// ---- 4. unconsumed verified facts ----------------------------------------
-
-// conclusionKind is the report-bound conclusion kinds (vuln, cred). The fact
-// model no longer carries a review state, so "conclusion" is a recorded kind,
-// not a verdict; a withdrawn row stops being a conclusion for these metrics.
 func conclusionKind(kind string) bool { return kind == "vuln" || kind == "cred" }
 
 func metricUnconsumedVerifiedFacts(s Snapshot) Metric {
 	const key = KeyUnconsumedVerifiedFacts
-	// The key keeps its historical name so consumers that read metrics by key do
-	// not break; the numerator/denominator meaning is the active-conclusion one
-	// described below (metrics.SchemaVersion 3).
 	m := Metric{
 		Key:   key,
 		Order: 3,
@@ -612,8 +531,6 @@ func metricUnconsumedVerifiedFacts(s Snapshot) Metric {
 	}
 	return m
 }
-
-// ---- 5. direction stall rate ---------------------------------------------
 
 func metricDirectionStall(s Snapshot) Metric {
 	const key = KeyDirectionStallRate
@@ -702,8 +619,6 @@ func metricDirectionStall(s Snapshot) Metric {
 	return m
 }
 
-// ---- 6. environment misjudgement ratio -----------------------------------
-
 func metricEnvironmentMisjudgement(s Snapshot) Metric {
 	const key = KeyEnvironmentMisjudgementRatio
 	m := Metric{
@@ -737,8 +652,6 @@ func metricEnvironmentMisjudgement(s Snapshot) Metric {
 	}
 	return m
 }
-
-// ---- 7. review queue and execution time ---------------------------------
 
 func metricReviewTiming(s Snapshot) Metric {
 	const key = KeyReviewQueueAndExecutionMS
@@ -791,8 +704,6 @@ func metricReviewTiming(s Snapshot) Metric {
 		} else if started {
 			queueMissing++
 		} else if r.Status == model.RunCanceled {
-			// Canceled while queued: the still-queued run must keep its queue
-			// time; a missing value is reported, not reconstructed.
 			canceledQueuedNoQueue++
 		}
 		switch {

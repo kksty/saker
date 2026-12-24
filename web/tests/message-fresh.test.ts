@@ -1,9 +1,3 @@
-// The live message page's "new message" baseline (lib/message-fresh.ts).
-//
-// A page load, a reconnect or a refresh returns the same message ids again. Only
-// ids that were not in the previous snapshot may count as new, and the first
-// observation only seeds the baseline (docs/03 §9.5: the same message must not be
-// counted as new again after a refresh).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { freshKeysSince, keySnapshot, NO_FRESH_KEYS } from '../src/lib/message-fresh.ts'
@@ -36,7 +30,6 @@ test('a missing list keeps the previous baseline instead of resetting it', () =>
   assert.equal(keySnapshot(undefined, keyOf), null)
   const baseline = keySnapshot(rows, keyOf)!
   assert.equal(keySnapshot(undefined, keyOf) ?? baseline, baseline)
-  // Rows dropping out of the window do not become "new" when they return.
   const later = [{ id: 'm2' }]
   const next = keySnapshot(later, keyOf)!
   assert.equal(freshKeysSince(next, rows, keyOf).has('m1'), true)

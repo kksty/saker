@@ -12,9 +12,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Archived rows may carry a total with no split, an explicit zero, or a
-// missing total. The previous reader made an omitted split look like zero and
-// could not distinguish an explicit zero total from a missing one.
 func TestUsageBreakdownKeepsJudgeFieldPresence(t *testing.T) {
 	s, _ := newBindingServer(t)
 	dir := filepath.Join(s.DataDir, "runs")
@@ -52,8 +49,6 @@ func TestUsageBreakdownKeepsJudgeFieldPresence(t *testing.T) {
 	}
 }
 
-// An unattributed row could belong to the empty lane. Keep the known lane's
-// observed subtotal without inferring zero for the lane with uncertain data.
 func TestUsageBreakdownKeepsUnattributedJudgeLaneUnknown(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander"})
@@ -79,8 +74,6 @@ func TestUsageBreakdownKeepsUnattributedJudgeLaneUnknown(t *testing.T) {
 	}
 }
 
-// mustBucketInt reads a reported bucket field; nil means "not reported", which
-// is a test failure only when a number was required.
 func mustBucketInt(t *testing.T, label string, p *int) int {
 	t.Helper()
 	if p == nil {
@@ -89,7 +82,6 @@ func mustBucketInt(t *testing.T, label string, p *int) int {
 	return *p
 }
 
-// findJournalKind returns the first journal row with the given kind.
 func findJournalKind(t *testing.T, dir, runID, kind string) map[string]any {
 	t.Helper()
 	for _, row := range readJournalFileLines(t, dir, runID) {
@@ -101,11 +93,6 @@ func findJournalKind(t *testing.T, dir, runID, kind string) map[string]any {
 	return nil
 }
 
-// TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge pins the whole
-// contract: ledger purposes fill commander/executor/support; review/report runs
-// are support, not executor; judge_usage rows in the project journal fill the
-// JEV/LLM split; the three roll-ups are the documented additions. A run's own
-// kind=usage row in the same journal must not be read as judge spend.
 func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 	s, _ := newBindingServer(t)
 	add := func(purpose string, usage model.Usage, tokens int) model.Run {
@@ -126,8 +113,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 	add("verifier", model.Usage{InputTokens: 30, OutputTokens: 10, TotalTokens: 50, Requests: 2, Known: true}, 50)
 	add("report", model.Usage{InputTokens: 4, OutputTokens: 3, TotalTokens: 7, Requests: 1, Known: true}, 7)
 
-	// One real project journal with the two judge rows and the run's own usage
-	// row, written through the production journal writer.
 	openTestJournal(t, s, commander.ID)
 	for _, ev := range []executor.Event{
 		{Kind: executor.KindUsage, Tokens: 150, InputTokens: 100, OutputTokens: 50, UsageRequests: 1},
@@ -142,8 +127,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 	}
 	s.closeJournal(commander.ID)
 
-	// The journal row is the contract the breakdown scans: kind, judge, the
-	// documented input/output/total names, emitter and session/turn identity.
 	row := findJournalKind(t, s.DataDir, commander.ID, executor.KindJudgeUsage)
 	if row["judge"] != executor.JudgeJEV || row["emitter"] != executor.EmitterGuardrail {
 		t.Fatalf("judge row identity = %+v", row)
@@ -179,7 +162,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 		t.Fatalf("commander calls = %d", calls)
 	}
 
-	// executor: only Purpose "" / "executor" (two direction runs).
 	if runs := mustBucketInt(t, "executor.runs", got.Executor.Runs); runs != 2 {
 		t.Fatalf("executor runs = %d", runs)
 	}
@@ -187,7 +169,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 		t.Fatalf("executor total = %d, want 700", total)
 	}
 
-	// support: review/report runs, kept out of executor but listed honestly.
 	if runs := mustBucketInt(t, "support.runs", got.Support.Runs); runs != 2 {
 		t.Fatalf("support runs = %d", runs)
 	}
@@ -204,7 +185,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 		t.Fatalf("executor_total calls = %d", calls)
 	}
 
-	// judge: JEV and LLM apart, then their total.
 	if total := mustBucketInt(t, "judge.jev.total", got.Judge.JEV.Total); total != 15 {
 		t.Fatalf("JEV total = %d", total)
 	}
@@ -221,8 +201,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 		t.Fatalf("judge calls = %d", calls)
 	}
 
-	// The documented roll-ups: combined = commander + executor_total,
-	// all = combined + judge, and the judge is NOT part of executor or combined.
 	if total := mustBucketInt(t, "combined.total", got.Combined.Total); total != 907 {
 		t.Fatalf("combined total = %d, want 907", total)
 	}
@@ -250,10 +228,6 @@ func TestUsageBreakdownSplitsCommanderExecutorSupportAndJudge(t *testing.T) {
 	}
 }
 
-// TestUsageBreakdownRunsWithoutJournalReportsRunUsageAndNoJudge: run usage comes
-// from the ledger and needs no journal; the judge only exists in journals, so its
-// absence is reported as unavailable (and all, which needs the judge, is not
-// guessed).
 func TestUsageBreakdownRunsWithoutJournalReportsRunUsageAndNoJudge(t *testing.T) {
 	s, _ := newBindingServer(t)
 	for _, run := range []model.Run{
@@ -299,9 +273,6 @@ func TestUsageBreakdownRunsWithoutJournalReportsRunUsageAndNoJudge(t *testing.T)
 	}
 }
 
-// TestUsageBreakdownEmptyProjectIsHonest: an empty ledger plus no journal must
-// not look like measured zeros. Counts are still reported (0 runs is true);
-// every token number is absent and `unavailable` says why.
 func TestUsageBreakdownEmptyProjectIsHonest(t *testing.T) {
 	s, _ := newBindingServer(t)
 	w := call(t, s, http.MethodGet, "/api/usage/breakdown", nil)
@@ -334,8 +305,6 @@ func TestUsageBreakdownEmptyProjectIsHonest(t *testing.T) {
 	}
 }
 
-// TestUsageBreakdownUnknownRunUsageIsFlagged: a run whose harness never reported
-// usage must be visible as unknown, not counted as a measured zero.
 func TestUsageBreakdownUnknownRunUsageIsFlagged(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if _, err := s.Store.AddRun(model.Run{
@@ -362,7 +331,6 @@ func TestUsageBreakdownUnknownRunUsageIsFlagged(t *testing.T) {
 	if got.Executor.Total != nil {
 		t.Fatalf("an all-unknown executor bucket must not report a token total: %+v", got.Executor)
 	}
-	// The combined total would need the unknown executor side; it stays absent.
 	if got.Combined.Total != nil {
 		t.Fatalf("combined invented a total with an unknown side: %+v", got.Combined)
 	}
@@ -375,8 +343,6 @@ func TestUsageBreakdownUnknownRunUsageIsFlagged(t *testing.T) {
 	}
 }
 
-// TestUsageBreakdownOldJournalWithoutJudgeRowsSaysUnknown: journal exists (so run
-// usage is journalable) but has no judge_usage row — the split is unknown, not 0.
 func TestUsageBreakdownOldJournalWithoutJudgeRowsSaysUnknown(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{
@@ -418,8 +384,6 @@ func TestUsageBreakdownOldJournalWithoutJudgeRowsSaysUnknown(t *testing.T) {
 	}
 }
 
-// Usage.Known covers token measurements, so gating the request counters on
-// it used to discard already-observed calls when an entire run went unmeasured.
 func TestUsageBreakdownRetainsRequestCountsWhenTokensAreMissing(t *testing.T) {
 	s, _ := newBindingServer(t)
 	var runs []model.Run

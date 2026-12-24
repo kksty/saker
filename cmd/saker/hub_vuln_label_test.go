@@ -15,8 +15,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// setupLabeledProject builds a hub with a pooled-style project and a library,
-// records one vuln fact, and returns the pieces the tests need.
 func setupLabeledProject(t *testing.T) (*hub, *project.Project, *vulnlib.Library) {
 	t.Helper()
 	lib, err := vulnlib.Open(t.TempDir())
@@ -37,9 +35,6 @@ func setupLabeledProject(t *testing.T) (*hub, *project.Project, *vulnlib.Library
 	return h, p, lib
 }
 
-// Labels live in the library across startup replays: backfill re-mirrors every
-// vuln fact after a restart, and a re-declaration must refresh the entry's
-// content while the operator's label and labeled_at survive untouched.
 func TestVulnLabelSurvivesBackfillAndRedeclaration(t *testing.T) {
 	h, p, _ := setupLabeledProject(t)
 	h.recordVuln(p, model.Fact{
@@ -56,8 +51,6 @@ func TestVulnLabelSurvivesBackfillAndRedeclaration(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.Changed != 1 || len(res.Labeled) != 1 || res.Labeled[0].LabeledAt.IsZero() {
 		t.Fatalf("label result = %+v err=%v", res, err)
 	}
-	// Record the exact timestamp returned by POST so we can prove backfill does
-	// not shift labeled_at (checking IsZero alone would miss a silent overwrite).
 	labeledAt := res.Labeled[0].LabeledAt
 
 	h.backfill(p)
@@ -78,8 +71,6 @@ func TestVulnLabelSurvivesBackfillAndRedeclaration(t *testing.T) {
 		t.Fatalf("entry after backfill = %+v, want label=%q labeled_at=%v", page.Vulns[0], vulnlib.LabelConfirmed, labeledAt)
 	}
 
-	// The entry's content is the latest declaration: a corrected title takes
-	// effect, but the label fields are not the fact's and must not move.
 	h.recordVuln(p, model.Fact{
 		ID: "f_1", Kind: "vuln", Title: "越权读任意订单", Severity: model.SeverityCritical,
 	}, nil)
@@ -101,9 +92,6 @@ func TestVulnLabelSurvivesBackfillAndRedeclaration(t *testing.T) {
 	}
 }
 
-// The three hub routes must expose the vulnlib wire shapes: filtered page with
-// facet counts, CSV export with attachment headers and BOM, and a 404 with
-// unknown_ids for unresolvable label targets.
 func TestVulnRoutesThroughHubShape(t *testing.T) {
 	h, p, _ := setupLabeledProject(t)
 	for _, title := range []string{"SQL 注入", "弱口令", "XSS"} {
@@ -164,9 +152,6 @@ func TestVulnRoutesThroughHubShape(t *testing.T) {
 	}
 }
 
-// Deleting a project keeps its labeled entries in the library: the entry comes
-// back orphaned with the label and timestamp unchanged, and the operator can
-// still relabel it through the API.
 func TestDeleteProjectPreservesLabeledVulnEntries(t *testing.T) {
 	mgr, err := project.OpenPooled(filepath.Join(t.TempDir(), "projects"))
 	if err != nil {
@@ -211,7 +196,6 @@ func TestDeleteProjectPreservesLabeledVulnEntries(t *testing.T) {
 	}
 	labeledAt := page.Vulns[0].LabeledAt
 
-	// The orphaned entry is still relabelable by id.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label",
 		strings.NewReader(`{"ids":["`+page.Vulns[0].ID+`"],"label":"fixed"}`)))

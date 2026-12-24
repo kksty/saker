@@ -1,17 +1,5 @@
 package store
 
-// Curation of the playbook table: an explicit text edit, archival, restore or
-// retirement is open to the operator, the commander and an executor. The tests
-// below pin the two rules that make it safe to share: the edit is narrower than
-// the row, and confirmation belongs to a content version plus evidence — never to
-// the file's writer.
-//
-// The role-based table this file used to hold ("executor edits confirmed keeps
-// confirmed, operator/commander edits demote") pinned the bug: an executor could
-// change the applicability without new evidence and the row stayed confirmed.
-// The table now varies the content change and the cited basis instead of the
-// curator.
-
 import (
 	"errors"
 	"os"
@@ -28,10 +16,6 @@ func editTags(tags []string) *[]string { return &tags }
 
 func editFactIDs(ids []string) *[]string { return &ids }
 
-// contentConfirmedRow creates one sourced row in the requested status. A
-// confirmed row carries exactly one receipt written for its content v0; a
-// candidate has provenance but no receipt; a retired row was confirmed first and
-// then retired.
 func contentConfirmedRow(t *testing.T, s *Store, title, status string) (model.Playbook, model.Fact) {
 	t.Helper()
 	src := mustVerifiedSource(t, s, "来源-"+title)
@@ -60,12 +44,6 @@ func contentConfirmedRow(t *testing.T, s *Store, title, status string) (model.Pl
 	return p, src
 }
 
-// An explicit edit writes only the fields it names. Everything a later
-// declaration matches on — title and provenance — and every receipt already on
-// the row is left exactly as written, and the edit survives a restart.
-//
-// This is the formatting-only shape: re-tagging changes classification, not the
-// assertion, so the content version and the confirmed label must both survive.
 func TestPlaybookEditWritesOnlyNamedFieldsAndKeepsProvenance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := Open(path)
@@ -129,13 +107,6 @@ func TestPlaybookEditWritesOnlyNamedFieldsAndKeepsProvenance(t *testing.T) {
 	}
 }
 
-// Status follows the content and the evidence, not the curator. Each row in the
-// table starts from one sourced, confirmed content version (or a candidate /
-// retired one where named); the edit either keeps the assertion (tags,
-// whitespace) or changes it. A changed assertion bumps the content version and a
-// confirmed row becomes a candidate — whoever wrote it — while the old receipt
-// and its binding stay in the history untouched. A changed assertion that also
-// cites qualified facts is a new confirmation.
 func TestPlaybookEditStatusFollowsContentAndEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -145,12 +116,9 @@ func TestPlaybookEditStatusFollowsContentAndEvidence(t *testing.T) {
 		wantStatus   string
 		wantVersion  uint64
 		wantReceipts int
-		wantReason   string // substring of the last curation reason; "" = none
+		wantReason   string
 	}{
 		{
-			// The regression this rule exists to close: the executor's own
-			// identity no longer keeps a confirmed label on text it never had
-			// evidence for.
 			name:  "executor changes the applicability without new evidence",
 			start: model.PlaybookConfirmed, by: "pt_in_1",
 			edit:        func(model.Fact) PlaybookEdit { return PlaybookEdit{When: editString("当条件 B")} },
@@ -200,9 +168,6 @@ func TestPlaybookEditStatusFollowsContentAndEvidence(t *testing.T) {
 			wantVersion: 1, wantReceipts: 1, wantReason: "实质性改写",
 		},
 		{
-			// Evidence decides, not the role: an operator rewriting the assertion
-			// and citing the row's qualified source produces the same new receipt
-			// an executor declaration would.
 			name:  "operator rewrites and cites the existing source",
 			start: model.PlaybookConfirmed, by: "operator",
 			edit: func(src model.Fact) PlaybookEdit {
@@ -238,8 +203,6 @@ func TestPlaybookEditStatusFollowsContentAndEvidence(t *testing.T) {
 			if len(got.Confirmations) != tc.wantReceipts {
 				t.Fatalf("receipts = %d, want %d: %+v", len(got.Confirmations), tc.wantReceipts, got.Confirmations)
 			}
-			// Append-only history: every pre-edit receipt is still byte-identical,
-			// whatever happened to the label.
 			for i, before := range beforeReceipts {
 				if !reflect.DeepEqual(got.Confirmations[i], before) {
 					t.Fatalf("receipt %d was rewritten: %+v -> %+v", i, before, got.Confirmations[i])
@@ -273,7 +236,6 @@ func TestPlaybookEditStatusFollowsContentAndEvidence(t *testing.T) {
 					t.Fatalf("a rewritten row did not expose content_changed: %+v", annotated)
 				}
 			}
-			// The new receipt, when one was appended, binds the resulting content.
 			if len(got.Confirmations) > len(beforeReceipts) {
 				newest := got.Confirmations[len(got.Confirmations)-1]
 				if newest.ContentVersion != got.ContentVersion || newest.ContentHash != got.ContentDigest() {
@@ -287,10 +249,6 @@ func TestPlaybookEditStatusFollowsContentAndEvidence(t *testing.T) {
 	}
 }
 
-// A rewrite may cite evidence, but only evidence the ledger can stand behind:
-// each cited fact must exist, be a reviewable kind, carry original evidence and
-// not be withdrawn. A refused citation writes nothing — not the text, not the
-// provenance, not a receipt — so the caller cannot half-apply a confirmation.
 func TestPlaybookEditReconfirmsOnlyWithQualifiedEvidence(t *testing.T) {
 	mk := func(t *testing.T, s *Store) (model.Playbook, model.Fact, model.Fact) {
 		t.Helper()
@@ -378,9 +336,6 @@ func TestPlaybookEditReconfirmsOnlyWithQualifiedEvidence(t *testing.T) {
 	})
 }
 
-// helper fixtures for the evidence-refusal cases above: the ordinary test store
-// helpers live in other files, but these cases must build a fact with a chosen
-// kind/evidence shape.
 func mustFactForTest(t *testing.T, s *Store, f model.Fact) model.Fact {
 	t.Helper()
 	out, err := s.AddFact(f)
@@ -399,9 +354,6 @@ func proofEvidenceForTest(t *testing.T, s *Store) string {
 	return ev.ID
 }
 
-// The version check is the only thing standing between two writers and a lost
-// edit: a stale expected time is refused without touching the row, and an
-// unknown id is absent rather than silently created.
 func TestPlaybookEditRefusesStaleVersionAndUnknownID(t *testing.T) {
 	s := open(t)
 	p, _, err := s.UpsertPlaybook(model.Playbook{Title: "并发写法", When: "w", Doc: "old", Origin: model.PlaybookFromExecutor})
@@ -421,8 +373,6 @@ func TestPlaybookEditRefusesStaleVersionAndUnknownID(t *testing.T) {
 	}
 }
 
-// Validation refuses rather than truncating: an explicit edit that is too long
-// tells the writer what did not land, unlike the declaration path which clips.
 func TestPlaybookEditValidatesBeforeWriting(t *testing.T) {
 	s := open(t)
 	p, _, err := s.UpsertPlaybook(model.Playbook{Title: "边界写法", When: "w", Doc: "old", Origin: model.PlaybookFromExecutor})
@@ -450,7 +400,6 @@ func TestPlaybookEditValidatesBeforeWriting(t *testing.T) {
 		t.Fatalf("a refused edit changed the row: %+v", stored)
 	}
 
-	// The boundary itself is accepted: 300 runes of when and 4000 of doc.
 	ok, err := s.EditPlaybook(p.ID, p.UpdatedAt, "operator", PlaybookEdit{
 		When: editString(strings.Repeat("长", 300)), Doc: editString(strings.Repeat("x", 4000)), Tags: editTags(nil),
 	})
@@ -465,9 +414,6 @@ func TestPlaybookEditValidatesBeforeWriting(t *testing.T) {
 	}
 }
 
-// Archive, restore and retire each leave one record; reasons travel on the
-// retirement only. A retirement with no expected version skips the check, which
-// is how the operator's console calls it.
 func TestPlaybookArchiveAndRetireAppendCurationRecords(t *testing.T) {
 	s := open(t)
 	p, _, err := s.UpsertPlaybook(model.Playbook{Title: "可整理打法", When: "w", Origin: model.PlaybookFromExecutor})
@@ -503,7 +449,6 @@ func TestPlaybookArchiveAndRetireAppendCurationRecords(t *testing.T) {
 		t.Fatalf("retire curation = %+v", last)
 	}
 
-	// No expected version: the console's retire call.
 	other, _, err := s.UpsertPlaybook(model.Playbook{Title: "控制台退役", When: "w", Origin: model.PlaybookFromExecutor})
 	if err != nil {
 		t.Fatal(err)
@@ -520,15 +465,9 @@ func TestPlaybookArchiveAndRetireAppendCurationRecords(t *testing.T) {
 	}
 }
 
-// Archival is not a rewrite: archive and restore keep the provenance, every
-// receipt (with its content binding), the curation history and the content
-// version exactly as they were, so the restored row can still be confirmed for
-// the content it was confirmed for.
 func TestArchiveRestorePreservesProvenanceAndConfirmation(t *testing.T) {
 	s := open(t)
 	p, _ := contentConfirmedRow(t, s, "归档保全", model.PlaybookConfirmed)
-	// Leave one curation record behind first, so the test can prove the archive
-	// and restore append after it instead of replacing the history.
 	var err error
 	if p, err = s.EditPlaybook(p.ID, p.UpdatedAt, "pt_in_1", PlaybookEdit{Tags: editTags([]string{"product:kept"})}); err != nil {
 		t.Fatal(err)
@@ -564,10 +503,6 @@ func TestArchiveRestorePreservesProvenanceAndConfirmation(t *testing.T) {
 	}
 }
 
-// An executor re-declaration is a new confirmation of what it now asserts: a
-// changed body bumps the content version and appends a receipt bound to it, while
-// the old receipt and its binding stay. Repeating the identical declaration does
-// not add a duplicate receipt.
 func TestExecutorRedeclarationBindsTheNewContentVersion(t *testing.T) {
 	s := open(t)
 	src := mustVerifiedSource(t, s, "来源事实")
@@ -603,7 +538,6 @@ func TestExecutorRedeclarationBindsTheNewContentVersion(t *testing.T) {
 		t.Fatal("the executor's re-declaration did not confirm the new content")
 	}
 
-	// Same content, same run: the receipt is not duplicated.
 	same, _, err := s.UpsertPlaybook(model.Playbook{
 		Title: p.Title, Doc: "第二步", Origin: model.PlaybookFromExecutor,
 		FromFactIDs: []string{src.ID}, SourceRunID: "run_2",

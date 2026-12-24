@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// A stale preparation (CAS on a status/run pair the row has moved past) must
-// not mutate a direction that already claimed a run, and must not bump the
-// revision: the claim is the newer fact.
 func TestStalePreparationCannotResetClaimedIntentOrWriteRevision(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "direction"})

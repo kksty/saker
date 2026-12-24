@@ -18,8 +18,6 @@ func TestLedgerIdentityHas35BitRandomPayload(t *testing.T) {
 	}
 }
 
-// NewCode is the shared generator behind both identifier families: it must hand
-// back exactly n base32 characters, never a prefix of a different width.
 func TestNewCodeReturnsRequestedWidth(t *testing.T) {
 	for _, n := range []int{6, 7, 12} {
 		if got := NewCode(n); len(got) != n {

@@ -1,14 +1,5 @@
 package main
 
-// Egress status for the console: what the scan node will dial, plus one probe
-// through a throwaway process using the same saved selection.
-//
-// The probe is deliberately sideways. Asking the live scan node would couple a
-// settings read to run state, and the node has no "test the current egress"
-// command; a fresh process with a probe-only document answers the operator's
-// real question ("can this machine still get out through this egress?") without
-// touching project data or the running hub.
-
 import (
 	"bytes"
 	"context"
@@ -28,13 +19,8 @@ import (
 )
 
 const (
-	// A direct or single-URL probe is one small HTTPS request; a subscription
-	// probe refetches the feed (up to 8 MiB) and may health-check nodes, so its
-	// result lives much longer.
 	egressProbeTTL    = 20 * time.Second
 	egressProbeSubTTL = 2 * time.Minute
-	// Budget covers process start + the clamp below; the curl call itself gets
-	// its own 10s ceiling so a wedged dial cannot hold the console request.
 	egressProbeBudget = 15 * time.Second
 	egressProbeLimit  = "10"
 	egressProbeTarget = "https://example.com/"
@@ -55,12 +41,6 @@ type egressReport struct {
 	ProbeError string       `json:"probe_error,omitempty"`
 }
 
-// egressProber owns the cached probe result and the one-at-a-time rule: a
-// 30-second status poll must not spawn a process per tick, and a forced probe
-// from the button must not run concurrently with one already in flight. The
-// cache lock is separate from the run lock so a poll read never waits behind a
-// subprocess: the chip on every page keeps answering with the last measurement
-// while the panel's forced probe is still running.
 type egressProber struct {
 	mu      sync.Mutex
 	runMu   sync.Mutex
@@ -91,8 +71,6 @@ func (p *egressProber) ttl(mode string) time.Duration {
 	return egressProbeTTL
 }
 
-// Cached returns the last result without starting work: the rail chip reads it
-// on every page, and browsing a project must not probe the network.
 func (p *egressProber) Cached() *egressProbe {
 	if p == nil {
 		return nil
@@ -106,9 +84,6 @@ func (p *egressProber) Cached() *egressProbe {
 	return &cached
 }
 
-// Probe returns the cached result while it is fresh, otherwise runs one. A nil
-// prober or a missing document is an error the console shows as "probe_error",
-// not as a red light: an un-runnable check is not a verdict about the network.
 func (p *egressProber) Probe(ctx context.Context, force bool, mode string) (*egressProbe, error) {
 	if p == nil || p.doc == nil {
 		return nil, errors.New("没有可用的探测配置")
@@ -118,14 +93,9 @@ func (p *egressProber) Probe(ctx context.Context, force bool, mode string) (*egr
 			return cached, nil
 		}
 	}
-	// One probe at a time. The cache lock is not held here: Cached and the
-	// non-forced callers above keep reading the previous result while a process
-	// runs.
 	p.runMu.Lock()
 	defer p.runMu.Unlock()
 	if !force {
-		// A probe that was already in flight when this caller arrived may have
-		// refreshed the cache; reuse it instead of running a second one.
 		if cached, ok := p.fresh(mode); ok {
 			return cached, nil
 		}
@@ -144,7 +114,6 @@ func (p *egressProber) Probe(ctx context.Context, force bool, mode string) (*egr
 	return &probe, nil
 }
 
-// fresh copies the cached probe when it is still within the mode's TTL.
 func (p *egressProber) fresh(mode string) (*egressProbe, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -173,8 +142,6 @@ func (p *egressProber) runProcess(ctx context.Context, doc []byte) (egressProbe,
 	cmd := exec.CommandContext(ctx, p.scanBin, "--config", config,
 		"curl", "-s", "-o", os.DevNull, "-m", egressProbeLimit,
 		"-w", "%{http_code}", egressProbeTarget)
-	// cwd is the throwaway directory so the scan writes its .cyber there; the
-	// probe document carries no data_dir, so it cannot reach the operator's.
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -213,13 +180,6 @@ func firstLine(text string) string {
 	return text
 }
 
-// serveEgress reports the saved selection plus the last probe. Only ?probe=1
-// starts a probe (the 检测 button, and the settings panel once on mount); every
-// other read is cache-only, so the rail chip shown on every page never turns
-// browsing into continuous outbound traffic.
-//
-// Operator-only by construction: agentRouteHidden hides every unlisted /api/
-// segment, so a harness session gets the same 404 it gets for /api/settings.
 func (h *hub) serveEgress(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -241,9 +201,6 @@ func (h *hub) serveEgress(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Query().Get("probe") != "1":
 		probe = h.egress.Cached()
 	case view.Refused:
-		// The scan exits before it can dial, so a probe would report a red
-		// measurement for a configuration that never reached the network. That
-		// is a check that cannot run, not an unreachable target.
 		report.ProbeError = "配置会被 scan 拒绝（" + view.Invalid + "），先修正后再检测"
 	default:
 		probe, err = h.egress.Probe(r.Context(), true, view.Mode)
@@ -259,8 +216,6 @@ func (h *hub) serveEgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
-// redactEgress keeps stored credentials out of probe output; the scan's own
-// error may echo the upstream URL.
 func (h *hub) redactEgress(text string) string {
 	if text == "" || h.settings == nil {
 		return text

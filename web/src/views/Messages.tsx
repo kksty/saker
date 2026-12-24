@@ -50,41 +50,21 @@ const STREAM_LABEL: Record<IOAStreamStatus, string> = {
   unavailable: '通信流不可用',
 }
 
-/** The React key of a raw IOA record; the fallback is the monotonic seq. */
 const nativeRecordKey = rawRecordKey
 
-/**
- * Keys that appeared since the previous snapshot of this list.
- *
- * The first snapshot only seeds the baseline: a page load, a filter
- * change or an instance/project toggle must not mark old history as "just
- * delivered". `seen` is then replaced by the current key set, so a refresh that
- * returns the same message ids is not counted as a new message, old rows
- * dropping out of the 200/500 window leave nothing behind, and a row hidden by
- * the sender/recipient filter and shown again later is still old — callers pass
- * the *unfiltered* list for that reason. The pure rule lives in
- * `lib/message-fresh.ts` so it can be tested without React.
- */
 function useFreshKeys<T>(items: readonly T[] | undefined, keyOf: (item: T) => string): ReadonlySet<string> {
   const keyRef = useRef(keyOf)
   keyRef.current = keyOf
   const seen = useRef<ReadonlySet<string> | null>(null)
   const fresh = useMemo(() => freshKeysSince(seen.current, items, keyRef.current), [items])
   useEffect(() => {
-    // A still-loading poll keeps the previous baseline instead of clearing it:
-    // the next real snapshot must not look like the first one.
     const next = keySnapshot(items, keyRef.current)
     if (next) seen.current = next
   }, [items])
   return fresh
 }
 
-/** Project conversation. IOA is the message store: the projection is the whole
- *  conversation, including its delivery position and reply edges. There is no
- *  ledger message chain to merge or reconcile. */
 export function Messages({ boardState, participantID, onClearParticipant, onOpenIntent }: {
-  /** The shell's board poll: the composer's paused/running hints and the refresh
-   *  after a send use it. The page used to poll the same endpoint itself. */
   boardState: AsyncState<BoardResponse>
   participantID?: string | null
   onClearParticipant?: () => void
@@ -96,8 +76,6 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
   const [recipient, setRecipient] = useState('all')
   const participants = usePoll(api.participants, 8000)
   const people = participants.data ?? []
-  // The project IOA projection is the conversation. Raw observations are the
-  // audit dialog only.
   const observed = useIOAStream()
 
   const [nativeOpen, setNativeOpen] = useState(false)
@@ -112,8 +90,6 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
   const [reveal, setReveal] = useState<ConversationReveal>()
   const presented = useRef<typeof views>()
   useLayoutEffect(() => {
-    // A filter change reveals existing history in full. Only a new live snapshot
-    // can start a reveal, and delivery-only updates leave a running reveal alone.
     if (presented.current === views) return
     presented.current = views
     const incoming = observed.liveUpdate && newestIncoming(visible, freshKeys)
@@ -328,8 +304,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
             )}
           </div>
 
-          {/* The single 下发 entry: the same component as the graph's right dock,
-              condensed to a chat bar so it does not cover the conversation. */}
+          { }
           <div
             ref={composerRef}
             className="saker-conversation-composer max-h-[min(46dvh,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-hairline @3xl:max-h-[46dvh]"
@@ -362,7 +337,6 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
   )
 }
 
-/** Keep the rows where both ends pass the page's sender/recipient filter. */
 function filterViews(
   views: readonly ProjectedMessageView[],
   sender: string,
@@ -463,8 +437,6 @@ function MechanicalNotices({ views }: { views: ProjectedMessageView[] }) {
 }
 
 function NativeRecords({ people }: { people: Participant[] }) {
-  // This dialog is the whole-instance audit; the project-scoped projection of
-  // the same records lives in the conversation timeline above.
   const observed = usePoll(api.instanceIOAObservations, 4000)
   const records = observed.data?.records ?? []
   const sessions = observed.data?.sessions ?? {}
@@ -505,15 +477,10 @@ function NativeRecords({ people }: { people: Participant[] }) {
   </div>
 }
 
-/** One raw IOA observation, rendered as direction + addressing facts + body. */
 function NativeMessage({ rec, maps, defer, fresh }: { rec: IOARecord; maps: RecordMaps; defer: boolean; fresh: boolean }) {
   const env = rec.envelope
   const view = describeRecord(rec, maps)
   const event = env?.event ?? ''
-  // "sending" is IOA's in-flight transport state. 中断式投递 was aimed at a turn
-  // that was running *at the moment the record was observed*; it is an event,
-  // not a state, so the dot marks it only while it is the fresh row instead of
-  // turning old history into a permanent marker.
   const live = env?.status === 'sending' || (fresh && Boolean(env?.interrupt))
   const chips: { key: string; node: ReactNode }[] = [
     { key: 'source', node: <span data-ioa-source-note>来源地址解析：{view.fromDetail}</span> },

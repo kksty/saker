@@ -1,38 +1,11 @@
 package metrics
 
-// P3-H capability-use metrics: five read-only measurements over the run journal
-// and the HTTP traffic capture index, appended after the P0-5 seven (six metric
-// keys: the round distribution is reported as a maximum and a mean). They answer
-// "was the capability used, and did its structured outcome work" without
-// touching the ledger schema:
-//
-//   - eval_pass_rate / eval_rounds_max / eval_rounds_avg: the harness
-//     evaluator's structured verdict on run journal status events
-//     (internal/executor.Event.EvalPass/EvalRound/EvalMaxRounds);
-//   - guardrail_actions: the tool-approval audit lines the API writes as
-//     kind=guardrail (internal/api/guardrail.go) plus the harness guardrail
-//     runtime's own verdicts, kind=guardrail_decision / kind=guardrail_review
-//     (internal/aopexec/guardrail.go);
-//   - traffic_body_coverage: the body-fidelity flags of preserved HTTP captures
-//     (internal/traffic.Capture.PreviewOnly/Truncated);
-//   - media_preserved: the kind=media rows the executor emits for preserved
-//     media (internal/aopexec/media.go, bytes carried in the event's Raw JSON).
-//
-// Ground rules are the same as vertical.go: only structured fields participate,
-// a missing signal is unavailable with a reason (except where the task says 0 is
-// the honest reading), no title/text/keyword classification happens, and no
-// threshold is applied. The caller does the file IO and passes the parsed rows
-// in the Snapshot, so a unit test can build journals/captures without touching a
-// real project directory.
-
 import (
 	"encoding/json"
 
 	"github.com/kksty/saker/internal/executor"
 )
 
-// Capability metric keys, appended to the P0-5 keys. Existing keys, units and
-// numerator/denominator meanings are unchanged.
 const (
 	KeyEvalPassRate        = "eval_pass_rate"
 	KeyEvalRoundsMax       = "eval_rounds_max"
@@ -42,7 +15,6 @@ const (
 	KeyMediaPreserved      = "media_preserved"
 )
 
-// Capability-use metric orders. Orders 1-7 are the P0-5 vertical metrics.
 const (
 	orderEvalPassRate        = 7
 	orderEvalRoundsMax       = 8
@@ -52,33 +24,19 @@ const (
 	orderMediaPreserved      = 12
 )
 
-// Journal event kinds owned by other packages (no import: internal/api and
-// internal/aopexec would create an import cycle through metrics).
 const (
-	journalKindGuardrail = "guardrail" // internal/api/guardrail.go
-	journalKindMedia     = "media"     // internal/aopexec/media.go (MediaKind)
+	journalKindGuardrail = "guardrail"
+	journalKindMedia     = "media"
 )
 
-// Guardrail metric vocabulary. kind=guardrail is the operator's read/resolve
-// audit line (internal/api/guardrail.go); kind=guardrail_decision /
-// kind=guardrail_review are the harness guardrail runtime's own verdicts
-// (executor.KindGuardrailDecision / KindGuardrailReview, decoded by
-// internal/aopexec/guardrail.go). Each journal row counts in exactly one
-// breakdown bucket so the breakdown sums to the metric value.
 const (
-	// guardrailAction* are the kind=guardrail resolve decisions, split by the
-	// structured approve boolean.
 	guardrailActionResolveApprove = "resolve_approve"
 	guardrailActionResolveReject  = "resolve_reject"
 
-	// decisionAction* are the kind=guardrail_decision verdicts
-	// (executor.Event.GuardrailAction).
 	decisionActionRecord = "record"
 	decisionActionReview = "review"
 	decisionActionBlock  = "block"
 
-	// reviewState* are the kind=guardrail_review lifecycle values
-	// (executor.Event.GuardrailState).
 	reviewStatePending  = "pending"
 	reviewStateApproved = "approved"
 	reviewStateRejected = "rejected"
@@ -86,45 +44,27 @@ const (
 	reviewStateCanceled = "canceled"
 )
 
-// Evaluator status states (internal/aopexec: the harness's status payload).
 const (
 	evalStateStart = "eval_start"
 	evalStateEnd   = "eval_end"
 	evalStateError = "eval_error"
 )
 
-// JournalEvent mirrors the structured fields of one run-journal line that the
-// capability-use metrics read. The journal is `json.Marshal(executor.Event)` or
-// a synthetic control event (guardrail); decoding is tolerant and unknown fields
-// are ignored, exactly as the console's event tail does.
-//
-// Raw is the event's opaque JSON payload and is only read for kind=media, where
-// internal/aopexec.Media carries the preserved byte count.
 type JournalEvent struct {
-	Kind          string `json:"kind"`
-	State         string `json:"state,omitempty"`
-	EvalRound     int    `json:"eval_round,omitempty"`
-	EvalMaxRounds int    `json:"eval_max_rounds,omitempty"`
-	EvalPass      *bool  `json:"eval_pass,omitempty"`
-	EvalReason    string `json:"eval_reason,omitempty"`
-	EvalError     string `json:"eval_error,omitempty"`
-	Action        string `json:"action,omitempty"`
-	Approve       *bool  `json:"approve,omitempty"`
-	// GuardrailAction / GuardrailState are the harness guardrail runtime's
-	// structured verdict vocabulary on kind=guardrail_decision /
-	// kind=guardrail_review rows (executor.Event.GuardrailAction/GuardrailState).
-	// GuardrailReason / GuardrailTool are deliberately not decoded: this package
-	// counts structured verdicts and never classifies their text.
+	Kind            string          `json:"kind"`
+	State           string          `json:"state,omitempty"`
+	EvalRound       int             `json:"eval_round,omitempty"`
+	EvalMaxRounds   int             `json:"eval_max_rounds,omitempty"`
+	EvalPass        *bool           `json:"eval_pass,omitempty"`
+	EvalReason      string          `json:"eval_reason,omitempty"`
+	EvalError       string          `json:"eval_error,omitempty"`
+	Action          string          `json:"action,omitempty"`
+	Approve         *bool           `json:"approve,omitempty"`
 	GuardrailAction string          `json:"guardrail_action,omitempty"`
 	GuardrailState  string          `json:"guardrail_state,omitempty"`
 	Raw             json.RawMessage `json:"raw,omitempty"`
 }
 
-// RunJournal is one run's journal, keyed by its file name
-// (<project>/runs/<run id>.jsonl). Lines counts every JSON row in the file
-// (including rows whose kind the capability metrics ignore); Events holds only
-// the rows CapabilityKind accepts. Malformed counts rows a crash left
-// unparseable (typically one partial tail line) — they are never guessed at.
 type RunJournal struct {
 	RunID     string
 	Lines     int
@@ -132,9 +72,6 @@ type RunJournal struct {
 	Events    []JournalEvent
 }
 
-// CapabilityKind reports whether a journal row kind carries capability-use
-// signal. The caller may decode the cheap `kind` field first and only decode a
-// full JournalEvent for these rows.
 func CapabilityKind(kind string) bool {
 	switch kind {
 	case executor.KindStatus,
@@ -147,11 +84,6 @@ func CapabilityKind(kind string) bool {
 	return false
 }
 
-// CaptureRecord is one line of the HTTP capture index (<cases>/.http/*.json,
-// internal/traffic.Capture). PreviewOnly/Truncated are pointers so a legacy row
-// written before the flags existed is reported as "flag missing" instead of
-// being silently read as false (and never re-derived from the preserved Error
-// prose here).
 type CaptureRecord struct {
 	Ref           string `json:"ref"`
 	RunID         string `json:"run_id,omitempty"`
@@ -165,14 +97,11 @@ type CaptureRecord struct {
 	ResponseBytes int    `json:"response_bytes,omitempty"`
 }
 
-// mediaRaw is the Raw payload of a kind=media row (internal/aopexec.Media).
 type mediaRaw struct {
 	Path     string `json:"path"`
 	MIMEType string `json:"mime,omitempty"`
 	Bytes    int    `json:"bytes"`
 }
-
-// ---- 8. evaluation pass rate ---------------------------------------------
 
 func metricEvalPassRate(s Snapshot) Metric {
 	const key = KeyEvalPassRate
@@ -221,8 +150,6 @@ func metricEvalPassRate(s Snapshot) Metric {
 	return m
 }
 
-// evalSummary is the shared structured reading of the run journals behind the
-// three evaluation metrics. No fields are derived from event text.
 type evalSummary struct {
 	ledgerRuns         int
 	journals           int
@@ -299,9 +226,6 @@ func summarizeEval(s Snapshot) evalSummary {
 		if lastMaxRounds > es.lastMaxRounds {
 			es.lastMaxRounds = lastMaxRounds
 		}
-		// EvalRound == 0 means the harness reported no round number (the same
-		// "0 is absent, not measured" convention the executor fields use). A
-		// missing round is counted, never guessed as 1.
 		if lastRound > 0 {
 			es.roundsReported++
 			es.sumRounds += int64(lastRound)
@@ -325,8 +249,6 @@ func summarizeEval(s Snapshot) evalSummary {
 	es.unjudgedRuns = len(regarded) - es.judgedRuns
 	return es
 }
-
-// ---- 9-10. evaluation rounds ---------------------------------------------
 
 func metricEvalRoundsMax(s Snapshot) Metric {
 	const key = KeyEvalRoundsMax
@@ -394,8 +316,6 @@ func metricEvalRoundsAvg(s Snapshot) Metric {
 	return m
 }
 
-// ---- 11. guardrail (tool approval) actions -------------------------------
-
 func metricGuardrailActions(s Snapshot) Metric {
 	const key = KeyGuardrailActions
 	m := Metric{
@@ -451,8 +371,6 @@ func metricGuardrailActions(s Snapshot) Metric {
 				case decisionActionBlock:
 					breakdown["decision_block"]++
 				default:
-					// "unspecified", an action_<n> from a newer host, or a row that
-					// lost the field: surfaced, never dropped.
 					breakdown["unknown_decision_action"]++
 				}
 			case executor.KindGuardrailReview:
@@ -505,8 +423,6 @@ func metricGuardrailActions(s Snapshot) Metric {
 	m.Breakdown = breakdown
 	return m
 }
-
-// ---- 12. HTTP body coverage ----------------------------------------------
 
 func metricTrafficBodyCoverage(s Snapshot) Metric {
 	const key = KeyTrafficBodyCoverage
@@ -580,8 +496,6 @@ func metricTrafficBodyCoverage(s Snapshot) Metric {
 	m.Value = ratioValue(m.Numerator, m.Denominator)
 	return m
 }
-
-// ---- 13. media preservation ----------------------------------------------
 
 func metricMediaPreserved(s Snapshot) Metric {
 	const key = KeyMediaPreserved

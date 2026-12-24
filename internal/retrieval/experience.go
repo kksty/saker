@@ -22,6 +22,7 @@ type Experience struct {
 	SupportingFacts []string       `json:"supporting_facts"`
 	MissingTags     []string       `json:"missing_tags"`
 	SourceFacts     []Boundary     `json:"source_facts"`
+	TacticReference bool           `json:"tactic_reference,omitempty"`
 	Match           string         `json:"precondition_match"`
 	Score           int            `json:"score"`
 }
@@ -39,9 +40,11 @@ func ExperienceCandidates(db store.DB, q ExperienceQuery) []Experience {
 		}
 	}
 	query := q.Q
+	var target map[string]bool
 	for _, in := range db.Intents {
 		if in.ID == q.Intent {
 			query += " " + in.Title + " " + in.Description
+			target = intentTargetRefs(in, facts)
 		}
 	}
 	terms := strings.Fields(strings.ToLower(query))
@@ -51,15 +54,11 @@ func ExperienceCandidates(db store.DB, q ExperienceQuery) []Experience {
 		if p.Archived || p.Status == model.PlaybookRetired || p.Outcome == model.PlaybookDeadEnd {
 			continue
 		}
-		// The stored Status is the writer's declaration. A declaration whose
-		// sources no longer qualify is recalled as a candidate instead of being
-		// hidden: the tactic still has its text and may still help, it just may
-		// not be labelled confirmed. The copy is what the reader sees; the store
-		// is never rewritten here.
+		p = p.WithSourceState(facts)
 		if !p.Confirmed(facts) && p.Status != model.PlaybookCandidate {
 			p.Status = model.PlaybookCandidate
 		}
-		v := Experience{Playbook: p, SupportingFacts: []string{}, MissingTags: []string{}, SourceFacts: []Boundary{}, Match: "unspecified"}
+		v := Experience{Playbook: p, SupportingFacts: []string{}, MissingTags: []string{}, SourceFacts: []Boundary{}, TacticReference: target != nil && playbookCrossesTarget(p, facts, target), Match: "unspecified"}
 		v.Method = "tags"
 		text := strings.ToLower(p.Title + " " + p.When + " " + p.Doc + " " + strings.Join(p.Tags, " "))
 		for _, term := range terms {
@@ -127,10 +126,6 @@ func ExperienceCandidates(db store.DB, q ExperienceQuery) []Experience {
 		}
 		sort.Strings(v.SupportingFacts)
 		for _, id := range p.FromFactIDs {
-			// Sources speak the same recorded vocabulary as the graph boundary:
-			// missing means the id names no row, withdrawn means the source was
-			// withdrawn, and a present row is active. Records are not filtered
-			// against here — the read side derives the confirmation label.
 			state := "missing"
 			if f, ok := facts[id]; ok {
 				state = "active"
@@ -153,6 +148,48 @@ func ExperienceCandidates(db store.DB, q ExperienceQuery) []Experience {
 	})
 	return out
 }
+
+func intentTargetRefs(in model.Intent, facts map[string]model.Fact) map[string]bool {
+	set := map[string]bool{}
+	for _, ref := range in.InterestEntityRefs {
+		if ref = strings.TrimSpace(ref); ref != "" {
+			set[ref] = true
+		}
+	}
+	if len(set) > 0 {
+		return set
+	}
+	add := func(ids []string) {
+		for _, id := range ids {
+			if f, ok := facts[id]; ok {
+				if ref := strings.TrimSpace(f.EntityRef); ref != "" {
+					set[ref] = true
+				}
+			}
+		}
+	}
+	add(in.FromFactIDs)
+	if len(set) > 0 {
+		return set
+	}
+	add(in.ContextFactIDs)
+	add(in.PinnedFactIDs)
+	return set
+}
+
+func playbookCrossesTarget(p model.Playbook, facts map[string]model.Fact, target map[string]bool) bool {
+	for _, id := range p.FromFactIDs {
+		f, ok := facts[id]
+		if !ok {
+			continue
+		}
+		if ref := strings.TrimSpace(f.EntityRef); ref != "" && !target[ref] {
+			return true
+		}
+	}
+	return false
+}
+
 func Experiences(s *store.Store, q ExperienceQuery) (ExperiencePage, error) {
 	key := queryKey(struct {
 		Type  string

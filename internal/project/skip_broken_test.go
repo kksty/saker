@@ -9,14 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// One project directory that cannot be loaded must not stop the instance.
-//
-// The trigger was our own failed delete: a directory left with only runs/ and no
-// ledger used to make Open return an error, and cmd/saker turned that into a fatal
-// exit — the console and every other engagement never started. The load path now
-// skips it and reports it, and it must do so without repairing anything: deleting
-// the directory or writing a placeholder ledger into it would turn a recoverable
-// load error into data loss.
 func TestOpenSkipsAProjectWithoutLedgerButKeepsTheRest(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects")
 	seed, err := Open(root)
@@ -62,16 +54,12 @@ func TestOpenSkipsAProjectWithoutLedgerButKeepsTheRest(t *testing.T) {
 		t.Fatal("SkippedProject does not report the directory it just skipped")
 	}
 
-	// Nothing was written into the broken directory: no placeholder ledger, no
-	// case structure. Either would make the next start look like an empty but
-	// healthy engagement.
 	for _, name := range []string{"ledger.sqlite", "cases"} {
 		if _, err := os.Stat(filepath.Join(broken, name)); !os.IsNotExist(err) {
 			t.Fatalf("load wrote %s into the broken directory (err=%v)", name, err)
 		}
 	}
 
-	// The healthy project is a real, writable project, not just a row in a list.
 	loaded := mgr.Get(good.ID)
 	if loaded == nil {
 		t.Fatalf("healthy project %s is missing after the skipped directory", good.ID)
@@ -85,22 +73,16 @@ func TestOpenSkipsAProjectWithoutLedgerButKeepsTheRest(t *testing.T) {
 	}
 }
 
-// A directory whose ledger exists but cannot be opened is the same class: it is
-// reported with the original error and the instance keeps going.
 func TestOpenSkipsAnUnreadableLedger(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects")
 	bad := filepath.Join(root, "p_badledger")
 	if err := os.MkdirAll(bad, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The ledger exists but is unreadable. The manifest is present so this fixture
-	// isolates the ledger failure: a directory missing its manifest is reported
-	// as such (and that is the incomplete-create shape, tested elsewhere).
 	if err := os.WriteFile(filepath.Join(bad, ManifestFile),
 		[]byte(`{"id":"p_badledger","name":"bad","premise_policy":"verified_only"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// An empty file is the ledger open's explicit refusal (not a fresh ledger).
 	if err := os.WriteFile(filepath.Join(bad, "ledger.sqlite"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

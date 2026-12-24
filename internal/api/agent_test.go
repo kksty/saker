@@ -67,9 +67,7 @@ type agentFixture struct {
 	target model.Intent
 	srcID  collab.Identity
 	tgtID  collab.Identity
-	// posts records the IOA writes this fixture observed. Peers no longer get a
-	// ledger row, so the record request is the only proof of what was sent.
-	posts []PostMessageRequest
+	posts  []PostMessageRequest
 }
 
 func (f *agentFixture) lastPost(t *testing.T) PostMessageRequest {
@@ -207,8 +205,6 @@ func TestAgentSendRetryIsIdempotentAndDifferentTextConflicts(t *testing.T) {
 		t.Fatalf("first: %d %s", rec.Code, rec.Body.String())
 	}
 	first := f.lastPost(t)
-	// The retry is answered by the projection, which is where the application id
-	// lives once the ledger row is gone.
 	f.srv.NativeMessageLookup = func(id string) (NativeMessage, bool) {
 		if id != first.EventID {
 			return NativeMessage{}, false
@@ -244,11 +240,6 @@ func TestAgentSendToAnIdleTargetIsASavedIOARecord(t *testing.T) {
 	}
 }
 
-// A reply may quote a harness-native message that was never in the ledger. The
-// prompt showed its application identity (the v1 envelope event id); the write
-// path resolves it through the projection, keeps that id in content, and points
-// the transport reply edge at the IOA transport id. Unverifiable quotes are
-// still refused rather than accepted blind.
 func TestAgentSendMayReplyToANativeMessageByItsPromptIdentity(t *testing.T) {
 	f := newAgentFixture(t)
 	f.srv.NativeMessageLookup = func(id string) (NativeMessage, bool) {
@@ -281,7 +272,6 @@ func TestAgentSendMayReplyToANativeMessageByItsPromptIdentity(t *testing.T) {
 		t.Fatalf("IOA reply identity = %+v, want transport edge and application id", post)
 	}
 
-	// A quote the projection cannot attribute to these two parties is refused.
 	f.srv.NativeMessageLookup = func(string) (NativeMessage, bool) {
 		return NativeMessage{IOAMessageID: "ioa-third", EventID: "evt-third", From: "pt_third", To: f.srcID.ParticipantID}, true
 	}
@@ -290,7 +280,6 @@ func TestAgentSendMayReplyToANativeMessageByItsPromptIdentity(t *testing.T) {
 	if rec := f.call(t, f.srcID, http.MethodPost, "/api/messages", other); rec.Code != http.StatusBadRequest {
 		t.Fatalf("third-party native quote accepted: %d %s", rec.Code, rec.Body.String())
 	}
-	// An id nobody can resolve is still refused.
 	f.srv.NativeMessageLookup = func(string) (NativeMessage, bool) { return NativeMessage{}, false }
 	unknown := sendBody(collab.ParticipantID(f.target.ID), "reply-unknown", "引用未知")
 	unknown["in_reply_to"] = "evt-missing"
@@ -359,18 +348,8 @@ func TestAgentParticipantsAndSelf(t *testing.T) {
 	}
 }
 
-// The roster is where a peer looks for an address, so it names one. run_id was
-// its only other id and read as an address: on 2026-12-11 peers in p-v4f5ph
-// sent twenty messages to run ids, which the harness cannot route, and nobody
-// received them. address is the participant id in every state; session exists
-// only while the participant's turn is running, because the harness cannot
-// route to a session that is not; and a row the caller may not message under
-// the peer policy does not come with the address that skips the queue.
 func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 	f := newAgentFixture(t)
-	// The collaborate skill points the model at the roster's address fields by
-	// their JSON names, so a renamed field fails here instead of leaving the
-	// skill naming one that is not there.
 	skill, err := skills.Body(skills.Collaborate)
 	if err != nil {
 		t.Fatal(err)
@@ -410,7 +389,6 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 	}
 	target, own := collab.ParticipantID(f.target.ID), collab.ParticipantID(f.src.ID)
 
-	// Nothing runs yet: every row names its address and none offers a session.
 	rows := roster(t)
 	for id, want := range map[string]string{collab.CommanderID: collab.CommanderID, string(target): string(target), string(own): string(own)} {
 		if got := rows[id].Address; got != want {
@@ -421,7 +399,6 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 		t.Fatalf("a participant with no running turn offered a session: %+v", rows)
 	}
 
-	// The target's turn starts: its live session is the one in its case marker.
 	run := f.makeLive(t)
 	rows = roster(t)
 	if rows[string(target)].Session != "s_target" {
@@ -434,8 +411,6 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 		t.Fatalf("the caller is not running and still offered a session: %+v", rows[string(own)])
 	}
 
-	// The turn ends: the intent still points at the run, but nothing listens on
-	// that session any more, so it is no longer an address.
 	if _, err := f.p.Store.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunDone }); err != nil {
 		t.Fatal(err)
 	}
@@ -443,9 +418,6 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 		t.Fatalf("a finished run still offered its session: %+v", rows[string(target)])
 	}
 
-	// An allowlist without this pair: the row stays on the roster, and with the
-	// address that is only its id. The session would skip the policy, because
-	// the native send path is not checked against it.
 	f.srv.Project = f.p
 	if _, err := f.p.SetPeerPolicy(project.PeerPolicy{Mode: project.PeerPolicyAllowlist}); err != nil {
 		t.Fatal(err)
@@ -461,8 +433,6 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 		t.Fatalf("unauthorized row: session %q address %q, want only the address", rows[string(target)].Session, rows[string(target)].Address)
 	}
 
-	// The commander is exempt from the peer policy, and a live round offers its
-	// session like any running participant.
 	if _, err := f.p.Store.AddRun(model.Run{Purpose: "commander", Node: "local"}); err != nil {
 		t.Fatal(err)
 	}
@@ -478,11 +448,6 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 	}
 }
 
-// A peer must know whether it is talking to a strong or a worker direction
-// without being told a role name: the roster carries the tier frozen on that
-// direction's current run. Both rosters serve it (the agent's and the
-// console's), and a direction with no run reports no tier instead of inventing
-// one.
 func TestParticipantsRosterCarriesCurrentRunTier(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)
@@ -511,8 +476,6 @@ func TestParticipantsRosterCarriesCurrentRunTier(t *testing.T) {
 	if agent.Code != http.StatusOK {
 		t.Fatalf("agent participants: %d %s", agent.Code, agent.Body.String())
 	}
-	// The console roster is the same implementation; assert it too so the two
-	// views cannot drift.
 	console := call(t, f.srv, http.MethodGet, "/api/participants", nil)
 	if console.Code != http.StatusOK {
 		t.Fatalf("console participants: %d %s", console.Code, console.Body.String())
@@ -547,14 +510,9 @@ func TestAgentFactsSummaryAndDetail(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), fact.ID) || !strings.Contains(rec.Body.String(), "测试结论") {
 		t.Fatalf("facts: %d %s", rec.Code, rec.Body.String())
 	}
-	// The declared claim form rides along on the participant list: the same
-	// assertion shape the task book and the report snapshot show.
 	if !strings.Contains(rec.Body.String(), `"claim_form":"`+model.ClaimFormGeneralization+`"`) {
 		t.Fatalf("fact list lost the declared claim_form: %s", rec.Body.String())
 	}
-	// The participant summary carries the same triage/identity fields as the
-	// project-face list: severity and source_ref (with confidence_state /
-	// proof_state already present) must not silently disappear there.
 	for _, want := range []string{
 		`"severity":"high"`, `"source_ref":"report:r_1#finding-1"`,
 		`"confidence_state":"declared"`, `"proof_state":"not_recorded"`,
@@ -597,10 +555,6 @@ func TestAgentRequiresIdentity(t *testing.T) {
 	}
 }
 
-// Executors report upward, not outward. A direction participant that wants a
-// human decision asks the commander, which decides whether the operator must be
-// interrupted; before this guard a run could post straight to the console page
-// and the answer would land outside the loop that reads it.
 func TestDirectionParticipantCannotMessageTheOperator(t *testing.T) {
 	f := newAgentFixture(t)
 
@@ -609,7 +563,6 @@ func TestDirectionParticipantCannotMessageTheOperator(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("executor -> operator = %d %s, want 403", rec.Code, rec.Body.String())
 	}
-	// The refusal has to name the way out, or the next run tries the same thing.
 	if !strings.Contains(rec.Body.String(), "请发给指挥官") {
 		t.Fatalf("refusal does not route the run to the commander: %s", rec.Body.String())
 	}
@@ -617,16 +570,9 @@ func TestDirectionParticipantCannotMessageTheOperator(t *testing.T) {
 		t.Fatalf("a refused send still stored %d message(s): %+v", len(msgs), msgs)
 	}
 
-	// The same text addressed to the commander is accepted: the channel exists,
-	// only the shortcut to the console does not.
 	rec = f.call(t, f.srcID, http.MethodPost, "/api/messages",
 		map[string]any{"to": collab.CommanderID, "kind": "question", "text": "操作员，帮我确认一下这个账号", "idempotency_key": "to-cmd-1"})
 	if rec.Code != http.StatusAccepted && rec.Code != http.StatusOK {
 		t.Fatalf("executor -> commander = %d %s, want accepted", rec.Code, rec.Body.String())
 	}
 }
-
-// TestWorkerCanCancelItsOwnChildOnly: a worker must be able to stop a direction
-// it owns when that direction was mis-planned, or the mistake keeps spending the
-// budget. Everything else stays with the commander — a worker cannot reach a
-// sibling or a top-level direction.

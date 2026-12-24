@@ -12,8 +12,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// brokenAndHealthy builds a projects root the way a failed delete leaves it: one
-// directory with only runs/ and no ledger, next to a healthy project.
 func brokenAndHealthy(t *testing.T) (root, healthyID string) {
 	t.Helper()
 	root = filepath.Join(t.TempDir(), "projects")
@@ -34,9 +32,6 @@ func brokenAndHealthy(t *testing.T) (root, healthyID string) {
 	return root, good.ID
 }
 
-// The startup path must survive a broken project directory: that is the fatal
-// exit this fixes. The healthy project still loads, and the skipped directory
-// rides to the console through the manager instead of being dropped silently.
 func TestLoadProjectsSkipsABrokenDirectory(t *testing.T) {
 	root, healthyID := brokenAndHealthy(t)
 	mgr, err := loadProjects(root, "")
@@ -60,8 +55,6 @@ func TestLoadProjectsSkipsABrokenDirectory(t *testing.T) {
 	}
 }
 
-// An instance whose only project failed to load gets no invented default: that
-// would paint a healthy empty project over the failure the operator needs to see.
 func TestLoadProjectsDoesNotSeedADefaultOverAFailedLoad(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects")
 	broken := filepath.Join(root, "p_broken")
@@ -83,10 +76,6 @@ func TestLoadProjectsDoesNotSeedADefaultOverAFailedLoad(t *testing.T) {
 	}
 }
 
-// An empty instance is a legal state: startup leaves it empty, writes no project
-// directory, and serves an empty list. The console shows the empty state and the
-// operator creates the first project — a project nobody defined would have no
-// scope and no endpoint.
 func TestEmptyInstanceServesAnEmptyProjectList(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects")
 	mgr, err := loadProjects(root, "")
@@ -132,11 +121,7 @@ func TestEmptyInstanceServesAnEmptyProjectList(t *testing.T) {
 	}
 }
 
-// The same startup path keeps loading what is already there: two healthy
-// projects come back unchanged and no extra directory appears.
 func TestLoadProjectsKeepsExistingProjects(t *testing.T) {
-	// Best-effort removal: the pooled manager keeps ledger handles open, so
-	// t.TempDir's fatal cleanup would fail on a Windows file lock.
 	dir, err := os.MkdirTemp("", "saker-projects-load-")
 	if err != nil {
 		t.Fatal(err)
@@ -179,8 +164,6 @@ func TestLoadProjectsKeepsExistingProjects(t *testing.T) {
 	}
 }
 
-// Asking for the broken project by id stays an error, but it names the load
-// failure instead of claiming the project never existed.
 func TestLoadProjectsNamesTheLoadFailureForTheRequestedProject(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects")
 	if err := os.MkdirAll(filepath.Join(root, "p_broken", "runs"), 0o755); err != nil {

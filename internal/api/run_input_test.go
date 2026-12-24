@@ -36,7 +36,6 @@ func TestRunInputPublishesOneCompleteSnapshot(t *testing.T) {
 			t.Fatalf("published file %s: %v", rel, err)
 		}
 	}
-	// Focus generation fails for a missing direction, after the graph writer.
 	if err := publishRunInput(work, "r_next", snapshot, "", "missing"); err == nil {
 		t.Fatal("published an incomplete generation")
 	}

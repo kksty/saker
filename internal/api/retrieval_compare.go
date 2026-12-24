@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// compareClaimParam parses the optional assertion-version selector. An empty
-// value means "the current assertion"; 0 is refused instead of being silently
-// read as current, because a caller that names v0 wrote a version that cannot
-// exist and must learn that instead of getting today's row.
 func compareClaimParam(raw, name string) (uint64, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -26,17 +22,6 @@ func compareClaimParam(raw, name string) (uint64, error) {
 	return v, nil
 }
 
-// factCompare is the read-only side-by-side view of two recorded assertions
-// (docs/03 §7 batch 6). It is operator-side: like the fact history read it is
-// absent from a harness session's API view, because the review records in it
-// are the operator's independent receipts and a session never reads them.
-//
-// GET /api/facts/{id}/compare?with=<id>[&claim=<n>][&with_claim=<n>]
-//
-// claim/with_claim select one assertion version per side; omitted means the
-// current version. Both sides must exist as fact rows (withdrawal does not
-// remove a row). Everything in the response is read from one ledger snapshot
-// plus the row journal; the handler writes nothing.
 func (s *Server) factCompare(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		http.NotFound(w, r)
@@ -76,12 +61,6 @@ func (s *Server) factCompare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// factRevisions is the operator-side revision view for one fact: every
-// assertion version oldest-to-newest plus the notes/records that name it.
-// Like compare and history it is absent from harness sessions (the review
-// receipts and old content are operator material).
-//
-// GET /api/facts/{id}/revisions
 func (s *Server) factRevisions(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		http.NotFound(w, r)

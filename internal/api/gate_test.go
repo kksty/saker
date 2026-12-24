@@ -11,9 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Pausing the project must close the dispatch gate itself, not just stop the
-// decider: a round already past the pause check could otherwise start a new run
-// right after CancelAll.
 func TestProjectPauseClosesTheDispatchGate(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -39,15 +36,11 @@ func TestProjectPauseClosesTheDispatchGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resume did not reopen dispatch: %v", err)
 	}
-	// Let the dispatcher register its cancel func before cleanup: otherwise
-	// CancelAll sees an empty map and the blocked run outlives the temp dir.
 	waitFor(t, 5*time.Second, func() bool {
 		return s.Lifecycle.RunActive(runID)
 	})
 }
 
-// A purpose run writes inside the project but has no cancel entry; a delete
-// that waited only for cancels would RemoveAll underneath it.
 func TestWaitIdleSeesPurposeRuns(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

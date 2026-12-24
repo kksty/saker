@@ -13,30 +13,27 @@ import (
 	"github.com/kksty/saker/internal/host"
 )
 
-// nodeView projects configured execution locations and native scan discovery.
 type nodeView struct {
-	Agent       string `json:"agent,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Online      *bool  `json:"online,omitempty"`
-	Ready       *bool  `json:"ready,omitempty"`
-	WorkingDir  string `json:"working_dir,omitempty"`
-	Model       string `json:"model,omitempty"`
-	ConfigError string `json:"config_error,omitempty"`
-	ID          string `json:"id"`
-	Note        string `json:"note,omitempty"`
-	Default     bool   `json:"default,omitempty"`
-	Transport   string `json:"transport,omitempty"`
-	Endpoint    string `json:"endpoint,omitempty"`
-	Bin         string `json:"bin,omitempty"`
-	Terminal    bool   `json:"terminal,omitempty"`
-	// Bound is the project allowlist; ProjectDefault is its dispatch default.
+	Agent          string           `json:"agent,omitempty"`
+	Name           string           `json:"name,omitempty"`
+	Online         *bool            `json:"online,omitempty"`
+	Ready          *bool            `json:"ready,omitempty"`
+	WorkingDir     string           `json:"working_dir,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	ConfigError    string           `json:"config_error,omitempty"`
+	ID             string           `json:"id"`
+	Note           string           `json:"note,omitempty"`
+	Default        bool             `json:"default,omitempty"`
+	Transport      string           `json:"transport,omitempty"`
+	Endpoint       string           `json:"endpoint,omitempty"`
+	Bin            string           `json:"bin,omitempty"`
+	Terminal       bool             `json:"terminal,omitempty"`
 	Bound          bool             `json:"bound"`
 	ProjectDefault bool             `json:"project_default,omitempty"`
 	Local          bool             `json:"local,omitempty"`
 	Host           *host.HostStatus `json:"host,omitempty"`
 }
 
-// listNodes refreshes the native Hub registry and retains cached offline nodes.
 func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	var discoveryError string
 	if discovery, ok := s.Exec.(executor.NodeDiscovery); ok {
@@ -55,7 +52,6 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// setNodes persists operator-managed project placement.
 func (s *Server) setNodes(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		writeErr(w, 403, "节点绑定由操作员管理")
@@ -131,8 +127,6 @@ func (s *Server) nodeViews() []nodeView {
 	return out
 }
 
-// CheckLocalHost is the shared default-model dispatch gate. Preserve the
-// supervisor's reason instead of turning every failure into a binding error.
 func (s *Server) CheckLocalHost() error {
 	if s.LocalHostStatus == nil {
 		return nil
@@ -152,13 +146,10 @@ func (s *Server) CheckLocalHost() error {
 	return fmt.Errorf("本机宿主未就绪：%s；请在「执行」查看状态，修好模型连接后在「设置 → 模型」保存重试", reason)
 }
 
-// localNode identifies the paired scan managed by this control plane.
 func (s *Server) localNode() string {
 	if s.LocalNode != "" {
 		return s.LocalNode
 	}
-	// A non-NodeAware executor is the single-host case: ResolveNode reports
-	// "local" for an empty request, which is exactly this edition.
 	if id := executor.ResolveNode(s.Exec, ""); id != "" {
 		return id
 	}
@@ -177,7 +168,6 @@ func (s *Server) localNode() string {
 	return ""
 }
 
-// checkNode requires an explicitly requested node to exist and be bound.
 func (s *Server) checkNode(id string) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -193,7 +183,6 @@ func (s *Server) checkNode(id string) error {
 	return nil
 }
 
-// resolveNode applies the project default and dispatch-time readiness checks.
 func (s *Server) resolveNode(requested string) (string, error) {
 	id := strings.TrimSpace(requested)
 	if id == "" {

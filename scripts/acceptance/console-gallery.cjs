@@ -1,6 +1,3 @@
-// Reproducible console screenshots from synthetic responses and the real bundle.
-// Nothing is committed: shots land in .build/ui-qa/.
-// No console, harness, saved project, model API or credential is accessed.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -13,11 +10,6 @@ const web = process.argv.includes('--web')
 const defaultOut = path.join(root, '.build/ui-qa');
 fs.mkdirSync(defaultOut, { recursive: true });
 
-// Optional capture parameters (defaults keep the original gallery run intact):
-//   --pages overview,state,runs   which pages to shoot
-//   --viewport 1440x900|390x844   one viewport for every selected page
-//   --theme dark|light            class-based theme (.dark) after render
-//   --out .build/ui-qa            output directory
 const argv = process.argv.slice(2);
 const argValue = (name) => {
   const i = argv.indexOf('--' + name);
@@ -30,54 +22,23 @@ const themeArg = argValue('theme');
 const pagesArg = argValue('pages');
 const assertStartup = argv.includes('--assert-startup');
 const measureStartup = assertStartup || argv.includes('--startup-metrics');
-// Synthetic delay makes a request waterfall distinguishable from parallel loading.
 const startupDelayMs = 220;
 const startupRoutes = {
   fleet: { chunk: '/static/assets/Fleet-', api: '/api/fleet', ready: '[aria-label="态势指标"]' },
   graph: { chunk: '/static/assets/GraphView-', api: '/p/fixture/api/board', ready: '[data-testid="graph-canvas"]' },
 };
-// --search types into the graph filter box before the shot, so a capture can
-// show how search matches and the selected focus coexist.
-// --hub swaps the graph fixture for a synthetic hub snapshot: the project brief
-// is the premise of every root direction, so its chain closure is the whole map.
-// That is the case that must open on the main path instead of lighting 200 of
-// 301 nodes. Offline sample data only.
 const measureUI = argv.includes('--measure-ui');
 const hubArg = measureUI || argv.includes('--hub');
-// --expand opens every <details> before the shot (tool failure reasons, legend).
 const expandArg = argv.includes('--expand');
 const searchArg = argValue('search');
-// --chain path clicks 只看主路径 before the shot (the single-chain view); the
-// button lives in the strip on a wide map and in the node panel on a narrow one.
 const chainArg = argValue('chain');
-// --timeline 40 scrubs the time axis to 40% before the shot, so a still capture
-// can show what "not revealed yet" looks like.
 const timelineArg = argValue('timeline');
 const exportGraphArg = argv.includes('--export-graph');
-// --allow-overflow keeps the capture going when a page is expected to overflow
-// (it is how a before/after pair is taken of the broken vs fixed layout).
 const allowOverflow = argv.includes('--allow-overflow');
-// --quarantine makes the projects index answer a boot that set aside an
-// unreadable vuln index, so the standing notice can be captured. Synthetic
-// paths only: no real data root, no real file. Healthy boots answer `null`.
 const quarantineArg = argv.includes('--quarantine');
-// --pending swaps the empty operator inbox for one with rows and one unreadable
-// category, so a capture can show the badge's lower bound ("4+"), the card rows
-// and the click-through to a record. Synthetic only.
 const pendingArg = argv.includes('--pending');
-// --real-counts swaps the board counters for a pre-run snapshot with the same
-// digits a live console shows (runs, failures, pending directions, held, parked,
-// goals). Synthetic only: no project id, no real ledger, no real counts.
 const realCountsArg = argv.includes('--real-counts');
-// --two-goals makes the goals route return two open goals, so the 约束 page can
-// be captured showing that only the current goal is edited there and the other
-// one is announced rather than silently edited. Synthetic only.
 const twoGoalsArg = argv.includes('--two-goals');
-// --pause <kind> renders a paused project whose persisted cause is that code,
-// with the same sentence the control plane puts in status.reason. --append-goal
-// <kind> additionally answers the synthetic POST /api/project/append-goal with
-// that cause still in effect, so the dialog's 「项目仍在暂停：…」 line can be
-// captured. Offline fixtures only: no live instance, no real project data.
 const pauseArg = argValue('pause');
 const appendGoalArg = argValue('append-goal');
 const PAUSE_COPY = {
@@ -87,38 +48,25 @@ const PAUSE_COPY = {
 };
 if (pauseArg && !PAUSE_COPY[pauseArg]) throw Error('bad --pause: ' + pauseArg);
 if (appendGoalArg && !PAUSE_COPY[appendGoalArg]) throw Error('bad --append-goal: ' + appendGoalArg);
-// --append-resumed answers the append the way the server does once a restart
-// pause is in the resumable set: it clears the pause, so the dialog shows
-// 已恢复派发 instead of 项目仍在暂停. Only a restart pause models that.
 const appendResumedArg = argv.includes('--append-resumed');
 if (appendResumedArg) {
   if (!appendGoalArg) throw Error('--append-resumed needs --append-goal');
   if (appendGoalArg !== 'restart_pause') throw Error('--append-resumed only models a restart pause');
 }
-// The dialog names the machine code, not the long status sentence.
 const PAUSE_LABEL = {
   restart_pause: '平台重启后自动恢复未完成',
   unrecorded: '暂停原因未记录',
   manual_pause: '人工暂停',
 };
-// --probe <selector> prints one element's innerText after render (debugging aid).
 const probeArg = argValue('probe');
-// --click <selector> clicks one element after the page is ready (opening a
-// report preview or a disclosure) so the shot shows the expanded state.
 const clickArg = argValue('click');
-// --partial-fact answers /api/facts/<id> without the evidence list: the shape
-// change (a 404 wrapped as 200 + {}, or an older server) that used to crash the
-// node panel. The panel must say "没读全" instead.
 const partialFactArg = argv.includes('--partial-fact');
-// --views opens the graph's 视图 popover before the shot (layout names + help).
 const viewsArg = argv.includes('--views');
-// --eval <expression> prints the JSON value of one page expression (debugging aid).
 const probeJS = argValue('eval');
 const [viewportWidth, viewportHeight] = (viewportArg || '1440x1000').split('x').map(Number);
 if (!Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight)) throw Error('bad --viewport: ' + viewportArg);
 if (themeArg && themeArg !== 'dark' && themeArg !== 'light') throw Error('bad --theme: ' + themeArg);
 
-// Page table used by both the original gallery and the parameterized runs.
 const PAGES = {
   fleet: { route: '/g/?view=fleet', expected: '运行时间线', name: 'fleet.png', height: 900 },
   settings: { route: '/g/?view=settings', expected: '模型与扩展', name: 'models.png', height: 1000 },
@@ -139,37 +87,21 @@ const PAGES = {
   graph: { route: '/p/fixture/?view=graph#f:f_a', expected: '事实', name: 'graph-node.png', height: 900 },
   'graph-relations': { route: '/p/fixture/?view=graph#s:in_gateway', expected: '核对网关路由与鉴权', name: 'graph-relations.png', height: 900 },
   'graph-map': { route: '/p/fixture/?view=graph', expected: '快照已载', name: 'graph-map.png', height: 900 },
-  // The brief itself: with --hub its closure is the whole synthetic map, which is
-  // the default-main-path case.
   'graph-brief': { route: '/p/fixture/?view=graph#p:fixture', expected: 'portal.example.test（离线示例）', name: 'graph-brief.png', height: 900 },
-  // Tool statistics: twelve synthetic rows, so the capped list and the sort
-  // controls are both exercised.
   toolbox: { route: '/p/fixture/?view=runtime&tab=toolbox', expected: '工具与能力', name: 'toolbox.png', height: 1000 },
-  // Record-level inbox links: an authorization request on 访问 (`?id=`) and a
-  // stale goal receipt on 状态 (`?goal=`). Both need --pending for the inbox data.
   'access-auth': { route: '/p/fixture/?view=access&id=req_fixture_1', expected: '授权请求', name: 'access-auth.png', height: 900 },
-  // The access page itself: recent closed requests whose two states disagree.
   'access-recent': { route: '/p/fixture/?view=access', expected: '最近处理过的请求', name: 'access-recent.png', height: 900 },
   'state-goal': { route: '/p/fixture/?view=state&goal=g_access', expected: '目标验收回执', name: 'state-goal.png', height: 900 },
-  // One direction whose premise is unavailable: 等待原因 must name the premise
-  // ids, not hide them in a tooltip.
   'state-blocked': { route: '/p/fixture/?view=state&intent=in_review', expected: '复核访问控制结论', name: 'state-blocked.png', height: 1000 },
   docs: { route: '/p/fixture/?view=docs', expected: '起点', name: 'docs.png', height: 1000 },
   'evidence-error': { route: '/p/fixture/?view=evidence', expected: '证据列表响应格式异常', name: 'evidence-error.png', height: 900 },
   evidence: { route: '/p/fixture/?view=evidence', expected: 'audit-summary.txt', name: 'evidence.png', height: 900 },
   'evidence-preview': { route: '/p/fixture/?view=evidence', expected: 'audit-summary.txt', name: 'evidence-preview.png', height: 900 },
-  // The two review-failure shapes: a verdict that said no names its fact, an
-  // interrupted review says retry. Neither may borrow the other's wording.
   'state-review-rejected': { route: '/p/fixture/?view=state&intent=in_review_rejected', expected: '复核判定不通过', name: 'state-review-rejected.png', height: 1000 },
   'state-review-unfinished': { route: '/p/fixture/?view=state&intent=in_review_unfinished', expected: '复核没跑完（可重试）', name: 'state-review-unfinished.png', height: 1000 },
-  // The report trace: 预检 lists the facts no report cites, 结论行 carries its fact
-  // id, and a fact has a record address of its own (`?view=graph&fact=`).
   reports: { route: '/p/fixture/?view=reports', expected: '报告列表', name: 'reports.png', height: 1000 },
-  // One open report as a record: the trace's way back lands on this URL.
   'report-open': { route: '/p/fixture/?view=reports&report=rep_fixture_1', expected: '报告列表', name: 'report-open.png', height: 1000 },
   fact: { route: '/p/fixture/?view=graph&fact=f_a', expected: '断言与核验记录', name: 'fact-trace.png', height: 900 },
-  // Same fact, answered without its evidence list (--partial-fact): the panel
-  // must say 没读全 instead of crashing on an undefined list.
   'fact-partial': { route: '/p/fixture/?view=graph&fact=f_a', expected: '没读全', name: 'fact-partial.png', height: 900 },
   vulns: { route: '/g/?view=vulns', expected: '漏洞库', name: 'vulns.png', height: 900 },
   'graph-showcase': { route: '/p/fixture/?view=graph', expected: '快照已载', name: 'graph-showcase.png', height: 900 },
@@ -189,10 +121,7 @@ const project = { id: 'fixture', name: '应用安全评估示例', created: at, 
   scope: 'portal.example.test（离线示例）',
   description: '在隔离示例环境中核对访问控制与证据完整性。',
   intents: 3, facts: 6, evidence: 4, running: 1, max_runs_effective: 3, round_timeout: '10m',
-  // No override: this project follows the instance default (on).
   reviews_disabled: null, reviews_disabled_effective: true };
-// Historical per-run model metadata (profile/resolved_profile) is not part of
-// current runs; synthetic rows carry only what the console still shows today.
 const workers = [
   { intent_id: 'in_access', participant_id: 'pt_in_access', title: '核对账户访问边界',
     status: 'running', running: true, can_kill: true, run_id: 'r_access',
@@ -207,16 +136,10 @@ const workers = [
     model: 'example-model', node: 'local', created_at: at,
     last_event_kind: 'turn_ended', last_event_text: '入口状态和来源材料已登记。', last_event_at: at },
 ];
-// --long-name swaps the synthetic project name for a long one. The header caps
-// the eyebrow at 16rem and truncates it; the 1024/768 wrap has to be checked on
-// the worst case, not on the short fixture name. Offline sample text only.
 if (argv.includes('--long-name')) {
   project.name = '示例项目·华东区域二期攻防演练与证据核验（离线演示数据）';
 }
 
-// Read-only fixtures for the three project pages added to the gallery. They are
-// only requested by ?view=overview|state|runs and never by the original three
-// screenshots, so the existing assertions keep the same inputs.
 const fixtureIntents = [
   { id: 'in_access', title: '核对账户访问边界', status: 'running', attempts: 1, created_at: at, updated_at: at,
     description: '在隔离示例环境中核对账户权限边界。', node: 'local', doc: '示例任务书', notes: [] },
@@ -226,8 +149,6 @@ const fixtureIntents = [
     description: '等待关联意图交付原始材料。', node: 'local', notes: [{ kind: 'retry', text: '补齐证据目录', at }] },
   { id: 'in_review', title: '复核访问控制结论', status: 'pending', attempts: 0, created_at: at, updated_at: at,
     description: '复核结论是否成立。', node: 'local', notes: [], from_fact_ids: ['f_premise'] },
-  // Two review failures that must not read the same: one was decided ("no"), the
-  // other never got a row because the verifier run died. Offline sample data.
   { id: 'in_review_rejected', title: '复核否定示例结论', status: 'review_failed', attempts: 1,
     created_at: at, updated_at: at, description: '复核判定结论证据不足。', node: 'local',
     notes: [{ kind: 'review', text: '示例复核：证据不足，结论需改写', at }], review_failed_facts: ['f_acc_2'] },
@@ -235,8 +156,6 @@ const fixtureIntents = [
     created_at: at, updated_at: at, description: '复核 run 失败，没有写出任何 review 行。', node: 'local',
     notes: [{ kind: 'review', text: '复核未完成：示例拨号失败', at }], review_failed_facts: ['f_acc_3'] },
 ];
-// The running example started 12 minutes before capture, so "quiet for 12m"
-// is visible instead of a three-day-old fixture timestamp.
 const recent = new Date(Date.now() - 12 * 60 * 1000).toISOString();
 const fixtureRuns = [
   { id: 'r_access', intent_id: 'in_access', node: 'local', status: 'running', events: 12, declared_facts: 2,
@@ -265,9 +184,6 @@ const fixtureEvidence = {
   uri: 'evidence/preserved-123.txt', source_uri: 'captures/audit-summary.txt', fact_ids: ['f_a'], created_at: at,
 };
 
-// Facts a direction declared, as GET /api/intents/{id} returns them. Three
-// statuses on purpose (verified / unverified / withdrawn) so the detail's
-// counters and row labels are visible in one screenshot. Offline sample data.
 const fixtureIntentFacts = {
   in_access: [
     { id: 'f_acc_1', intent_id: 'in_access', kind: 'vuln', title: '示例：账户越权读取他人订单',
@@ -281,18 +197,11 @@ const fixtureIntentFacts = {
       summary: '凭据已由写入方撤回。', confidence: 'observed', status: 'withdrawn',
       claim_version: 1, created_at: at, evidence_ids: [], refs: [], tags: [] },
   ],
-  // A pending direction that cites a premise declared by another direction: the
-  // detail says the premise is missing from this response instead of assuming it
-  // passed. That is the shape the ledger really has for a blocked direction.
   in_review: [],
   in_review_rejected: [],
   in_review_unfinished: [],
 };
 
-// Reports and their precheck. The precheck deliberately carries all three lists:
-// facts no delivered report cites, one report whose rows cannot be read, and one
-// that failed its own checks — the console must name the last two, not fold them
-// into a zero. Offline sample data.
 const fixtureReports = [
   { id: 'rep_fixture_1', status: 'ready', created_at: at, finished_at: at,
     source_digest: 'sha256:fixture', findings: 2, run_id: 'r_report',
@@ -335,13 +244,7 @@ const fixturePrecheck = {
   },
 };
 
-// A pending inbox for the --pending shot: two handoffs, one authorization ask,
-// one run warning, and tool approval unreadable. `countable` is false because
-// one category is unknown, so the badge must show a lower bound instead of an
-// exact number. Offline sample data only; the ids are synthetic.
 const fixtureInboxPending = {
-  // Sample B shape from the ledger: the control plane still says pending while
-  // the body the commander wrote opens with a delivered-report marker.
   authorization: [{ id: 'req_fixture_1', status: 'pending', asset: 'portal.example.test（离线示例）',
     impact: '只影响示例环境的报告页',
     action: '【报告已交付（20:50）】报告已挂到项目报告页，等待复核',
@@ -355,8 +258,6 @@ const fixtureInboxPending = {
   acceptance: [{ goal_id: 'g_access', statement: '核对边界外主机的访问是否受限', receipt_changed: ['f_2'], at }],
   warnings: [{ run: 'r_verify', intent_id: 'in_review', warnings: ['示例告警：交接缺少验收条目'], at }],
   guardrail: { state: 'unavailable', reason: '没有可用会话' },
-  // Closed requests, read-only and outside the todo counts. Both carry the two
-  // states that disagree, so the access page has to show both sides.
   recent: [
     { id: 'req_fixture_old_1', status: 'dismissed', resolution: 'work_resumed',
       resolved_at: at, created_at: at,
@@ -382,8 +283,6 @@ const fixtureInboxPending = {
   },
 };
 
-// The live pre-run inbox right now: two run warnings, no authorization ask, no
-// handoff, tool approval unreadable. Same shape the console reads at 14:12.
 const fixtureInboxReal = {
   authorization: [],
   handoff: [],
@@ -410,8 +309,6 @@ const fixtureInboxReal = {
     ],
   },
 };
-// An intentionally long synthetic participant title exercises truncation in
-// the conversation without relying on the retired messages endpoint.
 const longTitle = 'portal.example.test 离线示例 · 核对项目文档、事实条目与证据引用的归档记录';
 const fixtureConversation = {
   records: [],
@@ -435,9 +332,6 @@ const fixtureFactOf = (id, title, severity, createdAt = at) => ({
 const fixtureFact = fixtureFactOf('f_a', '示例：网关 OPTIONS 绕过鉴权', 'medium');
 const graphFactBody = '离线示例：此处显示保存的事实正文。\n\n第二段用于核对换行。';
 const graphIntentDescription = '离线示例：此处显示保存的意图说明。';
-// The graph page carries a time axis: synthetic rows are spread over one working
-// hour so the scrubber has somewhere to travel and the reveal is visible in a
-// still capture. Every row is offline sample data.
 const timedFact = (id, title, severity, minute) =>
   fixtureFactOf(id, title, severity, `2026-11-16T${String(9 + Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00+08:00`);
 const fixtureFacts = [
@@ -495,7 +389,6 @@ const fixtureHubGraph = {
   facts_total: hubFacts.length, intents_total: hubIntents.length, goals_total: 0, edges_total: 1, boundary_total: 0,
 };
 
-// Rich multi-hop synthetic graph for documentation showcase (offline sample data only).
 const showcaseFact = (id, kind, title, severity, minute, intentId, evidenceCount = 1) => ({
   id, intent_id: intentId || '', kind, title,
   summary: '示例：离线合成数据，不含真实项目。',
@@ -604,8 +497,6 @@ const fixtureShowcaseGraph = {
   goals_total: 1, edges_total: showcaseEdges.length, boundary_total: 0,
 };
 
-// Tool page fixtures: twelve rows so the visible cap is exercised, with rates
-// and durations spanning "good", "flaky", "slow" and "no result yet". All offline.
 const fixtureToolRanks = [
   { tool: 'bash', calls: 412, runs: 38, completed: 400, failures: 12, duration_ms: 96_000, last_at: '2026-11-16T09:58:00+08:00',
     error_kinds: [{ label: 'exit code 1', count: 7 }, { label: 'no such file or directory', count: 3 }, { label: 'timeout', count: 2 }] },
@@ -666,14 +557,9 @@ function api(url) {
       { at: recent, kind: 'tool_call', text: '继续核对下一个边界。' },
     ] };
   }
-  // One fact detail (assertion version + the review bound to it + its evidence).
-  // Every fact the fixture graph knows gets the same shape: the panel derives
-  // "已复核 / 旧断言" from these fields, and a deep link used to hit the default
-  // `{}` here — the panel then read `evidence` off an object that had none.
   if (route && /^facts\/[^/]+$/.test(route)) {
     const id = decodeURIComponent(route.slice('facts/'.length));
     const base = fixtureGraph.facts.find((f) => f.id === id) ?? fixtureFact;
-    // Missing-evidence shape: the panel must name what it could not read.
     if (partialFactArg) return { fact: { ...base, claim_version: 1 }, version: 1 };
     return {
       fact: { ...base, doc: id === 'f_a' ? graphFactBody : base.doc, claim_version: 1, evidence_ids: ['e_fixture_1'] },
@@ -690,15 +576,10 @@ function api(url) {
       }],
     };
   }
-  // The three project documents: current text + one revision of history. The
-  // 约束 view is read-only here (the gallery may only GET), so a save is only
-  // exercised by unit tests.
   if (route === 'documents') {
     return { documents: {
       scope: { revision: 7, updated_at: at, updated_by: 'operator',
         text: '授权资产（离线合成）：\n- portal.example.test\n- 10.0.0.0/24\n\n已知条件：只有只读账号，测试窗口在工作时间外。' },
-      // The goal document has no saved-at field in the API: its revision is the
-      // goal row's version, and the fixture mirrors that instead of inventing one.
       goal: { revision: 3, goal_id: 'g_evidence',
         text: '拿到至少一个可复现的控制点，并留下可复核的证据；拿不到就写清卡在哪一步。' },
       constraints: { revision: 5, updated_at: at, updated_by: 'operator',
@@ -711,9 +592,7 @@ function api(url) {
       { revision: 7, updated_at: at, updated_by: 'operator', text: 'current', diff: '@@ -3,3 +3,3 @@\n 已知条件：只有只读账号\n-测试窗口：不限\n+测试窗口：在工作时间外' },
       { revision: 6, updated_at: at, updated_by: 'operator', text: 'older', diff: '@@ -1,2 +1,2 @@\n-授权资产：待填\n+授权资产：portal.example.test' },
     ].map((row) => ({ ...row, revision: kind === 'goal' ? row.revision - 4 : row.revision })) }
-  }  // Review rows for one fact. The 状态 page derives 「判定不通过」 vs 「没跑完」 from
-  // whether a row exists, so the fixture carries both shapes: f_acc_2 was judged
-  // (needs_evidence) and f_acc_3 has no row at all (an interrupted verifier run).
+  }
   if (route === 'reviews') {
     const fact = url.searchParams.get('fact') || ''
     if (fact === 'f_acc_2') {
@@ -725,8 +604,6 @@ function api(url) {
     }
     return { reviews: [] };
   }
-  // The report trace: the precheck answer, the report list, and the two files a
-  // report delivers (findings.json is JSON, index.md is plain text).
   if (route === 'reports/precheck') return fixturePrecheck;
   if (route === 'reports') return { reports: fixtureReports };
   if (route && /^reports\/[^/]+\/file$/.test(route)) {
@@ -740,8 +617,6 @@ function api(url) {
     if (path === 'index.md') return { __raw: '# 应用安全评估示例（离线合成）\n\n本报告用于控制台截图，不含真实项目、凭据或运行材料。\n' };
     return { __raw: '' };
   }
-  // One direction's own facts (GET /api/intents/{id}); the detail page reads
-  // status and evidence from this ledger query, not from the case snapshot.
   if (route && /^intents\/[^/]+$/.test(route)) {
     const id = decodeURIComponent(route.slice('intents/'.length))
     const intent = fixtureIntents.find((row) => row.id === id)
@@ -784,8 +659,6 @@ function api(url) {
       { id: 'g_later', statement: '对已确认的候选漏洞给出最小复现', met: false, created_at: at,
         start: '从当前控制点继续', revision: 1 },
     ] : [
-      // A met goal whose cited facts changed after the seal: the case the
-      // inbox's 失效的验收回执 row links to (`?view=state&goal=g_access`).
       { id: 'g_access', statement: '核对边界外主机的访问是否受限', met: true, created_at: at,
         start: '已有授权清单与测试窗口', note: '示例：以只读方式确认了边界，未执行写操作',
         from: ['f_1', 'f_2'], completed_at: at,
@@ -800,9 +673,6 @@ function api(url) {
       combined: { total: 8300 }, all: { total: 8820 },
     };
     case 'operator-inbox': if (realCountsArg) return fixtureInboxReal;
-    // The access page's `recent` shot is about closed requests whose two states
-    // disagree; that list only exists in the pending fixture. Make the page
-    // self-contained instead of silently rendering an empty history.
     if (selectedPages.includes('access-recent')) return fixtureInboxPending;
     return pendingArg ? fixtureInboxPending : {
       authorization: [], handoff: [], acceptance: [], warnings: [], total: 0,
@@ -816,10 +686,7 @@ function api(url) {
       ? Array.from({ length: 300 }, (_, i) => ({ ...project, id: i ? 'sample-' + i : 'fixture', name: '离线示例 ' + i }))
       : [project, { ...project, id: 'fixture-archive', name: '交接归档示例',
       running: 0, intents: 8, facts: 16, evidence: 24,
-      // One project pins reviews closed; the first one follows the instance default.
       reviews_disabled: true, reviews_disabled_effective: false }], max_runs: 3, round_timeout_seconds: 900,
-      // `null` is the healthy answer (field present, nothing quarantined); a
-      // missing field would be an older build and renders nothing.
       vuln_library_quarantine: quarantineArg ? {
         path: '/srv/example/data/vulns/vulns.json.corrupt-20261124-151805',
         reason: 'parse /srv/example/data/vulns/vulns.json: unexpected end of JSON input',
@@ -827,14 +694,11 @@ function api(url) {
       } : null };
     case 'settings': return { configured: true, model: 'example-model', api_key_set: true,
       provider:'openai', base_url:'https://gateway.example.test/v1', context_window:128000, path: '~/.cyber/cyber.yaml',
-      // Instance default for reviews; per-project overrides are separate.
       reviews_disabled: false };
     case 'kb': return { entries: [{
       id: 'archive-citations', title: '归档引用检查', origin: 'instance',
       description: '检查报告中的引用是否对应已保存的记录。',
       detail: '按归档编号查阅文档，核对版本与更新时间。',
-      // Enough tags to wrap into several rows on a phone: the narrow filter
-      // folds them behind a summary instead of filling the first screen.
       tags: ['归档', '引用检查', '报告', '证据', '检索', '来源', '版本', '离线示例', '归档引用', '版本核对'],
       source: '离线示例', source_refs: [],
     }] };
@@ -927,8 +791,6 @@ function api(url) {
       decider: { enabled: true, paused: true, paused_reason: '操作员暂停', rounds: 3, tokens_total: 3200,
         model: 'example-model', context_percent: 42, handoff_missing: 1 },
       playbooks: { confirmed: 2, candidates: 1, retired: 0, archived: 0 }, redispatch: { total: 1 },
-      // The operator action contract (internal/api/project_actions.go). Manual
-      // pause: 继续 is available, so the banner must not claim 已收口.
       project_actions: {
         state: { paused: true, kind: 'manual_pause', reason: '操作员暂停' },
         facts: { has_ledger: true, goals_total: 2, goals_met: 1, goals_open: 1, goals_active: 2,
@@ -948,8 +810,6 @@ function api(url) {
         { id: 'f_3', title: '示例响应带审计头', kind: 'observation', status: 'unverified', evidence: 0, origin: 'executor' },
       ],
       frontier: [
-        // The board appends the reason to a blocked premise id (`blocked_on` in
-        // internal/board/board.go), and the detail has to split id from reason.
         { id: 'in_review', title: '复核访问控制结论', ready: false, blocked_on: ['f_premise（已撤回）'],
           premise_changed: ['f_acc_1'], last_declared: 0 },
         { id: 's_1', title: '复核边界外主机访问', ready: true, last_declared: 1 },
@@ -967,17 +827,11 @@ function api(url) {
           facts: { ...board.project_actions.facts, goals_total: 2, goals_met: 1, pending_directions: 7 } };
       }
       if (pauseArg) {
-        // The structured cause the new codes carry. The reason sentence is the
-        // one the control plane returns, so the console renders the same text a
-        // live instance would: a restart-forced pause, or a pause whose cause
-        // the manifest does not record. Nothing is inferred from prose.
         const reason = PAUSE_COPY[pauseArg];
         board.decider = { ...board.decider, paused: true, paused_reason: reason };
         board.project_actions = { ...board.project_actions,
           state: { paused: true, kind: pauseArg, reason },
           actions: board.project_actions.actions.map(action => action.id === 'resume'
-            // nothing_to_continue is what makes 追加目标并继续 reachable: the
-            // engagement is parked with nothing left to resume on its own.
             ? { ...action, enabled: true, reason_code: appendGoalArg ? 'nothing_to_continue' : action.reason_code }
             : action) };
       }
@@ -1055,10 +909,6 @@ function api(url) {
               body: Buffer.from(JSON.stringify(payload)).toString('base64') });
             return;
           }
-          // One write is answered synthetically, and only when --append-goal is
-          // set: the dialog's outcome line is rendered from the server's answer,
-          // so there is no other honest way to capture it. Every other route
-          // still refuses non-GET.
           if (appendGoalArg && url.pathname.endsWith('/api/project/append-goal')) {
             assert.equal(request.method, 'POST', 'append-goal capture needs a POST');
             body = Buffer.from(JSON.stringify({
@@ -1071,8 +921,6 @@ function api(url) {
               paused_after: !appendResumedArg, pause_kind_after: appendResumedArg ? 'running' : appendGoalArg,
               pause_reason: PAUSE_COPY[appendGoalArg], retryable: false,
               note: appendResumedArg
-                // Quoted from internal/api/goal_continue.go (restart resume note) so
-                // the capture shows the sentence the server really returns.
                 ? '项目此前因控制面重启而暂停、自动恢复未完成，已按本次显式操作追加目标并恢复派发；旧目标的完成收据保持不变。'
                 : '项目仍处于暂停：本次没有改动暂停状态，旧目标的完成收据保持不变。',
             }));
@@ -1083,7 +931,6 @@ function api(url) {
           assert.equal(request.method, 'GET', 'gallery may only read fixture APIs');
           if (url.pathname.endsWith('/api/runs/r_access/context')) contextReads++;
           if (holdIntentFacts && url.pathname.endsWith('/api/intents/in_evidence')) await pause(600);
-          // A 200 without the evidence array used to crash the whole console.
           const partial = incompleteEvidence && url.pathname.endsWith('/api/evidence');
           if (partial) incompleteEvidence = false;
           let payload = partial ? { total: 0, total_bytes: 0 } : api(url);
@@ -1174,8 +1021,6 @@ function api(url) {
       await call('Page.navigate', { url: 'http://saker.test' + page.route });
       if (startupRoute) {
         const selector = JSON.stringify(startupRoute.ready);
-        // Wait for both requests as well as a real UI node. A loaded shell
-        // alone used to hide the fact that data started one download later.
         const resources = `(() => {
           const entries = performance.getEntriesByType('resource');
           const chunk = entries.find(entry => new URL(entry.name).pathname.startsWith(${JSON.stringify(startupRoute.chunk)}));
@@ -1201,8 +1046,6 @@ function api(url) {
       assert.ok(ready, page.route + ' did not render');
       await pause(250);
       if (id === 'evidence' || id === 'evidence-preview') {
-        // The old desktop-width list placed provenance and download beyond the
-        // phone viewport, and the run id from the API had no link.
         assert.ok(await evaluate(`(() => {
           const list = document.querySelector('.saker-evidence-list');
           const row = list.querySelector('li');
@@ -1255,8 +1098,6 @@ function api(url) {
         assert.ok(await evaluate(`document.querySelector('[data-testid="fleet-timeline-panel"]').getBoundingClientRect().top
           < document.querySelector('#fleet-project-activity').getBoundingClientRect().top`), 'the timeline precedes the project cards');
         if (width < 640 && (!measureStartup || assertStartup)) {
-          // The old table clipped status, recent activity and totals beyond
-          // the viewport. Check actual layout, including the last field.
           assert.ok(await evaluate(`(() => {
             const row = document.querySelector('[aria-labelledby="fleet-projects-caption"] tbody tr');
             const region = row.closest('[role="region"]');
@@ -1267,8 +1108,6 @@ function api(url) {
         }
       }
       if (id === 'projects') {
-        // Typography utilities must keep the real button foreground through
-        // class merging. Token checks alone cannot catch an inherited color.
         assert.ok(await evaluate(`(() => {
           const button = [...document.querySelectorAll('main header button')].find(node => node.textContent.includes('新建项目'));
           if (!button) return false;
@@ -1310,8 +1149,6 @@ function api(url) {
         await click('重试待办');
         await waitFor(`${live(boardPill)} && ${live(inboxPill)}`, 'the overview retries both sources successfully');
 
-        // The newest failure shares a group with a newer live run. A saved
-        // search on the normal run list must also leave this shortcut usable.
         await evaluate(`(() => {
           const key = 'saker.viewMemory.v1';
           const memory = JSON.parse(sessionStorage.getItem(key) || '{}');
@@ -1350,9 +1187,6 @@ function api(url) {
             && row.querySelector('a[download="audit-summary.txt"]')?.href.includes('/api/evidence/e_abcdefg?download=1');
         })()`), 'the filename is the preview label and source location does not replace the ledger download address');
       }
-      // Optional interaction before the shot (open a report preview / a details
-      // block). Asserted, so a renamed control fails the run instead of quietly
-      // capturing the collapsed page.
       if (clickArg) {
         const clicked = await evaluate(`(() => {
           const el = document.querySelector(${JSON.stringify(clickArg)});
@@ -1363,9 +1197,6 @@ function api(url) {
         assert.ok(clicked, 'click target not found: ' + clickArg);
         await pause(300);
       }
-      // Optional interaction: append a goal and capture the server's answer.
-      // Asserted at every step, so a renamed control fails the run instead of
-      // capturing a dialog that never opened or never submitted.
       if (appendGoalArg && id === 'graph-map') {
         const more = await evaluate(`(() => {
           const b = document.querySelector('button[aria-label="更多项目操作"]');
@@ -1424,7 +1255,6 @@ function api(url) {
         assert.ok(line.text && line.text.includes(PAUSE_LABEL[appendGoalArg]),
           'outcome line does not name the pause kind: ' + line.text);
       }
-      // Debugging aid: print one element's text after render (no screenshot).
       if (probeArg) {
         const text = await evaluate(`document.querySelector(${JSON.stringify(probeArg)})?.innerText ?? ''`);
         console.log('PROBE ' + JSON.stringify(text));
@@ -1444,7 +1274,6 @@ function api(url) {
           const viewport = document.querySelector('.saker-run-stream [data-radix-scroll-area-viewport]');
           return viewport && viewport.clientWidth > 0 && viewport.scrollWidth <= viewport.clientWidth;
         })()`), 'run events fit their scroll pane');
-        // Event prose used to follow an inline strip of raw metadata at the same weight.
         assert.ok(await evaluate(`(() => {
           const row = document.querySelector('[aria-label="运行事件组"] article button');
           const summary = row.querySelector('.line-clamp-2');
@@ -1455,7 +1284,6 @@ function api(url) {
       }
       if (id === 'state') await checkDisclosure('意图列表', 'main > .\\@container', 768);
       if (id === 'overview') {
-        // Three metrics in two columns left a blank tile and pushed down the inbox.
         assert.equal(await evaluate(`getComputedStyle(document.querySelector('[aria-label="关键指标"] .saker-metric-grid')).gridTemplateColumns.split(' ').length`), 3);
       }
       if (id === 'graph-map') {
@@ -1465,7 +1293,6 @@ function api(url) {
           return search.right <= tools.left || search.top >= tools.bottom;
         })()`), 'graph search and view controls do not overlap');
         if (width < 704) {
-          // Collapsing the two bottom overlays gives the small map back its height.
           assert.deepEqual(await evaluate(`(() => {
             const menu = document.querySelector('button[aria-label="更多图谱操作"]');
             const toggle = document.querySelector('.saker-graph-minimap button');
@@ -1482,8 +1309,6 @@ function api(url) {
         }
       }
       if (searchArg && id === 'graph') {
-        // React controls the input: set through the native setter, then dispatch
-        // the same input event a keystroke would, or the state never updates.
         const typed = await evaluate(`(() => {
           const el = document.querySelector('input[aria-label="搜索节点"]');
           if (!el) return false;
@@ -1496,7 +1321,6 @@ function api(url) {
         await pause(600);
       }
       if (chainArg === 'path' && id === 'graph') {
-        // Shared premises used to keep sibling branches in the focused map.
         fullCanvas = await evaluate(`document.querySelector('[data-testid="graph-canvas"]').getAttribute('aria-label')`);
         const clicked = await evaluate(`(() => {
           const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('只看主路径'));
@@ -1516,11 +1340,7 @@ function api(url) {
         assert.ok(path.back, 'the focused map offers a way back');
         if (width < 704) assert.equal(path.panel, false, 'on narrow screens the details yield to the map');
       }
-      // graph-map / graph-brief are graph pages too: the axis switch and slider
-      // live on any graph view, not only on the fact-detail capture.
       if (timelineArg && id.startsWith('graph')) {
-        // The axis is closed by default and has no footer while closed; open it
-        // from the map toolbar switch, the same click the operator makes.
         await evaluate(`(() => {
           if (document.querySelector('input[aria-label="按入账顺序揭示节点"]')) return true;
           // 时间轴开关在「视图」面板的「显示」段：先开面板，再点那一行。
@@ -1538,7 +1358,6 @@ function api(url) {
           return true;
         })()`);
         await pause(300);
-        // Scrub the axis: native setter + input event, the same route a drag takes.
         const scrubbed = await evaluate(`(() => {
           const el = document.querySelector('input[aria-label="按入账顺序揭示节点"]');
           if (!el) return false;
@@ -1568,15 +1387,11 @@ function api(url) {
         })()`);
         await pause(200);
       }
-      // The console themes by class (.dark), not by media query: apply it to the
-      // document element after the page renders.
       if (themeArg) {
         await evaluate(`document.documentElement.classList.${themeArg === 'dark' ? 'add' : 'remove'}('dark')`);
         await pause(200);
       }
       if (id === 'graph-map') {
-        // Sample outside the lanes, where the canvas should have the same base
-        // as the rest of the page, including after a light theme switch.
         assert.ok(await evaluate(`(() => {
           const canvas = document.querySelector('[data-testid="graph-canvas"]');
           const ctx = canvas.getContext('2d');
@@ -1596,10 +1411,6 @@ function api(url) {
       }
       if (id === 'workers') assert.ok(await evaluate('!document.body.innerText.includes("造人") && !document.body.innerText.includes("造一个人")'));
       if (!clickArg && id === 'vulns' && width <= 390) {
-        // 320/390: the filter stack used to fill the whole first screen. Keep
-        // search/project/severity visible, fold tags+sort+page size+export
-        // behind one disclosure, and keep the current-filter summary outside
-        // it. The first row must be visible without scrolling.
         await waitFor(`!!document.querySelector('ul[aria-label="漏洞条目"] > li')`, 'vuln rows are loaded');
         const more = `document.querySelector('[data-testid="vulns-more-filters"]')`;
         const panel = `document.querySelector('[data-testid="vuln-more-filters-panel"]')`;
@@ -1657,27 +1468,12 @@ function api(url) {
       if (overflow.bad.length) console.log('BAD ' + id + ' ' + JSON.stringify(overflow.bad));
       if (!allowOverflow) {
         assert.ok(overflow.scrollWidth <= overflow.innerWidth, 'horizontal overflow on ' + id + ': ' + JSON.stringify(overflow.bad.slice(0, 5)));
-        // scrollWidth only catches elements that push the page wider. An element
-        // cut off by an `overflow:hidden` ancestor leaves the page exactly as
-        // wide as the viewport, so the labels inside it are simply unreadable —
-        // that was the 640px token panel. Check the rects themselves; a page
-        // that is known to be broken can still be captured with --allow-overflow.
         assert.deepEqual(
           overflow.bad.slice(0, 5),
           [],
           'element outside the viewport on ' + id + ' at ' + width + 'px: ' + JSON.stringify(overflow.bad.slice(0, 5)),
         );
       }
-      // Narrow graph headers anchor to the metadata row to avoid clipping.
-      // Other token panels are left-anchored below `lg` (1024) and right-
-      // anchored above it. Both anchors must end up inside the viewport, so the
-      // assertion is the same condition on every width — checking only <=700
-      // left the whole 701–1023 left-anchored range untested, and the switch
-      // point itself (1024) is the case most likely to be missed.
-      //
-      // Anchor is read from geometry, not from `getComputedStyle().left`: for an
-      // absolutely positioned box Chrome reports the used value (`-170.4px`),
-      // never `auto`, so a style check cannot tell the two anchors apart.
       const tokenPanel = await evaluate(`(() => {
         const host = document.querySelector('[data-testid="project-tokens"]');
         if (!host) return null;
@@ -1698,9 +1494,6 @@ function api(url) {
           tokenPanel.left >= 0 && tokenPanel.right <= width + 1,
           'token panel clipped on ' + id + ' at ' + width + 'px: ' + JSON.stringify(tokenPanel),
         );
-        // Anchor follows `lg`, not the pixel count: at 1024 a scrollbar can leave
-        // the media query on the narrow side (innerWidth includes the scrollbar),
-        // so the measured anchor is compared with the media query, not with width.
         const anchoredRight = Math.abs(tokenPanel.right - tokenPanel.capsuleRight) <= 1;
         const anchoredLeft = Math.abs(tokenPanel.left - tokenPanel.capsuleLeft) <= 1;
         assert.equal(
@@ -1715,13 +1508,9 @@ function api(url) {
       const name = page.name.replace(/\.png$/, suffix + '.png');
       const shot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
       const png = Buffer.from(shot.data, 'base64');
-      // The narrow evidence sheet is mostly blank around a one-line fixture.
-      // Its filename, decoded content and source are asserted before capture.
       assert.ok(png.length > (id === 'evidence-preview' ? 8000 : 15000), `unexpectedly small screenshot of ${id}`);
       fs.writeFileSync(path.join(out, name), png);
       captured.push({ page: id, file: path.relative(root, path.join(out, name)), width, height, theme: themeArg || 'default', bytes: png.length });
-      // Opt-in synthetic workload. Keep the fixture, browser and interaction
-      // sequence identical when comparing two --web builds.
       if (measureUI && id === 'graph-map') {
         await evaluate("document.querySelector('[aria-label=适配画布]').click()");
         await pause(500);
@@ -1761,7 +1550,6 @@ function api(url) {
         })()`));
       }
       if (id === 'graph-map' && argv.includes('--check-camera')) {
-        // Reproduce opening an extreme overview left by a previous fit.
         const origin = await evaluate('performance.timeOrigin');
         await evaluate("localStorage.setItem('saker.graph.camera:fixture', JSON.stringify({x: 15, y: 15, k: 0.04}))");
         await call('Page.reload', { ignoreCache: true });
@@ -1779,8 +1567,6 @@ function api(url) {
         await evaluate("localStorage.removeItem('saker.graph.camera:fixture')");
       }
       if (!clickArg && (id === 'knowledge' || id === 'settings')) {
-        // The old knowledge tabs controlled no panel. Settings previously hid
-        // instance defaults deep in the model form. Check real layout and ids.
         const list = `document.querySelector('main [role="tablist"]')`;
         const checkTab = async index => {
           await evaluate(`${list}.querySelectorAll('[role="tab"]')[${index}].click()`);
@@ -1818,15 +1604,10 @@ function api(url) {
         }
       }
       if (!clickArg && id === 'knowledge') {
-        // A draft used to vanish on the next row click. A changed draft asks
-        // first: 继续编辑 keeps the form and its text, 放弃修改 exits the form
-        // and opens the clicked entry. The dialog must work on every viewport.
         const title = `document.querySelector('input[aria-label="标题"]')`;
         const row = `[...document.querySelectorAll('[role="tabpanel"] aside button')].find(b => b.innerText.includes('归档引用检查'))`;
         const dialog = `document.querySelector('[role="dialog"]')`;
         const dialogButton = label => `[...(${dialog}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
-        // The draft-preservation check above left the source filter on 内置,
-        // which hides the only instance entry. Reset it without touching the draft.
         await evaluate(`document.querySelectorAll('[aria-label="按来源筛选"] button')[0].click()`);
         await waitFor(`document.querySelectorAll('[role="tabpanel"] aside button').length === 1
           && ${title}?.value === '未保存的标题'`, 'the published row is listed again with the draft intact');
@@ -1850,9 +1631,6 @@ function api(url) {
           '放弃修改 closes the form and opens the clicked entry');
       }
       if (!clickArg && id === 'knowledge') {
-        // Many tag chips used to fill the filter area above the list on a
-        // phone. Narrow layouts fold them behind a summary disclosure while the
-        // desktop keeps the chip row; the first row must stay on the first screen.
         const tagToggle = `[...document.querySelectorAll('main button[aria-controls]')].find(b => b.textContent.trim().startsWith('标签：'))`;
         const tagGroup = `document.querySelector('[role="group"][aria-label="知识标签"]')`;
         const chips = `[...(${tagGroup}?.querySelectorAll('button[aria-pressed]') ?? [])]`;
@@ -1901,7 +1679,6 @@ function api(url) {
       }
       const segmentLabel = { workers: '执行者状态', playbooks: '战场知识状态', focus: '焦点分层', assets: '导入类型', toolbox: '能力类别' }[id];
       if (!clickArg && segmentLabel) {
-        // Check actual buttons in each layout, including wrapping on a phone.
         const options = `document.querySelectorAll('[role="group"][aria-label="${segmentLabel}"] button')`;
         await evaluate(`${options}[1].click()`);
         await waitFor(`[...${options}].every((button, i) =>
@@ -1909,8 +1686,6 @@ function api(url) {
           && button.clientHeight >= 30 && button.scrollWidth <= button.clientWidth)`, segmentLabel);
       }
       if (id === 'run-failures' && width >= 1024) {
-        // Search for a historic attempt behind a newer retry. A group-only click
-        // used to lose the match and show the latest, still-running attempt.
         await evaluate(`document.querySelector('[aria-label="运行状态筛选"] button').click()`);
         await evaluate(`(() => {
           const input = document.querySelector('[aria-label="过滤运行"]');
@@ -1928,8 +1703,6 @@ function api(url) {
         })()`);
       }
       if (id === 'runs' && !clickArg) {
-        // A single-line row previously cut off the intent and hid its owner in
-        // a tooltip. Check the actual list width, including the phone disclosure.
         const toggle = `[...document.querySelectorAll('main button[aria-expanded]')].find(b => b.textContent.startsWith('运行列表'))`;
         const narrow = await evaluate(`Boolean(${toggle}.offsetWidth)`);
         if (narrow) await evaluate(`${toggle}.click()`);
@@ -1954,7 +1727,6 @@ function api(url) {
           && ${query}.value === '超时' && document.querySelector('.saker-run-stream').clientHeight > 140`, 'focus preserves search');
         await evaluate(`${focus}.click()`);
         await waitFor(`document.querySelector('.saker-run-summary').offsetHeight && ${query}.value === '超时'`, 'restore details');
-        // The three destinations must resolve the same record, including on mobile.
         const follow = async (id, target) => {
           await evaluate(`document.querySelector('[data-testid="${id}"]').click()`);
           await waitFor(target, id);
@@ -1969,7 +1741,6 @@ function api(url) {
         assert.deepEqual(errors, []);
       }
       if (id === 'workers') {
-        // A short phone viewport used to shrink the roster underneath the policy panel.
         assert.ok(await evaluate(`(() => {
           const roster = document.querySelector('[aria-label="执行者名单"]').closest('section');
           const policy = document.querySelector('main details');
@@ -1989,8 +1760,6 @@ function api(url) {
         await waitFor(`decodeURIComponent(location.hash) === '#f:f_a'
           && document.querySelector('[data-testid="graph-node-relations"]')?.innerText.includes('后续意图')`,
           'the relation opens the exact upstream fact and exposes its consuming intent');
-        // A relation click opens the full saved body as well as the fact summary.
-        // The added relation list must sit below the body in the inspector.
         await waitFor(`(() => {
           const body = [...document.querySelectorAll('pre')].find(pre => pre.textContent === ${JSON.stringify(graphFactBody)});
           const relations = document.querySelector('[data-testid="graph-node-relations"]');
@@ -2005,7 +1774,6 @@ function api(url) {
           && document.activeElement.textContent.includes('response-sample.txt')`), 'the fact header focuses its available original evidence');
       }
       if (id === 'overview' && !clickArg && !twoGoalsArg && !realCountsArg && !appendGoalArg) {
-        // The metric used to be static and scroll left the reasons below the fold.
         assert.ok(await evaluate(`(() => {
           document.querySelector('a[href="#overview-first-blocker"]').click();
           return document.activeElement.id === 'overview-first-blocker' && document.activeElement.innerText.includes('复核访问控制结论');
@@ -2020,8 +1788,6 @@ function api(url) {
         await waitFor(`Boolean(document.querySelector('[data-testid="overview-pending"]'))`, 'overview reloads after fact navigation');
       }
       if ((id === 'projects' || (id === 'overview' && !pendingArg)) && !themeArg && !clickArg) {
-        // The project footer used to expose every action at once. Verify the
-        // compact menu with real pointer input, including inside the mobile drawer.
         const projectRail = id === 'overview';
         const mobile = width < 1024;
         const rail = mobile ? '[role="dialog"]' : `aside[aria-label="${projectRail ? '项目工作区' : '全局控制台'}导航"]`;
@@ -2121,8 +1887,6 @@ function api(url) {
         assert.deepEqual(errors, []);
       }
       if (id === 'access-auth' && !clickArg) {
-        // This request is older than the visible preview. The return link has
-        // to expand the hidden rows and focus the exact authorization request.
         assert.ok(await evaluate(`(() => {
           const button = [...document.querySelectorAll('button')].find(el => el.textContent.includes('去概览收件箱处理'));
           if (!button) return false;
@@ -2142,8 +1906,6 @@ function api(url) {
       }
       if (id === 'state' && !clickArg) {
         const readsBefore = contextReads;
-        // A slow response on selection used to leave the previous intent's
-        // facts under the new title. Delay just the second intent's ledger read.
         await waitFor(`!!document.querySelector('[data-testid="intent-fact-f_acc_1"]')`, 'first intent facts are present');
         holdIntentFacts = true;
         await evaluate(`document.querySelector('[data-testid="intent-tab-in_evidence"]').click()`);
@@ -2160,8 +1922,6 @@ function api(url) {
         })()`), 'the intent links to its latest run without a second event viewer');
         await waitFor(`Boolean([...document.querySelectorAll('summary')].find(el => el.textContent.includes('运行配置与证据')))`, 'run record opens');
         assert.equal(contextReads, readsBefore, 'opening the run does not load the shared directory');
-        // The configuration and directory summaries are nested inside the
-        // collapsed diagnostics panel. Open the same controls the operator sees.
         for (const label of ['运行诊断', '运行配置与证据', '派发输入与意图目录']) {
           await evaluate(`(() => {
             const summary = [...document.querySelectorAll('summary')].find(el => el.textContent.trim().startsWith(${JSON.stringify(label)}));
@@ -2182,8 +1942,6 @@ function api(url) {
           && !document.body.innerText.includes('证据列表响应格式异常')`, 'valid empty evidence is shown after retry');
       }
       if (exportGraphArg && id === 'graph') {
-        // The original download link gave no feedback on HTTP errors and did
-        // not distinguish a full export from the filtered canvas in the UI.
         const downloadPath = fs.mkdtempSync(path.join(out, 'download-'));
         await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath });
         async function clickExport() {
@@ -2216,8 +1974,6 @@ function api(url) {
           ?.textContent.includes('saker-fixture-graph-v1.json')`), 'export confirms the downloaded filename');
       }
       if (id === 'overview' && pendingArg && !realCountsArg && !clickArg) {
-        // Three newer rows used to fill the preview and hide both handoffs.
-        // Open the second request to catch navigation to the list or the wrong item.
         await waitFor(`Boolean(document.querySelector('[data-testid="operator-inbox"] button[aria-expanded="false"]'))`, 'the pending preview loaded');
         assert.ok(await evaluate(`(() => {
           const inbox = document.querySelector('[data-testid="overview-pending"]');
@@ -2259,8 +2015,6 @@ function api(url) {
           fullCanvas, 'leaving the path restores the full canvas and its selection');
       }
     }
-    // A delayed intent read may outlive the last assertion after switching
-    // back to a run. Let its intercepted response finish before closing CDP.
     for (let i = 0; i < 100 && intercepted; i++) await pause(25);
     assert.equal(intercepted, 0, 'all fixture responses finished');
     assert.deepEqual(errors, []);

@@ -18,10 +18,6 @@ func stallAlerted(d *Decision) bool {
 	return false
 }
 
-// 用例①: a dry direction gets one alert at the threshold and no repeat after
-// it. 用例②: one round with real ledger progress zeroes the count, and the next
-// alert requires another full episode. The alert is an observation only: no
-// direction is created, stopped or held for it.
 func TestStallEscalatesOnceAndResetsOnProgress(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -54,8 +50,6 @@ func TestStallEscalatesOnceAndResetsOnProgress(t *testing.T) {
 		t.Fatalf("count after the alert round = %d, want %d", got, stallEscalationRounds+1)
 	}
 
-	// A closed direction is acceptance evidence: the episode ends and the
-	// counter resets. A plain fact would not — it is knowledge, not acceptance.
 	in, err := st.CreateIntent(model.Intent{Title: "已完成的验收方向"})
 	if err != nil {
 		t.Fatal(err)
@@ -80,9 +74,6 @@ func TestStallEscalatesOnceAndResetsOnProgress(t *testing.T) {
 		t.Fatal("the new episode did not escalate after a full dry run")
 	}
 
-	// Observation only: the alert created no open work and did not pause. The
-	// one direction above is the test's own acceptance evidence (done), not
-	// something the alert created.
 	open := 0
 	for _, in := range st.ListIntents() {
 		if in.Status != model.StatusDone {
@@ -95,19 +86,12 @@ func TestStallEscalatesOnceAndResetsOnProgress(t *testing.T) {
 	if r.Paused() {
 		t.Fatal("stall observation paused the decider")
 	}
-	// A new runner on the same ledger resumes the count instead of showing a
-	// fresh zero and hiding a direction that has been dry for the whole episode.
 	restarted := NewRunner(st, nil, "")
 	if got := restarted.Status().Stalled; got != stallEscalationRounds {
 		t.Fatalf("count after runner restart = %d, want %d", got, stallEscalationRounds)
 	}
 }
 
-// Directions opened during a dry episode are not progress, and the alert must
-// name them: the operator has to see "splitting directions, producing no facts"
-// instead of a bare "no progress". This is the case the live 334-round replay
-// found being masked (five escalations disappeared while directions were
-// opened).
 func TestDirectionOnlyStallAlertsWithDirectionCount(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -137,7 +121,6 @@ func TestDirectionOnlyStallAlertsWithDirectionCount(t *testing.T) {
 			}
 		}
 	}
-	// The next round keeps opening directions but must not repeat the alert.
 	if _, err := st.CreateIntent(model.Intent{Title: "再拆一条"}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +129,6 @@ func TestDirectionOnlyStallAlertsWithDirectionCount(t *testing.T) {
 	}
 }
 
-// A fact in the middle of the window is knowledge, not acceptance: it must not
-// end the dry episode or hide the fact that no direction moved to done. This is
-// the regression the b-02 ledger showed — a note written each round reset the
-// watchdog while the direction produced nothing acceptable.
 func TestKnowledgeMidwayDoesNotResetStall(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")

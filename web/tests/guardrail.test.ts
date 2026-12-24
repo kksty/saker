@@ -19,8 +19,6 @@ import {
 } from '../src/lib/guardrail.ts'
 import type { Event, GuardrailPending, GuardrailPendingItem } from '../src/lib/types.ts'
 
-// ---- pure presentation rules -------------------------------------------------
-
 function item(over: Partial<GuardrailPendingItem> = {}): GuardrailPendingItem {
   return { operation_id: 'op_1', session_id: 'sess-abcdef1234567890', tool: 'browser.click', kind: 'tool', ...over }
 }
@@ -31,7 +29,6 @@ test('guardrail states distinguish never-checked, unavailable/not-enabled and av
   assert.equal(guardrailStateLabel('unavailable', 0), '不可用')
   assert.equal(guardrailStateLabel('available', 0), '已查询，暂无待审批')
   assert.equal(guardrailStateLabel('available', 2), '2 项待审批')
-  // The unavailable state must not be styled as an error: it is configuration.
   assert.equal(guardrailStateVariant('unavailable', 0), 'muted')
   assert.equal(guardrailStateVariant('never_checked', 0), 'outline')
   assert.equal(guardrailStateVariant('available', 0), 'success')
@@ -72,8 +69,6 @@ test('resolve feedback reports the host answer, including a 409 refusal', () => 
   assert.match(unavailable.text, /没有可拨号的 AOP 宿主/)
 })
 
-// ---- api wire contract -------------------------------------------------------
-
 test('guardrail API is project-scoped and a 409 resolve answer stays a result', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalFetch = globalThis.fetch
@@ -105,8 +100,6 @@ test('guardrail API is project-scoped and a 409 resolve answer stays a result', 
   }
 })
 
-// ---- guardrail run events ----------------------------------------------------
-
 test('guardrail events parse the action from fields or from the status text', () => {
   const block = parseGuardrailEvent({
     kind: 'guardrail_decision',
@@ -117,7 +110,6 @@ test('guardrail events parse the action from fields or from the status text', ()
     guardrail_state: 'rejected',
   })
   assert.deepEqual(block, { action: 'block', tool: 'bash', reason: '命令超出白名单', state: 'rejected' })
-  // Older rows may only carry the folded text.
   const textOnly = parseGuardrailEvent({ kind: 'guardrail_review', text: 'guardrail review browser.click：等待操作员' })
   assert.equal(textOnly?.action, 'review')
   assert.equal(textOnly?.tool, 'browser.click')
@@ -159,7 +151,6 @@ test('the timeline renders guardrail decision/review rows with action badges and
   assert.ok(text.includes('查看审批状态'), text)
   assert.ok(text.includes('op_9'), text)
 
-  // Without the run's session the pending review cannot be approved here.
   await act(async () => {
     renderer = create(React.createElement(GuardrailEventRow, { event: review }))
   })
@@ -228,9 +219,6 @@ test('an empty partial read does not say that the host has no pending approvals'
 })
 
 test('a read that came back without a state keeps the summary reason instead of a second answer', async () => {
-  // The card mounts with autoLoad, so it asks the host once on its own. A host
-  // that answers without a usable state must not overwrite the summary: the
-  // badge would say 不可用 while the line under it claimed nothing was read yet.
   api.guardrailPending = async () => ({ state: '', checked_at: '', attempts: 1, count: 0, pending: [] })
   await act(async () => {
     renderer = create(React.createElement(GuardrailCard, {

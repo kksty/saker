@@ -91,8 +91,6 @@ func TestCursorRepairRequiresIntactPreservedOriginal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The ledger row and working copy can still match after the archived
-	// original disappears. A cursor commit must not skip that declaration.
 	if err := os.Remove(original); err != nil {
 		t.Fatal(err)
 	}

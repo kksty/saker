@@ -1,12 +1,3 @@
-/**
- * How fresh a polled resource is, in three operator-facing states.
- *
- * The console polls rather than streams, so "live" is a claim about the last
- * successful read, not about a socket. Two missed periods mean the page is not
- * actually being refreshed (hidden tab, suspended timer), and the label must
- * stop saying "live" even though no request failed. A failure keeps the last
- * success time: the operator needs to know how old the data on screen is.
- */
 export interface FreshnessState {
   updatedAt?: number
   error?: string
@@ -18,7 +9,6 @@ export type FreshnessTone = 'idle' | 'live' | 'stale' | 'lost'
 export interface Freshness {
   tone: FreshnessTone
   label: string
-  /** Full sentence for the title attribute; the label stays short. */
   detail: string
 }
 
@@ -32,7 +22,6 @@ function aged(ms: number): string {
   return `${Math.round(seconds / 60)} 分钟`
 }
 
-/** Missed periods tolerated before the label admits the data is old. */
 export const STALE_PERIODS = 2
 
 export function freshnessOf(state: FreshnessState, intervalMs: number, now = Date.now()): Freshness {

@@ -14,10 +14,6 @@ func TestLoadReturnsTemplateWhenMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The template asks for judgement and clues, not a chronological decision
-	// log and not a second ledger: "# 最近决策" is what turned real notes into
-	// round records, and "# 环境 / 凭据" turned them into a stale copy of the
-	// ledger (D106).
 	for _, want := range []string{
 		"# 目标与证据进度", "# 判断与结论", "# 待验证线索", "# 已排除",
 		"# 活跃意图与停放", "# 下一个动作",
@@ -84,9 +80,6 @@ func TestAppendDoesNotCopyTheTemplate(t *testing.T) {
 	}
 }
 
-// The memory file has two writers (the decider's tool and PUT /api/state).
-// Append is a read-modify-write: without a lock one paragraph disappears while
-// both callers see success.
 func TestConcurrentAppendLosesNothing(t *testing.T) {
 	f := New(filepath.Join(t.TempDir(), "state.md"))
 	const n = 20

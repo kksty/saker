@@ -7,12 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A correction beyond the 240-rune display budget leaves the visible summary
-// identical while bumping the assertion version. The reader must be able to see
-// both facts: the version changed, and the visible summary was actually cut.
-// The old tail must not reappear; the old version remains an operator-only
-// revision read. Failure would let the same visible text hide the correction or
-// make the old tail readable through the delivery.
 func TestTailChangeBeyondSummaryBudgetKeepsVersionAndCutVisible(t *testing.T) {
 	s := ledger(t)
 	prefix := strings.Repeat("文", 240)
@@ -42,15 +36,11 @@ func TestTailChangeBeyondSummaryBudgetKeepsVersionAndCutVisible(t *testing.T) {
 		change.Summary != prefix+"…" || !change.SummaryTruncated {
 		t.Fatalf("change row = %+v, want visible v2 with truncated summary", change)
 	}
-	// Neither display may reveal the tail that the budget cuts; the old tail is
-	// not current content either.
 	for _, text := range []string{collectSurveySummary(ctx, first.ID), change.Summary} {
 		if strings.Contains(text, "第一版") || strings.Contains(text, "第二版") {
 			t.Fatalf("cut tail leaked into delivered summary: %q", text)
 		}
 	}
-	// The operator revision read still carries each full version, so the change
-	// after the cut is checkable there rather than inferred from identical text.
 	revs, err := Revisions(s, first.ID, "", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -65,10 +55,6 @@ func TestTailChangeBeyondSummaryBudgetKeepsVersionAndCutVisible(t *testing.T) {
 	}
 }
 
-// A change inside the visible budget stays visible as different text, and is
-// not flagged as cut; a short summary that already ends with "…" is complete.
-// Failure would mark an intact short summary or hide that the visible text
-// changed.
 func TestVisibleChangeStaysVisibleAndIsNotFlaggedAsCut(t *testing.T) {
 	s := ledger(t)
 	fact, err := s.AddFact(model.Fact{Kind: "host", Title: "文档适用范围", Summary: "仅适用于第一版…"})

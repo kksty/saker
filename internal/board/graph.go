@@ -11,19 +11,8 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// GraphVersion is the executor snapshot format. Bump only when an old reader
-// would misread a newer file.
 const GraphVersion = 1
 
-// Budgets and caps. A snapshot is a file, not a prompt, but a run that reads it
-// whole pays for every byte, so it stays bounded and says when it was cut.
-//
-// The budgets are sized for the model window the run may be on, not for a
-// campaign's total facts: a 128k-window worker must be able to read the file and
-// still have room for its brief and tool results. A long campaign therefore
-// truncates the oldest low-value facts (host/service/vuln/cred survive first)
-// instead of growing the snapshot without limit — the board stays the summary
-// layer and facts remain readable by id.
 const (
 	graphFactsBudget = 192 << 10
 	graphNotesBudget = 32 << 10
@@ -42,25 +31,11 @@ const (
 	graphReasonRunes  = 200
 )
 
-// Graph is the executor's read-only snapshot of the ledger, written to
-// <workdir>/.saker/graph.json at dispatch.
-//
-// It carries raw observations and the conclusions someone actually wrote down:
-// facts, notes, the other intents and the goals. It deliberately carries no
-// port aggregate and no "family" verdict — grouping services is the agent's
-// judgement (D54), and a snapshot that pre-grouped them would be the program
-// deciding what belongs together. It carries no target either: an intent says
-// what it is doing in prose, and nothing here derives a host lease.
 type Graph struct {
-	Context     *TaskContext `json:"context,omitempty"`
-	Version     int          `json:"version"`
-	GeneratedAt time.Time    `json:"generated_at"`
-	Scope       string       `json:"scope,omitempty"`
-	// EvidenceBase says how to read every evidence URI in this snapshot. The
-	// ledger stores URIs relative to the cases root ("in_x/file"), but the
-	// executor's cwd is one case below it, and AOP resolves paths from the host
-	// root. Writing "case_dir" plus the "../" prefix in each row is the only
-	// form that both transports can resolve without knowing the other's cwd.
+	Context      *TaskContext   `json:"context,omitempty"`
+	Version      int            `json:"version"`
+	GeneratedAt  time.Time      `json:"generated_at"`
+	Scope        string         `json:"scope,omitempty"`
 	EvidenceBase string         `json:"evidence_base,omitempty"`
 	Goals        []GraphGoal    `json:"goals,omitempty"`
 	Intents      GraphIntents   `json:"intents"`
@@ -77,8 +52,6 @@ type TaskContext struct {
 	Query         string `json:"query"`
 }
 
-// GraphIntents is the intent list split by the only distinction a run cares
-// about: what is queued, what is moving now, what was set aside, what is done.
 type GraphIntents struct {
 	Open    []GraphIntent `json:"open,omitempty"`
 	Running []GraphIntent `json:"running,omitempty"`
@@ -86,57 +59,35 @@ type GraphIntents struct {
 	Done    []GraphIntent `json:"done,omitempty"`
 }
 
-// GraphIntent is one direction. Running intents keep their description and
-// from_facts because that prose is the only place "what host is this about"
-// lives: the program does not derive a target.
 type GraphIntent struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Status      string   `json:"status"`
-	Description string   `json:"description,omitempty"`
-	FromFacts   []string `json:"from_facts,omitempty"`
-	Node        string   `json:"node,omitempty"`
-	Run         string   `json:"run,omitempty"`
-	Attempts    int      `json:"attempts,omitempty"`
-	ParkReason  string   `json:"park_reason,omitempty"`
-	// ParkedPremiseFactIDs mirrors the intent's park-time blocker snapshot. A
-	// parked node is the one place the console needs it without a second fetch:
-	// it is how the node panel knows to offer "前提已就绪，可重开".
-	ParkedPremiseFactIDs []string `json:"parked_premise_fact_ids,omitempty"`
-	LastStop             string   `json:"last_stop,omitempty"`
-	// DoneDeclaredBy marks a completion the commander/operator declared on
-	// recorded evidence instead of one a run produced. The node panel shows it
-	// beside 完成 so a declared close is never read as an executor result.
-	DoneDeclaredBy string   `json:"done_declared_by,omitempty"`
-	DoneNote       string   `json:"done_note,omitempty"`
-	DoneFactIDs    []string `json:"done_fact_ids,omitempty"`
-	DoneRunIDs     []string `json:"done_run_ids,omitempty"`
-	DoneAt         string   `json:"done_at,omitempty"`
-	// DoneFactClaims freezes the receipt's stamped claim versions;
-	// DoneReceiptStale names a later change without rewriting the receipt. The
-	// node panel shows the stale marker beside 完成.
-	DoneFactClaims     map[string]uint64 `json:"done_fact_claims,omitempty"`
-	DoneReceiptStale   bool              `json:"done_receipt_stale,omitempty"`
-	DoneReceiptChanged []string          `json:"done_receipt_changed,omitempty"`
+	ID                   string            `json:"id"`
+	Title                string            `json:"title"`
+	ParentIntentID       string            `json:"parent_intent_id,omitempty"`
+	Status               string            `json:"status"`
+	Description          string            `json:"description,omitempty"`
+	FromFacts            []string          `json:"from_facts,omitempty"`
+	Node                 string            `json:"node,omitempty"`
+	Run                  string            `json:"run,omitempty"`
+	Attempts             int               `json:"attempts,omitempty"`
+	ParkReason           string            `json:"park_reason,omitempty"`
+	ParkedPremiseFactIDs []string          `json:"parked_premise_fact_ids,omitempty"`
+	LastStop             string            `json:"last_stop,omitempty"`
+	DoneDeclaredBy       string            `json:"done_declared_by,omitempty"`
+	DoneNote             string            `json:"done_note,omitempty"`
+	DoneFactIDs          []string          `json:"done_fact_ids,omitempty"`
+	DoneRunIDs           []string          `json:"done_run_ids,omitempty"`
+	DoneAt               string            `json:"done_at,omitempty"`
+	DoneFactClaims       map[string]uint64 `json:"done_fact_claims,omitempty"`
+	DoneReceiptStale     bool              `json:"done_receipt_stale,omitempty"`
+	DoneReceiptChanged   []string          `json:"done_receipt_changed,omitempty"`
 }
 
-// GraphFact is one compact fact: the summary layer plus evidence URIs. The doc
-// body (commands, raw output) is deliberately absent: it stays in the ledger and
-// is read by id (docs/17 §3.1). Shipping it made every snapshot carry pages of
-// prose that each new short-lived run had to pay for.
 type GraphFact struct {
-	ID    string `json:"id"`
-	Kind  string `json:"kind"`
-	Title string `json:"title"`
-	// Label is a read-time label for the row, never stored: currently only
-	// 假设（推断）, for an assertion its writer declared as inference. It sits
-	// beside DeclaredConfidence on purpose — a row still says how it was
-	// obtained after an independent review was recorded.
-	Label   string `json:"label,omitempty"`
-	Summary string `json:"summary,omitempty"`
-	// EntityRef is the entity identity the writer recorded for the observation.
-	// It is provenance the reader compares against its own target; the graph
-	// does not classify it, because the target set belongs to the direction.
+	ID                 string    `json:"id"`
+	Kind               string    `json:"kind"`
+	Title              string    `json:"title"`
+	Label              string    `json:"label,omitempty"`
+	Summary            string    `json:"summary,omitempty"`
 	EntityRef          string    `json:"entity_ref,omitempty"`
 	Withdrawn          bool      `json:"withdrawn,omitempty"`
 	DeclaredConfidence string    `json:"declared_confidence,omitempty"`
@@ -147,8 +98,6 @@ type GraphFact struct {
 	At                 time.Time `json:"at"`
 }
 
-// GraphNote is a note fact in full enough to be reused: dead ends, questions
-// and the decider's family judgements all live here as prose.
 type GraphNote struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
@@ -167,8 +116,6 @@ type GraphGoal struct {
 	Met          bool   `json:"met"`
 }
 
-// GraphTotals is what existed before truncation, so a cut is visible as a
-// number instead of a silent absence.
 type GraphTotals struct {
 	Facts   int `json:"facts"`
 	Notes   int `json:"notes"`
@@ -184,14 +131,11 @@ type GraphTruncated struct {
 	Intents bool `json:"intents,omitempty"`
 }
 
-// BuildGraph is the exported form used by dispatch. now is a parameter of the
-// internal builder so a test can compare two snapshots byte for byte.
 func BuildGraph(db store.DB, scope string) Graph {
 	return buildGraph(db, scope, time.Now(), graphFactsBudget, graphNotesBudget)
 }
 
 func BuildTaskGraph(db store.DB, scope, intentID string) Graph {
-	// Put the task itself ahead of presentation-only intent caps.
 	db.Intents = append([]model.Intent(nil), db.Intents...)
 	for i, in := range db.Intents {
 		if in.ID == intentID {
@@ -287,9 +231,6 @@ func buildGraph(db store.DB, scope string, now time.Time, factsBudget, notesBudg
 			facts = append(facts, f)
 		}
 	}
-	// Retention order, not importance: the map (host/service) and findings
-	// survive a cut first, then everything else newest-first. Nothing here is a
-	// judgement about what a fact means.
 	sort.SliceStable(facts, func(i, j int) bool {
 		pi, pj := pinned[facts[i].ID], pinned[facts[j].ID]
 		if pi != pj && (pi > 0 || pj > 0) {
@@ -367,8 +308,6 @@ func buildGraph(db store.DB, scope string, now time.Time, factsBudget, notesBudg
 		used += len(b) + 2
 	}
 
-	// The per-section budgets already keep the file well under the cap; this is
-	// the backstop for descriptions and timestamps that grow unexpectedly.
 	for len(g.Facts) > 0 {
 		b, err := json.Marshal(g)
 		if err != nil || len(b) <= graphMaxBytes {
@@ -382,14 +321,15 @@ func buildGraph(db store.DB, scope string, now time.Time, factsBudget, notesBudg
 
 func graphIntentOf(in model.Intent, runs map[string]model.Run) GraphIntent {
 	g := GraphIntent{
-		ID:          in.ID,
-		Title:       graphClip(in.Title, graphTitleRunes),
-		Status:      in.Status,
-		Description: graphClip(in.Description, graphDescRunes),
-		Node:        in.Node,
-		Run:         in.RunID,
-		Attempts:    in.Attempts,
-		ParkReason:  graphClip(in.ParkReason, graphReasonRunes),
+		ID:             in.ID,
+		Title:          graphClip(in.Title, graphTitleRunes),
+		ParentIntentID: in.ParentIntentID,
+		Status:         in.Status,
+		Description:    graphClip(in.Description, graphDescRunes),
+		Node:           in.Node,
+		Run:            in.RunID,
+		Attempts:       in.Attempts,
+		ParkReason:     graphClip(in.ParkReason, graphReasonRunes),
 	}
 	g.ParkedPremiseFactIDs = append([]string(nil), in.ParkedPremiseFactIDs...)
 	g.FromFacts = append([]string(nil), in.FromFactIDs...)
@@ -404,10 +344,6 @@ func graphIntentOf(in model.Intent, runs map[string]model.Run) GraphIntent {
 		g.DoneAt = in.DoneAt.Format(time.RFC3339)
 	}
 	if r, ok := runs[in.RunID]; ok {
-		// The snapshot is read by the executor. Keep the structured state, not
-		// the harness exit log: the log is for the operator and can contain
-		// evaluator internals ("model did not call verdict tool") that are not
-		// instructions for the next run.
 		reason := r.StopReason
 		if r.Status == model.RunFailed && strings.TrimSpace(r.LastState) != "" {
 			reason = r.LastState
@@ -439,10 +375,6 @@ func graphFactOf(f model.Fact, byEvidence map[string]string) GraphFact {
 	}
 	for _, id := range f.EvidenceIDs {
 		if uri, ok := byEvidence[id]; ok && uri != "" {
-			// The ledger URI is cases-root relative ("in_x/file"); the executor
-			// resolves from its own case dir, so the parent hop is what makes it
-			// openable as-is. AOP has the same shape (the prompt names the case
-			// dir and the agent joins relative to it).
 			uri = strings.TrimPrefix(uri, "./")
 			if !strings.HasPrefix(uri, "../") {
 				uri = "../" + uri
@@ -453,8 +385,6 @@ func graphFactOf(f model.Fact, byEvidence map[string]string) GraphFact {
 	return row
 }
 
-// graphKindRank is retention order only: the host/service map first, findings
-// next, the rest after. It does not claim one kind is more true than another.
 func graphKindRank(kind string) int {
 	switch kind {
 	case "host":

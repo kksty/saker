@@ -7,8 +7,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// turnStart / turnEnd are the two events a run's terminal depends on. The turn
-// is the identity that keeps an older, replayed turn from settling a new run.
 func turnStart(turn, id string) *pb.Event {
 	return &pb.Event{Id: id, SessionId: "s1", TurnId: turn, Payload: &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}}}
 }
@@ -17,9 +15,6 @@ func turnEnd(turn, id string, ended *pb.TurnEnded) *pb.Event {
 	return &pb.Event{Id: id, SessionId: "s1", TurnId: turn, Payload: &pb.Event_TurnEnded{TurnEnded: ended}}
 }
 
-// TestReplayFoldsOnlyTheTrackedTurn is the regression for "an old turn_ended
-// settles the new run": the session replays the previous turn's end, and the
-// result must carry the tracked turn's usage and stop reason only.
 func TestReplayFoldsOnlyTheTrackedTurn(t *testing.T) {
 	events := []*pb.Event{
 		turnStart("turn-old", "e-old-start"),
@@ -64,7 +59,6 @@ func TestReplayFoldsOnlyTheTrackedTurn(t *testing.T) {
 	}
 }
 
-// A completed older turn must not be reported as this run's terminal.
 func TestReplayWithoutAMatchingTurnIsNotFinal(t *testing.T) {
 	events := []*pb.Event{
 		turnStart("turn-old", "e-start"),
@@ -76,9 +70,6 @@ func TestReplayWithoutAMatchingTurnIsNotFinal(t *testing.T) {
 	}
 }
 
-// Without a turn id the pointer was written before the host reported the
-// accepted turn, so the session's latest closed turn is the only honest
-// candidate. A started-but-unfinished newer turn must refuse the fallback.
 func TestReplayWithoutTurnIDUsesTheLatestClosedTurn(t *testing.T) {
 	closed := []*pb.Event{
 		turnStart("turn-1", "e-1s"),
@@ -114,8 +105,6 @@ func TestReplayMapsTheHarnessErrorVerdict(t *testing.T) {
 	}
 }
 
-// A host can report a canceled turn; the fold carries the harness's own reason
-// so the boot path can settle it as canceled instead of inventing a result.
 func TestReplayKeepsTheCanceledStopReason(t *testing.T) {
 	events := []*pb.Event{turnEnd("turn-1", "e-e", &pb.TurnEnded{StopReason: "canceled"})}
 	res, finalized, _ := Replay(events, "turn-1")
@@ -130,10 +119,6 @@ func TestReplayEmptyTimelineIsNotAFinalState(t *testing.T) {
 	}
 }
 
-// The boot observer re-reads the same turn from its startup cursor on every
-// poll, so it folds into a fresh Result each time. ReplayInto is that same fold
-// on a caller-owned Result; folding into a dirty one must behave like a new
-// Result for the terminal fields.
 func TestReplayIntoRefillsACallerOwnedResult(t *testing.T) {
 	events := []*pb.Event{
 		turnStart("turn-1", "e-s"),
@@ -153,9 +138,6 @@ func TestReplayIntoRefillsACallerOwnedResult(t *testing.T) {
 	if res.Events != 2 {
 		t.Fatalf("events = %d, want the two folded events", res.Events)
 	}
-	// The event counter accumulates on a used Result (the terminal fields are
-	// replaced); a poll therefore folds into a fresh Result, which is what the
-	// observer does.
 	used := executor.Result{Events: 99}
 	ReplayInto(&used, events, "turn-1")
 	if used.Events != 101 || used.Tokens != 42 {

@@ -1,16 +1,5 @@
 package api
 
-// A message is idempotent only when the caller supplies an idempotency key.
-//
-// Before this change sayFrom and postPeerMessage folded (intent, sender) or
-// (project, sender, recipient) into the event id even when the caller sent no
-// key. Every later unkeyed message therefore had the same application id: a
-// different body came back as a conflict — 409 message_idempotency_conflict on
-// the peer path, an unmapped 500 on the say path — while an identical body was
-// dropped as a replay. The failure needs a projection that still holds the first
-// write — the fixture's lookup is what makes this package exercise the replay
-// path at all.
-
 import (
 	"net/http"
 	"path/filepath"
@@ -20,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 )
 
-// Two says on one running direction, from one sender, without a key: two
-// records with two application ids. Boundary: the same key must still fold
-// (the keyed test below), and only the key makes a send idempotent.
 func TestSayWithoutIdempotencyKeyDoesNotCollide(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
@@ -47,9 +33,6 @@ func TestSayWithoutIdempotencyKeyDoesNotCollide(t *testing.T) {
 	}
 }
 
-// Two peer messages from one participant to the same recipient without a key
-// are two records. Boundary: the recipient's generation and liveness are
-// unchanged, so only the id derivation decides the outcome.
 func TestPeerMessagesWithoutIdempotencyKeyAreDistinct(t *testing.T) {
 	f := newAgentFixture(t)
 	f.makeLive(t)
@@ -68,9 +51,6 @@ func TestPeerMessagesWithoutIdempotencyKeyAreDistinct(t *testing.T) {
 	}
 }
 
-// A key is still the idempotency handle: the same key and body answer the first
-// record, the same key with another body is a conflict. Both messages go to a
-// live direction, so the replay reads the projection the fixture records.
 func TestSayWithIdempotencyKeyReplaysAndConflicts(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
@@ -103,13 +83,10 @@ func TestSayWithIdempotencyKeyReplaysAndConflicts(t *testing.T) {
 	}
 }
 
-// The peer path keeps the same contract: one key, one record.
 func TestPeerMessageWithIdempotencyKeyReplaysOnce(t *testing.T) {
 	f := newAgentFixture(t)
 	f.makeLive(t)
 	to := collab.ParticipantID(f.target.ID)
-	// This fixture records writes in f.posts instead of the projection; the
-	// replay path reads them back the way the hub's observation does.
 	f.srv.NativeMessageLookup = func(id string) (NativeMessage, bool) {
 		for _, post := range f.posts {
 			if post.EventID != id {

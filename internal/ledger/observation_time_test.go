@@ -1,8 +1,5 @@
 package ledger
 
-// 观察时间与账本时刻的边界测试：观察时间由声明者在有原件依据时填写，缺失时保留
-// 未知。平台记录的提示生成、文件保存、工具结束与入账时刻都不能代填 observed_at。
-
 import (
 	"os"
 	"path/filepath"
@@ -13,8 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// 省略 observed_at 仍可声明：事实入账，观察时间保持未知，不被入账时刻代填。
-// 同一声明被再次读取（live 监视与收口重放）也不改变这一点。
 func TestDeclarationWithoutObservedAtKeepsObservationUnknown(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -37,7 +32,6 @@ func TestDeclarationWithoutObservedAtKeepsObservationUnknown(t *testing.T) {
 		t.Fatal("入账时刻丢失")
 	}
 	before := f.ClaimVersion
-	// 收口重读同一行：不改断言版本，也不凭空出现观察时间。
 	again, err := ApplyDeclaration(st, "in_1", run.ID, line, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +45,6 @@ func TestDeclarationWithoutObservedAtKeepsObservationUnknown(t *testing.T) {
 	}
 }
 
-// 更正观察时间沿用断言修订：新版本、新指纹；旧指纹与旧回执保留。
 func TestCorrectedObservedAtStartsANewClaimVersion(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -98,8 +91,6 @@ func TestCorrectedObservedAtStartsANewClaimVersion(t *testing.T) {
 	}
 }
 
-// 更正时省略 observed_at 不等于删除已记录的观察时间：同一声明身份的重读/更正
-// 不应把旧时间清空成未知，也不应因此改变断言版本（除非其它内容变了）。
 func TestRedeclarationOmissionKeepsRecordedObservedAt(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -110,7 +101,6 @@ func TestRedeclarationOmissionKeepsRecordedObservedAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 同一声明身份的新行省略 observed_at，只改摘要。
 	second := applyLine("obs-keep", "第二次", 0)
 	if _, err := ApplyDeclaration(st, "in_1", run.ID, second, nil); err != nil {
 		t.Fatal(err)
@@ -124,8 +114,6 @@ func TestRedeclarationOmissionKeepsRecordedObservedAt(t *testing.T) {
 	}
 }
 
-// 文件通道同样不代填：证据文件的保存时间、收口时刻都不是观察时间。即使证据采集
-// 使用了文件 mtime 判断「新文件」，事实的 observed_at 也保持未知。
 func TestFileChannelDoesNotUseFileTimesAsObservedAt(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

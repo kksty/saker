@@ -17,8 +17,6 @@ func TestHandoffStartsNewSessionOnSameGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fixture's run was never dispatched; make the direction waiting so the
-	// handoff exercises the no-live-turn path and still keeps a from-run id.
 	if _, err := f.p.Store.UpdateIntent(f.ident.IntentID, func(i *model.Intent) {
 		i.Status = model.StatusWaiting
 		i.RunID = f.run.ID
@@ -73,9 +71,6 @@ func TestHandoffStartsNewSessionOnSameGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNoRunning(t, f.p)
-	// The registered wait has no result yet, so the replacement run carries no
-	// delivery node. The archive step must say "still waiting" instead of
-	// treating the absent node as an archive write failure.
 	replacement, ok := f.p.Store.GetRun(resp.RunID)
 	if !ok {
 		t.Fatalf("replacement run %s vanished", resp.RunID)
@@ -107,8 +102,6 @@ func TestHandoffVersionConflictAndFinishedIntent(t *testing.T) {
 	}); rec.Code != http.StatusAccepted {
 		t.Fatalf("first: %d %s", rec.Code, rec.Body.String())
 	}
-	// The fixture run was never dispatched; settle its row so the helper waits
-	// only for the replacement run.
 	if _, err := f.p.Store.UpdateRun(f.run.ID, func(r *model.Run) {
 		now := time.Now()
 		r.Status = model.RunDone
@@ -117,7 +110,6 @@ func TestHandoffVersionConflictAndFinishedIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNoRunning(t, f.p)
-	// The same stale version cannot overwrite; the new version can.
 	rec := f.call(t, nil, http.MethodPost, "/api/intents/"+f.ident.IntentID+"/handoff", map[string]any{
 		"expected_version": 0,
 	})
@@ -142,9 +134,6 @@ func TestHandoffVersionConflictAndFinishedIntent(t *testing.T) {
 	}
 }
 
-// A stale expected_version must fail before any side effect: the live run keeps
-// running and the intent keeps its holder. Regression for the destructive CAS
-// where the old ordering cancelled the run first and only then found the conflict.
 func TestStaleHandoffDoesNotCancelLiveRun(t *testing.T) {
 	f := newParentFixture(t)
 	if _, err := f.p.Store.UpdateIntent(f.ident.IntentID, func(i *model.Intent) { i.HandoffVersion = 1 }); err != nil {
@@ -167,7 +156,6 @@ func TestStaleHandoffDoesNotCancelLiveRun(t *testing.T) {
 	if run.Status != model.RunRunning {
 		t.Fatalf("stale handoff stopped the live run: %+v", run)
 	}
-	// Let the fixture settle its own row before TempDir cleanup.
 	now := time.Now()
 	if _, err := f.p.Store.UpdateRun(f.run.ID, func(r *model.Run) {
 		r.Status = model.RunDone

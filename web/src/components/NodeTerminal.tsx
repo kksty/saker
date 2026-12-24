@@ -6,11 +6,6 @@ import { X } from 'lucide-react'
 import { Button } from '@cyber/ui'
 import { projectID } from '@/lib/api'
 
-/**
- * A PTY on an AOP node, embedded in the nodes page (no dialog). The host is a
- * `cyber-scan` node the Hub discovered (or the local paired scan); the console
- * proxies its PTY bytes. The host's own web UI is not embedded (D11).
- */
 export function NodeTerminal({
   node,
   mode = 'shell',
@@ -20,22 +15,14 @@ export function NodeTerminal({
   mode?: 'shell' | 'repl'
   onClose?: () => void
 }) {
-  // A callback ref (not a ref object) so the effect runs after the pane has
-  // attached: the panel mounts conditionally, and an effect keyed only on
-  // `node` can run before the div exists.
   const [host, setHost] = useState<HTMLDivElement | null>(null)
   const [hint, setHint] = useState('连接中…')
 
   useEffect(() => {
     if (!node || !host) return
     setHint('连接中…')
-    // The PTY is a dark console inside a themeable shell: read the live CSS
-    // variables so the terminal canvas, the pane frame and the rest of the
-    // console never disagree (dark palette: background #0a0c10, ink #e7eaf0).
     const root = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null
     const token = (name: string, fallback: string) => root?.getPropertyValue(name).trim() || fallback
-    // A blinking caret is a persistent animation: honour the motion preference
-    // at construction time (xterm has no CSS-only way to stop it).
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
     const term = new XTerm({
       convertEol: true,
@@ -78,7 +65,6 @@ export function NodeTerminal({
             term.write(`\r\n\x1b[2m[${msg.message || '会话结束'}]\x1b[0m\r\n`)
           }
         } catch {
-          /* a control frame we do not know: ignore it rather than corrupt the screen */
         }
         return
       }
@@ -96,15 +82,10 @@ export function NodeTerminal({
     const resizeSub = term.onResize(({ cols, rows }) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'resize', cols, rows }))
     })
-    // The pane is an embedded xterm, not a document: it has to re-fit whenever
-    // the *pane* changes size (a graph dock resize, a split layout), not only
-    // when the window does. ResizeObserver coalesces a burst of size changes
-    // into one fit per frame, and xterm's own textarea keeps keyboard focus.
     const fitOnce = () => {
       try {
         fit.fit()
       } catch {
-        /* the pane may already be unmounting */
       }
     }
     let frame = 0

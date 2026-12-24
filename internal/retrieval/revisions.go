@@ -10,13 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// FactRevisions is the operator-side revision view of one fact: every
-// assertion version side by side, plus the records that name the fact (the
-// commander notebook among them). It is read from one snapshot and the row
-// journal; nothing is derived beyond what those records and clocks say.
-//
-// Versions are ordered oldest to newest by assertion version. The original
-// journal order is what the history read pages; this view adds no new write.
 type FactRevisions struct {
 	FactID              string            `json:"fact_id"`
 	CurrentClaimVersion uint64            `json:"current_claim_version"`
@@ -26,11 +19,6 @@ type FactRevisions struct {
 	Snapshot            store.ReadVersion `json:"snapshot_version"`
 }
 
-// Revisions reads one fact's assertion versions and the records that reference
-// it. A note that names the fact without a recorded assertion version stays
-// unknown in Direct; a version absent from the snapshot stays an explicit
-// unknown side. The read never fills an effective time from observation or
-// entry clocks, and never merges facts that happen to share a title.
 func Revisions(s *store.Store, factID, caseRoot string, maxMentions int) (FactRevisions, error) {
 	if s == nil {
 		return FactRevisions{}, fmt.Errorf("revisions: nil store")

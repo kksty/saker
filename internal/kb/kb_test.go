@@ -128,7 +128,6 @@ func TestLocalEntryWinsAndSurvivesEnsure(t *testing.T) {
 	if _, err := Ensure(dir); err != nil {
 		t.Fatal(err)
 	}
-	// Ensure owns builtin/ only: a second run must leave the local file alone.
 	if b, err := os.ReadFile(local); err != nil || !strings.Contains(string(b), "现场条目") {
 		t.Fatalf("local entry was rewritten: %q, %v", b, err)
 	}

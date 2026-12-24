@@ -21,26 +21,13 @@ import type { FocusFact, FocusLayer, FocusPage } from '@/lib/focus'
 
 const PAGE_LIMIT = 50
 
-/** Host-shell descriptor for the panel. A shell that renders panels from its own
- *  registry wires the route with these values instead of restating the label. */
 export const focusPanel = { id: 'focus', label: '焦点' } as const
 
-/**
- * Read-only focus panel: the task's hot/warm/cold projection with the recorded
- * reasons, the frozen snapshot it was cut from, and cursor pagination. It is an
- * index over the ledger, not a second store: cold rows stay queryable with the
- * layer switch, and the run's full premise directory is untouched.
- *
- * `intent` is supplied when the host view already knows the direction (e.g. a
- * graph selection); otherwise the panel offers a direction picker. A
- * participant calling the API is always scoped to its own run by the server.
- */
 export function FocusPanel({
   intent,
   onOpenFact,
 }: {
   intent?: string
-  /** Optional host action: open the fact on the graph. The API link is always there. */
   onOpenFact?: (id: string) => void
 }) {
   const intents = usePoll(api.intents, 0)
@@ -49,11 +36,6 @@ export function FocusPanel({
   const [page, setPage] = useState<FocusPage>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  // On narrow screens the long explanation does not need to stay open above the
-  // list: the one-line summary and the toggle stay, the full text is one tap
-  // away. The breakpoint is CSS (`sm:`), not a pixel measurement, so a render
-  // without a window (SSR/tests) has no viewport default to get wrong and the
-  // desktop layout is always the expanded one.
   const [introOpen, setIntroOpen] = useState(false)
   const introID = useId()
   const generation = useRef(0)
@@ -85,15 +67,12 @@ export function FocusPanel({
   )
 
   useEffect(() => {
-    // A new direction or layer is a new query: the old page and its cursor no
-    // longer describe what the operator is looking at.
     setPage(undefined)
     if (target) void load('')
   }, [target, layer, load])
 
   useEffect(
     () => () => {
-      // A late response from the retired query must not repaint the panel.
       generation.current++
     },
     [],
@@ -107,8 +86,7 @@ export function FocusPanel({
         data-testid="focus-intro"
         className="shrink-0 border-b border-hairline px-5 py-2 text-[12px] leading-5 text-ink-2 sm:px-6 sm:py-3 lg:px-8"
       >
-        {/* Narrow: a readable one-line summary plus the disclosure. The full
-            text below stays in the DOM so aria-controls always resolves. */}
+        { }
         <div data-testid="focus-intro-summary-row" className="flex items-start gap-2 sm:hidden">
           <p data-testid="focus-intro-summary" className="saker-break min-w-0 flex-1">
             有界索引；只读、不是新结论
@@ -126,9 +104,7 @@ export function FocusPanel({
             {introOpen ? '收起说明' : '查看说明'}
           </Button>
         </div>
-        {/* Desktop: `sm:block` always shows the full explanation regardless of
-            the narrow toggle state; narrow: collapsed by default, opened by the
-            toggle above. */}
+        { }
         <div
           id={introID}
           data-testid="focus-intro-body"
@@ -140,9 +116,7 @@ export function FocusPanel({
       </section>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-5 py-2 sm:px-6 lg:px-8">
-        {/* Narrow: the intent picker and its refresh share the first row so the
-            layer switch and counts are not pushed down by a wrapped button.
-            Desktop: `sm:contents` puts both back in the single toolbar row. */}
+        { }
         <div className="flex w-full min-w-0 items-center gap-2 sm:contents">
           {intent ? null : (
             <select
@@ -267,14 +241,9 @@ function FocusRow({
   fact: FocusFact
   project: string
   onOpenFact?: (id: string) => void
-  /** Guide `defer-rendering-heavy-content`: only rows below the first viewport
-   *  are contained, so the initial paint is never slowed by the containment
-   *  engine. */
   defer: boolean
 }) {
   const state = focusFactState(fact)
-  // A present row is the normal case and adds no badge; only a withdrawn or
-  // missing reference is called out.
   const flagged = state !== 'recorded'
   return (
     <li

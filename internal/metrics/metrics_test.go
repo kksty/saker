@@ -22,20 +22,14 @@ func TestBoundaryClassification(t *testing.T) {
 	if r == nil {
 		t.Fatal("recorder should open in a temp dir")
 	}
-	// A new session's first request is the cold boundary.
 	r.Observe("r1", "commander", "", usage("s1", 1000, 0, 1000))
-	// The second request in the same run is warm.
 	r.Observe("r1", "commander", "", usage("s1", 1200, 1000, 1200))
-	// A completed compaction (typed detail, not a word in the state text) marks
-	// the next request as the post-compaction boundary.
 	r.Observe("r1", "commander", "", executor.Event{
 		Kind: executor.KindStatus, State: "compact_end",
 		Compact: &executor.CompactInfo{TokensBefore: 1200, TokensAfter: 300, KeptMessages: 12},
 	})
 	r.Observe("r1", "commander", "", usage("s1", 300, 200, 300))
-	// A second run on the same session is a warm resume, not a cold load.
 	r.Observe("r2", "commander", "", usage("s1", 400, 300, 400))
-	// A different session is cold again.
 	r.Observe("r3", "executor", "in_1", usage("s2", 500, 0, 500))
 
 	sum := r.Summary()
@@ -59,8 +53,6 @@ func TestBoundaryClassification(t *testing.T) {
 	}
 }
 
-// A recorder opened after a restart must not label a session that already has
-// durable run rows as session_first: the harness session is a warm resume.
 func TestSeedSessionsMakesTheFirstPostRestartRequestWarm(t *testing.T) {
 	r := Open(t.TempDir())
 	defer r.Close()
@@ -117,8 +109,6 @@ func TestWakeHistogram(t *testing.T) {
 	}
 }
 
-// A nil recorder must be usable everywhere: a project without a writable data
-// directory still runs, it just records nothing.
 func TestNilRecorderIsNoop(t *testing.T) {
 	var r *Recorder
 	r.Observe("r", "commander", "", usage("s", 1, 0, 1))
@@ -134,7 +124,6 @@ func TestNilRecorderIsNoop(t *testing.T) {
 }
 
 func TestOpenInUnwritableDirIsNil(t *testing.T) {
-	// A file where the metrics directory should be makes MkdirAll fail.
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "metrics")
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {

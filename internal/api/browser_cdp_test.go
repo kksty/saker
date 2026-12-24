@@ -1,12 +1,5 @@
 package api
 
-// Before a native `playwright attach`, the console proves the CDP address is a
-// browser and not some other service. The operator's WSL setup publishes a
-// loopback-only Chrome through the Windows host gateway, so the probe must read
-// that endpoint exactly like Chrome answers it; a gateway on the same port used
-// to pass validation, register as a browser, and fail only later with the
-// gateway's own error.
-
 import (
 	"context"
 	"io"
@@ -34,7 +27,6 @@ func TestCheckCDPEndpointAcceptsDevToolsVersion(t *testing.T) {
 			t.Fatalf("probe path = %q, want /json/version", path)
 		}
 	}
-	// A WebSocket endpoint has no HTTP face to read; the attach is its probe.
 	if err := checkCDPEndpoint(context.Background(), "ws://127.0.0.1:9222/devtools/browser/x"); err != nil {
 		t.Fatal(err)
 	}

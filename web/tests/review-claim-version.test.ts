@@ -1,5 +1,3 @@
-// 人工复核要绑在操作员看到的那一版断言上：请求带 claim_version，断言在期间
-// 改过时服务端回 409，界面刷新后让人重判，不静默重试。
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -85,7 +83,6 @@ async function flush() {
 }
 
 function button(label: string): any {
-  // Icon children render as elements; the label is the string part.
   return renderer!.root.findAllByType('button').find((n: any) => {
     const text = n.children
       .map((child: any) => (typeof child === 'string' ? child : ''))
@@ -150,7 +147,6 @@ test('a 409 refreshes the fact and asks for a new verdict instead of retrying', 
   assert.equal(reads, 2, 'the panel re-reads the fact so the next verdict uses the new version')
   assert.match(noticeText(), /断言在你判定期间改过/)
   assert.match(noticeText(), /重新判定/)
-  // The reject form stays open: the operator has to look at the new claim.
   assert.ok(button('确认判定'), 'the form is still there after the refresh')
 })
 
@@ -169,9 +165,6 @@ test('an unbound verdict still binds when the detail read carries no version', a
   assert.equal(calls[0][3], 7, 'the record\u2019s own claim_version is the fallback')
 })
 
-// A verification run is an append-only record: the request queues the run and
-// the fact on screen keeps exactly the state it had (active/withdrawn). Nothing
-// turns into "verified", because there is no such fact state any more.
 test('a verification request only appends a record and never changes the displayed fact state', async () => {
   const calls: string[] = []
   api.fact = async () => ({ fact, version: 7, evidence: [], reviews: [] })
@@ -193,7 +186,6 @@ test('a verification request only appends a record and never changes the display
     await flush()
     assert.deepEqual(calls, ['POST /p/fixture/api/facts/f_claim/verify'])
     assert.match(noticeText(), /已排入核验/)
-    // The displayed record is unchanged and carries no verification state.
     assert.equal('status' in fact, false)
     assert.match(noticeText(), /示例结论/)
     assert.doesNotMatch(noticeText(), /已复核|未复核|已核验|未核验|已否决/)

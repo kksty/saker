@@ -1,10 +1,5 @@
 package api
 
-// D152 (revised): Saker no longer predicts the model window. The harness owns
-// feasibility/compaction; when it reports a context limit, dispatch retries once
-// with a degraded brief (hard constraints and handoff contract kept, optional
-// summaries replaced by ids/pointers), and never loops.
-
 import (
 	"context"
 	"errors"
@@ -69,8 +64,6 @@ func TestContextLimitFailureDetection(t *testing.T) {
 	}
 }
 
-// contextLimitExec fails the first call with the harness's structured context
-// error (or every call, for the "no loop" case) and records the prompts.
 type contextLimitExec struct {
 	mu         sync.Mutex
 	prompts    []string
@@ -106,10 +99,6 @@ func newContextLimitServer(t *testing.T, ex executor.Executor) (*Server, *store.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Runs settle asynchronously (background settlement/auto-pause writes). Close
-	// the ledger before t.TempDir cleanup so the SQLite journal is gone: on Linux
-	// the cleanup otherwise races the write and fails with "directory not empty"
-	// (leftover ledger.json-journal), while Windows timing hides the race.
 	t.Cleanup(func() { _ = st.Close() })
 	s := New(st, ex, dir, filepath.Join(dir, "cases"))
 	return s, st, dir
@@ -118,8 +107,6 @@ func newContextLimitServer(t *testing.T, ex executor.Executor) (*Server, *store.
 func TestDispatchRetriesOnceWithSlimBriefAfterHarnessContextLimit(t *testing.T) {
 	ex := &contextLimitExec{}
 	s, st, _ := newContextLimitServer(t, ex)
-	// Optional material (source-fact summaries) that the degraded brief must drop
-	// while keeping the hard sections and the premise pointer.
 	var from []string
 	for i := 0; i < 3; i++ {
 		ev := addEvidenceFile(t, st, s.CaseRoot, fmt.Sprintf("in_src/proof-%d.txt", i), "proof", "text/plain", []byte("proof"))
@@ -167,7 +154,7 @@ func TestDispatchRetriesOnceWithSlimBriefAfterHarnessContextLimit(t *testing.T) 
 	if !strings.Contains(first, "可选摘要标记") {
 		t.Fatalf("the full brief did not carry the optional summaries the retry drops:\n%s", first)
 	}
-	for _, want := range []string{"本轮可选摘要有界省略", "## 本轮指派", "## 事实写入", runInputFile, "声明字段（唯一来源"} {
+	for _, want := range []string{"本轮可选摘要有界省略", "## 本轮指派", "## 事实写入", runInputFile, "声明字段清单如下"} {
 		if !strings.Contains(second, want) {
 			t.Errorf("slim retry brief missing %q:\n%s", want, second)
 		}
@@ -175,7 +162,6 @@ func TestDispatchRetriesOnceWithSlimBriefAfterHarnessContextLimit(t *testing.T) 
 	if strings.Contains(second, "可选摘要标记") || strings.Contains(second, "笔记标记") {
 		t.Errorf("slim retry kept optional material:\n%s", second)
 	}
-	// The failed first run records why the second attempt was smaller.
 	runs := st.Runs()
 	if len(runs) != 2 {
 		t.Fatalf("runs = %d, want 2", len(runs))
@@ -210,15 +196,12 @@ func TestContextSlimRetryHappensOnlyOnce(t *testing.T) {
 	}
 	waitFor(t, 10*time.Second, func() bool {
 		got, ok := st.GetIntent(in.ID)
-		// A failed run settles to pending with the failure recorded.
 		return ok && got.Status == model.StatusPending && got.StoppedReason != "" && len(ex.captured()) == 2
 	})
 	time.Sleep(500 * time.Millisecond)
 	if prompts := ex.captured(); len(prompts) != 2 {
 		t.Fatalf("executor ran %d times; a second context failure must not loop", len(prompts))
 	}
-	// The degraded failure is left to the operator/commander, with the harness
-	// error visible as the run reason.
 	runs := st.Runs()
 	last := runs[len(runs)-1]
 	if last.Status != model.RunFailed {

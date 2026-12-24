@@ -63,10 +63,6 @@ func TestArchivedExperienceHasStablePagesHistoryAndExplicitRestore(t *testing.T)
 	}
 }
 
-// Archival is curation of visibility, not of evidence: archive and restore keep
-// the source relations, the confirmation receipts (with their content binding)
-// and the curations, and the restored row is still confirmed for the content it
-// was confirmed for. This is the wire shape the console reads.
 func TestArchiveRestoreKeepsProvenanceReceiptsAndLabelOnTheWire(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.sqlite"))
@@ -131,9 +127,6 @@ func TestArchiveRestoreKeepsProvenanceReceiptsAndLabelOnTheWire(t *testing.T) {
 	}
 }
 
-// sameReceiptWire compares confirmation receipts across a JSON round trip: the
-// timestamp keeps the same instant but not the same time.Location value, so the
-// time is compared with Equal and the rest field by field.
 func sameReceiptWire(got, want []model.PlaybookConfirmation) bool {
 	if len(got) != len(want) {
 		return false

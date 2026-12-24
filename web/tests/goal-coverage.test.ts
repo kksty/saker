@@ -1,10 +1,3 @@
-// The operator's 覆盖范围 entry in the goal editor.
-//
-// The declared scope feeds the coverage receipt and the ∀ stop line. These cases
-// pin the contract that keeps it a declaration instead of a second goal:
-// parsing is mechanical (split/trim/drop blanks/dedupe), an empty draft is still
-// sent as four empty arrays so the server can clear the stored scope, and a
-// missing leading "/" is surfaced instead of being silently rewritten.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -25,7 +18,6 @@ test('按换行或逗号切分，trim、去空、去重且保留第一次出现�
     parseGoalCoverageItems(' 10.0.0.5, host:10.0.0.5\n10.0.0.5 ,, \n /admin '),
     ['10.0.0.5', 'host:10.0.0.5', '/admin'],
   )
-  // 每一行/每一段都是原样记录：解析不猜 host 格式，也不改路径拼写。
   assert.deepEqual(parseGoalCoverageItems('web'), ['web'])
   assert.deepEqual(parseGoalCoverageItems(''), [])
   assert.deepEqual(parseGoalCoverageItems(' , \n '), [])
@@ -111,7 +103,6 @@ test('对话框把默认收起的覆盖范围块接到 setGoalCoverage', () => {
   assert.match(source, /保存覆盖范围/)
   assert.match(source, /不填=不声明，旧目标行为不变/)
   assert.match(source, /覆盖回执和 ∀ 停手线/)
-  // 正文保存走的是 updateGoal + revision；覆盖范围保存不能借用那条路径。
   const saveCoverage = source.slice(source.indexOf('async function saveCoverage'))
   assert.doesNotMatch(saveCoverage.slice(0, saveCoverage.indexOf('const revisionMissing')), /revision|updateGoal/)
 })

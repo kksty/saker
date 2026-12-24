@@ -1,9 +1,5 @@
 package store
 
-// Shared runtime counters for the batch 7 measurement helpers. Both platform
-// variants of the peak-memory helper read through this small wrapper so the
-// measurement code does not depend on a platform-specific signature.
-
 import "runtime"
 
 type runtimeMemStats struct {

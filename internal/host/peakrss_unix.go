@@ -11,18 +11,10 @@ import (
 	"strings"
 )
 
-// procRoot is the procfs mount. It is a variable rather than a constant so the
-// unavailable path ("this entry is gone") is testable in a temporary directory:
-// racing a real process exit would make the test flaky and prove nothing.
 var procRoot = "/proc"
 
 func childPeakRSS(roots []int) []PeakRSS { return peakRSSInGroups(procRoot, roots) }
 
-// peakRSSInGroups reports every process in the process groups of roots. Each
-// supervised child is started with Setpgid and its PTY/tool children inherit
-// that group, so the group is this instance's own subtree — matched by group
-// membership, not by executable name, which would catch another instance's
-// harness on a machine that runs several.
 func peakRSSInGroups(root string, roots []int) []PeakRSS {
 	groups := map[int]bool{}
 	var out []PeakRSS
@@ -35,13 +27,6 @@ func peakRSSInGroups(root string, roots []int) []PeakRSS {
 		}
 		groups[pgrp] = true
 	}
-	// Read the procfs root before deciding there is nothing to enumerate. When
-	// every root's group is unreadable (a wiped /proc, a wrong --proc root, a
-	// kernel without it) the failure of the mount itself is the finding, and
-	// returning on the empty group set would hide it: the run would report only
-	// per-pid "无法读取" lines or, with no roots at all, nothing. Windows reports
-	// the unreadable job the same way, so the two platforms agree that "cannot
-	// sample" is a record, never a zero.
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return append(out, PeakRSS{Reason: "读 " + root + "：" + err.Error()})
@@ -74,9 +59,6 @@ func readPgrp(root string, pid int) (int, bool) {
 	return parsePgrp(data)
 }
 
-// procPeakRSS reads one /proc entry. A process that exited between the group
-// scan and this read is reported unavailable with the reason instead of being
-// dropped: the caller must be able to see that a sample existed and was missed.
 func procPeakRSS(root string, pid int) PeakRSS {
 	out := PeakRSS{PID: pid}
 	dir := filepath.Join(root, strconv.Itoa(pid))

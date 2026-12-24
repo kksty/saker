@@ -14,15 +14,11 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// digestOf is the sha256 hex an evidence row records for these bytes.
 func digestOf(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
 
-// preservedReportFixture creates a real content-addressed evidence row and
-// returns a tamper function. The report must refuse bytes that no longer hash to
-// the recorded digest: copying them would launder tampering into the deliverable.
 func preservedReportFixture(t *testing.T) (caseRoot string, row model.Evidence, original, uri string, tamper func()) {
 	t.Helper()
 	caseRoot = t.TempDir()
@@ -89,8 +85,6 @@ func TestCopyEvidenceVerifiesPreservedBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The copy is named after the admitted source file, not the sha256 address,
-	// so a client can still tell what it is looking at.
 	want := EvidenceDir + "/e_1-admin.html"
 	if len(got["f_1"]) != 1 || got["f_1"][0] != want {
 		t.Fatalf("copied = %v, want %s", got["f_1"], want)
@@ -129,8 +123,6 @@ func TestPreflightRefusesDigestConflict(t *testing.T) {
 	}
 }
 
-// A row without a digest cannot be proven: the report refuses to copy it and
-// names the evidence, instead of shipping bytes nothing can be checked against.
 func TestCopyEvidenceRefusesRowWithoutDigest(t *testing.T) {
 	caseRoot := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(caseRoot, "in_1"), 0o755); err != nil {

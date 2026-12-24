@@ -1,12 +1,3 @@
-// Operator-authored bootstrap: a display name, the starting point (起点), the
-// end state (终点), and the built-in constraint document.
-//
-// The name is only a display name: the directory id is a short random id
-// (p-xxxxxxxx) decoupled from it, so renaming a project never moves its
-// directory. 起点 becomes the project brief (scope); 终点 becomes the project's
-// single endpoint goal at creation time — the commander never derives or splits
-// either one. The standing constraints are a prefilled document the operator may
-// edit or cancel (it becomes the project description).
 import { useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -47,27 +38,15 @@ export function NewProjectDialog({
   onOpenChange: (v: boolean) => void
   onCreated?: () => void
 }) {
-  // The display name: required, and the only thing a rename would change.
   const [projectName, setProjectName] = useState('')
-  // Where we start: becomes the project brief.
   const [start, setStart] = useState('')
-  // What "done" means: becomes the project's single endpoint goal.
   const [end, setEnd] = useState('')
-  // The built-in constraint document is on by default, editable, and can be
-  // cancelled (off = no description); turning it back on restores the default.
   const [constraintsOn, setConstraintsOn] = useState(true)
   const [constraints, setConstraints] = useState(DEFAULT_PROJECT_CONSTRAINTS)
-  // The scenario whose texts the two fields currently carry, if any. It is only
-  // a shortcut: editing either field takes the chip back to "not applied".
   const [scenarioID, setScenarioID] = useState<string | null>(null)
-  // Project options, applied before the first dispatch. Without them the operator
-  // had to create the project, pause it, edit settings and resume — and the first
-  // round already ran under the wrong defaults.
   const [maxRuns, setMaxRuns] = useState('')
   const [roundTimeout, setRoundTimeout] = useState('')
   const [maxRunsError, setMaxRunsError] = useState('')
-  // Instance defaults, so the hints can name the number instead of saying
-  // "follow the instance" and leaving the operator to guess it.
   const index = useLoad(api.projectIndex, [])
   const instanceMaxRuns = index.data?.max_runs
   const instanceRoundTimeout = index.data?.round_timeout_seconds
@@ -88,21 +67,12 @@ export function NewProjectDialog({
 
   const constraintsEdited = constraints !== DEFAULT_PROJECT_CONSTRAINTS
 
-  /** The chip is lit only while the fields still carry that scenario's text. */
   const activeScenario = scenarioID ? PROJECT_SCENARIOS.find((scenario) => {
     if (scenario.id !== scenarioID) return false
     const preset = scenarioPreset(scenario)
     return Boolean(preset) && start === preset!.start && end === preset!.statement
   }) : undefined
 
-  /**
-   * The chip is a toggle, not a one-way fill. Pressing the lit one clears 起点 and
-   * 终点 and returns to "no scenario"; pressing another fills from its preset.
-   *
-   * A scenario is starting text, not policy: it never turns 内置约束 on or off,
-   * never widens what 起点 authorises, and never touches pause/resume. That
-   * document belongs to whoever runs the engagement.
-   */
   function applyScenario(scenario: ProjectScenario) {
     if (activeScenario?.id === scenario.id) {
       setScenarioID(null)
@@ -124,7 +94,6 @@ export function NewProjectDialog({
     setConstraints(on ? DEFAULT_PROJECT_CONSTRAINTS : '')
   }
 
-  /** First failing required field, in visual order, or null when complete. */
   function firstProblem(): { field: RequiredField; message: string } | null {
     if (!projectName.trim()) return REQUIRED_FIELDS[0]
     if (!start.trim()) return REQUIRED_FIELDS[1]
@@ -136,9 +105,6 @@ export function NewProjectDialog({
     if (busy) return
     const problem = firstProblem()
     if (problem) {
-      // Validation belongs to the submit attempt, not to every keystroke: flag
-      // all empty required fields at once, then route the focus to the first one
-      // so its error is announced with the field.
       const next: Partial<Record<RequiredField, string>> = {}
       for (const rule of REQUIRED_FIELDS) {
         if (rule.field === 'name' ? !projectName.trim() : rule.field === 'start' ? !start.trim() : !end.trim()) next[rule.field] = rule.message
@@ -151,8 +117,6 @@ export function NewProjectDialog({
       return
     }
     setFieldErrors({})
-    // Concurrency is the one option this form can reject locally; the request
-    // would otherwise fail with a payload-level message and no field to land on.
     const runs = maxRuns.trim()
     if (runs && !/^\d+$/.test(runs)) {
       setMaxRunsError('执行者并发必须是非负整数；留空表示跟随实例。')
@@ -163,11 +127,6 @@ export function NewProjectDialog({
     setBusy(true)
     setError('')
     try {
-      // Only the keys the operator actually changed are sent: an empty field
-      // means "inherit the instance", which is what an absent key already does.
-      // `start` always rides along: it is the 创建并开始 / 只创建 choice, and the
-      // server creates a dormant project for false so no watchdog sweep can run a
-      // round the operator did not ask for.
       const options: CreateProjectOptions = { start: run }
       if (runs) options.max_runs = Number(runs)
       if (roundTimeout.trim()) options.round_timeout = roundTimeout.trim()
@@ -331,9 +290,7 @@ export function NewProjectDialog({
             )}
           </div>
 
-          {/* Options are applied before the first dispatch: without them the first
-              round runs under the instance defaults and the operator has to pause,
-              edit settings and resume to correct it. */}
+          { }
           <div className="rounded-lg border border-hairline bg-surface-2/40">
             <div className="px-3 py-2.5">
               <div className="text-[12px] font-medium text-ink">项目选项（创建时生效）</div>

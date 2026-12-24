@@ -23,15 +23,12 @@ func TestLoginLimiterWindowAndReset(t *testing.T) {
 	if got := l.retryAfter("1.2.3.4", now); got <= 0 || got > 10*time.Minute {
 		t.Fatalf("retryAfter = %v, want (0, 10m]", got)
 	}
-	// Another address is unaffected.
 	if got := l.retryAfter("5.6.7.8", now); got != 0 {
 		t.Fatalf("unrelated IP blocked for %v", got)
 	}
-	// The window slides: after it passes, the same address is allowed again.
 	if got := l.retryAfter("1.2.3.4", now.Add(11*time.Minute)); got != 0 {
 		t.Fatalf("stale window still blocks for %v", got)
 	}
-	// A success clears the record.
 	l.fail("9.9.9.9", now)
 	l.reset("9.9.9.9")
 	if got := l.retryAfter("9.9.9.9", now); got != 0 {
@@ -64,8 +61,6 @@ func TestConsoleLoginThrottlesAfterFailures(t *testing.T) {
 		t.Fatalf("after %d failures = %d (Retry-After %q), want 429", loginMaxFailures, res.StatusCode, res.Header.Get("Retry-After"))
 	}
 
-	// The correct token is throttled too: the block is about the peer, not the
-	// guess, otherwise a blocked address could keep testing.
 	good, err := http.PostForm(srv.URL+"/login", url.Values{"token": {"correct-horse-battery-staple"}})
 	if err != nil {
 		t.Fatal(err)
@@ -76,8 +71,6 @@ func TestConsoleLoginThrottlesAfterFailures(t *testing.T) {
 	}
 }
 
-// A request carrying no credential is not an attempt: a browser that has not
-// logged in yet must not lock itself out by loading the page.
 func TestConsoleGateCountsOnlyCredentialAttempts(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	srv := testutil.NewServer(t, withConsoleAuth(ok, "correct-horse-battery-staple", nil))
@@ -120,8 +113,6 @@ func TestConsoleGateThrottlesBadBearer(t *testing.T) {
 		t.Fatalf("attempt after window = %d, want 429", got)
 	}
 
-	// A correct credential is still accepted while the address is parked, and it
-	// clears the penalty: guessing is throttled, knowing the token is not.
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/board", nil)
 	req.Header.Set("Authorization", "Bearer correct-horse-battery-staple")
 	res, err := client.Do(req)

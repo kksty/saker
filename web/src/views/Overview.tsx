@@ -72,9 +72,6 @@ import { pendingCount, projectStatusSummary } from '@/lib/project-status'
 import { watchdogEvents } from '@/lib/watchdog-events'
 import type { BoardItem, BoardResponse, Goal, OperatorFrontierItem, OperatorInbox, ProjectInfo, Run } from '@/lib/types'
 
-// A run quiet this long is worth surfacing on the dashboard. It is not the
-// guard's reap threshold (that is --idle-timeout, shown in the panel): this is
-// the "looks stuck" line, far earlier than the destructive one.
 const QUIET_SECONDS = 300
 
 export function Overview({
@@ -101,60 +98,40 @@ export function Overview({
   projects: ProjectInfo[]
   board?: BoardResponse
   boardRead?: AsyncState<BoardResponse>
-  /** The shell's inbox poll: the badge, this card and the access page share one
-   *  read. The page used to poll the same endpoint itself, so every period sent
-   *  two requests and the two numbers could disagree for a moment. */
   inbox: AsyncState<OperatorInbox>
   focusedRequestID?: string | null
   onRefresh: () => void
   onNavigate?: (view: string) => void
-  /** Cross-page link (docs/34 §4): select a graph node (`f:`/`s:`) on the graph
-   *  page. Optional — without it the same rows stay plain text. */
   onOpenNode?: (graphNodeID: string) => void
   onOpenFact?: (factID: string) => void
-  /** Cross-page link: open the run that owns this approval and point its event
-   *  stream at the exact call. Optional — without it the row stays read-only. */
   onLocateGuardrail?: (target: { callID: string; sessionID: string }) => void
-  /** Cross-page link: open the intent behind a handoff. */
   onOpenIntent?: (intentID: string) => void
   onOpenHandoff?: (requestID: string) => void
-  /** Cross-page link: open one run's event stream (`?view=runs&run=`). */
   onOpenRun?: (runID: string) => void
   onOpenFailedRuns?: () => void
-  /** Cross-page link: open one authorization request (`?view=access&id=`). */
   onOpenAuthorization?: (requestID: string) => void
-  /** Cross-page link: open one goal's receipt (`?view=state&goal=`). */
   onOpenGoal?: (goalID: string) => void
-  /** Bumped by the shell after "追加目标并继续" succeeds: the goals poll reloads
-   *  immediately instead of waiting for its next period. */
   refreshGoalsSeq?: number
 }) {
   const goals = usePoll(api.goals, 15000)
   const runs = usePoll(api.runs, 10000)
   const nodes = usePoll(api.nodes, 30000)
-  // One quiet all-in total in the header. The per-bucket split is not needed to
-  // decide the next action; the run detail carries the usage of its own run.
   const usage = usePoll(api.usageBreakdown, 15000)
 
-  // The append-goal dialog lives in the project shell; when it succeeds the
-  // overview's own goals poll must pick the new goal up right away.
   const goalsSeqRef = useRef(refreshGoalsSeq)
   useEffect(() => {
     if (refreshGoalsSeq === undefined || goalsSeqRef.current === refreshGoalsSeq) return
     goalsSeqRef.current = refreshGoalsSeq
     goals.reload()
-    // goals.reload is stable for this poll; only a new shell signal retriggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshGoalsSeq])
 
   const [newGoal, setNewGoal] = useState(false)
   const [editingGoal,setEditingGoal]=useState<Goal|null>(null)
-  // Reference material, not the foreground: closed unless the operator opens it.
   const [diagnosticsOpen,setDiagnosticsOpen]=useSessionState('overview.diagnostics',false)
   const [metGoal, setMetGoal] = useState<Goal | null>(null)
   const [starting, setStarting] = useState(false)
   const [startNote, setStartNote] = useState('')
-  // Sticky stop from a frontier row, and the retry entry it leaves behind.
   const [stopTarget, setStopTarget] = useState<StopTarget | null>(null)
   const [stopped, setStopped] = useState<StopTarget | null>(null)
   const [retryTarget, setRetryTarget] = useState<StopTarget | null>(null)
@@ -171,8 +148,6 @@ export function Overview({
     [goals.data],
   )
   const fresh = Boolean(board) && board!.intents.total === 0 && board!.facts.total === 0 && openGoals.length === 0
-  // Starting no longer needs a goal: the commander divides the brief into goals
-  // itself (POST /api/goals). A bound local execution host is the only gate.
   const canStart = bound.length > 0
 
   async function startRound() {
@@ -193,8 +168,6 @@ export function Overview({
     runs.reload()
     nodes.reload()
     usage.reload()
-    // The inbox is the shell's read now: onRefresh reloads it together with the
-    // board, so reloading it here as well would send two requests.
     onRefresh()
   }
 
@@ -204,11 +177,7 @@ export function Overview({
   return (
     <Page
       title="概览"
-      // Tier 1: the one thing that changes every few seconds. It owns the slot
-      // after the title, so the eye finds it before any counter.
       status={<ProjectPhase decider={board?.decider} />}
-      // Tier 2: reference. One muted line beside the actions; the separators
-      // are dots, not three hairlines, so it reads as one quiet group.
       meta={
         <>
           <span className="text-xs text-ink-3">
@@ -221,9 +190,6 @@ export function Overview({
         </>
       }
       actions={
-        // The one daily action on this page. Refreshing is the board's own job
-        // (5s poll), and creating a project belongs to the instance page. The
-        // wall is a second page, so it opens beside this one.
         <>
           <Button asChild size="sm" variant="outline">
             <a href={`/p/${encodeURIComponent(current)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
@@ -378,9 +344,7 @@ export function Overview({
               </div>
             </div>
 
-            {/* Reference material, not the console's foreground: what the next
-                round will be told, delivery/handoff warnings, per-run/model/host
-                details and the guard's sweep. Collapsed unless the operator asks. */}
+            { }
             <details open={diagnosticsOpen} onToggle={e=>setDiagnosticsOpen(e.currentTarget.open)} className="saker-panel shrink-0 rounded-xl [&[open]>summary>svg]:rotate-180">
               <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
                 <ScrollText className="h-4 w-4 shrink-0 text-ink-3" />
@@ -491,19 +455,10 @@ export function Overview({
   )
 }
 
-// ---- header + metric primitives -------------------------------------------
-
 function MetaDot() {
   return <span aria-hidden="true" className="text-xs text-ink-3/40">·</span>
 }
 
-/**
- * Metrics in two weights: the first group is what the operator may need to act
- * on (failed runs, directions waiting to be dispatched, blocked premises,
- * running workers) at the 26px metric size; the second is the quiet ledger.
- */
-/** A KeyMetrics count. Plain text: a metric that rolls to its new value is motion
- *  for decoration, and the polled number must be readable the moment it arrives. */
 function MetricCount({ value }: { value: number }) {
   return <>{fmtInt(value)}</>
 }
@@ -574,24 +529,12 @@ function KeyMetrics({
           hint={limit == null ? '并发上限未读取' : free == null ? '当前 / 并发上限' : `剩余 ${fmtInt(free)} 个并发名额`}
         />
       </div>
-      {/* The commander's full panel moved to 决策; this line is enough to
-          answer "is it alive, and did the last round fail?" */}
+      { }
       <CommanderStrip board={board} onNavigate={onNavigate} />
     </section>
   )
 }
 
-// ---- first screen: state → pending → goals → blockers --------------------
-
-/**
- * The engagement's state in one block: what it is doing, the backend's reason
- * for a pause, how far the goals are, and one sentence on what happens next.
- *
- * It reads the board and never rules on 「已收口」: that verdict depends on
- * pending directions, unread messages and a running closeout, so it belongs to
- * the backend's action contract (available_actions), not to paused+goal counts
- * recomputed here.
- */
 function ProjectStatusSection({
   board,
   boardRead,
@@ -605,8 +548,6 @@ function ProjectStatusSection({
 }) {
   const status = projectStatusSummary(board)!
   const allMet = status.goalsTotal > 0 && status.goalsMet >= status.goalsTotal
-  // The verdict is the backend's (project_actions): the project is running, the
-  // goal is open, nothing is in flight and a request waits. This only names it.
   const waitingOperator = !status.paused && status.notes.some((note) => note.code === 'waiting_operator')
   return (
     <section
@@ -676,10 +617,6 @@ function ProjectStatusSection({
   )
 }
 
-/** Tool approval is one inbox category, and its unknown states must not read as
- *  "zero pending": 尚未查询 is not 没有待审批, and 不可用 is a configuration
- *  state rather than an error. The label comes from the summary category, the
- *  single read the badge and the detail list also use. */
 function guardrailNote(inbox: OperatorInbox): string {
   const category = inbox.summary?.categories.find((entry) => entry.kind === 'guardrail')
   if (!category) return '工具审批：本次读取未返回状态'
@@ -695,12 +632,6 @@ function guardrailNote(inbox: OperatorInbox): string {
   }
 }
 
-/**
- * 「待你处理」 as its own block, in one of four honest states: rows to handle,
- * nothing to handle, not readable, or not read yet. An inbox that fails must not
- * disappear — a vanished block reads as "no work", which is the one wrong
- * conclusion an operator could draw from it.
- */
 function PendingSection({
   inbox,
   focusedRequestID,
@@ -723,8 +654,6 @@ function PendingSection({
   onOpenGoal?: (goalID: string) => void
 }) {
   const data = inbox.data
-  // The card's own row count and the badge's number come from the same read:
-  // `summary.total` when the backend sent one, otherwise the legacy `total`.
   const actionable = (data?.summary?.total ?? data?.total ?? 0) > 0 || Boolean(data?.guardrail)
   const missingRequest = Boolean(focusedRequestID && data && !data.authorization.some((request) => request.id === focusedRequestID))
   const closedRequest = data?.recent?.find((request) => request.id === focusedRequestID && request.status !== 'pending')
@@ -780,9 +709,6 @@ function PendingSection({
   )
 }
 
-// ---- role panels ---------------------------------------------------------
-
-/** A panel-header title: 13px/600 (via .saker-section-title), quiet glyph. */
 function PanelTitle({ icon: Icon, children, glyphClass }: { icon: typeof Bot; children: React.ReactNode; glyphClass?: string }) {
   return (
     <span className="flex items-center gap-1.5">
@@ -792,11 +718,6 @@ function PanelTitle({ icon: Icon, children, glyphClass }: { icon: typeof Bot; ch
   )
 }
 
-/**
- * 指挥官 in one line: phase, what it is doing now, rounds, last error. The full
- * detail (attention queue, last actions, notes, recent decisions, state.md) is
- * one click away on 决策/记忆 and is not what the overview is for.
- */
 function CommanderStrip({ board, onNavigate }: { board: BoardResponse; onNavigate?: (view: string) => void }) {
   const dec = board.decider
   const phase = phaseOf(dec)
@@ -901,9 +822,6 @@ function ExecutorPanel({
         <p className="mb-2 text-xs text-ink-3">当前快照提供了 {fmtInt(running.length)} 条在跑明细。</p>
       )}
       {running.length === 0 ? (
-        // When there is no run at all, the single empty state lives under
-        // 最近运行 (below); this slot only explains an idle executor while the
-        // recent-runs table still has history to show.
         recent.length === 0 || board.intents.running > 0 ? null : (
           <EmptyState
             compact
@@ -1075,17 +993,12 @@ function GuardPanel({
   onNavigate?: (view: string) => void
   onOpenRun?: (runID: string) => void
   className?: string
-  /** The diagnostics expander is collapsed: a 1 Hz clock under it only burns
-   *  renders. The panel keeps its last numbers instead of ticking them. */
   active?: boolean
 }) {
   const now = useNow(active)
   const dec = board.decider
   const guard = board.guard
   const interval = guard?.interval_seconds
-  // completed_at is the last finished sweep; the guard projection no longer
-  // carries last_tick_at. An absent or unparseable time stays unknown instead
-  // of rendering as "0s ago".
   const completedAgo = secondsSince(guard?.completed_at, now)
   const lastCompleted = completedAgo === null ? '—'
     : interval && completedAgo <= interval * 3 ? `${completedAgo}s 前`
@@ -1093,8 +1006,6 @@ function GuardPanel({
   const loopStatus = !dec?.enabled ? 'error' : dec?.paused ? 'warning' : 'success'
   const loopLabel = !dec?.enabled ? '未启用' : dec?.paused ? '已暂停' : '运行中'
   const lastRoundAt = secondsSince(dec?.last_round_at, now)
-  // Three full passes over the run list per render; the clock made that happen
-  // once a second. The list only changes when polling delivers a new one.
   const { quiet, canceled, redispatched, failed, stalled } = useMemo(() => {
     const events = watchdogEvents(runs)
     return {
@@ -1110,9 +1021,6 @@ function GuardPanel({
     ? <button type="button" className="font-mono underline" onClick={() => onOpenRun(id)}>{id}</button>
     : <span className="font-mono">{id}</span>
 
-  // The last few guard records carry the redispatch disposition. A record that
-  // did start a successor is already in the ordered event lists below; the
-  // skipped/failed attempts are the ones those lists cannot see.
   const dispositions = guard?.recent?.filter((r) => r.disposition) ?? []
 
   return (
@@ -1243,8 +1151,6 @@ function GuardPanel({
   )
 }
 
-// ---- ledger panels -------------------------------------------------------
-
 function GoalsPanel({
   goals,
   paused,
@@ -1257,12 +1163,10 @@ function GoalsPanel({
   style,
 }: {
   goals: Goal[]
-  /** 收口 runs one commander round and the server refuses it while running. */
   paused: boolean
   onEdit: (g: Goal) => void
   onNew: () => void
   onPick: (g: Goal) => void
-  /** Cross-page link: a sealed goal's cited facts become graph nodes. */
   onOpenNode?: (graphNodeID: string) => void
   onOpenFact?: (factID: string) => void
   className?: string
@@ -1339,9 +1243,7 @@ function GoalsPanel({
                   {g.start && (
                     <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-3" title={g.start}>起点：{g.start}</div>
                   )}
-                  {/* A sealed goal carries its own argument: why, on which facts,
-                      and when. Old seals predate those fields, say so instead of
-                      drawing a blank. */}
+                  { }
                   {g.met && (
                     <div className="mt-1.5 space-y-1">
                       {g.note ? (
@@ -1354,8 +1256,6 @@ function GoalsPanel({
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
                         <span>依据</span>
                         {g.from && g.from.length > 0 ? (
-                          // 依据是事实 id：给了跨页回调就变成图谱入口（f:<id>），
-                          // 没给时保持原来的纯文本（可选 prop 不改变既有页面）。
                           g.from.map((fid) =>
                             onOpenNode ? (
                               <button
@@ -1425,26 +1325,16 @@ function FrontierPanel({
   style,
 }: {
   items: OperatorFrontierItem[]
-  /** Intents that yielded their slot while awaiting an external result. */
   waiting?: BoardItem[]
   onOpen: () => void
-  /** Cross-page link: a frontier row selects its step node (`s:<intent id>`). */
   onOpenNode?: (graphNodeID: string) => void
   onOpenIntent?: (intentID: string) => void
-  /** Unified stop/park with mandatory reason. */
   onStop?: (target: StopTarget) => void
   className?: string
   style?: React.CSSProperties
 }) {
-  // The server keeps parked directions out of the working frontier view.
   const stopped = items.filter((item) => !item.ready).length
   const ordered = items.toSorted((a, b) => Number(hasFrontierIssue(b)) - Number(hasFrontierIssue(a)))
-  // Default to the rows that ask something of the operator — stopped/failed
-  // (`ready` false) or a mounted premise that no longer stands. Ready rows with
-  // intact premises are still one click away through 「全部 N」; this is a view
-  // filter, not a claim that the hidden rows are unimportant. Waiting-for-human
-  // rows have their own always-visible section above, and parked directions
-  // never reach this list (the server keeps them out of the working frontier).
   const [showAll, setShowAll] = useState(false)
   const attention = ordered.filter(hasFrontierIssue)
   const visible = showAll ? ordered : attention
@@ -1495,9 +1385,6 @@ function FrontierPanel({
           <ul className="mt-1.5 space-y-1">
             {waiting.map((item) => {
               const label = (
-                // The status goes under the title, not beside it: sharing one row
-                // with `shrink-0` left the title 83px in the 330px pane, so
-                // 「整理本轮原始证据」 printed as 「整理本轮原…」 even at 1280.
                 <div className="min-w-0">
                   <div className="truncate text-[12px] text-ink" title={item.title}>
                     {item.title}
@@ -1563,8 +1450,6 @@ function FrontierPanel({
           )}
           {visible.map((f, index) => {
             const firstBlocker = index === 0 && hasFrontierIssue(f)
-            // Markers are display-only: a row from an older board simply has no
-            // new fields, so nothing is invented for it.
             const markers = frontierMarkers(f)
             const changedText = frontierPremiseChangedText(f)
             const body = (
@@ -1657,11 +1542,6 @@ function FrontierPanel({
   )
 }
 
-/**
- * Recent facts behind one disclosure: the rows are unchanged (kind, id,
- * evidence count, status, graph link), only their default visibility is. A fact
- * list is reference material; it must not take a column of the first screen.
- */
 function FactsDisclosure({
   items,
   onOpen,
@@ -1669,7 +1549,6 @@ function FactsDisclosure({
 }: {
   items: BoardItem[]
   onOpen: () => void
-  /** Cross-page link: a recent fact opens as its graph node (`f:<id>`). */
   onOpenNode?: (graphNodeID: string) => void
 }) {
   return (
@@ -1757,19 +1636,6 @@ function FactsDisclosure({
   )
 }
 
-// ---- briefing (inside the diagnostics expander) ---------------------------
-
-/** The board as one sentence, plus the only number the decider actually reads:
- *  the digest. The panels below show the ledger; this strip shows the briefing —
- *  what the next round will be told, and whether there will be a next round at
- *  all. `digest` is the same value the heartbeat compares with `last_digest`, so
- *  "same" means the next wake is skipped, not that nothing is happening.
- *
- *  It reports, it does not judge: no same-family call, no coverage arithmetic
- *  beyond "no open direction names this host". That is a mention count, not a
- *  test result: a host can be fully tested with no live direction pointing at
- *  it, and a host with a live direction can still be untested. Coverage is a
- *  claim about facts and evidence, so the wording must not call this "未覆盖". */
 function BriefingBar({ board }: { board: BoardResponse }) {
   const [open, setOpen] = useState(false)
   const dec = board.decider
@@ -1781,13 +1647,8 @@ function BriefingBar({ board }: { board: BoardResponse }) {
   const pending = pendingCount(board.intents.pending, stopped)
   const running = board.running_intents ?? []
   const quiet = running.filter((it) => (it.pulse?.idle_seconds ?? 0) >= QUIET_SECONDS)
-  // The annotation, not `!ready`: stopped pending rows have their own brief
-  // entries, and a mounted-fact annotation does not clear ready. The server keeps
-  // parked directions out of the frontier.
   const blocked = (board.frontier ?? []).filter((f) => (f.blocked_on?.length ?? 0) > 0)
   const ports = board.ports ?? []
-  // "No live intent mentions it" — not "uncovered". A host can be fully tested
-  // and have no open direction naming it; the reverse is also true.
   const unmentioned = (board.coverage ?? []).filter((c) => !c.open && !c.running)
 
   const parts = [
@@ -1874,9 +1735,6 @@ function BriefGroup({
   empty: string
   children: React.ReactNode
 }) {
-  // Children arrive as one node, an array from a map, or an array of those when
-  // a group has a second expression (the "还有 N 台…" line). Flatten one level
-  // so a group with no rows still gets its empty state instead of rendering [].
   const items = (Array.isArray(children) ? children.flat(1) : [children]).filter(Boolean)
   return (
     <div className="min-w-0">
@@ -1885,8 +1743,6 @@ function BriefGroup({
     </div>
   )
 }
-
-// ---- onboarding -----------------------------------------------------------
 
 function Onboarding({
   project,
@@ -1999,9 +1855,6 @@ function Onboarding({
   )
 }
 
-// ---- helpers --------------------------------------------------------------
-
-/** One-second clock; the page re-renders only while mounted. */
 function useNow(active = true): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -2012,7 +1865,6 @@ function useNow(active = true): number {
   return now
 }
 
-/** A labelled mono value: 11px label, 12px tabular number/ID. */
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">

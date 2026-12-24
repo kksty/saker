@@ -28,9 +28,6 @@ func neighborhoodFact(t *testing.T, s *Store, f model.Fact) model.Fact {
 	return got
 }
 
-// pinNeighborhoodFixture records one intent whose premise, reference and pin
-// lists come from three different facts, plus one fact recorded in both the
-// context and pin lists.
 type pinNeighborhoodFixture struct {
 	s               *Store
 	premise         model.Fact
@@ -93,8 +90,6 @@ func neighborhoodFactLoaded(db DB, id string) bool {
 	return false
 }
 
-// A pinned fact must lead back to the intent that pinned it: the reverse of the
-// reference path is what a root-scoped graph read (root=fact:<id>) relies on.
 func TestReadNeighborhoodTraversesPinRelation(t *testing.T) {
 	fx := newPinNeighborhoodFixture(t)
 	db, used, err := fx.s.ReadNeighborhood(fx.s.Watermark(), []string{"fact:" + fx.pinned.ID}, "descendants", 0)
@@ -110,8 +105,6 @@ func TestReadNeighborhoodTraversesPinRelation(t *testing.T) {
 	}
 }
 
-// Starting from the intent, a pin is an incoming recorded edge like a reference:
-// direction "both" loads the pinned fact itself, not just an edge to a ghost.
 func TestReadNeighborhoodLoadsPinnedFactFromIntentRoot(t *testing.T) {
 	fx := newPinNeighborhoodFixture(t)
 	db, used, err := fx.s.ReadNeighborhood(fx.s.Watermark(), []string{"intent:" + fx.target.ID}, "both", 0)
@@ -132,8 +125,6 @@ func TestReadNeighborhoodLoadsPinnedFactFromIntentRoot(t *testing.T) {
 	}
 }
 
-// One fact recorded in both ContextFactIDs and PinnedFactIDs keeps both edges:
-// they are different relation kinds, not one field shadowing the other.
 func TestReadNeighborhoodKeepsPinAndReferenceOnTheSameFact(t *testing.T) {
 	fx := newPinNeighborhoodFixture(t)
 	db, used, err := fx.s.ReadNeighborhood(fx.s.Watermark(), []string{"fact:" + fx.both.ID}, "descendants", 0)
@@ -153,7 +144,6 @@ func TestReadNeighborhoodKeepsPinAndReferenceOnTheSameFact(t *testing.T) {
 	}
 }
 
-// Duplicate roots must not duplicate derived edges.
 func TestReadNeighborhoodDeduplicatesEdges(t *testing.T) {
 	fx := newPinNeighborhoodFixture(t)
 	roots := []string{"fact:" + fx.pinned.ID, "fact:" + fx.pinned.ID}
@@ -167,11 +157,6 @@ func TestReadNeighborhoodDeduplicatesEdges(t *testing.T) {
 	}
 }
 
-// The relations table is an incremental derived index: a ledger created before
-// pin support has no pin rows until the owning intent is written again (or an
-// explicit `ledger -reindex` rebuild runs). The startup path deliberately does
-// not scan history for this, so the test pins the documented behaviour instead
-// of adding a silent migration.
 func TestPinRelationIndexIsIncrementalNotMigrated(t *testing.T) {
 	fx := newPinNeighborhoodFixture(t)
 	s := fx.s
@@ -196,8 +181,6 @@ func TestPinRelationIndexIsIncrementalNotMigrated(t *testing.T) {
 	}
 	dropPins()
 
-	// A write of the owning intent re-links all of its derived relations, which
-	// is the incremental repair path for that row.
 	if _, err := s.UpdateIntent(fx.target.ID, func(in *model.Intent) { in.Description = "touched after pin index support" }); err != nil {
 		t.Fatal(err)
 	}
@@ -206,8 +189,6 @@ func TestPinRelationIndexIsIncrementalNotMigrated(t *testing.T) {
 		t.Fatal("intent write did not re-link the pin relation")
 	}
 
-	// Rows nobody has written since the upgrade are repaired only by the
-	// explicit maintenance command (`ledger --source <path> --reindex`).
 	dropPins()
 	if neighborhoodIntentLoaded(read(), fx.target.ID) {
 		t.Fatal("deleted pin rows were resurrected without a rebuild")
@@ -231,8 +212,6 @@ func factForKind(fx *pinNeighborhoodFixture, kind string) string {
 	}
 }
 
-// Older ledgers have single-column indexes. They must open and query normally;
-// explicit reindex should install covering indexes without rewriting objects.
 func TestRelationCoveringIndexesUpgradeThroughReindex(t *testing.T) {
 	fx := newPinNeighborhoodFixture(t)
 	s := fx.s

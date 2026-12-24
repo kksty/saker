@@ -14,9 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// failedRetryServer builds a project whose one direction already failed: the
-// ledger rows are written directly, so the test does not need a model or a host.
-// withMarker writes the AOP session pointer that makes "resume" possible.
 func failedRetryServer(t *testing.T, withMarker bool) (*Server, *blockingExec, model.Intent, model.Run) {
 	t.Helper()
 	dir := t.TempDir()
@@ -50,7 +47,6 @@ func failedRetryServer(t *testing.T, withMarker bool) (*Server, *blockingExec, m
 		t.Fatal(err)
 	}
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
-		// The settlement of a failed run: pending with the failure recorded.
 		i.RunID = run.ID
 		i.Attempts = 1
 		i.StoppedReason = "运行失败：error"
@@ -68,9 +64,6 @@ func failedRetryServer(t *testing.T, withMarker bool) (*Server, *blockingExec, m
 	return s, ex, in, run
 }
 
-// A resume retry must continue the previous harness session: same trajectory, a
-// new generation, and — since the session's copy of the task is history — the
-// current brief in front of the structured continuation text.
 func TestRetryWithResumeContinuesPreviousSession(t *testing.T) {
 	s, ex, in, prev := failedRetryServer(t, true)
 
@@ -100,8 +93,6 @@ func TestRetryWithResumeContinuesPreviousSession(t *testing.T) {
 	if run.ContinuedFrom != prev.ID {
 		t.Fatalf("continued_from = %q, want %q", run.ContinuedFrom, prev.ID)
 	}
-	// ClaimIntent increments the claim count; the resumed turn is a new
-	// generation on the same intent.
 	if run.Generation != 2 {
 		t.Fatalf("generation = %d, want 2", run.Generation)
 	}
@@ -111,8 +102,6 @@ func TestRetryWithResumeContinuesPreviousSession(t *testing.T) {
 	}
 }
 
-// Without a trajectory there is nothing to keep: the explicit answer is
-// resume_unavailable, not a silent fresh session.
 func TestRetryWithResumeRefusesWithoutSession(t *testing.T) {
 	s, _, in, _ := failedRetryServer(t, false)
 
@@ -130,21 +119,6 @@ func TestRetryWithResumeRefusesWithoutSession(t *testing.T) {
 	}
 }
 
-// A fresh-session retry has no conversation memory: every accepted-but-unconfirmed
-// message of the direction goes back on the queue, confirmed ones do not.
-
-// finish() is the settle point for redelivery: a failed run puts the messages
-// delivered after its last turn_started back on the queue. Confirmed rows and
-// messages that arrived before the last turn began stay as they are.
-
-// A done run must not requeue anything: the turn completed, so what it carried
-// was processed as far as the control plane can tell.
-
-// The retry dialog's counts: what a resumed turn re-injects vs what a fresh
-// session must carry.
-
-// The preview must explain why a resume is unavailable instead of leaving the
-// console to guess from a 409.
 func TestRetryPreviewExplainsMissingSession(t *testing.T) {
 	s, _, in, _ := failedRetryServer(t, false)
 	req := httptest.NewRequest(http.MethodGet, "/api/intents/"+in.ID+"/retry-preview", nil)
@@ -163,8 +137,6 @@ func TestRetryPreviewExplainsMissingSession(t *testing.T) {
 	}
 }
 
-// The one automatic step: a resume that discovers the host no longer has the
-// session falls back to a fresh session, visibly (warning on the old run).
 func TestResumeGoneFallsBackToFreshSession(t *testing.T) {
 	s, ex, in, prev := failedRetryServer(t, true)
 
@@ -191,13 +163,8 @@ func TestResumeGoneFallsBackToFreshSession(t *testing.T) {
 	}
 }
 
-// A retry that never starts must leave the row as settlement wrote it: the
-// in-memory reservation is released and nothing was pre-written, so the
-// direction stays a stopped pending unit a later retry can pick up.
 func TestRetryRollbackLeavesTheRowUnchanged(t *testing.T) {
 	s, _, in, _ := failedRetryServer(t, false)
-	// A start refusal that has nothing to do with premises: the direction points
-	// at a node that is not in the registry.
 	if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) {
 		i.Node = "node-gone"
 	}); err != nil {
@@ -212,10 +179,6 @@ func TestRetryRollbackLeavesTheRowUnchanged(t *testing.T) {
 	}
 }
 
-// M4: a retry whose start is refused must leave a parked direction exactly as
-// it was. The preparation only appends the note; the park snapshot is the
-// claim's to clear, so a capacity refusal cannot leave a parked row with no
-// recorded reason.
 func TestRetryStartFailureKeepsTheParkSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -247,7 +210,6 @@ func TestRetryStartFailureKeepsTheParkSnapshot(t *testing.T) {
 		i.ParkedAt = &parkedAt
 		i.ParkedPremiseFactIDs = []string{"f_1"}
 		i.ParkedPremiseClaims = map[string]uint64{"f_1": 3}
-		// The start below is refused on this node name, not on the park.
 		i.Node = "node-gone"
 	}); err != nil {
 		t.Fatal(err)

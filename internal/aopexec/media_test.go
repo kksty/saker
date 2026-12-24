@@ -36,9 +36,6 @@ func toolResultEvent(id string, contents ...*pb.Content) *pb.Event {
 		Payload: &pb.Event_ToolResult{ToolResult: &pb.ToolResult{Name: "browser", Output: contents}}}
 }
 
-// A message that carries an image must land on disk next to the case, with the
-// mime type and byte count the journal needs. The index makes the path stable
-// across replays, and the text sibling is ignored.
 func TestPreserveMediaWritesMessageImage(t *testing.T) {
 	workdir := t.TempDir()
 	image := []byte("png-bytes")
@@ -70,9 +67,6 @@ func TestPreserveMediaWritesMessageImage(t *testing.T) {
 	}
 }
 
-// tool_result media follows the same rule, including extensions inferred from a
-// filename when the resource has no mime type, and a tool result nested inside
-// message content (Anthropic-style blocks) is not missed.
 func TestPreserveMediaWritesToolResultAndNestedMedia(t *testing.T) {
 	workdir := t.TempDir()
 	audio := []byte("wav-bytes")
@@ -102,8 +96,6 @@ func TestPreserveMediaWritesToolResultAndNestedMedia(t *testing.T) {
 	}
 }
 
-// A URI-only resource is a pointer, not something the control plane may fetch:
-// it is skipped without writing a fake local copy and without failing the turn.
 func TestPreserveMediaSkipsURIOnlyResource(t *testing.T) {
 	workdir := t.TempDir()
 	ev := messageEvent("evt-4", &pb.Content{Value: &pb.Content_Media{Media: &pb.MediaContent{
@@ -132,16 +124,13 @@ func TestPreserveMediaIgnoresEventsWithoutMedia(t *testing.T) {
 	}
 }
 
-// Limits are best effort: an oversized item is refused with a named error, a
-// smaller sibling in the same event is still preserved, and the total budget
-// stops later items without panicking.
 func TestPreserveMediaEnforcesItemAndTotalLimits(t *testing.T) {
 	workdir := t.TempDir()
 	ev := messageEvent("evt-7",
-		mediaContent("image", "image/png", "", []byte("abc")),   // 3 bytes: fits
-		mediaContent("image", "image/png", "", []byte("12345")), // 5 bytes: over the item cap
-		mediaContent("image", "image/png", "", []byte("def")),   // 3 bytes: total 6
-		mediaContent("image", "image/png", "", []byte("g")),     // 1 byte: over the total budget
+		mediaContent("image", "image/png", "", []byte("abc")),
+		mediaContent("image", "image/png", "", []byte("12345")),
+		mediaContent("image", "image/png", "", []byte("def")),
+		mediaContent("image", "image/png", "", []byte("g")),
 	)
 	medias, err := preserveMedia(workdir, ev, 4, 6)
 	if err == nil {
@@ -159,7 +148,6 @@ func TestPreserveMediaEnforcesItemAndTotalLimits(t *testing.T) {
 		}
 	}
 
-	// The exported default cap rejects a body just over 8 MiB without writing it.
 	huge := messageEvent("evt-8", mediaContent("image", "image/png", "", make([]byte, MaxMediaBytes+1)))
 	if _, err := PreserveMedia(workdir, huge); err == nil {
 		t.Fatal("over MaxMediaBytes media was accepted")
@@ -169,8 +157,6 @@ func TestPreserveMediaEnforcesItemAndTotalLimits(t *testing.T) {
 	}
 }
 
-// A bad workdir must return an error, not panic or half-write outside the case:
-// here .saker is a regular file, so the media directory cannot be created.
 func TestPreserveMediaReportsUnwritableWorkdir(t *testing.T) {
 	workdir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(workdir, ".saker"), []byte("not a directory"), 0600); err != nil {
@@ -186,8 +172,6 @@ func TestPreserveMediaReportsUnwritableWorkdir(t *testing.T) {
 	}
 }
 
-// The event id is protocol data: path separators and "." segments must not let a
-// medium escape <workdir>/.saker/media.
 func TestPreserveMediaSanitizesEventID(t *testing.T) {
 	workdir := t.TempDir()
 	ev := messageEvent(`../../evil\id`, mediaContent("image", "image/png", "", []byte("x")))
@@ -211,8 +195,6 @@ func TestPreserveMediaSanitizesEventID(t *testing.T) {
 	}
 }
 
-// The journal event is what the Run loop emits: kind=media, the same event id,
-// session and turn, the relative path as text, and mime/bytes in raw JSON.
 func TestMediaEventCarriesJournalIdentity(t *testing.T) {
 	workdir := t.TempDir()
 	ev := messageEvent("evt-10", mediaContent("image", "image/png", "a.png", []byte("png")))
@@ -256,6 +238,4 @@ func TestMediaExtensionIsDeterministic(t *testing.T) {
 	}
 }
 
-// executor.Event is the journal's shape; keep the compiler honest about the
-// constants this file returns (a typo here would be silently untyped).
 var _ executor.Event = Media{}.Event(&pb.Event{})

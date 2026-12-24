@@ -15,10 +15,6 @@ import (
 	"strings"
 )
 
-// Agent is one agent node as the host reports it (ListAgents). The control
-// plane uses WorkingDir for session placement and Commands for the live
-// capability catalogue. Neither command registration nor Bound proves that
-// scanner resources or the model provider are ready.
 type Agent struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name,omitempty"`
@@ -33,32 +29,14 @@ type Agent struct {
 	Commands    []CommandSpec `json:"commands"`
 }
 
-// CommandSpec is the host's public command declaration, not an executable
-// readiness check. It includes runtime commands, native tools and skills.
 type CommandSpec struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Usage       string `json:"usage,omitempty"`
 }
 
-// agentsHTTPClient is the client for the host's Connect/JSON management API. A
-// variable only so a test can inject a dial failure; production never assigns
-// it.
 var agentsHTTPClient = http.DefaultClient
 
-// Agents lists the agents registered into this host.
-//
-// It is the management API, not AOP: `cyber.rpc.agent.AgentService/ListAgents`
-// is a Connect *unary* call, which speaks plain JSON over HTTP/1.1, so this
-// costs an encoding/json struct rather than another protobuf client.
-//
-// The dial gets the same connect budget as every other path to the host: a
-// dropped SYN here failed a round before one byte of the request was written
-// (2026-11-22: a full run died on `aop: 列出 agent 失败：Post … connectex …`).
-// Only the connect phase is repeated — the request is rebuilt for each attempt,
-// the error is a `*net.OpError` with Op="dial" (so nothing was sent), and the
-// call is a list. A refusal, an answer or a read timeout after the request went
-// out is returned as-is.
 func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 	url := c.BaseURL + "/cyber.rpc.agent.AgentService/ListAgents"
 	resp, err := c.agentsDo(ctx, url)
@@ -112,8 +90,6 @@ func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 	return out, nil
 }
 
-// agentsDo sends the ListAgents request, repeating it only when the *dial*
-// timed out. Each attempt rebuilds the request, so no body is reused.
 func (c *Client) agentsDo(ctx context.Context, url string) (*http.Response, error) {
 	deadline := time.Now().Add(connectretry.Window)
 	var causes []string
@@ -155,9 +131,6 @@ func (c *Client) agentsDo(ctx context.Context, url string) (*http.Response, erro
 	}
 }
 
-// dialTimedOut reports a connect that timed out before the request was written.
-// The Op=="dial" check is what keeps this to the connect phase: a read timeout
-// after the POST went out is not retried, because the host may have acted on it.
 func dialTimedOut(err error) bool {
 	var op *net.OpError
 	if !errors.As(err, &op) || op.Op != "dial" {
@@ -166,10 +139,6 @@ func dialTimedOut(err error) bool {
 	return connectretry.IsTimeout(err)
 }
 
-// Find returns the agent with this node id, or the only agent when id is empty.
-// "Only" matters: a host with two agents and no pinning would make the working
-// directory a guess, and a guessed working directory is a run that writes
-// somewhere nobody reads.
 func Find(agents []Agent, id string) (Agent, bool) {
 	if id != "" {
 		for _, a := range agents {
@@ -177,7 +146,6 @@ func Find(agents []Agent, id string) (Agent, bool) {
 				return a, true
 			}
 		}
-		// Names are operator-facing selectors; never guess when they collide.
 		var found Agent
 		count := 0
 		for _, a := range agents {
@@ -194,8 +162,6 @@ func Find(agents []Agent, id string) (Agent, bool) {
 	return Agent{}, false
 }
 
-// ResolveAgent translates an id/name selector (or a unique unpinned node) to
-// the explicit node id required by OpenSession and PTY in upstream rc10.
 func (c *Client) ResolveAgent(ctx context.Context, selector string) (Agent, error) {
 	agents, err := c.Agents(ctx)
 	if err != nil {
@@ -208,7 +174,6 @@ func (c *Client) ResolveAgent(ctx context.Context, selector string) (Agent, erro
 	return a, nil
 }
 
-// NodeID preserves a protocol id or resolves a human-readable selector first.
 func (c *Client) NodeID(ctx context.Context, selector string) (string, error) {
 	if raw, err := hex.DecodeString(selector); err == nil && len(raw) == 16 {
 		return selector, nil

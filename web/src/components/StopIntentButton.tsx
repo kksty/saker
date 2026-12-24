@@ -2,22 +2,15 @@ import { CircleStop } from 'lucide-react'
 import { Button } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 
-/**
- * The operator's unified stop/park action for one direction. Always uses the
- * stop glyph and never relies solely on `title`: narrow screens show "停放"
- * beside it, wide screens reveal the word on hover.
- */
 export function StopIntentButton({
   title,
   onStop,
   className,
   alwaysShowLabel = false,
 }: {
-  /** Direction title, only for the hover tooltip. */
   title: string
   onStop: () => void
   className?: string
-  /** Detail headers have room for the word at every width. */
   alwaysShowLabel?: boolean
 }) {
   return (

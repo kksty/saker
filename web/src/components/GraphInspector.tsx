@@ -27,7 +27,6 @@ function statusText(status?: string, stopped?: boolean, intent?: Intent): string
   return statusLabel(status)
 }
 
-/** Why a boundary leaf is not a real node (internal/retrieval/graph_page.go). */
 function boundaryText(state?: string): string {
   switch (state) {
     case 'not_loaded':
@@ -41,7 +40,6 @@ function boundaryText(state?: string): string {
   }
 }
 
-/** The short title of a boundary leaf, so the card never reads like a fact row. */
 function boundaryTitle(state?: string): string {
   switch (state) {
     case 'not_loaded':
@@ -75,16 +73,12 @@ function badgeVariant(kind: string, status?: string) {
   return kindVariant(kind)
 }
 
-/** The badge for a relation edge: premise / reference / pin / supports are
- *  different relations, not shades of the same "intent" line. */
 function edgeBadge(kind: GraphEdge['kind']): { label: string; variant: 'primary' | 'secondary' | 'info' | 'warning' | 'success' | 'muted' } {
   switch (kind) {
     case 'premise':
       return { label: edgeKindLabel(kind), variant: 'info' }
     case 'reference':
       return { label: edgeKindLabel(kind), variant: 'secondary' }
-    // A pinned read is still context, never a gate; it is called out separately
-    // because the canvas draws it as a green double line, not a dashed one.
     case 'pin':
       return { label: edgeKindLabel(kind), variant: 'info' }
     case 'supports':
@@ -96,12 +90,10 @@ function edgeBadge(kind: GraphEdge['kind']): { label: string; variant: 'primary'
     case 'goal':
       return { label: edgeKindLabel(kind), variant: 'success' }
     default:
-      // The produced-fact fan has no relation name; it is the direction's output.
       return { label: edgeKindLabel(kind) || 'intent', variant: 'primary' }
   }
 }
 
-/** A quiet property row: 11px label in a fixed 56px column, 13px value. */
 function Meta({
   label,
   value,
@@ -113,7 +105,6 @@ function Meta({
   value: string
   className?: string
   title?: string
-  /** False for prose (a goal's reason), where monospace hurts the reading. */
   mono?: boolean
 }) {
   return (
@@ -130,7 +121,6 @@ function Meta({
   )
 }
 
-/** One titled block inside the card: eyebrow + hairline, matching NodePanel. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="border-t border-hairline pt-2 first:border-t-0 first:pt-0">
@@ -140,12 +130,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/**
- * The hover/pin inspector. It shows what the pointer is on (a node, a ghost
- * intent, or an intent edge) in the top-right corner, so the graph does not
- * need to be clicked to be read. Clicking still pins the full NodePanel, which
- * carries the actions.
- */
 export function GraphInspector({
   node,
   edge,
@@ -158,9 +142,7 @@ export function GraphInspector({
   edge?: GraphEdge | null
   pulse?: RunPulse
   pinned?: boolean
-  /** Model resolved from the step node when only an edge is hovered. */
   model?: string
-  /** Shared width of the graph's right-hand overlays (see dock-width.ts). */
   width?: number
 }) {
   const fact = node?.meta?.fact
@@ -169,17 +151,10 @@ export function GraphInspector({
   const intent = node?.meta?.intent ?? edge?.intent
   const edgeInfo = edge ? edgeBadge(edge.kind) : null
   const status = node?.status ?? edge?.status ?? intent?.status
-  // A pending direction carrying stop fields shows its actor or last-run failure.
   const stopped = Boolean(node?.stopped ?? edge?.stopped ?? intentStopped(intent))
-  // Intent statuses use the themed graph status vocabulary (running red,
-  // pending amber, …); a goal's met/open keeps the shared chip palette. A fact
-  // has no verdict state, so a fact node carries no status chip at all.
   const intentDot = status ? intentStatusDot(status, stopped) : undefined
-  // A boundary leaf is a reference marker, not a fact/intent row: it gets its
-  // own title, badge and explanation instead of the generic node metadata.
   const isBoundary = node?.type === 'boundary'
   const boundaryInfo = isBoundary ? boundaryBadge(node.boundaryState) : null
-  // An intent node/edge is the direction; a relation edge names the relation.
   const kind = fact?.kind ?? (intent || edge ? 'intent' : (node?.type ?? ''))
   const badge = boundaryInfo
     ? { label: '引用边界', variant: 'muted' as const }
@@ -192,8 +167,6 @@ export function GraphInspector({
   const summary = isBoundary ? '' : node?.sub || intent?.description || ''
   const hasDetails = Boolean(fact || intent || goal || project || pulse)
   const warnings = node?.warnings ?? []
-  // fact_meta 在 projection=graph 下仍带着复核状态与数量（evidence_ids/refs 被清空）：
-  // 节点字段优先，原文数组只在整页详情可用时兜底。
   const needsReview = Boolean(node?.needsReview)
   const reviewedClaimVersion = node?.reviewedClaimVersion ?? 0
   const currentClaimVersion = fact?.claim_version ?? 0
@@ -202,10 +175,6 @@ export function GraphInspector({
   const resolvedModel = (node?.model ?? model) as string | undefined
 
   return (
-    // The card is a hover overlay for the canvas (pointer-events-none), so its
-    // body cannot be scrolled by the wheel. It must therefore grow with its
-    // content: a max-height clamp here would silently cut off the warning and
-    // receipt rows on short viewports.
     <div
       data-testid="graph-inspector"
       data-relation-kind={!node ? edge?.kind : undefined}
@@ -275,15 +244,11 @@ export function GraphInspector({
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
         <div className="saker-break text-[13px] font-semibold leading-5 text-ink">{title || '（无标题）'}</div>
         {summary && (
-          /* Hovering is a request to read the node: up to eight lines of summary
-             instead of a three-line tease. Clamped so the card height stays
-             bounded (the card is pointer-transparent and cannot be scrolled). */
           <div className="line-clamp-[8] break-words text-[12.5px] leading-relaxed text-ink-2" title={summary}>
             {summary}
           </div>
         )}
-        {/* Intent map: the folded counts are the node's payload, and an
-            aggregated edge states how many facts it stands for. */}
+        { }
         {node?.aggregate && (
           <div className="saker-nums flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
             <span>产出 {fmtInt(node.aggregate.facts)}</span>
@@ -401,8 +366,7 @@ export function GraphInspector({
               <Section title="目标">
                 <Meta label="目标" value={goal.met ? '已达成' : '未达成'} />
                 {goal.start && <Meta label="起点" value={goal.start} mono={false} />}
-                {/* Goals written by older consoles carry a quantified criterion
-                    instead of a start; show it as history rather than hide it. */}
+                { }
                 {!goal.start && goal.quantified_target && (
                   <Meta label="口径（旧记录）" value={goal.quantified_target} mono={false} />
                 )}
@@ -415,9 +379,7 @@ export function GraphInspector({
                     mono={false}
                   />
                 )}
-                {/* The stamp's material census. "总量未知" is the honest total
-                    for a prose acceptance scope; the counts are material rows,
-                    not a coverage ratio. */}
+                { }
                 {goal.coverage_receipt && (
                   <>
                     <Meta label="覆盖回执" value={receiptSummary(goal.coverage_receipt)} mono={false} />
@@ -443,8 +405,7 @@ export function GraphInspector({
                   </>
                 )}
                 {goal.completed_at && <Meta label="达成" value={fmtTime(goal.completed_at)} />}
-                {/* The seal is a historical receipt: when a cited fact changed, the
-                    server says so (computed, never rewritten). Never unset met here. */}
+                { }
                 {goal.receipt_stale && (
                   <Meta
                     label="收据"

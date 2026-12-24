@@ -11,16 +11,11 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// observed is what the stub commander saw: the round's prompt and the wake that
-// started it. Activity carries the wake when the round starts, before the model
-// is called.
 type observed struct {
 	prompt string
 	wake   string
 }
 
-// startScheduleRunner runs a real loop with a fast retry base and no heartbeat,
-// so a round happens only for a wake or for the timer under test.
 func startScheduleRunner(
 	t *testing.T,
 	st *store.Store,
@@ -78,12 +73,9 @@ func TestRetryBackoffDoublesAndCapsAtHeartbeat(t *testing.T) {
 		{4, 5 * time.Minute, 240 * time.Second},
 		{5, 5 * time.Minute, 5 * time.Minute},
 		{40, 5 * time.Minute, 5 * time.Minute},
-		// A short idle cadence caps the growth sooner.
 		{1, time.Minute, 30 * time.Second},
 		{2, time.Minute, 60 * time.Second},
 		{3, time.Minute, time.Minute},
-		// No cap must not overflow into a negative wait: growth stops at the
-		// last doubling that still fits.
 		{1000, 0, 30 * time.Second << 28},
 	} {
 		if got := retryBackoff(tc.failures, base, tc.heartbeat); got != tc.want {
@@ -95,9 +87,6 @@ func TestRetryBackoffDoublesAndCapsAtHeartbeat(t *testing.T) {
 	}
 }
 
-// A round that fails to deliver keeps its events and used to wait for the next
-// five-minute heartbeat to be tried again: retryAfter said 30 seconds, but
-// nothing but a wake ever looked at it. The loop now owns that wait.
 func TestUndeliveredRoundRetriesWithoutWaitingForTheHeartbeat(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -119,16 +108,12 @@ func TestUndeliveredRoundRetriesWithoutWaitingForTheHeartbeat(t *testing.T) {
 	if second.wake != wakeRetry {
 		t.Fatalf("retry wake = %q, want %q", second.wake, wakeRetry)
 	}
-	// The retry delivered the demand the failed round left behind, so nothing
-	// further is owed and nothing else wakes the commander.
 	noRound(t, seen, 150*time.Millisecond, "a delivered retry")
 	if last := r.Status(); last.LastError != "" || !last.AttentionDelivered {
 		t.Fatalf("the retry did not deliver the preserved demand: error=%q delivered=%v", last.LastError, last.AttentionDelivered)
 	}
 }
 
-// The backoff grows while a round keeps failing, so a gateway that stays down
-// is not hammered at the base interval forever.
 func TestRetryBackoffGrowsAcrossConsecutiveFailures(t *testing.T) {
 	for _, tc := range []struct {
 		heartbeat time.Duration
@@ -146,8 +131,6 @@ func TestRetryBackoffGrowsAcrossConsecutiveFailures(t *testing.T) {
 			return RoundResult{}, errors.New("executor transport reset")
 		}
 		for i, want := range tc.want {
-			// Forced rounds are not gated by the backoff, so each one records
-			// the wait the next automatic attempt would see.
 			r.Run(context.Background(), "operator", true)
 			r.mu.Lock()
 			got := r.retryAfter.Sub(now)
@@ -159,10 +142,6 @@ func TestRetryBackoffGrowsAcrossConsecutiveFailures(t *testing.T) {
 	}
 }
 
-// The retry timer must not spin. When the retry finds no host to run on, Run
-// stops at the dispatch gate before the model and moves nothing: the attempt
-// is spent and the heartbeat keeps its cadence, instead of a zero wait firing
-// again and again.
 func TestRetryTimerDoesNotSpinWhenTheHostIsNotReady(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -172,7 +151,6 @@ func TestRetryTimerDoesNotSpinWhenTheHostIsNotReady(t *testing.T) {
 		return RoundResult{}, errors.New("executor transport reset")
 	})
 	r.DispatchReady = func() error {
-		// The first round finds a host; from then on the host is not ready.
 		if checks.Add(1) > 1 {
 			return errors.New("本机宿主未就绪")
 		}
@@ -193,10 +171,6 @@ func TestRetryTimerDoesNotSpinWhenTheHostIsNotReady(t *testing.T) {
 	}
 }
 
-// A round with no deadline set must not mention one. The tool is documented
-// where the commander reads its API reference; the prompt carries the deadline
-// only as a fact once the commander has chosen to set it, never as a reminder
-// to set one.
 func TestNoDeadlineNoDeadlineTextInTheRound(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -219,10 +193,6 @@ func TestBeatJitterStaysInsideTheFirstTenth(t *testing.T) {
 	}
 }
 
-// A deadline the commander set for itself must wake it when nothing else would:
-// the board is unchanged at that moment, so no attention reason exists for it.
-// Exactly one round is bought, labelled as the deadline, and it carries the note
-// the commander left for itself.
 func TestDeadlineWakeBuysOneRoundAndCarriesTheNote(t *testing.T) {
 	st := openVerifyStore(t)
 	due := time.Now().Add(40 * time.Millisecond)
@@ -248,9 +218,6 @@ func TestDeadlineWakeBuysOneRoundAndCarriesTheNote(t *testing.T) {
 	noRound(t, seen, 200*time.Millisecond, "an announced deadline")
 }
 
-// While the deadline is still ahead it is only a fact in every round, next to
-// the current time: no round is bought for it and nothing tells the commander
-// what to do about it.
 func TestDeadlineAheadIsOnlyAFactInThePrompt(t *testing.T) {
 	st := openVerifyStore(t)
 	due := time.Now().Add(2 * time.Hour)
@@ -260,7 +227,6 @@ func TestDeadlineAheadIsOnlyAFactInThePrompt(t *testing.T) {
 	r, seen := startScheduleRunner(t, st, func(*Runner, string) (RoundResult, error) { return RoundResult{}, nil })
 	noRound(t, seen, 150*time.Millisecond, "a deadline two hours ahead")
 
-	// An operator round shows the line; the round's reason stays the operator's.
 	r.Wake("operator")
 	got := nextRound(t, seen, "the operator round")
 	want := "指挥官自设截止时间：" + due.Format(time.RFC3339) + "（剩余 1 小时 "
@@ -272,9 +238,6 @@ func TestDeadlineAheadIsOnlyAFactInThePrompt(t *testing.T) {
 	}
 }
 
-// Moving the deadline arms a new wake for the new moment, and clearing it
-// cancels the one that was pending: both reach the loop through Reschedule,
-// which nudges the timer without buying a round.
 func TestDeadlineMoveAndClearRescheduleTheTimer(t *testing.T) {
 	st := openVerifyStore(t)
 	r, seen := startScheduleRunner(t, st, func(*Runner, string) (RoundResult, error) { return RoundResult{}, nil })

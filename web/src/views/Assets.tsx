@@ -6,12 +6,6 @@ import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
 
-/**
- * Assets are a two-column reading page: the host/service inventory on the left
- * (one hairline row per host, ports as inset chips) and the import form on the
- * right as the page's single primary action. The list is the subject; the form
- * is a tool that sits beside it.
- */
 export function Assets() {
   const list = useLoad(api.assets, [])
   const [path, setPath] = useState('')

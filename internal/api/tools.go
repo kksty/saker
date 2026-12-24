@@ -15,37 +15,23 @@ import (
 	"github.com/kksty/saker/internal/platform"
 )
 
-// ToolStat is one row of the tool-call leaderboard. Calls are counted from the
-// run logs (kind=tool_call), not from facts: a call that produced nothing still
-// cost a turn, and that is exactly what the ranking is for.
 type ToolStat struct {
-	Tool       string     `json:"tool"`
-	Calls      int        `json:"calls"`
-	Runs       int        `json:"runs"`
-	LastAt     *time.Time `json:"last_at,omitempty"`
-	Local      bool       `json:"local,omitempty"`
-	Completed  int        `json:"completed"`
-	Failures   int        `json:"failures"`
-	DurationMS int64      `json:"duration_ms,omitempty"`
-	// ErrorKinds is the top three normalised failure labels for this tool. The
-	// journal does not carry a structured error code, so the label is read from
-	// the failed result's own text and bucketed ("exit code 1", "unsupported
-	// flag --tlsv1.2", "executable file not found"). It is a reading aid, not a
-	// taxonomy: at most three buckets, each counted.
+	Tool       string          `json:"tool"`
+	Calls      int             `json:"calls"`
+	Runs       int             `json:"runs"`
+	LastAt     *time.Time      `json:"last_at,omitempty"`
+	Local      bool            `json:"local,omitempty"`
+	Completed  int             `json:"completed"`
+	Failures   int             `json:"failures"`
+	DurationMS int64           `json:"duration_ms,omitempty"`
 	ErrorKinds []ToolErrorKind `json:"error_kinds,omitempty"`
 }
 
-// ToolErrorKind is one normalised failure label with how often it happened.
 type ToolErrorKind struct {
 	Label string `json:"label"`
 	Count int    `json:"count"`
 }
 
-// ArsenalTool is one binary found in an arsenal bin directory, with the
-// version/managed_by fields from that directory's manifest.json when present.
-// Dirs lists every arsenal root that holds the same binary: an operator may
-// have installed it both instance-wide and for the local user, and the page
-// should say so once, not twice.
 type ArsenalTool struct {
 	Name        string   `json:"name"`
 	Version     string   `json:"version,omitempty"`
@@ -56,46 +42,26 @@ type ArsenalTool struct {
 	Dirs        []string `json:"dirs,omitempty"`
 }
 
-// toolRoot is one arsenal root the local harness scan node may resolve tool
-// binaries from. The root holds bin/ (the executables) and manifest.json (what
-// arsenal installed); the executable directory is what the runtime prepends to
-// the model's PATH (harness cmd/cyber-scan/extensions.go:37-41).
-//
-// A root is a location, not a claim that a tool is usable: "文件存在不等于可用"
-// (AGENTS.md). Whether the host can actually run commands is reported by the
-// runtime catalogue in the same response, never inferred from this list.
 type toolRoot struct {
-	Path   string `json:"path"`
-	Bin    string `json:"bin"`
-	Source string `json:"source"` // instance | harness | user | configured
-	Exists bool   `json:"exists"` // <path>/bin exists
-	// Resolved marks the root the running scan resolves by the harness's own
-	// data-directory precedence. Only one root is marked when it can be derived.
-	Resolved bool `json:"resolved,omitempty"`
-	// PathInjected marks the directory the runtime prepends to the child PATH.
+	Path         string `json:"path"`
+	Bin          string `json:"bin"`
+	Source       string `json:"source"`
+	Exists       bool   `json:"exists"`
+	Resolved     bool   `json:"resolved,omitempty"`
 	PathInjected bool   `json:"path_injected,omitempty"`
 	Note         string `json:"note,omitempty"`
 }
 
 type toolsResponse struct {
-	Leaderboard []ToolStat    `json:"leaderboard"`
-	RunsScanned int           `json:"runs_scanned"`
-	Arsenal     []ArsenalTool `json:"arsenal"`
-	ArsenalDirs []string      `json:"arsenal_dirs,omitempty"`
-	// ToolRoots lists every candidate root with its source, so the console can
-	// show where the harness will actually find tools instead of one guessed
-	// directory. The historical arsenal/arsenal_dirs fields are kept verbatim.
-	ToolRoots []toolRoot `json:"tool_roots,omitempty"`
-	// ToolRootsNote explains how the roots were derived and what cannot be
-	// observed from the runtime, so a missing root is explainable.
-	ToolRootsNote string `json:"tool_roots_note,omitempty"`
-	// Runtime is the live host catalogue (commands/model/health). A file that
-	// exists but is not declared by the running harness is not promoted to
-	// "available": the state and error here are the availability answer.
-	Runtime *runtimeToolsResponse `json:"runtime,omitempty"`
+	Leaderboard   []ToolStat            `json:"leaderboard"`
+	RunsScanned   int                   `json:"runs_scanned"`
+	Arsenal       []ArsenalTool         `json:"arsenal"`
+	ArsenalDirs   []string              `json:"arsenal_dirs,omitempty"`
+	ToolRoots     []toolRoot            `json:"tool_roots,omitempty"`
+	ToolRootsNote string                `json:"tool_roots_note,omitempty"`
+	Runtime       *runtimeToolsResponse `json:"runtime,omitempty"`
 }
 
-// toolFile is one run log's contribution, cached until the file changes.
 type toolFile struct {
 	size      int64
 	mod       time.Time
@@ -104,9 +70,7 @@ type toolFile struct {
 	completed map[string]int
 	failures  map[string]int
 	duration  map[string]int64
-	// errors: tool → normalised failure label → count. Read from the failed
-	// result's own text; see failureLabel.
-	errors map[string]map[string]int
+	errors    map[string]map[string]int
 }
 
 func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
@@ -117,8 +81,6 @@ func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
 	roots := s.toolRoots()
 	arsenal, dirs := s.arsenalTools(roots)
 	rows, scanned := s.toolLeaderboard(arsenal)
-	// Availability is the running host's declaration, not a filesystem guess: a
-	// dead host reports state/error instead of an empty "successful" catalogue.
 	runtime := s.runtimeCatalogue(r.Context(), runtimeCatalogueTimeout)
 	writeJSON(w, http.StatusOK, toolsResponse{
 		Leaderboard:   rows,
@@ -131,13 +93,6 @@ func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// toolLeaderboard aggregates tool_call events over every run log of the
-// project. A run log is re-read only when its size or mtime changed, so the
-// page stays cheap after the first load even with large JSONL files.
-//
-// Callers that already listed the arsenal pass it in: the same request used to
-// scan every tool root twice (once here, once for the response) on a page the
-// console polls every ten seconds.
 func (s *Server) toolLeaderboard(scannedArsenal ...[]ArsenalTool) ([]ToolStat, int) {
 	dir := filepath.Join(s.DataDir, "runs")
 	ents, err := os.ReadDir(dir)
@@ -240,7 +195,6 @@ func (s *Server) toolLeaderboard(scannedArsenal ...[]ArsenalTool) ([]ToolStat, i
 	return out, scanned
 }
 
-// readToolCalls reads one run log and keeps only what the leaderboard needs.
 func readToolCalls(path string, st os.FileInfo) toolFile {
 	out := toolFile{
 		size:      st.Size(),
@@ -264,8 +218,6 @@ func readToolCalls(path string, st os.FileInfo) toolFile {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			if first {
 				first = false
-				// Another build wrote this journal: the leaderboard says nothing
-				// about it rather than reading fields this build may misread.
 				if journalFileVersion([]byte(trimmed)) != executor.JournalSchemaVersion {
 					return out
 				}
@@ -307,10 +259,6 @@ func readToolCalls(path string, st os.FileInfo) toolFile {
 				delete(toolsByCall, ev.CallID)
 				if tool != "" {
 					out.completed[tool]++
-					// Failure is only counted when the result says so. A result
-					// that omits the field is unknown, not a failure: the harness
-					// sets it for every tool result it emits, so silence means the
-					// writer had nothing to report.
 					if failed(ev.OK) {
 						out.failures[tool]++
 						if label := failureLabel(ev.Text, ev.Raw); label != "" {
@@ -333,10 +281,6 @@ func readToolCalls(path string, st os.FileInfo) toolFile {
 	return out
 }
 
-// toolRoots is the candidate set the console reports. An explicit override
-// (tests, alternate deployments) replaces the derived roots; otherwise the
-// roots come from the harness's own data-directory rule, so the page names the
-// directory the running scan actually reads instead of a guessed one.
 func (s *Server) toolRoots() []toolRoot {
 	if len(s.ArsenalDirs) > 0 {
 		out := make([]toolRoot, 0, len(s.ArsenalDirs))
@@ -357,13 +301,8 @@ func newToolRoot(root, source string) toolRoot {
 	return out
 }
 
-// toolRootsNote is operator-facing provenance, not tool usage: it says which
-// resolution rule produced the roots and what the console cannot infer.
 const toolRootsNote = "按 harness 数据目录规则推导：scan 工作目录下的 .cyber 优先，其次 ~/.cyber；配置里显式的 misc.data_dir 与 scan 可执行文件旁的 .cyber 读不到，以宿主实际配置为准。"
 
-// instanceDataDir turns the project directory into the instance root. In
-// production DataDir is <data>/projects/<id>; a bare server (tests, alternate
-// launchers) passes its own root, and then that root is the instance.
 func instanceDataDir(projectDir string) string {
 	clean := filepath.Clean(projectDir)
 	if filepath.Base(filepath.Dir(clean)) == "projects" {
@@ -372,23 +311,9 @@ func instanceDataDir(projectDir string) string {
 	return clean
 }
 
-// defaultToolRoots derives the roots from the harness's data-directory rule
-// (cyber-harness pkg/config/datadir.go:9-26):
-//
-//	scan workdir/.cyber, then <scan executable dir>/.cyber, then ~/.cyber
-//
-// saker launches the scan with its working directory set to the instance data
-// directory (internal/host/host.go execLaunch), so the first candidate is
-// <instance>/.cyber and the last is the user directory. The scan executable
-// directory is not observable from the AOP runtime, so it is not guessed; the
-// note says so. The legacy instance root (<instance>/arsenal) appears only when
-// tools are installed there, since that is the only case where it is real.
 func defaultToolRoots(projectDir string) []toolRoot {
 	instance := instanceDataDir(projectDir)
 	var roots []toolRoot
-	// The legacy instance root (<instance>/arsenal) is only listed when tools
-	// actually sit there. A candidate that cannot exist is not information: it
-	// reads as a defect next to the root the scan really resolves.
 	if legacy := newToolRoot(filepath.Join(instance, "arsenal"), "instance"); legacy.Exists {
 		roots = append(roots, legacy)
 	}
@@ -398,9 +323,6 @@ func defaultToolRoots(projectDir string) []toolRoot {
 	if st, err := os.Stat(harnessData); err == nil && st.IsDir() {
 		harness.Resolved = true
 		harness.PathInjected = true
-		// Resolved says where the scan looks; Exists says whether anything is
-		// installed there. Both are true at once, and an operator reading "解析到
-		// 此" next to "目录不存在" takes it as a defect, so say it as one state.
 		if !harness.Exists {
 			harness.Note = "harness 解析到此，还没有装任何工具"
 		}
@@ -411,8 +333,6 @@ func defaultToolRoots(projectDir string) []toolRoot {
 
 	if home, err := os.UserHomeDir(); err == nil {
 		user := newToolRoot(filepath.Join(home, ".cyber", "arsenal"), "user")
-		// The user root is the harness fallback only while <instance>/.cyber is
-		// absent; once it exists the scan never reads the user arsenal.
 		user.Resolved = !harness.Resolved
 		user.PathInjected = user.Resolved
 		if harness.Resolved {
@@ -423,10 +343,6 @@ func defaultToolRoots(projectDir string) []toolRoot {
 	return roots
 }
 
-// arsenalTools lists what arsenal installed on this machine, per candidate root.
-// The list is an inventory: the same response carries the runtime catalogue, and
-// a file that exists but is not declared by the running host is not called
-// "available" here.
 func (s *Server) arsenalTools(roots []toolRoot) ([]ArsenalTool, []string) {
 	seen := map[string]bool{}
 	byName := map[string][]ArsenalTool{}
@@ -474,12 +390,11 @@ func (s *Server) arsenalTools(roots []toolRoot) ([]ArsenalTool, []string) {
 			where = append(where, row.Dirs[0])
 			switch {
 			case pick.Version == "" && row.Version != "":
-				pick = row // prefer the copy the manifest describes
+				pick = row
 			case row.Version == pick.Version && row.Size > pick.Size:
-				pick = row // a stale 1-byte placeholder must not be the headline
+				pick = row
 			}
 		}
-		// Show the directory of the copy the page is describing first.
 		for i, dir := range where {
 			if dir == pick.Dirs[0] {
 				where[0], where[i] = where[i], where[0]
@@ -515,8 +430,6 @@ func readArsenalManifest(path string) map[string]arsenalManifestEntry {
 	return m
 }
 
-// topErrorKinds returns the n most frequent labels, ties broken by label so a
-// re-read of the same logs yields the same order.
 func topErrorKinds(counts map[string]int, n int) []ToolErrorKind {
 	if len(counts) == 0 {
 		return nil
@@ -537,23 +450,10 @@ func topErrorKinds(counts map[string]int, n int) []ToolErrorKind {
 	return out
 }
 
-// failed reports whether a tool_result is a failure. Only an explicit false is
-// a failure; a missing bit says nothing and is never counted.
 func failed(ok *bool) bool {
 	return ok != nil && !*ok
 }
 
-// failureLabel reads one failed tool result and returns a short, stable bucket.
-//
-// The journal carries no error code, so the label comes from the result's own
-// text: a shell exit status, a rejected flag, or why a binary could not start.
-// Known shapes map to fixed labels or a parsed numeric exit code. Unknown
-// text is counted under one label; its original lives in the journal.
-//
-// The text must be read from the message body only. Walking the whole event for
-// string leaves picked up the envelope (id, emitted_at, turn_id, seq) in Go's
-// random map order, so the same result produced a different label on every
-// scan; the envelope is never a candidate.
 func failureLabel(text string, raw json.RawMessage) string {
 	candidates := make([]string, 0, 4)
 	if strings.TrimSpace(text) != "" {
@@ -574,10 +474,6 @@ func failureLabel(text string, raw json.RawMessage) string {
 	return "other failure"
 }
 
-// resultTexts returns the output texts a tool result carries, in the order the
-// result wrote them. It only looks at the documented result shape: the
-// tool_result.output array, each item's text (either a string or {text: …}),
-// and a plain string raw. Any other shape yields nothing rather than guessing.
 func resultTexts(raw json.RawMessage) []string {
 	if len(raw) == 0 {
 		return nil
@@ -603,8 +499,6 @@ func resultTexts(raw json.RawMessage) []string {
 	return out
 }
 
-// outputText reads one output item, which is either a string or an object whose
-// text is a string or another {text: …} object.
 func outputText(item json.RawMessage) string {
 	var str string
 	if json.Unmarshal(item, &str) == nil {
@@ -628,8 +522,6 @@ func outputText(item json.RawMessage) string {
 	return ""
 }
 
-// normalizeFailureLine maps one line to a known failure bucket, or "" when the
-// line says nothing recognisable.
 func normalizeFailureLine(line string) string {
 	for _, marker := range []string{"[exit code: ", "exit code: ", "exit status ", "exit code "} {
 		if i := strings.Index(line, marker); i >= 0 {
@@ -659,8 +551,6 @@ func normalizeFailureLine(line string) string {
 	return ""
 }
 
-// leadingToken reads the first token after a marker, stopping at the delimiters
-// the shell and curl wrappers actually print (`--tlsv1.2]`, `1:`, `2)`).
 func leadingToken(s string) string {
 	s = strings.TrimLeft(s, " \t:=[(")
 	var b strings.Builder
@@ -672,5 +562,3 @@ func leadingToken(s string) string {
 	}
 	return b.String()
 }
-
-// clipRunes truncates on a rune boundary, never inside a UTF-8 sequence.

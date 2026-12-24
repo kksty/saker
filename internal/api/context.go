@@ -9,10 +9,6 @@ import (
 	"strings"
 )
 
-// The executor's view is whatever is in its case directory: the brief it was
-// handed, the read-only graph, the files it produced, and what it declared or
-// asked. Nothing extra is stored for this page — it reads the same artifacts the
-// run itself used, so the view cannot drift from reality.
 const (
 	contextPromptMax = 512 << 10
 	contextGraphMax  = 2 << 20
@@ -28,8 +24,6 @@ func (s *Server) runContext(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	run, ok := s.Store.GetRun(id)
 	if !ok || (harnessSession(r) && supportPurpose(run.Purpose)) {
-		// Report/verification runs are operator-side post-processing: a session
-		// gets the same 404 as a missing run so the surface reveals nothing.
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "没有这条运行"})
 		return
 	}
@@ -38,12 +32,6 @@ func (s *Server) runContext(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "运行对应的意图不存在"})
 		return
 	}
-	// A participant reads only its own direction's context: another direction's
-	// prompt, steer, declared facts and case listing are its private execution
-	// record, not battlefield situation. The project mux registers this handler
-	// too, and the gate attaches an executor's identity there precisely so this
-	// check does not fail open (the commander has no single direction and keeps
-	// reading the whole project).
 	if id, ok := identityOf(r); ok && id.IntentID != run.IntentID {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "只能读取自己意图的运行上下文；其他意图通过事实与证据读取"})
 		return
@@ -57,7 +45,6 @@ func (s *Server) runContext(w http.ResponseWriter, r *http.Request) {
 		"status": run.Status, "stop_reason": run.StopReason, "tokens": run.Tokens,
 	}
 	if harnessSession(r) {
-		// Declarations, previous prompts and raw artifacts are operator views.
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -100,9 +87,6 @@ func readRunGraph(dir, runID string) json.RawMessage {
 	return nil
 }
 
-// readCapped returns a file as text, or "" when it is missing or too large.
-// A truncated brief is worse than an honest empty panel: the size is visible in
-// files[], so the UI can say why.
 func readCapped(path string, max int64) string {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() || st.Size() > max {
@@ -115,9 +99,6 @@ func readCapped(path string, max int64) string {
 	return string(b)
 }
 
-// readJSONLines parses a JSONL file, dropping malformed lines instead of
-// failing the whole panel. Facts.jsonl is written line by line by the executor;
-// one bad line must not hide the rest.
 func readJSONLines(path string, maxLines int, maxBytes int64) []json.RawMessage {
 	text := readCapped(path, maxBytes)
 	if text == "" {
@@ -140,9 +121,6 @@ func readJSONLines(path string, maxLines int, maxBytes int64) []json.RawMessage 
 	return out
 }
 
-// listCaseFiles lists the top level of the case plus the .saker/ bookkeeping files
-// an executor can reach, so the page can show what exists even when a file is
-// too large to render.
 func listCaseFiles(dir string) []contextFile {
 	out := []contextFile{}
 	entries, err := os.ReadDir(dir)

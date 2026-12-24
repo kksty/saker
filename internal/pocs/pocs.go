@@ -1,4 +1,3 @@
-// Package pocs lists existing template files and imports template metadata.
 package pocs
 
 import (
@@ -10,7 +9,6 @@ import (
 	"sync"
 )
 
-// Poc is one imported template, as the console sees it.
 type Poc struct {
 	ID            string `json:"id"`
 	Name          string `json:"name,omitempty"`
@@ -23,13 +21,6 @@ type Poc struct {
 	MetadataError string `json:"metadata_error,omitempty"`
 }
 
-// Store is a directory of YAML templates.
-//
-// A full community library is thousands of files, and the list is read on every
-// console open as well as on every dispatch (the brief carries the directory
-// only when the library is non-empty). Parsing all of them per read made the
-// POC page wait on the filesystem and dominated dispatch latency, so List keeps
-// the parsed result and recomputes it only when the directory signature changes.
 type Store struct {
 	Dir string
 
@@ -41,11 +32,6 @@ type Store struct {
 
 func New(dir string) *Store { return &Store{Dir: dir} }
 
-// List reads the directory. A file that lost its id is still listed, by name,
-// so a hand-edited template does not silently disappear from the console.
-//
-// The directory is stat-ed on every call (cheap) and its contents are parsed
-// only when a name/size/mtime changed. Catalog records are read separately.
 func (s *Store) List() []Poc {
 	if s == nil || s.Dir == "" {
 		return nil
@@ -112,7 +98,6 @@ func (s *Store) List() []Poc {
 	return clone
 }
 
-// invalidate drops the cached parse result when the directory is unreadable.
 func (s *Store) invalidate() {
 	s.mu.Lock()
 	s.sig = ""
@@ -120,9 +105,6 @@ func (s *Store) invalidate() {
 	s.mu.Unlock()
 }
 
-// Page filters an already-listed library and returns one page of it.
-//
-// Severity counts describe the search results before severity and pagination.
 func Page(all []Poc, q, severity string, offset, limit int) (page []Poc, matched int, severities map[string]int) {
 	if offset < 0 {
 		offset = 0

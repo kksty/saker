@@ -1,9 +1,3 @@
-// The rail badge's words (lib/inbox-summary.ts).
-//
-// One backend read feeds the badge, the overview card and the detail list. The
-// badge must never print a number it does not know: 未查询 and 不可用 are answers,
-// and a badge reading 0 because the host was never asked is a lie the operator
-// acts on.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inboxBadge } from '../src/lib/inbox-summary.ts'

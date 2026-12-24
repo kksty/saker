@@ -1,13 +1,5 @@
 package api
 
-// The anti-dual-truth guard for the message retirement.
-//
-// IOA is the message store. Every remaining send path (peer API, console chat,
-// one-shot directives, broadcast, persistent instructions, mechanical fact
-// notices) must write an IOA record and nothing to the ledger message table. If
-// a future change reintroduces a ledger write, these rows appear and the test
-// fails — the console would then have two histories that can disagree.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -39,8 +31,6 @@ func TestEveryMessageSendWritesIOAAndNoLedgerRow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Peer API: one message to a live direction participant and one to the
-	// commander.
 	ident, err := s.Collab.Issue(collab.Identity{
 		ProjectID: p.ID, ParticipantID: collab.ParticipantID(first.ID),
 		IntentID: first.ID, RunID: "r_sender", Generation: 1,
@@ -65,13 +55,10 @@ func TestEveryMessageSendWritesIOAAndNoLedgerRow(t *testing.T) {
 	send(collab.ParticipantID(second.ID), "同伴消息")
 	send(collab.CommanderID, "给指挥官的消息")
 
-	// Console chat (operator → commander + every live direction).
 	if rec := call(t, s, http.MethodPost, "/api/chat", map[string]any{"to": "all", "text": "控制台群发"}); rec.Code != http.StatusAccepted {
 		t.Fatalf("chat = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// One-shot directives: commander, one direction (plus escalation), and a
-	// broadcast.
 	for _, body := range []map[string]any{
 		{"text": "给指挥官", "target": "commander", "idempotency_key": "d1"},
 		{"text": "给一条意图", "target": "intent", "intent_id": first.ID, "idempotency_key": "d2"},
@@ -82,14 +69,10 @@ func TestEveryMessageSendWritesIOAAndNoLedgerRow(t *testing.T) {
 		}
 	}
 
-	// Persistent instruction: one IOA notice, no ledger message row and no
-	// notice outbox row.
 	if rec := call(t, s, http.MethodPost, "/api/instructions", map[string]any{"text": "只读优先", "idempotency_key": "i1"}); rec.Code != http.StatusCreated {
 		t.Fatalf("instruction = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Operator request resolution is human bookkeeping, not a send path: it must
-	// write neither an IOA record nor a ledger row.
 	req, _, err := p.Store.CreateOperatorRequest("受控写入", "192.0.2.1", "可能新增文件", "允许写并清理", model.OperatorRequestFromCommander)
 	if err != nil {
 		t.Fatal(err)
@@ -102,8 +85,6 @@ func TestEveryMessageSendWritesIOAAndNoLedgerRow(t *testing.T) {
 		t.Fatalf("resolving wrote %d IOA records, want none", after-before)
 	}
 
-	// Mechanical fact notice: a fact relevant to another live direction routes
-	// one pointer record into IOA.
 	live, err := p.Store.AddFact(model.Fact{IntentID: first.ID, Title: "共享发现", Summary: "changed"})
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +106,6 @@ func TestEveryMessageSendWritesIOAAndNoLedgerRow(t *testing.T) {
 	if n := len(p.Store.Messages(0)); n != 0 {
 		t.Fatalf("ledger message rows = %d, want 0: %+v", n, p.Store.Messages(0))
 	}
-	// Reopen the database: the claim is that nothing was written, not that the
-	// in-memory slice happens to be empty.
 	reopened, err := store.OpenSQLite(filepath.Join(p.Store.Path()))
 	if err != nil {
 		t.Fatal(err)
@@ -136,9 +115,6 @@ func TestEveryMessageSendWritesIOAAndNoLedgerRow(t *testing.T) {
 		t.Fatalf("reopened ledger has %d message rows", n)
 	}
 
-	// The retired message surfaces are gone; 404 (or 405 where the send route
-	// still owns the path) is the contract, not an empty 200 that suggests the
-	// data still exists.
 	for _, route := range []struct {
 		method, path string
 		gone         []int

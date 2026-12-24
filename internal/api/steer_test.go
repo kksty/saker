@@ -14,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// blockingExec stands in for a running harness: it records the request and then
-// waits to be cancelled, which is exactly the state a steer arrives in.
 type blockingExec struct {
 	mu   sync.Mutex
 	reqs []executor.Request
@@ -37,14 +35,10 @@ func (b *blockingExec) requests() []executor.Request {
 	return append([]executor.Request{}, b.reqs...)
 }
 
-// CanResume makes the fake answer the API's "is there something to continue?"
-// question the way a host does: the case has a trajectory on disk.
 func (b *blockingExec) CanResume(node, workDir string) bool {
 	return executor.HasSession(workDir)
 }
 
-// newSteerServer starts one intent, waits until its executor call is in flight,
-// and returns everything a steer test needs.
 func newSteerServer(t *testing.T) (*Server, *blockingExec, model.Intent) {
 	t.Helper()
 	dir := t.TempDir()
@@ -67,21 +61,13 @@ func newSteerServer(t *testing.T) (*Server, *blockingExec, model.Intent) {
 		got, ok := st.GetIntent(in.ID)
 		return ok && got.Status == model.StatusRunning
 	})
-	// The run is cancellable immediately; these tests also need an executor
-	// request to inspect, so wait for the fake to enter Run separately.
 	waitFor(t, 5*time.Second, func() bool {
 		return len(ex.requests()) == 1
 	})
-	// The full sequence, not CancelAll+WaitIdle alone: a settled run still
-	// launches its observation consumer, which holds the run journal open
-	// until it is canceled and deregistered.
 	t.Cleanup(func() { teardownRuns(t, s) })
 	return s, ex, in
 }
 
-// waitFor waits for a side effect the event only starts. detail, when given,
-// describes the last state observed so a timeout names what was actually seen
-// instead of only "not reached".
 func waitFor(t *testing.T, d time.Duration, cond func() bool, detail ...func() string) {
 	t.Helper()
 	deadline := time.Now().Add(d)
@@ -116,8 +102,6 @@ func TestSteerContinuesTheExistingRun(t *testing.T) {
 	if len(first) != 1 || first[0].Resume {
 		t.Fatalf("first dispatch = %+v", first)
 	}
-	// The running turn left a trajectory; that file is what makes a resume
-	// possible at all.
 	workDir := filepath.Join(s.CaseRoot, in.ID)
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -154,8 +138,6 @@ func TestSteerContinuesTheExistingRun(t *testing.T) {
 	if noteAt < 0 || assignmentAt < 0 || noteAt > assignmentAt {
 		t.Fatalf("steer directive is not before the rebuilt brief (note=%d assignment=%d):\n%s", noteAt, assignmentAt, second.Prompt)
 	}
-	// A steer is a focused turn: hard contract and current assignment are
-	// rebuilt, but the optional recall the session already holds is not injected.
 	if strings.Contains(second.Prompt, "## 简报") || strings.Contains(second.Prompt, "## 可复用打法") {
 		t.Fatalf("steer re-injected optional recall:\n%s", second.Prompt)
 	}
@@ -193,12 +175,6 @@ func TestSteerRefusesWhenIntentIsNotRunning(t *testing.T) {
 	}
 }
 
-// A worker kill parks the direction (the stop fields make the cancelled run
-// settle parked). That stop belongs to the killed turn, not to the direction:
-// after a retry the next steer must work like any other. A stop that stayed
-// sticky made the steer's own cancel settle as a stop again and SteerIntent
-// wait 30s for a pending state that never came, leaving the direction dead
-// after one kill.
 func TestSteerAfterKillAndRetryContinuesTheDirection(t *testing.T) {
 	s, ex, in := newSteerServer(t)
 	cur, _ := s.Store.GetIntent(in.ID)
@@ -215,8 +191,6 @@ func TestSteerAfterKillAndRetryContinuesTheDirection(t *testing.T) {
 		return ok && got.Status == model.StatusParked && got.StoppedBy == model.StopActorOperator
 	})
 
-	// The operator retries the killed direction: a new run starts on a fresh
-	// session, and the claim is where the stop must end.
 	if _, err := s.RetryIntent(in.ID, "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +199,6 @@ func TestSteerAfterKillAndRetryContinuesTheDirection(t *testing.T) {
 		t.Fatal("the stop outlived a deliberate new run")
 	}
 
-	// The retried turn left a trajectory, so the direction can now be steered.
 	workDir := filepath.Join(s.CaseRoot, in.ID)
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		t.Fatal(err)

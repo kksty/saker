@@ -7,8 +7,6 @@ import (
 	"github.com/kksty/saker/internal/board"
 )
 
-// The role has to be in every round prompt, not only in the first turn: a long
-// session can be compacted or resumed without the skill turn still in context.
 func TestCommanderRoundPromptStatesTheRoleFirst(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "10.0.0.0/24", ContextStatus{}, RoundContext{})
 	role := strings.Index(p, "你是Saker项目的指挥官")
@@ -18,19 +16,14 @@ func TestCommanderRoundPromptStatesTheRoleFirst(t *testing.T) {
 	if role > strings.Index(p, "## 本轮") {
 		t.Fatalf("role must lead the prompt, before the situation section:\n%s", p)
 	}
-	// A handoff round swaps the decision contract for the handoff one, but it is
-	// still the commander reading it.
 	h := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{Used: 110000, Window: 128000}, RoundContext{Resume: true})
 	if !strings.Contains(h, "你是Saker项目的指挥官") {
 		t.Fatalf("handoff round lost the role:\n%s", h)
 	}
-	// The intent definition must survive a compacted or resumed session in
-	// either review mode, even when the earlier skill turn is gone.
 	for name, prompt := range map[string]string{
 		"round":   p,
 		"handoff": h,
 	} {
-		// 图谱直接展示已保存的意图，续轮也要明确正文语言。
 		if !strings.Contains(prompt, "意图标题、说明和验收标准用简体中文撰写，通过接口保存时同样适用") {
 			t.Errorf("%s prompt is missing the Simplified Chinese requirement for intent fields", name)
 		}
@@ -40,8 +33,6 @@ func TestCommanderRoundPromptStatesTheRoleFirst(t *testing.T) {
 	}
 }
 
-// Asking for a result state in the title made pending intents read as already
-// completed. Keep the next action in the title and the completion check in eval.
 func TestCommanderDispatchFieldsDescribeNextActionAndAcceptance(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
@@ -57,30 +48,16 @@ func TestCommanderDispatchFieldsDescribeNextActionAndAcceptance(t *testing.T) {
 	}
 }
 
-// The project is a path search: the operator gives a start and a goal, and the
-// commander expands the frontier segment by segment without knowing the route.
-// A real project packed the whole path (first probe → working entry → foothold)
-// into one intent, so one executor context carried every undiscovered step. The
-// opposite failure is just as real: one request per intent re-scouts the same
-// site and pays a handoff each time. The round prompt is the one input that
-// survives compaction and handoff, so it states the segment unit — not a step
-// size, which stays the model's judgement.
 func TestCommanderRoundPromptFramesIntentAsSearchSegment(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
 		"把项目当作从起点到终点的路径搜索",
-		// The fact/intent graph is a long chain, and the split depth belongs to
-		// the model. The round prompt must carry both facts so a compacted
-		// session does not drift back to either "one batch per phase" or "one
-		// action per intent".
 		"事实/意图图支持长链路",
 		"每一步产出的事实可以成为下一步挂载的前提",
 		"意图粒度由你选",
 		"可以是一步，也可以是一批同现场工作",
 		"整条未知路径串成一条意图",
 		"`eval` 也按这一段能产出的结果写",
-		// Dispatch is not commander-only: the executor can start its own
-		// registered step, so the round prompt must not tell it to wait.
 		"执行者也可以登记并派发待派发意图",
 		"board 上 running 就是已起跑",
 	} {
@@ -93,8 +70,6 @@ func TestCommanderRoundPromptFramesIntentAsSearchSegment(t *testing.T) {
 	}
 }
 
-// An operator may decide a goal change and ask the commander to record it.
-// The role anchor used to rule this out even with the operator's explicit request.
 func TestCommanderPromptPreservesOperatorAuthorityOverGoalChanges(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	if !strings.Contains(p, "项目的终点目标由操作员定义") ||
@@ -103,11 +78,8 @@ func TestCommanderPromptPreservesOperatorAuthorityOverGoalChanges(t *testing.T) 
 	}
 }
 
-// The board in the prompt is the summary layer: long summaries are clipped and
-// the full text is read by id — the title → summary → doc split of docs/17 §3.1.
-// Ids, titles and counts must survive the projection.
 func TestCommanderRoundPromptBoardIsTheSummaryLayer(t *testing.T) {
-	long := strings.Repeat("细节", 300) // 600 runes, over the prompt budget
+	long := strings.Repeat("细节", 300)
 	b := board.View{
 		Intents: board.Counts{Total: 1, Running: 1},
 		Running: []board.Item{{
@@ -133,12 +105,6 @@ func TestCommanderRoundPromptBoardIsTheSummaryLayer(t *testing.T) {
 	}
 }
 
-// "只更新笔记" used to be one of the round's named decisions, and a real round
-// did exactly that — 82 note rewrites in 129 rounds, 20 of them with no other
-// action. The note has two readers (the next session after a handoff, the first
-// round after a compaction); the prompt must say that instead of offering note
-// maintenance as a decision, and a decision-free round must be a normal
-// outcome. The handoff round's rewrite-everything contract is unchanged.
 func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	if strings.Contains(p, "只更新笔记") {
@@ -154,14 +120,9 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 			t.Fatalf("non-handoff round missing the note's purpose (%q):\n%s", want, p)
 		}
 	}
-	// The purpose paragraph states facts and costs; it does not prescribe when
-	// to write.
 	if strings.Contains(p, "才更新笔记") {
 		t.Fatalf("note purpose paragraph is prescriptive:\n%s", p)
 	}
-	// Near the handoff line the guidance is about the judgement, not about
-	// jotting facts down as they arrive. Between the warn line (80%) and the
-	// handoff line (85%) is the only window this branch renders in.
 	near := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{Used: 104860, Window: 128000}, RoundContext{Resume: true})
 	if strings.Contains(near, "随手写进笔记") {
 		t.Fatalf("pre-handoff guidance still says to jot facts into the note:\n%s", near)
@@ -171,11 +132,6 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 	}
 }
 
-// The prompt must speak the recorded vocabulary only: a fact has no verification
-// state, so the identity paragraph must not offer unverified/verified/rejected as
-// something the commander should track or wait on. Visibility stays honest: the
-// board shows active fact titles and summaries, and readiness carries the current
-// recorded state (withdrawn / missing) when the commander needs it.
 func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 	id := commanderIdentityBase
 	if strings.Contains(id, "等复核结果再派下游") || strings.Contains(id, "不会进入你的决策上下文") {
@@ -191,15 +147,9 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 			t.Errorf("commander identity missing %q", want)
 		}
 	}
-	// The board's session face split its fact list into recent_findings and
-	// recent_notes. The identity kept naming the retired mixed list, a field no
-	// payload carries, so the commander was sent after something it could not
-	// read; the board the prompt rides is the session face (board.ForSession).
 	if strings.Contains(id, "recent_facts") {
 		t.Errorf("commander identity still names the board's retired list: %q", id)
 	}
-	// The deleted status vocabulary must not leak back into the prompt: the
-	// ledger has no such state to read.
 	for _, banned := range []string{"unverified", "verified", "rejected", "未核验", "已核验", "已否定"} {
 		if strings.Contains(id, banned) {
 			t.Errorf("commander identity still names the removed review state %q: %q", banned, id)
@@ -210,13 +160,6 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 	}
 }
 
-// A harness session reads a fact's evidence rows and none of its review
-// records, and /api/reviews is hidden from every session. The identity used to
-// tell the commander to judge a mounted fact by「核验记录」and to take them as the
-// ledger's current word — an input it never receives, so after a compaction it
-// went looking for a record it could not open. It now names only what the
-// session can read. Boundary: readiness stays where the recorded state and the
-// integrity result are read.
 func TestCommanderIdentityJudgesByWhatASessionReads(t *testing.T) {
 	id := commanderIdentityBase
 	for _, banned := range []string{"核验记录", "复核记录"} {
@@ -231,10 +174,6 @@ func TestCommanderIdentityJudgesByWhatASessionReads(t *testing.T) {
 	}
 }
 
-// continue rebuilds the task book from the intent body, so its goal and eval
-// stay the original ones; a new scope needs a new intent. The identity is the
-// one input that always arrives, including after compaction and handoff, so the
-// anchor lives there as well as in the skill.
 func TestCommanderRoundPinsContinueToTheSameIntent(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{"continue 只续原意图", "新范围另立意图"} {

@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The console's capacity numbers and the dispatch refusal must come from one
-// reading. A board that says "0 free" while /run admits another direction (or
-// the reverse) would make the commander distrust both.
 func TestBoardCapacityMatchesDispatchAdmission(t *testing.T) {
 	s, p := newBindingServer(t)
 	ex := &blockingExec{}
@@ -52,7 +49,6 @@ func TestBoardCapacityMatchesDispatchAdmission(t *testing.T) {
 		t.Fatalf("capacity = %+v, want limit 1 running 1 free 0", view.Capacity)
 	}
 
-	// The same moment must refuse the next dispatch: one slot, already taken.
 	rec = call(t, s, http.MethodPost, "/api/intents/"+second.ID+"/run", nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("second run = %d %s, want 409", rec.Code, rec.Body.String())

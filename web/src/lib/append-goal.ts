@@ -1,19 +1,3 @@
-// Pure helpers for the explicit "追加目标并继续" operator action
-// (POST /p/<project>/api/project/append-goal, internal/api/goal_continue.go).
-//
-// Why the action is separate from chat: ordinary messages never resume a paused
-// project. This endpoint appends a NEW independent goal and, only when the
-// project is parked in a resumable stand-by (completion, a manual pause, or the
-// commander's own stop request), clears that pause and wakes the commander. A
-// provider fault is refused until a human repairs the key/profile, and waiting
-// work is not a pause at all. The console must show exactly those distinctions
-// instead of guessing from prose.
-//
-// The idempotency key belongs to one submitted draft: generated on the first
-// submit, reused by retries after a lost response / failed resume, regenerated
-// only when the operator edits the content (the server answers 409
-// goal_idempotency_conflict for the same key + a different statement).
-
 import { ApiError } from './api.ts'
 import type {
   AppendGoalErrorBody,
@@ -22,14 +6,10 @@ import type {
 } from './types.ts'
 
 export interface AppendGoalDraft {
-  /** Operator-defined starting point: where the new goal begins. */
   start: string
-  /** Operator-defined endpoint: the falsifiable state the test must reach. */
   statement: string
 }
 
-/** Machine pause kinds → console labels. Unknown codes stay visible, never
- *  guessed into a friendlier state. */
 export const PAUSE_KIND_LABEL: Readonly<Record<string, string>> = {
   running: '运行中',
   waiting_human: '等待人工',
@@ -39,15 +19,8 @@ export const PAUSE_KIND_LABEL: Readonly<Record<string, string>> = {
   completion_standby: '完成待命',
   manual_pause: '人工暂停',
   commander_standby: '指挥官请求停止',
-  // A control-plane restart parks a running project only until the crash sweep
-  // finishes; the boot recovery normally clears it before the console is served.
-  // Seeing it here means that automatic recovery did not finish, and the badge
-  // must not blame the operator for a pause nobody chose.
   restart_pause: '平台重启后自动恢复未完成',
-  // A pause whose cause the manifest does not carry (written before the codes
-  // existed). Say so: an invented 人工暂停 is a claim about a person.
   unrecorded: '暂停原因未记录',
-  // 只创建: the engagement was chartered but never started, so no round has run.
   not_started: '新建后尚未开始',
   provider_fault: '模型/凭据故障暂停',
 }
@@ -57,7 +30,6 @@ export function pauseKindLabel(kind?: string): string {
   return PAUSE_KIND_LABEL[kind] ?? kind
 }
 
-/** Content identity of a draft, normalised the same way the server trims it. */
 export function appendGoalFingerprint(draft: AppendGoalDraft): string {
   return JSON.stringify([draft.statement.trim(), draft.start.trim()])
 }
@@ -83,14 +55,9 @@ export function savePendingAppend(storage: DraftStorage, project: string, value:
   try {
     if (value) storage.setItem(pendingName(project), JSON.stringify(value))
     else storage.removeItem(pendingName(project))
-  } catch { /* Browser storage may be disabled; in-memory retries still work. */ }
+  } catch {   }
 }
 
-/**
- * One key per submitted content. Same draft → same key (a retry must find the
- * goal it already created); edited draft → a fresh key (a new goal must not
- * collide with the old key).
- */
 export function appendGoalKeyFor(
   prev: AppendGoalKey | null,
   draft: AppendGoalDraft,
@@ -101,13 +68,11 @@ export function appendGoalKeyFor(
   return { fingerprint, key: generate() }
 }
 
-/** A random key in the same style as the console's other idempotency keys. */
 export function randomAppendGoalKey(): string {
   const words = crypto.getRandomValues(new Uint32Array(4))
   return `ag_${Array.from(words, (n) => n.toString(16).padStart(8, '0')).join('')}`
 }
 
-/** Request body: 终点 is required, 起点 is optional (empty is omitted). */
 export function appendGoalRequest(draft: AppendGoalDraft, key: string): AppendGoalRequest {
   const body: AppendGoalRequest = {
     statement: draft.statement.trim(),
@@ -120,24 +85,14 @@ export function appendGoalRequest(draft: AppendGoalDraft, key: string): AppendGo
 
 export interface AppendGoalFailure {
   goalId?: string
-  /** Machine code (`goal_invalid`, `project_fault_paused`, …); '' when unknown. */
   code: string
-  /** The server's own message, shown verbatim. */
   message: string
-  /** What the operator can do next; absent when the message already says it. */
   hint?: string
-  /** A human must repair the key/profile before a retry can succeed. */
   needsHuman: boolean
-  /** A retry with the same idempotency key is meaningful (the goal may exist). */
   retryable: boolean
-  /** Server-supplied pause reason, when the failure is a pause state. */
   pauseReason?: string
 }
 
-/**
- * Map an append-goal failure onto what the dialog shows. The server's message is
- * kept verbatim (exact error copy); the hint only explains the retry contract.
- */
 export function appendGoalFailure(err: unknown): AppendGoalFailure {
   const apiErr = err instanceof ApiError ? err : null
   const body =
@@ -164,7 +119,6 @@ export function appendGoalFailure(err: unknown): AppendGoalFailure {
         goalId: body?.goal?.id,
         hint: '请安全重试继续；系统会恢复同一个目标。',
         needsHuman: false,
-        // The contract says resume_failed is retryable even if the body omits it.
         retryable: body?.retryable ?? true,
         pauseReason: body?.pause_reason,
       }
@@ -191,8 +145,6 @@ export function appendGoalFailure(err: unknown): AppendGoalFailure {
   }
 }
 
-/** The success receipt the dialog shows: the server's `note` plus the structured
- *  facts (created vs duplicate, resumed from which pause, commander woken). */
 export interface AppendGoalOutcome {
   title: string
   note: string

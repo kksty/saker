@@ -10,8 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Document kinds. The set is closed: a prompt is built from exactly these three,
-// and a fourth kind would silently never be injected.
 const (
 	DocumentScope       = "scope"
 	DocumentGoal        = "goal"
@@ -30,8 +28,6 @@ func ValidDocumentKind(kind string) bool {
 
 func detachDocument(d model.Document) model.Document { return d }
 
-// Documents returns the stored revisions in a stable order (constraints, goal,
-// scope) so a caller can render them without sorting.
 func (s *Store) Documents() []model.Document {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -57,9 +53,6 @@ func (s *Store) Document(kind string) (model.Document, bool) {
 	return model.Document{}, false
 }
 
-// DocumentRevision reads one stored revision from the ledger history. The
-// history is the audit trail: every save appends a full snapshot, so an old
-// version can be read back after a restart without a second table.
 func (s *Store) DocumentRevision(kind string, revision uint64) (model.Document, bool) {
 	for _, c := range s.History("document", kind) {
 		var d model.Document
@@ -92,9 +85,6 @@ func (s *Store) putDocumentLocked(next model.Document) {
 	s.db.Documents = append(s.db.Documents, next)
 }
 
-// SaveDocument writes the next revision of one document. expected is the
-// revision the caller read: a mismatch is a conflict, not a silent overwrite —
-// two consoles must not race each other into losing an edit.
 func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -125,7 +115,6 @@ func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Docu
 	return next, nil
 }
 
-// CurrentGoal returns the earliest open goal and its revision from one ledger read.
 func (s *Store) CurrentGoal() (model.Goal, uint64, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -148,9 +137,6 @@ func (s *Store) currentGoalLocked() *model.Goal {
 	return current
 }
 
-// GoalRevision is the revision of the goal document: it is the goal row's own
-// version, not a second counter. The goal statement is the only copy, so its
-// ledger version is what a console sends back to prove it read the current text.
 func (s *Store) GoalRevision(id string) uint64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -165,9 +151,6 @@ func (s *Store) GoalRevision(id string) uint64 {
 	return 0
 }
 
-// GoalDocumentHistory lists the goal statement's revisions from the goal row's
-// own version journal. The statement is the only copy, so this is the audit
-// trail — not a second document row.
 func (s *Store) GoalDocumentHistory(goalID string) []model.Document {
 	out := []model.Document{}
 	for _, c := range s.History("goal", goalID) {
@@ -183,32 +166,16 @@ func (s *Store) GoalDocumentHistory(goalID string) []model.Document {
 	return out
 }
 
-// SaveGoalDocument writes the goal document: the statement (and optionally the
-// start-point and the operator instruction it cites), compared against the goal
-// row's own revision. Doing it in two calls would leave a window where the
-// statement changed but the revision did not, and the console would then
-// overwrite a newer edit without a conflict.
 func (s *Store) SaveGoalDocument(expected uint64, goalID, statement, start, instructionRef, runID, by string) (model.Document, error) {
 	return s.SaveGoalDocumentWithManifest(expected, goalID, statement, start, instructionRef, runID, by, nil, false)
 }
 
-// SaveGoalDocumentWithManifest is SaveGoalDocument with the acceptance
-// manifest. manifestSet=false (the document editor, and every caller that does
-// not know about manifests) keeps the saved manifest as is; manifestSet=true
-// with a nil manifest clears it, and with a manifest replaces it after
-// normalization. A manifest whose normalized copy differs from the saved one
-// changes the goal like a statement edit does: revision +1 and the stamp
-// withdrawn with exactly the fields ReopenGoal clears (met, receipt object,
-// stamping run, citations) — while the manifest's own server-owned Revision
-// increments only then and never on statement or scope edits.
 func (s *Store) SaveGoalDocumentWithManifest(expected uint64, goalID, statement, start, instructionRef, runID, by string, manifest *model.CoverageManifest, manifestSet bool) (model.Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.saveGoalDocumentLocked(expected, goalID, statement, start, instructionRef, runID, by, manifest, manifestSet)
 }
 
-// SaveCurrentGoalStatement binds the draft to the current goal under the same
-// lock as the revision check. The document editor changes only the statement.
 func (s *Store) SaveCurrentGoalStatement(expected uint64, goalID, statement, by string) (model.Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,8 +189,6 @@ func (s *Store) SaveCurrentGoalStatement(expected uint64, goalID, statement, by 
 	return s.saveGoalDocumentLocked(expected, goalID, statement, goal.Start, "", "", by, nil, false)
 }
 
-// manifestsEqual compares two normalized manifests ignoring Revision (both
-// sides are normalized copies with Revision 0 by the time they are compared).
 func manifestsEqual(a, b *model.CoverageManifest) bool {
 	if (a == nil) != (b == nil) {
 		return false
@@ -263,8 +228,6 @@ func (s *Store) saveGoalDocumentLocked(expected uint64, goalID, statement, start
 			return model.Document{}, fmt.Errorf("目标已关闭")
 		}
 		definitionChanged := g.Statement != statement || strings.TrimSpace(start) != g.Start || g.InstructionRef != instructionRef
-		// Resolve the manifest change against the saved row before mutating
-		// anything: a normalization failure returns here and writes nothing.
 		manifestChanged := false
 		var newManifest *model.CoverageManifest
 		if manifestSet {
@@ -293,29 +256,17 @@ func (s *Store) saveGoalDocumentLocked(expected uint64, goalID, statement, start
 		}
 		if definitionChanged {
 			g.Statement, g.Start, g.InstructionRef = statement, strings.TrimSpace(start), instructionRef
-			// Who wrote these words, not only which run supplied the instruction:
-			// an operator edit clears the run attribution the same way it clears
-			// CreatedByRun, so the author of the words is never guessed later.
 			g.UpdatedBy = by
 			g.CreatedByRun = runID
 			changed = true
 		}
 		if manifestChanged {
-			// The manifest is part of the definition the revision guards: the
-			// editor signs it like a statement edit, and the receipt a stamp
-			// wrote against the older list is withdrawn with the stamp fields
-			// below.
 			g.CoverageManifest = newManifest
 			g.UpdatedBy = by
 			g.CreatedByRun = runID
 			changed = true
 		}
 		if changed {
-			// Editing the definition withdraws the stamp with exactly the fields
-			// ReopenGoal clears: a stamp issued for other words or an older list
-			// is not evidence for these, and a stale answer sitting next to
-			// "未达成" would read as if the goal were still met. The stamped
-			// answer stays on the stamped revision in the history.
 			g.Met, g.EvidenceID, g.Note = false, "", ""
 			g.From, g.FromClaimVersions, g.CompletedAt = nil, nil, nil
 			g.ReceiptStale, g.ReceiptChanged = false, nil
@@ -330,8 +281,6 @@ func (s *Store) saveGoalDocumentLocked(expected uint64, goalID, statement, start
 		return model.Document{}, fmt.Errorf("goal %s not found", goalID)
 	}
 	if !changed {
-		// Nothing was written, so the row's version did not move either. Returning
-		// current+1 here would hand the console a revision that does not exist.
 		return model.Document{
 			Kind: DocumentGoal, Revision: current, Text: updated.Statement, GoalID: goalID,
 		}, nil

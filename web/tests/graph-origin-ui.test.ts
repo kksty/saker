@@ -1,7 +1,3 @@
-// P0-9c UI: the provenance second channel and the helper badge are visible in
-// the three surfaces the operator reads (图例 / 列表 / 节点面板). Loaded through
-// the app's own Vite transform so JSX, aliases and @cyber/ui behave as in the
-// console; there is no browser — the renderer is enough for static copy.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'

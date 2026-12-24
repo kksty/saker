@@ -7,8 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The operator asks for one evidence-gated judgement without rearming workers.
-// The regular runner owns prompts, context delivery, timeout and decision logs.
 func (s *Server) projectCloseout(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		writeErr(w, http.StatusForbidden, "收口轮次必须由操作员请求")

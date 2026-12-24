@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from score import (  # 同目录固定评分器；只复用装载/展示/结构辅助
+from score import (
     FIXTURE_PATH,
     GROUP_ORDER,
     PROJECTION_SOURCE_PATH,
@@ -51,7 +51,6 @@ RUNS_SCHEMA = "saker.eval.p1-display.runs/1"
 QUESTION_HEADER = "问题"
 THINKING_MODES = ("disabled", "enabled", "omit")
 
-# 只约束模型输出格式，不透露任何答案或材料之外的判断。
 ANSWER_INSTRUCTION = (
     "请只输出一个 JSON 对象，不要附加解释或 Markdown 之外的文字。"
     "键为题目编号；值为数组：[答案, 来源ID, ...]。"
@@ -68,10 +67,6 @@ class RunError(Exception):
 class KeyMissing(RunError):
     """没有提供密钥：真实重跑跳过，不联网、不写结果。"""
 
-
-# ---------------------------------------------------------------------------
-# 材料与请求
-# ---------------------------------------------------------------------------
 
 def build_prompt(run: dict) -> str:
     """把固定材料与该组的问题拼成一次阅读请求的 user 内容。"""
@@ -114,10 +109,6 @@ def build_payload(*, model: str, prompt: str, temperature: float, max_tokens: in
         raise RunError(f"未知 thinking 模式：{thinking_mode}")
     return payload
 
-
-# ---------------------------------------------------------------------------
-# 密钥与 HTTP
-# ---------------------------------------------------------------------------
 
 def resolve_api_key(*, api_key: str | None = None, api_key_env: str = DEFAULT_KEY_ENV,
                     api_key_file: str | None = None) -> tuple[str, str]:
@@ -166,9 +157,6 @@ def call_gateway(base_url: str, api_key: str, payload: dict, *, timeout: float) 
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/json",
         "Authorization": "Bearer " + api_key,
-        # OpenCode Go sits behind Cloudflare, which rejects the default
-        # Python-urllib User-Agent with 403/1010. Use the same client identity
-        # as the harness and the P4 real-model runner.
         "User-Agent": "cyber-harness/0.x",
         "x-opencode-session": "p1-display-" + uuid.uuid4().hex,
     })
@@ -263,10 +251,6 @@ def extract_finish_reason(response_json: Any) -> Any:
     except (KeyError, IndexError, TypeError):
         return None
 
-
-# ---------------------------------------------------------------------------
-# 路径与运行
-# ---------------------------------------------------------------------------
 
 def _parse_selection(value: str | None, available: list[str], kind: str) -> list[str]:
     if value is None or value.strip() in ("", "all"):
@@ -501,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
                 if group not in entry["runs"]:
                     continue
                 original_run = variant_map[sample_id]["runs"][group]
-                merged = dict(original_run)  # 保留 material/questions/expected/required_sources/checks/clock_decoys
+                merged = dict(original_run)
                 merged.update(entry["runs"][group])
                 ordered_runs[group] = merged
             entry["runs"] = ordered_runs

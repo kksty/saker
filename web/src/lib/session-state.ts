@@ -9,7 +9,6 @@ function compatible(value: unknown, initial: unknown): boolean {
   return typeof value === typeof initial
 }
 
-/** Persist at the edit boundary, so navigating away cannot beat an effect. */
 export function useSessionState<T>(key: string, initial: T) {
   const scope = typeof window === 'undefined' ? '' : `draft:${window.location.pathname}`
   const [value, setValue] = useState<T>(() => {

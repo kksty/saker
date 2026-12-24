@@ -15,8 +15,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// manyFactLedger seeds n facts across a few directions and returns the store,
-// one producer intent and the fact ids in creation order.
 func manyFactLedger(t *testing.T, n int) (*Server, *store.Store, model.Intent, []string) {
 	t.Helper()
 	s, st := newFocusTestServer(t)
@@ -35,19 +33,12 @@ func manyFactLedger(t *testing.T, n int) (*Server, *store.Store, model.Intent, [
 	return s, st, producer, ids
 }
 
-// The model's on-disk focus index and the human/commander API must describe the
-// same projection: identical contract, counts, snapshot, reason breakdown and
-// continuation entries. Truncating the bounded case index does not truncate the
-// API enumeration, and the manifest says which one it is.
 func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 	_, st, producer, _ := manyFactLedger(t, 30)
 	in, err := st.CreateIntent(model.Intent{Title: "target"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 500 pinned rows with long summaries: enough to fill more than the 16
-	// bounded case pages (16 * 32 KiB), so the manifest is genuinely truncated
-	// while the API stays completely enumerable.
 	pinned := make([]string, 0, 500)
 	for i := 0; i < 500; i++ {
 		long := strings.Repeat("证", 240)
@@ -59,8 +50,6 @@ func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// One hard premise and one explicit reference, so the reasons breakdown is
-	// not just "pinned".
 	old, err := st.AddFact(model.Fact{IntentID: producer.ID, Kind: "cred", Title: "early premise"})
 	if err != nil {
 		t.Fatal(err)
@@ -93,15 +82,12 @@ func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Same contract on both surfaces: heat is not trust, missing/rejected are
-	// states, a page is not the layer.
 	if manifest.Contract != page.Contract {
 		t.Fatalf("model/API focus contract drift:\nmodel=%+v\napi=%+v", manifest.Contract, page.Contract)
 	}
 	if manifest.Contract != retrieval.FocusContractValue() {
 		t.Fatal("focus contract is not the exported single source")
 	}
-	// Same whole-projection counts (they describe the snapshot, not the page).
 	if manifest.Hot != page.Hot || manifest.Warm != page.Warm || manifest.Cold != page.Cold {
 		t.Fatalf("counts drifted: model hot/warm/cold=%d/%d/%d api=%d/%d/%d",
 			manifest.Hot, manifest.Warm, manifest.Cold, page.Hot, page.Warm, page.Cold)
@@ -109,16 +95,14 @@ func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 	if page.Hot != 502 || page.Total != page.Hot+page.Warm {
 		t.Fatalf("hot=%d total=%d, want 502 hot rows on the focus layer", page.Hot, page.Total)
 	}
-	// Snapshot version travels with both surfaces.
 	if manifest.Snapshot == nil || manifest.Snapshot.Seq == 0 || *manifest.Snapshot != page.Version {
 		t.Fatalf("snapshot: model=%+v api=%+v", manifest.Snapshot, page.Version)
 	}
-	// Reason breakdown and layer continuation entries are the same read paths.
 	wantReasons := map[string]int{
 		retrieval.FocusReasonPinned:     500,
 		retrieval.FocusReasonRequired:   1,
 		retrieval.FocusReasonReference:  1,
-		retrieval.FocusReasonProvenance: 1, // the required premise's producer path
+		retrieval.FocusReasonProvenance: 1,
 	}
 	for reason, want := range wantReasons {
 		if manifest.ReasonCounts[reason] != want || page.ReasonCounts[reason] != want {
@@ -145,8 +129,6 @@ func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 		t.Fatalf("API heat contract does not disclaim truth: %q", page.Contract.Heat)
 	}
 
-	// The bounded case index is genuinely truncated and says so without
-	// pretending the missing rows do not exist.
 	if !manifest.Truncated || manifest.Omitted <= 0 {
 		t.Fatalf("manifest truncation = %+v, want a cut index with omitted rows", manifest)
 	}
@@ -156,8 +138,6 @@ func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 	if len(manifest.Pages) > focusMaxPages {
 		t.Fatalf("manifest wrote %d pages over the %d cap", len(manifest.Pages), focusMaxPages)
 	}
-	// The API remains complete: walking every page yields every hot row, with
-	// the old premise in it. Truncating the file cannot truncate the ledger.
 	seen := map[string]bool{}
 	q := retrieval.FocusQuery{Intent: in.ID, Limit: 37}
 	for pages := 0; ; pages++ {
@@ -193,10 +173,6 @@ func TestFocusIndexAndAPIExposeTheSameContract(t *testing.T) {
 	}
 }
 
-// The case index is derived from the frozen ledger alone: writing it twice for
-// the same snapshot produces identical bytes, and a fresh model session (no
-// history) reads the same stable ids. Adding unrelated newer facts keeps the old
-// required premise in the index — a compaction or model switch cannot lose it.
 func TestFocusIndexIsDeterministicAndSurvivesHistoryLoss(t *testing.T) {
 	_, st, producer, _ := manyFactLedger(t, 20)
 	premise, err := st.AddFact(model.Fact{IntentID: producer.ID, Kind: "cred", Title: "old required premise"})
@@ -233,14 +209,10 @@ func TestFocusIndexIsDeterministicAndSurvivesHistoryLoss(t *testing.T) {
 	if len(firstManifest.Pages) == 0 {
 		t.Fatal("focus index wrote no pages")
 	}
-	// The old premise is in the hot layer of the bounded index.
 	if !focusPagesContain(t, firstDir, firstManifest, premise.ID) {
 		t.Fatal("old required premise missing from the hot focus pages")
 	}
 
-	// Many newer distractors arrive after the index was written. The next
-	// dispatch sees a new snapshot but the stable premise id and its reason
-	// stay the same; nothing session-dependent is involved.
 	for i := 0; i < 300; i++ {
 		if _, err := st.AddFact(model.Fact{IntentID: producer.ID, Kind: "note", Title: fmt.Sprintf("distractor %03d", i)}); err != nil {
 			t.Fatal(err)
@@ -269,11 +241,6 @@ func TestFocusIndexIsDeterministicAndSurvivesHistoryLoss(t *testing.T) {
 	}
 }
 
-// The worker prompt names the same bounded index and the same complete premise
-// catalogue in a fresh dispatch and in a continuation, so a model switch or a
-// harness compaction does not change the contract it sees. The catalogue itself
-// is the complete premise list: IDs, versions and recorded/withdrawn/missing
-// states, paged without a silent cut.
 func TestDispatchContextContractIsSessionIndependentForOldPremise(t *testing.T) {
 	_, st, producer, _ := manyFactLedger(t, 10)
 	old, err := st.AddFact(model.Fact{IntentID: producer.ID, Kind: "cred", Title: "first-hour credential"})
@@ -307,21 +274,16 @@ func TestDispatchContextContractIsSessionIndependentForOldPremise(t *testing.T) 
 	fresh := BuildPromptWithFocus(db, in, "", "", "", 0, false, true, "")
 	continued := continuationBriefHeader + fresh
 	for name, prompt := range map[string]string{"fresh": fresh, "continued": continued} {
-		for _, want := range []string{runInputFile, "$SAKER_BATTLE/facts/", "premises_query", "不等于", "layer=cold"} {
+		for _, want := range []string{runInputFile, "saker_facts", "premises_query", "不等于"} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s prompt missing %q", name, want)
 			}
 		}
 	}
-	// A fresh model session receives the complete premise catalogue for the
-	// same frozen ledger: two builds must be identical (nothing depends on a
-	// previous session or on map iteration order).
 	again := BuildPromptWithFocus(db, in, "", "", "", 0, false, true, "")
 	if fresh != again {
 		t.Fatal("fresh dispatch prompt changed between builds of one frozen ledger")
 	}
-	// The catalogue lists every required premise, including the old one, with
-	// missing/rejected states preserved and no silent cut (page count grows).
 	if !writeGraph(workDir, db, "", in.ID) {
 		t.Fatal("writeGraph failed to write the task context")
 	}
@@ -329,8 +291,6 @@ func TestDispatchContextContractIsSessionIndependentForOldPremise(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The catalogue is the complete premise list: IDs, versions and
-	// recorded/withdrawn/missing states, paged without a silent cut.
 	if strings.Contains(string(graph), withdrawn.Title) {
 		t.Fatal("the graph exposed a withdrawn premise title")
 	}
@@ -380,8 +340,6 @@ func TestDispatchContextContractIsSessionIndependentForOldPremise(t *testing.T) 
 	if len(seen) != len(premises) {
 		t.Fatalf("catalogue enumerated %d premises, want %d", len(seen), len(premises))
 	}
-	// The catalogue is a decision surface: a live premise is usable and reads as
-	// "recorded". Heat and page order never change this.
 	if got := seen[old.ID]; got.State != "recorded" || got.Version == 0 {
 		t.Fatalf("old premise in catalogue = %+v, want recorded", got)
 	}
@@ -423,10 +381,6 @@ func focusPagesContain(t *testing.T, workDir string, manifest focusManifest, fac
 	return false
 }
 
-// The real commander round input has to label the board top-N itself: the
-// commander may never call the read APIs, and a plain list of 20 open intents
-// can be read as "the project has 20 directions". The digest and the complete
-// enumeration entries ride the same JSON the model receives.
 func TestCommanderRoundPromptLabelsBoardTopNAsDigest(t *testing.T) {
 	_, st, _, _ := manyFactLedger(t, 40)
 	for i := 0; i < 45; i++ {
@@ -437,17 +391,16 @@ func TestCommanderRoundPromptLabelsBoardTopNAsDigest(t *testing.T) {
 	prompt := decider.CommanderRoundPrompt(board.Build(st, 20), "笔记", "10.0.0.0/24",
 		decider.ContextStatus{Used: 1000, Window: 128000}, decider.RoundContext{})
 	for _, want := range []string{
-		"prompt_digest",          // the label is in the input, not only in a doc
-		"bounded_lists",          // per-list shown/total
-		"/api/intents?limit=200", // complete enumeration for the open/done lists
+		"prompt_digest",
+		"bounded_lists",
+		"/api/intents?limit=200",
 		"/api/facts?limit=200",
-		"/api/focus?intent=", // task focus entry: commander has no case dir, so the API is the entry (docs/32 remaining)
+		"/api/focus?intent=",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("commander round prompt missing %q", want)
 		}
 	}
-	// The digest totals must describe the ledger, not the 20 shown rows.
 	var payload struct {
 		Open   []any               `json:"open_intents"`
 		Digest *board.PromptDigest `json:"prompt_digest"`

@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// A bare invocation prints usage and asks for a non-zero exit, so the server
-// code below the guard is never reached.
 func TestBareInvocationPrintsUsageAndExits(t *testing.T) {
 	var used bool
 	var code int = -1
@@ -18,7 +16,6 @@ func TestBareInvocationPrintsUsageAndExits(t *testing.T) {
 	}
 }
 
-// Any real start passes a flag, and must not be intercepted.
 func TestStartWithFlagsIsNotGuarded(t *testing.T) {
 	called := false
 	usage := func() { called = true }

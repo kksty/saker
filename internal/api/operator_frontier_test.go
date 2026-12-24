@@ -53,10 +53,6 @@ func TestOperatorBoardExplainsBlockersWithoutChangingSessionFrontier(t *testing.
 		}
 		return rows
 	}
-	// Missing evidence is an advisory annotation, never a blocker: the stopped
-	// row names its unevidenced premise, the unverified one stays ready, and
-	// the stopped row is the only one that is not ready (Ready says the
-	// direction itself can start, nothing about its facts).
 	assertNoEvidence := func(row operatorFrontierItem) {
 		t.Helper()
 		if len(row.NoEvidenceFacts) != 1 || row.NoEvidenceFacts[0] != noEvidence.ID {
@@ -74,9 +70,6 @@ func TestOperatorBoardExplainsBlockersWithoutChangingSessionFrontier(t *testing.
 	if row := rows[stopped]; row.Ready || row.StoppedBy != model.StopActorOperator || len(row.PremiseIssues) != 0 {
 		t.Fatalf("stopped row: %+v", row)
 	}
-	// A mounted fact that no longer stands is listed with its state, and it does
-	// not clear Ready: the frontier flag only says the direction itself can
-	// start. Dispatch is not refused on it either.
 	if row := rows[standing]; !row.Ready || len(row.PremiseIssues) != 1 ||
 		row.PremiseIssues[0].FactID != withdrawn.ID || row.PremiseIssues[0].Reason != "事实已撤回" {
 		t.Fatalf("withdrawn premise row = %+v, want ready with one state-named issue", row)

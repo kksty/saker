@@ -9,12 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The label answers one question a review record cannot: was this assertion
-// obtained by inference or by observation. It keys off the writer's declared
-// base (DeclaredConfidence), which the store never rewrites, so a passing
-// review record cannot turn an inference into an observation. Both the brief and
-// the graph read it through model.Fact.Assumption, so removing the label from
-// either surface turns this test red.
 func TestInferredDeclarationIsLabelledAssumptionInBriefAndGraph(t *testing.T) {
 	inferred := model.Fact{
 		ID: "f_inferred", Kind: "vuln",
@@ -26,10 +20,6 @@ func TestInferredDeclarationIsLabelledAssumptionInBriefAndGraph(t *testing.T) {
 		DeclaredConfidence: "observed",
 		Title:              "同一现场的直接观察", EvidenceIDs: []string{"e1"},
 	}
-	// A row without a declared base is the old shape: there is no fallback to a
-	// derived Confidence (that field is gone), so it is not labelled as either
-	// observation or inference. Inventing "inferred" here would be a guess the
-	// ledger never recorded.
 	undeclared := model.Fact{
 		ID: "f_undeclared", Kind: "vuln",
 		Title: "未声明来源的行", EvidenceIDs: []string{"e1"},

@@ -1,12 +1,3 @@
-// Package assets imports the harness's own scan results.
-//
-// 资产库不另起一套：cyber-harness 的 gogo / neutron 已经把主机与端口扫成结构化结果
-// （GOGOResult：ip / port / protocol / status / uri / host / title / midware /
-// frameworks / vulns / extracted），我们照它的输出格式收，落成 service 与 host 事实
-// 加一条证据（docs/10-assets.md）。
-//
-// 这里只读它的 JSONL，不 import 它的包：`chainreactors/cyber` 是独立模块 + internal +
-// 352 个依赖（D29 实测），而我们要保住"纯标准库、一条命令交叉编译"。
 package assets
 
 import (
@@ -25,13 +16,10 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// MaxRecords caps one import; a full /16 sweep is not one ledger entry.
 const MaxRecords = 2000
 
-// MaxHosts caps derived host facts.
 const MaxHosts = 500
 
-// Record is one line of the harness's result stream.
 type Record struct {
 	IP         string `json:"ip"`
 	Port       string `json:"port"`
@@ -53,7 +41,6 @@ type Record struct {
 	Extracted map[string][]string `json:"extracted"`
 }
 
-// Version returns a fingerprint name with its version when the harness knows one.
 func (r Record) Version() string {
 	var parts []string
 	for _, f := range r.Frameworks {
@@ -70,7 +57,6 @@ func (r Record) Version() string {
 	return strings.Join(parts, ", ")
 }
 
-// Key is the host:port identity used to dedupe facts.
 func (r Record) Key() string {
 	if r.IP == "" || r.Port == "" {
 		return ""
@@ -78,8 +64,6 @@ func (r Record) Key() string {
 	return strings.ToLower(r.IP + ":" + r.Port)
 }
 
-// ParseJSONL reads the harness result stream: one JSON object per line. A JSON
-// array is accepted too, because hand-cut samples are usually arrays.
 func ParseJSONL(path string) ([]Record, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -118,9 +102,6 @@ func ParseJSONL(path string) ([]Record, error) {
 	}
 	if err := sc.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
-			// The scanner's line cap is the batch import's hard failure point.
-			// "token too long" tells the operator nothing about which file or
-			// what to do; a single oversized response body is the usual cause.
 			return nil, fmt.Errorf("存在超过 4MiB 的单行结果（已读入 %d 条），请按主机拆分文件后重试", len(out))
 		}
 		return nil, err
@@ -145,7 +126,6 @@ func usable(in []Record) []Record {
 	return out
 }
 
-// Result reports what one import did.
 type Result struct {
 	IntentID   string `json:"intent_id"`
 	EvidenceID string `json:"evidence_id"`
@@ -154,14 +134,11 @@ type Result struct {
 	Facts      int    `json:"facts"`
 }
 
-// Importer writes one scan result stream into the ledger.
 type Importer struct {
 	Store    *store.Store
 	CaseRoot string
 }
 
-// Import attaches the result file as evidence and derives one service fact per
-// host:port plus one host fact per address.
 func (im *Importer) Import(path string) (Result, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(im.CaseRoot, filepath.FromSlash(path))
@@ -208,14 +185,14 @@ func (im *Importer) Import(path string) (Result, error) {
 				continue
 			}
 			if _, err := im.Store.AddFact(model.Fact{
-				IntentID:    att.IntentID,
-				Kind:        "service",
-				Title:       key,
-				Summary:     summarise(r),
-				Doc:         docFor(r),
+				IntentID:           att.IntentID,
+				Kind:               "service",
+				Title:              key,
+				Summary:            summarise(r),
+				Doc:                docFor(r),
 				DeclaredConfidence: "observed",
-				Origin:      model.OriginDerived,
-				EvidenceIDs: []string{att.EvidenceID},
+				Origin:             model.OriginDerived,
+				EvidenceIDs:        []string{att.EvidenceID},
 			}); err != nil {
 				return res, err
 			}
@@ -227,14 +204,14 @@ func (im *Importer) Import(path string) (Result, error) {
 			continue
 		}
 		if _, err := im.Store.AddFact(model.Fact{
-			IntentID:    att.IntentID,
-			Kind:        "host",
-			Title:       ip,
-			Summary:     fmt.Sprintf("%d 个端口开放", len(ports)),
-			Doc:         docForHost(ip, ports),
+			IntentID:           att.IntentID,
+			Kind:               "host",
+			Title:              ip,
+			Summary:            fmt.Sprintf("%d 个端口开放", len(ports)),
+			Doc:                docForHost(ip, ports),
 			DeclaredConfidence: "observed",
-			Origin:      model.OriginDerived,
-			EvidenceIDs: []string{att.EvidenceID},
+			Origin:             model.OriginDerived,
+			EvidenceIDs:        []string{att.EvidenceID},
 		}); err != nil {
 			return res, err
 		}
@@ -243,14 +220,14 @@ func (im *Importer) Import(path string) (Result, error) {
 	}
 
 	if _, err := im.Store.AddFact(model.Fact{
-		IntentID:    att.IntentID,
-		Kind:        "note",
-		Title:       "资产导入",
-		Summary:     fmt.Sprintf("%d 条结果 / %d 个主机", res.Records, res.Hosts),
-		Doc:         docForImport(order, byHost),
+		IntentID:           att.IntentID,
+		Kind:               "note",
+		Title:              "资产导入",
+		Summary:            fmt.Sprintf("%d 条结果 / %d 个主机", res.Records, res.Hosts),
+		Doc:                docForImport(order, byHost),
 		DeclaredConfidence: "observed",
-		Origin:      model.OriginDerived,
-		EvidenceIDs: []string{att.EvidenceID},
+		Origin:             model.OriginDerived,
+		EvidenceIDs:        []string{att.EvidenceID},
 	}); err != nil {
 		return res, err
 	}

@@ -10,11 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// TestCoverageSummaryAndBlindSpots pins the board projection of the already
-// implemented coverage package: three discovered scope cells, one tested, so the
-// summary must read 1/3 with the other two named as blind spots. It reproduces
-// the failure where a derived summary silently collapsed to the host-level
-// Coverage list and reported no untested routes at all.
 func TestCoverageSummaryAndBlindSpots(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -66,8 +61,6 @@ func TestCoverageSummaryAndBlindSpots(t *testing.T) {
 			t.Fatalf("blind spot %d = %+v, want %+v", i, got, want[i])
 		}
 	}
-	// The host-level map (a different question: which hosts were seen) keeps
-	// its existing shape and does not get synthesized from these facts.
 	if len(v.Coverage) != 0 {
 		t.Fatalf("scope cells changed the host coverage map: %+v", v.Coverage)
 	}
@@ -82,9 +75,6 @@ func TestCoverageSummaryAndBlindSpots(t *testing.T) {
 	}
 }
 
-// TestEmptyLedgerKeepsBoardJSONShape reproduces the golden risk of adding
-// fields to View: a ledger with no cells must not gain coverage_summary /
-// coverage_blind_spots, and the existing host-level coverage key stays absent.
 func TestEmptyLedgerKeepsBoardJSONShape(t *testing.T) {
 	v := BuildFromDB(store.DB{}, 20)
 	if v.CoverageSummary != nil || v.CoverageBlindSpots != nil {
@@ -107,9 +97,6 @@ func TestEmptyLedgerKeepsBoardJSONShape(t *testing.T) {
 	}
 }
 
-// TestForPromptKeepsOnlyTenCoverageBlindSpots pins the prompt budget: the
-// round prompt carries at most ten blind spots and the counts, while the API
-// view keeps the full list. Blind spots are labels, so no prose is read here.
 func TestForPromptKeepsOnlyTenCoverageBlindSpots(t *testing.T) {
 	spots := make([]CoverageBlindSpot, 12)
 	for i := range spots {

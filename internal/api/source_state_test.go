@@ -1,10 +1,5 @@
 package api
 
-// Model-visible reads must distinguish an explicitly declared confidence/proof
-// from a legacy compatibility default and from an omitted value. The raw
-// stored source fields are optional; the derived states are always derived
-// from (value, source) and never written back to the ledger.
-
 import (
 	"encoding/json"
 	"strings"
@@ -88,8 +83,6 @@ func TestSourceStateReadProjection(t *testing.T) {
 			t.Fatalf("undeclared row missing %q:\n%s", want, emptyText)
 		}
 	}
-	// Old inferred is necessarily explicit under the old rules: it keeps the
-	// assumption label and must not be marked as undeclared or legacy.
 	inferred := model.Fact{ID: "f_inferred", Kind: "vuln", Title: "推断", DeclaredConfidence: "inferred"}
 	if got := renderFact(inferred); !strings.Contains(got, "假设（推断）") ||
 		strings.Contains(got, "基础值未声明") || strings.Contains(got, "历史兼容") {
@@ -97,8 +90,6 @@ func TestSourceStateReadProjection(t *testing.T) {
 	}
 }
 
-// Withheld rows keep only identity/state: they must not leak the source state
-// or the stored value through the participant or operator projection.
 func TestWithheldRowsDoNotLeakSourceState(t *testing.T) {
 	f := model.Fact{
 		ID: "f_hidden", Kind: "vuln",

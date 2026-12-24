@@ -27,10 +27,6 @@ func (deleteStubExec) Run(context.Context, executor.Request, func(executor.Event
 
 func (deleteStubExec) CanResume(string, string) bool { return false }
 
-// Deleting a project stops its runtime, so the commander's session credential
-// must stop resolving with it. The collab registry is process-wide: leaving the
-// token behind would make it a second commander credential for a project id that
-// is later re-created (or re-attached after a failed delete).
 func TestProjectDeletionRevokesTheCommanderIdentity(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))

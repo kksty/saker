@@ -112,7 +112,6 @@ func TestObserverReplaysLoggedDemandAfterRestartEvenWhenHostIsOffline(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The live row is durable, but the process has not called a consumer yet.
 	if _, err := o.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +140,6 @@ func TestObserverRetriesWhenNotificationCheckpointCannotBeSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A directory at the temporary file path makes the receipt write fail.
 	if err := os.Mkdir(o.notificationPath()+".tmp", 0700); err != nil {
 		t.Fatal(err)
 	}

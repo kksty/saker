@@ -156,8 +156,6 @@ func (s *Server) requestOperator(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "只能为自己的当前 run 请求人工操作")
 		return
 	}
-	// Per-run ownership is checked as well as run id: a caller cannot redirect
-	// a handoff by passing another intent's path.
 	if c.agent && c.participant != collab.ParticipantID(in.ID) {
 		writeErr(w, 403, "只能操作自己的意图")
 		return
@@ -194,7 +192,6 @@ func (s *Server) requestOperator(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "需要当前执行者和有效人工操作说明")
 			return
 		}
-		// Replays of an already registered request must not create new sessions.
 		if current, ok := s.Store.GetIntent(in.ID); ok && current.Wait != nil {
 			writeErr(w, 409, "已有等待条件，请读取原人工请求")
 			return
@@ -219,8 +216,6 @@ func (s *Server) requestOperator(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("operator_request", in.ID, request.Request)
-	// The persisted condition precedes cancellation. This also stops a harness
-	// evaluator whose login goal cannot be met until the human acts.
 	if err := s.CancelRunWithCause(in.RunID, model.CancelCauseOperatorWait, "等待操作员："+request.Request); err != nil {
 		if current, ok := s.Store.GetIntent(in.ID); !ok || current.Wait == nil || current.Wait.Operator == nil {
 			writeErr(w, 409, "当前轮已结束，人工请求未生效")
@@ -282,8 +277,6 @@ func (s *Server) operatorRequests(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"requests": rows})
 }
 
-// Only references and operator labels enter a brief. Raw login material stays
-// in private files/API responses and is not promoted to a fact or evidence.
 func (s *Server) accessSection(workDir string) (string, error) {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()

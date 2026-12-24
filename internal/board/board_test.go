@@ -13,8 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A report must not turn stale because writing it added a run. Run bookkeeping
-// belongs to the decider's wake-up digest, not to "is this report still true".
 func TestContentDigestIgnoresRunsButNotFacts(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -45,9 +43,6 @@ func TestContentDigestIgnoresRunsButNotFacts(t *testing.T) {
 	}
 }
 
-// The frontier names the mounted facts that no longer stand, so the decider
-// sees them before proposing the same thing again. Ready only says the
-// direction itself can start; the annotation is judgement input, not a refusal.
 func TestFrontierMarksWithdrawnAndMissingPremises(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -74,9 +69,6 @@ func TestFrontierMarksWithdrawnAndMissingPremises(t *testing.T) {
 	}
 }
 
-// A review is an append-only record beside a fact: it is not a ledger fact
-// change, so it must not wake the decider (no revision bump, no count change).
-// The report content watermark still moves — that is TestContentDigestSeesReviewRecords.
 func TestReviewRecordDoesNotWakeTheDecider(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -92,13 +84,6 @@ func TestReviewRecordDoesNotWakeTheDecider(t *testing.T) {
 	}
 }
 
-// The digest used to be counts plus the bounded id lists, so an edit that moves
-// no count and no id was skipped as "nothing changed": a fact's doc or summary
-// rewritten, a ref added, or any edit to a row that had already fallen out of
-// the top-N. The commander was awake-able only when the board changed shape, not
-// when it changed meaning (D79). A doc edit below changes facts.total,
-// facts.with_evidence, facts.with_refs and facts.withdrawn by zero, so only the
-// ledger's write counter can make this test pass.
 func TestDigestCoversEditsNoCountCanSee(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -126,9 +111,6 @@ func TestDigestCoversEditsNoCountCanSee(t *testing.T) {
 	}
 }
 
-// A live run's pulse is "still alive", not news: NoteEvent and ProgressRun
-// deliberately do not flush, so the write counter and the digest do not move.
-// Waking on them would spend one commander round per executor event.
 func TestDigestIgnoresLivePulse(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -150,10 +132,6 @@ func TestDigestIgnoresLivePulse(t *testing.T) {
 	}
 }
 
-// A stopped direction (operator stamp, watchdog stamp, or the last run's
-// failure) waits in pending; the scheduler will never take it and only an
-// explicit run/retry/continue clears the stop. The frontier must say so, or the
-// decider waits for a direction it has itself stopped.
 func TestStoppedDirectionIsNotReady(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -172,9 +150,6 @@ func TestStoppedDirectionIsNotReady(t *testing.T) {
 	}
 }
 
-// A stopped pending direction is not queued work: the scheduler skips it, and
-// it is counted once in Pending and once in Stopped — it stays visible so the
-// commander can retry it. A parked direction is out of the working view.
 func TestStoppedPendingIsNotOpen(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -212,8 +187,6 @@ func TestStoppedPendingIsNotOpen(t *testing.T) {
 	}
 }
 
-// Coverage is what the ledger has actually seen, with a text-derived "someone
-// is working on it" flag — not a scope parser and not a target assignment.
 func TestCoverageShowsKnownHosts(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -251,8 +224,6 @@ func TestCoverageShowsKnownHosts(t *testing.T) {
 	}
 }
 
-// The port aggregate is an observation, not a family judgment: it must group
-// the service facts the ledger holds and nothing more (D54).
 func TestPortsGroupHostsByPort(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -285,8 +256,6 @@ func TestPortsGroupHostsByPort(t *testing.T) {
 	}
 }
 
-// A goal the decider may complete must arrive with its id and quantified
-// target, not just a sentence (D54).
 func TestGoalsOpenCarryIDAndTarget(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -302,10 +271,6 @@ func TestGoalsOpenCarryIDAndTarget(t *testing.T) {
 	}
 }
 
-// The commander must see which model tier each direction is on without opening
-// the run API: a running direction reports the binding frozen on its run, and a
-// direction that has not started reports the profile it asked for (its tier is
-// not in the ledger until dispatch freezes it).
 func TestItemsCarryProfileAndTier(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -338,8 +303,6 @@ func TestItemsCarryProfileAndTier(t *testing.T) {
 	}
 }
 
-// A running intent carries a live pulse; nothing else does. Without it the
-// decider cannot tell a thinking run from a dead one (D57).
 func TestBuildAttachesRunPulse(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -361,8 +324,6 @@ func TestBuildAttachesRunPulse(t *testing.T) {
 	}
 	st.NoteEvent(run.ID, time.Now().Add(-7*time.Minute), "", "", "")
 	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {
-		// A long bash command: the start event is the last thing heard, and the
-		// tool is still open. The pulse must say so next to the idle seconds.
 		r.OpenToolCalls = map[string]bool{"call-1": true}
 	}); err != nil {
 		t.Fatal(err)
@@ -379,10 +340,6 @@ func TestBuildAttachesRunPulse(t *testing.T) {
 	}
 }
 
-// A run's pulse carries the last meaningful event, so a round can tell
-// "exploiting" from "stuck in a retry loop" without opening the journal. Usage
-// and delta events are liveness, not content: they must not overwrite the
-// glance.
 func TestPulseCarriesLastMeaningfulEvent(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -423,12 +380,6 @@ func TestPulseCarriesLastMeaningfulEvent(t *testing.T) {
 	}
 }
 
-// A parent held on a live child has to read as that. The run row carried the
-// child session's state from its own events, but the pulse left it out: the
-// board showed last_tool=inbox_wait and open_tools=1 and nothing about what the
-// wait was for, so the commander read it as waiting for peers and told the
-// executor to stop waiting and wrap up while its subagent was still running
-// (r_ubdgfto, 2026-12-11).
 func TestPulseCarriesSubagentSessionActivity(t *testing.T) {
 	newRunning := func(t *testing.T) (*store.Store, model.Run) {
 		t.Helper()
@@ -471,8 +422,6 @@ func TestPulseCarriesSubagentSessionActivity(t *testing.T) {
 	if p.SessionActivity != executor.SessionActivityActive {
 		t.Fatalf("session_activity = %q, want %q next to the open wait", p.SessionActivity, executor.SessionActivityActive)
 	}
-	// The commander's round reads the prompt copy as JSON; the state has to
-	// survive that projection under its field name.
 	body, err := json.Marshal(ForPrompt(v).Running[0].Pulse)
 	if err != nil {
 		t.Fatal(err)
@@ -481,8 +430,6 @@ func TestPulseCarriesSubagentSessionActivity(t *testing.T) {
 		t.Fatalf("prompt pulse lost the child state: %s", body)
 	}
 
-	// A run that never delegated says nothing: the field stays absent instead
-	// of claiming a state about sessions that do not exist.
 	bare, bareRun := newRunning(t)
 	bare.NoteHarnessEvent(bareRun.ID, time.Now(), "tool_call", "bash", "", "call-2")
 	pv := ForPrompt(Build(bare, 20))
@@ -498,8 +445,6 @@ func TestPulseCarriesSubagentSessionActivity(t *testing.T) {
 	}
 }
 
-// A review record changes what a report should say, so it must move the report
-// digest even though no count of facts changed (D27/D52).
 func TestContentDigestSeesReviewRecords(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -522,8 +467,6 @@ func TestContentDigestSeesReviewRecords(t *testing.T) {
 	}
 }
 
-// A fact that cited something the ledger cannot open must not look like a fact
-// with no citation at all: the decider's next move differs (D44).
 func TestBuildSeparatesRefsFromEvidence(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -541,7 +484,6 @@ func TestBuildSeparatesRefsFromEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A mixed fact is in both existing aggregates and cannot be shown as only a reference.
 	if _, err := st.AddFact(model.Fact{Kind: "note", Title: "原件和引用", EvidenceIDs: []string{"e_1"}, Refs: []model.Ref{
 		{Scheme: model.RefURL, Locator: "https://example.invalid/reference"},
 	}}); err != nil {
@@ -566,8 +508,6 @@ func TestBuildSeparatesRefsFromEvidence(t *testing.T) {
 	}
 }
 
-// The board fact row states the declared claim form the same way the task
-// book and the report snapshot do: one assertion shape across all entries.
 func TestFactItemCarriesClaimForm(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -593,8 +533,6 @@ func TestFactItemCarriesClaimForm(t *testing.T) {
 	}
 }
 
-// Playbooks are knowledge, not findings: the board must not count them as facts
-// or let their presence change the fact digest (D70).
 func TestBoardCountsPlaybooksSeparately(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -603,12 +541,6 @@ func TestBoardCountsPlaybooksSeparately(t *testing.T) {
 	if _, err := st.AddFact(model.Fact{Kind: "vuln", Title: "一个结论"}); err != nil {
 		t.Fatal(err)
 	}
-	// The board counts the derived label, not the writer's declaration: a
-	// confirmed row is confirmed only while its sources are active (not
-	// withdrawn) and carry evidence. Without a qualified source it counts as a
-	// candidate, exactly like the playbook list shows it. The evidence row is
-	// real: production only ever cites ids that ingest created, and the read
-	// side requires the source to have original evidence.
 	proof, err := st.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Name: "proof.txt"})
 	if err != nil {
 		t.Fatal(err)
@@ -650,9 +582,6 @@ func TestBoardCountsPlaybooksSeparately(t *testing.T) {
 	}
 }
 
-// A withdrawn fact is audit material, not work: it drops out of the fact
-// counts and the recent list, and a direction that still cites it as a
-// premise is blocked with its own reason.
 func TestWithdrawnFactsLeaveTheWorkBoard(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -669,9 +598,6 @@ func TestWithdrawnFactsLeaveTheWorkBoard(t *testing.T) {
 	if b.Facts.Total != 1 {
 		t.Fatalf("board facts = %d, want only the kept row", b.Facts.Total)
 	}
-	// The withdrawn row is audit material: it leaves the work counts and the
-	// recent list, but the board still reports how many rows were withdrawn so
-	// the decider can see the usable fact base shrink.
 	if b.Facts.Withdrawn != 1 {
 		t.Fatalf("board withdrawn count = %d, want 1", b.Facts.Withdrawn)
 	}
@@ -684,8 +610,6 @@ func TestWithdrawnFactsLeaveTheWorkBoard(t *testing.T) {
 		if item.ID != blocked.ID {
 			continue
 		}
-		// Ready only says the direction itself can start; the withdrawn mount is
-		// an annotation, not a start refusal.
 		if len(item.Blocked) != 1 || !strings.Contains(item.Blocked[0], "已撤回") {
 			t.Fatalf("blocked reason = %v, want 已撤回", item.Blocked)
 		}
@@ -695,11 +619,6 @@ func TestWithdrawnFactsLeaveTheWorkBoard(t *testing.T) {
 	}
 }
 
-// The board has to show motion, shared-memory growth and acceptance at the same
-// time. Before this, a single "progress" reading could not distinguish a run
-// that retried a dead end from one that produced acceptance evidence, which is
-// what let the b-02 dry hours look productive. The boundary: a ledger with no
-// counted decision round omits the reading (nil) instead of claiming zeros.
 func TestBoardShowsThreeProgressCounters(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -747,17 +666,11 @@ func TestBoardShowsThreeProgressCounters(t *testing.T) {
 	}
 }
 
-// recentAll is the test view of the two split lists. The board itself keeps
-// findings and notes apart; a test that only checks "is this row visible"
-// reads both.
 func recentAll(v View) []Item {
 	out := append([]Item{}, v.RecentFindings...)
 	return append(out, v.RecentNotes...)
 }
 
-// Findings and notes are separate lists: hundreds of notes used to push the
-// findings out of the top 20 the prompt shows. The session projection keeps a
-// finding's clipped summary and a note's title plus result polarity only.
 func TestRecentFindingsAndNotesAreSplit(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -796,8 +709,6 @@ func TestRecentFindingsAndNotesAreSplit(t *testing.T) {
 	}
 }
 
-// A running row is status, not the assignment: no summary, and the newest fact
-// recorded under it when there is one.
 func TestRunningRowsNameTheLatestFactAndDropTheSummary(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

@@ -6,9 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The model reported later must not erase the configured name or rewrite earlier
-// rows. Configured provenance is stated by the creator, like every other
-// creation-time setting.
 func TestRunIdentityPreservesConfiguredAlias(t *testing.T) {
 	s := open(t)
 	r, err := s.AddRun(model.Run{ConfiguredModel: "alias", Model: "alias", SessionModel: "stale"})
@@ -22,9 +19,6 @@ func TestRunIdentityPreservesConfiguredAlias(t *testing.T) {
 	}
 }
 
-// Model is the compatibility display field and can carry a node-declared name;
-// the node registry is not a saved model configuration. Copying Model into
-// ConfiguredModel labelled an unconfigured run as configured.
 func TestRunIdentityDoesNotInferConfiguredFromModel(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "sample"})
@@ -44,7 +38,6 @@ func TestRunIdentityDoesNotInferConfiguredFromModel(t *testing.T) {
 	}
 }
 
-// Intent claims persist the same provenance as auxiliary runs.
 func TestRunIdentityAtClaim(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "sample"})

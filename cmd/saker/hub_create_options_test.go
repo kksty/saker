@@ -17,9 +17,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// A new project can be created with the options that used to require create →
-// pause → settings → resume. The assertions below are on the persisted manifest
-// and on the values attach actually reads, not on the response alone.
 func TestCreateProjectOptionsApplyBeforeAttach(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{MaxRuns: 3, RoundTimeout: 15 * time.Minute, NoDecider: true})
 	code, out := postProject(t, h, `{"name":"Acme","scope":"acme.example","goal":"拿到边界主机",
@@ -54,8 +51,6 @@ func TestCreateProjectOptionsApplyBeforeAttach(t *testing.T) {
 	}
 }
 
-// "Round timeout 0" is a deliberate unlimited, not "inherit": it must survive
-// creation as a stored zero rather than being dropped as an empty value.
 func TestCreateProjectRoundTimeoutZeroIsUnlimited(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{RoundTimeout: 15 * time.Minute, NoDecider: true})
 	code, out := postProject(t, h, `{"name":"Acme","scope":"acme.example","round_timeout":"0"}`)
@@ -71,9 +66,6 @@ func TestCreateProjectRoundTimeoutZeroIsUnlimited(t *testing.T) {
 	}
 }
 
-// Omitting the options keeps the pre-options behaviour: the manifest a console
-// gets is byte for byte the one Manager.Create writes, and the runtime follows
-// the instance flags.
 func TestCreateProjectWithoutOptionsIsUnchanged(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{MaxRuns: 3, RoundTimeout: 15 * time.Minute, NoDecider: true})
 	baseline, err := mgr.Create("Acme", "acme.example")
@@ -105,8 +97,6 @@ func TestCreateProjectWithoutOptionsIsUnchanged(t *testing.T) {
 	}
 }
 
-// A rejected option is refused before anything is written: no project
-// directory, no runtime, no half-configured engagement to clean up.
 func TestCreateProjectRejectsBadOptionsWithoutCreating(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{MaxRuns: 3, NoDecider: true})
 	before := len(mgr.All())
@@ -131,8 +121,6 @@ func TestCreateProjectRejectsBadOptionsWithoutCreating(t *testing.T) {
 			t.Fatalf("%s: a runtime was attached for a refused project", c.name)
 		}
 	}
-	// Positive control: the same endpoint accepts a valid request, so the 400s
-	// above are the validation and not a handler that always refuses.
 	if code, out := postProject(t, h, `{"scope":"acme.example","round_timeout":"10m","max_runs":1}`); code != http.StatusCreated {
 		t.Fatalf("valid create = %d %v", code, out)
 	}
@@ -140,8 +128,6 @@ func TestCreateProjectRejectsBadOptionsWithoutCreating(t *testing.T) {
 
 func createOptionsHub(t *testing.T, cfg hubConfig) (*hub, *project.Manager) {
 	t.Helper()
-	// Best-effort removal: attach starts watchers that outlive the assertions,
-	// and t.TempDir's fatal cleanup would turn that into "directory not empty".
 	dir, err := os.MkdirTemp("", "saker-create-options-")
 	if err != nil {
 		t.Fatal(err)
@@ -195,9 +181,6 @@ func readManifest(t *testing.T, p *project.Project) project.Manifest {
 	return m
 }
 
-// manifestBytes is the manifest as content: the identity fields (random id and
-// creation time) are the only ones two projects may legitimately differ in, so
-// zeroing them makes a byte comparison of the rest meaningful.
 func manifestBytes(t *testing.T, p *project.Project) string {
 	t.Helper()
 	m := readManifest(t, p)

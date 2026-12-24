@@ -6,10 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// TestSettleIntentForRunTable walks the settlement table: every run outcome and
-// cancel cause maps to exactly one intent state, stop-actor and stop-reason
-// shape. A regression here silently reopens stopped directions or parks work
-// nobody decided against, so each row is its own case.
 func TestSettleIntentForRunTable(t *testing.T) {
 	stamp := func(by, reason string) func(*model.Intent) {
 		return func(i *model.Intent) { i.StoppedBy, i.StoppedReason = by, reason }
@@ -21,20 +17,15 @@ func TestSettleIntentForRunTable(t *testing.T) {
 		preStamps  func(*model.Intent)
 		wantStatus string
 		wantBy     string
-		wantReason string // exact match, "" = must be empty, "*" = non-empty
+		wantReason string
 	}{
 		{
-			// The stop was decided before the run ended (operator stop, kill
-			// worker); the cancel cause itself may say anything.
 			name:      "canceled with a pre-written stop parks whatever the cause says",
 			runStatus: model.RunCanceled, cause: model.CancelCauseSteer,
 			preStamps:  stamp(model.StopActorOperator, "操作员停测"),
 			wantStatus: model.StatusParked, wantBy: model.StopActorOperator, wantReason: "操作员停测",
 		},
 		{
-			// S2 rule: a watchdog stamp is a liveness stop, not a decision —
-			// the row stays pending with the fields as written, whatever
-			// cause the run carries.
 			name:      "a watchdog stamp keeps the row pending whatever the cause says",
 			runStatus: model.RunCanceled, cause: model.CancelCauseSteer,
 			preStamps:  stamp(model.StopActorWatchdog, "超时 5s"),
@@ -76,8 +67,6 @@ func TestSettleIntentForRunTable(t *testing.T) {
 			wantStatus: model.StatusPending, wantBy: "", wantReason: "",
 		},
 		{
-			// The timeout / idle-reap paths stamp watchdog before cancelling;
-			// only an explicit retry may clear it.
 			name:      "watchdog cancel keeps a pre-written watchdog stamp pending",
 			runStatus: model.RunCanceled, cause: model.CancelCauseWatchdog,
 			preStamps:  stamp(model.StopActorWatchdog, "守卫取消"),
@@ -89,8 +78,6 @@ func TestSettleIntentForRunTable(t *testing.T) {
 			wantStatus: model.StatusPending, wantBy: "", wantReason: "",
 		},
 		{
-			// Nobody decided to stop the direction; the failure is recorded and
-			// the commander or operator decides what happens next.
 			name:       "a failed run returns the direction to pending with the failure recorded",
 			runStatus:  model.RunFailed,
 			wantStatus: model.StatusPending, wantBy: "", wantReason: "*",
@@ -113,7 +100,6 @@ func TestSettleIntentForRunTable(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.runStatus == model.RunFailed {
-				// The exit reason lives on the run row; settlement quotes it.
 				if _, err := s.UpdateRun(run.ID, func(r *model.Run) { r.ExitReason = "拨号失败" }); err != nil {
 					t.Fatal(err)
 				}
@@ -161,8 +147,6 @@ func TestSettleIntentForRunTable(t *testing.T) {
 	}
 }
 
-// TestSettleIntentForRunDoneCoversStopFields: a direction that runs to done
-// after a stale watchdog stamp is finished work, not a stopped one.
 func TestSettleIntentForRunDoneCoversStopFields(t *testing.T) {
 	s := open(t)
 	defer s.Close()
@@ -188,8 +172,6 @@ func TestSettleIntentForRunDoneCoversStopFields(t *testing.T) {
 	}
 }
 
-// TestSettleIntentForRunHandoffKeepsPending: the replacement owner, not the old
-// run's finish, decides the next state.
 func TestSettleIntentForRunHandoffKeepsPending(t *testing.T) {
 	s := open(t)
 	defer s.Close()
@@ -201,7 +183,6 @@ func TestSettleIntentForRunHandoffKeepsPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The gate reads the dispatch archive a real run leaves behind.
 	if _, err := s.UpdateRun(run.ID, func(r *model.Run) { r.BriefPath = ".saker/briefs/" + run.ID + ".md" }); err != nil {
 		t.Fatal(err)
 	}
@@ -227,10 +208,6 @@ func TestSettleIntentForRunHandoffKeepsPending(t *testing.T) {
 	}
 }
 
-// TestSettleIntentForRunDoneWaits covers the RunDone rows of the table: a run
-// finishing with an open wait leaves the direction waiting; the same shape
-// arriving as an action_wait cancel with the receipt already recorded settles
-// to pending with the wake pending.
 func TestSettleIntentForRunDoneWaits(t *testing.T) {
 	s := open(t)
 	defer s.Close()
@@ -249,15 +226,12 @@ func TestSettleIntentForRunDoneWaits(t *testing.T) {
 	if _, err := s.RegisterWait(in.ID, run.ID, model.Wait{Actions: []string{a.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	// No receipt yet: finishing the run yields the direction, it does not close it.
 	if _, err := s.SettleIntentForRun(in.ID, run.ID, model.RunDone); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetIntent(in.ID); got.Status != model.StatusWaiting {
 		t.Fatalf("open wait settled to %s, want waiting", got.Status)
 	}
-	// The receipt arrives; the canceled run settles through the yielded-turn
-	// path and the wait satisfies with the wake pending.
 	if _, err := s.ResolveAction(a.ID, 1, model.ActionCompleted, "done", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -277,15 +251,6 @@ func TestSettleIntentForRunDoneWaits(t *testing.T) {
 	}
 }
 
-// A park decision can land while a handoff is still stopping the old run. The
-// park is the later decision, so settlement must park instead of handing the
-// pending row back to the replacement owner. Before this, every cancel carrying
-// a HandoffOperation settled to pending, so the old handoff request could claim
-// and clear the park (docs/03 §5.4, interleaved ordering).
-//
-// The row here keeps the token on purpose: that is the shape a stop writer that
-// does not own the token (worker kill, or a park written by the older code)
-// leaves behind. The API's own park drops the token in the same write.
 func TestSettleParkDecisionBeatsHandoffOperation(t *testing.T) {
 	s := open(t)
 	defer s.Close()
@@ -323,7 +288,6 @@ func TestSettleParkDecisionBeatsHandoffOperation(t *testing.T) {
 	if got.Attempts != 0 {
 		t.Fatalf("a canceled run must not spend the attempt; attempts=%d", got.Attempts)
 	}
-	// The replacement owner cannot claim the parked direction afterwards.
 	if _, _, err := s.StartIntentRun(in.ID, "local", "whatever", model.Run{}); err == nil {
 		t.Fatal("a token-bearing claim started a parked direction")
 	}

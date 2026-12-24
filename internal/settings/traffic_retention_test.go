@@ -36,9 +36,6 @@ const retentionModelSection = `llm:
           model: fast-model
 `
 
-// Without an explicit value the console shows the 2 GiB default, the range the
-// form may accept and where the number came from. The JSON field names are the
-// front-end contract.
 func TestTrafficRetentionDefaults(t *testing.T) {
 	dir := t.TempDir()
 	st := loadRetentionStore(t, writeRetentionHarness(t, dir, retentionModelSection))
@@ -68,8 +65,6 @@ func TestTrafficRetentionDefaults(t *testing.T) {
 	if err := json.Unmarshal(raw, &view); err != nil {
 		t.Fatal(err)
 	}
-	// The wire value is the explicit override or 0; the console renders 0 as
-	// "default 2 GiB", so the generated default never looks operator-set.
 	if view["traffic_body_retention_bytes"] != float64(0) {
 		t.Fatalf("view traffic_body_retention_bytes = %v, want 0 (no explicit value)", view["traffic_body_retention_bytes"])
 	}
@@ -88,8 +83,6 @@ func TestTrafficRetentionDefaults(t *testing.T) {
 	}
 }
 
-// An explicit operator value and its body limits win over the defaults, and the
-// generated host runtime document carries them to the scan.
 func TestTrafficRetentionReadsExplicitOperatorValue(t *testing.T) {
 	dir := t.TempDir()
 	body := retentionModelSection + `traffic:
@@ -134,8 +127,6 @@ agent:
 	}
 }
 
-// A save writes only traffic.body_retention_bytes: other traffic fields and
-// other sections keep their values, and 0 removes the explicit key again.
 func TestSetTrafficBodyRetentionPreservesOtherSections(t *testing.T) {
 	dir := t.TempDir()
 	body := retentionModelSection + `traffic:
@@ -187,7 +178,6 @@ extensions:
 		t.Fatalf("runtime config did not pick up the saved retention:\n%s", runtimeData)
 	}
 
-	// 0 = remove the override and fall back to the default.
 	if err := st.SetTrafficBodyRetention(0); err != nil {
 		t.Fatal(err)
 	}
@@ -247,8 +237,6 @@ func TestValidateTrafficBodyRetention(t *testing.T) {
 	}
 }
 
-// The lower bound follows the operator's explicit body_max_bytes, not the
-// compiled-in default: 16 MiB bodies need at least a 32 MiB retention budget.
 func TestTrafficRetentionMinFollowsExplicitBodyMax(t *testing.T) {
 	dir := t.TempDir()
 	body := retentionModelSection + `traffic:

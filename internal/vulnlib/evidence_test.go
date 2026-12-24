@@ -29,9 +29,6 @@ func preservedLibraryFixture(t *testing.T, body string) (*Library, string, evide
 	return l, caseRoot, p
 }
 
-// The library outlives the project, so its evidence copy must be the preserved
-// object verbatim: a tampered source is refused (dropped), never archived as if
-// it were the proof (F2/D150).
 func TestKeepEvidenceRefusesTamperedPreservedObject(t *testing.T) {
 	l, caseRoot, p := preservedLibraryFixture(t, "the admitted proof")
 	if err := os.WriteFile(filepath.Join(caseRoot, filepath.FromSlash(p.URI)), []byte("tampered bytes!!"), 0o644); err != nil {
@@ -42,8 +39,6 @@ func TestKeepEvidenceRefusesTamperedPreservedObject(t *testing.T) {
 	if len(kept) != 0 || len(dropped) != 1 || dropped[0] != p.URI {
 		t.Fatalf("kept = %v dropped = %v, want the tampered object dropped", kept, dropped)
 	}
-	// No library file may exist for the refused object (empty parent dirs are
-	// harmless; a copied byte is not).
 	err := filepath.WalkDir(filepath.Join(l.root, EvidenceDir), func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -58,8 +53,6 @@ func TestKeepEvidenceRefusesTamperedPreservedObject(t *testing.T) {
 	}
 }
 
-// Healthy preserved objects are copied verbatim, and a later hook call re-checks
-// the library copy instead of trusting it blindly.
 func TestKeepEvidenceVerifiesItsLibraryCopy(t *testing.T) {
 	l, caseRoot, p := preservedLibraryFixture(t, "the admitted proof")
 
@@ -75,8 +68,6 @@ func TestKeepEvidenceVerifiesItsLibraryCopy(t *testing.T) {
 		t.Fatalf("library copy = %q err=%v", b, err)
 	}
 
-	// A tampered library copy is rebuilt from the still-verified preserved
-	// object on the next call; it must not silently stay accepted.
 	if err := os.WriteFile(libPath, []byte("library tampered!"), 0o644); err != nil {
 		t.Fatal(err)
 	}

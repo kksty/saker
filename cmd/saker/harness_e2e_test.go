@@ -1,20 +1,5 @@
 package main
 
-// docs/03 §4.7 长链路验收：真实 harness 下的端到端脚本。
-//
-// 被测链路（不是夹具模拟）：
-//
-//	执行者 run（真实 cyber-harness 会话）
-//	  → bash 里 POST $SAKER_AGENT/declarations 声明事实（账本真值）
-//	  → bash 里 POST $SAKER_AGENT/messages 给 commander
-//	  → hub.PostMessage 在发送时写 IOA（指挥官没有活跃轮次时用
-//	    saker:commander:<projectID> 哨兵）
-//	  → hub 的 IOA observer 观察到记录，记 native_request 并 Wake 决策器
-//	  → 指挥官下一轮从 native inbox 读到消息正文与 fact id
-//
-// 后面三条用例分别覆盖指挥官拿到消息后的 continue / steer / 新意图三条路。
-// 全部用 SAKER_HARNESS_BIN / SAKER_SCAN_BIN 开关；没有二进制时 t.Skip。
-
 import (
 	"bytes"
 	"context"
@@ -44,43 +29,28 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// e2eObserverInterval 是生产装配的轮询间隔：cmd/saker/main.go 对本地宿主
-// observer.Run(ctx, 5*time.Second, ...)。它是 4.7「去抖窗口」之外的另一半
-// 可观察延迟：消息先写进 IOA，observer 下一次 Step 才看到它并 Wake。
 const e2eObserverInterval = 5 * time.Second
 
-// e2eDebounce 是测试缩短后的 decider.Runner.Debounce（生产默认 3s）。
-// Wake(reason) 只是把一轮排进 decider 的 debounce 窗口，窗口走完才调
-// 指挥官；所以从消息被 observer 看到到指挥官开始跑，最多一个 Debounce。
 const e2eDebounce = time.Second
 
-// e2eNativeHeader 是 native inbox 段落的固定标题（internal/api/native_inbox.go）。
 const e2eNativeHeader = "## 未读消息（IOA）"
 
 const e2eHarnessSkip = "set SAKER_HARNESS_BIN and SAKER_SCAN_BIN for the real long-chain acceptance"
 
-// e2eModelCall 是一次 provider 请求里测试关心的部分。
 type e2eModelCall struct {
 	at         time.Time
 	stream     bool
 	lastUser   string
 	toolResult string
-	// allText 是整段请求里所有消息正文的拼接。「新会话只有任务书和挂载事实」
-	// 这类断言要证明旧会话的内容没有随上下文带过来，而 lastUser 只看本轮。
-	allText string
+	allText    string
 }
 
-// e2eGateway 是本地假模型网关：它只决定模型说什么（一条 bash 命令或一句
-// 文本），harness、工具子进程、Saker mux、IOA、账本都是真的。
 type e2eGateway struct {
 	mu     sync.Mutex
 	calls  []e2eModelCall
 	onCall func(call e2eModelCall) e2eReply
 }
 
-// e2eReply 二选一：command 非空时回一个 bash 工具调用，否则回一段文本。
-// wait 非 nil 时先挂住这次模型请求（用来把 run 保持在「运行中」），直到测试
-// 放行或宿主取消请求。
 type e2eReply struct {
 	callID   string
 	command  string
@@ -131,8 +101,6 @@ func (g *e2eGateway) snapshot() []e2eModelCall {
 	return append([]e2eModelCall(nil), g.calls...)
 }
 
-// e2eReadModelCall 提取最后一个非空 user 文本和最后一个 tool 结果。harness
-// 把会话历史整段带上，所以「最后一条」才是本轮输入；旧结果只是历史。
 func e2eReadModelCall(r *http.Request) e2eModelCall {
 	raw, _ := io.ReadAll(r.Body)
 	var req struct {
@@ -213,8 +181,6 @@ func e2eWriteText(w http.ResponseWriter, stream bool, text string) {
 	_, _ = w.Write([]byte("data: [DONE]\n\n"))
 }
 
-// e2eEnv 是一个隔离实例：真实 harness + 真项目 + 真 hub（含 IOA observer 与
-// decider）+ 本地假模型网关。
 type e2eEnv struct {
 	t       *testing.T
 	ctx     context.Context
@@ -234,8 +200,6 @@ func newE2EEnv(t *testing.T, onCall func(call e2eModelCall) e2eReply) *e2eEnv {
 	if bin == "" || scan == "" {
 		t.Skip(e2eHarnessSkip)
 	}
-	// attach 会启动 watcher/observer 协程；t.TempDir 的“清理时必须为空”会成为
-	// 偶发失败，所以像 createOptionsHub 一样 best-effort 删除。
 	root, err := os.MkdirTemp("", "saker-e2e-")
 	if err != nil {
 		t.Fatal(err)
@@ -252,8 +216,6 @@ func newE2EEnv(t *testing.T, onCall func(call e2eModelCall) e2eReply) *e2eEnv {
 	gateway := &e2eGateway{onCall: onCall}
 	modelSrv := httptest.NewServer(gateway)
 
-	// commander 技能由 harness 自己 /skill:commander 展开；不安装它，真实
-	// harness 的指挥官轮会在展开阶段失败，测的就不是 4.7 的链路。
 	if _, err := skills.Install(skills.Commander, filepath.Join(root, ".cyber", "skills")); err != nil {
 		t.Fatal(err)
 	}
@@ -279,9 +241,6 @@ func newE2EEnv(t *testing.T, onCall func(call e2eModelCall) e2eReply) *e2eEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// node.New's second argument is the default node; the local-node id (what
-	// attach/dispatch use for readiness and placement) is set explicitly, like
-	// cmd/saker's boot path does.
 	registry.SetLocalID("local")
 	observer, err := ioa.NewObserver(ioa.New(harness.Endpoint(), harness.Token(), harness.Agent()), filepath.Join(root, "ioa"))
 	if err != nil {
@@ -315,8 +274,6 @@ func newE2EEnv(t *testing.T, onCall func(call e2eModelCall) e2eReply) *e2eEnv {
 	console := httptest.NewServer(h)
 	k.srv.APIBase = console.URL
 	h.cfg.APIBase = console.URL
-	// 只把观察回调接上再启动轮询：先起 observer 会让它把启动前的历史记录当成
-	// 新的调度需求（Observer 用 startedAt 区分，但这里没有更早的记录）。
 	observer.OnRecord = h.onNativeIOA
 	go observer.Run(ctx, e2eObserverInterval, func(err error) { t.Logf("ioa observer: %v", err) })
 
@@ -334,8 +291,6 @@ func newE2EEnv(t *testing.T, onCall func(call e2eModelCall) e2eReply) *e2eEnv {
 	return env
 }
 
-// callConsole 走真实的 hub 路由：/p/<project>/api/...。测试实例没有控制台
-// 令牌门（那不是 4.7 的被测对象），项目 mux 与 handler 都是生产代码。
 func (e *e2eEnv) callConsole(method, path string, body any) *httptest.ResponseRecorder {
 	e.t.Helper()
 	var buf bytes.Buffer
@@ -351,7 +306,6 @@ func (e *e2eEnv) callConsole(method, path string, body any) *httptest.ResponseRe
 	return rec
 }
 
-// callAgent 以给定身份走真实 /agent/<project>/api 面（参与者 curl 的入口）。
 func (e *e2eEnv) callAgent(ident collab.Identity, path string, body any) *httptest.ResponseRecorder {
 	e.t.Helper()
 	var buf bytes.Buffer
@@ -368,10 +322,6 @@ func (e *e2eEnv) callAgent(ident collab.Identity, path string, body any) *httpte
 	return rec
 }
 
-// ensureCommanderSession runs one real commander round so the project has a
-// commander session marker. 4.7 的场景本身是「指挥官派活后执行者跑」，因此
-// 消息写给哨兵时指挥官一定有历史会话；这也让 sentinel→commander 的投影有
-// participant 映射（projectParticipants 只从会话标记/run 行建立映射）。
 func (e *e2eEnv) ensureCommanderSession() {
 	e.t.Helper()
 	d := e.k.dec.Run(e.ctx, "e2e_boot", true)
@@ -408,7 +358,6 @@ func e2eWaitCondition(t *testing.T, timeout time.Duration, what string, cond fun
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// e2eCommanderRuns returns this project's commander run rows in ledger order.
 func e2eCommanderRuns(p *project.Project) []model.Run {
 	out := make([]model.Run, 0)
 	for _, run := range p.Store.Runs() {
@@ -419,10 +368,6 @@ func e2eCommanderRuns(p *project.Project) []model.Run {
 	return out
 }
 
-// liveFactScript 是执行者在一次运行里真正执行的工具脚本：先声明事实，等模型
-// 看到结果后再给指挥官发一条带 fact id 的消息。拆成两个 bash 调用是为了让
-// 「只入账」与「发消息」之间留下可观察的时间窗——4.7 的原口径正是「入账本身
-// 不唤醒指挥官，是那条消息唤醒」。
 type liveFactScript struct {
 	mu            sync.Mutex
 	declaredAt    time.Time
@@ -432,13 +377,8 @@ type liveFactScript struct {
 	declareIssued bool
 	reportIssued  bool
 	sentSeen      bool
-	// reportGate 让测试在「事实已入账」与「给指挥官发消息」之间留一段可任意
-	// 延长的安静窗口：4.7 要证明的是这段窗口里指挥官不会自己动，而不是靠
-	// 两个纳秒级时间戳的先后。
-	reportGate <-chan struct{}
-	// release 让执行者在发完消息后继续「运行中」，直到测试做完断言；这样
-	// run 结束产生的 unowned_result 不会冒充 native_request 去买指挥官一轮。
-	release <-chan struct{}
+	reportGate    <-chan struct{}
+	release       <-chan struct{}
 }
 
 const e2eLiveWorkerMarker = "E2E-LIVE-WORKER"
@@ -468,16 +408,12 @@ func (s *liveFactScript) onCall(call e2eModelCall) e2eReply {
 	defer s.mu.Unlock()
 	switch {
 	case strings.Contains(call.lastUser, e2eLiveWorkerMarker) && strings.Contains(call.toolResult, "@@DECL-END") && !s.reportIssued:
-		// 第一次看到声明结果：记录「事实已入账」的时刻；发消息的工具调用等
-		// 测试放行，好让「只入账」的窗口可以被观察。
 		s.declaredAt = call.at
 		s.reportIssued = true
 		return e2eReply{callID: "e2e-call-report", command: e2eReportScript, wait: s.reportGate}
 	case strings.Contains(call.lastUser, e2eLiveWorkerMarker) && strings.Contains(call.toolResult, "@@E2E-SENT") && !s.sentSeen:
-		// 消息 POST 已完成（工具输出里有 @@E2E-SENT），此后才会被 observer 看到。
 		s.sentAt = call.at
 		s.sentSeen = true
-		// 不结束这一轮：让「运行中」成立，直到断言完成（或宿主取消请求）。
 		return e2eReply{text: "worker done", wait: s.release}
 	case strings.Contains(call.lastUser, e2eLiveWorkerMarker) && !s.declareIssued:
 		s.declareIssued = true
@@ -493,21 +429,6 @@ func (s *liveFactScript) onCall(call e2eModelCall) e2eReply {
 	}
 }
 
-// 真实 harness 下「运行中入账 → 一次去抖窗口内到达指挥官」。
-//
-// 可观察上界来自实现本身：
-//   - 消息由 PostMessage 在发送时写进 IOA（hub.postMessage）；
-//   - hub 的 observer 每 5s 轮询一次（cmd/saker/main.go），看到记录后
-//     NoteCommanderNativeMailAt（写 native_request）并 dec.Wake("message")；
-//   - decider.Runner 的 Wake 只排队，debounce 窗口（生产 3s，本测试 1s）走完
-//     才调指挥官；之后才是启动 harness 会话/拼提示词的开销。
-//
-// 因此这里断言「消息发送可见」到「指挥官模型请求到达」≤ observer 间隔 +
-// debounce + 3s 余量；这不是一个碰巧够大的 sleep，而是三个实现常量的和。
-//
-// 账本消息行正在退役（4.4 步骤 6）：这里不读 Store.Messages，只认 IOA 投影里
-// 的那一条记录；消息身份也按 nativeMessageIdentity 的规则取 envelope id，
-// 回退 IOA transport id。
 func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testing.T) {
 	release := make(chan struct{})
 	reportGate := make(chan struct{})
@@ -527,7 +448,6 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 	if err != nil {
 		t.Fatalf("start executor run: %v", err)
 	}
-	// 声明完成即写入账本；执行者此时仍在运行（脚本在发完消息后挂住本轮）。
 	e2eWaitCondition(t, 60*time.Second, "the executor's in-run declaration", func() bool {
 		_, ok := env.p.Store.FindDeclaration(in.ID, "", "e2e-live")
 		return ok
@@ -548,8 +468,6 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 		defer script.mu.Unlock()
 		return !script.declaredAt.IsZero()
 	})
-	// 安静窗口：事实已经入账，消息还没发出。此时指挥官只能有启动时那一轮；
-	// 没有任何 native inbox 段落的请求。这就是 4.7 的「入账本身不唤醒」。
 	if runs := e2eCommanderRuns(env.p); len(runs) != 1 {
 		t.Fatalf("a fact declaration bought a commander round before the message: %+v", runs)
 	}
@@ -558,11 +476,9 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 			t.Fatalf("commander received native mail before the executor sent it:\n%s", e2eClip(call.lastUser, 2000))
 		}
 	}
-	// 只在测试放行之后才真正 POST 那条消息；从这一刻起才允许观察者唤醒。
 	reportAt := time.Now()
 	close(reportGate)
 
-	// 发送时写 IOA：记录的目标是项目作用域的 commander 哨兵，正文里带 fact id。
 	var record ioa.Record
 	recordDeadline := time.Now().Add(30 * time.Second)
 	for {
@@ -581,8 +497,6 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 	}
 	identity := e2eNativeIdentity(record)
 
-	// observer 的轮询间隔是 5s，Wake 之后还要走一个 debounce 窗口；等指挥官
-	// 请求真正到达网关，再断言它的输入内容与时间上界。
 	e2eWaitCondition(t, 20*time.Second, "the commander round carrying the native message", func() bool {
 		script.mu.Lock()
 		defer script.mu.Unlock()
@@ -602,13 +516,11 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 		}
 		t.Fatalf("commander never received the native message; calls=%v", calls)
 	}
-	// 所有带 native inbox 段的指挥官请求都必须发生在消息放行之后。
 	for _, call := range env.gateway.snapshot() {
 		if strings.Contains(call.lastUser, e2eNativeHeader) && call.at.Before(reportAt) {
 			t.Fatalf("commander received native mail before it was sent: %v < %v", call.at, reportAt)
 		}
 	}
-	// 下一轮输入真的带上了消息正文、fact id 与应用身份 message_id。
 	for _, want := range []string{
 		e2eNativeHeader,
 		"运行中入账事实 fact=" + fact.ID,
@@ -627,9 +539,6 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 		t.Logf("in-run fact %s reached the commander in %s (bound %s; send tool result at %s)",
 			fact.ID, elapsed, upper, sentAt.Format(time.RFC3339Nano))
 	}
-	// 指挥官轮次跑完并消费了 native_request：同一封邮件不会在下一轮重复
-	// 唤醒（store 的 NativeMailThrough）。这里只排除 native_request，执行者
-	// 还在跑，不能要求整个 attention 为空。
 	e2eWaitCondition(t, 20*time.Second, "the native_request round to settle", func() bool {
 		runs := e2eCommanderRuns(env.p)
 		return len(runs) >= 2 && runs[len(runs)-1].Status != model.RunRunning
@@ -638,16 +547,11 @@ func TestHarnessLiveFactDeclarationReachesCommanderWithinDebounceWindow(t *testi
 	if last := commanderRuns[len(commanderRuns)-1]; last.Status != model.RunDone {
 		t.Fatalf("the native_request round did not finish cleanly: %+v", last)
 	}
-	// 轮末的 CompleteCommanderAttention 比 run 行落盘晚一步；等这一步完成，
-	// 同一封邮件才不会在下一轮重复唤醒（store 的 NativeMailThrough）。
 	e2eWaitCondition(t, 10*time.Second, "native_request to be consumed by the round", func() bool {
 		return !e2eHasReason(env.p.Store.CommanderAttention(), "native_request")
 	})
 }
 
-// continue 路径：执行者因空转被控制面停下（pending + watchdog 戳）后，指挥官
-// 发来的消息在发送时写进 IOA；操作员 continue 续跑时，下一轮从 native inbox
-// 读到它，旧 harness 会话保留。
 func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 	script := &continueScript{block: make(chan struct{})}
 	env := newE2EEnv(t, script.onCall)
@@ -662,14 +566,6 @@ func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start executor run: %v", err)
 	}
-	// harness 会话标记先落盘（运行开始即写），随后模型请求被网关挂住。
-	// Wait for the FIRST MODEL REQUEST, not just the opened session: a cancel that
-	// lands between OpenSession and the accepted turn takes the "first turn never
-	// submitted" branch, which closes the session and removes the marker — the
-	// resume this case exercises would have no trajectory to point at. The fake
-	// gateway only sees the request after the host accepted the turn, so
-	// firstSeen is that proof (the ledger's SessionTurn is written only when the
-	// executor returns, i.e. after the cancel).
 	caseDir := filepath.Join(env.p.CaseDir, in.ID)
 	e2eWaitCondition(t, 30*time.Second, "the harness session marker and accepted turn", func() bool {
 		_, err := os.Stat(filepath.Join(caseDir, ".saker", "aop-session.json"))
@@ -684,8 +580,6 @@ func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 	if !ok || oldRun.Status != model.RunRunning || oldRun.SessionID == "" {
 		t.Fatalf("precondition run = %+v", oldRun)
 	}
-	// 用 model_stall 而不是 watchdog 原因取消：前者同样留下 watchdog 戳并
-	// 允许 continue，但不会触发 redispatchAfterCancel 自动再起一轮。
 	if err := env.k.srv.CancelRunWithCause(runID, model.CancelCauseModelStall, "E2E 模拟空转停止"); err != nil {
 		t.Fatalf("cancel executor run: %v", err)
 	}
@@ -698,7 +592,6 @@ func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 		return ok && cur.Status == model.StatusPending && cur.StoppedBy == model.StopActorWatchdog
 	})
 
-	// 指挥官在目标没有活跃 run 时发消息：发送时写 IOA（目标哨兵），不进账本队列。
 	ident := env.commanderSendIdentity()
 	rec := env.callAgent(ident, "/messages", map[string]any{
 		"to": collab.ParticipantID(in.ID), "kind": "question",
@@ -722,8 +615,6 @@ func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 		}
 		return false
 	})
-	// 取消与续跑都读同一个会话标记；等标记可读（canonical CanResume）再 continue，
-	// 避免在写标记的瞬间读到“没有可续会话”。
 	e2eWaitCondition(t, 10*time.Second, "the harness session marker to be resumable", func() bool {
 		return aopexec.CanResume(caseDir)
 	})
@@ -766,15 +657,12 @@ func TestHarnessContinueRunKeepsIoaInboxMessage(t *testing.T) {
 			t.Fatalf("continued run input misses %q:\n%s", want, e2eClip(prompt, 4000))
 		}
 	}
-	// 消息只被注入一次：游标推进到这条记录，记录本身仍在 IOA（没丢）。
 	if cursor := env.p.Store.NativeInboxCursor(participant); cursor != inbox.IOAMessageID {
 		t.Fatalf("native cursor = %q, want %q", cursor, inbox.IOAMessageID)
 	}
 	t.Logf("continue: session %s kept; message_id=%s injected once", newRun.SessionID, e2eNativeIdentityOfMessage(inbox))
 }
 
-// steer 路径：执行者仍在运行（正被模型请求挂住）时操作员 steer，旧 run 被
-// 取消、新 run 续同一会话；steer 的指示与引用事实出现在下一轮输入里。
 func TestHarnessSteerRunResumesSessionAndCarriesInstruction(t *testing.T) {
 	script := &steerScript{block: make(chan struct{})}
 	env := newE2EEnv(t, script.onCall)
@@ -842,9 +730,6 @@ func TestHarnessSteerRunResumesSessionAndCarriesInstruction(t *testing.T) {
 		newRun.SessionID, len(prompt))
 }
 
-// 新意图路径：新会话只有任务书与挂载事实。执行者前一 run 声明的事实通过
-// from_fact_ids 挂到新意图；新 run 的 provider 请求里能看到 fact id 与摘要，
-// 但看不到父 run 的会话内容。
 func TestHarnessNewIntentStartsWithOnlyBriefAndMountedFacts(t *testing.T) {
 	script := &newIntentScript{}
 	env := newE2EEnv(t, script.onCall)
@@ -917,7 +802,6 @@ func TestHarnessNewIntentStartsWithOnlyBriefAndMountedFacts(t *testing.T) {
 			t.Fatalf("child prompt misses %q:\n%s", want, e2eClip(childCall.lastUser, 4000))
 		}
 	}
-	// 新会话：整段请求里不应出现父 run 的任务文本或父会话消息。
 	if strings.Contains(childCall.allText, "E2E-NEWINT-PARENT") {
 		t.Fatalf("child request carries the parent session's task text:\n%s", e2eClip(childCall.allText, 4000))
 	}
@@ -925,8 +809,6 @@ func TestHarnessNewIntentStartsWithOnlyBriefAndMountedFacts(t *testing.T) {
 		parentRun.SessionID, childRun.SessionID, len(childCall.lastUser), fact.ID)
 }
 
-// e2eFindNativeRecord 在 hub 观察到的记录里找一条「发给本项目指挥官哨兵、
-// 正文含 factID」的 v1 message。消息身份只从 IOA 记录取，不依赖账本消息行。
 func e2eFindNativeRecord(h *hub, projectID, factID string) (ioa.Record, bool) {
 	records, err := h.nativeIOARecords()
 	if err != nil {
@@ -948,8 +830,6 @@ func e2eFindNativeRecord(h *hub, projectID, factID string) (ioa.Record, bool) {
 	return ioa.Record{}, false
 }
 
-// e2eNativeIdentity mirrors api.nativeMessageIdentity: the v1 envelope event id
-// is what the receiving model quotes; the transport id is only the cursor key.
 func e2eNativeIdentity(rec ioa.Record) string {
 	if rec.Envelope != nil && strings.TrimSpace(rec.Envelope.ID) != "" {
 		return rec.Envelope.ID
@@ -973,9 +853,6 @@ func e2eHasReason(batch store.AttentionBatch, code string) bool {
 	return false
 }
 
-// commanderSendIdentity mints the same shape of credential StartCommander gives
-// a live commander session, so a test can drive the real participant route as
-// the commander without scraping the private token.
 func (e *e2eEnv) commanderSendIdentity() collab.Identity {
 	e.t.Helper()
 	ident, err := e.h.cfg.Collab.Issue(collab.Identity{
@@ -987,8 +864,6 @@ func (e *e2eEnv) commanderSendIdentity() collab.Identity {
 	return ident
 }
 
-// continueScript keeps the first executor run in flight until it is canceled,
-// then records the continuation prompt.
 type continueScript struct {
 	mu             sync.Mutex
 	block          <-chan struct{}
@@ -1013,7 +888,6 @@ func (s *continueScript) onCall(call e2eModelCall) e2eReply {
 	}
 }
 
-// steerScript declares the fact, then keeps the run alive until the test steers.
 type steerScript struct {
 	mu            sync.Mutex
 	block         <-chan struct{}
@@ -1042,7 +916,6 @@ func (s *steerScript) onCall(call e2eModelCall) e2eReply {
 	}
 }
 
-// newIntentScript records the child run's provider request.
 type newIntentScript struct {
 	mu            sync.Mutex
 	declareIssued bool
@@ -1076,8 +949,6 @@ func e2eClip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// e2eDiagnostics is failure-only evidence: what the run did, what the fake
-// gateway saw, and what the real IOA observer recorded.
 func e2eDiagnostics(env *e2eEnv, intentID, runID string) string {
 	var b strings.Builder
 	if run, ok := env.p.Store.GetRun(runID); ok {

@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// findSessionBash returns the POSIX shell the harness host would use. On Windows
-// the first `bash` on PATH is often WSL's (it cannot see the Windows working
-// directory), so prefer Git's bash and reject a Linux kernel.
 func findSessionBash(t *testing.T) (string, string) {
 	t.Helper()
 	candidates := []string{}
@@ -36,9 +33,8 @@ func findSessionBash(t *testing.T) (string, string) {
 			continue
 		}
 		if runtime.GOOS == "windows" && strings.Contains(strings.ToLower(string(out)), "linux") {
-			continue // WSL: /mnt/c paths, not the session case
+			continue
 		}
-		// Git's POSIX tools (sed, dirname, cat) live next to usr\bin\bash.exe.
 		dir := filepath.Dir(p)
 		if filepath.Base(dir) == "bin" {
 			if sib := filepath.Join(filepath.Dir(dir), "usr", "bin"); fileExists(sib) {
@@ -56,16 +52,6 @@ func fileExists(path string) bool {
 	return err == nil && st.IsDir()
 }
 
-// The shell init is how a session gets $SAKER_AUTH/$SAKER_BATTLE without reading or
-// exporting anything. It must resolve the caller's case from the working
-// directory (including a subdirectory) and carry no secret of its own.
-//
-// Scope: this exercises the script through a real bash, which honors BASH_ENV.
-// It does NOT represent the production path: the harness runs commands in an
-// embedded POSIX sh that never reads BASH_ENV, so the script is not sourced
-// there and the session's $SAKER_* stay empty. Product coverage of that path has to
-// run through the harness bash tool with an injected environment; this test only
-// pins the script's own logic.
 func TestSessionEnvScriptExportsTheCallersCredential(t *testing.T) {
 	bash, toolsDir := findSessionBash(t)
 	data := t.TempDir()
@@ -92,7 +78,6 @@ func TestSessionEnvScriptExportsTheCallersCredential(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(bash, "-c", `printf '%s\n%s\n%s\n%s\n' "$SAKER_AUTH" "$SAKER_AGENT" "$SAKER_BATTLE" "$SAKER_SELF"`)
 		cmd.Dir = dir
-		// A minimal env: BASH_ENV plus PATH (sed/dirname/cat come from Git).
 		cmd.Env = []string{
 			"PATH=" + toolsDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"BASH_ENV=" + filepath.ToSlash(envPath),
@@ -117,7 +102,6 @@ func TestSessionEnvScriptExportsTheCallersCredential(t *testing.T) {
 		}
 	}
 
-	// The script itself carries no token; the credential comes from the case.
 	raw, err := os.ReadFile(envPath)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +111,6 @@ func TestSessionEnvScriptExportsTheCallersCredential(t *testing.T) {
 	}
 }
 
-// Reinstalling an unchanged script must not churn the file.
 func TestWriteSessionEnvIsIdempotent(t *testing.T) {
 	data := t.TempDir()
 	first, err := writeSessionEnv(data)

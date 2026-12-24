@@ -1,18 +1,5 @@
 package settings
 
-// The tool API gateway (cyber-harness exts/gateway) binds external APIs to the
-// scan node's existing clients: `gateway.<instance>` holds the upstream
-// address, kind and credentials, and `cyberhub.proxy` selects a Clash instance
-// or a proxy URL. The console edits that fragment as YAML because the service
-// schemas belong to the harness and every instance differs (base_url/key,
-// office url/refresh/strategy, shodan-idb enabled only).
-//
-// The read path masks the harness's secret fields (key/url/proxy) and a proxy
-// URL with userinfo; the save path restores them from the stored document, so a
-// round trip cannot overwrite a working credential with the mask. Invalid shapes
-// and unknown fields are rejected here; the scan's own offline validator is the
-// final authority on what the host will accept.
-
 import (
 	"bytes"
 	"errors"
@@ -24,22 +11,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ErrGatewayConfig marks a rejected gateway document: the API answers 400 with
-// the reason and nothing is written.
 var ErrGatewayConfig = errors.New("工具 API 网关配置无效")
 
-// GatewayInput is one console save of the editable gateway document.
 type GatewayInput struct {
 	Document string `json:"document"`
 }
 
-// SaveGateway replaces the `gateway` section and `cyberhub.proxy` with the
-// submitted document, leaving every other section of cyber.yaml untouched.
-//
-// A `***` in key/url/proxy keeps the stored value; deleting the line removes
-// it. validate, when present, runs the scan binary's offline validator against
-// the candidate sections before anything is written, and its text is returned
-// with stored and submitted credentials redacted.
 func (s *Store) SaveGateway(in GatewayInput, validate func([]byte) error) (bool, error) {
 	if s.harness == "" {
 		return false, fmt.Errorf("%w：没有 harness 配置路径，设置 SAKER_HARNESS_CONFIG", ErrGatewayConfig)
@@ -182,8 +159,6 @@ func validateGatewayInstances(gateway *yaml.Node) error {
 	return nil
 }
 
-// validGatewayName mirrors cyber-harness exts/gateway kindName: an instance name
-// must survive a round trip as a YAML key without separators.
 func validGatewayName(name string) bool {
 	return name != "" && strings.TrimSpace(name) == name && !strings.ContainsAny(name, ". /\\\t\r\n")
 }
@@ -210,8 +185,6 @@ func rejectDuplicateGatewayKeys(node *yaml.Node, path string) error {
 	return nil
 }
 
-// mergeGatewaySecrets restores a masked placeholder from the stored document. A
-// placeholder with no stored value is an error, not a silent drop.
 func (s *Store) mergeGatewaySecrets(gateway *yaml.Node, proxy *string, doc *yaml.Node) error {
 	stored := sectionNode(doc, "gateway")
 	for i := 0; i+1 < len(gateway.Content); i += 2 {
@@ -246,8 +219,6 @@ func (s *Store) mergeGatewaySecrets(gateway *yaml.Node, proxy *string, doc *yaml
 func gatewayChanged(doc, gateway *yaml.Node, proxy string) (bool, error) {
 	var stored, candidate map[string]any
 	if node := sectionNode(doc, "gateway"); node != nil {
-		// A shape the harness would reject is worth replacing: treat a decode
-		// failure as a change instead of reporting "nothing to save".
 		if node.Kind != yaml.MappingNode || node.Decode(&stored) != nil {
 			return true, nil
 		}
@@ -307,8 +278,6 @@ func gatewayCandidate(gateway *yaml.Node, proxy string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// redactGatewayText keeps stored and submitted credentials out of a validator
-// message the console displays.
 func (s *Store) redactGatewayText(text string, gateway *yaml.Node, proxy string) string {
 	text = s.redactSecrets(text)
 	for i := 0; i+1 < len(gateway.Content); i += 2 {
@@ -324,8 +293,6 @@ func (s *Store) redactGatewayText(text string, gateway *yaml.Node, proxy string)
 	return text
 }
 
-// yamlMessage trims a decoder error to its first line: the operator needs the
-// line number and the reason, not a multi-line dump.
 func yamlMessage(err error) string {
 	message := strings.TrimSpace(err.Error())
 	if line, _, found := strings.Cut(message, "\n"); found {

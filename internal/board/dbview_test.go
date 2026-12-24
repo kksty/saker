@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// BuildFromDB exists so a caller that already froze a ledger clone (a report
-// input moment) can derive the board view and source digest from that clone
-// instead of taking a second Snapshot. It must be exactly Build's view for the
-// same ledger state, including the content digest the report list compares.
 func TestBuildFromDBSameViewAsBuild(t *testing.T) {
 	root := t.TempDir()
 	st, err := store.Open(filepath.Join(root, "ledger.json"))
@@ -32,7 +28,6 @@ func TestBuildFromDBSameViewAsBuild(t *testing.T) {
 
 	live := Build(st, 20)
 	frozen := BuildFromDB(st.Snapshot(), 20)
-	// GeneratedAt is the wall clock at each call, not ledger content.
 	live.GeneratedAt, frozen.GeneratedAt = time.Time{}, time.Time{}
 	if !reflect.DeepEqual(live, frozen) {
 		t.Fatalf("BuildFromDB differs from Build for the same ledger:\nlive=%+v\nfrozen=%+v", live, frozen)
@@ -42,10 +37,6 @@ func TestBuildFromDBSameViewAsBuild(t *testing.T) {
 	}
 }
 
-// A clone frozen by PreparePurposeInput does not run Snapshot's DataHash lift,
-// so BuildFromDB has to read the watermark from Memory. The digest must still
-// equal what the report list computes from the live store for the same moment:
-// otherwise every new report would immediately read as stale.
 func TestBuildFromDBFrozenPurposeInputKeepsContentDigest(t *testing.T) {
 	root := t.TempDir()
 	st, err := store.Open(filepath.Join(root, "ledger.json"))

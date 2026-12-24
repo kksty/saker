@@ -8,13 +8,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// A turn's final usage is the harness's own summary and already includes the
-// evaluator's tokens. Saker must record that provenance and the evaluator route
-// without adding the evaluator again: a status verdict after the turn terminal
-// must not change a single token.
-// The evaluator wrapper sums tokens without forwarding the executor's requests
-// field. A fixture with that field present misses a regression that clears the
-// observed request count when the turn summary arrives.
 func TestTurnUsageRecordsEvaluatorAttributionAndSource(t *testing.T) {
 	var res executor.Result
 
@@ -54,8 +47,6 @@ func TestTurnUsageRecordsEvaluatorAttributionAndSource(t *testing.T) {
 	}
 }
 
-// A final terminal without a usage payload (a cancellation or a build that only
-// reports per-call events) must keep the observed subtotal and its provenance.
 func TestTurnTerminalWithoutUsageKeepsObservedSource(t *testing.T) {
 	var res executor.Result
 	absorb(&res, event(&pb.Event{Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{
@@ -69,8 +60,6 @@ func TestTurnTerminalWithoutUsageKeepsObservedSource(t *testing.T) {
 
 func TestAOPUsageRetainsMeasuredSplitWhenTotalIsOmitted(t *testing.T) {
 	var res executor.Result
-	// Both the call and the final snapshot may omit total_tokens. A zero
-	// final total otherwise overwrites the call subtotal at settlement.
 	absorb(&res, event(&pb.Event{Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{
 		InputTokens: 100, OutputTokens: 20,
 		Detail: map[string]uint64{"requests": 1, "cache_read": 70},

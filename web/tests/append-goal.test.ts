@@ -1,7 +1,3 @@
-// The explicit "追加目标并继续" action (internal/api/goal_continue.go): one
-// idempotency key per submitted draft, kept through retries, replaced when the
-// content changes; the exact server error copy plus the retry/human distinction;
-// and the success receipt. Pure helpers only — the dialog wiring is React.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -29,16 +25,12 @@ test('a retry reuses the same idempotency key; editing the content makes a new o
   const first = appendGoalKeyFor(null, draft(), generate)
   assert.equal(first.key, 'k1')
   assert.equal(generated, 1)
-  // Retrying the same (even whitespace-padded) draft is the same request.
   const retry = appendGoalKeyFor(first, draft({ statement: '  证明后台存在未授权访问  ' }), generate)
   assert.equal(retry.key, 'k1')
   assert.equal(generated, 1, 'a retry must not mint a new key')
-  // Editing the endpoint is a NEW goal; reusing the key would answer 409
-  // goal_idempotency_conflict server-side.
   const edited = appendGoalKeyFor(retry, draft({ statement: '证明后台存在未授权访问（补充条件）' }), generate)
   assert.equal(edited.key, 'k2')
   assert.notEqual(edited.fingerprint, retry.fingerprint)
-  // The start point is part of the submitted content too.
   const started = appendGoalKeyFor(edited, draft({ statement: '证明后台存在未授权访问（补充条件）', start: '已有测试账号' }), generate)
   assert.equal(started.key, 'k3')
 })
@@ -52,7 +44,6 @@ test('the request body is trimmed and omits an empty start', () => {
     appendGoalRequest(draft({ statement: '终点', start: ' 起点状态 ' }), 'key-1'),
     { statement: '终点', start: '起点状态', idempotency_key: 'key-1' },
   )
-  // Fingerprint follows the same normalisation.
   assert.equal(appendGoalFingerprint(draft({ statement: ' 目标 ' })), appendGoalFingerprint(draft({ statement: '目标' })))
 })
 
@@ -100,7 +91,6 @@ test('an idempotency conflict is not retried with the same content', () => {
   assert.equal(failure.code, 'goal_idempotency_conflict')
   assert.equal(failure.retryable, false)
   assert.match(failure.hint ?? '', /核对内容/)
-  // The server's message is the exact copy shown to the operator.
   assert.match(failure.message, /上次提交不同/)
 })
 

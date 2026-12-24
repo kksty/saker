@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A fact written by a direction that has not settled is frozen at its current
-// assertion version and carried forward: refusing it blocked the real-time
-// relay, so the next round could only mount older facts while fresh knowledge
-// travelled through the commander's transcription. The freeze pins the version
-// and a later correction surfaces as premise_changed.
 func TestUnsettledPremiseSourceDispatchesWithAGapAndNotice(t *testing.T) {
 	s, p := newBindingServer(t)
 	src, err := p.Store.CreateIntent(model.Intent{Title: "来源意图", Description: "还在跑"})
@@ -33,8 +28,6 @@ func TestUnsettledPremiseSourceDispatchesWithAGapAndNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Readiness reports the row as it stands and carries the reminder on
-	// Notice, not as a refusal.
 	ready := s.readiness(p.Store.Snapshot(), down, false)
 	if len(ready.Premises) != 1 {
 		t.Fatalf("readiness premises = %d, want 1", len(ready.Premises))
@@ -63,9 +56,6 @@ func TestUnsettledPremiseSourceDispatchesWithAGapAndNotice(t *testing.T) {
 		}
 	}
 	waitRun(t, p, runID)
-	// The carried-forward state is recorded as a dispatch gap in the run
-	// journal, the same surface the evidence-chain gaps use: the direction ran,
-	// and the record says it ran without a settled producer.
 	deadline := time.Now().Add(2 * time.Second)
 	found := false
 	for !found && time.Now().Before(deadline) {
@@ -90,9 +80,6 @@ func TestUnsettledPremiseSourceDispatchesWithAGapAndNotice(t *testing.T) {
 		t.Fatalf("board glance kind = %q, want dispatch_gap", saved.LastEventKind)
 	}
 
-	// Control: once the source has settled, the same readiness path carries no
-	// notice — the reminder above is about the producer, not about the row's
-	// review state.
 	if _, err := p.Store.UpdateIntent(src.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
 		t.Fatal(err)
 	}

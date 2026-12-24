@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// A live child has a real peak working set; the reader must return it, not a
-// placeholder. The helper is this test binary itself, so the expected process
-// name is known and the child cannot exit on its own within the window.
 func TestWindowsPeakRSSReadsARealChild(t *testing.T) {
 	if os.Getenv("SAKER_PEAK_HELPER") == "1" {
 		time.Sleep(60 * time.Second)
@@ -40,9 +37,6 @@ func TestWindowsPeakRSSReadsARealChild(t *testing.T) {
 	}
 }
 
-// A PID that cannot be opened is unavailable with a reason. Reporting 0 bytes
-// would read as "it stayed tiny" in exactly the case where the process is gone
-// and nothing was measured.
 func TestWindowsPeakRSSReportsUnavailableInsteadOfZero(t *testing.T) {
 	peak := windowsPeakRSS(0x7ffffff0)
 	if peak.Available {
@@ -56,9 +50,6 @@ func TestWindowsPeakRSSReportsUnavailableInsteadOfZero(t *testing.T) {
 	}
 }
 
-// The job object is what makes a tool-spawned PoC process visible: it is a
-// grandchild of the scan node, never a direct child of saker. This asserts the
-// sample path finds a job member by membership, not by executable name.
 func TestChildPeakRSSIncludesJobMembers(t *testing.T) {
 	if os.Getenv("SAKER_PEAK_HELPER") == "1" {
 		time.Sleep(60 * time.Second)
@@ -77,7 +68,6 @@ func TestChildPeakRSSIncludesJobMembers(t *testing.T) {
 		t.Skipf("this Windows host refuses job assignment (nested job): %v", err)
 	}
 
-	// roots is empty on purpose: only job membership can find the helper.
 	peaks := childPeakRSS(nil)
 	for _, p := range peaks {
 		if p.PID != cmd.Process.Pid {

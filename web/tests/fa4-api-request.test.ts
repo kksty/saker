@@ -1,8 +1,3 @@
-// FA4 transport contract: the shared request layer keeps its existing error
-// semantics (ApiError status/code, 401 redirect) while gaining two modern
-// capabilities: every query string is built with URLSearchParams, and a read can
-// be cancelled with an AbortSignal (optionally with an AbortSignal.timeout
-// deadline). These tests mock fetch; no network and no browser are involved.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { api, ApiError } from '../src/lib/api.ts'
@@ -14,8 +9,6 @@ interface Call {
   init?: RequestInit
 }
 
-/** A minimal window: the console only reads the project from the pathname and
- *  uses location.assign for the login redirect. */
 function withWindow<T>(pathname: string, fn: (redirects: string[]) => Promise<T>): Promise<T> {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const redirects: string[] = []
@@ -53,7 +46,6 @@ function recordingFetch(calls: Call[], body = '{"events":[]}'): (url: string, in
   }
 }
 
-/** Rejects with the signal reason as soon as the signal aborts. */
 function abortableFetch(): (url: string, init?: RequestInit) => Promise<Response> {
   return (_url, init) =>
     new Promise<Response>((_resolve, reject) => {
@@ -80,8 +72,6 @@ test('reads forward the caller signal and encode every query with URLSearchParam
 
       assert.equal(calls[0].url, '/p/fixture/api/runs/r_1/events?limit=100&include_input=true')
       assert.equal(calls[0].init?.signal, controller.signal)
-      // Space becomes +, & and = inside a value stay encoded: no hand-built
-      // query string can lose them.
       assert.equal(
         calls[1].url,
         '/p/fixture/api/traffic/flows?q=a+b%26c%3Dd&offset=0&limit=100',
@@ -116,12 +106,6 @@ test('timeoutMs aborts with TimeoutError, not AbortError', async () => {
   const restore = mockFetch(abortableFetch())
   try {
     await withWindow('/p/fixture/', async () => {
-      // AbortSignal.timeout's timer is unref'd. Under `node --test` nothing else
-      // holds the event loop while this awaits, so the deadline could be cut off
-      // before it fires and the awaited rejection never arrived ("Promise
-      // resolution is still pending but the event loop has already resolved").
-      // The keepalive is harness plumbing: it stands in for the timer loop a
-      // browser keeps alive, and does not change the code under test.
       const keepalive = setInterval(() => {}, 1000)
       try {
         await assert.rejects(
@@ -178,7 +162,6 @@ test('the context write forwards the signal and keeps the 409 code and 401 redir
     restore()
   }
 
-  // 401 is a login redirect, and the return path survives URL encoding whole.
   restore = mockFetch(async () => new Response('{}', { status: 401 }))
   try {
     await withWindow('/p/fixture/', async (redirects) => {

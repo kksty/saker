@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// The binding is a human decision written to project.json: bound nodes are an
-// allowlist, the default must be one of them, and an empty list is legal only
-// with an empty default (nothing can run yet).
 func TestSetNodeBindingValidates(t *testing.T) {
 	p := &Project{Dir: t.TempDir()}
 	if p.BindingConfigured() {

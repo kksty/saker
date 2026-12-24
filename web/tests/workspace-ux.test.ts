@@ -24,7 +24,6 @@ before(async () => {
       enforce: 'pre',
       transform(_, id) {
         if (!id.endsWith('/packages/ui/src/sheet.tsx')) return
-        // The test renderer has no DOM to mount the Radix portal into.
         return `
           import { createElement } from 'react'
           export const Sheet = ({open, children}) => open ? children : null
@@ -50,8 +49,6 @@ before(async () => {
   const client = await server.ssrLoadModule('/src/lib/api.ts')
   api = client.api
   api.reportSnapshot = async () => ({ facts: [] })
-  // The generation path asks for the full evidence check; these tests mock the
-  // light precheck per case, so route the full call through the same stub.
   api.reportPrecheckEvidence = () => api.reportPrecheck()
   ApiError = client.ApiError
   const listeners = new Map<string, Set<() => void>>()
@@ -320,7 +317,6 @@ test('a failed precheck read stops generation and says 预检不可用 instead o
   assert.equal(posts, 0, 'a failed precheck must not silently fall back to generating')
   assert.ok(text.includes('预检不可用'))
   assert.ok(text.includes('预检请求超时'))
-  // 仍要生成 is the operator's explicit way through the missing check.
   const proceed = renderer!.root.findAllByType('button').find(node => node.children.includes('仍要生成'))!
   assert.ok(proceed, 'the unavailable branch must offer an explicit proceed')
   await act(async () => { await proceed.props.onClick() })
@@ -350,7 +346,6 @@ test('the precheck names the facts no report cites and the reports it could not 
   const link = renderer!.root.findAllByType('a').find(node => String(node.props.href).includes('fact=f_never'))
   assert.ok(link, 'an unreported fact row must carry its record address')
   assert.equal(link!.props.href, '?view=graph&fact=f_never')
-  // A report that could not be read is named, not counted as zero.
   assert.ok(text.includes('rep_bad'))
   assert.ok(text.includes('rep_failed'))
 })
@@ -410,8 +405,6 @@ test('the report preview renders a merged finding once and links each source', a
   const open = renderer!.root.findAllByType('button').find(node => node.props['data-report-id'] === 'rep_shape')!
   await act(async () => { open.props.onClick() })
   const text = JSON.stringify(renderer!.toJSON())
-  // The duplicate source belongs to the same finding and keeps its own
-  // assertion version and evidence links.
   assert.equal(renderer!.root.findAllByProps({'data-testid': 'report-finding'}).length, 1)
   assert.ok(text.includes('描述正文：管理端口暴露。'))
   assert.ok(text.includes('测试记录显示管理端口公开。'))
@@ -422,7 +415,6 @@ test('the report preview renders a merged finding once and links each source', a
   assert.ok(text.includes('断言 v4'))
   assert.ok(text.includes('vr_1'))
   assert.ok(text.includes('在测试实例复现成功'))
-  // No report-side grade, no confirmed/candidate state, no fixed-section tally.
   assert.ok(!text.includes('分级'))
   assert.ok(!text.includes('confirmed'))
   assert.ok(!text.includes('candidate'))
@@ -449,7 +441,6 @@ test('a report id that is not in the list says so instead of opening the first r
     renderer!.root.findByProps({'data-testid': 'report-not-found'})
     assert.ok(text.includes('没有找到这份报告'))
     assert.ok(text.includes('rep_gone'))
-    // A stale link must not swap in the first row or fetch another report's body.
     assert.deepEqual(fetched, [])
     assert.ok(!text.includes('FIRST BODY'))
     const row = renderer!.root.findAllByType('button').find(node => node.props['data-report-id'] === 'rep_first')!
@@ -459,8 +450,6 @@ test('a report id that is not in the list says so instead of opening the first r
   }
 })
 
-// Candidates from an executor can already have an execution record. The detail
-// must explain the source requirements without attributing them to the commander.
 test('battlefield knowledge explains each candidate by its recorded origin', async () => {
   const candidate = {
     status: 'candidate', when: '示例条件', outcome: 'success', tags: [],
@@ -487,10 +476,6 @@ test('battlefield knowledge explains each candidate by its recorded origin', asy
   assert.doesNotMatch(body(), /执行者已声明这条知识/)
 })
 
-// A substantive text edit of a confirmed entry drops it back to candidate (the
-// confirmation receipt belongs to the content version, not to the writer's
-// role), and the detail says why. The entry's curation history is readable in
-// place, with who filed each act and the reason a retirement carried.
 test('battlefield knowledge shows curation records and the edit that demoted it', async () => {
   const base = {
     status: 'candidate', when: '示例条件', outcome: 'success', tags: [], content_version: 2,

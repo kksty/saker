@@ -1,9 +1,3 @@
-// Overlapping request states (lib/authorization-overlap.ts).
-//
-// Two real rows from the sampled ledger: a request dismissed while its
-// resolution says the work resumed, and a still-pending request whose body
-// opens with 【报告已交付】. The console shows both fields; it does not decide
-// which one is true, and it must not silently show only one.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { authorizationOverlap, authorizationOverlapNote } from '../src/lib/authorization-overlap.ts'

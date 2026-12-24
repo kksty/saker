@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 )
 
-// Goals are operator-defined: a harness session (commander or executor) only
-// does the testing, so it cannot create or rewrite the endpoint. The operator
-// surface still can, and it carries the operator's starting point.
 func TestAgentCannotCreateGoal(t *testing.T) {
 	s, _ := newBindingServer(t)
 
@@ -54,9 +51,6 @@ func TestAgentCannotCreateGoal(t *testing.T) {
 		t.Fatalf("a new goal must not carry a quantified target: %+v", goals[0])
 	}
 
-	// Appending another goal is also an operator decision; the operator route is
-	// separate (append-goal), but the plain create stays available to the
-	// operator surface as before.
 	second := post(false, `{"statement":"第二个终点"}`)
 	if second.Code != http.StatusCreated || len(s.Store.Goals()) != 2 {
 		t.Fatalf("operator second goal = %d / %d goals: %s", second.Code, len(s.Store.Goals()), second.Body.String())

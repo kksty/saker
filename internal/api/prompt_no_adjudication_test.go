@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// sectionBody returns the verbatim body of the first section whose heading is
-// exactly "## <name>", up to the next "## " heading. The comparison callers do
-// is byte-exact on purpose: a template sentence appended INSIDE a user section
-// is an adjudication over the operator's own words, whatever it says.
 func sectionBody(prompt, name string) (string, bool) {
 	lines := strings.Split(prompt, "\n")
 	head := "## " + name
@@ -39,10 +35,6 @@ type userSections struct {
 	constraints, tactic, desc, doc string
 }
 
-// checkUserSections asserts the durable invariant on ONE rendered brief: every
-// section that carries the operator's or the dispatcher's own text contains
-// exactly that text and nothing else. Any appended template sentence changes
-// the body, so a reworded adjudication cannot slip through a word list.
 func checkUserSections(t *testing.T, got string, want userSections) {
 	t.Helper()
 
@@ -74,11 +66,6 @@ func checkUserSections(t *testing.T, got string, want userSections) {
 	}
 }
 
-// fieldBody removes the rendering that keeps a field from becoming brief
-// structure — the labels and the fences — and leaves the words the field
-// carried. The structural rule itself is pinned in
-// prompt_field_injection_test.go; this file stays about words, and a template
-// sentence added alongside the rendering still fails the comparison.
 func fieldBody(section string) string {
 	var kept []string
 	inFence := false
@@ -102,10 +89,6 @@ func fieldBody(section string) string {
 	return strings.Join(kept, "\n")
 }
 
-// TestUserSectionsCarryOnlyTheUsersWords covers two of the three bad-input
-// classes — a tactic written into the goal, and a hard limit written into the
-// constraints — on BOTH render paths. The reduced path skips optional
-// summaries; it must never skip or decorate the user's own text.
 func TestUserSectionsCarryOnlyTheUsersWords(t *testing.T) {
 	want := userSections{
 		constraints: "约束（唯一硬线）：不要删除或修改真实数据。\n测试产物清不掉的，写进事实或报告即可。",
@@ -127,10 +110,6 @@ func TestUserSectionsCarryOnlyTheUsersWords(t *testing.T) {
 	}
 }
 
-// TestExecutorBriefCarriesNoStartOrGoal is the third bad-input class: start and
-// goal contradict each other. The executor has no power to adjudicate them, so
-// neither may appear in its brief — it receives the constraint text and this
-// round's assignment only.
 func TestExecutorBriefCarriesNoStartOrGoal(t *testing.T) {
 	const constraint = "约束：不要删除或修改真实数据。"
 	const start = "起点：只测 10.0.0.0/24 这一段。"

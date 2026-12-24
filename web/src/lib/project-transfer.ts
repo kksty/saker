@@ -1,19 +1,3 @@
-// Export/import receipts for whole-project transfer (docs/07 §3).
-//
-// The export handler returns the package's manifest and the import handler
-// returns the manifest it accepted. Neither response proves the browser saved
-// the file, and a 201 does not prove the restore is complete:
-// `manifest.missing` names originals the exporter already could not find. The
-// receipt therefore states what is actually known at each step:
-//   - the server generated / accepted the package (response received),
-//   - the browser was asked to download it (export only; saved = unknown),
-//   - the restore was verified in an isolated directory (never claimed here).
-//
-// The import receipt is stored by project id in sessionStorage so it stays
-// visible after gotoProject(), following AppendGoalDialog's pending-receipt
-// pattern. Restricted storage only loses the post-redirect receipt; it must
-// never make a successful import look failed or a failed import look imported.
-
 import { fmtBytes, fmtInt, fmtTime } from './format.ts'
 import type { ProjectExportManifest, ProjectExportResult, ProjectImportResult, ProjectInfo } from './types.ts'
 
@@ -21,15 +5,10 @@ export type TransferKind = 'export' | 'import'
 
 export interface ProjectTransferReceipt {
   kind: TransferKind
-  /** Package file name; export only (an uploaded file has no server-side name). */
   name?: string
-  /** Project the receipt belongs to; import receipts are stored under it. */
   projectId: string
   projectName: string
-  /** Export only: the download request was handed to the browser. The file may
-   *  or may not have been saved; the page cannot tell. */
   downloadRequested?: boolean
-  /** Console clock when the receipt was recorded, not the package's exported_at. */
   recordedAt: string
   manifest: ProjectExportManifest
 }
@@ -38,7 +17,6 @@ export interface TransferStage {
   key: 'generated' | 'imported' | 'download' | 'restore'
   label: string
   detail: string
-  /** done = observed here; unknown = this page cannot confirm it, and says so. */
   state: 'done' | 'unknown'
 }
 
@@ -71,7 +49,6 @@ function isManifest(value: unknown): value is ProjectExportManifest {
   return true
 }
 
-/** The recorded gaps exactly as the server listed them; never filtered or filled. */
 export function manifestMissing(manifest: ProjectExportManifest): string[] {
   return Array.isArray(manifest.missing) ? manifest.missing : []
 }
@@ -92,7 +69,6 @@ export function transferVersionLabel(version: number): string {
   return `格式版本 ${version}`
 }
 
-/** `清单记录了 N 个已知缺失原件…` or the explicit no-known-gaps answer. */
 export function transferMissingSummary(manifest: ProjectExportManifest): string {
   const missing = manifestMissing(manifest)
   if (missing.length === 0) {
@@ -107,10 +83,6 @@ export function transferTitle(receipt: ProjectTransferReceipt): string {
     : '项目包已导入，恢复结果未核验'
 }
 
-/**
- * The three states the operator must not conflate: server side done, browser
- * download requested (not confirmed saved), restore verified (not done here).
- */
 export function transferStages(receipt: ProjectTransferReceipt): TransferStage[] {
   const missing = manifestMissing(receipt.manifest).length
   const gapDetail = missing > 0
@@ -156,9 +128,6 @@ export function transferStages(receipt: ProjectTransferReceipt): TransferStage[]
   ]
 }
 
-/** The manifest's identification rows for the receipt card. `title` keeps the
- *  server's raw exported_at beside the local formatted value so the operator can
- *  check the exact timestamp against the manifest. */
 export function transferManifestMeta(receipt: ProjectTransferReceipt): { label: string; value: string; mono?: boolean; title?: string }[] {
   const manifest = receipt.manifest
   const rows: { label: string; value: string; mono?: boolean; title?: string }[] = []
@@ -206,7 +175,6 @@ export function saveTransferReceipt(storage: ReceiptStorage, receipt: ProjectTra
   }
 }
 
-/** The stored receipt for one project, or null when absent/unreadable/foreign. */
 export function loadTransferReceipt(storage: ReceiptStorage, projectId: string): ProjectTransferReceipt | null {
   try {
     const raw = storage.getItem(receiptStorageKey(projectId))
@@ -235,6 +203,5 @@ export function clearTransferReceipt(storage: ReceiptStorage, projectId: string)
   try {
     storage.removeItem(receiptStorageKey(projectId))
   } catch {
-    // Restricted storage: there is nothing stored to clear.
   }
 }

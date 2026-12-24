@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// archivePlaybook archives or restores one entry. Both directions are explicit
-// curation, open to the operator, the commander and an executor, and each
-// leaves one curation record. The version is required: the caller read the row
-// to decide, so an entry that moved since then is re-read rather than
-// overwritten.
 func (s *Server) archivePlaybook(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Archived  *bool      `json:"archived"`

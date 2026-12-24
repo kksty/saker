@@ -1,11 +1,5 @@
 package lifecycle
 
-// Adoption is the boot takeover path: a host turn that outlived the previous
-// process keeps its ledger row, and the observer owning it is registered in the
-// same live-run registry as a dispatched run. These tests pin the two halves
-// that make that safe: the crash sweep leaves an adopted row alone, and every
-// existing cancel path reaches the observer with its structured cause.
-
 import (
 	"context"
 	"strings"
@@ -37,9 +31,6 @@ func waitCanceled(t *testing.T, ctx context.Context) {
 	}
 }
 
-// An adopted row is not a leftover: the crash sweep skips it while the handle
-// exists, and release returns it to the sweep (which is what a failed observer
-// would fall back to).
 func TestAdoptRunKeepsTheCrashSweepAwayAndReleaseCleansTheRegistry(t *testing.T) {
 	h := newHarness(t)
 	run, _, release := adoptTestRun(t, h)
@@ -64,22 +55,18 @@ func TestAdoptRunKeepsTheCrashSweepAwayAndReleaseCleansTheRegistry(t *testing.T)
 		t.Fatalf("reason = %q", reason)
 	}
 	release()
-	release() // idempotent
+	release()
 	if h.svc.RunActive(run.ID) {
 		t.Fatal("release left the cancel handle behind")
 	}
 	if cause, reason := h.svc.CancelCause(run.ID), h.svc.CancelReason(run.ID); cause != "" || reason != "" {
 		t.Fatalf("release left registry state: %q/%q", cause, reason)
 	}
-	// Without an owner the row is an orphan again and the sweep converges it.
 	if n, err := h.svc.ReconcileAfterRestart(); err != nil || n != 1 {
 		t.Fatalf("post-release reconcile = %d/%v, want the row settled", n, err)
 	}
 }
 
-// Registration races the lifetime gates. Closing and deleting must not lose the
-// cancel; a pause must not stop a host turn that is already running, because the
-// boot path pauses the project while recovery is still finishing.
 func TestAdoptRunHonorsClosingAndDeletingButNotPause(t *testing.T) {
 	t.Run("closing", func(t *testing.T) {
 		h := newHarness(t)
@@ -114,8 +101,6 @@ func TestAdoptRunHonorsClosingAndDeletingButNotPause(t *testing.T) {
 	})
 }
 
-// The registry is the same one dispatch uses, so every stop path settles with
-// its own cause instead of a generic restart.
 func TestAdoptRunIsReachableFromTheExistingCancelPaths(t *testing.T) {
 	cases := []struct {
 		name   string

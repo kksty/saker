@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// The console edits a project's concurrency cap through PUT /api/projects/{id}.
-// The call must touch only max_runs: a form that saves concurrency must not
-// wipe the scope it never sent, and null must restore "inherit".
 func TestUpdateProjectMaxRuns(t *testing.T) {
 	m, err := project.Open(t.TempDir())
 	if err != nil {

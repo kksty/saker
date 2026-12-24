@@ -1,7 +1,5 @@
 package store
 
-// Cache decoded immutable content snapshots, not execution state. It avoids
-// reparsing long evidence bodies on every page while bounding retained memory.
 type cachedRead struct {
 	db    DB
 	bytes int

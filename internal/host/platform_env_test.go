@@ -5,14 +5,6 @@ import (
 	"testing"
 )
 
-// These environment assertions are deliberately platform-neutral and run on
-// both Windows and Linux. Platform-specific PATH work is covered by the
-// build-tagged tests next to this file (platform_env_windows_test.go /
-// platform_env_posix_test.go) with the same semantic on both sides.
-
-// A control plane's own environment is inherited by the host; the sweep must not
-// silently drop unrelated variables (the model/gateway configuration can rely on
-// them).
 func TestChildEnvKeepsUnrelatedVariables(t *testing.T) {
 	t.Setenv("SAKER_PLATFORM_TEST", "kept")
 	h := &Host{cfg: Config{Logf: func(string, ...any) {}}}
@@ -21,8 +13,6 @@ func TestChildEnvKeepsUnrelatedVariables(t *testing.T) {
 	}
 }
 
-// Dropping must be limited to the configured prefixes: an instance that drops
-// CYBER_* keeps everything else, including a value that merely contains it.
 func TestChildEnvDropsOnlyConfiguredPrefixes(t *testing.T) {
 	t.Setenv("CYBER_API_KEY", "secret")
 	t.Setenv("MY_CYBER_API_KEY", "not-a-cyber-prefix")
@@ -43,8 +33,6 @@ func TestChildEnvDropsOnlyConfiguredPrefixes(t *testing.T) {
 	}
 }
 
-// Settings are "K=V"; a malformed entry is ignored rather than becoming a
-// variable named after the whole string.
 func TestChildEnvIgnoresMalformedSettings(t *testing.T) {
 	h := &Host{cfg: Config{
 		Logf: func(string, ...any) {},
@@ -61,8 +49,6 @@ func TestChildEnvIgnoresMalformedSettings(t *testing.T) {
 	}
 }
 
-// setEnv keeps exactly one definition so a child does not have to guess between
-// "Path=" and "PATH="; this property is what the Windows PATH fixup relies on.
 func TestSetEnvKeepsSingleDefinitionOnBothPlatforms(t *testing.T) {
 	env := []string{"Path=/a", "PATH=/b", "OTHER=1"}
 	setEnv(&env, "path", "/c")
@@ -81,8 +67,6 @@ func TestSetEnvKeepsSingleDefinitionOnBothPlatforms(t *testing.T) {
 	}
 }
 
-// The host log line must not contain the console token; lineWriter masks it.
-// This is a cross-platform property of the same code path.
 func TestChildEnvCarriesSettingsOverridesOnce(t *testing.T) {
 	t.Setenv("SAKER_OVERRIDE", "inherited")
 	h := &Host{cfg: Config{

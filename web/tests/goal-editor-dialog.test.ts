@@ -6,12 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import react from '@vitejs/plugin-react-swc'
 import { createTestServer } from './helpers/vite.ts'
 
-// @cyber/ui's Dialog is a Radix portal: the real one needs a DOM. The goal editor
-// only uses plain form primitives, so the test stubs the kit down to native
-// elements and exercises the component's own state/validation logic. The server
-// is configured from scratch (configFile: false) so the stub wins over the app's
-// real @cyber/ui alias. `createTestServer` keeps the dependency optimizer off, so
-// the SWC transform runs without esbuild ever writing a cache file.
 const uiStub = {
   name: 'stub-cyber-ui',
   enforce: 'pre' as const,
@@ -64,8 +58,6 @@ function button(label: string) {
   return renderer!.root.findAllByType('button').find((node) => node.children.join('') === label)!
 }
 
-// The fold buttons render an icon and a status span beside their label, so the
-// exact-children helper cannot find them; fold buttons match by inclusion.
 function foldButton(label: string) {
   return renderer!.root.findAllByType('button').find((node) => node.children.join('').includes(label))!
 }
@@ -118,7 +110,6 @@ test('without a revision nothing is saved, so a stale edit cannot overwrite a ne
   assert.ok(JSON.stringify(renderer!.toJSON()).includes('读不到这条目标当前的修订号'))
   await act(async () => { button('保存修改').props.onClick() })
   fail = false
-  // A different goal's document must not lend its revision to this one.
   api.documents = async () => ({ documents: { goal: { text: '别处的目标', revision: 3, updated_at: '', updated_by: '', goal_id: 'g_2' } } })
   await act(async () => {
     renderer!.unmount()
@@ -165,10 +156,6 @@ test('a closed goal is read-only and shows why it was withdrawn', async () => {
   assert.ok(text.includes('已关闭：'))
   assert.ok(text.includes('口径已被取代'))
 })
-
-// ---- 验收清单（coverage_manifest）----
-// 清单随目标定义保存：保存修改一次带走。契约是三态 patch——草稿没动就省略
-// 字段（4 个参数），显式清除发 null，改动发对象；紧凑行先按 id 读完整行。
 
 const savedManifest = {
   revision: 2,

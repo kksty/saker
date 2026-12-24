@@ -10,9 +10,6 @@ import (
 	"syscall"
 )
 
-// listProcessesPlatform enumerates candidate host processes through WMI. The
-// filter runs in PowerShell rather than Go so the query is cheap: the machine
-// may have thousands of processes and only the harness ones matter.
 func listProcessesPlatform(ctx context.Context) ([]procInfo, error) {
 	const script = `Get-CimInstance Win32_Process -Filter "Name='aiscan.exe' OR Name='aiscan-full.exe' OR Name='cyber-harness.exe' OR Name='cyber-scan.exe'" ` +
 		`| Select-Object ProcessId,ParentProcessId,Name,CommandLine,ExecutablePath | ConvertTo-Json -Compress`
@@ -32,9 +29,6 @@ func listProcessesPlatform(ctx context.Context) ([]procInfo, error) {
 	return procs, nil
 }
 
-// terminateProcessPlatform stops one PID. With tryGraceful it first asks
-// taskkill without /F (a polite WM_CLOSE equivalent for console apps) and only
-// falls back to a forced tree kill; the child's PTY shells belong to the tree.
 func terminateProcessPlatform(pid int, tryGraceful bool) error {
 	if pid <= 0 {
 		return fmt.Errorf("无效 PID %d", pid)

@@ -5,8 +5,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { useFleetClock } from '../src/lib/fleet-clock.ts'
 
 test('live cells share one timer, park while hidden, and update without rerendering their page', (t) => {
-  // The old page-level clock rebuilt the whole dashboard on every tick and
-  // kept a second timer in the chart, even when the tab was hidden.
   const visibility = Object.assign(new EventTarget(), { visibilityState: 'visible' })
   const timers = new Map<number, () => void>()
   let nextTimer = 0

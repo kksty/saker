@@ -15,8 +15,6 @@ const message = (id: string, from = 'p1', to = 'p2'): IOAProjectedMessage => ({
 const snapshot = (...messages: IOAProjectedMessage[]) => ({ participants, messages })
 
 test('only new live messages mapping to two distinct intentions produce a pulse', () => {
-  // The stream sends full snapshots. Initial history, reconnect catch-up and
-  // receipt changes all contain rows and would replay if driven by row count.
   const before = snapshot(message('old'))
   const after = snapshot(
     { ...message('old'), status: 'delivered' },

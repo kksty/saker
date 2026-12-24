@@ -14,9 +14,6 @@ func repoRoot(t *testing.T) string {
 	return filepath.Join("..", "..")
 }
 
-// The corpus is the allow-list. If a new docs file, skill companion, cursor
-// rule, or nested AGENTS.md appears, this test makes the context cost visible
-// before the text can start occupying a context window by accident.
 func TestCorpusCoversAgentFacingText(t *testing.T) {
 	report, err := Check(repoRoot(t))
 	if err != nil {
@@ -33,9 +30,6 @@ func TestCorpusCoversAgentFacingText(t *testing.T) {
 	}
 }
 
-// This is the empirical measurement the audit decisions are based on: exact
-// bytes and a deterministic token estimate for every file, plus the number of
-// prose references that are now checked against code.
 func TestReportMeasuresAgentContextCost(t *testing.T) {
 	report, err := Check(repoRoot(t))
 	if err != nil {
@@ -93,7 +87,6 @@ func TestDiscoverFindsEveryAgentRuleSurface(t *testing.T) {
 	for _, rel := range files {
 		write(rel, "agent facing text\n")
 	}
-	// These are deliberately not agent-facing corpus members.
 	write("docs/notes.txt", "not markdown\n")
 	write("README.md", "human entry point\n")
 	write("node_modules/package/AGENTS.md", "ignored build dependency\n")
@@ -126,13 +119,6 @@ func TestBudgetFinding(t *testing.T) {
 	}
 }
 
-// Regression: a slash-separated list of repository directories is not a route.
-// The checker strips backticks before matching `/api/`, so
-// `internal/store`/`internal/api`/`internal/skills` collapsed into
-// `internal/store/internal/api/internal/skills` and the inner `/api/` invented
-// a route `/api/internal/skills` (false positive). A `/api/` that continues a
-// longer path token (preceded by a letter, digit, `_`, `.` or `-`) must not
-// start a route match, while real route references still must.
 func TestRouteRefsIgnorePathPrefixedAPI(t *testing.T) {
 	routes := &routeIndex{
 		methods: map[string]map[string]bool{
@@ -144,8 +130,8 @@ func TestRouteRefsIgnorePathPrefixedAPI(t *testing.T) {
 	cases := []struct {
 		name        string
 		body        string
-		wantRef     bool // the text contains a route reference
-		wantFinding bool // that reference is broken (must produce text/route)
+		wantRef     bool
+		wantFinding bool
 	}{
 		{"slash list internal/api", "`internal/store`/`internal/api`/`internal/skills`", false, false},
 		{"single internal/api", "handlers live in `internal/api`", false, false},
@@ -188,12 +174,6 @@ func TestRouteRefsIgnorePathPrefixedAPI(t *testing.T) {
 	}
 }
 
-// Regression: agent prose writes `docs/01`, `docs/02`, `docs/06` for the
-// numbered reference documents instead of repeating the full slug. The path
-// checker used to stat `docs/01` literally and report a missing repository
-// path. The shorthand now resolves only when it names exactly one
-// docs/NN-*.md file, so a deleted target, a full broken filename and an
-// ambiguous prefix (two docs/01-*.md files) are still findings.
 func TestRepoPathsResolveDocsShorthand(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, body string) {
@@ -240,8 +220,6 @@ func TestRepoPathsResolveDocsShorthand(t *testing.T) {
 		}
 	}
 
-	// Two docs/01-*.md files make the shorthand ambiguous; the checker must
-	// report it rather than silently picking one.
 	write("docs/01-second.md", "another architecture\n")
 	var report Report
 	checkRepoPaths(root, "doc.md", "见 `docs/01`", &report)
@@ -251,9 +229,6 @@ func TestRepoPathsResolveDocsShorthand(t *testing.T) {
 	}
 }
 
-// The real reference documents must stay reachable through the shorthand the
-// corpus uses. If a docs file is renumbered, update the corpus and this test
-// together; a stale shorthand is a broken reference, not a naming preference.
 func TestRepoPathsResolveRealDocsShorthand(t *testing.T) {
 	root := repoRoot(t)
 	for _, body := range []string{
@@ -273,12 +248,6 @@ func TestRepoPathsResolveRealDocsShorthand(t *testing.T) {
 	}
 }
 
-// TestThousandAdversarialMutations is the 1,000-match campaign. Each case is a
-// concrete way an agent-facing text can quietly stop matching the code. A
-// missed mutation is a gap in the linter/contract, not a test-flake: it fails
-// with the exact body so the checker can be taught the rule. The mix is
-// deliberately repetitive and cheap; coverage comes from the variants, not from
-// waiting for a model.
 func TestThousandAdversarialMutations(t *testing.T) {
 	root := repoRoot(t)
 	routes, knownEnv, err := loadCodeIndex(root)
@@ -301,8 +270,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 		t.Fatalf("%s mutation was not detected (wanted %s) for %q: %+v", name, rule, body, report.Findings)
 	}
 
-	// 400 route cases: 300 invalid destinations in every formatting shape we
-	// can think of, then 100 valid destinations paired with a wrong verb.
 	routeWrappers := []func(int) string{
 		func(i int) string { return fmt.Sprintf("GET /api/__adversarial_%d__", i) },
 		func(i int) string { return fmt.Sprintf("`GET` `/api/__adversarial_%d__`", i) },
@@ -348,9 +315,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 		allowed := routes.methods[route.path]
 		wrong := ""
 		for _, verb := range wrongVerbs {
-			// A wildcard route such as GET /api/bundles/{name} also matches
-			// /api/bundles/export, so a wrong verb is only a mutation when the
-			// whole route table rejects it.
 			if verb != route.method && !allowed[verb] && !routes.allows(verb, route.path) {
 				wrong = verb
 				break
@@ -369,7 +333,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 		t.Fatalf("only %d wrong-verb mutations could be built", checkedWrong)
 	}
 
-	// 150 environment references that no source declares.
 	for i := 0; i < 150; i++ {
 		body := fmt.Sprintf("$SAKER_MUTANT_%d", i)
 		if i%2 == 1 {
@@ -383,7 +346,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 		match("env", report, "text/env", body)
 	}
 
-	// 150 repository paths that do not exist.
 	for i := 0; i < 150; i++ {
 		path := fmt.Sprintf("docs/__adversarial_%d__.md", i)
 		if i%3 == 1 {
@@ -397,7 +359,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 		match("repository-path", report, "text/path", body)
 	}
 
-	// 150 malformed JSON examples in every fence spelling.
 	jsonBodies := []func(int) string{
 		func(i int) string { return fmt.Sprintf("```json\n{\"x\": }\n```") },
 		func(i int) string { return fmt.Sprintf("```json\n{\"x\": %d,}\n```", i) },
@@ -412,8 +373,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 		match("json-example", report, "text/json", body)
 	}
 
-	// 150 skill metadata drifts: wrong name, wrong visibility, missing
-	// description. These are the three fields harness/skill selection relies on.
 	commander := Text{Path: "internal/skills/assets/commander/SKILL.md", Load: Skill, Audience: "commander", BudgetBytes: 1, Internal: true}
 	for i := 0; i < 150; i++ {
 		var body string
@@ -439,7 +398,6 @@ func TestThousandAdversarialMutations(t *testing.T) {
 	if total != 1000 {
 		t.Fatalf("campaign ran %d matches, want 1000 (%v)", total, counts)
 	}
-	// Stable, human-readable evidence for the report.
 	t.Logf("1000 adversarial mutations detected: %v", counts)
 }
 

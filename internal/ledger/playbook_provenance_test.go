@@ -12,8 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// writePlaybookLine settles one run whose only declaration is a playbook citing
-// the given source ids.
 func settlePlaybookLine(t *testing.T, st *store.Store, runID, intentID string, sourceIDs []string) model.Run {
 	t.Helper()
 	dir := t.TempDir()
@@ -41,10 +39,6 @@ func settlePlaybookLine(t *testing.T, st *store.Store, runID, intentID string, s
 	return run
 }
 
-// The declaration is stored as the executor wrote it, and its provenance (source
-// run, source ids, admitted versions) is kept. Whether it may be called confirmed
-// is decided on read: the source has no evidence, so the playbook is recalled as
-// a candidate — storing a "confirmed" row is not the verdict.
 func TestDeclaredExperiencePreservesExplicitSourceFactsAndRun(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.sqlite"))
@@ -75,9 +69,6 @@ func TestDeclaredExperiencePreservesExplicitSourceFactsAndRun(t *testing.T) {
 	}
 }
 
-// A declaration whose source cannot back it must not be silent: the run row names
-// the tactic and says it will recall as a candidate. Otherwise the executor sees
-// a "confirmed" playbook in the ledger and believes the tactic was proven.
 func TestPlaybookWithUnqualifiedSourceWarnsOnTheRun(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -106,18 +97,12 @@ func TestPlaybookWithUnqualifiedSourceWarnsOnTheRun(t *testing.T) {
 	}
 }
 
-// A qualified source needs no warning: the warning is about a label the ledger
-// cannot honestly show, not about every executor declaration.
 func TestPlaybookWithEvidencedSourceIsNotWarned(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	// A qualified source cites a row the ledger can open: production only ever
-	// cites ids that ingest created (ingest.go:153-158). Since 4.1 a review record
-	// is not what qualifies it — evidence is, and the withdrawal state is the only
-	// disqualifier — so no pass record is needed here.
 	ev, err := st.AddEvidence(model.Evidence{URI: "in_task/proof.txt", Name: "proof.txt"})
 	if err != nil {
 		t.Fatal(err)

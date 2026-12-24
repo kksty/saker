@@ -1,11 +1,5 @@
 package store
 
-// ProjectSessionFacts caps a frozen session read at the current visibility of
-// each assertion: unchanged and active rows keep their text, while withdrawn,
-// re-stated or missing rows become placeholders. The 4.1 regression risk is that
-// "verified" used to decide which rows kept their text; now the only state is
-// withdrawal plus the assertion version the frozen read was taken at.
-
 import (
 	"testing"
 
@@ -27,7 +21,6 @@ func TestProjectSessionFactsKeepsActiveRedactsWithdrawnAndRestated(t *testing.T)
 		t.Fatal(err)
 	}
 
-	// Freeze the read, then move the ledger on.
 	rows := []model.Fact{
 		kept,
 		gone,
@@ -50,8 +43,6 @@ func TestProjectSessionFactsKeepsActiveRedactsWithdrawnAndRestated(t *testing.T)
 			t.Fatalf("row %d kept withheld text: %+v", i+1, row)
 		}
 	}
-	// The withdrawn placeholder keeps identity and the withdrawal mark; the
-	// re-stated and missing ones keep identity only.
 	if rows[1].ID != gone.ID || !rows[1].Withdrawn() {
 		t.Fatalf("withdrawn placeholder lost its state: %+v", rows[1])
 	}
@@ -63,8 +54,6 @@ func TestProjectSessionFactsKeepsActiveRedactsWithdrawnAndRestated(t *testing.T)
 	}
 }
 
-// A projection of the current snapshot is a no-op: the read was taken at the
-// assertion that is still current, so nothing is withheld.
 func TestProjectSessionFactsKeepsACurrentSnapshot(t *testing.T) {
 	s := open(t)
 	if _, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "cred", Title: "当前行", Summary: "body"}); err != nil {

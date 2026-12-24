@@ -1,9 +1,5 @@
 package api
 
-// The brief folds every field that has to stay on one line and bounds each list
-// per row (see writeBrief), not by a section-wide byte budget. These cases pin
-// the fold and the per-row bounds.
-
 import (
 	"fmt"
 	"strings"
@@ -13,20 +9,12 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// U+2028 (line separator) and U+2029 (paragraph separator) are not control
-// characters, so the old fold left them in place and a title or declaration
-// carrying one started a new line of the brief. They have to become the same
-// single space as a newline; interior spacing is still kept.
 func TestSingleLineFoldsUnicodeLineSeparators(t *testing.T) {
 	if got := singleLine("甲\u2028乙\u2029丙"); got != "甲 乙 丙" {
 		t.Fatalf("singleLine kept a separator: %q", got)
 	}
 }
 
-// The parked list is bounded by maxBriefItems, not by a byte budget. Before the
-// fix a 160-rune park reason (up to ~480 bytes) spent the whole 1000-byte
-// section after two rows, so the remaining lists were cut to one or two rows and
-// a list of exactly maxBriefItems rows still wrote the "truncated" tail.
 func TestBriefParkedListIsCountBounded(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_a", Title: "本轮"}}}
 	for i := 1; i <= maxBriefItems; i++ {
@@ -45,7 +33,6 @@ func TestBriefParkedListIsCountBounded(t *testing.T) {
 		t.Fatalf("eight parked rows triggered the truncation tail:\n%s", prompt)
 	}
 
-	// The ninth row is what the count bound cuts; the tail points at the source.
 	db.Intents = append(db.Intents, model.Intent{
 		ID: "in_p9", Title: "停9", Status: model.StatusParked, ParkReason: "理由",
 	})
@@ -58,8 +45,6 @@ func TestBriefParkedListIsCountBounded(t *testing.T) {
 	}
 }
 
-// Same bound for the running list: eight rows is a complete list, so it carries
-// no tail. The old byte budget let the other two lists' text shorten this one.
 func TestBriefRunningListIsCountBounded(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_a", Title: "本轮"}}}
 	for i := 1; i <= maxBriefItems; i++ {
@@ -89,8 +74,6 @@ func TestBriefRunningListIsCountBounded(t *testing.T) {
 	}
 }
 
-// A title is one field of one row. Before the fix the raw title was written, so
-// a newline in it started a line the reader could not tell from the list's own.
 func TestBriefTitlesCannotForgeAListRow(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{
 		{ID: "in_a", Title: "本轮"},
@@ -105,9 +88,6 @@ func TestBriefTitlesCannotForgeAListRow(t *testing.T) {
 	}
 }
 
-// Without a section budget each row needs its own ceiling: the title is folded
-// to one line and clipped at briefTitleRunes, so a '#' inside it cannot start a
-// line and a long title cannot push the rest of the brief out of view.
 func TestBriefTitlesAreClippedToOneLine(t *testing.T) {
 	title := "# 伪造\n" + strings.Repeat("长", 100)
 	db := store.DB{Intents: []model.Intent{
@@ -139,8 +119,6 @@ func TestBriefTitlesAreClippedToOneLine(t *testing.T) {
 	}
 }
 
-// The other two lists draw titles the same way: a newline must not survive, and
-// the labels around the title stay as written.
 func TestBriefParkedAndFailedTitlesAreFolded(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{
 		{ID: "in_a", Title: "本轮"},

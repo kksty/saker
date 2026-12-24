@@ -24,8 +24,6 @@ func toolCommand(raw json.RawMessage) string {
 	if len(args) == 0 {
 		return ""
 	}
-	// The producer decodes the protocol's bytes at write time, so the journal
-	// carries the arguments as the original text (a JSON string).
 	if args[0] == '"' {
 		var text string
 		if json.Unmarshal(args, &text) != nil || text == "" {
@@ -45,8 +43,6 @@ func toolCommand(raw json.RawMessage) string {
 	return ""
 }
 
-// A conservative lexical observation, never a shell evaluator. Quoted text
-// stays one argument; only command positions count, so `echo curl` is not curl.
 func shellCommands(command string) []string {
 	var words []string
 	var word strings.Builder

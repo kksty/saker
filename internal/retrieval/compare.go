@@ -13,34 +13,13 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Compare is the read-only "呈现分歧" surface (docs/03 §7 batch 6): it puts two
-// recorded assertions side by side and answers, from records only, whether any
-// record explicitly names both sides.
-//
-// It never writes the ledger, never adds a fact state and never invents an
-// entity or a relationship. Three answers are kept apart on purpose:
-//
-//   - direct: a record's own field names both facts (or both assertion versions
-//     of the same fact). Only that is a direct comparison basis;
-//   - indirect: the two sides are reachable only through the recorded graph
-//     (mount / produce / support), and the path is shown with its edges;
-//   - gap: nothing names both. The materials each side has are listed and the
-//     missing record is named — similar titles, later entry times, a shared
-//     source run or a body that merely mentions an id never fill the gap.
-//
-// A missing time or version is reported as unknown with the reason; the reader
-// must not substitute another value.
 var ErrCompareFactNotFound = errors.New("对照的事实不存在")
 
 const (
-	// CompareBasisDirect means a record explicitly names both sides.
-	CompareBasisDirect = "direct_shared_reference"
-	// CompareBasisSameFact means both sides are assertion versions of one fact.
+	CompareBasisDirect   = "direct_shared_reference"
 	CompareBasisSameFact = "same_fact_versions"
-	// CompareBasisIndirect means only recorded graph relations connect them.
 	CompareBasisIndirect = "indirect_only"
-	// CompareBasisNone means no shared reference and no recorded path exists.
-	CompareBasisNone = "no_shared_reference"
+	CompareBasisNone     = "no_shared_reference"
 )
 
 const (
@@ -50,12 +29,10 @@ const (
 )
 
 type CompareQuery struct {
-	LeftID     string
-	RightID    string
-	LeftClaim  uint64 // 0 means the current assertion version
-	RightClaim uint64 // 0 means the current assertion version
-	// CaseRoot lets the read re-hash preserved originals. Empty keeps the
-	// digest status "not_checked" instead of guessing from the ledger row.
+	LeftID      string
+	RightID     string
+	LeftClaim   uint64
+	RightClaim  uint64
 	CaseRoot    string
 	MaxMentions int
 }
@@ -103,34 +80,25 @@ type CompareTimes struct {
 	FirstCreatedAt *time.Time `json:"first_created_at,omitempty"`
 	EnteredAt      *time.Time `json:"entered_at,omitempty"`
 	DeclaredAt     *time.Time `json:"declared_at,omitempty"`
-	// EffectiveAt is the effective time the document declared for this
-	// assertion version. It is separate from the observation and ledger entry
-	// clocks; absent means the document did not provide one.
-	EffectiveAt *time.Time `json:"effective_at,omitempty"`
-	// Unknown names which time is unknown and why, in a stable order.
-	Unknown []string `json:"unknown,omitempty"`
+	EffectiveAt    *time.Time `json:"effective_at,omitempty"`
+	Unknown        []string   `json:"unknown,omitempty"`
 }
 
 type CompareEvidence struct {
-	ID        string `json:"id"`
-	Found     bool   `json:"found"`
-	Name      string `json:"name,omitempty"`
-	Mime      string `json:"mime,omitempty"`
-	Size      int64  `json:"size,omitempty"`
-	URI       string `json:"uri,omitempty"`
-	SourceURI string `json:"source_uri,omitempty"`
-	From      string `json:"from,omitempty"`
-	Digest    string `json:"digest,omitempty"`
-	// DigestStatus is verified|mismatch|missing|corrupt|outside|no_digest|
-	// not_checked. It describes this read, not a verdict on the assertion.
-	DigestStatus string                    `json:"digest_status"`
-	DigestNote   string                    `json:"digest_note,omitempty"`
-	Conditions   *model.EvidenceConditions `json:"conditions,omitempty"`
-	// Attribution is "unattributed" when the assertion cites more than one
-	// original: which original supports which part is not recorded (docs/03
-	// §4.1 batch-4 contract). The rows are listed, never merged or picked.
-	Attribution     string `json:"attribution,omitempty"`
-	AttributionNote string `json:"attribution_note,omitempty"`
+	ID              string                    `json:"id"`
+	Found           bool                      `json:"found"`
+	Name            string                    `json:"name,omitempty"`
+	Mime            string                    `json:"mime,omitempty"`
+	Size            int64                     `json:"size,omitempty"`
+	URI             string                    `json:"uri,omitempty"`
+	SourceURI       string                    `json:"source_uri,omitempty"`
+	From            string                    `json:"from,omitempty"`
+	Digest          string                    `json:"digest,omitempty"`
+	DigestStatus    string                    `json:"digest_status"`
+	DigestNote      string                    `json:"digest_note,omitempty"`
+	Conditions      *model.EvidenceConditions `json:"conditions,omitempty"`
+	Attribution     string                    `json:"attribution,omitempty"`
+	AttributionNote string                    `json:"attribution_note,omitempty"`
 }
 
 type CompareRetraction struct {
@@ -143,8 +111,6 @@ type CompareRetraction struct {
 }
 
 type CompareHistory struct {
-	// Query is the existing paged history read. The compare view does not
-	// recompute old receipts; the reader follows this entry to page them.
 	Query    string   `json:"query"`
 	Versions []uint64 `json:"versions"`
 	Entries  int      `json:"entries"`
@@ -152,16 +118,14 @@ type CompareHistory struct {
 }
 
 type CompareLink struct {
-	Kind         string `json:"kind"` // fact|intent
+	Kind         string `json:"kind"`
 	ID           string `json:"id"`
 	ClaimVersion uint64 `json:"claim_version,omitempty"`
 	Label        string `json:"label,omitempty"`
 }
 
 type CompareDirect struct {
-	// Shared records name both sides: the only direct comparison basis.
-	Shared []CompareMention `json:"shared"`
-	// LeftOnly/RightOnly are each side's own citations, not a comparison basis.
+	Shared         []CompareMention `json:"shared"`
 	LeftOnly       []CompareMention `json:"left_only"`
 	RightOnly      []CompareMention `json:"right_only"`
 	SharedCount    int              `json:"shared_count"`
@@ -172,35 +136,18 @@ type CompareDirect struct {
 }
 
 type CompareMention struct {
-	// RecordType is intent|intent_note|interjection|handoff|goal|run|playbook|
-	// playbook_confirmation|review.
-	RecordType string `json:"record_type"`
-	RecordID   string `json:"record_id"`
-	Label      string `json:"label,omitempty"`
-	// By is the recorded writer of a note when one exists (the commander
-	// notebook has an explicit writer). Empty means the record did not record
-	// its author; the reader must not infer one.
-	By string `json:"by,omitempty"`
-	// Text is the note or message body for note-like records (notebook,
-	// intent note, interjection, handoff note). It is the material the reader
-	// checks against the version they still rely on.
-	Text string `json:"text,omitempty"`
-	// Version is the note's own revision when the record keeps one (the
-	// commander notebook); zero is omitted.
-	Version uint64     `json:"version,omitempty"`
-	Fields  []string   `json:"fields"`
-	At      *time.Time `json:"at,omitempty"`
-	// ClaimVersions maps a named fact id to the assertion version that record
-	// bound. A fact id absent from the map was cited without an assertion
-	// version, so "which version did this record read" stays unknown.
-	ClaimVersions map[string]uint64 `json:"claim_versions,omitempty"`
-	// RecordVersions maps a named fact id to the ledger row version a run or
-	// context selection froze. It is a record revision, never an assertion
-	// version; both are shown rather than conflated.
+	RecordType     string            `json:"record_type"`
+	RecordID       string            `json:"record_id"`
+	Label          string            `json:"label,omitempty"`
+	By             string            `json:"by,omitempty"`
+	Text           string            `json:"text,omitempty"`
+	Version        uint64            `json:"version,omitempty"`
+	Fields         []string          `json:"fields"`
+	At             *time.Time        `json:"at,omitempty"`
+	ClaimVersions  map[string]uint64 `json:"claim_versions,omitempty"`
 	RecordVersions map[string]uint64 `json:"record_versions,omitempty"`
-	// Targets is left|right|both. "both" means this one record names both sides.
-	Targets  []string `json:"targets"`
-	IntentID string   `json:"intent_id,omitempty"`
+	Targets        []string          `json:"targets"`
+	IntentID       string            `json:"intent_id,omitempty"`
 }
 
 type CompareIndirect struct {
@@ -218,18 +165,13 @@ type ComparePath struct {
 }
 
 type CompareHint struct {
-	Kind string `json:"kind"` // body_id_mention
-	From string `json:"from"`
-	// Text names where the id appeared. Verified is always false: a substring in
-	// prose is a clue to check, never a recorded citation.
+	Kind     string `json:"kind"`
+	From     string `json:"from"`
 	Text     string `json:"text"`
 	Verified bool   `json:"verified"`
 	Note     string `json:"note"`
 }
 
-// Compare builds the side-by-side read from one frozen ledger snapshot plus the
-// row journal. The snapshot version is returned so a caller can tell what the
-// graph relations and evidence rows describe.
 func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 	if s == nil {
 		return CompareResult{}, fmt.Errorf("compare: nil store")
@@ -239,9 +181,6 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 		return CompareResult{}, fmt.Errorf("compare: both fact ids are required")
 	}
 	db, version := s.ReadView()
-	// The commander notebook is current state, not part of the fact snapshot;
-	// attach its current revision so direct references can show it with the
-	// versions it names.
 	if n, ok := s.Notebook(); ok {
 		db.Notebooks = []model.Notebook{n}
 	}
@@ -309,8 +248,6 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 	return out, nil
 }
 
-// ---- one side ----
-
 type compareJournalRow struct {
 	Seq       uint64
 	At        time.Time
@@ -365,9 +302,6 @@ func compareOneSide(s *store.Store, current model.Fact, requested uint64, snapsh
 			seen[v] = true
 			versions = append(versions, v)
 		}
-		// The last journal row for a version carries its display text; the claim
-		// fields are identical across those rows, so this is the version the
-		// reader compares, not the newest live row.
 		byVersion[v] = row
 	}
 	sort.Slice(versions, func(i, j int) bool { return versions[i] < versions[j] })
@@ -377,8 +311,6 @@ func compareOneSide(s *store.Store, current model.Fact, requested uint64, snapsh
 		resolved = current.ClaimVersion
 	}
 	side.ClaimVersion = resolved
-	// The fact deep link names the assertion version this side shows, so the
-	// console can return to exactly this version instead of the live row.
 	side.Links[0].ClaimVersion = resolved
 	side.History = CompareHistory{
 		Query:    fmt.Sprintf("/api/facts/%s/history", current.ID),
@@ -412,8 +344,6 @@ func compareOneSide(s *store.Store, current model.Fact, requested uint64, snapsh
 			resolved, current.ClaimVersion, side.History.Query)
 	}
 
-	// Times come from the chosen assertion version, never from the live row when
-	// an older version was asked for.
 	var entryRow *compareJournalRow
 	if row, ok := byVersion[resolved]; ok {
 		r := row
@@ -448,15 +378,11 @@ func compareOneSide(s *store.Store, current model.Fact, requested uint64, snapsh
 			side.Retraction = compareRetraction(side.Assertion)
 		}
 	}
-	// A live withdrawal after the compared version did not retract that older
-	// assertion; say so instead of borrowing the current row's retraction.
 	if !side.Withdrawn && current.Withdrawn() && resolved != current.ClaimVersion {
 		side.Unknown = append(side.Unknown, fmt.Sprintf(
 			"当前断言 v%d 已撤回，但本侧对照的 v%d 未记录撤回；本侧内容按其自身版本阅读", current.ClaimVersion, resolved))
 	}
 
-	// Reviews bind to the assertion version they judged. A judgment on another
-	// version is counted, never applied to this one.
 	for _, r := range allReviews {
 		if r.FactID != current.ID {
 			continue
@@ -505,8 +431,6 @@ func compareTimes(s *store.Store, current model.Fact, version uint64, row *compa
 		at := *assertion.EffectiveAt
 		t.EffectiveAt = &at
 	}
-	// First creation: the live row's created_at is the record's own first entry;
-	// fall back to the journal's create row, never to a baseline write time.
 	if !current.CreatedAt.IsZero() {
 		at := current.CreatedAt
 		t.FirstCreatedAt = &at
@@ -532,8 +456,6 @@ func compareTimes(s *store.Store, current model.Fact, version uint64, row *compa
 		t.Unknown = append(t.Unknown, "缺少声明调用引用，声明调用时刻未知")
 		return t
 	}
-	// Entry time belongs to the assertion version: a title-only edit keeps the
-	// version and therefore the original entry time (docs/03 batch-4 contract).
 	foundVersion := false
 	for _, r := range journal {
 		if !r.Decoded || r.Fact.ClaimVersion != version {
@@ -609,8 +531,6 @@ func compareDigestStatus(caseRoot string, e model.Evidence) (string, string) {
 		return "error", err.Error()
 	}
 }
-
-// ---- direct references ----
 
 type rawRef struct {
 	kind           string
@@ -712,17 +632,12 @@ func scanCompareDirect(db store.DB, leftID, rightID string, max int) CompareDire
 	for _, r := range raw {
 		add(r)
 	}
-	// For the same fact ID both sides are named by one id; classify by version
-	// only when the record bound a version, otherwise it is still a record that
-	// names the fact and belongs to "shared".
 	sameFact := leftID == rightID
 	for _, key := range order {
 		a := records[key]
 		targets := []string{}
 		switch {
 		case sameFact:
-			// One id names both sides structurally. Keep it shared; the version
-			// map tells which assertion it read.
 			targets = []string{"left", "right"}
 			a.mention.Targets = targets
 			out.Shared = append(out.Shared, a.mention)
@@ -820,12 +735,6 @@ func scanReferences(db store.DB, leftID, rightID string) []rawRef {
 			})
 		}
 	}
-	// The commander's notebook (state.md) is the project's standing written
-	// judgment. Its current revision records who wrote it, when, and which fact
-	// record/assertion versions it read. Listing it with the versions it names
-	// lets a reader check whether the note still applies instead of treating
-	// the latest prose as fact. A note that names a fact without a recorded
-	// assertion version keeps that absence (claim_versions has no entry).
 	for _, n := range db.Notebooks {
 		ids := mapKeysUint64(n.FactClaimVersions)
 		for id := range n.FactVersions {
@@ -933,8 +842,6 @@ func mapKeysUint64(m map[string]uint64) []string {
 	return out
 }
 
-// ---- indirect relations ----
-
 func compareGraphReach(db store.DB, leftID, rightID string) *CompareIndirect {
 	out := &CompareIndirect{Paths: []ComparePath{}, Note: "间接关联只用账本已记录的挂载/产出/支持关系；它说明两条事实在图上的可达路径，不代表双方互相抵触或互相替代。影响范围按当前账本关系计算，不等同于某个历史断言版本的引用。"}
 	impacts := Impacts(db, []string{leftID, rightID})
@@ -1031,8 +938,6 @@ func shortestGraphPath(db store.DB, from, to string) *ComparePath {
 	}
 	return &ComparePath{Nodes: nodes, Edges: pathEdges, Hops: hops}
 }
-
-// ---- gaps and hints ----
 
 func compareGaps(out CompareResult) []string {
 	gaps := []string{}

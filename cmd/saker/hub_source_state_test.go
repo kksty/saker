@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// The vulnerability library is a frozen copy: it must carry the read-time
-// provenance class so a missing proof is never shown as the dynamic default
-// after the project is gone, and a legacy observed/dynamic copy stays marked as
-// legacy rather than becoming a declaration.
 func TestRecordVulnCarriesSourceStates(t *testing.T) {
 	lib, err := vulnlib.Open(t.TempDir())
 	if err != nil {

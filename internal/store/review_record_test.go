@@ -1,11 +1,5 @@
 package store
 
-// Reviews are append-only records since 4.1: a verdict says who looked at which
-// assertion, with what result. It never rewrites the fact, never bumps the claim
-// version, never records a withdrawal and never wakes the commander. These tests
-// pin that contract; the retired status-transition (pass => verified, reject =>
-// rejected) tests are gone because the state itself is gone.
-
 import (
 	"strings"
 	"testing"
@@ -13,12 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A pass is recorded, not applied. Before 4.1 ReviewFact wrote Status=verified,
-// bumped the record revision and called onFact; a fact therefore changed shape
-// because someone looked at it. Now the row must be byte-identical afterwards:
-// same claim version, same claim hash, still active, no history entry, and the
-// OnFact hook (which mirrors fact changes into the global library) must not run.
-// Boundary: the record itself must still be readable and bound to that version.
 func TestReviewFactAppendsWithoutTouchingTheFact(t *testing.T) {
 	s := open(t)
 	ev, err := s.AddEvidence(model.Evidence{IntentID: "in_1", URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -64,10 +52,6 @@ func TestReviewFactAppendsWithoutTouchingTheFact(t *testing.T) {
 	}
 }
 
-// A withdrawn fact cannot be reviewed: withdrawal is the author saying the row
-// should not stand, so re-judging its old assertion would create a record that
-// looks authoritative while the ledger says the claim is gone. The write is
-// refused before anything is recorded.
 func TestReviewFactRefusesAWithdrawnFact(t *testing.T) {
 	s := open(t)
 	ev, err := s.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -102,10 +86,6 @@ func TestReviewFactRefusesAWithdrawnFact(t *testing.T) {
 	}
 }
 
-// needs_evidence and pass are two records on the same assertion; both stay
-// readable, and CurrentProof answers "the newest passing record of the
-// assertion that is current now". Prove boundary: after the claim changes, the
-// old pass proves nothing for the new content.
 func TestNeedsEvidenceAndPassCoexistAndCurrentProofReadsTheLatestPass(t *testing.T) {
 	s := open(t)
 	ev, err := s.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -132,7 +112,6 @@ func TestNeedsEvidenceAndPassCoexistAndCurrentProofReadsTheLatestPass(t *testing
 		t.Fatalf("current proof = %+v (ok=%v), want the pass %s", proof, ok, pass.ID)
 	}
 
-	// The proof is bound to the assertion: a correction leaves it as history.
 	corrected, err := s.UpdateFact(f.ID, func(row *model.Fact) { row.Summary = "更正后的断言" })
 	if err != nil {
 		t.Fatal(err)
@@ -142,9 +121,6 @@ func TestNeedsEvidenceAndPassCoexistAndCurrentProofReadsTheLatestPass(t *testing
 	}
 }
 
-// Review eligibility is "report-bound and not withdrawn"; the verifier adds its
-// own busy check. Notes and infrastructure rows are not reviewable, and a
-// withdrawal removes even a vuln row from the queue.
 func TestReviewEligibleIsKindAndWithdrawalOnly(t *testing.T) {
 	s := open(t)
 	cases := []struct {

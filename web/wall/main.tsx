@@ -1,4 +1,3 @@
-// The wall's own React root: a second Vite entry, served at /p/<id>/wall.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { WallApp } from './app.tsx'

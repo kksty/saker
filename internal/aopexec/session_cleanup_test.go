@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// A session this attempt opened did not run a single turn, so nothing points at
-// it and nothing will ever close it. The commander is the important case: it
-// writes no marker, so a rejected first submit used to leak one open session on
-// the host per round. Closing it is the only cleanup owner.
 func TestRejectedFirstTurnClosesTheFreshSession(t *testing.T) {
 	h := &fakeHost{sessions: map[string]bool{}, rejectTurn: true}
 	ex, done := newFake(t, h)
@@ -29,14 +25,11 @@ func TestRejectedFirstTurnClosesTheFreshSession(t *testing.T) {
 	if opened != 1 || closes != 1 {
 		t.Fatalf("opened=%d closes=%d, want 1 and 1 (the leaked session stays open otherwise)", opened, closes)
 	}
-	// The pointer must not outlive the session it names.
 	if CanResume(work) {
 		t.Fatal("the marker of a session that never ran must be removed")
 	}
 }
 
-// A resumed session keeps its trajectory on the host: a rejected turn is not a
-// reason to close it or to drop the marker that makes the next attempt possible.
 func TestRejectedContinuedTurnKeepsTheSession(t *testing.T) {
 	h := &fakeHost{sessions: map[string]bool{"s1": true}, rejectTurn: true}
 	ex, done := newFake(t, h)

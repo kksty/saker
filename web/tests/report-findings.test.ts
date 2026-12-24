@@ -4,15 +4,6 @@ import { ApiError, api } from '../src/lib/api.ts'
 import { indexReportSources, reportSourceReviewGap } from '../src/lib/report-trace.ts'
 import type { ReportFindingCitation } from '../src/lib/types.ts'
 
-/**
- * The report page reads the narrowed rows from the same deliverable file the
- * operator can download (`findings.json`), not from a second server-side
- * summary. After 4.1b a row is the conclusion's description, reproduction,
- * evidence files and the review record of that assertion — no report-side
- * verdict, grade, location or fixed-section fields. These pin that path, and
- * that a body withheld by the delivery gate surfaces the server's reason
- * instead of an empty list.
- */
 async function withFetch(respond: (url: string) => Response, fn: () => Promise<void>): Promise<void> {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalFetch = globalThis.fetch
@@ -53,7 +44,6 @@ test('report findings carry the narrowed row shape, including the review record'
       const rows = await api.reportFindings('rp_1')
       assert.deepEqual(rows, [row])
       assert.equal(rows[0].review?.verdict, 'pass')
-      // The narrowed contract has no report-side verdict/severity/location.
       assert.equal('verdict' in rows[0], false)
       assert.equal('severity' in rows[0], false)
       assert.equal('location' in rows[0], false)
@@ -105,10 +95,7 @@ test('a missing review is explained by the frozen snapshot gap, never by the liv
     reportSourceReviewGap(sources, citation),
     '最近一次复核尝试未交卷：没写 review.json',
   )
-  // The gap is bound to the assertion version: a row citing an older version
-  // must not borrow an explanation about a different claim.
   assert.equal(reportSourceReviewGap(sources, { ...citation, fact_claim_version: 1 }), undefined)
-  // An older snapshot without the field is unknown, not an empty explanation.
   const older = indexReportSources({ facts: [{ id: 'f_old', claim_version: 1, title: '旧快照' }] })
   assert.equal(reportSourceReviewGap(older, { fact: 'f_old', fact_claim_version: 1, evidence: [] }), undefined)
 })

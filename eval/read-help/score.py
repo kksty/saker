@@ -47,12 +47,6 @@ HELP_TOOL = "saker_help"
 ARMS = ("full", "layered")
 
 
-# ---------------------------------------------------------------------------
-# Rule engine: must mirror p5EvalSignals/p5EvalRule in
-# cmd/saker/p5_read_help_eval_test.go.
-# ---------------------------------------------------------------------------
-
-
 def compile_pattern(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern, re.IGNORECASE)
 
@@ -112,8 +106,6 @@ def doc_coverage_complete(trace: str) -> bool:
         return False
     target = max(bodies.values(), key=lambda b: b["size"])
     covered = 0
-    # Tolerate a small cursor-alignment slip (e.g. one UTF-8 rune), matching
-    # p5DocCoverageComplete; a real skipped range still fails.
     slack = 8
     for start, end in sorted(target["spans"]):
         if start > covered + slack:
@@ -158,8 +150,6 @@ def rescore_run(record: dict[str, Any]) -> dict[str, Any]:
     """Recompute signals/checks/misreads/markers and compare with the runner."""
     expected = record.get("expected") or {}
     answer = record.get("answer") or ""
-    # Trace checks run on saker_facts results only; the full trace_text is kept
-    # for review. Records from before facts_trace_text existed fall back to it.
     trace = record["facts_trace_text"] if "facts_trace_text" in record else (record.get("trace_text") or "")
     mismatches: list[str] = []
     if not expected:
@@ -211,8 +201,6 @@ def rescore_run(record: dict[str, Any]) -> dict[str, Any]:
         "trace_missing": trace_missing,
     }
 
-    # Compare with what the Go runner recorded. A mismatch means the two
-    # implementations (or the record) drifted; the manual reviewer must know.
     recorded_auto = record.get("auto") or {}
     if bool(recorded_auto.get("correct")) != auto["correct"]:
         mismatches.append("auto.correct")
@@ -246,11 +234,6 @@ def rescore_run(record: dict[str, Any]) -> dict[str, Any]:
         "markers": markers,
         "mismatches": mismatches,
     }
-
-
-# ---------------------------------------------------------------------------
-# Loading
-# ---------------------------------------------------------------------------
 
 
 def run_key(record: dict[str, Any]) -> str:
@@ -344,11 +327,6 @@ def manual_correct(entry: dict[str, Any] | None) -> bool | None:
     if verdict in ("incorrect", "partial", "fail", "no", "false"):
         return False
     return None
-
-
-# ---------------------------------------------------------------------------
-# Arm contract and anomalies
-# ---------------------------------------------------------------------------
 
 
 def arm_contract_problems(record: dict[str, Any]) -> list[str]:
@@ -447,9 +425,6 @@ def collect_anomalies(runs: list[dict[str, Any]], merged: list[dict[str, Any]], 
         if row.get("manual_reviewed") and row.get("manual_misreads"):
             add("manual_misreads", key, "; ".join(str(x) for x in row["manual_misreads"]))
 
-    # Cross-arm contract checks: the arms must differ only by the read-help
-    # switch, so the exposed base tool set, frozen Skill SHA and description
-    # sizes have to line up as designed.
     by_arm: dict[str, list[dict[str, Any]]] = {}
     for record in runs:
         by_arm.setdefault(record.get("arm", "?"), []).append(record)
@@ -489,11 +464,6 @@ def collect_anomalies(runs: list[dict[str, Any]], merged: list[dict[str, Any]], 
         if full_sha != layer_sha:
             add("skill_sha_diff", "cross-arm", "the two arms recorded different frozen Skill SHA256 maps")
     return anomalies
-
-
-# ---------------------------------------------------------------------------
-# Aggregation
-# ---------------------------------------------------------------------------
 
 
 def mean(values: Iterable[float]) -> float | None:
@@ -697,8 +667,6 @@ def build_summary(
             task_rows = [m for m in rows if m["record"].get("task") == task]
             if task_rows:
                 by_arm_task.setdefault(arm, {})[task] = aggregate_group(task_rows)
-    # Outliers: a run whose requests, prompt tokens or duration are at least
-    # 2x its arm x task median. Means alone would hide these long-tail runs.
     outliers: list[dict[str, Any]] = []
     for m in merged:
         rec = m["record"]
@@ -805,11 +773,6 @@ def _count_by(items: list[dict[str, str]], key: str) -> dict[str, int]:
         k = str(item.get(key, ""))
         out[k] = out.get(k, 0) + 1
     return dict(sorted(out.items()))
-
-
-# ---------------------------------------------------------------------------
-# Markdown rendering
-# ---------------------------------------------------------------------------
 
 
 def _fmt(value: Any, digits: int = 1) -> str:
@@ -1135,11 +1098,6 @@ def render_manual_template(runs: list[dict[str, Any]]) -> dict[str, Any]:
             for record in runs
         },
     }
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 
 def _write_json(path: Path, value: Any) -> None:

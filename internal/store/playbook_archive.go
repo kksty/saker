@@ -56,12 +56,6 @@ func ValidatePattern(p *model.ExperiencePattern) error {
 	return nil
 }
 
-// Archival is explicit curation. Neither a full list nor an executor update
-// silently removes or restores an operator's archived experience. Archive and
-// restore are open to the operator, the commander and an executor; each appends
-// one curation record. Archival changes visibility only: provenance, the content
-// version and the confirmation receipts are left exactly as written, so a
-// restored row is confirmed for the same content as before.
 func (s *Store) ArchivePlaybook(id string, expected time.Time, archived bool, by string) (model.Playbook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

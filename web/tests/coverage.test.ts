@@ -11,9 +11,6 @@ import {
 } from '../src/lib/coverage.ts'
 import type { CoverageCell, CoverageResponse } from '../src/lib/types.ts'
 
-// 复现：状态页把「已发现」写成盲区列表的长度，于是分页后的两行被读成
-// 「已发现 2」，或者读取失败时被当成 0。摘要只能来自服务端的全量计数，
-// 失败只能是失败。
 function row(selector: string, condition?: string): CoverageCell {
   return {
     key: `10.0.0.5\x00endpoint\x00${selector}\x00${condition ?? ''}`,

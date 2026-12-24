@@ -6,10 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A session read reflects the live row: a correction that lands between two
-// reads is visible at its new assertion version (the fact is not withdrawn, so it
-// stays decision material). A frozen page taken before the correction masks the
-// row as a placeholder instead — see the cursor test in query_test.go.
 func TestSessionReadShowsRevisedFactReadable(t *testing.T) {
 	s := ledger(t)
 	premise, err := s.AddFact(model.Fact{Kind: "host", Title: "10.0.0.9"})
@@ -40,8 +36,6 @@ func TestSessionReadShowsRevisedFactReadable(t *testing.T) {
 		t.Fatalf("active fact not readable in session view: %+v", page.Facts)
 	}
 
-	// Rewrite the assertion text: the claim version moves, the row is still
-	// active, so a fresh session read shows the new text.
 	if _, err := s.UpdateFact(out.ID, func(f *model.Fact) { f.Summary = "boolean based, revised" }); err != nil {
 		t.Fatal(err)
 	}

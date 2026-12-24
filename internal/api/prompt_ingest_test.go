@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The next brief must locate the previous batch that did not commit. This is the
-// executor-side half of the same structured settlement the console shows; it is
-// bounded and appears only for the direction's own previous run.
 func TestBuildPromptLocatesPreviousIncompleteIngest(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{ID: "in_1", Title: "继续", RunID: "r_prev"}},
@@ -38,8 +35,6 @@ func TestBuildPromptLocatesPreviousIncompleteIngest(t *testing.T) {
 	if !strings.Contains(p, "不重跑执行者") {
 		t.Fatalf("the repair boundary is not stated:\n%s", p)
 	}
-	// A settled run stays quiet, and a first dispatch cannot inherit another
-	// direction's pending batch.
 	db.Runs[0].Ingest = &model.IngestOutcome{Status: model.IngestSettled, Committed: true}
 	if p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false); strings.Contains(p, "## 上一轮未完成入账") {
 		t.Fatalf("settled run produced an ingest section:\n%s", p)

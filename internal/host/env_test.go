@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// fakeGit makes a ProgramFiles tree that looks like Git for Windows.
 func fakeGit(t *testing.T) string {
 	t.Helper()
 	pf := t.TempDir()
@@ -22,9 +21,6 @@ func fakeGit(t *testing.T) string {
 	return bin
 }
 
-// A control plane started from PowerShell has no coreutils on PATH; the host
-// must get Git's usr/bin or the agent's shell falls back to cmd (and `cmd //c`
-// blocks forever). Measured: `ls` was missing, `cmd //c dir` hung 83s.
 func TestChildEnvAddsCoreutilsOnWindows(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows PATH fixup")
@@ -45,8 +41,6 @@ func TestChildEnvAddsCoreutilsOnWindows(t *testing.T) {
 	}
 }
 
-// An operator who already has coreutils keeps exactly their PATH: no shadowing,
-// no second PATH entry.
 func TestChildEnvLeavesGoodPathAlone(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows PATH fixup")
@@ -63,8 +57,6 @@ func TestChildEnvLeavesGoodPathAlone(t *testing.T) {
 	}
 }
 
-// Settings arrive as "K=V"; they override the inherited environment instead of
-// being appended twice.
 func TestChildEnvAppliesOverrides(t *testing.T) {
 	t.Setenv("SAKER_HOST_TEST", "old")
 	h := &Host{cfg: Config{Logf: func(string, ...any) {}}}
@@ -83,8 +75,6 @@ func TestChildEnvAppliesOverrides(t *testing.T) {
 	}
 }
 
-// A profile host must not inherit the control plane's CYBER_* configuration:
-// the profile's own values are appended after the inherited block is removed.
 func TestChildEnvDropsInheritedPrefixes(t *testing.T) {
 	t.Setenv("CYBER_API_KEY", "inherited-key")
 	t.Setenv("cyber_base_url", "http://inherited:1")
@@ -106,8 +96,6 @@ func TestChildEnvDropsInheritedPrefixes(t *testing.T) {
 	}
 }
 
-// Tool exclusions belong to the harness environment. Removing Saker's flag
-// must preserve both inherited deployment settings and explicit fixture values.
 func TestChildEnvKeepsHarnessToolExclusions(t *testing.T) {
 	t.Setenv("CYBER_EXCLUDE_TOOLS", "ioa")
 	h := &Host{cfg: Config{Logf: t.Logf}}
@@ -122,7 +110,6 @@ func TestChildEnvKeepsHarnessToolExclusions(t *testing.T) {
 
 func TestEnvValueIsCaseInsensitive(t *testing.T) {
 	env := []string{"Path=C:\\a", "PATH=C:\\b"}
-	// The last definition wins, as it does for a child process.
 	if got := envValue(env, "PATH"); got != `C:\b` {
 		t.Fatalf("envValue = %q", got)
 	}

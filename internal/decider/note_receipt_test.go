@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Use the actual persistence contract in fake commander rounds. A display
-// action alone deliberately cannot stand in for a successful handoff anymore.
 func completeNoteRound(t *testing.T, st *store.Store, ctx context.Context, text string) string {
 	t.Helper()
 	run, err := st.AddRun(model.Run{Purpose: "commander", CommanderRound: CommanderRoundInput(ctx).Round})

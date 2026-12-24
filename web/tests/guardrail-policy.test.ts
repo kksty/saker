@@ -21,13 +21,9 @@ import {
 } from '../src/lib/settings.ts'
 import type { SettingsGuardrailSummary } from '../src/lib/types.ts'
 
-// ---- pure rules --------------------------------------------------------------
-
 test('guardrail policy flags keep "not enabled" neutral and fail-open explicit', () => {
   const disabled = guardrailPolicyFlags({ configured: false, provider: 'none' })
   assert.deepEqual(disabled, { enabled: false, failOpen: false, shadow: false, label: '守门未启用' })
-  // configured=true with provider none is still "not enabled": credentials alone
-  // do not enable a policy.
   assert.equal(guardrailPolicyFlags({ configured: true, provider: 'none' }).enabled, false)
   assert.equal(guardrailPolicyFlags({ configured: true, provider: '', on_error: 'review' }).enabled, false)
   const live = guardrailPolicyFlags({ configured: true, provider: 'hybrid', on_error: 'allow', shadow: true })
@@ -54,8 +50,6 @@ test('scope is a reduced checked surface, not isolation, and shows its count', (
   assert.equal(guardrailScopeCount(['bash', ' subagent ', '']), 2)
   assert.equal(guardrailScopeSummary([]), '全部工具（未设置 scope）')
   assert.equal(guardrailScopeSummary(['bash', 'subagent']), 'bash、subagent（2 个工具）')
-  // The bypass surface must be stated, not implied: unlisted tools are never
-  // judged, and bash/subagent can still perform the same work.
   assert.match(guardrailScopeExplainText, /未列入的工具不会经过检查/)
   assert.match(guardrailScopeExplainText, /不是安全隔离/)
   assert.match(guardrailScopeExplainText, /bash 内部命令|子会话/)
@@ -92,8 +86,6 @@ test('LLM judge semantics match the harness docs: allow-biased, on_error on fail
   assert.match(guardrailLLMSemanticsText, /fail-open|block/)
 })
 
-// ---- render: the three operator-relevant combinations ------------------------
-
 let server: Awaited<ReturnType<typeof createTestServer>>
 let GuardrailPolicyCard: React.ComponentType<any>
 let renderer: ReactTestRenderer | undefined
@@ -109,8 +101,6 @@ test('guardrail policy card renders not-enabled, fail-open+shadow and normal LLM
       return JSON.stringify(renderer!.toJSON())
     }
 
-    // 1) provider none: neutral "not enabled", no fail-open alarm and no badge.
-    //    The card must still explain scope/prefix semantics and enable paths.
     const none = await render({ configured: false, provider: 'none', mode: '', on_error: 'review', shadow: false, scope: [], allow_prefixes_count: 0, jev_configured: false })
     assert.ok(none.includes('守门未启用'), none)
     assert.ok(none.includes('provider=none'), none)
@@ -128,14 +118,10 @@ test('guardrail policy card renders not-enabled, fail-open+shadow and normal LLM
     assert.ok(none.includes('可选复核裁判'), none)
     assert.ok(none.includes('未配置（llm 模式不需要）'), none)
 
-    // The old card rendered only its generic enablement instructions when the
-    // saved binding was rejected, leaving the actual failure hidden.
     const invalid = await render({ configured: false, provider: 'jev', reason: '当前裁判缺少 JEV 凭据' })
     assert.ok(invalid.includes('当前裁判缺少 JEV 凭据'), invalid)
     assert.ok(!invalid.includes('extensions.guardrail'), invalid)
 
-    // 2) on_error=allow + shadow: fail-open callout and shadow badge are both
-    //    required, plus the scope/prefix summary and LLM semantics.
     const failOpen = await render({
       configured: true, provider: 'hybrid', mode: 'safe', on_error: 'allow', shadow: true,
       scope: ['bash', 'subagent'], allow_prefixes_count: 2, jev_configured: true,
@@ -154,7 +140,6 @@ test('guardrail policy card renders not-enabled, fail-open+shadow and normal LLM
     assert.ok(failOpen.includes('已配置'), failOpen)
     assert.ok(failOpen.includes('自定义'), failOpen)
 
-    // 3) a normal llm-only judge: no fail-open, no shadow, JEV not needed.
     const normal = await render({
       configured: true, provider: 'llm', mode: 'strict', on_error: 'block', shadow: false,
       scope: [], allow_prefixes_count: 0, jev_configured: false,
@@ -168,7 +153,6 @@ test('guardrail policy card renders not-enabled, fail-open+shadow and normal LLM
     assert.ok(normal.includes('LLM 判定语义'), normal)
     assert.ok(normal.includes('默认转人工复核'), normal)
 
-    // 4) an older server without the field renders nothing instead of a guess.
     const absent = await render(undefined)
     assert.equal(absent, 'null')
   } finally {

@@ -26,9 +26,6 @@ import (
 	"github.com/kksty/saker/internal/ws"
 )
 
-// guardrailHub is a minimal AOP application server for the guardrail namespace.
-// It answers Pending/Resolve exactly the way the harness does: a namespace
-// message in the reply envelope's Any payload, correlated by reply_to.
 type guardrailHub struct {
 	t           *testing.T
 	pending     []*guardrail.Review
@@ -109,8 +106,6 @@ func (h *guardrailHub) resolvedRequests() []*guardrail.ResolveRequest {
 	return append([]*guardrail.ResolveRequest{}, h.resolved...)
 }
 
-// guardrailExec is an executor whose node is the fake hub. It never runs a
-// turn; these tests only exercise management reads.
 type guardrailExec struct{ endpoint string }
 
 func (e *guardrailExec) Name() string { return "guardrail-fake" }
@@ -122,9 +117,6 @@ func (e *guardrailExec) TerminalEndpoint(string) (string, string, string, bool) 
 	return e.endpoint, "hub-token", "local", true
 }
 
-// guardrailServer builds a project with one running run on session sess-1 and a
-// fake hub. The case directory and a live run journal are real, so the tests can
-// assert the guardrail audit line.
 func guardrailServer(t *testing.T, hub *guardrailHub) (*Server, model.Run, string, func()) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(hub.handler))
@@ -216,7 +208,6 @@ func TestGuardrailPendingReturnsApprovalAndInboxCount(t *testing.T) {
 		t.Fatalf("arguments lost: %s", item.Arguments)
 	}
 
-	// The operator inbox is a local projection of the last read: no dial.
 	inbox := httptest.NewRecorder()
 	s.operatorInbox(inbox, httptest.NewRequest(http.MethodGet, "/api/operator-inbox", nil))
 	var view struct {
@@ -267,7 +258,6 @@ func TestGuardrailPendingUnavailableRecordsJournal(t *testing.T) {
 
 func TestGuardrailPendingWithoutHostIsUnavailable(t *testing.T) {
 	s, _, _, _ := guardrailServer(t, &guardrailHub{t: t})
-	// Replace the executor with one that has no AOP node.
 	s.Exec = &noHostExec{}
 	req := httptest.NewRequest(http.MethodGet, "/api/guardrail/pending?session=sess-1", nil)
 	rec := httptest.NewRecorder()
@@ -312,7 +302,6 @@ func TestOperatorInboxGuardrailNeverChecked(t *testing.T) {
 func TestGuardrailResolveApprove(t *testing.T) {
 	hub := &guardrailHub{t: t, pending: []*guardrail.Review{pendingReview()}}
 	s, _, logPath, _ := guardrailServer(t, hub)
-	// Prime the inbox cache with one pending item.
 	prime := httptest.NewRecorder()
 	s.guardrailPending(prime, httptest.NewRequest(http.MethodGet, "/api/guardrail/pending?session=sess-1", nil))
 
@@ -338,7 +327,6 @@ func TestGuardrailResolveApprove(t *testing.T) {
 	if len(resolved) != 1 || !resolved[0].GetApprove() || resolved[0].GetOperationId() != "op-1" {
 		t.Fatalf("host saw = %+v", resolved)
 	}
-	// The decision is an audit event on the run's journal, not a new ledger row.
 	raw, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
@@ -386,7 +374,6 @@ func TestGuardrailResolveValidationAndOperatorOnly(t *testing.T) {
 			}
 		})
 	}
-	// A harness session cannot approve its own intercepted tool call.
 	ctx := WithAgentSurface(context.Background())
 	rec := httptest.NewRecorder()
 	s.guardrailResolve(rec, httptest.NewRequest(http.MethodPost, "/api/guardrail/resolve", strings.NewReader(`{"session_id":"s","operation_id":"o","approve":true}`)).WithContext(ctx))
@@ -400,11 +387,6 @@ func TestGuardrailResolveValidationAndOperatorOnly(t *testing.T) {
 	}
 }
 
-// A sub-session's intercepted tool call is part of its parent run's approval
-// surface: the operator reads and resolves it while looking at the parent, and
-// the harness maps the operation id to the exact child session. The parent
-// remains the addressable review session because that is what locates the run's
-// node; the harness scope test covers the child lookup.
 func TestGuardrailPendingSurfacesChildSessionReview(t *testing.T) {
 	review := pendingReview()
 	review.SessionId = "child-1"

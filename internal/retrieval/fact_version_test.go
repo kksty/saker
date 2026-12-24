@@ -34,26 +34,19 @@ func factVersionTestStore(t *testing.T) (*store.Store, model.Fact, string, strin
 	return s, f, e1.ID, e2.ID
 }
 
-// A claim-version read returns the last journal row of that assertion (the
-// display title as it stood while that assertion was current), and an exact
-// record-version read returns the row at that revision. Neither is rewritten by
-// the current projection; a current-claim selector stays on the current row.
 func TestReadFactVersionSelectsHistoricalRows(t *testing.T) {
 	s, f, e1, e2 := factVersionTestStore(t)
 	_, v1Record, _ := s.FactVersion(f.ID)
-	// A title-only edit moves the record version but not the assertion version.
 	if _, err := s.UpdateFact(f.ID, func(cur *model.Fact) { cur.Title = "v1 title edited" }); err != nil {
 		t.Fatal(err)
 	}
 	_, v1TitleRecord, _ := s.FactVersion(f.ID)
-	// Correction: new claim version and new evidence.
 	if _, err := s.UpdateFact(f.ID, func(cur *model.Fact) {
 		cur.Title, cur.Summary, cur.Doc, cur.EvidenceIDs = "v2 title", "new summary", "new doc", []string{e2}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_, v2Record, _ := s.FactVersion(f.ID)
-	// Withdrawal keeps the claim version and moves the record version.
 	if _, err := s.WithdrawFact(f.ID, "operator", "", "wrong observation"); err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +64,6 @@ func TestReadFactVersionSelectsHistoricalRows(t *testing.T) {
 		t.Fatalf("current read = %+v", current)
 	}
 
-	// claim_version == current is still the current row (the API then applies
-	// the current mask); it must not expose the pre-withdrawal row.
 	sameClaim, err := ReadFactVersion(s, FactVersionQuery{ID: f.ID, ClaimVersion: uint64Ptr(2)})
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +73,6 @@ func TestReadFactVersionSelectsHistoricalRows(t *testing.T) {
 		t.Fatalf("current-claim selection = %+v", sameClaim)
 	}
 
-	// Old assertion: last row of v1, including its title edit, and its own evidence.
 	old, err := ReadFactVersion(s, FactVersionQuery{ID: f.ID, ClaimVersion: uint64Ptr(1)})
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +84,6 @@ func TestReadFactVersionSelectsHistoricalRows(t *testing.T) {
 		t.Fatalf("claim v1 read = %+v (fact=%+v)", old, old.Fact)
 	}
 
-	// Exact pre-withdrawal record of the current claim: raw body, not withdrawn.
 	preWithdraw, err := ReadFactVersion(s, FactVersionQuery{ID: f.ID, RecordVersion: uint64Ptr(v2Record)})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +95,6 @@ func TestReadFactVersionSelectsHistoricalRows(t *testing.T) {
 		t.Fatalf("pre-withdrawal record read = %+v (fact=%+v)", preWithdraw, preWithdraw.Fact)
 	}
 
-	// Older record before the title edit returns the earlier display title too.
 	oldRecord, err := ReadFactVersion(s, FactVersionQuery{ID: f.ID, RecordVersion: uint64Ptr(v1Record)})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +103,6 @@ func TestReadFactVersionSelectsHistoricalRows(t *testing.T) {
 		t.Fatalf("pre-title record = %+v", oldRecord)
 	}
 
-	// The current record version is a current selection, not historical.
 	currentRecord, err := ReadFactVersion(s, FactVersionQuery{ID: f.ID, RecordVersion: uint64Ptr(withdrawnRecord)})
 	if err != nil {
 		t.Fatal(err)

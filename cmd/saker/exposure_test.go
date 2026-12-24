@@ -23,9 +23,9 @@ func TestIsPlaintextRemote(t *testing.T) {
 	for endpoint, want := range map[string]bool{
 		"http://10.0.0.5:18766":    true,
 		"http://hub.example":       true,
-		"10.0.0.5:18766":           true,  // no scheme: still plaintext
-		"https://hub.example":      false, // TLS
-		"http://127.0.0.1:8080":    false, // token never leaves the host
+		"10.0.0.5:18766":           true,
+		"https://hub.example":      false,
+		"http://127.0.0.1:8080":    false,
 		"http://localhost:8080":    false,
 		"http://[::1]:8080":        false,
 		"wss://hub.example/aop":    false,

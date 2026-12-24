@@ -1,5 +1,3 @@
-// 通信 group: the project conversation. IOA is the message store, so the page
-// has one source and no inbox tab to reconcile against the ledger.
 import type { AsyncState } from '@/lib/hooks'
 import type { BoardResponse } from '@/lib/types'
 import { Messages } from './Messages'

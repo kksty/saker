@@ -62,10 +62,6 @@ func newBatchServer(t *testing.T, ex executor.Executor) (*Server, *store.Store, 
 	return s, st, mux
 }
 
-// addVerifyFact seeds one live (not withdrawn) fact of the given kind with an
-// evidence row. A fact has no review state any more, so a fixture cannot ask for
-// "verified" or "rejected"; those states do not exist. What a review produces is
-// an appended record, which the tests that need it record explicitly.
 func addVerifyFact(t *testing.T, st *store.Store, kind string) model.Fact {
 	t.Helper()
 	ev, err := st.AddEvidence(model.Evidence{IntentID: "in_1", URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -82,7 +78,6 @@ func addVerifyFact(t *testing.T, st *store.Store, kind string) model.Fact {
 	return f
 }
 
-// addWithdrawnFact seeds one fact and retracts it: the only state a fact records.
 func addWithdrawnFact(t *testing.T, st *store.Store, kind string) model.Fact {
 	t.Helper()
 	f := addVerifyFact(t, st, kind)

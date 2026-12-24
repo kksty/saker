@@ -13,21 +13,12 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Imported is one artifact attached to a synthetic intent.
 type Imported struct {
 	IntentID   string
 	EvidenceID string
-	// Path is where the copy lives, relative to the case root.
-	Path string
+	Path       string
 }
 
-// AttachImport copies one file into the case as evidence and records it behind
-// a synthetic "导入" intent.
-//
-// Facts must be traceable to an intent. Inventing a
-// hidden owner would be worse than an honest queue row that says "this came
-// from an import" — it is also what makes "why is this in the ledger" answerable
-// six months later.
 func AttachImport(st *store.Store, caseRoot, srcPath, sub, title, description string) (Imported, error) {
 	srcPath = strings.TrimSpace(srcPath)
 	if srcPath == "" {
@@ -68,9 +59,6 @@ func AttachImport(st *store.Store, caseRoot, srcPath, sub, title, description st
 	if err != nil {
 		return Imported{}, err
 	}
-	// The working copy is a convenience; the ledger's address is the preserved
-	// object. If preservation fails the import is refused: a row pointing at a
-	// copy someone can later overwrite would not be proof (F2/D150).
 	preserved, err := evidence.Preserve(caseRoot, dst)
 	if err != nil {
 		return Imported{}, fmt.Errorf("保全导入文件失败：%w", err)

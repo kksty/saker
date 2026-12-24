@@ -105,10 +105,6 @@ func TestRestartedRunnerFindsPendingGlobalEventAfterAPIError(t *testing.T) {
 	}
 }
 
-// R12: a direction whose last run failed (pending, no stop actor, the failure
-// recorded) waits for a decision, so it triggers attention. A direction someone
-// stopped carries the actor on the row — a decision already made — and must not
-// spend a round.
 func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -135,7 +131,6 @@ func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
 		t.Fatal("a watchdog-stopped direction is a decision already made; it must not wake the commander")
 	}
 
-	// Queued work still wakes the loop: dispatching it is this loop's job.
 	if _, err := st.CreateIntent(model.Intent{Title: "排队中的方向"}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,11 +139,6 @@ func TestNeedsAttentionForFailedPendingNotForStopped(t *testing.T) {
 	}
 }
 
-// M1: a failed pending direction is the only thing in the ledger — no goal, no
-// other work. The "fact" wake must reach the model: the attention reason the
-// store raises for the unowned failure is the round's input, and the round must
-// not be refused at the reasons gate. Before the fix the round returned nil
-// without a single model call and the activity card claimed local progress.
 func TestRunReachesTheModelForAFailedPendingDirection(t *testing.T) {
 	st := newStore(t)
 	in, err := st.CreateIntent(model.Intent{Title: "上一轮失败的方向"})
@@ -157,6 +147,13 @@ func TestRunReachesTheModelForAFailedPendingDirection(t *testing.T) {
 	}
 	run, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
+		i.Status = model.StatusRunning
+		i.RunID = run.ID
+		i.Attempts = 1
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UpdateRun(run.ID, func(r *model.Run) {

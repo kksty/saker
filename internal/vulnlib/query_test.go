@@ -10,11 +10,7 @@ import (
 	"time"
 )
 
-// FilterFromQuery must apply defaults, parse every valid parameter, honor limit
-// as an alias for page_size with page_size taking precedence, ignore unknown
-// params, and reject invalid values with *QueryError naming the bad parameter.
 func TestFilterFromQuery(t *testing.T) {
-	// Defaults and unknown parameter ignored.
 	f, err := FilterFromQuery(url.Values{"unknown": {"123"}})
 	if err != nil {
 		t.Fatalf("empty query: %v", err)
@@ -23,7 +19,6 @@ func TestFilterFromQuery(t *testing.T) {
 		t.Fatalf("default filter = %+v", f)
 	}
 
-	// All valid parameters + limit alias.
 	f, err = FilterFromQuery(url.Values{
 		"project":  {"acme"},
 		"q":        {"sql"},
@@ -40,7 +35,6 @@ func TestFilterFromQuery(t *testing.T) {
 		t.Fatalf("parsed filter = %+v", f)
 	}
 
-	// page_size takes precedence over limit when both are present.
 	f, err = FilterFromQuery(url.Values{"page_size": {"25"}, "limit": {"200"}, "severity": {"none"}})
 	if err != nil {
 		t.Fatalf("page_size + limit: %v", err)
@@ -79,13 +73,8 @@ func TestFilterFromQuery(t *testing.T) {
 	}
 }
 
-// Query must intersect Project, Q, Label, and Severity, keep ByLabel/BySeverity
-// scoped to Project+Q only (with all closed keys present plus any unknown future
-// label key), sort stably by CreatedAt or SeverityRank, and return a non-nil
-// empty slice when a page is out of range.
 func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 	root := t.TempDir()
-	// Seed directly via index file so we control CreatedAt, ID, and a future label.
 	t1 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	raw := `{
@@ -107,7 +96,6 @@ func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// SortTime: CreatedAt desc, ID desc tie-break.
 	page := l.Query(Filter{Project: "acme", Sort: SortTime, Page: 1, PageSize: 2})
 	if page.Total != 5 || page.Matched != 4 || len(page.Vulns) != 2 {
 		t.Fatalf("page1 = Total:%d Matched:%d len:%d", page.Total, page.Matched, len(page.Vulns))
@@ -116,13 +104,11 @@ func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 		t.Fatalf("SortTime page1 IDs = [%s, %s], want [gv_04, gv_03]", page.Vulns[0].ID, page.Vulns[1].ID)
 	}
 
-	// Page 2 (last page).
 	page2 := l.Query(Filter{Project: "acme", Sort: SortTime, Page: 2, PageSize: 2})
 	if len(page2.Vulns) != 2 || page2.Vulns[0].ID != "gv_02" || page2.Vulns[1].ID != "gv_01" {
 		t.Fatalf("SortTime page2 = %+v", page2.Vulns)
 	}
 
-	// Out-of-range page must return non-nil empty slice, with counts intact.
 	pageOOB := l.Query(Filter{Project: "acme", Sort: SortTime, Page: 3, PageSize: 2})
 	if pageOOB.Vulns == nil || len(pageOOB.Vulns) != 0 {
 		t.Fatalf("out-of-range Vulns = %#v, want non-nil empty slice", pageOOB.Vulns)
@@ -131,7 +117,6 @@ func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 		t.Fatalf("out-of-range counts = Matched:%d Total:%d", pageOOB.Matched, pageOOB.Total)
 	}
 
-	// SortSeverity: critical > high > low > ungraded.
 	sevPage := l.Query(Filter{Project: "acme", Sort: SortSeverity, Page: 1, PageSize: 10})
 	gotIDs := []string{sevPage.Vulns[0].ID, sevPage.Vulns[1].ID, sevPage.Vulns[2].ID, sevPage.Vulns[3].ID}
 	wantIDs := []string{"gv_02", "gv_01", "gv_04", "gv_03"}
@@ -141,12 +126,10 @@ func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 		}
 	}
 
-	// Filter intersection + ByLabel/BySeverity unaffected by Label/Severity filter.
 	filtered := l.Query(Filter{Project: "acme", Label: LabelConfirmed, Severity: "high", Page: 1, PageSize: 10})
 	if filtered.Total != 5 || filtered.Matched != 1 || len(filtered.Vulns) != 1 || filtered.Vulns[0].ID != "gv_01" {
 		t.Fatalf("filtered = Total:%d Matched:%d Vulns:%+v", filtered.Total, filtered.Matched, filtered.Vulns)
 	}
-	// All 9 closed labels present plus future_tag.
 	for _, lbl := range Labels {
 		if _, ok := filtered.ByLabel[lbl]; !ok {
 			t.Errorf("ByLabel missing key %q", lbl)
@@ -159,14 +142,11 @@ func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 		t.Fatalf("BySeverity = %+v", filtered.BySeverity)
 	}
 
-	// severity=none returns only ungraded entries.
 	nonePage := l.Query(Filter{Project: "acme", Severity: SeverityNone, Page: 1, PageSize: 10})
 	if nonePage.Matched != 1 || len(nonePage.Vulns) != 1 || nonePage.Vulns[0].ID != "gv_03" {
 		t.Fatalf("severity=none = %+v", nonePage.Vulns)
 	}
 
-	// Q narrows the scope set (case-insensitive) and ByLabel/BySeverity reflect
-	// only the narrowed scope.
 	qPage := l.Query(Filter{Project: "acme", Q: "sql 注入", Page: 1, PageSize: 10})
 	if qPage.Matched != 2 || len(qPage.Vulns) != 2 || qPage.Total != 5 {
 		t.Fatalf("Q filter = Matched:%d len:%d Total:%d", qPage.Matched, len(qPage.Vulns), qPage.Total)
@@ -176,8 +156,6 @@ func TestQueryFilterSortPaginateAndCounts(t *testing.T) {
 	}
 }
 
-// Huge page numbers must not overflow (Page-1)*PageSize into a negative slice
-// offset and panic; Query must return an empty page with Matched intact.
 func TestQueryHugePageDoesNotOverflow(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {

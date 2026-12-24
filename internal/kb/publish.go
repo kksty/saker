@@ -18,8 +18,6 @@ import (
 
 var ErrConflict = errors.New("知识已变化，请刷新后重新提名或编辑")
 
-// Candidate is an explicit nomination, never a fact inferred from a transcript.
-// Origin stays in the instance; it is not included in distributable entries.
 type Candidate struct {
 	ID           string    `json:"id"`
 	Version      int       `json:"version"`
@@ -52,7 +50,6 @@ func Revision(e Entry) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Revisions binds each edit token to the exact snapshot returned to its reader.
 func Revisions(entries []Entry) map[string]string {
 	out := make(map[string]string, len(entries))
 	for _, e := range entries {
@@ -111,8 +108,6 @@ func findEntry(entries []Entry, id string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// Reload replaces the shared snapshot only after every file parses. Callers
-// keep the previous working library when an external edit is incomplete.
 func (l *Library) Reload() error {
 	l.editMu.Lock()
 	defer l.editMu.Unlock()
@@ -229,7 +224,6 @@ func (l *Library) SaveCandidate(c Candidate) (Candidate, error) {
 		}
 		c.Version, c.CreatedAt, c.Origin = old.Version+1, old.CreatedAt, old.Origin
 		c.BaseRevision = old.BaseRevision
-		// Editing a published draft starts a revision against its published entry.
 		if e, ok := findEntry(l.Entries(), c.Entry.ID); ok && published(old, e) {
 			c.BaseRevision = Revision(e)
 		}
@@ -240,8 +234,6 @@ func (l *Library) SaveCandidate(c Candidate) (Candidate, error) {
 	return c, writeJSONAtomic(p, c)
 }
 
-// Publish uses the nominated base revision, so two drafts cannot silently
-// overwrite each other. A repeated request is idempotent even after a restart.
 func (l *Library) Publish(id string, version int) (Entry, error) {
 	l.editMu.Lock()
 	defer l.editMu.Unlock()
@@ -279,8 +271,6 @@ func (l *Library) Publish(id string, version int) (Entry, error) {
 	} else {
 		e.CreatedAt = now
 	}
-	// Publication always lands in the instance layer. Reusing a built-in id is
-	// an instance override; the embedded bundle keeps its own text.
 	e.origin, e.covers = OriginInstance, l.hasBuiltin(e.ID)
 	target, err := l.entryPath(e.ID)
 	if err != nil {
@@ -293,8 +283,6 @@ func (l *Library) Publish(id string, version int) (Entry, error) {
 	return e, nil
 }
 
-// Existing local entries may use a filename different from their stable ID.
-// Resolve ownership before either publishing or hiding an entry.
 func (l *Library) entryPath(id string) (string, error) {
 	canonical := filepath.Join(l.dir, id+".json")
 	target := canonical
@@ -332,8 +320,6 @@ func (l *Library) entryPath(id string) (string, error) {
 	return target, nil
 }
 
-// Called under editMu. Publishing is not Reload: unrelated disk changes stay
-// outside the shared snapshot until an explicit successful reload.
 func (l *Library) installEntry(e Entry) {
 	entries := l.snapshotEntries()
 	replaced := false

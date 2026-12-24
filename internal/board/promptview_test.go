@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// The commander prompt gets the summary layer: long model-written prose is
-// clipped, while ids, titles, counts and the frontier stay intact so the round
-// can still decide and name what it wants to read (docs/17 §3.1).
 func TestForPromptClipsSummariesAndKeepsShape(t *testing.T) {
 	long := strings.Repeat("细", PromptSummaryRunes+60)
 	v := View{
@@ -25,8 +22,6 @@ func TestForPromptClipsSummariesAndKeepsShape(t *testing.T) {
 
 	got := ForPrompt(v)
 
-	// A running row is a live status, not the assignment: the description is
-	// dropped rather than clipped.
 	if got.Running[0].Summary != "" {
 		t.Fatalf("running row kept the assignment text: %q", got.Running[0].Summary)
 	}
@@ -50,7 +45,6 @@ func TestForPromptClipsSummariesAndKeepsShape(t *testing.T) {
 		t.Fatalf("frontier premise lost: %+v", got.Frontier)
 	}
 
-	// The caller's view (built for the API/console) must stay complete.
 	if v.Running[0].Summary != long {
 		t.Fatal("ForPrompt mutated the input view")
 	}

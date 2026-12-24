@@ -14,14 +14,6 @@ import (
 	"github.com/kksty/saker/internal/traffic"
 )
 
-// Native artifacts and HTTP captures are persisted per run, so a report or
-// verification ("support") run leaves its own products in the project case
-// directory. Reading them is reading the review/report output, which
-// docs/01-architecture.md §8 keeps out of both the commander's and the executor's
-// API view. The boundary is decided from the owning run's persisted purpose, so
-// the tests pin the products to real run rows (a normal direction run, a verifier
-// run, and one orphan whose run row does not exist -> fail closed).
-
 type supportProducts struct {
 	normalArtifact   artifact.Record
 	verifierArtifact artifact.Record
@@ -117,10 +109,6 @@ func decodeFlows(t *testing.T, rec *httptest.ResponseRecorder) (map[string]bool,
 	return refs, body.Total
 }
 
-// A harness session (the commander on the project mux and an executor on the
-// participant mux) must not see a support run's native products or HTTP captures,
-// while the operator keeps the full audit view. An orphan product (the run row is
-// gone) is hidden too: the purpose cannot be shown to be battlefield work.
 func TestHarnessSessionCannotSeeSupportRunProducts(t *testing.T) {
 	s, products := supportProductsFixture(t)
 
@@ -181,8 +169,6 @@ func TestHarnessSessionCannotSeeSupportRunProducts(t *testing.T) {
 		})
 	}
 
-	// The operator's console is the audit surface: report/verification products
-	// stay readable, including products recorded before the run row was pruned.
 	operator := func(method, path string) *httptest.ResponseRecorder {
 		return serveMux(t, s, httptest.NewRequest(method, path, nil))
 	}

@@ -1,18 +1,5 @@
 package api
 
-// Wait-result delivery has three distinguishable states when a run carries a
-// satisfied wait, and the archive path used to treat them as one:
-//
-//  1. the wait is registered but its result is not ready — the claim binds no
-//     delivery, and the old code still asked the store to mark it archived,
-//     printing「没有待交付的等待结果」as if the archive write had failed;
-//  2. the brief archive itself fails — the result is ready but not delivered,
-//     so the delivery must stay「ready」for the next claim instead of being lost;
-//  3. the archive succeeds but the executor never confirms receipt — the
-//     delivery stays「archived」and a later claim redelivers it.
-//
-// The tests below reproduce each state through the real dispatch path.
-
 import (
 	"context"
 	"errors"
@@ -28,10 +15,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// silentFailingExec fails the run without emitting a single event: the executor
-// session never confirmed that it started the turn, so the wait result must stay
-// redeliverable. Prompts are recorded so a test can see what a retried run was
-// actually given.
 type silentFailingExec struct {
 	mu      sync.Mutex
 	prompts []string
@@ -61,8 +44,6 @@ func (e *silentFailingExec) promptAt(i int) string {
 	return e.prompts[i]
 }
 
-// readyWaitFixture builds a direction whose wait is satisfied: one completed
-// external action is bound to the next claim as a ready result.
 func readyWaitFixture(t *testing.T, ex executor.Executor) (*Server, *store.Store, model.Intent) {
 	t.Helper()
 	dir := t.TempDir()
@@ -104,10 +85,6 @@ func readyWaitFixture(t *testing.T, ex executor.Executor) (*Server, *store.Store
 	return s, st, in
 }
 
-// State 2: the result is ready and the claim bound it to the run, but the brief
-// archive could not be written. The write failure is recorded on the run, the
-// executor never confirmed receipt, and the result stays deliverable: the next
-// claim must carry it again.
 func TestReadyWaitArchiveFailureKeepsTheResultDeliverable(t *testing.T) {
 	ex := &silentFailingExec{}
 	s, st, in := readyWaitFixture(t, ex)
@@ -115,7 +92,6 @@ func TestReadyWaitArchiveFailureKeepsTheResultDeliverable(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(caseDir, ".saker"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Make the briefs directory uncreatable: ".saker" exists, "briefs" is a file.
 	if err := os.WriteFile(filepath.Join(caseDir, ".saker", "briefs"), []byte("not a dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +112,6 @@ func TestReadyWaitArchiveFailureKeepsTheResultDeliverable(t *testing.T) {
 		t.Fatalf("an unarchived, unconfirmed ready result was marked delivered: %+v", run.WaitDelivery)
 	}
 
-	// Remove the blocker and retry: the ready result rides the next claim, with
-	// no external action replayed.
 	if err := os.Remove(filepath.Join(caseDir, ".saker", "briefs")); err != nil {
 		t.Fatal(err)
 	}
@@ -161,9 +135,6 @@ func TestReadyWaitArchiveFailureKeepsTheResultDeliverable(t *testing.T) {
 	}
 }
 
-// State 3: the archive succeeds, but the executor returns before producing any
-// event, so receipt was never confirmed. The delivery must stay「archived」and
-// the next claim redelivers the same result.
 func TestArchivedWaitWithoutReceiptIsRedelivered(t *testing.T) {
 	ex := &silentFailingExec{}
 	s, st, in := readyWaitFixture(t, ex)

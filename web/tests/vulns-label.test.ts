@@ -1,5 +1,3 @@
-// View-level tests for the vulnerability library's label, filter, batch, and
-// pagination flows, using react-test-renderer + createTestServer (no jsdom).
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -249,9 +247,6 @@ test('inline LabelMenu onPick calls api.labelVulns once and reloads the list', a
 })
 
 test('picking a label inside the row menu stops the click before the row opens', async () => {
-  // The menu is a portal, but React events still bubble through the component
-  // tree: an unguarded item click reached the row's onClick and opened the
-  // detail sheet as well as relabelling. The menu content must swallow it.
   const source = await readFile(fileURLToPath(new URL('../src/views/Vulns.tsx', import.meta.url)), 'utf8')
   const labelMenu = source.slice(source.indexOf('export function LabelMenu'), source.indexOf('export function Vulns'))
   assert.match(
@@ -330,7 +325,6 @@ test('labelVulns failure shows error callout without reloading or clearing selec
   })
   assert.equal(listCalls, 1)
   assert.match(textOf(renderer!.root), /改标签失败：服务器写盘失败/)
-  // Selection must remain intact after failure.
   assert.equal(renderer!.root.findAllByProps({ role: 'region', 'aria-label': '批量操作' }).length, 1)
 })
 
@@ -342,7 +336,6 @@ test('changing page writes page and clears vuln; changing label writes label and
     renderer = create(React.createElement(Vulns, {}))
   })
 
-  // Click "下一页"
   const nextBtn = renderer!.root.findAllByType(Button).find((b) => textOf(b) === '下一页')
   assert.ok(nextBtn)
   await act(async () => {
@@ -352,7 +345,6 @@ test('changing page writes page and clears vuln; changing label writes label and
   assert.equal(p.get('page'), '2')
   assert.equal(p.has('vuln'), false)
 
-  // Click label chip "已确认"
   const labelGroup = renderer!.root.findByProps({ role: 'group', 'aria-label': '按标签过滤' })
   const confirmedChip = labelGroup.findAllByType(Chip).find((c) => textOf(c).includes('已确认'))
   assert.ok(confirmedChip)
@@ -381,7 +373,6 @@ test('navigating back from a narrow filter to page 5 stays on page 5', async () 
   assert.equal(calls.length, 1)
   assert.equal(calls[0].label, 'confirmed')
 
-  // Simulate browser back to ?view=vulns&page=5.
   await act(async () => {
     ;(globalThis as any).window.location.search = '?view=vulns&page=5'
     ;(globalThis as any).window.dispatchEvent(new CustomEvent('saker:navigate'))
@@ -529,9 +520,6 @@ test('page size Select resets page and requests the chosen pageSize', async () =
 })
 
 test('vulnerability summaries wrap at words and only break oversized tokens', async () => {
-  // `overflow-wrap: anywhere` (saker-break) turned every English word into a
-  // break opportunity, so URLs and JSON keys were chopped mid-word even when
-  // moving the token to the next line would have fit.
   const source = await readFile(fileURLToPath(new URL('../src/views/Vulns.tsx', import.meta.url)), 'utf8')
   assert.match(source, /className="whitespace-pre-wrap break-words text-\[13px\] leading-relaxed text-ink-2"/)
   assert.match(source, /className="mt-1 line-clamp-2 break-words text-\[12px\] leading-relaxed text-ink-2"/)

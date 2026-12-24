@@ -1,28 +1,3 @@
-# rotate-key-runbook.ps1 - operator runbook for the one-off credential cleanup.
-#
-# Chains the four safe steps around `cmd/redact-logs` and keeps the destructive
-# one gated:
-#
-#   1. dry-run                     (report what would be redacted)
-#   2. --apply --backup            (rewrite journals, keep the originals as .bak)
-#   3. rescan                      (must report changed=0)
-#   4. rotate/revoke the provider key  <-- human action; redaction is NOT rotation
-#   5. --apply --delete-backups    (only allowed when step 3 saw 0 hits)
-#
-# DEFAULT IS READ-ONLY: without -Execute the script only prints the steps and
-# the exact commands; nothing runs. With -Execute it runs steps 1-5 and stops at
-# the first failure. -SkipDelete runs only 1-4, so an operator can inspect and
-# delete the .bak copies later, after the provider-side rotation.
-#
-# Usage:
-#   .\scripts\rotate-key-runbook.ps1 -Data .build/r1/data-e2 `
-#       -HarnessConfig .build/r1/cfg-e/cyber.yaml
-#   .\scripts\rotate-key-runbook.ps1 -Data .build/r1/data-e2 `
-#       -HarnessConfig .build/r1/cfg-e/cyber.yaml -Tool .build/r1/redact-logs.exe -Execute
-#
-# The tool lives in cmd/redact-logs; when -Tool is omitted the runbook uses
-# `go run ./cmd/redact-logs` from the repository root.
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]

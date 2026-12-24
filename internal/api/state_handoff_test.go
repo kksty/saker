@@ -1,18 +1,5 @@
 package api
 
-// P0-3 negative tests for the handoff receipt and note-writer attribution.
-//
-// The receipt is the note row the ledger commits for one commander round
-// (writer=commander, run=that round, version, SHA-256). These tests pin the
-// failure modes the old real-world data showed: an operator or another identity
-// writing the note must never satisfy a commander handoff, another round's
-// receipt must not be borrowed, and an operator write that happens while a
-// round is running must not be reported as that round's action.
-//
-// Positive counterparts live in notebook_test.go (round provenance), and the
-// two-attempt release contract lives in decider/note_receipt_test.go; this file
-// adds the API-level path and the operator-writer negative cases.
-
 import (
 	"context"
 	"encoding/json"
@@ -44,7 +31,6 @@ func newNoteEnv(t *testing.T) *noteEnv {
 	return &noteEnv{s: s, ex: ex, st: st, mux: mux}
 }
 
-// callNote issues one /api/state request with an optional caller identity.
 func (e *noteEnv) callNote(method, body string, id *collab.Identity) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "/api/state", strings.NewReader(body))
 	if id != nil {
@@ -55,9 +41,6 @@ func (e *noteEnv) callNote(method, body string, id *collab.Identity) *httptest.R
 	return rec
 }
 
-// callNoteAsHarness is the session surface without a resolvable credential: the
-// gate marks it and the note endpoint must answer 404, not fall back to the
-// operator writer.
 func (e *noteEnv) callNoteAsHarness(body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPut, "/api/state", strings.NewReader(body))
 	r = r.WithContext(WithAgentSurface(r.Context()))
@@ -66,18 +49,12 @@ func (e *noteEnv) callNoteAsHarness(body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// An operator write during a live commander round is recorded as operator
-// provenance: the round gets no receipt, and the write is not reported as the
-// round's action. This is the residual "operator write counted as a round
-// action" defect: action attribution is by writer/run, never by the action's
-// text or its presence in the round's time window.
 func TestOperatorNoteWriteDuringRoundIsNotACommanderAction(t *testing.T) {
 	env := newNoteEnv(t)
 	var currentRun string
 	env.ex.during = func() {
 		ident := *env.s.commanderIdent
 		currentRun = ident.RunID
-		// The operator token cannot name the live round as its own writer.
 		body := fmt.Sprintf(`{"state":"operator claim","version":0,"run_id":%q}`, ident.RunID)
 		if rec := env.callNote(http.MethodPut, body, nil); rec.Code != http.StatusBadRequest {
 			t.Fatalf("operator receipt with a run id = %d %s", rec.Code, rec.Body.String())
@@ -115,8 +92,6 @@ func TestOperatorNoteWriteDuringRoundIsNotACommanderAction(t *testing.T) {
 	}
 }
 
-// The command round's own write is the receipt: it is an action of that round
-// and the only thing that can prove the handoff afterwards.
 func TestCommanderNoteWriteIsTheRoundsReceipt(t *testing.T) {
 	env := newNoteEnv(t)
 	var currentRun string
@@ -148,10 +123,6 @@ func TestCommanderNoteWriteIsTheRoundsReceipt(t *testing.T) {
 	}
 }
 
-// An operator overwrite after the commander's write changes the current note
-// provenance, so the round's earlier receipt no longer proves the handoff. The
-// receipt row stays in run.NoteWrites for audit, but the current version is not
-// the commander's.
 func TestOperatorOverwriteInvalidatesCommanderHandoff(t *testing.T) {
 	env := newNoteEnv(t)
 	env.ex.during = func() {
@@ -181,9 +152,6 @@ func TestOperatorOverwriteInvalidatesCommanderHandoff(t *testing.T) {
 	}
 }
 
-// Writer/identity forgery is rejected before any ledger write: executors get
-// 404 on the note, a session surface without a credential gets 404, and the
-// store refuses a commander writer that is not a live commander run.
 func TestForgedNoteWriterIsRejected(t *testing.T) {
 	env := newNoteEnv(t)
 
@@ -196,8 +164,6 @@ func TestForgedNoteWriterIsRejected(t *testing.T) {
 		t.Fatalf("credential-less session note write = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Store-level forgery: not every handler path goes through the gate, so the
-	// writer/run contract must hold on its own.
 	execRun, err := env.st.AddRun(model.Run{Purpose: "executor", Status: model.RunRunning})
 	if err != nil {
 		t.Fatal(err)
@@ -220,9 +186,6 @@ func TestForgedNoteWriterIsRejected(t *testing.T) {
 	}
 }
 
-// A round cannot borrow another round's receipt, and a finished round's
-// credential cannot write a new version: the version CAS and the live-run check
-// both fail.
 func TestOldRoundReceiptAndCredentialAreRejected(t *testing.T) {
 	env := newNoteEnv(t)
 	var firstIdent collab.Identity
@@ -241,22 +204,15 @@ func TestOldRoundReceiptAndCredentialAreRejected(t *testing.T) {
 		t.Fatal("first round's own receipt was not valid")
 	}
 
-	// Replaying the finished round's credential with the current version fails:
-	// the run is no longer live, so the store's writer check rejects it.
 	replay := fmt.Sprintf(`{"state":"replayed","version":1,"run_id":%q}`, firstIdent.RunID)
 	if rec := env.callNote(http.MethodPut, replay, &firstIdent); rec.Code != http.StatusConflict {
 		t.Fatalf("finished round wrote the note = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// A second round writes its own version; the first round's receipt must not
-	// be accepted as the second round's (different run, and its version is not
-	// newer than what the second round read).
 	var secondRun string
 	env.ex.during = func() {
 		secondIdent := *env.s.commanderIdent
 		secondRun = secondIdent.RunID
-		// A stale version (0, already superseded) must be rejected even for the
-		// live round's own credential.
 		stale := fmt.Sprintf(`{"state":"stale","version":0,"run_id":%q}`, secondIdent.RunID)
 		if rec := env.callNote(http.MethodPut, stale, &secondIdent); rec.Code != http.StatusConflict {
 			t.Fatalf("stale version = %d %s", rec.Code, rec.Body.String())
@@ -295,9 +251,6 @@ func TestOldRoundReceiptAndCredentialAreRejected(t *testing.T) {
 	}
 }
 
-// The two-attempt cap is the same contract at the API/runner boundary: a round
-// that is supposed to hand off without a valid receipt counts a failure, the
-// second failure releases the pressure, and no round ever fakes a receipt.
 func TestHandoffAttemptCapReleasesWithoutFakeReceipt(t *testing.T) {
 	env := newNoteEnv(t)
 	r := decider.NewRunner(env.st, nil, "")
@@ -306,9 +259,6 @@ func TestHandoffAttemptCapReleasesWithoutFakeReceipt(t *testing.T) {
 	r.Commander = func(ctx context.Context, prompt string, resume bool) (decider.RoundResult, error) {
 		prompts = append(prompts, prompt)
 		res, actions, err := env.s.StartCommander(ctx, withBoardAnchor(prompt), resume)
-		// The harness context measurement is what arms the 85% line; the note
-		// write itself stays real (none here: this test is the missing-receipt
-		// path).
 		return decider.RoundResult{RunID: res.LedgerRunID, Tokens: res.Tokens, Actions: actions,
 			ContextTokens: 110000, ContextWindow: 128000}, err
 	}
@@ -340,7 +290,6 @@ func TestHandoffAttemptCapReleasesWithoutFakeReceipt(t *testing.T) {
 	if !strings.Contains(prompts[3], "不代表交接成功") || !strings.Contains(prompts[3], "不得改用操作员令牌") {
 		t.Fatal("released round did not state the truthful recovery")
 	}
-	// No receipt may appear on any round or run.
 	for _, run := range env.st.Runs() {
 		if run.Purpose != "commander" {
 			continue

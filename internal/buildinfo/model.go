@@ -1,17 +1,5 @@
 package buildinfo
 
-// Model connection and the real upstream model id.
-//
-// The historical ledgers only ever recorded the gateway aggregate name
-// ("group/smart-split"), so a result could not be attributed to an actual
-// upstream model. The manifest therefore reads the active harness profile and,
-// when probing is enabled, sends one minimal request and records the model id the
-// response itself carried.
-//
-// The API key is only ever used as a request header. It never enters the manifest:
-// the probe records a boolean "an API key is set" and redacts every known secret
-// from the error text it keeps.
-
 import (
 	"context"
 	"crypto/rand"
@@ -29,15 +17,10 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// defaultProbeTimeout bounds the one model request.
 const defaultProbeTimeout = 30 * time.Second
 
-// anthropicProbeVersion mirrors the Messages API version modelclient sends. It is
-// repeated here because the probe is deliberately a two-field envelope reader
-// (status + model id), not a second chat client.
 const anthropicProbeVersion = "2023-06-01"
 
-// collectModel reads the active harness profile and optionally probes it.
 func collectModel(ctx context.Context, root string, opts Options) ModelInfo {
 	path := strings.TrimSpace(opts.HarnessConfig)
 	if path != "" {
@@ -61,8 +44,6 @@ func collectModel(ctx context.Context, root string, opts Options) ModelInfo {
 	}
 	mi.ConfigPresent = true
 
-	// Empty legacy path: the gate records the harness profile, not a data
-	// directory's pre-harness settings.json (a missing file is not an error).
 	store, err := settings.LoadAt("", path)
 	if err != nil {
 		mi.Error = ptr(clipText(err.Error(), 400))
@@ -107,14 +88,10 @@ func collectModel(ctx context.Context, root string, opts Options) ModelInfo {
 	return mi
 }
 
-// skippedProbe records why no request was sent.
 func skippedProbe(reason string) *ProbeInfo {
 	return &ProbeInfo{Probed: false, Available: false, Reason: &reason}
 }
 
-// sanitizeBaseURL reduces a configured base URL to scheme://host plus a path.
-// Userinfo, query and fragment are dropped: the manifest stays a reproducibility
-// record, not a credential store. "" for an unset URL is not an error.
 func sanitizeBaseURL(raw string) (host, path string, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -127,9 +104,6 @@ func sanitizeBaseURL(raw string) (host, path string, err error) {
 	return u.Scheme + "://" + u.Host, u.EscapedPath(), nil
 }
 
-// runModelProbe sends one minimal chat/completions (or Messages) request. It
-// never returns an error that fails the gate: a missing config, missing key, bad
-// URL or unreachable provider is a recorded reason, not a check failure.
 func runModelProbe(ctx context.Context, baseURL, protocol, model, apiKey string, secrets []string, timeout time.Duration) *ProbeInfo {
 	if timeout <= 0 {
 		timeout = defaultProbeTimeout
@@ -175,7 +149,6 @@ func runModelProbe(ctx context.Context, baseURL, protocol, model, apiKey string,
 	return p
 }
 
-// probeResult is what the minimal probe learned.
 type probeResult struct {
 	status           int
 	model            string
@@ -185,9 +158,6 @@ type probeResult struct {
 	err              string
 }
 
-// sendProbe performs the request and reads only the envelope fields the manifest
-// needs. The response is deliberately NOT validated for content: max_tokens=1
-// truncates the answer, and that is fine — the model id is the point.
 func sendProbe(ctx context.Context, endpointBase, protocol, model, apiKey string, timeout time.Duration) probeResult {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -240,10 +210,6 @@ func sendProbe(ctx context.Context, endpointBase, protocol, model, apiKey string
 	if readErr != nil {
 		return probeResult{status: resp.StatusCode, err: "读取模型响应失败：" + readErr.Error()}
 	}
-	// Attribution headers are read before any return so a gateway that reports
-	// the real upstream model there is still recorded on an error response.
-	// A gateway may report the real id here; others put it in the body's model
-	// field, which is captured separately.
 	result := probeResult{
 		status:           resp.StatusCode,
 		upstreamModel:    resp.Header.Get("X-Magpie-Model"),
@@ -296,8 +262,6 @@ func sendProbe(ctx context.Context, endpointBase, protocol, model, apiKey string
 	return result
 }
 
-// probeSessionID gives the endpoint a conversation identity for gateways that
-// route on it (the opencode-style header applied by ApplyEndpointHeaders).
 func probeSessionID() string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -306,8 +270,6 @@ func probeSessionID() string {
 	return "saker-gate-probe-" + hex.EncodeToString(b[:])
 }
 
-// stripUserInfo removes credentials embedded in a URL before it can reach an
-// error string.
 func stripUserInfo(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.User == nil {
@@ -317,9 +279,6 @@ func stripUserInfo(raw string) string {
 	return u.String()
 }
 
-// redactSecrets replaces every known credential value (raw and JSON-escaped)
-// with ***, longest first. This is the only place the probe's error text is
-// allowed to become manifest content.
 func redactSecrets(s string, secrets []string) string {
 	values := make([]string, 0, len(secrets)*2)
 	for _, secret := range secrets {
@@ -331,7 +290,6 @@ func redactSecrets(s string, secrets []string) string {
 			values = append(values, strings.Trim(string(escaped), `"`))
 		}
 	}
-	// Longest first: a shorter value must not split a longer one.
 	for i := 0; i < len(values); i++ {
 		for j := i + 1; j < len(values); j++ {
 			if len(values[j]) > len(values[i]) {

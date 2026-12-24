@@ -8,12 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A park and a steer both cancel the run's turn, and the executor only has its
-// own context to tell them apart: a parked run's subagent sessions have nobody
-// left to read them and must end, a steered run's still belong to the session
-// the next run continues. Before this test the registry held a bare cancel
-// func, so the context carried context.Canceled for every stop alike and the
-// executor could only keep or end subagents for all of them.
 func TestCancelCarriesItsCauseToTheRunContext(t *testing.T) {
 	for _, tc := range []struct{ cause, reason string }{
 		{model.CancelCausePark, "先停放"},

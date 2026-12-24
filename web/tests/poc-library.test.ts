@@ -53,7 +53,6 @@ test('official Neutron source appears first and severity filtering requests the 
     await act(async () => { next.props.onClick() })
     assert.equal(requests.at(-1)?.searchParams.get('offset'), '100')
 
-    // A tier can exist on a later page, and selecting it resets the offset.
     const high = view.root.findAllByType('button').find(btn => btn.children.includes('高危'))!
     await act(async () => { high.props.onClick() })
     assert.equal(requests.at(-1)?.searchParams.get('severity'), 'high')

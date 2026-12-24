@@ -10,11 +10,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 )
 
-// A project must not be delivered without its endpoint. Creation used to log a
-// failed AddGoal and still answer 201, so the console showed a project with
-// nothing to judge "done" against (the endpoint is a required project document).
-// The commit now runs before attach and any failure removes what this request
-// created.
 func TestCreateProjectCommitFailureRollsBack(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("half", "acme.example")
@@ -40,10 +35,6 @@ func TestCreateProjectCommitFailureRollsBack(t *testing.T) {
 	}
 }
 
-// The real failure the rollback exists for: the ledger rejects the goal (here
-// the store is closed, which is what a disk/database failure looks like to
-// AddGoal). The error must name the goal and reach the caller instead of being
-// logged and dropped.
 func TestCreateCommitSurfacesGoalWriteFailure(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("no-ledger", "acme.example")
@@ -62,9 +53,6 @@ func TestCreateCommitSurfacesGoalWriteFailure(t *testing.T) {
 	}
 }
 
-// Positive control for the same path: a normal create writes the goal through
-// the ledger before the project is attached, with the operator as author, and
-// the response is still 201.
 func TestCreateProjectWritesEndpointGoal(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	code, out := postProject(t, h, `{"name":"Acme","scope":"acme.example",
@@ -91,9 +79,6 @@ func TestCreateProjectWritesEndpointGoal(t *testing.T) {
 	}
 }
 
-// A creation that fails before the commit still must not register anything.
-// This pins the shared rollback helper against a manager error path too: the
-// project it is handed is the only one it may touch.
 func TestCreateProjectCommitRollbackLeavesOtherProjectsAlone(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	keep, err := mgr.Create("keep", "keep.example")

@@ -9,10 +9,6 @@ import {
 } from '../src/lib/goal-manifest.ts'
 import type { CoverageManifest } from '../src/lib/types.ts'
 
-// 清单草稿是机械转换：trim、去空白行、三态比较都只是"照实转写"，不猜格式、
-// 不替操作员改写。这里守住：草稿↔清单往返、三态 patch（省略/清除/替换）、
-// key 提示只提示不改写。
-
 const manifest: CoverageManifest = {
   revision: 3,
   mode: 'all',
@@ -55,7 +51,6 @@ test('草稿转清单：none→null、trim、丢空白行、服务端 revision �
   })
   assert.equal('revision' in built, false, 'revision 由服务端维护，客户端不发送')
 
-  // trim 与空白行丢弃是机械的：值被 trim，全空白的行直接消失。
   const messy = manifestFromDraft({
     mode: 'all',
     source: '  goal-document@v1  ',
@@ -71,7 +66,6 @@ test('草稿转清单：none→null、trim、丢空白行、服务端 revision �
 
 test('三态 patch：未改动（含成员顺序不同）→ undefined；清除→null；改动→对象；none→none→undefined', () => {
   const baseline = manifestDraftFrom(manifest)
-  // 成员顺序不同、内容相同：还是同一份清单。
   const shuffled = {
     ...baseline,
     members: [baseline.members[1], baseline.members[0]],
@@ -91,9 +85,7 @@ test('三态 patch：未改动（含成员顺序不同）→ undefined；清除�
   assert.equal((changed as CoverageManifest).mode, 'all')
   assert.equal((changed as CoverageManifest).members?.length, 3)
 
-  // 两边都是 none：没有可清除的东西，字段省略。
   assert.equal(manifestPatch(EMPTY_MANIFEST_DRAFT, EMPTY_MANIFEST_DRAFT), undefined)
-  // none → all：新增对象。
   const created = manifestPatch(EMPTY_MANIFEST_DRAFT, manifestDraftFrom(manifest))
   assert.notEqual(created, null)
   assert.notEqual(created, undefined)
@@ -108,6 +100,5 @@ test('manifestKeyHint：合法 key 不提示；段数/kind/前导斜杠 各自�
   assert.ok(manifestKeyHint('h|endpoint|a'), 'endpoint 缺前导 / 要提示')
   assert.ok(manifestKeyHint('h|prefix|web'), 'prefix 缺前导 / 要提示')
   assert.ok(manifestKeyHint('|endpoint|/a'), '空段要提示')
-  // 只提示，不改写：提示不等于替操作员改值。
   assert.ok(manifestKeyHint('h|endpoint|a')!.includes('/'), '提示里给出正确的拼写方向')
 })

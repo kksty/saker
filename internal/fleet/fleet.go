@@ -1,11 +1,3 @@
-// Package fleet aggregates every project's board, commander status and recent
-// runs into one snapshot.
-//
-// It is the instance view, not the project view: the 态势 page wants "who is
-// thinking, what is running, for how long" across all engagements, and asking
-// /p/<id>/api/board once per project would both fan out N requests and make the
-// page render at N different instants. The hub already owns every kit, so the
-// snapshot is built server-side from the same stores the deciders read.
 package fleet
 
 import (
@@ -19,11 +11,8 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// RecentRuns is how many runs per project travel to the page: enough for a
-// multi-hour timeline without shipping the whole ledger on every poll.
 const RecentRuns = 30
 
-// Source is one project as the hub owns it.
 type Source struct {
 	ID      string
 	Name    string
@@ -32,39 +21,30 @@ type Source struct {
 	Decider decider.Status
 }
 
-// Snapshot is the wire shape of GET /api/fleet.
 type Snapshot struct {
 	GeneratedAt time.Time `json:"generated_at"`
 	Projects    []Project `json:"projects"`
 	Nodes       []Node    `json:"nodes"`
 }
 
-// Project is one engagement's live slice.
 type Project struct {
-	ID       string           `json:"id"`
-	Name     string           `json:"name"`
-	Scope    string           `json:"scope,omitempty"`
-	Decider  decider.Status   `json:"decider"`
-	Intents  board.Counts     `json:"intents"`
-	Facts    board.FactStats  `json:"facts"`
-	Evidence int              `json:"evidence"`
-	Goals    board.GoalStats  `json:"goals"`
-	Runs     board.RunCounts  `json:"runs"`
-	Usage    board.TokenUsage `json:"usage"`
-	// Running and Open are the task rows: live directions and queued ones.
-	Running []Task `json:"running"`
-	Open    []Task `json:"open"`
-	// RecentRuns feeds the timeline; running runs are included in both lists.
-	RecentRuns []RunRow `json:"recent_runs"`
-	// TokenSeries is sparse (one point per minute that spent tokens), covering
-	// the last three hours. It is attributed to the moment a run finished,
-	// because that is when the harness reports its token total.
-	TokenSeries []TokenPoint `json:"token_series,omitempty"`
-	// Tokens is the ledger's sum over the runs carried here, not an estimate.
-	Tokens int `json:"tokens"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Scope       string           `json:"scope,omitempty"`
+	Decider     decider.Status   `json:"decider"`
+	Intents     board.Counts     `json:"intents"`
+	Facts       board.FactStats  `json:"facts"`
+	Evidence    int              `json:"evidence"`
+	Goals       board.GoalStats  `json:"goals"`
+	Runs        board.RunCounts  `json:"runs"`
+	Usage       board.TokenUsage `json:"usage"`
+	Running     []Task           `json:"running"`
+	Open        []Task           `json:"open"`
+	RecentRuns  []RunRow         `json:"recent_runs"`
+	TokenSeries []TokenPoint     `json:"token_series,omitempty"`
+	Tokens      int              `json:"tokens"`
 }
 
-// TokenPoint is one minute of spend for one project on one node.
 type TokenPoint struct {
 	At     time.Time `json:"at"`
 	Tokens int       `json:"tokens"`
@@ -72,7 +52,6 @@ type TokenPoint struct {
 	Node   string    `json:"node,omitempty"`
 }
 
-// Task is a direction as the row list needs it (no doc, no facts).
 type Task struct {
 	ID        string          `json:"id"`
 	Title     string          `json:"title"`
@@ -84,28 +63,24 @@ type Task struct {
 	Pulse     *board.RunPulse `json:"pulse,omitempty"`
 }
 
-// RunRow is one timeline bar.
 type RunRow struct {
-	ID          string     `json:"id"`
-	IntentID    string     `json:"intent_id"`
-	Title       string     `json:"title"`
-	Node        string     `json:"node"`
-	Status      string     `json:"status"`
-	Purpose     string     `json:"purpose,omitempty"`
-	StopReason  string     `json:"stop_reason,omitempty"`
-	CancelCause string     `json:"cancel_cause,omitempty"`
-	StartedAt   time.Time  `json:"started_at"`
-	EndedAt     *time.Time `json:"ended_at,omitempty"`
-	Events      int        `json:"events"`
-	Tokens      int        `json:"tokens,omitempty"`
-	Declared    int        `json:"declared_facts,omitempty"`
-	// ContextTokens/ContextWindow are the run's peak context pressure. Running
-	// runs carry the live value; finished ones keep what they reached.
-	ContextTokens int `json:"context_tokens,omitempty"`
-	ContextWindow int `json:"context_window,omitempty"`
+	ID            string     `json:"id"`
+	IntentID      string     `json:"intent_id"`
+	Title         string     `json:"title"`
+	Node          string     `json:"node"`
+	Status        string     `json:"status"`
+	Purpose       string     `json:"purpose,omitempty"`
+	StopReason    string     `json:"stop_reason,omitempty"`
+	CancelCause   string     `json:"cancel_cause,omitempty"`
+	StartedAt     time.Time  `json:"started_at"`
+	EndedAt       *time.Time `json:"ended_at,omitempty"`
+	Events        int        `json:"events"`
+	Tokens        int        `json:"tokens,omitempty"`
+	Declared      int        `json:"declared_facts,omitempty"`
+	ContextTokens int        `json:"context_tokens,omitempty"`
+	ContextWindow int        `json:"context_window,omitempty"`
 }
 
-// Health is one node's liveness at the last probe.
 type Health struct {
 	Online    bool       `json:"online"`
 	Agents    int        `json:"agents,omitempty"`
@@ -114,10 +89,6 @@ type Health struct {
 	Error     string     `json:"error,omitempty"`
 }
 
-// Node is one execution location, how many directions it is running right now,
-// and whether it answered the last health probe. Running is assignment, not a
-// health signal: a host can be online while idle, an audit node is "online" when
-// its binary is present.
 type Node struct {
 	ID        string `json:"id"`
 	Transport string `json:"transport,omitempty"`
@@ -127,8 +98,6 @@ type Node struct {
 	Health    Health `json:"health"`
 }
 
-// Build assembles the snapshot. now is passed in so a test (and every project
-// in one response) shares one clock; health is the hub's last node probe.
 func Build(now time.Time, sources []Source, nodes []executor.NodeInfo, health map[string]Health) Snapshot {
 	out := Snapshot{
 		GeneratedAt: now,
@@ -171,8 +140,6 @@ func Build(now time.Time, sources []Source, nodes []executor.NodeInfo, health ma
 			}
 			if it.Pulse != nil {
 				t.RunID = it.Pulse.Run
-				// The run records where it actually ran; the intent's node is
-				// only the request (it may have fallen back).
 				if r, ok := byRun[it.Pulse.Run]; ok && r.Node != "" {
 					t.Node = r.Node
 				}
@@ -227,10 +194,6 @@ func Build(now time.Time, sources []Source, nodes []executor.NodeInfo, health ma
 	return out
 }
 
-// tokenSeries buckets runs by end minute (start minute while live, before the
-// harness reports the total) and keeps the last three hours. Sparse on
-// purpose: a quiet minute is not worth a JSON object, and the console fills the
-// gaps for its window.
 func tokenSeries(runs []model.Run, now time.Time) []TokenPoint {
 	end := now.Truncate(time.Minute)
 	start := end.Add(-179 * time.Minute)

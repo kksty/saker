@@ -1,25 +1,3 @@
-// Offline browser acceptance for the orchestration-foundation UI surfaces:
-//   * 焦点 (focus) panel in GraphView (hot/warm/cold counts, reasons, layer
-//     switch, frozen-snapshot pagination, "open on graph" deep link)
-//   * intent context editor (refs/pins/entities, context_version CAS, 409, 403)
-//   * fact claim detail (assertion version vs the version each review proved)
-//   * graph relation distinction (premise vs reference in the legend/inspector)
-//   * run evidence view (frozen premise/context versions)
-//
-// The harness is the same one as scripts/acceptance/instructions-ui.cjs: a
-// temporary headless Chrome over CDP, every request intercepted, `/static/*`
-// served from the built internal/web/static and every /api response synthesized
-// in this file. No Saker console/harness, no project data and no network
-// beyond localhost static/CDP are touched.
-//
-// Canvas relation edges are pixels, not DOM: the script locates a relation edge
-// by sampling the canvas for the colour render.ts paints it with, moves the
-// headless pointer onto that pixel and then asserts the *DOM* inspector's
-// relation label (必要前提 / 引用/固定). The stroke colour/dash pattern itself
-// is not an assertion target (see the `unverified` list in the JSON result).
-//
-// Run: node scripts/acceptance/focus-context-ui.cjs
-// Screenshots: .build/ui-qa/focus-*, graph-*, context-editor-*, claim-*.png
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -32,8 +10,6 @@ fs.mkdirSync(out, { recursive: true });
 
 const chromePath = process.env.SAKER_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 if (!fs.existsSync(chromePath)) {
-  // Only a genuinely missing browser is skipped; every other failure below is a
-  // failed run. Exit 0 so a caller can treat "no Chrome on this box" as N/A.
   process.stdout.write(
     JSON.stringify(
       {
@@ -69,7 +45,6 @@ const chrome = spawn(
 );
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** On Windows crashpad/utility children outlive the main process; kill the tree. */
 function stopChrome(proc) {
   if (!proc) return;
   try {
@@ -85,11 +60,8 @@ function stopChrome(proc) {
 
 const at = '2026-11-12T10:00:00+08:00';
 const snapshot = { epoch: 'fixture-snapshot-7', seq: 7 };
-const snapshotLabel = '快照 ' + snapshot.epoch.slice(-8) + ' #' + snapshot.seq; // mirrors lib/focus.ts
+const snapshotLabel = '快照 ' + snapshot.epoch.slice(-8) + ' #' + snapshot.seq;
 
-// ---- synthesized ledger --------------------------------------------------
-// One intent, a hard premise (from_fact_ids), an explicit reference/pin pair,
-// facts produced by the direction, a stale-claim fact and a verified fact.
 function fact(id, kind, title, extra = {}) {
   return {
     id,
@@ -116,7 +88,7 @@ function fact(id, kind, title, extra = {}) {
 
 const factsById = {
   f_premise: fact('f_premise', 'note', '硬前提：登录口可达', {
-    intent_id: '', // from an earlier direction; this is a hard prerequisite, not its output
+    intent_id: '',
     summary: '侦察阶段记录的登录入口，是本次派发的硬前提',
     claim_version: 2,
     declaration_id: 'decl_login_gate',
@@ -124,7 +96,7 @@ const factsById = {
     execution_context_ref: 'run_0/step_2',
   }),
   f_ref_a: fact('f_ref_a', 'note', '参考：历史登录尝试', {
-    intent_id: '', // a reading reference, not produced by this direction
+    intent_id: '',
     summary: '被引用阅读的旧记录',
   }),
   f_pin_a: fact('f_pin_a', 'loot', '固定：配置备份清单', {
@@ -171,9 +143,8 @@ const factsById = {
   f_cold_2: fact('f_cold_2', 'host', '冷行：历史端口', { summary: '冷层仍可检索' }),
   f_cold_3: fact('f_cold_3', 'note', '冷行：旧观察', { summary: '冷层第三条' }),
 };
-// The 焦点 counts describe the whole projection, not one page.
 factsById.f_hot_1.record_version = 2;
-factsById.f_hot_2.record_version = undefined; // absent => UI must say 记录版本未知
+factsById.f_hot_2.record_version = undefined;
 factsById.f_warm_1.record_version = 3;
 
 const graphFactIDs = [
@@ -220,8 +191,6 @@ const run1 = {
   declared_facts: 3,
   model: 'mock-model',
   resolved_profile: 'mock-profile',
-  // Frozen at dispatch (internal/store/input.go): premise assertion versions and
-  // referenced-fact ledger record versions.
   premise_claim_versions: { f_premise: 2 },
   context_fact_versions: { f_ref_a: 3 },
   warnings: [],
@@ -260,7 +229,6 @@ const board = {
   held_intents: [],
 };
 
-// Mutable server state for the context editor: version CAS, refs, pins, entities.
 const state = {
   intent: {
     id: 'intent_in_1',
@@ -284,7 +252,6 @@ const state = {
   references: ['f_ref_a'],
   pins: ['f_pin_a'],
   entities: ['host:10.0.0.5'],
-  // 'ok' | 'conflict' | 'forbidden' — selected per scenario.
   contextMode: 'ok',
   focusRequests: [],
   contextWrites: [],
@@ -368,8 +335,6 @@ function focusPage(query) {
       total: rows.warm.length,
     };
   }
-  // Default bounded index: hot + warm, paged from one frozen snapshot. Page 1
-  // stops after the two hot rows; page 2 is the warm row of the same snapshot.
   if (!cursor) {
     return {
       ...base,
@@ -390,11 +355,6 @@ function focusPage(query) {
   };
 }
 
-// A ~1100-row synthetic project for the large-graph smoke (docs/33 P0 acceptance):
-// 100 directions chained one to the next, each producing 10 facts. It is a
-// fixture, not a benchmark: the point is that opening the real page with the
-// real renderer keeps the main thread free of long tasks and that the map,
-// legend, minimap, list view and keyboard selection all still work.
 const largeGraph = (() => {
   const intentCount = 100;
   const factsPerIntent = 10;
@@ -419,7 +379,6 @@ const largeGraph = (() => {
       steer_count: 0,
       notes: [],
       interjections: [],
-      // Chain: this direction consumes the previous direction's first output.
       from_fact_ids: i === 0 ? [] : ['lf_' + String((i - 1) * factsPerIntent).padStart(4, '0')],
       context_fact_ids: i % 7 === 0 && i > 0 ? ['lf_' + String(i * factsPerIntent - 1).padStart(4, '0')] : [],
       pinned_fact_ids: i % 11 === 0 ? ['lf_' + String(i * factsPerIntent + 1).padStart(4, '0')] : [],
@@ -475,8 +434,6 @@ function graphPage() {
     facts: graphFactIDs.map((id) => factsById[id]),
     intents: [intentJSON()],
     goals: [],
-    // A reading reference the ledger proved: premise edge comes from
-    // intent.from_fact_ids, this one from GET /api/graph edges[].kind=reference.
     edges: [{ source: 'fact:f_ref_a', target: 'intent:intent_in_1', kind: 'reference' }],
     boundary: [],
     details: [],
@@ -494,8 +451,6 @@ function putContext(body) {
     entities: [...(body.entities ?? [])],
   });
   if (state.contextMode === 'conflict') {
-    // Simulate another editor having committed after this editor opened: the
-    // server is now one version ahead with a different reading selection.
     state.contextVersion = body.version + 1;
     state.references = ['f_ref_a', 'f_hot_1'];
     return { code: 409, value: { code: 'context_conflict', error: '上下文版本冲突：已被他人修改' } };
@@ -513,7 +468,6 @@ function putContext(body) {
   return intentJSON();
 }
 
-// ---- synthesized HTTP ----------------------------------------------------
 const CONTENT_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -542,7 +496,6 @@ async function api(url, req) {
   }
   if (p.endsWith('/api/goals')) return { goals: appendedGoal ? [priorGoal, appendedGoal] : [priorGoal] };
 
-  // Instance surface
   if (p === '/api/projects') {
     return {
       projects: [{ id: 'fixture', name: '编排验收', scope: '隔离测试范围', description: '离线 fixture', created: at, paused: true }],
@@ -552,7 +505,6 @@ async function api(url, req) {
   }
   if (p === '/api/health') return { ok: true, executor: 'fixture' };
 
-  // Project surface: shell chrome
   if (p.endsWith('/api/board')) {
     if (state.graphCase !== 'large') return board;
     return { ...board,
@@ -565,18 +517,11 @@ async function api(url, req) {
   if (p.endsWith('/api/operator-requests')) return { requests: [] };
   if (p.endsWith('/api/retrieval/status')) return { configured: false };
   if (p.endsWith('/api/runs')) return { runs: [run1] };
-  // Current readiness contract (internal/api/readiness.go): a view of each
-  // mounted fact as the ledger holds it now. There is no verification state,
-  // no `ready` verdict and no policy gate; the old fixture's `verified_only`
-  // shape was what made the panel's readiness check impossible to pass.
   if (p.endsWith('/readiness')) return { intent_id: 'intent_in_1', target_entity_refs: ['host:10.0.0.5'], premises: [{ id: allFacts[0].id, title: allFacts[0].title, claim_version: 2, status: 'recorded', integrity: 'none', observed_at: '2026-11-12 10:00' }] };
   if (p.endsWith('/api/premise-policy')) return { premise_policy: 'verified_only', effective: 'verified_only' };
 
-  // Primary timeline/graph read. A root focus request is answered with the same
-  // fixture snapshot; the URL shape is asserted separately where it matters.
   if (p.endsWith('/api/graph')) return graphPage();
 
-  // The fact picker (limit 500) and the ledger facts read.
   if (p.endsWith('/api/facts') && method === 'GET') {
     return { facts: allFacts, total: allFacts.length, has_more: false, snapshot_version: { ...snapshot } };
   }
@@ -591,10 +536,8 @@ async function api(url, req) {
       size: 128, digest: 'sha256:synthetic-fixture', created_at: at }] : [], reviews: reviewsByFact[id] ?? [] };
   }
 
-  // Focus projection.
   if (p.endsWith('/api/focus') && method === 'GET') return focusPage(q);
 
-  // Intent list (focus panel direction picker).
   if (p.endsWith('/api/intents') && method === 'GET') {
     return {
       intents: [{ id: 'intent_in_1', title: '验证登录口越权读取', status: 'pending' }],
@@ -620,7 +563,6 @@ async function api(url, req) {
   const intentMatch = /\/api\/intents\/([^/]+)$/.exec(p);
   if (intentMatch && method === 'GET') return { intent: intentJSON(), facts: allFacts };
 
-  // Any other shell poll (health, decisions, …) is not this page's contract.
   if (p.includes('/api/')) return {};
   return undefined;
 }
@@ -633,7 +575,6 @@ const webFile = (pathname) => {
   return file;
 };
 
-// ---- browser harness -----------------------------------------------------
 (async () => {
   let ws;
   const checks = [];
@@ -825,13 +766,10 @@ const webFile = (pathname) => {
       return record;
     };
     const clearHover = async () => {
-      // The rail is not the canvas: moving there fires pointerleave and closes
-      // the hover inspector without changing the camera or selection.
       await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 100, y: 20, button: 'none', buttons: 0 });
       await pause(150);
     };
 
-    // ---- 1. 焦点 view, opened via the project rail --------
     await goto(pageURL + '?view=graph&case=focus', '!!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
     await waitText('快照已载');
     await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
@@ -904,7 +842,6 @@ const webFile = (pathname) => {
       queryHref,
     );
 
-    // Pagination over one frozen snapshot: "继续加载" appends page 2.
     check('焦点默认页显示 已载入 2 / 3', (await bodyText()).includes('已载入 2 / 3'), '含 已载入 2 / 3', (await bodyText()).slice(0, 200));
     await clickText('继续加载');
     await waitText('已载入 3 / 3');
@@ -924,7 +861,6 @@ const webFile = (pathname) => {
       { rows: focusRowsPage2.length, request: lastFocusRequest },
     );
 
-    // Layer switch: cold is a different list, hot titles disappear.
     await clickTextIn('[data-testid="focus-layer-switch"]', '冷');
     await waitText('本页 冷');
     await waitText('冷行：旁站资产笔记');
@@ -944,13 +880,11 @@ const webFile = (pathname) => {
       { rows: coldRows.map((row) => row.temperature), request: coldRequest, hasHotTitle: focusPanelText.includes('热行：必要前提事实') },
     );
 
-    // Back to the bounded index for the desktop shot and the deep link.
     await clickTextIn('[data-testid="focus-layer-switch"]', '焦点');
     await waitText('已载入 2 / 3');
     await waitText('热行：必要前提事实');
     await shot('focus-desktop.png', 1440, 1000);
 
-    // 390px: the focus page must not scroll horizontally.
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await pause(400);
     const focusNarrow = await evaluate(
@@ -964,9 +898,6 @@ const webFile = (pathname) => {
     );
     await shot('focus-mobile.png', 390, 844);
 
-    // 320x568: the long explanation folds so the list can start on the first
-    // screen; the summary and an explicit disclosure keep the full text one
-    // tap away. The first row must be visible without scrolling.
     await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
     await pause(400);
     const focus320 = await evaluate(`(() => {
@@ -1025,11 +956,8 @@ const webFile = (pathname) => {
     await waitMaybe('document.querySelector(\'[data-testid="focus-intro-body"]\')?.getClientRects().length === 0', 2000);
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await pause(400);
-    // A viewport change saves the camera; drop it so the next full page opens
-    // centred like a fresh console (the screenshots should show the whole map).
     await evaluate('localStorage.removeItem("saker.graph.camera:fixture")');
 
-    // Deep link: "在图谱中打开" must land on the graph with that fact selected.
     await evaluate(
       '(() => { const row = [...document.querySelectorAll(\'[data-testid="focus-fact"]\')].find((r) => r.innerText.includes("f_hot_1"));' +
         ' if (!row) throw Error("missing focus row f_hot_1"); const b = [...row.querySelectorAll("button")].find((b) => b.textContent.trim() === "在图谱中打开");' +
@@ -1042,7 +970,7 @@ const webFile = (pathname) => {
     const deepLinkState = await evaluate(
       '({ search: location.search, hash: decodeURIComponent(location.hash), title: document.title })',
     );
-    const deepLinkFactTitle = '热行：必要前提事实'; // the title of f_hot_1 in the mocked ledger
+    const deepLinkFactTitle = '热行：必要前提事实';
     const panelOpened = await waitMaybe(
       '(() => { const panel = document.querySelector(\'[data-fact-claim-detail]\');' +
         ' return !!panel && panel.innerText.includes("断言 v2") && document.body.innerText.includes(' +
@@ -1055,8 +983,6 @@ const webFile = (pathname) => {
     );
     check(
       '点击焦点事实切到图谱并携带该事实的深链',
-      // A record link uses the fact query parameter. A stale graph selection
-      // in the hash would take precedence and open a different node.
       deepLinkView && new URLSearchParams(deepLinkState.search).get('fact') === 'f_hot_1' && deepLinkState.hash === '',
       'view=graph 且 fact=f_hot_1，无其他节点选中',
       deepLinkState,
@@ -1069,15 +995,10 @@ const webFile = (pathname) => {
     );
     await shot('focus-deeplink.png', 1440, 1000);
 
-    // ---- 2. graph relation distinction: legend + inspector ----------------
-    // The main canvas carries a test id: the minimap is a second canvas and the
-    // first canvas in the DOM is no longer a safe way to find the graph.
     await goto(pageURL + '?view=graph&case=relations', '!!document.querySelector(\'[data-testid="graph-canvas"]\')');
     await waitText('快照已载');
     await pause(700);
 
-    // Project token totals on the graph page (docs/34 §3): the single place the
-    // console shows tokens now, with cached/input/output in the same line.
     const tokenChip = await evaluate(
       '(() => { const el = document.querySelector(\'[data-testid="project-tokens"]\'); return el ? { text: el.innerText.replace(/\\s+/g, " "), title: el.getAttribute("title") || "" } : null })()',
     );
@@ -1093,10 +1014,6 @@ const webFile = (pathname) => {
       tokenChip,
     );
 
-    // Locate an edge by the colour render.ts paints it, move the pointer onto
-    // that pixel and assert the DOM inspector names the relation. Premise:
-    // This fixture's premise is blocked (red); reference is green. Node pixels
-    // can share a colour, so the typed inspector is the assertion boundary.
     const scanCanvas = (kind) =>
       evaluate(`(() => {
         const canvas = document.querySelector('[data-testid="graph-canvas"]');
@@ -1190,8 +1107,6 @@ const webFile = (pathname) => {
     );
     await shot('graph-reference-inspector.png', 1440, 1000);
 
-    // Legend: the collapsed reference card must also name both relations and
-    // their different meaning (a reference is a reading choice, not a gate).
     await clearHover();
     const legendClicked = await evaluate(
       '(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("图例") && b.getClientRects().length); if (!b) return false; b.click(); return true })()',
@@ -1219,7 +1134,6 @@ const webFile = (pathname) => {
     );
     await shot('graph-legend.png', 1440, 1000);
 
-    // ---- 3. intent context editor ----------------------------------------
     await goto(
       pageURL + '?view=graph&case=editor#s%3Aintent_in_1',
       'document.body.innerText.includes("上下文（引用/固定）")',
@@ -1247,7 +1161,6 @@ const webFile = (pathname) => {
       editorHeader.split('\n').slice(0, 3),
     );
 
-    // Run evidence (frozen at dispatch).
     const runDetailsOpened = await evaluate(
       '(() => { const s = [...document.querySelectorAll("summary")].find((s) => s.textContent.includes("本次运行读到的版本")); if (!s) return false; s.click(); return true })()',
     );
@@ -1270,8 +1183,6 @@ const webFile = (pathname) => {
 
     await clickText('编辑');
     await waitText('保存上下文');
-    // The fact picker loads asynchronously; a selected id's title resolves after
-    // GET /api/facts, before that the editor renders "事实不在最近列表中".
     await waitText('固定：配置备份清单');
     await waitText('参考：历史登录尝试');
     await waitText('硬前提：登录口可达');
@@ -1292,8 +1203,6 @@ const webFile = (pathname) => {
     );
     await shot('context-editor-desktop.png', 1440, 1000);
 
-    // Add one reference and one entity, then save the whole selection under the
-    // version the editor displayed.
     await setValue('input[aria-label="搜索事实"]', 'f_out');
     await waitText('越权读取成立');
     const addReferenceClicked = await evaluate(
@@ -1319,7 +1228,6 @@ const webFile = (pathname) => {
       { savedShown, write: saveWrite },
     );
 
-    // Reopen the editor on the reloaded intent.
     const reopen = await waitMaybe(
       '(() => { const ed = document.querySelector("[data-intent-context-editor]"); return !!ed && !ed.innerText.includes("保存上下文") && [...ed.querySelectorAll("button")].some((b) => b.textContent.trim() === "编辑") })()',
       8000,
@@ -1327,8 +1235,6 @@ const webFile = (pathname) => {
     if (reopen) await clickText('编辑');
     await waitText('保存上下文');
 
-    // 409: another editor committed; the UI must say refresh-and-retry and keep
-    // the operator draft instead of silently overwriting.
     state.contextMode = 'conflict';
     await setValue('textarea[aria-label="关注实体"]', 'host:10.0.0.5\nhost:10.0.0.9\nhost:10.0.0.7');
     await clickText('保存上下文');
@@ -1359,8 +1265,6 @@ const webFile = (pathname) => {
     );
     await shot('context-editor-conflict.png', 1440, 1000);
 
-    // "载入最新版本（保留草稿）" is the advertised recovery from 409: it must
-    // rebase the save version without discarding the draft.
     await clickText('载入最新版本（保留草稿）');
     const latestLoaded = await waitMaybe(
       '(() => { const ed = document.querySelector("[data-intent-context-editor]"); if (!ed) return false;' +
@@ -1391,8 +1295,6 @@ const webFile = (pathname) => {
       );
     }
 
-    // 403: a participant editing a foreign direction must read as a boundary
-    // denial, not a concurrent edit.
     state.contextMode = 'forbidden';
     const editorOpenNow = await evaluate('!!document.querySelector("textarea[aria-label=\\"关注实体\\"]")');
     if (!editorOpenNow) {
@@ -1418,7 +1320,6 @@ const webFile = (pathname) => {
       { shown: forbiddenShown, draft: forbiddenDraft, expectedVersion: baseVersion, write: forbiddenWrite },
     );
 
-    // 390px: the editor must not force horizontal scrolling.
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await pause(500);
     const editorNarrow = await evaluate(
@@ -1435,7 +1336,6 @@ const webFile = (pathname) => {
     await pause(300);
     await evaluate('localStorage.removeItem("saker.graph.camera:fixture")');
 
-    // ---- 4. fact claim detail: assertion version vs review binding -------
     await goto(pageURL + '?view=graph&case=claim-stale#f%3Af_stale', '!!document.querySelector("[data-fact-claim-detail]")');
     await waitText('断言与核验记录');
     const staleText = await evaluate('document.querySelector("[data-fact-claim-detail]").innerText');
@@ -1470,10 +1370,6 @@ const webFile = (pathname) => {
     );
     await shot('claim-verified.png', 1440, 1000);
 
-    // ---- 5. large-graph smoke (docs/33 P0 acceptance) ---------------------
-    // A ~1100-row synthetic project opened through the real renderer: the first
-    // frame must paint, the force warm must not block a long task, and the
-    // accessible/aux surfaces (legend, minimap, keyboard, list view) must work.
     state.graphCase = 'large';
     await evaluate(
       '(() => { localStorage.setItem("saker.graph.layout", "force"); localStorage.removeItem("saker.graph.camera:fixture"); })()',
@@ -1516,8 +1412,6 @@ const webFile = (pathname) => {
       '快照已载 1100/1100 节点，且 < 15000ms',
       { largeLoaded, largeOpenMs, loaded: largeState.loaded },
     );
-    // Force-mode opening settles through the rAF budget; no synchronous warm of
-    // hundreds of ticks may appear as a main-thread long task.
     const maxLongTask = Math.max(0, ...largeState.longTasks);
     check(
       '大图打开/预热没有 >50ms 的主线程 long task',
@@ -1525,7 +1419,6 @@ const webFile = (pathname) => {
       'max long task < 50ms',
       { maxLongTask, longTasks: largeState.longTasks },
     );
-    // Keyboard: focus the canvas, move the deterministic selection, open it.
     await evaluate('document.querySelector(\'[data-testid="graph-canvas"]\').focus()');
     const key = async (name, code, vk) => {
       await call('Input.dispatchKeyEvent', {
@@ -1552,11 +1445,6 @@ const webFile = (pathname) => {
       'location.hash 非空',
       await evaluate('({ hash: decodeURIComponent(location.hash), active: document.activeElement && document.activeElement.tagName })'),
     );
-    // List view opens from the toolbar and Esc returns to the canvas.
-    // The list is one of the map's display tools, so it lives in the 视图
-    // popover now (not a standalone top-level toolbar button). Open the
-    // popover first, then activate it — the list box takes focus and Esc
-    // returns to the canvas.
     await evaluate('(() => { const b = document.querySelector(\'button[aria-label="视图"]\'); if (!b) throw Error("missing 视图"); b.click(); })()');
     await wait('[...document.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "列表视图" && b.getClientRects().length)');
     await evaluate('(() => { const b = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "列表视图" && b.getClientRects().length); if (!b) throw Error("missing 列表视图"); b.click(); })()');
@@ -1565,7 +1453,6 @@ const webFile = (pathname) => {
     await key('Escape', 'Escape', 27);
     const listClosed = await waitMaybe('!document.querySelector(\'[data-testid="graph-list-view"]\')', 3000);
     check('列表视图可打开并用 Esc 关闭', listClosed, 'graph-list-view 打开后 Esc 关闭', listClosed);
-    // Publish the unselected canvas, rather than the keyboard test's detail panel.
     await evaluate('localStorage.removeItem("saker.graph.camera:fixture")');
     await goto(pageURL + '?view=graph&case=large', '!!document.querySelector(\'[data-testid="graph-canvas"]\')');
     await waitText('快照已载');
@@ -1575,7 +1462,6 @@ const webFile = (pathname) => {
     state.graphCase = 'fixture';
     await evaluate('localStorage.setItem("saker.graph.layout", "layered")');
 
-    // ---- artifacts / runtime checks --------------------------------------
     check('无浏览器运行时异常', errors.length === 0, [], errors);
     const expectedSizes = shots.map((shotRecord) => shotRecord.expected);
     check(
@@ -1648,7 +1534,6 @@ const webFile = (pathname) => {
   process.exitCode = 1;
 });
 
-/** Width/height straight from the PNG IHDR, so a blank/wrong shot is caught. */
 function pngSize(buffer) {
   if (buffer.length < 24 || buffer.toString('ascii', 1, 4) !== 'PNG') return null;
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };

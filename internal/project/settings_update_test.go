@@ -10,11 +10,6 @@ import (
 	"testing"
 )
 
-// The settings save owns two manifest fields, max_runs and round_timeout. The
-// old hub handler called SetMaxRuns and SetRoundTimeout in sequence: the first
-// write could succeed and the second fail, leaving a half-applied save on disk
-// behind an error response. UpdateSettings is the one commit for both fields;
-// this test pins that it commits once and that a reopen sees both values.
 func TestUpdateSettingsCommitsBothFieldsOnce(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)
@@ -66,9 +61,6 @@ func TestUpdateSettingsCommitsBothFieldsOnce(t *testing.T) {
 	}
 }
 
-// A failed commit must restore both fields in memory and leave the stored
-// manifest byte-for-byte untouched. The error is a storage failure, not
-// ErrProjectNotFound, so the hub can answer 500 instead of 404.
 func TestUpdateSettingsFailedCommitRestoresBothFields(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)
@@ -132,7 +124,6 @@ func TestUpdateSettingsFailedCommitRestoresBothFields(t *testing.T) {
 		t.Fatalf("reopened round_timeout = %q; want 5m", got)
 	}
 
-	// A later successful save must not persist the rejected values.
 	restore()
 	if err := p.SetPaused(p.IsPaused()); err != nil {
 		t.Fatal(err)
@@ -146,9 +137,6 @@ func TestUpdateSettingsFailedCommitRestoresBothFields(t *testing.T) {
 	}
 }
 
-// Omitted fields keep their stored value; null clears max_runs; "" clears
-// round_timeout; 0 and "0" are deliberate values that must survive as written.
-// An empty update must not touch the manifest at all.
 func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 	m, err := Open(t.TempDir())
 	if err != nil {
@@ -172,7 +160,6 @@ func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 	if err := m.UpdateSettings(p.ID, SettingsUpdate{SetMaxRuns: true, MaxRuns: &four, RoundTimeout: &ten}); err != nil {
 		t.Fatalf("seed both: %v", err)
 	}
-	// max_runs omitted: round_timeout changes alone, max_runs stays 4.
 	zeroStr := "0"
 	if err := m.UpdateSettings(p.ID, SettingsUpdate{RoundTimeout: &zeroStr}); err != nil {
 		t.Fatalf("timeout-only update: %v", err)
@@ -183,7 +170,6 @@ func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 	if got := p.RoundTimeoutRaw(); got != "0" {
 		t.Fatalf("round_timeout = %q; want \"0\" (unlimited)", got)
 	}
-	// round_timeout omitted: max_runs 0 is uncapped, timeout stays "0".
 	zero := 0
 	if err := m.UpdateSettings(p.ID, SettingsUpdate{SetMaxRuns: true, MaxRuns: &zero}); err != nil {
 		t.Fatalf("max_runs-only update: %v", err)
@@ -194,7 +180,6 @@ func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 	if got := p.RoundTimeoutRaw(); got != "0" {
 		t.Fatalf("omitted round_timeout = %q; want unchanged \"0\"", got)
 	}
-	// null clears max_runs only; round_timeout stays.
 	if err := m.UpdateSettings(p.ID, SettingsUpdate{SetMaxRuns: true, MaxRuns: nil}); err != nil {
 		t.Fatalf("clear max_runs: %v", err)
 	}
@@ -204,7 +189,6 @@ func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 	if got := p.RoundTimeoutRaw(); got != "0" {
 		t.Fatalf("round_timeout after clearing max_runs = %q; want unchanged \"0\"", got)
 	}
-	// "" clears round_timeout only; max_runs stays cleared.
 	empty := ""
 	if err := m.UpdateSettings(p.ID, SettingsUpdate{RoundTimeout: &empty}); err != nil {
 		t.Fatalf("clear round_timeout: %v", err)
@@ -216,7 +200,6 @@ func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 		t.Fatal("clearing round_timeout restored a max_runs override")
 	}
 
-	// An update that names no field is not a write.
 	before := commits
 	if err := m.UpdateSettings(p.ID, SettingsUpdate{}); err != nil {
 		t.Fatalf("empty update: %v", err)
@@ -226,8 +209,6 @@ func TestUpdateSettingsPreservesOmittedClearZeroAndNullSemantics(t *testing.T) {
 	}
 }
 
-// Missing projects and malformed values are distinct errors: only the former
-// wraps ErrProjectNotFound, and validation fails before any write.
 func TestUpdateSettingsErrorsDistinguishNotFoundValidationAndStorage(t *testing.T) {
 	m, err := Open(t.TempDir())
 	if err != nil {
@@ -271,8 +252,6 @@ func TestUpdateSettingsErrorsDistinguishNotFoundValidationAndStorage(t *testing.
 	}
 }
 
-// The seam is for tests in other packages (cmd/saker) that need to fail a
-// chosen manifest commit; production code must never call it.
 func TestSetManifestCommitForTestsIsNeverCalledFromProductCode(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{filepath.Join(root, "internal", "project"), filepath.Join(root, "cmd", "saker")} {
@@ -296,7 +275,7 @@ func TestSetManifestCommitForTestsIsNeverCalledFromProductCode(t *testing.T) {
 					continue
 				}
 				if strings.HasPrefix(trimmed, "//") || strings.Contains(trimmed, "func SetManifestCommitForTests") {
-					continue // a comment or the declaration itself; only a call is a misuse
+					continue
 				}
 				t.Errorf("%s calls the manifest commit test seam from product code: %s", path, trimmed)
 			}

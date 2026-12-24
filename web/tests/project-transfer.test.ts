@@ -1,11 +1,3 @@
-// Project export/import receipts (docs/07 §3): what the console can honestly
-// say from the two responses.
-//
-// The export handler returning `manifest.missing` does NOT mean the browser
-// saved the file, and the import handler returning 201 does NOT mean the restore
-// was verified. These pure helpers keep the manifest and the three stages
-// separate, and keep the known-missing list exactly as the server reported it
-// (including "no known gaps", which is not "verified complete").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -84,7 +76,6 @@ test('the export receipt records the package name and manifest without claiming 
   assert.equal(receipt.projectId, 'p_demo')
   assert.equal(receipt.projectName, '演示项目')
   assert.equal(receipt.downloadRequested, true)
-  // The receipt clock is separate from the package's exported_at.
   assert.equal(receipt.recordedAt, '2026-12-16T08:01:02.000Z')
   assert.deepEqual(receipt.manifest.missing, ['in_1/gone.txt'])
   assert.equal(receipt.manifest.exported_at, '2026-12-16T08:00:00Z')
@@ -96,7 +87,6 @@ test('the export receipt records the package name and manifest without claiming 
   assert.match(stages[1].detail, /是否保存到本机由浏览器决定/)
   assert.match(stages[2].label, /恢复：未核验/)
   assert.equal(stages[2].state, 'unknown')
-  // No step claims the restore was verified or the file saved.
   const text = stages.map((s) => `${s.label} ${s.detail}`).join('\n')
   assert.doesNotMatch(text, /已恢复|已校验|恢复成功|已保存/)
 })
@@ -133,7 +123,6 @@ test('the missing list is the server list, verbatim; absent or empty becomes a k
   assert.deepEqual(manifestMissing(manifest()), ['in_1/gone.txt'])
   assert.deepEqual(manifestMissing(manifest({ missing: [] })), [])
   assert.deepEqual(manifestMissing(manifest({ missing: undefined })), [])
-  // Duplicates and order come from the server; the console does not dedupe or sort.
   assert.deepEqual(manifestMissing(manifest({ missing: ['b.txt', 'a.txt', 'b.txt'] })), ['b.txt', 'a.txt', 'b.txt'])
 
   const withGap = transferMissingSummary(manifest())
@@ -164,7 +153,6 @@ test('counts, version and meta rows come from the manifest, never from the recei
   assert.equal(meta[1].title, '2026-12-16T08:00:00Z', 'the raw exported_at stays available for exact checking')
   assert.equal(meta[3].value, '演示项目（p_demo）')
 
-  // An import receipt has no package file name, so it shows no 包名 row.
   const imported = transferManifestMeta(buildImportReceipt(importResult(manifest()), now))
   assert.deepEqual(imported.map((row) => row.label), ['导出时间', '格式版本', '包内项目', '来源构建'])
 })
@@ -186,7 +174,6 @@ test('an import receipt survives the redirect via sessionStorage, keyed by proje
   assert.deepEqual(loaded.manifest.missing, ['in_1/gone.txt'])
   assert.deepEqual(loaded.manifest, receipt.manifest)
 
-  // Another project cannot read it.
   assert.equal(loadTransferReceipt(storage, 'p_other'), null)
 
   clearTransferReceipt(storage, 'p_demo')
@@ -220,11 +207,9 @@ test('restricted storage never throws out of the receipt helpers', () => {
     removeItem() { throw new Error('SecurityError') },
   }
   const receipt = buildImportReceipt(importResult(manifest()), now)
-  // A swallowed quota error used to redirect away from the only copy of the missing list.
   assert.equal(saveTransferReceipt(denied, receipt), false)
   assert.equal(loadTransferReceipt(denied, 'p_demo'), null)
   assert.doesNotThrow(() => clearTransferReceipt(denied, 'p_demo'))
-  // The receipt value itself is unaffected by storage failures.
   assert.equal(receipt.kind, 'import')
   assert.deepEqual(receipt.manifest.missing, ['in_1/gone.txt'])
 })

@@ -25,12 +25,6 @@ import type { ExternalAction } from '@/lib/types'
 
 const labels = {started:'已登记 · 等待结果',completed:'已记录结果',unknown:'结果未知 · 需核对'} as const
 
-/**
- * External actions are records, not controls: the card states what was done
- * outside the console and what came back. Each entry is one Panel (header =
- * name + state + version, body = ids / result / record form), so the reading
- * order is "what, then evidence, then act".
- */
 export function ExternalActions() {
   const list = usePoll(api.externalActions, 4000)
   const [query,setQuery] = useState('')

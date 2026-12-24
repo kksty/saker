@@ -12,9 +12,7 @@ export type SolverMode = 'advect' | 'project'
 
 export interface SolverColors {
   panel: string
-  /** The ordinary particles. */
   cell: string
-  /** The highlighted particles and the vortices. */
   ink: string
 }
 
@@ -34,7 +32,6 @@ interface Vortex {
 
 export interface SolverReadout {
   step: number
-  /** maxU / 1.6, the upstream "CFL" number the stability check prints. */
   cfl: number
 }
 
@@ -51,7 +48,6 @@ export class Solver {
   private parts: Particle[] = []
   private vort: Vortex[] = []
   private t = 0
-  /** Upstream drops a vortex at a random spot every 9 s. */
   private nextVortex = 9
 
   constructor(canvas: HTMLCanvasElement, colors: SolverColors) {
@@ -62,7 +58,6 @@ export class Solver {
     this.colors = colors
   }
 
-  /** The panel has been laid out (DPR capped at 2): reseed and warm the field up. */
   resize() {
     const r = this.canvas.getBoundingClientRect()
     const d = Math.min(window.devicePixelRatio || 1, 2)
@@ -75,7 +70,6 @@ export class Solver {
     for (let k = 0; k < 4; k++) this.step(1 / 60)
   }
 
-  /** Upstream only steps once the box is big enough to hold a field. */
   get ready(): boolean {
     return this.W > 20
   }
@@ -94,7 +88,6 @@ export class Solver {
     }
   }
 
-  /** RERUN: a fresh field from step 0. */
   rerun() {
     this.seed()
     this.stepN = 0
@@ -106,7 +99,6 @@ export class Solver {
     if (this.vort.length > 4) this.vort.shift()
   }
 
-  /** A vortex at a random spot in the middle of the field. */
   addRandomVortex() {
     this.addVortex(this.W * (0.2 + Math.random() * 0.6), this.H * (0.2 + Math.random() * 0.6))
   }
@@ -115,7 +107,6 @@ export class Solver {
     return { step: this.stepN, cfl: this.maxU / 1.6 }
   }
 
-  /** One frame. `dt` is 0 for the warm-up steps. */
   step(dt: number) {
     const c = this.ctx
     const T = this.colors

@@ -1,13 +1,5 @@
 package api
 
-// Release-build delegation acceptance.
-//
-// A real cyber-harness process delegates one task per mode (sync/async/fork)
-// through its own subagent tool. The scripted provider answers the child turn
-// and the parent turn; Saker must observe the child session's terminal state and
-// attribute its usage to the parent run exactly once, from the raw AOP events to
-// the run/project totals.
-
 import (
 	"context"
 	"encoding/json"
@@ -173,9 +165,6 @@ func TestHarnessDelegationModesAttributed(t *testing.T) {
 				child, found = observed, true
 				break
 			}
-			// The harness names the execution foreground/background and the
-			// context fresh/fork; Saker keeps both, so the requested mode is
-			// reconstructed from the pair rather than from one field.
 			wantRun, wantContext := "foreground", "fresh"
 			if mode != "sync" {
 				wantRun = "background"

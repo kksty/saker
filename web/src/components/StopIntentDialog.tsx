@@ -18,13 +18,6 @@ export interface StopTarget {
   title: string
 }
 
-/**
- * Operator stop/park for one direction. Stopping an intent is unified into
- * `POST /api/intents/{id}/park` (reason mandatory on both sides): a live run is
- * cancelled with cause=park and settlement moves the direction to parked; a
- * quiet intent settles parked directly. A parked direction leaves the working
- * view and can be brought back with reopen or retry.
- */
 export function StopIntentDialog({
   target,
   onOpenChange,

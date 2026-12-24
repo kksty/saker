@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// The freshness decision is the part of the gate a unit test can prove without
-// touching the real frontend: a rebuild that changes nothing passes, and exactly
-// the changed paths are reported when the embedded product is stale.
 func TestDiffTreeSnapshotsDetectsStaleEmbeddedArtifacts(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -33,8 +30,6 @@ func TestDiffTreeSnapshotsDetectsStaleEmbeddedArtifacts(t *testing.T) {
 		t.Fatalf("snapshot = %+v", before)
 	}
 
-	// A rebuild that produces identical bytes (vite rewrites unchanged files and
-	// only the mtime moves) must not be reported as a difference.
 	if got := DiffTreeSnapshots(before, before); len(got) != 0 {
 		t.Fatalf("identical snapshot diff = %v", got)
 	}
@@ -47,8 +42,6 @@ func TestDiffTreeSnapshotsDetectsStaleEmbeddedArtifacts(t *testing.T) {
 		t.Fatalf("rewritten-but-identical tree diff = %v", got)
 	}
 
-	// A stale embedded product: the source build changed one file, replaced
-	// another and added a third.
 	write("index.html", "<html>new</html>")
 	write("assets/app.js", "console.log(2)\n")
 	write("assets/new.css", "body{}\n")

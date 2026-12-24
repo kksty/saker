@@ -1,17 +1,3 @@
-// Narrow vulnerability-library contract.
-//
-// At 320x568 the search/project/sort/page-size/export rows plus two rows of
-// severity chips and five rows of label chips used to fill the whole first
-// screen, so no vulnerability row was visible. The library now folds tags,
-// sort, page size and export behind one 「更多筛选」 disclosure on narrow
-// screens; search, project and severity stay outside, and an active-filter
-// summary + 「清除筛选」 stay outside too so a collapsed label/sort is never
-// invisible. Desktop keeps every control inline (the fold is CSS `sm:`; the
-// browser geometry check lives in scripts/acceptance/console-gallery.cjs).
-//
-// Failure that motivated the test: the label chip row alone took five lines at
-// 320px, and there was no way to see or clear a selected secondary filter while
-// the secondary controls were folded.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -215,24 +201,18 @@ test('narrow folds tags/sort/page size/export behind one disclosure while search
   assert.equal(more.props['aria-expanded'], false)
   assert.equal(textOf(more).trim(), '更多筛选')
   assert.equal(more.props['aria-controls'], panel.props.id)
-  // Narrow: button visible and panel hidden; desktop: button hidden and the
-  // panel becomes `contents` so the original inline rows stay intact.
   assert.match(String(more.props.className), /\bsm:hidden\b/)
   assert.match(String(panel.props.className), /\bsm:contents\b/)
   assert.match(String(panel.props.className), /\bhidden\b/)
   assert.equal(panel.props.role, 'group')
   assert.equal(panel.props['aria-label'], '标签、排序、每页条数与导出')
 
-  // The tag group keeps its existing role + aria-label and its ten chips; it is
-  // inside the folded panel (hidden while collapsed, still addressable).
   assert.equal(labelGroup.props.role, 'group')
   assert.equal(labelGroup.props['aria-label'], '按标签过滤')
   assert.equal(labelGroup.findAllByType('button').length, 10)
   assert.match(String(labelGroup.props.className), /\bsm:order-2\b/)
   assert.equal(panel.findAll((node) => node.props['data-testid'] === 'vuln-label-filters').length, 1)
 
-  // Sort, page size and export keep their existing aria-labels and sit in the
-  // folded area too.
   const inPanel = (label: string) =>
     panel.findAll(
       (node) => typeof node.type === 'string' && node.props['aria-label'] === label,
@@ -249,7 +229,6 @@ test('narrow folds tags/sort/page size/export behind one disclosure while search
     1,
   )
 
-  // Primary filters stay directly usable outside the fold.
   const search = root.root.findByType(Input)
   assert.equal(search.props['aria-label'], '搜索漏洞')
   assert.equal(inPanel('搜索漏洞'), 0)
@@ -261,9 +240,7 @@ test('narrow folds tags/sort/page size/export behind one disclosure while search
   assert.equal(outside('按等级过滤').length, 1)
   assert.equal(inPanel('按项目过滤'), 0)
   assert.equal(inPanel('按等级过滤'), 0)
-  // Severity keeps its desktop ordering role after the first row.
   assert.match(String(outside('按等级过滤')[0].props.className), /\bsm:order-1\b/)
-  // No filter is active, so there is no summary row yet.
   assert.equal(
     root.root.findAll(
       (node) => typeof node.type === 'string' && node.props['data-testid'] === 'vulns-filter-summary',
@@ -285,8 +262,6 @@ test('opening the disclosure reveals tags, sort, page size and export; a chosen 
   assert.doesNotMatch(String(openPanel.props.className), /\bhidden\b/)
   assert.match(String(openPanel.props.className), /\bsm:contents\b/)
 
-  // Every secondary control is now rendered visibly (a real box in the browser)
-  // and still carries the selector other scripts rely on.
   assert.equal(
     openPanel.findAll(
       (node) => typeof node.type === 'string' && node.props['aria-label'] === '排序方式',
@@ -320,8 +295,6 @@ test('opening the disclosure reveals tags, sort, page size and export; a chosen 
   assert.equal(new URLSearchParams(loc.search).get('label'), 'confirmed')
   assert.equal(calls.at(-1).label, 'confirmed')
 
-  // The summary appears outside/above the open controls, names the selected
-  // label and offers the clear entry; the fold stays open.
   const summary = hostByTestId(root, 'vulns-filter-summary')
   const summaryText = textOf(summary)
   assert.match(summaryText, /当前筛选/)
@@ -335,8 +308,6 @@ test('opening the disclosure reveals tags, sort, page size and export; a chosen 
     0,
   )
 
-  // Clearing from the summary removes the label, the summary, and the filter
-  // from the next list request (the fold is still open until toggled).
   const clear = summary.findAllByType('button').find((button) => textOf(button).trim() === '清除筛选')
   assert.ok(clear, 'summary exposes 清除筛选')
   await act(async () => {
@@ -353,7 +324,6 @@ test('opening the disclosure reveals tags, sort, page size and export; a chosen 
     0,
   )
 
-  // Collapsing hides the whole secondary region again.
   await act(async () => { hostByTestId(root, 'vulns-more-filters').props.onClick() })
   assert.equal(hostByTestId(root, 'vulns-more-filters').props['aria-expanded'], false)
   assert.equal(textOf(hostByTestId(root, 'vulns-more-filters')).trim(), '更多筛选')
@@ -369,8 +339,6 @@ test('filters already active in the URL are summarized while the fold starts col
   assert.equal(calls[0].severity, 'high')
   assert.equal(calls[0].sort, 'severity')
 
-  // The fold is collapsed by default, so the selected label/sort would be
-  // invisible without the summary.
   assert.equal(hostByTestId(root, 'vulns-more-filters').props['aria-expanded'], false)
   assert.match(
     String(hostByTestId(root, 'vuln-more-filters-panel').props.className),
@@ -419,10 +387,8 @@ test('a search term is summarized as soon as it is typed, and clearing resets it
 
   const search = root.root.findByType(Input)
   await act(async () => { search.props.onChange({ target: { value: 'sql' } }) })
-  // The summary reads the live input, not the 250ms-debounced query.
   let summaryText = textOf(hostByTestId(root, 'vulns-filter-summary'))
   assert.match(summaryText, /搜索「sql」/)
-  // The visible search field stays the primary control; the summary is separate.
   assert.equal(root.root.findByType(Input).props.value, 'sql')
 
   await flush(400)
@@ -437,8 +403,6 @@ test('a search term is summarized as soon as it is typed, and clearing resets it
     await new Promise((resolve) => setTimeout(resolve, 0))
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
-  // q is cleared immediately; the debounced query catches up (and the stale
-  // summary disappears) after the debounce window.
   assert.equal(root.root.findByType(Input).props.value, '')
   await flush(350)
   assert.equal(calls.at(-1).q, undefined)

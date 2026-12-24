@@ -13,11 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// retiredPromptPhrases are the meta sentences the team removed on 2026-11-21.
-// They are matched as whole phrases, not as a single word: 「授权」alone appears
-// in legitimate user text and in the commander's own identity, so a one-word
-// assertion is both too broad (it fails on honest text) and too narrow (it
-// misses「文档即边界…以文档为准」).
 var retiredPromptPhrases = []string{
 	"授权来源",
 	"文档即边界",
@@ -29,12 +24,8 @@ var retiredPromptPhrases = []string{
 	"冲突停手",
 	"以文档为准",
 	"不构成新的授权",
-	// The retired template contracts: one classified a dispatch into goal vs
-	// tactic, the other into hard constraint vs suggested route. Both let the
-	// template adjudicate the user's prose, which is the dispatcher's call.
 	"本意图的目标是这段意图",
 	"以上「细节与约束」中，范围、禁止项与必须满足的条件是硬约束",
-	// The retired stop/authorization meta-language (source scan, L2).
 	"按上方「约束」「本轮指派」和「当前持久指令」执行",
 	"只有清单外目标或不可逆动作才先问",
 	"当前授权边界",
@@ -42,9 +33,6 @@ var retiredPromptPhrases = []string{
 	"目标优先不等于默认授权",
 	"授权边界是硬线",
 	"授权变化、跨意图取舍",
-	// The commander identity carried these two until 2026-11-22: the first made
-	// "no premises" a phrase the dispatcher must copy, the second made the
-	// operator's authorization the condition for naming a tactic.
 	"纯授权驱动",
 	"基于授权首轮探测",
 	"只有操作员授权本身限定了做法时",
@@ -59,11 +47,6 @@ func assertNoRetiredPhrases(t *testing.T, where, prompt string) {
 	}
 }
 
-// The executor brief is: 约束 → 本轮指派 → the rest, each section exactly once.
-// The operator-priority sentence is the very first paragraph, before any heading.
-//
-// Falsification: move the priority sentence below a heading, drop a section or
-// render one twice, and this fails.
 func TestExecutorBriefSectionOrder(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{ID: "in_x", Title: "读 /admin 的响应头", Description: "核对缓存策略", Eval: "拿到响应头"}},
@@ -99,8 +82,6 @@ func TestExecutorBriefSectionOrder(t *testing.T) {
 	assertNoRetiredPhrases(t, "executor brief", p)
 }
 
-// A document that happens to contain「授权」passes through untouched: the
-// retirement rule is about template sentences, not about filtering user text.
 func TestConstraintDocumentPassesThroughVerbatim(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_x", Title: "t"}}}
 	docs := "授权文档：只测 A 段，不要碰 B 段。"
@@ -108,15 +89,9 @@ func TestConstraintDocumentPassesThroughVerbatim(t *testing.T) {
 	if got := strings.Count(p, docs); got != 1 {
 		t.Fatalf("a document containing the word was filtered or duplicated (%d)", got)
 	}
-	// The user's document is not filtered: a document that happens to contain the
-	// word keeps it. That is why the retirement rule is a phrase list over
-	// template fixtures, not a one-word ban over user data.
 	assertNoRetiredPhrases(t, "executor brief", p)
 }
 
-// Both render paths carry no template meta-language. Scanning only the regular
-// brief is how the earlier phrase list "passed" while the compact brief still
-// rendered its own sentences; the context-limit brief is a separate render.
 func TestBothBriefPathsCarryNoRetiredPhrases(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{ID: "in_x", Title: "读 /admin 的响应头", Description: "核对缓存策略", Doc: "先用只读账号抓响应头", Eval: "拿到响应头"}},
@@ -130,16 +105,12 @@ func TestBothBriefPathsCarryNoRetiredPhrases(t *testing.T) {
 		if got := strings.Count(p, docs); got != 1 {
 			t.Fatalf("%s brief rendered the constraint document %d times, want 1:\n%s", name, got, p)
 		}
-		// The template itself must not carry the word; user text may. This fixture
-		// has none, so any hit is template wording.
 		if strings.Contains(p, "授权") {
 			t.Fatalf("%s brief still carries template authorization wording:\n%s", name, p)
 		}
 	}
 }
 
-// A persistent instruction is injected as its own text: no sentence explains
-// where it comes from or how it relates to the documents.
 func TestInstructionSectionRendersOnlyTheText(t *testing.T) {
 	rows := []model.Instruction{{ID: "instruction_1", Version: 3, Text: "多关注运维口"}}
 	section := instructionSection(rows, "r_x")
@@ -154,8 +125,6 @@ func TestInstructionSectionRendersOnlyTheText(t *testing.T) {
 	}
 }
 
-// The commander round carries the priority sentence once, between the role line
-// and the documents; the retired phrases stay out of it too.
 func TestCommanderRoundCarriesOperatorPriorityOnce(t *testing.T) {
 	in := testDB()
 	docs := "## 约束\n不要改数据\n\n## 起点\n10.0.0.0/24\n\n"
@@ -169,15 +138,9 @@ func TestCommanderRoundCarriesOperatorPriorityOnce(t *testing.T) {
 	if !(role >= 0 && role < prio && prio < docsAt) {
 		t.Fatalf("priority sentence is not between the role and the documents (role=%d prio=%d docs=%d)", role, prio, docsAt)
 	}
-	// Scan the whole round prompt, including the commander identity: the identity
-	// is the part that carried the last two adjudicating sentences, and scanning
-	// only prompt[prio:] skipped exactly that prefix.
 	assertNoRetiredPhrases(t, "commander round", prompt)
 }
 
-// Phrases that must not appear in skill assets. The harness expands these files
-// into a session, so retired authorization or review-gating wording would still
-// reach the model if left in a skill.
 var retiredSkillPhrases = []string{
 	"授权来源",
 	"不是授权",

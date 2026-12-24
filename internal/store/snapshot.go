@@ -6,9 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// detachEvidence returns a value the caller may mutate without touching the
-// ledger's in-memory row. Conditions is the only nested pointer today, but the
-// request params slice inside it is shared too.
 func detachEvidence(e model.Evidence) model.Evidence {
 	if e.Conditions != nil {
 		conditions := *e.Conditions
@@ -22,9 +19,6 @@ func detachEvidence(e model.Evidence) model.Evidence {
 	return e
 }
 
-// detachReceiptItems copies a receipt row list including each row's
-// EvidenceIDs, so a caller mutating a returned row cannot reach the ledger's
-// slice memory.
 func detachReceiptItems(items []model.ReceiptItem) []model.ReceiptItem {
 	if items == nil {
 		return nil
@@ -79,9 +73,6 @@ func detachGoal(g model.Goal) model.Goal {
 	return g
 }
 
-// markGoalReceipt computes whether a completed goal's receipt still rests on the
-// claims it cited. It is a read-side observation: the stored receipt is left
-// exactly as it was stamped, so "what did we prove at the time" stays answerable.
 func markGoalReceipt(g model.Goal, facts []model.Fact) model.Goal {
 	g.ReceiptStale, g.ReceiptChanged = false, nil
 	if !g.Met || len(g.FromClaimVersions) == 0 {
@@ -109,10 +100,6 @@ func markGoalReceipt(g model.Goal, facts []model.Fact) model.Goal {
 	return g
 }
 
-// markIntentDoneReceipt computes whether a declared completion still rests on
-// the claims the settler accepted. It mirrors markGoalReceipt: the stored
-// receipt (note, ids, claim versions and statuses) is never rewritten, so the
-// original judgement stays auditable after the underlying fact moves.
 func markIntentDoneReceipt(in model.Intent, facts []model.Fact) model.Intent {
 	in.DoneReceiptStale, in.DoneReceiptChanged = false, nil
 	if !in.DoneDeclared() || len(in.DoneFactClaims) == 0 {
@@ -273,9 +260,6 @@ func detachRun(r model.Run) model.Run {
 		v := *r.LastTurnStartedAt
 		r.LastTurnStartedAt = &v
 	}
-	// Session-health and ledger-lag timestamps are pointers on a live row and
-	// the trigger list is appended while the run is still reporting; a snapshot
-	// must not share either with the store's mutation path.
 	if r.LastCompactionAt != nil {
 		v := *r.LastCompactionAt
 		r.LastCompactionAt = &v
@@ -300,9 +284,6 @@ func detachRun(r model.Run) model.Run {
 	return r
 }
 
-// detachIngestOutcome and detachWaitDelivery give run snapshots their own
-// aggregate state: UpdateRun edits the live row in place, and a caller may
-// marshal a run while settlement appends a pending declaration.
 func detachIngestOutcome(in *model.IngestOutcome) *model.IngestOutcome {
 	if in == nil {
 		return nil
@@ -348,8 +329,6 @@ func copyVersions(v map[string]uint64) map[string]uint64 {
 	return out
 }
 
-// Store inputs and snapshots must own every mutable field. Readers keep these
-// values after the lock is released, while later transactions edit live rows.
 func detachIntent(in model.Intent) model.Intent {
 	in.ContextFactIDs = append([]string(nil), in.ContextFactIDs...)
 	in.PinnedFactIDs = append([]string(nil), in.PinnedFactIDs...)

@@ -1,13 +1,5 @@
-// Rendering helpers for a goal's coverage receipt. The receipt answers the
-// acceptance question in the shape the goal allowed: a mode=all manifest is a
-// real denominator (清单 1/3), a mode=any manifest is an existence answer with
-// no total, a declared scope without a manifest reports observed cells with
-// the total unknown, and a prose scope stays a material census — never a
-// percentage invented from discovered rows. A pre-manifest receipt
-// (total_known=true, no manifest) keeps its legacy covered/total display.
 import type { CoverageReceipt, ReceiptItem } from './types'
 
-/** The material tail shared by every summary shape. */
 function materialTail(r: CoverageReceipt): string {
   const full = r.full_evidence?.length ?? 0
   const partial = r.partial_material?.length ?? 0
@@ -15,8 +7,6 @@ function materialTail(r: CoverageReceipt): string {
   return `充分 ${full} · 部分 ${partial} · 排除 ${excluded}`
 }
 
-/** One-line summary, by priority: manifest all → manifest any → scope-only
- *  (observed cells) → legacy ratio → total unknown. */
 export function receiptSummary(r: CoverageReceipt): string {
   if (r.manifest?.mode === 'all') {
     const m = r.manifest
@@ -33,7 +23,6 @@ export function receiptSummary(r: CoverageReceipt): string {
     return `已观察 ${r.observed_cells} 项，验收总量未知 · ${materialTail(r)}`
   }
   if (r.manifest === undefined && r.total_known) {
-    // A receipt stamped before manifests existed: the legacy ratio display.
     const covered = r.covered ?? 0
     const total = r.total ?? covered + (r.untested ?? 0)
     return `覆盖 ${covered}/${total} · ${materialTail(r)}`
@@ -41,12 +30,6 @@ export function receiptSummary(r: CoverageReceipt): string {
   return `总量未知 · ${materialTail(r)}`
 }
 
-/** One manifest bucket's member names. Manifest buckets are never clipped:
- *  the list IS the per-member answer — hiding member five would hide a
- *  missing item — so every member is emitted. The bucket label already says
- *  the reason, so member rows carry the name only; exclusions append their
- *  own per-member reason. (The material buckets below stay clipped to limit.)
- *  Zero-record members keep their row (by key when there is no title). */
 function manifestNames(items: ReceiptItem[] | undefined, withReason = false): string[] {
   return (items ?? []).map((it) => {
     const name = it.title || it.key || it.fact || '—'
@@ -54,9 +37,6 @@ function manifestNames(items: ReceiptItem[] | undefined, withReason = false): st
   })
 }
 
-/** Rows for the inspector: the manifest answer first (one unclipped line per
- *  non-empty bucket, exclusions with their reason), then the material buckets
- *  clipped to limit. */
 export function receiptLines(r: CoverageReceipt, limit = 4): { label: string; text: string }[] {
   const out: { label: string; text: string }[] = []
   const manifest = r.manifest

@@ -11,20 +11,6 @@ import {
   type ProjectTransferReceipt,
 } from '@/lib/project-transfer'
 
-/**
- * One export/import receipt for the whole-project transfer (docs/07 §3).
- *
- * It renders only what the console can actually know: the manifest the server
- * returned, the package's recorded gaps, and the three separate steps — server
- * generated/accepted, browser download requested, restore verified. A 200/201
- * is not a saved file and not a verified restore, so the card claims neither;
- * the gap list stays visible (expandable when non-empty) instead of being
- * folded into a green success mark.
- *
- * Kept presentational and hook-free: the Projects page renders the export
- * receipt from memory, and the project shell renders the import receipt it read
- * from sessionStorage.
- */
 export function ProjectTransferNotice({ receipt, onDismiss }: {
   receipt: ProjectTransferReceipt
   onDismiss?: () => void
@@ -51,9 +37,7 @@ export function ProjectTransferNotice({ receipt, onDismiss }: {
             </Badge>
           </div>
 
-          {/* What each side actually did. Server generation/acceptance is
-              observed; the download request is observed; restore verification
-              is not performed here and is labelled as such. */}
+          { }
           <ul role="list" aria-label="传输步骤" className="space-y-1">
             {stages.map((stage) => (
               <li key={stage.key} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] leading-relaxed">

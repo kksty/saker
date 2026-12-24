@@ -7,13 +7,8 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// testDigest is a well-formed SHA-256 for fixtures that need a preserved
-// original.
 const testDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-// A registered original without a digest cannot be re-proven. The dispatch runs
-// and records it: an incomplete evidence row is an observation about the record,
-// not a reason to keep the engagement from being tested.
 func TestPrepareRunInputRecordsDigestGapAndDispatches(t *testing.T) {
 	s := open(t)
 	empty, err := s.AddEvidence(model.Evidence{URI: "legacy/proof.html"})
@@ -44,8 +39,6 @@ func TestPrepareRunInputRecordsDigestGapAndDispatches(t *testing.T) {
 	}
 }
 
-// The control: the same shape with a digest produces no digest gap, so the rule
-// reports the empty digest and not merely "any evidence-backed premise".
 func TestPrepareRunInputAdmitsRegisteredEvidenceWithDigest(t *testing.T) {
 	s := open(t)
 	kept, err := s.AddEvidence(model.Evidence{
@@ -76,15 +69,6 @@ func TestPrepareRunInputAdmitsRegisteredEvidenceWithDigest(t *testing.T) {
 	}
 }
 
-// The gap is judged by shape, not by presence: a digest that is not a SHA-256 hex
-// string cannot be re-proven either, and only the predicate-level table covered
-// those shapes. The rows are written straight into the in-memory ledger on
-// purpose — the write path (normalizeEvidence) would refuse them, so the only
-// rows like these come from a hand edit or an import that bypassed it.
-//
-// Case is folded, so an upper-case or padded digest is admitted: preserve.go's
-// compareDigest and verifyFileDigest both fold case, and reporting a gap here
-// would misdescribe a row the reader can verify perfectly well.
 func TestPrepareRunInputJudgesDigestShape(t *testing.T) {
 	cases := []struct {
 		name   string

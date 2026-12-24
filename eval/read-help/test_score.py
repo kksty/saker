@@ -401,7 +401,6 @@ class ManualReviewTest(unittest.TestCase):
             kinds = {a["kind"] for a in summary["anomalies"]}
             self.assertIn("auto_manual_disagreement", kinds)
             self.assertIn("manual_misreads", kinds)
-            # layered demo r2 has a misread + failed trace check
             layered_r2 = [r for r in summary["runs_detail"] if r["key"] == "layered/demo/r2"][0]
             self.assertFalse(layered_r2["auto_correct"])
             self.assertIn("claimed_complete_but_incomplete", layered_r2["misread_flags"])
@@ -498,8 +497,6 @@ class AggregationTest(unittest.TestCase):
             self.assertIn("requests 32", joined)
             self.assertIn("prompt_tokens 700000", joined)
             self.assertIn("duration_ms 76000", joined)
-            # The group median stays near the normal runs, so the mean is not
-            # the only thing a reader can see.
             g = summary["by_arm_task"]["full"]["demo"]
             self.assertEqual(g["median_request_count"], 5.0)
             self.assertEqual(g["max_request_count"], 32.0)
@@ -589,8 +586,6 @@ class AnomalyTest(unittest.TestCase):
     def test_trace_marker_only_outside_facts_results_is_anomaly(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            # The full trace contains END (e.g. a file-read tool returned it),
-            # but the saker_facts trace is empty: the native read proof fails.
             rec = build_record("full", "demo", 1, answer="OK", trace="END", facts_trace="")
             rec["tool_calls"]["saker_facts"] = 0
             self.assertFalse(rec["auto"]["correct"])
@@ -600,7 +595,6 @@ class AnomalyTest(unittest.TestCase):
             kinds = {x["kind"] for x in summary["anomalies"]}
             self.assertIn("trace_markers_not_from_facts", kinds)
             self.assertIn("no_facts_calls", kinds)
-            # No rescoring drift: both runner and offline use the facts trace.
             self.assertNotIn("scoring_mismatch", kinds)
 
     def test_old_record_without_facts_trace_falls_back_to_full_trace(self):
@@ -612,9 +606,6 @@ class AnomalyTest(unittest.TestCase):
         self.assertEqual(recheck["mismatches"], [])
 
     def test_compacted_tool_calls_do_not_false_flag_no_facts(self):
-        # Context compaction can leave tool_calls empty even though the run
-        # demonstrably read facts (facts_trace_text is populated). The anomaly
-        # must follow the trace evidence, not the captured tool-call counter.
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             rec = build_record("full", "demo", 1, answer="OK", trace="END")

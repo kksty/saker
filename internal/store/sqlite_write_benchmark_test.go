@@ -17,8 +17,6 @@ func BenchmarkSQLiteFactMetadataUpdate(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer s.Close()
-	// Measure bytes appended by the transactions before any checkpoint can
-	// recycle the WAL. Runtime checkpoint behavior remains unchanged.
 	if _, err := s.sqlite.db.Exec("PRAGMA wal_autocheckpoint=0"); err != nil {
 		b.Fatal(err)
 	}

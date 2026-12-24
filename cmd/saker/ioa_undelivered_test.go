@@ -1,12 +1,5 @@
 package main
 
-// A native `ioa send` to an address no project in this instance resolves (2026
-// 12-11: three messages sent to bare intent ids never reached anyone, and the
-// console only showed 「IOA 已保存 → 未标注」). The control plane can prove the
-// record was never read: it marks the row 未送达 with the raw address and
-// returns one mechanical notice to the sender. These tests pin the judgment,
-// its exemptions and the observer contract around a failing bounce.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -26,7 +19,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// bounceCaptures is the shared body store of the fake IOA transport.
 type bounceCaptures struct {
 	mu     sync.Mutex
 	bodies []map[string]any
@@ -46,11 +38,6 @@ func (c *bounceCaptures) all() []map[string]any {
 	return out
 }
 
-// bounceFixture builds one project (sender intent a with session sess-a, peer
-// intent b with sess-b) plus a second project whose sessions must keep the
-// judgment from calling their addresses dead. transport captures the bounce
-// write; nil points the node registry at a closed server, so the bounce write
-// fails (its own test).
 func bounceFixture(t *testing.T, transport func(*bounceCaptures) http.Handler) (*hub, *kit, *project.Project, func() []map[string]any) {
 	t.Helper()
 	root := t.TempDir()
@@ -127,8 +114,6 @@ func captureBounceHandler(captures *bounceCaptures) http.Handler {
 	})
 }
 
-// intentByTitle resolves a fixture intent by title: ListIntents order is the
-// ledger's, not creation order.
 func intentByTitle(t *testing.T, p *project.Project, title string) model.Intent {
 	t.Helper()
 	for _, in := range p.Store.ListIntents() {
@@ -140,8 +125,6 @@ func intentByTitle(t *testing.T, p *project.Project, title string) model.Intent 
 	return model.Intent{}
 }
 
-// deadLetterRecord is the reference failure: a peer asked for an instance slot
-// release, addressed by its bare intent id (in_…), which is not an address.
 func deadLetterRecord(senderSession, peerIntentID string) ioa.Record {
 	return ioa.Record{
 		Seq: 1, IOAMessageID: "m-dead", CreatedAt: time.Date(2026, 12, 11, 23, 40, 0, 0, time.UTC).Format(time.RFC3339Nano),
@@ -152,12 +135,6 @@ func deadLetterRecord(senderSession, peerIntentID string) ioa.Record {
 	}
 }
 
-// A message to a bare intent id is a dead letter: the console marks the row
-// 未送达 with the raw address, and the sender receives exactly one mechanical
-// bounce naming the address and the deliverable ones. Replaying the same
-// observation (the observer retries its queue head) must not produce a second
-// bounce; per-project readers (native inbox) keep the record's per-project
-// "saved" reading.
 func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing.T) {
 	h, k, p, posts := bounceFixture(t, captureBounceHandler)
 	a := intentByTitle(t, p, "发消息的")
@@ -187,19 +164,12 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 		t.Fatalf("bounce event id = %v, want the stable id derived from the record key", meta)
 	}
 	text, _ := content["text"].(string)
-	// The deliverable addresses are named the way /participants names them
-	// (address, and session while the peer's run is live): the skill sends the
-	// model to those same two fields.
 	for _, want := range []string{"in_" + b.ID, "m-dead", "`address`", "`session`", "重发"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("bounce text %q misses %q", text, want)
 		}
 	}
 
-	// The observer retries its queue head on error; a replayed record reuses the
-	// same application event id, so the observation log folds the second
-	// transport row into the first (ioa.Observer dedupes by envelope id) and no
-	// recipient ever sees two notices.
 	if err := h.onNativeIOA(dead); err != nil {
 		t.Fatalf("replayed onNativeIOA: %v", err)
 	}
@@ -210,9 +180,6 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 		}
 	}
 
-	// The console layer marks the row and keeps the raw address; the per-project
-	// projection keeps its own reading ("saved", blank recipient) so the inbox
-	// and reply paths are unchanged.
 	conv := h.projectIOAConversation(k, []ioa.Record{dead})
 	if len(conv.Messages) != 1 {
 		t.Fatalf("console rows = %+v, want the dead letter", conv.Messages)
@@ -229,8 +196,6 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 		t.Fatalf("per-project row = %+v, want saved with the raw address only", perProject)
 	}
 
-	// The bounce record itself must not bounce: its source is no project's
-	// session and its target resolves, so feeding it back is a no-op.
 	env, err := ioa.ParseEnvelope(meta)
 	if err != nil {
 		t.Fatalf("captured bounce meta: %v", err)
@@ -249,10 +214,6 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 	}
 }
 
-// The judgment never fires for an address some project can resolve or a record
-// the harness routed itself: a participant id, a peer's run session, a project
-// sentinel, an unnamed target, another project's session, and a foreign source
-// all stay out.
 func TestUndeliverableJudgmentKeepsResolvableAndUnnamedTargetsOut(t *testing.T) {
 	h, k, p, posts := bounceFixture(t, captureBounceHandler)
 	a := intentByTitle(t, p, "发消息的")
@@ -292,9 +253,6 @@ func TestUndeliverableJudgmentKeepsResolvableAndUnnamedTargetsOut(t *testing.T) 
 			if got := len(posts()); got != 0 {
 				t.Fatalf("%s bounced (%d posts), want none", tc.name, got)
 			}
-			// The console layers each control's row by its per-project reading:
-			// no undelivered status anywhere. Another project's session must not
-			// flip this project's row either — its address resolves there.
 			conv := h.projectIOAConversation(k, []ioa.Record{tc.rec})
 			for _, row := range conv.Messages {
 				if row.Status == "undelivered" {
@@ -307,8 +265,6 @@ func TestUndeliverableJudgmentKeepsResolvableAndUnnamedTargetsOut(t *testing.T) 
 		t.Fatalf("controls wrote %d bounces", got)
 	}
 
-	// The node filter only excludes OTHER nodes: the same dead letter aimed at
-	// this instance's own node is still a dead letter, and bounces.
 	local := ioa.Record{IOAMessageID: "c-node-local", CreatedAt: at, Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "evt-c-node-local",
 		Source: ioa.Address{SessionID: "sess-a"}, Target: ioa.Address{SessionID: "in_" + b.ID, NodeID: "local"}},
 		Content: map[string]any{"text": "本节点上的裸意图 id"}}
@@ -325,10 +281,6 @@ func TestUndeliverableJudgmentKeepsResolvableAndUnnamedTargetsOut(t *testing.T) 
 	}
 }
 
-// A bounce write that fails must not error the callback: the observer retries
-// its queue head forever on an error, so one permanently failing bounce (here:
-// the IOA transport is down) would hold every later record's notification
-// hostage. The failed hint is accepted as lost; the next record still processes.
 func TestUndeliverableBounceFailureDoesNotBlockTheObserver(t *testing.T) {
 	h, _, p, posts := bounceFixture(t, nil)
 	b := intentByTitle(t, p, "同伴")
@@ -341,8 +293,6 @@ func TestUndeliverableBounceFailureDoesNotBlockTheObserver(t *testing.T) {
 		t.Fatalf("posts = %d, want the failed write to have written nothing", got)
 	}
 
-	// A later record still notifies: the change signal fires and no error is
-	// returned, so the queue head moves on.
 	changed := h.ioaChanges.watch()
 	later := ioa.Record{IOAMessageID: "m-later", Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage,
 		Source: ioa.Address{SessionID: "sess-b"}, Target: ioa.Address{SessionID: "sess-a"}},
@@ -357,12 +307,6 @@ func TestUndeliverableBounceFailureDoesNotBlockTheObserver(t *testing.T) {
 	}
 }
 
-// One console page pays for the participant maps once. Building them re-reads
-// every project's session markers and copies every run, and the first draft of
-// the undelivered judgment rebuilt them per record: a 2000-record snapshot on
-// two projects took 2.13s per projection (the single-project walk itself was
-// 0.33s), paid again on every SSE frame. One snapshot must serve the whole
-// page, whatever the page holds.
 func TestProjectIOAConversationSnapshotsTheParticipantMapsOnce(t *testing.T) {
 	h, k, p, posts := bounceFixture(t, captureBounceHandler)
 	b := intentByTitle(t, p, "同伴")
@@ -387,8 +331,6 @@ func TestProjectIOAConversationSnapshotsTheParticipantMapsOnce(t *testing.T) {
 	if got := h.nativeScopeBuilds.Load() - before; got != 1 {
 		t.Fatalf("one %d-record projection rebuilt the participant maps %d times, want 1", len(records), got)
 	}
-	// The single snapshot still judged every row: exactly the 32 dead letters
-	// are marked, with the raw addresses.
 	undelivered := 0
 	for _, row := range conv.Messages {
 		if row.Status != "undelivered" {
@@ -402,8 +344,6 @@ func TestProjectIOAConversationSnapshotsTheParticipantMapsOnce(t *testing.T) {
 	if undelivered != 32 {
 		t.Fatalf("undelivered rows = %d, want the 32 dead letters", undelivered)
 	}
-	// The observer path keeps its per-record snapshot budget: one bounce write
-	// for the one dead letter it saw.
 	if err := h.onNativeIOA(dead); err != nil {
 		t.Fatalf("onNativeIOA: %v", err)
 	}

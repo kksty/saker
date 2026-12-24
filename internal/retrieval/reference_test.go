@@ -7,9 +7,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Explicit references are a different edge from a required premise. The graph
-// must carry both without inventing a causal premise for a reading choice, and
-// a reference must be reachable in both directions.
 func TestIntentReferencesAreReferenceEdgesNotPremises(t *testing.T) {
 	s := ledger(t)
 	premise, err := s.AddFact(model.Fact{IntentID: "in_other", Kind: "note", Title: "前提"})
@@ -50,9 +47,6 @@ func TestIntentReferencesAreReferenceEdgesNotPremises(t *testing.T) {
 		t.Fatalf("graph did not reach both facts: %+v", found)
 	}
 
-	// From the reference fact, the intent is a descendant through the same
-	// recorded edge: the context selection is part of the graph, not a
-	// display-only field.
 	back, err := Graph(s, GraphQuery{Roots: []string{"fact:" + ref.ID}, Direction: "descendants", Depth: 0, Limit: 100})
 	if err != nil {
 		t.Fatal(err)

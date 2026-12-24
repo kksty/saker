@@ -1,10 +1,5 @@
 package buildinfo
 
-// Platform and toolchain facts. A missing optional tool (node, pnpm, git) is
-// recorded as null plus a reason in Errors: the taskbook requires the manifest to
-// say "this machine could not record it", not to fail the gate for a tool the
-// Go-only checks do not need.
-
 import (
 	"bytes"
 	"context"
@@ -15,7 +10,6 @@ import (
 	"time"
 )
 
-// executableSuffix is the Go target's executable extension.
 func executableSuffix(goos string) string {
 	if goos == "windows" {
 		return ".exe"
@@ -23,20 +17,13 @@ func executableSuffix(goos string) string {
 	return ""
 }
 
-// TargetPlatform is the GOOS/GOARCH the Go toolchain will build for. The gate
-// uses it to pick binary extensions and the harness build tags, so both
-// platforms run the identical check list against their own target.
 func TargetPlatform() (goos, goarch string) { return targetPlatform() }
 
-// ExecutableSuffix is ".exe" for a Windows target, "" otherwise.
 func ExecutableSuffix() string {
 	goos, _ := targetPlatform()
 	return executableSuffix(goos)
 }
 
-// targetPlatform is the GOOS/GOARCH the Go toolchain will build for, so a gate
-// run that cross-compiles records the target, not the host. Falls back to the
-// running binary when `go env` is unavailable.
 func targetPlatform() (goos, goarch string) {
 	goos = goEnv("GOOS")
 	goarch = goEnv("GOARCH")
@@ -49,7 +36,6 @@ func targetPlatform() (goos, goarch string) {
 	return goos, goarch
 }
 
-// goEnv reads one `go env` value; "" when go is missing or the query fails.
 func goEnv(name string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -63,8 +49,6 @@ func goEnv(name string) string {
 	return strings.TrimSpace(stdout.String())
 }
 
-// collectPlatform records the target plus the toolchain versions. All command
-// probes are best-effort: a failure lands in Errors, the field stays null.
 func collectPlatform(goos, goarch string) Platform {
 	p := Platform{
 		GOOS:   goos,
@@ -86,7 +70,6 @@ func collectPlatform(goos, goarch string) Platform {
 	return p
 }
 
-// probeVersion records one tool's --version output, or null plus the reason.
 func probeVersion(field, command string, p *Platform) *string {
 	out, err := probeCommand(command, "--version")
 	if err != nil {
@@ -96,7 +79,6 @@ func probeVersion(field, command string, p *Platform) *string {
 	return ptr(out)
 }
 
-// probeCommand runs a short version query and returns trimmed combined output.
 func probeCommand(name string, args ...string) (string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {
@@ -118,7 +100,6 @@ func probeCommand(name string, args ...string) (string, error) {
 	return strings.TrimSpace(buf.String()), nil
 }
 
-// clipText bounds a diagnostic string that lands in the manifest.
 func clipText(s string, n int) string {
 	r := []rune(strings.TrimSpace(s))
 	if len(r) <= n {

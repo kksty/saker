@@ -24,9 +24,6 @@ func (s *Server) getPlaybook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "战场知识不存在")
 		return
 	}
-	// The list derives the label from the sources; the detail must not hand back
-	// the raw writer declaration, or one row would read candidate in the table and
-	// confirmed in its own page. The stored row keeps its declaration.
 	facts := model.FactIndex(s.Store.Snapshot().Facts)
 	p = p.WithSourceState(facts)
 	if !p.Confirmed(facts) && p.Status != model.PlaybookCandidate && p.Status != model.PlaybookRetired {

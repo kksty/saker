@@ -10,13 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// SummaryTruncated means "this display path cut the summary", not "the text
-// ends with an ellipsis". The boundary is: 240 runes fit (including one whose
-// own author ended it with "…"), 241 runes are cut. Marking the first cases
-// would make a complete text look clipped; missing the last would hide the cut.
-// The prompt board and the session face must agree, ForPrompt must not re-clip
-// a finding that decisionFacts already clipped, and a clue's fixed replacement
-// sentence is not a clipped summary.
 func TestPromptSummaryTruncationFlagBoundary(t *testing.T) {
 	short := "仅适用于第一版…"
 	atLimit := strings.Repeat("文", PromptSummaryRunes)
@@ -54,13 +47,10 @@ func TestPromptSummaryTruncationFlagBoundary(t *testing.T) {
 						i, row.Summary, row.SummaryTruncated, tc.wantSummary, tc.wantFlag)
 				}
 			}
-			// The clue body is replaced by a fixed sentence, so its flag must be
-			// false regardless of how long the stored body was.
 			if got.RecentNotes[0].SummaryTruncated ||
 				got.RecentNotes[0].Summary != "线索：正文不进入决策上下文" {
 				t.Fatalf("clue row = %+v, want the fixed sentence without a truncation claim", got.RecentNotes[0])
 			}
-			// The session face (API harness view) uses the same finding clip.
 			session := ForSession(v)
 			if session.RecentFindings[0].Summary != tc.wantSummary ||
 				session.RecentFindings[0].SummaryTruncated != tc.wantFlag {
@@ -68,8 +58,6 @@ func TestPromptSummaryTruncationFlagBoundary(t *testing.T) {
 					session.RecentFindings[0].Summary, session.RecentFindings[0].SummaryTruncated,
 					tc.wantSummary, tc.wantFlag)
 			}
-			// The input view is the operator/console copy: its text is complete
-			// and the prompt-only flag is never set on it.
 			if v.Open[0].Summary != tc.summary || v.Open[0].SummaryTruncated ||
 				v.RecentFindings[0].Summary != tc.summary || v.RecentFindings[0].SummaryTruncated {
 				t.Fatal("projection mutated the input view")
@@ -78,10 +66,6 @@ func TestPromptSummaryTruncationFlagBoundary(t *testing.T) {
 	}
 }
 
-// A running row shows no summary, so it cannot claim one was truncated: even a
-// hand-built view carrying a long flagged summary must project to an empty,
-// unflagged row. Failure would put `summary_truncated:true` next to an empty
-// summary and make a status row look like a clipped one.
 func TestRunningRowNeverClaimsSummaryTruncation(t *testing.T) {
 	v := View{Running: []Item{{
 		ID:               "in_1",
@@ -96,11 +80,6 @@ func TestRunningRowNeverClaimsSummaryTruncation(t *testing.T) {
 	}
 }
 
-// Build is the operator/console board: it must not invent the prompt-only flag
-// and must keep the full summary. ForPrompt derives the flag from the actual
-// clip, and the flag must survive JSON marshaling so the model receives it.
-// Failure here means either the operator board claims a clip it never made, or
-// the flag never reaches the prompt.
 func TestTruncationFlagIsProjectionOnlyAndReachesPromptJSON(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

@@ -14,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// probeJournalLine is one journal line as the writer produces it: a tool call
-// carries its command as the original argument text.
 func probeJournalLine(at time.Time, tool, command string) string {
 	line := map[string]any{
 		"kind": "tool_call", "tool": tool, "call_id": "c1", "at": at.UTC().Format(time.RFC3339Nano),
@@ -44,7 +42,6 @@ func writeProbeJournal(t *testing.T, s *Server, runID string, lines ...string) {
 	}
 }
 
-// probeFixture creates one direction with the given runs and no journals yet.
 func probeFixture(t *testing.T, titles ...string) (*Server, *project.Project, []model.Intent, []model.Run) {
 	t.Helper()
 	s, p := newBindingServer(t)
@@ -72,8 +69,6 @@ func probeFixture(t *testing.T, titles ...string) (*Server, *project.Project, []
 func TestProbeTableListsThisDirectionsProbesWithTheCommandItRan(t *testing.T) {
 	s, p, intents, runs := probeFixture(t, "本意图", "别的意图")
 	base := time.Date(2026, 11, 20, 18, 22, 0, 0, time.UTC)
-	// A second run of the same direction: "probed N times" counts runs, so this
-	// is what makes the address count 2 rather than 1.
 	later, err := p.Store.AddRun(model.Run{IntentID: intents[0].ID, Node: "local"})
 	if err != nil {
 		t.Fatal(err)
@@ -83,12 +78,9 @@ func TestProbeTableListsThisDirectionsProbesWithTheCommandItRan(t *testing.T) {
 	}
 	writeProbeJournal(t, s, runs[0].ID,
 		probeJournalLine(base, "bash", "curl -sS -D- http://113.219.171.189:9012/lsdd/api | head"),
-		// The same address twice in one run is still one run that has seen it.
 		probeJournalLine(base.Add(time.Minute), "bash", "curl -o /dev/null 113.219.171.189:9012/admin"),
-		// A self-call is not a target probe, and neither is the wildcard.
 		probeJournalLine(base, "bash", "curl http://127.0.0.1:8722/api/board"),
 		probeJournalLine(base, "bash", "curl http://0.0.0.0:80/"),
-		// Another tool's command text is not the bash journal entry this table reads.
 		probeJournalLine(base, "http", "GET http://120.253.17.48:32000/x"),
 	)
 	writeProbeJournal(t, s, later.ID,
@@ -135,7 +127,6 @@ func TestProbeTableKeepsTheNewestEntriesAndSaysHowManyAreHidden(t *testing.T) {
 	if !strings.Contains(section, fmt.Sprintf("还有 %d 个更早探过的地址未列出", 5)) {
 		t.Fatalf("the hidden count is missing:\n%s", section)
 	}
-	// Newest first: the last address written must be listed, the first must not.
 	first := "- 10.0.0.1:8080"
 	last := fmt.Sprintf("- 10.0.0.%d:8080", probeTableMax+5)
 	if strings.Contains(section, first) {
@@ -146,9 +137,6 @@ func TestProbeTableKeepsTheNewestEntriesAndSaysHowManyAreHidden(t *testing.T) {
 	}
 }
 
-// The table belongs to the executor's task book and nowhere else. The plain
-// BuildPrompt path (used by the collaboration brief) passes no probes, which is
-// what keeps another prompt from acquiring an excerpt of somebody's commands.
 func TestProbeTableReachesOnlyTheExecutorTaskBook(t *testing.T) {
 	s, p, intents, runs := probeFixture(t, "本意图")
 	writeProbeJournal(t, s, runs[0].ID,
@@ -159,7 +147,6 @@ func TestProbeTableReachesOnlyTheExecutorTaskBook(t *testing.T) {
 	if !strings.Contains(executor, probeTableTitle) {
 		t.Fatal("the executor task book lost the probe table")
 	}
-	// Rendered once, after the authorization boundary and before the intent.
 	if strings.Count(executor, probeTableTitle) != 1 {
 		t.Fatalf("the title appears %d times", strings.Count(executor, probeTableTitle))
 	}

@@ -1,18 +1,3 @@
-// Read-only preview of the BUILT console (internal/web/static) against a LIVE
-// control plane, used by scripts/acceptance/messages-ui.cjs for its live shot.
-//
-// Why not `pnpm dev`: Vite's dev server pre-bundles dependencies with esbuild,
-// and this locked-down Windows host denies esbuild's scratch writes (the same
-// reason web/vite.config.ts disables esbuild for `build`). The production
-// bundle is exactly what `saker` embeds, so serving it here and proxying the API
-// shows the shipped UI without restarting the running console.
-//
-//   node scripts/acceptance/preview-proxy.mjs
-//   SAKER_PREVIEW_URL=http://127.0.0.1:5173 node scripts/acceptance/messages-ui.cjs
-//
-// It is a proxy, not a console: it never writes data/, never starts a model,
-// and only forwards what the browser asks for. Point SAKER_CONSOLE_URL somewhere
-// else if the console is not on the default loopback port.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
@@ -36,7 +21,6 @@ const MIME = {
   '.map': 'application/json',
 }
 
-// Only the console's own endpoints are proxied; everything else is the SPA.
 const isAPI = (p) =>
   p.startsWith('/api/') ||
   /^\/p\/[^/]+\/api(\/|$)/.test(p) ||
@@ -84,7 +68,6 @@ const server = createServer(async (req, res) => {
       res.end(body)
       return
     }
-    // Any other path is the SPA shell; it reads the project from the URL.
     const shell = await readFile(join(STATIC, 'index.html'))
     res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' })
     res.end(shell)

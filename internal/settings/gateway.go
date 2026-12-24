@@ -7,33 +7,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// GatewayView describes the saved configuration. Runtime validation and
-// connection state belong to the harness.
-//
-// Editable/Document make the panel an editor rather than a status card: the
-// document is the operator-facing YAML for the `gateway` section plus
-// `cyberhub.proxy`, with the fields the harness treats as secrets (key/url/
-// proxy, and a proxy URL carrying userinfo) replaced by maskedValue. Saving a
-// placeholder keeps the stored value; see SaveGateway.
 type GatewayView struct {
 	Instances       int    `json:"instances"`
 	Enabled         int    `json:"enabled"`
 	ProxyConfigured bool   `json:"proxy_configured"`
 	Reason          string `json:"reason,omitempty"`
-	// Editable says the console may save the section. It is false when the
-	// operator file cannot be read or the saved shape cannot be rendered as a
-	// mapping (Reason then names the problem and the file has to be fixed by
-	// hand).
-	Editable bool `json:"editable"`
-	// Document is the masked YAML the console edits. It always carries both
-	// top-level keys so an empty configuration still shows where instances and
-	// the proxy selector go.
-	Document string `json:"document,omitempty"`
+	Editable        bool   `json:"editable"`
+	Document        string `json:"document,omitempty"`
 }
 
-// gatewaySecretFields are the per-instance fields the harness (and Saker's own
-// redaction backstop in SecretValues) treats as key material. They are masked on
-// read and preserved from the stored document when a save posts maskedValue.
 var gatewaySecretFields = []string{"key", "url", "proxy"}
 
 func (s *Store) gatewayView() GatewayView {
@@ -61,9 +43,6 @@ func (s *Store) gatewayView() GatewayView {
 			}
 		}
 	}
-	// Render even a malformed-but-flat section: an operator-facing editor is
-	// where a wrong enabled flag gets fixed. Only a shape that cannot be shown
-	// as an instance mapping disables editing.
 	if document, err := gatewayDocument(doc); err != nil {
 		view.Reason = err.Error()
 		view.Editable = false
@@ -76,8 +55,6 @@ func (s *Store) gatewayView() GatewayView {
 	return view
 }
 
-// countGatewayInstances adds the instance/enabled tallies and reports the first
-// structural problem, leaving the counts it reached before it.
 func countGatewayInstances(section *yaml.Node, view *GatewayView) string {
 	for i := 1; i < len(section.Content); i += 2 {
 		instance := section.Content[i]
@@ -97,8 +74,6 @@ func countGatewayInstances(section *yaml.Node, view *GatewayView) string {
 	return ""
 }
 
-// gatewayDocument renders the editable projection: `gateway` plus
-// `cyberhub.proxy`, masked. It never returns credential values.
 func gatewayDocument(doc *yaml.Node) (string, error) {
 	gateway := sectionNode(doc, "gateway")
 	if gateway == nil {
@@ -120,7 +95,6 @@ func gatewayDocument(doc *yaml.Node) (string, error) {
 			return "", fmt.Errorf("cyberhub.proxy 必须是字符串，无法在设置页编辑")
 		}
 		proxy = node.Value
-		// A proxy URL can embed credentials; an instance name cannot.
 		if strings.Contains(proxy, "@") {
 			proxy = maskedValue
 		}
@@ -168,8 +142,6 @@ func scalarKey(value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
 }
 
-// cloneYAMLNode copies a node tree, comments included, so masking a projection
-// never touches the document that will be written back.
 func cloneYAMLNode(node *yaml.Node) *yaml.Node {
 	if node == nil {
 		return nil

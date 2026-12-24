@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/node"
 )
 
-// warnExposure reports the two facts that decide how exposed this instance is:
-// where the console listens, and whether any AOP endpoint is plaintext. It only
-// logs. On a trusted LAN the token is still the gate, and refusing to start would
-// break the 0.0.0.0 deployments distributed nodes need (D60).
 func warnExposure(addr string, nodes *node.Registry) {
 	if !isLoopbackAddr(addr) {
 		log.Printf("警告：控制台监听在 %s（非 loopback）且没有 TLS；控制台令牌 = 节点 shell 权限，只应放在可信网段，对外请套 TLS 反代", addr)
@@ -30,8 +26,6 @@ func warnExposure(addr string, nodes *node.Registry) {
 	}
 }
 
-// isLoopbackAddr answers "does this listen address restrict the socket to this
-// host?". An empty host means every interface, which is not loopback.
 func isLoopbackAddr(addr string) bool {
 	addr = strings.TrimSpace(addr)
 	host, _, err := net.SplitHostPort(addr)
@@ -49,8 +43,6 @@ func isLoopbackAddr(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// isPlaintextRemote reports an AOP endpoint whose token crosses the network in
-// clear text. Loopback endpoints are exempt: the token never leaves the host.
 func isPlaintextRemote(endpoint string) bool {
 	raw := strings.TrimSpace(endpoint)
 	if raw == "" {
@@ -58,8 +50,6 @@ func isPlaintextRemote(endpoint string) bool {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		// A bare "host:port" is accepted by some older nodes.json files; parse it
-		// as a host so it is warned about rather than silently skipped.
 		if alt, altErr := url.Parse("//" + raw); altErr == nil {
 			u, err = alt, nil
 		}

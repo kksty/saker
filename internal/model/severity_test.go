@@ -2,8 +2,6 @@ package model
 
 import "testing"
 
-// The grade is a label, so the write path accepts exactly four values and never
-// guesses a neighbour for anything else. Read paths must not have to re-map.
 func TestNormalizeSeverityKeepsOnlyTheFourGrades(t *testing.T) {
 	cases := map[string]string{
 		"critical": SeverityCritical,
@@ -22,8 +20,6 @@ func TestNormalizeSeverityKeepsOnlyTheFourGrades(t *testing.T) {
 	}
 }
 
-// SeverityRank is the one order the server hands out; ungraded sorts below low
-// and is never folded into it.
 func TestSeverityRankOrdersUngradedLast(t *testing.T) {
 	order := []string{SeverityCritical, SeverityHigh, SeverityMedium, SeverityLow, ""}
 	for i := 1; i < len(order); i++ {

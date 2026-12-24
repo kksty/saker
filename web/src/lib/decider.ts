@@ -1,7 +1,6 @@
 import type { DeciderStatus } from './types'
 import { fmtTime } from './format.ts'
 
-/** Chinese labels for the decider's live phase (internal/decider.Activity). */
 export const PHASE_LABEL: Record<string, string> = {
   loading: '连线中',
   idle: '空闲',
@@ -16,8 +15,6 @@ export const PHASE_LABEL: Record<string, string> = {
 
 const ACTIVE_PHASES = new Set(['debounce', 'board', 'model', 'tool', 'apply'])
 
-/** The phase to render, with the two states the server cannot express (the
- *  decider object is still loading / the operator paused it) resolved here. */
 export function phaseOf(dec?: DeciderStatus): string {
   if (!dec) return 'loading'
   if (dec.paused) return 'paused'
@@ -29,17 +26,11 @@ export function isPhaseActive(phase: string): boolean {
   return ACTIVE_PHASES.has(phase)
 }
 
-/**
- * A deliberately truncated progress bar: it approaches the end while the model
- * works but never claims the round is finished. A round that hangs should look
- * stuck, not complete.
- */
 export function phaseProgress(seconds: number): number {
   if (seconds <= 0) return 0
   return Math.min(90, 100 * (1 - Math.exp(-seconds / 15)))
 }
 
-/** The one line under the phase: what the last/current round is doing. */
 export function phaseDetail(dec?: DeciderStatus): string {
   if (!dec) return '等待平台返回 board'
   const activity = dec.activity
@@ -50,11 +41,6 @@ export function phaseDetail(dec?: DeciderStatus): string {
   )
 }
 
-/**
- * The commander's own deadline as one label: when it is due and how far off,
- * so a project that plans around a moment shows it on the commander line.
- * `now` 可注入，用例不依赖墙钟；没有设置或时间无法解析时返回 undefined。
- */
 export function deadlineLabel(
   deadline: DeciderStatus['deadline'] | undefined,
   now: number = Date.now(),

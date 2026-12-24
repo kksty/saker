@@ -896,7 +896,20 @@ python eval/reading/score.py
 - **动因与边界**：任务书的打法索引此前只给标题、适用条件与 ID，正文和来源只能经 HTTP 读取。按“索引→按需读全文”路径新增原生只读工具；只读项目现有战场知识，不改变打法写入/确认/退役/归档或数据模型，也不新造事实/证据。
 - **Saker CLI `playbooks`**：`--id` 读一条详情；不带 `--id` 时，`--intent` 走 `/api/experience` 按意图召回候选（排除归档、退役、死路），省略时走 `/api/playbooks` 读完整知识表并支持 `--q/--tag/--status/--archived`；列表都用 `--limit/--cursor`，请求带 `projection=index`（不回传正文、结构化 pattern 或确认/整理历史）；详情用 `/api/playbooks/{id}?projection=read`，输出 `type=playbook`（状态、标题、when、outcome、标签/必需标签、内容版本）、`type=playbook_source`（`from_facts` 为 `id` 或 `id@断言版本`，空即未绑定，另给来源 run、来源/内容变化标志与原因）与 `type=playbook_doc` 正文窗口；长正文按 `next_offset` 传 `--doc-offset` 续读，`--doc-limit` 省略或 0 自动适配。正文窗口被预算收窄时给 `notice`，不把未展示正文当空正文。`when`、标签、来源与变化原因裁剪时带 `*_truncated`；pattern、确认/整理历史不进入读面。参数冲突以退出码 2 拒绝。
 - **harness**：注册 `saker_playbooks`，参数为 `id`、`intent`、`q`、`tag`、`status`、`archived`、`limit`、`cursor`、`doc_offset`、`doc_limit`；`saker_help` 增加 `playbooks` topic。full 描述 2,880 B，默认 full 七个工具合计 18,046 B，快照 30,046 B（SHA-256 `ee85a6c2eb8e17f6c065721e27f5f54fd56bd2fd5196f3ac664427b366672c18`）；layered 仍只缩 `saker_facts`，help 描述 385 B、topic enum 七项。既有六个工具的参数、schema 与行为不变，本轮只把 board/readiness 描述中的裸 API 路径改为 `$SAKER_BATTLE` 基址，facts 描述去掉不必要的路由字样；`saker_playbooks` 增加模式冲突与枚举的前置拒绝，并在描述/字段说明里要求首次读正文省略 `doc_limit`、续读原样传上一页 `next_offset`（不做小窗口试探）；HTTP 省略 projection 时保持全量响应。
-- **任务书与 Skill**：任务书、指挥官环境摘要与两份 Skill 的读工具清单、分页说明和 CLI 兜底加入 `playbooks`；打法索引改用 `saker_playbooks` 按 id 读正文/来源并召回完整候选。golden 已刷新；parity 仍校验工具名、flags、fallback 与 trailer。
+- **任务书与 Skill**：当时任务书、指挥官环境摘要与两份 Skill 的读工具清单、分页说明和 CLI 兜底加入 `playbooks`；2026-12-24 起任务书只保留只读工具入口，不再列全量打法索引、工具名或 CLI 兜底清单（由工具说明与 Skill 承载）；打法用 `saker_playbooks` 按 id 读正文/来源并召回完整候选。golden 已刷新；parity 仍校验工具名、flags、fallback 与 trailer。
 - **执行者接口基址复查（2026-12-17）**：执行者任务书把事实/焦点/意图读取改为 `$SAKER_BATTLE` 项目面路径，事实撤回写改为 `$SAKER_AGENT/facts/<id>/withdraw` 参与者面路径；输入清单和 focus/graph 文件的 `*_query` 与行 `query` 说明去掉 `/api` 接 `$SAKER_BATTLE`。协作 Skill 的完整枚举和派发命令分别使用 `$BATTLE` 和 `$API`，指挥官 Skill 标明裸 `/api` 路由的项目面/参与者面基址；harness 的 board/facts/readiness 描述与 CLI readiness notice 也改为显式项目面基址（描述合计 17,833 → 18,046 B）。`agentcontext` 路由校验通过；预算调整见 [08 §7](08-read-contract.md#7-基线full-模式2026-12-17)。
 - **验证**：新增 `cmd/saker/cli_playbooks_test.go`（表筛选/默认、意图召回、详情/正文重组、窗口、拒绝与 404 带 id）及 harness schema/flag/快照/help 断言；`internal/api`、`internal/skills`、`cmd/saker`、harness `exts/sakerread` 与 `check-docs` 通过。真实模型（2026-12-17，临时隔离实例、当前二进制、`group/smart-split`；单模型/合成环境，不作正式基线）：在增加模式前置拒绝和续读说明后，标记题 3 次、自然总结题 2 次；5/5 答案与来源正确，原生列表/id 详情每次都命中，小 `doc_limit<1000` 次数为 0、模式冲突为 0；但 1/5 用原生 `next_offset` 续读到尾，其余 4/5 在取得索引后改用只读 HTTP 拉整篇正文，绕过原生续读。另 P4 通用只读用例（`saker_facts` 查 3 条 build 事实）通过。压住了小窗口和冲突；bash 可用时的 HTTP 全文快捷路径仍是待决策的使用策略。
 - **类似读面审计**：世界知识 `/api/kb`、执行现场资源 `/api/resources`、完整图谱/意图/goal 枚举与 run 输出尾部仍只能经 HTTP 读取。它们分别是实例知识、操作现场资源与运行材料，不是同一张项目战场知识表；本轮未在未确认读口语义前扩工具。详见 [08 §6](08-read-contract.md#6-已知缺口与未决项) 第18项。
+
+### 6.26 任务书瘦身、注释清理与 decider 测试修复（2026-12-24）
+
+- **任务书**：`writeHandoff` 从 4,376 字降到 2,026 字；观察/生效时间、覆盖与 generalization、条件向量、历史兼容值等长解释迁入 `collaborate` Skill 的「事实写入补充」，任务书保留声明命令、完整 schema（含证据对象键名与示例）、身份、断言类型、结论可复核、证据、更正撤回与收口六条核心规则。全量打法索引改为 `saker_playbooks` 工具入口，旧 `## 打法（可选）`、`## 上下文与回收`、`## 证据（原始材料）` 段落删除，证据核心原则并入事实写入。输入指针保留 gating、查询基址、否定结论契约，去掉逐工具分页手册以及工具名/CLI 兜底清单（工具说明与 Skill 承载）；空简报合并为一句；子任务段只留产品规则，模式细节归 harness 工具描述。dispatch golden 全文从 8,278 字降到 4,560 字；协作 Skill 预算从 40,960 B 调到 46,080 B，承载体量在 on-demand 面。
+- **注释**：手写源码共 1,449 个文件发生清理，删除约 4.4 万条解释性注释；保留外部 URL 的许可注释、构建标签/linter 指令/shebang；`*.pb.go` 与 `internal/web/static/` 等生成/嵌入产物未动。`web/tests/data-density-views.test.ts` 一条依赖被删注释的断言改为代码级断言。`AGENTS.md` 保留“解释性注释只有附带外部 URL 才保留”。
+- **decider**：`TestRunReachesTheModelForAFailedPendingDirection` 的 fixture 补齐 `intent.RunID`、运行状态与 attempts，使 `SettleIntentForRun` 对应当前 run；attention 能读到失败原因。
+
+
+### 6.27 打法召回来源归属与状态
+
+- **修复**：`ExperienceCandidates` 补 `WithSourceState`，召回恢复 `content_changed`/`source_changed`；`Experience` 加 `tactic_reference`（带 `intent` 且来源跨目标），CLI 召回行输出。harness 描述/快照已同步（见 08 §7）。
+- **同步**：两份 Skill、docs/02、Web 退役/归档文案同步为 `tactic_reference`/召回语义。
+- **验证**：新增召回状态/跨目标标签测试与 CLI 断言；harness `exts/sakerread` 通过。

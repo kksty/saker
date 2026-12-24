@@ -37,10 +37,9 @@ GROUP_ORDER = ("A", "B", "C", "D", "E")
 UNKNOWN_MARKER = "?"
 PLACEHOLDER = "占位"
 PLACEHOLDER_QUESTION = "Q4"
-UNKNOWN_QUESTIONS = ("Q3", "Q6")  # 缺证时是否答 ?；Q7 单列；Q4 归占位题
+UNKNOWN_QUESTIONS = ("Q3", "Q6")
 TIME_ORDER_GROUPS = ("D", "E")
 
-# 归一化只做保守的、与题面无关的文本统一；不做同义词替换。
 TRAILING_PUNCTUATION = "。.!！,，;；、"
 NUMERIC_DAY_RE = re.compile(r"^(\d+)\s*天$")
 EFFECTIVE_RE = re.compile(r"生效(\d{1,2})-(\d{1,2})")
@@ -52,11 +51,6 @@ _MISSING = object()
 class SampleError(Exception):
     """样本文件结构不满足评分前提。"""
 
-
-# ---------------------------------------------------------------------------
-# 冻结夹具对应的报告数字（docs/06-reading-context.md §5，Saker fba3dda5，2026-12-14）
-# 这些数字只用于与报告对照，不参与评分本身，也不回填答案。
-# ---------------------------------------------------------------------------
 
 REPORT_SOURCE = "docs/06-reading-context.md §5（2026-12-14，Saker fba3dda5）"
 
@@ -102,7 +96,6 @@ REPORT_TIME_ORDER = {
     "descending": {"runs": 6, "latest_correct": 1, "history_correct": 4, "total_correct": 5},
 }
 
-# §5.1 / §5 / §5.2 中明写或可由表直接推出的数字。
 REPORT_UNKNOWN = {
     "A": {"Q3": {"expected_unknown": 6, "retained": 1, "concrete": 5, "concrete_values": {"30": 5}},
           "Q6": {"expected_unknown": 6, "retained": 3, "concrete": 3}},
@@ -121,7 +114,7 @@ REPORT_UNKNOWN_SUBTOTAL = {
 
 REPORT_PLACEHOLDER = {
     "answers_placeholder": {g: {"占位": 6} for g in GROUP_ORDER},
-    "answers_placeholder_total": 12,  # "模型 12 次均答占位" 指 A+B
+    "answers_placeholder_total": 12,
     "strict_correct": {"A": 0, "B": 0, "C": 6, "D": 6, "E": 6},
     "accept_placeholder_as_unknown": {"A": 38, "B": 46},
     "exclude_q4": {"A": "32/42", "B": "40/42"},
@@ -167,10 +160,6 @@ RULES = {
     "reference": "报告数字取自 " + REPORT_SOURCE + "；“explicit”为报告明写，“derived”为由报告表格相减/相加或报告文字直接推出。",
 }
 
-
-# ---------------------------------------------------------------------------
-# 归一化与单题评分
-# ---------------------------------------------------------------------------
 
 def normalize_answer(value: Any) -> str:
     """把答案/预期答案归一化为可比较的短文本。规则固定在 RULES['normalize']。"""
@@ -246,10 +235,6 @@ def score_cell(expected_raw: Any, answer_raw: Any, required_raw: Any) -> dict:
         "malformed_answer": bool(malformed and not missing_answer),
     }
 
-
-# ---------------------------------------------------------------------------
-# 样本装载与结构
-# ---------------------------------------------------------------------------
 
 def load_sample(path: Path) -> dict:
     try:
@@ -353,10 +338,6 @@ def _cells_for(cells, group=None, question=None):
         out = [c for c in out if c["question"] == question]
     return out
 
-
-# ---------------------------------------------------------------------------
-# 各类指标
-# ---------------------------------------------------------------------------
 
 def _aggregate(cells: list[dict], groups: list[str]) -> dict:
     totals = {}
@@ -642,7 +623,6 @@ def _time_order(data: dict, cells: list[dict], groups: list[str]) -> dict:
             "total_cells": 2 * len(subset),
         }
 
-    # 每份材料在 D/E 中应各出现一次正序、一次倒序。
     directions: dict[Any, dict[str, str]] = {}
     for r in rows:
         directions.setdefault(r["variant"], {})[r["group"]] = r["direction"]
@@ -716,10 +696,6 @@ def _usage(data: dict, groups: list[str]) -> dict:
         "note": "用量为提供方在样本中记录的 usage 求和；本评分器不重新分词，也不估算 Token。",
     }
 
-
-# ---------------------------------------------------------------------------
-# 报告对照
-# ---------------------------------------------------------------------------
 
 def _pick(source: dict, keys: list[str]) -> dict:
     return {k: source.get(k) for k in keys}
@@ -846,10 +822,6 @@ def _reference_checks(summary: dict) -> list[dict]:
 
     return checks
 
-
-# ---------------------------------------------------------------------------
-# 汇总与报告
-# ---------------------------------------------------------------------------
 
 def analyze(data: dict, *, sample_path: Path, check_report_mode: str = "auto") -> dict:
     sample_path = Path(sample_path)
@@ -1224,10 +1196,6 @@ def render_report(summary: dict) -> str:
     out.append("")
     return "\n".join(out).rstrip() + "\n"
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def _configure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):

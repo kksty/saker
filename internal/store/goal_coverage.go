@@ -8,18 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// SetGoalCoverageScope records the acceptance surface a goal declared, or
-// clears it when the scope is empty. The scope is an input to the work, not a
-// verdict: it says which hosts/path prefixes/conditions the operator expects to
-// be covered, and which discovered surface cells (ReceiptItem.Key values) the
-// operator explicitly excused. Nothing here decides whether the goal is met.
-//
-// The write normalises recorded strings only: blank entries are dropped and
-// exact duplicates keep their first position. It never parses prose into a
-// surface. Path prefixes are address prefixes, so a value that does not start
-// with "/" is refused instead of being silently kept as a non-matching filter.
-// An empty or all-blank scope clears the field (nil), because an empty list
-// means "not declared", not "cover nothing".
 func (s *Store) SetGoalCoverageScope(id string, scope *model.GoalCoverage) (model.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -41,17 +29,10 @@ func (s *Store) SetGoalCoverageScope(id string, scope *model.GoalCoverage) (mode
 	return model.Goal{}, fmt.Errorf("goal %s not found", id)
 }
 
-// NormalizeGoalCoverage is the exported write-time normaliser for a declared
-// acceptance surface. Callers that build a Goal row (the create path) use it
-// before AddGoal so an invalid prefix cannot be stored even briefly.
 func NormalizeGoalCoverage(scope *model.GoalCoverage) (*model.GoalCoverage, error) {
 	return normalizeGoalCoverage(scope)
 }
 
-// normalizeGoalCoverage trims and de-duplicates every list, validates path
-// prefixes, and folds an all-empty scope to nil (the stored "not declared"
-// shape). Order is preserved: the first spelling wins, so a rewrite does not
-// reshuffle a scope that the operator reads back.
 func normalizeGoalCoverage(scope *model.GoalCoverage) (*model.GoalCoverage, error) {
 	if scope == nil {
 		return nil, nil
@@ -93,14 +74,6 @@ func cleanCoverageList(in []string) []string {
 	return out
 }
 
-// NormalizeCoverageManifest is the exported write-time normaliser for an
-// acceptance manifest saved with a goal definition. The returned copy is the
-// stored shape: keys cut into host|selector_kind|selector with a lowercase
-// kind, members and exclusions sorted by key, blank members dropped, trimmed
-// labels/reasons, and Revision zeroed — the revision is server-owned and only
-// SaveGoalDocumentWithManifest sets it. A nil input means "no manifest" and
-// returns nil, nil; what that means at the call site is the caller's decision
-// (create: no list; update with manifestSet: clear the list).
 func NormalizeCoverageManifest(m *model.CoverageManifest) (*model.CoverageManifest, error) {
 	if m == nil {
 		return nil, nil

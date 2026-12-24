@@ -17,12 +17,8 @@ func writeSegment(t *testing.T, workDir, name, body string) {
 	}
 }
 
-// The merged file is what `-r` eats. It must be the segments in turn order and
-// nothing else — a resume that reads turn 2 before turn 1 loads a child session
-// with no parent.
 func TestMergeSessionConcatenatesInOrder(t *testing.T) {
 	dir := t.TempDir()
-	// Written out of order on purpose: names, not mtimes, decide.
 	writeSegment(t, dir, "turn-0002.aop.jsonl", "{\"n\":2}\n")
 	writeSegment(t, dir, "turn-0001.aop.jsonl", "{\"n\":1}\n")
 	writeSegment(t, dir, "turn-0010.aop.jsonl", "{\"n\":10}\n")
@@ -47,8 +43,6 @@ func TestMergeSessionConcatenatesInOrder(t *testing.T) {
 	}
 }
 
-// Merging happens at the end of every run, including after a crash and retry.
-// Rebuilding (rather than appending) is what keeps that from duplicating events.
 func TestMergeSessionIsIdempotent(t *testing.T) {
 	dir := t.TempDir()
 	writeSegment(t, dir, "turn-0001.aop.jsonl", "{\"n\":1}\n")
@@ -78,8 +72,6 @@ func TestMergeSessionIsIdempotent(t *testing.T) {
 	}
 }
 
-// A killed process leaves a half-written last line. Gluing it to the next
-// segment would corrupt the event before it, so the fragment is dropped.
 func TestMergeSessionDropsPartialTail(t *testing.T) {
 	dir := t.TempDir()
 	writeSegment(t, dir, "turn-0001.aop.jsonl", "{\"n\":1}\n{\"n\":2}\n{\"n\":")
@@ -111,9 +103,6 @@ func TestMergeSessionWithoutSegmentsWritesNothing(t *testing.T) {
 	}
 }
 
-// `-o` refuses to overwrite, so the number of the next segment is the highest
-// one used plus one. Counting files would hand the same name out twice after a
-// turn that died before writing anything.
 func TestNextSegmentSkipsUsedNumbers(t *testing.T) {
 	dir := t.TempDir()
 	for i, name := range []string{"turn-0001.aop.jsonl", "turn-0007.aop.jsonl"} {

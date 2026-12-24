@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-// Export must render JSON, CSV (UTF-8 BOM, CRLF, fixed columns, Chinese labels,
-// formula neutralization), and Markdown (header, count tables, per-entry
-// sections), respect filters while ignoring pagination, handle empty results,
-// and reject unknown formats.
 func TestExportFormatsAndFormulaNeutralization(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -55,10 +51,8 @@ func TestExportFormatsAndFormulaNeutralization(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 8, 15, 30, 0, 0, time.UTC)
-	// PageSize=1 must be ignored by Export.
 	f := Filter{Project: "acme", Sort: SortSeverity, Page: 1, PageSize: 1}
 
-	// JSON
 	jb, jct, jext, err := l.Export(f, ExportJSON, now)
 	if err != nil || jct != "application/json; charset=utf-8" || jext != "json" {
 		t.Fatalf("Export JSON = (%q, %q, %v)", jct, jext, err)
@@ -71,7 +65,6 @@ func TestExportFormatsAndFormulaNeutralization(t *testing.T) {
 		t.Fatalf("decoded JSON = %+v", decoded)
 	}
 
-	// CSV
 	cb, cct, cext, err := l.Export(f, ExportCSV, now)
 	if err != nil || cct != "text/csv; charset=utf-8" || cext != "csv" {
 		t.Fatalf("Export CSV = (%q, %q, %v)", cct, cext, err)
@@ -92,7 +85,6 @@ func TestExportFormatsAndFormulaNeutralization(t *testing.T) {
 	if strings.Join(rows[0], ",") != strings.Join(csvHeader, ",") {
 		t.Fatalf("CSV header = %v, want %v", rows[0], csvHeader)
 	}
-	// Check formula neutralization, raw severity key, and Chinese label.
 	if rows[1][4] != "'=CMD|' /C calc'!A0" || rows[1][5] != "high" || rows[1][12] != "' +1+1" || rows[1][6] != "已确认" {
 		t.Fatalf("CSV row 1 = %q", rows[1])
 	}
@@ -100,7 +92,6 @@ func TestExportFormatsAndFormulaNeutralization(t *testing.T) {
 		t.Fatalf("CSV row 2 = %q", rows[2])
 	}
 
-	// Markdown
 	mb, mct, mext, err := l.Export(f, ExportMarkdown, now)
 	if err != nil || mct != "text/markdown; charset=utf-8" || mext != "md" {
 		t.Fatalf("Export MD = (%q, %q, %v)", mct, mext, err)
@@ -126,13 +117,11 @@ func TestExportFormatsAndFormulaNeutralization(t *testing.T) {
 		}
 	}
 
-	// Unknown format
 	if _, _, _, err := l.Export(f, ExportFormat("xml"), now); !errors.Is(err, ErrBadFormat) {
 		t.Fatalf("unknown format err = %v, want ErrBadFormat", err)
 	}
 }
 
-// Exporting an empty result set must still produce valid JSON, CSV, and Markdown.
 func TestExportEmptyResult(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {

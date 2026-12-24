@@ -1,27 +1,11 @@
 import type { Fact, FrontierItem } from './types.ts'
 
-/**
- * One direction's own detail is read from three places that must not be merged
- * into a fourth vocabulary:
- *
- *  - the intent row (status / wait / park / stopped_by / stopped_reason) — 现状 and 等待原因;
- *  - its runs (`purpose == ""`) — 历次运行;
- *  - the facts it declared (`GET /api/intents/{id}`) — 关联证据.
- *
- * The helpers here only count and classify what the server returned. They never
- * decide that a fact is proven: a fact has only two states, active or withdrawn,
- * and the independent review records are read separately. A premise the page did
- * not receive is reported as missing, not as standing.
- */
-
-/** Which gate a fact sits on for this direction. */
 export type IntentFactRole = 'premise' | 'declared'
 
 export interface IntentFactRow {
   id: string
   kind: string
   title: string
-  /** True when the author/operator withdrew the record. */
   withdrawn: boolean
   version: number
   evidence: number
@@ -31,27 +15,16 @@ export interface IntentFactRow {
 
 export interface IntentFactsSummary {
   rows: IntentFactRow[]
-  /** `facts_total` from the response; equals `listed` when the server did not say. */
   total: number
   listed: number
-  /** Rows the author/operator withdrew. */
   withdrawn: number
-  /** Rows still in the ledger (not withdrawn). */
   active: number
-  /** Sum of evidence ids across the listed rows (not a project-wide count). */
   evidence: number
   premises: number
-  /** Hard premises (from_fact_ids) this page did not receive a row for. */
   missingPremises: string[]
-  /** The server holds more rows than this page returned. */
   truncated: boolean
 }
 
-/**
- * Classify the facts a direction declared. `premiseIDs` are the direction's hard
- * premises (from_fact_ids): a premise stays a premise even when the direction
- * also declared it, because that is the gate the dispatch reads.
- */
 export function summarizeIntentFacts(
   facts: Fact[],
   opts: { premiseIDs?: string[]; total?: number } = {},
@@ -84,24 +57,14 @@ export function summarizeIntentFacts(
 
 export interface PremiseBlocker {
   id: string
-  /** Why the fact is not standing — the board appends it as 不存在/已撤回. */
   reason: string
 }
 
 export interface PremiseBlockers {
-  /** Premises whose fact is missing or withdrawn: an annotation, not a
-   *  dispatch blocker. */
   blocked: PremiseBlocker[]
-  /** Premises whose assertion version moved after this direction was written. */
   changed: string[]
 }
 
-/**
- * The board's frontier row carries blocked premises as `"<id>（<reason>）"` (see
- * board.go: it appends 不存在 / 已撤回), so the detail must split the two:
- * the id is what a link can open, the reason is what the operator reads. A fact
- * that does not exist cannot be opened and stays plain text.
- */
 export function premiseBlockers(frontier?: FrontierItem): PremiseBlockers {
   const blocked: PremiseBlocker[] = []
   for (const entry of frontier?.blocked_on ?? []) {
@@ -124,12 +87,6 @@ function unique(ids?: string[]): string[] {
   return out
 }
 
-/**
- * True when every fact the park recorded has a readiness row that is standing:
- * present in the response and neither missing nor withdrawn. This is what the
- * control plane reports as `parked_premise_ready` — the facts were corrected,
- * not that a review passed.
- */
 export function parkedPremisesReady(
   parkedIDs: string[] | undefined,
   premises: { id: string; status: string }[] | undefined,

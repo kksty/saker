@@ -13,15 +13,8 @@ import (
 	"time"
 )
 
-// recordRel is the endpoint/PID marker of the local host, below the instance's
-// data directory. The token is deliberately absent: it is generated per process
-// (host.go) and writing it here would put a shell credential on disk.
 const recordRel = "host/local.json"
 
-// Record is what the previous process's local host left behind. Its only uses
-// are diagnostics ("the last host listened on :18766 and did not stop
-// cleanly") and deciding which loopback endpoints are stale when sweeping
-// session markers. Nothing in the control plane trusts it beyond that.
 type Record struct {
 	Version   int       `json:"version"`
 	Endpoint  string    `json:"endpoint"`
@@ -38,9 +31,6 @@ type Record struct {
 
 func recordPath(dataDir string) string { return filepath.Join(dataDir, recordRel) }
 
-// ReadRecord reads the previous run's host record. found is false when there is
-// no record (a clean stop removed it) or when the record is not trustworthy.
-// The error is informational: callers log it and continue.
 func ReadRecord(dataDir string) (rec Record, found bool, err error) {
 	if strings.TrimSpace(dataDir) == "" {
 		return Record{}, false, nil
@@ -56,17 +46,11 @@ func ReadRecord(dataDir string) (rec Record, found bool, err error) {
 		return Record{}, false, fmt.Errorf("宿主记录 %s 不是合法 JSON：%w", recordPath(dataDir), jsonErr)
 	}
 	if !IsLoopbackEndpoint(rec.Endpoint) {
-		// A non-loopback endpoint in this file is either a hand edit or a
-		// different deployment's record: never act on it (hosts are loopback by
-		// design; main.go only warns when one is not).
 		return Record{}, false, fmt.Errorf("宿主记录 endpoint %q 不是 loopback，已忽略", rec.Endpoint)
 	}
 	return rec, true, nil
 }
 
-// WriteRecord atomically persists the current host's endpoint/PID. It runs
-// after every readiness check, so a crash is followed by a record whose PID is
-// dead — which is exactly the "previous process died without stopping" signal.
 func WriteRecord(dataDir string, rec Record) error {
 	if strings.TrimSpace(dataDir) == "" {
 		return nil
@@ -93,7 +77,6 @@ func WriteRecord(dataDir string, rec Record) error {
 	return nil
 }
 
-// RemoveRecord deletes the marker on a clean stop. A missing file is fine.
 func RemoveRecord(dataDir string) error {
 	if strings.TrimSpace(dataDir) == "" {
 		return nil
@@ -104,8 +87,6 @@ func RemoveRecord(dataDir string) error {
 	return nil
 }
 
-// writeRecord persists the live host. Best-effort: an unwritable data directory
-// must not make the host unready.
 func (h *Host) writeRecord() {
 	if !h.cfg.Persist {
 		return
@@ -141,9 +122,6 @@ func (h *Host) removeRecord() {
 	}
 }
 
-// IsLoopbackEndpoint reports whether a host URL points at this machine. Hosts
-// are expected to stay on loopback (their token is a shell); a URL elsewhere
-// belongs to a remote node and is never swept by this instance.
 func IsLoopbackEndpoint(endpoint string) bool {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {

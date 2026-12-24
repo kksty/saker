@@ -1,37 +1,3 @@
-// Intent-level graph: the readable view of a large engagement.
-//
-// At this project's scale the fact graph is not a picture. A real ledger has
-// 1474 fact-level nodes (1185 facts, 288 directions, 1 goal) and 2408 edges, 33
-// chain layers deep, and 84% of the facts are `note` — the shape of the work
-// drowns in reference material. The unit that *is* readable is the direction:
-// "which intent led to which, where is the break, where did something get
-// found". So the map draws directions and folds their produced facts into the
-// direction node, and the fact graph stays one click away for the detail.
-//
-// This module is pure: it takes the snapshot rows the page already received and
-// returns a GraphModel the existing canvas/layout/panels already know how to
-// draw. No backend field is invented and no row is dropped silently — every
-// hidden fact is still reachable through its direction's panel, the fact view,
-// or its deep link.
-//
-// The aggregation contract (the tests in tests/graph-aggregate.test.ts pin it):
-//
-//   produces   intent → its produced facts (fact.intent_id). Counted on the
-//              direction node, never drawn as an edge: it is the node's payload.
-//   premise    a fact the direction mounted (from_fact_ids) or a ledger premise
-//              relation → producer intent → consuming intent. The hard gate.
-//   reference  a read-only relation (context_fact_ids / ledger reference) →
-//              producer intent → consuming intent. Same edge, own count.
-//   pin        a pinned read (pinned_fact_ids / ledger pin) → same edge, own
-//              count. A pair of intents joined by several facts is ONE edge
-//              carrying per-kind fact counts, not N lines.
-//   supports   a fact → goal support relation → producer intent → goal.
-//
-// Facts without a producer direction (no intent_id, or an intent the snapshot
-// does not carry) are folded into one pseudo node so their references are not
-// silently turned into roots: the edge is still drawn, the count is visible, and
-// the fact view remains the place to inspect them.
-
 import type { Fact, Goal, Intent, ProjectInfo, Run } from '@/lib/types'
 import {
   intentOrigin,
@@ -44,9 +10,6 @@ import {
 } from './model.ts'
 import { intentStopped } from './status.ts'
 
-/** Fact kinds that count as a finding on the intent node (everything the
- *  operator would open a case for). `note` is reference material and `host` is
- *  engagement context, so neither is a finding. */
 export const FINDING_FACT_KINDS: ReadonlySet<string> = new Set([
   'vuln',
   'cred',
@@ -55,11 +18,8 @@ export const FINDING_FACT_KINDS: ReadonlySet<string> = new Set([
   'service',
 ])
 
-/** The unassigned-fact pseudo node. Not a ledger id: it exists only on the
- *  intent map, so it can never be deep-linked or expanded. */
 export const UNASSIGNED_ID = 'u:unassigned'
 
-/** One snapshot row of the relation stream (`/api/graph` edges). */
 export interface RelationRow {
   source: string
   target: string
@@ -70,45 +30,29 @@ export interface IntentSnapshot {
   facts: readonly Fact[]
   intents: readonly Intent[]
   goals: readonly Goal[]
-  /** Ledger relation rows (`fact:`/`intent:`/`goal:` prefixed ids). */
   edges?: readonly RelationRow[]
   project?: ProjectInfo
-  /** Runs are only read for the per-direction warnings/model badges. */
   runs?: readonly Run[]
   defaultModel?: string
 }
 
-/** Drawing-only options of the intent graph. The ledger is never cut. */
 export interface IntentGraphOptions {
-  /** Direction statuses to keep. Empty/undefined = every status. */
   statuses?: readonly string[]
-  /** Keep only directions that produced at least one finding. */
   onlyFindings?: boolean
-  /** Fold finished directions into their upstream direction. */
   foldDone?: boolean
-  /** Fold directions deeper than this layer (0 = no depth fold). */
   foldDepth?: number
 }
 
-/** Counters the page shows next to the view switch and in the legend. */
 export interface IntentGraphStats {
-  /** Directions in the snapshot. */
   intentTotal: number
-  /** Directions drawn on the map. */
   intentShown: number
-  /** Directions folded away (still reachable by turning the fold off). */
   intentHidden: number
-  /** Direction→direction edges drawn (aggregated). */
   edges: number
-  /** Facts folded into the direction nodes. */
   facts: number
   findings: number
   notes: number
-  /** Facts with no producer direction, drawn on the pseudo node. */
   unassignedFacts: number
-  /** Nodes actually drawn. */
   nodes: number
-  /** Hops of the highlighted main chain. */
   mainLine: number
   maxDepth: number
 }
@@ -118,7 +62,6 @@ export interface IntentGraphResult {
   stats: IntentGraphStats
 }
 
-/** Relation kinds one aggregated intent→intent edge can carry. */
 interface RelationCounts {
   premise: number
   reference: number
@@ -131,20 +74,16 @@ interface Bucket {
   pin: Set<string>
 }
 
-/** Priority used to pick the one kind an aggregated edge is painted as. The
- *  counts stay on `edge.counts` so the hover card can show all of them. */
 const EDGE_KIND_PRIORITY: readonly EdgeKind[] = ['premise', 'pin', 'reference']
 
 function newBucket(): Bucket {
   return { premise: new Set(), reference: new Set(), pin: new Set() }
 }
 
-/** True when this fact is a finding (drives the node badge and 只看有发现). */
 export function isFinding(fact: Pick<Fact, 'kind'>): boolean {
   return FINDING_FACT_KINDS.has(fact.kind ?? '')
 }
 
-/** A direction was closed on a recorded receipt rather than by a run result. */
 export function hasDoneReceipt(intent: Pick<Intent, 'done_declared_by' | 'done_note' | 'done_fact_ids' | 'done_run_ids'>): boolean {
   return Boolean(
     (intent.done_declared_by ?? '').trim()
@@ -178,24 +117,12 @@ function latestModelByIntent(runs: readonly Run[]): Map<string, string> {
   return out
 }
 
-/** intent id of the direction that produced `fact`, or undefined when the
- *  snapshot cannot name one (the fact view draws those as boundary "expand"
- *  leaves; the intent map folds them into the unassigned node). */
 function producerOf(factID: string, facts: ReadonlyMap<string, Fact>, intents: ReadonlyMap<string, Intent>): string | undefined {
   const fact = facts.get(factID)
   const intent = fact?.intent_id
   return intent && intents.has(intent) ? intent : undefined
 }
 
-/**
- * Aggregate direction→direction relations from the snapshot rows.
- *
- * The same pair of directions can be joined by many facts and by several
- * relation kinds; the bucket keeps the *fact ids* per kind, so the count on the
- * edge is "how many distinct facts", and a fact that is both a reference and a
- * pin of the same direction counts once in each kind instead of swallowing the
- * other (the same rule as the fact graph's own edge dedupe).
- */
 function collectRelations(
   snapshot: IntentSnapshot,
   facts: ReadonlyMap<string, Fact>,
@@ -208,9 +135,6 @@ function collectRelations(
   const buckets = new Map<string, Bucket>()
   const supports = new Map<string, Set<string>>()
   const unassignedFacts = new Set<string>()
-  // Every fact the snapshot cannot attribute to a direction is counted here, so
-  // the pseudo node reports the real orphan count even when nothing references
-  // the row (a note written directly into the ledger).
   for (const fact of facts.values()) {
     if (!fact.intent_id || !intents.has(fact.intent_id)) unassignedFacts.add(fact.id)
   }
@@ -238,8 +162,6 @@ function collectRelations(
     return rowID.startsWith(prefix) ? rowID.slice(prefix.length) : undefined
   }
 
-  // Mounted premises and context selections are on the direction row itself; the
-  // relation stream repeats some of them, so the fact-id sets dedupe the pair.
   for (const intent of intents.values()) {
     const dst = stepID(intent.id)
     for (const id of intent.from_fact_ids ?? []) add(producerOf(id, facts, intents), dst, 'premise', id)
@@ -254,8 +176,6 @@ function collectRelations(
     if (!source || !consumer || !intents.has(consumer)) continue
     add(producerOf(source, facts, intents), stepID(consumer), kind, source)
   }
-  // A fact can support a goal; the direction that produced it owns that line on
-  // the intent map, not the fact (the fact is folded into the direction).
   for (const edge of snapshot.edges ?? []) {
     if (edge.kind !== 'supports') continue
     const source = factOf(edge.source)
@@ -273,23 +193,10 @@ function collectRelations(
   return { buckets, supports, unassignedFacts }
 }
 
-/**
- * Direction chain depth: one hop per direction, not per fact.
- *
- * The fact graph's depth counts the premise fact as its own layer, so an intent
- * chain of 33 directions shows as 66 columns. The intent map measures hops
- * between directions: a root direction is 1, a direction gated by another
- * direction's output is parent+1. Relaxation is bounded (a malformed ledger can
- * contain a relation cycle) and deterministic (created_at order tie-break), so
- * the layout does not shuffle between polls.
- */
 function intentDepths(intents: readonly Intent[], buckets: Map<string, Bucket>): Map<string, number> {
   const ids = new Map(intents.map((intent) => [intent.id, intent]))
   const depth = new Map<string, number>()
   for (const intent of intents) depth.set(intent.id, 1)
-  // Direction→direction premise hops only: references/pins are cross-links and
-  // deliberately do not move a direction into a deeper lane (same rule the
-  // fact-graph layout uses for cross-links).
   const hops: [string, string][] = []
   for (const [key, bucket] of buckets) {
     if (bucket.premise.size === 0) continue
@@ -312,7 +219,6 @@ function intentDepths(intents: readonly Intent[], buckets: Map<string, Bucket>):
   return depth
 }
 
-/** Direct child directions of every direction (premise hops only). */
 function childrenOf(buckets: Map<string, Bucket>): Map<string, string[]> {
   const out = new Map<string, string[]>()
   for (const [key, bucket] of buckets) {
@@ -325,9 +231,6 @@ function childrenOf(buckets: Map<string, Bucket>): Map<string, string[]> {
   return out
 }
 
-/** Pick the "main line": the deepest direction, then follow the deepest
- *  premise producer back to the project. Ties break on creation order, so the
- *  same snapshot always highlights the same chain. */
 function mainLineOf(
   intents: readonly Intent[],
   depth: Map<string, number>,
@@ -393,8 +296,6 @@ function countsOf(bucket: Bucket): RelationCounts {
   return { premise: bucket.premise.size, reference: bucket.reference.size, pin: bucket.pin.size }
 }
 
-/** Index of a direction's produced facts (intent node id → facts). Used by the
- *  search box ("a fact title finds its direction") and the direction panel. */
 export function intentFactIndex(
   snapshot: Pick<IntentSnapshot, 'facts' | 'intents'>,
   onlyIntentIDs?: ReadonlySet<string>,
@@ -412,12 +313,6 @@ export function intentFactIndex(
   return out
 }
 
-/**
- * Build the direction-level GraphModel.
- *
- * Pure: the same snapshot and options always produce the same nodes, edges and
- * depths. The caller decides the view; this function never touches the DOM.
- */
 export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGraphOptions = {}): IntentGraphResult {
   const facts = new Map(snapshot.facts.map((fact) => [fact.id, fact]))
   const intents = new Map(snapshot.intents.map((intent) => [intent.id, intent]))
@@ -442,7 +337,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
   const foldDepth = options.foldDepth && options.foldDepth > 0 ? options.foldDepth : 0
   const projectID = snapshot.project ? `p:${snapshot.project.id}` : 'p:project'
 
-  // ---- visibility (drawing only; every fold is counted, never silent) ----
   const visible = new Set<string>()
   for (const intent of snapshot.intents) {
     if (statuses && !statuses.has(intent.status)) continue
@@ -452,8 +346,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     if (options.onlyFindings && countsFor(intent.id).findings === 0) continue
     visible.add(intent.id)
   }
-  // Folded branches attach to their nearest visible upstream direction; a
-  // branch whose whole ancestry is hidden attaches to the project node.
   const foldedBy = new Map<string, number>()
   const addFold = (onto: string) => foldedBy.set(onto, (foldedBy.get(onto) ?? 0) + 1)
   for (const intent of snapshot.intents) {
@@ -488,7 +380,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     addFold(landed)
   }
 
-  // ---- nodes ----
   const nodes: GraphNode[] = []
   const byId = new Map<string, GraphNode>()
   const addNode = (node: GraphNode) => {
@@ -562,8 +453,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     stepByIntent.set(intent.id, node)
   }
 
-  // Facts the snapshot cannot attribute to a direction get one pseudo node, so
-  // their references stay visible as edges instead of becoming invisible roots.
   if (unassignedFacts.size > 0) {
     addNode({
       id: UNASSIGNED_ID,
@@ -589,7 +478,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     })
   }
 
-  // ---- goals: a met goal is a real node, an unmet one lives in the 终点 card ----
   const goalNodeIDs = new Set<string>()
   let deepest = 1
   for (const depth of depthOf.values()) deepest = Math.max(deepest, depth)
@@ -616,7 +504,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     goalNodeIDs.add(goal.id)
   }
 
-  // ---- edges ----
   const edges: GraphEdge[] = []
   const edgesById = new Map<string, GraphEdge>()
   const addEdge = (source: string, target: string, kind: EdgeKind, counts: RelationCounts, intent?: Intent): GraphEdge | undefined => {
@@ -652,13 +539,10 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
   for (const [producer, goals] of supports) {
     for (const goal of goals) {
       const intent = intents.get(producer)
-      // A goal only stands on work that is actually on the map.
       if (!intent || !stepByIntent.has(producer) || !goalNodeIDs.has(goal)) continue
       addEdge(stepID(producer), `g:${goal}`, 'goal', { premise: 0, reference: 0, pin: 0 }, intent)
     }
   }
-  // A direction with no incoming premise (the project brief is its only context)
-  // hangs off the project node, exactly like the fact graph's root steps.
   const havePremiseTarget = new Set(edges.filter((edge) => edge.kind === 'premise').map((edge) => edge.target))
   for (const intent of snapshot.intents) {
     if (!visible.has(intent.id)) continue
@@ -666,23 +550,17 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     if (havePremiseTarget.has(id)) continue
     addEdge(projectID, id, 'premise', { premise: 0, reference: 0, pin: 0 }, intent)
   }
-  // A met goal with no visible support line still hangs off the brief, so the
-  // layout keeps a slot for it. Goal edges are layoutOnly: the canvas marks the
-  // finished goal node instead of drawing lines into it.
   const haveTarget = new Set(edges.map((edge) => edge.target))
   for (const goal of goalNodeIDs) {
     const id = `g:${goal}`
     if (haveTarget.has(id)) continue
     addEdge(projectID, id, 'brief', { premise: 0, reference: 0, pin: 0 })
   }
-  // Completed goals are endpoint markers: their support/goal lines stay in the
-  // model for relations and layout, but the canvas does not draw them.
   for (const edge of edges) {
     if (byId.get(edge.target)?.type === 'goal') edge.layoutOnly = true
   }
   for (const node of nodes) if (main.nodes.has(node.id)) node.mainLine = true
 
-  // ---- derived indexes the canvas/panels read ----
   const incoming = new Map<string, string[]>()
   const outgoing = new Map<string, string[]>()
   for (const edge of edges) {
@@ -718,7 +596,6 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     intentTotal: snapshot.intents.length,
     intentShown: visible.size,
     intentHidden: snapshot.intents.length - visible.size,
-    // Goal links are placement-only now; the count must match the lines drawn.
     edges: edges.filter((edge) => !edge.layoutOnly).length,
     facts: totalFacts,
     findings,

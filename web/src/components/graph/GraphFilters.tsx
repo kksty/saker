@@ -1,18 +1,3 @@
-// The graph page's search/filter card (T6, docs/33 §4.6). Two groups:
-//  1) node search (ranked local hits, whole-ledger search, match list, fact-kind
-//     chips, match count);
-//  2) the drawing-only filters added by T7's lib/graph-filter.ts: recency
-//     window over facts, hide finished branches, keep only the selected chain.
-// None of these change what the ledger says; they change what is drawn.
-//
-// Search is always visible. The adjacent filter button opens the full controls.
-//
-// The search box is a combobox over a ranked list (lib/graph-search.ts): the
-// operator can walk the hits with ↑/↓ and locate one with Enter, without
-// hunting for the node on a 5k-dot canvas. Enter on the already-located hit
-// advances, so repeated Enter is the familiar find-next gesture. Matching is
-// IME-safe: a composing Chinese word is never searched half-typed.
-
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, CompositionEvent, KeyboardEvent } from 'react'
 import { ListFilter, Search, X } from 'lucide-react'
@@ -34,54 +19,34 @@ import { focusGraphCanvas, isTypingTarget } from './focus'
 import type { GraphFiltersState } from './use-graph-model'
 import type { GraphViewCounts, GraphViewKind } from './GraphToolbar'
 
-/** Zero counters for callers that only need the card's static parts. */
 const EMPTY_VIEW_COUNTS: GraphViewCounts = { facts: 0, notes: 0, findings: 0, intents: 0, nodes: 0, edges: 0 }
 
 const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'note']
 
-/**
- * The direction statuses the intent map lets the operator switch off. `parked`
- * gets its own chip on purpose: it is the break point of the engagement (the
- * direction yielded and nothing continues it), not just another finished state.
- */
 const INTENT_STATUS_FILTERS: readonly { id: string; label: string; dot: string; title: string }[] = [
   { id: 'running', label: '在跑', dot: 'bg-primary', title: '执行中的意图' },
   { id: 'pending', label: '待派', dot: 'bg-warning', title: '已登记、等派发的意图' },
   { id: 'parked', label: '停放', dot: 'bg-ink-3', title: '停放（断点）：意图让步后被搁置，没有在跑也没有完成' },
   { id: 'done', label: '完成', dot: 'bg-success', title: '已完成的意图；可用「折叠已完成」折进上游' },
 ]
-/** Rows the card shows at once; the window follows the active hit. */
 const VISIBLE_HITS = 6
 
 export interface GraphFiltersProps {
-  /** Project id: the index build and the search are project-scoped. */
   current: string
-  /** The text in the box (raw; the canvas matches the debounced copy). */
   q: string
   onQueryChange: (q: string) => void
-  /** Ranked node hits for the debounced query. */
   hits: readonly GraphSearchHit[]
-  /** Index of the hit the keyboard/pointer is on, or -1. */
   activeIndex: number
   onActiveIndex: (index: number) => void
-  /** Click on a row: centre the map on that hit and open it. */
   onOpenHit: (index: number) => void
-  /** Enter: locate the active hit, or the next one when it is already located. */
   onActivate: (backward: boolean) => void
-  /** True while the debounced query still trails the text in the box. */
   pending?: boolean
-  /** Board fact counts per kind, for the chips. */
   counts: Record<string, number>
   filters: GraphFiltersState
   onFiltersChange: (next: GraphFiltersState) => void
-  /** Active reading level: the drawing options differ per view. Defaults to the
-   *  fact map so the card stays renderable without a view switch (tests, wall). */
   view?: GraphViewKind
-  /** Counters shown next to the view-specific switches. */
   viewStats?: GraphViewCounts
-  /** Jump the map to a fact found by the whole-ledger search. */
   onFocusFact: (factID: string) => void
-  /** 冷热压暗开关：选中后把链路外的节点压暗（默认关，链路高亮与它各自独立）。 */
   coldDim: boolean
   onToggleColdDim: (next: boolean) => void
 }
@@ -111,8 +76,6 @@ export function GraphFilters({
   const listID = useId()
   const hintID = useId()
   const inputRef = useRef<HTMLInputElement | null>(null)
-  // Controlled draft: composition events update the visible text without
-  // committing a half-typed word to the search.
   const composing = useRef(false)
   const [draft, setDraft] = useState(q)
   const [searchMode, setSearchMode] = useState('lexical')
@@ -123,8 +86,6 @@ export function GraphFilters({
   const embedding = useLoad(api.retrievalStatus, [])
   const [indexing, setIndexing] = useState(false)
   const [indexProgress, setIndexProgress] = useState('')
-  // Search/index failures are local to this card (the page-level action error
-  // belongs to pause/decide); never swallow a rejected promise.
   const [searchError, setSearchError] = useState('')
   const indexLive = useRef(true)
   const indexGeneration = useRef(0)
@@ -142,15 +103,11 @@ export function GraphFilters({
     }
   }, [current])
 
-  // The parent owns the query; sync the draft unless the operator is mid-IME.
   useEffect(() => {
     if (!composing.current) setDraft(q)
   }, [q])
 
-  // `/` focuses the search box from the map, the same gesture as in most
-  // consoles. It never steals a slash typed into a field.
   useEffect(() => {
-    // Partial window mocks (SSR tests) may not provide the event target.
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
@@ -214,8 +171,6 @@ export function GraphFilters({
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     setDraft(event.target.value)
-    // During composition the browser is still assembling the word: committing
-    // it here would run a search for a prefix the operator never typed.
     if (!composing.current) onQueryChange(event.target.value)
   }
 
@@ -229,7 +184,6 @@ export function GraphFilters({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    // Escape cancels an IME candidate; it must not also clear the box.
     if (composing.current) return
     const count = hits.length
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -241,8 +195,6 @@ export function GraphFilters({
     if (event.key === 'Enter') {
       event.preventDefault()
       if (count === 0) {
-        // A local miss is the one point where the whole-ledger index is the
-        // natural next step; the hint under the box says so.
         if (!pending && draft.trim()) void searchGraph()
         return
       }
@@ -255,7 +207,6 @@ export function GraphFilters({
         clearSearch()
         inputRef.current?.focus()
       } else {
-        // Nothing to clear: hand the map back to the keyboard.
         inputRef.current?.blur()
         focusGraphCanvas()
       }
@@ -271,8 +222,6 @@ export function GraphFilters({
 
   const patch = (part: Partial<GraphFiltersState>) => onFiltersChange({ ...filters, ...part })
 
-  // Collapsed controls must never hide that they are doing something: the
-  // summary carries how many drawing filters are in effect.
   const activeFilters =
     filters.hiddenKinds.size +
     (filters.timeRange !== 'all' ? 1 : 0) +
@@ -283,8 +232,6 @@ export function GraphFilters({
 
   const searchText = q.trim()
   const active = activeIndex >= 0 && activeIndex < hits.length ? activeIndex : -1
-  // The visible window follows the active hit, so Enter never points at a row
-  // that is outside the card.
   const start = active < 0 ? 0 : Math.max(0, Math.min(active - Math.floor(VISIBLE_HITS / 2), Math.max(0, hits.length - VISIBLE_HITS)))
   const visible = hits.slice(start, start + VISIBLE_HITS)
   const showList = searchText.length > 0
@@ -345,16 +292,13 @@ export function GraphFilters({
         </Button>
       </div>
 
-      {/* The shortcut contract is visual-only off; the combobox reads it once. */}
+      { }
       <p id={hintID} className="sr-only">
         上下键选择命中节点，Enter 定位，Shift+Enter 定位上一个，Escape 清空搜索；
         先输入关键词，从斜杠键可随时回到这里。
       </p>
 
-      {/* The combobox announces the active option itself; this polite line is
-          the count and the current subject for readers that do not follow
-          aria-activedescendant (the old sr-only name list said the same thing
-          with up to twenty names). */}
+      { }
       <div className="sr-only" role="status" aria-live="polite" aria-label="搜索结果">
         {showList
           ? hits.length > 0
@@ -424,8 +368,6 @@ export function GraphFilters({
                     )}
                   </span>
                   {hit.field !== 'label' ? (
-                    // Say why a row with no visible query text is here: a
-                    // description or id hit would otherwise look unrelated.
                     <span className="shrink-0 text-[10px] text-ink-3">
                       {hit.field === 'sub' ? '描述' : hit.field === 'fact' ? '事实' : 'ID'}
                     </span>
@@ -453,8 +395,7 @@ export function GraphFilters({
         </p>
       )}
 
-      {/* 整库检索 stays next to the local result instead of hiding behind the
-          filter button: it is the fallback when the node is not on this map. */}
+      { }
       {showList && (
         <div className="mt-1 flex items-center gap-1.5">
           <Button
@@ -532,10 +473,7 @@ export function GraphFilters({
         </div>
         {indexProgress && <div className="mt-1 text-[11px] text-ink-3">{indexProgress}</div>}
 
-        {/* Drawing-only filters. The ledger is never cut: these decide what the
-            canvas draws (and therefore what the layout/hit-test sees). They are
-            collapsed by default: finding something and choosing what to draw are
-            two different questions, and the card answers the first one on open. */}
+        { }
         <details
           className="mt-2.5 border-t border-hairline pt-2.5"
           open={showDrawingOptions}
@@ -602,7 +540,6 @@ export function GraphFilters({
                         onClick={() => {
                           const held = new Set(filters.intentStatuses ?? [])
                           if (held.size === 0) {
-                            // First click: keep every other status, drop this one.
                             for (const other of INTENT_STATUS_FILTERS) if (other.id !== status.id) held.add(other.id)
                           } else if (held.has(status.id)) held.delete(status.id)
                           else held.add(status.id)
@@ -650,9 +587,7 @@ export function GraphFilters({
                 </div>
               </>
             )}
-            {/* Two drawing-only switches for the second channel: the 发起者 marks
-                stay (they are the second channel), only the derived 发起边 and the
-                temporary-helper satellites can be hidden. */}
+            { }
             <label
               className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
               title="开启后压暗链路以外的节点。关闭时，链路仍高亮，其余节点保持正常亮度"

@@ -13,10 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A partial settlement must be a structured, persisted state, not only a
-// warning: the console and the commander need the declaration identity and byte
-// span, and the cursor must stay put so a replay can finish the same batch
-// without running the executor again.
 func TestSettlementReportsAndRecoversPendingDeclarations(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "ledger.sqlite")
@@ -85,8 +81,6 @@ func TestSettlementReportsAndRecoversPendingDeclarations(t *testing.T) {
 		t.Fatalf("run row did not persist the outcome: %+v", persisted.Ingest)
 	}
 
-	// Repair: the failed write is gone, so the same batch commits. The healthy
-	// declaration must not be duplicated and the blocked one must not be skipped.
 	if _, err := raw.Exec("DROP TRIGGER fail_blocked_fact"); err != nil {
 		t.Fatal(err)
 	}

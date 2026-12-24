@@ -19,7 +19,6 @@ import (
 	"time"
 )
 
-// A real Hub and two real scan processes, with a local synthetic model only.
 func TestNativeMultiScanDispatchCancelAndResume(t *testing.T) {
 	hubBin, scanBin := os.Getenv("SAKER_HARNESS_BIN"), os.Getenv("SAKER_SCAN_BIN")
 	if hubBin == "" || scanBin == "" {

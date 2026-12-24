@@ -8,12 +8,6 @@ import {
   severityVariant,
 } from '../src/lib/format.ts'
 
-/**
- * One severity word has to look the same on every page: the template library,
- * the vulnerability rows and the graph inspector all read this one table. The
- * console only paints and labels — ordering and ranking come from the server —
- * so what is asserted here is vocabulary, not precedence.
- */
 test('the four tiers keep their operator-facing words', () => {
   assert.deepEqual(
     SEVERITY_TIERS.map((s) => severityLabel(s)),
@@ -38,8 +32,6 @@ test('the same word gets the same badge and dot everywhere', () => {
 })
 
 test('an unlabelled fact never falls into the low bucket', () => {
-  // The list filters on this: "未标注" is its own bucket, because an unjudged
-  // finding is not a low-risk one and must not be counted or shown as such.
   assert.equal(severityBucket(undefined), '')
   assert.equal(severityBucket(''), '')
   assert.equal(severityBucket('  '), '')

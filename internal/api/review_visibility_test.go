@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A fact's only state is "withdrawn or not": renderFact hides a withdrawn row's
-// text and keeps the marker, while a live row shows its title and summary. The
-// note marker is a reference-material label, not a review state.
 func TestRenderFactHidesWithdrawnAndShowsLive(t *testing.T) {
 	retractedAt := time.Now()
 	withdrawn := model.Fact{ID: "f_w", Kind: "vuln", Title: "TITLE-W", Summary: "SUMMARY-W", RetractedAt: &retractedAt}

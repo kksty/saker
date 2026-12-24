@@ -13,8 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// newReviewServer wires only what the review handler needs: a ledger with one
-// fact of the given kind and the route registered on a real mux.
 func newReviewServer(t *testing.T, kind string) (*Server, *httptest.Server, model.Fact) {
 	t.Helper()
 	dir := t.TempDir()
@@ -46,9 +44,6 @@ func postReview(t *testing.T, srv *httptest.Server, factID, body string) (int, m
 	return res.StatusCode, out
 }
 
-// A human verdict is a record, not a ledger state: the fact row, its claim
-// version and its evidence stay exactly as written. Before 4.1 a reject moved
-// the row to rejected, which is the state this test's absence would let back in.
 func TestManualRejectAppendsRecordWithoutChangingFact(t *testing.T) {
 	s, srv, f := newReviewServer(t, "vuln")
 	before, _ := s.Store.FactByID(f.ID)
@@ -74,16 +69,12 @@ func TestManualRejectAppendsRecordWithoutChangingFact(t *testing.T) {
 	if reviews[0].ClaimVersion != f.ClaimVersion {
 		t.Fatalf("record bound to v%d, fact is v%d", reviews[0].ClaimVersion, f.ClaimVersion)
 	}
-	// The response carries the appended record, not a rewritten fact.
 	rec, _ := out["review"].(map[string]any)
 	if rec["verdict"] != "reject" {
 		t.Fatalf("response review = %+v", out["review"])
 	}
 }
 
-// Manual judgement may also record a pass: the operator saw the proof hold. It
-// is still only a record — no verifier run is claimed, so it is not a current
-// proof of the assertion.
 func TestManualPassIsRecordedAsAHumanVerdict(t *testing.T) {
 	s, srv, f := newReviewServer(t, "vuln")
 	code, out := postReview(t, srv, f.ID, `{"verdict":"pass","notes":"按原件重放通过"}`)
@@ -123,8 +114,6 @@ func TestManualReviewOnlyForReportableKinds(t *testing.T) {
 	}
 }
 
-// Records are append-only: a later verdict explains, it does not overwrite the
-// earlier one. There is no "undo" state transition left to perform.
 func TestManualReviewsAreAppendOnly(t *testing.T) {
 	s, srv, f := newReviewServer(t, "vuln")
 	if code, _ := postReview(t, srv, f.ID, `{"verdict":"reject","notes":"判错了"}`); code != http.StatusOK {
@@ -141,7 +130,6 @@ func TestManualReviewsAreAppendOnly(t *testing.T) {
 	if len(reviews) != 2 {
 		t.Fatalf("reviews = %d, want 2 (append-only)", len(reviews))
 	}
-	// Reviews are newest-first; both verdicts survive.
 	verdicts := map[string]bool{}
 	for _, r := range reviews {
 		verdicts[r.Verdict] = true

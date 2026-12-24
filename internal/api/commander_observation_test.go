@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// commanderChildExec returns one observed child session, the way a real
-// commander round that delegated through the harness's native subagent tool
-// does. The child is async: its terminal and usage can arrive after the round
-// settled.
 type commanderChildExec struct{ *commanderExec }
 
 func (e *commanderChildExec) Run(ctx context.Context, req executor.Request, emit func(executor.Event)) (executor.Result, error) {
@@ -34,11 +30,6 @@ func (e *commanderChildExec) Run(ctx context.Context, req executor.Request, emit
 	return res, nil
 }
 
-// A commander round is a harness session too and can use the native subagent
-// tool. Its async children report after the round, so the commander path must
-// start the same settled-run projection intent runs use; before this it only
-// recorded the delegation observation at round time and the late terminal/usage
-// were never read back.
 func TestCommanderRoundProjectsObservedChildrenForLateBackfill(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	s.Exec = &commanderChildExec{commanderExec: &commanderExec{}}

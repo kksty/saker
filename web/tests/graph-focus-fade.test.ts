@@ -1,7 +1,3 @@
-// The canvas' selection-focus fade (graph/focus-fade.ts): a selection eases its
-// cold dim in, but only from the dim that is actually on screen. Hover already
-// dims the map, so clicking a hovered subject must not flash it back to full
-// brightness and fade down again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FOCUS_FADE_MS, focusFadeMix, initialFocusFade } from '../src/graph/focus-fade.ts'
@@ -23,17 +19,13 @@ test('a selection with nothing hovered eases the dim in from full brightness', (
 
 test('hovering publishes the dim immediately and a following click keeps it', () => {
   const fade = initialFocusFade()
-  // Hover frame: no selection, but the map is already dimmed to the cold alpha.
   assert.deepEqual(focusFadeMix(fade, targetA, false, 500), { mix: 1, settledAt: 0 })
   assert.equal(fade.mix, 1, 'the on-screen dim is recorded, not "no dim"')
 
-  // Clicking the hovered node re-renders with the selection set. If the fade
-  // starts from "no dim" here the whole map flashes bright for a frame.
   const first = focusFadeMix(fade, targetA, true, 510)
   assert.equal(first.mix, 1, 'no flash: the dim continues from the hover state')
   assert.equal(first.settledAt, 0, 'nothing left to ease')
 
-  // Switching the subject from an already dimmed frame also starts at full dim.
   const switched = focusFadeMix(fade, targetB, true, 520)
   assert.equal(switched.mix, 1, `subject switch = ${switched.mix}`)
 })
@@ -44,11 +36,9 @@ test('hover takes over without a transition, and clearing restores brightness', 
   focusFadeMix(fade, targetA, true, FOCUS_FADE_MS)
   assert.equal(fade.mix, 1)
 
-  // Pointer leaves / no focus at all: paint undimmed and remember that.
   assert.deepEqual(focusFadeMix(fade, null, false, 1000), { mix: 1, settledAt: 0 })
   assert.equal(fade.mix, 0, 'the next selection has to ease in from brightness')
 
-  // A hovered subject is dimmed instantly again.
   assert.equal(focusFadeMix(fade, targetA, false, 1010).mix, 1)
   assert.equal(fade.mix, 1)
 })
@@ -64,7 +54,6 @@ test('the ease is monotonic and clamped to its window', () => {
     previous = mix
   }
   assert.equal(previous, 1, 'it settles at the cold alpha')
-  // Past the window the fade is over; the frame loop may stop.
   assert.equal(focusFadeMix(fade, targetA, true, FOCUS_FADE_MS * 4).settledAt, 0)
 })
 

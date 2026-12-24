@@ -8,24 +8,18 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The resume budget exists to bound a retry storm, not to count refusals. A
-// direction refused by capacity or by a premise never started a run, so a later
-// transport failure is still its first attempt: charging it here means three
-// busy minutes can leave the direction permanently unable to heal itself.
 func TestAutoResumeRefusalDoesNotSpendTheBudget(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := p.Store.CreateIntent(model.Intent{Title: "传输失败", Description: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The settlement of a failed run: pending with the failure recorded.
 	if _, err := p.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.StoppedReason = "运行失败：传输" }); err != nil {
 		t.Fatal(err)
 	}
 	resetAutoResumeBudget(in.ID)
 	t.Cleanup(func() { resetAutoResumeBudget(in.ID) })
 
-	// The instance is full: the retry cannot start.
 	s.MaxWorkers = 1
 	s.GlobalRunning = func() int { return 1 }
 	s.autoResumeFire("run_transport", in.ID, nil)
@@ -36,7 +30,6 @@ func TestAutoResumeRefusalDoesNotSpendTheBudget(t *testing.T) {
 		t.Fatalf("a refused attempt changed the direction to %q", got.Status)
 	}
 
-	// Control: with a slot free the timer does start a run and does charge one.
 	s.GlobalRunning = func() int { return 0 }
 	s.autoResumeFire("run_transport", in.ID, nil)
 	if used := autoResumeUsed(in.ID); used != 1 {
@@ -49,9 +42,6 @@ func TestAutoResumeRefusalDoesNotSpendTheBudget(t *testing.T) {
 	waitRun(t, p, got.RunID)
 }
 
-// R14: with the transport budget spent, the direction stays pending carrying
-// the failure reason — a decision point for the commander or the operator, not
-// a parked row. Parking is a decision; the mechanism only stops retrying.
 func TestAutoResumeBudgetExhaustionLeavesPendingWithTheFailure(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := p.Store.CreateIntent(model.Intent{Title: "三次传输失败", Description: "d"})

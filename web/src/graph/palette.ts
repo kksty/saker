@@ -1,5 +1,3 @@
-// The standalone renderer also runs without a DOM. The console reads the same
-// roles from app.css before drawing either canvas.
 export const CANVAS = {
   background: '#0a0c10',
   surface: '#11151c',

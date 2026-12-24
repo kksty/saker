@@ -1,11 +1,3 @@
-// The canvas hit-test index: a hover on a settled map must be a few bucket
-// lookups, not a walk over every node and every curve sample. These tests pin the
-// two rules that make it safe to use instead of the linear scan:
-//   1. it returns exactly what a brute-force scan returns (same node/edge id),
-//      including at pads/tolerances that cross bucket boundaries;
-//   2. it actually tests far fewer candidates than the full entity list.
-// The brute-force reference here is written out independently on purpose — if
-// hit.ts and the reference drifted together, the test would prove nothing.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GraphIndex, HOVERABLE_EDGE_KINDS, ghostHitTest, pickAt } from '../src/graph/hit.ts'
@@ -13,7 +5,6 @@ import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
 import { edgeCurve, halfExtentX, pointOnCurve } from '../src/graph/render.ts'
 import { radiusOf } from '../src/graph/sim.ts'
 
-/** Deterministic PRNG so a failure is always reproducible. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return () => {
@@ -53,7 +44,6 @@ function makeNodes(count: number, rand: () => number): GraphNode[] {
 const EDGE_KINDS: GraphEdge['kind'][] = [...HOVERABLE_EDGE_KINDS, 'host', 'goal']
 
 test('indexed and moving-canvas picks skip unrevealed nodes and relations', () => {
-  // A hidden node used to intercept pointer hits on a visible overlapping node.
   const nodes = makeNodes(3, mulberry32(42))
   Object.assign(nodes[0], { id: 'f:future', type: 'fact', x: 0, y: 0 })
   Object.assign(nodes[1], { id: 'f:visible', type: 'fact', x: 0, y: 0 })
@@ -93,7 +83,6 @@ function makeEdges(nodes: GraphNode[], count: number, rand: () => number): Graph
   return edges
 }
 
-/** Reference node hit test: the exact linear scan the canvas used before. */
 function bruteNode(
   nodes: readonly GraphNode[],
   x: number,
@@ -137,7 +126,6 @@ function distToSegment(
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 }
 
-/** Reference edge hit test: the exact linear scan the canvas used before. */
 function bruteEdge(
   nodes: readonly GraphNode[],
   edges: readonly GraphEdge[],
@@ -187,7 +175,6 @@ test('indexed hover matches the linear scan at many pointer positions', () => {
     const index = new GraphIndex(nodes, edges, { layered })
     let checked = 0
 
-    // 1) Uniform random pointers, as a real hover stream is.
     for (let i = 0; i < 200; i++) {
       const x = (rand() - 0.5) * 1400
       const y = (rand() - 0.5) * 1400
@@ -207,8 +194,6 @@ test('indexed hover matches the linear scan at many pointer positions', () => {
       }
     }
 
-    // 2) Pointers right on/near nodes: the hot path, and the one where a
-    //    candidate bucket is easiest to miss.
     for (const n of nodes) {
       if (rand() > 0.4) continue
       const x = n.x + (rand() - 0.5) * (Math.max(radiusOf(n), n.w) * 2 + 40)
@@ -222,7 +207,6 @@ test('indexed hover matches the linear scan at many pointer positions', () => {
       }
     }
 
-    // 3) Points exactly on a hoverable curve and just off it.
     for (const e of edges) {
       if (!HOVERABLE_EDGE_KINDS.has(e.kind)) continue
       if (rand() > 0.3) continue
@@ -278,8 +262,6 @@ test('the index tests a small fraction of the graph, not the whole graph', () =>
 test('a realistic local graph tests almost no edge candidates per hover', () => {
   const rand = mulberry32(0x1234)
   const nodes = makeNodes(400, rand)
-  // Real ledgers connect nearby nodes (produced facts, next steps), not random
-  // long chords: pick the nearest of a few candidates.
   const edges: GraphEdge[] = []
   const kinds: GraphEdge['kind'][] = ['intent', 'premise', 'reference', 'pin', 'spawn']
   for (let i = 0; i < 600; i++) {
@@ -330,7 +312,6 @@ test('edge filtering, ghosts and missing endpoints behave like the canvas', () =
   const nodes: GraphNode[] = [
     { id: 'f:a', type: 'fact', label: 'a', x: 0, y: 0, vx: 0, vy: 0, degree: 1, w: 8, h: 8, depth: 1 },
     { id: 'f:b', type: 'fact', label: 'b', x: 300, y: 0, vx: 0, vy: 0, degree: 1, w: 8, h: 8, depth: 1 },
-    // Ghosts stand for nothing pointable; the step node is the target.
     { id: 'w:x', type: 'ghost', label: 'ghost', x: 0, y: 300, vx: 0, vy: 0, degree: 1, w: 8, h: 8, depth: 2 },
   ]
   const edges: GraphEdge[] = [
@@ -341,22 +322,14 @@ test('edge filtering, ghosts and missing endpoints behave like the canvas', () =
   const index = new GraphIndex(nodes, edges, { layered: false })
 
   const mid = pointOnCurve(edgeCurve(nodes[0], nodes[1], false, 'intent'), 0.5)
-  // The host edge shares the same endpoints but must never be hovered; the
-  // intent edge is the one relation that is.
   assert.equal(index.edgeAt(mid.x, mid.y, 12)?.id, 'e:intent')
-  // Ghost centre is empty canvas: the ghost is not a hit target.
   assert.equal(index.nodeAt(0, 300, 6), null)
-  // …but it is a hit *blocker*, reported separately so the canvas can swallow
-  // the click instead of falling through to the edge that ends on it.
   assert.equal(index.ghostAt(0, 300, 6)?.id, 'w:x')
   assert.equal(index.pickAt(0, 300, 6, 12).ghost?.id, 'w:x')
   assert.equal(index.pickAt(0, 300, 6, 12).edge, null)
-  // Exact node centres resolve to that node.
   assert.equal(index.nodeAt(0, 0, 6)?.id, 'f:a')
   assert.equal(index.nodeAt(300, 0, 6)?.id, 'f:b')
-  // The ghost test only ever returns ghosts, and the node test never does.
   assert.equal(ghostHitTest(nodes, 0, 0, 6, false), null)
-  // Far outside everything.
   assert.equal(index.nodeAt(5000, 5000, 6), null)
   assert.equal(index.ghostAt(5000, 5000, 6), null)
   assert.equal(index.edgeAt(5000, 5000, 12), null)
@@ -371,8 +344,6 @@ test('an empty graph is not a crash', () => {
 })
 
 test('a ghost ring swallows the click: no node, no edge, no clear', () => {
-  // A running direction with no produced fact yet: the step points at a ghost
-  // ring and the intent edge is drawn up to the ring's boundary.
   const step: GraphNode = {
     id: 's:in_x',
     type: 'step',
@@ -408,12 +379,8 @@ test('a ghost ring swallows the click: no node, no edge, no clear', () => {
   const tol = 12
   const r = radiusOf(ghost)
 
-  // The raw edge test alone would pin the direction's panel from the ghost —
-  // that is the behaviour this rule exists to stop.
   assert.equal(index.edgeAt(ghost.x, ghost.y, tol)?.id, 'e:intent')
 
-  // Centre, ring and a corner of the drawn footprint: the pick is the ghost, not
-  // the edge, and the linear fallback agrees with the indexed path.
   const points: Array<[number, number]> = [
     [ghost.x, ghost.y],
     [ghost.x - r, ghost.y],
@@ -432,8 +399,6 @@ test('a ghost ring swallows the click: no node, no edge, no clear', () => {
     assert.equal(linear.edge, null)
   }
 
-  // The dead zone is bounded: outside ring+pad the intent edge is selectable
-  // again, so the ghost does not make the whole relation unclickable.
   const justOutside = ghost.x - r - pad - 1
   const picked = index.pickAt(justOutside, 0, pad, tol)
   assert.equal(picked.ghost, null)
@@ -441,7 +406,6 @@ test('a ghost ring swallows the click: no node, no edge, no clear', () => {
   assert.equal(picked.edge?.id, 'e:intent')
   assert.equal(pickAt(nodes, edges, byId, justOutside, 0, pad, tol, false).edge?.id, 'e:intent')
 
-  // Halfway along the curve is ordinary edge territory.
   const mid = pointOnCurve(edgeCurve(step, ghost, false, 'intent'), 0.5)
   assert.equal(index.pickAt(mid.x, mid.y, pad, tol).edge?.id, 'e:intent')
 })
@@ -449,8 +413,6 @@ test('a ghost ring swallows the click: no node, no edge, no clear', () => {
 test('indexed pick and linear pick agree on a graph with ghosts', () => {
   const rand = mulberry32(0x9012)
   const nodes = makeNodes(200, rand)
-  // Ghosts are one per direction without a produced fact; some sit close to real
-  // nodes, which is where the node/ghost precedence has to stay exact.
   for (let i = 0; i < 24; i++) {
     const anchor = nodes[Math.floor(rand() * nodes.length)]
     nodes.push({
@@ -474,7 +436,6 @@ test('indexed pick and linear pick agree on a graph with ghosts', () => {
 
   for (const layered of [false, true]) {
     const index = new GraphIndex(nodes, edges, { layered })
-    /** Indexed and linear must describe the same pick, point for point. */
     const check = (x: number, y: number, pad: number) => {
       const indexed = index.pickAt(x, y, pad, 12)
       const linear = pickAt(nodes, edges, byId, x, y, pad, 12, layered)
@@ -487,15 +448,10 @@ test('indexed pick and linear pick agree on a graph with ghosts', () => {
       for (const pad of [0, 6, 14]) check((rand() - 0.5) * 1200, (rand() - 0.5) * 1200, pad)
     }
 
-    // A ghost's own footprint is where precedence matters: the ring must win over
-    // the intent edge, and the node test must still ignore it. On-centre and
-    // on-corner points are deterministic, so this coverage is guaranteed.
     for (const ghost of ghosts) {
       const r = radiusOf(ghost)
       for (const [dx, dy] of [[0, 0], [r, 0], [-r, r], [r, -r]]) {
         for (const pad of [0, 6]) {
-          // The point belongs to a ghost (possibly an overlapping one: the
-          // nearest ring wins, exactly like nodes), never to nodeAt.
           assert.ok(index.ghostAt(ghost.x + dx, ghost.y + dy, pad))
           assert.equal(ghostHitTest(nodes, ghost.x + dx, ghost.y + dy, pad, layered)?.id,
             index.ghostAt(ghost.x + dx, ghost.y + dy, pad)?.id)

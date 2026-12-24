@@ -25,7 +25,6 @@ func TestEffectiveFallsBackToEnv(t *testing.T) {
 	}
 }
 
-// The console shows the harness's active profile, not a private copy of it.
 func TestHarnessReadsTheActiveProfile(t *testing.T) {
 	dir := t.TempDir()
 	harness := filepath.Join(dir, "cyber.yaml")
@@ -67,7 +66,6 @@ agent:
 	}
 }
 
-// Flat llm.* fields win over the profile in the harness merge, so they win here.
 func TestHarnessFlatFieldsOverrideProfile(t *testing.T) {
 	dir := t.TempDir()
 	harness := filepath.Join(dir, "cyber.yaml")
@@ -92,8 +90,6 @@ func TestHarnessFlatFieldsOverrideProfile(t *testing.T) {
 	}
 }
 
-// Saving edits the active profile in place and leaves every other section and
-// profile byte-for-byte meaningful (the document round-trips through YAML).
 func TestSaveEditsActiveProfileAndKeepsTheRest(t *testing.T) {
 	dir := t.TempDir()
 	harness := filepath.Join(dir, "cyber.yaml")
@@ -122,7 +118,6 @@ agent:
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An empty api_key means "keep the stored one" (ApplyView does that merge).
 	next := ApplyView(s.Effective(), View{
 		BaseURL:       "http://new:8080",
 		Model:         "new-model",
@@ -178,8 +173,6 @@ agent:
 	}
 }
 
-// A broken harness file must not take the console down: the effective values
-// fall back and the view says why.
 func TestBrokenHarnessFileFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	harness := filepath.Join(dir, "cyber.yaml")
@@ -206,11 +199,6 @@ func writeTestConfig(t *testing.T, path, body string) {
 	}
 }
 
-// The auxiliary concurrency gate is a runtime setting: it lives in the legacy
-// settings.json under runtime.auxiliary_concurrency, defaults to 1 (the
-// historic behaviour), survives a reload, and rejects values outside 1..8.
-// The harness file (cyber.yaml) is the model configuration and must not gain
-// the field.
 func TestRuntimeSettingsDefaultPersistAndValidate(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "settings.json")
@@ -244,7 +232,6 @@ func TestRuntimeSettingsDefaultPersistAndValidate(t *testing.T) {
 		t.Fatalf("persisted runtime.auxiliary_concurrency = %d, want 3\n%s",
 			file.Runtime.AuxiliaryConcurrency, data)
 	}
-	// The runtime knob never leaks into the harness's own file.
 	hdata, err := os.ReadFile(harness)
 	if err != nil {
 		t.Fatal(err)
@@ -256,7 +243,6 @@ func TestRuntimeSettingsDefaultPersistAndValidate(t *testing.T) {
 		t.Fatalf("harness file was rewritten:\n%s", hdata)
 	}
 
-	// It survives a store reload (a process restart).
 	reloaded, err := LoadAt(legacy, harness)
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +251,6 @@ func TestRuntimeSettingsDefaultPersistAndValidate(t *testing.T) {
 		t.Fatalf("reloaded auxiliary_concurrency = %d, want 3", got)
 	}
 
-	// Out-of-range values are rejected before anything is written.
 	for _, n := range []int{-1, 0, 9, 100} {
 		if err := s.SetRuntime(Runtime{AuxiliaryConcurrency: n}); err == nil {
 			t.Fatalf("SetRuntime(%d) was accepted", n)
@@ -283,8 +268,6 @@ func TestRuntimeSettingsDefaultPersistAndValidate(t *testing.T) {
 	}
 }
 
-// A hand-edited file is clamped, never a crash: absent or non-positive reads as
-// 1 and a value above the maximum is clamped to it.
 func TestRuntimeSettingsClampsStoredValues(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "settings.json")
@@ -307,8 +290,6 @@ func TestRuntimeSettingsClampsStoredValues(t *testing.T) {
 	}
 }
 
-// A console model save passes no Runtime: Save must preserve the stored knob
-// instead of wiping it. An explicit Runtime (the runtime-settings path) wins.
 func TestSavePreservesRuntime(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "settings.json")
@@ -352,8 +333,6 @@ func TestHarnessConfigPath(t *testing.T) {
 	}
 }
 
-// A deployment without a harness file (or a home directory) keeps using the
-// pre-harness settings.json.
 func TestNoHarnessFileUsesLegacySettings(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "settings.json")
@@ -370,7 +349,6 @@ func TestNoHarnessFileUsesLegacySettings(t *testing.T) {
 	}
 }
 
-// Saving from the console must not wipe a key the UI never saw.
 func TestApplyViewKeepsStoredKey(t *testing.T) {
 	out := ApplyView(Model{APIKey: "old"}, View{BaseURL: "http://x:8080", Model: "m"})
 	if out.APIKey != "old" || out.BaseURL != "http://x:8080" || out.Model != "m" {

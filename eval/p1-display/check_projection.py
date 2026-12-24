@@ -88,8 +88,6 @@ def main(argv: list[str] | None = None) -> int:
             args.go, "test", f"-overlay={overlay_path}", f"-run={TEST_PATTERN}",
             "-count=1", "-v", "./internal/retrieval",
         ]
-        # Do not let an inherited env silently turn the historical diagnostic
-        # into a default check; it runs only when this invocation asks for it.
         env = os.environ.copy()
         env.pop(HISTORICAL_ENV, None)
         if args.include_historical_s:

@@ -3,7 +3,6 @@ import {
   NotebookText, Paperclip, Server, ShieldAlert, SquareTerminal, Users,
 } from 'lucide-react'
 
-// Routing, visible subpages and quick switch all use the same order and ids.
 export const GROUP_TABS = {
   runs: {
     default: 'runs',

@@ -1,25 +1,16 @@
 import { statusLabel } from './format.ts'
 import type { ChatResult, ChatTarget } from './types'
 
-/** "all" is the commander plus executors; "commander" is the commander alone. */
 export function chatIncludesExecutors(target: ChatTarget): boolean {
   return target === 'all'
 }
 
 export interface ChatSummary {
-  /** Commander receipt (one ledger row on the real inbox path). */
   commander: string
-  /** Executor half: live vs queued counts, or why nobody could receive. */
   executors: string
-  /** Finished/parked directions that intentionally did not receive the turn. */
   skipped: string
 }
 
-/**
- * Operator-facing receipt lines for one chat turn. Pure so the 通信 page and its
- * tests agree on delivery words: "queued" means the recipient's next run reads
- * it, "skipped" means the direction is settled and chat does not revive it.
- */
 export function chatSummary(result: ChatResult): ChatSummary {
   const commanderStatus =
     result.commander.status === 'queued'

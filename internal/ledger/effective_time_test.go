@@ -1,9 +1,5 @@
 package ledger
 
-// 生效时间的边界测试：文档声明的生效时间、观察时间和平台入账时间各用各的字段。
-// 缺失生效时间保留「未提供」，不用观察或入账时间代填；更正生效时间产生新断言
-// 版本，重读同一行省略该字段不删除已记录的生效时间。
-
 import (
 	"testing"
 	"time"
@@ -35,8 +31,6 @@ func TestDeclarationKeepsEffectiveTimeSeparateFromObservationAndEntry(t *testing
 		t.Fatalf("created_at 被生效或观察时间污染: %v", f.CreatedAt)
 	}
 
-	// Re-reading the same declaration without effective_at must not erase the
-	// recorded effective time (same optional-value rule as observed_at).
 	second := applyLine("eff-1", "负责人：乙", 0)
 	second.ObservedAt = &seen
 	if _, err := ApplyDeclaration(st, "in_1", run.ID, second, nil); err != nil {
@@ -47,7 +41,6 @@ func TestDeclarationKeepsEffectiveTimeSeparateFromObservationAndEntry(t *testing
 		t.Fatalf("省略 effective_at 清掉或改动了已记录值: %+v", kept)
 	}
 
-	// A corrected effective time is a new assertion version and fingerprint.
 	later := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
 	corrected := applyLine("eff-1", "负责人：乙", 0)
 	corrected.ObservedAt = &seen

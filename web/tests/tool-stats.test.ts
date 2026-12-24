@@ -1,6 +1,3 @@
-// Tool leaderboard arithmetic (lib/tool-stats.ts). The point of these tests is the
-// limit as much as the maths: an unknown rate is not a zero, and an unparsable
-// timestamp is not "most recent".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {

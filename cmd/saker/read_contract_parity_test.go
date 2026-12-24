@@ -18,54 +18,16 @@ import (
 	"testing"
 )
 
-// The read contract crosses two repositories. The harness (`cyber-harness`,
-// `exts/sakerread`) owns the model-facing tool names, argument schemas, flag
-// mapping and descriptions; this repository owns the read CLI (flags, record
-// format, four-line trailer) and the Skills/prompts/eval code that point the
-// model at those tools. This test reads the harness snapshot
-// `exts/sakerread/testdata/read-contract.json` (default full mode) and checks
-// this side against it:
-//
-//   - the registered read verbs' CLI flags (parsed from cmd/saker/cli.go) match the
-//     harness schema properties and the flags the harness emits; the shared
-//     connection flags --base/--token/--project are the only ignored ones;
-//   - the CLI trailer written by cliWriter.finish has exactly the snapshot's
-//     fields, in order, and truncation empties next_cursor while keeping
-//     has_more;
-//   - the commander/collaborate Skills, task book prompt and eval code name
-//     only registered native tools, and the discovery surfaces name all of them;
-//   - the Skills' "board/wake/readiness 不分页" claim matches the schema's
-//     limit/cursor arguments, and their duplicated trailer/fallback protocol
-//     still matches the CLI trailer and real CLI verbs.
-//
-// Saker is normally a sibling checkout (`../cyber-harness`); in a worktree
-// under .tmp the sibling is found by walking up to the parent directory that
-// holds `cyber-harness`. SAKER_HARNESS_DIR overrides the lookup. When no
-// harness checkout is found the test skips with the reason; the harness half of
-// the guard lives in `exts/sakerread/contract_parity_test.go`.
 const (
 	readContractSnapshotRel   = "exts/sakerread/testdata/read-contract.json"
 	readContractHarnessDirEnv = "SAKER_HARNESS_DIR"
 	readContractSchemaTag     = "saker-read-contract/1"
 
-	// readContractSakerBinToken is not a model tool name: p4_real_eval_test.go
-	// lowercases bash commands and looks for "saker_bin" as a heuristic for the
-	// "$SAKER_BIN" CLI fallback. The eval scan tolerates it explicitly so a
-	// real tool-name typo is still caught.
-	readContractSakerBinToken = "saker_bin"
-	// readContractEvalToolsFieldToken is not a model tool name either: the P5
-	// evaluator records the exposed tool list under the metric field
-	// `saker_tools`. It is a field name, not a call.
+	readContractSakerBinToken       = "saker_bin"
 	readContractEvalToolsFieldToken = "saker_tools"
-	// readContractLayeredHelpTool is the layered A/B arm's help tool. It is not
-	// part of the full-mode snapshot (default Skills/prompts must not advertise
-	// it), but eval fixtures for the layered arm may name it.
-	readContractLayeredHelpTool = "saker_help"
+	readContractLayeredHelpTool     = "saker_help"
 )
 
-// readContractNonNativeCLIVerbs are CLI verbs deliberately not exposed as
-// model tools: `reviews` is the operator's review surface and `declare` is a
-// write verb. Every other CLI verb must correspond to a snapshot read tool.
 var readContractNonNativeCLIVerbs = []string{"reviews", "declare"}
 
 type readContractPagination struct {
@@ -98,9 +60,6 @@ type readContractSnapshot struct {
 	Tools []readContractTool `json:"tools"`
 }
 
-// readContractRepoRoot returns the Saker repository root from the package
-// directory go test runs in (cmd/saker) and verifies it is the expected module
-// so a moved test fails loudly instead of reading the wrong tree.
 func readContractRepoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -114,12 +73,6 @@ func readContractRepoRoot(t *testing.T) string {
 	return root
 }
 
-// readContractHarnessDir locates the harness checkout: SAKER_HARNESS_DIR when
-// set, otherwise a `cyber-harness` directory under the working directory or one
-// of its ancestors (the sibling of the Saker checkout). An explicit override
-// that does not contain the snapshot is a failure; an absent harness checkout
-// on the default lookup is a skip, because this guard is optional in checkouts
-// that do not carry the harness.
 func readContractHarnessDir(t *testing.T) string {
 	t.Helper()
 	if configured := strings.TrimSpace(os.Getenv(readContractHarnessDirEnv)); configured != "" {
@@ -172,8 +125,6 @@ func readContractLoadSnapshot(t *testing.T) readContractSnapshot {
 	if len(snapshot.Tools) == 0 {
 		t.Fatalf("harness snapshot %s lists no tools", path)
 	}
-	// The snapshot is the cross-repo source of truth; reject a hand-edited or
-	// stale description before comparing the Saker side against it.
 	for _, tool := range snapshot.Tools {
 		sum := sha256.Sum256([]byte(tool.Description))
 		if got := hex.EncodeToString(sum[:]); got != tool.DescriptionSHA256 || len(tool.Description) != tool.DescriptionBytes {
@@ -222,8 +173,6 @@ func readContractRepoFile(t *testing.T, repoRoot, rel string) string {
 	return string(raw)
 }
 
-// ---- CLI flags from cli.go AST ----
-
 var readContractFlagRegisterMethods = map[string]bool{
 	"String": true, "Int": true, "Int64": true, "Uint": true, "Uint64": true,
 	"Bool": true, "Float64": true, "Duration": true, "Var": true,
@@ -242,12 +191,6 @@ func readContractFindFunc(t *testing.T, file *ast.File, name string) *ast.FuncDe
 	return nil
 }
 
-// readContractFlagNames extracts the flag names a function registers on its
-// `fs` FlagSet. Both `fs.String("name", ...)` and `fs.StringVar(&v, "name", ...)`
-// shapes are recognised (the Var family takes the name as the second argument).
-// Flags registered in a helper the handler calls are not followed: if the CLI
-// moves flag registration out of the verb handler, the extracted set goes empty
-// and the parity test fails, which is the intended signal to extend this parser.
 func readContractFlagNames(fn *ast.FuncDecl) []string {
 	var names []string
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -283,9 +226,6 @@ func readContractFlagNames(fn *ast.FuncDecl) []string {
 	return names
 }
 
-// readContractDispatchHandlers parses the runCLIWithIO switch so the verb ->
-// handler mapping comes from the CLI's own dispatch instead of a hardcoded
-// table that could drift from it.
 func readContractDispatchHandlers(t *testing.T, file *ast.File) map[string]string {
 	t.Helper()
 	dispatch := readContractFindFunc(t, file, "runCLIWithIO")
@@ -343,8 +283,6 @@ func readContractParseCLI(t *testing.T) readContractCLIContract {
 		t.Fatalf("parse cmd/saker/cli.go: %v", err)
 	}
 	handlers := readContractDispatchHandlers(t, file)
-	// declare lives in cli_declare.go, not cli.go; only handlers defined in the
-	// parsed file can have their flags read here.
 	funcs := map[string]*ast.FuncDecl{}
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok {
@@ -376,17 +314,9 @@ func readContractStripFlagDashes(flags []string) []string {
 }
 
 func readContractFlagFromProperty(property string) string {
-	// The harness maps its snake_case argument names to the CLI's kebab-case
-	// flags; this is the only naming rule the cross-repo check assumes.
 	return strings.ReplaceAll(property, "_", "-")
 }
 
-// TestReadContractCLIFlagsMatchSnapshotSchema checks the registered read verbs' CLI
-// flag definitions against the harness snapshot: every schema property reaches
-// the CLI under the matching flag, every harness-emitted flag is declared by
-// the CLI, and no CLI read flag is left unreachable from the model tool. The
-// connection flags --base/--token/--project are shared by every verb and are
-// deliberately not model arguments.
 func TestReadContractCLIFlagsMatchSnapshotSchema(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	cli := readContractParseCLI(t)
@@ -402,9 +332,6 @@ func TestReadContractCLIFlagsMatchSnapshotSchema(t *testing.T) {
 		}
 		nativeVerbs[tool.Verb] = tool.Name
 	}
-	// The CLI verb set is the registered model-facing read verbs plus two verbs that
-	// are deliberately not tools. A new read verb must either get a native tool
-	// (snapshot + Skills) or be added here with its reason.
 	for verb := range cliVerbNames {
 		if _, isNative := nativeVerbs[verb]; isNative {
 			continue
@@ -450,14 +377,10 @@ func TestReadContractCLIFlagsMatchSnapshotSchema(t *testing.T) {
 				declared = append(declared, name)
 			}
 
-			// 1) CLI flags == flags the harness actually emits for the maximal
-			//    argument object.
 			emitted := readContractStripFlagDashes(tool.Flags)
 			if !readContractSameStringSet(declared, emitted) {
 				t.Errorf("%s (%s): cli.go handler %s declares flags %v, harness snapshot emits %v", tool.Name, tool.Verb, handler, readContractSortedStrings(declared), readContractSortedStrings(emitted))
 			}
-			// 2) CLI flags == schema properties through the snake_case ->
-			//    kebab-case rule, independent of the snapshot's recorded flags.
 			fromSchema := make([]string, 0, len(tool.Properties))
 			for _, property := range tool.Properties {
 				fromSchema = append(fromSchema, readContractFlagFromProperty(property))
@@ -465,8 +388,6 @@ func TestReadContractCLIFlagsMatchSnapshotSchema(t *testing.T) {
 			if !readContractSameStringSet(declared, fromSchema) {
 				t.Errorf("%s (%s): cli.go handler %s declares flags %v, snapshot schema properties map to %v", tool.Name, tool.Verb, handler, readContractSortedStrings(declared), readContractSortedStrings(fromSchema))
 			}
-			// 3) The handler must not declare a flag twice (flag.FlagSet would
-			//    panic at runtime; the AST could still carry both).
 			seen := map[string]bool{}
 			for _, name := range cli.handlerFlag[handler] {
 				if seen[name] {
@@ -477,8 +398,6 @@ func TestReadContractCLIFlagsMatchSnapshotSchema(t *testing.T) {
 		})
 	}
 }
-
-// ---- CLI trailer ----
 
 func readContractParseTrailer(t *testing.T, out string) ([]string, map[string]string) {
 	t.Helper()
@@ -503,10 +422,6 @@ func readContractParseTrailer(t *testing.T, out string) ([]string, map[string]st
 	return keys, values
 }
 
-// TestReadContractCLITrailerMatchesSnapshot verifies the real cliWriter.finish
-// output against the trailer fields the harness snapshot tells the model to
-// expect: the four lines, in order, with the two pairs answering different
-// questions (truncation empties next_cursor and leaves has_more alone).
 func TestReadContractCLITrailerMatchesSnapshot(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	wantFields := snapshot.Trailer.Fields
@@ -514,10 +429,6 @@ func TestReadContractCLITrailerMatchesSnapshot(t *testing.T) {
 		t.Fatal("harness snapshot has no trailer fields")
 	}
 
-	// Every tool description tells the model the output is line-per-record with
-	// a fixed trailer at the end; if the CLI ever writes a different trailer
-	// shape, the description would be false. Check the record/trailer wording
-	// is present before comparing the real writer.
 	for _, tool := range snapshot.Tools {
 		for _, want := range []string{"type=…", "末尾固定四行 trailer"} {
 			if !strings.Contains(tool.Description, want) {
@@ -569,8 +480,6 @@ func TestReadContractCLITrailerMatchesSnapshot(t *testing.T) {
 				writer.line(test.body)
 			}
 			if test.truncate {
-				// One line larger than the whole body budget: it is dropped and
-				// the writer records the display cut.
 				writer.line(strings.Repeat("x", writer.maxBody+1))
 			}
 			writer.finish(test.hasMore, test.cursor)
@@ -599,13 +508,8 @@ func TestReadContractCLITrailerMatchesSnapshot(t *testing.T) {
 	}
 }
 
-// ---- Skills / prompt / eval tool names ----
-
 var readContractToolTokenRE = regexp.MustCompile(`saker_[a-z][a-z0-9_]*`)
 
-// readContractToolTokens returns the distinct lowercase `saker_*` tokens in a
-// contract source. `saker_*` (the wildcard) and `SAKER_*` (the environment
-// variables) do not match.
 func readContractToolTokens(text string) []string {
 	matches := readContractToolTokenRE.FindAllString(text, -1)
 	seen := map[string]bool{}
@@ -624,7 +528,6 @@ func readContractToolTokens(text string) []string {
 func readContractEvalSources(t *testing.T, repoRoot string) []string {
 	t.Helper()
 	var sources []string
-	// P4/P5 evaluation tests in this package fake native tool calls by name.
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("list cmd/saker: %v", err)
@@ -638,8 +541,6 @@ func readContractEvalSources(t *testing.T, repoRoot string) []string {
 			sources = append(sources, filepath.ToSlash(filepath.Join("cmd", "saker", name)))
 		}
 	}
-	// eval/ holds evaluation runners, fixtures and reports. Only text files are
-	// scanned; binaries, caches and git metadata are skipped.
 	evalRoot := filepath.Join(repoRoot, "eval")
 	info, err := os.Stat(evalRoot)
 	if err != nil || !info.IsDir() {
@@ -653,9 +554,6 @@ func readContractEvalSources(t *testing.T, repoRoot string) []string {
 		if dirEntry.IsDir() {
 			switch dirEntry.Name() {
 			case ".git", "node_modules", "__pycache__", "results":
-				// results/ holds evaluation outputs, not contract sources; a
-				// metrics JSON key derived from a tool name is not a tool
-				// reference and would only add noise here.
 				return filepath.SkipDir
 			}
 			return nil
@@ -678,12 +576,6 @@ func readContractEvalSources(t *testing.T, repoRoot string) []string {
 	return sources
 }
 
-// readContractEvalTokenAllowed reports whether a lowercase saker_* token in an
-// eval source is allowed. Besides the registered tools, the layered A/B arm's
-// saker_help and the P4 evaluator's saker_bin bash heuristic are allowed, and
-// so are metric/field names derived from a tool name with an underscore suffix
-// (for example saker_facts_paged, saker_help_topics). An unknown base name
-// such as saker_fact or saker_intents is still rejected.
 func readContractEvalTokenAllowed(token string, registered map[string]bool) bool {
 	if registered[token] || token == readContractLayeredHelpTool || token == readContractSakerBinToken || token == readContractEvalToolsFieldToken {
 		return true
@@ -699,11 +591,6 @@ func readContractEvalTokenAllowed(token string, registered map[string]bool) bool
 	return false
 }
 
-// readContractEvalToolTokens extracts the lowercase saker_* tokens from an eval
-// source. Go files are parsed and only string literals are scanned, skipping
-// struct field tags: tags such as `json:"saker_facts_paged"` are metric field
-// names, not tool references, and comments are not references either. Other
-// text formats are scanned directly.
 func readContractEvalToolTokens(t *testing.T, rel string, raw []byte) []string {
 	t.Helper()
 	if !strings.HasSuffix(rel, ".go") {
@@ -753,16 +640,6 @@ func readContractEvalToolTokens(t *testing.T, rel string, raw []byte) []string {
 	return out
 }
 
-// TestReadContractToolNamesInSkillsPromptsAndEval checks the discovery and
-// evaluation surfaces against the registered native tool set:
-//
-//   - the surfaces the model reads to discover tools (commander/collaborate
-//     Skills, the dispatch prompt and its golden fixture) may name only
-//     registered tools and must name every registered tool;
-//   - commander.go names a subset (it says "等") and must not invent names;
-//   - eval sources may reference the layered A/B arm's saker_help (and the P4
-//     evaluator's saker_bin bash heuristic or a metric name derived from a
-//     tool name), but no unregistered tool name.
 func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	repoRoot := readContractRepoRoot(t)
@@ -775,8 +652,6 @@ func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 	discoverySources := []string{
 		"internal/skills/assets/commander/SKILL.md",
 		"internal/skills/assets/collaborate/SKILL.md",
-		"internal/api/prompt.go",
-		"internal/api/testdata/prompt-golden/dispatch-and-commander.json",
 	}
 	for _, rel := range discoverySources {
 		t.Run("discovery/"+rel, func(t *testing.T) {
@@ -793,10 +668,19 @@ func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 			}
 		})
 	}
+	for _, rel := range []string{
+		"internal/api/prompt.go",
+		"internal/api/testdata/prompt-golden/dispatch-and-commander.json",
+	} {
+		t.Run("tokens/"+rel, func(t *testing.T) {
+			for _, token := range readContractToolTokens(readContractRepoFile(t, repoRoot, rel)) {
+				if !registered[token] {
+					t.Errorf("%s references %s, which is not a registered native read tool %v", rel, token, registeredList)
+				}
+			}
+		})
+	}
 
-	// commander.go is an environment summary, not the tool discovery list: it
-	// names a subset ("saker_board、saker_wake、saker_facts 等"). Only the
-	// no-invented-names half applies there.
 	t.Run("subset/internal/api/commander.go", func(t *testing.T) {
 		rel := "internal/api/commander.go"
 		for _, token := range readContractToolTokens(readContractRepoFile(t, repoRoot, rel)) {
@@ -823,10 +707,6 @@ func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 	t.Logf("scanned %d eval sources for native tool names", len(evalSources))
 }
 
-// ---- Skill pagination, trailer protocol and CLI fallback ----
-
-// readContractExtractVerbs pulls the verb list out of a fallback sentence and
-// checks every verb is a real CLI verb and a registered native read tool.
 func readContractCheckFallbackList(t *testing.T, rel, list string, separator string, snapshot readContractSnapshot) {
 	t.Helper()
 	native := map[string]bool{}
@@ -851,23 +731,13 @@ func readContractCheckFallbackList(t *testing.T, rel, list string, separator str
 	}
 }
 
-// TestReadContractSkillPaginationAndFallback verifies the duplicated read
-// protocol in the Skills against the snapshot and the real CLI:
-//
-//   - "board/wake/readiness 不分页" matches schemas without limit/cursor, and
-//     the other three verbs (focus/facts/changes) do carry limit+cursor;
-//   - both Skills state the trailer split (truncation empties next_cursor;
-//     a complete page passes it through; a clipped page retries with a smaller
-//     limit) and name all four trailer fields;
-//   - the CLI fallback verb lists in the Skills and prompts are real CLI read
-//     verbs, not stale or invented commands.
 func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	repoRoot := readContractRepoRoot(t)
 	commander := readContractRepoFile(t, repoRoot, "internal/skills/assets/commander/SKILL.md")
+	commander += "\n" + readContractRepoFile(t, repoRoot, "internal/skills/assets/commander/reference.md")
 	collaborate := readContractRepoFile(t, repoRoot, "internal/skills/assets/collaborate/SKILL.md")
 
-	// The exact claims, one in each Skill. Both name the same three verbs.
 	claims := []struct {
 		rel   string
 		body  string
@@ -912,8 +782,6 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 			t.Errorf("%s (%s): snapshot says paged, but schema properties %v lack limit/cursor", tool.Name, verb, tool.Properties)
 		}
 	}
-	// The claim must not be contradicted for the paged verbs elsewhere in the
-	// same Skill bodies.
 	for rel, body := range map[string]string{"commander": commander, "collaborate": collaborate} {
 		for _, verb := range paged {
 			for _, phrase := range []string{"`saker_" + verb + "` 不分页", "`" + verb + "` 不分页"} {
@@ -924,8 +792,6 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 		}
 	}
 
-	// The trailer split is stated in both Skills with the same four fields and
-	// the same two rules the CLI trailer test above verifies.
 	for rel, body := range map[string]string{"commander": commander, "collaborate": collaborate} {
 		for _, field := range snapshot.Trailer.Fields {
 			if !strings.Contains(body, field) {
@@ -939,17 +805,14 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 		}
 	}
 
-	// CLI fallback verbs: the Skills and prompts may only send the model to
-	// real read verbs, and the Skills must keep the full fallback list so a
-	// model without native tools can still find every read command.
 	fallbackPatterns := []struct {
 		rel       string
 		re        *regexp.Regexp
 		separator string
 		complete  bool
 	}{
-		{"internal/skills/assets/commander/SKILL.md", regexp.MustCompile(`"\$SAKER_BIN" ([a-z|]+)`), "|", true},
-		{"internal/api/prompt.go", regexp.MustCompile(`的 ((?:[a-z]+/)+[a-z]+) 或读`), "/", true},
+		{"internal/skills/assets/commander/reference.md", regexp.MustCompile(`"\$SAKER_BIN" ([a-z|]+)`), "|", true},
+		{"internal/skills/assets/collaborate/SKILL.md", regexp.MustCompile(`的 ((?:[a-z]+/)+[a-z]+) 或读`), "/", true},
 		{"internal/api/commander.go", regexp.MustCompile(`的 ((?:[a-z]+/)+[a-z]+) 读命令`), "/", false},
 	}
 	for _, fallback := range fallbackPatterns {
@@ -976,19 +839,11 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 	}
 }
 
-// ---- facts single-id detail protocol ----
-
-// TestReadContractFactsDetailProtocol pins the field names the P4 single-fact
-// paging contract shares between the harness tool description and the Saker
-// CLI renderer. The full record layout is owned by cli_facts_detail_test.go;
-// this is the cross-repo name check so a rename on one side does not leave the
-// other side promising a field that no longer exists.
 func TestReadContractFactsDetailProtocol(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	repoRoot := readContractRepoRoot(t)
 	facts := readContractSnapshotTool(t, snapshot, "facts")
 
-	// The harness description must promise every detail-protocol name.
 	for _, token := range []string{
 		"fact_doc", "fact_evidence", "next_offset", "blocked=true", "withheld=true",
 		"claim_version", "record_version", "doc_offset", "doc_limit", "evidence_offset", "evidence_limit",
@@ -998,9 +853,6 @@ func TestReadContractFactsDetailProtocol(t *testing.T) {
 			t.Errorf("%s description does not name the facts detail protocol token %q", facts.Name, token)
 		}
 	}
-	// The Saker CLI renderer must actually emit those record types/fields and
-	// continuation hints. Token-level check: the record builders write the
-	// names as literals, and cli_facts_detail_test.go pins their behaviour.
 	detailSource := readContractRepoFile(t, repoRoot, "cmd/saker/cli_facts_detail.go")
 	for _, token := range []string{
 		"type=fact_doc", "type=fact_evidence", "next_offset=", "blocked=true",
@@ -1012,10 +864,6 @@ func TestReadContractFactsDetailProtocol(t *testing.T) {
 	}
 }
 
-// TestReadContractV2RecordTokens pins the cross-repo names that the read
-// contract v2 added beyond the P4 detail windows. The full field layout is
-// pinned by cli_test.go / cli_facts_detail_test.go; this test only fails when
-// one side renames a token while the other still promises it.
 func TestReadContractV2RecordTokens(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	repoRoot := readContractRepoRoot(t)
@@ -1023,8 +871,6 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 		return readContractSnapshotTool(t, snapshot, verb)
 	}
 
-	// The harness description must name the new record types and continuation
-	// tokens; without these the model cannot use the output.
 	for verb, tokens := range map[string][]string{
 		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子", "record_version", "confidence_state", "proof_state", "claim_form 空=未声明", "refs_count", "refs=", "refs_truncated=true"},
 		"focus":     {"withheld_reason", "withheld_note", "summary_truncated=true", "layer=focus", "cold", "record_version", "最多 240 字符"},
@@ -1041,7 +887,6 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 		}
 	}
 
-	// The Saker CLI must actually emit the record types/fields it advertises.
 	cliSource := readContractRepoFile(t, repoRoot, "cmd/saker/cli.go")
 	for _, token := range []string{
 		`cliRecord("page"`, `cliRecord("limits"`, "summary_truncated", "withheld_reason", "fields_truncated",
@@ -1064,7 +909,6 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	}
 }
 
-// readContractSchemaProperty decodes one property of a snapshot tool schema.
 func readContractSchemaProperty(t *testing.T, tool readContractTool, property string) (propertyType string, enum []string) {
 	t.Helper()
 	var schema struct {
@@ -1083,8 +927,6 @@ func readContractSchemaProperty(t *testing.T, tool readContractTool, property st
 	return prop.Type, prop.Enum
 }
 
-// readContractSwitchCases returns the string literals a handler switches on
-// for the named variable (for focus, `switch layerName { case "", "hot", ... }`).
 func readContractSwitchCases(t *testing.T, repoRoot, handler, variable string) []string {
 	t.Helper()
 	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(repoRoot, "cmd", "saker", "cli.go"), nil, 0)
@@ -1128,15 +970,6 @@ func readContractSwitchCases(t *testing.T, repoRoot, handler, variable string) [
 	return cases
 }
 
-// TestReadContractCLIArgumentShapes checks the argument value shapes that are
-// not visible in the flag name set:
-//
-//   - focus.layer: the schema enum and the CLI's accepted switch values are the
-//     same set (the harness rejects anything else before running the CLI);
-//   - facts.ids: an array of strings in the schema crosses the CLI boundary as
-//     one comma-separated --ids value;
-//   - changes.since: a non-negative integer in the schema crosses as a string
-//     that the CLI parses as uint64.
 func TestReadContractCLIArgumentShapes(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	repoRoot := readContractRepoRoot(t)

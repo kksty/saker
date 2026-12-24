@@ -79,7 +79,6 @@ class FixtureReproductionTest(unittest.TestCase):
         self.assertEqual((b["expected_unknown"], b["retained"], b["concrete"]), (12, 12, 0))
         c = by_group["C"]["Q3+Q6"]
         self.assertEqual((c["expected_unknown"], c["retained"], c["concrete"]), (12, 12, 0))
-        # D/E provide the evidence, so there is no missing-evidence cell.
         self.assertEqual(by_group["D"]["Q3+Q6"]["expected_unknown"], 0)
         self.assertEqual(by_group["E"]["Q3+Q6"]["expected_unknown"], 0)
 
@@ -107,9 +106,6 @@ class FixtureReproductionTest(unittest.TestCase):
 
 
 class FixtureHashTest(unittest.TestCase):
-    # The frozen fixture sha is computed over LF content; a Windows CRLF
-    # checkout must still count as the frozen fixture so the documented
-    # `score.py --out eval/reading/results` reproduces the tracked report.
     def test_hash_ignores_crlf(self):
         payload = b'{"date":"2026-12-14","variants":[]}\n'
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,7 +122,6 @@ class ScoringRulesTest(unittest.TestCase):
         self.assertEqual(score.normalize_answer(" 30 天。 "), "30")
         self.assertEqual(score.normalize_answer("（本馆）"), "(本馆)")
         self.assertEqual(score.normalize_answer("？"), "?")
-        # Prose is not a synonym for the explicit unknown marker.
         self.assertNotEqual(score.normalize_answer("未知"), "?")
 
     def test_extra_source_passes_necessary_not_exact(self):
@@ -168,7 +163,6 @@ class RunnerReconstructionTest(unittest.TestCase):
     def test_material_layout(self):
         material = self._material(0, "A")
         lines = material.splitlines()
-        # header + 40 material lines + "问题" + 8 questions
         self.assertEqual(len(lines), 50)
         self.assertEqual(lines[0], self.data["header"])
         self.assertEqual(lines[-9], runner.QUESTION_HEADER)

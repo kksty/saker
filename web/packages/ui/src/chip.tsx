@@ -5,7 +5,6 @@ export interface ChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
   active?: boolean
 }
 
-/** Independent, wrapping filters for tags and other variable-length lists. */
 export const Chip = React.forwardRef<HTMLButtonElement, ChipProps>(
   ({ active = false, className, type = 'button', ...props }, ref) => (
     <button

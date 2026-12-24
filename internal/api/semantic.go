@@ -32,8 +32,6 @@ func (e trackedEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	}
 	start := time.Now()
 	vectors, usage, err := e.Embedder.Embed(ctx, texts)
-	// The embedder model comes from the retrieval settings, so it is a
-	// configured binding; the run row must say that, not infer it from Model.
 	run, saveErr := e.s.Store.AddRun(model.Run{Purpose: "embedding", Node: "local", Model: e.Name(), ConfiguredModel: e.Name()})
 	if saveErr != nil {
 		return nil, usage, saveErr
@@ -79,12 +77,6 @@ func (s *Server) searchFacts(r *http.Request) (retrieval.FactPage, error) {
 	}
 }
 
-// indexFacts builds the semantic index one page at a time. The commander may
-// trigger it: the session write allowlist names this route, and a semantic
-// search that outran its index answers 409 with this URL. A direction's
-// identity is refused like a missing route — indexing is the coordinator's
-// call, not a direction's — which is why the participant face does not
-// register it.
 func (s *Server) indexFacts(w http.ResponseWriter, r *http.Request) {
 	if id, ok := identityOf(r); ok && id.IntentID != "" {
 		http.NotFound(w, r)
@@ -93,8 +85,6 @@ func (s *Server) indexFacts(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Cursor string `json:"cursor"`
 	}
-	// An empty body is the first page: the documented call is a bare POST, and
-	// paging continues with the cursor the previous page returned.
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
 		writeErr(w, 400, "invalid json")
 		return

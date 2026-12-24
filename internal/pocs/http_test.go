@@ -12,8 +12,6 @@ import (
 )
 
 func TestImportHTTPAcceptsPathsAndUploads(t *testing.T) {
-	// Browser file uploads and paths share metadata validation, and a bad
-	// file in a batch must leave the good record searchable after import.
 	root := t.TempDir()
 	s := New(filepath.Join(root, "pocs"))
 	write(t, root, "incoming/first.yml", "id: sample-first\ninfo: {name: First, severity: low}\n")

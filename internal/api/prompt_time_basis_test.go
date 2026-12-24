@@ -1,9 +1,5 @@
 package api
 
-// 声明入口的时间语义：常规声明示例不再要求手填观察时间；提示的「当前时间」标明
-// 是生成时刻；已有事实行分列观察时间（声明者填写，带时区）与入账时间（平台记录），
-// 不把入账/生成时刻代填成 observed_at。
-
 import (
 	"strings"
 	"testing"
@@ -12,27 +8,29 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// 常规声明示例移除需要手填的时间占位，可选字段说明仍然存在；长回合省略
-// observed_at 的声明因此不会被示例暗示必须填。
 func TestDeclarationExampleLeavesObservedAtOptional(t *testing.T) {
 	var b strings.Builder
 	writeHandoff(&b, "")
 	handoff := b.String()
 
-	if strings.Contains(handoff, `"observed_at":"…"`) {
-		t.Fatal("常规声明示例仍有需要手填的 observed_at 占位")
+	schema := ""
+	for _, line := range strings.Split(handoff, "\n") {
+		if strings.HasPrefix(line, "声明体：") {
+			schema = line
+		}
 	}
-	// The schema is still discoverable and still says how to write it.
+	if schema == "" {
+		t.Fatal("handoff lost the declaration schema line")
+	}
+	for _, optional := range []string{`"observed_at"`, `"effective_at"`} {
+		if strings.Contains(schema, optional) {
+			t.Fatalf("main declaration schema includes optional time field %s", optional)
+		}
+	}
 	for _, want := range []string{
-		`"observed_at":"2026-12-13T10:02:00+08:00"`,
-		"观察时间（可选，不要估算）",
-		"没有原件时间依据就省略",
-		"不用提示生成、文件保存、工具结束或入账时刻代填",
-		"也不要按当前时间估算",
-		`"effective_at":"2026-12-13T10:02:00+08:00"`,
-		"生效时间（可选，文档声明）",
-		"读取时显示「未提供」",
-		"不用其中一个补齐另一个",
+		"`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写",
+		"RFC3339，带时区，如 `2026-12-13T10:02:00+08:00`",
+		"不得用当前时间、入账时间、文件保存或工具结束时刻代填，也不得互填",
 	} {
 		if !strings.Contains(handoff, want) {
 			t.Fatalf("可选的观察时间说明缺失 %q", want)
@@ -40,7 +38,6 @@ func TestDeclarationExampleLeavesObservedAtOptional(t *testing.T) {
 	}
 }
 
-// 生效时间由文档声明；缺失时事实行显示「未提供」，不拿观察或入账时间代填。
 func TestFactRowSeparatesDeclaredEffectiveTime(t *testing.T) {
 	db := testDB()
 	f := db.Facts[0]
@@ -66,7 +63,6 @@ func TestFactRowSeparatesDeclaredEffectiveTime(t *testing.T) {
 		t.Fatalf("a declared effective time still showed 未提供:\n%s", p)
 	}
 
-	// Absent effective time must say so, not reuse observed/entered.
 	f.EffectiveAt = nil
 	db.Facts = []model.Fact{f}
 	p = BuildPrompt(db, in, "", "", "", 0, false)
@@ -75,7 +71,6 @@ func TestFactRowSeparatesDeclaredEffectiveTime(t *testing.T) {
 	}
 }
 
-// 提示的「当前时间」必须标明是生成时刻，并且不能把它当成观察时间。
 func TestPromptCurrentTimeIsAGenerationTime(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
@@ -87,8 +82,6 @@ func TestPromptCurrentTimeIsAGenerationTime(t *testing.T) {
 	}
 }
 
-// 正文里出现的日期时间不自动提取为观察时间：只有 observed_at 字段才承载观察
-// 时间。摘要层照录供核对原文，平台不从摘要或 doc 里解析时间。
 func TestFactRowDoesNotExtractObservationTimeFromProse(t *testing.T) {
 	db := testDB()
 	f := db.Facts[0]
@@ -106,14 +99,11 @@ func TestFactRowDoesNotExtractObservationTimeFromProse(t *testing.T) {
 	if !strings.Contains(p, "观察时间未知（未填 observed_at；入账时刻不代填）") {
 		t.Fatalf("没有 observed_at 却没有标未知:\n%s", p)
 	}
-	// 摘要照录，供读者核对原文；平台不从摘要里解析时间。
 	if !strings.Contains(p, "2026-12-13 10:02 观察到 /admin 返回 200") {
 		t.Fatalf("摘要被时间语义改写:\n%s", p)
 	}
 }
 
-// 事实行的时间出处可见：有声明调用时显示调用身份；无观察时间时写未知，而不是
-// 用入账时刻顶上。
 func TestFactRowSeparatesObservationEntryAndProvenance(t *testing.T) {
 	db := testDB()
 	f := db.Facts[0]

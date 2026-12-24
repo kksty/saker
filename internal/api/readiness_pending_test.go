@@ -9,13 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// PendingEvidence stores the whole declared original path set, not the
-// unregistered subset. A premise read must therefore expose the registered
-// count, the full declared count, and an explicit incomplete marker/note —
-// never call the declared set "pending" paths, never derive a pending count
-// from its length, and never leak the paths into readiness. The M=0 case says
-// the declaration may still be running or preservation may have failed; it
-// must not claim "only registered at settlement".
 func TestReadinessReportsDeclaredEvidenceWithoutPendingCount(t *testing.T) {
 	s, p := newBindingServer(t)
 	partial, err := p.Store.AddFact(model.Fact{
@@ -86,8 +79,6 @@ func TestReadinessReportsDeclaredEvidenceWithoutPendingCount(t *testing.T) {
 		t.Fatalf("readiness = %d %s", rec.Code, rec.Body.String())
 	}
 	raw := rec.Body.String()
-	// Readiness exposes counts and the uncertainty note; the declared paths stay
-	// out of the body, and the old misleading field name is gone.
 	for _, leaked := range []string{"raw/a.txt", "raw/b.txt", "raw/c.txt", "raw/x.txt", "pending_evidence"} {
 		if strings.Contains(raw, leaked) {
 			t.Fatalf("readiness leaked %q: %s", leaked, raw)

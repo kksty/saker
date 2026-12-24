@@ -37,7 +37,6 @@ func TestIntentSnapshotsOwnAllMutableFields(t *testing.T) {
 			}
 		})
 	}
-	// The earlier snapshot must also stay stable when a writer edits nested fields.
 	before, _ := s.GetIntent(in.ID)
 	updated, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.Skills[0] = "updated" })
 	if err != nil {

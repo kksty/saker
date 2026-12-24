@@ -9,16 +9,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// Knowledge (playbook) read output. The list views are indexes: they show
-// identity, applicability, status and the candidate match signals, but never
-// paste unbounded bodies for every row. The detail view is the one place a
-// body is read, and it windows the body independently of the trailer so a
-// large tactic remains readable without dropping the rest silently.
-//
-// The source facts are a provenance graph, not a copy of those facts: the
-// reader follows from_facts to the fact IDs and uses saker_facts for their
-// current claims and evidence. A bare ID means the confirmation did not bind a
-// claim version for it; @vN names the claim version the receipt bound.
 const playbookNoticeMaxBytes = 1600
 
 func playbookDocNoticeText(total, offset, returned, next int) string {
@@ -55,9 +45,6 @@ func playbookDocRecord(id string, total, offset int, window string, hasMore bool
 	return b.String()
 }
 
-// cliStringList joins and clips a label list. The joined value is a label
-// field (80-rune cap); returning whether the clip lost content lets every row
-// mark the list rather than presenting the prefix as all of it.
 func cliStringList(values []string) (string, bool) {
 	joined := make([]string, 0, len(values))
 	for _, value := range values {
@@ -67,10 +54,6 @@ func cliStringList(values []string) (string, bool) {
 	return cliClipRunes(raw, cliFieldRunes), len([]rune(raw)) > cliFieldRunes
 }
 
-// playbookFactsText joins source facts with the claim versions the
-// confirmation receipt bound. It is the detail view's one long provenance
-// field, so a long provenance list is clipped at the prose budget and marked,
-// not silently replaced by a short label.
 func playbookFactsText(p model.Playbook) (string, bool) {
 	parts := make([]string, 0, len(p.FromFactIDs))
 	for _, id := range p.FromFactIDs {
@@ -129,6 +112,9 @@ func playbookRecallRow(c retrieval.Experience) string {
 		"missing_tags_truncated", cliBool(missingTruncated),
 		"supporting_facts", supportingFacts,
 		"supporting_facts_truncated", cliBool(supportingTruncated),
+		"source_changed", cliBool(p.SourceChanged),
+		"content_changed", cliBool(p.ContentChanged),
+		"tactic_reference", cliBool(c.TacticReference),
 	}
 	return cliRecordProse("playbook", "when", p.When, before, after)
 }
@@ -210,11 +196,6 @@ func playbookSourceRecord(p model.Playbook) string {
 	return cliRecordProse("playbook_source", "from_facts", fromFacts, before, after)
 }
 
-// planPlaybookDetail returns the rows for one detail read within maxBody bytes.
-// The head and source records are bounded labels; the body is a byte window.
-// Auto-sizing shrinks the body (and adds a continuation notice naming the next
-// offset) rather than letting cliWriter drop the whole row, so an unshown body
-// is never indistinguishable from an empty one.
 func planPlaybookDetail(p model.Playbook, wantOffset, wantLimit, maxBody int) []string {
 	head := playbookHeadRecord(p)
 	source := playbookSourceRecord(p)

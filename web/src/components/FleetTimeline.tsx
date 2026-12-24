@@ -7,8 +7,6 @@ import type { FleetLane } from '@/lib/dashboard'
 import type { FleetRun } from '@/lib/types'
 
 const LANE_HEIGHT = 36
-// Bars carry the run's verdict as a tint, never a saturated block: the eye should
-// read lane rhythm first and colour second.
 const BAR_TONE: Record<string, string> = {
   running: 'bg-info/80 ring-1 ring-info/50',
   done: 'bg-success/70 ring-1 ring-success/30',
@@ -38,12 +36,6 @@ function span(ms: number): string {
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
-/**
- * The 态势 page's big picture: one swimlane per project, each run a bar from its
- * start to its end (or to now while it is live). The bar length is the only
- * honest progress a run has — the ledger records no percentage, so none is
- * invented here. A marker on the lane is the commander's last round.
- */
 export const FleetTimeline = memo(function FleetTimeline({
   projects,
   windowMinutes,
@@ -104,9 +96,7 @@ export const FleetTimeline = memo(function FleetTimeline({
 
   return (
     <div className="relative min-w-0">
-      {/* time axis: same two columns as the lanes, so a label sits exactly on
-          its gridline. The end labels hug the chart edges instead of hanging
-          half outside it. */}
+      { }
       <div className="saker-reading-meta @container mb-0.5 flex text-[11px] text-ink-3">
         <div className="w-24 shrink-0 sm:w-28 lg:w-36" aria-hidden />
         <div className="relative h-4 flex-1">
@@ -164,8 +154,6 @@ export const FleetTimeline = memo(function FleetTimeline({
                   const e = end ?? now
                   const from = pct(Math.max(s, start))
                   const to = pct(Math.min(e, now))
-                  // Keep short bars visible without letting them spill past the
-                  // right edge of the window.
                   const width = Math.min(Math.max(to - from, 0.6), Math.max(0, 100 - from))
                   return (
                     <button

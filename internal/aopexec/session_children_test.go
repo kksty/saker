@@ -33,10 +33,6 @@ func childSessionEnded(id string) *pb.Event {
 	return &pb.Event{SessionId: id, Payload: &pb.Event_SessionEnded{SessionEnded: &pb.SessionEnded{Reason: "completed"}}}
 }
 
-// The timeline is read for one answer: which subagents of this session are
-// still working. A subagent that finished its turn is idle (its session stays
-// for follow-ups), a closed one is gone, and the runtime session the harness
-// files under the root carries no spawning tool call and is not a subagent.
 func TestOpenChildSessionsListsOnlyWhatIsStillWorking(t *testing.T) {
 	timeline := []*pb.Event{
 		childStart("running", "parent-1", "call-1"), childTurnStarted("running"),
@@ -50,9 +46,6 @@ func TestOpenChildSessionsListsOnlyWhatIsStillWorking(t *testing.T) {
 	}
 }
 
-// The hub archives a grandchild's events on the root timeline, and its
-// SessionStarted names the native child, not the root. Matching only direct
-// children would leave nested subagents running after a park.
 func TestOpenChildSessionsFollowsTheArchivedParentChain(t *testing.T) {
 	timeline := []*pb.Event{
 		childStart("child", "parent-1", "call-1"),
@@ -64,20 +57,12 @@ func TestOpenChildSessionsFollowsTheArchivedParentChain(t *testing.T) {
 	}
 }
 
-// A subagent session outlives the turn that spawned it: the harness ends it
-// only with the parent session, and an intent run keeps its session for a later
-// continuation. Before this test a parked or canceled run left its background
-// subagent working with no run left to read it, and the subagent's events kept
-// landing on the settled run (2026-12-11, the ch7 park: an offline analysis ran
-// on for minutes after the intent was parked). A steer keeps the subagent — the
-// next run continues the session and reads its report — and so does a commander
-// round, whose next round is on the same session.
 func TestStoppedRunEndsTheSubagentsItLeavesWorking(t *testing.T) {
 	park := executor.StoppedCause{Cause: model.CancelCausePark, Reason: "先停放"}
 	for _, tc := range []struct {
 		name       string
 		purpose    string
-		cause      error // nil: a cancel that recorded no cause, like a dispatch deadline
+		cause      error
 		wantClosed bool
 	}{
 		{name: "park", cause: park, wantClosed: true},
@@ -98,8 +83,6 @@ func TestStoppedRunEndsTheSubagentsItLeavesWorking(t *testing.T) {
 			}, func(ev executor.Event) {
 				events = append(events, ev)
 				if ev.Kind == executor.KindSession && ev.ParentToolCallID != "" {
-					// The subagent is registered: stop the run the way the
-					// control plane does.
 					cancel(tc.cause)
 				}
 			})
@@ -131,8 +114,6 @@ func TestStoppedRunEndsTheSubagentsItLeavesWorking(t *testing.T) {
 			if !slices.Equal(closed, []string{"child-1"}) {
 				t.Fatalf("closed sessions = %v, want the working subagent", closed)
 			}
-			// Its terminals are journaled like any other child event, so the run
-			// ends with the subagent observed as ended, not as still working.
 			ended := false
 			for _, ev := range events {
 				if ev.Kind == executor.KindSessionEnd && ev.SessionID == "child-1" {
@@ -146,10 +127,6 @@ func TestStoppedRunEndsTheSubagentsItLeavesWorking(t *testing.T) {
 	}
 }
 
-// A continuation subscribes after its cursor, so a subagent an earlier turn of
-// the same session spawned never appears in this run's stream: the run cannot
-// list it, yet a later park of the same intent has to end it too. The session's
-// timeline on the host is where it is read.
 func TestStoppedContinuationEndsSubagentsFromEarlierTurns(t *testing.T) {
 	h := &fakeHost{
 		sessions: map[string]bool{"s-old": true},
@@ -163,7 +140,6 @@ func TestStoppedContinuationEndsSubagentsFromEarlierTurns(t *testing.T) {
 				return ev
 			}(),
 			childTurnStarted("child-old"),
-			// A subagent that finished its turn is idle: it stays for follow-ups.
 			{SessionId: "s-old", TurnId: "turn-old", Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Id: "call-done", Name: "subagent", Kind: "subagent"}}},
 			childStart("child-done", "s-old", "call-done"), childTurnStarted("child-done"), childTurnEnded("child-done"),
 		},
@@ -201,13 +177,6 @@ func TestStoppedContinuationEndsSubagentsFromEarlierTurns(t *testing.T) {
 	}
 }
 
-// Only the subagents still working are ended. One that finished its turn is
-// idle — its session stays for follow-ups — and it must not hold the stop
-// either: waiting for a session end that never comes would cost the full drain.
-// The working subagent's tool call and start reach the run after it has asked
-// for the stop, so the cancel drain reads them: a call read there must still
-// bind the child start that names it, or the stop would miss a subagent the run
-// was shown.
 func TestStopEndsWorkingSubagentsOnlyAndIsNotHeldByIdleOnes(t *testing.T) {
 	h := &fakeHost{
 		sessions:      map[string]bool{},
@@ -247,9 +216,6 @@ func TestStopEndsWorkingSubagentsOnlyAndIsNotHeldByIdleOnes(t *testing.T) {
 	}
 }
 
-// The timeline read can fail. The subagents this turn spawned are still ended —
-// they do not depend on it — and the ones that could not be checked are reported
-// on the run, never assumed absent.
 func TestStoppedContinuationReportsATimelineItCouldNotRead(t *testing.T) {
 	h := &fakeHost{sessions: map[string]bool{"s-old": true}, hold: true, child: &fakeChild{}, timelineFail: true}
 	ex, done := newFake(t, h)

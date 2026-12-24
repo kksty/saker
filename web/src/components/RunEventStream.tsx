@@ -12,26 +12,10 @@ import { useScrollMemoryOn, readViewMemory, writeViewMemory } from '@/lib/view-m
 import { fmtTime } from '@/lib/format'
 import type { Event } from '@/lib/types'
 
-/**
- * One collapsible event group.
- *
- * Extracted and memoised because the stream is the highest-churn list on the
- * page: polling appends events while the operator toggles filters and copies
- * JSON, and every one of those state flips used to rebuild all ~400 groups.
- * With this boundary only the groups whose `open`/`focus`/`copied` actually
- * changed re-render.
- *
- * No `content-visibility: auto` here on purpose: the scroll position of this
- * panel is remembered and restored by `useScrollMemoryOn`, and the runs page
- * calls `scrollIntoView` on a `[data-event-index]` target. Both depend on the
- * real box of every group, which deferred rows would not have.
- */
 interface GroupCardProps {
   group: EventGroup
   events: Event[]
-  /** The run this stream belongs to: media URLs are run-scoped. */
   runID: string
-  /** The run's session: a pending guardrail review can approve against it. */
   sessionID?: string
   open: boolean
   focused: boolean
@@ -45,11 +29,7 @@ const GroupCard = memo(function GroupCard({ group, events, runID, sessionID, ope
   const failed = group.indices.some((i) => eventFailed(events[i]))
   const source = first.tool || first.role
   const summary = first.text || source || first.kind
-  // The evaluator's verdict is already folded into the status text; the row
-  // badge lets the operator spot pass/fail/error without opening the group.
   const evaluator = parseEvaluatorEvent(first)
-  // Guardrail decisions are a policy verdict of their own: record/review/block
-  // get the same action badge in the collapsed row.
   const guardrail = parseGuardrailEvent(first)
   return (
     <article
@@ -92,9 +72,6 @@ const GroupCard = memo(function GroupCard({ group, events, runID, sessionID, ope
       </button>
       {group.indices.map((index) => {
         const event = events[index]
-        // A preserved medium is the one payload whose content is a file: show
-        // its thumbnail even while the group is collapsed, so the timeline
-        // itself is scannable for screenshots/audio. Other events stay hidden.
         const mediaPath = event.kind === 'media' && event.text ? event.text : ''
         const guardrailEvent = parseGuardrailEvent(event)
         return (
@@ -157,7 +134,6 @@ export function RunEventStream({
 }: {
   events: Event[]
   runID: string
-  /** The run's session id: guardrail reviews can approve against it. */
   sessionID?: string
   focusIndex: number | null
   onFilterChange: () => void
@@ -168,7 +144,6 @@ export function RunEventStream({
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState('')
   const [error, setError] = useState('')
-  // First visit lands on the newest event; a remembered position still wins.
   const root = useScrollMemoryOn<HTMLDivElement>(scope, runStreamViewport, 'end')
   const groups = useMemo(() => groupRunEvents(events), [events])
   const metrics = useMemo(() => runEventMetrics(events), [events])
@@ -207,8 +182,6 @@ export function RunEventStream({
     [groups, events, filter, query, focusIndex],
   )
   const allExpanded = visibleGroups.length > 0 && visibleGroups.every(group => expanded.includes(group.key))
-  // Appending events keeps a reader who is already at the bottom at the bottom;
-  // scrolling up pauses that until the explicit jump.
   const latest = useLatestScroll(events.length, scope, runStreamViewport, root)
   return (
     <div ref={root} className="space-y-2">

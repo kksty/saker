@@ -12,17 +12,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// childPeakRSS reads the peak working set of every process in this instance's
-// job object. That is the same handle that kills the tree when saker exits, so the
-// job already lists exactly what this instance started plus every descendant the
-// harness spawned — including a PoC interpreter a tool call launched, which is
-// the process that grew to tens of gigabytes in the incident that motivated
-// this.
-//
-// roots (the supervised Hub/scan pids) are merged in because a job query can
-// fail — a container or an outer runner may already have put this process in a
-// job. In that case the two long-lived children are still readable directly, and
-// the failed enumeration is reported instead of silently skipped.
 func childPeakRSS(roots []int) []PeakRSS {
 	pids := map[int]bool{}
 	for _, pid := range roots {
@@ -57,11 +46,8 @@ func childPeakRSS(roots []int) []PeakRSS {
 	return out
 }
 
-// jobProcessIDs lists the job's member PIDs. QueryInformationJobObject answers
-// ERROR_MORE_DATA and fills NumberOfAssignedProcesses when the buffer is short,
-// so the second call with the announced count is the normal path, not an error.
 func jobProcessIDs(job windows.Handle) ([]int, error) {
-	const header = 8 // two uint32: NumberOfAssignedProcesses, NumberOfProcessIdsInList
+	const header = 8
 	ptrSize := int(unsafe.Sizeof(uintptr(0)))
 	size := header + 64*ptrSize
 	for attempt := 0; attempt < 3; attempt++ {
@@ -82,9 +68,6 @@ func jobProcessIDs(job windows.Handle) ([]int, error) {
 	return nil, fmt.Errorf("作业进程列表在三次查询内没有稳定下来")
 }
 
-// decodeJobPIDs reads JOBOBJECT_BASIC_PROCESS_ID_LIST out of a raw buffer. Fields
-// are decoded by offset with encoding/binary rather than by casting the byte
-// slice: make() does not promise the alignment an unsafe load would need.
 func decodeJobPIDs(buf []byte) []int {
 	if len(buf) < 8 {
 		return nil
@@ -110,10 +93,6 @@ func decodeJobPIDs(buf []byte) []int {
 	return out
 }
 
-// processMemoryCountersEX mirrors PROCESS_MEMORY_COUNTERS_EX (psapi.h). Only
-// PeakWorkingSetSize is read; the rest exists so cb and the kernel's layout stay
-// correct. PeakWorkingSetSize is the peak of the resident set, which is the same
-// quantity /proc/<pid>/status calls VmHWM.
 type processMemoryCountersEX struct {
 	cb                         uint32
 	PageFaultCount             uint32
@@ -130,8 +109,6 @@ type processMemoryCountersEX struct {
 
 var procGetProcessMemoryInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("GetProcessMemoryInfo")
 
-// windowsPeakRSS reads one process's peak working set. An exited process cannot
-// be opened; that is reported as unavailable with the reason, never as 0 bytes.
 func windowsPeakRSS(pid int) PeakRSS {
 	out := PeakRSS{PID: pid}
 	if pid <= 0 {
@@ -157,8 +134,6 @@ func windowsPeakRSS(pid int) PeakRSS {
 	return out
 }
 
-// processImageName returns the executable base name, or "" when the query is
-// denied. A missing name does not invalidate the reading.
 func processImageName(h windows.Handle) string {
 	buf := make([]uint16, windows.MAX_PATH)
 	size := uint32(len(buf))

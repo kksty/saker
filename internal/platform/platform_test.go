@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// The descriptor is the one place that spells "what is a binary called here".
-// Both semantics are asserted from the same test on both hosts: a test that
-// only ran on Windows could not catch a Linux regression, and vice versa.
 func TestDescribeBothPlatforms(t *testing.T) {
 	cases := []struct {
 		goos, goarch string
@@ -69,9 +66,6 @@ func TestDescribeBothPlatforms(t *testing.T) {
 	}
 }
 
-// A process table on either platform may name a path with either separator; the
-// basename rule is a deliberate equivalence, so it is asserted for both forms
-// regardless of the host running the test.
 func TestExecutableBaseAcceptsBothSeparators(t *testing.T) {
 	cases := map[string]string{
 		`C:\tools\cyber-harness.exe`: "cyber-harness.exe",

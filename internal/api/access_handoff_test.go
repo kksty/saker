@@ -47,7 +47,6 @@ func TestWorkerCanHandOffActualBrowserWithoutSelectingHost(t *testing.T) {
 	if !strings.Contains(string(raw), `"existing_session":true`) {
 		t.Fatalf("lost worker page: %s", raw)
 	}
-	// A replay cannot add another browser or change the pending request.
 	rec = accessHandoffCall(s, &worker, "POST", "/api/intents/"+worker.IntentID+"/operator", body)
 	if rec.Code != 409 {
 		t.Fatalf("duplicate request: %d %s", rec.Code, rec.Body.String())
@@ -95,7 +94,6 @@ func TestConsolePreparesBrowserForExactRequestAndReturnsItBeforeResume(t *testin
 	if rec := complete(); rec.Code != 202 {
 		t.Fatalf("complete: %d %s", rec.Code, rec.Body.String())
 	}
-	// A stale form cannot create an orphan browser after completion.
 	if rec := accessHandoffCall(s, nil, "POST", path, body); rec.Code != 409 {
 		t.Fatalf("stale form: %d %s", rec.Code, rec.Body.String())
 	}

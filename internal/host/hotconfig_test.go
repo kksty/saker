@@ -14,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/testutil"
 )
 
-// fakeHarness serves ConfigService/UpdateConfig and AgentService/ListAgents the
-// way the real harness does (Connect JSON over HTTP/1.1).
 func fakeHarness(t *testing.T, updateStatus int, updateBody string, statuses func(call int32) string) *httptest.Server {
 	t.Helper()
 	var calls int32
@@ -93,8 +91,6 @@ func TestPushRuntimeConfigTimesOutWithLastBinding(t *testing.T) {
 	}
 }
 
-// The hot path must not restart the host: StageConfig updates the values a
-// future launch reads, and the live child keeps running.
 func TestStageConfigUpdatesPendingLaunchWithoutRestart(t *testing.T) {
 	h := &Host{}
 	h.StageConfig([]string{"CYBER_MODEL=new"}, []string{"--config", "hub.yaml"}, []string{"--config", "new.yaml"})
@@ -121,8 +117,6 @@ func TestBindingMatchesOnlyEnforcesAskedFields(t *testing.T) {
 	}
 }
 
-// AOF helper: ensure the fake server's shape stays the same one aop.Agents
-// decodes (the host package uses the shared client, not a second decoder).
 func TestFakeHarnessShapeIsReadableByAOP(t *testing.T) {
 	srv := fakeHarness(t, http.StatusOK, `{}`, func(int32) string { return agentsJSON("p", "m") })
 	defer srv.Close()

@@ -6,11 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 import type { SettingsView } from '../src/lib/types.ts'
 
-// The MCP section's visibility model: unconfigured = disabled, and a configured
-// server is visible to every session on the same scan node (a process-level
-// command registry), not only to one role. These are the mental-model lines an
-// operator needs before enabling MCP for the first time.
-
 let server: Awaited<ReturnType<typeof createTestServer>>
 let ExtensionsPanel: React.ComponentType<any>
 let renderer: ReactTestRenderer | undefined

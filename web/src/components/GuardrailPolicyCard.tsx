@@ -19,27 +19,10 @@ import {
 } from '@/lib/settings'
 import type { SettingsGuardrailSummary, SettingsView } from '@/lib/types'
 
-/**
- * Summary of the saved `guardrail` policy and its judge connection.
- *
- *  - provider none / configured=false is "守门未启用" in neutral grey — a
- *    configuration state, not an error; JEV is optional (llm-only is valid);
- *  - on_error=allow is the explicit fail-open tradeoff and must be called out
- *    prominently: a let-through is not a passed judgement (docs §10.3);
- *  - shadow=true is "只判定不拦截" — grey rollout, never enforcement;
- *  - scope is a reduction of the checked surface, NOT isolation: unlisted tools
- *    are never judged, and bash/subagent can still do the same work;
- *  - allow_prefixes is literal prefix matching in safe mode only (`ls` matches
- *    `lsof`) — a noise reducer, not a semantic firewall;
- *  - JEV/LLM show only whether they are configured (plus model/base_url), never
- *    a key.
- */
 export function GuardrailPolicyCard({ guardrail, onSaved }: {
   guardrail?: SettingsGuardrailSummary
   onSaved?: (view: SettingsView) => void
 }) {
-  // An older server has no guardrail projection at all: render nothing instead
-  // of inventing a "not configured" state that could be wrong.
   if (!guardrail) return null
   const flags = guardrailPolicyFlags(guardrail)
   const allowPrefixes = guardrail.allow_prefixes_count ?? 0
@@ -119,9 +102,7 @@ export function GuardrailPolicyCard({ guardrail, onSaved }: {
         </div>
       </dl>
 
-      {/* How to read the two operator-facing switches. These are the same
-          caveats the harness documentation states; the card must not imply that
-          scope isolates executions or that prefix matching understands shell. */}
+      { }
       <div className="space-y-1.5 border-t border-hairline pt-2 text-[11px] leading-relaxed text-ink-3">
         <p className="saker-break">
           <span className="font-medium text-ink-2">scope（只缩小检查面）</span>：{guardrailScopeExplainText}

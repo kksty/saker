@@ -8,12 +8,6 @@ import type { Notebook } from '@/lib/types'
 import { fmtBytes } from '@/lib/format'
 import { useLoad } from '@/lib/hooks'
 
-/**
- * The commander's notebook (state.md). It is an editor, not a viewer: one panel,
- * the file size and dirty state in the panel header, the save action as the
- * page's only primary button. Loading / error / empty are all explicit so a
- * slow state file never looks like an empty one.
- */
 export function Memory() {
   const state = useLoad(api.state, [])
   const [text, setText] = useState('')
@@ -34,8 +28,6 @@ export function Memory() {
     setNote('')
     try {
       const res = await api.putState(text, state.data.version)
-      // Publish the submitted snapshot before clearing dirty: the sync effect
-      // must not restore the pre-save server text while reload is in flight.
       state.setData({ ...state.data, state: text, version: res.version, receipt: res.receipt })
       setNote(`已保存 v${res.version} · ${res.bytes} 字节${res.projection_warning ? `；文件镜像未更新：${res.projection_warning}` : ''}`)
       setDirty(false)

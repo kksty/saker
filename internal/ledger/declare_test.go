@@ -22,8 +22,6 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
-// The declared grade is normalised once at the write path: four values survive,
-// everything else loses only the label and is reported, never coerced.
 func TestDeclaredSeverityIsNormalizedOnceAndNeverInferred(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -54,11 +52,6 @@ func TestDeclaredSeverityIsNormalizedOnceAndNeverInferred(t *testing.T) {
 	}
 }
 
-// A fact-level from_fact_ids is not a recorded edge: the ledger keeps no
-// per-claim dependency. Dropping it silently would leave the writer believing
-// its citation was registered, so the line is kept, the field is cleared and the
-// run row says why. A playbook's from_fact_ids is a real field (it becomes
-// Playbook.FromFactIDs) and must survive untouched.
 func TestFactLevelFromFactIDsIsIgnoredOutLoud(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -112,19 +105,15 @@ not json at all
 	if got := d.Facts[0].Evidence; len(got) != 1 || got[0] != "admin-200.html" {
 		t.Fatalf("evidence not kept: %v", got)
 	}
-	// An omitted confidence is undeclared, not observed.
 	if d.Facts[1].Confidence != "" {
 		t.Fatalf("omitted confidence became %q, want empty", d.Facts[1].Confidence)
 	}
 	if len(d.Facts[4].Tags) != 2 || d.Facts[4].Tags[0] != "product:thinkphp" {
 		t.Fatalf("playbook tags not carried: %+v", d.Facts[4].Tags)
 	}
-	// Same title is not the same observation: each declared line has its own
-	// stable declaration identity, and the ledger no longer merges them.
 	if d.Facts[0].Title != d.Facts[3].Title || d.Facts[0].DeclarationID == d.Facts[3].DeclarationID {
 		t.Fatalf("two same-titled declarations must stay distinct: %+v", d.Facts)
 	}
-	// The missing file no longer deletes the fact: it becomes a dangling ref.
 	missing := d.Facts[2]
 	if missing.Title != "证据不存在" || len(missing.Evidence) != 0 {
 		t.Fatalf("dangling fact = %+v", missing)
@@ -167,8 +156,6 @@ func TestReadDeclaredArtifactAndProof(t *testing.T) {
 	if d.Facts[1].Proof != "static" {
 		t.Fatalf("static proof not kept: %q", d.Facts[1].Proof)
 	}
-	// Omitted and misspelled proof modes stay empty; neither becomes dynamic,
-	// and the typo is reported rather than silently upgraded.
 	if d.Facts[0].Proof != "" || d.Facts[2].Proof != "" {
 		t.Fatalf("proof was defaulted: %q / %q", d.Facts[0].Proof, d.Facts[2].Proof)
 	}
@@ -177,11 +164,6 @@ func TestReadDeclaredArtifactAndProof(t *testing.T) {
 	}
 }
 
-// The boundary for a declared evidence path is the project cases tree, not the
-// run's own case directory: graph.json writes every evidence URI relative to the
-// case directory ("../in_x/file", evidence_base=case_dir), so a sibling case is
-// a legitimate citation. A file that sits directly in the cases root belongs to
-// no case and is still refused.
 func TestResolveEvidenceClassifies(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_a")
@@ -191,11 +173,6 @@ func TestResolveEvidenceClassifies(t *testing.T) {
 	writeFile(t, filepath.Join(filepath.Dir(casesRoot), "outside.txt"), "x")
 	writeFile(t, filepath.Join(casesRoot, "direct.txt"), "x")
 
-	// Absolute paths, paths that leave the project cases tree, and files
-	// sitting directly in the cases root are not citations: dropping the line
-	// is the only safe reading of a claim that points outside a case. (An
-	// absolute path is spelled differently per platform, so the test builds
-	// one.)
 	for _, name := range []string{
 		"",
 		"../../outside.txt",
@@ -207,16 +184,12 @@ func TestResolveEvidenceClassifies(t *testing.T) {
 			t.Fatalf("resolveEvidence(%q) = %q/%v, want invalid", name, got, state)
 		}
 	}
-	// A sibling case, spelled the way graph.json spells it, is inside the
-	// project cases tree and therefore a real citation.
 	if got, state := resolveEvidence(casesRoot, dir, "../in_b/proof.txt"); state != evidenceOK || got != "../in_b/proof.txt" {
 		t.Fatalf("sibling case = %q/%v, want ok", got, state)
 	}
 	if got, state := resolveEvidence(casesRoot, dir, "../in_b/gone.txt"); state != evidenceMissing || got != "../in_b/gone.txt" {
 		t.Fatalf("missing sibling = %q/%v, want missing", got, state)
 	}
-	// A clean path that is gone is a dangling citation, not a malformed one:
-	// the fact survives, and the report can say what it claimed (D44).
 	got, state := resolveEvidence(casesRoot, dir, "missing.txt")
 	if state != evidenceMissing || got != "missing.txt" {
 		t.Fatalf("missing = %q/%v", got, state)
@@ -224,19 +197,11 @@ func TestResolveEvidenceClassifies(t *testing.T) {
 	if got, state := resolveEvidence(casesRoot, dir, "ok.txt"); state != evidenceOK || got != "ok.txt" {
 		t.Fatalf("ok = %q/%v", got, state)
 	}
-	// The auto-collector skips .saker/ and .cyber/ so control files never become
-	// evidence by accident. A *declared* path is different: the ledger only
-	// asks whether it opens, so a file under .saker counts when it is named
-	// exactly. The dispatch prompt therefore tells the model to keep evidence
-	// at the case root, and to spell the prefix when it does not.
 	if got, state := resolveEvidence(casesRoot, dir, ".saker/ok.txt"); state != evidenceOK || got != ".saker/ok.txt" {
 		t.Fatalf("declared control-dir file = %q/%v, want ok", got, state)
 	}
 }
 
-// A case directory outlives its runs: a retry and a steered continuation both
-// append to the same handoff. Each run must declare only what it appended,
-// otherwise the ledger doubles every fact the first turn found (D42).
 func TestReadDeclaredSinceOnlyNewLines(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -254,7 +219,6 @@ func TestReadDeclaredSinceOnlyNewLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The continuation appends one fact; it must not see the first one again.
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -273,8 +237,6 @@ func TestReadDeclaredSinceOnlyNewLines(t *testing.T) {
 	}
 }
 
-// The agent may rewrite the handoff with `write` instead of appending. A file
-// shorter than the recorded offset is a restart, not a run with no facts.
 func TestReadDeclaredSinceRewrittenFile(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -292,10 +254,6 @@ func TestReadDeclaredSinceRewrittenFile(t *testing.T) {
 	}
 }
 
-// A rewrite moves every byte span. Identity must come from the line itself, or
-// the finish path — which re-reads the whole handoff after the live watcher —
-// declares the same observation a second time and the ledger grows a duplicate
-// fact.
 func TestDeclarationIdentitySurvivesAHandoffRewrite(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -311,8 +269,6 @@ func TestDeclarationIdentitySurvivesAHandoffRewrite(t *testing.T) {
 		t.Fatalf("first read = %+v", first.Facts)
 	}
 
-	// The agent rewrites the file with one more line above, so the unchanged
-	// line now sits at a different byte span.
 	writeFile(t, path, `{"kind":"note","title":"新一行"}`+"\n"+line+"\n")
 	second, err := ReadDeclared(casesRoot, dir)
 	if err != nil {
@@ -329,8 +285,6 @@ func TestDeclarationIdentitySurvivesAHandoffRewrite(t *testing.T) {
 			second.Facts[1].DeclarationID, first.Facts[0].DeclarationID)
 	}
 
-	// The behavioural consequence: applying both reads leaves one fact for the
-	// repeated line, not two.
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
 	for _, d := range []Declared{first, second} {
@@ -345,10 +299,6 @@ func TestDeclarationIdentitySurvivesAHandoffRewrite(t *testing.T) {
 	}
 }
 
-// A fact may cite a live URL or a tool artifact instead of a file. That used to
-// drop the whole fact; now the citation is kept as a ref so the report can put
-// it in "scope and limitations" — and the fact stays candidate, because a ref
-// is not proof (D44).
 func TestReadDeclaredEvidenceWithSource(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -376,11 +326,9 @@ func TestReadDeclaredEvidenceWithSource(t *testing.T) {
 	if d.Facts[1].From != nil {
 		t.Fatalf("a bare path has no source, got %v", d.Facts[1].From)
 	}
-	// A file with an origin has bytes; the origin stays provenance, not a ref.
 	if len(d.Facts[0].Refs) != 0 {
 		t.Fatalf("resolved file must not add refs: %+v", d.Facts[0].Refs)
 	}
-	// The two file-less facts keep their citation and no evidence.
 	for i, want := range []model.Ref{
 		{Scheme: model.RefURL, Locator: "https://target/no-snapshot"},
 		{Scheme: model.RefArtifact, Locator: "sha256:abc"},
@@ -395,7 +343,6 @@ func TestReadDeclaredEvidenceWithSource(t *testing.T) {
 	}
 }
 
-// A vanished file keeps both the file it named and the lead it came from.
 func TestReadDeclaredDanglingFileKeepsOrigin(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -432,9 +379,6 @@ func TestParseEvidenceRefsShapes(t *testing.T) {
 	}
 }
 
-// The per-run fact cap is a budget, not a delete: the lines past it stay in the
-// handoff and the next run of the same direction reads them. The offset used to
-// be the file size before parsing, so everything past the cap vanished.
 func TestTruncatedHandoffLeavesItsTailForTheNextRun(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -464,9 +408,6 @@ func TestTruncatedHandoffLeavesItsTailForTheNextRun(t *testing.T) {
 	}
 }
 
-// A line without a trailing newline may still be in flight while the run is
-// live: the watcher must leave it for the next poll, while the finish path takes
-// the last complete line.
 func TestLiveWatchLeavesTheUnterminatedLine(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -490,12 +431,6 @@ func TestLiveWatchLeavesTheUnterminatedLine(t *testing.T) {
 	}
 }
 
-// Declaration identity is writer-supplied: an explicit id lets the same
-// observation be re-declared (for example to add evidence or correct a summary)
-// while two different declarations keep two rows even with one title. A repeated
-// identity inside a batch is still one fact — the later line supersedes the
-// earlier one, which is the writer's correction channel (F8); it is reported,
-// never silently merged, and never becomes a second row.
 func TestDeclaredIdentityAndObservationMetadata(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -528,9 +463,6 @@ func TestDeclaredIdentityAndObservationMetadata(t *testing.T) {
 	if !strings.Contains(joined, "同 ID") || !strings.Contains(joined, "obs-1") {
 		t.Fatalf("supersession was not reported as info: %v", d.Infos)
 	}
-	// The correction itself is an info, not a warning. The one warning here is
-	// the line whose observed_at cannot be parsed: that line is skipped, so the
-	// writer has to be told which line it lost.
 	if len(d.Warnings) != 1 || !strings.Contains(d.Warnings[0], "第 4 行无法解析") {
 		t.Fatalf("want only the unparsable line reported, got %v", d.Warnings)
 	}
@@ -539,10 +471,6 @@ func TestDeclaredIdentityAndObservationMetadata(t *testing.T) {
 	}
 }
 
-// The structured channel keeps its input name "confidence" but normalizes to the
-// writer's declared base, the same rule the file channel applies: observed or
-// inferred after trim/lowercase; empty stays empty; an unknown value is reported
-// and ignored rather than coerced to observed.
 func TestNormalizeStructuredNormalizesTheDeclaredBase(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"", ""},
@@ -583,9 +511,6 @@ func TestNormalizeStructuredNormalizesTheDeclaredBase(t *testing.T) {
 	}
 }
 
-// A structured declaration needs its own identity (or a source ref): the ledger
-// dedupes by writer identity, not by title, and a replay must not become a second
-// row. This pins the apply-relevant half of the field rules.
 func TestNormalizeStructuredRequiresWriterIdentity(t *testing.T) {
 	df := DeclaredFact{Kind: "note", Title: "无身份"}
 	if _, err := NormalizeStructured(&df, "", ""); err == nil || !errors.Is(err, ErrInvalidDeclaration) {

@@ -1,6 +1,3 @@
-// The console shows the observed session state, not a tool-call guess. These
-// pin the label mapping and the pulse rule (observed state wins over the legacy
-// counter, which new rows no longer update).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { helperActiveCount, sessionActivityLabel } from '../src/lib/session-activity.ts'
@@ -17,7 +14,6 @@ test('the pulse prefers the observed state over the legacy counter', () => {
   assert.equal(helperActiveCount({ session_activity: 'active', native_subagent_active: 0 }), 1)
   assert.equal(helperActiveCount({ session_activity: 'ended', native_subagent_active: 9 }), 0)
   assert.equal(helperActiveCount({ session_activity: 'unknown', native_subagent_active: 9 }), 0)
-  // Old rows have no observed state: the historical counter still explains them.
   assert.equal(helperActiveCount({ native_subagent_active: 2 }), 2)
   assert.equal(helperActiveCount({}), 0)
 })

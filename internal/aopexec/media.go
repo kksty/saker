@@ -1,25 +1,5 @@
 package aopexec
 
-// Media preservation.
-//
-// A message can carry media (a pasted screenshot, an image the model was given)
-// and a tool_result can return media instead of text (browser screenshots,
-// audio). contentText only concatenates text, so without a copy the run journal
-// can cite a medium by name but nobody can read it back. PreserveMedia writes
-// those bytes below the case's own directory — <workdir>/.saker/media — and returns
-// path+mime+size so the run can append a journal event (kind=media) next to the
-// message/tool_result it belongs to.
-//
-// The ledger schema is untouched: the journal keeps a path, not the bytes, and
-// the evidence admission path still decides what becomes proof. Preserving is
-// best effort by contract: one oversized or unwritable item must not abort the
-// turn, so every failure is returned as an error (errors.Join) while the other
-// media of the same event are still written.
-//
-// This file deliberately does not modify executor.go (a parallel change owns the
-// Run loop); the integration is one call plus emitting Media.Event for each
-// returned medium.
-
 import (
 	"encoding/json"
 	"errors"
@@ -34,52 +14,25 @@ import (
 )
 
 const (
-	// MediaDir is the directory that holds preserved media, relative to the
-	// case's working directory. It lives under the existing .saker area so project
-	// export/import and the workspace sweeps already know it.
 	MediaDir = ".saker/media"
 
-	// MaxMediaBytes bounds one preserved medium (8 MiB). It matches the traffic
-	// body limit: anything larger is streamed by the tool itself, not embedded
-	// in an AOP event, and a huge inline payload would only bloat the case.
 	MaxMediaBytes = 8 << 20
 
-	// MaxMediaTotalBytes bounds everything one event preserves (64 MiB), so a
-	// single tool result with many images cannot fill the disk in one turn.
 	MaxMediaTotalBytes = 64 << 20
 
-	// MediaKind is the journal event kind for a preserved medium. It is a run
-	// event, not a fact: the bytes are raw material until an executor cites them.
 	MediaKind = "media"
 )
 
-// Media is one preserved medium.
-//
-// Path is relative to the case working directory and always uses forward
-// slashes, so a journal row stays portable if the project moves. MIMEType is the
-// harness-declared type (may be empty when the source provided none); Bytes is
-// the number of bytes written.
 type Media struct {
 	Path     string `json:"path"`
 	MIMEType string `json:"mime,omitempty"`
 	Bytes    int    `json:"bytes"`
 }
 
-// PreserveMedia writes the media content of a message or tool_result event to
-// <workdir>/.saker/media/<event-id>-<idx>.<ext>.
-//
-// index is the zero-based order of the media content inside the event, so paths
-// stay unique and stable when the same event is replayed. A URI-only resource is
-// skipped: it is a reference the control plane must not fetch or fabricate. The
-// returned slice holds only media that was actually written; error is non-nil if
-// any medium was rejected (too large, over budget, unwritable), but the written
-// files are still valid and usable.
 func PreserveMedia(workdir string, ev *pb.Event) ([]Media, error) {
 	return preserveMedia(workdir, ev, MaxMediaBytes, MaxMediaTotalBytes)
 }
 
-// preserveMedia is PreserveMedia with injectable limits so the cheap tests can
-// exercise the budget arithmetic without allocating 64 MiB fixtures.
 func preserveMedia(workdir string, ev *pb.Event, maxItem, maxTotal int) ([]Media, error) {
 	if strings.TrimSpace(workdir) == "" {
 		return nil, errors.New("保全媒体需要工作目录")
@@ -98,9 +51,6 @@ func preserveMedia(workdir string, ev *pb.Event, maxItem, maxTotal int) ([]Media
 		resource := media.GetResource()
 		data := resource.GetData()
 		if len(data) == 0 {
-			// A URI is a pointer, not bytes. The control plane does not fetch
-			// remote content on the model's behalf; the reference stays in the
-			// journal's text, not in a fake local copy.
 			continue
 		}
 		if len(data) > maxItem {
@@ -124,10 +74,6 @@ func preserveMedia(workdir string, ev *pb.Event, maxItem, maxTotal int) ([]Media
 	return kept, errors.Join(errs...)
 }
 
-// Event is the journal event the Run loop appends for one preserved medium,
-// attributed to the same session/turn as the event that carried it. The caller
-// emits it next to the message/tool_result event; run attribution is added by
-// the normal journal path, not invented here.
 func (m Media) Event(source *pb.Event) executor.Event {
 	raw, _ := json.Marshal(m)
 	at := time.Now()
@@ -145,8 +91,6 @@ func (m Media) Event(source *pb.Event) executor.Event {
 	}
 }
 
-// eventMedia lists public media content carried by a message or tool_result.
-// Other payloads (usage, traffic extensions, …) never carry media here.
 func eventMedia(ev *pb.Event) []*pb.MediaContent {
 	if ev == nil {
 		return nil
@@ -169,8 +113,6 @@ func contentMedia(contents []*pb.Content) []*pb.MediaContent {
 		if media := content.GetMedia(); media != nil {
 			out = append(out, media)
 		}
-		// Some providers nest tool results inside message content; their
-		// output can carry media too (for example a browser tool's screenshot).
 		if result := content.GetToolResult(); result != nil {
 			out = append(out, contentMedia(result.GetOutput())...)
 		}
@@ -178,9 +120,6 @@ func contentMedia(contents []*pb.Content) []*pb.MediaContent {
 	return out
 }
 
-// mediaEventID turns the harness event id into a safe single path element. The
-// id is opaque protocol data; sanitizing keeps "../" or Windows reserved
-// separators from escaping the media directory.
 func mediaEventID(id string) string {
 	id = strings.TrimSpace(id)
 	var b strings.Builder
@@ -202,9 +141,6 @@ func mediaEventID(id string) string {
 	return out
 }
 
-// mediaExtensions is the deterministic extension table. Not mime.ExtensionsByType:
-// that reads the Windows registry, so the same event would land at a different
-// path on two machines.
 var mediaExtensions = map[string]string{
 	"image/png":        ".png",
 	"image/jpeg":       ".jpg",
@@ -258,9 +194,6 @@ func safeExtension(ext string) string {
 	return ext
 }
 
-// writeMediaFile stages beside the target and renames over it: a reader (the
-// console or a later run) must never see half a preserved medium, even if the
-// control plane dies mid-write.
 func writeMediaFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

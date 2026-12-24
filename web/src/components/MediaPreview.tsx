@@ -4,13 +4,6 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@
 import { api } from '@/lib/api'
 import { mediaKind, mediaKindLabel, mediaPathName } from '@/lib/run-media'
 
-/**
- * One preserved medium (kind=media event). Images render as a thumbnail that
- * opens enlarged; audio/video get a native player with the URL as fallback
- * source; everything else is a link. If the GET fails (file swept, broken
- * permission, non-previewable type) the fallback is an ordinary link, never a
- * silently broken image — the operator can still download the bytes.
- */
 export function MediaPreview({ runID, path }: { runID: string; path: string }) {
   const name = mediaPathName(path)
   const [failed, setFailed] = useState(false)

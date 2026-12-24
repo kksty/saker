@@ -1,7 +1,3 @@
-// The graph's node panel ties back to the run ledger: one line names the latest
-// executor run, its state in the run page's words, its duration and start, and
-// (when the shell provides the route) opens it. It exists for every state, not
-// only for a cancellation.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'

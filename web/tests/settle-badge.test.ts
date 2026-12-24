@@ -1,5 +1,3 @@
-// A declared completion is not a run result: every surface that shows 完成 has
-// to say who settled it, and hover has to name the note and the cited records.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -40,8 +38,6 @@ test('a commander-declared completion is labelled as one, with note, versions an
   assert.match(html, /证据运行：r_9f2/)
 })
 
-// The stored receipt keeps the versions it accepted. A later correction is a
-// warning chip ("依据已变"), not a rewrite of the note or the cited records.
 test('a receipt whose claim moved is marked stale while its original note stays', () => {
   const html = render({
     ...done,

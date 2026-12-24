@@ -1,5 +1,3 @@
-// saker-repair repairs an intent's handoff cursor or its unfinished fact/evidence
-// ingest offline. Run with the control plane stopped; dry-run is default.
 package main
 
 import (
@@ -25,8 +23,6 @@ func main() {
 	}
 }
 
-// run is separate from main so the flag checks, the pause gate and the
-// dry-run/commit boundary can be tested without a real project or stdout.
 func run(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("saker-repair", flag.ContinueOnError)
 	dir := fs.String("project", "", "暂停项目的绝对目录（先停止 saker）")
@@ -36,8 +32,6 @@ func run(args []string, stdout io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	// The directory must be absolute because the fix edits it while saker is
-	// stopped; cursor repair takes a single direction directory name.
 	if !filepath.IsAbs(*dir) || !filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\") {
 		return fmt.Errorf("必须提供 --project 和精确的 --intent")
 	}

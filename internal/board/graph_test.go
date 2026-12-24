@@ -14,9 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The executor's snapshot is raw facts, not the board's port aggregate: same
-// port is not a family, and the program must not hand the agent a grouping it
-// would otherwise have to judge (D54). Nor does it derive a target.
 func TestGraphKeepsRawFactsWithoutPortsOrTargets(t *testing.T) {
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -72,7 +69,6 @@ func TestGraphKeepsRawFactsWithoutPortsOrTargets(t *testing.T) {
 		}
 	}
 
-	// Notes are lifted out of facts; every other kind stays a row.
 	if len(g.Facts) != 3 {
 		t.Fatalf("facts = %d, want 3 (note excluded): %s", len(g.Facts), raw)
 	}
@@ -89,8 +85,6 @@ func TestGraphKeepsRawFactsWithoutPortsOrTargets(t *testing.T) {
 	if cred == nil || len(cred.Evidence) != 1 || cred.Evidence[0] != "../in_done/creds.txt" {
 		t.Fatalf("evidence URI must be case-dir relative: %+v", cred)
 	}
-	// The snapshot carries the summary layer, not the doc: the full text stays in
-	// the ledger and is read by id (docs/17 §3.1).
 	if strings.Contains(raw, "curl -u admin") || strings.Contains(raw, `"doc"`) {
 		t.Fatalf("snapshot carries the fact doc body: %s", raw)
 	}
@@ -116,8 +110,6 @@ func TestGraphKeepsRawFactsWithoutPortsOrTargets(t *testing.T) {
 	}
 }
 
-// A cut must be visible: the totals say how many existed, the flag says the
-// list is short.
 func TestGraphReportsTruncation(t *testing.T) {
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	db := store.DB{}
@@ -169,18 +161,11 @@ func TestGraphIsDeterministic(t *testing.T) {
 	if !bytes.Equal(b1, b2) {
 		t.Fatalf("two snapshots of the same ledger differ:\n%s\n%s", b1, b2)
 	}
-	// Hosts come before services in retention order, and intents stay in
-	// creation order (newest first), not map order.
 	if !strings.Contains(string(b1), `"f_b","kind":"host"`) {
 		t.Fatalf("facts not sorted by retention rank: %s", b1)
 	}
 }
 
-// The snapshot's evidence paths and the handoff's evidence paths must be one
-// convention: the dispatch prompt says a graph path can be copied verbatim into
-// facts.jsonl. If BuildGraph's spelling were refused by ledger.ReadDeclared the
-// whole fact line would be dropped — that is exactly the "路径越界" warning this
-// test guards against (D113).
 func TestGraphEvidencePathsAreDeclarable(t *testing.T) {
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
 	casesRoot := t.TempDir()
@@ -219,7 +204,6 @@ func TestGraphEvidencePathsAreDeclarable(t *testing.T) {
 		t.Fatalf("snapshot carries no evidence path for f_old: %+v", g.Facts)
 	}
 
-	// Copy the snapshot's spelling into a declaration, as the prompt allows.
 	quoted, err := json.Marshal(emitted)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +223,6 @@ func TestGraphEvidencePathsAreDeclarable(t *testing.T) {
 	if len(decl.Warnings) != 0 {
 		t.Fatalf("a graph evidence path produced handoff warnings: %v", decl.Warnings)
 	}
-	// The accepted spelling must name the file the snapshot meant.
 	accepted := filepath.Join(workDir, filepath.FromSlash(decl.Facts[0].Evidence[0]))
 	if _, err := os.Stat(accepted); err != nil {
 		t.Fatalf("accepted path %q does not open the snapshot's file: %v", decl.Facts[0].Evidence[0], err)

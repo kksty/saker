@@ -8,25 +8,12 @@ import {
 } from '@/lib/guardrail'
 import type { Event } from '@/lib/types'
 
-/**
- * One guardrail journal row in the run timeline: `guardrail_decision` (record /
- * review / block) and `guardrail_review` (an intercepted call). The action badge
- * carries the visual language — record is quiet grey, review yellow, block red —
- * and the row spells out the tool and the policy's reason.
- *
- * A pending review is also an actionable approval: when the row names its
- * session and operation, the same confirmation dialog as the approval card is
- * one explicit "查看审批状态…" away. The event alone cannot promise the host
- * still waits, so the buttons appear only after that read; rows without ids stay
- * read-only. `record`/`block` never mount the approval controls.
- */
 export function GuardrailEventRow({
   event,
   sessionID,
   onChanged,
 }: {
   event: Event
-  /** The run's session: required before an approval can target it. */
   sessionID?: string
   onChanged?: () => void
 }) {

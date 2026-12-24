@@ -1,12 +1,5 @@
 package aopexec
 
-// Typed compaction detail: the harness attaches cyber.agent.CompactDetail to
-// compact_end/compact_error status events. The AOP path must record the
-// boundary and the before/after numbers from that extension, not from wording
-// in Status.state. The fixture builds the vendored generated message, so a
-// harness field change is caught by the vendoring gate instead of a hand-copied
-// field number.
-
 import (
 	"testing"
 
@@ -55,9 +48,6 @@ func TestCompactEndMarksTheTurnAndShowsTheBoundary(t *testing.T) {
 	}
 }
 
-// A failed compaction is not a completed one: it records the error and leaves
-// the context size alone, so the next round is not told to continue from a
-// compacted session.
 func TestCompactErrorIsNotACompletedCompaction(t *testing.T) {
 	var res executor.Result
 	res.ContextTokens, res.FinalContextTokens = 120000, 120000
@@ -70,8 +60,6 @@ func TestCompactErrorIsNotACompletedCompaction(t *testing.T) {
 	}
 }
 
-// compact_start carries no detail; an older harness carries none at all. Nil
-// must stay "not reported" instead of being read as a compaction.
 func TestCompactWithoutDetailIsNotInferred(t *testing.T) {
 	plain := &pb.Event{Payload: &pb.Event_Status{Status: &pb.Status{State: "compact_start"}}}
 	if got := event(plain); got.Compact != nil {

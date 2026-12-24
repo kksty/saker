@@ -1,11 +1,5 @@
 package main
 
-// The hub is the only layer that both holds the native IOA observations and knows
-// which project participant owns which session. nativeInbox is the bridge: it
-// returns exactly the saved messages addressed to one participant, in IOA order,
-// starting after that participant's cursor. Delivered rows must stay out, because
-// the harness already handed them to a live session.
-
 import (
 	"encoding/json"
 	"os"
@@ -51,7 +45,6 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 		t.Fatal(err)
 	}
 
-	// A live run window for A makes a message created inside it "delivered".
 	start := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	end := start.Add(time.Minute)
 	run, err := p.Store.AddRun(model.Run{IntentID: a.ID, Node: "local", SessionID: "sess-a"})
@@ -76,21 +69,12 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 		}
 	}
 	records := []ioa.Record{
-		// Delivered: A was live when it was created.
 		record("m-delivered", start.Add(10*time.Second), "sess-b", "sess-a", "活着的会话已收到", nil),
-		// Saved: A had no live run. These are what the next prompt carries.
 		record("m-saved-1", start.Add(-time.Hour), "sess-b", "sess-a", "离线第一条", nil),
 		record("m-saved-2", start.Add(-30*time.Minute), "sess-b", "sess-a", "离线第二条", []string{"m-saved-1"}),
-		// Addressed by the participant id instead of a run session. It must
-		// resolve to A and wait for its next run, not become a dead letter.
 		record("m-pt", start.Add(-15*time.Minute), "sess-b", collab.ParticipantID(a.ID), "按参与者 id 发的告知", nil),
-		// Saved for the commander, not for A.
 		record("m-cmd", start.Add(-20*time.Minute), "sess-b", "sess-cmd", "给指挥官", nil),
-		// A reply addressed to the commander sentinel must reach the same inbox
-		// even though no live commander session is named.
 		record("m-cmd-sentinel", start.Add(-18*time.Minute), "sess-b", commanderSentinel(p.ID), "回复指挥官", nil),
-		// A message whose target is not a project participant is another
-		// project's traffic, not A's inbox.
 		record("m-foreign", start.Add(-10*time.Minute), "sess-a", "sess-b", "A 发给 B", nil),
 	}
 	dir := filepath.Join(root, "ioa")
@@ -129,8 +113,6 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 	if got[1].InReplyTo != "m-saved-1" || got[1].Status != "saved" {
 		t.Fatalf("reply edge = %+v", got[1])
 	}
-	// The after cursor skips through the stored id: the next run only gets what
-	// it has not seen.
 	after, err := h.nativeInbox(k, participant, "m-saved-1")
 	if err != nil {
 		t.Fatal(err)
@@ -138,8 +120,6 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 	if len(after) != 2 || after[0].IOAMessageID != "m-saved-2" || after[1].IOAMessageID != "m-pt" {
 		t.Fatalf("after cursor = %+v, want m-saved-2 and m-pt", after)
 	}
-	// An unknown cursor cannot hide the backlog forever: start from the oldest
-	// retained record.
 	fresh, err := h.nativeInbox(k, participant, "cursor-from-a-lost-log")
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +127,6 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 	if len(fresh) != 3 || fresh[0].IOAMessageID != "m-saved-1" {
 		t.Fatalf("unknown cursor = %+v, want the oldest rows", fresh)
 	}
-	// The commander's saved mail is addressed to the commander, not to the
-	// intent; a participant with no saved mail gets an empty list.
 	if cmd, err := h.nativeInbox(k, collab.CommanderID, ""); err != nil || len(cmd) != 2 || cmd[0].IOAMessageID != "m-cmd" || cmd[1].IOAMessageID != "m-cmd-sentinel" {
 		t.Fatalf("commander inbox = %+v/%v", cmd, err)
 	} else if cmd[1].To != collab.CommanderID {
@@ -159,8 +137,6 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 	}
 }
 
-// No IOA observer is not a broken projection: an audit-only instance has no
-// native mail, so the answer is an empty list instead of an error on every run.
 func TestNativeInboxWithoutAnObserverIsEmpty(t *testing.T) {
 	h := &hub{}
 	got, err := h.nativeInbox(&kit{srv: &api.Server{}}, collab.CommanderID, "")
@@ -169,10 +145,6 @@ func TestNativeInboxWithoutAnObserverIsEmpty(t *testing.T) {
 	}
 }
 
-// A message written at send time for a participant without a live session uses
-// the stable sentinel address and carries its sender attribution in content. The
-// commander's next prompt must read it with the operator as the speaker (and the
-// declared kind), which is what lets a producer retire its ledger row.
 func TestNativeInboxReadsASentinelAddressedProxiedNotice(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -235,10 +207,6 @@ func TestNativeInboxReadsASentinelAddressedProxiedNotice(t *testing.T) {
 	}
 }
 
-// A reply quotes the identity the prompt showed (the envelope event id). The hub
-// resolves it through the same projection the prompt came from, so a native
-// record without a ledger row is still verifiable; an id from another project is
-// not resolvable here.
 func TestLookupNativeMessageResolvesPromptIdentityAndTransportID(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))

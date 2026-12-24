@@ -4,26 +4,12 @@ import { Badge, Callout } from '@cyber/ui'
 import { usageBreakdownView, type UsagePart } from '@/lib/usage-breakdown'
 import type { UsageBreakdown } from '@/lib/types'
 
-/**
- * Read-only project token accounting card (project overview).
- *
- * The main row answers "who spent the tokens": commander, executor (including
- * review/report), and their combined total. The second row keeps the guardrail
- * judge apart (JEV / LLM) — a judge call is not engagement work — and the card
- * ends with the all-in total. Everything comes from model-reported usage: an
- * absent bucket renders "—" with a note; the card never estimates or zero-fills.
- *
- * Compact by default: the summary row carries the three main totals and the
- * detail (input/output/runs per bucket) stays behind a disclosure. It is a card
- * in the existing overview, not a new page or tab.
- */
 export function TokenBreakdownCard({
   breakdown,
   error,
   loading,
 }: {
   breakdown?: UsageBreakdown
-  /** Fetch error (e.g. the API is not deployed yet): degraded, not destructive. */
   error?: string
   loading?: boolean
 }) {
@@ -42,7 +28,7 @@ export function TokenBreakdownCard({
         <span className="ml-auto text-[11px] text-ink-3">不估算、不补零；未上报显示 —</span>
       </div>
 
-      {/* Main row: 指挥官 / 执行者（含复核·报告）/ 合计（指挥官+执行者）. */}
+      { }
       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
         {view.main.map((entry) => (
           <div key={entry.key} className="min-w-0 rounded-lg border border-hairline bg-surface-2/30 px-3 py-2">
@@ -53,7 +39,7 @@ export function TokenBreakdownCard({
         ))}
       </div>
 
-      {/* Second row: judge split, kept apart from engagement work. */}
+      { }
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-hairline pt-2 text-[12px] text-ink-2">
         <span className="text-ink-3">裁判</span>
         {view.judge.map((entry) => (
@@ -80,8 +66,6 @@ export function TokenBreakdownCard({
       )}
 
       {error && (
-        // A not-yet-deployed endpoint is an availability fact, not an alert:
-        // keep the em-dash rows and say why they are not numbers.
         <Callout tone="info" className="mt-2">
           Token 分账暂不可用（{error}）。卡片保留 —，不显示估算值；接口就绪后无需改动即可显示。
         </Callout>

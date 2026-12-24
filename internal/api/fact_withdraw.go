@@ -1,20 +1,5 @@
 package api
 
-// Fact withdrawal: an authoring direction or the operator says "this record
-// should not stand". It is deliberately not a delete and not a review verdict.
-//
-// The ledger keeps the row, its evidence and every earlier version: a later
-// reader can always see what was claimed, who retracted it and why. What
-// changes is usability — a withdrawn assertion cannot be a premise, a goal
-// receipt, a handoff reference or a report finding (model.Fact.Unusable), and
-// the work surfaces stop presenting it as project knowledge.
-//
-// Authority is authorship: a direction may retract its own assertion; the
-// operator may retract any assertion. A review record is not a state, so an
-// earlier pass or reject does not outrank the author's own withdrawal. The
-// commander may not retract someone else's fact — it organizes work and does not
-// own the evidence.
-
 import (
 	"encoding/json"
 	"net/http"

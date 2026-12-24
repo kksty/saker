@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Run Saker from source on Linux/macOS (no build step required).
-#   ./run.sh
-#   HARNESS=/opt/cyber/cyber-harness SCAN=/opt/cyber/cyber-scan ./run.sh
-#   PROJECT=acme-web ./run.sh
 set -euo pipefail
 
 ADDR="${ADDR:-127.0.0.1:8080}"

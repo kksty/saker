@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// Active non-note facts keep their text in ForPrompt because they are the
-// decision material; notes stay redacted as clues, and coverage/ports are
-// omitted for sessions. There is no verified/unverified status to filter on: a
-// fact that is not withdrawn is decision material regardless of its kind.
 func TestForPromptKeepsActiveDecisionFactsAndRedactsNotes(t *testing.T) {
 	v := View{
 		RecentFindings: []Item{
@@ -32,9 +28,6 @@ func TestForPromptKeepsActiveDecisionFactsAndRedactsNotes(t *testing.T) {
 	if got.RecentFindings[1].Title != "T" || got.RecentFindings[1].Summary != "S" {
 		t.Fatalf("active observation hid its text: %+v", got.RecentFindings[1])
 	}
-	// A clue's body stays out of the decision context, but its title and
-	// recorded outcome do not: dropping both turned every dead end into the
-	// same anonymous line, and the next round re-probed it (f_3uyhqjz).
 	note := got.RecentNotes[0]
 	if note.Title != "N" {
 		t.Fatalf("note title was dropped from the decision context: %+v", note)

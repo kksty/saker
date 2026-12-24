@@ -5,18 +5,6 @@ import { ConfirmProvider } from '@cyber/ui'
 import App from './App'
 import './app.css'
 
-/**
- * Platform behaviour the app relies on but cannot express in Tailwind classes,
- * installed once before the first render:
- *
- * - Navigation is instant (see lib/navigation.ts): the console deliberately does
- *   not start View Transitions, so there is no root cross-fade to shorten or to
- *   gate on reduced motion.
- * - A native modal dialog must not let its scroll chain to the inert page
- *   behind it (dialog:modal + ::backdrop), per the platform overlay guidance.
- *   the component library's overlays are Radix today, so this is for any native <dialog>
- *   added later and costs nothing when none is present.
- */
 const PROGRESSIVE_CSS = `
 dialog:modal {
   overscroll-behavior: contain;
@@ -65,13 +53,6 @@ function installProgressiveStyles(): void {
   document.head.append(style)
 }
 
-/**
- * `closedby` is still Limited availability (Safari). Where it is missing, turn
- * `closedby="any"` on a native modal into the documented pointer fallback: only
- * a press *and* release outside the dialog box dismiss it, so selecting text
- * that ends over the backdrop does not close the dialog. Esc/back are native and
- * need no help. The listeners are delegated and inert until such a dialog opens.
- */
 function installClosedByFallback(): void {
   if (typeof document === 'undefined' || typeof HTMLDialogElement === 'undefined') return
   if ('closedBy' in HTMLDialogElement.prototype) return

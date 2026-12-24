@@ -1,25 +1,5 @@
 import type { ReportEvidenceIssue, ReportFindingCitation, ReportPrecheck } from './types.ts'
 
-/**
- * The report trace, read from the precheck the backend already returns.
- *
- * The chain is: 报告 → 结论行(`fact` id) → 事实(`/api/facts/{id}`) → 断言版本与
- * 原始证据. This module only answers two questions the UI used to guess:
- *
- *  - where one fact record lives (a record param on the graph view, so the id is
- *    addressable instead of living only in a click handler);
- *  - what the precheck actually said. A missing `unreported` block is *absent*,
- *    not zero: an older server does not answer it, and printing `0 条` would
- *    claim a fact no report cites when nobody counted.
- *
- * After 4.1b a finding row has no report-side verdict or grade, so nothing here
- * reads those now-removed fields: the report-content helpers are the unreported
- * difference and the evidence problems (`unreportedView` / `evidenceProblems`).
- * `precheckVerdict` is the read state of the precheck request itself (loading /
- * unavailable / running / ok), not a conclusion's verdict.
- */
-
-/** The graph view owns the fact record (`?view=graph&fact=<id>`). */
 export const FACT_VIEW = 'graph'
 
 export function factHref(factID: string): string {
@@ -30,10 +10,6 @@ export interface ReportSource {
   id: string
   claim_version: number
   title: string
-  /** Why the frozen snapshot recorded no valid review for this assertion:
-   *  "not recorded", "the last attempt delivered no verdict", or "only older
-   *  assertions were reviewed". Absent on older snapshots and when a review is
-   *  present. */
   review_gap?: string
 }
 
@@ -48,15 +24,11 @@ export function indexReportSources(snapshot: unknown): Map<string, ReportSource>
     .map(row => [row.id, row]))
 }
 
-/** Use the title recorded for the cited assertion, even if the live ledger later changed. */
 export function reportSourceTitle(sources: ReadonlyMap<string, ReportSource> | undefined, citation: ReportFindingCitation): string | undefined {
   const source = sources?.get(citation.fact)
   return source && source.claim_version === citation.fact_claim_version ? source.title.trim() || undefined : undefined
 }
 
-/** The frozen snapshot's explanation of a missing review record. Only shown for
- *  the cited assertion version: a gap from another version would explain the
- *  wrong claim. */
 export function reportSourceReviewGap(sources: ReadonlyMap<string, ReportSource> | undefined, citation: ReportFindingCitation): string | undefined {
   const source = sources?.get(citation.fact)
   if (!source || source.claim_version !== citation.fact_claim_version) return undefined
@@ -64,19 +36,11 @@ export function reportSourceReviewGap(sources: ReadonlyMap<string, ReportSource>
   return gap || undefined
 }
 
-/** The current report copier uses evidence/<ledger ID>-<basename>. Preserve
- * unknown legacy names verbatim and always keep the original path for links. */
 export function reportEvidenceFileName(path: string): string {
   const basename = path.split('/').filter(Boolean).at(-1) ?? path
   return basename.replace(/^e_[a-z0-9]{7}-(?=.)/, '')
 }
 
-/**
- * One report preview is addressable too (`?view=reports&report=<id>`), because
- * it is the return point of the trace: from a report's finding to its fact, the
- * report id must stay on the history entry so Back reopens that report instead
- * of the bare list. Other params (`case=`) are kept untouched.
- */
 export function withReportParam(search: string, reportID: string | null): string {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
   if (reportID) params.set('report', reportID)
@@ -88,16 +52,13 @@ export function withReportParam(search: string, reportID: string | null): string
 export interface UnreportedFactRef {
   fact: string
   title: string
-  /** Reports that cite this fact at another (or unknown) version. */
   previous: { report: string; claimVersion: number }[]
 }
 
 export interface UnreportedView {
-  /** False when the precheck has no `unreported` block at all. */
   present: boolean
   total: number
   items: UnreportedFactRef[]
-  /** Rows the server holds beyond the ones it returned. */
   hidden: number
   limit: number
   note: string
@@ -124,8 +85,6 @@ export function unreportedView(precheck?: ReportPrecheck | null): UnreportedView
         claimVersion: p.claim_version ?? 0,
       })),
     }))
-  // `total` is the whole set; `items` may be capped by `limit`. Never report
-  // fewer rows than were returned, even if a server under-counts.
   const total = Math.max(raw.total ?? items.length, items.length)
   return {
     present: true,
@@ -140,11 +99,6 @@ export function unreportedView(precheck?: ReportPrecheck | null): UnreportedView
   }
 }
 
-/**
- * What the precheck read amounts to. `unavailable` is its own answer: the
- * console must not treat a failed read as "nothing to warn about" and start a
- * report run as if the check had passed.
- */
 export type PrecheckVerdict =
   | { kind: 'loading' }
   | { kind: 'unavailable'; reason: string }
@@ -161,10 +115,6 @@ export function precheckVerdict(
   return { kind: 'ok', precheck }
 }
 
-/** One generation-time evidence problem, rendered from the structured issue the
- *  report's own verifier returns. The evidence id and its facts stay side by
- *  side: "a file is missing" without "which conclusion rests on it" cannot be
- *  fixed or rejected. */
 export interface EvidenceProblemView {
   id: string
   uri: string

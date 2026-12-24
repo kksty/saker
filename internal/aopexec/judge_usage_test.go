@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// judgeUsageEvent is the AOP event the harness guardrail runtime publishes for
-// one of its own model calls: Emitter=guardrail (JEV) or guardrail-llm, payload
-// Event_Usage. Its tokens are the judge's, not the judged run's.
 func judgeUsageEvent(emitter string, total, in, out int) *pb.Event {
 	return &pb.Event{
 		Id:        "ev-judge-" + emitter,
@@ -27,21 +24,14 @@ func judgeUsageEvent(emitter string, total, in, out int) *pb.Event {
 	}
 }
 
-// TestUsageEmitterSplitIsThreeWay pins the classification: run usage keeps the
-// old path, guardrail usage is JEV, guardrail-llm usage is the LLM judge. The
-// test walks all three through the same mapping and absorb functions the real
-// stream uses, and reads the journal shape back from JSON.
 func TestUsageEmitterSplitIsThreeWay(t *testing.T) {
 	tests := []struct {
-		name    string
-		emitter string
-		// kind/judge of the mapped event.
-		wantKind  string
-		wantJudge string
-		// judge buckets after absorb.
+		name             string
+		emitter          string
+		wantKind         string
+		wantJudge        string
 		wantJEV, wantLLM executor.JudgeUsage
-		// run totals after absorb.
-		wantRunTokens int
+		wantRunTokens    int
 	}{
 		{
 			name: "run own usage", emitter: "",
@@ -86,7 +76,6 @@ func TestUsageEmitterSplitIsThreeWay(t *testing.T) {
 			if res.JudgeJEV != test.wantJEV || res.JudgeLLM != test.wantLLM {
 				t.Fatalf("judge usage = JEV %+v LLM %+v", res.JudgeJEV, res.JudgeLLM)
 			}
-			// A judge's context size must never become the run's context pressure.
 			if ev.Kind == executor.KindJudgeUsage && (res.ContextTokens != 0 || res.ContextWindow != 0) {
 				t.Fatalf("judge context leaked into the run: %+v", res)
 			}
@@ -94,10 +83,6 @@ func TestUsageEmitterSplitIsThreeWay(t *testing.T) {
 	}
 }
 
-// TestJudgeUsageJournalShape: kind=judge_usage carries judge, the documented
-// input/output/total names, the emitter and the session/turn identity — the
-// fields the project breakdown scans for. A run's own usage line keeps kind=usage
-// and carries none of the judge vocabulary.
 func TestJudgeUsageJournalShape(t *testing.T) {
 	jev := event(judgeUsageEvent(executor.EmitterGuardrail, 30, 20, 10))
 	encoded, err := json.Marshal(jev)
@@ -118,7 +103,6 @@ func TestJudgeUsageJournalShape(t *testing.T) {
 			t.Fatalf("judge journal line missing %s: %s", want, encoded)
 		}
 	}
-	// The run's own usage keeps the old shape: no judge keys at all.
 	runUsage := event(&pb.Event{Emitter: "", Payload: &pb.Event_Usage{Usage: &pb.TokenUsage{TotalTokens: 30, InputTokens: 20, OutputTokens: 10}}})
 	encoded, err = json.Marshal(runUsage)
 	if err != nil {
@@ -134,9 +118,6 @@ func TestJudgeUsageJournalShape(t *testing.T) {
 	}
 }
 
-// TestJudgeUsageAccumulatesWithoutTouchingTheRun: a turn is a mix of run calls
-// and judge calls. The judge bucket is a per-call sum; the run keeps exactly the
-// run's own numbers, and the authoritative turn_ended total is still the run's.
 func TestJudgeUsageAccumulatesWithoutTouchingTheRun(t *testing.T) {
 	var res executor.Result
 	absorb(&res, event(judgeUsageEvent("", 100, 80, 20)))
@@ -153,7 +134,6 @@ func TestJudgeUsageAccumulatesWithoutTouchingTheRun(t *testing.T) {
 	if res.JudgeLLM != (executor.JudgeUsage{Tokens: 6, InputTokens: 4, OutputTokens: 2, Calls: 1}) {
 		t.Fatalf("LLM = %+v", res.JudgeLLM)
 	}
-	// The run's own turn_ended total is authoritative and does not move.
 	absorb(&res, executor.Event{Kind: executor.KindTurnEnd, OK: executor.BoolPtr(true), StopReason: "completed", Tokens: 100, InputTokens: 80, OutputTokens: 20, UsageRequests: 1})
 	if res.Tokens != 100 || res.InputTokens != 80 || res.JudgeJEV.Tokens != 42 || res.JudgeLLM.Tokens != 6 {
 		t.Fatalf("turn_ended disturbed the split: %+v", res)

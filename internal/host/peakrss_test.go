@@ -2,9 +2,6 @@ package host
 
 import "testing"
 
-// The unit suffix is asserted, not assumed: a status file whose unit changed
-// would otherwise be multiplied by 1024 into a wrong number that still looks
-// plausible.
 func TestParseVmHWMTakesTheKernelUnit(t *testing.T) {
 	status := []byte("Name:\tpython3\nVmPeak:\t 2000000 kB\nVmHWM:\t  1048576 kB\nVmRSS:\t  1000000 kB\n")
 	got, ok := parseVmHWM(status)
@@ -16,8 +13,6 @@ func TestParseVmHWMTakesTheKernelUnit(t *testing.T) {
 	}
 }
 
-// A missing field is "unavailable", never a zero reading: 0 bytes reads as "it
-// stayed tiny", which is the opposite of what a missing peak means.
 func TestParseVmHWMMissingFieldIsUnavailable(t *testing.T) {
 	for name, status := range map[string]string{
 		"no VmHWM":     "Name:\tpython3\nVmRSS:\t  1000 kB\n",
@@ -38,9 +33,6 @@ func TestParseVmHWMMissingFieldIsUnavailable(t *testing.T) {
 	}
 }
 
-// /proc/<pid>/stat puts a free-form comm in parentheses, and a command name may
-// contain spaces or ')'. Fields after it are therefore located from the last
-// ')', not by index from the start.
 func TestParsePgrpSurvivesCommasAndParentheses(t *testing.T) {
 	stat := []byte("4242 (python3 (poc) run) S 4241 4199 4199 0 -1 4194560")
 	got, ok := parsePgrp(stat)
@@ -64,9 +56,6 @@ func TestParsePgrpRejectsShortOrMalformedStat(t *testing.T) {
 	}
 }
 
-// A host that is not supervising anything answers nil, so the API records
-// nothing; a host that exists but has no live child answers one unavailable
-// entry, so the run's journal still says the sample was attempted.
 func TestChildPeakRSSDistinguishesNoHostFromNoChild(t *testing.T) {
 	var nilHost *Host
 	if got := nilHost.ChildPeakRSS(); got != nil {

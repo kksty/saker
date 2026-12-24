@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-// setProcAttr puts the child in its own process group so cancellation kills
-// the whole tree (agent + tools it spawned), not just the parent.
 func setProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

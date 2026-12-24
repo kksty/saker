@@ -11,10 +11,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// The revision view is the console's read of one fact's assertion versions and
-// the notes that name them. It must be operator-only (old content and review
-// receipts stay out of harness sessions), keep versions oldest-to-newest, and
-// expose effective_at separately from the observation/entry clocks.
 func TestHTTPFactRevisionsExposesVersionsNotesAndEffectiveDate(t *testing.T) {
 	s, st := newCompareServer(t)
 	eff1 := time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)
@@ -64,7 +60,6 @@ func TestHTTPFactRevisionsExposesVersionsNotesAndEffectiveDate(t *testing.T) {
 		t.Fatalf("notebook missing: %+v", out.Direct.Shared)
 	}
 
-	// Session surfacing is absent, like compare/history.
 	req := httptest.NewRequest(http.MethodGet, "/api/facts/"+fact.ID+"/revisions", nil)
 	req = req.WithContext(WithAgentSurface(req.Context()))
 	rec = httptest.NewRecorder()
@@ -72,7 +67,6 @@ func TestHTTPFactRevisionsExposesVersionsNotesAndEffectiveDate(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("session revisions = %d, want 404", rec.Code)
 	}
-	// Unknown fact is a plain 404, not an empty revision list.
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/facts/f_missing/revisions", nil))
 	if rec.Code != http.StatusNotFound {
@@ -80,8 +74,6 @@ func TestHTTPFactRevisionsExposesVersionsNotesAndEffectiveDate(t *testing.T) {
 	}
 }
 
-// The operator fact read embeds Fact and adds the derived withdrawn bit. The
-// custom Fact projection must not swallow that bit when a row is withheld.
 func TestFactJSONKeepsWithdrawnAndWithheldShape(t *testing.T) {
 	at := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)
 	raw, err := json.Marshal(factJSONOf(model.Fact{
@@ -106,7 +98,6 @@ func TestFactJSONKeepsWithdrawnAndWithheldShape(t *testing.T) {
 			t.Fatalf("factJSON leaked %s for withheld row: %s", forbidden, raw)
 		}
 	}
-	// A normal empty-summary row keeps its fields.
 	raw, err = json.Marshal(factJSONOf(model.Fact{ID: "f_y", Kind: "vuln", Title: "正常空摘要", Summary: "", ClaimVersion: 1, CreatedAt: at}))
 	if err != nil {
 		t.Fatal(err)
@@ -120,9 +111,6 @@ func TestFactJSONKeepsWithdrawnAndWithheldShape(t *testing.T) {
 	}
 }
 
-// The participant fact list (/agent/.../api/facts) uses factView. A withheld
-// row there must not differ from the operator shape: identity + withdrawn +
-// withheld only, no zero business values.
 func TestFactViewKeepsWithheldShape(t *testing.T) {
 	at := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)
 	raw, err := json.Marshal(toFactView(model.Fact{

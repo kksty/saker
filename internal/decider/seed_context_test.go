@@ -8,13 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A process restart seeds the pressure from the last commander round. The
-// resumed harness session holds the size the harness reported at that round's
-// END, so a round that compacted must seed FinalContextTokens, not the peak
-// ContextTokens it climbed to before compacting. Seeding the peak made the first
-// round after a restart a spurious 85% handoff; a handoff round deliberately
-// dispatches nothing, and with no run in flight no later event wakes the work it
-// deferred, so the operator's explicit continue ended in an idle project.
 func TestRestartSeedsTheCompactedSizeNotTheOldPeak(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddGoal(model.Goal{Statement: "拿到站点权限或 RCE"}); err != nil {

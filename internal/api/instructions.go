@@ -70,9 +70,6 @@ func (s *Server) createInstruction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.SourceMessageID != "" {
-		// The source is a message record; messages live in IOA, so the projection
-		// is the only place that can prove it exists and who wrote it. The
-		// instruction keeps the id as provenance either way.
 		if src, ok := s.nativeMessageByID(req.SourceMessageID); !ok || src.From != collab.OperatorID {
 			writeErr(w, http.StatusBadRequest, "来源消息不存在或不是操作员的消息")
 			return
@@ -204,13 +201,7 @@ func (s *Server) acknowledgeInstruction(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"acknowledged": true, "run_id": req.RunID, "version": req.Version})
 }
 
-// deliverInstructionNotices writes the one mechanical notice per instruction
-// revision into IOA. The text is a pointer (instruction id and version), not the
-// instruction body; the commander reads the current version itself. There is no
-// ledger notice row: the stable event id makes a replay fold in the projection.
 func (s *Server) deliverInstructionNotices(ctx context.Context, in model.Instruction) {
-	// A live round can finish before draining IOA. Preserve one tracked decision
-	// opportunity for the committed control change; Pause still gates admission.
 	if s.Decider != nil {
 		s.Decider.Wake("operator")
 	}

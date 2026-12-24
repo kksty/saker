@@ -27,9 +27,6 @@ func settingsGET(t *testing.T, h *hub) (settings.View, string) {
 	return view, rec.Body.String()
 }
 
-// offlineRetentionHub is a settings host without a managed local host, with a
-// data dir and a node registry so the generated scan runtime document is
-// actually produced on save. That is the "scan is not running here" case.
 func offlineRetentionHub(t *testing.T) (*hub, string) {
 	t.Helper()
 	h, harness := singleModelHub(t)
@@ -56,9 +53,6 @@ func runtimeYAMLFiles(t *testing.T, dataDir string) []string {
 	return files
 }
 
-// The console reads the effective retention budget plus the metadata its form
-// needs: default, allowed range, whether an operator value exists and where the
-// effective value came from. These names are the front-end contract.
 func TestSettingsTrafficRetentionDefaultView(t *testing.T) {
 	h, _ := singleModelHub(t)
 	view, raw := settingsGET(t, h)
@@ -96,10 +90,6 @@ func TestSettingsTrafficRetentionDefaultView(t *testing.T) {
 	}
 }
 
-// A save changes traffic.body_retention_bytes in the operator cyber.yaml (other
-// traffic fields and the model stay intact), regenerates the scan runtime
-// document, and reports that the setting applies at the next host start because
-// no host is running here.
 func TestSettingsTrafficRetentionSaveOffline(t *testing.T) {
 	h, harness := offlineRetentionHub(t)
 	body := `{"base_url":"http://fast:8080","model":"fast-model",
@@ -148,8 +138,6 @@ func TestSettingsTrafficRetentionSaveOffline(t *testing.T) {
 	}
 }
 
-// Values the harness/console would reject are 400 before anything is written,
-// and an already saved retention budget stays untouched.
 func TestSettingsTrafficRetentionInvalid(t *testing.T) {
 	h, harness := offlineRetentionHub(t)
 	if rec := settingsPUT(t, h, `{"base_url":"http://fast:8080","model":"fast-model","traffic_body_retention_bytes":8589934592}`); rec.Code != http.StatusOK {
@@ -178,9 +166,6 @@ func TestSettingsTrafficRetentionInvalid(t *testing.T) {
 	}
 }
 
-// Saving the model and the retention budget together persists both; a later
-// model-only save (the retention key omitted) must not clear it; an explicit 0
-// removes the override.
 func TestSettingsCombinedSaveKeepsTrafficRetention(t *testing.T) {
 	h, harness := offlineRetentionHub(t)
 	combined := `{"base_url":"http://fast:8080","model":"fast-model","context_window":200000,
@@ -196,8 +181,6 @@ func TestSettingsCombinedSaveKeepsTrafficRetention(t *testing.T) {
 		}
 	}
 
-	// A later model-only save must leave the traffic value and product sections
-	// alone instead of interpreting a missing key as 0 (reset).
 	if rec := settingsPUT(t, h, `{"base_url":"http://fast:8080","model":"fast-model","context_window":200000}`); rec.Code != http.StatusOK {
 		t.Fatalf("model-only save = %d %s", rec.Code, rec.Body.String())
 	}
@@ -208,7 +191,6 @@ func TestSettingsCombinedSaveKeepsTrafficRetention(t *testing.T) {
 		}
 	}
 
-	// Explicit 0 means "use the default", and removes the operator override.
 	rec := settingsPUT(t, h, `{"base_url":"http://fast:8080","model":"fast-model","context_window":200000,"traffic_body_retention_bytes":0}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reset save = %d %s", rec.Code, rec.Body.String())

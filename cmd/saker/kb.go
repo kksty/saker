@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/kb"
 )
 
-// kbEntryResponse is one served entry plus the layer that supplied it. The
-// console needs built-in and instance knowledge told apart; the stored entry
-// JSON itself stays free of instance metadata.
 type kbEntryResponse struct {
 	kb.Entry
 	Origin        string `json:"origin"`

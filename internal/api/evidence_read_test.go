@@ -18,11 +18,6 @@ func jsonObject(t *testing.T, raw []byte) map[string]any {
 	return obj
 }
 
-// The participant list and both fact detail projections must expose the
-// evidence readout: registered count, full declared-original count, declared
-// paths (labelled as declared, because registered entries may be in the set),
-// an explicit incomplete marker and the "per-path gap not recorded" note. The
-// persisted pending_evidence name must not appear on the read wire.
 func TestFactViewAndFactJSONDeclaredEvidenceReadout(t *testing.T) {
 	partial := model.Fact{
 		ID: "f_partial", Kind: "vuln", Title: "部分保全", ClaimVersion: 2,
@@ -89,8 +84,6 @@ func TestFactViewAndFactJSONDeclaredEvidenceReadout(t *testing.T) {
 	}
 }
 
-// Withheld rows are placeholders: even a stale pending path set on the row
-// must not surface any evidence readout in either projection.
 func TestFactViewAndFactJSONWithheldCarryNoEvidenceReadout(t *testing.T) {
 	hidden := model.Fact{
 		ID: "f_hidden", Kind: "vuln", IntentID: "in_1", Title: "旧标题",
@@ -116,8 +109,6 @@ func TestFactViewAndFactJSONWithheldCarryNoEvidenceReadout(t *testing.T) {
 	}
 }
 
-// End-to-end participant HTTP reads: GET /api/facts and GET /api/facts/{id}
-// carry the new fields, not pending_evidence, and withheld rows stay clean.
 func TestAgentHTTPDeclaredEvidenceReadout(t *testing.T) {
 	f := newAgentFixture(t)
 	fact, err := f.p.Store.AddFact(model.Fact{

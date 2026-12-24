@@ -7,7 +7,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// TokenUsage observes consumption. No field is a limit or an admission policy.
 type TokenUsage struct {
 	SubagentSessions  *SubagentSessions `json:"subagent_sessions,omitempty"`
 	SubagentTokens    *int              `json:"subagent_tokens,omitempty"`
@@ -37,7 +36,6 @@ func Tokens(st *store.Store, now time.Time) TokenUsage {
 	childTokens := 0
 	var sessions SubagentSessions
 	for _, r := range st.Runs() {
-		// Tokens is retained on old runs that predate detailed Usage.
 		total := r.Tokens
 		out.Requests += r.Usage.Requests
 		out.MissingUsage += r.Usage.Missing

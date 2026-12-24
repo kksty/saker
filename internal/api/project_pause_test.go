@@ -54,9 +54,6 @@ func TestProjectPausePersistsAndRejectsCommanderWakeAndPartialResume(t *testing.
 	}
 }
 
-// A finished engagement pauses itself: the switch must reach the manifest so a
-// restart does not relaunch it, the reason must say why, and the operator's
-// explicit resume must still work afterwards.
 func TestAutoPausePausesFinishedProjectAndOperatorCanResume(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Decider = decider.NewRunner(s.Store, nil, "")
@@ -79,7 +76,6 @@ func TestAutoPausePausesFinishedProjectAndOperatorCanResume(t *testing.T) {
 	if !m.Get(p.ID).IsPaused() {
 		t.Fatal("auto-pause was not persisted")
 	}
-	// A repeated settle signal is a no-op, not a second pause/cancel.
 	s.AutoPause("again")
 	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != 200 {
 		t.Fatalf("resume after auto-pause: %d %s", rec.Code, rec.Body.String())
@@ -106,10 +102,6 @@ func TestLatePurposeRegistrationIsCanceledAfterProjectPause(t *testing.T) {
 	}
 }
 
-// The whole-project switch is one endpoint on purpose: an operator stopping the
-// engagement must not have to remember "pause the commander here, cancel the
-// runs there". It also has to be reversible — the canceled directions are only
-// pending, not held, so Resume can re-dispatch them.
 func TestProjectPauseStopsDeciderAndResumes(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

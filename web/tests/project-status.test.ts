@@ -1,16 +1,9 @@
-// The overview's first block (lib/project-status.ts).
-//
-// The block reports what the board already says and never rules on 「已收口」:
-// that verdict depends on pending directions, unread messages and a running
-// closeout, so the backend owns it. These cases pin the reading order of
-// "what happens next" and the fact that a pause reason is relayed, not guessed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pendingCount, projectStatusSummary } from '../src/lib/project-status.ts'
 import type { BoardResponse } from '../src/lib/types.ts'
 
 test('missing counts cannot describe an empty queue', () => {
-  // A partial response used to propagate NaN and display the zero-queue hint.
   const partial = board()
   Reflect.deleteProperty(partial.intents, 'pending')
   partial.runs.running = 0
@@ -95,13 +88,6 @@ test('stopped directions are not counted as waiting to be dispatched', () => {
   assert.equal(s.directionsPending, 1)
 })
 
-// The backend's `pending_directions` already excludes parked directions (a
-// parked direction is not an open to-do until it is explicitly reopened), so the
-// console must read that number as-is. The old code subtracted
-// `parked_directions` again; this fixture (pending_directions=1,
-// parked_directions=2) then reported 0 and hid the one direction waiting to be
-// dispatched, while a project with pending_directions=3 would have been
-// under-reported as 1.
 test('the contract already excludes parked directions from the working pending count', () => {
   const s = projectStatusSummary(
     board({
@@ -120,8 +106,6 @@ test('the contract already excludes parked directions from the working pending c
         },
         actions: [],
       },
-      // The server keeps parked directions out of the frontier; the summary
-      // counts only what the frontier carries.
       frontier: [
         { id: 's_live', title: '未停放', status: 'pending', ready: true },
       ],
@@ -132,9 +116,6 @@ test('the contract already excludes parked directions from the working pending c
 })
 
 test('a parked-only project is not described as having queued directions', () => {
-  // pending_directions=0 with parked_directions=2 is the completion stand-by of
-  // a project whose only direction is parked: no note, no queued work, and the
-  // next-step line must not claim there is a 待办意图 waiting.
   const s = projectStatusSummary(
     board({
       project_actions: {
@@ -162,15 +143,10 @@ test('a parked-only project is not described as having queued directions', () =>
     }),
   )!
   assert.equal(s.directionsPending, 0)
-  // The resume refusal may say「没有…待办意图」; what it must not do is report a
-  // positive number of queued directions.
   assert.doesNotMatch(s.nextStep, /[1-9]\d*\s*个待办意图/)
   assert.doesNotMatch(s.nextStep, /[1-9]\d*\s*个意图待派发/)
 })
 
-// board.go sets ready=false for stopped pending directions, which wait for an
-// explicit run/retry/continue rather than a premise check. Only blocked_on means
-// a mounted fact is missing/withdrawn/rejected.
 test('a stopped pending intent without a blocked premise is not reported as blocked', () => {
   const s = projectStatusSummary(
     board({
@@ -186,10 +162,6 @@ test('a stopped pending intent without a blocked premise is not reported as bloc
   assert.match(s.nextStep, /1 个意图的前提需要核对/)
 })
 
-// pending_directions is the resume-side count: it includes running and waiting
-// directions. The next-step line says "待派发", so both must be subtracted or a
-// project with three running directions and nothing queued reads as three
-// directions waiting for dispatch.
 test('running and waiting directions are not reported as queued for dispatch', () => {
   const running = projectStatusSummary(
     board({

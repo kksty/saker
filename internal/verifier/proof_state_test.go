@@ -7,10 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// An omitted proof mode or a legacy "dynamic" whose provenance is unrecorded
-// must not fall into the live re-attack brief. Only an explicitly declared
-// dynamic/static value keeps the old branch; the unrecorded brief asks the
-// reviewer to choose the minimal read from doc/evidence and state the basis.
 func TestProofStateChoosesTheReviewBrief(t *testing.T) {
 	base := model.Fact{Kind: "vuln", Title: "读订单", Doc: "GET /admin"}
 	cases := []struct {

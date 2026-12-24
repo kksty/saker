@@ -27,13 +27,8 @@ func newFocusTestServer(t *testing.T) (*Server, *store.Store) {
 	return New(st, nil, dir, dir), st
 }
 
-// focusIntentFixture creates one direction with a hot premise and a few cold
-// rows, so the API tests exercise all three layers without a model.
 func focusIntentFixture(t *testing.T, st *store.Store) (model.Intent, model.Fact) {
 	t.Helper()
-	// The premise is produced by another direction: a fact cannot be its own
-	// intent's prerequisite, and the structured graph check now rejects that
-	// self-cycle instead of silently accepting a fixture-only shape.
 	producer, err := st.CreateIntent(model.Intent{Title: "premise producer"})
 	if err != nil {
 		t.Fatal(err)
@@ -108,15 +103,11 @@ func TestFocusAPIScopesParticipantToItsOwnIntent(t *testing.T) {
 		}
 	}
 
-	// A query naming another direction is refused, not silently replaced.
 	rr = focusRequest(t, mux, "/api/focus?intent="+other.ID, &identity)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("cross-intent focus = %d %s, want 403", rr.Code, rr.Body.String())
 	}
 
-	// The operator/commander surface has no participant identity and may name
-	// the direction explicitly. The cold layer is project-wide: it is the shared
-	// ledger residue, not another task's hot projection.
 	rr = focusRequest(t, mux, "/api/focus?intent="+other.ID+"&layer=cold", nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("operator focus = %d %s", rr.Code, rr.Body.String())
@@ -208,16 +199,11 @@ func TestFocusAPIPaginatesOneFrozenSnapshot(t *testing.T) {
 		t.Fatalf("walked %d rows, want %d", len(seen), first.Total)
 	}
 
-	// An expired cursor is a conflict, not a fresh page at the live watermark.
 	if rr := focusRequest(t, mux, "/api/focus?intent="+in.ID+"&layer=cold&cursor=not-a-cursor", nil); rr.Code != http.StatusBadRequest {
 		t.Fatalf("invalid cursor = %d %s, want 400", rr.Code, rr.Body.String())
 	}
 }
 
-// The Focus projection caps title and summary before the row reaches the API or
-// the CLI: FocusTitleRunes=160 and FocusSummaryRunes=240, not the 400 runes the
-// harness description used to claim. A reader must see the real clip and its
-// flag, not a 300-rune summary that looks complete.
 func TestFocusAPIClipsTitleAndSummaryToProjectionBudget(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, _ := focusIntentFixture(t, st)
@@ -247,8 +233,6 @@ func TestFocusAPIClipsTitleAndSummaryToProjectionBudget(t *testing.T) {
 	if row == nil {
 		t.Fatalf("projected fact %s missing from cold page: %+v", f.ID, page.Facts)
 	}
-	// The projection keeps FocusTitleRunes/FocusSummaryRunes content runes and
-	// appends one ellipsis when it clips (the same convention as the survey).
 	if want := strings.Repeat("题", retrieval.FocusTitleRunes) + "…"; row.Title != want {
 		t.Fatalf("focus title = %q (%d runes), want %d content runes + ellipsis", row.Title, utf8.RuneCountInString(row.Title), retrieval.FocusTitleRunes)
 	}
@@ -274,7 +258,6 @@ func TestWriteFocusWritesBoundedIndexAndSweepsStalePages(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A previous dispatch left pages the new run must not advertise.
 	if err := os.WriteFile(filepath.Join(dir, "page-9.json"), []byte("old page"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -312,8 +295,6 @@ func TestWriteFocusWritesBoundedIndexAndSweepsStalePages(t *testing.T) {
 		t.Fatalf("manifest advertises the unimplemented resources entry: %s", raw)
 	}
 	if len(manifest.Pages) == 0 || manifest.Indexed != manifest.Hot+manifest.Warm {
-		// Only hot/warm rows are written to disk; cold rows stay queryable
-		// through layer=cold instead of being copied into the case.
 		t.Fatalf("manifest pages = %v indexed = %d hot = %d warm = %d", manifest.Pages, manifest.Indexed, manifest.Hot, manifest.Warm)
 	}
 	foundPremise := false
@@ -353,7 +334,7 @@ func TestFocusPromptNamesTheBoundedIndexAndDeclarationIdentity(t *testing.T) {
 	in, _ := focusIntentFixture(t, st)
 	db := st.Snapshot()
 	prompt := BuildPromptWithFocus(db, in, "", "", "", 0, false, true, "")
-	for _, want := range []string{runInputFile, "不等于", "layer=cold", "$SAKER_BATTLE/facts/", "premises_query"} {
+	for _, want := range []string{runInputFile, "不等于", "saker_facts", "premises_query"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("focus prompt missing %q:\n%s", want, prompt)
 		}
@@ -369,7 +350,6 @@ func TestFocusPromptNamesTheBoundedIndexAndDeclarationIdentity(t *testing.T) {
 	if off := BuildPromptWithFocus(db, in, "", "", "", 0, false, false, ""); strings.Contains(off, runInputFile) {
 		t.Fatal("focus prompt pointer appeared with focus=false")
 	}
-	// Phase 2's declaration identity is a contract sentence, not a workflow.
 	for _, want := range []string{"declaration_id", "observed_at", "execution_context_ref", "同一观察"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("handoff contract missing %q", want)

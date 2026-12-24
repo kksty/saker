@@ -1,15 +1,3 @@
-// Boot skeleton contract.
-//
-// The Suspense fallback is the frame the next page will have (header strip, three
-// metric cards, a list card), so the shell does not jump when the lazy chunk
-// lands. It is deliberately *still*: entrance fades, a sweeping scan beam and
-// staggered lifts used to live here, and they made a switch feel slower than it
-// was — the content was already there, it just spent 200–260ms sliding in.
-//
-// This suite pins the stillness (no motion class, no inline motion override, no
-// JS loop) and the geometry the page lands in. jsdom is not part of the test
-// stack, so the component is rendered with react-test-renderer and inspected as
-// a tree; the stylesheet side is pinned by fa3-app-css.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -26,7 +14,6 @@ interface Node {
 
 const sourcePath = fileURLToPath(new URL('../src/components/PageSkeleton.tsx', import.meta.url))
 
-/** Every motion primitive this component used to opt into. */
 const BANNED_MOTION = ['saker-rise', 'saker-stagger', 'saker-scan-track', 'saker-slide-in', 'saker-live', 'saker-breath', 'saker-ripple']
 
 let server: Awaited<ReturnType<typeof createTestServer>>
@@ -97,8 +84,6 @@ test('nothing in the frame animates into place', async () => {
     for (const token of BANNED_MOTION) {
       assert.equal(hasClass(node, token), false, `\`${token}\` must not be used by the fallback`)
     }
-    // No inline motion override either: a `--saker-i` delay or an `animation`
-    // shorthand on the component would bypass the stylesheet contract.
     const style = node.props.style as Record<string, unknown> | undefined
     assert.equal(style, undefined, 'the fallback declares no inline style')
   })
@@ -108,8 +93,6 @@ test('the loading signal is the design system skeleton, and only that', async ()
   const root = await renderSkeleton()
   const pulse = findAll(root, (node) => hasClass(node, 'animate-pulse'))
   assert.ok(pulse.length >= 4, 'the placeholder blocks are cyber-ui Skeletons')
-  // A pulsing block is a loading affordance, not an entrance: none of them is
-  // also carrying a motion class.
   for (const block of pulse) {
     for (const token of BANNED_MOTION) assert.equal(hasClass(block, token), false)
   }
@@ -163,8 +146,6 @@ test('the component starts no JS motion loop', () => {
   for (const loop of ['setInterval', 'setTimeout', 'requestAnimationFrame']) {
     assert.equal(source.includes(loop), false, `a still skeleton must not need a JS ${loop} loop`)
   }
-  // The design system owns the only animation (the Skeleton pulse); the
-  // component never re-declares keyframes or durations of its own.
   assert.equal(source.includes('@keyframes'), false)
   assert.equal(source.includes('animation:'), false)
   assert.equal(source.includes('!important'), false)

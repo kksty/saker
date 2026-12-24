@@ -11,10 +11,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// The console edits the per-project commander round wall clock through the same
-// PUT as concurrency. A blank value clears the override (inherit the instance
-// --round-timeout), "0" is a deliberate unlimited, and a typo is a 400 that
-// leaves the manifest alone (D91).
 func TestUpdateProjectRoundTimeout(t *testing.T) {
 	m, err := project.Open(t.TempDir())
 	if err != nil {
@@ -45,7 +41,6 @@ func TestUpdateProjectRoundTimeout(t *testing.T) {
 	if raw := m.Get(p.ID).RoundTimeoutRaw(); raw != "10m" {
 		t.Fatalf("manifest override = %q, want 10m", raw)
 	}
-	// The decider uses the override, not the instance default.
 	if got := h.commanderRoundTimeout(m.Get(p.ID)); got != 10*time.Minute {
 		t.Fatalf("effective round timeout = %s, want 10m", got)
 	}
@@ -75,7 +70,6 @@ func TestUpdateProjectRoundTimeout(t *testing.T) {
 		t.Fatalf("a rejected save wrote %q", raw)
 	}
 
-	// "0" is a deliberate unlimited, not "inherit".
 	code, out = put(`{"round_timeout":"0"}`)
 	if code != http.StatusOK {
 		t.Fatalf("zero = %d %v", code, out)
@@ -85,8 +79,6 @@ func TestUpdateProjectRoundTimeout(t *testing.T) {
 	}
 }
 
-// The instance default rides along in the list response so the settings form can
-// say "inherit 15m" instead of guessing.
 func TestProjectsListCarriesInstanceRoundTimeout(t *testing.T) {
 	m, err := project.Open(t.TempDir())
 	if err != nil {

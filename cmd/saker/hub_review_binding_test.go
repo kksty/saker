@@ -43,10 +43,6 @@ func libraryEntry(t *testing.T, lib *vulnlib.Library, sourceID string) vulnlib.E
 	return vulnlib.Entry{}
 }
 
-// The mirror keeps a judgment only while it is bound to the assertion the
-// entry currently mirrors. Correcting v1 to v2 clears the old v1 pass (Review
-// nil) instead of displaying it as current; a new v2 judgment binds to v2, and
-// an older pass never overrides a current reject.
 func TestRecordVulnBindsOnlyCurrentAssertion(t *testing.T) {
 	h, p, lib := newReviewBindingHub(t)
 	f, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "越权读订单", Summary: "v1", DeclaredConfidence: "observed"})
@@ -72,7 +68,6 @@ func TestRecordVulnBindsOnlyCurrentAssertion(t *testing.T) {
 		t.Fatalf("v1 binding = %q, want bound", got)
 	}
 
-	// Same assertion identity, corrected content: v2. The old pass judged v1.
 	moved, err := p.Store.UpdateFact(f.ID, func(row *model.Fact) { row.Summary = "v2" })
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +87,6 @@ func TestRecordVulnBindsOnlyCurrentAssertion(t *testing.T) {
 		t.Fatalf("v2 without review binding = %q, want none", got)
 	}
 
-	// A current v2 reject must win over the older v1 pass.
 	rejectV2, err := p.Store.ReviewFact(model.Review{
 		FactID: f.ID, Verdict: "reject", Notes: "v2 复现失败", VerifierRun: "run-v2-reject",
 		ClaimVersion: moved.ClaimVersion, ClaimHash: moved.ClaimHash, CreatedAt: at.Add(time.Minute),
@@ -110,7 +104,6 @@ func TestRecordVulnBindsOnlyCurrentAssertion(t *testing.T) {
 		t.Fatalf("v2 reject binding = %q, want bound", got)
 	}
 
-	// A newer judgment on the same v2 assertion replaces it, still bound to v2.
 	if _, err := p.Store.ReviewFact(model.Review{
 		FactID: f.ID, Verdict: "pass", Notes: "v2 重跑通过", VerifierRun: "run-v2-pass",
 		ClaimVersion: moved.ClaimVersion, ClaimHash: moved.ClaimHash, CreatedAt: at.Add(2 * time.Minute),
@@ -128,9 +121,6 @@ func TestRecordVulnBindsOnlyCurrentAssertion(t *testing.T) {
 	}
 }
 
-// A judgment of an older assertion (reject / needs_evidence / pass) never lands
-// on the current entry; an attempt on the current assertion is not a judgment
-// either. With no current judgment, Review stays nil.
 func TestRecordVulnOldVersionVerdictsAndAttemptsDoNotBind(t *testing.T) {
 	for _, verdict := range []string{"pass", "reject", "needs_evidence"} {
 		t.Run(verdict, func(t *testing.T) {
@@ -157,8 +147,6 @@ func TestRecordVulnOldVersionVerdictsAndAttemptsDoNotBind(t *testing.T) {
 			if entry.ClaimVersion != moved.ClaimVersion || entry.ClaimHash != moved.ClaimHash {
 				t.Fatalf("entry claim = v%d/%s, want v%d", entry.ClaimVersion, entry.ClaimHash, moved.ClaimVersion)
 			}
-			// An attempt (no judgment) on the current assertion still leaves
-			// Review nil.
 			if _, err := p.Store.ReviewFact(model.Review{
 				Kind: model.ReviewKindAttempt, FactID: f.ID, Verdict: "needs_evidence",
 				Diagnostic: "没有写 review.json", VerifierRun: "run-attempt",
@@ -175,13 +163,8 @@ func TestRecordVulnOldVersionVerdictsAndAttemptsDoNotBind(t *testing.T) {
 	}
 }
 
-// Startup backfill recomputes the binding for a project that still exists (so
-// an old v1 pass clears when the fact moved to v2, and a v2 pass binds). An
-// orphaned entry for a deleted project has no ledger to recompute from; its old
-// unbound review stays as stored and reads as unknown, never as current.
 func TestBackfillRecomputesExistingAndLeavesOrphansUnknown(t *testing.T) {
 	h, p, lib := newReviewBindingHub(t)
-	// A library entry whose project is already gone: old shape, no binding.
 	if _, err := lib.Upsert(vulnlib.Entry{
 		ProjectID: "gone", SourceID: "f_gone", Title: "已删除项目的旧条目",
 		Review: &vulnlib.Review{Verdict: "pass", Notes: "旧判定", CreatedAt: time.Now()},
@@ -208,7 +191,6 @@ func TestBackfillRecomputesExistingAndLeavesOrphansUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Backfill against the current ledger must clear the old v1 pass.
 	h.backfill(p)
 	entry := libraryEntry(t, lib, f.ID)
 	if entry.Review != nil || entry.ClaimVersion != moved.ClaimVersion || entry.ClaimHash != moved.ClaimHash {
@@ -217,7 +199,6 @@ func TestBackfillRecomputesExistingAndLeavesOrphansUnknown(t *testing.T) {
 	if got := entry.ReviewBinding(); got != vulnlib.ReviewBindingNone {
 		t.Fatalf("recomputed v2 binding = %q, want none", got)
 	}
-	// A current v2 judgment binds on the next backfill.
 	if _, err := p.Store.ReviewFact(model.Review{
 		FactID: f.ID, Verdict: "pass", Notes: "v2", VerifierRun: "run-v2",
 		ClaimVersion: moved.ClaimVersion, ClaimHash: moved.ClaimHash,
@@ -234,7 +215,6 @@ func TestBackfillRecomputesExistingAndLeavesOrphansUnknown(t *testing.T) {
 		t.Fatalf("backfilled v2 binding = %q, want bound", got)
 	}
 
-	// The orphaned entry was not touched or guessed into a current binding.
 	orphan := libraryEntry(t, lib, "f_gone")
 	if orphan.Review == nil || orphan.Review.Verdict != "pass" {
 		t.Fatalf("orphan review changed: %+v", orphan.Review)
@@ -247,9 +227,6 @@ func TestBackfillRecomputesExistingAndLeavesOrphansUnknown(t *testing.T) {
 	}
 }
 
-// The HTTP wire must not invent a current binding for an old library entry: the
-// review stays present, its claim_version/claim_hash (and the entry's) are
-// omitted, so API and UI read it as unknown rather than as a current pass.
 func TestServeVulnsOldReviewBindingStaysUnknown(t *testing.T) {
 	lib, err := vulnlib.Open(t.TempDir())
 	if err != nil {

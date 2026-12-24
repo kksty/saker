@@ -9,17 +9,12 @@ import (
 	"testing"
 )
 
-// writeFakeProc lays out one /proc/<pid> directory: stat, status and comm.
 func writeFakeProc(t *testing.T, root string, pid, pgrp int, hwmKB int64, comm string) {
 	t.Helper()
 	dir := filepath.Join(root, fmt.Sprint(pid))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// /proc/<pid>/stat after comm: state, ppid, pgrp, session. The pgrp column
-	// must actually carry pgrp; this fixture used to write pid there, which made
-	// the "tool child" look like its own group leader. The file only builds on
-	// !windows, so the mistake never showed until the suite ran on Linux.
 	stat := fmt.Sprintf("%d (%s) S 1 %d %d 0 -1 0\n", pid, comm, pgrp, pgrp)
 	status := fmt.Sprintf("Name:\t%s\nVmPeak:\t %d kB\nVmHWM:\t %d kB\n", comm, hwmKB, hwmKB)
 	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o644); err != nil {
@@ -33,9 +28,6 @@ func writeFakeProc(t *testing.T, root string, pid, pgrp int, hwmKB int64, comm s
 	}
 }
 
-// The scan node and the interpreter a tool call spawned share a process group;
-// another instance's harness does not. Matching by group is what keeps the
-// sample to this instance's own subtree without matching executable names.
 func TestPeakRSSInGroupsReadsOnlyThisInstancesSubtree(t *testing.T) {
 	root := t.TempDir()
 	writeFakeProc(t, root, 100, 100, 2048, "cyber-scan")
@@ -61,9 +53,6 @@ func TestPeakRSSInGroupsReadsOnlyThisInstancesSubtree(t *testing.T) {
 	}
 }
 
-// A group member whose status vanished between the group scan and the read is
-// reported unavailable, not dropped: the record must show that a sample was
-// attempted and missed.
 func TestPeakRSSInGroupsReportsMembersWithMissingStatus(t *testing.T) {
 	root := t.TempDir()
 	writeFakeProc(t, root, 100, 100, 1024, "cyber-scan")
@@ -89,8 +78,6 @@ func TestPeakRSSInGroupsReportsMembersWithMissingStatus(t *testing.T) {
 	t.Fatalf("member 102 is missing from %+v", peaks)
 }
 
-// A procfs that cannot be read at all is unavailable with the reason; it must
-// never be summarised as "no child process was large".
 func TestPeakRSSInGroupsReportsUnreadableProcRoot(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "not-a-procfs")
 	peaks := peakRSSInGroups(missing, []int{321})
@@ -111,8 +98,6 @@ func TestPeakRSSInGroupsReportsUnreadableProcRoot(t *testing.T) {
 	}
 }
 
-// End to end on this platform: a real child of this test, in its own process
-// group, is sampled through /proc with a non-zero peak.
 func TestPeakRSSReadsALiveChildOnLinux(t *testing.T) {
 	cmd := sleeperCommand()
 	setProcAttr(cmd)

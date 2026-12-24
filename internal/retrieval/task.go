@@ -2,8 +2,6 @@ package retrieval
 
 import "github.com/kksty/saker/internal/store"
 
-// TaskSources follows recorded provenance, including joint prerequisites. It
-// does not infer an entity or choose a tactical direction from prose.
 func TaskSources(db store.DB, intentID string) []string {
 	from := map[string][]string{}
 	producer := map[string]string{}

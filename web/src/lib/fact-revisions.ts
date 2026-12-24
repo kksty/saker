@@ -1,23 +1,3 @@
-// Helpers for the 文档修订对照 (fact revision) view of the fact detail panel.
-//
-// The server read (GET /api/facts/{id}/revisions) returns the assertion versions
-// oldest-to-newest in read order plus every record whose own fields name the
-// fact (the commander notebook among them). This module only arranges that
-// material for reading:
-//
-//   - versions keep the read order and mark the current version; it never sorts
-//     or merges rows by title;
-//   - a note is grouped strictly by the assertion version recorded for THIS fact
-//     id (`claim_versions[fact_id]`): an absent version goes to its own
-//     "未记录" group, a version missing from the read keeps its own explicit
-//     "不存在" group instead of being folded into a nearby version;
-//   - author, written time, note version and note text are shown as recorded,
-//     with gaps named ("作者未记录"/"时间未记录"), never inferred;
-//   - records that are not notes stay in the other-references list, keyed by
-//     record type + record id.
-//
-// Nothing here decides whether a note still applies, and nothing fills an
-// effective date from observation or ledger-entry clocks.
 import type {
   FactCompareDirect,
   FactCompareMention,
@@ -47,7 +27,6 @@ export interface RevisionVersionRow {
   factID: string
   claimVersion: number
   claimVersionKnown: boolean
-  /** The version named by `current_claim_version` (identity, not a content verdict). */
   isCurrent: boolean
   sourceRefText: string
   effectiveKind: CompareEffectiveDate['kind']
@@ -60,7 +39,6 @@ export interface RevisionVersionRow {
   titleText: string
   summaryText: string
   summaryTruncated: boolean
-  /** Set only when the read withheld this version's content; title/summary are empty then. */
   withheldText: string
   side: FactCompareSide
 }
@@ -75,12 +53,9 @@ export interface RevisionNoteRow {
   noteVersionText: string
   text: string
   textLabel: string
-  /** All `claim_versions` entries recorded on the note, or an explicit unknown. */
   claimVersionText: string
-  /** All `record_versions` entries recorded on the note, or an explicit unknown. */
   recordVersionText: string
   intentID?: string
-  /** The assertion version this note recorded for this fact, when it recorded one. */
   referencedVersion?: number
 }
 
@@ -101,7 +76,6 @@ export interface RevisionOtherRow {
   label: string
   fieldsText: string
   atText: string
-  /** Only when the record itself carried a writer (e.g. a notebook); otherwise empty. */
   authorText: string
   text: string
   textLabel: string
@@ -114,14 +88,12 @@ function compareEntryOrder([a]: [string, number], [b]: [string, number]): number
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-/** `claim_versions` as "id@vN" pairs, or an explicit unknown. */
 export function revisionClaimVersionsText(map: Record<string, number> | undefined): string {
   const entries = Object.entries(map ?? {}).sort(compareEntryOrder)
   if (entries.length === 0) return '引用断言版本未记录'
   return entries.map(([id, version]) => `${id}@v${version}`).join('、')
 }
 
-/** `record_versions` as "id@N" pairs (ledger record revisions, not assertion versions). */
 export function revisionRecordVersionsText(map: Record<string, number> | undefined): string {
   const entries = Object.entries(map ?? {}).sort(compareEntryOrder)
   if (entries.length === 0) return '未记录'
@@ -135,11 +107,6 @@ function revisionSourceRefText(side: FactCompareSide): string {
   return sourceRef ? sourceRef : '来源未记录'
 }
 
-/**
- * Version rows in the read's own order (the server returns oldest-to-newest
- * assertion version). The helper deliberately does not sort: the read order is
- * the material the operator compares. `current` is marked by version identity.
- */
 export function revisionVersionRows(
   data: Pick<FactRevisionsResult, 'fact_id' | 'current_claim_version' | 'versions'>,
   format: RevisionTextFormat = identityFormat,
@@ -174,11 +141,6 @@ export function revisionVersionRows(
   })
 }
 
-/**
- * Every record the revisions read returned, in read order. Deduplication uses
- * only the record's own identity (record type + record id), never its label,
- * title or text; two same-named records stay separate rows.
- */
 export function revisionDirectMentions(
   direct: Pick<FactCompareDirect, 'shared' | 'left_only' | 'right_only'> | undefined,
 ): FactCompareMention[] {
@@ -212,14 +174,6 @@ function revisionNoteRow(mention: FactCompareMention, format: RevisionTextFormat
   }
 }
 
-/**
- * Notes grouped by the assertion version they recorded for this fact.
- *
- * Group order: version groups in the read's version order (oldest-to-newest),
- * then the explicit "引用断言版本未记录" group, then one explicit "不存在" group
- * per referenced version this read does not contain. No note is dropped and no
- * note is moved to a version it did not record.
- */
 export function revisionNoteGroups(
   data: Pick<FactRevisionsResult, 'fact_id' | 'current_claim_version' | 'versions' | 'direct_references'>,
   format: RevisionTextFormat = identityFormat,
@@ -292,12 +246,6 @@ export function revisionNoteGroups(
   return groups
 }
 
-/**
- * Direct references that are not notes (intent, handoff, goal, run, playbook,
- * playbook confirmation, review, …). They are listed separately rather than
- * folded into a version group, and are keyed by record type + record id. A
- * handoff's note body is kept and shown by the caller.
- */
 export function revisionOtherReferences(
   data: Pick<FactRevisionsResult, 'direct_references'>,
   format: RevisionTextFormat = identityFormat,

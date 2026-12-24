@@ -8,23 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// RoundProgress records evidence and intent transitions since the previous counted round.
-//
-// It carries three counters instead of one "progress" boolean, because a
-// dead-end note, a scan result and an accepted result all used to look alike:
-//
-//   - Activity is executor motion (the run event counter, tool calls included).
-//     It is never progress: a retry loop has high activity.
-//   - Knowledge is new shared memory (fact rows and evidence rows). A dead-end
-//     note is knowledge — it must be shared — but it is not acceptance.
-//   - Acceptance is new acceptance evidence: a first valid current proof, a
-//     closed direction, or a goal completion receipt.
-//
-// Only Acceptance ends a dry episode. Counting every new fact let one "卡点
-// note" reset the watchdog while the direction produced nothing acceptable
-// (b-02, 2026-11-24). All counters are derived from the journal's write order
-// (Change.Seq / created_at), never from the writer-supplied observed_at, which
-// a late declaration can backfill.
 type RoundProgress struct {
 	Rounds        int
 	Escalate      bool
@@ -37,21 +20,11 @@ type RoundProgress struct {
 	NewReceipts   int
 	NewIntents    int
 	ClosedIntents int
-	// Intent changes accumulated across the current no-progress episode.
-	Opened  int
-	Parked  int
-	Stopped int
+	Opened        int
+	Parked        int
+	Stopped       int
 }
 
-// ObserveDecisionRound records one decision round against the journal watermark
-// the previous round consumed. The watermark and the counter live in Memory,
-// not in the runner, so a restart preserves the count. It writes through
-// flushNoRev because bookkeeping must not wake the commander (the same reason
-// ReviewCursors and the attention checkpoint use it).
-//
-// The caller decides which rounds count. A handoff round deliberately
-// dispatches nothing, and a round that never reached the model is not a
-// decision, so neither may advance this counter (see decider.Runner).
 func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -65,8 +38,6 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 	for _, f := range s.db.Facts {
 		facts[f.ID] = f
 	}
-	// Reviews are appended in ledger order. Find the first qualifying receipt
-	// for each current claim, even if it predates this round's watermark.
 	proved := make(map[string]bool)
 	for i := range s.db.Reviews {
 		review := s.db.Reviews[i]
@@ -90,9 +61,6 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 		case c.Kind == "intent" && c.Operation == "create":
 			out.NewIntents++
 		case c.Kind == "goal" && (c.Operation == "create" || c.Operation == "update"):
-			// A goal receipt is the explicit acceptance record: it must cite
-			// evidence and the facts it rests on. Creation of an unmet goal is
-			// not acceptance.
 			var row model.Goal
 			if json.Unmarshal(c.Value, &row) == nil && row.Met {
 				out.NewReceipts++
@@ -112,26 +80,18 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 			case model.StatusParked:
 				mem.StallParked++
 			case model.StatusPending:
-				// A stopped pending direction (operator/watchdog stop, or the
-				// last run's failure) is work waiting for a decision.
 				if row.StoppedBy != "" || row.StoppedReason != "" {
 					mem.StallStopped++
 				}
 			}
 		}
 	}
-	// Activity is the run event counter delta. The first counted round reports
-	// the ledger's cumulative events: there is no earlier watermark, and a zero
-	// would hide every run that had already moved. The base is durable, so a
-	// restart continues the same delta instead of replaying it.
 	totalEvents := 0
 	for _, r := range s.db.Runs {
 		totalEvents += r.Events
 	}
 	out.Activity = totalEvents - mem.StallActivityBase
 	if out.Activity < 0 {
-		// Runs settled or were reconciled downward across a restart: the old
-		// base is no longer a floor. Re-anchor instead of reporting a negative.
 		out.Activity = 0
 	}
 	mem.StallActivityBase = totalEvents
@@ -142,8 +102,6 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 		mem.StallRounds = 0
 		mem.StallDirections = 0
 		mem.StallParked, mem.StallStopped = 0, 0
-		// A stall episode ends here: the next dry run starts a fresh episode
-		// and may escalate again once it has earned a full limit.
 		mem.StallEscalated = false
 	} else {
 		mem.StallRounds++
@@ -153,8 +111,6 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 	out.Parked, out.Stopped = mem.StallParked, mem.StallStopped
 	out.Rounds = mem.StallRounds
 	if !progressed && limit > 0 && mem.StallRounds >= limit && !mem.StallEscalated {
-		// One visible alert per stall episode: the flag is durable, so neither
-		// the following round nor a restart repeats the same escalation.
 		mem.StallEscalated = true
 		out.Escalate = true
 	}
@@ -166,9 +122,6 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 	return out, s.flushNoRev("memory")
 }
 
-// StallRounds is the durable consecutive no-progress count. It is read when a
-// runner starts so the console shows the reason a direction went quiet before
-// the current process existed.
 func (s *Store) StallRounds() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

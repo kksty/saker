@@ -1,11 +1,5 @@
 package metrics
 
-// P0-5 metric tests: every metric gets a positive case, the failure modes the
-// task names (empty project, schema-inconsistent/canceled/unexecuted data,
-// note/withdrawn rows, missing operator-scope file), and the
-// "structured only, never keyword" boundary. The tests build store.DB values
-// directly so they never read data/ and stay fast.
-
 import (
 	"encoding/json"
 	"reflect"
@@ -43,8 +37,6 @@ func notebookChange(version uint64, writer, runID, state string, written time.Ti
 	return store.Change{Kind: "notebook", ID: collab.CommanderID, Operation: "update", Version: version, At: written, Value: raw}
 }
 
-// ---- 1. handoff receipt valid rate ---------------------------------------
-
 func TestMetricHandoffReceiptValidRatePositiveAndNegative(t *testing.T) {
 	receipt := model.NoteRef{Version: 1, SHA256: store.NoteHash("state-v1"), Writer: collab.CommanderID, RunID: "r_cmd"}
 	run := model.Run{
@@ -68,8 +60,6 @@ func TestMetricHandoffReceiptValidRatePositiveAndNegative(t *testing.T) {
 		t.Fatalf("valid receipt metric = %+v, want 1/1", m)
 	}
 
-	// The ledger, not the decision line, decides: an operator-written note is
-	// not a commander handoff receipt even when the decision log claims one.
 	operator := db
 	operator.Notebooks = []model.Notebook{{ID: collab.CommanderID, NoteRef: model.NoteRef{Version: 1, SHA256: store.NoteHash("state-v1"), Writer: collab.OperatorID}, State: "state-v1"}}
 	operator.Memory = &store.Memory{History: []store.Change{notebookChange(1, collab.OperatorID, "", "state-v1", at(10))}}
@@ -82,7 +72,6 @@ func TestMetricHandoffReceiptValidRatePositiveAndNegative(t *testing.T) {
 		t.Fatalf("missing reason for operator note: %v", m.Breakdown)
 	}
 
-	// SHA mismatch between the run receipt and the stored note is invalid.
 	tampered := db
 	tampered.Runs = []model.Run{{
 		ID: "r_cmd", Purpose: "commander", Status: model.RunDone,
@@ -95,8 +84,6 @@ func TestMetricHandoffReceiptValidRatePositiveAndNegative(t *testing.T) {
 		t.Fatalf("hash mismatch not rejected: %+v", m)
 	}
 
-	// A decision log receipt that disagrees with the ledger NoteRef is invalid:
-	// the log cannot upgrade a different note write into this round's receipt.
 	wrong := receipt
 	wrong.SHA256 = "other"
 	m = findMetric(t, Compute(Snapshot{DB: db, Decisions: []Decision{
@@ -108,8 +95,6 @@ func TestMetricHandoffReceiptValidRatePositiveAndNegative(t *testing.T) {
 }
 
 func TestMetricHandoffReceiptWindowAttemptWithoutReceipt(t *testing.T) {
-	// A commander round during which an operator notebook write happened is a
-	// structured handoff attempt (historical data has no decision handoff flag).
 	db := store.DB{
 		Runs: []model.Run{{
 			ID: "r_cmd", Purpose: "commander", Status: model.RunDone,
@@ -128,13 +113,10 @@ func TestMetricHandoffReceiptWindowAttemptWithoutReceipt(t *testing.T) {
 }
 
 func TestMetricHandoffReceiptUnavailableBoundaries(t *testing.T) {
-	// Empty project: nothing to divide by.
 	m := findMetric(t, Compute(Snapshot{}), KeyHandoffReceiptValidRate)
 	if m.Unavailable != "no_commander_runs" || m.Value != nil {
 		t.Fatalf("empty ledger metric = %+v", m)
 	}
-	// Commander rounds but no structured handoff evidence (old decision log with
-	// only free-text notes): unavailable, not 0 — a keyword guess is forbidden.
 	db := store.DB{Runs: []model.Run{{
 		ID: "r_cmd", Purpose: "commander", Status: model.RunDone,
 		StartedAt: at(0), EndedAt: ptrTime(at(60)),
@@ -145,25 +127,18 @@ func TestMetricHandoffReceiptUnavailableBoundaries(t *testing.T) {
 	}
 }
 
-// ---- 2. operator instruction consumption latency -------------------------
-
-
-
-
-// ---- 3. facts after stop --------------------------------------------------
-
 func TestMetricFactsAfterStopEntityAndTime(t *testing.T) {
 	db := store.DB{Facts: []model.Fact{
 		{ID: "f_before", EntityRef: "host:10.0.0.1", CreatedAt: at(5)},
 		{ID: "f_after", EntityRef: "host:10.0.0.1", CreatedAt: at(11)},
-		{ID: "f_boundary", EntityRef: "host:10.0.0.2", CreatedAt: at(10)}, // equal is not after
+		{ID: "f_boundary", EntityRef: "host:10.0.0.2", CreatedAt: at(10)},
 		{ID: "f_other", EntityRef: "host:10.0.0.3", CreatedAt: at(20)},
 		{ID: "f_no_ref", CreatedAt: at(20)},
 	}}
 	scope := []OperatorScopeEntry{
 		{V: 1, ID: "os_1", Kind: "stop", At: at(10), Actor: collab.OperatorID, EntityRefs: []string{"host:10.0.0.1", "host:10.0.0.2"}},
 		{V: 1, ID: "os_2", Kind: "authorization", At: at(1), Actor: collab.OperatorID, EntityRefs: []string{"host:10.0.0.1"}},
-		{V: 1, ID: "os_3", Kind: "stop", At: at(15), Actor: collab.OperatorID}, // no entity refs: recorded, matches nothing
+		{V: 1, ID: "os_3", Kind: "stop", At: at(15), Actor: collab.OperatorID},
 	}
 	m := findMetric(t, Compute(Snapshot{DB: db, OperatorScope: scope, OperatorScopePresent: true}), KeyFactsAfterStop)
 	if m.Unavailable != "" {
@@ -190,18 +165,12 @@ func TestMetricFactsAfterStopMissingFileIsZeroWithExplanation(t *testing.T) {
 	if m.Denominator != 1 {
 		t.Fatalf("denominator should be all facts, got %d", m.Denominator)
 	}
-	// Present but without stop entries: still 0, differently explained.
 	m = findMetric(t, Compute(Snapshot{DB: db, OperatorScopePresent: true}), KeyFactsAfterStop)
 	if m.Value == nil || *m.Value != 0 || m.Explanation == "" {
 		t.Fatalf("empty sidecar metric = %+v", m)
 	}
 }
 
-// ---- 4. unconsumed active conclusions -------------------------------------
-
-// The key keeps its historical name, but schema 3 counts recorded conclusions
-// (active vuln/cred) instead of the removed "verified" fact state: a withdrawn
-// row is no longer a conclusion, and an active vuln with no review record is.
 func TestMetricUnconsumedActiveConclusions(t *testing.T) {
 	db := store.DB{
 		Facts: []model.Fact{
@@ -232,14 +201,11 @@ func TestMetricUnconsumedActiveConclusions(t *testing.T) {
 		t.Fatalf("consumption attribution = %v", details)
 	}
 
-	// Empty ledger: count is 0 and the denominator says there is nothing to divide.
 	m = findMetric(t, Compute(Snapshot{}), KeyUnconsumedVerifiedFacts)
 	if m.Value == nil || *m.Value != 0 || m.Denominator != 0 || m.Explanation == "" {
 		t.Fatalf("empty ledger metric = %+v", m)
 	}
 }
-
-// ---- 5. direction stall rate ---------------------------------------------
 
 func TestMetricDirectionStallRate(t *testing.T) {
 	db := store.DB{
@@ -251,10 +217,10 @@ func TestMetricDirectionStallRate(t *testing.T) {
 			{ID: "r_executor", Purpose: "", Status: model.RunDone, StartedAt: at(400), EndedAt: ptrTime(at(460))},
 		},
 		Intents: []model.Intent{
-			{ID: "in_new", CreatedBy: collab.CommanderID, CreatedAt: at(30)},       // during r_new
-			{ID: "in_delegated", CreatedBy: "pt_x", CreatedAt: at(40)},             // r_new delegated child
-			{ID: "in_operator", CreatedBy: collab.OperatorID, CreatedAt: at(120)},  // not a commander direction
-			{ID: "in_outside", CreatedBy: collab.CommanderID, CreatedAt: at(1000)}, // outside every window
+			{ID: "in_new", CreatedBy: collab.CommanderID, CreatedAt: at(30)},
+			{ID: "in_delegated", CreatedBy: "pt_x", CreatedAt: at(40)},
+			{ID: "in_operator", CreatedBy: collab.OperatorID, CreatedAt: at(120)},
+			{ID: "in_outside", CreatedBy: collab.CommanderID, CreatedAt: at(1000)},
 		},
 		Notebooks: []model.Notebook{{ID: collab.CommanderID, NoteRef: model.NoteRef{Version: 1, Writer: collab.OperatorID}, State: "s"}},
 		Memory:    &store.Memory{History: []store.Change{notebookChange(1, collab.OperatorID, "", "s", at(210))}},
@@ -263,7 +229,6 @@ func TestMetricDirectionStallRate(t *testing.T) {
 	if m.Unavailable != "" {
 		t.Fatalf("unexpected unavailable: %s", m.Unavailable)
 	}
-	// Non-handoff rounds: r_new (new direction) and r_stall (none) = 1/2.
 	if m.Numerator != 1 || m.Denominator != 2 || m.Value == nil || *m.Value != 0.5 {
 		t.Fatalf("stall metric = %+v, want 1/2", m)
 	}
@@ -275,7 +240,6 @@ func TestMetricDirectionStallRate(t *testing.T) {
 		t.Fatalf("details = %v", details)
 	}
 
-	// All finished rounds are handoff rounds: the main denominator is empty.
 	allHandoff := Snapshot{DB: store.DB{
 		Runs:      []model.Run{{ID: "r_h", Purpose: "commander", Status: model.RunDone, StartedAt: at(0), EndedAt: ptrTime(at(60))}},
 		Notebooks: []model.Notebook{{ID: collab.CommanderID, NoteRef: model.NoteRef{Version: 1, Writer: collab.OperatorID}, State: "s"}},
@@ -289,8 +253,6 @@ func TestMetricDirectionStallRate(t *testing.T) {
 		t.Fatalf("empty reason = %q", m.Unavailable)
 	}
 }
-
-// ---- 6. environment misjudgement ratio -----------------------------------
 
 func TestMetricEnvironmentMisjudgementIsUnavailableNoKeywordClassification(t *testing.T) {
 	base := store.DB{
@@ -307,8 +269,6 @@ func TestMetricEnvironmentMisjudgementIsUnavailableNoKeywordClassification(t *te
 	if m.Denominator != 1 {
 		t.Fatalf("active-conclusion denominator = %d", m.Denominator)
 	}
-	// Changing the note's prose must not change the metric: that is the proof
-	// that no title/summary keyword classification happens.
 	other := store.DB{Facts: []model.Fact{
 		{ID: "f_note", Kind: "note", Title: "完全不同的自由文本", Summary: "DNS resolution failed"},
 		{ID: "f_verified", Kind: "vuln", Title: "别的结论"},
@@ -319,8 +279,6 @@ func TestMetricEnvironmentMisjudgementIsUnavailableNoKeywordClassification(t *te
 		t.Fatalf("prose changed the environment metric: %+v vs %+v", m, m2)
 	}
 }
-
-// ---- 7. review queue and execution timing --------------------------------
 
 func TestMetricReviewQueueAndExecutionTiming(t *testing.T) {
 	five, hundred := int64(5), int64(100)
@@ -337,8 +295,6 @@ func TestMetricReviewQueueAndExecutionTiming(t *testing.T) {
 	if m.Unavailable != "" {
 		t.Fatalf("unexpected unavailable: %s", m.Unavailable)
 	}
-	// Queue measured: 100 (stored) + 5 (stored, canceled in queue) + 2000 (from
-	// timestamps) = 2105 ms over 3 runs.
 	if m.Denominator != 3 || m.Numerator != 2105 {
 		t.Fatalf("queue metric = %+v, want 2105/3", m)
 	}
@@ -352,13 +308,10 @@ func TestMetricReviewQueueAndExecutionTiming(t *testing.T) {
 		t.Fatalf("details = %v", details)
 	}
 
-	// No verifier runs: unavailable, not a fake zero.
 	m = findMetric(t, Compute(Snapshot{}), KeyReviewQueueAndExecutionMS)
 	if m.Unavailable != "no_verifier_runs" {
 		t.Fatalf("no verifier reason = %q", m.Unavailable)
 	}
-	// Verifier runs before timing fields existed: queue unavailable, canceled /
-	// not-executed counts still reported.
 	old := store.DB{Runs: []model.Run{
 		{ID: "v_old", Purpose: "verifier", Status: model.RunDone},
 		{ID: "v_canceled", Purpose: "verifier", Status: model.RunCanceled},
@@ -385,11 +338,7 @@ func TestMetricReviewQueueAndExecutionTiming(t *testing.T) {
 	}
 }
 
-// ---- report contract ------------------------------------------------------
-
 func TestMetricComputeIsStableAndComplete(t *testing.T) {
-	// A snapshot with map-derived details (message kinds) exercises the ordering
-	// that a JSON diff across runs would expose.
 	snap := Snapshot{DB: store.DB{Messages: []model.Message{
 		{ID: "m1", FromParticipantID: collab.OperatorID, CreatedAt: at(0), Kind: "say"},
 		{ID: "m2", FromParticipantID: collab.OperatorID, CreatedAt: at(0), Kind: "directive"},

@@ -1,21 +1,5 @@
 package main
 
-// P4 real-model read-tool comparison on a synthetic Saker project.
-//
-// It is an explicitly-run evaluation, not a CI test: it needs real harness/scan
-// binaries (SAKER_HARNESS_BIN, SAKER_SCAN_BIN), a built saker binary
-// (SAKER_BIN), a key file (P4_KEY_FILE) and the live gateway
-// (P4_UPSTREAM, default OpenCode Go). The harness and Saker control plane are
-// real; only the provider endpoint is reached through a recording forwarder so
-// the run's requests and final answer can be scored. Keys are never logged or
-// written to the results.
-//
-// A excludes `sakerread` (shell/API path); C excludes only the harness
-// benchmark role and uses the native read tools + trimmed Skill; E keeps the
-// full Skill and hides the bash tool definition from the provider request in
-// this recording proxy (the harness still owns bash; P4_STRIP_TOOLS=bash).
-// The Saker source tree selects the Skill/prompt variant.
-
 import (
 	"bufio"
 	"bytes"
@@ -62,19 +46,12 @@ type p4Exchange struct {
 }
 
 type p4Proxy struct {
-	upstream string
-	keys     []string
-	client   *http.Client
-	session  string
-	// stripTools removes named tool definitions from the model-visible request
-	// before forwarding. It is the E-condition control: the harness still owns
-	// bash, but the model sees only the native read tools (and the full Skill).
+	upstream   string
+	keys       []string
+	client     *http.Client
+	session    string
 	stripTools []string
-	// onRequest, when set, observes each model request body after the optional
-	// tool filter and before forwarding. P5 uses it to apply a fixture mutation
-	// between model turns (claim_version change / withdrawal). It must be quick
-	// and must not block on the model; a nil hook leaves P4 behavior unchanged.
-	onRequest func(reqBody []byte)
+	onRequest  func(reqBody []byte)
 
 	mu        sync.Mutex
 	exchanges []p4Exchange
@@ -124,9 +101,6 @@ func (p *p4Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "text/event-stream, application/json")
 		req.Header.Set("Authorization", "Bearer "+key)
-		// The harness only adds OpenCode's routing header when its configured
-		// base URL is opencode.ai itself. This recorder is local, so forward the
-		// same conversation identity on the upstream leg.
 		if strings.Contains(strings.ToLower(p.upstream), "opencode.ai") {
 			req.Header.Set("User-Agent", "cyber-harness/0.x")
 			req.Header.Set("x-opencode-session", p.session)
@@ -401,8 +375,6 @@ func runP4Once(t *testing.T, label string, runIdx int, exclude string) {
 			rec.UsedHTTP = true
 		}
 	}
-	// The final answer is the last assistant text that is not a tool call;
-	// fall back to the last non-empty text when the run stopped on a tool call.
 	answer := ""
 	for i := len(resps) - 1; i >= 0; i-- {
 		if strings.TrimSpace(resps[i].Content) != "" {
@@ -440,11 +412,6 @@ func runP4Once(t *testing.T, label string, runIdx int, exclude string) {
 	}
 }
 
-// p4EnvOption adjusts the isolated P4/P5 evaluation instance without changing
-// any P4 default. P4 callers pass no options, so its environment, skills and
-// process arguments stay exactly as before. P5 uses the options to pass the
-// one arm-selecting environment variable and to install its frozen Skill
-// fixtures instead of the binary's embedded copies.
 type p4EnvOption func(*p4EnvOptions)
 
 type p4EnvOptions struct {
@@ -455,17 +422,10 @@ type p4EnvOptions struct {
 	consoleToken string
 }
 
-// p4WithEnv appends child environment entries (KEY=value) to the harness/scan
-// process environment. Entries are applied after the fixed
-// CYBER_EXCLUDE_TOOLS entry, so an option can override an inherited variable.
 func p4WithEnv(env ...string) p4EnvOption {
 	return func(o *p4EnvOptions) { o.extraEnv = append(o.extraEnv, env...) }
 }
 
-// p4WithFrozenSkills installs the Skill files from dir/<name>/SKILL.md into the
-// instance's .cyber/skills discovery directory instead of the embedded copies.
-// P5 A/B must hand both arms the same frozen Skill bytes, so it passes the
-// fixture directory through this option and records the fixture SHA256.
 func p4WithFrozenSkills(dir string, names ...string) p4EnvOption {
 	return func(o *p4EnvOptions) {
 		o.skillDir = dir
@@ -475,12 +435,6 @@ func p4WithFrozenSkills(dir string, names ...string) p4EnvOption {
 	}
 }
 
-// p4WithConsoleAuth wraps the in-process hub with the production console auth
-// gate. Test hubs otherwise serve /p/<id>/api without the gate, so an executor
-// token on the project base never gets its participant identity attached and
-// session-only read projections (withheld rows, focus/readiness redaction) are
-// not exercised. P4 never passes this option, so its historical behaviour is
-// unchanged; P5 passes it so the real session read matches production.
 func p4WithConsoleAuth(token string) p4EnvOption {
 	return func(o *p4EnvOptions) {
 		o.consoleAuth = true
@@ -488,9 +442,6 @@ func p4WithConsoleAuth(token string) p4EnvOption {
 	}
 }
 
-// installFrozenSkill copies one frozen SKILL.md byte-for-byte into the
-// harness discovery directory. Unlike skills.Install it does not read the
-// embedded assets, so the A/B run cannot drift with the binary's embedded copy.
 func installFrozenSkill(dir, root, name string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, name, "SKILL.md"))
 	if err != nil {

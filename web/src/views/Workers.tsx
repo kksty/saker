@@ -50,7 +50,6 @@ import type {
   WorkersResponse,
 } from '@/lib/types'
 
-/** Structured codes the server may attach; shown as a mono badge next to the prose. */
 function ErrorLine({ error }: { error: unknown }) {
   if (!error) return null
   const code = error instanceof ApiError ? error.code : undefined
@@ -66,8 +65,6 @@ function ErrorLine({ error }: { error: unknown }) {
   )
 }
 
-/** Roster facet: parked directions stay out of the default working view and are
- *  only listed under the explicit 停放 filter where they can be reopened. */
 type WorkerFacet = 'active' | 'running' | 'waiting' | 'stopped' | 'parked' | 'done'
 
 const FACETS: { id: WorkerFacet; label: string }[] = [
@@ -81,19 +78,12 @@ const FACETS: { id: WorkerFacet; label: string }[] = [
 
 function facetOf(w: WorkerView): Exclude<WorkerFacet, 'active'> {
   if (w.status === 'running') return 'running'
-  // Parked is its own bucket, excluded from the working view: it is a recorded
-  // decision to set work aside and stays inspectable/reopenable under 已停放.
   if (w.status === 'parked') return 'parked'
   if (w.status === 'done') return 'done'
   if (workerStopped(w)) return 'stopped'
   return 'waiting'
 }
 
-/**
- * Operator supervision of execution: inspect the roster, stop work and manage
- * model defaults and communication permissions. Workers are projections of
- * intents and their latest runs; they are not a separate staffing model.
- */
 interface WorkerLinks {
   workerIntent?: string | null
   onClearWorker?: () => void
@@ -105,10 +95,7 @@ export function Workers({
   onOpenRun,
   ...links
 }: WorkerLinks & {
-  /** Cross-page link (docs/34 §4): a worker's direction on the graph (`s:<id>`).
-   *  Optional — without it no 图谱 entry is rendered. */
   onOpenGraphIntent?: (intentID: string) => void
-  /** Cross-page link: this worker's latest run on the runs page. Optional. */
   onOpenRun?: (runID: string) => void
 }) {
   const workers = usePoll(api.workers, 4000)
@@ -128,9 +115,7 @@ export function Workers({
             onOpenRun={onOpenRun}
           />
         </div>
-        {/* Policy configuration is not the live roster: it stays at the bottom,
-            collapsed by default, so the page opens on the workers themselves.
-            The panel keeps its own read/save state when expanded. */}
+        { }
         <details className="saker-panel group max-h-[50dvh] shrink-0 overflow-y-auto rounded-xl">
           <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-3 transition-transform group-open:rotate-180" />
@@ -292,11 +277,7 @@ function WorkerRoster({
         </div>
       )}
 
-      {/* Radix sizes the viewport's content wrapper as a table so wide content
-          can scroll sideways. This roster never scrolls sideways, and at 390 the
-          table held each row at its 412px min-content inside a 358px card, which
-          clipped the 图谱/运行 buttons. Block sizing lets the row shrink to the
-          card; the same override is already used by the node panel and vulns. */}
+      { }
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
         <div className="p-2" aria-busy={firstLoad}>
           {firstLoad && <SkeletonList count={4} />}
@@ -334,9 +315,7 @@ function WorkerRoster({
               }
             />
           )}
-          {/* The roster is a real list: `ul/li` gives screen readers a count and
-              a "list of N items" boundary, which the old stack of articles did
-              not. The live region below announces filter results. */}
+          { }
           <ul role="list" className="divide-y divide-hairline" aria-label="执行者名单">
             {filtered.map((w, index) => (
               <WorkerRow
@@ -380,9 +359,6 @@ function WorkerRow({
 }: {
   onOpenIntent?: (id: string) => void
   w: WorkerView
-  /** Guide `defer-rendering-heavy-content`: only rows below the first viewport
-   *  get `content-visibility: auto`; the first rows stay uncontained so the
-   *  containment engine cannot slow down the initial paint. */
   defer: boolean
   selected: boolean
   onSelect: () => void
@@ -400,18 +376,12 @@ function WorkerRow({
   }
   const stopBadge = stopped ? intentStopLabel(stopAsIntent) : ''
   const stopDetail = stopped ? intentStopDetail(stopAsIntent) : ''
-  // A 2px rail carries the semantic colour in a small area; running is live,
-  // stopped pending needs attention.
   const rail = w.running
     ? 'border-l-info/60'
     : stopped
       ? 'border-l-warning/60'
       : 'border-l-transparent'
   return (
-    // `content-visibility: auto` on a roster row is safe here: nothing in this
-    // view measures row geometry (no scroll anchoring / getBoundingClientRect),
-    // and the paired intrinsic size is the two-line collapsed row, so the
-    // scrollbar does not jump while the list is skipped off-screen.
     <li
       data-worker-id={w.intent_id}
       data-selected={selected ? 'true' : undefined}
@@ -570,7 +540,6 @@ function PeerPolicyPanel() {
   const [fail, setFail] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
 
-  // The server is the source of truth; reset the editor whenever it answers.
   useEffect(() => {
     if (!peers.data) return
     setMode(peers.data.mode === 'allowlist' ? 'allowlist' : 'open')

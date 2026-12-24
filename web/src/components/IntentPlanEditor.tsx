@@ -1,12 +1,3 @@
-// Pre-dispatch plan text for one intent: title, description and acceptance
-// criterion. The editor is offered only for a pending intent that has never
-// been dispatched; once a run exists, that run's archived brief is the text the
-// executor actually received, and live changes belong to say/steer.
-//
-// Concurrency: the save carries the edit_version the editor opened with. A stale
-// save answers 409 `intent_edit_conflict`; "载入最新" advances the base and
-// preserves locally changed fields. An intent that acquired a run in the
-// meantime answers 409 `intent_not_editable` and the editor explains the lock.
 import { useState } from 'react'
 import { Badge, Button, Callout, Input, Textarea } from '@cyber/ui'
 import { ApiError, api } from '@/lib/api'
@@ -36,7 +27,6 @@ function changedFields(base: PlanDraft, draft: PlanDraft): Omit<IntentPlanEdit, 
   return changes
 }
 
-/** Mirrors the server gate: only a pending intent with no run can be edited. */
 export function intentPlanEditable(intent: Intent): boolean {
   return intent.status === 'pending' && !intent.run_id && (intent.attempts ?? 0) === 0
 }
@@ -87,7 +77,6 @@ export function IntentPlanEditor({ intent, onSaved }: { intent: Intent; onSaved?
     }
   }
 
-  // Apply local edits to the latest server text before advancing the CAS token.
   async function loadLatest() {
     setBusy(true)
     setError('')

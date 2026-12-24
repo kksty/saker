@@ -2,32 +2,6 @@ package model
 
 import "fmt"
 
-// EvidenceReadout is the read-side summary of a fact's evidence:
-//
-//   - Evidence is the number of registered evidence rows (len(EvidenceIDs)).
-//   - DeclaredEvidence/DeclaredEvidencePaths are present only when the fact row
-//     retains a declaration's resolvable-file path set while the ledger has not
-//     confirmed that all of it was registered (PendingEvidence). "Resolvable-
-//     file" is the boundary: the set holds declared file paths that existed
-//     when the declaration was resolved and that the row keeps while
-//     preservation is unconfirmed. It is NOT the complete set of citations the
-//     writer declared — files that were already missing, URLs and artifact ids
-//     never enter it; they are recorded separately in Fact.Refs and are never
-//     counted as evidence. The count is the size of that retained set, not the
-//     number of unregistered items; the paths may already have registered
-//     entries. The legacy stored JSON field name is still pending_evidence, but
-//     read projections expose it as declared paths and never as a pending
-//     count.
-//   - EvidenceIncomplete says the read-side preservation state of that retained
-//     set is not confirmed complete; it does not say every declared path is
-//     missing or how many are, and it says nothing about Fact.Refs (which have
-//     no original to preserve and are reported on their own).
-//   - EvidenceNote states the uncertainty in plain language: for registered=0
-//     the declaration may simply not have settled yet or preservation may have
-//     failed; when the unregistered items cannot be identified, the ledger does
-//     not record them.
-//
-// This is derived display state, never stored and never part of claimHash.
 type EvidenceReadout struct {
 	Evidence                       int      `json:"evidence"`
 	DeclaredEvidence               int      `json:"declared_evidence,omitempty"`
@@ -37,8 +11,6 @@ type EvidenceReadout struct {
 	EvidenceNote                   string   `json:"evidence_note,omitempty"`
 }
 
-// EvidenceReadout derives the reader-facing evidence summary from the stored
-// fact. It only reads/copies fields and never mutates the fact.
 func (f Fact) EvidenceReadout() EvidenceReadout {
 	out := EvidenceReadout{Evidence: len(f.EvidenceIDs)}
 	declared := len(f.PendingEvidence)

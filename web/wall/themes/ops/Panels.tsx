@@ -7,7 +7,6 @@ import type { ExecutorList, ExecutorRow, FeedRow } from '../../data/adapt.ts'
 
 const pad = (n: number, width: number) => String(n).padStart(width, '0')
 
-/** Upstream shows `floor(height / line)` feed rows and clips the older ones. */
 function useFits(ref: RefObject<HTMLElement | null>, least: number): number {
   const [fit, setFit] = useState(least)
   useEffect(() => {
@@ -55,7 +54,6 @@ export const OpsFeedPanel = memo(function OpsFeedPanel({ rows, facts, intents }:
   )
 })
 
-/** The bar is visible as soon as the run reports any context use (upstream's 4 % floor). */
 function barWidth(ratio: number): string {
   return `${ratio > 0 ? Math.max(4, ratio * 100) : 0}%`
 }

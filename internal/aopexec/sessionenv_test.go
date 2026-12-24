@@ -37,8 +37,6 @@ func TestSessionToolEnvMatchesCaseState(t *testing.T) {
 			t.Fatalf("%s = %q, want %q", key, env[key], value)
 		}
 	}
-	// Native ioa send is open to project sessions: the turn environment must not
-	// carry the harness switch that disables it.
 	if _, ok := env[aop.DisableNativeIOASendEnv]; ok {
 		t.Fatalf("session tool env disables native IOA sending: %v", env)
 	}
@@ -48,8 +46,6 @@ func TestSessionToolEnvMatchesCaseState(t *testing.T) {
 }
 
 func TestSessionToolEnvIsNilWithoutIdentity(t *testing.T) {
-	// A case with no identity for this turn must yield nil, not an environment
-	// with empty values the model could mistake for real ones.
 	if env := sessionToolEnv(t.TempDir()); env != nil {
 		t.Fatalf("missing identity produced %+v", env)
 	}
@@ -58,9 +54,6 @@ func TestSessionToolEnvIsNilWithoutIdentity(t *testing.T) {
 	}
 }
 
-// An explicit SAKER_BIN names the executable the read tools and the shell
-// should call (a test harness or an explicitly launched binary); otherwise the
-// running executable is used.
 func TestSessionToolEnvUsesExplicitBinary(t *testing.T) {
 	dir := t.TempDir()
 	sakerDir := filepath.Join(dir, ".saker")

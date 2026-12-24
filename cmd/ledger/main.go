@@ -1,4 +1,3 @@
-// Command ledger rebuilds derived indexes of an offline current-version ledger.
 package main
 
 import (

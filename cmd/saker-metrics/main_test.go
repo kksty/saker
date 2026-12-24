@@ -1,10 +1,5 @@
 package main
 
-// saker-metrics tests: the read-only guarantee, the stable JSON envelope, and the
-// tolerant sidecar parsing. They build a temporary ledger through the real store
-// so the immutable reader is exercised against a genuine SQLite file; nothing
-// here reads data/.
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -21,9 +16,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// buildProject creates <dir>/ledger.sqlite with a small committed ledger and
-// returns the project directory. It closes the store, so the file is static from
-// the tool's point of view.
 func buildProject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -60,8 +52,6 @@ func buildProject(t *testing.T) string {
 	return dir
 }
 
-// dirFingerprint hashes every file name and byte in dir (one level; the tool
-// only ever reads/writes there).
 func dirFingerprint(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -196,7 +186,7 @@ func TestReadDecisionsToleratesMissingAndMalformed(t *testing.T) {
 {"run_id":"r_2","actions":[{"kind":"intent","id":"in_1"}]}
 
 not-json
-{"run_id":"r_3","handoff":true` // trailing partial line from a crash
+{"run_id":"r_3","handoff":true`
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +258,6 @@ func TestTempCopyFallbackReadsCommittedRows(t *testing.T) {
 	if len(db.Facts) != 1 || len(db.Runs) != 1 || db.Version != store.CurrentSchemaVersion() {
 		t.Fatalf("copy read = %+v", db)
 	}
-	// The source directory still has exactly the files it had before the copy.
 	if _, err := os.Stat(ledger + "-wal"); err == nil {
 		if info, _ := os.Stat(ledger + "-wal"); info.Size() > 0 {
 			t.Fatalf("copy read left source WAL data")
@@ -293,11 +282,6 @@ func TestLedgerNeedsCopy(t *testing.T) {
 	}
 }
 
-// ---- capability-use sources (P3-H) ---------------------------------------
-
-// buildCapabilityProject seeds the temp project with a synthetic run journal
-// and HTTP capture index on top of the real temp ledger, so the CLI path that
-// reads runs/*.jsonl and cases/.http/*.json is exercised end to end.
 func buildCapabilityProject(t *testing.T) string {
 	t.Helper()
 	dir := buildProject(t)
@@ -311,7 +295,6 @@ func buildCapabilityProject(t *testing.T) string {
 		`{"kind":"media","text":".saker/media/e-1.png","raw":{"path":".saker/media/e-1.png","mime":"image/png","bytes":1234},"at":"2026-01-02T03:02:00Z"}`,
 		`{"kind":"guardrail","action":"pending_read","session_id":"s1","at":"2026-01-02T03:03:00Z"}`,
 		`{"kind":"guardrail","action":"resolve","approve":true,"session_id":"s1","at":"2026-01-02T03:04:00Z"}`,
-		// The harness guardrail runtime's own structured verdicts (P4-J).
 		`{"kind":"guardrail_decision","guardrail_action":"block","guardrail_tool":"bash","guardrail_reason":"命令超出白名单","at":"2026-01-02T03:05:00Z"}`,
 		`{"kind":"guardrail_review","guardrail_state":"approved","guardrail_action":"review","guardrail_tool":"bash","guardrail_operation_id":"op-1","at":"2026-01-02T03:06:00Z"}`,
 		`not-json trailing line from a crash`,
@@ -333,14 +316,12 @@ func buildCapabilityProject(t *testing.T) string {
 			t.Fatalf("write capture %s: %v", name, err)
 		}
 	}
-	// Files outside the read extensions must be ignored (and not fingerprinted).
 	if err := os.WriteFile(filepath.Join(runsDir, "notes.txt"), []byte("ignored"), 0o600); err != nil {
 		t.Fatalf("write ignored file: %v", err)
 	}
 	return dir
 }
 
-// treeFingerprint hashes every file below dir, recursively, in a stable shape.
 func treeFingerprint(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -457,8 +438,6 @@ func TestCapabilitySourcesReadEndToEndReadOnly(t *testing.T) {
 }
 
 func TestCapabilitySourcesMissingAreAbsentNotErrors(t *testing.T) {
-	// The plain ledger project has neither runs/ nor cases/.http/: the readers
-	// must report absence and the metrics must fall back to unavailable.
 	dir := buildProject(t)
 	var out, errOut bytes.Buffer
 	if code := run([]string{"--project", dir, "--json"}, &out, &errOut); code != 0 {

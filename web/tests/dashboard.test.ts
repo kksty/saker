@@ -4,21 +4,18 @@ import { fleetLane, runningSummary, capacityReading, cumulativeTokens, minuteUsa
 import type { FleetProject, ProjectInfo, TokenTotals } from '../src/lib/types.ts'
 
 test('the fleet counts neither met nor closed goals as outstanding', () => {
-  // Closed goals are separate from met. Go omits closed when it is zero.
   assert.equal(remainingGoals({ total: 5, met: 2, closed: 2 }), 1)
   assert.equal(remainingGoals({ total: 5, met: 2 }), 3)
   assert.equal(remainingGoals({ total: 1, met: 2 }), undefined)
 })
 
 test('project totals distinguish a reported zero from a missing counter', () => {
-  // A partial response used to poison the whole grid with NaN.
   assert.equal(sumCounts([0, 0]), 0)
   assert.equal(sumCounts([1, undefined]), undefined)
   assert.equal(sumCounts([1, NaN]), undefined)
 })
 
 test('cumulative usage comes from ledger totals and respects unknown usage', () => {
-  // tokens covers only the recent slice, even if the server also has a total.
   const project = { tokens: 14, usage: { total_tokens: 800, known: true } as TokenTotals }
   assert.equal(cumulativeTokens(project), 800)
   assert.equal(cumulativeTokens({ usage: { ...project.usage, known: false } }), undefined)
@@ -27,7 +24,6 @@ test('cumulative usage comes from ledger totals and respects unknown usage', () 
 })
 
 test('live capacity overrides stale project settings, including an uncapped zero', () => {
-  // The board ledger can lag the lifecycle. Do not mix the two readings.
   const runs = { total: 5, running: 1, done: 4, failed: 0, canceled: 0 }
   const project = { max_runs_effective: 5 }
   const capacity = { running: 2, limit: 0 }
@@ -38,7 +34,6 @@ test('live capacity overrides stale project settings, including an uncapped zero
 })
 
 test('run chart uses complete project counters, independent of recent rows', () => {
-  // Partial or inconsistent counters cannot define the arcs of a whole.
   const runs = { total: 8, running: 1, done: 4, failed: 1, canceled: 2 }
   const result = runDistribution([{ runs }, { runs }])
   assert.equal(result?.total, 16)
@@ -47,7 +42,6 @@ test('run chart uses complete project counters, independent of recent rows', () 
 })
 
 test('sparse per-node usage is bucketed on the server clock across projects', () => {
-  // Include the partially elapsed minute, drop older buckets and other nodes.
   const time = '2026-01-01T13:00:15Z'
   const point = { at: '2026-01-01T13:00:00Z', node: 'a', tokens: 30 }
   const projects = [{ token_series: [point, { ...point, node: 'b' }, { ...point, at: '2026-01-01T12:30:00Z' }] },
@@ -62,7 +56,6 @@ test('sparse per-node usage is bucketed on the server clock across projects', ()
 })
 
 test('sorting does not mutate the shared project index or reorder ties', () => {
-  // Switching back to default, and the rail, both use the same index.
   const projects = [{ name: 'P10', running: 1 }, { name: 'P2', running: 1 }, { name: 'P3', running: 3 }] as ProjectInfo[]
   assert.deepEqual(orderProjects(projects, 'running').map(p => p.name), ['P3', 'P10', 'P2'])
   assert.deepEqual(orderProjects(projects, 'name').map(p => p.name), ['P2', 'P3', 'P10'])
@@ -70,7 +63,6 @@ test('sorting does not mutate the shared project index or reorder ties', () => {
 })
 
 test('running totals survive a truncated fleet snapshot and node counts are bounded', () => {
-  // Board.Build caps running rows. There may be more matches on any node.
   const project = {
     intents: { running: 25 }, running: Array.from({ length: 20 }, () => ({ node: 'a' })), recent_runs: [],
   } as FleetProject

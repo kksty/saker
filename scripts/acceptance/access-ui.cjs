@@ -1,5 +1,3 @@
-// Offline access/handoff acceptance. All page HTTP is fulfilled from fixtures;
-// no Saker service, model provider, project data or saved credentials are used.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -128,8 +126,6 @@ async function api(url, request) {
     check('existing browser can be reclaimed without reading or reopening it',order.join(',')==='acquire,open,release,acquire',order);
     await shot('access-handoff-desktop');
 
-    // If a second linked browser is occupied, keep the first operator lease
-    // while reporting which browser needs attention.
     entries.push({id:'ac_blocked',name:'另一个现场',kind:'browser',created_at:now,lease:{id:'bl_active',owner:'pt_worker',state:'held',acquired_at:now}});
     requests[0].request.access_ids.push('ac_blocked');
     await click('刷新访问与交接');

@@ -4,7 +4,6 @@ import { cn } from '@cyber/theme'
 
 export type CalloutTone = 'info' | 'success' | 'warning' | 'destructive' | 'primary' | 'ai'
 
-/* Tint carries the verdict; the text stays ink so it remains readable. */
 const toneFrame: Record<CalloutTone, string> = {
   info: 'border-info/25 bg-info/[0.07]',
   primary: 'border-primary/25 bg-primary/[0.07]',
@@ -25,20 +24,12 @@ const toneIcon: Record<CalloutTone, string> = {
 
 export interface CalloutProps {
   tone?: CalloutTone
-  /** Leading glyph, top-aligned with the first line of the message. */
   icon?: ReactNode
-  /** When set, renders a dismiss (×) button that calls this. */
   onDismiss?: () => void
   className?: string
   children: ReactNode
 }
 
-/**
- * A tinted inline alert box: leading icon + message on a role-coloured surface.
- * Replaces the ~10 hand-rolled `border-{tone}/30 bg-{tone}/10 text-{tone}` boxes
- * across the chat, config and session panels. Use `Badge` / `StatusIndicator`
- * for one-line status pills — Callout is for multi-line notices.
- */
 export function Callout({ tone = 'info', icon, onDismiss, className, children }: CalloutProps) {
   return (
     <div

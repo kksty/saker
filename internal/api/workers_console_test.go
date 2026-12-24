@@ -34,14 +34,10 @@ func consoleCall(t *testing.T, s *Server, method, path, actor string, body any) 
 	return rec
 }
 
-// The console roster sees the whole project and may kill any still-active
-// worker; a finished worker is not killable (kill answers 409).
 func TestConsoleWorkersAndKill(t *testing.T) {
 	f := newWorkerFixture(t)
 	blocking := &blockingExec{}
 	f.srv.Exec = blocking
-	// A worker created by an executor (so ownership would not allow the operator
-	// if the operator were subject to the participant rule).
 	owned, err := f.p.Store.CreateIntent(model.Intent{
 		Title: "执行者创建的 worker", CreatedBy: "pt_in_someone_else",
 	})
@@ -105,9 +101,6 @@ func TestConsoleWorkersAndKill(t *testing.T) {
 	if run.Status != model.RunCanceled || run.CancelCause != model.CancelCauseWorkerKill {
 		t.Fatalf("run = %s/%s", run.Status, run.CancelCause)
 	}
-	// finish writes the run's terminal state first and settles the intent right
-	// after, so "the run is no longer running" is not yet "the intent is
-	// settled": wait for the intent, not for the run.
 	waitFor(t, 5*time.Second, func() bool {
 		got, ok := f.p.Store.GetIntent(owned.ID)
 		return ok && got.Status == model.StatusParked && got.StoppedBy == model.StopActorOperator
@@ -117,7 +110,6 @@ func TestConsoleWorkersAndKill(t *testing.T) {
 		return fmt.Sprintf("killed worker = %s by=%q (run %s/%s)", got.Status, got.StoppedBy, run.Status, run.CancelCause)
 	})
 
-	// A finished worker is a conflict, not a silent kill.
 	rec = consoleCall(t, f.srv, http.MethodPost, "/api/workers/"+finished.ID+"/kill", "", nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("terminal kill: %d %s", rec.Code, rec.Body.String())
@@ -127,8 +119,6 @@ func TestConsoleWorkersAndKill(t *testing.T) {
 	}
 }
 
-// The operator may hang a spawned worker under any still-active direction; an
-// executor-created parent is fine (unlike the participant route).
 func TestWorkerViewCarriesTheParkReason(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -153,8 +143,6 @@ func TestWorkerViewCarriesTheParkReason(t *testing.T) {
 	}
 }
 
-// R6: killing a worker with nothing live settles the direction parked right
-// here — the stop is final without a run for settlement to park.
 func TestKillWorkerWithoutALiveRunParksDirectly(t *testing.T) {
 	f := newWorkerFixture(t)
 	quiet, err := f.p.Store.CreateIntent(model.Intent{Title: "没在跑的 worker"})

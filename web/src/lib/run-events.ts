@@ -2,11 +2,6 @@ import type { Event } from './types.ts'
 
 export interface EventGroup { key: string; turn: number; indices: number[]; call?: Event; result?: Event }
 
-/**
- * 结果只按 call id 与调用配对（协议必带 `ToolResult.call_id`，见
- * `internal/executor/executor.go:105-108`）。没有 id 的结果单独成行，不按出
- * 现顺序去猜它属于哪一次调用——猜错会把一次失败挂到别人头上。
- */
 export function groupRunEvents(events: Event[]): EventGroup[] {
   const groups: EventGroup[]=[]
   let turn=0
@@ -32,10 +27,6 @@ export function groupRunEvents(events: Event[]): EventGroup[] {
 export function eventArguments(event: Event): unknown {
   const raw=event.raw as {tool_call?:{arguments?:unknown};arguments?:unknown}|undefined
   const argumentsValue=raw?.tool_call?.arguments ?? raw?.arguments
-  // journal 里的工具参数是原文，类型是字符串（写入侧 internal/executor/process.go:298 与
-  // internal/aopexec/executor.go:742 都过 executor.PlainToolArguments）。JSON 原样存成
-  // 字符串，这里解析回对象，列表里才按缩进显示、不变成一整行转义文本；非 JSON 的媒体
-  // 类型解析不了，就原样返回，不丢内容。
   if(typeof argumentsValue==='string'){
     try {return JSON.parse(argumentsValue)}catch{return argumentsValue}
   }
@@ -44,11 +35,6 @@ export function eventArguments(event: Event): unknown {
 
 export type EventOutcome = 'ok' | 'failed' | 'unknown'
 
-/**
- * 结果三态。缺 `ok` 既不算成功也不算失败：后端 `executor.NotOK()` 只认显式 `false`，
- * 而新写入的每条 tool_result 都写 `ok`——缺它只意味着这行不是当前形态（旧格式或不
- * 适用），按「未知」显示，不猜成失败。
- */
 export function eventOutcome(event: Event): EventOutcome {
   if(event.kind==='error'||event.kind==='warning')return 'failed'
   if(event.kind==='tool_result'){
@@ -75,8 +61,6 @@ export function runEventMetrics(events: Event[]) {
   return {events:events.length,perMinute:seconds>0?Math.round(events.length*60/seconds):undefined,completed:completed.length,failures:completed.filter(eventFailed).length,unknown:completed.filter(e=>eventOutcome(e)==='unknown').length}
 }
 
-// Match the whole event group so a hit in a result keeps the paired call visible.
-// Only journal text and identifiers are searched, never stringified raw payloads.
 export function filterEventGroups(
   groups: EventGroup[], events: Event[], filter: string, query: string, focusIndex: number | null,
 ): EventGroup[] {

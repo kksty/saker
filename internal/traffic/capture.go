@@ -16,30 +16,20 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Capture preserves an observed exchange. Attribution comes from the event's
-// accepted run and typed operation reference, never from URL/time guessing.
 type Capture struct {
-	Ref       string    `json:"ref"`
-	RunID     string    `json:"run_id"`
-	IntentID  string    `json:"intent_id"`
-	SessionID string    `json:"session_id,omitempty"`
-	EventID   string    `json:"event_id"`
-	FlowID    string    `json:"flow_id"`
-	Method    string    `json:"method"`
-	URL       string    `json:"url"`
-	Status    int32     `json:"status"`
-	At        time.Time `json:"at"`
-	Complete  bool      `json:"complete"`
-	Error     string    `json:"error,omitempty"`
-	// PreviewOnly means the body bytes were never persisted by the scan node
-	// (local body storage disabled or unavailable), so the console must label
-	// what it shows as a bounded preview, not the exchange's original bytes.
-	PreviewOnly bool `json:"preview_only"`
-	// Truncated means the stored/forwarded body is shorter than the observed
-	// one. Both flags are derived from the harness's Flow.Error text ("body
-	// truncated (x/y bytes retained)", "(preview only; …)"); legacy captures
-	// whose JSON predates the fields are read as false and reconciled from the
-	// preserved Error text.
+	Ref           string         `json:"ref"`
+	RunID         string         `json:"run_id"`
+	IntentID      string         `json:"intent_id"`
+	SessionID     string         `json:"session_id,omitempty"`
+	EventID       string         `json:"event_id"`
+	FlowID        string         `json:"flow_id"`
+	Method        string         `json:"method"`
+	URL           string         `json:"url"`
+	Status        int32          `json:"status"`
+	At            time.Time      `json:"at"`
+	Complete      bool           `json:"complete"`
+	Error         string         `json:"error,omitempty"`
+	PreviewOnly   bool           `json:"preview_only"`
 	Truncated     bool           `json:"truncated"`
 	RequestBytes  int            `json:"request_bytes"`
 	ResponseBytes int            `json:"response_bytes"`
@@ -72,8 +62,6 @@ func SaveCapture(cases, runID, intentID, sessionID, eventID string, flow *native
 		return Capture{}, err
 	}
 	base := captureBase(cases, r.Ref)
-	// A committed index with a missing body is damaged data, not permission to
-	// replace the first observation under the same stable identity.
 	if _, err := os.Stat(base + ".json"); err == nil {
 		return Capture{}, fmt.Errorf("HTTP 原件丢失，保留已有观察：%s", r.Ref)
 	} else if !os.IsNotExist(err) {
@@ -101,10 +89,6 @@ func SaveCapture(cases, runID, intentID, sessionID, eventID string, flow *native
 	return r, nil
 }
 
-// deriveBodyFlags translates the harness's own flow error prose into the two
-// booleans the console needs. Keep this the only derivation: Save, Read and List
-// all call it, so a legacy index row (whose JSON has no flags) still reports the
-// truth already present in its preserved Error text.
 func (r *Capture) deriveBodyFlags() {
 	r.PreviewOnly = strings.Contains(r.Error, "preview only")
 	r.Truncated = strings.Contains(r.Error, "body truncated")
@@ -191,8 +175,6 @@ func ListCaptures(cases, query, run string, offset, limit int) ([]Capture, int, 
 		if err := json.Unmarshal(b, &r); err != nil {
 			return nil, 0, err
 		}
-		// Legacy index rows carry no flags; the preserved Error text still says
-		// whether the body was a preview or truncated, so derive them here too.
 		r.deriveBodyFlags()
 		if run != "" && r.RunID != run {
 			continue

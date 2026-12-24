@@ -1,11 +1,5 @@
 package main
 
-// The console's project message view is a projection of the hub's IOA
-// observations: session ids are opaque, so the projection must map them through
-// the project's own session markers and run history before it can say who spoke
-// to whom, whether the target session was live, and which message a reply
-// answers.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -58,7 +52,6 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 	writeSessionMarker(t, p.CaseDir, a.ID, "sess-a")
 	writeSessionMarker(t, p.CaseDir, b.ID, "sess-b")
 
-	// B had a live run at the time the first message was created; A did not.
 	start := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	end := start.Add(time.Minute)
 	live, err := p.Store.AddRun(model.Run{IntentID: b.ID, Node: "local", SessionID: "sess-b"})
@@ -72,7 +65,6 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// A rotated-away session must still attribute through run history.
 	old, err := p.Store.AddRun(model.Run{IntentID: a.ID, Node: "local", SessionID: "sess-a-old"})
 	if err != nil {
 		t.Fatal(err)
@@ -107,18 +99,12 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e5",
 				Source: ioa.Address{SessionID: "sess-a"}, Target: ioa.Address{SessionID: "sess-b"}},
 			Content: map[string]any{"content_type": "checkpoint", "step": float64(2)}},
-		// Native `ioa send` may address the participant id directly. It is a
-		// stable address, not a live session: the row must resolve to the
-		// participant and stay "saved" for its next run.
 		{Seq: 6, IOAMessageID: "m6", CreatedAt: at.Format(time.RFC3339Nano),
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e6",
 				Source: ioa.Address{SessionID: "sess-b"}, Target: ioa.Address{SessionID: collab.ParticipantID(a.ID)}},
 			Content: map[string]any{"text": "按参与者 id 发的告知"}},
 	}
 	msgs := projectMessages(&kit{proj: p, srv: srv}, records)
-	// m4 is a record from another project's session with no address of this
-	// project; it must not enter the project conversation at all (the raw
-	// instance observation list still shows it).
 	if len(msgs) != 5 {
 		t.Fatalf("projected %d messages, want 5: %+v", len(msgs), msgs)
 	}
@@ -130,8 +116,6 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 		t.Fatalf("m4 foreign message entered the project projection: %+v", byID["m4"])
 	}
 	first := byID["m1"]
-	// The source address may name a different node. The console needs the IOA
-	// record's sender field, and older records may have no sender at all.
 	if first.SenderNode != "observed-node" || byID["m2"].SenderNode != "" {
 		t.Fatalf("sender nodes: m1=%q m2=%q", first.SenderNode, byID["m2"].SenderNode)
 	}
@@ -158,8 +142,6 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 	if byID["m3"].From != collab.ParticipantID(a.ID) {
 		t.Fatalf("m3 sender from a rotated session = %+v", byID["m3"])
 	}
-	// A checkpoint has no text; the projection keeps its content instead of an
-	// empty row so the console can show what was recorded.
 	checkpoint := byID["m5"]
 	if checkpoint.ContentType != "checkpoint" || checkpoint.Text == "" {
 		t.Fatalf("m5 checkpoint = %+v", checkpoint)
@@ -169,13 +151,6 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 	}
 }
 
-// The hub observes IOA for the whole instance, so two projects read the same
-// record stream. A record belongs to a project only through an address that
-// project alone can own. commander, operator and ledger are the same participant
-// ids in every project: letting one of them prove membership made every
-// project's conversation show the other's messages (the 通信 page crossed), and
-// a bare `commander` target even put another project's executor result into this
-// project's native inbox.
 func TestProjectionScopesSharedIORecordsToTheirOwnProject(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -208,36 +183,25 @@ func TestProjectionScopesSharedIORecordsToTheirOwnProject(t *testing.T) {
 
 	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
 	records := []ioa.Record{
-		// Saker-proxied operator → commander, in this project. The project-scoped
-		// sentinels are the membership proof.
 		{Seq: 1, IOAMessageID: "own-proxy", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e-own-proxy",
 				Source: ioa.Address{SessionID: operatorSentinel(own.ID)},
 				Target: ioa.Address{SessionID: commanderSentinel(own.ID)}},
 			Content: map[string]any{"text": "本项目操作员发言", "saker_from": collab.OperatorID}},
-		// The same kind of record for another project. Its saker_from is the
-		// shared operator id, so only the sentinels can tell the projects apart.
 		{Seq: 2, IOAMessageID: "other-proxy", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e-other-proxy",
 				Source: ioa.Address{SessionID: operatorSentinel(other.ID)},
 				Target: ioa.Address{SessionID: commanderSentinel(other.ID)}},
 			Content: map[string]any{"text": "别项目操作员发言", "saker_from": collab.OperatorID}},
-		// A ledger notice to the other project's intent. ledger is a shared
-		// sender id; the target session/task id is what scopes it.
 		{Seq: 3, IOAMessageID: "other-ledger", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e-other-ledger",
 				Target: ioa.Address{SessionID: "other-intent-session", TaskID: otherIntent.ID}},
 			Content: map[string]any{"text": "别项目的账本通知", "saker_from": model.NoticeSenderID}},
-		// The other project's executor reports to the bare `commander` role.
-		// That id exists in every project, so it resolves for display in the
-		// record's own project but must not make the record this project's.
 		{Seq: 4, IOAMessageID: "other-result", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventTaskResult, ID: "e-other-result",
 				Source: ioa.Address{SessionID: "other-intent-session"},
 				Target: ioa.Address{SessionID: collab.CommanderID}},
 			Content: map[string]any{"text": "别项目的执行者结果"}},
-		// This project's executor reports to the bare operator role. The source
-		// session proves membership; the shared target still resolves.
 		{Seq: 5, IOAMessageID: "own-report", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventTaskResult, ID: "e-own-report",
 				Source: ioa.Address{SessionID: "own-intent-session"},
@@ -295,11 +259,6 @@ func TestProjectionScopesSharedIORecordsToTheirOwnProject(t *testing.T) {
 	}
 }
 
-// A Saker-proxied message has no live source session of its own, so who spoke
-// rides in the record's non-protocol content (saker_from) and the target may be
-// a stable sentinel or a task id instead of a session. The projection must
-// resolve both without guessing: a session address wins, the sentinel/task id
-// are fallbacks, and an unfamiliar sender stays unlabelled.
 func TestProjectionAttributesProxiedSendersAndFallbackTargets(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -321,43 +280,30 @@ func TestProjectionAttributesProxiedSendersAndFallbackTargets(t *testing.T) {
 
 	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
 	records := []ioa.Record{
-		// Operator message addressed to an intent with no live session: the
-		// stable sentinel plus the task id name the same participant.
 		{Seq: 1, IOAMessageID: "m1", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e1",
 				Target: ioa.Address{SessionID: "saker:intent:" + a.ID, TaskID: a.ID}},
 			Content: map[string]any{"text": "操作员指令", "kind": "say", "saker_from": collab.OperatorID}},
-		// Commander message: saker:commander is the placeholder for its session.
 		{Seq: 2, IOAMessageID: "m2", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e2",
 				Target: ioa.Address{SessionID: commanderSentinel(p.ID)}},
 			Content: map[string]any{"text": "指挥官提问", "kind": "question", "saker_from": collab.CommanderID}},
-		// Task id only, and a sender Saker does not know: the target resolves,
-		// the sender stays unlabelled instead of being guessed.
 		{Seq: 3, IOAMessageID: "m3", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e3",
 				Target: ioa.Address{TaskID: a.ID}},
 			Content: map[string]any{"text": "匿名来源", "saker_from": "pt_unknown"}},
-		// The operator has no model session; saker:operator still resolves to
-		// the operator participant for the console.
 		{Seq: 4, IOAMessageID: "m4", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e4",
 				Target: ioa.Address{SessionID: operatorSentinel(p.ID)}},
 			Content: map[string]any{"text": "给操作员", "saker_from": collab.CommanderID}},
-		// A mechanical fact notice: the sender is the ledger, not a person, and
-		// the console still names it (kind=fact_notice).
 		{Seq: 5, IOAMessageID: "m5", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e5",
 				Target: ioa.Address{SessionID: "saker:intent:" + a.ID, TaskID: a.ID}},
 			Content: map[string]any{"text": "f_a v2", "saker_from": model.NoticeSenderID, "kind": model.NoticeKindFact}},
-		// A Saker-proxied record carries the sender participant's sentinel in
-		// the envelope source. It is the replyable address, so it wins over the
-		// content's display attribution when the two disagree.
 		{Seq: 6, IOAMessageID: "m6", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e6",
 				Source: ioa.Address{SessionID: commanderSentinel(p.ID)}},
 			Content: map[string]any{"text": "指挥官发言", "saker_from": collab.OperatorID}},
-		// A reply addressed to the commander sentinel resolves to the commander.
 		{Seq: 7, IOAMessageID: "m7", CreatedAt: at,
 			Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "e7",
 				Source: ioa.Address{SessionID: "sess-a"}, Target: ioa.Address{SessionID: commanderSentinel(p.ID)}},
@@ -495,11 +441,6 @@ func TestProjectIOAEndpointServesTheProjectedMessages(t *testing.T) {
 	}
 }
 
-// A v1 task.result is a readable record too. Saker writes one when an executor
-// reports a result while the target has no live run; dropping it from the
-// projection made that result invisible to the next prompt. The commander
-// sentinel must also resolve before the project has ever run a commander round,
-// or a message sent in that window is lost.
 func TestProjectionKeepsOfflineTaskResultsAndResolvesTheCommanderSentinel(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))

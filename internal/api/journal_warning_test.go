@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// An anomaly named on an event must reach the run's warning banner once, not
-// once per event: one malformed payload can recur across many tool calls, and a
-// banner that repeats it is noise the operator learns to ignore.
 func TestRunWarningDedupesByReason(t *testing.T) {
 	s, st := redactTestServer(t)
 	run, err := st.AddRun(model.Run{Node: "local"})

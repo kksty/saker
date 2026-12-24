@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A delivery is prompt input, not an audit export. The ledger envelope
-// (transaction/at/position) and a create row's schema-sized field list say how
-// the write was stored, not what changed; a measured 20-create delivery spent
-// ~4 KB repeating the same ten column names. An update keeps its field list
-// because there it is the news.
 func TestDeliveryDropsLedgerEnvelopeAndCreateFieldLists(t *testing.T) {
 	s := ledger(t)
 	created, err := s.AddFact(model.Fact{Kind: "note", Title: "before"})
@@ -65,8 +60,6 @@ func TestSessionDeliveryRechecksWithdrawnFactOnReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A review record must stay out of the delivery: it is a record beside the
-	// fact, not fact content.
 	if _, err := s.ReviewFact(model.Review{FactID: kept.ID, Verdict: "pass", Notes: "private receipt marker"}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +97,6 @@ func TestSessionDeliveryRechecksWithdrawnFactOnReplay(t *testing.T) {
 	}
 }
 
-// The survey is a summary layer, not a second copy of the ledger. A changed
-// fact used to be restored to its live row by ProjectSessionFacts after the
-// caller cleared Doc/Title/Summary, so ten survey facts carried ~23 KB of doc
-// bodies per commander round (measured on p-2vacfb). The test pins that the
-// projection cannot undo the clip.
 func TestSurveyFactsStayInTheSummaryLayer(t *testing.T) {
 	s := ledger(t)
 	doc := strings.Repeat("命令与原始输出。", 4000)
@@ -142,9 +130,6 @@ func TestSurveyFactsStayInTheSummaryLayer(t *testing.T) {
 	if got.Invocation != nil || got.DeclarationRef != "" {
 		t.Fatalf("survey kept provenance fields the reader can fetch by id: %+v", got)
 	}
-	// ClaimHash stays: it is the identity the replay projection uses to tell a
-	// current row from a superseded one. It is an opaque 64-char fingerprint,
-	// not a body.
 	if got.ClaimHash == "" {
 		t.Fatal("survey lost the claim hash needed for replay visibility")
 	}
@@ -156,11 +141,6 @@ func TestSurveyFactsStayInTheSummaryLayer(t *testing.T) {
 		t.Fatalf("one summary fact produced %d bytes; the survey is not a body", len(raw))
 	}
 
-	// Re-reading the same unacknowledged delivery must not restore the body:
-	// projectSessionDelivery replaces survey rows with live ledger rows, and
-	// the pending branch used to return without clipping again. The first read
-	// was 0 bytes, the second 8192 (the audit case), while the delivery ID and
-	// cursor stayed the same.
 	again, err := WorkingContext(s, "commander")
 	if err != nil {
 		t.Fatal(err)

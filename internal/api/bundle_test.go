@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Export timestamps used to have one-second resolution, so consecutive
-// requests could replace an archive already linked in an earlier response.
 func TestExportBundleReturnsDistinctDownloads(t *testing.T) {
 	st, mux, _ := newEvidenceTestMux(t)
 	t.Cleanup(func() { _ = st.Close() })

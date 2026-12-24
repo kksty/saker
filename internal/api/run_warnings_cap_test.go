@@ -9,13 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// One bound, one rule: every warning that reaches a run row goes through
-// appendRunWarning. These cases pin the three properties that used to differ
-// between call sites — dedupe by text, the shared cap, and surviving concurrency.
-
-// Before the unification the API's cap lived only on two of the eight writers
-// (model stall, context slim retry); this path had none, so 21 distinct reasons
-// produced 21 warnings.
 func TestRunWarningCapKeepsTheFirstTwenty(t *testing.T) {
 	s, st := redactTestServer(t)
 	run, err := st.AddRun(model.Run{Node: "local"})
@@ -49,11 +42,6 @@ func TestRunWarningCapKeepsTheFirstTwenty(t *testing.T) {
 	}
 }
 
-// The cap is one number in one place (model.MaxRunWarnings). The ledger's
-// handoff merge uses the same constant (internal/ledger TestRunWarningsAreCapped
-// and TestMergeWarningsDedupesAndBounds), so this test is the other half of the
-// equality: if someone restates the number here, a deliberate edit of the model
-// bound turns this red instead of drifting silently.
 func TestRunWarningCapIsTheSharedModelBound(t *testing.T) {
 	if model.MaxRunWarnings != 20 {
 		t.Fatalf("model.MaxRunWarnings = %d，改动这个上限要一起看 API 与账本两侧的用例", model.MaxRunWarnings)
@@ -72,10 +60,6 @@ func TestRunWarningCapIsTheSharedModelBound(t *testing.T) {
 	}
 }
 
-// A journal that cannot be written reports the same failure on every event; the
-// row must carry it once. Before the unification this writer appended unconditionally,
-// so the same text appeared once per failed event and flushRunWarnings then wrote
-// that many identical journal rows.
 func TestLogWriteFailureIsRecordedOnce(t *testing.T) {
 	s, st := redactTestServer(t)
 	run, err := st.AddRun(model.Run{Node: "local"})
@@ -97,8 +81,6 @@ func TestLogWriteFailureIsRecordedOnce(t *testing.T) {
 	}
 }
 
-// The cap check lives inside the mutator, so concurrent appends cannot each pass
-// a stale "there is room" test and overrun it.
 func TestRunWarningCapHoldsUnderConcurrency(t *testing.T) {
 	s, st := redactTestServer(t)
 	run, err := st.AddRun(model.Run{Node: "local"})

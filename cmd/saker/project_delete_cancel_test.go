@@ -10,17 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A delete used to give every live run a bounded 90-second evidence window
-// before canceling it. Measured on a fresh project, the commander round that
-// starts on attach made DELETE take about 90 seconds. The operator asked for the
-// engagement to be gone, so a delete now cancels immediately.
-//
-// The fixture is a purpose run registered through the same production tracker a
-// commander/report run uses (Server.TrackPurposeRun), whose cancel func closes a
-// channel instead of waiting for a signal: like a real round, it would never end
-// on its own. The closest a cmd/saker test can get to a live run without
-// production test hooks — the ledger row, executor and model call are the parts
-// left out, and none of them is what the elapsed-time assertion measures.
 func TestDeleteCancelsLiveRunImmediately(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("cancel-me", "acme.example")
@@ -38,8 +27,6 @@ func TestDeleteCancelsLiveRunImmediately(t *testing.T) {
 	release := k.srv.TrackPurposeRun("r_waits_forever", func() { close(canceled) })
 	go func() {
 		<-canceled
-		// A run settles at its own pace after the cancel; this fixture
-		// unregisters the moment it is canceled, the fastest possible settle.
 		settled <- release()
 	}()
 
@@ -52,9 +39,6 @@ func TestDeleteCancelsLiveRunImmediately(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
 	}
-	// The old path waited the 90s drain window before canceling, so this bound
-	// is the regression assertion: a delete that starts waiting for evidence
-	// fails it instead of passing slowly.
 	if elapsed > 5*time.Second {
 		t.Fatalf("delete took %s: a live run still gets an evidence window instead of an immediate cancel", elapsed)
 	}
@@ -77,10 +61,6 @@ func TestDeleteCancelsLiveRunImmediately(t *testing.T) {
 	}
 }
 
-// The settle budget is a safety net, not a waiting window: a run that ignores its
-// cancel must not let the delete remove a tree something is still writing into.
-// The delete answers 409 and leaves the project usable (gate reopened, runtime
-// and directory intact) so the operator can retry.
 func TestDeleteKeepsProjectWhenARunIgnoresCancel(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("stuck", "acme.example")

@@ -3,16 +3,6 @@ import { deepEqual } from './equal'
 import { createRequestGate } from './requests'
 import { locationPath, subscribeLocation } from './navigation'
 
-/**
- * Read the current route on both application navigation and Back/Forward.
- *
- * The history/location is an external store, so React subscribes to it with
- * `useSyncExternalStore` instead of `useState` + `useEffect`: the effect-based
- * pair subscribes only after paint, so a navigation fired in between (a rail
- * click or a `popstate` right after mount) could be missed and the view would
- * render a stale route. The snapshot is the path string, so the store never
- * returns a fresh object that would loop React into re-rendering.
- */
 export function useConsoleLocation(): URL {
   const path = useSyncExternalStore(subscribeLocation, locationPath)
   return useMemo(() => new URL(path, window.location.origin), [path])
@@ -38,9 +28,6 @@ function useResource<T>(load: () => Promise<T>, deps: unknown[], equal?: (a: T, 
   const loadRef = useRef(load)
   loadRef.current = load
   const dataRef = useRef<T>()
-  // Callers may pass an inline comparator; keeping it in a ref means it can be a
-  // fresh closure every render without re-creating setData (which would re-run
-  // the load effect and poll forever).
   const equalRef = useRef(equal)
   equalRef.current = equal
 
@@ -66,7 +53,6 @@ function useResource<T>(load: () => Promise<T>, deps: unknown[], equal?: (a: T, 
   useEffect(() => {
     void run(true)
     return () => requests.invalidate()
-    // Each dependency describes the resource/query; the caller owns that list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, run, requests])
 
@@ -75,17 +61,10 @@ function useResource<T>(load: () => Promise<T>, deps: unknown[], equal?: (a: T, 
   return { data, error, loading, refreshing, updatedAt, reload, setData, revalidate }
 }
 
-/**
- * Keep the last successful snapshot while a new query or refresh is loading.
- *
- * `equal` overrides content equality for payloads that carry a volatile field
- * (the board's `generated_at`); the default is structural equality.
- */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], equal?: (a: T, b: T) => boolean): AsyncState<T> {
   return useResource(load, deps, equal)
 }
 
-/** Polling and manual refresh share request ordering, loading and error state. */
 export function usePoll<T>(
   load: () => Promise<T>,
   ms: number,

@@ -15,18 +15,11 @@ import (
 	"time"
 )
 
-// Refs is the IOA reference edge of one record. Messages points a reply at the
-// messages it answers (the harness never carries reply text in the envelope);
-// Nodes addresses a sender node when the message is not aimed at one session.
 type Refs struct {
 	Messages []string `json:"messages,omitempty"`
 	Nodes    []string `json:"nodes,omitempty"`
 }
 
-// Record is one observed harness application record. Error is set when the
-// metadata claimed to be protocol v1 but could not be parsed; the raw IOA
-// identity and content are kept so the console can show it as rejected instead
-// of silently dropping it.
 type Record struct {
 	Seq          int64          `json:"seq"`
 	Envelope     *Envelope      `json:"envelope,omitempty"`
@@ -34,18 +27,13 @@ type Record struct {
 	Sender       string         `json:"sender,omitempty"`
 	CreatedAt    string         `json:"created_at,omitempty"`
 	Content      map[string]any `json:"content,omitempty"`
-	// Refs is the IOA message reference edge; replies use Refs.Messages.
-	Refs       *Refs     `json:"refs,omitempty"`
-	ObservedAt time.Time `json:"observed_at"`
-	Error      string    `json:"error,omitempty"`
-	// Notify is persisted with the observation before scheduling is attempted.
-	// Historical bootstrap/recovery rows leave it false and are never replayed.
-	Notify     bool   `json:"notify,omitempty"`
-	ObserverID string `json:"observer_id,omitempty"`
+	Refs         *Refs          `json:"refs,omitempty"`
+	ObservedAt   time.Time      `json:"observed_at"`
+	Error        string         `json:"error,omitempty"`
+	Notify       bool           `json:"notify,omitempty"`
+	ObserverID   string         `json:"observer_id,omitempty"`
 }
 
-// Key is the application-level dedupe key. A stable envelope id survives
-// transport retries; records without one fall back to the IOA message id.
 func (r Record) Key() string {
 	if r.Envelope != nil && r.Envelope.ID != "" {
 		return r.Envelope.ID
@@ -53,14 +41,7 @@ func (r Record) Key() string {
 	return "ioa:" + r.IOAMessageID
 }
 
-// Observer tails one IOA space, parses v1 application records, dedupes them by
-// envelope id and appends them to an append-only JSONL log. It is read-only:
-// nothing is sent back to IOA and no harness state is touched.
 type Observer struct {
-	// OnRecord durably handles an incremental observation, set before Run.
-	// Errors are retried, including after restart; consumers must be idempotent.
-	// Historical bootstrap/recovery records never notify. The callback must not
-	// call Observer methods; it runs under the ingestion lock.
 	OnRecord func(Record) error
 	client   *Client
 	dir      string
@@ -76,9 +57,6 @@ type Observer struct {
 	pending     []Record
 }
 
-// NewObserver opens (or creates) the observer state under dir. Existing records
-// are re-read to rebuild the dedupe set, so a restart cannot re-append an
-// envelope whose transport id changed.
 func NewObserver(client *Client, dir string) (*Observer, error) {
 	if client == nil {
 		return nil, errors.New("IOA observer needs a client")
@@ -127,19 +105,16 @@ func (o *Observer) notificationPath() string {
 	return filepath.Join(o.dir, "notified")
 }
 
-// Cursor is the last IOA message id consumed.
 func (o *Observer) Cursor() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.cursor
 }
 
-// Records re-reads the append-only log (used by the API and tests).
 func (o *Observer) Records() ([]Record, error) {
 	return ReadRecords(o.dir)
 }
 
-// ReadRecords inspects a retired source without a network client or writes.
 func ReadRecords(dir string) ([]Record, error) {
 	f, err := os.Open(filepath.Join(dir, "events.jsonl"))
 	if err != nil {
@@ -189,22 +164,15 @@ func (o *Observer) load() error {
 	return scanner.Err()
 }
 
-// Step reads the next page and appends new records. It returns how many records
-// were appended. The cursor advances past unrelated records too, so the same
-// page is not re-read forever.
 func (o *Observer) Step(ctx context.Context) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	// Previously logged demand is independent of whether this host is reachable
-	// now. A failed callback or a crash after append cannot lose scheduling.
 	if err := o.notifyPending(); err != nil {
 		return 0, err
 	}
 	previousCursor := o.cursor
 	limit := 200
 	if previousCursor == "" {
-		// IOA applies a no-cursor limit to the tail, not the beginning. An
-		// initial snapshot must not silently discard the earlier records.
 		limit = 0
 	}
 	messages, err := o.client.Read(ctx, previousCursor, limit)
@@ -214,8 +182,6 @@ func (o *Observer) Step(ctx context.Context) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("IOA 游标恢复失败（保留原游标）：%w", err)
 		}
-		// Only a complete successful snapshot can replace the rejected cursor.
-		// Keep the append-only log and dedupe set across the replay.
 		o.cursor = ""
 		recovered = true
 	}
@@ -226,7 +192,6 @@ func (o *Observer) Step(ctx context.Context) (int, error) {
 	for _, msg := range messages {
 		env, parseErr := ParseEnvelope(msg.Meta)
 		if env == nil && parseErr == nil {
-			// Another application's IOA data: visible in IOA, not harness work.
 			o.cursor = msg.ID
 			continue
 		}
@@ -276,8 +241,6 @@ func (o *Observer) notifyPending() error {
 		if err := o.OnRecord(rec); err != nil {
 			return fmt.Errorf("notify IOA record %s: %w", rec.Key(), err)
 		}
-		// A crash after the callback but before this checkpoint may replay it;
-		// the consumer's source sequence makes that retry idempotent.
 		if err := saveCheckpoint(o.notificationPath(), strconv.FormatInt(rec.Seq, 10)); err != nil {
 			return err
 		}
@@ -287,8 +250,6 @@ func (o *Observer) notifyPending() error {
 	return nil
 }
 
-// Run polls until ctx is canceled. Errors are reported through onError; a
-// transient host restart must not stop the observer forever.
 func (o *Observer) Run(ctx context.Context, interval time.Duration, onError func(error)) {
 	if interval <= 0 {
 		interval = 5 * time.Second
@@ -307,8 +268,6 @@ func (o *Observer) Run(ctx context.Context, interval time.Duration, onError func
 	}
 }
 
-// observedRefs copies the transport reference edge into the record. An empty
-// edge is stored as nil so an old log line and a new empty one stay identical.
 func observedRefs(in *refs) *Refs {
 	if in == nil || (len(in.Messages) == 0 && len(in.Nodes) == 0) {
 		return nil

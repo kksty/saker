@@ -13,9 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// accountingExec is a review harness stand-in that writes a verdict, reports a
-// session model and returns a chosen Result, so the run row's accounting can be
-// asserted without a harness.
 type accountingExec struct {
 	body   string
 	model  string
@@ -38,8 +35,6 @@ func (e *accountingExec) Run(ctx context.Context, req executor.Request, emit fun
 	return e.result, nil
 }
 
-// A review is a run too: its usage and the model the harness actually used belong
-// on its row, exactly like a worker run. Unknown usage stays unknown.
 func TestReviewRunRecordsUsageAndObservedModel(t *testing.T) {
 	t.Run("known usage and resolved model", func(t *testing.T) {
 		st, f, root := setup(t)
@@ -72,8 +67,6 @@ func TestReviewRunRecordsUsageAndObservedModel(t *testing.T) {
 		if run.Model != "deepseek-flash" {
 			t.Fatalf("run model = %q, want the harness-reported model", run.Model)
 		}
-		// The verifier has no saved profile binding of its own, so it must not
-		// pretend to know one.
 		if run.Profile != "" || run.ResolvedProfile != "" || run.Provider != "" {
 			t.Fatalf("invented model binding: profile=%q resolved=%q provider=%q",
 				run.Profile, run.ResolvedProfile, run.Provider)
@@ -97,10 +90,6 @@ func TestReviewRunRecordsUsageAndObservedModel(t *testing.T) {
 	})
 }
 
-// A cited proof whose preserved bytes no longer hash to what the ledger admitted
-// must not be handed to the reviewer as if it were the proof: the review would be
-// a verdict on altered bytes. Refuse before the prompt, settle the run failed with
-// an explicit reason, and record needs_evidence so the fact cannot look proven.
 func TestReviewRefusesDigestTamperedEvidence(t *testing.T) {
 	root := t.TempDir()
 	cases := filepath.Join(root, "cases")
@@ -133,7 +122,6 @@ func TestReviewRefusesDigestTamperedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The immutable object itself is altered after admission.
 	if err := os.WriteFile(filepath.Join(cases, filepath.FromSlash(preserved.URI)), []byte("tampered proof"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +137,6 @@ func TestReviewRefusesDigestTamperedEvidence(t *testing.T) {
 	if review.Verdict != "needs_evidence" {
 		t.Fatalf("verdict = %q, want needs_evidence", review.Verdict)
 	}
-	// The integrity stop is a platform finding about the proof, not the model's
-	// reason: it lives in Diagnostic and never in Notes.
 	if !strings.Contains(review.Diagnostic, ev.ID) || !strings.Contains(review.Diagnostic, "摘要") {
 		t.Fatalf("integrity diagnostic must name the bad evidence and the reason: %q", review.Diagnostic)
 	}
@@ -160,7 +146,6 @@ func TestReviewRefusesDigestTamperedEvidence(t *testing.T) {
 	if review.Kind == model.ReviewKindAttempt {
 		t.Fatalf("an integrity refusal is a judgment about the proof, not an attempt: %+v", review)
 	}
-	// The model was never asked to re-prove the claim from the altered bytes.
 	if ex.ran {
 		t.Fatal("the reviewer was given tampered evidence")
 	}

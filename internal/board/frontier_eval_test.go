@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The frontier used to carry only LastStop, the harness's turn outcome. An
-// evaluator that judged the work unfinished therefore looked completed:
-// directions with a stated next step were never revisited. The verdict now
-// rides the same row, and a run without a verdict stays absent rather than
-// reading as "not passed".
 func TestFrontierCarriesLatestEvaluatorVerdict(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -59,9 +54,6 @@ func TestFrontierCarriesLatestEvaluatorVerdict(t *testing.T) {
 	}
 }
 
-// The round prompt carries a clipped reason; the API view keeps it whole. The
-// new fields are run bookkeeping, not report material, so they must not move
-// the content digest.
 func TestFrontierEvalReasonIsClippedOnlyInThePromptView(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -90,9 +82,6 @@ func TestFrontierEvalReasonIsClippedOnlyInThePromptView(t *testing.T) {
 		t.Fatalf("prompt reason has %d runes, want %d plus an ellipsis", len(got), PromptSummaryRunes)
 	}
 
-	// The digest is built from intents, facts, evidence and goals. The verdict
-	// is a run field, so a frontend that starts showing it must not make old
-	// reports look stale.
 	without := v
 	without.Frontier = append([]FrontierItem(nil), v.Frontier...)
 	without.Frontier[0].EvalReason = ""

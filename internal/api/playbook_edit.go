@@ -1,16 +1,5 @@
 package api
 
-// Playbook curation: the operator, the commander and any executor may rewrite,
-// archive, restore or retire an entry of the project's knowledge table. These
-// handlers are shared by the project face and the participant face; the store
-// decides what a patch may write and what it does to the entry's status, so the
-// two surfaces cannot disagree.
-//
-// The writer's role is recorded (Curations.By) and never decides the status.
-// Confirmation belongs to a content version plus its source assertions: a
-// substantive rewrite drops the label and can only be confirmed again by citing
-// evidence (from_fact_ids), while a formatting-only rewrite keeps it.
-
 import (
 	"encoding/json"
 	"errors"
@@ -23,13 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// editPlaybookRequest is a patch, not a replacement: only the fields present are
-// written. Tags replace the group (an empty list clears it); doc may be cleared
-// to "". FromFactIDs is the explicit re-confirmation shape: facts already in the
-// ledger whose current assertion versions the store stamps, after which the row
-// is confirmed again on that evidence. Title, status, provenance, pattern,
-// required tags, archival and confirmation receipts are not part of the shape, so
-// a request naming them is ignored rather than refused.
 type editPlaybookRequest struct {
 	UpdatedAt   *time.Time `json:"updated_at"`
 	When        *string    `json:"when"`
@@ -39,11 +21,6 @@ type editPlaybookRequest struct {
 	FromFactIDs *[]string  `json:"from_fact_ids"`
 }
 
-// editPlaybook rewrites one entry's text under the version the caller read. It
-// is not a general editor: an entry's title is the key an executor's next
-// declaration matches on, and a confirmation receipt is not writable here, so
-// neither is. Whether the entry ends up confirmed is decided by the store from
-// the resulting content and cited evidence, not from who is calling.
 func (s *Server) editPlaybook(w http.ResponseWriter, r *http.Request) {
 	var req editPlaybookRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
@@ -92,8 +69,6 @@ func (s *Server) editPlaybook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// writePlaybookCurationError maps the store's curation errors to one answer per
-// cause: absent entry, stale version, refused patch.
 func writePlaybookCurationError(w http.ResponseWriter, id string, err error) {
 	switch {
 	case errors.Is(err, os.ErrNotExist):

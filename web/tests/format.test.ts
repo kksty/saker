@@ -1,7 +1,3 @@
-// Display-rule tests for the console. node:test + type stripping, no DOM:
-// these functions decide what the run page shows/filters and whether a
-// direction may call itself "挂载事实失效", which is exactly where a wrong
-// label was shipped before (failed/held directions were mislabelled).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -32,7 +28,6 @@ import type { FrontierItem, Intent, Run } from '../src/lib/types.ts'
 test('operator handoff has the same label in run detail, fleet rows and timeline', () => {
   assert.equal(runStatusLabel({status: 'canceled', cancel_cause: 'operator_wait'}), '等待人工')
   assert.equal(runStatusLabel({status: 'canceled', cancel_cause: 'action_wait'}), '等待外部结果')
-  // The project-deletion stop must not fall back to the raw enum.
   assert.equal(runStatusLabel({status: 'canceled', cancel_cause: 'project_stop'}), '项目删除取消')
   assert.match(cancelCauseText('action_wait'), /保留会话并释放执行槽/)
   assert.equal(runStatusLabel({status: 'canceled', cancel_cause: 'operator'}), '人工取消')
@@ -84,8 +79,6 @@ test('hasBrokenPremise only fires for missing/rejected from_facts', () => {
 
   assert.equal(hasBrokenPremise(undefined), false)
   assert.equal(hasBrokenPremise(ready()), false)
-  // failed/held directions are not dispatchable either, but that is a status,
-  // not a broken premise: the detail already shows 失败/叫停.
   assert.equal(hasBrokenPremise(ready({ ready: false })), false)
   assert.equal(hasBrokenPremise(ready({ ready: false, blocked_on: [] })), false)
   assert.equal(hasBrokenPremise(ready({ ready: false, blocked_on: ['f_1（已否定）'] })), true)
@@ -97,7 +90,6 @@ test('integrityLabel reads the byte check of registered originals', () => {
   assert.equal(integrityLabel('intact'), '完好')
   assert.equal(integrityLabel('missing'), '缺失')
   assert.equal(integrityLabel('invalid'), '不符')
-  // A value the console does not know stays "未知": it must not read as a pass.
   assert.equal(integrityLabel('something_new'), '未知')
   assert.equal(integrityLabel(undefined), '未知')
 })
@@ -115,7 +107,6 @@ test('runCancelReason surfaces who and why for a canceled run', () => {
     runCancelReason(run({ status: 'canceled', cancel_cause: 'pause', exit_reason: '项目停止：复核被取消' })),
     '项目暂停 · 项目停止：复核被取消',
   )
-  // Old rows carry the cause but no free-text reason: say so instead of hiding it.
   assert.equal(
     runCancelReason(run({ status: 'canceled', cancel_cause: 'restart', exit_reason: '' })),
     '重启取消（原因未记录）',
@@ -147,9 +138,7 @@ test('cancelCauseText explains the mechanism behind the short label', () => {
   assert.match(cancelCauseText('pause'), /暂停/)
   assert.match(cancelCauseText('model_stall'), /模型停滞/)
   assert.match(cancelCauseText('round_timeout'), /墙钟上限/)
-  // A cancellation may leave stop fields on the intent. Its cause cannot promise a successor.
   assert.doesNotMatch(cancelCauseText('watchdog'), /自动重派/)
-  // Retired stop_loss falls through to generic unknown cause text.
   assert.equal(cancelCauseText('stop_loss'), '取消原因：stop_loss')
   assert.equal(cancelCauseText(''), '')
   assert.equal(cancelCauseText(undefined), '')
@@ -213,7 +202,6 @@ test('fmtAgo: minutes, hours, then a date past a day — the absolute time stays
   assert.equal(fmtAgo('not-a-time', now), 'not-a-time')
 })
 
-// A missing observation is not zero, and a malformed time is unknown, not NaN.
 test('unknown percentages and zero are distinct', () => {
   assert.equal(fmtPercent(undefined), '未上报')
   assert.equal(fmtPercent(null), '未上报')
@@ -261,7 +249,6 @@ test('vuln labels preserve display order, Chinese texts, variants, hints, and pa
 })
 
 test('unknown status labels preserve keys inherited from Object.prototype', () => {
-  // A prototype lookup returned a function or object instead of display text.
   for (const key of ['constructor', '__proto__', 'toString']) {
     assert.equal(statusLabel(key), key)
   }

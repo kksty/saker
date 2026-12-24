@@ -40,9 +40,6 @@ func TestRunObservationPreservesSessionAndCountsOnlyStructuredToolFailures(t *te
 	}
 }
 
-// A subagent event is journaled under the run but is not the run's own session
-// or turn. It must not replace SessionID, count a child tool failure as the
-// parent's, or make a child turn_ended look like the run's terminal.
 func TestRunObservationKeepsChildEventsOutOfRootState(t *testing.T) {
 	s, p := newBindingServer(t)
 	run, err := p.Store.AddRun(model.Run{})

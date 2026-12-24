@@ -1,5 +1,3 @@
-// Offline instruction acceptance: Chrome receives only synthetic API responses
-// and the built static files. No control-plane service or user data is accessed.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -25,7 +23,6 @@ async function api(url, req) {
   if (url.pathname.endsWith('/api/messages')) return { messages: [
     { id: 'm_1', seq: 1, project_id: 'fixture', from_participant_id: 'operator', to_participant_id: 'commander', kind: 'say', text: '一条普通对话', status: 'queued', created_at: at, updated_at: at },
     { id: 'm_2', seq: 2, project_id: 'fixture', from_participant_id: 'operator', to_participant_id: 'commander', kind: 'instruction', instruction_id: 'instruction_old', instruction_version: 1, text: '持久指令 instruction_old 已更新至 v1（active）。这是变更通知；当前有效口径以本轮指令全集为准。', status: 'queued', created_at: at, updated_at: at },
-    // The same revision delivered to a second recipient: one change, two rows.
     { id: 'm_3', seq: 3, project_id: 'fixture', from_participant_id: 'operator', to_participant_id: 'pt_in_parent', kind: 'instruction', instruction_id: 'instruction_old', instruction_version: 1, text: '持久指令 instruction_old 已更新至 v1（active）。这是变更通知；当前有效口径以本轮指令全集为准。', status: 'queued', created_at: at, updated_at: at },
   ] };
   if (url.pathname.endsWith('/api/directives')) {
@@ -98,9 +95,6 @@ async function api(url, req) {
     };
     const wait = async expression => { for (let n = 0; n < 100; n++) { if (await evaluate(expression)) return; await pause(75); } throw new Error('Timed out: ' + expression + '\n' + await evaluate('document.body.innerText') + '\n' + JSON.stringify(errors)); };
     const text = value => wait('document.body.innerText.includes(' + JSON.stringify(value) + ')');
-    // A click waits for an enabled match: a refresh in flight disables the
-    // buttons it is about to replace, and clicking a disabled button is a
-    // silent no-op that would otherwise surface as a later timeout.
     const clickOnce = (selector, label) => evaluate(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(selector)}+' button')].find(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()===${JSON.stringify(label)});if(!b)return false;b.click();return true})()`);
     const press = async (selector, label) => {
       for (let n = 0; n < 60; n++) { if (await clickOnce(selector, label)) return; await pause(75); }
@@ -138,9 +132,6 @@ async function api(url, req) {
     check('revocation remains visible and preserves the text', rows[0].state === 'revoked' && rows[0].text === '更正后的持久约束');
     await openRow('更正后的持久约束'); await click('修订历史'); await text('初始范围约束');
     check('revision history includes original and revoked versions', history.get(rows[0].id).length === 4);
-    // The panel is the management surface: it can add a row without going back
-    // to the 下发 box, and the composer echo shows the standing set while the
-    // operator is about to write one more sentence.
     await clickIn('[data-instructions-panel]', '新增指令');
     await text('只在确实需要追加一条独立约束时使用');
     await shot('instructions-create');

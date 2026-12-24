@@ -1,13 +1,5 @@
 package decider
 
-// The round states the platform's live concurrency reading and the capacity
-// contract; it does not convert that reading into a quota. Two sentences were
-// removed for that reason: the correction line ended with「可以起的就立即 run，
-// 不停到下一轮」(an automatic next step the model never judged), and the
-// capacity line ended with「不得自行设更低上限」(read as "use the whole
-// allowance"). What stays is the source of the change, the open questions, and
-// the real numbers — free, at the cap, or uncapped.
-
 import (
 	"strings"
 	"testing"
@@ -15,9 +7,6 @@ import (
 	"github.com/kksty/saker/internal/board"
 )
 
-// Three real readings: idle capacity, the cap reached, and no cap. All three
-// describe the platform, none asks for a dispatch count and none closes the
-// round with a disposition.
 func TestCommanderRoundWithAnyCapacityLeavesDispatchToTheModel(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -33,9 +22,6 @@ func TestCommanderRoundWithAnyCapacityLeavesDispatchToTheModel(t *testing.T) {
 			if !strings.Contains(p, tc.want) {
 				t.Fatalf("prompt lacks the live reading %q:\n%s", tc.want, p)
 			}
-			// A reading is not an instruction: the free count must not be turned
-			// into "fill it", and a full project must not be turned into a
-			// disposition the model has to justify.
 			for _, banned := range []string{
 				"不得自行设更低上限",
 				"立即 run",
@@ -58,10 +44,6 @@ func TestCommanderRoundWithAnyCapacityLeavesDispatchToTheModel(t *testing.T) {
 	}
 }
 
-// The three data situations the review named — a withdrawn premise, a
-// title-only change, and a turn that is still waiting — must reach the round as
-// material and open questions. Nothing in the round may close them with a
-// disposition the model did not judge.
 func TestCommanderRoundDoesNotPreWriteADisposition(t *testing.T) {
 	rounds := []struct {
 		name string
@@ -107,9 +89,6 @@ func TestCommanderRoundDoesNotPreWriteADisposition(t *testing.T) {
 	}
 }
 
-// A corrected premise must be visible as a change and a pending question, not as
-// an ordered next step. The check is on the identity text because that is what
-// every round carries, including after compaction and handoff.
 func TestCommanderIdentityKeepsTheChangeAndTheOpenQuestion(t *testing.T) {
 	id := commanderIdentityBase
 	for _, want := range []string{
@@ -130,8 +109,6 @@ func TestCommanderIdentityKeepsTheChangeAndTheOpenQuestion(t *testing.T) {
 			t.Fatalf("commander identity still orders the next step / the quota (%q)", banned)
 		}
 	}
-	// The correction rule is about reading the ledger, not about writing a
-	// disposition: no conclusion is pre-written for the model.
 	for _, banned := range []string{"必须重派", "必须继续", "直接停放"} {
 		if strings.Contains(id, banned) {
 			t.Fatalf("commander identity pre-writes a disposition (%q)", banned)

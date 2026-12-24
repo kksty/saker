@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// TestAgentsReadsTheWorkingDirectory pins the one field the executor cannot
-// guess: where an agent's tools resolve relative paths (D43).
 func TestAgentsReadsTheWorkingDirectory(t *testing.T) {
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/cyber.rpc.agent.AgentService/ListAgents" {
@@ -49,7 +47,6 @@ func TestAgentsReadsTheWorkingDirectory(t *testing.T) {
 	if _, ok := Find(agents, "missing"); ok {
 		t.Fatal("Find returned an agent that is not registered")
 	}
-	// Two agents and no pinning is a guess; the caller must not get one.
 	if _, ok := Find(agents, ""); ok {
 		t.Fatal("Find with no id must only answer when there is exactly one agent")
 	}

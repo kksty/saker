@@ -1,15 +1,4 @@
 #!/usr/bin/env sh
-# Thin local-gate entry for Linux/macOS.
-#
-# All checks live in cmd/saker-gate (one implementation shared with scripts/gate.ps1),
-# so Linux and Windows run exactly the same list. This script only locates the
-# repository root, runs the gate and forwards its arguments and exit code.
-#
-#   ./scripts/gate.sh
-#   ./scripts/gate.sh -skip-web -manifest-out .build/build-manifest.json
-#   ./scripts/gate.sh -manifest-only -no-model-probe
-#
-# Run `./scripts/gate.sh -h` for every option.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

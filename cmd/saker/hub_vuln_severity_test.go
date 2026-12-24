@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// The library outlives the project, so the entry must carry the fact's grade at
-// write time; after a delete there is no ledger left to copy it from.
 func TestRecordVulnCarriesSeverityIntoTheLibrary(t *testing.T) {
 	lib, err := vulnlib.Open(t.TempDir())
 	if err != nil {
@@ -42,10 +40,6 @@ func TestRecordVulnCarriesSeverityIntoTheLibrary(t *testing.T) {
 	}
 }
 
-// A failed review attempt is not the entry's latest judgment. The library keeps
-// the reasoned pass even when a later attempt delivered no verdict; an entry
-// whose only history is attempts stays without a review (nil), not with the
-// attempt's placeholder verdict and platform diagnostic.
 func TestRecordVulnSkipsReviewAttempts(t *testing.T) {
 	lib, err := vulnlib.Open(t.TempDir())
 	if err != nil {

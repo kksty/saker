@@ -17,9 +17,6 @@ func readStoreFile(t *testing.T, s *Store) string {
 	return string(data)
 }
 
-// The console edits the gateway section as YAML. Reading must show the shape so
-// an instance can be added or disabled, while the harness's secret fields stay
-// masked: key/url/proxy and a proxy URL that embeds userinfo.
 func TestGatewayDocumentMasksSecretFields(t *testing.T) {
 	store := guardrailStore(t, `gateway:
   fofa:
@@ -116,8 +113,6 @@ cyberhub:
 	}
 }
 
-// An untouched round trip must not rewrite the operator's file: the panel is
-// opened and saved without edits, or a stale draft is posted twice.
 func TestSaveGatewayWithoutChangeDoesNotRewrite(t *testing.T) {
 	store := guardrailStore(t, `gateway:
   fofa:
@@ -135,9 +130,6 @@ cyberhub:
 	}
 }
 
-// The scan's own validator is the authority on what the host accepts; it must
-// run on the masked-then-restored candidate and its rejection must leave the
-// saved file alone.
 func TestSaveGatewayValidatesRestoredCandidateBeforeWriting(t *testing.T) {
 	store := guardrailStore(t, "gateway:\n  fofa:\n    key: stored-key\n")
 	before := readStoreFile(t, store)
@@ -190,8 +182,6 @@ func TestSaveGatewayRejectsInvalidDocuments(t *testing.T) {
 	}
 }
 
-// A legacy `extensions:` envelope is promoted by the write path, like every
-// other settings save.
 func TestSaveGatewayMigratesLegacyExtensionsEnvelope(t *testing.T) {
 	store := guardrailStore(t, `extensions:
   gateway:

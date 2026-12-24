@@ -9,15 +9,6 @@ import (
 	"time"
 )
 
-// A failed manifest write inside create used to return only the error: the
-// ledger handle stayed open and the half-made directory stayed on disk. The
-// next start then reported it as a skipped project that cannot be repaired from
-// the console (no project.json is silently rewritten by load, but the skip is
-// permanent until someone removes the tree by hand).
-//
-// The failure is injected through createWith's writer, because the only
-// deterministic disk failure here (a blocked project.json.tmp) would have to
-// exist before the random id is known.
 func TestCreateManifestWriteFailureLeavesNothingBehind(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)
@@ -38,8 +29,6 @@ func TestCreateManifestWriteFailureLeavesNothingBehind(t *testing.T) {
 	if m.Get("p-broken") != nil {
 		t.Fatal("a project whose create failed is registered in the manager")
 	}
-	// On Windows this also proves the ledger handle was closed: RemoveAll only
-	// succeeds when no SQLite connection still holds the directory.
 	if _, statErr := os.Stat(filepath.Join(root, "p-broken")); !os.IsNotExist(statErr) {
 		t.Fatalf("create left its directory behind: %v", statErr)
 	}
@@ -48,10 +37,6 @@ func TestCreateManifestWriteFailureLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// create must never adopt a directory id that is already on disk. uniqueID's
-// last-resort fallback does not re-check the disk, and MkdirAll used to merge
-// into whatever was there: a reused id would open the other project's ledger
-// and overwrite its manifest.
 func TestCreateRefusesExistingDirectoryInsteadOfAdoptingIt(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)
@@ -78,8 +63,6 @@ func TestCreateRefusesExistingDirectoryInsteadOfAdoptingIt(t *testing.T) {
 	}
 }
 
-// The lifecycle lock is per project: a settings save on one project must not
-// serialize every delete/update in the instance.
 func TestLifecycleLockIsPerProject(t *testing.T) {
 	m, err := Open(t.TempDir())
 	if err != nil {

@@ -13,10 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The compare route is the console's read of docs/03 §7 batch 6. The handler is
-// deliberately thin: the contract lives in retrieval.Compare, and these tests
-// pin the HTTP shape, the version selectors and the "operator only" surface the
-// adjacent fact history read already has.
 func newCompareServer(t *testing.T) (*Server, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
@@ -68,7 +64,6 @@ func TestHTTPFactCompareReturnsDirectAndClaimVersionLinks(t *testing.T) {
 		t.Fatalf("缺少快照/读取时点: %+v", out)
 	}
 
-	// Same fact: the claim selector picks the historical assertion version.
 	if _, err := st.UpdateFact(fA.ID, func(f *model.Fact) { f.Summary = "a-v2" }); err != nil {
 		t.Fatal(err)
 	}
@@ -102,10 +97,10 @@ func TestHTTPFactCompareRejectsBadInputAndHidesItselfFromSessions(t *testing.T) 
 		path string
 		want int
 	}{
-		{"/api/facts/" + f.ID + "/compare", http.StatusBadRequest},                                // missing with=
-		{"/api/facts/" + f.ID + "/compare?with=f_missing", http.StatusNotFound},                   // unknown fact
-		{"/api/facts/" + f.ID + "/compare?with=" + f.ID + "&claim=abc", http.StatusBadRequest},    // malformed version
-		{"/api/facts/" + f.ID + "/compare?with=" + f.ID + "&with_claim=0", http.StatusBadRequest}, // v0 cannot exist
+		{"/api/facts/" + f.ID + "/compare", http.StatusBadRequest},
+		{"/api/facts/" + f.ID + "/compare?with=f_missing", http.StatusNotFound},
+		{"/api/facts/" + f.ID + "/compare?with=" + f.ID + "&claim=abc", http.StatusBadRequest},
+		{"/api/facts/" + f.ID + "/compare?with=" + f.ID + "&with_claim=0", http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		rec := httptest.NewRecorder()
@@ -115,8 +110,6 @@ func TestHTTPFactCompareRejectsBadInputAndHidesItselfFromSessions(t *testing.T) 
 		}
 	}
 
-	// A harness session never reads review receipts, so the compare surface —
-	// which lists them — answers 404 exactly like the fact history read.
 	req := httptest.NewRequest(http.MethodGet, "/api/facts/"+f.ID+"/compare?with="+f.ID, nil)
 	req = req.WithContext(WithAgentSurface(req.Context()))
 	rec := httptest.NewRecorder()
@@ -126,10 +119,6 @@ func TestHTTPFactCompareRejectsBadInputAndHidesItselfFromSessions(t *testing.T) 
 	}
 }
 
-// The console's deep links use the existing record-param pattern: `?view=graph`
-// with `fact=`/`claim=` for one assertion version and the graph hash for an
-// intent. The backend only has to expose the ids; this guard records that the
-// compare read does not invent a second addressing scheme.
 func TestHTTPFactCompareExposesIntentIDsForGraphDeepLinks(t *testing.T) {
 	s, st := newCompareServer(t)
 	producer, _ := st.CreateIntent(model.Intent{Title: "producer"})

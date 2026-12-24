@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The late annotation is a pure identity+time projection: only an explicit stop
-// entry, an exactly listed entity_ref, and a fact recorded after the stop match.
-// Nothing about the fact's title/summary/kind is read.
 func TestLateFactsByFact(t *testing.T) {
 	stopAt := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
 	stops := []store.OperatorScopeEntry{
@@ -41,8 +38,6 @@ func TestLateFactsByFact(t *testing.T) {
 	}
 }
 
-// With several applicable stops the most recent one before the fact is the
-// winner; the annotation is stable regardless of file order.
 func TestLateFactsByFactUsesMostRecentApplicableStop(t *testing.T) {
 	early := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
 	late := early.Add(time.Hour)
@@ -68,8 +63,6 @@ func stopIDs(entries []store.OperatorScopeEntry) []string {
 	return out
 }
 
-// No scope entries (or only authorizations) is an empty annotation, not a
-// fallback heuristic.
 func TestLateFactsByFactEmptyScope(t *testing.T) {
 	fact := model.Fact{ID: "f_1", EntityRef: "host:a", CreatedAt: time.Now()}
 	if got := LateFactsByFact([]model.Fact{fact}, nil); len(got) != 0 {

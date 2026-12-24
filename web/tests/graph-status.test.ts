@@ -1,7 +1,3 @@
-// The graph page uses one intent-status vocabulary in two places: the canvas
-// paints fixed dark hues, while the panel/hover chips use themed tokens. These
-// tests keep the two DOM maps complete, so a new status cannot silently fall
-// back to a generic chip or disappear.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {

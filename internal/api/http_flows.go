@@ -21,9 +21,6 @@ func (s *Server) listHTTPFlows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if harnessSession(r) {
-		// A report/verification run's captures are the review's own HTTP output.
-		// Filter them by the owning run's purpose and recount from the visible
-		// rows, so a harness session cannot infer the hidden count either.
 		visible := make([]traffic.Capture, 0, len(rows))
 		for _, row := range rows {
 			if s.supportProductHidden(r, row.RunID) {
@@ -46,8 +43,6 @@ func (s *Server) httpFlow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.supportProductHidden(r, meta.RunID) {
-		// Same 404 as a missing capture: do not confirm a support run's HTTP
-		// observation exists (docs/01-architecture.md §8).
 		writeErr(w, 404, "流量原件不可用：没有这条记录")
 		return
 	}

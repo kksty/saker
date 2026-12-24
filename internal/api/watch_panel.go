@@ -9,7 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// guardInfo summarizes watchdog observations for the operator console.
 type guardInfo struct {
 	IntervalSeconds    int             `json:"interval_seconds"`
 	IdleTimeoutSeconds int             `json:"idle_timeout_seconds,omitempty"`
@@ -37,7 +36,6 @@ func (g *guardInfo) observeRuns(runs []model.Run) {
 			g.AutoRedispatched++
 		}
 	}
-	// Store append order makes the last entries the most recently started.
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
 		canceled := r.Status == model.RunCanceled && r.CancelCause == model.CancelCauseWatchdog

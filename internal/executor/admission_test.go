@@ -26,8 +26,6 @@ func TestAuxiliaryAdmissionIsBoundedAndCancelable(t *testing.T) {
 	again()
 }
 
-// Capacity is a live knob: raising it lets new work in immediately, lowering it
-// bounds new work, and a full gate blocks instead of oversubscribing.
 func TestGateResizeAppliesToNewAcquisitions(t *testing.T) {
 	g := NewGate(1)
 	if got := g.Capacity(); got != 1 {
@@ -38,16 +36,12 @@ func TestGateResizeAppliesToNewAcquisitions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Full at capacity 1: a bounded wait times out rather than acquiring.
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	if _, err := g.Acquire(ctx); err == nil {
 		t.Fatal("a full gate admitted another acquisition")
 	}
 
-	// Growing applies to the next acquisitions without waiting for the in-flight
-	// holder to release its old-channel slot. Two slots are available on the new
-	// channel even though one old-channel holder is still running.
 	g.SetCapacity(2)
 	if got := g.Capacity(); got != 2 {
 		t.Fatalf("capacity after grow = %d, want 2", got)
@@ -66,8 +60,6 @@ func TestGateResizeAppliesToNewAcquisitions(t *testing.T) {
 		t.Fatal("resized gate admitted past its new capacity")
 	}
 
-	// The holder from before the resize releases into its original channel; that
-	// must not disturb the resized channel the new holders are counted on.
 	first()
 	ctxStill, cancelStill := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancelStill()
@@ -77,7 +69,6 @@ func TestGateResizeAppliesToNewAcquisitions(t *testing.T) {
 	third()
 	second()
 
-	// After all releases the resized gate is empty again.
 	for i := 0; i < 2; i++ {
 		release, err := g.Acquire(context.Background())
 		if err != nil {
@@ -96,12 +87,12 @@ func TestGateSetCapacityClampsAndNoops(t *testing.T) {
 	if got := g.Capacity(); got != 1 {
 		t.Fatalf("SetCapacity(-4) capacity = %d, want 1", got)
 	}
-	g.SetCapacity(1) // same value: no-op, must not strand waiters
+	g.SetCapacity(1)
 	if got := g.Capacity(); got != 1 {
 		t.Fatalf("SetCapacity(1) capacity = %d, want 1", got)
 	}
 	g.SetCapacity(8)
-	g.SetCapacity(8) // idempotent
+	g.SetCapacity(8)
 	if got := g.Capacity(); got != 8 {
 		t.Fatalf("capacity = %d, want 8", got)
 	}
@@ -112,10 +103,6 @@ func TestGateSetCapacityClampsAndNoops(t *testing.T) {
 	release()
 }
 
-// A queued waiter must follow a resize instead of staying parked on the retired
-// channel. Raising the bound has to admit work that is already waiting — that is
-// the point of a live knob — and a release into the old channel must not be
-// mistaken for a slot on the resized one.
 func TestGateResizeWakesQueuedWaiters(t *testing.T) {
 	g := NewGate(1)
 	first, err := g.Acquire(context.Background())
@@ -129,7 +116,6 @@ func TestGateResizeWakesQueuedWaiters(t *testing.T) {
 			acquired <- release
 		}
 	}()
-	// While the gate is full at 1 the waiter must stay queued.
 	select {
 	case <-acquired:
 		t.Fatal("capacity 1 admitted a second holder")
@@ -144,9 +130,6 @@ func TestGateResizeWakesQueuedWaiters(t *testing.T) {
 		t.Fatal("a waiter stayed parked on the retired channel after the bound was raised")
 	}
 
-	// The resized channel still enforces the raised bound: the old-channel
-	// holder keeps its slot (documented), while two more fit on the new channel
-	// and a third must wait.
 	second, err := g.Acquire(context.Background())
 	if err != nil {
 		t.Fatalf("acquire at the raised bound: %v", err)
@@ -164,7 +147,6 @@ func TestGateResizeWakesQueuedWaiters(t *testing.T) {
 	second()
 	first()
 
-	// A resized waiter remains cancelable.
 	g.SetCapacity(1)
 	holder, err := g.Acquire(context.Background())
 	if err != nil {
@@ -175,8 +157,6 @@ func TestGateResizeWakesQueuedWaiters(t *testing.T) {
 		_, err := g.Acquire(context.Background())
 		errCh <- err
 	}()
-	// A no-op resize (same capacity) must not wake or strand anyone; release the
-	// holder so the queued waiter can take the slot.
 	g.SetCapacity(1)
 	holder()
 	err = <-errCh

@@ -1,10 +1,5 @@
 package buildinfo
 
-// The vendored AOP drift check is the safety net for the one place saker copies
-// generated code across repositories. These tests build a throwaway saker root
-// and a throwaway harness checkout, so they can prove the three states the gate
-// must distinguish (consistent, different, absent) without either real checkout.
-
 import (
 	"context"
 	"fmt"
@@ -14,10 +9,6 @@ import (
 	"testing"
 )
 
-// aopProtoFixtureContent mimics a protoc-gen-go file closely enough for the
-// normalization rules: the generator header (with version lines), the package
-// clause, and the imports the rewrites touch. The core/types files keep their
-// upstream package name; every other fixture uses a neutral one.
 func aopProtoFixtureContent(file AOPProtoFile) []byte {
 	pkg := "fixture"
 	if strings.HasPrefix(file.Name, "types/") {
@@ -40,7 +31,6 @@ func aopProtoFixtureContent(file AOPProtoFile) []byte {
 	return []byte(b.String())
 }
 
-// writeAOPProtoHarnessFixture writes only the harness side of the pair set.
 func writeAOPProtoHarnessFixture(t *testing.T, harnessDir string) {
 	t.Helper()
 	writeFixtureFile(t, harnessDir, "go.mod", "module example.test/harness\n")
@@ -49,8 +39,6 @@ func writeAOPProtoHarnessFixture(t *testing.T, harnessDir string) {
 	}
 }
 
-// writeAOPProtoVendoredFixture writes only the saker side of the pair set, in
-// the exact form a sync from the fixture harness produces.
 func writeAOPProtoVendoredFixture(t *testing.T, root string) {
 	t.Helper()
 	for _, file := range AOPProtoFiles {
@@ -59,14 +47,12 @@ func writeAOPProtoVendoredFixture(t *testing.T, root string) {
 	}
 }
 
-// writeAOPProtoFixture writes both sides consistent with each other.
 func writeAOPProtoFixture(t *testing.T, root, harnessDir string) {
 	t.Helper()
 	writeAOPProtoHarnessFixture(t, harnessDir)
 	writeAOPProtoVendoredFixture(t, root)
 }
 
-// writeFixtureFile writes one slash-path file below root.
 func writeFixtureFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
@@ -87,8 +73,6 @@ func readFixtureFile(t *testing.T, root, rel string) string {
 	return string(data)
 }
 
-// TestCheckAOPProtoConsistent: a synced tree is ok, every pair is fingerprinted,
-// and the result is stable across runs.
 func TestCheckAOPProtoConsistent(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeAOPProtoFixture(t, root, harnessDir)
@@ -120,9 +104,6 @@ func TestCheckAOPProtoConsistent(t *testing.T) {
 	}
 }
 
-// TestCheckAOPProtoIgnoresVendoringNoise proves the documented normalization:
-// generator toolchain versions, saker's local comment and CRLF checked-out
-// files must not read as protocol drift, while a code change must.
 func TestCheckAOPProtoIgnoresVendoringNoise(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeAOPProtoFixture(t, root, harnessDir)
@@ -135,7 +116,6 @@ func TestCheckAOPProtoIgnoresVendoringNoise(t *testing.T) {
 	noise := strings.ReplaceAll(string(data), "protoc-gen-go v1.36.12", "protoc-gen-go v1.36.6")
 	noise = strings.ReplaceAll(noise, "protoc        v7.35.1", "protoc        v5.27.2")
 	noise = "// Vendored from cyber-harness; do not edit the wire format here.\n" + noise
-	// A Windows checkout may carry CRLF; the comparison normalizes it.
 	noise = strings.ReplaceAll(noise, "\n", "\r\n")
 	if err := os.WriteFile(path, []byte(noise), 0o644); err != nil {
 		t.Fatal(err)
@@ -144,7 +124,6 @@ func TestCheckAOPProtoIgnoresVendoringNoise(t *testing.T) {
 		t.Fatalf("vendoring noise reported as drift: %+v", info.Mismatches)
 	}
 
-	// One generated code line changed: that is real drift.
 	drift := strings.Replace(string(data), `var Fixtureaopchat = "aop/chat"`, `var Fixtureaopchat = "aop/chat-drift"`, 1)
 	if drift == string(data) {
 		t.Fatal("fixture replacement did not apply")
@@ -157,8 +136,6 @@ func TestCheckAOPProtoIgnoresVendoringNoise(t *testing.T) {
 	}
 }
 
-// TestCheckAOPProtoMismatch names the file and the first normalized difference,
-// changes the fingerprint, and carries the fix command in the message.
 func TestCheckAOPProtoMismatch(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeAOPProtoFixture(t, root, harnessDir)
@@ -201,8 +178,6 @@ func TestCheckAOPProtoMismatch(t *testing.T) {
 	t.Logf("gate 失败时的输出：\n%s", message)
 }
 
-// TestCheckAOPProtoSkipsWithoutHarness: no harness checkout is a recorded skip
-// (never a failure) and still carries the vendored fingerprint.
 func TestCheckAOPProtoSkipsWithoutHarness(t *testing.T) {
 	root := t.TempDir()
 	writeAOPProtoVendoredFixture(t, root)
@@ -221,7 +196,6 @@ func TestCheckAOPProtoSkipsWithoutHarness(t *testing.T) {
 		t.Fatalf("skip reported mismatches: %+v", info.Mismatches)
 	}
 
-	// A configured path that does not exist is the same skip.
 	missing := filepath.Join(root, ".build", "harness-src")
 	info = CheckAOPProto(root, missing)
 	if info.Status != AOPProtoStatusSkipped {
@@ -232,7 +206,6 @@ func TestCheckAOPProtoSkipsWithoutHarness(t *testing.T) {
 	}
 }
 
-// TestCheckAOPProtoMissingVendoredFile: deleting a copy is drift, not a skip.
 func TestCheckAOPProtoMissingVendoredFile(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeAOPProtoFixture(t, root, harnessDir)
@@ -250,9 +223,6 @@ func TestCheckAOPProtoMissingVendoredFile(t *testing.T) {
 	}
 }
 
-// TestSyncAOPProtoCopiesRewritesAndChecks: the upgrade path copies harness files,
-// rewrites only the documented import paths/package, is idempotent, and leaves a
-// tree the drift check accepts. A dry run writes nothing.
 func TestSyncAOPProtoCopiesRewritesAndChecks(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeAOPProtoHarnessFixture(t, harnessDir)
@@ -295,10 +265,6 @@ func TestSyncAOPProtoCopiesRewritesAndChecks(t *testing.T) {
 	if !strings.Contains(traffic, vendoredAOPOperation) || strings.Contains(traffic, harnessAOPOperation) {
 		t.Fatalf("traffic imports not rewritten:\n%s", traffic)
 	}
-	// The core/types files are vendored as one package under internal/aop/types
-	// with their upstream package name, because the generated files reference
-	// each other unqualified (agent.pb.go names CommandSpec). Their imports of
-	// the harness type package must resolve inside saker.
 	typesCommand := readFixtureFile(t, root, "internal/aop/types/command.pb.go")
 	if !strings.HasPrefix(typesCommand, "// Code generated") || !strings.Contains(typesCommand, "\npackage types\n") {
 		t.Fatalf("types package not kept:\n%s", typesCommand)
@@ -307,7 +273,6 @@ func TestSyncAOPProtoCopiesRewritesAndChecks(t *testing.T) {
 		t.Fatalf("core/types import not rewritten to %s:\n%s", vendoredCoreTypes, typesCommand)
 	}
 
-	// A second sync is a no-op: the copies are already the exact output.
 	again, err := SyncAOPProto(root, harnessDir, false)
 	if err != nil {
 		t.Fatal(err)
@@ -319,7 +284,6 @@ func TestSyncAOPProtoCopiesRewritesAndChecks(t *testing.T) {
 	}
 }
 
-// TestSyncAOPProtoWithoutHarnessIsAnError: syncing has nothing to copy from.
 func TestSyncAOPProtoWithoutHarnessIsAnError(t *testing.T) {
 	if _, err := SyncAOPProto(t.TempDir(), "", false); err == nil || !strings.Contains(err.Error(), "harness") {
 		t.Fatalf("err = %v", err)
@@ -329,9 +293,6 @@ func TestSyncAOPProtoWithoutHarnessIsAnError(t *testing.T) {
 	}
 }
 
-// TestCollectRecordsAOPProtoField: the build manifest carries the fingerprint and
-// status (including the skipped case), so a verification result can name the
-// protocol bytes that were built.
 func TestCollectRecordsAOPProtoField(t *testing.T) {
 	root := initRepo(t)
 	harnessDir := t.TempDir()
@@ -367,7 +328,6 @@ func TestCollectRecordsAOPProtoField(t *testing.T) {
 		t.Fatalf("manifest aop_proto status missing:\n%s", data)
 	}
 
-	// No harness source: the field is still present, with the skip reason.
 	skipped, err := Collect(context.Background(), Options{Root: root})
 	if err != nil {
 		t.Fatal(err)

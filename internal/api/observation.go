@@ -1,23 +1,5 @@
 package api
 
-// Durable projection of a run's subagent sessions.
-//
-// The parent turn is the run's business result and settles when it ends. An
-// async child can outlive it; its usage and terminal arrive later on the same
-// Hub timeline. This file consumes that tail without making the run wait:
-//
-//   - it runs outside dispatch, after the run journal is closed;
-//   - it pages the parent timeline from the settle cursor (aop ListEvents), so
-//     no live subscription has to outlive the process;
-//   - a late event is appended to the run journal first, carrying its delivery
-//     cursor; the run row's projection is committed after. The journal is the
-//     authority: a crash between the two is repaired by replaying the journal,
-//     and Applied (event identity) makes the replay idempotent;
-//   - a child turn is keyed by (turn id, generation), so a reused turn id is a
-//     new execution rather than an overwrite;
-//   - the run row's Tokens/Usage are republished as "settled + child delta", so
-//     replay cannot compound; Usage.Known stays the parent's coverage.
-
 import (
 	"bufio"
 	"context"
@@ -32,20 +14,12 @@ import (
 
 	"github.com/kksty/saker/internal/aop"
 	pb "github.com/kksty/saker/internal/aop/pb"
-	// The observed-event JSON carries harness typed extensions inside Any
-	// fields. protojson can only resolve a type whose generated descriptor is
-	// registered in this process, so the vendored harness types must stay
-	// linked: without them a SessionStarted carrying cyber.chat.SessionHistory
-	// failed to decode and the event was dropped with its cursor advanced.
 	_ "github.com/kksty/saker/internal/aop/types"
 	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
 
-// The observation cadence is a variable so a test can drive the loop without
-// waiting for production intervals. The idle window bounds a projection whose
-// child never reports a terminal: it stops with a gap instead of inventing one.
 var (
 	observationPollInterval = 2 * time.Second
 	observationIdleWindow   = 15 * time.Minute
@@ -54,10 +28,6 @@ var (
 	observationReadTimeout  = 30 * time.Second
 )
 
-// startObservation records the run's initial projection and starts the
-// backfill consumer. It is called by dispatch after the journal is closed, so
-// the child events the turn already saw are on disk and no second writer races
-// the dispatch writer.
 func (s *Server) startObservation(runID string, res executor.Result) {
 	if s == nil || s.Store == nil {
 		return
@@ -79,14 +49,6 @@ func (s *Server) startObservation(runID string, res executor.Result) {
 	s.launchObservation(runID)
 }
 
-// launchObservation registers the run's one consumer and only then starts the
-// backfill goroutine. Registration must be synchronous with the launch: a
-// consumer that registered itself inside the goroutine left a window where the
-// launcher had returned but the registry did not list the run yet, so a
-// cancellation sweep such as the tests' teardownRuns would miss it — the
-// consumer then opened the run journal after the sweep and held the handle
-// long past the caller's cleanup. An existing registration (a retry racing a
-// restart) cancels the spare context and launches nothing, as before.
 func (s *Server) launchObservation(runID string) {
 	ctx, done, ok := s.beginObservation(runID)
 	if !ok {
@@ -95,16 +57,9 @@ func (s *Server) launchObservation(runID string) {
 	go s.observeRun(ctx, done, runID)
 }
 
-// observationFromResult seeds the projection with what the settled turn saw.
-// Late events are applied on top; the seeded usage is the settled baseline, so
-// the run row is never charged the same tokens twice.
 func observationFromResult(run model.Run, res executor.Result) *model.RunObservation {
 	cursor := res.ObservationCursor
 	if len(res.Children) == 0 && res.ObservationStartKnown {
-		// The live stream missed the child: the harness emits the turn's tool
-		// calls under the root alias while a continued run watches the runtime
-		// continuation. Replay the turn from its first event so the projection
-		// can see the parent tool call and the child SessionStarted that follows.
 		cursor = res.ObservationStartCursor
 	}
 	obs := &model.RunObservation{
@@ -149,16 +104,11 @@ func toModelChild(child executor.ChildSession) model.ObservedChild {
 		})
 	}
 	if len(out.Turns) == 0 && (child.Usage.Tokens != 0 || child.Usage.UsageRequests != 0) {
-		// An executor that reports a session subtotal without turn records (a
-		// non-AOP executor, or a run from before turns existed). Keep the number
-		// in a turn of its own so recomputing from turns cannot erase it.
 		out.Turns = append(out.Turns, model.ObservedTurn{Usage: toModelChildUsage(child.Usage)})
 	}
 	return out
 }
 
-// liveChildObserver projects already journaled protocol events for console
-// readers while the parent turn is still running. Settlement uses the result.
 func (s *Server) liveChildObserver(runID string) (func(executor.Event), func()) {
 	state := &model.RunObservation{Children: make(map[string]model.ObservedChild)}
 	return func(ev executor.Event) {
@@ -189,9 +139,6 @@ func (s *Server) liveChildObserver(runID string) (func(executor.Event), func()) 
 	}, func() { s.Store.PublishRunObservation(runID, nil) }
 }
 
-// beginObservation registers the run's one consumer. A second call (start and
-// restart racing, or a retry) is a no-op, so two loops can never append the
-// same event twice.
 func (s *Server) beginObservation(runID string) (context.Context, context.CancelFunc, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.obsMu.Lock()
@@ -212,10 +159,6 @@ func (s *Server) beginObservation(runID string) (context.Context, context.Cancel
 	}, true
 }
 
-// observeRun is the backfill consumer. Its registration came from the
-// launcher (launchObservation), so it is cancellable from the moment it
-// exists. It stops when every known child is closed and the timeline is
-// drained, or records why it had to stop early.
 func (s *Server) observeRun(ctx context.Context, done func(), runID string) {
 	defer done()
 
@@ -229,8 +172,6 @@ func (s *Server) observeRun(ctx context.Context, done func(), runID string) {
 		return
 	}
 
-	// The journal is the authority for late events. Replaying its tail repairs a
-	// crash between the journal append and the ledger commit before paging on.
 	journal, err := s.openObservationJournal(runID)
 	if err != nil {
 		s.stopObservation(runID, "运行事件日志打不开，迟到子会话终态保留为未知："+err.Error())
@@ -260,9 +201,6 @@ func (s *Server) observeRun(ctx context.Context, done func(), runID string) {
 		page, err := client.Events(readCtx, run.SessionID, state.Cursor, observationPageSize)
 		cancel()
 		if err != nil {
-			// A host that is still starting after a restart gets the same idle
-			// window as a child that has not reported yet; a permanent failure
-			// ends as a recorded gap, not as an invented terminal.
 			if time.Since(lastRead) >= observationIdleWindow || time.Now().After(deadline) {
 				s.stopObservation(runID, "补读迟到子会话事件失败："+err.Error())
 				return
@@ -319,9 +257,6 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// observationDrained reports whether no child can produce another event: every
-// known child session ended. A child that only ended a turn can still start
-// another one, so waiting for the session terminal is deliberate.
 func observationDrained(o *model.RunObservation) bool {
 	if o == nil || len(o.Children) == 0 {
 		return true
@@ -342,16 +277,9 @@ func decodeObservedEvent(raw json.RawMessage) (*pb.Event, error) {
 	return &ev, nil
 }
 
-// applyObservedEvent journals one accepted late event and folds it into the
-// projection. The journal append happens before the state change, so the next
-// rebuild cannot see a state that has no on-disk record behind it.
 func (s *Server) applyObservedEvent(journal *runJournal, state *model.RunObservation, parentSession string, ev *pb.Event, cursor string) error {
 	sessionID := strings.TrimSpace(ev.GetSessionId())
 	out := aopexec.EventOf(ev)
-	// A parent tool call proves which child SessionStarted calls this run may
-	// own. On a continued/resumed turn the harness emits the turn's tool calls
-	// under the root alias, which the live Watch does not deliver; the durable
-	// replay must collect them before the child start it is looking for.
 	if out.Kind == executor.KindToolCall && out.CallID != "" {
 		if _, isChild := state.Children[sessionID]; !isChild && !observationOwnsCall(state, out.CallID) {
 			state.ToolCalls = append(state.ToolCalls, out.CallID)
@@ -361,14 +289,10 @@ func (s *Server) applyObservedEvent(journal *runJournal, state *model.RunObserva
 		return nil
 	}
 	if _, delta := ev.GetPayload().(*pb.Event_MessageDelta); delta {
-		// The in-turn path journals the final child message, not its deltas;
-		// the backfill keeps the same journal shape.
 		return nil
 	}
 	identity := executor.EventIdentity(sessionID, ev.GetId())
 	if identity == "" {
-		// Without a host event id the same event cannot be recognised on a
-		// replay; applying it would double count. Leave it unobserved instead.
 		return nil
 	}
 	if observationApplied(state, identity) {
@@ -378,7 +302,6 @@ func (s *Server) applyObservedEvent(journal *runJournal, state *model.RunObserva
 	if !ok {
 		started := ev.GetSessionStarted()
 		if started == nil || started.GetParentSessionId() != parentSession || !observationOwnsCall(state, started.GetParentToolCallId()) {
-			// Not this run's child. The cursor still moves past it.
 			state.Applied = append(state.Applied, identity)
 			return nil
 		}
@@ -410,15 +333,9 @@ func (s *Server) applyObservedEvent(journal *runJournal, state *model.RunObserva
 	return nil
 }
 
-// observationTurn finds the turn an event belongs to, creating it on first
-// sight. A Start after the same id's terminal opens the next generation; other
-// events of an ended turn keep replacing that turn (a re-delivered terminal is
-// idempotent, not a new generation).
 func observationTurn(child *model.ObservedChild, ev executor.Event) *model.ObservedTurn {
 	turnID := strings.TrimSpace(ev.TurnID)
 	if turnID == "" && ev.Kind != executor.KindTurnStart && len(child.Turns) > 0 {
-		// A late event without a turn id belongs to the child's latest turn; a
-		// separate anonymous turn would be charged alongside the real one.
 		return &child.Turns[len(child.Turns)-1]
 	}
 	var latest *model.ObservedTurn
@@ -448,9 +365,6 @@ func observationTurn(child *model.ObservedChild, ev executor.Event) *model.Obser
 	return &child.Turns[len(child.Turns)-1]
 }
 
-// applyObservedChildEvent mirrors aopexec's per-turn accounting: usage events
-// add, a turn terminal replaces the turn's total (keeping the observed sum when
-// the terminal carries no payload), and a session terminal closes the child.
 func applyObservedChildEvent(child *model.ObservedChild, ev executor.Event, turn *model.ObservedTurn) {
 	if ev.Kind == executor.KindSessionEnd {
 		child.Ended = true
@@ -508,9 +422,6 @@ func observationUsageReported(ev executor.Event) bool {
 		ev.CachedInputTokens > 0 || ev.CacheWriteTokens > 0
 }
 
-// recomputeChildUsage rebuilds the subtotal from the per-turn records, which
-// are the authority. A replaced terminal therefore lowers or raises the total
-// instead of adding to a stale sum.
 func recomputeChildUsage(state *model.RunObservation) {
 	var total model.ChildUsage
 	for id, child := range state.Children {
@@ -561,9 +472,6 @@ func observationOwnsCall(state *model.RunObservation, callID string) bool {
 	return false
 }
 
-// commitObservation republishes the projection and the run's absolute usage.
-// Tokens/Usage are settled values plus the child delta, so replaying the same
-// state any number of times yields the same numbers.
 func (s *Server) commitObservation(runID string, state *model.RunObservation) error {
 	recomputeChildUsage(state)
 	_, err := s.Store.UpdateRun(runID, func(r *model.Run) {
@@ -572,11 +480,6 @@ func (s *Server) commitObservation(runID string, state *model.RunObservation) er
 		child := state.ChildUsage
 		r.ChildUsage = &child
 		if n := len(state.Children); n > r.NativeSubagentCalls {
-			// NativeSubagentCalls predates the observation and only counted
-			// tool calls the live stream delivered. The observed children are
-			// the authority; keep the compatibility number at least as large so
-			// a reader that still shows it cannot report "never delegated" over
-			// a populated graph.
 			r.NativeSubagentCalls = n
 		}
 		r.Events = state.SettledEvents + state.BackfilledEvents
@@ -598,9 +501,6 @@ func (s *Server) commitObservation(runID string, state *model.RunObservation) er
 	return err
 }
 
-// observationActivity is the same active/ended state the executor reports,
-// derived from the projected child sessions: a late terminal turns an active
-// run into ended without any tool-call bookkeeping.
 func observationActivity(state *model.RunObservation) string {
 	if state == nil || len(state.Children) == 0 {
 		return ""
@@ -613,9 +513,6 @@ func observationActivity(state *model.RunObservation) string {
 	return executor.SessionActivityEnded
 }
 
-// childDelta is the backfilled part of the child subtotal. A terminal that
-// reports less than the running sum makes it negative on purpose: the run then
-// carries the harness's final number, not the largest one it happened to see.
 func childDelta(state *model.RunObservation) model.ChildUsage {
 	cur, settled := state.ChildUsage, state.SettledChildUsage
 	return model.ChildUsage{
@@ -629,16 +526,12 @@ func childDelta(state *model.RunObservation) model.ChildUsage {
 	}
 }
 
-// stopObservation records why the projection ended without a terminal. The
-// observation stays incomplete; readers see a gap, not a guessed outcome.
 func (s *Server) stopObservation(runID, reason string) {
 	reason = strings.TrimSpace(reason)
 	_, _ = s.Store.UpdateRun(runID, func(r *model.Run) {
 		if r.Observation == nil {
 			return
 		}
-		// Replace, never mutate in place: other readers hold the old value and a
-		// concurrent field write here would race them.
 		obs := cloneObservation(r.Observation)
 		obs.Stopped = reason
 		r.Observation = obs
@@ -646,9 +539,6 @@ func (s *Server) stopObservation(runID, reason string) {
 	})
 }
 
-// rebuildObservation returns the persisted projection with the journal's late
-// events replayed on top. The journal carries the cursor and the identity, so a
-// crash between the append and the ledger commit is repaired here.
 func (s *Server) rebuildObservation(runID string, run model.Run) (*model.RunObservation, error) {
 	state := *run.Observation
 	state.Children = cloneObservedChildren(state.Children)
@@ -657,11 +547,6 @@ func (s *Server) rebuildObservation(runID string, run model.Run) (*model.RunObse
 	if err != nil {
 		return nil, err
 	}
-	// Replay the journal's late lines first. They are the events that were
-	// written but not committed to the run row; the persisted Applied set is
-	// the only thing that may skip them. Only an uncommitted line moves the
-	// cursor: a page that contained no child event advances the cursor without
-	// writing a late line, and rewinding to an older line would re-read history.
 	uncommittedCursor := ""
 	for _, ev := range late {
 		identity := executor.EventIdentity(ev.SessionID, ev.ID)
@@ -670,11 +555,6 @@ func (s *Server) rebuildObservation(runID string, run model.Run) (*model.RunObse
 		}
 		child, ok := state.Children[ev.SessionID]
 		if !ok {
-			// The first accepted late record can introduce a child. A crash
-			// before its commit leaves its identity only in the journal. The
-			// journaled child start is itself proof of the parent call: the
-			// parent call may live in the turn's root-alias timeline and never
-			// reach the dispatched journal.
 			if ev.Kind == executor.KindSession && ev.ParentSessionID == run.SessionID &&
 				ev.ParentToolCallID != "" && !observationOwnsCall(&state, ev.ParentToolCallID) {
 				state.ToolCalls = append(state.ToolCalls, ev.ParentToolCallID)
@@ -701,8 +581,6 @@ func (s *Server) rebuildObservation(runID string, run model.Run) (*model.RunObse
 			uncommittedCursor = ev.ObservationCursor
 		}
 	}
-	// Then fold in identities of events the settled turn already journaled;
-	// their usage is part of the settled baseline and must not be applied here.
 	for _, identity := range applied {
 		if !observationApplied(&state, identity) {
 			state.Applied = append(state.Applied, identity)
@@ -724,10 +602,6 @@ func cloneObservedChildren(in map[string]model.ObservedChild) map[string]model.O
 	return out
 }
 
-// cloneObservation deep-copies the projection before it is stored. The
-// consumer keeps mutating its own state (cursor, children) after the commit; a
-// shallow copy would make the ledger row alias those maps and race every reader
-// that marshals the run.
 func cloneObservation(in *model.RunObservation) *model.RunObservation {
 	out := *in
 	out.ToolCalls = append([]string{}, in.ToolCalls...)
@@ -736,9 +610,6 @@ func cloneObservation(in *model.RunObservation) *model.RunObservation {
 	return &out
 }
 
-// scanObservationJournal returns the child event identities on record, the last
-// observation cursor, and the late events themselves (for replay). In-turn child
-// events are identity-only: their usage is already in the settled baseline.
 func (s *Server) scanObservationJournal(runID, parentSession string) (applied []string, lastCursor string, late []executor.Event, err error) {
 	path := s.observationJournalPath(runID)
 	f, err := os.Open(path)
@@ -786,17 +657,11 @@ func (s *Server) observationJournalPath(runID string) string {
 	return filepath.Join(s.DataDir, "runs", runID+".jsonl")
 }
 
-// openObservationJournal opens the settled run's journal for append. It is a
-// second handle by design: dispatch's writer is closed before the consumer
-// starts, so there is exactly one writer at a time.
 func (s *Server) openObservationJournal(runID string) (*runJournal, error) {
 	f, err := os.OpenFile(s.observationJournalPath(runID), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	// A process that died mid-write can leave a line without its newline. The
-	// partial line stays (readers skip it), but the next append must start on
-	// its own line instead of being glued to the fragment.
 	if info, statErr := f.Stat(); statErr == nil && info.Size() > 0 {
 		if _, seekErr := f.Seek(-1, io.SeekEnd); seekErr == nil {
 			var last [1]byte
@@ -811,9 +676,6 @@ func (s *Server) openObservationJournal(runID string) (*runJournal, error) {
 	return newRunJournal(f, s.redactJSONLine), nil
 }
 
-// resumeObservations restarts projections a previous process left incomplete.
-// The projection is rebuilt from the journal and the settle cursor; nothing is
-// guessed from the wall clock or the run's status.
 func (s *Server) resumeObservations() {
 	if s == nil || s.Store == nil {
 		return
@@ -825,9 +687,6 @@ func (s *Server) resumeObservations() {
 		if run.Status == model.RunRunning {
 			continue
 		}
-		// A previous process may have stopped on a host that was not up yet.
-		// Restart is exactly when that gap can be retried; the warning stays as
-		// history, and a new stop records its own reason.
 		if run.Observation.Stopped != "" {
 			_, _ = s.Store.UpdateRun(run.ID, func(r *model.Run) {
 				if r.Observation != nil {

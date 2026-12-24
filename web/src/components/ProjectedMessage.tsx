@@ -10,14 +10,12 @@ import { messageKindLabel, type ParticipantRole } from '@/lib/ioa'
 import { PROJECTION_REPLIED_LABEL, type ProjectedMessageView } from '@/lib/ioa-projection'
 import { messageDeliveryView } from '@/lib/message-delivery'
 
-/** The status the hub can prove for one IOA projection row. */
 function statusVariant(status: string): 'info' | 'muted' | 'warning' {
   if (status === 'delivered') return 'info'
   if (status === 'saved') return 'muted'
   return 'warning'
 }
 
-/** The input-record cross-check is evidence, not a receipt: never green. */
 function inputCheckVariant(status: string): 'info' | 'muted' | 'warning' {
   if (status === 'entered_input') return 'info'
   if (status === 'addressed_not_shown') return 'muted'
@@ -35,14 +33,6 @@ function NodeAvatar() {
   )
 }
 
-/**
- * One IOA-projected message in the conversation.
- *
- * IOA is the message store: the projection owns the body, the sender and
- * recipient, the delivery position (`saved` / `delivered`), the reply edge and
- * the checkpoint marker. There is no ledger row behind this view, so there is no
- * second status or receipt to reconcile.
- */
 export const ProjectedMessage = memo(function ProjectedMessage({
   view,
   revealAt,
@@ -62,9 +52,6 @@ export const ProjectedMessage = memo(function ProjectedMessage({
   const kind = (view.message.kind ?? '').trim()
   const kindLabel = kind === 'fact_notice' ? '共享发现' : kind ? messageKindLabel(kind) : ''
   const facts = view.message.fact_refs ?? []
-  // Read-only delivery columns: raw address, resolved recipient, the run live at
-  // send, the first later run and the input-record cross-check. The hub computes
-  // them from records and run journals; this component only lays them out.
   const delivery = messageDeliveryView(view.message)
   return (
     <article

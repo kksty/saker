@@ -19,9 +19,6 @@ import (
 	"github.com/kksty/saker/internal/testutil"
 )
 
-// sessionExec records dispatched requests without doing any work. The native
-// session tests assert the retry decision (resume vs fresh) from it, and its
-// endpoint is the fake host's AOP/Connect base URL.
 type sessionExec struct {
 	mu       sync.Mutex
 	reqs     []executor.Request
@@ -83,9 +80,6 @@ func newNativeFixture(t *testing.T, endpoint string) *nativeFixture {
 	if err := os.MkdirAll(filepath.Join(s.CaseRoot, in.ID), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The fallback run dispatched here settles into a backfill consumer that
-	// pages the reachable fake host on a 2s cadence; without this cleanup the
-	// consumer holds runs/<run id>.jsonl open past t.TempDir's cleanup.
 	t.Cleanup(func() { teardownRuns(t, f.server) })
 	f.intent, f.run = in, run
 	return f
@@ -108,8 +102,6 @@ func (f *nativeFixture) call(t *testing.T, handler func(http.ResponseWriter, *ht
 	return rec
 }
 
-// nativeSessionRPC serves the SessionService Connect JSON methods the read
-// handlers use. The recorded request documents pin the proto JSON field names.
 type nativeSessionRPC struct {
 	mu            sync.Mutex
 	listEvents    map[string]any
@@ -194,9 +186,6 @@ func TestRunHistoryRelaysCanonicalEvents(t *testing.T) {
 	}
 }
 
-// The Hub's parent timeline carries late child events with their original
-// identities. Relaying them under the parent run must preserve those fields,
-// even if the root and child use the same turn ID.
 func TestRunHistoryRetainsLateChildEventIdentity(t *testing.T) {
 	const archived = `{"events":[
 		{"cursor":"c1","event":{"id":"root-end","sessionId":"sess-1","turnId":"turn-1","turnEnded":{}}},
@@ -236,8 +225,6 @@ func TestRunHistoryRetainsLateChildEventIdentity(t *testing.T) {
 	}
 }
 
-// A Hub cursor belongs to one session. If the run's session changes between
-// page requests, the old cursor must never be sent to the new session.
 func TestRunHistoryKeepsCursorsWithinTheirSession(t *testing.T) {
 	rpc := &nativeSessionRPC{}
 	srv := testutil.NewServer(t, rpc.handler(t))
@@ -284,8 +271,6 @@ func TestRunHistoryKeepsCursorsWithinTheirSession(t *testing.T) {
 	}
 }
 
-// A session can change while ListEvents is in flight, after the request's
-// cursor passed the initial check. The old response must not leave the API.
 func TestRunHistoryRejectsPageAfterSessionChangesDuringRead(t *testing.T) {
 	rpc := (&nativeSessionRPC{}).handler(t)
 	var f *nativeFixture
@@ -308,8 +293,6 @@ func TestRunHistoryRejectsPageAfterSessionChangesDuringRead(t *testing.T) {
 	}
 }
 
-// A repeated non-empty cursor leaves the reader stuck on the same page. An
-// empty cursor is still valid when the Hub has exhausted the history.
 func TestRunHistoryReportsNonAdvancingCursor(t *testing.T) {
 	srv := testutil.NewServerFunc(t, func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -485,9 +468,6 @@ func TestRunMediaRejectsOversizedFile(t *testing.T) {
 	}
 }
 
-// A resume that hit a lost session first asks the host for a replacement
-// session; when ResetSession succeeds the retry continues that session instead
-// of opening another fresh one.
 func TestResumeGoneRetriesOnResetSession(t *testing.T) {
 	rpc := &nativeSessionRPC{resetAccepted: true}
 	srv := testutil.NewServer(t, rpc.handler(t))
@@ -506,7 +486,6 @@ func TestResumeGoneRetriesOnResetSession(t *testing.T) {
 		r.SessionID = "sess-gone"
 	})
 	if _, err := f.server.Store.UpdateIntent(f.intent.ID, func(i *model.Intent) {
-		// The settlement of a failed run: pending with the failure recorded.
 		i.Status = model.StatusPending
 		i.RunID = f.run.ID
 		i.StoppedReason = "运行失败：sess-gone"
@@ -531,8 +510,6 @@ func TestResumeGoneRetriesOnResetSession(t *testing.T) {
 	}
 }
 
-// When the host rejects ResetSession (the usual NOT_FOUND), the existing fresh
-// fallback stays, with the host's reason recorded on the old run.
 func TestResumeGoneResetRejectionKeepsFreshFallback(t *testing.T) {
 	rpc := &nativeSessionRPC{resetAccepted: false}
 	srv := testutil.NewServer(t, rpc.handler(t))
@@ -543,7 +520,6 @@ func TestResumeGoneResetRejectionKeepsFreshFallback(t *testing.T) {
 		r.SessionID = "sess-gone"
 	})
 	if _, err := f.server.Store.UpdateIntent(f.intent.ID, func(i *model.Intent) {
-		// The settlement of a failed run: pending with the failure recorded.
 		i.Status = model.StatusPending
 		i.RunID = f.run.ID
 		i.StoppedReason = "运行失败：sess-gone"

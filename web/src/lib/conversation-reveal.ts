@@ -5,7 +5,6 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 export type ConversationReveal = { key: string; body: string; startedAt: number }
 
-/** During a burst, let the earlier messages be read while the newest one appears. */
 export function newestIncoming(
   visible: readonly ProjectedMessageView[],
   freshKeys: ReadonlySet<string>,
@@ -22,7 +21,6 @@ export function useRevealedBody(body: string, startedAt?: number): string {
     if (startedAt === undefined || typeof requestAnimationFrame !== 'function') return
     const start = startedAt
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    // Cap the reveal time even when a long saved reply arrives in one snapshot.
     const duration = Math.min(1200, Math.max(240, body.length * 18))
     if (reducedMotion.matches || performance.now() >= startedAt + duration) return
     const graphemes = segmenter.segment(body)

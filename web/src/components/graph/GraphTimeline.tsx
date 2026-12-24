@@ -1,40 +1,15 @@
-// The graph's time axis control (docs/33 §4.6): a footer strip inside the map.
-//
-// What it answers is "when did this happen", and nothing else: it reveals the
-// ledger in `created_at` order and never re-ranks, filters or colours anything.
-// The strip is a footer rather than a floating card for one reason: it must stay
-// visible while the map, the legend and the minimap are all in use, and a
-// floating card in the bottom centre collides with the legend on a narrow map.
-//
-// It is closed until the operator asks for it: the entry sits in the map toolbar
-// (「时间轴」), so a graph screen no longer spends a strip of height on an
-// occasional tool. Nothing renders at all while closed — no footer, no summary
-// line. The open state is the page's, not this component's, so the toolbar and
-// the strip's own collapse button drive the same switch; a reload starts closed.
-//
-// Undated nodes are never hidden: the axis only conceals rows it can put in
-// order. Their count sits in the strip so a scrub never looks complete.
-
 import type { CSSProperties, Ref } from 'react'
 import { ChevronDown, Clock, Pause, Play, SkipForward } from 'lucide-react'
 import { Button } from '@cyber/ui'
 
 export interface GraphTimelineProps {
-  /** Rendered at all? The toolbar's 时间轴 switch owns this. */
   open: boolean
-  /** Close from inside the strip (the toolbar switch does the same). */
   onClose: () => void
-  /** Timed rows on the axis; 0 = nothing to order. */
   total: number
-  /** Row index currently revealed; null = "latest" (all rows). */
   cursor: number | null
-  /** Rows the axis has revealed, including the cursor row. */
   revealed: number
-  /** Timed rows not revealed yet. */
   pending: number
-  /** Drawn nodes with no usable timestamp: always visible, counted here. */
   untimed: number
-  /** Clock label of the cursor row (or of the last row when cursor is null). */
   atLabel: string
   firstLabel?: string
   lastLabel?: string
@@ -44,12 +19,10 @@ export interface GraphTimelineProps {
   speed: number
   onCycleSpeed: () => void
   onTogglePlay: () => void
-  /** Why the axis cannot move (no timestamps, or a single row). */
   disabledReason?: string
 }
 
 const BODY_ID = 'saker-graph-timeline-body'
-/** The toolbar button points `aria-controls` at the same id. */
 export const TIMELINE_BODY_ID = BODY_ID
 
 export function GraphTimeline({
@@ -86,8 +59,6 @@ export function GraphTimeline({
       aria-label="时间轴：按入账顺序揭示节点"
       tabIndex={usable ? 0 : undefined}
       onKeyDown={(event) => {
-        // Space toggles playback while the strip has focus; the range input keeps
-        // its own arrow-key behaviour, so this never swallows a scrub.
         if (event.target !== event.currentTarget || event.key !== ' ') return
         if (!usable) return
         event.preventDefault()

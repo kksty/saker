@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// runFakeChild runs one fake turn with the given child fixture and returns the
-// result plus every event the executor emitted.
 func runFakeChild(t *testing.T, child *fakeChild) (executor.Result, []executor.Event) {
 	return runFakeChildHost(t, &fakeHost{child: child})
 }
@@ -50,7 +48,6 @@ func TestRunAttributesChildSessionAndItsUsage(t *testing.T) {
 	if child.RunMode != "background" || child.ContextMode != "fresh" {
 		t.Fatalf("delegation mode = %q/%q", child.RunMode, child.ContextMode)
 	}
-	// A child's assistant message must not replace the parent turn's own account.
 	if res.Text != "found KX-8842" {
 		t.Fatalf("run text = %q, child message overwrote the parent's", res.Text)
 	}
@@ -117,10 +114,6 @@ func TestRunRecordsChildDelegationModes(t *testing.T) {
 	}
 }
 
-// The parent turn is the run's business result: the executor must settle there,
-// not wait for an async child. A terminal that arrives after it is deliberately
-// left to the later observation/backfill path; this test pins that boundary so a
-// future projection cannot silently change the settlement timing.
 func TestRunSettlesAtParentTerminalWithoutWaitingForLateChild(t *testing.T) {
 	res, events := runFakeChild(t, &fakeChild{tokens: 13, late: true, terminalOnly: true})
 
@@ -143,8 +136,6 @@ func TestRunSettlesAtParentTerminalWithoutWaitingForLateChild(t *testing.T) {
 	}
 }
 
-// A child whose SessionStarted names a different parent, or a parent tool call
-// this run never saw, is not this run's work. Its usage must not enter the run.
 func TestRunIgnoresChildOutsideThisTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -167,12 +158,6 @@ func TestRunIgnoresChildOutsideThisTurn(t *testing.T) {
 	}
 }
 
-// A child that reports model calls but no token usage keeps its own coverage
-// unknown; the run total stays the parent's reported total and the missing count
-// is preserved instead of being read as a measured zero.
-// A known child must not turn an unknown parent into a measured run: the run's
-// Known flag describes the parent session's coverage, while the child retains
-// its own coverage and tokens.
 func TestRunKeepsUnknownParentCoverageWithKnownChild(t *testing.T) {
 	res, _ := runFakeChildHost(t, &fakeHost{child: &fakeChild{tokens: 11}, noParentUsage: true})
 	if res.Tokens != 11 || res.UsageKnown {
@@ -196,10 +181,6 @@ func TestRunKeepsChildUsageCoverage(t *testing.T) {
 	}
 }
 
-// A turn id that returns after its terminal is a new execution. The projection
-// keys turns by (id, generation), so the second execution adds to the child
-// instead of overwriting the first, and a late terminal can name which one it
-// belongs to.
 func TestChildTurnsKeepGenerationOnReusedTurnID(t *testing.T) {
 	child := &childSession{SessionID: "child-1", ParentToolCallID: "call-child"}
 	child.observe(executor.Event{Kind: executor.KindTurnStart, TurnID: "t1"})
@@ -221,8 +202,6 @@ func TestChildTurnsKeepGenerationOnReusedTurnID(t *testing.T) {
 	}
 }
 
-// The settled turn must hand the projection its resume point: the timeline
-// cursor and the parent tool calls that may own a late child start.
 func TestRunReportsSettleCursorAndParentCalls(t *testing.T) {
 	res, _ := runFakeChild(t, &fakeChild{tokens: 11})
 	if res.ObservationCursor == "" {
@@ -242,12 +221,6 @@ func TestRunReportsSettleCursorAndParentCalls(t *testing.T) {
 	}
 }
 
-// The harness emits the turn's content events under the runtime session's
-// stable parent id after the lifecycle events (the runtime session is
-// `<base>-session-runtime:…`, the content events say `<base>`). They are the
-// run's own work: dropping them made a busy run look silent while its tools
-// kept writing case files, which is how the idle watchdog came to cancel a
-// healthy run. The executor must accept them and keep one session identity.
 func TestRunAcceptsTurnEventsUnderTheRootParent(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work), rootParent: "root-base"}
@@ -280,12 +253,6 @@ func TestRunAcceptsTurnEventsUnderTheRootParent(t *testing.T) {
 	}
 }
 
-// The harness names a runtime session `<base>-session-runtime:…` and reports
-// `<base>` as the root SessionStarted's parent. That is runtime lineage, not a
-// delegation: if it survives as ParentSessionID, the control plane routes the
-// run's own session events into the child projection and the graph paints a
-// "Subagent · 模式未知" node for every live run. A registered child keeps its
-// link (TestRunAttributesChildSessionAndItsUsage pins that side).
 func TestRunRootSessionKeepsNoDelegationParent(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work), rootParent: "root-base"}
@@ -313,8 +280,6 @@ func TestRunRootSessionKeepsNoDelegationParent(t *testing.T) {
 	}
 }
 
-// The durable projection needs the turn's starting cursor when the live stream
-// missed the child; resuming at settlement would be past the child start.
 func TestRunReportsObservationStartCursor(t *testing.T) {
 	res, _ := runFakeChild(t, &fakeChild{tokens: 11})
 	if !res.ObservationStartKnown {

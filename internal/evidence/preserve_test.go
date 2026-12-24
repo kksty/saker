@@ -27,9 +27,6 @@ func sha256Hex(body string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Admission must leave an immutable, content-addressed copy: the URI is the
-// SHA-256 of the admitted bytes and re-admitting identical bytes reuses the
-// object instead of writing a second one.
 func TestPreserveIsContentAddressedAndReusable(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "in_x", "proof.txt")
@@ -64,9 +61,6 @@ func TestPreserveIsContentAddressedAndReusable(t *testing.T) {
 	}
 }
 
-// Two different contents admitted from the same working path are two objects.
-// This is the F2 failure: the path is overwritten between admissions, so a row
-// that pointed at it would silently change meaning.
 func TestPreserveKeepsDistinctContentsApart(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "in_x", "response.txt")
@@ -76,8 +70,6 @@ func TestPreserveKeepsDistinctContentsApart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Same length on purpose: incremental digest checks are the only way to
-	// notice the rewrite, a size check is not.
 	writeFile(t, src, "OTHER-CONTENT")
 	second, err := Preserve(root, src)
 	if err != nil {
@@ -99,8 +91,6 @@ func TestPreserveKeepsDistinctContentsApart(t *testing.T) {
 	}
 }
 
-// Reuse is only sound because the object's name is its digest. A tampered
-// object must stop the next admission instead of being served as the proof.
 func TestPreserveRefusesTamperedObjectOnReuse(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "in_x", "proof.txt")
@@ -116,8 +106,6 @@ func TestPreserveRefusesTamperedObjectOnReuse(t *testing.T) {
 	}
 }
 
-// A digested row must verify on read; a mismatch is a distinct refusal, not a
-// missing file and not "here are whatever bytes are on disk now".
 func TestReadVerifiesTheRecordedDigest(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "in_x", "proof.html")
@@ -143,8 +131,6 @@ func TestReadVerifiesTheRecordedDigest(t *testing.T) {
 	}
 }
 
-// A row without a digest has nothing its bytes can be compared against, so Read
-// refuses it instead of serving unprovable bytes as proof.
 func TestRowsWithoutDigestAreRefused(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "in_1", "legacy.txt"), "legacy bytes")
@@ -157,8 +143,6 @@ func TestRowsWithoutDigestAreRefused(t *testing.T) {
 	}
 }
 
-// A deleted original keeps its exact old meaning at the read boundary, and a
-// failed verified copy leaves nothing behind for a report to cite.
 func TestMissingStaysMissingAndCopyFailureLeavesNoFile(t *testing.T) {
 	root := t.TempDir()
 	row := model.Evidence{ID: "e_1", URI: "in_1/gone.txt", Digest: sha256Hex("x")}
@@ -192,8 +176,6 @@ func TestMissingStaysMissingAndCopyFailureLeavesNoFile(t *testing.T) {
 	}
 }
 
-// SourceURI is provenance: case-relative for files in the case, the path as
-// given for imports from elsewhere. It is never the reader's address.
 func TestOriginPath(t *testing.T) {
 	root := t.TempDir()
 	inside := filepath.Join(root, "in_x", "raw", "proof.txt")
@@ -208,7 +190,6 @@ func TestOriginPath(t *testing.T) {
 	}
 }
 
-// A directory is not an artifact and must not become one by preservation.
 func TestPreserveRefusesDirectory(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Preserve(root, filepath.Join(root, "in_x")); err == nil {

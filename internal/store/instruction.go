@@ -19,7 +19,6 @@ var (
 const MaxInstructionRunes = 4000
 const MaxActiveInstructionBytes = 64 << 10
 
-// ApplicableInstructions selects active project constraints and exact intent constraints.
 func ApplicableInstructions(db DB, _ string, commander bool) []model.Instruction {
 	if !commander {
 		return nil
@@ -61,13 +60,8 @@ func (s *Store) CreateInstruction(in model.Instruction) (model.Instruction, bool
 	if in.Text == "" || len([]rune(in.Text)) > MaxInstructionRunes || in.IdempotencyKey == "" || in.CreatedBy == "" {
 		return model.Instruction{}, false, fmt.Errorf("%w：需要作者、幂等键和 1–4000 字的正文", ErrInstructionInvalid)
 	}
-	// CreatedBy is stamped by the caller, so checking it here would only stop
-	// honest mistakes. What actually keeps a model from writing its own durable
-	// instruction is the call-site set: TestOnlyOperatorHandlersWriteInstructions
-	// pins CreateInstruction's non-test callers to the two operator handlers.
 	for _, old := range s.db.Instructions {
 		if old.CreatedBy == in.CreatedBy && old.IdempotencyKey == in.IdempotencyKey {
-			// Compare the original request, not the subsequently revised text.
 			for _, c := range s.db.Memory.History {
 				if c.Kind == "instruction" && c.ID == old.ID && c.Version == 1 {
 					var original DB
@@ -75,9 +69,6 @@ func (s *Store) CreateInstruction(in model.Instruction) (model.Instruction, bool
 						return model.Instruction{}, false, err
 					}
 					o := original.Instructions[0]
-					// The original request is text plus scope plus provenance;
-					// the same sentence sent twice with a different scope or a
-					// different source message is a different record.
 					if o.Text == in.Text && o.IntentID == in.IntentID &&
 						o.SourceMessageID == in.SourceMessageID {
 						return old, false, nil
@@ -107,8 +98,6 @@ func (s *Store) CreateInstruction(in model.Instruction) (model.Instruction, bool
 }
 
 func (s *Store) instructionCapacityLocked(except, text, target string) error {
-	// Include reference/scope/version framing so many short instructions cannot
-	// bypass the context capacity merely by keeping their bodies tiny.
 	n := len(text) + len(target) + 256
 	for _, in := range s.db.Instructions {
 		if in.ID != except && in.State == model.InstructionActive {
@@ -121,7 +110,6 @@ func (s *Store) instructionCapacityLocked(except, text, target string) error {
 	return nil
 }
 
-// Scope and provenance are immutable. Changing scope requires a new instruction.
 func (s *Store) UpdateInstruction(id string, version uint64, text, state string) (model.Instruction, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,8 +157,6 @@ func (s *Store) runOwnsInstructionsLocked(run *model.Run) bool {
 	return ok && in.RunID == run.ID && in.Status == model.StatusRunning
 }
 
-// The commander's input is frozen before the turn, just as PrepareRunInput
-// freezes an executor's input. These maps record preparation, not a read receipt.
 func (s *Store) PrepareCommanderInstructions(runID string) ([]model.Instruction, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -192,9 +178,6 @@ func (s *Store) PrepareCommanderInstructions(runID string) ([]model.Instruction,
 	return nil, fmt.Errorf("运行不存在")
 }
 
-// PreparePurposeInput freezes constraints and source data for auxiliary runs.
-// A review follows its fact's subtree; a project report sees all scoped rules
-// with their scope labels, since its source spans multiple directions.
 func (s *Store) PreparePurposeInput(runID string) (DB, []model.Instruction, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -216,9 +199,6 @@ func (s *Store) PreparePurposeInput(runID string) (DB, []model.Instruction, erro
 	return DB{}, nil, fmt.Errorf("运行不存在")
 }
 
-// noteInstructionNoticeLocked records, on the live commander run, which
-// instruction version it must have seen before acknowledging. The notice body is
-// an IOA record written by the API; the ledger keeps no message row.
 func (s *Store) noteInstructionNoticeLocked(in model.Instruction) {
 	for i := range s.db.Runs {
 		r := &s.db.Runs[i]
@@ -232,11 +212,6 @@ func (s *Store) noteInstructionNoticeLocked(in model.Instruction) {
 	}
 }
 
-// InstructionNoticeTargets is the participant set the API writes one instruction
-// notice to. Instructions are commander context (ApplicableInstructions returns
-// them only for the commander), so the notice is the commander's copy plus no
-// executor rows: the old per-running-intent notice announced a change the
-// executor prompt never carried.
 func InstructionNoticeTargets() []string {
 	return []string{collab.CommanderID}
 }

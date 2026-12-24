@@ -7,7 +7,6 @@ import type { BoardResponse, WorkerView } from '../../../src/lib/types.ts'
 import { useClock, useInterval } from '../../lib/hooks.ts'
 import { wallMetrics, type WallMetrics } from '../../data/adapt.ts'
 
-/** Upstream advances the highlighted cell every 4.5 s, starting on the second. */
 const CYCLE_MS = 4500
 const UNKNOWN = '—'
 
@@ -19,7 +18,6 @@ interface Cell {
 
 function railCells(board: BoardResponse | undefined, workers: readonly WorkerView[] | undefined): Cell[] {
   const m: WallMetrics = wallMetrics(board, workers)
-  // A source that has not answered yet reads as unknown, not as zero.
   const known = (n: number) => (board ? n : UNKNOWN)
   return [
     { k: 'INTENTS', zh: '意图', value: known(m.intents) },

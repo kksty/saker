@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// The orphan sweep is tested through its two seams (listProcesses,
-// terminateProcess): no unit test ever kills a process.
-
 type killCall struct {
 	pid    int
 	gentle bool
@@ -65,9 +62,9 @@ func hostProc(pid, parent int, dataDir string) procInfo {
 func TestOrphanRequiresMatchingDataDir(t *testing.T) {
 	data := dataDirUnder(t, "data-a")
 	procs := []procInfo{
-		hostProc(500, 1, data),                                                     // this instance's leftover
-		hostProc(501, 1, dataDirUnder(t, "data-b")),                                // another instance
-		{PID: 502, ParentPID: 1, Name: "notepad.exe", CommandLine: "--db " + data}, // wrong binary
+		hostProc(500, 1, data),
+		hostProc(501, 1, dataDirUnder(t, "data-b")),
+		{PID: 502, ParentPID: 1, Name: "notepad.exe", CommandLine: "--db " + data},
 	}
 	swept, kills, _ := sweepWith(t, procs, data, false)
 	if len(kills) != 1 || kills[0].pid != 500 {
@@ -78,8 +75,6 @@ func TestOrphanRequiresMatchingDataDir(t *testing.T) {
 	}
 }
 
-// The four acceptance instances share one machine; `data-a` is a prefix of
-// `data-ab`, so the data-directory match must be on a path boundary.
 func TestOrphanNeverKillsOtherInstanceHost(t *testing.T) {
 	root := t.TempDir()
 	dataA := filepath.Join(root, "data-a")
@@ -101,16 +96,13 @@ func TestOrphanNeverKillsCurrentHostOrItsChildren(t *testing.T) {
 	}
 	self := os.Getpid()
 	procs := []procInfo{
-		hostProc(self, 1, data),   // this process itself (paranoia)
-		hostProc(700, self, data), // a host this process started
-		hostProc(701, 700, data),  // its PTY child
-		hostProc(4242, 1, data),   // the PID recorded as the live host
-		hostProc(800, 1, data),    // a real leftover from a previous process
+		hostProc(self, 1, data),
+		hostProc(700, self, data),
+		hostProc(701, 700, data),
+		hostProc(4242, 1, data),
+		hostProc(800, 1, data),
 	}
 	_, kills, _ := sweepWith(t, procs, data, false)
-	// self, the host this process started and its PTY child are protected. The
-	// PID recorded by a previous process is a real orphan (gentle kill), and so
-	// is the unrelated leftover.
 	if len(kills) != 2 {
 		t.Fatalf("kills = %+v, want the recorded PID and the unrelated leftover", kills)
 	}
@@ -145,7 +137,6 @@ func TestOrphanDryRunOnlyLogs(t *testing.T) {
 	}
 }
 
-// The recorded live host is asked to exit before it is force-killed.
 func TestOrphanRecordedPIDGetsGracefulKillFirst(t *testing.T) {
 	data := dataDirUnder(t, "data-e")
 	if err := WriteRecord(data, Record{Endpoint: "http://127.0.0.1:18766", PID: 4242, Dir: data}); err != nil {
@@ -182,9 +173,6 @@ func TestHarnessNameAndBoundary(t *testing.T) {
 			t.Fatalf("%q is not a harness host", name)
 		}
 	}
-	// Windows spelling: both separators, case-insensitive, sibling data
-	// directories rejected. Asserted on every host so the Windows rule cannot
-	// rot on a Linux runner (P0-6: no single-platform branch without a test).
 	data := `C:\instances\data-a`
 	if !commandBelongsToFor("windows", `--db C:\instances\data-a\host\cyber-web.db`, data) {
 		t.Fatal("windows: a command line naming the data dir was rejected")
@@ -195,7 +183,6 @@ func TestHarnessNameAndBoundary(t *testing.T) {
 	if commandBelongsToFor("windows", `--db C:\instances\data-ab\host\cyber-web.db`, data) {
 		t.Fatal("windows: a sibling instance (data-ab) matched data-a")
 	}
-	// Linux spelling: '/' only, case-sensitive.
 	if !commandBelongsToFor("linux", `cyber-scan --data /srv/instances/data-a --host 127.0.0.1`, "/srv/instances/data-a") {
 		t.Fatal("linux: a command line naming the data dir was rejected")
 	}
@@ -210,9 +197,6 @@ func TestHarnessNameAndBoundary(t *testing.T) {
 	}
 }
 
-// The sweep must make the same decision on both platforms for the same logical
-// layout: only this instance's host is a candidate. This test carries a
-// Windows-shaped table and a Linux-shaped table and runs both from one host.
 func TestOrphanCandidatesAcrossPlatforms(t *testing.T) {
 	windowsProcs := []procInfo{
 		{PID: 1001, ParentPID: 1, Name: "cyber-harness.exe", CommandLine: `"C:\tools\cyber-harness.exe" --db C:\instances\data-a\host\cyber-web.db`, ExecutablePath: `C:\tools\cyber-harness.exe`},

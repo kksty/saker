@@ -10,25 +10,8 @@ import {
   repulse,
 } from './quadtree.ts'
 
-// Node geometry lives with the quadtree (the collide pass needs the same radii);
-// it is re-exported here because render.ts and the canvas read it from the sim.
 export { radiusOf }
 
-/**
- * Three layouts over one graph. Orbit wraps the same columns around the project.
- *
- * force    — the original map: nodes settle on springs, the brief near the
- *            centre. Good for "what is connected to what".
- * layered  — 链路树 / 递进分层: one column per hop, left to right. An intent
- *            step is a labelled pill, the facts it produced are packed in the
- *            column immediately to its right, and a step that consumes several
- *            facts sits one column after the *deepest* of them: a direction
- *            cannot start before the last premise exists. The tree is laid out
- *            deterministically (tidy-tree packing), so no edge has to cross a
- *            neighbouring fan to reach its node: reading left→right is reading
- *            the engagement's progression, and every intent step is a visible
- *            stop instead of a spoke.
- */
 export type LayoutMode = 'force' | 'layered' | 'orbit'
 
 export interface SimOptions {
@@ -38,43 +21,23 @@ export interface SimOptions {
   pathMode?: boolean
 }
 
-/** What a rebuild needs to know about the simulation it replaces. Only the mode
- *  and the node ids matter: the previous x/y are read by the canvas itself. */
 export interface SimSnapshot {
   mode: LayoutMode
   nodes: ReadonlyArray<{ id: string }>
 }
 
-// An opening picture must already look like a graph before its first paint (a
-// background tab may never get an animation frame), so it is warmed generously.
 const INITIAL_WARM_BASE = 520
 const INITIAL_WARM_PER_NODE = 6
 const INITIAL_WARM_MAX = 900
 
-// A poll that kept the settled force-map picture only has to pull its new nodes
-// in; the frame loop finishes the settle. Bounded so one huge poll cannot freeze
-// the main thread the way a full warm does (the force tick is O(n²)).
 const REBUILD_WARM_BASE = 24
 const REBUILD_WARM_PER_ADDED = 8
-/** Bound on the rebuild warm: one huge poll cannot stall the main thread. */
 export const REBUILD_WARM_MAX = 180
 
-/** Ticks needed to warm a picture with no usable previous positions. */
 export function initialWarmTicks(nodeCount: number): number {
   return Math.min(INITIAL_WARM_MAX, INITIAL_WARM_BASE + nodeCount * INITIAL_WARM_PER_NODE)
 }
 
-/**
- * How many synchronous settle ticks a (re)build needs before the first paint.
- *
- * Rebuilding after every poll used to re-run the opening warm — hundreds of
- * force ticks, each O(n²) — even though the operator was already looking at a
- * settled picture. The old positions survive a poll, so only the nodes the poll
- * introduced need the simulation to move anything; with none, zero ticks keep
- * the picture exactly still. A layout switch, or a model that shares no node
- * with the previous one (another project's ledger), has no usable previous
- * layout and is warmed like the opening picture.
- */
 export function warmTicks(
   prev: SimSnapshot | null,
   model: Pick<GraphModel, 'nodes'>,
@@ -89,13 +52,10 @@ export function warmTicks(
     else added++
   }
   if (added === 0) return 0
-  // Nothing recognisable survived: this is a new picture, not this layout with
-  // a few extra nodes, so it needs the opening warm to look like a graph.
   if (kept === 0) return initialWarmTicks(model.nodes.length)
   return Math.min(REBUILD_WARM_MAX, REBUILD_WARM_BASE + added * REBUILD_WARM_PER_ADDED)
 }
 
-/** One depth column's horizontal span, for the canvas depth bands. */
 export interface DepthBand {
   depth: number
   x1: number
@@ -103,23 +63,10 @@ export interface DepthBand {
 }
 
 export interface MoveCoalescer {
-  /** Record the pointer position; the hit test runs at most once per frame. */
   move(x: number, y: number): void
-  /** Drop a pending test (pointer left the canvas, or the canvas unmounted). */
   cancel(): void
 }
 
-/**
- * Collapse pointer moves to at most one hit test per animation frame.
- *
- * A pointermove fires several times per frame, and each hover test walked every
- * node and sampled every intent/brief edge sixteen times; on a large map that
- * was the hottest path while the operator pointed at something. Only the last
- * position of a frame can be drawn anyway, so the intermediate samples are
- * dropped. This lives beside the simulation because both ride the canvas's one
- * animation-frame clock (and render.ts stays free of DOM/clock calls); the
- * scheduler is injectable so the rule is testable without a DOM.
- */
 export function createMoveCoalescer(
   onFrame: (x: number, y: number) => void,
   schedule: (cb: () => void) => number = (cb) => requestAnimationFrame(cb),
@@ -131,12 +78,10 @@ export function createMoveCoalescer(
     frame = 0
     const at = pending
     pending = null
-    // A cancel() after the frame was queued leaves nothing to test.
     if (at) onFrame(at.x, at.y)
   }
   return {
     move(x, y) {
-      // Latest wins: the frame only needs to know where the pointer ended up.
       pending = { x, y }
       if (frame === 0) frame = schedule(run)
     },
@@ -148,51 +93,18 @@ export function createMoveCoalescer(
   }
 }
 
-/** Synchronous warm budget before the first paint (docs/33 §4.4). */
 export const WARM_BUDGET_MS = 24
 
-/** Alpha at or below which a simulation counts as settled. */
 export const SETTLE_ALPHA = 0.015
 
-/** Node count at which the force tick switches to Barnes–Hut repulsion.
- *
- *  256, measured on 2026-11-22 (`_research/algo-20261121`, 16 cores, 22–28%
- *  busy, interleaved exact/quadtree pairs, five rounds each): 192 → −65.8%,
- *  256 → −70.3%, 320 → −69.1%, all 5/5 rounds in the same direction; 256 is the
- *  first size where the absolute saving is worth an approximation (2.29 ms per
- *  tick). The measured crossing is ~40–64, but it is not the threshold: at 48
- *  the difference is 0.02–0.03 ms per tick, which is the measurement's own
- *  resolution. The live graph is 553 nodes / 786 edges; there the paired run
- *  went 7.846 → 2.745 ms (2.86×), i.e. 7.35 → ~2.6–2.75 ms — that factor, not
- *  the 5.62× on the synthetic chain graph, is what this threshold buys.
- *
- *  What it buys, in the unit that is actually comparable — the tick, not the
- *  frame: both implementations settle in exactly 278 ticks (alpha decays ×0.985
- *  per tick, independent of the force), and one page frame runs 1–8 of them
- *  (`TICK_FRAME_BUDGET_MS = 12`, `MAX_TICKS_PER_FRAME = 8` in GraphCanvas), so a
- *  frame's cost is not one implementation's cost against the other's.
- *  Offline, same initial layout, run to alpha ≤ 0.015: 278 ticks cost
- *  3152.4 ms exact vs 786.3 ms Barnes–Hut — 4.0×, same direction as the 2.86×
- *  on the 563-node live graph. Layout quality is equivalent: edge length
- *  p50/p95 within 1.2%, bounding box within 1.5%, 0 overlaps on both sides
- *  (both measured with the model's degenerate w/h, so "overlap" is coarse).
- *
- *  Never read the 2.86× or the 4.0× as "saves N ms per frame": neither number is
- *  a frame. They are per-tick costs, and the page's tick-per-frame rule means a
- *  frame can contain 1–8 of them. */
 export const BH_MIN_NODES = 256
 
-/** Opening angle of the Barnes–Hut approximation: smaller = more accurate. */
 const BH_THETA = 0.7
 
 export interface WarmWithinOptions {
-  /** Wall-clock budget for the synchronous warm. Defaults to WARM_BUDGET_MS. */
   budgetMs?: number
-  /** Hard cap on ticks, on top of the budget. Unlimited by default. */
   maxTicks?: number
-  /** Stop once alpha is at or below this. Defaults to SETTLE_ALPHA. */
   minAlpha?: number
-  /** Injectable clock so the budget rule is testable without real waiting. */
   now?: () => number
 }
 
@@ -201,19 +113,6 @@ export interface WarmWithinResult {
   spentMs: number
 }
 
-/**
- * Run synchronous settle ticks until the frame budget, the tick cap or the
- * settled alpha is reached, whichever comes first.
- *
- * The old warm ran a fixed number of ticks: on a large map that was hundreds of
- * milliseconds of blocked main thread before the first paint, and a poll that
- * brought in sixty new nodes cost another frozen frame. The budget makes the
- * warm a *bounded stall*: the frame loop finishes whatever the budget could not,
- * and because the picture is already drawn (and the sim resumes from the same
- * positions) stopping mid-settle is invisible.
- *
- * `now` is injectable; the tests use a fake clock and never wait for real time.
- */
 export function warmWithin(sim: ForceSim, opts: WarmWithinOptions = {}): WarmWithinResult {
   const budgetMs = opts.budgetMs ?? WARM_BUDGET_MS
   const maxTicks = opts.maxTicks === undefined ? Infinity : Math.max(0, Math.floor(opts.maxTicks))
@@ -234,33 +133,17 @@ export function warmWithin(sim: ForceSim, opts: WarmWithinOptions = {}): WarmWit
   return { ticks, spentMs }
 }
 
-// Chain-tree layout constants (layered mode). The renderer only needs the
-// resulting bands; everything else is private to the placement below.
-// One notch tighter than the first version: a six-hop brief used to need a fit
-// before the whole chain was readable, so the initial span now leans compact and
-// the operator zooms in to read instead of zooming out to find the end.
-const COLUMN_GAP = 104 // clear space between two columns' drawn extents
+const COLUMN_GAP = 104
 const PATH_COLUMN_GAP = 64
-const ROW_H = 22 // vertical slot of one leaf (a fact or ghost dot)
-const SIBLING_GAP = 10 // between two stacked subtrees
+const ROW_H = 22
+const SIBLING_GAP = 10
 const BAND_PAD = 18
-/**
- * Clearance reserved above and below a drawn box (a step/ intent/ goal/ project
- * pill), in world units. A box is centred on its children, so a step with one
- * produced fact sits near the top of its block; without this the next sibling's
- * box would start inside it. The slot therefore keeps half the gap on each side
- * and the block is expanded around the card instead of clipped to the fan.
- */
 const CARD_CLEAR = 8
 
-/** Whether the node is drawn as a labelled box rather than a dot/diamond. */
 function isCard(n: GraphNode): boolean {
   return n.type === 'subagent' || n.type === 'step' || n.type === 'intent' || n.type === 'goal' || n.type === 'project'
 }
 
-/** Column / row spacing of the intent map's compact layered placement. The
- *  tree placement would give one direction per row (288 rows on a real ledger),
- *  which fits to ~1% zoom — a blank canvas. Columns stay readable at fit. */
 const INTENT_COLUMN_GAP = 120
 const INTENT_ROW_GAP = 22
 
@@ -332,8 +215,6 @@ export class ForceSim {
     const center = this.nodes.find(n => n.type === 'project') ?? this.nodes[0]
     if (!center) return
 
-    // Keep the tree's column order. Within a ring, siblings occupy adjacent
-    // slots. Detached roots share the first ring without inventing an edge.
     const columns = new Map<number, GraphNode[]>()
     for (const n of this.nodes) {
       if (n === center) continue
@@ -374,16 +255,12 @@ export class ForceSim {
       this.orbits.push(radius)
       outer = radius + max
     }
-    // A broad leaf level determines fit zoom. Use the available interior
-    // for the ancestors, respecting the minimum gap on both sides of a card.
     const pitch = (this.orbits.at(-1) ?? 0) / Math.max(1, rings.length)
     for (let i = rings.length - 2; i >= 0; i--) {
       const limit = this.orbits[i + 1] - gaps[i + 1]
       this.orbits[i] = Math.max(this.orbits[i], Math.min(limit, (i + 1) * pitch))
     }
 
-    // Measure angular clearance from the outside in. A partial final ring
-    // stays inside its own branch instead of sending spokes across the hub.
     const spans = new Map<GraphNode, number>()
     const sum = (list: GraphNode[]) => list.reduce((total, n) => total + spans.get(n)!, 0)
     for (let i = rings.length - 1; i >= 0; i--) {
@@ -422,25 +299,14 @@ export class ForceSim {
     }
   }
 
-  /**
-   * Deterministic chain-tree placement.
-   *
-   * The tree edges are the ones the ledger already implies: a step produces its
-   * facts, a fact is context for the next step, an achieved goal is anchored to
-   * the fact that carries its evidence. Cross-links (extra context facts, host
-   * edges, goal support) stay on the canvas but do not own a slot, so they can
-   * never bend the columns.
-   */
   private placeLayered() {
     const project = this.nodes.find((n) => n.type === 'project') ?? this.nodes[0]
     if (!project) return
-    // The intent map is a layered graph, not a tree. Use compact columns.
     if (this.edges.some((edge) => edge.kind === 'premise' && this.index.get(edge.source)?.type === 'step')) {
       this.placeIntentColumns(project)
       return
     }
 
-    // ---- layout tree: every node hangs off exactly one parent ----
     const children = new Map<string, GraphNode[]>()
     const parentOf = new Map<string, string>()
     const addChild = (child: GraphNode, parent: GraphNode) => {
@@ -452,7 +318,6 @@ export class ForceSim {
     }
     const nodeOf = (id: string) => this.index.get(id)
 
-    // Output first: step → the fact (or ghost) it produced.
     for (const e of this.edges) {
       if (e.kind !== 'intent') continue
       const s = nodeOf(e.source)
@@ -460,13 +325,6 @@ export class ForceSim {
       if (!s || !t) continue
       if (s.type === 'step' && (t.type === 'fact' || t.type === 'ghost')) addChild(t, s)
     }
-    // Context: a step hangs off the premise that decides its hop — the deepest
-    // one. Taking the first premise in from_fact_ids put a direction that waited
-    // for a hop-4 credential in the column right after its hop-2 injection fact:
-    // it read as 第 3 跳 while the ledger's own depth said 第 5 跳. References/pins
-    // are cross-links and must not pull a step into a lane as if they were a gate.
-    // The losing premises still draw as long blue gate lines, which is the point:
-    // the direction could not start until the last of them existed.
     const stepParent = new Map<string, GraphNode>()
     for (const e of this.edges) {
       if (e.kind !== 'premise') continue
@@ -474,9 +332,6 @@ export class ForceSim {
       const t = nodeOf(e.target)
       if (!s || !t) continue
       if (t.type !== 'step') continue
-      // Intent map: the premise of a direction is another direction. The fact
-      // graph's premise source is a fact/boundary/brief; both are gates, so the
-      // same "deepest gate owns the slot" rule applies.
       if (s.type !== 'fact' && s.type !== 'boundary' && s.type !== 'project' && s.type !== 'step') continue
       const held = stepParent.get(t.id)
       if (!held || s.depth > held.depth) stepParent.set(t.id, s)
@@ -485,16 +340,12 @@ export class ForceSim {
       const step = nodeOf(id)
       if (step) addChild(step, parent)
     }
-    // An achieved goal is a leaf of the fact that carries its evidence. Unmet
-    // goals are not map nodes at all, so there is nothing to attach.
     for (const e of this.edges) {
       if (e.kind !== 'goal') continue
       const s = nodeOf(e.source)
       const t = nodeOf(e.target)
       if (s && t && t.type === 'goal') addChild(t, s)
     }
-    // A goal with no evidence edge, or any fact the operator wrote directly,
-    // hangs off the brief so it still appears on the map (connected, not loose).
     for (const e of this.edges) {
       if (e.kind !== 'brief' && e.kind !== 'delegation') continue
       const s = nodeOf(e.source)
@@ -519,8 +370,6 @@ export class ForceSim {
       })
     }
 
-    // Keep traversal iterative. A long chain should cost one visit per node,
-    // even when a tall ancestor shifts the entire subtree down.
     const column = new Map<string, number>()
     const ordered: GraphNode[] = []
     const roots: GraphNode[] = []
@@ -544,8 +393,6 @@ export class ForceSim {
       }
     }
 
-    // Measure each subtree from its own top. Placement then adds the parent's
-    // offset once, instead of revisiting every descendant for each shift.
     const blocks = new Map<string, { height: number; center: number; childOffset: number }>()
     for (let i = ordered.length - 1; i >= 0; i--) {
       const node = ordered[i]
@@ -594,7 +441,6 @@ export class ForceSim {
       }
     }
 
-    // Centre the whole tree on y = 0 so "fit to canvas" keeps it in the middle.
     let minY = Infinity
     let maxY = -Infinity
     for (const n of this.nodes) {
@@ -603,7 +449,6 @@ export class ForceSim {
     }
     const shift = (minY + maxY) / 2
 
-    // ---- x: columns sized by what is actually drawn in them ----
     const halfWidth = (n: GraphNode) => {
       if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
       return Math.max(n.w, 8)
@@ -620,9 +465,6 @@ export class ForceSim {
       columnX[col] =
         columnX[col - 1] + (widest.get(col - 1) ?? 0) + this.columnGap + (widest.get(col) ?? 0)
     }
-    // A wide tree with just a few branches used to compress its captions into
-    // one horizontal strip. Spread only the row centres, keeping tall trees,
-    // single rows and the compact path view at their measured spacing.
     const span = maxY - minY
     const rowScale = span > 0 && this.columnGap === COLUMN_GAP
       ? Math.max(1, Math.min(3, columnX[lastColumn] / (3 * span)))
@@ -644,15 +486,6 @@ export class ForceSim {
     }
   }
 
-  /**
-   * Compact layered placement for the intent map: one column per direction
-   * depth, directions stacked inside their column, siblings grouped by parent so "how did the engagement actually go" reads left to right.
-   *
-   * Depth comes from the aggregated direction hops (graph/aggregate.ts), not
-   * from the tree recursion: a direction's branch width is not what decides its
-   * column, its hop distance from the brief is. Cross-links (reference/pin
-   * counts on the same edge) never bend a column.
-   */
   private placeIntentColumns(project: GraphNode) {
     const columns = new Map<number, GraphNode[]>()
     for (const node of this.nodes) {
@@ -702,8 +535,6 @@ export class ForceSim {
     for (const depth of depths) {
       const list = columns.get(depth)!
       const cx = xs.get(depth)!
-      // Stable sort keeps the time order among siblings. The previous
-      // column has already been placed, so adjacent families needn't cross.
       list.sort((a, b) => (source.get(a.id)?.y ?? 0) - (source.get(b.id)?.y ?? 0))
       let bottom = 0
       for (const node of list) {
@@ -737,14 +568,6 @@ export class ForceSim {
     this.alpha = Math.max(this.alpha, alpha)
   }
 
-  /**
-   * Keep a dropped node where the operator put it.
-   *
-   * The layered tick springs every node back to its anchor, so a drag that only
-   * changed x/y was undone on the next tick — dragging a second node visibly
-   * reset the first one. Moving the anchor too is what makes a drop stick until
-   * `relayout()`. (The force map has no anchors; its springs still settle.)
-   */
   holdAt(id: string, x: number, y: number) {
     if (this.mode === 'force') return
     const node = this.index.get(id)
@@ -756,16 +579,8 @@ export class ForceSim {
     this.anchors.set(id, { x, y })
   }
 
-  /**
-   * Discard manual drops and rebuild the deterministic chain tree — the
-   * toolbar's 重新布局. Merely re-heating would spring every anchor (including
-   * the dropped ones) back to where it already is and change nothing.
-   */
   relayout() {
     if (this.mode !== 'force') {
-      // Remember where the nodes are painted, rebuild the slots, then put the
-      // positions back: the springs carry them home, so a dropped node glides
-      // back instead of teleporting.
       const painted = this.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y }))
       this.depthBands.length = 0
       this.anchors.clear()
@@ -786,13 +601,6 @@ export class ForceSim {
     return this.alpha > SETTLE_ALPHA
   }
 
-  /**
-   * Which repulsion the next force tick uses. Read-only and derived from the
-   * model, so a test can pin the threshold without watching timings.
-   *
-   * `layered` never repels at all (the tree layout is the picture), so it reports
-   * `exact`: neither approximation is in play there.
-   */
   get tickStrategy(): 'exact' | 'barnes-hut' {
     return this.mode === 'force' && this.nodes.length >= BH_MIN_NODES
       ? 'barnes-hut'
@@ -801,9 +609,6 @@ export class ForceSim {
 
   tick() {
     if (this.mode !== 'force') {
-      // The tree layout is the picture; there is nothing to settle. A drag can
-      // still lift a node off its slot, so a gentle spring returns it once the
-      // pointer lets go (the same elastic feel the force map has).
       const a = this.alpha
       this.alpha *= 0.985
       for (const n of this.nodes) {
@@ -828,13 +633,7 @@ export class ForceSim {
     if (n === 0) return
     const a = this.alpha
 
-    // Repulsion + short-range separation.
     if (this.tickStrategy === 'barnes-hut') {
-      // n ≥ BH_MIN_NODES (256): above that the pairwise sum is the frame. Aggregate distant cells as one
-      // weighted centre of mass, but keep the same two terms — 1/d² repulsion
-      // and the overlap push that keeps wide pills from sitting on each other.
-      // The collision pass is exact (it only looks within a footprint), so this
-      // is an approximation of the forces' *aggregation*, not of the clearance.
       const tree = buildQuadtree(nodes, { theta: BH_THETA })
       repulse(nodes, tree, a)
       collide(nodes, tree, a)
@@ -852,8 +651,6 @@ export class ForceSim {
             d2 = dx * dx + dy * dy
           }
           const d = Math.sqrt(d2)
-          // Long titles make pills wide; separating only by the circle radius
-          // let neighbouring pills/facts overlap horizontally.
           const minD = collideRadius(A) + collideRadius(B) + COLLIDE_PAD
           let f = (REPULSION_K * a) / d2
           if (d < minD) f += (minD - d) * COLLIDE_STRENGTH * a
@@ -867,11 +664,7 @@ export class ForceSim {
       }
     }
 
-    // Springs.
     for (const e of this.edges) {
-      // 发起边 is derived provenance, not a work hop: it is drawn and hit-tested
-      // but never pulls two directions together (its length is the creator's
-      // arbitrary position, and it would drag the force map around).
       const s = this.index.get(e.source)
       const t = this.index.get(e.target)
       if (!s || !t) continue
@@ -888,7 +681,6 @@ export class ForceSim {
       t.vy -= fy
     }
 
-    // Gravity so disconnected islands do not drift to infinity.
     const gravity = 0.0012
     for (const node of nodes) {
       node.vx -= node.x * gravity * a
@@ -909,9 +701,6 @@ export class ForceSim {
   }
 }
 
-// radiusOf/collideRadius live in quadtree.ts now: the collide pass needs exactly
-// the same footprints, and two copies would drift. `radiusOf` is re-exported
-// above so render.ts and the canvas keep their import site.
 function restOf(kind: GraphEdge['kind']): number {
   switch (kind) {
     case 'brief':

@@ -17,9 +17,6 @@ func mustVerifiedSource(t *testing.T, s *Store, title string) model.Fact {
 	return verifiedSupport(t, s, ev.ID, title)
 }
 
-// A confirmation binds the claim versions it accepted. A later correction keeps
-// the original receipt and its history but makes the label stale; re-confirming
-// the new version is a new explicit write and appends a second receipt.
 func TestPlaybookConfirmationBindsSourceClaimVersions(t *testing.T) {
 	s := open(t)
 	src := mustVerifiedSource(t, s, "来源事实")
@@ -40,8 +37,6 @@ func TestPlaybookConfirmationBindsSourceClaimVersions(t *testing.T) {
 		t.Fatal("a verified bound source did not confirm the entry")
 	}
 
-	// Correct the assertion. The old entry is kept exactly as written; only the
-	// read-side label says its basis changed.
 	corrected, err := s.UpdateFact(src.ID, func(f *model.Fact) { f.Summary = "更正后的断言" })
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +60,6 @@ func TestPlaybookConfirmationBindsSourceClaimVersions(t *testing.T) {
 		t.Fatalf("source change not exposed for reading: %+v", annotated)
 	}
 
-	// A new review of v2 alone is not a new confirmation.
 	if _, err := s.ReviewFact(model.Review{FactID: src.ID, Verdict: "pass", VerifierRun: "run_2"}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +68,6 @@ func TestPlaybookConfirmationBindsSourceClaimVersions(t *testing.T) {
 		t.Fatal("a passing review of the source alone restored the old confirmation")
 	}
 
-	// The executor explicitly citing the v2 source is the new receipt.
 	again, changed, err := s.UpsertPlaybook(model.Playbook{
 		Title: "复用打法", When: "当条件 A", Origin: model.PlaybookFromExecutor,
 		FromFactIDs: []string{src.ID}, SourceRunID: "run_3",
@@ -93,11 +86,6 @@ func TestPlaybookConfirmationBindsSourceClaimVersions(t *testing.T) {
 	}
 }
 
-// A corrected source claim and a withdrawn source both invalidate a stored
-// confirmation without rewriting the row. Re-citing the corrected assertion (the
-// explicit from_fact_ids path on an edit) is a new confirmation bound to the
-// current content version and the accepted claim version; the withdrawn source
-// cannot be re-cited, because withdrawal is not a version of the same assertion.
 func TestSourceCorrectionRecoversThroughExplicitReconfirmation(t *testing.T) {
 	s := open(t)
 	src := mustVerifiedSource(t, s, "来源事实")
@@ -129,8 +117,6 @@ func TestSourceCorrectionRecoversThroughExplicitReconfirmation(t *testing.T) {
 		t.Fatalf("source correction rewrote the receipt: %+v", stale.Confirmations)
 	}
 
-	// Re-cite the same fact at its new claim version with unchanged content: the
-	// store validates it, stamps v2 and appends a receipt for content v0.
 	again, err := s.EditPlaybook(p.ID, stale.UpdatedAt, "pt_in_1", PlaybookEdit{FromFactIDs: editFactIDs([]string{src.ID})})
 	if err != nil {
 		t.Fatal(err)
@@ -150,8 +136,6 @@ func TestSourceCorrectionRecoversThroughExplicitReconfirmation(t *testing.T) {
 		t.Fatalf("new receipt does not bind content and claim versions: %+v", newest)
 	}
 
-	// Withdrawal keeps the record but not the label: it is not a newer version to
-	// re-cite, so the row stays a candidate with all receipts intact.
 	withdrawn, err := s.WithdrawFact(src.ID, "operator", "", "来源不成立")
 	if err != nil {
 		t.Fatal(err)
@@ -173,9 +157,6 @@ func TestSourceCorrectionRecoversThroughExplicitReconfirmation(t *testing.T) {
 	_ = withdrawn
 }
 
-// The same title from two independent sources is two entries with their own
-// receipts; a later write continues the matching source, not whichever row the
-// title happened to find first.
 func TestSameTitlePlaybooksKeepIndependentSourceHistories(t *testing.T) {
 	s := open(t)
 	first := mustVerifiedSource(t, s, "来源一")
@@ -215,7 +196,6 @@ func TestSameTitlePlaybooksKeepIndependentSourceHistories(t *testing.T) {
 		t.Fatalf("same-title rows = %d, want 2", same)
 	}
 
-	// A write citing the first source updates the first entry only.
 	continued, _, err := s.UpsertPlaybook(model.Playbook{
 		Title: "同名打法", When: "条件一修订", Origin: model.PlaybookFromExecutor,
 		FromFactIDs: []string{first.ID}, SourceRunID: "run_a2",

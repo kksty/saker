@@ -11,10 +11,6 @@ import (
 	"time"
 )
 
-// Old index files written before labels existed have no label field and may
-// still carry legacy "status" fields; Open must normalize missing labels to
-// pending, ignore unknown fields, keep unrecognized future labels intact, and
-// round-trip written labels and timestamps across restarts.
 func TestOpenLabelNormalizationAndRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	raw := `{
@@ -79,8 +75,6 @@ func TestOpenLabelNormalizationAndRoundTrip(t *testing.T) {
 	}
 }
 
-// Re-declaring the same fact updates its content to the latest declaration, but
-// must never wipe the operator's classification label or timestamp.
 func TestUpsertPreservesLabelAcrossRedeclaration(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -103,7 +97,7 @@ func TestUpsertPreservesLabelAcrossRedeclaration(t *testing.T) {
 		ProjectID: "acme",
 		SourceID:  "f_1",
 		Title:     "新标题",
-		Label:     LabelFixed, // must be ignored on mirror write
+		Label:     LabelFixed,
 		LabeledAt: at.Add(time.Hour),
 	})
 	if err != nil {
@@ -117,8 +111,6 @@ func TestUpsertPreservesLabelAcrossRedeclaration(t *testing.T) {
 	}
 }
 
-// New entries always start as pending; caller-supplied Label/LabeledAt on Upsert
-// must be ignored so invalid or forged labels cannot enter through the mirror path.
 func TestUpsertNewEntryStartsPendingAndIgnoresCallerLabel(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -142,8 +134,6 @@ func TestUpsertNewEntryStartsPendingAndIgnoresCallerLabel(t *testing.T) {
 	}
 }
 
-// Setting a label records the timestamp; setting the same label again must be a
-// no-op (Changed=0) and must not move labeled_at.
 func TestSetLabelsIdempotentWhenUnchanged(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -179,8 +169,6 @@ func TestSetLabelsIdempotentWhenUnchanged(t *testing.T) {
 	}
 }
 
-// Any unknown reference in a batch must fail the whole batch with
-// UnknownRefsError and leave the on-disk index bytes untouched.
 func TestSetLabelsUnknownRefsAtomicNoDiskChange(t *testing.T) {
 	root := t.TempDir()
 	l, err := Open(root)
@@ -229,8 +217,6 @@ func TestSetLabelsUnknownRefsAtomicNoDiskChange(t *testing.T) {
 	}
 }
 
-// Invalid labels, empty batches, and batches exceeding MaxLabelBatch must be
-// rejected before touching the index file.
 func TestSetLabelsRejectsBadInputWithoutDiskChange(t *testing.T) {
 	root := t.TempDir()
 	l, err := Open(root)
@@ -280,9 +266,6 @@ func TestSetLabelsRejectsBadInputWithoutDiskChange(t *testing.T) {
 	}
 }
 
-// When Project is set, SetLabels resolves that project's source fact ids,
-// rejects another project's source fact id as unknown, still resolves library
-// ids, and deduplicates an entry referenced by both ids in one call.
 func TestSetLabelsProjectScopedResolutionAndDedup(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -297,7 +280,6 @@ func TestSetLabelsProjectScopedResolutionAndDedup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Another project's source_id must not resolve under project "acme".
 	_, err = l.SetLabels(LabelChange{
 		Project: "acme",
 		IDs:     []string{"f_b"},
@@ -308,7 +290,6 @@ func TestSetLabelsProjectScopedResolutionAndDedup(t *testing.T) {
 		t.Fatalf("cross-project source_id err = %v, want UnknownRefsError([f_b])", err)
 	}
 
-	// Same entry referenced by both source_id and library id counts once.
 	at := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
 	res, err := l.SetLabels(LabelChange{
 		Project: "acme",
@@ -326,8 +307,6 @@ func TestSetLabelsProjectScopedResolutionAndDedup(t *testing.T) {
 	}
 }
 
-// If flushing the index to disk fails, SetLabels must roll back every modified
-// entry in memory so List never reports a label that did not reach disk.
 func TestSetLabelsRollsBackOnFlushFailure(t *testing.T) {
 	root := t.TempDir()
 	l, err := Open(root)
@@ -339,7 +318,6 @@ func TestSetLabelsRollsBackOnFlushFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Block flush by placing a directory at the temp file path.
 	if err := os.Mkdir(filepath.Join(root, FileName+".tmp"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -355,9 +333,6 @@ func TestSetLabelsRollsBackOnFlushFailure(t *testing.T) {
 	}
 }
 
-// ValidLabel must accept exactly the 9 closed keys (case-sensitive) and reject
-// empty/legacy/cased variants; LabelText must return the Chinese text for each
-// known key and pass unknown keys through unchanged.
 func TestValidLabelAndLabelText(t *testing.T) {
 	if len(Labels) != 9 {
 		t.Fatalf("len(Labels) = %d, want 9", len(Labels))
@@ -399,8 +374,6 @@ func TestValidLabelAndLabelText(t *testing.T) {
 	}
 }
 
-// Deleting a project marks its library entries as orphaned, which must not
-// alter their operator classification label or labeled_at timestamp.
 func TestMarkOrphanedPreservesLabel(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -427,9 +400,6 @@ func TestMarkOrphanedPreservesLabel(t *testing.T) {
 	}
 }
 
-// When two entries in the index share the same library id, Open must treat that
-// id as ambiguous and omit it from byID so SetLabels fails with UnknownRefsError
-// instead of silently updating one of the colliding rows.
 func TestOpenDropsAmbiguousDuplicateIDsFromIndex(t *testing.T) {
 	root := t.TempDir()
 	raw := `{
@@ -473,8 +443,6 @@ func TestOpenDropsAmbiguousDuplicateIDsFromIndex(t *testing.T) {
 	}
 }
 
-// New entries must use 128-bit random ids (gv_ + 32 hex chars) so ids do not
-// collide as the library grows.
 func TestNewEntryIDHas32HexChars(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {

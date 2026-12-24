@@ -31,8 +31,6 @@ export function ConsoleRailPreferences({ children }: { children: ReactNode }) {
   )
 }
 
-/** The shell's first tab stop: jump past the rail and its repeated navigation
- *  into the page's <main> landmark (Page renders it with `tabIndex={-1}`). */
 function SkipLink() {
   return (
     <a href="#saker-main" className="saker-skip-link">
@@ -41,14 +39,6 @@ function SkipLink() {
   )
 }
 
-/** Both workspaces share the same rail; on small screens it becomes a modal
- * drawer so the operator can still use the page at its full width.
- *
- * The drawer is a Radix dialog, which already supplies the platform modal
- * semantics (focus containment, inert background, Esc/dismiss, focus return to
- * the trigger). What this shell adds is the landmark structure — skip link,
- * header for the compact bar, labelled aside for the rail — and scroll
- * containment so a gesture inside the open drawer cannot chain to the page. */
 export function ConsoleRail({ title, active, context, projectName, destinations, children, footer }: {
   title: string
   active: string
@@ -79,9 +69,6 @@ export function ConsoleRail({ title, active, context, projectName, destinations,
   })
   useEffect(() => { setOpen(false) }, [active])
   useLayoutEffect(() => {
-    // Guarded: tests and restricted embeds can render the shell without
-    // matchMedia, and the drawer must not fail just because the breakpoint is
-    // unavailable.
     if (typeof window.matchMedia !== 'function') return
     const wide = window.matchMedia('(min-width: 1024px)')
     const resize = () => {
@@ -101,7 +88,7 @@ export function ConsoleRail({ title, active, context, projectName, destinations,
         aria-expanded={!compact}
         onClick={() => {
           setCompact(!compact)
-          try { localStorage.setItem('saker.rail.compact', compact ? '0' : '1') } catch { /* session only */ }
+          try { localStorage.setItem('saker.rail.compact', compact ? '0' : '1') } catch {   }
         }}
         className="ml-auto hidden size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex"
       >

@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// changeRow returns the change row for one record and operation. A missing row
-// fails the test: the delivery must never drop or reorder a change.
 func changeRow(t *testing.T, ctx Context, id, operation string) *DeliveryChange {
 	t.Helper()
 	for i := range ctx.Changes.Changes {
@@ -25,13 +23,6 @@ func changeRow(t *testing.T, ctx Context, id, operation string) *DeliveryChange 
 	return nil
 }
 
-// The survey is a summary layer too, so its rows must report an actual cut and
-// only an actual cut: exactly 240 runes fit, 241 is clipped, a short summary
-// whose author ended it with "…" is not clipped, and a normal empty summary is
-// a real value (not withheld) that was never truncated. Failure makes a
-// truncated survey text indistinguishable from a complete one, or marks a
-// complete/empty value as cut. The delivery identity and pagination must not
-// change when the same pending page is read again.
 func TestSurveySummaryTruncationFlagBoundary(t *testing.T) {
 	s := ledger(t)
 	authored := "仅适用于第一版…"
@@ -83,8 +74,6 @@ func TestSurveySummaryTruncationFlagBoundary(t *testing.T) {
 					tc.name, got.Summary, got.SummaryTruncated, tc.summary, tc.truncated)
 			}
 		}
-		// The flag has to survive JSON marshaling to reach the reader; the
-		// normal empty summary stays a visible empty value, not a withheld row.
 		rawOver, err := json.Marshal(findFact(ctx.Survey.Facts, overFact.ID))
 		if err != nil {
 			t.Fatal(err)
@@ -114,14 +103,6 @@ func TestSurveySummaryTruncationFlagBoundary(t *testing.T) {
 	check(t, again)
 }
 
-// A delivery change row for an update must let the reader locate the record and
-// read the new value from the same delivery instead of only knowing which
-// column changed. The values come from the live snapshot with the record's
-// claim version, source and recorded times; replaying the same delivery
-// without a change keeps them. Replay after another correction must not
-// re-show the old title/summary as current: the row reports
-// assertion_changed and clears its snapshot. Delivery id, cursor, page order
-// and the create row's identity-only shape stay unchanged.
 func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 	s := ledger(t)
 	effective := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -145,7 +126,6 @@ func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A create row keeps today's minimal shape: no value, no enrichment.
 	create := changeRow(t, ctx, created.ID, "create")
 	if create.Fields != nil || create.Value != nil || create.ContentState != "" ||
 		create.Title != "" || create.Summary != "" || create.SummaryTruncated ||
@@ -186,8 +166,6 @@ func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Replaying the same unacknowledged delivery with no ledger change must
-	// keep every value and the same identity/pagination.
 	again, err := WorkingContext(s, "commander")
 	if err != nil {
 		t.Fatal(err)
@@ -205,8 +183,6 @@ func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 		t.Fatalf("unchanged replay changed the row:\n%s\n%s", updateJSON, againJSON)
 	}
 
-	// Correct the fact again after the delivery was built. The pending payload
-	// still holds the visible snapshot; replay must not show it as current.
 	if _, err := s.UpdateFact(created.ID, func(f *model.Fact) { f.Summary = "负责人丙" }); err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +231,6 @@ func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 	if !strings.Contains(string(raw), `"content_state":"assertion_changed"`) {
 		t.Fatalf("stale replay did not state assertion_changed: %s", raw)
 	}
-	// The survey row for the same fact is a withheld placeholder, and its
-	// custom marshal drops the truncation flag and the old text.
 	survey := findFact(stale.Survey.Facts, created.ID)
 	if survey == nil || survey.Withheld == nil || survey.Withheld.Reason != model.WithheldAssertionChanged {
 		t.Fatalf("survey row = %+v, want a withheld assertion_changed placeholder", survey)
@@ -271,7 +245,6 @@ func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 	if strings.Contains(string(rawSurvey), "summary_truncated") || strings.Contains(string(rawSurvey), "文档甲") {
 		t.Fatalf("survey placeholder JSON leaked content/flag: %s", rawSurvey)
 	}
-	// A second stale read is stable: the state is explicit, not a transient.
 	staleAgain, err := WorkingContext(s, "commander")
 	if err != nil {
 		t.Fatal(err)
@@ -282,12 +255,6 @@ func TestDeliveryChangeEnrichmentAndReplayHidesStaleContent(t *testing.T) {
 	}
 }
 
-// Withdrawing a fact after a delivery was built must not let the pending
-// delivery replay its visible snapshot: the update row stays in place with its
-// field list and reports content_state withdrawn with no title, summary, claim
-// version, times or source, while the survey row becomes a withheld
-// placeholder. Failure leaks retracted content through the unacknowledged
-// delivery or moves its id/cursor.
 func TestDeliveryReplayHidesWithdrawnFactContent(t *testing.T) {
 	s := ledger(t)
 	created, err := s.AddFact(model.Fact{Kind: "vuln", Title: "待撤回文档", Summary: "旧结论"})
@@ -365,11 +332,6 @@ func TestDeliveryReplayHidesWithdrawnFactContent(t *testing.T) {
 	}
 }
 
-// An update row reports the live values with the same actual-cut rule as the
-// survey: a title over 160 runes and a summary over 240 are clipped with an
-// ellipsis, and only the summary cut is flagged. A short summary whose author
-// ended it with "…" is not flagged. Failure would make a clipped current value
-// look complete or mark a complete value as cut.
 func TestDeliveryChangeDisplayClipsAndFlagsActualTruncation(t *testing.T) {
 	s := ledger(t)
 	longTitle := strings.Repeat("题", 161)
@@ -409,19 +371,12 @@ func TestDeliveryChangeDisplayClipsAndFlagsActualTruncation(t *testing.T) {
 	}
 }
 
-// A visible snapshot must not linger when the live ledger no longer holds the
-// fact: replay reports content_state missing and clears every snapshot value.
-// A saved payload from before enrichment (no content_state) must gain nothing
-// from the live ledger either, so an old delivery cannot suddenly show content
-// it never carried. Failure either re-shows stale content or invents fields an
-// old payload never had.
 func TestDeliveryReplayClearsMissingFactAndDoesNotEnrichOldPayload(t *testing.T) {
 	s := ledger(t)
 	fact, err := s.AddFact(model.Fact{Kind: "host", Title: "文档甲", Summary: "负责人甲"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Old payload: an identity-only update row with no display fields.
 	oldPayload, err := json.Marshal(Context{
 		DeliveryID: "delivery_old",
 		Changes: DeliveryChangePage{Changes: []DeliveryChange{{
@@ -461,8 +416,6 @@ func TestDeliveryReplayClearsMissingFactAndDoesNotEnrichOldPayload(t *testing.T)
 		}
 	}
 
-	// A hand-built pending payload whose visible snapshot names a fact the live
-	// ledger does not hold. Replay must clear the snapshot rather than replay it.
 	effective := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	observed := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	entered := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)

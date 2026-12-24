@@ -1,11 +1,5 @@
 package decider
 
-// STATE injection timing (D89): a long commander session already carries the
-// note in its own context, so re-pasting it every round burns tokens for
-// nothing. The full text is reserved for the states where the memory was
-// actually lost or rewritten: fresh start, after a lossy compaction, after the
-// handoff round, and after a process restart. These tests pin that table.
-
 import (
 	"context"
 	"fmt"
@@ -46,10 +40,6 @@ func TestRoundPromptInjectsFullStateAfterCompaction(t *testing.T) {
 	}
 }
 
-// A note is memory, not an instruction (AGENTS.md §3, audit F12.5): the full-note
-// preambles must say the current effective instructions and fact record versions
-// win, and must not order the model to "execute" the note or treat its next step
-// as the current command. This pins all four memory-loss branches, not just one.
 func TestStateNoteIsHistoricalAdviceNotInstruction(t *testing.T) {
 	cases := []struct {
 		name string
@@ -77,7 +67,6 @@ func TestStateNoteIsHistoricalAdviceNotInstruction(t *testing.T) {
 			}
 		})
 	}
-	// The note-taking contract of the handoff round must carry the same rule.
 	if strings.Contains(handoffSection, "照它执行") || !strings.Contains(handoffSection, "不是对下一轮的指令") {
 		t.Fatalf("handoff note contract lost the historical-advice boundary:\n%s", handoffSection)
 	}
@@ -93,11 +82,6 @@ func TestRoundPromptInjectsFullStateAfterHandoffRound(t *testing.T) {
 	}
 }
 
-// The handoff contract is "the note comes back in full once, in the round that
-// opens the new commander session" — and only once. The pressure-cycle flag that
-// stops a second handoff must not keep re-pasting the note: later rounds are
-// ordinary pointer rounds, and the prompt must stop claiming the previous round
-// was the handoff (audit 42 G1).
 func TestHandoffNoteIsInjectedOnlyOnTheRoundAfterTheHandoff(t *testing.T) {
 	st := newStore(t)
 	mem := state.New(filepath.Join(t.TempDir(), "state.md"))
@@ -203,17 +187,11 @@ func TestRoundPromptInjectsPointerOnlyOnNormalResume(t *testing.T) {
 			t.Fatalf("pointer missing %q:\n%s", needle, p)
 		}
 	}
-	// The pointer is a pointer: if it ever grows into a second copy of the note
-	// the optimisation is gone.
 	if n := len([]rune(stateSection(testNote, RoundContext{Resume: true, StatePath: "/data/projects/default/state.md"}))); n > 380 {
 		t.Fatalf("pointer section grew to %d chars", n)
 	}
 }
 
-// A blank note is still a note version. Omitting the section left the handoff
-// round — which orders a whole-note rewrite — without the endpoint or the version
-// the write must quote, and the model had no way to tell "empty" from "not
-// shown". The body stays empty and no whole note is claimed as injected.
 func TestEmptyNoteKeepsTheNoteEntryAndVersion(t *testing.T) {
 	ref := &model.NoteRef{Version: 7, SHA256: "fixture", Writer: "operator"}
 	rc := RoundContext{
@@ -243,8 +221,6 @@ func TestEmptyNoteKeepsTheNoteEntryAndVersion(t *testing.T) {
 	}
 }
 
-// The API records "the whole note was injected" from the prompt itself; the
-// helper must measure the full section and return 0 for the pointer.
 func TestStateInjectionBytesAudit(t *testing.T) {
 	full := promptFor(RoundContext{Resume: false, StatePath: "/data/state.md"})
 	if n := StateInjectionBytes(full); n < len([]byte(testNote)) {
@@ -273,8 +249,6 @@ func TestRoundPromptPreservesCollaborationWithoutRetiredDispatch(t *testing.T) {
 	}
 }
 
-// The runner does not guess resume: the caller resolves it (only the executor
-// knows whether the AOP session still exists) and the prompt follows.
 func TestRunnerPassesSessionContextToPrompt(t *testing.T) {
 	st := newStore(t)
 	dir := t.TempDir()
@@ -289,7 +263,6 @@ func TestRunnerPassesSessionContextToPrompt(t *testing.T) {
 		prompts = append(prompts, round)
 		return RoundResult{Tokens: 1}, nil
 	}
-	// Round 1: a real resume — pointer only.
 	r.Session = func() RoundContext { return RoundContext{Resume: true} }
 	r.Run(context.Background(), "first", true)
 	if strings.Contains(prompts[0], "## 你的笔记（state.md，全文）") || strings.Contains(prompts[0], testNote) {
@@ -298,7 +271,6 @@ func TestRunnerPassesSessionContextToPrompt(t *testing.T) {
 	if !strings.Contains(prompts[0], "GET /api/state") {
 		t.Fatalf("a resumed round has no pointer:\n%s", prompts[0])
 	}
-	// Round 2: the session was lost — inject the note in full.
 	r.Session = func() RoundContext { return RoundContext{Resume: false} }
 	r.Run(context.Background(), "second", true)
 	if !strings.Contains(prompts[1], "## 你的笔记（state.md，全文）") || !strings.Contains(prompts[1], testNote) {
@@ -306,8 +278,6 @@ func TestRunnerPassesSessionContextToPrompt(t *testing.T) {
 	}
 }
 
-// A compaction is recorded by the runner itself, so even a caller that keeps
-// reporting a live session must get the full note on the next round.
 func TestRunnerInjectsFullNoteAfterCompaction(t *testing.T) {
 	st := newStore(t)
 	mem := state.New(filepath.Join(t.TempDir(), "state.md"))
@@ -334,11 +304,6 @@ func TestRunnerInjectsFullNoteAfterCompaction(t *testing.T) {
 	}
 }
 
-// The note has no size budget in code. A long note is injected whole on the
-// rounds that carry it, and no round is told it is over a line, character or
-// byte limit. The reason is the note's role: a hard cap turns it into a form to
-// fill, and the model starts copying facts to fill it instead of writing the
-// judgement the next round needs (D106). Length stays the model's call.
 func TestLongNoteIsInjectedWholeWithNoSizeBudget(t *testing.T) {
 	lines := make([]string, 0, 900)
 	for i := 1; i <= 900; i++ {
@@ -357,8 +322,6 @@ func TestLongNoteIsInjectedWholeWithNoSizeBudget(t *testing.T) {
 			t.Fatalf("a long note still gets a hard size notice (%q):\n%s", banned, p)
 		}
 	}
-	// The pointer round still does not paste the note, and it carries no size
-	// nudge either.
 	pointer := CommanderRoundPrompt(board.View{}, note, "", ContextStatus{}, RoundContext{Resume: true})
 	if strings.Contains(pointer, "NOTE-LINE-") || strings.Contains(pointer, StateFullHeader) {
 		t.Fatalf("pointer round leaked note content:\n%s", pointer)
@@ -370,14 +333,10 @@ func TestLongNoteIsInjectedWholeWithNoSizeBudget(t *testing.T) {
 	}
 }
 
-// The note prompt is a soft reminder about role, not a size rule: the note is
-// judgement and clues (not a round log, not a second ledger), facts are cited by
-// id instead of copied, and its length is the model's judgement — with the real
-// cost named, not a quota.
 func TestNotePromptIsASoftReminderNotASizeRule(t *testing.T) {
 	for _, rc := range []RoundContext{
-		{Resume: false, StatePath: "/data/state.md"}, // full note
-		{Resume: true, StatePath: "/data/state.md"},  // pointer only
+		{Resume: false, StatePath: "/data/state.md"},
+		{Resume: true, StatePath: "/data/state.md"},
 	} {
 		p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, rc)
 		for _, want := range []string{
@@ -391,9 +350,6 @@ func TestNotePromptIsASoftReminderNotASizeRule(t *testing.T) {
 	}
 }
 
-// The note endpoint is per-round and comes from the caller. The shared harness
-// token must not read or rewrite state.md, so the prompt names the commander's
-// participant-mux endpoint and the case file that holds its bearer.
 func TestStateSectionCarriesTheCommanderNoteEndpoint(t *testing.T) {
 	const api = "http://127.0.0.1:9000/p/p1/api/state"
 	const token = "/data/projects/p1/commander/.saker/auth"
@@ -404,8 +360,6 @@ func TestStateSectionCarriesTheCommanderNoteEndpoint(t *testing.T) {
 			t.Fatalf("full-note prompt missing %q:\n%s", want, p)
 		}
 	}
-	// A normal continued round may rewrite the note too: the pointer branch
-	// carries the same recipe instead of the legacy path.
 	pointer := stateSection(testNote, RoundContext{Resume: true, StateAPI: api, StateToken: token})
 	if !strings.Contains(pointer, "PUT "+api) {
 		t.Fatalf("pointer prompt has no note endpoint:\n%s", pointer)

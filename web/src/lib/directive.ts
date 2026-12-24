@@ -1,12 +1,3 @@
-// One 下发 box: who it goes to and what it says. That is the whole choice.
-//
-// The console no longer asks for a lifetime. Authorization lives in the project
-// documents (起点 / 目标 / 约束) and nowhere else, so a message is never a
-// boundary: a message to the commander only affects its next round, and a
-// message to a direction reaches that direction (and, once the server records
-// one, an escalation the commander has to answer). The receipt has to say that
-// out loud — the previous "persistent instruction" path is what made an
-// operator believe a sentence had changed the rules.
 import { ApiError } from './api.ts'
 import type {
   DirectiveRequest,
@@ -15,7 +6,6 @@ import type {
   Intent,
 } from './types.ts'
 
-/** A settled direction cannot receive a one-shot prompt (server 409). */
 const FINISHED_STATUSES = new Set(['done', 'parked'])
 
 export function isDirectionFinished(status?: string): boolean {
@@ -28,8 +18,6 @@ export interface DirectiveDraft {
   intentID: string
 }
 
-/** The exact request body. Lifetime and steer no longer exist: a directive is
- *  one durable message, never an instruction. */
 export function directiveRequest(draft: DirectiveDraft, idempotencyKey: string): DirectiveRequest {
   const body: DirectiveRequest = {
     text: draft.text.trim(),
@@ -42,7 +30,6 @@ export function directiveRequest(draft: DirectiveDraft, idempotencyKey: string):
   return body
 }
 
-/** Same content + same recipient = same directive; any change needs a new key. */
 export function directiveFingerprint(draft: DirectiveDraft): string {
   return JSON.stringify([
     draft.text.trim(),
@@ -56,15 +43,12 @@ export interface DirectiveKeyState {
   key: string
 }
 
-/** A fresh idempotency key for one operator request (directive or instruction). */
 export function randomRequestKey(): string {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
     n.toString(16).padStart(8, '0'),
   ).join('')
 }
 
-/** Reuse the key for an unchanged directive so a transport retry cannot create
- *  a second row; regenerate as soon as content or recipient change. */
 export function directiveKeyFor(
   state: DirectiveKeyState,
   fingerprint: string,
@@ -74,7 +58,6 @@ export function directiveKeyFor(
   return { fingerprint, key: generate() }
 }
 
-/** Directions a message may still reach (not done/parked). */
 export function oneShotDirections(intents: Pick<Intent, 'id' | 'title' | 'status'>[]) {
   return intents.filter((intent) => !isDirectionFinished(intent.status))
 }
@@ -91,12 +74,6 @@ function deliveryText(result: DirectiveResponse): string {
   return result.delivery ? (DELIVERY_TEXT[result.delivery] ?? result.delivery) : '已入队'
 }
 
-/**
- * One receipt line for the operator. Every branch says "this is not an
- * authorization": the only boundary is the project documents, so a message can
- * never be mistaken for one. When the server records an escalation the receipt
- * names it; when it does not, it says the commander was not told.
- */
 export function directiveReceipt(result: DirectiveResponse): string {
   const dedupe = result.created === false ? '（重复提交，已复用同一条记录）' : ''
   if (result.target === 'commander') {
@@ -108,12 +85,6 @@ export function directiveReceipt(result: DirectiveResponse): string {
   return `已送达该意图（${result.intent_id || '（未记录）'}）：${deliveryText(result)}。${escalation}${dedupe}`
 }
 
-/**
- * 409 means "that effect is unavailable now" and carries a machine code:
- * `directive_steer_unavailable` (not running) or
- * `directive_target_finished` (one-shot to a settled direction). 429 is
- * backpressure: the bytes were not dropped, so retrying the same content is safe.
- */
 export function directiveErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
@@ -140,7 +111,6 @@ export function directiveErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** "在跑意图 N 个" hint for the composer footer; never a delivery guarantee. */
 export function runningDirectionsHint(executors: number): string {
   return executors > 0 ? `当前在跑执行者 ${executors} 个` : '当前没有在跑的执行者'
 }

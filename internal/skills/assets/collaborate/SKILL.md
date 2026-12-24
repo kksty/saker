@@ -11,7 +11,18 @@ description: 执行者平台手册：身份、登录材料与浏览器现场、�
 
 发消息引用事实时用事实 ID（`POST $API/messages` 的引用字段是 `fact_refs`）；对方提示词会渲染所引事实的 `entity_ref` 与相对其目标的归属，其他目标的记录只作类比，不构成本目标证据。没有引用事实的判断会标「未附本目标证据」。跨目标的经验只作打法参考，不当成当前目标的事实前提。
 
-声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的 schema 只有一处：本轮任务书的「事实写入」，不重复定义；本节只说明身份字段在协作接口里的用途。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
+声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的 schema 只有一处：本轮任务书的「事实写入」，不重复定义；字段语义、覆盖口径、证据边界与更正方式见下面的「事实写入补充」。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
+
+## 事实写入补充
+
+- 时间：`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写（RFC3339，带时区）；不得用当前时间、文件保存/工具结束或入账时刻代填，也不得互填。平台分别记录入账时间。
+- 断言形态：`claim_form` 取 observation（一次见证）/generalization（全称结论）/hypothesis（推断）；不写即未声明，不作为见证计入覆盖。任何计入验收进展的事实都须至少引用一条已登记原件；正面结论须显式 `observation`。`generalization` 要计入覆盖，自身必须只引用一份原件，且同一 selector 上至少两个不同条件各有这样一条结果事实；否则不计覆盖，不要把一次 403 写成「接口不可访问」。
+- 基础值：`confidence` 取 observed|inferred，`proof` 取 dynamic|static；不写即未声明，不默认。静态推断标 static，动态复现标 dynamic。读面「历史兼容，未确认显式声明」不是作者显式声明。
+- 作用域与条件：`applies_to` 写实际测到的 endpoint/prefix/host：单条路由用 endpoint（value 写具体路径），一段前缀用 prefix，整台主机才用 host；省略 `applies_to` 会按 host 计入覆盖，所以窄作用域不要省。证据对象可带 `auth`（anonymous/token/role）/`principal`/`request` 条件向量；条件未写是「未记录」不是匿名。一条结果事实只引用一份支持该条件的原件；引用多份时条件级结果未知（不计已测），跨条件结论拆成多条事实。留不下文件时写 URL，只记范围与限制，不算证据。
+- 结论与等级：`vuln` 只写已确认可利用或已复现的问题，`doc` 带最小复现、实测请求/响应关键片段与判据；反汇编/字符串推断标 static 并写可重放命令；`severity` 取 critical/high/medium/low，有工具等级就照抄，判不出时留空并在 doc 写「等级判不出：<理由>」。
+- 身份、kind 与索引：`declaration_id` 与 `source_ref` 至少一个；`source_ref` 是有稳定外部来源时写来源身份；同一观察补证据或更正沿用同一身份，不同观察不复用；`entity_ref` 是被观察实体身份；`execution_context_ref` 是可选检索信息。这些都只记身份与出处，不证明结论。`kind` 按实际断言选（vuln/cred/loot 能力，host/service 原值，artifact 对象，note 线索或死路，playbook 经验）；`title` 是索引，host/service 保持 `地址:端口`，其余用 ≤24 字中文短句，英文原文与响应原文放 summary/doc。
+- 证据：放 case 根目录，声明路径必须和文件实际位置一致；`evidence` 路径以本轮 case 目录为基准，本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`；图里的证据路径带 `../` 照原样登记，接口证据行的 `uri` 相对 cases 根，登记时前面加 `../`；解析结果必须在项目 cases 目录内（绝对路径、cases 根下或 `../../x` 会被拒）。证据项可为裸路径，或对象 `{"file":"api-users.json","url":"…","auth":"anonymous","principal":"…","request":{"method":"GET","path":"/api/x","params":["id"]}}`；`{"url":"…"}` 无文件只记范围与限制，不算证据。harness 原生结果用 `{"artifact":"run_id/result_id"}`；只挂实测原始材料，脚本/说明/中间产物不算证据（复现命令写 doc）。原文与证据不脱敏；操作员的凭据不是你的身份。写错整条事实用 `POST $API/facts/<id>/withdraw` 撤回并写理由，不要另写「以 X 为准」的 note。
+- 更正、撤回与打捞：运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明；离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。
 
 一条事实只写一种断言。观察句与判断句混写，会让自动重算把判断当成观察盖章：
 
@@ -45,7 +56,7 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 
 只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。分页的 `saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 带 `limit`/`cursor`：被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，不要当成完整结果或没有后页；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略 `next_cursor`（可能只是 watermark），不要续读。`board`、`wake`、`readiness` 不分页：没有 `limit`/`cursor`，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容，截断不表示没有后页。
 
-`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用项目面 HTTP API（`$BATTLE/intents`、`$BATTLE/facts`、`$BATTLE/changes`、`$BATTLE/graph`、`$BATTLE/focus`、`$BATTLE/goals`）。工具不可用时，再用 `"$SAKER_BIN"` 的读命令或 `$BATTLE` 接口兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
+`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用项目面 HTTP API（`$BATTLE/intents`、`$BATTLE/facts`、`$BATTLE/changes`、`$BATTLE/graph`、`$BATTLE/focus`、`$BATTLE/goals`）。工具不可用时用 `"$SAKER_BIN"` 的 board/wake/focus/facts/changes/readiness/playbooks 或读 `$BATTLE`（`-H "$AUTH"`）兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
 
 ## 本轮工作
 
@@ -182,7 +193,7 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$API/intents" -d
 }'
 ```
 
-可选字段（`doc`、`eval`、`context_fact_ids`、`pinned_fact_ids`、`interest_entity_refs`、`skills`、`node`、`max_turns`）只在有值时写，不填占位默认值；没有可挂事实时省略 `from_fact_ids` 并在 `description` 写明依据。其中 `skills` 只接受实例里安装、可供执行者读取的技能名或绝对 `SKILL.md` 路径；harness 会话自带的技能（如 `cyber`）由会话自己提供（`Available Skills` 里可见），不要写进这个字段。
+可选字段（`doc`、`eval`、`context_fact_ids`、`pinned_fact_ids`、`interest_entity_refs`、`skills`、`node`、`max_turns`、`parent_intent_id`）只在有值时写，不填占位默认值；没有可挂事实时省略 `from_fact_ids` 并在 `description` 写明依据。`parent_intent_id` 把这条意图归到某个阶段性目标（上级本身也是一条意图）；这是组织关系，不是前提、验收或派发条件，是否归属、是否调整由你判断，不要求每条意图都有上级。已有自己的意图用 `PUT $API/intents/<id>/parent`，正文 `{"parent_intent_id":"in_y"}`，空字符串移出；调整别的意图的归属交给指挥官。其中 `skills` 只接受实例里安装、可供执行者读取的技能名或绝对 `SKILL.md` 路径；harness 会话自带的技能（如 `cyber`）由会话自己提供（`Available Skills` 里可见），不要写进这个字段。
 
 登记后可以直接起跑（409 表示已被别人派发、并发已满或状态已变）：
 
@@ -229,7 +240,7 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 
 ## 死路记录（共享记忆）
 
-试过但没走通的路不能只留在 `.saker/worker-note.md`：那份笔记只在当前意图的 case 目录里，别的意图看不到，后来的执行者会重付同一笔成本。把死路按普通 `note` 记进账本，不新增实体类型；字段写法以任务书「事实写入」的「收口」段为准：
+试过但没走通的路不能只留在 `.saker/worker-note.md`：那份笔记只在当前意图的 case 目录里，别的意图看不到，后来的执行者会重付同一笔成本。把死路按普通 `note` 记进账本，不新增实体类型；字段如下：
 
 - `entity_ref`：被试的实体身份，如 `host:10.0.0.5`。
 - `applies_to`：被试的路由或前缀（如 `{"kind":"endpoint","value":"/api/x"}`）；没有作用域的结果不计入验收进展。
@@ -243,11 +254,15 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 
 ## 整理打法（战场知识）
 
+任务书不预选不列打法；需要时用 `saker_playbooks` 看全表、按 `intent` 召回候选或按 `id` 读正文。是否查询、采用哪条由你判断；工具不可用时用 `$BATTLE` 的只读接口。带 `intent` 召回的 `tactic_reference=true` 表示来源事实属于其他目标的只作打法参考，不当作当前目标的事实前提；全表与详情不按当前意图重算归属，来源事实的 `entity_ref` 用 `saker_facts` 核对。
+
+要记新打法用同一条声明命令，`kind` 填 `playbook`：title=名称，summary=何时用，doc=命令/判据/坑，tags 可选，outcome=`success`（默认）或 `dead_end`（当时未走通）；`from_fact_ids` 只引用带证据的结论类事实，不引用 note；是否记录由你判断。
+
 打法在意图与项目之间共享：你可以整理任意一条，不限于自己声明的那几条。整理走 `$API/playbooks/<id>…`（`$BATTLE` 只读），先 `saker_playbooks` 按 id 读到条目的 `updated_at`（工具不可用时 `GET $BATTLE/playbooks/<id>`）再动手；条目在那之后变过就回 409，重读后再改。
 
 - 改正文：`PATCH $API/playbooks/<id>`，`{"updated_at":<读到的 updated_at>,"when":"…","doc":"…","tags":["…"],"outcome":"success","from_fact_ids":["f_x"]}`，只写要改的字段（可改 when / doc / tags / outcome；`tags` 出现就是整组替换，空组即清空）。标题是下一次声明时的匹配键，不在这里改。确认绑定内容与依据，与谁改写无关：只改 tags / 空白时确认不变；改 when / doc / outcome 是实质改写，内容版本 +1、已确认条目回到候选，旧确认回执保留在历史里。要恢复确认，带上 `from_fact_ids` 引用账本里已有、可复核、有原始证据且未撤回的事实；store 校验并按当前断言版本盖章，内容与依据都成立时追加一条新回执。
-- 归档 / 恢复：`POST $API/playbooks/<id>/archive`，`{"archived":true,"updated_at":<读到的 updated_at>}`（恢复传 `false`）。归档的条目不进召回与派发简报，可以恢复；来源关系与确认历史原样保留。
-- 退役：`POST $API/playbooks/<id>/retire`，`{"updated_at":<读到的 updated_at>,"reason":"为什么不再适用"}`，理由必写。文本保留、不再进入派发简报；没有撤销，你或同伴重新声明同名打法即恢复。
+- 归档 / 恢复：`POST $API/playbooks/<id>/archive`，`{"archived":true,"updated_at":<读到的 updated_at>}`（恢复传 `false`）。归档的条目不进召回，可以恢复；来源关系与确认历史原样保留。
+- 退役：`POST $API/playbooks/<id>/retire`，`{"updated_at":<读到的 updated_at>,"reason":"为什么不再适用"}`，理由必写。文本保留、不再进入召回；没有撤销，你或同伴重新声明同名打法即恢复。
 
 删除条目不在你的范围内，由操作员处理。
 

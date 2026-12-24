@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// ClaimForm must survive the one identity-based upsert. The same observation
-// (same summary) re-declared with a different form updates that row instead of
-// creating a second fact, and the stored value is the last declared one. The
-// failure this prevents: a writer first records an observation, then learns it
-// was only a hypothesis, and the ledger keeps rendering it as fact.
 func TestApplyDeclarationKeepsClaimForm(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -44,10 +39,6 @@ func TestApplyDeclarationKeepsClaimForm(t *testing.T) {
 	}
 }
 
-// The file channel normalises the declared form and rejects an unknown one by
-// dropping the whole line. Silently reading "guess" as observation is the
-// failure mode this rule exists to stop: an unfounded guess must not gain the
-// default authority of an observation.
 func TestFileChannelClaimFormRules(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_x")
@@ -71,9 +62,6 @@ func TestFileChannelClaimFormRules(t *testing.T) {
 	}
 }
 
-// The structured channel applies the same rule as the file channel: one
-// normalisation, two transports. A value outside the enum is a 422-style
-// invalid declaration, never a silent observation.
 func TestStructuredClaimFormRules(t *testing.T) {
 	valid := DeclaredFact{Kind: "note", Title: "泛化", DeclarationID: "d_gen", ClaimForm: "  HYPOTHESIS "}
 	if warnings, err := NormalizeStructured(&valid, "", ""); err != nil {
@@ -93,8 +81,6 @@ func TestStructuredClaimFormRules(t *testing.T) {
 	}
 }
 
-// An omitted form is an undeclared line and must stay empty on the row: neither
-// the write path nor a read helper may turn it into observation.
 func TestOmittedClaimFormStaysEmpty(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_x")

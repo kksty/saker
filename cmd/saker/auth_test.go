@@ -11,12 +11,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 )
 
-// Where a write came from must not depend on the model remembering a header.
-// The agent token is the credential of a harness session on the battle surface,
-// and the only harness session that talks to the project mux directly is the
-// commander (executors arrive through /agent/). The gate therefore stamps the
-// actor from the credential: a say without X-Saker-Actor used to land as
-// `operator` in the ledger.
 func TestAgentTokenStampsProjectWritesAsCommander(t *testing.T) {
 	const operatorToken = "operator-token-for-the-auth-test"
 	registry := collab.NewRegistry(time.Hour)
@@ -42,8 +36,6 @@ func TestAgentTokenStampsProjectWritesAsCommander(t *testing.T) {
 		return rec.Code
 	}
 
-	// The commander's per-session credential on the project mux is attributed
-	// structurally.
 	if code := call("/p/prj-1/api/intents/in_1/say", commander.Token); code != http.StatusOK {
 		t.Fatalf("session token on the project mux: %d", code)
 	}
@@ -51,8 +43,6 @@ func TestAgentTokenStampsProjectWritesAsCommander(t *testing.T) {
 		t.Fatalf("X-Saker-Actor = %q, want %q", seen, collab.CommanderID)
 	}
 
-	// The operator's own credential stays the operator: it authors messages
-	// itself, so the gate must not relabel it.
 	if code := call("/p/prj-1/api/intents/in_1/say", operatorToken); code != http.StatusOK {
 		t.Fatalf("operator token on the project mux: %d", code)
 	}
@@ -60,9 +50,6 @@ func TestAgentTokenStampsProjectWritesAsCommander(t *testing.T) {
 		t.Fatalf("operator request was stamped as %q", seen)
 	}
 
-	// /agent/ is the participant surface: executors authenticate there with
-	// their own per-run token, and their identity must not be replaced by the
-	// commander's.
 	if code := call("/agent/run/r_1/api/messages", commander.Token); code != http.StatusOK {
 		t.Fatalf("/agent/ passthrough: %d", code)
 	}
@@ -71,14 +58,6 @@ func TestAgentTokenStampsProjectWritesAsCommander(t *testing.T) {
 	}
 }
 
-// The manual "met" seal stamps a goal by hand, without the ledger's citation
-// rule, so it belongs to the operator. The harness credential may judge
-// completion with /complete (and reopen) and may create a goal only when the
-// API can verify an explicit operator instruction (operator_message_id). The
-// gate admits that definition path for the commander and mounts its identity;
-// the handler re-checks the provenance, while hand-pinning stays operator-only.
-// The request is also marked as a harness surface so the API can keep
-// operator-side report/verification work out of its view.
 func TestAgentTokenCannotHandPinAGoalButCanCompleteAndCreateWithProvenance(t *testing.T) {
 	const token = "goal-ownership-operator-token"
 	registry := collab.NewRegistry(time.Hour)
@@ -114,9 +93,6 @@ func TestAgentTokenCannotHandPinAGoalButCanCompleteAndCreateWithProvenance(t *te
 		{http.MethodGet, "/p/prj-1/api/goals", operator, http.StatusOK},
 		{http.MethodPost, "/p/prj-1/api/goals", agent, http.StatusOK},
 		{http.MethodPost, "/p/prj-1/api/goals", operator, http.StatusOK},
-		// The operator's hand seal is operator-only; the session's completion
-		// (complete/reopen) stays available because judging the endpoint is its
-		// job.
 		{http.MethodPost, "/p/prj-1/api/goals/g_1/met", agent, http.StatusNotFound},
 		{http.MethodPost, "/p/prj-1/api/goals/g_1/met", operator, http.StatusOK},
 		{http.MethodPost, "/p/prj-1/api/goals/g_1/complete", agent, http.StatusOK},
@@ -133,8 +109,6 @@ func TestAgentTokenCannotHandPinAGoalButCanCompleteAndCreateWithProvenance(t *te
 	}
 }
 
-// next is attacker-controlled (a link to /login?next=…) and lands in the hidden
-// form field. Escaping is what stops a reflected script on the console origin.
 func TestLoginPageEscapesNext(t *testing.T) {
 	page := renderLogin(`/"><script>alert(1)</script>`, "")
 	if strings.Contains(page, "<script>alert(1)</script>") {
@@ -194,15 +168,6 @@ func TestHumanKnowledgeCurationIsNotAvailableThroughAgentCredentials(t *testing.
 	}
 }
 
-// An executor's credential reaches the project mux for the battlefield read
-// side only: it can see the board, directions, goals, playbooks and runs (the
-// shared situation the fact-intent graph is built on), but every write, the
-// operator inbox and another project stay absent. Actions go through /agent/,
-// where the handler can scope them to the caller's own intent.
-//
-// The evidence library and a fact's version history are not battlefield reads:
-// their handlers refuse every harness session, and the gate answers the same
-// 404. A session reads a fact's evidence rows through the fact itself.
 func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 	const token = "operator-token-for-executor-read"
 	registry := collab.NewRegistry(time.Hour)
@@ -255,7 +220,6 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		{http.MethodPost, "/p/prj-1/api/messages"},
 		{http.MethodPut, "/p/prj-1/api/state"},
 		{http.MethodGet, "/p/prj-1/api/state"},
-		// The commander's own deadline is its planning state, like the note.
 		{http.MethodGet, "/p/prj-1/api/commander/deadline"},
 		{http.MethodPut, "/p/prj-1/api/commander/deadline"},
 		{http.MethodDelete, "/p/prj-1/api/commander/deadline"},
@@ -265,8 +229,6 @@ func TestExecutorCredentialReadsBattlefieldOnly(t *testing.T) {
 		{http.MethodGet, "/p/prj-1/api/instructions/instruction_1/history"},
 		{http.MethodGet, "/p/prj-1/api/evidence"},
 		{http.MethodGet, "/p/prj-1/api/facts/f_1/history"},
-		// Playbook curation is a write: an executor does it on /agent/, never on
-		// the project face, where every write is absent.
 		{http.MethodPatch, "/p/prj-1/api/playbooks/pb_1"},
 		{http.MethodPost, "/p/prj-1/api/playbooks/pb_1/archive"},
 		{http.MethodPost, "/p/prj-1/api/playbooks/pb_1/retire"},
@@ -289,10 +251,6 @@ func TestHubCredentialSurvivesRestartWithoutSharingOperatorToken(t *testing.T) {
 	}
 }
 
-// TestCommanderSessionHasTheWholeIntentLifecycle: the commander decides whether
-// a direction still deserves a run, so every intent state change is on its own
-// credential — including reopen, which was the one action still missing from the
-// list while the refusal told callers to use it.
 func TestCommanderSessionHasTheWholeIntentLifecycle(t *testing.T) {
 	const operatorCred = "lifecycle-operator-token"
 	registry := collab.NewRegistry(time.Hour)
@@ -313,8 +271,6 @@ func TestCommanderSessionHasTheWholeIntentLifecycle(t *testing.T) {
 			t.Errorf("commander POST intents/in_x/%s = %d", action, rec.Code)
 		}
 	}
-	// The pre-dispatch text edit is part of the lifecycle too: the commander may
-	// fix a direction it has not dispatched yet.
 	req := httptest.NewRequest(http.MethodPatch, "/p/prj-1/api/intents/in_x", nil)
 	req.Header.Set("Authorization", "Bearer "+commander.Token)
 	rec := httptest.NewRecorder()

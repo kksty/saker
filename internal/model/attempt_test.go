@@ -5,12 +5,6 @@ import (
 	"time"
 )
 
-// A dead end is recognized only from the structured note convention. Before
-// this, attempt records lived in each run's free-text worker-note, so a later
-// direction could not see them at all and re-ran the same FTP/SSH path (b-02,
-// 2026-11-24). The boundary: kind must be note and the `attempt` tag must be
-// present; a withdrawn note or a conclusion with the same tags is not an
-// attempt.
 func TestAttemptResultReadsTheStructuredConvention(t *testing.T) {
 	cases := []struct {
 		name string

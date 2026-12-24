@@ -6,8 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 import type { Intent } from '../src/lib/types.ts'
 
-// Load the real TSX and aliases with the application's own transform pipeline.
-// The renderer exercises state/effects without a browser or a running project.
 let server: Awaited<ReturnType<typeof createTestServer>>
 let ContextEditor: React.ComponentType<any>, NodePanel: React.ComponentType<any>
 let api: any
@@ -100,7 +98,6 @@ test('switching graph nodes retires the previous fact detail while the next requ
     : new Promise(() => {})
   const props = {
     facts: [], runs: [], onSelectFact() {}, onClose() {}, onChanged() {},
-    // The panel reads its width from the graph page's shared dock size.
     dock: {width: 360, min: 300, max: 760, resizing: false, onResizeStart() {}, onResizeKey() {}},
   }
   const node = (id: string) => ({id: `f:${id}`, type: 'fact', label: id, meta: {fact: fact(id)}})

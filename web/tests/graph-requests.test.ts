@@ -1,10 +1,3 @@
-// The snapshot reader's request contract.
-//
-// The map shows the whole engagement, so one open reads the ledger to the end of
-// the snapshot: there is no "load more" step to click and no partial first
-// screen passed off as whole. These cases pin the read loop (cursor progression,
-// snapshot fence, merge), the honesty of a partial read, and the bounded
-// neighborhood read a deep link asks for.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -40,7 +33,6 @@ function Harness() {
   return null
 }
 
-/** One page of a fixed snapshot; a cursor means "there is another page". */
 function page(seq: number, cursor = '', factIDs: string[] = [], over: Partial<GraphRead> = {}): GraphRead {
   return {
     facts: factIDs.map((id) => ({ id, intent_id: 'in_1', kind: 'note', title: id, summary: '', declared_confidence: 'observed', created_at: '2026-11-11T00:00:00Z' })),
@@ -90,7 +82,6 @@ test('a deep link is a bounded neighborhood read, not the whole ledger', async (
   await mount(async (query) => {
     queries.push(query)
     if (!query.root) return page(2, '', [])
-    // A focus read that keeps handing out pages must still stop at the root.
     if (query.cursor) return page(2, 'cur_2', ['f_other'])
     return page(2, 'cur_1', ['f_root'], { intents: [intentRow] })
   })
@@ -114,7 +105,6 @@ test('a refresh fences a read that is still paging', async () => {
     return freshPage.promise
   })
 
-  // The mount read is following its cursor when the operator refreshes.
   await act(async () => { graph.reload() })
   await act(async () => { freshPage.resolve(page(9, '', ['f_new'])) })
   assert.deepEqual(factIDs(), ['f_new'])
@@ -140,7 +130,6 @@ test('a page that fails mid-read keeps the pages on hand and says the read is pa
 })
 
 test('a partial refresh keeps a previously complete map visible', async () => {
-  // A page failure during live refresh used to replace the whole graph with its first page.
   let call = 0
   await mount(async () => {
     call++

@@ -7,9 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The record has to answer "which process, in which round" from the journal
-// alone: a settled run must carry one proc_peak event with pid, name, peak bytes
-// and whether the reading was available.
 func TestSettledRunRecordsChildPeaks(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Node: "local"})
@@ -52,8 +49,6 @@ func TestSettledRunRecordsChildPeaks(t *testing.T) {
 	}
 }
 
-// Crossing the threshold adds exactly one warning line; it must not change the
-// run's status or stop anything. Below the threshold there is no warning at all.
 func TestPeakOverThresholdAddsOneWarning(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Node: "local"})
@@ -66,7 +61,7 @@ func TestPeakOverThresholdAddsOneWarning(t *testing.T) {
 		return []host.PeakRSS{{PID: 9001, Name: "python3", Bytes: host.PeakRSSWarnBytes + (1 << 30), Available: true}}
 	}
 	s.recordChildPeaks(run.ID)
-	s.recordChildPeaks(run.ID) // a second settle path must not duplicate the line
+	s.recordChildPeaks(run.ID)
 	s.flushRunWarnings(run.ID)
 
 	got, _ := s.Store.GetRun(run.ID)
@@ -87,7 +82,6 @@ func TestPeakOverThresholdAddsOneWarning(t *testing.T) {
 	}
 }
 
-// Under the threshold the sample is recorded and nothing warns.
 func TestPeakUnderThresholdRecordsWithoutWarning(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Node: "local"})
@@ -98,7 +92,7 @@ func TestPeakUnderThresholdRecordsWithoutWarning(t *testing.T) {
 	defer s.closeJournal(run.ID)
 	s.ChildPeaks = func() []host.PeakRSS {
 		return []host.PeakRSS{
-			{PID: 1, Name: "cyber-harness", Bytes: host.PeakRSSWarnBytes, Available: true}, // exactly the threshold
+			{PID: 1, Name: "cyber-harness", Bytes: host.PeakRSSWarnBytes, Available: true},
 			{PID: 2, Name: "python3", Available: false, Reason: "已退出"},
 		}
 	}
@@ -120,9 +114,6 @@ func TestPeakUnderThresholdRecordsWithoutWarning(t *testing.T) {
 	}
 }
 
-// A server without the seam (bare tests, audit-only instance) records nothing:
-// there is no host to sample, and a fabricated "no processes" line would be a
-// false statement about the machine.
 func TestNoPeakSeamRecordsNothing(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Node: "local"})

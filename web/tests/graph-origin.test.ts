@@ -1,13 +1,3 @@
-// P0-9c 阶段2/3：图谱「发起者样式」与「原生助手层」。
-//
-// The graph has two channels: status colour (unchanged) and provenance shape.
-// This file pins the derived semantics — the pure model and the render shapes —
-// without a DOM:
-//   - created_by classification (commander / operator / executor / unknown)
-//   - the derived 发起边 (executor peer launches) exists, is not a degree input
-//     and changes neither structural depth nor either layout
-//   - native-subagent aggregates come from the backend Run fields, never from a
-//     journal decode, and never invent a helper when no call was recorded
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -49,24 +39,19 @@ function run(over: Partial<Run> = {}): Run {
   }
 }
 
-/** The parts a layout comparison must not move. */
 function laidOut(model: ReturnType<typeof buildGraph>): string {
   return JSON.stringify(model.nodes.map((n) => [n.id, n.depth, n.degree]))
 }
-
-// ---- 发起者分类 -----------------------------------------------------------
 
 test('intentOrigin reads only created_by and never guesses a fourth role', () => {
   assert.equal(intentOrigin(intent({ created_by_participant_id: 'commander' })), 'commander')
   assert.equal(intentOrigin(intent({ created_by_participant_id: 'operator' })), 'operator')
   assert.equal(intentOrigin(intent({ created_by_participant_id: 'pt_in_abc123' })), 'executor')
-  // Legacy/absent rows and the bare prefix are unknown, not an invented role.
   assert.equal(intentOrigin(intent({})), 'unknown')
   assert.equal(intentOrigin(intent({ created_by_participant_id: '' })), 'unknown')
   assert.equal(intentOrigin(intent({ created_by_participant_id: '   ' })), 'unknown')
   assert.equal(intentOrigin(intent({ created_by_participant_id: 'pt_' })), 'unknown')
   assert.equal(intentOrigin(intent({ created_by_participant_id: 'someone' })), 'unknown')
-  // Copy is part of the same contract as edgeKindLabel.
   assert.equal(originLabel('commander'), '指挥官')
   assert.equal(originLabel('operator'), '操作员')
   assert.equal(originLabel('executor'), '执行者')
@@ -83,8 +68,6 @@ test('the second channel is shape, and unknown/legacy draws nothing', () => {
 })
 
 
-// ---- 发起边（派生，非账本） -------------------------------------------------
-
 function originEdges(model: ReturnType<typeof buildGraph>) {
   return model.edges.filter((e) => e.kind === 'origin')
 }
@@ -92,8 +75,6 @@ function originEdges(model: ReturnType<typeof buildGraph>) {
 
 
 
-
-// ---- 原生助手聚合（后端字段，无 journal 解码） -----------------------------
 
 test('helper aggregates come from the latest executor run that actually called one', () => {
   const runs = [
@@ -105,9 +86,7 @@ test('helper aggregates come from the latest executor run that actually called o
       native_subagent_active: 0,
       native_subagent_duration_ms: 1500,
     }),
-    // A newer executor run with no helper does not erase the last recorded turn.
     run({ id: 'r_new_empty', intent_id: 'in_task', started_at: '2026-11-12T00:00:00Z' }),
-    // A support run's helper count is not this direction's turn.
     run({
       id: 'r_verifier',
       intent_id: 'in_task',
@@ -123,7 +102,6 @@ test('helper aggregates come from the latest executor run that actually called o
   assert.deepEqual(step.helpers, { calls: 2, active: 0, durationMs: 1500 })
   assert.deepEqual(graph.byId.get(ghostID('in_task'))!.helpers, step.helpers)
 
-  // A newer executor run with calls wins (active/duration come from that run).
   const live = buildGraph(
     [],
     [intent()],
@@ -160,7 +138,6 @@ test('observed child state drives the pulse even when the legacy counter is zero
         session_activity: 'active',
         native_subagent_duration_ms: 300,
       }),
-      // An ended child must not pulse even if an old row left a stale counter.
       run({
         id: 'r_old_state',
         intent_id: 'in_task',

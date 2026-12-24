@@ -156,10 +156,6 @@ func TestReloadRejectsPartialEditsWithoutLosingWorkingSnapshot(t *testing.T) {
 	}
 }
 
-// Publication always lands in the instance layer. An id that the binary also
-// ships is an override: the built-in asset keeps its own text, and a restart
-// still reports the override, so the console can label it instead of pretending
-// the bundle changed.
 func TestPublicationLandsInTheInstanceLayerAndMarksBuiltinOverrides(t *testing.T) {
 	l := publishLibrary(t)
 	builtin, ok := findEntry(l.Entries(), "fixture-base")

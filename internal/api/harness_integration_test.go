@@ -59,7 +59,6 @@ func TestHarnessProjectPauseCancelsModelAndPreventsFurtherRequests(t *testing.T)
 	}))
 	defer gateway.Close()
 	s, _, _ := newCommanderServer(t)
-	// The native host only admits workspaces beneath its own working dir.
 	dir := filepath.Dir(s.DataDir)
 	if _, err := skills.Install(skills.Commander, filepath.Join(dir, ".cyber", "skills")); err != nil {
 		t.Fatal(err)
@@ -180,7 +179,6 @@ func TestHarnessModelFailureKeepsConsoleTerminalAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sock.Close()
-	// Closing on timeout bounds the blocking WebSocket reader too.
 	stop := context.AfterFunc(ctx, func() { _ = sock.Close() })
 	defer stop()
 	if err := sock.WriteBinary([]byte("echo SAKER-PTY-AVAILABLE\r\n")); err != nil {
@@ -209,9 +207,6 @@ func TestHarnessModelFailureKeepsConsoleTerminalAndRecovers(t *testing.T) {
 	}
 }
 
-// This checks the composed API -> AOP -> real harness -> provider boundary.
-// A fake AOP host cannot detect a syntactically valid but unexpanded /skill.
-// No external model or target is used. Opt in with SAKER_HARNESS_BIN (+ SAKER_SCAN_BIN).
 func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	bin := os.Getenv("SAKER_HARNESS_BIN")
 	if bin == "" {
@@ -305,8 +300,6 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 		if !strings.Contains(input, "HARNESS-NATIVE-SKILL") {
 			continue
 		}
-		// Skill wording changes independently of the AOP contract. Check the
-		// installed body in the same user message as the turn input.
 		var messages []struct {
 			Role    string
 			Content string
@@ -344,7 +337,6 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 		t.Fatal("the real harness never sent the commander task to the fixture model")
 	}
 
-	// rc10 uses a hex AOP id and IOA must accept the same discovered identity.
 	for _, selector := range []string{"", "local", h.Agent()} {
 		resolved, err := aop.New(h.Endpoint(), h.Token()).NodeID(ctx, selector)
 		if err != nil || resolved != h.Agent() {
@@ -358,16 +350,12 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	if _, err := ioa.New(h.Endpoint(), h.Token(), h.Agent()).SendEvent(ctx, marker.Session, "SPLIT-IOA-MESSAGE", false, "split-ioa-contract"); err != nil {
 		t.Fatal(err)
 	}
-	// IOA acceptance precedes asynchronous inbox delivery. Start only explicitly
-	// tracked fixture turns, without resending, until the accepted input arrives.
 	sawIOA := false
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
 		result, _, err := s.StartCommander(ctx, withBoardAnchor("HARNESS-IOA-ROUND"), true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Restoring from disk on the same live node rotates away from the
-		// session that received the IOA message and loses its mailbox.
 		run, ok := s.Store.GetRun(result.LedgerRunID)
 		if !ok || run.SessionID != marker.Session {
 			t.Fatalf("continued run session = %q, want live session %q", run.SessionID, marker.Session)
@@ -407,7 +395,6 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 				finished <- err
 			}(i, dir)
 		}
-		// Neither model call returns until both sessions have reached the gateway.
 		for range 2 {
 			select {
 			case <-parallelStarted:
@@ -431,9 +418,6 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	modelCalls = len(inputs)
 	mu.Unlock()
 
-	// The native browser control path must resolve the node through the
-	// production Router. A fake hostname routed inside this test process is
-	// unreachable from the scan subprocess, so use a real loopback listener.
 	var targetHits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		targetHits.Add(1)
@@ -522,7 +506,7 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			control.Pending = true // Simulate losing the completion after a real operation.
+			control.Pending = true
 			raw, _ := json.Marshal(control)
 			if err := os.WriteFile(filepath.Join(s.CaseRoot, ".access", entry.ID, "control-session.json"), raw, 0600); err != nil {
 				t.Fatal(err)
@@ -609,14 +593,6 @@ func TestHarnessExpandsCommanderSkillBeforeCallingModel(t *testing.T) {
 	}
 }
 
-// The scan node is the benchmark distribution: its main system prompt carries
-// the benchmark identity with "## Authorization Context", "## Key Principles"
-// and the OKF reporting interface, none of which Saker dispatches. Saker sets
-// CYBER_EXCLUDE_TOOLS=benchmark in the host environment (cmd/saker.hostEnv), so
-// a real scan process must build the session prompt without that contract while
-// keeping the scanner pseudo-command section the executor works from. This is
-// the real-build acceptance for that wiring; the host-env side has its own unit
-// test in cmd/saker.
 func TestHarnessExcludesBenchmarkContractFromSessionPrompts(t *testing.T) {
 	bin := os.Getenv("SAKER_HARNESS_BIN")
 	if bin == "" {
@@ -700,11 +676,6 @@ func TestHarnessExcludesBenchmarkContractFromSessionPrompts(t *testing.T) {
 	if !found {
 		t.Fatal("the real harness never sent the commander task to the fixture model")
 	}
-	// The three delegation modes belong to harness: the tool description is the
-	// only model-visible text that can say what each mode's context carries and
-	// how its result comes back. Saker's prompt only restates the product rule
-	// (a child's answer is material), so this asserts the harness-side contract
-	// reaches a real session unchanged.
 	subagentDescription := toolDescriptions["subagent"]
 	if subagentDescription == "" {
 		t.Fatal("session tool list has no native subagent tool")

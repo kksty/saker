@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/platform"
 )
 
-// boundaryOnMux fetches the boundary document from a mux built exactly like the
-// hub builds the participant surface.
 func boundaryOnMux(t *testing.T, register func(*http.ServeMux)) platform.BoundaryReport {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -29,9 +27,6 @@ func boundaryOnMux(t *testing.T, register func(*http.ServeMux)) platform.Boundar
 	return got
 }
 
-// The endpoint is the machine-readable form of the documented limitation:
-// process and network isolation are unsupported_boundary on both platforms,
-// never "enforced". This test runs on Windows and Linux with the same assertion.
 func TestPlatformBoundaryReportsUnenforcedIsolation(t *testing.T) {
 	s := New(nil, nil, t.TempDir(), t.TempDir())
 	got := boundaryOnMux(t, s.registerAgent)
@@ -66,9 +61,6 @@ func TestPlatformBoundaryReportsUnenforcedIsolation(t *testing.T) {
 	}
 }
 
-// The same read-only document is registered on the console mux. A second route
-// on the other surface must not have a different answer: both handlers read the
-// same pure function.
 func TestPlatformBoundaryIsReadOnlyOnBothMuxes(t *testing.T) {
 	s := New(nil, nil, t.TempDir(), t.TempDir())
 
@@ -89,8 +81,6 @@ func TestPlatformBoundaryIsReadOnlyOnBothMuxes(t *testing.T) {
 	}
 }
 
-// The boundary document is pure status: two calls must agree byte-for-byte, so
-// a status page cannot drift from the declaration in internal/platform.
 func TestPlatformBoundaryIsStable(t *testing.T) {
 	s := New(nil, nil, t.TempDir(), t.TempDir())
 	first := boundaryOnMux(t, s.registerAgent)

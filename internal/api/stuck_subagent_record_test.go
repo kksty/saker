@@ -1,13 +1,5 @@
 package api
 
-// A stopped run's background subagent can accept the close request and keep
-// working (harness ends a subagent session only with its parent session). The
-// aopexec close wait now reports that instead of expiring silently; this test
-// pins the settlement side of the same record, using the exact event shape the
-// executor emits: kind=error plus Warning. The warning must reach the settled
-// run row (console banner) and the journal warning line, without inventing a
-// "the subagent ended" state.
-
 import (
 	"context"
 	"net/http"
@@ -51,22 +43,16 @@ func TestStuckSubagentCloseReachesTheSettledRun(t *testing.T) {
 		t.Fatal("run disappeared")
 	}
 
-	// The operator's banner (/api/runs) reads run.Warnings: the orphaned
-	// subagent must be named there, not only in the process log.
 	joined := strings.Join(run.Warnings, "\n")
 	for _, want := range []string{"停止时没能结束子会话", "child-1", "没有收到会话结束"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("run.Warnings does not name %q: %v", want, run.Warnings)
 		}
 	}
-	// The run must not claim the subagent ended: it is the honest state the
-	// harness left behind.
 	if run.SessionActivity != executor.SessionActivityActive {
 		t.Fatalf("run session_activity = %q, want %q", run.SessionActivity, executor.SessionActivityActive)
 	}
 
-	// Settlement flushes the run's warnings into the journal (existing
-	// flushRunWarnings), so the archived log answers "was a subagent left?".
 	events := call(t, s, http.MethodGet, "/api/runs/"+runID+"/events", nil)
 	if events.Code != http.StatusOK || !strings.Contains(events.Body.String(), `"kind":"warning"`) || !strings.Contains(events.Body.String(), "child-1") {
 		t.Fatalf("run events = %d %s", events.Code, events.Body.String())

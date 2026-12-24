@@ -12,13 +12,8 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// The Hub and the scan read two different runtime documents: the scan declares
-// the product sections and reads the full file; the Hub's strict validator
-// rejects every section it does not declare, so it reads the shared-only
-// projection. Both are generated from the operator's document.
 func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	h, source := singleModelHub(t)
-	// One product section makes the split observable in the bytes.
 	raw, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
@@ -29,8 +24,6 @@ func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	}
 	m := h.settings.Effective()
 	m.ContextWindow, m.MaxTokens = 32000, 8192
-	// Persist the limits: the generated documents read the saved model, which is
-	// the single source now that launch flags no longer carry them.
 	if err := h.settings.Save(settings.File{Model: m}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,9 +33,6 @@ func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	}
 	configPath := func(name string, args []string) string {
 		t.Helper()
-		// Limits must not ride the launch flags: the generated document carries
-		// them, and a CLI flag would be an explicit override that survives later
-		// settings saves (the saved-but-ignored bug). Exactly --config <path>.
 		if len(args) != 2 || args[0] != "--config" || !filepath.IsAbs(args[1]) || args[1] == source {
 			t.Fatalf("%s arguments=%v", name, args)
 		}
@@ -81,8 +71,6 @@ func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	}
 }
 
-// A legacy `extensions:` envelope is promoted to flat root sections on the way
-// into the generated runtime documents; the harness removed the envelope.
 func TestRuntimeHarnessArgsFlattenLegacyExtensions(t *testing.T) {
 	h, source := singleModelHub(t)
 	raw, err := os.ReadFile(source)
@@ -122,9 +110,6 @@ func TestRuntimeHarnessArgsFlattenLegacyExtensions(t *testing.T) {
 	}
 }
 
-// This exercises the actual strict parser without starting a service or making
-// a model request: the Hub reads its projection and the scan reads the full
-// document, and each product must accept the file Saker generates for it.
 func TestRuntimeHarnessConfigStrictParser(t *testing.T) {
 	bin := strings.TrimSpace(os.Getenv("SAKER_HARNESS_BIN"))
 	if bin == "" {

@@ -1,9 +1,3 @@
-// The message-detail delivery columns (lib/message-delivery.ts).
-//
-// The detail must let a reader tell apart: the raw address the sender wrote and
-// the participant it resolved to; the run live at send and the first run after;
-// and how far the input-record check got. It must never turn an observation into
-// a read time or an acknowledgement: the platform has no read protocol.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inputCheckLabel, inputCheckProgress, messageDeliveryView } from '../src/lib/message-delivery.ts'
@@ -132,8 +126,6 @@ test('the detail carries no read time or acknowledgement wording', () => {
   )
   const text = `${view.inputStatusLabel} ${view.inputProgress} ${view.inputDetail} ${view.sendRunText} ${view.nextRunText}`
   assert.doesNotMatch(text, /已读|已收到|回执/)
-  // The view has no field derived from an observation timestamp: only runs and
-  // the record's own identity feed the check.
   assert.equal('observed_at' in view, false)
   assert.equal('read_at' in view, false)
 })

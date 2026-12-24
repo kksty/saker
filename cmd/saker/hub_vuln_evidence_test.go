@@ -12,9 +12,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// newVulnEvidenceHub builds a real vulnerability library on disk with one
-// captured HTML file, and returns the hub that serves it. The handler is
-// exercised directly (no mux) because it is the preview boundary under test.
 func newVulnEvidenceHub(t *testing.T, body string) (*hub, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -50,10 +47,6 @@ func getVulnEvidence(t *testing.T, h *hub, rel, query string, headers map[string
 	return res, got
 }
 
-// The vulnerability library's evidence copies are attacker-influenced bytes
-// served from the console's own origin. A click must preview them, never make
-// the browser execute captured HTML as a same-origin document, and never force a
-// download; saving is the explicit ?download=1 action.
 func TestServeVulnEvidencePreviewsInline(t *testing.T) {
 	body := "<!doctype html><html><body><script>alert('same-origin')</script>证据</body></html>\n"
 	h, rel := newVulnEvidenceHub(t, body)
@@ -82,8 +75,6 @@ func TestServeVulnEvidencePreviewsInline(t *testing.T) {
 	}
 }
 
-// A preview reads a bounded range of a large file; ServeFile must keep
-// answering Range requests through this handler.
 func TestServeVulnEvidenceSupportsRangePreview(t *testing.T) {
 	h, rel := newVulnEvidenceHub(t, "0123456789abcdef")
 	res, got := getVulnEvidence(t, h, rel, "", map[string]string{"Range": "bytes=0-9"})

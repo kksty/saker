@@ -7,24 +7,15 @@ import (
 	"unicode/utf8"
 )
 
-// CommanderDeadline is the time box the commander set for itself: the moment it
-// asked to be woken for and the note it left for that moment. It is scheduling
-// state for the commander's next round, like the delivery checkpoints it lives
-// beside in Memory: not a fact, not a goal definition (that is the operator's),
-// and not part of the content digest.
 type CommanderDeadline struct {
-	DueAt time.Time `json:"due_at"`
-	Note  string    `json:"note,omitempty"`
-	SetAt time.Time `json:"set_at"`
-	// SetByRun is the commander round that set it; empty when the operator did.
-	SetByRun string `json:"set_by_run,omitempty"`
+	DueAt    time.Time `json:"due_at"`
+	Note     string    `json:"note,omitempty"`
+	SetAt    time.Time `json:"set_at"`
+	SetByRun string    `json:"set_by_run,omitempty"`
 }
 
-// CommanderDeadlineNoteLimit bounds the note: it is one reminder line, read in
-// the round the deadline wakes.
 const CommanderDeadlineNoteLimit = 200
 
-// CommanderDeadline returns the time box the commander set for itself.
 func (s *Store) CommanderDeadline() (CommanderDeadline, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -34,9 +25,6 @@ func (s *Store) CommanderDeadline() (CommanderDeadline, bool) {
 	return *s.db.Memory.CommanderDeadline, true
 }
 
-// SetCommanderDeadline replaces the commander's time box. A project has one: a
-// new deadline replaces the old one in the same write, so there is never a
-// window with two.
 func (s *Store) SetCommanderDeadline(due time.Time, note, runID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,8 +46,6 @@ func (s *Store) SetCommanderDeadline(due time.Time, note, runID string) error {
 	return s.flushNoRev("memory")
 }
 
-// ClearCommanderDeadline removes the time box. Clearing none is not an error:
-// the state the caller asked for is the state the ledger already has.
 func (s *Store) ClearCommanderDeadline() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

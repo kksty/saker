@@ -14,10 +14,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// readJournalFile returns each line of a run journal as a decoded object, and
-// fails on any line that is not a whole JSON object. That failure mode is the
-// point of the single-writer journal: interleaved writes would produce half
-// lines and this assertion would catch them.
 func readJournalFileLines(t *testing.T, dir, runID string) []map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "runs", runID+".jsonl"))
@@ -49,9 +45,6 @@ func openTestJournal(t *testing.T, s *Server, runID string) {
 	}
 }
 
-// 50 goroutines write harness events and synthetic message events through the
-// same journal. The lock must make every line complete: this is the regression
-// that protects all run observability.
 func TestJournalSerializesConcurrentWriters(t *testing.T) {
 	s, _ := newBindingServer(t)
 	const runID = "r_concurrent"
@@ -96,17 +89,11 @@ func TestJournalSerializesConcurrentWriters(t *testing.T) {
 	}
 }
 
-// A sent message is visible from the sender's run event stream: messaging is
-// IOA-only, so the run journal is the one durable place the control plane can
-// say "this run said this, to whom".
 func TestCollabMessageIsVisibleInRunEvents(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)
 	openTestJournal(t, f.srv, run.ID)
 	defer f.srv.closeJournal(run.ID)
-	// The sender's identity names a run id with no ledger row in the fixture;
-	// the journal registry is keyed by run id, so the "out" side can still be
-	// asserted the same way dispatch would register it.
 	openTestJournal(t, f.srv, f.srcID.RunID)
 	defer f.srv.closeJournal(f.srcID.RunID)
 
@@ -128,8 +115,6 @@ func TestCollabMessageIsVisibleInRunEvents(t *testing.T) {
 		t.Fatalf("sender journal = %v", outgoing)
 	}
 
-	// The console route reads the same file, so the send is visible there too —
-	// no second event source, no read-side merge.
 	rec = call(t, f.srv, http.MethodGet, "/api/runs/"+f.srcID.RunID+"/events?limit=20", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"collab_message"`) {
 		t.Fatalf("runEvents: %d %s", rec.Code, rec.Body.String())
@@ -139,8 +124,6 @@ func TestCollabMessageIsVisibleInRunEvents(t *testing.T) {
 	}
 }
 
-// The journal keeps an excerpt, not the mailbox: a long message is clipped and
-// tokens/credentials never enter it (the event only carries participant ids).
 func TestCollabEventClipsMessageText(t *testing.T) {
 	s, _ := newBindingServer(t)
 	const runID = "r_clip"
@@ -165,9 +148,6 @@ func TestCollabEventClipsMessageText(t *testing.T) {
 	}
 }
 
-// A message delivered after the run settled has nowhere to go: dispatch has
-// already closed the journal. The delivery must not panic, and the log must not
-// grow a half-written or resurrected event.
 func TestMessageToFinishedRunIsNotJournaled(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)
@@ -179,17 +159,11 @@ func TestMessageToFinishedRunIsNotJournaled(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
-	// The run is still "live" from the message path's point of view; the journal
-	// is the only thing that knows the writer is gone. Silence is correct: the
-	// message row is the record, and a settled run cannot receive it.
 	if lines := readJournalFileLines(t, f.srv.DataDir, run.ID); len(lines) != 0 {
 		t.Fatalf("settled run journal grew: %v", lines)
 	}
 }
 
-// A queued message injected into a run's prompt is auditable from the run log:
-// the prompt itself lives only in the harness session, so without this event
-// "was it injected, and how big was it" would be unanswerable afterwards.
 func TestInjectionRecordedInRunEvents(t *testing.T) {
 	f := newAgentFixture(t)
 	f.srv.Exec = &recordExec{}
@@ -198,10 +172,6 @@ func TestInjectionRecordedInRunEvents(t *testing.T) {
 	}
 	f.srv.LocalNode = "local"
 
-	// A saved IOA message for the target rides the dispatch prompt and must
-	// journal the injection: the prompt itself lives only in the harness
-	// session, so without this event "was it injected, and how big was it" would
-	// be unanswerable afterwards.
 	f.srv.NativeInbox = func(participant, after string) ([]NativeMessage, error) {
 		if participant != f.tgtID.ParticipantID {
 			return nil, nil
@@ -238,8 +208,6 @@ func TestInjectionRecordedInRunEvents(t *testing.T) {
 	if bytes, _ := injected["bytes"].(float64); bytes <= 0 {
 		t.Fatalf("injected bytes = %v, want > 0", injected["bytes"])
 	}
-	// The injection is journaled next to the harness events, in one file, with
-	// the normal event shape; it does not replace them.
 	if executorEvents == 0 {
 		t.Fatalf("journal lost the harness events: %v", lines)
 	}

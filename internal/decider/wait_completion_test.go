@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// F7 regression in combination: every shape of explicit wait keeps the project
-// open even when all goals are stamped. The heartbeat must not spend rounds on
-// an unchanged waiting board, and pause/resume must not turn the wait into
-// "finished". Only explicitly resolving the wait may let completion fire.
 func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 	waits := map[string]*model.Wait{
 		"operator_receipt": {Operator: &model.OperatorWait{Request: "扫码登录"}},
@@ -47,9 +43,6 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 			calls, settled := 0, 0
 			r.Commander = func(context.Context, string, bool) (RoundResult, error) {
 				calls++
-				// An unacknowledged delivery is redelivered by design; the real
-				// commander acks it. The test is about the waiting board, not
-				// about the delivery queue.
 				if d, ok := st.PendingDelivery("commander"); ok {
 					if err := st.AcknowledgeDelivery("commander", d.ID); err != nil {
 						t.Errorf("ack delivery: %v", err)
@@ -65,8 +58,6 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 			if settled != 0 {
 				t.Fatalf("a waiting direction was reported finished (%d signals)", settled)
 			}
-			// One round may be spent noticing the changed board; repeated
-			// heartbeats on an unchanged waiting board must not spin the model.
 			if calls > 1 {
 				t.Fatalf("heartbeat spent %d commander rounds on an unchanged waiting board", calls)
 			}
@@ -74,7 +65,6 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 				t.Fatal("workFinished ignored the explicit wait")
 			}
 
-			// Pausing the project and resuming must not reclassify the wait.
 			r.Pause()
 			r.settleIfDone()
 			if settled != 0 {
@@ -86,7 +76,6 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 				t.Fatal("resume treated the open wait as finished")
 			}
 
-			// Releasing the wait is the explicit resolution that may finish work.
 			if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
 				i.Status, i.Wait = model.StatusDone, nil
 			}); err != nil {
@@ -105,8 +94,6 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 	}
 }
 
-// A waiting direction that is resumed into a running turn is still open: the
-// completion decision reads one snapshot and cannot see "waiting" as done.
 func TestWaitResumedIntoRunningKeepsProjectOpen(t *testing.T) {
 	st := newStore(t)
 	g, _ := st.AddGoal(model.Goal{Statement: "goal"})

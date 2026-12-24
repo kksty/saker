@@ -14,9 +14,6 @@ func at(t *testing.T, v string) time.Time {
 	return ts
 }
 
-// 缺失 observed_at 时观察先后未知：不能拿入账时间（created_at）冒充观察时间，
-// 否则 10:02 入账的材料会被读成 10:02 观察，晚入账的无时间材料也会被当成最新
-// 观察。边界：created_at 只说明记录何时进入账本，不说明现场何时被看到。
 func TestFactObservationOrderRequiresDeclaredObservationTime(t *testing.T) {
 	entered := at(t, "2026-12-13T10:02:00+08:00")
 	undated := Fact{ID: "f_undated", CreatedAt: entered}
@@ -35,9 +32,6 @@ func TestFactObservationOrderRequiresDeclaredObservationTime(t *testing.T) {
 	}
 }
 
-// 10:02 声明观察于 18:00：观察时间晚于这条断言自己的入账时间，观察不可能发生
-// 在入账之后，因此不能排为最新观察，也不能证明某次变更之后的观察顺序。两个原值
-// 与差值、出处并列保留，供读者判断是时区/笔误还是别的材料。
 func TestFactTimeConflictKeepsBothOriginalValues(t *testing.T) {
 	entered := at(t, "2026-12-13T10:02:00+08:00")
 	observed := at(t, "2026-12-13T18:00:00+08:00")
@@ -61,7 +55,6 @@ func TestFactTimeConflictKeepsBothOriginalValues(t *testing.T) {
 	}
 }
 
-// 观察时间早于或等于入账时间是正常记录，不构成矛盾；时区偏移不影响比较。
 func TestFactTimeConflictAcceptsObservationAtOrBeforeEntry(t *testing.T) {
 	entered := at(t, "2026-12-13T10:02:00+08:00")
 	cases := []string{
@@ -78,9 +71,6 @@ func TestFactTimeConflictAcceptsObservationAtOrBeforeEntry(t *testing.T) {
 	}
 }
 
-// 更正版本（ClaimVersion > 1）的入账时刻不在 Fact 行上：昨日建档、今日更正的
-// 事实可以合法地观察于今日，不能用旧 created_at 判成矛盾。读取方据此标注
-// 「该版入账时刻未知」，而不是把合法更正静默判错。
 func TestFactTimeConflictSkipsCorrectedVersion(t *testing.T) {
 	created := at(t, "2026-12-12T09:00:00+08:00")
 	observed := at(t, "2026-12-13T09:00:00+08:00")

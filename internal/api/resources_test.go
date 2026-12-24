@@ -15,8 +15,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// resourceIntent creates one claimed direction (intent + running run) and the
-// participant identity a running executor would carry.
 func resourceIntent(t *testing.T, s *Server, title string) (model.Intent, model.Run, collab.Identity) {
 	t.Helper()
 	in, err := s.Store.CreateIntent(model.Intent{Title: title})
@@ -35,17 +33,12 @@ func resourceIntent(t *testing.T, s *Server, title string) (model.Intent, model.
 	}
 }
 
-// resourceMux mounts the participant surface. The resource routes are wired by
-// the Lead into registerAgent, so using the real mux also proves the routes are
-// reachable there and do not collide with existing participant paths.
 func resourceMux(s *Server) *http.ServeMux {
 	mux := http.NewServeMux()
 	s.registerAgent(mux)
 	return mux
 }
 
-// projectMux mounts the operator/commander surface, which gets the same routes
-// from Register(mux).
 func projectMux(s *Server) *http.ServeMux {
 	mux := http.NewServeMux()
 	s.Register(mux)
@@ -113,7 +106,6 @@ func TestResourceAPIProjectsTheLiveHolderAndScopesParticipants(t *testing.T) {
 	}
 	leaseID := acquireBrowser(t, s, entry, idA)
 
-	// The owner sees its own browser, held by the current run, fenced by lease id.
 	rec := resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources?kind=browser", &idA, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("owner list = %d %s", rec.Code, rec.Body.String())
@@ -130,8 +122,6 @@ func TestResourceAPIProjectsTheLiveHolderAndScopesParticipants(t *testing.T) {
 		t.Fatalf("owner browser = %+v", rows[0])
 	}
 
-	// The other direction sees only its own intent's rows: the browser is not
-	// there, and its own session is.
 	_, rows = decodeResourceList(t, resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources", &idB, ""))
 	for _, row := range rows {
 		if row.IntentID != inB.ID {
@@ -142,13 +132,11 @@ func TestResourceAPIProjectsTheLiveHolderAndScopesParticipants(t *testing.T) {
 		t.Fatalf("participant B rows = %+v", rows)
 	}
 
-	// Asking for another direction's intent is refused, not silently filtered.
 	rec = resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources?intent="+inA.ID, &idB, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-direction list = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// A single resource of another direction is indistinguishable from missing.
 	rec = resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources/browser:"+entry.ID, &idB, "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-direction get = %d %s", rec.Code, rec.Body.String())
@@ -158,7 +146,6 @@ func TestResourceAPIProjectsTheLiveHolderAndScopesParticipants(t *testing.T) {
 		t.Fatalf("cross-direction session = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// The owner can read the same projection by identity.
 	rec = resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources/browser:"+entry.ID, &idA, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("owner get = %d %s", rec.Code, rec.Body.String())
@@ -173,7 +160,6 @@ func TestResourceAPIProjectsTheLiveHolderAndScopesParticipants(t *testing.T) {
 		t.Fatalf("owner get body = %+v", one.Resource)
 	}
 
-	// Operator/commander (no participant identity) sees the project.
 	total, _ := decodeResourceList(t, resourceCall(t, projectMux(s), http.MethodGet, "/api/resources", nil, ""))
 	if total < 3 {
 		t.Fatalf("project-wide rows = %d, want browser + two sessions", total)
@@ -199,8 +185,6 @@ func TestResourceRoutesAreReachableThroughBothMuxesAndReadsWriteNothing(t *testi
 	runsBefore := len(s.Store.Runs())
 	actionsBefore := len(s.Store.Actions(in.ID))
 
-	// Both surfaces expose the same read model: the participant mux (with an
-	// identity) and the operator/commander project mux (without one).
 	if rec := resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources", &id, ""); rec.Code != http.StatusOK {
 		t.Fatalf("participant mux list = %d %s", rec.Code, rec.Body.String())
 	}
@@ -214,8 +198,6 @@ func TestResourceRoutesAreReachableThroughBothMuxesAndReadsWriteNothing(t *testi
 		t.Fatalf("project mux get = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// A read-only projection cannot move the ledger revision, start a run, seed
-	// an action or rewrite the lease file it reports.
 	if got := s.Store.Revision(); got != revisionBefore {
 		t.Fatalf("ledger revision moved on reads: %d -> %d", revisionBefore, got)
 	}
@@ -244,8 +226,6 @@ func TestResourceAPIReportsRecoveryAndLeavesRecoveryToTheOperator(t *testing.T) 
 		t.Fatal(err)
 	}
 	leaseID := acquireBrowser(t, s, entry, id)
-	// A live participant still cannot recover: that authority is the operator's,
-	// independent of the new resource projection.
 	rec := resourceCall(t, resourceMux(s), http.MethodPost,
 		"/api/access/"+entry.ID+"/lease", &id, `{"action":"recover","lease_id":"`+leaseID+`","confirmed_idle":true,"note":"x"}`)
 	if rec.Code != http.StatusForbidden {
@@ -258,7 +238,6 @@ func TestResourceAPIReportsRecoveryAndLeavesRecoveryToTheOperator(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// The ended holder projects recovery; reading must not release the lease.
 	_, rows := decodeResourceList(t, resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources?kind=browser", &id, ""))
 	if len(rows) != 1 || rows[0].State != model.ResourceStateRecovery || rows[0].Version != leaseID {
 		t.Fatalf("recovery projection = %+v", rows)
@@ -268,8 +247,6 @@ func TestResourceAPIReportsRecoveryAndLeavesRecoveryToTheOperator(t *testing.T) 
 		t.Fatalf("projection released the lease: %+v %v", current.Lease, err)
 	}
 
-	// Participants still cannot recover, and an operator recover must carry the
-	// existing gates: lease id, confirmed idle and a note.
 	operatorMux := http.NewServeMux()
 	s.Register(operatorMux)
 	recoverCall := func(body string) *httptest.ResponseRecorder {
@@ -312,7 +289,6 @@ func TestResourceAPIUnknownActionIsReadOnlyAndNeverReplayed(t *testing.T) {
 	if rows[0].Version != "2" {
 		t.Fatalf("fence version = %q, want the CAS version", rows[0].Version)
 	}
-	// Repeated reads create no retry and no duplicate action.
 	for i := 0; i < 3; i++ {
 		resourceCall(t, resourceMux(s), http.MethodGet, "/api/resources/action:"+action.ID, &id, "")
 	}

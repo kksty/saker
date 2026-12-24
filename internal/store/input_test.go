@@ -35,10 +35,6 @@ func TestDispatchInputAndRecordedVersionsUseSameObservation(t *testing.T) {
 	if db.Facts[0].Summary != "first" {
 		t.Fatal("frozen input changed")
 	}
-	// A mounted fact that has since been withdrawn is frozen the same way:
-	// mounting records the basis, it does not judge it. A repeat preparation must
-	// not replace that freeze: the correction and withdrawal are later
-	// observations, not a rewrite of what this run read.
 	if _, err := s.WithdrawFact(f.ID, "operator", "", "撤回该观察"); err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +46,6 @@ func TestDispatchInputAndRecordedVersionsUseSameObservation(t *testing.T) {
 	}
 }
 
-// Repeating PrepareRunInput with the same state is idempotent: it returns the
-// same frozen versions without a second rewrite. Only a changed proposed freeze
-// is refused (the correction case above).
 func TestPrepareRunInputRepeatIsIdempotentWhenUnchanged(t *testing.T) {
 	s := open(t)
 	e, _ := s.AddEvidence(model.Evidence{URI: "proof.txt", Digest: testDigest})
@@ -79,8 +72,6 @@ func TestPrepareRunInputRepeatIsIdempotentWhenUnchanged(t *testing.T) {
 	}
 }
 
-// A context-only input is frozen too: a later correction to a referenced fact
-// must not rewrite the run's context_fact_versions on a repeat preparation.
 func TestPrepareRunInputRepeatRefusesChangedContextVersion(t *testing.T) {
 	s := open(t)
 	ref, _ := s.AddFact(model.Fact{Title: "参考", Summary: "before"})
@@ -165,8 +156,6 @@ func TestGoalReceiptPinsClaimsAndRejectsRefutedSupport(t *testing.T) {
 	}
 }
 
-// The freeze judges nothing but existence: an unreviewed reviewable fact and a
-// withdrawn one both mount without a state gap, and a note mounts too.
 func TestPrepareRunInputFreezesActiveWithdrawnAndNoteFacts(t *testing.T) {
 	s := open(t)
 	e, _ := s.AddEvidence(model.Evidence{URI: "proof.txt", Digest: testDigest})
@@ -196,9 +185,6 @@ func TestPrepareRunInputFreezesActiveWithdrawnAndNoteFacts(t *testing.T) {
 	}
 }
 
-// A registered original that is not in the ledger is recorded as a gap; the
-// dispatch still runs. An empty evidence list (nothing ever registered) produces
-// no gap at all, because there is nothing to be missing.
 func TestPrepareRunInputRecordsPremiseWithBrokenOriginal(t *testing.T) {
 	s := open(t)
 	f, _ := s.AddFact(model.Fact{Kind: "vuln", Title: "ghost original", Summary: "x", EvidenceIDs: []string{"e_ghost"}})
@@ -213,13 +199,6 @@ func TestPrepareRunInputRecordsPremiseWithBrokenOriginal(t *testing.T) {
 	}
 }
 
-// A multi-round direction's settled first run does not make its facts final
-// while that direction is running a second round: the assertion can still be
-// corrected. The freeze used to refuse the premise outright, which blocked the
-// real-time relay — the next round could only mount older facts. Now the
-// dispatch carries forward: the assertion is frozen at its current claim
-// version, the unsettled source is recorded as a gap with the re-read
-// reminder, and a later correction surfaces as premise_changed.
 func TestPremiseFromARunningDirectionFreezesAndRecordsAGap(t *testing.T) {
 	s := open(t)
 	a, _ := s.CreateIntent(model.Intent{Title: "A"})
@@ -228,7 +207,6 @@ func TestPremiseFromARunningDirectionFreezesAndRecordsAGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ := s.AddFact(model.Fact{Kind: "service", Title: "obs", Summary: "s", IntentID: a.ID, SourceRunID: first.ID})
-	// A starts its second round: the run is live again, the fact is from run one.
 	_, second, err := s.StartIntentRun(a.ID, "local", "", model.Run{})
 	if err != nil {
 		t.Fatal(err)
@@ -242,14 +220,10 @@ func TestPremiseFromARunningDirectionFreezesAndRecordsAGap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a premise from a running direction still refused the dispatch: %v", err)
 	}
-	// The reminder names the live owner and what protects the reader: the
-	// frozen version and premise_changed.
 	if !strings.Contains(gapsText(gaps), a.ID) || !strings.Contains(gapsText(gaps), "还没收口") ||
 		!strings.Contains(gapsText(gaps), "premise_changed") {
 		t.Fatalf("gap should record the unsettled source and the re-read reminder: %v", gaps)
 	}
-	// The freeze actually happened: the run pins the claim version the dispatch
-	// was built on, which is what premise_changed is measured against.
 	var frozen *model.Run
 	for i := range db.Runs {
 		if db.Runs[i].ID == runB.ID {
@@ -262,15 +236,12 @@ func TestPremiseFromARunningDirectionFreezesAndRecordsAGap(t *testing.T) {
 	}
 }
 
-// A direction may cite what its own earlier run produced: the retry/continue
-// path would otherwise refuse every downstream of its own work.
 func TestPremiseAllowsOwnEarlierRunFact(t *testing.T) {
 	s := open(t)
 	a, _ := s.CreateIntent(model.Intent{Title: "A"})
 	first, _ := s.AddRun(model.Run{IntentID: a.ID, Node: "local", Status: model.RunDone})
 	f, _ := s.AddFact(model.Fact{Kind: "service", Title: "own", Summary: "s", IntentID: a.ID, SourceRunID: first.ID})
 	in, _ := s.CreateIntent(model.Intent{Title: "A2", FromFactIDs: []string{f.ID}})
-	// Point the citing direction at the same direction id as the fact's owner.
 	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.ID = a.ID }); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +253,3 @@ func TestPremiseAllowsOwnEarlierRunFact(t *testing.T) {
 		t.Fatalf("own fact treated as foreign: %s", owner)
 	}
 }
-
-// A parent that waits on this direction cannot correct its own facts while it
-// waits. Treating it as live would deadlock exactly the case it is waiting for:
-// the child could never cite the fact its waiting parent just produced.

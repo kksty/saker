@@ -116,7 +116,6 @@ func TestBackupToIsAStandaloneReadOnlySnapshot(t *testing.T) {
 	if len(db.Evidence) != 1 {
 		t.Fatalf("snapshot evidence = %d, want 1", len(db.Evidence))
 	}
-	// The live store keeps working after the snapshot.
 	if _, err := s.AddFact(model.Fact{Title: "after"}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,9 +168,6 @@ func TestIndexRebuildPreservesContentAndVersions(t *testing.T) {
 	}
 }
 
-// A metadata update used to delete and reinsert the full FTS document even
-// though none of its indexed columns changed. Block writes to the FTS content
-// table to distinguish metadata writes from actual search-text changes.
 func TestFactMetadataUpdateLeavesSearchIndexUntouched(t *testing.T) {
 	s := sqliteLedger(t)
 	f, err := s.AddFact(model.Fact{Title: "original text", Tags: []string{"before"}})
@@ -207,8 +203,6 @@ func TestFactMetadataUpdateLeavesSearchIndexUntouched(t *testing.T) {
 	}
 }
 
-// A SQLite snapshot reads meta, objects and versions via separate statements.
-// A writer may commit between statements, so all three need one transaction.
 func TestReadSnapshotStaysConsistentDuringCommits(t *testing.T) {
 	s := sqliteLedger(t)
 	f, err := s.AddFact(model.Fact{Title: "initial value"})

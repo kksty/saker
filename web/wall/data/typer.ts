@@ -1,24 +1,17 @@
-// The run-log panel's typewriter, as pure state over the newest events of one
-// run. The DOM side (themes/ops/TyperPanel) only reads this state; every
-// decision about what to type next is made here, so the Node suites can walk it.
 import type { Event, WorkerView } from '../../src/lib/types.ts'
 import { oneLine } from '../../src/lib/format.ts'
 
 export interface LineSeg {
   text: string
-  /** The upstream code panel's three tones: keyword, string, comment; '' is plain. */
   tone: 'kw' | 'str' | 'cm' | ''
 }
 
 export interface EventLine {
-  /** 1-based position in the run's journal: the panel's line number. */
   no: number
   segs: LineSeg[]
-  /** Code points on the line, joining spaces included. */
   length: number
 }
 
-/** One event is clipped to its first line; the panel is one screen wide and never wraps. */
 export const TEXT_CAP = 160
 
 const codePoints = (text: string) => Array.from(text)
@@ -30,10 +23,7 @@ function clockOf(iso: string | undefined): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
-/** `time  kind  tool|role  text`, a space between parts, each in the tone the upstream code panel gives it. */
 export function eventLines(events: readonly Event[], total: number): EventLine[] {
-  // The endpoint returns the tail of an append-only journal, so a window's
-  // first line sits `total - window` lines into the run.
   const first = Math.max(1, total - events.length + 1)
   return events.map((e, i) => {
     const parts: LineSeg[] = []
@@ -44,7 +34,6 @@ export function eventLines(events: readonly Event[], total: number): EventLine[]
     if (who) parts.push({ text: who, tone: 'str' })
     const text = oneLine(e.text, TEXT_CAP)
     if (text) parts.push({ text, tone: '' })
-    // Every part but the last carries the space that separates it from the next.
     const segs = parts.map((seg, k) => (k < parts.length - 1 ? { text: `${seg.text} `, tone: seg.tone } : seg))
     return { no: first + i, segs, length: segs.reduce((n, seg) => n + codePoints(seg.text).length, 0) }
   })
@@ -52,22 +41,15 @@ export function eventLines(events: readonly Event[], total: number): EventLine[]
 
 export interface TyperState {
   lines: EventLine[]
-  /** Index of the line being typed; -1 while there is nothing to type. */
   line: number
-  /** Code points typed on the current line. */
   col: number
-  /** Ticks to wait before the next line starts (the upstream line pause). */
   pause: number
-  /** Ticks to hold on the last line before looking for new ones. */
   hold: number
 }
 
-/** Upstream cadence, at one tick per 34 ms: hold ≈ 2 s, line pause ≈ 170 ms. */
 export const TYPE_HOLD = 60
 export const TYPE_LINE_PAUSE = 5
-/** Lines typed out after the panel opens, the ones above them are already on screen. */
 export const TYPE_INTRO = 6
-/** Lines kept above the caret; older ones have scrolled out of the panel. */
 export const TYPE_KEEP = 80
 
 export const EMPTY_TYPER: TyperState = { lines: [], line: -1, col: 0, pause: 0, hold: 0 }
@@ -78,15 +60,12 @@ function trimmed(state: TyperState): TyperState {
   return { ...state, lines: state.lines.slice(cut), line: TYPE_KEEP }
 }
 
-/** A run is on screen: its history is already written, the newest lines type out.
- *  `settled` opens with the last line complete (upstream under reduced motion). */
 export function typerStart(lines: readonly EventLine[], intro = TYPE_INTRO, settled = false): TyperState {
   if (lines.length === 0) return EMPTY_TYPER
   const line = Math.max(0, lines.length - Math.max(1, intro))
   return { lines: lines.slice(), line, col: settled ? lines[line].length : 0, pause: 0, hold: 0 }
 }
 
-/** A later poll of the same run: only lines the panel has not seen are appended. */
 export function typerFeed(prev: TyperState, lines: readonly EventLine[]): TyperState {
   const last = prev.lines.length ? prev.lines[prev.lines.length - 1].no : 0
   const fresh = lines.filter((l) => l.no > last)
@@ -94,7 +73,6 @@ export function typerFeed(prev: TyperState, lines: readonly EventLine[]): TyperS
   return trimmed({ ...prev, lines: [...prev.lines, ...fresh], line: prev.line < 0 ? 0 : prev.line })
 }
 
-/** One tick. `step` is how many code points land on the current line (the upstream 1-or-2). */
 export function typerTick(prev: TyperState, step: number): TyperState {
   if (prev.line < 0) return prev
   const s: TyperState = { ...prev }
@@ -104,7 +82,6 @@ export function typerTick(prev: TyperState, step: number): TyperState {
   }
   if (s.hold > 0) {
     s.hold--
-    // The hold is over: continue with what arrived meanwhile, or hold again.
     if (s.hold > 0) return s
     if (s.line + 1 < s.lines.length) {
       s.line++
@@ -129,12 +106,10 @@ export function typerTick(prev: TyperState, step: number): TyperState {
 
 export interface TyperRow {
   line: EventLine
-  /** Code points of this line on screen. */
   typed: number
   current: boolean
 }
 
-/** The lines the panel shows: at most `fit`, always ending on the caret. */
 export function typerRows(state: TyperState, fit: number): TyperRow[] {
   const rows: TyperRow[] = []
   for (let i = Math.max(0, state.line - Math.max(1, fit) + 1); i <= state.line; i++) {
@@ -144,7 +119,6 @@ export function typerRows(state: TyperState, fit: number): TyperRow[] {
   return rows
 }
 
-/** The first `n` code points of a line, cut inside a segment when that is where the caret is. */
 export function typedSegs(line: EventLine, n: number): LineSeg[] {
   const out: LineSeg[] = []
   let left = n
@@ -157,7 +131,6 @@ export function typedSegs(line: EventLine, n: number): LineSeg[] {
   return out
 }
 
-/** How long the panel stays on a run that has gone quiet before it follows a livelier one. */
 export const RUN_STICK_MS = 15_000
 
 function eventTime(iso: string | undefined): number {
@@ -165,10 +138,6 @@ function eventTime(iso: string | undefined): number {
   return Number.isFinite(t) ? t : 0
 }
 
-/**
- * The run the panel follows: the one it already shows while that run is live and
- * recent, otherwise the running worker whose last event is the newest.
- */
 export function latestFinishedRun(runs: readonly Pick<import('../../src/lib/types.ts').Run, 'id' | 'ended_at'>[] | undefined) {
   let id: string | undefined
   let latest = -Infinity

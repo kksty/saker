@@ -1,9 +1,3 @@
-// Camera-rule tests for the console graph. The map used to fit itself to the
-// canvas whenever the ledger was rebuilt (a poll every few seconds), which
-// yanked the view away from the node the operator was reading. These tests pin
-// the replacement rules: open at a fixed zoom centred on the layout, never
-// scale to fit except through the explicit 适配画布 action, and bring back the
-// operator's last pan/zoom after a reload or a visit to another panel.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -69,8 +63,6 @@ test('parseCamera accepts only a well-formed saved view', () => {
 })
 
 test('focusCamera centres a search hit in the band the floating cards leave visible', () => {
-  // 1000x600 canvas, filter card 200px on the left, node panel 300px on the
-  // right, bottom stack 100px: the visible band is x 200..700, y 0..500.
   const cam = focusCamera({ x: 100, y: 50 }, 1000, 600, 1, { left: 200, right: 300, bottom: 100 })
   assert.ok(cam)
   assert.equal(cam.k, 1)
@@ -86,8 +78,6 @@ test('focusCamera raises a zoomed-out map to a readable zoom but keeps a closer 
 })
 
 test('focusCamera clamps insets and refuses a missing canvas', () => {
-  // A panel may cover at most 60% of an axis; beyond that the node would be
-  // centred in a band that is not on screen at all.
   const cam = focusCamera({ x: 0, y: 0 }, 1000, 600, 1, { left: 5000, right: 5000 })
   assert.ok(cam)
   assert.equal(cam.x, 600.5, 'left is capped at 600 and the right inset only shrinks the band')
@@ -110,8 +100,6 @@ test('an extreme overview must not reopen as unreadable dots', () => {
 })
 
 test('orbit opens around the hub with the first ring in view', () => {
-  // Bounding only the populated arc shifted the centre. A fixed minimum
-  // zoom could leave only spokes on screen for a broad first ring.
   assert.deepEqual(orbitOpeningCamera([160, 800], 1000, 720), { x: 500, y: 360, k: 0.82 })
   assert.deepEqual(orbitOpeningCamera([600, 1200], 1000, 720), { x: 500, y: 360, k: 0.5 })
   assert.deepEqual(orbitOpeningCamera([160, 500], 1000, 720), { x: 500, y: 360, k: 0.6 })

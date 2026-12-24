@@ -1,47 +1,5 @@
 package main
 
-// Native read-only status CLI for the control plane.
-//
-// The commander session used to read its own ledger with curl + python (each
-// turn spent tokens and round-trips just to see the board). This file gives saker a
-// small set of read verbs that print one formatted line per record, so a model
-// can read the battlefield directly:
-//
-//	saker board
-//	saker focus --intent in_x [--layer focus|hot|warm|cold] [--limit N] [--cursor C]
-//	saker facts [--ids f_1,f_2] [--q 关键词] [--kind vuln] [--intent in_x] [--limit N] [--cursor C]
-//	saker facts --ids f_1 [--doc-offset N] [--doc-limit N] [--evidence-offset N] [--evidence-limit N]
-//	saker facts --ids f_1 [--claim-version N | --record-version M]
-//	saker changes [--since N] [--cursor C] [--limit N]
-//	saker readiness --intent in_x
-//	saker reviews [--fact f_x]
-//	saker wake [--intent in_x]
-//
-// Connection: $SAKER_BATTLE (the project API base exported by the session shell)
-// and $SAKER_AUTH (one ready-made "Authorization: Bearer …" line), optionally
-// overridden with --base/--token/--project. The token is never printed.
-//
-// Every record is one line of `key=value` fields separated by tabs, in a fixed
-// order; the last four lines are always `truncated=…`, `dropped=…`, `has_more=…`
-// and `next_cursor=…`. The two pairs answer different questions:
-// `truncated`/`dropped` say this output was clipped by the display budget, while
-// `has_more`/`next_cursor` are the server's pagination (false/empty for a
-// non-paginated verb). A page is capped (16 KiB, wake 32 KiB) and the default
-// page size is small enough to fit it; if a body is still clipped,
-// `truncated=true`/`dropped>0` say so and `next_cursor` is left empty (the
-// server cursor would skip the rows this writer dropped), while `has_more` keeps
-// the server's answer, so the caller retries the same segment with a smaller
-// --limit instead of skipping rows. A cursor is passed through verbatim when the
-// body is complete. `facts --ids` has no server page: a single id's unbounded
-// detail fields are windowed by the CLI (doc_offset/doc_limit for the body,
-// evidence_offset/evidence_limit for evidence ids) so one large fact can be read
-// to the end without splitting ids. These are read-only verbs: writing the
-// ledger stays on the API/curl path.
-//
-// maybeRunCLI takes over only when the first arg is one of the read verbs;
-// anything else (e.g. `saker --addr …`) returns false so the server flags keep
-// working.
-
 import (
 	"encoding/json"
 	"errors"
@@ -61,43 +19,16 @@ import (
 )
 
 const (
-	// cliMaxBytes bounds one read verb's whole output. It is deliberately larger
-	// than the first 4 KiB draft: a page that overflows the cap must either be
-	// small enough to fit or be reported as truncated with a retry hint. Silent
-	// tail loss is worse than a slightly larger read.
-	cliMaxBytes = 16 << 10
-	// cliWakeMaxBytes is the one merged digest (`saker wake`); its sections have
-	// their own budgets below.
-	cliWakeMaxBytes = 32 << 10
-	// cliDefaultRows is the server page size the CLI asks for when the caller
-	// does not pass --limit. A page must fit cliMaxBytes, because the server
-	// cursor is page-granular: the CLI cannot resume inside a page it dropped.
-	cliDefaultRows = 10
-	// cliFieldRunes is one short label field's cap (titles, ids, statuses).
-	cliFieldRunes = 80
-	// cliTextRunes is the cap for decision-carrying prose (messages, reasons,
-	// fact bodies). A 500-character operator instruction must not become an
-	// 80-rune stub.
-	cliTextRunes = 400
-	// cliRefsRunes bounds the compact `refs` field shared by facts list rows,
-	// fact_meta and readiness premise rows. A refs list names places to verify
-	// (a missing file, a URL, a tool artifact), not prose, but one URL can be
-	// long; it uses the prose budget so a realistic URL stays whole. It is
-	// deliberately the same value as cliTextRunes: the list and readiness rows
-	// print refs through cliRecordProse's long-field slot, which clips at
-	// cliTextRunes. refs_count always states the full count and
-	// refs_truncated=true marks a cut, so a clipped list is never read as the
-	// complete set.
-	cliRefsRunes = cliTextRunes
-	// cliFooterReserve is the space kept for the four trailer lines: the opaque
-	// cursor has no fixed size, so the body budget is not the cap.
+	cliMaxBytes      = 16 << 10
+	cliWakeMaxBytes  = 32 << 10
+	cliDefaultRows   = 10
+	cliFieldRunes    = 80
+	cliTextRunes     = 400
+	cliRefsRunes     = cliTextRunes
 	cliFooterReserve = 420
-	// cliHTTPTimeout bounds one request. The CLI talks to the loopback control
-	// plane; a hung read must not hold the commander's shell.
-	cliHTTPTimeout = 30 * time.Second
+	cliHTTPTimeout   = 30 * time.Second
 )
 
-// cliVerbNames is the closed verb set. A first arg outside it is not ours.
 var cliVerbNames = map[string]bool{
 	"board":     true,
 	"focus":     true,
@@ -110,10 +41,6 @@ var cliVerbNames = map[string]bool{
 	"declare":   true,
 }
 
-// maybeRunCLI runs a read verb when args[0] names one. It returns true after the
-// command succeeded (the caller must then return instead of starting the
-// server); unknown first args return false untouched. Failures exit with the
-// CLI's status code (1 = API/transport, 2 = usage/config).
 func maybeRunCLI(args []string) bool {
 	if len(args) == 0 || !cliVerbNames[args[0]] {
 		return false
@@ -124,19 +51,14 @@ func maybeRunCLI(args []string) bool {
 	return true
 }
 
-// runCLI is the testable entry point: same behaviour, caller-owned streams.
 func runCLI(args []string, stdout, stderr io.Writer) int {
 	return runCLIWithEnv(args, stdout, stderr, os.Getenv)
 }
 
-// runCLIWithEnv injects the environment lookup so tests never touch the real
-// session variables (and can run in parallel).
 func runCLIWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	return runCLIWithIO(args, os.Stdin, stdout, stderr, getenv)
 }
 
-// runCLIWithIO is runCLIWithEnv with caller-owned stdin. Only `declare` reads
-// stdin (the declaration body); the read verbs never do.
 func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 || !cliVerbNames[args[0]] {
 		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/playbooks/readiness/reviews/wake/declare）")
@@ -165,8 +87,6 @@ func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, gete
 	return 2
 }
 
-// ---- connection ----
-
 type cliConfig struct {
 	base    string
 	token   string
@@ -179,8 +99,6 @@ type cliConn struct {
 	client *http.Client
 }
 
-// newCLIFlags creates the flag set every verb shares. Output is discarded:
-// usage errors are printed by the CLI itself in its own key=value format.
 func newCLIFlags(name string) (*flag.FlagSet, *cliConfig) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -191,8 +109,6 @@ func newCLIFlags(name string) (*flag.FlagSet, *cliConfig) {
 	return fs, cfg
 }
 
-// cliParse parses flags and rejects stray positional arguments. ok=false means
-// stop with the returned code (0 for help).
 func cliParse(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (ok bool, code int) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -209,8 +125,6 @@ func cliParse(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (ok boo
 	return true, 0
 }
 
-// resolve finds the project API base and credential. A missing base or token is
-// a configuration error (exit 2); neither message ever contains the credential.
 func (c *cliConfig) resolve(getenv func(string) string) (cliConn, error) {
 	project := strings.TrimSpace(c.project)
 	if project == "" {
@@ -252,9 +166,6 @@ func (c *cliConfig) resolve(getenv func(string) string) (cliConn, error) {
 	}, nil
 }
 
-// resolveAgent finds the participant API base and credential. A declaration is
-// a write on /agent/<project>/api, so it cannot reuse the project read base
-// (which resolve builds as /p/<project>/api).
 func (c *cliConfig) resolveAgent(getenv func(string) string) (cliConn, error) {
 	project := strings.TrimSpace(c.project)
 	if project == "" {
@@ -289,8 +200,6 @@ func (c *cliConfig) resolveAgent(getenv func(string) string) (cliConn, error) {
 	}, nil
 }
 
-// cliParseToken accepts the three shapes the session may hand over: a raw
-// token, "Bearer …", or the whole "Authorization: Bearer …" line from .saker/auth.
 func cliParseToken(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -305,9 +214,6 @@ func cliParseToken(raw string) string {
 	return s
 }
 
-// ---- HTTP ----
-
-// cliAPIError is a non-2xx answer; its body is already clipped for printing.
 type cliAPIError struct {
 	status int
 	body   string
@@ -315,8 +221,6 @@ type cliAPIError struct {
 
 func (e *cliAPIError) Error() string { return fmt.Sprintf("%d %s", e.status, e.body) }
 
-// get performs one GET and returns the body. The Authorization header carries
-// the session credential; it is never logged or returned in an error.
 func (c cliConn) get(path string, query url.Values) ([]byte, error) {
 	target := c.base + path
 	if len(query) > 0 {
@@ -350,13 +254,6 @@ func cliDecode(body []byte, v any) error {
 	return nil
 }
 
-// ---- errors ----
-
-// cliFail prints a failed read. A direct API error keeps the `error=<status>
-// <body>` shape; a wrapped one (for example "读取事实 f_x 失败：…") keeps its
-// wrapper text, because that context is what tells the reader which id in a
-// batch failed. The wrapped API error's own Error() still embeds "<status>
-// <body>", so the status and body stay readable either way.
 func cliFail(stderr io.Writer, err error) int {
 	var apiErr *cliAPIError
 	if errors.As(err, &apiErr) {
@@ -381,11 +278,6 @@ func cliConfigFail(stderr io.Writer, err error) int {
 	return 2
 }
 
-// ---- output ----
-
-// cliWriter is one command's bounded line writer. It stops accepting rows when
-// the body budget is spent, remembers that it truncated, and always emits the
-// four trailer lines.
 type cliWriter struct {
 	w         io.Writer
 	maxBody   int
@@ -412,8 +304,6 @@ func (o *cliWriter) line(s string) {
 	o.used += len(s) + 1
 }
 
-// cap temporarily lowers this writer's body budget so one wake section cannot
-// starve the sections after it. The returned function restores the budget.
 func (o *cliWriter) cap(bytes int) func() {
 	old := o.maxBody
 	if lim := o.used + bytes; lim < o.maxBody {
@@ -423,13 +313,6 @@ func (o *cliWriter) cap(bytes int) func() {
 }
 
 func (o *cliWriter) finish(hasMore bool, nextCursor string) {
-	// The trailer answers two separate questions: `truncated`/`dropped` describe
-	// the display cut in this output, while `has_more` is the server's pagination
-	// answer and is never rewritten here. A truncated body has no trustworthy
-	// page cursor: the server cursor points after the page, which may include
-	// rows this writer dropped. Leave next_cursor empty so the caller retries the
-	// same segment with a smaller --limit instead of skipping rows; an intact
-	// body passes the server cursor through verbatim.
 	if o.truncated {
 		nextCursor = ""
 	}
@@ -437,8 +320,6 @@ func (o *cliWriter) finish(hasMore bool, nextCursor string) {
 		o.truncated, o.dropped, hasMore, nextCursor)
 }
 
-// cliRecord renders one line: `type=<kind>` then fixed-order key=value fields,
-// tab separated. Values are cleaned (no newline/tab/ANSI) and clipped.
 func cliRecord(kind string, pairs ...string) string {
 	var b strings.Builder
 	b.WriteString("type=")
@@ -452,9 +333,6 @@ func cliRecord(kind string, pairs ...string) string {
 	return b.String()
 }
 
-// cliRecordText is the same record with one long prose field. It keeps the
-// fixed key=value shape but does not turn an instruction or a body into an
-// 80-rune label.
 func cliRecordText(kind, key, text string, pairs ...string) string {
 	var b strings.Builder
 	b.WriteString("type=")
@@ -472,10 +350,6 @@ func cliRecordText(kind, key, text string, pairs ...string) string {
 	return b.String()
 }
 
-// cliRecordProse is cliRecord with one long prose field at a chosen position:
-// the values before it are clipped labels, the prose keeps cliLongField's
-// 400-rune budget, and the values after it are labels again. The fixed field
-// order of the record survives without forcing the prose to the end of the line.
 func cliRecordProse(kind, key, prose string, before, after []string) string {
 	var b strings.Builder
 	b.WriteString("type=")
@@ -497,25 +371,14 @@ func cliRecordProse(kind, key, prose string, before, after []string) string {
 	return b.String()
 }
 
-// cliField cleans one free-text value and clips it to cliFieldRunes runes
-// (including the ellipsis).
 func cliField(s string) string {
 	return cliClipRunes(cliClean(s), cliFieldRunes)
 }
 
-// cliLongField is for prose the model must act on (message text, review notes,
-// a fact body): longer than a label, still one line.
 func cliLongField(s string) string {
 	return cliClipRunes(cliClean(s), cliTextRunes)
 }
 
-// cliRefsText renders one compact refs value for the read rows: each wire ref
-// becomes `<scheme>:<locator>` (file:/url:/artifact:), joined with commas in
-// wire order. The joined value is cleaned item by item and clipped to
-// cliRefsRunes; the bool reports whether that clip lost content so the caller
-// can print refs_truncated=true. A refs list is citations the ledger has no
-// bytes for, so it is printed as a reader-facing location list, never as raw
-// JSON, and it is never filled in from pending_evidence/declared paths.
 func cliRefsText(refs []model.Ref) (string, bool) {
 	items := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -525,15 +388,11 @@ func cliRefsText(refs []model.Ref) (string, bool) {
 	return cliClipRunes(joined, cliRefsRunes), len([]rune(joined)) > cliRefsRunes
 }
 
-// cliClean makes a value safe for a one-line key=value record: no line breaks,
-// no tabs, no other control bytes, no ANSI escape sequences.
 func cliClean(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c == 0x1b {
-			// Skip a CSI/OSC escape sequence; the CLI never emits ANSI itself,
-			// but a ledger title may carry one copied from tool output.
 			i++
 			if i < len(s) && s[i] == '[' {
 				i++
@@ -561,7 +420,6 @@ func cliClean(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// cliClipRunes clips s to n runes inclusive of the ellipsis.
 func cliClipRunes(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
@@ -584,7 +442,6 @@ func cliTime(t time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-// cliPageQuery builds the shared read-page query values.
 func cliPageQuery(values map[string]string, limit int) url.Values {
 	q := url.Values{}
 	for k, v := range values {
@@ -597,8 +454,6 @@ func cliPageQuery(values map[string]string, limit int) url.Values {
 	}
 	return q
 }
-
-// ---- board ----
 
 type cliBoardResponse struct {
 	board.View
@@ -654,10 +509,6 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 		"done", cliInt(v.Runs.Done),
 		"failed", cliInt(v.Runs.Failed),
 		"canceled", cliInt(v.Runs.Canceled)))
-	// Goal lists are capped at the server's top-N: open comes from the ledger
-	// counters (total - met - closed), needs_review from the real stale-receipt
-	// total, and closed is printed so the arithmetic can be checked. The lists
-	// below keep their bounded rows; cliBoardLimits marks the cuts.
 	out.line(cliRecord("counts", "scope", "goals",
 		"total", cliInt(v.Goals.Total),
 		"met", cliInt(v.Goals.Met),
@@ -672,13 +523,7 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 	out.line(cliRecord("counts", "scope", "redispatch",
 		"directions", cliInt(v.Redispatch.Directions),
 		"extra_attempts", cliInt(v.Redispatch.Total)))
-	// The bounded readings sit between the ledger counts and the lists: a
-	// reader sees how full the project is, who is on the same recorded entity,
-	// which live sessions need a look, how the last counted round moved, and
-	// which lists the server cut to its top-N before reading any list row.
 	renderBoardReadings(out, v)
-	// The goal statement is the anchor a cold-loaded commander has to see; the
-	// count alone cannot say what "done" means.
 	for _, g := range v.Goals.Open {
 		out.line(cliRecordText("goal", "statement", g.Statement,
 			"state", "open",
@@ -727,11 +572,6 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 		}
 		out.line(cliRecord("intent", pairs...))
 	}
-	// The frontier is the dispatch view: an open direction whose premise was
-	// withdrawn is dead work, not pending work. The row also carries how the
-	// previous attempt ended, how many facts it declared, and the latest
-	// evaluator verdict: an unjudged direction omits eval_pass (absent is not
-	// "failed"), and a cross-target premise is named without blocking dispatch.
 	for _, f := range v.Frontier {
 		pairs := []string{
 			"id", f.ID,
@@ -756,7 +596,6 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 		}
 		out.line(cliRecord("frontier", pairs...))
 	}
-	// Done titles only: the ledger has no detail row for them in the board.
 	for _, title := range v.Done {
 		out.line(cliRecord("done", "title", title))
 	}
@@ -802,14 +641,7 @@ func renderBoard(out *cliWriter, resp *cliBoardResponse) {
 	}
 }
 
-// renderBoardReadings prints the board's bounded readings before its lists:
-// concurrency capacity, cross-direction coordination, session-health attention,
-// the last counted round's progress counters, and one limits row for every list
-// the server cut to its top-N. A limits row is the server's bound, not this
-// writer's display truncation: truncated/dropped in the trailer stay separate.
 func renderBoardReadings(out *cliWriter, v board.View) {
-	// Capacity.Free is nil when the project is uncapped: the field is omitted
-	// rather than printed as 0 or an empty value that could read as "no slot".
 	if c := v.Capacity; c != nil {
 		pairs := []string{"limit", cliInt(c.Limit), "running", cliInt(c.Running)}
 		if c.Free != nil {
@@ -858,21 +690,11 @@ func renderBoardReadings(out *cliWriter, v board.View) {
 	}
 }
 
-// cliBoardLimit is one server-side cut list: the rows in the view versus the
-// ledger total. Only shown < total is emitted, so an uncut list has no limits
-// row and the reader never mistakes the bound for a display truncation.
 type cliBoardLimit struct {
 	list         string
 	shown, total int
 }
 
-// cliBoardLimits derives the cut lists from the same counts the board prints
-// (open = pending - stopped; findings = all facts - notes), so a limits total
-// can never disagree with a counts row. Goals derive their open total the same
-// way (total - met - closed) and their needs_review total from the ledger-wide
-// count, because both goal lists are capped at the server's top-N.
-// A limits list name is the prompt digest's list name: goals.open and
-// goals.needs_review, never the bare open (which is the intent list).
 func cliBoardLimits(v board.View) []cliBoardLimit {
 	openTotal := v.Intents.Pending - v.Intents.Stopped
 	if openTotal < 0 {
@@ -903,11 +725,6 @@ func cliBoardLimits(v board.View) []cliBoardLimit {
 	return out
 }
 
-// cliGoalsOpenTotal derives the ledger-wide count of open goals from the same
-// counters the digest uses: total - met - closed. Neither goal list is the
-// ledger count, because both are capped at the server's top-N. A negative
-// derived value cannot describe a real ledger, so it clamps to zero instead of
-// printing a negative count.
 func cliGoalsOpenTotal(g board.GoalStats) int {
 	n := g.Total - g.Met - g.Closed
 	if n < 0 {
@@ -915,8 +732,6 @@ func cliGoalsOpenTotal(g board.GoalStats) int {
 	}
 	return n
 }
-
-// ---- focus ----
 
 func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("focus")
@@ -938,8 +753,6 @@ func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) strin
 		return cliInvalid(stderr, "--intent 必填（或设置 SAKER_SELF）")
 	}
 	layerName := strings.TrimSpace(*layer)
-	// "focus" is the task's default bounded layer (hot + warm); omitted and
-	// focus are the same request. cold is the explicit continuation.
 	switch layerName {
 	case "", "focus", "hot", "warm", "cold":
 	default:
@@ -967,15 +780,8 @@ func cliFocus(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	return 0
 }
 
-// renderFocus renders the focus counts and rows. pageRow appends the
-// `focus_page` summary: `saker focus` prints it, while `wake` omits it because
-// the digest's trailer already carries the focus page's has_more/next_cursor and
-// a second cursor in the body could contradict a later display cut.
 func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
-	// The counts line names the frozen snapshot (epoch/seq) the page was read
-	// at, so a reader can tell two pages of one projection from a projection
-	// that moved between reads.
-	out.line(cliRecord("counts", "scope", "focus",
+	fields := []string{"scope", "focus",
 		"intent", page.Intent,
 		"layer", page.Layer,
 		"hot", cliInt(page.Hot),
@@ -983,19 +789,17 @@ func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
 		"cold", cliInt(page.Cold),
 		"total", cliInt(page.Total),
 		"epoch", page.Version.Epoch,
-		"seq", cliUint(page.Version.Seq)))
+		"seq", cliUint(page.Version.Seq)}
+	if page.PremisesQuery != "" {
+		fields = append(fields, "premises_query", page.PremisesQuery)
+	}
+	out.line(cliRecord("counts", fields...))
 	for _, f := range page.Facts {
 		out.line(cliFocusFactRecord(f))
 	}
 	if !pageRow {
 		return
 	}
-	// Print the page cursor only after the rows. A cursor printed before a
-	// clipped body would let the caller jump past the rows this writer dropped;
-	// when anything was clipped, the trailer reports truncated/dropped and leaves
-	// next_cursor empty while has_more keeps the server's answer, so the caller
-	// retries the same segment with a smaller --limit. The row's own cursor must
-	// obey the same rule once the writer has dropped rows.
 	cursor := page.NextCursor
 	if out.truncated {
 		cursor = ""
@@ -1007,16 +811,6 @@ func renderFocus(out *cliWriter, page *retrieval.FocusPage, pageRow bool) {
 		"total", cliInt(page.Total)))
 }
 
-// cliFocusFactRecord renders one focus row. A visible row carries its assertion
-// summary layer (claim version, record version, title, summary, scope and
-// times); a withheld row carries only identity, state, heat and reasons plus why
-// the content is absent, so a withheld row cannot be read as an empty fact.
-// claim_version is the assertion version and is omitted when unknown (0), never
-// printed as 0. record_version is the snapshot row's record/row revision and is
-// omitted when the projection has no version for it. applies_to and the times
-// are omitted when absent; summary_truncated appears only when the summary was
-// actually clipped (by the projection or by this row's defensive 400-rune
-// budget; the Focus projection itself clips to FocusSummaryRunes=240).
 func cliFocusFactRecord(f retrieval.FocusFact) string {
 	base := []string{
 		"scope", "focus",
@@ -1057,8 +851,6 @@ func cliFocusFactRecord(f retrieval.FocusFact) string {
 	}
 	return cliRecordProse("fact", "summary", f.Summary, before, after)
 }
-
-// ---- facts ----
 
 func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("facts")
@@ -1153,11 +945,6 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	out := newCLIWriter(stdout, cliMaxBytes)
 
 	if len(factIDs) > 0 {
-		// The list endpoint cannot filter by id; one depth read per id is the
-		// honest shape and keeps the total request count visible to the model.
-		// The batch is atomic: any id that fails aborts the whole read with the
-		// failing id in the error, and no partial rows are printed. A caller
-		// that wants partial results reads the ids one at a time.
 		facts := make([]cliFactState, 0, len(factIDs))
 		recordVersions := make(map[string]uint64, len(factIDs))
 		evidenceByID := make(map[string]model.Evidence)
@@ -1175,22 +962,18 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
 			var one struct {
-				Fact     cliFact          `json:"fact"`
-				Evidence []model.Evidence `json:"evidence"`
-				// /api/facts/{id}'s top-level version is the current record
-				// version, not the assertion's claim_version and not the
-				// snapshot version. Keep it separate so both labels can be
-				// printed without conflating the two counters.
-				Version                *uint64 `json:"version"`
-				RecordVersion          *uint64 `json:"record_version"`
-				ClaimVersion           *uint64 `json:"claim_version"`
-				CurrentRecordVersion   *uint64 `json:"current_record_version"`
-				CurrentClaimVersion    *uint64 `json:"current_claim_version"`
-				Historical             *bool   `json:"historical"`
-				Selection              string  `json:"selection"`
-				ClaimHash              string  `json:"claim_hash"`
-				RequestedClaimVersion  *uint64 `json:"requested_claim_version"`
-				RequestedRecordVersion *uint64 `json:"requested_record_version"`
+				Fact                   cliFact          `json:"fact"`
+				Evidence               []model.Evidence `json:"evidence"`
+				Version                *uint64          `json:"version"`
+				RecordVersion          *uint64          `json:"record_version"`
+				ClaimVersion           *uint64          `json:"claim_version"`
+				CurrentRecordVersion   *uint64          `json:"current_record_version"`
+				CurrentClaimVersion    *uint64          `json:"current_claim_version"`
+				Historical             *bool            `json:"historical"`
+				Selection              string           `json:"selection"`
+				ClaimHash              string           `json:"claim_hash"`
+				RequestedClaimVersion  *uint64          `json:"requested_claim_version"`
+				RequestedRecordVersion *uint64          `json:"requested_record_version"`
 			}
 			if err := cliDecode(body, &one); err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
@@ -1258,21 +1041,6 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	return 0
 }
 
-// cliFact decodes both the current read projection (derived evidence and
-// provenance fields, no pending_evidence) and the older wire shape that only
-// carried the raw model.Fact fields and pending_evidence path set. It is only
-// the decode shape; state reconstructs the stored-shape Fact the renderers
-// work on.
-//
-// The wire-derived state fields are pointers on purpose: a current projection
-// carries `withdrawn`, `confidence_state` and `proof_state` even when the row
-// omits the stored fields they were derived from (a factView row has no
-// `retracted_at`, a declared observed/dynamic row has no source), while old
-// wire omits them and only has `retracted_at`/`confidence_source`/
-// `proof_source`. Pointers keep "absent" distinct from false/empty, so the
-// renderer prefers the wire value when it is present and falls back to the
-// model-derived value only for old wire. Decoding the wire value is what keeps
-// the facts list and detail from contradicting each other (P0-2).
 type cliFact struct {
 	model.Fact
 	Evidence              int      `json:"evidence"`
@@ -1285,12 +1053,6 @@ type cliFact struct {
 	ProofStateWire        *string  `json:"proof_state,omitempty"`
 }
 
-// cliFactState is one fact row as the renderers print it: the stored-shape Fact
-// reconstructed from the read projection, plus the wire-derived read state. It
-// overrides the three derived accessors so a value the wire carried always
-// wins over the model derivation, while old wire rows fall through to the model
-// derivation. The stored fields are never rewritten: withdrawn_at still comes
-// only from a real retracted_at, never synthesized from a derived bit.
 type cliFactState struct {
 	model.Fact
 	wireWithdrawn       *bool
@@ -1298,8 +1060,6 @@ type cliFactState struct {
 	wireProofState      *string
 }
 
-// Withdrawn prefers the wire's derived withdrawal bit and falls back to the
-// stored retraction fields on old wire.
 func (f cliFactState) Withdrawn() bool {
 	if f.wireWithdrawn != nil {
 		return *f.wireWithdrawn
@@ -1307,8 +1067,6 @@ func (f cliFactState) Withdrawn() bool {
 	return f.Fact.Withdrawn()
 }
 
-// ConfidenceState prefers the wire's derived provenance class and falls back to
-// the model derivation on old wire.
 func (f cliFactState) ConfidenceState() string {
 	if f.wireConfidenceState != nil {
 		return *f.wireConfidenceState
@@ -1316,8 +1074,6 @@ func (f cliFactState) ConfidenceState() string {
 	return f.Fact.ConfidenceState()
 }
 
-// ProofState prefers the wire's derived provenance class and falls back to the
-// model derivation on old wire.
 func (f cliFactState) ProofState() string {
 	if f.wireProofState != nil {
 		return *f.wireProofState
@@ -1325,11 +1081,6 @@ func (f cliFactState) ProofState() string {
 	return f.Fact.ProofState()
 }
 
-// state resolves one decoded wire row into the renderer's fact state. A
-// current projection's declared_evidence_paths are the full declared set, so
-// placing them in PendingEvidence yields the same registered/declared/
-// incomplete readout the old raw pending_evidence shape produced. A truncated
-// path list (context survey only, not this CLI) is never passed here.
 func (f cliFact) state() cliFactState {
 	out := cliFactState{
 		Fact:                f.Fact,
@@ -1344,39 +1095,11 @@ func (f cliFact) state() cliFactState {
 	return out
 }
 
-// cliFactsPage shadows FactPage.Facts so the wire projection decodes through
-// cliFact, while the page envelope/cursor fields are promoted unchanged.
 type cliFactsPage struct {
 	retrieval.FactPage
 	Facts []cliFact `json:"facts"`
 }
 
-// renderFacts prints the facts page header first — even for a zero-result query,
-// so "the page was read and matched nothing" cannot look like a failed read —
-// then one row per fact. The header echoes the filters and the snapshot
-// epoch/seq the rows were read at. A row's summary is clipped to cliFieldRunes
-// like every label; summary_truncated appears only when that clip actually
-// happened (an exactly-80-rune summary or a short one ending in "…" is not
-// marked). A withheld fact keeps its withheld identity record and gains no
-// summary, refs or evidence fields. evidence is the registered evidence count.
-// When the row retains a full declared original path set without confirmed
-// complete preservation, declared_evidence=N (the whole declared count, not a
-// pending count), evidence_incomplete=true and a plain-language evidence_note
-// appear; the declared paths themselves stay out of the list. An evidence=0 row
-// with declared_evidence>0 is not "no evidence", and the reader is never told
-// that N-M paths are unregistered (the ledger does not record which).
-// confidence_state/proof_state expose the provenance class of the raw values:
-// explicit declaration, old compatibility default (legacy_unrecorded), or not
-// recorded. proof is the raw value and is never defaulted to dynamic. The
-// three derived values come from the wire projection when it carries them (the
-// list row has no retracted_at/source to recompute from); old wire without them
-// falls back to the model derivation, so list and detail print the same state.
-//
-// When the row carries refs (citations the ledger has no registered original
-// for: a missing file, a URL or an artifact), refs_count=N and a compact
-// refs=file:...,url:...,artifact:... list are appended after the summary
-// fields; a clipped list adds refs_truncated=true. Withheld rows never carry
-// refs, and pending/declared paths are never printed as refs.
 func renderFacts(out *cliWriter, page *cliFactsPage, q, kind, intent string) {
 	out.line(cliRecord("page",
 		"scope", "facts",
@@ -1435,22 +1158,6 @@ func renderFacts(out *cliWriter, page *cliFactsPage, q, kind, intent string) {
 	}
 }
 
-// ---- playbooks ----
-
-// cliPlaybooks is the read-only knowledge surface. It has two list views and
-// one detail view:
-//
-//   - --id reads one stored tactic by id, including its body and source facts;
-//     the body is windowed so a long document can be read in full;
-//   - --intent uses the project's experience recall (/api/experience), ranking
-//     the recallable candidates for that direction;
-//   - no --intent reads the whole project knowledge table (/api/playbooks),
-//     with the table's q/tag/status/archived filters.
-//
-// The two list views answer different questions and must not be silently
-// mixed: tag/status/archived belong to the table, while intent is a recall
-// context. Detail mode rejects list flags too, so a caller cannot believe a
-// list filter narrowed an id read.
 func cliPlaybooks(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("playbooks")
 	id := fs.String("id", "", "按 id 读取一条战场知识详情及正文")
@@ -1520,8 +1227,6 @@ func cliPlaybooks(args []string, stdout, stderr io.Writer, getenv func(string) s
 		return cliConfigFail(stderr, err)
 	}
 	if idValue != "" {
-		// The detail read carries the body and source metadata, not the
-		// structured pattern or append-only confirmation/curation history.
 		body, err := conn.get("/playbooks/"+url.PathEscape(idValue), url.Values{"projection": {"read"}})
 		if err != nil {
 			return cliFail(stderr, fmt.Errorf("读取打法 %s 失败：%w", idValue, err))
@@ -1582,8 +1287,6 @@ func cliPlaybooks(args []string, stdout, stderr io.Writer, getenv func(string) s
 	return 0
 }
 
-// ---- changes ----
-
 func cliChanges(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("changes")
 	since := fs.String("since", "", "只看该 watermark 之后的变更（数字）")
@@ -1624,11 +1327,6 @@ func cliChanges(args []string, stdout, stderr io.Writer, getenv func(string) str
 		"seq", cliUint(page.HighWatermark.Seq),
 		"pending", cliInt(page.Pending)))
 	for _, c := range page.Changes {
-		// A change row carries identity and what changed, never the changed
-		// values or row titles: a value may be withheld or large, and the row
-		// is a pointer to the fact. fields/tx/reason appear only when recorded;
-		// fields clipped to 80 runes is marked so a short list does not look
-		// complete.
 		pairs := []string{
 			"seq", cliUint(c.Seq),
 			"kind", c.Kind,
@@ -1656,47 +1354,29 @@ func cliChanges(args []string, stdout, stderr io.Writer, getenv func(string) str
 	return 0
 }
 
-// ---- readiness ----
-
 type cliReadiness struct {
 	IntentID         string   `json:"intent_id"`
 	TargetEntityRefs []string `json:"target_entity_refs"`
 	Premises         []struct {
-		ID           string `json:"id"`
-		Title        string `json:"title,omitempty"`
-		ClaimVersion uint64 `json:"claim_version,omitempty"`
-		Status       string `json:"status"`
-		ObservedAt   string `json:"observed_at,omitempty"`
-		// EffectiveAt is the document-declared effective time in the stored
-		// zone; empty means the document did not provide one, never filled
-		// from observed_at.
-		EffectiveAt string `json:"effective_at,omitempty"`
-		Reason      string `json:"reason,omitempty"`
-		Notice      string `json:"notice,omitempty"`
-		Integrity   string `json:"integrity"`
-		// Evidence is the registered evidence count. DeclaredEvidence is the
-		// size of the retained full declared original path set when preservation
-		// is incomplete — not a pending count; paths may already be registered.
-		// EvidenceIncomplete marks that retained set and EvidenceNote states the
-		// uncertainty; declared paths themselves stay out of the readiness row.
-		Evidence           int    `json:"evidence"`
-		DeclaredEvidence   int    `json:"declared_evidence,omitempty"`
-		EvidenceIncomplete bool   `json:"evidence_incomplete,omitempty"`
-		EvidenceNote       string `json:"evidence_note,omitempty"`
-		// Refs are the citations without a registered original (missing file,
-		// URL or artifact) the readiness API exposes on recorded premises. The
-		// CLI prints them only when the wire carries them and never derives them
-		// from pending/declared paths; withdrawn and missing rows carry no refs
-		// on the wire (the readiness surface decides visibility).
-		Refs []model.Ref `json:"refs,omitempty"`
-		// EntityRef/Scope position the premise against this direction's target
-		// entity set (own|other|unknown); OutOfScope repeats "other" as a
-		// non-blocking hint, never a dispatch refusal.
-		EntityRef   string `json:"entity_ref,omitempty"`
-		Scope       string `json:"scope,omitempty"`
-		OutOfScope  bool   `json:"premise_out_of_scope,omitempty"`
-		ReviewID    string `json:"review_id,omitempty"`
-		VerifierRun string `json:"verifier_run,omitempty"`
+		ID                 string      `json:"id"`
+		Title              string      `json:"title,omitempty"`
+		ClaimVersion       uint64      `json:"claim_version,omitempty"`
+		Status             string      `json:"status"`
+		ObservedAt         string      `json:"observed_at,omitempty"`
+		EffectiveAt        string      `json:"effective_at,omitempty"`
+		Reason             string      `json:"reason,omitempty"`
+		Notice             string      `json:"notice,omitempty"`
+		Integrity          string      `json:"integrity"`
+		Evidence           int         `json:"evidence"`
+		DeclaredEvidence   int         `json:"declared_evidence,omitempty"`
+		EvidenceIncomplete bool        `json:"evidence_incomplete,omitempty"`
+		EvidenceNote       string      `json:"evidence_note,omitempty"`
+		Refs               []model.Ref `json:"refs,omitempty"`
+		EntityRef          string      `json:"entity_ref,omitempty"`
+		Scope              string      `json:"scope,omitempty"`
+		OutOfScope         bool        `json:"premise_out_of_scope,omitempty"`
+		ReviewID           string      `json:"review_id,omitempty"`
+		VerifierRun        string      `json:"verifier_run,omitempty"`
 	} `json:"premises"`
 }
 
@@ -1731,27 +1411,11 @@ func cliReadinessCmd(args []string, stdout, stderr io.Writer, getenv func(string
 	return 0
 }
 
-// renderReadiness prints the readiness header, the top notice and one row per
-// mounted premise. claim_version is omitted when unknown (0), never printed as
-// 0; evidence is the registered count; declared_evidence/evidence_incomplete/
-// evidence_note appear only when a declared path set has not been confirmed
-// fully registered; effective_at/entity_ref/scope are always present (empty =
-// unknown); premise_out_of_scope appears only when true; review_id/verifier_run
-// only when a review record exists. When the readiness API carries refs on the
-// premise (citations without a registered original), refs_count and a compact
-// refs=file:...,url:...,artifact:... list appear after the evidence block and
-// before observed_at, with refs_truncated=true when clipped; rows without refs
-// keep the exact previous field order, and reason stays the trailing prose
-// field.
 func renderReadiness(out *cliWriter, r *cliReadiness) {
 	out.line(cliRecord("readiness",
 		"intent", r.IntentID,
 		"target_entity_refs", strings.Join(r.TargetEntityRefs, ","),
 		"premises", cliInt(len(r.Premises))))
-	// readiness has no pagination: a clipped output cannot be continued with a
-	// cursor, so the notice names the HTTP endpoint that returns every premise
-	// and says what not_checked means (the native read does not hash originals;
-	// ?verify_bytes=1 asks the HTTP path to check them).
 	out.line(cliRecordText("notice", "text", cliReadinessNotice(r.IntentID),
 		"intent", r.IntentID))
 	for _, p := range r.Premises {
@@ -1806,15 +1470,11 @@ func renderReadiness(out *cliWriter, r *cliReadiness) {
 	}
 }
 
-// cliReadinessNotice is the top readiness row: no pagination, the complete read
-// path, and the two integrity facts (native not_checked, HTTP ?verify_bytes=1).
 func cliReadinessNotice(intentID string) string {
 	path := "$SAKER_BATTLE/intents/" + url.PathEscape(intentID) + "/readiness"
 	return "readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET " + path +
 		"；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。"
 }
-
-// ---- reviews ----
 
 func cliReviews(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("reviews")
@@ -1833,10 +1493,6 @@ func cliReviews(args []string, stdout, stderr io.Writer, getenv func(string) str
 		Reviews []model.Review `json:"reviews"`
 	}
 	if err != nil {
-		// /api/reviews is the operator's review surface; a harness session's
-		// per-round credential gets 404 there by design (the gate hides it). The
-		// same verdict rows ride the fact depth read, which is on the session's
-		// surface, so a per-fact query still answers instead of dead-ending.
 		var apiErr *cliAPIError
 		if factID == "" || !errors.As(err, &apiErr) || apiErr.status != http.StatusNotFound {
 			return cliFail(stderr, err)
@@ -1867,19 +1523,6 @@ func renderReviews(out *cliWriter, reviews []model.Review) {
 	}
 }
 
-// ---- wake ----
-
-// cliWake is the one merged digest: it reads board and, when the caller's own
-// direction is known, focus + readiness in a single invocation — one network
-// round of reads, not four process calls. The sections are delimited with
-// `## name`; each has its own budget inside cliWakeMaxBytes. The focus section
-// omits its `focus_page` row: the digest's trailer carries the focus page's
-// has_more/next_cursor, keeping the server's pagination answer while a display
-// cut still empties next_cursor. When a section drops rows, a
-// `type=notice section=<board|focus|readiness> dropped=<N>` row follows that
-// section before the next header, so the cut is attributed to the section that
-// lost rows without changing the trailer's cursor rule. Messages are IOA-native
-// now and are read with the `ioa` tool, not through this digest.
 func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("wake")
 	intent := fs.String("intent", "", "意图 id（缺省取 $SAKER_SELF）")
@@ -1895,8 +1538,6 @@ func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return cliConfigFail(stderr, err)
 	}
 
-	// Read everything first: a failed read must print one error and no partial
-	// digest, so the model never mistakes a truncated round for a whole board.
 	boardBody, err := conn.get("/board", nil)
 	if err != nil {
 		return cliFail(stderr, err)
@@ -1928,15 +1569,8 @@ func cliWake(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 
 	out := newCLIWriter(stdout, cliWakeMaxBytes)
-	// wakeNoticeReserve is held back from a section's budget so the notice that
-	// reports that section's dropped rows can still be written after the cap is
-	// restored. Without it a section that spent the whole output budget would
-	// drop the very notice that says rows were lost. The notice is part of the
-	// spare total budget, never the section's.
 	const wakeNoticeReserve = 128
 	writeSection := func(title string, budget int, render func()) {
-		// Count drops from before the section header: if the header itself
-		// could not be written, the section was cut too.
 		before := out.dropped
 		out.line("## " + title)
 		limit := budget

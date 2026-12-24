@@ -13,10 +13,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// Report writing and verification are operator-side post-processing. A harness
-// session (commander or executor) only does the test itself, so the support runs
-// and the review queue must be absent from its API surface — not merely denied.
-
 func agentRequest(s *Server, method, path string) *http.Request {
 	req := httptest.NewRequest(method, path, nil)
 	return req.WithContext(WithIdentity(req.Context(), collab.Identity{
@@ -83,8 +79,6 @@ func TestAgentCannotReadOrCancelASupportRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A real journal exists: the 404 the agent gets must be the surface boundary,
-	// not a missing-file accident.
 	runsDir := filepath.Join(s.DataDir, "runs")
 	if err := os.MkdirAll(runsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -108,8 +102,6 @@ func TestAgentCannotReadOrCancelASupportRun(t *testing.T) {
 	}
 }
 
-// The guard cadence and last wake are control-plane supervision. The commander
-// gets the battlefield, not the watchdog's clock.
 func TestCommanderBoardHidesTheGuardAndHeartbeat(t *testing.T) {
 	s, _ := newBindingServer(t)
 	decode := func(req *http.Request) map[string]any {
@@ -132,9 +124,6 @@ func TestCommanderBoardHidesTheGuardAndHeartbeat(t *testing.T) {
 	if _, ok := commander["guard"]; ok {
 		t.Fatalf("commander board leaked the guard: %v", commander["guard"])
 	}
-	// The commander sees only the operational state it can act on; every other
-	// decider field (rounds, tokens, uptime, last wake, attention batches, live
-	// activity) is operator supervision and must not cross the boundary (§8).
 	allowed := map[string]bool{"enabled": true, "paused": true, "paused_reason": true}
 	d, ok := commander["decider"].(map[string]any)
 	if !ok {
@@ -150,10 +139,6 @@ func TestCommanderBoardHidesTheGuardAndHeartbeat(t *testing.T) {
 	}
 }
 
-// harnessRequest is the commander's real credential path: the project mux
-// reached with the derived agent token, which has no per-run identity. The auth
-// gate marks the request (WithAgentSurface) instead, and every support-surface
-// handler must treat it exactly like a participant identity.
 func harnessRequest(method, path string) *http.Request {
 	req := httptest.NewRequest(method, path, nil)
 	return req.WithContext(WithAgentSurface(req.Context()))
@@ -174,10 +159,6 @@ func readRunIDs(t *testing.T, rec *httptest.ResponseRecorder) map[string]bool {
 	return seen
 }
 
-// The commander is a harness session too: it talks to the project mux with the
-// derived agent token, where identityOf is empty. Hiding support runs only for
-// the participant identity would leave the commander able to list report and
-// verification runs, read their events/context and see the review queue.
 func TestCommanderProjectSurfaceHidesSupportRuns(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in, err := s.Store.CreateIntent(model.Intent{Title: "对外门户评估"})
@@ -196,8 +177,6 @@ func TestCommanderProjectSurfaceHidesSupportRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Real journals exist: a 404 below must be the surface boundary, not a
-	// missing-file accident.
 	runsDir := filepath.Join(s.DataDir, "runs")
 	if err := os.MkdirAll(runsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -226,9 +205,6 @@ func TestCommanderProjectSurfaceHidesSupportRuns(t *testing.T) {
 	}
 }
 
-// A verifier run inherits the reviewed fact's intent id. The roster must report
-// the direction's own run as its holder, never the operator-side verification
-// run that finished last.
 func TestParticipantRosterDoesNotExposeSupportRuns(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in, err := s.Store.CreateIntent(model.Intent{Title: "意图"})
@@ -275,9 +251,6 @@ func TestParticipantRosterDoesNotExposeSupportRuns(t *testing.T) {
 	}
 }
 
-// The manual "met" seal is the operator's: it stamps a goal by hand with no
-// citation rule. A session must close its goal through complete, which enforces
-// the ledger contract, so pin is refused on both harness credentials.
 func TestGoalManualPinIsOperatorOnly(t *testing.T) {
 	s, _ := newBindingServer(t)
 	goal, err := s.Store.AddGoal(model.Goal{Statement: "拿到一条可复核证据"})
@@ -302,7 +275,6 @@ func TestGoalManualPinIsOperatorOnly(t *testing.T) {
 		t.Fatalf("operator met = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// A fresh server for the refusal cases so the goal is still open.
 	s2, _ := newBindingServer(t)
 	goal2, err := s2.Store.AddGoal(model.Goal{Statement: "拿到一条可复核证据"})
 	if err != nil {
@@ -327,8 +299,6 @@ func TestGoalManualPinIsOperatorOnly(t *testing.T) {
 	}
 }
 
-// The participant tail endpoint is on the /agent/ mux and serves any run in the
-// project: a support run id obtained from reviews/readiness must still 404.
 func TestParticipantTailHidesSupportRuns(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in, err := s.Store.CreateIntent(model.Intent{Title: "意图"})
@@ -365,8 +335,6 @@ func TestParticipantTailHidesSupportRuns(t *testing.T) {
 	if code := tail(directionRun.ID); code != http.StatusOK {
 		t.Fatalf("participant tail of a direction run = %d, want 200", code)
 	}
-	// The output reader shares the boundary (a guessed support run id must not
-	// turn into tool output).
 	req := agentRequest(s, http.MethodGet, "/api/runs/"+verifyRun.ID+"/output?call_id=call_1")
 	rec := httptest.NewRecorder()
 	s.AgentHandler().ServeHTTP(rec, req)
@@ -375,7 +343,6 @@ func TestParticipantTailHidesSupportRuns(t *testing.T) {
 	}
 }
 
-// Cancel goes through the same support-purpose gate on both surfaces.
 func TestParticipantCannotCancelASupportRun(t *testing.T) {
 	s, _ := newBindingServer(t)
 	verifyRun, err := s.Store.AddRun(model.Run{Purpose: "verifier"})

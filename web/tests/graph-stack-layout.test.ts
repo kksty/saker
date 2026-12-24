@@ -1,11 +1,3 @@
-// The bottom-left stack layout: three cards with an explicit size budget.
-//
-// The old column was 12.5–17rem wide and let the legend and commander grow at
-// each other's expense: opening the legend squeezed the commander to a strip,
-// and the 52% height budget could not hold all three cards. The contract now is:
-// the target and the commander stay whole, the legend between them takes only
-// the leftover height with a self-scrolling body, and the commander is pinned
-// last at the bottom of the column.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -30,8 +22,6 @@ test('the commander card sits at the bottom, below the target and legend', () =>
   const commanderAt = panel.indexOf('<CommanderCard board={board}')
   assert.ok(goal >= 0 && legendAt > goal && commanderAt > legendAt, 'goal → legend → commander')
   assert.match(commander, /w-full shrink-0 overflow-hidden rounded-xl/)
-  // Two compact one-line goals with a 管理 action each; a third and beyond is
-  // summed into a link to the state page instead of growing the card.
   assert.match(panel, /openGoals\.slice\(0, 2\)\.map\(\(g\) =>/)
   assert.match(panel, /onClick=\{\(\) => setEditingGoal\(g\)\}/)
   assert.match(panel, /另有 \{openGoals\.length - 2\} 个未达成目标/)

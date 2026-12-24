@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The idle guard reads the observed child-session state, not a tool-call count.
-// An active child turn keeps the run alive; ended/no-child and unknown fall
-// through to the normal idle rule. Unknown is said out loud in the cancel
-// reason instead of being guessed as active.
 func TestIdleGuardUsesObservedSessionActivity(t *testing.T) {
 	for _, tc := range []struct {
 		state      string

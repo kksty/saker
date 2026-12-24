@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// Blank and comment-looking lines inside raw strings carry runtime text. The
-// drift check must preserve them while still ignoring formatting outside strings.
 func TestVendoredRawStringContentsAreCompared(t *testing.T) {
 	const source = "package original\n\nconst message = `line one\n\n// original text\nline four`\n"
 	pair := vendoredFilePair{VendoredPackage: "copy"}
@@ -25,12 +23,6 @@ func TestVendoredRawStringContentsAreCompared(t *testing.T) {
 	}
 }
 
-// The generated raw descriptor embeds the upstream go_package path inside a
-// length-prefixed string literal. Rewriting that literal (instead of only import
-// lines) changes the string length without updating the descriptor prefix, and
-// the protobuf runtime panics at init (observed on internal/aop/traffic after a
-// whole-file sync). The copy must keep the descriptor byte-identical while still
-// rewriting imports.
 func TestVendoredRawDescriptorKeepsHarnessPath(t *testing.T) {
 	pair := vendoredFilePair{
 		Name:         "aop/traffic",
@@ -53,24 +45,12 @@ func TestVendoredRawDescriptorKeepsHarnessPath(t *testing.T) {
 		t.Fatalf("consistent copy read as drift: %+v", mismatch)
 	}
 
-	// The buggy copy (the whole file was rewritten) differs from the harness
-	// file and must be reported, not silently accepted as normalized-equivalent.
 	broken := []byte(strings.ReplaceAll(string(harness), "github.com/chainreactors/cyber/aop;traffic", "github.com/kksty/saker/internal/aop/pb;traffic"))
 	if mismatch := compareVendoredFiles(broken, harness, pair); mismatch == nil {
 		t.Fatal("a rewritten raw descriptor was accepted as drift-free")
 	}
 }
 
-// Import order after the documented path rewrite is not code drift. The
-// harness file is gofmt-sorted before vendoring, and the module-prefix rewrite
-// can move a package to a different alphabetical position:
-//
-//	harness:  cyber/aop  then  cyber/aop/operation
-//	vendored: internal/aop/pb  then  internal/aop/operation
-//
-// gofmt sorts the rewritten file the other way round, so the comparison has to
-// treat an import block as a set. Forcing the copy to stay in harness order
-// instead would leave a gofmt-invalid file in the tree.
 func TestVendoredImportOrderAfterRewriteIsNotDrift(t *testing.T) {
 	pair := vendoredFilePair{
 		Name:         "guardrail",
@@ -102,8 +82,6 @@ import (
 		t.Fatalf("rewritten import order read as drift: %+v", mismatch)
 	}
 
-	// A real code difference still fails: sorting imports must not get in the
-	// way of the contract this check exists for.
 	drifted := []byte(strings.Replace(string(vendored), "protoreflect", "protoreflect2", 1))
 	if mismatch := compareVendoredFiles(drifted, harness, pair); mismatch == nil {
 		t.Fatal("a changed import name was accepted as drift-free")

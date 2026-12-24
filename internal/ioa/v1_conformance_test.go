@@ -1,27 +1,11 @@
 package ioa
 
-// Conformance tests for the IOA v1 application protocol.
-//
-// The accept/reject tables are copied from cyber-harness
-// core/collaboration/message_test.go at saker/fixes @ 1836a0c1 so saker's
-// observer agrees with the protocol owner. They are vendored as a test fixture,
-// not generated: when the harness definition changes, sync
-// internal/ioa/protocol/message.go and update this file together (see
-// internal/ioa/protocol/README.md).
-//
-// The drift matrix at the bottom pins one case per validation rule that had
-// diverged between saker's former hand-copied v1.go and the harness definition,
-// so a regression in either direction fails a named test.
-
 import (
 	"encoding/json"
 	"reflect"
 	"testing"
 )
 
-// TestApplicationProtocolRoundTrip copies the harness round-trip table: every
-// event type parses back to the same envelope and application fields are direct
-// IOA metadata, not nested under an application key.
 func TestApplicationProtocolRoundTrip(t *testing.T) {
 	for _, record := range []Envelope{
 		{Version: ProtocolVersion, Event: EventMessage, ID: "input", Source: Address{SessionID: "peer"}, Target: Address{SessionID: "worker"}, Interrupt: true},
@@ -52,9 +36,6 @@ func TestApplicationProtocolRoundTrip(t *testing.T) {
 	}
 }
 
-// TestApplicationProtocolRejectsMalformedAndForeignVersions copies the harness
-// rejection table: malformed wire values and lifecycle/feedback misuse are
-// rejected, never partially accepted.
 func TestApplicationProtocolRejectsMalformedAndForeignVersions(t *testing.T) {
 	for name, value := range map[string]any{
 		"null-event":             map[string]any{"version": 1, "event": nil},
@@ -89,8 +70,6 @@ func TestApplicationProtocolRejectsMalformedAndForeignVersions(t *testing.T) {
 	}
 }
 
-// TestOnlyDirectApplicationEventsAreInterpreted copies the harness foreign-data
-// table: generic IOA metadata must not acquire harness semantics.
 func TestOnlyDirectApplicationEventsAreInterpreted(t *testing.T) {
 	for _, meta := range []map[string]any{nil, {"other.app": map[string]any{"version": 999}}, {"cyber.harness": Envelope{Version: ProtocolVersion, Event: EventMessage}}, {"target_session_id": "old", "interrupt": true, "subagent": map[string]any{"phase": "delegate"}}} {
 		if e, err := ParseEnvelope(meta); err != nil || e != nil {
@@ -99,8 +78,6 @@ func TestOnlyDirectApplicationEventsAreInterpreted(t *testing.T) {
 	}
 }
 
-// TestOptionalAddressesDoNotProduceEmptyWireObjects copies the harness wire-shape
-// table: zero addresses stay out of the metadata object.
 func TestOptionalAddressesDoNotProduceEmptyWireObjects(t *testing.T) {
 	data, err := json.Marshal(Envelope{Version: ProtocolVersion, Event: EventMessage}.Meta())
 	if err != nil {
@@ -115,35 +92,25 @@ func TestOptionalAddressesDoNotProduceEmptyWireObjects(t *testing.T) {
 	}
 }
 
-// TestConformanceCoversAuditDriftRules is the named regression matrix for
-// .scratch/integration-audit.md §2.2: each rule that had diverged between the
-// former hand-copied v1.go and core/collaboration/message.go gets one case.
 func TestConformanceCoversAuditDriftRules(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		record any
 		accept bool
 	}{
-		// Rule 1: message cannot contain lifecycle or feedback fields.
 		{"message-with-agent", Envelope{Version: ProtocolVersion, Event: EventMessage, Agent: &Agent{Name: "x"}}, false},
 		{"message-with-status", Envelope{Version: ProtocolVersion, Event: EventMessage, Status: "routed"}, false},
 		{"message-with-call-id", Envelope{Version: ProtocolVersion, Event: EventMessage, CallID: "call"}, false},
 		{"message-with-chain", Envelope{Version: ProtocolVersion, Event: EventMessage, Chain: []string{"task"}}, false},
 
-		// Rule 2: inbox.route and subagent.delegate require a target task or session.
 		{"route-without-target", Envelope{Version: ProtocolVersion, Event: EventInboxRoute, ID: "route"}, false},
 		{"delegate-without-target", Envelope{Version: ProtocolVersion, Event: EventSubagentDelegate, ID: "delegate"}, false},
 		{"delegate-node-only-target", Envelope{Version: ProtocolVersion, Event: EventSubagentDelegate, ID: "delegate", Target: Address{NodeID: "node"}}, false},
 
-		// Rule 3: subagent.return requires the source session.
 		{"return-without-source-session", Envelope{Version: ProtocolVersion, Event: EventSubagentReturn, ID: "return", Source: Address{TaskID: "task"}}, false},
 
-		// Rule 4: inbox.route cannot carry a delegation call id.
 		{"route-with-call-id", Envelope{Version: ProtocolVersion, Event: EventInboxRoute, ID: "route", Target: Address{TaskID: "task"}, CallID: "call"}, false},
 
-		// Rule 5: delegate/return do not require call_id + agent. A host-owned
-		// dispatch may carry an empty ParentToolCallID, and the harness accepts
-		// it as long as the record has a stable id and the required address.
 		{"host-owned-delegate", Envelope{Version: ProtocolVersion, Event: EventSubagentDelegate, ID: "delegate", Target: Address{SessionID: "child"}}, true},
 		{"host-owned-return", Envelope{Version: ProtocolVersion, Event: EventSubagentReturn, ID: "return", Source: Address{SessionID: "child"}, Target: Address{SessionID: "parent"}}, true},
 	} {

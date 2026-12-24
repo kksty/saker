@@ -20,8 +20,6 @@ func TestNewValidates(t *testing.T) {
 		{"empty", nil, "", "一个节点都没有"},
 		{"no id", []Spec{{AOP: "http://h"}}, "", "缺 id"},
 		{"no aop", []Spec{{ID: "a"}}, "", "缺 aop"},
-		// spawn is gone: a plain node with only a binary is refused with the
-		// sentence that says what to do instead (D64).
 		{"bin only", []Spec{{ID: "a", Bin: "x"}}, "", "spawn 已移除"},
 		{"aop with bin", []Spec{{ID: "a", AOP: "http://h", Bin: "x"}}, "", "只属于 audit"},
 		{"audit without bin", []Spec{{ID: "a", Audit: true}}, "", "缺 bin"},
@@ -51,8 +49,6 @@ func TestResolveFallsBackToDefault(t *testing.T) {
 		{"", "local"},
 		{"lab", "lab"},
 		{"  lab  ", "lab"},
-		// A node that no longer exists must not turn every dispatch into a dead
-		// run: it lands on the default, and the run records where it really ran.
 		{"gone", "gone"},
 	} {
 		if got := r.Resolve(c.in); got != c.want {
@@ -112,16 +108,12 @@ func TestLoadAndInfos(t *testing.T) {
 	if infos[1].Transport != "audit" {
 		t.Fatalf("audit info = %+v", infos[1])
 	}
-	// The environment reaches the audit process, and in a stable order.
 	spec, _ := r.Spec("audit")
 	if got := envList(spec.Env); strings.Join(got, ",") != "LAB=1,PATH=/opt/audit/bin" {
 		t.Fatalf("env = %v", got)
 	}
 }
 
-// The control plane injects its local host before New: a file with remote hosts
-// is combined with it, and a file that tries to define "local" again is a
-// mistake worth naming.
 func TestInjectLocalHostNextToFileNodes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "nodes.json")
@@ -149,8 +141,6 @@ func TestInjectLocalHostNextToFileNodes(t *testing.T) {
 
 func TestRouterNamesTheNodeWhenItFails(t *testing.T) {
 	r, err := New([]Spec{
-		// Closed ports: the failure must name the node and say it was the AOP
-		// transport, not the old "missing binary" path.
 		{ID: "local", AOP: "http://127.0.0.1:1"},
 		{ID: "lab", AOP: "http://127.0.0.1:2"},
 	}, "local")
@@ -174,8 +164,6 @@ func TestLoadAnchorsRelativeAuditBin(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := r.Spec("a")
-	// A relative bin must not be resolved against the child's work dir, or the
-	// first audit run from a case directory fails with "path not found".
 	if !filepath.IsAbs(s.Bin) {
 		t.Fatalf("bin not absolute: %q", s.Bin)
 	}
@@ -211,9 +199,6 @@ func TestRouterIsNodeAware(t *testing.T) {
 	}
 }
 
-// TestAOPNodeIsAHostNotABinary pins D64: every execution node is a host, so it
-// needs no local executable and is not "missing" when none is on disk. Only the
-// audit form carries a binary.
 func TestAOPNodeIsAHostNotABinary(t *testing.T) {
 	r, err := New([]Spec{
 		{ID: "hub", AOP: "http://10.0.0.5:18766", Token: "t", Agent: "gpu"},
@@ -237,8 +222,6 @@ func TestAOPNodeIsAHostNotABinary(t *testing.T) {
 func TestRouterRoutesToAOPHost(t *testing.T) {
 	r, err := New([]Spec{
 		{ID: "local", AOP: "http://127.0.0.1:1"},
-		// Closed port: the failure must be an AOP dial failure, not a missing
-		// binary, or the transport never got chosen.
 		{ID: "hub", AOP: "http://127.0.0.1:1", Token: "t"},
 	}, "local")
 	if err != nil {
@@ -250,8 +233,6 @@ func TestRouterRoutesToAOPHost(t *testing.T) {
 	}
 }
 
-// TestRouterCanResumePerTransport: "is there something to continue?" is the
-// host's answer for a host, and always no for a one-shot audit report.
 func TestRouterCanResumePerTransport(t *testing.T) {
 	r, err := New([]Spec{
 		{ID: "hub", AOP: "http://127.0.0.1:1"},
@@ -287,9 +268,6 @@ func TestRouterCanResumePerTransport(t *testing.T) {
 
 }
 
-// TestAuditNodeKeepsItsOwnTransport pins D47 under D64: audit is the only local
-// binary form left, it is announced as its own transport, and it cannot also be
-// an AOP host.
 func TestAuditNodeKeepsItsOwnTransport(t *testing.T) {
 	r, err := New([]Spec{
 		{ID: "local", AOP: "http://127.0.0.1:18766"},
@@ -307,8 +285,6 @@ func TestAuditNodeKeepsItsOwnTransport(t *testing.T) {
 	}
 }
 
-// The instance's harness settings travel with the registry; audit runs are the
-// local caller that still needs them per run.
 func TestRegistryCarriesLLMSettings(t *testing.T) {
 	reg, err := New([]Spec{{ID: "local", AOP: "http://127.0.0.1:18766"}}, "")
 	if err != nil {

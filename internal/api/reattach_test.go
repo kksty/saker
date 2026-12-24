@@ -1,13 +1,5 @@
 package api
 
-// Boot-time reattachment: a run recorded as running at startup may belong to a
-// harness host that outlived the control plane. The tests here pin the outcomes
-// of the one-shot probe (a real terminal, no terminal, a probe error, no session
-// to probe, the row-locator fallback, a stop that landed while the run was
-// live) and of the takeover observer that follows a host turn which is still
-// running (terminal, operator cancel, pause, repeated probe failures, the turn
-// timeout and the idle watchdog).
-
 import (
 	"context"
 	"errors"
@@ -35,7 +27,6 @@ import (
 	"github.com/kksty/saker/internal/ws"
 )
 
-// trackedRunFixture is one project with one running intent run and its case.
 func trackedRunFixture(t *testing.T) (*Server, *store.Store, model.Intent, model.Run, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -52,23 +43,17 @@ func trackedRunFixture(t *testing.T) (*Server, *store.Store, model.Intent, model
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Real dispatch stamps the node the planned run lands on; StartIntentRun
-	// itself only stamps the intent.
 	if _, err := st.UpdateRun(run.ID, func(r *model.Run) { r.Node = "local" }); err != nil {
 		t.Fatal(err)
 	}
 	return s, st, in, run, filepath.Join(s.CaseRoot, in.ID)
 }
 
-// writeTrackedSession writes the case marker the executor leaves at turn start.
 func writeTrackedSession(t *testing.T, workDir, session, turn string) {
 	t.Helper()
 	writeTrackedSessionAt(t, workDir, session, turn, "")
 }
 
-// writeTrackedSessionAt also pins the committed delivery cursor: a crash after
-// the executor committed its cursor but before settlement leaves the pointer
-// past the terminal, which the boot probe re-reads from the start.
 func writeTrackedSessionAt(t *testing.T, workDir, session, turn, cursor string) {
 	t.Helper()
 	dir := filepath.Join(workDir, ".saker")
@@ -81,7 +66,6 @@ func writeTrackedSessionAt(t *testing.T, workDir, session, turn, cursor string) 
 	}
 }
 
-// shortenReattachPolling makes the takeover observer poll in milliseconds.
 func shortenReattachPolling(t *testing.T, d time.Duration) {
 	t.Helper()
 	old := reattachPollInterval
@@ -89,8 +73,6 @@ func shortenReattachPolling(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { reattachPollInterval = old })
 }
 
-// cleanUpAdopted stops whatever observer a test left running, so a failing
-// assertion cannot leak a polling goroutine into the next test.
 func cleanUpAdopted(t *testing.T, s *Server) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -110,8 +92,6 @@ func assertNoRunningRuns(t *testing.T, st *store.Store) {
 	}
 }
 
-// The host finished the turn before the control plane died: Recover must record
-// the real result, persist the trajectory pointer, and not start another run.
 func TestRecoverSettlesAFinishedTrackedRunFromTheHostTimeline(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
@@ -160,15 +140,12 @@ func TestRecoverSettlesAFinishedTrackedRunFromTheHostTimeline(t *testing.T) {
 	if settled.Status != model.StatusDone {
 		t.Fatalf("intent status = %s, want done", settled.Status)
 	}
-	// No new run was started and nothing is left running for the crash sweep.
 	if runs := st.Runs(); len(runs) != 1 {
 		t.Fatalf("runs = %d, want the single settled run", len(runs))
 	}
 	assertNoRunningRuns(t, st)
 }
 
-// A turn the harness ended with an error settles as failed; the reason comes
-// from the replayed Result, not from a synthesized restart sentence.
 func TestRecoverSettlesAFailedTrackedRunFromTheHostTimeline(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
@@ -199,8 +176,6 @@ func TestRecoverSettlesAFailedTrackedRunFromTheHostTimeline(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
-// A turn the host reports as canceled is settled canceled, not done: the real
-// terminal exists but produced no result, and the direction must stay retryable.
 func TestRecoverSettlesAHostCanceledTrackedRunAsCanceled(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
@@ -222,8 +197,6 @@ func TestRecoverSettlesAHostCanceledTrackedRunAsCanceled(t *testing.T) {
 	}
 }
 
-// No terminal yet: the row keeps running for ReconcileAfterRestart, which
-// cancels it exactly as before this feature existed.
 func TestRecoverLeavesUnfinishedTrackedRunToTheCrashSweep(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
@@ -254,8 +227,6 @@ func TestRecoverLeavesUnfinishedTrackedRunToTheCrashSweep(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
-// An unreachable or unreadable host is not a boot failure and not a
-// settlement: the row is left for the crash sweep and Recover still succeeds.
 func TestRecoverKeepsRunningWhenTheProbeFails(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
@@ -278,9 +249,6 @@ func TestRecoverKeepsRunningWhenTheProbeFails(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
-// A stop that landed while the run was live is a decision. Settling the host's
-// terminal over it would erase the operator's choice, so the row is left to the
-// crash sweep, which keeps the stamp.
 func TestRecoverDoesNotSettleOverAStopThatLandedWhileRunning(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
@@ -312,10 +280,6 @@ func TestRecoverDoesNotSettleOverAStopThatLandedWhileRunning(t *testing.T) {
 	}
 }
 
-// A lost case marker is not a lost pointer for a continued run: the run row is
-// the second durable source, and a continue reuses the previous run's session.
-// The probe still runs on that session; its old turn is not a terminal for this
-// run (Replay filters by turn), which keeps the fallback safe.
 func TestRecoverProbesTheDurableRowLocatorForAContinuedRun(t *testing.T) {
 	s, st, in, run, _ := trackedRunFixture(t)
 	previous, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local"})
@@ -329,7 +293,6 @@ func TestRecoverProbesTheDurableRowLocatorForAContinuedRun(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The running run continued the settled one: same trajectory, same session.
 	if _, err := st.UpdateRun(run.ID, func(r *model.Run) { r.ContinuedFrom = previous.ID }); err != nil {
 		t.Fatal(err)
 	}
@@ -347,8 +310,6 @@ func TestRecoverProbesTheDurableRowLocatorForAContinuedRun(t *testing.T) {
 	if _, err := s.Recover(); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
-	// The row locator carries the committed cursor "c0"; with no events after
-	// it the boot probe re-reads from the start, so the seam is asked twice.
 	if probes != 2 || cursors[0] != "c0" || cursors[1] != "" {
 		t.Fatalf("probes = %d cursors = %v, want the cursor read plus the from-the-start read", probes, cursors)
 	}
@@ -359,9 +320,6 @@ func TestRecoverProbesTheDurableRowLocatorForAContinuedRun(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
-// A settled row that this run did not continue is a different trajectory: its
-// session must never be probed for this run, or its old terminal could be
-// settled onto the wrong run. With no marker there is nothing to probe.
 func TestRecoverDoesNotProbeAForeignRowLocator(t *testing.T) {
 	s, st, _, run, _ := trackedRunFixture(t)
 	foreign, err := st.AddRun(model.Run{IntentID: "other-intent", Node: "local"})
@@ -375,9 +333,6 @@ func TestRecoverDoesNotProbeAForeignRowLocator(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// latestSessionRun is keyed by the case directory's intent id; make the
-	// foreign row look like this intent's settled run so only the ownership
-	// check can reject it.
 	if _, err := st.UpdateRun(foreign.ID, func(r *model.Run) { r.IntentID = run.IntentID }); err != nil {
 		t.Fatal(err)
 	}
@@ -399,9 +354,6 @@ func TestRecoverDoesNotProbeAForeignRowLocator(t *testing.T) {
 	}
 }
 
-// Without a marker or a settled row that carries a locator there is nothing to
-// probe; purpose runs (here a commander round) are left to the crash sweep as
-// well, because their settlement contract is not an intent run's.
 func TestRecoverDoesNotProbeRowsWithoutATrackedSession(t *testing.T) {
 	s, st, in, run, _ := trackedRunFixture(t)
 	probes := 0
@@ -439,11 +391,6 @@ func TestRecoverDoesNotProbeRowsWithoutATrackedSession(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
-// ---- phase 2: takeover of a host turn that is still running ----
-
-// The host session is reachable and has events for this turn, but no terminal
-// yet: the observer polls, sees the terminal and settles the real result. The
-// row must be left alone by the crash sweep in between.
 func TestRecoverAdoptsARunningTurnAndSettlesItsTerminal(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
@@ -459,9 +406,6 @@ func TestRecoverAdoptsARunningTurnAndSettlesItsTerminal(t *testing.T) {
 		}, true, "c2", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -492,9 +436,6 @@ func TestRecoverAdoptsARunningTurnAndSettlesItsTerminal(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
-// The operator stops an observed run: the existing cancel path fires the
-// observer's handle, and the observer settles with the recorded cause instead of
-// overwriting it with a replayed outcome.
 func TestAdoptedRunSettlesCanceledWhenTheOperatorStopsIt(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
@@ -506,9 +447,6 @@ func TestAdoptedRunSettlesCanceledWhenTheOperatorStopsIt(t *testing.T) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -533,14 +471,12 @@ func TestAdoptedRunSettlesCanceledWhenTheOperatorStopsIt(t *testing.T) {
 	if !strings.Contains(got.ExitReason, "已取消") {
 		t.Fatalf("exit reason = %q, want the operator cancel reason", got.ExitReason)
 	}
-	// Existing settlement maps an operator cancel (a decision) to parked.
 	settled, _ := st.GetIntent(in.ID)
 	if settled.Status != model.StatusParked {
 		t.Fatalf("intent status = %s, want parked for an operator stop", settled.Status)
 	}
 }
 
-// A second recovery while the observer owns the row must not cancel it.
 func TestRecoveringAgainLeavesAnAdoptedRunAlone(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
@@ -549,9 +485,6 @@ func TestRecoveringAgainLeavesAnAdoptedRunAlone(t *testing.T) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -567,7 +500,6 @@ func TestRecoveringAgainLeavesAnAdoptedRunAlone(t *testing.T) {
 	if got.Status != model.RunRunning {
 		t.Fatalf("adopted run status = %s, want running", got.Status)
 	}
-	// Cleanup goes through the same cancel path to settle the observer.
 	if err := s.CancelRun(run.ID); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
@@ -577,8 +509,6 @@ func TestRecoveringAgainLeavesAnAdoptedRunAlone(t *testing.T) {
 	})
 }
 
-// A project pause cancels the observed run with the existing pause cause; the
-// direction returns to pending, not parked.
 func TestAdoptedRunSettlesCanceledOnProjectPause(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
@@ -590,9 +520,6 @@ func TestAdoptedRunSettlesCanceledOnProjectPause(t *testing.T) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -620,8 +547,6 @@ func TestAdoptedRunSettlesCanceledOnProjectPause(t *testing.T) {
 	}
 }
 
-// A host timeline that cannot be read repeatedly must not leave the row running
-// under a blind observer: the observer gives up and settles canceled/restart.
 func TestAdoptedRunGivesUpAfterRepeatedProbeFailures(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
@@ -634,9 +559,6 @@ func TestAdoptedRunGivesUpAfterRepeatedProbeFailures(t *testing.T) {
 		return executor.Result{}, false, "", errors.New("timeline unavailable")
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -662,9 +584,6 @@ func TestAdoptedRunGivesUpAfterRepeatedProbeFailures(t *testing.T) {
 	}
 }
 
-// The dispatch turn timeout still bounds an adopted turn. It settles like the
-// live timeout path: canceled/watchdog with the watchdog stamp on the intent, so
-// the direction is not immediately redispatched under the same limit.
 func TestAdoptedRunSettlesCanceledWhenTheTurnTimeoutExpires(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
@@ -674,9 +593,6 @@ func TestAdoptedRunSettlesCanceledWhenTheTurnTimeoutExpires(t *testing.T) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -702,20 +618,14 @@ func TestAdoptedRunSettlesCanceledWhenTheTurnTimeoutExpires(t *testing.T) {
 	}
 }
 
-// Silence belongs to the idle watchdog, not the observer: with no cursor
-// advance the watchdog cancels the adopted run and the observer settles with its
-// cause.
 func TestAdoptedRunIsStoppedByTheIdleWatchdog(t *testing.T) {
-	shortenReattachPolling(t, time.Hour) // no poll can touch the run in this test
+	shortenReattachPolling(t, time.Hour)
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -737,8 +647,6 @@ func TestAdoptedRunIsStoppedByTheIdleWatchdog(t *testing.T) {
 	}
 }
 
-// The takeover cannot follow a turn it cannot identify or one that produced no
-// events: those rows keep the crash-sweep behavior.
 func TestRecoverDoesNotAdoptATurnItCannotFollow(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -782,9 +690,6 @@ func TestRecoverDoesNotAdoptATurnItCannotFollow(t *testing.T) {
 	}
 }
 
-// A cursor already past the terminal (the executor committed it before the
-// crash) needs one read from the start; if that read is a finished turn it is
-// settled, and no takeover is registered.
 func TestRecoverRereadsFromTheStartWhenTheCursorIsPastTheTerminal(t *testing.T) {
 	s, st, _, run, workDir := trackedRunFixture(t)
 	writeTrackedSessionAt(t, workDir, "sess-1", "turn-1", "c9")
@@ -797,9 +702,6 @@ func TestRecoverRereadsFromTheStartWhenTheCursorIsPastTheTerminal(t *testing.T) 
 		return executor.Result{Events: 2, StopReason: "completed"}, true, "c10", nil
 	}
 	cleanUpAdopted(t, s)
-	// Keep the boot pump out of these tests: a settled pause cancel leaves a
-	// retryable direction, and with a nil executor a real dispatch would be a
-	// test artifact, not the behavior under test.
 	s.SetPaused(true)
 
 	if _, err := s.Recover(); err != nil {
@@ -814,11 +716,6 @@ func TestRecoverRereadsFromTheStartWhenTheCursorIsPastTheTerminal(t *testing.T) 
 	}
 }
 
-// stopTurnHost is a minimal AOP node that records CancelTurn and CloseSession
-// requests and serves the session timeline ListEvents asks for. The observer's
-// give-up path dials the host directly (it has no live turn connection), so
-// this is the only way to see that the requests left the control plane. The
-// third return counts the websocket dials.
 func stopTurnHost(t *testing.T, timeline []*pb.Event) (endpoint string, requests func() (canceled, closed []string), dials func() int) {
 	t.Helper()
 	var mu sync.Mutex
@@ -893,9 +790,6 @@ func stopTurnHost(t *testing.T, timeline []*pb.Event) (endpoint string, requests
 		}
 }
 
-// Settling a stopped observer must also stop the turn on the host: the ledger
-// row alone would leave the harness burning tokens for a result that was already
-// abandoned.
 func TestAdoptedRunCancelsTheHostTurnWhenStopped(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
@@ -935,15 +829,6 @@ func TestAdoptedRunCancelsTheHostTurnWhenStopped(t *testing.T) {
 	})
 }
 
-// Canceling the host turn does not end the subagents the session still has
-// running: the harness ends those with the parent session, and a stopped run is
-// not followed by another turn that would read them. The observer keeps no
-// child observation of its own, so it reads them off the session's timeline.
-// Only the ones still working are ended; one that finished its turn stays.
-//
-// The cancel and the children sweep share one dial. Dialing separately (the
-// retired behavior) meant a stop made two connections, and a host that was
-// already gone logged the same 「接续观察请求宿主时无法拨号」 twice per stop.
 func TestAdoptedRunStopEndsTheSubagentsTheSessionStillRuns(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
@@ -982,8 +867,6 @@ func TestAdoptedRunStopEndsTheSubagentsTheSessionStillRuns(t *testing.T) {
 	if err := s.CancelRun(run.ID); err != nil {
 		t.Fatalf("operator cancel: %v", err)
 	}
-	// Both requests are sent before the run settles, so a settled row means
-	// they are already on the wire.
 	waitFor(t, 5*time.Second, func() bool {
 		got, ok := st.GetRun(run.ID)
 		return ok && got.Status == model.RunCanceled

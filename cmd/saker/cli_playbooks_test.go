@@ -177,8 +177,9 @@ func TestCLIPlaybooksRecallUsesIntentRanking(t *testing.T) {
 	page := retrieval.ExperiencePage{
 		Candidates: []retrieval.Experience{
 			{
-				Playbook: model.Playbook{ID: "pb_redis", Title: "Redis 未授权", When: "优先看 6379", Status: model.PlaybookCandidate, Outcome: model.PlaybookSuccess},
+				Playbook: model.Playbook{ID: "pb_redis", Title: "Redis 未授权", When: "优先看 6379", Status: model.PlaybookCandidate, Outcome: model.PlaybookSuccess, ContentChanged: true},
 				Score:    5, Match: "missing", MissingTags: []string{"auth"}, SupportingFacts: []string{"f_1", "f_2"},
+				TacticReference: true,
 			},
 			{
 				Playbook: model.Playbook{ID: "pb_other", Title: "其他打法", When: "另一个现场", Status: model.PlaybookConfirmed, Outcome: model.PlaybookSuccess},
@@ -218,6 +219,9 @@ func TestCLIPlaybooksRecallUsesIntentRanking(t *testing.T) {
 	}
 	if !strings.Contains(out, "\tmissing_tags=auth\tmissing_tags_truncated=false\tsupporting_facts=f_1,f_2") {
 		t.Fatalf("candidate row lost match signals:\n%s", out)
+	}
+	if !strings.Contains(out, "\tsource_changed=false\tcontent_changed=true\ttactic_reference=true") {
+		t.Fatalf("candidate row lost state flags or tactic reference:\n%s", out)
 	}
 }
 

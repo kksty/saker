@@ -11,9 +11,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// fakeLedger is the read side of a project ledger. The projection is not
-// allowed to write through it, so a fake is enough and keeps these tests free
-// of a database.
 type fakeLedger struct {
 	runs    map[string]model.Run
 	runIDs  []string
@@ -87,8 +84,6 @@ func (f *fakeLedger) GetAction(id string) (model.ExternalAction, bool) {
 	return action, ok
 }
 
-// fakeRuntime is the server's non-persisted browser view: a native command in
-// flight or an unconfirmed control marker.
 type fakeRuntime struct {
 	active  map[string]bool
 	pending map[string]bool
@@ -101,7 +96,6 @@ func (f *fakeRuntime) BrowserControlPending(accessID string) (bool, error) {
 	return f.pending[accessID], f.err[accessID]
 }
 
-// accessRoot creates a temp project case root with a fake `.access/` tree.
 func accessRoot(t *testing.T) string {
 	t.Helper()
 	return t.TempDir()
@@ -152,7 +146,6 @@ func TestBrowserProjectionStatesFreeHeldBusyAndRecovery(t *testing.T) {
 	runtime := &fakeRuntime{active: map[string]bool{}}
 	service := &Service{Cases: cases, Ledger: ledger, Runtime: runtime}
 
-	// No lease: the site is free, but that is never a claim that it is safe.
 	rows, err := service.List("", model.ResourceKindBrowser)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +155,6 @@ func TestBrowserProjectionStatesFreeHeldBusyAndRecovery(t *testing.T) {
 		t.Fatalf("free browser = %+v", free)
 	}
 
-	// A live holder run makes it held; Version is the lease id fence.
 	lease := mustAcquire(t, cases, entry.ID, access.BrowserLease{
 		Owner: "pt_in_one", RunID: "r_live", IntentID: "in_one", Generation: 1,
 	})
@@ -178,7 +170,6 @@ func TestBrowserProjectionStatesFreeHeldBusyAndRecovery(t *testing.T) {
 		t.Fatalf("held browser = %+v", held)
 	}
 
-	// A native command in flight is busy even while the holder run is live.
 	runtime.active[entry.ID] = true
 	rows, err = service.List("", model.ResourceKindBrowser)
 	if err != nil {
@@ -189,8 +180,6 @@ func TestBrowserProjectionStatesFreeHeldBusyAndRecovery(t *testing.T) {
 	}
 	runtime.active[entry.ID] = false
 
-	// The holder ended: no auto-release, the site projects recovery and the
-	// lease file is still there.
 	if err := access.ReleaseBrowser(cases, entry.ID, lease.ID, access.BrowserLease{
 		Owner: "pt_in_one", RunID: "r_live", IntentID: "in_one", Generation: 1,
 	}); err != nil {
@@ -240,7 +229,6 @@ func TestUnconfirmedBrowserCommandProjectsRecoveryWithoutRewritingTheLease(t *te
 	if row.State != model.ResourceStateRecovery {
 		t.Fatalf("pending control state = %q", row.State)
 	}
-	// Both the lease and the marker are the operator's to resolve, not ours.
 	current, err := access.Get(cases, entry.ID)
 	if err != nil || current.Lease == nil {
 		t.Fatalf("lease changed: %+v %v", current.Lease, err)
@@ -258,7 +246,6 @@ func TestStaleHolderCannotReleaseOrOverwriteANewerLeaseWithTheSameGeneration(t *
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Attempts can repeat, so generation 2 is legal for the next holder too.
 	second := mustAcquire(t, cases, entry.ID, access.BrowserLease{
 		Owner: "pt_in_two", RunID: "r_two", IntentID: "in_two", Generation: 2,
 	})
@@ -282,19 +269,12 @@ func TestStaleHolderCannotReleaseOrOverwriteANewerLeaseWithTheSameGeneration(t *
 	}
 }
 
-// Ownership must be self-consistent: a lease whose recorded direction disagrees
-// with its holder run, or that is no longer the direction's current run, is not
-// reported as effectively held. It becomes recovery (operator must confirm the
-// site is idle) instead of silently granting or hiding the resource.
 func TestBrowserProjectionFlagsInconsistentHolderIdentity(t *testing.T) {
 	cases := accessRoot(t)
-	// Case 1: the lease names in_a, its holder run belongs to in_b.
 	mismatch := newBrowser(t, cases, "in_a")
 	mustAcquire(t, cases, mismatch.ID, access.BrowserLease{
 		Owner: "pt_in_a", RunID: "r_foreign", IntentID: "in_a", Generation: 1,
 	})
-	// Case 2: lease matches the holder run, but the direction moved on to a
-	// newer run (handoff/retry): the old lease is not its current site.
 	stale := newBrowser(t, cases, "in_c")
 	mustAcquire(t, cases, stale.ID, access.BrowserLease{
 		Owner: "pt_in_c", RunID: "r_old", IntentID: "in_c", Generation: 1,
@@ -392,10 +372,6 @@ func TestUnknownActionStaysUnknownAndReadsCreateNoReplay(t *testing.T) {
 	if len(ledger.actions) != 1 || len(ledger.actIDs) != 1 {
 		t.Fatalf("reads mutated the action ledger: %+v", ledger.actions)
 	}
-	// The operation name is a label; the result text and idempotency key are not
-	// projected, so an unknown result cannot be mistaken for a recorded fact. The
-	// recorded entity travels with the row: it is the same identity the board
-	// joins facts on (an unrecorded entity stays absent, never invented).
 	if row := findResource(t, mustList(t, service, ""), "action:ax_1"); row.Detail["name"] != "deploy" || row.Detail["entity_ref"] != "host:10.0.0.5" {
 		t.Fatalf("detail = %+v", row.Detail)
 	}
@@ -466,7 +442,6 @@ func TestMaterialProjectionIsFreeAndNeverExposesSecretBytes(t *testing.T) {
 	if strings.Contains(string(encoded), "super-secret-cookie") {
 		t.Fatal("material projection leaked the material bytes")
 	}
-	// The browser identity for the same access id does not exist.
 	if _, ok, err := service.Get("browser:" + entry.ID); err != nil || ok {
 		t.Fatalf("state material projected as a browser: %v %v", ok, err)
 	}

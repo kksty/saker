@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// roundTripFunc lets a test answer an HTTP request without a socket.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -32,9 +31,6 @@ func withAgentsClient(t *testing.T, rt http.RoundTripper) {
 	t.Cleanup(func() { agentsHTTPClient = prev })
 }
 
-// The management call is the third path to the host, and a stalled dial there
-// failed a round before one byte of the request was written (2026-11-22:
-// `aop: 列出 agent 失败：Post … connectex …`). Only the connect phase repeats.
 func TestAgentsRetriesADialTimeout(t *testing.T) {
 	var calls int32
 	withAgentsClient(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -57,8 +53,6 @@ func TestAgentsRetriesADialTimeout(t *testing.T) {
 	}
 }
 
-// A refusal is final; so is a read timeout *after* the request went out: the
-// host may have acted on it, and repeating a POST would then be a duplicate.
 func TestAgentsDoesNotRetryAfterTheRequestWasWritten(t *testing.T) {
 	cases := []struct {
 		name string
@@ -86,8 +80,6 @@ func TestAgentsDoesNotRetryAfterTheRequestWasWritten(t *testing.T) {
 	}
 }
 
-// An answered request is never repeated, whatever the status: the host has
-// already made a statement.
 func TestAgentsDoesNotRetryAnAnsweredRequest(t *testing.T) {
 	var calls int32
 	withAgentsClient(t, roundTripFunc(func(*http.Request) (*http.Response, error) {

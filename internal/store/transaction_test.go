@@ -143,7 +143,6 @@ func TestInterruptedHandoffRecoveryRequiresExplicitRetry(t *testing.T) {
 	}
 }
 
-
 func TestOldRunSettlementCannotConsumeHandoffWait(t *testing.T) {
 	for _, terminal := range []string{model.RunDone, model.RunCanceled, model.RunFailed} {
 		t.Run(terminal, func(t *testing.T) {
@@ -176,8 +175,6 @@ func TestOldRunSettlementCannotConsumeHandoffWait(t *testing.T) {
 			if saved.HandoffOperation == "" || saved.Wait == nil || saved.Handoff.Wait.Operator.Response != "anonymous only" {
 				t.Fatalf("saved=%+v", saved)
 			}
-			// Neither the returned immutable handoff nor its nested receipt can
-			// mutate the durable snapshot while the new run consumes the wait.
 			saved.Handoff.Wait.Operator.Response = "mutated"
 			cur, _ := s.GetIntent(in.ID)
 			if cur.Handoff.Wait.Operator.Response != "anonymous only" {

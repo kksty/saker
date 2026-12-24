@@ -60,11 +60,6 @@ func TestEchoRoundTrip(t *testing.T) {
 	}
 }
 
-// 2026-11-29: one aop.traffic.Flow event carrying an 8 MiB heapdump body was
-// 8,389,810 bytes. The old 8 MiB cap rejected that frame with "帧长度不合法",
-// killing the AOP connection; every auto-resume replayed the same backlog and
-// died before the run could start. A flow just over that old cap must now
-// round-trip, because the harness is allowed to send it.
 func TestFlowEventOverOldCapRoundTrips(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := Upgrade(w, r)
@@ -88,7 +83,7 @@ func TestFlowEventOverOldCapRoundTrips(t *testing.T) {
 	}
 	defer c.Close()
 
-	payload := make([]byte, 8<<20+4<<10) // 8,392,704 bytes; the field event was 8,389,810
+	payload := make([]byte, 8<<20+4<<10)
 	if err := c.WriteMessage(payload); err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +96,6 @@ func TestFlowEventOverOldCapRoundTrips(t *testing.T) {
 	}
 }
 
-// The raised cap is still a cap: a frame that declares more than MaxMessage is
-// rejected from its header, before the payload allocates, so a broken peer
-// cannot grow the client heap.
 func TestFrameOverMaxMessageIsRejected(t *testing.T) {
 	a, b := net.Pipe()
 	defer a.Close()
@@ -111,8 +103,8 @@ func TestFrameOverMaxMessageIsRejected(t *testing.T) {
 	c := &Conn{conn: a, br: bufio.NewReader(a), client: false}
 	go func() {
 		head := make([]byte, 10)
-		head[0] = 0x82 // FIN + binary frame
-		head[1] = 0x7F // 64-bit length follows
+		head[0] = 0x82
+		head[1] = 0x7F
 		binary.BigEndian.PutUint64(head[2:], uint64(MaxMessage)+1)
 		_, _ = b.Write(head)
 	}()
@@ -142,11 +134,9 @@ func TestPingIsAnsweredTransparently(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		// Server sends a ping, then a text message: the client must skip the
-		// ping without surfacing it.
 		_ = c.writeFrame(opPing, []byte("are you there"))
 		_ = c.WriteMessage([]byte("after-ping"))
-		_, _ = c.ReadMessage() // wait for the pong (or the close)
+		_, _ = c.ReadMessage()
 	}))
 	defer srv.Close()
 
@@ -167,8 +157,6 @@ func TestPingIsAnsweredTransparently(t *testing.T) {
 }
 
 func TestServerRejectsMaskedClientFrame(t *testing.T) {
-	// A server that receives a masked frame is being spoken to by a client that
-	// got its role backwards; the connection must fail loudly, not decode junk.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := Upgrade(w, r)
 		if err != nil {
@@ -188,16 +176,12 @@ func TestServerRejectsMaskedClientFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	// Hand-write an unmasked frame: that is exactly the server's rule being
-	// broken from the client side.
 	c.mu.Lock()
 	_, _ = c.conn.Write([]byte{0x81, 0x02, 'h', 'i'})
 	c.mu.Unlock()
 	time.Sleep(100 * time.Millisecond)
 }
 
-// A peer that stops reading must not block Write forever (and, through the
-// write mutex, must not block Close either).
 func TestWriteTimesOutWhenPeerDoesNotRead(t *testing.T) {
 	old := writeTimeout
 	writeTimeout = 80 * time.Millisecond
@@ -226,7 +210,7 @@ func TestCloseDoesNotWaitForAStalledWrite(t *testing.T) {
 	defer b.Close()
 	c := &Conn{conn: a}
 	go func() { _ = c.WriteBinary(make([]byte, 1<<20)) }()
-	time.Sleep(20 * time.Millisecond) // let the write take the mutex
+	time.Sleep(20 * time.Millisecond)
 
 	start := time.Now()
 	_ = c.Close()
@@ -235,8 +219,6 @@ func TestCloseDoesNotWaitForAStalledWrite(t *testing.T) {
 	}
 }
 
-// A host that accepts the TCP connection and never answers the upgrade must not
-// hold the caller past the handshake deadline (DialContext only covers connect).
 func TestDialHandshakeIsBounded(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -249,7 +231,7 @@ func TestDialHandshakeIsBounded(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		time.Sleep(2 * time.Second) // accept, never respond
+		time.Sleep(2 * time.Second)
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
@@ -263,17 +245,12 @@ func TestDialHandshakeIsBounded(t *testing.T) {
 	}
 }
 
-// closePayload builds the body of a close frame: a 2-byte code then UTF-8 text.
 func closePayload(code int, text string) []byte {
 	p := make([]byte, 2, 2+len(text))
 	binary.BigEndian.PutUint16(p, uint16(code))
 	return append(p, text...)
 }
 
-// A peer that ends the stream on purpose says why. That fact has to survive the
-// read path: flattening a close frame into io.EOF made an intentional shutdown
-// and a broken link indistinguishable, which is the whole point of keeping the
-// code and text.
 func TestCloseFrameKeepsThePeersReason(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := Upgrade(w, r)
@@ -301,13 +278,11 @@ func TestCloseFrameKeepsThePeersReason(t *testing.T) {
 	if closed.Code != 1001 || closed.Text != "host closing" {
 		t.Fatalf("close = %d %q", closed.Code, closed.Text)
 	}
-	// Callers that only care that the stream ended keep working.
 	if !errors.Is(err, io.EOF) {
 		t.Fatal("a close frame stopped being end-of-stream for errors.Is(err, io.EOF)")
 	}
 }
 
-// An empty close payload carries no code; RFC 6455 names that 1005, not 0.
 func TestEmptyCloseFrameIsCode1005(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := Upgrade(w, r)
@@ -337,8 +312,6 @@ func TestEmptyCloseFrameIsCode1005(t *testing.T) {
 	}
 }
 
-// A close frame ends that connection, not the endpoint. Every AOP attempt dials
-// fresh, so a close path that poisoned the next Dial would break the retry.
 func TestDialAfterPeerCloseStillConnects(t *testing.T) {
 	var mu sync.Mutex
 	conns := 0
@@ -395,12 +368,6 @@ func TestDialAfterPeerCloseStillConnects(t *testing.T) {
 	}
 }
 
-// dialTestServer is how the ws tests open a real socket. This host drops SYNs
-// for seconds at a time (measured 2-12s, idle machine included), and "the test
-// server is up but the connect timed out" is not a fact about the code under
-// test. Only the connect phase is retried, with the shared testutil budget: a
-// handshake answer, a close frame or a protocol error still fails on the first
-// attempt — TestDialHandshakeIsBounded deliberately keeps its bare Dial.
 func dialTestServer(t *testing.T, ctx context.Context, srv *httptest.Server) (*Conn, error) {
 	t.Helper()
 	return testutil.RetryConnect(t, "ws dial", func() (*Conn, error) {
@@ -408,9 +375,6 @@ func dialTestServer(t *testing.T, ctx context.Context, srv *httptest.Server) (*C
 	})
 }
 
-// The helper exists so a stalled first connect does not fail the test: install a
-// dialer that drops the first SYN and check the handshake still completes, on a
-// second attempt. Without the retry this test hangs on the synthetic timeout.
 func TestDialTestServerRetriesAStalledFirstConnect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := Upgrade(w, r)

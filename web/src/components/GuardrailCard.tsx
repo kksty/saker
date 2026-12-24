@@ -24,19 +24,6 @@ import type {
   OperatorInboxGuardrail,
 } from '@/lib/types'
 
-/**
- * Tool-approval (guardrail/JEV) card.
- *
- * The host holds an intercepted tool call until the operator answers; the
- * console only relays that question. "Unavailable" and "never checked" are
- * configuration states, so they render muted with the server's reason — never
- * in the error colour, and never as "there is nothing to approve".
- *
- * Reads are explicit: the inbox card mounts with `autoLoad`, while a run page
- * exposes this as an entry ("读取待审批项") so merely selecting a settled run
- * does not dial its host. Every resolve asks for a second confirmation and
- * then refreshes both the pending list and the inbox projection.
- */
 export function GuardrailCard({
   session,
   summary,
@@ -44,18 +31,10 @@ export function GuardrailCard({
   onChanged,
   onLocateCall,
 }: {
-  /** Restrict the read to one session (run page). Omitted = every live session. */
   session?: string
-  /** The inbox's cached projection, shown before/without a host read. */
   summary?: OperatorInboxGuardrail
   autoLoad?: boolean
-  /** Reload the owner's inbox after a resolve or a read. */
   onChanged?: () => void
-  /**
-   * Point the owner at the raw call in a run's event stream. Undefined = the
-   * owner has no stream to point into; a pending item without a call id cannot
-   * be located and gets no button (never a guessed neighbour).
-   */
   onLocateCall?: (target: { callID: string; sessionID: string }) => void
 }) {
   const [requested, setRequested] = useState(autoLoad)
@@ -66,11 +45,6 @@ export function GuardrailCard({
     [requested, session ?? ''],
   )
   const data = pending.data ?? null
-  // A read that came back without a state (an older host, or a response the
-  // console cannot classify) must not erase what the inbox summary already
-  // knows: the badge would then say 不可用 while the line under it says
-  // 「还没有读取过」 — two answers to one question. Prefer whichever source
-  // actually answered, field by field.
   const state = data?.state || summary?.state
   const count = data?.count ?? summary?.count ?? 0
   const partial = data?.state === 'available' && data.sessions?.some((entry) => entry.state === 'unavailable')
@@ -227,14 +201,6 @@ export function GuardrailCard({
   )
 }
 
-/**
- * Inline approve/reject for one reviewed tool call surfaced by the event stream
- * (`guardrail_review` with state=pending). The pending read is explicit: the
- * event alone cannot promise the host still waits for an answer, so the
- * operator asks once and only then gets the same confirmation dialog the
- * approval card uses. Without a session/operation id the caller renders the
- * row read-only instead of mounting this.
- */
 export function GuardrailApprovalButtons({
   sessionID,
   operationID,
@@ -246,7 +212,6 @@ export function GuardrailApprovalButtons({
   tool?: string
   onChanged?: () => void
 }) {
-  // undefined = not checked yet, null = checked but no longer pending.
   const [item, setItem] = useState<GuardrailPendingItem | null | undefined>(undefined)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
@@ -321,12 +286,6 @@ export function GuardrailApprovalButtons({
   )
 }
 
-/**
- * Second confirmation for one approval. The stakes are asymmetric: the dialog
- * opens on Cancel, shows the exact tool/arguments being allowed, and the
- * destructive (reject) action is styled as such. A 409 is rendered as the
- * host's answer with its reason, not as a generic network failure.
- */
 function GuardrailResolveDialog({
   item,
   approve,

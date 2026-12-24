@@ -12,10 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The HAR import is an admission path: it records a preserved copy plus the
-// SHA-256 of the admitted bytes, and every derived fact points at that row.
-// Overwriting the capture afterwards cannot change what the import proved
-// (F2/D150).
 func TestImportPreservesTheCaptureBytes(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -57,8 +53,6 @@ func TestImportPreservesTheCaptureBytes(t *testing.T) {
 		}
 	}
 
-	// Overwrite the capture with same-length different bytes; the ledger still
-	// proves the bytes that were imported.
 	rewritten := bytes.Repeat([]byte("X"), len(original))
 	if err := os.WriteFile(capture, rewritten, 0o644); err != nil {
 		t.Fatal(err)

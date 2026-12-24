@@ -1,9 +1,5 @@
 package api
 
-// Token summaries. Every run contributes once: the subtree total is the
-// union of the root intent and all descendants by run id, never a sum of
-// per-level sums. Missing usage remains explicitly unknown.
-
 import (
 	"net/http"
 

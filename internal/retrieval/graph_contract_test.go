@@ -11,8 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// graphLedger is the shared fixture constructor: a real SQLite ledger in a temp
-// dir, closed with the test. The tests below only use recorded ledger fields.
 func graphLedger(t *testing.T) *store.Store {
 	t.Helper()
 	s := ledger(t)
@@ -61,15 +59,12 @@ func graphPageMeta(page GraphPage) map[string]FactMeta {
 	return out
 }
 
-// structural fixture: P (depth 1) produces f1 (depth 2); child C (depth 3, via
-// premise f1 and parent P) produces f2 (depth 4); f3 has no producer (depth 1).
 type structuralFixture struct {
 	producer, child model.Intent
 	premise, output factRef
 	orphan          factRef
 }
 
-// factRef is a tiny wrapper so the fixture reads by role, not raw struct.
 type factRef struct {
 	ID string
 }
@@ -99,8 +94,6 @@ func buildStructuralFixture(t *testing.T, s *store.Store) structuralFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two passes mirror the two recorded fields: the premise and parent depth
-	// are both ledger state (model.ts computes max of both).
 	producer = setIntentCreatedAt(t, s, producer.ID, at(0), nil)
 	child = setIntentCreatedAt(t, s, child.ID, at(10), func(in *model.Intent) {
 		in.FromFactIDs = []string{premiseFact.ID}
@@ -111,17 +104,10 @@ func buildStructuralFixture(t *testing.T, s *store.Store) structuralFixture {
 	}
 }
 
-// Structural order pages by chain depth, not by node type: a premise fact sits
-// one depth above the intent citing it and a produced fact one depth below its
-// producer, so any page prefix is a legal subgraph — an intent never appears
-// before (or without) its premise facts. The order must be a total order inside
-// one snapshot, cursor-stable, and the default stays id-lexicographic.
 func TestGraphStructuralOrderPagesByChainDepthDeterministically(t *testing.T) {
 	s := graphLedger(t)
 	fx := buildStructuralFixture(t, s)
 
-	// Expected walk: f3 (depth 1, no producer), P (depth 1 intent), f1 (depth 2
-	// premise), C (depth 3 intent, premise f1 and parent P), f2 (depth 4 output).
 	want := []graphNodeKind{
 		{"fact", fx.orphan.ID}, {"intent", fx.producer.ID},
 		{"fact", fx.premise.ID}, {"intent", fx.child.ID},
@@ -159,11 +145,6 @@ func TestGraphStructuralOrderPagesByChainDepthDeterministically(t *testing.T) {
 		t.Fatalf("cursor walk = %v, want %v (depth asc, same-depth fact/intent/goal, created_at desc, id)", first, want)
 	}
 
-	// The page-1 acceptance property: the first page can carry a depth-1 intent
-	// together with the depth-2 fact it produced, so buildGraph has no missing
-	// premise to draw as a boundary "expand" node. (GraphPage exposes typed
-	// slices, so compare contents per type; the cross-type order is the walk
-	// asserted above.)
 	prefix, err := Graph(s, GraphQuery{Order: GraphOrderStructural, Limit: 3, MaxBytes: 256 << 10})
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +162,6 @@ func TestGraphStructuralOrderPagesByChainDepthDeterministically(t *testing.T) {
 		t.Fatalf("first walk prefix = %v, want %v", first[:3], want[:3])
 	}
 
-	// Total order: a premise precedes its intent and a produced fact follows its
-	// producer, so a cursor prefix is always a legal subgraph.
 	pos := map[string]int{}
 	for i, node := range first {
 		pos[node.kind+":"+node.id] = i
@@ -197,7 +176,6 @@ func TestGraphStructuralOrderPagesByChainDepthDeterministically(t *testing.T) {
 		t.Fatalf("the producing intent did not precede its produced fact: %v", first)
 	}
 
-	// One full page keeps the same order inside each typed slice.
 	one, err := Graph(s, GraphQuery{Order: GraphOrderStructural, Limit: 100, MaxBytes: 256 << 10})
 	if err != nil {
 		t.Fatal(err)
@@ -209,8 +187,6 @@ func TestGraphStructuralOrderPagesByChainDepthDeterministically(t *testing.T) {
 		t.Fatalf("structural intents = %v, want %v", got, wantIntents)
 	}
 
-	// Default (no order) stays the historical id-lexicographic order: the agent
-	// contract must not change.
 	def, err := Graph(s, GraphQuery{Limit: 100, MaxBytes: 256 << 10})
 	if err != nil {
 		t.Fatal(err)
@@ -245,8 +221,6 @@ func TestGraphRecentOrderIsCreatedAtDescendingWithUndatedLast(t *testing.T) {
 	}
 }
 
-// pin and reference are distinct recorded fields and must both survive edge
-// assembly, including when the same fact is recorded in both lists.
 func TestGraphPinAndReferenceEdgesCoexist(t *testing.T) {
 	s := graphLedger(t)
 	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
@@ -284,8 +258,6 @@ func TestGraphPinAndReferenceEdgesCoexist(t *testing.T) {
 	if got := edgeKinds(both.ID); !containsString(got, "pin") || !containsString(got, "reference") {
 		t.Fatalf("fact recorded as both pin and reference lost one edge: %v", got)
 	}
-	// Both endpoint facts are part of the full snapshot, so both are reachable
-	// in the page — a pin is not swallowed by the reference stream.
 	shown := map[string]bool{}
 	for _, f := range page.Facts {
 		shown[f.ID] = true
@@ -297,12 +269,10 @@ func TestGraphPinAndReferenceEdgesCoexist(t *testing.T) {
 	}
 }
 
-// The graph projection removes the body before the byte budget is measured and
-// reports the counts in fact_meta, without claiming a `details` truncation.
 func TestGraphProjectionTrimsFactsBeforeBudgetAndKeepsCounts(t *testing.T) {
 	s := graphLedger(t)
 	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
-	combined := strings.Repeat("长", 30000) // ~90KB of doc, over the per-node budget
+	combined := strings.Repeat("长", 30000)
 	big, err := s.AddFact(model.Fact{
 		IntentID:           producer.ID,
 		Kind:               "vuln",
@@ -323,7 +293,6 @@ func TestGraphProjectionTrimsFactsBeforeBudgetAndKeepsCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Full mode must have exercised a body truncation: the fixture is valid.
 	full, err := Graph(s, GraphQuery{Limit: 100, MaxBytes: 16384})
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +337,6 @@ func TestGraphProjectionTrimsFactsBeforeBudgetAndKeepsCounts(t *testing.T) {
 	if got.Title != "big finding" || got.ClaimVersion == 0 || got.Withdrawn() || got.Proof != "dynamic" || got.EntityRef != "host:web" || got.IntentID != producer.ID || got.CreatedAt.IsZero() {
 		t.Fatalf("projection dropped a kept field: %+v", got)
 	}
-	// "Not in this projection" is a contract, not a data gap: no details entry.
 	for _, d := range page.Details {
 		if d.ID == "fact:"+big.ID {
 			t.Fatalf("projection wrote a details omission for the graph body trim: %+v", d)
@@ -383,8 +351,6 @@ func TestGraphProjectionTrimsFactsBeforeBudgetAndKeepsCounts(t *testing.T) {
 	}
 }
 
-// Under the same byte budget the projection must fit strictly more facts than
-// the full body page: that is the point of trimming before measuring bytes.
 func TestGraphProjectionBuysMoreFactsPerByteBudget(t *testing.T) {
 	s := graphLedger(t)
 	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
@@ -415,9 +381,6 @@ func TestGraphProjectionBuysMoreFactsPerByteBudget(t *testing.T) {
 	}
 }
 
-// needs_review means "the newest review proved an older claim": a reviewed
-// current claim is clean, an upgraded claim is stale, a never-reviewed fact
-// carries reviewed_claim_version=0.
 func TestGraphFactMetaNeedsReviewTracksClaimVersion(t *testing.T) {
 	s := graphLedger(t)
 	current, _ := s.AddFact(model.Fact{Kind: "note", Title: "reviewed current", EvidenceIDs: []string{"ev_a"}})
@@ -449,9 +412,6 @@ func TestGraphFactMetaNeedsReviewTracksClaimVersion(t *testing.T) {
 	}
 }
 
-// Totals count the ids selected by this query (the whole graph when roots are
-// empty; the reached subgraph when rooted), which is what batch paging uses to
-// decide "all intents are loaded".
 func TestGraphTotalsCountSelectedNodes(t *testing.T) {
 	s := graphLedger(t)
 	a, _ := s.CreateIntent(model.Intent{Title: "a"})
@@ -534,10 +494,6 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
-// projection=graph may ask for a page far larger than the historical 256 KiB
-// ceiling: the console reads the whole ledger as one snapshot and a big page
-// turns that read into a few requests instead of dozens. The raised cap is
-// scoped to that projection; every other read keeps the 256 KiB ceiling.
 func TestGraphProjectionPageBudgetAboveHistoricalCeiling(t *testing.T) {
 	s := graphLedger(t)
 	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
@@ -582,10 +538,6 @@ func TestGraphProjectionPageBudgetAboveHistoricalCeiling(t *testing.T) {
 	}
 }
 
-// The projection may ask for more rows per page than the historical 500 clamp:
-// the console reads the whole snapshot in one open and a small page count is the
-// point. The byte budget still bounds the page, and the non-projected read keeps
-// the historical clamp.
 func TestGraphProjectionHonoursLargerRowBudget(t *testing.T) {
 	s := graphLedger(t)
 	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})

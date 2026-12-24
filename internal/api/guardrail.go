@@ -1,19 +1,5 @@
 package api
 
-// Guardrail (tool approval) API.
-//
-// Guardrail is a separate AOP namespace: a policy can hold a tool call and ask
-// the operator to approve or reject it. The control plane only relays that
-// question to the console and the answer back to the host — it never executes
-// the tool and it never decides on its own. The whole route is operator-only:
-// a harness session approving its own intercepted tool call would defeat the
-// policy.
-//
-// Nothing here writes the ledger schema. A pending read and a resolve are run
-// events in the existing journal (kind=guardrail), which is where an operator
-// auditing one run already looks; a project with no live run simply has no
-// journal and gets the process log instead.
-
 import (
 	"context"
 	"encoding/json"
@@ -29,9 +15,6 @@ import (
 	"github.com/kksty/saker/internal/aop/guardrail"
 )
 
-// guardrailPendingView is one pending tool call as the console renders it. The
-// arguments are opaque provider JSON: they are relayed only when valid, never
-// re-encoded through a guessed schema.
 type guardrailPendingView struct {
 	OperationID   string          `json:"operation_id"`
 	CallID        string          `json:"call_id,omitempty"`
@@ -44,7 +27,6 @@ type guardrailPendingView struct {
 	ExpiresAt     *time.Time      `json:"expires_at,omitempty"`
 }
 
-// guardrailSessionState is one session's read result in a fan-out response.
 type guardrailSessionState struct {
 	SessionID string `json:"session_id"`
 	State     string `json:"state"`
@@ -52,12 +34,6 @@ type guardrailSessionState struct {
 	Count     int    `json:"count"`
 }
 
-// guardrailPendingResponse is the one answer of GET /api/guardrail/pending.
-// State is "available" (the host answered; the list may still be empty) or
-// "unavailable" (no host, no guardrail namespace, or every session read
-// failed) with a reason. It is a read projection: HTTP 200 either way, like the
-// tools catalogue, so the console renders a state instead of treating "no
-// guardrail configured" as a failure.
 type guardrailPendingResponse struct {
 	State     string                  `json:"state"`
 	Reason    string                  `json:"reason,omitempty"`
@@ -68,9 +44,6 @@ type guardrailPendingResponse struct {
 	Sessions  []guardrailSessionState `json:"sessions,omitempty"`
 }
 
-// guardrailResolveResponse is the answer of POST /api/guardrail/resolve. State
-// is "resolved", "failed" (the host refused: not pending / wrong session) or
-// "unavailable" (no host or namespace). The action never silently succeeds.
 type guardrailResolveResponse struct {
 	State       string `json:"state"`
 	Reason      string `json:"reason,omitempty"`
@@ -80,24 +53,19 @@ type guardrailResolveResponse struct {
 	Attempts    int    `json:"attempts"`
 }
 
-// guardrailJournalEvent is one run-journal line. kind=guardrail keeps it apart
-// from model/tool events while reusing the run's existing audit file.
 type guardrailJournalEvent struct {
 	Kind        string    `json:"kind"`
 	At          time.Time `json:"at"`
-	Action      string    `json:"action"` // pending_read|pending_unavailable|resolve|resolve_failed
+	Action      string    `json:"action"`
 	SessionID   string    `json:"session_id"`
 	OperationID string    `json:"operation_id,omitempty"`
 	Approve     *bool     `json:"approve,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
 	Attempts    int       `json:"attempts,omitempty"`
 	RunID       string    `json:"run_id,omitempty"`
-	V           int       `json:"v,omitempty"` // stamped by runJournal.append
+	V           int       `json:"v,omitempty"`
 }
 
-// guardrailPending handles GET /api/guardrail/pending?session=<id>. Without a
-// session it reads every live run's session, which is what the inbox badge
-// needs; with one it reads exactly that session (the run page).
 func (s *Server) guardrailPending(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		writeJSON(w, http.StatusForbidden, map[string]any{
@@ -116,9 +84,6 @@ func (s *Server) guardrailPending(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// readGuardrailPending performs the bounded host reads. Every session is read
-// once (no polling): a blocked turn waits for the operator, so the read either
-// sees it or reports why it could not.
 func (s *Server) readGuardrailPending(ctx context.Context, sessions []string) guardrailPendingResponse {
 	resp := guardrailPendingResponse{Pending: []guardrailPendingView{}, CheckedAt: time.Now()}
 	if len(sessions) == 0 {
@@ -152,8 +117,6 @@ func (s *Server) readGuardrailPending(ctx context.Context, sessions []string) gu
 			state.State = "unavailable"
 			state.Reason = guardrailUnavailableReason(read.Err)
 			reasons = append(reasons, read.SessionID+"："+state.Reason)
-			// One journal line per failed read: it is the audit trail of "the
-			// control plane tried to ask and why it could not".
 			s.appendGuardrailJournal(read.SessionID, guardrailJournalEvent{
 				Kind: "guardrail", At: time.Now(), Action: "pending_unavailable",
 				SessionID: read.SessionID, Reason: state.Reason, Attempts: 1,
@@ -191,9 +154,6 @@ type guardrailSessionRead struct {
 	Err       error
 }
 
-// readGuardrailSession dials the node that owns the session and lists pending
-// reviews. The connection is closed immediately: an approval is a management
-// query, not a subscription, so no watch is left behind.
 func (s *Server) readGuardrailSession(ctx context.Context, sessionID string) guardrailSessionRead {
 	read := guardrailSessionRead{SessionID: sessionID}
 	run, _ := s.runForSession(sessionID)
@@ -249,9 +209,6 @@ func guardrailPendingItem(review *guardrail.Review, sessionID string) guardrailP
 	return item
 }
 
-// guardrailResolve handles POST /api/guardrail/resolve. A missing approve field
-// is a 400: "reject" is an explicit decision, not the zero value of an omitted
-// one.
 func (s *Server) guardrailResolve(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		writeJSON(w, http.StatusForbidden, map[string]any{
@@ -335,8 +292,6 @@ func (s *Server) resolveGuardrail(ctx context.Context, sessionID, operationID st
 	return resp
 }
 
-// guardrailResolveFailure translates the host's refusal without hiding it: not
-// pending, expired and wrong-session are different operator problems.
 func guardrailResolveFailure(err error) string {
 	text := err.Error()
 	lower := strings.ToLower(text)
@@ -350,8 +305,6 @@ func guardrailResolveFailure(err error) string {
 	}
 }
 
-// guardrailUnavailableReason classifies a failed pending read for the console:
-// "no JEV" and "host down" need different operator actions.
 func guardrailUnavailableReason(err error) string {
 	if errors.Is(err, errNoHostLink) {
 		return err.Error()
@@ -368,9 +321,6 @@ func guardrailUnavailableReason(err error) string {
 	}
 }
 
-// appendGuardrailJournal records one attempt in the owning run's journal. A
-// session without a live run has no journal (the run already settled): that is
-// the process log's business, not an error the operator should see twice.
 func (s *Server) appendGuardrailJournal(sessionID string, ev guardrailJournalEvent) {
 	run, ok := s.runForSession(sessionID)
 	if !ok {
@@ -383,9 +333,6 @@ func (s *Server) appendGuardrailJournal(sessionID string, ev guardrailJournalEve
 	}
 }
 
-// noteGuardrailSnapshot keeps the last pending read for the operator inbox
-// projection. The inbox is a local read: it never dials the host itself, so a
-// console poll does not turn into N AOP reads per page.
 func (s *Server) noteGuardrailSnapshot(resp guardrailPendingResponse) {
 	s.guardrailMu.Lock()
 	defer s.guardrailMu.Unlock()
@@ -408,9 +355,6 @@ func (s *Server) noteGuardrailSnapshot(resp guardrailPendingResponse) {
 	}
 }
 
-// noteGuardrailResolved drops one resolved operation from the cached count. The
-// host is the authority; this only keeps the inbox badge from staying stale
-// until the next pending read.
 func (s *Server) noteGuardrailResolved(sessionID string) {
 	s.guardrailMu.Lock()
 	defer s.guardrailMu.Unlock()
@@ -424,9 +368,6 @@ func (s *Server) noteGuardrailResolved(sessionID string) {
 	}
 }
 
-// guardrailInboxView is the read-only projection operatorInbox merges. State is
-// "never_checked" until the console has called the pending endpoint at least
-// once; Pending is a count, not the list (the run page owns the details).
 func (s *Server) guardrailInboxView() operatorInboxGuardrail {
 	s.guardrailMu.Lock()
 	defer s.guardrailMu.Unlock()

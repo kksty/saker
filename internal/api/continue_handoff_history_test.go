@@ -1,16 +1,5 @@
 package api
 
-// A continued run on a replacement session used to render the handoff snapshot
-// again with the replacement heading: the same prompt carried「本轮续跑」and
-//「交接（新执行者）」side by side and presented the handoff-time wait as the
-// current one. The snapshot has to stay readable as history — which run this
-// session replaced, at which versions — while the current identity, source run,
-// premises and open items come from this round's task book and ledger.
-//
-// The fixture runs the real sequence: a handoff starts the replacement session,
-// the replacement settles, and only then does a continue run on the same
-// direction. The assertions compare the two delivered prompts.
-
 import (
 	"context"
 	"fmt"
@@ -53,8 +42,6 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A real unresolved external action keeps the wait not-ready, which is the
-	// boundary this case concerns: the handoff must not present it as current.
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
 		i.Status, i.RunID, i.Attempts = model.StatusRunning, src.ID, 1
 	}); err != nil {
@@ -71,8 +58,6 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 		t.Fatal(err)
 	}
 
-	// 1) The handoff starts the replacement session. It is this round's handoff,
-	// so the replacement block is correct here.
 	_, _, replacementID, err := s.HandoffIntent(context.Background(), in.ID, "", "接班说明：入口已确认，未决：凭据来源", 0)
 	if err != nil {
 		t.Fatalf("handoff: %v", err)
@@ -84,8 +69,6 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 			t.Fatalf("handoff round missing %q:\n%s", want, handoffPrompt)
 		}
 	}
-	// The fresh/reopen handoff path stores the old wait in the snapshot; it must
-	// be labelled as a handoff-time condition, not as this round's current wait.
 	for _, want := range []string{
 		"### 交接时记录的等待条件（本轮是否仍有效看当前输入）",
 		"交接时记录仍在等待：" + waited.ID,
@@ -99,8 +82,6 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 		t.Fatalf("fresh handoff round presents the snapshot wait as the current wait section:\n%s", handoffPrompt)
 	}
 
-	// 2) The replacement settles; the next turn is an ordinary continue on the
-	// same direction (same session marker on disk).
 	if err := s.CancelRun(replacementID); err != nil {
 		t.Fatalf("cancel replacement: %v", err)
 	}
@@ -110,8 +91,6 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 	})
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
-		// The test's own cancel is an operator-side stop; clear it so the next
-		// turn is the ordinary continue this case is about.
 		i.Status, i.RunID = model.StatusDone, replacementID
 		i.StoppedBy, i.StoppedReason = "", ""
 	}); err != nil {
@@ -149,8 +128,6 @@ func TestContinueAfterHandoffDescribesTheContinuationNotANewHandoff(t *testing.T
 			t.Fatalf("continuation lost its history/source attribution %q:\n%s", want, prompt)
 		}
 	}
-	// The old wait is history, not the current condition: it may only appear
-	// under the historical heading with an explicit disclaimer.
 	if !strings.Contains(prompt, "### 接班时的等待条件（历史，不代表本轮仍在等待）") ||
 		!strings.Contains(prompt, "接班时仍在等待："+waited.ID) ||
 		!strings.Contains(prompt, "以上是接班时的条件；本轮是否仍在等待、等待什么，以本轮输入与账本的当前记录为准。") {

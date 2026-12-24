@@ -1,14 +1,5 @@
 package decider
 
-// The commander round carries the board, and most of the board is a transcription
-// of a system the platform does not control: fact titles and summaries from an
-// executor reading a target, direction titles and messages written by peers. The
-// round now says what that text is worth before the board is dumped.
-//
-// Falsification: delete the boundary block before "## board\n" in
-// CommanderRoundPrompt and the assertions below fail. The position assertion is
-// separate on purpose — a boundary printed after the board is a comment.
-
 import (
 	"strings"
 	"testing"
@@ -34,8 +25,6 @@ func TestCommanderRoundMarksTheBoardAsMaterial(t *testing.T) {
 		}
 	}
 
-	// It must sit between the pointer entries and the board dump: after the board
-	// it would describe material the model has already read as plain input.
 	at := strings.Index(p, heading)
 	entries := strings.Index(p, "## 可续读入口")
 	if entries < 0 || at < 0 {

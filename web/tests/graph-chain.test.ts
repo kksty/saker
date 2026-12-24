@@ -1,8 +1,3 @@
-// 渗透链路（graph/chain.ts）。
-//
-// 判据（Chief 定的验收）：侧栏跳表行数 = 图上高亮的主干边数 + 1，且每一跳都说
-// 得清「上一跳怎么接过来的」。另外这条链一个节点喂给多个意图时，旁支必须留在
-// 图上、并且在跳表里数得出来——砍成单线就是把 DAG 读成了链表。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildGraph, indexGraph } from '../src/graph/model.ts'
@@ -40,8 +35,6 @@ function goal(over: Partial<Goal> = {}): Goal {
   return { id: 'g_1', statement: '达成目标', met: false, created_at: '2026-11-11T00:00:00Z', ...over }
 }
 
-/** 简报 → in_1 → f_out → in_2 → f_later；f_out 还被 in_3 消费（旁支），
- *  in_3 又产出 f_branch，f_branch 再被 in_4 消费——二跳之外的东西不该进旁支。 */
 function fixture() {
   return buildGraph(
     [
@@ -73,7 +66,6 @@ test('主干是一串有序跳：行数 = 主干边数 + 1', () => {
     chain.hops.map((hop) => hop.index),
     [1, 2, 3, 4, 5],
   )
-  // 侧栏行号与主干是同一份顺序：第 N 行就是 main 里的第 N 个节点。
   assert.deepEqual(
     chain.hops.map((hop) => hop.id),
     chain.main,
@@ -114,7 +106,6 @@ test('同一个事实喂给多个意图：旁支留在图上并数得出来', ()
   assert.ok(hop)
   assert.deepEqual(hop.otherUses.map((u) => u.id), ['s:in_3'])
   assert.equal(hop.otherUses[0].title, '另一条路')
-  // 旁支意图与它的产物都在次亮层，主干节点不混进去。
   assert.ok(chain.near.has('s:in_3'), '旁支意图留在图上')
   assert.ok(chain.near.has('f:f_branch'), '旁支意图的产物也留在图上')
   for (const id of chain.main) assert.equal(chain.near.has(id), false, `主干节点 ${id} 不算旁支`)
@@ -127,10 +118,8 @@ test('旁支只到一跳：邻域含旁支意图与它的产物，不含二跳�
   const model = fixture()
   const chain = chainView(model, 'f:f_later')
   assert.ok(chain)
-  // 一跳：f_out 还被 in_3 消费，in_3 的产物 f_branch 也在旁支里。
   assert.equal(chain.near.has('s:in_3'), true, '旁支意图在邻域')
   assert.equal(chain.near.has('f:f_branch'), true, '旁支意图的产物在邻域')
-  // 二跳之外：f_branch 的消费者 in_4 与它产出的 f_deep 不进邻域，也不进主干。
   assert.equal(chain.near.has('s:in_4'), false, '旁支再往下的意图不进旁支')
   assert.equal(chain.near.has('f:f_deep'), false, '二跳产物不进旁支')
   assert.equal(chain.main.includes('s:in_4'), false, '也不进主干')
@@ -149,7 +138,6 @@ test('没有上游的节点只有简报这一跳，未知 id 不造链', () => {
 })
 
 test('主路径视图只保留相邻的前提和产出，连在路径两端的额外边也不画', () => {
-  // Filtering only node IDs left cross-links between retained nodes on screen.
   const base = fixture()
   const model = indexGraph(base.nodes, [
     ...base.edges,

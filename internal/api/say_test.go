@@ -42,8 +42,6 @@ func TestSayIntentDeliversIntoLiveRun(t *testing.T) {
 	if post.EventID != id {
 		t.Fatalf("say id = %q, IOA application id = %q", id, post.EventID)
 	}
-	// The say is one IOA record: there is no ledger message row and no second
-	// copy of the history in the intent. The intent only keeps the counter.
 	if _, ok := s.Store.MessageByID(id); ok {
 		t.Fatalf("say message %q was written to the ledger", id)
 	}
@@ -70,8 +68,6 @@ func TestSayIntentHasNoHardCapAndMissingSession(t *testing.T) {
 		t.Fatalf("say_count = %d, want 6", after.SayCount)
 	}
 
-	// A run without a trajectory pointer cannot be interrupted; it must not
-	// fall back to a fresh dispatch.
 	pending, err := s.Store.CreateIntent(model.Intent{Title: "没有会话", Description: "d"})
 	if err != nil {
 		t.Fatal(err)

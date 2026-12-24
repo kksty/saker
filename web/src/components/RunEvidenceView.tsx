@@ -1,16 +1,3 @@
-// What one run actually read, frozen at dispatch.
-//
-// A run carries two version maps from PrepareRunInput (internal/store/input.go):
-//   - premise_claim_versions: for the hard premises (from_fact_ids), the
-//     assertion version a reviewer would need to reproduce the conclusion;
-//   - context_fact_versions: for explicit references/pins, the ledger record
-//     revision the dispatch snapshot held — a reading pointer, not a premise.
-// The maps are frozen when the run is dispatched, so later edits never rewrite
-// them. The view is read-only: editing context is a separate explicit act.
-//
-// An absent map (old run) is not the same as an empty map (run recorded that it
-// had nothing): versionSetState keeps them distinguishable instead of printing
-// "0 versions" for both. The pure helpers live in lib/run-evidence.ts.
 import { Badge } from '@cyber/ui'
 import {
   evidenceVersionHint,

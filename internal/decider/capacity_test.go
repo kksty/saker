@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/board"
 )
 
-// The commander used to learn a project was full only from a 409 after its
-// decision. The round now carries the same running/limit reading admission
-// compares. A caller without a reading (nil) must get no line: an invented
-// "unknown" number would be worse than silence.
 func TestCommanderRoundPromptStatesCapacity(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -35,8 +31,6 @@ func TestCommanderRoundPromptStatesCapacity(t *testing.T) {
 	}
 }
 
-// The runner reads the callback at the start of every round, so a cap changed
-// from the console reaches the next prompt. Nil means no reading, not zero.
 func TestRunnerPassesCapacityReadingIntoTheRoundPrompt(t *testing.T) {
 	st := newStore(t)
 	var prompt string

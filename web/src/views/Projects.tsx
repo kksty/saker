@@ -35,13 +35,6 @@ import {
 } from '@/lib/project-transfer'
 import type { ProjectInfo, SkippedProject, VulnLibraryQuarantine } from '@/lib/types'
 
-/**
- * Data-root directories that did not load. This is a standing notice, not a
- * toast: the project stays missing until someone fixes or moves the directory,
- * so every visit must say so — no dismiss button, nothing that auto-hides. The
- * rest of the instance is unaffected, and the loader never deletes or rewrites
- * the directory, so the notice also says what was *not* done to it.
- */
 export function SkippedProjectsNotice({ skipped }: { skipped: SkippedProject[] }) {
   if (skipped.length === 0) return null
   return (
@@ -71,13 +64,6 @@ export function SkippedProjectsNotice({ skipped }: { skipped: SkippedProject[] }
   )
 }
 
-/**
- * The vuln-library index was set aside at boot. This hides no project, but it
- * does make every 漏洞 search return nothing — an operator who is not told reads
- * that as "the library has no entries", which is a different fact. The file was
- * renamed rather than truncated or deleted, so the notice also says where it
- * went and that the ledger's facts are untouched.
- */
 export function VulnLibraryQuarantineNotice({ quarantine }: { quarantine?: VulnLibraryQuarantine | null }) {
   if (!quarantine) return null
   return (
@@ -121,9 +107,7 @@ export function Projects({
   loading,
 }: {
   projects: ProjectInfo[]
-  /** Data-root directories that failed to load; empty on a healthy instance. */
   skipped?: SkippedProject[]
-  /** A vuln-library index set aside at boot; null on a healthy boot. */
   quarantine?: VulnLibraryQuarantine | null
   current: string
   onChanged: () => void
@@ -135,15 +119,9 @@ export function Projects({
   const [editing, setEditing] = useState<ProjectInfo | null>(null)
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null)
-  // Whole-project transfer: export downloads one .sakerproj; import uploads one.
-  // Large files are streamed by the browser, never parsed in the page.
   const [exporting, setExporting] = useState('')
   const [importing, setImporting] = useState(false)
   const [transferError, setTransferError] = useState('')
-  // The export result stays on this page as a readable receipt (package name,
-  // generated time, counts, known gaps). The import receipt is stored under the
-  // imported project id and rendered by the project shell after the redirect,
-  // so the missing list is still there once the page changes.
   const [localImport, setLocalImport] = useState<ProjectTransferReceipt | null>(null)
   const [exportReceipt, setExportReceipt] = useState<ProjectTransferReceipt | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -162,9 +140,6 @@ export function Projects({
     searchInput.current?.focus()
   }
 
-  // The brief and the constraint document are read here, not written: their one
-  // write entry is the project's 项目文档 page (PUT /api/documents/{kind} with a
-  // revision), so this dialog only shows the three documents and links there.
   const [docs, setDocs] = useState<DocumentsResponse | null>(null)
   const [docsError, setDocsError] = useState('')
   function openScope(p: ProjectInfo) {
@@ -197,12 +172,7 @@ export function Projects({
     setExportReceipt(null)
     try {
       const res = await api.exportProject(p.id)
-      // The server generated the package. Record what the manifest said BEFORE
-      // asking the browser for the attachment: the response cannot tell this
-      // page whether the file was saved, and the receipt must not pretend it can.
       setExportReceipt(buildExportReceipt(p, res, true))
-      // The endpoint answers with a download path; the browser saves the
-      // attachment and stays on this page.
       window.location.assign(api.projectExportURL(res.name))
     } catch (e) {
       setTransferError(errorText(e))
@@ -217,13 +187,9 @@ export function Projects({
     setTransferError('')
     try {
       const res = await api.importProject(file)
-      // Keep the receipt across the redirect: the project page reads it from
-      // sessionStorage and shows it (including the known-missing list) until
-      // the operator dismisses it. A rejected archive throws above and never
-      // reaches this line, so the error stays visible on this page.
       const receipt = buildImportReceipt(res)
       let stored = false
-      try { stored = saveTransferReceipt(window.sessionStorage, receipt) } catch { /* storage getter denied */ }
+      try { stored = saveTransferReceipt(window.sessionStorage, receipt) } catch {   }
       onChanged()
       if (!stored) {
         setLocalImport(receipt)
@@ -294,11 +260,9 @@ export function Projects({
           </section>
         )}
 
-        {/* Above the list on purpose: a missing project must be read before the
-            operator starts wondering why the count is short. */}
+        { }
         <SkippedProjectsNotice skipped={skipped} />
-        {/* Same reason: empty vuln searches are the other thing the operator
-            would misread as data loss. */}
+        { }
         <VulnLibraryQuarantineNotice quarantine={quarantine} />
 
         <section aria-labelledby="project-list-heading" aria-busy={loading || refreshing}>

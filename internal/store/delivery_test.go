@@ -7,9 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// An unacknowledged delivery is a global demand only when its retry backoff has
-// elapsed. The schedule (attempts + next retry) is ledger memory, so it survives
-// a restart: otherwise every restart would replay the same page immediately.
 func TestDeliveryRetryScheduleGatesGlobalAttention(t *testing.T) {
 	s := open(t)
 	now := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
@@ -17,8 +14,6 @@ func TestDeliveryRetryScheduleGatesGlobalAttention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A delivery that was never shown is due: it exists precisely because no
-	// round has handed it to the model yet.
 	if a := s.CommanderAttentionAt(now); len(a.Reasons) != 1 || a.Reasons[0].Code != "context_unacknowledged" {
 		t.Fatalf("an unshown delivery was not due: %+v", a)
 	}
@@ -125,8 +120,6 @@ func TestDeliveryRunBindingSurvivesRestartAndRequiresCurrentPage(t *testing.T) {
 	}
 }
 
-// The backoff doubles per unacknowledged showing and caps, so the heartbeat is
-// bounded but never abandons the delivery.
 func TestDeliveryRetryDelayDoublesAndCaps(t *testing.T) {
 	cases := []struct {
 		attempts int

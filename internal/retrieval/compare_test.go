@@ -14,12 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The batch-6 contract is a read-side one: two recorded assertions are put side
-// by side, and only a record whose own field names both sides is a direct
-// comparison basis. These tests pin the four answers the console must not blur:
-// same-fact versions, direct shared citations, indirect graph reach, and a gap
-// with no relation at all.
-
 func openCompareStore(t *testing.T) *store.Store {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
@@ -30,10 +24,6 @@ func openCompareStore(t *testing.T) *store.Store {
 	return s
 }
 
-// TestCompareSameFactVersionsKeepJudgmentsOnTheirOwnVersion is the "同一事实
-// v1→v2" acceptance sample. Failure mode it guards: a compare that reads the
-// live reviews list would show the v1 pass as the current assertion's verdict,
-// or a side that reads the live row would show v2 content under the v1 heading.
 func TestCompareSameFactVersionsKeepJudgmentsOnTheirOwnVersion(t *testing.T) {
 	dir := t.TempDir()
 	s, err := store.Open(filepath.Join(dir, "ledger.sqlite"))
@@ -56,18 +46,15 @@ func TestCompareSameFactVersionsKeepJudgmentsOnTheirOwnVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// v1 judgment: a pass that names the assertion version it proved.
 	v1Review, err := s.ReviewFact(model.Review{FactID: fact.ID, Verdict: "pass", Notes: "旧版重跑一致"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A claim change is a new assertion version; the old review stays on v1.
 	if _, err := s.UpdateFact(fact.ID, func(f *model.Fact) {
 		f.Summary, f.Doc, f.EvidenceIDs = "新结论", "新正文", []string{ev2.ID}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// An attempt record on v2 must stay an attempt, never become the verdict.
 	if _, err := s.ReviewFact(model.Review{
 		FactID: fact.ID, Kind: model.ReviewKindAttempt, Verdict: "needs_evidence",
 		Diagnostic: "复核运行没有交出可用判定",
@@ -92,14 +79,12 @@ func TestCompareSameFactVersionsKeepJudgmentsOnTheirOwnVersion(t *testing.T) {
 	if right.Assertion == nil || right.Assertion.Summary != "新结论" || right.Assertion.Doc != "新正文" {
 		t.Fatalf("右侧新版正文未按 v2 读取: %+v", right.Assertion)
 	}
-	// Old evidence stays with its own version, not the live evidence set.
 	if len(left.Evidence) != 1 || left.Evidence[0].ID != ev1.ID {
 		t.Fatalf("左侧原件 = %+v, want only %s", left.Evidence, ev1.ID)
 	}
 	if len(right.Evidence) != 1 || right.Evidence[0].ID != ev2.ID {
 		t.Fatalf("右侧原件 = %+v, want only %s", right.Evidence, ev2.ID)
 	}
-	// The v1 pass is the v1 side's judgment only.
 	if len(left.Reviews) != 1 || left.Reviews[0].ID != v1Review.ID || left.Reviews[0].Verdict != "pass" {
 		t.Fatalf("左侧有效判断 = %+v, want the v1 pass", left.Reviews)
 	}
@@ -112,24 +97,17 @@ func TestCompareSameFactVersionsKeepJudgmentsOnTheirOwnVersion(t *testing.T) {
 	if len(right.ReviewAttempts) != 1 || right.ReviewAttempts[0].IsJudgment() {
 		t.Fatalf("未交卷尝试 = %+v, want exactly one non-judgment", right.ReviewAttempts)
 	}
-	// History stays the existing paged read, with both versions listed.
 	if left.History.Query != "/api/facts/"+fact.ID+"/history" {
 		t.Fatalf("历史入口 = %q", left.History.Query)
 	}
 	if len(left.History.Versions) != 2 || left.History.Versions[0] != 1 || left.History.Versions[1] != 2 {
 		t.Fatalf("历史版本 = %v, want [1 2]", left.History.Versions)
 	}
-	// The fact deep link carries the assertion version so a reader returns to
-	// exactly this version, and the producing intent stays reachable.
 	if len(left.Links) == 0 || left.Links[0].Kind != "fact" || left.Links[0].ClaimVersion != 1 {
 		t.Fatalf("事实深链 = %+v, want claim_version 1", left.Links)
 	}
 }
 
-// TestCompareMarksSharedCitationAsDirect is the "两条事实有同时引用双方的记录"
-// sample: one intent's from/context fields plus its note plus the handoff must
-// be the only direct basis; each mention carries the assertion versions the
-// record bound.
 func TestCompareMarksSharedCitationAsDirect(t *testing.T) {
 	s := openCompareStore(t)
 	producerA, err := s.CreateIntent(model.Intent{Title: "产出 A"})
@@ -159,12 +137,10 @@ func TestCompareMarksSharedCitationAsDirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A one-sided citation must stay out of the direct basis.
 	onlyA, err := s.CreateIntent(model.Intent{Title: "只引用 A", ContextFactIDs: []string{fA.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A handoff snapshot names both facts and binds their assertion versions.
 	now := time.Now()
 	if _, err := s.UpdateIntent(shared.ID, func(in *model.Intent) {
 		in.HandoffVersion = 1
@@ -216,8 +192,6 @@ func TestCompareMarksSharedCitationAsDirect(t *testing.T) {
 	if handoffMention.ClaimVersions[fA.ID] != fA.ClaimVersion || handoffMention.ClaimVersions[fB.ID] != fB.ClaimVersion {
 		t.Fatalf("交接版本 = %+v", handoffMention.ClaimVersions)
 	}
-	// Shared records are the direct basis; each side's own producer intent is
-	// only a one-sided citation.
 	sharedIDs := map[string]bool{}
 	for _, m := range out.Direct.Shared {
 		sharedIDs[m.RecordType+"/"+m.RecordID] = true
@@ -233,10 +207,6 @@ func TestCompareMarksSharedCitationAsDirect(t *testing.T) {
 	}
 }
 
-// TestCompareWithoutSharedRecordShowsGapOnly is the "无共同引用" sample. It pumps
-// every accidental-relationship generator a naive implementation might use —
-// identical titles, a body that mentions the other id — and requires that none of
-// them is upgraded to a relation or a "矛盾" conclusion.
 func TestCompareWithoutSharedRecordShowsGapOnly(t *testing.T) {
 	s := openCompareStore(t)
 	inA, err := s.CreateIntent(model.Intent{Title: "甲方向"})
@@ -256,7 +226,6 @@ func TestCompareWithoutSharedRecordShowsGapOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Omitting both selectors compares the current assertion with itself.
 	same, err := Compare(s, CompareQuery{LeftID: fA.ID, RightID: fA.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -281,11 +250,9 @@ func TestCompareWithoutSharedRecordShowsGapOnly(t *testing.T) {
 	if !strings.Contains(joined, "未找到同时引用双方的记录") {
 		t.Fatalf("缺口未点名缺双方引用: %v", out.Gaps)
 	}
-	// Same title and the body mention are retained as material/clue only.
 	if len(out.Hints) != 1 || out.Hints[0].Kind != "body_id_mention" || out.Hints[0].Verified {
 		t.Fatalf("正文提及应只作未核实线索: %+v", out.Hints)
 	}
-	// The read must not turn absence of a relation into a verdict about the facts.
 	raw, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
@@ -295,10 +262,6 @@ func TestCompareWithoutSharedRecordShowsGapOnly(t *testing.T) {
 	}
 }
 
-// TestCompareWithoutSharedRecordShowsIndirectGraphPathOnly guards the middle
-// case: no record names both, but a recorded mount/produce chain connects them.
-// It must be labelled indirect with its path, not promoted to a direct basis and
-// not treated as a disagreement.
 func TestCompareWithoutSharedRecordShowsIndirectGraphPathOnly(t *testing.T) {
 	s := openCompareStore(t)
 	seed, err := s.CreateIntent(model.Intent{Title: "种子"})
@@ -349,9 +312,6 @@ func TestCompareWithoutSharedRecordShowsIndirectGraphPathOnly(t *testing.T) {
 	}
 }
 
-// TestCompareWithdrawnSideKeepsOriginalAndReason is the "一侧撤回" sample: the
-// row, its text and its originals stay readable, the withdrawal reason is shown,
-// and the side is marked as unusable as a current basis — without deleting it.
 func TestCompareWithdrawnSideKeepsOriginalAndReason(t *testing.T) {
 	s := openCompareStore(t)
 	inA, err := s.CreateIntent(model.Intent{Title: "已撤回方向"})
@@ -401,11 +361,6 @@ func TestCompareWithdrawnSideKeepsOriginalAndReason(t *testing.T) {
 	}
 }
 
-// TestCompareEvidenceStatusAndUnattributedOriginals covers the batch-4 material
-// boundaries: multiple originals cannot be attributed to one condition, a
-// referenced original with no ledger row is a gap, a missing file / digest
-// mismatch / missing digest are named, and a version that the journal does not
-// have stays unknown instead of borrowing the current row.
 func TestCompareEvidenceStatusAndUnattributedOriginals(t *testing.T) {
 	dir := t.TempDir()
 	s, err := store.Open(filepath.Join(dir, "ledger.sqlite"))
@@ -444,8 +399,6 @@ func TestCompareEvidenceStatusAndUnattributedOriginals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The row records a digest but the file was never written: the original is
-	// missing while the ledger row still exists.
 	evMissingFile, err := s.AddEvidence(model.Evidence{IntentID: "in_a", URI: "in_a/gone.txt", Name: "gone.txt", Digest: sum("gone-bytes")})
 	if err != nil {
 		t.Fatal(err)
@@ -504,7 +457,6 @@ func TestCompareEvidenceStatusAndUnattributedOriginals(t *testing.T) {
 			t.Fatalf("缺口缺 %q: %v", want, out.Gaps)
 		}
 	}
-	// A version the journal never recorded is unknown, not the current row.
 	unknown, err := Compare(s, CompareQuery{LeftID: fact.ID, RightID: other.ID, LeftClaim: 99})
 	if err != nil {
 		t.Fatal(err)
@@ -517,7 +469,6 @@ func TestCompareEvidenceStatusAndUnattributedOriginals(t *testing.T) {
 	}
 }
 
-// All readers need totals, including the one that never clips the lists.
 func TestCompareImpactCounts(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "i", FromFactIDs: []string{"a"}}}, Goals: []model.Goal{{ID: "g", From: []string{"a"}}}}
 	v := compareGraphReach(db, "a", "b").LeftImpact
@@ -526,7 +477,6 @@ func TestCompareImpactCounts(t *testing.T) {
 	}
 }
 
-// A title edit after journal initialization cannot date the original assertion.
 func TestCompareBaselineThenRename(t *testing.T) {
 	f := model.Fact{ID: "a", ClaimVersion: 1}
 	rows := []compareJournalRow{{Decoded: true, Fact: f, Operation: "baseline"}, {Decoded: true, Fact: f, Operation: "update", At: time.Now()}}
@@ -536,7 +486,6 @@ func TestCompareBaselineThenRename(t *testing.T) {
 	}
 }
 
-// Legacy receipts name a fact without identifying an assertion.
 func TestCompareLegacyReviewVersion(t *testing.T) {
 	db := store.DB{Reviews: []model.Review{{ID: "r", FactID: "a", Verdict: "pass"}}}
 	d := scanCompareDirect(db, "a", "a", 1)
@@ -545,7 +494,6 @@ func TestCompareLegacyReviewVersion(t *testing.T) {
 	}
 }
 
-// Neither a clipped list nor a bounded path search covers the entire ledger.
 func TestCompareLimitsAreVisible(t *testing.T) {
 	r := CompareResult{Left: CompareSide{FactID: "a"}, Right: CompareSide{FactID: "b"}, Indirect: &CompareIndirect{}, Direct: CompareDirect{Truncated: true, SharedCount: 101, Shared: []CompareMention{{}}}}
 	gaps := compareGaps(r)

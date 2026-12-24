@@ -6,9 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The ledger's usage row is the same shape for every purpose. The mapping must
-// keep the breakdown and the completeness signal intact: a result the harness
-// measured is not confused with one it never reported.
 func TestUsageOfMapsProviderObservations(t *testing.T) {
 	res := Result{
 		InputTokens: 40, OutputTokens: 9, CachedInputTokens: 12, CacheWriteTokens: 2,
@@ -24,14 +21,11 @@ func TestUsageOfMapsProviderObservations(t *testing.T) {
 }
 
 func TestUsageOfKeepsUnknownUnknown(t *testing.T) {
-	// Nothing was measured: Known=false and no fabricated zero counters.
 	if got := UsageOf(Result{}); got.Known || got != (model.Usage{}) {
 		t.Fatalf("empty result = %+v, want an unknown usage row", got)
 	}
 }
 
-// The model name comes only from the harness's session report; any other event
-// text is not a model binding.
 func TestSessionModelOnlyReadsSessionStarted(t *testing.T) {
 	if got := SessionModel(Event{Kind: KindSession, Text: "deepseek-flash"}); got != "deepseek-flash" {
 		t.Fatalf("SessionModel = %q", got)

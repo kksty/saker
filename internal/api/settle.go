@@ -8,34 +8,17 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// settleable reports the states a declared completion may start from. A live
-// direction is excluded on purpose: its run still owns the result, and writing
-// done under it would be overwritten when the run finishes.
 func settleable(in model.Intent) bool {
 	switch in.Status {
 	case model.StatusParked:
 		return true
 	case model.StatusPending:
-		// A stopped direction or one whose last run failed waits in pending;
-		// the commander may decide the work visible in the record is enough. An
-		// idle pending row is not a completion candidate: nobody produced
-		// anything for it yet. An operator stop is refused by the handler, not
-		// here, so the refusal can name it.
 		return in.StoppedBy != "" || in.StoppedReason != ""
 	default:
 		return false
 	}
 }
 
-// settleIntent lets the commander close a direction that no run closed: the
-// attempt failed, the review failed, the direction was parked, or it was
-// stopped before it could report. The completion is declared, not produced —
-// DoneDeclaredBy keeps that provenance on the row, and the note plus the cited
-// evidence are what make the judgement auditable later.
-//
-// Only the operator and the harness commander reach this route; executors have
-// no write route on the project mux. The operator's stop is never flipped by
-// the commander: that is the same rule as retry (stopped_by_operator).
 func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
@@ -143,11 +126,6 @@ func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("settle", id, note)
-	// A settled direction will not consume its children's results, and settling
-	// does not go through the lifecycle that normally orphans them: fail the
-	// unstarted ones here, exactly as parking does.
-	// A waiting parent reads the child's terminal state, so a declared done has
-	// to run the same evaluation a finished run would.
 	s.pump()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settled": true, "intent_id": id, "done_by": actor,
@@ -155,7 +133,6 @@ func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// uniqueRefs trims, drops empties and keeps the first occurrence of every id.
 func uniqueRefs(ids []string) []string {
 	out := make([]string, 0, len(ids))
 	seen := make(map[string]struct{}, len(ids))

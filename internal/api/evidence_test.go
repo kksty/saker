@@ -19,9 +19,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The old list returned every row. Traversal must stay stable across equal
-// timestamps and a new admission ahead of the cursor, including old rows
-// without a source run or digest.
 func TestListEvidencePaginationAndFilters(t *testing.T) {
 	st, mux, _ := newEvidenceTestMux(t)
 	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -72,9 +69,6 @@ func TestListEvidencePaginationAndFilters(t *testing.T) {
 	if len(referenced.Evidence) != 1 || referenced.Evidence[0].ID != a.ID {
 		t.Fatalf("referenced page: %+v", referenced)
 	}
-	// The evidence row carries the reverse index of the facts that cite it, so
-	// the console's 关联事实 column is a read, not a client-side join. It is
-	// derived per response; the stored evidence row is unchanged.
 	rowsRes := evidenceGET(t, mux, "/api/evidence?intent=in_1&run=r1&referenced=true")
 	defer rowsRes.Body.Close()
 	var rows struct {
@@ -113,8 +107,6 @@ func TestListEvidencePaginationAndFilters(t *testing.T) {
 	}
 }
 
-// The shared preview needs a byte-integrity result even when HEAD is used for
-// an image or PDF and the browser never exposes the body to the console.
 func TestServeEvidenceReportsIntegrityForRangeAndHead(t *testing.T) {
 	st, mux, root := newEvidenceTestMux(t)
 	verified := addEvidenceFile(t, st, root, "report.pdf", "report.pdf", "application/pdf", []byte("report"))
@@ -156,9 +148,6 @@ func TestServeEvidenceReportsIntegrityForRangeAndHead(t *testing.T) {
 	}
 }
 
-// TestServeEvidenceDistinguishesEscapeFromMissing pins the two refusals the API
-// must not merge: a URI outside the case is 403 (our own ledger is wrong), a
-// vanished file is 404 (the run's bytes are gone).
 func TestServeEvidenceDistinguishesEscapeFromMissing(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -196,11 +185,6 @@ func TestServeEvidenceDistinguishesEscapeFromMissing(t *testing.T) {
 	}
 }
 
-// evidenceGET drives one request through the mux in-process. These tests pin
-// the handler contract — status, headers and the exact bytes of the served
-// file — and a loopback listener adds no coverage while tying the test to the
-// host's loopback stack (docs/01-architecture.md §9). WebSocket tests keep a
-// real listener: an upgrade cannot be recorded without a connection.
 func evidenceGET(t *testing.T, mux http.Handler, target string) *http.Response {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -208,8 +192,6 @@ func evidenceGET(t *testing.T, mux http.Handler, target string) *http.Response {
 	return rec.Result()
 }
 
-// newEvidenceTestMux wires the same surface main uses: a real ServeMux with
-// the API routes, against a case root on disk.
 func newEvidenceTestMux(t *testing.T) (*store.Store, *http.ServeMux, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -227,8 +209,6 @@ func newEvidenceTestMux(t *testing.T) (*store.Store, *http.ServeMux, string) {
 	return st, mux, caseRoot
 }
 
-// addEvidenceFile writes rel under the case root and registers the row that
-// points at it, so tests exercise the real path resolution, not a fixture.
 func addEvidenceFile(t *testing.T, st *store.Store, caseRoot, rel, name, mimeType string, body []byte) model.Evidence {
 	t.Helper()
 	abs := filepath.Join(caseRoot, filepath.FromSlash(rel))
@@ -263,10 +243,6 @@ func getEvidence(t *testing.T, mux http.Handler, id, query string) (*http.Respon
 	return res, body
 }
 
-// TestServeEvidencePreviewsHTMLInline is the ordinary click path: an HTML
-// artifact (the ledger records it as application/octet-stream, as it does for
-// most real rows) must preview as source, never as a same-origin document and
-// never as a download.
 func TestServeEvidencePreviewsHTMLInline(t *testing.T) {
 	st, mux, caseRoot := newEvidenceTestMux(t)
 	body := []byte("<!doctype html><html><body><script>alert('same-origin')</script>证据</body></html>\n")
@@ -293,9 +269,6 @@ func TestServeEvidencePreviewsHTMLInline(t *testing.T) {
 	}
 }
 
-// TestServeEvidencePreviewsPlainTextInline keeps the preview default honest for
-// ordinary text: inline and nosniff, but no sandbox, which the console's own UI
-// does not need and which would be a lie about the content type.
 func TestServeEvidencePreviewsPlainTextInline(t *testing.T) {
 	st, mux, caseRoot := newEvidenceTestMux(t)
 	body := []byte("hello 证据\nsecond line\n")
@@ -319,11 +292,6 @@ func TestServeEvidencePreviewsPlainTextInline(t *testing.T) {
 	}
 }
 
-// TestServeEvidenceAllowsSameOriginFraming pins the one embedding the console
-// needs: the preview sheet frames a PDF. The running instance wraps every
-// response in X-Frame-Options: DENY, and this handler writes SAMEORIGIN into the
-// same header map, so the frame is allowed while the console's own pages keep
-// DENY. A download is never framed, so it must not relax the policy.
 func TestServeEvidenceAllowsSameOriginFraming(t *testing.T) {
 	st, mux, caseRoot := newEvidenceTestMux(t)
 	body := []byte("%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n")
@@ -349,8 +317,6 @@ func TestServeEvidenceAllowsSameOriginFraming(t *testing.T) {
 	}
 }
 
-// TestServeEvidenceDownloadIsAttachment pins the explicit download path: only
-// ?download=1 turns the same bytes into a save, named after the evidence row.
 func TestServeEvidenceDownloadIsAttachment(t *testing.T) {
 	st, mux, caseRoot := newEvidenceTestMux(t)
 	body := []byte{0x89, 'P', 'N', 'G', 0x00, 0x1a, 0xff}
@@ -378,9 +344,6 @@ func TestServeEvidenceDownloadIsAttachment(t *testing.T) {
 	}
 }
 
-// TestServeEvidenceDownloadKeepsNonASCIIFilename pins RFC 5987 encoding: a name
-// with CJK chars and spaces must round-trip through the header, which only
-// works if it is emitted as filename* (no bare duplicate beside it).
 func TestServeEvidenceDownloadKeepsNonASCIIFilename(t *testing.T) {
 	st, mux, caseRoot := newEvidenceTestMux(t)
 	name := "报告 截图 1.png"
@@ -403,9 +366,6 @@ func TestServeEvidenceDownloadKeepsNonASCIIFilename(t *testing.T) {
 	}
 }
 
-// TestServeEvidenceSandboxesDocumentTypes covers the classification itself:
-// the Mime and the extension are both untrusted inputs, and a document type
-// from either one must pin Content-Type and sandbox the preview.
 func TestServeEvidenceSandboxesDocumentTypes(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -441,9 +401,6 @@ func TestServeEvidenceSandboxesDocumentTypes(t *testing.T) {
 	}
 }
 
-// TestFactDetailExposesRefs is the operator-facing half of D44: a fact cited as
-// a URL (or a vanished file) has no evidence rows, so the only way a human can
-// see what it was based on is the fact's refs.
 func TestFactDetailExposesRefs(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

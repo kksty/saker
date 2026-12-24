@@ -1,18 +1,3 @@
-// Reading the console's native IOA conversation.
-//
-// A native observation is raw harness correspondence: the envelope says which
-// address delivered to which address, and a peer message carries a `[collab]`
-// prelude in front of its text so the receiving model knows who is speaking,
-// how to reply and which ledger row it belongs to. The console must not show
-// that prelude as prose: it is addressing metadata, the sentence after the
-// newline is the body.
-//
-// Addresses are resolved against three maps, in this order: harness sessions
-// (labelled with the intent title), project participants (commander /
-// pt_in_… ids) and the control plane's own IOA nodes. Anything left over is an
-// unregistered address and stays visibly unregistered instead of being dressed
-// up as a name.
-
 import type { IOARecord, Participant } from './types'
 
 export interface PeerPrelude {
@@ -24,32 +9,13 @@ export interface PeerPrelude {
   facts: string[]
 }
 
-// Every addressing line the control plane puts in front of injected bytes, in
-// the form the receiver's model sees it. They are all one line followed by the
-// body:
-//
-//   [collab] from=… to=… kind=… message_id=…     (harness peer messages)
-//   [消息] from=… kind=… message_id=…            (console delivery; mailbox.go
-//                                                formatInboxMessage, which puts
-//                                                the sender's origin note in
-//                                                full-width parens after from=)
-//   [机械通知] fact=… vN message_id=…            (ledger notice, no sender)
-//
-// A row the control plane put back on the queue is prefixed with `[重投] `.
 const COLLAB_PREFIX = '[collab]'
 const INBOX_PREFIX = '[消息]'
 const NOTICE_PREFIX = '[机械通知]'
 const REDELIVERY_PREFIX = '[重投] '
 
-/** The addressing form a record carries; `notice` has no sender. */
 export type RecordHeaderForm = 'collab' | 'inbox' | 'notice'
 
-/**
- * One parsed addressing header. Unlike `PeerPrelude` (the `[collab]` shape the
- * peer protocol defines), this covers every form the console has to read: the
- * raw view used to parse only `[collab]`, so a console delivery (`[消息]`) or a
- * notice kept its header as prose and lost its sender and message id.
- */
 export interface RecordHeader {
   form: RecordHeaderForm
   from: string
@@ -58,14 +24,11 @@ export interface RecordHeader {
   messageId: string
   inReplyTo: string
   facts: string[]
-  /** `[机械通知]` points at a fact record instead of a sender. */
   noticeFactId: string
   noticeVersion: number
-  /** The control plane re-queued the row after a failed run. */
   redelivered: boolean
 }
 
-/** `from=`/`to=` may carry a Chinese origin note in full-width parens. */
 function stripOriginNote(value: string): string {
   return value.replace(/（[^）]*）$/, '')
 }
@@ -98,24 +61,16 @@ function buildHeader(form: RecordHeaderForm, line: string, redelivered: boolean)
     header.noticeFactId = fields.get('fact') ?? ''
     const version = /(?:^|[ \t])v(\d+)(?:[ \t]|$)/.exec(line)
     if (version) header.noticeVersion = Number(version[1])
-    // A notice without its fact pointer is not ours; keep the text intact.
     if (!header.noticeFactId && !header.messageId) return null
     return header
   }
   header.from = stripOriginNote(fields.get('from') ?? '')
   if (form === 'collab') header.to = stripOriginNote(fields.get('to') ?? '')
   header.kind = fields.get('kind') ?? ''
-  // A header with no recognised field is somebody else's marker, not ours;
-  // keep the text intact rather than silently eating its first line.
   if (!header.from && !header.to && !header.kind && !header.messageId) return null
   return header
 }
 
-/**
- * Split one raw record's text into its addressing header (any of the forms the
- * console writes) and the body the model actually received. Text without a
- * recognised header is returned verbatim.
- */
 export function parseRecordText(text: string): { header: RecordHeader | null; body: string } {
   let rest = text
   let redelivered = false
@@ -140,7 +95,6 @@ export function parseRecordText(text: string): { header: RecordHeader | null; bo
   return { header, body }
 }
 
-/** Split a peer message into its `[collab]` prelude and the operator body. */
 export function parsePeerMessage(text: string): { peer: PeerPrelude | null; body: string } {
   if (!text.startsWith(COLLAB_PREFIX)) return { peer: null, body: text }
   const { header, body } = parseRecordText(text)
@@ -158,33 +112,26 @@ export function parsePeerMessage(text: string): { peer: PeerPrelude | null; body
 
 export type EndpointKind = 'session' | 'participant' | 'intent' | 'commander' | 'control' | 'unknown'
 
-/** One side of a record's direction, already resolved to something readable. */
 export interface Endpoint {
   id: string
   label: string
   kind: EndpointKind
-  /** Short form of the opaque id; never a substitute for the message id. */
   short: string
-  /** Tooltip: what this address is and how it was resolved. */
   hint: string
 }
 
 export interface RecordMaps {
   sessions: Record<string, string>
   participants: Participant[]
-  /** IOA node ids the control plane itself uses to deliver peer messages. */
   controlNodes: ReadonlySet<string>
 }
 
-/** Keep every opaque id on screen short but still comparable. */
 export function shortAddress(id: string, n = 10): string {
   if (!id) return '—'
 	if (/^(?:pt_)?[a-z]+_[a-z2-7]{10}$/.test(id)) return id
   return id.length > n ? `${id.slice(0, n)}…` : id
 }
 
-/** Stable identity of one raw IOA record: the application event id, else its
- *  transport id, else the observer sequence. */
 export function rawRecordKey(rec: IOARecord): string {
   return rec.envelope?.id || rec.ioa_message_id || String(rec.seq)
 }
@@ -209,17 +156,11 @@ function participantEndpoint(p: Pick<Participant, 'id' | 'title' | 'kind'>): End
   }
 }
 
-/**
- * Resolve one address. The order matters: a session label is the most precise
- * (it is the run the bytes landed in), a participant is the human-facing
- * identity. A control node identifies a transport address, not a participant.
- */
 export function resolveEndpoint(id: string, maps: RecordMaps): Endpoint {
   const session = maps.sessions[id]
   if (session) return sessionEndpoint(id, session)
   const person = maps.participants.find((p) => p.id === id)
   if (person) return participantEndpoint(person)
-  // Native delivery can address the direction directly, before it has a session.
   const direction = maps.participants.find((p) => p.kind === 'intent' && p.intent_id === id)
   if (direction || /^in_(?:[a-z2-7]{10}|[0-9a-f]{8})$/.test(id)) {
     return {
@@ -263,13 +204,6 @@ export function resolveEndpoint(id: string, maps: RecordMaps): Endpoint {
   }
 }
 
-/**
- * Which IOA nodes belong to the control plane? Every injected message is
- * formatted by saker before it is sent — peer messages get `[collab]`, console
- * deliveries `[消息]`, ledger notices `[机械通知]` — so a record carrying one of
- * those headers identifies a candidate transport node. The address alone does
- * not say which participant ultimately received a reply.
- */
 export function buildRecordMaps(
   sessions: Record<string, string>,
   participants: Participant[],
@@ -279,30 +213,23 @@ export function buildRecordMaps(
   for (const rec of records) {
     if (!rec.sender) continue
     const text = typeof rec.content?.text === 'string' ? rec.content.text : ''
-    // The prefix check keeps the old behaviour for a malformed `[collab]` (it is
-    // still saker's marker); the parser adds the two other forms.
     if (parseRecordText(text).header !== null || text.startsWith(COLLAB_PREFIX)) controlNodes.add(rec.sender)
   }
   return { sessions, participants, controlNodes }
 }
 
 export interface RecordView {
-  /** The `[collab]` prelude, when the record is a peer message. */
   peer: PeerPrelude | null
-  /** Any addressing header (`[collab]` / `[消息]` / `[机械通知]`), when present. */
   header: RecordHeader | null
   body: string
   from: Endpoint | null
   sender: ReturnType<typeof senderProvenance>
   to: Endpoint | null
   sameSession: boolean
-  /** Readable explanation of the source address, shown as `来源：…`. */
   fromDetail: string
-  /** Readable explanation of the target address, shown as `目标：…`. */
   toDetail: string
 }
 
-/** Sender nodes come from the IOA record; role names come from the message projection. */
 export function senderProvenance(sender: string | undefined, claimedName: string | undefined) {
   const node = sender?.trim() ?? ''
   return {
@@ -312,7 +239,6 @@ export function senderProvenance(sender: string | undefined, claimedName: string
   }
 }
 
-/** One-line operator explanation of a resolved address (`来源：…` / `目标：…`). */
 export function endpointDetail(endpoint: Endpoint): string {
   switch (endpoint.kind) {
     case 'session':
@@ -330,11 +256,6 @@ export function endpointDetail(endpoint: Endpoint): string {
   }
 }
 
-/**
- * Turn one raw record into the console's display model: readable direction,
- * separated body, and a plain-language note wherever the envelope alone does
- * not answer "who sent this to whom".
- */
 export function describeRecord(rec: IOARecord, maps: RecordMaps): RecordView {
   const text = typeof rec.content?.text === 'string' ? rec.content.text : JSON.stringify(rec.content ?? {})
   const { header, body } = parseRecordText(text)
@@ -366,7 +287,6 @@ export function describeRecord(rec: IOARecord, maps: RecordMaps): RecordView {
       : `控制台直投（消息头 from=${header.from}）`
     from.hint = `${from.hint}；IOA 记录没有来源会话，发送方由消息头 from= 声明`
   } else if (!from && header?.form === 'notice') {
-    // A ledger notice has no sender: it is a record change, not speech.
     fromDetail = '账本机械通知（ledger，无来源会话）'
   } else if (!from) {
     fromDetail = rec.sender ? `未标注（IOA 发送节点 ${shortAddress(rec.sender, 8)}）` : '未标注（IOA 记录没有来源会话）'
@@ -388,7 +308,6 @@ export function describeRecord(rec: IOARecord, maps: RecordMaps): RecordView {
   return { peer, header, body, from, sender, to, sameSession, fromDetail, toDetail }
 }
 
-/** Event kinds are protocol names; the console says what they mean in Chinese. */
 export function eventLabel(event: string): string {
   switch (event) {
     case 'message':
@@ -408,7 +327,6 @@ export function eventLabel(event: string): string {
   }
 }
 
-/** `kind` is sender-declared message semantics, not a role or an enum. */
 export function messageKindLabel(kind: string): string {
   switch (kind) {
     case 'instruction':
@@ -423,8 +341,6 @@ export function messageKindLabel(kind: string): string {
       return '结果回传'
     case 'note':
       return '备注'
-    // The operator-request round-trip is a control-plane message: the console
-    // shows what happened instead of the raw kind token.
     case 'operator_request_resolved':
       return '请求处理结果'
     default:
@@ -432,7 +348,6 @@ export function messageKindLabel(kind: string): string {
   }
 }
 
-/** Human-facing name for a project participant id, with the id as fallback. */
 export function participantName(id: string, people: Participant[]): string {
   if (!id) return '—'
   const person = people.find((p) => p.id === id)
@@ -442,16 +357,8 @@ export function participantName(id: string, people: Participant[]): string {
   return id
 }
 
-/** Who is speaking, for the chat row's identity mark. */
 export type ParticipantRole = 'operator' | 'commander' | 'executor'
 
-/**
- * Role of a participant id. The chat avatar must use this instead of the first
- * character of `participantName`: abbreviating 「操作员」 to one glyph prints
- * 「操」, which is a word nobody typed, and a direction title's first glyph says
- * nothing about who is speaking. The id and `kind` are the identity; the title
- * is only a display label.
- */
 export function participantRole(id: string, people: Participant[]): ParticipantRole {
   if (id === 'operator') return 'operator'
   if (id === 'commander') return 'commander'

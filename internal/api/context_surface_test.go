@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 )
 
-// A working-context delivery belongs to a harness session. A console request has
-// no session marker and no participant identity, so serving it as the commander
-// materialised a delivery nobody asked for; the heartbeat reads a due delivery as
-// unacknowledged work and buys a round, so merely inspecting the context from the
-// console could wake the commander and make it dispatch real work.
 func TestConsoleContextReadDoesNotQueueACommanderDelivery(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	if _, ok := st.PendingDelivery("commander"); ok {
@@ -28,9 +23,6 @@ func TestConsoleContextReadDoesNotQueueACommanderDelivery(t *testing.T) {
 	}
 }
 
-// ACK is the same session-only surface: a console ACK would clear the commander's
-// pending delivery and advance its attention checkpoint, silently swallowing the
-// events that page carried.
 func TestConsoleContextAckCannotClearACommanderDelivery(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	mux := requestMux(s)
@@ -50,9 +42,6 @@ func TestConsoleContextAckCannotClearACommanderDelivery(t *testing.T) {
 	}
 }
 
-// The commander session keeps its page: its identity is deliberately not mounted
-// on unscoped project reads, but the gate marks the surface. A second read replays
-// the same pending delivery instead of creating another one.
 func TestCommanderContextReadKeepsItsDelivery(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	mux := requestMux(s)
@@ -70,7 +59,6 @@ func TestCommanderContextReadKeepsItsDelivery(t *testing.T) {
 	}
 }
 
-// An executor reads its own direction's delivery, not the commander's.
 func TestExecutorContextReadIsScopedToItsDirection(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/context", nil)

@@ -62,15 +62,12 @@ func TestLeaderboardDecodesShellAndKeepsFailureAttributionHonest(t *testing.T) {
 	}
 }
 
-// The producer decodes the protocol's bytes at write time, so a tool_call
-// carries its arguments as the original JSON text.
 func TestToolCommandReadsPlainArguments(t *testing.T) {
 	text := `{"command":"curl example.test | katana"}`
 	raw := `{"tool_call":{"arguments":` + string(mustJSON(t, text)) + `}}`
 	if got := toolCommand(json.RawMessage(raw)); got != "curl example.test | katana" {
 		t.Fatalf("toolCommand(%s) = %q, want the command", raw, got)
 	}
-	// A JSON string that is not a tool-call body terminates instead of recursing.
 	if got := toolCommand(json.RawMessage(`{"arguments":"\"plain\""}`)); got != "" {
 		t.Fatalf("plain string arguments = %q, want empty", got)
 	}

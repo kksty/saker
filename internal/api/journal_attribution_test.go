@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A run whose dispatch dies before the harness says anything used to leave a
-// zero-byte journal. The TSecBench 2026-11-22 review package had three of them
-// (r_dhbjxdrdie, r_h43cm6mjqi, r_wohadshbzr), and the only evidence those runs
-// existed was the file's creation time. The first line fixes that: it names the
-// run, the intent, the writer's pid and where it was going to work.
 func TestNoteRunStartedIsTheFirstJournalLine(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, err := st.CreateIntent(model.Intent{Title: "started fixture"})
@@ -41,9 +36,6 @@ func TestNoteRunStartedIsTheFirstJournalLine(t *testing.T) {
 	}
 }
 
-// The ledger has carried Run.CancelCause all along, the journal did not: 29 of the
-// 49 cancelled runs in the package said only "canceled  context canceled". This is
-// the line that makes a cancellation attributable from the package alone.
 func TestNoteRunCancelCauseRecordsTheCause(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, err := st.CreateIntent(model.Intent{Title: "cancel fixture"})
@@ -64,8 +56,6 @@ func TestNoteRunCancelCauseRecordsTheCause(t *testing.T) {
 		t.Fatalf("journal = %v, want one run_cancel with cause %q", lines, model.CancelCauseWatchdog)
 	}
 
-	// A run with no recorded cause writes nothing: an invented cause is worse than
-	// no line, because the whole point of the line is attributability.
 	s2, st2 := newFocusTestServer(t)
 	in2, err := st2.CreateIntent(model.Intent{Title: "no cause"})
 	if err != nil {
@@ -83,9 +73,6 @@ func TestNoteRunCancelCauseRecordsTheCause(t *testing.T) {
 	}
 }
 
-// Restart cancels are written after the fact: the process that owned the journal is
-// gone, so Recover appends to the file on disk instead of going through a live
-// writer. 20 of the 49 cancelled runs in the package ended exactly this way.
 func TestAppendJournalOnDiskRecordsARestartCancel(t *testing.T) {
 	s, st := newFocusTestServer(t)
 	in, err := st.CreateIntent(model.Intent{Title: "recover fixture"})
@@ -98,7 +85,7 @@ func TestAppendJournalOnDiskRecordsARestartCancel(t *testing.T) {
 	}
 	openTestJournal(t, s, run.ID)
 	s.noteRunStarted(run.ID, in.ID, "dispatch", "")
-	s.closeJournal(run.ID) // the process died here: no writer, file ends mid-flight
+	s.closeJournal(run.ID)
 
 	if err := s.appendJournalOnDisk(run.ID, map[string]any{
 		"kind": "run_cancel", "cause": model.CancelCauseRestart, "source": "recover",
@@ -114,8 +101,6 @@ func TestAppendJournalOnDiskRecordsARestartCancel(t *testing.T) {
 		t.Fatalf("last line = %v, want run_cancel restart/recover", last)
 	}
 
-	// A journal that never existed can still be created: an orphan row without a log
-	// is exactly the case where the reviewer has nothing else.
 	orphan := run.ID + "_orphan"
 	if err := os.MkdirAll(filepath.Join(s.DataDir, "runs"), 0o755); err != nil {
 		t.Fatal(err)

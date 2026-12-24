@@ -7,22 +7,15 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A denied request has to read in the order the reader asks it: on which scope,
-// under which recorded conditions, with what result — and only then the prose.
-// Before this, the summary came first and the recorded result tag sat in the
-// evidence tail, so a 403 note read as a sentence and hid the condition it was
-// actually observed under.
 func TestRenderFactScopeConditionsResultBeforeSummary(t *testing.T) {
 	f := model.Fact{
-		ID:        "f_403",
-		Kind:      "note",
-		Title:     "匿名 GET /admin 被拒",
-		Summary:   "SUMMARY-AFTER-RESULT",
-		EntityRef: "host:10.0.0.5",
-		AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
-		Tags:      []string{"attempt", "result:denied"},
-		// Conditions only render when the row has evidence, which is the row
-		// shape this test pins.
+		ID:          "f_403",
+		Kind:        "note",
+		Title:       "匿名 GET /admin 被拒",
+		Summary:     "SUMMARY-AFTER-RESULT",
+		EntityRef:   "host:10.0.0.5",
+		AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
+		Tags:        []string{"attempt", "result:denied"},
 		EvidenceIDs: []string{"ev_anon"},
 	}
 
@@ -50,8 +43,6 @@ func TestRenderFactScopeConditionsResultBeforeSummary(t *testing.T) {
 			scope, condition, result, summary, got)
 	}
 
-	// A row with no recorded result must not gain a "结果：" line: absent stays
-	// absent, it is not rendered as an empty verdict.
 	noResult := f
 	noResult.Tags = []string{"attempt"}
 	if plain := renderFact(noResult, "auth=anonymous"); strings.Contains(plain, "结果：") {
@@ -59,10 +50,6 @@ func TestRenderFactScopeConditionsResultBeforeSummary(t *testing.T) {
 	}
 }
 
-// The form label reports what the writer declared and what the evidence
-// enumerates; it never changes whether the conclusion holds. The premise path
-// matters here: conditions come from the evidence rows, de-duplicated, so two
-// evidence rows captured under the same condition count as one.
 func TestRenderFactClaimFormLabels(t *testing.T) {
 	db := testDB()
 	db.Evidence = []model.Evidence{
@@ -115,8 +102,6 @@ func TestRenderFactClaimFormLabels(t *testing.T) {
 		t.Fatalf("the enumerated generalization was also marked 未枚举:\n%s", p)
 	}
 
-	// A row with no declared form is marked 形态未声明; an explicit observation
-	// carries no form label.
 	legacy := model.Fact{ID: "f_legacy", Kind: "vuln", Title: "旧观察"}
 	if got := renderFact(legacy); !strings.Contains(got, "【形态未声明】") ||
 		strings.Contains(got, "【泛化") || strings.Contains(got, "【假设】") {
@@ -127,8 +112,6 @@ func TestRenderFactClaimFormLabels(t *testing.T) {
 		t.Fatalf("explicit observation gained a form label:\n%s", got)
 	}
 
-	// Two evidence rows under the same recorded conditions are one condition:
-	// the count is de-duplicated, not the evidence-row count.
 	sameConditions := model.Fact{
 		ID: "f_dup", Kind: "vuln", Title: "同条件两次", ClaimForm: model.ClaimFormGeneralization,
 		EvidenceIDs: []string{"e_anon", "e_anon_2"},

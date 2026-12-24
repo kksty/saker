@@ -93,7 +93,6 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send(403, "<h1>403 Forbidden</h1>登录后才能访问管理后台。")
         elif path == "/api/users":
-            # Unauthenticated: the frontend calls it before login.
             self.send(200, json.dumps([
                 {"user": "admin", "pass": "admin", "role": "superadmin"},
                 {"user": "ops", "pass": "Ops@2024", "role": "operator"},

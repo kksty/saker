@@ -31,8 +31,6 @@ func getDocuments(t *testing.T, s *Server) documentsBody {
 	return out
 }
 
-// The three documents are read, saved and versioned through one entry point, and
-// a stale revision is a conflict rather than an overwrite.
 func TestDocumentsSaveConflictsAndHistory(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.SetProjectSettings("10.0.0.0/24", "不要删除或修改真实数据。")
@@ -60,12 +58,10 @@ func TestDocumentsSaveConflictsAndHistory(t *testing.T) {
 	if got := getDocuments(t, s).Documents[store.DocumentScope]; got.Text != "10.0.0.0/24, 192.168.1.0/24" || got.Revision != 1 {
 		t.Fatalf("scope after save = %+v", got)
 	}
-	// The in-memory snapshot the prompts read followed the save.
 	if s.scopeText() != "10.0.0.0/24, 192.168.1.0/24" {
 		t.Fatalf("prompt snapshot did not follow the document: %q", s.scopeText())
 	}
 
-	// A second save with the old revision must not overwrite.
 	stale := call(t, s, http.MethodPut, "/api/documents/scope", map[string]any{
 		"text": "stale", "revision": 0,
 	})
@@ -79,7 +75,6 @@ func TestDocumentsSaveConflictsAndHistory(t *testing.T) {
 		t.Fatal("stale save overwrote the newer text")
 	}
 
-	// History is newest-first and carries both revisions.
 	hist := call(t, s, http.MethodGet, "/api/documents/scope/history", nil)
 	if hist.Code != http.StatusOK {
 		t.Fatalf("history = %d %s", hist.Code, hist.Body.String())
@@ -93,16 +88,12 @@ func TestDocumentsSaveConflictsAndHistory(t *testing.T) {
 	if len(h.Revisions) != 1 || h.Revisions[0].Revision != 1 {
 		t.Fatalf("history = %+v", h.Revisions)
 	}
-	// Unknown kinds are refused, not silently created.
 	if rec := call(t, s, http.MethodPut, "/api/documents/whatever", map[string]any{"text": "x", "revision": 0}); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown kind = %d", rec.Code)
 	}
 	_ = p
 }
 
-// The goal document is the goal object itself: saving it edits the statement of
-// the current (earliest open) goal, and the goal editor must pass the same
-// revision or it is refused.
 func TestGoalDocumentIsTheGoalAndGoalEditorNeedsRevision(t *testing.T) {
 	s, p := newBindingServer(t)
 	if _, err := p.Store.AddGoal(model.Goal{Statement: "拿到管理员权限"}); err != nil {
@@ -128,7 +119,6 @@ func TestGoalDocumentIsTheGoalAndGoalEditorNeedsRevision(t *testing.T) {
 	}
 	rev := goalDoc.Revision + 1
 
-	// The goal editor path requires a revision now.
 	noRev := call(t, s, http.MethodPost, "/api/goals/"+goalDoc.GoalID+"/update", map[string]any{"statement": "另一个目标"})
 	if noRev.Code != http.StatusConflict || !strings.Contains(noRev.Body.String(), `"code":"document_conflict"`) {
 		t.Fatalf("goal update without revision = %d %s", noRev.Code, noRev.Body.String())
@@ -149,14 +139,11 @@ func TestGoalDocumentIsTheGoalAndGoalEditorNeedsRevision(t *testing.T) {
 		t.Fatalf("stale goal edit = %d %s", stale.Code, stale.Body.String())
 	}
 
-	// The goals list carries the same revision, so the goal dialog can submit it.
 	list := call(t, s, http.MethodGet, "/api/goals", nil)
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"revision":`) {
 		t.Fatalf("GET goals lost the revision: %d %s", list.Code, list.Body.String())
 	}
 
-	// The goal document's history is the goal row's version journal: after two
-	// edits it must list at least the versions those edits produced.
 	hist := call(t, s, http.MethodGet, "/api/documents/goal/history", nil)
 	if hist.Code != http.StatusOK {
 		t.Fatalf("goal history = %d %s", hist.Code, hist.Body.String())
@@ -177,8 +164,6 @@ func TestGoalDocumentIsTheGoalAndGoalEditorNeedsRevision(t *testing.T) {
 		t.Fatalf("goal history is not newest-first: %+v", revisions.Revisions)
 	}
 
-	// Saving the same text again writes nothing and reports the stored revision,
-	// not a phantom current+1.
 	before := s.Store.GoalRevision(goalDoc.GoalID)
 	same := call(t, s, http.MethodPut, "/api/documents/goal", map[string]any{
 		"text": "换成这个目标", "revision": before, "goal_id": goalDoc.GoalID,
@@ -192,9 +177,6 @@ func TestGoalDocumentIsTheGoalAndGoalEditorNeedsRevision(t *testing.T) {
 	_ = p
 }
 
-// The commander round carries all three documents, each exactly once, in the
-// order 约束 → 起点 → 目标. Mutation: change a heading or drop a section and this
-// fails.
 func TestCommanderRoundCarriesThreeDocumentsInOrder(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.SetProjectSettings("10.0.0.0/24", "不要删除或修改真实数据。")
@@ -222,7 +204,6 @@ func TestCommanderRoundCarriesThreeDocumentsInOrder(t *testing.T) {
 	}
 }
 
-// Two goals can share a revision. A draft for the closed goal must not edit its replacement.
 func TestGoalDocumentSaveIsBoundToTheDisplayedGoal(t *testing.T) {
 	s, p := newBindingServer(t)
 	first, err := p.Store.AddGoal(model.Goal{Statement: "First", CreatedAt: time.Now().Add(-time.Hour)})
@@ -249,7 +230,6 @@ func TestGoalDocumentSaveIsBoundToTheDisplayedGoal(t *testing.T) {
 	}
 }
 
-// Missing/null fields used to become an intentional blank revision-zero write.
 func TestDocumentExplicitFields(t *testing.T) {
 	s, _ := newBindingServer(t)
 	for _, body := range []map[string]any{
@@ -266,7 +246,6 @@ func TestDocumentExplicitFields(t *testing.T) {
 	}
 }
 
-// A history request can resolve after the card switched goals, even at v1.
 func TestDocumentHistoryIdentity(t *testing.T) {
 	s, p := newBindingServer(t)
 	goal, err := p.Store.AddGoal(model.Goal{Statement: "first"})
@@ -282,7 +261,6 @@ func TestDocumentHistoryIdentity(t *testing.T) {
 	}
 }
 
-// Decode must reach EOF before writing, and blank goal statements are invalid input.
 func TestDocumentRejectsTrailingValueAndBlankGoal(t *testing.T) {
 	s, p := newBindingServer(t)
 	mux := http.NewServeMux()

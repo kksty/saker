@@ -14,8 +14,6 @@ func TestAPIErrorNeedsHuman(t *testing.T) {
 		{"forbidden", 403, "model not allowed", true},
 		{"quota 429", 429, `{"error":{"message":"insufficient_quota"}}`, true},
 		{"chinese quota 429", 429, "额度已用完", true},
-		// The exact shape this project hit with MiniMax: a 429 whose reason is a
-		// daily cap, not a per-minute rate limit.
 		{"minimax daily limit", 429, `{"code":"USAGE_LIMIT_EXCEEDED","message":"error: code=429 reason=\"DAILY_LIMIT_EXCEEDED\" message=\"daily usage limit exceeded\""}`, true},
 		{"openai insufficient_quota type", 429, `{"error":{"type":"insufficient_quota","message":"You exceeded your current quota"}}`, true},
 		{"rate limit 429", 429, "rate limit exceeded, retry later", false},

@@ -13,11 +13,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// factQuery is the read query a fact list/search carries. A fact has no
-// verification state any more, so the only status filter left is the derived
-// withdrawal bit: active or withdrawn (the selectors and their rule live in the
-// retrieval contract). A console still asking for verified/unverified/rejected
-// learns the value is gone instead of silently getting the unfiltered ledger.
 func factQuery(r *http.Request) (retrieval.FactQuery, error) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -37,17 +32,11 @@ func factQuery(r *http.Request) (retrieval.FactQuery, error) {
 	return retrieval.FactQuery{Session: harnessSession(r), Mode: q.Get("mode"), Q: q.Get("q"), Kind: q.Get("kind"), Intent: q.Get("intent"), Status: status, Tag: q.Get("tag"), Cursor: q.Get("cursor"), Limit: limit, Ascending: order == "oldest", Sort: q.Get("sort")}, nil
 }
 
-// factPageJSON is retrieval.FactPage with each row carrying the derived
-// withdrawn bit. The ledger row has no state field, so the view adds the one bit
-// a reader needs.
 type factPageJSON struct {
 	Search  *retrieval.SearchStatus          `json:"search,omitempty"`
 	Matches map[string]retrieval.SearchMatch `json:"matches,omitempty"`
 	Facts   []factJSON                       `json:"facts"`
-	// Query echoes the effective filters and ordering. It is additive: older
-	// readers ignore it, while a model can verify which q/kind/intent/status/
-	// tag/sort/order/mode the server actually applied.
-	Query *retrieval.AppliedQuery `json:"query,omitempty"`
+	Query   *retrieval.AppliedQuery          `json:"query,omitempty"`
 	retrieval.PageInfo
 }
 
@@ -118,29 +107,14 @@ func (s *Server) graphQuery(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// contextReader names the working-context delivery a request may read or ACK.
-// Only a harness session has one: an executor reads its own direction's page
-// through its per-run identity, and the commander reads its page through the
-// project mux, where its identity is deliberately not mounted on unscoped reads
-// but the gate marks the session surface.
-//
-// A console/operator request is neither. Falling back to "commander" for it was
-// not a harmless default: getting the context materialises the next delivery
-// (WorkingContext saves one when none is pending), the heartbeat reads a due
-// delivery as unacknowledged work and buys a full round, and that round could
-// dispatch real work. Merely inspecting the context from the console must not
-// wake the commander, so an unmarked caller gets no delivery at all (404).
 func contextReader(r *http.Request) (string, bool) {
 	if id, ok := identityOf(r); ok {
 		switch {
 		case id.IntentID != "":
 			return "intent:" + id.IntentID, true
 		case id.ParticipantID == collab.CommanderID:
-			// Some commander writes carry the identity; the context route is not
-			// tagged, but the same caller is still the commander's own page.
 			return "commander", true
 		default:
-			// A purpose run without a direction owns no direction delivery.
 			return "", false
 		}
 	}
@@ -165,9 +139,6 @@ func (s *Server) workingContext(w http.ResponseWriter, r *http.Request) {
 func (s *Server) acknowledgeContext(w http.ResponseWriter, r *http.Request) {
 	reader, ok := contextReader(r)
 	if !ok {
-		// ACK is the same session-only surface. An operator ACK would clear the
-		// commander's pending delivery and advance its attention checkpoint,
-		// silently swallowing the events that page carried.
 		http.NotFound(w, r)
 		return
 	}

@@ -1,10 +1,5 @@
 package api
 
-// The native IOA inbox is a projection-fed prompt section: the hub owns the
-// records and the session→participant map, the API only renders them and moves
-// the participant cursor. These tests stub the projection so the rendering,
-// bounding, cursor and failure semantics are pinned without a live IOA server.
-
 import (
 	"fmt"
 	"strings"
@@ -15,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// nativeInboxStub filters the fixture list by participant and applies the
-// cursor the same way the hub does: skip through the stored id, and start from
-// the oldest retained row when the cursor is not found.
 func nativeInboxStub(byParticipant map[string][]NativeMessage) func(participant, after string) ([]NativeMessage, error) {
 	return func(participant, after string) ([]NativeMessage, error) {
 		list := byParticipant[participant]
@@ -57,8 +49,6 @@ func TestExecutorPromptCarriesSavedNativeMessagesOnceAndAdvancesCursor(t *testin
 	section := s.startupInbox(participant, "r_native", "", "结束语")
 	for _, want := range []string{
 		"## 未读消息（IOA）",
-		// The prompt names the application identity (the v1 envelope event id),
-		// which is what a reply quotes; the IOA transport id stays a cursor key.
 		"[IOA 消息] from=pt_in_peer（同伴意图） message_id=e1",
 		"content_type=checkpoint",
 		"回复 m0",
@@ -73,13 +63,9 @@ func TestExecutorPromptCarriesSavedNativeMessagesOnceAndAdvancesCursor(t *testin
 	if strings.Contains(section, "message_id=m1") || strings.Contains(section, "message_id=m2") {
 		t.Fatalf("the transport id was presented as the message identity:\n%s", section)
 	}
-	// The cursor lands on the last rendered row, not the first: a restarted run
-	// must not replay m2.
 	if cursor := p.Store.NativeInboxCursor(participant); cursor != "m2" {
 		t.Fatalf("cursor = %q, want m2", cursor)
 	}
-	// The section is IOA-native mail, so it must not claim the closing sentence
-	// belongs to the ledger inbox path.
 	if strings.Contains(section, "结束语") {
 		t.Fatalf("ledger closing sentence leaked into the native section:\n%s", section)
 	}
@@ -104,8 +90,6 @@ func TestCommanderRoundCarriesSavedNativeMessages(t *testing.T) {
 	if cursor := p.Store.NativeInboxCursor(collab.CommanderID); cursor != "m-cmd" {
 		t.Fatalf("commander cursor = %q, want m-cmd", cursor)
 	}
-	// An intent participant has no saved native mail of its own: the projection
-	// filters by participant, and this run must not see the commander's mail.
 	if section := s.startupInbox(collab.ParticipantID("in_x"), "r_x", "", "结束语"); section != "" {
 		t.Fatalf("participant picked up another participant's mail: %q", section)
 	}
@@ -135,8 +119,6 @@ func TestNativeInboxSectionIsBoundedAndTheRestStaysForLater(t *testing.T) {
 	if cursor := p.Store.NativeInboxCursor(participant); cursor != "m10" {
 		t.Fatalf("cursor = %q, want m10", cursor)
 	}
-	// The rows that did not fit ride the next run; the cursor makes them the
-	// only ones supplied.
 	next := s.startupInbox(participant, "r_bulk_2", "", "结束语")
 	if !strings.Contains(next, "message_id=m11") || !strings.Contains(next, "message_id=m12") {
 		t.Fatalf("leftover rows were not carried by the next run: %q", next)
@@ -167,16 +149,12 @@ func TestNativeInboxSectionRespectsTheByteBudget(t *testing.T) {
 	}
 }
 
-// A section that was built but whose cursor write failed must be injected (the
-// text is the useful part) and the failure must be visible to the caller. A
-// silent failure would replay the same mail on every later run.
 func TestNativeInboxCursorFailureIsReported(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_fail")
 	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: {
 		{IOAMessageID: "m1", From: "pt_in_peer", Text: "游标写不进去", Status: "saved"},
 	}})
-	// Close the ledger so the durable cursor write cannot commit.
 	if err := p.Store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -189,8 +167,6 @@ func TestNativeInboxCursorFailureIsReported(t *testing.T) {
 	}
 }
 
-// A projection read error must not fabricate a section; the error is returned so
-// the caller logs it instead of silently pretending the inbox is empty.
 func TestNativeInboxProjectionErrorIsReported(t *testing.T) {
 	s, _ := newBindingServer(t)
 	participant := collab.ParticipantID("in_err")
@@ -206,9 +182,6 @@ func TestNativeInboxProjectionErrorIsReported(t *testing.T) {
 	}
 }
 
-// A sender whose session this project cannot attribute is stated as unknown, not
-// silently rendered as an empty from= field: the message stays readable and the
-// incomplete attribution is visible.
 func TestNativeInboxSectionMarksAnUnknownSender(t *testing.T) {
 	s, _ := newBindingServer(t)
 	participant := collab.ParticipantID("in_anon")
@@ -221,8 +194,6 @@ func TestNativeInboxSectionMarksAnUnknownSender(t *testing.T) {
 	}
 }
 
-// nil NativeInbox is the bare-host/test configuration: no section, no cursor
-// write, no ledger change.
 func TestNativeInboxNilSeamDoesNothing(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_nil")
@@ -234,9 +205,6 @@ func TestNativeInboxNilSeamDoesNothing(t *testing.T) {
 	}
 }
 
-// Fact notices keep their own block after the migration to IOA: they are
-// pointers to record changes, not peer speech, and a burst must not crowd the
-// conversation budget. The cursor covers both blocks in IOA order.
 func TestNativeInboxRendersFactNoticesInTheirOwnBoundedBlock(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_notice")
@@ -268,8 +236,6 @@ func TestNativeInboxRendersFactNoticesInTheirOwnBoundedBlock(t *testing.T) {
 	}
 }
 
-// The notice block has its own bound (8 rows); what does not fit stays in IOA
-// and rides the next prompt through the cursor.
 func TestNativeNoticeBlockIsBoundedAndTheRestWaits(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_notice_bulk")
@@ -298,11 +264,6 @@ func TestNativeNoticeBlockIsBoundedAndTheRestWaits(t *testing.T) {
 	}
 }
 
-// The inbox block says what its rows are and that they are not facts — nothing
-// about what authorizes work. Both blocks used to end with an authorization
-// sentence (「也不构成新的授权」,「也不授权执行」): the classification AGENTS.md §2
-// keeps out of prompt text, missed when the brief and the skills were cleaned,
-// in a section the brief's zero-hit assertion never scans (operator, 2026-12-11).
 func TestNativeInboxSectionCarriesNoAuthorizationWording(t *testing.T) {
 	s, _ := newBindingServer(t)
 	participant := collab.ParticipantID("in_meta")
@@ -322,33 +283,18 @@ func TestNativeInboxSectionCarriesNoAuthorizationWording(t *testing.T) {
 			t.Fatalf("inbox block lost what its rows are, %q:\n%s", want, section)
 		}
 	}
-	// The block used to claim the target had no live run when the record was
-	// created. The projection cannot see that for a record addressed to the
-	// participant id (it waits for the next run even while that participant is
-	// running), so the prompt must not assert it.
 	if strings.Contains(section, "活跃运行") {
 		t.Fatalf("inbox block asserts the send-time run state:\n%s", section)
 	}
-	// The brief holds a zero-hit assertion on「授权」; this section is appended
-	// outside the brief, so it carries its own.
 	if strings.Contains(section, "授权") {
 		t.Fatalf("inbox block explains authorization:\n%s", section)
 	}
 }
 
-// A first message larger than the whole block budget used to stop the scan at
-// it: buildNativeInbox broke on the over-budget row before rendering anything, so
-// the row never reached the prompt and the cursor never moved. Every later build
-// hit the same break, which made that row and everything behind it invisible
-// forever. The first row of an empty block is now cut to the budget and counts as
-// rendered, so the cursor passes it and the rows behind it ride later runs.
-//
-// The body is multi-byte on purpose: the cut must land on a rune boundary, and
-// the marker must state the original size and that the record is still in IOA.
 func TestNativeInboxTruncatesAnOversizedFirstMessageAndAdvancesCursor(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_cut")
-	big := strings.Repeat("测", 100<<10) // 300 KiB of 3-byte runes
+	big := strings.Repeat("测", 100<<10)
 	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: {
 		{IOAMessageID: "m1", EventID: "e1", From: "pt_in_peer", Text: big, Status: "saved"},
 		{IOAMessageID: "m2", EventID: "e2", From: "pt_in_peer", Text: "第二条", Status: "saved"},
@@ -392,10 +338,8 @@ func TestNativeInboxTruncatesAnOversizedFirstMessageAndAdvancesCursor(t *testing
 	}
 }
 
-// The cut helper itself must stop on a rune boundary: a limit inside a rune
-// returns the prefix before it, never a broken UTF-8 sequence.
 func TestNativeInboxTextPrefixStopsOnARuneBoundary(t *testing.T) {
-	text := "测测" // three bytes per rune: boundaries at 0, 3, 6
+	text := "测测"
 	for _, limit := range []int{1, 2, 4, 5} {
 		if got := nativeTextPrefix(text, limit); !utf8.ValidString(got) {
 			t.Fatalf("limit %d split a rune: %q", limit, got)
@@ -412,10 +356,6 @@ func TestNativeInboxTextPrefixStopsOnARuneBoundary(t *testing.T) {
 	}
 }
 
-// The cut applies only to an empty block. When the block already listed a row,
-// the overflowing row still stops the scan and stays for the next run; that run
-// starts with an empty block and cuts it then. Without this boundary the scan
-// would silently mix cut and whole rows under one budget.
 func TestNativeInboxCutsAnOversizedRowOnlyWhenTheBlockIsEmpty(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_cut_late")
@@ -442,10 +382,6 @@ func TestNativeInboxCutsAnOversizedRowOnlyWhenTheBlockIsEmpty(t *testing.T) {
 	}
 }
 
-// The notice block has the same first-row trap: a first notice over its own
-// 16 KiB budget would never render and would stall its cursor forever. It is cut
-// with the identity kept, the whole notice block still fits its budget, and the
-// next notice rides the following run.
 func TestNativeInboxTruncatesAnOversizedFirstNotice(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_notice_cut")

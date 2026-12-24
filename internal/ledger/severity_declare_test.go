@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The declared grade is the first hop of the severity chain: a writer's
-// `severity` line must land on the stored fact unchanged, because every later
-// projection (library entry, report snapshot) copies from the fact.
 func ingestSeverity(t *testing.T, body string, want int) []model.Fact {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
@@ -40,8 +37,6 @@ func TestDeclaredCriticalSeverityLandsOnTheFact(t *testing.T) {
 	}
 }
 
-// An unrecognised grade must lose the grade, not the conclusion: a typo in
-// `severity` cannot delete a finding that the evidence supports.
 func TestUnknownSeverityKeepsTheFactAndDropsOnlyTheGrade(t *testing.T) {
 	facts := ingestSeverity(t,
 		`{"kind":"vuln","title":"A","severity":"info"}`+"\n"+

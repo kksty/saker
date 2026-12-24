@@ -1,8 +1,3 @@
-// Render/interaction cost rules for the console graph. Both regressions pinned
-// here froze the map on a large engagement: every ledger poll re-ran the opening
-// layout warm (hundreds of O(n²) force ticks) although the operator was looking
-// at a settled picture, and every pointermove ran a full node/edge hit test even
-// though the canvas can only paint one hover per frame.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -32,7 +27,6 @@ function ids(count: number, prefix = 'f'): string[] {
   return Array.from({ length: count }, (_, i) => `${prefix}:${i}`)
 }
 
-/** The previous simulation, reduced to what the rebuild decision reads. */
 function snapshot(mode: LayoutMode, nodeIDs: string[]): SimSnapshot {
   return { mode, nodes: nodeIDs.map((id) => ({ id })) }
 }
@@ -62,16 +56,11 @@ test('a same-layout poll with no new nodes settles the picture in place', () => 
 test('a layout switch still warms like the opening picture', () => {
   const nodeIDs = ids(120)
   const graph = model(nodeIDs)
-  // Both directions: force positions are meaningless in the chain tree and the
-  // tree anchors are not force-map positions, so neither can be reused.
   assert.equal(warmTicks(snapshot('force', nodeIDs), graph, 'layered'), initialWarmTicks(nodeIDs.length))
   assert.equal(warmTicks(snapshot('layered', nodeIDs), graph, 'force'), initialWarmTicks(nodeIDs.length))
 })
 
 test('a different ledger in the same canvas opens like a first build', () => {
-  // Switching project reuses the canvas instance but shares no node, so there is
-  // no settled picture to keep: it must not start as an empty ring that animates
-  // into place.
   const graph = model(ids(80, 'new'))
   assert.equal(warmTicks(snapshot('force', ids(80, 'old')), graph, 'force'), initialWarmTicks(80))
 })
@@ -134,7 +123,6 @@ test('a cancelled frame does not hover the node the pointer left', () => {
   coalescer.move(1, 1)
   coalescer.cancel()
   assert.equal(cancelled, 1)
-  // A callback the browser had already queued finds nothing to test.
   scheduled.shift()!()
   assert.deepEqual(seen, [])
   assert.equal(scheduled.length, 0)
@@ -145,14 +133,6 @@ test('a cancelled frame does not hover the node the pointer left', () => {
   assert.deepEqual(seen, [2])
 })
 
-// --- the warm is a budget, not a tick count (docs/33 §4.4) -----------------
-// The opening warm used to run `initialWarmTicks(model)` ticks unconditionally:
-// on a 4k-node map that is seconds of blocked main thread, and the first paint
-// waits behind all of it. warmWithin trades "fully settled before paint" for a
-// bounded stall; the frame loop finishes the rest. These pin the budget rule
-// itself (details of cap/alpha/clock live in graph-sim.test.ts).
-
-/** A clock that advances `stepMs` on every read; no real time passes. */
 function clock(stepMs: number): () => number {
   let at = 1000
   return () => {
@@ -163,10 +143,8 @@ function clock(stepMs: number): () => number {
 }
 
 test('a warm is bounded by its wall-clock budget, not by its tick target', () => {
-  // 40 nodes with no usable previous picture would ask for hundreds of ticks.
   const sim = new ForceSim(model(ids(40)))
   assert.ok(initialWarmTicks(40) > 100, 'the tick target alone is a long stall')
-  // 5ms per clock read: five ticks spend 25ms, past the default 24ms budget.
   const spent = warmWithin(sim, { now: clock(5) })
   assert.equal(spent.ticks, 5)
   assert.ok(spent.spentMs >= WARM_BUDGET_MS, 'the budget is what stopped the warm')
@@ -178,11 +156,6 @@ test('a warm on a settled picture does not tick at all', () => {
   sim.alpha = 0
   assert.deepEqual(warmWithin(sim, { now: clock(5) }), { ticks: 0, spentMs: 0 })
 })
-
-// --- camera publishing is merged to one frame (docs/33 §4.5) -----------------
-// A pan fires many pointermoves per frame and a resize can fire a burst too; the
-// minimap must see the camera once per frame, at its latest value. The canvas
-// wires this publisher to setView, so the rule is pinned here.
 
 test('a pan publishes the camera once per frame, at the latest position', () => {
   const frames: Array<() => void> = []
@@ -226,7 +199,6 @@ test('a cancelled camera frame never reaches the minimap', () => {
   publisher.publish(1)
   publisher.cancel()
   assert.equal(cancelled, 1)
-  // A callback the browser had already queued finds nothing to publish.
   frames.shift()!()
   assert.deepEqual(published, [])
   assert.equal(frames.length, 0, 'a cancelled frame does not leave a stale callback')
@@ -256,11 +228,8 @@ test('flush publishes the pending camera without waiting for a frame', () => {
   publisher.flush()
   assert.deepEqual(published, [7], 'teardown publishes the last view immediately')
   assert.equal(cancelled, 1, 'the queued frame is cancelled, not left to fire')
-  // The scheduler still holds the callback the browser had queued; running it
-  // must not publish a second time.
   frames.shift()!()
   assert.deepEqual(published, [7])
-  // Nothing pending: a second flush is a no-op.
   publisher.flush()
   assert.deepEqual(published, [7])
 })

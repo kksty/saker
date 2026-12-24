@@ -39,12 +39,11 @@ function review(over: Partial<FactReview> = {}): FactReview {
   }
 }
 
-/** A review run that ended without a usable verdict: an attempt, not a judgment. */
 function attempt(over: Partial<FactReview> = {}): FactReview {
   return {
     id: 'rv_attempt',
     fact_id: 'f_example',
-    verdict: 'needs_evidence', // placeholder required by the ledger enum
+    verdict: 'needs_evidence',
     kind: 'attempt',
     diagnostic: '复核运行没有给出可用判定：没写 review.json',
     claim_version: 2,
@@ -63,8 +62,6 @@ test('a pass record on the current assertion is a record, never a fact state', (
   assert.match(summary.label, /核验记录/)
   assert.match(summary.label, /通过/)
   assert.match(summary.detail, /v2/)
-  // The record is append-only: the summary must say so instead of claiming the
-  // fact row itself became verified.
   assert.match(summary.detail, /只追加/)
   assert.doesNotMatch(summary.detail, /已核验/)
 })
@@ -79,8 +76,6 @@ test('a proof of an older assertion is stale, not a proof of the current claim',
   assert.equal(summary.label, '核验的是旧断言')
   assert.match(summary.detail, /v1/)
   assert.match(summary.detail, /v2/)
-  // The current version must be visible next to the review's version, not
-  // collapsed into a single "verified" badge.
   assert.equal(reviewVersionLabel(summary.latestReview!), 'v1')
   assert.equal(reviewCoversCurrentClaim(summary.latestReview!, fact({ claim_version: 2 })), false)
 })
@@ -179,11 +174,9 @@ test('an attempt record is not a judgment: it explains a gap and never masks the
     attempt(),
     review({ id: 'rv_pass', notes: '实测 200，可见全部订单', created_at: '2026-11-11T01:00:00Z' }),
   ])
-  // The earlier reasoned pass is still the latest valid judgment...
   assert.equal(summary.state, 'pass')
   assert.equal(summary.latestReview?.id, 'rv_pass')
   assert.equal(summary.currentReviews.length, 1)
-  // ...while the attempt is separately available with its platform diagnostic.
   assert.equal(summary.latestAttempt?.id, 'rv_attempt')
   assert.match(summary.latestAttempt?.diagnostic ?? '', /没写 review\.json/)
 })
@@ -197,9 +190,6 @@ test('only attempts on the current assertion read as attempt, not as unreviewed 
   assert.match(summary.detail, /没写 review\.json/)
 })
 
-// An attempt on an older assertion is not a gap in the current assertion's
-// review history. Falling back to it used to hide a real old reject behind
-//「核验未交卷（无有效判断）」instead of saying the assertion changed.
 test('an older attempt does not mask an older judgment or claim the current assertion was attempted', () => {
   const summary = claimReviewSummary(fact({ claim_version: 2 }), [
     review({ id: 'rv_reject', verdict: 'reject', claim_version: 1, notes: '复现失败', created_at: '2026-11-10T00:00:00Z' }),

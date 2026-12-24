@@ -1,20 +1,3 @@
-// Command saker is the Saker control plane: projects, ledgers, dispatcher,
-// deciders, HTTP API and the embedded console, in one process.
-//
-// Run from source:
-//
-//	go run ./cmd/saker --addr 127.0.0.1:8080 --data ./data
-//
-// One instance serves several engagements. Each project lives below
-// <data>/projects/<id> and owns its ledger, decider memory and workspaces; the
-// tooling below <data> (arsenal, pocs, skills) is shared.
-//
-// The decider is enabled when a model is configured, either by flags or by the
-// same CYBER_* variables cyber-harness uses:
-//
-//	CYBER_BASE_URL=http://host:8080 CYBER_API_KEY=sk-... CYBER_MODEL=qwen3.8-27b
-//
-// Linux and Windows are both first-class; see docs/04-executor.md.
 package main
 
 import (
@@ -48,15 +31,9 @@ import (
 	"github.com/kksty/saker/internal/skills"
 )
 
-// buildVersion is stamped by the release build (-ldflags "-X main.buildVersion=…").
-// A probe and the console both report it: "which build is running" must be
-// answerable without ssh.
 var buildVersion = "dev"
 
 func main() {
-	// Native state reads for commander/executor sessions. A known verb is a CLI
-	// call; anything else falls through to the server flags, so `saker --addr ...`
-	// keeps working for run.ps1 and existing operator scripts.
 	if maybeRunCLI(os.Args[1:]) {
 		return
 	}
@@ -90,10 +67,6 @@ func main() {
 	harnessConfig := flag.String("harness-config", "", "harness 用户配置（默认 ~/.cyber/cyber.yaml）；控制台「设置」直接读写它")
 	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
-	// A bare `saker` must not start the server: a session shelling out to `$SAKER_BIN`
-	// with no subcommand gets usage and a non-zero exit instead of a listener
-	// that blocks until the tool timeout. Explicit flags (-addr/-data/…) still
-	// start the control plane exactly as before.
 	if guardBareInvocation(os.Args, flag.Usage, os.Exit) {
 		return
 	}
@@ -110,12 +83,6 @@ func main() {
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		log.Fatalf("data dir: %v", err)
 	}
-	// Take the console socket before anything with side effects (orphan sweep,
-	// host start). A second instance used to reach the sweep first, kill the
-	// running instance's local host, then die on the bind; the survivor was left
-	// talking to the orphan host, whose token it does not know (HTTP 401 on the
-	// AOP handshake). Failing here keeps a mis-launched second instance from
-	// damaging a running control plane.
 	listener, err := listenConsole(*addr)
 	if err != nil {
 		log.Fatalf("控制台地址 %s 已被占用（可能已有一个 saker 实例在跑）：%v；先停掉旧实例再启动", *addr, err)
@@ -139,10 +106,6 @@ func main() {
 	}
 	log.Printf("harness Hub: %s", bin)
 
-	// Execution locations are the local Hub + its scan node plus every scan
-	// process that registered with that Hub (auto-discovered by the node
-	// registry), and any explicit entries in <data>/nodes.json. This is no
-	// longer single-machine: a project binds the nodes it may dispatch to.
 	nodePath := filepath.Join(data, "nodes.json")
 	var extra node.File
 	if st, statErr := os.Stat(nodePath); statErr == nil && !st.IsDir() {
@@ -163,12 +126,6 @@ func main() {
 		log.Fatalf("%v", err)
 	}
 
-	// Skills travel with the binary and are instance-level: house style is not
-	// an engagement. The executor gets no built-in skill; the handoff contract
-	// is part of the dispatch prompt, so it cannot fail to load (D32). The
-	// commander, report and collaborator skills are installed into the harness
-	// discovery directory so the harness expands or lists them by name; a
-	// failure here is fatal because those prompts name the skill directly.
 	skillDir, err := prepareSkills(data)
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -182,9 +139,6 @@ func main() {
 		log.Printf("skills: %d 个 · %s", len(resolved), strings.Join(resolved, ", "))
 	}
 
-	// The offline KB travels with the binary and is materialised under the data
-	// dir so an executor can grep it from the shell it already has. Built-in
-	// entries live in kb/builtin; kb/entries is the operator's, never rewritten.
 	kbDir := filepath.Join(data, "kb")
 	builtin, err := kb.Ensure(kbDir)
 	if err != nil {
@@ -201,23 +155,13 @@ func main() {
 		}
 	}
 
-	// The POC library and the tool directory are shared: a template and an
-	// installed binary are tools, not findings.
 	lib := pocs.New(filepath.Join(data, "pocs"))
 
-	// The vulnerability library is the one thing that outlives an engagement:
-	// every vuln fact is mirrored here and deleting a project leaves it intact.
-	// A corrupt index is quarantined and startup continues with an empty one
-	// (openVulnLibrary); only a real read failure is fatal.
 	vulns, vulnQuarantine, err := openVulnLibrary(filepath.Join(data, "vulns"))
 	if err != nil {
 		log.Fatalf("open vuln library: %v", err)
 	}
 
-	// Model configuration is instance-level and edited from the console. It
-	// lives in the harness's own file (llm.providers + llm.active_profile), so
-	// the decider, the REPL and every local run read one source. settings.json
-	// is the pre-harness fallback and is kept in sync.
 	if *harnessConfig != "" {
 		_ = os.Setenv("SAKER_HARNESS_CONFIG", absPath(*harnessConfig))
 	}
@@ -239,14 +183,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("准备宿主运行配置：%v", err)
 	}
-	// The harness reads the same values from its own env/flags; the local host
-	// gets them at start, and audit runs get them per run.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// The console token is resolved before the host starts: the commander
-	// session calls the control-plane API and reads the token from the host's
-	// environment (D78), so it must exist by then.
 	token, tokenPath, generated, err := ensureConsoleToken(data, *consoleToken, *consoleTokenFile)
 	if err != nil {
 		log.Fatalf("控制台令牌：%v", err)
@@ -254,25 +193,14 @@ func main() {
 	if generated {
 		log.Print(consoleTokenNotice(tokenPath))
 	}
-	// The session shell init exports the caller's own per-session token and base
-	// URLs at shell start, so a model never reads or exports a credential by
-	// hand. Failure is not fatal: .saker/auth remains the fallback.
 	sessionEnv, envErr := writeSessionEnv(data)
 	if envErr != nil {
 		log.Printf("会话环境脚本写入失败（模型需手动读 .saker/auth）：%v", envErr)
 		sessionEnv = ""
 	}
 
-	// The local host is the first node (D64). It runs from the data directory:
-	// an agent's file tools only resolve paths below their working dir, and the
-	// case directories live under <data>/projects/<id>/cases.
 	var localHost *host.Host
 	specs := make([]node.Spec, 0, len(extra.Nodes)+1)
-	// A previous process may have died without stopping its host: the child
-	// outlives saker and keeps its port, session database and PTY shells, so the
-	// next start loses the port or two hosts write one DB. Reaping is limited
-	// to `aiscan*` processes started from *this* data directory and never
-	// touches this process's family (docs/17 §3.6; host.SweepOrphans).
 	lastHost, hadHost, recErr := host.ReadRecord(data)
 	if recErr != nil {
 		log.Printf("host: 上次宿主记录不可用：%v", recErr)
@@ -291,27 +219,16 @@ func main() {
 		log.Printf("host: 陈旧宿主：候选 %d，回收 %d，失败 %d", orphans.Candidates, orphans.Reaped, orphans.Failed)
 	}
 	localHost, err = host.Start(ctx, host.Config{
-		Bin:     bin,
-		NodeBin: nodeBin,
-		Dir:     data,
-		Addr:    *hostAddr,
-		Token:   hubAccessToken(token, data),
-		// The host's sessions (commander and executors) inherit this
-		// environment; it carries the session shell init path and the model env,
-		// never a token (D109). An inherited SAKER_CONSOLE_TOKEN is dropped below
-		// even when saker itself was started with it.
+		Bin:             bin,
+		NodeBin:         nodeBin,
+		Dir:             data,
+		Addr:            *hostAddr,
+		Token:           hubAccessToken(token, data),
 		Env:             hostEnv(eff.Env(), sessionEnv),
 		DropEnvPrefixes: []string{"SAKER_CONSOLE_TOKEN"},
 		Args:            harnessArgs,
 		HubArgs:         hubHarnessArgs,
-		// The local host is the one endpoint recorded on disk: its PID is how
-		// the next start knows the previous process did not stop cleanly.
-		Persist: true,
-		// With a model configured every run needs a bound provider; a host whose
-		// provider init timed out must be restarted, not adopted as ready
-		// (docs/17 §3.6). If it never gets ready, keep the console up in
-		// degraded mode so the operator can fix the provider from 设置 →
-		// 模型 (D101); --require-host-ready restores the old hard exit.
+		Persist:         true,
 		RequireProvider: eff.Configured(),
 		AllowNotReady:   !*requireHostReady,
 		Logf:            log.Printf,
@@ -328,10 +245,6 @@ func main() {
 			log.Fatalf("本机宿主: %v", err)
 		}
 	}
-	// Session pointers from a previous endpoint are unusable — the next retry
-	// would resume a session the live host does not have ("会话属于 18767 不是
-	// 49850"). Sweep once here, before projects are attached, and again from
-	// the ready hook if a restart ever lands on a different endpoint.
 	swept, sweepErr := host.SweepStaleSessions(ctx, data, localHost.Endpoint(), log.Printf, localHost.Agent())
 	if sweepErr != nil {
 		log.Printf("host: 清理陈旧会话指针失败（不影响启动）：%v", sweepErr)
@@ -344,8 +257,6 @@ func main() {
 		if strings.EqualFold(ep, sweptFor) {
 			return
 		}
-		// Endpoint changed across a restart: markers that named the old one
-		// are stale by definition. Sweep once per new endpoint.
 		sweptFor = ep
 		s, err := host.SweepStaleSessions(ctx, data, ep, log.Printf, localHost.Agent())
 		if err != nil {
@@ -354,8 +265,6 @@ func main() {
 			log.Printf("host: endpoint 变更，会话指针清理：改名 %d", s.Cleaned)
 		}
 	})
-	// The host token is a shell on this machine: keep the socket on loopback
-	// unless the operator really means to expose it (docs/14-nodes.md).
 	if isPlaintextRemote(localHost.Endpoint()) {
 		log.Printf("警告：本机宿主监听在 %s（非 loopback）：它的 token 等于这台机器的 shell，只应放在可信网段", localHost.Endpoint())
 	}
@@ -367,9 +276,6 @@ func main() {
 		Note:  "本机宿主（控制台启动的 Hub + scan 节点）",
 	})
 	specs = append(specs, extra.Nodes...)
-	// The IOA observer is read-only: it tails the local host's space, parses v1
-	// application records, and stores them for the console. It never sends or
-	// acknowledges anything.
 	var observer *ioa.Observer
 	if localHost != nil {
 		client := ioa.New(localHost.Endpoint(), localHost.Token(), localHost.Agent())
@@ -406,7 +312,6 @@ func main() {
 		log.Printf("WARNING: 审计节点找不到可执行文件：%s", strings.Join(missing, "；"))
 	}
 	warnExposure(*addr, nodes)
-	// Audit runs are local processes: they take the instance's harness settings.
 	nodes.SetLLM(eff.Env(), eff.AuditArgs())
 	var h *hub
 	nodes.SetLocalID("local")
@@ -417,25 +322,24 @@ func main() {
 	discoveryCancel()
 
 	cfg := hubConfig{
-		DataDir:      data,
-		Nodes:        nodes,
-		LocalHost:    localHost,
-		IOA:          observer,
-		APIBase:      resolvedAPIBase(*addr, *agentAPIBase),
-		ConsoleToken: token,
-		SessionEnv:   sessionEnv,
-		Collab:       collab.NewRegistry(24 * time.Hour),
-		Timeout:      *timeout,
-		IdleTimeout:  *idleTimeout,
-		MaxEvidence:  *maxEvidence,
-		Scope:        *scope,
-		Skills:       resolved,
-		SkillsDir:    skillDir,
-		KB:           kbLib,
-		KBDir:        kbDir,
-		MaxRuns:      *maxRuns,
-		MaxWorkers:   *maxWorkers,
-		// Optional token gate: observation is always on, the refusal is opt-in.
+		DataDir:        data,
+		Nodes:          nodes,
+		LocalHost:      localHost,
+		IOA:            observer,
+		APIBase:        resolvedAPIBase(*addr, *agentAPIBase),
+		ConsoleToken:   token,
+		SessionEnv:     sessionEnv,
+		Collab:         collab.NewRegistry(24 * time.Hour),
+		Timeout:        *timeout,
+		IdleTimeout:    *idleTimeout,
+		MaxEvidence:    *maxEvidence,
+		Scope:          *scope,
+		Skills:         resolved,
+		SkillsDir:      skillDir,
+		KB:             kbLib,
+		KBDir:          kbDir,
+		MaxRuns:        *maxRuns,
+		MaxWorkers:     *maxWorkers,
 		Debounce:       *debounce,
 		Heartbeat:      *heartbeat,
 		RoundTimeout:   *roundTimeout,
@@ -446,8 +350,6 @@ func main() {
 		log.Printf("WARNING: 未配置 --timeout：单 run 无硬超时，超时收尾窗口不会生效（中断前不会提示模型写证据）；需要时设置 --timeout（单意图 60m、深链 90m）")
 	}
 	h = newHub(ctx, cfg, mgr, st, lib, vulns)
-	// The startup quarantine rides on the hub so GET /api/projects can report it
-	// next to skipped_projects instead of only in this log.
 	h.vulnQuarantine = vulnQuarantine
 	h.start()
 	if observer != nil {
@@ -455,9 +357,6 @@ func main() {
 		go observer.Run(ctx, 5*time.Second, func(err error) { log.Printf("ioa observer: %v", err) })
 	}
 	if localHost != nil {
-		// Wakes that were deferred because the host was restarting land here,
-		// once the host can actually run a round (D111). This runs on the
-		// supervisor goroutine; wakeAll only posts to the deciders.
 		localHost.AddOnReady(func(aop.Agent) { h.wakeAll("host_ready") })
 	}
 
@@ -470,46 +369,24 @@ func main() {
 		log.Printf("decision: 未配置模型（控制台「设置」里配，或设 CYBER_*）")
 	}
 
-	// A control plane that dispatches attacks is never unauthenticated: the
-	// token was resolved before the host started, above.
 	httpSrv := &http.Server{
 		Addr:              *addr,
 		Handler:           withBodyLimit(withSecurityHeaders(withConsoleAuth(h, token, cfg.Collab))),
 		ReadHeaderTimeout: 10 * time.Second,
-		// A request body is read under this deadline. 16 MiB (withBodyLimit) at
-		// dial-up speed fits easily; a client that drips one byte at a time is
-		// cut off instead of pinning a goroutine forever. Websocket upgrades
-		// clear the connection deadline when they hijack, so the terminal is
-		// unaffected.
-		ReadTimeout: 5 * time.Minute,
-		// The response side is bounded too: a slow or stalled reader must not
-		// hold a handler forever. Ten minutes is well above the longest
-		// synchronous handler (chat fan-out, a large evidence file) on a local
-		// console; report/verifier rounds run asynchronously.
-		WriteTimeout:   10 * time.Minute,
-		IdleTimeout:    2 * time.Minute,
-		MaxHeaderBytes: 64 << 10,
+		ReadTimeout:       5 * time.Minute,
+		WriteTimeout:      10 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
 	}
 
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
-		// Restore the default signal action now: a second Ctrl+C must work
-		// even if a host or transport is stuck in its cleanup.
 		stop()
 		shutdownConsole(httpSrv, shutdownCleanupGrace, func() {
 			deadline := time.Now().Add(shutdownCleanupGrace)
-			// A run's context is detached from the process on purpose (a
-			// client disconnect must not kill a scan), which also means stopping the
-			// server does not stop the harness: without this, Ctrl-C leaves an
-			// aiscan-full writing into a case directory nobody owns any more.
 			var waits sync.WaitGroup
-			// Drain first: seal admission, give each running run a bounded
-			// evidence window, then cancel the leftovers as restart. The window is
-			// capped so the host stop below always gets its own slice of the grace:
-			// a drain that ate the whole budget used to leave the Hub and scan
-			// listening after saker was gone.
 			drainBudget := time.Until(deadline) - hostStopBudget
 			if drainBudget <= 0 {
 				drainBudget = time.Second
@@ -520,7 +397,6 @@ func main() {
 			if n := h.DrainAll(drainBudget); n > 0 {
 				log.Printf("shutdown: 收尾取消 %d 个运行", n)
 			}
-			// The local host is stopped last: runs above may still be talking to it.
 			if localHost != nil {
 				log.Printf("shutdown: 停止本机宿主")
 				waits.Add(1)
@@ -545,16 +421,10 @@ func main() {
 	<-shutdownDone
 }
 
-// consoleTokenNotice is the startup line for a freshly generated operator
-// token. It takes only the path: the value must not reach a log line, a journal
-// or a process listing, and a notice that never receives it cannot leak it. The
-// operator reads the file, or the login page's own hint.
 func consoleTokenNotice(path string) string {
 	return fmt.Sprintf("已生成控制台令牌并写入 %s（不在日志打印；查看：cat %s）", path, path)
 }
 
-// listenConsole reserves the console address. Separated so the "second instance
-// must fail before the orphan sweep" property is testable.
 func listenConsole(addr string) (net.Listener, error) {
 	return net.Listen("tcp", addr)
 }
@@ -568,24 +438,6 @@ func projectIDs(m *project.Manager) string {
 	return strings.Join(out, ", ")
 }
 
-// loadProjects opens the instance's projects for startup.
-//
-// A project directory that cannot be loaded is skipped and reported, never
-// fatal: one broken engagement used to stop the whole instance (the console and
-// every other project with it), and the way to get there was our own failed
-// delete leaving a directory without a ledger. The skipped list rides to the
-// console through Manager.Skipped, so the operator sees which project is missing
-// and why. Only a root-level failure (mkdir/readdir) is an error here.
-//
-// requestedID is the operator's --project. Asking for a project that did not
-// load is an explicit request for that engagement, so it stays an error — but one
-// that names the load failure instead of pretending the project does not exist.
-//
-// An instance with no projects is a legal state and stays empty: no engagement is
-// invented here, because a project the operator never created has no scope and no
-// endpoint, and its presence would also paint over a start where every existing
-// directory failed to load. The console shows the empty list and creates the
-// first project from there.
 func loadProjects(root, requestedID string) (*project.Manager, error) {
 	mgr, err := project.OpenPooled(root)
 	if err != nil {
@@ -620,9 +472,6 @@ func resolvedAPIBase(addr, public string) string {
 	return apiBase(addr)
 }
 
-// apiBase turns the listen address into the URL the commander session uses to
-// call this control plane. Wildcard binds are reached over loopback: the local
-// commander runs on this machine.
 func apiBase(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -641,12 +490,6 @@ func absPath(p string) string {
 	return p
 }
 
-// startInterrupted reports whether a failed local host start was cut short by
-// the process's own stop signal. The signal cancels ctx, and Start — still
-// waiting for the host to become ready — returns that cancellation. That is the
-// operator or the service manager stopping saker, not a host failure: it used
-// to end the process through the failure branch, with status 1 and
-// "本机宿主: context canceled" in the log.
 func startInterrupted(ctx context.Context, err error) bool {
 	return ctx.Err() != nil && errors.Is(err, ctx.Err())
 }

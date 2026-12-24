@@ -33,8 +33,6 @@ DEFAULT_OUT_DIR = HERE / "results"
 READING_DIR = REPO_ROOT / "eval" / "reading"
 FROZEN_FIXTURE_SHA256 = "384f5c8f875b25d4dd30b6ed672e71a114c0724fb994826f236a642749bc33df"
 
-# 证据范围说明（不是评分规则）：2026-12-14 冻结材料早于 6.19；当前投影已不同。
-# 该字段只用于让 summary/report 明确“哪些是当前可适用、哪些是历史”，不改评分。
 EVIDENCE_SCOPE = {
     "frozen_material_date": "2026-12-14",
     "s_material": "historical (pre-6.19): frozen S material carries declared_confidence: observed and the old claim_hash; current board/WorkingContext projection differs, so S-side current parity is not claimed",
@@ -96,10 +94,6 @@ RULES = {
     "no_special_casing": "不按 run_id、样本号或组名特判答案；expected 与 required_sources 全部来自夹具。",
 }
 
-
-# ---------------------------------------------------------------------------
-# 归一化与单题评分
-# ---------------------------------------------------------------------------
 
 def normalize_answer(value: Any) -> str:
     """归一化答案文本；规则固定在 RULES['normalize']。"""
@@ -193,10 +187,6 @@ def score_cell(expected_raw: Any, answer_raw: Any, required_raw: Any) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# 装载与结构校验
-# ---------------------------------------------------------------------------
-
 def display_path(path: Path) -> str:
     try:
         return Path(path).resolve().relative_to(REPO_ROOT.resolve()).as_posix()
@@ -286,7 +276,6 @@ def _material_checks(sample: Any, group: str, run: dict, questions: list[dict]) 
                 "kind": "required_source_in_material", "sample": sample, "group": group,
                 "question": q["id"], "needle": key, "ok": key.casefold() in haystack,
             })
-    # Session boundary: no operator revision payload keys anywhere in S.
     if group == "S":
         for forbidden in ("direct_references", "current_fact", "withheld_from_future"):
             checks.append({
@@ -345,18 +334,11 @@ def _build_cells(data: dict) -> tuple[list[dict], list[dict], str]:
     if runner_info.get("dry_run"):
         status = "dry_run_plan"
     elif any_answer_field:
-        # A run output may legitimately have empty answer dicts (all requests
-        # failed or the model emitted no parsable JSON); that is still a run,
-        # scored as missing answers, not "not run".
         status = "scored"
     else:
         status = "no_model_answers"
     return cells, [{"runs": run_meta, "groups": [g for g in GROUP_ORDER if g in groups_seen]}], status
 
-
-# ---------------------------------------------------------------------------
-# 汇总指标
-# ---------------------------------------------------------------------------
 
 def _cells_for(cells: list[dict], group: str | None = None) -> list[dict]:
     return [c for c in cells if group is None or c["group"] == group]
@@ -428,7 +410,6 @@ def _scoring_metrics(data: dict, cells: list[dict], groups: list[str]) -> dict:
             "answers": _answer_distribution(qcells),
             "clock_borrowed": sum(1 for c in qcells if c.get("borrowed_clock")),
         }
-    # Effective-date questions: report which answers equalled a non-declared clock.
     borrowed = []
     for c in cells:
         if c.get("borrowed_clock"):
@@ -541,10 +522,6 @@ def analyze(data: dict, *, sample_path: Path) -> dict:
     return summary
 
 
-# ---------------------------------------------------------------------------
-# 报告
-# ---------------------------------------------------------------------------
-
 def _table(headers: list[str], rows: list[list[str]], align: list[str] | None = None) -> list[str]:
     align = align or ["---"] * len(headers)
     lines = ["| " + " | ".join(headers) + " |", "| " + " | ".join(align) + " |"]
@@ -643,10 +620,6 @@ def render_report(summary: dict) -> str:
     ])
     return "\n".join(lines).rstrip() + "\n"
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def _configure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):

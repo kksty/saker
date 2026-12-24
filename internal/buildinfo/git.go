@@ -1,12 +1,5 @@
 package buildinfo
 
-// Git plumbing for the manifest. Every working-tree query passes
-// -c core.fileMode=false: on a /mnt/c checkout (WSL over drvfs) the executable
-// bit is emulated, and without the override git reports the whole tree as
-// modified — which would make the manifest's dirty flag and patch digest
-// meaningless on Linux. The manifest must describe the same checkout the same
-// way on both platforms.
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -21,8 +14,6 @@ import (
 	"strings"
 )
 
-// gitOutput runs git in dir and returns stdout. A failure includes stderr so the
-// gate can print an actionable message instead of "exit status 128".
 func gitOutput(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
@@ -40,12 +31,10 @@ func gitOutput(dir string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-// gitStat runs a working-tree query with filemode ignored.
 func gitStat(dir string, args ...string) (string, error) {
 	return gitOutput(dir, append([]string{"-c", "core.fileMode=false"}, args...)...)
 }
 
-// splitLines splits command output into non-empty trimmed lines.
 func splitLines(out string) []string {
 	var lines []string
 	for _, line := range strings.Split(out, "\n") {
@@ -56,7 +45,6 @@ func splitLines(out string) []string {
 	return lines
 }
 
-// hasGit reports whether a git executable is available.
 func hasGit() error {
 	if _, err := exec.LookPath("git"); err != nil {
 		return fmt.Errorf("找不到 git：清单需要 git 才能记录源码身份（Windows 用 Git for Windows，Linux 用发行版 git）")
@@ -64,8 +52,6 @@ func hasGit() error {
 	return nil
 }
 
-// collectSource records the saker checkout itself. This is the one piece the
-// manifest cannot do without: without a commit there is nothing to trace back.
 func collectSource(root string) (SourceIdentity, error) {
 	if err := hasGit(); err != nil {
 		return SourceIdentity{}, err
@@ -76,7 +62,7 @@ func collectSource(root string) (SourceIdentity, error) {
 	}
 	src := SourceIdentity{Root: filepath.ToSlash(root), Commit: strings.TrimSpace(commit)}
 	if branch, err := gitOutput(root, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		src.Branch = strings.TrimSpace(branch) // "HEAD" means detached
+		src.Branch = strings.TrimSpace(branch)
 	}
 	if subject, err := gitOutput(root, "log", "-1", "--format=%s"); err == nil {
 		src.Subject = strings.TrimSpace(subject)
@@ -101,11 +87,6 @@ func collectSource(root string) (SourceIdentity, error) {
 	return src, nil
 }
 
-// collectPatch hashes everything the working tree carries on top of HEAD: the
-// `git diff HEAD` bytes (staged and unstaged alike, with binary changes
-// included) plus one digest per untracked, non-ignored file. The result is one
-// SHA-256 that changes whenever the tree deviates from the recorded commit, so
-// "dirty=true" alone does not leave the reader guessing which bytes were tested.
 func collectPatch(root string) (string, []UntrackedFile, error) {
 	diff, err := gitStat(root, "diff", "HEAD", "--binary", "--no-ext-diff", "--no-color")
 	if err != nil {
@@ -141,13 +122,10 @@ func collectPatch(root string) (string, []UntrackedFile, error) {
 	return hex.EncodeToString(h.Sum(nil)), untracked, nil
 }
 
-// collectSubmodules records the pinned and checked-out commit of every gitlink.
-// A missing submodule is recorded, not fatal.
 func collectSubmodules(root string) ([]Submodule, *string) {
 	pinned := map[string]string{}
 	if out, err := gitOutput(root, "ls-tree", "HEAD"); err == nil {
 		for _, line := range strings.Split(out, "\n") {
-			// <mode> <type> <sha>\t<path>
 			tab := strings.IndexByte(line, '\t')
 			if tab < 0 {
 				continue
@@ -166,7 +144,6 @@ func collectSubmodules(root string) ([]Submodule, *string) {
 		if len(pinned) == 0 {
 			return nil, &msg
 		}
-		// The pinned gitlinks are still useful; keep them with initialized=false.
 	} else {
 		for _, line := range strings.Split(out, "\n") {
 			line = strings.TrimSpace(line)
@@ -217,9 +194,6 @@ func collectSubmodules(root string) ([]Submodule, *string) {
 	return subs, nil
 }
 
-// gitIdentity is the branch/commit/dirty triple for a secondary checkout (the
-// harness). Unlike the source checkout it may legitimately be absent or not be a
-// git tree, so errors are values, not failures.
 func gitIdentity(dir string) (commit, branch, subject *string, dirty *bool, err error) {
 	c, err := gitOutput(dir, "rev-parse", "HEAD")
 	if err != nil || strings.TrimSpace(c) == "" {
@@ -241,16 +215,6 @@ func gitIdentity(dir string) (commit, branch, subject *string, dirty *bool, err 
 	return commit, branch, subject, dirty, nil
 }
 
-// hashFile returns a file's size and SHA-256. A symlink is hashed by its target
-// string so the manifest describes a checkout without following the link.
-//
-// Text files are hashed with line endings normalised to LF. A Windows checkout
-// (core.autocrlf=true) stores CRLF while `vite build` writes LF, so the embedded
-// artifact and a fresh rebuild of the same sources are the same product with two
-// different byte streams. Hashing raw bytes made the gate report every asset as
-// stale on a checkout that had been restored from git — a phantom failure that
-// hid the real signal. Binary content (any NUL byte in the head) is hashed as-is
-// and stays byte-exact.
 func hashFile(path string) (size int64, sum, kind string, err error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -307,8 +271,6 @@ func hashFile(path string) (size int64, sum, kind string, err error) {
 	return int64(len(data)), hex.EncodeToString(h[:]), "file", nil
 }
 
-// bytesContainsCRLF reports whether data has at least one CRLF pair, so the
-// common case (a rebuild that is already LF) allocates nothing.
 func bytesContainsCRLF(data []byte) bool {
 	for i := 1; i < len(data); i++ {
 		if data[i] == '\n' && data[i-1] == '\r' {
@@ -318,7 +280,6 @@ func bytesContainsCRLF(data []byte) bool {
 	return false
 }
 
-// bytesReplaceCRLF returns data with every CRLF pair collapsed to LF.
 func bytesReplaceCRLF(data []byte) []byte {
 	out := make([]byte, 0, len(data))
 	for i := 0; i < len(data); i++ {
@@ -330,10 +291,6 @@ func bytesReplaceCRLF(data []byte) []byte {
 	return out
 }
 
-// GitStatusPaths is the porcelain status of one pathspec of the checkout, with
-// filemode ignored. The gate uses it around the frontend rebuild to record the
-// embedded-artifact state; the content digest, not this string, decides whether
-// the rebuild produced a new difference.
 func GitStatusPaths(root, pathspec string) ([]string, error) {
 	out, err := gitStat(root, "status", "--porcelain", "--", pathspec)
 	if err != nil {
@@ -342,17 +299,12 @@ func GitStatusPaths(root, pathspec string) ([]string, error) {
 	return splitLines(out), nil
 }
 
-// ResolveHarnessSource locates the independent cyber-harness checkout. The
-// lookup order is explicit everywhere (flag, environment, in-repo scratch dir,
-// sibling checkout) so a gate run reports which source it actually built.
 type HarnessSource struct {
 	Dir    string
 	Origin string
 	Found  bool
 }
 
-// ResolveHarnessSource implements the shared lookup used by cmd/saker-gate,
-// cmd/saker-manifest and the scripts.
 func ResolveHarnessSource(root, explicit string) HarnessSource {
 	if p := strings.TrimSpace(explicit); p != "" {
 		dir := absFrom(root, p)
@@ -367,9 +319,6 @@ func ResolveHarnessSource(root, explicit string) HarnessSource {
 		origin string
 	}{
 		{filepath.Join(root, ".build", "harness-src"), "default .build/harness-src"},
-		// A sibling checkout is the documented local layout (saker and
-		// cyber-harness cloned next to each other). No deeper guessing: a stale
-		// unrelated directory must not be picked up as the harness.
 		{filepath.Join(root, "..", "cyber-harness"), "sibling ../cyber-harness"},
 	} {
 		if isHarnessDir(candidate.path) {
@@ -391,16 +340,12 @@ func isHarnessDir(dir string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// HarnessCloneHint is the clone/checkout guidance a missing harness source gets.
-// It is identical on both platforms: the repository is the same, only the shell
-// running the command differs.
 func HarnessCloneHint(root string) string {
 	return "找不到 harness 源码：本仓库不内置 harness/。先单独 clone kksty/cyber-harness 的 saker/fixes：" +
 		"\n  git clone --branch saker/fixes https://github.com/kksty/cyber-harness.git " + filepath.Join(root, ".build", "harness-src") +
 		"\n或把已有 checkout 用 -harness-dir（Go 参数）、HARNESS_DIR 环境变量或 .build/harness-src 指过来。"
 }
 
-// absFrom resolves p against root unless it is already absolute.
 func absFrom(root, p string) string {
 	if filepath.IsAbs(p) {
 		return filepath.Clean(p)
@@ -408,8 +353,6 @@ func absFrom(root, p string) string {
 	return filepath.Join(root, p)
 }
 
-// manifestPath renders a path for the manifest: repository-relative with forward
-// slashes when inside root, absolute with forward slashes otherwise.
 func manifestPath(root, path string) string {
 	abs := absFrom(root, path)
 	if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

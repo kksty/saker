@@ -18,8 +18,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// declarationFixture is one live run with a journal it actually wrote: root
-// turn and tool call, plus an optional child session under it.
 type declarationFixture struct {
 	server *Server
 	intent model.Intent
@@ -97,9 +95,6 @@ func (f *declarationFixture) declare(t *testing.T, extra map[string]any) map[str
 	return out
 }
 
-// A verified tool call commits one fact with its invocation provenance; the
-// same submission is idempotent (no new fact, no claim-version bump), while a
-// correction under the same declaration id updates the row.
 func TestStructuredDeclarationCommitsAndDedupes(t *testing.T) {
 	f := newDeclarationFixture(t)
 	first := f.declare(t, nil)
@@ -139,8 +134,6 @@ func TestStructuredDeclarationCommitsAndDedupes(t *testing.T) {
 	}
 }
 
-// Two observations in one tool call are two declarations: identity comes from
-// declaration_id, not from the call or the display text.
 func TestStructuredDeclarationSeparatesDeclarationsInOneCall(t *testing.T) {
 	f := newDeclarationFixture(t)
 	first := f.declare(t, nil)
@@ -153,9 +146,6 @@ func TestStructuredDeclarationSeparatesDeclarationsInOneCall(t *testing.T) {
 	}
 }
 
-// A child session's answer is material, not a fact: the parent refines it. The
-// journal has the child start and the child tool call, so the refusal must name
-// the contract instead of claiming the child was never registered.
 func TestStructuredDeclarationRejectsChildSessionInvocation(t *testing.T) {
 	f := newDeclarationFixture(t)
 	path := writeJournalFile(t, f.server.DataDir, f.run.ID,
@@ -186,8 +176,6 @@ func TestStructuredDeclarationRejectsChildSessionInvocation(t *testing.T) {
 	}
 }
 
-// Structured declarations preserve the declared evidence immediately: the tool
-// has the bytes now, and the ledger row points at the preserved original.
 func TestStructuredDeclarationPreservesEvidence(t *testing.T) {
 	f := newDeclarationFixture(t)
 	if err := os.WriteFile(filepath.Join(f.work, "proof.txt"), []byte("id=1' or '1'='1"), 0o600); err != nil {
@@ -205,8 +193,6 @@ func TestStructuredDeclarationPreservesEvidence(t *testing.T) {
 	if ev, ok := f.server.Store.EvidenceByID(ids[0].(string)); !ok || ev.Digest == "" {
 		t.Fatalf("evidence not preserved: %+v", ev)
 	}
-	// Re-submitting the same declaration with the same proof must reuse the
-	// preserved evidence and leave the assertion version alone.
 	again := f.declare(t, map[string]any{"evidence": []string{"proof.txt"}})
 	if again["changed"] != false || again["fact_id"] != out["fact_id"] {
 		t.Fatalf("evidence resubmission changed the fact: %+v", again)
@@ -217,8 +203,6 @@ func TestStructuredDeclarationPreservesEvidence(t *testing.T) {
 	}
 }
 
-// A call id that the run's journal never recorded is rejected: the credential
-// proves which run spoke, the journal proves which invocation.
 func TestStructuredDeclarationRejectsUnrecordedInvocation(t *testing.T) {
 	f := newDeclarationFixture(t)
 	oldWait := declarationInvocationWait
@@ -236,8 +220,6 @@ func TestStructuredDeclarationRejectsUnrecordedInvocation(t *testing.T) {
 	}
 }
 
-// A declaration that arrives after the run is no longer current (cancel or
-// rotation) is refused even with a token that still resolves.
 func TestStructuredDeclarationRejectsLateSubmission(t *testing.T) {
 	f := newDeclarationFixture(t)
 	if _, err := f.server.Store.UpdateRun(f.run.ID, func(r *model.Run) {
@@ -259,8 +241,6 @@ func TestStructuredDeclarationRejectsLateSubmission(t *testing.T) {
 	}
 }
 
-// Without a writer identity two observations in one call would be
-// indistinguishable; the structured entry asks for one instead of guessing.
 func TestStructuredDeclarationRequiresAnIdentity(t *testing.T) {
 	f := newDeclarationFixture(t)
 	rec := f.post(t, map[string]any{
@@ -272,13 +252,9 @@ func TestStructuredDeclarationRequiresAnIdentity(t *testing.T) {
 	}
 }
 
-// Invocation provenance is not the assertion: re-declaring the same observation
-// from a later tool call updates the source identity but keeps the claim version
-// and review binding.
 func TestStructuredDeclarationInvocationIsNotAssertion(t *testing.T) {
 	f := newDeclarationFixture(t)
 	out := f.declare(t, nil)
-	// A second call in the same turn, recorded by the run's own journal.
 	path := writeJournalFile(t, f.server.DataDir, f.run.ID,
 		executor.Event{Kind: executor.KindSession, SessionID: "sess-root", V: executor.JournalSchemaVersion},
 		executor.Event{Kind: executor.KindTurnStart, SessionID: "sess-root", TurnID: "turn-1", V: executor.JournalSchemaVersion},
@@ -298,9 +274,6 @@ func TestStructuredDeclarationInvocationIsNotAssertion(t *testing.T) {
 	}
 }
 
-// A declared path that no longer exists is a partial failure: the observation
-// still commits, the response says which proof did not register, and the path
-// survives as a citation instead of silently becoming "no evidence".
 func TestStructuredDeclarationKeepsMissingProofAsCitation(t *testing.T) {
 	f := newDeclarationFixture(t)
 	out := f.declare(t, map[string]any{"evidence": []string{"missing.txt"}})
@@ -315,9 +288,6 @@ func TestStructuredDeclarationKeepsMissingProofAsCitation(t *testing.T) {
 	}
 }
 
-// A tactic travels through the same entry as a fact but lands in the playbook
-// table, never on the board: one observation, two ledger shapes. The source
-// citation resolves to the declared fact's ledger id.
 func TestStructuredDeclarationCommitsPlaybook(t *testing.T) {
 	f := newDeclarationFixture(t)
 	fact := f.declare(t, nil)
@@ -362,8 +332,6 @@ func TestStructuredDeclarationCommitsPlaybook(t *testing.T) {
 	}
 }
 
-// Two writes in one clock tick used to both claim creation on Windows.
-// Freeze time to reproduce the collision independently of host resolution.
 func TestCreationReceiptSameClockTick(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newDeclarationFixture(t)
@@ -376,8 +344,6 @@ func TestCreationReceiptSameClockTick(t *testing.T) {
 	})
 }
 
-// An unknown source fact is refused while the writer is still in the loop: a
-// tactic with a fabricated premise would be recalled as if proven.
 func TestStructuredDeclarationRejectsPlaybookWithUnknownSource(t *testing.T) {
 	f := newDeclarationFixture(t)
 	rec := f.post(t, map[string]any{
@@ -393,9 +359,6 @@ func TestStructuredDeclarationRejectsPlaybookWithUnknownSource(t *testing.T) {
 	}
 }
 
-// The two transports share one declaration identity: a row an old file run
-// already declared is continued (new assertion version, invocation added), not
-// duplicated. This is what "旧 DeclarationID 仍可更正" means after the switch.
 func TestStructuredDeclarationContinuesAFileDeclaration(t *testing.T) {
 	f := newDeclarationFixture(t)
 	line := `{"kind":"vuln","declaration_id":"legacy-1","title":"旧观察","summary":"旧摘要"}` + "\n"

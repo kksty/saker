@@ -1,11 +1,3 @@
-// Versioned messages from the operator to the commander.
-//
-// The surface exists because the one-shot 下发 composer must stay one-shot: a
-// hint once sent there was silently turned into a standing rule and polluted
-// every later dispatch. A persistent directive is the same sentence with a
-// different lifetime, so it gets its own explicit create action and its own
-// vocabulary — "guidance", never "authorization". Boundaries live in the three
-// project documents alone.
 import { ApiError } from './api.ts'
 import { directiveKeyFor, randomRequestKey, type DirectiveKeyState } from './directive.ts'
 import type {
@@ -16,8 +8,6 @@ import type {
   Intent,
 } from './types.ts'
 
-/** The server's own limit (store.MaxInstructionRunes); mirrored so the counter
- *  and the server refusal cannot disagree. */
 export const MAX_INSTRUCTION_RUNES = 4000
 
 export const INSTRUCTION_GUIDANCE =
@@ -34,8 +24,6 @@ export interface InstructionDraft {
   intentID: string
 }
 
-/** Same content + same scope = same request; a retried submit must not create a
- *  second instruction row. */
 export function instructionFingerprint(draft: InstructionDraft): string {
   return JSON.stringify([
     draft.text.trim(),
@@ -44,7 +32,6 @@ export function instructionFingerprint(draft: InstructionDraft): string {
   ])
 }
 
-/** Reuse the key for an unchanged draft; regenerate as soon as anything moves. */
 export function instructionKeyFor(
   state: DirectiveKeyState,
   fingerprint: string,
@@ -53,8 +40,6 @@ export function instructionKeyFor(
   return directiveKeyFor(state, fingerprint, generate)
 }
 
-/** What both the create form and the inline edit refuse locally, before the
- *  server sees the body. */
 function instructionTextError(text: string): string | undefined {
   const trimmed = text.trim()
   if (!trimmed) return '写一条消息再提交。'
@@ -62,7 +47,6 @@ function instructionTextError(text: string): string | undefined {
   return undefined
 }
 
-/** What the create form must refuse locally, before the server sees it. */
 export function instructionDraftError(draft: InstructionDraft): string | undefined {
   const textError = instructionTextError(draft.text)
   if (textError) return textError
@@ -70,14 +54,10 @@ export function instructionDraftError(draft: InstructionDraft): string | undefin
   return undefined
 }
 
-/** The same body rules for an edit: empty or overlong text never reaches the
- *  wire, so the counter and the save button cannot disagree with the server. */
 export function instructionUpdateDraftError(text: string): string | undefined {
   return instructionTextError(text)
 }
 
-/** POST /api/directives: persistent=true is what makes this an instruction
- *  rather than a message; the server's validation keeps the two apart. */
 export function instructionCreateBody(draft: InstructionDraft, idempotencyKey: string): DirectiveRequest {
   const body: DirectiveRequest = {
     text: draft.text.trim(),
@@ -100,9 +80,6 @@ export function instructionCreateError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Editing and revoking are both versioned updates: the version this page read
- *  travels back, so a row changed in another window is refused instead of
- *  silently overwritten. */
 export interface InstructionWriteBody {
   version: number
   text: string
@@ -117,18 +94,14 @@ function instructionWriteBody<S extends Instruction['state']>(
   return { version: instruction.version, text: text.trim(), state }
 }
 
-/** The edited body keeps the row's own state; an edit never revives or revokes. */
 export function instructionUpdateBody(instruction: Instruction, text: string): InstructionWriteBody {
   return instructionWriteBody(instruction, text, instruction.state)
 }
 
-/** Revoking keeps the text this page read, so the server can tell "same row" from
- *  "stale row". */
 export function instructionRevokeBody(instruction: Instruction): InstructionWriteBody & { state: 'revoked' } {
   return instructionWriteBody(instruction, instruction.text, 'revoked')
 }
 
-/** Edit and revoke fail the same way; only the copy names the action. */
 function instructionWriteError(
   error: unknown,
   copy: { conflict: string; missing: string; forbidden?: string },
@@ -143,8 +116,6 @@ function instructionWriteError(
 }
 
 export function instructionUpdateError(error: unknown): string {
-  // Anything other than a conflict or a vanished row keeps the server's own
-  // reason: a 400 (capacity/body) is more specific than any local copy.
   return instructionWriteError(error, {
     conflict: '正文已被其他窗口改过（版本冲突）：刷新后再改。',
     missing: '这条指令不在了：刷新后再试。',
@@ -163,8 +134,6 @@ export function instructionStateLabel(state: Instruction['state']): string {
   return state === 'revoked' ? '已撤销' : '生效中'
 }
 
-/** "整个项目" or the direction's title; an id the ledger cannot title stays an
- *  id instead of an empty quote. */
 export function instructionScopeLabel(
   instruction: Instruction,
   titles: ReadonlyMap<string, string> | Record<string, string> = {},
@@ -176,8 +145,6 @@ export function instructionScopeLabel(
   return title ? `意图「${title}」` : `意图 ${instruction.intent_id}`
 }
 
-/** Active first, newest first inside each group: revoked rows are history and
- *  must not push the standing set down. */
 export function orderInstructions(rows: readonly Instruction[]): Instruction[] {
   const at = (row: Instruction) => row.updated_at || row.created_at || ''
   return [...rows].sort((a, b) => {
@@ -211,9 +178,6 @@ export function instructionOperationLabel(operation?: string): string {
   return OPERATION_LABEL[operation] ?? operation
 }
 
-/** Turn raw change rows into what the history list draws. `value` is the
- *  instruction at that revision, so its text/version/state are the revision's;
- *  the change row's own version is only a fallback. */
 export function instructionRevisions(
   page: InstructionHistoryResponse | null | undefined,
 ): InstructionRevision[] {
@@ -241,7 +205,6 @@ export function instructionUpdatedReceipt(instruction: Instruction): string {
   return `已修订至 v${instruction.version}，指挥官下一轮可见。`
 }
 
-/** A message may refer to any existing intent, including completed intents. */
 export function instructionIntentOptions(
   intents: readonly Pick<Intent, 'id' | 'title' | 'status'>[],
 ): Pick<Intent, 'id' | 'title' | 'status'>[] {

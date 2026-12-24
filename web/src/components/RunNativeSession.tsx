@@ -12,11 +12,6 @@ import {
 } from '@/lib/run-native'
 import type { NativeSessionEvent, RunCommandsResponse, RunHistoryPage } from '@/lib/types'
 
-/**
- * The native command menu of the run's harness session. Loading is explicit
- * (one host dial), never a poll: the menu changes rarely and a read on every
- * render would journal a failed read on hosts without the commands namespace.
- */
 export function RunCommandsPanel({ runID, sessionID }: { runID: string; sessionID?: string }) {
   const [data, setData] = useState<RunCommandsResponse>()
   const [error, setError] = useState<unknown>()
@@ -40,8 +35,6 @@ export function RunCommandsPanel({ runID, sessionID }: { runID: string; sessionI
     () => (data?.commands ?? []).filter((command) => commandMatches(command, query)),
     [data, query],
   )
-  // The catalogue itself, not the filtered rows: a response without it is a
-  // shape change, and "0 条" would be a claim the host never made.
   const catalog = Array.isArray(data?.commands) ? data!.commands : undefined
   const failure = error ? nativeSessionErrorText(error) : null
 
@@ -121,13 +114,6 @@ export function RunCommandsPanel({ runID, sessionID }: { runID: string; sessionI
   )
 }
 
-/**
- * The host's canonical event history (ListEvents), paged by `next_cursor`.
- * The host payload is proto JSON the console does not own: rows show a stable
- * summary where recognisable and the raw document otherwise. A page failure
- * keeps the already-loaded rows; "已到末尾" is only said when the host's cursor
- * is exhausted, never inferred from an empty response.
- */
 export function RunHistoryPanel({ runID, sessionID }: { runID: string; sessionID?: string }) {
   return <SessionHistory key={JSON.stringify([runID, sessionID])} runID={runID} sessionID={sessionID} />
 }

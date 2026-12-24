@@ -153,7 +153,6 @@ func TestNativeSchedulingFailureReplaysObservationAfterRestart(t *testing.T) {
 	if err := p.Store.CompleteCommanderAttention(p.Store.CommanderAttention()); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate losing the observer receipt after the ledger has consumed mail.
 	if err := os.Remove(filepath.Join(logDir, "notified")); err != nil {
 		t.Fatal(err)
 	}
@@ -227,11 +226,6 @@ func TestDirectedNativeCommanderMailUsesPausedTrackedScheduler(t *testing.T) {
 	}
 }
 
-// commanderMailTarget decides which native records may schedule this project's
-// commander round. The sentinel is project-scoped: both the commander and the
-// operator participant exist in every project, so an unscoped placeholder would
-// let one project's mail schedule another project's round (and, on the read
-// side, inject it into that project's prompt).
 func TestCommanderMailTargetAcceptsOnlyThisProjectsAddressing(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))

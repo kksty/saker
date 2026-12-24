@@ -5,11 +5,6 @@ import { api } from '@/lib/api'
 import { durationLabel, mergeProjectSettings, projectSettingsDraft, projectSettingsPatch } from '@/lib/settings'
 import type { ProjectInfo } from '@/lib/types'
 
-/**
- * One project's defaults. Every field is optional: an empty value means "follow
- * the instance", and the effective value is spelled out in the hint so the
- * operator never has to guess what a blank will do at dispatch time.
- */
 export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   project: ProjectInfo
   defaults: { max_runs: number; round_timeout_seconds: number }
@@ -37,9 +32,6 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
 
   async function save() {
     if (lock.current) return
-    // The concurrency draft is the one field this card can reject locally; the
-    // request would otherwise fail with a payload-level message and no field to
-    // land on. Validate first, mark the field and move the focus there.
     const maxRuns = draft.max_runs.trim()
     if (maxRuns && !/^\d+$/.test(maxRuns)) {
       setFieldError('max_runs')

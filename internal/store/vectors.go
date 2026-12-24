@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// Vectors are a rebuildable cache, never authoritative observations or a
-// source of content-change wakes. The model key includes the embedding endpoint.
 func (s *Store) VectorWatermark() (uint64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

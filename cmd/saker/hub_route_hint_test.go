@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// A project-scoped path that reached the instance base is a routing mistake the
-// caller can fix, so the 404 names the base. Any other unknown path is just
-// missing: advising /p/<id> there sends the caller looking in the wrong place,
-// and the old text also claimed only two instance routes existed.
 func TestUnknownPathsRouteHintOnlyForAPIPaths(t *testing.T) {
 	h := &hub{kits: map[string]*kit{}}
 

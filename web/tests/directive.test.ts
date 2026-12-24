@@ -1,9 +1,3 @@
-// One 下发 box: recipient + text, nothing else.
-//
-// The console dropped the lifetime switch and the authorization checkbox when
-// boundaries moved into the project documents. These cases pin what a directive
-// is now: one durable message, a receipt that says where it went, and no claim
-// that it changed any boundary.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError, api } from '../src/lib/api.ts'
@@ -56,7 +50,6 @@ test('the request builder sends one durable message and nothing about a lifetime
       idempotency_key: 'key-2',
     },
   )
-  // Text is trimmed; intent ids are whitespace-normalised.
   assert.equal(directiveRequest(draft({ text: '  hi  ' }), 'k').text, 'hi')
   assert.equal(directiveRequest(draft({ target: 'intent', intentID: ' in_x ' }), 'k').intent_id, 'in_x')
 })
@@ -107,7 +100,6 @@ test('receipts say where the message went and never claim a boundary change', ()
   assert.match(commander, /只影响它下一轮决策/)
   assert.doesNotMatch(commander, /持久指令|已记入授权链/)
 
-  // A direction message that the server turned into an escalation says so.
   const escalated = directiveReceipt(
     result({ target: 'intent', intent_id: 'in_x', delivery: 'accepted', escalation: { id: 'esc_1' } }),
   )
@@ -115,12 +107,9 @@ test('receipts say where the message went and never claim a boundary change', ()
   assert.match(escalated, /宿主已接收/)
   assert.match(escalated, /并已上报指挥官（esc_1）/)
 
-  // Without the server's escalation there is nothing to promise: the receipt
-  // says the report is unconfirmed instead of inventing one.
   const notReported = directiveReceipt(result({ target: 'intent', intent_id: 'in_x', delivery: 'queued' }))
   assert.match(notReported, /上报回执未返回/)
   assert.doesNotMatch(notReported, /并已上报指挥官/)
-  // No meta-talk about authorization anywhere: the operator asked for none.
   for (const line of [commander, escalated, notReported]) {
     assert.doesNotMatch(line, /授权|边界/)
   }
@@ -139,7 +128,6 @@ test('server error codes map to actionable words, not generic failures', () => {
     directiveErrorMessage(new ApiError(429, 'full', 'message_backpressure')),
     /队列已满/,
   )
-  // A 400 keeps the server's own reason.
   assert.equal(directiveErrorMessage(new ApiError(400, '收件人不存在', 'directive_invalid')), '收件人不存在')
   assert.equal(directiveErrorMessage(new Error('网络错误')), '网络错误')
 })

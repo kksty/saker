@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// The seam must not change the default: ws:// keeps dialing through a 15s
-// net.Dialer unless a test explicitly installs something else. This guards
-// against the variable being cleared or its timeout drifting.
 func TestWSDialKeepsTheContractDialerByDefault(t *testing.T) {
 	if wsNetDial == nil {
 		t.Fatal("wsNetDial is nil: ws:// would panic instead of dialing")
@@ -28,8 +25,6 @@ func TestWSDialKeepsTheContractDialerByDefault(t *testing.T) {
 	}
 }
 
-// A test that installs a connect uses it for ws://, and restoring brings the
-// contract dialer back.
 func TestSetNetDialForTestsIsUsedForWSAndRestorable(t *testing.T) {
 	before := wsNetDial
 	used := false
@@ -50,10 +45,6 @@ func TestSetNetDialForTestsIsUsedForWSAndRestorable(t *testing.T) {
 	}
 }
 
-// SetNetDialForTests is a test seam, not a transport switch. Nothing outside a
-// _test.go file may call it: the day production code reaches for it, the seam
-// has become a public extension point and the "default is untouched" guarantee
-// is gone. This walks the whole repo so the misuse shows up wherever it starts.
 func TestSetNetDialForTestsIsNeverCalledFromProductCode(t *testing.T) {
 	root := filepath.Join("..", "..")
 	skip := func(path string, d fs.DirEntry) bool {
@@ -87,10 +78,10 @@ func TestSetNetDialForTestsIsNeverCalledFromProductCode(t *testing.T) {
 				continue
 			}
 			if strings.HasPrefix(trimmed, "//") {
-				continue // a comment may name it; only a call is a misuse
+				continue
 			}
 			if strings.Contains(trimmed, "func SetNetDialForTests") {
-				continue // the declaration itself is fine; a call is not
+				continue
 			}
 			offenders = append(offenders, filepath.ToSlash(path)+": "+trimmed)
 		}

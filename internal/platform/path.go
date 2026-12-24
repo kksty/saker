@@ -5,17 +5,6 @@ import (
 	"strings"
 )
 
-// NormalizePath folds one path (or one path-shaped field of a command line)
-// into the canonical lexical form of goos. It does not touch the filesystem: it
-// never resolves symlinks, checks existence or expands drive mappings, because
-// process tables and command lines from another platform must be comparable
-// without those facilities.
-//
-// Windows: both separators are accepted and folded to `\`, "." and ".." are
-// resolved lexically, a drive prefix (C:) and UNC prefix (\\server\share) are
-// preserved, and ".." never climbs above the root. Linux/POSIX: only '/' is a
-// separator; a backslash is an ordinary file-name byte, and path.Clean is the
-// canonical form.
 func NormalizePath(goos, p string) string {
 	p = strings.TrimSpace(p)
 	if p == "" {
@@ -27,9 +16,6 @@ func NormalizePath(goos, p string) string {
 	return normalizeWindowsPath(p)
 }
 
-// PathKey is NormalizePath plus the platform's case folding, so two keys can be
-// compared for identity. Windows paths are case-insensitive (drive letter
-// included); POSIX paths are not.
 func PathKey(goos, p string) string {
 	n := NormalizePath(goos, p)
 	if IsWindows(goos) {
@@ -38,16 +24,11 @@ func PathKey(goos, p string) string {
 	return n
 }
 
-// SamePath reports whether a and b name the same lexical path on goos. Empty
-// values never match: a missing path is not the empty path.
 func SamePath(goos, a, b string) bool {
 	ka, kb := PathKey(goos, a), PathKey(goos, b)
 	return ka != "" && kb != "" && ka == kb
 }
 
-// IsAbsolute reports whether p is anchored at the platform's root. On Windows a
-// drive-relative path ("C:foo") and a bare name are not absolute; on POSIX only
-// a leading "/" is.
 func IsAbsolute(goos, p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" {
@@ -62,7 +43,6 @@ func IsAbsolute(goos, p string) bool {
 	return len(p) >= 3 && isDriveLetter(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
 }
 
-// SplitList splits a PATH-like value with the separator goos uses.
 func SplitList(goos, value string) []string {
 	if value == "" {
 		return nil
@@ -74,9 +54,6 @@ func SplitList(goos, value string) []string {
 	return strings.Split(value, sep)
 }
 
-// IsPathBoundary lists the bytes that end a path inside a command line:
-// separators, quotes, flags and whitespace. It is platform-independent on
-// purpose: process command lines carry either separator on either platform.
 func IsPathBoundary(b byte) bool {
 	switch b {
 	case '\\', '/', '"', '\'', '=', ' ', '\t', '\r', '\n', ';', ',':
@@ -85,12 +62,6 @@ func IsPathBoundary(b byte) bool {
 	return false
 }
 
-// ContainsPathSegment reports whether haystack names needle as a complete path,
-// not as a prefix of a longer name: "<data>/data-ab" is not a mention of
-// "<data>/data-a". Both separators and the platform's case rule are folded
-// first, so a Windows command line and a POSIX command line can be checked with
-// the same predicate. A needle that normalizes to "" or "." matches nothing:
-// the instance data directory must be a real path.
 func ContainsPathSegment(goos, haystack, needle string) bool {
 	n := PathKey(goos, needle)
 	if n == "" || n == "." {
@@ -113,10 +84,6 @@ func ContainsPathSegment(goos, haystack, needle string) bool {
 	}
 }
 
-// normalizeWindowsPath is NormalizePath for GOOS=windows. It is a lexical
-// cleaner only; it deliberately does not call filepath.Clean, which on a
-// non-Windows host would keep `\` as an ordinary byte and make the Windows and
-// Linux rules untestable from the same test.
 func normalizeWindowsPath(p string) string {
 	p = strings.ReplaceAll(p, "/", `\`)
 	prefix := ""
@@ -124,7 +91,6 @@ func normalizeWindowsPath(p string) string {
 	rest := p
 	switch {
 	case strings.HasPrefix(p, `\\`):
-		// UNC: \\server\share is the root; ".." cannot climb above it.
 		parts := strings.SplitN(p[2:], `\`, 3)
 		if len(parts) >= 2 {
 			prefix = `\\` + parts[0] + `\` + parts[1]
@@ -157,7 +123,6 @@ func normalizeWindowsPath(p string) string {
 			} else if !rooted {
 				out = append(out, "..")
 			}
-			// An absolute path stays at its root; "C:\.." is "C:\".
 		default:
 			out = append(out, seg)
 		}
@@ -168,8 +133,6 @@ func normalizeWindowsPath(p string) string {
 		return `\` + joined
 	case prefix != "" && rooted:
 		if joined == "" {
-			// The root itself keeps its anchor: "C:" is drive-relative, "C:\"
-			// is not, so an absolute input must not normalize into the former.
 			if strings.HasPrefix(prefix, `\\`) {
 				return prefix
 			}
@@ -177,7 +140,6 @@ func normalizeWindowsPath(p string) string {
 		}
 		return prefix + `\` + joined
 	case prefix != "":
-		// Drive-relative: "C:" + relative tail keeps its no-separator form.
 		return prefix + joined
 	default:
 		if joined == "" {

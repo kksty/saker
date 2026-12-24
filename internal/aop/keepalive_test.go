@@ -15,17 +15,12 @@ import (
 	"github.com/kksty/saker/internal/ws"
 )
 
-// setKeepaliveForTest shortens the keepalive parameters and returns a restore.
-// Production never assigns them.
 func setKeepaliveForTest(ping, idle time.Duration) func() {
 	prevPing, prevIdle := keepalivePing, keepaliveReadIdle
 	keepalivePing, keepaliveReadIdle = ping, idle
 	return func() { keepalivePing, keepaliveReadIdle = prevPing, prevIdle }
 }
 
-// startSilentHub upgrades and then keeps the socket open while reading nothing:
-// no frame, no pong, no close. That is a half-open link from the client's point
-// of view — exactly what the keepalive exists to fail.
 func startSilentHub(t *testing.T) *httptest.Server {
 	t.Helper()
 	unblock := make(chan struct{})
@@ -44,10 +39,6 @@ func startSilentHub(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// A silent stream must end with the identifiable idle timeout, not hang: this
-// is the failure that used to leave a run "running" for its 30m idle timeout
-// after the hub died. The run path reads DisconnectClass/DisconnectReason, so
-// both must call it a transport failure.
 func TestReadIdleTimeoutEndsASilentStream(t *testing.T) {
 	defer setKeepaliveForTest(20*time.Millisecond, 100*time.Millisecond)()
 	srv := startSilentHub(t)
@@ -81,16 +72,12 @@ func TestReadIdleTimeoutEndsASilentStream(t *testing.T) {
 	}
 }
 
-// An answering peer stays alive across several idle windows: the client pings,
-// the hub answers pong from its read loop, and every pong renews the read
-// window. Without the ping (or if a pong did not count as activity) the 100ms
-// idle window would kill this stream at the first window.
 func TestKeepaliveKeepsAnActiveLinkAlivePastTheIdleWindow(t *testing.T) {
 	defer setKeepaliveForTest(20*time.Millisecond, 100*time.Millisecond)()
 	hub := startTestHub(t, func(*testHub, *ws.Conn, *pb.Envelope, *anypb.Any) {})
 	conn, _ := dialTestHub(t, hub)
 
-	time.Sleep(250 * time.Millisecond) // 2.5 idle windows, 12 pings
+	time.Sleep(250 * time.Millisecond)
 	if err := conn.ReadError(); err != nil {
 		t.Fatalf("an answering peer was declared dead: %v", err)
 	}
@@ -103,9 +90,6 @@ func TestKeepaliveKeepsAnActiveLinkAlivePastTheIdleWindow(t *testing.T) {
 	}
 }
 
-// Incoming data is activity even when nothing ever answers a ping: a turn that
-// streams events must never be mistaken for an idle link. The server here sends
-// only binary frames and never reads (so it cannot pong).
 func TestIncomingDataKeepsTheStreamAliveWithoutPongs(t *testing.T) {
 	defer setKeepaliveForTest(10*time.Second, 250*time.Millisecond)()
 	unblock := make(chan struct{})
@@ -131,8 +115,6 @@ func TestIncomingDataKeepsTheStreamAliveWithoutPongs(t *testing.T) {
 	conn := dialTestConn(t, New(srv.URL, ""))
 	defer conn.Close()
 
-	// Frames arrive every 50ms for 600ms against a 250ms window; a wrong idle
-	// accounting would have failed the read before this point.
 	time.Sleep(500 * time.Millisecond)
 	if err := conn.ReadError(); err != nil {
 		t.Fatalf("incoming data frames were not counted as activity: %v", err)
@@ -146,8 +128,6 @@ func TestIncomingDataKeepsTheStreamAliveWithoutPongs(t *testing.T) {
 	}
 }
 
-// Close must stop the keepalive goroutine, and closing twice must still be
-// harmless: callers defer Close and some paths close explicitly first.
 func TestCloseStopsTheKeepaliveGoroutine(t *testing.T) {
 	hub := startTestHub(t, func(*testHub, *ws.Conn, *pb.Envelope, *anypb.Any) {})
 	conn, _ := dialTestHub(t, hub)
@@ -165,15 +145,12 @@ func TestCloseStopsTheKeepaliveGoroutine(t *testing.T) {
 	}
 }
 
-// A run that never calls Close must not leak the pinger either: when the reader
-// ends on its own (the hub vanished), the keepalive must stop with it.
 func TestKeepaliveStopsWhenTheReaderEndsOnItsOwn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := ws.Upgrade(w, r)
 		if err != nil {
 			return
 		}
-		// Vanish without a close frame, like a hub process that died.
 		_ = conn.Close()
 	}))
 	t.Cleanup(srv.Close)
@@ -193,10 +170,6 @@ func TestKeepaliveStopsWhenTheReaderEndsOnItsOwn(t *testing.T) {
 	}
 }
 
-// An idle timeout while a request is awaiting its reply must surface as the
-// idle timeout. The turn-submission retry is for a lost reply on a live link,
-// not for a link the ws layer already closed: retrying would replace the real
-// cause with "连接已关闭".
 func TestRunTurnSurfacesTheIdleTimeoutInsteadOfAWriteError(t *testing.T) {
 	defer setKeepaliveForTest(10*time.Second, 100*time.Millisecond)()
 	srv := startSilentHub(t)

@@ -16,12 +16,6 @@ import (
 	"github.com/kksty/saker/internal/testutil"
 )
 
-// This test runs the real store -> Focus projection -> CLI path instead of a
-// hand-built 450-rune fixture. The projection caps a long summary at
-// FocusSummaryRunes=240 (title at FocusTitleRunes=160) and marks the clip; the
-// CLI must show the 240-rune summary with summary_truncated=true, both version
-// labels (claim_version would be 0/omitted here; record_version is present),
-// and must not claim a 400-rune summary is complete content.
 func TestCLIFocusRealProjectionClipsSummaryAt240(t *testing.T) {
 	st, err := store.OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -38,8 +32,6 @@ func TestCLIFocusRealProjectionClipsSummaryAt240(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A title-only edit moves the record version without touching the assertion
-	// version; make the two counters visibly different in this fixture.
 	if _, err := st.UpdateFact(f.ID, func(cur *model.Fact) { cur.Title = title + "（只改标题）" }); err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +91,6 @@ func TestCLIFocusRealProjectionClipsSummaryAt240(t *testing.T) {
 	}
 }
 
-// This is the CLI-to-HTTP path for facts --ids: the real Saker HTTP handler
-// returns the current record version as the top-level `version`, and the CLI
-// prints it as record_version next to the row's claim_version. A title-only
-// edit moves the former without moving the latter, so the fixture-only test
-// above cannot hide a mismatch between the API shape and the decoder.
 func TestCLIFactsIDsReadsRealHTTPRecordVersion(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.OpenSQLite(filepath.Join(dir, "ledger.sqlite"))
@@ -114,8 +101,6 @@ func TestCLIFactsIDsReadsRealHTTPRecordVersion(t *testing.T) {
 	s := api.New(st, nil, dir, dir)
 	mux := http.NewServeMux()
 	s.Register(mux)
-	// The CLI's SAKER_BATTLE base is the project-scoped API base; strip that
-	// prefix and dispatch into the same handlers the product server uses.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/p/p1/") {
 			scoped := r.Clone(r.Context())

@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// broadcastExecutorDirective writes one IOA record per live direction. IOA is
-// the message store, so there is no batch row to persist: the recipient set is
-// the live directions at send time, and each send carries a stable application
-// id derived from the operator's key, so retrying the same request does not
-// duplicate a record the projection already has.
 func (s *Server) broadcastExecutorDirective(w http.ResponseWriter, r *http.Request, text, key string) {
 	key = strings.TrimSpace(key)
 	if key == "" {

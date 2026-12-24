@@ -1,9 +1,5 @@
 package brake
 
-// The gate has to be conservative in two directions at once: it must actually
-// bound a storm, and it must not punish concurrency. These tests pin both, plus
-// the two ways a caller can be wrong about a slot it never used.
-
 import (
 	"sync"
 	"testing"
@@ -36,7 +32,6 @@ func TestFirstReservationIsImmediateAndTheNextIsSpaced(t *testing.T) {
 	if got, want := second.At(), c.now.Add(30*time.Second); !got.Equal(want) {
 		t.Fatalf("second slot = %v, want %v (cooldown)", got, want)
 	}
-	// A different dependency starts on its own clock.
 	other, _ := b.Reserve("gw=deepseek/node=local")
 	if !other.At().Equal(c.now) {
 		t.Fatalf("other key inherited a cooldown: %v", other.At())
@@ -54,7 +49,6 @@ func TestWindowCapRefusesWithoutRecording(t *testing.T) {
 	if slot, reason := b.Reserve("node=scan-1"); slot != nil || reason != ReasonWindowCap {
 		t.Fatalf("third = slot %v reason %q, want refusal by window cap", slot, reason)
 	}
-	// Past the window the key works again.
 	c.Advance(10*time.Minute + time.Second)
 	if slot, reason := b.Reserve("node=scan-1"); slot == nil {
 		t.Fatalf("after the window: %s", reason)
@@ -70,13 +64,11 @@ func TestReleasedSlotDoesNotConsumeTheBudget(t *testing.T) {
 	if slot, reason := b.Reserve("gw=openai"); slot != nil || reason != ReasonWindowCap {
 		t.Fatalf("cap not enforced: slot %v reason %q", slot, reason)
 	}
-	// The caller lost a race and never acted: the shared budget must come back,
-	// otherwise concurrency looks like a storm.
 	only.Release()
 	if slot, reason := b.Reserve("gw=openai"); slot == nil {
 		t.Fatalf("after release: %s", reason)
 	}
-	only.Release() // idempotent
+	only.Release()
 }
 
 func TestResetClearsCooldownAfterTheDependencyWorksAgain(t *testing.T) {
@@ -94,8 +86,6 @@ func TestResetClearsCooldownAfterTheDependencyWorksAgain(t *testing.T) {
 	_ = first
 }
 
-// A storm is exactly this shape: many callers at once. The gate must never
-// over-admit, and it must never hand out the same instant to two callers.
 func TestConcurrentReservationsNeverOverAdmit(t *testing.T) {
 	b, _ := newTestBrake(5)
 	var mu sync.Mutex

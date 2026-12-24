@@ -40,8 +40,6 @@ var csvHeader = []string{
 	"evidence",
 }
 
-// Export renders every entry matching f (ignoring pagination) in the requested
-// format, returning the payload, Content-Type, and file extension.
 func (l *Library) Export(f Filter, format ExportFormat, now time.Time) ([]byte, string, string, error) {
 	if f.Sort == "" {
 		f.Sort = SortTime
@@ -78,7 +76,6 @@ func (l *Library) Export(f Filter, format ExportFormat, now time.Time) ([]byte, 
 
 func renderCSV(entries []Entry) ([]byte, error) {
 	var buf bytes.Buffer
-	// UTF-8 BOM lets Excel open Chinese text directly without mojibake.
 	buf.WriteString("\xef\xbb\xbf")
 	w := csv.NewWriter(&buf)
 	w.UseCRLF = true
@@ -117,9 +114,6 @@ func renderCSV(entries []Entry) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// neutralizeCSVCell prefixes a leading single quote when a cell could be
-// interpreted as a spreadsheet formula, because titles and summaries come from
-// untrusted target output.
 func neutralizeCSVCell(s string) string {
 	trimmed := strings.TrimLeft(s, " ")
 	if trimmed == "" {
@@ -133,8 +127,6 @@ func neutralizeCSVCell(s string) string {
 	}
 }
 
-// severityTexts mirrors severityLabel in web/src/lib/format.ts so Markdown
-// drafts use the same Chinese severity wording as the console.
 var severityTexts = map[string]string{
 	model.SeverityCritical: "严重",
 	model.SeverityHigh:     "高危",

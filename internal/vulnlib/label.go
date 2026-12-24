@@ -8,18 +8,17 @@ import (
 )
 
 const (
-	LabelPending       = "pending"        // 未处理：初始值，还没有人归类
-	LabelInProgress    = "in_progress"    // 处理中
-	LabelConfirmed     = "confirmed"      // 已确认
-	LabelResolved      = "resolved"       // 已处理
-	LabelFixed         = "fixed"          // 已修复
-	LabelFalsePositive = "false_positive" // 误报
-	LabelIgnored       = "ignored"        // 忽略
-	LabelDuplicate     = "duplicate"      // 重复
-	LabelRiskAccepted  = "risk_accepted"  // 风险接受
+	LabelPending       = "pending"
+	LabelInProgress    = "in_progress"
+	LabelConfirmed     = "confirmed"
+	LabelResolved      = "resolved"
+	LabelFixed         = "fixed"
+	LabelFalsePositive = "false_positive"
+	LabelIgnored       = "ignored"
+	LabelDuplicate     = "duplicate"
+	LabelRiskAccepted  = "risk_accepted"
 )
 
-// Labels lists every valid operator classification in display order.
 var Labels = []string{
 	LabelPending,
 	LabelInProgress,
@@ -44,15 +43,11 @@ var labelTexts = map[string]string{
 	LabelRiskAccepted:  "风险接受",
 }
 
-// ValidLabel reports whether label is one of the closed classification keys.
 func ValidLabel(label string) bool {
 	_, ok := labelTexts[label]
 	return ok
 }
 
-// LabelText returns the Chinese display text for a known label, or the key
-// unchanged when it is outside the known set (for example, written by a newer
-// build).
 func LabelText(label string) string {
 	if text, ok := labelTexts[label]; ok {
 		return text
@@ -60,18 +55,14 @@ func LabelText(label string) string {
 	return label
 }
 
-// MaxLabelBatch caps one SetLabels call so a single request cannot hold the
-// library lock or rewrite an unbounded batch at once.
 const MaxLabelBatch = 500
 
-// LabelChange is one label write.
 type LabelChange struct {
-	IDs     []string // library entry ids; when Project is set, source fact ids in that project are also accepted
+	IDs     []string
 	Label   string
-	Project string // optional project scope for resolving source fact ids
+	Project string
 }
 
-// LabelState is the post-write label summary of one resolved entry.
 type LabelState struct {
 	ID        string    `json:"id"`
 	SourceID  string    `json:"source_id"`
@@ -80,8 +71,6 @@ type LabelState struct {
 	LabeledAt time.Time `json:"labeled_at,omitzero"`
 }
 
-// LabelResult reports how many entries actually changed and the resulting label
-// state of every requested entry in request order.
 type LabelResult struct {
 	Changed int          `json:"changed"`
 	Labeled []LabelState `json:"labeled"`
@@ -92,17 +81,12 @@ var (
 	ErrBadBatch = fmt.Errorf("批量打标条目数须在 1 到 %d 之间", MaxLabelBatch)
 )
 
-// UnknownRefsError lists references that did not resolve to any entry.
 type UnknownRefsError struct{ Refs []string }
 
 func (e *UnknownRefsError) Error() string {
 	return fmt.Sprintf("未找到漏洞条目: %s", strings.Join(e.Refs, ", "))
 }
 
-// SetLabels applies one classification label to a batch of entries. It validates
-// the label and resolves every reference before mutating anything, flushes once,
-// and rolls back in-memory fields if the disk write fails so memory and disk
-// never diverge.
 func (l *Library) SetLabels(change LabelChange, at time.Time) (LabelResult, error) {
 	if !ValidLabel(change.Label) {
 		return LabelResult{}, fmt.Errorf("%w: %q", ErrBadLabel, change.Label)

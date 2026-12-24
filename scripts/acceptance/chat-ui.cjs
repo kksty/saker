@@ -1,20 +1,3 @@
-// Offline browser acceptance for the operator's 下发 entry points, against the
-// current console surface:
-//
-//   - the 图谱 page's right dock ([data-graph-chat]) is only the *entry point*
-//     now: it names 通信, offers 打开通信页 and closes;
-//   - the unified composer ([data-directive-composer]) lives on the 通信 page,
-//     where 时效 / 对象 select one of three effects (one-shot message to the
-//     commander or to the running executors, steer, or a persistent
-//     instruction) and the receipt says which one happened.
-//
-// Every HTTP response is mocked here from synthetic fixtures — no console, model,
-// live project or uncommitted fixture file is touched (the old script read
-// .build/ui-qa/messages-fixture, which only exists on a machine that captured
-// it). The only writes are the mocked POST /p/fixture/api/directives.
-//
-// Run with node scripts/acceptance/chat-ui.cjs; SAKER_CHROME overrides Chrome.
-// Screenshots and the DOM dump are written under .build/ui-qa/.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -44,7 +27,6 @@ const chrome = spawn(
 );
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Kill Chrome together with its helper processes (Windows leaks crashpad kids). */
 function stopChrome(proc) {
   if (!proc) return;
   try {
@@ -63,11 +45,6 @@ function pngSize(buffer) {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-// ---- synthetic fixtures ----------------------------------------------------
-// Small valid shapes, not captured data: one running direction, one settled
-// direction, one open goal and an empty graph/feed. The pages only read these
-// through optional chains or `?? []`, so the shell renders the real components
-// without inventing project content.
 const SNAPSHOT = { epoch: 'e1', seq: 1 };
 const project = {
   id: 'fixture',
@@ -144,8 +121,6 @@ const routes = {
   },
 };
 
-// The unified directive endpoint: one answer per effect, exactly the shapes
-// lib/directive.ts renders receipts from.
 let directives = [];
 let backpressure = false;
 function directiveAnswer(body) {
@@ -179,8 +154,6 @@ function directiveAnswer(body) {
       created_at: '2026-11-18T00:00:00Z',
       updated_at: '2026-11-18T00:00:00Z',
     };
-    // The standing-set view reads the list endpoint; the created row has to be
-    // there when the page switches to the 持久指令 tab after a successful write.
     instructions.push(instruction);
     return { kind: 'instruction', target: 'project', persistent: true, created: true, instruction };
   }
@@ -447,7 +420,6 @@ function mockedResponse(url, request) {
         };
       })()`);
 
-    // ---- A. the 图谱 dock is an entry point, not the composer --------------
     await call('Page.navigate', { url: graphURL });
     await waitJS('Boolean(document.querySelector(\'button[aria-label="下发"]\'))', '图谱右侧下发入口');
     await pause(400);
@@ -477,7 +449,6 @@ function mockedResponse(url, request) {
     );
     const dockShot = await shot('graph-chat-dock.png');
 
-    // Close and reopen: the toggle must be a real switch, not one-shot.
     await clickSelector('button[aria-label="关闭通信入口"]');
     await waitJS('!document.querySelector("[data-graph-chat]")', '入口面板关闭');
     await clickSelector('button[aria-label="下发"]');
@@ -486,7 +457,6 @@ function mockedResponse(url, request) {
     await waitJS('Boolean(document.querySelector("[data-directive-composer]"))', '通信页的下发输入框');
     check('「打开通信页」把操作员带到通信页且关闭入口面板', !(await evalJS('Boolean(document.querySelector("[data-graph-chat]"))')), 'dock 关闭', await evalJS('Boolean(document.querySelector("[data-graph-chat]"))'));
 
-    // ---- B. the unified composer on the 通信 page --------------------------
     await pause(600);
     const blank = await readComposer();
     check(
@@ -510,8 +480,6 @@ function mockedResponse(url, request) {
       blank && blank.hint,
     );
 
-    // B1. 全部执行者: one POST per directive, a broadcast receipt with the
-    // per-recipient failure, and the draft cleared only after the server答.
     await clickButtonIn('[data-directive-composer] [role="group"][aria-label="下发对象"]', '全部执行者');
     await pause(150);
     const broadcastHint = (await readComposer()).hint;
@@ -539,7 +507,6 @@ function mockedResponse(url, request) {
     );
     check('a5. 服务端成功后清空输入框', afterBroadcast.textareaValue === '', '', afterBroadcast.textareaValue);
 
-    // B2. 指挥官 one-shot, via Enter (the composer's own send shortcut).
     await clickButtonIn('[data-directive-composer] [role="group"][aria-label="下发对象"]', '指挥官');
     await pause(150);
     const messageCommander = '收到，先只做只读确认；/api 白名单与 XFF 暂不再试探。';
@@ -561,8 +528,6 @@ function mockedResponse(url, request) {
       afterCommander.receipt,
     );
 
-    // B3. Transport failure: the same content must reuse the same idempotency
-    // key, so a retry cannot create a second row.
     backpressure = true;
     const messageRetry = '队列满时这条也要能安全重试。';
     await typeInto({ selector: '[data-directive-composer] textarea[aria-label="下发内容"]', text: messageRetry });
@@ -579,8 +544,6 @@ function mockedResponse(url, request) {
     check('c2. 同一内容重试复用同一幂等键', Boolean(failedKey) && retried.idempotency_key === failedKey, failedKey, retried.idempotency_key);
     check('c3. 失败后输入框保留，成功后清空', retried.text === messageRetry && (await readComposer()).textareaValue === '', '保留→清空', (await readComposer()).textareaValue);
 
-    // B4. 某个意图: one-shot list only offers directions that can still take a
-    // prompt; a running direction offers the steer switch.
     await clickButtonIn('[data-directive-composer] [role="group"][aria-label="下发对象"]', '某个意图');
     await pause(150);
     await clickSelector('[data-directive-composer] [aria-label="选择下发意图"]');
@@ -614,8 +577,6 @@ function mockedResponse(url, request) {
     check('d5. 换向回执带新 run 且声明不建立持久指令', afterSteer.receipt.includes('已换向') && afterSteer.receipt.includes('r_steer_1') && afterSteer.receipt.includes('不建立持久指令'), '已换向 + r_steer_1', afterSteer.receipt);
     const composerShot = await shot('graph-chat-composer.png');
 
-    // B5. 持续到撤销: the lifetime switch replaces the one-shot targets, sends
-    // persistent=true and echoes the standing instruction set.
     await clickButtonIn('[data-directive-composer] [role="group"][aria-label="下发时效"]', '持续');
     await pause(200);
     const persistTargets = (await readComposer()).target;
@@ -646,7 +607,6 @@ function mockedResponse(url, request) {
     );
     const persistentShot = await shot('graph-chat-persistent.png');
 
-    // ---- artifacts ---------------------------------------------------------
     check('无浏览器运行时异常', errors.length === 0, [], errors);
     check(
       '三张截图 1440x1000 且非空白',

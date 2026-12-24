@@ -12,9 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// drainExec keeps a canceled run in the ledger's "running" state until the test
-// releases it. A real executor spends exactly this window tearing its turn
-// down, and the operator can press "继续项目" inside it.
 type drainExec struct {
 	mu      sync.Mutex
 	reqs    []executor.Request
@@ -47,8 +44,6 @@ func (d *drainExec) requests() []executor.Request {
 
 func (d *drainExec) finishDrain() { close(d.release) }
 
-// newPauseServer is a bare ledger server (no manifest): the pause switch and the
-// scheduler are the whole subject here.
 func newPauseServer(t *testing.T) (*Server, *drainExec, model.Intent) {
 	t.Helper()
 	dir := t.TempDir()
@@ -75,9 +70,6 @@ func newPauseServer(t *testing.T) (*Server, *drainExec, model.Intent) {
 	return s, ex, in
 }
 
-// A pending top-level direction belongs to the commander. The scheduler must not
-// start it just because it is pending: the commander may have deliberately left
-// it open, and auto-starting would turn every open direction into work again.
 func TestSchedulerDoesNotStartCommanderLeftPendingDirection(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -97,10 +89,6 @@ func TestSchedulerDoesNotStartCommanderLeftPendingDirection(t *testing.T) {
 	}
 }
 
-// The project pause cancels runs, not intents: settlement leaves the direction
-// pending, so resuming must continue it. docs/01-architecture.md §8 states the
-// rule ("恢复因 pause/restart 中断的意图时优先续接原会话"); a top-level
-// direction has no parent to wait on, and nothing else would start it.
 func TestResumeContinuesTopLevelDirectionStoppedByPause(t *testing.T) {
 	s, ex, in := newPauseServer(t)
 	s.SetPaused(true)
@@ -123,17 +111,12 @@ func TestResumeContinuesTopLevelDirectionStoppedByPause(t *testing.T) {
 	stopRunning(t, s)
 }
 
-// The same rule when the operator resumes before the cancellation finished
-// settling: the run is still "running" at the resume kick, so the direction only
-// becomes pending afterwards. A resume-time sweep alone would miss it; the
-// settlement path has to pick it up too.
 func TestResumeBeforePauseSettlesStillContinues(t *testing.T) {
 	s, ex, in := newPauseServer(t)
 	s.SetPaused(true)
 	if n := s.CancelProjectWorkWithCause(model.CancelCausePause, "项目暂停"); n != 1 {
 		t.Fatalf("pause canceled %d runs, want 1", n)
 	}
-	// The run drains asynchronously; the direction is still running here.
 	if got, _ := s.Store.GetIntent(in.ID); got.Status != model.StatusRunning {
 		t.Fatalf("intent status during drain = %s, want running", got.Status)
 	}

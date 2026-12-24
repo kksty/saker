@@ -1,9 +1,3 @@
-// FA4: the console location is an external store now. The old
-// useState+useEffect pair only subscribed after paint, so a same-document
-// navigation fired in between could be missed; useSyncExternalStore re-reads the
-// snapshot on subscribe and tears the listener down on unmount. The hook is
-// loaded through the app's own Vite transform (it imports extensionless lib
-// modules) and rendered with react-test-renderer against a fake history store.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -67,9 +61,6 @@ function listenerCount(): number {
 }
 
 test('the location hook re-reads the store on subscribe and follows navigation', async () => {
-  // A navigation that lands after the first render but before the passive
-  // subscription must not be lost: useSyncExternalStore checks the snapshot when
-  // it subscribes, unlike the old one-shot state initializer.
   location.pathname = '/p/beta/'
   let url: URL | undefined
   function Route() {
@@ -92,7 +83,6 @@ test('the location hook re-reads the store on subscribe and follows navigation',
   assert.equal(url?.hash, '#r_1')
   assert.equal(url?.origin, 'http://console.test')
 
-  // Back/Forward arrives as popstate; the hook follows it too.
   location.pathname = '/p/gamma/'
   location.search = ''
   location.hash = ''

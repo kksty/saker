@@ -12,12 +12,6 @@ import (
 	"github.com/kksty/saker/internal/verifier"
 )
 
-// A review is started by the verifier, not dispatch. Before D138 it passed a
-// no-op event callback: the row counted events at settle but never wrote
-// runs/<id>.jsonl, so the console's event stream answered "no log for run …"
-// and the execution review was empty on the run an operator most wants to audit
-// ("did it really re-run the proof?"). The journal must exist and be the same
-// one the console reads.
 func TestVerifierRunWritesEventJournal(t *testing.T) {
 	s, st, f, cases := newPurposeServer(t)
 	s.Exec = &recordExec{}
@@ -63,9 +57,6 @@ func TestVerifierRunWritesEventJournal(t *testing.T) {
 	}
 }
 
-// The report writing pass is a run too, and the most expensive step of
-// delivery. It gets the same journal so its tool calls, duration and usage are
-// visible instead of "no log for run" (D138).
 func TestReportRunWritesEventJournal(t *testing.T) {
 	s, st, _, cases := newPurposeServer(t)
 	s.Exec = &recordExec{}
@@ -92,9 +83,6 @@ func TestReportRunWritesEventJournal(t *testing.T) {
 	}
 }
 
-// A run without a journal (e.g. a purpose run started before D138) is reported
-// as "this run has no event log", not as the raw English "no log for run r_…"
-// that used to reach the console.
 func TestRunEventsExplainsMissingJournal(t *testing.T) {
 	s, _, _, _ := newPurposeServer(t)
 	rec := call(t, s, http.MethodGet, "/api/runs/r_missing/events", nil)

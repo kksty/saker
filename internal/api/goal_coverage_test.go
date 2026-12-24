@@ -1,10 +1,5 @@
 package api
 
-// A goal's acceptance surface is operator input, not a verdict. The endpoint
-// exists so the universal stop line can be opted into: without a declared
-// scope the old "met + no backlog" auto-pause is unchanged. This test pins the
-// validation (path prefixes), the stored shape and the clear operation.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -34,8 +29,6 @@ func TestSetGoalCoverageEndpointValidatesAndStores(t *testing.T) {
 		return rec
 	}
 
-	// A path prefix that cannot be an address is refused; storing it would make
-	// the filter never match and look like a fully tested scope.
 	if rec := call(`{"path_prefixes":["api/"]}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid prefix = %d %s", rec.Code, rec.Body.String())
 	}
@@ -48,8 +41,6 @@ func TestSetGoalCoverageEndpointValidatesAndStores(t *testing.T) {
 		t.Fatalf("stored scope = %+v", got.CoverageScope)
 	}
 
-	// Empty is "not declared", not "cover nothing": it clears the field and
-	// restores the legacy completion behaviour.
 	if rec := call(`{}`); rec.Code != http.StatusOK {
 		t.Fatalf("clear scope = %d %s", rec.Code, rec.Body.String())
 	}
@@ -58,10 +49,6 @@ func TestSetGoalCoverageEndpointValidatesAndStores(t *testing.T) {
 	}
 }
 
-// The coverage endpoint owns the scope only. A coverage_manifest sent here is
-// refused with 400 — the manifest belongs to the goal definition and would be
-// silently dropped if this endpoint accepted the key — and the stored scope is
-// left exactly as it was.
 func TestSetGoalCoverageRejectsManifestKey(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

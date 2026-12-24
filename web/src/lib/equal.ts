@@ -1,23 +1,8 @@
-/**
- * Content equality for JSON-shaped ledger data.
- *
- * Polling hands back freshly parsed JSON, so reference identity always differs
- * even when nothing changed. Setting state with that fresh object re-renders the
- * whole view for no visible reason; comparing content lets the data layer drop
- * the update. This is intentionally not a general-purpose deep-equal: callers
- * pass values that came from `JSON.parse` (acyclic objects/arrays/primitives).
- * Values outside that shape (Date, Map, class instances) are compared by their
- * own enumerable keys, which is why they must not be passed here.
- */
-export function deepEqual(a: unknown, b: unknown): boolean {  // Catches identical references, equal primitives, null/undefined and +0/-0.
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true
-  // JSON has no NaN, but a derived numeric field can carry one; treating NaN as
-  // equal to itself keeps "same content" stable instead of re-rendering forever.
   if (typeof a === 'number' && typeof b === 'number') {
     return Number.isNaN(a) && Number.isNaN(b)
   }
-  // null and undefined are different states here: "not loaded yet" vs "loaded
-  // as null". Only both being the same can be equal, and that was handled above.
   if (a === null || b === null || a === undefined || b === undefined) return false
   if (typeof a !== 'object' || typeof b !== 'object') return false
 
@@ -26,7 +11,6 @@ export function deepEqual(a: unknown, b: unknown): boolean {  // Catches identic
   if (aIsArray) {
     const left = a as unknown[]
     const right = b as unknown[]
-    // Order matters: graph/fact lists are ordered snapshots, not sets.
     if (left.length !== right.length) return false
     for (let i = 0; i < left.length; i++) {
       if (!deepEqual(left[i], right[i])) return false
@@ -38,8 +22,6 @@ export function deepEqual(a: unknown, b: unknown): boolean {  // Catches identic
   const right = b as Record<string, unknown>
   const leftKeys = Object.keys(left)
   const rightKeys = Object.keys(right)
-  // A missing key is a different shape than a key holding undefined, so compare
-  // the key sets first and only then the values.
   if (leftKeys.length !== rightKeys.length) return false
   for (const key of leftKeys) {
     if (!Object.prototype.hasOwnProperty.call(right, key)) return false
@@ -48,15 +30,6 @@ export function deepEqual(a: unknown, b: unknown): boolean {  // Catches identic
   return true
 }
 
-/**
- * Content equality with one field excluded.
- *
- * Some payloads carry a field that changes on every response even when nothing
- * else did — the board's `generated_at` is the server's timestamp for that
- * response. Comparing it makes every poll look like new content, so the whole
- * console reconciles on a timer. The excluded field is the only difference the
- * caller is willing to ignore; everything else still has to match.
- */
 export function equalIgnoring<T extends object>(a: T, b: T, key: keyof T): boolean {
   if (a === b) return true
   if (!a || !b) return false

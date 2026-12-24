@@ -13,13 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// fixture builds a complete, valid report directory and returns its parts so a
-// test can break exactly one invariant at a time. The report body is free-form;
-// only findings.json and the evidence it cites are structural.
-//
-// The directory carries the same snapshot the generator writes: the validator
-// compares the finding rows and copied evidence against the frozen input, so a
-// fixture without one would only exercise the read error.
 func fixture(t *testing.T) (dir string, db fixtureDB) {
 	t.Helper()
 	dir = t.TempDir()
@@ -65,7 +58,6 @@ func fixture(t *testing.T) (dir string, db fixtureDB) {
 	return dir, fx
 }
 
-// fixtureReviewJSON is the frozen review record as a findings row must copy it.
 func fixtureReviewJSON(t *testing.T, fx fixtureDB) string {
 	t.Helper()
 	if len(fx.db.Reviews) == 0 {
@@ -111,8 +103,6 @@ func TestValidatePassesOnCompleteReport(t *testing.T) {
 	}
 }
 
-// A writer could omit facts or cite one fact in multiple rows and still
-// produce a ready report. Grouping must account for each frozen assertion once.
 func TestValidateAccountsForEveryMergedFact(t *testing.T) {
 	dir, fx := fixture(t)
 	fx.db.Facts = append(fx.db.Facts, model.Fact{
@@ -122,8 +112,6 @@ func TestValidateAccountsForEveryMergedFact(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, EvidenceDir, "e_2-sample.txt"), []byte("sample"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Rewrite the snapshot for the two-fact registry: the validator compares
-	// each citation with this frozen input.
 	if err := writeSnapshot(dir, fx.db, map[string][]string{
 		"f_1": {EvidenceDir + "/e_1-admin.html"},
 		"f_2": {EvidenceDir + "/e_2-sample.txt"},
@@ -163,7 +151,6 @@ func TestValidateAccountsForEveryMergedFact(t *testing.T) {
 	}
 }
 
-// A valid findings file alone used to advertise a download that did not exist.
 func TestValidateRequiresAReportBody(t *testing.T) {
 	dir, fx := fixture(t)
 	if err := os.Remove(filepath.Join(dir, IndexFile)); err != nil {
@@ -174,9 +161,6 @@ func TestValidateRequiresAReportBody(t *testing.T) {
 	}
 }
 
-// findings.json is the machine-readable half of the deliverable; if it does not
-// parse there is nothing a reader (or the precheck) can trust, and every other
-// rule has no rows to check.
 func TestValidateCatchesBrokenFindingsJSON(t *testing.T) {
 	dir, fx := fixture(t)
 	writeFindings(t, dir, "{not json")
@@ -186,9 +170,6 @@ func TestValidateCatchesBrokenFindingsJSON(t *testing.T) {
 	}
 }
 
-// A withdrawn fact keeps its row for audit but must never appear in a report: the
-// operator took the assertion back, so a report carrying it would publish
-// something the ledger no longer stands behind.
 func TestValidateRejectsFindingForWithdrawnFact(t *testing.T) {
 	dir, fx := fixture(t)
 	now := time.Now()
@@ -201,8 +182,6 @@ func TestValidateRejectsFindingForWithdrawnFact(t *testing.T) {
 
 func TestValidateCatchesRowForUnknownFact(t *testing.T) {
 	dir, fx := fixture(t)
-	// A row pointing at an id nobody recorded: ownership is skipped for facts
-	// that do not resolve, so this used to pass every other rule.
 	writeFindings(t, dir, `[{"fact":"f_1","fact_claim_version":1,"title":"/admin 越权",
 		"description":"d","reproduction":"r","evidence":["`+EvidenceDir+`/e_1-admin.html"]},
 		{"fact":"f_404","fact_claim_version":1,"title":"凭空","description":"d","reproduction":"r"}]`)
@@ -212,9 +191,6 @@ func TestValidateCatchesRowForUnknownFact(t *testing.T) {
 	}
 }
 
-// The row copies the assertion version it described. A row written against a
-// different version (or with no version at all) would let an old report claim
-// coverage of a corrected assertion.
 func TestValidateCatchesWrongClaimVersion(t *testing.T) {
 	dir, fx := fixture(t)
 	base := `[{"fact":"f_1","fact_claim_version":%d,"title":"/admin 越权",
@@ -226,7 +202,6 @@ func TestValidateCatchesWrongClaimVersion(t *testing.T) {
 		t.Fatalf("a row at a different assertion version must fail, got %+v", c)
 	}
 
-	// Version-unknown is a writing error in a new report, not "current".
 	writeFindings(t, dir, strings.Replace(base, "%d", "0", 1))
 	c = validate(t, dir, fx)["finding_claim_versions"]
 	if c.OK || !strings.Contains(c.Detail, "缺少 fact_claim_version") {
@@ -243,8 +218,6 @@ func TestValidateCatchesEvidenceEscape(t *testing.T) {
 	}
 }
 
-// A path that exists but was copied for a different evidence id is not this
-// fact's proof: a report that swaps two proofs is worse than one with no proof.
 func TestValidateCatchesEvidenceOwnedByAnotherFact(t *testing.T) {
 	dir, fx := fixture(t)
 	_ = os.WriteFile(filepath.Join(dir, EvidenceDir, "e_9-admin.html"), []byte("x"), 0o644)
@@ -256,8 +229,6 @@ func TestValidateCatchesEvidenceOwnedByAnotherFact(t *testing.T) {
 	}
 }
 
-// A cited evidence file that was not copied into the report (or was removed)
-// leaves a conclusion whose proof the client cannot open.
 func TestValidateCatchesMissingEvidenceFile(t *testing.T) {
 	dir, fx := fixture(t)
 	writeFindings(t, dir, `[{"fact":"f_1","fact_claim_version":1,"title":"x",
@@ -268,9 +239,6 @@ func TestValidateCatchesMissingEvidenceFile(t *testing.T) {
 	}
 }
 
-// An entry whose evidence list is emptied while the frozen snapshot still holds
-// a copied original leaves the client with a conclusion whose proof is inside
-// the folder but unlinked. The path-only rule used to pass this.
 func TestValidateCatchesOmittedEvidenceCopy(t *testing.T) {
 	dir, fx := fixture(t)
 	rows, err := ReadFindings(dir)
@@ -290,9 +258,6 @@ func TestValidateCatchesOmittedEvidenceCopy(t *testing.T) {
 	}
 }
 
-// A refs-only source is legitimate: the ledger could not turn its citation into
-// bytes, so the snapshot has no copied original and the row cites no evidence.
-// The omission rule must not treat "nothing to copy" as "forgot to cite".
 func TestValidateDoesNotFlagRefsOnlySource(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, EvidenceDir), 0o755); err != nil {
@@ -317,12 +282,6 @@ func TestValidateDoesNotFlagRefsOnlySource(t *testing.T) {
 	}
 }
 
-// A snapshot is a file inside the report folder, so the writer can rewrite it.
-// A row that keeps its id and claim version but drops the frozen evidence copies
-// and review record used to pass: check 6 had nothing to cite and check 7
-// compared nil with nil, so an emptied findings row still read as a complete
-// report (9/9). The frozen db is the reference; the snapshot must carry what it
-// froze.
 func TestValidateRefusesSnapshotThatDroppedEvidenceAndReview(t *testing.T) {
 	dir, fx := fixture(t)
 	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
@@ -360,8 +319,6 @@ func TestValidateRefusesSnapshotThatDroppedEvidenceAndReview(t *testing.T) {
 	}
 }
 
-// The finding was recorded as passed, then the report rewrote the verdict to
-// reject. The old checks never compared the copied review with the frozen one.
 func TestValidateCatchesRewrittenReview(t *testing.T) {
 	dir, fx := fixture(t)
 	rows, err := ReadFindings(dir)
@@ -378,8 +335,6 @@ func TestValidateCatchesRewrittenReview(t *testing.T) {
 	}
 }
 
-// A platform diagnostic is part of the frozen record too: the report may copy
-// it, but it must not invent or edit a system reason.
 func TestValidateCatchesRewrittenReviewDiagnostic(t *testing.T) {
 	dir, fx := fixture(t)
 	rows, err := ReadFindings(dir)
@@ -395,8 +350,6 @@ func TestValidateCatchesRewrittenReviewDiagnostic(t *testing.T) {
 	}
 }
 
-// Dropping the review record entirely is the other direction: the frozen input
-// had a reasoned judgment, and the delivered row no longer carries it.
 func TestValidateCatchesLostReviewRecord(t *testing.T) {
 	dir, fx := fixture(t)
 	rows, err := ReadFindings(dir)
@@ -412,8 +365,6 @@ func TestValidateCatchesLostReviewRecord(t *testing.T) {
 	}
 }
 
-// Writing a review the snapshot never handed the writer is a fabricated claim
-// about the assertion, even when the values look plausible.
 func TestValidateCatchesInventedReviewRecord(t *testing.T) {
 	dir, fx := fixture(t)
 	fx.db.Reviews = nil
@@ -426,8 +377,6 @@ func TestValidateCatchesInventedReviewRecord(t *testing.T) {
 	}
 }
 
-// Same path, same filename and same length are not the same bytes: the frozen
-// digest recorded in the snapshot is what detects an altered report copy.
 func TestValidateCatchesAlteredEvidenceCopy(t *testing.T) {
 	dir, fx := fixture(t)
 	copyPath := filepath.Join(dir, EvidenceDir, "e_1-admin.html")
@@ -444,8 +393,6 @@ func TestValidateCatchesAlteredEvidenceCopy(t *testing.T) {
 	}
 }
 
-// A report written before the snapshot recorded digests cannot confirm the
-// copy. That is an explicit unknown, not a silent pass and not a false alarm.
 func TestValidateMarksUnconfirmedEvidenceCopy(t *testing.T) {
 	dir, fx := fixture(t)
 	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
@@ -460,9 +407,6 @@ func TestValidateMarksUnconfirmedEvidenceCopy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, Snapshot), mustJSON(t, s), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The frozen row itself predates digests: only then is "unconfirmed" the
-	// honest answer. If the ledger has a digest, a snapshot that dropped it is a
-	// lost frozen reference and must fail (see the digest-tamper test below).
 	fx.db.Evidence[0].Digest = ""
 	c := validate(t, dir, fx)["evidence_copies"]
 	if !c.OK {
@@ -473,9 +417,6 @@ func TestValidateMarksUnconfirmedEvidenceCopy(t *testing.T) {
 	}
 }
 
-// The digest reference must come from the frozen ledger, not from snapshot.json:
-// a writer who controls the report directory could otherwise clear or rewrite
-// the digest and keep check 6 green. The bytes on disk stay the frozen copy.
 func TestValidateRefusesSnapshotDigestThatDisagreesWithFrozenLedger(t *testing.T) {
 	dir, fx := fixture(t)
 	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
@@ -498,9 +439,6 @@ func TestValidateRefusesSnapshotDigestThatDisagreesWithFrozenLedger(t *testing.T
 	}
 }
 
-// Emptying title/description/reproduction while leaving index.md non-empty used
-// to pass: the body check only looked at the file. The machine-readable fields
-// the reader opens are now checked for presence (prose is still not judged).
 func TestValidateCatchesEmptyFindingFields(t *testing.T) {
 	dir, fx := fixture(t)
 	rows, err := ReadFindings(dir)
@@ -525,8 +463,6 @@ func TestValidateCatchesEmptyFindingFields(t *testing.T) {
 	}
 }
 
-// The snapshot marks the gap when the only review history is an attempt that
-// delivered no verdict: the report writer must not read that as "no review".
 func TestSnapshotMarksReviewGapForFailedAttempt(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now().UTC()
@@ -551,9 +487,6 @@ func TestSnapshotMarksReviewGapForFailedAttempt(t *testing.T) {
 	}
 }
 
-// A fact whose support never became bytes still has to reach the writer: the
-// snapshot carries its refs so "we saw it there, we cannot replay it" is not
-// silently dropped. A ref is not evidence.
 func TestSnapshotCarriesRefsWithoutEvidence(t *testing.T) {
 	dir := t.TempDir()
 	db := store.DB{Facts: []model.Fact{{
@@ -582,11 +515,6 @@ func TestSnapshotCarriesRefsWithoutEvidence(t *testing.T) {
 	}
 }
 
-// A report entry must be able to answer "which identity, which request, when,
-// and which original". A 403 is a claim about the tested conditions, not about
-// the endpoint: the snapshot carries the scope, observation time and the
-// evidence condition vector, and leaves an unrecorded vector nil rather than
-// turning it into "anonymous".
 func TestSnapshotCarriesObservationConditions(t *testing.T) {
 	dir := t.TempDir()
 	seen := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -606,7 +534,6 @@ func TestSnapshotCarriesObservationConditions(t *testing.T) {
 					Request: &model.EvidenceRequest{Method: "GET", Path: "/admin"},
 				},
 			},
-			// Legacy row: no condition recorded. It must stay nil.
 			{ID: "e_2", IntentID: "in_1", Name: "legacy.txt", URI: "in_1/raw/legacy.txt"},
 		},
 	}
@@ -633,8 +560,6 @@ func TestSnapshotCarriesObservationConditions(t *testing.T) {
 	if f.ObservedAt == nil || !f.ObservedAt.Equal(seen) {
 		t.Fatalf("observed_at = %+v", f.ObservedAt)
 	}
-	// The declared claim form rides along on the snapshot row, so the report
-	// writer states the same assertion shape the ledger recorded.
 	if f.ClaimForm != model.ClaimFormObservation {
 		t.Fatalf("claim_form = %q, want the declared %q", f.ClaimForm, model.ClaimFormObservation)
 	}
@@ -650,9 +575,6 @@ func TestSnapshotCarriesObservationConditions(t *testing.T) {
 	}
 }
 
-// The snapshot carries each reportable fact's newest review record bound to its
-// current assertion. The record is a copy of the ledger row, not a report-side
-// state: `at` is when the review was written, `by` says who recorded it.
 func TestSnapshotCarriesCurrentClaimReview(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -662,14 +584,10 @@ func TestSnapshotCarriesCurrentClaimReview(t *testing.T) {
 			{ID: "f_3", Kind: "vuln", Title: "已核验的注入", ClaimVersion: 1},
 		},
 		Reviews: []model.Review{
-			// Out of write order on purpose: the newest record must win.
 			{ID: "rv_new", FactID: "f_1", ClaimVersion: 2, Verdict: "needs_evidence",
 				Notes: "缺少可读回显，无法判定", VerifierRun: "r_2", CreatedAt: now},
-			// An older assertion's record is newer in time but must not leak: a
-			// review is bound to the version it actually looked at.
 			{ID: "rv_old", FactID: "f_1", ClaimVersion: 1, Verdict: "pass",
 				Notes: "旧结论", CreatedAt: now.Add(time.Hour)},
-			// No verifier run: the actor is the operator.
 			{ID: "rv_op", FactID: "f_3", ClaimVersion: 1, Verdict: "pass",
 				Notes: "操作员确认", CreatedAt: now},
 		},
@@ -709,9 +627,6 @@ func TestSnapshotCarriesCurrentClaimReview(t *testing.T) {
 	}
 }
 
-// An integrity stop is a judgment about the proof recorded by the platform. The
-// report copies it with the diagnostic kept separate from the reviewer's notes;
-// a rewritten diagnostic is caught the same way a rewritten verdict is.
 func TestSnapshotCarriesIntegrityDiagnostic(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now().UTC()
@@ -736,8 +651,6 @@ func TestSnapshotCarriesIntegrityDiagnostic(t *testing.T) {
 	}
 }
 
-// The snapshot carries the sha256 of the frozen original behind each copied
-// path, so a same-length edit is detectable at delivery time.
 func TestSnapshotRecordsFrozenEvidenceDigests(t *testing.T) {
 	dir := t.TempDir()
 	db := store.DB{
@@ -756,8 +669,6 @@ func TestSnapshotRecordsFrozenEvidenceDigests(t *testing.T) {
 	}
 }
 
-// Re-declaring a fact starts a new assertion version. A review of the superseded
-// version is history and must not be attached as if it reviewed the new content.
 func TestSnapshotAttachesNoReviewOfTheSupersededClaim(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -774,7 +685,6 @@ func TestSnapshotAttachesNoReviewOfTheSupersededClaim(t *testing.T) {
 		t.Fatalf("snapshot attached a review of the superseded claim: %+v", snap.Facts[0].Review)
 	}
 
-	// The same fact reviewed at its current version does get the record.
 	db.Reviews = append(db.Reviews, model.Review{
 		FactID: fact.ID, ClaimVersion: 2, ClaimHash: "current", Verdict: "pass", CreatedAt: now,
 	})
@@ -787,9 +697,6 @@ func TestSnapshotAttachesNoReviewOfTheSupersededClaim(t *testing.T) {
 	}
 }
 
-// Old reports keep their old findings row shape on disk. Reading it must not
-// fail: the new fields parse and the removed keys (a report-side verdict, grade,
-// location, ...) are ignored — never re-interpreted as the new contract.
 func TestFindingsReadNarrowedFieldsAndIgnoreRemovedOnes(t *testing.T) {
 	dir := t.TempDir()
 	writeFindings(t, dir, `[{"fact":"f_1","fact_claim_version":3,"title":"/admin 越权",
@@ -816,7 +723,6 @@ func TestFindingsReadNarrowedFieldsAndIgnoreRemovedOnes(t *testing.T) {
 		row.Review.By != "verifier" || row.Review.VerifierRun != "run_1" {
 		t.Fatalf("review record = %+v", row.Review)
 	}
-	// The old keys have no field to land in, so they cannot come back out.
 	out, err := json.Marshal(row)
 	if err != nil {
 		t.Fatal(err)
@@ -828,10 +734,6 @@ func TestFindingsReadNarrowedFieldsAndIgnoreRemovedOnes(t *testing.T) {
 	}
 }
 
-// The report must not be built around a missing original: the deliverable's
-// promise is that every conclusion opens its proof, and a silently thinner
-// report looks complete while quietly being less. Preflight refuses before a
-// model call, so the operator gets a 409 instead of a report that lost a proof.
 func TestPreflightRefusesMissingEvidence(t *testing.T) {
 	root := t.TempDir()
 	st, err := store.Open(filepath.Join(root, "ledger.json"))
@@ -856,8 +758,6 @@ func TestPreflightRefusesMissingEvidence(t *testing.T) {
 		t.Fatalf("error must name the file and the fact: %v", err)
 	}
 
-	// With the file back, the same preflight passes: the check is about bytes,
-	// not about policy.
 	if err := os.MkdirAll(filepath.Join(root, "in_1"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -888,7 +788,6 @@ func TestCopyEvidenceFailsWhenAnOriginalIsGone(t *testing.T) {
 	if !strings.Contains(err.Error(), "in_1/gone.html") || !strings.Contains(err.Error(), "f_1") {
 		t.Fatalf("error must name the file and the fact: %v", err)
 	}
-	// Nothing half-copied is left behind for the model to cite.
 	entries, _ := os.ReadDir(filepath.Join(dir, EvidenceDir))
 	if len(entries) != 0 {
 		t.Fatalf("report evidence dir is not empty: %v", entries)
@@ -969,16 +868,6 @@ func readSnapshotFile(t *testing.T, dir string) snapshot {
 	return s
 }
 
-// BuildPrompt carries the material, the two artifacts and the evidence
-// invariants; the body's shape is the skill's job. It must not reintroduce the
-// removed report-side contract: no report verdicts, no fixed section outline, no
-// grading, no per-finding pages.
-// BuildPrompt is the control-plane half: material locations, the writable count
-// and the authorization scope. The style half (two artifacts, the per-finding
-// shape, the findings.json fields, what not to write) lives in the saker-report
-// skill body the generator prepends. Before this split the prompt repeated the
-// skill's artifacts and invariants, so the two could drift apart without any
-// test noticing; this pins the single-source boundary.
 func TestBuildPromptDefersStyleToTheReportSkill(t *testing.T) {
 	p := BuildPrompt(2, "https://example.test")
 	for _, want := range []string{"saker-report", Snapshot, Findings, IndexFile, EvidenceDir, "来源事实 2 条", "https://example.test"} {

@@ -52,8 +52,6 @@ function useConnection(url: string) {
       }
       setStatus('unavailable')
       setError('通信流已断开。')
-      // EventSource hides HTTP status. A terminal failure uses the normal API
-      // once so an expired console session follows the usual login redirect.
       void api.ioaObservations().then((snapshot) => {
         if (active) setSnapshot({ conversation: snapshot, liveUpdate: false })
       }).catch((cause: unknown) => {

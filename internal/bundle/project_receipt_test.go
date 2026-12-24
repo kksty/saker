@@ -13,8 +13,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A stale export receipt used to survive import even though the restored
-// ledger disagreed. A failed check must leave no project behind.
 func TestProjectImportReceiptMatchesArchive(t *testing.T) {
 	dir, st, _ := seedProject(t)
 	archive := filepath.Join(t.TempDir(), "source.sakerproj")
@@ -36,7 +34,6 @@ func TestProjectImportReceiptMatchesArchive(t *testing.T) {
 		{"evidence", func(m *ProjectManifest) { m.Counts.Evidence++ }, "统计"},
 		{"runs", func(m *ProjectManifest) { m.Counts.Runs++ }, "统计"},
 		{"intents", func(m *ProjectManifest) { m.Counts.Intents++ }, "统计"},
-		// Reading more than one manifest used to silently accept the last.
 		{"twoManifests", nil, "重复"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -65,9 +62,6 @@ func TestProjectImportReceiptMatchesArchive(t *testing.T) {
 	}
 }
 
-// A legacy ledger can refer to a file inside runtime-only storage. It
-// exists on the sender but is absent on the receiver. Export used to omit
-// the gap and produce an archive that failed its own import check.
 func TestProjectReceiptCountsExcludedOriginalAsMissing(t *testing.T) {
 	dir, st, _ := seedProject(t)
 	const uri = "in_1/.verify/leftover.md"
@@ -88,8 +82,6 @@ func TestProjectReceiptCountsExcludedOriginalAsMissing(t *testing.T) {
 	}
 }
 
-// Invalid metadata used to overwrite an existing backup with a package that
-// could not be imported, or silently omit a durable file.
 func TestProjectExportKeepsLastBackupOnBadMetadata(t *testing.T) {
 	for _, file := range []string{"project.json", "operator-actions.jsonl", "state.md", "decisions.jsonl"} {
 		t.Run(file, func(t *testing.T) {
@@ -122,7 +114,6 @@ func TestProjectExportKeepsLastBackupOnBadMetadata(t *testing.T) {
 	}
 }
 
-// The sender must still reject an altered original when using ZIP digests.
 func TestProjectExportRejectsAlteredOriginal(t *testing.T) {
 	dir, st, _ := seedProject(t)
 	if err := os.WriteFile(filepath.Join(dir, "cases", "in_1", "tmp", "admin.txt"), []byte("changed"), 0600); err != nil {
@@ -133,7 +124,6 @@ func TestProjectExportRejectsAlteredOriginal(t *testing.T) {
 	}
 }
 
-// Repeated payload entries must be rejected during verification, before extraction.
 func TestProjectImportRejectsDuplicatePayload(t *testing.T) {
 	dir, st, _ := seedProject(t)
 	path := filepath.Join(t.TempDir(), "p.sakerproj")

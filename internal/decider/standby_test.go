@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A commander round that decides the engagement should stop asks for StandbyFor.
-// Unlike the operator's PauseFor kill switch, it must NOT cancel the round that
-// asked: that round is producing the answer, the state.md update and the delivery
-// checkpoint the operator needs, and a canceled round would be replayed after the
-// explicit resume. The pause must still take effect for every later wake.
 func TestCommanderStandbyFinishesTheAskingRoundAndDropsLaterWakes(t *testing.T) {
 	r := NewRunner(newStore(t), nil, "")
 	r.ModelName = "fixture"
@@ -40,8 +35,6 @@ func TestCommanderStandbyFinishesTheAskingRoundAndDropsLaterWakes(t *testing.T) 
 		t.Fatalf("pause reason = %q, want the commander's reason", reason)
 	}
 
-	// Six months of heartbeat in a test: no queued wake may buy another round
-	// while paused, and a forced wake must hit the same gate.
 	for _, wake := range []string{"heartbeat", "message", "operator", "host_ready", "intent_done"} {
 		if got := r.Run(context.Background(), wake, true); got != nil {
 			t.Fatalf("paused runner ran for %s: %+v", wake, got)
@@ -54,18 +47,12 @@ func TestCommanderStandbyFinishesTheAskingRoundAndDropsLaterWakes(t *testing.T) 
 		t.Fatalf("activity phase = %q, want paused", phase)
 	}
 
-	// Operator resume is explicit and re-arms the loop.
 	r.Resume()
 	if r.Paused() {
 		t.Fatal("resume left the runner paused")
 	}
 }
 
-// The standby round still finished its input, so its delivery checkpoint must
-// advance. Without the selfPaused exception after the resume, the native message
-// and unowned_result that the round already handled would be replayed as fresh
-// demand and spend another round — exactly the wake that burned 431k tokens on an
-// unreachable-target project.
 func TestCommanderStandbyRoundStillCheckpointsItsAttention(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddFact(model.Fact{Title: "target unreachable"}); err != nil {

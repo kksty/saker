@@ -42,10 +42,6 @@ func TestUpsertKeepsOneRowPerFact(t *testing.T) {
 	}
 }
 
-// The library must be self-contained: proof mode and the review bound to the
-// mirrored assertion (including its claim version/hash) are copied in at capture
-// time, so they survive a restart (and a project delete) with no ledger left to
-// ask (D105).
 func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	root := t.TempDir()
 	l, err := Open(root)
@@ -95,9 +91,6 @@ func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	}
 }
 
-// A copied judgment counts as current only when both its ClaimVersion and its
-// ClaimHash match the mirrored entry. Old library entries that predate these
-// fields stay unknown; they must never be read as a current pass or fail.
 func TestReviewBindingStates(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -163,8 +156,6 @@ func TestReviewBindingStates(t *testing.T) {
 	}
 }
 
-// Old library JSON has a review without claim_version/claim_hash. Decoding must
-// keep it unknown, not invent a binding to the current entry.
 func TestOldLibraryJSONReviewBindingIsUnknown(t *testing.T) {
 	var old Entry
 	if err := json.Unmarshal([]byte(`{
@@ -182,8 +173,6 @@ func TestOldLibraryJSONReviewBindingIsUnknown(t *testing.T) {
 	if got := old.ReviewBinding(); got != ReviewBindingUnknown {
 		t.Fatalf("old library binding = %q, want unknown", got)
 	}
-	// A new entry with a review and no binding is equally unknown; an entry with
-	// current claim fields and a matching review is bound.
 	old.ClaimVersion, old.ClaimHash = 2, "hash-v2"
 	if got := old.ReviewBinding(); got != ReviewBindingUnknown {
 		t.Fatalf("old review under current entry = %q, want unknown", got)
@@ -267,7 +256,6 @@ func TestCountMatchesListFilters(t *testing.T) {
 		if got := l.Count(c.project, c.q); got != c.want {
 			t.Errorf("Count(%q, %q) = %d, want %d (%s)", c.project, c.q, got, c.want, c.why)
 		}
-		// The count is only useful if it agrees with the rows List returns.
 		if got := len(l.List(c.project, c.q, 0)); got != c.want {
 			t.Errorf("List(%q, %q, 0) returned %d rows, want %d", c.project, c.q, got, c.want)
 		}
@@ -329,8 +317,6 @@ func TestKeepEvidenceDropsWorkingPathURIs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A working-path URI has no digest, so the library copy could never be
-	// re-hashed: it is dropped instead of kept as unprovable proof.
 	kept, dropped := l.KeepEvidence("acme", caseRoot, []string{"in_x/resp.txt", "in_x/missing.txt"})
 	if len(kept) != 0 {
 		t.Fatalf("kept = %v, want nothing kept", kept)
@@ -385,7 +371,6 @@ func TestMarkOrphanedKeepsRows(t *testing.T) {
 		}
 	}
 
-	// The flag must survive a restart: the library is the record.
 	l2, err := Open(root)
 	if err != nil {
 		t.Fatal(err)

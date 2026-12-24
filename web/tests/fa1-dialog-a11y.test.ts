@@ -1,7 +1,3 @@
-// Dialog form behaviour that must not depend on Radix being mounted: required
-// semantics, aria-invalid + error description, submit-attempt validation, and
-// the focus policy for a costly confirmation. The kit is stubbed down to native
-// elements (the real Dialog needs a DOM portal).
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -160,7 +156,6 @@ test('a project scenario fills 起点 and 终点 and leaves the constraint docum
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange: (open: boolean) => changes.push(open) }))
   })
 
-  // 红队 fills from the foothold shape and leaves the default constraint text.
   await act(async () => { renderer!.root.findByProps({ 'data-project-scenario': 'red-team' }).props.onClick() })
   const afterRed = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
   assert.equal(afterRed[0], foothold.start)
@@ -175,8 +170,6 @@ test('a project scenario fills 起点 and 终点 and leaves the constraint docum
   assert.deepEqual(changes, [false])
 })
 
-// Opening the form must not pick a scenario for the operator: no chip is lit,
-// both fields are empty, and the built-in constraint document stays on.
 test('the new-project form opens with no scenario chosen and empty fields', async () => {
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
@@ -187,7 +180,6 @@ test('the new-project form opens with no scenario chosen and empty fields', asyn
   const areas = renderer!.root.findAllByType('textarea')
   assert.equal(areas[0].props.value, '', '起点 starts empty')
   assert.equal(areas[1].props.value, '', '终点 starts empty')
-  // The constraint document is not part of a scenario: it stays on with its text.
   assert.equal(areas.length, 3)
   assert.ok(String(areas[2].props.value).includes('不要删除或修改真实数据'), '内置约束 defaults to on')
 })
@@ -196,8 +188,6 @@ test('scenario buttons have group labels with no click forwarding', async () => 
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
   })
-  // An enclosing HTML label forwards clicks on its caption, hint, and blank
-  // space to the first labelable descendant, even if that descendant is a button.
   for (const button of renderer!.root.findAll((node) =>
     node.type === 'button' && node.props['data-project-scenario'])) {
     let ancestor = button.parent
@@ -223,8 +213,6 @@ test('reopening the project form clears validation from the previous visit', asy
   assert.ok(!text().includes('项目名称不能为空'), 'the alert belongs to the previous submit attempt')
 })
 
-// The chip is a toggle: a second press clears what the first one filled, and the
-// row goes back to "nothing selected".
 test('pressing the active scenario chip again clears both fields', async () => {
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
@@ -275,8 +263,6 @@ test('a goal preset fills the two drafts and never submits', async () => {
   await act(async () => { toggle.props.onClick() })
   const item = renderer!.root.findByProps({ 'data-goal-preset': 'foothold' })
   await act(async () => { item.props.onClick() })
-  // The pick writes 起点/终点 and stops: the dialog stays open for editing, and
-  // no goal is created until the operator presses 创建.
   const [start, statement] = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
   assert.equal(start, foothold.start)
   assert.equal(statement, foothold.statement)
@@ -311,9 +297,6 @@ test('an append-goal submit without an end state points the textarea at its erro
   assert.ok(text().includes('终点不能为空'))
 })
 
-// Options must ride along with creation: the point of the section is that the
-// first dispatched round already uses them, instead of create → pause → edit
-// settings → resume, where the first round already ran under the old defaults.
 test('project options are sent with creation, before the first round', async () => {
   const created: unknown[][] = []
   api.createProject = async (...args: unknown[]) => { created.push(args); return { id: 'p_new' } }
@@ -324,7 +307,6 @@ test('project options are sent with creation, before the first round', async () 
   const textareas = renderer!.root.findAllByType('textarea')
   await act(async () => { textareas[0].props.onChange({ target: { value: '起点文本' } }) })
   await act(async () => { textareas[1].props.onChange({ target: { value: '终点文本' } }) })
-  // Own concurrency, own round clock.
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '新项目的执行者并发' }).props.onChange({ target: { value: '8' } }) })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '新项目的指挥官单轮时限' }).props.onChange({ target: { value: ' 15m ' } }) })
   await click('只创建')
@@ -343,9 +325,6 @@ test('an empty option field inherits the instance instead of sending a value', a
   await act(async () => { textareas[0].props.onChange({ target: { value: '起点' } }) })
   await act(async () => { textareas[1].props.onChange({ target: { value: '终点' } }) })
   await click('只创建')
-  // The default is 跟随实例 for all three, so none is sent. An absent key is
-  // exactly "inherit" on the server, and reviews keep following later changes.
-  // `start` is not an option: it is the create/start choice, always explicit.
   assert.deepEqual(created[0][4], { start: false })
 })
 

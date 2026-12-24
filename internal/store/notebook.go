@@ -15,15 +15,8 @@ import (
 
 var ErrNoteConflict = errors.New("笔记版本或写入轮次已变化")
 
-// NoteFactConflict is one cited fact in a note whose recorded version cannot
-// be bound: the fact is absent from the ledger (fact_not_found) or its record
-// version moved since the caller read it (record_version_changed). The message
-// names the fact, the submitted record version and, when the fact exists, the
-// current record version, so a caller can tell "wrong fact id" from "re-read
-// and retry" instead of only seeing a generic note conflict. It wraps
-// ErrNoteConflict so every existing 409/conflict check keeps its meaning.
 type NoteFactConflict struct {
-	Reason       string // fact_not_found | record_version_changed
+	Reason       string
 	FactID       string
 	Submitted    uint64
 	Current      uint64
@@ -93,8 +86,6 @@ func (s *Store) StaleNotebookFacts(n model.Notebook) []string {
 	return stale
 }
 
-// SaveNotebook commits bytes, provenance and the run receipt atomically. There
-// is no action-log inference and no file/ledger dual-write recovery window.
 func (s *Store) SaveNotebook(expected uint64, text, writer, runID string, refs map[string]uint64) (model.Notebook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,15 +148,6 @@ func (s *Store) SaveNotebook(expected uint64, text, writer, runID string, refs m
 	return detachNotebook(n), nil
 }
 
-// ValidNoteHandoff requires the current preserved version to have been written
-// by this successful round. Operator writes and another round's receipts cannot
-// satisfy a handoff, even if the action summary contains a state mutation.
-//
-// A blank body is not a handoff either: writing "nothing" proves the same thing
-// as not writing at all, and counting it as a receipt would close the pressure
-// cycle (and arm a session rotation) on top of an empty memory. The note
-// contract asks for conclusions, leads and the next step; only a written body
-// can carry them.
 func (s *Store) ValidNoteHandoff(runID string, after uint64) (*model.NoteRef, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

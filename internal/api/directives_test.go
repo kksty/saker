@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A one-shot hint to the commander is one IOA message; it must not create an
-// instruction row, or "test this weak password" would ride every future
-// dispatch.
 func TestOneShotCommanderDirectiveIsAMessageNotAnInstruction(t *testing.T) {
 	s, p := newBindingServer(t)
 	posts := installPostRecorder(s)
@@ -37,8 +34,6 @@ func TestOneShotCommanderDirectiveIsAMessageNotAnInstruction(t *testing.T) {
 	if first.ToParticipantID != collab.CommanderID || first.From != collab.OperatorID || first.Text != "顺手测一下这个弱口令" {
 		t.Fatalf("IOA directive = %+v", first)
 	}
-	// A retry with the same key and text is the same IOA event, not a second
-	// record; the projection answers it once the first write is observable.
 	s.NativeMessageLookup = func(id string) (NativeMessage, bool) {
 		if id != first.EventID {
 			return NativeMessage{}, false
@@ -55,7 +50,6 @@ func TestOneShotCommanderDirectiveIsAMessageNotAnInstruction(t *testing.T) {
 	if got := len(posts.all()); got != 1 {
 		t.Fatalf("retry wrote IOA again: %d writes", got)
 	}
-	// A different payload under the same key is a conflict.
 	diff := call(t, s, http.MethodPost, "/api/directives", map[string]any{
 		"text": "换一句话", "target": "commander", "idempotency_key": "hint-1",
 	})
@@ -64,8 +58,6 @@ func TestOneShotCommanderDirectiveIsAMessageNotAnInstruction(t *testing.T) {
 	}
 }
 
-// A one-shot target direction gets exactly one IOA record for that direction; it
-// is not broadcast and it does not become a fact/intent/instruction.
 func TestOneShotIntentDirectiveTargetsOnlyThatDirection(t *testing.T) {
 	s, p := newBindingServer(t)
 	posts := installPostRecorder(s)
@@ -78,7 +70,6 @@ func TestOneShotIntentDirectiveTargetsOnlyThatDirection(t *testing.T) {
 		t.Fatalf("intent directive = %d %s", rec.Code, rec.Body.String())
 	}
 	all := posts.all()
-	// One to the direction and one escalation to the commander.
 	if len(all) != 2 {
 		t.Fatalf("IOA writes = %d, want direction + escalation: %+v", len(all), all)
 	}
@@ -96,7 +87,6 @@ func TestOneShotIntentDirectiveTargetsOnlyThatDirection(t *testing.T) {
 	if len(p.Store.Snapshot().Instructions) != 0 || len(p.Store.Runs()) != 0 || len(p.Store.Snapshot().Facts) != 0 {
 		t.Fatal("one-shot hint created an instruction/run/fact")
 	}
-	// A settled direction must be explicitly reopened; a hint cannot revive it.
 	if _, err := p.Store.UpdateIntent(b.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +98,6 @@ func TestOneShotIntentDirectiveTargetsOnlyThatDirection(t *testing.T) {
 	}
 }
 
-// A persistent directive is a versioned instruction in the chosen scope. Its
-// lifecycle (revoke, history, version CAS) stays the instruction lifecycle.
 func TestPersistentDirectiveCreatesScopedInstruction(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, _ := p.Store.CreateIntent(model.Intent{Title: "target"})
@@ -137,7 +125,6 @@ func TestPersistentDirectiveCreatesScopedInstruction(t *testing.T) {
 	if intentResult.Instruction == nil || intentResult.Instruction.IntentID != in.ID {
 		t.Fatalf("intent instruction = %+v", intentResult.Instruction)
 	}
-	// Retry with the same key returns the original row (200, created=false).
 	again := call(t, s, http.MethodPost, "/api/directives", map[string]any{
 		"text": "这条意图注意弱口令", "target": "intent", "intent_id": in.ID, "persistent": true, "idempotency_key": "constraint-intent",
 	})

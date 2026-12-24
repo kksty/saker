@@ -86,7 +86,6 @@ func TestEvidenceReadoutStates(t *testing.T) {
 	}
 }
 
-// The readout copies the declared paths and never edits the stored slice.
 func TestEvidenceReadoutDoesNotMutateFact(t *testing.T) {
 	paths := []string{"raw/a", "raw/b"}
 	f := Fact{EvidenceIDs: []string{"e1"}, PendingEvidence: paths}
@@ -97,10 +96,6 @@ func TestEvidenceReadoutDoesNotMutateFact(t *testing.T) {
 	}
 }
 
-// Old stored JSON still decodes: pending_evidence is the persisted legacy name
-// for the full declared path set and its bytes are not rewritten. The model's
-// own JSON keeps that stored name so persistence and old readers still decode
-// it; read projections rename/expose it separately.
 func TestLegacyStoredPendingJSONStillDecodesAndRoundTrips(t *testing.T) {
 	var f Fact
 	if err := json.Unmarshal([]byte(`{
@@ -124,10 +119,6 @@ func TestLegacyStoredPendingJSONStillDecodesAndRoundTrips(t *testing.T) {
 	}
 }
 
-// Refs are citations without bytes (a missing file, a URL, an artifact id).
-// They are not evidence and not part of the retained resolvable-file declaration
-// set: a refs-only fact has no evidence readout at all, and a fact carrying both
-// keeps the declared set limited to its declared file paths.
 func TestEvidenceReadoutKeepsRefsSeparateFromDeclaredOriginals(t *testing.T) {
 	refsOnly := Fact{Refs: []Ref{
 		{Scheme: RefFile, Locator: "raw/missing.txt"},
@@ -154,8 +145,6 @@ func TestEvidenceReadoutKeepsRefsSeparateFromDeclaredOriginals(t *testing.T) {
 			t.Fatalf("refs leaked into declared paths: %v", got.DeclaredEvidencePaths)
 		}
 	}
-	// The note describes the retained declared-file set only; refs are reported
-	// separately by the read surfaces and never counted here.
 	if strings.Contains(got.EvidenceNote, "missing") {
 		t.Fatalf("note counted refs: %q", got.EvidenceNote)
 	}

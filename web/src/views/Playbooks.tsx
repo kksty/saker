@@ -25,16 +25,13 @@ import { useDebounced, useLoad } from '@/lib/hooks'
 import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import type { Playbook, PlaybookStatus } from '@/lib/types'
 
-// The API derives the displayed status from the entry, its source facts and the
-// content version its receipt accepted. Origin records who wrote the entry and
-// remains visible after a downgrade.
 const STATUS: Record<
   string,
   { label: string; variant: 'success' | 'warning' | 'muted'; hint: string }
 > = {
   confirmed: { label: '已确认', variant: 'success', hint: '来源事实均已核验并登记了原始证据，且当前内容仍是回执确认的那一版' },
   candidate: { label: '候选', variant: 'warning', hint: '指挥官提名、来源事实未满足确认条件，或正文被实质改写后尚未按新内容重新确认' },
-  retired: { label: '已退役', variant: 'muted', hint: '不再进入派发简报；文本保留' },
+  retired: { label: '已退役', variant: 'muted', hint: '不再进入召回；文本保留' },
 }
 
 const STATUS_ORDER: PlaybookStatus[] = ['confirmed', 'candidate', 'retired']
@@ -54,8 +51,6 @@ function originLabel(origin: string) {
   return origin === 'executor' ? '执行者声明' : '指挥官提名'
 }
 
-// collab.ParticipantID: an intent's participant is "pt_" + its intent id, so a
-// curation filed by an executor is recognisable without another field.
 function isParticipant(by: string) {
   return by.startsWith('pt_')
 }
@@ -81,9 +76,6 @@ function curationAction(action: string) {
   }
 }
 
-/** The latest curation when it was a text edit: it may explain why a confirmed
- *  entry is now a candidate. The status is derived from content + sources on
- *  the read side; the actor's role never decides it. */
 function lastTextEdit(p: Playbook) {
   const curations = p.curations ?? []
   const last = curations[curations.length - 1]
@@ -130,8 +122,6 @@ export function Playbooks() {
     return out
   }, [entries, list.data])
 
-  // 标签计数只覆盖已载入的条目（分页还在往下加载），不是全库统计：
-  // 界面上必须写明范围，否则 21 会被读成"全库有 21 条"。
   const tags = useMemo(() => {
     const out = new Map<string, number>()
     for (const p of entries) for (const t of p.tags ?? []) out.set(t, (out.get(t) ?? 0) + 1)
@@ -140,11 +130,6 @@ export function Playbooks() {
 
   const filtered = useMemo(() => {
     const rows = [...entries]
-    // The API orders confirmed knowledge first, then most recently updated
-    // (internal/retrieval/playbooks.go). The default client sort must keep that
-    // confirmed-first guarantee: a freshly touched candidate must not outrank
-    // confirmed knowledge, and pagination has to stay a stable continuation of
-    // the server order (id breaks ties).
     const confirmed = (p: Playbook) => (p.status === 'confirmed' ? 0 : 1)
     if (sort === 'title') rows.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
     else {
@@ -213,7 +198,7 @@ export function Playbooks() {
   async function retire(p: Playbook) {
     const ok = await confirm({
       title: '退役这条战场知识？',
-      description: `「${p.title}」不再进入执行者的派发简报。文本会保留，之后执行者同名声明可以让它复活。`,
+      description: `「${p.title}」不再进入执行者的按需召回。文本会保留，之后执行者同名声明可以让它复活。`,
       confirmLabel: '退役',
       destructive: true,
     })
@@ -447,8 +432,6 @@ export function Playbooks() {
                   action={<Button size="sm" variant="outline" onClick={list.reload}>重试</Button>}
                 />
               ) : entries.length === 0 ? (
-                /* The list column already explains the empty library; a second
-                   full empty state here would read as two errors. */
                 <span className="text-[12px] text-ink-3">选中左侧条目查看详情</span>
               ) : (
                 <EmptyState

@@ -1,10 +1,3 @@
-// 「视图 / 更多 / 更多通信工具 / 状态说明」四个 Popover 入口的触摸路径。
-//
-// 用户环境是 Firefox + 触屏：一次 tap 可能不送 `click`，也可能送两次（被当成双击）。
-// Radix 的 Trigger 只在 click 上开合，所以在库里统一兜住——按下即开合，随后的 click
-// 忽略。这里把 `@radix-ui/react-popover` 换成一个小桩，按它真实的组合规则实现：
-// `onClick: composeEventHandlers(props.onClick, onOpenToggle)`，内部开合只在
-// `event.defaultPrevented === false` 时执行（dist/index.mjs:110 同一语义）。
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -52,8 +45,6 @@ before(async () => {
     root: fileURLToPath(new URL('..', import.meta.url)),
     plugins: [react(), radixStub],
     esbuild: false,
-    // 默认 SSR 会把 node_modules 里的依赖 externalize 掉——那样就绕过上面的桩、
-    // 直接 require 真的 Radix（它要 DOM portal）。这里只把这个包拉回图里处理。
     ssr: { noExternal: ['@radix-ui/react-popover'] },
     resolve: {
       alias: [
@@ -85,11 +76,8 @@ function mount(): ReactTestRenderer {
   return renderer
 }
 
-// 触发器最终渲染成库里的 <button>：`onPointerDown` 是这一层加上的，所以断言看它，
-// 而不是包装组件自己的 props。
 const trigger = (r: ReactTestRenderer) => r.root.findByType('button')
 const expanded = (r: ReactTestRenderer) => trigger(r).props['aria-expanded']
-/** Radix 的 click 事件形状：只有被 `preventDefault()` 过，内部开合才不执行。 */
 function clickEvent() {
   return {
     defaultPrevented: false,
@@ -108,7 +96,6 @@ test('a touch press opens the panel, and the clicks that follow do not close it'
   })
   assert.equal(expanded(renderer), 'true', 'the touch press must open the panel')
 
-  // Firefox 的 tap 可能补一到两次 click：都被忽略，不能被取反回去。
   const first = clickEvent()
   act(() => {
     trigger(renderer).props.onClick(first)
@@ -127,13 +114,11 @@ test('a second tap closes it, and a mouse click still toggles', () => {
   })
   assert.equal(expanded(renderer), 'true')
 
-  // 一次 tap 只来一次 pointerdown，所以第二次按下就是「关」。
   act(() => {
     trigger(renderer).props.onPointerDown({ pointerType: 'touch' })
   })
   assert.equal(expanded(renderer), 'false', 'a second tap closes it')
 
-  // 触屏防护过了 700ms 之后，鼠标点击走 Radix 原路（开）。
   const realNow = Date.now
   Date.now = () => realNow() + 5000
   try {

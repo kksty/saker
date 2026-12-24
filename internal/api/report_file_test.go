@@ -13,8 +13,6 @@ import (
 	"github.com/kksty/saker/internal/report"
 )
 
-// writeReportDir puts one report directory under the case root with a
-// report.json of the given status, so the file handler can decide what to serve.
 func writeReportDir(t *testing.T, root, id string, meta report.Meta, files map[string]string) {
 	t.Helper()
 	dir := filepath.Join(root, report.Dir, id)
@@ -35,10 +33,6 @@ func writeReportDir(t *testing.T, root, id string, meta report.Meta, files map[s
 	}
 }
 
-// A report directory contains the report's markdown plus copies of evidence the
-// model chose to include. Those copies are attacker-influenced (a captured page
-// can contain script) and are served from the console's own origin, so the
-// endpoint must never let the browser treat them as an unsandboxed document.
 func TestReportFileSandboxesBrowserDocuments(t *testing.T) {
 	root := t.TempDir()
 	writeReportDir(t, root, "rep_1", report.Meta{Status: report.StatusReady}, map[string]string{
@@ -84,8 +78,6 @@ func TestReportFileSandboxesBrowserDocuments(t *testing.T) {
 		}
 	}
 
-	// The report itself stays readable as markdown, and the default path is
-	// still index.md (the console opens it without a query).
 	for _, rel := range []string{"index.md", ""} {
 		res := serve("rep_1", rel)
 		if res.Code != http.StatusOK {
@@ -96,8 +88,6 @@ func TestReportFileSandboxesBrowserDocuments(t *testing.T) {
 		}
 	}
 
-	// A plain-text artifact has no document type; ServeFile may label it, but
-	// it is never sniffed into an executable document.
 	res := serve("rep_1", "evidence/raw.txt")
 	if res.Code != http.StatusOK {
 		t.Fatalf("text = %d", res.Code)
@@ -110,9 +100,6 @@ func TestReportFileSandboxesBrowserDocuments(t *testing.T) {
 	}
 }
 
-// A report that did not pass its own checks is not a deliverable. Its prose and
-// rows stay on disk only so the operator can see why generation failed, and
-// checks.json is the one file that must stay readable in every state.
 func TestReportFileRefusesReportsThatFailedTheirChecks(t *testing.T) {
 	root := t.TempDir()
 	failed := report.Meta{
@@ -151,7 +138,6 @@ func TestReportFileRefusesReportsThatFailedTheirChecks(t *testing.T) {
 			t.Fatalf("refusal must name the failed rule, got %s", res.Body.String())
 		}
 	}
-	// The diagnosis itself is never withheld: it is how the operator fixes the report.
 	if res := serve("r-bad", "checks.json"); res.Code != http.StatusOK {
 		t.Fatalf("checks.json = %d %s, want 200", res.Code, res.Body.String())
 	}
@@ -161,15 +147,11 @@ func TestReportFileRefusesReportsThatFailedTheirChecks(t *testing.T) {
 		if res.Code != http.StatusConflict {
 			t.Fatalf("draft %q = %d, want 409", rel, res.Code)
 		}
-		// checks.json does not exist until the run ends and the checks run, so
-		// the refusal must not point the operator at a file that is not there.
 		if strings.Contains(res.Body.String(), "checks.json") {
 			t.Fatalf("draft refusal must not promise checks.json: %s", res.Body.String())
 		}
 	}
 
-	// A directory with no report.json cannot claim to be ready either; it must
-	// not leak the files of a report that never finished writing its index.
 	dir := filepath.Join(root, report.Dir, "r-nometa")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -186,9 +168,6 @@ func TestReportFileRefusesReportsThatFailedTheirChecks(t *testing.T) {
 	}
 }
 
-// Staleness is computed when the report is read, not when it was written: a
-// report that passed its checks against an older ledger must stop being served
-// once the ledger moved. The list says stale, so the file handler must agree.
 func TestReportFileRefusesStaleReport(t *testing.T) {
 	s, st, _ := newBatchServer(t, &batchExec{})
 	addVerifyFact(t, st, "vuln")
@@ -224,8 +203,6 @@ func TestReportFileRefusesStaleReport(t *testing.T) {
 		t.Fatalf("stale checks.json = %d, want 200", res.Code)
 	}
 
-	// The same report becomes servable again when its digest matches the ledger
-	// it was written from, so the refusal is about content, not about a flag.
 	writeReportDir(t, s.CaseRoot, "r-stale", report.Meta{
 		Status:       report.StatusReady,
 		SourceDigest: s.contentDigest(),
@@ -238,18 +215,12 @@ func TestReportFileRefusesStaleReport(t *testing.T) {
 	}
 }
 
-// A report written with earlier project documents stays on disk but is no longer
-// deliverable: the scope fingerprint it was written against no longer matches.
-// Elapsed time alone does not expire a report; only a content-digest difference
-// makes a ready report stale.
 func TestReportFileBecomesStaleAfterConstraintsChange(t *testing.T) {
 	s, _ := newBindingServer(t)
 	s.SetProjectSettings("Starting point", "Old constraints")
 	writeReportDir(t, s.CaseRoot, "r-scope", report.Meta{
 		Status: report.StatusReady, SourceDigest: s.contentDigest(), ScopeDigest: report.ScopeDigest(s.ReportScope()),
 	}, map[string]string{"index.md": "# Previous constraints"})
-	// An old report with no scope fingerprint is not expired by time: with no
-	// digest difference it stays deliverable.
 	writeReportDir(t, s.CaseRoot, "r-legacy-scope", report.Meta{
 		Status: report.StatusReady, SourceDigest: s.contentDigest(), CreatedAt: time.Now().Add(-time.Minute),
 	}, map[string]string{"index.md": "# Previous constraints"})

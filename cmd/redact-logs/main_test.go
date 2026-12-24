@@ -83,7 +83,6 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.WriteFile(f.projLog, []byte(projBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Things the tool must never touch: case evidence and the ledger.
 	if err := os.WriteFile(filepath.Join(dataDir, "projects", "p1", "cases", "in_x", ".saker", "facts.jsonl"),
 		[]byte(`{"title":"evidence","detail":"`+testMainKey+`"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -167,7 +166,6 @@ func TestApplyRedactsSecretsAndKeepsJSONValid(t *testing.T) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
 	}
-	// The clean event is untouched.
 	if !strings.Contains(readFileString(t, f.projLog), cleanLineText) {
 		t.Fatal("clean event was altered")
 	}
@@ -208,7 +206,6 @@ func TestBackupKeepsOriginalAndIsNotOverwritten(t *testing.T) {
 	if strings.Contains(backup, placeholder) {
 		t.Fatal("backup was written after redaction, not before")
 	}
-	// A second pass changes nothing and must not replace the preserved original.
 	if _, err := runTool(t, config{dataDir: f.dataDir, harness: f.harness, apply: true, backup: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +214,6 @@ func TestBackupKeepsOriginalAndIsNotOverwritten(t *testing.T) {
 	}
 }
 
-// A secret with JSON-special characters only appears escaped inside a JSON
-// line; replacing it must keep the line valid.
 func TestWeirdSecretStaysValidJSON(t *testing.T) {
 	f := newFixture(t)
 	line := jsonLine(t, map[string]any{"kind": "error", "text": "weird " + testWeird})
@@ -242,8 +237,6 @@ func TestWeirdSecretStaysValidJSON(t *testing.T) {
 	assertValidJSONLines(t, body)
 }
 
-// Case evidence and the ledger are outside this tool's mandate even when they
-// contain the same secret.
 func TestCaseEvidenceAndLedgerUntouched(t *testing.T) {
 	f := newFixture(t)
 	facts := filepath.Join(f.dataDir, "projects", "p1", "cases", "in_x", ".saker", "facts.jsonl")
@@ -260,7 +253,6 @@ func TestCaseEvidenceAndLedgerUntouched(t *testing.T) {
 	}
 }
 
-// A missing data directory is an operator error: report it, do not panic.
 func TestMissingDataDirFailsSafely(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
 	if _, err := runTool(t, config{dataDir: missing, harness: ""}); err == nil {
@@ -268,7 +260,6 @@ func TestMissingDataDirFailsSafely(t *testing.T) {
 	}
 }
 
-// Nothing to clean is not an error; it is a no-op with a clear message.
 func TestNoSecretsIsANoop(t *testing.T) {
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -295,7 +286,6 @@ func TestNoSecretsIsANoop(t *testing.T) {
 	}
 }
 
-// A missing harness config must not stop the console-token half of the job.
 func TestConsoleTokenRedactedWithoutHarness(t *testing.T) {
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -342,7 +332,6 @@ func TestProfileKeysFromHarness(t *testing.T) {
 			t.Fatalf("missing %q in %v", want, keys)
 		}
 	}
-	// Duplicates are collapsed later by buildPatterns.
 	patterns := buildPatterns(keys)
 	if len(patterns) != 3 {
 		t.Fatalf("patterns = %v", patterns)
@@ -350,8 +339,6 @@ func TestProfileKeysFromHarness(t *testing.T) {
 }
 
 func TestRedactLinesSkipsNonValidJSON(t *testing.T) {
-	// A line that is not JSON at all must not be rewritten (it cannot be
-	// validated), and a valid line with the secret must be.
 	secret := testMainKey
 	patterns := buildPatterns([]string{secret})
 	body := []byte("not json " + secret + "\n" + `{"text":"` + secret + `"}` + "\n")
@@ -371,8 +358,6 @@ func TestRedactLinesSkipsNonValidJSON(t *testing.T) {
 }
 
 func TestMissingConsoleTokenIsFine(t *testing.T) {
-	// console.token is optional (deployments may use --console-token from a
-	// file elsewhere); only the profile keys are required to do the job.
 	f := newFixture(t)
 	if err := os.Remove(filepath.Join(f.dataDir, "console.token")); err != nil {
 		t.Fatal(err)
@@ -384,13 +369,6 @@ func TestMissingConsoleTokenIsFine(t *testing.T) {
 		t.Fatal("profile key was not redacted with console.token absent")
 	}
 }
-
-// ---- truncated prefixes (task-20) ----
-//
-// The real leak: the harness clips tool output to 400 runes, so a key printed
-// into a tool_result survives only as a prefix (`sk-test-key-30` out of a
-// longer key). Full-value matching misses it; the tool replaces every prefix
-// down to 12 bytes.
 
 const truncatedKey = "sk-test-key-30" + "abcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -425,7 +403,6 @@ func TestTruncatedSecretPrefixIsRedacted(t *testing.T) {
 	}
 	assertValidJSONLines(t, redacted)
 
-	// Idempotent: a second pass has nothing left to do.
 	out, err = runTool(t, config{dataDir: f.dataDir, harness: f.harness, apply: true, extra: []string{truncatedKey}})
 	if err != nil {
 		t.Fatal(err)
@@ -438,8 +415,6 @@ func TestTruncatedSecretPrefixIsRedacted(t *testing.T) {
 	}
 }
 
-// A prefix of a secret with quotes/backslashes appears JSON-escaped; replacing
-// it must leave valid JSON.
 func TestTruncatedWeirdPrefixStaysValidJSON(t *testing.T) {
 	weird := `sk-"weird\key-0123456789abcdefghij`
 	f := newFixture(t)
@@ -466,8 +441,6 @@ func TestTruncatedWeirdPrefixStaysValidJSON(t *testing.T) {
 	assertValidJSONLines(t, redacted)
 }
 
-// After apply+backup the .bak keeps the original (including the leaked prefix);
-// the .bak is not scanned, so the next pass sees only the journals.
 func TestBackupKeepsOriginalPrefixAndBakIsNotScanned(t *testing.T) {
 	f := newFixture(t)
 	logPath := filepath.Join(f.dataDir, "runs", "r_trunc.jsonl")
@@ -479,8 +452,6 @@ func TestBackupKeepsOriginalPrefixAndBakIsNotScanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 3 jsonl journals in the fixture (root, project, trunc); .bak files are
-	// created but never scanned or counted.
 	if !strings.Contains(out, "files=3") || !strings.Contains(out, "backups=3") {
 		t.Fatalf("backups were scanned or not reported:\n%s", out)
 	}
@@ -502,10 +473,8 @@ func TestBackupKeepsOriginalPrefixAndBakIsNotScanned(t *testing.T) {
 	}
 }
 
-// Values shorter than the prefix floor are still replaced as whole values; the
-// prefix rule only adds coverage for longer ones.
 func TestShortSecretStillReplacedAsWholeValue(t *testing.T) {
-	short := "sk-short-1" // 10 bytes: >= minSecretLen, < redactionPrefixLen
+	short := "sk-short-1"
 	f := newFixture(t)
 	logPath := filepath.Join(f.dataDir, "runs", "r_short.jsonl")
 	body := jsonLine(t, map[string]any{"kind": "error", "text": "key " + short + " rejected"}) + "\n"
@@ -520,8 +489,6 @@ func TestShortSecretStillReplacedAsWholeValue(t *testing.T) {
 	}
 }
 
-// One pattern per secret; the forms list covers full length down to the prefix
-// floor, longest first.
 func TestPrefixFormsCoverEveryLengthLongestFirst(t *testing.T) {
 	patterns := buildPatterns([]string{truncatedKey})
 	if len(patterns) != 1 {
@@ -540,12 +507,6 @@ func TestPrefixFormsCoverEveryLengthLongestFirst(t *testing.T) {
 	}
 }
 
-// ---- --delete-backups safety gate (task-27) ----
-//
-// The rollback copies still contain the credential; deleting them is only
-// allowed when a *fresh* scan of the current run journals reports zero hits.
-// Anything else is a refusal with a non-zero exit.
-
 func TestDeleteBackupsOnlyDeletesWhenExplicit(t *testing.T) {
 	f := newFixture(t)
 	if _, err := runTool(t, config{dataDir: f.dataDir, harness: f.harness, apply: true, backup: true}); err != nil {
@@ -554,7 +515,6 @@ func TestDeleteBackupsOnlyDeletesWhenExplicit(t *testing.T) {
 	if _, err := os.Stat(f.rootLog + ".bak"); err != nil {
 		t.Fatalf("prerequisite backup missing: %v", err)
 	}
-	// A normal --apply without the flag must never touch the rollback copies.
 	if _, err := runTool(t, config{dataDir: f.dataDir, harness: f.harness, apply: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -584,8 +544,6 @@ func TestDeleteBackupsDryRunDoesNotDelete(t *testing.T) {
 
 func TestDeleteBackupsRefusesWhenResidual(t *testing.T) {
 	f := newFixture(t)
-	// An unredactable line: invalid JSON that contains the secret and a quote,
-	// so replacement would break JSON and the line is kept (with a warning).
 	badPath := filepath.Join(f.dataDir, "runs", "r_bad.jsonl")
 	if err := os.WriteFile(badPath, []byte(`garbage "`+testMainKey+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -611,7 +569,6 @@ func TestDeleteBackupsAfterCleanScan(t *testing.T) {
 	if _, err := runTool(t, config{dataDir: f.dataDir, harness: f.harness, apply: true, backup: true}); err != nil {
 		t.Fatal(err)
 	}
-	// A .bak outside the run journals is not in scope and must survive.
 	outOfScope := filepath.Join(f.dataDir, "projects", "p1", "cases", "in_x", ".saker", "facts.jsonl.bak")
 	if err := os.WriteFile(outOfScope, []byte("case evidence backup"), 0o600); err != nil {
 		t.Fatal(err)
@@ -653,8 +610,6 @@ func TestDeleteBackupsIsIdempotent(t *testing.T) {
 	}
 }
 
-// Without a known secret set the tool cannot prove the journals are clean, so it
-// refuses to delete anything (non-zero exit) instead of deleting on faith.
 func TestDeleteBackupsRefusedWithoutSecrets(t *testing.T) {
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")

@@ -9,8 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// GuardrailInput enables a judge or updates its connection. Empty connection
-// fields keep their saved values, including write-only credentials.
 type GuardrailInput struct {
 	Provider   string `json:"provider"`
 	LLMBaseURL string `json:"llm_base_url"`
@@ -22,8 +20,6 @@ type GuardrailInput struct {
 
 var ErrGuardrailConfig = errors.New("守门策略配置无效")
 
-// SaveGuardrail validates the candidate before publishing it. validate, when
-// present, runs the scan binary's offline validator against the changed sections.
 func (s *Store) SaveGuardrail(in GuardrailInput, validate func([]byte) error) (bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

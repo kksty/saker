@@ -4,7 +4,6 @@ import type { FrontierItem, Intent, IntentWait, Run, VulnLabel } from './types'
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>
 
-/** Intent / run status → the status chip's visual language. */
 export function statusKind(status?: string): StatusKind {
   switch (status) {
     case 'running':
@@ -57,7 +56,6 @@ export function statusLabel(status?: string): string {
   return Object.hasOwn(statusLabels, status) ? statusLabels[status] : status
 }
 
-/** The recorded external condition an intent is waiting on. */
 export function intentWaitText(wait?: IntentWait): string {
   if (!wait) return ''
   if (wait.actions?.length) {
@@ -75,11 +73,6 @@ export function intentWaitWakeLabel(wait?: IntentWait): string {
   return wait.wake_reason === 'timeout' ? '等待超时 · 待唤醒' : '结果已就绪 · 待唤醒'
 }
 
-/**
- * What a run is for. An empty purpose is an executor attempt (it must have an
- * intent); commander/verifier/report are support runs that belong to no
- * direction, so the run page has to say which is which in words, not raw enum.
- */
 export function purposeLabel(purpose?: string): string {
   switch (purpose) {
     case 'commander':
@@ -98,7 +91,6 @@ export function purposeLabel(purpose?: string): string {
   }
 }
 
-/** Run statuses need one more distinction: a steer is a continuation, not a stop. */
 export function runStatusLabel(run?: { status?: string; cancel_cause?: string }): string {
   if (run?.status === 'canceled') {
     switch (run.cancel_cause) {
@@ -135,11 +127,6 @@ export function runStatusLabel(run?: { status?: string; cancel_cause?: string })
   return statusLabel(run?.status)
 }
 
-/**
- * One sentence for *why* a canceled run was stopped, for the tooltip behind the
- * short label. Matches model.CancelCause* in internal/model/model.go and
- * action.go.
- */
 export function cancelCauseText(cause?: string): string {
   switch (cause) {
     case 'steer':
@@ -178,11 +165,6 @@ export function cancelCauseText(cause?: string): string {
   }
 }
 
-/**
- * Who stopped a direction (`intent.stopped_by`), in operator language.
- * Matches model.StopActor* (`operator` / `commander` / `watchdog`); an unknown
- * value stays verbatim instead of being guessed into a role.
- */
 export function stopActorLabel(actor?: string): string {
   if (!actor) return ''
   switch (actor) {
@@ -197,29 +179,18 @@ export function stopActorLabel(actor?: string): string {
   }
 }
 
-/**
- * True when a pending direction carries stop fields: someone stopped it, or its
- * last run failed. The scheduler skips it until an explicit run / retry /
- * continue clears the fields. A parked direction is not in this state — its
- * own status is `parked`.
- */
 export function isIntentStopped(
   intent?: Pick<Intent, 'status' | 'stopped_by' | 'stopped_reason'>,
 ): boolean {
   return intent?.status === 'pending' && Boolean(intent.stopped_by || intent.stopped_reason)
 }
 
-/**
- * True when a pending direction has a recorded failure reason and no stop
- * actor: its previous run failed, and it waits for a decision.
- */
 export function isLastRunFailed(
   intent?: Pick<Intent, 'status' | 'stopped_by' | 'stopped_reason'>,
 ): boolean {
   return intent?.status === 'pending' && !intent.stopped_by && Boolean(intent.stopped_reason)
 }
 
-/** Short label for a stopped pending direction ("已停止（操作员）" / "上一轮运行失败"). */
 export function intentStopLabel(
   intent?: Pick<Intent, 'status' | 'stopped_by' | 'stopped_reason'>,
 ): string {
@@ -228,7 +199,6 @@ export function intentStopLabel(
   return '上一轮运行失败'
 }
 
-/** One-line stop summary with actor/failure label plus recorded reason. */
 export function intentStopDetail(
   intent?: Pick<Intent, 'status' | 'stopped_by' | 'stopped_reason'>,
 ): string {
@@ -241,11 +211,6 @@ export function intentStopDetail(
   return reason ? `上一轮运行失败：${reason}` : '上一轮运行失败'
 }
 
-/**
- * exit_reason often opens by naming the same category the label already says
- * ("停放：…"), so the card would read "停放 · 停放：…". Drop only that repeated
- * head; the rest is the canceller's own words and stays verbatim.
- */
 function withoutRepeatedCause(raw: string, label: string): string {
   if (!label) return raw
   const sep = raw.search(/[：:]/)
@@ -256,10 +221,6 @@ function withoutRepeatedCause(raw: string, label: string): string {
   return repeated ? raw.slice(sep + 1).trim() : raw
 }
 
-/**
- * A canceled run's own words, without the category: for surfaces that already
- * show runStatusLabel at the head of the row, so the body is only "who + why".
- */
 export function runCancelDetail(run?: {
   status?: string
   cancel_cause?: string
@@ -271,12 +232,6 @@ export function runCancelDetail(run?: {
   return withoutRepeatedCause(raw, runStatusLabel(run))
 }
 
-/**
- * The visible "取消原因" sentence for a canceled run: the category once, then the
- * canceller's recorded reason. exit_reason is what the canceller actually wrote
- * (e.g. "worker kill：operator", "项目停止：复核被取消"); prefer it verbatim, and
- * say so plainly when older rows have none.
- */
 export function runCancelReason(run?: {
   status?: string
   cancel_cause?: string
@@ -312,17 +267,6 @@ export function originVariant(origin?: string): BadgeVariant {
   return originVariants[origin ?? ''] ?? 'secondary'
 }
 
-/**
- * Severity vocabulary shared by the template library, vulnerability rows and the
- * graph inspector: one word must look the same everywhere, or the same finding
- * reads as two different levels depending on the page. The tiers are
- * critical / high / medium / low; the split between critical and high is "does
- * it need a prerequisite", decided at declaration, not a score. `info` stays
- * mapped because imported templates carry it (it is not a vulnerability fact).
- *
- * This module only paints and labels. Ordering and any ranking come from the
- * server — the console never sorts by severity on its own.
- */
 const severityVariants: Record<string, BadgeVariant> = {
   critical: 'danger',
   high: 'caution',
@@ -355,26 +299,17 @@ const severityLabels: Record<string, string> = {
   info: '提示',
 }
 
-/** The operator-facing word; an unknown value is shown as-is, never guessed. */
 export function severityLabel(severity?: string): string {
   const key = (severity ?? '').toLowerCase()
   return severityLabels[key] ?? severity ?? ''
 }
 
-/** The bucket a row falls in for filtering: a lowercase tier, or '' when the
- *  fact has no level. Unlabelled must stay distinct from `low` — an unjudged
- *  finding is not a low-risk one. */
 export function severityBucket(severity?: string): string {
   return (severity ?? '').trim().toLowerCase()
 }
 
-/** Chip order for filters, as agreed: critical, high, medium, low, then
- *  unlabelled. This is the order of the controls, not of the rows: row order is
- *  the server's. */
 export const SEVERITY_TIERS = ['critical', 'high', 'medium', 'low'] as const
 
-/** Closed operator classification keys in display order, matching
- *  `internal/vulnlib/label.go`'s `Labels`. */
 export const VULN_LABELS = [
   'pending',
   'in_progress',
@@ -399,8 +334,6 @@ const vulnLabelTexts: Record<VulnLabel, string> = {
   risk_accepted: '风险接受',
 }
 
-/** Chinese label text matching `internal/vulnlib/label.go`; unknown keys
- *  (e.g. written by a newer build) pass through unchanged. */
 export function vulnLabelText(label?: string): string {
   if (!label) return ''
   return (vulnLabelTexts as Record<string, string>)[label] ?? label
@@ -441,11 +374,6 @@ export const vulnLabelHints: Record<VulnLabel, string> = {
   risk_accepted: '风险已知，接受不处理',
 }
 
-// Pinned locale and `hourCycle: 'h23'` make the numeric fields independent of
-// the host's locale/ICU default: an unpinned locale may render non-Latin digits
-// or "24:00" for midnight with `hour12: false`. Only the numeric parts are used,
-// so the output stays exactly "MM-DD HH:mm:ss"; the Date still carries the
-// operator's local zone. `fmtTime(iso, timeZone)` is the deterministic test path.
 const timeFields: Intl.DateTimeFormatOptions = {
   month: '2-digit',
   day: '2-digit',
@@ -470,8 +398,6 @@ function timeField(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPa
   return parts.find((part) => part.type === type)?.value ?? ''
 }
 
-/** 2026-11-01T02:03:04+08:00 → 11-01 02:03:04 (local, no timezone noise).
- *  Pass `timeZone` (IANA name) for a fixed zone instead of the host's. */
 export function fmtTime(iso?: string, timeZone?: string): string {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -481,8 +407,6 @@ export function fmtTime(iso?: string, timeZone?: string): string {
   return `${timeField(parts, 'month')}-${timeField(parts, 'day')} ${timeField(parts, 'hour')}:${timeField(parts, 'minute')}:${timeField(parts, 'second')}`
 }
 
-/** Duration since `from`; a still-running row uses `now`, injectable so callers
- *  and tests can compute a deterministic value without a wall clock. */
 export function fmtDuration(from?: string, to?: string, now: number = Date.now()): string {
   if (!from) return '—'
   const start = new Date(from).getTime()
@@ -495,9 +419,6 @@ export function fmtDuration(from?: string, to?: string, now: number = Date.now()
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
-/** Seconds since `iso`, or null when the value is absent/unparseable. Kept
- *  separate from fmtDuration because a caller that says "N 秒前" must fall back
- *  to the unknown placeholder, never to NaN. */
 export function secondsSince(iso: string | undefined | null, now: number = Date.now()): number | null {
   if (!iso) return null
   const at = Date.parse(iso)
@@ -505,18 +426,11 @@ export function secondsSince(iso: string | undefined | null, now: number = Date.
   return Math.max(0, Math.round((now - at) / 1000))
 }
 
-/** A known percentage (including a real 0) renders with its unit; a missing or
- *  non-finite observation is "未上报", not "—%" or "0%". */
 export function fmtPercent(value?: number | null): string {
   if (value === undefined || value === null || !Number.isFinite(value)) return '未上报'
   return `${value}%`
 }
 
-/**
- * 相对时间，用于密集行：`刚刚` / `N 分钟前` /
- * `N 小时前`，超过一天就退回日期 `MM-DD`（绝对时刻仍由调用方放进 title）。
- * `now` 可注入，用例不依赖墙钟。
- */
 export function fmtAgo(iso?: string, now: number = Date.now()): string {
   if (!iso) return '—'
   const at = new Date(iso).getTime()
@@ -528,15 +442,11 @@ export function fmtAgo(iso?: string, now: number = Date.now()): string {
   if (m < 60) return `${m} 分钟前`
   const h = Math.floor(m / 60)
   if (h < 24) return `${h} 小时前`
-  // Older than a day: a date reads better than "31 小时前"; the exact time stays in title.
   const d = new Date(at)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-// Byte units are not an Intl concept: the 1024 divisor and the "one decimal
-// below 10" rule are the console's existing display contract, so keep the hand
-// scaling instead of routing the number through a formatter that would change it.
 export function fmtBytes(n?: number): string {
   if (!n || n < 0) return '—'
   const units = ['B', 'K', 'M', 'G', 'T']
@@ -549,9 +459,6 @@ export function fmtBytes(n?: number): string {
   return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)}${units[i]}`
 }
 
-// Built once: the row tables call this per cell, and constructing a formatter
-// per cell is the expensive part. en-US keeps the grouping/digits the previous
-// `toLocaleString('en-US')` produced, independent of the host locale.
 const integerFormat = new Intl.NumberFormat('en-US')
 
 export function fmtInt(n?: number): string {
@@ -559,7 +466,6 @@ export function fmtInt(n?: number): string {
   return integerFormat.format(n)
 }
 
-/** Seconds → "3h12m" / "42m"; the unattended uptime chip. */
 export function fmtUptime(seconds?: number): string {
   if (!seconds || seconds <= 0) return '—'
   const h = Math.floor(seconds / 3600)
@@ -570,7 +476,6 @@ export function fmtUptime(seconds?: number): string {
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-/** First nonblank line, clipped to max visible characters. */
 export function oneLine(s?: string, max = 120): string {
   if (!s) return ''
   const line = s.split(/\r?\n/).find((l) => l.trim()) ?? ''
@@ -587,18 +492,10 @@ export function shortID(id?: string): string {
   return id.length > 12 ? id.slice(0, 12) : id
 }
 
-/**
- * True only when the direction cites premise facts that are gone or withdrawn.
- * `frontier.ready` is also false for stopped pending directions (they wait for
- * an explicit run/retry/continue), so readiness alone is not a premise signal —
- * the blocked list is. The badge must not call every non-dispatchable direction
- * a broken premise.
- */
 export function hasBrokenPremise(frontier?: FrontierItem): boolean {
   return (frontier?.blocked_on?.length ?? 0) > 0
 }
 
-/** One-word integrity reading of a mounted fact's registered originals. */
 export function integrityLabel(integrity?: string): string {
   switch (integrity) {
     case 'none':
@@ -616,7 +513,6 @@ export function integrityLabel(integrity?: string): string {
   }
 }
 
-/** One badge-sized marker on a frontier row; `detail` is the full tooltip. */
 export interface FrontierMarker {
   key: 'premise_changed' | 'no_premise' | 'prerequisites'
   label: string
@@ -624,7 +520,6 @@ export interface FrontierMarker {
   tone: 'warning' | 'info' | 'muted' | 'secondary'
 }
 
-/** Compact fact-id list for a tooltip/one-line hint ("f_a、f_b 等 4 条"). */
 export function frontierFactList(ids?: string[], cap = 3): string {
   const list = (ids ?? []).filter(Boolean)
   if (list.length === 0) return ''
@@ -633,12 +528,6 @@ export function frontierFactList(ids?: string[], cap = 3): string {
   return hidden > 0 ? `${shown.join('、')} 等 ${list.length} 条` : shown.join('、')
 }
 
-/**
- * Badges for one frontier row. Only fields the server actually reported are
- * emitted: an old board that predates the new fields yields no marker rather
- * than a guessed "无前提" or "0 前提". `no_premise` and `prerequisites` are read
- * independently so a malformed row is shown as reported instead of corrected.
- */
 export function frontierMarkers(frontier?: FrontierItem): FrontierMarker[] {
   if (!frontier) return []
   const out: FrontierMarker[] = []
@@ -671,17 +560,11 @@ export function frontierMarkers(frontier?: FrontierItem): FrontierMarker[] {
   return out
 }
 
-/** One-line premise-changed warning for the row body; '' when nothing changed. */
 export function frontierPremiseChangedText(frontier?: FrontierItem): string {
   const changed = frontier?.premise_changed ?? []
   return changed.length > 0 ? `前提已变：${frontierFactList(changed)}` : ''
 }
 
-/**
- * The run page's filter. One box has to answer both kinds of question an
- * operator arrives with: "what is r_abc?" (run id) and "where did in_abc go?"
- * (intent id/title), plus the fields people remember (purpose, model, node).
- */
 export function runMatchesFilter(run: Run, intent: Intent | undefined, needle: string): boolean {
   const q = needle.trim().toLowerCase()
   if (!q) return true

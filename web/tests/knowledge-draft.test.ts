@@ -1,7 +1,3 @@
-// 世界知识编辑草稿：点其他列表条目时，没改过的表单直接切换，改过的先确认；
-// 切换分栏/来源/标签始终保留草稿，不弹确认；表单里的「取消」是明确放弃，不再问。
-// 单元测试把 @cyber/ui 换成原生元素 + 可控的 useConfirm（真实 Radix Dialog 需要
-// DOM portal），同时直接测 kbEditBaseline/kbDraftDirty 这两个纯 helper。
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -118,8 +114,6 @@ function asDraft(entry: any, overrides: Record<string, unknown> = {}) {
   }
 }
 
-// ---- pure helpers: what counts as an unsaved edit -------------------------
-
 test('an untouched draft is clean, and editing then reverting a field is clean again', () => {
   const entry = fixtureEntry()
   const baseline = kbEditBaseline(entry, '晋升理由')
@@ -137,10 +131,8 @@ test('an untouched draft is clean, and editing then reverting a field is clean a
 test('tags and source refs compare the way save() trims them, so stray blanks are not edits', () => {
   const entry = { ...fixtureEntry(), source_refs: ['docs/01.md'] }
   const baseline = kbEditBaseline(entry, '')
-  // save() trims each tag/ref and drops empty entries before writing.
   assert.equal(kbDraftDirty(asDraft(entry, { tags: [' 归档 ', '', '引用检查'] }), baseline), false)
   assert.equal(kbDraftDirty(asDraft(entry, { source_refs: [' docs/01.md ', ''] }), baseline), false)
-  // Real changes still count, including the fields that are not normalized.
   assert.equal(kbDraftDirty(asDraft(entry, { tags: ['归档', '引用检查', '新标签'] }), baseline), true)
   assert.equal(kbDraftDirty(asDraft(entry, { source_refs: ['docs/02.md'] }), baseline), true)
 })
@@ -159,15 +151,12 @@ test('the baseline snapshots the starting arrays, so later edits cannot hide a c
   const draft = { entry: {...source, tags: [...source.tags], source_refs: [...source.source_refs]}, reason: '' }
   draft.entry.tags.push('新标签')
   assert.equal(kbDraftDirty(draft, baseline), true)
-  // Changing the live entry after the snapshot must not move the starting point.
   source.tags.push('外部改动')
   source.source_refs.push('external.md')
   assert.deepEqual(baseline.entry.tags, ['归档', '引用检查'])
   assert.deepEqual(baseline.entry.source_refs, [])
   assert.equal(kbDraftDirty(asDraft(fixtureEntry()), baseline), false)
 })
-
-// ---- component: row switching and the confirm dialog ----------------------
 
 function textOf(node: any): string {
   if (typeof node === 'string') return node
@@ -238,7 +227,6 @@ async function mount() {
   api.kb = async () => ({ entries: [fixtureEntry()], revisions: {}, deleted_revisions: {} })
   api.kbCandidates = async () => []
   await act(async () => { renderer = create(React.createElement(Knowledge)) })
-  // useLoad resolves its request after the first effect; flush that update.
   await act(async () => { await new Promise(done => setTimeout(done, 10)) })
   assert.ok(rowButton(), 'the fixture entry is listed')
 }
@@ -259,19 +247,18 @@ test('a changed draft asks before switching rows: 继续编辑 keeps it, 放弃�
     destructive: true,
   }, 'the dialog copy and the safe/destructive labels are fixed')
 
-  // A second click while the dialog is still open must not stack another prompt.
   await click(rowButton(), 'the published row')
   assert.equal(confirmations.length, 1, 'repeated clicks while the confirm is open are ignored')
   assert.equal(formCount(), 1, 'the draft stays in the form while the confirm is open')
 
-  await answer(false) // 继续编辑
+  await answer(false)
   assert.equal(formCount(), 1, '继续编辑 keeps the edit form open')
   assert.equal(titleInput()?.props.value, '未保存的标题', '继续编辑 keeps the draft text')
   assert.ok(detailText().includes('保存候选'), 'the panel still shows the draft form')
 
   await click(rowButton(), 'the published row')
   assert.equal(confirmations.length, 2, 'the next row click asks again')
-  await answer(true) // 放弃修改
+  await answer(true)
   assert.equal(formCount(), 0, '放弃修改 closes the edit form')
   assert.equal(titleInput(), undefined, 'the draft title input is gone')
   assert.ok(detailText().includes('按归档编号查阅文档，核对版本与更新时间。'), 'the clicked entry detail is shown')
@@ -300,7 +287,6 @@ test('tabs, sources and tags keep the draft without asking; 取消 and a clean f
   assert.equal(confirmations.length, 0, 'choosing a tag never asks')
   assert.equal(titleInput()?.props.value, '第二个草稿', 'choosing a tag keeps the draft')
 
-  // The row still asks while the draft differs; the form's 取消 is an explicit discard.
   await click(rowButton(), 'the published row')
   assert.equal(confirmations.length, 1)
   await answer(false)
@@ -310,7 +296,6 @@ test('tabs, sources and tags keep the draft without asking; 取消 and a clean f
   assert.equal(formCount(), 0, '取消 closes the edit form')
   assert.ok(detailText().includes('按归档编号查阅文档'))
 
-  // An untouched new candidate is not a draft: clicking a row switches with no prompt.
   await click(button('新建候选'), '新建候选')
   assert.ok(titleInput(), 'a fresh candidate form opens')
   await click(rowButton(), 'the published row')

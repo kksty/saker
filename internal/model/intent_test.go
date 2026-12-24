@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// R10: the removed concepts must not survive anywhere in the wire shape — not
-// as false-y fields, not as keys a console could keep reading. A stopped
-// direction is expressed by stopped_by/stopped_reason alone.
 func TestIntentJSONCarriesStopsNotHolds(t *testing.T) {
 	in := Intent{ID: "in_1", Status: StatusPending, StoppedBy: StopActorOperator, StoppedReason: "操作员停测"}
 	raw, err := json.Marshal(in)
@@ -28,7 +25,6 @@ func TestIntentJSONCarriesStopsNotHolds(t *testing.T) {
 			t.Fatalf("intent JSON lost %q", kept)
 		}
 	}
-	// An unstopped row carries none of it.
 	quiet, err := json.Marshal(Intent{ID: "in_2", Status: StatusPending})
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +40,6 @@ func TestIntentJSONCarriesStopsNotHolds(t *testing.T) {
 	}
 }
 
-// Settled is done or parked. A pending direction whose last run failed is not
-// settled: it waits for a decision.
 func TestSettledIsDoneOrParked(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -63,8 +57,6 @@ func TestSettledIsDoneOrParked(t *testing.T) {
 	}
 }
 
-// CancelStopsIntent names the causes that mean somebody decided to stop the
-// direction; model_stall is a liveness stop and settles differently.
 func TestCancelStopsIntent(t *testing.T) {
 	for _, cause := range []string{CancelCauseOperator, CancelCausePark, CancelCauseWorkerKill} {
 		if !CancelStopsIntent(cause) {

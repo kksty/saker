@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// Both platform path rules are exercised from the same test on the same host.
-// That is the point of taking GOOS explicitly: a Linux runner proves the
-// Windows equivalence instead of skipping it.
 func TestNormalizePathBothPlatforms(t *testing.T) {
 	windows := []struct{ in, want string }{
 		{`C:\Data\..\Temp`, `C:\Temp`},
@@ -30,7 +27,7 @@ func TestNormalizePathBothPlatforms(t *testing.T) {
 	posix := []struct{ in, want string }{
 		{"/srv/data/../data-a", "/srv/data-a"},
 		{"/srv//data-a/", "/srv/data-a"},
-		{`/srv/data-a\sub`, `/srv/data-a\sub`}, // backslash is a file-name byte
+		{`/srv/data-a\sub`, `/srv/data-a\sub`},
 		{"./a/./b", "a/b"},
 		{"a", "a"},
 		{"", ""},
@@ -97,9 +94,6 @@ func TestSplitListBothPlatforms(t *testing.T) {
 	}
 }
 
-// The orphan sweep's identity test is the highest-risk path rule: killing a
-// process because a *prefix* matched would take down another instance. Both
-// platform spellings are asserted from one test.
 func TestContainsPathSegmentBothPlatforms(t *testing.T) {
 	windows := []struct {
 		haystack, needle string

@@ -45,8 +45,6 @@ func TestBrowserBindingAcceptsLoopbackAndPrivateCDPButRejectsPublicHosts(t *test
 		"http://127.0.0.1:9222",
 		"ws://localhost:9222/devtools/browser/a",
 		"http://[::1]:9222",
-		// WSL/Docker: the browser stays bound to loopback on the host, and a
-		// host port forward publishes it under the gateway's private address.
 		"http://172.26.64.1:9222",
 		"http://192.168.1.5:9222",
 		"http://169.254.10.20:9222",
@@ -119,9 +117,6 @@ func TestCDPOnlyRegistrationAndAliasesShareOneResource(t *testing.T) {
 			t.Fatalf("duplicate browser accepted: %s", endpoint)
 		}
 	}
-	// The same debugging port on a private host is a different browser: the
-	// original rule compared ports only, so a WSL/Docker host could not be
-	// registered while any loopback browser used that port.
 	gateway, err := Create(root, Input{Kind: "browser", CDPURL: "http://172.26.64.1:9222"})
 	if err != nil {
 		t.Fatalf("private CDP on the same port: %v", err)

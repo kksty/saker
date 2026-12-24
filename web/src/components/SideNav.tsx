@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@cyber/theme'
 
-/** One rail item: icon + label, with the active row reading as "you are here". */
 export function SideNav({
   active,
   icon: Icon,
@@ -17,23 +16,13 @@ export function SideNav({
   icon: LucideIcon
   label: string
   onClick: () => void
-  /**
-   * Fired when the row is reached for (hover, focus, pointer down), not only
-   * when it activates. The shell uses it to start downloading the page's chunk,
-   * so the click swaps content instead of showing the fallback. Must stay
-   * side-effect-only: it never changes the row.
-   */
   onIntent?: () => void
-  /** A live count, or one of the unknown-state words (未查询 / 不可用). A count of
-   *  0 is never passed: the badge renders nothing instead of a zero. */
   badge?: number | string
-  /** Why the badge is not an exact number; read on hover and by screen readers. */
   badgeTitle?: string
   subpages?: string
 }) {
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    // A route change or a reopened mobile drawer can select a row below the fold.
     if (active) button.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [active])
   return (
@@ -42,13 +31,7 @@ export function SideNav({
       type="button"
       title={subpages ? label + ' · ' + subpages : badgeTitle ? `${label} · ${badgeTitle}` : label}
       aria-current={active ? 'page' : undefined}
-      // The label already carries the name; the badge is a live count appended to
-      // it, and the active row announces "current page" through aria-current, so
-      // no extra aria-label can drift out of sync with the visible text.
       onClick={onClick}
-      // "Reached for" covers hover, keyboard focus and a finger: a touch device
-      // never fires mouseenter, and pointerdown lands before the click, so the
-      // chunk is already on its way when the row activates.
       onMouseEnter={onIntent}
       onFocus={onIntent}
       onPointerDown={onIntent}
@@ -60,9 +43,7 @@ export function SideNav({
     >
       <Icon aria-hidden="true" className={cn('h-4 w-4 shrink-0', active ? 'text-primary' : 'text-ink-3 group-hover:text-ink-2')} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {/* A number is a count; a word is the backend saying "not known", which
-          must not be rendered as a zero. Both sit in the same slot so the row
-          never reflows when the state changes. */}
+      { }
       {typeof badge === 'string' ? (
         <span
           className="shrink-0 rounded-full border border-hairline px-1.5 py-0.5 text-[10px] leading-none text-ink-3"

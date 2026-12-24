@@ -1,12 +1,3 @@
-// FA3 accessibility contract for the canvas.
-//
-// The map is painted pixels, so the DOM around it is the only thing a screen
-// reader or a keyboard user ever receives: the canvas must be focusable, named,
-// described (shortcut help), and it must expose a polite live region for the
-// keyboard ring the sighted user sees. This suite renders the real component
-// with stub host globals — react-test-renderer gives no DOM, so refs are null
-// and the paint path is inert; only the rendered accessibility surface is
-// asserted.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -141,10 +132,8 @@ test('the canvas is focusable, named, and described by the shortcut help', async
   assert.equal(props.role, 'application', 'the map is a keyboard-operable application surface')
   assert.equal(props['aria-roledescription'], '交互式图谱')
   assert.equal(props['data-testid'], 'graph-canvas')
-  // The name carries the map's size and the current selection…
   assert.match(props['aria-label'], /1 个节点/)
   assert.match(props['aria-label'], /当前未选中节点/)
-  // …the description carries the keyboard model, so it can be re-read on demand.
   assert.ok(props['aria-describedby'], 'shortcuts are an accessible description')
   const help = renderer!.root.findAll((candidate) => candidate.type === ('p' as any))
   const helpNode = help.find((candidate) => candidate.props.id === props['aria-describedby'])
@@ -153,12 +142,9 @@ test('the canvas is focusable, named, and described by the shortcut help', async
   assert.match(helpText, /方向键/)
   assert.match(helpText, /Enter/)
   assert.match(helpText, /Escape/)
-  // Modifier shortcuts are announced by assistive tech from this attribute.
   assert.match(props['aria-keyshortcuts'], /ArrowRight/)
   assert.match(props['aria-keyshortcuts'], /Home/)
   assert.match(props['aria-keyshortcuts'], /Escape/)
-  // A keyboard user must see where focus is: the ring is an outline, not a
-  // suppressed native indicator.
   assert.match(props.className, /focus-visible:outline/)
 })
 
@@ -176,8 +162,6 @@ test('the selected node is reflected in the canvas name', async () => {
 })
 
 test('dragging from a dense bundle pans without opening a relation', async () => {
-  // Selection used to happen on pointerdown, opening a dock under any pan
-  // that began on a line. A click with a slight drift still opens that line.
   const a = { ...model.nodes[0], type: 'project', id: 'p', w: 40 }
   const b = { ...model.nodes[0], id: 'b', w: 50 }
   const edge = { id: 'e', kind: 'premise', source: 'p', target: 'b', intent: { id: 'b' } }
@@ -202,7 +186,6 @@ test('dragging from a dense bundle pans without opening a relation', async () =>
 })
 
 test('small pointer jitter clicks a tree node without moving it', async () => {
-  // Touchpads often send pointermove between press and release.
   const selected: unknown[] = []
   await mountCanvas({ onSelect: (id: string) => selected.push(id) })
   const props = canvasProps()

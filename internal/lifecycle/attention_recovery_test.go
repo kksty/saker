@@ -28,7 +28,6 @@ func TestWatchdogPreservesActionWaitAndIgnoresReplacedRun(t *testing.T) {
 	if got.Status != model.StatusWaiting || got.Wait == nil || len(got.Wait.Actions) != 1 {
 		t.Fatal("watchdog lost explicit wait")
 	}
-	// Another stale run row must not roll back the current holder.
 	_, _ = h.store.UpdateRun(old.ID, func(r *model.Run) { r.Status = model.RunRunning })
 	_, _ = h.store.UpdateIntent(p.ID, func(i *model.Intent) { i.Status = model.StatusRunning; i.RunID = "replacement" })
 	h.svc.ReapOrphans()
@@ -62,4 +61,3 @@ func TestCrashBetweenWaitRegistrationAndYieldPreservesWait(t *testing.T) {
 		t.Fatal("recovery replayed work while paused")
 	}
 }
-

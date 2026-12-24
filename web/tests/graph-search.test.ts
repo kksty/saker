@@ -1,9 +1,3 @@
-// Ranking and keyboard-cycle rules for the graph's local node search.
-//
-// The search box used to be a raw substring scan with no order and no way to
-// walk the result: this suite pins the contract the canvas/list now share —
-// strongest label match first, map order for ties, ghosts not listed twice,
-// edges highlighted but not counted as nodes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -123,15 +117,12 @@ test('only the first query occurrence is marked, preserving the label text', () 
 test('a match at the end of a long title keeps a prefix and jumps to the match', () => {
   const label = '示例：预发环境调试端口可从办公网访问'
   const segments = matchSnippet(label, '访问')
-  // The 200px row would truncate the tail, leaving the match invisible; the
-  // snippet keeps a short identity prefix and puts the marked word in view.
   assert.deepEqual(segments, [
     { text: '示例：', hit: false },
     { text: '…', hit: false },
     { text: '公网', hit: false },
     { text: '访问', hit: true },
   ])
-  // The marked text is the query, never an invented fragment.
   assert.equal(segments.filter((part) => part.hit).map((part) => part.text).join(''), '访问')
 })
 

@@ -6,15 +6,8 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A human verdict must land on the assertion the operator actually looked at.
-// The store only refuses a stale verdict when it is told the version
-// (store.go:1114); without it the store binds the verdict to whatever version is
-// current at write time (store.go:1145), so a page left open for half a minute
-// can reject an assertion nobody read.
 func TestOperatorReviewBindsTheVersionThePageShowed(t *testing.T) {
 	s, p := newBindingServer(t)
-	// reviewed creates a vuln fact at v1 and then re-states its claim, so the
-	// ledger is at v2 while a page opened before the edit still shows v1.
 	reviewed := func(title string) model.Fact {
 		f, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: title, Summary: "断言 v1"})
 		if err != nil {
@@ -30,8 +23,6 @@ func TestOperatorReviewBindsTheVersionThePageShowed(t *testing.T) {
 		return moved
 	}
 
-	// The page still shows v1 while the ledger has moved to v2: refuse, never
-	// attach the verdict to the version the operator did not read.
 	stale := reviewed("页面停在 v1")
 	rec := call(t, s, "POST", "/api/facts/"+stale.ID+"/review", map[string]any{
 		"verdict": "reject", "notes": "复现不了", "claim_version": 1,
@@ -39,8 +30,6 @@ func TestOperatorReviewBindsTheVersionThePageShowed(t *testing.T) {
 	if rec.Code != 409 {
 		t.Fatalf("stale version = %d %s, want 409", rec.Code, rec.Body.String())
 	}
-	// A refused verdict is not a state change either: the fact stays exactly as
-	// it was, and no record is written.
 	if got, _ := p.Store.FactByID(stale.ID); got.Withdrawn() || got.ClaimVersion != 2 {
 		t.Fatalf("a refused verdict moved the fact to %+v", got)
 	}
@@ -48,7 +37,6 @@ func TestOperatorReviewBindsTheVersionThePageShowed(t *testing.T) {
 		t.Fatalf("a refused verdict was recorded: %+v", revs)
 	}
 
-	// Matching version: accepted.
 	current := reviewed("页面与账本一致")
 	rec = call(t, s, "POST", "/api/facts/"+current.ID+"/review", map[string]any{
 		"verdict": "reject", "notes": "复现不了", "claim_version": 2,
@@ -57,9 +45,6 @@ func TestOperatorReviewBindsTheVersionThePageShowed(t *testing.T) {
 		t.Fatalf("current version = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// No field (an older console): the handler falls back to the version it just
-	// read. This is the positive control — the 409 above is about the version,
-	// not about refusing reviews.
 	old := reviewed("老控制台不带版本")
 	rec = call(t, s, "POST", "/api/facts/"+old.ID+"/review", map[string]any{
 		"verdict": "reject", "notes": "复现不了",

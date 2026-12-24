@@ -7,9 +7,6 @@ import (
 )
 
 func TestSettingsViewShowsSavedGatewayWithoutCredentials(t *testing.T) {
-	// Runtime projections already carry the gateway section; the console now
-	// edits it, so the view must expose the instance shape (names included) for
-	// the editor while never echoing key material.
 	store := guardrailStore(t, `gateway:
   private-instance:
     key: gateway-secret
@@ -41,8 +38,6 @@ cyberhub:
 }
 
 func TestGatewayViewReportsInvalidEnabled(t *testing.T) {
-	// A string boolean is rejected by the harness and must not count as enabled.
-	// The document still renders so the operator can fix the flag in place.
 	store := guardrailStore(t, "gateway:\n  fixture:\n    enabled: 'false'\n")
 	view := store.View().Gateway
 	if view.Reason == "" || view.Instances != 0 || !view.Editable {
@@ -54,8 +49,6 @@ func TestGatewayViewReportsInvalidEnabled(t *testing.T) {
 }
 
 func TestGatewayViewReportsUneditableShape(t *testing.T) {
-	// A non-mapping section cannot be shown as an instance editor; the view says
-	// so instead of offering a save that would replace it blindly.
 	store := guardrailStore(t, "gateway: not-a-mapping\n")
 	view := store.View().Gateway
 	if view.Editable || view.Reason == "" {
@@ -67,8 +60,6 @@ func TestGatewayViewReportsUneditableShape(t *testing.T) {
 }
 
 func TestGatewayCredentialsAreRedacted(t *testing.T) {
-	// Gateway credentials use names such as key and url, so the existing
-	// api_key walker missed them when a message contained the stored value.
 	store := guardrailStore(t, `gateway:
   fixture:
     key: fixture-gateway-secret

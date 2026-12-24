@@ -35,8 +35,6 @@ func getTools(t *testing.T, s *Server) toolsResponse {
 	return got
 }
 
-// TestToolLeaderboardCountsCalls pins the ranking source: tool_call events in
-// the run logs, not facts (a call that found nothing still cost a turn).
 func TestToolLeaderboardCountsCalls(t *testing.T) {
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
@@ -81,7 +79,6 @@ not json
 		t.Fatalf("second = %+v", got.Leaderboard[1])
 	}
 
-	// Append to a run log: the cache must notice the size change.
 	f, err := os.OpenFile(filepath.Join(runs, "r1.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -97,8 +94,6 @@ not json
 	}
 }
 
-// TestArsenalToolsReadsManifest: the page shows what is installed, with the
-// version the arsenal manifest recorded (not guessed from the filename).
 func TestArsenalToolsReadsManifest(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "arsenal")
@@ -131,8 +126,6 @@ func TestArsenalToolsReadsManifest(t *testing.T) {
 	if len(got.ArsenalDirs) != 1 || got.ArsenalDirs[0] != bin {
 		t.Fatalf("arsenal_dirs = %v", got.ArsenalDirs)
 	}
-	// The override is still labelled in the new source list; a file is not
-	// promoted to "available" (the runtime section answers that separately).
 	if len(got.ToolRoots) != 1 || got.ToolRoots[0].Path != root || got.ToolRoots[0].Source != "configured" || !got.ToolRoots[0].Exists {
 		t.Fatalf("tool_roots = %+v", got.ToolRoots)
 	}
@@ -141,7 +134,6 @@ func TestArsenalToolsReadsManifest(t *testing.T) {
 	}
 }
 
-// findToolRoot returns the root with this source, or fails.
 func findToolRoot(t *testing.T, roots []toolRoot, source string) toolRoot {
 	t.Helper()
 	for _, root := range roots {
@@ -153,10 +145,6 @@ func findToolRoot(t *testing.T, roots []toolRoot, source string) toolRoot {
 	return toolRoot{}
 }
 
-// TestToolRootsFollowHarnessDataDirResolution pins the root fix: the console
-// must name the directory the scan resolves by the harness's own rule
-// (<instance>/.cyber/arsenal when it exists, otherwise ~/.cyber/arsenal), and
-// must not list a legacy instance root that holds nothing.
 func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -169,7 +157,6 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	}
 	s := New(nil, nil, projectDir, filepath.Join(projectDir, "cases"))
 
-	// No <instance>/.cyber yet: the scan falls back to the user directory.
 	before := getTools(t, s)
 	harnessRoot := findToolRoot(t, before.ToolRoots, "harness")
 	if harnessRoot.Path != filepath.Join(root, ".cyber", "arsenal") || harnessRoot.Resolved {
@@ -179,14 +166,11 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	if want := filepath.Join(home, ".cyber", "arsenal"); userRoot.Path != want || !userRoot.Resolved {
 		t.Fatalf("user root = %+v, want resolved %q", userRoot, want)
 	}
-	// The legacy <instance>/arsenal holds nothing, so it is not a candidate the
-	// page should present as a fallback.
 	for _, r := range before.ToolRoots {
 		if r.Source == "instance" {
 			t.Fatalf("empty legacy instance root is still listed: %+v", r)
 		}
 	}
-	// Once an operator drops tools there it is a real root and must show up.
 	legacyBin := filepath.Join(root, "arsenal", "bin")
 	if err := os.MkdirAll(legacyBin, 0o755); err != nil {
 		t.Fatal(err)
@@ -196,10 +180,6 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 		t.Fatalf("legacy instance root = %+v, want an existing root", got)
 	}
 
-	// Create the harness data directory the scan uses (saker installs its
-	// skills there) and drop one installed tool into its arsenal. The console
-	// must report that copy from the harness root, with the source map making
-	// the origin explicit.
 	if _, err := skills.Install(skills.Commander, filepath.Join(root, ".cyber", "skills")); err != nil {
 		t.Fatal(err)
 	}
@@ -235,8 +215,6 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	if installed.Version != "1.2.3" {
 		t.Fatalf("manifest version = %q", installed.Version)
 	}
-	// The legacy instance root holds a stray bin directory from this fixture, so
-	// it is listed — but it is never the copy the scan resolves.
 	if r := findToolRoot(t, after.ToolRoots, "instance"); r.Resolved || !r.Exists {
 		t.Fatalf("legacy instance root = %+v, want an existing root that is not resolved", r)
 	}
@@ -245,9 +223,6 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	}
 }
 
-// A fake AOP host is enough to pin the availability contract: /api/tools reads
-// the host's declared commands/model, and a reachable host's empty command list
-// is still reported with state=connected rather than mistaken for a file list.
 func TestToolsRuntimeSectionComesFromHostDeclarations(t *testing.T) {
 	host := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/cyber.rpc.agent.AgentService/ListAgents" {
@@ -268,12 +243,6 @@ func TestToolsRuntimeSectionComesFromHostDeclarations(t *testing.T) {
 	}
 }
 
-// TestExecutorToolDeclarationIsStoredVerbatim is P0-2's "declaration data"
-// contract: an executor may state that a tool is unavailable or that it
-// installed one itself. That statement is data (fact tags/note text and the
-// handoff note). The platform records it exactly and never parses it into a
-// category, a task type or a tool tutorial. If a write path ever trimmed or
-// reclassified it, this test fails.
 func TestExecutorToolDeclarationIsStoredVerbatim(t *testing.T) {
 	s, st, work, in, run := newLiveDeclarationServer(t)
 	const summary = "arsenal 不可用：本机缺少该工具；执行者已自装 /usr/local/bin/p02-fixture 并加入 PATH"
@@ -292,7 +261,6 @@ func TestExecutorToolDeclarationIsStoredVerbatim(t *testing.T) {
 	if len(f.Tags) != 2 || f.Tags[0] != tagUnavailable || f.Tags[1] != tagSelfInstalled {
 		t.Fatalf("declaration tags = %v, want [%s %s] verbatim", f.Tags, tagUnavailable, tagSelfInstalled)
 	}
-	// The API view used by sessions and the console carries the same tags.
 	view := toFactView(f)
 	if len(view.Tags) != 2 || view.Tags[0] != tagUnavailable || view.Tags[1] != tagSelfInstalled {
 		t.Fatalf("fact view dropped the declaration: %+v", view.Tags)
@@ -306,14 +274,10 @@ func TestExecutorToolDeclarationIsStoredVerbatim(t *testing.T) {
 		!strings.Contains(pending.EvidenceNote, "可能尚未收口或保全未成功") {
 		t.Fatalf("fact view lost declared evidence readout: %+v", pending)
 	}
-	// The statement is one note; the platform did not add its own tool advice
-	// fact, and it did not turn the declaration into another kind.
 	if facts := st.ListFacts(in.ID, 10); len(facts) != 1 {
 		t.Fatalf("platform added facts next to the declaration: %+v", facts)
 	}
 
-	// The handoff note is the other declaration channel. It is carried into the
-	// replacement executor's brief verbatim, with no parsing or classification.
 	note := "工具不可用：arsenal 无该工具；已自装 p02-fixture（tag=self-installed:p02-fixture）"
 	intent, ok := st.GetIntent(in.ID)
 	if !ok {
@@ -334,9 +298,6 @@ func TestExecutorToolDeclarationIsStoredVerbatim(t *testing.T) {
 	}
 }
 
-// TestToolLeaderboardBucketFailureReasons pins the failure-reason aggregation:
-// the journal has no error code, so a failed result's own text is normalised
-// into a few stable buckets, and only the top three survive.
 func TestToolLeaderboardBucketFailureReasons(t *testing.T) {
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
@@ -378,7 +339,6 @@ func TestToolLeaderboardBucketFailureReasons(t *testing.T) {
 	if labels["executable file not found"] != 1 {
 		t.Fatalf("not-found bucket = %+v", labels)
 	}
-	// Three buckets, the repeated one first; ties keep a deterministic order.
 	if len(row.ErrorKinds) != 3 || row.ErrorKinds[0].Label != "exit code 1" || row.ErrorKinds[0].Count != 2 {
 		t.Fatalf("error kinds = %+v, want exit code 1 x2 first", row.ErrorKinds)
 	}
@@ -399,9 +359,6 @@ func TestFailureLabelWithholdsUnrecognizedOutput(t *testing.T) {
 	}
 }
 
-// The result body is the only source of a label. Reading every string leaf of
-// the event picked up the envelope (id, emitted_at, turn_id, seq) in random map
-// order, so the same result produced a different bucket on every scan.
 func TestFailureLabelIgnoresEnvelopeAndIsStable(t *testing.T) {
 	raw := json.RawMessage(`{"id":"runtime:dmxclac8bh5g:gvoi","emitted_at":"2026-11-17T08:37:15Z","session_id":"1f9d","turn_id":"turn-1794904543216133900","emitter":"local","seq":"665","tool_result":{"call_id":"call_8d","output":[{"text":{"text":"write requires a local path within 1048576 bytes"}}],"is_error":true,"name":"write"}}`)
 	first := failureLabel("", raw)
@@ -413,20 +370,15 @@ func TestFailureLabelIgnoresEnvelopeAndIsStable(t *testing.T) {
 			t.Fatalf("scan %d label = %q, want %q", i, got, first)
 		}
 	}
-	// Only envelope fields, no body: no label at all — never "gvoi" or "665".
 	envelopeOnly := json.RawMessage(`{"id":"runtime:dmxclac8bh5g:gvoi","emitted_at":"2026-11-17T08:37:15Z","turn_id":"turn-1","emitter":"local","seq":"665","tool_result":{"call_id":"c"}}`)
 	if got := failureLabel("", envelopeOnly); got != "other failure" {
 		t.Fatalf("envelope leaked into a label: %q", got)
 	}
-	// The event's own text wins over the raw body.
 	if got := failureLabel("curl: unsupported flag --tlsv1.2", raw); got != "unsupported flag" {
 		t.Fatalf("event text label = %q", got)
 	}
 }
 
-// The event's own ok bit decides: an explicit false is a failure, true is a
-// success, and a result that omits the field is unknown and never counted —
-// including one whose raw payload still carries the retired is_error.
 func TestToolLeaderboardCountsFailureOnlyWhenReported(t *testing.T) {
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
@@ -465,7 +417,6 @@ func TestToolLeaderboardCountsFailureOnlyWhenReported(t *testing.T) {
 	}
 }
 
-// A missing ok bit is unknown, not a failure: only an explicit false counts.
 func TestToolFailureRequiresExplicitFalse(t *testing.T) {
 	if failed(nil) {
 		t.Fatal("a missing ok bit counted as a failure")

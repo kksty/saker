@@ -9,21 +9,8 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// ErrIntentGraphCycle means a structural write would close a cycle in the
-// recorded facts-intents graph. The graph is a ledger projection, not a second
-// store, so this invariant is checked on the write paths that can change the
-// graph shape (intent creation snapshots claims; UpdateIntent may move a parent
-// or premise later).
 var ErrIntentGraphCycle = errors.New("图谱会出现环：事实—意图边只能沿已记录意图前进")
 
-// parent. The delegation is part of the graph shape the run was admitted under;
-// re-parenting mid-flight would let one direction sit under two parents over its
-// lifetime and makes "who is waiting for whom" unanswerable after the fact.
-
-// snapshotPremiseClaimsLocked records the claim version of every premise that
-// exists now. The board compares it later and reports "premise_changed" without
-// blocking the direction: a changed assertion is a judgement input, not an
-// automatic permission. Caller holds the write lock.
 func (s *Store) snapshotPremiseClaimsLocked(in *model.Intent) {
 	if len(in.FromFactIDs) == 0 {
 		in.FromFactClaims = nil
@@ -43,9 +30,6 @@ func (s *Store) snapshotPremiseClaimsLocked(in *model.Intent) {
 	in.FromFactClaims = claims
 }
 
-// PremiseClaimsChanged compares a direction's creation snapshot with the
-// current claim versions. Missing records are the dispatch gate's business
-// (blocked premises), not this marker.
 func PremiseClaimsChanged(in model.Intent, facts map[string]model.Fact) []string {
 	if len(in.FromFactClaims) == 0 || len(in.FromFactIDs) == 0 {
 		return nil
@@ -64,11 +48,6 @@ func PremiseClaimsChanged(in model.Intent, facts map[string]model.Fact) []string
 	return changed
 }
 
-// intentGraphCycleLocked reports the first dependency cycle in the recorded
-// graph, if any. Nodes are "fact:<id>" and "intent:<id>"; edges are fact->intent
-// (premise) and intent->fact (produces).
-// The search is a standard three-colour DFS; it runs only when a structural
-// field changes, so normal status/attempt writes do not pay for it.
 func (s *Store) intentGraphCycleLocked() (string, bool) {
 	adj := map[string][]string{}
 	link := func(from, to string) {
@@ -104,7 +83,6 @@ func (s *Store) intentGraphCycleLocked() (string, bool) {
 		for _, next := range adj[node] {
 			switch color[next] {
 			case active:
-				// Report the cycle path from the repeated node.
 				from := 0
 				for i, id := range stack {
 					if id == next {
@@ -134,11 +112,14 @@ func (s *Store) intentGraphCycleLocked() (string, bool) {
 	return "", false
 }
 
-// validateIntentStructureLocked snapshots premise claims after a structural
-// edit and refuses it if the resulting graph has a cycle, restoring the row it
-// replaced. Caller holds the write lock. It returns the (possibly updated) row
-// to persist.
 func (s *Store) validateIntentStructureLocked(row *model.Intent, previous model.Intent) error {
+	row.ParentIntentID = strings.TrimSpace(row.ParentIntentID)
+	if row.ParentIntentID != previous.ParentIntentID {
+		if err := s.validateIntentParentLocked(row.ID, row.ParentIntentID); err != nil {
+			*row = previous
+			return err
+		}
+	}
 	structural := !slices.Equal(row.FromFactIDs, previous.FromFactIDs)
 	if !structural {
 		return nil

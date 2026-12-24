@@ -1,12 +1,5 @@
 import { Fragment } from 'react'
 
-/**
- * A deliberately small markdown reader for report files: headings, list items,
- * fenced code, quotes and paragraphs. Everything is rendered as text nodes, so a
- * report written by a model cannot inject markup into the console.
- *
- * Prose follows the reading type scale. Code and source identifiers use mono.
- */
 export function MiniMarkdown({ text }: { text: string }) {
   const src = text.split(/\r?\n/)
   const out: React.ReactNode[] = []
@@ -91,7 +84,6 @@ export function MiniMarkdown({ text }: { text: string }) {
       continue
     }
 
-    // Block quote: `> …`, one paragraph per quoted line.
     const bq = /^>\s?(.*)$/.exec(line)
     if (bq) {
       flushList(`l${idx}`)
@@ -112,9 +104,6 @@ export function MiniMarkdown({ text }: { text: string }) {
             ? 'mt-4 mb-1.5 text-h4 font-semibold text-ink'
             : 'mt-3 mb-1 text-ui font-semibold text-ink-2'
       out.push(
-        // A real heading role so a report can be navigated by heading in a
-        // screen reader and by the browser's document outline; +1 keeps the
-        // report's H1 below the console's page H1.
         <div key={`h${idx}`} className={`saker-break ${cls}`} role="heading" aria-level={level + 1}>
           {h[2]}
         </div>,

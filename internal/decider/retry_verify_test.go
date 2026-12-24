@@ -1,12 +1,5 @@
 package decider
 
-// Independent verifier regressions for docs/42 §4.1: P0-2 (G1, the one-round
-// handoff flag) and P0-3 (C3, delivery attempts/backoff/degradation).
-//
-// This file is test-only. It is written by the reviewer, not by the fixer: it
-// re-derives the contract from state and does not rely on the fixer's own
-// assertions. It must never edit production code or the existing tests.
-
 import (
 	"context"
 	"errors"
@@ -40,8 +33,6 @@ func openVerifyState(t *testing.T) *state.File {
 	return mem
 }
 
-// verifyRunner builds a runner with a fake clock and an untouched note; the
-// caller sets Commander/Session. A nil now means "real clock".
 func verifyRunner(t *testing.T, st *store.Store, now *time.Time) *Runner {
 	t.Helper()
 	r := NewRunner(st, openVerifyState(t), "")
@@ -59,8 +50,6 @@ func verifyGoal(t *testing.T, st *store.Store) {
 	}
 }
 
-// countFullNotes counts prompts that carry the whole note. The contract is
-// "exactly the round after the handoff".
 func countFullNotes(prompts []string) int {
 	n := 0
 	for _, p := range prompts {
@@ -71,16 +60,10 @@ func countFullNotes(prompts []string) int {
 	return n
 }
 
-// G1: the whole note comes back once — in the round that opens the new session
-// after the handoff — and never again until compaction/restart/another handoff.
-// Later rounds in that session are pointer rounds and must not claim the previous
-// round was the handoff.
 func TestVerifyG1FullNoteOnlyOnTheRoundRightAfterTheHandoff(t *testing.T) {
 	st := openVerifyStore(t)
 	r := verifyRunner(t, st, nil)
 	r.Session = func() RoundContext { return RoundContext{Resume: true} }
-	// round 1 climbs into pressure, round 2 is the handoff that writes the note,
-	// round 3 opens the fresh session (small context), 4-5 stay there.
 	results := []RoundResult{
 		{Tokens: 1, ContextTokens: 110000, ContextWindow: 128000},
 		{Tokens: 1, ContextTokens: 111000, ContextWindow: 128000, Actions: []Action{{Kind: "state"}}},
@@ -147,9 +130,6 @@ func TestVerifyG1FullNoteOnlyOnTheRoundRightAfterTheHandoff(t *testing.T) {
 	}
 }
 
-// G1 counterexample: a nil round between the handoff and the next model round
-// (here: the operator pauses the decider) must not consume the one-shot note
-// round; the next real round still opens the new session with the full note.
 func TestVerifyG1PausedRoundDoesNotConsumeTheOneRoundHandoffFlag(t *testing.T) {
 	st := openVerifyStore(t)
 	r := verifyRunner(t, st, nil)
@@ -191,22 +171,19 @@ func TestVerifyG1PausedRoundDoesNotConsumeTheOneRoundHandoffFlag(t *testing.T) {
 	}
 }
 
-// G1 edge: the handoff round and a harness compaction happen in the same round.
-// Compaction resets the pressure cycle (a later climb is a new handoff), while
-// the note is still re-injected once when the new session opens.
 func TestVerifyG1HandoffAndCompactionInTheSameRound(t *testing.T) {
 	st := openVerifyStore(t)
 	r := verifyRunner(t, st, nil)
 	r.Session = func() RoundContext { return RoundContext{Resume: true} }
 	results := []RoundResult{
-		{Tokens: 1, ContextTokens: 110000, ContextWindow: 128000}, // first: climbs into pressure
+		{Tokens: 1, ContextTokens: 110000, ContextWindow: 128000},
 		{Tokens: 1, ContextTokens: 20000, ContextWindow: 128000, Compacted: true,
-			Actions: []Action{{Kind: "state"}}}, // handoff + compaction
-		{Tokens: 1, ContextTokens: 110000, ContextWindow: 128000}, // rotation: new session
+			Actions: []Action{{Kind: "state"}}},
+		{Tokens: 1, ContextTokens: 110000, ContextWindow: 128000},
 		{Tokens: 1, ContextTokens: 20000, ContextWindow: 128000,
-			Actions: []Action{{Kind: "state"}}}, // new cycle handoff
-		{Tokens: 1, ContextTokens: 20000, ContextWindow: 128000}, // rotation after it
-		{Tokens: 1, ContextTokens: 30000, ContextWindow: 128000}, // pointer
+			Actions: []Action{{Kind: "state"}}},
+		{Tokens: 1, ContextTokens: 20000, ContextWindow: 128000},
+		{Tokens: 1, ContextTokens: 30000, ContextWindow: 128000},
 	}
 	var prompts []string
 	idx := 0
@@ -248,10 +225,6 @@ func TestVerifyG1HandoffAndCompactionInTheSameRound(t *testing.T) {
 	}
 }
 
-// C3: a model that never ACKs must not buy one full global round per heartbeat.
-// Ten heartbeats are bounded by the retry schedule (5m, 10m, 20m, 40m then 1h):
-// the 4th presentation degrades to delivery_id + summary but keeps the ACK
-// requirement, and the delivery identity is stable across retries.
 func TestVerifyC3TenHeartbeatsAreBoundedAndFourthPresentationDegrades(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -260,7 +233,7 @@ func TestVerifyC3TenHeartbeatsAreBoundedAndFourthPresentationDegrades(t *testing
 	r := verifyRunner(t, st, &now)
 	var prompts []string
 	r.Commander = func(_ context.Context, p string, _ bool) (RoundResult, error) {
-		prompts = append(prompts, p) // never acknowledges
+		prompts = append(prompts, p)
 		return RoundResult{Tokens: 1}, nil
 	}
 	if d := r.Run(context.Background(), "operator", true); d == nil {
@@ -302,8 +275,6 @@ func TestVerifyC3TenHeartbeatsAreBoundedAndFourthPresentationDegrades(t *testing
 	if got.Attempts != 4 || !got.NextRetry.Equal(start.Add(75*time.Minute)) {
 		t.Fatalf("attempts=%d next_retry=%s, want 4 and %s", got.Attempts, got.NextRetry, start.Add(75*time.Minute))
 	}
-	// The full record of retrieval.Context starts with a delivery_id; the
-	// degraded form is a summary object. Three full presentations, then summary.
 	fullFingerprint := `## 可续读的工作上下文` + "\n" + `{"delivery_id":`
 	for i := 0; i < 3; i++ {
 		if !strings.Contains(prompts[i], fullFingerprint) {
@@ -327,8 +298,6 @@ func TestVerifyC3TenHeartbeatsAreBoundedAndFourthPresentationDegrades(t *testing
 	}
 }
 
-// C3: a heartbeat (or any non-forced wake) inside the retry backoff must not open
-// a global round; when the schedule matures the heartbeat must open exactly one.
 func TestVerifyC3NoRoundBeforeTheRetryIsDue(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -338,7 +307,7 @@ func TestVerifyC3NoRoundBeforeTheRetryIsDue(t *testing.T) {
 	calls := 0
 	r.Commander = func(_ context.Context, _ string, _ bool) (RoundResult, error) {
 		calls++
-		return RoundResult{}, nil // never acknowledges
+		return RoundResult{}, nil
 	}
 	r.Run(context.Background(), "operator", true)
 	d, ok := st.PendingDelivery("commander")
@@ -352,8 +321,6 @@ func TestVerifyC3NoRoundBeforeTheRetryIsDue(t *testing.T) {
 	if r.Run(context.Background(), "heartbeat", false) != nil || calls != 1 {
 		t.Fatal("a heartbeat inside the backoff opened a global round")
 	}
-	// A non-heartbeat automatic wake is gated the same way (the delivery is not
-	// due, and it is the only pending demand).
 	if r.Run(context.Background(), "fact", false) != nil || calls != 1 {
 		t.Fatal("an automatic fact wake bypassed the delivery backoff")
 	}
@@ -366,9 +333,6 @@ func TestVerifyC3NoRoundBeforeTheRetryIsDue(t *testing.T) {
 	}
 }
 
-// C3: a delivery whose retry is due still waits for the heartbeat path: an
-// automatic non-heartbeat wake presented with only context_unacknowledged must
-// not open a speculative round, but an explicit operator wake still does.
 func TestVerifyC3DueDeliveryWaitsForHeartbeatOrExplicitWake(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -398,7 +362,6 @@ func TestVerifyC3DueDeliveryWaitsForHeartbeatOrExplicitWake(t *testing.T) {
 	}
 }
 
-// C3: after ACK the heartbeat must go quiet (no further global rounds).
 func TestVerifyC3AckSilencesTheHeartbeat(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -429,9 +392,6 @@ func TestVerifyC3AckSilencesTheHeartbeat(t *testing.T) {
 	}
 }
 
-// C3: the degraded (summary-only) round must still be acknowledgeable by its
-// delivery_id; ACK then silences the schedule and the next delivery starts from
-// attempt 0.
 func TestVerifyC3DegradedRoundCanBeAcknowledged(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -476,7 +436,6 @@ func TestVerifyC3DegradedRoundCanBeAcknowledged(t *testing.T) {
 	if r.heartbeatWorthwhile() {
 		t.Fatal("a delivery acknowledged from the degraded round still wakes the heartbeat")
 	}
-	// A later event creates a brand-new delivery with a fresh schedule.
 	verifyGoal(t, st)
 	now = now.Add(time.Minute)
 	d := r.Run(context.Background(), "operator", true)
@@ -490,8 +449,6 @@ func TestVerifyC3DegradedRoundCanBeAcknowledged(t *testing.T) {
 	}
 }
 
-// C3: attempts/next_retry are durable. A new Runner on the same store and a
-// reopened store both remember the schedule and do not replay immediately.
 func TestVerifyC3RetryScheduleSurvivesRestarts(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "verify-ledger.json")
@@ -506,7 +463,7 @@ func TestVerifyC3RetryScheduleSurvivesRestarts(t *testing.T) {
 	calls := 0
 	r.Commander = func(_ context.Context, _ string, _ bool) (RoundResult, error) {
 		calls++
-		return RoundResult{}, nil // never acknowledges
+		return RoundResult{}, nil
 	}
 	r.Run(context.Background(), "operator", true)
 	d, ok := st.PendingDelivery("commander")
@@ -514,7 +471,6 @@ func TestVerifyC3RetryScheduleSurvivesRestarts(t *testing.T) {
 		t.Fatalf("initial schedule = %+v", d)
 	}
 
-	// Same store, new Runner (a process restart that keeps the ledger).
 	now = start.Add(2 * time.Minute)
 	r2 := verifyRunner(t, st, &now)
 	r2.Commander = func(_ context.Context, _ string, _ bool) (RoundResult, error) {
@@ -539,7 +495,6 @@ func TestVerifyC3RetryScheduleSurvivesRestarts(t *testing.T) {
 		t.Fatalf("next_retry = %s, want %s (10m backoff after 2 attempts)", d2.NextRetry, want)
 	}
 
-	// Reopened store (a full process restart).
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -560,9 +515,6 @@ func TestVerifyC3RetryScheduleSurvivesRestarts(t *testing.T) {
 	}
 }
 
-// C3: pause/resume does not defeat the delivery schedule (resume clears the
-// transport backoff, not the retry schedule), and a paused decider spends
-// nothing.
 func TestVerifyC3PauseResumeKeepsDeliveryBackoff(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -595,10 +547,6 @@ func TestVerifyC3PauseResumeKeepsDeliveryBackoff(t *testing.T) {
 	}
 }
 
-// C3: a failed transport must not consume events and must not replace or forget
-// the pending delivery identity; its 30s recovery backoff gates automatic wakes,
-// but the still-undelivered events remain their own demand so a later heartbeat
-// is not starved by the delivery's 5m schedule.
 func TestVerifyC3TransportFailureKeepsDemandIdentityAndReschedules(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -662,9 +610,6 @@ func TestVerifyC3TransportFailureKeepsDemandIdentityAndReschedules(t *testing.T)
 	}
 }
 
-// C3: a genuine new demand during the delivery backoff must still be able to
-// open a round (the gate is per-delivery, not a global freeze), and that round
-// counts as a presentation of the pending delivery.
 func TestVerifyC3NewDemandDuringBackoffStillRuns(t *testing.T) {
 	st := openVerifyStore(t)
 	verifyGoal(t, st)
@@ -674,14 +619,14 @@ func TestVerifyC3NewDemandDuringBackoffStillRuns(t *testing.T) {
 	calls := 0
 	r.Commander = func(_ context.Context, _ string, _ bool) (RoundResult, error) {
 		calls++
-		return RoundResult{}, nil // never acknowledges
+		return RoundResult{}, nil
 	}
 	r.Run(context.Background(), "operator", true)
 	pending, ok := st.PendingDelivery("commander")
 	if !ok {
 		t.Fatal("delivery missing")
 	}
-	verifyGoal(t, st) // a real new global event
+	verifyGoal(t, st)
 	now = start.Add(time.Minute)
 	if !r.heartbeatWorthwhile() {
 		t.Fatal("a new global event was suppressed by the delivery backoff")
@@ -698,8 +643,6 @@ func TestVerifyC3NewDemandDuringBackoffStillRuns(t *testing.T) {
 	}
 }
 
-// C3: DeliveryRetryDelay must double from 5m, cap at 1h, and never overflow or
-// go negative, including absurd attempt counts read back from a corrupted ledger.
 func TestVerifyC3RetryDelayIsOverflowSafeAndCapped(t *testing.T) {
 	cases := map[int]time.Duration{
 		-7:         0,
@@ -721,8 +664,6 @@ func TestVerifyC3RetryDelayIsOverflowSafeAndCapped(t *testing.T) {
 			t.Fatalf("DeliveryRetryDelay(%d) = %s, want %s", attempts, got, want)
 		}
 	}
-	// The schedule written by NoteDeliveryShown keeps the same contract, even
-	// when the stored attempt counter is already past the cap.
 	st := openVerifyStore(t)
 	at := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
 	if _, err := st.SaveDelivery("commander", store.Delivery{
@@ -741,10 +682,6 @@ func TestVerifyC3RetryDelayIsOverflowSafeAndCapped(t *testing.T) {
 	}
 }
 
-// C3 backward compatibility: a delivery written by a pre-fix ledger has no
-// attempts/next_retry. A zero NextRetry must mean "due now", never "never", so
-// the upgrade cannot silence an unacknowledged delivery; the first showing then
-// starts the schedule.
 func TestVerifyC3LegacyDeliveryWithoutScheduleIsDueNow(t *testing.T) {
 	st := openVerifyStore(t)
 	at := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)

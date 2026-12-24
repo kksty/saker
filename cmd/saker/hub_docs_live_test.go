@@ -11,13 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Editing a project document used to reach only half the system: executors read
-// the ledger live, while the commander round carried a copy taken when the
-// runtime was attached. The operator's new 起点/约束 therefore applied to the
-// next executor brief and not to the commander planning it (and the prompt
-// budget was computed on the old text). The decider now reads the documents from
-// the server at the start of every round, so this test drives real rounds across
-// a save.
 func TestDocumentSaveReachesTheNextCommanderRound(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{})
 	p, err := mgr.Create("docs", "acme.example")
@@ -35,9 +28,6 @@ func TestDocumentSaveReachesTheNextCommanderRound(t *testing.T) {
 		return decider.RoundResult{}, nil
 	}
 	k.dec.ModelName = "fixture"
-	// The hub refuses to dispatch when the local host is not configured; this
-	// test is about the prompt's documents, not about dispatch, so it drops the
-	// gate instead of building a fake host.
 	k.dec.DispatchReady = nil
 	round := func() {
 		t.Helper()
@@ -47,14 +37,10 @@ func TestDocumentSaveReachesTheNextCommanderRound(t *testing.T) {
 	}
 
 	round()
-	// The operator edits the 起点 through the same store write the documents API
-	// performs (no settings save, no restart).
 	doc, err := p.Store.SaveDocument(0, store.DocumentScope, "只测 10.0.0.0/24", collab.OperatorID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A stale revision is refused, and a save that changes nothing writes nothing:
-	// neither may move what the commander reads.
 	if _, err := p.Store.SaveDocument(0, store.DocumentScope, "冲突的旧编辑", collab.OperatorID); !errors.Is(err, store.ErrDocumentConflict) {
 		t.Fatalf("stale save = %v, want ErrDocumentConflict", err)
 	}
@@ -78,7 +64,6 @@ func TestDocumentSaveReachesTheNextCommanderRound(t *testing.T) {
 			t.Fatalf("the round carries a rejected edit (%q): only a committed revision may reach the prompt", stale)
 		}
 	}
-	// One source: the same read the executor brief and the project settings use.
 	if got := k.dec.Docs(); !strings.Contains(got, "只测 10.0.0.0/24") {
 		t.Fatalf("the decider's document source does not carry the saved text: %q", got)
 	}

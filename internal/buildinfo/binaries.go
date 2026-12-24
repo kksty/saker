@@ -1,9 +1,5 @@
 package buildinfo
 
-// Binary identity and manifest output. The digests here are what let a later
-// reader tie a test result to the exact executables that were exercised — the
-// acceptance criterion P0-1 demands ("从清单可追溯到本次测试的源码与二进制").
-
 import (
 	"bytes"
 	"context"
@@ -16,9 +12,6 @@ import (
 	"time"
 )
 
-// collectHarness records the harness checkout and the Hub/scan binaries built
-// from it. A skipped or missing harness source is a recorded fact; the gate
-// decides separately whether it is allowed to be missing.
 func collectHarness(root, harnessDir, binDir, exe string) HarnessIdentity {
 	h := HarnessIdentity{
 		Binaries: []Binary{
@@ -48,8 +41,6 @@ func collectHarness(root, harnessDir, binDir, exe string) HarnessIdentity {
 	return h
 }
 
-// collectBinary hashes one executable and records its --version answer. A
-// missing binary is not an error: a manifest-only run happens before builds.
 func collectBinary(root, name, path string) Binary {
 	b := Binary{Name: name, Path: manifestPath(root, path)}
 	abs := absFrom(root, path)
@@ -74,7 +65,6 @@ func collectBinary(root, name, path string) Binary {
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	runErr := cmd.Run()
-	// Collapse newlines: a multiline usage dump must stay one manifest line.
 	output := collapseWhitespace(out.String())
 	if runErr != nil {
 		code := -1
@@ -82,8 +72,6 @@ func collectBinary(root, name, path string) Binary {
 			code = cmd.ProcessState.ExitCode()
 		}
 		b.VersionExitCode = &code
-		// Not every tool has a --version flag. Record that fact instead of
-		// stuffing a usage dump into the manifest.
 		msg := fmt.Sprintf("--version 退出码 %d：%s", code, clipText(output, 300))
 		b.VersionError = &msg
 		return b
@@ -94,14 +82,10 @@ func collectBinary(root, name, path string) Binary {
 	return b
 }
 
-// collapseWhitespace folds one logical line into a manifest-friendly string.
 func collapseWhitespace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// writeManifest writes indented JSON atomically enough for a local artifact: a
-// reader never sees half a file because the manifest is generated once, after
-// the checks, and stage+rename keeps a concurrent reader safe.
 func writeManifest(path string, m *Manifest) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("缺少清单输出路径")

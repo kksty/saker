@@ -13,12 +13,6 @@ import (
 	"github.com/kksty/saker/internal/skills"
 )
 
-// Intent.skills is a selection of installed instance skills, not the harness's
-// own skill catalog. A harness built-in name (cyber is the real case that
-// produced three doomed intents) must be refused at registration: recording it
-// would produce an intent whose every run fails at dispatch, and retrying could
-// never repair it. The message has to say that the harness skill is still
-// available without being listed here.
 func TestCreateIntentRejectsUnresolvableSkillBeforeRecording(t *testing.T) {
 	s, _ := newScriptedServer(t, &scriptedExec{})
 	if _, err := skills.Ensure(s.SkillsDir); err != nil {
@@ -45,7 +39,6 @@ func TestCreateIntentRejectsUnresolvableSkillBeforeRecording(t *testing.T) {
 		t.Fatalf("rejected registration created an intent: %d -> %d", before, got)
 	}
 
-	// The same field still selects a resolvable instance skill.
 	rec = call(t, s, http.MethodPost, "/api/intents", map[string]any{
 		"title":  "带实例技能",
 		"skills": []string{skills.Collaborate},
@@ -69,14 +62,11 @@ func TestDispatchRefusesAnIncompleteSkillSelectionBeforeRunningExecutor(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shared run helper waits for durable settlement, not a sleep.
 	waitRun(t, s.Project, runID)
 	run, ok := s.Store.GetRun(runID)
 	if !ok || run.Status != model.RunFailed || !strings.Contains(run.ExitReason, "准备技能失败") {
 		t.Fatalf("run without its selected contract = %+v", run)
 	}
-	// A missing explicit file is a visible failure with its own cause, not a
-	// silently dropped contract.
 	for _, want := range []string{"missing-selected-skill", "意图登记时引用的技能"} {
 		if !strings.Contains(run.ExitReason, want) {
 			t.Fatalf("run reason %q does not contain %q", run.ExitReason, want)
@@ -115,11 +105,6 @@ const (
 	readRequirement = "执行前读取完整契约"
 )
 
-// One explicit selection is one case-relative reference with one read
-// requirement. The optional collaboration copy is staged too (so the model can
-// open it from the case) but it is only pointed at, never forced to be read
-// before acting: before the split, both paths carried the same full-read
-// sentence and an executor that never collaborates was sent to read the skill.
 func TestDispatchStagesSelectedSkillsInsideTheCase(t *testing.T) {
 	s, in := newScriptedServer(t, &scriptedExec{})
 	cap := &captureRequestExec{}
@@ -145,8 +130,6 @@ func TestDispatchStagesSelectedSkillsInsideTheCase(t *testing.T) {
 	if _, err := os.Stat(stagedPath(t, cap.req.WorkDir, collabSkillRef)); err != nil {
 		t.Fatalf("collaborate copy is not readable in the case: %v", err)
 	}
-	// The executor request carries only the explicit selection; aopexec turns
-	// exactly those into the read-before-acting sentence.
 	if strings.Contains(cap.req.Prompt, readRequirement) {
 		t.Fatalf("dispatch prompt carries the executor read requirement: %q", cap.req.Prompt)
 	}
@@ -157,11 +140,6 @@ func TestDispatchStagesSelectedSkillsInsideTheCase(t *testing.T) {
 	}
 }
 
-// An empty selection keeps the discoverable entry: the collaboration copy is
-// listed by path in the case, but no "read the whole contract before acting"
-// sentence appears. That was the reproduced failure: stageRunSkills returned
-// collaborate/SKILL.md on every run and skillPrompt turned the optional copy
-// into a mandatory read.
 func TestDispatchEmptySelectionOffersDiscoverableCopyWithoutReadRequirement(t *testing.T) {
 	s, in := newScriptedServer(t, &scriptedExec{})
 	cap := &captureRequestExec{}
@@ -186,9 +164,6 @@ func TestDispatchEmptySelectionOffersDiscoverableCopyWithoutReadRequirement(t *t
 	}
 }
 
-// Selecting the same source that is already discoverable must stage it once.
-// The reproduced failure produced collaborate-2/SKILL.md: two directories for
-// one asset, which reads as two contracts in the case.
 func TestDispatchExplicitlySelectedCollaborateIsStagedOnce(t *testing.T) {
 	s, in := newScriptedServer(t, &scriptedExec{})
 	cap := &captureRequestExec{}
@@ -206,8 +181,6 @@ func TestDispatchExplicitlySelectedCollaborateIsStagedOnce(t *testing.T) {
 	if _, err := os.Stat(stagedPath(t, cap.req.WorkDir, ".saker/skills/collaborate-2/SKILL.md")); !os.IsNotExist(err) {
 		t.Fatalf("same source was staged twice (collaborate-2): %v", err)
 	}
-	// One explicit selection, one read requirement: the section points at that
-	// requirement instead of also describing the copy as optional reading.
 	if !strings.Contains(cap.req.Prompt, "同时是本轮显式选定的技能") {
 		t.Fatalf("explicit collaboration selection is not named as the read requirement: %q", cap.req.Prompt)
 	}
@@ -216,10 +189,6 @@ func TestDispatchExplicitlySelectedCollaborateIsStagedOnce(t *testing.T) {
 	}
 }
 
-// Same-named sources are different files: both are staged (suffixed) and both
-// keep their adjacent assets, so the model can tell which relative asset belongs
-// to which contract. The relative reference is what the executor's file tools
-// can actually open.
 func TestDispatchKeepsSameNamedSourcesAndTheirAttachments(t *testing.T) {
 	s, in := newScriptedServer(t, &scriptedExec{})
 	cap := &captureRequestExec{}
@@ -267,13 +236,9 @@ func TestDispatchKeepsSameNamedSourcesAndTheirAttachments(t *testing.T) {
 	}
 }
 
-// The optional copy missing is stated as a gap, not as a copied file. The run
-// still proceeds: the executor can work without ever opening the collaboration
-// contract.
 func TestDispatchOptionalCopyMissingStatesTheReason(t *testing.T) {
 	s, in := newScriptedServer(t, &scriptedExec{})
 	cap := &captureRequestExec{}
-	// No skills.Ensure: the instance has no installed skill directory.
 	startCapturedRun(t, s, cap, in)
 
 	if len(cap.req.Skills) != 0 {
@@ -289,10 +254,6 @@ func TestDispatchOptionalCopyMissingStatesTheReason(t *testing.T) {
 	}
 }
 
-// The commander skill and the report outline are role material. They are not
-// candidates, an intent that names one fails with the role reason, and the error
-// lists only what a dispatch can actually stage: discovery list, hint and staged
-// result name the same skills.
 func TestRoleOnlySkillsAreNotExecutorCandidates(t *testing.T) {
 	s, _ := newScriptedServer(t, &scriptedExec{})
 	if _, err := skills.Ensure(s.SkillsDir); err != nil {
@@ -302,8 +263,6 @@ func TestRoleOnlySkillsAreNotExecutorCandidates(t *testing.T) {
 		t.Fatalf("availableSkillList = %q, want only %s", got, skills.Collaborate)
 	}
 	for _, name := range []string{skills.Commander, skills.Report} {
-		// A fresh intent per candidate: a failed run leaves the direction
-		// stopped, the same state an operator would have to retry first.
 		target, err := s.Project.Store.CreateIntent(model.Intent{Title: "角色材料 " + name})
 		if err != nil {
 			t.Fatal(err)
@@ -328,10 +287,6 @@ func TestRoleOnlySkillsAreNotExecutorCandidates(t *testing.T) {
 	}
 }
 
-// An instance-level default that no longer resolves is not the intent's
-// selection: the intent cannot change it, and re-registering the same intent
-// reproduces the failure. The message says so instead of sending the operator
-// back to the intent form.
 func TestInstanceDefaultSkillFailureDoesNotBlameTheIntent(t *testing.T) {
 	ex := &scriptedExec{}
 	s, in := newScriptedServer(t, ex)
@@ -358,10 +313,6 @@ func TestInstanceDefaultSkillFailureDoesNotBlameTheIntent(t *testing.T) {
 	}
 }
 
-// A run selection the resolver rejects fails every run in the same second, and
-// the intent's skills cannot be edited: retrying is the same failure again. The
-// run message must name the skill, the selection that does resolve, say a retry
-// changes nothing, and give the one way out — a new intent without that skill.
 func TestDispatchNamesTheMissingSkillAndTheWayOut(t *testing.T) {
 	ex := &scriptedExec{}
 	s, in := newScriptedServer(t, ex)
@@ -390,9 +341,6 @@ func TestDispatchNamesTheMissingSkillAndTheWayOut(t *testing.T) {
 	}
 }
 
-// The report outline is the report turn's material, not executor input. It is
-// not a candidate, not staged into the case, and not inlined into the executor
-// prompt, while the report role can still read its body through Body.
 func TestReportOutlineStaysOutOfExecutorRuns(t *testing.T) {
 	s, in := newScriptedServer(t, &scriptedExec{})
 	cap := &captureRequestExec{}

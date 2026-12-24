@@ -1,10 +1,5 @@
 package main
 
-// Tests for the native read verbs (cli.go). A local httptest server stands in
-// for the project API; assertions cover formatting, field clipping, ANSI/
-// newline cleanup, cursor passthrough, byte caps, exit codes, unknown verbs and
-// the one-round wake contract.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -41,8 +36,6 @@ type cliTestRequest struct {
 	auth  string
 }
 
-// cliTestServer serves fixed bodies per path and records every request, so a
-// test can assert both the output and the number of network reads.
 type cliTestServer struct {
 	mu       sync.Mutex
 	routes   map[string]string
@@ -90,8 +83,6 @@ func (s *cliTestServer) setStatus(path string, code int) {
 	s.status[path] = code
 }
 
-// cliTestEnv is the injected environment: the real session shell exports these
-// three, and SAKER_AUTH is the ready-made Authorization line from .saker/auth.
 func cliTestEnv(base string) func(string) string {
 	return func(key string) string {
 		switch key {
@@ -120,7 +111,6 @@ func runCLITestEnv(t *testing.T, srv *httptest.Server, env func(string) string, 
 	return out.String(), errOut.String(), code
 }
 
-// cliFieldValue returns one key=value field from a tab-separated record line.
 func cliFieldValue(line, key string) string {
 	for _, field := range strings.Split(line, "\t") {
 		if v, ok := strings.CutPrefix(field, key+"="); ok {
@@ -143,7 +133,6 @@ func cliFindLine(t *testing.T, out, prefix string) string {
 	return ""
 }
 
-// cliFindLines returns every line that starts with prefix, in output order.
 func cliFindLines(out, prefix string) []string {
 	var rows []string
 	for _, line := range cliLines(out) {
@@ -154,9 +143,6 @@ func cliFindLines(out, prefix string) []string {
 	return rows
 }
 
-// cliHasField reports whether a record carries key=... at all, so a test can
-// tell an omitted optional field (claim_version when unknown, eval_pass when no
-// verdict exists) from one that is present with an empty value.
 func cliHasField(line, key string) bool {
 	for _, field := range strings.Split(line, "\t") {
 		if strings.HasPrefix(field, key+"=") {
@@ -166,7 +152,6 @@ func cliHasField(line, key string) bool {
 	return false
 }
 
-// cliLineIndex returns the output line index of the first line with prefix.
 func cliLineIndex(t *testing.T, out, prefix string) int {
 	t.Helper()
 	for i, line := range cliLines(out) {
@@ -178,10 +163,6 @@ func cliLineIndex(t *testing.T, out, prefix string) int {
 	return -1
 }
 
-// cliTrailer splits the four-line trailer every read verb ends with: display
-// truncation (truncated/dropped) and server pagination (has_more/next_cursor).
-// Reading it by position keeps a body row that mentions one of those keys from
-// satisfying a trailer assertion.
 func cliTrailer(t *testing.T, out string) (truncated bool, dropped int, hasMore bool, cursor string) {
 	t.Helper()
 	lines := cliLines(out)
@@ -208,8 +189,6 @@ func cliTrailer(t *testing.T, out string) (truncated bool, dropped int, hasMore 
 	return truncated, dropped, hasMore, cursor
 }
 
-// cliAssertTrailer asserts a complete page's server pagination trailer. A
-// complete page is never display-truncated; clipped cases use cliAssertClipped.
 func cliAssertTrailer(t *testing.T, out string, hasMore bool, cursor string) {
 	t.Helper()
 	truncated, _, gotHasMore, gotCursor := cliTrailer(t, out)
@@ -219,10 +198,6 @@ func cliAssertTrailer(t *testing.T, out string, hasMore bool, cursor string) {
 	}
 }
 
-// cliAssertClipped asserts the display-truncation half of the contract apart
-// from the server's pagination: truncated=true with dropped>0, has_more equal to
-// the server's answer, next_cursor empty (a server cursor would skip the dropped
-// rows), and no body row still advertising wantCursor.
 func cliAssertClipped(t *testing.T, out string, wantHasMore bool, wantCursor string) {
 	t.Helper()
 	truncated, dropped, hasMore, cursor := cliTrailer(t, out)
@@ -235,8 +210,6 @@ func cliAssertClipped(t *testing.T, out string, wantHasMore bool, wantCursor str
 	}
 }
 
-// cliAssertModelReadable asserts the output contract: no ANSI, no raw JSON
-// punctuation (one line per record), and no credential echo.
 func cliAssertModelReadable(t *testing.T, out string) {
 	t.Helper()
 	if strings.Contains(out, "\x1b") {
@@ -249,8 +222,6 @@ func cliAssertModelReadable(t *testing.T, out string) {
 		t.Fatalf("output leaked the token: %q", out)
 	}
 }
-
-// ---- fixtures ----
 
 func cliTestTime() time.Time {
 	return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -269,15 +240,12 @@ func cliBoardFixture(t *testing.T) string {
 	}{
 		View: board.View{
 			GeneratedAt: cliTestTime(),
-			// Counts are deliberately larger than the top-N lists so every
-			// bounded list produces a limits row (open/stopped/done/frontier/
-			// findings/notes), while waiting and running are not cut.
-			Intents:  board.Counts{Total: 30, Pending: 12, Stopped: 2, Running: 1, Done: 17},
-			Facts:    board.FactStats{Total: 5, WithEvidence: 2, Withdrawn: 1, Notes: 2},
-			Evidence: 2,
-			Runs:     board.RunCounts{Total: 2, Running: 1, Done: 1},
-			Goals:    board.GoalStats{Total: 1, Open: []board.GoalItem{{ID: "g_1", Statement: "拿下管理员"}}},
-			Capacity: &board.Capacity{Limit: 4, Running: 1, Free: &free},
+			Intents:     board.Counts{Total: 30, Pending: 12, Stopped: 2, Running: 1, Done: 17},
+			Facts:       board.FactStats{Total: 5, WithEvidence: 2, Withdrawn: 1, Notes: 2},
+			Evidence:    2,
+			Runs:        board.RunCounts{Total: 2, Running: 1, Done: 1},
+			Goals:       board.GoalStats{Total: 1, Open: []board.GoalItem{{ID: "g_1", Statement: "拿下管理员"}}},
+			Capacity:    &board.Capacity{Limit: 4, Running: 1, Free: &free},
 			Coordination: &board.Coordination{
 				Entities: []board.EntityOccupancy{{
 					EntityRef: "host:10.0.0.5", Running: 1, RunningIntents: []string{"in_3"}, Facts: 2,
@@ -310,7 +278,6 @@ func cliBoardFixture(t *testing.T) string {
 					PremiseOutOfScope: []string{"f_7"}, LastStop: "completed", Declared: 2,
 					EvalPass: &pass, EvalReason: "验收标准已满足", EvalRounds: 1,
 				},
-				// No evaluator verdict: eval_pass must be absent, not false.
 				{ID: "in_4", Title: "未评估意图", Status: "pending", Ready: false, LastStop: "error"},
 			},
 			Done: []string{"已完成的旧意图"},
@@ -336,10 +303,11 @@ func cliFocusFixture(t *testing.T) string {
 	effectiveAt := cliTestTime().Add(24 * time.Hour)
 	recordVersion := uint64(5)
 	fixture := retrieval.FocusPage{
-		Intent: "in_1",
-		Layer:  "hot",
-		Hot:    1,
-		Cold:   2,
+		Intent:        "in_1",
+		Layer:         "hot",
+		Hot:           1,
+		Cold:          2,
+		PremisesQuery: "/api/focus?intent=in_1&premises=1",
 		Facts: []retrieval.FocusFact{{
 			ID: "f_1", Kind: "vuln", Title: "ThinkPHP RCE", Summary: "入口已确认",
 			Temperature: "hot", Reasons: []string{"required", "pinned"},
@@ -392,8 +360,6 @@ func cliChangesFixture(t *testing.T) string {
 				Operation: "update", Fields: []string{"summary", "title"},
 				Reason: "premise_lost:f_9", At: cliTestTime(),
 			},
-			// A create row with no transaction/fields/reason: those fields are
-			// omitted rather than printed empty.
 			{Seq: 4, Kind: "fact", ID: "f_2", Version: 1, Operation: "create", At: cliTestTime()},
 		},
 		NextCursor:    "cur-chg-1",
@@ -408,10 +374,6 @@ func cliChangesFixture(t *testing.T) string {
 	return string(b)
 }
 
-// cliReadinessFixture covers the three premise shapes the CLI must render
-// faithfully: a recorded premise with every optional field, a missing premise
-// (claim_version is unknown and must be omitted, never printed as 0), and an
-// out-of-scope premise (premise_out_of_scope=true, no review record).
 const cliReadinessFixture = `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
 	`"premises":[` +
 	`{"id":"f_1","title":"前提：入口可达","claim_version":3,"status":"recorded",` +
@@ -452,8 +414,6 @@ func cliFullRoutes(t *testing.T) map[string]string {
 	}
 }
 
-// The big fixtures below are one server page far larger than cliMaxBytes, so it
-// is the CLI's display budget, not the server's page size, that cuts the body.
 func cliBigFocusFixture(t *testing.T, hasMore bool, cursor string) string {
 	t.Helper()
 	facts := make([]retrieval.FocusFact, 0, 80)
@@ -523,8 +483,6 @@ func cliBigChangesFixture(t *testing.T, hasMore bool, cursor string) string {
 	return string(b)
 }
 
-// ---- board ----
-
 func TestCLIBoardFormatting(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "board")
@@ -539,14 +497,11 @@ func TestCLIBoardFormatting(t *testing.T) {
 		"type=counts\tscope=facts\ttotal=5\twithdrawn=1\twith_evidence=2\tnotes=2",
 		"type=counts\tscope=runs\ttotal=2\trunning=1",
 		"type=counts\tscope=goals\ttotal=1\tmet=0\tclosed=0\topen=1\tneeds_review=0",
-		// Bounded readings come before the lists.
 		"type=capacity\tlimit=4\trunning=1\tfree=3",
 		"type=coordination\tentities=1\tentity_total=2\tunreconciled=1\tunreconciled_total=1\trunning_without_entity=1",
 		"type=coordination_entity\tentity=host:10.0.0.5\trunning=1\tintents=in_3\tfacts=2",
 		"type=run_attention\trun=r_1\tintent=in_3\treasons=compactions\tdetail=本会话已压缩 2 次（记忆有损）。可考虑换执行者接手或收口；不自动停止。",
 		"type=progress\tactivity=4\tknowledge=1\tacceptance=1\tat=2026-01-02T03:06:05Z",
-		// Only cut lists get a limits row: waiting (0/0) and running (1/1)
-		// are complete, so they are absent; the rest name their ledger total.
 		"type=limits\tlist=open\tshown=2\ttotal=10\tcut=true",
 		"type=limits\tlist=stopped\tshown=1\ttotal=2\tcut=true",
 		"type=limits\tlist=done\tshown=1\ttotal=17\tcut=true",
@@ -559,21 +514,15 @@ func TestCLIBoardFormatting(t *testing.T) {
 		"type=intent\tstatus=running\tid=in_3",
 		"type=pulse\tintent=in_3\tidle_seconds=42\tevents=17",
 		"open_tools=1",
-		// The child-session state rides the pulse: a reader of the CLI board
-		// sees that the run has a subagent turn open, not only that it waits.
 		"session_activity=active",
 		"type=fact\tid=f_1\tkind=vuln\torigin=declared",
 		"type=note\tid=f_n\tintent=in_1\ttitle=一条笔记\ttags=note",
-		// Frontier: the cross-target premise, the evaluator verdict, the last
-		// stop and the declared-fact count all ride the row.
 		"type=frontier\tid=in_1\ttitle=开放意图\tstatus=pending\tready=true\tprerequisites=1\tno_premise=false\tblocked=f_9\tpremise_changed=f_8\tpremise_out_of_scope=f_7\teval_pass=true\teval_reason=验收标准已满足\tlast_stop=completed\tdeclared=2",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("board output missing %q:\n%s", want, out)
 		}
 	}
-	// A frontier row with no evaluator verdict omits eval_pass instead of
-	// claiming "not passed"; last_stop and declared still print.
 	unjudged := cliFindLine(t, out, "type=frontier\tid=in_4")
 	if cliHasField(unjudged, "eval_pass") {
 		t.Fatalf("unjudged frontier row invented eval_pass: %q", unjudged)
@@ -581,14 +530,11 @@ func TestCLIBoardFormatting(t *testing.T) {
 	if !strings.Contains(unjudged, "last_stop=error") || !strings.Contains(unjudged, "declared=0") {
 		t.Fatalf("unjudged frontier row lost last_stop/declared: %q", unjudged)
 	}
-	// Uncut lists never get a limits row.
 	for _, uncut := range []string{"list=waiting", "list=running"} {
 		if strings.Contains(out, "type=limits\t"+uncut) {
 			t.Fatalf("uncut list %q got a limits row:\n%s", uncut, out)
 		}
 	}
-	// The cut sentences are ordered by list, and the readings/limits precede
-	// the first list row (a goal here).
 	var limits []string
 	for _, line := range cliFindLines(out, "type=limits\t") {
 		limits = append(limits, cliFieldValue(line, "list"))
@@ -602,12 +548,9 @@ func TestCLIBoardFormatting(t *testing.T) {
 			t.Fatalf("%s row at line %d came after the first list row at line %d:\n%s", prefix, idx, firstList, out)
 		}
 	}
-	// limits is the server's top-N bound; it must not be confused with the
-	// writer's display truncation.
 	if truncated, dropped, _, _ := cliTrailer(t, out); truncated || dropped != 0 {
 		t.Fatalf("limits rows set display truncation: truncated=%t dropped=%d:\n%s", truncated, dropped, out)
 	}
-	// Every field is clipped to 80 runes inclusive of the ellipsis.
 	openLine := cliFindLine(t, out, "type=intent\tstatus=open")
 	if got := cliFieldValue(openLine, "title"); utf8.RuneCountInString(got) > cliFieldRunes {
 		t.Fatalf("title field = %d runes, want <= %d: %q", utf8.RuneCountInString(got), cliFieldRunes, got)
@@ -619,7 +562,6 @@ func TestCLIBoardFormatting(t *testing.T) {
 	if got := cliFieldValue(frontierLine, "created_by_participant_id"); got != "pt_in_peer" {
 		t.Fatalf("frontier creator = %q, want pt_in_peer: %q", got, frontierLine)
 	}
-	// The ANSI sequence copied into a title is stripped but the text stays.
 	heldLine := cliFindLine(t, out, "type=intent\tstatus=stopped")
 	if !strings.Contains(heldLine, "停止意图") {
 		t.Fatalf("cleaned title lost its text: %q", heldLine)
@@ -633,9 +575,6 @@ func TestCLIBoardFormatting(t *testing.T) {
 	}
 }
 
-// A minimal board fixture for tests that only need one reading or frontier
-// shape. It lets a test leave Capacity/Coordination/Progress nil and prove the
-// omitted readings stay absent.
 func cliBoardJSON(t *testing.T, view board.View) string {
 	t.Helper()
 	b, err := json.Marshal(struct {
@@ -648,11 +587,6 @@ func cliBoardJSON(t *testing.T, view board.View) string {
 	return string(b)
 }
 
-// TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier pins the honest absent
-// cases: an uncapped project omits capacity.free (it must not print 0 or an
-// empty free= that reads like no slot), absent readings print no rows, and a
-// long evaluator reason is clipped to the 80-rune label budget while an
-// unjudged direction still omits eval_pass.
 func TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier(t *testing.T) {
 	longReason := strings.Repeat("评", 100)
 	view := board.View{
@@ -689,7 +623,6 @@ func TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier(t *testing.T) {
 	}
 }
 
-// cliGoalItems builds a compact bounded goal list for board fixtures.
 func cliGoalItems(prefix string, n int) []board.GoalItem {
 	items := make([]board.GoalItem, 0, n)
 	for i := 0; i < n; i++ {
@@ -698,13 +631,6 @@ func cliGoalItems(prefix string, n int) []board.GoalItem {
 	return items
 }
 
-// The goal lists are capped at the server's top-N (20), so their lengths are
-// not the ledger counts. Before this fix the CLI printed open=len(Open) and
-// needs_review=len(NeedsReview), hiding a 25-goal backlog as 20 with no
-// limits row, and never printed closed. The counts must come from the true
-// ledger totals (open = total - met - closed, needs_review = the real stale
-// receipt count) while the lists keep their bounded rows; both cut lists then
-// report shown/total/cut under the digest's list names.
 func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
 	view := board.View{
 		GeneratedAt: cliTestTime(),
@@ -719,8 +645,6 @@ func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errOut)
 	}
-	// The fixture fits under the display budget: limits is the server's top-N,
-	// never a display clip.
 	cliAssertTrailer(t, out, false, "")
 	cliAssertModelReadable(t, out)
 	goals := cliFindLine(t, out, "type=counts\tscope=goals")
@@ -728,8 +652,6 @@ func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
 	if goals != want {
 		t.Fatalf("goal counts row = %q, want %q", goals, want)
 	}
-	// Both goal lists are still the bounded 20 rows; the limits rows carry the
-	// ledger totals and the true open count derived from total-met-closed.
 	openLimit := cliFindLine(t, out, "type=limits\tlist=goals.open")
 	if openLimit != "type=limits\tlist=goals.open\tshown=20\ttotal=25\tcut=true" {
 		t.Fatalf("goals.open limit = %q, want shown=20 total=25 cut=true", openLimit)
@@ -741,8 +663,6 @@ func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
 	if strings.Contains(out, "type=limits\tlist=open\tshown=20\ttotal=25") {
 		t.Fatalf("goal limit reused the intent list name open:\n%s", out)
 	}
-	// The limit rows are in the same order as the goal lists and each list
-	// still renders its bounded rows (20 + 20), not the ledger total.
 	if got := len(cliFindLines(out, "type=goal\t")); got != 40 {
 		t.Fatalf("goal rows = %d, want 20 open + 20 needs_review", got)
 	}
@@ -750,8 +670,6 @@ func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
 		t.Fatalf("goals.open limit at line %d came after goals.needs_review at %d", openIdx, reviewIdx)
 	}
 
-	// Boundary: exactly at the cap (shown == total) is not a cut and gets no
-	// limits row; the true counts are still printed.
 	t.Run("exactly at cap", func(t *testing.T) {
 		atCap := board.View{
 			GeneratedAt: cliTestTime(),
@@ -776,8 +694,6 @@ func TestCLIBoardGoalCountsReportTrueTotalsAndLimits(t *testing.T) {
 	})
 }
 
-// ---- focus ----
-
 func TestCLIFocusLayerAndCursor(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "focus", "--intent", "in_1", "--layer", "hot")
@@ -787,7 +703,7 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	cliAssertTrailer(t, out, true, "cur-focus-1")
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
-		"type=counts\tscope=focus\tintent=in_1\tlayer=hot\thot=1\twarm=0\tcold=2\ttotal=3\tepoch=ep\tseq=7",
+		"type=counts\tscope=focus\tintent=in_1\tlayer=hot\thot=1\twarm=0\tcold=2\ttotal=3\tepoch=ep\tseq=7\tpremises_query=/api/focus?intent=in_1&premises=1",
 		"type=fact\tscope=focus\tid=f_1\tkind=vuln\twithdrawn=false\tmissing=false\ttemperature=hot\treasons=required,pinned\tclaim_version=2\trecord_version=5\ttitle=ThinkPHP RCE\tsummary=入口已确认\tapplies_to=endpoint:/admin\tobserved_at=2026-01-02T03:04:05Z\teffective_at=2026-01-03T03:04:05Z",
 	} {
 		if !strings.Contains(out, want) {
@@ -798,8 +714,6 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	if !strings.Contains(req.query, "intent=in_1") || !strings.Contains(req.query, "layer=hot") || !strings.Contains(req.query, "limit=10") {
 		t.Fatalf("query = %q", req.query)
 	}
-	// SAKER_SELF fills in the intent when --intent is omitted, and an omitted
-	// layer sends no layer parameter (server default = focus layer).
 	out, _, code = runCLITest(t, srv, "focus")
 	if code != 0 || !strings.Contains(out, "intent=in_1") {
 		t.Fatalf("SAKER_SELF fallback broken: code=%d out=%q", code, out)
@@ -807,8 +721,6 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	if got := ts.snapshot()[1].query; strings.Contains(got, "layer=") {
 		t.Fatalf("omitted --layer sent a layer parameter: %q", got)
 	}
-	// --layer focus is accepted and forwarded; it is the same bounded layer as
-	// the omitted default (hot + warm), with cold as the explicit continuation.
 	out, errOut, code = runCLITest(t, srv, "focus", "--intent", "in_1", "--layer", "focus")
 	if code != 0 {
 		t.Fatalf("--layer focus exit = %d, stderr = %s", code, errOut)
@@ -816,19 +728,12 @@ func TestCLIFocusLayerAndCursor(t *testing.T) {
 	if got := ts.snapshot()[2].query; !strings.Contains(got, "layer=focus") {
 		t.Fatalf("--layer focus query = %q, want layer=focus", got)
 	}
-	// An unknown layer is a usage error, never a silent "all".
 	_, errOut, code = runCLITest(t, srv, "focus", "--intent", "in_1", "--layer", "warmm")
 	if code != 2 || !strings.Contains(errOut, "error=invalid_args") {
 		t.Fatalf("bad layer: code=%d stderr=%q", code, errOut)
 	}
 }
 
-// TestCLIFocusWithheldAndSummaryRows pins the focus row contract: a withheld
-// row carries only identity/state/heat/reasons plus why the content is absent
-// (no title, summary, claim_version, scope or times), missing and withheld can
-// appear together, a visible row omits claim_version when unknown and marks
-// summary_truncated only when the summary was really clipped, and times/scope
-// are emitted only when present.
 func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 	observedAt := cliTestTime()
 	effectiveAt := cliTestTime().Add(24 * time.Hour)
@@ -849,8 +754,6 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 				ObservedAt: &observedAt, EffectiveAt: &effectiveAt,
 			},
 			{
-				// The projection clipped the summary to its 240-rune index
-				// budget even though the row itself is short for the CLI.
 				ID: "f_proj", Kind: "vuln", Title: "投影已裁", Summary: "投影摘要…",
 				Temperature: "warm", Reasons: []string{"reference"},
 				ClaimVersion: 0, RecordVersion: &projRecord, SummaryTruncated: true, Query: "/api/facts/f_proj",
@@ -885,9 +788,6 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 		t.Fatalf("focus counts line:\n%s", out)
 	}
 
-	// Visible row with unknown claim version: no claim_version=0, no
-	// summary_truncated (a short summary ending in "…" was not clipped here),
-	// no applies_to/times.
 	plain := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_plain")
 	if cliHasField(plain, "claim_version") {
 		t.Fatalf("visible row with unknown claim version printed claim_version: %q", plain)
@@ -904,11 +804,6 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 		t.Fatalf("plain row record_version = %q, want 2: %q", got, plain)
 	}
 
-	// The fixture bypasses the 240-rune Focus projection to pin the CLI's
-	// defensive 400-rune prose cap; claim/record versions (two separate
-	// counters), scope and RFC3339 times are present. The real projection's
-	// 240-rune cap is covered end-to-end by
-	// TestCLIFocusRealProjectionClipsSummaryAt240 and the API focus test.
 	long := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_long")
 	if got := cliFieldValue(long, "summary"); utf8.RuneCountInString(got) != cliTextRunes {
 		t.Fatalf("long summary = %d runes, want %d: %q", utf8.RuneCountInString(got), cliTextRunes, got)
@@ -922,8 +817,6 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 		}
 	}
 
-	// The projection's own truncation flag is carried even for a short summary,
-	// and claim_version stays omitted when 0.
 	proj := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_proj")
 	if !strings.Contains(proj, "summary_truncated=true") {
 		t.Fatalf("projection-truncated summary lost its flag: %q", proj)
@@ -935,7 +828,6 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 		t.Fatalf("projection-truncated row lost record_version: %q", proj)
 	}
 
-	// Withheld rows: identity/state/heat/reasons + withheld reason/note only.
 	missing := cliFindLine(t, out, "type=fact\tscope=focus\tid=f_missing")
 	for _, want := range []string{
 		"withdrawn=false", "missing=true", "temperature=hot", "reasons=required",
@@ -963,9 +855,6 @@ func TestCLIFocusWithheldAndSummaryRows(t *testing.T) {
 	}
 }
 
-// The focus cursor is not decoration: without this flag the cursor printed by
-// saker focus could not be consumed at all. wake carries the focus page's
-// pagination in its trailer instead of a focus_page row.
 func TestCLIFocusCursorAndLimit(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "focus", "--intent", "in_1", "--cursor", "cur-focus-1", "--limit", "3")
@@ -983,11 +872,6 @@ func TestCLIFocusCursorAndLimit(t *testing.T) {
 	}
 }
 
-// An executor reads its own mailbox, not the operator's whole-project message
-// view; the after/box cursor is what makes an inbox read incremental.
-
-// ---- facts ----
-
 func TestCLIFactsQuery(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "facts",
@@ -997,8 +881,6 @@ func TestCLIFactsQuery(t *testing.T) {
 	}
 	cliAssertTrailer(t, out, true, "cur-facts-1")
 	cliAssertModelReadable(t, out)
-	// The page row is the first line and echoes the filters and the snapshot
-	// the rows were read at.
 	lines := cliLines(out)
 	if lines[0] != "type=page\tscope=facts\tq=thinkphp\tkind=vuln\tintent=in_1\ttotal=7\tepoch=ep\tseq=9" {
 		t.Fatalf("first line = %q, want the facts page row:\n%s", lines[0], out)
@@ -1014,9 +896,6 @@ func TestCLIFactsQuery(t *testing.T) {
 	}
 }
 
-// A zero-result list read still prints its page row: "read, matched nothing" is
-// a different statement from "the read failed", and the model needs to tell
-// them apart. The trailer stays complete and non-truncated.
 func TestCLIFactsZeroResultStillPrintsPage(t *testing.T) {
 	page := retrieval.FactPage{
 		Facts: []model.Fact{},
@@ -1045,11 +924,6 @@ func TestCLIFactsZeroResultStillPrintsPage(t *testing.T) {
 	}
 }
 
-// summary_truncated is an actual-clip signal, not an "ends with …" heuristic:
-// a summary of exactly 80 runes is not clipped, 81 runes is, an author's own
-// ellipsis is not, and a withheld row keeps its withheld identity record with
-// no summary fields. Boundary: the clip is on the cleaned summary and the
-// flag appears only when the printed summary lost content.
 func TestCLIFactsSummaryTruncated(t *testing.T) {
 	retractedAt := cliTestTime()
 	page := retrieval.FactPage{
@@ -1105,13 +979,6 @@ func TestCLIFactsSummaryTruncated(t *testing.T) {
 	}
 }
 
-// PendingEvidence is the whole declared path set, not the unregistered subset.
-// The CLI reads current projections (evidence/declared_evidence/
-// evidence_incomplete/evidence_note, no pending_evidence) and still decodes the
-// old raw pending_evidence wire shape. It prints the registered count, the
-// declared original count, the incomplete marker/note, and never the declared
-// paths or a pending count. A withheld row stays a placeholder even when the
-// wire row carries old body fields or a declared path set.
 func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 	pending := map[string]any{
 		"id": "f_pending", "kind": "vuln", "intent_id": "in_1", "claim_version": 1,
@@ -1136,8 +1003,6 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 		"id": "f_plain", "kind": "vuln", "intent_id": "in_1", "claim_version": 4,
 		"evidence": 0,
 	}
-	// Old wire shape: only the raw stored pending_evidence path set. It must
-	// still decode, with the same declared-evidence readout and no old sentence.
 	legacy := map[string]any{
 		"id": "f_legacy", "kind": "vuln", "intent_id": "in_1", "claim_version": 5,
 		"pending_evidence": []string{"raw/legacy.txt"},
@@ -1221,37 +1086,17 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 	}
 }
 
-// Refs are citations the ledger has no bytes for: a file the writer named that
-// is gone, a URL only a human can open, or a tool artifact. The real factView
-// row carries refs, but the list row dropped them, so a URL-only fact looked
-// like "no support declared" and a fact with evidence=1 hid that another
-// declared file was never preserved. When refs are present the list row appends
-// refs_count and a compact refs=file:...,url:...,artifact:... list after the
-// summary fields; a long list is clipped to the shared refs budget and marked
-// refs_truncated=true. A row without refs keeps the exact previous fields and
-// order. Withheld rows never print refs, and pending/declared paths are never
-// printed as refs.
 func TestCLIFactsListRefsVisibility(t *testing.T) {
 	longRefs := make([]string, 0, 8)
 	for i := 0; i < 8; i++ {
 		longRefs = append(longRefs, fmt.Sprintf(`{"scheme":"url","locator":"https://target.example/very/long/path/%d?token=abcdefghijklmnopqrstuvwxyz"}`, i))
 	}
 	page := `{"facts":[` +
-		// Real factView shape: file + URL + artifact citations, no registered
-		// evidence, explicit observed/dynamic provenance.
 		`{"id":"f_refs","kind":"vuln","intent_id":"in_1","title":"带引用的结论","summary":"缺文件、外部链接与工具产物","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":0,"claim_version":1,"refs":[{"scheme":"file","locator":"raw/missing.txt"},{"scheme":"url","locator":"https://target.example/admin"},{"scheme":"artifact","locator":"tool-artifact-7"}]},` +
-		// A row whose declared-path set is not confirmed complete AND which has
-		// refs: both readouts appear and the declared paths never leak.
 		`{"id":"f_mixed","kind":"vuln","intent_id":"in_1","title":"部分保全并缺文件","summary":"已登记一份，另缺一份","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence_ids":["e_1"],"evidence":1,"declared_evidence":2,"declared_evidence_paths":["raw/secret-proof.txt","raw/ok.txt"],"evidence_incomplete":true,"evidence_note":"已登记 1 份；声明原件 2 份，未完整保全；声明路径（其中可能已有登记项）；具体未登记项账本未记录，无法确定。","claim_version":1,"refs":[{"scheme":"file","locator":"raw/missing.txt"}]},` +
-		// No refs: the list row keeps its exact previous fields/order.
 		`{"id":"f_plain","kind":"vuln","intent_id":"in_1","title":"无引用","summary":"无引用摘要","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":1,"evidence_ids":["e_1"],"claim_version":1},` +
-		// Long refs: clipped to the refs budget and marked.
 		`{"id":"f_long","kind":"vuln","intent_id":"in_1","title":"长引用","summary":"很多引用","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":0,"claim_version":1,"refs":[` + strings.Join(longRefs, ",") + `]},` +
-		// A withheld row whose wire still carries refs must not print them.
 		`{"id":"f_withheld","kind":"vuln","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"},"refs":[{"scheme":"file","locator":"raw/withheld-secret.txt"}]},` +
-		// A withdrawn row that is NOT withheld (an explicit historical/operator
-		// read) still carries its stored refs: the rule is "withheld rows omit
-		// refs", not "withdrawn rows are hidden".
 		`{"id":"f_withdrawn_open","kind":"vuln","intent_id":"in_1","title":"已撤回未遮罩","summary":"旧结论仍可读版本","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":true,"evidence":0,"claim_version":1,"refs":[{"scheme":"url","locator":"https://target.example/withdrawn-link"}]}` +
 		`],"has_more":false,"next_cursor":"","snapshot_version":{"epoch":"ep","seq":1},"total":6}`
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): page})
@@ -1283,7 +1128,6 @@ func TestCLIFactsListRefsVisibility(t *testing.T) {
 			t.Fatalf("mixed refs row missing %q: %q", want, mixedRow)
 		}
 	}
-	// Order: evidence -> declared-evidence block -> summary -> refs.
 	if !(strings.Index(mixedRow, "evidence_note=") < strings.Index(mixedRow, "claim_version=") &&
 		strings.Index(mixedRow, "claim_version=") < strings.Index(mixedRow, "summary=") &&
 		strings.Index(mixedRow, "summary=") < strings.Index(mixedRow, "\trefs_count=1\trefs=")) {
@@ -1352,9 +1196,6 @@ func TestCLIFactsByIDs(t *testing.T) {
 			t.Fatalf("multi-id head %s record_version = %q, want 7: %q", id, got, head)
 		}
 	}
-	// Multi-id stays a bounded preview: metadata and the evidence id list, but
-	// no per-evidence rows (those belong to an explicit single-id evidence
-	// window).
 	for _, want := range []string{"type=fact_meta\tfact=f_1", "type=fact_meta\tfact=f_2"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("facts --ids output missing %q:\n%s", want, out)
@@ -1369,9 +1210,6 @@ func TestCLIFactsByIDs(t *testing.T) {
 	}
 }
 
-// facts --ids is atomic: one failing id aborts the whole batch, prints no
-// partial rows, and names the failed id. Before this the error printed only the
-// API status/body, so a batch failure could not say which id failed.
 func TestCLIFactsByIDErrorNamesFailedID(t *testing.T) {
 	t.Run("api error", func(t *testing.T) {
 		ts, srv := newCLITestServer(t, cliFullRoutes(t))
@@ -1420,10 +1258,6 @@ func TestCLIFactsByIDErrorNamesFailedID(t *testing.T) {
 	})
 }
 
-// A single-id explicit evidence window reaches the evidence map: the response's
-// evidence rows are decoded and passed to the detail renderer by evidence id, so
-// a visible row prints its original metadata and an id the session cannot see
-// prints unavailable=true without inventing a row.
 func TestCLIFactsEvidenceRowsDecodedByID(t *testing.T) {
 	fixture := `{"fact":{"id":"f_ev","kind":"vuln","intent_id":"in_1","title":"带原件的事实","summary":"s","claim_version":2,"declared_confidence":"observed","origin":"declared","evidence_ids":["e_1","e_hidden"],"withdrawn":false},` +
 		`"evidence":[{"id":"e_1","intent_id":"in_1","name":"resp.txt","size":12,"uri":".evidence/objects/abc","digest":"abc"}],` +
@@ -1447,8 +1281,6 @@ func TestCLIFactsEvidenceRowsDecodedByID(t *testing.T) {
 	}
 }
 
-// ---- changes ----
-
 func TestCLIChangesCursor(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "changes", "--since", "4", "--limit", "10")
@@ -1459,8 +1291,6 @@ func TestCLIChangesCursor(t *testing.T) {
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
 		"type=window\tepoch=ep\tseq=5\tpending=2",
-		// fields/tx/reason ride the row only when recorded; the field names are
-		// printed, never the values or titles.
 		"type=change\tseq=3\tkind=fact\toperation=update\tid=f_1\tversion=2\tat=2026-01-02T03:04:05Z\tfields=summary,title\ttx=tx\treason=premise_lost:f_9",
 		"type=change\tseq=4\tkind=fact\toperation=create\tid=f_2\tversion=1\tat=2026-01-02T03:04:05Z",
 	} {
@@ -1468,7 +1298,6 @@ func TestCLIChangesCursor(t *testing.T) {
 			t.Fatalf("changes output missing %q:\n%s", want, out)
 		}
 	}
-	// A change without fields/transaction/reason omits those fields entirely.
 	bare := cliFindLine(t, out, "type=change\tseq=4\t")
 	for _, absent := range []string{"fields", "fields_truncated", "tx", "reason"} {
 		if cliHasField(bare, absent) {
@@ -1479,7 +1308,6 @@ func TestCLIChangesCursor(t *testing.T) {
 	if !strings.Contains(req.query, "since=4") || !strings.Contains(req.query, "limit=10") {
 		t.Fatalf("query = %q", req.query)
 	}
-	// The cursor is opaque: it is forwarded verbatim, never parsed.
 	out, _, code = runCLITest(t, srv, "changes", "--cursor", "cur-chg-1")
 	if code != 0 {
 		t.Fatalf("cursor passthrough exit = %d", code)
@@ -1489,9 +1317,6 @@ func TestCLIChangesCursor(t *testing.T) {
 	}
 }
 
-// A fields list clipped to the 80-rune label budget says so; a list that fits
-// is not marked. Without the flag a cut list would read as the complete set of
-// changed columns.
 func TestCLIChangesFieldsTruncated(t *testing.T) {
 	page := retrieval.ChangePage{
 		Changes: []store.Change{
@@ -1525,8 +1350,6 @@ func TestCLIChangesFieldsTruncated(t *testing.T) {
 	}
 }
 
-// ---- readiness / reviews ----
-
 func TestCLIReadiness(t *testing.T) {
 	_, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "readiness", "--intent", "in_1")
@@ -1537,19 +1360,14 @@ func TestCLIReadiness(t *testing.T) {
 	cliAssertModelReadable(t, out)
 	for _, want := range []string{
 		"type=readiness\tintent=in_1\ttarget_entity_refs=host:10.0.0.5\tpremises=3",
-		// Top notice: no pagination, the complete HTTP read, native not_checked
-		// and the verify_bytes opt-in. It sits after the header, before rows.
 		"type=notice\tintent=in_1\ttext=readiness 不分页（无 limit/cursor）；若本次输出 truncated=true 或 dropped>0，未展示的前提仍然存在，完整读取用 GET $SAKER_BATTLE/intents/in_1/readiness；native 工具返回的 integrity=not_checked 表示未校验原件字节，需要字节校验时经 HTTP 请求同地址加 ?verify_bytes=1。",
 		"type=premise\tid=f_1\tstatus=recorded\tintegrity=not_checked\tevidence=1\tclaim_version=3\tobserved_at=2026-11-30 12:58\teffective_at=2026-11-30 13:00\tentity_ref=host:10.0.0.5\tscope=own\treview_id=rv_1\tverifier_run=r_9\tnotice=来源 in_9 还没收口，按当前断言 v3 冻结；来源之后更正时会出现 premise_changed，按 id 重读\ttitle=前提：入口可达\treason=",
-		// Out-of-scope premise: flagged, no review record.
 		"type=premise\tid=f_other\tstatus=recorded\tintegrity=none\tevidence=0\tclaim_version=1\tobserved_at=2026-11-30 13:05\teffective_at=\tentity_ref=host:10.0.0.9\tscope=other\tpremise_out_of_scope=true\tnotice=\ttitle=跨目标前提\treason=",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("readiness output missing %q:\n%s", want, out)
 		}
 	}
-	// A missing premise has no claim version: it must be omitted, never printed
-	// as claim_version=0, and it carries no review/out-of-scope marker.
 	missing := cliFindLine(t, out, "type=premise\tid=f_missing")
 	for _, absent := range []string{"claim_version", "premise_out_of_scope", "review_id", "verifier_run", "pending_evidence", "declared_evidence", "evidence_incomplete", "evidence_note"} {
 		if cliHasField(missing, absent) {
@@ -1559,8 +1377,6 @@ func TestCLIReadiness(t *testing.T) {
 	if !strings.Contains(missing, "status=missing") || !strings.Contains(missing, "reason=挂载记录不存在") {
 		t.Fatalf("missing premise row = %q", missing)
 	}
-	// The top notice is the second line, before any premise row; every premise
-	// is still printed.
 	lines := cliLines(out)
 	if !strings.HasPrefix(lines[1], "type=notice\tintent=in_1\ttext=") {
 		t.Fatalf("line 2 = %q, want the readiness notice after the header", lines[1])
@@ -1573,12 +1389,6 @@ func TestCLIReadiness(t *testing.T) {
 	}
 }
 
-// The readiness fixture above has no incomplete declared path set, so its
-// exact premise rows are also the "no declared/incomplete fields" control. This
-// fixture carries a declared-only premise (0 registered / 3 declared), a
-// partially preserved premise (2 registered / 3 declared), and a settled one:
-// the count fields and the uncertainty note are printed, and the declared paths
-// never leak.
 const cliReadinessPendingFixture = `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
 	`"premises":[` +
 	`{"id":"f_pending","title":"待登记证据的前提","claim_version":2,"status":"recorded","integrity":"none",` +
@@ -1612,8 +1422,6 @@ func TestCLIReadinessDeclaredEvidence(t *testing.T) {
 		cliHasField(pending, "pending_evidence") {
 		t.Fatalf("declared-only premise fields = %q", pending)
 	}
-	// The counts ride after evidence/integrity and before the always-present
-	// times/scope, so they cannot be confused with an evidence-integrity verdict.
 	if !strings.Contains(pending, "\tintegrity=none\tevidence=0\tclaim_version=2\tdeclared_evidence=3\tevidence_incomplete=true\tevidence_note=") {
 		t.Fatalf("declared-only premise field order = %q", pending)
 	}
@@ -1637,14 +1445,6 @@ func TestCLIReadinessDeclaredEvidence(t *testing.T) {
 	}
 }
 
-// Readiness carries refs only on recorded premises (the API omits them on
-// withdrawn/missing rows, and the CLI never derives them from declared paths).
-// A URL-only or missing-file premise used to look like evidence=0 with no
-// citation at all. When the wire carries refs the premise row appends
-// refs_count and a compact refs=file:...,url:...,artifact:... list after the
-// evidence block and before observed_at, with refs_truncated=true when clipped;
-// a premise without refs keeps the exact previous field order, and missing or
-// withdrawn rows still print no refs fields.
 func TestCLIReadinessRefs(t *testing.T) {
 	longRefs := make([]string, 0, 8)
 	for i := 0; i < 8; i++ {
@@ -1652,16 +1452,10 @@ func TestCLIReadinessRefs(t *testing.T) {
 	}
 	ready := `{"intent_id":"in_1","target_entity_refs":["host:10.0.0.5"],` +
 		`"premises":[` +
-		// Recorded premise with file + URL citations and no registered evidence.
 		`{"id":"f_refs","title":"带引用的前提","claim_version":3,"status":"recorded","observed_at":"2026-11-30 12:58","effective_at":"","integrity":"none","evidence":0,"entity_ref":"host:10.0.0.5","scope":"own","notice":"","refs":[{"scheme":"file","locator":"raw/missing.txt"},{"scheme":"url","locator":"https://target.example/admin"}]},` +
-		// Recorded premise that also retains an incomplete declared path set:
-		// both readouts appear and the declared paths never leak.
 		`{"id":"f_mixed","title":"有声明集也有引用","claim_version":2,"status":"recorded","integrity":"none","evidence":0,"declared_evidence":2,"evidence_incomplete":true,"evidence_note":"已登记 0 份；声明原件 2 份，可能尚未收口或保全未成功；具体未登记项账本未记录，无法确定。","entity_ref":"","scope":"unknown","refs":[{"scheme":"artifact","locator":"tool-artifact-7"}]},` +
-		// Long refs: clipped to the refs budget and marked.
 		`{"id":"f_long","title":"长引用前提","claim_version":1,"status":"recorded","integrity":"none","evidence":0,"entity_ref":"","scope":"unknown","refs":[` + strings.Join(longRefs, ",") + `]},` +
-		// No refs: the premise row keeps its exact previous fields and order.
 		`{"id":"f_plain","title":"无引用前提","claim_version":1,"status":"recorded","integrity":"none","evidence":1,"entity_ref":"","scope":"unknown"},` +
-		// Missing and withdrawn rows carry no refs on the wire and gain none.
 		`{"id":"f_missing","status":"missing","integrity":"unknown","reason":"挂载记录不存在"},` +
 		`{"id":"f_withdrawn","title":"","claim_version":1,"status":"withdrawn","integrity":"none","evidence":1}` +
 		`]}`
@@ -1733,8 +1527,6 @@ func TestCLIReadinessRefs(t *testing.T) {
 		t.Fatalf("readiness leaked a declared path:\n%s", out)
 	}
 
-	// The wake readiness section shares renderReadiness, so refs appear there
-	// too without a separate code path.
 	wakeOut, errOut, code := runCLITest(t, srv, "wake", "--intent", "in_1")
 	if code != 0 {
 		t.Fatalf("wake exit = %d, stderr = %s", code, errOut)
@@ -1744,18 +1536,6 @@ func TestCLIReadinessRefs(t *testing.T) {
 	}
 }
 
-// The CLI reads the real session projections (the agent mux: /api/facts,
-// /api/facts/{id}, /api/intents/{id}/readiness), not a hand-built guess at
-// their shape. This pins the API -> CLI contract across the boundary:
-//   - a recorded premise / list row / fact_meta whose fact carries refs prints
-//     them, so a URL-only or missing-file fact no longer looks like evidence=0
-//     with no citation;
-//   - a withdrawn fact that is withheld prints withdrawn=true in the list even
-//     though the factView row omits retracted_at, and its old refs/title/body
-//     never leak; the list and detail head agree on confidence_state/proof_state
-//     and withdrawn;
-//   - a withdrawn premise and a missing mount print no refs, and no declared
-//     path leaks.
 func TestCLIFactsAndReadinessFromRealAPI(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.OpenSQLite(filepath.Join(dir, "ledger.sqlite"))
@@ -1766,8 +1546,6 @@ func TestCLIFactsAndReadinessFromRealAPI(t *testing.T) {
 	s := api.New(st, nil, dir, dir)
 	agent := s.AgentHandler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Model the harness session surface: the real gate marks the request;
-		// this fixture talks to the participant mux without the auth middleware.
 		r = r.WithContext(api.WithAgentSurface(r.Context()))
 		if strings.HasPrefix(r.URL.Path, "/p/p1/") {
 			scoped := r.Clone(r.Context())
@@ -1823,9 +1601,6 @@ func TestCLIFactsAndReadinessFromRealAPI(t *testing.T) {
 
 	env := cliTestEnv(srv.URL + "/p/p1/api")
 
-	// 1) List: real factView rows. The explicit observed/dynamic fact renders
-	// declared (it has no source on the wire to recompute from), refs appear,
-	// and the withdrawn withheld row prints withdrawn=true with no refs/body.
 	listOut, errOut, code := runCLITestEnv(t, srv, env, "facts", "--limit", "10")
 	if code != 0 {
 		t.Fatalf("list exit = %d, stderr = %s", code, errOut)
@@ -1865,9 +1640,6 @@ func TestCLIFactsAndReadinessFromRealAPI(t *testing.T) {
 		}
 	}
 
-	// 2) Detail: real factJSON. List and detail agree on the derived state; the
-	// fact_meta appends refs; the withheld detail prints the real retracted_at
-	// (which the factView list omits) and no refs/body.
 	detailOut, errOut, code := runCLITestEnv(t, srv, env, "facts", "--ids", mixed.ID)
 	if code != 0 {
 		t.Fatalf("detail exit = %d, stderr = %s", code, errOut)
@@ -1910,8 +1682,6 @@ func TestCLIFactsAndReadinessFromRealAPI(t *testing.T) {
 		}
 	}
 
-	// 3) Readiness: recorded premises carry the refs the API exposes; the
-	// withdrawn premise and missing mount carry none, and no old ref leaks.
 	readyOut, errOut, code := runCLITestEnv(t, srv, env, "readiness", "--intent", in.ID)
 	if code != 0 {
 		t.Fatalf("readiness exit = %d, stderr = %s", code, errOut)
@@ -1956,9 +1726,6 @@ func TestCLIReviews(t *testing.T) {
 	}
 }
 
-// A harness session's per-round credential cannot see the operator's
-// /api/reviews surface (the gate answers 404), but the same verdict rows ride
-// the fact depth read. A per-fact query must still answer from that surface.
 func TestCLIReviewsFallsBackToFactDepth(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	ts.setStatus(cliTestPath("/reviews"), http.StatusNotFound)
@@ -1975,8 +1742,6 @@ func TestCLIReviewsFallsBackToFactDepth(t *testing.T) {
 	}
 }
 
-// ---- errors ----
-
 func TestCLIAPIError(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	ts.setStatus(cliTestPath("/board"), http.StatusInternalServerError)
@@ -1987,8 +1752,6 @@ func TestCLIAPIError(t *testing.T) {
 	if !strings.Contains(errOut, "error=500") {
 		t.Fatalf("stderr = %q, want error=500 line", errOut)
 	}
-	// A direct API error keeps the `<status> <body>` shape: the wrapper text is
-	// only for callers that add context (facts --ids names the failed id).
 	if !strings.HasPrefix(errOut, "error=500 ") || strings.HasPrefix(errOut, "error=request") {
 		t.Fatalf("direct API error shape changed: %q", errOut)
 	}
@@ -2040,8 +1803,6 @@ func TestCLIInvalidArguments(t *testing.T) {
 	}
 }
 
-// ---- wake ----
-
 func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 	ts, srv := newCLITestServer(t, cliFullRoutes(t))
 	out, errOut, code := runCLITest(t, srv, "wake", "--intent", "in_1")
@@ -2058,7 +1819,6 @@ func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 			t.Fatalf("wake output missing section %q:\n%s", section, out)
 		}
 	}
-	// A digest that lost no rows prints no section-drop notice.
 	if strings.Contains(out, "type=notice\tsection=") {
 		t.Fatalf("complete wake digest printed a section drop notice:\n%s", out)
 	}
@@ -2079,8 +1839,6 @@ func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 		}
 	}
 
-	// Without an intent, only board is readable: one request, and the
-	// two direction sections say why they are skipped instead of failing.
 	ts2, srv2 := newCLITestServer(t, cliFullRoutes(t))
 	base := srv2.URL + cliTestPathPrefix
 	noSelf := func(key string) string {
@@ -2101,8 +1859,6 @@ func TestCLIWakeSingleRoundOfRequests(t *testing.T) {
 	}
 }
 
-// cliSectionNotice finds the section-drop notice for one wake section. It
-// returns dropped=0 and index -1 when the section lost no rows.
 func cliSectionNotice(t *testing.T, out, section string) (line string, dropped, idx int) {
 	t.Helper()
 	prefix := "type=notice\tsection=" + section + "\t"
@@ -2119,13 +1875,6 @@ func cliSectionNotice(t *testing.T, out, section string) (line string, dropped, 
 	return "", 0, -1
 }
 
-// A wake section that loses rows says so right after that section, so the cut is
-// attributed to the section that lost rows instead of leaving the reader to
-// guess which of board/focus/readiness was incomplete. The notice is written
-// with the spare total budget after the section cap is restored (a notice must
-// never be dropped by the cap it reports), and the trailer cursor rule is
-// unchanged: a display cut empties next_cursor while has_more keeps the focus
-// page's answer. Each subtest makes exactly one section too large.
 func TestCLIWakeSectionDropNotices(t *testing.T) {
 	t.Run("board", func(t *testing.T) {
 		view := board.View{
@@ -2265,19 +2014,13 @@ func TestCLIWakeSectionDropNotices(t *testing.T) {
 		if total != dropped {
 			t.Fatalf("trailer dropped=%d, section notices sum to %d; every dropped row must be attributed", total, dropped)
 		}
-		// The readiness top notice (no pagination / HTTP read path) still
-		// rides the section even when rows were dropped.
 		if !strings.Contains(out, "type=notice\tintent=in_1\ttext=readiness 不分页") {
 			t.Fatalf("readiness section lost its top notice:\n%s", out)
 		}
 	})
 }
 
-// ---- byte caps ----
-
 func TestCLIOutputByteCaps(t *testing.T) {
-	// A board with far more rows than cliMaxBytes can hold must be clipped, not
-	// dumped: the model reads every byte of this output.
 	view := board.View{
 		Intents: board.Counts{Total: 300, Pending: 300},
 		RecentFindings: func() []board.Item {
@@ -2306,11 +2049,8 @@ func TestCLIOutputByteCaps(t *testing.T) {
 	if len(out) > cliMaxBytes {
 		t.Fatalf("board output = %d bytes, want <= %d", len(out), cliMaxBytes)
 	}
-	// The board has no server pagination; a display cut must not turn that into
-	// has_more=true. The trailer reports truncated/dropped separately.
 	cliAssertClipped(t, out, false, "")
 
-	// The wake digest has its own, larger cap.
 	_, wakeSrv := newCLITestServer(t, map[string]string{
 		cliTestPath("/board"):                  string(b),
 		cliTestPath("/focus"):                  cliFocusFixture(t),
@@ -2323,17 +2063,9 @@ func TestCLIOutputByteCaps(t *testing.T) {
 	if len(out) > cliWakeMaxBytes {
 		t.Fatalf("wake output = %d bytes, want <= %d", len(out), cliWakeMaxBytes)
 	}
-	// wake has no pagination of its own; has_more/next_cursor come from the focus
-	// section (the fixture's server page has_more=true). The board cut still
-	// empties next_cursor, so the focus cursor it would skip rows with is gone.
 	cliAssertClipped(t, out, true, "cur-focus-1")
 }
 
-// A clipped page must keep display truncation apart from server pagination.
-// Before this fix finish rewrote has_more to true whenever the body was cut, so
-// a server page with has_more=false that did not fit the display budget looked
-// like "there is another page"; the server's cursor was also still advertised
-// in the focus_page body row even though the trailer had dropped it.
 func TestCLIPaginatedTruncationSeparatesPagination(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -2351,9 +2083,6 @@ func TestCLIPaginatedTruncationSeparatesPagination(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/has_more_%t", tc.name, hasMore), func(t *testing.T) {
 				cursor := ""
 				if hasMore || tc.name == "changes" {
-					// The changes API returns a cursor even when has_more=false
-					// (it points at the watermark). A display cut must still not
-					// advertise it.
 					cursor = tc.cursor
 				}
 				_, srv := newCLITestServer(t, map[string]string{
@@ -2372,8 +2101,6 @@ func TestCLIPaginatedTruncationSeparatesPagination(t *testing.T) {
 	}
 }
 
-// The changes API returns a watermark cursor even when has_more=false. A complete
-// body must forward that cursor verbatim: only a display cut empties next_cursor.
 func TestCLICompleteChangesPageKeepsWatermarkCursor(t *testing.T) {
 	page := retrieval.ChangePage{
 		Changes: []store.Change{{
@@ -2395,11 +2122,6 @@ func TestCLICompleteChangesPageKeepsWatermarkCursor(t *testing.T) {
 	cliAssertTrailer(t, out, false, "cur-chg-end")
 }
 
-// ---- field cleanup ----
-
-// The session shell exports SAKER_BIN so a model can call the read verbs without
-// guessing where the binary is; the script is regenerated when the path changes
-// and carries no credential.
 func TestCLISessionEnvExportsSakerBin(t *testing.T) {
 	content := sessionEnvContent()
 	if strings.Contains(content, sakerBinPlaceholder) {

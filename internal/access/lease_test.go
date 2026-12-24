@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// A run-scoped lease holder is an executor, and the only way to know that is the
-// repository's one identity rule (collab.RoleOf). A bare "pt_" or an unfamiliar
-// string is unknown, not an executor: accepting them would let a malformed
-// holder fence a real one out.
 func TestExecutorLeaseHolderMustBeARealParticipantID(t *testing.T) {
 	root := t.TempDir()
 	entry, err := Create(root, Input{Name: "现场", Kind: "browser", Origin: "https://example.test"})
@@ -86,11 +82,6 @@ func TestDamagedLeaseCannotBeTreatedAsAnIdleBrowser(t *testing.T) {
 	}
 }
 
-// The release fence is the acquisition id plus the persisted holder identity
-// (owner+run+intent). The intent's attempt counter can move backwards when a
-// cancelled run settles, so it must not decide ownership: a holder whose
-// generation changed but whose run/intent/lease match is still the holder, while
-// a different run of the same intent never is.
 func TestLeaseFenceIsHolderIdentityNotAttemptGeneration(t *testing.T) {
 	root := t.TempDir()
 	entry, err := Create(root, Input{Name: "现场", Kind: "browser", Origin: "https://example.test"})
@@ -102,22 +93,16 @@ func TestLeaseFenceIsHolderIdentityNotAttemptGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Attempts reverted after a cancelled settle; the same holder can still
-	// release its own lease.
 	reverted := holder
 	reverted.Generation = 3
 	if err := ReleaseBrowser(root, entry.ID, lease.ID, reverted); err != nil {
 		t.Fatalf("same holder could not release after the attempt counter moved: %v", err)
 	}
-	// A new holder may repeat a generation number; identity, not generation, is
-	// what the fence compares.
 	next := BrowserLease{Owner: "pt_b", RunID: "r_b", IntentID: "in_b", Generation: 3}
 	second, err := AcquireBrowser(root, entry.ID, next)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The same persisted holder but a new run (handoff/retry) is a different
-	// holder: it cannot release the newer acquisition by replaying the lease id.
 	oldRunSameIntent := holder
 	oldRunSameIntent.RunID = "r_a2"
 	if err := ReleaseBrowser(root, entry.ID, second.ID, oldRunSameIntent); err == nil {
@@ -128,8 +113,6 @@ func TestLeaseFenceIsHolderIdentityNotAttemptGeneration(t *testing.T) {
 	}
 }
 
-// A half-filled holder would make "who owns this" ambiguous; it is refused
-// instead of guessed.
 func TestLeaseRefusesHalfAnOwnerIdentity(t *testing.T) {
 	root := t.TempDir()
 	entry, err := Create(root, Input{Name: "现场", Kind: "browser", Origin: "https://example.test"})
@@ -137,9 +120,9 @@ func TestLeaseRefusesHalfAnOwnerIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, holder := range []BrowserLease{
-		{Owner: "pt_a", RunID: "r_a"},                       // run without intent
-		{Owner: "pt_a", IntentID: "in_a"},                   // intent without run
-		{Owner: "operator", RunID: "r_a", IntentID: "in_a"}, // operator with a run
+		{Owner: "pt_a", RunID: "r_a"},
+		{Owner: "pt_a", IntentID: "in_a"},
+		{Owner: "operator", RunID: "r_a", IntentID: "in_a"},
 		{Owner: "not-a-participant", RunID: "r_a", IntentID: "in_a"},
 	} {
 		if _, err := AcquireBrowser(root, entry.ID, holder); err == nil {

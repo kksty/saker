@@ -1,17 +1,5 @@
 package api
 
-// The handoff snapshot has two scopes that used to share one number: what it
-// saves (every fact the replaced turn cited, with the record and claim versions
-// frozen at handoff time) and what one brief renders on its first screen. The
-// builder stopped at 30 facts, so the 31st citation was not in the snapshot at
-// all: no id, no version, and no statement that anything was omitted.
-//
-// This reproduces the boundary with 31 active facts: the saved snapshot must
-// carry all 31 ids and versions, the rendered brief may show only the newest 30
-// (the snapshot's collection order is oldest first, so taking the first 30 would
-// hide the latest conclusion), and it must say how many were not expanded and
-// which ids can be read back.
-
 import (
 	"fmt"
 	"strings"
@@ -38,8 +26,6 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		t.Fatal(err)
 	}
 	var factIDs []string
-	// Distinct entry times make the newest-first display order deterministic and
-	// model the real case: fact 31 is the latest conclusion of the replaced run.
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	for i := 0; i < 31; i++ {
 		f, err := p.Store.AddFact(model.Fact{
@@ -59,9 +45,6 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		t.Fatal(err)
 	}
 
-	// Freeze the snapshot through the real handoff gate, so the versions are
-	// written by the same transaction a live handoff uses (SaveHandoff), not by
-	// the test copying maps around.
 	held, err := p.Store.BeginHandoff(in.ID, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +62,7 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		t.Fatalf("saved snapshot scope = facts %d / record versions %d / claim versions %d, want 31 each",
 			len(h.Facts), len(h.FactVersions), len(h.FactClaimVersions))
 	}
-	omittedID := factIDs[0] // the oldest fact is the one beyond the first screen
+	omittedID := factIDs[0]
 	if h.FactVersions[omittedID] == 0 || h.FactClaimVersions[omittedID] == 0 {
 		t.Fatalf("the omitted fact lost its frozen versions: record=%d claim=%d",
 			h.FactVersions[omittedID], h.FactClaimVersions[omittedID])
@@ -102,8 +85,6 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 	if got := strings.Count(section, omittedID); got != 1 {
 		t.Fatalf("the omitted fact id appears %d times, want once in the omission notice:\n%s", got, section)
 	}
-	// The first screen is the newest 30 facts in newest-to-oldest order; the
-	// oldest fact (factIDs[0]) is the one named as omitted.
 	newest, secondNewest, oldestShown := factIDs[len(factIDs)-1], factIDs[len(factIDs)-2], factIDs[1]
 	for _, shown := range []string{newest, secondNewest, oldestShown} {
 		if !strings.Contains(section, "### "+shown) {
@@ -120,7 +101,6 @@ func TestHandoffSnapshotSavesAllFactsWhileTheFirstScreenNamesTheOmission(t *test
 		t.Fatalf("first-screen facts are not newest-first (newest=%d second=%d last=%d):\n%s",
 			firstAt, secondAt, lastAt, section)
 	}
-	// The omission notice names the sorted tail, not the snapshot's original tail.
 	if !strings.Contains(section, "另有 1 条未展开（"+omittedID+"）") {
 		t.Fatalf("omission list is not ordered with the displayed rows:\n%s", section)
 	}

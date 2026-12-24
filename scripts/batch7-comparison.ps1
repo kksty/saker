@@ -1,39 +1,9 @@
 #requires -Version 7
-<#
-Batch 7 comparison runner.
-
-Runs the following isolated comparisons:
-
-  readstyle  three fixed read styles on one synthetic document sample
-  storage    fixed-scale SQLite read/snapshot/search cost + 80/20 workload
-  recovery   VACUUM INTO backup/reopen + injected write failure + restart
-  address    Saker-side address/restart samples (existing Go tests)
-  router     isolated Router field-conflict experiment on the local harness fork
-  bench      the same Go benchmarks, for allocation and ns/op numbers
-
-Nothing here starts a Saker instance, connects to a real Hub or model, or reads
-real project data. Every store test uses a t.TempDir() ledger with synthetic
-rows. The router section runs `go test -overlay` inside the harness checkout:
-the overlay test file lives in a temp directory, no file in that checkout is
-created or modified, and it is skipped when the checkout is not present.
-
-Examples:
-  pwsh -File scripts/batch7-comparison.ps1 -Section readstyle,storage,recovery
-  pwsh -File scripts/batch7-comparison.ps1 -Section readstyle -Scale 4000
-  pwsh -File scripts/batch7-comparison.ps1 -Section router -HarnessDir D:\code\cyber-harness
-  pwsh -File scripts/batch7-comparison.ps1 -Section address
-#>
 param(
-    # Comma-separated sections: all, readstyle, storage, recovery, address,
-    # router, bench.
     [string]$Section = 'all',
 
-    # Background document count for the read-style sample (default 500).
-    # Pass 0 to keep the default, or 4000 for the larger sample.
     [int]$Scale = 0,
 
-    # Local cyber-harness fork checkout. Defaults to $env:SAKER_HARNESS_SRC or
-    # D:\code\cyber-harness. Only read and `go test -overlay` are used there.
     [string]$HarnessDir = '',
 
     [string]$Go = 'go'
@@ -81,8 +51,6 @@ function Get-HarnessDir {
     return ''
 }
 
-# The overlay test body. It is written into a temp directory and supplied to
-# `go test -overlay`; the harness checkout itself is never written to.
 $routerOverlayTest = @'
 package inbox
 

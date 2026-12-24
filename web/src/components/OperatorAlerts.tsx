@@ -4,7 +4,6 @@ import { useIOAStream } from '@/lib/ioa-stream'
 import { locationPath, navigate, subscribeLocation } from '@/lib/navigation'
 import { readViewMemory, writeViewMemory } from '@/lib/view-memory'
 
-/** One operator-facing IOA message as the alert needs it. */
 interface AlertMessage {
   id: string
   text: string
@@ -19,21 +18,10 @@ function tabVisible() {
   return !document.hidden
 }
 
-/**
- * Operator unread alert over the IOA projection.
- *
- * IOA is the message store, so there is no ledger cursor or read receipt to
- * write. The "seen" marker is console-local: the ids the operator has already
- * been shown on the conversation page. Opening that page clears the current
- * set; nothing is sent to the server, and observing a message never claims it
- * was read.
- */
 export function OperatorAlerts({projectID}:{projectID:string}) {
   const scope=`operator-inbox:${projectID}`
   const [unread,setUnread]=useState<AlertMessage[]>([])
   const [alerts, setAlerts] = useState<AlertMessage[]>([])
-  // The initial snapshot sets a baseline, never a read receipt. Keep IDs
-  // across reconnects so replaying or reordering a snapshot is silent.
   const observed = useRef<Set<string> | null>(null)
   const [permission,setPermission]=useState(()=>typeof Notification==='undefined'?'unavailable':Notification.permission)
   const { data } = useIOAStream()

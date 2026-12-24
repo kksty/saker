@@ -115,7 +115,6 @@ func BenchmarkScaleReadPaths(b *testing.B) {
 	}
 }
 
-// Bulk fixture setup avoids timing thousands of unrelated model transactions.
 func scaleSeed(path string, snapshot store.DB) (*store.Store, error) {
 	s, err := store.Open(path)
 	if err != nil {

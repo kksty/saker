@@ -31,9 +31,6 @@ func TestPathResolvesInsideTheCase(t *testing.T) {
 	}
 }
 
-// A URI that leaves the case root is not a missing file — it is the ledger
-// pointing outside its own data, and the two must stay distinguishable
-// (403 vs 404 at the API).
 func TestPathRefusesEscape(t *testing.T) {
 	root := t.TempDir()
 	for _, uri := range []string{"../x", "in_1/../../x", filepath.Join(root, "abs.html")} {
@@ -50,7 +47,6 @@ func TestPathReportsMissing(t *testing.T) {
 			t.Fatalf("Path(%q) err = %v, want ErrMissing", uri, err)
 		}
 	}
-	// A directory is not an artifact, even though it exists.
 	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +55,6 @@ func TestPathReportsMissing(t *testing.T) {
 	}
 }
 
-// Windows artefacts a POSIX-style separator; both must name the same file.
 func TestPathAcceptsBackslashes(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("x"), 0o644); err != nil {

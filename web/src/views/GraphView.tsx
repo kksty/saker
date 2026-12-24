@@ -1,22 +1,3 @@
-// The project shell (T1, docs/34 §1/§2): rail + merged view routing + project
-// chrome + selection/hash deep link + the create-intent dialog. The 图谱 page
-// body itself lives in components/graph/GraphPanel.tsx.
-//
-// Routing is the URL: `?view=<group>&tab=<tab>[&run=…][&intent=…]`. The old
-// one-view-per-page ids (`?view=workers`, `?view=focus`, `?view=traffic` …) are
-// aliases and still resolve; the shell normalizes them with `replaceState` so a
-// bookmark keeps working but the address bar shows the merged form.
-//
-// Jumping away and coming back (docs/34 §2): leaving a view records its
-// `{ tab, search, hash }` in view-memory; a rail click restores the remembered
-// tab/record/graph selection, while explicit deep-link parameters always win.
-// Browser Back needs no memory — the history entry already carries its URL.
-//
-// The ledger snapshot stays here on purpose: `useGraphSnapshot(graphActive,
-// current)` must keep its data when the operator visits another panel and comes
-// back (T2's contract), which only the always-mounted shell can do. GraphPanel
-// receives it as a prop and owns every graph-local poll (runs / changes).
-
 import { errorText } from '@/lib/error-text'
 import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
@@ -88,12 +69,6 @@ import { createPrefetchRegistry } from '@/lib/prefetch'
 import type { BoardResponse, ProjectInfo } from '@/lib/types'
 import { readViewMemory, writeViewMemory } from '@/lib/view-memory'
 
-// ---------------------------------------------------------------------------
-// Lazy chunks. One loader per rail item, used twice: `lazy` renders it and the
-// rail's hover prefetch starts the download early. Keeping a single definition
-// means the chunk a hover warms is always the chunk the panel imports. The
-// group containers load only when the operator reaches for that view.
-// ---------------------------------------------------------------------------
 const PANEL_LOADERS = {
   overview: () => import('@/views/Overview').then((m) => ({ default: m.Overview })),
   graph: () => import('@/components/graph/GraphPanel').then((m) => ({ default: m.GraphPanel })),
@@ -111,8 +86,6 @@ const PANEL_LOADERS = {
 
 type PanelID = keyof typeof PANEL_LOADERS
 
-// Module scope on purpose: the registry must survive re-renders so a second
-// hover on the same row does not start a second download.
 const prefetchRegistry = createPrefetchRegistry()
 for (const id of Object.keys(PANEL_LOADERS) as PanelID[]) {
   prefetchRegistry.register(id, PANEL_LOADERS[id])
@@ -131,8 +104,6 @@ const Reports = lazy(PANEL_LOADERS.reports)
 const CommanderView = lazy(PANEL_LOADERS.commander)
 const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
 
-// ---------------------------------------------------------------------------
-// The shell places the selected group's subpages beside or above the content.
 const NAV = [
   { id: 'overview', label: '概览', icon: LayoutDashboard },
   { id: 'graph', label: '图谱', icon: Waypoints },
@@ -151,26 +122,17 @@ const NAV = [
 type ViewID = PanelID
 type NavID = (typeof NAV)[number]['id']
 
-// Intent, executor and run are distinct destinations. The existing view/tab
-// addresses still open the same records and keep browser history intact.
 const NAV_GROUPS: { label: string; items: readonly NavID[] }[] = [
-  // Read the live state first, then the work moving forward, then results and
-  // the command/environment surfaces. State/runs keep their subpages as tabs
-  // instead of flattening them into extra rail entries.
   { label: '现场', items: ['overview', 'graph', 'messages', 'docs'] },
   { label: '推进', items: ['state', 'runs'] },
   { label: '成果', items: ['evidence', 'playbooks', 'reports'] },
   { label: '指挥', items: ['commander', 'access', 'runtime'] },
 ]
 
-// Every rail group (state and runs included) keeps its subpages as tabs and
-// restores the last tab when the operator returns to it.
 function nestedGroup(id: string): id is GroupID {
   return Object.hasOwn(GROUP_TABS, id)
 }
 
-// Old `?view=` ids → merged group + tab (docs/34 §1.1). Plain pages map to
-// themselves, so this table is also the single list of accepted view ids.
 const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   overview: { view: 'overview' },
   graph: { view: 'graph' },
@@ -186,7 +148,6 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   evidence: { view: 'evidence' },
   traffic: { view: 'evidence', tab: 'traffic' },
   assets: { view: 'evidence', tab: 'assets' },
-  // 漏洞已并入证据组：项目侧旧深链 `?view=vulns` 仍落到漏洞 tab，而不是另开一页。
   vulns: { view: 'evidence', tab: 'vulns' },
   playbooks: { view: 'playbooks' },
   reports: { view: 'reports' },
@@ -200,16 +161,6 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   toolbox: { view: 'runtime', tab: 'toolbox' },
 }
 
-// Record params name a row inside one view. They belong to the view that renders
-// them, so switching away must not leave a stale pointer behind, and switching
-// back may restore it from memory.
-//
-// `id`, `goal` and `fact` are the records that had no address of their own: an
-// authorization request (Access), a stale goal receipt (状态) and one fact's
-// claim/review/evidence panel (图谱). All are the same param-on-existing-view
-// pattern as `run`/`intent` — no new route. `claim` addresses one assertion
-// version of that fact, while `compare`/`compare_claim` carry a side-by-side
-// comparison into the fact panel (docs/03 §7 batch 6).
 const RECORD_KEYS = ['run', 'run_group', 'run_status', 'worker', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'claim', 'compare', 'compare_claim', 'report', 'participant', 'request'] as const
 type RecordKey = (typeof RECORD_KEYS)[number]
 
@@ -220,31 +171,20 @@ const RECORD_OWNERS: Record<RecordKey, ViewID> = {
   worker: 'runs',
   intent: 'state',
   vuln: 'evidence',
-  // One exact call to point at, and the session that owns it when the run id is
-  // not known yet (an approval names its session, not its run).
   call: 'runs',
   session: 'runs',
-  // One authorization request, opened on the page that owns access decisions.
   id: 'access',
   handoff: 'access',
-  // One goal's receipt, opened on the 状态 page.
   goal: 'state',
-  // One fact's claim version, reviews and original evidence, opened on the map.
   fact: 'graph',
-  // One assertion version of that fact, and an optional comparison with another
-  // fact's assertion version. All three are addressed on the map.
   claim: 'graph',
   compare: 'graph',
   compare_claim: 'graph',
-  // One report's preview sheet, opened on the 报告 page. It is the return point
-  // of the trace: leaving a report for its fact keeps this param on the history
-  // entry, so Back reopens the same report instead of the bare list.
   report: 'reports',
   participant: 'messages',
   request: 'overview',
 }
 
-/** `#new` opens the create-intent dialog; it is not a node selection. */
 const DIALOG_HASH = '#new'
 
 interface ViewMemory {
@@ -281,7 +221,6 @@ function restorableHash(hash: string | undefined): string {
   return hash
 }
 
-/** Canonical URL: `view` first, `tab` only for merged groups, everything else kept. */
 function buildViewURL(view: ViewID, tab: TabID | '', params: URLSearchParams, hash: string): string {
   const next = new URLSearchParams()
   next.set('view', view)
@@ -300,12 +239,9 @@ interface ViewRoute {
   params: URLSearchParams
   search: string
   hash: string
-  /** The canonical form of the URL this route describes. */
   canonical: string
 }
 
-/** A record param already names the tab that renders it: `?view=runs&run=…`
- *  must open 运行记录 even when another tab of that group was visited last. */
 function recordTab(view: ViewID, params: URLSearchParams): TabID | undefined {
   if (view === 'runs') {
     if (params.get('worker')) return 'workers'
@@ -318,23 +254,15 @@ function recordTab(view: ViewID, params: URLSearchParams): TabID | undefined {
     ) return 'runs'
   }
   if (view === 'state' && (params.get('intent') || params.get('goal'))) return 'state'
-  // 一条漏洞记录由漏洞 tab 渲染；`?vuln=` 单独出现时 resolveRoute 也已补上
-  // `view=vulns`，这里保证显式 `?view=evidence&vuln=…` 也打开那个 tab。
   if (view === 'evidence' && params.get('vuln')) return 'vulns'
   return undefined
 }
 
-/** Resolve the URL into the view the shell renders (alias + memory aware). */
 function resolveRoute(location: URL, scope: string): ViewRoute {
   const params = new URLSearchParams(location.search)
-  // `?vuln=<id>` alone still lands on the vulnerability library, otherwise a
-  // shared detail link would stop on the overview page that never renders it.
   const raw = params.get('view') ?? (params.get('vuln') ? 'vulns' : '')
   const base = resolveView(raw) ?? { view: 'overview' as ViewID }
   const resolved = base.view
-  // Explicit `?tab=` (or the alias's own tab) beats memory; memory beats the
-  // group's default (docs/34 §1.1). A deep-linked record implies its own tab
-  // before memory does, so `?view=runs&run=<id>` never lands on another tab.
   const tab: TabID | '' = isGroup(resolved)
     ? (validTab(resolved, base.tab) ??
       validTab(resolved, params.get('tab')) ??
@@ -357,15 +285,11 @@ interface Props {
   current: string
   projects: ProjectInfo[]
   board?: BoardResponse
-  /** The shell's board poll. Pages render it and refresh through reload(); no
-   *  panel polls /api/board on its own (that sent two requests per period). */
   boardState: AsyncState<BoardResponse>
   loadError?: string
   onRefresh: () => void
 }
 
-/** The rail's bottom row: the instance-wide console, the project's wall (a
- *  page of its own, so it opens beside this one), then the console options. */
 function ProjectConsoleLinks({ project }: { project: string }) {
   const { isDark, toggle } = useTheme()
   const ThemeIcon = isDark ? Sun : Moon
@@ -419,36 +343,20 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const subpages = nestedGroup(view) ? GROUP_TABS[view].tabs : undefined
   const tabLabel = subpages?.find(item => item.id === tab)?.label
 
-  // The snapshot itself lives in the shell so leaving the map does not refetch
-  // it; the map's own polls (runs / changes, and the 实时 reload) live in
-  // GraphPanel and stop when the panel unmounts.
   const graphActive = view === 'graph'
-  // The rail badge is the backend inbox summary, not a count of one category:
-  // this one read (GET /api/operator-inbox) is the shell's only inbox poll and
-  // feeds the badge, the overview card and the access page, so the numbers
-  // cannot drift apart and one period is one request. When any category is
-  // unknown — tool approval never asked, or the host unreachable — no exact
-  // number is printed: 未查询 / 不可用 are answers too, and a badge reading 0
-  // because nobody asked is a lie the operator acts on.
   const inbox = usePoll(api.operatorInbox, 6000)
   const badge = inboxBadge(inbox.data?.summary)
   const projectName = projects.find((p) => p.id === current)?.name
   const project = projects.find((p) => p.id === current)
   useEffect(() => {
     if (!project?.id) return
-    try { localStorage.setItem('saker.lastProject', project.id) } catch { /* private browsing */ }
+    try { localStorage.setItem('saker.lastProject', project.id) } catch {   }
   }, [project?.id])
 
-  // Old bookmarks/aliases: rewrite the address bar to the merged form without
-  // adding a history entry (docs/34 §2). Explicit record params and the graph
-  // hash are preserved by the canonical builder; only `view`/`tab` change.
   useEffect(() => {
     if (route.canonical !== locationPath()) navigate(route.canonical, true)
   }, [route.canonical])
 
-  // Leaving a view records the tab, record params and graph selection, so a
-  // rail click can put the operator back where they were (docs/34 §2). Tab
-  // changes inside one group are not a leave.
   const previousRoute = useRef<ViewRoute | null>(null)
   useEffect(() => {
     const previous = previousRoute.current
@@ -462,23 +370,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     previousRoute.current = route
   }, [route, scope])
 
-  // The tab names the engagement and the panel: several projects/panels open in
-  // parallel are otherwise indistinguishable tabs.
   useEffect(() => {
     document.title = pageTitle([projectName, tabLabel ?? pageLabel])
   }, [projectName, tabLabel, pageLabel])
 
   const hash = route.hash ? decodeLocationPart(route.hash.replace(/^#/, '')) : ''
-  // A fact record is addressed by `?fact=`; the hash stays the map's own node /
-  // edge picker. Both produce the same selection (`f:<id>`), so the panel does
-  // not care which one arrived.
   const factParam = route.params.get('fact') ?? ''
   const fromURL = hash && hash !== 'new' ? hash : factParam ? `f:${factParam}` : ''
-  // A fact deep link may name one assertion version (`?claim=`), and a comparison
-  // link may carry both sides (`?compare=` / `?compare_claim=`). They are record
-  // addresses, not node selections: the shell keeps them out of `selected` and
-  // hands them to the fact panel, which reads the version through the compare
-  // read instead of pretending the old text is the current row.
   const claimParam = Number(route.params.get('claim') ?? '')
   const claimVersion = Number.isInteger(claimParam) && claimParam > 0 ? claimParam : undefined
   const compareWith = (route.params.get('compare') ?? '').trim() || undefined
@@ -493,24 +391,11 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   }, [hash, factParam])
   const [deciding, setDeciding] = useState(false)
   const [pausing, setPausing] = useState(false)
-  // The explicit "append a goal and continue" action (not chat): see
-  // internal/api/goal_continue.go. goalRefreshSeq lets the always-mounted
-  // overview reload its own goals poll after a successful append.
   const [appendGoalOpen, setAppendGoalOpen] = useState(false)
-  // The pause banner's "认可达成并收口" opens the same seal dialog the overview
-  // goal card uses. It is separate from "append a new goal": sealing the open
-  // goal does not create a second one and does not resume the project.
   const [sealGoal, setSealGoal] = useState<SealGoalRef | null>(null)
   const [goalRefreshSeq, setGoalRefreshSeq] = useState(0)
   const [actionError, setActionError] = useState('')
-  // The runs poll lives in GraphPanel (it only feeds the map model); its error
-  // is still part of the page chrome, so the panel reports it up.
   const [runsError, setRunsError] = useState<string>()
-  // Import receipt: the Projects page stores the accepted manifest under the
-  // imported project id before navigating here, so the known-missing list (and
-  // the "restore not verified" answer) survives the redirect. It is read once
-  // per project and stays until the operator dismisses it; restricted storage
-  // only means no receipt, never a failed-looking project.
   const [transferReceipt, setTransferReceipt] = useState<ProjectTransferReceipt | null>(null)
   useEffect(() => {
     let receipt: ProjectTransferReceipt | null = null
@@ -518,19 +403,12 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     setTransferReceipt(receipt)
   }, [current])
   function dismissTransferReceipt() {
-    try { clearTransferReceipt(window.sessionStorage, current) } catch { /* restricted storage */ }
+    try { clearTransferReceipt(window.sessionStorage, current) } catch {   }
     setTransferReceipt(null)
   }
 
   const graph = useGraphSnapshot(graphActive, current)
 
-  // Every rail panel is a separate chunk. Hovering a row already starts its
-  // download, but the first visit on a cold row (touch input, a fast click, a
-  // freshly opened tab) still waited for the file before anything could render.
-  // Once the shell has painted, warm the remaining chunks one at a time so the
-  // first switch to each panel swaps content instead of showing a skeleton. The
-  // files are small and served by the local control plane, and the delay keeps
-  // the warm-up out of the first frame and off the initial requests.
   useEffect(() => {
     const ids = Object.keys(PANEL_LOADERS) as PanelID[]
     let index = 0
@@ -539,7 +417,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     const warm = () => {
       timer = undefined
       if (cancelled || index >= ids.length) return
-      // A background tab keeps the queue: it resumes when the operator looks.
       if (document.visibilityState === 'hidden') {
         timer = setTimeout(warm, 1500)
         return
@@ -555,17 +432,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     }
   }, [])
 
-  /**
-   * Selection is deep-linkable (the hash names the node) and it must be
-   * instant: `navigate` commits synchronously, so this click updates React and
-   * the URL in one task and the dock is painted on the next frame. The map
-   * itself is untouched — the pin is an overlay, not a route change, so the
-   * camera and the simulation never move.
-   */
   function select(id: string | null) {
     setSelected(id)
-    // A node pick replaces the fact record address: leaving `?fact=`/`?claim=`/
-    // `?compare*=` beside a hash would be two addresses for one selection.
     const params = new URLSearchParams(window.location.search)
     const hadRecord = params.has('fact') || params.has('claim') || params.has('compare') || params.has('compare_claim')
     for (const key of ['fact', 'claim', 'compare', 'compare_claim']) params.delete(key)
@@ -577,27 +445,15 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   }
 
   interface OpenViewOptions {
-    /** Explicit tab (old alias or a tab click): wins over memory and default. */
     tab?: TabID
-    /** Record params this navigation sets; `''` clears one. */
     params?: Partial<Record<RecordKey, string>>
-    /** `''` clears the hash; `undefined` lets the graph memory decide. */
     hash?: string
     replace?: boolean
   }
 
-  /**
-   * Open a rail view. Precedence for the tab, the view's own record params and
-   * the graph hash: explicit URL argument → view memory → group default. Only
-   * the URL of the *current* view counts as explicit for the target (a stale
-   * `?run=` from the page we are leaving must not follow us).
-   */
   function openView(target: ViewID, options: OpenViewOptions = {}) {
     const group = isGroup(target)
     const memory = readViewMemory<ViewMemory>(scope, target)
-    // Memory is for *returning* to a view. Staying inside it (re-clicking the
-    // active rail row, switching its tabs) must read the live URL only, or an
-    // old selection kept in memory would jump back in.
     const returning = route.view !== target
 
     const explicitTab = group
@@ -610,22 +466,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         GROUP_TABS[target].default)
       : ''
 
-    // Keep the operator's unrelated params (`case=` …); every record param is
-    // rebuilt below from the target's point of view.
     const params = new URLSearchParams(window.location.search)
     for (const key of RECORD_KEYS) params.delete(key)
 
     const remembered = returning ? new URLSearchParams(memory?.search ?? '') : null
     for (const key of RECORD_KEYS) {
       if (!ownsRecord(target, key)) continue
-      // `call`/`session` point at one exact approval for one visit. Returning to
-      // the panel later must not re-open an approval the operator already read.
-      // `fact` is the same: a report/premise link names one record to read now,
-      // and a remembered `?fact=` would reopen it after the operator moved on.
-      // `claim`/`compare*` address the same one-visit read.
       if (key === 'worker' || key === 'call' || key === 'session' || key === 'fact' || key === 'claim' || key === 'compare' || key === 'compare_claim' || key === 'handoff' || key === 'request' || key === 'run_status') continue
-      // A link from the graph filters this visit. The communication rail still
-      // opens the whole conversation when coming from another page.
       if (key === 'participant' && returning) continue
       const value = (route.view === target ? route.params.get(key) : null) ?? remembered?.get(key)
       if (value) params.set(key, value)
@@ -639,20 +486,15 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
 
     let hash = ''
     if (options.hash !== undefined) {
-      // Explicit hashes are node ids (`f:<fact>`); the URL builder owns the `#`.
-      // Callers may pass either the raw id or an already-prefixed hash.
       const raw = options.hash.replace(/^#/, '')
       hash = raw ? `#${encodeURIComponent(raw)}` : ''
     } else if (target === 'graph') {
-      // Staying on / re-clicking the map keeps the selection in the URL; only a
-      // return from another view pulls the remembered selection back.
       hash = returning ? restorableHash(memory?.hash) : route.hash
     }
 
     navigate(buildViewURL(target, tab, params, hash), options.replace ?? false)
   }
 
-  /** Rail clicks and alias navigation: `?view` may be an old view id. */
   function selectView(next: string) {
     const target = resolveView(next)
     if (target) openView(target.view, { tab: target.tab })
@@ -672,15 +514,11 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     }} ariaLabel={pageLabel} panelId={panelId} />
   )
 
-  /** Open the selected intent. */
   function openIntent(intentID: string) {
     openView('state', { tab: 'state', params: { intent: intentID, goal: undefined } })
   }
 
-  /** Cross-page link: one run in the run ledger (`?run=`). */
   function openRun(runID: string) {
-    // A specific run pins the history row; a remembered group key would point at
-    // another group, so clear it explicitly.
     openView('runs', { tab: 'runs', params: { run: runID, run_group: undefined } })
   }
 
@@ -688,36 +526,23 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     openView('messages', { params: { participant: participantID } })
   }
 
-  /** Cross-page link: one authorization request on the access page (`?id=`). */
   function openAuthorization(requestID: string) {
     openView('access', { params: { id: requestID, handoff: undefined } })
   }
 
-  /** Cross-page link: one goal's receipt on the 状态 page (`?goal=`). */
   function openGoal(goalID: string) {
     openView('state', { tab: 'state', params: { goal: goalID } })
   }
 
-  /** Cross-page link: one fact's claim version, reviews and evidence (`?fact=`). */
   function openFact(factID: string) {
-    // The hash is cleared: `f:<id>` came from a previous map pick and would win
-    // over the record param (`?fact=`) in the selection below.
     openView('graph', { params: { fact: factID }, hash: '' })
   }
 
-  /** Selection is a graph affordance: select the node (`f:`/`s:`/edge id). */
   function openGraphNode(nodeID: string) {
-    // One navigation, not two: `selectView()` + `select()` would emit two
-    // history entries and re-render the rail for a change that is a single
-    // view + hash.
     openView('graph', { hash: nodeID })
   }
 
   function refresh() {
-    // Board/projects and the inbox are the shell's shared chrome, so they always
-    // reload. The ledger is only pulled when the map is on screen: reopening 图谱
-    // revalidates it immediately, so refreshing another panel does not download
-    // it twice.
     if (graphActive) {
       graph.reload()
     }
@@ -738,8 +563,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     }
   }
 
-  /** The whole-project switch: stop deciding *and* stop the executors. The
-   *  canceled directions go back to pending, so resuming re-dispatches them. */
   async function toggleProject(resumeGoalID?: string) {
     if (!board) return
     const projectStopped = Boolean(board.project_paused || board.decider.paused)
@@ -792,8 +615,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         onOpenAuthorization={openAuthorization}
         onOpenGoal={openGoal}
         onLocateGuardrail={(target) =>
-          // The run id is unknown at the click: an approval names its session.
-          // The runs panel resolves it and reports when the call is not there.
           openView('runs', { tab: 'runs', params: { run: undefined, session: target.sessionID, call: target.callID } })
         }
         refreshGoalsSeq={goalRefreshSeq}
@@ -804,12 +625,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         onOpenWorker={openWorker}
         onNavigate={selectView}
         boardState={boardState}
-        // ProjectState's 图谱 entry opens the direction on the map (docs/34
-        // §1.2 contract: "ProjectState: 图谱"), unlike RunCenter's 状态 entry.
         onOpenIntent={(id) => openGraphNode(`s:${id}`)}
         onOpenRun={openRun}
-        // A fact is a record with an address now (`?fact=`), not a hash-only
-        // affordance: the report/premise links and this page all use one form.
         onOpenFact={openFact}
       />
     ) : view === 'evidence' ? (
@@ -846,24 +663,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       <ExecutionEnv tab={tab as TabID<'runtime'>} />
     ) : null
 
-  // One verdict for the buttons, from the backend action contract
-  // (internal/api/project_actions.go): the resume handler checks the same
-  // function, so a button that looks available and a request that comes back
-  // 409 can no longer disagree. 「已收口」 is that verdict too — "paused and every
-  // goal happens to be met" cannot tell a completion stand-by from a manual
-  // pause, which is why the shell no longer derives it. The old derivation stays
-  // only as the fallback for a board that predates the contract.
   const contract = board?.project_actions
   const resumeAction = contract?.actions.find((action) => action.id === 'resume')
   const pauseAction = contract?.actions.find((action) => action.id === 'pause')
   const paused = contract ? contract.state.paused : Boolean(board?.project_paused || board?.decider.paused)
-  // Say why it is paused instead of leaving the operator to guess: a completed
-  // goal, a provider failure, the operator's own pause, or a commander stop.
   const pauseReason = paused ? (contract?.state.reason ?? board?.decider.paused_reason ?? '') : ''
   const pauseKind = contract?.state.kind ?? board?.project_pause_kind ?? ''
   const finished = pauseKind === 'completion_standby' || pauseReason.includes('目标已完成')
-  // The commander's stop request is a machine code, not prose: it must stay
-  // visible in the banner and still be undone only by an explicit 「继续项目」.
   const currentGoal = board?.goals.open?.[0]
   const closeoutGoal = projectCloseoutGoal(board)
   const legacy = projectPauseState(board, finished)
@@ -879,26 +685,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       ? resumeAction.reason_code === 'nothing_to_continue' || pauseKind === 'completion_standby'
       : legacy.completionParked
     : false
-  // A closeout in flight is not "parked": resume resumes the closeout's outcome.
   const resumeBlocked = paused && resumeAction ? !resumeAction.enabled : false
   const resumeLabel = commanderStoodBy ? '继续当前目标' : '继续项目'
 
-  // The board counters are a quiet meta line, not chips: label at 11px ink-3,
-  // the number mono/tabular at ink-2, groups separated by a hairline. They sit
-  // on the header's lower row next to the snapshot/live/token meta, so the top
-  // row stays "what can I do" and never competes with the title.
-  //
-  // 图谱页例外：那一页自带「快照已载 / 实时 / tokens」同一条状态线，计数由
-  // GraphPanel 用同一个 BoardCounters 画在同一个容器里——分开注入会在 在跑 与
-  // 快照已载 之间留下一条对不齐的缝。
   const stats = view === 'overview' || view === 'graph' ? null : (
     <BoardCounters board={board} running={running} />
   )
 
-  // The project-wide controls ride in every page banner (ProjectChromeContext),
-  // so the kill switch is never buried in one view. One compact size (h-8) and
-  // one hierarchy: a single primary CTA (新建意图) on the right, the rest
-  // outline/ghost so the header has one thing to click first.
   const controls = (
     <>
       {commanderStoodBy && (
@@ -938,9 +731,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           </span>
         </Button>
       )}
-      {/* Occasional controls sit behind one grouped entry: close out, append a
-          goal after a closed engagement, run one round. None is a daily click,
-          and each keeps its state and validation on its own button. */}
+      { }
       {(closeoutGoal ||
         (paused && (projectClosed || finished) && (board?.goals.total ?? 0) > 0) ||
         (!paused && board?.decider.enabled)) && (
@@ -988,10 +779,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           </PopoverContent>
         </Popover>
       )}
-      {/* One saturated action per page: the graph page itself has no other
-          primary, so 新建意图 owns the accent there. Other pages have their own
-          page-level CTA (新建目标 / 下发 …), so the shared chrome stays out of
-          their header. */}
+      { }
       {view === 'graph' && (
         <Button
           size="sm"
@@ -1009,7 +797,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      {/* ---- left rail ---- */}
+      { }
       <ConsoleRail
         title="项目工作区"
         projectName={projectName || current}
@@ -1089,7 +877,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         </RailNavigation>
       </ConsoleRail>
 
-      {/* ---- main ---- */}
+      { }
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {transferReceipt && (
           <div className={`shrink-0 pt-4 ${pageGutter}`}>
@@ -1148,8 +936,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         pauseReason={pauseReason}
         onPartial={() => { setGoalRefreshSeq((n) => n + 1); refresh() }}
         onCompleted={() => {
-          // The goal exists now; the board (pause state) and the overview's own
-          // goals poll must both re-read, so "追加目标并继续" shows the result.
           setGoalRefreshSeq((n) => n + 1)
           refresh()
         }}
@@ -1160,8 +946,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         paused={paused}
         onOpenChange={(open) => { if (!open) setSealGoal(null) }}
         onSealed={() => {
-          // The board now says the goal is met; the banner switches to 已收口.
-          // The project deliberately stays paused: sealing is not resuming.
           setSealGoal(null)
           setGoalRefreshSeq((n) => n + 1)
           refresh()

@@ -103,8 +103,6 @@ func TestRunContextUnknownRun(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/runs/nope/context", nil)
 	req.SetPathValue("id", "nope")
 	rec := httptest.NewRecorder()
-	// A nil store must not panic the handler; the test store is cheap to build,
-	// so use a real empty one.
 	srv.Store, _ = store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	srv.runContext(rec, req)
 	if rec.Code != http.StatusNotFound {

@@ -81,9 +81,6 @@ func TestDismissOnlyTheGenericFallback(t *testing.T) {
 	}
 }
 
-// A direct concrete request reuses the generic fallback instead of adding a
-// second pending row; a second concrete request is a conflict, because only the
-// operator can resolve the first one.
 func TestCreateOperatorRequestReusesTheFallbackAndRejectsADuplicate(t *testing.T) {
 	s := open(t)
 	fallback, created, err := s.EnsureIdleOperatorRequest()

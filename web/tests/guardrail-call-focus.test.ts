@@ -7,8 +7,6 @@ import { createTestServer } from './helpers/vite.ts'
 import { guardrailCallEventIndex } from '../src/lib/guardrail.ts'
 import type { Event, GuardrailPending, GuardrailPendingItem } from '../src/lib/types.ts'
 
-// ---- the call id is answered exactly, never approximately -------------------
-
 function event(over: Partial<Event> = {}): Event {
   return { kind: 'tool_call', at: '2026-11-19T00:00:00Z', tool: 'shell.exec', ...over }
 }
@@ -21,7 +19,6 @@ test('a call id matches exactly one journal event, in either recorded shape', ()
   ]
   assert.equal(guardrailCallEventIndex(events, 'call-a'), 0)
   assert.equal(guardrailCallEventIndex(events, 'call-b'), 1)
-  // Same id with padding still matches; a prefix or a different id does not.
   assert.equal(guardrailCallEventIndex(events, ' call-c '), 2)
   assert.equal(guardrailCallEventIndex(events, 'call'), -1)
   assert.equal(guardrailCallEventIndex(events, 'call-d'), -1)
@@ -29,8 +26,6 @@ test('a call id matches exactly one journal event, in either recorded shape', ()
   assert.equal(guardrailCallEventIndex(events, '   '), -1)
   assert.equal(guardrailCallEventIndex([], 'call-a'), -1)
 })
-
-// ---- the approval row offers the jump only when it can land ----------------
 
 function item(over: Partial<GuardrailPendingItem> = {}): GuardrailPendingItem {
   return { operation_id: 'op_1', session_id: 'sess-abcdef1234567890', tool: 'browser.click', kind: 'tool', ...over }
@@ -99,8 +94,6 @@ test('without a call id the round stays approvable but not locatable', async () 
     renderer = create(React.createElement(GuardrailCard, { session: 'sess-abcdef1234567890', onLocateCall: () => {} }))
   })
   assert.equal(buttonWithText('在事件流里定位'), undefined)
-  // Approving stays available: the missing id is not a reason to withhold the
-  // decision, only to withhold the jump.
   assert.ok(buttonWithText('批准'))
   assert.ok(buttonWithText('拒绝'))
 })

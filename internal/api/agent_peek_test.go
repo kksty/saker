@@ -13,9 +13,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// writeRunEvents lays down a synthetic run journal. The tail endpoint reads the
-// same file dispatch writes, so a fixture file is enough to test its edges
-// without starting a harness.
 func (f *agentFixture) writeRunEvents(t *testing.T, runID string, n int) {
 	t.Helper()
 	dir := filepath.Join(f.srv.DataDir, "runs")
@@ -31,8 +28,6 @@ func (f *agentFixture) writeRunEvents(t *testing.T, runID string, n int) {
 	}
 }
 
-// A participant can peek at another run in its project: read-only, bounded,
-// no writes.
 func TestAgentPeekReturnsTailOfAnotherRunsEvents(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)
@@ -63,8 +58,6 @@ func TestAgentPeekReturnsTailOfAnotherRunsEvents(t *testing.T) {
 	}
 }
 
-// A bounded read must not become an unbounded one: lines over the ceiling is a
-// client error, and a traversal-shaped id is not a run id at all.
 func TestAgentPeekClampsLinesAndRejectsTraversal(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)
@@ -76,7 +69,6 @@ func TestAgentPeekClampsLinesAndRejectsTraversal(t *testing.T) {
 		t.Fatalf("oversized lines: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// A decoded %2F would otherwise let the id escape data/runs.
 	rec = f.call(t, f.srcID, http.MethodGet, "/api/runs/..%2F..%2Fsecret/events/tail", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("traversal: %d %s", rec.Code, rec.Body.String())
@@ -85,8 +77,6 @@ func TestAgentPeekClampsLinesAndRejectsTraversal(t *testing.T) {
 		t.Fatalf("traversal response leaked a journal: %s", rec.Body.String())
 	}
 
-	// A missing lines parameter falls back to the bounded default rather than
-	// erroring, so a plain `?` or no query is always safe to call.
 	rec = f.call(t, f.srcID, http.MethodGet, "/api/runs/"+run.ID+"/events/tail", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("default lines: %d %s", rec.Code, rec.Body.String())
@@ -102,8 +92,6 @@ func TestAgentPeekClampsLinesAndRejectsTraversal(t *testing.T) {
 	}
 }
 
-// The project boundary is the Store: a run that exists only in another
-// project's ledger is 404 here, even though the URL shape is valid.
 func TestAgentPeekUnknownRunIs404(t *testing.T) {
 	f := newAgentFixture(t)
 	f.makeLive(t)
@@ -123,9 +111,6 @@ func TestAgentPeekUnknownRunIs404(t *testing.T) {
 	}
 }
 
-// Like every participant handler, peek needs the run's identity: the hub
-// resolves the token before the handler is reached, and a bare mux call without
-// one is anonymous.
 func TestAgentPeekRequiresIdentity(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)
@@ -137,8 +122,6 @@ func TestAgentPeekRequiresIdentity(t *testing.T) {
 	}
 }
 
-// The console and the agent read the same file through the same helper; the
-// same N must produce the same events, or two observers of one run would disagree.
 func TestRunEventsAndAgentTailUseTheSameReader(t *testing.T) {
 	f := newAgentFixture(t)
 	run := f.makeLive(t)

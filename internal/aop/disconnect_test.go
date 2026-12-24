@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/ws"
 )
 
-// A close code is the host's own statement about why the stream ended. Only a
-// link-level death may restart the work; a deliberate close, and an
-// unexplained go-away that claims nothing, must not be read as one.
 func TestDisconnectClassReadsTheCloseCode(t *testing.T) {
 	cases := []struct {
 		name string

@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Withdrawal is the fact's only state since 4.1, and it is the one that must not
-// close a goal: an author who said "this record should not stand" cannot have the
-// same row counted as the goal's basis. The retired test used Status="rejected"
-// for this; rejection no longer exists, so withdrawing the cited row is the
-// reproduction.
 func TestWithdrawnFactCannotCloseGoal(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {

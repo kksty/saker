@@ -8,11 +8,6 @@ import (
 	"time"
 )
 
-// Goal coverage is an input to the work (the surface the operator declared)
-// plus an optional material/blind-spot census; none of it is a verdict. The
-// fields are JSON round-trip state and every one of them is optional: a goal
-// written before coverage existed must marshal without the new keys so an old
-// reader sees exactly the old row.
 func TestGoalCoverageScopeAndBlindSpotsJSONRoundTrip(t *testing.T) {
 	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	goal := Goal{
@@ -59,7 +54,6 @@ func TestGoalCoverageScopeAndBlindSpotsJSONRoundTrip(t *testing.T) {
 		t.Fatalf("receipt item key did not round-trip: %+v", back.Coverage.BlindSpots[0])
 	}
 
-	// A goal with no coverage declared must not gain empty keys on the wire.
 	empty, err := json.Marshal(Goal{ID: "g_old", Statement: "旧目标"})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +63,6 @@ func TestGoalCoverageScopeAndBlindSpotsJSONRoundTrip(t *testing.T) {
 			t.Fatalf("empty goal marshalled %q: %s", absent, empty)
 		}
 	}
-	// The receipt's new counters/lists follow the same rule.
 	receipt, err := json.Marshal(CoverageReceipt{At: at})
 	if err != nil {
 		t.Fatal(err)
@@ -81,9 +74,6 @@ func TestGoalCoverageScopeAndBlindSpotsJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// The form is a label, not a rewrite: an empty value stays undeclared (no read
-// helper turns it into observation), while an unknown value is rejected at
-// write time rather than silently becoming an observation.
 func TestNormalizeClaimFormAndOmittedStaysUndeclared(t *testing.T) {
 	if got := (Fact{}).ClaimForm; got != "" {
 		t.Fatalf("empty form was rewritten to %q", got)
@@ -107,9 +97,6 @@ func TestNormalizeClaimFormAndOmittedStaysUndeclared(t *testing.T) {
 	}
 }
 
-// The acceptance manifest and the nested manifest receipt are JSON round-trip
-// state like the rest of the goal row. A goal written before manifests existed
-// must marshal without the new keys, so an old reader sees exactly the old row.
 func TestGoalManifestAndReceiptJSONRoundTrip(t *testing.T) {
 	goal := Goal{
 		ID:        "g_manifest",
@@ -157,7 +144,6 @@ func TestGoalManifestAndReceiptJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round trip changed the goal:\n%+v\n%+v", goal, back)
 	}
 
-	// A pre-manifest goal serializes without any of the new keys.
 	legacy := Goal{ID: "g_legacy", Statement: "旧目标"}
 	legacyRaw, err := json.Marshal(legacy)
 	if err != nil {

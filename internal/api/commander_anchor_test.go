@@ -10,11 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A missing board anchor must fail the round visibly. Before this, the insertion
-// helper appended the section at the end of the prompt when no marker was found,
-// so a renamed board heading silently buried the instruction section. Now the
-// round fails with a machine-readable reason AND leaves a journal line, because
-// run.status=failed alone is invisible to a tail and to the failure watch.
 func TestMissingBoardAnchorFailsTheRoundVisibly(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	_, _, err := s.StartCommander(context.Background(), "## 本轮\nno board anchor here\n", false)

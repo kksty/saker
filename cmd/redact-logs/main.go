@@ -1,20 +1,3 @@
-// Command redact-logs is the one-off, operator-run cleanup for historical run
-// journals that may contain a provider key or the console token.
-//
-// The control plane now redacts secrets at the journal write point (task-13),
-// but logs written before that fix can still hold a credential. This tool is
-// deliberately explicit, not automatic: it scans only the run journals below
-// one data directory, never runs at start-up, never touches case evidence or
-// the ledger, and does not interpret event text. It replaces known secret
-// values (the operator's profile keys, the console token, extra --secret
-// values) with *** in both their raw and JSON-escaped forms.
-//
-// Safety contract:
-//
-//   - dry-run by default: without --apply nothing is written;
-//   - --backup keeps the first original as <file>.bak before the first write;
-//   - a line is only rewritten if the replacement keeps it valid JSON;
-//   - running it twice changes nothing the second time (idempotent).
 package main
 
 import (
@@ -33,26 +16,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// placeholder is what a secret becomes. It is plain ASCII inside a JSON string,
-// so the surrounding line stays valid.
 const placeholder = "***"
 
-// minSecretLen keeps one- or two-character values (which are not credentials)
-// from shredding every log line. It matches the control plane's redaction
-// threshold (internal/api/journal.go).
 const minSecretLen = 8
 
-// redactionPrefixLen is the shortest secret prefix this tool also redacts.
-//
-// A secret that reached a truncated field — the harness clips tool output to
-// 400 runes, and a model may print a key into a tool_result — survives as a
-// fragment (`sk-test-key-30` out of a longer key). A full-value match
-// cannot find that, and a leaked prefix is still key material, so the tool
-// replaces every prefix of a known secret from full length down to this one
-// (longest first, because a shorter prefix is contained in a longer one).
 const redactionPrefixLen = 12
 
-// config is the tool's resolved invocation.
 type config struct {
 	dataDir       string
 	harness       string
@@ -63,9 +32,6 @@ type config struct {
 	out           io.Writer
 }
 
-// secretPattern is one credential in every form a JSONL line can contain it.
-// escaped/raw run longest → shortest; probe* are the shortest forms, used as a
-// cheap "can this pattern occur at all" gate.
 type secretPattern struct {
 	escaped      []string
 	raw          []string
@@ -73,12 +39,11 @@ type secretPattern struct {
 	probeRaw     string
 }
 
-// report accumulates what one run saw and did.
 type report struct {
-	Files       int // journals scanned
-	Changed     int // journals that differ after redaction
-	ChangedLn   int // lines rewritten (or that would be, in dry-run)
-	Occurrences int // individual secret occurrences replaced
+	Files       int
+	Changed     int
+	ChangedLn   int
+	Occurrences int
 	Secrets     int
 	Backups     int
 	Warnings    []string
@@ -113,7 +78,6 @@ func main() {
 	}
 }
 
-// repeatedFlag collects a repeatable string flag.
 type repeatedFlag []string
 
 func (r *repeatedFlag) String() string { return strings.Join(*r, ",") }
@@ -123,8 +87,6 @@ func (f *repeatedFlag) Set(v string) error {
 	return nil
 }
 
-// defaultHarnessPath mirrors the control plane's default: SAKER_HARNESS_CONFIG,
-// then the harness's own user configuration.
 func defaultHarnessPath() string {
 	if p := strings.TrimSpace(os.Getenv("SAKER_HARNESS_CONFIG")); p != "" {
 		return p
@@ -136,7 +98,6 @@ func defaultHarnessPath() string {
 	return filepath.Join(home, ".cyber", "cyber.yaml")
 }
 
-// run is main without the process exit, so tests can drive it directly.
 func run(cfg config) error {
 	if cfg.out == nil {
 		cfg.out = io.Discard
@@ -160,8 +121,6 @@ func run(cfg config) error {
 	fmt.Fprintf(cfg.out, "redact-logs: data=%s harness=%s secrets=%d mode=%s backup=%t delete_backups=%t\n",
 		dataDir, displayPath(cfg.harness), len(patterns), mode, cfg.backup, cfg.deleteBackups)
 	if len(patterns) == 0 {
-		// Deleting the rollback copies without a known secret set would mean
-		// deleting them on faith: refuse rather than pretend to have verified.
 		if cfg.deleteBackups {
 			fmt.Fprintln(cfg.out, "redact-logs: 警告：.bak 是清理前的原始日志，仍含密钥/前缀。删除前必须先在 provider 侧轮换/吊销该 key。")
 			return errors.New("没有已知 secret：无法验证 *.jsonl 已清理干净，拒绝删除 .bak")
@@ -211,18 +170,9 @@ func run(cfg config) error {
 	return nil
 }
 
-// backupReminder is printed before anything destructive happens to the rollback
-// copies. Redaction removes copies of a credential from logs; it never removes
-// the credential itself from the provider.
 const backupReminder = "警告：.bak 是清理前的原始日志，仍含完整 key/前缀。" +
 	"删除前请先在 provider 侧轮换/吊销该 key（脱敏≠轮换）；删除不可恢复。"
 
-// handleDeleteBackups is the verification-gated `.bak` cleanup.
-//
-// Safety contract: the backups may only be removed when a fresh scan of the
-// *current* run journals reports zero secret occurrences. Any residual hit, an
-// unreadable journal, or an empty secret set means "cannot prove the logs are
-// clean", which is a refusal with a non-zero exit — never a best-effort delete.
 func handleDeleteBackups(cfg config, dataDir string, patterns []secretPattern) error {
 	fmt.Fprintf(cfg.out, "redact-logs: %s\n", backupReminder)
 	files, err := discoverJournals(dataDir)
@@ -261,10 +211,6 @@ func handleDeleteBackups(cfg config, dataDir string, patterns []secretPattern) e
 	return nil
 }
 
-// scanResidual re-reads the current journals and counts remaining secret
-// occurrences. It is the "verify" half of --delete-backups: it must count what
-// is actually still on disk, not what a rewrite would change (an unredactable
-// line is skipped by apply but is still a leak).
 func scanResidual(files []string, patterns []secretPattern) (hitFiles, occurrences int, err error) {
 	for _, path := range files {
 		data, readErr := os.ReadFile(path)
@@ -273,8 +219,6 @@ func scanResidual(files []string, patterns []secretPattern) (hitFiles, occurrenc
 		}
 		found := 0
 		for _, pattern := range patterns {
-			// Every occurrence of any longer form contains the shortest form, so
-			// counting that one avoids double-counting overlapping prefixes.
 			count := bytes.Count(data, []byte(pattern.probeEscaped))
 			if pattern.probeRaw != "" && pattern.probeRaw != pattern.probeEscaped {
 				if rawCount := bytes.Count(data, []byte(pattern.probeRaw)); rawCount > count {
@@ -291,11 +235,6 @@ func scanResidual(files []string, patterns []secretPattern) (hitFiles, occurrenc
 	return hitFiles, occurrences, nil
 }
 
-// collectSecrets gathers every credential this data directory might have used:
-// the harness profile keys (main key + api_keys pool + flat key), the console
-// token, and operator-supplied extras. Notes explain a skipped source; they are
-// informational, never fatal: a cleanup tool must still work on a partially
-// restored data directory.
 func collectSecrets(harnessPath, dataDir string, extra []string) ([]string, []string) {
 	var out []string
 	var notes []string
@@ -339,8 +278,6 @@ func collectSecrets(harnessPath, dataDir string, extra []string) ([]string, []st
 	return out, notes
 }
 
-// harnessKeys is the part of the harness YAML this tool reads. Unknown fields
-// are ignored: the file belongs to the harness, not to this tool.
 type harnessKeys struct {
 	LLM struct {
 		APIKey    string `yaml:"api_key"`
@@ -352,8 +289,6 @@ type harnessKeys struct {
 	} `yaml:"llm"`
 }
 
-// profileKeysFromHarness reads the main key and the whole api_keys pool of
-// every profile, plus the flat llm.api_key some deployments still use.
 func profileKeysFromHarness(path string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -376,8 +311,6 @@ func profileKeysFromHarness(path string) ([]string, error) {
 	return out, nil
 }
 
-// buildPatterns precompiles each value into its full form and every prefix down
-// to redactionPrefixLen, longest first. One entry per secret.
 func buildPatterns(values []string) []secretPattern {
 	patterns := make([]secretPattern, 0, len(values))
 	seen := map[string]bool{}
@@ -391,8 +324,6 @@ func buildPatterns(values []string) []secretPattern {
 		for _, prefix := range valuePrefixes(value) {
 			pattern.escaped = append(pattern.escaped, jsonEscapedInner(prefix))
 			if !strings.ContainsAny(prefix, "\\\"\n\r\t") {
-				// A prefix with JSON-special characters can only appear escaped
-				// inside a valid JSON line; replacing the raw form could break it.
 				pattern.raw = append(pattern.raw, prefix)
 			}
 		}
@@ -403,8 +334,6 @@ func buildPatterns(values []string) []secretPattern {
 	return patterns
 }
 
-// valuePrefixes returns the value and every prefix down to redactionPrefixLen
-// bytes, longest first. Prefixes that would split a UTF-8 rune are skipped.
 func valuePrefixes(value string) []string {
 	out := []string{value}
 	for l := len(value) - 1; l >= redactionPrefixLen; l-- {
@@ -424,8 +353,6 @@ func lastString(values []string) string {
 	return values[len(values)-1]
 }
 
-// jsonEscapedInner returns value as it appears between the quotes of a JSON
-// string.
 func jsonEscapedInner(value string) string {
 	encoded, err := json.Marshal(value)
 	if err != nil || len(encoded) < 2 {
@@ -434,8 +361,6 @@ func jsonEscapedInner(value string) string {
 	return string(encoded[1 : len(encoded)-1])
 }
 
-// discoverJournals lists the run journals of one data directory. Case evidence,
-// the ledger and generated host configs are intentionally left alone.
 func discoverJournals(dataDir string) ([]string, error) {
 	return globFiles([]string{
 		filepath.Join(dataDir, "runs", "*.jsonl"),
@@ -443,9 +368,6 @@ func discoverJournals(dataDir string) ([]string, error) {
 	})
 }
 
-// discoverBackups lists the rollback copies of the run journals. `.bak` files
-// under case evidence or anywhere else are not this tool's business: only the
-// run journals it may have rewritten have a backup.
 func discoverBackups(dataDir string) ([]string, error) {
 	return globFiles([]string{
 		filepath.Join(dataDir, "runs", "*.jsonl.bak"),
@@ -453,8 +375,6 @@ func discoverBackups(dataDir string) ([]string, error) {
 	})
 }
 
-// globFiles expands the given patterns, keeping regular files only and sorting
-// the result so output is stable between runs.
 func globFiles(patterns []string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
@@ -476,10 +396,6 @@ func globFiles(patterns []string) ([]string, error) {
 	return out, nil
 }
 
-// redactFile rewrites one journal if (and only if) a secret occurs in it.
-// changed reports whether the file differs; lines/occurrences count what was
-// replaced. A line whose replacement would not be valid JSON is left unchanged
-// and reported as a warning instead of being corrupted.
 func redactFile(path string, patterns []secretPattern, apply, backup bool) (changed bool, lines, occurrences int, warnings []string, err error) {
 	original, err := os.ReadFile(path)
 	if err != nil {
@@ -514,10 +430,6 @@ func redactFile(path string, patterns []secretPattern, apply, backup bool) (chan
 	return true, lines, occurrences, warnings, nil
 }
 
-// redactLines applies the patterns line by line. Only the JSON-escaped form is
-// replaced inside a line (that is how a raw string appears in JSON); each
-// candidate line is re-validated, and an invalid result is skipped with a
-// warning rather than written.
 func redactLines(data []byte, patterns []secretPattern) (out []byte, lines, occurrences int, warnings []string) {
 	text := string(data)
 	hadTrailingNewline := strings.HasSuffix(text, "\n")
@@ -536,7 +448,7 @@ func redactLines(data []byte, patterns []secretPattern) (out []byte, lines, occu
 		for _, pattern := range patterns {
 			if !strings.Contains(next, pattern.probeEscaped) &&
 				(pattern.probeRaw == "" || !strings.Contains(next, pattern.probeRaw)) {
-				continue // no form of this secret can be in this line
+				continue
 			}
 			for _, form := range pattern.escaped {
 				if strings.Contains(next, form) {
@@ -571,7 +483,6 @@ func redactLines(data []byte, patterns []secretPattern) (out []byte, lines, occu
 	return out, lines, occurrences, warnings
 }
 
-// writeFileAtomic replaces a file without leaving a half-written journal.
 func writeFileAtomic(path string, data []byte) error {
 	info, err := os.Stat(path)
 	mode := os.FileMode(0o600)
@@ -589,8 +500,6 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// displayPath keeps the log line short: the absolute path is already printed as
-// data=, and harness is often the home directory.
 func displayPath(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {

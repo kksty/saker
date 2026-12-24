@@ -1,13 +1,5 @@
 package api
 
-// Session health from the worker's own event stream.
-//
-// The fixture emits the exact status shapes the AOP executor decodes: a typed
-// compact_start/compact_end boundary, a compact_error, and eval_end verdicts
-// interleaved with an eval_error that carries no verdict. Saker must count only
-// completed compactions and only judged eval rounds, expose them on the live
-// board, and record a handoff recommendation without touching the run.
-
 import (
 	"context"
 	"fmt"
@@ -36,13 +28,10 @@ func (e *sessionHealthExec) Run(ctx context.Context, req executor.Request, emit 
 		Compact: &executor.CompactInfo{TokensBefore: 284000, TokensAfter: 22000, KeptMessages: 9}})
 	emit(executor.Event{Kind: executor.KindStatus, State: "eval_end", At: base.Add(2 * time.Minute),
 		EvalRound: 1, EvalMaxRounds: 3, EvalPass: executor.BoolPtr(false), EvalReason: "还缺证据"})
-	// A failed compaction is not a compaction that happened; it must not move
-	// the counter or the timestamp.
 	emit(executor.Event{Kind: executor.KindStatus, State: "compact_error", At: base.Add(3 * time.Minute),
 		Compact: &executor.CompactInfo{Error: "provider refused"}})
 	emit(executor.Event{Kind: executor.KindStatus, State: "compact_end", At: base.Add(4 * time.Minute),
 		Compact: &executor.CompactInfo{TokensBefore: 69000, TokensAfter: 22000, KeptMessages: 6}})
-	// eval_error carries no verdict: it must not extend the dry-round count.
 	emit(executor.Event{Kind: executor.KindStatus, State: "eval_error", At: base.Add(5 * time.Minute),
 		EvalRound: 2, EvalMaxRounds: 3, EvalError: "timeout"})
 	emit(executor.Event{Kind: executor.KindStatus, State: "eval_end", At: base.Add(6 * time.Minute),
@@ -69,7 +58,7 @@ func sessionHealthServer(t *testing.T, ex executor.Executor) (*Server, *store.St
 	t.Cleanup(func() {
 		s.CancelAll()
 		s.WaitIdle(5 * time.Second)
-		time.Sleep(150 * time.Millisecond) // let the run log handle close on Windows
+		time.Sleep(150 * time.Millisecond)
 		_ = st.Close()
 	})
 	return s, st
@@ -109,7 +98,6 @@ func TestSessionHealthEventStreamDrivesPulseAttentionAndRecommendation(t *testin
 		t.Fatalf("handoff reasons = %v", r.HandoffReasons)
 	}
 
-	// The live board is what the commander's round input is built from.
 	v := board.Build(st, 20)
 	if len(v.Running) != 1 || v.Running[0].Pulse == nil {
 		t.Fatalf("running = %+v", v.Running)
@@ -129,8 +117,6 @@ func TestSessionHealthEventStreamDrivesPulseAttentionAndRecommendation(t *testin
 		t.Fatalf("attention detail = %q", v.RunAttention[0].Detail)
 	}
 
-	// A declared fact is progress, not an acceptance verdict: the counters and
-	// the attention stay, and the next round still sees the lossy session.
 	if _, err := st.AddFact(model.Fact{IntentID: in.ID, Title: "运行中声明的发现"}); err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +138,6 @@ func TestSessionHealthEventStreamDrivesPulseAttentionAndRecommendation(t *testin
 	}
 }
 
-// A continued run inherits the session's counters; a fresh session starts at
-// zero. This is what makes "this session compacted twice" visible across the
-// run boundary.
 func TestPlanRunSeedsSessionHealthOnlyWhenContinuing(t *testing.T) {
 	s, st := sessionHealthServer(t, &sessionHealthExec{})
 	in, err := st.CreateIntent(model.Intent{Title: "续跑"})
@@ -195,8 +178,6 @@ func TestPlanRunSeedsSessionHealthOnlyWhenContinuing(t *testing.T) {
 	}
 }
 
-// The continuation brief carries the measured session state, including the
-// handoff hint. It states facts; it must not turn them into an order.
 func TestContinuePromptCarriesSessionState(t *testing.T) {
 	s := &Server{}
 	started := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
@@ -229,8 +210,6 @@ func TestContinuePromptCarriesSessionState(t *testing.T) {
 		}
 	}
 
-	// Old rows have the boolean but no count, and rows without a verdict must
-	// not invent one.
 	old := model.Run{ID: "r_old", Status: model.RunDone, StartedAt: started, EndedAt: &ended,
 		ContextTokens: 90000, ContextWindow: 128000, Compacted: true}
 	oldPrompt := s.continuePrompt(model.Intent{ID: "in_x", Title: "继续"}, old, "", "")

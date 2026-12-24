@@ -19,9 +19,6 @@ func editBody(version any, fields map[string]any) map[string]any {
 	return body
 }
 
-// The operator can fix the text of a direction that has never been dispatched.
-// The response and the stored row carry the new version and editor; stale
-// editors get a conflict with the current row, not a silent overwrite.
 func TestEditIntentPlanAPIRejectsStaleAndInvalidEdits(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := p.Store.CreateIntent(model.Intent{Title: "旧标题", Description: "旧说明", Eval: "旧验收"})
@@ -75,8 +72,6 @@ func TestEditIntentPlanAPIRejectsStaleAndInvalidEdits(t *testing.T) {
 	}
 }
 
-// Once a run holds the direction, the text is history: the API says so with a
-// stable code and the current row, and points nowhere near a silent rewrite.
 func TestEditIntentPlanAPIRejectsARunningDirection(t *testing.T) {
 	s, _, in := newSteerServer(t)
 
@@ -95,8 +90,6 @@ func TestEditIntentPlanAPIRejectsARunningDirection(t *testing.T) {
 	}
 }
 
-// The console attributes a command to the commander through the gate-stamped
-// header; the edit records the same identity, not a blanket "operator".
 func TestEditIntentPlanRecordsTheCommanderAsEditor(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := p.Store.CreateIntent(model.Intent{Title: "旧标题"})

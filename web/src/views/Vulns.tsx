@@ -55,25 +55,13 @@ import { navigate } from '@/lib/navigation'
 import type { ProjectInfo, VulnEntry, VulnExportFormat, VulnLabel, VulnReview } from '@/lib/types'
 import { vulnReviewBinding, vulnReviewBindingBadge, vulnReviewBindingNote } from '@/lib/vuln-review'
 
-/** Select sentinel: Radix forbids an empty value, "" means "no filter". */
 const ALL_PROJECTS = '__all'
 const PAGE_SIZE_OPTIONS = [50, 100, 200, 500] as const
 const DEFAULT_PAGE_SIZE = 200
 
-/**
- * How long the page keeps refreshing after a review batch was queued. Reviews are
- * real model runs and take minutes; the server has no "how many are left" read,
- * so the page cannot know when the project is done — it refreshes for a bounded
- * window and then says so instead of guessing.
- */
 const BATCH_POLL_MS = 20_000
 const BATCH_POLL_LIMIT = 30
 
-/**
- * Shared dropdown menu for choosing an operator classification label. Used in
- * three places (row badge, batch bar, detail sheet). Selection closes the menu
- * via Radix defaults and delegates the API call to `onPick`.
- */
 export function LabelMenu({
   value,
   onPick,
@@ -90,9 +78,7 @@ export function LabelMenu({
       <DropdownMenuTrigger asChild disabled={disabled}>
         {children}
       </DropdownMenuTrigger>
-      {/* The menu renders in a portal but React events still bubble through the
-          component tree: without this guard picking a label (未处理/处理中/…)
-          reached the row's onClick and opened the detail sheet as well. */}
+      { }
       <DropdownMenuContent
         align="start"
         className="z-[60]"
@@ -114,29 +100,6 @@ export function LabelMenu({
   )
 }
 
-/**
- * The vulnerability library has one backing store (`data/vulns`, D34) and two
- * readers:
- *
- * - `/g/?view=vulns` — the instance library, filterable by project. Filters
- *   (project, label, severity, sort, page) live in the URL so views are linkable.
- * - `/p/<id>/?view=vulns` — the project page, which is the same library locked
- *   to that project. It is a filtered read, not a per-project copy: the library
- *   stays outside the project, so deleting the project leaves its entries in the
- *   global library as `orphaned`, visible only from the instance page.
- *
- * Filtering, facet counts (`by_label` / `by_severity`), sorting, and pagination
- * all happen on the server. `label` is an operator-only classification: project
- * agents cannot see it, and report generation does not read it.
- *
- * A row is a summary, not the whole conclusion. The list response already
- * carries the full doc (repro command, request/response packets), the evidence
- * copies and the verifier judgment bound to the current assertion (if any), so
- * the detail sheet needs no extra request — "what the row says" and "what the
- * detail says" can never disagree.
- * The open row is named in the URL (`?vuln=<library id>`): the view stays
- * linkable and headless verification can open one directly.
- */
 export function Vulns({
   projects = [],
   lockedProject = '',
@@ -147,14 +110,7 @@ export function Vulns({
   const locked = lockedProject !== ''
   const [q, setQ] = useState('')
   const query = useDebounced(q, 250)
-  // Default stays 200 so `?vuln=<id>` deep links keep resolving on the first page.
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
-  // Narrow screens keep the primary filters (search, project, severity) in the
-  // first viewport and put tags, sort, page size and export behind one
-  // disclosure. The layout is CSS (`sm:`), so desktop always shows every
-  // control and a render without a window (SSR/tests) has no viewport default
-  // to get wrong. When active, the summary row stays outside the fold and names
-  // what is selected even while the secondary controls are collapsed.
   const [moreOpen, setMoreOpen] = useState(false)
   const moreFiltersID = useId()
 
@@ -162,9 +118,6 @@ export function Vulns({
   const params = new URLSearchParams(location.search)
   const project = params.get('project') ?? ''
   const scope = locked ? lockedProject : project
-  // label, severity, and sort are forwarded verbatim so invalid URL values
-  // surface as 400 from the server; page is parsed as a positive integer
-  // (falling back to 1) because pagination controls need a numeric page index.
   const label = params.get('label') ?? ''
   const severity = params.get('severity') ?? ''
   const sort = params.get('sort') ?? ''
@@ -191,8 +144,6 @@ export function Vulns({
   const bySeverity = list.data?.by_severity ?? {}
   const pages = Math.max(1, Math.ceil(matched / pageSize))
 
-  // Show severity chips only when at least one entry in the current project+q
-  // scope carries a severity grade.
   const severityScopeTotal = Object.values(bySeverity).reduce((sum, n) => sum + n, 0)
   const hasSeverity = severityScopeTotal > (bySeverity.none ?? 0)
   const labelScopeTotal = Object.values(byLabel).reduce((sum, n) => sum + n, 0)
@@ -202,32 +153,22 @@ export function Vulns({
   const labelText = label ? vulnLabelText(label) : ''
   const sortText = sort === 'severity' ? '按等级' : sort === 'time' ? '按时间' : sort
 
-  // 详情用库内 id 记录「打开的是哪一条」，再从最新的 rows 派生：批量/复核轮询刷新
-  // 后，面板会自己换成新的复核结论，而不是停在打开那一刻的快照。
   const selectedId = params.get('vuln') ?? ''
   const selected = selectedId ? (rows.find((v) => v.id === selectedId) ?? null) : null
 
-  // 证据副本点开走与「证据」页同一个预览面板：阅读不是下载，也不离开漏洞页。
-  // 库内证据只有库内相对路径，没有 ledger 行，所以由路径构造预览来源。
   const [evidencePreview, setEvidencePreview] = useState<PreviewFile | null>(null)
 
-  // 批量选择与打标状态。
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
   const [labelBusy, setLabelBusy] = useState(false)
   const [labelNote, setLabelNote] = useState('')
   const [labelError, setLabelError] = useState('')
 
-  // 行内复核：点击只是排一次真实的复核 run（结论写成一条核验记录，不改事实），所以按 id
-  // 记录请求在途/已接受；已接受的显示「已排队」。
   const [verifyRows, setVerifyRows] = useState<Record<string, 'busy' | 'queued'>>({})
   const [verifyError, setVerifyError] = useState('')
-  // 头部「一键复核」只在列表收窄到一个项目时出现：批量接口是项目作用域的，
-  // 实例级总库没有 /p/<id> 前缀。
   const [batchNote, setBatchNote] = useState('')
   const [batchBusy, setBatchBusy] = useState(false)
   const [batchActive, setBatchActive] = useState(false)
 
-  /** 统一写 URL 参数：保留 view=vulns，空值删除、非空写入。 */
   function writeParams(patch: Record<string, string>) {
     const next = new URLSearchParams(window.location.search)
     next.set('view', 'vulns')
@@ -238,8 +179,6 @@ export function Vulns({
     navigate(`${window.location.pathname}?${next.toString()}`, true)
   }
 
-  // 复核与打标提示属于「当前选中的那个项目」：实例库切换项目筛选时，上一个项目的
-  // 提示与轮询不能跟着搬到下一个项目。
   useEffect(() => {
     setBatchNote('')
     setBatchActive(false)
@@ -249,23 +188,16 @@ export function Vulns({
     setLabelError('')
   }, [scope])
 
-  // 筛选/搜索/翻页变化时清空已选集合，因为选中项可能已不在当前页。
   useEffect(() => {
     setCheckedIds(new Set())
   }, [query, scope, label, severity, sort, page, pageSize])
 
-  // 只在「本次请求的响应」确实越界时才回第 1 页：不能直接拿 page > pages 判断，
-  // 否则浏览器后退/前进到 ?page=5 时会拿到上一份窄筛选的旧 list.data，在 page=5
-  // 还没发出请求前就把它清回第 1 页。用 page <= pages 而不是 matched === 0，
-  // 这样零命中且停在第 2 页以上时也会回到第 1 页，不会出现「第 3 / 1 页」。
   useEffect(() => {
     if (!list.data || list.data.page !== page || rows.length > 0 || page <= pages) return
     writeParams({ page: '', vuln: '' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list.data, page, rows.length, pages])
 
-  // 批量/单条复核跑的是真实的复核 run，一跑就是几分钟；期间每 20 秒重拉一次列表，
-  // 让新的核验记录自己出现。按时间封顶（30 × 20s = 10 分钟），到时停刷新并明说。
   useEffect(() => {
     if (!batchActive) return
     let polls = 0
@@ -283,7 +215,6 @@ export function Vulns({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [batchActive, scope])
 
-  // 搜索或刷新把打开的那条筛出结果时，清掉 URL 里的 ?vuln= 指针。
   useEffect(() => {
     if (!selectedId || selected || !list.data) return
     writeParams({ vuln: '' })
@@ -467,13 +398,7 @@ export function Vulns({
       {labelNote && <Callout tone="info" className="mb-3">{labelNote}</Callout>}
       {labelError && <Callout tone="destructive" className="mb-3">{labelError}</Callout>}
 
-      {/* 筛选工具条：
-          桌面（sm 及以上）保持原来的三行——搜索/项目/排序/每页/导出/页码状态，
-          等级，标签；所有控件始终展开。
-          窄屏只把搜索、项目、等级留在外面，标签、排序、每页条数与导出收进
-          「更多筛选」折叠区；当前筛选摘要与清除入口留在外面，收起时也能看到
-          选了什么。断点走 CSS（sm:），不量像素：桌面始终是展开态，无 window 的
-          渲染也没有需要猜的视口默认值；放不下就换行，绝不横向滚动。 */}
+      { }
       <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="vuln-filters">
         <div className="relative order-1 w-full min-w-[180px] sm:order-none sm:w-[240px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
@@ -511,8 +436,7 @@ export function Vulns({
             </SelectContent>
           </Select>
         )}
-        {/* 折叠区。窄屏：收起 hidden、展开 flex（占满一行）。桌面：sm:contents
-            让排序/每页/导出回到第一行、标签在等级之后独占一行，保持原有完整展示。 */}
+        { }
         <div
           id={moreFiltersID}
           data-testid="vuln-more-filters-panel"
@@ -826,27 +750,21 @@ export function Vulns({
                     </div>
 
                     {v.summary && (
-                      // 列表只负责扫读：摘要压成两行，完整内容在详情面板里。
                       <div className="mt-1 line-clamp-2 break-words text-[12px] leading-relaxed text-ink-2">
                         {v.summary}
                       </div>
                     )}
                     {reviewBinding === 'bound' && v.review && v.review.verdict !== 'pass' && (
-                      // 不打开面板也能看到「为什么没过」，不留下只有「复核未通过」一个词。
-                      // 记录没写说明时说「未写理由」，不把状态枚举当成模型理由。
                       <div className="saker-break mt-1 text-[12px] leading-relaxed text-warning">
                         复核未通过：{oneLine(v.review.notes, 80) || '记录没有写理由'}
                       </div>
                     )}
                     {(v.evidence ?? []).length > 0 && (
-                      // 列表只露前三个证据：一行一条结论，全部证据和文件路径在详情面板里。
-                      // 点击是预览（与「证据」页一致），不是把原始字节丢给新标签页或下载。
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                         {v.evidence!.slice(0, 3).map((p) => (
                           <button
                             key={p}
                             type="button"
-                            // 行本身可点开详情，证据按钮不能顺带触发它。
                             onClick={(e) => {
                               e.stopPropagation()
                               setEvidencePreview(vulnEvidencePreviewFile(p))
@@ -881,7 +799,6 @@ export function Vulns({
                         size="xs"
                         variant="outline"
                         disabled={verifyRows[v.id] !== undefined}
-                        // 行本身可点开详情，行内动作不能顺带触发它。
                         onClick={(e) => {
                           e.stopPropagation()
                           void verifyRow(v)
@@ -930,7 +847,7 @@ export function Vulns({
         }}
         onPreviewEvidence={(path) => setEvidencePreview(vulnEvidencePreviewFile(path))}
       />
-      {/* 预览叠在详情之上：关闭预览仍回到同一条漏洞，不读写 ?vuln=。 */}
+      { }
       <EvidencePreview
         file={evidencePreview}
         onOpenChange={(open) => {
@@ -941,13 +858,6 @@ export function Vulns({
   )
 }
 
-/**
- * 列表行里只给「核验过但没通过（缺证据）」补一个小标：pass/reject 已经写在
- * 详情里的核验记录列表中，行上不再重复状态结论。
- */
-/** A copied value without a provenance state (old library entry or old server)
- *  must not read as an explicit declaration; only a known declared state stays
- *  unmarked. */
 function sourceProvenanceNote(state?: string): string {
   if (state === 'legacy_unrecorded') return '（历史兼容，未确认显式声明）'
   if (!state) return '（来源未记录）'
@@ -966,14 +876,6 @@ function ReviewChip({ review }: { review: VulnReview }) {
   )
 }
 
-/**
- * 一条漏洞的完整详情。面板数据全部来自列表响应本身（list endpoint 已带全量
- * doc/summary），打开不额外发请求，也就不会出现列表与详情两个版本。
- *
- * 阅读顺序：标题 + 状态 → 元信息（mono，两列）→ 复核结果 → 摘要 → 详情/复现
- * （MiniMarkdown）→ 证据（每行 mono + 预览 + 下载）→ 底部动作。分区之间用
- * hairline + 16px，分区内部 8–12px。
- */
 function VulnSheet({
   vuln,
   verifyState,
@@ -997,8 +899,6 @@ function VulnSheet({
   const reviewBinding = vuln ? vulnReviewBinding(vuln) : 'none'
   const evidence = vuln?.evidence ?? []
   const dropped = vuln?.evidence_dropped ?? []
-  // 项目还在才给事实图链接：orphaned 条目背后没有项目页可打开。图里的节点 id
-  // 带类型前缀（f:<事实 id>），hash 必须照它的选法写，否则打开后不会选中。
   const graphHref =
     vuln && vuln.project_id && !vuln.orphaned
       ? `/p/${encodeURIComponent(vuln.project_id)}/?view=graph#${encodeURIComponent(
@@ -1047,8 +947,7 @@ function VulnSheet({
               </div>
             </SheetHeader>
 
-            {/* Radix 的 ScrollArea 用 table 布局撑宽水平滚动；这里只有纵向滚动，
-                长路径/长命令行不该把内容顶成一条 15k 宽的窄条，按块级排版。 */}
+            { }
             <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
               <div className="min-w-0 space-y-4 px-5 py-4">
                 <section className="space-y-2">
@@ -1284,7 +1183,6 @@ function VulnSheet({
   )
 }
 
-/** 详情面板里的一格元信息（dl > div > dt/dd，HTML5 允许这种包法）。 */
 function MetaItem({
   label,
   mono,

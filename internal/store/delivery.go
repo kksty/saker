@@ -6,29 +6,12 @@ import (
 	"time"
 )
 
-// A pending context delivery is replayed verbatim until the model acknowledges
-// it. Replay is not retry: without a schedule, a model that never calls
-// context/ack makes the heartbeat buy a full global round forever (288 a day),
-// and the logs still look healthy. The delivery therefore records how many
-// times it was shown and when it may be shown again; the heartbeat consults
-// that schedule instead of the bare existence of the delivery.
 const (
-	// DeliveryRetryBase is the delay after the first unacknowledged showing:
-	// one heartbeat pays the first retry, then each further attempt doubles.
-	DeliveryRetryBase = 5 * time.Minute
-	// DeliveryRetryMax caps the backoff so an unacknowledged delivery is still
-	// eventually re-presented, not abandoned.
-	DeliveryRetryMax = time.Hour
-	// DeliveryPointerAfter is how many full showings a delivery may take before
-	// the round gets its identity and a change summary instead of the same page
-	// again. The model must still read the context through the API and ACK; only
-	// the repeated payload degrades, never the acknowledgement requirement.
+	DeliveryRetryBase    = 5 * time.Minute
+	DeliveryRetryMax     = time.Hour
 	DeliveryPointerAfter = 3
 )
 
-// DeliveryRetryDelay is the backoff before the attempt-th presentation may be
-// repeated. attempts is the number of showings already made, so the first retry
-// waits DeliveryRetryBase.
 func DeliveryRetryDelay(attempts int) time.Duration {
 	if attempts <= 0 {
 		return 0
@@ -50,20 +33,11 @@ type Delivery struct {
 	Payload          json.RawMessage `json:"payload"`
 	AttentionThrough uint64          `json:"attention_through,omitempty"`
 	NativeThrough    uint64          `json:"native_through,omitempty"`
-	// Attempts counts the rounds that were handed this delivery without it
-	// being acknowledged. NextRetry is the earliest time the heartbeat may
-	// present it again; a zero NextRetry on memory written before this field
-	// existed means "due now", never "never".
-	Attempts     int       `json:"attempts,omitempty"`
-	NextRetry    time.Time `json:"next_retry,omitempty"`
-	LastShownRun string    `json:"last_shown_run,omitempty"`
+	Attempts         int             `json:"attempts,omitempty"`
+	NextRetry        time.Time       `json:"next_retry,omitempty"`
+	LastShownRun     string          `json:"last_shown_run,omitempty"`
 }
 
-// NoteDeliveryShown records one round presenting a pending delivery and
-// schedules the next retry. It is presentation bookkeeping, not a read: GET
-// /api/context does not call it, so inspecting the context never moves the
-// schedule. The pending payload is unchanged: the same delivery identity is
-// replayed until ACK.
 func (s *Store) NoteDeliveryShown(name, id string, at time.Time) (Delivery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -92,9 +66,6 @@ func (s *Store) NoteDeliveryShown(name, id string, at time.Time) (Delivery, erro
 	return d, nil
 }
 
-// BindCommanderDeliveryRun records the actual purpose run before its executor
-// starts. An ACK or replacement between preparation and launch must not bind an
-// old prompt to a different delivery. This does not count a second attempt.
 func (s *Store) BindCommanderDeliveryRun(id, runID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,16 +100,10 @@ func (s *Store) BindCommanderDeliveryRun(id, runID string) error {
 	return s.flushNoRev("memory")
 }
 
-// deliveryDue reports whether a pending delivery's retry backoff has elapsed.
-// A delivery that was never shown is due: it exists because no round has handed
-// it to the model yet.
 func deliveryDue(d Delivery, at time.Time) bool {
 	return d.NextRetry.IsZero() || !at.Before(d.NextRetry)
 }
 
-// BindCommanderDelivery ties explicit context ACK to the global event references
-// in that prompt. A failed transport does not consume them; a later explicit ACK
-// can, without altering any fact/claim or asserting external execution.
 func (s *Store) BindCommanderDelivery(id string, batch AttentionBatch) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

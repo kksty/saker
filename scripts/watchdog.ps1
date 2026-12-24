@@ -1,5 +1,3 @@
-# Read-only project observer. The deployment's process supervisor owns process
-# restarts. Saker owns project reconciliation and resume.
 param(
     [string]$Project = "",
     [string]$DataDir = "data",
@@ -97,7 +95,6 @@ if ($SelfTest) {
     $now = [datetime]::UtcNow
     $stale = $now.AddMinutes(-20)
     $fresh = $now.AddMinutes(-1)
-    # Even a fresh manifest cannot establish API availability.
     if ((Get-Verdict $now $fresh $true "restart_pause" $null 10).State -ne "unverified") { throw "API 不可达必须记录为未核实" }
     if ((Get-Verdict $now $stale $false "" 1 10).State -ne "active") { throw "静默时保留在途记录" }
     if ((Get-Verdict $now $stale $false "" 0 10).State -ne "stalled") { throw "静默且无在途运行时记录停摆" }

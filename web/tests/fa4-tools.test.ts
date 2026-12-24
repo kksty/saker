@@ -1,7 +1,3 @@
-// FA4: command search must not be locale-sensitive. `toLocaleLowerCase()` in a
-// Turkish browser lowercases "I" to "ı", so the same query would match different
-// commands on different machines. The protocol names are ASCII, so plain
-// `toLowerCase()` is both correct and cross-platform deterministic.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { filterCommands } from '../src/lib/tools.ts'

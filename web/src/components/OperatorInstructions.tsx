@@ -1,4 +1,3 @@
-// The operator's versioned messages to the commander.
 import { useMemo, useState } from 'react'
 import { History, Pencil, Plus, RotateCcw, ScrollText } from 'lucide-react'
 import {
@@ -56,12 +55,6 @@ import {
 import type { DirectiveKeyState } from '@/lib/directive'
 import type { Instruction, Intent } from '@/lib/types'
 
-/**
- * The 通信 sidebar card: how many standing instructions exist, the newest few,
- * and the one button that opens the management dialog. Management (create,
- * revoke, history) stays in the dialog because a 248px column cannot show a
- * form, a versioned list and revision text at once.
- */
 export function OperatorInstructionsCard() {
   const [open, setOpen] = useState(false)
   const active = usePoll(() => api.instructions('active'), 11_000)
@@ -122,8 +115,6 @@ export function OperatorInstructionsCard() {
   )
 }
 
-/** Create + standing list + inline body edit + per-instruction revision history.
- *  One dialog so the four operations read against the same current set. */
 export function OperatorInstructionsDialog({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const rows = useLoad(() => api.instructions('all'), [])
   const intents = useLoad(api.intents, [])
@@ -140,9 +131,6 @@ export function OperatorInstructionsDialog({ onClose, onChanged }: { onClose: ()
   const [showRevoked, setShowRevoked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [revoking, setRevoking] = useState('')
-  // The row being edited: the snapshot is taken when 编辑 is clicked, so saving
-  // always carries the version the operator actually read (a background reload
-  // that lands mid-edit must not borrow a newer version).
   const [editingID, setEditingID] = useState('')
   const [editDraft, setEditDraft] = useState('')
   const [editSnapshot, setEditSnapshot] = useState<Instruction | null>(null)
@@ -191,8 +179,6 @@ export function OperatorInstructionsDialog({ onClose, onChanged }: { onClose: ()
       rows.reload()
       onChanged()
     } catch (e) {
-      // Keep the editor and the typed draft: the operator fixes or retries
-      // without losing what the server just refused.
       setError(instructionUpdateError(e))
     } finally {
       setUpdating(false)
@@ -215,8 +201,6 @@ export function OperatorInstructionsDialog({ onClose, onChanged }: { onClose: ()
       const result = await api.directive(instructionCreateBody(draft, key.key))
       setReceipt(instructionCreatedReceipt(result))
       setText('')
-      // A new sentence must not reuse the old key: clear it only after the row
-      // really exists, so a failed submit still retries with the same key.
       setKeyState({ fingerprint: '', key: '' })
       rows.reload()
       onChanged()
@@ -316,8 +300,7 @@ export function OperatorInstructionsDialog({ onClose, onChanged }: { onClose: ()
           </div>
         </section>
 
-        {/* Shared feedback: a create refusal and an inline-edit refusal must be
-            visible from the same place instead of only beside the create form. */}
+        { }
         {error && (
           <div role="alert">
             <Callout tone="destructive">{error}</Callout>
@@ -433,8 +416,6 @@ function InstructionRow({
         <span className="ml-auto">{fmtTime(instruction.updated_at || instruction.created_at)}</span>
       </div>
       {editing ? (
-        // Inline edit, not a second form: the text being replaced stays in place
-        // so the operator can see the row version the save will carry.
         <div className="mt-1.5 space-y-1.5">
           <Textarea
             rows={4}
@@ -469,8 +450,7 @@ function InstructionRow({
             >
               <History className="h-3.5 w-3.5" /> 历史
             </Button>
-            {/* A revoked row offers no edit: reviving it is a create/scope
-                decision, not a body change, and must not be one click away. */}
+            { }
             {instruction.state !== 'revoked' && (
               <>
                 <Button size="xs" variant="ghost" onClick={onEdit} disabled={busy}>

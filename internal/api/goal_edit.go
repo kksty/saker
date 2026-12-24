@@ -14,9 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A source reference proves who supplied the instruction, not that every
-// interpretation of its prose is correct. The operator can inspect both the
-// message and the durable goal change. Only a live commander may act for them.
 func (s *Server) authorizeGoalDefinition(w http.ResponseWriter, r *http.Request, messageID string) (string, string, bool) {
 	if !harnessSession(r) {
 		return "", "", true
@@ -28,8 +25,6 @@ func (s *Server) authorizeGoalDefinition(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "目标变更必须由操作员执行，或由当前指挥官引用操作员发给指挥官的明确指令 operator_message_id", "code": "goal_operator_only"})
 		return "", "", false
 	}
-	// The reference is the IOA application id the commander was shown; the goal
-	// keeps it as provenance. The message body stays in IOA.
 	return strings.TrimSpace(messageID), c.runID, true
 }
 
@@ -42,15 +37,6 @@ func (s *Server) goalByID(id string) model.Goal {
 	return model.Goal{ID: id}
 }
 
-// authorizeGoalWithdrawal decides who may withdraw a completion stamp.
-//
-// The operator may always; a commander session may only withdraw a stamp a
-// commander run made. A stamp with an empty MetByRun is the operator's manual
-// pin — or a goal stamped before that field existed — and a session erasing it
-// would silently delete the operator's judgement and its one-line reason, with
-// no round log to point at. The session path still requires a live commander
-// round, the same identity gate authorizeGoalDefinition uses, so a stale token
-// cannot erase a commander's own stamp either.
 func (s *Server) authorizeGoalWithdrawal(w http.ResponseWriter, r *http.Request, g model.Goal) bool {
 	if !harnessSession(r) {
 		return true
@@ -74,13 +60,6 @@ func (s *Server) authorizeGoalWithdrawal(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
-// updateGoal edits a goal definition. It requires the revision the caller read:
-// the goal statement is the goal document, and two editors (this dialog and the
-// documents page) must not overwrite each other silently. The revision check and
-// the edit happen in one store transaction. coverage_manifest carries the
-// three-state field semantics: an omitted key keeps the saved manifest, an
-// explicit null clears it, an object replaces it after normalization — and a
-// manifest change moves the goal revision exactly like a statement edit.
 func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Statement         string          `json:"statement"`
@@ -126,9 +105,6 @@ func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, err.Error())
 		return
 	}
-	// A save that did not move the revision changed nothing: it must not buy
-	// a round any more than a duplicate append does. A manifest change moves
-	// the revision, so it wakes the commander through this same check.
 	if doc.Revision != *req.Revision {
 		s.wakeAfterOperatorWrite(r, "goal")
 	}
@@ -136,12 +112,6 @@ func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.goalByID(id))
 }
 
-// decodeCoverageManifest decodes the editor's three-state coverage_manifest
-// field: an absent key (len 0) keeps the saved manifest, the literal null
-// clears it, and anything else must decode to a valid manifest (normalized
-// here so a bad list is a 400 before the store transaction runs). The store
-// validates again under the lock — the handler check is for the status code,
-// the store check is the invariant.
 func decodeCoverageManifest(raw json.RawMessage) (*model.CoverageManifest, bool, error) {
 	if len(raw) == 0 {
 		return nil, false, nil
@@ -160,13 +130,6 @@ func decodeCoverageManifest(raw json.RawMessage) (*model.CoverageManifest, bool,
 	return clean, true, nil
 }
 
-// goalRevisions serves GET /api/goals/{id}/revisions: the goal row's own
-// version journal with each revision's statement, manifest and stamped
-// receipt, newest first. Every row replays what was saved at that revision —
-// an old receipt is never recomputed against the current manifest or the
-// current facts. updated_by names the author of that revision: on a stamped
-// revision that is the stamping run (the operator's manual pin reads
-// "operator"), everywhere else it is whoever wrote the definition text.
 func (s *Server) goalRevisions(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	known := false
@@ -188,8 +151,6 @@ func (s *Server) goalRevisions(w http.ResponseWriter, r *http.Request) {
 		}
 		author := g.UpdatedBy
 		if g.Met {
-			// The stamp is this revision's event: name the round that made it
-			// (a manual pin has no run, and reads as the operator's).
 			author = g.MetByRun
 			if author == "" {
 				author = "operator"
@@ -208,7 +169,6 @@ func (s *Server) goalRevisions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"revisions": rows})
 }
 
-// goalRevisionRow is one entry of the goal's revision journal.
 type goalRevisionRow struct {
 	Revision         uint64                  `json:"revision"`
 	Statement        string                  `json:"statement"`

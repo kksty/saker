@@ -14,7 +14,6 @@ export interface GraphRelationGroup {
   nodes: GraphNode[]
 }
 
-/** Read direct links from the displayed graph. Ghost slots have no result to open. */
 export function graphRelations(
   model: Pick<GraphModel, 'edges' | 'byId'>,
   selected: string,

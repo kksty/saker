@@ -11,9 +11,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// T3: Readiness reports a live reviewable premise as it stands, omits removed
-// review/review_hint/self_reference_hint JSON keys, and shows a withdrawn
-// premise with its own state.
 func TestReadinessAllowsLiveAndOmitsReviewFields(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	_ = s
@@ -58,8 +55,6 @@ func TestReadinessAllowsLiveAndOmitsReviewFields(t *testing.T) {
 	}
 }
 
-// T4: A participant session reading /api/focus sees the title and summary of a
-// live fact, while a withdrawn fact's title is blanked.
 func TestFocusSessionShowsLiveAndRedactsWithdrawn(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	_ = s
@@ -100,7 +95,10 @@ func TestFocusSessionShowsLiveAndRedactsWithdrawn(t *testing.T) {
 		withdrawn      bool
 	}{}
 	for _, f := range page.Facts {
-		byID[f.ID] = struct{ title, summary string; withdrawn bool }{f.Title, f.Summary, f.Withdrawn}
+		byID[f.ID] = struct {
+			title, summary string
+			withdrawn      bool
+		}{f.Title, f.Summary, f.Withdrawn}
 	}
 	if got := byID[u.ID]; got.title != "live title" || got.summary != "live summary" || got.withdrawn {
 		t.Fatalf("live fact misreported in focus: %+v", got)
@@ -110,8 +108,6 @@ func TestFocusSessionShowsLiveAndRedactsWithdrawn(t *testing.T) {
 	}
 }
 
-// T8: Removed verifier switch routes return 404, while manual fact verification
-// (POST /api/facts/{id}/verify) still queues a verification run.
 func TestRemovedVerifierRoutesAndManualVerifyStillWorks(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{body: `{"verdict":"pass","notes":"ok"}`})
 	t.Cleanup(func() { s.BeginShutdown(); s.WaitIdle(2 * time.Second) })
@@ -138,10 +134,6 @@ func TestRemovedVerifierRoutesAndManualVerifyStillWorks(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /api/facts/%s/verify = %d %s, want 202", f.ID, rec.Code, rec.Body.String())
 	}
-	// The verifier run is asynchronous: without waiting for it, the temp dir is
-	// removed while it still writes its verdict (Windows: "directory is not
-	// empty"). Waiting also turns the 202 into an end-to-end check: the verdict
-	// is appended as a record, not written into the fact.
 	waitFor(t, 5*time.Second, func() bool {
 		return len(st.Reviews(f.ID)) == 1 && !s.Verifier.Busy(f.ID)
 	})

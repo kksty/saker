@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A page cut at version v must pair each fact body with the record version that
-// body had at v, even after later writes moved the live row forward.
 func TestFactVersionsAtKeepsTheOldSnapshotVersion(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -69,8 +67,6 @@ func TestFactVersionsAtRejectsForeignOrFutureSnapshots(t *testing.T) {
 		!strings.Contains(err.Error(), "cursor_expired") {
 		t.Fatalf("future watermark error = %v, want cursor_expired", err)
 	}
-	// A snapshot that does not move any fact (here: none at all) still reads the
-	// same versions; it is a valid cursor, not an error.
 	versions, err := s.FactVersionsAt(current)
 	if err != nil || len(versions) != 1 {
 		t.Fatalf("current versions = %v, %v", versions, err)

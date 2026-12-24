@@ -12,13 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Validate checks a finished report against the evidence invariants that make it
-// deliverable. Rules are structural, never stylistic: they must be things the
-// model cannot argue its way around. The report body is free-form, so what the
-// code guarantees is only that every row points at a live fact, copies the
-// assertion version and review record it was handed, cites exactly the evidence
-// the frozen snapshot copied (by digest), and fills the machine-readable fields.
-// It does not judge the prose, its meaning or its redaction.
 func Validate(dir string, db store.DB) []Check {
 	findings, err := readFindings(dir)
 	return validateFindings(dir, db, findings, err)
@@ -30,8 +23,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 		checks = append(checks, Check{Rule: rule, OK: ok, Detail: detail})
 	}
 
-	// 1. findings.json parses into the agreed shape. A parse failure does not
-	// stop the run: the remaining rules still report what else is missing.
 	if findingsErr != nil {
 		add("findings_json", false, findingsErr.Error())
 	} else {
@@ -43,11 +34,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 		byID[f.ID] = f
 	}
 
-	// 2. Every row names a fact that exists and may be reported. "May be
-	// reported" is exactly reportable(): a conclusion kind the snapshot carries
-	// and not withdrawn. A row pointing at an id nobody recorded is a claim
-	// attached to nothing; a row for a withdrawn fact would report something the
-	// operator took back.
 	expected := reportable(db.Facts)
 	usable := make(map[string]bool, len(expected))
 	for _, f := range expected {
@@ -80,16 +66,11 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	}
 	add("finding_coverage", len(coverage) == 0, strings.Join(coverage, "；"))
 
-	// 3. Every row binds the assertion version it described. Without it a
-	// citation is only a fact id, and a later correction would look covered by
-	// an old report. The copy must match the ledger row the writer saw; a
-	// version-unknown row is a writing error in a new report (old reports are
-	// not re-validated on read, and the precheck treats their rows as unknown).
 	var badVersion []string
 	for _, f := range citations {
 		fact, ok := byID[f.Fact]
 		if !ok {
-			continue // fact_exists already reports a row that resolves to nothing
+			continue
 		}
 		switch {
 		case f.FactClaimVersion == 0:
@@ -100,13 +81,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	}
 	add("finding_claim_versions", len(badVersion) == 0, strings.Join(badVersion, "；"))
 
-	// 4. Every evidence path resolves to a real file inside the report, and the
-	// file belongs to the fact it is attached to: a report that swaps two proofs
-	// is worse than one with no proof at all. The path is model-written, so it
-	// goes through safeJoin; `../..` must not turn the check into a filesystem
-	// probe outside the report directory.
-	// Index only evidence belonging to facts with report citations. Matching a
-	// path used to scan the entire ledger for every candidate evidence ID.
 	evidenceByID := make(map[string]*model.Evidence)
 	for _, f := range citations {
 		if len(f.Evidence) == 0 {
@@ -143,20 +117,8 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	}
 	add("evidence_inside", len(dangling) == 0, strings.Join(dangling, "；"))
 
-	// 5. The frozen snapshot is the reference for the two things the ledger
-	// cannot answer for the delivered folder: which originals were copied, and
-	// what review record the writer was handed. Checks 6 and 7 compare against
-	// that snapshot, not the current ledger: a later correction must not make an
-	// old report look like it cited what it never saw.
 	snap, snapErr := readSnapshot(dir)
 	snapFacts := make(map[string]factView, len(snap.Facts))
-	// The snapshot is a file inside the report folder, so a writer with file
-	// access can rewrite it. A row may keep its id and claim version while
-	// dropping the copied evidence and the review record the ledger froze; both
-	// comparisons below would then pass vacuously (there is nothing in the
-	// snapshot to cite and nothing to compare), and an emptied findings row would
-	// read as a complete report. These two lists re-derive the frozen content from
-	// the same db and refuse a snapshot that lost it.
 	var snapshotEvidenceIssues, snapshotReviewIssues []string
 	if snapErr == nil {
 		for _, f := range snap.Facts {
@@ -180,21 +142,12 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 			reviews := reviewsByFact(db.Reviews)
 			for _, f := range expected {
 				row := snapFacts[f.ID]
-				// The original copies the ledger says this claim has. A claim
-				// version freezes its evidence set (evidence is part of the
-				// assertion), so with equal versions the set must match exactly.
-				// rel -> the frozen row's digest and conditions. Both are part of
-				// the frozen claim: a writer can edit snapshot.json, so the copy
-				// set alone is not enough. An emptied digest must fail, not fall
-				// back to "unconfirmed", or the same writer who controls the
-				// snapshot also controls the only reference the hash is checked
-				// against.
 				wantEvidence := make(map[string]string, len(f.EvidenceIDs))
 				wantConditions := make(map[string]*model.EvidenceConditions, len(f.EvidenceIDs))
 				for _, eid := range f.EvidenceIDs {
 					e, ok := evidenceRows[eid]
 					if !ok {
-						continue // generation refuses this; evidence_inside names it
+						continue
 					}
 					rel := EvidenceDir + "/" + eid + "-" + evidenceCopyName(e)
 					wantEvidence[rel] = e.Digest
@@ -209,7 +162,7 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 						snapshotEvidenceIssues = append(snapshotEvidenceIssues, f.ID+" 快照缺少证据副本 "+rel)
 					}
 					if digest == "" {
-						continue // the frozen row itself predates digests
+						continue
 					}
 					got, present := row.EvidenceDigests[rel]
 					switch {
@@ -238,9 +191,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 							f.ID+" 快照证据条件与账本不符 "+rel)
 					}
 				}
-				// The review record the writer was handed, from the same freeze.
-				// A snapshot without it (and without the gap note that says why)
-				// is not "no review", it is a missing record.
 				if review, ok := model.LatestReviewForClaim(f, reviews[f.ID]); ok {
 					want := viewOf(review)
 					if row.Review == nil {
@@ -258,12 +208,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 		}
 	}
 
-	// 6. Every original the snapshot put inside the report must be cited by the
-	// citation for that fact, and its bytes must still hash to the frozen
-	// digest. The old path-only rule passed a source whose evidence list was
-	// emptied, and passed a copy edited to the same length. A source that only
-	// has refs has no copied original in the snapshot, so it has nothing to
-	// cite and cannot be flagged here.
 	var copyIssues []string
 	var unconfirmed []string
 	if snapErr != nil {
@@ -287,15 +231,11 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 				}
 				abs, ok := safeJoin(dir, rel)
 				if !ok {
-					continue // evidence_inside reports the escape
+					continue
 				}
 				got, err := fileDigest(abs)
 				if err != nil {
 					if !os.IsNotExist(err) {
-						// The path exists but its bytes cannot be read: the copy
-						// cannot be handed over as proof, and the frozen digest
-						// cannot be checked. A missing file is already named by
-						// evidence_inside and stays there.
 						copyIssues = append(copyIssues, f.Fact+" 证据副本无法读取，不能核对摘要 "+rel)
 					}
 					continue
@@ -313,9 +253,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	}
 	detail := strings.Join(copyIssues, "；")
 	if len(unconfirmed) > 0 {
-		// A historical snapshot with no digest cannot confirm the copy. Say so
-		// explicitly; do not fail a report for a field that did not exist then,
-		// and do not round "unknown" up to "matches".
 		if detail != "" {
 			detail += "；"
 		}
@@ -324,11 +261,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	}
 	add("evidence_copies", len(copyIssues) == 0, detail)
 
-	// 7. The review record the writer was handed must be copied, not rewritten.
-	// A changed verdict, note, author or time is a claim about the assertion that
-	// no record supports. Attempts that produced no judgment never appear in the
-	// snapshot, so writing one here is also an addition. Main and merged
-	// citations are checked the same way, and each difference names the field.
 	var reviewIssues []string
 	if snapErr != nil {
 		reviewIssues = append(reviewIssues, "无法确认 "+Snapshot+"，不能核对核验记录："+snapErr.Error())
@@ -338,7 +270,7 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 		for _, f := range finding.Citations() {
 			sv, ok := snapFacts[f.Fact]
 			if !ok {
-				continue // Snapshot coverage was checked above.
+				continue
 			}
 			want, got := sv.Review, f.Review
 			switch {
@@ -356,11 +288,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	}
 	add("finding_reviews", len(reviewIssues) == 0, strings.Join(reviewIssues, "；"))
 
-	// 8. The machine-readable fields a reader uses to understand the entry must
-	// be present. An entry with a non-empty index.md but empty title,
-	// description and reproduction is a shell: the body may be prose, but these
-	// are the fields the console and the client open. Only presence is checked;
-	// prose completeness, correctness and redaction are outside the code.
 	var missingFields []string
 	for _, f := range findings {
 		for _, field := range []struct{ name, value string }{
@@ -391,9 +318,6 @@ func validateFindings(dir string, db store.DB, findings []Finding, findingsErr e
 	return checks
 }
 
-// readSnapshot loads the frozen input the report writer saw. It is the only
-// source for the copied-original set, the frozen digests and the review record;
-// the validator must not substitute the current ledger for it.
 func readSnapshot(dir string) (snapshot, error) {
 	b, err := os.ReadFile(filepath.Join(dir, Snapshot))
 	if err != nil {
@@ -406,8 +330,6 @@ func readSnapshot(dir string) (snapshot, error) {
 	return s, nil
 }
 
-// fileDigest is the SHA-256 (hex) of one file's bytes, matching the format the
-// evidence ledger records.
 func fileDigest(path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -416,8 +338,6 @@ func fileDigest(path string) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 
-// reviewLine renders a frozen review record so a "lost" or "rewritten" report
-// can be compared without opening the snapshot by hand.
 func reviewLine(r *ReviewRecord) string {
 	parts := []string{r.Verdict}
 	if r.Notes != "" {
@@ -439,8 +359,6 @@ func reviewLine(r *ReviewRecord) string {
 	return strings.Join(parts, " · ")
 }
 
-// reviewDiff names the fields that differ between the frozen record and the one
-// the report wrote. Empty means the copies are the same record.
 func reviewDiff(want, got *ReviewRecord) string {
 	var diff []string
 	if want.Verdict != got.Verdict {
@@ -468,7 +386,6 @@ func reviewDiff(want, got *ReviewRecord) string {
 	return strings.Join(diff, "；")
 }
 
-// ownedBy matches the report-relative path produced by copyEvidence.
 func ownedBy(evidenceByID map[string]*model.Evidence, fact model.Fact, rel string) bool {
 	for _, eid := range fact.EvidenceIDs {
 		if e := evidenceByID[eid]; e != nil && rel == EvidenceDir+"/"+eid+"-"+evidenceCopyName(*e) {
@@ -483,7 +400,6 @@ func safeJoin(dir, rel string) (string, bool) {
 	if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) {
 		return "", false
 	}
-	// A Windows drive-relative path ("C:x") is not caught by IsAbs.
 	if vol := filepath.VolumeName(rel); vol != "" {
 		return "", false
 	}
@@ -495,10 +411,6 @@ func safeJoin(dir, rel string) (string, bool) {
 	return abs, true
 }
 
-// ReadFindings is the read-only accessor for one report's finding rows. The
-// control plane compares the fact ids a report cites against the ledger, and it
-// must read the same file the validator reads: a second parser would let the
-// console's answer and the report's own checks disagree about one format.
 func ReadFindings(dir string) ([]Finding, error) { return readFindings(dir) }
 
 func readFindings(dir string) ([]Finding, error) {
@@ -513,18 +425,8 @@ func readFindings(dir string) ([]Finding, error) {
 	return out, nil
 }
 
-// BuildPrompt is the whole brief of a report run. It carries the material, the
-// two artifacts and the hard invariants — the ones the code also checks. The
-// body's outline and wording live in the saker-report skill, which travels into
-// the same turn prompt; restating them here is how the two drift apart.
 func BuildPrompt(findings int, scope string) string {
 	var b strings.Builder
-	// The style half — two artifacts, per-finding sections, the findings.json
-	// fields, what not to write — lives in the saker-report skill body, which the
-	// generator prepends to this text. Restating it here made a second copy that
-	// drifted from the validated skill; this prompt is only the control-plane
-	// half: where the material is, how many findings may be written, and the
-	// authorization scope.
 	b.WriteString("你是报告撰写者。材料在当前目录；体例、产物与 findings.json 字段按上面的 saker-report 技能执行（只写 " + IndexFile + " 与 " + Findings + "，不建其他文件或目录）。\n\n")
 	b.WriteString("## 材料（都在当前目录）\n")
 	b.WriteString("- " + Snapshot + "：本次要写的事实、目标、范围（唯一的结论来源）；每条事实带它当前断言的有效核验记录，缺失时快照里写明原因（缺失说明不是判定，不要当成核验结论）\n")

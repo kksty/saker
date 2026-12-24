@@ -16,20 +16,10 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// ProjectFormat identifies a whole-project transfer, as opposed to the
-// fact/evidence-only bundle. The two formats share a filename convention but
-// not a reader: a case bundle lacks project.json and the SQLite ledger, so
-// treating one as the other would either fail halfway or create an empty
-// project.
 const ProjectFormat = "saker-project"
 
-// ProjectVersion is the project archive format version. Bump only when an old
-// reader would misread a new archive.
 const ProjectVersion = 1
 
-// Import bounds. They are far above a real engagement (hundreds of MB, tens of
-// thousands of files) but stop a hand-made archive from filling the disk through
-// a declared-huge central directory before the first byte is written.
 const (
 	maxProjectArchiveFiles  = 1_000_000
 	maxProjectArchiveBytes  = 64 << 30
@@ -37,7 +27,6 @@ const (
 	projectTransferDir      = ".transfer"
 )
 
-// ProjectRef is the identity a receiver needs before extracting anything.
 type ProjectRef struct {
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`
@@ -45,9 +34,6 @@ type ProjectRef struct {
 	SchemaVersion int       `json:"schema_version"`
 }
 
-// ProjectCounts is the human-readable summary shown before an import. File and
-// byte counts describe the archive, not the project directory: excluded runtime
-// files are deliberately absent.
 type ProjectCounts struct {
 	Intents  int   `json:"intents"`
 	Facts    int   `json:"facts"`
@@ -57,13 +43,6 @@ type ProjectCounts struct {
 	Bytes    int64 `json:"bytes"`
 }
 
-// ProjectManifest describes one exported project directory.
-//
-// Files carries a SHA-256 per entry so a dropped or corrupted transfer is
-// refused instead of imported as a project that merely looks complete. Missing
-// records originals unavailable in the archive, including excluded paths; the
-// ledger keeps the row, and the receiver shows the same gap rather than
-// inventing proof.
 type ProjectManifest struct {
 	Format        string        `json:"format"`
 	Version       int           `json:"version"`
@@ -75,23 +54,11 @@ type ProjectManifest struct {
 	Missing       []string      `json:"missing,omitempty"`
 }
 
-// projectDoc is the subset of project.json export needs. Everything else in the
-// manifest (scope, description, model defaults, policy) travels as opaque bytes:
-// the transfer layer must not become a second owner of the engagement schema.
 type projectDoc struct {
 	Name    string    `json:"name"`
 	Created time.Time `json:"created"`
 }
 
-// ExportProject writes one portable archive of a project. The SQLite ledger is
-// snapshotted with VACUUM INTO rather than copied: a live main file without its
-// WAL can silently omit committed rows, which is exactly the failure a project
-// transfer must not have.
-//
-// The caller is responsible for quiescing the project (paused and no live
-// runs). Export also refuses a digest conflict, because carrying altered bytes
-// under an unchanged evidence row would launder tampering into the receiver's
-// ledger.
 func ExportProject(projectDir string, st *store.Store, out, sourceVersion string) (ProjectManifest, error) {
 	if st == nil {
 		return ProjectManifest{}, errors.New("项目账本未打开")
@@ -107,9 +74,6 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	if doc == nil {
 		return ProjectManifest{}, errors.New("project.json 必须是 JSON 对象")
 	}
-	// The directory name is the project's address: the loader overrides a
-	// manifest copied from another project with it, so the transfer must use the
-	// same authority instead of exporting a name the receiver will not keep.
 	id := filepath.Base(filepath.Clean(projectDir))
 	if err := safeProjectID(id); err != nil {
 		return ProjectManifest{}, err
@@ -120,8 +84,6 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 		}
 	}
 
-	// A private temp file means a failed VACUUM cannot leave a half-written
-	// ledger where a later retry would mistake it for a complete backup.
 	tmpDir, err := os.MkdirTemp("", "saker-project-ledger-")
 	if err != nil {
 		return ProjectManifest{}, err
@@ -132,7 +94,6 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 		return ProjectManifest{}, fmt.Errorf("导出项目账本：%w", err)
 	}
 
-	// Base counts and evidence checks on the exact ledger bytes in the ZIP.
 	snap, err := store.ReadSnapshot(ledgerCopy)
 	if err != nil {
 		return ProjectManifest{}, fmt.Errorf("复核导出账本：%w", err)
@@ -160,7 +121,6 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	}
 
 	caseRoot := filepath.Join(projectDir, "cases")
-	// Preserve the exact metadata parsed above, even if another save follows.
 	projectCopy := filepath.Join(tmpDir, "project.json")
 	if err := os.WriteFile(projectCopy, rawProject, 0o600); err != nil {
 		return m, err
@@ -169,8 +129,6 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 		{"project.json", projectCopy},
 		{"ledger.sqlite", ledgerCopy},
 	}
-	// Absence is allowed, but a failed read of a durable file must not
-	// silently replace a good backup with an incomplete one.
 	for _, name := range []string{"state.md", "decisions.jsonl", "operator-actions.jsonl"} {
 		p := filepath.Join(projectDir, name)
 		info, err := os.Lstat(p)
@@ -227,8 +185,6 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 		m.Counts.Files++
 		m.Counts.Bytes += rec.Size
 	}
-	// Check the bytes added to the archive, including intentional omissions
-	// such as runtime files. A file present on the sender may not travel.
 	m.Missing, err = projectEvidenceGaps(caseRoot, snap, m.Files)
 	if err != nil {
 		_ = zw.Close()
@@ -275,12 +231,8 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	return m, nil
 }
 
-// ProjectManifestFile is the last entry of a project archive. It is the same
-// name as the case bundle's manifest; Format is what tells them apart.
 const ProjectManifestFile = ManifestFile
 
-// CreateProjectUpload opens an incoming archive in the private staging area.
-// The caller closes and removes it when the request ends.
 func CreateProjectUpload(dataDir string) (*os.File, error) {
 	root := filepath.Join(dataDir, projectTransferDir)
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -289,8 +241,6 @@ func CreateProjectUpload(dataDir string) (*os.File, error) {
 	return os.CreateTemp(root, "upload-*.sakerproj")
 }
 
-// CleanTransferRoot removes files left by an interrupted import. The caller
-// must own the instance's console listener before running this boot-time sweep.
 func CleanTransferRoot(dataDir string) error {
 	root := filepath.Join(dataDir, projectTransferDir)
 	entries, err := os.ReadDir(root)
@@ -317,21 +267,12 @@ func CleanTransferRoot(dataDir string) error {
 	return nil
 }
 
-// ImportProject verifies the complete archive, extracts it into a staging
-// directory, checks the offline ledger and every evidence digest, and only then
-// publishes <data>/projects/<id>. A rejected import leaves no project behind.
-//
-// Imported projects are written paused: a transfer is not permission to spend
-// tokens, and the receiver must inspect the engagement before resuming it.
 func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return ProjectManifest{}, fmt.Errorf("打开项目包失败：%w", err)
 	}
 	defer zr.Close()
-	// Check the central directory size before decoding the manifest: the archive
-	// is operator-supplied, and a million entries must be refused before they are
-	// all read into memory.
 	if len(zr.File) > maxProjectArchiveFiles {
 		return ProjectManifest{}, fmt.Errorf("项目包条目过多：%d", len(zr.File))
 	}
@@ -345,9 +286,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		return ProjectManifest{}, err
 	}
 
-	// The manifest is written last; a zip where it is not the final entry has
-	// either been rearranged or truncated after the manifest, and both make the
-	// "verify first, extract second" pass unreliable.
 	if len(zr.File) == 0 || zr.File[len(zr.File)-1].Name != ProjectManifestFile {
 		return ProjectManifest{}, errors.New("项目包的 manifest.json 不是最后一个条目")
 	}
@@ -375,7 +313,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		return ProjectManifest{}, errors.New("项目包缺少 ledger.sqlite")
 	}
 
-	// Pass 1: verify every entry before writing anything.
 	seen := make(map[string]bool, len(m.Files))
 	var total uint64
 	for _, zf := range zr.File {
@@ -420,10 +357,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 	if doc == nil {
 		return ProjectManifest{}, errors.New("project.json 必须是 JSON 对象")
 	}
-	// project.json's id is a copy, not the address: the loader always uses the
-	// directory name, so a manifest carried over from a copied project must not
-	// make its own export/reimport fail. The directory name above is the
-	// authority; the rewrite below makes the file agree with it.
 	transferRoot := filepath.Join(dataDir, projectTransferDir)
 	if err := os.MkdirAll(transferRoot, 0o700); err != nil {
 		return ProjectManifest{}, err
@@ -439,9 +372,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		}
 	}()
 
-	// Pass 2: extract into staging. Every path has already been checked against
-	// the manifest, but safeName is applied again because extraction is the
-	// operation that actually writes attacker-influenced names.
 	for _, zf := range zr.File {
 		if zf.Name == ProjectManifestFile {
 			continue
@@ -459,11 +389,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		}
 	}
 
-	// Pass 3: the archive proves the transfer, not the ledger's invariant. Open
-	// the copied ledger read-only and re-check every evidence digest against the
-	// extracted bytes. Missing originals are tolerated only when the exporter
-	// recorded them; a silent gap would make the receiver believe it has proof
-	// the sender knew was gone.
 	db, err := store.ReadSnapshot(filepath.Join(staging, "ledger.sqlite"))
 	if err != nil {
 		return ProjectManifest{}, fmt.Errorf("项目账本不可用：%w", err)
@@ -485,8 +410,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		}
 	}
 
-	// Gaps are deduplicated by projectEvidenceGaps. Once every real gap
-	// is present, a longer list necessarily contains repeats or false gaps.
 	if len(m.Missing) != len(gaps) {
 		return ProjectManifest{}, errors.New("项目包缺失清单含重复项或与实际缺失不符")
 	}
@@ -498,13 +421,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		return ProjectManifest{}, fmt.Errorf("项目包清单统计与实际内容不一致：清单 %+v，实际 %+v", m.Counts, actual)
 	}
 
-	// Rewrite the manifest into the only state a fresh receiver may start in:
-	// paused, with a machine-readable cause. The exported project.json travels
-	// as an opaque byte copy of the sender's manifest; for scope and description
-	// the receiver reads the ledger's documents first and only falls back to the
-	// manifest fields (project.Project.ScopeText), so the rewrite below does not
-	// make the file an authority it is not. A transfer must not silently resume
-	// someone else's engagement.
 	doc["paused"] = json.RawMessage("true")
 	doc["pause_kind"] = json.RawMessage(`"manual_pause"`)
 	if rawID, err := json.Marshal(id); err == nil {
@@ -536,9 +452,6 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 	return m, nil
 }
 
-// walkProjectEntries adds regular files below root under the archive prefix.
-// Directories are never entries: the receiver creates them from file paths, and
-// a zip directory entry would let a sender describe a tree it did not send.
 func walkProjectEntries(root, prefix string, wanted func(rel string) bool, entries *[]struct{ name, abs string }) error {
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		return nil
@@ -550,8 +463,6 @@ func walkProjectEntries(root, prefix string, wanted func(rel string) bool, entri
 			return err
 		}
 		if d.IsDir() {
-			// These trees are judgement/runtime scratch and may be large; there
-			// is no durable file below either one, so do not even walk them.
 			if d.Name() == ".verify" || d.Name() == ".cyber" {
 				return filepath.SkipDir
 			}
@@ -573,15 +484,6 @@ func walkProjectEntries(root, prefix string, wanted func(rel string) bool, entri
 	})
 }
 
-// projectCaseFileWanted is the durable subset of a case tree.
-//
-// .verify/.cyber are judgement/runtime state; .saker is mostly the handoff channel
-// and per-run credentials. Worker notes, fact declarations, consumption cursors
-// and explicit repair audits are durable: losing them prevents cross-run memory
-// and makes a stranded declaration impossible to diagnose or recover. Login materials (.access) travel only
-// as metadata and material; live leases and control sessions belong to the old
-// machine. Native artifacts (.native) do travel: the console's artifact view
-// points at them.
 func projectCaseFileWanted(rel string) bool {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	if len(parts) == 0 {
@@ -615,10 +517,6 @@ func projectCaseFileWanted(rel string) bool {
 	return true
 }
 
-// projectEvidenceGaps returns the rows whose original is gone or outside the
-// case root, and refuses a row whose bytes no longer match its recorded digest.
-// Export and import share it so both sides answer "is this proof still here?"
-// the same way.
 func projectEvidenceGaps(caseRoot string, db store.DB, archived []File) ([]string, error) {
 	var digests map[string]string
 	if archived != nil {
@@ -658,8 +556,6 @@ func projectEvidenceGaps(caseRoot string, db store.DB, archived []File) ([]strin
 	return missing, nil
 }
 
-// readProjectManifest reads the archive's manifest and the project.json bytes in
-// one pass, before any extraction.
 func readProjectManifest(zr *zip.ReadCloser) (ProjectManifest, []byte, error) {
 	var m ProjectManifest
 	var rawProject []byte
@@ -701,9 +597,6 @@ func readProjectManifest(zr *zip.ReadCloser) (ProjectManifest, []byte, error) {
 	return m, rawProject, nil
 }
 
-// readLimited prevents a hand-made archive from turning a metadata entry into an
-// unbounded allocation. The manifest and project.json are documents, not
-// evidence; both are far below this bound in a real project.
 func readLimited(zf *zip.File, limit int64) ([]byte, error) {
 	rc, err := zf.Open()
 	if err != nil {
@@ -720,13 +613,7 @@ func readLimited(zf *zip.File, limit int64) ([]byte, error) {
 	return body, nil
 }
 
-// safeProjectID keeps a manifest from naming a path outside projects/. Existing
-// ids are short lowercase strings (p-xxxxxxxx / default); the check is
-// deliberately structural rather than a rewrite, so a hand-created project can
-// still round-trip under its own id.
 func safeProjectID(id string) error {
-	// "import" is the one path segment the project API reserves for the archive
-	// endpoint; a project with that id could not be edited or deleted.
 	if id == "" || id == "." || id == ".." || id == "import" || len(id) > 64 {
 		return fmt.Errorf("项目 id 不合法：%q", id)
 	}

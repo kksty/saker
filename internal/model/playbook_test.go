@@ -6,18 +6,10 @@ import (
 	"time"
 )
 
-// One predicate answers "may this playbook be called confirmed". These tests pin
-// the ways its sources can fail and the one way they can pass; every reader
-// (prompt, recall, KB list, board, detail endpoint) derives its label from it.
-// A source carries no review status since 4.1: existence, the bound claim
-// version, kind, evidence and withdrawal are the whole rule.
-
 func confirmedPlaybook(sources ...string) Playbook {
 	return Playbook{Title: "tactic", Status: PlaybookConfirmed, FromFactIDs: sources}
 }
 
-// boundPlaybook is the new-write shape: the confirmation records the claim
-// version it accepted from each cited source.
 func boundPlaybook(facts map[string]Fact, sources ...string) Playbook {
 	p := confirmedPlaybook(sources...)
 	p.FromFactClaims = map[string]uint64{}
@@ -46,8 +38,6 @@ func withdrawnSource(id string, evidence bool) Fact {
 	return f
 }
 
-// A source that is not in the ledger cannot support anything: the row must not
-// be labelled confirmed just because the writer cited an id-shaped string.
 func TestSourceProblemNamesAMissingSourceFact(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_present", true)})
 	p := boundPlaybook(facts, "f_present", "f_gone")
@@ -60,8 +50,6 @@ func TestSourceProblemNamesAMissingSourceFact(t *testing.T) {
 	}
 }
 
-// A withdrawn source fails; the reason says so. Withdrawal is the only state a
-// fact carries, so this is the whole "unusable source" branch.
 func TestSourceProblemRejectsWithdrawnSource(t *testing.T) {
 	facts := FactIndex([]Fact{withdrawnSource("f_1", true)})
 	p := boundPlaybook(facts, "f_1")
@@ -74,9 +62,6 @@ func TestSourceProblemRejectsWithdrawnSource(t *testing.T) {
 	}
 }
 
-// The confirmation binds to the assertion version it accepted. A source that
-// was corrected afterwards no longer backs the stored label, and a confirmation
-// that recorded no version is unknown, not assumed current.
 func TestSourceProblemChecksTheBoundClaimVersion(t *testing.T) {
 	moved := sourceFact("f_moved", true)
 	moved.ClaimVersion = 2
@@ -94,8 +79,6 @@ func TestSourceProblemChecksTheBoundClaimVersion(t *testing.T) {
 	}
 }
 
-// The confirmation survives a corrected-but-current source: the test above
-// would otherwise be satisfied by never confirming anything.
 func TestSourceProblemAcceptsTheBoundCurrentVersion(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", true)})
 	p := boundPlaybook(facts, "f_1")
@@ -107,9 +90,6 @@ func TestSourceProblemAcceptsTheBoundCurrentVersion(t *testing.T) {
 	}
 }
 
-// T6: A playbook whose source exists, matches its bound claim version, carries
-// evidence, and is not withdrawn is confirmed; withdrawing the source
-// immediately downgrades Confirmed() to false without rewriting the row.
 func TestPlaybookConfirmedAllowsPlainSourceAndDowngradesOnWithdraw(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", true)})
 	p := boundPlaybook(facts, "f_1")
@@ -135,8 +115,6 @@ func TestPlaybookConfirmedAllowsPlainSourceAndDowngradesOnWithdraw(t *testing.T)
 	}
 }
 
-// A claim without bytes is still not proof of the tactic: the writer only
-// asserted it.
 func TestSourceProblemRequiresEvidence(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", false)})
 	p := boundPlaybook(facts, "f_1")
@@ -149,8 +127,6 @@ func TestSourceProblemRequiresEvidence(t *testing.T) {
 	}
 }
 
-// One bad source is enough to downgrade the whole row: confirmation is not
-// partial, and the first bad source in the declared order is the reason.
 func TestOneBadSourceDowngradesTheWholePlaybook(t *testing.T) {
 	facts := FactIndex([]Fact{
 		sourceFact("f_good", true),
@@ -177,8 +153,6 @@ func TestConfirmedAcceptsOnlyQualifiedSources(t *testing.T) {
 	if !p.Confirmed(facts) {
 		t.Fatal("a fully qualified playbook was not confirmed")
 	}
-	// The writer's declared status is part of the answer: a commander nomination
-	// never becomes confirmed just because its sources are good.
 	candidate := p
 	candidate.Status = PlaybookCandidate
 	if candidate.Confirmed(facts) {
@@ -186,9 +160,6 @@ func TestConfirmedAcceptsOnlyQualifiedSources(t *testing.T) {
 	}
 }
 
-// WithSourceState annotates a copy: a confirmation that no longer rests on the
-// current claims is visible as SourceChanged, while the stored declaration is
-// left untouched.
 func TestWithSourceStateMarksAStaleConfirmation(t *testing.T) {
 	moved := sourceFact("f_1", true)
 	moved.ClaimVersion = 2
@@ -207,9 +178,6 @@ func TestWithSourceStateMarksAStaleConfirmation(t *testing.T) {
 	}
 }
 
-// The executor records a tactic it just discovered; without a provenance the
-// label must stay a candidate. Zero sources is the same answer: the row is kept
-// and recalled, but never labelled confirmed.
 func TestZeroSourcePlaybookIsNeverConfirmed(t *testing.T) {
 	facts := FactIndex(nil)
 	p := confirmedPlaybook()
@@ -221,9 +189,6 @@ func TestZeroSourcePlaybookIsNeverConfirmed(t *testing.T) {
 	}
 }
 
-// contentBoundPlaybook is a row confirmed the way the store writes it: the
-// newest receipt binds both the source claim versions and the content version
-// and digest that existed at confirmation time.
 func contentBoundPlaybook(facts map[string]Fact, sources []string) Playbook {
 	p := Playbook{
 		Title: "tactic", When: "当条件 A", Doc: "curl /a", Outcome: PlaybookSuccess,
@@ -252,12 +217,6 @@ func copyClaimVersions(in map[string]uint64) map[string]uint64 {
 	return out
 }
 
-// The canonical text is the formatting layer of the content version: line
-// endings, blank lines and redundant whitespace do not make a new assertion,
-// while moving a line break or changing any of When/Doc/Outcome does. The
-// fallback is deliberately conservative (a Unicode spelling difference hashes
-// differently) because a false "changed" only asks for one re-confirmation,
-// while a false "same" would keep a confirmation on content it never covered.
 func TestPlaybookContentDigestSeparatesFormattingFromAssertion(t *testing.T) {
 	formatOnly := [][2]string{
 		{"  curl -s   /a  ", "curl -s /a"},
@@ -271,7 +230,7 @@ func TestPlaybookContentDigestSeparatesFormattingFromAssertion(t *testing.T) {
 		}
 	}
 	assertionChanges := [][2]string{
-		{"a\nb", "a b"}, // line break position is prose structure, not whitespace padding
+		{"a\nb", "a b"},
 		{"curl -s /a", "curl -s /b"},
 		{"当条件 A", "当条件 B"},
 	}
@@ -295,10 +254,6 @@ func TestPlaybookContentDigestSeparatesFormattingFromAssertion(t *testing.T) {
 	}
 }
 
-// Confirmation belongs to a content version: a substantive rewrite moves the
-// version, so the newest receipt no longer covers the row even when every source
-// is still qualified. This is the bug the rule exists to close — an edit that
-// changed the applicability without new evidence cannot keep the confirmed label.
 func TestConfirmedRequiresTheBoundContentVersion(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", true)})
 	p := contentBoundPlaybook(facts, []string{"f_1"})
@@ -327,17 +282,11 @@ func TestConfirmedRequiresTheBoundContentVersion(t *testing.T) {
 		t.Fatal("a content-only change was reported as a source change")
 	}
 
-	// The receipt is still the one written at confirmation time: history is
-	// append-only, so the old binding must survive the rewrite untouched.
 	if len(rewritten.Confirmations) != 1 || rewritten.Confirmations[0].ContentVersion != p.ContentVersion || rewritten.Confirmations[0].ContentHash != p.ContentDigest() {
 		t.Fatalf("the old receipt was rewritten: %+v", rewritten.Confirmations)
 	}
 }
 
-// The digest is part of the binding, not only the version counter: a receipt
-// that names the same version but a different content digest cannot confirm the
-// row (this is what protects against any path that rewrites text without bumping
-// the version).
 func TestConfirmedRejectsAReceiptForAnotherDigest(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", true)})
 	p := contentBoundPlaybook(facts, []string{"f_1"})
@@ -352,11 +301,6 @@ func TestConfirmedRejectsAReceiptForAnotherDigest(t *testing.T) {
 	}
 }
 
-// Legacy receipts predate content versioning. They carry no content hash and the
-// row's ContentVersion starts at 0, so "no observed substantive rewrite" is the
-// honest reading: the source rule alone still decides. Once the row has been
-// rewritten under versioning, an unbound receipt can no longer cover it and the
-// label must fail even though the row is otherwise source-qualified.
 func TestLegacyConfirmationWithoutContentBinding(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", true)})
 	legacy := contentBoundPlaybook(facts, []string{"f_1"})
@@ -382,10 +326,6 @@ func TestLegacyConfirmationWithoutContentBinding(t *testing.T) {
 	}
 }
 
-// A row declared before confirmation receipts existed has nothing to compare.
-// It falls back to the source-only reading rather than losing every historical
-// label on upgrade; the first substantive rewrite through the store drops it to
-// candidate and writes versioned receipts from then on.
 func TestPlaybookWithoutAnyReceiptFallsBackToSourceRule(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", true)})
 	p := Playbook{

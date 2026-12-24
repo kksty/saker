@@ -1,11 +1,3 @@
-// Package state reads private judgement notes and their ledger versions.
-//
-// It is the decider's own notebook: the model may append, rewrite, delete from
-// or clear it (PUT /api/state is a full overwrite). There is deliberately no
-// hard size cap and no prompt-side budget either — the model decides how much
-// it needs, and the round prompt gives one soft reminder about what belongs in
-// the note (D106). The ledger is still the source of truth; this file is a
-// reading note, not a second graph.
 package state
 
 import (
@@ -18,12 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// template is the shape a new note starts from. Every section asks for a
-// judgement or a clue the next round can act on; facts, evidence and assets
-// stay in the ledger and are only cited here by id. There is deliberately no
-// "已确认的事实" or "环境 / 凭据" inventory section: those turned real notes
-// into a stale second copy of the ledger (D106). Existing notes are not
-// migrated.
 const template = `# 目标与证据进度（还缺什么）
 - （无）
 
@@ -43,9 +29,6 @@ const template = `# 目标与证据进度（还缺什么）
 - （无）
 `
 
-// File reads legacy state.md until the first explicit replacement. With a
-// ledger, the file is only a projection; the mutex orders local projections
-// while the ledger CAS arbitrates competing writers.
 type File struct {
 	mu     sync.Mutex
 	path   string
@@ -56,8 +39,6 @@ func New(path string) *File { return &File{path: path} }
 
 func NewLedger(path string, ledger *store.Store) *File { return &File{path: path, ledger: ledger} }
 
-// Bind does not migrate the legacy file. Its first explicit API replacement
-// creates version 1; all subsequent reads use the ledger, including after restart.
 func (f *File) Bind(ledger *store.Store) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -86,8 +67,6 @@ func (f *File) snapshotLocked() (model.Notebook, error) {
 	return model.Notebook{ID: "commander", State: string(b), NoteRef: model.NoteRef{SHA256: store.NoteHash(string(b))}}, nil
 }
 
-// Replace returns a separate projection warning after a successful commit. A
-// failed state.md mirror must never turn a committed write into an unsafe retry.
 func (f *File) Replace(expected uint64, text, writer, runID string, refs map[string]uint64) (model.Notebook, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -106,8 +85,6 @@ func (f *File) Replace(expected uint64, text, writer, runID string, refs map[str
 
 func (f *File) Path() string { return f.path }
 
-// Load returns the template when the file does not exist yet, so the console
-// and the decider always have a shapely memory to work from.
 func (f *File) Load() (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -115,8 +92,6 @@ func (f *File) Load() (string, error) {
 	return n.State, err
 }
 
-// Current reads the file as-is: a missing file is empty, not the template.
-// Append uses this so a first append does not concatenate onto the template.
 func (f *File) Current() (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -139,8 +114,6 @@ func (f *File) currentLocked() (string, error) {
 	return string(b), nil
 }
 
-// Append adds text under the current memory. The model owns compaction; there
-// is no hard cap, so a long notebook is the decider's choice, not a write error.
 func (f *File) Append(text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -154,16 +127,12 @@ func (f *File) Append(text string) error {
 	return f.writeLocked(cur + text)
 }
 
-// Clear empties the memory; the ledger is untouched.
 func (f *File) Clear() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.writeLocked("")
 }
 
-// Save rewrites the file atomically. There is no size check: the decider's
-// notebook is bounded by its own judgement and the prompt budget, not by a
-// program constant.
 func (f *File) Save(text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

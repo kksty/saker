@@ -9,13 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The history index exists because a successor used to get one line ("last run
-// ended like this") and no pointer to the earlier attempts' journals, so the
-// same probes and credential tests were paid for again. These assertions pin
-// the three properties the index must keep: it covers every settled run of this
-// direction (not just the predecessor), it never lists the running dispatch or
-// another direction's runs, and it is an index — read path and end reason, no
-// retry instruction.
 func historyFixture() store.DB {
 	base := time.Date(2026, 11, 24, 21, 45, 0, 0, time.Local)
 	end := base.Add(31 * time.Minute)
@@ -50,17 +43,11 @@ func TestOwnHistoryIndexesEverySettledRunOfThisDirection(t *testing.T) {
 	if strings.Index(p, "`r_prev`") > strings.Index(p, "`r_old`") {
 		t.Fatalf("history is not newest-first:\n%s", p)
 	}
-	// The path is offered, never opened on the model's behalf: the index must
-	// not claim what the earlier runs tried.
 	if !strings.Contains(p, "不读不会自动带进来") {
 		t.Fatalf("history does not mark the journal as opt-in:\n%s", p)
 	}
 }
 
-// An operator's stop is a decision, not a failure: the successor must be able
-// to tell it apart from a pause or a crash before it tries to restart the same
-// direction through another entry point (the operator fence returns 409
-// stopped_by_operator to a commander session).
 func TestOwnHistoryNamesTheStopperForOperatorCancel(t *testing.T) {
 	db := historyFixture()
 	db.Runs[0].CancelCause = model.CancelCauseOperator

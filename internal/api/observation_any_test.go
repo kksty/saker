@@ -1,12 +1,5 @@
 package api
 
-// The late-event backfill re-decodes the Hub's proto JSON into the AOP event
-// type. protojson resolves an Any extension through the global type registry, so
-// a harness message with no vendored generated descriptor in this process makes
-// the whole event fail to decode; the backfill then advances the cursor past it
-// and the event is lost. This test locks the registration of the vendored
-// harness types that the observation path depends on.
-
 import (
 	"testing"
 

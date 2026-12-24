@@ -8,7 +8,6 @@
    black-and-red variables below instead of the fluorescent green, and system
    fonts instead of web fonts. Sizes, rhythm and motion are upstream's. */
 
-/* Layout: 顶部指标轨 + 圆心偏左的大弧舞台（静止的汇聚连线 / 快速旋转的飞轮：环带数据块 + 外射谱线）+ 底部一行仪表面板 */
 .ops-root{
   --bg:#0a0c10; --panel:#0d1015; --band:#0b0e13;
   --ink:#e7eaf0; --ink2:#a9b2c1; --mute:#788294; --hair:#1b2129; --hair2:#222a34;
@@ -18,13 +17,9 @@
   --cjk:system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   color-scheme:dark;
 }
-/* Upstream's text runs in JetBrains Mono, whose normal line height is 1.32. The
-   system stacks differ per platform, so the factor is pinned once here: the rail,
-   the panels and the canvas overlays keep upstream's heights everywhere. */
 .ops-root{display:block;height:100%;overflow:auto;line-height:1.32;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:11px;-webkit-font-smoothing:antialiased}
 .ops-app{min-height:100%;box-sizing:border-box;display:grid;grid-template-rows:minmax(440px,1fr) auto;gap:10px;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 
-/* 顶部指标轨 */
 .ops-top{position:absolute;z-index:3;left:0;top:0;display:grid;grid-template-columns:repeat(3,minmax(86px,auto));gap:12px 26px;align-items:end;padding:14px 48px 34px 16px;pointer-events:none;text-shadow:0 0 2px var(--bg),0 0 6px var(--bg),0 0 12px var(--bg);background:radial-gradient(farthest-side at 0 0,color-mix(in srgb,var(--bg) 82%,transparent),color-mix(in srgb,var(--bg) 45%,transparent) 62%,transparent)}
 .ops-top .ops-title{grid-column:1 / -1}
 .ops-cell{position:relative;min-width:0;padding-bottom:7px;border-bottom:1px solid var(--hair)}
@@ -45,7 +40,6 @@
 .ops-btn:hover{border-color:var(--ink)}
 .ops-btn:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
 
-/* 舞台 */
 .ops-stage{position:relative;min-height:0;overflow:hidden;background:var(--bg)}
 .ops-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .ops-stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(to bottom,var(--scan) 0 1px,transparent 1px 3px)}
@@ -61,7 +55,6 @@
 .ops-tip span{display:block;color:var(--mute);font-family:var(--font);font-size:9px}
 .ops-tip[hidden]{display:none}
 
-/* 面板 */
 .ops-panels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .ops-panel{min-width:0;height:184px;box-sizing:border-box;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--hair);padding:9px 11px 8px}
 .ops-ph{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;min-width:0}
@@ -99,18 +92,14 @@
 .ops-row:not(.ops-cur) .ops-caret{display:none}
 @keyframes ops-blink{50%{opacity:0}}
 
-/* 名称列放得下意图 id 的末 7 位（上游是两个汉字的 2.3em）。 */
 .ops-agents{list-style:none;margin:0;padding:0;height:100%;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(6,minmax(0,1fr));grid-auto-flow:column;column-gap:16px}
 .ops-agents li{display:grid;grid-template-columns:1.7em 4.4em minmax(0,1fr);gap:6px;align-items:center;font-size:10px;min-width:0}
 .ops-agents .ops-n{color:var(--mute);font-variant-numeric:tabular-nums}
 .ops-agents .ops-r{font-family:var(--cjk)}
 .ops-agents li.ops-idle .ops-r{color:var(--mute)}
-/* 状态小字的容器固定一列 minmax(0,1fr)：隐式的 auto 列会被不换行小字的最小内容宽度撑开，
-   账本标题里的长串（路径、令牌）就把小字画到右栏上，标题的省略号也不生效。 */
 .ops-agents .ops-b{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
 .ops-agents .ops-b b{display:block;height:5px;background:var(--hair2);position:relative;overflow:hidden}
 .ops-agents .ops-b b i{position:absolute;left:0;top:0;bottom:0;background:var(--bar);transition:width .6s ease}
-/* 状态小字：阶段不留空，标题在窄行里让位（上游这一格是 `T-038 · reading`）。 */
 .ops-agents .ops-b small{display:flex;gap:5px;font-size:9px;color:var(--ink2);white-space:nowrap;letter-spacing:.04em}
 .ops-agents .ops-st{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ops-agents .ops-dt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -133,5 +122,4 @@
 }
 @media (prefers-reduced-motion:reduce){.ops-cell::after{transition:none}.ops-caret{animation:none}}
 
-/* 左下角来源标注：贴着舞台左下角，和图上的小标签同一套字 */
 .ops-wm{position:absolute;z-index:2;left:16px;bottom:12px;font-family:var(--font);font-size:8px;letter-spacing:.18em;color:var(--mute);opacity:.62;pointer-events:none;white-space:nowrap;text-shadow:0 0 2px var(--bg),0 0 6px var(--bg)}

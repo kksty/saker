@@ -16,17 +16,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// F2/D150 contract at the real admission entry points (not Store.AddEvidence):
-// the bytes an evidence row points at are the bytes that existed at admission,
-// even after the run's working path is overwritten by a retry.
-//
-// The immutability contract: Evidence.URI opens a preserved copy keyed by the
-// SHA-256 of the admitted bytes; SourceURI keeps the working path only as
-// provenance. Reading the row re-hashes the copy, so tampering is an explicit
-// error instead of a silent change of meaning. Rows written before D150 have no
-// digest; they still read as they always did (documented boundary, no migration
-// scan).
-
 func newPreservationLedger(t *testing.T) *store.Store {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
@@ -84,7 +73,7 @@ func TestIngestPreservesBytesAgainstSameLengthOverwrite(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_x")
 	original := "0123456789abcdef"
-	rewritten := "fedcba9876543210" // same length on purpose: size checks cannot catch this
+	rewritten := "fedcba9876543210"
 	if len(original) != len(rewritten) {
 		t.Fatal("fixture must use same-length contents")
 	}
@@ -94,8 +83,6 @@ func TestIngestPreservesBytesAgainstSameLengthOverwrite(t *testing.T) {
 		`{"kind":"vuln","title":"保留原件","summary":"s","evidence":["proof.txt"]}`+"\n")
 
 	g := &Ingestor{Store: st, MaxEvidence: 10}
-	// Future `since` disables auto-harvest so this test covers the declared path
-	// deterministically; harvest is covered separately.
 	if n := g.OnFinish("r1", "in_x", caseRoot, workDir, time.Now().Add(time.Hour)); n != 1 {
 		t.Fatalf("declared = %d, want 1", n)
 	}
@@ -115,8 +102,6 @@ func TestIngestPreservesBytesAgainstSameLengthOverwrite(t *testing.T) {
 		t.Fatalf("size = %d, want %d", row.Size, len(original))
 	}
 
-	// Re-settling the same run (a duplicated finish callback) must be inert: the
-	// historical evidence row and the fact's binding to it stay as they were.
 	g.OnFinish("r1", "in_x", caseRoot, workDir, time.Now().Add(time.Hour))
 	if again, ok := st.EvidenceByID(row.ID); !ok || again.URI != row.URI || again.Digest != row.Digest {
 		t.Fatalf("re-settle changed the historical evidence row: %+v", again)
@@ -125,8 +110,6 @@ func TestIngestPreservesBytesAgainstSameLengthOverwrite(t *testing.T) {
 		t.Fatalf("re-settle changed the fact's evidence binding: %v", again.EvidenceIDs)
 	}
 
-	// The retry overwrites the run's working path with different bytes of the
-	// same length. The already-admitted fact must keep proving the old bytes.
 	writeFile(t, proof, rewritten)
 	if current, _ := os.ReadFile(proof); string(current) != rewritten {
 		t.Fatalf("fixture: working path = %q, want the rewrite", current)
@@ -139,7 +122,6 @@ func TestIngestPreservesBytesAgainstSameLengthOverwrite(t *testing.T) {
 		t.Fatalf("admitted evidence reads %q, want the original %q", got, original)
 	}
 
-	// The row itself is unchanged, and the fact still cites it.
 	after, ok := st.EvidenceByID(row.ID)
 	if !ok || after.URI != row.URI || after.Digest != row.Digest || after.SourceURI != row.SourceURI || after.Size != row.Size {
 		t.Fatalf("evidence row changed: before %+v after %+v", row, after)
@@ -155,9 +137,6 @@ func TestIngestPreservesBytesAgainstSameLengthOverwrite(t *testing.T) {
 	}
 }
 
-// Two contents admitted from the same working path must be two rows with two
-// independently readable objects. This is what makes "the fact was verified
-// against these bytes" meaningful after a retry rewrites the path.
 func TestTwoContentsForSameSourcePathAreIndependentlyReadable(t *testing.T) {
 	st := newPreservationLedger(t)
 	caseRoot := t.TempDir()
@@ -191,9 +170,6 @@ func TestTwoContentsForSameSourcePathAreIndependentlyReadable(t *testing.T) {
 	}
 }
 
-// A retry that re-declares the same identity updates the fact to the new
-// evidence row; the historical row must not be destroyed (it is what the old
-// review/claim version was proven against).
 func TestRetryKeepsHistoricalEvidenceRow(t *testing.T) {
 	st := newPreservationLedger(t)
 	caseRoot := t.TempDir()
@@ -226,8 +202,6 @@ func TestRetryKeepsHistoricalEvidenceRow(t *testing.T) {
 	}
 }
 
-// Harvest is an admission path too: a file the run produced becomes evidence,
-// so its admitted bytes must be preserved.
 func TestHarvestPreservesBytes(t *testing.T) {
 	st := newPreservationLedger(t)
 	caseRoot := t.TempDir()
@@ -253,9 +227,6 @@ func TestHarvestPreservesBytes(t *testing.T) {
 	}
 }
 
-// The manual import path: the copy into the case is a working file, the ledger
-// address is the preserved object, and SourceURI keeps where the user imported
-// from.
 func TestAttachImportPreservesBytesAgainstWorkingCopyOverwrite(t *testing.T) {
 	st := newPreservationLedger(t)
 	caseRoot := t.TempDir()
@@ -282,8 +253,6 @@ func TestAttachImportPreservesBytesAgainstWorkingCopyOverwrite(t *testing.T) {
 		t.Fatalf("source_uri = %q, want the imported path %q", row.SourceURI, src)
 	}
 
-	// Overwrite both the case copy and the original import path: the ledger
-	// must still prove what was imported.
 	writeFile(t, filepath.Join(caseRoot, filepath.FromSlash(imported.Path)), "OVERWRITTEN-WORKING-COPY")
 	writeFile(t, src, "OVERWRITTEN-SOURCE")
 	if b, err := evidence.Read(caseRoot, row); err != nil || string(b) != original {
@@ -291,15 +260,11 @@ func TestAttachImportPreservesBytesAgainstWorkingCopyOverwrite(t *testing.T) {
 	}
 }
 
-// If the bytes cannot be preserved, admission refuses the evidence and says so
-// on the run row; it never falls back to the mutable working path.
 func TestAdmissionRefusesEvidenceWhenPreservationFails(t *testing.T) {
 	st := newPreservationLedger(t)
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_x")
 	writeFile(t, filepath.Join(workDir, "proof.txt"), "proof")
-	// Block the store directory with a regular file so preservation cannot
-	// create .evidence/objects.
 	writeFile(t, filepath.Join(caseRoot, ".evidence"), "not a directory")
 	writeFile(t, filepath.Join(workDir, HandoffDir, HandoffFile),
 		`{"kind":"vuln","title":"无法保全","summary":"s","evidence":["proof.txt"]}`+"\n")
@@ -324,9 +289,6 @@ func TestAdmissionRefusesEvidenceWhenPreservationFails(t *testing.T) {
 	}
 }
 
-// Native artifact bytes are materialized into the work dir and only then
-// declared; ledger admission is what preserves them, so the citation path is
-// covered without a second store in internal/artifact.
 func TestArtifactMaterializationIsPreservedByAdmission(t *testing.T) {
 	st := newPreservationLedger(t)
 	root := t.TempDir()
@@ -354,7 +316,7 @@ func TestArtifactMaterializationIsPreservedByAdmission(t *testing.T) {
 		t.Fatalf("native evidence not preserved from its materialized path: %+v", row)
 	}
 	materialized := filepath.Join(cases, filepath.FromSlash(row.SourceURI))
-	writeFile(t, materialized, `{"MATCH":true}`) // same length, different bytes
+	writeFile(t, materialized, `{"MATCH":true}`)
 	if b, err := evidence.Read(cases, row); err != nil || string(b) != original {
 		t.Fatalf("native evidence = %q err=%v, want the materialized original", b, err)
 	}

@@ -5,11 +5,6 @@ import (
 	"testing"
 )
 
-// A stored value and its optional source marker derive three read-time classes:
-// empty is not_recorded; an explicit source (or an old value the old rules
-// could only store when explicitly declared) is declared; any other non-empty
-// legacy value is legacy_unrecorded. The test pins both fields because the
-// reader must never read a legacy compatibility default as a declaration.
 func TestConfidenceAndProofSourceStates(t *testing.T) {
 	confidence := []struct {
 		name string
@@ -48,9 +43,6 @@ func TestConfidenceAndProofSourceStates(t *testing.T) {
 	}
 }
 
-// Reader-facing labels mark only the ambiguous states: an undeclared value and
-// a legacy value whose provenance cannot be confirmed. Explicit values keep
-// their previous rendering (inferred already carries AssumptionLabel).
 func TestSourceStateLabels(t *testing.T) {
 	declared := Fact{DeclaredConfidence: "observed", ConfidenceSource: ValueSourceDeclared, Proof: "static", ProofSource: ValueSourceDeclared}
 	if got := declared.ConfidenceStateLabel(); got != "" {
@@ -79,9 +71,6 @@ func TestSourceStateLabels(t *testing.T) {
 	}
 }
 
-// Old JSON without the source fields decodes as legacy/unrecorded; new JSON
-// carrying confidence_source/proof_source decodes as declared. No required
-// field was added, so an old consumer can still decode the same object.
 func TestSourceStateFromLegacyAndNewJSON(t *testing.T) {
 	var old Fact
 	if err := json.Unmarshal([]byte(`{"id":"f_old","kind":"vuln","declared_confidence":"observed","proof":"dynamic"}`), &old); err != nil {

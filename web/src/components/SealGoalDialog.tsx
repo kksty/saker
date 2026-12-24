@@ -7,7 +7,6 @@ import { api } from '@/lib/api'
 
 export interface SealGoalRef { id: string; statement: string }
 
-/** One explicit commander round; evidence selection belongs to the commander. */
 export function SealGoalDialog({ goal, open, onOpenChange, onSealed, paused = true }: {
   paused?: boolean
   goal: SealGoalRef | null
@@ -45,8 +44,6 @@ export function SealGoalDialog({ goal, open, onOpenChange, onSealed, paused = tr
         className="max-h-[90dvh] max-w-md overflow-y-auto overscroll-contain"
         aria-busy={busy}
         onOpenAutoFocus={(event) => {
-          // A costly, model-consuming round is not the default action: focus
-          // starts on Close so a stray Enter cannot start it.
           event.preventDefault()
           if (typeof document !== 'undefined') document.getElementById('seal-goal-close')?.focus()
         }}

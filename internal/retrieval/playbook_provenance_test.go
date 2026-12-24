@@ -8,12 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The read side decides whether a playbook may be called confirmed: the stored
-// status is only the writer's declaration. These tests pin that a declared-
-// confirmed tactic tracks its sources on every read — downgraded while a source
-// is withdrawn or has no original evidence, restored when the source is active
-// again, never rewritten.
-
 func playbookSource(t *testing.T, s *store.Store, withdrawn bool, evidence bool) model.Fact {
 	t.Helper()
 	title := "活跃来源"
@@ -22,9 +16,6 @@ func playbookSource(t *testing.T, s *store.Store, withdrawn bool, evidence bool)
 	}
 	f := model.Fact{Kind: "vuln", Title: title}
 	if evidence {
-		// The cited row must exist: production only ever cites ids that ingest
-		// created (ledger/ingest.go), and the read side only calls a source
-		// qualified when its original evidence is present.
 		ev, err := s.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Name: "proof.txt"})
 		if err != nil {
 			t.Fatal(err)
@@ -68,8 +59,6 @@ func recalled(t *testing.T, s *store.Store, id string) Experience {
 	return Experience{}
 }
 
-// An executor's declaration backed by an active source with evidence is
-// recalled as confirmed; a source without evidence stays a candidate.
 func TestActiveSourceWithEvidenceRecallsConfirmed(t *testing.T) {
 	s := ledger(t)
 	src := playbookSource(t, s, false, true)
@@ -84,7 +73,6 @@ func TestActiveSourceWithEvidenceRecallsConfirmed(t *testing.T) {
 	}
 }
 
-// The counterpart: an active source with bytes keeps the entry confirmed.
 func TestActiveSourceKeepsThePlaybookConfirmed(t *testing.T) {
 	s := ledger(t)
 	src := playbookSource(t, s, false, true)
@@ -94,8 +82,6 @@ func TestActiveSourceKeepsThePlaybookConfirmed(t *testing.T) {
 	}
 }
 
-// Withdrawal propagates to the tactic through the read, without a migration and
-// without rewriting the playbook row.
 func TestWithdrawingTheSourceDowngradesTheRecalledPlaybook(t *testing.T) {
 	s := ledger(t)
 	src := playbookSource(t, s, false, true)
@@ -115,8 +101,66 @@ func TestWithdrawingTheSourceDowngradesTheRecalledPlaybook(t *testing.T) {
 	}
 }
 
-// A declared candidate never becomes confirmed on read, even with perfect
-// sources: the commander's nomination is a proposal, not a decision.
+func TestRecallCarriesStateFlagsAndTacticReference(t *testing.T) {
+	s := ledger(t)
+	ownEv, err := s.AddEvidence(model.Evidence{URI: "in_1/own-proof.txt", Name: "own-proof.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherEv, err := s.AddEvidence(model.Evidence{URI: "in_1/other-proof.txt", Name: "other-proof.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownSrc, err := s.AddFact(model.Fact{Kind: "vuln", Title: "本目标来源", EntityRef: "host:own", EvidenceIDs: []string{ownEv.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSrc, err := s.AddFact(model.Fact{Kind: "vuln", Title: "异目标来源", EntityRef: "host:other", EvidenceIDs: []string{otherEv.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownPB := declaredPlaybook(t, s, "本目标 own 打法", ownSrc.ID)
+	editPB := declaredPlaybook(t, s, "待改正文 own 打法", ownSrc.ID)
+	otherPB := declaredPlaybook(t, s, "异目标 own 打法", otherSrc.ID)
+	in, err := s.CreateIntent(model.Intent{Title: "只打 own", InterestEntityRefs: []string{"host:own"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recall := func() map[string]Experience {
+		out := map[string]Experience{}
+		for _, row := range ExperienceCandidates(s.Snapshot(), ExperienceQuery{Intent: in.ID}) {
+			out[row.Playbook.ID] = row
+		}
+		return out
+	}
+
+	rows := recall()
+	if rows[ownPB.ID].TacticReference {
+		t.Fatal("same-target source was labelled as a tactic reference")
+	}
+	if !rows[otherPB.ID].TacticReference {
+		t.Fatal("other-target source was not labelled as a tactic reference")
+	}
+
+	when := "新条件"
+	doc := "新步骤"
+	if _, err := s.EditPlaybook(editPB.ID, editPB.UpdatedAt, "operator", store.PlaybookEdit{When: &when, Doc: &doc}); err != nil {
+		t.Fatal(err)
+	}
+	rows = recall()
+	if !rows[editPB.ID].Playbook.ContentChanged || rows[editPB.ID].Playbook.ContentChange == "" {
+		t.Fatalf("recall lost content_changed after edit: %+v", rows[editPB.ID].Playbook)
+	}
+
+	if _, err := s.WithdrawFact(otherSrc.ID, "operator", "", "来源不成立"); err != nil {
+		t.Fatal(err)
+	}
+	rows = recall()
+	if !rows[otherPB.ID].Playbook.SourceChanged || rows[otherPB.ID].Playbook.SourceChange == "" {
+		t.Fatalf("recall lost source_changed after withdrawal: %+v", rows[otherPB.ID].Playbook)
+	}
+}
+
 func TestCommanderNominationStaysACandidateWithGoodSources(t *testing.T) {
 	s := ledger(t)
 	src := playbookSource(t, s, false, true)
@@ -133,9 +177,6 @@ func TestCommanderNominationStaysACandidateWithGoodSources(t *testing.T) {
 	}
 }
 
-// The KB list and its counts use the same derived label as the recall: a
-// confirmed declaration with an unqualified source lives under candidate in
-// both counts and rows, and filtering by confirmed cannot return it.
 func TestPlaybookListCountsAndFilterUseTheDerivedLabel(t *testing.T) {
 	s := ledger(t)
 	good := playbookSource(t, s, false, true)
@@ -170,8 +211,6 @@ func TestPlaybookListCountsAndFilterUseTheDerivedLabel(t *testing.T) {
 			t.Fatalf("downgraded row kept its declaration: %+v", p)
 		}
 	}
-	// The qualified entry leads the unfiltered list: the sort uses the derived
-	// label too.
 	all, err := Playbooks(s, PlaybookQuery{})
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +220,6 @@ func TestPlaybookListCountsAndFilterUseTheDerivedLabel(t *testing.T) {
 	}
 }
 
-// Reading never writes back: after a list read and an archive, the journal still
-// holds the writer's declaration and its provenance versions.
 func TestReadingDoesNotRewriteTheStoredDeclaration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := store.Open(path)
@@ -205,7 +242,6 @@ func TestReadingDoesNotRewriteTheStoredDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reopen from disk: only the journal the test wrote is visible.
 	reopened, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)

@@ -1,8 +1,4 @@
 import { summaryParagraphs } from '@/lib/graph-summary'
-// The pinned node inspector (moved verbatim out of GraphView.tsx by T6, docs/33
-// §4.6). It is loaded with React.lazy so the ~800 lines of fact/intent detail
-// actions do not sit in the GraphView chunk. The logic below is unchanged: this
-// file only owns the panel, the page shell owns selection.
 
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import {
@@ -78,7 +74,6 @@ import {
 import type { Fact, Intent, Run } from '@/lib/types'
 import { DockResizeHandle, type DockSize } from './DockResize'
 
-/** A titled block in the inspector. */
 function Section({ title, extra, children, id }: { title: ReactNode; extra?: ReactNode; children: ReactNode; id?: string }) {
   return (
     <section id={id} tabIndex={id ? -1 : undefined} className="scroll-m-3 border-t border-hairline pt-3 focus-visible:outline-2 focus-visible:outline-ring">
@@ -91,10 +86,6 @@ function Section({ title, extra, children, id }: { title: ReactNode; extra?: Rea
   )
 }
 
-/** A direction's status chip. Intent statuses take their colour from the graph
- *  status vocabulary (themed tokens, so light mode stays readable); fact and
- *  other statuses keep the shared chip palette. A pending direction carrying
- *  stop fields shows its stopper or last-run failure instead of plain 待办. */
 function IntentStatusChip({ status, intent }: { status?: string; intent?: Intent }) {
   if (!status) return null
   const stopped = intentStopped(intent)
@@ -118,7 +109,6 @@ function IntentStatusChip({ status, intent }: { status?: string; intent?: Intent
   )
 }
 
-/** A property row: 11px label in a fixed column, 13px value, one row height. */
 function Prop({
   label,
   value,
@@ -145,7 +135,6 @@ function Prop({
   )
 }
 
-/** Empty region copy: says what would appear here, not just "none". */
 function EmptyLine({ children }: { children: ReactNode }) {
   return (
     <div className="rounded-lg border border-dashed border-hairline px-2.5 py-2 text-[12px] leading-relaxed text-ink-3">
@@ -203,25 +192,13 @@ function IntentExecutor({ intentID, run, onOpenRun, onOpenConversation }: {
   )
 }
 
-/** Native-subagent aggregate duration; a missing/zero value is honestly unknown. */
 function helperDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '未记录'
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** Read order of the finding kinds: a vulnerability first, then the material
- *  that proves it. Not a ranking of importance — just a stable reading order. */
 const FACT_KIND_ORDER = ['vuln', 'cred', 'loot', 'artifact', 'service', 'host']
 
-/**
- * The direction's produced facts, grouped for reading.
- *
- * The intent map folds facts into the direction node; this list is where the
- * fold is undone. Findings come first by kind, `note` reference material sits
- * behind one disclosure, and the local filter only filters this list. Clicking a
- * row opens the fact map at that fact (one neighborhood), which reuses the
- * existing fact drawer — the panel never grows a second fact detail.
- */
 function ProducedFacts({
   intentID,
   counts,
@@ -324,8 +301,6 @@ function ProducedFacts({
 }
 
 export function GraphNodePanel(props: Parameters<typeof NodeWorkspace>[0]) {
-  // Detail reads, drafts and confirmation dialogs belong to one selected
-  // node. Retire them together before rendering a different record.
   return <NodeWorkspace key={props.node.id} {...props} />
 }
 
@@ -340,7 +315,6 @@ function NodeWorkspace({
   onSelectFact,
   onClose,
   onChanged,
-  /** Cross-page link: open one run in the run ledger. */
   onOpenRun,
   onOpenParticipantConversation,
   chainCount,
@@ -355,28 +329,19 @@ function NodeWorkspace({
   intentTextOmitted?: boolean
   relations?: GraphRelationGroup[]
   onSelectRelation?: (id: string) => void
-  /** The graph's fact poll: resolves a goal's cited fact ids to titles. */
   facts: Fact[]
-  /** The run poll: a direction's frozen input versions live on its latest run. */
   runs: Run[]
-  /** Shared width + drag glue for the graph's right-hand overlays. */
   dock: DockSize
-  /** Select a fact node (`f:<id>`) when a cited fact is clicked. */
   onSelectFact: (factId: string) => void
   onClose: () => void
   onChanged: () => void
-  /** Cross-page link: open one run in the run ledger (`?view=runs&run=…`). */
   onOpenRun?: (runID: string) => void
   onOpenParticipantConversation?: (participantID: string) => void
   chainCount?: number
   onOnlyPath?: () => void
   onViewPath?: () => void
   onShowAll?: () => void
-  /** Fact deep link (`?claim=`): the assertion version a reader asked for. The
-   *  panel shows the current row and labels the old version; the comparison
-   *  section reads the old version's text without pretending it is current. */
   claimVersion?: number
-  /** Comparison carried by a deep link (`?compare=` / `?compare_claim=`). */
   compareWith?: string
   compareWithClaim?: number
 }) {
@@ -384,8 +349,6 @@ function NodeWorkspace({
   const intent = node.meta?.intent
   const factID = node.meta?.fact?.id ?? ''
   const detail = useLoad(() => (isFact && factID ? api.fact(factID) : Promise.resolve(null)), [factID, node.meta?.fact?.claim_version])
-  // The graph only marks full_text when the page budget shortened the text.
-  // Keep the extra read scoped to that selection, not every intent on the map.
   const intentText = useLoad(
     () => intentTextOmitted && intent ? api.intent(intent.id).then(result => result.intent) : Promise.resolve(null),
     [intentTextOmitted, intent?.id, intent?.edit_version],
@@ -394,9 +357,6 @@ function NodeWorkspace({
     () => (intent ? api.intentUsage(intent.id) : Promise.resolve(null)),
     [intent?.id],
   )
-  // verifyBytes: this surface shows each mounted fact's current state, so it
-  // runs the byte check on the registered originals instead of showing a
-  // not_checked placeholder.
   const showReadiness = (intent?.from_fact_ids?.length ?? 0) > 0
   const readiness = usePoll(
     () => (showReadiness && intent ? api.intentReadiness(intent.id, { verifyBytes: true }) : Promise.resolve(null)),
@@ -405,9 +365,6 @@ function NodeWorkspace({
   )
   const [handoffOpen, setHandoffOpen] = useState(false)
   const [handoffNote, setHandoffNote] = useState('')
-  // The version the next handoff submit will send. A conflict refresh sets it to
-  // the newly read version, so the operator can review and resubmit the same
-  // note without retyping it (or silently retrying against the old version).
   const [handoffVersion, setHandoffVersion] = useState<number | null>(null)
   useEffect(() => {
     setHandoffVersion(null)
@@ -426,25 +383,16 @@ function NodeWorkspace({
   const [interveneText, setInterveneText] = useState('')
   const [refFact, setRefFact] = useState('')
   const [interrupt, setInterrupt] = useState(false)
-  // Evidence is opened in the shared preview sheet, like the evidence page: the
-  // detail panel is where you decide "is this the proof?", not where you save it.
   const [preview, setPreview] = useState<PreviewFile | null>(null)
-  // The body renders expanded; a long one can be shrunk back to a preview.
   const [docCollapsed, setDocCollapsed] = useState(false)
 
   const goal = node.meta?.goal
   const fact = node.meta?.fact
-  // What this direction's latest executor run actually read, frozen at dispatch.
   const latestRun = intent ? latestExecutorRun(runs, intent.id) : undefined
-  // 发起者: resolved by buildGraph from created_by (+ delegated_by_run fallback).
-  // The panel never re-derives it from free text; an unresolvable row says so.
   const origin = node.origin ?? (intent ? intentOrigin(intent) : 'unknown')
   const originWho = originLabel(origin)
   const helpers = node.helpers
 
-  // The seal's provenance: the facts it cited when the server recorded them;
-  // else (legacy seal) the conclusion facts that carry the sealed evidence —
-  // a bank case's e_… is not a fact, f_… is where it actually landed.
   const goalRefs = useMemo((): { legacy: boolean; items: { id: string; fact?: Fact }[] } => {
     if (!goal) return { legacy: false, items: [] }
     const byId = new Map(facts.map((f) => [f.id, f]))
@@ -463,27 +411,17 @@ function NodeWorkspace({
     return { legacy: false, items: [] }
   }, [goal, facts])
 
-  // Rows that arrive from several endpoints can come back partial: an older
-  // server, a 404 wrapped into 200 + {}, or a shape change. A missing list must
-  // read as "没读全", never as an empty list — and never be trusted as an array,
-  // because `.length` on undefined used to white-screen the whole console
-  // instead of showing the panel's error state.
   const readinessPremises = Array.isArray(readiness.data?.premises) ? readiness.data!.premises : undefined
   const usageDirect = usage.data?.direct
   const detailFact = detail.data?.fact
   const fullIntent = intentTextOmitted ? intentText.data : undefined
   const heading = detailFact?.title || fullIntent?.title || node.label
   const summary = summaryParagraphs(detailFact?.summary ?? fullIntent?.description ?? node.sub)
-  // The graph's fact record is a lightweight summary and usually has no `doc`;
-  // the full text (断言 + 复现过程) comes back on the detail read. Prefer that,
-  // fall back to the record's own doc, and render nothing when both are blank.
   const docText = factDocText(detailFact?.doc, fact?.doc)
   const docLong = factDocLong(docText)
   const detailEvidence = Array.isArray(detail.data?.evidence) ? detail.data!.evidence : undefined
   const detailReviews = Array.isArray(detail.data?.reviews) ? detail.data!.reviews : undefined
   const detailRefs = Array.isArray(detailFact?.refs) ? detailFact.refs : []
-  // Data arrived but is unusable: name every half that is missing instead of
-  // acting on the rest. A missing review list must not read as "没有复核记录".
   const detailMissing: string[] = []
   if (detail.data) {
     if (!detailFact) detailMissing.push('断言本体')
@@ -506,11 +444,6 @@ function NodeWorkspace({
     }
   }
 
-  /**
-   * A human verdict is bound to the assertion the operator read. The version
-   * travels with the request; a 409 means the claim changed after the panel
-   * loaded, so the answer is "refresh and re-judge", never an automatic resend.
-   */
   async function submitReview(
     verdict: 'reject' | 'needs_evidence',
     notes: string,
@@ -583,10 +516,6 @@ function NodeWorkspace({
       onChanged()
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && (e.code === 'handoff_conflict' || !e.code)) {
-        // Version conflict: the note is the operator's input and must survive.
-        // Read the current intent while the button stays busy, then keep the form
-        // open against the version we just observed. The operator decides whether
-        // to submit again after checking the latest handoff record.
         setNote('交接版本已变化：正在读取最新的意图与交接记录…')
         try {
           const fresh = await api.intent(intent.id)
@@ -606,25 +535,17 @@ function NodeWorkspace({
     }
   }
 
-  // 关掉详情后焦点回主画布，别掉到 BODY：画布的 Esc 只在画布自己拿着焦点时生效，
-  // 焦点进了面板之后再按 Esc 原本什么都不会发生，而按钮的 title 写着「关闭（Esc）」。
   const closePanel = useCallback(() => {
     closeAndFocusCanvas(onClose)
   }, [onClose])
 
   function onPanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    // 证据预览/确认框是 Portal，但按 React 树仍冒到这里：它们自己处理过 Esc 时
-    // （defaultPrevented）就不再关面板，否则一次 Esc 会关掉两层。
     if (!isEscapeToClose(event)) return
     event.preventDefault()
     closePanel()
   }
 
   return (
-    // Pinned inspector: a definite top+bottom (not max-height) is what lets the
-    // inner scroll area shrink and scroll. A max-height on an auto-height flex
-    // column only clamps the box — the content kept its height and was simply
-    // clipped, so a long fact had unreachable rows and no wheel scrolling.
     <div
       className="saker-graph-dock saker-graph-dock-right saker-graph-panel saker-graph-under-toolbar absolute flex flex-col overflow-hidden rounded-xl border border-hairline bg-card/95 shadow-elevated backdrop-blur"
       role="region"
@@ -689,12 +610,7 @@ function NodeWorkspace({
         </div>
       )}
 
-      {/* Radix ScrollArea sizes its viewport as a CSS table so horizontal scroll
-          can work; with a controller-only panel every long row then widened the
-          table to its max-content width (a single review note made the content
-          15k px wide) and the panel showed a clipped slice of it. The panel only
-          scrolls vertically, so lay the ScrollArea content out as a block: it
-          stays 100% of the 360px panel and text wraps. */}
+      { }
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]]:overscroll-contain [&_[data-radix-scroll-area-viewport]>div]:!block">
         <div className="min-w-0 space-y-4 p-4 text-[12px] leading-5">
           <div className="min-w-0 space-y-3">
@@ -715,12 +631,7 @@ function NodeWorkspace({
               </Callout>
             )}
           </div>
-          {/* 正文 / 复现: the summary above is not the record. The detail read
-              carries the full doc; the graph record is the fallback. It renders
-              expanded by default — the operator opened the fact for the body —
-              and only a genuinely long one offers 收起 (a preview-size cap);
-              while the detail is still loading nothing is shown, and a failed
-              read keeps the 事实详情 hint above instead of inventing text. */}
+          { }
           {docText && !detail.loading && (
             <Section
               title="详情 / 复现"
@@ -740,8 +651,6 @@ function NodeWorkspace({
               <pre
                 className={cn(
                   'saker-mono saker-break overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2 p-2 text-[11px] leading-relaxed',
-                  // Expanded is the default and stays readable: scroll inside the
-                  // body rather than clipping it to a sliver. 收起 is the short view.
                   docCollapsed ? 'max-h-40' : 'max-h-[70vh]',
                 )}
               >
@@ -775,18 +684,13 @@ function NodeWorkspace({
               </Section>
             </div>
           )}
-          {/* The intent map folds a direction's produced facts into its node.
-              This section is the fold's undo: every counted fact is reachable
-              here, findings first and `note` material behind one disclosure. It
-              locates facts (opening the fact map); it does not re-implement the
-              fact drawer. */}
+          { }
           {intent && node.aggregate && (
             <div className="hidden lg:block">
               <ProducedFacts intentID={intent.id} counts={node.aggregate} facts={facts} onSelectFact={onSelectFact} />
             </div>
           )}
-          {/* The plan text is fixed once dispatched; before that it can be
-              corrected here without opening a separate dialog. */}
+          { }
           {node.subagent && (
             <div className="space-y-3">
               <div className="space-y-1 rounded-lg border border-hairline bg-surface-1/60 p-3">
@@ -815,8 +719,7 @@ function NodeWorkspace({
             />
           )}
           {intent && <IntentPlanEditor intent={intent} onSaved={onChanged} />}
-          {/* Why a pending direction carries stop fields (an actor stopped it,
-              or its last run failed). */}
+          { }
           {intent && node.stopped && (
             <CancelReasonCallout
               run={latestRun?.status === 'canceled' ? latestRun : undefined}
@@ -849,9 +752,7 @@ function NodeWorkspace({
             </Callout>
           )}
 
-          {/* A read that failed or came back without the fact/evidence half is
-              reported here: the panel keeps the node's own facts and says what it
-              could not check, instead of rendering a made-up "证据（0）". */}
+          { }
           {isFact && !detail.data && detail.error && (
             <Section title="事实详情">
               <EmptyLine>这条事实的详情没读全：{detail.error}</EmptyLine>
@@ -872,16 +773,12 @@ function NodeWorkspace({
             </Section>
           )}
 
-          {/* Claim identity and review provenance: which assertion version each
-              review proved, and whether the assertion changed after the proof.
-              It replaces the old note-only review list (a note cannot say which
-              version it judged). */}
+          { }
           {isFact && detailFact && detailReviews && (
             <FactClaimDetail fact={detailFact} reviews={detailReviews} />
           )}
 
-          {/* 深链指定的断言版本不是当前版本时，本面板仍是当前记录：标出差异，
-              旧版正文只从对照区按版本读取，不把旧内容冒充当前断言。 */}
+          { }
           {isFact && detailFact && claimVersion && claimVersion !== (detailFact.claim_version ?? 0) && (
             <Callout tone="warning">
               深链指定断言 v{claimVersion}，当前断言是 v{detailFact.claim_version ?? 0}。
@@ -889,7 +786,7 @@ function NodeWorkspace({
             </Callout>
           )}
 
-          {/* 对照（呈现分歧）：两版原件并列，直接引用/间接关联/缺口分块。只读。 */}
+          { }
           {isFact && detailFact && (
             <FactCompare
               fact={detailFact}
@@ -899,8 +796,7 @@ function NodeWorkspace({
             />
           )}
 
-          {/* 文档修订对照：点「修订对照」时才读取全部断言版本与引用它的笔记；
-              不随面板自动请求。按事实 ID 重置，避免把上一条事实的版本留在新事实下。 */}
+          { }
           {isFact && detailFact && <FactRevisions key={detailFact.id} fact={detailFact} />}
 
           {isFact && detailEvidence && (
@@ -951,9 +847,7 @@ function NodeWorkspace({
                     : '未声明'
                 }
               />
-              {/* The grade lives on the fact (like the title): show it here so
-                  clicking a vulnerability node answers "how severe" without
-                  leaving the graph. Absent means ungraded, not low. */}
+              { }
               <Prop
                 label="等级"
                 mono={false}
@@ -978,8 +872,7 @@ function NodeWorkspace({
             </Section>
           )}
 
-          {/* 出处：项目图谱记下了从哪来，但打不开（url / artifact / 已删的文件）。
-              它不是证据，所以既不做成链接，也不和上面的证据合并计数（D44）。 */}
+          { }
           {isFact && detailRefs.length > 0 && (
             <Section title={`出处（打不开，${detailRefs.length}）`}>
               {detailRefs.map((ref, i) => (
@@ -1085,14 +978,12 @@ function NodeWorkspace({
             </pre>
           )}
 
-          {/* Context editing: references/pins/interest entities, version CAS.
-              Hard premises stay read-only inside the editor and do not move. */}
+          { }
           {intent && (
             <IntentContextEditor intent={intent} onSaved={onChanged} onSelectFact={onSelectFact} />
           )}
 
-          {/* Evidence of what this direction's latest executor run actually read,
-              frozen at dispatch (Run.premise_claim_versions/context_fact_versions). */}
+          { }
           {intent && latestRun && (
             <details className="group rounded-lg border border-hairline bg-surface-2/40 px-2.5 py-2">
               <summary className="cursor-pointer text-[12px] font-medium text-ink-2 transition-colors hover:text-ink">
@@ -1159,8 +1050,7 @@ function NodeWorkspace({
           )}
 
 
-          {/* 重派/续话/复核备注：给操作员和下一轮决策看的历史，不是执行者约束。
-              它不在 intent.doc 里，派发提示词也不读（D72）。 */}
+          { }
           {intent?.notes && intent.notes.length > 0 && (
             <Section title={`备注（决策记录，${intent.notes.length}）`}>
               {intent.notes.map((n, i) => (
@@ -1263,10 +1153,7 @@ function NodeWorkspace({
                       {goal.evidence_id ? `证据 ${goal.evidence_id}` : '未记录依据'}
                     </div>
                   )}
-                  {/* The receipt is a historical record: a later correction of a
-                      cited fact does not rewrite it. The server computes this
-                      flag; saying it is stale is the honest report, un-setting
-                      `met` would erase the proof the operator already accepted. */}
+                  { }
                   {goal.receipt_stale && (
                     <Callout tone="warning" className="mt-1.5 leading-relaxed">
                       <div className="text-[12px] font-semibold">
@@ -1298,13 +1185,11 @@ function NodeWorkspace({
             </Section>
           )}
 
-          {/* actions: one soft main action per state, the rest outline/ghost.
-              Disabled buttons keep their label, so the state is readable. */}
+          { }
           {!node.subagent && <div className="space-y-2 border-t border-hairline pt-3">
             <div className="text-[12px] font-semibold text-ink">操作</div>
             <div className="flex flex-wrap gap-2">
-            {/* A done direction cannot be claimed for a fresh run; "续跑" below
-                continues its session instead. */}
+            { }
             {intent && intent.status === 'pending' && (
               <Button size="xs" variant="soft" disabled={busy} onClick={() => run(() => api.runIntent(intent.id), '已派发')}>
                 <Play className="h-3.5 w-3.5" /> 派发
@@ -1362,9 +1247,7 @@ function NodeWorkspace({
                 停放
               </Button>
             )}
-            {/* A review is an append-only record of an independent run; a human
-                may add a reject or a needs_evidence record for a reviewable kind
-                that still stands. Neither button changes the fact row. */}
+            { }
             {fact && REVIEWABLE_FACT_KINDS.has(fact.kind) && !fact.withdrawn && (
               <Button size="xs" variant="soft" disabled={busy} onClick={() => run(() => api.verifyFact(fact.id), '已排入核验')}>
                 <ShieldCheck className="h-3.5 w-3.5" /> 核验
@@ -1375,9 +1258,7 @@ function NodeWorkspace({
                 <ShieldX className="h-3.5 w-3.5" /> 判定不成立
               </Button>
             )}
-            {/* Withdrawal is for records that should not stand at all (a write
-                probe, a duplicated observation): the ledger keeps the row and
-                its history, but it leaves the work surfaces. */}
+            { }
             {fact && !fact.withdrawn && (
               <Button size="xs" variant="ghost" disabled={busy} onClick={() => setWithdrawing((v) => !v)}>
                 <ShieldX className="h-3.5 w-3.5" /> 撤回记录

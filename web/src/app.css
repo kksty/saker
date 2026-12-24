@@ -1,27 +1,19 @@
 @import "tailwindcss";
 
-/*
- * The component library sits outside web/src, and Tailwind's automatic source
- * detection only scans the entry directory: without these two lines the classes
- * (`inline-flex`, `bg-primary`, …) never get generated and every control falls
- * back to inline layout. Point the scanner at the sources explicitly.
- */
 @source "../packages/ui/src/**/*.{ts,tsx}";
 @source "../packages/theme/src/**/*.{ts,tsx}";
 
-/* The component library is built for a class-based dark mode (ThemeProvider toggles `.dark`). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Shared console colors and semantic status tokens. */
 :root {
   --radius: 0.625rem;
 
   --background: #f4f5f7;
   --foreground: #14161b;
 
-  --surface-1: #eef0f4; /* rail / inset strip */
-  --surface-2: #f7f8fa; /* inner block, hover wash */
-  --surface-3: #e8ebf0; /* selected / pressed wash */
+  --surface-1: #eef0f4;
+  --surface-2: #f7f8fa;
+  --surface-3: #e8ebf0;
 
   --card: #ffffff;
   --card-foreground: #14161b;
@@ -30,8 +22,6 @@
 
   --primary: #c92a2a;
   --primary-foreground: #ffffff;
-  /* Solid fill for CTAs. Same red, but the pair (fill + white label) is held at
-     AA contrast; --primary itself stays the lighter "ink on dark" accent. */
   --primary-solid: #c92a2a;
   --primary-solid-hover: #b32525;
 
@@ -50,7 +40,6 @@
   --input: #d7dbe2;
   --ring: #c92a2a;
 
-  /* Ink levels: the only four text colours the UI may use. */
   --ink-1: #14161b;
   --ink-2: #3f4653;
   --ink-3: #6a7280;
@@ -75,11 +64,9 @@
   --background: #0a0c10;
   --foreground: #e7eaf0;
 
-  /* Three deliberate elevation steps. Cards are separated by tint + hairline,
-     not by stacked drop shadows. */
-  --surface-1: #0d1015; /* rail, chrome strips            */
-  --surface-2: #161b23; /* inset blocks, row hover         */
-  --surface-3: #1d232e; /* pressed / selected wash         */
+  --surface-1: #0d1015;
+  --surface-2: #161b23;
+  --surface-3: #1d232e;
 
   --card: #11151c;
   --card-foreground: #e7eaf0;
@@ -88,9 +75,6 @@
 
   --primary: #f2554d;
   --primary-foreground: #fff8f7;
-  /* The accent is used two ways, and they need different luminances:
-     --primary        accent ink / 2px marker / focus ring on the dark canvas
-     --primary-solid  CTA fill, dark enough for a white label (AA 4.9:1) */
   --primary-solid: #c93430;
   --primary-solid-hover: #d63a35;
 
@@ -191,11 +175,6 @@
   --radius-lg: calc(var(--radius) + 2px);
   --radius-xl: calc(var(--radius) + 6px);
 
-  /*
-   * Type roles. One ramp for the whole console: eyebrow → page title.
-   * Body copy never drops below 12px; 11px is reserved for mono meta (IDs,
-   * counters) and badges, and nothing renders smaller than 11px at all.
-   */
   --text-eyebrow: 11px;
   --text-eyebrow--line-height: 16px;
   --text-eyebrow--letter-spacing: 0.08em;
@@ -222,7 +201,6 @@
     -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
 
-  /* Dark chrome needs deep, low-spread shadows; they read as depth, not glow. */
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.32);
   --shadow-lifted: 0 8px 24px -8px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-elevated: 0 20px 48px -12px rgb(0 0 0 / 0.65), 0 2px 6px rgb(0 0 0 / 0.35);
@@ -240,12 +218,6 @@
     height: 100%;
   }
 
-  /*
-   * The console is a full-viewport shell. On a mobile browser the URL bar
-   * collapsing would leave a gap at the bottom of a 100% box and push the rail
-   * controls off-screen, so the shell tracks the *dynamic* viewport where the
-   * unit is supported. The 100% declaration above stays as the fallback.
-   */
   @supports (height: 100dvh) {
     html,
     body,
@@ -256,11 +228,6 @@
 
   html {
     color-scheme: dark;
-    /*
-     * An app shell is not a document: a pull-to-refresh or a rubber-band bounce
-     * re-reads as a broken gesture on the graph. Every page body owns its own
-     * scroll region, so the window itself must never scroll or chain.
-     */
     overscroll-behavior: none;
     overflow: hidden;
   }
@@ -291,7 +258,6 @@
     opacity: 1;
   }
 
-  /* Keyboard users get one visible ring everywhere; mice do not. */
   :where(a, button, [role='button'], [role='tab'], summary):focus-visible {
     outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
     outline-offset: 2px;
@@ -324,20 +290,14 @@
 
 @layer utilities {
   button:not(:disabled) {
-    /* Native buttons and the design-system Button base carry no cursor class,
-       and Tailwind preflight does not restore one: without this, every click
-       target reads as plain text. */
     cursor: pointer;
     transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease,
       box-shadow 120ms ease, opacity 120ms ease, scale 100ms ease-out;
   }
 
-  /* A press is a 1px settle, not a bounce. */
   button:not(:disabled):active {
     scale: 0.985;
   }
-
-  /* ---------------------------------------------------------------- chrome */
 
   .saker-rail {
     background: linear-gradient(162deg, color-mix(in oklab, var(--primary) 5%, var(--surface-1)), var(--surface-1) 15rem);
@@ -572,13 +532,11 @@
     border: 1px solid color-mix(in oklab, var(--primary) 24%, var(--hairline));
   }
 
-  /* A recessed block inside a card (metric strip, log well, list table). */
   .saker-inset {
     background: color-mix(in oklab, var(--surface-2) 72%, transparent);
     border: 1px solid var(--hairline);
   }
 
-  /* The rail's faint grid: reads as graph paper under the nav, not as texture. */
   .saker-grid {
     background-image: linear-gradient(
         to right,
@@ -598,15 +556,11 @@
     font-variant-ligatures: none;
   }
 
-  /* Numerals in metrics must align column to column. */
   .saker-nums {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
   }
 
-  /* ------------------------------------------------------------ typography */
-
-  /* Small all-caps-ish label above a title or a metric. CJK keeps its case. */
   .saker-eyebrow {
     font-size: 11px;
     line-height: 16px;
@@ -615,7 +569,6 @@
     color: var(--ink-3);
   }
 
-  /* Section heading inside a card / panel header. */
   .saker-section-title {
     font-size: 15px;
     line-height: 20px;
@@ -623,7 +576,6 @@
     color: var(--ink-1);
   }
 
-  /* Secondary explanatory line under a title. */
   .saker-subtitle {
     font-size: 13px;
     line-height: 1.55;
@@ -636,9 +588,6 @@
     line-height: 1.65;
   }
 
-  /* The vulnerability sheet's 详情 / 复现 is a technical record, not reading
-     prose: keep it denser than the report/document scale so a long reproduction
-     fits without constant scrolling. */
   .saker-vuln-doc .saker-reading-copy {
     font-size: 12px;
     line-height: 1.55;
@@ -714,7 +663,6 @@
     }
   }
 
-  /* Metric value: mono, tabular, tight. */
   .saker-stat {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
@@ -725,9 +673,6 @@
     color: var(--ink-1);
   }
 
-  /* ------------------------------------------------------------ behaviours */
-
-  /* Long evidence names and tool output must never widen the layout. */
   .saker-break {
     overflow-wrap: anywhere;
     word-break: break-word;
@@ -740,12 +685,6 @@
     background: color-mix(in oklab, var(--surface-2) 80%, transparent);
   }
 
-  /*
-   * A scroll region whose content can grow while the operator reads it (search
-   * results, an expanding legend): reserve the gutter so the content does not
-   * jump a scrollbar-width sideways when the scrollbar appears, and keep a
-   * nested scroll from chaining out into the page.
-   */
   .saker-scroll {
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
@@ -758,26 +697,6 @@
   }
 
 
-  /* ---------------------------------------------------------------- motion */
-
-  /*
-   * Motion budget for everything that is not the map: none.
-   *
-   * The console is a live operations surface and the operator reads it in
-   * hundreds of small switches, so page bodies, panels, rows, cards and notices
-   * appear in place, instantly. Entrance fades, staggered lifts, scan beams,
-   * breathing halos and ripple rings used to live here; they made every rail
-   * click feel slower than it was (the content was already there, it just spent
-   * 200–260ms sliding in) and they buried the moment the data actually changed.
-   *
-   * What remains is feedback for a real, in-flight state — a pending destructive
-   * action's progress bar — plus the design system's own loading blocks and
-   * spinners (`animate-pulse` / `animate-spin`, which live in web/packages/ui).
-   *
-   * The graph canvas keeps its own motion (simulation settle, marching dashes,
-   * ripples, minimap live rings): there the movement *is* the information.
-   */
-
   @keyframes saker-progress {
     from { transform: translateX(-100%); }
     to { transform: translateX(400%); }
@@ -787,18 +706,10 @@
     animation: saker-progress 1.4s ease-in-out infinite;
   }
 
-  /*
-   * Reduced motion is an accessibility setting, so the backstop lives in the
-   * design system rather than in each component. It deliberately does NOT set a
-   * global `animation-duration: 0.01ms`: colour and opacity feedback is
-   * information, and a blanket duration override is known to make some
-   * animations *more* jarring (see `modern-web-guidance` motion guide).
-   */
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
     }
-    /* Colour feedback is not motion: keep it, and drop only the moving parts. */
     button:not(:disabled) {
       transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
     }
@@ -809,19 +720,12 @@
       animation: none;
       transform: translateX(100%);
     }
-    /*
-     * Global backstop for any remaining *persistent* motion (a loading block's
-     * pulse, a spinner): an infinite loop is the part that makes motion-sensitive
-     * operators ill. Nothing here is a one-shot entrance any more, so this only
-     * ever parks a loop in its first frame.
-     */
     * {
       animation-iteration-count: 1 !important;
     }
   }
 }
 
-/* Keep the stream mounted when the operator makes room for it. */
 .saker-run-focus > :first-child { display: none; }
 .saker-run-focus .saker-run-detail { height: 100%; min-height: 26rem; }
 .saker-run-focus .saker-run-content { height: 100%; }
@@ -843,8 +747,6 @@
   .saker-run-detail > .saker-panel-header [role="combobox"] { padding-inline: .5rem; }
 }
 
-/* Radix measures scrollbars with a table wrapper. Use block sizing so a long
-   event or toolbar cannot stretch the vertical stream beyond the viewport. */
 .saker-run-stream [data-radix-scroll-area-viewport] > div {
   display: block !important;
 }
@@ -877,20 +779,6 @@
   border-block-start: 1px solid var(--hairline);
 }
 
-/* ==========================================================================
- * Graph stage
- *
- * The graph page body is a *container*: the dock, legend, toolbar, minimap and
- * list view must react to how much map they are floating over, not to how wide
- * the window is. A 1600px desktop with the rail open and a 760px dock leaves
- * the same map as a tablet, and viewport media queries cannot see that.
- *
- * These rules stay unlayered (after Tailwind's utilities) because they encode
- * the map's own layout contract; component classes still win where they set a
- * more specific property.
- * ========================================================================== */
-
-/* Let the counts share the title row even when the actions need their own row. */
 @media (width < 48rem) {
   .saker-graph-header {
     container-type: inline-size;
@@ -921,15 +809,6 @@
   }
 }
 .saker-graph-stage {
-  /*
-   * Named container so an unrelated `container-type` deeper in the tree cannot
-   * capture these queries. `size` (not `inline-size`) is required for the
-   * block-size (`cqb`) queries below: an overlay must never grow taller than
-   * the map it floats over. The stage's own box comes from the shell (`flex-1`,
-   * an explicit flex basis), which is the definite block-size size containment
-   * requires. The size containment this implies also keeps overlay mutations
-   * from re-laying-out the page.
-   */
   container: graph / size;
 }
 
@@ -971,8 +850,6 @@
   overscroll-behavior: contain;
 }
 
-/* A right-hand dock/panel is clamped by the map's width, never by 100vw (which
-   ignores the rail and the scrollbar and so can overflow horizontally). */
 .saker-graph-dock {
   max-inline-size: calc(100cqi - var(--graph-left, 12px) - var(--graph-right, 12px));
 }
@@ -1007,16 +884,11 @@
 .saker-graph-stack {
   inline-size: clamp(13.75rem, 16cqi, 16rem);
   min-block-size: 3.5rem;
-  /* Goal, commander and an open legend share the column. Goal and commander are
-     always whole; the legend takes the remaining height (GraphLegend flexes only
-     while open), so the three cards fill this budget instead of fighting it. */
   max-block-size: max(3.5rem, calc(var(--graph-overlay-height) * 0.72));
 }
 .saker-graph-stack > .saker-scroll {
   scrollbar-gutter: auto;
 }
-/* The legend body is the card's flexible remainder while open; its rows scroll
-   inside that share instead of growing the column past the map. */
 .saker-graph-legend-body {
   overscroll-behavior: contain;
   max-block-size: max(6rem, 33cqb);
@@ -1039,8 +911,6 @@
   color: var(--ink-1);
 }
 
-/* The dock's left edge is a pointer target: 8px is right for a cursor, but a
-   finger needs the 24px minimum target (WCAG 2.5.8). */
 .saker-dock-handle {
   inline-size: 0.5rem;
 }
@@ -1050,11 +920,6 @@
   }
 }
 
-/*
- * Narrow map: the list view's wide columns would squeeze the node label to
- * nothing. These used to be `sm:`/`md:` viewport queries, which are wrong once
- * the rail and a dock shrink the map.
- */
 @container graph (inline-size < 44rem) {
   .saker-graph-list-id {
     display: none;
@@ -1065,8 +930,6 @@
     display: none;
   }
 }
-/* The wide columns are declared the same way in both directions so the window
-   width can never re-show a column the map has no room for. */
 @container graph (inline-size >= 44rem) {
   .saker-graph-list-id {
     display: block;
@@ -1077,7 +940,6 @@
     display: block;
   }
 }
-/* Visible only while the map is wide enough for the shortcut hint to fit. */
 .saker-graph-list-hint {
   display: none;
 }
@@ -1142,13 +1004,6 @@
   }
 }
 
-/*
- * Narrow map: the filter card (≈16rem) and the node panel (≥300px) cannot both
- * float over the same map — at 640 the two of them left an 84px strip, and the
- * tree was framed into that sliver. While a node is open the panel is what the
- * operator is reading, so the map cards that would sit under it give their space
- * back; clearing the selection brings them straight back.
- */
 @container graph (inline-size < 44rem) {
   .saker-graph-stage:has(.saker-graph-panel, [data-graph-chat]) .saker-graph-filter,
   .saker-graph-stage:has(.saker-graph-panel, [data-graph-chat]) .saker-graph-stack {
@@ -1156,14 +1011,6 @@
   }
 }
 
-/*
- * The time axis is a footer inside the map, opened from the map toolbar; while
- * closed it renders nothing, so a graph screen pays no height for it. Open, it
- * answers "when" and must stay visible while the legend, the minimap and the
- * node panel are all in use. The corners move up by the strip's height only in
- * that state; the strip is taller on a narrow map, where its controls and counts
- * wrap to two rows.
- */
 .saker-graph-timeline {
   inset-inline: var(--graph-left) var(--graph-right);
   bottom: var(--graph-bottom);
@@ -1342,7 +1189,6 @@
   margin-block-start: 0.5rem;
 }
 
-/* Workspace switcher and quick actions stay reachable in both rail sizes. */
 .saker-console-links {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 34px;
@@ -1430,7 +1276,6 @@
 .saker-rail[data-compact="true"] [data-testid="freshness-pill"] { justify-content: center }
 .saker-rail[data-compact="true"] [data-testid="freshness-pill"] .truncate { display: none }
 
-/* The compact rail keeps native buttons and accessible names in the DOM. */
 aside.saker-rail[data-compact="true"] {
   width: 4.5rem;
 }
@@ -1600,7 +1445,6 @@ aside.saker-rail[data-compact="true"] {
   }
 }
 
-/* Keep the navigation and the workspace controls visible together on laptops. */
 .saker-search-launch {
   display: none;
   align-items: center;
@@ -1806,7 +1650,6 @@ aside.saker-rail[data-compact="true"] {
   .saker-switcher [role="listbox"] { max-height: 42dvh; }
 }
 
-/* Keep navigation reachable while leaving room for touch targets. */
 .saker-drawer > nav { scroll-padding-block: .375rem; padding-bottom: .5rem; }
 .saker-drawer .saker-rail-brand { padding-block: .75rem; }
 .saker-drawer .saker-rail-context:has([role="combobox"]) .saker-eyebrow { display: none; }

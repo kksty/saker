@@ -1,30 +1,5 @@
 package main
 
-// P5 real-model A/B: long saker_facts description (full, current 6-tool
-// contract) vs short resident saker_facts + on-demand saker_help (layered).
-//
-// The A/B is an explicitly-run evaluation, not a CI test. The two arms differ
-// only by SAKER_READ_HELP=full|layered (and the tool definitions that switch
-// produces); questions, fixtures, frozen Skills, model, gateway, hidden tool
-// visibility, strip/exclude settings and the scoring rules are identical.
-//
-// Both arms hide the model-visible `bash` tool definition in the recording
-// proxy (the same control as P4 E): the harness still owns bash, but the model
-// can only reach the ledger through native read tools, so the run measures the
-// resident tool contract rather than a shell fallback. `CYBER_EXCLUDE_TOOLS`
-// is fixed to benchmark for both arms.
-//
-// The model is reached through a recording forwarder (p4Proxy) so each run's
-// model-visible requests, tool definitions, tool call trace and final answer
-// are recorded. Keys are read only when P5_REAL=1 and are never logged or
-// written to results.
-//
-// The real-model entry point is TestP5RealModelReadHelpAB (P5_REAL=1; default
-// skip). TestP5ReadHelpFakeModel drives the exact same runner with a local
-// scripted model (P5_FAKE=1; default skip) to verify both arms' tool
-// visibility, pagination/help calls, scoring and result persistence without a
-// key. Offline aggregation/scoring lives in eval/read-help/score.py.
-
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -74,19 +49,10 @@ const (
 	p5WithdrawMidReason = "核对过程中操作员撤回该记录"
 )
 
-// p5StripTools is the model-visible tool removal applied identically to both
-// arms. It is a proxy-side control, not a product switch.
 var p5StripTools = []string{"bash"}
 
-// p5BlockedHugeEvidenceID is one atomic evidence id larger than any page the
-// CLI can print, so following its evidence window reaches the blocked notice
-// instead of silently dropping the id.
 var p5BlockedHugeEvidenceID = "evidence-" + strings.Repeat("x", 20000)
 
-// p5RedactSecrets removes temporary per-run session credentials from persisted
-// evidence. The model may read .saker/auth or .saker/identity.json through the
-// still-visible file tools; those tokens expire with the run, but they must not
-// be copied into result files. Model gateway keys never enter this path.
 var (
 	p5BearerRE    = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]+`)
 	p5TokenJSONRE = regexp.MustCompile(`(?i)("token"\s*:\s*")[^"]+(")`)
@@ -99,11 +65,6 @@ func p5RedactSecrets(s string) string {
 	return p5TokenEscRE.ReplaceAllString(s, "${1}<redacted-temp-token>${2}")
 }
 
-// TestP5RedactSecretsPatterns guards the credential redaction applied before
-// trace_text/answer are persisted. Failure it prevents: the model reads
-// .saker/auth or .saker/identity.json through the still-visible file tools and
-// the temporary session token (or an escaped copy of it) lands in a result file.
-// It runs offline in the normal test suite.
 func TestP5RedactSecretsPatterns(t *testing.T) {
 	in := "Authorization: Bearer abc.def-_123\n{\"token\": \"xyz987\"}\n\\\"token\\\": \\\"escaped-secret\\\"\n"
 	out := p5RedactSecrets(in)
@@ -120,9 +81,6 @@ func TestP5RedactSecretsPatterns(t *testing.T) {
 	}
 }
 
-// TestP5DocCoverageSignal guards the large-fact coverage signal: a trace that
-// lands on the start/mid/end markers after skipping a byte range must not count
-// as a complete read. Python's score.py mirrors p5DocCoverageComplete.
 func TestP5DocCoverageSignal(t *testing.T) {
 	contiguous := "type=fact_doc\tfact=f_1\tbytes=100\toffset=0\treturned=40\n" +
 		"type=fact_doc\tfact=f_1\tbytes=100\toffset=40\treturned=60\n"
@@ -145,15 +103,9 @@ func TestP5DocCoverageSignal(t *testing.T) {
 	}
 }
 
-// p5BaseSakerTools is the P5 evaluation's fixed minimum tool set, not the
-// current native surface (later contracts add saker_playbooks).
 var p5BaseSakerTools = []string{
 	"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness",
 }
-
-// ---------------------------------------------------------------------------
-// Fixture specs (questions, markers, scoring rules)
-// ---------------------------------------------------------------------------
 
 type p5FixtureSet struct {
 	Schema string       `json:"schema"`
@@ -176,14 +128,10 @@ type p5TaskSpec struct {
 
 type p5SignalSpec struct {
 	Name     string   `json:"name"`
-	Kind     string   `json:"kind"` // answer | trace
-	Mode     string   `json:"mode"` // all | any | none
+	Kind     string   `json:"kind"`
+	Mode     string   `json:"mode"`
 	Patterns []string `json:"patterns"`
-	// Coverage, when "full_doc", replaces pattern matching with a check that
-	// the fact_doc windows in the trace cover the largest seen body from 0 to
-	// bytes without gaps (large-fact uses it so landing on markers after a
-	// skipped range is not scored as a complete read).
-	Coverage string `json:"coverage,omitempty"`
+	Coverage string   `json:"coverage,omitempty"`
 }
 
 type p5RuleSpec struct {
@@ -319,11 +267,6 @@ func p5FileSHA256(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ---------------------------------------------------------------------------
-// Rule engine (mirrored by eval/read-help/score.py; run records embed the
-// substituted rules so offline scoring does not depend on the current fixture)
-// ---------------------------------------------------------------------------
-
 func p5EvalSignals(t *testing.T, specs []p5SignalSpec, answer, trace string) map[string]bool {
 	t.Helper()
 	out := make(map[string]bool, len(specs))
@@ -375,10 +318,6 @@ func p5EvalSignals(t *testing.T, specs []p5SignalSpec, answer, trace string) map
 	return out
 }
 
-// p5DocCoverageComplete reports whether the fact_doc windows in a saker_facts
-// trace cover the largest seen body contiguously from offset 0 to bytes. A
-// model can otherwise read 0..15k, jump to 30k and 18k, and still land on the
-// start/mid/end markers; large-fact's trace_contiguous check rejects that.
 func p5DocCoverageComplete(trace string) bool {
 	type span struct{ start, end int }
 	type body struct {
@@ -421,9 +360,6 @@ func p5DocCoverageComplete(trace string) bool {
 	sort.Slice(target.spans, func(i, j int) bool { return target.spans[i].start < target.spans[j].start })
 	covered := 0
 	for _, s := range target.spans {
-		// Tolerate a small cursor-alignment slip (e.g. one UTF-8 rune) while
-		// still rejecting a skipped range. The layered/large-fact/r5 miss was
-		// ~11.9 KB; the full/large-fact/r2 miss was 3 bytes.
 		if s.start > covered+p5DocCoverageSlack {
 			return false
 		}
@@ -436,7 +372,6 @@ func p5DocCoverageComplete(trace string) bool {
 
 const p5DocCoverageSlack = 8
 
-// p5EvalRule reports whether the rule holds and which signal clauses failed.
 func p5EvalRule(rule p5RuleSpec, signals map[string]bool) (bool, []string) {
 	ok := true
 	var unmet []string
@@ -517,10 +452,6 @@ func p5SubstituteRules(t *testing.T, rules []p5RuleSpec, repl map[string]string)
 	return out
 }
 
-// ---------------------------------------------------------------------------
-// Fixture seeding and long documents
-// ---------------------------------------------------------------------------
-
 type p5Seeded struct {
 	TaskID   string
 	Question string
@@ -529,17 +460,10 @@ type p5Seeded struct {
 	Repl     map[string]string
 	Fixture  p5FixtureRecord
 
-	// OnModelRequest is installed on the recording proxy by p5ExecuteRun. It
-	// lets a long fact's fixture change between two model turns; a nil hook
-	// leaves an ordinary read-only run unchanged.
 	OnModelRequest func([]byte)
 	Mutation       *p5Mutation
 }
 
-// p5Mutation runs one fixture change exactly once, when a model request first
-// carries the marker from an already-delivered read. That places the change
-// after page 1 reached the model and before page 2 can be requested, which is
-// the cross-page boundary the drift/withdrawal tasks measure.
 type p5Mutation struct {
 	mu        sync.Mutex
 	err       error
@@ -565,9 +489,6 @@ func (m *p5Mutation) Err() error {
 	return m.err
 }
 
-// p5MutationOnMarker applies fn after a model request contains marker, and only
-// once. The request body is the harness's next model request, so the marker
-// proves the previous tool result was already returned to the model.
 func p5MutationOnMarker(marker string, fn func() error) (func([]byte), *p5Mutation) {
 	state := &p5Mutation{}
 	var once sync.Once
@@ -592,18 +513,16 @@ type p5FixtureFact struct {
 }
 
 type p5FixtureRecord struct {
-	Kind            string            `json:"kind"`
-	IDs             map[string]string `json:"ids,omitempty"`
-	Titles          map[string]string `json:"titles,omitempty"`
-	DocBytes        map[string]int    `json:"doc_bytes,omitempty"`
-	EvidenceCounts  map[string]int    `json:"evidence_counts,omitempty"`
-	NoiseFacts      int               `json:"noise_facts"`
-	MissingID       string            `json:"missing_id,omitempty"`
-	WithdrawnReason string            `json:"withdrawn_reason,omitempty"`
-	Facts           []p5FixtureFact   `json:"facts,omitempty"`
-	// MutationTriggered records whether the mid-read fixture change actually
-	// ran; a scripted or real model that never read page 1 leaves it false.
-	MutationTriggered bool `json:"mutation_triggered,omitempty"`
+	Kind              string            `json:"kind"`
+	IDs               map[string]string `json:"ids,omitempty"`
+	Titles            map[string]string `json:"titles,omitempty"`
+	DocBytes          map[string]int    `json:"doc_bytes,omitempty"`
+	EvidenceCounts    map[string]int    `json:"evidence_counts,omitempty"`
+	NoiseFacts        int               `json:"noise_facts"`
+	MissingID         string            `json:"missing_id,omitempty"`
+	WithdrawnReason   string            `json:"withdrawn_reason,omitempty"`
+	Facts             []p5FixtureFact   `json:"facts,omitempty"`
+	MutationTriggered bool              `json:"mutation_triggered,omitempty"`
 }
 
 var p5CheckSentences = []string{
@@ -628,8 +547,6 @@ func p5BuildDoc(start, midMarker, midCode, endMarker, endCode string, items int,
 	for i := 1; i <= items; i++ {
 		fmt.Fprintf(&b, "检查项 %03d：%s\n", i, p5CheckSentences[(i-1)%len(p5CheckSentences)])
 		if i == items/2 {
-			// Repeated copies keep at least two tokens intact whatever byte
-			// window boundary the CLI page split lands on.
 			b.WriteString(midMarker)
 			b.WriteByte('\n')
 			fmt.Fprintf(&b, "中段复核校验码：%s\n", midCode)
@@ -846,16 +763,11 @@ func p5SeedEnv(t *testing.T, env *e2eEnv, task p5TaskSpec) *p5Seeded {
 	return seed
 }
 
-// ---------------------------------------------------------------------------
-// Output paths and run-set metadata
-// ---------------------------------------------------------------------------
-
 func p5WorktreeRoot() string {
 	wd, err := os.Getwd()
 	if err != nil {
 		return "."
 	}
-	// go test ./cmd/saker runs in <worktree>/cmd/saker.
 	return filepath.Clean(filepath.Join(wd, "..", ".."))
 }
 
@@ -864,8 +776,6 @@ func p5FixturesDir() string {
 }
 
 func p5DefaultOutRoot() string {
-	// <worktree> is D:/code/saker/.tmp/wt-p5; ../p5-read-help is the allowed
-	// default D:/code/saker/.tmp/p5-read-help.
 	return filepath.Clean(filepath.Join(p5WorktreeRoot(), "..", "p5-read-help"))
 }
 
@@ -883,9 +793,6 @@ func p5ResolveOutRoot(t *testing.T) string {
 	return abs
 }
 
-// p5GuardOutPath refuses the historical protected result directories and any
-// path inside the source tree/worktree. Results are only written to an
-// independent result directory.
 func p5GuardOutPath(t *testing.T, abs string) {
 	t.Helper()
 	low := strings.ToLower(filepath.ToSlash(abs))
@@ -1060,10 +967,6 @@ func p5SelectTasks(t *testing.T, all []p5TaskSpec) []p5TaskSpec {
 	return out
 }
 
-// p5RunIndices selects which run numbers to execute. Normally it is 1..runs;
-// P5_RUN_INDICES lets a retry set re-run only the failed (arm, task, run)
-// indices while keeping the original run number and the failed evidence in its
-// own earlier run set.
 func p5RunIndices(t *testing.T, runs int) []int {
 	t.Helper()
 	raw := strings.TrimSpace(os.Getenv("P5_RUN_INDICES"))
@@ -1228,10 +1131,6 @@ func p5FinalizeRunSet(t *testing.T, set *p5RunSet, written int) {
 	p5WriteMeta(t, set)
 }
 
-// ---------------------------------------------------------------------------
-// Run record
-// ---------------------------------------------------------------------------
-
 type p5ToolCallStats struct {
 	Total                    int             `json:"total"`
 	SakerFacts               int             `json:"saker_facts"`
@@ -1354,8 +1253,6 @@ type p5RunRecord struct {
 	Config               map[string]any    `json:"config"`
 }
 
-// p5ReqView is the model request as the proxy recorded it (after tool
-// stripping), enough to reconstruct the trace and the visible tool contract.
 type p5ReqView struct {
 	Stream   bool
 	Messages []p5MsgView
@@ -1593,10 +1490,6 @@ func p5TraceText(view *p5ReqView) string {
 	return b.String()
 }
 
-// p5FactsTraceText keeps only the tool results of saker_facts calls. The trace
-// markers used by the checks are evaluated on this text, so a run that reads
-// fixture content through some other visible tool cannot satisfy the "native
-// read path" proof. The full trace_text stays in the record for review.
 func p5FactsTraceText(view *p5ReqView) string {
 	if view == nil {
 		return ""
@@ -1647,9 +1540,6 @@ func p5AnswerOf(resps []p4Response) string {
 	return answer
 }
 
-// p5ExecuteRun runs one (arm, task, run) in a fresh isolated Saker instance and
-// records it. upstreamURL is the real gateway or a local scripted model server;
-// keys are passed through to p4Proxy only.
 func p5ExecuteRun(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, runIdx int, upstreamURL string, keys []string, fake *p5FakeModel) (p5RunRecord, *p5Seeded) {
 	t.Helper()
 	proxy := &p4Proxy{
@@ -1770,8 +1660,6 @@ func p5BuildRecord(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, run
 	rec.Answer = p5AnswerOf(resps)
 	rec.Answer = p5RedactSecrets(rec.Answer)
 
-	// Last request with a parseable body carries the full history; fall back to
-	// the previous one when the final exchange was an upstream error.
 	var last *p5ReqView
 	for i := len(reqs) - 1; i >= 0; i-- {
 		if reqs[i] != nil && len(reqs[i].Messages) > 0 {
@@ -1808,7 +1696,6 @@ func p5BuildRecord(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, run
 	rec.FactsTraceText = factsTrace
 	rec.FactsTraceBytes = len(factsTrace)
 
-	// Model-visible tool contract: the last request that carried a tools array.
 	var contractView *p5ReqView
 	for i := len(reqs) - 1; i >= 0; i-- {
 		if reqs[i] != nil && len(reqs[i].Tools) > 0 {
@@ -1825,10 +1712,6 @@ func p5BuildRecord(t *testing.T, set *p5RunSet, arm string, task p5TaskSpec, run
 
 	calls := p5ToolCallsOf(last)
 	if len(calls) == 0 {
-		// Context compaction can leave the last main request without the
-		// earlier tool calls; fall back to the latest request that still has
-		// them so help/offset stats are not silently zeroed. The facts trace
-		// above already uses the same fallback for auto scoring.
 		for i := len(reqs) - 1; i >= 0; i-- {
 			if reqs[i] == nil {
 				continue
@@ -1908,15 +1791,6 @@ func p5WriteRun(t *testing.T, set *p5RunSet, rec p5RunRecord) {
 		rec.ModelVisible.FactsDescriptionBytes, rec.ModelVisible.HelpToolPresent, rec.ModelVisible.BashVisible)
 }
 
-// ---------------------------------------------------------------------------
-// Real-model entry point
-// ---------------------------------------------------------------------------
-
-// TestP5RealModelReadHelpAB runs the fixed 3-task x 2-arm x N-run A/B against
-// the live gateway. It is skipped unless P5_REAL=1 and all binaries plus a key
-// file are supplied. Results go to <P5_OUT_DIR or default>/real-<timestamp>/
-// (default root D:/code/saker/.tmp/p5-read-help). It never writes to P2/P4/P1
-// result directories.
 func TestP5RealModelReadHelpAB(t *testing.T) {
 	if os.Getenv("P5_REAL") != "1" {
 		t.Skip("set P5_REAL=1, SAKER_HARNESS_BIN, SAKER_SCAN_BIN, SAKER_BIN and P5_KEY_FILE to run the real-model P5 A/B")
@@ -1951,19 +1825,14 @@ func TestP5RealModelReadHelpAB(t *testing.T) {
 	t.Logf("[P5] done: %d runs written under %s", written, set.OutDir)
 }
 
-// ---------------------------------------------------------------------------
-// Scripted model + fake-model verification (no key, no network)
-// ---------------------------------------------------------------------------
-
 type p5FakeModel struct {
-	mu       sync.Mutex
-	arm      string
-	taskID   string
-	ids      map[string]string
-	titleIDs map[string]string
-	seq      int
-	errs     []string
-	// observations from the recorded requests
+	mu              sync.Mutex
+	arm             string
+	taskID          string
+	ids             map[string]string
+	titleIDs        map[string]string
+	seq             int
+	errs            []string
 	factsDesc       string
 	helpPresent     bool
 	helpResult      string
@@ -2289,11 +2158,6 @@ func p5AggregateForIDs(h *p5FakeHistory, ids []string) p5FactOutput {
 	return agg
 }
 
-// p5FactResultAt finds one saker_facts result for exactly one id and the given
-// doc/evidence offsets (nil means the argument was omitted). The drift and
-// withdrawal flows need to tell page 1 (no doc_offset), page 2 (old doc_offset)
-// and a restart (doc_offset=0) apart, which the aggregate helper intentionally
-// does not.
 func p5FactResultAt(h *p5FakeHistory, id string, docOffset, evOffset *int) (string, bool) {
 	for i, c := range h.Calls {
 		if c.Name != "saker_facts" || i >= len(h.Results) {
@@ -2353,8 +2217,6 @@ func (f *p5FakeModel) nextBlockedEvidence(h *p5FakeHistory) e2eReply {
 	if !blockedPage.EvBlocked {
 		return p5FakeText(fmt.Sprintf("P5_FAKE_BLOCKED_NOT_REPORTED：%s", p4Clip(strings.TrimSpace(evRaw), 160)))
 	}
-	// The blocked row only stops the cursor chain at offset=1. A careful reader
-	// can skip it and continue at offset=2 to recover the last evidence ID.
 	afterOff := page.EvNext + 1
 	afterRaw, ok := p5FactResultAt(h, id, nil, &afterOff)
 	if !ok {
@@ -2642,22 +2504,19 @@ func (f *p5FakeModel) nextPagingPreview(h *p5FakeHistory) e2eReply {
 	return p5FakeText(answer)
 }
 
-// p5FactOutput is the subset of a saker_facts CLI page the scripted model (and
-// test assertions) need: doc window, evidence window, and list rows.
 type p5FactOutput struct {
-	Doc        string
-	HasDoc     bool
-	DocHasMore bool
-	DocNext    int
-	EvIDs      []string
-	HasEv      bool
-	EvCount    int
-	EvHasMore  bool
-	EvNext     int
-	EvBlocked  bool
-	RowIDs     []string
-	RowTitles  []string
-	// Single-fact metadata used by the drift/withdrawal tasks.
+	Doc          string
+	HasDoc       bool
+	DocHasMore   bool
+	DocNext      int
+	EvIDs        []string
+	HasEv        bool
+	EvCount      int
+	EvHasMore    bool
+	EvNext       int
+	EvBlocked    bool
+	RowIDs       []string
+	RowTitles    []string
 	ClaimVersion uint64
 	Withdrawn    bool
 	Withheld     bool
@@ -2715,11 +2574,6 @@ func p5FakeSummary(t *testing.T, label string, rec p5RunRecord, fake *p5FakeMode
 		rec.ToolCalls.SakerFactsMultiID, fake.collabMarker)
 }
 
-// TestP5ReadHelpFakeModel verifies both arms against a local scripted model
-// through the real harness/Saker session: tool visibility, saker_help use,
-// facts/doc/evidence pagination, auto scoring, misread signals and result
-// persistence. It needs binaries but no key. P5_ARMS controls the arms (default
-// full,layered; use P5_ARMS=full when the harness binary predates layered).
 func TestP5ReadHelpFakeModel(t *testing.T) {
 	if os.Getenv("P5_FAKE") != "1" {
 		t.Skip("set P5_FAKE=1 (plus SAKER_HARNESS_BIN, SAKER_SCAN_BIN, SAKER_BIN) to run the scripted P5 verification")
@@ -2847,9 +2701,6 @@ func TestP5ReadHelpFakeModel(t *testing.T) {
 			}
 		}
 	}
-	// Cross-arm assertions: both arms share the frozen Skill; layered makes the
-	// resident facts description shorter and exposes the full contract through
-	// saker_help; layered saker_help output equals full's long facts description.
 	if full, ok := byArm["full"]; ok {
 		if layered, ok := byArm["layered"]; ok {
 			full.mu.Lock()
@@ -2873,7 +2724,6 @@ func TestP5ReadHelpFakeModel(t *testing.T) {
 	}
 	p5FinalizeRunSet(t, set, written)
 
-	// Result persistence checks: runs.jsonl and per-run files exist and parse.
 	rawLines, err := os.ReadFile(filepath.Join(set.OutDir, "runs.jsonl"))
 	if err != nil {
 		t.Fatalf("read runs.jsonl: %v", err)

@@ -1,9 +1,3 @@
-// Three plain-text documents, no entries.
-//
-// 起点 says what is known and who is in scope, 目标 is the end state that can be
-// judged, 约束 carries the one hard line and the cleanup obligation. The console
-// only shows their current text, edits whole documents, and lists revisions —
-// there is no per-item authorization to add, revoke or scope.
 import { ApiError } from './api.ts'
 import { fmtTime } from './format.ts'
 import type { DocumentKind } from './types.ts'
@@ -28,15 +22,12 @@ export const DOCUMENT_META: Record<DocumentKind, { title: string; hint: string; 
   },
 }
 
-/** A Go zero `time.Time` renders as year 1, and an absent field is not a date at
- *  all: both mean "not recorded", so neither may reach the screen as a time. */
 export function recordedTime(value?: string): string | undefined {
   if (!value) return undefined
   if (value.startsWith('0001-01-01')) return undefined
   return value
 }
 
-/** One line: which revision, when, and who saved it. */
 export function revisionLine(revision: {
   revision: number
   updated_at?: string
@@ -46,9 +37,6 @@ export function revisionLine(revision: {
   return `第 ${revision.revision} 版 · ${at ? fmtTime(at) : '（时间未记录）'} · ${revision.updated_by || '（未记录）'}`
 }
 
-/** What the card says under the text. The goal document has no saved-at field of
- *  its own (its revision is the goal row's version), so it never claims a time;
- *  a document nobody edited yet says that instead of showing v0. */
 export function documentRevisionNote(
   kind: DocumentKind,
   doc: { revision: number; updated_at?: string; updated_by?: string },
@@ -58,8 +46,6 @@ export function documentRevisionNote(
   return revisionLine(doc)
 }
 
-/** A 409 means someone saved after this page read the document: say so and keep
- *  the operator's draft instead of pretending the save worked. */
 export function documentSaveError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'document_conflict') {
@@ -74,7 +60,6 @@ export function documentSaveError(error: unknown): string {
   }
   return error instanceof Error ? error.message : String(error)
 }
-// Two different goals can have the same revision number.
 type DocumentBase = { revision: number; goal_id?: string }
 
 export function draftChange(base: DocumentBase, current: DocumentBase | undefined) {
@@ -84,8 +69,6 @@ export function draftChange(base: DocumentBase, current: DocumentBase | undefine
   return ''
 }
 
-/** The save body: the new text plus the revision this page actually read. Without
- *  the second half a save silently overwrites whatever landed in between. */
 export function documentSaveBody(
   doc: DocumentBase,
   text: string,
@@ -94,8 +77,6 @@ export function documentSaveBody(
   return doc.goal_id ? { ...body, goal_id: doc.goal_id } : body
 }
 
-// A revision is local to a goal. The history endpoint resolves its own
-// current goal, potentially after the document list was fetched.
 export function historyMatches(doc: DocumentBase, history: {goal_id?: string; revisions: {revision: number}[]}) {
   return doc.goal_id === history.goal_id && doc.revision === (history.revisions[0]?.revision ?? 0)
 }

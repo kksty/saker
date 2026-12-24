@@ -1,12 +1,5 @@
 package api
 
-// Prompt/role contract tests (audit F12, items 1–6). They pin the contract
-// text, not an implementation detail: authorization has one rule across roles,
-// verified_only never suggests a bypass, the worker brief has no operator-owned
-// project goals, the declaration schema has one source, notes are history rather
-// than orders, and a continuation never promises a written index that may have
-// failed.
-
 import (
 	"context"
 	"os"
@@ -21,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// readSkillAsset reads one shipped skill body. The skills are file content under
-// internal/skills/assets; the test runs in the api package directory.
 func readSkillAsset(t *testing.T, name string) string {
 	t.Helper()
 	path := filepath.Join("..", "skills", "assets", name, "SKILL.md")
@@ -30,14 +21,16 @@ func readSkillAsset(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatalf("read skill %s: %v", name, err)
 	}
+	if name == "commander" {
+		ref, err := os.ReadFile(filepath.Join("..", "skills", "assets", name, "reference.md"))
+		if err != nil {
+			t.Fatalf("read skill reference %s: %v", name, err)
+		}
+		b = append(append(b, '\n'), ref...)
+	}
 	return string(b)
 }
 
-// The commander skill separates mounted facts from reading references:
-// moving a fact into context_fact_ids does not change that this step builds
-// on it, and a withdrawn or rejected mounted fact is fixed via redeclaration
-// or dropped explicitly; a lead can spawn an independent verification
-// direction instead.
 func TestVerifiedOnlyGuidanceSeparatesPremisesFromLeads(t *testing.T) {
 	skill := readSkillAsset(t, "commander")
 
@@ -51,12 +44,7 @@ func TestVerifiedOnlyGuidanceSeparatesPremisesFromLeads(t *testing.T) {
 	}
 	for _, want := range []string{
 		"挪进 `context_fact_ids` 只是把它变成阅读参考",
-		// A lead is judgement input, not a second class of premise: whether to
-		// register an independent verification intent is the model's call.
 		"线索可以作为判断是否登记验证意图的参考",
-		// The mounted-fact rule is written once, in the round brief. The skill
-		// keeps only the premise-vs-lead judgement and points at the brief;
-		// repeating the rule here is how the two copies drifted apart.
 		"以本轮提示词里关于挂载事实的那段为准",
 	} {
 		if !strings.Contains(skill, want) {
@@ -65,13 +53,6 @@ func TestVerifiedOnlyGuidanceSeparatesPremisesFromLeads(t *testing.T) {
 	}
 }
 
-// F12.4: the mandatory handoff contract is the one place that defines the
-// declaration schema; the collaborate skill defers to it instead of repeating a
-// competing example.
-// Executor handoffs have one route: the commander. The participant surface
-// rejects messages to the operator (403), and the skill itself says so; a
-// parallel "commander or operator" branch would send the executor into that
-// wall and split coordination between two inboxes.
 func TestExecutorHandoffRoutesThroughCommander(t *testing.T) {
 	skill := readSkillAsset(t, "collaborate")
 	for _, banned := range []string{
@@ -105,45 +86,27 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 		`"source_ref":"…"`,
 		`"tags":["technique:rce"]`,
 		`"evidence":["api-users.json"]`,
-		`"observed_at"`,
+		`"file":"api-users.json"`,
+		`"request":{"method":"GET","path":"/api/x","params":["id"]}`,
+		`{"url":"…"}`,
+		"`observed_at`",
 		`"execution_context_ref"`,
-		"声明字段（唯一来源",
+		"声明字段清单如下",
 		"`entity_ref`：被观察的**实体身份**",
 		"事实不写 `from_fact_ids`",
 		"`vuln` 必须交代等级",
 		"等级判不出",
-		// The brief must agree with the 422 the ledger actually returns: every
-		// declaration needs an identity (declaration_id or source_ref). The old
-		// "leave it empty when there is no stable identity" wording sent real runs
-		// into a reject-and-retry loop against the validator.
 		"`declaration_id` 或 `source_ref` 至少",
-		// The claim's tested scope and the evidence condition vector are the
-		// two structural fields a route-level observation was missing; the
-		// schema must name them or writers cannot record them.
 		`"applies_to":{"kind":"endpoint|prefix|host"`,
-		`"auth":"anonymous|token|role"`,
 		`"claim_form":"observation|generalization|hypothesis"`,
-		// Attribution contract: coverage and receipts tie one result to the
-		// original that supports it. A fact citing several originals cannot
-		// say which original backs which condition, so the condition-level
-		// result stays unknown and cross-condition conclusions are split into
-		// one fact per condition.
-		"覆盖与回执按『一条结果观察引用支持它的原件』归属",
-		"一条事实只引用一份原件时，该原件的条件就是这条结果的条件",
-		"一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件保留可查",
-		"跨条件的结论按条件拆成多条事实",
 	} {
 		if !strings.Contains(handoff, want) {
 			t.Errorf("mandatory handoff schema missing %q:\n%s", want, handoff)
 		}
 	}
-	// The brief must not keep telling the writer to omit the identity the
-	// validator requires: that sentence is the reject-and-retry loop itself.
 	if strings.Contains(handoff, "没有稳定身份就留空") {
 		t.Errorf("handoff still says to leave the declaration identity empty:\n%s", handoff)
 	}
-	// The fact schema must not offer a field the ledger drops: a citation the
-	// writer believes was recorded is worse than none.
 	if strings.Contains(handoff, `"from_fact_ids":["f_x"]`) {
 		t.Error("fact declaration schema still offers from_fact_ids")
 	}
@@ -154,10 +117,24 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 			t.Errorf("collaborate skill does not defer to the handoff contract (%q):\n%s", want, collaborate)
 		}
 	}
-	// A second, competing declaration example in the skill would recreate the
-	// multiple-sources problem this item exists to remove.
 	if strings.Contains(collaborate, `"declaration_id":"…"`) {
 		t.Error("collaborate skill carries a second declaration JSON example")
+	}
+	for _, want := range []string{
+		"`applies_to` 写实际测到的 endpoint/prefix/host",
+		"一条结果事实只引用一份支持该条件的原件",
+		"引用多份时条件级结果未知（不计已测）",
+		"跨条件结论拆成多条事实",
+		"`auth`（anonymous/token/role）/`principal`/`request` 条件向量",
+		`"file":"api-users.json"`,
+		`"auth":"anonymous"`,
+		`"principal":"…"`,
+		`"request":{"method":"GET","path":"/api/x","params":["id"]}`,
+		"不写即未声明，不作为见证计入覆盖",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing moved declaration detail %q", want)
+		}
 	}
 }
 
@@ -183,12 +160,6 @@ func TestWorkerNoteBodyIsExcludedFromPrompt(t *testing.T) {
 	}
 }
 
-// A run with eval is judged after the executor stops: the evaluator may grant
-// another round and reopen a target the executor just closed, while both sides
-// read "本轮结束" as settled — the real run had the commander dispatching the
-// successor against a target the evaluator then reopened. The handoff contract
-// must carry the warning exactly when the run has an evaluator; an unevaluated
-// run really does end at the stop.
 func TestEvaluatedBriefSaysTheStopMessageIsNotTheEnd(t *testing.T) {
 	var withEval, withoutEval strings.Builder
 	writeHandoff(&withEval, "拿到 /admin 的 200 响应原文")
@@ -202,8 +173,6 @@ func TestEvaluatedBriefSaysTheStopMessageIsNotTheEnd(t *testing.T) {
 		t.Fatalf("unevaluated brief still claims an evaluator round:\n%s", withoutEval.String())
 	}
 
-	// The builder wiring must pass the intent's own eval through: a brief built
-	// for an eval intent carries the line, one built without eval does not.
 	evalled := testDB().Intents[0]
 	evalled.Eval = "拿到 /admin 的 200 响应原文"
 	full := BuildPrompt(testDB(), evalled, "", "", "", 0, false)
@@ -216,7 +185,6 @@ func TestEvaluatedBriefSaysTheStopMessageIsNotTheEnd(t *testing.T) {
 	}
 }
 
-// Continuation builders run before snapshot publication and cannot use old files.
 func TestContinuationPromptsDoNotPromiseUnwrittenIndexes(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in := model.Intent{ID: "in_x", Title: "继续", RunID: "r_prev"}
@@ -236,19 +204,11 @@ func TestContinuationPromptsDoNotPromiseUnwrittenIndexes(t *testing.T) {
 			t.Errorf("%s prompt lacks a ledger fallback:\n%s", name, prompt)
 		}
 	}
-	// A fresh wake leaves the brief to the dispatcher: building a second one
-	// here produced a continuation header, two briefs, and a stale "input file
-	// unavailable" line on a run whose inputs were about to be written.
 	if got := s.wakePrompt(in, false); got != "" {
 		t.Errorf("fresh wake still carries its own brief: %q", got)
 	}
 }
 
-// The playbook declaration is optional experience, not part of the fact-writing
-// section: when it sat inside that section one real run recorded 63 playbooks
-// from 66 evaluated runs, most of them one-run recipes. The section keeps the
-// declaration shape but stands alone, and the schema's kind enum still lists
-// `playbook` so the same declare command stays the one to use.
 func TestPlaybookDeclarationIsOptionalAndOutsideTheHandoff(t *testing.T) {
 	var b strings.Builder
 	writeHandoff(&b, "")
@@ -256,11 +216,10 @@ func TestPlaybookDeclarationIsOptionalAndOutsideTheHandoff(t *testing.T) {
 	if strings.Contains(handoff, "## 打法") || strings.Contains(handoff, "`playbook` 是可复用打法") {
 		t.Fatalf("fact-writing section still carries the playbook declaration:\n%s", handoff)
 	}
-	var pb strings.Builder
-	writePlaybookSection(&pb)
-	for _, want := range []string{"## 打法（可选）", "是否记录由你判断", "`kind` 填 `playbook`", "不要引用 note"} {
-		if !strings.Contains(pb.String(), want) {
-			t.Fatalf("optional playbook section missing %q:\n%s", want, pb.String())
+	collaborate := readSkillAsset(t, "collaborate")
+	for _, want := range []string{"要记新打法用同一条声明命令", "`kind` 填 `playbook`", "只引用带证据的结论类事实", "不引用 note"} {
+		if !strings.Contains(collaborate, want) {
+			t.Fatalf("collaborate skill missing playbook declaration guidance %q:\n%s", want, collaborate)
 		}
 	}
 	if !strings.Contains(handoff, `"kind":"vuln|host|service|cred|loot|artifact|note|playbook"`) {
@@ -268,10 +227,6 @@ func TestPlaybookDeclarationIsOptionalAndOutsideTheHandoff(t *testing.T) {
 	}
 }
 
-// promptCaptureExec records each prompt without writing a ledger declaration.
-// Run executes on the dispatch goroutine, so the slice is mutex-guarded: tests
-// poll it while the run is still finishing, and an unguarded read is a data race
-// under -race.
 type promptCaptureExec struct {
 	mu      sync.Mutex
 	prompts []string
@@ -301,18 +256,12 @@ func (e *promptCaptureExec) count() int {
 	return len(e.prompts)
 }
 
-// F12.6 (second half): a handoff brief must say the snapshot is a capped index,
-// never "all known context".
 func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A settled run can still have a background settlement write holding the
-	// SQLite connection when the test returns. Close the ledger first so Linux
-	// t.TempDir cleanup does not race it ("directory not empty", leftover
-	// ledger.json-journal); Windows timing hides the same race.
 	t.Cleanup(func() { _ = st.Close() })
 	ex := &promptCaptureExec{}
 	s := New(st, ex, dir, filepath.Join(dir, "cases"))
@@ -322,9 +271,6 @@ func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The handoff contract refuses a replacement whose source run has no archived
-	// dispatch: this fixture therefore carries one, instead of naming a run that
-	// never existed.
 	src, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local", Status: model.RunDone})
 	if err != nil {
 		t.Fatal(err)
@@ -357,9 +303,6 @@ func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 		"不是完整账本",
 		"当前事实与证据可按 ID 或分页从账本续读",
 		"当前断言是唯一当前前提",
-		// Fact history (older assertion versions) answers 404 to a harness
-		// session; an explicit version selector now reads the historical row,
-		// but it is not a current premise and review records stay operator-only.
 		"旧断言可按显式版本读取核对",
 		"旧版本核验记录仍仅操作员可读",
 	} {
@@ -374,9 +317,6 @@ func TestHandoffBriefDoesNotClaimCompleteContext(t *testing.T) {
 	}
 }
 
-// D152 revised: the harness-context-limit slim brief keeps every hard
-// constraint and replaces the optional summaries with id/API pointers instead of
-// clipping them silently.
 func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 	db := testDB()
 	db.Facts[0].Summary = strings.Repeat("很长的摘要", 500)
@@ -391,7 +331,6 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 	full := BuildPromptWithFocus(db, in, "10.0.0.0/24", "", "", 0, true, true, "笔记标记")
 	slim := buildPromptWithoutOptionalSummaries(db, in, "10.0.0.0/24", "", "", 0, true, true, "")
 
-	// Hard material survives the degradation, whole.
 	for _, want := range []string{
 		"## 约束",
 		"10.0.0.0/24",
@@ -400,16 +339,14 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 		runInputFile,
 		"## 纪律",
 		"先分清是这条打法不行还是这个意图不可达",
-		"## 证据（原始材料）",
 		"## 事实写入",
-		"声明字段（唯一来源",
+		"声明字段清单如下",
 	} {
 		if !strings.Contains(slim, want) {
 			t.Errorf("degraded brief dropped hard material %q:\n%s", want, slim)
 		}
 	}
-	// Optional summaries are gone and named as omissions with read paths.
-	for _, banned := range []string{"很长的摘要", "历史打法", "全局目标标记", "笔记标记"} {
+	for _, banned := range []string{"很长的摘要", "历史打法", "全局目标标记", "笔记标记", "打法索引"} {
 		if strings.Contains(slim, banned) {
 			t.Errorf("degraded brief still carries optional material %q", banned)
 		}
@@ -424,8 +361,6 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 	}
 }
 
-// F10: bounded optional lists say where the full list is, so a cut is an
-// omission with a stable pointer, not a silent disappearance.
 func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_x", Title: "当前"}}}
 	for i := 0; i < maxBriefItems+5; i++ {
@@ -442,20 +377,9 @@ func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
 	}
 }
 
-// The dispatcher, not the template, judges which sentence of a dispatch is a hard
-// condition and which is only a suggested route: the executor brief carries the
-// user's own text verbatim. See prompt_no_adjudication_test.go for the body-exact
-// fixture that pins this and catches any reworded adjudication.
-
-// The battlefield read commands belong to the collaborate skill. The dispatch
-// prompt names the entry points only, so a solo run does not carry a tool manual
-// (AGENTS.md: the executor prompt carries intent, authorization, acceptance and
-// the handoff contract — not tool usage. The read tools' protocol lives in the
-// harness tool descriptions; the prompt only names the entry points and the
-// CLI/API fallback, while the skill keeps judgment rules and trailer reading.)
 func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	p := BuildPrompt(testDB(), testDB().Intents[0], "", "", "", 0, false)
-	for _, want := range []string{"战场态势（只读）", "命令细节见 `collaborate` skill", "saker_board", "saker_facts"} {
+	for _, want := range []string{"战场态势（只读）", "命令细节见 `collaborate` skill"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("dispatch prompt lost the battlefield entry point %q:\n%s", want, p)
 		}
@@ -467,7 +391,7 @@ func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	}
 
 	skill := readSkillAsset(t, "collaborate")
-	for _, want := range []string{"saker_board", "saker_facts", "truncated", "dropped", "has_more", "next_cursor", "不要再用 python 解析"} {
+	for _, want := range []string{"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness", "saker_playbooks", "truncated", "dropped", "has_more", "next_cursor", "不要再用 python 解析"} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("collaborate skill lost the moved read detail %q", want)
 		}
@@ -477,20 +401,12 @@ func TestBattlefieldReadDetailsLiveInTheSkill(t *testing.T) {
 	}
 }
 
-// The reading contract is stated once in the round prompt's input-file
-// section: truncation and an empty page are scoped statements about the page,
-// never about the ledger. These are the exact sentences the contract is
-// written in — asserted verbatim so a reword cannot silently drop one half of
-// the rule ("本页未列出" vs "该快照无匹配" must stay distinguishable, and
-// queries must not merge).
 func TestPromptStatesTheReadingContractVerbatim(t *testing.T) {
 	p := BuildPrompt(testDB(), testDB().Intents[0], "", "", "", 0, false)
 
 	for _, want := range []string{
-		"截断或未列出不表示不存在",
-		"只能说「本页未列出」",
-		"同一 `snapshot_version` 下该查询 `has_more=false` 且 `total=0`",
-		"不同查询、筛选或快照不能合并成一个否定结论",
+		"未列出、截断或筛选后的结果不等于不存在",
+		"只有读全同一快照的同一查询范围后才能说该范围没有匹配记录",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt is missing the reading-contract sentence %q:\n%s", want, p)
@@ -498,13 +414,6 @@ func TestPromptStatesTheReadingContractVerbatim(t *testing.T) {
 	}
 }
 
-// An intent whose selection has no mounted/referenced/pinned fact has nothing
-// for the run-input manifest or context pages to enumerate. Before this fix the
-// prompt still told every run to read `.saker/run-input.json` first, and 97/140
-// P5 runs did exactly that before any native read tool. With material (a mounted
-// premise, a reference, or a pin) the pointer and its check stay required.
-// Falsification: restore the unconditional "读取 `.saker/run-input.json` ..."
-// line and the no-material case fails.
 func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 	db := testDB()
 	db.Intents[0].FromFactIDs = nil
@@ -538,25 +447,27 @@ func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 				"按本轮 run_id 和账本版本确认清单",
 				"不要把整份文件读进上下文",
 				"premises_query",
-				"本轮输入与 focus/graph 文件里的 `/api` 查询路径（含 `*_query` 和行的 `query`）都是项目面逻辑路径",
+				"完整挂载事实用 `saker_focus` 输出里的 `premises_query` 枚举",
+				"按工具说明区分展示截断与分页",
 			} {
 				if !strings.Contains(p, want) {
 					t.Errorf("material prompt missing the required run-input pointer %q:\n%s", want, p)
 				}
 			}
+			if strings.Contains(p, "焦点用 `saker_focus` 查（`GET") {
+				t.Errorf("prompt still implies saker_focus returns premises_query:\n%s", p)
+			}
 		})
 	}
 
-	// No material: the file is named only so it can be skipped; nothing asks the
-	// run to read it first, and the native read tools are the first stop.
 	p := BuildPrompt(db, noMaterial, "", "", "", 0, true)
 	for _, want := range []string{
 		"本轮意图没有挂载、参考或固定事实",
 		"`" + runInputFile + "` 与 context 文件可跳过",
 		"优先用原生只读工具",
 		untrustedInputSection(),
-		"GET $SAKER_BATTLE/focus?intent=<id>",
-		"GET $SAKER_BATTLE/facts/<id>",
+		"saker_focus",
+		"saker_facts",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("no-material prompt missing %q:\n%s", want, p)
@@ -575,14 +486,11 @@ func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 		t.Fatalf("input pointer moved across the untrusted-input boundary: pointer=%d boundary=%d\n%s", ptr, boundary, p)
 	}
 
-	// The context-limit slim brief follows the same rule: no pointer requirement
-	// when the round has no material.
 	slim := buildPromptWithoutOptionalSummaries(db, noMaterial, "", "", "", 0, true, true, "")
 	if !strings.Contains(slim, "可跳过") || strings.Contains(slim, "读取 `"+runInputFile+"`") {
 		t.Errorf("slim no-material prompt still requires run-input:\n%s", slim)
 	}
 
-	// Without a published snapshot there is no file to skip, material or not.
 	missing := BuildPrompt(db, noMaterial, "", "", "", 0, false)
 	if !strings.Contains(missing, "本轮输入文件不可用") {
 		t.Errorf("prompt without a snapshot lost the unavailable notice:\n%s", missing)
@@ -592,12 +500,6 @@ func TestPromptInputPointerFollowsIntentMaterial(t *testing.T) {
 	}
 }
 
-// The read tools differ on what a cut page means. focus/facts/changes/playbooks
-// paginate with limit/cursor; board/wake/readiness have neither, and their tool
-// descriptions say what to read instead. The old blanket "分页标记不是全集，
-// 截断时换小页重试" told a run to retry board/readiness with a smaller page
-// they do not accept, and made a truncated page read like a missing cursor.
-// Falsification: restore that sentence and the banned-phrase checks fail.
 func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
 	db := testDB()
 	noMaterial := db.Intents[0]
@@ -609,14 +511,8 @@ func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
 			p := BuildPrompt(db, in, "", "", "", 0, true)
-			for _, want := range []string{
-				"saker_focus / saker_facts / saker_changes / saker_playbooks 带 limit/cursor，按工具说明续读，truncated 时按说明缩小页重试",
-				"saker_board / saker_wake / saker_readiness 没有 limit/cursor，被截断时按各自工具说明改用次级读取或 HTTP/API 读完整内容",
-				"截断或未列出不表示没有后页或不存在",
-			} {
-				if !strings.Contains(p, want) {
-					t.Errorf("truncation guidance missing %q:\n%s", want, p)
-				}
+			if !strings.Contains(p, "参数、分页与 trailer 语义见工具说明，命令细节见 `collaborate` skill") {
+				t.Errorf("task book lost the tool/skill pointer:\n%s", p)
 			}
 			for _, banned := range []string{"分页标记不是全集", "截断时换小页重试"} {
 				if strings.Contains(p, banned) {
@@ -625,20 +521,28 @@ func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
 			}
 		})
 	}
+	collaborate := readSkillAsset(t, "collaborate")
+	for _, want := range []string{
+		"`saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 带 `limit`/`cursor`",
+		"`board`、`wake`、`readiness` 不分页",
+		"`next_cursor` 为空",
+		"原样传给 `cursor`",
+		"换小 `limit` 重试",
+		"截断不表示没有后页",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill lost tool pagination guidance %q", want)
+		}
+	}
 }
 
-// Executor task books must name the actual project-face and participant-face
-// bases. A bare /api path is a control-plane root path, not the /p/<id>/api or
-// /agent/<id>/api mount the executor environment exposes, so a literal copy
-// would 404 before reaching the ledger.
 func TestTaskBookQualifiesProjectReadsAndParticipantWrites(t *testing.T) {
 	db := testDB()
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
 	for _, want := range []string{
-		"事实按 ID 用 `saker_facts` 读（HTTP 兜底 `GET $SAKER_BATTLE/facts/<id>`）",
-		"GET $SAKER_BATTLE/focus?intent=<id>",
+		"事实按 ID 用 `saker_facts` 读",
+		"`saker_focus` 输出里的 `premises_query`",
 		"POST $SAKER_AGENT/facts/<id>/withdraw",
-		"去掉 `/api` 接 `$SAKER_BATTLE`",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("task book missing base-qualified route %q:\n%s", want, p)

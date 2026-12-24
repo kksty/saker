@@ -10,8 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// scriptedExec replays a fixed event list, so a test can fabricate exactly the
-// structured tool_call the warning hook looks at - without a model or a harness.
 type scriptedExec struct {
 	events []executor.Event
 }
@@ -44,9 +42,6 @@ func newScriptedServer(t *testing.T, ex *scriptedExec) (*Server, model.Intent) {
 	return s, in
 }
 
-// A structured tool_call naming the harness subagent tool becomes one warning
-// on the run row and one warning event in the journal - exactly once, even if
-// the model calls the tool several times.
 func TestNativeSubagentToolCallRecordsWarningOnce(t *testing.T) {
 	ex := &scriptedExec{events: []executor.Event{
 		{Kind: executor.KindToolCall, Tool: "read", Text: "README.md"},
@@ -95,16 +90,12 @@ func TestNativeSubagentToolCallRecordsWarningOnce(t *testing.T) {
 		t.Fatalf("warning events = %d, want 1: %v", warnings, lines)
 	}
 
-	// The console read path sees it too (same journal, no second reader).
 	rec := call(t, s, http.MethodGet, "/api/runs/"+runID+"/events", nil)
 	if rec.Code != 200 || strings.Count(rec.Body.String(), `"kind":"info"`) != 1 {
 		t.Fatalf("runEvents = %d %s", rec.Code, rec.Body.String())
 	}
 }
 
-// The boundary is the structured tool name, not text: a bash call whose command
-// mentions "ioa send"/"subagent", or a model message containing the word, is not
-// evidence of a ledger-external session and must not raise the warning.
 func TestNormalToolCallsDoNotWarn(t *testing.T) {
 	ex := &scriptedExec{events: []executor.Event{
 		{Kind: executor.KindToolCall, Tool: "bash",
@@ -131,9 +122,6 @@ func TestNormalToolCallsDoNotWarn(t *testing.T) {
 	}
 }
 
-// The native-subagent warning is additive: an evidence/handoff warning already
-// on the run stays, and both become journal events. Exercised at the helper
-// boundary so the coexistence does not depend on a particular fake harness.
 func TestNativeSubagentWarningCoexistsWithEvidenceWarnings(t *testing.T) {
 	s, _ := newBindingServer(t)
 	const existing = "声明的证据文件不存在：missing-1.txt"
@@ -145,7 +133,7 @@ func TestNativeSubagentWarningCoexistsWithEvidenceWarnings(t *testing.T) {
 	defer s.closeJournal(run.ID)
 
 	s.noteNativeSubagentUsage(run.ID, subagentEvent())
-	s.noteNativeSubagentUsage(run.ID, subagentEvent()) // dedupe
+	s.noteNativeSubagentUsage(run.ID, subagentEvent())
 	s.flushRunWarnings(run.ID)
 
 	got, _ := s.Store.GetRun(run.ID)
@@ -164,8 +152,6 @@ func TestNativeSubagentWarningCoexistsWithEvidenceWarnings(t *testing.T) {
 	}
 }
 
-// A commander round has no dispatch settle path; its warnings must still reach
-// the journal (task-17 mechanism, flushed in StartCommander).
 func TestCommanderNativeSubagentWarningIsJournaled(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	s.Exec = &scriptedExec{events: []executor.Event{
@@ -200,8 +186,6 @@ func TestCommanderNativeSubagentWarningIsJournaled(t *testing.T) {
 	}
 }
 
-// An old run row with no warnings is untouched: no warning row grows, and
-// flushing it is a no-op (the compatibility rule task-17 established).
 func TestOldRunWithoutWarningsStaysClean(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{IntentID: "in_old"})
@@ -218,9 +202,6 @@ func TestOldRunWithoutWarningsStaysClean(t *testing.T) {
 	}
 }
 
-// A delegation call whose child session has not been observed is "unknown", not
-// "active": the run row and the journal line say the same thing, and no tool
-// count is guessed into an active state.
 func TestNativeSubagentCallMarksObservationUnknown(t *testing.T) {
 	ex := &scriptedExec{events: []executor.Event{
 		subagentEvent(),
@@ -251,8 +232,6 @@ func TestNativeSubagentCallMarksObservationUnknown(t *testing.T) {
 	}
 }
 
-// The child events' own state is what the run row keeps: start -> active,
-// session end -> ended. The journal carries the same field on those lines.
 func TestChildSessionEventsDriveRunActivity(t *testing.T) {
 	ex := &scriptedExec{events: []executor.Event{
 		{Kind: executor.KindSession, SessionID: "child-1", ParentSessionID: "parent-1",

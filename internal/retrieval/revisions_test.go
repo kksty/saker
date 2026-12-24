@@ -7,11 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The revision view must keep two things apart that a single current row
-// cannot: the versions of one assertion, and the notes written against a
-// particular version. Failure modes this guards: the notebook is absent from
-// the comparison material; a note's referenced claim version is guessed from
-// the current row; the effective date is borrowed from observed/entered times.
 func TestRevisionsKeepVersionsNotesAndEffectiveDateSeparate(t *testing.T) {
 	s := openCompareStore(t)
 	eff1 := time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)
@@ -23,8 +18,6 @@ func TestRevisionsKeepVersionsNotesAndEffectiveDateSeparate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The notebook is written while v1 is current, so it binds claim v1; the
-	// fact is corrected afterwards.
 	history := s.History("fact", fact.ID)
 	if len(history) == 0 {
 		t.Fatal("expected a journal row for the created fact")
@@ -42,8 +35,6 @@ func TestRevisionsKeepVersionsNotesAndEffectiveDateSeparate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An intent note names the fact without a claim version: it must remain
-	// explicitly unknown rather than inherit v1 or v2.
 	if _, err := s.CreateIntent(model.Intent{
 		Title: "只记事实 ID 的旧笔记",
 		Notes: []model.IntentNote{{Kind: model.IntentNoteRetry, Text: "没有记录断言版本", RefFactIDs: []string{fact.ID}}},
@@ -112,8 +103,6 @@ func TestRevisionsKeepVersionsNotesAndEffectiveDateSeparate(t *testing.T) {
 	}
 }
 
-// Compare must expose the same notebook note and effective time; the compare
-// and revision views share one material definition so they cannot disagree.
 func TestCompareIncludesNotebookProvenanceAndEffectiveTime(t *testing.T) {
 	s := openCompareStore(t)
 	eff := time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)

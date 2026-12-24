@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// Goal definition edits go through SaveGoalDocumentWithManifest (document.go):
-// the revision check and the manifest comparison happen in that one
-// transaction, so there is no second edit path here.
-
 func (s *Store) CloseGoal(id, reason, instructionRef, runID string) (model.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -46,11 +42,6 @@ func (s *Store) CloseGoal(id, reason, instructionRef, runID string) (model.Goal,
 	return model.Goal{}, fmt.Errorf("goal %s not found", id)
 }
 
-// bindGoalInstructionLocked proves that a goal change carrying an instruction
-// reference comes from a live commander round. The referenced message itself is
-// a message record (IOA), not a ledger row: the API verifies it through the
-// projection before calling here, and the goal keeps its application id as the
-// provenance of the operator's words.
 func (s *Store) bindGoalInstructionLocked(ref, runID string) error {
 	if ref == "" && runID == "" {
 		return nil

@@ -1,11 +1,5 @@
 package buildinfo
 
-// The vendored source drift check is the safety net for the IOA v1 application
-// protocol: saker keeps a copy of cyber-harness's core/collaboration/message.go
-// and must not silently fall behind it. These tests build a throwaway saker root
-// and harness checkout so the same three states as the generated-code check
-// (consistent, different, absent) are proven without either real checkout.
-
 import (
 	"os"
 	"path/filepath"
@@ -13,9 +7,6 @@ import (
 	"testing"
 )
 
-// vendoredSourceFixtureContent mimics an upstream hand-written Go source file
-// closely enough for the normalization rules: a package doc comment, the
-// package clause and plain code.
 func vendoredSourceFixtureContent() []byte {
 	var b strings.Builder
 	b.WriteString("// Package collaboration defines the fixture application protocol.\n")
@@ -28,7 +19,6 @@ func vendoredSourceFixtureContent() []byte {
 	return []byte(b.String())
 }
 
-// writeVendoredSourceFixture writes both sides consistent with each other.
 func writeVendoredSourceFixture(t *testing.T, root, harnessDir string) {
 	t.Helper()
 	writeFixtureFile(t, harnessDir, "go.mod", "module example.test/harness\n")
@@ -39,7 +29,6 @@ func writeVendoredSourceFixture(t *testing.T, root, harnessDir string) {
 	}
 }
 
-// rewriteFixtureFile replaces one fixture file on disk.
 func rewriteFixtureFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
@@ -48,8 +37,6 @@ func rewriteFixtureFile(t *testing.T, root, rel, content string) {
 	}
 }
 
-// TestCheckVendoredSourcesConsistentAndDrift: a copy produced by the sync path
-// is ok and fingerprinted; a one-line code change is a mismatch naming the file.
 func TestCheckVendoredSourcesConsistentAndDrift(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeVendoredSourceFixture(t, root, harnessDir)
@@ -77,7 +64,6 @@ func TestCheckVendoredSourcesConsistentAndDrift(t *testing.T) {
 		t.Fatalf("summary = %q", summary)
 	}
 
-	// Vendoring noise (header, package doc, blank lines, CRLF) is not drift.
 	for _, file := range VendoredSources {
 		content := readFixtureFile(t, root, file.VendoredPath)
 		noise := "// A different local header written by a later sync.\n\n" + content
@@ -88,7 +74,6 @@ func TestCheckVendoredSourcesConsistentAndDrift(t *testing.T) {
 		t.Fatalf("vendoring noise reported as drift: %+v", info.Mismatches)
 	}
 
-	// One code line changed: that is real drift, reported with the copy path.
 	for _, file := range VendoredSources {
 		drift := strings.Replace(readFixtureFile(t, root, file.VendoredPath),
 			`return fmt.Errorf("missing event")`, `return fmt.Errorf("drifted event")`, 1)
@@ -119,8 +104,6 @@ func TestCheckVendoredSourcesConsistentAndDrift(t *testing.T) {
 	}
 }
 
-// TestCheckVendoredSourcesSkipsWithoutHarness: no harness checkout is a recorded
-// skip (never a failure) and still carries the vendored fingerprint.
 func TestCheckVendoredSourcesSkipsWithoutHarness(t *testing.T) {
 	root := t.TempDir()
 	for _, file := range VendoredSources {
@@ -143,9 +126,6 @@ func TestCheckVendoredSourcesSkipsWithoutHarness(t *testing.T) {
 	}
 }
 
-// TestSyncVendoredSourcesCopiesAndChecks: the upgrade path copies the harness
-// source into the vendored location with only the package clause and header
-// changed, is idempotent, and leaves a tree the drift check accepts.
 func TestSyncVendoredSourcesCopiesAndChecks(t *testing.T) {
 	root, harnessDir := t.TempDir(), t.TempDir()
 	writeFixtureFile(t, harnessDir, "go.mod", "module example.test/harness\n")
@@ -178,7 +158,6 @@ func TestSyncVendoredSourcesCopiesAndChecks(t *testing.T) {
 		!strings.Contains(copied, "package protocol\n") {
 		t.Fatalf("vendored copy lost its header/package rename:\n%s", copied)
 	}
-	// These fixtures are not git checkouts, so the header records "unknown".
 	if !strings.Contains(copied, "@ unknown") {
 		t.Fatalf("non-git fixture header did not record unknown commit:\n%s", copied)
 	}
@@ -197,8 +176,6 @@ func TestSyncVendoredSourcesCopiesAndChecks(t *testing.T) {
 	}
 }
 
-// TestSyncVendoredSourcesWithoutHarnessIsAnError: syncing has nothing to copy
-// from.
 func TestSyncVendoredSourcesWithoutHarnessIsAnError(t *testing.T) {
 	if _, err := SyncVendoredSources(t.TempDir(), "", false); err == nil || !strings.Contains(err.Error(), "harness") {
 		t.Fatalf("err = %v", err)

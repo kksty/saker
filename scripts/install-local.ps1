@@ -1,5 +1,3 @@
-# Install a locally built control plane, Hub and scan node after the operator stops the console and host.
-# No services are started. Runtime data and configuration are never touched.
 [CmdletBinding(SupportsShouldProcess)]
 param([string]$From = '.build/release')
 
@@ -40,8 +38,6 @@ foreach ($installName in $installNames) {
     }
 }
 
-# Only top-level application build files are eligible, never directories,
-# toolchains, project data, or the release pair used for this installation.
 $installBuild = Join-Path $installRoot '.build'
 $installOld = @(Get-ChildItem -LiteralPath $installBuild -File | Where-Object { $_.Name -like 'saker*.exe' -or $_.Name -like 'aiscan-full*.exe' })
 foreach ($installFile in $installOld) {

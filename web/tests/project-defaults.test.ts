@@ -5,19 +5,12 @@ import {
   projectDescriptionDraft,
 } from '../src/lib/project-defaults.ts'
 
-// The operator's rule (2026-11-21): the platform keeps mechanisms, not
-// boundaries. The template may carry the one absolute data rule and an asset
-// list; scope, methods, windows and stop lines are written by the operator in
-// the brief. A built-in「不得 / 只能 / 停在某一步」would put every project back
-// inside a scope nobody chose, so it is pinned out.
 test('built-in text is one hard data rule plus an asset list', () => {
   assert.equal(DEFAULT_PROJECT_CONSTRAINTS.trim(), DEFAULT_PROJECT_CONSTRAINTS)
   assert.match(DEFAULT_PROJECT_CONSTRAINTS, /不要删除或修改真实数据/)
   assert.match(DEFAULT_PROJECT_CONSTRAINTS, /不改配置、不删文件、不锁账号/)
   assert.match(DEFAULT_PROJECT_CONSTRAINTS, /授权资产/)
-  // An asset list with a blank to fill: the operator supplies the targets.
   assert.match(DEFAULT_PROJECT_CONSTRAINTS, /填写要测的资产/)
-  // Three lines: the rule, the list header, one placeholder item.
   assert.equal(DEFAULT_PROJECT_CONSTRAINTS.split('\n').length, 4)
 })
 
@@ -36,8 +29,6 @@ test('built-in text carries no penetration boundary of its own', () => {
   ]) {
     assert.doesNotMatch(DEFAULT_PROJECT_CONSTRAINTS, banned)
   }
-  // Evidence/handoff contracts belong to the role prompts and keep applying when
-  // this document is switched off; they must not ride along here.
   assert.doesNotMatch(DEFAULT_PROJECT_CONSTRAINTS, /原始证据|已验证结论|inferred|人工请求/)
 })
 

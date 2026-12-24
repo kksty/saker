@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// 零证据的 vuln 结论不再在入口被拒绝：没有"能否写 verified"的状态需要证据闸保护，
-// 核验只是追加一条记录，证据是否撑得住由复核运行与出报告时的证据校验判断。
-// 修复前（4.1 前）同一请求返回 202 并把事实写成 verified；现在 202 只代表排队，
-// 事实保持原样、只多一条记录。
 func TestManualVerifyQueuesZeroEvidenceVuln(t *testing.T) {
 	ex := &batchExec{body: `{"verdict":"pass","notes":"重跑一致","proof":"p"}`}
 	_, st, mux := newBatchServer(t, ex)
@@ -40,7 +36,6 @@ func TestManualVerifyQueuesZeroEvidenceVuln(t *testing.T) {
 	}
 }
 
-// 有原始证据的 vuln 事实照旧走通复核：202 排队，跑完追加一条记录。
 func TestManualVerifyStillQueuesWithEvidence(t *testing.T) {
 	ex := &batchExec{body: `{"verdict":"pass","notes":"重跑一致","proof":"p"}`}
 	_, st, mux := newBatchServer(t, ex)

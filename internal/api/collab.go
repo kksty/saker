@@ -16,7 +16,6 @@ import (
 
 const maxWaitTimeout = 7 * 24 * time.Hour
 
-// caller identifies the current participant or the project console.
 type caller struct {
 	participant string
 	runID       string
@@ -36,7 +35,6 @@ type waitIntentReq struct {
 	TimeoutSeconds int      `json:"timeout_seconds"`
 }
 
-// waitIntent waits for external receipts, yielding the current slot if needed.
 func (s *Server) waitIntent(w http.ResponseWriter, r *http.Request) {
 	intentID := r.PathValue("id")
 	in, ok := s.Store.GetIntent(intentID)
@@ -79,8 +77,6 @@ func (s *Server) waitIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	var deadline *time.Time
 	if req.TimeoutSeconds > 0 {
-		// Clamp seconds before converting: a large JSON integer can overflow
-		// time.Duration and turn a future deadline into an immediate timeout.
 		seconds := min(req.TimeoutSeconds, int(maxWaitTimeout/time.Second))
 		d := time.Duration(seconds) * time.Second
 		at := time.Now().Add(d)
@@ -94,8 +90,6 @@ func (s *Server) waitIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if state.Ready {
-		// A re-registered wait on an already waiting direction may have moved it
-		// back to pending; let the scheduler pick it up.
 		if cur, ok := s.Store.GetIntent(intentID); ok && cur.Status == model.StatusPending {
 			go s.pump()
 		}
@@ -109,28 +103,15 @@ func (s *Server) waitIntent(w http.ResponseWriter, r *http.Request) {
 		"ready": false, "waiting": true, "reason": state.Reason,
 		"results": state.Results, "pending": state.Pending,
 	})
-	// A persisted wait is a scheduler yield, not a request for the model to
-	// voluntarily finish. Returning the slot lets other work proceed.
 	if in.Status == model.StatusRunning && runID != "" {
 		_ = s.CancelRunWithCause(runID, model.CancelCauseActionWait, "等待外部动作结果：让出执行槽位")
 	}
 }
 
-// hasCapacity is the one slot check used by the scheduler. The API cap counts
-// intent runs only; verifier/report purpose runs are not intent work. It reads
-// the lifecycle service's answer so the scheduler and dispatch cannot disagree.
 func (s *Server) hasCapacity() bool {
 	return s.Lifecycle.HasCapacity()
 }
 
-// pump resumes paused intents and wakes intents whose condition is
-// satisfied or whose deadline has passed. It is safe to call from many places:
-// StartRun's claim and the MaxRuns check make a second scheduler a no-op.
-//
-// Both loops skip a stopped direction (stop fields set), one with an in-process
-// preparation reservation, or one with a handoff operation in flight: the
-// automatic scheduler never overrides an explicit stop or a replacement being
-// prepared.
 func (s *Server) pump() {
 	s.pumpMu.Lock()
 	defer s.pumpMu.Unlock()
@@ -173,9 +154,6 @@ func (s *Server) pump() {
 			return
 		}
 		if cur.Status == model.StatusWaiting {
-			// StartIntentRun claims pending only. The wake is a new turn on a
-			// pending direction; the wait (and its structured results) stays
-			// attached until startWake consumes it.
 			prepared, err := s.Store.UpdateIntent(cur.ID, func(i *model.Intent) {
 				i.Status = model.StatusPending
 			})
@@ -189,10 +167,6 @@ func (s *Server) pump() {
 	}
 }
 
-// pauseInterrupted reports whether the direction's current run is one the
-// whole-project pause stopped, i.e. work the operator's resume is asking for.
-// A pause cancels runs and never holds the intent, so the settlement leaves
-// exactly this state behind: pending, with its last run canceled as "pause".
 func (s *Server) pauseInterrupted(in model.Intent) bool {
 	if in.RunID == "" {
 		return false
@@ -201,11 +175,6 @@ func (s *Server) pauseInterrupted(in model.Intent) bool {
 	return ok && run.Status == model.RunCanceled && run.CancelCause == model.CancelCausePause
 }
 
-// continuePaused continues a direction the project pause stopped. It prefers the
-// preserved native session (docs §8); when the host no longer has it, StartRun
-// rebuilds the session from the ledger and records why, instead of pretending
-// the context survived. Both the scheduler's child path and the top-level
-// direction path go through here so the two cannot drift.
 func (s *Server) continuePaused(in model.Intent) error {
 	if aopexec.CanResume(filepath.Join(s.CaseRoot, in.ID)) {
 		_, err := s.startRunWith(in.ID, "项目已显式恢复，继续原意图。先核对中断前已登记的动作与结果；unknown 不代表未执行，不得盲目重放。", in.RunID, true, true)
@@ -215,9 +184,6 @@ func (s *Server) continuePaused(in model.Intent) error {
 	return err
 }
 
-// startWake re-dispatches a direction whose wait is satisfied. It continues the
-// old session when the host still has it; after a host restart it builds a fresh
-// brief with the child results instead of pretending the context survived.
 func (s *Server) startWake(in model.Intent) {
 	workDir := filepath.Join(s.CaseRoot, in.ID)
 	resume := aopexec.CanResume(workDir)
@@ -228,26 +194,13 @@ func (s *Server) startWake(in model.Intent) {
 	if resume {
 		runID, err = s.startRunWith(in.ID, prompt, prevRun, true, true)
 	} else {
-		// A fresh wake session has no conversation to continue. Leaving the brief
-		// to the dispatcher builds the current one exactly once and lets it name
-		// the input files it actually wrote; the wait results are appended by
-		// readyWaitSection. Passing a separately built brief here produced two
-		// briefs (one with a premature "input file unavailable" line) under a
-		// continuation header with no history to continue.
 		runID, err = s.startRunWith(in.ID, "", "", false, false)
 	}
 	if err != nil && resume && s.hasCapacity() {
-		// The marker may point at a host/session that no longer exists (restart,
-		// DB replaced). Do not leave the direction waiting on a dead trajectory:
-		// build a fresh brief with the child results and say so honestly.
 		log.Printf("scheduler: 唤醒 %s 续话失败，改走新会话：%v", in.ID, err)
-		// Same rule as above: a fresh session gets the dispatcher's one current
-		// brief, not a second one built before the run inputs exist.
 		runID, err = s.startRunWith(in.ID, "", "", false, false)
 	}
 	if err != nil {
-		// Capacity or a transient host error: leave the wait (and WakePending)
-		// intact so the next finish/watchdog tick tries again.
 		log.Printf("scheduler: 唤醒 %s 失败：%v", in.ID, err)
 		return
 	}
@@ -258,19 +211,9 @@ func (s *Server) wakePrompt(in model.Intent, resume bool) string {
 	if resume {
 		return "等待已结束，继续原意图；结果由控制面附在本轮交接中。"
 	}
-	// A fresh wake session has nothing to continue: the dispatcher builds the one
-	// current brief (after writing this turn's input files) and appends the ready
-	// wait results. A brief built here would be a second copy that cannot name
-	// those files and would run under a continuation header.
 	return ""
 }
 
-// readyWaitSection is attached by dispatch for every path that consumes a ready
-// wait, including explicit retry/run and replacement sessions. One wait can
-// carry both an operator receipt and external-action results: the claim merges
-// a still-unconfirmed delivery from the previous holder into the newly ready
-// wait (store.startIntentRunLocked), and dropping either half would lose a
-// result the model was already denied once. Both sections are then rendered.
 func (s *Server) readyWaitSection(in model.Intent) string {
 	if in.Wait == nil || !in.Wait.WakePending {
 		return ""
@@ -288,9 +231,6 @@ func (s *Server) readyWaitSection(in model.Intent) string {
 		}
 		b.WriteString(section)
 	}
-	// Results can exist without Actions on a merged wait: a carried action
-	// result appended to a newer operator wait. Rendering by results as well
-	// keeps that half visible.
 	if len(in.Wait.Actions) > 0 || len(in.Wait.Results) > 0 {
 		b.WriteString("\n\n## 外部动作结果（执行状态，不是事实结论）\n" + s.waitResultsSection(in) +
 			"\nunknown 表示结果尚未确认；核对外部状态后自行决定下一步。")
@@ -321,11 +261,6 @@ func deadlineText(t *time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-// canSettleWait reports whether the finish of runID has the right to settle
-// this direction's wait. RunID is the most recent holder; a waiting direction's
-// own run ends and must be the one that settles it. A run replaced by handoff,
-// retry or steer therefore has no settlement right, and neither has anything
-// while a replacement is being prepared (HandoffOperation).
 func (s *Server) afterIntentSettled() {
 	s.routeAndDeliver()
 	s.pump()

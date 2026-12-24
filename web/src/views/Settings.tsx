@@ -37,12 +37,6 @@ const SETTINGS_TABS = [
   { id: 'projects', label: '项目设置', icon: FolderCog },
 ] as const
 
-/**
- * Vendor aliases the harness resolves to the OpenAI wire protocol with their own
- * default endpoint (agent/provider/protocol.go). They are not protocols: the
- * alias only names a default base_url, so the interface address above still
- * wins when it is filled in.
- */
 const MODEL_VENDOR_PRESETS = [
   { value: 'deepseek', label: 'DeepSeek' },
   { value: 'moonshot', label: 'Moonshot / Kimi' },
@@ -59,9 +53,6 @@ const MODEL_VENDOR_PRESETS = [
 
 const MODEL_PROTOCOLS = ['openai', 'anthropic']
 const MODEL_PROVIDER_VALUES = new Set<string>([...MODEL_PROTOCOLS, ...MODEL_VENDOR_PRESETS.map((preset) => preset.value)])
-// A saved empty provider means "let the harness infer the protocol from the
-// base URL" (agent/provider: InferFromBaseURL). Radix cannot hold an empty item
-// value, so the select carries this sentinel and maps it back to "".
 const MODEL_PROVIDER_AUTO = '__auto__'
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]['id']
@@ -112,7 +103,7 @@ export function SettingsPage() {
  return <Page title="全局设置" subtitle="管理模型网关、扩展工具和各项目的运行参数。">
   <div className="saker-settings @container mx-auto w-full max-w-[104rem] space-y-6">
    <div className="saker-settings-bar flex flex-wrap items-center justify-between gap-2">
-    {/* Keep stable panel IDs and retain edited cards across tab and page changes. */}
+    { }
     <TabBar<SettingsTab> local tabs={SETTINGS_TABS} tab={tab} onTab={setTab}
      ariaLabel="设置分栏" tabId="settings-tab" panelId={id => `settings-panel-${id}`} />
     {tab === 'projects' && index.data && index.data.projects.length > 0 && (
@@ -128,8 +119,7 @@ export function SettingsPage() {
    <div role="tabpanel" id="settings-panel-model" aria-labelledby="settings-tab-model" hidden={tab !== 'model'} className="space-y-7">
     <section aria-label="模型与扩展" className="space-y-3">
      <h2 className="text-h4 font-semibold text-ink">模型与扩展</h2>
-     {/* Full-width connection card: pairing it beside the taller extension and
-         gateway cards left a dead column under the model form. */}
+     { }
      <ModelConnection settings={settings} />
      <div className={settings.data?.gateway ? 'grid items-start gap-4 @min-[70rem]:grid-cols-2' : 'grid gap-4'}>
       <ExtensionsPanel settings={settings} />
@@ -163,7 +153,7 @@ export function SettingsPage() {
      <div className="grid items-start gap-4 @min-[70rem]:grid-cols-2">
       {query && !matches.length && index.data.projects.length > 0 && <EmptyState title="没有匹配的项目"
        action={<Button variant="outline" size="sm" onClick={() => filterProjects('')}>清空筛选</Button>} />}
-      {/* Only dirty cards need to survive leaving the visible page. */}
+      { }
       {index.data.projects.filter(project => visible.has(project.id) || dirtyProjects.has(project.id)).map(project =>
        <div key={project.id} hidden={!visible.has(project.id)} className="min-w-0">
        <ProjectForm project={project} defaults={index.data!} onSaved={index.reload} onDirty={onDirty} />
@@ -175,17 +165,6 @@ export function SettingsPage() {
  </Page>
 }
 
-/**
- * 工具 API 网关: the scan node's in-process bindings from its own tools to
- * external APIs (`gateway.<instance>` + `cyberhub.proxy`).
- *
- * It is edited as YAML because the harness owns the service schemas and every
- * instance differs (base_url/key, office url/refresh/strategy, shodan-idb
- * enabled only). A row editor would still serialise back to the same shape.
- * The secret semantics are the server's: key/url/proxy read back as "***" and a
- * save keeps the stored value. The scan reads this section at process start, so
- * a changed save reports the restart instead of claiming it is already live.
- */
 function GatewayPanel({ settings }: { settings: AsyncState<SettingsView> }) {
  const gateway = settings.data?.gateway
  const editable = !!gateway?.editable
@@ -300,16 +279,6 @@ function GatewayPanel({ settings }: { settings: AsyncState<SettingsView> }) {
  </Panel>
 }
 
-/**
- * 出口状态: the saved tool egress plus one probe through a throwaway scan
- * process. It answers the operator's question ("can this machine still get out
- * through this egress?") without touching the running host: a settings read must
- * not depend on run state, and the node has no "test the current egress" command.
- *
- * The probe is a measurement, not a verdict about the target: a red light means
- * this machine cannot reach the probe target through the saved egress. A check
- * that cannot run (`probe_error`) is reported separately, never as red.
- */
 function EgressStatusPanel({ active }: { active: boolean }) {
   const status = usePoll(() => api.egress('cached'), active ? 30_000 : 0, [])
   const [probing, setProbing] = useState(false)
@@ -323,9 +292,6 @@ function EgressStatusPanel({ active }: { active: boolean }) {
     : data.mode === 'subscription' ? `订阅 · ${data.egress || '未指定实例'}`
     : '未知'
   const failed = !!(probe && !probe.ok)
-  // A check that could not run is not a verdict about the network: it gets a
-  // warning, while a measured failure is the only destructive state. A saved
-  // shape the scan refuses has its own warning line below.
   const tone: 'success' | 'destructive' | 'warning' | 'info' =
     data?.probe_error ? 'warning' : failed ? 'destructive' : probe?.ok ? 'success' : 'info'
   const summary = !data ? '正在读取出口配置'
@@ -345,8 +311,6 @@ function EgressStatusPanel({ active }: { active: boolean }) {
       setProbing(false)
     }
   }
-  // One measure when the operator opens settings, then cache-only reads: the
-  // page must not turn a 30-second poll into continuous outbound traffic.
   useEffect(() => {
     if (probedOnMount.current) return
     probedOnMount.current = true
@@ -391,12 +355,6 @@ function EgressStatusPanel({ active }: { active: boolean }) {
   </Panel>
 }
 
-/**
- * The <Field> from web/packages/ui is a label wrapper with an implicit association; these
- * settings fields need explicit for/id plus hint and error ids so the control's
- * `aria-describedby` can point at the hint and only at the error while it is
- * shown. Same type ramp and spacing as Field, so the panel keeps its look.
- */
 function SettingsField({ id, label, hint, hintID, error, errorID, children }: {
  id: string
  label: ReactNode
@@ -422,8 +380,6 @@ type ConnectionDraft = {base_url:string; api_key:string; model:string; provider:
 function connectionDraft(value: SettingsView): ConnectionDraft {
  return {base_url:value.base_url||'', api_key:'', model:value.model||'', provider:value.provider ?? '', context_window:value.context_window ? String(value.context_window) : '', max_tokens:value.max_tokens ? String(value.max_tokens) : ''}
 }
-// A catalogue and an inference may finish in either order. Invalidating a
-// request also ignores replies from transports that finished before abort().
 function useModelRequest<T>() {
  const pending = useRef<AbortController>()
  const [state, setState] = useState<{loading?: boolean; data?: T; error?: string}>({})
@@ -467,13 +423,8 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
   setFilter('')
   setOffset(0)
  }
- // The save outcome ("online" | "restart" | "saved"), which is not the same as
- // "persisted": MCP/search changes need the scan restart to take effect.
  const [apply,setApply] = useState<{tone:'success'|'warning'|'info';text:string}|null>(null)
   const [fieldErrors,setFieldErrors] = useState<Partial<Record<ConnectionNumberField,string>>>({})
-  // The last change event's validity.badInput per number field. A number input
-  // reports text it cannot parse as an empty value, so the draft cannot carry
-  // that fact; this flag does (connectionBadInputProblem).
   const badInputFields = useRef<Partial<Record<ConnectionNumberField, boolean>>>({})
   const [revealKey,setRevealKey] = useState(false)
  const uid = useId()
@@ -496,7 +447,6 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  useEffect(()=>{if(!dirty)return; const prevent=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''}; window.addEventListener('beforeunload',prevent); return()=>window.removeEventListener('beforeunload',prevent)},[dirty])
  const change=(key:keyof ConnectionDraft,value:string,badInput=false)=>{
   setDraft(current=>({...current,[key]:value}))
-  // The catalogue belongs to the gateway and the check to one model.
   if (key === 'base_url' || key === 'provider' || key === 'api_key') {
    clearCatalogue()
    inference.reset()
@@ -506,8 +456,6 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
   if(key==='context_window'||key==='max_tokens'){
    badInputFields.current[key]=badInput
    setFieldErrors(current=>{
-    // Unparseable text reaches here as an empty value with badInput
-    // (connectionBadInputProblem), so the flag says the field is wrong.
     const next={...current}
     if(badInput) next[key]=connectionBadInputProblem(key).message
     else if(key in current) delete next[key]
@@ -524,11 +472,7 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  }
  async function save(){
   if(lock.current || !dirty)return
-  // Validate before the request: the API's rule is the same, but the operator
-  // needs to be told which field is wrong, and that field takes the focus.
   const problems=connectionProblems(draft)
-  // Unparseable text never reaches the draft, so the payload check above would
-  // save a cleared field while the box still shows what was typed.
   for(const field of ['context_window','max_tokens'] as const)
    if(badInputFields.current[field]) problems.push(connectionBadInputProblem(field))
   if(problems.length){
@@ -555,8 +499,6 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
    } else if (e instanceof ApiError && e.status < 500) {
     setError(message)
    } else {
-    // Older servers and interrupted responses may have written to disk before
-    // the error reached the browser. Read back the saved value without retrying.
     try {
      settings.setData(await api.settings())
      setError(`应用状态未确认，下方显示服务器当前保存的模型。 ${message}`)
@@ -599,8 +541,7 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  } bodyClassName="@container space-y-4">
   <p className="text-body text-ink-2">指挥官、执行者和复核共用此连接。模型路由、回退与密钥轮换由网关管理。</p>
   {settings.error && <Callout tone="destructive">{settings.error}</Callout>}
-  {/* The form exists for Enter-to-save and for the field grouping; noValidate
-      keeps the custom error text (with field ids and focus routing) in charge. */}
+  { }
   <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }} className="space-y-4">
    <fieldset disabled={saving || settings.loading} className="grid gap-4 @md:grid-cols-2">
     <SettingsField id={id('base_url')} label="接口地址" hintID={id('base_url-hint')} hint="填写网关 API 的根地址。">
@@ -626,8 +567,7 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
        <SelectItem value={MODEL_PROVIDER_AUTO}>自动（按接口地址推断）</SelectItem>
        <SelectItem value="openai">openai（Chat Completions）</SelectItem>
        <SelectItem value="anthropic">anthropic（Messages）</SelectItem>
-       {/* Radix's SelectLabel throws outside SelectGroup, and a closed
-           SelectContent still renders its children into a hidden fragment. */}
+       { }
        <SelectGroup>
         <SelectLabel>厂商预设（OpenAI 兼容）</SelectLabel>
         {MODEL_VENDOR_PRESETS.map((preset) => (
@@ -714,16 +654,6 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  </Panel>
 }
 
-/**
- * 扩展工具: the scan node's product sections (MCP servers, Tavily search keys).
- *
- * They are edited as JSON because the harness shape is nested (command/url,
- * args, env, headers, timeouts) and a row editor would still serialise it. The
- * secret semantics are the server's: env/header values read back as "***" and a
- * save keeps the stored value; a typed Tavily key is write-only (only has_key /
- * count are ever returned). Product sections are read when the scan starts, so
- * a changed save says "needs restart" instead of claiming it is already live.
- */
 export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsView> }) {
  const data = settings.data
  const baseline = useRef<string>()
@@ -743,7 +673,6 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
  const jsonErrorID = `${uid}-mcp-error`
  const keyID = `${uid}-tavily`
  const keyHintID = `${uid}-tavily-hint`
- // Stored (masked) count, not the draft's: it reports what the scan will load.
  const mcpCount = Object.keys(data?.mcp_servers ?? {}).length
  useEffect(()=>{
   if(!data) return
@@ -765,8 +694,6 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
   }
   lock.current=true;setBusy(true);setError('');setApply(null)
   try{
-   // A PUT applies the whole request view, so the model half must ride along:
-   // sending only the product fields would clear the gateway connection.
    const body: Partial<SettingsView> = { ...settingsModelPayload(data), mcp_servers: parsed.value }
    if(searchKey.trim()) body.search_tavily_key = searchKey.trim()
    if(clearKey) body.clear_search_key = true
@@ -782,9 +709,7 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
   <p className="text-body text-ink-2">
    配置 scan 节点上的 MCP 服务器和 Tavily 搜索。节点启动时读取配置，保存后会提示是否需要重启。
   </p>
-  {/* Visibility model: MCP is a process-level command registry on the scan
-      node. It is not a per-role switch, so the commander and executor sessions
-      on the same node see the same servers. */}
+  { }
   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-hairline bg-surface-2/30 px-3 py-2 text-caption text-ink-3">
    <Badge size="sm" variant={mcpCount > 0 ? 'success' : 'muted'}>
     {mcpCount > 0 ? `已配置 ${mcpCount} 个 MCP 服务器` : 'MCP 未启用'}
@@ -894,17 +819,6 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
  </Panel>
 }
 
-/**
- * 流量捕获：the scan node's capture-directory retention cap.
- *
- * One number for the whole node — the capture directory is shared by every
- * project on that machine, so this is not a per-project body quota and saker
- * keeps no project-level copy of capture bodies. The wire field is bytes
- * (`traffic_body_retention_bytes`); the operator edits MiB. 0/absent means the
- * generated default applies and is shown as "默认 2 GiB（未显式设置）", never 0.
- * The runtime yaml is read when the scan starts, so a changed value needs the
- * scan node restart the save response reports.
- */
 export function TrafficRetentionPanel({ settings }: { settings: AsyncState<SettingsView> }) {
  const data = settings.data
  const [draft,setDraft] = useState('')
@@ -937,8 +851,6 @@ export function TrafficRetentionPanel({ settings }: { settings: AsyncState<Setti
   }
   lock.current=true;setBusy(true);setError('');setFieldError('');setApply(null)
   try{
-   // A PUT applies the whole settings view, so the model half rides along; only
-   // this one traffic field is added on top of it.
    const next = await api.saveSettings({
     ...settingsModelPayload(data),
     traffic_body_retention_bytes: retentionBytesFromDraft(draft),
@@ -1022,11 +934,6 @@ export function TrafficRetentionPanel({ settings }: { settings: AsyncState<Setti
  </Panel>
 }
 
-/**
- * The auxiliary concurrency gate: one instance-level bound shared by verifier
- * and report runs. Saving writes through the runtime-settings endpoint; an
- * omitted field keeps its stored value.
- */
 function RuntimeConcurrencyPanel({ runtime }: { runtime: AsyncState<RuntimeSettings> }) {
  const [draft, setDraft] = useState('')
  const baseline = useRef<string>()

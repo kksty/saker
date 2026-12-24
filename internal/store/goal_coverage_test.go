@@ -6,11 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A coverage scope is recorded as written after trimming blanks and exact
-// duplicates; an all-empty scope clears the field instead of storing a filter
-// that matches nothing (empty means "not declared"). A path prefix that is not
-// an address prefix is refused rather than silently kept as prose that will
-// never match a selector.
 func TestSetGoalCoverageScopeNormalizesAndClears(t *testing.T) {
 	s := open(t)
 	g, err := s.AddGoal(model.Goal{Statement: "goal"})
@@ -41,12 +36,10 @@ func TestSetGoalCoverageScopeNormalizesAndClears(t *testing.T) {
 		len(got.Waivers) != 1 || got.Waivers[0] != want.Waivers[0] {
 		t.Fatalf("scope = %+v, want %+v", got, want)
 	}
-	// The saved scope survives the read path too.
 	if read := s.Goals()[0]; read.CoverageScope == nil || read.CoverageScope.Waivers[0] != "cell:b" {
 		t.Fatalf("stored scope not readable: %+v", read.CoverageScope)
 	}
 
-	// Prose in a prefix field is refused and leaves the saved scope untouched.
 	if _, err := s.SetGoalCoverageScope(g.ID, &model.GoalCoverage{PathPrefixes: []string{"web 模块"}}); err == nil {
 		t.Fatal("a non-address path prefix was accepted")
 	}
@@ -54,7 +47,6 @@ func TestSetGoalCoverageScopeNormalizesAndClears(t *testing.T) {
 		t.Fatalf("failed write changed the stored scope: %+v", read)
 	}
 
-	// An empty scope is the same as not declaring one.
 	if _, err := s.SetGoalCoverageScope(g.ID, &model.GoalCoverage{Hosts: []string{" ", ""}}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,21 +64,16 @@ func TestSetGoalCoverageScopeNormalizesAndClears(t *testing.T) {
 	}
 }
 
-// The acceptance manifest is the enumerated acceptance list saved with the
-// goal definition. Normalization produces the stored shape: trimmed keys cut
-// into exactly host|selector_kind|selector, members and exclusions sorted by
-// key, blank members dropped, and the revision zeroed — the revision is
-// server-owned and only ever moves through SaveGoalDocumentWithManifest.
 func TestNormalizeCoverageManifestValidShapes(t *testing.T) {
 	all := &model.CoverageManifest{
-		Revision: 9, // client-supplied value must be dropped
+		Revision: 9,
 		Mode:     " ALL ",
 		Source:   " goal-document@v3 ",
 		Members: []model.CoverageMember{
 			{Key: " 10.0.0.5|endpoint|/b ", Label: " 接口 B "},
 			{Key: "10.0.0.5|endpoint|/a"},
 			{Key: "10.0.0.5|host|10.0.0.5", Condition: " auth=anonymous "},
-			{Key: "   "}, // blank member is dropped
+			{Key: "   "},
 		},
 		Excluded: []model.CoverageExclusion{
 			{Key: "10.0.0.5|endpoint|/b", Reason: " 操作员豁免 "},
@@ -125,7 +112,6 @@ func TestNormalizeCoverageManifestValidShapes(t *testing.T) {
 	if any.Mode != model.CoverageModeAny || any.Members != nil {
 		t.Fatalf("any manifest = %+v, want no members", any)
 	}
-	// An any-mode manifest whose members are all blank is still empty, not an error.
 	blankAny, err := NormalizeCoverageManifest(&model.CoverageManifest{Mode: "any", Source: "s", Members: []model.CoverageMember{{Key: " "}}})
 	if err != nil || blankAny.Members != nil {
 		t.Fatalf("any with blank members = %+v, %v", blankAny, err)
@@ -195,7 +181,6 @@ func TestNormalizeCoverageManifestRejects(t *testing.T) {
 			t.Fatalf("%s: accepted an invalid manifest", tc.name)
 		}
 	}
-	// An all-mode manifest without members is refused too.
 	if _, err := NormalizeCoverageManifest(&model.CoverageManifest{Mode: "all", Source: "s"}); err == nil {
 		t.Fatal("all without members accepted")
 	}

@@ -1,11 +1,3 @@
-// FA5 (task-17), view half: the inline `[...x].sort(...)` / `[...x].reverse()`
-// expressions on the data-dense pages became `toSorted()` / `toReversed()`.
-//
-// Rendering the real view is the only way to observe those inline expressions,
-// so each test renders the page with a mocked API payload and asserts:
-//   - the rendered row order is exactly what the old copy-then-sort produced;
-//   - the API payload array the component received is still in its original
-//     order afterwards (the component only ever owns a sorted copy).
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -78,7 +70,6 @@ after(async () => {
   await server.close()
 })
 
-/** Let every mounted resource resolve and run one polling tick. */
 async function settle() {
   for (let i = 0; i < 3; i++) {
     await act(async () => { await Promise.resolve() })
@@ -94,7 +85,6 @@ async function mount(element: React.ReactElement) {
   await settle()
 }
 
-/** Concatenated text of the rendered tree (props are skipped on purpose). */
 function textContent(node: any): string {
   if (node == null) return ''
   if (typeof node === 'string') return node
@@ -107,7 +97,6 @@ function pageText(): string {
   return textContent(renderer!.toJSON())
 }
 
-/** Index-of order for unique marker strings across the rendered tree. */
 function assertRenderedOrder(markers: string[]) {
   const text = pageText()
   const positions = markers.map((marker) => {
@@ -126,10 +115,6 @@ function ids(rows: readonly { id: string }[]): string[] {
   return rows.map((row) => row.id)
 }
 
-// ---------------------------------------------------------------- Evidence ----
-
-// The view previously fetched the whole collection and sliced locally. Each
-// navigation now requests one page and renders only the rows from that page.
 test('Evidence requests page cursors and keeps downloads tied to the row ID', async () => {
   const evidence = [
     { id: 'e_new', run_id: 'r_1', intent_id: 'in_1', name: 'EVID_NEW', size: 2, uri: 'p/new.txt', created_at: '2026-11-10T03:00:00Z' },
@@ -137,7 +122,6 @@ test('Evidence requests page cursors and keeps downloads tied to the row ID', as
   ]
   const cursors: string[] = []
   api.evidencePage = async ({ cursor, limit }: { cursor: string; limit: number }) => {
-    // Keep the first page short enough for the grouped phone layout.
     assert.equal(limit, 50)
     cursors.push(cursor)
     return {
@@ -164,8 +148,6 @@ test('Evidence requests page cursors and keeps downloads tied to the row ID', as
   assert.equal(renderer!.root.findByProps({ download: 'EVID_NEW' }).props.href, '/download/e_new')
 })
 
-// ---------------------------------------------------------- ExternalActions ----
-
 test('ExternalActions renders the payload reversed and the payload stays untouched', async () => {
   const action = (id: string, name: string): any => ({
     id, name, intent_id: 'in_1', run_id: 'r_1', state: 'completed', version: 1,
@@ -181,8 +163,6 @@ test('ExternalActions renders the payload reversed and the payload stays untouch
   assertRenderedOrder(['ACT_THIRD', 'ACT_SECOND', 'ACT_FIRST'])
   assert.deepEqual(ids(actions), before, 'the API payload must not be reversed in place')
 })
-
-// ----------------------------------------------------------------- Workers ----
 
 test('Workers ranks running first, stopped next, excludes parked from working view, and never reorders payload', async () => {
   const worker = (id: string, status: string, created: string, extra: Record<string, unknown> = {}): any => ({
@@ -210,13 +190,11 @@ test('Workers ranks running first, stopped next, excludes parked from working vi
   await mount(React.createElement(ConfirmProvider, null, React.createElement(Workers, {})))
   const list = renderer!.root.findAllByType('ul').find((node: any) => node.props['aria-label'] === '执行者名单')
   assert.ok(list, 'worker roster must render')
-  // Default working view excludes parked workers.
   assert.equal(list.findAllByType('li').length, 4)
   assertRenderedOrder(['W_W_RUN_NEW', 'W_W_RUN_OLD', 'W_W_STOPPED', 'W_W_DONE'])
   assert.doesNotMatch(pageText(), /W_W_PARKED/, 'parked worker must stay out of default working view')
   assert.match(pageText(), /已停止（操作员）/, 'stopped pending worker shows who stopped it')
   assert.match(pageText(), /越界停测/, 'stopped pending worker shows the stop reason')
-  // Switching to the explicit 已停放 filter surfaces the parked row and offers 重开.
   const parkedChip = renderer!.root.findAllByType('button').find((node: any) => textContent(node.props.children).includes('已停放'))
   assert.ok(parkedChip, 'parked filter chip must be present')
   await act(async () => { parkedChip.props.onClick() })
@@ -225,8 +203,6 @@ test('Workers ranks running first, stopped next, excludes parked from working vi
   assert.match(pageText(), /重开/)
   assert.deepEqual(workers.map((row) => row.intent_id), before, 'the API payload must not be sorted in place')
 })
-
-// ------------------------------------------------------------- ProjectState ----
 
 function boardFixture(over: Record<string, unknown> = {}): any {
   return {
@@ -268,9 +244,6 @@ const runRow = (id: string, intent_id: string, started: string, over: Record<str
   ...over,
 })
 
-// The shell owns the board and inbox polls now: a page that polled the same
-// endpoint itself sent two requests per period, so these stand in for the
-// shell-owned state the pages receive as props.
 const shellBoard = (data: any = boardFixture()) => ({
   data, loading: false, refreshing: false, error: undefined, updatedAt: Date.now(),
   reload() {}, setData() {},
@@ -287,8 +260,6 @@ test('ProjectState orders the roster and links to the latest run without fetchin
     intentRow('live_old', 'running', '2026-11-10T01:00:00Z', '2026-11-10T02:00:00Z'),
     intentRow('queued_early', 'pending', '2026-11-10T01:00:00Z', '2026-11-10T01:00:00Z'),
   ]
-  // live_new has two attempts, listed newest-first: the chronological sort must
-  // pick r_late as "latest" (tokens 999), not the array order (r_early, 111).
   const runs = [
     runRow('r_late', 'live_new', '2026-11-10T05:00:00Z', { tokens: 999 }),
     runRow('r_early', 'live_new', '2026-11-10T04:00:00Z', { tokens: 111 }),
@@ -301,8 +272,6 @@ test('ProjectState orders the roster and links to the latest run without fetchin
   api.intentReadiness = async () => null
   let logReads = 0
   api.runContext = api.events = async () => { logReads++; return [] }
-  // One direction's detail reads its own facts from /api/intents/{id}; this is the
-  // same shape the server returns (facts_total included).
   api.intent = async (id: string) => ({
     intent: intents.find((row) => row.id === id),
     facts: [
@@ -322,19 +291,13 @@ test('ProjectState orders the roster and links to the latest run without fetchin
   const rows = roster
     .findAll((node: any) => typeof node.type === 'string' && typeof node.props?.['data-testid'] === 'string' && node.props['data-testid'].startsWith('intent-tab-'))
     .map((node: any) => node.props['data-testid'] as string)
-  // Roster groups: live (updated_at desc), then queued (created_at asc).
   assert.deepEqual(rows, ['intent-tab-live_new', 'intent-tab-live_old', 'intent-tab-queued_early', 'intent-tab-queued_late'])
-  // The selected/latest attempt is chronological, not API-array order.
   const latestText = pageText()
   assert.match(latestText, /999 tok/, 'the later-started attempt must be treated as latest')
   assert.doesNotMatch(latestText, /111 tok/)
-  // Older attempts and raw logs live on the run page. The state page retains
-  // the total and the precise link even when retries arrive out of order.
   assert.match(latestText, /最近一次运行共 2 次/)
   assert.match(latestText, /关联事实与证据/)
   assert.match(latestText, /FACT_LIVE/)
-  // An active fact carries no verification badge at all; the only fact state
-  // the roster can show is withdrawal.
   assert.doesNotMatch(latestText, /已复核|未复核|已核验|未核验/)
   const link = renderer!.root.findAllByProps({ 'data-testid': 'intent-latest-run-link' }).find((node) => node.type === 'button')!
   await act(async () => { link.props.onClick() })
@@ -371,8 +334,6 @@ test('a settled direction says who declared it, in the roster and in the detail'
   assert.ok(badge, 'hover text names the settler note and its evidence')
   assert.match(String(badge.props.title), /证据事实：f_shell/)
   assert.match(String(badge.props.title), /证据运行：r_9f2/)
-  // A run-produced completion must not grow the extra chip: exactly one badge in
-  // the detail panel carries the settled provenance.
   const detail = renderer!.root.findByProps({ 'data-testid': 'exec-detail' })
   assert.equal(
     detail.findAll((node: any) => typeof node.type === 'string' && String(node.props?.title ?? '').startsWith('说明：执行者')).length,
@@ -450,8 +411,6 @@ test('ProjectState distinguishes stopped pending, last-run failure, parked list,
   const parkedText = textContent(parkedDisclosure.children)
   assert.match(parkedText, /范围调整，先搁置/)
   assert.match(parkedText, /重开/)
-  // Clicking 重开 when the server refuses with 409 stopped_by_operator surfaces
-  // the code and explanation instead of swallowing it.
   const { ApiError } = await server.ssrLoadModule('/src/lib/api.ts')
   api.reopenIntent = async () => {
     throw new ApiError(409, '意图由操作员停止：请让操作员处理', 'stopped_by_operator')
@@ -463,15 +422,11 @@ test('ProjectState distinguishes stopped pending, last-run failure, parked list,
   assert.match(pageText(), /操作员停止拦截/)
 })
 
-// ----------------------------------------------------------------- Overview ----
 test('Overview distinguishes stopped actors, last-run failure, and prerequisite annotations, and trusts operator_frontier', async () => {
   api.goals = async () => []
   api.runs = async () => []
   api.nodes = async () => ({ nodes: [], project_default: '' })
   api.usageBreakdown = async () => null
-  // The server keeps parked directions out of every frontier this panel reads,
-  // so the fixture does not invent one; the assertions below pin the working
-  // rows and the fact that the operator-only frontier wins over the plain one.
   const rows = [
     { id: 'wait', title: 'Awaiting verdict', status: 'pending', ready: true,
       premise_issues: [{ fact_id: 'f_review', reason: '事实已撤回' }] },
@@ -495,7 +450,6 @@ test('Overview distinguishes stopped actors, last-run failure, and prerequisite 
   assert.match(text, /已停止（操作员）Stopped direction无前提/)
   assert.match(text, /上一轮运行失败Failed direction上轮 error/)
   assert.doesNotMatch(text, /Legacy fallback/)
-  // A withdrawn premise warrants attention even while the intent can start.
   assert.match(text, /异常意图3/)
   assert.equal(renderer!.root.findAllByProps({ id: 'overview-first-blocker' }).length, 1)
 })
@@ -532,13 +486,8 @@ test('Overview renders open goals and recent runs in the migrated order without 
     board: boardFixture(),
     onRefresh() {},
   })))
-  // Open goals first (met=false), then met ones — the old sort key is unchanged.
   assertRenderedOrder(['GOAL_OPEN', 'GOAL_MET'])
-  // The playbook summary is not part of the overview anymore: it is reference
-  // material and lives on 战场知识. Keeping it here would re-add a block that
-  // never changes the operator's next action.
   assert.ok(!pageText().includes('BOOK_CONFIRMED'), 'knowledge panel must stay off the overview')
-  // Recent runs: newest started_at first, capped at 5 (the table shows id.slice(-6)).
   assertRenderedOrder(['un-new', 'un-mid', 'un-old'])
   assert.deepEqual(ids(goals), goalBefore, 'the goal payload must not be sorted in place')
   assert.deepEqual(ids(books), bookBefore, 'the playbook payload must not be sorted in place')
@@ -571,8 +520,6 @@ test('失败运行 is a chip in the status row, not a 26px metric tile', async (
   await act(async () => { chip.props.onClick() })
   assert.equal(openedFailures, 1, 'the count opens the failure-specific route')
   assert.match(pageText(), /失败运行\s*9/)
-  // The big tile is gone: the block it used to occupy pushed 阻塞原因 off the
-  // first screen, so the number now sits on the status line as a label.
   const metrics = renderer!.root.findByProps({ 'aria-label': '关键指标' })
   const metricsText = metrics.findAll((node: any) => typeof node.children?.[0] === 'string')
     .map((node: any) => node.children.join('')).join('')

@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// A refresh must not revalidate the whole bundle: hashed assets are immutable,
-// the shell is not.
 func TestStaticCacheHeaders(t *testing.T) {
 	static := Static()
 	entries, err := files.ReadDir("static/assets")
@@ -42,8 +40,6 @@ func TestStaticCacheHeaders(t *testing.T) {
 	}
 }
 
-// The directory URL survives upgrades but its listing changes with each
-// build. Only the hashed files inside it can be cached for a year.
 func TestAssetDirectoryRevalidates(t *testing.T) {
 	rec := httptest.NewRecorder()
 	Static().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/assets/", nil))

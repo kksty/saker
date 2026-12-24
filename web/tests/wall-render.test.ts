@@ -1,7 +1,3 @@
-// The wall's React panels for one API snapshot, rendered with react-test-renderer
-// the way the console's views are (fa5-legacy-arrays-views): the top rail, the
-// executor roster and the ledger feed, plus the console entry that opens the wall.
-// The canvases (stage, solver, run log) draw through the DOM and are not rendered here.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -41,8 +37,6 @@ before(async () => {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => void storage.set(key, value),
     },
-    // Timers are kept by their period, so a test can advance the rail's 4.5 s
-    // cadence without touching the 1 s clock.
     setInterval: (tick: () => void, ms: number) => {
       intervals.set(++timerID, { ms, tick })
       return timerID
@@ -57,7 +51,6 @@ before(async () => {
   })
   stub('document', { title: '', visibilityState: 'visible', addEventListener() {}, removeEventListener() {} })
   stub('HTMLFormElement', class {})
-  // The feed panel measures itself in the browser; there is no layout here.
   stub('ResizeObserver', class {
     observe() {}
     unobserve() {}
@@ -93,19 +86,15 @@ async function mount(element: React.ReactElement): Promise<void> {
   await act(async () => {
     renderer = create(element)
   })
-  // Let every resource the view mounts resolve.
   for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve() })
 }
 
-/** Text of a rendered subtree; an element's own attributes are not part of it. */
 const text = (node: any): string => {
   if (node == null || typeof node === 'boolean') return ''
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(text).join('')
   return text(node.children)
 }
-
-// ---- one snapshot of a live project ---------------------------------------------
 
 const at = (second = 0) => `2026-12-10T09:00:${String(second).padStart(2, '0')}+08:00`
 
@@ -174,8 +163,6 @@ function snapshot() {
         item('in_LIVE004', { pulse: pulse(120000, 100000, 'read_file') as BoardItem['pulse'] }),
       ],
     }),
-    // Fourteen workers, in no particular order: the panel puts the running ones
-    // first, the most recently created among them at the top.
     workers: [
       worker('in_QUEUE01'),
       worker('in_LIVE002', { ...live, created_at: at(10) }),
@@ -195,8 +182,6 @@ function snapshot() {
   }
 }
 
-// ---- top rail -------------------------------------------------------------------
-
 const railCells = () => renderer!.root.findAll((node: any) => typeof node.props.className === 'string' && /^ops-cell ops-stat/.test(node.props.className))
 const values = () => railCells().map((cell) => text(cell.findByProps({ className: 'ops-v' })))
 const labels = () => railCells().map((cell) => text(cell.findByProps({ className: 'ops-k' })))
@@ -210,7 +195,6 @@ test('the rail shows the six counters of one snapshot, in the upstream order', a
   )
   assert.deepEqual(values(), ['12', '4 / 14', '6', '30', '2', '3'])
   assert.equal(text(renderer!.root.findByType('h1')), 'SAKER / 作战大屏')
-  // The subtitle is the project and the wall clock; upstream's sample-data badge is gone.
   assert.match(text(renderer!.root.findByType('p')), /^内网演练 · \d\d:\d\d:\d\d$/)
 })
 
@@ -237,8 +221,6 @@ test('one cell is underlined at a time, and every 4.5 s the underline moves on',
     assert.equal(underlined(), expected)
   }
 })
-
-// ---- executor roster --------------------------------------------------------------
 
 const roster = () => renderer!.root.findByType('ul').findAllByType('li')
 const row = (li: any) => ({
@@ -277,7 +259,6 @@ test('the roster panel: the commander, ten workers running first, and one line f
       ['10', 'QUEUE02', '0%', '待办'],
     ],
   )
-  // The last cell speaks for the four workers that are not on screen.
   assert.equal(text(rows.at(-1)), '另有 4 个执行者')
   assert.deepEqual(rows.slice(0, -1).map((li) => row(li).idle), [false, false, false, false, false, true, true, true, true, true, true])
   const commander = row(rows[0])
@@ -295,26 +276,20 @@ test('the roster panel of an empty project is the commander alone', async () => 
   assert.deepEqual([row(roster()[0]).code, row(roster()[0]).name, row(roster()[0]).bar], ['00', '指挥官', '0%'])
 })
 
-// ---- ledger feed ----------------------------------------------------------------
-
 test('the feed shows the newest rows that fit, each with its own number', async () => {
   const rows = Array.from({ length: 6 }, (_, i) => ({ verb: (i % 2 ? '落账' : '派发') as '落账' | '派发', text: `第 ${i + 1} 条`, n: i + 1 }))
   await mount(React.createElement(OpsFeedPanel, { rows, facts: 30, intents: 12 }))
   const article = renderer!.root.findByType('article')
   assert.equal(text(article.findByType('h2')), 'LEDGER FEED账本动态')
   assert.equal(text(article.findByProps({ className: 'ops-ph' }).findByType('span')), '30 事实 · 12 意图')
-  // react-test-renderer has no layout: the panel keeps the upstream minimum of four rows.
   assert.deepEqual(
     renderer!.root.findByType('ol').findAllByType('li').map(text),
     ['003派发第 3 条', '004落账第 4 条', '005派发第 5 条', '006落账第 6 条'],
   )
-  // Before the first board there is nothing to list and no counts to show.
   await mount(React.createElement(OpsFeedPanel, { rows: [], facts: undefined, intents: undefined }))
   assert.equal(renderer!.root.findByType('ol').findAllByType('li').length, 0)
   assert.equal(text(renderer!.root.findByProps({ className: 'ops-ph' }).findByType('span')), '')
 })
-
-// ---- the console entry -------------------------------------------------------------
 
 test('the overview header opens the wall of the project in view, beside the page', async () => {
   api.goals = async () => []
@@ -335,7 +310,6 @@ test('the overview header opens the wall of the project in view, beside the page
       }),
     ),
   )
-  // The page header, not the section headers below it.
   const header = renderer!.root.find((node: any) => node.type === 'header' && /\bsaker-page-header\b/.test(node.props.className))
   const wall = header.findAllByType('a').find((a) => a.props.target === '_blank')
   assert.ok(wall, 'the header has a link that opens a new tab')
@@ -345,7 +319,6 @@ test('the overview header opens the wall of the project in view, beside the page
     '大屏',
     '作战大屏（新标签页打开）',
   ])
-  // An outlined button before the page's one primary action, not a second primary one.
   assert.match(wall.props.className, /(?:^|\s)border(?:\s|$)/)
   assert.doesNotMatch(wall.props.className, /bg-primary-solid/)
   assert.ok(text(header).indexOf('大屏') < text(header).indexOf('新建目标'))

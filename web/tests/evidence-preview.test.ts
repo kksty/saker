@@ -1,7 +1,3 @@
-// The evidence preview is one reading surface shared by the evidence page, the
-// graph inspector and the vulnerability library. These tests pin the source
-// mapping (a ledger row vs a library path) and the two decisions the sheet makes
-// from response metadata: what viewer to use, and whether the read was partial.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -18,10 +14,8 @@ test('a vulnerability library path becomes an inline preview and a separate down
   assert.equal(file.key, 'evidence/acme/in_x/a capture.html')
   assert.equal(file.name, 'a capture.html')
   assert.equal(file.uri, 'evidence/acme/in_x/a capture.html')
-  // The preview URL stays inline; saving is the explicit ?download=1 request.
   assert.equal(file.contentURL, '/api/vulns/evidence/evidence/acme/in_x/a%20capture.html')
   assert.equal(file.downloadURL, '/api/vulns/evidence/evidence/acme/in_x/a%20capture.html?download=1')
-  // The library has no per-file ledger row, so nothing is invented here.
   assert.equal(file.size, undefined)
   assert.equal(file.mime, undefined)
   assert.equal(file.ledgerEvidence, undefined)
@@ -57,8 +51,6 @@ test('a project evidence row keeps its ledger metadata and project-scoped URLs',
   }
 })
 
-// HTTP status alone previously left the operator unable to distinguish
-// a missing original, a changed file, and a legacy row without a digest.
 test('evidence preview labels only the integrity result reported by the server', () => {
   const label = (status: number, state: string) =>
     evidenceIntegrityLabel({ status, headers: new Headers({ 'X-Saker-Evidence-Integrity': state }) })
@@ -74,9 +66,7 @@ test('evidence preview labels only the integrity result reported by the server',
 test('preview format follows the recorded mime first, then the file name', () => {
   assert.equal(previewFormat({ mime: 'image/png', name: 'shot.bin', uri: '' }), 'image')
   assert.equal(previewFormat({ mime: 'application/pdf', name: 'doc.bin', uri: '' }), 'pdf')
-  // SVG is text on purpose: rendering it as a document would execute script.
   assert.equal(previewFormat({ mime: 'image/svg+xml', name: 'icon.svg', uri: '' }), 'other')
-  // Library copies have only a name; the extension still selects the viewer.
   assert.equal(previewFormat({ name: 'shot.PNG', uri: '' }), 'image')
   assert.equal(previewFormat({ name: 'report.pdf', uri: '' }), 'pdf')
   assert.equal(previewFormat({ name: 'capture.html', uri: '' }), 'other')
@@ -93,13 +83,9 @@ test('content range total is read from the server measurement only', () => {
 })
 
 test('a preview is truncated only when a source proves it', () => {
-  // The server said how large the file is.
   assert.equal(previewTruncated(undefined, 1_048_576, 2_000_000), true)
   assert.equal(previewTruncated(undefined, 1_048_576, 1_048_576), false)
-  // No Content-Range, but the ledger recorded the size.
   assert.equal(previewTruncated(2_000_000, 1_048_576, undefined), true)
   assert.equal(previewTruncated(1_048_576, 1_048_576, undefined), false)
-  // A library copy of exactly the preview window is not called truncated: no
-  // source reported its real size, so the sheet must not guess.
   assert.equal(previewTruncated(undefined, 1_048_576, undefined), false)
 })

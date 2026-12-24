@@ -62,9 +62,6 @@ func (s *Server) browserControlState(id string) (browserControl, error) {
 	return control, err
 }
 
-// CheckBrowserReleaseForDeletion runs after the dispatch/deletion gate closes.
-// Removing a project must not erase the only record of an occupied external
-// browser. It does not release, detach or otherwise change any resource.
 func (s *Server) CheckBrowserReleaseForDeletion() error {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
@@ -151,8 +148,6 @@ func (s *Server) browserLease(w http.ResponseWriter, r *http.Request) {
 					writeErr(w, 409, "持有者仍在运行，请先停止该运行并等待结束")
 					return
 				}
-				// The lifecycle registry is the authority on a run that is
-				// still exiting; purpose/review runs are covered too.
 				if s.Lifecycle.RunActive(entry.Lease.RunID) {
 					writeErr(w, 409, "持有者仍在退出，请等待结束")
 					return
@@ -164,8 +159,6 @@ func (s *Server) browserLease(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if controlErr != nil || control.Pending {
-				// A new control session has no old command completions to replay.
-				// Keep the old marker for inspection and leave its browser intact.
 				dir := filepath.Join(s.CaseRoot, ".access", entry.ID)
 				if err := os.Rename(filepath.Join(dir, "control-session.json"), filepath.Join(dir, "control-recovery-"+store.NewID("op")+".json")); err != nil {
 					writeErr(w, 409, "保存原控制会话失败："+err.Error())

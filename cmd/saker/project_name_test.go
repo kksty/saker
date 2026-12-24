@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// The simplified console sends one paragraph and no name; the server derives a
-// readable project name instead of rejecting the request.
 func TestProjectNameFromBrief(t *testing.T) {
 	cases := []struct{ brief, want string }{
 		{"", "未命名项目"},
@@ -21,7 +19,7 @@ func TestProjectNameFromBrief(t *testing.T) {
 		long += "字"
 	}
 	got := projectNameFromBrief(long)
-	if len([]rune(got)) != 41 { // 40 runes + ellipsis
+	if len([]rune(got)) != 41 {
 		t.Fatalf("long brief name = %q (%d runes), want 40 + ellipsis", got, len([]rune(got)))
 	}
 }

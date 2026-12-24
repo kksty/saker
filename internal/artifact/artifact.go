@@ -1,5 +1,3 @@
-// Package artifact preserves scanner-native results without promoting them to
-// findings. Only an executor's explicit citation materializes evidence.
 package artifact
 
 import (
@@ -32,8 +30,6 @@ type Record struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// key hashes an opaque identifier for a bounded filename; it is not an evidence
-// integrity hash and does not reinterpret the harness's result identity.
 func key(ref string) string   { sum := sha256.Sum256([]byte(ref)); return hex.EncodeToString(sum[:]) }
 func dir(cases string) string { return filepath.Join(cases, ".native") }
 
@@ -138,15 +134,6 @@ func List(cases, runID, query string, limit int) ([]Record, error) {
 	return rows, nil
 }
 
-// Materialize copies only explicitly cited bytes into the current case.
-// Selected evidence and its provenance then follow the usual ledger
-// path. Missing native data remains a reference rather than fabricated proof.
-//
-// The file written here is a working path, not the evidence address: when the
-// declaration cites it, ledger admission preserves the bytes into the
-// content-addressed store and records the digest (F2/D150). Materialize itself
-// records no evidence row, so a later write of this path cannot change what an
-// earlier declaration proves.
 func Materialize(cases, workDir, ref string) (string, error) {
 	r, data, err := Read(cases, ref)
 	if err != nil {

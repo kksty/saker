@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DEFAULT_GRAPH_PALETTE, readGraphPalette } from './palette'
 
-/** Canvas styles use resolved colors. Re-read the tokens only when the theme changes. */
 export function useGraphPalette() {
   const [palette, setPalette] = useState(DEFAULT_GRAPH_PALETTE)
   useEffect(() => {

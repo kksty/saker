@@ -1,17 +1,5 @@
 package api
 
-// Real-build acceptance for typed context compaction. A real cyber-harness
-// process runs one commander round against a
-// scripted provider with a small context window. The harness must decide to
-// compact on its own, publish compact_start/compact_end with the typed
-// cyber.agent.CompactDetail extension, and report the resolved window in the
-// turn usage; Saker must record both.
-//
-// The gateway scripts *what the model says* (a summary when asked, then a short
-// reply); the harness's compaction decision, the extension payload, the window
-// report and Saker's decoding are the real ones. Opt in with SAKER_HARNESS_BIN
-// and SAKER_SCAN_BIN.
-
 import (
 	"context"
 	"encoding/json"
@@ -80,8 +68,6 @@ func (g *compactionGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.logf("gateway: request #%d bytes=%d", n, len(all))
 	}
 
-	// The harness asks the same provider for a compact summary before it sends
-	// the real turn. That request carries the serialized conversation.
 	if strings.Contains(all, "<conversation>") {
 		g.mu.Lock()
 		g.summaries++
@@ -107,14 +93,11 @@ func (g *compactionGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	g.mu.Unlock()
 	if calls < 16 {
-		// Each result adds ~1000 estimated tokens; the context crosses the
-		// harness's compaction line without any single oversized message.
 		handoffHarnessWriteToolCall(w, req.Stream, fmt.Sprintf("call_fill_%d", calls+1), "bash",
 			`{"command":"i=0; while [ $i -lt 8000 ]; do printf x; i=$((i+1)); done"}`)
 		return
 	}
 	if !strings.Contains(all, "COMPACTION-SMOKE") {
-		// Provider readiness probe before the run.
 		handoffHarnessWriteText(w, req.Stream, "ok")
 		return
 	}
@@ -154,8 +137,6 @@ func TestHarnessCompactionEmitsTypedBoundary(t *testing.T) {
 	if _, err := skills.Install(skills.Commander, filepath.Join(dir, ".cyber", "skills")); err != nil {
 		t.Fatal(err)
 	}
-	// A window small enough that the commander skill + brief crosses the
-	// compaction line, but large enough that the post-compaction messages fit.
 	const window = 24000
 	config := filepath.Join(dir, "fixture.yaml")
 	configBody := fmt.Sprintf("llm:\n  active_profile: fixture\n  providers:\n    - id: fixture\n      provider: openai\n      base_url: %s/v1\n      api_key: fixture-key\n      model: fixture-model\n      context_window: %d\n", modelSrv.URL, window)
@@ -177,8 +158,6 @@ func TestHarnessCompactionEmitsTypedBoundary(t *testing.T) {
 	s.Exec = &aopexec.Executor{BaseURL: h.Endpoint(), Token: h.Token(), Agent: h.Agent()}
 	s.LocalNode, s.LocalHostStatus = "local", h.Status
 
-	// Padding pushes the estimated context over the threshold; the marker lets
-	// the gateway tell the run apart from the readiness probe.
 	prompt := withBoardAnchor("COMPACTION-SMOKE")
 	res, _, err := s.StartCommander(ctx, prompt, false)
 	if err != nil {
@@ -206,13 +185,9 @@ func TestHarnessCompactionEmitsTypedBoundary(t *testing.T) {
 	if !run.Compacted || run.ContextWindow != window {
 		t.Fatalf("run row = compacted %v window %d", run.Compacted, run.ContextWindow)
 	}
-	// The durable locator is copied from the case marker at settle: host URL,
-	// agent, native session and the committed AOP cursor must all survive the
-	// case file.
 	if run.SessionURL == "" || run.SessionAgent == "" || run.SessionCursor == "" || run.SessionID == "" {
 		t.Fatalf("durable session pointer missing on run row: %+v", run)
 	}
-	// The typed boundary is in the run journal, not only in the result object.
 	raw, err := os.ReadFile(filepath.Join(s.DataDir, "runs", res.LedgerRunID+".jsonl"))
 	if err != nil {
 		t.Fatal(err)

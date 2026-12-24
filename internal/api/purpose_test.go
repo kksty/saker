@@ -17,8 +17,6 @@ import (
 	"github.com/kksty/saker/internal/verifier"
 )
 
-// newPurposeServer builds the smallest project that can start a report or a
-// review: one verified-able fact with one real evidence file inside the case.
 func newPurposeServer(t *testing.T) (*Server, *store.Store, *model.Fact, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -50,9 +48,6 @@ func newPurposeServer(t *testing.T) (*Server, *store.Store, *model.Fact, string)
 	return s, st, &f, cases
 }
 
-// A report run is started by the generator, not dispatch. Pausing the project
-// used to leave it running and writing under the project being stopped; it must
-// be canceled, settled as canceled (not failed), and leave no half report.
 func TestProjectPauseCancelsAReportRun(t *testing.T) {
 	s, st, _, cases := newPurposeServer(t)
 	ex := s.Exec.(*blockingExec)
@@ -107,9 +102,6 @@ func TestProjectPauseCancelsAReportRun(t *testing.T) {
 	}
 }
 
-// A review is a purpose run too. Canceling it must settle the run as canceled
-// and must not write a verdict: "we stopped it" is not "the finding could not
-// be reproduced".
 func TestProjectPauseCancelsAVerifierRun(t *testing.T) {
 	s, st, f, cases := newPurposeServer(t)
 	ex := s.Exec.(*blockingExec)
@@ -149,7 +141,6 @@ func TestProjectPauseCancelsAVerifierRun(t *testing.T) {
 	}
 }
 
-// Configuration failures must be visible before acceptance, and concurrent submissions share one reservation.
 func TestReportSubmissionReturnsOneDurableRunReceipt(t *testing.T) {
 	s, st, _, cases := newPurposeServer(t)
 	s.Reports = &report.Generator{Store: st, Exec: s.Exec, CaseRoot: cases, Node: "removed-test-node"}

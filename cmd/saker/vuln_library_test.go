@@ -17,10 +17,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// A truncated index must not stop the instance: the file is renamed aside, the
-// bytes are kept, and the library comes back empty but usable. This is the
-// regression for the startup path that used to log.Fatalf here, taking every
-// project down because one secondary index was half-written.
 func TestCorruptVulnIndexIsQuarantinedAndStartupContinues(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "vulns")
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -60,8 +56,6 @@ func TestCorruptVulnIndexIsQuarantinedAndStartupContinues(t *testing.T) {
 	if !bytes.Equal(kept, original) {
 		t.Fatalf("备份字节被改动：%q", kept)
 	}
-	// The quarantine is also reported, not only logged: the console shows it
-	// next to skipped_projects, so the path must be the file that now exists.
 	if notice == nil {
 		t.Fatal("隔离后没有返回开机状态通知：操作员只能在日志里看到")
 	}
@@ -72,8 +66,6 @@ func TestCorruptVulnIndexIsQuarantinedAndStartupContinues(t *testing.T) {
 		t.Fatalf("通知缺原因或时间：%+v", notice)
 	}
 
-	// The empty library must be writable, or the quarantine traded one outage
-	// for another: a new declaration has to land in a fresh index.
 	if _, err := lib.Upsert(vulnlib.Entry{ProjectID: "p", SourceID: "s", Title: "新的条目"}); err != nil {
 		t.Fatalf("隔离后写入失败：%v", err)
 	}
@@ -81,10 +73,6 @@ func TestCorruptVulnIndexIsQuarantinedAndStartupContinues(t *testing.T) {
 		t.Fatalf("新索引没有写出来：%v", err)
 	}
 
-	// And the next start reads that new index instead of quarantining again:
-	// "the empty library took over" only holds if a restart keeps what was
-	// written after the quarantine. Without this, an implementation that
-	// re-quarantined on every boot would pass the assertions above.
 	reopened, notice2, err := openVulnLibrary(root)
 	if err != nil {
 		t.Fatalf("第二次启动报错：%v", err)
@@ -100,9 +88,6 @@ func TestCorruptVulnIndexIsQuarantinedAndStartupContinues(t *testing.T) {
 	}
 }
 
-// Positive control for the same code path: a healthy index still loads its
-// entries, and nothing is renamed. Without this, the test above would also pass
-// on a helper that simply emptied every library it was given.
 func TestHealthyVulnIndexLoadsWithoutQuarantine(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "vulns")
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -132,7 +117,6 @@ func TestHealthyVulnIndexLoadsWithoutQuarantine(t *testing.T) {
 	}
 }
 
-// A missing index is the first run, not damage: empty library, no quarantine.
 func TestMissingVulnIndexStartsEmpty(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "vulns")
 	lib, notice, err := openVulnLibrary(root)
@@ -150,10 +134,6 @@ func TestMissingVulnIndexStartsEmpty(t *testing.T) {
 	}
 }
 
-// A read failure that is not a parse failure must stay fatal: an index that
-// cannot be read cannot be written safely either, and quarantining it would
-// silently lose the library. Here the index path is a directory, which is the
-// cheapest portable way to make the read fail for a reason that is not "corrupt".
 func TestUnreadableVulnIndexIsNotQuarantined(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "vulns")
 	index := filepath.Join(root, vulnlib.FileName)
@@ -175,11 +155,6 @@ func TestUnreadableVulnIndexIsNotQuarantined(t *testing.T) {
 	}
 }
 
-// The acceptance requirement behind the quarantine: a corrupt index must not
-// cost the library any evidence it already holds. Startup replays the ledger
-// into the now-empty library (hub.backfill → recordVuln → KeepEvidence), so the
-// copies on disk have to survive that replay unchanged — the crash that
-// truncated the index must not also become the event that deletes originals.
 func TestCorruptVulnIndexKeepsLibraryEvidenceOnRestart(t *testing.T) {
 	data := t.TempDir()
 	mgr, err := project.OpenPooled(filepath.Join(data, "projects"))
@@ -192,7 +167,6 @@ func TestCorruptVulnIndexKeepsLibraryEvidenceOnRestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = p.Store.Close() })
 
-	// One preserved object in the case, addressed by its digest as usual.
 	body := []byte("fixture evidence bytes")
 	sum := sha256.Sum256(body)
 	digest := hex.EncodeToString(sum[:])
@@ -213,11 +187,6 @@ func TestCorruptVulnIndexKeepsLibraryEvidenceOnRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The library already holds that copy (an earlier run wrote it) and its
-	// index is truncated — the state a crash mid-write leaves behind. An extra
-	// original no current fact references sits next to it: the library keeps
-	// copies whose fact was deleted or rewritten, and a restart must not sweep
-	// them just because the rebuilt index no longer mentions them.
 	root := filepath.Join(data, "vulns")
 	libObject := filepath.Join(root, vulnlib.EvidenceDir, p.ID, filepath.FromSlash(uri))
 	if err := os.MkdirAll(filepath.Dir(libObject), 0o700); err != nil {
@@ -250,7 +219,6 @@ func TestCorruptVulnIndexKeepsLibraryEvidenceOnRestart(t *testing.T) {
 		t.Fatalf("隔离后应是空库，Len = %d", n)
 	}
 
-	// What the hub does on every start: replay the ledger into the library.
 	h := &hub{vulns: lib}
 	h.backfill(p)
 
@@ -263,9 +231,6 @@ func TestCorruptVulnIndexKeepsLibraryEvidenceOnRestart(t *testing.T) {
 			t.Fatalf("原有原件不见了：%s：%v", want, err)
 		}
 	}
-	// The count only means something if the replay really re-attached the
-	// evidence: an empty entry would leave the count unchanged for the wrong
-	// reason and hide a backend that stopped copying.
 	list := lib.List(p.ID, "", 10)
 	if len(list) != 1 {
 		t.Fatalf("回放后条目数 = %d，应为 1", len(list))
@@ -290,7 +255,6 @@ func TestCorruptVulnIndexKeepsLibraryEvidenceOnRestart(t *testing.T) {
 	}
 }
 
-// countEvidenceFiles counts regular files below dir (0 when dir is absent).
 func countEvidenceFiles(t *testing.T, dir string) int {
 	t.Helper()
 	n := 0
@@ -312,11 +276,6 @@ func countEvidenceFiles(t *testing.T, dir string) int {
 	return n
 }
 
-// The operator must be able to learn about a quarantined index without reading
-// the process log, so it rides on GET /api/projects next to skipped_projects. A
-// healthy start reports the field as null (present, empty) rather than omitting
-// it: the console has to tell "nothing quarantined now" apart from "this build
-// cannot report it".
 func TestProjectIndexReportsVulnQuarantine(t *testing.T) {
 	m, err := project.OpenPooled(filepath.Join(t.TempDir(), "projects"))
 	if err != nil {
@@ -326,8 +285,6 @@ func TestProjectIndexReportsVulnQuarantine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Pooled handles keep the ledger open; close before TempDir cleanup removes
-	// the tree (Windows refuses to unlink an open sqlite file).
 	t.Cleanup(func() { _ = p.Store.Close() })
 	h := &hub{mgr: m, cfg: hubConfig{}, kits: map[string]*kit{}}
 
@@ -353,8 +310,6 @@ func TestProjectIndexReportsVulnQuarantine(t *testing.T) {
 	if v != nil {
 		t.Fatalf("健康启动却报告了隔离：%v", v)
 	}
-	// Positive control for the field's usefulness: skipped_projects is in the
-	// same response, so a payload that lost every extra key is still caught.
 	if _, ok := index["skipped_projects"]; !ok {
 		t.Fatalf("索引缺 skipped_projects，断言可能空跑：%s", index)
 	}
@@ -374,10 +329,6 @@ func TestProjectIndexReportsVulnQuarantine(t *testing.T) {
 	}
 }
 
-// "Parses" is not "is an index": null, a foreign object and a payload without our
-// version field all unmarshal without an error and leave a zero struct, which
-// would read as a healthy empty library and silently hide every entry the file
-// held. They must be treated as damage — quarantined, reported, empty.
 func TestUnparseableShapesAreTreatedAsCorrupt(t *testing.T) {
 	cases := []struct{ name, body string }{
 		{"null", "null"},
@@ -420,9 +371,6 @@ func TestUnparseableShapesAreTreatedAsCorrupt(t *testing.T) {
 	}
 }
 
-// The positive control the rule above must not break: a valid index with zero
-// entries is a fresh library. If "version < 1 → corrupt" were the whole story
-// applied to the wrong signal, this would be quarantined on every first write.
 func TestValidEmptyIndexIsNotQuarantined(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "vulns")
 	if err := os.MkdirAll(root, 0o755); err != nil {

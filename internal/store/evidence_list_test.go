@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A small page used to retain the backing array of every matching row. Insert
-// older evidence first so the page also has to replace its initial candidates.
 func TestEvidencePageKeepsOnlyPageCandidates(t *testing.T) {
 	const rows, limit = 300, 3
 	at := time.Unix(1000, 0)
@@ -44,8 +42,6 @@ func TestEvidencePageKeepsOnlyPageCandidates(t *testing.T) {
 	}
 }
 func TestEvidencePageReturnsIsolatedConditions(t *testing.T) {
-	// The copied page rows used to share their nested condition vectors with
-	// the ledger, so mutating a returned row could silently change stored data.
 	var s Store
 	s.db.Evidence = []model.Evidence{{
 		ID: "e1",

@@ -7,11 +7,6 @@ import {
 import { api } from '@/lib/api'
 import type { ProjectInfo } from '@/lib/types'
 
-/**
- * Destructive confirmation with a visible lifecycle: confirm → pending (no way
- * to double-submit or close early) → success / error (retry keeps the dialog in
- * place). The focus starts on Cancel, so a stray Enter never deletes anything.
- */
 export function DeleteProjectDialog({ project, onClose, onDeleted }: {
   project: ProjectInfo
   onClose: () => void
@@ -49,7 +44,6 @@ export function DeleteProjectDialog({ project, onClose, onDeleted }: {
         onEscapeKeyDown={event => { if (pending) event.preventDefault() }}
         onPointerDownOutside={event => { if (pending) event.preventDefault() }}
         onOpenAutoFocus={event => {
-          // Destructive confirmation starts on Cancel, including keyboard use.
           event.preventDefault()
           document.getElementById('cancel-project-deletion')?.focus()
         }}

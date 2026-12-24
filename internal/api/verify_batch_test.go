@@ -12,12 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// One click queues every live vuln/cred conclusion and nothing else: the batch
-// entry filters with the same rule the single entry uses (kind + not withdrawn +
-// not already in flight). A review record does not stop a later review, and an
-// observation or a withdrawn row is not a conclusion to re-prove. The verdicts
-// are appended records, so the ledger shows the review count afterwards and no
-// fact changes state.
 func TestVerifyPendingCoversOnlyReviewableLiveFacts(t *testing.T) {
 	ex := &batchExec{body: `{"verdict":"pass","notes":"重跑一致","proof":"p"}`}
 	s, st, mux := newBatchServer(t, ex)
@@ -50,7 +44,6 @@ func TestVerifyPendingCoversOnlyReviewableLiveFacts(t *testing.T) {
 	if got := st.Reviews(withdrawn.ID); len(got) != 0 {
 		t.Fatalf("withdrawn fact was reviewed: %+v", got)
 	}
-	// Only records appended: every fact is still the row that was written.
 	for _, f := range []model.Fact{vuln, cred} {
 		now, _ := st.FactByID(f.ID)
 		if now.Withdrawn() || now.ClaimVersion != f.ClaimVersion || now.ClaimHash != f.ClaimHash {
@@ -59,8 +52,6 @@ func TestVerifyPendingCoversOnlyReviewableLiveFacts(t *testing.T) {
 	}
 }
 
-// A second click while a batch is live must not double the token bill: the
-// endpoint refuses instead of queueing a parallel copy.
 func TestVerifyPendingRefusesASecondBatch(t *testing.T) {
 	block := make(chan struct{})
 	ex := &batchExec{block: block}
@@ -85,10 +76,6 @@ func TestVerifyPendingRefusesASecondBatch(t *testing.T) {
 	})
 }
 
-// A fact already in flight is reported as skipped, not silently absent from the
-// batch count: CanReview filters it out, and the batch names it as skipped. With
-// no other eligible fact the batch answers 200 (nothing was queued) and still
-// reports the one it did not start.
 func TestVerifyPendingCountsBusyFactsAsSkipped(t *testing.T) {
 	block := make(chan struct{})
 	ex := &batchExec{block: block}
@@ -111,7 +98,6 @@ func TestVerifyPendingCountsBusyFactsAsSkipped(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return !s.Verifier.Busy(f.ID) })
 }
 
-// Without a verifier the button must say so instead of pretending to queue.
 func TestVerifyPendingWithoutAReviewer(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -126,9 +112,6 @@ func TestVerifyPendingWithoutAReviewer(t *testing.T) {
 	}
 }
 
-// The report dialog needs one cheap read: how many findings the report would
-// carry, and how many were withdrawn. Findings are live vuln/cred rows; a review
-// record does not change the count either way.
 func TestReportPrecheckCountsLiveAndWithdrawnFindings(t *testing.T) {
 	ex := &batchExec{}
 	_, st, mux := newBatchServer(t, ex)
@@ -149,8 +132,6 @@ func TestReportPrecheckCountsLiveAndWithdrawnFindings(t *testing.T) {
 	if out["reportable"] != float64(2) || out["withdrawn"] != float64(1) {
 		t.Fatalf("precheck = %v, want reportable 2 withdrawn 1", out)
 	}
-	// No delivered report exists yet, so nothing is cited and both live
-	// conclusions are in the unreported set.
 	if out["cited"] != float64(0) {
 		t.Fatalf("precheck cited = %v, want 0", out["cited"])
 	}

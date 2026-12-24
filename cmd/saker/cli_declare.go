@@ -1,11 +1,5 @@
 package main
 
-// `saker declare` is the write half of the session CLI: the structured
-// declaration entry takes one JSON observation plus the
-// invocation identity the harness exported to the tool subprocess. Keeping the
-// merge here instead of in the prompt means the model writes only the
-// observation and cannot forget — or forge — session/turn/call.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -15,8 +9,6 @@ import (
 	"strings"
 )
 
-// cliDeclareMaxBytes mirrors the endpoint's request cap so an oversized body
-// fails at the caller with a readable message instead of a truncated JSON.
 const cliDeclareMaxBytes = 1 << 20
 
 func cliDeclare(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -55,9 +47,6 @@ func cliDeclare(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv
 	return 0
 }
 
-// cliDeclarationBody merges the harness invocation identity into one
-// declaration object. The identity is platform-owned: a body that carries its
-// own session_id/turn_id/call_id is overwritten, never trusted.
 func cliDeclarationBody(raw []byte, getenv func(string) string) ([]byte, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &obj); err != nil {
@@ -82,8 +71,6 @@ func cliDeclarationBody(raw []byte, getenv func(string) string) ([]byte, error) 
 	return json.Marshal(obj)
 }
 
-// post performs one authenticated JSON write. The body of a non-2xx answer is
-// clipped and returned as cliAPIError, the same shape the read verbs report.
 func (c cliConn) post(path string, body []byte) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(body))
 	if err != nil {

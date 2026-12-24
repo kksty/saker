@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// Adopting a replacement session keeps the node/url/agent identity and only
-// replaces the session id and the stale turn/cursor: the case pointer must not
-// start claiming a trajectory that was never opened.
 func TestAdoptSessionForResumeRewritesPointer(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".saker"), 0o755); err != nil {

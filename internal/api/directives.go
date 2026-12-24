@@ -13,61 +13,35 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// maxDirectiveRunes is one bound for every operator text entry point. It is the
-// instruction object's own limit by reference, not by a second literal: the
-// console's counters and the server's refusal must never disagree.
 const maxDirectiveRunes = store.MaxInstructionRunes
 
-// directiveRequest is the one operator text entry point: a transient hint and a
-// durable constraint are the same sentence with different lifetime, not two
-// different panels. The server maps it onto the existing message/instruction/
-// steer primitives; nothing new is stored.
 type directiveRequest struct {
 	Text           string `json:"text"`
-	Target         string `json:"target"` // commander|project|intent
+	Target         string `json:"target"`
 	IntentID       string `json:"intent_id"`
 	Persistent     bool   `json:"persistent"`
 	Steer          bool   `json:"steer"`
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
-// directiveResult tells the composer exactly what happened. Exactly one of
-// Message/Instruction/RunID is set, matching Kind.
 type directiveResult struct {
-	Kind        string             `json:"kind"` // message|instruction|steer
-	Target      string             `json:"target"`
-	IntentID    string             `json:"intent_id,omitempty"`
-	Persistent  bool               `json:"persistent"`
-	Created     bool               `json:"created"`
-	Delivery    string             `json:"delivery,omitempty"`
-	Message     *model.Message     `json:"message,omitempty"`
-	Instruction *model.Instruction `json:"instruction,omitempty"`
-	RunID       string             `json:"run_id,omitempty"`
-	// Escalation is present only when a direction-directed message really produced
-	// a ledger record for the commander; the console must not claim an upload that
-	// the server did not write.
-	Escalation *directiveEscalation `json:"escalation,omitempty"`
+	Kind        string               `json:"kind"`
+	Target      string               `json:"target"`
+	IntentID    string               `json:"intent_id,omitempty"`
+	Persistent  bool                 `json:"persistent"`
+	Created     bool                 `json:"created"`
+	Delivery    string               `json:"delivery,omitempty"`
+	Message     *model.Message       `json:"message,omitempty"`
+	Instruction *model.Instruction   `json:"instruction,omitempty"`
+	RunID       string               `json:"run_id,omitempty"`
+	Escalation  *directiveEscalation `json:"escalation,omitempty"`
 }
 
-// directiveEscalation identifies the ledger row that carries one operator
-// message to the commander for adjudication.
 type directiveEscalation struct {
 	ID       string `json:"id"`
 	IntentID string `json:"intent_id"`
 }
 
-// operatorDirective is the single operator "下发" entry:
-//
-//	persistent=false, target=commander -> one-shot durable message to the commander
-//	persistent=false, target=intent    -> one-shot durable message to that direction
-//	persistent=false, steer=true       -> cancel that live turn and continue with the note
-//	persistent=true,  target=project   -> project-scope instruction (all future dispatches)
-//	persistent=true,  target=intent    -> instruction scoped to one intent
-//
-// A one-shot hint is a message, never an instruction: it is delivered once and
-// must not be re-injected into future runs. A persistent constraint is an
-// instruction, versioned and revocable. Mixing the two was the source of the
-// "test this weak password" hint polluting every later dispatch.
 func (s *Server) operatorDirective(w http.ResponseWriter, r *http.Request) {
 	var req directiveRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&req); err != nil {
@@ -87,8 +61,6 @@ func (s *Server) operatorDirective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if target == "commander" && (req.Persistent || req.Steer) {
-		// A constraint is project/direction state, not a private chat with one
-		// model; and a one-shot steer has no turn to replace.
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "发给指挥官只能是一次性提示；持续约束请选「整个项目」或某个意图", "code": "directive_invalid"})
 		return
 	}
@@ -118,7 +90,6 @@ func (s *Server) operatorDirective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if target == "project" {
-		// Validation above guarantees persistent=true here.
 		s.writePersistentDirective(w, r, text, "project", "", req.IdempotencyKey)
 		return
 	}
@@ -161,9 +132,6 @@ func directiveMessageKey(kind, recipient, key string) string {
 	return "directive:" + key + ":" + kind + ":" + recipient
 }
 
-// writeDirectiveMessageError maps one outbound failure to the same status the
-// peer send path uses: a reused key with different content is 409, a missing
-// transport is 503, any other IOA refusal is 502.
 func (s *Server) writeDirectiveMessageError(w http.ResponseWriter, _ string, err error) bool {
 	s.writeOutboundError(w, err)
 	return true
@@ -200,10 +168,6 @@ func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, te
 		s.writeDirectiveMessageError(w, collab.ParticipantID(target.ID), err)
 		return
 	}
-	// A message sent straight to one direction is not an operator instruction
-	// the commander gave: record a structured escalation so the commander can
-	// decide. The escalation text points at the original application id instead
-	// of restating it, and the receipt carries that id.
 	var escalation *directiveEscalation
 	if esc, escErr := s.escalateDirectionDirective(r.Context(), target, msg); escErr != nil {
 		log.Printf("directive %s: 上报指挥官失败：%v", msg.ID, escErr)
@@ -217,16 +181,11 @@ func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, te
 	})
 }
 
-// escalateDirectionDirective writes the structured hand-off for one operator
-// message that went to a single direction. It is an IOA record (kind=escalation,
-// content in_reply_to=<application id>) — not a prompt template, and not a
-// second authorization path: it only makes the commander aware so it can
-// adjudicate.
 func (s *Server) escalateDirectionDirective(ctx context.Context, target model.Intent, src model.Message) (model.Message, error) {
 	return s.sendOutgoing(ctx, outgoingMessage{
 		To: collab.CommanderID, From: collab.OperatorID, Kind: "escalation",
-		Text:     "操作员给意图 " + target.ID + " 直发了一条消息（" + src.ID + "），原文：\n" + src.Text,
-		EventID:  messageEventID("escalation\x00" + s.projectID() + "\x00" + src.ID),
+		Text:      "操作员给意图 " + target.ID + " 直发了一条消息（" + src.ID + "），原文：\n" + src.Text,
+		EventID:   messageEventID("escalation\x00" + s.projectID() + "\x00" + src.ID),
 		InReplyTo: src.ID,
 	})
 }

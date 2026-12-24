@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-// The console edits the per-project commander round wall clock. Empty means
-// "inherit the instance --round-timeout", "0" means unlimited, and malformed or
-// negative values are errors — a typo must not silently become "inherit" (D91).
 func TestParseRoundTimeout(t *testing.T) {
 	cases := []struct {
 		raw    string
@@ -41,8 +38,6 @@ func TestParseRoundTimeout(t *testing.T) {
 	}
 }
 
-// The override lives in the manifest: it survives a restart, and clearing it
-// restores "inherit the instance default" instead of writing 0 (unlimited).
 func TestRoundTimeoutOverridePersists(t *testing.T) {
 	root := t.TempDir()
 	m, err := Open(root)

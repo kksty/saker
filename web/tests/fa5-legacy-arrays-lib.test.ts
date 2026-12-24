@@ -1,13 +1,3 @@
-// FA5 (task-17): ES2023 array-method migration of the pure ordering helpers.
-//
-// Every migrated site used to be `[...x].sort(cmp)` (a copy, then an in-place
-// sort). `x.toSorted(cmp)` is specified as: take a fresh array, sort that, so
-// the caller's array is never touched and the comparison order is identical.
-// These tests pin both halves of that contract:
-//   - the caller's array comes out in its original order (and a frozen input
-//     would throw on any in-place mutation, since ESM runs in strict mode);
-//   - the produced order equals the pre-migration reference implementation,
-//     copied verbatim below, including comparator tie-breaks.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sortReviewsNewestFirst } from '../src/lib/claim.ts'
@@ -16,8 +6,6 @@ import { orderReviewEntries, type ReviewEntry, type ReviewOrder } from '../src/l
 import { breadcrumbPath, graphNodeOrder } from '../src/lib/graph-filter.ts'
 import { buildGraph, stepID, type GraphEdge, type GraphNode } from '../src/graph/model.ts'
 import type { FactReview, Intent, Run } from '../src/lib/types.ts'
-
-// ---- reference implementations: the exact pre-migration code ----
 
 function refSortReviewsNewestFirst(reviews: FactReview[]): FactReview[] {
   return [...reviews].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
@@ -52,7 +40,6 @@ function refGraphNodeOrder(nodes: readonly GraphNode[]): GraphNode[] {
   })
 }
 
-/** The pre-migration BFS breadcrumb (copy-then-sort of the parent list). */
 function refBreadcrumbPath(
   model: Parameters<typeof breadcrumbPath>[0],
   id: string | null | undefined,
@@ -99,8 +86,6 @@ function refBreadcrumbPath(
   }
   return path
 }
-
-// ---- helpers ----
 
 function review(id: string, created: string): FactReview {
   return { id, fact_id: 'f_1', verdict: 'pass', created_at: created }
@@ -168,8 +153,6 @@ function ids<T extends { id: string }>(rows: readonly T[]): string[] {
   return rows.map((row) => row.id)
 }
 
-// ---- claim reviews ----
-
 test('claim review order matches copy-then-sort and leaves the caller array alone', () => {
   const reviews = [
     review('old', '2026-11-10T00:00:00Z'),
@@ -178,15 +161,12 @@ test('claim review order matches copy-then-sort and leaves the caller array alon
     review('tie-b', '2026-11-11T00:00:00Z'),
   ]
   const before = ids(reviews)
-  // Frozen input: an in-place sort would throw instead of silently reordering.
   const sorted = sortReviewsNewestFirst(Object.freeze([...reviews]) as FactReview[])
   assert.deepEqual(ids(sorted), ids(refSortReviewsNewestFirst(reviews)))
   assert.deepEqual(ids(sorted), ['new', 'tie-a', 'tie-b', 'old'])
   assert.deepEqual(ids(reviews), before)
   assert.notEqual(sorted, reviews)
 })
-
-// ---- run history grouping ----
 
 test('run history grouping matches copy-then-sort and keeps the caller order', () => {
   const runs = [
@@ -203,8 +183,6 @@ test('run history grouping matches copy-then-sort and keeps the caller order', (
   assert.deepEqual(ids(groups[0].runs), ['newer', 'same-second-b', 'same-second-a', 'older'])
   assert.deepEqual(ids(runs), before)
 })
-
-// ---- review entries (tokens / time) ----
 
 function entryKeys(rows: readonly ReviewEntry[]): string[] {
   return rows.map((row) => row.key)
@@ -235,8 +213,6 @@ test('the time view is still a fresh copy in input order', () => {
 })
 
 
-// ---- graph node order ----
-
 test('graph node order matches copy-then-sort on depth/y/x/id and keeps the input list', () => {
   const nodes = [
     node('deep', { depth: 3 }),
@@ -262,8 +238,6 @@ test('graph node order matches copy-then-sort on depth/y/x/id and keeps the inpu
   assert.deepEqual(ids(nodes), before)
 })
 
-// ---- breadcrumb parents are sorted, never rewritten ----
-
 test('breadcrumb BFS matches the copy-then-sort reference and leaves the incoming index intact', () => {
   const nodes = [
     node('p:proj', { type: 'project', depth: 0 }),
@@ -272,7 +246,6 @@ test('breadcrumb BFS matches the copy-then-sort reference and leaves the incomin
     node('s:in_a', { type: 'step', depth: 2 }),
     node('f:c', { depth: 3 }),
   ]
-  // Several unsorted parents compete for the same BFS level; the sort decides.
   const incoming = new Map<string, string[]>([
     ['f:a', ['p:proj', 'f:b', 'f:c']],
     ['f:b', ['p:proj']],
@@ -284,7 +257,6 @@ test('breadcrumb BFS matches the copy-then-sort reference and leaves the incomin
   const path = breadcrumbPath(model, 'f:b')
   assert.deepEqual(path.map((row) => row.id), refBreadcrumbPath(model, 'f:b').map((row) => row.id))
   assert.deepEqual(path.map((row) => row.id), ['p:proj', 'f:b'])
-  // The adjacency arrays are read-only inputs: no in-place sort may survive.
   assert.deepEqual([...incoming.entries()], snapshot)
   assert.deepEqual(
     incoming.get('f:a'),
@@ -306,8 +278,6 @@ test('breadcrumb without an incoming index sorts a copy of the parent list', () 
   assert.deepEqual(path.map((row) => row.id), refBreadcrumbPath(model, 'f:b').map((row) => row.id))
   assert.deepEqual(path.map((row) => row.id), ['p:proj', 'f:a', 'f:b'])
 })
-
-// ---- graph build: chronological intent order ----
 
 test('buildGraph walks intents in the same chronological/id order without sorting the input', () => {
   const intents = [

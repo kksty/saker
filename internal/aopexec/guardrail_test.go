@@ -16,10 +16,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// guardrailAOPEvent builds the event the harness guardrail runtime publishes:
-// Emitter="guardrail", the verdict as the Event_Extension payload, and the
-// operation ref as a sidecar extension (runtime.go emit). callID/operationID may
-// be empty to model a host that publishes no ref.
 func guardrailAOPEvent(t *testing.T, payload proto.Message, callID, operationID string) *pb.Event {
 	t.Helper()
 	encoded, err := anypb.New(payload)
@@ -43,10 +39,6 @@ func guardrailAOPEvent(t *testing.T, payload proto.Message, callID, operationID 
 	return ev
 }
 
-// TestGuardrailDecisionMapsEveryAction pins the three verdicts the policy can
-// reach. The Decision payload has no tool, so the journal keeps the tool empty
-// rather than guessing it from a neighbouring event; the call identity comes from
-// the operation ref sidecar.
 func TestGuardrailDecisionMapsEveryAction(t *testing.T) {
 	emitted := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
@@ -87,7 +79,6 @@ func TestGuardrailDecisionMapsEveryAction(t *testing.T) {
 			if got.Text != wantText {
 				t.Fatalf("text = %q, want %q", got.Text, wantText)
 			}
-			// Ownership and time must survive the payload mapping.
 			if got.ID != "ev-guardrail" || got.SessionID != "session-1" || got.TurnID != "turn-1" {
 				t.Fatalf("event identity lost: %+v", got)
 			}
@@ -104,9 +95,6 @@ func TestGuardrailDecisionMapsEveryAction(t *testing.T) {
 	}
 }
 
-// TestGuardrailReviewMapsEveryState covers the approval lifecycle the console
-// renders: pending → approved/rejected/expired/canceled. The payload carries the
-// call (tool) and the nested decision, so the journal names both.
 func TestGuardrailReviewMapsEveryState(t *testing.T) {
 	expires := time.Date(2026, 11, 18, 12, 10, 0, 0, time.UTC)
 	for _, test := range []struct {
@@ -163,8 +151,6 @@ func TestGuardrailReviewMapsEveryState(t *testing.T) {
 	}
 }
 
-// TestGuardrailReviewUnknownStateStaysVisible keeps a state a newer host adds
-// visible instead of flattening it into "unspecified".
 func TestGuardrailReviewUnknownStateStaysVisible(t *testing.T) {
 	got := event(guardrailAOPEvent(t, &guardrail.Review{
 		State: guardrail.ReviewState(9),
@@ -174,8 +160,6 @@ func TestGuardrailReviewUnknownStateStaysVisible(t *testing.T) {
 	}
 }
 
-// TestGuardrailDecisionWithoutRefKeepsTheEvent models a host that publishes no
-// operation ref: the verdict must still be recorded, just without call identity.
 func TestGuardrailDecisionWithoutRefKeepsTheEvent(t *testing.T) {
 	got := event(guardrailAOPEvent(t, &guardrail.Decision{
 		Action: guardrail.Action_ACTION_BLOCK,
@@ -192,9 +176,6 @@ func TestGuardrailDecisionWithoutRefKeepsTheEvent(t *testing.T) {
 	}
 }
 
-// TestGuardrailDecodeFailureKeepsTheEvent: a known type_url with a malformed
-// body must not drop the event or demote it to raw. The journal says the detail
-// could not be decoded, and the event identity is still there.
 func TestGuardrailDecodeFailureKeepsTheEvent(t *testing.T) {
 	for _, test := range []struct {
 		name, typeURL, wantKind, wantText string
@@ -208,9 +189,7 @@ func TestGuardrailDecodeFailureKeepsTheEvent(t *testing.T) {
 				SessionId: "session-1",
 				TurnId:    "turn-1",
 				Emitter:   "guardrail",
-				// A length-delimited field claims 127 bytes it does not have: a real
-				// wire error, not an unknown type.
-				Payload: &pb.Event_Extension{Extension: &anypb.Any{TypeUrl: test.typeURL, Value: []byte{0x1a, 0x7f}}},
+				Payload:   &pb.Event_Extension{Extension: &anypb.Any{TypeUrl: test.typeURL, Value: []byte{0x1a, 0x7f}}},
 			}
 			got := event(ev)
 			if got.Kind != test.wantKind {
@@ -226,9 +205,6 @@ func TestGuardrailDecodeFailureKeepsTheEvent(t *testing.T) {
 	}
 }
 
-// TestGuardrailUnknownPayloadKeepsRawBehaviour: an Any this client has no
-// descriptor for keeps the previous mapping (kind=raw), because the journal must
-// not guess at a payload it does not understand.
 func TestGuardrailUnknownPayloadKeepsRawBehaviour(t *testing.T) {
 	ev := &pb.Event{
 		Id:      "ev-unknown",
@@ -247,9 +223,6 @@ func TestGuardrailUnknownPayloadKeepsRawBehaviour(t *testing.T) {
 	}
 }
 
-// TestGuardrailJournalJSONShape pins the journal line the console reads
-// (web/src/lib/guardrail.ts): kind plus the stable guardrail_* keys, nested under
-// the same event identity every other harness event uses.
 func TestGuardrailJournalJSONShape(t *testing.T) {
 	decision, err := json.Marshal(event(guardrailAOPEvent(t, &guardrail.Decision{
 		Action: guardrail.Action_ACTION_BLOCK,
@@ -301,8 +274,6 @@ func TestGuardrailJournalJSONShape(t *testing.T) {
 		}
 	}
 
-	// An auto consequence assessment carries no deadline: "not reported" must be
-	// omitted, not written as a zero time.
 	auto, err := json.Marshal(event(guardrailAOPEvent(t, &guardrail.Review{
 		Decision:         &guardrail.Decision{Action: guardrail.Action_ACTION_BLOCK, Reason: "自动评估：有破坏性"},
 		State:            guardrail.ReviewState_REVIEW_STATE_REJECTED,

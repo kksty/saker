@@ -11,9 +11,6 @@ import (
 	"github.com/kksty/saker/internal/kb"
 )
 
-// worldKB reads the offline technique library: a brief hit list, or one whole
-// entry with ?id=. Search stays cheap; the body is paid only for the entry the
-// caller opens.
 func (s *Server) worldKB(w http.ResponseWriter, r *http.Request) {
 	if s.KB == nil {
 		writeErr(w, 503, "知识库未配置")

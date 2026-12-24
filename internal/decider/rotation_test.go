@@ -1,12 +1,5 @@
 package decider
 
-// Post-handoff session rotation (P0-8), built in. These tests pin the whole
-// contract: only a valid handoff receipt arms it, the decision is a one-shot
-// in-memory fact of this Runner (it survives neither a restart nor a failed
-// attempt), the prompt and the actual session call get the same answer, the new
-// session receives the full note with its own preamble, and rotating resets the
-// pressure cycle so the next climb hands off again.
-
 import (
 	"context"
 	"errors"
@@ -20,20 +13,14 @@ import (
 
 const rotationNote = "唯一标记-ROTATED-NOTE：下一步核对 /admin 入口"
 
-// rotationTranscript records what the runner told the model (prompt) and what it
-// asked the harness session layer to do (resume), so a test can assert the two
-// agree. A finite scripted sequence stands in for the harness commander.
 type rotationTranscript struct {
 	session RoundContext
 	prompts []string
 	resumes []bool
-	failOn  int // 1-based commander call that returns an error; 0 disables
+	failOn  int
 	calls   int
 }
 
-// newRotationRunner builds a runner whose round 1 climbs to the 85% line and
-// whose round 2 is the handoff round. writeHandoffNote=false makes it the
-// missing-receipt failure mode instead of a valid handoff.
 func newRotationRunner(t *testing.T, st *store.Store, mem *state.File, writeHandoffNote bool) (*Runner, *rotationTranscript) {
 	t.Helper()
 	tr := &rotationTranscript{}
@@ -63,7 +50,6 @@ func newRotationRunner(t *testing.T, st *store.Store, mem *state.File, writeHand
 	return r, tr
 }
 
-// run executes one round with the caller-supplied session answer.
 func (tr *rotationTranscript) run(t *testing.T, r *Runner, rc RoundContext) *Decision {
 	t.Helper()
 	tr.session = rc
@@ -74,8 +60,6 @@ func resumedSession() RoundContext { return RoundContext{Resume: true} }
 
 func hasRotationPrompt(p string) bool { return strings.Contains(p, "计划内的新会话第一轮") }
 
-// driveToPendingRotation climbs to 85%, runs the verified handoff, and leaves
-// the armed pendingRotate behind. It returns the handoff decision.
 func driveToPendingRotation(t *testing.T, r *Runner, tr *rotationTranscript) *Decision {
 	t.Helper()
 	tr.run(t, r, resumedSession())
@@ -114,9 +98,6 @@ func TestRotationStartsFreshSessionAfterVerifiedHandoff(t *testing.T) {
 	if !hasNote(rotated.Notes, "轮换") {
 		t.Fatalf("the session swap is not auditable in the decision log: %v", rotated.Notes)
 	}
-	// The rotation note names the round's entry points. It must not describe them
-	// as an authorization boundary, and it must name the project documents — with
-	// no assertion here, this wording had no guard at all.
 	joined := strings.Join(rotated.Notes, "\n")
 	if !strings.Contains(joined, "board 与项目文档") || strings.Contains(joined, "授权") {
 		t.Fatalf("rotation note entry points are wrong: %v", rotated.Notes)
@@ -130,8 +111,6 @@ func TestRotationStartsFreshSessionAfterVerifiedHandoff(t *testing.T) {
 	}
 }
 
-// A round whose session is already gone has nothing to rotate: the one-shot is
-// cleared and the ordinary "session lost" full-note contract stays.
 func TestPlannedRotationIsDroppedWhenSessionAlreadyLost(t *testing.T) {
 	st := newStore(t)
 	mem := state.New(filepath.Join(t.TempDir(), "state.md"))
@@ -156,16 +135,13 @@ func TestPlannedRotationIsDroppedWhenSessionAlreadyLost(t *testing.T) {
 	}
 }
 
-// pendingRotate is process memory only: a restart keeps the long session and
-// does not rotate from a persisted Decision/receipt.
 func TestPendingRotationDoesNotSurviveRestart(t *testing.T) {
 	st := newStore(t)
 	r1, tr1 := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), true)
 	driveToPendingRotation(t, r1, tr1)
 
-	// New process: a fresh Runner with the same ledger and no in-memory flags.
 	r2, tr2 := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state2.md")), true)
-	r2.lastContext = 110000 // what seedContext recovers after a restart
+	r2.lastContext = 110000
 	if r2.pendingRotate {
 		t.Fatal("pendingRotate came back after a restart")
 	}
@@ -178,13 +154,10 @@ func TestPendingRotationDoesNotSurviveRestart(t *testing.T) {
 	}
 }
 
-// No valid receipt means the pressure cycle never closed: one missing attempt
-// keeps the handoff armed, and the second releases the pressure. Neither arms a
-// rotation.
 func TestRotationNeedsValidHandoffReceipt(t *testing.T) {
 	st := newStore(t)
 	r, tr := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), false)
-	tr.run(t, r, resumedSession()) // climb to the 85% line
+	tr.run(t, r, resumedSession())
 	firstMissing := tr.run(t, r, resumedSession())
 	if !firstMissing.Handoff || firstMissing.HandoffReleased {
 		t.Fatalf("first missing attempt must stay a handoff round below the cap: %+v", firstMissing)
@@ -213,8 +186,6 @@ func TestRotationNeedsValidHandoffReceipt(t *testing.T) {
 	}
 }
 
-// A forced repair handoff (compaction before any handoff) is still a handoff
-// round; when it writes no valid receipt it must not rotate the session.
 func TestForcedHandoffWithoutReceiptDoesNotRotate(t *testing.T) {
 	st := newStore(t)
 	r, tr := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), false)
@@ -234,15 +205,12 @@ func TestForcedHandoffWithoutReceiptDoesNotRotate(t *testing.T) {
 	}
 }
 
-// A rotation starts a new pressure cycle: climbing above the handoff line again
-// must schedule a new handoff round (otherwise the note would never be rewritten
-// in the new session).
 func TestRotationResetsThePressureCycle(t *testing.T) {
 	st := newStore(t)
 	mem := state.New(filepath.Join(t.TempDir(), "state.md"))
 	r, tr := newRotationRunner(t, st, mem, true)
 	driveToPendingRotation(t, r, tr)
-	tr.run(t, r, resumedSession()) // the rotated round
+	tr.run(t, r, resumedSession())
 
 	r.lastContext = 110000
 	next := tr.run(t, r, resumedSession())
@@ -251,10 +219,6 @@ func TestRotationResetsThePressureCycle(t *testing.T) {
 	}
 }
 
-// The receipt closes one cycle and the rotation is consumed by one round only.
-// A failed new-session round is not retried: the following wake resumes the
-// session it actually started, and never rotates a second time from the same
-// receipt.
 func TestRotationIsNotRetriedAfterFailedNewSessionRound(t *testing.T) {
 	st := newStore(t)
 	mem := state.New(filepath.Join(t.TempDir(), "state.md"))

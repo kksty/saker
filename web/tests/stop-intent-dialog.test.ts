@@ -1,6 +1,3 @@
-// The stop dialog is the operator's only way to stop a direction: it must
-// refuse an empty reason locally (the server would 409) and must show the
-// server's 409 text instead of silently closing.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -9,8 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import react from '@vitejs/plugin-react-swc'
 import { createTestServer } from './helpers/vite.ts'
 
-// @cyber/ui's Dialog is a Radix portal and needs a DOM; stub the kit down to
-// native elements and test this component's own validation/error state.
 const uiStub = {
   name: 'stub-cyber-ui',
   enforce: 'pre' as const,

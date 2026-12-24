@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// seedCase builds a case dir with one evidence file, one report dir and a
-// ledger that points at both.
 func seedCase(t *testing.T) (caseRoot, ledgerPath string) {
 	t.Helper()
 	base := t.TempDir()
@@ -28,7 +26,6 @@ func seedCase(t *testing.T) (caseRoot, ledgerPath string) {
 	if err := os.WriteFile(filepath.Join(caseRoot, "reports", "rp_1", "report.json"), []byte(`{"id":"rp_1"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// .saker must not travel: it is the handoff channel, not a product.
 	if err := os.MkdirAll(filepath.Join(caseRoot, "in_1", ".saker"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +109,6 @@ func TestExportOmitsPrivateInputsAndIncludesSelectedNativeEvidence(t *testing.T)
 	}
 }
 
-// corrupt rewrites one entry of the zip without updating the manifest.
 func corrupt(t *testing.T, zipPath string) {
 	t.Helper()
 	zr, err := zip.OpenReader(zipPath)
@@ -215,8 +211,6 @@ func TestSafeName(t *testing.T) {
 	}
 }
 
-// An explicitly supplied ledger is part of the backup. Missing or malformed
-// input used to yield a success response for an incomplete or unusable ZIP.
 func TestExportRejectsUnreadableLedger(t *testing.T) {
 	root, ledger := seedCase(t)
 	out := filepath.Join(t.TempDir(), "case.zip")
@@ -235,8 +229,6 @@ func TestExportRejectsUnreadableLedger(t *testing.T) {
 	}
 }
 
-// Import publishes a new directory. Reusing a destination used to recursively
-// remove the prior import and any files the operator had added there.
 func TestImportPreservesExistingDestination(t *testing.T) {
 	root, ledger := seedCase(t)
 	out := filepath.Join(t.TempDir(), "case.zip")

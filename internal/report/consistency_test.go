@@ -16,8 +16,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// hookExec is a harness stand-in whose behavior and mutations are supplied by the
-// test, so a test can move the live ledger exactly while the writer is working.
 type hookExec struct {
 	run func(ctx context.Context, req executor.Request, emit func(executor.Event)) (executor.Result, error)
 }
@@ -31,9 +29,6 @@ func (e *hookExec) Run(ctx context.Context, req executor.Request, emit func(exec
 	return e.run(ctx, req, emit)
 }
 
-// reportRunFixture is the smallest ledger a complete report can be written from:
-// one live conclusion with one real evidence file inside the case, plus a review
-// record. The review is only a record — it changes no fact state.
 func reportRunFixture(t *testing.T) (st *store.Store, caseRoot string, fact model.Fact, ev model.Evidence) {
 	t.Helper()
 	root := t.TempDir()
@@ -66,11 +61,6 @@ func reportRunFixture(t *testing.T) (st *store.Store, caseRoot string, fact mode
 	return st, caseRoot, fact, ev
 }
 
-// writeCompleteReport writes the two artifacts Validate expects, referencing the
-// evidence copy the generator has already made. The body is deliberately
-// free-form: only findings.json and the evidence it cites are structural.
-// The review record is copied from the frozen snapshot, exactly as the report
-// skill requires: the validator compares it with the same file.
 func writeCompleteReport(t *testing.T, workDir, factID, evidenceRel string) {
 	t.Helper()
 	writeFile := func(rel, body string) {
@@ -106,10 +96,6 @@ func writeCompleteReport(t *testing.T, workDir, factID, evidenceRel string) {
 	writeFile(Findings, string(findings))
 }
 
-// The report's snapshot facts, source digest, instruction versions and validation
-// ledger must all describe the single freeze the run started from. Before this,
-// Generate took a Snapshot() and froze the instructions later, so a write landing
-// between the two produced a report that disagreed with itself.
 func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 	st, caseRoot, fact, ev := reportRunFixture(t)
 	in, _, err := st.CreateInstruction(model.Instruction{
@@ -118,17 +104,12 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The digest a single freeze of the current ledger must produce. The report
-	// run row the generator later adds is not report content (runs are outside
-	// the content digest), so this is the expected value.
 	pre := st.Snapshot()
 	wantDigest := board.ContentDigest(board.BuildFromDB(pre, 20))
 
 	evidenceRel := EvidenceDir + "/" + ev.ID + "-proof.txt"
 	ex := &hookExec{run: func(_ context.Context, req executor.Request, emit func(executor.Event)) (executor.Result, error) {
 		writeCompleteReport(t, req.WorkDir, fact.ID, evidenceRel)
-		// The live ledger moves while the writer works: a new reportable fact and
-		// a new instruction version land after the freeze.
 		ev2, err := st.AddEvidence(model.Evidence{IntentID: "in_1", URI: "in_1/late.txt", Name: "late.txt", Digest: digestOf([]byte("late"))})
 		if err != nil {
 			return executor.Result{ExitCode: 1}, err
@@ -158,7 +139,6 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 
-	// The snapshot is the frozen input: one fact, the frozen instruction version.
 	s := readSnapshotFile(t, g.Dir(meta.ID))
 	if len(s.Facts) != 1 || s.Facts[0].ID != fact.ID {
 		t.Fatalf("snapshot facts = %+v, want only the frozen conclusion", s.Facts)
@@ -170,7 +150,6 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 		t.Fatalf("snapshot review = %+v, want the current assertion's record", s.Facts[0].Review)
 	}
 
-	// The run row froze the same instruction version.
 	run, ok := st.GetRun(meta.RunID)
 	if !ok {
 		t.Fatalf("report run %s not found", meta.RunID)
@@ -179,7 +158,6 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 		t.Fatalf("run instruction versions = %v, want %s v%d", run.InstructionVersions, in.ID, in.Version)
 	}
 
-	// The source digest belongs to the frozen moment, not the mutated ledger.
 	if meta.SourceDigest != wantDigest {
 		t.Fatalf("source digest = %q, want the frozen-moment digest %q", meta.SourceDigest, wantDigest)
 	}
@@ -187,8 +165,6 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 		t.Fatalf("source digest followed the live ledger after the freeze (got %q)", live)
 	}
 
-	// Validation used the frozen DB too: the post-freeze conclusion is not
-	// required to have a findings row, and every rule still passes.
 	if meta.Status != StatusReady {
 		t.Fatalf("report status = %q, want ready; checks = %+v", meta.Status, meta.Checks)
 	}
@@ -205,8 +181,6 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 	}
 }
 
-// The report list used to count source facts as findings even when the writer
-// produced fewer rows. The completed artifact supplies the delivered count.
 func TestReportCountsMergedFindingOnce(t *testing.T) {
 	st, root, first, ev := reportRunFixture(t)
 	second, err := st.AddFact(model.Fact{
@@ -238,9 +212,6 @@ func TestReportCountsMergedFindingOnce(t *testing.T) {
 	}
 }
 
-// The report run is a run like any other: the provider's usage and the model the
-// harness actually resolved belong on its row. Unknown usage must stay unknown,
-// not become a measured zero.
 func TestReportRunRecordsUsageAndObservedModel(t *testing.T) {
 	t.Run("known usage and resolved model", func(t *testing.T) {
 		st, caseRoot, fact, ev := reportRunFixture(t)
@@ -261,8 +232,6 @@ func TestReportRunRecordsUsageAndObservedModel(t *testing.T) {
 		if !ok {
 			t.Fatalf("run %s not found", meta.RunID)
 		}
-		// The report must not read as stale against the ledger it was just
-		// written from: the frozen digest and the live content watermark agree.
 		if live := board.ContentDigest(board.Build(st, 20)); live != meta.SourceDigest {
 			t.Fatalf("fresh report digest = %q, live ledger digest = %q (report would list as stale)", meta.SourceDigest, live)
 		}
@@ -275,8 +244,6 @@ func TestReportRunRecordsUsageAndObservedModel(t *testing.T) {
 		if run.Model != "deepseek-flash" {
 			t.Fatalf("run model = %q, want the model the harness reported", run.Model)
 		}
-		// The generator cannot know the saved profile behind an unspecified
-		// binding; empty means "not known", never a guessed id.
 		if run.Profile != "" || run.ResolvedProfile != "" || run.Provider != "" {
 			t.Fatalf("invented model binding: profile=%q resolved=%q provider=%q",
 				run.Profile, run.ResolvedProfile, run.Provider)
@@ -303,10 +270,6 @@ func TestReportRunRecordsUsageAndObservedModel(t *testing.T) {
 	})
 }
 
-// A report whose cited preserved bytes no longer hash to the admitted digest must
-// refuse before a model run: copying them would turn tampering into the
-// deliverable. The failed generation leaves no advertised draft and names the
-// evidence in the run's exit reason.
 func TestGenerateRefusesTamperedPreservedEvidence(t *testing.T) {
 	root := t.TempDir()
 	caseRoot := filepath.Join(root, "cases")
@@ -342,7 +305,6 @@ func TestGenerateRefusesTamperedPreservedEvidence(t *testing.T) {
 	if _, err := st.ReviewFact(model.Review{FactID: seeded.ID, Verdict: "pass"}); err != nil {
 		t.Fatal(err)
 	}
-	// The preserved object is altered after admission.
 	if err := os.WriteFile(filepath.Join(caseRoot, filepath.FromSlash(preserved.URI)), []byte("tampered proof"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +326,6 @@ func TestGenerateRefusesTamperedPreservedEvidence(t *testing.T) {
 	if got := List(caseRoot); len(got) != 0 {
 		t.Fatalf("a failed report was advertised: %+v", got)
 	}
-	// The early failure is visible as a failed run, not as "still writing".
 	var run model.Run
 	for _, r := range st.Runs() {
 		if r.Purpose == "report" {
@@ -379,11 +340,6 @@ func TestGenerateRefusesTamperedPreservedEvidence(t *testing.T) {
 	}
 }
 
-// The writer used to receive a control-plane SKILL.md path, which the file
-// tools refuse (absolute, outside the session workspace) and which does not
-// exist on another node. The report body is role-only: its embedded body is
-// injected into this turn, not installed in the shared skill discovery
-// directory.
 func TestReportRunInjectsTheReportSkillBody(t *testing.T) {
 	st, caseRoot, _, _ := reportRunFixture(t)
 	var got executor.Request
@@ -403,8 +359,6 @@ func TestReportRunInjectsTheReportSkillBody(t *testing.T) {
 	}
 }
 
-// A failed or canceled writing pass is not a report: no directory, no report.json,
-// no stale meta for List() to advertise.
 func TestFailedOrCanceledReportLeavesNoAdvertisedDraft(t *testing.T) {
 	t.Run("executor failure", func(t *testing.T) {
 		st, caseRoot, _, _ := reportRunFixture(t)
@@ -459,7 +413,6 @@ func TestFailedOrCanceledReportLeavesNoAdvertisedDraft(t *testing.T) {
 	})
 }
 
-// Valid JSON with missing sources used to bypass both snapshot comparisons.
 func TestEmptySnapshotCannotPassDelivery(t *testing.T) {
 	dir, fx := fixture(t)
 	if err := os.WriteFile(filepath.Join(dir, Snapshot), []byte("{}"), 0600); err != nil {

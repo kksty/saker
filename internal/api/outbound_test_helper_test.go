@@ -5,11 +5,6 @@ import (
 	"sync"
 )
 
-// postRecorder is the shared IOA write fake for API tests. Messages are IOA-only
-// now, so the recorded PostMessageRequest is the proof of what a handler sent.
-// It also keeps the writes by application id: the fake server has no IOA
-// projection, so without that read sendOutgoing's replay/conflict path would
-// never run in this package even though production wires it (cmd/saker/hub.go).
 type postRecorder struct {
 	mu    sync.Mutex
 	posts []PostMessageRequest
@@ -28,8 +23,6 @@ func (r *postRecorder) fn(_ context.Context, req PostMessageRequest) (string, er
 		r.byID = make(map[string]NativeMessage, len(r.posts))
 	}
 	ioaID := "ioa-" + req.EventID
-	// The same shape the hub's projection returns: the write's own From/To/Kind/
-	// Text/FactRefs, keyed by the application (event) id the sender chose.
 	r.byID[req.EventID] = NativeMessage{
 		IOAMessageID: ioaID, EventID: req.EventID,
 		From: req.From, To: req.ToParticipantID, Kind: req.Kind, Text: req.Text,
@@ -38,8 +31,6 @@ func (r *postRecorder) fn(_ context.Context, req PostMessageRequest) (string, er
 	return ioaID, nil
 }
 
-// lookup is the projection read for the writes above: the record one event id
-// produced, if this fake wrote it.
 func (r *postRecorder) lookup(id string) (NativeMessage, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -62,9 +53,6 @@ func (r *postRecorder) last() PostMessageRequest {
 	return r.posts[len(r.posts)-1]
 }
 
-// installPostRecorder wires a recorder into one server and returns it. The
-// projection read is installed only when the test has not provided its own:
-// a test that models a stale or richer projection keeps that answer.
 func installPostRecorder(s *Server) *postRecorder {
 	r := &postRecorder{}
 	s.PostMessage = r.fn

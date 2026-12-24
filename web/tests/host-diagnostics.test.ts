@@ -1,8 +1,3 @@
-// The diagnostics panel is opened on demand and shows one reason per failed
-// layer. These tests pin the display contract: each failure code gets its own
-// sentence, missing fields stay "unknown" instead of false, and the product
-// declaration is always labelled as Hub-only (the scan has no /api/manifest).
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -42,7 +37,6 @@ test('每个失败码显示不同原因，读屏也能分辨修复方向', () =>
     seen.add(prefix)
   }
   assert.equal(seen.size, labels.length, 'two codes collapsed to the same label')
-  // An unknown future code still shows the server's sentence, not a guess.
   assert.equal(diagnosticProblemText(problem('future_code', '未来的原因')), '未来的原因')
   assert.equal(diagnosticProblemText(undefined), '')
 })
@@ -131,7 +125,6 @@ test('未读取版本（空版本）仍提示该层需要解释，但不能当�
   assert.equal(layerNeedsAttention(false, problem('unreachable')), true)
 })
 
-// Unreadable and explicitly empty settings have different meanings.
 test('saved model label distinguishes missing evidence from an unset name', () => {
   assert.equal(modelIdentityLabel(undefined), '未知')
   assert.equal(modelIdentityLabel({ available: false }), '未知')

@@ -25,7 +25,6 @@ function saveOverlaySize(key: string, size: OverlaySize | null) {
     if (size) window.localStorage.setItem(key, JSON.stringify(size))
     else window.localStorage.removeItem(key)
   } catch {
-    // Resizing stays available when browser storage is disabled.
   }
 }
 
@@ -84,8 +83,6 @@ export function useGraphResize(
         if (latest) saveOverlaySize(key, latest)
       }
 
-      // The grip moves with the card. Follow the pointer even when it leaves
-      // that element or the card scrolls underneath it.
       finishDrag.current = finish
       window.addEventListener('pointermove', move, options)
       window.addEventListener('pointerup', (next) => {

@@ -19,9 +19,6 @@ func ledger(t *testing.T) *store.Store {
 	return s
 }
 
-// A session read is a frozen page over live visibility: a row withdrawn (or
-// re-stated) after the page's snapshot still appears in its old position, but as
-// an identity-only placeholder so its text cannot leak through the frozen cursor.
 func TestSessionFactCursorMasksWithdrawnAndRevisedRowsInPlace(t *testing.T) {
 	s := ledger(t)
 	var facts []model.Fact
@@ -40,7 +37,6 @@ func TestSessionFactCursorMasksWithdrawnAndRevisedRowsInPlace(t *testing.T) {
 	if first.Facts[0].Withdrawn() {
 		t.Fatalf("active row was projected as withdrawn: %+v", first.Facts[0])
 	}
-	// Withdraw one row and rewrite another after the cursor's snapshot.
 	if _, err := s.WithdrawFact(facts[1].ID, "test", "", "fixture"); err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +61,6 @@ func TestSessionFactCursorMasksWithdrawnAndRevisedRowsInPlace(t *testing.T) {
 	}
 }
 
-// The fact filter has exactly two recorded states: active (not withdrawn) and
-// withdrawn. A typo must be a request error, not an empty page, so the caller
-// cannot read "no such status" as "the ledger holds nothing".
 func TestFactStatusFilterSelectsActiveAndWithdrawn(t *testing.T) {
 	s := ledger(t)
 	keep, err := s.AddFact(model.Fact{Kind: "vuln", Title: "active finding"})
@@ -253,10 +246,6 @@ func TestChangesFinishFixedBatchBeforeNewerWrites(t *testing.T) {
 	}
 }
 
-// The console keeps one graph snapshot and asks "did any ledger *content*
-// change after this seq?" using ?since=. Run/message bookkeeping advances the
-// durable seq without a versions row, so a raw watermark comparison would reload
-// the whole graph for writes that never touched a node.
 func TestChangesSinceSnapshotCountsOnlyContent(t *testing.T) {
 	s := ledger(t)
 	if _, e := s.AddFact(model.Fact{Kind: "note", Title: "first"}); e != nil {
@@ -293,15 +282,11 @@ func TestChangesSinceSnapshotCountsOnlyContent(t *testing.T) {
 	if p.HighWatermark.Seq <= snapshot.Seq {
 		t.Fatalf("high watermark did not advance: %+v", p.HighWatermark)
 	}
-	// A caller with a snapshot from ahead of this ledger (reset epoch) gets the
-	// current window, not an error: the epoch mismatch itself is the signal.
 	if _, e = Changes(s, "", 50, p.HighWatermark.Seq+50); e != nil {
 		t.Fatal(e)
 	}
 }
 
-// Severity order is a server decision: the console passes the param and never
-// sorts on its own, and an ungraded row sorts below every graded one.
 func TestFactsSortBySeverityIsServerSide(t *testing.T) {
 	s := ledger(t)
 	in, _ := s.CreateIntent(model.Intent{Title: "vulns"})
@@ -328,9 +313,6 @@ func TestFactsSortBySeverityIsServerSide(t *testing.T) {
 	}
 }
 
-// Fact IDs are lexical matches even though SQLite indexes title, summary and
-// document text. Pruning before copying must retain ID matches and return
-// detached rows for callers that decorate or mask the page.
 func TestFactsRetainsIDMatchesOutsideFullTextIndex(t *testing.T) {
 	s := ledger(t)
 	f, err := s.AddFact(model.Fact{ID: "f_fixture_identifier", Title: "plain text", Tags: []string{"original"}})

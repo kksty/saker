@@ -1,12 +1,6 @@
-// The wall's reads of the Saker API: four GETs, bound to the project named in
-// the page's address. The request contract (error text from the server's
-// `error` field, a 401 that sends the browser to the login page) is the
-// console's own (web/src/lib/api.ts); the client is separate because the wall
-// takes its project from `/p/<id>/wall`, or from `?p=<id>` under the dev server.
 import type { BoardResponse, ProjectInfo, Run, WorkerView } from '../../src/lib/types.ts'
 import type { RunEvents } from './types.ts'
 
-/** Events read per poll. The panel shows about a dozen and types out the newest. */
 export const EVENT_WINDOW = 60
 
 export class WallApiError extends Error {
@@ -22,12 +16,10 @@ const decode = (value: string) => {
   try {
     return decodeURIComponent(value)
   } catch {
-    // A damaged escape must not prevent the wall opening.
     return value
   }
 }
 
-/** `?p=<id>` first; otherwise `/p/<id>/…`, the same prefix the console's projectID() reads. */
 export function wallProjectID(url: { pathname: string; search: string }): string {
   const query = new URLSearchParams(url.search).get('p')
   if (query) return decode(query)
@@ -52,7 +44,6 @@ async function getJSON(url: string): Promise<unknown> {
   }
   if (!res.ok) {
     if (res.status === 401) {
-      // The session is gone: go the way the console goes, and come back here.
       const next = window.location.pathname + window.location.search
       window.location.assign(`/login?next=${encodeURIComponent(next)}`)
       throw new WallApiError(401, '需要登录')
@@ -68,9 +59,7 @@ export interface WallClient {
   board(): Promise<BoardResponse>
   workers(): Promise<WorkerView[]>
   runs(): Promise<Run[]>
-  /** The newest events of one run, oldest first, with the journal's whole length. */
   runEvents(runID: string): Promise<RunEvents>
-  /** The project's name, or undefined when the list does not carry the project. */
   projectName(): Promise<string | undefined>
 }
 

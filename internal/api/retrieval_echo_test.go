@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// TestFactQueryEchoAndOrderValidation pins the API side of the semantic-session
-// fix: order is parsed strictly (an unknown value is a 400-class error instead
-// of silently meaning newest), the fact page echoes the effective filters, and
-// the semantic mode echo reaches the HTTP payload.
 func TestFactQueryEchoAndOrderValidation(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/facts?mode=semantic&q=shared&kind=note&intent=in_1&status=active&tag=keep&sort=&order=oldest", nil)
 	q, err := factQuery(req)

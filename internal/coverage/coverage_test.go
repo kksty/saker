@@ -16,17 +16,10 @@ func endpoint(value string) *model.FactScope {
 	return &model.FactScope{Kind: model.ScopeEndpoint, Value: value}
 }
 
-// 入账顺序与观察顺序分开：created_at 只说明材料何时进入账本，observed_at 才是
-// 声明者给出的观察时间。10:02 声明「观察于 18:00」的样本不能因为 18:00 更晚就
-// 被选成最新观察；11:00 观察、11:01 入账的另一条才是有依据的观察。矛盾时两个
-// 原值与差值、出处并列保留。
-//
-// 旧实现 seenAt 在缺失 observed_at 时取 created_at，同一个字段既当观察时间又当
-// 入账时间，18:00 的未来观察会直接顶掉真实观察。
 func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
 	base := time.Date(2026, 12, 13, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
-	conflicting := base.Add(8 * time.Hour) // 18:00
-	observed := base.Add(time.Hour)        // 11:00
+	conflicting := base.Add(8 * time.Hour)
+	observed := base.Add(time.Hour)
 	db := store.DB{
 		Evidence: []model.Evidence{
 			{ID: "e-a", Conditions: conditions(model.AuthAnonymous, "")},
@@ -36,12 +29,12 @@ func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
 			{
 				ID: "f-conflict", EntityRef: "host:10.0.0.7", AppliesTo: endpoint("/same"),
 				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{"e-a"},
-				ObservedAt: &conflicting, CreatedAt: base.Add(2 * time.Minute), // 10:02 声明观察于 18:00
+				ObservedAt: &conflicting, CreatedAt: base.Add(2 * time.Minute),
 			},
 			{
 				ID: "f-real", EntityRef: "host:10.0.0.7", AppliesTo: endpoint("/same"),
 				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{"result:blocked"}, EvidenceIDs: []string{"e-b"},
-				ObservedAt: &observed, CreatedAt: base.Add(61 * time.Minute), // 11:00 观察、11:01 入账
+				ObservedAt: &observed, CreatedAt: base.Add(61 * time.Minute),
 			},
 		},
 	}
@@ -50,7 +43,6 @@ func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
 		t.Fatalf("cells = %+v, want one", cov.Cells)
 	}
 	c := cov.Cells[0]
-	// 18:00 的矛盾值不能成为「最新观察」。
 	if c.LastObservedAt == nil || !c.LastObservedAt.Equal(observed) {
 		t.Fatalf("有依据的最晚观察 = %v, want 11:00", c.LastObservedAt)
 	}
@@ -65,7 +57,6 @@ func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
 		conflict.DifferenceSeconds != int64((7*time.Hour+58*time.Minute)/time.Second) {
 		t.Fatalf("矛盾时间没有并列原值/出处/差值: %+v", conflict)
 	}
-	// 显示行选有依据的观察，不选 18:00 的矛盾行。
 	if c.Fact != "f-real" || c.Result != "blocked" {
 		t.Fatalf("display = %s/%s, want the evidenced observation f-real/blocked", c.Fact, c.Result)
 	}
@@ -86,8 +77,6 @@ func TestCellSeparatesEnteredFromObservedOrder(t *testing.T) {
 	}
 }
 
-// 无观察时间的材料只算入账：晚入账不能被读成晚观察，单元格的观察先后保持
-// 未知，未测/盲区状态也不因入账更晚而变化。
 func TestUndatedObservationKeepsObservationOrderUnknown(t *testing.T) {
 	base := time.Date(2026, 12, 13, 11, 0, 0, 0, time.FixedZone("CST", 8*3600))
 	db := store.DB{
@@ -115,8 +104,6 @@ func TestUndatedObservationKeepsObservationOrderUnknown(t *testing.T) {
 	}
 }
 
-// 有结果但只引用单份原件的材料，若没有观察时间，仍然是「不知道何时观察」；
-// 它的入账时间只用于入账顺序，不用于观察顺序或变更后的观察判断。
 func TestTestedCellWithoutObservationTimeDoesNotInventObservationOrder(t *testing.T) {
 	base := time.Date(2026, 12, 13, 12, 0, 0, 0, time.FixedZone("CST", 8*3600))
 	db := store.DB{
@@ -140,7 +127,6 @@ func TestTestedCellWithoutObservationTimeDoesNotInventObservationOrder(t *testin
 	if c.ObservationUnknown != 1 {
 		t.Fatalf("无观察时间计数 = %d, want 1", c.ObservationUnknown)
 	}
-	// LastSeen 是显示行的记录时间（这里是入账时间），它不声称观察先后。
 	if !c.LastSeen.Equal(base.Add(time.Minute)) {
 		t.Fatalf("LastSeen = %v, want the display row's recorded entry time", c.LastSeen)
 	}
@@ -152,7 +138,6 @@ func conditions(auth, principal string) *model.EvidenceConditions {
 	return &model.EvidenceConditions{Auth: auth, Principal: principal}
 }
 
-// cellWithCondition returns the single cell for cond, failing when absent.
 func cellWithCondition(t *testing.T, cov coverage.Coverage, cond string) coverage.Cell {
 	t.Helper()
 	for _, c := range cov.Cells {
@@ -164,10 +149,6 @@ func cellWithCondition(t *testing.T, cov coverage.Coverage, cond string) coverag
 	return coverage.Cell{}
 }
 
-// TestBuildThreeRoutesOneTested reproduces the basic "3 routes, 1 tested"
-// surface: one endpoint has a result plus evidence, two only have a recorded
-// scope and no result. If an untested fact silently disappeared, Untested
-// would be 0 and the two blind spots would be invisible to the board.
 func TestBuildThreeRoutesOneTested(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -183,9 +164,7 @@ func TestBuildThreeRoutesOneTested(t *testing.T) {
 				Tags:        []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon"},
 				ObservedAt:  ptrTime(seen),
-				// 观察发生在入账之前；反过来（观察晚于入账）是矛盾时间，
-				// 见 TestCellSeparatesEnteredFromObservedOrder。
-				CreatedAt: seen.Add(time.Minute),
+				CreatedAt:   seen.Add(time.Minute),
 			},
 			{
 				ID:        "f-scope-b",
@@ -225,7 +204,6 @@ func TestBuildThreeRoutesOneTested(t *testing.T) {
 	if !tested.LastSeen.Equal(seen) {
 		t.Fatalf("LastSeen = %v, want observed_at %v", tested.LastSeen, seen)
 	}
-	// 两个顺序分开：入账是 10:01，有依据的观察是 10:00。
 	if tested.LastObservedAt == nil || !tested.LastObservedAt.Equal(seen) {
 		t.Fatalf("LastObservedAt = %v, want %v", tested.LastObservedAt, seen)
 	}
@@ -259,10 +237,6 @@ func TestBuildThreeRoutesOneTested(t *testing.T) {
 	}
 }
 
-// TestUntestedConditionIsBlindSpot covers the "anonymous tested, token only
-// observed" gap: the token condition appears in the evidence of a fact that has
-// no result. The token cell must be Untested and in BlindSpots; treating the
-// whole selector as tested would hide the credential gap.
 func TestUntestedConditionIsBlindSpot(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -312,10 +286,6 @@ func TestUntestedConditionIsBlindSpot(t *testing.T) {
 	}
 }
 
-// TestLegacyFactWithoutAppliesToIsNotEndpoint is the boundary for facts written
-// before applies_to existed: no endpoint/prefix cell may be invented, and the
-// recorded host identity must not be reinterpreted as a path selector. A host
-// cell is allowed; that is the only selector kind such a fact may produce.
 func TestLegacyFactWithoutAppliesToIsNotEndpoint(t *testing.T) {
 	db := store.DB{
 		Facts: []model.Fact{
@@ -348,9 +318,6 @@ func TestLegacyFactWithoutAppliesToIsNotEndpoint(t *testing.T) {
 	}
 }
 
-// TestWithdrawnFactExcluded makes sure withdrawal is audit material, not
-// coverage: the withdrawn route would otherwise keep a tested cell alive after
-// its author retracted the claim.
 func TestWithdrawnFactExcluded(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 13, 0, 0, 0, time.UTC)
 	retracted := seen.Add(time.Hour)
@@ -396,12 +363,6 @@ func TestWithdrawnFactExcluded(t *testing.T) {
 	}
 }
 
-// TestSameCellFactsMergeOnce pins the one-cell-per-surface aggregation: two
-// facts on the same host x selector x condition stay one cell, and each fact
-// keeps its own Observation naming the single original that supports its
-// result. The display fields copy the newest observation; Cell.EvidenceIDs is
-// that observation's one original, never a union across facts. The old union
-// behaviour silently attributed both originals to one result.
 func TestSameCellFactsMergeOnce(t *testing.T) {
 	t1 := time.Date(2026, 12, 7, 14, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
@@ -426,7 +387,7 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 				EntityRef:      "host:10.0.0.2",
 				AppliesTo:      endpoint("/same"),
 				ClaimForm:      model.ClaimFormObservation,
-				ClaimEnteredAt: ptrTime(t2), // The corrected observation is dated by its own journal entry.
+				ClaimEnteredAt: ptrTime(t2),
 				ClaimVersion:   2,
 				Tags:           []string{"result:blocked"},
 				EvidenceIDs:    []string{"e-2"},
@@ -448,8 +409,6 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 	if want := []string{"e-2"}; !reflect.DeepEqual(c.EvidenceIDs, want) {
 		t.Fatalf("EvidenceIDs = %v, want the display observation's own original %v", c.EvidenceIDs, want)
 	}
-	// Observations sort by (fact, claim version), so f-1 comes first even
-	// though f-2 supplies the display row.
 	want := []coverage.Observation{
 		{Result: "denied", Fact: "f-1", ClaimVersion: 1, EvidenceIDs: []string{"e-1"}, ObservedAt: ptrTime(t1)},
 		{Result: "blocked", Fact: "f-2", ClaimVersion: 2, EvidenceIDs: []string{"e-2"}, ObservedAt: ptrTime(t2)},
@@ -462,12 +421,6 @@ func TestSameCellFactsMergeOnce(t *testing.T) {
 	}
 }
 
-// TestTestedFactWinsOverNewerUntestedFact pins the display precedence: an older
-// observation that actually has a result and evidence must not be replaced by a
-// newer observation of the same cell that has no result (which would turn a
-// tested cell into a blind spot). Cell.EvidenceIDs is that observation's own
-// original — the old union with the newer fact's evidence attributed an
-// original to a result it never supported.
 func TestTestedFactWinsOverNewerUntestedFact(t *testing.T) {
 	older := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	newer := older.Add(time.Hour)
@@ -513,8 +466,6 @@ func TestTestedFactWinsOverNewerUntestedFact(t *testing.T) {
 	}
 }
 
-// TestBlindSpotsSortedAcrossHosts pins the stable order board/frontier relies
-// on: host, then selector, then condition, including the unknown condition.
 func TestBlindSpotsSortedAcrossHosts(t *testing.T) {
 	db := store.DB{
 		Evidence: []model.Evidence{
@@ -558,10 +509,6 @@ func TestBlindSpotsSortedAcrossHosts(t *testing.T) {
 	}
 }
 
-// TestSameFactMultipleConditionsEachCell pins that distinct evidence conditions
-// on one fact are separate cells. The current fact-level Result cannot say
-// which original supports which condition, so neither cell may carry the
-// result: both stay untested and the originals stay queryable as unattributed.
 func TestSameFactMultipleConditionsEachCell(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -613,10 +560,6 @@ func TestSameFactMultipleConditionsEachCell(t *testing.T) {
 	}
 }
 
-// TestResultWithoutEvidenceIsUntested pins rule 4: a fact-level result tag
-// alone is not a tested cell and must not appear as a cell result. Without a
-// cited original in the ledger there is no attributable observation, so the
-// cell stays a blind spot instead of inflating Tested.
 func TestResultWithoutEvidenceIsUntested(t *testing.T) {
 	db := store.DB{
 		Facts: []model.Fact{
@@ -645,12 +588,6 @@ func TestResultWithoutEvidenceIsUntested(t *testing.T) {
 	}
 }
 
-// A generalization is only a test when the same selector enumerates at least
-// two distinct conditions each carrying an attributable observation. A
-// single-condition generalization stays a blind spot (rendered 泛化（未枚举）)
-// with its observation kept; a fact citing two originals cannot attribute its
-// result to either condition and lands in Unattributed. A hypothesis never
-// counts.
 func TestGeneralizationCountsOnlyWhenEnumerated(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -664,16 +601,11 @@ func TestGeneralizationCountsOnlyWhenEnumerated(t *testing.T) {
 				ClaimForm: model.ClaimFormGeneralization, Tags: []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon"}, CreatedAt: seen,
 			},
-			// The old "enumerated" case cited both originals on one fact: a
-			// fact-level result cannot say which original supports which
-			// condition, so it is now unattributed and stays untested.
 			{
 				ID: "f-two", EntityRef: "host:10.0.0.5", AppliesTo: endpoint("/two"),
 				ClaimForm: model.ClaimFormGeneralization, Tags: []string{model.ResultDenied},
 				EvidenceIDs: []string{"e-anon", "e-token"}, CreatedAt: seen,
 			},
-			// Enumerated: two facts on the same selector, each citing one
-			// original on a different condition.
 			{
 				ID: "f-enum-a", EntityRef: "host:10.0.0.5", AppliesTo: endpoint("/enum"),
 				ClaimForm: model.ClaimFormGeneralization, Tags: []string{model.ResultDenied},
@@ -731,10 +663,6 @@ func TestGeneralizationCountsOnlyWhenEnumerated(t *testing.T) {
 	}
 }
 
-// TestSameConditionTwoOriginalsTwoResults is the key counter-example: two
-// independent facts on the same condition, each citing its own original, may
-// carry different results. Both observations survive pointing at their own
-// original; neither the results nor the originals may merge into one.
 func TestSameConditionTwoOriginalsTwoResults(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -788,10 +716,6 @@ func TestSameConditionTwoOriginalsTwoResults(t *testing.T) {
 	}
 }
 
-// TestOneFactTwoOriginalsIsUnattributed: one fact with a result citing two
-// originals on the same condition cannot say which original supports the
-// result, so no observation is generated, both originals stay queryable under
-// Unattributed with the claim version, and the condition cell stays untested.
 func TestOneFactTwoOriginalsIsUnattributed(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 19, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -837,10 +761,6 @@ func TestOneFactTwoOriginalsIsUnattributed(t *testing.T) {
 	}
 }
 
-// TestLegacyMultiOriginalFactKeepsUnknownResult covers rows written before
-// claim_form existed: a legacy fact with a result tag and several originals is
-// still unattributable, so the condition-level result stays unknown, the
-// originals stay queryable and nothing counts as tested.
 func TestLegacyMultiOriginalFactKeepsUnknownResult(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 20, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -874,16 +794,11 @@ func TestLegacyMultiOriginalFactKeepsUnknownResult(t *testing.T) {
 	if len(cov.Unattributed) != 1 || cov.Unattributed[0].Fact != "f-legacy" || cov.Unattributed[0].ClaimVersion != 2 {
 		t.Fatalf("Unattributed = %+v, want f-legacy v2", cov.Unattributed)
 	}
-	// Sorted originals: the fact cited them out of order on purpose.
 	if want := []string{"e-a", "e-b"}; !reflect.DeepEqual(cov.Unattributed[0].EvidenceIDs, want) {
 		t.Fatalf("unattributed EvidenceIDs = %v, want sorted %v", cov.Unattributed[0].EvidenceIDs, want)
 	}
 }
 
-// TestGeneralizationNeedsTwoAttributableConditions pins the selector-level
-// enumeration rule: two generalization facts on the same selector, each citing
-// one original on a different condition, make both cells tested; with only one
-// attributable condition the cell stays untested while keeping its observation.
 func TestGeneralizationNeedsTwoAttributableConditions(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 21, 0, 0, 0, time.UTC)
 	evidence := []model.Evidence{
@@ -898,7 +813,6 @@ func TestGeneralizationNeedsTwoAttributableConditions(t *testing.T) {
 		}
 	}
 
-	// Two distinct conditions on the selector: both generalizations count.
 	cov := coverage.Build(store.DB{
 		Evidence: evidence,
 		Facts: []model.Fact{
@@ -910,8 +824,6 @@ func TestGeneralizationNeedsTwoAttributableConditions(t *testing.T) {
 		t.Fatalf("enumerated selector = %d/%d, want 2/0: %+v", cov.Tested, cov.Untested, cov.Cells)
 	}
 
-	// One condition only: the generalization stays untested but keeps its
-	// observation, so the existing 泛化（未枚举） display still has material.
 	cov = coverage.Build(store.DB{
 		Evidence: evidence,
 		Facts:    []model.Fact{gen("f-gen-anon", "/gate", "e-anon")},
@@ -925,10 +837,6 @@ func TestGeneralizationNeedsTwoAttributableConditions(t *testing.T) {
 	}
 }
 
-// TestCoverageJSONKeepsOldKeysAndAddsNewOnes pins wire compatibility: the new
-// observation fields ride along on the existing cell/coverage shapes so an old
-// consumer reading the old keys keeps working, and an empty ledger gains
-// neither observations nor an unattributed list.
 func TestCoverageJSONKeepsOldKeysAndAddsNewOnes(t *testing.T) {
 	seen := time.Date(2026, 12, 7, 22, 0, 0, 0, time.UTC)
 	db := store.DB{
@@ -995,11 +903,6 @@ func TestCoverageJSONKeepsOldKeysAndAddsNewOnes(t *testing.T) {
 	}
 }
 
-// TestMissingEvidenceRowIsUntested pins rule 4: a result citing exactly one
-// original whose row the ledger does not have cannot be attributed. The
-// condition is unknown, the cell stays untested, and the fact-level result
-// must not leak onto it. A citation without a row is not unattributed
-// material either: there is no original left to keep queryable.
 func TestMissingEvidenceRowIsUntested(t *testing.T) {
 	db := store.DB{
 		Facts: []model.Fact{
@@ -1030,10 +933,6 @@ func TestMissingEvidenceRowIsUntested(t *testing.T) {
 	}
 }
 
-// TestSingleOriginalHypothesisIsNotAnObservation: a hypothesis never becomes
-// an observation even with one in-ledger original and a result — the cell
-// stays untested without a copied result, and the row is not unattributed
-// material either.
 func TestSingleOriginalHypothesisIsNotAnObservation(t *testing.T) {
 	db := store.DB{
 		Evidence: []model.Evidence{
@@ -1068,10 +967,6 @@ func TestSingleOriginalHypothesisIsNotAnObservation(t *testing.T) {
 	}
 }
 
-// An undeclared/empty claim form is not an observation either: legacy rows and
-// lines that omitted the field must not be counted as tested or carry a
-// condition-level result. Only an explicit observation is attributable; the
-// same fixture with ClaimForm=observation is the positive control.
 func TestUndeclaredClaimFormIsNotObservation(t *testing.T) {
 	evidence := []model.Evidence{
 		{ID: "e-anon", Conditions: conditions(model.AuthAnonymous, "")},
@@ -1108,15 +1003,10 @@ func TestUndeclaredClaimFormIsNotObservation(t *testing.T) {
 	}
 }
 
-// TestEvidenceWithoutConditionsAttributesToUnknownCondition: an in-ledger
-// original whose conditions were never recorded is still attributable, its
-// observation lands on the unknown-condition cell. A repeated citation id
-// deduplicates to the same single original and stays attributable.
 func TestEvidenceWithoutConditionsAttributesToUnknownCondition(t *testing.T) {
 	seen := time.Date(2026, 12, 8, 8, 30, 0, 0, time.UTC)
 	db := store.DB{
 		Evidence: []model.Evidence{
-			// The row exists but records no condition vector.
 			{ID: "e-x"},
 		},
 		Facts: []model.Fact{
@@ -1168,10 +1058,6 @@ func TestEvidenceWithoutConditionsAttributesToUnknownCondition(t *testing.T) {
 	}
 }
 
-// TestObservationBeatsNewerUnenumeratedGeneralization pins the display pick:
-// a satisfying observation wins over a newer generalization that does not
-// enumerate two conditions, so the cell keeps tested with the older row's
-// fields while both observations stay listed with their own originals.
 func TestObservationBeatsNewerUnenumeratedGeneralization(t *testing.T) {
 	t1 := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
@@ -1217,8 +1103,6 @@ func TestObservationBeatsNewerUnenumeratedGeneralization(t *testing.T) {
 	if !c.LastSeen.Equal(t1) {
 		t.Fatalf("LastSeen = %v, want the display observation's time %v", c.LastSeen, t1)
 	}
-	// Observations sort by (fact, claim version): f-gen comes before f-obs
-	// even though f-obs supplies the display row.
 	want := []coverage.Observation{
 		{Result: "blocked", Fact: "f-gen", ClaimVersion: 2, EvidenceIDs: []string{"e-gen"}, ObservedAt: ptrTime(t2)},
 		{Result: "denied", Fact: "f-obs", ClaimVersion: 1, EvidenceIDs: []string{"e-obs"}, ObservedAt: ptrTime(t1)},
@@ -1228,8 +1112,6 @@ func TestObservationBeatsNewerUnenumeratedGeneralization(t *testing.T) {
 	}
 }
 
-// TestUnattributedSortedStably pins the unattributed list order: host, then
-// selector kind, selector and fact, whatever order the facts arrived in.
 func TestUnattributedSortedStably(t *testing.T) {
 	seen := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	multi := func(id, host, path string) model.Fact {
@@ -1248,7 +1130,6 @@ func TestUnattributedSortedStably(t *testing.T) {
 			{ID: "e-1", Conditions: conditions(model.AuthAnonymous, "")},
 			{ID: "e-2", Conditions: conditions(model.AuthAnonymous, "")},
 		},
-		// Deliberately out of the expected order.
 		Facts: []model.Fact{
 			multi("f-b", "10.0.3.6", "/z"),
 			multi("f-c", "10.0.3.7", "/a"),

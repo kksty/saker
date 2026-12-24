@@ -14,10 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The decider bounds a commander round's wall clock (Runner.RoundTimeout). The
-// cut is our policy, not the executor failing, so the round must be recorded as
-// canceled with its own cause — the console and the fleet must not read it as a
-// model error or a project stop (D91).
 func TestCommanderRoundTimeoutIsRecordedAsACause(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

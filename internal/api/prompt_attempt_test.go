@@ -9,13 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A new intent must see the dead ends other directions already recorded on the
-// same entity, without the commander remembering to mount each note as a
-// context fact. b-02 is the failure: three parallel runs kept their FTP/SSH
-// dead ends in separate worker-notes, so the third run paid for the same paths
-// again (84 rows × 8 users, 227, 1800+ variants). The section is selected by
-// entity_ref + the `attempt` tag, dated by created_at, and the rows of a
-// different entity or a plain note must stay out.
 func TestDispatchPromptRendersSameEntityAttempts(t *testing.T) {
 	backfilled := time.Date(2026, 11, 24, 17, 0, 0, 0, time.UTC)
 	created := time.Date(2026, 11, 24, 19, 28, 0, 0, time.UTC)
@@ -58,9 +51,6 @@ func TestDispatchPromptRendersSameEntityAttempts(t *testing.T) {
 			t.Fatalf("attempt section leaked %q:\n%s", unwanted, p)
 		}
 	}
-	// The date must come from the ledger creation time, not the writer's
-	// backfilled observed_at: counting by observed_at is how the 19:28 batch
-	// would have looked like it arrived at 17:00.
 	if !strings.Contains(p, "记于 2026-11-24 19:28") {
 		t.Fatalf("attempt row is not dated by created_at:\n%s", p)
 	}
@@ -69,10 +59,6 @@ func TestDispatchPromptRendersSameEntityAttempts(t *testing.T) {
 	}
 }
 
-// A first-touch direction has no mounted fact to derive an entity from, so the
-// recorded interest_entity_refs is the second structural source. Without this,
-// only the commander adding context_fact_ids by hand would surface the tried
-// paths — the manual step the incident showed nobody performs.
 func TestDispatchPromptRendersAttemptsOfInterestEntity(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{
@@ -91,8 +77,6 @@ func TestDispatchPromptRendersAttemptsOfInterestEntity(t *testing.T) {
 	}
 }
 
-// A withdrawn attempt is audit material, not "a path already tried": showing it
-// would keep a rejected direction alive in every later task book.
 func TestWithdrawnAttemptIsNotRendered(t *testing.T) {
 	withdrawnAt := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 	db := store.DB{

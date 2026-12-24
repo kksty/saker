@@ -5,11 +5,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 
-// Regression for the header token read-out: the trigger used to carry a native
-// `title` *and* a hover panel, so after a second of hovering the browser's grey
-// tooltip painted over the open panel. The rule is now "one surface": no native
-// title, and every caveat lives inside the hover/focus panel.
-
 let server: Awaited<ReturnType<typeof createTestServer>>
 let ProjectTokens: React.ComponentType<any>
 let renderer: ReactTestRenderer | undefined
@@ -43,7 +38,6 @@ test('token read-out has no native title: one hover panel is the only surface', 
   const r = await render({ total_tokens: 1453311, input_tokens: 1426151, output_tokens: 27160, cached_input_tokens: 1332992, requests: 42 })
   const trigger = r.root.findByProps({ 'data-testid': 'project-tokens' })
   assert.equal(trigger.props.title, undefined, 'the trigger must not carry a native title')
-  // Exactly one absolute panel: the breakdown.
   const panels = r.root.findAll((n) => typeof n.type === 'string' && n.props.className?.includes('absolute'))
   assert.equal(panels.length, 1, 'expected exactly one hover panel')
 })
@@ -66,7 +60,6 @@ test('unknown usage says so instead of fabricating a zero', async () => {
 })
 
 test('the graph labels unknown usage while preserving missing-request counts', async () => {
-  // The board has observed calls, but their providers supplied no token data.
   const r = await render({ known: false, total_tokens: 0, requests: 2, missing_usage: 2, unknown_usage_runs: 1 })
   const body = text(r)
   assert.match(body, /模型 token 用量未知/)

@@ -1,13 +1,5 @@
 package main
 
-// Node health for the 态势 page.
-//
-// A configured node is not necessarily reachable, and the ledger cannot tell
-// the difference: "bound" only means a human allowed dispatch. This prober asks
-// the question directly — a host answers ListAgents, an audit node is healthy
-// when its binary exists — and caches the answer briefly so a 3-second page
-// poll does not hammer every host.
-
 import (
 	"context"
 	"os"
@@ -36,9 +28,6 @@ func newNodeProber(reg *node.Registry) *nodeProber {
 	return &nodeProber{reg: reg, cache: map[string]fleet.Health{}}
 }
 
-// Health returns one health record per configured node. Probes run in
-// parallel and each is bounded by nodeProbeTimeout, so one dead host cannot
-// hold the whole page for long.
 func (p *nodeProber) Health(parent context.Context) map[string]fleet.Health {
 	ids := p.reg.IDs()
 
@@ -69,8 +58,6 @@ func (p *nodeProber) Health(parent context.Context) map[string]fleet.Health {
 	}
 	wg.Wait()
 
-	// A page refresh cancels its request; do not freeze "context canceled" into
-	// the cache as if the host were down.
 	if parent.Err() != nil {
 		return out
 	}
@@ -107,9 +94,6 @@ func probeNode(parent context.Context, spec node.Spec) fleet.Health {
 		return h
 	}
 
-	// An audit node is a local process started on demand: its health is "the
-	// binary is there", not "a host is answering". Every execution node is a
-	// host (D64) and is probed above.
 	if spec.Bin == "" {
 		h.Error = "没配 bin"
 		return h

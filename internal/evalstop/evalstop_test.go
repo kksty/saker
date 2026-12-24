@@ -1,16 +1,5 @@
 package evalstop
 
-// The stop line's failure (tsbench b-02, 2026-12): three executor runs spent
-// ~196M tokens and ~3h in an evaluator loop whose only reason to continue was
-// "there are still untried branches" — always true for an enumerating task. The
-// intent's eval_rounds said "最多 4/8/10 轮" and the run journal said
-// "第1/20轮"; the number never acted as a ceiling. One evaluator call then
-// failed with eval_error and the run stayed in "evaluating" with no terminal.
-// These tests pin the pure decision rules the control plane uses to end that
-// loop: acceptance progress (not just any fact, never a note), a cumulative
-// round/token/wall-clock budget that a new round cannot reset, and eval_error as
-// a terminal stop.
-
 import (
 	"strings"
 	"testing"
@@ -45,7 +34,6 @@ func flowEvent(rawURL string) executor.Event {
 	return executor.Event{Kind: "http", NativeFlow: &traffic.Flow{Request: &traffic.HttpRequest{Url: rawURL}}}
 }
 
-// judge feeds one event and judges the boundary it carries.
 func judge(t *testing.T, o *Observer, ev executor.Event, evidence Evidence, unmeasured bool) Decision {
 	t.Helper()
 	b := o.ObserveEvent(ev)
@@ -55,51 +43,35 @@ func judge(t *testing.T, o *Observer, ev executor.Event, evidence Evidence, unme
 	return o.Judge(b, evidence, unmeasured)
 }
 
-// feed folds a non-boundary event (usage, traffic) into the cumulative counters.
 func feed(o *Observer, ev executor.Event) {
 	if b := o.ObserveEvent(ev); b != nil {
 		panic("a usage/traffic event produced an evaluator boundary")
 	}
 }
 
-// fact builds an explicitly declared observation. Tests about hypotheses or
-// undeclared rows construct model.Fact directly so the form is visible.
 func fact(id, kind string) model.Fact {
-	return model.Fact{ID: id, Kind: kind, ClaimForm: model.ClaimFormObservation}
+	return model.Fact{ID: id, Kind: kind, ClaimForm: model.ClaimFormObservation, EvidenceIDs: []string{"e_" + id}}
 }
 
-// The eval_rounds spec is prose. Only the number that names rounds is a hard
-// ceiling; several stated numbers resolve to the largest stated ceiling, and a
-// spec without a number means "no ceiling" instead of a guessed default.
-func TestParseRoundLimit(t *testing.T) {
-	for _, tc := range []struct {
-		spec string
-		want int
-	}{
-		{"", 0},
-		{"   ", 0},
-		{"3", 3},
-		{"最多 3 轮", 3},
-		{"还有明确没试的路才继续；最多 3 轮", 3},
-		{"  最多 3 轮  ", 3},
-		{"4/8/10 轮", 10},
-		{"最多 4/8/10 轮", 10},
-		{"十轮以内", 10},
-		{"三十轮", 30},
-		{"第二轮再看，最多 5 轮", 5},
-		{"不限轮数", 0},
-		{"0 轮", 0},
-		{"轮数自己定", 0},
-		{"最多 1001 轮", 0}, // not a pacing spec; treated as "no number", not a cap of 1001
-	} {
-		if got := ParseRoundLimit(tc.spec); got != tc.want {
-			t.Errorf("ParseRoundLimit(%q) = %d, want %d", tc.spec, got, tc.want)
-		}
+func TestObservationWithoutRegisteredEvidenceIsNotAcceptanceProgress(t *testing.T) {
+	o := New(Policy{DryRounds: 2}, time.Time{})
+	empty := NewEvidence()
+	bare := fact("f_bare", "vuln")
+	bare.EvidenceIDs = nil
+	noEvidence := NewEvidence()
+	noEvidence.AddFact(bare)
+
+	judge(t, o, startEvent(1, 0), empty, false)
+	d := judge(t, o, endEvent(1, 0, false, ""), noEvidence, false)
+	if d.Gain.Capabilities != 0 || d.DryRounds != 1 {
+		t.Fatalf("an observation without a registered original counted as progress: %+v", d)
+	}
+	judge(t, o, startEvent(2, 0), empty, false)
+	if d := judge(t, o, endEvent(2, 0, false, ""), noEvidence, false); !d.Stop || d.Cause != CauseNoProgress {
+		t.Fatalf("two evidence-free rounds did not stop: %+v", d)
 	}
 }
 
-// Two consecutive judged rounds with no new acceptance evidence stop the loop.
-// A single dry round is normal and must not stop it.
 func TestNoProgressStopsAfterKJudgedRounds(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	empty := NewEvidence()
@@ -124,16 +96,12 @@ func TestNoProgressStopsAfterKJudgedRounds(t *testing.T) {
 			t.Fatalf("stop reason %q lacks %q", d.Reason, want)
 		}
 	}
-	// A stopped observer keeps returning the same decision; the caller cancels
-	// one run, not one run per later event.
 	again := o.Judge(&Boundary{State: StateStart, Total: 3}, empty, false)
 	if !again.Stop || again.Cause != CauseNoProgress {
 		t.Fatalf("a stopped observer changed its decision: %+v", again)
 	}
 }
 
-// New acceptance evidence resets the dry counter, so a run that keeps producing
-// findings is never cut by the progress rule.
 func TestAcceptanceEvidenceResetsDryCounter(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	empty := NewEvidence()
@@ -159,16 +127,12 @@ func TestAcceptanceEvidenceResetsDryCounter(t *testing.T) {
 	}
 }
 
-// A post-round note is a clue or a blocking note, not acceptance evidence: the
-// b-02 loop wrote one every round and the evaluator kept calling that progress.
 func TestNotesAreCluesNotAcceptanceEvidence(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	notes := NewEvidence()
 	notes.AddFact(fact("f_note", "note"))
 	judge(t, o, startEvent(1, 0), notes, false)
 	judge(t, o, endEvent(1, 0, false, ""), notes, false)
-	// A withdrawn conclusion is not evidence either, even when it has a
-	// conclusion kind.
 	withdrawn := fact("f_gone", "vuln")
 	now := time.Now()
 	withdrawn.RetractedAt = &now
@@ -179,32 +143,24 @@ func TestNotesAreCluesNotAcceptanceEvidence(t *testing.T) {
 	}
 }
 
-// A scoped negative observation is information gain. The ybgfw run only produced
-// "this route, under this condition, is empty/denied" results; the old rule
-// counted only new facts, so a run that mapped negative space looked dry and the
-// evaluator loop cut it (and the 503 routes were re-probed across intents).
-// The key is selector×condition×result, so re-probing the same pair is still dry.
 func TestScopedNegativeObservationWithRegisteredOriginalIsProgress(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	empty := NewEvidence()
 	denied := fact("f_denied", "note")
 	denied.AppliesTo = &model.FactScope{Kind: model.ScopeEndpoint, Value: "/ybgfw/queryUserByStatusPage"}
 	denied.Tags = []string{"result:denied"}
-	denied.EvidenceIDs = []string{"e_empty_list"} // registered original (caller filters to registered rows)
+	denied.EvidenceIDs = []string{"e_empty_list"}
 
 	judge(t, o, startEvent(1, 0), empty, false)
 	d := judge(t, o, endEvent(1, 0, false, ""), denialEvidence(denied), false)
 	if d.Stop || d.DryRounds != 0 || d.Gain.Coverage != 1 {
 		t.Fatalf("scoped denial = %+v, want one coverage gain and no dry round", d)
 	}
-	// The same selector/condition/result re-read is not a second piece of
-	// progress: repeating a probe must not keep the loop alive.
 	judge(t, o, startEvent(2, 0), empty, false)
 	if d := judge(t, o, endEvent(2, 0, false, ""), denialEvidence(denied), false); d.Gain.Coverage != 0 || d.DryRounds != 1 {
 		t.Fatalf("repeated denial = %+v, want no gain and dry 1", d)
 	}
 
-	// A clue without a scope, a result or an original is still not progress.
 	bare := fact("f_bare", "note")
 	judge(t, o, startEvent(3, 0), empty, false)
 	if d := judge(t, o, endEvent(3, 0, false, ""), denialEvidence(bare), false); !d.Stop || d.Cause != CauseNoProgress {
@@ -212,9 +168,6 @@ func TestScopedNegativeObservationWithRegisteredOriginalIsProgress(t *testing.T)
 	}
 }
 
-// A hypothesis is an assumption and an undeclared form is not an observation;
-// neither may count as acceptance progress by kind. The old AddFact counted any
-// non-note kind, so "the model only wrote a hypothesis" kept the loop alive.
 func TestHypothesisAndUndeclaredFactsAreNotProgress(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	scope := &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"}
@@ -241,15 +194,13 @@ func TestHypothesisAndUndeclaredFactsAreNotProgress(t *testing.T) {
 	}
 }
 
-// A named original in PendingEvidence is declared, not registered: it neither
-// supports coverage nor turns a hypothesis/undeclared row into progress. The
-// stop line used to treat the pending path as a registered original.
 func TestPendingEvidenceIsNotARegisteredOriginal(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	pending := fact("f_pending", "note")
 	pending.AppliesTo = &model.FactScope{Kind: model.ScopeEndpoint, Value: "/ybgfw/empty"}
 	pending.Tags = []string{"result:denied"}
 	pending.PendingEvidence = []string{"raw/empty-list.json"}
+	pending.EvidenceIDs = nil
 	evidence := NewEvidence()
 	evidence.AddFact(pending)
 
@@ -265,10 +216,6 @@ func TestPendingEvidenceIsNotARegisteredOriginal(t *testing.T) {
 	}
 }
 
-// A generalization is not a witness on its own: it counts only when the same
-// selector enumerates two distinct conditions with attributable observations,
-// matching coverage.Build. A second condition makes the earlier generalization
-// count at that boundary, and re-reading the same evidence is dry again.
 func TestGeneralizationCountsOnlyWhenEnumerated(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	scope := &model.FactScope{Kind: model.ScopeEndpoint, Value: "/api/orders"}
@@ -309,10 +256,6 @@ func TestGeneralizationCountsOnlyWhenEnumerated(t *testing.T) {
 	}
 }
 
-// An eval_end without a structured verdict (an old/plain event with no
-// EvalDetail) is neither passed nor failed: it must not count as a dry judged
-// round. Verified failures still count, and a later eval_start still enforces
-// the cumulative round ceiling before another round works.
 func TestUnjudgedEvalEndIsNotAFailedRound(t *testing.T) {
 	o := New(Policy{DryRounds: 2, MaxRounds: 1}, time.Time{})
 	unjudged := func(round int) executor.Event {
@@ -327,14 +270,11 @@ func TestUnjudgedEvalEndIsNotAFailedRound(t *testing.T) {
 	if !d.Unjudged || d.UnjudgedRounds != 1 || d.DryRounds != 0 {
 		t.Fatalf("unjudged boundary = %+v, want unjudged=1 and no dry round", d)
 	}
-	// The next start is round 2 of a 1-round cap: the ceiling still applies.
 	d = judge(t, o, startEvent(2, 0), empty, false)
 	if !d.Stop || d.Cause != CauseBudget || d.RoundCap != 1 {
 		t.Fatalf("start past cap after unjudged end = %+v, want a budget stop", d)
 	}
 
-	// Without a cap, repeated unjudged ends never count as dry, while judged
-	// failures still do.
 	o = New(Policy{DryRounds: 2}, time.Time{})
 	for round := 1; round <= 3; round++ {
 		judge(t, o, startEvent(round, 0), empty, false)
@@ -361,9 +301,6 @@ func denialEvidence(f model.Fact) Evidence {
 	return e
 }
 
-// A new target access counts even before a ledger fact names it: the run's own
-// HTTP observations are acceptance evidence of a new target. Re-probing the same
-// service is not.
 func TestTargetAccessFromFlowEventsIsProgress(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	empty := NewEvidence()
@@ -387,8 +324,6 @@ func TestTargetAccessFromFlowEventsIsProgress(t *testing.T) {
 	}
 }
 
-// eval_error is terminal: the round cannot be judged, so the loop must settle.
-// In b-02 this event left the run in "evaluating" with no terminal.
 func TestEvaluatorErrorStopsImmediately(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	judge(t, o, startEvent(1, 20), NewEvidence(), false)
@@ -403,8 +338,6 @@ func TestEvaluatorErrorStopsImmediately(t *testing.T) {
 	}
 }
 
-// A passing verdict ends the turn on its own; the stop line must not cancel a
-// run the evaluator just accepted.
 func TestPassingVerdictIsNotStopped(t *testing.T) {
 	o := New(Policy{DryRounds: 2, MaxRounds: 1}, time.Time{})
 	judge(t, o, startEvent(1, 20), NewEvidence(), false)
@@ -414,17 +347,12 @@ func TestPassingVerdictIsNotStopped(t *testing.T) {
 	}
 }
 
-// The eval_rounds number is a hard ceiling, and it is cumulative: a harness that
-// reports "第1/20轮" or restarts its own numbering at 1 on every round cannot
-// reset the control plane's count.
 func TestRoundCeilingIsCumulativeAndNotResetPerRound(t *testing.T) {
 	o := New(Policy{MaxRounds: 3}, time.Time{})
-	// New evidence every round keeps the progress rule quiet; only the ceiling
-	// may stop this loop.
 	evidence := NewEvidence()
 	for round := 1; round <= 2; round++ {
 		evidence.AddFact(fact("f_round_"+string(rune('0'+round)), "vuln"))
-		judge(t, o, startEvent(1, 20), evidence, false) // harness numbering restarts at 1
+		judge(t, o, startEvent(1, 20), evidence, false)
 		if d := judge(t, o, endEvent(1, 20, false, ""), evidence, false); d.Stop {
 			t.Fatalf("round %d stopped before the ceiling: %+v", round, d)
 		}
@@ -443,8 +371,6 @@ func TestRoundCeilingIsCumulativeAndNotResetPerRound(t *testing.T) {
 	}
 }
 
-// A harness that starts one more round than the ceiling must be stopped before
-// that round works, even when it never emits eval_end.
 func TestStartBeyondCeilingStopsBeforeTheRound(t *testing.T) {
 	o := New(Policy{MaxRounds: 1}, time.Time{})
 	empty := NewEvidence()
@@ -455,8 +381,6 @@ func TestStartBeyondCeilingStopsBeforeTheRound(t *testing.T) {
 	}
 }
 
-// The harness reports its own max_rounds. It is a second ceiling, cumulative in
-// the same way, so a run without an eval_rounds number is still bounded.
 func TestHarnessMaxRoundsIsACumulativeCeiling(t *testing.T) {
 	o := New(Policy{}, time.Time{})
 	empty := NewEvidence()
@@ -471,10 +395,6 @@ func TestHarnessMaxRoundsIsACumulativeCeiling(t *testing.T) {
 	}
 }
 
-// A legacy run declares through .saker/facts.jsonl, which the ledger only
-// registers at settlement. Its progress is unmeasurable while it runs, so such
-// a boundary must not count as dry — otherwise the stop line would cancel
-// productive old-prompt runs.
 func TestUnmeasuredRoundIsNotDry(t *testing.T) {
 	o := New(Policy{DryRounds: 2}, time.Time{})
 	empty := NewEvidence()
@@ -499,8 +419,6 @@ func TestUnmeasuredRoundIsNotDry(t *testing.T) {
 	}
 }
 
-// The wall-clock budget is measured from run start and never reset by a new
-// round.
 func TestCumulativeWallClockBudget(t *testing.T) {
 	started := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	o := New(Policy{DryRounds: 2, MaxElapsed: 10 * time.Minute}, started)
@@ -529,8 +447,6 @@ func TestCumulativeWallClockBudget(t *testing.T) {
 	}
 }
 
-// The token budget is cumulative across rounds: the harness's per-round usage
-// reporting cannot reset it.
 func TestCumulativeTokenBudget(t *testing.T) {
 	o := New(Policy{DryRounds: 2, MaxTokens: 100}, time.Time{})
 	empty := NewEvidence()

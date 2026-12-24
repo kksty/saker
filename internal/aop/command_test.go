@@ -55,8 +55,6 @@ func TestNativeCommandWaitsForMatchingCompletionWithoutModelTurn(t *testing.T) {
 			if env.Payload.UnmarshalTo(&core) != nil {
 				continue
 			}
-			// A native command must not start a model turn. The only other
-			// core messages are the event subscription and its release.
 			if core.GetWatchEventsRequest() == nil && core.GetCancelOperation() == nil {
 				t.Errorf("unexpected non-native request: %T", core.Message)
 				return
@@ -78,10 +76,6 @@ func TestNativeCommandWaitsForMatchingCompletionWithoutModelTurn(t *testing.T) {
 	}
 }
 
-// The current harness answers a command with a CommandResult reply. A rotating
-// command reports its continuation in the structured SessionId and still prints
-// it in the human sentence; the client must surface both without insisting on the
-// older receipt+event shape.
 func TestNativeCommandAcceptsResultReply(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := ws.Upgrade(w, r)

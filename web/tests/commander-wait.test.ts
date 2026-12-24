@@ -1,8 +1,3 @@
-// Two states the overview used to lose in "运行中": a project that waits on an
-// operator request, and a commander that set itself a deadline. Both verdicts
-// are the backend's (a project_actions note, decider.deadline); these tests pin
-// that the console shows what it is given instead of re-deriving it, and that
-// a round with no deadline shows no deadline.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -19,7 +14,6 @@ test('deadlineLabel: remaining or overdue, in minutes then hours; nothing when n
 
   const ahead = deadlineLabel({ due_at: '2026-11-30T18:45:00+08:00', set_at: '' }, now)
   assert.equal(ahead?.overdue, false)
-  // The clock time is formatted in the host zone, so only the shape is pinned.
   assert.match(ahead?.text ?? '', /^自设截止 .+（剩余 45 分钟）$/)
 
   const far = deadlineLabel({ due_at: '2026-11-30T20:05:00+08:00', set_at: '' }, now)
@@ -37,7 +31,6 @@ test('the commander line shows the deadline only when the decider reports one', 
   const overview = await read('views/Overview.tsx')
   assert.match(overview, /deadlineLabel\(dec\?\.deadline\)/, 'the commander line must read decider.deadline')
   assert.match(overview, /deadline\.overdue \? 'text-warning' : 'text-ink-3'/, 'an overdue deadline is a warning')
-  // Without a decider deadline the phase line is unchanged.
   assert.equal(
     phaseDetail({ enabled: true, rounds: 0, tokens_total: 0, stalled: 0, activity: { phase: 'idle', detail: '上一轮没有动作' } }),
     '上一轮没有动作',

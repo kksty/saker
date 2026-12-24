@@ -11,10 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The truncation flag is only useful if the model reads it: the prompt board
-// must carry summary_truncated for a clipped finding, and must not carry it for
-// a short summary whose author ended it with "…". Failure here means the board
-// derived the flag correctly but the round prompt dropped it (or added it).
 func TestCommanderRoundPromptCarriesSummaryTruncationFlag(t *testing.T) {
 	long := strings.Repeat("细", board.PromptSummaryRunes+20)
 	prompt := CommanderRoundPrompt(board.View{
@@ -34,12 +30,6 @@ func TestCommanderRoundPromptCarriesSummaryTruncationFlag(t *testing.T) {
 	}
 }
 
-// The delivery section is the model-facing half of the work context: it must
-// carry the enriched update row (current title/summary/claim version/source and
-// recorded times) and the survey truncation flag, and on replay after a
-// correction it must show the explicit state without the superseded title or
-// summary. Failure means the gap information exists in the struct but never
-// reaches the prompt text the model reads.
 func TestContextDeliverySectionCarriesGapsAndHidesStaleContent(t *testing.T) {
 	st := newStore(t)
 	t.Cleanup(func() { _ = st.Close() })
@@ -77,9 +67,6 @@ func TestContextDeliverySectionCarriesGapsAndHidesStaleContent(t *testing.T) {
 		t.Fatalf("delivery section missing the long fact id %s", long.ID)
 	}
 
-	// Correct the fact again while the delivery is still unacknowledged: the
-	// text handed to the model must state assertion_changed and must not repeat
-	// the superseded title/summary.
 	if _, err := st.UpdateFact(fact.ID, func(f *model.Fact) { f.Summary = "负责人丙" }); err != nil {
 		t.Fatal(err)
 	}

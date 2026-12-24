@@ -9,17 +9,10 @@ import { pageTitle } from '@/lib/page-title'
 import { GlobalShell } from '@/views/GlobalShell'
 import type { BoardResponse } from '@/lib/types'
 
-// Keep the project shell and graph off the instance's startup path.
 const GraphView = lazy(() => import('@/views/GraphView').then((m) => ({ default: m.GraphView })))
 
-// The tab starts as the <title> written in index.html. Whoever names the tab
-// first owns it; the project shell only claims an unnamed one, so the title a
-// view refines ("项目 · 当前面板") is not demoted when the project list arrives.
 const BOOT_TITLE = document.title
 
-/**
- * Reserve the project rail and content area while the shell downloads.
- */
 function Boot() {
   return (
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row" aria-busy="true" aria-label="正在加载控制台">
@@ -54,18 +47,10 @@ function Boot() {
 }
 
 export default function App() {
-  // The URL is the route: /p/<id>/ is one engagement, /g/ is the instance.
   const pid = projectID()
   return pid ? <ProjectApp pid={pid} /> : <GlobalShell />
 }
 
-/**
- * The board carries `generated_at`, the server's timestamp for that response; it
- * changes on every poll. Comparing it made every five-second response look like
- * new content, so the console reconciled the whole tree while nothing had
- * happened. Content identity excludes it, which also keeps the displayed
- * snapshot time honest: it stays the time of the data the operator sees.
- */
 function sameBoardContent(a: BoardResponse, b: BoardResponse): boolean {
   return equalIgnoring(a, b, 'generated_at')
 }
@@ -74,8 +59,6 @@ function ProjectApp({ pid }: { pid: string }) {
   const projects = useLoad(api.projects, [])
   const board = usePoll(api.board, 5000, [], sameBoardContent)
 
-  // A stale/unknown project id falls back to the first project (or the instance
-  // view when there is none).
   useEffect(() => {
     if (!projects.data) return
     if (projects.data.some((p) => p.id === pid)) return
@@ -84,9 +67,6 @@ function ProjectApp({ pid }: { pid: string }) {
     else window.location.assign('/g/')
   }, [pid, projects.data])
 
-  // Name the engagement in the tab once the project list is in. GraphView adds
-  // the open panel on top of this; the base title only fills an unnamed tab
-  // (see BOOT_TITLE), so a refresh cannot overwrite that refined title.
   useEffect(() => {
     if (!projects.data || document.title !== BOOT_TITLE) return
     const current = projects.data.find((p) => p.id === pid)
@@ -96,7 +76,7 @@ function ProjectApp({ pid }: { pid: string }) {
   return (
     <IOAStreamProvider key={pid}>
       <OperatorAlerts key={pid} projectID={pid} />
-      {/* The project index and board effects commit while the shell loads. */}
+      { }
       <Suspense fallback={<Boot />}>
         <GraphView
           current={pid}

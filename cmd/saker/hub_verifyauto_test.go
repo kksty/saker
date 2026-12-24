@@ -10,14 +10,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// verify_auto is retired, not defaulted. Reviewing is fixed by the premise
-// policy: a direction's conclusions are reviewed at settlement and the pump
-// serves cited premises, so there is no switch to flip, no instance default to
-// inherit and no effective value to report.
-//
-// These assertions are the gate. Re-adding the field to the wire shape, the
-// instance default, or a writable path turns them red — the failure this locks
-// out is a console control that stores a value nothing reads.
 func TestRetiredVerifyAutoIsNeitherAdvertisedNorWritable(t *testing.T) {
 	m, err := project.Open(t.TempDir())
 	if err != nil {
@@ -29,7 +21,6 @@ func TestRetiredVerifyAutoIsNeitherAdvertisedNorWritable(t *testing.T) {
 	}
 	h := &hub{mgr: m, cfg: hubConfig{}, kits: map[string]*kit{}}
 
-	// 1. A project row must not describe a review switch.
 	raw, err := json.Marshal(h.info(m.Get(p.ID)))
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +35,6 @@ func TestRetiredVerifyAutoIsNeitherAdvertisedNorWritable(t *testing.T) {
 		}
 	}
 
-	// 2. The project index must not offer an instance default to inherit. The
-	// sibling defaults stay, so this is not passing on an empty response.
 	w := httptest.NewRecorder()
 	h.serveProjects(w, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
 	var index map[string]any
@@ -59,7 +48,6 @@ func TestRetiredVerifyAutoIsNeitherAdvertisedNorWritable(t *testing.T) {
 		t.Fatalf("index lost its sibling defaults, assertion would be vacuous: %s", w.Body.String())
 	}
 
-	// 3. Every form of the retired key is rejected before anything is persisted.
 	put := func(body string) (int, map[string]any) {
 		r := httptest.NewRequest(http.MethodPut, "/api/projects/"+p.ID, strings.NewReader(body))
 		rec := httptest.NewRecorder()

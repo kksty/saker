@@ -1,16 +1,5 @@
 package settings
 
-// The harness owns the LLM configuration: ~/.cyber/cyber.yaml holds
-// llm.providers[] plus llm.active_profile, and both the harness's own web UI,
-// the REPL and every local run resolve their model from that document.
-//
-// The console therefore edits that file instead of keeping a second copy of the
-// same knobs. Reading it keeps the two in step when someone changes the model in
-// the harness UI or with `cyber-harness config use`; writing it preserves every
-// other section (agent, traffic, the flat extension sections, …) and every profile the console
-// does not touch. The catalogue itself is the harness's own format; Saker only
-// maintains the active entry and never routes on it.
-
 import (
 	"bytes"
 	"errors"
@@ -23,9 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// HarnessConfigPath is the harness's user-level configuration. SAKER_HARNESS_CONFIG
-// is the deployment override for a control plane that runs under another account
-// (a service, a container) than the harness it drives.
 func HarnessConfigPath() string {
 	if p := strings.TrimSpace(os.Getenv("SAKER_HARNESS_CONFIG")); p != "" {
 		return p
@@ -37,9 +23,6 @@ func HarnessConfigPath() string {
 	return filepath.Join(home, ".cyber", "cyber.yaml")
 }
 
-// readHarnessModel returns the active profile of a harness config file and the
-// id it was read from. A missing file is an empty configuration, not an error:
-// a deployment may configure the harness through CYBER_* only.
 func readHarnessModel(path string) (Model, string, error) {
 	if path == "" {
 		return Model{}, "", nil
@@ -105,8 +88,6 @@ func readHarnessModel(path string) (Model, string, error) {
 		}
 	}
 
-	// Flat llm.* fields win over the active profile in the harness's own merge
-	// (pkg/config/provider_runtime.go), so the console has to read them last.
 	for _, f := range []struct {
 		key string
 		dst *string
@@ -133,9 +114,6 @@ func readHarnessModel(path string) (Model, string, error) {
 	return m, active, nil
 }
 
-// writeHarnessModel updates the active profile in place. Everything the console
-// does not own (other profiles, agent/traffic/extension sections, proxy,
-// timeout, images) is left exactly as it was.
 func writeHarnessModel(path string, m Model) error {
 	if path == "" {
 		return errors.New("没有 harness 配置路径：设置 SAKER_HARNESS_CONFIG")
@@ -182,16 +160,12 @@ func writeHarnessModel(path string, m Model) error {
 	setScalar(entry, "provider", m.Provider)
 	setScalar(entry, "base_url", m.BaseURL)
 	setScalar(entry, "model", m.Model)
-	// An empty key means "keep the stored one" (ApplyView already applied that
-	// rule); never write "" over a working credential.
 	if strings.TrimSpace(m.APIKey) != "" {
 		setScalar(entry, "api_key", m.APIKey)
 	}
 	setIntOrDelete(entry, "context_window", m.ContextWindow)
 	setIntOrDelete(entry, "max_tokens", m.MaxTokens)
 
-	// If the file also carries flat llm.* overrides, mirror the edit there:
-	// otherwise the flat value shadows the profile in the harness merge.
 	for _, key := range []string{"provider", "base_url", "model"} {
 		if mapGet(llm, key) != nil {
 			setScalar(llm, key, fieldString(m, key))
@@ -233,11 +207,6 @@ func fieldString(m Model, key string) string {
 	return ""
 }
 
-// writeFileAtomic stages beside the target and renames over it: another process
-// (the harness web UI) may be reading the file at the same moment, and it must
-// never see half a document. The staged file keeps the target's owner on Unix
-// (see preserveOwner) so a root-run control plane editing another account's
-// config does not lock that account out of its own harness.
 func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -273,8 +242,6 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	return os.Rename(name, path)
 }
-
-// ---- a tiny YAML-node walker (comments and unknown keys survive a round trip) ----
 
 func documentRoot(root *yaml.Node) *yaml.Node {
 	if root == nil {

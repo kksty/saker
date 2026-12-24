@@ -1,8 +1,3 @@
-// Offline settings acceptance for the single model gateway console.
-// All page HTTP responses are synthetic; no Saker service, model provider,
-// project data or saved credential is used. The sibling console-gallery.cjs
-// renders screenshots (not committed); this script is the behavioral regression
-// for 设置.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -19,8 +14,6 @@ const chrome = spawn(process.env.SAKER_CHROME || 'C:/Program Files/Google/Chrome
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const at = '2026-11-17T10:00:00+08:00';
 
-// One instance-level gateway connection: protocol + endpoint + a single key. The
-// key is write-only; api_key_set tells the form a value is stored.
 let connection = { base_url: 'https://gateway.example.test/v1', model: 'example-model', provider: 'openai',
   context_window: 128000, max_tokens: 0, api_key_set: true, path: '~/.cyber/cyber.yaml' };
 let runtime = { auxiliary_concurrency: 1, max_auxiliary_concurrency: 8 };
@@ -133,7 +126,6 @@ function api(url, request) {
 
     await fill('API Key', 'fixture-new-key');
     await fill('模型名称', 'gateway-model-y');
-    // Switching panels must not submit a draft or start a fresh probe.
     await click('运行默认值');
     await text('复核与报告并发');
     await click('模型连接');

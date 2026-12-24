@@ -30,20 +30,12 @@ const noEntries: readonly KBEntry[] = []
 const noCandidates: readonly KBCandidate[] = []
 const tagPanelID = 'knowledge-tag-filters'
 
-// Built-in entries ship in the binary and belong to the repository; instance
-// entries live only in this instance's data directory. An instance entry may
-// reuse a built-in id, which shadows the built-in text for this instance only.
 function layerBadge(entry: KBEntry): { label: string; variant: 'muted' | 'primary' | 'warning' } {
   if (entry.origin === 'builtin') return {label: '内置', variant: 'muted'}
   if (entry.covers_builtin) return {label: '实例覆盖内置', variant: 'warning'}
   return {label: '实例', variant: 'primary'}
 }
 
-// The edit form changes two things: the entry fields and the promotion reason.
-// Keep a copy of both when editing starts so a row click can tell a real draft
-// from an untouched form. save() trims the tag and source-ref inputs before it
-// writes, so the dirty check compares that same trimmed shape: a stray comma or
-// blank line that would be written away is not an unsaved change.
 export interface KBEditBaseline {
   entry: KBEntry
   reason: string
@@ -71,8 +63,6 @@ function kbEntryFingerprint(entry: KBEntry): string {
 
 export function kbEditBaseline(entry: KBEntry, reason: string): KBEditBaseline {
   return {
-    // Copy the arrays the form can replace, so later edits to the source entry
-    // cannot leak into the starting point.
     entry: {
       ...entry,
       ...(entry.tags ? { tags: [...entry.tags] } : {}),
@@ -101,8 +91,6 @@ export function Knowledge() {
   const [q, setQ] = useState('')
   const query = useDebounced(q, 150)
   const [tag, setTag] = useState<string | null>(null)
-  // Narrow screens fold the tag chips behind a summary disclosure so many tags
-  // cannot fill the first screen; the desktop layout keeps the chip row.
   const [tagsOpen, setTagsOpen] = useState(false)
   const [selected, setSelected] = useState('')
   const [editing, setEditing] = useState<KBEditing | null>(null)
@@ -128,8 +116,6 @@ export function Knowledge() {
   )
   const current = filtered.find(row => row.key === selected) ?? filtered[0]
   const tags = useMemo(() => [...new Set(rows.flatMap(row => row.entry.tags ?? []))].sort(), [rows])
-  // 选中的标签可能因条目被删除或重新加载而从 tags 消失：它不再渲染成可点的 chip，
-  // 列表却会一直空着、刷新也救不回来。标签集合变化时清掉这个悬空筛选。
   useEffect(() => {
     if (tag && !tags.includes(tag)) setTag(null)
   }, [tag, tags])
@@ -154,11 +140,6 @@ export function Knowledge() {
     setEditing({entry: {...entry}, reason, base_revision: candidate?.base_revision ?? list.data?.revisions?.[entry.id] ?? '', id_locked:!!candidate?.id || !!entry.id, source:playbook ? {id:playbook.id,project:sourceProject,updated_at:playbook.updated_at} : undefined, id: candidate?.id, version: candidate?.version, baseline: kbEditBaseline(entry, reason)}); setError(''); setNotice('')
   }
   useEffect(() => { if (source.data && !sourceOpened.current) edit({...blank(),title:source.data.title},undefined,source.data) }, [source.data])
-  // Switching the list used to discard the draft silently. Ask only when the
-  // form has real changes; tabs, sources and tags keep the draft without a
-  // prompt (see onTab/onValueChange/setTag above). The ref makes a repeated
-  // click or key press while the confirm is open a no-op, so one answer settles
-  // one switch.
   async function openRow(key: string) {
     if (busy || switching.current) return
     if (editing && kbDraftDirty(editing, editing.baseline)) {
@@ -233,7 +214,7 @@ export function Knowledge() {
             onTab={value => { setTab(value); setSelected('') }}
           />
         </div>
-        {/* The draft is shared. Switching the list never discards edits. */}
+        { }
         <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-hairline px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             {tab === 'published' && (
@@ -264,9 +245,7 @@ export function Knowledge() {
           </div>
           {tags.length > 0 && (
             <>
-              {/* Many tags wrapped into a wall above the list on a phone. Narrow
-                  widths show the active tag as a summary and fold the chips
-                  behind it; the desktop layout keeps the chip row. */}
+              { }
               <Button
                 type="button"
                 size="sm"
@@ -433,7 +412,7 @@ export function Knowledge() {
                           {busy && <Spinner size="sm" className="h-3.5 w-3.5" />}
                           {busy ? '保存中…' : '保存候选'}
                         </Button>
-                        {/* 取消 is an explicit discard; it leaves the form without asking again. */}
+                        { }
                         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(null)}>取消</Button>
                       </div>
                     </fieldset>

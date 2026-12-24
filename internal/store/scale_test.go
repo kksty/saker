@@ -1,17 +1,5 @@
 package store
 
-// Scale measurement for the communication and page/list read paths (audit item
-// 9). This is a measurement test, not a performance gate: it builds a synthetic
-// large ledger once (thousands of facts, hundreds of intents, thousands of
-// messages, a thousand runs), then reports medians for the paths the console,
-// the router and the token aggregation use.
-//
-// The numbers are machine- and disk-dependent; the assertions are deliberately
-// loose (catastrophic seconds-level regressions only). Optimise a path only when
-// a measured number here is the actual problem — do not claim constant
-// complexity from this test: several paths are linear scans by design (a stable
-// page over a single-process SQLite ledger).
-
 import (
 	"fmt"
 	"path/filepath"
@@ -26,7 +14,7 @@ import (
 const (
 	scaleFacts    = 4000
 	scaleIntents  = 500
-	scaleLive     = 100 // running directions, each with premised facts
+	scaleLive     = 100
 	scaleMessages = 5000
 	scaleRuns     = 1000
 )
@@ -41,9 +29,6 @@ func openScaleStore(t *testing.T) *Store {
 	return s
 }
 
-// seedScaleLedger plants the synthetic ledger directly under the lock, in one
-// flush. Going through the additive API would pay one durable commit per row,
-// which measures disk sync, not the read/routing paths this test is about.
 func seedScaleLedger(t *testing.T, s *Store) (factIDs, intentIDs []string) {
 	t.Helper()
 	now := time.Now()
@@ -102,10 +87,9 @@ func seedScaleLedger(t *testing.T, s *Store) (factIDs, intentIDs []string) {
 
 func ptrTime(t time.Time) *time.Time { return &t }
 
-// medianOf runs fn n times and returns the median duration plus the run count.
 func medianOf(t *testing.T, n int, fn func()) time.Duration {
 	t.Helper()
-	fn() // warm-up/allocation
+	fn()
 	times := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
 		start := time.Now()
@@ -128,7 +112,6 @@ func TestScaleReadPathsRoutingAndTokenAggregation(t *testing.T) {
 		t.Logf("scale %-28s median %9s (n=%d)", name, d.Round(time.Microsecond), runs)
 	}
 
-	// ---- page/list paths (the primitives behind console and participant pages)
 	report("Snapshot (full clone)", medianOf(t, 5, func() { _ = s.Snapshot() }), 5)
 	report("Messages console page (200)", medianOf(t, 5, func() { _ = s.Messages(200) }), 5)
 	report("ListIntents", medianOf(t, 5, func() { _ = s.ListIntents() }), 5)
@@ -136,7 +119,6 @@ func TestScaleReadPathsRoutingAndTokenAggregation(t *testing.T) {
 	report("SearchFacts(q, 50)", medianOf(t, 5, func() { _ = s.SearchFacts("10.0.1.", "", 50) }), 5)
 	report("Runs (all)", medianOf(t, 5, func() { _ = s.Runs() }), 5)
 
-	// Token aggregation: the board/fleet path reads the run rows and sums usage.
 	var aggregateRuns int
 	tokenAgg := medianOf(t, 5, func() {
 		var in, out, total int
@@ -153,8 +135,6 @@ func TestScaleReadPathsRoutingAndTokenAggregation(t *testing.T) {
 	})
 	report(fmt.Sprintf("token aggregation (%d runs)", aggregateRuns), tokenAgg, 5)
 
-	// ---- routing pass: first pass drains the seeded backlog, later passes are
-	// cheap no-op passes (checkpoint catch-up). This is the fair-delivery cost.
 	backlog := time.Now()
 	notices, commit, err := s.PlanFactNotices(64)
 	if err != nil {
@@ -174,9 +154,6 @@ func TestScaleReadPathsRoutingAndTokenAggregation(t *testing.T) {
 		}
 	}), 5)
 
-	// ---- lock contention proxy: a reader's latency while another goroutine is
-	// writing durably. The store lock is held across the SQLite commit, so this
-	// measures the hold a read path actually waits through.
 	writers := 60
 	latencies := make([]time.Duration, 0, 64)
 	writerDone := make(chan struct{})
@@ -217,7 +194,6 @@ loop:
 	t.Logf("scale lock-held read (GetIntent during %d durable writes): n=%d p50=%s p95=%s max=%s",
 		writers, len(latencies), p50.Round(time.Microsecond), p95.Round(time.Microsecond), maxLat.Round(time.Microsecond))
 
-	// ---- loose catastrophic-regression bounds only.
 	for _, bound := range []struct {
 		name string
 		d    time.Duration

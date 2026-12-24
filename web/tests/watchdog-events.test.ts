@@ -1,6 +1,3 @@
-// The watchdog lists order by what happened, not by when the original run was
-// started: a run that began early but was canceled a minute ago leads the
-// cancellation list, and a redispatch is sorted by its successor's row time.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { watchdogEvents } from '../src/lib/watchdog-events.ts'

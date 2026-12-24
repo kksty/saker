@@ -1,26 +1,8 @@
-/**
- * Optional goal templates for the console's 新建/管理目标 dialogs.
- *
- * A goal is the operator's own acceptance definition: 起点 says what is known
- * now, 终点 is the falsifiable end state. These presets only fill those two
- * fields with a common shape an engagement usually has; they carry no target,
- * host, credential or tool, and picking one is never required. The operator is
- * expected to add the concrete assets, authorization bounds and attempt limits
- * before saving.
- *
- * Content rule (docs/01 §产品边界): the control plane does not embed attack
- * steps or a test matrix. A preset is a *goal* (an outcome that can be judged
- * true or false), not a procedure.
- */
 export interface GoalPreset {
   id: string
-  /** Short name shown in the picker. */
   label: string
-  /** 终点: one sentence that can be judged true or false. */
   statement: string
-  /** 起点: where the work begins, as a template to complete. */
   start: string
-  /** What a 达成收据 for this goal is expected to carry (display only). */
   evidence: string
 }
 

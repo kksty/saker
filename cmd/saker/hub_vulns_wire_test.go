@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/vulnlib"
 )
 
-// GET /api/vulns is the console's wire contract for the global library. The
-// entry must say how it is reproduced (`proof`) and what the last verifier said
-// (`review`, omitted when there is none) — after a project is deleted the
-// ledger is gone, so these cannot be joined in the frontend (D105).
 func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 	lib, err := vulnlib.Open(t.TempDir())
 	if err != nil {
@@ -93,7 +89,6 @@ func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 		t.Fatalf("review binding = v%d/%s, want v2/hash-v2", review.ClaimVersion, review.ClaimHash)
 	}
 
-	// No review and no proof mode: both are omitted rather than emitted empty.
 	pending := bySource["f_2"]
 	if raw, ok := pending["review"]; ok {
 		t.Fatalf("an unreviewed entry must omit review, got %s", raw)
@@ -101,8 +96,6 @@ func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 	if raw, ok := pending["proof"]; ok {
 		t.Fatalf("an entry with no proof mode must omit proof, got %s", raw)
 	}
-	// Withdrawal is the entry's only state; the wire still names it so the
-	// console can mark a retracted record after the project is gone.
 	withdrawn := bySource["f_3"]
 	if string(withdrawn["withdrawn"]) != "true" {
 		t.Fatalf("withdrawn entry = %s, want withdrawn:true", withdrawn["withdrawn"])

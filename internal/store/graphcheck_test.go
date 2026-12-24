@@ -20,7 +20,6 @@ func TestIntentCreationSnapshotsPremiseClaims(t *testing.T) {
 	if got := in.FromFactClaims[premise.ID]; got != premise.ClaimVersion {
 		t.Fatalf("from_fact_claims[%s] = %d, want %d", premise.ID, got, premise.ClaimVersion)
 	}
-	// A claim revision is visible as "changed" without touching the snapshot.
 	updated, err := s.UpdateFact(premise.ID, func(f *model.Fact) { f.Summary = "revised" })
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +32,6 @@ func TestIntentCreationSnapshotsPremiseClaims(t *testing.T) {
 	if changed := PremiseClaimsChanged(kept, facts); len(changed) != 1 || changed[0] != premise.ID {
 		t.Fatalf("premise change = %v", changed)
 	}
-	// Updating the premise list re-snapshots at the new versions.
 	other, _ := s.AddFact(model.Fact{IntentID: producer.ID, Kind: "host", Title: "10.0.0.5"})
 	relisted, err := s.UpdateIntent(in.ID, func(i *model.Intent) { i.FromFactIDs = []string{other.ID} })
 	if err != nil {
@@ -47,8 +45,6 @@ func TestIntentCreationSnapshotsPremiseClaims(t *testing.T) {
 	}
 }
 
-// A structural edit that does not close a cycle is accepted and re-snapshots the
-// premise claims; unrelated status/attempt writes pay no graph check.
 func TestUpdateIntentAcceptsValidStructureEdits(t *testing.T) {
 	s := open(t)
 	producer, _ := s.CreateIntent(model.Intent{Title: "producer"})
@@ -67,12 +63,3 @@ func TestUpdateIntentAcceptsValidStructureEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-// A direction that already runs keeps the parent it was admitted under: moving
-// it mid-flight would let one direction sit under two parents over its lifetime
-// and leaves "who is waiting for whom" unanswerable after the fact.
-// A failed direction is a starting point for a retry: its parent link is setup
-// for that attempt, not a running arrangement, so it may still move. Freezing
-// failed directions broke the continuation admission path for no live run's sake.
-// A waiting direction's children are the wait it was parked on: moving one away
-// would leave a wake that can never fire, so the link is frozen while waiting.

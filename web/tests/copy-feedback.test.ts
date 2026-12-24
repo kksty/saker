@@ -1,5 +1,3 @@
-// Copy feedback: a failed clipboard write is visible, and consecutive copies do
-// not share one timer (the first confirmation must not erase the second).
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import React from 'react'
@@ -51,7 +49,6 @@ test('consecutive copies keep their own confirmation timer', async () => {
   await new Promise((resolve) => setTimeout(resolve, 25))
   await act(async () => { await current.copy('second', 'b') })
   assert.deepEqual(current.feedback, { key: 'b', status: 'ok' })
-  // The first copy's timer would fire here; it must have been cancelled.
   await new Promise((resolve) => setTimeout(resolve, 30))
   assert.deepEqual(current.feedback, { key: 'b', status: 'ok' })
   await new Promise((resolve) => setTimeout(resolve, 40))

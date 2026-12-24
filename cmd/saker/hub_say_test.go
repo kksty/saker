@@ -1,13 +1,5 @@
 package main
 
-// The live transport seams carry the sender attribution into the IOA record's
-// content and the replyable sender sentinel into its envelope. The content's
-// saker_from/kind tell the console projection who spoke; source.session_id is
-// what a harness reply can target, so a reply reaches the participant rather
-// than the IOA node. This test drives the same h.say the seams use against a
-// fake IOA server and pins both sides: attribution in content, addressing in
-// the envelope, reply edge in refs.
-
 import (
 	"context"
 	"encoding/json"

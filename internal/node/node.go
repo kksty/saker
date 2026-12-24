@@ -1,10 +1,3 @@
-// Package node owns the execution locations of one instance.
-//
-// A node is "a machine + a harness host + the toolchain around it": it is an
-// AOP endpoint, including the machine saker runs on (saker starts a local `aiscan
-// web` and registers it as "local"). cyber-audit is the one non-host form: a
-// one-shot local binary with no agent to talk to. Everything else — dispatch,
-// steer, verify, report, terminal, REPL — goes through the host (D64).
 package node
 
 import (
@@ -24,64 +17,28 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// Spec is one node as it is written in <data>/nodes.json or injected by the
-// control plane. Every execution node is an AOP host: the control-plane machine
-// is not an exception, saker starts a local `Hub + scan` and registers it as the
-// node "local" (docs/14-nodes.md, D64).
-//
-//	{
-//	  "default": "lab-win",
-//	  "nodes": [
-//	    {"id": "lab-win", "aop": "http://10.0.0.5:18766", "token": "…",
-//	     "agent": "local", "note": "另一台机器的 harness 宿主"},
-//	    {"id": "audit", "bin": "../tools/cyber-audit", "audit": true,
-//	     "note": "源码审计：本地一次性进程，不是 agent"}
-//	  ]
-//	}
 type Spec struct {
-	ID   string `json:"id"`
-	Note string `json:"note,omitempty"`
-	// AOP nodes are reached through a harness host's AOP endpoint. `bin` is a
-	// control-plane local process and exists only for audit nodes.
-	AOP string `json:"aop,omitempty"`
-	// Token is that host's access key.
-	Token string `json:"token,omitempty"`
-	// Agent pins sessions to one agent node id inside the host. Empty means the
-	// host picks, which is only right when it runs exactly one agent.
-	Agent string `json:"agent,omitempty"`
-	// Audit marks a node that runs cyber-audit instead of an agent (D47). The
-	// command line and the product are different: a one-shot audit writes a
-	// report directory, which the executor translates into the ledger's handoff.
-	// It is the only node form with a local binary (D64).
-	Audit bool `json:"audit,omitempty"`
-	// Bin, Args and Env belong to the audit form: the binary, its extra flags
-	// and the environment it runs with. They are ignored (and rejected) on an
-	// execution node, which is always a host somewhere else.
-	Bin  string            `json:"bin,omitempty"`
-	Args []string          `json:"args,omitempty"`
-	Env  map[string]string `json:"env,omitempty"`
-	// Note on the AOP form: the agent's working directory is the host's, so the
-	// case directory must be visible to it at the same path (same machine or an
-	// identical mount). There is no file-read RPC to fall back on.
+	ID    string            `json:"id"`
+	Note  string            `json:"note,omitempty"`
+	AOP   string            `json:"aop,omitempty"`
+	Token string            `json:"token,omitempty"`
+	Agent string            `json:"agent,omitempty"`
+	Audit bool              `json:"audit,omitempty"`
+	Bin   string            `json:"bin,omitempty"`
+	Args  []string          `json:"args,omitempty"`
+	Env   map[string]string `json:"env,omitempty"`
 }
 
-// Registry is the instance-level list of nodes plus the default one.
 type Registry struct {
 	specs map[string]Spec
 	order []string
 	def   string
 	path  string
 
-	// llmEnv / llmArgs are the instance's model settings for a one-shot audit
-	// child (CYBER_* and --context-window / --max-tokens). The managed host does
-	// not inherit them: its generated runtime document carries the limits and a
-	// settings save hot-applies them, whereas a launch flag would freeze the
-	// startup value. A remote AOP host keeps its own host-side configuration.
 	llmMu   sync.RWMutex
 	llmEnv  []string
 	llmArgs []string
 
-	// localID identifies the node supervised by this control plane.
 	localID       string
 	discoveryMu   sync.Mutex
 	discovered    map[string]Spec
@@ -89,16 +46,10 @@ type Registry struct {
 	discoveryAt   time.Time
 }
 
-// SetLocalID records the node started by this control plane.
 func (r *Registry) SetLocalID(id string) { r.localID = strings.TrimSpace(id) }
 
-// LocalID is the node id saker started ("" when this instance has no local host).
 func (r *Registry) LocalID() string { return r.localID }
 
-// SetLLM replaces the harness environment and flags handed to local audit runs.
-// It is called at boot and whenever the settings page saves, so the next run
-// uses the new configuration without restarting the control plane. (The local
-// AOP host is started once, with the settings in effect at boot.)
 func (r *Registry) SetLLM(env, args []string) {
 	r.llmMu.Lock()
 	r.llmEnv = append([]string(nil), env...)
@@ -112,12 +63,6 @@ func (r *Registry) llm() (env, args []string) {
 	return append([]string(nil), r.llmEnv...), append([]string(nil), r.llmArgs...)
 }
 
-// New validates a set of specs and picks a default. An empty default means the
-// first node, which is what a one-node deployment wants.
-//
-// Every node is a host except audit: there is no local one-shot agent form any
-// more (D64). A node that only has `bin` is refused with that sentence instead
-// of being run as a subprocess.
 func New(specs []Spec, def string) (*Registry, error) {
 	if len(specs) == 0 {
 		return nil, errors.New("一个节点都没有：本机宿主没起来，也没有 nodes.json")
@@ -162,19 +107,11 @@ func New(specs []Spec, def string) (*Registry, error) {
 	return r, nil
 }
 
-// File is the on-disk nodes.json: extra hosts on top of the local one saker
-// starts itself.
 type File struct {
 	Default string `json:"default"`
 	Nodes   []Spec `json:"nodes"`
 }
 
-// Read loads nodes.json without validating it: the control plane adds its own
-// local host to the list first, so validation belongs to New.
-//
-// A relative `bin` (audit only) is resolved against the directory of the file,
-// not the shell that started saker: the file describes its own nodes, so moving
-// the file moves its references.
 func Read(path string) (File, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -188,8 +125,6 @@ func Read(path string) (File, error) {
 	return f, nil
 }
 
-// Load reads and validates a nodes.json on its own (used by tests and tools
-// that have no local host to inject).
 func Load(path string) (*Registry, error) {
 	f, err := Read(path)
 	if err != nil {
@@ -203,9 +138,6 @@ func Load(path string) (*Registry, error) {
 	return r, nil
 }
 
-// absolutize anchors relative binary paths so a child process can start them
-// from any work dir. base "" means the process's own working directory. The
-// result is absolute even when base itself was relative (`--nodes .build/x`).
 func absolutize(specs []Spec, base string) []Spec {
 	out := make([]Spec, len(specs))
 	copy(out, specs)
@@ -223,22 +155,17 @@ func absolutize(specs []Spec, base string) []Spec {
 				target = abs
 			}
 		}
-		// A nodes.json written on Windows may omit the .exe suffix.
 		out[i].Bin = executor.NormalizePath(target)
 	}
 	return out
 }
 
-// Missing lists audit nodes whose binary is not on disk right now. A node may
-// be provisioned after the process starts, so this is a startup warning, not an
-// error: it turns "the first run failed mysteriously" into "the log said so".
-// A host is checked by the health probe, not by stat.
 func (r *Registry) Missing() []string {
 	var out []string
 	for _, id := range r.order {
 		s := r.specs[id]
 		if s.AOP != "" {
-			continue // a host somewhere else: reachability is a probe, not a file
+			continue
 		}
 		if st, err := os.Stat(s.Bin); err != nil || st.IsDir() {
 			label := s.Bin
@@ -253,7 +180,6 @@ func (r *Registry) Missing() []string {
 
 func (r *Registry) Default() string { return r.def }
 
-// Path is where the registry came from; "" when it was synthesised.
 func (r *Registry) Path() string { return r.path }
 
 func (r *Registry) IDs() []string { return append([]string(nil), r.order...) }
@@ -268,18 +194,13 @@ func (r *Registry) Spec(id string) (Spec, bool) {
 	return s, ok
 }
 
-// Resolve preserves explicit placement. Only an empty request uses the default;
-// a misspelled or disconnected node must never silently run elsewhere.
 func (r *Registry) Resolve(requested string) string {
 	if s := strings.TrimSpace(requested); s != "" {
-		return s // unknown requests must fail, never silently run elsewhere
+		return s
 	}
 	return r.def
 }
 
-// TerminalEndpoint reports how the console reaches a shell on the node. Only an
-// AOP host has one: audit is a local process with no host to dial (D64). The
-// agent id is what the host routes PTY streams to.
 func (r *Registry) TerminalEndpoint(id string) (baseURL, token, agent string, ok bool) {
 	s, found := r.Spec(strings.TrimSpace(id))
 	if !found || s.AOP == "" {
@@ -289,8 +210,6 @@ func (r *Registry) TerminalEndpoint(id string) (baseURL, token, agent string, ok
 	return s.AOP, s.Token, agent, true
 }
 
-// Infos is the console-facing view: id, note, host endpoint or audit binary,
-// and the transport that reaches it.
 func (r *Registry) Infos() []executor.NodeInfo {
 	out := make([]executor.NodeInfo, 0, len(r.order))
 	for _, id := range r.order {
@@ -299,7 +218,6 @@ func (r *Registry) Infos() []executor.NodeInfo {
 		if s.AOP != "" {
 			info.Transport, info.Endpoint = "aop", s.AOP
 		} else {
-			// An audit node is the only form with a local binary (D64).
 			info.Transport, info.Bin = "audit", s.Bin
 		}
 		out = append(out, info)
@@ -315,8 +233,6 @@ func (r *Registry) Infos() []executor.NodeInfo {
 	return out
 }
 
-// RefreshNodes discovers scan processes already registered with Saker's Hub.
-// It does not start another Hub or invent a remote execution protocol.
 func (r *Registry) RefreshNodes(ctx context.Context) error {
 	r.discoveryMu.Lock()
 	defer r.discoveryMu.Unlock()
@@ -350,7 +266,6 @@ func (r *Registry) RefreshNodes(ctx context.Context) error {
 			continue
 		}
 		id := "scan_" + agent.ID
-		// An explicit configured selector owns its id; do not duplicate it.
 		duplicate := false
 		for _, spec := range r.specs {
 			if spec.AOP == base.AOP && (spec.Agent == agent.ID || spec.Agent == agent.Name) {
@@ -369,12 +284,10 @@ func (r *Registry) RefreshNodes(ctx context.Context) error {
 	return nil
 }
 
-// Executor builds the router for this registry.
 func (r *Registry) Executor(timeout time.Duration) executor.Executor {
 	return &Router{reg: r, timeout: timeout}
 }
 
-// Router dispatches one request to the node it names.
 type Router struct {
 	reg     *Registry
 	timeout time.Duration
@@ -390,13 +303,10 @@ func (r *Router) RefreshNodes(ctx context.Context) error { return r.reg.RefreshN
 
 func (r *Router) ResolveNode(requested string) string { return r.reg.Resolve(requested) }
 
-// TerminalEndpoint exposes the host terminal through the router, which is what
-// the API's executor actually is (not the Registry).
 func (r *Router) TerminalEndpoint(nodeID string) (baseURL, token, agent string, ok bool) {
 	return r.reg.TerminalEndpoint(nodeID)
 }
 
-// CanResume verifies the saved session belongs to this node's current host.
 func (r *Router) CanResume(node, workDir string) bool {
 	id := r.reg.Resolve(node)
 	session, ok := aopexec.ReadSession(workDir)
@@ -407,8 +317,6 @@ func (r *Router) CanResume(node, workDir string) bool {
 	return ok && strings.TrimRight(session.URL, "/") == strings.TrimRight(endpoint, "/") && (agent == "" || session.Agent == "" || agent == session.Agent)
 }
 
-// Run hands the request to the node's own runner. The request carries the
-// resolved id, so an event handler or a wrapper can tell where work happened.
 func (r *Router) Run(ctx context.Context, req executor.Request, emit func(executor.Event)) (executor.Result, error) {
 	id := r.reg.Resolve(req.Node)
 	req.Node = id
@@ -432,8 +340,6 @@ func (r *Router) Run(ctx context.Context, req executor.Request, emit func(execut
 		}
 		return res, nil
 	case spec.AOP != "":
-		// The host owns its model configuration; passing CYBER_* here would be
-		// a lie the host cannot honour (docs/14).
 		ex := aopexec.Executor{BaseURL: spec.AOP, Token: spec.Token, Agent: spec.Agent, Timeout: r.timeout}
 		res, err := ex.Run(ctx, req, emit)
 		if err != nil {
@@ -441,8 +347,6 @@ func (r *Router) Run(ctx context.Context, req executor.Request, emit func(execut
 		}
 		return res, nil
 	default:
-		// Unreachable for specs built through New; kept so a hand-built Spec
-		// fails loudly instead of running somewhere unexpected.
 		return executor.Result{ExitCode: -1}, fmt.Errorf("节点 %s 没有 aop 也不是 audit：不能执行", id)
 	}
 }

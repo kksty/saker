@@ -10,14 +10,6 @@ import (
 	"testing"
 )
 
-// Only the operator's HTTP handlers may write a durable instruction. CreatedBy
-// is a field the caller fills in, so a runtime check would only stop honest
-// mistakes: a model calling CreateInstruction in-process can stamp the same
-// constant. The real boundary is the call-site set, and this test is it.
-//
-// Falsification: add a CreateInstruction(...) call anywhere outside internal/api
-// (e.g. from the decider) and this test fails; delete the handler call and it
-// fails the other way, so the expected set cannot quietly shrink either.
 func TestOnlyOperatorHandlersWriteInstructions(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -52,8 +44,6 @@ func TestOnlyOperatorHandlersWriteInstructions(t *testing.T) {
 			t.Fatal(rerr)
 		}
 		rel = filepath.ToSlash(rel)
-		// Only packages that can reach the store matter; parsing them all keeps the
-		// rule independent of an import graph that changes shape.
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok {

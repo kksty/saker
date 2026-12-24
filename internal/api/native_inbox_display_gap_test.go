@@ -1,17 +1,5 @@
 package api
 
-// Reproduction for the inbox display gap in docs/03 §9.5 / docs/05 §3: nine
-// saved fact notices followed by one short conversation. Both blocks share one
-// contiguous IOA cursor, and the notice block's 8-row cap ends the scan at the
-// 8th notice. Before the fix, the first prompt listed notices 1–8 and nothing
-// else: the conversation was invisible, and so was the fact that a conversation
-// was still waiting behind the notice cap. The reader could not tell "no
-// conversation" from "conversation not shown yet".
-//
-// The fix must keep every existing bound (10 messages / 128 KiB, 8 notices /
-// 16 KiB, each block ends the whole scan when the next row does not fit) and the
-// cursor must still advance only over rows that were actually rendered.
-
 import (
 	"fmt"
 	"strings"
@@ -32,9 +20,6 @@ func nativeNoticeFixture(id, text string) NativeMessage {
 	}
 }
 
-// The 9-notice reproduction: the first output must say a conversation is still
-// waiting; the second output carries the original text; the third is empty. The
-// cursor must never skip past an unrendered row.
 func TestNativeInboxPartialNoticePrefixAnnouncesTheWaitingConversation(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_gap")
@@ -49,7 +34,6 @@ func TestNativeInboxPartialNoticePrefixAnnouncesTheWaitingConversation(t *testin
 	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: msgs})
 
 	first := s.startupInbox(participant, "r_gap_1", "", "")
-	// Existing limits still hold: eight notices, not nine, and no conversation.
 	for i := 1; i <= 8; i++ {
 		if !strings.Contains(first, fmt.Sprintf("f_%d v1", i)) {
 			t.Fatalf("first prompt lost notice %d:\n%s", i, first)
@@ -58,19 +42,15 @@ func TestNativeInboxPartialNoticePrefixAnnouncesTheWaitingConversation(t *testin
 	if strings.Contains(first, "f_9 v1") || strings.Contains(first, "请回复这条对话") {
 		t.Fatalf("first prompt crossed the notice cap:\n%s", first)
 	}
-	// The reader must be able to tell the conversation is waiting. This is the
-	// assertion that failed before the fix: the section did not exist at all.
 	if !strings.Contains(first, "## 未读消息（IOA）") {
 		t.Fatalf("first prompt hid the waiting conversation block:\n%s", first)
 	}
 	if !strings.Contains(first, "还有 1 条普通消息未展示") {
 		t.Fatalf("first prompt does not say a conversation is still waiting:\n%s", first)
 	}
-	// The notice block says how much of itself was cut, as before.
 	if !strings.Contains(first, "列 8/9 条") {
 		t.Fatalf("notice count line missing:\n%s", first)
 	}
-	// The cursor stops on the last rendered row: the ninth notice is still next.
 	if cursor := p.Store.NativeInboxCursor(participant); cursor != "n8" {
 		t.Fatalf("cursor = %q, want n8 (the last row that fit)", cursor)
 	}
@@ -95,8 +75,6 @@ func TestNativeInboxPartialNoticePrefixAnnouncesTheWaitingConversation(t *testin
 	}
 }
 
-// A conversation that is cut by its own row cap must still say so; the change
-// must not turn the section into an unbounded dump.
 func TestNativeInboxConversationCapStillBounded(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_gap_bulk")

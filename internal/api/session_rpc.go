@@ -1,14 +1,5 @@
 package api
 
-// Run-scoped native-session reads and the resume recovery step.
-//
-// The ledger is the authority for what Saker decided; the harness session is
-// the authority for what the model actually did. The controller keeps both, and
-// these endpoints expose the second one read-only (canonical history and the
-// native command menu) so an operator can reconstruct a run from the host's own
-// event store. A failed host read returns the reason and an empty list, never
-// "no events" as if the run had none.
-
 import (
 	"context"
 	"fmt"
@@ -23,9 +14,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// runNativeSession is the shared lookup for the two session reads: the run must
-// exist, the caller must be allowed to read it (same rule as the run journal),
-// and the host that owns its node must be reachable.
 func (s *Server) runNativeSession(w http.ResponseWriter, r *http.Request) (model.Run, bool) {
 	run, ok := s.Store.GetRun(r.PathValue("id"))
 	if !ok {
@@ -52,9 +40,6 @@ func (s *Server) runNativeSession(w http.ResponseWriter, r *http.Request) (model
 	return run, true
 }
 
-// authorizeRunRead is the run-visibility rule shared by the journal and the
-// native-session reads: support runs never exist for a session, and a
-// participant reads only its own direction's record.
 func (s *Server) authorizeRunRead(w http.ResponseWriter, r *http.Request, run model.Run) bool {
 	if !harnessSession(r) {
 		return true
@@ -70,9 +55,6 @@ func (s *Server) authorizeRunRead(w http.ResponseWriter, r *http.Request, run mo
 	return true
 }
 
-// runHistory is GET /api/runs/{id}/history?after_cursor=&limit=&session_id=. It relays the
-// host's canonical ListEvents page; the events are the host's proto JSON, kept
-// raw so a console renderer and an auditor see the same document.
 func (s *Server) runHistory(w http.ResponseWriter, r *http.Request) {
 	run, ok := s.runNativeSession(w, r)
 	if !ok {
@@ -128,9 +110,6 @@ func writeRunHistorySessionChanged(w http.ResponseWriter) {
 	})
 }
 
-// runCommands is GET /api/runs/{id}/commands: the native command menu of the
-// run's session. It is the console command panel's data source; it never runs a
-// command (a command is executed through the session's own shell/REPL).
 func (s *Server) runCommands(w http.ResponseWriter, r *http.Request) {
 	run, ok := s.runNativeSession(w, r)
 	if !ok {
@@ -155,14 +134,6 @@ func (s *Server) runCommands(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// resetGoneSession attempts the ResetSession recovery for a resume that hit a
-// host which no longer knows the recorded session. It returns the replacement
-// session id on success, or the reason it could not help.
-//
-// ResetSession itself requires the old session to exist, so the common
-// NOT_FOUND case still fails here — the point is that the control plane tries
-// the host's own recovery primitive once and records the outcome instead of
-// jumping straight to a fresh session silently.
 func (s *Server) resetGoneSession(ctx context.Context, run model.Run) (string, string) {
 	if run.SessionID == "" {
 		return "", "运行没有记录原生会话 id"
@@ -190,10 +161,6 @@ func (s *Server) resetGoneSession(ctx context.Context, run model.Run) (string, s
 	return outcome.Current, ""
 }
 
-// runMedia is GET /api/runs/{id}/media/{name}: one preserved medium (an image,
-// audio clip or document a message/tool_result carried) from the run's case.
-// aopexec.PreserveMedia wrote it below <case>/.saker/media, so the name is a
-// generated single path element — never a user path.
 func (s *Server) runMedia(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	name := r.PathValue("name")
@@ -220,9 +187,6 @@ func (s *Server) runMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	abs := filepath.Join(absDir, name)
-	// The generated name is already restricted, but containment is checked on
-	// the resolved path too: a junction/symlink is the one way a file could
-	// still point outside the case.
 	if rel, err := filepath.Rel(absDir, abs); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		writeErr(w, http.StatusForbidden, "路径越界")
 		return
@@ -249,18 +213,11 @@ func (s *Server) runMedia(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", ct)
 	}
 	if isSandboxedDocument(name) {
-		// A preserved SVG/HTML is attacker-influenced data: never let it run
-		// with the console's origin when the operator previews it.
 		w.Header().Set("Content-Security-Policy", "sandbox")
 	}
-	// ServeContent gives range requests for audio/video scrubbing without a
-	// second implementation.
 	http.ServeContent(w, r, name, info.ModTime(), f)
 }
 
-// isPlainMediaName accepts exactly the file-name shape PreserveMedia generates:
-// one path element of letters, digits, dot, dash and underscore. It rejects
-// separators, dot-segments and Windows device names by construction.
 func isPlainMediaName(name string) bool {
 	if name == "" || name == "." || name == ".." || len(name) > 255 {
 		return false
@@ -275,9 +232,6 @@ func isPlainMediaName(name string) bool {
 	return true
 }
 
-// mediaContentType maps the preserved extension to a preview type. It uses a
-// fixed table (not the OS registry) so two machines answer the same and an
-// unknown extension is a download, not a guessed document.
 func mediaContentType(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png":

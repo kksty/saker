@@ -19,17 +19,6 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
-// Opening a terminal is the second entry point for the same host failure the
-// connect retry covers: the socket comes up and then the host never sends the
-// open acknowledgement, because its own upstream work is stalled. On 2026-11-22
-// a console terminal read timed out at 3s while the host was in a stall burst
-// and the bridge had written nothing at all.
-//
-// The retry boundary is narrower than the connect one, because an open can leave
-// state on the host: it stops at the first frame the host sends, at any answer
-// (error frame, closed stream, refusal), and at the caller's cancellation. What
-// it may repeat is only the case where the caller has received nothing and the
-// attempt died on a transport timeout.
 func TestTerminalOpenRetriesASilentHost(t *testing.T) {
 	var mu sync.Mutex
 	opens := 0
@@ -44,7 +33,7 @@ func TestTerminalOpenRetriesASilentHost(t *testing.T) {
 		n := opens
 		mu.Unlock()
 		if n == 1 {
-			return // the first host says nothing at all
+			return
 		}
 		writePTY(t, conn, stream, &pty.ProtocolMessage{Message: &pty.ProtocolMessage_Opened{
 			Opened: &pty.Opened{StreamId: stream}}})
@@ -66,9 +55,6 @@ func TestTerminalOpenRetriesASilentHost(t *testing.T) {
 	}
 }
 
-// A frame ends the retry window even when the attempt then times out: the host
-// has already started something for this stream, and a second open would
-// duplicate it.
 func TestTerminalOpenStopsOnceAFrameArrives(t *testing.T) {
 	var mu sync.Mutex
 	opens := 0
@@ -83,7 +69,6 @@ func TestTerminalOpenStopsOnceAFrameArrives(t *testing.T) {
 		mu.Unlock()
 		writePTY(t, conn, stream, &pty.ProtocolMessage{Message: &pty.ProtocolMessage_Output{
 			Output: &pty.Output{StreamId: stream, Data: []byte("booting")}}})
-		// …and never acknowledge the open.
 	})
 	defer hub.server.Close()
 
@@ -96,19 +81,11 @@ func TestTerminalOpenStopsOnceAFrameArrives(t *testing.T) {
 	mu.Lock()
 	got := opens
 	mu.Unlock()
-	// The observable boundary is server-side: the host received exactly one
-	// open, because the frame it sent ended the retry window. A retry before
-	// any frame arrived (a stalled *dial* on this host) is allowed and does not
-	// reach the host at all.
 	if got != 1 {
 		t.Fatalf("opens = %d, want 1 (a frame ended the retry window)", got)
 	}
 }
 
-// A refusal is the host answering "no", so it is final: retrying would only
-// delay the console's error line. The refusal is injected rather than produced
-// by a closed port: under a stall this host also swallows the SYN of a closed
-// port, and the test would then be measuring the stall, not the rule.
 func TestTerminalOpenDoesNotRetryARefusedHost(t *testing.T) {
 	var attempts int32
 	defer setDialTermWSForTest(func(context.Context, string, http.Header) (*ws.Conn, error) {
@@ -134,14 +111,12 @@ func TestTerminalOpenDoesNotRetryARefusedHost(t *testing.T) {
 	}
 }
 
-// setDialTermWSForTest swaps the terminal handshake dial and returns a restore.
 func setDialTermWSForTest(fn func(context.Context, string, http.Header) (*ws.Conn, error)) func() {
 	prev := dialTermWS
 	dialTermWS = fn
 	return func() { dialTermWS = prev }
 }
 
-// writePTY sends one PTY message from the host side of a test socket.
 func writePTY(t *testing.T, conn *ws.Conn, stream string, msg *pty.ProtocolMessage) {
 	t.Helper()
 	payload, err := anypb.New(msg)

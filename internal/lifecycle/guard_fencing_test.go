@@ -59,8 +59,6 @@ func TestRecoveryDoesNotApplyStaleSnapshotAfterRunOrStatusChanges(t *testing.T) 
 	}
 }
 
-// The idle guard is the real automatic stop: it must name itself as the stop
-// actor, not leave the direction looking like a bare failure.
 func TestIdleGuardStampsItsStopActor(t *testing.T) {
 	h := newHarness(t)
 	in := h.createIntent(t, "stuck")

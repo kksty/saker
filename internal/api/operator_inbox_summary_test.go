@@ -17,8 +17,6 @@ func summaryCategory(t *testing.T, summary operatorInboxSummary, kind string) op
 	return operatorInboxCategory{}
 }
 
-// The badge and the detail list must describe the same data: the count of a
-// category is the number of items the detail view lists, always.
 func TestInboxSummaryCountsEqualListedItems(t *testing.T) {
 	auth := []model.OperatorRequest{{ID: "or_1", Action: "扩展范围"}, {ID: "or_2", Action: "确认资产"}}
 	handoff := []operatorInboxHandoff{{IntentID: "in_1", Title: "等待凭据"}, {IntentID: "in_2", Title: "等待授权"}}
@@ -43,7 +41,6 @@ func TestInboxSummaryCountsEqualListedItems(t *testing.T) {
 	if sum != summary.Total {
 		t.Fatalf("categories sum to %d, total says %d", sum, summary.Total)
 	}
-	// Every class carries the id the detail view opens.
 	for _, kind := range []string{"authorization", "handoff", "acceptance", "warning"} {
 		category := summaryCategory(t, summary, kind)
 		if category.State != inboxStateOK {
@@ -55,16 +52,12 @@ func TestInboxSummaryCountsEqualListedItems(t *testing.T) {
 			}
 		}
 	}
-	// The guardrail lists sessions, not calls: one id per session holding a
-	// pending approval, while the count stays the host's.
 	guardrailCategory := summaryCategory(t, summary, "guardrail")
 	if guardrailCategory.Count != 3 || len(guardrailCategory.Items) != 2 {
 		t.Fatalf("guardrail = %d over %d sessions", guardrailCategory.Count, len(guardrailCategory.Items))
 	}
 }
 
-// An unknown answer must never read as "nothing to do": the console renders the
-// state, not 0.
 func TestInboxSummaryMarksUnreadableCategories(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -88,7 +81,6 @@ func TestInboxSummaryMarksUnreadableCategories(t *testing.T) {
 			if category.Reason == "" && tc.view.Reason != "" {
 				t.Fatalf("reason %q was dropped", tc.view.Reason)
 			}
-			// The other classes are local reads and still say what they hold.
 			for _, kind := range []string{"authorization", "handoff", "acceptance", "warning"} {
 				if got := summaryCategory(t, summary, kind); got.State != inboxStateNone {
 					t.Fatalf("%s state = %q", kind, got.State)

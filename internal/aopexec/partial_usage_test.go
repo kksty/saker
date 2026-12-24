@@ -35,8 +35,6 @@ func TestPerCallUsageWithoutCountersIsStillRecorded(t *testing.T) {
 	}
 }
 
-// Some usage records report cache counters without a request count or token
-// totals. Those counters are measured usage and must retain their provenance.
 func TestCacheOnlyUsageIsKnown(t *testing.T) {
 	for _, tc := range []struct {
 		kind   string

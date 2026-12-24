@@ -12,9 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Degraded start (D101): the console serves while the local host's provider is
-// not ready, but dispatch into that host is refused with one actionable error
-// instead of a run that dies in milliseconds inside the harness.
 func TestDegradedLocalHostRefusesDispatch(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -50,10 +47,6 @@ func TestDegradedLocalHostRefusesDispatch(t *testing.T) {
 	})
 }
 
-// The commander is a purpose run on the same local host, so D101's gate must
-// cover it too: dispatching a round while the host is restarting burned a
-// failed round whose harness error ("agent provider is nil") told the operator
-// nothing actionable (D111).
 func TestCommanderRefusesAnUnreadyLocalHost(t *testing.T) {
 	s, ex, st := newCommanderServer(t)
 	s.LocalNode = "local"

@@ -38,8 +38,6 @@ func TestManifestSettersRestoreStateOnWriteFailure(t *testing.T) {
 					}
 					blocker = path
 				}
-				// A directory fails consistently on Windows and Unix, including when
-				// the test is run by a user that can bypass file permission bits.
 				if err := os.Mkdir(blocker, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -75,7 +73,6 @@ func TestManifestSettersRestoreStateOnWriteFailure(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				// A later successful save must not commit a previously rejected edit.
 				if err := p.SetPaused(p.IsPaused()); err != nil {
 					t.Fatal(err)
 				}
@@ -108,8 +105,6 @@ func TestFailedManifestWritesLeaveImmutableIdentityUntouched(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for i := 0; i < 1000; i++ {
-			// The hub and dispatchers read these immutable identity fields without
-			// p.mu. A rollback may only restore mutable settings, not the struct.
 			if p.ID != id || p.Name != name || p.Created != created {
 				t.Error("failed settings save changed project identity")
 			}

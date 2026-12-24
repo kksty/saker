@@ -2,21 +2,6 @@ import * as React from 'react'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { cn } from '@cyber/theme'
 
-/**
- * 触屏上的一次 tap 与桌面点击不是一回事（2026-11-24，与 `f7de1890` 的账本
- * 计数面板同一套处理）：Firefox 里手指点按可能根本不送 `click`，也可能送两次
- * （连点被当成双击）。Radix 的 Trigger 只在 `click` 上开合：
- * `node_modules/@radix-ui/react-popover/dist/index.mjs:110` 是
- * `onClick: composeEventHandlers(props.onClick, context.onOpenToggle)`。
- * 于是触摸下会「点一次没反应」，或者「开了又立刻关」。
- *
- * 这里在库里统一兜住，四个调用点（图谱「视图」、项目「更多」、通信「更多」、
- * 「状态说明」）不必各写一遍：
- *   - `pointerType === 'touch'` 的按下即开合（一次 tap 只来一次 pointerdown）；
- *   - 随后 700ms 内补来的 click 一并忽略，否则会被取反回去。
- * `onClick` 里 `preventDefault()` 能挡住 Radix 自己的开合：它用
- * `composeEventHandlers` 组合，内部处理器看 `event.defaultPrevented` 决定要不要跑。
- */
 export const TOUCH_CLICK_GUARD_MS = 700
 
 interface PopoverState {
@@ -26,10 +11,6 @@ interface PopoverState {
 
 const PopoverStateContext = React.createContext<PopoverState | null>(null)
 
-/**
- * 受控根：外壳自己持有开合，Trigger 才能在 pointerdown 里开合而不绕过 Radix。
- * 调用点没传 `open` 时退化成内部状态，行为与之前一致。
- */
 function Popover({
   open,
   defaultOpen,
@@ -58,7 +39,6 @@ const PopoverTrigger = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Trigger>
 >(({ onPointerDown, onClick, ...props }, ref) => {
   const state = React.useContext(PopoverStateContext)
-  // 最近一次触摸按下的时刻；0 表示这一轮还没按过（鼠标点击走原路）。
   const touchAt = React.useRef(0)
 
   return (
@@ -72,7 +52,6 @@ const PopoverTrigger = React.forwardRef<
         state.onToggle(!state.open)
       }}
       onClick={(event) => {
-        // 按下已经开合过：同一次 tap 补来的 click（一到两次）不能再取反。
         if (Date.now() - touchAt.current < TOUCH_CLICK_GUARD_MS) {
           event.preventDefault()
           return

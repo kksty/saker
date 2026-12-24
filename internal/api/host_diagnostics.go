@@ -1,30 +1,5 @@
 package api
 
-// On-demand, read-only host diagnostics.
-//
-// The nodes page shows one expandable「本机诊断」panel next to the local host
-// detail. It is opened by the operator, never polled, and performs two bounded
-// reads against the Hub endpoint Saker already supervises:
-//
-//  1. Saker's own process build (runtime/debug.ReadBuildInfo: module version,
-//     VCS revision, dirty flag, Go version, build tags). This is the "实际构建"
-//     layer the console can compare with the other two.
-//  2. Hub self-report: SystemService.GetStatus (version, config loaded, LLM
-//     availability, agent count).
-//  3. Product declaration: GET /api/manifest (Hub only).
-//
-// The scan node is deliberately out of these reads: it serves no /api/manifest
-// and has no self-reported-version endpoint (docs/06 §4 found zero route hits
-// in the scan binary). The Hub's version and declaration must never be copied
-// onto the scan, so the response carries an explicit scan scope that says both
-// stay unknown.
-//
-// Nothing here feeds readiness: Host.Ready() and CheckLocalHost() are untouched
-// (docs/06 §4.3). A failed read only changes this panel, one layer at a time; a
-// read that answered but omitted the version keeps the version unknown instead
-// of guessing, and no configuration path, credential or raw configuration is
-// ever included (the aop client does not even decode config_path).
-
 import (
 	"context"
 	"debug/buildinfo"
@@ -37,24 +12,15 @@ import (
 	"github.com/kksty/saker/internal/aop"
 )
 
-// scanDiagnosticNote is the fixed explanation attached to the scan scope: both
-// Hub-side reads are about the Hub process, not about the scan node.
 const scanDiagnosticNote = "scan 节点不提供 /api/manifest，也没有自报版本的只读接口；上面的 Hub 版本与产品声明只代表 Hub，不能当作 scan 的版本或能力。"
 
-// diagnosticProblem is one layer's failure or unknown-field note. Reason is
-// fixed per Code, so host output (paths, credentials) cannot leak through it.
 type diagnosticProblem struct {
-	// Code is the contract value: unreachable, timeout, unauthorized,
-	// endpoint_missing, version_empty, decode_failed, rejected, or
-	// host_unavailable when this instance has no local AOP host to read.
 	Code        string `json:"code"`
 	Reason      string `json:"reason"`
 	HTTPStatus  int    `json:"http_status,omitempty"`
 	ConnectCode string `json:"connect_code,omitempty"`
 }
 
-// sakerBuildDiagnostic is layer 1: the build the running Saker process reports
-// for itself. Available is false only when the Go runtime has no build info.
 type sakerBuildDiagnostic struct {
 	Available bool               `json:"available"`
 	Source    string             `json:"source"`
@@ -67,9 +33,6 @@ type sakerBuildDiagnostic struct {
 	Problem   *diagnosticProblem `json:"problem,omitempty"`
 }
 
-// hubStatusDiagnostic is layer 2: SystemService.GetStatus. Pointer fields are
-// nil when the Hub did not report them (proto JSON omits unpopulated values),
-// so the console shows「未知」instead of inventing false.
 type hubStatusDiagnostic struct {
 	Available           bool               `json:"available"`
 	Source              string             `json:"source"`
@@ -83,9 +46,6 @@ type hubStatusDiagnostic struct {
 	Problem             *diagnosticProblem `json:"problem,omitempty"`
 }
 
-// manifestDiagnostic is layer 3: the Hub's product declaration. Scope is always
-// "hub": the scan node has no such route, so this declaration never speaks for
-// the scan.
 type manifestDiagnostic struct {
 	Available    bool                     `json:"available"`
 	Source       string                   `json:"source"`
@@ -97,18 +57,12 @@ type manifestDiagnostic struct {
 	Problem      *diagnosticProblem       `json:"problem,omitempty"`
 }
 
-// scanDiagnosticScope states what these Hub-side reads do not say about the
-// scan node. Both flags are constants: there is no scan version endpoint and no
-// scan manifest route to read, so "unknown" is the only honest value.
 type scanDiagnosticScope struct {
 	ManifestAvailable bool   `json:"manifest_available"`
 	VersionKnown      bool   `json:"version_known"`
 	Note              string `json:"note"`
 }
 
-// hostDiagnosticsResponse is GET /api/nodes/host/diagnostics. CheckedAt is the
-// read time; every layer carries its own source and problem so a reader can
-// tell "what was read, when, and why a field is unknown".
 type hostDiagnosticsResponse struct {
 	Disk      map[string]sakerBuildDiagnostic `json:"disk"`
 	Saved     modelIdentity                   `json:"saved"`
@@ -121,10 +75,6 @@ type hostDiagnosticsResponse struct {
 	Scan      scanDiagnosticScope             `json:"scan"`
 }
 
-// hostDiagnostics is GET /api/nodes/host/diagnostics: one on-demand, read-only
-// snapshot of the three diagnostic layers above. Both Hub reads share one
-// hostReadTimeout budget, so a dead endpoint fails in five seconds instead of
-// hanging the panel.
 func (s *Server) hostDiagnostics(w http.ResponseWriter, r *http.Request) {
 	node := s.localNode()
 	view := hostDiagnosticsResponse{
@@ -160,7 +110,6 @@ func (s *Server) hostDiagnostics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// One budget for both reads: the panel must not hang twice the read limit.
 	ctx, cancel := context.WithTimeout(r.Context(), hostReadTimeout)
 	defer cancel()
 	client := aop.New(base, token)
@@ -186,8 +135,6 @@ func (s *Server) hostDiagnostics(w http.ResponseWriter, r *http.Request) {
 	view.Manifest.Capabilities = manifest.Capabilities
 	view.Manifest.Profiles = manifest.Profiles
 	if manifestErr != nil {
-		// An answered manifest without a version still proves the declaration
-		// was read; only that field is unknown.
 		view.Manifest.Available = aop.DiagnosticKind(manifestErr) == aop.DiagnosticEmptyVersion
 		view.Manifest.Problem = diagnosticProblemOf(manifestErr)
 	} else {
@@ -197,11 +144,6 @@ func (s *Server) hostDiagnostics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// sakerProcessBuild reads Saker's own build identity from the running process.
-// debug.ReadBuildInfo reports the executable that actually launched this
-// process (module version plus VCS settings when built with git metadata), so a
-// development binary honestly shows "(devel)" and no revision rather than a
-// release version from a file somewhere on disk.
 func sakerProcessBuild() sakerBuildDiagnostic {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -222,7 +164,6 @@ type modelIdentity struct {
 	Model     string `json:"model,omitempty"`
 }
 
-// Only project the allowlisted metadata. File errors include private paths.
 func diskBuild(path string) sakerBuildDiagnostic {
 	const source = "debug/buildinfo.ReadFile"
 	if path != "" {
@@ -255,9 +196,6 @@ func projectBuild(info *debug.BuildInfo, source string) sakerBuildDiagnostic {
 	return out
 }
 
-// diagnosticProblemOf reduces one classified aop failure to the console's
-// fixed-code problem. The aop layer never carries host response text, so this
-// cannot expose a configuration path or credential.
 func diagnosticProblemOf(err error) *diagnosticProblem {
 	var failure *aop.DiagnosticError
 	if !errors.As(err, &failure) {
@@ -271,9 +209,6 @@ func diagnosticProblemOf(err error) *diagnosticProblem {
 	}
 }
 
-// diagnosticReason is the operator-facing sentence for one failure kind. The
-// kinds stay distinct because the fix differs: start the host, add permission,
-// upgrade the build, or accept that the field is unknown.
 func diagnosticReason(failure *aop.DiagnosticError) string {
 	switch failure.Kind {
 	case aop.DiagnosticUnreachable:

@@ -21,14 +21,10 @@ type focusFixture struct {
 	unrelated   model.Fact
 }
 
-// focusFixtures builds one task whose hot/warm/cold rows all come from recorded
-// references, never from titles or prose.
 func focusFixtures(t *testing.T) *focusFixture {
 	t.Helper()
 	s := ledger(t)
 	t.Cleanup(func() { _ = s.Close() })
-	// The provenance fact is produced by an earlier direction; a fact cannot be
-	// its own producer's premise (the structured graph check rejects that).
 	root, err := s.CreateIntent(model.Intent{Title: "root"})
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +61,6 @@ func focusFixtures(t *testing.T) *focusFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The ancestor's own FromFactIDs make `provenance` part of the task's
-	// recorded source chain, which is how TaskSources reaches it.
 	if _, err := s.UpdateIntent(ancestor.ID, func(in *model.Intent) {
 		in.FromFactIDs = []string{provenance.ID}
 	}); err != nil {
@@ -146,8 +140,6 @@ func TestFocusClassifiesByRecordedReference(t *testing.T) {
 	if row := byID[f.unrelated.ID]; row.Temperature != FocusCold || len(row.Reasons) != 0 {
 		t.Fatalf("unrelated row = %s %v, want cold with no reason", row.Temperature, row.Reasons)
 	}
-	// Ordering is stable: hot first, then warm, then cold, id ascending inside a
-	// temperature. A stable order is what makes the cursor chain safe.
 	rank := map[string]int{FocusHot: 0, FocusWarm: 1, FocusCold: 2}
 	for i := 1; i < len(rows); i++ {
 		prev, cur := rows[i-1], rows[i]
@@ -186,8 +178,6 @@ func TestUnrelatedNewFactsDoNotEvictOldHotPrerequisite(t *testing.T) {
 	if hot != 3 {
 		t.Fatalf("hot count = %d, want 3 (required/pinned/reference)", hot)
 	}
-	// Nothing was deleted and nothing was capped: the projection still contains
-	// every fact (6 fixture facts + 200 noise rows).
 	if len(rows) != 206 {
 		t.Fatalf("projection length = %d, want all 206 facts", len(rows))
 	}
@@ -214,7 +204,6 @@ func TestColdLayerKeepsOldFactsQueryable(t *testing.T) {
 	if first.Total != first.Cold {
 		t.Fatalf("cold total = %d, cold count = %d", first.Total, first.Cold)
 	}
-	// Walk the cold layer to the end: old facts are always reachable.
 	seen := map[string]bool{}
 	q := FocusQuery{Intent: f.task.ID, Layer: FocusCold, Limit: 10}
 	for {
@@ -241,9 +230,6 @@ func TestColdLayerKeepsOldFactsQueryable(t *testing.T) {
 	}
 }
 
-// A focus row must say how wide the observation was. Without the recorded
-// scope a reader sees only a summary and a host, and the route-level
-// observation reads like a host-wide premise (f_hmt5k3s).
 func TestFocusRowCarriesTheRecordedScope(t *testing.T) {
 	s := ledger(t)
 	t.Cleanup(func() { _ = s.Close() })
@@ -308,7 +294,6 @@ func TestFocusMissingAndWithdrawnPremisesAreExplicit(t *testing.T) {
 	if row := byID[ok.ID]; row.Missing || row.Withdrawn || row.RecordVersion == nil {
 		t.Fatalf("recorded premise row = %+v", row)
 	}
-	// The recorded version must be the snapshot's, not a fabricated zero.
 	if want := versions[ok.ID]; byID[ok.ID].RecordVersion == nil || *byID[ok.ID].RecordVersion != want {
 		t.Fatalf("record version = %v, want %d", byID[ok.ID].RecordVersion, want)
 	}
@@ -355,7 +340,6 @@ func TestFocusPagesStayFrozenWhileFactsChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := append([]FocusFact{}, first.Facts...)
-	// Mutate the same snapshot's records after the first page was cut.
 	if _, err := s.UpdateFact(ids[3], func(f *model.Fact) { f.Doc = "changed" }); err != nil {
 		t.Fatal(err)
 	}
@@ -430,10 +414,6 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
-// A route-level observation is a hot neighbour of the same route, not of the
-// whole host. Before same_recorded_scope, a worker on /api/x saw every record
-// sharing the host as "same entity" and had to re-read the host's history to
-// find the one path it was actually testing.
 func TestFocusSurfacesTheSameRecordedScope(t *testing.T) {
 	s := ledger(t)
 	t.Cleanup(func() { _ = s.Close() })

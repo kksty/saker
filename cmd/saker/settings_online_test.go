@@ -13,8 +13,6 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// Without a managed local host the console must still probe the saved
-// connection directly (audit instance / console-only deployment).
 func TestCheckModelFallsBackToSelfProbeWithoutHost(t *testing.T) {
 	gateway := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {

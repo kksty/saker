@@ -134,9 +134,6 @@ func TestNewRequiresAllParts(t *testing.T) {
 	}
 }
 
-// A length-capped completion is a prefix, not an answer. Reporting it as a
-// generic parse failure sent the decider into a retry loop against the same cap;
-// the error has to name the cap.
 func TestChatReportsATruncatedCompletion(t *testing.T) {
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -161,9 +158,6 @@ func TestChatReportsATruncatedCompletion(t *testing.T) {
 	}
 }
 
-// Zero max_tokens is "not set": the request must omit the field so the
-// provider's model limit applies, exactly like a harness run without
-// --max-tokens. A hardcoded cap here is what made the two disagree.
 func TestChatOmitsMaxTokensWhenUnset(t *testing.T) {
 	var raw map[string]any
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,3 @@
-// Package retrieval owns the shared read contract for commander, workers and
-// console. It retrieves recorded state; it does not choose an attack strategy.
 package retrieval
 
 import (
@@ -55,31 +53,19 @@ type PageInfo struct {
 }
 
 type FactQuery struct {
-	Session bool   `json:"session,omitempty"`
-	Mode    string `json:"mode,omitempty"`
-	Q       string `json:"q,omitempty"`
-	Kind    string `json:"kind,omitempty"`
-	Intent  string `json:"intent,omitempty"`
-	// Status selects by the only state a fact records: active (not withdrawn)
-	// or withdrawn. Empty means every row. An unknown value is a request error,
-	// never an empty page.
+	Session   bool   `json:"session,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Q         string `json:"q,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Intent    string `json:"intent,omitempty"`
 	Status    string `json:"status,omitempty"`
 	Tag       string `json:"tag,omitempty"`
 	Cursor    string `json:"-"`
 	Limit     int    `json:"-"`
 	Ascending bool   `json:"ascending,omitempty"`
-	// Sort reorders the matched rows before paging. Only "severity" is
-	// accepted; empty keeps the existing relevance/time order. The rank is the
-	// server's (model.SeverityRank), so the console never defines its own
-	// weights. The cursor carries the query, so pages cannot mix orders.
-	Sort string `json:"sort,omitempty"`
+	Sort      string `json:"sort,omitempty"`
 }
 
-// AppliedQuery echoes the filters and ordering a fact read actually applied.
-// It is returned with the page so a reader never has to remember which of the
-// query parameters were accepted or silently lost. For lexical reads Order is
-// oldest/newest (the time tie-break); semantic and hybrid reads reject sort and
-// order and report their ranking mode instead.
 type AppliedQuery struct {
 	Q      string `json:"q"`
 	Kind   string `json:"kind"`
@@ -91,9 +77,6 @@ type AppliedQuery struct {
 	Order  string `json:"order"`
 }
 
-// echo renders the effective read shape for the given mode. mode is passed in
-// by the caller because the zero FactQuery.Mode is the lexical read, while a
-// direct SemanticFacts call with an empty Mode still runs semantic ranking.
 func (q FactQuery) echo(mode string) *AppliedQuery {
 	order := "newest"
 	sort := q.Sort
@@ -117,23 +100,11 @@ func (q FactQuery) echo(mode string) *AppliedQuery {
 }
 
 type FactPage struct {
-	Search  *SearchStatus          `json:"search,omitempty"`
-	Matches map[string]SearchMatch `json:"matches,omitempty"`
-	Facts   []model.Fact           `json:"facts"`
-	// DeclaredEvidence carries a fact's read-side evidence summary when it
-	// retains a resolvable-file declaration path set without confirmed complete
-	// preservation. Only the context survey fills it: there the facts' raw
-	// pending_evidence field is cleared so the retained set is never presented
-	// as a list of unregistered paths. Each entry's declared_evidence is the
-	// size of that retained set (not a pending count), and evidence is the
-	// registered count. It does not cover citations without a registered
-	// original (missing files, URLs, artifacts): those stay on each fact row as
-	// refs.
+	Search           *SearchStatus                    `json:"search,omitempty"`
+	Matches          map[string]SearchMatch           `json:"matches,omitempty"`
+	Facts            []model.Fact                     `json:"facts"`
 	DeclaredEvidence map[string]model.EvidenceReadout `json:"declared_evidence,omitempty"`
-	// Query is the effective filter/ordering echo for this page. It is set for
-	// every read built by Facts/SemanticFacts; working-context survey pages get
-	// the same echo so a reader can see that no user query narrowed them.
-	Query *AppliedQuery `json:"query,omitempty"`
+	Query            *AppliedQuery                    `json:"query,omitempty"`
 	PageInfo
 }
 
@@ -150,8 +121,6 @@ func read(s *store.Store, token, key string) (store.DB, cursor, error) {
 	return db, c, e
 }
 
-// Terms are ANDed, with title/summary weighting; independent terms no longer
-// require one contiguous substring. Exact IDs and explicit tags remain usable.
 func TextScore(q, title, summary, doc string) (int, bool) {
 	return textScore(strings.Fields(strings.ToLower(q)), title, summary, doc)
 }
@@ -177,16 +146,11 @@ func textScore(terms []string, title, summary, doc string) (int, bool) {
 	return score, true
 }
 
-// Fact status selectors accepted by ?status=. A fact carries exactly one
-// recorded state beyond its claim — withdrawn — so the filter has two values.
 const (
 	FactStatusActive    = "active"
 	FactStatusWithdrawn = "withdrawn"
 )
 
-// factStatusFilter maps the ?status= selector to a predicate. nil means "no
-// filter". An unknown selector is an error: a typo must not read as "the
-// ledger holds no such facts".
 func factStatusFilter(status string) (func(model.Fact) bool, error) {
 	switch status {
 	case "":
@@ -243,18 +207,10 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 	rows := []ranked{}
 	terms := strings.Fields(strings.ToLower(q.Q))
 	for i := range facts {
-		// Match and score the frozen snapshot row, not the session projection:
-		// masking clears a row's text and tags, and filtering the masked copy
-		// would shrink the match set mid-pagination and drop withheld hits from
-		// total. The returned row still follows current visibility through facts.
 		o := &original[i]
 		if q.Kind != "" && o.Kind != q.Kind || q.Intent != "" && o.IntentID != q.Intent {
 			continue
 		}
-		// Status is part of the snapshot query too. Filtering it against the
-		// current projection after a cursor was taken would shrink the matched
-		// set mid-pagination and skip rows whose state changed; the returned
-		// row still carries current visibility through facts.
 		if matchStatus != nil && !matchStatus(*o) {
 			continue
 		}
@@ -280,8 +236,6 @@ func Facts(s *store.Store, q FactQuery) (FactPage, error) {
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if q.Sort == "severity" {
-			// Severity is a sort key too: read it from the frozen row so a
-			// masked row keeps its rank position instead of sliding to the end.
 			if ra, rb := model.SeverityRank(original[a.index].Severity), model.SeverityRank(original[b.index].Severity); ra != rb {
 				return ra > rb
 			}
@@ -390,13 +344,6 @@ func Changes(s *store.Store, token string, limit int, since uint64) (ChangePage,
 			c.Version = live
 		}
 	case since > 0:
-		// A content-only probe from a snapshot the caller already holds. Only
-		// ledger *content* rows live in the versions table: run/message
-		// bookkeeping advances the durable seq without a versions row, so using
-		// the raw watermark for "the graph changed" would report changes that
-		// never touched a node. A snapshot from another epoch or from ahead of
-		// this ledger has no usable seq; report the current window instead of
-		// inventing an empty one, and let the caller reload on the epoch change.
 		if since <= live.Seq {
 			c.After = since
 		}

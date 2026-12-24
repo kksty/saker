@@ -5,9 +5,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 
-// FA2 (task-14) DOM-level tests for the data-dense pages: list semantics,
-// accessible status regions, the deferred-rendering rule, and the modern filter
-// field semantics. Styling itself is asserted by the source contract suite.
 let server: Awaited<ReturnType<typeof createTestServer>>
 let renderer: ReactTestRenderer | undefined
 let Workers: any, Traffic: any, ConfirmProvider: any, api: any
@@ -92,8 +89,6 @@ test('the worker roster is a list with a counted live region, modern search fiel
   assert.ok(list, 'roster must be an accessible list')
   const rows = list.findAllByType('li')
   assert.equal(rows.length, 12, 'every worker row is a list item')
-  // Guide `defer-rendering-heavy-content`: the first viewport stays uncontained,
-  // only the rows below it are skipped.
   assert.ok(!String(rows[0].props.className ?? '').includes('content-visibility'), 'first rows must not defer')
   assert.match(String(rows[6].props.className), /\[content-visibility:auto\]/, 'tail rows must defer rendering')
   assert.match(String(rows[6].props.className), /\[contain-intrinsic-size:auto_/, 'deferred rows need a placeholder size')

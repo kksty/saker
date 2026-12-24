@@ -66,8 +66,6 @@ func TestTaskContextAPIUsesVersionCASAndRunOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Operator (console credential, no run identity) edits with the version it
-	// read. A stale edit is a conflict, not a silent overwrite.
 	if rec := call(t, s, http.MethodPut, "/api/intents/"+in.ID+"/context", map[string]any{
 		"version": 0, "references": []string{ref.ID}, "pins": []string{}, "entities": []string{"host:10.0.0.5"},
 	}); rec.Code != http.StatusOK {
@@ -84,8 +82,6 @@ func TestTaskContextAPIUsesVersionCASAndRunOwnership(t *testing.T) {
 		t.Fatalf("unknown reference = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// A participant may update its own direction while its run holds it, and
-	// nothing else.
 	if _, _, err := p.Store.StartIntentRun(in.ID, "local", "", model.Run{}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +109,6 @@ func TestTaskContextAPIUsesVersionCASAndRunOwnership(t *testing.T) {
 	}); rec.Code != http.StatusConflict {
 		t.Fatalf("stale holder = %d %s", rec.Code, rec.Body.String())
 	}
-	// The edits are ledger state, not a message or a fact.
 	if len(p.Store.Snapshot().Facts) != 1 {
 		t.Fatal("context editing created a fact")
 	}

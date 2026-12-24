@@ -9,8 +9,6 @@ export function sumCounts(counts: (number | undefined)[]) {
   return total
 }
 
-// The board count covers all intents. Its running rows are a bounded list,
-// so node matches in a partial response only establish a lower bound.
 export type FleetLane = FleetProject & { runningLimited?: boolean }
 
 export function fleetLane(project: FleetProject, node: string): FleetLane {
@@ -43,7 +41,6 @@ export function cumulativeTokens({ usage }: Pick<FleetProject, 'usage'>) {
 }
 
 export function capacityReading(board: Pick<BoardView, 'capacity' | 'runs'>, project?: Pick<ProjectInfo, 'max_runs_effective'>) {
-  // Keep the lifecycle's pair together. Older servers only expose the ledger count.
   return board.capacity ?? { running: board.runs.running, limit: project?.max_runs_effective, free: undefined }
 }
 
@@ -66,8 +63,6 @@ export function orderProjects(projects: ProjectInfo[], order: string) {
   return projects
 }
 
-// Fleet sends sparse, per-node minute buckets. Align to its snapshot clock,
-// including the current minute even when the user's clock has drifted.
 export function minuteUsage(projects: Pick<FleetProject, 'token_series'>[], snapshot: string, minutes: number, node: string) {
   const end = Math.floor(Date.parse(snapshot) / 60_000)
   if (!Number.isFinite(end) || ![30, 60, 180].includes(minutes)) return undefined

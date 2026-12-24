@@ -1,10 +1,5 @@
 package api
 
-// The boot reattachment probe is the only part of the feature that talks to a
-// real host. The seam tests pin the settlement logic, but they replace the probe
-// itself; this acceptance runs one real turn on a real harness and then reads the
-// session's canonical timeline through the same code path boot uses.
-
 import (
 	"context"
 	"fmt"
@@ -19,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/host"
 )
 
-// probeHostExec is an executor plus the terminal endpoint lookup the hub's node
-// router normally provides, so probeTrackedSession can dial the host it just ran.
 type probeHostExec struct {
 	*aopexec.Executor
 	endpoint, token, agent string
@@ -76,9 +69,6 @@ func TestProbeTrackedSessionReadsARealHostTimeline(t *testing.T) {
 		t.Fatalf("turn left no tracked session pointer: %+v ok=%v", loc, ok)
 	}
 
-	// Boot re-reads the session from the start when the committed cursor is
-	// already past the terminal; probe with an empty cursor here for the same
-	// full view and require a real terminal.
 	got, finalized, _, err := s.probeTrackedSession(ctx, aopexec.SessionInfo{
 		Session: loc.Session, URL: h.Endpoint(), Agent: h.Agent(), Turn: loc.Turn,
 	})

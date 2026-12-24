@@ -13,19 +13,11 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A park is our decision: it stops the run without spending an attempt
-// (D19/D52) and settles the direction as parked, so neither the pump nor the
-// scheduler immediately starts the same work again. Retry is the explicit way
-// to clear the stop and start a new run.
 func TestParkParksTheDirection(t *testing.T) {
 	s, _, in := newSteerServer(t)
-	// The retry below starts another blocking run; let it finish before the
-	// temp dir is removed, or Windows refuses to delete the open run log.
 	t.Cleanup(func() {
 		s.CancelAll()
 		s.WaitIdle(5 * time.Second)
-		// WaitIdle drops the cancel entry just before dispatch closes the run
-		// log; Windows needs the handle gone before TempDir's RemoveAll.
 		time.Sleep(250 * time.Millisecond)
 	})
 	prevRun := in.RunID
@@ -42,7 +34,6 @@ func TestParkParksTheDirection(t *testing.T) {
 			t.Fatalf("park run = %+v", run)
 		}
 	}
-	// An explicit retry is what clears the stop and starts a new run.
 	runID, err := s.RetryIntent(in.ID, "换入口再试", false)
 	if err != nil || runID == "" {
 		t.Fatalf("retry = %q, %v", runID, err)
@@ -69,8 +60,6 @@ func TestReopenRefusesALiveRun(t *testing.T) {
 	}
 }
 
-// The retry brief must carry the previous failure; otherwise the new run walks
-// the same dead end with no idea why it died last time.
 func TestRetryBriefCarriesTheLastFailure(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -81,14 +70,10 @@ func TestRetryBriefCarriesTheLastFailure(t *testing.T) {
 	s := New(st, ex, dir, filepath.Join(dir, "cases"))
 	in, _ := st.CreateIntent(model.Intent{Title: "失败过", Description: "d"})
 	prev, _ := st.AddRun(model.Run{IntentID: in.ID, Node: "local", Status: model.RunFailed, StopReason: "provider_auth"})
-	// AddRun stamps every row running; the fixture has to settle it explicitly or
-	// the history index (which lists settled runs only) would hide the very
-	// failure this test is about.
 	if _, err := st.UpdateRun(prev.ID, func(r *model.Run) { r.Status = model.RunFailed }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
-		// The settlement of a failed run: pending with the failure recorded.
 		i.RunID = prev.ID
 		i.Attempts = 1
 		i.StoppedReason = "运行失败：provider_auth"
@@ -98,8 +83,6 @@ func TestRetryBriefCarriesTheLastFailure(t *testing.T) {
 	t.Cleanup(func() {
 		s.CancelAll()
 		s.WaitIdle(5 * time.Second)
-		// The cancel entry disappears just before dispatch closes the ledger and
-		// the run log; Windows refuses RemoveAll while those handles are open.
 		time.Sleep(150 * time.Millisecond)
 	})
 
@@ -113,8 +96,6 @@ func TestRetryBriefCarriesTheLastFailure(t *testing.T) {
 			t.Fatalf("retry prompt missing %q:\n%s", want, prompt)
 		}
 	}
-	// The retry note explains the re-dispatch to the operator; it is not an
-	// executor constraint, so it must stay out of both Doc and the brief.
 	got, _ := st.GetIntent(in.ID)
 	if len(got.Notes) != 1 || got.Notes[0].Kind != model.IntentNoteRetry || got.Notes[0].Text != "换一个 provider 再跑" {
 		t.Fatalf("retry note not recorded on the intent: %+v", got.Notes)
@@ -127,8 +108,6 @@ func TestRetryBriefCarriesTheLastFailure(t *testing.T) {
 	}
 }
 
-// liveFactExec writes one declared fact and then blocks, standing in for a run
-// that is still working after it has already recorded a finding.
 type liveFactExec struct {
 	wrote chan struct{}
 }
@@ -151,10 +130,6 @@ func (l *liveFactExec) Run(ctx context.Context, req executor.Request, emit func(
 	return executor.Result{ExitCode: -1, StopReason: "canceled"}, ctx.Err()
 }
 
-// After the switch to the structured entry, a file declaration is the old
-// prompt's compatibility path: it is no longer applied by a live ticker, and the
-// finish settlement is the one writer, exactly once. New runs declare through
-// POST /api/declarations, whose live commit is covered by the declaration tests.
 func TestFileDeclarationsFromAnOldPromptSettleAtFinish(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -172,8 +147,6 @@ func TestFileDeclarationsFromAnOldPromptSettleAtFinish(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("executor did not write the fact")
 	}
-	// The live ticker is gone: an old-prompt line must not reach the board
-	// before this run settles.
 	time.Sleep(150 * time.Millisecond)
 	if facts := st.ListFacts(in.ID, 20); len(facts) != 0 {
 		t.Fatalf("file declaration was applied before settle: %+v", facts)
@@ -278,8 +251,6 @@ func TestCanceledRunDoesNotSpendAnAttempt(t *testing.T) {
 	if err := s.CancelRun(live.RunID); err != nil {
 		t.Fatal(err)
 	}
-	// A run-level cancel is an explicit stop: parked, so the pump does not
-	// immediately re-dispatch it.
 	waitFor(t, 5*time.Second, func() bool {
 		got, ok := s.Store.GetIntent(in.ID)
 		return ok && got.Status == model.StatusParked && got.StoppedBy == model.StopActorOperator

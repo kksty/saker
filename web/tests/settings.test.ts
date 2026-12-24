@@ -26,7 +26,6 @@ test('refresh preserves unsaved settings while updating untouched settings', () 
   const previous = projectSettingsDraft(project)
   const incoming = projectSettingsDraft({ ...project, max_runs: 8 })
   const draft = { ...previous, max_runs: '3' }
-  // The field the operator is editing keeps the typed value; nothing else drifts.
   assert.deepEqual(mergeProjectSettings(previous, incoming, draft), { ...draft })
 })
 
@@ -35,14 +34,9 @@ test('project save distinguishes inheritance from zero and only updates changed 
   assert.deepEqual(projectSettingsPatch(previous, { ...previous, max_runs: '' }), { max_runs: null })
   assert.deepEqual(projectSettingsPatch(previous, { ...previous, max_runs: '0' }), { max_runs: 0 })
   assert.deepEqual(projectSettingsPatch(previous, { ...previous, round_timeout: '15m' }), { round_timeout: '15m' })
-  // The brief and the constraint document are documents now, not settings: the
-  // project endpoint rejects them (400 document_write_moved), so no draft field
-  // may carry them back out through this patch.
   assert.deepEqual(Object.keys(previous), ['max_runs', 'round_timeout'])
   const smuggled = { ...previous, scope: 'changed', description: 'changed' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, smuggled), {})
-  // The retired review switch never rides along, even when a stale caller puts
-  // it in the draft: the server rejects that field outright.
   const stale = { ...previous, verify_auto: 'on' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, stale), {})
 })
@@ -54,8 +48,6 @@ test('invalid numeric input cannot silently turn into an unlimited value', () =>
 })
 
 test('MCP JSON draft keeps masked secrets and distinguishes keep from clear', () => {
-  // The read path masks env/header values; a round-trip must send the
-  // placeholder back (the server merges the stored value) instead of a guess.
   const stored: Record<string, MCPServerConfig> = {
     playwright: { command: 'npx', args: ['-y', '@playwright/mcp'], env: { TOKEN: '***' }, tools: null },
   }
@@ -64,7 +56,6 @@ test('MCP JSON draft keeps masked secrets and distinguishes keep from clear', ()
   const parsed = parseMCPServersDraft(text)
   assert.equal(parsed.error, undefined)
   assert.deepEqual(parsed.value, stored)
-  // Empty text and {} are the explicit "remove every server" value.
   assert.deepEqual(parseMCPServersDraft(''), { value: {}, warnings: [] })
   assert.deepEqual(parseMCPServersDraft('  {}  '), { value: {}, warnings: [] })
   assert.equal(mcpServersDraftText(undefined), '')
@@ -84,13 +75,11 @@ test('MCP JSON draft rejects the same configuration mistakes the host would', ()
   assert.match(parseMCPServersDraft('{"a":{"command":"x","env":{"K":1}}}').error ?? '', /必须是字符串/)
   assert.match(parseMCPServersDraft('{"a":{"command":"x","tools":["a","a"]}}').error ?? '', /重复/)
   assert.match(parseMCPServersDraft('{"a":{"command":"x","timeoutSeconds":-1}}').error ?? '', /非负整数/)
-  // Unknown fields are dropped with a warning instead of silently disappearing.
   const unknown = parseMCPServersDraft('{"a":{"command":"x","frobnicate":true}}')
   assert.equal(unknown.error, undefined)
   assert.equal(unknown.value?.a.command, 'x')
   assert.equal(unknown.warnings.length, 1)
   assert.match(unknown.warnings[0], /frobnicate/)
-  // A URL server may carry headers; a command server may carry env.
   const valid = parseMCPServersDraft('{"web":{"url":"https://mcp.example/sse","headers":{"Authorization":"***"}}}')
   assert.equal(valid.error, undefined)
   assert.deepEqual(valid.value, { web: { url: 'https://mcp.example/sse', headers: { Authorization: '***' }, tools: null } })
@@ -106,7 +95,6 @@ test('save outcome distinguishes online apply, restart and plain save', () => {
   const saved = settingsApplyNotice({ applied: 'saved', restart_reason: '本机没有运行中的宿主' })
   assert.equal(saved?.tone, 'info')
   assert.match(saved?.text ?? '', /本机没有运行中的宿主/)
-  // A product-only PUT must carry the model half or the server would clear it.
   assert.deepEqual(
     settingsModelPayload({ base_url: 'http://gw/v1', model: 'm', provider: 'openai', context_window: 0, max_tokens: 4096 }),
     { base_url: 'http://gw/v1', model: 'm', provider: 'openai', context_window: 0, max_tokens: 4096 },
@@ -123,7 +111,6 @@ test('connection probe and search-key status say where the answer came from', ()
   const down = checkProbeSummary({ available: false, source: 'self', error: '连不上网关' })
   assert.equal(down.tone, 'warning')
   assert.match(down.text, /连不上网关/)
-  // 没配 Tavily key 不等于没有搜索：harness 会回落到 DuckDuckGo，文案必须说明这一点。
   const noKey = searchKeyStatus({ search_has_key: false })
   assert.match(noKey, /DuckDuckGo/)
   assert.ok(!noKey.includes('不可用'))
@@ -141,7 +128,6 @@ test('product save keeps the model half of the settings view intact', () => {
 test('traffic retention edits MiB but defaults to 2 GiB and never shows 0', () => {
   const gib = 1024 * 1024 * 1024
   assert.equal(retentionDraft(undefined), '')
-  // 0 is the wire's "no explicit value", not a measured 0 MiB.
   assert.equal(retentionDraft(0), '')
   assert.equal(retentionDraft(2 * gib), '2048')
   assert.equal(retentionDraft(4 * gib), '4096')
@@ -166,6 +152,5 @@ test('traffic retention validates MiB integers within 16 MiB..1 TiB locally', ()
   assert.match(retentionProblem('1e3') ?? '', /MiB 整数/)
   assert.match(retentionProblem('1048577') ?? '', /1,048,576 MiB（1 TiB）/)
   assert.equal(retentionBytesFromDraft('2048'), 2048 * 1024 * 1024)
-  // Empty sends 0: the backend fills the generated 2 GiB default.
   assert.equal(retentionBytesFromDraft(''), 0)
 })

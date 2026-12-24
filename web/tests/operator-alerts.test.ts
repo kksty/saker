@@ -5,8 +5,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 
-// Remount with no local receipts just like a browser refresh. The snapshot
-// contributes to the title, but only subsequent new IDs may raise an alert.
 test('initial operator history is silent, live alerts survive reordering without replay', async t => {
   const server = await createTestServer({ root: fileURLToPath(new URL('..', import.meta.url)) })
   let view!: ReactTestRenderer

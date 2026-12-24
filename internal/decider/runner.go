@@ -20,195 +20,63 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Runner owns the wake/debounce loop and writes every round to the decision
-// log. A round is one harness commander session (D78): this type schedules it,
-// gates it, and records the result; it never calls a model itself.
 type Runner struct {
-	Store *store.Store
-	State *state.File
-	// ModelName is the configured model, shown on the console's commander card.
-	// The actual client lives in the harness host, not here.
-	ModelName string
-	// ContextWindow is the model's context budget. It turns the session's
-	// reported context size into the 85% handoff line; 0 disables the pressure
-	// section (the harness still compacts, the prompt just cannot say when).
+	Store         *store.Store
+	State         *state.File
+	ModelName     string
 	ContextWindow int
-	// Docs is the project documents text a round carries before the board (起点,
-	// 约束 and the open goal). It is read at the start of every round, not
-	// copied at construction: the same read the executor brief uses
-	// (api.Server.CommanderDocs / projectDocuments), so an operator editing a
-	// document reaches the next commander round without a restart or a settings
-	// save. A cached copy is exactly how the two roles used to disagree — the
-	// commander planned on the old brief while executors ran under the new one.
-	Docs      func() string
-	Debounce  time.Duration
-	Heartbeat time.Duration
-	// RoundTimeout caps one commander round's wall clock. A round is a
-	// decision: while it runs, every wake it would answer is queued behind it
-	// (the loop calls Commander synchronously), so a round that never ends
-	// stalls decisions no matter how healthy the rest of the campaign is.
-	// 0 disables the cap. A cut round is canceled with ErrRoundTimeout, not
-	// failed: its actions already count, and the next wake decides again on a
-	// fresh board with the same session (D91).
-	RoundTimeout time.Duration
-	// RetryBase is the wait before the first automatic retry of a round that did
-	// not deliver its input. It doubles with each further failure and never
-	// exceeds Heartbeat (retryBackoff). 0 means the 30s default; tests shorten it.
-	RetryBase time.Duration
-	// OnWake reports one commander round's reasons to the Phase 1 sidecar. It
-	// runs before the model call and must not block; nil disables it.
-	OnWake  func(reasons []string, heartbeat bool, promptBytes int)
-	LogPath string
-	// DispatchReady gates rounds before spending tokens, preserving the actual
-	// execution/model failure for the operator. nil disables the gate.
+	Docs          func() string
+	Debounce      time.Duration
+	Heartbeat     time.Duration
+	RoundTimeout  time.Duration
+	RetryBase     time.Duration
+	OnWake        func(reasons []string, heartbeat bool, promptBytes int)
+	LogPath       string
 	DispatchReady func() error
-	// Commander runs one round in the harness. It returns the round's token
-	// total so the decision log records token consumption; resume asks to continue
-	// the project's existing session (the caller resolves it).
-	Commander func(ctx context.Context, round string, resume bool) (RoundResult, error)
-	// Session tells the runner whether this round continues the harness session
-	// (resume/restart). It is resolved by the caller because only the executor
-	// can answer CanResume; nil means the zero RoundContext, which injects the
-	// note in full (the safe side). Set before Start.
-	Session func() RoundContext
-	// Capacity reports the project's live intent count and cap (0 = uncapped).
-	// The hub wires it to the lifecycle's ProjectCapacity, the same reading
-	// admission uses, and it is read at the start of every round. nil means no
-	// reading; the prompt then omits the concurrency line.
-	Capacity func() (running, limit int)
-	// Settled is called once the project has nothing left to attend to: every
-	// goal is met and no intent is still waiting on the decider. The hub uses it
-	// to pause the project automatically, so a finished engagement stops
-	// spending heartbeats and the console shows the paused state instead of
-	// pretending it is still working. It runs on the runner goroutine and must
-	// not block.
-	Settled func()
+	Commander     func(ctx context.Context, round string, resume bool) (RoundResult, error)
+	Session       func() RoundContext
+	Capacity      func() (running, limit int)
+	Settled       func()
 
-	mu              sync.Mutex
-	runMu           sync.Mutex
-	cancelRound     context.CancelCauseFunc
-	round           int
-	last            *Decision
-	lastSupervision map[string]supervisionMark
-	tokens          int
-	// stalled is the durable consecutive no-progress count. The store owns it
-	// (Store.ObserveDecisionRound); this copy is initialized at start and kept
-	// current after each counted round so Status can show it. It survives a
-	// restart because the store does, not because this process remembers.
-	stalled int
-	// lastContext / lastCompacted describe the previous commander round's
-	// ending context. They are the one thing the model cannot see for itself,
-	// so every round hands them back in the prompt (D80).
-	lastContext   int
-	lastCompacted bool
-	// observedWindow is the window the harness resolved for the model (usage
-	// detail). It wins over the profile's context_window: the harness knows the
-	// model's real window, the control plane would only be guessing (D80).
-	observedWindow int
-	// handoffDone is "the note was rewritten in this pressure cycle". Without
-	// it every round above 85% would be a handoff round and nothing would ever
-	// be dispatched.
-	handoffDone bool
-	// handoffForced is "compaction happened before a verified handoff". It
-	// survives the pressure reset and makes the next round a repair handoff even
-	// when the post-compaction context is small.
-	handoffForced   bool
-	handoffMissing  int
-	handoffBypassed bool
-	noActionRounds  int
-	// idleReplans counts the forced idle-replan rounds in the current idle
-	// episode. It is bounded: the first round turns the generic request into a
-	// concrete one (or dispatches), the second is the watchdog escalation after
-	// the commander burned several no-action rounds. An unresponsive commander
-	// must not be woken in a loop.
-	idleReplans int
-	// idleReplanAtNoAction is the no-action count when the first idle replan was
-	// requested. The escalation measures progress from here, so a stale count
-	// carried in from before the idle episode cannot trigger a second round
-	// immediately after the first.
-	idleReplanAtNoAction int
-	// handoffRound is "the previous round was the handoff round". It is a
-	// one-round flag, not a cycle flag: the full note is re-injected exactly
-	// once after the handoff, and the ordinary pointer contract takes over from
-	// the round after that. Overloading handoffDone (which stays true until
-	// compaction) re-pasted the note on every pressure round and made the
-	// prompt claim "the previous round was the handoff" long after it was.
-	handoffRound bool
-	// pendingRotate is the in-memory, one-shot decision "the next round starts a
-	// new commander session". Rotation is built in: every handoff round that
-	// writes a valid receipt closes its pressure cycle and the next round opens
-	// a fresh session from the note, board and current constraints. Arming is
-	// never re-derived from the persisted Decision (only from what this process
-	// observed), it is consumed by exactly one round, and it is not retried
-	// after a failed new-session round. A restart forgets it and keeps the long
-	// session: the note is still the memory, and a fresh session can be started
-	// by the next handoff.
-	pendingRotate bool
-	// now is the clock retry scheduling reads. nil means time.Now; tests
-	// replace it to walk the heartbeat/backoff timeline without sleeping. It is
-	// not a business clock and must not be used for decision timestamps.
-	now     func() time.Time
-	wake    chan string
-	started bool
-	// resched asks the loop to recompute its timer without buying a round: the
-	// commander's deadline changed while the loop was sleeping.
-	resched chan struct{}
-	// retryPending is "the loop owes one automatic retry". It is set only by a
-	// round the loop itself ran and that did not deliver its input (the round
-	// already moved retryAfter), and cleared when that retry has been attempted.
-	// A round that returned before the model (paused, host not ready) sets
-	// nothing, so a dead host is left to the heartbeat instead of a timer that
-	// fires at once, again and again.
-	retryPending bool
-	// retryFailures counts consecutive rounds that did not deliver. The backoff
-	// grows with it and resets with retryAfter.
-	retryFailures int
-	// deadlineAnnounced is the deadline instant the commander has already been
-	// woken for, or has seen as due in a round. A deadline is announced once per
-	// instant: moving it arms a new wake, and a quiet project is not woken in a
-	// loop for the same moment.
+	mu                sync.Mutex
+	runMu             sync.Mutex
+	cancelRound       context.CancelCauseFunc
+	round             int
+	last              *Decision
+	lastSupervision   map[string]supervisionMark
+	tokens            int
+	stalled           int
+	lastContext       int
+	lastCompacted     bool
+	observedWindow    int
+	handoffDone       bool
+	handoffForced     bool
+	handoffMissing    int
+	handoffBypassed   bool
+	noActionRounds    int
+	handoffRound      bool
+	pendingRotate     bool
+	now               func() time.Time
+	wake              chan string
+	started           bool
+	resched           chan struct{}
+	retryPending      bool
+	retryFailures     int
 	deadlineAnnounced time.Time
-	// done closes when the started loop has exited. Tests use Wait so a
-	// temporary ledger is not removed while the loop is still writing.
-	done chan struct{}
-	// activity is what the console's live card shows: the phase of the round
-	// in flight, not a guess reconstructed from the decision log.
-	activity     Activity
-	activityWake string
-	// paused is the operator's kill switch: wakes are dropped and the active
-	// round is canceled until an explicit Resume. selfPaused records that the
-	// stop came from the commander's own round (StandbyFor): that round is not
-	// canceled, so its answer and delivery checkpoint still belong to it.
-	paused      bool
-	selfPaused  bool
-	pauseReason string
-	startedAt   time.Time
-	retryAfter  time.Time // transport recovery backoff; never a strategy/fee gate
-	// idleRequested is the one-shot latch for the idle operator request. The
-	// heartbeat writes one generic operator_request row when the goal is open
-	// and no direction is in flight; the latch keeps it from writing the same
-	// row every five minutes. It resets as soon as work appears or the goal
-	// closes.
-	idleRequested bool
+	done              chan struct{}
+	activity          Activity
+	activityWake      string
+	paused            bool
+	selfPaused        bool
+	pauseReason       string
+	startedAt         time.Time
+	retryAfter        time.Time
 }
 
-// ErrRoundTimeout is the cancellation cause of a commander round cut by
-// Runner.RoundTimeout. It is a scheduler decision, not the model's verdict and
-// not a project stop: the control plane records the round as canceled, keeps
-// the session, and lets the next wake decide again on the newest board (D91).
 var ErrRoundTimeout = errors.New("本轮超过墙钟上限")
 
 var ErrPaused = errors.New("操作员已暂停指挥官")
 
-// ErrCommanderStalled is a commander round stopped by the model_stall liveness
-// detector: the model kept sending empty replies and requesting the LLM again
-// instead of calling a tool or ending the turn. It is neither a project stop
-// nor a scheduler cut — the session survives — but the round made no progress,
-// so it must reach the decider as the round's error instead of a normal
-// completion. Otherwise Decision.Error stays empty and the console's commander
-// card hides why the round ended (D107). Changing the tier is an operator
-// action: the commander's long session cannot move hosts mid-flight (docs/17
-// §3.5.1), so no automatic switch is faked here.
 var ErrCommanderStalled = errors.New("指挥官模型连续空回复（model_stall）：本轮被存活检测取消")
 
 func NewRunner(st *store.Store, mem *state.File, logPath string) *Runner {
@@ -226,13 +94,11 @@ func NewRunner(st *store.Store, mem *state.File, logPath string) *Runner {
 		resched:      make(chan struct{}, 1),
 	}
 	if st != nil {
-		// Continue a stall that began before this process started.
 		r.stalled = st.StallRounds()
 	}
 	return r
 }
 
-// SetModelName updates the console-visible model when the settings page saves.
 func (r *Runner) SetModelName(name string) {
 	if r == nil {
 		return
@@ -242,10 +108,6 @@ func (r *Runner) SetModelName(name string) {
 	r.mu.Unlock()
 }
 
-// SetContextWindow follows the settings page: the handoff line moves with the
-// model profile, so a window change must not wait for a process restart. The
-// harness-reported window is dropped with it: the next round reports the window
-// of the new profile.
 func (r *Runner) SetContextWindow(n int) {
 	if r == nil {
 		return
@@ -256,9 +118,6 @@ func (r *Runner) SetContextWindow(n int) {
 	r.mu.Unlock()
 }
 
-// SetRoundTimeout follows the settings page's per-project override: the cap a
-// commander round runs under changes from the next round on, without a restart.
-// 0 disables the cap (D91).
 func (r *Runner) SetRoundTimeout(d time.Duration) {
 	if r == nil {
 		return
@@ -268,66 +127,46 @@ func (r *Runner) SetRoundTimeout(d time.Duration) {
 	r.mu.Unlock()
 }
 
-// Status is what the console shows about the decider itself.
 type Status struct {
-	Enabled            bool                    `json:"enabled"`
-	Model              string                  `json:"model,omitempty"`
-	Rounds             int                     `json:"rounds"`
-	Tokens             int                     `json:"tokens_total"`
-	Stalled            int                     `json:"stalled"`
-	ContextTokens      int                     `json:"context_tokens,omitempty"`
-	ContextWindow      int                     `json:"context_window,omitempty"`
-	ContextPercent     *int                    `json:"context_percent,omitempty"`
-	Compacted          bool                    `json:"compacted,omitempty"`
-	HandoffMissing     int                     `json:"handoff_missing,omitempty"`
-	HandoffReleased    bool                    `json:"handoff_released,omitempty"`
-	NoActionRounds     int                     `json:"no_action_rounds,omitempty"`
-	LastRoundAt        *time.Time              `json:"last_round_at,omitempty"`
-	LastWake           string                  `json:"last_wake,omitempty"`
-	LastDigest         string                  `json:"last_digest,omitempty"`
-	LastError          string                  `json:"last_error,omitempty"`
-	LastFallback       string                  `json:"last_fallback,omitempty"`
-	LastActions        []Action                `json:"last_actions,omitempty"`
-	LastNotes          []string                `json:"last_notes,omitempty"`
-	LastAttention      []store.AttentionReason `json:"last_attention,omitempty"`
-	PendingAttention   []store.AttentionReason `json:"pending_attention,omitempty"`
-	AttentionDelivered bool                    `json:"attention_delivered,omitempty"`
-	// Activity is the live phase of the in-flight round. It is present even
-	// when the decider is idle: the card then says what it is waiting for.
-	Activity Activity `json:"activity"`
-	// HeartbeatSeconds is the idle cadence, so the card can say how long it
-	// will stay quiet rather than showing a frozen 0.
-	HeartbeatSeconds int `json:"heartbeat_seconds,omitempty"`
-	// Paused is the operator's kill switch; UptimeSeconds answers "how long has
-	// this been running unattended".
-	Paused        bool   `json:"paused,omitempty"`
-	PausedReason  string `json:"paused_reason,omitempty"`
-	UptimeSeconds int    `json:"uptime_seconds,omitempty"`
-	// RunTokensHour is what runs spent in the last hour (intent runs and
-	// commander rounds alike). Recorded for the operator, never enforced.
-	RunTokensHour int `json:"run_tokens_last_hour,omitempty"`
-	// SessionRounds / SessionDropped belonged to the local decision cache (D56,
-	// retired by D78). Kept because the console's bundle reads them; always 0.
-	SessionRounds  int `json:"session_rounds,omitempty"`
-	SessionDropped int `json:"session_dropped,omitempty"`
-	// Deadline is the time box the commander set for itself, when it has one.
-	Deadline *store.CommanderDeadline `json:"deadline,omitempty"`
-	// WaitingOperator is the structured form of "the goal is open, nothing is in
-	// flight and the next step is the operator's": the requests that wait and
-	// since when. The console shows it as the project's blocked state with its
-	// age instead of a bare "running"; it buys no round.
-	WaitingOperator *OperatorWait `json:"waiting_operator,omitempty"`
+	Enabled            bool                     `json:"enabled"`
+	Model              string                   `json:"model,omitempty"`
+	Rounds             int                      `json:"rounds"`
+	Tokens             int                      `json:"tokens_total"`
+	Stalled            int                      `json:"stalled"`
+	ContextTokens      int                      `json:"context_tokens,omitempty"`
+	ContextWindow      int                      `json:"context_window,omitempty"`
+	ContextPercent     *int                     `json:"context_percent,omitempty"`
+	Compacted          bool                     `json:"compacted,omitempty"`
+	HandoffMissing     int                      `json:"handoff_missing,omitempty"`
+	HandoffReleased    bool                     `json:"handoff_released,omitempty"`
+	NoActionRounds     int                      `json:"no_action_rounds,omitempty"`
+	LastRoundAt        *time.Time               `json:"last_round_at,omitempty"`
+	LastWake           string                   `json:"last_wake,omitempty"`
+	LastDigest         string                   `json:"last_digest,omitempty"`
+	LastError          string                   `json:"last_error,omitempty"`
+	LastFallback       string                   `json:"last_fallback,omitempty"`
+	LastActions        []Action                 `json:"last_actions,omitempty"`
+	LastNotes          []string                 `json:"last_notes,omitempty"`
+	LastAttention      []store.AttentionReason  `json:"last_attention,omitempty"`
+	PendingAttention   []store.AttentionReason  `json:"pending_attention,omitempty"`
+	AttentionDelivered bool                     `json:"attention_delivered,omitempty"`
+	Activity           Activity                 `json:"activity"`
+	HeartbeatSeconds   int                      `json:"heartbeat_seconds,omitempty"`
+	Paused             bool                     `json:"paused,omitempty"`
+	PausedReason       string                   `json:"paused_reason,omitempty"`
+	UptimeSeconds      int                      `json:"uptime_seconds,omitempty"`
+	RunTokensHour      int                      `json:"run_tokens_last_hour,omitempty"`
+	SessionRounds      int                      `json:"session_rounds,omitempty"`
+	SessionDropped     int                      `json:"session_dropped,omitempty"`
+	Deadline           *store.CommanderDeadline `json:"deadline,omitempty"`
+	WaitingOperator    *OperatorWait            `json:"waiting_operator,omitempty"`
 }
 
-// OperatorWait names the requests a blocked project waits on and how long the
-// oldest of them has been waiting.
 type OperatorWait struct {
 	Requests []string  `json:"requests"`
 	Since    time.Time `json:"since"`
 }
 
-// Activity is the "what is it doing right now" record behind the graph's live
-// card: phase, current round, the wake that started it and one short detail.
 type Activity struct {
 	Phase  string     `json:"phase"`
 	Round  int        `json:"round,omitempty"`
@@ -337,8 +176,6 @@ type Activity struct {
 	Since  *time.Time `json:"since,omitempty"`
 }
 
-// setActivity records a phase change. Re-setting the same phase and detail is a
-// no-op, so the bar does not restart on every heartbeat.
 func (r *Runner) setActivity(phase, detail string) {
 	if r == nil {
 		return
@@ -367,7 +204,6 @@ func (r *Runner) Status() Status {
 			deadline = &d
 		}
 	}
-	// Store reads happen before the lock, like every other runner read.
 	waiting := r.operatorWait()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -413,14 +249,10 @@ func (r *Runner) Status() Status {
 	return st
 }
 
-// Pause stops commander rounds without stopping the process. A long unattended
-// run needs a kill switch that keeps the ledger, the watchdog and the console
-// alive.
 func (r *Runner) Pause() {
 	r.PauseFor("操作员暂停了指挥官：等你点「继续」")
 }
 
-// PauseFor is Pause with a reason the console can show.
 func (r *Runner) PauseFor(reason string) {
 	if r == nil {
 		return
@@ -432,8 +264,6 @@ func (r *Runner) PauseFor(reason string) {
 	if r.cancelRound != nil {
 		r.cancelRound(ErrPaused)
 	}
-	// Queued work is not permission to spend after a later resume. Resume's
-	// explicit wake will read the then-current board instead.
 drain:
 	for {
 		select {
@@ -448,16 +278,6 @@ drain:
 	}
 }
 
-// StandbyFor is the commander's own stop request: the wake loop pauses, but the
-// round that asked for it is NOT canceled. PauseFor is the operator's kill
-// switch — it cuts an in-flight round immediately because a human wants the
-// spending to end now. A commander round that judges "this engagement should
-// stop" must instead be allowed to finish its answer and its bookkeeping; the
-// project pause it requested is already visible to the console while that
-// happens (the API sets the dispatch gate before calling this).
-//
-// Queued wakes are dropped for the same reason PauseFor drops them: after a
-// pause, only an explicit operator resume may buy the next round.
 func (r *Runner) StandbyFor(reason string) {
 	if r == nil {
 		return
@@ -480,7 +300,6 @@ drain:
 	}
 }
 
-// Resume re-arms the loop; it is explicit, never automatic.
 func (r *Runner) Resume() {
 	if r == nil {
 		return
@@ -492,12 +311,9 @@ func (r *Runner) Resume() {
 	r.retryFailures = 0
 	r.retryPending = false
 	r.pauseReason = ""
-	r.idleRequested = false
 	r.mu.Unlock()
-	r.refreshIdleOperatorRequest()
 }
 
-// Paused reports the kill switch.
 func (r *Runner) Paused() bool {
 	if r == nil {
 		return true
@@ -507,7 +323,6 @@ func (r *Runner) Paused() bool {
 	return r.paused
 }
 
-// Wake asks for a round after the debounce window. Calls coalesce.
 func (r *Runner) Wake(reason string) {
 	if r == nil {
 		return
@@ -528,10 +343,6 @@ func (r *Runner) Wake(reason string) {
 	if !isForced(reason) {
 		return
 	}
-	// A forced wake (the operator asked for this round) must not be dropped just
-	// because a normal change is already queued. Replace that pending reason;
-	// if the queued one is forced too, keep it — either way the next round is
-	// forced.
 	select {
 	case old := <-r.wake:
 		if isForced(old) {
@@ -571,9 +382,6 @@ func (r *Runner) Start(ctx context.Context) {
 	}()
 }
 
-// Wait blocks until a started loop has exited. It is a no-op before Start and
-// is meant for tests and orderly shutdowns that need the loop's last ledger
-// write to finish before removing its storage.
 func (r *Runner) Wait() {
 	if r == nil {
 		return
@@ -586,8 +394,6 @@ func (r *Runner) Wait() {
 	}
 }
 
-// windowLocked is the window pressure is measured against: the harness's
-// resolved value wins over the profile setting. Callers hold r.mu.
 func (r *Runner) windowLocked() int {
 	if r.observedWindow > 0 {
 		return r.observedWindow
@@ -595,7 +401,6 @@ func (r *Runner) windowLocked() int {
 	return r.ContextWindow
 }
 
-// clock is time.Now unless a test walks the retry timeline.
 func (r *Runner) clock() time.Time {
 	if r.now != nil {
 		return r.now()
@@ -603,8 +408,6 @@ func (r *Runner) clock() time.Time {
 	return time.Now()
 }
 
-// attention is the durable global demand as of the runner's clock. The retry
-// schedule is the only time-dependent part of it.
 func (r *Runner) attention() store.AttentionBatch {
 	if r.Store == nil {
 		return store.AttentionBatch{Reasons: []store.AttentionReason{}}
@@ -612,22 +415,6 @@ func (r *Runner) attention() store.AttentionBatch {
 	return r.Store.CommanderAttentionAt(r.clock())
 }
 
-// seedContext recovers the session's pressure across a process restart: the AOP
-// session is resumed, so its harness context is not empty just because this
-// Runner is new. What the resumed session holds is the size the harness reported
-// at the end of the last round: when that round compacted, FinalContextTokens
-// (post-compaction) is far below the peak ContextTokens, and the peak describes
-// a context that no longer exists.
-//
-// Seeding the peak is not "one harmless extra handoff round": it makes the first
-// round after a restart look like the 85% handoff, and a handoff round
-// deliberately dispatches nothing. With no run in flight, no later event wakes
-// the work it deferred, so an operator's explicit continue ends in an idle
-// project with an open goal and nothing executing. The same is true of a round
-// that ended at the peak because the pressure cycle had already closed with a
-// verified handoff: the note is current, so re-running the handoff is pure waste.
-// That cycle state is persisted on the round (model.Run.HandoffDone), so the
-// restart restores the flag instead of re-arming the handoff.
 func (r *Runner) seedContext() {
 	if r.Store == nil {
 		return
@@ -647,8 +434,6 @@ func (r *Runner) seedContext() {
 	}
 	used := latest.FinalContextTokens
 	if used <= 0 {
-		// A round that reported no final size never compacted: its last known
-		// size is the peak. 0 means unknown, not an empty session.
 		used = latest.ContextTokens
 	}
 	r.mu.Lock()
@@ -658,15 +443,12 @@ func (r *Runner) seedContext() {
 	if latest.ContextWindow > 0 {
 		r.observedWindow = latest.ContextWindow
 	}
-	// A compaction (or a planned rotation) already reset the cycle when that
-	// round settled, so the persisted state is the current cycle state.
 	if latest.HandoffDone {
 		r.handoffDone = true
 	}
 	r.mu.Unlock()
 }
 
-// waitKind says what the loop's timer was set for.
 type waitKind int
 
 const (
@@ -675,12 +457,8 @@ const (
 	waitBeat
 )
 
-// wakeRetry is the loop's own retry of a round that did not deliver its input.
-// It is not forced: the journal still holds the undelivered demand, and only
-// that admits the round.
 const wakeRetry = "retry"
 
-// heartbeatInterval is the idle cadence the loop runs with.
 func (r *Runner) heartbeatInterval() time.Duration {
 	if r.Heartbeat > 0 {
 		return r.Heartbeat
@@ -688,16 +466,9 @@ func (r *Runner) heartbeatInterval() time.Duration {
 	return 5 * time.Minute
 }
 
-// loop is the scheduler. Besides the wake channel it keeps exactly one timer,
-// set for whichever comes first: the idle heartbeat, the automatic retry of a
-// round that did not deliver, or the commander's own deadline. The heartbeat is
-// anchored to the real clock; the retry is a duration on the runner's clock
-// (the one retryAfter is compared against), so a test walking that clock sees
-// the waits production does.
 func (r *Runner) loop(ctx context.Context) {
 	hb := r.heartbeatInterval()
 	nextBeat := time.Now().Add(hb + beatJitter(hb))
-	r.refreshIdleOperatorRequest()
 	for {
 		wait, armed := r.untilNext(nextBeat)
 		timer := time.NewTimer(wait)
@@ -706,7 +477,6 @@ func (r *Runner) loop(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-r.resched:
-			// The deadline moved: only the timer is recomputed.
 			timer.Stop()
 		case <-timer.C:
 			if r.Paused() {
@@ -717,7 +487,6 @@ func (r *Runner) loop(ctx context.Context) {
 			switch armed {
 			case waitBeat:
 				nextBeat = time.Now().Add(hb + beatJitter(hb))
-				r.refreshIdleOperatorRequest()
 				if r.needsAttention() && r.heartbeatWorthwhile() {
 					d = r.Run(ctx, "heartbeat", false)
 				} else {
@@ -727,13 +496,10 @@ func (r *Runner) loop(ctx context.Context) {
 			case waitDeadline:
 				r.wakeForDeadline()
 			default:
-				// The owed retry is spent by this attempt whatever it finds;
-				// a round that fails again owes the next one.
 				r.mu.Lock()
 				r.retryPending = false
 				r.mu.Unlock()
 				d = r.Run(ctx, wakeRetry, false)
-				r.refreshIdleOperatorRequest()
 				r.settleIfDone()
 			}
 			r.scheduleRetry(d)
@@ -745,20 +511,16 @@ func (r *Runner) loop(ctx context.Context) {
 				return
 			}
 			d := r.Run(ctx, reason, isForced(reason))
-			r.refreshIdleOperatorRequest()
 			r.settleIfDone()
 			r.scheduleRetry(d)
 		}
 	}
 }
 
-// untilNext says how long the loop may sleep and what for. While paused only
-// the heartbeat is timed: a paused decider retries and announces nothing.
 func (r *Runner) untilNext(nextBeat time.Time) (time.Duration, waitKind) {
 	var deadline store.CommanderDeadline
 	hasDeadline := false
 	if r.Store != nil {
-		// Read outside r.mu, like every other store read in the runner.
 		deadline, hasDeadline = r.Store.CommanderDeadline()
 	}
 	now := time.Now()
@@ -783,11 +545,6 @@ func (r *Runner) untilNext(nextBeat time.Time) (time.Duration, waitKind) {
 	return wait, kind
 }
 
-// scheduleRetry records whether the loop owes a round's retry. Only a round that
-// reached the end of Run sets it: that is where retryAfter is moved. The wait
-// must still lie ahead on the runner's clock — an early-failing round (a note
-// that cannot be read) leaves an older retryAfter behind, and a zero wait would
-// fire at once, again and again.
 func (r *Runner) scheduleRetry(d *Decision) {
 	if d == nil {
 		return
@@ -797,9 +554,6 @@ func (r *Runner) scheduleRetry(d *Decision) {
 	r.retryPending = !d.AttentionDelivered && !r.retryAfter.IsZero() && r.clock().Before(r.retryAfter)
 }
 
-// wakeForDeadline buys the one round a due deadline owes. Every round carries
-// the deadline line (deadlineSection), so a wake is needed only while the
-// project is too quiet to have shown it yet.
 func (r *Runner) wakeForDeadline() {
 	if r.Store == nil || r.Paused() {
 		return
@@ -819,9 +573,6 @@ func (r *Runner) wakeForDeadline() {
 	}
 }
 
-// Reschedule asks the loop to recompute its timer. The commander's deadline is
-// the one schedule the loop cannot learn from a round of its own; the nudge buys
-// no round.
 func (r *Runner) Reschedule() {
 	if r == nil {
 		return
@@ -832,12 +583,6 @@ func (r *Runner) Reschedule() {
 	}
 }
 
-// deadlineSection is the one line a self-set deadline adds to a round, next to
-// the current time the prompt already carries: when it is due, and the note the
-// commander left for itself. It states the fact and nothing else — whether to
-// set a deadline, and what to do when it arrives, is the commander's judgement.
-// A round that shows the deadline as due has announced it, so the loop does not
-// buy a separate wake for a moment the commander has already seen.
 func (r *Runner) deadlineSection() string {
 	if r.Store == nil {
 		return ""
@@ -860,8 +605,6 @@ func (r *Runner) deadlineSection() string {
 	return line + "\n"
 }
 
-// deadlineDetail names the due deadline among a round's reasons, for the wake
-// the loop buys when nothing else would have shown it.
 func (r *Runner) deadlineDetail() string {
 	detail := "指挥官自设的截止时间已到"
 	if r.Store == nil {
@@ -876,8 +619,6 @@ func (r *Runner) deadlineDetail() string {
 	return detail
 }
 
-// remainingText is the distance to a deadline in whole minutes, forwards or
-// back, in the words a person reads at a glance.
 func remainingText(now, due time.Time) string {
 	lead, at := "剩余 ", due.Sub(now)
 	if at < 0 {
@@ -893,9 +634,6 @@ func remainingText(now, due time.Time) string {
 	return fmt.Sprintf("%s%d 分钟", lead, minutes)
 }
 
-// OperatorWait is Status.WaitingOperator for a caller outside the round loop:
-// the operator-facing project contract reads it under its own lock, where a
-// full Status would be wasted.
 func (r *Runner) OperatorWait() *OperatorWait {
 	if r == nil {
 		return nil
@@ -903,10 +641,6 @@ func (r *Runner) OperatorWait() *OperatorWait {
 	return r.operatorWait()
 }
 
-// operatorWait is Status.WaitingOperator: the idle-operator state with the
-// requests behind it and the age of the oldest. The idle card has always said
-// "等操作员"; this is the same judgement as data, so the operator-facing
-// contract can name a blocked project as blocked without parsing that sentence.
 func (r *Runner) operatorWait() *OperatorWait {
 	if r.Store == nil || !r.idleGoalNeedsOperator() {
 		return nil
@@ -925,9 +659,6 @@ func (r *Runner) operatorWait() *OperatorWait {
 	return wait
 }
 
-// beatJitter spreads the heartbeat of projects attached at the same moment (a
-// hub boots every project together) over the first tenth of the interval, so
-// their idle checks do not land on one instant.
 func beatJitter(hb time.Duration) time.Duration {
 	if hb <= 0 {
 		return 0
@@ -935,10 +666,6 @@ func beatJitter(hb time.Duration) time.Duration {
 	return time.Duration(rand.Int64N(max(int64(hb/10), 1)))
 }
 
-// retryBackoff is the wait before the automatic retry of a round that did not
-// deliver its input. It doubles from the base with every further failure and is
-// capped at the heartbeat: a gateway that stays down is then polled no more
-// often than the idle cadence the project already had.
 func retryBackoff(failures int, base, heartbeat time.Duration) time.Duration {
 	if base <= 0 {
 		base = 30 * time.Second
@@ -956,130 +683,10 @@ func retryBackoff(failures int, base, heartbeat time.Duration) time.Duration {
 	return d
 }
 
-// refreshIdleOperatorRequest materialises the idle state as one structured
-// fallback request, wakes exactly one forced replan round per idle episode, and
-// closes the request when work resumes. The latch keeps a five-minute heartbeat
-// from rewriting the same row or waking the commander again.
-func (r *Runner) refreshIdleOperatorRequest() {
-	if r.Store == nil || r.Paused() {
-		return
-	}
-	if r.idleGoalNeedsOperator() {
-		// The latch names one pending row, not the idle state itself. The
-		// operator (or the idle round itself) can resolve or dismiss that row
-		// while the project stays idle; keeping the latch set then hides every
-		// recovery: no fallback in the inbox, no forced replan, and the card
-		// still claims "waiting for the operator". Follow the row instead.
-		if len(r.Store.PendingOperatorRequests()) == 0 {
-			r.mu.Lock()
-			r.idleRequested = false
-			r.mu.Unlock()
-		}
-		r.mu.Lock()
-		asked := r.idleRequested
-		r.mu.Unlock()
-		if asked {
-			// The fallback exists and the one edge-triggered replan already ran.
-			// The watchdog may grant one more round, but only after the
-			// commander has repeatedly produced nothing.
-			r.escalateIdleReplan()
-			return
-		}
-		if _, created, err := r.Store.EnsureIdleOperatorRequest(); err != nil {
-			r.setActivity("blocked", "写入操作员请求失败："+err.Error())
-			return
-		} else {
-			r.mu.Lock()
-			r.idleRequested = true
-			r.mu.Unlock()
-			if created {
-				// Edge-triggered: exactly once per idle episode. The upcoming
-				// round sees the pending request id and either fills it with a
-				// concrete ask or dispatches a direction (which dismisses it).
-				r.forceIdleReplan()
-			}
-		}
-		return
-	}
-	r.mu.Lock()
-	wasAsked := r.idleRequested
-	r.idleRequested = false
-	r.idleReplans = 0
-	r.idleReplanAtNoAction = 0
-	r.mu.Unlock()
-	if wasAsked {
-		_ = r.Store.DismissIdleOperatorRequests("work_resumed")
-	}
-}
-
-// forceIdleReplan wakes one forced idle round, bounded per idle episode. The
-// wake channel is buffered and coalesces, so a wake already queued is not a
-// second round; the counter is what bounds the episode.
-func (r *Runner) forceIdleReplan() {
-	if r.Paused() {
-		return
-	}
-	r.mu.Lock()
-	if r.idleReplans >= maxIdleReplans {
-		r.mu.Unlock()
-		return
-	}
-	r.idleReplans++
-	n := r.idleReplans
-	if n == 1 {
-		// The escalation counts no-action rounds that happen *after* this
-		// replan; a count carried in from before the idle episode is history.
-		r.idleReplanAtNoAction = r.noActionRounds
-	}
-	r.mu.Unlock()
-	if n > 1 {
-		r.setActivity("idle", "目标未达成且无在办意图：看门狗强制第 2 次重规划")
-	}
-	r.Wake("idle")
-}
-
-// escalateIdleReplan is the watchdog path. It only fires when the commander has
-// several no-action rounds behind it and the episode has not already spent its
-// replans. After that it stays quiet. It deliberately does not depend on the
-// fallback row still being pending (or still generic): a row resolved in between
-// would otherwise silence the last automatic recovery the project has, so when
-// no row survives it files a fresh one before spending the round.
-func (r *Runner) escalateIdleReplan() {
-	r.mu.Lock()
-	rounds, replans, base := r.noActionRounds, r.idleReplans, r.idleReplanAtNoAction
-	r.mu.Unlock()
-	if replans >= maxIdleReplans || rounds < 3 || rounds-base < 3 {
-		return
-	}
-	if len(r.Store.PendingOperatorRequests()) == 0 {
-		if _, _, err := r.Store.EnsureIdleOperatorRequest(); err != nil {
-			r.setActivity("blocked", "写入操作员请求失败："+err.Error())
-			return
-		}
-	}
-	r.forceIdleReplan()
-}
-
-// wakeHandoffContinue is the automatic follow-up wake after a verified handoff
-// round. A handoff round deliberately dispatches nothing: it rewrites the note
-// and ends. With no run in flight, no later event wakes the work it deferred, so
-// without this wake every pressure cycle ended in an idle project whose note's
-// "next step" was never executed. It is forced: the follow-up round must run on
-// the note alone even when the board says nothing changed.
 const wakeHandoffContinue = "handoff"
 
-// wakeRestart is the boot watchdog's automatic recovery wake: the control plane
-// restarted while the project was running, the crash sweep converged the dead
-// runs, and the project must continue without an operator click. It is forced
-// for the same reason an operator resume is: the board may look unchanged (the
-// interrupted directions returned to their old pending state), so the attention
-// gate would otherwise skip the round that re-plans after the crash.
 const wakeRestart = "restart"
 
-// wakeDeadline is the commander's own deadline arriving. It is forced for the
-// same reason the restart recovery is: the board may be unchanged (work in
-// flight, or a quiet project), and the moment the commander asked to be woken
-// for is not an event the attention journal holds.
 const wakeDeadline = "deadline"
 
 func isForced(reason string) bool {
@@ -1087,9 +694,6 @@ func isForced(reason string) bool {
 		reason == wakeHandoffContinue || reason == wakeRestart || reason == wakeDeadline
 }
 
-// idleReplanSection asks for a next step or a specific blocker when a goal is
-// open and prior work has settled. A handoff records that judgment in the note
-// for the incoming commander to check against the current ledger.
 func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
 	if r == nil || r.Store == nil || !r.idleGoalNeedsOperator() {
 		return ""
@@ -1125,33 +729,12 @@ func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
 	for _, req := range pending {
 		fmt.Fprintf(&sb, "- 待补明细：`%s`（当前：%s）。用 `PUT /api/operator-requests/%s` 补齐 action/asset/impact/authorization（已有具体请求内容时）。\n", req.ID, clipLine(req.Action), req.ID)
 	}
-	r.mu.Lock()
-	noAction := r.noActionRounds
-	r.mu.Unlock()
-	if noAction >= 3 && !handoff {
-		fmt.Fprintf(&sb, "- 看门狗：你已经连续 %d 轮没有登记动作；若确实无可推进，写明卡在哪、在等什么。\n", noAction)
-	}
 	sb.WriteString("\n")
 	return sb.String()
 }
 
-// supervisionIdle is how long a running intent may be silent before a
-// heartbeat is worth a round even when the board digest is unchanged. A quiet
-// run is not the same as a quiet board.
 const supervisionIdle = 5 * time.Minute
 
-// maxIdleReplans is the per-episode cap: one replan when the fallback appears,
-// one watchdog escalation after repeated no-action rounds. It resets as soon as
-// a direction exists or the goal closes.
-const maxIdleReplans = 2
-
-// stallEscalationRounds is when one dry episode earns its single alert. With the
-// default 5-minute heartbeat, six decision rounds are about half an hour with no
-// new fact, no new direction and no closed direction — the same window the run
-// watchdog uses before it calls a silent run stuck (--idle-timeout defaults to
-// 30m). Fewer rounds fire during one long tool call; more let a wedged direction
-// idle for over an hour. A constant on purpose: this is an observation, and the
-// operator asked for no new configuration surface.
 const stallEscalationRounds = 6
 
 type supervisionMark struct {
@@ -1174,9 +757,6 @@ func supervisionMarks(b board.View) map[string]supervisionMark {
 	return marks
 }
 
-// A failed tool can keep emitting events forever. Supervision notices new
-// structured failures as well as new silence episodes, without repeatedly
-// waking for an unchanged idle run or for the commander's own bookkeeping.
 func (r *Runner) heartbeatWorthwhile() bool {
 	a := r.attention()
 	if a.More || len(a.Reasons) > 0 {
@@ -1186,11 +766,6 @@ func (r *Runner) heartbeatWorthwhile() bool {
 	return r.supervisionWorthwhile(b)
 }
 
-// heartbeatIdleDetail is what the card says when the heartbeat found no round
-// worth running. An open goal with no pending or running direction is not
-// "nothing changed": it is a decision the operator has to make (authorize the
-// next path or supply a direction), and the card must point at that instead of
-// a blank idle.
 func (r *Runner) heartbeatIdleDetail() string {
 	if r.Store == nil {
 		return "心跳：没有需要处理的变化"
@@ -1205,28 +780,17 @@ func (r *Runner) heartbeatIdleDetail() string {
 	if !open {
 		return "心跳：没有需要处理的变化"
 	}
-	// Only a direction that can still move by itself is work in flight. A
-	// settled or stopped direction (including a failed pending row waiting on
-	// its failure) needs a decision, not a wait, so it must not hide the idle
-	// state from the operator. Counting them as in flight made the card claim
-	// "没有需要处理的变化" while the goal was open and nothing was running.
 	for _, in := range r.Store.ListIntents() {
 		if intentInFlight(in) {
 			return "心跳：没有需要处理的变化"
 		}
 	}
-	// Name the row the project is blocked on. "等操作员下发" is true but generic;
-	// after a concrete request exists the operator needs its id to find it.
 	if reqs := r.Store.PendingOperatorRequests(); len(reqs) > 0 {
 		return "目标未达成，没有在办意图：等操作员处理请求 " + reqs[0].ID
 	}
 	return "目标未达成，没有在办意图：等操作员下发或新意图"
 }
 
-// idleGoalNeedsOperator is the idle state that deserves a structured operator
-// request: an open goal, at least one direction already attempted, and nothing
-// in flight. A fresh goal with no direction yet is not this state — the
-// commander still has to do the first dispatch.
 func (r *Runner) idleGoalNeedsOperator() bool {
 	if r.Store == nil {
 		return false
@@ -1245,10 +809,6 @@ func (r *Runner) idleGoalNeedsOperator() bool {
 	if len(intents) == 0 {
 		return false
 	}
-	// A settled direction is not in flight: a failed one was attempted but cannot
-	// move by itself, so the idle decision still belongs to the operator. Treating
-	// failed as live work suppressed the structured idle request exactly when the
-	// project was stuck.
 	for _, in := range intents {
 		if intentInFlight(in) {
 			return false
@@ -1257,18 +817,10 @@ func (r *Runner) idleGoalNeedsOperator() bool {
 	return true
 }
 
-// intentInFlight reports whether a direction can still move by itself. A
-// stopped pending direction waits on a decision, so it is not in flight even
-// though its status is still pending: the failure shape raises attention (that
-// is who decides), the actor-stamped shape does not, and counting either as in
-// flight made the idle card say "没有需要处理的变化" and suppressed the idle
-// fallback while the goal was open and nothing could move.
 func intentInFlight(in model.Intent) bool {
 	if model.Settled(in.Status) {
 		return false
 	}
-	// A stop only parks a direction that has not started. A live run is in
-	// flight whatever the row says, matching needsAttention's boundary.
 	if in.Status == model.StatusPending && (in.StoppedBy != "" || in.StoppedReason != "") {
 		return false
 	}
@@ -1287,9 +839,6 @@ func (r *Runner) supervisionWorthwhile(b board.View) bool {
 	return false
 }
 
-// debounce coalesces bursts, with a maximum of five quiet windows (15s by
-// default). Progressive facts can arrive indefinitely; they must not starve
-// the commander by resetting the quiet timer forever.
 func (r *Runner) debounce(ctx context.Context, reason string) (string, bool) {
 	d := r.Debounce
 	if d <= 0 {
@@ -1309,8 +858,6 @@ func (r *Runner) debounce(ctx context.Context, reason string) (string, bool) {
 			return reason, true
 		case next := <-r.wake:
 			if isForced(next) || !isForced(reason) {
-				// Keep the strongest reason: forced beats normal, and a later
-				// normal wake must not downgrade an already-forced round.
 				reason = next
 			}
 			if !t.Stop() {
@@ -1324,15 +871,6 @@ func (r *Runner) debounce(ctx context.Context, reason string) (string, bool) {
 	}
 }
 
-// blindSpotsUnwaived reports whether any open, met goal still carries a
-// Coverage.BlindSpots key that its declared CoverageScope did not waive. It is
-// a stop line, not a dispatch gate: the goal may be stamped, but the declared
-// surface is not closed until the operator either tests the cell or names its
-// Key in Waivers, so auto-pause must wait for one more decision round.
-//
-// Goals without a CoverageScope — every goal written before the field existed —
-// keep the old behaviour exactly: a met goal is finished. Duplicate blind-spot
-// rows are harmless: the answer is a boolean and waiving a key covers it once.
 func blindSpotsUnwaived(goals []model.Goal) bool {
 	for _, g := range goals {
 		if g.Closed || !g.Met || g.CoverageScope == nil || g.Coverage == nil {
@@ -1362,10 +900,6 @@ func (r *Runner) needsAttention() bool {
 	for _, in := range r.Store.ListIntents() {
 		switch in.Status {
 		case model.StatusPending:
-			// Queued work needs a round — dispatching it is this loop's job. A
-			// direction whose last run failed also waits here, with the failure
-			// recorded for the decision. A direction someone stopped (the stop
-			// actor is on the row) is a decision already made.
 			if in.StoppedBy == "" {
 				return true
 			}
@@ -1373,21 +907,9 @@ func (r *Runner) needsAttention() bool {
 			return true
 		}
 	}
-	// A message addressed to the commander wakes the loop directly (D88), so an
-	// idle project with nothing open has nothing to attend to.
 	return false
 }
 
-// workFinished is "the engagement the operator chartered is complete": at
-// least one goal exists and all goals are met, with nothing pending or running.
-// A project with no goals is deliberately not finished — it may be a fresh
-// engagement the operator is still setting up, and auto-pausing it would fight
-// the next click.
-//
-// A stamped goal whose declared coverage still has unwaived blind spots is not
-// complete: the receipt already names the cells, the commander must either test
-// them or the operator must waive their Keys. That is why this checks the stop
-// line directly as well as through needsAttention().
 func (r *Runner) workFinished() bool {
 	if r.Store == nil || r.needsAttention() {
 		return false
@@ -1404,9 +926,6 @@ func (r *Runner) workFinished() bool {
 	return false
 }
 
-// settleIfDone hands a finished project to the control plane once, so it can
-// pause instead of idling. The runner cannot pause the project itself: dispatch
-// gating, run cancellation and the manifest's paused flag all live in the API.
 func (r *Runner) settleIfDone() {
 	if r.Settled == nil || r.Paused() || !r.workFinished() {
 		return
@@ -1414,13 +933,9 @@ func (r *Runner) settleIfDone() {
 	r.Settled()
 }
 
-// Run executes one decision round. It returns nil when the board digest says
-// nothing changed (the cheapest possible decision).
 func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	r.runMu.Lock()
 	defer r.runMu.Unlock()
-	// A paused decider does not spend: the operator stopped
-	// it, and only an explicit Resume starts it again.
 	if r.Paused() && !CloseoutRound(ctx) {
 		r.mu.Lock()
 		reason := r.pauseReason
@@ -1455,8 +970,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		return nil
 	}
 	attention := r.attention()
-	// Routing a local batch does not spend a model turn. Its durable checkpoint
-	// is independent of full-context delivery/ACK, so global history stays readable.
 	for i := 0; len(attention.Reasons) == 0 && i < 4; i++ {
 		if err := r.Store.AdvanceCommanderAttention(attention.Through); err != nil {
 			r.setActivity("blocked", "保存事件路由进度失败："+err.Error())
@@ -1505,7 +1018,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			return nil
 		}
 	}
-	// Read outside r.mu, like every other store read in the runner.
 	deadlineDetail := r.deadlineDetail()
 
 	r.mu.Lock()
@@ -1514,11 +1026,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		return nil
 	}
 	r.round++
-	// Compute the supervision marks now, but commit them only when this round
-	// actually handed its input to the model (see roundFinishedInput below). The
-	// marks mean "the commander has been told"; committing them before the call
-	// lost the wake for any round that died on its way to the model, and the
-	// heartbeat could then never raise the same failure again.
 	marks := supervisionMarks(b)
 	r.activityWake = wake
 	d := &Decision{At: time.Now(), Round: r.round, Wake: wake, Digest: digest,
@@ -1547,8 +1054,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	if r.State != nil {
 		note, stateErr := r.State.Snapshot()
 		if stateErr != nil {
-			// A missing note has an explicit template. Other read failures must
-			// not turn existing memory into an apparently empty fresh start.
 			d.Error = "读取指挥官笔记：" + stateErr.Error()
 			r.finish(d)
 			r.setActivity("blocked", d.Error)
@@ -1559,10 +1064,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		d.NoteRead = &ref
 		staleNoteFacts = r.Store.StaleNotebookFacts(note)
 	}
-	// This round's memory situation. The compacted/handoff halves are the
-	// runner's own last-round record; resume/restart come from the caller
-	// (which is the only side that can ask the executor). A nil Session is the
-	// safe zero value: it injects the note in full (D89).
 	rc := RoundContext{}
 	if r.Session != nil {
 		rc = r.Session()
@@ -1572,8 +1073,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}
 	rc.NoteRead = d.NoteRead
 	rc.StaleNoteFacts = staleNoteFacts
-	// Read at the start of every round: the cap can be changed from the console,
-	// and a cached reading would describe the previous round's project.
 	if r.Capacity != nil {
 		running, limit := r.Capacity()
 		rc.Capacity = &Capacity{Running: running, Limit: limit}
@@ -1586,12 +1085,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			rc.NoteChanged = *d.NoteRead != *r.last.NoteRead && !(d.NoteRead.Writer == "commander" && d.NoteRead.RunID != "" && d.NoteRead.RunID == r.last.RunID)
 		}
 	}
-	// Post-handoff rotation is decided once, here, from this process's memory.
-	// The same answer then feeds the prompt (rc.Rotated/rc.Resume) and the
-	// actual Commander call below, so the session cannot be described one way
-	// and started another. pendingRotate is one-shot: consumed whether or not
-	// it applies (an already-lost session has nothing to rotate), and a failed
-	// new-session round is not retried on the following wake (P0-8).
 	rotated := false
 	if r.pendingRotate {
 		r.pendingRotate = false
@@ -1599,9 +1092,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			rc.Resume = false
 			rc.Rotated = true
 			rotated = true
-			// A new session is a new pressure cycle. If these flags survived the
-			// rotation, the next climb above 85% would never schedule another
-			// handoff and the note would never be rewritten again.
 			r.handoffDone = false
 			r.handoffForced = false
 			r.handoffBypassed = false
@@ -1618,31 +1108,18 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		HandoffBypassed: r.handoffBypassed,
 	}
 	rc.Compacted = r.lastCompacted
-	// Only the round immediately after the handoff gets the whole note back.
-	// The cycle flag stays true until compaction; feeding it here would paste
-	// the note into every later pressure round (and call each of them "the
-	// round after the handoff").
 	rc.Handoff = r.handoffRound
 	if rotated {
-		// This round is the first round of the new session, not "the round
-		// after the handoff": its rotation preamble is the memory contract.
 		rc.Handoff = false
 	}
 	docs := r.Docs
 	r.mu.Unlock()
-	// Read outside r.mu: the provider takes the store's lock, and holding the
-	// runner's while calling into it would create a lock order that no reader of
-	// the runner expects.
 	scope := ""
 	if docs != nil {
 		scope = docs()
 	}
 	r.setActivity("commander", "指挥官会话运行中")
 	start := time.Now()
-	// The round is the unit the wake loop serves: bound it so a session that
-	// waits inside the round (for executor results that can only arrive in a
-	// later round) cannot hold the loop indefinitely. The cause is structured so
-	// the control plane can record "cut by policy" instead of a model failure.
 	roundCtx := ctx
 	if roundTimeout > 0 {
 		var cancel context.CancelFunc
@@ -1661,11 +1138,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.finish(d)
 		return d
 	}
-	// Record the presentation before the model is called: the retry schedule
-	// must start even when the round crashes or the model never ACKs. After
-	// DeliveryPointerAfter showings the prompt degrades to the delivery id and
-	// a summary, so an unacknowledging model cannot make every heartbeat carry
-	// the same full page again.
 	shown, showErr := r.Store.NoteDeliveryShown("commander", working.DeliveryID, r.clock())
 	if showErr != nil {
 		d.Error = "保存上下文交付尝试失败：" + showErr.Error()
@@ -1674,11 +1146,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}
 	attentionJSON, _ := json.Marshal(d.Attention)
 	lead := "## 本轮需要全局判断的原因\n" + string(attentionJSON) + "\n局部任务由其承接者继续推进；以下事件标识可跨重试保持稳定，不改变本轮指派。调用中断后先核对已登记动作与结果，未知效果不能盲目重放。\n"
-	// The deadline is the commander's own schedule, not an operator event: it
-	// rides every round as one line of fact next to the current time.
 	lead += r.deadlineSection()
-	// A closeout round is the operator's explicit "judge, do not dispatch"; it
-	// must not carry the idle replan obligation.
 	if !CloseoutRound(ctx) {
 		lead += r.idleReplanSection(b, ctxStatus.Handoff())
 	}
@@ -1703,10 +1171,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		d.ContextWindow = ctxStatus.Window
 	}
 	d.ContextPercent = (ContextStatus{Used: d.ContextTokens, Window: d.ContextWindow}).PercentPtr()
-	// ListFacts returns every stored row (withdrawn rows stay for audit), while
-	// board.Facts.Total counts only active rows. The raw row count before this
-	// round is therefore Total + Withdrawn; subtracting only Total reported
-	// every historical withdrawal as a new fact on every round.
 	d.NewFacts = len(r.Store.ListFacts("", 0)) - (b.Facts.Total + b.Facts.Withdrawn)
 	timedOut := errors.Is(context.Cause(roundCtx), ErrRoundTimeout)
 	d.MS = time.Since(start).Milliseconds()
@@ -1723,8 +1187,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	case errors.Is(context.Cause(roundCtx), ErrPaused):
 		d.Notes = append(d.Notes, "操作员暂停：本轮已取消，不再自动调用指挥官")
 	case timedOut:
-		// Not a model failure: the round did its work, it just did not end.
-		// The session survives the cancel, so the next wake continues it.
 		d.Notes = append(d.Notes, fmt.Sprintf("本轮超过墙钟上限 %s，已截断：下一次唤醒重新决策（会话保留）", roundTimeout))
 	case err != nil:
 		d.Error = err.Error()
@@ -1732,20 +1194,11 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		d.Notes = append(d.Notes, "由 harness 指挥官会话执行（D78）")
 	}
 	if rc.Rotated {
-		// Auditable, never a silent session swap: the decision log says this
-		// was a planned rotation after a verified handoff, not a lost session.
 		d.Notes = append(d.Notes, "交接回执有效：本轮按计划轮换到新指挥官会话（resume=false；计划内轮换，不是会话丢失；入口是笔记、board 与项目文档）")
 	}
 	r.mu.Lock()
-	// A standby pause is requested by this very round, so the round DID finish
-	// its input and its delivery checkpoint is still valid; an operator pause
-	// cancels the round, so its checkpoint is not. The run-context check already
-	// rejects every canceled round; the selfPaused exception keeps the standby
-	// round from being replayed as unprocessed after the operator resumes.
 	roundFinishedInput := err == nil && !timedOut && roundCtx.Err() == nil && (!r.paused || r.selfPaused || CloseoutRound(ctx))
 	if roundFinishedInput {
-		// The board this round read is now the commander's baseline: the same
-		// failure or silence must not buy a second round on the next heartbeat.
 		r.lastSupervision = marks
 		if checkpointErr := r.Store.CompleteCommanderAttention(attention); checkpointErr != nil {
 			d.Error = "模型调用已结束，但保存事件交付进度失败：" + checkpointErr.Error()
@@ -1766,42 +1219,18 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.lastContext = res.ContextTokens
 	}
 	if res.ContextWindow > 0 {
-		// The harness resolved the model's real window; stop guessing from the
-		// profile default (D80).
 		r.observedWindow = res.ContextWindow
 	}
-	// A round that never reached the model (host not ready, journal or identity
-	// failure, pause) has no opinion about compaction; keeping the previous flag
-	// is what makes the next real round inject the full note and the "memory is
-	// lossy" warning. A successful round reporting false is still cleared.
 	if err == nil && !timedOut {
 		r.lastCompacted = res.Compacted
 	}
-	// thisHandoff is whether the round that just ended was the 85% handoff.
-	// handoffDone is the pressure-cycle flag ("do not hand off again until the
-	// context resets"); handoffRound is the one-round flag the next prompt reads
-	// ("your note was just rewritten, here it is in full once"). A standby round
-	// counts as finished too: it was not cut, only the next wake is forbidden.
 	thisHandoff := ctxStatus.Handoff() && err == nil && roundCtx.Err() == nil && (!r.paused || r.selfPaused || CloseoutRound(ctx))
 	handoffWrote := thisHandoff && validReceipt
 	if handoffWrote {
 		r.handoffMissing = 0
 		r.handoffBypassed = false
-		// The pressure cycle closed with a valid receipt: the next round starts
-		// a fresh commander session from the note + board. Rotation is built in
-		// (P0-8): it is what caps the cost of a long engagement, because the
-		// 85-100% stretch of one session is by far the most expensive tokens
-		// (every request pays the whole context, cached or not in the ledger's
-		// accounting), and a fresh session continues from a ~8% context. Armed
-		// in this process's memory only, one-shot. A forced repair round whose
-		// receipt is valid closes the cycle the same way, so it arms too.
 		r.pendingRotate = true
 	} else if thisHandoff && !handoffWrote {
-		// Only a round that really ran and ended can be "missing a receipt". A
-		// gateway error, a host that was not ready or a round cut by the wall
-		// clock never gave the model a chance to write; counting those released
-		// the handoff pressure (and said "check the note API") for a transport
-		// failure it did not have.
 		r.handoffMissing++
 	}
 	if handoffWrote {
@@ -1809,9 +1238,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}
 	switch {
 	case res.Compacted:
-		// Compaction ends the pressure cycle. The note may have been written
-		// by the earlier 85% round, before this ordinary round reached the
-		// compaction threshold. Only an unhanded-off cycle needs repair.
 		r.handoffDone = false
 		r.handoffForced = !ctxStatus.HandoffDone && !handoffWrote
 		r.handoffBypassed = false
@@ -1822,15 +1248,10 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.handoffDone = true
 		r.handoffForced = false
 	case thisHandoff:
-		// The handoff round was supposed to rewrite the note and did not. Keep
-		// the pressure armed so the next round retries instead of marking the
-		// cycle complete.
 		r.handoffDone = false
 	}
 	if window := r.windowLocked(); window > 0 {
 		if pct := (ContextStatus{Used: r.lastContext, Window: window}).Percent(); pct > 0 && pct < HandoffWarnPercent {
-			// A larger window or a much smaller session can leave the warning
-			// band without a compaction event; the next climb is a new cycle.
 			r.handoffDone = false
 			if !ctxStatus.Handoff() && !r.handoffForced {
 				r.handoffBypassed = false
@@ -1856,23 +1277,11 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		} else {
 			r.noActionRounds++
 		}
-		if r.noActionRounds >= 3 {
-			d.Notes = append(d.Notes, fmt.Sprintf("看门狗：连续 %d 个非交接轮无登记动作或新增事实", r.noActionRounds))
-		}
 	}
 	d.NoActionRounds = r.noActionRounds
-	// The full note is re-injected only after a handoff that actually wrote it.
 	r.handoffRound = handoffWrote
 	handoffDone := r.handoffDone
 	r.mu.Unlock()
-	// Persist the pressure-cycle state on the round row. The in-memory flag dies
-	// with the process, and seedContext recovers the next session's pressure from
-	// the last run; without this a closed cycle was reopened by every restart and
-	// the first wake spent a round on a handoff that dispatches nothing (D80).
-	// A failed write does not fail the round (its work is done and delivered), but
-	// it must not be silent: the row is the only record that keeps a restart from
-	// reopening the cycle, so the decision carries the error and the live activity
-	// stays blocked until the next write succeeds.
 	var cycleStateErr error
 	if roundFinishedInput && res.RunID != "" && r.Store != nil {
 		if err := r.Store.RecordRunHandoffDone(res.RunID, handoffDone); err != nil {
@@ -1881,8 +1290,6 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		}
 	}
 	if ctxStatus.Handoff() {
-		// A handoff round deliberately dispatches nothing: counting it as "no
-		// progress" would pollute the no-new-facts observation.
 		note := fmt.Sprintf("上下文 %d%%：本轮是交接轮，重写 state.md 后收口（D80）", ctxStatus.Percent())
 		if d.HandoffReleased {
 			note += "；没有写笔记的有效本轮版本回执，交接失败上限已触发，下一轮恢复处理工作"
@@ -1893,19 +1300,10 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	} else if roundFinishedInput {
 		r.observeStall(d)
 	}
-	// The handoff round is a step, not an ending. It deliberately dispatches
-	// nothing, so the note's "next step" has no in-flight run that could wake it:
-	// without this forced follow-up the project idles after every pressure cycle
-	// with the deferred work unexecuted. A paused/standby round wakes nothing
-	// (Wake drops while paused); the first round after a restart heals itself
-	// through seedContext's persisted cycle state instead.
 	if handoffWrote {
 		r.Wake(wakeHandoffContinue)
 	}
 	r.finish(d)
-	// finish() writes the idle line; a cycle-state write that failed must stay
-	// visible instead, because the next restart will reopen the cycle it failed
-	// to close (a handoff round that dispatches nothing).
 	if cycleStateErr != nil {
 		r.setActivity("blocked", "记录交接周期状态失败："+cycleStateErr.Error())
 	}
@@ -1926,21 +1324,11 @@ func CommanderRoundInput(ctx context.Context) CommanderInput {
 	return input
 }
 
-// CommanderDeliveryID identifies the context page prepared by the runner.
-// The API binds it to the actual run before starting the executor, without
-// extracting bookkeeping from prompt text.
 func CommanderDeliveryID(ctx context.Context) string {
 	id, _ := ctx.Value(commanderDeliveryKey{}).(string)
 	return id
 }
 
-// contextDeliverySection is the "work context" half of the round prompt. A
-// pending delivery is replayed verbatim until the model acknowledges it, so the
-// acknowledgement requirement is restated in both forms. After
-// DeliveryPointerAfter full showings the repeated page degrades to its identity
-// and a change summary: the model reads the full context through
-// GET /api/context and still has to ACK. Only the payload degrades, never the
-// acknowledgement.
 func contextDeliverySection(ctx retrieval.Context, d store.Delivery) string {
 	if d.Attempts <= store.DeliveryPointerAfter {
 		raw, _ := json.Marshal(ctx)
@@ -1970,24 +1358,12 @@ func contextDeliverySection(ctx retrieval.Context, d store.Delivery) string {
 		d.Attempts, string(raw))
 }
 
-// observeStall advances the durable no-progress counter after a decision round
-// that actually reached the model and was not a handoff round. "Progress" is
-// the ledger's differential, not the round's prose: a new fact or a closed
-// direction (Store.ObserveDecisionRound). Opening a direction is deliberately
-// not progress — it moves work around without adding evidence — but the alert
-// reports how many were opened, so "splitting directions, producing no facts"
-// is visible instead of a vague "no progress". The escalation is one
-// operator-visible line in the decision log; it changes no dispatch, pause or
-// intent state, and the store's durable flag keeps the following rounds from
-// repeating it.
 func (r *Runner) observeStall(d *Decision) {
 	if r.Store == nil {
 		return
 	}
 	obs, err := r.Store.ObserveDecisionRound(stallEscalationRounds)
 	if err != nil {
-		// Observation must not fail the round, but a failed write must not be
-		// silent either: the next round would then count from a stale watermark.
 		d.Notes = append(d.Notes, "记录连续无进展计数失败："+err.Error())
 		return
 	}
@@ -2033,8 +1409,6 @@ func (r *Runner) finish(d *Decision) {
 	r.setActivity("idle", idleDetail(d))
 }
 
-// idleDetail is the one line the graph's card keeps showing between rounds:
-// what the last round did, or why it did nothing.
 func idleDetail(d *Decision) string {
 	switch {
 	case d == nil:
@@ -2062,8 +1436,6 @@ func idleDetail(d *Decision) string {
 	return "上一轮：" + clipLine(strings.Join(parts, " · "))
 }
 
-// clipLine keeps an activity detail to one short line: the card is a glance,
-// not a second decision log.
 func clipLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
@@ -2095,7 +1467,6 @@ func (r *Runner) appendLog(d *Decision) {
 	_, _ = f.Write(append(b, '\n'))
 }
 
-// ReadLog returns the last N decisions, oldest first.
 func ReadLog(path string, limit int) ([]Decision, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -2121,8 +1492,6 @@ func ReadLog(path string, limit int) ([]Decision, error) {
 	return out, nil
 }
 
-// hourlyRunTokens is what every run (intent runs and commander rounds) spent in
-// the window. It is observation for the console, never a budget.
 func hourlyRunTokens(st *store.Store, since time.Time) int {
 	total := 0
 	for _, run := range st.Runs() {
@@ -2135,7 +1504,6 @@ func hourlyRunTokens(st *store.Store, since time.Time) int {
 
 type closeoutKey struct{}
 
-// CloseoutRound is a single operator-authorized round with dispatch still paused.
 func CloseoutRound(ctx context.Context) bool {
 	value, _ := ctx.Value(closeoutKey{}).(bool)
 	return value

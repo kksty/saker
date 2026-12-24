@@ -1,12 +1,5 @@
 package api
 
-// The graph page polls /api/runs every few seconds for a narrow purpose: the
-// latest run per direction (status/model/warnings) and the subagent satellites.
-// The journal-derived observation payload, note bookkeeping, handoff settlement
-// and session locators are provenance the map never draws. `projection=graph`
-// drops them from that read only; the default read stays byte-for-byte what
-// every other page and every agent already consumes.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -65,7 +58,6 @@ func TestRunsGraphProjectionKeepsMapFieldsAndDropsProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The default read is unchanged: the provenance fields are still there.
 	full := call(t, s, http.MethodGet, "/api/runs", nil)
 	if full.Code != http.StatusOK {
 		t.Fatalf("GET /api/runs = %d %s", full.Code, full.Body.String())
@@ -90,8 +82,6 @@ func TestRunsGraphProjectionKeepsMapFieldsAndDropsProvenance(t *testing.T) {
 		t.Fatalf("projection returned %d runs, want 1", len(body.Runs))
 	}
 	got := body.Runs[0]
-	// Kept: everything the map's model, run summary line and subagent
-	// satellites read.
 	if got.ID != run.ID || got.IntentID != in.ID || got.Status != model.RunRunning || got.StartedAt.IsZero() {
 		t.Fatalf("projection dropped the run identity: %+v", got)
 	}
@@ -108,12 +98,9 @@ func TestRunsGraphProjectionKeepsMapFieldsAndDropsProvenance(t *testing.T) {
 	if !ok || !child.Closed || child.RunMode != "background" || child.Usage.Tokens != 42 || len(child.Turns) != 1 || !child.Turns[0].Ended {
 		t.Fatalf("projection dropped observed child state: %+v", child)
 	}
-	// Usage is kept: the projection drops provenance, not a field whose zero
-	// value would read as a different claim ("no known usage").
 	if !got.Usage.Known || got.Usage.TotalTokens != 120 {
 		t.Fatalf("projection lost token usage: %+v", got.Usage)
 	}
-	// Dropped: provenance the map never draws.
 	if got.NoteRead != nil || got.NoteWrites != nil || got.LogPath != "" || got.SessionURL != "" || got.SessionAgent != "" || got.SessionTurn != "" || got.EvalReason != "" {
 		t.Fatalf("projection kept provenance fields: %+v", got)
 	}
@@ -122,8 +109,6 @@ func TestRunsGraphProjectionKeepsMapFieldsAndDropsProvenance(t *testing.T) {
 	}
 }
 
-// A run watcher must not mistake an empty projection for "the projection was
-// dropped": the children map is kept whole, only the parent timeline is gone.
 func TestRunsGraphProjectionKeepsEveryObservedChild(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := p.Store.CreateIntent(model.Intent{Title: "probe"})

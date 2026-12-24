@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-// MarshalJSON keeps a withheld row's absent business values out of the JSON
-// readers receive. A normal row keeps every field (including a real empty
-// summary and the display-only summary_truncated flag), so "empty" and
-// "withheld" cannot look alike by accident.
 func (f Fact) MarshalJSON() ([]byte, error) {
 	if f.Withheld == nil {
 		type factJSON Fact

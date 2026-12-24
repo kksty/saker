@@ -6,9 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The commander's capacity line must be the lifecycle's reading, not a copy
-// taken when the runner was built: a project-limit edit applies on the next
-// round without a restart.
 func TestAttachedRunnerReadsCapacityFromLifecycle(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{})
 	p, err := mgr.Create("capacity", "")

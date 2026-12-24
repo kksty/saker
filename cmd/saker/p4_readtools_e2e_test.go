@@ -1,9 +1,5 @@
 package main
 
-// P4-c smoke: a real Saker executor session must see the native read-only
-// tools and be able to read the ledger through them. Harness and scan are the
-// real binaries; the model is the scripted gateway. No real model/key needed.
-
 import (
 	"fmt"
 	"os"
@@ -59,12 +55,6 @@ func TestP4SakerReadToolsSmoke(t *testing.T) {
 	}
 }
 
-// TestP4SakerFactsDetailPagingSmoke is the real-session counterpart of the
-// CLI detail paging tests: a real harness/session calls the native saker_facts
-// tool over a multi-page fact body and the fake model follows next_offset until
-// the end. It verifies the model actually receives every byte, not just that
-// the CLI can print a page. Requires SAKER_HARNESS_BIN, SAKER_SCAN_BIN and
-// SAKER_BIN (the real saker executable); skipped otherwise.
 func TestP4SakerFactsDetailPagingSmoke(t *testing.T) {
 	if strings.TrimSpace(os.Getenv("SAKER_BIN")) == "" {
 		t.Skip("set SAKER_BIN to a built saker executable to run the real-tool detail paging smoke")

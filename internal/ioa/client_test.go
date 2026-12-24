@@ -74,8 +74,6 @@ func TestSendRejectsMissingAgent(t *testing.T) {
 	}
 }
 
-// A host restart can change the IOA space id. The cached value used to be kept
-// forever, so every say failed with 404 until saker itself restarted.
 func TestSendReResolvesAfterTheHostRestarts(t *testing.T) {
 	spaceID := "sp-1"
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +95,7 @@ func TestSendReResolvesAfterTheHostRestarts(t *testing.T) {
 		t.Fatalf("first send = %q, %v", id, err)
 	}
 
-	spaceID = "sp-2" // the host came back with a new database
+	spaceID = "sp-2"
 	if id, err := c.Send(context.Background(), "s2", "second", false); err != nil || id != "msg-sp-2" {
 		t.Fatalf("send after restart = %q, %v", id, err)
 	}
@@ -140,9 +138,6 @@ func TestSendResultCarriesStableIDAndChain(t *testing.T) {
 	}
 }
 
-// A reply is an IOA reference edge (refs.messages), not an envelope field: the
-// plain send keeps its old shape and only SendEventReply adds the edge. The
-// projection reads the edge back from the recorded refs.
 func TestSendEventReplyCarriesTheReplyEdgeAndPlainSendDoesNot(t *testing.T) {
 	var bodies []sendMessage
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -190,14 +185,6 @@ func TestSendEventReplyCarriesTheReplyEdgeAndPlainSendDoesNot(t *testing.T) {
 	}
 }
 
-// A message Saker proxies carries the sender identity in content as
-// non-protocol fields (saker_from is the participant id, kind the message
-// semantics) and, when the sender is a project participant, a replyable
-// sentinel in the v1 envelope's source. The harness validates a body only when
-// content_type names a protocol schema, so the attribution keys stay opaque to
-// delivery while the projection can attribute the record. Attribution fields
-// must not leak into the envelope; source is protocol addressing, not
-// attribution.
 func TestAttributedSendCarriesTheSenderOutsideTheEnvelope(t *testing.T) {
 	var bodies []sendMessage
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -272,11 +259,6 @@ func TestAttributedSendCarriesTheSenderOutsideTheEnvelope(t *testing.T) {
 	}
 }
 
-// SendTo addresses a participant that has no live session with the stable
-// sentinel session and the task id, and keeps the sender attribution in content.
-// This is the send-time write the control plane uses when it no longer wants a
-// delivery worker: exactly one record, readable by the projection and by the
-// target's next prompt.
 func TestSendToAddressesASentinelWithoutASession(t *testing.T) {
 	var got sendMessage
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -325,8 +307,6 @@ func TestSendToAddressesASentinelWithoutASession(t *testing.T) {
 		t.Fatalf("plain sentinel send carried a reply edge: %+v", got.Refs)
 	}
 
-	// A target without any address is refused instead of falling into the
-	// harness's "primary session" fallback, which could deliver to the wrong one.
 	if _, err := c.SendTo(context.Background(), SendTarget{}, "无地址", Outgoing{}); err == nil {
 		t.Fatal("a message without a target was accepted")
 	}

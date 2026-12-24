@@ -13,11 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The native read tool shows only index fields on lists and source/body on a
-// single-id read. Without a projection the API carried every row's body,
-// pattern and append-only history to those calls, so the list paid for bodies
-// the model never saw. These projections must preserve the web default while
-// trimming exactly what the native reads do not print.
 func TestPlaybookProjectionsTrimListAndDetailWithoutChangingDefault(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -120,8 +115,6 @@ func TestPlaybookProjectionsTrimListAndDetailWithoutChangingDefault(t *testing.T
 		}
 	}
 
-	// Recall candidates have the same nested playbook; the projection must not
-	// strip the candidate match signals that the native recall row prints.
 	recall := get("/api/experience?intent=in_x&projection=index")
 	if recall.Code != http.StatusOK {
 		t.Fatalf("experience status = %d: %s", recall.Code, recall.Body.String())

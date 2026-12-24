@@ -19,12 +19,6 @@ import (
 	"github.com/kksty/saker/internal/testutil"
 )
 
-// The project mux and the participant mux mount the same battlefield handlers.
-// An executor may read the shared situation on /p/<id>/, but the handlers that
-// narrow a read by direction must narrow it on that base too: another
-// direction's run output/context/journal and someone else's live browser
-// binding are not battlefield situation. Before the gate attached the resolved
-// identity, all of those failed open because identityOf(r) was false.
 func TestExecutorCredentialIsScopedOnProjectMux(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -51,9 +45,6 @@ func TestExecutorCredentialIsScopedOnProjectMux(t *testing.T) {
 	if err := os.MkdirAll(runs, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The line carries the schema version the writer stamps (journal.go's
-	// versionedJournalLine): a fixture without `v` is a pre-version journal, and
-	// the current reader refuses it as unsupported rather than guessing.
 	journal := fmt.Sprintf(`{"v":%d,"kind":"tool_result","call_id":"call_1","raw":{"tool_result":{"output":[{"text":{"text":"OTHER-DIRECTION-OUTPUT"}}]}}}`, executor.JournalSchemaVersion) + "\n"
 	if err := os.WriteFile(filepath.Join(runs, otherRun.ID+".jsonl"), []byte(journal), 0o600); err != nil {
 		t.Fatal(err)
@@ -95,7 +86,6 @@ func TestExecutorCredentialIsScopedOnProjectMux(t *testing.T) {
 	}
 	prefix := "/p/" + p.ID + "/api"
 
-	// A direction's execution record is private to that direction.
 	for _, path := range []string{
 		prefix + "/runs/" + otherRun.ID + "/output?call_id=call_1",
 		prefix + "/runs/" + otherRun.ID + "/context",
@@ -105,8 +95,6 @@ func TestExecutorCredentialIsScopedOnProjectMux(t *testing.T) {
 			t.Errorf("executor GET %s = %d %q, want 403", path, code, body)
 		}
 	}
-	// A browser binding carries a live CDP session: it is lease-scoped, and a
-	// participant without the lease must not be able to read it.
 	if code, body := get(executor.Token, prefix+"/access/"+browser.ID+"/material"); code != http.StatusConflict {
 		t.Errorf("executor browser material = %d %q, want 409", code, body)
 	}
@@ -118,14 +106,10 @@ func TestExecutorCredentialIsScopedOnProjectMux(t *testing.T) {
 		t.Errorf("executor access list leaked another direction's browser session: %s", body)
 	}
 
-	// The shared battlefield stays readable: the point of the fact-intent
-	// graph is that directions see the same situation.
 	if code, body := get(executor.Token, prefix+"/facts"); code != http.StatusOK {
 		t.Errorf("executor facts = %d %q, want 200", code, body)
 	}
 
-	// The commander coordinates the whole project and keeps the project-wide
-	// view: it has no single direction to be scoped to.
 	if code, body := get(commander.Token, prefix+"/runs/"+otherRun.ID+"/output?call_id=call_1"); code != http.StatusOK || !strings.Contains(body, "OTHER-DIRECTION-OUTPUT") {
 		t.Errorf("commander run output = %d %q, want 200 with the output", code, body)
 	}
@@ -143,10 +127,6 @@ func TestExecutorCredentialIsScopedOnProjectMux(t *testing.T) {
 	}
 }
 
-// The bearer bucket and the login-form bucket are separate: a harness session
-// retrying a stale token (the 401 text tells it to retry) must not lock the
-// operator out of /login while both are 127.0.0.1. A stale cookie must not
-// either — every console request carries it, and it is not a guess.
 func TestSessionCredentialFailuresDoNotLockTheLoginForm(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	srv := testutil.NewServer(t, withConsoleAuth(ok, "correct-horse-battery-staple", nil))
@@ -170,8 +150,6 @@ func TestSessionCredentialFailuresDoNotLockTheLoginForm(t *testing.T) {
 		}
 	}
 
-	// A stale cookie from a rotated console token: a normal page load must not
-	// consume the form's budget either.
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for i := 0; i < loginMaxFailures+2; i++ {
 		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/board", nil)

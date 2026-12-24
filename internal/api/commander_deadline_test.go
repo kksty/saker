@@ -38,11 +38,6 @@ func deadlineCall(t *testing.T, s *Server, method string, body any) *httptest.Re
 	return rec
 }
 
-// The commander sets its own time box through the control plane, and the round
-// loop must hear about it: while the loop is asleep nothing else recomputes its
-// timer, so a deadline set from inside a round would otherwise wait for the
-// next heartbeat to be noticed. Setting it buys no round by itself; the one
-// round it buys is the wake at the deadline, carrying the note.
 func TestCommanderDeadlineSetFromARoundReachesTheLoopAndWakesOnce(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	prompts := make(chan string, 8)
@@ -60,8 +55,6 @@ func TestCommanderDeadlineSetFromARoundReachesTheLoopAndWakesOnce(t *testing.T) 
 	r.Start(ctx)
 	s.Decider = r
 
-	// The wire form is RFC3339 at second precision, like the current time the
-	// round prompt shows; the test compares against the same truncation.
 	due := time.Now().Add(40 * time.Millisecond).Truncate(time.Second)
 	deadlineCall(t, s, http.MethodPut, map[string]any{"due_at": due.Format(time.RFC3339), "note": "18:45 收口"})
 	got, ok := deadlineOf(t, deadlineCall(t, s, http.MethodGet, nil))
@@ -86,7 +79,6 @@ func TestCommanderDeadlineSetFromARoundReachesTheLoopAndWakesOnce(t *testing.T) 
 	case <-time.After(150 * time.Millisecond):
 	}
 
-	// Replacing and clearing are visible at once.
 	later := time.Now().Add(2 * time.Hour).Truncate(time.Second)
 	deadlineCall(t, s, http.MethodPut, map[string]any{"due_at": later.Format(time.RFC3339)})
 	if got, _ = deadlineOf(t, deadlineCall(t, s, http.MethodGet, nil)); !got.DueAt.Equal(later) || got.Note != "" {
@@ -98,9 +90,6 @@ func TestCommanderDeadlineSetFromARoundReachesTheLoopAndWakesOnce(t *testing.T) 
 	}
 }
 
-// A deadline without an offset would move silently with the server's zone. The
-// round prompt shows the current time as RFC3339 with one, so that is the only
-// form accepted; a note is one reminder line, not a second note file.
 func TestCommanderDeadlineRejectsAmbiguousInput(t *testing.T) {
 	s, _, _ := newCommanderServer(t)
 	for _, tc := range []struct {
@@ -126,9 +115,6 @@ func TestCommanderDeadlineRejectsAmbiguousInput(t *testing.T) {
 	}
 }
 
-// From a session the deadline belongs to the commander round that asks for it:
-// an executor has no claim on it, and a commander request without a running
-// round has nothing to attribute the write to.
 func TestCommanderDeadlineSessionNeedsTheCommanderRound(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	due := time.Now().Add(time.Hour).Format(time.RFC3339)
@@ -148,12 +134,10 @@ func TestCommanderDeadlineSessionNeedsTheCommanderRound(t *testing.T) {
 		return rec
 	}
 
-	// A harness session that is not the commander.
 	exec := serve(&collab.Identity{ParticipantID: collab.ParticipantID("in_1"), IntentID: "in_1", RunID: "r_exec"})
 	if exec.Code != http.StatusForbidden {
 		t.Fatalf("an executor set the commander's deadline: %d %s", exec.Code, exec.Body.String())
 	}
-	// The commander's claim, but no round is running.
 	req := httptest.NewRequest(http.MethodPut, "/api/commander/deadline", strings.NewReader(`{"due_at":"`+due+`","note":"收口"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Saker-Actor", collab.CommanderID)
@@ -169,7 +153,6 @@ func TestCommanderDeadlineSessionNeedsTheCommanderRound(t *testing.T) {
 		t.Fatal("a refused session request left a deadline behind")
 	}
 
-	// A live commander round is attributed as the writer.
 	run, err := st.AddRun(model.Run{Purpose: "commander"})
 	if err != nil {
 		t.Fatal(err)

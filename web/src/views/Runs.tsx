@@ -48,9 +48,6 @@ import type { Event, Intent, Run } from '@/lib/types'
 
 const EVENT_INTERVAL_MS = 3000
 
-/** This run's ledger token count, or undefined when no figure was reported.
- *  The status strip and the list row must agree on that unknown, so one helper
- *  reads the usage object the same way for both. */
 function runTokenCount(run: Run): number | undefined {
   return run.usage?.known === false ? undefined : run.usage?.total_tokens ?? run.tokens
 }
@@ -67,12 +64,6 @@ const PROFILE_SOURCE_LABEL: Record<string, string> = {
   commander_strong_fallback: '指挥官默认暂停后自动切换',
 }
 
-/**
- * Support runs are not executor attempts and must look different at a glance:
- * the commander is a session of its own (own model, own turns), verifier/report
- * are one-shot support jobs. A badge with an icon is the marker; the raw
- * purpose string stays in the tooltip.
- */
 function PurposeBadge({ purpose }: { purpose: string }) {
   const common = 'shrink-0'
   switch (purpose) {
@@ -103,8 +94,6 @@ function PurposeBadge({ purpose }: { purpose: string }) {
   }
 }
 
-// A group names an intent or support role. Its status and usage always
-// describe one concrete record, including when a historical run is selected.
 export function RunRow({ run, executor, count, active, historical, alsoRunning, onSelect }: {
   run: Run
   executor: ReturnType<typeof runExecutor>
@@ -175,20 +164,12 @@ export function Runs({
 }: {
   onOpenWorker?: (id: string) => void
   onOpenIntent?: (id: string) => void
-  /** Open the run's intent on the graph as
-   *  `s:<intent id>`. Optional — without it no graph entry is rendered. */
   onOpenGraphIntent?: (intentID: string) => void
 }) {
   const runs = usePoll(api.runs, 4000)
-  // A single intent can have several runs across different sessions.
   const intents = usePoll(api.intents, 6000)
-  // The executor address is stable across sessions.
   const participants = usePoll(api.participants, 8000)
-  // The frozen input versions name fact ids; resolve their titles and links. It
-  // is a read-only index, and an unloaded/old id still renders as its id.
   const facts = usePoll(() => api.facts({ limit: 500 }), 10000)
-  // Deep link from the fleet page: ?view=runs&run=<id>. Resolving it here keeps
-  // the URL the single source of "which run am I looking at".
   const location = useConsoleLocation()
   const requestedRun = location.searchParams.get('run')
   const requestedGroup = location.searchParams.get('run_group')
@@ -196,8 +177,6 @@ export function Runs({
   const failedOnly = status === 'failed'
   const runningOnly = status === 'running'
   const filtered = failedOnly || runningOnly
-  // A pending approval names its session, not its run: resolve the owner before
-  // the history selector runs so the detail panel opens on the right attempt.
   const requestedSession = location.searchParams.get('session')
   const requestedCall = location.searchParams.get('call')
   const [savedSearch, setSavedSearch] = useSessionState('runs.search', '')
@@ -208,18 +187,10 @@ export function Runs({
   const [eventRun, setEventRun] = useState<string | null>(null)
   const [eventError, setEventError] = useState('')
   const [eventUpdatedAt, setEventUpdatedAt] = useState<number>()
-  // A run without a journal is a fact about the run, not a console failure:
-  // verifier/report runs started before D138 never wrote one. Render it as an
-  // explanation instead of the red callout used for real read errors.
   const [eventMissing, setEventMissing] = useState(false)
   const [eventsLoading, setEventsLoading] = useState(false)
   const [eventsRefreshing, setEventsRefreshing] = useState(false)
-  // Which event stream row the execution review last pointed at. Highlights the
-  // raw row and scrolls it into view; the stream keeps rendering every event.
   const [reviewFocus, setReviewFocus] = useState<number | null>(null)
-  // How pointing at one exact call went. A miss stays on screen: the operator
-  // asked for one call and must learn it is not in the stream, not be shown the
-  // nearest row as if it were the one they asked for.
   const [locateNote, setLocateNote] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null)
   const [error, setError] = useState('')
   const { feedback: copyFeedback, copy: copyText } = useCopyFeedback()
@@ -231,8 +202,6 @@ export function Runs({
   const refreshing = runs.loading || runs.refreshing || intents.refreshing || participants.refreshing || facts.refreshing
   function refreshAll() { runs.reload(); intents.reload(); participants.reload(); facts.reload(); setLogRefresh(n => n + 1) }
 
-  /** Operator "ignore" for a finished run's non-fatal handoff warnings. The
-   *  rows stay in the ledger; the list/detail stop presenting them as an alarm. */
   async function dismissWarnings(run: Run) {
     setDismissingWarnings(run.id)
     setError('')
@@ -268,8 +237,6 @@ export function Runs({
     navigate(`${window.location.pathname}?${params.toString()}`)
   }
 
-  /** A frozen input fact opens on the graph as the selected fact node: the
-   *  evidence view is a pointer, so clicking it must be able to leave the list. */
   function openFactInGraph(factID: string) {
     navigate(`${window.location.pathname}?view=graph#${encodeURIComponent(`f:${factID}`)}`)
   }
@@ -292,9 +259,6 @@ export function Runs({
   const intentOf = (r: Run): Intent | undefined => (!r.purpose && r.intent_id ? intentByID.get(r.intent_id) : undefined)
   const executorByIntent = useMemo(() => participantsByIntent(participants.data ?? []), [participants.data])
   const executorOf = (r: Run) => runExecutor(r, intentOf(r), executorByIntent)
-  // Filter runs by what an operator actually has in hand: a run id from an
-  // alert, an intent id from the state page, an executor/session, or a title
-  // and model they remember.
   const needle = filter.trim().toLowerCase()
   const matchesFilter = (r: Run): boolean => {
     if (runMatchesFilter(r, intentOf(r), filter)) return true
@@ -305,15 +269,12 @@ export function Runs({
       .toLowerCase()
       .includes(needle)
   }
-  // Keep the history selector intact when only an earlier model or session matches.
   const filteredGroups = failedOnly ? failedGroups : runningOnly ? runningGroups : groups
   const visible = filteredGroups.flatMap(group => {
     const match = needle ? group.runs.find(matchesFilter) : group.runs[0]
     return match ? [{ group, match }] : []
   })
   const pinnedRun = requestedRun || requestedSession
-  // A selected live run can finish between polls. Keep its journal open and
-  // let the operator return to all runs without losing the selected record.
   const selectionGroups = runningOnly && pinnedRun ? groups : filteredGroups
   const selectFirst = filtered && !pinnedRun && !requestedGroup
   const { group: currentGroup, run: current } = selectFirst
@@ -329,17 +290,12 @@ export function Runs({
   const currentIntent = current ? intentOf(current) : undefined
   const intentWait = currentIntent?.wait
   const currentWait = intentWait && (!intentWait.registered_by_run || intentWait.registered_by_run === current?.id) ? intentWait : undefined
-  // A yield is not a stop: the run gave its slot back and will resume when the
-  // condition holds. Printing it as a cancel reason repeats the wait line below
-  // and reads as a decision someone made.
   const yieldOnly =
     current?.cancel_cause === 'operator_wait' ||
     current?.cancel_cause === 'action_wait'
   const currentExecutor = current ? executorOf(current) : null
   const firstLoad = runs.loading && !runs.data
 
-  // Keep the initial group stable when another executor starts during polling.
-  // The group still follows new attempts within its own history.
   const currentGroupKey = currentGroup?.key
   useEffect(() => {
     if (!filtered && !requestedSession && !requestedCall && !requestedRun && !requestedGroup && currentGroupKey) selectGroup(currentGroupKey, true)
@@ -369,10 +325,6 @@ export function Runs({
           setEventsRefreshing(hasSnapshot)
         },
         value: evs => {
-          // The journal poll parses a fresh array every 3 s. Handing it to
-          // setState unconditionally re-rendered every event group (the memo
-          // boundary compares the array by reference) even when no new event had
-          // arrived; keep the previous array when the content is identical.
           setEvents(prev => (prev.length === evs.length && deepEqual(prev, evs) ? prev : evs))
           hasSnapshot = true
           setEventUpdatedAt(Date.now())
@@ -396,11 +348,6 @@ export function Runs({
     }
   }, [selected, logRefresh])
 
-  // `?call=` names one exact provider call; the run's journal is the only
-  // authority for whether it is there. While the stream loads, say nothing.
-  // Once it has loaded, highlight it or report the miss (deleted, or older than
-  // the loaded window) — never scroll to a neighbour as if it were the call.
-  // The parameter is consumed either way so a 3 s poll cannot re-point forever.
   useEffect(() => {
     if (!requestedCall || !selected || eventRun !== selected) return
     const consume = () => selectRun(selected, true)
@@ -420,8 +367,6 @@ export function Runs({
     consume()
   }, [requestedCall, selected, eventRun, eventsLoading, eventError, eventMissing, events])
 
-  // Same-page entry from this run's approval card: the stream is already loaded,
-  // so the index is answerable now.
   function locateCallInStream(callID: string) {
     const index = guardrailCallEventIndex(events, callID)
     if (index < 0) {
@@ -454,8 +399,6 @@ export function Runs({
   const focused = !!selected && selected === focusedRun
   const listRef = useRef<HTMLUListElement>(null)
   useEffect(() => {
-    // A deep link can select an older group below the fold. Only move the list,
-    // without taking focus or scrolling the entire phone page down to the row.
     const list = listRef.current
     const viewport = list?.parentElement
     const row = list?.querySelector<HTMLElement>('button[aria-pressed="true"]')
@@ -480,11 +423,9 @@ export function Runs({
   ] as const
 
   return (
-    // The header carries no refresh: the page polls every 4s and the list has
-    // its own compact refresh for "I do not want to wait".
     <Page title="运行记录" className="@container" scroll={false}>
       <div className={cn('flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain py-3 sm:py-4 @3xl:grid @3xl:gap-4 @3xl:overflow-hidden', focused ? 'saker-run-focus @3xl:grid-cols-1' : '@3xl:grid-cols-[clamp(304px,35%,512px)_minmax(0,1fr)]', pageGutter)}>
-        {/* Left: who ran. Scan-first, weaker than the detail. */}
+        { }
         <WorkspaceSidebar
           label="运行列表"
           summary={runs.error || intents.error || participants.error || facts.error ? '读取失败' : `${fmtInt(visible.length)} 组运行`}
@@ -528,9 +469,7 @@ export function Runs({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            {/* Every poll on this page feeds the same list: a failed intent or
-                roster read degrades titles, executor labels and deep links, so it
-                must not be silent just because the run rows themselves loaded. */}
+            { }
             {(runs.error || intents.error || participants.error || facts.error) && (
               <div className="shrink-0 border-b border-hairline p-2.5">
                 <Callout tone="destructive">
@@ -608,7 +547,7 @@ export function Runs({
           </Panel>
         </WorkspaceSidebar>
 
-        {/* Right: the selected run — heavier: status strip, config, stream. */}
+        { }
         <Panel
           className="saker-run-detail flex min-h-0 min-w-0 shrink-0 flex-col"
           bodyClassName="flex min-h-0 flex-1 flex-col p-0 @3xl:overflow-y-auto @3xl:overscroll-contain"
@@ -679,7 +618,7 @@ export function Runs({
           )}
           {current && (
             <div key={current.id} className="saker-run-content flex min-h-0 flex-col @3xl:h-full">
-              {/* Status strip: the one-glance verdict + run totals. */}
+              { }
               {selectionHidden && (
                 <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface-2 px-3 py-1.5 text-xs text-ink-2">
                   当前记录不在筛选结果中
@@ -763,7 +702,7 @@ export function Runs({
                     {current.status === 'canceled' ? runCancelReason(current) : current.exit_reason}
                   </p>
                 )}
-                {/* 传输自愈与关闭原因都是账本字段，界面照抄；不按错误文本推断。 */}
+                { }
                 {(current.auto_resume_attempt ?? 0) > 0 && (
                   <p data-testid="run-auto-resume" className="text-[12px] leading-relaxed text-warning">
                     网络中断，自动重跑第 {current.auto_resume_attempt} 次（上限 3）
@@ -784,12 +723,11 @@ export function Runs({
                     )}
                   </div>
                 )}
-                {/* Evaluator verdict: the pass/fail/error sentence already lives
-                    in a status event; surface it before the raw stream. */}
+                { }
                 <RunEvaluator events={loadedEvents} />
               </div>
 
-              {/* Event stream: mono, timestamps in ink-3, the raw source of truth. */}
+              { }
               <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-card px-3 py-2">
                 <h2 className="saker-section-title flex items-center gap-2">
                   <Activity aria-hidden="true" className="size-4 text-info" />事件流
@@ -869,12 +807,7 @@ export function Runs({
                 </div>
               </ScrollArea>
               <section hidden={focused} aria-label="来源与运行参数" className="saker-detail-footer shrink-0 border-t border-hairline">
-                {/* Reference material, not the stream the operator watches:
-                    configuration/evidence, tool approvals, the native session and
-                    the project token split sit behind one default-collapsed
-                    entry, so the stream keeps one row instead of four. Inner
-                    disclosures keep their own per-run memory and on-demand
-                    reads (approvals never dial on run selection). */}
+                { }
                 <RunDetailsFold runID={current.id}>
                   <RememberedRunDetails key={current.id} memoryKey={`runs.metadata.${current.id}`} className="shrink-0 border-b border-hairline bg-surface-2/20">
                     <summary className="cursor-pointer select-none px-3 py-2 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60">
@@ -1014,7 +947,6 @@ export function Runs({
                         )}
                       </div>
                       {current.status === 'canceled' && (
-                        // Same shape as the 状态 page: label own line, reason full width.
                         <div className="min-w-0">
                           <div className="w-fit rounded border border-warning/25 bg-warning/12 px-1 font-medium text-warning">取消原因</div>
                           <div
@@ -1068,13 +1000,9 @@ export function Runs({
                           任务书归档写入失败：{current.brief_archive.error || '未知原因'}；本次下发无法追溯。
                         </div>
                       )}
-                      {/* What this run was dispatched against, frozen: premise claim
-                          versions and the context record versions it actually saw. */}
+                      { }
                       <RunEvidenceView run={current} facts={facts.data ?? []} onSelectFact={openFactInGraph} />
-                      {/* The run's own outcome and its handoff delivery are two
-                          different states: a done run can still owe facts or
-                          evidence. Both are shown, with the exact declaration
-                          spans an offline idempotent repair needs. */}
+                      { }
                       {current.ingest && (
                         <div
                           className={cn(
@@ -1195,9 +1123,7 @@ export function Runs({
                     </div>
                   </RememberedRunDetails>
 
-                  {/* Tool approval for this run's session. Loaded on demand: merely
-                      selecting a settled run must not dial its host (a pending read
-                      is a management query that journals its own attempt). */}
+                  { }
                   {current.session_id && (
                     <RememberedRunDetails
                       key={`guardrail-${current.id}`}
@@ -1218,8 +1144,7 @@ export function Runs({
                     </RememberedRunDetails>
                   )}
 
-                  {/* Canonical host session: the native command menu and ListEvents
-                      history. Both load on demand (one host dial each). */}
+                  { }
                   {current.session_id && (
                     <RememberedRunDetails
                       key={`native-${current.id}`}
@@ -1236,11 +1161,7 @@ export function Runs({
                     </RememberedRunDetails>
                   )}
 
-                  {/* Cost of the whole engagement, folded in here because this is
-                      where the operator decides whether to call a run off. It is
-                      project-scoped on purpose: one run carries one role, so the
-                      "who is burning tokens" split only exists across runs — the
-                      summary says so, or the numbers would read as this run's. */}
+                  { }
                   <RunTokenSection key={`tokens-${current.id}`} runID={current.id} />
                 </RunDetailsFold>
               </section>
@@ -1257,16 +1178,6 @@ function RememberedRunDetails({memoryKey,className,children}:{memoryKey:string;c
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)} className={className}>{children}</details>
 }
 
-/**
- * The one entry for the run's reference material: configuration/evidence, tool
- * approvals, the native session and the project token split. Collapsed by
- * default and remembered per run (the session-state scope already includes the
- * current path), so the event stream keeps a single row. The four inner blocks
- * stay as their own disclosures: they remember their state under the original
- * keys and keep reads on demand — selecting a settled run must not dial its
- * host. The outer summary is informational; opening it only reveals the inner
- * rows, never a host read by itself.
- */
 function RunDetailsFold({ runID, children }: { runID: string; children: ReactNode }) {
   const [open, setOpen] = useSessionState(`runs.details.${runID}`, false)
   return (
@@ -1284,15 +1195,6 @@ function RunDetailsFold({ runID, children }: { runID: string; children: ReactNod
   )
 }
 
-/**
- * Project token accounting (commander / executor / judge), still folded inside
- * the run diagnostics. The numbers are the project's, not this run's: one run
- * carries one role, so a per-role split only exists across runs. The summary
- * must say that outright — inside a single run's detail, a heading that only
- * says "project cumulative" still reads like this run's own split. The read
- * happens on open: selecting a settled run must not add a request that
- * aggregates every run in the project.
- */
 function RunTokenSection({ runID }: { runID: string }) {
   const [open, setOpen] = useSessionState(`runs.tokens.${runID}`, false)
   const usage = useLoad(() => (open ? api.usageBreakdown() : Promise.resolve(undefined)), [open])

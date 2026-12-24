@@ -9,17 +9,12 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The inbox lists what waits for a person, but a closed request still has to be
-// readable: "dismissed" next to a resolution that says the work resumed is the
-// overlap the operator has to judge, and it is invisible if the read only
-// returns pending rows. A closed row is history, so it must not count as work.
 func TestInboxKeepsClosedRowsWithoutCountingThem(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	req, created, err := st.EnsureIdleOperatorRequest()
 	if err != nil || !created {
 		t.Fatalf("ensure: created=%v err=%v", created, err)
 	}
-	// Work resumed closes the generic fallback and records why.
 	if err := st.DismissIdleOperatorRequests("work_resumed"); err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +55,6 @@ func TestInboxKeepsClosedRowsWithoutCountingThem(t *testing.T) {
 	}
 }
 
-// Recent is bounded and ordered: history grows without limit, a payload read on
-// a page refresh cannot.
 func TestRecentInboxRowsAreBoundedAndNewestFirst(t *testing.T) {
 	now := time.Now()
 	all := []model.OperatorRequest{
@@ -92,9 +85,6 @@ func TestRecentInboxRowsAreBoundedAndNewestFirst(t *testing.T) {
 			t.Fatal("a pending row leaked into recent")
 		}
 	}
-	// A row closed without a resolution time is older than any timed one, so it
-	// only survives while the limit leaves room; ordering is checked on a set
-	// small enough that it is kept.
 	ordering := recentInboxRows([]model.OperatorRequest{
 		{ID: "timed_early", Status: model.OperatorRequestResolved, CreatedAt: now, ResolvedAt: &resolvedEarly},
 		{ID: "untimed", Status: model.OperatorRequestDismissed, CreatedAt: now.Add(time.Hour)},

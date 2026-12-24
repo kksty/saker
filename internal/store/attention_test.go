@@ -9,12 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A review record is not a fact change: appending a pass must not buy the
-// commander a round. Before 4.1 a pass rewrote the fact row and woke attention;
-// the ledger now keeps reviews append-only, so "the premise was reviewed" is
-// visible in the record list and nowhere else. The state that does raise
-// parked_premise_ready is a corrected assertion (covered by the redeclaration
-// test below), because that is a write to the fact row.
 func TestReviewRecordDoesNotRaiseParkedPremiseAttention(t *testing.T) {
 	s := open(t)
 	e, err := s.AddEvidence(model.Evidence{
@@ -55,7 +49,6 @@ func TestReviewRecordDoesNotRaiseParkedPremiseAttention(t *testing.T) {
 			t.Fatalf("a review record woke the commander: %+v", r)
 		}
 	}
-	// The record is readable, and the row was not rewritten by it.
 	if reviews := s.Reviews(f.ID); len(reviews) != 1 || reviews[0].Verdict != "pass" {
 		t.Fatalf("review record not kept: %+v", reviews)
 	}
@@ -152,8 +145,6 @@ func TestNativeSchedulingReplayIsFencedPerObserverAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	// The observer crashed before saving its receipt, after another host's
-	// mail was already consumed. Neither replay may create a new model round.
 	for _, seq := range []int64{10, 9} {
 		if err := s.NoteCommanderNativeMailAt("a1", "host-a", seq); err != nil {
 			t.Fatal(err)
@@ -237,8 +228,6 @@ func TestNativeSchedulingSurvivesRestartWithoutCopyingMail(t *testing.T) {
 	}
 }
 
-// Parking is a decision, not an open to-do: the attention item must say so and
-// carry the recorded reason instead of a generic "direction ended" line.
 func TestParkedAttentionCarriesTheReason(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "EyouCMS WAF 编码层绕过"})
@@ -265,10 +254,6 @@ func TestParkedAttentionCarriesTheReason(t *testing.T) {
 	}
 }
 
-// A parked direction whose blocked premise was re-declared by its author under
-// the same declaration id — a new unverified assertion replacing the withdrawn
-// one — gets the parked_premise_ready attention: the recorded blockers all
-// stand again.
 func TestParkedPremiseReadyAfterRedeclaration(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{
@@ -296,7 +281,6 @@ func TestParkedPremiseReadyAfterRedeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// While the fact is still withdrawn, no readiness is raised.
 	found := false
 	for _, r := range s.CommanderAttention().Reasons {
 		if r.Code == "parked_premise_ready" && r.IntentID == in.ID {
@@ -307,8 +291,6 @@ func TestParkedPremiseReadyAfterRedeclaration(t *testing.T) {
 		t.Fatal("a still-withdrawn blocker raised parked_premise_ready")
 	}
 
-	// The author corrects the assertion: same declaration id, new unverified
-	// version. The withdrawn mark does not bless the new content.
 	corrected, err := s.UpdateFact(f.ID, func(x *model.Fact) { x.Summary = "重新观察到的断言" })
 	if err != nil {
 		t.Fatal(err)
@@ -327,11 +309,6 @@ func TestParkedPremiseReadyAfterRedeclaration(t *testing.T) {
 	}
 }
 
-// M1: a direction whose last run failed (pending, no stop actor, the failure
-// recorded) has no local holder — its run is over — so its change must raise a
-// global attention reason naming the failure. Before the fix the row was
-// counted as locally consumed and the commander never heard about it. A
-// direction an actor stopped stays a local event: a decision exists on the row.
 func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "上一轮失败的方向"})
@@ -342,7 +319,6 @@ func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Consume the creation noise first: only the settlement change is under test.
 	if err := s.AdvanceCommanderAttention(s.CommanderAttention().Through); err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +344,6 @@ func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 		t.Fatalf("failed pending direction produced no global reason: %+v", batch)
 	}
 
-	// The same shape stamped by the watchdog is a decision on the row: it stays
-	// a local event and buys no round.
 	in2, err := s.CreateIntent(model.Intent{Title: "看门狗停下的方向"})
 	if err != nil {
 		t.Fatal(err)

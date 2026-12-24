@@ -96,8 +96,6 @@ def _is_anchor(reason: str, hints: tuple[str, ...]) -> bool:
 
 def scan(runs: list[dict], threshold: int, hints: tuple[str, ...], window: int) -> dict:
     ordered = sorted(runs, key=_order_key)[-window:]
-    # The newest run first: a `done` round ends the streak, so a healthy round
-    # after a failure clears it.
     trailing = []
     for run in reversed(ordered):
         status = str(run.get("status") or "")
@@ -236,8 +234,6 @@ def self_test(threshold: int, hints: tuple[str, ...]) -> int:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    # No baked-in ledger path: a default pointing at a real project would ship a
-    # project id and silently scan the wrong ledger.
     ap.add_argument("--ledger", default=os.environ.get("SAKER_LEDGER_PATH"),
                     help="ledger.sqlite to scan (or set SAKER_LEDGER_PATH); required unless --self-test")
     ap.add_argument("--threshold", type=int, default=3,

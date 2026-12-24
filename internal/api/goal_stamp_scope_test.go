@@ -12,8 +12,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// goalStampFixture builds the smallest ledger that can be stamped: one verified
-// fact backed by one evidence file, and one open goal.
 func goalStampFixture(t *testing.T) (*Server, *http.ServeMux, *model.Goal) {
 	t.Helper()
 	s, _, st := newCommanderServer(t)
@@ -36,9 +34,6 @@ func goalStampFixture(t *testing.T) (*Server, *http.ServeMux, *model.Goal) {
 	return s, mux, &g
 }
 
-// commanderStampRequest is the commander session's real goal-write shape after
-// the auth gate attaches the run identity: participant=commander, run id, no
-// console token.
 func commanderStampRequest(method, path, body, runID string) *http.Request {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	return req.WithContext(WithIdentity(req.Context(), collab.Identity{
@@ -58,16 +53,11 @@ func goalByIDFromStore(t *testing.T, s *Server, id string) model.Goal {
 	return model.Goal{}
 }
 
-// The operator's manual stamp is the operator's judgement and its one-line
-// reason: a session reopening it would erase both with no round log to point
-// at. It must be refused, and every field must stay byte-for-byte identical —
-// including when the caller presents a live commander run.
 func TestCommanderSessionCannotWithdrawOperatorStamp(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	ev := s.Store.Goals()[0].EvidenceID
 	_ = ev
 
-	// Operator pins the goal by hand (no harness surface, no run identity).
 	var req struct{ EvidenceID, Note string }
 	_ = req
 	body := `{"evidence_id":"` + goalEvidenceID(t, s, g.ID) + `","note":"操作员核对原始响应后确认"}`
@@ -100,9 +90,6 @@ func TestCommanderSessionCannotWithdrawOperatorStamp(t *testing.T) {
 	}
 }
 
-// A commander's own evidence-gated completion is a judgement that can be wrong:
-// a live commander round may withdraw it (D97/D98), and the withdrawn stamp is
-// named in the round's action record before the row forgets it.
 func TestCommanderSessionWithdrawsItsOwnStamp(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -134,8 +121,6 @@ func TestCommanderSessionWithdrawsItsOwnStamp(t *testing.T) {
 	}
 }
 
-// A dead round cannot withdraw a stamp either: the identity gate is the same one
-// goal definitions use, so a stale session credential has no more power here.
 func TestDeadCommanderRunCannotWithdrawItsStamp(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -162,7 +147,6 @@ func TestDeadCommanderRunCannotWithdrawItsStamp(t *testing.T) {
 	}
 }
 
-// The operator keeps the override on a commander's stamp (D98).
 func TestOperatorCanStillWithdrawACommanderStamp(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -182,7 +166,6 @@ func TestOperatorCanStillWithdrawACommanderStamp(t *testing.T) {
 	}
 }
 
-// goalFactID returns the fixture's only fact id.
 func goalFactID(t *testing.T, s *Server) string {
 	t.Helper()
 	facts := s.Store.ListFacts("", 0)
@@ -192,7 +175,6 @@ func goalFactID(t *testing.T, s *Server) string {
 	return facts[0].ID
 }
 
-// goalEvidenceID returns the evidence id the fixture attached to that fact.
 func goalEvidenceID(t *testing.T, s *Server, _ string) string {
 	t.Helper()
 	facts := s.Store.ListFacts("", 0)

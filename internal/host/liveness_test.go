@@ -14,11 +14,6 @@ import (
 	"github.com/kksty/saker/internal/aop"
 )
 
-// The liveness tests drive the supervisor through the two package seams:
-// launchProcess (no real binary) and dialHost (no real HTTP). Everything else —
-// Start's retry loop, watch's crash/restart path, the structured log lines — is
-// the production code.
-
 type testChild struct {
 	pid  int
 	done chan struct{}
@@ -134,7 +129,6 @@ func readyAgents(dir string) []aop.Agent {
 	return []aop.Agent{{ID: LocalAgent, Name: "local", WorkingDir: dir}}
 }
 
-// installSeams swaps the package seams for one test.
 func installSeams(t *testing.T, launcher *testLauncher, agents *testAgents) {
 	t.Helper()
 	oldLaunch, oldDial := launchProcess, dialHost
@@ -168,7 +162,6 @@ func testHostConfig(t *testing.T, dir string, logs *testLog) Config {
 }
 
 func TestReadyRequiresLocalAgentWithWorkingDir(t *testing.T) {
-	// Three agents, none called "local" (another instance's host on our port).
 	if _, ok := readyAgent([]aop.Agent{
 		{ID: "worker-a", WorkingDir: `C:\data`},
 		{ID: "worker-b", WorkingDir: `C:\data`},
@@ -176,7 +169,6 @@ func TestReadyRequiresLocalAgentWithWorkingDir(t *testing.T) {
 	}, false); ok {
 		t.Fatal("ready accepted a host without the local agent")
 	}
-	// The local agent exists but cannot say where it resolves paths: unusable.
 	if _, ok := readyAgent([]aop.Agent{{ID: LocalAgent}}, false); ok {
 		t.Fatal("ready accepted a local agent without WorkingDir")
 	}
@@ -263,9 +255,6 @@ func TestCrashedHostIsNotReadyDuringRestartBackoff(t *testing.T) {
 	}
 }
 
-// A host that became "ready" but whose agent has a nil provider/model used to
-// answer ListAgents and then fail every dispatch in 0.05s. The readiness check
-// now verifies the agent is ours and lives in this instance's data directory.
 func TestReadyRejectsMismatchedWorkingDir(t *testing.T) {
 	dir := t.TempDir()
 	var launcher testLauncher
@@ -286,9 +275,6 @@ func TestReadyRejectsMismatchedWorkingDir(t *testing.T) {
 	}
 }
 
-// A model endpoint that never comes up must not take the whole control plane
-// down: with AllowNotReady, Start returns the host plus ErrNotReady so the
-// console can still start and the operator can fix the provider (D101).
 func TestStartReturnsDegradedHostWhenAllowed(t *testing.T) {
 	dir := t.TempDir()
 	var launcher testLauncher
@@ -311,7 +297,6 @@ func TestStartReturnsDegradedHostWhenAllowed(t *testing.T) {
 	if !logs.has("host_event=degraded") {
 		t.Fatalf("degraded event missing:\n%s", logs)
 	}
-	// No supervisor ever started; Stop must not wait for one forever.
 	done := make(chan struct{})
 	go func() { h.Stop(); close(done) }()
 	select {
@@ -321,8 +306,6 @@ func TestStartReturnsDegradedHostWhenAllowed(t *testing.T) {
 	}
 }
 
-// The degraded host is not a dead end: saving a fixed model revives it through
-// Update, and the console can keep serving in the meantime (D101).
 func TestDegradedHostRevivesAfterASettingsChange(t *testing.T) {
 	dir := t.TempDir()
 	var launcher testLauncher
@@ -354,9 +337,6 @@ func TestDegradedHostRevivesAfterASettingsChange(t *testing.T) {
 	h.Stop()
 }
 
-// A settings save reports whether it forced a restart, and every ready observer
-// runs on the readiness that ends it. The hub uses both to defer data-plane
-// wakes until the restarted host can serve (D111).
 func TestUpdateReportsRestartAndEveryReadyObserverRuns(t *testing.T) {
 	dir := t.TempDir()
 	var launcher testLauncher
@@ -414,7 +394,6 @@ func TestHostStopsAfterThreeConsecutiveNotReady(t *testing.T) {
 	if !strings.Contains(logs.String(), "attempts=3") {
 		t.Fatalf("unhealthy log has no attempt count:\n%s", logs)
 	}
-	// Nothing may keep retrying after the verdict.
 	time.Sleep(60 * time.Millisecond)
 	if got := launcher.count(); got != 3 {
 		t.Fatalf("supervisor kept restarting after unhealthy: %d launches", got)
@@ -454,8 +433,6 @@ func TestHostResetsFailureCountAfterReady(t *testing.T) {
 	if st := h.Status(); st.FailedReady != 0 || !st.Ready {
 		t.Fatalf("after ready: %+v", st)
 	}
-	// Kill the live host: the supervisor restarts it, and this restart is not
-	// ready on the first attempt.
 	crash := launcher.childAt(2)
 	if crash == nil {
 		t.Fatal("no child to crash")
@@ -491,9 +468,6 @@ func TestHostResetsFailureCountAfterReady(t *testing.T) {
 	}
 }
 
-// An unhealthy host is a visible stop, and a settings edit is the operator's
-// way back: the edit resets the failure budget and supervision resumes with the
-// new environment (the console's "fix the key" path).
 func TestHostUpdateRevivesUnhealthySupervisor(t *testing.T) {
 	dir := t.TempDir()
 	var launcher testLauncher
@@ -512,7 +486,6 @@ func TestHostUpdateRevivesUnhealthySupervisor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Stop()
-	// Crash the ready host; the restarts fail until the budget is spent.
 	if c := launcher.childAt(0); c != nil {
 		c.exit(errors.New("exit status 1"))
 	}
@@ -540,7 +513,6 @@ func TestHostUpdateRevivesUnhealthySupervisor(t *testing.T) {
 
 func TestHostLogsStructuredReadyAndUnhealthy(t *testing.T) {
 	dir := t.TempDir()
-	// 1) Never ready: start + not_ready + unhealthy lines.
 	var launcher testLauncher
 	agents := &testAgents{decide: func(int) ([]aop.Agent, error) { return nil, nil }}
 	installSeams(t, &launcher, agents)
@@ -555,7 +527,6 @@ func TestHostLogsStructuredReadyAndUnhealthy(t *testing.T) {
 		}
 	}
 
-	// 2) Ready: the line carries endpoint, agent and working directory.
 	var launcher2 testLauncher
 	agents2 := &testAgents{decide: func(int) ([]aop.Agent, error) { return readyAgents(dir), nil }}
 	oldLaunch := launchProcess

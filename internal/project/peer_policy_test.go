@@ -20,8 +20,6 @@ func newPeerProject(t *testing.T) (*Manager, *Project) {
 	return m, p
 }
 
-// An old project (manifest without peer_policy) keeps the pre-policy behaviour:
-// every participant may message every other one.
 func TestPeerPolicyDefaultsToOpen(t *testing.T) {
 	_, p := newPeerProject(t)
 	if got := p.PeerPolicyView().Mode; got != PeerPolicyOpen {
@@ -47,15 +45,13 @@ func TestPeerPolicyReceiptCannotMutateSavedPermissions(t *testing.T) {
 	}
 }
 
-// Allowlist mode is directional and persisted: the pair survives a restart
-// because it is part of the project manifest, not process memory.
 func TestPeerPolicyAllowlistPersistsAndIsDirectional(t *testing.T) {
 	m, p := newPeerProject(t)
 	pol, err := p.SetPeerPolicy(PeerPolicy{
 		Mode: PeerPolicyAllowlist,
 		Allow: []PeerRule{
 			{From: "pt_in_a", To: "pt_in_b"},
-			{From: "pt_in_a", To: "pt_in_b"}, // duplicate is collapsed
+			{From: "pt_in_a", To: "pt_in_b"},
 		},
 	})
 	if err != nil {
@@ -73,7 +69,6 @@ func TestPeerPolicyAllowlistPersistsAndIsDirectional(t *testing.T) {
 	if p.PeerAllowed("pt_in_a", "pt_in_c") {
 		t.Fatal("unlisted direction allowed")
 	}
-	// Reload from disk: the manifest is the source of truth.
 	data, err := os.ReadFile(filepath.Join(p.Dir, ManifestFile))
 	if err != nil {
 		t.Fatal(err)
@@ -94,8 +89,6 @@ func TestPeerPolicyAllowlistPersistsAndIsDirectional(t *testing.T) {
 	}
 }
 
-// An explicit open mode is legal (the operator may switch back) and ignores the
-// stale allowlist.
 func TestPeerPolicyOpenModeIgnoresAllowlist(t *testing.T) {
 	_, p := newPeerProject(t)
 	if _, err := p.SetPeerPolicy(PeerPolicy{
@@ -112,7 +105,6 @@ func TestPeerPolicyOpenModeIgnoresAllowlist(t *testing.T) {
 	}
 }
 
-// A typo must not silently open or close the project's conversation.
 func TestPeerPolicyRejectsInvalidRules(t *testing.T) {
 	_, p := newPeerProject(t)
 	for name, policy := range map[string]PeerPolicy{

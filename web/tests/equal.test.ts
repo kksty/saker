@@ -1,8 +1,3 @@
-// Content-equality tests for the console data layer. Polling returns a fresh
-// JSON object every few seconds; the hooks compare content so an unchanged
-// ledger does not re-render the view. These tests pin the shape rules the
-// comparison is allowed to rely on: JSON values only, order-significant arrays,
-// exact key sets, and no "null looks like undefined".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deepEqual, equalIgnoring } from '../src/lib/equal.ts'
@@ -10,8 +5,6 @@ import { deepEqual, equalIgnoring } from '../src/lib/equal.ts'
 test('equalIgnoring drops exactly the volatile field it is given', () => {
   const a = { generated_at: '2026-01-01T00:00:00Z', intents: { total: 2 }, done: [] }
   const b = { generated_at: '2026-01-01T00:05:00Z', intents: { total: 2 }, done: [] }
-  // The board's server timestamp changes on every poll; content identity must
-  // not. Any other difference still counts.
   assert.equal(equalIgnoring(a, b, 'generated_at'), true)
   assert.equal(deepEqual(a, b), false)
   assert.equal(equalIgnoring(a, { ...b, intents: { total: 3 } }, 'generated_at'), false)
@@ -31,7 +24,6 @@ test('deepEqual compares primitives by value', () => {
 test('deepEqual walks nested JSON objects', () => {
   const left = { run: { id: 'r_1', warnings: [{ code: 'model_missing' }] }, ready: true }
   const same = { run: { id: 'r_1', warnings: [{ code: 'model_missing' }] }, ready: true }
-  // Key order is not part of JSON data, so a re-serialised object still matches.
   const reordered = { ready: true, run: { warnings: [{ code: 'model_missing' }], id: 'r_1' } }
   const changed = { run: { id: 'r_1', warnings: [{ code: 'premise_broken' }] }, ready: true }
 
@@ -51,7 +43,6 @@ test('deepEqual rejects objects with different key sets', () => {
   assert.equal(deepEqual({ id: 'r_1', status: 'done' }, { id: 'r_1' }), false)
   assert.equal(deepEqual({ id: 'r_1' }, { id: 'r_1', status: 'done' }), false)
   assert.equal(deepEqual({ id: 'r_1' }, { id: 'r_2' }), false)
-  // A key present but undefined is still a shape difference from a missing key.
   assert.equal(deepEqual({ id: undefined }, {}), false)
   assert.equal(deepEqual({ id: undefined }, { id: undefined }), true)
 })
@@ -75,8 +66,6 @@ test('deepEqual rejects values of different types', () => {
 })
 
 test('deepEqual treats NaN as equal to itself', () => {
-  // JSON never carries NaN, but the hooks must stay stable if a numeric field is
-  // derived in the browser instead of parsed.
   assert.equal(deepEqual(NaN, NaN), true)
   assert.equal(deepEqual({ score: NaN }, { score: NaN }), true)
   assert.equal(deepEqual({ score: NaN }, { score: 0 }), false)

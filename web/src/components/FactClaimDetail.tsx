@@ -1,15 +1,3 @@
-// Fact detail: assertion identity and review provenance.
-//
-// A fact row has no verification state: it is present or withdrawn, and each
-// independent review is an append-only record that proves one assertion
-// version. This component shows both sides side by side and calls out the state
-// a single badge would hide — "a pass reviewed an older assertion, the current
-// assertion has no record". The records are derived from reviews[] +
-// fact.claim_version (lib/claim.ts); no backend field is invented.
-//
-// Visual role: a supporting detail block, not a page. It uses the quiet half of
-// the type ramp (11–12px, ink-2/ink-3) so the fact title above it keeps the
-// weight, and every review is one flat hairline row instead of a stack of cards.
 import { useMemo } from 'react'
 import { Badge, Callout, StatusIndicator } from '@cyber/ui'
 import { fmtTime, statusKind, statusLabel } from '@/lib/format'

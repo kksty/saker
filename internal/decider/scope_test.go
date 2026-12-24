@@ -8,10 +8,6 @@ import (
 	"time"
 )
 
-// The documents are read per round from the provider, never cached here: it is
-// the same read the executor brief uses. A copy taken at construction (the old
-// Scope field) kept the commander on the old brief after the operator edited a
-// document, while executors already ran under the new text.
 func TestCommanderRoundReadsDocsLive(t *testing.T) {
 	st := newStore(t)
 	t.Cleanup(func() { _ = st.Close() })
@@ -34,8 +30,6 @@ func TestCommanderRoundReadsDocsLive(t *testing.T) {
 	if r.Run(context.Background(), "operator", true) == nil {
 		t.Fatal("round did not run")
 	}
-	// The operator edits the brief: no runner setter, no restart, no settings
-	// save — the next round must render the new text.
 	mu.Lock()
 	docs = "## 起点\nscope-after\n\n"
 	mu.Unlock()
@@ -56,9 +50,6 @@ func TestCommanderRoundReadsDocsLive(t *testing.T) {
 	}
 }
 
-// A changed document text is also a different example of "the prompt reflects
-// the store", but the provider is called once per round: reading it inside
-// r.mu would deadlock against the store's own lock during a save.
 func TestCommanderRoundReadsDocsOutsideTheRunnerLock(t *testing.T) {
 	st := newStore(t)
 	t.Cleanup(func() { _ = st.Close() })
@@ -66,8 +57,6 @@ func TestCommanderRoundReadsDocsOutsideTheRunnerLock(t *testing.T) {
 	r.ModelName = "fixture"
 	r.Docs = func() string { return "## 起点\nlocked\n\n" }
 	r.Commander = func(_ context.Context, _ string, _ bool) (RoundResult, error) {
-		// The provider is called without r.mu held; a round that kept the lock
-		// would block Status() here instead of returning.
 		done := make(chan struct{})
 		go func() { r.Status(); close(done) }()
 		select {

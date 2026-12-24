@@ -8,8 +8,6 @@ import (
 	"net/url"
 )
 
-// Only the operator explicitly opening setup receives the Hub shell credential.
-// It never rides the general node list or a session's capability surface.
 func (s *Server) nodeJoin(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		writeErr(w, 404, "not found")

@@ -1,6 +1,3 @@
-// Shell/navigation semantics: the skip link must point at the one <main>
-// landmark, the rail must be a labelled landmark, and the tab strip must keep
-// its roving tab stop and arrow-key contract.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -69,7 +66,6 @@ test('the rail is a labelled landmark with a skip link as its first tab stop', a
   assert.equal(aside.props['aria-label'], '全局控制台导航')
   assert.equal(renderer!.root.findAllByType('header').length, 1, 'the compact bar is a header landmark')
   assert.equal(renderer!.root.findAllByType('nav').length, 1)
-  // Collapsing the desktop rail must leave a keyboard-accessible way to restore it.
   const toggle = () => aside.findByProps({ 'aria-label': aside.props['data-compact'] ? '展开侧栏' : '收起侧栏' })
   await act(async () => { toggle().props.onClick() })
   assert.equal(aside.props['data-compact'], true)
@@ -106,9 +102,6 @@ test('reaching for a rail row warms its chunk without activating it', async () =
     }))
   })
   const button = renderer!.root.findByType('button')
-  // A pointer press lands before the click (so a touch device, which never
-  // fires mouseenter, still starts the download early), and keyboard focus
-  // covers activation from the keyboard.
   for (const handler of ['onMouseEnter', 'onFocus', 'onPointerDown']) {
     assert.equal(typeof button.props[handler], 'function', `${handler} must reach for the chunk`)
     await act(async () => { button.props[handler]() })
@@ -120,7 +113,6 @@ test('reaching for a rail row warms its chunk without activating it', async () =
 })
 
 test('the phase label distinguishes missing and unknown states from idle', async () => {
-  // The two page headers used to treat every unrecognised inactive phase as idle.
   const { ProjectPhase } = await server.ssrLoadModule('/src/components/ProjectPhase.tsx')
   const render = (phase?: string, unavailable = false) => React.createElement(ProjectPhase, {
     decider: phase ? { enabled: true, activity: { phase } } : undefined, unavailable,
@@ -137,8 +129,6 @@ test('the phase label distinguishes missing and unknown states from idle', async
 })
 
 test('a page group links its selected tab to the current content after navigation', async () => {
-  // The old wrappers only rendered a tablist. The content had no accessible name
-  // and a screen reader could not associate it with the selected tab.
   const { TabPanel } = await server.ssrLoadModule('/src/components/TabBar.tsx')
   const tabs = [{ id: 'one', label: '一' }, { id: 'two', label: '二' }]
   const page = (tab: string) => React.createElement(React.Fragment, null,
@@ -176,8 +166,6 @@ test('the tab strip keeps one tab stop and moves it with the arrow keys', async 
 })
 
 test('the compact rail preference survives navigating between consoles', async () => {
-  // Crossing the workspace boundary remounts the shell and previously reset
-  // the rail, reducing the map width just after the operator had freed it.
   const values = new Map<string, string>()
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
@@ -199,8 +187,6 @@ test('the compact rail preference survives navigating between consoles', async (
 })
 
 test('quick switch searches project ids and page names without losing their order', async () => {
-  // A duplicate name must be distinguishable by ID, including when the query
-  // mixes CJK labels, surrounding spaces and ASCII of a different case.
   const { matchDestinations } = await server.ssrLoadModule('/src/components/QuickSwitch.tsx')
   const items = [
     { label: '概览', group: '项目现场' },
@@ -213,8 +199,6 @@ test('quick switch searches project ids and page names without losing their orde
 })
 
 test('a deep-linked tab is brought into view without stealing focus', async () => {
-  // Selecting by URL bypasses the keyboard handler, leaving a narrow strip
-  // scrolled to the wrong end unless we also reveal the selected tab on mount.
   const seen: unknown[] = []
   await act(async () => {
     renderer = create(React.createElement(TabBar, {
@@ -234,8 +218,6 @@ test('a deep-linked tab is brought into view without stealing focus', async () =
 })
 
 test('the current navigation row is revealed when a small drawer opens', async () => {
-  // A short drawer used to open at the top even when a later group was active.
-  // Reveal the selected row without moving keyboard focus or scrolling inactive rows.
   const revealed: string[] = []
   await act(async () => {
     const items = ['one', 'two'].map(label => React.createElement(SideNav, {
@@ -254,8 +236,6 @@ test('the current navigation row is revealed when a small drawer opens', async (
 })
 
 test('vertical subpages follow up/down and leave horizontal navigation to the compact strip', async () => {
-  // Moving the horizontal control into the rail without changing key handling
-  // made the visual next/previous direction disagree with the keyboard.
   const selected: string[] = []
   const tabs = [{ id: 'a', label: '第一页' }, { id: 'b', label: '第二页' }]
   await act(async () => {
@@ -271,8 +251,6 @@ test('vertical subpages follow up/down and leave horizontal navigation to the co
 })
 
 test('segmented buttons expose the selected option and lock during a pending change', async () => {
-  // The previous control communicated the active choice only through a fill.
-  // Both options must keep their labels and pressed state even while disabled.
   const { ToggleGroup, ToggleGroupItem } = await server.ssrLoadModule('@cyber/ui')
   const changes: string[] = []
   const group = (value: string, disabled: boolean) => React.createElement(ToggleGroup, {
@@ -290,8 +268,6 @@ test('segmented buttons expose the selected option and lock during a pending cha
 })
 
 test('tab navigation leaves browser shortcuts and handled keys alone', async () => {
-  // Alt+Left/Right used to cancel browser history and switch tabs instead.
-  // Only unmodified, unhandled navigation keys belong to the focused strip.
   const selected: string[] = []
   const tabs = [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }]
   await act(async () => {

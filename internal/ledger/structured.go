@@ -1,13 +1,5 @@
 package ledger
 
-// Structured declaration entry.
-//
-// facts.jsonl remains the default channel until the switch is accepted. This
-// path exists so a tool call can declare the same observation through an
-// authenticated request whose run/session/turn/call identity came from the
-// harness, not from model prose. The field rules must match the file channel:
-// one normalization, two transports, so the ledger cannot tell them apart.
-
 import (
 	"errors"
 	"fmt"
@@ -17,15 +9,8 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// ErrInvalidDeclaration marks a declaration rejected by field rules, so the
-// HTTP entry can answer 422 without matching error text. A store failure is not
-// this error and stays a 500.
 var ErrInvalidDeclaration = errors.New("结构化声明无效")
 
-// NormalizeStructured applies the file channel's field rules to one structured
-// declaration and resolves its evidence paths against the run's case directory.
-// It returns the warnings that do not reject the declaration (an ignored grade,
-// an unusable citation) and an error for a line that cannot be a fact at all.
 func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string, error) {
 	if df == nil {
 		return nil, fmt.Errorf("%w：声明为空", ErrInvalidDeclaration)
@@ -47,8 +32,6 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	} else {
 		df.AppliesTo = scope
 	}
-	// The form is normalized by the same helper as the file channel. An unknown
-	// value rejects the declaration instead of being read as observation.
 	if form, reason := model.NormalizeClaimForm(df.ClaimForm); reason != "" {
 		return warnings, fmt.Errorf("%w：%s", ErrInvalidDeclaration, reason)
 	} else {
@@ -67,8 +50,6 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 			clipRunes(df.Title, 80)))
 		df.FromFactIDs = nil
 	}
-	// Empty means "not declared". An unknown value is reported and left empty;
-	// it is never rewritten into observed/dynamic.
 	rawConfidence := df.Confidence
 	df.Confidence = strings.ToLower(strings.TrimSpace(rawConfidence))
 	switch df.Confidence {
@@ -109,8 +90,6 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 		return warnings, fmt.Errorf("%w：证据列表无法解析，路径必须相对本轮 case 目录且落在项目 cases 目录内", ErrInvalidDeclaration)
 	}
 	df.Evidence, df.From, df.Conditions, df.Refs = evidence, from, conditions, refs
-	// The location is provenance for a ledger row, not a byte span. The
-	// invocation on the fact carries the exact call identity.
 	identity := df.DeclarationID
 	if identity == "" {
 		identity = df.SourceRef
@@ -119,11 +98,6 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	return warnings, nil
 }
 
-// normalizeStructuredPlaybook applies the playbook rules the file settlement
-// uses: a tactic's When is its summary (clipped), its Doc is the procedure, and
-// evidence/from-fact citations follow their own rules. A playbook carries no
-// evidence, so a declared one is ignored with a warning instead of being
-// silently preserved as if it proved something.
 func normalizeStructuredPlaybook(df *DeclaredFact) ([]string, error) {
 	var warnings []string
 	df.Summary = strings.TrimSpace(df.Summary)
@@ -151,8 +125,6 @@ func normalizeStructuredPlaybook(df *DeclaredFact) ([]string, error) {
 	return warnings, nil
 }
 
-// callIdentity is the invocation's call id when present; Location stays
-// readable even if a caller normalized without one (the API rejects that case).
 func callIdentity(df *DeclaredFact) string {
 	if df.Invocation != nil {
 		return df.Invocation.CallID
@@ -160,10 +132,6 @@ func callIdentity(df *DeclaredFact) string {
 	return ""
 }
 
-// DeclareStructured normalizes, preserves the declared evidence that still
-// exists, and commits the declaration in one ledger write. Evidence failures are
-// returned as warnings and leave the declared paths in PendingEvidence, exactly
-// like the file channel; they do not silently delete the claim.
 func (g *Ingestor) DeclareStructured(runID, intentID, caseRoot, workDir string, df DeclaredFact) (ApplyResult, []string, []string, error) {
 	if g == nil || g.Store == nil {
 		return ApplyResult{}, nil, nil, fmt.Errorf("账本未就绪")
@@ -194,9 +162,6 @@ func (g *Ingestor) DeclareStructured(runID, intentID, caseRoot, workDir string, 
 	return res, warnings, evidenceIDs, nil
 }
 
-// declareStructuredPlaybook commits one tactic through the same row builder the
-// file settlement uses. An unresolved source fact is a 422 instead of a silent
-// skip: the writer is still in the loop and can correct the citation now.
 func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df DeclaredFact) (ApplyResult, []string, error) {
 	resolved, warnings, valid := resolvePlaybookSources(g.Store, intentID, df.Title, df.FromFactIDs)
 	if !valid {
@@ -206,7 +171,6 @@ func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df Declared
 	if err != nil {
 		return ApplyResult{}, warnings, err
 	}
-	// The declaration receipt counts new rows, not refreshes.
 	created := receipt.Created
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
 	if !pb.Confirmed(knownFacts) {

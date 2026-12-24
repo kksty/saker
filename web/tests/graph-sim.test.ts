@@ -1,18 +1,3 @@
-// Contract rules for the force simulation (docs/33 §4.4).
-//
-// Two things are pinned here:
-//   * warmWithin — the budgeted synchronous warm. A fixed tick count used to
-//     block the main thread for hundreds of milliseconds before the first paint;
-//     the warm now stops at a wall-clock budget (injectable clock, no waiting),
-//     a tick cap, or the settled alpha, whichever comes first.
-//   * the Barnes–Hut tick — above 600 nodes the pairwise repulsion is summed
-//     against a quadtree. The approximation must stay a *force* approximation:
-//     same direction, close magnitude, deterministic, no NaN, and the short-range
-//     collision separation must survive or wide pills start overlapping again.
-//
-// No absolute-time assertions: the cost rule is "visits grow sub-quadratically",
-// and the accuracy rule is "close to the pairwise sum", both measured on a fixed
-// deterministic input.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -38,8 +23,6 @@ import { buildGraph, stepID } from '../src/graph/model.ts'
 import type { GraphEdge, GraphModel, GraphNode } from '../src/graph/model.ts'
 import type { Fact, Intent } from '../src/lib/types.ts'
 
-// A deterministic scatter: tests must not depend on Math.random's output, and a
-// failing assertion should reproduce byte for byte.
 function rng(seed: number): () => number {
   let s = seed >>> 0
   return () => {
@@ -52,7 +35,6 @@ function makeNode(id: string, x: number, y: number, over: Partial<GraphNode> = {
   return { id, type: 'fact', label: id, x, y, vx: 0, vy: 0, degree: 2, w: 6, h: 6, depth: 1, ...over }
 }
 
-/** `count` nodes in a square of `spread`; every `dupEvery`-th sits on its predecessor. */
 function scatter(count: number, spread = 2400, seed = 123456789, dupEvery = 0): GraphNode[] {
   const r = rng(seed)
   const nodes: GraphNode[] = []
@@ -71,7 +53,6 @@ function makeModel(nodes: GraphNode[], edges: GraphEdge[] = []): GraphModel {
 }
 
 test('sparse layered branches leave space for captions and remain centred', () => {
-  // Two fact rows once sat only 32px apart even when the tree was hundreds of pixels wide.
   const nodes = ['root', 'a', 'b', 'left', 'right'].map((id, i) =>
     makeNode(id, 0, 0, { type: i === 0 ? 'project' : i === 2 ? 'step' : 'fact' }))
   const edges = ['root', 'a', 'b', 'b'].map((source, i): GraphEdge => ({
@@ -84,7 +65,6 @@ test('sparse layered branches leave space for captions and remain centred', () =
 })
 
 test('swimlane placement handles long chains without recursive subtree shifts', () => {
-  // A long branch with tall cards used to overflow the call stack while laying out.
   const nodes = Array.from({ length: 12_000 }, (_, i) => makeNode(`n:${i}`, 0, 0, {
     type: i === 0 ? 'project' : i % 2 === 0 ? 'fact' : 'step',
     h: i % 2 === 0 ? 10 : 65,
@@ -115,7 +95,6 @@ test('metadata refresh preserves swimlane placement and a structural refresh can
   assert.notEqual(wider[1].y, 300, 'subsequent frames move toward the newly placed lane')
 })
 
-/** The pairwise 1/d² repulsion the tree path approximates, for comparison. */
 function bruteRepulse(nodes: GraphNode[], alpha = 1): void {
   for (let i = 0; i < nodes.length; i++) {
     const a = nodes[i]
@@ -135,7 +114,6 @@ function bruteRepulse(nodes: GraphNode[], alpha = 1): void {
   }
 }
 
-/** The pairwise collision push the tree path must reproduce exactly. */
 function bruteCollide(nodes: GraphNode[], alpha = 1): void {
   for (let i = 0; i < nodes.length; i++) {
     const a = nodes[i]
@@ -168,7 +146,6 @@ function fakeClock(stepMs: number, start = 1000): () => number {
   }
 }
 
-/** Walk every cell: mass adds up, centre of mass is the weighted mean. */
 function checkCell(tree: Quadtree, q: QuadNode): void {
   if (q.leaf) {
     assert.equal(q.mass, q.body!.length, 'leaf mass is its body count')
@@ -209,10 +186,6 @@ function checkCell(tree: Quadtree, q: QuadNode): void {
   assert.ok(Math.abs(q.maxRadius - maxRadius) < 1e-6, 'cell keeps the widest footprint')
 }
 
-// ---------------------------------------------------------------------------
-// quadtree.ts
-// ---------------------------------------------------------------------------
-
 test('the quadtree covers every body, with the true centre of mass', () => {
   const nodes = scatter(500)
   const tree = buildQuadtree(nodes)
@@ -245,7 +218,6 @@ test('a radius query returns exactly what a linear scan returns', () => {
     }
     assert.deepEqual(tree.queryRadius(x, y, radius), expected, `query ${q}`)
   }
-  // A point sits on its own body: a zero radius still finds it.
   const first = nodes[0]
   assert.ok(tree.queryRadius(first.x, first.y, 0).includes(0))
   assert.deepEqual(tree.queryRadius(1e9, 1e9, 10), [])
@@ -303,7 +275,7 @@ test('Barnes–Hut repulsion tracks the exact sum closely', () => {
 })
 
 test('the tree path is deterministic, even for coincident bodies', () => {
-  const nodes = scatter(64, 800, 7, 5) // duplicates use a deterministic nudge
+  const nodes = scatter(64, 800, 7, 5)
   const run = () => {
     const copy = nodes.map((n) => ({ ...n }))
     const tree = buildQuadtree(copy, { theta: 0.7 })
@@ -318,7 +290,6 @@ test('the tree path is deterministic, even for coincident bodies', () => {
 })
 
 test('tree collision equals the pairwise collision', () => {
-  // Small spread, wide pills: many overlapping pairs for the exact comparison.
   const r = rng(2024)
   const nodes: GraphNode[] = []
   for (let i = 0; i < 300; i++) {
@@ -359,7 +330,6 @@ test('cell visits grow sub-quadratically from 1000 to 4000 nodes', () => {
   const large = measure(4000)
   assert.ok(small.repulseVisits > 0 && large.repulseVisits > small.repulseVisits)
   assert.ok(small.collideVisits > 0 && large.collideVisits > small.collideVisits)
-  // 4× the nodes: a pairwise pass costs 16×. Barnes–Hut must stay well under it.
   assert.ok(
     large.repulseVisits < small.repulseVisits * 8,
     `repulse visits ${large.repulseVisits} vs ${small.repulseVisits}`,
@@ -368,38 +338,15 @@ test('cell visits grow sub-quadratically from 1000 to 4000 nodes', () => {
     large.collideVisits < small.collideVisits * 8,
     `collide visits ${large.collideVisits} vs ${small.collideVisits}`,
   )
-  // And absolutely: fewer visits than a quarter of the 4000-node pair count.
   assert.ok(large.repulseVisits < (4000 * 3999) / 2 / 4)
 })
 
-// ---------------------------------------------------------------------------
-// ForceSim: strategy threshold, BH forces, collision survival, layered untouched
-// ---------------------------------------------------------------------------
-
-// The threshold is a measured choice, not a guess (2026-11-22, 16 cores,
-// 22–28% busy, interleaved pairs, 5 rounds each): 192 → −65.8%, 256 → −70.3%,
-// 320 → −69.1%, all 5/5 in the same direction. The measured crossing really is
-// ~40–64, but at 48 the gap is 0.02–0.03 ms per tick — the measurement's own
-// resolution, so it must not pick the threshold; 256 is the first size where the
-// absolute saving (2.29 ms/tick) is worth an approximation. The live graph is
-// 553 nodes / 786 edges: paired 7.846 → 2.745 ms (2.86×), i.e. 7.35 → ~2.6–2.75
-// ms. The 5.62× on the synthetic chain graph is topology-specific — never quote
-// it for the live map. And compare in ticks, not frames: both implementations
-// settle in exactly 278 ticks (alpha ×0.985 per tick, independent of the force)
-// while one page frame runs 1–8 ticks (TICK_FRAME_BUDGET_MS = 12,
-// MAX_TICKS_PER_FRAME = 8). Offline, same initial layout, to alpha ≤ 0.015:
-// 278 ticks = 3152.4 ms exact vs 786.3 ms Barnes–Hut (4.0×), terminal layout
-// equivalent (edge p50/p95 within 1.2%, bounding box within 1.5%, 0 overlaps
-// both sides — measured with the model's degenerate w/h, so overlaps are
-// coarse). Never read 2.86× or 4.0× as "ms saved per frame"; neither is a frame.
 test('the force tick switches to Barnes–Hut at 256 nodes', () => {
   assert.equal(BH_MIN_NODES, 256)
   const below = new ForceSim(makeModel(scatter(255, 1200, 3)))
   assert.equal(below.tickStrategy, 'exact', '255 nodes keep the exact pairwise tick')
   const atThreshold = new ForceSim(makeModel(scatter(256, 1200, 3)))
   assert.equal(atThreshold.tickStrategy, 'barnes-hut', '256 nodes use the tree')
-  // The live map (553 nodes) used to fall below the old 600 and run O(n²) with
-  // the quadtree as dead code; this is the regression guard for that.
   const liveSize = new ForceSim(makeModel(scatter(553, 1200, 3)))
   assert.equal(liveSize.tickStrategy, 'barnes-hut', 'the 553-node live map must take the tree')
 })
@@ -428,10 +375,6 @@ test('the layered tree layout is untouched by the Barnes–Hut path', () => {
 })
 
 test('a Barnes–Hut tick pushes two clusters apart', () => {
-  // Two small clusters at x=±50, with 596 far bodies (radius 1e6) so the graph
-  // is past the 600-node threshold while the only force that matters is the one
-  // between the clusters. Pairs inside a cluster are 60 apart — outside their
-  // footprint — so the measured velocity is the repulsion, not the cap.
   const nodes: GraphNode[] = []
   for (let i = 0; i < 596; i++) {
     nodes.push(makeNode(`far:${i}`, Math.cos(i) * 1e6, Math.sin(i) * 1e6, { degree: 0 }))
@@ -465,9 +408,6 @@ test('a Barnes–Hut tick pushes two clusters apart', () => {
 })
 
 test('the collision separation survives the Barnes–Hut path', () => {
-  // Wide pills 297 units apart: their footprints need 138+138+26 = 302. The
-  // 1/d² repulsion at that distance is ~0.16, the overlap push is ~5.5 — so a
-  // velocity of a few units after one tick proves the collision term ran.
   const nodes: GraphNode[] = []
   for (let i = 0; i < 598; i++) {
     nodes.push(makeNode(`far:${i}`, Math.cos(i) * 1e6, Math.sin(i) * 1e6, { degree: 0 }))
@@ -485,7 +425,6 @@ test('the collision separation survives the Barnes–Hut path', () => {
   assert.ok(b.vx > 2, `the right pill is pushed right (vx ${b.vx})`)
   assert.ok(distance() > 300, 'one tick already opens the gap')
 
-  // Keep the pressure on: the pair settles just outside the required clearance.
   for (let i = 0; i < 20; i++) {
     sim.alpha = Math.max(sim.alpha, 0.85)
     sim.tick()
@@ -510,13 +449,8 @@ test('Barnes–Hut ticks stay finite and bounded by the velocity cap', () => {
       )
     }
   }
-  // tick() caps the velocity at 30 world units; nothing may fly further.
   assert.ok(furthestStep <= 30.5, `furthest step ${furthestStep}`)
 })
-
-// ---------------------------------------------------------------------------
-// warmWithin: budget, tick cap, settled alpha, injectable clock
-// ---------------------------------------------------------------------------
 
 test('the warm budget is 24ms and the settle alpha is the running threshold', () => {
   assert.equal(WARM_BUDGET_MS, 24)
@@ -528,7 +462,6 @@ test('the warm budget is 24ms and the settle alpha is the running threshold', ()
 
 test('a warm stops when the wall-clock budget is spent', () => {
   const sim = new ForceSim(makeModel(scatter(40, 800, 21)))
-  // 5ms per tick: after five ticks 25ms have passed, past the 24ms budget.
   const result = warmWithin(sim, { now: fakeClock(5) })
   assert.equal(result.ticks, 5)
   assert.equal(result.spentMs, 25)
@@ -537,7 +470,6 @@ test('a warm stops when the wall-clock budget is spent', () => {
 
 test('a warm never runs past maxTicks, even with budget left', () => {
   const sim = new ForceSim(makeModel(scatter(40, 800, 22)))
-  // The clock advances 1ms per read, so the budget cannot be what stops it.
   const result = warmWithin(sim, { maxTicks: 3, now: fakeClock(1) })
   assert.equal(result.ticks, 3)
   assert.equal(result.spentMs, 3)
@@ -545,11 +477,10 @@ test('a warm never runs past maxTicks, even with budget left', () => {
 
 test('a warm stops at the settled alpha instead of the budget', () => {
   const sim = new ForceSim(makeModel(scatter(20, 600, 23)))
-  const result = warmWithin(sim, { now: fakeClock(0) }) // never spends wall time
+  const result = warmWithin(sim, { now: fakeClock(0) })
   assert.ok(result.ticks > 0)
   assert.ok(sim.alpha <= SETTLE_ALPHA, `alpha ${sim.alpha} is settled`)
   assert.ok(sim.running === false)
-  // A second warm on a settled simulation does nothing at all.
   assert.deepEqual(warmWithin(sim, { now: fakeClock(0) }), { ticks: 0, spentMs: 0 })
 })
 
@@ -570,7 +501,6 @@ test('a zero budget or a zero tick cap warms nothing', () => {
 
 test('a warm reports the wall time it actually spent', () => {
   const sim = new ForceSim(makeModel(scatter(12)))
-  // 10ms per tick: two ticks fit inside 24ms, the third crosses it.
   const result = warmWithin(sim, { now: fakeClock(10) })
   assert.equal(result.ticks, 3)
   assert.equal(result.spentMs, 30)
@@ -583,7 +513,6 @@ test('a warm on a layered simulation only relaxes the tree springs', () => {
   ]
   const sim = new ForceSim(makeModel(nodes), { mode: 'layered' })
   const before = nodes.map((n) => ({ x: n.x, y: n.y }))
-  // The canvas pins layered layouts to alpha=0; warmWithin must accept that.
   sim.alpha = 0
   assert.deepEqual(warmWithin(sim, { now: fakeClock(0) }), { ticks: 0, spentMs: 0 })
   const result = warmWithin(sim, { minAlpha: -1, maxTicks: 2, now: fakeClock(0) })
@@ -595,10 +524,6 @@ test('a warm on a layered simulation only relaxes the tree springs', () => {
     'no repulsion in layered mode: settled anchors mean no motion',
   )
 })
-
-// ---------------------------------------------------------------------------
-// Chain-tree placement: the hop a step is drawn on, and manually dropped nodes
-// ---------------------------------------------------------------------------
 
 function chainFact(id: string, intentID: string, created: string): Fact {
   return {
@@ -626,11 +551,6 @@ function chainIntent(id: string, created: string, from: string[] = []): Intent {
   }
 }
 
-/**
- * in_probe(1) → f_inject/f_swagger(2) → in_dig(3) → f_cred(4) → in_waits(5).
- * `in_waits` lists the shallow premise first, exactly as the ledger does; its
- * hop is still the last premise's hop + 1, not the first one's.
- */
 function chainModel(): GraphModel {
   return buildGraph(
     [
@@ -661,16 +581,11 @@ test('a step is drawn after its deepest premise, not its first one', () => {
   }
   assert.equal(columnOf('f:f_inject'), 2)
   assert.equal(columnOf('f:f_cred'), 4)
-  // The first premise (hop 2) used to own the step's column, drawing the
-  // direction at 第 3 跳 beside work it was still waiting for.
   assert.equal(columnOf(stepID('in_waits')), 5)
   assert.equal(columnOf(stepID('in_waits')), graph.byId.get(stepID('in_waits'))?.depth)
 })
 
 test('stacked step pills keep clearance when a short fan is shorter than the card', () => {
-  // A step is centred on its produced facts. Three facts make a tall fan, one
-  // fact makes a short one, and a three-line pill is taller than that fan: the
-  // card used to reach above its own block and sit on the sibling above it.
   const project = makeNode('p:project', 0, 0, {
     type: 'project',
     label: 'brief',
@@ -717,8 +632,6 @@ test('a dropped node holds its place until the explicit re-layout', () => {
   const firstDrop = { x: first.x + 40, y: first.y - 90 }
   const secondDrop = { x: second.x, y: second.y + 120 }
 
-  // The operator drops `first`, then drags `second`. The old anchors sprang the
-  // first node back while the second one moved.
   sim.holdAt(first.id, firstDrop.x, firstDrop.y)
   sim.holdAt(second.id, secondDrop.x, secondDrop.y)
   sim.reheat(1)
@@ -726,8 +639,6 @@ test('a dropped node holds its place until the explicit re-layout', () => {
   assert.deepEqual({ x: first.x, y: first.y }, firstDrop, 'the first drop is not reset')
   assert.deepEqual({ x: second.x, y: second.y }, secondDrop, 'the second drop sticks')
 
-  // 重新布局 is the one action that discards the drops. It rebuilds the slots
-  // and lets the springs carry the nodes home.
   sim.relayout()
   for (let i = 0; i < 400; i++) sim.tick()
   assert.ok(Math.abs(first.x - firstHome.x) < 0.1 && Math.abs(first.y - firstHome.y) < 0.1)
@@ -742,8 +653,6 @@ test('a dropped node holds its place until the explicit re-layout', () => {
 })
 
 test('intent columns reserve both card extents and keep sibling families together', () => {
-  // Alternating rows by twice the new height overlapped a short card with its
-  // taller predecessor. Multiple main-line cards also shared the same centre.
   const root = makeNode('root', 0, 0, { type: 'project', w: 80 })
   const steps = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => makeNode(id, 0, 0, {
     type: 'step', w: i < 2 ? 140 : 46, h: i % 2 ? 12 : 48,
@@ -765,7 +674,6 @@ test('intent columns reserve both card extents and keep sibling families togethe
 })
 
 test('orbit leaves a partial outer layer in its parent sector, including after refresh', () => {
-  // Distributing every ring independently sent a lone child across the hub.
   const nodes = ['root', 'a', 'b', 'c', 'd'].map((id, i) => makeNode(id, 0, 0, {
     type: i ? 'step' : 'project', depth: i === 4 ? 2 : i ? 1 : 0,
   }))
@@ -789,7 +697,6 @@ test('orbit leaves a partial outer layer in its parent sector, including after r
 })
 
 test('a broad final ring preserves inner spacing and every node', () => {
-  // Fit zoom once compressed the ancestors into a single dot at the centre.
   const root = makeNode('root', 0, 0, { type: 'project' })
   const step = makeNode('s', 0, 0, { type: 'step' })
   const leaves = scatter(3000)

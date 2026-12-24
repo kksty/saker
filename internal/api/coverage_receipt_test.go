@@ -1,12 +1,5 @@
 package api
 
-// A goal stamp must say what it rests on. The receipt is a material census, not
-// a coverage percentage: the acceptance scope is prose, so the honest total is
-// "unknown" until someone enumerates it. This test pins the three buckets the
-// reader needs — verified originals, partial material, operator exclusions —
-// and the persistence rule (the receipt travels with the stamp, and reopening
-// clears it because the decision no longer stands).
-
 import (
 	"path/filepath"
 	"reflect"
@@ -109,10 +102,6 @@ func TestCoverageReceiptListsMaterialWithoutInventingARatio(t *testing.T) {
 	}
 }
 
-// A goal naming a fact does not make that fact "full material": an
-// unconfirmed declaration path set, a fact with no original, and a clue with a
-// verified original all stay partial. Naming a row in `from` must not turn an
-// unverifiable or incomplete source into a passing receipt.
 func TestCoverageReceiptDoesNotCallUnconfirmedEvidenceFull(t *testing.T) {
 	s, st, goal, full, e, _, _, _ := receiptFixture(t)
 	partialPending, err := st.AddFact(model.Fact{
@@ -179,14 +168,6 @@ func TestCoverageReceiptTravelsWithTheStampAndClearsOnReopen(t *testing.T) {
 	t.Fatal("goal missing")
 }
 
-// A goal that declared only its coverage scope (no manifest) answers with the
-// discovered surface inside the range, not a ratio: observed_cells names how
-// many cells were found (3 here), covered/untested/total stay discovered-
-// surface counts, and total_known stays false — a declared range is not an
-// enumerable acceptance list. Blind spots keep their ∀ stop-line role. A
-// second observation of the tested endpoint is the same cell, not a fourth
-// slot; cells on another host, under another prefix, or with another auth
-// condition are outside the declared range and never enter the count.
 func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -221,7 +202,6 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 		}
 		return out
 	}
-	// One tested endpoint inside the scope, cited by the stamp.
 	tested := addFact(model.Fact{
 		Kind: "vuln", Title: "/web/a 拒绝匿名访问", EntityRef: "host:10.0.0.5",
 		AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/a"},
@@ -229,8 +209,6 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 		Tags:        []string{model.ResultDenied},
 		EvidenceIDs: []string{anon.ID},
 	})
-	// The same cell observed again: coverage.Build merges it, so the receipt
-	// must not count four cells.
 	addFact(model.Fact{
 		Kind: "vuln", Title: "/web/a 再次确认", EntityRef: "host:10.0.0.5",
 		AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/a"},
@@ -245,7 +223,6 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 			EvidenceIDs: []string{anon.ID},
 		})
 	}
-	// Outside the declared range: another host, another prefix, another auth.
 	addFact(model.Fact{
 		Kind: "note", Title: "/web/x 在别的主机", EntityRef: "host:10.0.0.6",
 		AppliesTo:   &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/x"},
@@ -262,8 +239,6 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 		EvidenceIDs: []string{token.ID},
 	})
 
-	// The host may be spelled with the ledger's entity prefix or as the bare
-	// host; the filter compares the recorded identity, not the spelling.
 	if _, err := st.SetGoalCoverageScope(goal.ID, &model.GoalCoverage{
 		Hosts:        []string{"host:10.0.0.5"},
 		PathPrefixes: []string{"/web"},
@@ -283,7 +258,6 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 	if !strings.Contains(r.Note, "已观察 3 项") || !strings.Contains(r.Note, "验收总量未知") || !strings.Contains(r.Note, "不是验收比例") {
 		t.Fatalf("receipt note does not state the discovered-surface-only wording: %q", r.Note)
 	}
-	// The material census is still written beside the surface counters.
 	if len(r.Full) != 1 || r.Full[0].Fact != tested.ID {
 		t.Fatalf("full material bucket = %+v, want the cited fact", r.Full)
 	}
@@ -306,10 +280,6 @@ func TestCoverageReceiptCountsDeclaredSurfaceWithoutDuplicates(t *testing.T) {
 	}
 }
 
-// A declared range with no derivable cell is not "0/0 covered". If the ledger
-// has not discovered an endpoint in that range yet, the receipt must say the
-// total is unknown; otherwise an empty projection would pass as complete and
-// the stop line would have nothing to judge.
 func TestCoverageReceiptDeclaredRangeWithoutSurfaceIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -334,9 +304,6 @@ func TestCoverageReceiptDeclaredRangeWithoutSurfaceIsUnknown(t *testing.T) {
 	}
 }
 
-// manifestReceiptFixture builds a goal carrying the A/B/C acceptance manifest
-// plus one evidenced, attributable result on member A. Members are sorted
-// keys on 10.0.0.5: /a (接口 A), /b, /c.
 func manifestReceiptFixture(t *testing.T, members int) (*Server, *store.Store, model.Goal, model.Fact, model.Evidence) {
 	t.Helper()
 	dir := t.TempDir()
@@ -379,7 +346,6 @@ func manifestReceiptFixture(t *testing.T, members int) (*Server, *store.Store, m
 	return s, st, goal, factA, e
 }
 
-// manifestMember returns the receipt row for one member key.
 func manifestMember(r *model.CoverageReceipt, key string) *model.ReceiptItem {
 	if r.Manifest == nil {
 		return nil
@@ -392,9 +358,6 @@ func manifestMember(r *model.CoverageReceipt, key string) *model.ReceiptItem {
 	return nil
 }
 
-// The enumerating manifest answers the 1/3 question: member A has an
-// attributable result bound to its own original, B and C stay listed as
-// missing with their slots kept, and the top-level counters read 1 of 3.
 func TestCoverageReceiptManifestAllCountsOneOfThree(t *testing.T) {
 	s, _, goal, factA, e := manifestReceiptFixture(t, 3)
 	r := s.coverageReceipt(goal.ID, []string{factA.ID})
@@ -434,14 +397,11 @@ func TestCoverageReceiptManifestAllCountsOneOfThree(t *testing.T) {
 	if !strings.Contains(r.Note, "清单验收") || !strings.Contains(r.Note, "有结果 1 / 共 3 项") {
 		t.Fatalf("manifest note = %q", r.Note)
 	}
-	// The material census is still written beside the manifest.
 	if len(r.Full) != 1 || r.Full[0].Fact != factA.ID || r.Full[0].Reason != "原件已登记且带可校验摘要（本次未重算字节）" {
 		t.Fatalf("full bucket = %+v, want the verified-original wording", r.Full)
 	}
 }
 
-// An excluded member keeps its place with its reason but is not counted as
-// missing: A observed, B missing, C excluded.
 func TestCoverageReceiptManifestExcludedMember(t *testing.T) {
 	s, st, goal, factA, _ := manifestReceiptFixture(t, 3)
 	saved := s.goalByID(goal.ID)
@@ -473,9 +433,6 @@ func TestCoverageReceiptManifestExcludedMember(t *testing.T) {
 	}
 }
 
-// An existence goal (mode=any) answers "did we find anything with a result"
-// without pretending to know the total: satisfied with one observed cell, no
-// 1/N anywhere. A goal without a manifest never grows a manifest section.
 func TestCoverageReceiptManifestAnySatisfiedWithoutTotal(t *testing.T) {
 	s, st, goal, factA, _ := manifestReceiptFixture(t, 3)
 	if _, err := st.SaveGoalDocumentWithManifest(st.GoalRevision(goal.ID), goal.ID, "覆盖 A、B、C 三个接口", "", "", "", "operator", &model.CoverageManifest{
@@ -505,7 +462,6 @@ func TestCoverageReceiptManifestAnySatisfiedWithoutTotal(t *testing.T) {
 		t.Fatalf("any note = %q", r.Note)
 	}
 
-	// A goal without a manifest is not silently read as an existence goal.
 	plain, err := st.AddGoal(model.Goal{Statement: "旧目标没有清单"})
 	if err != nil {
 		t.Fatal(err)
@@ -516,9 +472,6 @@ func TestCoverageReceiptManifestAnySatisfiedWithoutTotal(t *testing.T) {
 	}
 }
 
-// A member whose only fact cites two originals cannot say which original
-// supports the condition-level result: the member is unattributed, not
-// observed, and B/C stay missing beside it.
 func TestCoverageReceiptManifestUnattributedMember(t *testing.T) {
 	s, st, goal, factA, e := manifestReceiptFixture(t, 3)
 	e2, err := st.AddEvidence(model.Evidence{
@@ -552,11 +505,6 @@ func TestCoverageReceiptManifestUnattributedMember(t *testing.T) {
 	}
 }
 
-// A goal with both a declared scope and a mode=all manifest gets both
-// sections: the manifest answers its members (1 of 3) and overrides the
-// top-level counters, while the scope section's observed_cells and blind
-// spots survive — the universal stop line reads those blind spots, so a
-// declared range with an untested cell must still hold the auto-pause.
 func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -594,7 +542,6 @@ func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One discovered-but-untested cell inside the declared range.
 	if _, err := st.AddFact(model.Fact{
 		ID: "f_b", IntentID: "in_1", Kind: "note", Title: "/web/b 只发现",
 		EntityRef: "host:10.0.0.5", AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/web/b"},
@@ -625,12 +572,6 @@ func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 	}
 }
 
-// A citation without a registered original is not evidence: a fact with refs
-// never becomes full material, whether the refs are its only support (URL-only,
-// missing file) or sit beside registered evidence (mixed). "Full" stays
-// reserved for facts whose declared citations are all verifiable registered
-// originals with no retained pending set. The partial reasons say which gap it
-// is: refs only vs. refs besides other material.
 func TestCoverageReceiptRefsKeepFactsPartial(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -696,17 +637,12 @@ func TestCoverageReceiptRefsKeepFactsPartial(t *testing.T) {
 		t.Fatalf("pending+refs reason = %q, want both gaps named", got)
 	}
 	for _, f := range []model.Fact{full, mixed, urlOnly, pendingAndRefs} {
-		// The gap accounts for refs only: a refs-only fact has no evidence
-		// readout, and registering evidence never removes the refs gap.
 		if _, ok := partial[f.ID]; ok && len(f.Refs) == 0 {
 			t.Fatalf("fact without refs landed in Partial: %q", partial[f.ID])
 		}
 	}
 }
 
-// The refs gap is a separate axis from the retained declared-path set: a
-// missing-file ref alone does not create a pending declaration, and an
-// unconfirmed declared set without refs keeps its old reason.
 func TestPartialReasonDistinguishesRefsFromPendingSet(t *testing.T) {
 	byEvidence := map[string]model.Evidence{
 		"e_ok": {ID: "e_ok", Digest: strings.Repeat("b", 64)},
@@ -720,7 +656,6 @@ func TestPartialReasonDistinguishesRefsFromPendingSet(t *testing.T) {
 	if got := partialReason(model.Fact{ID: "f_3", Kind: "vuln", EvidenceIDs: []string{"e_ok"}, Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target/x"}}}, byEvidence); got != refsAlsoPartialReason {
 		t.Fatalf("evidence+url-ref reason = %q", got)
 	}
-	// No refs, no pending, verifiable evidence, reviewable kind: full.
 	if got := partialReason(model.Fact{ID: "f_4", Kind: "vuln", EvidenceIDs: []string{"e_ok"}}, byEvidence); got != "" {
 		t.Fatalf("verifiable fact with no refs = %q, want full", got)
 	}

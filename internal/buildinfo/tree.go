@@ -1,15 +1,5 @@
 package buildinfo
 
-// Embedded-artifact freshness. The committed internal/web/static is a build
-// product: when a frontend source changes and the product is not rebuilt, Go
-// silently embeds the old UI. The gate snapshots the directory before the
-// frontend build and after it; a content difference means this build produced
-// bytes the commit does not have, i.e. the embedded product was stale.
-//
-// The snapshot deliberately ignores mtime and git metadata: `vite build` rewrites
-// unchanged files, and a /mnt/c checkout reports phantom mode changes. Only the
-// path set and content digests matter.
-
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,25 +12,17 @@ import (
 	"strings"
 )
 
-// FileDigest is one file's identity inside a tree snapshot.
 type FileDigest struct {
-	Kind   string `json:"kind"` // "file" or "symlink"
+	Kind   string `json:"kind"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
 }
 
-// TreeSnapshot is a directory's file set and content digests. Paths are
-// slash-separated and relative, so Windows and Linux snapshots compare directly.
 type TreeSnapshot struct {
-	// Exists is false when the directory was absent. An absent tree is a valid
-	// snapshot (empty); the gate reports it as a fact rather than crashing.
 	Exists bool                  `json:"exists"`
 	Files  map[string]FileDigest `json:"files"`
 }
 
-// SnapshotTree walks dir and records every regular file and symlink. A missing
-// directory is an empty snapshot; an unreadable one is an error, because silently
-// skipping a file would hide exactly the stale-artifact failure this guards.
 func SnapshotTree(dir string) (*TreeSnapshot, error) {
 	snap := &TreeSnapshot{Files: map[string]FileDigest{}}
 	info, err := os.Stat(dir)
@@ -78,7 +60,6 @@ func SnapshotTree(dir string) (*TreeSnapshot, error) {
 	return snap, nil
 }
 
-// AggregateSHA256 is one stable digest of the whole snapshot.
 func (s *TreeSnapshot) AggregateSHA256() string {
 	if s == nil {
 		return ""
@@ -92,7 +73,6 @@ func (s *TreeSnapshot) AggregateSHA256() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Paths lists the snapshot's file paths in sorted order.
 func (s *TreeSnapshot) Paths() []string {
 	if s == nil {
 		return nil
@@ -105,9 +85,6 @@ func (s *TreeSnapshot) Paths() []string {
 	return paths
 }
 
-// DiffTreeSnapshots returns the paths whose content, kind or presence changed
-// between two snapshots. A sorted, deterministic list keeps the gate message and
-// the manifest stable across runs.
 func DiffTreeSnapshots(before, after *TreeSnapshot) []string {
 	seen := map[string]struct{}{}
 	for p := range before.Files {
@@ -128,7 +105,6 @@ func DiffTreeSnapshots(before, after *TreeSnapshot) []string {
 	return changed
 }
 
-// FormatChangedPaths bounds a change list for a human-readable error message.
 func FormatChangedPaths(changed []string, limit int) string {
 	if len(changed) == 0 {
 		return ""

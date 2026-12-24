@@ -16,9 +16,6 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// This executor only writes local synthetic observations. The test validates
-// actual ledger/dispatch/review/goal handlers, not model strategy or real-world
-// penetration effectiveness; the independent review oracle is also a fixture.
 type isolatedWorkflowExec struct{}
 
 func (isolatedWorkflowExec) Name() string { return "isolated-workflow" }

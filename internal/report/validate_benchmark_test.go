@@ -13,8 +13,6 @@ import (
 )
 
 func BenchmarkValidateEvidence(b *testing.B) {
-	// The frozen digest of the copied "sample" bytes: the validator re-hashes
-	// every cited copy, so the benchmark measures that work on a valid report.
 	sampleDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("sample")))
 	for _, n := range []int{1000, 100000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
@@ -46,9 +44,7 @@ func BenchmarkValidateEvidence(b *testing.B) {
 				views = append(views, factView{
 					ID: f.ID, Kind: f.Kind, ClaimVersion: 1, Evidence: []string{rel},
 					EvidenceDigests: map[string]string{rel: sampleDigest},
-					// No judgment was recorded for this assertion; the snapshot
-					// states the gap instead of leaving the field absent.
-					ReviewGap: "当前断言没有核验记录（未记录）",
+					ReviewGap:       "当前断言没有核验记录（未记录）",
 				})
 			}
 			snap, err := json.Marshal(snapshot{Facts: views})

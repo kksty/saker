@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// newWorkerFixture is an agent fixture that can actually dispatch: a local node
-// is bound and the executor returns immediately unless a test swaps in the
-// blocking one.
 func newWorkerFixture(t *testing.T) *agentFixture {
 	t.Helper()
 	f := newAgentFixture(t)
@@ -44,14 +41,11 @@ func TestAgentWorkersListShowsRunStateWithoutStopPermission(t *testing.T) {
 	f := newWorkerFixture(t)
 	spawned := startHistoricalWorker(t, f)
 	waitRun(t, f.p, spawned.RunID)
-	// A direction created by someone else in the same project is visible but not
-	// killable by this run.
 	if _, err := f.p.Store.UpdateIntent(f.target.ID, func(i *model.Intent) {
 		i.CreatedBy = "pt_in_someone_else"
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// A still-active worker this run created is killable.
 	owned, err := f.p.Store.CreateIntent(model.Intent{Title: "待跑的自己的 worker", CreatedBy: f.srcID.ParticipantID})
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +71,6 @@ func TestAgentWorkersListShowsRunStateWithoutStopPermission(t *testing.T) {
 	}
 	mine, ok := byID[spawned.Intent.ID]
 	if !ok || mine.CanKill || mine.Model == "" {
-		// The spawned run already finished: can_kill is false because kill would
-		// answer 409, not because the caller lost ownership.
 		t.Fatalf("finished worker view = %+v ok=%v", mine, ok)
 	}
 	active, ok := byID[owned.ID]

@@ -43,19 +43,12 @@ test('capture body flags label preview-only and truncated bytes', () => {
 })
 
 test('a legacy capture without flags is reconciled from its preserved error text', () => {
-  // The server does exactly this derivation on read; an older index row must
-  // not be presented as a complete body in the console either.
   const legacy = capturePreviewFlags({ error: 'response body truncated (10/20 bytes retained) (preview only; local storage disabled or unavailable)' })
   assert.equal(legacy.previewOnly, true)
   assert.equal(legacy.truncated, true)
   assert.equal(capturePreviewFlags({ error: 'connect timeout' }).partial, false)
 })
 
-// ---- render: preview/truncated labels only; no project-quota marker ----------
-
-// There is no project-level body quota in the console any more: retention is a
-// single scan-node setting. A legacy/unknown `quota_exceeded` field must be
-// ignored (no badge/callout), while preview/truncated labels stay.
 let server: Awaited<ReturnType<typeof createTestServer>>
 let Traffic: any
 let api: any
@@ -126,8 +119,6 @@ test('the packet block scrolls itself but does not swallow the wheel', async () 
   for (const pre of pres) {
     const cls = String(pre.props.className)
     assert.match(cls, /overflow-auto/, 'the packet block keeps its own scrolling')
-    // overscroll-contain stops the wheel at the block's end: the pointer sits on
-    // the body most of the time, so the whole panel read as unscrollable.
     assert.doesNotMatch(cls, /overscroll-contain/, 'the packet block must not cut the scroll chain')
   }
   assert.equal(
@@ -143,7 +134,6 @@ test('the traffic detail keeps preview labels and ignores the retired quota fiel
     method: 'GET', url: 'https://target.test/', status: 200, at: '2026-11-15T00:00:00Z',
     complete: true, request_bytes: 10, response_bytes: 20,
     preview_only: true, truncated: true,
-    // A record written while the removed project-quota UI existed: unknown now.
     quota_exceeded: true,
   }
   api.httpFlows = async () => ({ flows: [record], total: 1 })

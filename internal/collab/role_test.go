@@ -2,9 +2,6 @@ package collab
 
 import "testing"
 
-// RoleOf is the one provenance classifier: the console and the board read the
-// same role, so its boundary cases are pinned here. Provenance is not permission:
-// an executor id classifies as the executor role whatever created the row.
 func TestRoleOfClassifiesParticipantIDs(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -35,8 +32,6 @@ func TestRoleOfClassifiesParticipantIDs(t *testing.T) {
 	}
 }
 
-// The role strings cross the API boundary (board JSON, console, prompt identity
-// sections), so the wire values are a contract, not an implementation detail.
 func TestRoleWireValuesAreStable(t *testing.T) {
 	want := map[Role]string{
 		RoleCommander: "commander",

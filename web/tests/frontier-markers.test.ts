@@ -17,8 +17,6 @@ function frontier(over: Partial<FrontierItem> = {}): FrontierItem {
 }
 
 test('a frontier row from an older board yields no invented markers', () => {
-  // The new fields are optional on the wire: absent means "server did not say",
-  // not "zero premises" or "no descendants".
   assert.deepEqual(frontierMarkers(frontier()), [])
   assert.deepEqual(frontierMarkers(undefined), [])
   assert.equal(frontierPremiseChangedText(frontier()), '')
@@ -28,10 +26,8 @@ test('a direction created without hard premises is marked, and context does not 
   const markers = frontierMarkers(frontier({ prerequisites: 0, no_premise: true }))
   assert.deepEqual(markers.map((m) => m.key), ['no_premise'])
   assert.equal(markers[0].label, '无前提')
-  // The explanation must not present a reference/pin as a mounted fact.
   assert.match(markers[0].detail, /引用\/固定/)
   assert.match(markers[0].detail, /阅读参考/)
-  // prerequisites: 0 alone (without no_premise) never invents a "无前提" badge.
   assert.deepEqual(frontierMarkers(frontier({ prerequisites: 0 })), [])
 })
 
@@ -50,7 +46,6 @@ test('changed premise ids are counted, listed in the tooltip, and capped readabl
   assert.match(longTooltip.detail, /f_1/)
   assert.match(longTooltip.detail, /等 5 条/)
   assert.doesNotMatch(longTooltip.detail, /f_5/)
-  // The inline line caps at three ids and still reports the total.
   assert.equal(frontierPremiseChangedText(frontier({ premise_changed: five })), '前提已变：f_1、f_2、f_3 等 5 条')
 })
 
@@ -75,7 +70,6 @@ test('a mixed row keeps a stable, urgency-first badge order', () => {
     markers.map((m) => m.label),
     ['前提已变 1', '挂载事实 2'],
   )
-  // Tones separate urgent revision from neutral counts.
   assert.equal(markers[0].tone, 'warning')
   assert.equal(markers[1].tone, 'muted')
 })

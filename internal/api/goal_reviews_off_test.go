@@ -12,11 +12,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// reviewsOffGoalFixture is the deadlock case from 2026-11-25: one vuln fact
-// with an evidence file and one open goal, reviews switched off. A review is an
-// append-only record now, so no record can ever arrive — completion must not
-// demand one, otherwise the project can never be closed and the operator's
-// manual stamp is blocked by the same gate.
 func reviewsOffGoalFixture(t *testing.T, _ bool, withdrawn bool) (*Server, *http.ServeMux, *model.Goal) {
 	t.Helper()
 	s, _, st := newCommanderServer(t)
@@ -41,8 +36,6 @@ func reviewsOffGoalFixture(t *testing.T, _ bool, withdrawn bool) (*Server, *http
 	return s, mux, &g
 }
 
-// The commander's evidence-gated complete accepts a fact whose only record is
-// its evidence: no review record is required.
 func TestCommanderCompletesGoalWithUnreviewedFacts(t *testing.T) {
 	s, mux, g := reviewsOffGoalFixture(t, true, false)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -61,7 +54,6 @@ func TestCommanderCompletesGoalWithUnreviewedFacts(t *testing.T) {
 	}
 }
 
-// A withdrawn fact stays unusable for goal completion.
 func TestWithdrawnFactStillBlocksCompletion(t *testing.T) {
 	s, mux, g := reviewsOffGoalFixture(t, true, true)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -79,8 +71,6 @@ func TestWithdrawnFactStillBlocksCompletion(t *testing.T) {
 	}
 }
 
-// The operator's manual pin accepts an evidence row with an empty from list
-// even when the project's facts are unverified.
 func TestOperatorManualMetWorksWithUnreviewedFacts(t *testing.T) {
 	s, mux, g := reviewsOffGoalFixture(t, true, false)
 	body := `{"evidence_id":"` + goalEvidenceID(t, s, g.ID) + `","note":"操作员核对原始响应后确认"}`
@@ -95,9 +85,6 @@ func TestOperatorManualMetWorksWithUnreviewedFacts(t *testing.T) {
 	}
 }
 
-// The completion receipt rule is unchanged by the premise-gate removal: a goal
-// may only be closed on facts that exist, stand, are assertions rather than
-// notes, and carry their own evidence with intact originals.
 func TestCompletionStillRefusesUnsupportableFacts(t *testing.T) {
 	s, p := newBindingServer(t)
 	st := p.Store

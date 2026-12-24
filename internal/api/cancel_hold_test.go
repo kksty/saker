@@ -12,9 +12,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A run-level cancel (the API's "kill this run") is a stop decision: the intent
-// settles parked and the pump must not start a replacement run. An explicit
-// retry is the way back.
 func TestCancelRunParksIntentAndPreventsRedispatch(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	live, _ := s.Store.GetIntent(in.ID)
@@ -28,14 +25,11 @@ func TestCancelRunParksIntentAndPreventsRedispatch(t *testing.T) {
 	if runs := s.Store.Runs(); len(runs) != 1 {
 		t.Fatalf("cancel produced %d runs, want 1", len(runs))
 	}
-	// A scheduler tick must not resurrect the parked direction.
 	s.pump()
 	time.Sleep(200 * time.Millisecond)
 	if runs := s.Store.Runs(); len(runs) != 1 {
 		t.Fatalf("pump re-dispatched a parked direction: %d runs", len(runs))
 	}
-	// Retry is the explicit way back: it clears the stop and starts exactly one
-	// run.
 	runID, err := s.RetryIntent(in.ID, "取消后显式重试", false)
 	if err != nil || runID == "" {
 		t.Fatalf("retry = %q, %v", runID, err)
@@ -47,9 +41,6 @@ func TestCancelRunParksIntentAndPreventsRedispatch(t *testing.T) {
 	if runs := s.Store.Runs(); len(runs) != 2 {
 		t.Fatalf("retry runs = %d, want 2", len(runs))
 	}
-	// Let the retried blocking run reach its cancel registration, then stop it
-	// and wait for the settle so the case directory is not removed under an
-	// open run log (Windows).
 	waitFor(t, 5*time.Second, func() bool {
 		return s.Lifecycle.RunActive(runID)
 	})
@@ -67,9 +58,6 @@ func TestCancelRunParksIntentAndPreventsRedispatch(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 }
 
-// A stop records who decided it. The console and the worker surfaces read
-// StoppedBy to answer "may this be restarted?", so an operator stop must not
-// look like the commander's (or the reverse).
 func TestParkIntentRecordsTheStopActor(t *testing.T) {
 	for _, tc := range []struct{ actor, reason string }{
 		{model.StopActorCommander, "指挥官腾槽"},
@@ -90,9 +78,6 @@ func TestParkIntentRecordsTheStopActor(t *testing.T) {
 	}
 }
 
-// Terminal states keep their old answers: the intent cancel route is gone (a
-// cancel is a park), parking a finished direction is a 409, and killing a
-// finished run is an error, not a state change.
 func TestParkTerminalStatesStayCompatible(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -108,7 +93,6 @@ func TestParkTerminalStatesStayCompatible(t *testing.T) {
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
 		t.Fatal(err)
 	}
-	// The route was removed with the cancel concept.
 	w := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/cancel", map[string]string{"reason": "再取消一次"})
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("cancel route = %d %s, want 404", w.Code, w.Body.String())
@@ -132,8 +116,6 @@ func TestParkTerminalStatesStayCompatible(t *testing.T) {
 	}
 }
 
-// A commander retry must not silently undo an operator stop. The operator can
-// always retry; the commander gets a machine-readable refusal instead.
 func TestCommanderRetryDoesNotOverrideOperatorStop(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	if _, err := s.ParkIntentBy(in.ID, "操作员叫停", model.StopActorOperator); err != nil {
@@ -143,8 +125,6 @@ func TestCommanderRetryDoesNotOverrideOperatorStop(t *testing.T) {
 		got, ok := s.Store.GetIntent(in.ID)
 		return ok && got.Status == model.StatusParked && got.StoppedBy == model.StopActorOperator
 	})
-	// A harness session (commander) on the project mux: the surface marker is
-	// what the retry handler uses to tell the actor apart.
 	req := httptest.NewRequest(http.MethodPost, "/api/intents/"+in.ID+"/retry", strings.NewReader(`{"note":"再试"}`))
 	req = req.WithContext(WithAgentSurface(req.Context()))
 	rec := httptest.NewRecorder()
@@ -158,17 +138,12 @@ func TestCommanderRetryDoesNotOverrideOperatorStop(t *testing.T) {
 	if got.Status != model.StatusParked || got.StoppedBy != model.StopActorOperator {
 		t.Fatalf("commander retry changed the stop: %+v", got)
 	}
-	// The operator path is exempt.
 	rec = call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/retry", map[string]string{"note": "操作员重试"})
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("operator retry = %d %s", rec.Code, rec.Body.String())
 	}
 }
 
-// R8: the operator's stop fences every restart-like route on the harness
-// surface — run, retry, continue, handoff — whether the direction sits parked
-// or as a stamped pending row. The commander's own stamp fences nobody: it may
-// retry its own stopped direction.
 func TestOperatorStopFencesSessionRestarts(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -187,8 +162,6 @@ func TestOperatorStopFencesSessionRestarts(t *testing.T) {
 			s, _, in := newSteerServer(t)
 			live, _ := s.Store.GetIntent(in.ID)
 			waitFor(t, 5*time.Second, func() bool { return s.Lifecycle.RunActive(live.RunID) })
-			// The fence is about the stamp, not the live run: cancel it first so
-			// the routes below answer on the stop, not on the run.
 			if err := s.CancelRun(live.RunID); err != nil {
 				t.Fatal(err)
 			}
@@ -225,8 +198,6 @@ func TestOperatorStopFencesSessionRestarts(t *testing.T) {
 	}
 }
 
-// The commander's own stop does not fence the commander: the same agent
-// surface can retry a direction it stamped itself.
 func TestCommanderCanRetryItsOwnStop(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	live, _ := s.Store.GetIntent(in.ID)

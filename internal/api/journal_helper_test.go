@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// writeJournalFile writes one run journal line file. It lived in the retired
-// operator-inbox test; declaration tests still use it to seed compact events.
 func writeJournalFile(t *testing.T, dataDir, runID string, lines ...any) string {
 	t.Helper()
 	dir := filepath.Join(dataDir, "runs")

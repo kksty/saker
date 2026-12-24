@@ -9,7 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// toldOnly reports whether every notice goes to one recipient.
 func toldOnly(notices []FactNotice, to string) bool {
 	for _, n := range notices {
 		if n.To != to {
@@ -19,13 +18,6 @@ func toldOnly(notices []FactNotice, to string) bool {
 	return true
 }
 
-// A run whose subagent is still working is waiting for that report. Before this
-// test a shared-discovery notice still went to it at once: on 2026-12-11 two
-// such notices woke a waiting executor, each for a model call over its whole
-// context and a few dozen output tokens, before there was any report to act
-// with. The notices now wait with the run. Its journal position is kept, the
-// other recipients are not held with it, and the first pass after the subagent
-// ends delivers everything that changed, coalesced per fact.
 func TestFactNoticesWaitForARecipientsSubagentToEnd(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -85,7 +77,6 @@ func TestFactNoticesWaitForARecipientsSubagentToEnd(t *testing.T) {
 		t.Fatalf("first pass planned %+v, want the one change for the recipient not waiting on a subagent", first)
 	}
 
-	// One fact changed twice, another once, while the subagent kept working.
 	twice := addFact("改了两次的事实")
 	if _, err := st.UpdateFact(twice.ID, func(f *model.Fact) { f.Title = "改了两次的事实（二）" }); err != nil {
 		t.Fatal(err)
@@ -110,14 +101,11 @@ func TestFactNoticesWaitForARecipientsSubagentToEnd(t *testing.T) {
 	if coalesced != 1 {
 		t.Fatalf("the fact that changed twice was not delivered as one coalesced notice: %+v", notices)
 	}
-	// Everything it was owed is now delivered: a further pass plans nothing.
 	if got := plan(); len(got) != 0 {
 		t.Fatalf("a settled pass still planned %+v", got)
 	}
 }
 
-// A subagent that finished its turn is not work in flight, and a run that is
-// no longer running cannot be waiting either: neither holds the recipient.
 func TestFactNoticesAreNotHeldByAnIdleOrFinishedRun(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

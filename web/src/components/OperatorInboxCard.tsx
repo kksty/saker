@@ -19,10 +19,6 @@ type PendingRow =
 const SECTION_RANK: Record<InboxSection, number> = { authorization: 0, handoff: 1, verification: 2 }
 const KIND_RANK: Record<PendingRow['kind'], number> = { authorization: 0, handoff: 1, acceptance: 2, warning: 3 }
 
-/**
- * Keep requests that need a human action visible above the other inbox rows.
- * Each preview is newest first, with unstamped rows after timed ones.
- */
 export function OperatorInboxCard({
   inbox,
   focusedRequestID,
@@ -41,16 +37,11 @@ export function OperatorInboxCard({
   readStatus?: ReactNode
   onNavigate: (view: string) => void
   onChanged: () => void
-  /** Point a pending tool approval at the raw call in a run's event stream. */
   onLocateGuardrail?: (target: { callID: string; sessionID: string }) => void
-  /** Record-level link: the intent behind a handoff (`?intent=`). */
   onOpenIntent?: (intentID: string) => void
   onOpenHandoff?: (requestID: string) => void
-  /** Record-level link: the run behind a warning (`?run=`). */
   onOpenRun?: (runID: string) => void
-  /** Record-level link: one authorization request (`?view=access&id=`). */
   onOpenAuthorization?: (requestID: string) => void
-  /** Record-level link: one goal's receipt (`?view=state&goal=`). */
   onOpenGoal?: (goalID: string) => void
 }) {
   const [busy, setBusy] = useState('')
@@ -102,9 +93,6 @@ export function OperatorInboxCard({
       section: 'verification', kind: 'warning', at: data.at ?? '', order, data,
     })),
   ]
-  // Time is the primary key: newest first. Ties (and rows without a time) keep
-  // category order and then the server's own order, so the list is stable across
-  // polls. A missing or unparsable stamp never ranks above a real one.
   const stamp = (at: string) => (at ? Date.parse(at) : Number.NaN)
   rows.sort((a, b) => {
     const at = stamp(a.at)
@@ -191,9 +179,7 @@ export function OperatorInboxCard({
             </div>
           )}
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {/* Only the generic fallback needs the commander to fill details. A
-                request the commander already made concrete would only be
-                overwritten. */}
+            { }
             {req.generic && (
               <Button
                 size="xs"

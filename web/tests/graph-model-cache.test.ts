@@ -1,11 +1,3 @@
-// The F13 regression (docs/35 §4 / docs/handoff §5 F13): the graph model is
-// cached by a signature, so the signature has to cover every field the map and
-// its inspectors actually render — not just row identities and status. These
-// tests pin the two halves of the rule:
-//   * a correction that leaves status unchanged (title, summary/claim version,
-//     goal note/from, review state) must rebuild the model;
-//   * a poll that returns the same data must reuse the same model object, or the
-//     canvas re-lays out and the operator's pan/zoom jump on every poll.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -57,8 +49,6 @@ function goal(over: Partial<Goal> = {}): Goal {
   }
 }
 
-/** One fresh object graph per call, like a poll response: same content, new
- *  arrays/objects. Reference identity must not be what keeps the cache warm. */
 function source(
   facts: Fact[],
   intents: Intent[] = [intent()],
@@ -83,13 +73,10 @@ function resolve(prev: GraphModelMemo | null, src: GraphModelSource): GraphModel
   return resolveGraphModelMemo(prev, src, defaultGraphFilters(), NOW)
 }
 
-// --- unchanged poll -------------------------------------------------------
-
 test('an identical poll produces the same signature and reuses the same model object', () => {
   const facts = [fact('f_1', { title: '域控', summary: '普通域用户可读' }), fact('f_2')]
   const goals = [goal({ note: '证据 e_1 复现', from: ['f_1'], evidence_id: 'e_1' })]
   const first = resolve(null, source(facts, [intent()], goals))
-  // A later poll: fresh object graph, identical content.
   const second = resolve(first, source(
     [fact('f_1', { title: '域控', summary: '普通域用户可读' }), fact('f_2')],
     [intent()],
@@ -111,8 +98,6 @@ test('changing the initiator refreshes task details without changing task owners
   assert.notEqual(second.sig, first.sig)
   assert.notEqual(second.model, first.model)
 })
-
-// --- fact corrections that keep the same status --------------------------
 
 test('a corrected fact title rebuilds the model', () => {
   const first = resolve(null, source([fact('f_1', { title: '旧标题' })]))
@@ -172,8 +157,6 @@ test('an identical repeat of the reviewed fact_meta keeps the model warm', () =>
   assert.equal(second.model, first.model)
 })
 
-// --- goal corrections ----------------------------------------------------
-
 test('a goal note change rebuilds the model although met did not change', () => {
   const sealed = (note: string, from: string[]) =>
     goal({ note, from, evidence_id: 'e_1', completed_at: '2026-11-12T01:00:00Z' })
@@ -195,8 +178,6 @@ test('a goal from-list change rebuilds the model and keeps the goal listed as me
   assert.deepEqual(node?.meta?.goal?.from, ['f_1', 'f_2'])
 })
 
-// --- server omission rows (details) ---------------------------------------
-
 test('a details row that omits a direction field rebuilds the model', () => {
   const first = resolve(null, source([], [intent()]))
   assert.ok(
@@ -208,16 +189,12 @@ test('a details row that omits a direction field rebuilds the model', () => {
   }))
   assert.notEqual(second.sig, first.sig, 'omitted fields are part of what the model reads')
   assert.notEqual(second.model, first.model)
-  // sourcesOf returns only the context list when the server omitted the premise
-  // field: an empty selection no longer falls back to the project brief, and the
-  // model must not invent a premise edge either way.
   assert.ok(
     !second.model.edges.some((e) => e.target === 's:in_task' && e.kind === 'premise'),
     'the omitted premise list is not guessed from the project brief',
   )
 })
 
-// --- boundary state is rendered state too --------------------------------
 test('a boundary reference changing from not_loaded to missing rebuilds with an honest label', () => {
   const child = intent({ id: 'in_child', from_fact_ids: ['old'] })
   const page = (state: string): GraphRead => ({
@@ -238,8 +215,6 @@ test('a boundary reference changing from not_loaded to missing rebuilds with an 
   assert.equal(second.model.byId.get('f:old')?.boundaryState, 'missing')
 })
 
-// --- positions survive a rebuild -----------------------------------------
-
 test('closing a previously completed goal invalidates the graph cache and removes completion links',()=>{
  const facts=[fact('f_1')]
  const initial=resolve(null,source(facts,[],[goal({from:['f_1']})]))
@@ -250,19 +225,9 @@ test('closing a previously completed goal invalidates the graph cache and remove
  assert.ok(!closed.model.edges.some(l=>l.from==='g:g_1'||l.to==='g:g_1'))
 })
 
-// --- positions survive a rebuild -----------------------------------------
-
-/**
- * The force layout writes its settled x/y into the node objects it was handed, so
- * a rebuilt model is the only thing that could move the picture. A poll that
- * corrects one fact rebuilds the model; before the carry it handed back fresh
- * nodes at the origin, the map jumped under the pointer and the next click landed
- * on empty space. Pin the rule: a rebuild keeps every surviving node where it was.
- */
 test('a rebuild caused by a correction keeps surviving nodes where they were', () => {
   const facts = [fact('f_1'), fact('f_2'), fact('f_3')]
   const first = resolve(null, source(facts, [intent()]))
-  // Settle: the sim writes into the very node objects the model holds.
   first.model.nodes.forEach((node, i) => {
     node.x = 100 + i * 10
     node.y = 50 + i * 7
@@ -290,21 +255,17 @@ test('a rebuild caused by a correction keeps surviving nodes where they were', (
   assert.ok(compared > 1, 'the rebuild keeps more than one node')
 })
 
-// --- view selection (intent map vs fact map) ------------------------------
-
 test('the intent view folds facts into directions and reuses the cache on an unchanged poll', () => {
   const src = source(
     [fact('f_note'), fact('f_vuln', { kind: 'vuln', title: '找到一个漏洞' })],
     [intent({ id: 'in_task', title: '打点' })],
   )
   const first = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW, 'intent')
-  // The fact map draws a fact node per fact; the intent map must not.
   assert.equal(first.model.nodes.filter((node) => node.type === 'fact').length, 0)
   const step = first.model.byId.get('s:in_task')!
   assert.equal(step.aggregate?.facts, 2)
   assert.equal(step.aggregate?.findings, 1)
   assert.equal(step.aggregate?.notes, 1)
-  // A poll with the same content must not re-lay the intent map either.
   const second = resolveGraphModelMemo(first, source(
     [fact('f_note'), fact('f_vuln', { kind: 'vuln', title: '找到一个漏洞' })],
     [intent({ id: 'in_task', title: '打点' })],
@@ -323,7 +284,6 @@ test('switching views keeps each direction in the seat it already had', () => {
   const carried = intentModel.model.byId.get('s:in_task')!
   assert.equal(carried.x, 640, 'the direction keeps its screen position across a view switch')
   assert.equal(carried.y, -320)
-  // And back the other way: the fact map is a rebuild, not a relayout.
   const back = resolveGraphModelMemo(intentModel, src, defaultGraphFilters(), NOW, 'fact')
   assert.equal(back.model.byId.get('s:in_task')!.x, 640)
 })
@@ -338,16 +298,11 @@ test('hideNotes folds reference material out of the fact view without touching t
   const folded = resolveGraphModelMemo(visible, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'fact')
   assert.equal(folded.model.byId.get('f:f_note'), undefined, 'the note is folded away')
   assert.ok(folded.model.byId.get('f:f_vuln'), 'findings stay')
-  // Counts in the intent view never depend on the fact view switch: the folded
-  // note must still be counted on its direction.
   const intentView = resolveGraphModelMemo(folded, src, { ...defaultGraphFilters(), hideNotes: true }, NOW, 'intent')
   assert.equal(intentView.model.byId.get('s:in_task')!.aggregate?.notes, 1)
 })
 
 test('hideNotes keeps notes that carry a relation, and hides only standalone notes', () => {
-  // A note that is a premise/reference/pin is not mere reference material:
-  // folding it would disconnect the direction or hide its context. Only the
-  // unreferenced note is folded away.
   const src = source(
     [
       fact('f_premise', { intent_id: 'in_task' }),
@@ -392,9 +347,6 @@ test('a completed goal keeps the note that owns its evidence', () => {
 })
 
 test('the node panel keeps ledger intent refs even when display filters prune the drawing', () => {
-  // hiddenKinds is a drawing choice: the note is not drawn and must not become a
-  // boundary ghost, but the direction still records it as a premise/reference/
-  // pin. The panel reads the ledger row, not the pruned copy.
   const src = source(
     [fact('f_premise', { kind: 'note' }), fact('f_ref', { kind: 'vuln' })],
     [intent({
@@ -418,9 +370,6 @@ test('the node panel keeps ledger intent refs even when display filters prune th
 })
 
 test('a hidden-reference change rebuilds the model so the panel does not stay stale', () => {
-  // hiddenKinds hides both notes and prunes refs out of the drawing inputs; a
-  // context_version that did not move must not hide the raw selection change
-  // that the panel renders.
   const src = (context: string) => source(
     [fact('f_a'), fact('f_b')],
     [intent({ context_fact_ids: [context], pinned_fact_ids: [context] })],
@@ -448,18 +397,12 @@ test('a selected/deep-linked node survives display filters and rebuilds the mode
   const plain = resolveGraphModelMemo(selected, src, filters, NOW, 'fact')
   assert.equal(plain.model.byId.get('f:f_target'), undefined)
   assert.notEqual(plain.sig, selected.sig, 'revealing a hidden node rebuilds the model')
-  // Selecting a node that is already on the map is not a reason to rebuild:
-  // the same model object keeps the canvas, layout and camera untouched.
   const visibleSelected = resolveGraphModelMemo(plain, src, filters, NOW, 'fact', new Set(['f:f_show']))
   assert.equal(visibleSelected.model, plain.model, 'selecting a visible node reuses the model')
   assert.equal(visibleSelected.sig, plain.sig)
 })
 
 test('the intent view never freezes the empty first-poll model when rows arrive', () => {
-  // The first render happens before the snapshot lands: sources are empty and
-  // the intent model is empty. A cache key that omitted the snapshot content
-  // reused that empty model after the rows arrived, and the map stayed blank
-  // with a "project is empty" card while the counters said 1474 nodes loaded.
   const empty = resolveGraphModelMemo(null, source([], []), defaultGraphFilters(), NOW, 'intent')
   const loaded = resolveGraphModelMemo(empty, source([fact('f_1')], [intent({ id: 'in_task' })]), defaultGraphFilters(), NOW, 'intent')
   assert.ok(loaded.model.byId.get('s:in_task'), 'the direction appears once the snapshot lands')

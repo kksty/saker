@@ -20,9 +20,6 @@ func settingsPUT(t *testing.T, h *hub, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// The product sections are saved under extensions (the only place the harness
-// accepts a section the hub itself does not declare) and the response reports
-// that the saved hostless configuration needs no restart.
 func TestSettingsSaveWritesProductExtensions(t *testing.T) {
 	h, harness := singleModelHub(t)
 	body := `{"base_url":"http://fast:8080","model":"fast-model",
@@ -62,13 +59,10 @@ func TestSettingsSaveWritesProductExtensions(t *testing.T) {
 			t.Fatalf("saved harness config missing %q:\n%s", want, text)
 		}
 	}
-	// The harness removed the `extensions:` envelope; a save must keep writing
-	// flat root sections.
 	if strings.Contains(text, "extensions:") {
 		t.Fatalf("product sections were wrapped in the removed extensions envelope:\n%s", text)
 	}
 
-	// The GET view is masked the same way and never contains the search key.
 	get := httptest.NewRecorder()
 	h.serveSettings(get, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
 	if get.Code != http.StatusOK || strings.Contains(get.Body.String(), "tv-one") {
@@ -96,7 +90,6 @@ func TestSettingsSaveRejectsInvalidMCPBeforePersisting(t *testing.T) {
 	}
 }
 
-// A save that does not touch the product sections keeps their stored values.
 func TestSettingsModelSaveKeepsProductSections(t *testing.T) {
 	h, harness := singleModelHub(t)
 	if rec := settingsPUT(t, h, `{"base_url":"http://fast:8080","model":"fast-model","mcp_servers":{"ida":{"command":"idalib-mcp"}},"search_tavily_key":"k"}`); rec.Code != http.StatusOK {
@@ -117,8 +110,6 @@ func TestSettingsModelSaveKeepsProductSections(t *testing.T) {
 
 func TestSettingsResponseDistinguishesSavedModelFromFailedApply(t *testing.T) {
 	h, _ := offlineRetentionHub(t)
-	// A regular file in place of the runtime directory makes host configuration
-	// generation fail after the model configuration has already been saved.
 	h.cfg.DataDir = filepath.Join(t.TempDir(), "blocked")
 	if err := os.WriteFile(h.cfg.DataDir, []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@ import { ChevronDown } from 'lucide-react'
 import { cn } from '@cyber/theme'
 import { Button } from '@cyber/ui'
 
-/** A side pane beside the main content, with a disclosure in single-column layouts. */
 export function WorkspaceSidebar({ label, summary, expanded, onToggle, children }: {
   label: string
   summary?: ReactNode

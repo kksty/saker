@@ -8,17 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A fact's technique is stable but the environment values it recorded
-// (addresses, sessions, identifiers) move with restarts, and the version
-// freeze only sees ledger edits — never the scene drifting under an old
-// assertion. Before this change the brief gave no way to tell a 5-minute-old
-// premise from a 5-day-old one, and a real commander refused to premise on
-// fresh facts at all ("实例 IP 每轮会变"). The row front carries the declared
-// observation time in the stored zone (and says who declared it), next to the
-// ledger's own entry time, never as "N ago": the brief states the round's
-// current (generation) time to compare against, and a relative rendering would
-// tie tests to the clock. Whether the scene has moved and what to re-establish is
-// the reader's judgement — no gate, downgrade or ordering comes with the time.
 func TestFactRowsCarryObservationTime(t *testing.T) {
 	at := time.Date(2026, 11, 30, 12, 58, 0, 0, time.FixedZone("CST", 8*3600))
 	entered := time.Date(2026, 11, 30, 13, 2, 0, 0, time.FixedZone("CST", 8*3600))
@@ -38,10 +27,7 @@ func TestFactRowsCarryObservationTime(t *testing.T) {
 	if !strings.Contains(p, "入账于 2026-11-30 13:02+08:00（平台记录）") {
 		t.Fatalf("fact row missing the platform entry time:\n%s", p)
 	}
-	// The two fact sections share one reading key. Repeating it under both
-	// headings duplicated a long paragraph in every brief; the reference section
-	// points back when the premise section already stated it.
-	const header = "这些是观察当时的断言：行内分列「观察时间（声明者填写，带时区）」与「入账时间（平台记录）」"
+	const header = "观察时间（声明者填写，带时区）与入账时间分列；观察时间未知不代入账时间"
 	if n := strings.Count(p, header); n != 1 {
 		t.Fatalf("time header sentence appeared %d times, want it once per brief:\n%s", n, p)
 	}
@@ -49,8 +35,6 @@ func TestFactRowsCarryObservationTime(t *testing.T) {
 		t.Fatalf("reference facts lost their pointer to the shared reading key:\n%s", p)
 	}
 
-	// A fact without a stated observation time says so: absence must not render
-	// as a fabricated time, and the entry time must not fill in.
 	undated := dated
 	undated.ObservedAt = nil
 	db.Facts = []model.Fact{undated}
@@ -64,8 +48,6 @@ func TestFactRowsCarryObservationTime(t *testing.T) {
 	}
 }
 
-// 10:02 声明观察于 18:00 的矛盾样本：提示词把两个原值、出处与差值并列写出，
-// 并明确它不能用来判断观察先后；不能用它排成最新观察。
 func TestFactRowShowsContradictoryTimesSideBySide(t *testing.T) {
 	entered := time.Date(2026, 12, 13, 10, 2, 0, 0, time.FixedZone("CST", 8*3600))
 	observed := time.Date(2026, 12, 13, 18, 0, 0, 0, time.FixedZone("CST", 8*3600))
@@ -91,8 +73,6 @@ func TestFactRowShowsContradictoryTimesSideBySide(t *testing.T) {
 	}
 }
 
-// Readiness carries the same timestamp (with its zone) so the commander can judge
-// a premise's age from the page it already reads, without opening each fact row.
 func TestReadinessPremiseCarriesObservedAt(t *testing.T) {
 	s, p := newBindingServer(t)
 	at := time.Date(2026, 11, 30, 12, 58, 0, 0, time.FixedZone("CST", 8*3600))

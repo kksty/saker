@@ -1,39 +1,17 @@
 package platform
 
-// Isolation capabilities are declared here once and served read-only. The
-// declaration is deliberately identical for Windows and Linux: neither platform
-// enforces process or network isolation for the model's tools. The harness and
-// the console's command execution run as the operator's own account, so a
-// sandbox cannot be claimed; what the project can express is the limit itself.
-//
-// These entries are the machine-readable form of the "已知限制" section in
-// docs/01-architecture.md. They are not a policy input: no code may grant
-// authority because a boundary is absent.
 const (
-	// StatusUnsupportedBoundary means the capability is not implemented and the
-	// platform must not describe it as enforced.
 	StatusUnsupportedBoundary = "unsupported_boundary"
 )
 
-// Boundary is one isolation capability and what the platform actually does.
 type Boundary struct {
-	// ID is stable for machine consumers (process, network, filesystem, ...).
-	ID string `json:"id"`
-	// Capability is the human name of the control.
+	ID         string `json:"id"`
 	Capability string `json:"capability"`
-	// Status is StatusUnsupportedBoundary for every current capability, on every
-	// platform. A future enforced capability gets a different status.
-	Status string `json:"status"`
-	// Enforced is false everywhere: no process/network isolation is applied.
-	Enforced bool `json:"enforced"`
-	// Detail explains the limitation in one sentence (Chinese: this is
-	// operator-facing text).
-	Detail string `json:"detail"`
+	Status     string `json:"status"`
+	Enforced   bool   `json:"enforced"`
+	Detail     string `json:"detail"`
 }
 
-// IsolationBoundaries returns the isolation declaration for one target GOOS.
-// The list is the same for Windows and Linux; the platform argument exists so
-// tests can prove the two declarations agree instead of trusting a comment.
 func IsolationBoundaries(goos string) []Boundary {
 	family := "POSIX"
 	if IsWindows(goos) {
@@ -71,9 +49,6 @@ func IsolationBoundaries(goos string) []Boundary {
 	}
 }
 
-// DocumentedLimitations returns the prose known limitations for goos. They match
-// the architecture document and are stable strings so the API can serve them
-// without copying text at each call site.
 func DocumentedLimitations(goos string) []string {
 	family := "Linux"
 	if IsWindows(goos) {
@@ -87,22 +62,15 @@ func DocumentedLimitations(goos string) []string {
 	}
 }
 
-// BoundaryReport is the read-only status document served by the API: the
-// platform descriptor, every isolation declaration and the documented limits.
 type BoundaryReport struct {
-	Schema    string     `json:"schema"`
-	Platform  Descriptor `json:"platform"`
-	Isolation []Boundary `json:"isolation"`
-	// Limitations are prose for the operator; they are documentation, not
-	// control input.
-	Limitations []string `json:"documented_limitations"`
+	Schema      string     `json:"schema"`
+	Platform    Descriptor `json:"platform"`
+	Isolation   []Boundary `json:"isolation"`
+	Limitations []string   `json:"documented_limitations"`
 }
 
-// BoundarySchema versions the response shape. It is a read-only status document
-// and is not part of the ledger schema.
 const BoundarySchema = "saker.platform-boundary.v1"
 
-// Report builds the boundary document for one target platform.
 func Report(goos, goarch string) BoundaryReport {
 	return BoundaryReport{
 		Schema:      BoundarySchema,

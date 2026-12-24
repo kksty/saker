@@ -35,8 +35,6 @@ func TestSchedulerCapacityUsesProjectMaxRuns(t *testing.T) {
 	}
 }
 
-// The console's per-project cap wins over --max-runs: an override of 1 must
-// refuse a second direction even though the instance default is 3.
 func TestProjectMaxRunsOverridesInstanceDefault(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -70,8 +68,6 @@ func TestProjectMaxRunsOverridesInstanceDefault(t *testing.T) {
 	}
 }
 
-// 0 is a deliberate "uncapped" override, not "unset": it must lift the
-// instance default rather than fall back to it.
 func TestZeroProjectMaxRunsIsUncapped(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

@@ -37,7 +37,6 @@ func TestInvalidProjectSettingsDoNotApplyEarlierFields(t *testing.T) {
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 			}
-			// Reopen from disk too: a rejected request must leave no partial save.
 			reopened, err := project.Open(mgr.Root)
 			if err != nil {
 				t.Fatal(err)
@@ -53,8 +52,6 @@ func TestInvalidProjectSettingsDoNotApplyEarlierFields(t *testing.T) {
 	}
 }
 
-// The project info response carries no premise_policy key: the field is gone
-// from the API surface, not merely defaulted.
 func TestProjectInfoHasNoPremisePolicyKey(t *testing.T) {
 	h, _ := singleModelHub(t)
 	mgr, err := project.Open(t.TempDir())
@@ -84,8 +81,6 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
-// putProjectSettings sends one settings save (the form's single PUT) and decodes
-// the JSON answer.
 func putProjectSettings(t *testing.T, h *hub, id, body string) (int, map[string]any) {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -97,18 +92,6 @@ func putProjectSettings(t *testing.T, h *hub, id, body string) (int, map[string]
 	return rec.Code, out
 }
 
-// The regression this whole change exists for: the console submits max_runs and
-// round_timeout in one save. The old handler called SetMaxRuns then
-// SetRoundTimeout, so when the second write failed the first value was already
-// on disk while the response reported an error — a half-save the page could not
-// know about. One atomic commit means:
-//   - exactly ONE manifest write for both fields, and
-//   - a failure injected on that write leaves both values untouched.
-//
-// The seam fails a hypothetical second commit: a two-write implementation would
-// hit it on round_timeout and leave max_runs applied, while the single commit
-// never reaches it. (A filesystem blocker such as project.json.tmp cannot
-// express this — it fails the first write too; the next test covers that.)
 func TestUpdateProjectSavesBothSettingsInOneManifestWrite(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{MaxRuns: 3, RoundTimeout: 15 * time.Minute, NoDecider: true})
 	p, err := mgr.Create("settings", "acme.example")
@@ -143,7 +126,6 @@ func TestUpdateProjectSavesBothSettingsInOneManifestWrite(t *testing.T) {
 		t.Fatalf("live round_timeout = %q; want 10m", raw)
 	}
 
-	// Reopen from disk: both values must still be there.
 	reopened, err := project.Open(mgr.Root)
 	if err != nil {
 		t.Fatal(err)
@@ -161,25 +143,12 @@ func TestUpdateProjectSavesBothSettingsInOneManifestWrite(t *testing.T) {
 	}
 }
 
-// A failed commit of the merged settings write must answer 500 with the storage
-// reason (not 404 as the old generic setter errors did), and both the live
-// values and the reopened manifest must keep the previous values. Blocking
-// project.json.tmp is the deterministic disk failure used by
-// internal/project's manifest_failure_test: it works on Windows and Unix.
-//
-// This test also fails the old two-write code, but on the status mapping (its
-// first setter already fails and answers 404), not on the half-save itself: with
-// the tmp path blocked, every write fails, so the old handler never reached the
-// second setter. The half-save is pinned by
-// TestUpdateProjectSavesBothSettingsInOneManifestWrite above.
 func TestUpdateProjectSettingsWriteFailureIs500AndChangesNothing(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{MaxRuns: 3, RoundTimeout: 15 * time.Minute, NoDecider: true})
 	p, err := mgr.Create("settings", "acme.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Seed both stored values through the same endpoint, so the failing save has
-	// two existing values to preserve.
 	if code, out := putProjectSettings(t, h, p.ID, `{"max_runs":2,"round_timeout":"10m"}`); code != http.StatusOK {
 		t.Fatalf("seed save = %d %v", code, out)
 	}
@@ -203,7 +172,6 @@ func TestUpdateProjectSettingsWriteFailureIs500AndChangesNothing(t *testing.T) {
 		t.Fatalf("error %q does not say the settings were not saved", msg)
 	}
 
-	// Memory: both values keep the previous save.
 	live := mgr.Get(p.ID)
 	if v, ok := live.MaxRunsOverride(); !ok || v != 2 {
 		t.Fatalf("live max_runs after failed save = %d, %v; want 2, true", v, ok)
@@ -211,7 +179,6 @@ func TestUpdateProjectSettingsWriteFailureIs500AndChangesNothing(t *testing.T) {
 	if raw := live.RoundTimeoutRaw(); raw != "10m" {
 		t.Fatalf("live round_timeout after failed save = %q; want 10m", raw)
 	}
-	// Disk: byte-for-byte unchanged.
 	after, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +186,6 @@ func TestUpdateProjectSettingsWriteFailureIs500AndChangesNothing(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatalf("failed save rewrote project.json:\n before=%s\n after =%s", before, after)
 	}
-	// Reopen: both values keep the previous save.
 	reopened, err := project.Open(mgr.Root)
 	if err != nil {
 		t.Fatal(err)
@@ -237,8 +203,6 @@ func TestUpdateProjectSettingsWriteFailureIs500AndChangesNothing(t *testing.T) {
 	}
 }
 
-// A save naming a project that does not exist is a 404, not a 500 and not a
-// panic — and it must not create anything on disk.
 func TestUpdateProjectMissingProjectIs404(t *testing.T) {
 	h, _ := createOptionsHub(t, hubConfig{NoDecider: true})
 	code, out := putProjectSettings(t, h, "p-missing", `{"max_runs":2,"round_timeout":"10m"}`)
@@ -250,11 +214,6 @@ func TestUpdateProjectMissingProjectIs404(t *testing.T) {
 	}
 }
 
-// One save, both fields, each optional: omitted keeps the stored value,
-// max_runs null clears to "inherit", max_runs 0 means uncapped, round_timeout
-// "" clears to "inherit", "0" means unlimited. Malformed input stays a 400 and
-// writes nothing (TestInvalidProjectSettingsDoNotApplyEarlierFields covers the
-// mixed valid+invalid request).
 func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{MaxRuns: 3, RoundTimeout: 15 * time.Minute, NoDecider: true})
 	p, err := mgr.Create("settings", "acme.example")
@@ -262,7 +221,6 @@ func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Both fields in one save.
 	code, out := putProjectSettings(t, h, p.ID, `{"max_runs":2,"round_timeout":"10m"}`)
 	if code != http.StatusOK {
 		t.Fatalf("both = %d %v", code, out)
@@ -271,7 +229,6 @@ func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 		t.Fatalf("both response = %v", out)
 	}
 
-	// max_runs omitted: only round_timeout changes ("0" = unlimited).
 	code, out = putProjectSettings(t, h, p.ID, `{"round_timeout":"0"}`)
 	if code != http.StatusOK {
 		t.Fatalf("timeout-only = %d %v", code, out)
@@ -283,8 +240,6 @@ func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 		t.Fatalf("round_timeout \"0\" effective = %s; want unlimited", got)
 	}
 
-	// round_timeout omitted: max_runs 0 means uncapped and is stored as a value,
-	// not treated as "inherit"; round_timeout stays "0".
 	code, out = putProjectSettings(t, h, p.ID, `{"max_runs":0}`)
 	if code != http.StatusOK {
 		t.Fatalf("max_runs-only = %d %v", code, out)
@@ -296,7 +251,6 @@ func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 		t.Fatalf("omitted round_timeout = %v; want unchanged \"0\"", out["round_timeout"])
 	}
 
-	// max_runs null clears to inherit (instance 3); round_timeout stays "0".
 	code, out = putProjectSettings(t, h, p.ID, `{"max_runs":null}`)
 	if code != http.StatusOK {
 		t.Fatalf("clear max_runs = %d %v", code, out)
@@ -308,7 +262,6 @@ func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 		t.Fatalf("omitted round_timeout after clearing max_runs = %v; want unchanged \"0\"", out["round_timeout"])
 	}
 
-	// round_timeout "" clears to inherit; max_runs stays cleared.
 	code, out = putProjectSettings(t, h, p.ID, `{"round_timeout":""}`)
 	if code != http.StatusOK {
 		t.Fatalf("clear round_timeout = %d %v", code, out)
@@ -323,8 +276,6 @@ func TestUpdateProjectSettingsOmittedClearZeroAndNull(t *testing.T) {
 		t.Fatalf("after clear the effective round timeout = %s; want the instance 15m", got)
 	}
 
-	// The final state survives a reopen. Reopening also proves the omitted
-	// round_timeout in the earlier save did not write a stale copy.
 	reopened, err := project.Open(mgr.Root)
 	if err != nil {
 		t.Fatal(err)

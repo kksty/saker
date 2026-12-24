@@ -37,7 +37,6 @@ test('premise claim versions and context record versions stay different statemen
   const context = evidenceVersionRows(saved.context_fact_versions, 'context')
   assert.deepEqual(premise, [{ id: 'f_premise', version: 3, kind: 'premise' }])
   assert.deepEqual(context, [{ id: 'f_context', version: 7, kind: 'context' }])
-  // Same number, different meaning: assertion version vs ledger record version.
   assert.equal(evidenceVersionLabel('premise', 3), '断言 v3')
   assert.equal(evidenceVersionLabel('context', 7), '记录 r7')
   assert.notEqual(evidenceVersionHint('premise'), evidenceVersionHint('context'))
@@ -62,8 +61,6 @@ test('the latest executor attempt is chosen, not a verifier or report support ru
   const runs = [
     run({ id: 'r_old', intent_id: 'in_task', started_at: '2026-11-10T00:00:00Z' }),
     run({ id: 'r_new', intent_id: 'in_task', started_at: '2026-11-12T00:00:00Z' }),
-    // A verifier run for the same intent is newer but proves facts; it is not
-    // the direction's dispatch evidence.
     run({ id: 'r_verifier', intent_id: 'in_task', purpose: 'verifier', started_at: '2026-11-13T00:00:00Z' }),
     run({ id: 'r_other', intent_id: 'in_other', started_at: '2026-11-14T00:00:00Z' }),
   ]

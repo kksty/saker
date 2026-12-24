@@ -36,11 +36,6 @@ func decodeFactVersionResponse(t *testing.T, rec *httptest.ResponseRecorder) (in
 	return rec.Code, out
 }
 
-// The explicit version read is the P0 historical-traceability path: a current
-// read keeps the session mask, an old assertion reads its last historical row
-// (with that row's evidence and no review records), an exact record version can
-// read the body before withdrawal, and unknown versions never fall back to the
-// current row.
 func TestFactVersionReadSessionAndOperator(t *testing.T) {
 	f := newAgentFixture(t)
 	e1, err := f.p.Store.AddEvidence(model.Evidence{IntentID: f.src.ID, URI: "in_1/old.txt", Name: "old.txt"})
@@ -90,8 +85,6 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		return decodeFactVersionResponse(t, call(t, f.srv, http.MethodGet, path(query), nil))
 	}
 
-	// Default/current read: the session still gets the withheld placeholder and
-	// no evidence, while the metadata names the current versions.
 	code, cur := session("")
 	if code != http.StatusOK || cur.Fact["withheld"] == nil || cur.Fact["doc"] != nil || len(cur.Evidence) != 0 || len(cur.Reviews) != 0 {
 		t.Fatalf("session current read = %d %+v", code, cur)
@@ -102,15 +95,12 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		t.Fatalf("session current metadata = %+v", cur)
 	}
 
-	// Selecting the current claim must not bypass the current mask.
 	code, curClaim := session("claim_version=2")
 	if code != http.StatusOK || curClaim.Historical || curClaim.Selection != "claim_version" ||
 		curClaim.RequestedClaimVersion == nil || *curClaim.RequestedClaimVersion != 2 ||
 		curClaim.Fact["withheld"] == nil || curClaim.Fact["doc"] != nil || len(curClaim.Evidence) != 0 {
 		t.Fatalf("session current-claim read = %d %+v", code, curClaim)
 	}
-	// Selecting the current record version is likewise the current projection,
-	// not a way around the withdrawn row's placeholder.
 	code, curRecord := session("record_version=" + uintText(withdrawnRecord))
 	if code != http.StatusOK || curRecord.Historical || curRecord.Selection != "record_version" ||
 		curRecord.RequestedRecordVersion == nil || *curRecord.RequestedRecordVersion != withdrawnRecord ||
@@ -118,7 +108,6 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		t.Fatalf("session current-record read = %d %+v", code, curRecord)
 	}
 
-	// Old assertion: last row of v1 (title edit included), its evidence, no review.
 	code, oldClaim := session("claim_version=1")
 	if code != http.StatusOK || !oldClaim.Historical || oldClaim.Selection != "claim_version" ||
 		oldClaim.ClaimVersion != 1 || oldClaim.RecordVersion != v1TitleRecord || oldClaim.CurrentClaimVersion != 2 ||
@@ -130,7 +119,6 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		t.Fatalf("session claim v1 read = %d %+v", code, oldClaim)
 	}
 
-	// Exact pre-withdrawal record of the current claim: raw body and evidence.
 	code, preWithdraw := session("record_version=" + uintText(v2Record))
 	if code != http.StatusOK || !preWithdraw.Historical || preWithdraw.Selection != "record_version" ||
 		preWithdraw.ClaimVersion != 2 || preWithdraw.RecordVersion != v2Record ||
@@ -141,7 +129,6 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		t.Fatalf("session pre-withdrawal record read = %d %+v", code, preWithdraw)
 	}
 
-	// Old record before the title edit returns the earlier title too.
 	code, oldRecord := session("record_version=" + uintText(v1Record))
 	if code != http.StatusOK || !oldRecord.Historical || oldRecord.ClaimVersion != 1 ||
 		oldRecord.Fact["title"] != "v1 title" || oldRecord.Fact["doc"] != "old doc" ||
@@ -149,8 +136,6 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		t.Fatalf("session old record read = %d %+v", code, oldRecord)
 	}
 
-	// Operator keeps the full current row (including a withdrawn body), its
-	// evidence and its review records; old versions keep the same review list.
 	code, opCur := operator("")
 	if code != http.StatusOK || opCur.Historical || opCur.Fact["doc"] != "new doc" || opCur.Fact["withdrawn"] != true ||
 		len(opCur.Evidence) != 1 || opCur.Evidence[0].ID != e2.ID || len(opCur.Reviews) != 1 {
@@ -168,8 +153,6 @@ func TestFactVersionReadSessionAndOperator(t *testing.T) {
 		t.Fatalf("operator pre-withdrawal read = %d %+v", code, opPre)
 	}
 
-	// Invalid selectors are 400; missing/future versions are 404. Neither returns
-	// the current row.
 	for _, query := range []string{
 		"claim_version=0", "record_version=0", "claim_version=-1", "claim_version=abc",
 		"record_version=abc", "claim_version=1&record_version=1", "claim_version=",
@@ -191,7 +174,6 @@ func uintText(v uint64) string {
 	return strconv.FormatUint(v, 10)
 }
 
-// A missing fact still answers the same 404 with or without a selector.
 func TestFactVersionMissingFact(t *testing.T) {
 	f := newAgentFixture(t)
 	rec := f.call(t, f.srcID, http.MethodGet, "/api/facts/f_missing?claim_version=1", nil)

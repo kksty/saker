@@ -1,12 +1,5 @@
 package aopexec
 
-// Evaluation detail: the harness attaches cyber.agent.EvalDetail to status
-// events (eval_start / eval_end / eval_error). Saker decodes the vendored
-// generated message, so the fixtures below build the real generated type and
-// let proto3 marshal it; the only hand-written wire assertion left is the
-// "a false bool is omitted" fact, which is exactly what the decoder must not
-// mistake for "not judged".
-
 import (
 	"encoding/json"
 	"strings"
@@ -21,8 +14,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// evalEvent builds the status event an evaluator emits: the state names the
-// phase and the generated detail rides as the Any extension.
 func evalEvent(t *testing.T, state string, detail *types.EvalDetail) *pb.Event {
 	t.Helper()
 	extension, err := anypb.New(detail)
@@ -35,9 +26,6 @@ func evalEvent(t *testing.T, state string, detail *types.EvalDetail) *pb.Event {
 	}
 }
 
-// hasWireField reports whether one field number appears in a marshalled
-// message. It is the only place the tests still name a field number, and only
-// to prove proto3 omits a false bool.
 func hasWireField(raw []byte, want protowire.Number) bool {
 	for len(raw) > 0 {
 		number, kind, n := protowire.ConsumeTag(raw)
@@ -57,9 +45,6 @@ func hasWireField(raw []byte, want protowire.Number) bool {
 	return false
 }
 
-// A passing eval_end carries round/max_rounds/pass/reason into the structured
-// event fields and folds the verdict into the status text the run page already
-// renders.
 func TestEvalDetailPassingVerdictReachesStatusEvent(t *testing.T) {
 	got := event(evalEvent(t, "eval_end", &types.EvalDetail{
 		Round: 2, MaxRounds: 3, Pass: true, Reason: "找到可复现 SQLi",
@@ -89,8 +74,6 @@ func TestEvalDetailPassingVerdictReachesStatusEvent(t *testing.T) {
 	}
 }
 
-// eval_start carries progress but no verdict: pass must stay absent, not false,
-// and the text must not claim the goal failed.
 func TestEvalDetailStartHasNoVerdict(t *testing.T) {
 	got := event(evalEvent(t, "eval_start", &types.EvalDetail{Round: 1, MaxRounds: 3}))
 	if got.EvalRound != 1 || got.EvalMaxRounds != 3 {
@@ -111,8 +94,6 @@ func TestEvalDetailStartHasNoVerdict(t *testing.T) {
 	}
 }
 
-// An eval_error carries the evaluator failure, no verdict, and the reason the
-// round could not be judged is visible in the status text.
 func TestEvalDetailErrorReachesStatusEvent(t *testing.T) {
 	got := event(evalEvent(t, "eval_error", &types.EvalDetail{Round: 2, MaxRounds: 3, Error: "provider timeout"}))
 	if got.EvalPass != nil {
@@ -126,9 +107,6 @@ func TestEvalDetailErrorReachesStatusEvent(t *testing.T) {
 	}
 }
 
-// A failing verdict on an eval_end is judged and failed: the generated pass
-// field is false, so proto3 omits it, and the state still has to produce an
-// explicit false verdict.
 func TestEvalDetailFailingVerdictIsExplicitFalse(t *testing.T) {
 	got := event(evalEvent(t, "eval_end", &types.EvalDetail{Round: 3, MaxRounds: 3, Pass: false, Reason: "端口 443 未扫描"}))
 	if got.EvalPass == nil || *got.EvalPass {
@@ -146,11 +124,6 @@ func TestEvalDetailFailingVerdictIsExplicitFalse(t *testing.T) {
 	}
 }
 
-// The real proto3 wire omits a false bool, so a failed eval_end from the
-// harness carries round/reason but no pass field. The decoder used to read that
-// absence as "no verdict", which journaled every failed round as unjudged and
-// could only ever report a 100% evaluator pass rate. An eval_end means the round
-// was judged; when the field is absent the verdict is false.
 func TestEvalDetailProto3OmitsAFailingVerdict(t *testing.T) {
 	raw, err := proto.Marshal(&types.EvalDetail{Round: 3, MaxRounds: 3, Reason: "端口 443 未扫描"})
 	if err != nil {
@@ -177,8 +150,6 @@ func TestEvalDetailProto3OmitsAFailingVerdict(t *testing.T) {
 		t.Fatalf("failed verdict was omitted from the journal line: %s", encoded)
 	}
 
-	// eval_start and eval_error still mean "no verdict", even though their
-	// pass field is also absent on the wire.
 	for _, state := range []string{"eval_start", "eval_error"} {
 		other := event(&pb.Event{
 			Payload:    &pb.Event_Status{Status: &pb.Status{State: state}},
@@ -190,11 +161,6 @@ func TestEvalDetailProto3OmitsAFailingVerdict(t *testing.T) {
 	}
 }
 
-// An eval_end from an old host (or any plain status event) carries no
-// EvalDetail. It has no structured verdict: treating that absence like the
-// proto3-omitted false above would turn an unjudged round into a failed one.
-// Only an eval_end that actually carries EvalDetail is judged; the stop line
-// must see Pass nil here and not count it as a dry judged round.
 func TestEvalEndWithoutDetailCarriesNoVerdict(t *testing.T) {
 	got := event(&pb.Event{Payload: &pb.Event_Status{Status: &pb.Status{State: "eval_end"}}})
 	if got.Kind != executor.KindStatus || got.State != "eval_end" {
@@ -208,8 +174,6 @@ func TestEvalEndWithoutDetailCarriesNoVerdict(t *testing.T) {
 	}
 }
 
-// Unknown fields are skipped (the harness message may grow) and an event with
-// no eval extension keeps the old plain status text.
 func TestEvalDetailSkipsUnknownFieldsAndAbsentExtension(t *testing.T) {
 	raw, err := proto.Marshal(&types.EvalDetail{Round: 1, MaxRounds: 2, Pass: true})
 	if err != nil {

@@ -15,11 +15,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// A project that was running when the control plane died is not a decision to
-// stop: boot opens it paused only long enough for the crash sweep to converge the
-// orphan runs, then the watchdog recovery clears that pause and lets the project
-// continue. The console is served after this, so the operator never has to click
-// 继续项目 for a restart they did not ask for.
 func TestBootRecoversProjectThatWasRunning(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
@@ -41,9 +36,6 @@ func TestBootRecoversProjectThatWasRunning(t *testing.T) {
 	h.start()
 	t.Cleanup(func() { shutdownKits(h) })
 
-	// The manifest is running again and the boot crash marker is gone: a second
-	// restart must classify this as a normal running project, not as a pause the
-	// operator made.
 	if p.IsPaused() {
 		t.Fatal("boot left the project paused")
 	}
@@ -73,10 +65,6 @@ func TestBootRecoversProjectThatWasRunning(t *testing.T) {
 		t.Fatalf("resume action/state does not classify the project as running: %s", body)
 	}
 
-	// The watchdog reconciled what the dead process left behind: the orphan run is
-	// canceled with the restart cause and the direction is retryable again. The
-	// fixture has no execution host, so the automatic redispatch cannot start a
-	// new run; the direction therefore stays pending instead of running.
 	run, ok := p.Store.GetRun(runID)
 	if !ok || run.Status != model.RunCanceled || run.CancelCause != model.CancelCauseRestart {
 		t.Fatalf("orphan run after recovery = %+v, want canceled/restart", run)
@@ -87,9 +75,6 @@ func TestBootRecoversProjectThatWasRunning(t *testing.T) {
 	}
 }
 
-// Every explicit pause is a decision, not a crash marker. Boot must restore it,
-// keep the decider stopped and leave the manifest cause untouched so the first
-// screen can still say who stopped the project.
 func TestBootKeepsExplicitPauses(t *testing.T) {
 	cases := []struct {
 		name string
@@ -98,8 +83,6 @@ func TestBootKeepsExplicitPauses(t *testing.T) {
 		{"operator", project.PauseKindManualPause},
 		{"commander", project.PauseKindCommanderStandby},
 		{"completion", project.PauseKindCompletionStandby},
-		// 只创建: the operator chartered the project and never started it. A restart
-		// must not hand it a round either; only an explicit 继续项目 starts it.
 		{"not started", project.PauseKindNotStarted},
 		{"cause-less", ""},
 	}
@@ -148,9 +131,6 @@ func TestBootKeepsExplicitPauses(t *testing.T) {
 	}
 }
 
-// A recovery that did not finish (for example the manifest write failed) leaves
-// the restart marker behind. The next boot must recognise it as the machine's own
-// pause and retry the recovery instead of treating it as an operator decision.
 func TestBootRetriesLeftoverRestartPause(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
@@ -178,9 +158,6 @@ func TestBootRetriesLeftoverRestartPause(t *testing.T) {
 	}
 }
 
-// The recovery is idempotent and does not fight a console click: running it a
-// second time is a no-op, and an operator resume that arrives after the project is
-// already running is refused with the same code the button renders.
 func TestBootRecoveryIsIdempotentAndYieldsToTheOperator(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
@@ -204,7 +181,6 @@ func TestBootRecoveryIsIdempotentAndYieldsToTheOperator(t *testing.T) {
 		t.Fatal("fixture: project should already be recovered")
 	}
 
-	// A second call sees the pause already gone and writes nothing.
 	k.srv.ResumeAfterRestart()
 	if k.dec.Paused() {
 		t.Fatal("a repeated recovery paused the decider")
@@ -226,9 +202,6 @@ func TestBootRecoveryIsIdempotentAndYieldsToTheOperator(t *testing.T) {
 	}
 }
 
-// A commander-requested stop is a pause with a cause. A control-plane restart
-// must not relabel it as an operator pause, must not auto-resume it, and the
-// persisted machine code must still drive the console's badge.
 func TestCommanderStandbyPauseKindSurvivesRestart(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
@@ -256,12 +229,10 @@ func TestCommanderStandbyPauseKindSurvivesRestart(t *testing.T) {
 	if !k.dec.Paused() {
 		t.Fatal("commander is not paused after restart")
 	}
-	// The runtime cause must be restored from the manifest, not guessed from prose.
 	body := boardBody(t, k)
 	if !strings.Contains(body, `"project_pause_kind":"commander_standby"`) {
 		t.Fatalf("board lost the commander pause kind: %s", body)
 	}
-	// The boot write must not overwrite the persisted cause either.
 	reopened, err := project.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -271,11 +242,6 @@ func TestCommanderStandbyPauseKindSurvivesRestart(t *testing.T) {
 	}
 }
 
-// A manifest paused before the cause codes existed carries no cause, and code
-// cannot recover one. It must stay paused and say "unrecorded" rather than claim
-// the operator paused the project or that a recovery is under way: an invented
-// cause is the one answer that can be false, and auto-resuming it could undo a
-// commander's considered stop.
 func TestLegacyPauseWithoutCauseIsNotReportedAsManual(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
@@ -286,7 +252,7 @@ func TestLegacyPauseWithoutCauseIsNotReportedAsManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.SetPaused(true); err != nil { // keeps the empty cause
+	if err := p.SetPaused(true); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -312,8 +278,6 @@ func TestLegacyPauseWithoutCauseIsNotReportedAsManual(t *testing.T) {
 	if strings.Contains(body, `"project_pause_kind":"manual_pause"`) {
 		t.Fatalf("a cause-less pause was attributed to the operator: %s", body)
 	}
-	// Same rule for the prose the first screen shows: an unknown cause must not be
-	// explained as a restart or as an operator action.
 	if strings.Contains(body, "重启") {
 		t.Fatalf("a cause-less pause was explained as a restart: %s", body)
 	}
@@ -322,9 +286,6 @@ func TestLegacyPauseWithoutCauseIsNotReportedAsManual(t *testing.T) {
 	}
 }
 
-// Runtime attachment (creating a project, re-opening it after edits) keeps the
-// manifest state: only the boot path forces the temporary pause. Otherwise a
-// newly created project could never start without a confusing resume step.
 func TestRuntimeAttachKeepsManifestPauseState(t *testing.T) {
 	mgr, err := project.Open(t.TempDir())
 	if err != nil {
@@ -348,14 +309,10 @@ func TestRuntimeAttachKeepsManifestPauseState(t *testing.T) {
 	}
 }
 
-// newBootHub is the smallest hub a boot test needs: an empty node registry (so a
-// redispatch cannot reach a real host), a project manager and a cancellable ctx.
 func newBootHub(ctx context.Context, mgr *project.Manager) *hub {
 	return &hub{cfg: hubConfig{Nodes: &node.Registry{}}, mgr: mgr, ctx: ctx, kits: map[string]*kit{}}
 }
 
-// seedInterruptedRun writes the shape a killed process leaves: a run row still
-// marked running and its direction pointing at it. Recover must converge both.
 func seedInterruptedRun(t *testing.T, p *project.Project) (intentID, runID string) {
 	t.Helper()
 	in, err := p.Store.CreateIntent(model.Intent{Title: "重启前在跑"})
@@ -375,8 +332,6 @@ func seedInterruptedRun(t *testing.T, p *project.Project) (intentID, runID strin
 	return in.ID, run.ID
 }
 
-// shutdownKits seals admission after a boot test so the goroutines the recovery
-// started cannot write into a temp directory the test is about to remove.
 func shutdownKits(h *hub) {
 	for _, k := range h.kits {
 		if k != nil && k.srv != nil {
@@ -396,8 +351,6 @@ func boardBody(t *testing.T, k *kit) string {
 	return rec.Body.String()
 }
 
-// A boot write can fail before the cancellation or between the cancellation
-// and the intent update. Neither partial state permits a new dispatch.
 func TestBootRecoveryWriteFailureKeepsProjectPausedUntilReconciled(t *testing.T) {
 	for _, phase := range []string{"run", "intent"} {
 		t.Run(phase, func(t *testing.T) {

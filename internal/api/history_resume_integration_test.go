@@ -1,9 +1,5 @@
 package api
 
-// A real commander session runs one round before the Hub and scan restart.
-// After deleting the case marker, Saker locates the original session from the
-// ledger and restores its history into a continuation before the next turn.
-
 import (
 	"context"
 	"encoding/json"
@@ -145,7 +141,6 @@ func TestHarnessResumeAfterRestartRebuildsHistory(t *testing.T) {
 	}
 	oldSession := firstRun.SessionID
 
-	// Stop the host, then lose the case marker: only the run row remains.
 	u, err := url.Parse(h.Endpoint())
 	if err != nil {
 		t.Fatal(err)
@@ -172,9 +167,6 @@ func TestHarnessResumeAfterRestartRebuildsHistory(t *testing.T) {
 	if !ok || secondRun.SessionID == "" || secondRun.SessionID == oldSession {
 		t.Fatalf("resume did not rotate onto a history continuation: %+v (old %s)", secondRun, oldSession)
 	}
-	// The resumed turn must carry the first round's conversation, rebuilt from
-	// the Hub timeline through the host's /resume; a request with only the new
-	// marker means the history was lost.
 	if !gateway.sawBoth(firstMarker, secondMarker) {
 		t.Fatalf("history was not rebuilt: no provider request carried both rounds")
 	}

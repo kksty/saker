@@ -10,13 +10,6 @@ import { useDebounced, useLoad, usePoll } from '@/lib/hooks'
 import { bodyPreview, capturePreviewBadge, capturePreviewFlags, capturePreviewNote } from '@/lib/traffic'
 import type { HTTPFlow } from '@/lib/types'
 
-/**
- * The captured-traffic reader: a scannable request list on the left, the
- * selected exchange on the right. The list row shows method / status / time /
- * URL; the detail separates request and response into their own sections with
- * mono packet text and an explicit body preview, so a 64 KiB body cannot push
- * the layout sideways.
- */
 export function Traffic() {
   const [q, setQ] = useState('')
   const query = useDebounced(q, 200)
@@ -30,8 +23,6 @@ export function Traffic() {
   useEffect(() => { if (!selected && first) setSelected(first) }, [selected, first])
   const ref = selected || first
   const detail = useLoad(() => ref ? api.httpFlow(ref) : Promise.resolve<HTTPFlow | null>(null), [ref])
-  // While a different detail is loading, never label the previous packet with
-  // the new selection's identity.
   const current = detail.data?.record.ref === ref ? detail.data : null
   const currentFlags = current ? capturePreviewFlags(current.record) : null
   const pageIndex = Math.floor(offset / 100) + 1
@@ -74,8 +65,7 @@ export function Traffic() {
             <div className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]" aria-busy={list.loading || (!page && list.refreshing)}>
               {(list.loading || (!page && list.refreshing)) && (
                 <div className="p-3">
-                  {/* aria-busy on the list region carries the busy state; a live
-                      region here would announce an interstitial "loading…". */}
+                  { }
                   <SkeletonList count={6} />
                 </div>
               )}
@@ -95,10 +85,6 @@ export function Traffic() {
                     const active = row.ref === ref
                     const bytes = row.response_bytes.toLocaleString()
                     const flags = capturePreviewFlags(row)
-                    // Guide `defer-rendering-heavy-content`: only rows that are
-                    // certainly below the first 100vh-ish window are deferred;
-                    // the first rows stay uncontained so the initial paint is
-                    // not slowed down by the containment engine itself.
                     return (
                       <li
                         key={row.ref}
@@ -120,9 +106,7 @@ export function Traffic() {
                           <Badge variant={row.status >= 500 || row.error ? 'warning' : 'muted'} size="sm">
                             <span className="saker-nums font-mono">{row.status || '无响应'}</span>
                           </Badge>
-                          {/* Body completeness is a content fact, not a status:
-                              a small dot keeps the row scannable and the title
-                              spells out which bytes are missing. */}
+                          { }
                           {flags.partial && (
                             <span
                               className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
@@ -155,9 +139,7 @@ export function Traffic() {
                 />
               )}
             </div>
-            {/* Screen readers get the list's settled state without the visual
-                count flickering on every poll: the announcement only changes
-                when loading ends or the page/query moves. */}
+            { }
             <div role="status" aria-live="polite" className="sr-only">
               {list.error
                 ? '流量记录读取失败'
@@ -246,8 +228,7 @@ function Exchange({title, start, headers = [], body = ''}: {title: string; start
   const preview = bodyPreview(body)
   return (
     <Panel title={title} bodyClassName="space-y-2">
-      {/* 正文块自己滚（max-h + overflow-auto），但不拦截滚动链：指针停在报文上时，
-          块内到底后滚轮必须继续带动外层详情面板，否则整页看起来「滑不动」。 */}
+      { }
       <pre className="saker-inset saker-break overflow-auto whitespace-pre-wrap rounded-lg p-3 font-mono text-[11px] leading-5 text-ink-2 [scrollbar-width:thin]">
         {start}{'\n'}{headers.map(h => `${h.name}: ${h.value}`).join('\n')}
       </pre>

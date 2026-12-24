@@ -1,16 +1,3 @@
-// The explicit "追加目标并继续" operator dialog (internal/api/goal_continue.go).
-//
-// This is deliberately NOT a chat send: ordinary messages never resume a paused
-// project. The dialog appends a NEW independent goal and, when the project is in
-// a resumable stand-by (完成待命 or 人工暂停), the server clears that pause and
-// wakes the commander. A model/credential fault is refused with a reason and a
-// needs-human marker; a failed pause write leaves the goal created and offers a
-// retry with the SAME idempotency key, so no second goal is appended.
-//
-// The key is generated once per submitted draft and reused across retries; it is
-// regenerated only when the operator edits the content, because the server
-// answers 409 goal_idempotency_conflict for one key naming two different goals.
-
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
@@ -54,11 +41,8 @@ export function AppendGoalDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** True when the project is parked (completion stand-by, manual pause, fault). */
   paused: boolean
-  /** The decider's human-readable pause reason, when there is one. */
   pauseReason?: string
-  /** Called with the server's answer after success; the page refreshes board/goals. */
   onCompleted: (result: AppendGoalResult) => void
   onPartial?: () => void
   projectID: string
@@ -70,7 +54,6 @@ export function AppendGoalDialog({
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<AppendGoalFailure | null>(pending?.goalId ? { code: 'resume_failed', message: '目标已创建，等待恢复继续。', hint: '可安全重试，系统会恢复同一个目标。', needsHuman: false, retryable: true, goalId: pending.goalId } : null)
   const [outcome, setOutcome] = useState<AppendGoalOutcome | null>(null)
-  // One key per submitted draft: survives retries, replaced on any edit.
   const keyRef = useRef<AppendGoalKey | null>(pending?.key ?? null)
   const openRef = useRef(open)
   const active = useRef(true)
@@ -83,9 +66,6 @@ export function AppendGoalDialog({
   }, [])
 
   useEffect(() => {
-    // Reopening after success starts a fresh draft. A retry left unresolved keeps
-    // its draft and key, so reopening continues the same request instead of
-    // creating a second goal.
     if (open && !openRef.current && outcome) {
       setDraft(EMPTY_DRAFT)
       setOutcome(null)
@@ -97,7 +77,6 @@ export function AppendGoalDialog({
 
   function update(patch: Partial<AppendGoalDraft>) {
     setDraft((current) => ({ ...current, ...patch }))
-    // Editing content after a failure must not reuse the old request identity.
     setFailure(null)
   }
 
@@ -113,24 +92,22 @@ export function AppendGoalDialog({
       return
     }
     keyRef.current = appendGoalKeyFor(keyRef.current, draft, randomAppendGoalKey)
-    try { savePendingAppend(window.sessionStorage, projectID, { draft, key: keyRef.current }) } catch { /* restricted storage */ }
+    try { savePendingAppend(window.sessionStorage, projectID, { draft, key: keyRef.current }) } catch {   }
     setBusy(true)
     setFailure(null)
     try {
       const result = await api.appendGoal(appendGoalRequest(draft, keyRef.current.key))
       if (!active.current) return
-      // Delivered: the next submission is a different goal and gets a new key.
       keyRef.current = null
-      try { savePendingAppend(window.sessionStorage, projectID, null) } catch { /* restricted storage */ }
+      try { savePendingAppend(window.sessionStorage, projectID, null) } catch {   }
       setOutcome(appendGoalOutcome(result))
       onCompleted(result)
     } catch (e) {
       if (!active.current) return
-      // Keep the same key: a resume_failed answer means the goal already exists.
       const next = appendGoalFailure(e)
       setFailure(next)
       if (next.goalId) {
-        try { if (keyRef.current) savePendingAppend(window.sessionStorage, projectID, { draft, key: keyRef.current, goalId: next.goalId }) } catch { /* restricted storage */ }
+        try { if (keyRef.current) savePendingAppend(window.sessionStorage, projectID, { draft, key: keyRef.current, goalId: next.goalId }) } catch {   }
         onPartial?.()
       }
     } finally {
@@ -143,7 +120,7 @@ export function AppendGoalDialog({
     onOpenChange(false)
   }
   const leaveCreatedGoal = () => {
-    try { savePendingAppend(window.sessionStorage, projectID, null) } catch { /* restricted storage */ }
+    try { savePendingAppend(window.sessionStorage, projectID, null) } catch {   }
     keyRef.current = null
     setDraft(EMPTY_DRAFT)
     setFailure(null)

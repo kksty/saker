@@ -78,9 +78,7 @@ test('mergeGraphPages merges the four streams by identity and lets the later pag
     intents: [intent('in_1'), intent('in_2')],
     goals: [],
     edges: [
-      // Same endpoints, different relation: both must survive.
       { source: 'f:f1', target: 's:in_1', kind: 'pin' },
-      // Same relation: refreshed by the later page, not duplicated.
       { source: 'f:f1', target: 's:in_1', kind: 'reference' },
     ],
     boundary: [{ id: 'fact:gone', state: 'rejected' }],
@@ -110,14 +108,11 @@ test('mergeGraphPages merges the four streams by identity and lets the later pag
   assert.deepEqual(merged.fact_meta, [
     { id: 'f1', needs_review: true, reviewed_claim_version: 3, evidence_count: 2, ref_count: 1 },
   ])
-  // The envelope is the later page's: that is where reading continues.
   assert.equal(merged.has_more, false)
   assert.equal(merged.next_cursor, 'c2')
   assert.equal(merged.total, 3)
   assert.equal(graphPageKey(merged), 'epoch-1:7')
-  // 3 facts + 2 intents + 1 goal; steps are derived, not page rows.
   assert.equal(graphNodeCount(merged), 6)
-  // Input pages are not mutated.
   assert.equal(a.facts[0].title, 'old')
   assert.equal(a.edges.length, 1)
 })
@@ -160,12 +155,9 @@ test('graphHasRoot locates the deep-link target without guessing', () => {
 test('a graph selection only re-roots the snapshot for a node id', () => {
   assert.equal(graphSelectionRoot('f:f_1'), 'fact:f_1')
   assert.equal(graphSelectionRoot('s:in_1'), 'intent:in_1')
-  // A goal is not a focus root: it has no neighborhood request on this reader.
   assert.equal(graphSelectionRoot('g:g_1'), '')
   assert.equal(graphSelectionRoot(null), '')
   assert.equal(graphSelectionRoot(''), '')
-  // An edge id embeds its source's node id, so it used to parse as a root and
-  // swap the whole map for an empty neighborhood (a black canvas).
   assert.equal(graphSelectionRoot('f:f_1->s:in_1:premise:in_1'), '')
   assert.equal(graphSelectionRoot('s:in_1->f:f_1:intent:in_1'), '')
   assert.equal(graphSelectionRoot('f:f_1->f:f_2:reference:'), '')

@@ -14,8 +14,6 @@ type Relation struct {
 	Kind   string `json:"kind"`
 }
 
-// Split the two directions so SQLite can answer each branch from its covering
-// index. The second branch excludes self edges already emitted by the first.
 const neighborhoodEdgesSQL = `
 	SELECT source,target,relation FROM relations
 	WHERE source=?1 AND relation IN ('premise','reference','produces','supports','pin')
@@ -24,8 +22,6 @@ const neighborhoodEdgesSQL = `
 	WHERE target=?1 AND source<>?1 AND relation IN ('premise','reference','produces','supports','pin')
 	ORDER BY source,target,relation`
 
-// ReadNeighborhood uses indexed explicit relationships for a current snapshot.
-// Older snapshots use the version store instead of applying today's edges.
 func (s *Store) ReadNeighborhood(v ReadVersion, roots []string, direction string, depth int) (DB, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -5,12 +5,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 
-// The boot quarantines a vuln index it cannot read: the file is renamed, the
-// instance keeps running with an empty library. Empty searches would otherwise
-// read as "the library has no entries", so the console must say what happened,
-// where the file went, and that the ledger is untouched. Standing notice: no
-// dismiss button, because the condition lasts until someone fixes the file.
-
 let server: Awaited<ReturnType<typeof createTestServer>>
 let Notice: React.ComponentType<any>
 let renderer: ReactTestRenderer | undefined
@@ -55,7 +49,6 @@ test('a quarantined index names the file, the reason and the implication', async
     'vulns.json.corrupt-20261124-151805',
     'unexpected end of JSON input',
     '不删、不截断',
-    // The distinction that matters: empty search results are not empty data.
     '这不代表「库里没有漏洞」',
   ]) {
     assert.ok(body.includes(part), `notice is missing "${part}": ${body}`)

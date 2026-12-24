@@ -1,8 +1,3 @@
-// 文档修订对照: the fact detail's revision read. The operator must be able to
-// see every assertion version oldest→newest, keep the effective date distinct
-// from observation/entry clocks, and read each note next to the assertion
-// version it recorded — with unrecorded or missing versions kept as explicit
-// groups and same-named records never merged.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -111,10 +106,8 @@ test('versions stay in read order and the current version is marked by version i
   assert.deepEqual(rows.map((r) => r.claimVersionKnown), [true, true])
   assert.equal(rows[0].key, 'f_doc\u0000v1')
   assert.equal(rows[1].key, 'f_doc\u0000v2')
-  // The helper never sorts: it keeps the order the read returned.
   const outOfOrder = revisionVersionRows(revisions({ versions: [side(2), side(1)] }))
   assert.deepEqual(outOfOrder.map((r) => r.claimVersion), [2, 1])
-  // Titles never decide order or the current marker.
   const retitled = revisionVersionRows(
     revisions({
       versions: [
@@ -125,8 +118,6 @@ test('versions stay in read order and the current version is marked by version i
   )
   assert.deepEqual(retitled.map((r) => r.titleText), ['标题 Z', '标题 A'])
   assert.deepEqual(retitled.map((r) => r.isCurrent), [false, true])
-  // A version slot that is the current number still carries the current marker
-  // and its content-unknown state; its unknown lines are kept.
   const unknownCurrent = revisionVersionRows(
     revisions({
       current_claim_version: 3,
@@ -147,7 +138,6 @@ test('versions stay in read order and the current version is marked by version i
 test('effective date is 未提供 without one and 未知 for an unknown version; never borrowed from observation', () => {
   const rows = revisionVersionRows(revisions())
   const v1 = rows[0]
-  // v1 exists and has observed/entered/declared clocks, but no effective_at.
   assert.equal(v1.effectiveKind, 'not_provided')
   assert.equal(v1.effectiveText, '未提供')
   assert.notEqual(v1.effectiveText, v1.observedText)
@@ -166,8 +156,6 @@ test('effective date is 未提供 without one and 未知 for an unknown version;
   assert.equal(v2.sourceRefText, '来源未记录')
   assert.equal(v2.titleText, '文档07 第2版')
   assert.equal(v2.summaryText, '第2版摘要')
-  // A stored source_ref is shown as recorded, and summary truncation is flagged
-  // without being treated as claim content.
   assert.equal(
     revisionVersionRows(
       revisions({
@@ -184,7 +172,6 @@ test('effective date is 未提供 without one and 未知 for an unknown version;
     revisionVersionRows(revisions({ versions: [side(1, { assertion: fact({ summary: '' }) })] }))[0].summaryText,
     '（摘要为空）',
   )
-  // Unknown version: 未知 even though the read also carries clocks.
   const unknown = revisionVersionRows(
     revisions({
       versions: [
@@ -204,7 +191,6 @@ test('effective date is 未提供 without one and 未知 for an unknown version;
   assert.equal(unknown.effectiveText, '未知')
   assert.equal(unknown.sourceRefText, '未知')
   assert.notEqual(unknown.effectiveText, unknown.observedText)
-  // The same rule drives the compare side card.
   assert.equal(
     compareEffectiveDateText({ assertion: undefined, times: { observed_at: '2026-03-23T10:00:00+08:00' } }),
     '未知',
@@ -213,8 +199,6 @@ test('effective date is 未提供 without one and 未知 for an unknown version;
     compareEffectiveDateText({ assertion: fact(), times: { observed_at: '2026-03-23T10:00:00+08:00' } }),
     '未提供',
   )
-  // A withheld read carries no readable assertion content: the version's
-  // effective date and origin are unknown, and its title/summary are not shown.
   const withheld = revisionVersionRows(
     revisions({
       versions: [
@@ -279,19 +263,14 @@ test('notes are grouped by the assertion version recorded for this fact', () => 
   assert.deepEqual(groups[0].rows.map((r) => r.recordID), ['notebook:commander@v3'])
   assert.deepEqual(groups[1].rows.map((r) => r.recordID), ['in_origin#note[0]'])
   assert.equal(groups[0].rows[0].referencedVersion, 1)
-  // Absent version: exact explicit group, not folded into any version group.
   assert.equal(groups[2].label, '引用断言版本未记录')
   assert.equal(groups[2].referencedVersion, undefined)
   assert.deepEqual(groups[2].rows.map((r) => r.recordID), ['in_origin#note[1]'])
-  // Named version not in the read: explicit "不存在" group, kept, not dropped.
   assert.equal(groups[3].label, '引用断言版本不存在：v9')
   assert.equal(groups[3].referencedVersion, 9)
   assert.deepEqual(groups[3].rows.map((r) => r.recordID), ['notebook:commander@v9'])
-  // Total rows equal total notes: nothing was dropped.
   assert.equal(groups.reduce((n, g) => n + g.rows.length, 0), 4)
 
-  // A note that only names ANOTHER fact id is not merged into this fact's v2
-  // group: same version number, different fact ID.
   const otherFact = mention({
     record_type: 'intent_note',
     record_id: 'in_other#note[0]',
@@ -368,7 +347,6 @@ test('note rows show writer, written time, note version and text with gaps named
   assert.equal(gap.writtenText, '时间未记录')
   assert.equal(gap.text, '')
   assert.equal(gap.noteVersionText, '笔记版本 v1')
-  // Absent claim/record version maps are named, not guessed.
   const noMap = mention({
     record_type: 'intent_note',
     record_id: 'in_origin#note[9]',
@@ -416,8 +394,6 @@ test('same label or same title records stay separate; keys use record type and r
     'notebook\u0000notebook:commander@v2',
     'intent_note\u0000notebook:commander@v1',
   ])
-  // Direct mentions are deduped only by record identity: the same record in two
-  // lists appears once, while a same-labelled record with another id stays.
   const shared = [mention({ record_type: 'intent', record_id: 'in_a', label: '同名意图', fields: ['from_fact_ids'], claim_versions: { f_doc: 1 } })]
   const left = [
     shared[0],
@@ -510,8 +486,6 @@ test('non-note references are all listed separately, with handoff text and claim
   const review = others.find((r) => r.mention.record_type === 'review')!
   assert.equal(review.claimVersionText, 'f_doc@v2')
   assert.equal(review.fieldsText, 'fact_id/claim_version')
-  // Notes and other references together cover every record the read returned,
-  // and notes contain only the note-like records.
   const groups = revisionNoteGroups(data)
   assert.deepEqual(groups.map((g) => g.key), ['version:1'])
   assert.deepEqual(groups[0].rows.map((r) => r.recordID), ['notebook:commander@v1'])
@@ -535,18 +509,13 @@ test('the fact panel mounts the revision view and the client reads /revisions', 
   assert.match(panelRevisions, /key=\{detailFact\.id\}/)
   assert.match(apiSource, /factRevisions:\s*\(id: string\) =>[\s\S]{0,220}\/api\/facts\/\$\{encodeURIComponent\(id\)\}\/revisions/)
   assert.match(component, /api\.factRevisions\(fact\.id\)/)
-  // The read sits behind the toggle, not a mount effect; labels are explicit.
   assert.match(component, /aria-expanded=\{open\}/)
   assert.match(component, /修订对照/)
   assert.match(component, /生效日/)
-  // Explicit gap group labels live in the pure helper the view renders.
   assert.match(helper, /引用断言版本未记录/)
   assert.match(helper, /引用断言版本不存在/)
 })
 
-// The toggle is the only thing that reads /revisions: mounting the fact panel
-// (and sections that only stub some API methods) must not fire it, and opening
-// once must show the versions, the note groups and the other references.
 test('修订对照 loads only on open and renders versions, note groups and other references', async () => {
   const React = (await import('react')).default
   const { act, create } = await import('react-test-renderer')
@@ -634,8 +603,6 @@ test('修订对照 loads only on open and renders versions, note groups and othe
     })
     await flush()
     assert.equal(reads, 0, 'mounting the section must not call the revisions API')
-    // Compare text content, not JSON: JSX interpolations (`当前断言 v{n}`) are
-    // separate text children in the serialized tree.
     const textOf = (node: any): string => {
       if (node == null) return ''
       if (typeof node === 'string') return node
@@ -697,8 +664,6 @@ test('修订对照 loads only on open and renders versions, note groups and othe
     ]) {
       assert.ok(rendered.includes(text), `expected revision output to include: ${text}`)
     }
-    // Closing hides the material; reopening uses the cached read rather than
-    // fetching again.
     await act(async () => { toggle().props.onClick() })
     assert.equal(textOf(renderer.toJSON()).includes('旧笔记：文档07 负责人甲'), false)
     assert.equal(reads, 1, 'reopening uses the cached read; it does not fetch again')

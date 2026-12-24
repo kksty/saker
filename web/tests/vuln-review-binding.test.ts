@@ -51,7 +51,6 @@ test('a review is bound only when claim version and hash match the entry', () =>
   assert.match(vulnReviewBindingNote(stale), /v2/)
   assert.doesNotMatch(vulnReviewBindingNote(stale), /通过|未通过/)
 
-  // Same version, different content fingerprint is still an old assertion.
   const hashMismatch = entry({
     review: {
       verdict: 'reject',
@@ -78,13 +77,11 @@ test('old library entries without binding fields are unknown, never current', ()
   assert.match(vulnReviewBindingNote(oldShape), /绑定字段/)
   assert.doesNotMatch(vulnReviewBindingNote(oldShape), /当前通过/)
 
-  // Entry binding present but the copied review predates the fields.
   const reviewNoBinding = entry({
     review: { verdict: 'pass', created_at: '2026-12-15T09:30:00Z' },
   })
   assert.equal(vulnReviewBinding(reviewNoBinding), 'unknown')
 
-  // Old entry missing its own claim binding cannot be verified against a review.
   const entryNoBinding = entry({
     claim_version: undefined,
     claim_hash: undefined,

@@ -55,8 +55,6 @@ func TestListSkipsNonYAMLAndKeepsBrokenOnes(t *testing.T) {
 	if len(list) != 3 {
 		t.Fatalf("list = %+v", list)
 	}
-	// A file without id is still visible, keyed by file name: it must not
-	// disappear from the console just because it is malformed.
 	found := false
 	for _, p := range list {
 		if p.ID == "broken" {
@@ -84,7 +82,6 @@ func TestImportFileAndDirectory(t *testing.T) {
 	if res.Imported != 2 || res.Skipped != 1 {
 		t.Fatalf("result = %+v", res)
 	}
-	// These records are for the console; the dispatch file inventory must stay empty.
 	if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) || len(s.List()) != 0 {
 		t.Fatalf("import created a template directory: %v, files = %+v", err, s.List())
 	}
@@ -116,7 +113,6 @@ func TestImportOverwritesSameID(t *testing.T) {
 	if err != nil || res.Imported != 1 || res.Updated != 1 {
 		t.Fatalf("update result = %+v, err = %v", res, err)
 	}
-	// Re-import can update a catalog record with the same ID as an existing file.
 	list, err := s.Catalog()
 	if err != nil || len(list) != 2 || list[0].MetadataOnly || list[0].Name != "Log4Shell" || list[1].Name != "Log4Shell v2" || list[1].Severity != "high" {
 		t.Fatalf("update did not replace the catalog row: %+v, err = %v", list, err)
@@ -146,9 +142,6 @@ func TestImportMissingPath(t *testing.T) {
 	}
 }
 
-// The console and every dispatch read List repeatedly; the cached parse result
-// must still follow adds, edits and deletes made outside Import (operators edit
-// the directory by hand).
 func TestListReflectsDirectoryChanges(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a.yaml", sample)
@@ -178,8 +171,6 @@ func TestListReflectsDirectoryChanges(t *testing.T) {
 	}
 }
 
-// List returns a copy: a caller (or a test) mutating the result must not poison
-// every later read from the cache.
 func TestListReturnsIndependentCopies(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a.yaml", sample)
@@ -231,7 +222,6 @@ func TestPageFiltersAndPaginates(t *testing.T) {
 }
 
 func TestPageAppliesSeverityBeforePagination(t *testing.T) {
-	// The previous page-local filter hid matches beyond the first page.
 	all := []Poc{
 		{ID: "first", Tags: "tls", Severity: "low"},
 		{ID: "second", Tags: "tls", Severity: "High"},
@@ -245,8 +235,6 @@ func TestPageAppliesSeverityBeforePagination(t *testing.T) {
 }
 
 func TestImportParsesYAMLAndReportsSkippedFiles(t *testing.T) {
-	// Inline mappings, quotes, lists and comments are legal YAML. A second
-	// document and a repeated ID must be reported with their source file.
 	src := t.TempDir()
 	write(t, src, "a/one.YML", "---\nid: 'tls-detect' # comment\ninfo: {name: 'TLS: version', severity: info, tags: [tls, discovery], author: [Alice, Bob]}\n")
 	write(t, src, "b/two.yaml", "id: tls-detect\ninfo: {name: Duplicate}\n")

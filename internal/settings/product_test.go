@@ -63,7 +63,6 @@ func TestSaveProductWritesExtensionsAndKeepsOtherSections(t *testing.T) {
 		t.Fatalf("search keys = %q", product.SearchKeys)
 	}
 
-	// The operator document keeps its model and the unrelated guardrail section.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -74,8 +73,6 @@ func TestSaveProductWritesExtensionsAndKeepsOtherSections(t *testing.T) {
 			t.Fatalf("saved config missing %q:\n%s", want, text)
 		}
 	}
-	// The harness removed the xtensions: envelope; a save must keep writing
-	// flat root sections.
 	if strings.Contains(text, "extensions:") {
 		t.Fatalf("product sections were wrapped in the removed extensions envelope:\n%s", text)
 	}
@@ -99,8 +96,6 @@ func TestProductViewMasksSecretsAndSaveKeepsThem(t *testing.T) {
 	if !view.SearchKeySet || view.SearchKeyCount != 1 {
 		t.Fatalf("search view = %+v", view)
 	}
-	// A console round-trip sends the masked map back; the stored secret must
-	// survive instead of being written literally.
 	roundTrip := map[string]MCPServer{
 		"ida": {Command: "idalib-mcp", Env: map[string]string{"JADX_HOME": "D:/jadx", "TOKEN": maskedValue}},
 	}
@@ -178,7 +173,6 @@ func TestProductChangedDetectsOnlyRealChanges(t *testing.T) {
 	if changed, err := st.ProductChanged(ProductInput{}); err != nil || changed {
 		t.Fatalf("empty save = %v %v", changed, err)
 	}
-	// A console round-trip sends the masked document back unchanged.
 	masked, err := st.ProductView()
 	if err != nil {
 		t.Fatal(err)
@@ -186,8 +180,6 @@ func TestProductChangedDetectsOnlyRealChanges(t *testing.T) {
 	if changed, err := st.ProductChanged(ProductInput{MCPServers: &masked.MCPServers}); err != nil || changed {
 		t.Fatalf("masked round-trip reported a change: %v %v", changed, err)
 	}
-	// The key presence is not echoed by the view, so a save that omits it must
-	// not count as removing it.
 	if changed, err := st.ProductChanged(ProductInput{MCPServers: &masked.MCPServers, SearchKey: ""}); err != nil || changed {
 		t.Fatalf("omitted search key reported a change: %v %v", changed, err)
 	}
@@ -203,8 +195,6 @@ func TestProductChangedDetectsOnlyRealChanges(t *testing.T) {
 	}
 }
 
-// An explicit empty tool allowlist ("mount none") must not collapse into an
-// omitted one ("mount everything") on a read/write round trip.
 func TestProductPreservesExplicitEmptyToolAllowlist(t *testing.T) {
 	st, path := productStore(t)
 	servers := map[string]MCPServer{"ida": {Command: "idalib-mcp", Tools: []string{}}}
@@ -225,7 +215,6 @@ func TestProductPreservesExplicitEmptyToolAllowlist(t *testing.T) {
 	if product.MCPServers["ida"].Tools == nil {
 		t.Fatal("explicit empty tools read back as the omitted state")
 	}
-	// The omitted state stays nil (mount everything).
 	servers = map[string]MCPServer{"ida": {Command: "idalib-mcp"}}
 	if err := st.SaveProduct(ProductInput{MCPServers: &servers}); err != nil {
 		t.Fatal(err)
@@ -247,8 +236,6 @@ func TestSaveProductRejectsMaskWithoutStoredValue(t *testing.T) {
 	}
 }
 
-// The generated runtime document must carry the same product sections the scan
-// needs, so a settings save does not require a second hand-written file.
 func TestRuntimeConfigIncludesSavedProductExtensions(t *testing.T) {
 	st, _ := productStore(t)
 	servers := map[string]MCPServer{"ida": {Command: "idalib-mcp"}}
@@ -390,10 +377,6 @@ func TestCheckModelOnlineReturnsErrorOnlyOnRPCFailure(t *testing.T) {
 	}
 }
 
-// A host answer must be usable whatever protojson chose for its numeric fields:
-// protojson writes the probe's int64 latency as a string. Failing to decode it
-// used to discard the host's verdict, so the console reported a second, direct
-// probe instead of the host's own "the key is invalid".
 func TestCheckModelOnlineKeepsHostVerdictWithProtoJSONLatency(t *testing.T) {
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -414,7 +397,6 @@ func TestCheckModelOnlineKeepsHostVerdictWithProtoJSONLatency(t *testing.T) {
 	if !probe.Probed || probe.Source != "host" || probe.Available {
 		t.Fatalf("probe = %+v", probe)
 	}
-	// A rejected request may echo the configured alias without any response model.
 	if probe.ReturnedModel != "" {
 		t.Fatal("failed check claimed a returned model")
 	}
@@ -426,9 +408,6 @@ func TestCheckModelOnlineKeepsHostVerdictWithProtoJSONLatency(t *testing.T) {
 	}
 }
 
-// An operator file that still uses the removed `extensions:` envelope must keep
-// reading: the console shows the stored MCP servers and search keys until the
-// next save migrates the file to flat sections.
 func TestProductReadsLegacyExtensionsEnvelope(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cyber.yaml")
@@ -463,8 +442,6 @@ extensions:
 	}
 }
 
-// A slow catalogue once held the host verdict hostage. Draft checks only
-// call TestLLM, and a catalogue rejection must retain its own reason.
 func TestCheckModelOnlineDraftIsIndependent(t *testing.T) {
 	calls := 0
 	srv := testutil.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A closed engagement has no goal to judge and no direction to dispatch, so
-// "continue" must not open a forced commander round that only re-reads a board
-// saying "done". The refusal keeps the pause and names the two actions that do
-// have something to act on.
 func TestResumeRefusesAClosedProjectWithNothingToContinue(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
@@ -37,8 +33,6 @@ func TestResumeRefusesAClosedProjectWithNothingToContinue(t *testing.T) {
 	}
 }
 
-// A mechanical fact notice is not a direction: it must not make "continue"
-// spend a round.
 func TestResumeIgnoresAFactNoticeAsNothingToContinue(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
@@ -55,8 +49,6 @@ func TestResumeIgnoresAFactNoticeAsNothingToContinue(t *testing.T) {
 	}
 }
 
-// The flexible path stays open: an operator message gives the round something to
-// read, so the same click resumes — and the prompt scopes it as a补测 round.
 func TestResumeAfterOperatorMessageOnAClosedProject(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
@@ -80,9 +72,6 @@ func TestResumeAfterOperatorMessageOnAClosedProject(t *testing.T) {
 	}
 }
 
-// A parked direction is still a durable direction with a reason. The operator's
-// explicit resume is the event that asks the commander to revisit it; refusing
-// the click would force a chat message just to make "continue" work.
 func TestResumeKeepsAParkedDirectionResumable(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
@@ -103,8 +92,6 @@ func TestResumeKeepsAParkedDirectionResumable(t *testing.T) {
 	}
 }
 
-// An open goal is work, and a project without goals is not finished: both must
-// keep resuming exactly as before.
 func TestResumeKeepsWorkingForAnOpenGoalAndForNoGoals(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if rec := call(t, s, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {

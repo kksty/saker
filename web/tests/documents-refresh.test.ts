@@ -5,8 +5,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
 
-// Two independent requests can disagree about the goal, and a refresh can
-// remove the card's document while the operator is still editing.
 test('history and a pending draft stay bound to their original goal', async t => {
   const server = await createTestServer({ root: fileURLToPath(new URL('..', import.meta.url)) })
   let view!: ReactTestRenderer

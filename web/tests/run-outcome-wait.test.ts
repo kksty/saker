@@ -1,5 +1,3 @@
-// 运行结局与等待语义的显示规则：自动续跑次数与关闭原因只能来自账本字段
-// （failure_class / auto_resume_attempt），等待句必须说清等的是谁、还差谁。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -20,13 +18,10 @@ test('a transport self-heal run names the attempt from the recorded count', () =
 test('an intentional host close is not offered as something to rerun', () => {
   assert.match(runsSrc, /current\.failure_class === 'intentional'/)
   assert.match(runsSrc, /宿主主动关闭，未续跑/)
-  // The class is read, never re-derived in the console.
   assert.doesNotMatch(runsSrc, /failure_class.*includes\(/)
 })
 
 test('a yielded run does not print its yield as a cancel reason', () => {
-  // child_wait is a slot release, not a stop: the wait sentence below already
-  // says what it waits for, and 「（原因未记录）」 read as a decision.
   assert.match(runsSrc, /yieldOnly/)
   assert.match(runsSrc, /!yieldOnly/)
 })
@@ -42,7 +37,6 @@ test('operator and external-action waits do not read as child waits', () => {
 })
 
 test('a timeout awaiting redispatch is distinguished from a ready result', () => {
-  // Both outcomes set wake_pending. Treating that bit as success hid timeouts.
   assert.equal(intentWaitWakeLabel({ wake_pending: true, wake_reason: 'timeout' }), '等待超时 · 待唤醒')
   assert.equal(intentWaitWakeLabel({ wake_pending: true, wake_reason: 'actions' }), '结果已就绪 · 待唤醒')
   assert.equal(intentWaitWakeLabel({ wake_reason: 'timeout' }), '')

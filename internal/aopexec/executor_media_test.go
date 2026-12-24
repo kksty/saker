@@ -8,9 +8,6 @@ import (
 	pb "github.com/kksty/saker/internal/aop/pb"
 )
 
-// The Run loop preserves media beside the case and emits one journal event per
-// written file, attributed to the turn that carried the message. The event's
-// path is relative so a moved project stays readable.
 func TestMediaEventsPreservesAndAttributesTheTurn(t *testing.T) {
 	workdir := t.TempDir()
 	ev := messageEvent("evt-7", textContent("look"), mediaContent("image", "image/png", "shot.png", []byte("png-bytes")))
@@ -37,8 +34,6 @@ func TestMediaEventsPreservesAndAttributesTheTurn(t *testing.T) {
 	}
 }
 
-// A rejected medium is reported as an error with the files that were still
-// written; the caller turns it into a journal event and does not fail the run.
 func TestMediaEventsReportsRejectedMedia(t *testing.T) {
 	workdir := t.TempDir()
 	oversized := make([]byte, MaxMediaBytes+1)
@@ -53,7 +48,6 @@ func TestMediaEventsReportsRejectedMedia(t *testing.T) {
 	}
 }
 
-// Non-media events must not touch the filesystem or emit anything.
 func TestMediaEventsIgnoresOtherPayloads(t *testing.T) {
 	ev := &pb.Event{Id: "evt-9", Payload: &pb.Event_Status{Status: &pb.Status{State: "compact_start"}}}
 	events, err := mediaEvents(t.TempDir(), ev, "turn-11")

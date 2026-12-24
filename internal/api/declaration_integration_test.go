@@ -1,22 +1,5 @@
 package api
 
-// Joint acceptance for the structured declaration entry.
-//
-// The declaring process is the real harness's bash tool subprocess: the harness
-// injects CYBER_INVOCATION_SESSION/TURN/CALL at the tool boundary, the control
-// plane injects SAKER_AUTH/SAKER_AGENT through its per-turn tool environment,
-// and curl posts one declaration per request. Nothing in the request is taken
-// from model prose: Saker proves the run from the credential and proves the
-// session/turn/call from the journal it wrote itself. That is the one property a
-// file line cannot carry, so it has to be checked across a process boundary,
-// not with an in-process request fixture.
-//
-// The scripted gateway only decides *what the model says* (which curl commands,
-// in which order). The harness, its tool subprocess, the Saker mux, the journal
-// and the ledger are the real ones. Opt in with SAKER_HARNESS_BIN and
-// SAKER_SCAN_BIN; the test skips without the pair, like the other real-harness
-// integration tests.
-
 import (
 	"context"
 	"encoding/json"
@@ -38,21 +21,12 @@ import (
 	"github.com/kksty/saker/internal/skills"
 )
 
-// declarationHarnessCall is one provider request seen by the scripted gateway.
 type declarationHarnessCall struct {
 	lastUser   string
 	toolResult string
 	stream     bool
 }
 
-// declarationHarnessGateway drives the same protocol steps a real executor
-// takes, without scripting the control plane or the harness:
-//
-//	call 1: declare A, repeat A, declare B, declare C with a missing proof,
-//	        submit a forged call id, save the invocation identity for replay
-//	call 2: correct A under the same declaration id (a second tool call/turn)
-//
-// The commands read only environment variables the platform itself exported.
 type declarationHarnessGateway struct {
 	logf func(string, ...any)
 
@@ -94,8 +68,6 @@ func (g *declarationHarnessGateway) ServeHTTP(w http.ResponseWriter, r *http.Req
 		}
 		switch m.Role {
 		case "tool":
-			// Only the newest tool result decides the next step; older results
-			// stay in the history.
 			call.toolResult = text
 		case "user":
 			if strings.TrimSpace(text) != "" {
@@ -114,8 +86,6 @@ func (g *declarationHarnessGateway) ServeHTTP(w http.ResponseWriter, r *http.Req
 	issued := len(g.commands)
 	started := g.started
 	g.mu.Unlock()
-	// The host probes the provider before the run starts; that request is not
-	// the executor's turn and must not consume the script.
 	taskTurn := strings.Contains(call.lastUser, "结构化声明联调")
 	switch {
 	case !started && taskTurn:
@@ -130,8 +100,6 @@ func (g *declarationHarnessGateway) ServeHTTP(w http.ResponseWriter, r *http.Req
 	case issued >= 2 || strings.Contains(call.toolResult, "@@A2"):
 		handoffHarnessWriteText(w, req.Stream, "done")
 	default:
-		// The tool reported something unexpected; stop instead of looping until
-		// the harness turn guard ends the round with a generic error.
 		handoffHarnessWriteText(w, req.Stream, "declaration protocol loop")
 	}
 }
@@ -149,10 +117,6 @@ func (g *declarationHarnessGateway) snapshot() ([]declarationHarnessCall, []stri
 	return append([]declarationHarnessCall(nil), g.calls...), append([]string(nil), g.commands...)
 }
 
-// declarationFirstCallScript declares four observations through one bash call:
-// two distinct declaration ids (A and B), an exact repeat of A, a declaration
-// whose declared proof does not exist, and a forgery that claims a call id the
-// journal never recorded. The invocation ids come only from the environment.
 const declarationFirstCallScript = `set -u
 post() { curl -sS -X POST -H "$SAKER_AUTH" -H 'Content-Type: application/json' --data "$1" "$SAKER_AGENT/declarations"; }
 mk() { printf '{"session_id":"%s","turn_id":"%s","call_id":"%s","declaration_id":"%s",%s}' "$CYBER_INVOCATION_SESSION" "$CYBER_INVOCATION_TURN" "$CYBER_INVOCATION_CALL" "$1" "$2"; }
@@ -169,18 +133,12 @@ printf '%s\n%s\n%s\n%s\n' "$SAKER_AUTH" "$CYBER_INVOCATION_SESSION" "$CYBER_INVO
 echo '@@DONE'
 `
 
-// declarationCorrectionScript re-declares A with a corrected summary from a
-// later tool call. The invocation metadata moves to this call; the assertion
-// version is what has to change.
 const declarationCorrectionScript = `set -u
 post() { curl -sS -X POST -H "$SAKER_AUTH" -H 'Content-Type: application/json' --data "$1" "$SAKER_AGENT/declarations"; }
 mk() { printf '{"session_id":"%s","turn_id":"%s","call_id":"%s","declaration_id":"%s",%s}' "$CYBER_INVOCATION_SESSION" "$CYBER_INVOCATION_TURN" "$CYBER_INVOCATION_CALL" "$1" "$2"; }
 echo '@@A2'; post "$(mk decl-a '"kind":"vuln","title":"SQL 注入","summary":"id 与 sort 参数可注入","evidence":["proof.txt"]')"; echo
 `
 
-// declarationAgentGate mounts the participant surface the way cmd/saker does:
-// the bearer token resolves to the run's identity and the project in the URL
-// must match. The declaration handler then reads the journal, not the request.
 func declarationAgentGate(s *Server) http.Handler {
 	prefix := "/agent/" + s.Project.ID + "/api"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +168,6 @@ func declarationAgentGate(s *Server) http.Handler {
 	})
 }
 
-// declarationResponses splits the bash output into "@@marker" → JSON body.
 func declarationResponses(t *testing.T, output string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -242,7 +199,6 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)
 
-	// The real HTTP surface the tool subprocess reaches: /agent/<project>/api.
 	agent := httptest.NewServer(declarationAgentGate(s))
 	defer agent.Close()
 	s.APIBase = agent.URL
@@ -297,9 +253,6 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 	if len(commands) != 2 {
 		t.Fatalf("scripted protocol issued %d tool calls, want 2: %v", len(commands), commands)
 	}
-	// Everything below is read from the tool's own output plus the ledger. The
-	// last call's result is the correction; the first script's result sits on
-	// the call before it.
 	output := ""
 	for _, c := range calls {
 		if strings.Contains(c.toolResult, "@@A1") {
@@ -334,8 +287,6 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 		t.Fatalf("forged call id was not refused: %s", responses["@@FORGED"])
 	}
 
-	// The invocation ids the harness exported are the run's own session and the
-	// tool call ids Saker wrote into the journal.
 	replayRaw, err := os.ReadFile(filepath.Join(workDir, ".saker", "replay.txt"))
 	if err != nil {
 		t.Fatalf("replay identity was not saved: %v", err)
@@ -399,8 +350,6 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 	if _, ok := p.Store.FindDeclaration(in.ID, "", "decl-forged"); ok {
 		t.Fatal("forged invocation wrote a fact")
 	}
-	// The finish path also records the tool's own output file as a derived
-	// artifact note; that is not a declaration and does not carry an identity.
 	declared := 0
 	for _, fact := range p.Store.ListFacts(in.ID, 0) {
 		if fact.Origin == model.OriginDeclared {
@@ -411,7 +360,6 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 		t.Fatalf("declared facts = %d, want A/B/C only: %+v", declared, p.Store.ListFacts(in.ID, 0))
 	}
 
-	// Evidence was preserved at the entry, from the tool's own working copy.
 	if len(factA.EvidenceIDs) != 1 || len(factB.EvidenceIDs) != 1 {
 		t.Fatalf("evidence A=%v B=%v", factA.EvidenceIDs, factB.EvidenceIDs)
 	}
@@ -423,9 +371,6 @@ func TestHarnessStructuredDeclarationJointAcceptance(t *testing.T) {
 		t.Fatalf("same digest did not reuse the preserved evidence: %v vs %v", factA.EvidenceIDs, factB.EvidenceIDs)
 	}
 
-	// A declaration submitted after the run settled is refused even with the
-	// exact credential and invocation ids the tool used. This is the cancel /
-	// rotation path: the run is no longer current, so it cannot write history.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if _, statErr := os.Stat(filepath.Join(workDir, ".saker", "auth")); os.IsNotExist(statErr) {

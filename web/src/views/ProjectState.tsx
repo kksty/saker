@@ -74,11 +74,6 @@ import type {
   RunPulse,
 } from '@/lib/types'
 
-/**
- * Each row represents one intent and links to the latest run's record.
- * Support runs are counted separately. Runs with a missing intent are shown
- * as ledger inconsistencies so they remain visible to the operator.
- */
 export function ProjectState({
   boardState,
   onNavigate,
@@ -87,38 +82,22 @@ export function ProjectState({
   onOpenWorker,
   onOpenFact,
 }: {
-  /** The shell's board poll. The page rendered its own copy of the same poll,
-   *  which sent GET /api/board twice per period; one read now feeds the shell
-   *  chrome and this page, and refresh requests go back through its reload. */
   boardState: AsyncState<BoardResponse>
-  /** Switch the console view (?view=…). */
   onNavigate?: (view: string) => void
-  /** Open one direction in the graph. */
   onOpenIntent?: (id: string) => void
-  /** Open one run in the run ledger. */
   onOpenRun?: (id: string) => void
   onOpenWorker?: (id: string) => void
-  /** Open one fact on the graph (a goal receipt's cited/changed facts). */
   onOpenFact?: (id: string) => void
 }) {
   const board = boardState
   const intents = usePoll(api.intents, 4000)
   const runs = usePoll(api.runs, 4000)
-  // The scope cells are a read over the ledger, not a scan: this panel only
-  // shows what the facts/evidence already recorded. The operation's own poll
-  // keeps it independent of the board payload (and of the intent selection).
   const coverage = usePoll(
     () => fetchCoverage({ layer: 'blind', limit: COVERAGE_BLIND_PREVIEW }),
     8000,
   )
-  // Deep link from the run ledger: ?view=state&intent=<id>. The URL is the
-  // route, so the selection starts from it instead of always landing on the
-  // first row of the roster.
   const location = useConsoleLocation()
   const picked = new URLSearchParams(location.search).get('intent') ?? ''
-  // Deep link from the inbox: ?view=state&goal=<id> opens one goal's receipt —
-  // the record whose cited facts changed after the seal. Read-only: the receipt
-  // is historical and is never rewritten here.
   const focusedGoalID = new URLSearchParams(location.search).get('goal') ?? ''
   const goalList = usePoll(
     () => (focusedGoalID ? api.goals() : Promise.resolve([])),
@@ -126,8 +105,6 @@ export function ProjectState({
     [focusedGoalID],
   )
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  // Stop/park and retry dialogs; actionNote surfaces reopen/continue feedback or
-  // 409 refusals such as stopped_by_operator.
   const [stopTarget, setStopTarget] = useState<StopTarget | null>(null)
   const [retryTarget, setRetryTarget] = useState<StopTarget | null>(null)
   const [actionError, setActionError] = useState('')
@@ -140,9 +117,6 @@ export function ProjectState({
   const grouped = useMemo(() => groupUnits(unitList), [unitList])
   const support = useMemo(() => supportCounts(allRuns), [allRuns])
   const orphans = useMemo(() => orphanRuns(intents.data ?? [], allRuns), [intents.data, allRuns])
-  // Working view order excludes parked intents; parked directions live in their
-  // own collapsible list and are only default-selected when no working intent
-  // exists (an explicit ?intent=<id> deep-link still selects any intent).
   const workOrdered = useMemo(
     () => WORK_GROUP_ORDER.flatMap((key) => sortGroup(key, grouped[key])),
     [grouped],
@@ -152,7 +126,6 @@ export function ProjectState({
   const selected = ordered.find((u) => u.intent.id === picked) ?? workOrdered[0] ?? parkedOrdered[0]
   const latestRun = selected?.latest
 
-  /** Selection is deep-linkable: the run page links here with ?intent=<id>. */
   function pickIntent(id: string) {
     const params = new URLSearchParams(window.location.search)
     params.set('view', 'state')
@@ -246,8 +219,6 @@ export function ProjectState({
         ) : (
           <>
             {unitList.length === 0 && orphans.length === 0 ? (
-              // One empty message, not two: with no directions there is no roster
-              // and no case, and the split panes would just repeat themselves.
               <div className="saker-panel min-h-0 flex-1 rounded-xl">
                 <EmptyState
                   icon={Gauge}
@@ -340,13 +311,6 @@ export function ProjectState({
   )
 }
 
-/**
- * 覆盖与盲区：账本已有事实/证据派生出的作用域 cell。
- *
- * 纯展示：没有「一键补测」、没有固定清单、没有覆盖率。数字来自服务端的
- * 全量计数；读取失败时显示失败而不是 0。空账本只说还没有可派生的 cell，
- * 因为没有被记录的端点对平台仍然是未知的。
- */
 function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
   const data = state.data
   const failed = !!state.error
@@ -408,9 +372,7 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
                 >
                   {coverageConditionLabel(spot)}
                 </span>
-                {/* The waiver is an exact Key; the goal scope dialog takes a
-                    pasted Key, so make the copy action explicit instead of
-                    asking the operator to read a separator from a title. */}
+                { }
                 <button
                   type="button"
                   className="shrink-0 rounded px-1 text-xs text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -431,10 +393,6 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
     </section>
   )
 }
-
-// ---------------------------------------------------------------------------
-// 执行者名单: one row per intent, grouped by what the battlefield needs first.
-// ---------------------------------------------------------------------------
 
 function Roster({
   grouped,
@@ -573,8 +531,7 @@ function Roster({
       </div>
 
       <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-hairline px-4 py-2 text-xs text-ink-3">
-        {/* The 战况 strip is gone; its only unique numbers survive as this one
-            line, so support runs are still countable without a dashboard. */}
+        { }
         <span>
           支持运行 {fmtInt(support.total)}（指挥 {fmtInt(support.commander)} · 复核 {fmtInt(support.verifier)} · 报告{' '}
           {fmtInt(support.report)}）· 目标 {fmtInt(board?.goals.met ?? 0)}/{fmtInt(board?.goals.total ?? 0)}
@@ -608,14 +565,9 @@ function UnitRow({
   onReopen?: (id: string) => void
 }) {
   const { intent, attempts, latest, live, pulse, frontier } = unit
-  // Attempts that actually ran: intent.attempts is the claim count and can be
-  // decremented when a run is canceled, so it must not drive this label.
   const attemptCount = attempts.length
   const latestEndedBad = latest && (latest.status === 'failed' || latest.status === 'canceled')
-  // Parkable means the server accepts POST /api/intents/{id}/park: pending /
-  // running / waiting (settled directions done/parked are excluded).
   const parkable = intent.status === 'pending' || intent.status === 'running' || intent.status === 'waiting'
-  // Pending with stop fields (stopped by an actor or last run failed).
   const stoppedPending = isIntentStopped(intent)
   const quiet = pulse ? pulse.idle_seconds : 0
   const lastPulse = pulse ? pulseLine(pulse) : ''
@@ -649,10 +601,7 @@ function UnitRow({
           {intentStateLabel(intent)}
         </span>
       </div>
-      {/* The id stays put; the reason/time may wrap onto its own line. With a
-          250px list pane, one `truncate` span sharing the row with the id and the
-          token count was clipped to 78px — the time and the stop reason were
-          unreadable even at 1280. */}
+      { }
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
         <span className="shrink-0 font-mono saker-nums">{shortID(intent.id)}</span>
         {intent.status === 'done' && intent.done_declared_by && (
@@ -745,14 +694,6 @@ function UnitRow({
   )
 }
 
-// ---------------------------------------------------------------------------
-// 选中意图: the order, its attempts, and the case of the selected attempt.
-// ---------------------------------------------------------------------------
-
-/** A parked direction can outlive the blocker its prose describes. The server
- *  records which mounted facts were missing/withdrawn at park time;
- *  once every one of them stands again in readiness this banner offers the
- *  explicit reopen instead of a stale reason. */
 function ParkedPremiseNotice({ intent, onChanged }: { intent: Intent; onChanged?: () => void }) {
   const active = intent.status === 'parked' && (intent.parked_premise_fact_ids?.length ?? 0) > 0
   const readiness = usePoll(
@@ -784,9 +725,6 @@ function ParkedPremiseNotice({ intent, onChanged }: { intent: Intent; onChanged?
   )
 }
 
-/** 停并换向 on the direction itself: stop the live turn, continue the same
- *  session with one sentence. It is an operation on a run, not a message and not
- *  a boundary change, so it belongs next to the direction, not in the 下发 box. */
 function SteerCallout({ intent, onChanged }: { intent: Intent; onChanged?: () => void }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -866,14 +804,11 @@ function UnitDetail({
 }: {
   unit?: Unit
   run?: Run
-  /** Every direction in the list: a wait names child ids, their state lives here. */
   actionError?: string
   onOpenIntent?: (id: string) => void
   onOpenRun?: (id: string) => void
   onOpenWorker?: (id: string) => void
-  /** Open one fact on the graph (premises and the direction's own facts). */
   onOpenFact?: (id: string) => void
-  /** Leave for the run ledger: logs and native sessions live there. */
   onRunsChanged?: () => void
   onStop?: (target: StopTarget) => void
   onRetry?: (target: StopTarget) => void
@@ -929,10 +864,7 @@ function UnitDetail({
                   {intentStateLabel(intent)}
                 </Badge>
                 <DoneDeclaredBadge intent={intent} />
-                {/* "挂载事实失效" is a claim about the mounted facts, not a
-                    synonym for "cannot dispatch": board.ready is also false for
-                    stopped pending directions, which already have their own
-                    badge above. */}
+                { }
                 {hasBrokenPremise(frontier) && (
                   <Badge
                     size="sm"
@@ -994,11 +926,9 @@ function UnitDetail({
 
         <div className="space-y-4 p-4 sm:p-5">
           {actionError && <Callout tone="destructive">{actionError}</Callout>}
-          {/* Before the first dispatch the plan text is still the source of
-              truth; once a run exists the component renders nothing. */}
+          { }
           <IntentPlanEditor intent={intent} onSaved={onRunsChanged} />
-          {/* The composer no longer offers "stop and steer": that is an action on
-              a live turn, so it lives here, one screen from the direction it stops. */}
+          { }
           <SteerCallout intent={intent} onChanged={onRunsChanged} />
           {isIntentStopped(intent) && (
             <div
@@ -1119,11 +1049,6 @@ function IntentBrief({ intent }: { intent: Intent }) {
   )
 }
 
-/**
- * 等待原因, named: the header badge can only say 「前提不成立」, and the board's
- * frontier row keeps bare fact ids. A tooltip is not an answer, so the ids are
- * links to the fact on the graph.
- */
 function PremiseBlockers({
   frontier,
   onOpenFact,
@@ -1166,14 +1091,12 @@ function PremiseBlockers({
   )
 }
 
-/** A fact id as a link when the graph can open it, plain text otherwise. */
 function FactLink({
   id,
   reason,
   onOpenFact,
 }: {
   id: string
-  /** Backend-recorded reason (不存在 / 已撤回); a missing fact has no page. */
   reason?: string
   onOpenFact?: (id: string) => void
 }) {
@@ -1197,17 +1120,12 @@ function FactLink({
   )
 }
 
-/**
- * The ledger read includes declared facts and premises with their evidence counts.
- * The caller keys this panel by intent so switching cannot keep another intent's snapshot.
- */
 function IntentFacts({
   intent,
   live,
   onOpenFact,
 }: {
   intent: Intent
-  /** A live attempt declares facts; a settled direction almost never changes. */
   live?: boolean
   onOpenFact?: (id: string) => void
 }) {
@@ -1326,16 +1244,6 @@ function IntentDoc({ doc }: { doc?: string }) {
   )
 }
 
-// ---------------------------------------------------------------------------
-// One attempt: its ledger row and the case directory it was handed. Case files
-// are keyed by intent (the API reads the intent's case dir), events by run.
-// ---------------------------------------------------------------------------
-
-/**
- * The visible status of one attempt: which attempt, its state, why it stopped,
- * and — while it is live — how long it has been quiet. This is the one block
- * the operator must see without opening anything.
- */
 function RunStatusLine({
   run,
   pulse,
@@ -1368,8 +1276,6 @@ function RunStatusLine({
 
       <div className="space-y-2.5 px-3 py-2.5">
         {run.status === 'canceled' && (
-          // 一行一个宽度：长原因（操作员原话、多句）在窄卡里被双列切成竖条。
-          // 类别 already sits in the badge above, so the body is who + why only.
           <div className="rounded-lg border border-warning/25 bg-warning/[0.07] px-2.5 py-2">
             <div className="text-xs font-medium text-warning">取消原因</div>
             <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2" title={cancelCauseText(run.cancel_cause)}>
@@ -1425,7 +1331,6 @@ function RunStatusLine({
   )
 }
 
-/** A quiet loading row shaped like the text it replaces. */
 function CaseSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-2" aria-busy="true">
@@ -1436,19 +1341,12 @@ function CaseSkeleton({ rows = 3 }: { rows?: number }) {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Aggregation. One intent = one unit; attempts are its `purpose == ""` runs.
-// ---------------------------------------------------------------------------
-
 interface Unit {
   intent: Intent
-  /** Attempts of this intent, oldest first. */
   attempts: Run[]
   live?: Run
   latest?: Run
-  /** Live heartbeat from /api/board (running intents only). */
   pulse?: RunPulse
-  /** The open direction's premise state, when the board included it. */
   frontier?: FrontierItem
 }
 
@@ -1460,7 +1358,6 @@ interface SupportCounts {
   total: number
 }
 
-/** The two axes of the roster: what a direction is doing, then its detail. */
 type GroupKey = 'live' | 'stopped' | 'waiting' | 'queued' | 'done' | 'parked'
 
 const WORK_GROUP_ORDER: GroupKey[] = ['live', 'stopped', 'waiting', 'queued', 'done']
@@ -1474,7 +1371,6 @@ const GROUP_LABEL: Record<GroupKey, string> = {
   parked: '已停放',
 }
 
-/** Group dots are semantic tints, never saturated blocks. */
 const GROUP_DOT: Record<GroupKey, string> = {
   live: 'motion-safe:animate-pulse bg-success',
   stopped: 'bg-caution',
@@ -1493,19 +1389,14 @@ function buildUnits(intents: Intent[], runs: Run[], board?: BoardResponse): Unit
   const known = new Set(intents.map((i) => i.id))
   const byIntent = new Map<string, Run[]>()
   for (const r of runs) {
-    // purpose != "" is a support run (commander / verifier / report): it belongs
-    // to no executor. Only purpose == "" is an attempt on an intent.
     if (r.purpose) continue
-    if (!known.has(r.intent_id)) continue // shown as an orphan row instead
+    if (!known.has(r.intent_id)) continue
     const list = byIntent.get(r.intent_id) ?? []
     list.push(r)
     byIntent.set(r.intent_id, list)
   }
 
   return intents.map((intent) => {
-    // Chronological, not string order: two rows can carry different UTC
-    // offsets (old writes, imported ledgers), and "T12:59Z" sorts before
-    // "T17:03+08:00" even though it is later.
     const attempts = (byIntent.get(intent.id) ?? [])
       .toSorted((a, b) => timeValue(a.started_at) - timeValue(b.started_at))
     const latest = attempts[attempts.length - 1]
@@ -1544,7 +1435,6 @@ function groupOf(intent: Intent): GroupKey {
   }
 }
 
-/** Live groups lead with what moved last; the queue leads with what waited longest. */
 function sortGroup(key: GroupKey, list: Unit[]): Unit[] {
   if (key === 'queued') {
     return list.toSorted((a, b) => timeValue(a.intent.created_at) - timeValue(b.intent.created_at))
@@ -1552,7 +1442,6 @@ function sortGroup(key: GroupKey, list: Unit[]): Unit[] {
   return list.toSorted((a, b) => timeValue(b.intent.updated_at) - timeValue(a.intent.updated_at))
 }
 
-/** ISO timestamp → comparable milliseconds; an unparsable value sorts oldest. */
 function timeValue(iso?: string): number {
   if (!iso) return 0
   const n = Date.parse(iso)
@@ -1581,17 +1470,10 @@ function supportCounts(runs: Run[]): SupportCounts {
   return out
 }
 
-/** An intent run whose intent is gone. The page must show it, not drop it. */
 function orphanRuns(intents: Intent[], runs: Run[]): Run[] {
   const known = new Set(intents.map((i) => i.id))
   return runs.filter((r) => !r.purpose && !known.has(r.intent_id))
 }
-
-// ---------------------------------------------------------------------------
-// Labels. A run's stop cause is displayed through runStatusLabel (lib/format),
-// which owns the one cancel-cause table shared with the run ledger; the 状态 page
-// adds the why ("failed 4m23s" vs "第 2 次完成") around it.
-// ---------------------------------------------------------------------------
 
 function lastStopText(run: Run): string {
   if (run.status === 'canceled') return runCancelReason(run)
@@ -1607,7 +1489,6 @@ function intentStateLabel(intent: Intent): string {
   return statusLabel(intent.status)
 }
 
-/** The one-line state chip on a roster row: small area, semantic tint only. */
 function stateTint(intent: Intent): string {
   if (isLastRunFailed(intent)) return 'bg-destructive/10 text-destructive'
   if (isIntentStopped(intent)) return 'bg-caution/10 text-caution'
@@ -1683,7 +1564,6 @@ function fmtIdle(seconds: number): string {
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
-/** One-second clock while something is actually moving; frozen otherwise. */
 function useTick(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -1695,14 +1575,6 @@ function useTick(active: boolean): number {
   return now
 }
 
-/**
- * One goal's receipt, opened from the inbox (`?view=state&goal=`).
- *
- * The seal is historical (docs: a met goal is never un-set), so this panel
- * reports what the ledger says and, when the receipt is stale, which cited
- * facts changed after the stamp. It never re-stamps, and it never claims the
- * goal is unmet: the operator decides what to do, on the record itself.
- */
 function GoalReceiptPanel({
   goalID,
   goals,

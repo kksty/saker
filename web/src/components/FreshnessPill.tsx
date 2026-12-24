@@ -9,11 +9,6 @@ const TONE_DOT: Record<FreshnessTone, string> = {
   lost: 'bg-destructive',
 }
 
-/**
- * One line that says how old the data on screen is. Polling is silent by
- * nature: without this the operator cannot tell "nothing happened" from "the
- * console stopped refreshing", and a broken poll would look like calm.
- */
 export function FreshnessPill({
   state,
   intervalMs,
@@ -21,14 +16,10 @@ export function FreshnessPill({
   className,
 }: {
   state: FreshnessState
-  /** The poll period this line describes; stale is two missed periods. */
   intervalMs: number
-  /** What is being polled ("项目数据"), prefixed to the state. */
   label?: string
   className?: string
 }) {
-  // A one-second clock only moves the "N seconds ago" text; a fresh label keeps
-  // the same string, so React does not touch the DOM on every tick.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -36,9 +27,6 @@ export function FreshnessPill({
   }, [])
   const freshness = freshnessOf(state, intervalMs, now)
   const live = freshness.tone === 'live'
-  // Announce only when the state changes: the visible label re-renders every
-  // second while stale, and a live region that repeated it would read the same
-  // sentence once per tick.
   const [announcement, setAnnouncement] = useState('')
   const lastTone = useRef<FreshnessTone | null>(null)
   useEffect(() => {

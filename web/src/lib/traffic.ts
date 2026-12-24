@@ -1,11 +1,9 @@
 import type { HTTPFlowRecord } from './types.ts'
 
-/** Decode the native protobuf bytes field. Render text only; binary stays hex. */
 export function bodyPreview(base64 = '', limit = 65536): {text: string; size: number; truncated: boolean; binary: boolean} {
   const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
   const prefix = bytes.subarray(0, limit)
   try {
-    // Streaming permits a UTF-8 character to straddle the preview boundary.
     const text = new TextDecoder('utf-8', {fatal:true}).decode(prefix, {stream:bytes.length > limit})
     if (text.includes('\u0000')) throw new Error('binary')
     return {text, size:bytes.length, truncated:bytes.length > limit, binary:false}
@@ -15,21 +13,11 @@ export function bodyPreview(base64 = '', limit = 65536): {text: string; size: nu
 }
 
 export interface CapturePreviewFlags {
-  /** The scan node never persisted the body bytes: what we show is a preview. */
   previewOnly: boolean
-  /** The stored/forwarded body is shorter than the observed one. */
   truncated: boolean
-  /** Either flag: the detail is not the exchange's original bytes. */
   partial: boolean
 }
 
-/**
- * The two body-completeness flags of one capture. The server derives them from
- * the harness's own Flow.Error prose and re-derives them on every read; a legacy
- * index row (whose JSON predates the fields) is reconciled from the preserved
- * error text here too, so an old capture is labelled honestly rather than shown
- * as complete.
- */
 export function capturePreviewFlags(
   record: Pick<HTTPFlowRecord, 'preview_only' | 'truncated'> & { error?: string },
 ): CapturePreviewFlags {
@@ -39,7 +27,6 @@ export function capturePreviewFlags(
   return { previewOnly, truncated, partial: previewOnly || truncated }
 }
 
-/** One-line badge text for a partial capture ('' when the bytes are whole). */
 export function capturePreviewBadge(flags: CapturePreviewFlags): string {
   if (flags.previewOnly && flags.truncated) return '仅预览 · 已截断'
   if (flags.previewOnly) return '仅预览'
@@ -47,12 +34,6 @@ export function capturePreviewBadge(flags: CapturePreviewFlags): string {
   return ''
 }
 
-/**
- * Operator copy for the detail pane: the difference between "the scan node kept
- * only a preview" and "the stored body was cut short" matters when a finding is
- * going to be cited, so both sentences say what is missing and what would make
- * it complete.
- */
 export function capturePreviewNote(flags: CapturePreviewFlags): string {
   const notes: string[] = []
   if (flags.previewOnly) {

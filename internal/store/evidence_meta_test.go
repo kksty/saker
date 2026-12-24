@@ -8,10 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// AddEvidence makes the impossible metadata states unrecordable: a preserved
-// object's address IS its digest, so a row pointing at one must carry that same
-// digest. Legacy rows (plain working-path URI, no digest) stay accepted — their
-// limitation is explicit, not repaired here (F2/D150).
 func TestAddEvidenceRejectsIncoherentPreservationMetadata(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -36,7 +32,6 @@ func TestAddEvidenceRejectsIncoherentPreservationMetadata(t *testing.T) {
 		}
 	}
 
-	// A coherent preserved row is accepted and its digest normalized.
 	got, err := s.AddEvidence(model.Evidence{URI: objectURI, Digest: strings.ToUpper(digestA)})
 	if err != nil {
 		t.Fatalf("coherent preserved row refused: %v", err)
@@ -45,7 +40,6 @@ func TestAddEvidenceRejectsIncoherentPreservationMetadata(t *testing.T) {
 		t.Fatalf("digest = %q, want the normalized %q", got.Digest, digestA)
 	}
 
-	// A legacy row keeps working; no digest was ever recorded for it.
 	if _, err := s.AddEvidence(model.Evidence{URI: "in_1/legacy.txt", Name: "legacy.txt"}); err != nil {
 		t.Fatalf("legacy row refused: %v", err)
 	}

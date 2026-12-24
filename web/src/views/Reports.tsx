@@ -33,7 +33,6 @@ function reportRunHref(runID?: string) {
 export function Reports({
   onOpenFact,
 }: {
-  /** Open one fact's claim/review/evidence panel (the trace's second hop). */
   onOpenFact?: (factID: string) => void
 } = {}) {
   const list = usePoll(api.reports, 4000)
@@ -56,9 +55,6 @@ export function Reports({
         setFailedRunID(trackedRun.id)
         setFailure(trackedRun.exit_reason || (trackedRun.status === 'canceled' ? '报告生成已取消。' : '报告生成失败。'))
       } else if (completed) {
-        // A produced report is not the same as a deliverable one: only `ready`
-        // has a body to view or download. Say which state it landed in instead
-        // of calling every non-ready outcome a generation failure.
         setNote(
           completed.status === 'ready'
             ? '报告已生成，可在下方查看和下载。'
@@ -70,16 +66,10 @@ export function Reports({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const location = useConsoleLocation()
-  // The reason a precheck read failed. Kept apart from the generic poll error:
-  // this one stops generation until the operator chooses retry or proceed.
   const [precheckIssue, setPrecheckIssue] = useState('')
-  // Generation-time evidence problems: the same verification the report itself
-  // runs, shown before a run is queued so a missing original or altered digest
-  // names its evidence id and facts first.
   const [evidenceIssue, setEvidenceIssue] = useState<EvidenceProblemView[]>([])
   const queueLock = useRef(false)
 
-  /** Queue the actual report run (the "生成报告" path, and "仍然生成"). */
   async function queueReport() {
     if (queueLock.current) return
     queueLock.current = true
@@ -111,15 +101,10 @@ export function Reports({
       let precheck: ReportPrecheck | undefined
       let readError = ''
       try {
-        // The generation path asks for the full check; the 4 s poll above stays
-        // on the light count so a large evidence set is not re-hashed forever.
         precheck = await api.reportPrecheckEvidence()
       } catch (e) {
         readError = errorText(e)
       }
-      // Three states, not two: 预检不可用 must be shown and decided by the
-      // operator. Generating on a failed read would hide the very check that
-      // says which conclusions cannot land (and which facts no report cites).
       const verdict = precheckVerdict(precheck, readError)
       if (verdict.kind === 'unavailable') {
         setPrecheckIssue(verdict.reason)
@@ -134,9 +119,6 @@ export function Reports({
         progress.reload()
         return
       }
-      // Evidence problems are blocking facts about the deliverable, not advice:
-      // the final generation would refuse for the same reason, so stop here and
-      // name the evidence and the conclusions it supports.
       const problems = evidenceProblems(verdict.precheck)
       if (problems.length > 0) {
         setEvidenceIssue(problems)
@@ -150,20 +132,13 @@ export function Reports({
   }
 
   const rows = list.data ?? []
-  // The open preview is a record (`?report=`), not local state: Back from a
-  // finding's fact has to land on the same report, and a copied URL has to open
-  // it. An id the current read does not know is reported, never swapped for the
-  // first row.
   const openedID = new URLSearchParams(location.search).get('report') ?? ''
   const opened = openedID ? rows.find((row) => row.id === openedID) : undefined
   const openedMissing =
     Boolean(openedID) && !opened && !list.loading && !list.error
-  // The polled precheck is the page's read of the same answer the generate path
-  // asks for: one verdict type, so the panel and the button cannot disagree.
   const verdict = precheckVerdict(progress.data, progress.error)
   const unreported = unreportedView(progress.data)
 
-  /** Open/close one preview without leaving the view (`report` record param). */
   function showReport(id: string | null, replace = false) {
     const next = withReportParam(window.location.search, id)
     navigate(`${window.location.pathname}${next}`, replace)
@@ -239,8 +214,7 @@ export function Reports({
         </Callout>
       )}
 
-      {/* A failed precheck read is a decision point, not a silent fallback: the
-          operator either retries the check or says "generate anyway". */}
+      { }
       {precheckIssue && (
         <Callout tone="warning" className="mb-3" data-testid="precheck-unavailable">
           <div className="font-medium">预检不可用</div>
@@ -420,9 +394,7 @@ export function Reports({
         </Callout>
       )}
 
-      {/* The open sheet follows the list's current status, not the snapshot it
-          was opened with: `stale` is recomputed on every read, so a preview left
-          open while the ledger moves has to turn into the refusal. */}
+      { }
       <ReportSheet
         report={opened ?? null}
         onOpenChange={(o) => !o && showReport(null, true)}
@@ -495,11 +467,6 @@ function ReportFileAction({ report, featured = false }: { report: ReportMeta; fe
   )
 }
 
-/**
- * One fact id, and the only way the report reaches the ledger: the link carries
- * a real address (`?view=graph&fact=`), and the in-app handler makes it instant.
- * A middle click or a copied URL still works when no handler is wired.
- */
 function FactRef({ id, title, onOpenFact }: { id: string; title?: string; onOpenFact?: (id: string) => void }) {
   return (
     <a
@@ -518,12 +485,6 @@ function FactRef({ id, title, onOpenFact }: { id: string; title?: string; onOpen
   )
 }
 
-/**
- * A report body either arrives as markdown or as the server's reason for
- * withholding it. 409 is the delivery gate (still generating, checks failed,
- * ledger moved since generation) — reading it as a transport failure would hide
- * the gate, so the two outcomes stay distinct here.
- */
 type ReportBody = { text: string; refused?: undefined } | { text?: undefined; refused: string }
 
 function ReportSheet({
@@ -563,7 +524,7 @@ function ReportSheet({
             </div>
           )}
         </SheetHeader>
-        {/* Discard cached content as soon as the report or its status changes. */}
+        { }
         {report && (
           <ReportSheetBody
             key={`${report.id}:${report.status}`}
@@ -594,7 +555,6 @@ function ReportSheetBody({ report, onOpenFact }: { report: ReportMeta; onOpenFac
     }
   }, [report.id, report.status])
   const failedChecks = (report.checks ?? []).filter((c) => !c.ok)
-  // Only a ready report has findings.json readable.
   const findings = useLoad<ReportFinding[]>(
     () => report.status === 'ready' ? api.reportFindings(report.id) : Promise.resolve([]),
     [report.id, report.status],
@@ -804,8 +764,6 @@ function ReportCitationItem({
                 {review.notes ? (
                   <span className="saker-break basis-full text-xs leading-relaxed text-ink-3">{review.notes}</span>
                 ) : review.verdict === 'pass' && !review.diagnostic ? (
-                  // A pass with no notes/proof states no basis. The record is
-                  // still the verdict; the gap is shown as a gap, never filled in.
                   <span className="saker-break basis-full text-xs leading-relaxed text-warning">
                     依据缺口：这次 pass 没有写理由或证明。
                   </span>
@@ -831,8 +789,6 @@ function ReportCitationItem({
   )
 }
 
-/** The verdict stays a word (`pass` / `needs_evidence` / `reject`): the badge
- *  adds the operator-facing translation but never replaces the recorded value. */
 function reviewVerdictWord(review: ReviewRecord): string {
   return `${review.verdict}（${statusLabel(review.verdict)}）`
 }

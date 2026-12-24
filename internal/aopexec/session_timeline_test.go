@@ -1,17 +1,5 @@
 package aopexec
 
-// A session timeline read must say when it did not confirm the end of the
-// timeline. Before this file, pageSessionTimeline reported complete=false at the
-// page bound but sessionTimeline dropped that flag: a fake hub answering one
-// synthetic event per page with a cursor that kept moving produced 40 pages and
-// an empty error, and rebuildFromHistory then wrote those pages as the whole
-// history file. The page bound is not an event count, so neither the page count
-// nor the pages' total can be presented as "超过 N 个事件".
-//
-// The four answers are kept apart here: the host said this was the last page
-// (complete, possibly empty); the page bound was reached with no last page; the
-// cursor did not advance; and the read itself failed.
-
 import (
 	"context"
 	"errors"
@@ -32,16 +20,12 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// timelinePage is one synthetic ListEvents answer for the fake hub below.
 type timelinePage struct {
 	events     int
-	nextCursor string // "" tells the caller this was the last page
-	errStatus  int    // non-zero answers an HTTP error instead
+	nextCursor string
+	errStatus  int
 }
 
-// fakeTimelineHub answers ListEvents the way the forked hub does on the wire:
-// a Connect unary POST carrying protojson, one page per call. It counts calls so
-// a test can prove the page bound, not an event count, ended the read.
 func fakeTimelineHub(t *testing.T, answer func(page int, afterCursor string) timelinePage) (*httptest.Server, *int32) {
 	t.Helper()
 	var calls int32
@@ -82,12 +66,8 @@ func fakeTimelineHub(t *testing.T, answer func(page int, afterCursor string) tim
 	return server, &calls
 }
 
-// A capped timeline is reported as incomplete with its reason, and no pages are
-// handed back as if they were the timeline.
 func TestTimelineReadReachingThePageBoundIsNotComplete(t *testing.T) {
 	server, calls := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
-		// One event per page and the cursor keeps moving: the hub never says
-		// "last page", so the read can only stop at the page bound.
 		return timelinePage{events: 1, nextCursor: "cursor-" + itoa(page+1)}
 	})
 	client := aop.New(server.URL, "tok")
@@ -106,13 +86,11 @@ func TestTimelineReadReachingThePageBoundIsNotComplete(t *testing.T) {
 	if got := int(atomic.LoadInt32(calls)); got != sessionTimelineMaxPages {
 		t.Fatalf("ListEvents calls = %d, want the page bound %d", got, sessionTimelineMaxPages)
 	}
-	// The reason names the page bound, never a derived event total.
 	if !strings.Contains(err.Error(), "页") || strings.Contains(err.Error(), "20000") {
 		t.Fatalf("error = %v, want the page bound as the reason, not an event count", err)
 	}
 }
 
-// A last page is complete, and the events are returned unchanged.
 func TestTimelineReadConfirmsTheLastPage(t *testing.T) {
 	server, _ := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
 		switch page {
@@ -132,7 +110,6 @@ func TestTimelineReadConfirmsTheLastPage(t *testing.T) {
 	}
 }
 
-// An empty complete answer is "the session has no events", not a failed read.
 func TestTimelineReadEmptyIsComplete(t *testing.T) {
 	server, _ := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
 		return timelinePage{}
@@ -147,8 +124,6 @@ func TestTimelineReadEmptyIsComplete(t *testing.T) {
 	}
 }
 
-// A read failure is its own answer: sessions are not reported as empty because
-// the hub was unreachable.
 func TestTimelineReadFailureIsNotAnEmptyTimeline(t *testing.T) {
 	server, _ := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
 		return timelinePage{errStatus: http.StatusInternalServerError}
@@ -163,14 +138,8 @@ func TestTimelineReadFailureIsNotAnEmptyTimeline(t *testing.T) {
 	}
 }
 
-// A cursor that does not advance cannot be read to the end. The aop client
-// already rejects it; the executor must not translate that into "complete" or
-// into a partial timeline.
 func TestTimelineCursorThatDoesNotAdvanceIsNotComplete(t *testing.T) {
 	server, _ := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
-		// The first page advances the read; every later page answers the same
-		// next cursor the request asked after, so the host did not move the read
-		// forward and the end was never confirmed.
 		if afterCursor == "" {
 			return timelinePage{events: 1, nextCursor: "cursor-1"}
 		}
@@ -189,9 +158,6 @@ func TestTimelineCursorThatDoesNotAdvanceIsNotComplete(t *testing.T) {
 	}
 }
 
-// The rebuild wrapper refuses a partial timeline before it touches the history
-// file. A prior file at the same path is what a later reader would load, so the
-// failed read must leave it byte-for-byte unchanged.
 func TestHistoryRebuildLeavesTheHistoryFileUntouchedWhenTheReadIsIncomplete(t *testing.T) {
 	server, _ := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
 		return timelinePage{events: 1, nextCursor: "cursor-" + itoa(page+1)}
@@ -222,8 +188,6 @@ func TestHistoryRebuildLeavesTheHistoryFileUntouchedWhenTheReadIsIncomplete(t *t
 	}
 }
 
-// An empty complete timeline is a distinct answer from a failed read, and the
-// rebuild reports it rather than silently starting a fresh history.
 func TestHistoryRebuildNamesAnEmptyTimeline(t *testing.T) {
 	server, _ := fakeTimelineHub(t, func(page int, afterCursor string) timelinePage {
 		return timelinePage{}
@@ -249,9 +213,6 @@ func itoa(n int) string {
 	return string(digits[i:])
 }
 
-// readProtojsonBody decodes a Connect JSON request. It reports false for an
-// empty or invalid body so the fake hub answers a rejection instead of treating
-// it as an empty page.
 func readProtojsonBody(r *http.Request, out proto.Message) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil || len(raw) == 0 {

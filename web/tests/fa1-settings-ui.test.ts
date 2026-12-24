@@ -1,6 +1,3 @@
-// Settings surface: one tab stop for the tablist, autofill/input hints on the
-// credential and address-like fields, and submit-time validation that marks the
-// field instead of only showing a payload-level error.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -18,8 +15,6 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 
 before(async () => {
-  // The settings page now contains a Switch; Radix reads `HTMLFormElement`
-  // directly, and react-test-renderer has no DOM to provide it.
   installFormElementShim()
   server = await createTestServer({ root: fileURLToPath(new URL('..', import.meta.url)) })
   SettingsPage = (await server.ssrLoadModule('/src/views/Settings.tsx')).SettingsPage
@@ -65,7 +60,6 @@ async function mountSettings(saved: Record<string, unknown> = {}, egress: Record
   return settings
 }
 
-/** Text under one rendered component, for finding a callout by its sentence. */
 function renderedText(node: any): string {
   if (typeof node === 'string') return node
   return ((node?.children ?? []) as any[]).map(renderedText).join('')
@@ -76,8 +70,6 @@ function button(label: string) {
 }
 
 test('settings shows saved gateway and proxy configuration', async () => {
-  // Gateway settings already reached the host, but the page had no way to
-  // distinguish an enabled instance or a selected proxy from an empty file.
   await mountSettings({ gateway: { instances: 2, enabled: 1, proxy_configured: true } })
   const page = JSON.stringify(renderer!.toJSON())
   assert.match(page, /工具 API 网关/)
@@ -87,10 +79,6 @@ test('settings shows saved gateway and proxy configuration', async () => {
 })
 
 test('the gateway panel edits masked YAML and applies it', async () => {
-  // The card used to be read-only while the harness section could only be
-  // changed by hand-editing cyber.yaml. Exercise the editor and the save
-  // outcome: a changed gateway section is read at scan start, so the notice
-  // must be the restart, not a false "online".
   const document = "gateway:\n  fofa:\n    base_url: https://gw.test/fofa\n    key: '***'\ncyberhub:\n  proxy: office\n"
   const original = await mountSettings({
     gateway: { instances: 1, enabled: 1, proxy_configured: true, editable: true, document },
@@ -132,8 +120,6 @@ test('a rejected gateway document shows the server reason', async () => {
 })
 
 test('guardrail settings can save a judge and display the saved outcome', async () => {
-  // The settings page previously exposed only the read-only summary even when
-  // the operator needed to enable a judge. Exercise the form and API boundary.
   const original = await mountSettings({ guardrail_editable: true, guardrail: { provider: 'none', configured: false } })
   await act(async () => renderer!.root.findAllByType('select').find(node => node.props['aria-label'] === '审批裁判')!.props.onChange({ target: { value: 'llm' } }))
   assert.ok(renderer!.root.findAllByType('input').some(node => node.props.name === 'llm_model'))
@@ -167,7 +153,6 @@ test('a detected model can be selected before explicitly saving it', async () =>
   await act(async () => button('检测连接').props.onClick())
   const option = () => renderer!.root.findAllByType('button').find(node =>
     node.findAllByType('span').some(label => label.children.includes('gateway/second')))!
-  // The catalogue used to render joined text, with no way to use a result.
   assert.ok(option())
   await act(async () => option().props.onClick())
   assert.equal(option().props['aria-pressed'], true)
@@ -179,8 +164,6 @@ test('a detected model can be selected before explicitly saving it', async () =>
 })
 
 test('draft catalogue works before picking a model and limits the rendered rows', async () => {
-  // A blank model used to require a save first. Large catalogues rendered a
-  // button for every entry and made subsequent keystrokes expensive.
   await mountSettings({ model: '', api_key_set: false, configured: false, provider: undefined })
   const requests: any[] = []
   api.models = async (draft: any) => {
@@ -205,7 +188,6 @@ test('draft catalogue works before picking a model and limits the rendered rows'
 })
 
 test('slow inference leaves the catalogue and form usable and stale results cannot win', async () => {
-  // Check and list used to serialize and lock every input until both finished.
   await mountSettings()
   let finish!: (answer: any) => void
   let signal!: AbortSignal
@@ -226,7 +208,6 @@ test('slow inference leaves the catalogue and form usable and stale results cann
 })
 
 test('inference can succeed before the catalogue and changing endpoints cancels the list', async () => {
-  // A completed check belongs to one model, a list belongs to one endpoint.
   await mountSettings()
   let finish!: (answer: any) => void
   let signal!: AbortSignal
@@ -245,7 +226,6 @@ test('inference can succeed before the catalogue and changing endpoints cancels 
 })
 
 test('a list failure does not erase a successful draft check', async () => {
-  // Gateways can answer inference even when they do not offer /models.
   await mountSettings()
   api.models = async () => { throw new Error('catalogue unavailable') }
   api.checkModel = async () => ({available:true,returned_model:'alias-1'})
@@ -255,8 +235,6 @@ test('a list failure does not erase a successful draft check', async () => {
 })
 
 test('cancelling both probes leaves the same draft ready for another check', async () => {
-  // A cancelled fetch may complete after a replacement check. Neither its
-  // value nor its completion handler can reset the newer request.
   await mountSettings()
   const signals: AbortSignal[] = []
   const pending = (_: unknown, options: any) => {
@@ -283,8 +261,6 @@ test('a failed online apply displays the model that was already saved', async ()
       settings: { ...original, model: 'stored-model' },
     })
   }
-  // The request may fail after writing to disk. The draft should be reconciled
-  // with the persisted model while the runtime failure remains visible.
   const field = () => renderer!.root.findByProps({ 'aria-label': '模型名称' })
   await act(async () => field().props.onChange({ target: { value: 'stored-model' } }))
   await act(async () => button('保存并应用').props.onClick())
@@ -314,8 +290,6 @@ test('saving model settings preserves drafts in initially empty settings fields'
   api.saveSettings = async (patch: { model: string }) => ({ ...original, model: patch.model })
   const field = (label: string) => renderer!.root.findAllByProps({ 'aria-label': label }).find((node) => typeof node.type === 'string')!
   const draft = '{"local":{"command":"local-preview"}}'
-  // Blank stored values are valid baselines. Refreshing settings after a save
-  // used to treat them as unloaded and replace unsaved changes in other cards.
   await act(async () => {
     field('MCP 服务器 JSON').props.onChange({ target: { value: draft } })
     field('捕获保留上限（MiB）').props.onChange({ target: { value: '4096' } })
@@ -330,8 +304,6 @@ test('the settings tablist has one tab stop and arrow keys move it with the pane
   await mountSettings()
   const list = renderer!.root.findByProps({ role: 'tablist' })
   const tabs = () => renderer!.root.findAll((node) => node.type === 'button' && node.props.role === 'tab')
-  // The old model panel buried the instance defaults below unrelated forms.
-  // Every tab must point at its own mounted panel, including the new middle one.
   assert.equal(tabs().length, 3)
   for (const tab of tabs()) {
     const panel = renderer!.root.findByProps({ id: tab.props['aria-controls'] })
@@ -389,11 +361,6 @@ test('an invalid model-number draft is caught before the request and marked on t
   assert.equal(writes[0].context_window, 128000)
 })
 
-// A number input reports text it cannot parse ("384,000") as an empty value
-// with validity.badInput. The field looked typed, the draft never moved, and
-// the save button stayed off without a reason (operator, 2026-12-11). With a
-// saved value the empty draft is a change, so saving would have cleared the
-// field while the box still showed the number.
 test('an unparseable number is named on its field and never saved as a cleared value', async () => {
   const writes: any[] = []
   api.saveSettings = async (body: any) => { writes.push(body); return { ...body, api_key_set: true, configured: true } }
@@ -405,7 +372,6 @@ test('an unparseable number is named on its field and never saved as a cleared v
   await act(async () => { await button('保存并应用').props.onClick() })
   assert.equal(writes.length, 0, 'a box showing "384,000" must not be saved as an empty limit')
 
-  // The comma goes away: the value arrives and the error clears with it.
   await act(async () => { field().props.onChange({ target: { value: '384000', validity: { badInput: false } } }) })
   assert.equal(field().props['aria-invalid'], undefined)
   await act(async () => { await button('保存并应用').props.onClick() })
@@ -413,9 +379,6 @@ test('an unparseable number is named on its field and never saved as a cleared v
   assert.equal(writes[0].max_tokens, 384000)
 })
 
-// The hints said a blank value is "left to the gateway". A blank output limit
-// is the harness's default and a blank window is looked up in the harness's own
-// model table; the gateway is not asked for either (operator, 2026-12-11).
 test('the connection number hints attribute a blank value to the harness, not the gateway', async () => {
   await mountSettings()
   const page = JSON.stringify(renderer!.toJSON())
@@ -443,9 +406,6 @@ test('runtime concurrency rejects an out-of-range value and focuses the field', 
 })
 
 test('the egress panel separates the saved selection from the probe', async () => {
-  // Two different questions: what is configured (an instance or a URL) and
-  // whether this machine can still get out through it. A failed probe is a
-  // measurement, not a configuration error.
   await mountSettings(
     { gateway: { instances: 1, enabled: 1, proxy_configured: true, editable: true, document: "gateway:\n  office:\n    kind: clash\n    url: '***'\ncyberhub:\n  proxy: office\n" } },
     {
@@ -466,8 +426,6 @@ test('the egress panel flags a selection the scan would reject', async () => {
 })
 
 test('a check that cannot run is a warning, not a red egress', async () => {
-  // The distinction is the point of probe_error: the check did not reach the
-  // network, so a destructive callout would claim a measurement nobody made.
   await mountSettings({}, {
     mode: 'direct', configured: false, capture: true,
     probe_error: '本机宿主没有可用的 scan 二进制',
@@ -489,8 +447,6 @@ test('a config the scan refuses cannot be probed from the panel', async () => {
 })
 
 test('the model protocol is a choice, not free text', async () => {
-  // A typed protocol let a typo reach the harness; the supported protocols are
-  // openai and anthropic, and the field is now a select with an explicit name.
   await mountSettings({ provider: 'anthropic' })
   const inputs = renderer!.root.findAllByType('input')
   assert.equal(inputs.some(node => node.props['aria-label'] === '模型接口协议'), false, 'protocol must not be a text input')
@@ -499,11 +455,6 @@ test('the model protocol is a choice, not free text', async () => {
 })
 
 test('every select label is inside a select group', async () => {
-  // Radix throws "`SelectLabel` must be used within `SelectGroup`", and a
-  // closed SelectContent still renders its children into a hidden fragment —
-  // so an ungrouped label takes the whole settings page down on mount. The
-  // node renderer does not mount that fragment, which is why only the browser
-  // caught it; this guard covers the rule statically.
   const source = await readFile(fileURLToPath(new URL('../src/views/Settings.tsx', import.meta.url)), 'utf8')
   let at = 0
   let labels = 0
@@ -518,19 +469,15 @@ test('every select label is inside a select group', async () => {
 })
 
 test('filtering project settings retains an unsaved field on the hidden card', async () => {
-  // Filtering by unmounting used to be unsafe for local form state. A search
-  // must leave the original value and dirty marker intact without making a write.
   await mountSettings({}, undefined, [
     { id: 'alpha', name: '甲', running: 0, max_runs: 1, max_runs_effective: 1 },
     { id: 'beta', name: '乙', running: 0, max_runs: 1, max_runs_effective: 1 },
   ])
   await act(async () => button('项目设置').props.onClick())
-  // No instance default supplied: do not present this as explicit zero (uncapped).
   assert.match(renderedText(renderer!.root), /跟随实例（未读取）/)
   const field = (label: string) => renderer!.root.findAllByType('input').find(n => n.props['aria-label'] === label)!
   await act(async () => field('甲 的执行者并发').props.onChange({ target: { value: '3' } }))
   await act(async () => field('筛选项目设置').props.onChange({ target: { value: 'BETA' } }))
-  // A tab change must retain both the search and the hidden card's draft.
   await act(async () => button('运行默认值').props.onClick())
   await act(async () => button('模型连接').props.onClick())
   await act(async () => button('项目设置').props.onClick())
@@ -540,10 +487,6 @@ test('filtering project settings retains an unsaved field on the hidden card', a
   assert.equal(field('甲 的执行者并发').props.value, '3')
 })
 
-// The settings save is one atomic manifest write server-side now; when that
-// write fails the answer is a 500 with the storage reason (not 404). The card
-// must keep the operator's draft, keep the "未保存" marker and show that
-// reason, so the same save can be retried instead of silently reverting.
 test('a failed project settings save keeps the draft and shows the server reason', async () => {
   await mountSettings({}, undefined, [
     { id: 'alpha', name: '甲', running: 0, max_runs: 1, max_runs_effective: 1 },
@@ -558,15 +501,12 @@ test('a failed project settings save keeps the draft and shows the server reason
   }
   await act(async () => button('保存项目设置').props.onClick())
 
-  // The draft the operator typed is still there (not rolled back to 1), the
-  // dirty marker remains, and the server's reason is visible.
   assert.equal(field('甲 的执行者并发').props.value, '3')
   assert.match(renderedText(renderer!.root), /保存失败：项目设置未保存（两个字段都没有写入）：rename project\.json\.tmp: Access is denied\./)
   assert.match(renderedText(renderer!.root), /未保存/)
 })
 
 test('only mount the open project page and keep drafts across pages', async () => {
-  // Opening model settings used to construct every hidden project form.
   await mountSettings({}, undefined, Array.from({ length: 25 }, (_, i) => ({
     id: 'p' + i, name: '项目' + i, running: 0, max_runs: 1, max_runs_effective: 1,
   })))

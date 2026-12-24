@@ -32,17 +32,11 @@ const browserResult = {
 }
 
 export function Access({ inbox, onOpenInbox }: {
-  /** The shell's inbox poll. It used to be a second read of the same endpoint at
-   *  its own cadence (8s while a record was open, else 15s); one source now feeds
-   *  the rail badge, the overview card and this page's focused/history records. */
   inbox: AsyncState<OperatorInbox>
   onOpenInbox: (requestID?: string) => void
 }) {
   const list = usePoll(api.access, 4000)
   const waiting = usePoll(api.operatorRequests, 4000)
-  // Deep link from the inbox: ?view=access&id=<request>. The authorization
-  // record lives in the same read the inbox uses, so an id that names nothing
-  // current degrades to "not found" instead of showing the first row.
   const location = useConsoleLocation()
   const focusedID = location.searchParams.get('id') ?? ''
   const handoffID = location.searchParams.get('handoff')
@@ -50,14 +44,8 @@ export function Access({ inbox, onOpenInbox }: {
   useEffect(() => {
     if (hasHandoff) document.getElementById('focused-handoff')?.focus()
   }, [handoffID, hasHandoff])
-  // The inbox read is the shell's (passed in), not a page-owned poll. It serves
-  // the ?id= record and the recently closed requests whose status and
-  // resolution disagree; the pending requests list below has its own poll.
   const focusedRequest = findAuthorization(inbox.data, focusedID)
   const focusedOverlap = focusedRequest ? authorizationOverlap(focusedRequest) : undefined
-  // Closed requests the ledger records inconsistently (dismissed while the work
-  // resumed, or a body that claims delivery while the status says pending).
-  // Same judgement function as the record view — one explanation, not two.
   const recentOverlaps = (inbox.data?.recent ?? []).filter(
     (request) => authorizationOverlap(request).contradicts,
   )
@@ -75,9 +63,6 @@ export function Access({ inbox, onOpenInbox }: {
   const [busy, setBusy] = useState('')
   const operation = useRef(false)
   const [notice, setNotice] = useState<{ id: string; summary: string; output?: string; error?: boolean }>()
-  // The focused authorization request is disposed of here, not on the overview
-  // page. Its busy/receipt state is keyed by request id: the detail can be
-  // reopened on another row while a response is still in flight.
   const [resolveBusy, setResolveBusy] = useState('')
   const [resolveReceipt, setResolveReceipt] = useState<{ id: string; error: boolean; text: string }>()
   const [handoffReceipt, setHandoffReceipt] = useState('')
@@ -156,12 +141,6 @@ export function Access({ inbox, onOpenInbox }: {
     })
   }
 
-  // The authorization detail used to offer only "去概览收件箱处理": the record
-  // was on screen but the write lived on another page. This is the same contract
-  // the overview card uses — one "标记已处理" bookkeeping write whose resolution
-  // is a free-form operator note. It closes the row for the operator; it does
-  // not notify the commander, approve a tool call, or start any work. The server
-  // still owns who may resolve the row.
   async function resolveFocusedRequest(request: AuthorizationRequest) {
     if (resolveBusy) return
     if (!await confirm({
@@ -205,8 +184,6 @@ export function Access({ inbox, onOpenInbox }: {
           variant="outline"
           aria-label="刷新访问与交接"
           onClick={refresh}
-          // A background poll's own "refreshing" must not swallow the manual
-          // click; only a first load blocks it.
           disabled={list.loading || waiting.loading}
         >
           <RefreshCw className={refreshing ? 'h-3.5 w-3.5 motion-safe:animate-spin' : 'h-3.5 w-3.5'} /> 刷新
@@ -259,8 +236,7 @@ export function Access({ inbox, onOpenInbox }: {
                     <span className="text-xs text-ink-3">正文自带 {focusedOverlap.bodyState}</span>
                   )}
                 </div>
-                {/* Two rows from the ledger disagree with themselves; showing one
-                    side only would be a quiet edit of the record. */}
+                { }
                 {focusedOverlap && authorizationOverlapNote(focusedOverlap) && (
                   <Callout tone="warning" data-testid="access-authorization-overlap">
                     <span className="text-[12px] leading-relaxed">{authorizationOverlapNote(focusedOverlap)}</span>
@@ -490,9 +466,7 @@ export function Access({ inbox, onOpenInbox }: {
           </section>
         </div>
 
-        {/* Secondary: a closed request is not work waiting on the operator, so it
-            sits below 待你处理 — but an inconsistent pair is still shown, because
-            the operator's next decision may depend on knowing the work resumed. */}
+        { }
         {recentOverlaps.length > 0 && (
           <Panel
             data-testid="access-recent-overlaps"
@@ -606,8 +580,6 @@ function OperatorCard({ item, focused, entries, disabled, onPrepare, onSubmit }:
       await onSubmit(async () => {
         const current = await api.access()
         const browsers = current.filter(entry => references.includes(entry.id) && entry.kind === 'browser')
-        // A held second browser used to leave the first one released even
-        // though the receipt was blocked by the second lease.
         const blocked = browsers.find(entry => entry.lease && !canOperateBrowser(entry))
         if (blocked) throw new Error(`「${blocked.name}」：${browserOccupancyLabel(blocked)}。请在浏览器现场处理后再提交。`)
         for (const entry of browsers) {

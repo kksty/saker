@@ -15,9 +15,6 @@ import (
 	"github.com/kksty/saker/internal/testutil"
 )
 
-// coverageTestServer builds a real project server over a temp ledger. The mux
-// is the project surface without the auth gate, so these tests exercise the
-// route contract, not credentials.
 func coverageTestServer(t *testing.T) (*store.Store, *httptest.Server) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
@@ -32,8 +29,6 @@ func coverageTestServer(t *testing.T) (*store.Store, *httptest.Server) {
 	return st, srv
 }
 
-// coverageTestGet reads one /api/coverage response. Non-200 bodies still carry
-// an error; the caller asserts on the status.
 func coverageTestGet(t *testing.T, srv *httptest.Server, query string) (int, coverageListResponse) {
 	t.Helper()
 	res, err := http.Get(srv.URL + "/api/coverage" + query)
@@ -50,9 +45,6 @@ func coverageTestGet(t *testing.T, srv *httptest.Server, query string) (int, cov
 	return res.StatusCode, out
 }
 
-// coverageTestAddScopeFacts records count endpoint cells on one host; the first
-// tested of them carry a result tag and one preserved evidence row. This is the
-// "3 discovered, 1 tested" shape the coverage package already defines.
 func coverageTestAddScopeFacts(t *testing.T, st *store.Store, intentID string, count, tested int) {
 	t.Helper()
 	seen := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -87,9 +79,6 @@ func coverageTestAddScopeFacts(t *testing.T, st *store.Store, intentID string, c
 	}
 }
 
-// TestCoverageEmptyLedgerIsZeroNotAnError pins the honest empty answer: the
-// projection exists even before any fact does, so the page can say "no cells"
-// instead of treating an empty ledger as a failed read.
 func TestCoverageEmptyLedgerIsZeroNotAnError(t *testing.T) {
 	_, srv := coverageTestServer(t)
 
@@ -114,9 +103,6 @@ func TestCoverageEmptyLedgerIsZeroNotAnError(t *testing.T) {
 	}
 }
 
-// TestCoverageThreeCellsOneTested is the basic projection contract: default
-// layer blind, the summary always describes the whole scope, and layer picks
-// which cells are paged.
 func TestCoverageThreeCellsOneTested(t *testing.T) {
 	st, srv := coverageTestServer(t)
 	coverageTestAddScopeFacts(t, st, "", 3, 1)
@@ -164,9 +150,6 @@ func TestCoverageThreeCellsOneTested(t *testing.T) {
 	}
 }
 
-// TestCoverageLimitPaging reproduces the paging boundary: the page holds the
-// requested layer rows, next_cursor advances by exactly the page size, and the
-// summary stays whole-scope instead of shrinking to the visible page.
 func TestCoverageLimitPaging(t *testing.T) {
 	st, srv := coverageTestServer(t)
 	coverageTestAddScopeFacts(t, st, "", 5, 0)
@@ -207,9 +190,6 @@ func TestCoverageLimitPaging(t *testing.T) {
 	}
 }
 
-// TestCoverageIntentFilter keeps the projection to one direction's facts and
-// the evidence they cite. The whole-project read must stay untouched, and an
-// unknown intent id is a 404 instead of a silently empty denominator.
 func TestCoverageIntentFilter(t *testing.T) {
 	st, srv := coverageTestServer(t)
 	a, err := st.CreateIntent(model.Intent{Title: "方向 A"})

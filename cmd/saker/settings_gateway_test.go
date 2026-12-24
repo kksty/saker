@@ -37,9 +37,6 @@ func settingsGatewayGet(t *testing.T, h *hub) settingsGatewayJSON {
 	return got
 }
 
-// The gateway panel edits the same section the scan loads. The read must carry
-// the masked YAML (so instances can be added or disabled) and never a stored
-// credential.
 func TestSettingsGETExposesEditableGatewayDocument(t *testing.T) {
 	h := settingsHubWith(t, `gateway:
   fofa:
@@ -67,8 +64,6 @@ cyberhub:
 	}
 }
 
-// A save keeps the masked credential, rewrites only the edited fields, and
-// reports the restart the scan-start-only section needs.
 func TestSettingsPUTGatewaySavesAndReportsRestart(t *testing.T) {
 	h := settingsHubWith(t, `gateway:
   fofa:

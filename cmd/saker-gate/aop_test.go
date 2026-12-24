@@ -1,11 +1,5 @@
 package main
 
-// The gate step is a thin policy layer over buildinfo.CheckAOPProto: a
-// consistent tree continues, a mismatch fails with the fix command, and a
-// missing harness checkout becomes a recorded skip. These tests pin that
-// mapping on throwaway directories so the gate's fail/skip contract cannot
-// regress while the comparison itself stays covered by the buildinfo tests.
-
 import (
 	"errors"
 	"fmt"
@@ -17,9 +11,6 @@ import (
 	"github.com/kksty/saker/internal/buildinfo"
 )
 
-// gateFixtureContent is a minimal generated-file stand-in for the current pair
-// set; the buildinfo tests own the comparison semantics. The core/types files
-// keep their upstream package name; every other fixture uses a neutral one.
 func gateFixtureContent(file buildinfo.AOPProtoFile) []byte {
 	pkg := "fixture"
 	if strings.HasPrefix(file.Name, "types/") {
@@ -37,7 +28,6 @@ func gateFixtureContent(file buildinfo.AOPProtoFile) []byte {
 	return []byte(b.String())
 }
 
-// writeGateFixture writes a consistent saker root and harness checkout.
 func writeGateFixture(t *testing.T, root, harnessDir string) {
 	t.Helper()
 	write := func(base, rel string, data []byte) {

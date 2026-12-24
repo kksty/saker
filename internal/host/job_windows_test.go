@@ -12,13 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The point of the job object is that the OS kills the children when the job
-// handle closes — no signal from us, no cleanup code of ours running. That is
-// exactly the case an exe swap creates: saker is killed with taskkill /F, so the
-// only thing that can stop the Hub and scan node is the job.
 func TestClosingTheJobKillsAssignedChildren(t *testing.T) {
 	if os.Getenv("SAKER_JOB_HELPER") == "1" {
-		// Child mode: live until the OS kills us.
 		time.Sleep(60 * time.Second)
 		os.Exit(0)
 	}
@@ -47,8 +42,6 @@ func TestClosingTheJobKillsAssignedChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Absence window: while the job is open the child must stay alive, otherwise
-	// this test would pass for the wrong reason (a child that died on its own).
 	select {
 	case <-done:
 		t.Fatal("child exited before the job was closed")
@@ -68,9 +61,6 @@ func TestClosingTheJobKillsAssignedChildren(t *testing.T) {
 	}
 }
 
-// guardChild is what the real launch path calls. This asserts the child actually
-// appears in the process-wide job: if assignment silently failed, the leak would
-// be back and nothing else in the suite would notice.
 func TestGuardChildAssignsIntoTheProcessJob(t *testing.T) {
 	if os.Getenv("SAKER_JOB_HELPER") == "1" {
 		time.Sleep(60 * time.Second)
@@ -104,9 +94,6 @@ func TestGuardChildAssignsIntoTheProcessJob(t *testing.T) {
 	}
 }
 
-// JOBOBJECT_BASIC_ACCOUNTING_INFORMATION is not in x/sys v0.48.0; the layout is
-// the documented one (four LARGE_INTEGERs then four DWORDs). Only
-// ActiveProcesses is read here.
 type jobBasicAccounting struct {
 	TotalUserTime             int64
 	TotalKernelTime           int64

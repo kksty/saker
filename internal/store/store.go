@@ -1,6 +1,3 @@
-// Package store is Saker's ledger persistence.
-//
-// All project ledgers use embedded SQLite. JSON is only a portable export format.
 package store
 
 import (
@@ -18,46 +15,27 @@ import (
 )
 
 type DB struct {
-	Notebooks     []model.Notebook        `json:"notebooks,omitempty"`
-	Routes        []model.RouteCheckpoint `json:"routes,omitempty"`
-	Instructions  []model.Instruction     `json:"instructions,omitempty"`
-	ReadEdges     []Relation              `json:"-"`
-	ReadExistence map[string]string       `json:"-"`
-	ReadRevision  uint64                  `json:"-"`
-	ContentHash   string                  `json:"-"`
-	Memory        *Memory                 `json:"memory,omitempty"`
-	Actions       []model.ExternalAction  `json:"actions,omitempty"`
-	Version       int                     `json:"version"`
-	Intents       []model.Intent          `json:"intents"`
-	Facts         []model.Fact            `json:"facts"`
-	Evidence      []model.Evidence        `json:"evidence"`
-	Goals         []model.Goal            `json:"goals"`
-	Reviews       []model.Review          `json:"reviews"`
-	Runs          []model.Run             `json:"runs"`
-	// Playbooks is project knowledge, not findings: a reusable tactic with
-	// provenance but no evidence and no review lifecycle. It is a table in the
-	// same snapshot because the ledger is one atomic state, not because a
-	// playbook is a fact — nothing in the fact paths (board counts, report,
-	// verification) reads this field (D70).
-	Playbooks []model.Playbook `json:"playbooks,omitempty"`
-	// OperatorRequests are project-level asks for the operator (authorization,
-	// blocked next step). They are control state, not findings: board/report/
-	// review never read them, and they do not enter the content digest.
+	Notebooks        []model.Notebook        `json:"notebooks,omitempty"`
+	Routes           []model.RouteCheckpoint `json:"routes,omitempty"`
+	Instructions     []model.Instruction     `json:"instructions,omitempty"`
+	ReadEdges        []Relation              `json:"-"`
+	ReadExistence    map[string]string       `json:"-"`
+	ReadRevision     uint64                  `json:"-"`
+	ContentHash      string                  `json:"-"`
+	Memory           *Memory                 `json:"memory,omitempty"`
+	Actions          []model.ExternalAction  `json:"actions,omitempty"`
+	Version          int                     `json:"version"`
+	Intents          []model.Intent          `json:"intents"`
+	Facts            []model.Fact            `json:"facts"`
+	Evidence         []model.Evidence        `json:"evidence"`
+	Goals            []model.Goal            `json:"goals"`
+	Reviews          []model.Review          `json:"reviews"`
+	Runs             []model.Run             `json:"runs"`
+	Playbooks        []model.Playbook        `json:"playbooks,omitempty"`
 	OperatorRequests []model.OperatorRequest `json:"operator_requests,omitempty"`
-	// Messages are participant-to-participant conversation. They share the
-	// atomic snapshot because idempotency and delivery state must survive a
-	// restart with the rest of the project, but they are not facts: board,
-	// report, review and coverage never read this field.
-	Messages []model.Message `json:"messages,omitempty"`
-	// MessageSeq is the read cursor's high-water mark. It is stored instead of
-	// derived from the rows because a withdrawn or swept message is deleted: a
-	// maximum over the surviving rows would rewind and a reader's `after`
-	// cursor would then skip the next message (D86).
-	MessageSeq uint64 `json:"message_seq,omitempty"`
+	Messages         []model.Message         `json:"messages,omitempty"`
+	MessageSeq       uint64                  `json:"message_seq,omitempty"`
 
-	// Documents are the three project documents the prompts are built from.
-	// Each save is a new revision of the same row, so the ledger's version
-	// history is the audit trail; no second table stores their text.
 	Documents []model.Document `json:"documents,omitempty"`
 }
 
@@ -74,45 +52,25 @@ type Store struct {
 	mu                  sync.RWMutex
 	path                string
 	db                  DB
-	// rev counts durable writes. It is the decider's "the world changed" signal
-	// for edits no count can see: a fact's title/doc/summary rewritten, a ref
-	// added, a row changed while it sat outside the board's top-N (D79). Live
-	// pulse touches (NoteEvent, ProgressRun) deliberately do not bump it — those
-	// are "still alive", not news, and waking on them would burn a round per
-	// event.
-	rev uint64
-	// Committed metadata shares copy-on-write Memory. The record indexes own
-	// the committed row bytes independently of mutable working rows in db.
-	committedRev  uint64
-	committedMeta sqliteMeta
-	// onFact is called after a write, outside the lock. The instance uses it to
-	// mirror vulnerabilities into the global library; the store itself stays
-	// project-scoped and knows nothing about the library.
-	onFact func(model.Fact, []string)
-	// onReview is called after a review record is appended, outside the lock.
-	// Reviews no longer change the fact, so the mirror needs its own hook to keep
-	// the library's review history current.
-	onReview func(model.Fact, model.Review)
+	rev                 uint64
+	committedRev        uint64
+	committedMeta       sqliteMeta
+	onFact              func(model.Fact, []string)
+	onReview            func(model.Fact, model.Review)
 }
 
-// OnFact registers a mirror hook. It runs with the store unlocked, after the
-// write is durable: a hook that reads this store would deadlock otherwise.
 func (s *Store) OnFact(fn func(model.Fact, []string)) {
 	s.mu.Lock()
 	s.onFact = fn
 	s.mu.Unlock()
 }
 
-// OnReview registers the review mirror hook. Like OnFact it runs with the store
-// unlocked, after the record is durable.
 func (s *Store) OnReview(fn func(model.Fact, model.Review)) {
 	s.mu.Lock()
 	s.onReview = fn
 	s.mu.Unlock()
 }
 
-// evidenceURIsLocked maps evidence ids to case-relative URIs. Caller holds the
-// lock.
 func (s *Store) evidenceURIsLocked(ids []string) []string {
 	if len(ids) == 0 {
 		return nil
@@ -130,27 +88,14 @@ func (s *Store) evidenceURIsLocked(ids []string) []string {
 	return out
 }
 
-// schemaVersion is the ledger layout this build writes; schemaMinReadable is
-// the oldest layout it accepts. From schema 18 on, the ledger no longer has
-// proposal rows: an executor's next step is a pending intent registered through
-// the intent path. Schema 17 ledgers may still contain proposal rows the new
-// code must not reinterpret, so they are refused rather than migrated.
 const schemaVersion = 18
 
 const schemaMinReadable = 18
 
-// CurrentSchemaVersion is the layout this build writes and accepts. It is
-// exported for fixtures that build a ledger snapshot directly: a hard-coded
-// number in a test is a silent schema claim that stops being true on the next
-// bump.
 func CurrentSchemaVersion() int { return schemaVersion }
 
 func Open(path string) (*Store, error) { return OpenSQLite(path) }
 
-// NewCode returns n lowercase base32 characters (5 random bits each) from the
-// system entropy source. Identifiers are the only consumer: each caller owns its
-// uniqueness rule (uniqueIDLocked inside a ledger, Manager.uniqueID across
-// project directories), because a random code alone cannot promise it.
 func NewCode(n int) string {
 	if n <= 0 {
 		return ""
@@ -162,20 +107,14 @@ func NewCode(n int) string {
 	if _, err := rand.Read(b[:]); err != nil {
 		panic("ledger identity entropy unavailable: " + err.Error())
 	}
-	// 8 bytes encode to 13 base32 characters, enough for the 12-character cap.
 	code := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:])
 	return strings.ToLower(code[:n])
 }
 
-// NewID is a record identity: prefix + "_" + 7 base32 characters (35 random
-// bits). Portability matters more than length here: an imported ledger keeps its
-// historical ids, which may encode a different width, and nothing parses them.
 func NewID(prefix string) string {
 	return prefix + "_" + NewCode(7)
 }
 
-// Call with the store lock held. Short identities must never overwrite a
-// surviving imported record, even in the unlikely event of a random collision.
 func (s *Store) uniqueIDLocked(prefix string) string {
 	for {
 		id := NewID(prefix)
@@ -192,20 +131,11 @@ func (s *Store) uniqueIDLocked(prefix string) string {
 	}
 }
 
-// flush must be called with the write lock held.
-//
-// Affected rows, revisions, indexes and metadata commit in one SQLite
-// transaction. A failed commit restores the last committed in-memory state.
 func (s *Store) flush(kinds ...string) error {
 	s.rev++
 	return s.flushNoRev(kinds...)
 }
 
-// flushNoRev persists without bumping the decider's change counter. Messages
-// use it: they are durable project state, but a chat line is not a change to the
-// fact/intent graph, and waking the commander once per message would burn a
-// model round for nothing (D79 defines rev as that wake signal, not a raw write
-// count).
 func (s *Store) flushNoRev(kinds ...string) error { return s.flushSQLite(kinds...) }
 
 func (s *Store) CreateIntent(in model.Intent) (model.Intent, error) {
@@ -218,15 +148,17 @@ func (s *Store) CreateIntent(in model.Intent) (model.Intent, error) {
 	return created, s.flush("intent")
 }
 
-// createIntentLocked is the one intent-creation path. Caller holds the write
-// lock and is responsible for flushing the kinds it touched.
 func (s *Store) createIntentLocked(in model.Intent) (model.Intent, error) {
+	in.ParentIntentID = strings.TrimSpace(in.ParentIntentID)
 	if err := s.applyInitialContextLocked(&in); err != nil {
 		return model.Intent{}, err
 	}
 	s.snapshotPremiseClaimsLocked(&in)
 	now := time.Now()
 	in.ID = s.uniqueIDLocked("in")
+	if err := s.validateIntentParentLocked(in.ID, in.ParentIntentID); err != nil {
+		return model.Intent{}, err
+	}
 	in.Status = model.StatusPending
 	in.CreatedAt, in.UpdatedAt = now, now
 	in = detachIntent(in)
@@ -256,8 +188,6 @@ func (s *Store) GetIntent(id string) (model.Intent, bool) {
 	return model.Intent{}, false
 }
 
-// ReopenIntent moves a parked intent back to pending. Re-opening is explicit:
-// a park is a decision, so undoing it is one too (docs/06, D9).
 func (s *Store) ReopenIntent(id string) (model.Intent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -275,14 +205,7 @@ func (s *Store) ReopenIntent(id string) (model.Intent, error) {
 		in.ParkedPremiseClaims = nil
 		in.ParkedAt = nil
 		in.StoppedBy, in.StoppedReason = "", ""
-		// A park invalidated any handoff token taken before it (ParkIntentBy
-		// drops it in the same write). Reopening returns the direction to the
-		// queue as a plain pending unit, so a leftover token — an older ledger
-		// shape, or another stop writer that did not own it — must not survive
-		// to block the next claim.
 		in.HandoffOperation = ""
-		// Reopening puts the direction back on the queue: a completion that a
-		// previous turn declared is history now, not the current state.
 		in.ClearDoneDeclared()
 		in.UpdatedAt = time.Now()
 		return detachIntent(*in), s.flush("intent")
@@ -311,16 +234,10 @@ func (s *Store) UpdateIntent(id string, fn func(*model.Intent)) (model.Intent, e
 	return model.Intent{}, fmt.Errorf("intent %s not found", id)
 }
 
-// UpdateIntentIfCurrent prepares a lifecycle transition only for the run/status
-// the caller inspected. Stale retries must not reset an already claimed run.
 func (s *Store) UpdateIntentIfCurrent(id, status, runID string, fn func(*model.Intent)) (model.Intent, bool, error) {
 	return s.updateIntentIfCurrent(id, status, runID, nil, fn)
 }
 
-// UpdateIntentIfStopped is UpdateIntentIfCurrent plus the stop actor the caller
-// inspected. A concurrent stop changes StoppedBy/StoppedReason without touching
-// status or runID; a settle that read the old row must not overwrite that
-// decision. Unmatched stop fields are a lost CAS, not an error.
 func (s *Store) UpdateIntentIfStopped(id, status, runID, stoppedBy string, fn func(*model.Intent)) (model.Intent, bool, error) {
 	return s.updateIntentIfCurrent(id, status, runID, func(in *model.Intent) bool {
 		return in.StoppedBy == stoppedBy
@@ -352,12 +269,6 @@ func (s *Store) updateIntentIfCurrent(id, status, runID string, match func(*mode
 	return model.Intent{}, false, fmt.Errorf("intent %s not found", id)
 }
 
-// UpdateIntentWhen runs fn only when allow accepts the row as it is under the
-// write lock. Guards that depend on the caller's identity or on a state another
-// writer can change between a read and a write (for example "may this caller
-// release this hold?") must be evaluated here: checking a detached snapshot and
-// then calling UpdateIntent would overwrite a stop that landed in between.
-// A refused predicate is a lost race, not an error.
 func (s *Store) UpdateIntentWhen(id string, allow func(model.Intent) bool, fn func(*model.Intent)) (model.Intent, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -386,16 +297,11 @@ func (s *Store) UpdateIntentWhen(id string, allow func(model.Intent) bool, fn fu
 func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	s.mu.Lock()
 	f = detachFact(f)
-	// Read-projection state is never persisted in the ledger.
 	f.Withheld, f.SummaryTruncated = nil, false
 	f.ID = s.uniqueIDLocked("f")
 	if f.CreatedAt.IsZero() {
 		f.CreatedAt = time.Now()
 	}
-	// DeclaredConfidence/Proof are optional declarations: empty means the
-	// writer did not declare a value and is never rewritten to observed/dynamic.
-	// A non-empty value supplied on a new row is explicit provenance; the
-	// declaration channel preserves the old value and source on updates.
 	if f.DeclaredConfidence == "" {
 		f.ConfidenceSource = ""
 	} else if f.ConfidenceSource == "" {
@@ -406,17 +312,8 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	} else if f.ProofSource == "" {
 		f.ProofSource = model.ValueSourceDeclared
 	}
-	// Withdrawal is a state change on an existing assertion, never a birth
-	// state: a new row is active and its retraction fields are empty.
 	f.RetractedAt, f.RetractedBy, f.RetractedRunID = nil, "", ""
 	f.RetractionReason, f.RetractedClaimVersion = "", 0
-	// Origin is writer-declared provenance, never inferred: an empty value stays
-	// empty and reads as unknown on the board instead of being defaulted to
-	// heuristic. A historical row that already carries "heuristic" is left as
-	// written.
-	// A new row is the first version of its assertion. The fingerprint is
-	// computed from the claim only, never from the withdrawal bookkeeping or the
-	// display title (see claimHash).
 	f.ClaimEnteredAt = nil
 	f.ClaimVersion, f.ClaimHash = 1, claimHash(f)
 	s.db.Facts = append(s.db.Facts, f)
@@ -432,20 +329,6 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	return detachFact(f), err
 }
 
-// FindFact is gone: matching explicit observations by (intent, kind, title)
-// made two real observations with the same label collapse into one row. The
-// remaining title identity belongs to a single derived note and lives in
-// FindDerivedFact (claim.go); explicit declarations resolve through
-// FindDeclaration by writer-supplied identity (D74).
-
-// UpdateFact mutates an existing row and flushes. The ID and CreatedAt stay:
-// a live fact that later gains evidence is the same fact, not a new one.
-//
-// Changing the claim itself (summary, doc, evidence, tags, proof, ...) starts a
-// new assertion version and clears a withdrawal: the retraction belonged to the
-// old assertion, and carrying it forward would let a correction hide under an
-// old "do not use" mark. Bookkeeping-only writes (source run, declaration ref,
-// display title) keep the version and the withdrawal exactly as written.
 func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) {
 	s.mu.Lock()
 	var out model.Fact
@@ -458,13 +341,7 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 		s.db.Facts[i] = detachFact(previous)
 		fn(&s.db.Facts[i])
 		row := &s.db.Facts[i]
-		// Read-projection state is never persisted in the ledger.
 		row.Withheld, row.SummaryTruncated = nil, false
-		// DeclaredConfidence/Proof are not defaulted here: an empty field stays
-		// empty, and a correction that omits the field leaves the stored value
-		// untouched (the declaration layer preserves it). An actual value change
-		// in the closure is an explicit new declaration unless the caller set a
-		// provenance source itself.
 		if row.DeclaredConfidence != previous.DeclaredConfidence {
 			if row.DeclaredConfidence == "" {
 				row.ConfidenceSource = ""
@@ -512,11 +389,6 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 	return out, err
 }
 
-// RunFactCount counts the distinct facts this run declared into the ledger
-// (Fact.SourceRunID == runID). Structured declarations commit while the run is
-// live, so this is readable before settlement; the file channel's rows carry the
-// same SourceRunID once settlement registers them, so both transports count
-// under one rule.
 func (s *Store) RunFactCount(runID string) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -529,12 +401,6 @@ func (s *Store) RunFactCount(runID string) int {
 	return len(seen)
 }
 
-// RunFacts returns the rows this run declared (Fact.SourceRunID == runID) as
-// detached copies. It exists for live readers that need the content, not just a
-// count — the evaluator stop line asks "did this run add acceptance evidence
-// since the last round". The read is scoped to one run so it never clones the
-// whole ledger. Structured declarations commit while the run is live; the file
-// channel's rows carry the same SourceRunID once settlement registers them.
 func (s *Store) RunFacts(runID string) []model.Fact {
 	if strings.TrimSpace(runID) == "" {
 		return nil
@@ -550,14 +416,6 @@ func (s *Store) RunFacts(runID string) []model.Fact {
 	return out
 }
 
-// WithdrawFact marks the current assertion withdrawn. It is a state change on an
-// existing row, never a delete: the id, the evidence and every earlier version
-// stay readable, and the change itself enters the version journal.
-//
-// The actor rules live in the API (authoring direction or operator); the store
-// enforces only what the ledger needs: a reason, an existing row, and the
-// transition itself. Repeating a withdrawal is a no-op that returns the row, so
-// a retried request cannot overwrite the first actor or reason.
 func (s *Store) WithdrawFact(id, actor, runID, reason string) (model.Fact, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -629,9 +487,6 @@ func (s *Store) AddEvidence(e model.Evidence) (model.Evidence, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Replaying a committed declaration must keep its proof identity. The same
-	// preserved bytes at the same source in one intent reuse their first
-	// admission; a new capture time belongs to the fact's observation metadata.
 	if e.Digest != "" && e.IntentID != "" {
 		for _, old := range s.db.Evidence {
 			if old.IntentID == e.IntentID && old.URI == e.URI && old.Digest == e.Digest &&
@@ -661,29 +516,10 @@ func (s *Store) AddRun(r model.Run) (model.Run, error) {
 	return detachRun(r), s.flush("run")
 }
 
-// NoteEvent updates the live pulse of a running run without flushing to disk.
-// It is called for every executor event: the board needs to see activity, but
-// a durable transaction per event would make the ledger the bottleneck. A
-// later run write persists the pulse; finish replaces Events with the harness's
-// authoritative count.
-//
-// Beyond the counter it keeps the one-line glance: the most recent *meaningful*
-// event's kind/tool/text. Usage and delta events keep the counter moving but do
-// not overwrite the glance — "still alive" is not "doing something", and a
-// board that says "usage" on every run tells the decider nothing.
-//
-// The text is clipped here, at the write: this field rides in every board
-// prompt, so it must stay a glance, not a transcript. The run_events tool
-// carries the tail for the rounds that need to look closer (D57, D71).
 func (s *Store) NoteEvent(id string, at time.Time, kind, tool, text string) {
 	s.NoteHarnessEvent(id, at, kind, tool, text, "")
 }
 
-// TouchRunEvent records a child session's activity without feeding the root
-// run's turn/tool state. A subagent event is part of the run's work (so it keeps
-// the idle reaper from killing a run whose parent turn is waiting), but its
-// turn_ended is not the parent's terminal and its tool ids are not the parent's
-// open calls. Only the pulse and the event counter move here.
 func (s *Store) TouchRunEvent(id string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -726,14 +562,10 @@ func (s *Store) NoteHarnessEvent(id string, at time.Time, kind, tool, text, call
 			}
 		}
 		if kind == "turn_started" {
-			// Persisted by the run's finish (which overwrites/flushes the row).
-			// Redelivery uses it as "messages from this instant on may be
-			// unread"; zero means the run never started a turn.
 			s.db.Runs[i].LastTurnStartedAt = &at
 		}
 		switch kind {
 		case "", "usage", "message_delta", "raw", "turn_started":
-			// Keep the previous glance.
 		default:
 			s.db.Runs[i].LastEventKind = kind
 			s.db.Runs[i].LastEventTool = tool
@@ -743,9 +575,6 @@ func (s *Store) NoteHarnessEvent(id string, at time.Time, kind, tool, text, call
 	}
 }
 
-// ObserveRun records execution metadata separately from the human-readable pulse.
-// Failures are transient until the next durable write, like NoteEvent. Session
-// identity is flushed once so communication remains attributable after restart.
 func (s *Store) ObserveRun(id, sessionID string, failed bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -766,10 +595,6 @@ func (s *Store) ObserveRun(id, sessionID string, failed bool) error {
 	return fmt.Errorf("run %s not found", id)
 }
 
-// ObserveToolResult records one tool result seen by the run's own session. It
-// is deliberately not a progress counter: a denied or blocked result is the
-// observation a dead-end note exists to preserve. The field is transient while
-// the run is live and is written with the run row at settlement, like NoteEvent.
 func (s *Store) ObserveToolResult(id string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -787,12 +612,6 @@ func (s *Store) ObserveToolResult(id string, at time.Time) {
 	}
 }
 
-// NoteRunFact records the ledger creation time of a fact this run declared. The
-// ledger-lag hint compares it with FirstObservationAt; it is the write time,
-// never the observed_at the writer supplied, so a backfilled observation time
-// cannot make an old declaration look timely. No flush: the fact write already
-// flushed the ledger, and the run row is written when it settles (the same
-// contract as NoteEvent).
 func (s *Store) NoteRunFact(runID string, at time.Time) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
@@ -814,11 +633,6 @@ func (s *Store) NoteRunFact(runID string, at time.Time) {
 	}
 }
 
-// noteRunAcceptanceLocked records acceptance evidence contributed by one run
-// (today: the goal receipt it stamped). Caller holds the write lock. It needs no
-// separate flush: the run row is written when the run settles, like the other
-// live pulse fields. The evaluator's own dry-round counter is written by the
-// session-health path, not here: it counts eval_end verdicts, not goal receipts.
 func (s *Store) noteRunAcceptanceLocked(runID string, at time.Time) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
@@ -838,10 +652,6 @@ func (s *Store) noteRunAcceptanceLocked(runID string, at time.Time) {
 	}
 }
 
-// MarkLedgerNudge records that the control plane asked this run to ledger its
-// confirmed observations. Like the other live pulse fields it is written with
-// the run row at settlement; while the run lives it is the one-per-stretch
-// guard that keeps a 30s watchdog tick from repeating the same hint.
 func (s *Store) MarkLedgerNudge(runID string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -873,8 +683,6 @@ func (s *Store) UpdateRun(id string, fn func(*model.Run)) (model.Run, error) {
 	return r, err
 }
 
-// FinishRunningRun tests ownership of the first terminal write under the same
-// lock as the write. Duplicate receipts do not flush or settle actions again.
 func (s *Store) FinishRunningRun(id string, fn func(*model.Run)) (bool, error) {
 	_, applied, err := s.updateRun(id, true, fn)
 	return applied, err
@@ -901,9 +709,6 @@ func (s *Store) updateRun(id string, runningOnly bool, fn func(*model.Run)) (mod
 	return model.Run{}, false, fmt.Errorf("run %s not found", id)
 }
 
-// RecordRunIngest stores one run's structured handoff settlement. It is not a
-// fact/intent graph change, so it uses flushNoRev and does not run UpdateRun's
-// action cleanup: replaying an old batch must not rewrite unrelated action rows.
 func (s *Store) RecordRunIngest(runID string, out model.IngestOutcome) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -917,9 +722,6 @@ func (s *Store) RecordRunIngest(runID string, out model.IngestOutcome) error {
 	return fmt.Errorf("run %s not found", runID)
 }
 
-// UpdateRunDiagnostics writes a run's diagnostic fields without treating the
-// run as settling: no action cleanup and no decider wake. Offline repair uses it
-// so replaying an old batch cannot rewrite unrelated action rows.
 func (s *Store) UpdateRunDiagnostics(id string, fn func(*model.Run)) (model.Run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -946,9 +748,6 @@ func (s *Store) GetRun(id string) (model.Run, bool) {
 	return model.Run{}, false
 }
 
-// ProgressRun records the live context pulse of a running run without flushing
-// to disk: one write per model call would make the ledger the bottleneck, and
-// the settled run is written by finish (the same contract as NoteEvent).
 func (s *Store) ProgressRun(id string, contextTokens int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -963,10 +762,6 @@ func (s *Store) ProgressRun(id string, contextTokens int) {
 	}
 }
 
-// ProgressWindow records the harness-resolved context window while the run is
-// live, without flushing: the window is constant for the run, so the first
-// report is the useful one, and the settled run is written by finish. The
-// console pressure bar needs it before the run ends (D80).
 func (s *Store) ProgressWindow(id string, window int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -979,10 +774,6 @@ func (s *Store) ProgressWindow(id string, window int) {
 	}
 }
 
-// RecordRunHandoffDone stores the commander pressure cycle's state at the end of
-// a round. It deliberately skips the decider's change counter (flushNoRev): this
-// is scheduler memory recovered after a restart, not a fact/intent graph change,
-// and waking the commander for its own bookkeeping is exactly what D79 forbids.
 func (s *Store) RecordRunHandoffDone(id string, done bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -999,7 +790,6 @@ func (s *Store) RecordRunHandoffDone(id string, done bool) error {
 	return fmt.Errorf("run %s not found", id)
 }
 
-// PublishRunObservation stores an immutable live snapshot outside the ledger.
 func (s *Store) PublishRunObservation(id string, observation *model.RunObservation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1013,14 +803,6 @@ func (s *Store) PublishRunObservation(id string, observation *model.RunObservati
 	s.liveRunObservations[id] = observation
 }
 
-// Runs returns detached copies, one per row, for the same reason Snapshot does:
-// a caller keeps the values after the lock is released while writers edit the
-// live rows in place (UpdateRun, and the instruction notice/ack paths write into
-// the row's maps directly). A shallow copy shares those maps with the ledger, so
-// a reader that marshals a run while an executor acknowledges an instruction
-// races a map write — Go turns that into `fatal error: concurrent map read and
-// map write`, which no recover catches: the whole control plane dies with every
-// project's scheduling. Detaching is the same rule detachIntent follows.
 func (s *Store) Runs() []model.Run {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1042,12 +824,6 @@ func (s *Store) Evidence() []model.Evidence {
 	return out
 }
 
-// ---- goals ----
-
-// AddGoal appends one goal. It is the plain create path the operator console
-// uses (the agent surface cannot create goals); the explicit "append a goal and
-// continue" path uses AddGoalIdempotent so a retried request finds the goal it
-// already created instead of appending a second one.
 func (s *Store) AddGoal(g model.Goal) (model.Goal, error) {
 	out, _, err := s.AddGoalIdempotent(g)
 	return out, err
@@ -1063,18 +839,10 @@ func (s *Store) Goals() []model.Goal {
 	return out
 }
 
-// PinGoal stamps the goal on the operator's evidence. Every cited fact must
-// exist, stand (not withdrawn or rejected), be an assertion rather than a note,
-// and carry its own evidence; the byte check of those originals runs in the API
-// handlers before this is called.
 func (s *Store) PinGoal(id, evidenceID, note string, from []string) (model.Goal, error) {
 	return s.PinGoalByRun(id, evidenceID, note, from, "", nil)
 }
 
-// PinGoalByRun is PinGoal with the stamp's author: the commander run that
-// completed the goal, or "" for the operator's manual pin (and for every stamp
-// written before MetByRun existed). ReopenGoal's caller uses this to decide
-// whether a session may withdraw the stamp at all.
 func (s *Store) PinGoalByRun(id, evidenceID, note string, from []string, byRun string, coverage *model.CoverageReceipt) (model.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1151,23 +919,12 @@ func (s *Store) PinGoalByRun(id, evidenceID, note string, from []string, byRun s
 		s.db.Goals[i].CompletedAt = &now
 		s.db.Goals[i].MetByRun = strings.TrimSpace(byRun)
 		s.db.Goals[i].Coverage = coverage
-		// The stamp is the explicit acceptance record; the run that wrote it
-		// contributed acceptance evidence at this moment.
 		s.noteRunAcceptanceLocked(byRun, now)
 		return markGoalReceipt(detachGoal(s.db.Goals[i]), s.db.Facts), s.flush("goal")
 	}
 	return model.Goal{}, fmt.Errorf("goal %s not found", id)
 }
 
-// ReopenGoal withdraws a stamp. Since D97 the judgement belongs to the
-// commander, and a judgement can be wrong; until this existed there was no way
-// back — the only workaround was to add another goal, which hid the mistake
-// instead of correcting it (D98). The receipt is cleared with the stamp:
-// note/from/completed_at describe a decision that no longer stands, and a
-// reason sitting next to "未达成" would read as if the goal were still met. The
-// round that made the stamp still names it in that round's decisions.jsonl.
-//
-// Only a met goal can be reopened: an open goal has no stamp to withdraw.
 func (s *Store) ReopenGoal(id string) (model.Goal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1195,8 +952,6 @@ func (s *Store) ReopenGoal(id string) (model.Goal, error) {
 	return model.Goal{}, fmt.Errorf("goal %s not found", id)
 }
 
-// cleanIDs trims, drops empties and de-duplicates while keeping the caller's
-// order: the citation list is a receipt, so it must not silently reorder.
 func cleanIDs(in []string) []string {
 	if len(in) == 0 {
 		return nil
@@ -1214,22 +969,6 @@ func cleanIDs(in []string) []string {
 	return out
 }
 
-// ---- reviews ----
-
-// ReviewFact appends one independent review record. It never changes the fact:
-// a review says who looked, at which assertion version, with what verdict and
-// notes; the row keeps its claim and its evidence. A non-zero ClaimVersion binds
-// the record to the assertion that was judged: an asynchronous verifier must
-// carry the version it started with, and a fact changed meanwhile rejects the
-// stale record (ErrReviewConflict) rather than letting a verdict on old content
-// look like a verdict on the new one. A zero version is the synchronous human
-// verdict: it is recorded under this lock, so "the assertion I judged" is
-// exactly the current row.
-//
-// The record is deliberately not a news event for the decider: a review is
-// evidence about a claim, not a change to the ledger's facts, and waking the
-// commander for it would buy a round that can only reread the same rows. The
-// mirror hook (OnReview) lets the global library show the record.
 func (s *Store) ReviewFact(r model.Review) (model.Review, error) {
 	s.mu.Lock()
 	switch r.Verdict {
@@ -1288,11 +1027,6 @@ func (s *Store) Reviews(factID string) []model.Review {
 	return out
 }
 
-// ---- playbooks ----
-
-// playbookKey is the duplicate guard: case and surrounding whitespace only.
-// Folding punctuation away made different tactics collide, the same mistake the
-// intent title guard avoids (D21, D54).
 func playbookKey(title string) string {
 	return strings.ToLower(strings.TrimSpace(title))
 }
@@ -1304,8 +1038,6 @@ func (s *Store) playbookIndexLocked(p model.Playbook) int {
 				return i
 			}
 		}
-		// An explicit identity that is not in the ledger is a new entry, even
-		// when the title matches an existing one: title is not identity.
 		return -1
 	}
 	key := playbookKey(p.Title)
@@ -1335,9 +1067,6 @@ func (s *Store) playbookIndexLocked(p model.Playbook) int {
 		}
 		return false
 	}
-	// One explicit source lineage: the write continues that row. A different
-	// source with the same title is a different tactic and must not overwrite
-	// the first one's history.
 	if len(p.FromFactIDs) > 0 {
 		for _, i := range matches {
 			if sharesSource(i) {
@@ -1346,16 +1075,11 @@ func (s *Store) playbookIndexLocked(p model.Playbook) int {
 		}
 		for _, i := range matches {
 			if len(s.db.Playbooks[i].FromFactIDs) == 0 {
-				// An unsourced candidate has no source history to lose; the first
-				// explicit citation may adopt it.
 				return i
 			}
 		}
 		return -1
 	}
-	// An unsourced write can only continue an unsourced row (or the same source
-	// run). If several independent sourced rows share the title, title is not
-	// identity enough to pick one.
 	for _, i := range matches {
 		if len(s.db.Playbooks[i].FromFactIDs) == 0 {
 			return i
@@ -1374,8 +1098,6 @@ func (s *Store) playbookIndexLocked(p model.Playbook) int {
 	return -1
 }
 
-// Playbooks returns the whole table, most recently touched first. It is a copy:
-// callers sort and filter their own view.
 func (s *Store) Playbooks() []model.Playbook {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1399,33 +1121,16 @@ func (s *Store) PlaybookByID(id string) (model.Playbook, bool) {
 	return model.Playbook{}, false
 }
 
-// UpsertPlaybook writes one entry, deduplicated by title. It returns the stored
-// row and whether the write changed anything (false means a confirmed or
-// retired row already existed and was left alone).
-//
-// The two writers are not equal. An executor declaration is a live observation
-// of the tactic and always wins: it overwrites content, promotes a candidate,
-// revives a retired row and confirms the entry. A commander nomination may only
-// create or refine a candidate; it can never rewrite a row an executor
-// confirmed, because the commander never saw the bytes (D70). Text curation is a
-// separate, explicit act (EditPlaybook).
-//
-// Every declared change to the asserted content bumps ContentVersion, and the
-// receipt the declaration appends binds that version: a later rewrite makes the
-// old receipt visibly stale on read instead of silently covering new text.
 func (s *Store) UpsertPlaybook(p model.Playbook) (model.Playbook, bool, error) {
 	row, receipt, err := s.UpsertPlaybookReceipt(p)
 	return row, receipt.Written, err
 }
 
-// PlaybookWrite separates row creation from a write to an existing row.
-// Both timestamps may be identical even when two commits are distinct.
 type PlaybookWrite struct {
 	Written bool
 	Created bool
 }
 
-// UpsertPlaybookReceipt reports the branch taken under the store lock.
 func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, PlaybookWrite, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.When = strings.TrimSpace(p.When)
@@ -1445,13 +1150,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 	if p.Origin != model.PlaybookFromExecutor {
 		p.Origin = model.PlaybookFromCommander
 	}
-	// Status is the write-time declaration only: an executor's declaration is
-	// recorded as confirmed because the writer used the tactic in this run. It is
-	// not the answer to "may this be called confirmed" — that is
-	// model.Playbook.Confirmed, re-derived on every read from the source facts.
-	// The writer cannot decide it here: the source facts may still be waiting for
-	// evidence, and the review runs later, so a source check at write time would
-	// freeze every legitimate tactic as a candidate with no way to promote it.
 	if p.Status == "" {
 		if p.Origin == model.PlaybookFromExecutor {
 			p.Status = model.PlaybookConfirmed
@@ -1467,8 +1165,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 	if idx < 0 {
 		p.FromFactVersions, p.FromFactClaims = map[string]uint64{}, map[string]uint64{}
 		p.Confirmations = nil
-		// A new row starts its content history at 0; the confirmation receipt
-		// below names that version and its digest.
 		p.ContentVersion = 0
 		s.stampPlaybookSourcesLocked(&p, p.FromFactIDs)
 		if p.ID == "" {
@@ -1489,10 +1185,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 	p.ID = cur.ID
 	switch {
 	case p.Origin == model.PlaybookFromExecutor:
-		// Same write-time declaration as the new-row branch above: the executor
-		// that used the tactic wins and the row is recorded as confirmed. Whether
-		// the sources support that label is decided on read by
-		// model.Playbook.Confirmed.
 		before := cur.ContentDigest()
 		if p.Pattern != nil {
 			cur.Pattern = p.Pattern
@@ -1508,10 +1200,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 			cur.Doc = p.Doc
 		}
 		cur.Outcome = p.Outcome
-		// A declaration that changed the asserted content is a new content
-		// version, and the receipt appended below binds that version: the
-		// executor used the new text in this run, so its sources are the new
-		// basis. The old receipt stays in the history untouched.
 		if cur.ContentDigest() != before {
 			cur.ContentVersion++
 		}
@@ -1531,7 +1219,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 		if p.RequiredTags != nil {
 			cur.RequiredTags = append([]string(nil), p.RequiredTags...)
 		}
-		// The latest nomination wins: candidates are suggestions, not decisions.
 		if p.When != "" {
 			cur.When = p.When
 		}
@@ -1547,9 +1234,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 		s.stampPlaybookSourcesLocked(cur, p.FromFactIDs)
 		cur.UpdatedAt = now
 	default:
-		// A nomination does not rewrite a confirmed or retired entry. Changing
-		// its text is an explicit curation edit (EditPlaybook), and restoring the
-		// confirmed label is the executor re-declaring the tactic.
 		return detachPlaybook(*cur), PlaybookWrite{}, nil
 	}
 	if err := s.flush("playbook"); err != nil {
@@ -1558,10 +1242,6 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 	return detachPlaybook(*cur), PlaybookWrite{Written: true}, nil
 }
 
-// stampPlaybookSourcesLocked records the provenance the write actually cited:
-// the record revision (history) and the assertion claim version (the confirmation
-// binding). Only the ids this write named are restamped; an older confirmation
-// stays tied to the versions it accepted.
 func (s *Store) stampPlaybookSourcesLocked(p *model.Playbook, ids []string) {
 	if p.FromFactVersions == nil {
 		p.FromFactVersions = map[string]uint64{}
@@ -1581,12 +1261,6 @@ func (s *Store) stampPlaybookSourcesLocked(p *model.Playbook, ids []string) {
 	}
 }
 
-// appendPlaybookConfirmationLocked appends one explicit confirmation receipt.
-// The receipt binds the source assertion versions and the content version/digest
-// of the row it confirms, so a later substantive rewrite or source correction
-// makes the old receipt visibly stale instead of silently re-used. Repeating the
-// same confirmation (same run, sources, claim versions and content) does not add
-// a duplicate row.
 func (s *Store) appendPlaybookConfirmationLocked(p *model.Playbook, at time.Time) {
 	c := model.PlaybookConfirmation{
 		At: at, Origin: p.Origin, SourceRunID: p.SourceRunID,
@@ -1620,11 +1294,6 @@ func samePlaybookConfirmation(a, b model.PlaybookConfirmation) bool {
 	return true
 }
 
-// RetirePlaybook drops an entry out of recall without deleting its text. A
-// wrong tactic is still a lesson: keeping it retired is friendlier than making
-// the same mistake again to relearn it. by and reason are recorded with the
-// entry; a zero expected time skips the version check (the operator's console
-// retires without reading a version first).
 func (s *Store) RetirePlaybook(id string, expected time.Time, by, reason string) (model.Playbook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1647,8 +1316,6 @@ func (s *Store) RetirePlaybook(id string, expected time.Time, by, reason string)
 
 var ErrPlaybookChanged = errors.New("战场知识已更新，请刷新后再操作")
 
-// DeletePlaybook is explicit operator curation. It never removes source facts
-// or independently published world knowledge, and does not wake a model.
 func (s *Store) DeletePlaybook(id string, updatedAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1715,8 +1382,6 @@ func mergeIDs(a, b []string) []string {
 	return out
 }
 
-// ---- point reads ----
-
 func (s *Store) FactByID(id string) (model.Fact, bool) {
 	f, _, ok := s.FactVersion(id)
 	return f, ok
@@ -1736,16 +1401,11 @@ func (s *Store) FactVersion(id string) (model.Fact, uint64, bool) {
 func (s *Store) EvidenceByID(id string) (model.Evidence, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	// Evidence is part of the record index (memory.go visitKinds), so a point
-	// read is the same map lookup FactVersion uses. The old scan was O(n): with
-	// 100k rows the last row took ~273µs while the first stayed ~35µs.
 	if r, ok := s.records[recordKey("evidence", id)]; ok {
 		if e, ok := r.value.(model.Evidence); ok {
 			return detachEvidence(e), true
 		}
 	}
-	// A store constructed without initRecords still serves reads: keep the
-	// linear fallback rather than answering "not found" for a live row.
 	for _, e := range s.db.Evidence {
 		if e.ID == id {
 			return detachEvidence(e), true
@@ -1754,8 +1414,6 @@ func (s *Store) EvidenceByID(id string) (model.Evidence, bool) {
 	return model.Evidence{}, false
 }
 
-// SearchFacts is the "depth by query" path: the board never carries the full
-// text, so looking something up is an explicit act with an explicit limit.
 func (s *Store) SearchFacts(q, kind string, limit int) []model.Fact {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1783,11 +1441,6 @@ func (s *Store) SearchFacts(q, kind string, limit int) []model.Fact {
 	return out
 }
 
-// Snapshot returns a detached copy of the ledger. It must be a copy, not a
-// slice of the live DB: writers mutate rows in place under the lock
-// (UpdateFact, UpdateIntent, UpdateRun, RetirePlaybook), so handing the live
-// slices to a caller that reads them without the lock is a data race and a
-// torn read — and every caller here (board, prompt, report) does exactly that.
 func (s *Store) Snapshot() DB {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1801,9 +1454,6 @@ func (s *Store) Snapshot() DB {
 	return out
 }
 
-// ProjectSessionFacts caps a frozen read at the current visibility of each
-// assertion. A row whose current claim is unchanged and still active keeps its
-// text; withdrawn, missing or re-stated rows are redacted to placeholders.
 func (s *Store) ProjectSessionFacts(facts []model.Fact) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1831,9 +1481,6 @@ func (s *Store) ProjectSessionFacts(facts []model.Fact) {
 	}
 }
 
-// clone copies the top-level slices. Row values never share mutable state with
-// the live DB: writers replace rows wholesale (a new Tags/EvidenceIDs slice, a
-// new *time.Time), they do not edit the slices inside a row.
 func (db DB) clone() DB {
 	out := db
 	out.Notebooks = append([]model.Notebook(nil), db.Notebooks...)
@@ -1854,9 +1501,6 @@ func (db DB) clone() DB {
 	out.Evidence = append([]model.Evidence(nil), db.Evidence...)
 	out.Goals = append([]model.Goal(nil), db.Goals...)
 	for i := range out.Goals {
-		// The snapshot is read by the board and the graph: they need the same
-		// "the cited claim has moved" signal the goals API carries, and it is
-		// computed on the copy so the stored stamp is never rewritten.
 		out.Goals[i] = markGoalReceipt(detachGoal(out.Goals[i]), out.Facts)
 	}
 	out.Reviews = append([]model.Review(nil), db.Reviews...)
@@ -1874,14 +1518,8 @@ func (db DB) clone() DB {
 	return out
 }
 
-// Path is where the ledger file lives. The bundle layer needs it to carry the
-// ledger inside the archive.
 func (s *Store) Path() string { return s.path }
 
-// Revision is a monotonic count of durable writes to this ledger. It is not
-// persisted: a restart starts at zero and the first board after it therefore
-// looks changed, which is exactly right — no round has seen the reloaded world.
-// The board puts it in the decider digest (D79); everything else ignores it.
 func (s *Store) Revision() uint64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

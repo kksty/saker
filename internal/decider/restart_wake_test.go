@@ -8,12 +8,6 @@ import (
 	"github.com/kksty/saker/internal/state"
 )
 
-// A restart recovery wake is the boot watchdog asking for one round without an
-// operator click. It must be forced (the crash returned the interrupted
-// directions to their old pending state, so the board can look unchanged and the
-// attention gate would skip the re-planning round), and the decision log must say
-// the machine asked for it — logging it as explicit_wake would attribute the
-// automatic spending to the operator.
 func TestRestartRecoveryWakeIsForcedAndLabelled(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, state.New(filepath.Join(t.TempDir(), "state.md")), "")

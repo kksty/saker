@@ -20,18 +20,9 @@ type operatorFrontierItem struct {
 	StoppedBy            string                 `json:"stopped_by,omitempty"`
 	PremiseIssues        []operatorPremiseIssue `json:"premise_issues,omitempty"`
 	OmittedPremiseIssues int                    `json:"omitted_premise_issues,omitempty"`
-	// NoEvidenceFacts names mounted facts that registered no evidence. It is an
-	// annotation, not a blocker: the dispatch freeze records the digest gap and
-	// the direction still runs.
-	NoEvidenceFacts []string `json:"no_evidence_facts,omitempty"`
+	NoEvidenceFacts      []string               `json:"no_evidence_facts,omitempty"`
 }
 
-// operatorFrontier adds an operator-only view of prerequisite metadata. It
-// never changes the frontier seen by a session or used by the scheduler, and it
-// does not append parked directions: a parked direction is out of the working
-// view until an explicit reopen. PremiseIssues lists the mounted facts that do
-// not stand now (missing or withdrawn); Ready only says the direction itself can
-// start, not that its facts are settled.
 func (s *Server) operatorFrontier(db store.DB, frontier []board.FrontierItem) []operatorFrontierItem {
 	intents := make(map[string]model.Intent, len(db.Intents))
 	for _, in := range db.Intents {
@@ -67,9 +58,6 @@ func (s *Server) operatorFrontier(db store.DB, frontier []board.FrontierItem) []
 	return out
 }
 
-// appendLimitedPremiseIssue keeps at most operatorPremiseLimit rows visible and
-// counts the rest, so the operator sees the shape of the list without it
-// flooding the frontier.
 func appendLimitedPremiseIssue(rows []operatorPremiseIssue, omitted *int, issue operatorPremiseIssue) []operatorPremiseIssue {
 	if len(rows) == operatorPremiseLimit {
 		*omitted++
@@ -77,9 +65,3 @@ func appendLimitedPremiseIssue(rows []operatorPremiseIssue, omitted *int, issue 
 	}
 	return append(rows, issue)
 }
-
-// evidencePreserved used to live here. It was never called: the advisory
-// annotation above is computed from len(EvidenceIDs) == 0, and the dispatch-time
-// record lives in store.PrepareRunInput (which notes a digest gap instead of
-// refusing). Keeping an unused helper in this file made it look as if the
-// frontier enforced digest integrity, which it does not.

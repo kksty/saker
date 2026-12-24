@@ -28,7 +28,7 @@ func TestBuildAggregatesProjectsAndNodes(t *testing.T) {
 	}
 	if _, err := st.UpdateIntent(live.ID, func(i *model.Intent) {
 		i.Status = model.StatusRunning
-		i.Node = "requested" // the run records where it actually landed
+		i.Node = "requested"
 		i.RunID = liveRun.ID
 	}); err != nil {
 		t.Fatal(err)
@@ -115,8 +115,6 @@ func TestBuildAggregatesProjectsAndNodes(t *testing.T) {
 		t.Fatalf("series tokens = %d (%+v)", seriesTokens, p.TokenSeries)
 	}
 
-	// The page consumes this as JSON; a nil slice or a zero time would be a
-	// frontend foot-gun, so encode it here once.
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)
@@ -130,8 +128,6 @@ func TestBuildAggregatesProjectsAndNodes(t *testing.T) {
 	}
 }
 
-// The same minute can come from live local timestamps and reloaded UTC rows.
-// Distinct time.Location pointers must not split a node's bucket.
 func TestTokenSeriesSameInstant(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	local := now.In(time.FixedZone("east", 8*3600))

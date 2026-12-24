@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// RegisterOperatorWait persists a business yield before the API interrupts
-// the current execution. Settlement preserves the outstanding condition.
 func (s *Store) RegisterOperatorWait(intentID, runID string, request model.OperatorWait) (model.OperatorWait, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -41,14 +39,10 @@ func (s *Store) RegisterOperatorWait(intentID, runID string, request model.Opera
 	return request, nil
 }
 
-// CompleteOperatorWait uses the request identity, so a stale browser tab cannot
-// release a later CAPTCHA or a replacement run's unrelated request.
 func (s *Store) CompleteOperatorWait(intentID, requestID, response string) error {
 	return s.ResolveOperatorWait(intentID, requestID, response, model.OperatorCompleted)
 }
 
-// AddOperatorAccess binds a newly prepared browser to the exact pending human
-// request. A stale console cannot attach material to a replacement request.
 func (s *Store) AddOperatorAccess(intentID, requestID, accessID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -75,9 +69,6 @@ func (s *Store) AddOperatorAccess(intentID, requestID, accessID string) error {
 	return nil
 }
 
-// ResolveOperatorWait answers the human request without treating an unavailable
-// prerequisite as a completed action. The original direction resumes to assess
-// what can still be done within its authorization and actual access.
 func (s *Store) ResolveOperatorWait(intentID, requestID, response, resolution string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -114,8 +105,6 @@ func (s *Store) ResolveOperatorWait(intentID, requestID, response, resolution st
 	}
 	now := time.Now()
 
-	// Readers hold detached intent values. Replace nested state instead of
-	// mutating a pointer a board render or scheduler may already be reading.
 	wait := *in.Wait
 	operator := *wait.Operator
 	operator.Response = strings.TrimSpace(response)

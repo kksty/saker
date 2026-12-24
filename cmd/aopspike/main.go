@@ -1,6 +1,3 @@
-// Command aopspike is a throwaway probe: it opens one AOP stream against a
-// running `aiscan serve`, opens a session, runs one turn and prints events.
-// It exists to prove the wire before the executor is rewritten on top of it.
 package main
 
 import (
@@ -21,8 +18,6 @@ func main() {
 	node := flag.String("node", "", "node id to pin the session to (empty = let the server pick)")
 	prompt := flag.String("prompt", "say hi", "prompt for one turn")
 	timeout := flag.Duration("timeout", 120*time.Second, "overall deadline")
-	// The wire is what the executor has to translate, so being able to print it
-	// verbatim is the point of keeping this probe around.
 	asJSON := flag.Bool("json", false, "print each event as protojson (the same shape stream-json uses)")
 	flag.Parse()
 

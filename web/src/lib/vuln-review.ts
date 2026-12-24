@@ -1,9 +1,5 @@
 import type { VulnEntry } from './types'
 
-/** Whether the copied review can be read as a judgment of the entry's current
- *  assertion. Old library entries without binding fields are unknown, never
- *  current; a review of an older assertion is stale and must not be displayed
- *  as the current verdict. Mirrors internal/vulnlib.Entry.ReviewBinding. */
 export type VulnReviewBinding = 'bound' | 'stale' | 'unknown' | 'none'
 
 export function vulnReviewBinding(
@@ -20,7 +16,6 @@ export function vulnReviewBinding(
   return 'stale'
 }
 
-/** Short list badge for a review that cannot be shown as current. */
 export function vulnReviewBindingBadge(
   v: Pick<VulnEntry, 'claim_version' | 'claim_hash' | 'review'>,
 ): string {
@@ -34,8 +29,6 @@ export function vulnReviewBindingBadge(
   }
 }
 
-/** Detail explanation for a review that is not bound to the current assertion.
- *  It deliberately does not restate the old verdict as a current pass/fail. */
 export function vulnReviewBindingNote(
   v: Pick<VulnEntry, 'claim_version' | 'claim_hash' | 'review'>,
 ): string {

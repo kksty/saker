@@ -32,8 +32,6 @@ func (e *modelExecAware) Nodes() []executor.NodeInfo { return e.nodes }
 
 func (e *modelExecAware) ResolveNode(requested string) string { return e.resolve(requested) }
 
-// nodeAwareExecutor is what DefaultModelExecutor's wrapper implements, so the
-// node surface can be asserted without reaching into the unexported type.
 type nodeAwareExecutor interface {
 	executor.Executor
 	Nodes() []executor.NodeInfo
@@ -46,9 +44,6 @@ func unreadyServer() *Server {
 	}}
 }
 
-// The wrapper is the auxiliary-call equivalent of the dispatch readiness gate:
-// a run resolved to the local host must be refused before the executor is
-// called, and a remote node must be left to its own host.
 func TestDefaultModelExecutorGatesRunsOnLocalHostReadiness(t *testing.T) {
 	s := unreadyServer()
 	ex := &modelExecStub{}

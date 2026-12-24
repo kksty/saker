@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The handoff brief is an ordinary dispatch's fact view, not a second rendering
-// rule: a live assertion reads its body, a withdrawn one keeps its identity but
-// not its text, and a changed claim is called out instead of printed. The id and
-// claim version stay in every case.
 func TestHandoffFactsUseTheSameVisibilityRuleAsDispatch(t *testing.T) {
 	fact := model.Fact{
 		ID: "f_1", Kind: "vuln", Title: "疑似越权", Summary: "LIVE-BODY",
@@ -36,14 +32,10 @@ func TestHandoffFactsUseTheSameVisibilityRuleAsDispatch(t *testing.T) {
 			t.Fatalf("handoff lost %q:\n%s", want, got)
 		}
 	}
-	// A fact has no review state to print: the one state word is the withdrawal
-	// marker, and a live row must not carry it.
 	if strings.Contains(got, "已撤回") {
 		t.Fatalf("a live cited fact reads as withdrawn:\n%s", got)
 	}
 
-	// The claim moved after the handoff was written: name the versions and tell
-	// the reader to re-read by id, never print the old body as if it still held.
 	moved := h
 	moved.FactClaimVersions = map[string]uint64{fact.ID: 2}
 	got = handoffSection(db, model.Intent{ID: "in_1"}, moved, handoffAuthorization{})
@@ -54,8 +46,6 @@ func TestHandoffFactsUseTheSameVisibilityRuleAsDispatch(t *testing.T) {
 		t.Fatalf("a changed claim printed the current body:\n%s", got)
 	}
 
-	// Withdrawal is the same class: keep the receipt's identity, do not present
-	// the retracted text as usable.
 	withdrawn := fact
 	retractedAt := time.Now()
 	withdrawn.RetractedAt = &retractedAt
@@ -66,11 +56,6 @@ func TestHandoffFactsUseTheSameVisibilityRuleAsDispatch(t *testing.T) {
 	}
 }
 
-// A handoff snapshot can cite a fact whose only support was a live URL or a
-// file that is now gone; those citations live in Refs. The handoff renders the
-// same fact row as dispatch, so it must name them as citations without a
-// registered original (not as "未声明证据"), and a withdrawn cited fact must not
-// expose its refs.
 func TestHandoffFactsShowRefsWithoutPretendingTheyAreEvidence(t *testing.T) {
 	urlFact := model.Fact{
 		ID: "f_url", Kind: "vuln", Title: "只在线上", ClaimVersion: 1,

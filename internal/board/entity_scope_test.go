@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The target set comes from what the direction recorded: interest entities win,
-// then the entities of its mounted facts, and only a direction with no recorded
-// premise entity falls back to its references. A reference never widens a set
-// that a mounted fact already defines — that is what keeps a cross-target fact
-// visible as cross-target.
 func TestTargetEntityRefsPrecedence(t *testing.T) {
 	facts := map[string]model.Fact{
 		"f_mount":   {ID: "f_mount", EntityRef: "host:mount"},
@@ -33,9 +28,6 @@ func TestTargetEntityRefsPrecedence(t *testing.T) {
 	}
 }
 
-// A mounted premise from another target is surfaced on the frontier, but it
-// stays Ready with no Blocked entry: out-of-scope is a reading hint, not a
-// dispatch refusal.
 func TestFrontierMarksOutOfScopePremiseWithoutBlocking(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

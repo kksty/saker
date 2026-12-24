@@ -7,10 +7,8 @@ export type StatusKind = 'idle' | 'running' | 'success' | 'error' | 'pending' | 
 export interface StatusIndicatorProps {
   status: StatusKind
   label?: string
-  /** Leading glyph. Defaults to a coloured dot; pass an icon to show it instead. */
   icon?: ReactNode
   showDot?: boolean
-  /** Square, un-capitalised chip (not a full pill) for dense/inline contexts. */
   compact?: boolean
   className?: string
 }

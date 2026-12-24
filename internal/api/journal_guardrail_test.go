@@ -10,13 +10,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// TestRunEventWindowKeepsGuardrailKinds pins the read side of the P4-J audit
-// events: the run event reader is a kind-agnostic JSONL tail, so
-// kind=guardrail_decision / kind=guardrail_review rows reach the console
-// unchanged (they are not filtered out like an unknown kind might be) and still
-// decode into executor.Event - the shape web/src/lib/guardrail.ts renders.
-//
-// This is a read-path regression test only: no route, store or schema changed.
 func TestRunEventWindowKeepsGuardrailKinds(t *testing.T) {
 	dataDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dataDir, "runs"), 0o755); err != nil {

@@ -29,12 +29,7 @@ function project(over: Partial<ProjectInfo> = {}): ProjectInfo {
 
 test('the settings form no longer carries the brief or the constraint document', () => {
   const draft = projectSettingsDraft(project())
-  // 起点 and 约束 are the project's documents, edited on the 约束 page with a
-  // revision. The project endpoint answers 400 document_write_moved for them, so
-  // the settings draft must not offer them at all.
   assert.deepEqual(Object.keys(draft).sort(), ['max_runs', 'round_timeout'])
-  // The admission mode is a fixed project fact, not a draft field: it is not in
-  // the settings form at all, so nothing can accidentally submit it.
   assert.equal((draft as unknown as Record<string, unknown>).premise_policy, undefined)
 })
 
@@ -45,13 +40,9 @@ test('saving project settings never sends the brief or the constraint document',
   const changed = { ...previous, max_runs: '4', round_timeout: '15m' }
   assert.deepEqual(projectSettingsPatch(previous, changed), { max_runs: 4, round_timeout: '15m' })
 
-  // Even a stale caller that still carries the retired fields cannot push them
-  // back out: the patch only ever names settings.
   const stale = { ...previous, scope: '旧简报', description: '旧约束' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, stale), {})
 
-  // The single premise policy is never a draft change and never rides along,
-  // even if a stale caller puts it in the draft: the server rejects the field.
   const legacy = { ...previous, premise_policy: 'verified_only' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, legacy), {})
 })
@@ -94,7 +85,6 @@ test('creating a project sends the operator-defined start and end, with no quant
       description: '只读优先',
     })
     assert.ok(!('quantified_target' in (sent.body as Record<string, unknown>)))
-    // The directory id is decoupled from the name; the console navigates by id.
     assert.equal(created.id, 'p-a1b2c3d4')
     assert.equal(created.name, '评估 example.com 的外网门户')
   } finally {
@@ -117,8 +107,6 @@ test('project settings ask the server only for settings, and the brief is edited
     await api.updateProject('p_example', { max_runs: 8 })
     assert.equal(sent.url, '/api/projects/p_example')
     assert.equal(sent.method, 'PUT')
-    // The retired scope/description fields would be answered 400
-    // document_write_moved, so the settings save never names them.
     assert.deepEqual(sent.body, { max_runs: 8 })
   } finally {
     globalThis.fetch = originalFetch
@@ -136,7 +124,6 @@ test('no console page writes the brief or the constraint document through the pr
       if (statSync(path).isDirectory()) { walk(path); continue }
       if (!/\.(ts|tsx)$/.test(entry)) continue
       const source = readFileSync(path, 'utf8')
-      // A settings save must not smuggle the two document fields back in.
       for (const match of source.matchAll(/updateProject\(([\s\S]{0,400}?)\)/g)) {
         if (/scope\s*:/.test(match[1]) || /description\s*:/.test(match[1])) offenders.push(path)
       }
@@ -144,7 +131,6 @@ test('no console page writes the brief or the constraint document through the pr
   }
   walk(root)
   assert.deepEqual(offenders, [], 'the brief and 约束 have one write entry: PUT /api/documents/{kind}')
-  // The projects list keeps a read-only view and links to that page.
   const projects = readFileSync(join(root, 'views', 'Projects.tsx'), 'utf8')
   assert.match(projects, /\?view=docs/, 'the 起点/约束 dialog must link to the 约束 page')
   assert.doesNotMatch(projects, /saveScope/)

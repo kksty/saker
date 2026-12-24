@@ -1,9 +1,3 @@
-// FA4/FA5: the ordering helpers used to copy before sorting because the shared
-// tsconfig stopped at ES2020. `web/tsconfig.json` now raises lib to ES2023, so
-// the helpers use `toSorted()` (FA5) while these tests pin the stronger
-// invariant that still matters: no caller array may be reordered in place.
-// Keeping the test even after the migration is deliberate — it catches an
-// accidental in-place `.sort()` reappearing.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sortReviewsNewestFirst } from '../src/lib/claim.ts'
@@ -53,7 +47,6 @@ test('token ordering copies the review entries', () => {
   const ordered = orderReviewEntries(entries, 'tokens')
   assert.deepEqual(ordered.map((row) => row.key), ['expensive', 'cheap'])
   assert.deepEqual(entries.map((row) => row.key), ['cheap', 'expensive'])
-  // The time view is a copy as well, never the caller's array.
   const byTime = orderReviewEntries(entries, 'time')
   assert.notEqual(byTime, entries)
   assert.deepEqual(byTime.map((row) => row.key), ['cheap', 'expensive'])

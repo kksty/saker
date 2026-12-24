@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The provider-text gate must read the link, not the model: a judgement failure
-// and a credential rejection are both "failed" runs with no recorded cause, and
-// retrying them would spend tokens on an answer that will not change.
 func TestTransportFailureOnlyMatchesTheLink(t *testing.T) {
 	cases := []struct {
 		name string
@@ -39,9 +36,6 @@ func TestTransportFailureOnlyMatchesTheLink(t *testing.T) {
 	}
 }
 
-// The recorded death wins over the text: an AOP stream that dropped never puts
-// its reason in Result.Output, and a tool-side timeout must not make an
-// unrelated failure look like a broken link.
 func TestTransportDeathPrefersTheRecordedClass(t *testing.T) {
 	st, err := store.Open(t.TempDir() + "/ledger.sqlite")
 	if err != nil {
@@ -78,8 +72,6 @@ func TestTransportDeathPrefersTheRecordedClass(t *testing.T) {
 	}
 }
 
-// A successful run ends the episode: the next link failure starts from attempt
-// one instead of inheriting the previous budget.
 func TestAutoResumeBudgetResetsAfterSuccess(t *testing.T) {
 	resetAutoResumeBudget("in_reset")
 	for i := 0; i < maxAutoResumes; i++ {
@@ -94,8 +86,6 @@ func TestAutoResumeBudgetResetsAfterSuccess(t *testing.T) {
 	}
 }
 
-// A timer that never started a run must give its slot back: three lost races
-// would otherwise silence the self-heal for that direction.
 func TestAutoResumeRefundReturnsAnUnusedSlot(t *testing.T) {
 	resetAutoResumeBudget("in_refund")
 	t.Cleanup(func() { resetAutoResumeBudget("in_refund") })
@@ -112,11 +102,6 @@ func TestAutoResumeRefundReturnsAnUnusedSlot(t *testing.T) {
 	}
 }
 
-// A failed parent whose children are still running is not restarted: RunFailed
-// cleared the parent's wait, so the children's results already have nowhere to
-// land, and restarting would put the parent on the same ground as its children.
-// A direction already retried by the operator (or the pump) between the timer
-// being armed and firing is left alone: that work is already running.
 func TestAutoResumeFireLeavesADirectionAlreadyTakenAlone(t *testing.T) {
 	st, err := store.Open(t.TempDir() + "/ledger.sqlite")
 	if err != nil {

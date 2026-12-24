@@ -1,10 +1,5 @@
 package api
 
-// Curation of the project's knowledge table is shared: the operator, the
-// commander (project face) and an executor (participant face) may rewrite,
-// archive, restore and retire any entry. These tests pin the surface (same
-// handlers, same status answers) rather than restating the store's rules.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -45,9 +40,6 @@ func curationPlaybook(t *testing.T, st *store.Store, title string) model.Playboo
 	return p
 }
 
-// projectCall serves one request on the project face. commander marks it the way
-// the auth gate does for a harness session: the surface marker plus the
-// X-Saker-Actor header it stamps from the credential.
 func projectCall(mux *http.ServeMux, commander bool, method, path string, body []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if commander {
@@ -68,10 +60,6 @@ func curationJSON(t *testing.T, v any) []byte {
 	return b
 }
 
-// The same edit handler answers on both faces, records who wrote it, and leaves
-// the title alone even when the request names it. The resulting status is not
-// asserted here: it is derived from the content and the evidence (the store
-// tests pin that), and none of these fixtures has provenance.
 func TestPlaybookTextEditIsOpenToEveryWriter(t *testing.T) {
 	s, st, mux := curationServer(t)
 	for _, tc := range []struct {
@@ -116,8 +104,6 @@ func TestPlaybookTextEditIsOpenToEveryWriter(t *testing.T) {
 	}
 }
 
-// participantCall in this package takes the server, so the executor case is
-// exercised directly (the participant mux is what the hub mounts).
 func TestExecutorCuratesPlaybooksOnTheParticipantFace(t *testing.T) {
 	s, st, _ := curationServer(t)
 	id := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1", ProjectID: "p1"}
@@ -132,8 +118,6 @@ func TestExecutorCuratesPlaybooksOnTheParticipantFace(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	// A changed body is a new content version with no new evidence: it becomes a
-	// candidate whoever wrote it. The tag-only case is covered by the store tests.
 	if got.Doc != "执行者改的正文" || got.Status != model.PlaybookCandidate || got.ContentVersion != 1 {
 		t.Fatalf("executor substantive edit = %+v", got)
 	}
@@ -163,10 +147,6 @@ func TestExecutorCuratesPlaybooksOnTheParticipantFace(t *testing.T) {
 	}
 }
 
-// Confirmation is decided by evidence on the participant face too: an executor
-// that rewrites the content and cites a qualified fact re-confirms it, and cites
-// at the current claim version the store stamped. A citation that is not
-// qualified is refused (400) and writes nothing.
 func TestExecutorReconfirmsWithEvidenceOnTheParticipantFace(t *testing.T) {
 	s, st, _ := curationServer(t)
 	id := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1", ProjectID: "p1"}
@@ -196,8 +176,6 @@ func TestExecutorReconfirmsWithEvidenceOnTheParticipantFace(t *testing.T) {
 		t.Fatalf("new receipt binding = %+v", got.Confirmations[1])
 	}
 
-	// A note is reference material, not a confirmation basis. The refusal is an
-	// explicit 400 (not a silent candidate) and the row is untouched.
 	note := proofFixture(t, st, model.Fact{Kind: "note", Title: "线索来源", EvidenceIDs: []string{proofEvidence(t, st)}})
 	before, _ := st.PlaybookByID(got.ID)
 	rec = participantCall(t, s, id, http.MethodPatch, "/api/playbooks/"+got.ID, map[string]any{
@@ -212,9 +190,6 @@ func TestExecutorReconfirmsWithEvidenceOnTheParticipantFace(t *testing.T) {
 	}
 }
 
-// The confirmation receipts are append-only history: the PATCH shape has no
-// status/confirmations fields, so a request that names them is either refused as
-// empty (no writable field) or ignored, and the stored receipts never change.
 func TestPlaybookPatchCannotRewriteConfirmationReceipts(t *testing.T) {
 	_, st, mux := curationServer(t)
 	src := proofFixture(t, st, model.Fact{Kind: "vuln", Title: "已核验来源", EvidenceIDs: []string{proofEvidence(t, st)}})
@@ -231,15 +206,11 @@ func TestPlaybookPatchCannotRewriteConfirmationReceipts(t *testing.T) {
 		"from_fact_ids":   []string{src.ID},
 		"at":              time.Now().UTC().Format(time.RFC3339Nano),
 	}}
-	// Only receipt/status fields: nothing writable was named, so the patch is
-	// refused rather than silently accepted.
 	if rec := projectCall(mux, false, http.MethodPatch, "/api/playbooks/"+p.ID, curationJSON(t, map[string]any{
 		"updated_at": p.UpdatedAt, "status": model.PlaybookConfirmed, "confirmations": forged,
 	})); rec.Code != http.StatusBadRequest {
 		t.Fatalf("receipt-only patch = %d %s", rec.Code, rec.Body.String())
 	}
-	// A legitimate edit plus forged receipt fields: the edit lands, the fields do
-	// not.
 	if rec := projectCall(mux, false, http.MethodPatch, "/api/playbooks/"+p.ID, curationJSON(t, map[string]any{
 		"updated_at": p.UpdatedAt, "tags": []string{"product:forged"}, "status": model.PlaybookRetired, "confirmations": forged,
 	})); rec.Code != http.StatusOK {
@@ -255,12 +226,6 @@ func TestPlaybookPatchCannotRewriteConfirmationReceipts(t *testing.T) {
 	}
 }
 
-// Permission matrix. Both session faces share edit/archive/restore/retire; the
-// participant face has no DELETE handler and no kb-candidate route at all — the
-// DELETE method answers 405 (the path only serves GET/PATCH there) and the
-// kb-candidate path answers 404 (no pattern at all), never 2xx. The project face
-// keeps both for the operator. DELETE is physical: the row is gone and the source
-// facts are not.
 func TestPlaybookPermissionMatrixPerFace(t *testing.T) {
 	s, st, mux := curationServer(t)
 	id := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1", ProjectID: "p1"}
@@ -275,12 +240,9 @@ func TestPlaybookPermissionMatrixPerFace(t *testing.T) {
 	if _, ok := st.PlaybookByID(p.ID); !ok {
 		t.Fatal("a refused participant route removed the entry")
 	}
-	// The project face registers both routes; kb-candidate only needs a KB to go
-	// past 503, which proves the route exists without building a knowledge base.
 	if rec := projectCall(mux, false, http.MethodPost, "/api/playbooks/"+p.ID+"/kb-candidate", curationJSON(t, map[string]any{"source_updated_at": p.UpdatedAt})); rec.Code == http.StatusNotFound {
 		t.Fatalf("operator kb-candidate route is missing: %d %s", rec.Code, rec.Body.String())
 	}
-	// DELETE is physical and operator-side.
 	before := len(st.Playbooks())
 	if rec := projectCall(mux, false, http.MethodDelete, "/api/playbooks/"+p.ID, curationJSON(t, map[string]any{"updated_at": p.UpdatedAt})); rec.Code != http.StatusOK {
 		t.Fatalf("operator delete = %d %s", rec.Code, rec.Body.String())
@@ -293,9 +255,6 @@ func TestPlaybookPermissionMatrixPerFace(t *testing.T) {
 	}
 }
 
-// Archive, restore and retirement are open to the commander on the project face
-// too, and they leave the confirmation history alone: archival is curation of
-// visibility, not a rewrite of evidence.
 func TestCommanderArchivesAndRestoresWithoutTouchingReceipts(t *testing.T) {
 	_, st, mux := curationServer(t)
 	src := proofFixture(t, st, model.Fact{Kind: "vuln", Title: "已核验来源", EvidenceIDs: []string{proofEvidence(t, st)}})
@@ -328,8 +287,6 @@ func TestCommanderArchivesAndRestoresWithoutTouchingReceipts(t *testing.T) {
 	}
 }
 
-// A harness session retiring an entry must say what version it read and why; the
-// operator's console retires with an empty body, as it always could.
 func TestPlaybookRetireAsksSessionsForVersionAndReason(t *testing.T) {
 	s, st, mux := curationServer(t)
 	id := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1"}
@@ -344,7 +301,6 @@ func TestPlaybookRetireAsksSessionsForVersionAndReason(t *testing.T) {
 	if rec := participantCall(t, s, id, http.MethodPost, "/api/playbooks/"+p.ID+"/retire", map[string]any{"updated_at": p.UpdatedAt, "reason": " "}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("blank reason = %d %s", rec.Code, rec.Body.String())
 	}
-	// The commander on the project face is a session too.
 	if rec := projectCall(mux, true, http.MethodPost, "/api/playbooks/"+p.ID+"/retire", curationJSON(t, map[string]any{"updated_at": p.UpdatedAt})); rec.Code != http.StatusBadRequest {
 		t.Fatalf("commander without reason = %d %s", rec.Code, rec.Body.String())
 	}
@@ -352,7 +308,6 @@ func TestPlaybookRetireAsksSessionsForVersionAndReason(t *testing.T) {
 		t.Fatalf("session retire = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// The console still retires with no body at all.
 	console := curationPlaybook(t, st, "控制台退役")
 	if rec := projectCall(mux, false, http.MethodPost, "/api/playbooks/"+console.ID+"/retire", nil); rec.Code != http.StatusOK {
 		t.Fatalf("console retire = %d %s", rec.Code, rec.Body.String())
@@ -364,8 +319,6 @@ func TestPlaybookRetireAsksSessionsForVersionAndReason(t *testing.T) {
 	}
 }
 
-// Every curation action answers a stale version with the same stable code, and
-// an unknown entry with 404, on both faces.
 func TestPlaybookCurationVersionConflicts(t *testing.T) {
 	s, st, mux := curationServer(t)
 	id := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1"}
@@ -397,7 +350,6 @@ func TestPlaybookCurationVersionConflicts(t *testing.T) {
 			if saved, _ := st.PlaybookByID(p.ID); !saved.UpdatedAt.Equal(p.UpdatedAt) || len(saved.Curations) != 0 {
 				t.Fatalf("refused %s changed the row: %+v", tc.name, saved)
 			}
-			// The same action against an unknown id is absent, not a conflict.
 			missing := p
 			missing.ID = "pb_missing"
 			if rec := tc.call(missing); rec.Code != http.StatusNotFound {
@@ -407,8 +359,6 @@ func TestPlaybookCurationVersionConflicts(t *testing.T) {
 	}
 }
 
-// The curation record rides the existing reads: the entry's own GET and its
-// revision history, with no extra route.
 func TestPlaybookCurationsAppearInReadsAndHistory(t *testing.T) {
 	_, st, mux := curationServer(t)
 	p := curationPlaybook(t, st, "整理记录可见")
@@ -422,54 +372,5 @@ func TestPlaybookCurationsAppearInReadsAndHistory(t *testing.T) {
 	rec = projectCall(mux, false, http.MethodGet, "/api/playbooks/"+p.ID+"/history", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "curations") || !strings.Contains(rec.Body.String(), "edit") {
 		t.Fatalf("history = %d %s", rec.Code, rec.Body.String())
-	}
-}
-
-// A substantive edit of a confirmed entry drops it back to candidate, and the
-// briefing renders it as one — whoever wrote the edit. The same rule is applied
-// to a commander's edit and to an executor's own edit, which is the whole point:
-// the confirmed label belongs to the content version and the evidence, not to the
-// author.
-func TestSubstantiveEditDemotesAConfirmedPlaybookInTheBrief(t *testing.T) {
-	s, st, mux := curationServer(t)
-	src := proofFixture(t, st, model.Fact{Kind: "vuln", Title: "已核验来源", EvidenceIDs: []string{proofEvidence(t, st)}})
-	mk := func(title string) model.Playbook {
-		t.Helper()
-		p, _, err := st.UpsertPlaybook(model.Playbook{
-			Title: title, When: "5.0.x 可用", Origin: model.PlaybookFromExecutor,
-			FromFactIDs: []string{src.ID}, SourceRunID: "run_" + title,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	commanderRow := mk("ThinkPHP 指挥官改写")
-	executorRow := mk("ThinkPHP 执行者改写")
-	in, err := st.CreateIntent(model.Intent{Title: "打 ThinkPHP", Description: "thinkphp 5.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec := projectCall(mux, true, http.MethodPatch, "/api/playbooks/"+commanderRow.ID, curationJSON(t, map[string]any{
-		"updated_at": commanderRow.UpdatedAt, "when": "5.0.x 且日志可写",
-	})); rec.Code != http.StatusOK {
-		t.Fatalf("commander edit: %d %s", rec.Code, rec.Body.String())
-	}
-	executor := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1"}
-	if rec := participantCall(t, s, executor, http.MethodPatch, "/api/playbooks/"+executorRow.ID, map[string]any{
-		"updated_at": executorRow.UpdatedAt, "when": "5.0.x 且日志可写",
-	}); rec.Code != http.StatusOK {
-		t.Fatalf("executor edit: %d %s", rec.Code, rec.Body.String())
-	}
-	prompt := BuildPrompt(st.Snapshot(), in, "", "", "", 0, false)
-	for _, title := range []string{"ThinkPHP 指挥官改写", "ThinkPHP 执行者改写"} {
-		// A rewritten entry is a candidate for a content reason, not a missing
-		// source: the brief has to say which re-confirmation is due.
-		if !strings.Contains(prompt, "[候选·内容已变，待按新内容确认] "+title) {
-			t.Fatalf("edited entry %q is not rendered as a content-changed candidate:\n%s", title, prompt)
-		}
-		if strings.Contains(prompt, "[确认] "+title) {
-			t.Fatalf("edited entry %q is still confirmed in the brief:\n%s", title, prompt)
-		}
 	}
 }

@@ -5,7 +5,6 @@ export type ConversationEntry =
   | { kind: 'message'; key: string; day: string; view: ProjectedMessageView }
   | { kind: 'notices'; key: string; day: string; views: ProjectedMessageView[] }
 
-/** Fold adjacent notifications without moving them across messages or dates. */
 export function conversationEntries(views: readonly ProjectedMessageView[]): ConversationEntry[] {
   const entries: ConversationEntry[] = []
   for (const view of views) {

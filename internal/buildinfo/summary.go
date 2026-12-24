@@ -1,16 +1,10 @@
 package buildinfo
 
-// A one-screen human summary of a manifest. Both commands print it so the gate
-// log itself carries the traceability facts, not only the JSON file.
-
 import (
 	"fmt"
 	"strings"
 )
 
-// Describe renders the key fields for terminal output. Paths and values come
-// straight from the manifest, so the printed summary and the JSON file cannot
-// disagree.
 func Describe(m *Manifest, manifestOut string) string {
 	if m == nil {
 		return ""

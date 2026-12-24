@@ -8,7 +8,6 @@ interface PaginationProps {
   next?: () => void
 }
 
-/** The caller owns either the cursor stack or the offset. Keep the two controls together. */
 export function Pagination({ label, children, previous, next }: PaginationProps) {
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-2.5">

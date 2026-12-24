@@ -15,19 +15,12 @@ const badgeVariants = cva(
         warning: 'border-warning/25 bg-warning/12 text-warning',
         caution: 'border-caution/25 bg-caution/12 text-caution',
         info: 'border-info/25 bg-info/12 text-info',
-        // Soft tonal fills completing the muted / primary / danger trio next to the
-        // semantic ones above. Severity colours stay in lib/tones.ts — do NOT add
-        // critical/high/low variants here (they'd duplicate destructive/caution/…).
         primary: 'border-primary/25 bg-primary/12 text-primary',
         muted: 'border-transparent bg-muted text-ink-3',
         danger: 'border-destructive/25 bg-destructive/12 text-destructive',
       },
       size: {
-        // Pill — the original badge shape.
         default: 'rounded-full px-2 py-0.5 text-[11px] font-semibold',
-        // Compact square chip for dense contexts (finding tags, asset facts), and
-        // the leading-icon `gap`. Replaces the hand-rolled
-        // `rounded px-1.5 py-0.5 text-[10px] font-medium` pills across the app.
         sm: 'rounded px-1.5 py-0.5 text-[11px] font-medium',
       },
     },

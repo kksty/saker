@@ -26,10 +26,6 @@ const (
 	TaskResult       Event = "task.result"
 )
 
-// Address identifies a logical task and/or a live session within an IOA node.
-// Task IDs survive retries; session IDs identify individual executions. The
-// containing IOA sender/refs.nodes supplies the default node scope. NodeID
-// makes forwarded provenance explicit when the reporter differs from the source.
 type Address struct {
 	NodeID    string `json:"node_id,omitempty"`
 	TaskID    string `json:"task_id,omitempty"`
@@ -43,9 +39,6 @@ type Agent struct {
 	Model string `json:"model,omitempty"`
 }
 
-// Envelope defines application fields directly in IOA meta. ID is an application event
-// identity scoped by sender and source session, unchanged when IOA assigns a new transport ID on
-// retry. Source/Target are affiliations and addresses, not inferred causal edges.
 type Envelope struct {
 	Version   int      `json:"version"`
 	Event     Event    `json:"event"`
@@ -98,8 +91,6 @@ func (e Envelope) Validate() error {
 	return nil
 }
 
-// IsField identifies the fields owned by the application protocol. Other IOA
-// metadata remains opaque; CLI callers cannot override these reserved fields.
 func IsField(key string) bool {
 	switch key {
 	case "version", "event", "id", "source", "target", "interrupt", "chain", "agent", "status", "call_id":
@@ -109,8 +100,6 @@ func IsField(key string) bool {
 	}
 }
 
-// Meta uses the wire tags to produce direct metadata fields. Envelope has a
-// fixed JSON-only schema, so these conversions cannot fail.
 func (e Envelope) Meta() map[string]any {
 	data, _ := json.Marshal(e)
 	var meta map[string]any
@@ -118,8 +107,6 @@ func (e Envelope) Meta() map[string]any {
 	return meta
 }
 
-// Parse recognizes direct event metadata. Records without event are ordinary
-// IOA data. Protocol fields are validated; unrelated dynamic keys stay opaque.
 func Parse(meta map[string]any) (*Envelope, error) {
 	if _, ok := meta["event"]; !ok {
 		return nil, nil

@@ -2,7 +2,6 @@ import { cn } from '@cyber/theme'
 import { isPhaseActive, phaseOf, PHASE_LABEL } from '@/lib/decider'
 import type { DeciderStatus } from '@/lib/types'
 
-/** A page may still hold the previous response after a refresh failed. */
 export function ProjectPhase({ decider, unavailable }: { decider?: DeciderStatus; unavailable?: boolean }) {
   const phase = phaseOf(decider)
   const live = !unavailable && isPhaseActive(phase)

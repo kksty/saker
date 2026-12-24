@@ -1,11 +1,5 @@
 package api
 
-// A claim can carry two results at once: the newly ready wait and an earlier
-// delivery its previous holder never confirmed (store.startIntentRunLocked
-// merges them). The prompt must render both halves, including the operator
-// receipt of the carried wait when the newer wait is an action wait; otherwise
-// the text the model was already denied once is lost a second time.
-
 import (
 	"strings"
 	"testing"
@@ -40,9 +34,6 @@ func TestReadyWaitSectionRendersCarriedOperatorReceiptWithActionResults(t *testi
 	}
 }
 
-// The mirror case: the newer wait is the operator receipt and the carried
-// delivery holds action results. The merged wait has results but no action ids,
-// so the action half must be rendered by the results alone.
 func TestReadyWaitSectionRendersCarriedActionResultsOnAnOperatorWait(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in := model.Intent{Wait: &model.Wait{
@@ -66,8 +57,6 @@ func TestReadyWaitSectionRendersCarriedActionResultsOnAnOperatorWait(t *testing.
 	}
 }
 
-// A wait that is not ready yet renders nothing: the direction is still waiting,
-// not holding a result.
 func TestReadyWaitSectionIgnoresUnsatisfiedWait(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in := model.Intent{Wait: &model.Wait{Actions: []string{"a_1"}, Mode: model.WaitAll}}

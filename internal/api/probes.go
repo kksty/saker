@@ -17,59 +17,31 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The advisory occupied by probeSection is deliberately one constant: the
-// renderer writes this string and the tests compare against the same string, so
-// a copy that drifts (or a test that asserts its own literal) can never make the
-// "advisory leaked into a report" check pass by accident.
 const (
-	probeTableTitle  = "## 这些地址本意图已经探过（只覆盖直接写在命令里的地址，可能不全；命令原文摘录，不是事实，不进报告）"
-	probeTableFooter = "这张表只来自命令里直接出现的 IP:端口，用文件清单或变量间接指出的目标看不到；它不构成覆盖证明。要不要再探、探到什么程度，由你判断。"
-	// probeTableMax bounds the section. A direction that probed 300 addresses
-	// needs the newest 40 and a count, not 300 lines in every task book.
-	probeTableMax = 40
-	// probeCommandRunes clips the command's first line: it is an excerpt that
-	// says "this is what you ran", not a second copy of the journal.
+	probeTableTitle   = "## 这些地址本意图已经探过（只覆盖直接写在命令里的地址，可能不全；命令原文摘录，不是事实，不进报告）"
+	probeTableFooter  = "这张表只来自命令里直接出现的 IP:端口，用文件清单或变量间接指出的目标看不到；它不构成覆盖证明。要不要再探、探到什么程度，由你判断。"
+	probeTableMax     = 40
 	probeCommandRunes = 120
-	// probeLineMax bounds one journal line. Tool-call payloads carry the command
-	// text and can be large; a line beyond this is not a probe.
-	probeLineMax = 8 << 20
+	probeLineMax      = 8 << 20
 )
 
-// probeAddressPattern is the whole extraction rule: a literal IPv4 address
-// followed by a literal port, as written in a command. Addresses reached
-// through a file list (-iL, --target-file), a variable, a CIDR or a hostname are
-// deliberately not resolved — this table is a reminder, never a coverage proof,
-// and the operator-facing sentence says so.
 var probeAddressPattern = regexp.MustCompile(`\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):(\d{2,5})\b`)
 
-// probeEntry is one address this direction has already probed.
 type probeEntry struct {
-	addr string
-	// runs is how many of this direction's runs touched the address, not how
-	// many times the command ran: one run that curls an address five times is
-	// still one run that has seen it.
-	runs    int
-	lastRun string
-	lastAt  time.Time
-	command string
-	// others counts distinct other directions in this project that also probed
-	// the address. Only the count crosses the direction boundary: the pilot
-	// must not carry another direction's narrative into this one's task book.
+	addr     string
+	runs     int
+	lastRun  string
+	lastAt   time.Time
+	command  string
 	others   int
 	otherSet map[string]bool
 }
 
-// probeObservation is what one journal says about one address.
 type probeObservation struct {
 	at      time.Time
 	command string
 }
 
-// probeSection renders what this direction's own run journals say it has
-// already touched. Empty when there is nothing to report.
-//
-// It reads journals only: no table, no field, no ledger write. A journal line is
-// already redacted by the writer, so the command excerpt inherits that boundary.
 func (s *Server) probeSection(in model.Intent, db store.DB) string {
 	if s == nil || strings.TrimSpace(s.DataDir) == "" {
 		return ""
@@ -101,8 +73,6 @@ func (s *Server) probeSection(in model.Intent, db store.DB) string {
 	if len(own) == 0 {
 		return ""
 	}
-	// Only now is it worth reading other directions: with no entries of our own
-	// there is nothing for them to attach to.
 	for _, run := range db.Runs {
 		if run.IntentID == "" || run.IntentID == in.ID || ownRuns[run.ID] {
 			continue
@@ -159,10 +129,6 @@ func (s *Server) probeSection(in model.Intent, db store.DB) string {
 	return b.String()
 }
 
-// readProbeJournal extracts, for one run, every literal host:port its bash tool
-// calls named, with the newest command that named it. A missing or unreadable
-// journal is "nothing to say", not an error: the task book must not fail because
-// a run from last week left no log.
 func readProbeJournal(path string) (map[string]probeObservation, bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -177,9 +143,6 @@ func readProbeJournal(path string) (map[string]probeObservation, bool) {
 		line := sc.Bytes()
 		if first {
 			first = false
-			// A journal from another build is not read here either: the task
-			// book says nothing about it instead of quoting half-understood
-			// commands.
 			if journalFileVersion(line) != executor.JournalSchemaVersion {
 				return nil, false
 			}
@@ -215,14 +178,10 @@ func readProbeJournal(path string) (map[string]probeObservation, bool) {
 	return out, true
 }
 
-// ignoredProbeHost drops loopback and the wildcard: a run that curls its own
-// control plane has not probed a target.
 func ignoredProbeHost(host string) bool {
 	return host == "0.0.0.0" || strings.HasPrefix(host, "127.")
 }
 
-// firstLineExcerpt returns the first non-empty line of a command, clipped to n
-// runes. The first line is what identifies the probe; the rest is the pipeline.
 func firstLineExcerpt(command string, n int) string {
 	for _, line := range strings.Split(command, "\n") {
 		line = strings.TrimSpace(line)

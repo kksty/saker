@@ -78,7 +78,6 @@ func TestObserverRecoversAnExpiredCursorWithoutLosingOrDuplicatingHistory(t *tes
 		case "":
 			snapshots.Add(1)
 			rows := history
-			// Match IOA's tail-window semantics, including the failure mode.
 			if value := r.URL.Query().Get("limit"); value != "" {
 				limit, _ := strconv.Atoi(value)
 				if limit > 0 && len(rows) > limit {

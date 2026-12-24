@@ -1,12 +1,5 @@
 package main
 
-// The vendored-source gate step is a thin policy layer over
-// buildinfo.CheckVendoredSources: a consistent tree continues, a mismatch fails
-// with the fix command, and a missing harness checkout becomes a recorded skip.
-// These tests pin that mapping on throwaway directories so the gate's fail/skip
-// contract cannot regress while the comparison itself stays covered by the
-// buildinfo tests.
-
 import (
 	"errors"
 	"os"
@@ -17,8 +10,6 @@ import (
 	"github.com/kksty/saker/internal/buildinfo"
 )
 
-// writeGateVendoredSourceFixture writes a consistent saker root and harness
-// checkout for the vendored source table.
 func writeGateVendoredSourceFixture(t *testing.T, root, harnessDir string) {
 	t.Helper()
 	write := func(base, rel string, data []byte) {

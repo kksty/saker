@@ -1,13 +1,5 @@
 package api
 
-// Session handoff: replace the current session with a new one through the shared gateway,
-// carrying a compact snapshot instead of the old conversation.
-//
-// The old session's transcript stays in its run log. The new session gets the
-// full brief plus this snapshot (facts/evidence/attempts/children/wait/message
-// cursor and a short note). HandoffVersion is an optimistic concurrency check:
-// two turns cannot both replace the same direction.
-
 import (
 	"context"
 	"encoding/json"
@@ -26,13 +18,9 @@ import (
 )
 
 type handoffReq struct {
-	// Profile is retired (the external gateway owns model routing). It is still
-	// parsed so an old client gets an explicit 400.
-	Profile string `json:"profile"`
-	Note    string `json:"note"`
-	// ExpectedVersion is the HandoffVersion the caller saw. The first handoff
-	// uses 0.
-	ExpectedVersion int `json:"expected_version"`
+	Profile         string `json:"profile"`
+	Note            string `json:"note"`
+	ExpectedVersion int    `json:"expected_version"`
 }
 
 func (s *Server) handoffIntent(w http.ResponseWriter, r *http.Request) {
@@ -65,9 +53,6 @@ func (s *Server) handoffIntent(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrHandoffConflict):
-			// The caller's version is stale (another session handed the direction
-			// over). The console refreshes and keeps the typed note; the machine
-			// code is what tells it this is a version conflict, not a refusal.
 			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "handoff_conflict"})
 			return
 		case errors.Is(err, store.ErrHandoffUnarchived):
@@ -86,32 +71,12 @@ func (s *Server) handoffIntent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// releaseHandoffHold undoes the handoff operation a failed handoff took, and
-// says so when the release itself fails.
-//
-// ReleaseHandoff is the only thing that clears HandoffOperation, and
-// BeginHandoff refuses while it is set: a silent failure here leaves a
-// direction that can neither be dispatched nor handed off again, with the
-// caller's own error saying nothing about it. An ErrHandoffConflict is not that
-// failure: it means a later decision (an operator park) already invalidated the
-// token, so there is no hold left to release.
 func (s *Server) releaseHandoffHold(id, why, owner string) {
 	if err := s.Store.ReleaseHandoff(id, why, owner); err != nil && !errors.Is(err, store.ErrHandoffConflict) {
 		log.Printf("handoff %s: 释放交接态失败（%s）：%v；该意图仍处于交接态，派发与再次交接都会被拒", id, why, err)
 	}
 }
 
-// HandoffIntent stops the old turn (if any), writes a versioned snapshot and
-// starts a new session with a fresh brief. The model connection is the
-// instance-wide gateway, so the caller cannot choose a profile (toProfile is
-// accepted only to reject it with one clear error).
-//
-// Ordering is part of the contract: the version CAS and the handoff operation
-// are taken before any side effect, so a stale or racing request never cancels
-// the live run. The in-memory reservation closes the window where pump could
-// restart the direction while the old run is being stopped; the successful
-// claim of the replacement run ends it (StartIntentRun clears
-// HandoffOperation), and an aborted handoff releases it explicitly.
 func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, expectedVersion int) (model.Intent, model.Handoff, string, error) {
 	if strings.TrimSpace(toProfile) != "" {
 		return model.Intent{}, model.Handoff{}, "", fmt.Errorf("交接不再选择模型，请移除 profile")
@@ -128,13 +93,8 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 	if in.Node != "" && in.Node != s.LocalNode {
 		return model.Intent{}, model.Handoff{}, "", fmt.Errorf("意图在远端节点 %s：AOP 会话属于该节点的 Host，交接只能在本机进行", in.Node)
 	}
-	// Reserve before touching the ledger: from here to the claim commit (or the
-	// rollback) the direction is not free work for the scheduler.
 	release := s.reserveIntent(id)
 	defer release()
-	// CAS + handoff operation before touching the live run: a duplicate click
-	// carrying an old expected_version must fail here, with no run cancelled
-	// and no wait touched.
 	held, err := s.Store.BeginHandoff(id, expectedVersion)
 	if err != nil {
 		return model.Intent{}, model.Handoff{}, "", err
@@ -172,10 +132,8 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 		return model.Intent{}, model.Handoff{}, "", err
 	}
 	snapshot = *saved.Handoff
-	runID, err := s.startRunOwned(id, "", "", false, false, owner)
+	runID, err := s.startRunOwned(id, "", "", false, false, owner, "")
 	if err != nil {
-		// The snapshot is durable; release the operation so the direction stays
-		// a normal pending unit that can be run/retried (existing semantics).
 		s.releaseHandoffHold(id, "新执行者启动失败", owner)
 		return saved, snapshot, "", err
 	}
@@ -185,8 +143,6 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 	})
 	run, _ := s.Store.GetRun(runID)
 	snapshot.ToGeneration = run.Generation
-	// The child results that finished during the handoff window are now the new
-	// run's to consume; let the scheduler settle/queue whatever changed.
 	go s.pump()
 	return saved, snapshot, runID, nil
 }
@@ -194,8 +150,6 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 func (s *Server) buildHandoff(in model.Intent, note string) model.Handoff {
 	db := s.Store.Snapshot()
 	h := model.Handoff{
-		// FromProfile is read-only history from the retired profile layer; the
-		// replacement session uses the external gateway like every other run.
 		FromRun: in.RunID, FromProfile: in.Profile, FromGeneration: in.Attempts,
 		ToGeneration: in.Attempts + 1,
 		Note:         strings.TrimSpace(note),
@@ -212,9 +166,6 @@ func (s *Server) buildHandoff(in model.Intent, note string) model.Handoff {
 		evidence[ev.ID] = ev.URI
 	}
 	for _, f := range db.Facts {
-		// The index carries every recorded assertion of this direction that was
-		// not withdrawn. There is no verification state to filter on: a later
-		// reader re-reads the row and judges it against the evidence.
 		if f.IntentID != in.ID || f.Unusable() {
 			continue
 		}
@@ -229,11 +180,6 @@ func (s *Server) buildHandoff(in model.Intent, note string) model.Handoff {
 			}
 		}
 	}
-	// The save scope is every cited fact: SaveHandoff freezes each id's record
-	// and claim version in the same write, so an omitted id or version would not
-	// exist anywhere. The first-screen limit belongs to the renderer
-	// (handoffFactsShown), not here.
-	// Newest first, and only runs that actually said something.
 	runs := s.Store.Runs()
 	for i := len(runs) - 1; i >= 0 && len(h.Attempts) < 5; i-- {
 		r := runs[i]
@@ -258,58 +204,22 @@ func contains(values []string, want string) bool {
 	return false
 }
 
-// handoffAuthorization is the authorization text a replacement session must
-// read verbatim.
-//
-// It is rendered by the dispatcher, not rebuilt here: a handoff section that
-// derived the boundary from the handoff note would hand the next model the
-// previous model's paraphrase, and nothing downstream could tell the two apart.
-// The text therefore arrives exactly as the task book already carries it, and
-// SourceBrief points at the archived dispatch of the run being replaced, so a
-// reader can recover the original bytes instead of trusting this copy.
 type handoffAuthorization struct {
-	// Briefing is the authorization boundary plus project description, as the
-	// task book renders it.
-	Briefing string
-	// BriefRevision is when the operator last rewrote the brief; zero means the
-	// project predates the field (the caller falls back to creation time).
-	BriefRevision time.Time
-	// SourceRun is the run being replaced (model.Handoff.FromRun).
-	SourceRun string
-	// SourceRunFound reports whether SourceRun resolved to a run row. A non-empty
-	// SourceRun with Found=false is a missing run: its frozen input versions are
-	// unknown and are reported as such, never filled from the current ledger.
-	SourceRunFound bool
-	// SourcePremiseClaimVersions / SourcePremiseVersions / SourceContextFactVersions
-	// are the replaced run's frozen input maps (references only; no content is
-	// copied into the handoff). They are read from the run row so the next model
-	// can compare the run's premises with the current assertions.
+	Briefing                   string
+	BriefRevision              time.Time
+	SourceRun                  string
+	SourceRunFound             bool
 	SourcePremiseClaimVersions map[string]uint64
 	SourcePremiseVersions      map[string]uint64
 	SourceContextFactVersions  map[string]uint64
-	// SourceBrief is that run's archived dispatch path as the ledger stores it:
-	// relative to the cases root (or absolute when the archive could not be made
-	// relative). handoffSection converts it for display; the stored form is not
-	// rewritten.
-	SourceBrief string
-	// CaseRoot is the cases root the dispatch runs against. It is display-only
-	// here: an absolute SourceBrief inside this case is shown relative to the
-	// case, and an absolute path elsewhere is left as written.
-	CaseRoot string
-	// SourceArchiveStatus/Error say whether the path above is trustworthy. A
-	// half-written archive (file exists, ledger path did not commit) must not be
-	// presented as readable just because a path string was found.
-	SourceArchiveStatus string
-	SourceArchiveError  string
-	// SourceArchiveIntegrity/Note report the result of checking the archived
-	// file against BriefArchive's recorded size/SHA-256 at dispatch. Empty means
-	// the check did not run (for example an old archive without a digest).
+	SourceBrief                string
+	CaseRoot                   string
+	SourceArchiveStatus        string
+	SourceArchiveError         string
 	SourceArchiveIntegrity     string
 	SourceArchiveIntegrityNote string
 }
 
-// Archive integrity states from verifyBriefArchive. They describe this read,
-// not a verdict on the old run.
 const (
 	BriefArchiveIntegrityVerified  = "verified"
 	BriefArchiveIntegrityMissing   = "missing"
@@ -317,23 +227,8 @@ const (
 	BriefArchiveIntegrityUnchecked = "unchecked"
 )
 
-// handoffFactsShown bounds one brief's first screen. It is a display limit only:
-// the snapshot keeps every cited id and its frozen versions, so an id beyond the
-// limit is still resolvable and the reader is told how many were not expanded
-// instead of assuming the list is complete.
 const handoffFactsShown = 30
 
-// briefPathForCase renders a stored archived-brief path relative to the current
-// case directory. The ledger stores the path relative to the cases root
-// (`in_1/.saker/briefs/r.md`), while the executor's workDir is the case itself;
-// printing the stored form in the handoff made the only pointer to the previous
-// task book resolve one directory too high. The stored value is display input
-// only and is never rewritten.
-//
-// Already case-relative paths (`.saker/...`, `../...`) are kept as written, an
-// absolute path inside this case is shown relative to it, and any other absolute
-// or outside path is left as written rather than mangled into a fake relative
-// path.
 func briefPathForCase(caseRoot, caseID, p string) string {
 	p = strings.TrimSpace(p)
 	if p == "" {
@@ -356,9 +251,6 @@ func briefPathForCase(caseRoot, caseID, p string) string {
 		first = raw[:i]
 	}
 	cleaned := filepath.ToSlash(filepath.Clean(native))
-	// A path that already starts with "." is relative to the case (or to a
-	// directory the caller resolved): keep it instead of treating its first
-	// segment as a case name.
 	if strings.HasPrefix(first, ".") {
 		return strings.TrimPrefix(cleaned, "./")
 	}
@@ -374,8 +266,6 @@ func clipHandoffNote(s string) string {
 	return clipRunes(strings.TrimSpace(s), 160)
 }
 
-// handoffSourceInfo is the replaced run's frozen input, read only as version
-// references. Nothing here carries old fact text.
 type handoffSourceInfo struct {
 	RunID           string
 	Found           bool
@@ -394,10 +284,6 @@ func handoffSourceFromRun(run model.Run) handoffSourceInfo {
 	}
 }
 
-// handoffSourceFromAuth prefers the values dispatch already read from the
-// replaced run. When a caller did not populate them, the run row in the
-// snapshot is the same source; a missing run stays missing and is never
-// guessed from the current ledger.
 func handoffSourceFromAuth(db store.DB, h model.Handoff, auth handoffAuthorization, runID string) handoffSourceInfo {
 	info := handoffSourceInfo{
 		RunID: strings.TrimSpace(runID),
@@ -421,10 +307,6 @@ func handoffSourceFromAuth(db store.DB, h model.Handoff, auth handoffAuthorizati
 	return info
 }
 
-// writeHandoffSourcePremises renders the replaced run's frozen premise and
-// context versions (references only). Current assertions come from the frozen
-// dispatch snapshot and are compared by claim version; a missing row, an
-// unrecorded map or an unknown version stays unknown.
 func writeHandoffSourcePremises(b *strings.Builder, db store.DB, src handoffSourceInfo) {
 	b.WriteString("\n### 被替换 run 的冻结前提版本（引用，不复制正文）\n")
 	runID := strings.TrimSpace(src.RunID)
@@ -534,9 +416,6 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 	b.WriteString("\n\n## 交接（新执行者）\n")
 	b.WriteString("旧对话没有带过来。以下是交接索引：当前事实与证据可按 ID 续读，当前断言是唯一当前前提；旧断言可按显式版本读取核对，但不构成本轮当前前提；核验记录仍只有操作员能读；本轮前提和约束以当前任务书为准。")
 	b.WriteString("历史判断描述当时条件；结合当前观察自主决定后续行动。\n")
-	// A direction can be handed over more than once. Name the snapshot's own
-	// version and time so a reader can tell which handoff this advice came from;
-	// the generation fields stay untouched.
 	version := "交接版本未记录"
 	if h.Version > 0 {
 		version = fmt.Sprintf("交接 v%d", h.Version)
@@ -546,10 +425,6 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 		created = h.CreatedAt.Format(time.RFC3339)
 	}
 	fmt.Fprintf(&b, "交接快照：%s，记录于 %s。\n", version, created)
-	// The operator's own text comes before the previous model's account: a
-	// replacement that reads the handoff first has already formed its picture by
-	// the time it reaches the operator's words. The text is rendered verbatim;
-	// no heading explains what it is or how it outranks the handoff note.
 	writeScope(&b, auth.Briefing)
 	revision := "未知（升级前写入的项目没有修订时间）"
 	if !auth.BriefRevision.IsZero() {
@@ -572,7 +447,6 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 		if sourceRun != "" {
 			fmt.Fprintf(&b, "- 被替换的 run：%s；它的下发文本归档（%s）：`%s`（%s）", sourceRun, where, sourceBrief, label)
 		} else {
-			// No replaced run was recorded; do not print an empty "被替换的 run：；".
 			fmt.Fprintf(&b, "- 交接时没有记录被替换的 run；下发文本归档（%s）：`%s`（%s）", where, sourceBrief, label)
 		}
 		switch auth.SourceArchiveStatus {
@@ -613,8 +487,6 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 			fmt.Fprintf(&b, "- 被替换的 run：%s；它没有下发归档，本节只能代表当前任务书的原文，上一任读到的那一份无法回看\n", sourceRun)
 		}
 	default:
-		// A handoff of a direction that never ran has no previous run and no
-		// archived brief; say that instead of leaving an empty run id.
 		b.WriteString("- 交接时还没有上一任运行：没有可回看的下发归档，本节只能代表当前任务书的原文。\n")
 	}
 	source := handoffSourceFromAuth(db, h, auth, sourceRun)
@@ -631,15 +503,6 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 	return b.String()
 }
 
-// writeHandoffFacts renders the first screen of the snapshot's cited facts. The
-// snapshot stores all of them (and their versions); only this view is bounded,
-// and the omitted ids are named so the reader can read them by id instead of
-// mistaking the first screen for the whole set.
-//
-// The snapshot keeps facts in collection order (oldest first), so taking the
-// first 30 showed the oldest rows and could hide the latest conclusion. The
-// display sorts by the ledger's CreatedAt newest-first before cutting; the
-// ledger order, the snapshot and its frozen versions are untouched.
 func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
 	byID := map[string]model.Fact{}
 	for _, f := range db.Facts {
@@ -653,8 +516,6 @@ func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
 		case iOK && jOK:
 			return fi.CreatedAt.After(fj.CreatedAt)
 		case iOK != jOK:
-			// A row the current ledger cannot resolve has no time to compare;
-			// keep it after the dated rows rather than guessing its age.
 			return iOK
 		default:
 			return false
@@ -704,9 +565,6 @@ func writeHandoffFacts(b *strings.Builder, db store.DB, h model.Handoff) {
 		default:
 			fmt.Fprintf(b, "- `%s`：断言 v%d；按当前账本状态展示：\n", id, claim)
 		}
-		// Same display rule as an ordinary dispatch: the id, kind and
-		// evidence index are fixed, and the body follows the current ledger
-		// row and claim version.
 		b.WriteString(renderFact(f, factConditionLabels(db, f)...))
 	}
 	if omitted := len(ordered) - len(shown); omitted > 0 {
@@ -737,10 +595,6 @@ func writeHandoffAttempts(b *strings.Builder, h model.Handoff) {
 	}
 }
 
-// writeHandoffWait renders the wait condition recorded in the handoff snapshot.
-// It is a snapshot, not this round's current wait: the claim may have consumed,
-// rebound or replaced it, and any current wait is rendered separately by
-// readyWaitSection. The data itself is printed unchanged.
 func writeHandoffWait(b *strings.Builder, w *model.Wait) {
 	b.WriteString("\n### 交接时记录的等待条件（本轮是否仍有效看当前输入）\n")
 	if w.Operator != nil {
@@ -757,15 +611,6 @@ func writeHandoffWait(b *strings.Builder, w *model.Wait) {
 	}
 }
 
-// handoffHistorySection is the same snapshot read from a later turn of the
-// session the handoff started. The snapshot is history now: it says which run
-// this session replaced, not that this turn is another handoff. Rendering the
-// replacement block here made a continuation carry both「本轮续跑」and「交接（新执行者）」,
-// and re-presented the handoff-time wait as the current one.
-//
-// It stays reachable with the frozen versions so a reader can recover what the
-// session was told when it started; the current identity, source run, premises
-// and open items come from this round's task book and the current ledger.
 func handoffHistorySection(db store.DB, in model.Intent, h model.Handoff) string {
 	var b strings.Builder
 	b.WriteString("\n\n## 上一轮接班记录（历史，不是本轮交接）\n")
@@ -793,10 +638,6 @@ func handoffHistorySection(db store.DB, in model.Intent, h model.Handoff) string
 	writeHandoffFacts(&b, db, h)
 	writeHandoffAttempts(&b, h)
 	if h.Wait != nil {
-		// The old wait condition is exactly what must not be read as the current
-		// one: the claim may have consumed it, rebound it or replaced it since.
-		// The headings stay historical, so none of them can pass for this round's
-		// wait section.
 		b.WriteString("\n### 接班时的等待条件（历史，不代表本轮仍在等待）\n")
 		switch {
 		case h.Wait.WakePending:

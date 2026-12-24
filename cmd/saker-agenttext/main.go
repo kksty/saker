@@ -1,7 +1,3 @@
-// Command saker-agenttext measures and validates the prose an agent can be
-// asked to read. It is the executable form of the audit: the same checks run
-// as go tests, and this command makes the context cost and failures visible
-// without opening any of the documents.
 package main
 
 import (

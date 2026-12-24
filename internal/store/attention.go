@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// AttentionReason is a recorded reason to offer a GLOBAL decision opportunity.
-// It does not decide strategy or infer intent from titles/model prose.
 type AttentionReason struct {
 	Code     string `json:"code"`
 	Kind     string `json:"kind"`
@@ -29,19 +27,10 @@ type AttentionBatch struct {
 	Reasons          []AttentionReason `json:"reasons"`
 }
 
-// CommanderAttention reads the existing durable change journal. A process crash
-// or a failed model request cannot lose the demand: only an explicit successful
-// delivery advances AttentionThrough. This is independent of context/ack.
 func (s *Store) CommanderAttention() AttentionBatch {
 	return s.CommanderAttentionAt(time.Now())
 }
 
-// CommanderAttentionAt is CommanderAttention with the caller's clock. Retry
-// backoff is the only time-dependent part: an unacknowledged context delivery
-// is a pending demand only when its schedule says it is due, so the heartbeat
-// cannot buy a full global round every tick for the same unacknowledged page.
-// CommanderAttention stays the production entry point (real clock); tests walk
-// the timeline instead of sleeping.
 func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -76,7 +65,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	out.More = end < len(mem.History)
 	for _, c := range mem.History[start:end] {
 		out.Through = c.Seq
-		// Superseded failures/claims do not ask a model to undo a newer holder.
 		r, exists := s.records[recordKey(c.Kind, c.ID)]
 		if !exists || r.version != c.Version {
 			out.Local++
@@ -96,10 +84,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 			}
 			add("goal:"+c.ID, c, "goal_changed", "目标或完成证明发生变化", "")
 		case "document":
-			// The start point and the built-in constraints are the operator's
-			// words. Nothing runs "for" a document, so no intent can consume this
-			// change locally: counting it as a local event meant an edit reached
-			// the commander only when some other event happened to buy a round.
 			add("document:"+c.ID, c, "document_changed", "项目文档原文发生变化："+documentLabel(c.ID), "")
 		case "instruction":
 			add("instruction:"+c.ID, c, "instruction_changed", "操作员的持久约束发生变化", "")
@@ -108,9 +92,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 			if model.Settled(in.Status) {
 				detail := "意图已结束，没有局部承接者；需要全局判断"
 				if in.Status == model.StatusParked {
-					// A parked direction is not an open to-do. Carry its own reason
-					// so the commander does not need a round to discover why it
-					// stopped (or mistake it for queued work).
 					detail = "意图已停放（不是待办，可显式重开）"
 					if reason := clipEventText(in.ParkReason, 120); reason != "" {
 						detail += "：" + reason
@@ -119,9 +100,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 				}
 				add("intent:"+in.ID, c, "unowned_result", detail, in.ID)
 			} else if in.Status == model.StatusPending && in.StoppedBy == "" && in.StoppedReason != "" {
-				// A direction whose last run failed has no holder — the run that
-				// owned it is over. State the facts and carry the recorded
-				// failure verbatim; what to do next is the round's judgement.
 				detail := "意图上一轮运行失败，没有局部承接者；需要全局判断"
 				if reason := clipEventText(in.StoppedReason, 120); reason != "" {
 					detail += "。失败原因：" + reason
@@ -134,12 +112,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 			}
 		case "fact":
 			f := r.value.(model.Fact)
-			// A corrected assertion can clear the exact blocker a parked
-			// direction recorded: the fact stands again (present, not withdrawn
-			// or rejected), whatever its review state. Signal it once here,
-			// before the local-consumption branches below: the premise may have
-			// been produced by a direction that is still running, and that must
-			// not swallow the parked direction's notice.
 			if !f.Unusable() {
 				for _, parked := range s.db.Intents {
 					if parked.Status != model.StatusParked || !hasID(parked.ParkedPremiseFactIDs, f.ID) {
@@ -191,9 +163,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	if !out.More {
 		out.Through = mem.Seq
 	}
-	// Explicit requests reach the commander through IOA: the hub's observer
-	// records a native_request reason for saved mail (below). There is no ledger
-	// message queue to scan here.
 	if d, ok := mem.Deliveries["commander"]; ok && deliveryDue(d, at) {
 		detail := "上一轮工作上下文尚未确认，保留原交付重试"
 		if d.Attempts > 0 {
@@ -216,8 +185,6 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 	return out
 }
 
-// parkedPremiseReady reports whether every mounted fact that blocked a parked
-// direction at park time is present and not withdrawn or rejected now.
 func parkedPremiseReady(in model.Intent, facts map[string]model.Fact) bool {
 	if len(in.ParkedPremiseFactIDs) == 0 {
 		return false
@@ -234,8 +201,6 @@ func parkedPremiseReady(in model.Intent, facts map[string]model.Fact) bool {
 	return true
 }
 
-// documentLabel names the project document behind a history row. An unknown
-// kind keeps its raw name: a mapping bug must stay visible, not be mislabeled.
 func documentLabel(kind string) string {
 	switch kind {
 	case DocumentScope:
@@ -255,8 +220,6 @@ func hasID(ids []string, want string) bool {
 	return false
 }
 
-// AdvanceCommanderAttention records delivery, not understanding, fact ACK or
-// external execution. Events written after through remain pending.
 func (s *Store) AdvanceCommanderAttention(through uint64) error {
 	return s.CompleteCommanderAttention(AttentionBatch{Through: through})
 }
@@ -280,14 +243,10 @@ func (s *Store) CompleteCommanderAttention(batch AttentionBatch) error {
 	return s.flushNoRev("memory")
 }
 
-// NoteCommanderNativeMail persists scheduling demand, never a second mailbox,
-// read receipt or fact. A later native message cannot be consumed by an old round.
 func (s *Store) NoteCommanderNativeMail(id string) error {
 	return s.NoteCommanderNativeMailAt(id, "", 0)
 }
 
-// NoteCommanderNativeMailAt atomically records demand and the observer's
-// durable sequence. Replaying an older callback cannot wake a consumed round.
 func (s *Store) NoteCommanderNativeMailAt(id, observer string, seq int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

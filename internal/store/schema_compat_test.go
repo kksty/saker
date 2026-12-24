@@ -11,9 +11,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// rewriteLedgerVersion stamps a closed ledger with the schema version an older
-// build wrote. The ledger is a private file, so the test edits its meta row the
-// same way a previous release left it: no DDL change, only the integer.
 func rewriteLedgerVersion(t *testing.T, path string, version int) {
 	t.Helper()
 	db, err := sql.Open("sqlite", sqliteURL(path, false))
@@ -57,9 +54,6 @@ func ledgerVersion(t *testing.T, path string) int {
 	return meta.Version
 }
 
-// Ledgers at schema 17 and earlier hold proposal rows (and, before 17, fact
-// status/confidence semantics) that no longer exist, so opening them is refused:
-// the build neither reads nor migrates them.
 func TestLedgerSchema17IsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := OpenSQLite(path)
@@ -81,8 +75,6 @@ func TestLedgerSchema17IsRefused(t *testing.T) {
 	}
 }
 
-// A ledger from a future build is refused: accepting it would read rows this
-// build may not understand.
 func TestLedgerFutureSchemaIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := OpenSQLite(path)
@@ -101,8 +93,6 @@ func TestLedgerFutureSchemaIsRefused(t *testing.T) {
 	}
 }
 
-// A fresh ledger is written at the current schema, and bookkeeping writes do not
-// move it backwards.
 func TestLedgerIsWrittenAtTheCurrentSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := OpenSQLite(path)

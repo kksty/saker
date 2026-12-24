@@ -1,7 +1,5 @@
 package store
 
-// The journal is part of the ledger transaction. It is also the version store
-// for snapshot pagination: a reader never walks a moving, truncated list.
 import (
 	"bytes"
 	"crypto/sha256"
@@ -26,11 +24,7 @@ type Change struct {
 	At          time.Time       `json:"at"`
 	Position    int             `json:"position"`
 	Value       json.RawMessage `json:"value,omitempty"`
-	// Reason records why the row changed when the change itself cannot say it —
-	// today only dependency propagation ("premise_lost:<fact id>"): a row that
-	// was verified and is now unverified looks identical to one nobody reviewed.
-	// It is journal metadata, never part of the row or of contentHash.
-	Reason string `json:"reason,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
 }
 
 type Checkpoint struct {
@@ -42,59 +36,30 @@ type Checkpoint struct {
 }
 
 type Memory struct {
-	Deliveries  map[string]Delivery   `json:"deliveries,omitempty"`
-	Epoch       string                `json:"epoch"`
-	Seq         uint64                `json:"seq"`
-	ContentHash string                `json:"content_hash"`
-	History     []Change              `json:"history,omitempty"`
-	Checkpoints map[string]Checkpoint `json:"checkpoints,omitempty"`
-	// AttentionThrough is a delivery checkpoint for global decision events, not
-	// a fact/read ACK. Local events remain in History after routing past them.
-	AttentionThrough uint64 `json:"attention_through,omitempty"`
-	// Deferred journal identities survive backpressure independently of the
-	// scan cursor, so one full recipient cannot stop other task results.
-	// Native mailbox contents remain in harness; only its scheduling signal lives here.
-	NativeMailID      string `json:"native_mail_id,omitempty"`
-	NativeMailSeq     uint64 `json:"native_mail_seq,omitempty"`
-	NativeMailThrough uint64 `json:"native_mail_through,omitempty"`
-	// One sequence per observer fences callback retries, even when different
-	// native hosts interleave mail or a crash delays one observer's receipt.
-	NativeMailCursors map[string]int64 `json:"native_mail_cursors,omitempty"`
-	// NativeInbox is the per-participant delivery cursor for IOA-native mail:
-	// the last IOA message id already injected into that participant's prompt.
-	// The message bodies stay in IOA; only the prompt-delivery position lives
-	// here. The field is additive: old builds ignore native_inbox and a ledger
-	// written before it decodes as nil, so the schema version is unchanged.
-	NativeInbox map[string]string `json:"native_inbox,omitempty"`
-	// The stall observation (progress.go). The watermark is the journal seq the
-	// decision loop has already counted; rounds and escalated are the durable
-	// count and its one-shot alert inside the current dry episode; directions is
-	// how many directions that episode opened without adding a fact, so the
-	// alert can name the reshuffling instead of saying only "no progress". They
-	// are durable on purpose: a restart that reset the count would hide a
-	// direction that has been idling for hours.
-	StallThrough    uint64 `json:"stall_through,omitempty"`
-	StallRounds     int    `json:"stall_rounds,omitempty"`
-	StallEscalated  bool   `json:"stall_escalated,omitempty"`
-	StallDirections int    `json:"stall_directions,omitempty"`
-	StallParked     int    `json:"stall_parked,omitempty"`
-	StallStopped    int    `json:"stall_stopped,omitempty"`
-	// The three progress counters of the last counted decision round. Activity
-	// is the run event counter delta (motion), Knowledge is the new fact and
-	// evidence rows (shared memory, dead ends included), Acceptance is the new
-	// acceptance evidence (first current proofs, closed directions, goal
-	// receipts). Only Acceptance can end a dry episode. They are duplicated
-	// here, rather than recomputed by readers, so the board shows exactly the
-	// reading the stall used and a backfilled observed_at cannot move it.
-	StallActivityBase   int        `json:"stall_activity_base,omitempty"`
-	LastRoundActivity   int        `json:"last_round_activity,omitempty"`
-	LastRoundKnowledge  int        `json:"last_round_knowledge,omitempty"`
-	LastRoundAcceptance int        `json:"last_round_acceptance,omitempty"`
-	LastRoundAt         *time.Time `json:"last_round_at,omitempty"`
-	// CommanderDeadline is the time box the commander set for itself. It rides
-	// this row so it survives a restart with the rest of the commander's
-	// scheduling state; see commander_deadline.go.
-	CommanderDeadline *CommanderDeadline `json:"commander_deadline,omitempty"`
+	Deliveries          map[string]Delivery   `json:"deliveries,omitempty"`
+	Epoch               string                `json:"epoch"`
+	Seq                 uint64                `json:"seq"`
+	ContentHash         string                `json:"content_hash"`
+	History             []Change              `json:"history,omitempty"`
+	Checkpoints         map[string]Checkpoint `json:"checkpoints,omitempty"`
+	AttentionThrough    uint64                `json:"attention_through,omitempty"`
+	NativeMailID        string                `json:"native_mail_id,omitempty"`
+	NativeMailSeq       uint64                `json:"native_mail_seq,omitempty"`
+	NativeMailThrough   uint64                `json:"native_mail_through,omitempty"`
+	NativeMailCursors   map[string]int64      `json:"native_mail_cursors,omitempty"`
+	NativeInbox         map[string]string     `json:"native_inbox,omitempty"`
+	StallThrough        uint64                `json:"stall_through,omitempty"`
+	StallRounds         int                   `json:"stall_rounds,omitempty"`
+	StallEscalated      bool                  `json:"stall_escalated,omitempty"`
+	StallDirections     int                   `json:"stall_directions,omitempty"`
+	StallParked         int                   `json:"stall_parked,omitempty"`
+	StallStopped        int                   `json:"stall_stopped,omitempty"`
+	StallActivityBase   int                   `json:"stall_activity_base,omitempty"`
+	LastRoundActivity   int                   `json:"last_round_activity,omitempty"`
+	LastRoundKnowledge  int                   `json:"last_round_knowledge,omitempty"`
+	LastRoundAcceptance int                   `json:"last_round_acceptance,omitempty"`
+	LastRoundAt         *time.Time            `json:"last_round_at,omitempty"`
+	CommanderDeadline   *CommanderDeadline    `json:"commander_deadline,omitempty"`
 }
 
 type record struct {
@@ -109,7 +74,6 @@ func newsKind(kind string) bool {
 	return kind == "instruction" || kind == "fact" || kind == "intent" || kind == "evidence" || kind == "goal" || kind == "review" || kind == "playbook"
 }
 
-// Private note history is preserved without becoming shared context or news.
 func historyKind(kind string) bool {
 	return newsKind(kind) || kind == "notebook" || kind == "document"
 }
@@ -218,8 +182,6 @@ func fieldsChanged(before, after json.RawMessage) []string {
 
 func recordKey(kind, id string) string { return kind + ":" + id }
 
-// Reflection compares small row headers and unchanged string/slice values;
-// only changed rows are serialized and written to SQLite.
 func (s *Store) initRecords() {
 	s.records = map[string]record{}
 	s.recordKinds = map[string]map[string]record{}
@@ -303,7 +265,6 @@ func (s *Store) prepareMemory(selected ...string) (*Memory, map[string]record, [
 		changes = append(changes, c)
 		return r
 	}
-	// Existing rows get a baseline on the first explicit write, never on read.
 	if s.db.Memory == nil || (len(mem.History) == 0 && len(s.records) > 0 && mem.Seq == 0) {
 		keys := make([]string, 0, len(s.records))
 		for k := range s.records {
@@ -333,7 +294,6 @@ func (s *Store) prepareMemory(selected ...string) (*Memory, map[string]record, [
 			}
 			return
 		}
-		// Use the journal clock for both views of a correction.
 		if kind == "fact" && ok {
 			f := value.(model.Fact)
 			if f.ClaimVersion > 1 && f.ClaimVersion != old.value.(model.Fact).ClaimVersion {
@@ -344,7 +304,6 @@ func (s *Store) prepareMemory(selected ...string) (*Memory, map[string]record, [
 			}
 		}
 		raw, _ := json.Marshal(value)
-		// Keep an owned typed copy: mutable slices must not alter the baseline.
 		owned := reflect.New(reflect.TypeOf(value))
 		_ = json.Unmarshal(raw, owned.Interface())
 		r := record{kind, id, pos, old.version, old.seq, owned.Elem().Interface(), raw}
@@ -385,8 +344,6 @@ func (s *Store) prepareMemory(selected ...string) (*Memory, map[string]record, [
 	return &mem, next, changes
 }
 
-// Time's monotonic clock and location are process details, not content
-// revisions. Empty optional collections likewise survive JSON round trips.
 func equalValue(a, b reflect.Value) bool {
 	if !a.IsValid() || !b.IsValid() {
 		return a.IsValid() == b.IsValid()
@@ -502,14 +459,10 @@ func validateReadVersion(v, live ReadVersion) error {
 	return nil
 }
 
-// contentViewLocked returns a borrowed view. Callers must detach any rows they
-// return before releasing the store lock.
 func (s *Store) contentViewLocked(v, live ReadVersion) (DB, bool, error) {
 	if v.Seq == live.Seq {
 		return s.db, true, nil
 	}
-	// Run/message bookkeeping advances the durable sequence without changing
-	// the objects used for content pagination.
 	history := s.db.Memory.History
 	effective := sort.Search(len(history), func(i int) bool { return history[i].Seq > v.Seq }) - 1
 	if effective == len(history)-1 {

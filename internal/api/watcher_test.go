@@ -15,9 +15,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The live watcher adds the same row the finish path later settles. A summary
-// clipped on the way in would make the early board and the console show a half
-// sentence; the declared text must survive the live path too (D114).
 func TestLiveWatcherStoresTheSummaryInFull(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -30,7 +27,7 @@ func TestLiveWatcherStoresTheSummaryInFull(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(work, ledger.HandoffDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	long := strings.Repeat("被动源与字典枚举，新增 host:port。", 120) // 1440 runes
+	long := strings.Repeat("被动源与字典枚举，新增 host:port。", 120)
 	line := `{"kind":"note","title":"长摘要","summary":"` + long + `"}` + "\n"
 	if err := os.WriteFile(ledger.HandoffPath(work), []byte(line), 0o644); err != nil {
 		t.Fatal(err)
@@ -87,7 +84,7 @@ func TestNewLiveFactWakesCommanderBeforeWatcherStops(t *testing.T) {
 	case <-time.After(6 * time.Second):
 		t.Fatal("live declaration did not wake commander")
 	}
-	stop() // The same row must not trigger a second wake at settle.
+	stop()
 	select {
 	case <-called:
 		t.Fatal("duplicate declaration woke commander")
@@ -131,10 +128,6 @@ func TestFailedLiveFactCommitCanBeRetried(t *testing.T) {
 	}
 }
 
-// The live watcher must stop (and settle what it has) before the finish path
-// runs: both used to add facts by title, so a declaration written just before
-// the run ended could land twice. Stopping is also idempotent — dispatch defers
-// the same func it calls explicitly.
 func TestWatchFactsStopsAndSettlesTheFinalLines(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -154,7 +147,7 @@ func TestWatchFactsStopsAndSettlesTheFinalLines(t *testing.T) {
 
 	stop := s.watchFacts(context.Background(), "in_1", work)
 	stop()
-	stop() // a second call must not deadlock or duplicate
+	stop()
 
 	facts := st.ListFacts("in_1", 0)
 	if len(facts) != 1 || facts[0].Title != "刚写下的一条" {

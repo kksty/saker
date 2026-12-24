@@ -12,10 +12,9 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// handoffExec writes a facts.jsonl the way a real agent would and finishes.
 type handoffExec struct {
 	lines string
-	file  string // optional real file to create inside the work dir
+	file  string
 }
 
 func (h *handoffExec) Name() string { return "handoff" }
@@ -36,11 +35,6 @@ func (h *handoffExec) Run(ctx context.Context, req executor.Request, emit func(e
 	return executor.Result{ExitCode: 0, StopReason: "completed"}, nil
 }
 
-// stopRunServer lets the asynchronous settle/auto-pause writers finish before the
-// temporary ledger is removed. The order matters: stop the server first, then
-// close the store; a late write after Close would otherwise reload the ledger and
-// recreate side files while t.TempDir walks the directory (Linux then reports
-// "directory not empty").
 func stopRunServer(t *testing.T, s *Server, st *store.Store) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -51,8 +45,6 @@ func stopRunServer(t *testing.T, s *Server, st *store.Store) {
 	})
 }
 
-// TestRunKeepsAFactWhoseOnlySourceIsAURL is the end-to-end version of the D44
-// fix: dispatch → handoff → ledger, with no file anywhere.
 func TestRunKeepsAFactWhoseOnlySourceIsAURL(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -97,20 +89,12 @@ func TestRunKeepsAFactWhoseOnlySourceIsAURL(t *testing.T) {
 	}
 }
 
-// A file that exists is still evidence, and its origin is still recorded.
 func TestRunKeepsEvidenceWhenTheFileIsThere(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The run settles asynchronously: a background settlement/auto-pause write can
-	// still hold the SQLite connection when the test body returns. Stop the server
-	// first, then close the ledger; closing first would let a late reload write
-	// recreate side files while t.TempDir walks the directory. Without this, Linux
-	// deterministically leaves ledger.json-journal behind and cleanup fails with
-	// "directory not empty"; Windows only passes because its removal timing hides
-	// the same race.
 	ex := &handoffExec{
 		file:  "admin-200.html",
 		lines: `{"kind":"vuln","title":"文件在","evidence":[{"file":"admin-200.html","url":"https://target/admin"}]}` + "\n",

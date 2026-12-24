@@ -2,12 +2,6 @@ import { useState } from 'react'
 import { ChevronDown, ListChecks } from 'lucide-react'
 import { GOAL_PRESETS, type GoalPreset } from '@/lib/goal-presets'
 
-/**
- * An optional list of common goal shapes. Picking one fills 起点/终点 drafts; it
- * never submits, and the operator can keep editing the text afterwards. The list
- * is collapsed by default so the form stays a two-field form for people who
- * already know their goal.
- */
 export function GoalPresets({
   onPick,
   disabled = false,
@@ -36,8 +30,7 @@ export function GoalPresets({
       </button>
       {open && (
         <div className="border-t border-hairline">
-          {/* A preset is sample text, not an applied rule: nothing here takes
-              effect until the operator picks one, and the fields stay editable. */}
+          { }
           <p className="px-2.5 pb-0.5 pt-2 text-[11px] leading-4 text-ink-3">
             仅为示例文本，选中后才写入目标；写入后仍可改写，不选则不影响任何东西。
           </p>

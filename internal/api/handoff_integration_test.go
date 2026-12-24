@@ -1,20 +1,5 @@
 package api
 
-// P0-3 real-harness round-trip: a real cyber-harness Hub+scan pair, a local
-// scripted model gateway, and the control plane's actual note endpoint. The
-// scripted model performs the same protocol steps a real commander takes
-// through the harness bash tool:
-//
-//	GET  /p/<project>/api/state   with the per-round credential -> read run_id/version
-//	PUT  /p/<project>/api/state   with the same credential        -> commit the note
-//
-// The control plane then has to accept the committed version as that round's
-// handoff receipt, and the following pressure round must not repeat the handoff.
-// The gateway is scripted so the run is deterministic; the harness, the tool
-// execution path and the note API are the real ones. Opt in with
-// SAKER_HARNESS_BIN (and SAKER_SCAN_BIN); otherwise the test skips, like the other
-// real-harness integration tests.
-
 import (
 	"context"
 	"encoding/json"
@@ -38,17 +23,12 @@ import (
 	"github.com/kksty/saker/internal/skills"
 )
 
-// handoffHarnessCall is one provider request seen by the scripted gateway.
 type handoffHarnessCall struct {
 	lastUser   string
 	toolResult string
 	stream     bool
 }
 
-// handoffHarnessGateway serves deterministic OpenAI-compatible responses: it
-// reads the state through the harness bash tool, then writes the note through
-// the same tool, exactly following the protocol the prompt asked for. It only
-// scripts *what* the model says, not how the control plane or harness behave.
 type handoffHarnessGateway struct {
 	stateURL string
 	logf     func(string, ...any)
@@ -91,9 +71,6 @@ func (g *handoffHarnessGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 		}
 		switch m.Role {
 		case "tool":
-			// Keep the latest tool result: after the GET the model writes, and
-			// after the PUT it ends the round. Older tool results stay in the
-			// history, so the switch below must look only at the newest one.
 			call.toolResult = text
 		case "user":
 			if strings.TrimSpace(text) != "" {
@@ -112,20 +89,13 @@ func (g *handoffHarnessGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 	issued := len(g.commands)
 	g.mu.Unlock()
 	if issued > 8 {
-		// A broken scripted protocol must fail the test fast instead of looping
-		// until the harness turn guard ends the round with a generic error.
 		handoffHarnessWriteText(w, req.Stream, "protocol loop")
 		return
 	}
 	switch {
 	case strings.Contains(call.toolResult, `"saved":true`):
-		// The PUT committed the note; the round's work is done.
 		handoffHarnessWriteText(w, req.Stream, "done")
 	case strings.Contains(call.toolResult, `"run_id"`) && strings.Contains(call.toolResult, `"version"`):
-		// The model read the current note; now write the handoff version. The
-		// version and run_id come from the GET response the harness returned,
-		// not from test constants: this is the same read-then-CAS sequence the
-		// prompt contract describes.
 		runID := handoffHarnessFind(call.toolResult, `"run_id"\s*:\s*"([^"]+)"`)
 		version := handoffHarnessFind(call.toolResult, `"version"\s*:\s*(\d+)`)
 		if runID == "" || version == "" {
@@ -214,10 +184,6 @@ func handoffHarnessClip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// handoffHarnessConsoleGate is the minimal project-mux gate for this test: the
-// production gate (cmd/saker) resolves the bearer token to a collab identity and
-// mounts it only on the note path for the commander. The same resolution and
-// the same rule are used here; the operator has no token and stays operator.
 func handoffHarnessConsoleGate(t *testing.T, s *Server, mux *http.ServeMux) http.Handler {
 	t.Helper()
 	next := func(w http.ResponseWriter, r *http.Request) {
@@ -314,8 +280,6 @@ func TestHarnessCommanderNoteReceiptRoundTrip(t *testing.T) {
 		t.Logf("round start: handoff_prompt=%v resume=%v", strings.Contains(prompt, "本轮交接"), resume)
 		res, actions, err := s.StartCommander(ctx, withBoardAnchor(prompt), resume)
 		t.Logf("round done: run=%s err=%v", res.LedgerRunID, err)
-		// The harness reports its own context; this fixture arms the 85% handoff
-		// line deterministically so the second round is the handoff round.
 		return decider.RoundResult{RunID: res.LedgerRunID, Tokens: res.Tokens, Actions: actions,
 			ContextTokens: 110000, ContextWindow: 128000}, err
 	}
@@ -349,8 +313,6 @@ func TestHarnessCommanderNoteReceiptRoundTrip(t *testing.T) {
 		t.Fatal("ledger rejected the receipt the decider accepted")
 	}
 
-	// The scripted provider really executed the note protocol through the
-	// harness bash tool: one GET and one PUT, with the round's own run_id.
 	calls, commands, runIDs := gateway.snapshot()
 	if len(runIDs) == 0 || runIDs[len(runIDs)-1] != handoffRound.RunID {
 		t.Fatalf("note write used run %v, want %s; commands=%v", runIDs, handoffRound.RunID, commands)
@@ -371,8 +333,6 @@ func TestHarnessCommanderNoteReceiptRoundTrip(t *testing.T) {
 	}
 	t.Logf("real harness note protocol: GET+PUT through the harness bash tool; run_id=%s note_version=%d", handoffRound.RunID, note.Version)
 
-	// The next pressure round must see the cycle as already handed off, not ask
-	// for another handoff and not fabricate a new receipt.
 	after := r.Run(ctx, "after", true)
 	if after == nil || after.Handoff || after.HandoffReceipt != nil {
 		t.Fatalf("handoff repeated after a valid receipt: %+v", after)

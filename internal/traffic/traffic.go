@@ -1,10 +1,3 @@
-// Package traffic brings recorded HTTP traffic into the ledger.
-//
-// The recording itself is not our job: browsers, Burp, mitmproxy and the
-// harness all produce HAR. What the ledger needs is the *account* — which hosts
-// spoke, on what ports, with what status distribution — attached to evidence
-// that still exists. So this package imports HAR rather than running a proxy
-// (docs/09-traffic.md).
 package traffic
 
 import (
@@ -23,19 +16,12 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// MaxEntries caps how much of one recording is summarised. A capture of a
-// browsing session can be tens of thousands of entries; the ledger wants a
-// shape, not a transcript.
 const MaxEntries = 5000
 
-// MaxHosts caps derived service facts, so one noisy capture cannot flood the
-// board.
 const MaxHosts = 200
 
-// MaxFileSize refuses absurd inputs early.
 const MaxFileSize = 128 << 20
 
-// HAR is the subset of HTTP Archive 1.2 the ledger uses.
 type HAR struct {
 	Log struct {
 		Version string `json:"version"`
@@ -47,7 +33,6 @@ type HAR struct {
 	} `json:"log"`
 }
 
-// Entry is one request/response pair.
 type Entry struct {
 	StartedDateTime string `json:"startedDateTime"`
 	Request         struct {
@@ -65,13 +50,11 @@ type Entry struct {
 	ServerIPAddress string `json:"serverIPAddress"`
 }
 
-// NameValue is a header pair; only the name is interesting for host facts.
 type NameValue struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }
 
-// Parse reads one HAR file.
 func Parse(path string) (HAR, error) {
 	var h HAR
 	st, err := os.Stat(path)
@@ -97,9 +80,8 @@ func Parse(path string) (HAR, error) {
 	return h, nil
 }
 
-// Host is the per-origin summary derived from a capture.
 type Host struct {
-	Key       string // host:port
+	Key       string
 	Requests  int
 	Methods   map[string]int
 	Statuses  map[int]int
@@ -108,8 +90,6 @@ type Host struct {
 	FirstSeen time.Time
 }
 
-// Summarise groups entries by host:port. The order is stable so re-importing
-// the same capture produces the same fact titles.
 func Summarise(h HAR) []Host {
 	byKey := map[string]*Host{}
 	for i, e := range h.Log.Entries {
@@ -161,30 +141,20 @@ func Summarise(h HAR) []Host {
 	return out
 }
 
-// Result reports what one import actually did.
 type Result struct {
 	IntentID   string `json:"intent_id"`
 	EvidenceID string `json:"evidence_id"`
 	Entries    int    `json:"entries"`
 	Hosts      int    `json:"hosts"`
-	Facts      int    `json:"facts"` // service facts created (new hosts only)
+	Facts      int    `json:"facts"`
 }
 
-// Importer writes one capture into the ledger.
 type Importer struct {
 	Store    *store.Store
 	CaseRoot string
 }
 
-// Import copies the capture into the case as evidence and derives one service
-// fact per host that the ledger does not already know.
-//
-// The capture is attached to a synthetic intent: facts must be traceable to a
-// dispatch, and inventing a hidden owner would be worse
-// than showing an honest "流量导入" row in the queue.
 func (im *Importer) Import(path string) (Result, error) {
-	// A relative path is resolved against the case root, so the caller never has
-	// to paste a machine-specific absolute path (docs/09-traffic.md).
 	path = im.resolve(path)
 	h, err := Parse(path)
 	if err != nil {
@@ -216,10 +186,6 @@ func (im *Importer) Import(path string) (Result, error) {
 	if err := copyFile(path, dst); err != nil {
 		return Result{}, err
 	}
-	// The case copy is a convenience; the evidence address is the preserved
-	// object, so re-importing or overwriting the capture cannot change what an
-	// already-admitted import proves (F2/D150). Re-importing the same bytes
-	// reuses the object; different bytes get their own object and row.
 	preserved, err := evidence.Preserve(im.CaseRoot, dst)
 	if err != nil {
 		return Result{}, fmt.Errorf("保全流量捕获失败：%w", err)
@@ -239,8 +205,6 @@ func (im *Importer) Import(path string) (Result, error) {
 
 	res := Result{IntentID: in.ID, EvidenceID: ev.ID, Entries: len(h.Log.Entries), Hosts: len(hosts)}
 
-	// One service fact per new host. Existing titles are skipped so importing
-	// the same capture twice does not duplicate the board.
 	known := map[string]bool{}
 	for _, f := range im.Store.ListFacts("", 0) {
 		known[strings.ToLower(f.Title)] = true
@@ -280,7 +244,6 @@ func (im *Importer) Import(path string) (Result, error) {
 	return res, nil
 }
 
-// resolve turns a case-relative path into an absolute one.
 func (im *Importer) resolve(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" || filepath.IsAbs(path) {

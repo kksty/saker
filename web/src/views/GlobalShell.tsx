@@ -21,14 +21,6 @@ import { navigate } from '@/lib/navigation'
 import { pageTitle } from '@/lib/page-title'
 import { createPrefetchRegistry } from '@/lib/prefetch'
 
-// The instance view: the fleet 态势 page, projects, the shared vulnerability
-// library, the template library and the model settings. None of it belongs to
-// one engagement, so it lives outside /p/<id>/ and never shows a project
-// selector.
-//
-// 漏洞库不再是 rail 上的一级入口：项目侧已把它并进「成果」的漏洞 tab，
-// 跨项目库从那个 tab 的「全局漏洞库」链接进入。路由与 loader 保留，所以
-// /g/?view=vulns 仍是一个可分享、可直达的实例库地址。
 const GLOBAL_NAV = [
   { id: 'fleet', label: '态势', icon: Radar },
   { id: 'projects', label: '项目', icon: FolderKanban },
@@ -36,7 +28,6 @@ const GLOBAL_NAV = [
   { id: 'pocs', label: 'POC 库', icon: SquareTerminal },
 ] as const
 
-// 隐藏的一级页面：不在 rail 里出现，但 `?view=` 仍解析它，并有自己的标题与 loader。
 const GLOBAL_HIDDEN_VIEWS = [
   { id: 'vulns', label: '漏洞库', icon: ShieldAlert },
 ] as const
@@ -45,9 +36,6 @@ const SETTINGS = { id: 'settings', label: '设置', icon: SettingsIcon } as cons
 const GLOBAL_VIEWS = [...GLOBAL_NAV, ...GLOBAL_HIDDEN_VIEWS, SETTINGS] as const
 type GlobalView = (typeof GLOBAL_VIEWS)[number]['id']
 
-// One loader per page, used twice: `lazy` renders it and the hover prefetch
-// starts it early. Keeping a single definition means the chunk the rail warms
-// is always the chunk the view imports.
 const PAGE_LOADERS = {
   fleet: () => import('@/views/Fleet').then((m) => ({ default: m.Fleet })),
   projects: () => import('@/views/Projects').then((m) => ({ default: m.Projects })),
@@ -57,8 +45,6 @@ const PAGE_LOADERS = {
   settings: () => import('@/views/Settings').then((m) => ({ default: m.SettingsPage })),
 } satisfies Record<GlobalView, () => Promise<{ default: ComponentType<any> }>>
 
-// Module scope on purpose: the registry must survive re-renders so a second
-// hover on the same row does not start a second download.
 const prefetchRegistry = createPrefetchRegistry()
 for (const id of Object.keys(PAGE_LOADERS) as GlobalView[]) {
   prefetchRegistry.register(id, PAGE_LOADERS[id])
@@ -72,7 +58,6 @@ const SettingsPage = lazy(PAGE_LOADERS.settings)
 const Vulns = lazy(PAGE_LOADERS.vulns)
 
 function FleetRoute() {
-  // Commit the request owner even while the view's chunk is still downloading.
   const fleet = usePoll(api.fleet, 3000)
   return <Suspense fallback={<PageSkeleton />}><Fleet fleet={fleet} /></Suspense>
 }
@@ -106,26 +91,16 @@ function SettingsRoute({ project }: { project: string | null }) {
 
 function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
   const requested = [...GLOBAL_NAV, ...GLOBAL_HIDDEN_VIEWS].find(item => item.id === initialParams.get('view'))
-  // 深链接 /g/?vuln=<id> 也要落到漏洞库：没有 view 时按详情参数推断，
-  // 否则分享出去的漏洞详情链接会停在态势页。
   const view = requested?.id ?? (initialParams.get('vuln') ? 'vulns' : 'fleet')
   const label = GLOBAL_VIEWS.find((item) => item.id === view)?.label
-  // The index carries both the projects that loaded and the data-root
-  // directories that did not: one request, and the page can say which project is
-  // missing instead of quietly showing a shorter list.
   const projects = useLoad(api.projectIndex, [])
   const list = projects.data?.projects ?? []
   const skipped = projects.data?.skipped_projects ?? []
-  // A quarantined vuln index hides no project, but every vuln search in this
-  // instance returns nothing until it is fixed; `null` is the healthy answer, a
-  // missing field is an older build and renders nothing rather than guessing.
   const quarantine = projects.data?.vuln_library_quarantine ?? null
   let lastId: string | null = null
-  try { lastId = localStorage.getItem('saker.lastProject') } catch { /* private browsing */ }
+  try { lastId = localStorage.getItem('saker.lastProject') } catch {   }
   const first = list.find(project => project.id === lastId) ?? list[0]
 
-  // The tab names the instance page. No "全局" prefix: this shell *is* the
-  // instance, and the project pages are the ones that need disambiguating.
   useEffect(() => {
     document.title = pageTitle([label])
   }, [label])
@@ -136,8 +111,7 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      {/* An in-place route change does not re-announce the document title, so the
-          current page gets one polite announcement after the view swaps. */}
+      { }
       <span className="sr-only" role="status" aria-live="polite">
         已打开{label}页面
       </span>
@@ -177,8 +151,6 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
               icon={item.icon}
               label={item.label}
               onClick={() => select(item.id)}
-              // Hovering the row starts the chunk download, so the click swaps
-              // content in instead of showing PageSkeleton.
               onIntent={() => prefetchRegistry.prefetch(item.id)}
             />
           ))}
@@ -186,10 +158,7 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
       </ConsoleRail>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Shell-level failure only: the content of each page owns its own
-            loading/empty states, but a broken project index also breaks the
-            rail footer and the project pickers inside pages, so it is surfaced
-            once here with a retry instead of being repeated per view. */}
+        { }
         {projects.error && (
           <div className="shrink-0 px-5 pt-4 sm:px-6 lg:px-8" role="alert">
             <Callout tone="destructive" icon={<TriangleAlert className="h-4 w-4" />}>
@@ -207,16 +176,11 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
             </Callout>
           </div>
         )}
-        {/* No second title bar here: every global view renders its own banner
-            (title + subtitle + actions) through <Page>, so the instance shell
-            only supplies navigation. The Suspense fallback mirrors the page
-            header so the banner never jumps when the lazy chunk lands. */}
+        { }
         <div className="min-h-0 flex-1 overflow-hidden">
           {view === 'fleet' ? <FleetRoute /> : <Suspense fallback={<PageSkeleton />}>
             {view === 'projects' ? (
               <Projects projects={list} skipped={skipped} quarantine={quarantine} current="" onChanged={projects.reload} unavailable={Boolean(projects.error && !projects.data)} loading={projects.loading} refreshing={projects.refreshing} onDeleted={(id: string) => {
-                // Commit the confirmed deletion before revalidating. The reload
-                // also retires reads started before the mutation succeeded.
                 const index = projects.data
                 if (index) projects.setData({ ...index, projects: index.projects.filter(project => project.id !== id) })
                 projects.reload()

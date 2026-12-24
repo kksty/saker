@@ -12,10 +12,6 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// runtimeSettingsHub builds the smallest hub that serves /api/runtime-settings:
-// a temp legacy store (so no real home file is read or written) and a gate at
-// the historic default. The route is exercised through the hub's own root
-// switch, which is what makes it an operator surface (no project prefix).
 func runtimeSettingsHub(t *testing.T) (*hub, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -61,8 +57,6 @@ func decodeRuntimeSettings(t *testing.T, rec *httptest.ResponseRecorder) runtime
 func TestRuntimeSettingsEndpointControlsAuxiliaryGate(t *testing.T) {
 	h, legacy := runtimeSettingsHub(t)
 
-	// GET reports the historic default plus the hard maximum the console uses as
-	// its slider bound.
 	rec := callRuntimeSettings(t, h, http.MethodGet, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET = %d %s", rec.Code, rec.Body.String())
@@ -72,8 +66,6 @@ func TestRuntimeSettingsEndpointControlsAuxiliaryGate(t *testing.T) {
 		t.Fatalf("GET body = %+v", got)
 	}
 
-	// PUT 3 returns the contract shape, persists to the legacy settings.json and
-	// resizes the live gate for new acquisitions.
 	gate := h.auxiliaryGate
 	rec = callRuntimeSettings(t, h, http.MethodPut, `{"auxiliary_concurrency":3}`)
 	if rec.Code != http.StatusOK {
@@ -97,7 +89,6 @@ func TestRuntimeSettingsEndpointControlsAuxiliaryGate(t *testing.T) {
 		t.Fatalf("persisted auxiliary_concurrency = %d, want 3", got)
 	}
 
-	// Invalid requests are 400 and change neither the gate nor the file.
 	for _, body := range []string{
 		`{"auxiliary_concurrency":9}`,
 		`{"auxiliary_concurrency":0}`,
@@ -125,21 +116,17 @@ func TestRuntimeSettingsEndpointControlsAuxiliaryGate(t *testing.T) {
 		t.Fatalf("a rejected PUT reached disk: %d", got)
 	}
 
-	// The route is GET/PUT only.
 	rec = callRuntimeSettings(t, h, http.MethodPost, "")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST = %d, want 405", rec.Code)
 	}
 
-	// GET reflects the stored value after the save.
 	rec = callRuntimeSettings(t, h, http.MethodGet, "")
 	if got := decodeRuntimeSettings(t, rec); got.AuxiliaryConcurrency != 3 {
 		t.Fatalf("GET after save = %+v", got)
 	}
 }
 
-// A hub without a settings store or without a gate answers 503 instead of
-// panicking (it can be built during degraded startup).
 func TestRuntimeSettingsUnavailableWithoutStore(t *testing.T) {
 	h := &hub{kits: map[string]*kit{}}
 	rec := callRuntimeSettings(t, h, http.MethodGet, "")

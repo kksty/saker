@@ -14,10 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// gatedExec lets a test decide exactly when a verifier run ends: it can write a
-// verdict immediately, block until canceled, or mutate the fact mid-run. It is
-// the fixture for the "a receipt only counts for the run that produced it"
-// contract (F1).
 type gatedExec struct {
 	started chan struct{}
 	once    sync.Once
@@ -51,9 +47,6 @@ func (e *gatedExec) Run(ctx context.Context, req executor.Request, emit func(exe
 	return e.result, nil
 }
 
-// A timed-out review is a failed run, not a replay of an earlier pass. The old
-// review.json sits in a different run directory, and even if it did not, the
-// failed run's terminal state must not supply a verdict.
 func TestTimedOutReviewCannotReuseAnEarlierPass(t *testing.T) {
 	st, f, root := setup(t)
 	pass := &stubExec{body: `{"verdict":"pass","notes":"original claim"}`}
@@ -61,19 +54,16 @@ func TestTimedOutReviewCannotReuseAnEarlierPass(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstDir := pass.lastReq.WorkDir
-	// The claim changes: the old pass no longer speaks for the current row.
 	if _, err := st.UpdateFact(f.ID, func(f *model.Fact) { f.Summary = "changed claim" }); err != nil {
 		t.Fatal(err)
 	}
-	ex := &gatedExec{block: make(chan struct{})} // never released; the timeout wins
+	ex := &gatedExec{block: make(chan struct{})}
 	v := New(st, ex, root)
 	v.Timeout = 20 * time.Millisecond
 	_, err := v.Run(context.Background(), f.ID)
 	if err == nil {
 		t.Fatal("a timed-out review reported a verdict")
 	}
-	// A timeout is "no normal end", so no verdict is written: the only review on
-	// the fact is still the old pass, bound to v1, which says nothing about v2.
 	reviews := st.Reviews(f.ID)
 	if len(reviews) != 1 || reviews[0].ClaimVersion != 1 {
 		t.Fatalf("timed-out review wrote a verdict: %+v", reviews)
@@ -91,7 +81,6 @@ func TestTimedOutReviewCannotReuseAnEarlierPass(t *testing.T) {
 	if run.Status != model.RunFailed {
 		t.Fatalf("timed-out review run = %+v", run)
 	}
-	// The new receipt directory is per-run: it cannot have consumed the old file.
 	newDir := filepath.Join(root, f.IntentID, ".verify", f.ID, run.ID)
 	if newDir == firstDir {
 		t.Fatalf("review reused the old run directory: %q", newDir)
@@ -101,8 +90,6 @@ func TestTimedOutReviewCannotReuseAnEarlierPass(t *testing.T) {
 	}
 }
 
-// When the control plane cancels a review, it is settled as canceled and writes
-// no verdict at all: "we stopped it" must not become "the finding failed".
 func TestCanceledReviewWritesNoVerdict(t *testing.T) {
 	st, f, root := setup(t)
 	release := make(chan struct{})
@@ -136,9 +123,6 @@ func TestCanceledReviewWritesNoVerdict(t *testing.T) {
 	}
 }
 
-// A correction during the review is a new assertion. The verifier carries the
-// version it started with, so the store refuses the stale verdict instead of
-// stamping the new content with the old proof (F1/F8).
 func TestClaimCorrectedDuringReviewRejectsTheVerdict(t *testing.T) {
 	st, f, root := setup(t)
 	ex := &gatedExec{
@@ -164,9 +148,6 @@ func TestClaimCorrectedDuringReviewRejectsTheVerdict(t *testing.T) {
 	}
 }
 
-// The error terminal state must not be read as a pass even when the run did
-// write a pass file before it failed, and — because the run never ended
-// normally — it must not be written as a needs_evidence verdict either.
 func TestErrorTerminalAfterWritingPassIsNotConsumed(t *testing.T) {
 	st, f, root := setup(t)
 	ex := &failedReceiptExec{result: executor.Result{IsError: true, StopReason: "error"}}
@@ -191,8 +172,6 @@ func TestErrorTerminalAfterWritingPassIsNotConsumed(t *testing.T) {
 	}
 }
 
-// The persistence side must agree: a stale-version verdict is refused, and the
-// current claim stays untouched rather than silently inheriting the proof.
 func TestStaleReviewVersionIsRefusedAtTheStore(t *testing.T) {
 	st, f, root := setup(t)
 	_ = root

@@ -7,11 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A running intent parks in one step: the stop fields are written first (so
-// settlement cannot read the cancelled run as pending work), the run is
-// cancelled with the park cause, and settlement lands the direction on parked
-// with the written reason. Park is the state "ended by a decision". Reopen is
-// the way back.
 func TestParkRunningIntentStopsRunAndSettlesParked(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	const reason = "目标被新方向取代"
@@ -41,8 +36,6 @@ func TestParkRunningIntentStopsRunAndSettlesParked(t *testing.T) {
 		t.Fatalf("exit_reason = %q, want the park reason as written", runs[0].ExitReason)
 	}
 
-	// Reopen is the way back: the direction returns to the queue with the park
-	// fields cleared.
 	reopened, err := s.ReopenIntent(in.ID)
 	if err != nil {
 		t.Fatalf("reopen a parked direction: %v", err)

@@ -11,10 +11,6 @@ test('an unloaded premise stays attached to its intent instead of the project ro
  assert.ok(!graph.edges.some(e => e.source.startsWith('p:') && e.target === 's:in_child'))
 })
 
-// docs/35 §6 "not_loaded、missing、withdrawn 分别显示": a reference this page has
-// not loaded is an expandable leaf, a reference the ledger no longer has is a
-// dangling id, and a withdrawn reference exists but was retracted. The label and
-// the carried state both have to keep them apart.
 test('boundary nodes say why they are not drawn: not_loaded vs missing vs withdrawn', () => {
  const intent = {
    id: 'in_child',
@@ -43,7 +39,6 @@ test('boundary nodes say why they are not drawn: not_loaded vs missing vs withdr
  assert.match(node('gone')?.label ?? '', /引用缺失/)
  assert.equal(node('retracted')?.boundaryState, 'withdrawn')
  assert.match(node('retracted')?.label ?? '', /已撤回/)
- // A boundary without a state from the server stays the plain expand leaf.
  const bare = buildGraph([], [{ ...intent, from_fact_ids: ['unknown'] } as Intent], [])
  assert.equal(bare.byId.get('f:unknown')?.boundaryState, undefined)
  assert.match(bare.byId.get('f:unknown')?.label ?? '', /展开/)

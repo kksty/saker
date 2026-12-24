@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Redispatch is the re-send metric: only starts beyond a first attempt count,
-// so a fresh direction and a never-retried failed one both stay at zero.
 func TestRedispatchCountsExtraAttempts(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

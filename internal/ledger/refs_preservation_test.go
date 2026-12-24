@@ -1,13 +1,5 @@
 package ledger
 
-// A citation without bytes is preserved as a ref, and the declaration that keeps
-// it says so ("已作为引用保留"). The recorded ref used to be reset by the next
-// declaration of the same fact that merely cited other files: on 2026-12-12 the
-// ch7 close-out fact f_h5infzm lost raw/mac-analysis-1-output.txt eight seconds
-// after recording it, and f_irm4jle lost raw/x_o_keys_put.hdr the same way, while
-// their runs still said the reference was kept. Omission now adds, never erases,
-// exactly like SourceRef and the declared claim form.
-
 import (
 	"testing"
 
@@ -25,8 +17,6 @@ func TestRedeclarationKeepsRecordedEvidenceRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The later line cites another capture and carries no ref of its own: the
-	// gone file is not mentioned again, which must not delete it.
 	second := applyLine("obs-ref", "更正：换了文件重做，结论不变", 20)
 	res, err := ApplyDeclaration(st, "in_1", run.ID, second, nil)
 	if err != nil {
@@ -46,8 +36,6 @@ func TestRedeclarationKeepsRecordedEvidenceRefs(t *testing.T) {
 		t.Fatalf("claim version = %d, want 2 after the correction", f.ClaimVersion)
 	}
 
-	// A live re-read of the same corrected line repeats the stored ref and must
-	// read as unchanged (otherwise the watcher would bump the claim version).
 	same := applyLine("obs-ref", "更正：换了文件重做，结论不变", 20)
 	again, err := ApplyDeclaration(st, "in_1", run.ID, same, nil)
 	if err != nil {
@@ -61,8 +49,6 @@ func TestRedeclarationKeepsRecordedEvidenceRefs(t *testing.T) {
 	}
 }
 
-// The merge is additive and deduped: a new URL citation joins the kept file ref,
-// and repeating a citation does not duplicate it.
 func TestRedeclarationAddsNewRefsWithoutDuplicates(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)

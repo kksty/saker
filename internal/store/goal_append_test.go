@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A retried "append a goal and continue" request must find the goal it already
-// created, not append a second one, and the lookup must survive a restart: the
-// key is durable ledger state, not process memory.
 func TestAddGoalIdempotentReturnsTheExistingGoalForRepeatedKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := Open(path)
@@ -57,8 +54,6 @@ func TestAddGoalIdempotentReturnsTheExistingGoalForRepeatedKey(t *testing.T) {
 	}
 }
 
-// Two concurrent retries are the real duplicate risk: the lookup and the append
-// must be one atomic step under the store lock, or both would append.
 func TestAddGoalIdempotentConcurrentCallsCreateOneGoal(t *testing.T) {
 	s := open(t)
 	const calls = 16
@@ -98,8 +93,6 @@ func TestAddGoalIdempotentConcurrentCallsCreateOneGoal(t *testing.T) {
 	}
 }
 
-// The key identifies a request, not a slot to be reused for different work:
-// returning the first goal for a changed payload would hide the change.
 func TestAddGoalIdempotentRejectsChangedPayloadAndDoesNotDedupeEmptyKeys(t *testing.T) {
 	s := open(t)
 	first, _, err := s.AddGoalIdempotent(model.Goal{Statement: "目标 A", IdempotencyKey: "key-1"})
@@ -112,8 +105,6 @@ func TestAddGoalIdempotentRejectsChangedPayloadAndDoesNotDedupeEmptyKeys(t *test
 	if got := s.Goals(); len(got) != 1 || got[0].ID != first.ID {
 		t.Fatalf("conflicting retry changed the ledger: %+v", got)
 	}
-	// The plain create path has no key: it must keep appending, never dedupe by
-	// an empty key.
 	if _, _, err := s.AddGoalIdempotent(model.Goal{Statement: "无 key 1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +116,6 @@ func TestAddGoalIdempotentRejectsChangedPayloadAndDoesNotDedupeEmptyKeys(t *test
 	}
 }
 
-// Appending a new goal is not an edit of an old one: a stamped goal's receipt
-// (met/evidence/note/from/versions/completed_at) must come back byte-for-byte as
-// it was, including through the idempotent retry path that returns it.
 func TestAddGoalIdempotentLeavesStampedReceiptAlone(t *testing.T) {
 	s := open(t)
 	e, err := s.AddEvidence(model.Evidence{URI: "in_1/proof.txt"})
@@ -143,7 +131,6 @@ func TestAddGoalIdempotentLeavesStampedReceiptAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A retry of the old append request returns the stamped goal, not a fresh one.
 	retried, created, err := s.AddGoalIdempotent(model.Goal{Statement: "旧目标", IdempotencyKey: "old-key"})
 	if err != nil {
 		t.Fatal(err)

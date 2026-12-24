@@ -23,8 +23,6 @@ before(async () => {
 })
 
 test('the rail and compact header expose the shared wordmark at their intended widths', () => {
-  // The compact header and desktop rail render separately. Both need an
-  // accessible name, even though the artwork is now a CSS mask.
   const html = renderToStaticMarkup(React.createElement(ConsoleRail, {
     title: '项目', active: 'overview', children: null, footer: null,
   }))
@@ -32,7 +30,6 @@ test('the rail and compact header expose the shared wordmark at their intended w
   assert.match(html, /class="saker-wordmark[^"]*" role="img" aria-label="Saker" style="width:104px"/)
   assert.match(html, /class="saker-wordmark[^"]*" role="img" aria-label="Saker" style="width:120px"/)
 
-  // The login and console previously had separate drawings that could drift.
   const css = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8')
   const svg = readFileSync(new URL('../public/saker-wordmark.svg', import.meta.url), 'utf8')
   assert.match(css, /mask: url\('\/saker-wordmark\.svg'\)/)
@@ -45,13 +42,11 @@ test('the Go login uses the shared drawing and preserves its accessible name', (
 })
 
 test('the console and login link to the same tab icon', () => {
-  // Both entry points need an explicit icon link or the browser uses its default.
   assert.match(index, /<link rel="icon" type="image\/svg\+xml" href="\/saker-favicon\.svg"/)
   assert.match(auth, /<link rel="icon" type="image\/svg\+xml" href="\/static\/saker-favicon\.svg"/)
   const embeddedIndex = readFileSync(new URL('../../internal/web/static/index.html', import.meta.url), 'utf8')
   assert.match(embeddedIndex, /<link rel="icon" type="image\/svg\+xml" href="\/static\/saker-favicon\.svg"/)
 
-  // Go embeds a copy of the artwork. Updating only the source leaves the old tab icon in the release.
   const icon = readFileSync(new URL('../public/saker-favicon.svg', import.meta.url), 'utf8')
   const embeddedIcon = readFileSync(new URL('../../internal/web/static/saker-favicon.svg', import.meta.url), 'utf8')
   assert.match(icon, /viewBox="0 0 64 64"/)
@@ -59,8 +54,6 @@ test('the console and login link to the same tab icon', () => {
 })
 
 test('login keeps the token private by default with keyboard access to help', () => {
-  // The page is served before the React shell. Both the form and recovery
-  // instructions must work without hydrating the console or fetching an API.
   assert.match(auth, /<form method="post" action="\/login">/)
   assert.match(auth, /name="token" type="password"[^>]+required/)
   assert.match(auth, /type="button" id="reveal"[^>]+aria-pressed="false" hidden/)

@@ -1,16 +1,3 @@
-// 对照（呈现分歧）：the fact detail panel's side-by-side read of two recorded
-// assertions (docs/03 §7 batch 6).
-//
-// The server read answers three separate questions and this component keeps them
-// separate on screen:
-//   - 直接引用: records whose own field names both sides (the only direct basis);
-//   - 间接关联: relations reachable only through the recorded graph;
-//   - 缺口: no shared record. Each side's existing materials are listed and the
-//     missing record is named; nothing is inferred from titles, times or prose.
-//
-// It is read-only: no button here writes the ledger. The two deep links per side
-// return to the same source on the fact map (assertion version) and the intent
-// map (`s:<id>`).
 import { useState } from 'react'
 import { Badge, Button, Callout } from '@cyber/ui'
 import { api } from '@/lib/api'
@@ -77,9 +64,7 @@ export function FactCompare({
   initialWithClaim,
 }: {
   fact: Fact
-  /** Assertion version named by a fact deep link (`?claim=`), if any. */
   claimVersion?: number
-  /** A comparison carried by a deep link (`?compare=` / `?compare_claim=`). */
   initialWith?: string
   initialWithClaim?: number
 }) {
@@ -104,9 +89,6 @@ export function FactCompare({
     if (!withFact) return
     const claim = parseClaimInput(leftClaimRaw)
     const withClaim = parseClaimInput(rightClaimRaw)
-    // An invalid value used to be dropped from the query, silently reading the
-    // current version instead of the one the operator typed. Say which field is
-    // wrong and send nothing.
     if (leftClaimRaw.trim() && claim === undefined) {
       setInputError('左侧断言版本必须是从 1 开始的整数；留空表示当前版本。')
       return
@@ -116,8 +98,6 @@ export function FactCompare({
       return
     }
     setInputError('')
-    // Drop the previous comparison before the new query lands: keeping it on
-    // screen next to the new fact ids presented A↔B as the answer for A↔C.
     compare.setData(null)
     setRequest({
       with: withFact,
@@ -318,10 +298,7 @@ function CompareSideCard({
         <div className="mt-1.5 text-[12px] text-warning">该断言版本的内容未知；下面只列缺口与入口。</div>
       )}
 
-      {/* The time fields are shown for every side, including an unknown version:
-          生效日 is its own recorded field — 未提供 when this version exists without
-          one, 未知 when the version content is unknown — and is never filled
-          from 观察/入账/声明 below. */}
+      { }
       <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
         <span className="text-ink-3">生效日</span>
         <span className={`saker-break ${effective.kind === 'provided' ? 'text-ink-2' : 'text-warning'}`}>
@@ -482,7 +459,6 @@ function CompareDirectBlock({ data, pathname }: { data: FactCompareResult; pathn
               const key = compareMentionKey(mention)
               if (seen.has(key)) return null
               seen.add(key)
-              // Re-target the version map onto the actual side ids for display.
               const display: FactCompareMention = {
                 ...mention,
                 claim_versions: {

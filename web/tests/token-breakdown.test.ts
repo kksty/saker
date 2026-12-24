@@ -13,14 +13,11 @@ import {
 } from '../src/lib/usage-breakdown.ts'
 import type { UsageBreakdown } from '../src/lib/types.ts'
 
-// ---- pure rules: unknown is "—", a reported zero is "0" ----------------------
-
 test('a missing number renders as — and a reported zero stays 0', () => {
   assert.equal(usageText(undefined), '—')
   assert.equal(usageText(0), '0')
   assert.equal(usageText(1234), '1,234')
   assert.equal(usageNumber(undefined, 'total'), undefined)
-  // fmtInt(undefined) would print "0", so presence must be checked first.
   assert.equal(usageNumber({ total: undefined }, 'total'), undefined)
   assert.equal(usageNumber({ total: 0 }, 'total'), 0)
   assert.equal(usageDetailText(undefined), '')
@@ -45,7 +42,6 @@ test('the full breakdown maps commander / executor_total / combined / judge / al
   const view = usageBreakdownView(breakdown)
   assert.deepEqual(view.main.map((entry) => [entry.label, entry.text]), [
     ['指挥官', '1,200'],
-    // executor_total wins over executor: review/report runs are part of it.
     ['执行者（含复核·报告）', '3,400'],
     ['合计（指挥官+执行者）', '4,600'],
   ])
@@ -105,8 +101,6 @@ test('optional source availability notes render as a quiet line', () => {
   assert.match(usageBreakdownView({ sources: { journal: 'available' } }).sources, /journal=available/)
 })
 
-// ---- api wire contract -------------------------------------------------------
-
 test('the breakdown read stays in the project namespace', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalFetch = globalThis.fetch
@@ -126,8 +120,6 @@ test('the breakdown read stays in the project namespace', async () => {
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
-
-// ---- render ----------------------------------------------------------------
 
 let server: Awaited<ReturnType<typeof createTestServer>>
 let TokenBreakdownCard: React.ComponentType<any>

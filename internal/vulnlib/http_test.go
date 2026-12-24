@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// ServeList must enforce GET, return the ListPage JSON shape on 200, and map
-// invalid query parameters to 400 with code bad_<param>.
 func TestServeList(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -19,14 +17,12 @@ func TestServeList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// POST -> 405
 	rec := httptest.NewRecorder()
 	l.ServeList(rec, httptest.NewRequest(http.MethodPost, "/api/vulns", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST status = %d, want 405", rec.Code)
 	}
 
-	// Bad query param -> 400 bad_label
 	rec = httptest.NewRecorder()
 	l.ServeList(rec, httptest.NewRequest(http.MethodGet, "/api/vulns?label=bogus", nil))
 	if rec.Code != http.StatusBadRequest {
@@ -40,7 +36,6 @@ func TestServeList(t *testing.T) {
 		t.Fatalf("error code = %q, want bad_label", errBody["code"])
 	}
 
-	// Valid GET -> 200 with full ListPage shape
 	rec = httptest.NewRecorder()
 	l.ServeList(rec, httptest.NewRequest(http.MethodGet, "/api/vulns?page=1&page_size=10", nil))
 	if rec.Code != http.StatusOK {
@@ -56,7 +51,6 @@ func TestServeList(t *testing.T) {
 		}
 	}
 
-	// Huge page number must not overflow and panic; returns 200 with empty vulns.
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -78,9 +72,6 @@ func TestServeList(t *testing.T) {
 	}()
 }
 
-// ServeLabel must enforce POST, reject malformed JSON, list all 9 labels on
-// bad_label, return 404 vuln_not_found with unknown_ids without mutating entries,
-// and support project-scoped source fact ids.
 func TestServeLabel(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -91,14 +82,12 @@ func TestServeLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// GET -> 405
 	rec := httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodGet, "/api/vulns/label", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET status = %d, want 405", rec.Code)
 	}
 
-	// Bad JSON -> 400 bad_request
 	rec = httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label", strings.NewReader("{bad")))
 	if rec.Code != http.StatusBadRequest {
@@ -110,7 +99,6 @@ func TestServeLabel(t *testing.T) {
 		t.Fatalf("bad JSON code = %v, want bad_request", errBody["code"])
 	}
 
-	// Wrong field type (ids is string instead of array) -> 400 bad_request
 	rec = httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label", strings.NewReader(`{"ids":"`+e.ID+`","label":"confirmed"}`)))
 	if rec.Code != http.StatusBadRequest {
@@ -122,7 +110,6 @@ func TestServeLabel(t *testing.T) {
 		t.Fatalf("wrong ids type code = %v, want bad_request", errBody["code"])
 	}
 
-	// Empty ids array -> 400 bad_ids
 	rec = httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label", strings.NewReader(`{"ids":[],"label":"confirmed"}`)))
 	if rec.Code != http.StatusBadRequest {
@@ -134,7 +121,6 @@ func TestServeLabel(t *testing.T) {
 		t.Fatalf("empty ids code = %v, want bad_ids", errBody["code"])
 	}
 
-	// Bad label -> 400 bad_label listing all 9 labels
 	rec = httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label", strings.NewReader(`{"ids":["`+e.ID+`"],"label":"confirm"}`)))
 	if rec.Code != http.StatusBadRequest {
@@ -152,7 +138,6 @@ func TestServeLabel(t *testing.T) {
 		}
 	}
 
-	// Unknown id -> 404 vuln_not_found with unknown_ids, entry unchanged
 	rec = httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label", strings.NewReader(`{"ids":["`+e.ID+`","gv_nope"],"label":"confirmed"}`)))
 	if rec.Code != http.StatusNotFound {
@@ -170,7 +155,6 @@ func TestServeLabel(t *testing.T) {
 		t.Fatalf("entry mutated on 404: %q", got.Label)
 	}
 
-	// Valid POST with project + source_id -> 200
 	rec = httptest.NewRecorder()
 	l.ServeLabel(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label", strings.NewReader(`{"ids":["f_1"],"label":"confirmed","project":"acme"}`)))
 	if rec.Code != http.StatusOK {
@@ -185,9 +169,6 @@ func TestServeLabel(t *testing.T) {
 	}
 }
 
-// ServeExport must enforce GET, reject invalid format with 400 bad_format, and
-// return the expected Content-Type, Content-Disposition attachment header, and
-// payload for md, csv, and json.
 func TestServeExport(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
@@ -197,14 +178,12 @@ func TestServeExport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// POST -> 405
 	rec := httptest.NewRecorder()
 	l.ServeExport(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/export?format=json", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST status = %d, want 405", rec.Code)
 	}
 
-	// Bad format -> 400 bad_format
 	rec = httptest.NewRecorder()
 	l.ServeExport(rec, httptest.NewRequest(http.MethodGet, "/api/vulns/export?format=xml", nil))
 	if rec.Code != http.StatusBadRequest {
@@ -216,7 +195,6 @@ func TestServeExport(t *testing.T) {
 		t.Fatalf("bad format code = %q", errBody["code"])
 	}
 
-	// Bad filter param on export -> 400 bad_label
 	rec = httptest.NewRecorder()
 	l.ServeExport(rec, httptest.NewRequest(http.MethodGet, "/api/vulns/export?format=json&label=zzz", nil))
 	if rec.Code != http.StatusBadRequest {

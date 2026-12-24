@@ -1,13 +1,5 @@
 package main
 
-// The AOP drift check and the vendored-code sync share one implementation here
-// so scripts/gate.* and scripts/sync-aop-protos.* cannot diverge: the scripts are
-// thin entries that forward their arguments to this command. The comparison and
-// rewrite rules live in internal/buildinfo (the aopproto.go table plus the shared
-// vendored.go engine); this file only decides what a mismatch or a missing
-// harness checkout means for the process. The vendored hand-written source half
-// of gate step 7 lives in vendored.go.
-
 import (
 	"errors"
 	"fmt"
@@ -15,17 +7,10 @@ import (
 	"github.com/kksty/saker/internal/buildinfo"
 )
 
-// skipStep marks an optional check whose prerequisite is absent. The gate
-// records it as skipped with the reason instead of failing the run; a failure
-// must always mean a check that ran and found a problem.
 type skipStep struct{ reason string }
 
 func (s skipStep) Error() string { return s.reason }
 
-// runAOPProtoCheck is the single check behind the generated-code half of the
-// gate step and -check-aop-protos. A mismatch is an error (the gate fails with
-// the fix command); a missing harness checkout is a skipStep (recorded, not a
-// failure).
 func runAOPProtoCheck(root string, harness buildinfo.HarnessSource) (*buildinfo.AOPProtoInfo, error) {
 	info := buildinfo.CheckAOPProto(root, harness.Dir)
 	switch info.Status {
@@ -41,8 +26,6 @@ func runAOPProtoCheck(root string, harness buildinfo.HarnessSource) (*buildinfo.
 	return info, nil
 }
 
-// runCheckAOPProtos implements -check-aop-protos: run only the drift check.
-// Skipping without a harness checkout exits 0, matching the gate step.
 func runCheckAOPProtos(cfg config) error {
 	root, err := repoRoot()
 	if err != nil {
@@ -59,10 +42,6 @@ func runCheckAOPProtos(cfg config) error {
 	return err
 }
 
-// runSyncAOPProtos implements -sync-aop-protos: copy the harness generated
-// files into internal/aop with only the documented rewrites, then run the same
-// drift check that the gate runs. A dry run reports what would change without
-// writing (and does not fail on the differences it would fix).
 func runSyncAOPProtos(cfg config) error {
 	root, err := repoRoot()
 	if err != nil {
@@ -108,7 +87,6 @@ func runSyncAOPProtos(cfg config) error {
 	return err
 }
 
-// aopCommitSuffix renders "@<commit>" for a sync log line.
 func aopCommitSuffix(commit *string) string {
 	if commit == nil || *commit == "" {
 		return ""

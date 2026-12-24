@@ -1,11 +1,7 @@
-// Behaviour tests for the rail's chunk prefetch: one download per panel even
-// when hover/focus/click arrive together, and a failed preload stays retryable
-// instead of breaking the panel's real lazy import.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createPrefetchRegistry } from '../src/lib/prefetch.ts'
 
-/** Let every already-queued promise handler run. */
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }

@@ -64,9 +64,6 @@ func TestServeKB(t *testing.T) {
 	}
 }
 
-// TestServeKBSearch covers the query path the commander uses. A bare request
-// stays the console's whole-library read (TestServeKB); q/tags/limit are the
-// same scored search the old read-only tool was supposed to provide.
 func TestServeKBSearch(t *testing.T) {
 	h := newKBHub(t)
 	total := len(h.cfg.KB.Entries())
@@ -99,7 +96,6 @@ func TestServeKBSearch(t *testing.T) {
 		}
 	}
 
-	// No q means "first N" for a bare limit; the library's cap is 20.
 	if got := getKBEntries(t, h, "/api/kb?limit=50"); len(got) != 20 {
 		t.Fatalf("limit=50 returned %d entries, want the 20 cap", len(got))
 	}
@@ -114,16 +110,6 @@ func TestServeKBSearch(t *testing.T) {
 	}
 }
 
-// TestServeKBSearchIsBriefAndOneEntryOpensByID pins the contract the commander
-// skill documents for this route: q/tags/limit answer a brief hit list, and
-// ?id= opens one entry.
-//
-// Failure it guards: the search branch returned whole entries, and serveKB
-// read no id at all, so the documented single fetch fell through to the
-// unfiltered branch and answered with the entire library — tens of KB of
-// context for one fact. Boundary: a bare request stays the console's
-// whole-library read with bodies (TestServeKB); the brief rule applies once
-// the request says what it is looking for.
 func TestServeKBSearchIsBriefAndOneEntryOpensByID(t *testing.T) {
 	h := newKBHub(t)
 	get := func(target string) (int, []byte) {
@@ -133,8 +119,6 @@ func TestServeKBSearchIsBriefAndOneEntryOpensByID(t *testing.T) {
 		return rec.Code, rec.Body.Bytes()
 	}
 
-	// A search names its hits and says what opening one would cost; it ships
-	// no body.
 	code, body := get("/api/kb?q=fixture&limit=5")
 	if code != http.StatusOK {
 		t.Fatalf("search status %d: %s", code, body)
@@ -164,7 +148,6 @@ func TestServeKBSearchIsBriefAndOneEntryOpensByID(t *testing.T) {
 		}
 	}
 
-	// One entry by id: the body, its revision, and nothing else.
 	code, body = get("/api/kb?id=fixture-03")
 	if code != http.StatusOK {
 		t.Fatalf("id lookup status %d: %s", code, body)
@@ -188,7 +171,6 @@ func TestServeKBSearchIsBriefAndOneEntryOpensByID(t *testing.T) {
 		t.Fatalf("unknown id status %d: %s", code, body)
 	}
 
-	// The console's bare read is unchanged: every entry, with its body.
 	code, body = get("/api/kb")
 	if code != http.StatusOK {
 		t.Fatalf("bare read status %d: %s", code, body)

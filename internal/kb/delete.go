@@ -17,9 +17,6 @@ func (l *Library) DeletedRevisions() map[string]string {
 	return out
 }
 
-// Delete hides an entry in this instance with a local tombstone. The binary's
-// bundle stays immutable and no repository asset is touched, so the same
-// knowledge is still served by every other instance and after a rebuild.
 func (l *Library) Delete(id, revision string) error {
 	if !validID(id) {
 		return fmt.Errorf("无效知识 ID")

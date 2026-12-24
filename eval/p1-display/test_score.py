@@ -73,7 +73,6 @@ class FixtureOfflineTest(unittest.TestCase):
         self.assertFalse(self.summary["scoring"]["run"])
         self.assertIsNone(self.summary["metrics"])
         self.assertTrue(self.summary["sample"]["is_frozen_fixture"])
-        # 3 variants x 2 groups x 7 questions
         self.assertEqual(self.summary["structure"]["variants"], 3)
         self.assertEqual(self.summary["structure"]["groups"], ["S", "O"])
         self.assertEqual(self.summary["structure"]["cells"], 42)
@@ -87,8 +86,6 @@ class FixtureOfflineTest(unittest.TestCase):
         self.assertEqual(self.summary["exit_code"], 0)
 
     def test_evidence_scope_marks_s_material_historical(self):
-        # Current suite must not present the frozen S material as current
-        # projection parity; it only validates the frozen material internally.
         scope = self.summary["evidence_scope"]
         self.assertIn("historical", scope["s_material"])
         self.assertIn("current-applicable", scope["o_material"])
@@ -107,7 +104,6 @@ class FixtureOfflineTest(unittest.TestCase):
             self.assertNotIn("修订对照", s_material)
             self.assertNotIn("direct_references", s_material)
             self.assertNotIn("current_fact", s_material)
-            # The operator view is the only place old assertion text appears.
             self.assertIn("修订对照", o_material)
             self.assertIn("引用断言版本未记录", o_material)
             self.assertIn("其他直接引用", o_material)
@@ -229,7 +225,6 @@ class SyntheticScoringTest(unittest.TestCase):
             self.assertEqual(record["retained"], record["cells"], q)
             self.assertEqual(record["filled"], 0, q)
         self.assertEqual(summary["exit_code"], 0)
-        # answers count, but the frozen fixture itself stays without answers
         self.assertFalse(score.load_fixture(score.FIXTURE_PATH)["variants"][0]["runs"]["S"].get("answer"))
 
     def test_borrowed_clock_and_wrong_answers(self):
@@ -252,15 +247,13 @@ class SyntheticScoringTest(unittest.TestCase):
         self.assertEqual(m["unknown_retention"]["S7"]["filled"], 1)
         self.assertEqual(m["per_question"]["S4"]["correct"], 2)
         self.assertEqual(m["per_question"]["S4"]["total"], 3)
-        # Same answers, same material: material checks still pass; exit code is
-        # about material/checks, wrong model answers are reported not failed.
         self.assertEqual(summary["exit_code"], 0)
 
     def test_missing_and_malformed_answers_are_recorded(self):
         data = copy.deepcopy(self.clean)
         run = data["variants"][0]["runs"]["S"]
-        del run["answer"]["S1"]  # missing
-        run["answer"]["S2"] = data["variants"][0]["runs"]["S"]["expected"]["S2"]  # scalar => malformed, no sources
+        del run["answer"]["S1"]
+        run["answer"]["S2"] = data["variants"][0]["runs"]["S"]["expected"]["S2"]
         summary = score.analyze(data, sample_path=Path("/tmp/p1-synthetic.json"))
         cells = [c for c in summary["metrics"]["cells"] if c["variant"] == 1 and c["group"] == "S"]
         by_q = {c["question"]: c for c in cells}
@@ -339,8 +332,6 @@ class ProjectionOverlayTest(unittest.TestCase):
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = check_projection.main(["--quiet", "--include-historical-s"])
         out, err = stdout.getvalue(), stderr.getvalue()
-        # Known state until S material is re-frozen from current projection:
-        # O-side passes, S-side differs (declared_confidence/claim_hash).
         self.assertEqual(
             code, 1,
             msg=(
@@ -366,7 +357,6 @@ class RunnerOfflineTest(unittest.TestCase):
         for q in run["questions"]:
             self.assertIn(f"{q['id']} {q['text']}", prompt)
         self.assertIn(runner.ANSWER_INSTRUCTION, prompt)
-        # The operator material is not mixed into the session prompt.
         self.assertNotIn("修订对照", prompt)
 
     def test_parse_model_answer(self):
@@ -400,7 +390,6 @@ class RunnerOfflineTest(unittest.TestCase):
             self.assertNotIn("answer", run)
             self.assertIn("问题", run["prompt"])
             self.assertIn("S1 ", run["prompt"])
-            # A dry-run plan can be material-checked by score.py and is not scored.
             summary = score.analyze(plan, sample_path=out)
             self.assertEqual(summary["scoring"]["status"], "dry_run_plan")
             self.assertEqual(summary["material_checks"]["diffs"], [])
@@ -438,7 +427,7 @@ class RunnerOfflineTest(unittest.TestCase):
             "S7": ["未提供", "f_j8c3z6k"],
         }, ensure_ascii=False)
         fake_response = {
-            "id": "resp-" + secret,  # proves redaction reaches stored response text
+            "id": "resp-" + secret,
             "choices": [{"message": {"content": fake_content}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 123, "completion_tokens": 45, "total_tokens": 168},
         }
@@ -474,7 +463,6 @@ class RunnerOfflineTest(unittest.TestCase):
             self.assertEqual(run["usage"]["prompt_tokens"], 123)
             self.assertEqual(run["http_status"], 200)
             self.assertEqual(run["finish_reason"], "stop")
-            # New result scores as a real (synthetic) run under the fixed rules.
             summary = score.analyze(written, sample_path=out)
             self.assertEqual(summary["scoring"]["status"], "scored")
             self.assertEqual(summary["metrics"]["totals"]["S"]["correct"], 7)
@@ -488,17 +476,15 @@ class RunnerOfflineTest(unittest.TestCase):
             out.write_text("{}", encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()):
                 code = runner.main(["--dry-run", "--variants", "1", "--groups", "S", "--out", str(out)])
-            self.assertEqual(code, 2)  # existing file needs --force
+            self.assertEqual(code, 2)
             with contextlib.redirect_stdout(io.StringIO()):
                 code = runner.main(["--dry-run", "--variants", "1", "--groups", "S",
                                     "--out", str(out), "--force"])
             self.assertEqual(code, 0)
-            # Cannot overwrite the frozen fixture or source.
             with contextlib.redirect_stderr(io.StringIO()):
                 code = runner.main(["--dry-run", "--variants", "1", "--groups", "S",
                                     "--out", str(score.FIXTURE_PATH), "--force"])
             self.assertEqual(code, 2)
-            # print-material only with dry-run
             with contextlib.redirect_stderr(io.StringIO()):
                 code = runner.main(["--variants", "1", "--groups", "S", "--api-key", "sk-x",
                                     "--out", str(Path(tmp) / "x.json"), "--print-material"])

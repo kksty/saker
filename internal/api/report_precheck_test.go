@@ -16,8 +16,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// writeReportFixture puts one report directory under the case root: report.json
-// always, findings.json only when the fixture wants to cite rows.
 func writeReportFixture(t *testing.T, caseRoot, id, status, findings string, withFindings bool) {
 	t.Helper()
 	dir := filepath.Join(caseRoot, report.Dir, id)
@@ -48,8 +46,6 @@ func findingsCiting(factIDs ...string) string {
 	return string(b)
 }
 
-// findingsCitingVersion writes one row at an explicit assertion version; 0 is
-// the legacy/unknown case.
 func findingsCitingVersion(factID string, version uint64) string {
 	rows := []report.Finding{{Fact: factID, FactClaimVersion: version, Title: "fixture"}}
 	b, _ := json.Marshal(rows)
@@ -89,8 +85,6 @@ func unreportedOf(t *testing.T, out map[string]any) (float64, []map[string]any) 
 	return total, list
 }
 
-// citedOf reads the count of live facts a delivered report already covers at
-// their current assertion version.
 func citedOf(t *testing.T, out map[string]any) float64 {
 	t.Helper()
 	cited, ok := out["cited"].(float64)
@@ -100,10 +94,6 @@ func citedOf(t *testing.T, out map[string]any) float64 {
 	return cited
 }
 
-// The console's gap view names the live conclusions no delivered report cites.
-// It is a set difference over finding rows: a withdrawn fact is not reportable,
-// and a fact a delivered report cites at its current claim version is reported
-// as cited instead.
 func TestReportPrecheckNamesLiveFactsNoReportCites(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	cited := addVerifyFact(t, st, "vuln")
@@ -133,8 +123,6 @@ func TestReportPrecheckNamesLiveFactsNoReportCites(t *testing.T) {
 	}
 }
 
-// Each merged citation counts independently. A correction to one source must
-// stay visible even when the primary assertion is still current.
 func TestReportPrecheckCountsMergedCitationsByClaimVersion(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	first := addVerifyFact(t, st, "vuln")
@@ -161,9 +149,6 @@ func TestReportPrecheckCountsMergedCitationsByClaimVersion(t *testing.T) {
 	}
 }
 
-// A report whose rows cannot be parsed must not be counted as citing nothing:
-// that would present its facts as unreported while the opposite may be true. A
-// draft that has not written rows yet is normal, not an error.
 func TestReportPrecheckFlagsUnreadableReportRows(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	addVerifyFact(t, st, "vuln")
@@ -185,8 +170,6 @@ func TestReportPrecheckFlagsUnreadableReportRows(t *testing.T) {
 	}
 }
 
-// evidenceFact writes one reportable fact whose evidence row points at real
-// bytes under the case root and carries the matching digest.
 func evidenceFact(t *testing.T, s *Server, st *store.Store) (model.Fact, model.Evidence, string) {
 	t.Helper()
 	rel := "in_1/proof.txt"
@@ -252,9 +235,6 @@ func evidenceRows(t *testing.T, raw map[string]any, key string) []map[string]any
 	return out
 }
 
-// Generation-time precheck names the broken evidence and the conclusion resting
-// on it. The light poll must stay light: only `?evidence=1` performs the hash
-// check, and the final generation keeps its own refusal path.
 func TestReportPrecheckEvidenceNamesMissingAndAlteredOriginals(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	fact, ev, abs := evidenceFact(t, s, st)
@@ -263,7 +243,6 @@ func TestReportPrecheckEvidenceNamesMissingAndAlteredOriginals(t *testing.T) {
 		t.Fatalf("complete evidence was flagged: %v", raw)
 	}
 
-	// Light poll: no scan field at all, not "clean".
 	if out := precheck(t, mux); out["evidence"] != nil {
 		t.Fatalf("the light precheck ran the evidence scan: %v", out)
 	}
@@ -281,7 +260,6 @@ func TestReportPrecheckEvidenceNamesMissingAndAlteredOriginals(t *testing.T) {
 		t.Fatalf("missing issue facts = %v, want %s", facts, fact.ID)
 	}
 
-	// Same path, different bytes: a digest conflict is not a missing original.
 	if err := os.WriteFile(abs, []byte("altered proof"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -298,18 +276,12 @@ func TestReportPrecheckEvidenceNamesMissingAndAlteredOriginals(t *testing.T) {
 		t.Fatalf("conflict facts = %v, want %s", facts, fact.ID)
 	}
 
-	// The final generation still uses its own verification: it refuses the same
-	// altered original even if the operator never asked for this precheck.
 	g := &report.Generator{Store: st, CaseRoot: s.CaseRoot}
 	if err := g.Preflight(); err == nil {
 		t.Fatal("generation preflight accepted altered bytes")
 	}
 }
 
-// A report citation is a (fact id, assertion version) pair. A v1 report stays on
-// disk and is still findable, but it does not cover v2; a report that cites v2
-// is what clears the gap. A pre-version report is version-unknown, never assumed
-// to describe the current claim.
 func TestReportPrecheckCountsCoverageByClaimVersion(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	fact := addVerifyFact(t, st, "vuln")
@@ -323,17 +295,12 @@ func TestReportPrecheckCountsCoverageByClaimVersion(t *testing.T) {
 		t.Fatalf("cited = %v, want the v1 fact covered", cited)
 	}
 
-	// Correct the assertion. The old report may not cover the new claim.
 	if _, err := st.UpdateFact(fact.ID, func(f *model.Fact) { f.Summary = "corrected claim" }); err != nil {
 		t.Fatal(err)
 	}
-	// The claim version moved; a review record appended afterwards does not
-	// change the coverage question, which is about the (fact, version) pair.
 	if _, err := st.ReviewFact(model.Review{FactID: fact.ID, Verdict: "pass", VerifierRun: "run-proof-2"}); err != nil {
 		t.Fatal(err)
 	}
-	// addVerifyFact's evidence file is not on disk, but the version gap is
-	// computed before generation; the light precheck does not run evidence checks.
 	out = precheck(t, mux)
 	total, items := unreportedOf(t, out)
 	if total != 1 || len(items) != 1 || items[0]["fact"] != fact.ID {
@@ -351,7 +318,6 @@ func TestReportPrecheckCountsCoverageByClaimVersion(t *testing.T) {
 		t.Fatalf("previous = %v, want r-v1 at v1", row)
 	}
 
-	// A pre-version report cannot vouch for the current assertion either.
 	writeReportFixture(t, s.CaseRoot, "r-legacy", report.StatusReady, findingsCitingVersion(fact.ID, 0), true)
 	out = precheck(t, mux)
 	total, items = unreportedOf(t, out)
@@ -363,7 +329,6 @@ func TestReportPrecheckCountsCoverageByClaimVersion(t *testing.T) {
 		t.Fatalf("unknown version reports = %v, want [r-legacy]", unknown)
 	}
 
-	// Only a report that actually carries v2 clears the gap.
 	writeReportFixture(t, s.CaseRoot, "r-v2", report.StatusReady, findingsCitingVersion(fact.ID, 2), true)
 	out = precheck(t, mux)
 	if total, items := unreportedOf(t, out); total != 0 {
@@ -374,9 +339,6 @@ func TestReportPrecheckCountsCoverageByClaimVersion(t *testing.T) {
 	}
 }
 
-// A report that failed its own checks is not a delivered citation: the file
-// handler refuses it, so its rows must not mark facts as reported. Counting
-// them would let a failed check vouch for the very facts it failed on.
 func TestReportPrecheckDoesNotCountCitationsFromUnvalidatedReports(t *testing.T) {
 	s, st, mux := newBatchServer(t, &batchExec{})
 	cited := addVerifyFact(t, st, "vuln")
@@ -401,9 +363,6 @@ func TestReportPrecheckDoesNotCountCitationsFromUnvalidatedReports(t *testing.T)
 	}
 }
 
-// The projection is an operator view: a session's API must not reach it. The
-// route lives only on the console mux, so the handler is absent rather than
-// guarded — and this test fails if someone later mounts it on both.
 func TestReportPrecheckIsNotOnTheAgentAPI(t *testing.T) {
 	f := newAgentFixture(t)
 	rec := f.call(t, f.srcID, http.MethodGet, "/api/reports/precheck", nil)
@@ -412,8 +371,6 @@ func TestReportPrecheckIsNotOnTheAgentAPI(t *testing.T) {
 	}
 }
 
-// The list is bounded so one stale engagement cannot push an unbounded row set
-// through the console; the total still counts the whole set.
 func TestReportPrecheckCapsTheUnreportedList(t *testing.T) {
 	_, st, mux := newBatchServer(t, &batchExec{})
 	for i := 0; i < unreportedLimit+1; i++ {

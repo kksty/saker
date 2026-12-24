@@ -1,28 +1,10 @@
 package api
 
-// 4.3 folds the proposal chain into the intent itself: an executor registers
-// its next step through the same POST /api/intents path the commander uses. The
-// row it writes is a pending intent attributed to the registering participant,
-// and registering is plan and trace rather than a dispatch: no run starts.
-//
-// Dispatch is no longer commander-only: the participant face can start a
-// pending row (its own or a peer's) through the same handler the project face
-// uses, so the paused/closing/deleting gates, project capacity and CAS claim
-// are identical and a second caller gets the same 409. The dispatcher is
-// recorded on the run so the ledger says who started it.
-//
-// Falsification (the 4.3 pre-state): the participant mux had no
-// POST /api/intents route, so this request answered 404, and the only way an
-// executor could ask for the next step was a proposal that a commander had to
-// approve (CAS version) and dispatch (second CAS version) before any intent
-// existed.
-
 import (
 	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -30,8 +12,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// participantCall serves one request on the participant face with a resolved
-// collab identity, the way the hub mounts it.
 func participantCall(t *testing.T, s *Server, id collab.Identity, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
@@ -50,7 +30,6 @@ func participantCall(t *testing.T, s *Server, id collab.Identity, method, path s
 func TestExecutorRegistersAPendingIntentOnTheParticipantSurface(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)
-	// The executor speaks from a running direction, exactly as a real run does.
 	source, err := p.Store.CreateIntent(model.Intent{Title: "来源意图", Description: "d"})
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +61,6 @@ func TestExecutorRegistersAPendingIntentOnTheParticipantSurface(t *testing.T) {
 	if registered.Status != model.StatusPending {
 		t.Fatalf("registered intent status = %q, want %q", registered.Status, model.StatusPending)
 	}
-	// The author is the server-issued participant identity, not a caller claim.
 	if want := collab.ParticipantID(source.ID); registered.CreatedBy != want {
 		t.Fatalf("created_by = %q, want %q", registered.CreatedBy, want)
 	}
@@ -93,8 +71,6 @@ func TestExecutorRegistersAPendingIntentOnTheParticipantSurface(t *testing.T) {
 		t.Fatalf("registering started a run: %+v", runs)
 	}
 
-	// The same identity may dispatch the row it just registered: the run that
-	// found the next step does not have to wait for a commander round.
 	rec = participantCall(t, s, id, http.MethodPost, "/api/intents/"+registered.ID+"/run", nil)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("participant dispatch: %d %s", rec.Code, rec.Body.String())
@@ -114,26 +90,14 @@ func TestExecutorRegistersAPendingIntentOnTheParticipantSurface(t *testing.T) {
 	if !ok {
 		t.Fatalf("dispatched run %q is missing", dispatched.RunID)
 	}
-	found := false
-	for _, row := range run.Infos {
-		if strings.Contains(row, collab.ParticipantID(source.ID)) {
-			found = true
-			break
-		}
+	if want := collab.ParticipantID(source.ID); run.DispatchedBy != want {
+		t.Fatalf("run.dispatched_by = %q, want the dispatching participant %q", run.DispatchedBy, want)
 	}
-	if !found {
-		t.Fatalf("run infos %v do not name the dispatching participant %q", run.Infos, collab.ParticipantID(source.ID))
-	}
-	// A second dispatch is the same conflict the project face would return.
 	if rec := participantCall(t, s, id, http.MethodPost, "/api/intents/"+registered.ID+"/run", nil); rec.Code != http.StatusConflict {
 		t.Fatalf("second participant dispatch = %d, want 409", rec.Code)
 	}
 }
 
-// A parked or finished row is not dispatchable from the participant face: the
-// stop decision (commander park, operator stop, settlement) is the commander's
-// or operator's to reverse through reopen/retry. Inside the pending bound the
-// claim is the shared one.
 func TestParticipantDispatchRefusesNonPendingDirections(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)
@@ -171,8 +135,6 @@ func TestParticipantDispatchRefusesNonPendingDirections(t *testing.T) {
 	}
 }
 
-// The proposal chain is gone, routes included: a client that still calls it gets
-// the same 404 on both faces as any other removed route.
 func TestProposalRoutesAreGone(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)

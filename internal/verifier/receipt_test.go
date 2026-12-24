@@ -48,8 +48,6 @@ func TestUnsuccessfulRunCannotSupplyPassReceipt(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a failed run supplied a verdict: %+v (%+v)", review, result)
 		}
-		// The pass file it wrote before failing must not become a review, and the
-		// fact must keep its claim untouched.
 		if reviews := st.Reviews(f.ID); len(reviews) != 0 {
 			t.Fatalf("a failed run's leftover pass was stored: %+v (%+v)", reviews, result)
 		}

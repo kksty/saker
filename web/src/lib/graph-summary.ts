@@ -1,5 +1,3 @@
-// Preserve the text of each paragraph. CSS collapses soft wraps in prose,
-// while lists and preformatted blocks keep meaningful line boundaries.
 export function summaryParagraphs(text?: string | null) {
   if (!text?.trim()) return []
   return text.trim().replace(/\r\n?/g, '\n').split(/\n(?:[^\S\n]*\n)+/).map(block => ({

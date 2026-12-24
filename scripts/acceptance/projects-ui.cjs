@@ -1,5 +1,3 @@
-// Offline project-list and deletion regression. All requests use synthetic fixtures;
-// no Saker service, real projects, tools or credentials are touched.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -12,8 +10,6 @@ const chrome = spawn(process.env.SAKER_CHROME || 'C:/Program Files/Google/Chrome
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const projects = ['第一个项目', '第二个项目'].map((name, i) => ({ id: 'p' + i, name, scope: i ? 'portal.example.test' : undefined, running: 0, intents: 0, facts: 0, evidence: 0, created: '2026-11-12', max_runs_effective: 4 }));
 let holdReads = false, reads = [], deletes = [], failures = false;
-// ---- export/import receipt fixtures (docs/07 §3) ----
-// Synthetic manifest only: these tests never build or read a real .sakerproj.
 const exportProjectFixture = { id: 'p_export', name: '导出项目', scope: 'export.example.test', running: 0, intents: 2, facts: 3, evidence: 4, runs: 1, created: '2026-11-12', max_runs_effective: 4 };
 const exportPackage = 'p_export-20261216-080000.sakerproj';
 const exportManifest = {
@@ -64,8 +60,6 @@ async function api(url, request) {
     projects.push(importedProject);
     return { code: 201, value: { project: importedProject, manifest: importManifest } };
   }
-  // The imported project's own page reads these after the full navigation; the
-  // rest of the project API defaults to {} below.
   if (url.pathname === '/p/p_imported/api/board') return { value: transferBoard };
   if (url.pathname === '/p/p_imported/api/operator-inbox') {
     return { value: { authorization: [], handoff: [], acceptance: [], warnings: [], total: 0 } };
@@ -94,8 +88,6 @@ async function api(url, request) {
         const { requestId, request } = msg.params, url = new URL(request.url); let body, type = 'application/json', code = 200;
         try {
           if (url.pathname.startsWith('/api/exports/')) {
-            // The export button hands this URL to the browser; answer as an
-            // attachment so the page stays put (the receipt is what we assert).
             exportDownloads.push(url.pathname);
             await call('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/zip' }, { name: 'Content-Disposition', value: 'attachment; filename="' + exportPackage + '"' }], body: Buffer.from('PK\u0003\u0004fixture').toString('base64') });
             return;
@@ -194,9 +186,6 @@ async function api(url, request) {
     await click('完成'); await text('还没有项目');
     check('last project deletion updates empty state and sidebar', await evaluate(`document.querySelectorAll('[aria-label="项目列表"] li').length===0&&document.body.innerText.includes('还没有项目')`));
 
-    // ---- export/import receipts (docs/07 §3): manifest info, missing list,
-    // separate "server done / download requested / restore unverified" steps,
-    // and an import receipt that survives the full navigation into the project.
     projects.push(exportProjectFixture);
     await call('Page.navigate', { url: 'http://saker.test/g/?view=projects' }); await text('导出项目');
     await click('导出项目「导出项目」');
@@ -212,9 +201,6 @@ async function api(url, request) {
     check('the browser download was requested for the generated package', exportDownloads.length === 1 && exportDownloads[0] === '/api/exports/' + exportPackage, { exportDownloads });
     check('the export receipt stays on the page after the download request', await evaluate(`location.pathname === '/g/' && document.body.innerText.includes('项目包已生成（服务端）')`));
 
-    // A refused archive (version mismatch here; the handler-level tamper and
-    // version tests live in cmd/saker) surfaces the server's reason and does
-    // not navigate or create a project.
     importFailure = '项目包版本 99 不受支持（当前 1）';
     const beforeRejectedImport = projects.length;
     const pickFile = name => evaluate(`(()=>{const input=document.querySelector('input[type=file]');const dt=new DataTransfer();dt.items.add(new File(['PKfixture'],${JSON.stringify(name)},{type:'application/zip'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
@@ -223,8 +209,6 @@ async function api(url, request) {
     check('a rejected import surfaces the server reason and stays on the project list', await evaluate(`location.pathname === '/g/' && new URLSearchParams(location.search).get('view') === 'projects' && [...document.querySelectorAll('[role=alert]')].some(n => n.textContent.includes('项目包版本 99 不受支持（当前 1）'))`));
     check('a rejected import creates no project', projects.length === beforeRejectedImport && await evaluate(`![...document.querySelectorAll('[aria-label="项目列表"] li')].some(r => r.textContent.includes('p_imported'))`));
 
-    // Import success: the browser does a full navigation to /p/p_imported/;
-    // only the sessionStorage receipt can carry the manifest there.
     importFailure = null;
     await pickFile('restore.sakerproj');
     await wait(`location.pathname === '/p/p_imported/'`);
@@ -237,14 +221,10 @@ async function api(url, request) {
     await evaluate(`(()=>{${importNotice}.querySelector('details[data-testid="transfer-missing-list"] summary').click()})()`);
     await wait(`${importNotice}.querySelector('details[data-testid="transfer-missing-list"]').open`);
     check('the import missing list expands after the navigation', await evaluate(`${importNotice}.querySelector('details[data-testid="transfer-missing-list"]').open && ${importNotice}.textContent.includes('in_9/gone.txt')`));
-    // The receipt mounts in the shell before the lazy page owns #saker-main.
-    // Wait for both nodes before checking DOM order, without relaxing it.
     await wait(`!!document.querySelector('#saker-main') && !!${importNotice}`);
     check('the import result is visible above the project content', await evaluate(`(()=>{const n=${importNotice};const main=document.querySelector('#saker-main');return !!main && n.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING ? true : false})()`));
     check('the imported project row exists in the project list data', await evaluate(`fetch('/api/projects').then(r=>r.json()).then(b=>b.projects.some(p=>p.id==='p_imported'))`));
 
-    // Simulate session storage quota exhaustion. A successful import must
-    // leave its only receipt readable before the operator leaves the list.
     await call('Page.navigate', { url: 'http://saker.test/g/?view=projects' });
     await wait(rowExists('p_imported'));
     await evaluate(`Storage.prototype.setItem = function(){ throw new DOMException('quota', 'QuotaExceededError') }; true`);

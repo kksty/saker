@@ -23,7 +23,6 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
-// ptyHost is a minimal AOP host that serves one PTY stream.
 func ptyHost(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,28 +90,17 @@ func (e termExec) TerminalEndpoint(string) (string, string, string, bool) {
 	return e.url, "tok", "local", true
 }
 
-// terminalOpen is one successful bridge open: the socket and the greeting frame
-// the server sent first.
 type terminalOpen struct {
 	conn     *ws.Conn
 	greeting string
 }
 
-// hostUnreachable is "the bridge could not reach its host", reconstructed from
-// the fatal frame the server sends instead of returning the dial error. The
-// original *net.OpError is gone by the time the test sees it, so the retry
-// predicate in testutil.RetryConnect (which looks for a dial OpError) cannot
-// recognise it; this type is what RetryConnectWhen gets to inspect.
 type hostUnreachable struct{ message string }
 
 func (e *hostUnreachable) Error() string {
 	return "bridge could not reach its host: " + e.message
 }
 
-// hostConnectFailure returns the message of a fatal exit frame whose cause is a
-// connection-establishment failure, and "" for every other frame. Only connect
-// vocabulary counts: a refusal, an auth error or a broken stream after the
-// connection existed must not be retried.
 func hostConnectFailure(frame []byte) string {
 	var parsed struct {
 		Fatal   bool   `json:"fatal"`
@@ -130,16 +118,6 @@ func hostConnectFailure(frame []byte) string {
 	return ""
 }
 
-// bridgeNotUp is the open-bridge retry predicate: "the bridge is not up yet".
-//
-// Two shapes reach this test. One is our own dial failing — on this host a
-// dropped SYN ends ws.Dial with a connect timeout after ~1s, and nothing was
-// ever sent (2026-11-22 gate failed here at 1.01s when only the second shape was
-// accepted). The other is the server reaching its host, failing, and reporting
-// that as a fatal greeting frame, where the original *net.OpError is gone.
-//
-// A refusal, a wrong greeting or a protocol error stays final on the first
-// attempt: waiting cannot make a listener appear or a rejection succeed.
 func bridgeNotUp(err error) bool {
 	var unreachable *hostUnreachable
 	return errors.As(err, &unreachable) || testutil.IsConnectTimeout(err)
@@ -156,11 +134,6 @@ func TestNodeTerminalBridgesBytes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.FixtureWindow)
 	defer cancel()
 	url := "ws" + strings.TrimPrefix(front.URL, "http") + "/api/nodes/lab/terminal?cols=80&rows=24"
-	// Opening the bridge is not just the front dial: the server then reaches its
-	// host over HTTP to attach the stream, and when that dial is dropped the
-	// server answers with a fatal frame instead of an error. So the whole open is
-	// what gets retried, and only when the greeting is that connect failure — a
-	// wrong greeting, a refusal or a protocol error still fails on the first try.
 	opened, err := testutil.RetryConnectWhen(t, "terminal open", func() (terminalOpen, error) {
 		conn, err := ws.Dial(ctx, url, nil)
 		if err != nil {
@@ -203,10 +176,6 @@ func TestNodeTerminalBridgesBytes(t *testing.T) {
 	}
 }
 
-// The predicate is the only place that decides whether an open is retried, so it
-// is pinned directly: a host stall is not something a test can schedule, and
-// without this a change that drops one shape silently shortens the budget to a
-// single attempt.
 func TestBridgeNotUpAcceptsAStalledConnectAndNothingElse(t *testing.T) {
 	stalled := &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}
 	if !bridgeNotUp(stalled) {
@@ -215,8 +184,6 @@ func TestBridgeNotUpAcceptsAStalledConnectAndNothingElse(t *testing.T) {
 	if !bridgeNotUp(&hostUnreachable{message: "dial tcp 127.0.0.1:1: connectex: timed out"}) {
 		t.Fatal("a fatal greeting frame carrying a connect failure was not retryable")
 	}
-	// The greeting read can time out before any frame arrives: the host may just
-	// be slow to attach, and nothing has been sent to it yet.
 	if !bridgeNotUp(&net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}) {
 		t.Fatal("a timeout before the first frame was not retryable")
 	}
@@ -229,9 +196,6 @@ func TestBridgeNotUpAcceptsAStalledConnectAndNothingElse(t *testing.T) {
 	}
 }
 
-// mode=repl must attach the host's singleton `main-repl` instead of opening a
-// second shell: the kind/name/singleton triple is the contract with harness
-// (pkg/console.StartPersistent).
 func TestNodeTerminalReplAttachesSingletonMainRepl(t *testing.T) {
 	opens := make(chan *pty.Open, 1)
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -297,8 +261,6 @@ func TestNodeTerminalReplAttachesSingletonMainRepl(t *testing.T) {
 	}
 }
 
-// An audit node is a local one-shot process: it has no host to dial, so the
-// bridge refuses before upgrading instead of pretending to open a shell.
 func TestNodeTerminalRefusesNodeWithoutHost(t *testing.T) {
 	s := New(nil, nodeExec{}, t.TempDir(), t.TempDir())
 	mux := http.NewServeMux()
@@ -306,9 +268,6 @@ func TestNodeTerminalRefusesNodeWithoutHost(t *testing.T) {
 	front := httptest.NewServer(mux)
 	defer front.Close()
 
-	// The front server is a real loopback listener: a stalled SYN here is the
-	// host, not the refusal this test is about. Retry the connect phase only;
-	// the 400 answer still fails on the first attempt.
 	res, err := testutil.RetryConnect(t, "audit terminal", func() (*http.Response, error) {
 		return http.Get(front.URL + "/api/nodes/audit/terminal")
 	})
@@ -322,8 +281,6 @@ func TestNodeTerminalRefusesNodeWithoutHost(t *testing.T) {
 	}
 }
 
-// Closing the browser socket must detach a REPL (the host keeps the singleton
-// conversation for the next page load) and close a shell (no leaked process).
 func TestNodeTerminalDisconnectDetachesRepl(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -392,8 +349,6 @@ func TestNodeTerminalDisconnectDetachesRepl(t *testing.T) {
 			if err != nil {
 				t.Fatalf("dial: %v", err)
 			}
-			// Wait for the PTY to be attached before hanging up, otherwise the
-			// request is canceled while it is still opening.
 			_ = conn.SetReadDeadline(time.Now().Add(testutil.FixtureAttempt))
 			if first, err := conn.ReadMessage(); err != nil || string(first) != "ready" {
 				t.Fatalf("ready frame = %q err=%v", first, err)

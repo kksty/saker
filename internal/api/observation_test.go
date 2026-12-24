@@ -24,8 +24,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// observationPage is one fake Hub history page: it answers a ListEvents request
-// whose afterCursor is after. Events are already marshalled proto JSON.
 type observationPage struct {
 	after  string
 	events []observationDelivery
@@ -36,9 +34,6 @@ type observationDelivery struct {
 	event  json.RawMessage
 }
 
-// observationHub serves the one Connect method the projection uses. It records
-// the cursors it was asked from so a test can prove the consumer advanced
-// instead of replaying from zero.
 type observationHub struct {
 	mu       sync.Mutex
 	pages    []observationPage
@@ -95,9 +90,6 @@ type observationFixture struct {
 	dir    string
 }
 
-// newObservationFixture builds a settled run whose journal is already gone and
-// whose projection has the given state. It is the "parent turn ended, child
-// still running" boundary the consumer works from.
 func newObservationFixture(t *testing.T, obs *model.RunObservation, tokens int, usage model.Usage) *observationFixture {
 	t.Helper()
 	dir := t.TempDir()
@@ -148,18 +140,10 @@ func newObservationFixture(t *testing.T, obs *model.RunObservation, tokens int, 
 		t.Fatal(err)
 	}
 	fixture := &observationFixture{server: s, run: run, hub: hub, dir: dir}
-	// The backfill consumer holds the run journal open for its whole lifetime,
-	// and nothing in the test cancels it: a consumer that is still paging (or
-	// still sleeping off a failed read) keeps runs/<run id>.jsonl open past the
-	// test's end, and on Windows the TempDir cleanup then fails with "The
-	// process cannot access the file". Cancel it and wait for the handle to be
-	// released before the TempDir cleanup runs.
 	t.Cleanup(func() { fixture.stopConsumer(t) })
 	return fixture
 }
 
-// stopConsumer cancels the run's backfill consumer and waits for it to
-// deregister; only the consumer's exit releases the journal handle.
 func (f *observationFixture) stopConsumer(t *testing.T) {
 	t.Helper()
 	f.server.obsMu.Lock()
@@ -177,7 +161,6 @@ func (f *observationFixture) stopConsumer(t *testing.T) {
 	})
 }
 
-// waitObservation waits for the consumer to reach a terminal projection state.
 func (f *observationFixture) waitObservation(t *testing.T) model.Run {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -256,8 +239,6 @@ func childTurnStart(t *testing.T, id, session, turn string) *pb.Event {
 	}
 }
 
-// openChildObservation is the settled baseline for the late-terminal tests: one
-// child turn that reported 5 tokens before the parent settled.
 func openChildObservation() *model.RunObservation {
 	return &model.RunObservation{
 		Cursor:    "c0",
@@ -278,15 +259,6 @@ func openChildObservation() *model.RunObservation {
 	}
 }
 
-// TestStartObservationRegistersBeforeReturning reproduces the window
-// launchObservation closes: the consumer used to register itself inside its own
-// goroutine, so between startObservation returning and the goroutine's first
-// instruction the run was not in the registry — a cancellation sweep in that
-// window missed it, the consumer opened the run journal afterwards and held
-// the handle past the caller's cleanup (the temp-dir race). GOMAXPROCS(1)
-// makes the window deterministic: the launched goroutine cannot run before
-// the assertion below, so on the old shape the registry is empty here and the
-// test fails; with registration in the launcher it passes.
 func TestStartObservationRegistersBeforeReturning(t *testing.T) {
 	old := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(old)
@@ -300,8 +272,6 @@ func TestStartObservationRegistersBeforeReturning(t *testing.T) {
 	if !registered {
 		t.Fatalf("startObservation returned without registering the consumer; a cancellation sweep in that window would miss it")
 	}
-	// The registered consumer holds the run journal open until it is canceled:
-	// the same teardown the fixtures register must clear it.
 	teardownRuns(t, f.server)
 }
 
@@ -356,9 +326,6 @@ func TestObservationBackfillsLateChildTerminal(t *testing.T) {
 	}
 }
 
-// A replay of an already committed page must not charge the usage twice. This
-// is the stale-cursor case: the state says the event was applied, the host
-// still serves it because the persisted cursor is older.
 func TestObservationReplayDoesNotDoubleCount(t *testing.T) {
 	obs := openChildObservation()
 	obs.Cursor = ""
@@ -396,9 +363,6 @@ func TestObservationReplayDoesNotDoubleCount(t *testing.T) {
 	}
 }
 
-// A crash after the journal append but before the ledger commit leaves a late
-// line the run row does not know about. Rebuilding from the journal republishes
-// it exactly once.
 func TestObservationRebuildsUncommittedJournalLine(t *testing.T) {
 	obs := openChildObservation()
 	f := newObservationFixture(t, obs, 5720, model.Usage{TotalTokens: 5720, Requests: 1, Known: true})
@@ -435,9 +399,6 @@ func TestObservationRebuildsUncommittedJournalLine(t *testing.T) {
 	}
 }
 
-// A child turn id that comes back after its terminal is a new execution: the
-// second turn's usage adds instead of overwriting the first, and the journal
-// records the generation so the two remain distinguishable.
 func TestObservationKeepsReusedTurnAsNewGeneration(t *testing.T) {
 	obs := openChildObservation()
 	obs.Children["child-1"] = model.ObservedChild{
@@ -476,10 +437,6 @@ func TestObservationKeepsReusedTurnAsNewGeneration(t *testing.T) {
 	}
 }
 
-// settledChildExec reports a run with one child already closed: dispatch must
-// persist the projection baseline (the split, the settle cursor, the child's
-// parent call) and hand the settled run to the consumer, which finds nothing
-// late and marks it complete.
 type settledChildExec struct{ endpoint string }
 
 func (e *settledChildExec) Name() string { return "settled-child" }
@@ -550,9 +507,6 @@ func TestDispatchHandsSettledRunToTheProjection(t *testing.T) {
 	}
 }
 
-// A host that cannot be read is a gap, not a terminal: the run keeps the
-// settled numbers, the child stays open, and the warning says the projection
-// stopped. This pins the "unknown stays unknown" boundary.
 func TestObservationRecordsGapWhenHostIsUnavailable(t *testing.T) {
 	oldIdle, oldPoll := observationIdleWindow, observationPollInterval
 	observationIdleWindow, observationPollInterval = 40*time.Millisecond, 5*time.Millisecond
@@ -561,7 +515,6 @@ func TestObservationRecordsGapWhenHostIsUnavailable(t *testing.T) {
 	})
 	obs := openChildObservation()
 	f := newObservationFixture(t, obs, 5720, model.Usage{TotalTokens: 5720, Requests: 1, Known: true})
-	// The fixture's hub is not used: this endpoint refuses connections.
 	f.server.Exec = &sessionExec{endpoint: "http://127.0.0.1:1"}
 	f.server.launchObservation(f.run.ID)
 
@@ -580,9 +533,6 @@ func TestObservationRecordsGapWhenHostIsUnavailable(t *testing.T) {
 	}
 }
 
-// A child that first appears after the parent settled is accepted only when its
-// SessionStarted names a parent tool call the run actually saw. This is the
-// ownership rule: a long session's earlier child is never rebound to this run.
 func TestObservationAcceptsLateChildStartOnlyForKnownToolCall(t *testing.T) {
 	obs := &model.RunObservation{
 		Cursor: "c0", ToolCalls: []string{"call-child"},
@@ -613,7 +563,6 @@ func TestObservationAcceptsLateChildStartOnlyForKnownToolCall(t *testing.T) {
 		t.Fatalf("late child = %+v", child)
 	}
 
-	// The same page with an unknown parent call must be ignored.
 	obs2 := &model.RunObservation{
 		Cursor: "c0", ToolCalls: []string{"call-child"},
 		Children:      map[string]model.ObservedChild{},
@@ -641,9 +590,6 @@ func TestObservationAcceptsLateChildStartOnlyForKnownToolCall(t *testing.T) {
 	}
 }
 
-// A restart picks up the persisted projection and its cursor: the startup hook
-// must resume an incomplete observation (including one a previous process
-// stopped on a transient host failure) instead of waiting for the next run.
 func TestResumeObservationsContinuesAnIncompleteProjection(t *testing.T) {
 	obs := openChildObservation()
 	obs.Stopped = "上个进程退出前宿主不可用"
@@ -663,9 +609,6 @@ func TestResumeObservationsContinuesAnIncompleteProjection(t *testing.T) {
 	}
 }
 
-// A process can die mid-write, leaving a journal line without its newline. The
-// next backfilled line must still be its own parseable record, and the torn
-// fragment must not be read as an event.
 func TestObservationAppendsAfterATornJournalLine(t *testing.T) {
 	f := newObservationFixture(t, openChildObservation(), 5720, model.Usage{TotalTokens: 5720, Requests: 1, Known: true})
 	if err := os.WriteFile(f.run.LogPath, []byte(`{"kind":"usage","session_id":"child-1"`), 0o600); err != nil {
@@ -697,8 +640,6 @@ func TestObservationAppendsAfterATornJournalLine(t *testing.T) {
 	}
 }
 
-// One run has one projection consumer: a second start (dispatch and restart
-// racing, or a retry) must not open a second loop that appends the same events.
 func TestObservationHasOneConsumerPerRun(t *testing.T) {
 	s := &Server{}
 	if _, done, ok := s.beginObservation("r1"); !ok {
@@ -716,8 +657,6 @@ func TestObservationHasOneConsumerPerRun(t *testing.T) {
 	}
 }
 
-// A crash before the first late child commit leaves no child in the run row.
-// The accepted session start must restore ownership before replaying its usage.
 func TestObservationRebuildsUncommittedChildStart(t *testing.T) {
 	obs := &model.RunObservation{Cursor: "c0", ToolCalls: []string{"call-child"}}
 	f := newObservationFixture(t, obs, 0, model.Usage{})
@@ -747,8 +686,6 @@ func TestObservationRebuildsUncommittedChildStart(t *testing.T) {
 	}
 }
 
-// Live events must publish usage before settlement. A reported turn total
-// replaces the provisional deltas without changing the parent's own pulse.
 func TestObservationPublishesLiveChildUsage(t *testing.T) {
 	s, _ := newScriptedServer(t, &scriptedExec{})
 	r, err := s.Store.AddRun(model.Run{})
@@ -774,9 +711,6 @@ func TestObservationPublishesLiveChildUsage(t *testing.T) {
 	}
 }
 
-// resetObservation clears the fixture's durable projection so startObservation
-// seeds it from the result under test; production runs have no projection at
-// dispatch settlement.
 func (f *observationFixture) resetObservation(t *testing.T) {
 	t.Helper()
 	run, err := f.server.Store.UpdateRun(f.run.ID, func(r *model.Run) {
@@ -815,11 +749,6 @@ func childStartEvent(t *testing.T, id, session, parent, call, runMode, contextMo
 	return ev
 }
 
-// A continuation's live Watch can omit the turn's parent tool calls (the harness
-// emits them under the root alias while the run watches the runtime session). A
-// run whose live stream saw no child replays from the turn's first event, records
-// the parent call and accepts the child start that names it; the child's usage
-// belongs to the parent run.
 func TestObservationReplaysChildStartFromTurnCursor(t *testing.T) {
 	obs := &model.RunObservation{Cursor: "settle", Children: map[string]model.ObservedChild{}, ToolCalls: []string{}}
 	f := newObservationFixture(t, obs, 0, model.Usage{})
@@ -862,8 +791,6 @@ func TestObservationReplaysChildStartFromTurnCursor(t *testing.T) {
 	}
 }
 
-// The fork mode is carried by the same delegation extension the live executor
-// reads; the durable replay must not lose it.
 func TestObservationReplaysForkChildStart(t *testing.T) {
 	obs := &model.RunObservation{Cursor: "settle", Children: map[string]model.ObservedChild{}, ToolCalls: []string{}}
 	f := newObservationFixture(t, obs, 0, model.Usage{})
@@ -887,9 +814,6 @@ func TestObservationReplaysForkChildStart(t *testing.T) {
 	}
 }
 
-// An async child outlives the parent turn. Settling the parent must not close or
-// cancel it: the projection records it as active and keeps waiting for its
-// terminal, which is the opposite of folding it into the settled total by force.
 func TestObservationKeepsAsyncChildOpenAfterParentSettlement(t *testing.T) {
 	obs := &model.RunObservation{Cursor: "settle", Children: map[string]model.ObservedChild{}, ToolCalls: []string{}}
 	f := newObservationFixture(t, obs, 0, model.Usage{})
@@ -918,8 +842,6 @@ func TestObservationKeepsAsyncChildOpenAfterParentSettlement(t *testing.T) {
 	t.Fatal("async child was not projected")
 }
 
-// A run whose live stream saw no child must resume the projection at the turn's
-// first event; a run that already saw its children resumes at settlement.
 func TestObservationFromResultUsesTurnStartForMissedChildren(t *testing.T) {
 	run := model.Run{Tokens: 100}
 	res := executor.Result{ObservationStartCursor: "c0", ObservationStartKnown: true, ObservationCursor: "c9"}

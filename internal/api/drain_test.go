@@ -13,10 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A stop gives the live executor one bounded evidence window (the shared
-// cleanup notice through the native inbox), then cancels it with the restart
-// cause. The direction goes back to retryable without being replayed, and a
-// second drain has nothing left to do.
 func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -25,8 +21,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 	}
 	ex := &blockingExec{}
 	s := New(st, ex, dir, filepath.Join(dir, "cases"))
-	// The drain window, not the per-run timeout, bounds this test: a run with
-	// Timeout=0 has no timeout cleanup window of its own.
 	s.Timeout = 0
 
 	var mu sync.Mutex
@@ -38,8 +32,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 		defer mu.Unlock()
 		texts = append(texts, text)
 		deliveryID = eventID
-		// The notice must arrive while the run is still live: the window is for
-		// writing down what the executor already has, not a report after death.
 		if run, ok := st.GetRun(strings.TrimPrefix(eventID, "cleanup:")); ok {
 			statusAtNotice = run.Status
 		}
@@ -70,8 +62,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 		return true
 	})
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 1 })
-	// The native delivery path needs the run's AOP session pointer; dispatch
-	// creates the case directory, the harness publishes the marker.
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
 	t.Cleanup(func() {
 		s.CancelAll()
@@ -88,8 +78,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("drained = %d, want 1", n)
 	}
-	// The window is a ceiling: one getRun snapshot and one cancel must not turn
-	// a shutdown into an unbounded wait.
 	if elapsed > window+time.Second {
 		t.Fatalf("drain took %s, bounded window is %s", elapsed, window)
 	}
@@ -112,8 +100,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 		t.Fatalf("cleanup notice arrived after the run settled: status %q", gotStatus)
 	}
 
-	// The cancellation is our decision: canceled, with the restart cause, and
-	// the harness's own stop verdict (blockingExec reports "canceled") retained.
 	waitFor(t, 5*time.Second, func() bool {
 		run, ok := st.GetRun(runID)
 		return ok && run.Status == model.RunCanceled
@@ -129,7 +115,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 		t.Fatalf("cleanup phase = %q, want accepted", run.CleanupPhase)
 	}
 
-	// Retryable, not done, and the interruption did not spend the attempt.
 	gotIn, ok := st.GetIntent(in.ID)
 	if !ok {
 		t.Fatal("intent disappeared")
@@ -144,7 +129,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 		t.Fatal("a drain stamped a stop instead of making the direction retryable")
 	}
 
-	// Idempotent: nothing live is left, so nothing is delivered or canceled.
 	n, err = s.DrainRunning(context.Background(), window)
 	if err != nil {
 		t.Fatalf("second drain: %v", err)
@@ -160,10 +144,6 @@ func TestDrainRunningDeliversBoundedNoticeThenCancelsWithRestart(t *testing.T) {
 	}
 }
 
-// A restart leaves rows recorded as running. The sweep converges them to
-// canceled/restart, preserves the stop_reason the dead process had already
-// recorded, and returns the intents to retryable — without a single executor
-// call, and without a second pass changing anything.
 func TestReconcileAfterRestartConvergesLeftoversWithoutReplay(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -177,8 +157,6 @@ func TestReconcileAfterRestartConvergesLeftoversWithoutReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Build the same linked identity a real dispatch leaves behind: intent
-	// running, one attempt spent, one running run row.
 	claimed, run, err := st.StartIntentRun(in.ID, "local", "", model.Run{})
 	if err != nil {
 		t.Fatal(err)
@@ -189,8 +167,6 @@ func TestReconcileAfterRestartConvergesLeftoversWithoutReplay(t *testing.T) {
 	if _, err := st.UpdateRun(run.ID, func(r *model.Run) { r.StopReason = "completed" }); err != nil {
 		t.Fatal(err)
 	}
-	// A commander round is a purpose run with no intent: the same sweep must
-	// converge it too, or a dead round keeps the board looking busy.
 	cmdRun, err := st.AddRun(model.Run{Purpose: "commander", Node: "local", StopReason: "completed"})
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +208,6 @@ func TestReconcileAfterRestartConvergesLeftoversWithoutReplay(t *testing.T) {
 		t.Fatalf("commander stop_reason = %q, want preserved", gotCmd.StopReason)
 	}
 
-	// The direction is retryable: pending, attempt returned, not done, no stop.
 	gotIn, ok := st.GetIntent(in.ID)
 	if !ok {
 		t.Fatal("intent disappeared")
@@ -244,12 +219,10 @@ func TestReconcileAfterRestartConvergesLeftoversWithoutReplay(t *testing.T) {
 		t.Fatalf("reconciled intent points at run %q, want %q", gotIn.RunID, run.ID)
 	}
 
-	// No replay, no external action: the executor was never invoked.
 	if reqs := ex.requests(); len(reqs) != 0 {
 		t.Fatalf("reconcile replayed %d executor request(s)", len(reqs))
 	}
 
-	// Idempotent: a second sweep finds nothing running and changes nothing.
 	before := st.ContentHash()
 	n, err = s.ReconcileAfterRestart(context.Background())
 	if err != nil {
@@ -263,8 +236,6 @@ func TestReconcileAfterRestartConvergesLeftoversWithoutReplay(t *testing.T) {
 	}
 }
 
-// A canceled context must not wait the full window: the stop is bounded by
-// whichever comes first, and the cancel still happens.
 func TestDrainRunningStopsWaitingWhenContextIsCanceled(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))

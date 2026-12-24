@@ -1,15 +1,5 @@
 package main
 
-// The gate compiles ./cmd/... ./internal/... rather than ./..., because the
-// default data directory lives inside the module: a pentest engagement stores
-// the target's own source files under data/projects/<id>/cases/<case>/raw/, and
-// Go reads every directory under the module as a package. "./..." therefore
-// fails on any machine that has actually run a project — the gate would go red
-// for being used, and the only workaround would be deleting the data.
-//
-// These tests pin both halves: the pattern set ignores run data, and it still
-// covers every package this repository owns.
-
 import (
 	"os"
 	"os/exec"
@@ -20,9 +10,6 @@ import (
 
 const testRepoRoot = "../.."
 
-// TestGatePatternsIgnoreRunData reproduces the failure mode in a throwaway
-// module: a data directory holding the target's own files breaks "./..." while
-// the scoped patterns still build.
 func TestGatePatternsIgnoreRunData(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
@@ -38,8 +25,6 @@ func TestGatePatternsIgnoreRunData(t *testing.T) {
 	write("go.mod", "module example.test/engagement\n\ngo 1.26.0\n")
 	write("cmd/tool/main.go", "package main\n\nfunc main() {}\n")
 	write("internal/core/core.go", "package core\n")
-	// Exactly what a run leaves behind: captured target source that is not a
-	// package of this module (a 404 body saved as .go, two packages in one dir).
 	write("data/projects/p/cases/in_x/raw/notfound.go", "404 page not found\n")
 	write("data/projects/p/cases/in_x/raw/a.go", "package v1\n")
 	write("data/projects/p/cases/in_x/raw/session.go", "package middleware\n")
@@ -52,10 +37,6 @@ func TestGatePatternsIgnoreRunData(t *testing.T) {
 	}
 }
 
-// TestGoPackagesCoverTheModule keeps the scoped set honest. If a package moves
-// out of cmd/ or internal/, this fails instead of silently dropping it from
-// build/vet/test — which is the only way the narrower patterns could lose
-// coverage relative to "./...".
 func TestGoPackagesCoverTheModule(t *testing.T) {
 	skip := map[string]bool{".git": true, ".build": true, "node_modules": true, "data": true, "tmp": true, "bin": true, "testdata": true}
 	var dirs []string

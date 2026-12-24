@@ -1,5 +1,3 @@
-// The settings forms validate before the request so the error can name the
-// field and route the focus. These are the pure rules the panel uses.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -24,9 +22,6 @@ test('typed connection numbers must be non-negative safe integers', () => {
   assert.match(both[1].message, /输出上限/)
 })
 
-// An empty value is the harness's rule, not the gateway's: the hint said
-// "leave it to the gateway" while a zero output limit became the harness
-// default and cut executor output there (operator, 2026-12-11).
 test('what a blank connection number means is attributed to the harness, not the gateway', () => {
   for (const field of ['context_window', 'max_tokens'] as const) {
     assert.match(connectionNumberHint(field), /留空/)
@@ -37,9 +32,6 @@ test('what a blank connection number means is attributed to the harness, not the
   assert.match(connectionNumberHint('context_window'), /模型名称/)
 })
 
-// A number input reports "384,000" as an empty value with badInput: the field
-// looked typed, the draft never moved and the save button stayed off with no
-// reason (operator, 2026-12-11). The error names the field and the cause.
 test('unparseable number input is reported per field instead of silently dropped', () => {
   for (const field of ['context_window', 'max_tokens'] as const) {
     const problem = connectionBadInputProblem(field)

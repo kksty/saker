@@ -34,7 +34,7 @@
 
 `effective_at` 记录文档声明的生效时间，需带时区；它是断言字段（写入或更正生效时间会产生新的断言版本），与 `observed_at`、`created_at`、`claim_entered_at` 及声明调用时刻分列。缺失时显示「未提供」，任何读路径都不用观察或入账时间代填；只写生效时间而未写观察时间时，观察时间仍为未知，不参与观察排序。
 
-带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按整轮累计的轮数、墙钟与 token 预算，以及连续没有新增验收证据的轮数决定是否结束续轮。验收证据只认显式 `observation`（按事实/能力/访问计）与满足枚举规则、带作用域、`result:*` 和已登记原件的覆盖观察；`hypothesis`、未声明形态、`pending_evidence` 保留的声明路径集合与无已登记原件的 `refs`（缺失文件/URL/artifact 引用）不计，普通 `note` 也不按 kind 计。带 `EvalDetail` 的 `eval_end` 是已判定（proto3 省略 false 视作未通过）；`eval_start`/`eval_error` 和不带 `EvalDetail` 的旧/普通 `eval_end` 是未判定，不计失败也不计干轮，累计轮次上限在下一个 `eval_start` 仍适用。停止时 run 保存 `eval_stop`（cause、原因与累计计数，含未判定轮数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。口径表见[统计口径](#6-统计口径)。
+带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按 harness 自报的累计轮次上限，以及连续没有新增验收证据的轮数决定是否结束续轮。`eval_rounds` 只是给评估器的节奏文本，不从自由文本猜硬上限。所有计入的事实必须带至少一条已登记原件；否定/覆盖观察还须满足枚举规则、带作用域与 `result:*`，且只引用一份支持该条件的原件。`hypothesis`、未声明形态、`pending_evidence` 保留的声明路径集合与无已登记原件的 `refs`（缺失文件/URL/artifact 引用）不计，普通 `note` 也不按 kind 计。带 `EvalDetail` 的 `eval_end` 是已判定（proto3 省略 false 视作未通过）；`eval_start`/`eval_error` 和不带 `EvalDetail` 的旧/普通 `eval_end` 是未判定，不计失败也不计干轮，累计轮次上限在下一个 `eval_start` 仍适用。停止时 run 保存 `eval_stop`（cause、原因与累计计数，含未判定轮数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。口径表见[统计口径](#6-统计口径)。
 
 ## 2. 渗透结论、证据与报告
 
@@ -135,12 +135,12 @@ AOP 运行观测与账本记录提供不同来源的信号。节点连接反映�
 | 报告 | 生成时的账本快照、项目文档和原件 | [报告运行](../internal/report/report.go) |
 
 - **项目文档的可见范围**：指挥官每轮读取当前项目文档（`约束`、`起点`、`目标`，见 [01 §1](01-architecture.md#1-系统边界)）；执行者任务书只自动带内置约束，起点与终点不进入执行者输入。首次编辑前，起点/描述来自项目清单（没有 Document revision），编辑后读账本当前修订。实际下发文本保存在执行者任务书归档与运行日志的 `input` 事件；commander 没有 BriefArchive，只有运行日志 `input`。两者都按既有规则脱敏，不能当作未脱敏原文或“模型已理解”的证明。
-- **打法的可见范围**：指挥官不自动注入打法；执行者只有完整任务书会按当前意图查询选入打法（confirmed 最多 3 条、proposed 最多 2 条，按评分/ID 排序，跨目标等只打标签），精简重试、上下文超限精简和带操作员直接指令的续跑/续话不注入，commander 只在显式调用 `saker_playbooks`（或 HTTP `/api/experience`、`/api/playbooks`）时读取。任务书里的战场知识（打法）只是索引：状态标签、标题、适用条件与 ID，不嵌入正文、检索标签或匹配诊断；正文与来源用 `saker_playbooks` 按 ID 读；带 `intent` 可按意图召回候选，长正文按 `next_offset` 续读；完整知识表可按 `q`/`tag`/`status`/`archived` 筛选；工具不可用时用 `$SAKER_BATTLE/playbooks/<id>`。原生列表与召回只取索引投影（`projection=index`：无正文、来源明细或变化原因）；单条正文与来源用 `projection=read`（无 pattern 与确认/整理历史）。HTTP 默认全量响应保留给控制台。项目里存在一条打法不等于某次运行实际收到它。当前 Run 不保存实际注入的 ID/`ContentVersion`；归档与日志保存的是渲染并脱敏后的文本和 ID，不能可靠反推版本号。
-- **续跑的指令顺序**：操作员在 continue 或 steer 中的直接指令作为本轮消息开头的「操作员最新指令」，位于按当前账本重建的任务书之前；这类聚焦续跑保留指派、约束、输入指针与写入契约，省略可选的事实摘要、打法候选、跨意图简报、上一轮告警和笔记正文（需要时按 ID 或本轮输入清单读取）。没有操作员直接指令的续跑仍发送完整重建任务书。
+- **打法的可见范围**：任务书不自动选入或列出打法；执行者与指挥官按需调用 `saker_playbooks`（或 HTTP `/api/experience`、`/api/playbooks`、`$SAKER_BATTLE/playbooks/<id>`）看全表、按意图召回或按 ID 读正文。列表与召回只给索引：状态标签、标题、适用条件与 ID；正文与来源用 `saker_playbooks` 按 ID 读；带 `intent` 可按意图召回候选，召回行 `tactic_reference=true` 表示来源事实属于其他目标、只作打法参考，`source_changed`/`content_changed` 标出原确认不再被当前来源或内容支持；长正文按 `next_offset` 续读；完整知识表可按 `q`/`tag`/`status`/`archived` 筛选。原生列表与召回只取索引投影（`projection=index`：无正文、来源明细或变化原因）；单条正文与来源用 `projection=read`（无 pattern 与确认/整理历史）。HTTP 默认全量响应保留给控制台。项目里存在一条打法不等于某次运行实际读到它；任务书不自动注入打法，读取由模型按需调用 `saker_playbooks` 决定，当前 Run 不保存实际读取的 ID/`ContentVersion`；若归档与日志保存了渲染并脱敏后的文本和 ID，不能可靠反推版本号。
+- **续跑的指令顺序**：操作员在 continue 或 steer 中的直接指令作为本轮消息开头的「操作员最新指令」，位于按当前账本重建的任务书之前；这类聚焦续跑保留指派、约束、输入指针与写入契约，省略可选的事实摘要、打法入口、跨意图简报、上一轮告警和笔记正文（需要时按 ID 或本轮输入清单读取）。没有操作员直接指令的续跑仍发送完整重建任务书。
 - **执行者的上报路径**：执行者不直接给操作员发消息；需要决定、重开、并入、改目标或走审批时交给指挥官，由指挥官决定是否转交操作员。操作员仍可直接对意图下达指令、停止或继续，其指令优先级最高；执行者与指挥官收到的操作员直接指令与项目文档、本轮指派并列作为决定依据，不因输入边界被当成材料。
-- **运行输入版本依据的边界**：`Run` 保存挂载/参考事实的冻结版本、交接版本与 brief 归档摘要；它**不绑定**本次实际注入的项目文档 `Document.revision` 或打法 `ContentVersion`。`BriefRevision` 是当前项目文档的时间戳，不是某个 Run 起始时的 revision。要按版本号直接核对，需要后续只读引用；当前能核对的是任务书归档/运行日志中的实际下发文本、账本文档历史与打法历史。旧 Run 缺这些引用时按未知处理，不回填。
+- **运行输入版本依据的边界**：`Run` 保存挂载/参考事实的冻结版本、交接版本与 brief 归档摘要；它**不绑定**本次实际下发的项目文档 `Document.revision`，也不绑定模型按需读取的打法 `ContentVersion`。`BriefRevision` 是当前项目文档的时间戳，不是某个 Run 起始时的 revision。要按版本号直接核对，需要后续只读引用；当前能核对的是任务书归档/运行日志中的实际下发文本、账本文档历史与打法历史，按需读取的记录不自动进入 Run 的版本绑定。旧 Run 缺这些引用时按未知处理，不回填。
 
-- [角色内置材料](../internal/skills/skills.go)标记为 `internal: true`。指挥官与报告角色按职责取得各自的材料。执行者候选列表排除这些材料，显式指定路径也会检查标记。
+- [角色内置材料](../internal/skills/skills.go)标记为 `internal: true`。指挥官与报告角色按职责取得各自的材料。指挥官内置 skill 只保留角色契约；同目录的 `reference.md` 是可读的完整接口手册，本轮开头给出路径、按需读取，不随角色 skill 整份载入。执行者候选列表排除这些材料，显式指定路径也会检查标记。
 - [执行者运行目录](../internal/api/run_skills.go)中，`collaborate` 可按需查阅。未安装或无法读取时说明缺口。仅提供入口不会自动注入全文。
 - 本轮显式选择的 Skill 按源文件绝对路径去重。同一份 `collaborate` 若也被显式选择，只准备一份。[运行输入](../internal/aopexec/executor.go)列出文件路径并提示执行前读取完整契约，不内嵌全文。
 - 意图的 `skills` 在登记时按同一解析器校验：只接受 `<data>/skills` 下可供执行者读取的技能名或绝对 `SKILL.md` 路径；无法解析时返回 400，不写入意图。harness 会话自带的技能由会话自己提供，不在这个字段的选择范围内。
@@ -216,11 +216,11 @@ go build -o bin/saker-repair.exe ./cmd/saker-repair
 
 | 类别 | 计入条件 | 不计入 |
 | --- | --- | --- |
-| 能力（`cred` / `vuln` / `loot` / `artifact`） | 该 run 新增、显式 `claim_form=observation` 的事实 | `hypothesis`、空/未声明形态、withdrawn、note |
+| 能力（`cred` / `vuln` / `loot` / `artifact`） | 该 run 新增、显式 `claim_form=observation`、至少引用一条已登记原件的事实 | `hypothesis`、空/未声明形态、withdrawn、note、无已登记原件 |
 | 目标访问（`host` / `service`） | 同上；另有 HTTP flow 事件中的可达主机（按 host[:port] 去重） | 同上 |
 | 其他 kind | 同上；note 永不按 kind 计 | 同上 |
 | 覆盖观察 | 作用域（`applies_to`，或 host 的 `entity_ref`）+ `result:*` + **一条已登记原件** + 显式 `observation`；或满足“同一 selector 枚举出至少两个不同条件”的 `generalization` | 空/未声明形态、`hypothesis`、`pending_evidence` 保留的可解析文件声明路径集合（未确认保全，不是已登记原件）、无已登记原件的 `refs`（缺失文件/URL/artifact 引用）、多原件不可归属、无作用域或无结果 |
-| 轮次 / 墙钟 / token 预算 | 按整轮累计，不随新一轮重置 | — |
+| harness 自报的轮次上限 | 按整轮累计，不随新一轮重置 | 从 `eval_rounds` 自由文本猜数字 |
 
 - 验收证据按稳定键去重：事实/能力/访问按事实 ID，覆盖按 host×selector×条件×结果；重复写同一观察不算新增。与 [coverage](../internal/coverage/coverage.go) 的已测规则对齐：显式 `observation`，或满足枚举的 `generalization`；`hypothesis`/空形态、多原件不可归属、未登记原件都不计。
 - `eval_end` 语义：带 `EvalDetail` 的 `eval_end` 是已判定，proto3 省略 false 视为未通过；`eval_start`/`eval_error` 与不带 `EvalDetail` 的旧/普通 `eval_end` 没有结构化判决，属未判定——不计失败、不进通过率分母、不计干轮。未通过的已判定轮才进入连续干轮计数；后续 `eval_start` 仍按累计轮次上限拦截；`eval_error` 立即按评估失败停手。

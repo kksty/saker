@@ -14,8 +14,6 @@ import {
 } from '../src/lib/run-native.ts'
 import type { NativeSessionEvent, RunHistoryPage } from '../src/lib/types.ts'
 
-// ---- pure helpers ------------------------------------------------------------
-
 test('history summaries read the recognisable fields and fall back to raw JSON', () => {
   assert.deepEqual(historyEventSummary({ kind: 'status', state: 'eval_end', text: 'eval_end 第2/3轮：通过', at: '2026-11-18T00:00:00Z' }), {
     kind: 'status',
@@ -40,7 +38,6 @@ test('paging appends by cursor, never duplicates a retried page, and reports the
   }
   const merged = appendRunHistory(appendRunHistory([], first), second)
   assert.deepEqual(merged.map((event) => event.cursor), ['c1', 'c2'])
-  // A lost response retried with the same cursor must not duplicate rows.
   assert.deepEqual(appendRunHistory(merged, second).map((event) => event.cursor), ['c1', 'c2'])
   assert.equal(nextRunHistoryCursor(first), 'c2')
   assert.equal(nextRunHistoryCursor(second), '')
@@ -65,8 +62,6 @@ test('command search matches name, alias and description', () => {
   assert.equal(commandDetailText(command), '别名 m · model <id>')
   assert.equal(commandDetailText({ name: 'help' }), '')
 })
-
-// ---- api wire contract -------------------------------------------------------
 
 test('run history/commands/media stay under the project namespace', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -94,8 +89,6 @@ test('run history/commands/media stay under the project namespace', async () => 
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
-
-// ---- render ------------------------------------------------------------------
 
 let server: Awaited<ReturnType<typeof createTestServer>>
 let api: any
@@ -192,8 +185,6 @@ test('an empty host page says so instead of rendering a blank pane', async () =>
   assert.ok(JSON.stringify(renderer!.toJSON()).includes('宿主返回了空页'))
 })
 
-// The run row can acquire a new session while its history panel stays open.
-// The old page and its pending continuation must stay with the old session.
 test('host history clears old rows and ignores late pages after session rotation', async () => {
   const { RunHistoryPanel } = await server.ssrLoadModule('/src/components/RunNativeSession.tsx')
   const calls: [string, string | undefined][] = []

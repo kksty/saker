@@ -69,7 +69,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                 key={`${r.at}-${i}`}
                 className={`px-4 py-3 transition-colors hover:bg-surface-2/40 ${i >= 6 ? '[contain-intrinsic-size:auto_11rem] [content-visibility:auto]' : ''}`}
               >
-                {/* Row head: round → wake → time … cost. Numbers are mono. */}
+                { }
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="saker-nums font-mono text-[12px] font-medium text-ink">#{r.round}</span>
                   <Badge size="sm" variant="secondary">
@@ -84,7 +84,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   </span>
                 </div>
 
-                {/* Why this round woke: the reasoning record, recessed. */}
+                { }
                 {(r.attention ?? []).length > 0 && (
                   <div className="saker-inset mt-2 rounded-md px-2.5 py-2" data-attention-reasons>
                     <div className="mb-1 text-xs font-medium leading-4 text-ink-3">本轮为何启动</div>
@@ -102,7 +102,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   </div>
                 )}
 
-                {/* Actions taken this round. */}
+                { }
                 {(r.actions ?? []).length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     {(r.actions ?? []).map((a, j) => (
@@ -125,7 +125,7 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   </div>
                 )}
 
-                {/* Tools queried, then free-form notes: quieter than actions. */}
+                { }
                 {(r.tools ?? []).length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2 text-xs text-ink-3">
                     <span>查询</span>
@@ -156,13 +156,12 @@ export function Decisions({ board }: { board?: BoardResponse }) {
             共 {rows.length} 条决策记录
           </p>
 
-          {/* Footer: the decider's own counters, one quiet 11px line. */}
+          { }
           {d?.enabled && <DeciderStatusLine d={d} />}
         </Panel>
       )}
 
-      {/* A fresh project has an enabled decider but no decisions yet: keep its
-          live counters visible instead of hiding them with the empty list. */}
+      { }
       {!firstLoad && !list.error && rows.length === 0 && d && d.enabled && (
         <Panel title="指挥官状态" bodyClassName="p-0">
           <DeciderStatusLine d={d} />
@@ -172,7 +171,6 @@ export function Decisions({ board }: { board?: BoardResponse }) {
   )
 }
 
-/** Decider counters: model, rounds, tokens, stall run and the last digest. */
 function DeciderStatusLine({ d }: { d: NonNullable<BoardResponse['decider']> }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline px-4 py-2.5 text-xs text-ink-3">

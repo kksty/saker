@@ -148,9 +148,6 @@ func newParentFixture(t *testing.T) *parentFixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The fixture's run stands for a dispatched run, so it carries the archived
-	// dispatch a handoff is allowed to replace (the contract refuses a
-	// replacement whose source has no archive).
 	if _, err := p.Store.UpdateRun(run.ID, func(r *model.Run) { r.BriefPath = ".saker/briefs/" + r.ID + ".md" }); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +188,6 @@ func (f *parentFixture) parent(t *testing.T) model.Intent {
 	return in
 }
 
-// waitNoRunning lets fixture goroutines finish writing before TempDir cleanup.
 func waitNoRunning(t *testing.T, p *project.Project) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -212,11 +208,6 @@ func waitNoRunning(t *testing.T, p *project.Project) {
 	t.Fatal("a run never settled")
 }
 
-// Capacity 1: the parent must yield (waiting has no run) so the child can run,
-// and the child's completion must wake the parent. This is the deadlock case
-// docs/98 §17 names explicitly.
-// After a restart, a waiting parent whose children already settled must be
-// woken from the ledger alone; the wait (and results) are durable.
 func TestRecoverWakesSatisfiedWait(t *testing.T) {
 	f := newParentFixture(t)
 	action, _, err := f.p.Store.BeginAction(f.ident.IntentID, f.run.ID, "before-restart", "fixture", "")
@@ -260,6 +251,3 @@ func TestRecoverWakesSatisfiedWait(t *testing.T) {
 	}
 	t.Fatal("satisfied wait was not recovered")
 }
-
-// The doc's completion case: two children on two profiles, one slot, parent
-// waits, both results land, parent resumes.

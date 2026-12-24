@@ -27,24 +27,8 @@ type sqliteMeta struct {
 	Memory     *Memory `json:"memory"`
 }
 
-// OpenSQLite opens the canonical ledger, not a second writable index beside a
-// JSON ledger. Only the current SQLite format is supported.
-//
-// It keeps no idle connection: the handle is released as soon as an operation
-// returns, so a caller may remove the directory afterwards without closing
-// first. That is the right default for one-shot tools and for fixtures.
-// Long-lived project runtimes use OpenSQLitePooled instead.
 func OpenSQLite(path string) (*Store, error) { return openSQLite(path, false) }
 
-// OpenSQLitePooled opens the canonical ledger and keeps its one connection idle
-// between operations. Opening a fresh SQLite handle per write costs more than
-// the write itself (measured on Windows 2026-11-23: p50 13.55ms per ledger
-// commit transiently, 1.57ms pooled), and every project write pays it. The
-// price is one idle OS handle: a caller that removes a project directory must
-// Close the store first, because Windows refuses to delete a directory whose
-// ledger/WAL files are still open. Project runtimes take this mode and close on
-// delete (cmd/saker/hub.go deleteProject); nothing may rely on the garbage
-// collector to release the file.
 func OpenSQLitePooled(path string) (*Store, error) { return openSQLite(path, true) }
 
 func openSQLite(path string, pooled bool) (*Store, error) {
@@ -67,7 +51,6 @@ func openSQLite(path string, pooled bool) (*Store, error) {
 	if pooled {
 		db.SetMaxIdleConns(1)
 	} else {
-		// Transactions keep one connection; an idle handle is not retained.
 		db.SetMaxIdleConns(0)
 	}
 	fail := func(e error) (*Store, error) { _ = db.Close(); return nil, e }
@@ -139,9 +122,6 @@ func (s *Store) loadSQLite() error {
 	return nil
 }
 
-// readSQLiteDB loads one committed ledger from an open connection. It is shared
-// by the live store and the read-only inspector so both agree on what a valid
-// ledger is: schema check, object rows and version history.
 func readSQLiteDB(sqlDB *sql.DB) (DB, error) {
 	tx, err := sqlDB.Begin()
 	if err != nil {
@@ -211,10 +191,6 @@ func readSQLiteDB(sqlDB *sql.DB) (DB, error) {
 	return db, nil
 }
 
-// ReadSnapshot opens an offline ledger read-only and returns its committed
-// state. It never creates, migrates or checkpoints the file: import validation
-// must be able to inspect bytes it has not accepted yet, and a mismatch should
-// leave no WAL behind in the staging directory.
 func ReadSnapshot(path string) (DB, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -240,8 +216,6 @@ func ReadSnapshot(path string) (DB, error) {
 	if err != nil {
 		return DB{}, err
 	}
-	// The same invariant the live open enforces. An import must not publish a
-	// ledger that the very next process would refuse to load.
 	probe := &Store{db: snap}
 	probe.initRecords()
 	if err := probe.validateMemory(); err != nil {
@@ -250,10 +224,6 @@ func ReadSnapshot(path string) (DB, error) {
 	return snap, nil
 }
 
-// BackupTo writes a consistent standalone copy of the committed ledger,
-// including rows still living in the WAL. A file copy of a live SQLite database
-// can silently omit committed data; VACUUM INTO is the supported snapshot
-// primitive. The backup has no WAL and can be opened read-only by the receiver.
 func (s *Store) BackupTo(path string) error {
 	if s == nil || s.sqlite == nil {
 		return fmt.Errorf("ledger is not open")
@@ -261,14 +231,9 @@ func (s *Store) BackupTo(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	// VACUUM INTO refuses to overwrite; remove a stale partial from an earlier
-	// failed attempt first. The caller owns the destination.
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	// Hold the store's read lock: writers take the write lock around every
-	// flush, so no transaction can commit between the snapshot and the file
-	// walk that consumes it.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if _, err := s.sqlite.db.Exec("VACUUM INTO ?", path); err != nil {
@@ -277,9 +242,6 @@ func (s *Store) BackupTo(path string) error {
 	return os.Chmod(path, 0600)
 }
 
-// sqliteURL builds the file: DSN. write=true enables WAL and full synchronous;
-// read-only uses mode=ro so inspecting an untrusted or already-closed ledger
-// cannot create journal files next to it.
 func sqliteURL(path string, readOnly bool) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -336,8 +298,6 @@ func (s *Store) flushSQLite(kinds ...string) (err error) {
 		}
 		row := next[key]
 		if c.Operation == "baseline" && row.version != c.Version {
-			// A baseline and a later update to the same row can share a flush.
-			// Each change projects the value it actually writes.
 			row = s.records[key]
 		}
 		if err = updateSQLiteIndexes(tx, c.Kind, c.ID, s.records[key], row, c.Operation); err != nil {
@@ -372,8 +332,6 @@ func (s *Store) flushSQLite(kinds ...string) (err error) {
 	return nil
 }
 
-// A failing connection cannot be relied on to reload its own rollback.
-// Every record in this index still belongs to the last successful commit.
 func (s *Store) restoreCommittedRows() error {
 	meta := s.committedMeta
 	db := DB{Version: meta.Version, MessageSeq: meta.MessageSeq, Memory: meta.Memory}
@@ -425,8 +383,6 @@ func writeSQLiteRow(tx *sql.Tx, c Change) error {
 	return nil
 }
 
-// updateSQLiteIndexes only writes the projections whose inputs changed. The
-// canonical row and its history are already part of the same transaction.
 func updateSQLiteIndexes(tx *sql.Tx, kind, id string, old, next record, operation string) error {
 	rebuild := operation == "rebuild" || operation == "baseline"
 	remove := operation == "delete"
@@ -451,8 +407,6 @@ func updateSQLiteIndexes(tx *sql.Tx, kind, id string, old, next record, operatio
 			edges = append(edges, Relation{owner, "evidence:" + id, "evidence"})
 		}
 	case "intent":
-		// Writing an intent also refreshes pins for ledgers indexed by versions
-		// that predate pin relations.
 		in, _ := next.value.(model.Intent)
 		for _, id := range in.FromFactIDs {
 			edges = append(edges, Relation{"fact:" + id, owner, "premise"})
@@ -489,8 +443,6 @@ func updateSQLiteIndexes(tx *sql.Tx, kind, id string, old, next record, operatio
 }
 
 func updateFactSearch(tx *sql.Tx, id string, f model.Fact, remove bool) error {
-	// Fact deletion is handled before the canonical row is removed, so this
-	// lookup can use the object index instead of scanning the FTS table by id.
 	var rowID int64
 	if err := tx.QueryRow("SELECT rowid FROM objects WHERE kind='fact' AND id=?", id).Scan(&rowID); err != nil {
 		return err
@@ -512,8 +464,6 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// FullTextCandidates uses the same trigram index for mixed Chinese/English
-// text. Short terms are intentionally handled by the complete lexical path.
 func (s *Store) FullTextCandidates(q string) (map[string]float64, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

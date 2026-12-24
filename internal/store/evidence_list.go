@@ -24,7 +24,6 @@ type EvidencePage struct {
 	FactIDs    map[string][]string `json:"-"`
 }
 
-// EvidenceList returns the unpaged console response in ledger insertion order.
 func (s *Store) EvidenceList() EvidencePage {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -40,8 +39,6 @@ func (s *Store) EvidenceList() EvidencePage {
 	return page
 }
 
-// finishEvidencePage detaches the rows and derives their citing facts from
-// the same locked view used for filtering. Keep references only for this page.
 func (s *Store) finishEvidencePage(page *EvidencePage) {
 	refs := make(map[string][]string, len(page.Evidence))
 	for i, row := range page.Evidence {
@@ -65,9 +62,6 @@ func (s *Store) finishEvidencePage(page *EvidencePage) {
 	page.FactIDs = refs
 }
 
-// EvidencePage reads evidence and the current fact references under one ledger
-// lock. The cursor identifies the last row's sort position even if a later
-// fact update changes whether that row matches the filter.
 func (s *Store) EvidencePage(q EvidenceQuery) (EvidencePage, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -130,8 +124,6 @@ func (s *Store) EvidencePage(q EvidenceQuery) (EvidencePage, bool) {
 	return page, true
 }
 
-// Hold only one page while scanning. The least preferred row sits at the
-// root, so replacing it cannot disturb the ledger order or the page cursor.
 type evidencePageHeap []model.Evidence
 
 func (h evidencePageHeap) Len() int { return len(h) }

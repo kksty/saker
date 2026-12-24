@@ -11,7 +11,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// readinessRows decodes the premise rows of one readiness body keyed by fact id.
 func readinessRows(t *testing.T, body []byte) map[string]map[string]any {
 	t.Helper()
 	var out struct {
@@ -28,8 +27,6 @@ func readinessRows(t *testing.T, body []byte) map[string]map[string]any {
 	return rows
 }
 
-// rowRefList decodes one premise row's refs back into model.Ref, so assertions
-// compare the {scheme,locator} pairs rather than JSON object key order.
 func rowRefList(t *testing.T, row map[string]any) []model.Ref {
 	t.Helper()
 	raw, err := json.Marshal(row["refs"])
@@ -55,13 +52,6 @@ func refsEqual(got, want []model.Ref) bool {
 	return true
 }
 
-// Readiness is a current-status view: a recorded premise whose fact carries
-// citations without a registered original (missing file, URL, artifact) must
-// expose them in the same {scheme,locator} shape as the agent fact view, so the
-// reader can see the citation exists even though it is not evidence. A
-// withdrawn row is not a current premise and a missing mount has no fact to
-// read, so neither newly exposes refs (operator and session alike), and the
-// retained declared path set still never travels in readiness.
 func TestReadinessExposesRefsOnlyOnRecordedRows(t *testing.T) {
 	s, p := newBindingServer(t)
 	recorded, err := p.Store.AddFact(model.Fact{
@@ -89,8 +79,6 @@ func TestReadinessExposesRefsOnlyOnRecordedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Withdrawal is recorded through the store's own operation (AddFact does
-	// not accept an authored retraction field).
 	if _, err := p.Store.WithdrawFact(withdrawn.ID, collab.OperatorID, "", "测试撤回：不再作为当前前提"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +123,6 @@ func TestReadinessExposesRefsOnlyOnRecordedRows(t *testing.T) {
 		}
 	}
 
-	// Direct projection.
 	got := s.readiness(p.Store.Snapshot(), in, false)
 	projected := map[string]map[string]any{}
 	for _, row := range got.Premises {
@@ -148,7 +135,6 @@ func TestReadinessExposesRefsOnlyOnRecordedRows(t *testing.T) {
 	}
 	check("projection", projected)
 
-	// Operator HTTP.
 	op := call(t, s, http.MethodGet, "/api/intents/"+in.ID+"/readiness", nil)
 	if op.Code != http.StatusOK {
 		t.Fatalf("operator readiness = %d %s", op.Code, op.Body.String())
@@ -160,8 +146,6 @@ func TestReadinessExposesRefsOnlyOnRecordedRows(t *testing.T) {
 		}
 	}
 
-	// Session HTTP: the same rows, refs only on recorded premises; the session
-	// redaction still clears the withdrawn title and adds no refs.
 	id := collab.Identity{ProjectID: p.ID, ParticipantID: "executor:readiness-test"}
 	req := httptest.NewRequest(http.MethodGet, "/api/intents/"+in.ID+"/readiness", nil)
 	req = req.WithContext(WithIdentity(req.Context(), id))

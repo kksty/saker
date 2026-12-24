@@ -1,11 +1,5 @@
 package aop
 
-// Contract tests for the on-demand host diagnostics. The two reads are not in
-// the vendored type gate, so these tests pin the minimal document shape and the
-// failure classification: a Hub build without the route, without permission, an
-// empty version and a malformed answer must each be distinguishable, and none
-// of them may turn into a guessed version or a leaked configuration path.
-
 import (
 	"context"
 	"encoding/json"
@@ -16,9 +10,6 @@ import (
 	"time"
 )
 
-// diagnosticHub is a fake Hub for the two read-only routes. statusStatus /
-// manifestStatus default to 200; the bodies are raw so a test can pin both the
-// happy shape and the malformed cases.
 type diagnosticHub struct {
 	statusStatus   int
 	statusBody     string
@@ -73,8 +64,6 @@ func fakeDiagnosticHub(t *testing.T, hub *diagnosticHub) (*httptest.Server, *Cli
 
 func TestSystemStatusReadsHubSelfReport(t *testing.T) {
 	hub := newDiagnosticHub()
-	// config_path is the one field that must never reach the console. It is in
-	// the document so the test proves the reduction drops it.
 	hub.statusBody = `{"status":{"version":"v1.2.3","llmAvailable":true,"llmProvider":"openai","llmModel":"served","llmApiKeyConfigured":true,"configPath":"C:/secret/host.yaml","configLoaded":true,"agents":2,"serverUrl":"http://127.0.0.1:18766"}}`
 	_, client := fakeDiagnosticHub(t, hub)
 
@@ -115,9 +104,6 @@ func TestSystemStatusReadsHubSelfReport(t *testing.T) {
 	}
 }
 
-// proto JSON omits unpopulated fields, so an absent boolean means "the Hub did
-// not report it" and must stay unknown; decoding into a plain bool would
-// silently claim false.
 func TestSystemStatusKeepsUnreportedFieldsUnknown(t *testing.T) {
 	hub := newDiagnosticHub()
 	hub.statusBody = `{"status":{"version":"v9"}}`
@@ -132,8 +118,6 @@ func TestSystemStatusKeepsUnreportedFieldsUnknown(t *testing.T) {
 	}
 }
 
-// The version is the whole point of this read: an answered document without a
-// version is reported as unknown instead of being rendered as a version.
 func TestSystemStatusEmptyVersionStaysUnknown(t *testing.T) {
 	hub := newDiagnosticHub()
 	hub.statusBody = `{"status":{"configLoaded":true}}`
@@ -146,15 +130,11 @@ func TestSystemStatusEmptyVersionStaysUnknown(t *testing.T) {
 	if status.Version != "" {
 		t.Fatalf("empty version was filled in: %q", status.Version)
 	}
-	// The rest of the document is still usable: only the version is unknown.
 	if status.ConfigLoaded == nil || !*status.ConfigLoaded {
 		t.Fatalf("parsed fields lost on empty version: %+v", status)
 	}
 }
 
-// A document without "status" means the upstream shape changed (or this is not
-// the SystemService at all). It must be a decode failure, never an empty but
-// successful self-report.
 func TestSystemStatusMissingStatusObjectIsDecodeFailure(t *testing.T) {
 	hub := newDiagnosticHub()
 	hub.statusBody = `{"somethingElse":{}}`
@@ -197,7 +177,6 @@ func TestDiagnosticReadsClassifyUnauthorized(t *testing.T) {
 	if DiagnosticKind(manifestErr) != DiagnosticUnauthorized {
 		t.Fatalf("manifest: want %s, got %v", DiagnosticUnauthorized, manifestErr)
 	}
-	// The bearer token itself must not be echoed by the classified error.
 	if strings.Contains(statusErr.Error()+manifestErr.Error(), "hub-token") {
 		t.Fatal("the access token leaked into a diagnostic error")
 	}
@@ -205,7 +184,7 @@ func TestDiagnosticReadsClassifyUnauthorized(t *testing.T) {
 
 func TestDiagnosticReadsClassifyUnreachable(t *testing.T) {
 	srv, client := fakeDiagnosticHub(t, newDiagnosticHub())
-	srv.Close() // the endpoint is now refused, the process would be stopped
+	srv.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -233,8 +212,6 @@ func TestDiagnosticReadsClassifyMalformedJSON(t *testing.T) {
 
 func TestProductManifestReadsDeclaredSurfaceOnly(t *testing.T) {
 	hub := newDiagnosticHub()
-	// apiRoutes / aopTypes / uiContributions / unknown fields are dropped: the
-	// console only needs the declaration's identity and version.
 	hub.manifestBody = `{"product":"cyber-harness","version":"v1.2.3","capabilities":[{"id":"core","title":"Cyber Harness","version":"1","apiRoutes":["/api/x"],"aopTypes":["a"],"uiContributions":["b"],"unknown":1}],"profiles":[{"id":"cyber-scan","title":"Scan"}],"unknownTop":true}`
 	_, client := fakeDiagnosticHub(t, hub)
 
@@ -268,9 +245,6 @@ func TestProductManifestReadsDeclaredSurfaceOnly(t *testing.T) {
 	}
 }
 
-// A scan-style endpoint has no /api/manifest (docs/06 §4: zero route hits in
-// the scan binary). Reading it must report a missing interface, never an empty
-// declaration that the console could mistake for "the product declares nothing".
 func TestProductManifestMissingOnScanStyleEndpoint(t *testing.T) {
 	hub := newDiagnosticHub()
 	hub.statusBody = `{"status":{"version":"v1.2.3"}}`
@@ -304,8 +278,6 @@ func TestProductManifestEmptyVersionStaysUnknown(t *testing.T) {
 	}
 }
 
-// The read budget is the caller's context: the timeout must end as a timeout
-// classification, not as "unreachable" or a partial success.
 func TestDiagnosticReadTimeoutIsClassified(t *testing.T) {
 	hub := newDiagnosticHub()
 	hub.statusBody = `{"status":{"version":"slow"}}`

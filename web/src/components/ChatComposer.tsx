@@ -1,10 +1,3 @@
-// The operator's one 下发 box: who it goes to and what it says.
-//
-// There is no lifetime switch any more. A directive is a durable message on the
-// ledger — to the commander (its next round reads it) or to one direction (that
-// direction reads it, and the server records an escalation the commander has to
-// answer). Boundaries live in the project documents, so nothing here can change
-// them, and the receipt does not lecture about it either.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Button,
@@ -41,13 +34,10 @@ type ComposerProps = {
   paused: boolean
   runningExecutors: number
   autoFocus?: boolean
-  /** Chat-page density: choices on one row without the explanatory paragraph. */
   compact?: boolean
 }
 
 export function ChatComposer(props: ComposerProps) {
-  // No location key here: the composer is mounted per page right column, and the
-  // project switch already remounts the pages that host it.
   return <Composer {...props} />
 }
 
@@ -60,7 +50,6 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
   const [receipt, setReceipt] = useState('')
 
   const intents = usePoll(api.intents, 8000)
-  // A settled direction cannot receive a message; drop stale ids as the poll moves.
   const directions = useMemo(() => oneShotDirections(intents.data ?? []), [intents.data])
   const selected = target === 'intent' ? directions.find((i) => i.id === intentID) : undefined
 
@@ -69,8 +58,6 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
     if (!directions.some((i) => i.id === intentID)) setIntentID('')
   }, [target, intentID, directions, intents.data, intents.error])
 
-  // One key per directive: a transport retry of the same content/recipient must
-  // not create a second row; changing anything regenerates the key.
   const [savedKey, setSavedKey] = useSessionState('composer.request', { fingerprint: '', key: '' })
   const keyRef = useRef(savedKey)
   const draftScope = `draft:${window.location.pathname}`
@@ -121,8 +108,6 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
     try {
       const result = await api.directive(directiveRequest(draft, keyRef.current.key))
       if (!active.current) {
-        // A successful response may arrive after navigating away. Only clear
-        // this submission, never a newer draft written in the other view.
         const stored = readViewMemory<{ key: string }>(draftScope, 'composer.request')
         if (stored?.key === keyRef.current.key &&
             readViewMemory<string>(draftScope, 'composer.text')?.trim() === content &&
@@ -133,7 +118,6 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
         return
       }
       setReceipt(directiveReceipt(result))
-      // Only a successful server answer clears the draft: never optimistic.
       setText('')
       keyRef.current = { fingerprint: '', key: '' }
       setSavedKey(keyRef.current)
@@ -147,8 +131,6 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
 
   const choiceClass = compact ? 'h-7 px-1.5 text-[10.5px]' : 'h-8 px-2 text-[11px]'
   const sendFromKeyboard = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    // Safari dispatches the confirming Enter before `compositionend`, so
-    // `isComposing` alone is not enough: keyCode 229 is the IME marker.
     const native = e.nativeEvent
     if (e.key === 'Enter' && !e.shiftKey && !native.isComposing && native.keyCode !== 229) {
       e.preventDefault()

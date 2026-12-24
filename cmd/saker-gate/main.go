@@ -1,43 +1,3 @@
-// Command saker-gate is the single local gate for saker.
-//
-// It is the one place the checks live. scripts/gate.ps1 and scripts/gate.sh are
-// thin entries that locate the repository root and run this command, so Windows
-// and Linux execute the same list against the same implementation — one platform
-// cannot quietly lose a check (taskbook P0-1: "单一检查实现 + 两个薄入口").
-//
-// The steps run serially and each one prints its elapsed time:
-//
-//  1. go build ./cmd/... ./internal/...
-//  2. go vet ./cmd/... ./internal/...
-//  3. go test ./cmd/... ./internal/... -count=1 (plus -test-flags, default -timeout 20m)
-//  4. frontend: pnpm --dir web typecheck / test / build (unless -skip-web)
-//  5. embedded-artifact freshness: internal/web/static must not gain differences
-//     the rebuild did not have before; a pre-existing dirty tree is not a failure
-//  6. node scripts/check-docs.mjs
-//  7. agent-facing text: the typed corpus, context budgets, and references to
-//     routes, repository paths, injected variables, skill metadata, and JSON
-//  8. vendored-code drift: the generated internal/aop/* files and the vendored
-//     IOA protocol source (internal/ioa/protocol) must match the harness source
-//     after normalization; a missing harness checkout is recorded as a skip,
-//     not a failure
-//  9. harness: build cyber-harness + cyber-scan from the independent checkout
-//     (unless -skip-harness)
-//  10. control plane: build bin/saker and bin/saker-repair
-//  11. build manifest (.build/build-manifest.json) — source, binaries, versions,
-//     the vendored AOP fingerprint, platform/toolchain, and the real upstream
-//     model id when probing is on
-//
-// -manifest-only writes the manifest without running any check or build;
-// -check-aop-protos runs only the generated-code half of step 7;
-// -sync-aop-protos replaces the vendored generated files from the harness
-// checkout and then runs that half (the scripts of the same names are thin
-// entries to those two modes). -check-vendored-sources and
-// -sync-vendored-sources are the same two modes for the vendored hand-written
-// source half.
-//
-// The gate fails on the first failing step: a check that did not run has no
-// result to report, and the embedded-artifact comparison is only meaningful when
-// the frontend build before it succeeded.
 package main
 
 import (
@@ -54,38 +14,24 @@ import (
 	"github.com/kksty/saker/internal/buildinfo"
 )
 
-// goproxyDefault mirrors scripts/build-harness.*: a fresh Linux run has no
-// module cache yet, and the project documents this mirror as its default.
 const goproxyDefault = "https://goproxy.cn,direct"
 
-// goPackages is the pattern set every Go step compiles, vets and tests.
-//
-// It is deliberately not "./...": the default data directory is ./data, inside
-// the module root, and a test engagement stores the target's own source files
-// under data/projects/<id>/cases/<case>/raw/. Go treats those as packages, so
-// "./..." fails on exactly the machines that have run a real project — the
-// gate would be red for having been used. Every package this repository owns
-// lives under cmd/ or internal/; TestGoPackagesCoverTheModule fails if one
-// appears elsewhere.
 var goPackages = []string{"./cmd/...", "./internal/..."}
 
-// config is the resolved invocation.
 type config struct {
-	skipWeb        bool
-	skipHarness    bool
-	harnessDir     string
-	binDir         string
-	testFlags      string
-	manifestOut    string
-	manifestOnly   bool
-	modelProbe     bool
-	noModelProbe   bool
-	modelProbeWait time.Duration
-	harnessConfig  string
-	syncAOPProtos  bool
-	checkAOPProtos bool
-	// syncVendoredSources/checkVendoredSources are the same two modes for the
-	// vendored hand-written source table (internal/ioa/protocol).
+	skipWeb              bool
+	skipHarness          bool
+	harnessDir           string
+	binDir               string
+	testFlags            string
+	manifestOut          string
+	manifestOnly         bool
+	modelProbe           bool
+	noModelProbe         bool
+	modelProbeWait       time.Duration
+	harnessConfig        string
+	syncAOPProtos        bool
+	checkAOPProtos       bool
 	syncVendoredSources  bool
 	checkVendoredSources bool
 	aopDryRun            bool
@@ -137,8 +83,6 @@ func main() {
 	}
 }
 
-// exitUnlessNil prints one top-level error and exits 1, so the early-returning
-// modes (-sync-aop-protos, -check-aop-protos) report exactly like a gate run.
 func exitUnlessNil(err error) {
 	if err == nil {
 		return
@@ -147,14 +91,11 @@ func exitUnlessNil(err error) {
 	os.Exit(1)
 }
 
-// step is one serial check. Closures keep the numbering honest when optional
-// groups are skipped.
 type step struct {
 	name string
 	run  func() error
 }
 
-// run executes the gate.
 func run(cfg config) error {
 	root, err := repoRoot()
 	if err != nil {
@@ -231,18 +172,11 @@ func run(cfg config) error {
 		return runCommand(root, nil, "go", "run", "./cmd/saker-agenttext", "-root", root)
 	}})
 
-	// Vendored code is a copy of the harness source: generated AOP protocol
-	// files and the hand-written IOA v1 protocol definition. Compare both with
-	// their upstream before building anything from them. A missing harness
-	// checkout is a recorded skip (the harness build step below still owns the
-	// "source is required" rule when it is not skipped).
 	steps = append(steps, step{name: "vendored 代码漂移检查（AOP 生成代码 + IOA 协议源）", run: func() error {
 		aopInfo, aopErr := runAOPProtoCheck(root, harness)
 		aopProto = aopInfo
 		sourceInfo, sourceErr := runVendoredSourceCheck(root, harness)
 		fmt.Printf("（%s；%s）", buildinfo.AOPProtoSummary(aopInfo), buildinfo.VendoredSourceSummary(sourceInfo))
-		// A mismatch (either half) is the failure; a skip means the same missing
-		// harness checkout for both, so report it once.
 		var aopSkip skipStep
 		if aopErr != nil && !errors.As(aopErr, &aopSkip) {
 			return aopErr
@@ -302,8 +236,6 @@ func run(cfg config) error {
 		checks = append(checks, buildinfo.Check{Name: s.name, DurationMS: elapsed.Milliseconds()})
 	}
 
-	// The manifest is the last step: it hashes the binaries the previous steps
-	// just built and reads the model connection the run would use.
 	fmt.Printf("[%d/%d] 生成构建清单 %s ... ", len(steps)+1, len(steps)+1, cfg.manifestOut)
 	manifestStart := time.Now()
 	gateInfo := &buildinfo.GateInfo{
@@ -338,7 +270,6 @@ func run(cfg config) error {
 	return nil
 }
 
-// writeManifestOnly implements -manifest-only.
 func writeManifestOnly(cfg config, root string) error {
 	harness := buildinfo.ResolveHarnessSource(root, cfg.harnessDir)
 	out := absFrom(root, cfg.manifestOut)
@@ -361,8 +292,6 @@ func writeManifestOnly(cfg config, root string) error {
 	return nil
 }
 
-// preflight fails early with an actionable message when a prerequisite is
-// missing. It never skips a check: a missing prerequisite is an error.
 func preflight(cfg config, root string) error {
 	if _, err := exec.LookPath("go"); err != nil {
 		return errors.New("找不到 go：需要 Go 1.26+（Windows: winget install GoLang.Go 或 https://go.dev/dl/；Debian/Ubuntu: sudo apt-get install -y golang-go 或官方 tarball），装好后重开终端")
@@ -384,10 +313,6 @@ func preflight(cfg config, root string) error {
 	return nil
 }
 
-// requireVersionCommand checks that a tool not only exists on PATH but actually
-// runs. On WSL a Windows shim can be first on PATH and still fail with its own
-// "node not found"; resolving that here gives a clear message instead of a
-// confusing failure inside a later step.
 func requireVersionCommand(name, missingHint string) error {
 	path, err := exec.LookPath(name)
 	if err != nil {
@@ -402,15 +327,9 @@ func requireVersionCommand(name, missingHint string) error {
 	return nil
 }
 
-// buildHarness builds the Hub and scan binaries with the same tags as
-// scripts/build-harness.*: forceposix emptytemplates noembed osusergo sqlite
-// (+full for the Hub, +netgo outside Windows). Keeping the tags here, next to
-// the gate, is what makes the rebuild part of the checked build.
 func buildHarness(srcDir, binDir, goos, exe string) error {
 	tags := []string{"forceposix", "emptytemplates", "noembed", "osusergo", "sqlite"}
 	if goos != "windows" {
-		// Windows' native resolver does not require CGO; forcing netgo would
-		// bypass its DNS cache/NRPT.
 		tags = append(tags, "netgo")
 	}
 	env := []string{}
@@ -428,8 +347,6 @@ func buildHarness(srcDir, binDir, goos, exe string) error {
 	return nil
 }
 
-// runCommand runs one child with inherited stdio so its output streams into the
-// gate log (and any CI-like wrapper) as it happens.
 func runCommand(dir string, env []string, name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
@@ -448,8 +365,6 @@ func runCommand(dir string, env []string, name string, args ...string) error {
 	return nil
 }
 
-// repoRoot resolves the checkout root. The scripts cd here first; a manual
-// `go run ./cmd/saker-gate` from a subdirectory is still tolerated through git.
 func repoRoot() (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {

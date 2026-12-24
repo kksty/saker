@@ -1,13 +1,3 @@
-// Command saker-manifest writes the build manifest without running the gate.
-//
-// cmd/saker-gate calls the same collector at the end of a full run; this command is
-// the standalone form for "what does this checkout currently look like?" (for
-// example before starting a long test, or to regenerate a manifest after an
-// artifact was rebuilt out of band). It performs no checks and no builds.
-//
-// Model probing is off by default here because writing a manifest on demand
-// should not spend a model request; cmd/saker-gate turns it on for its end-of-run
-// manifest.
 package main
 
 import (
@@ -94,8 +84,6 @@ func run(repo, harnessDir, binDir, harnessConfig, out string, probe bool, probeT
 	return nil
 }
 
-// resolveRoot finds the checkout: the explicit flag, then git from the current
-// directory, then the current directory when it holds go.mod.
 func resolveRoot(explicit string) (string, error) {
 	if strings.TrimSpace(explicit) != "" {
 		abs, err := filepath.Abs(explicit)

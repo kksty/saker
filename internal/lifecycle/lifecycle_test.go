@@ -16,14 +16,9 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// harness wires a Service to a real temp ledger. The owner callbacks are
-// no-ops or observable channels so these tests assert lifecycle behaviour, not
-// prompt/journal/identity code that remains in the API.
 type harness struct {
-	svc   *Service
-	store *store.Store
-	// intent/runID pin the fixture direction the most recent test built; tests
-	// that build several use their own locals.
+	svc    *Service
+	store  *store.Store
 	intent model.Intent
 	runID  string
 
@@ -88,16 +83,13 @@ func newHarness(t *testing.T, configure ...func(*harness)) *harness {
 			}
 			return model.Run{IntentID: in.ID, ContinuedFrom: continuedFrom}, "local", nil
 		},
-		Dispatch: func(ctx context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool, lead string) {
+		Dispatch: func(ctx context.Context, in model.Intent, runID, nodeID string, resume bool, prompt string, keepPrompt bool, lead, leadActor, dispatchedBy string) {
 			h.started <- runID
 			if h.dispatchOverride != nil {
 				h.dispatchOverride(ctx, in, runID)
 				h.stopped <- runID
 				return
 			}
-			// The real dispatcher settles the run before its goroutine cleanup
-			// removes the cancel registry entry, so the cause is still readable
-			// here. Tests that cancel a run rely on the same ordering.
 			<-ctx.Done()
 			h.svc.Finish(runID, in.ID, model.RunCanceled, "已取消", executor.Result{}, 0)
 			h.stopped <- runID
@@ -263,8 +255,6 @@ func TestStaleRunCannotCancelOrSettleANewerHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitChan(t, h.started, "first dispatch")
-	// Read the registry's cause while the run still owns it: a real dispatcher
-	// settles before its goroutine cleanup, so these are the values finish sees.
 	if err := h.svc.CancelRunWithCause(first, model.CancelCauseRetry, "换新轮次"); err != nil {
 		t.Fatal(err)
 	}
@@ -284,16 +274,12 @@ func TestStaleRunCannotCancelOrSettleANewerHolder(t *testing.T) {
 		t.Fatal("replacement reused the old run id")
 	}
 	waitChan(t, h.started, "second dispatch")
-	// The old run id is no longer in the registry: it cannot stop the holder
-	// that replaced it, even though the intent's attempt counter may repeat.
 	if err := h.svc.CancelRun(first); err == nil || !strings.Contains(err.Error(), "不在运行") {
 		t.Fatalf("stale cancel = %v, want a registry miss", err)
 	}
 	if !h.svc.RunActive(second) {
 		t.Fatal("a stale run cancelled the newer holder")
 	}
-	// A late settle from the old run is stale too: SettleIntentForRun must
-	// ignore it instead of turning the new holder's direction terminal.
 	h.svc.Finish(first, in.ID, model.RunCanceled, "过时的结算", executor.Result{}, 0)
 	if got, _ := h.store.GetIntent(in.ID); got.Status != model.StatusRunning || got.RunID != second {
 		t.Fatalf("stale finish rewrote the newer holder: %+v", got)
@@ -319,8 +305,6 @@ func TestExplicitlyCanceledRunSettlesParked(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitChan(t, h.stopped, "dispatch to stop")
-	// The dispatcher settled the canceled run before unregistering; a cancel is
-	// a stop decision, so the direction settles parked, not pending.
 	settled := waitChan(t, h.settled, "settlement")
 	if settled != in.ID {
 		t.Fatalf("settled intent = %s", settled)
@@ -360,13 +344,6 @@ func TestDoneRunSettlesWithoutCancelCause(t *testing.T) {
 	}
 }
 
-// Structured declarations commit while the run is live, so a run that declared
-// everything through the structured entry settles with declared==0 from the file
-// channel. Before the fix Finish wrote that 0 over the run row, and every
-// surface reading declared_facts showed an empty handoff for exactly the runs
-// that produced the most. Boundary: the settled value is the larger of the file
-// count and the ledger rows attributed to this run, so a file-channel-only run
-// keeps its old number and an empty run still settles at 0.
 func TestFinishCountsStructuredDeclaredFacts(t *testing.T) {
 	h := newHarness(t, func(h *harness) {
 		h.dispatchOverride = func(ctx context.Context, in model.Intent, runID string) {
@@ -404,12 +381,6 @@ func TestFinishCountsStructuredDeclaredFacts(t *testing.T) {
 	}
 }
 
-// The evaluator's verdict rides the run row so a reader can tell "the executor
-// stopped and the evaluator asked for another round" from "still working"
-// without re-parsing the run log's status text. Before the fix only the round
-// counters were structured; the pass/fail and its reason lived in LastState.
-// Boundary: a run the evaluator never judged keeps EvalPass nil and the fields
-// out of the JSON — nil is "no verdict", never "failed".
 func TestFinishRecordsEvaluatorVerdict(t *testing.T) {
 	pass := true
 	h := newHarness(t, func(h *harness) {
@@ -443,12 +414,6 @@ func TestFinishRecordsEvaluatorVerdict(t *testing.T) {
 	}
 }
 
-// The stop line's decision is part of settlement, like the evaluator verdict it
-// interrupted. Before this the b-02 run that hit eval_error stayed "evaluating"
-// with no terminal at all; the run row now carries why the loop ended and the
-// direction returns to pending so the commander decides retry/park/rewrite.
-// Boundary: a run the stop line never touched keeps EvalStop nil, so absence is
-// not rewritten into a fabricated stop.
 func TestFinishRecordsEvalStopLineDecision(t *testing.T) {
 	stop := &model.EvalStop{
 		Cause: model.CancelCauseEvalError, Reason: "评估失败：unmarshal verdict: unexpected end of JSON input",
@@ -491,9 +456,6 @@ func TestFinishRecordsEvalStopLineDecision(t *testing.T) {
 	}
 }
 
-// A run without a verdict must not look judged: EvalPass stays nil and omitempty
-// keeps both fields out of the JSON, so an absent verdict cannot be read back as
-// a failure.
 func TestFinishWithoutVerdictLeavesEvalFieldsAbsent(t *testing.T) {
 	h := newHarness(t, func(h *harness) {
 		h.dispatchOverride = func(ctx context.Context, in model.Intent, runID string) {
@@ -522,9 +484,6 @@ func TestFinishWithoutVerdictLeavesEvalFieldsAbsent(t *testing.T) {
 	}
 }
 
-// The harness may compact a session mid-turn. The run keeps both numbers: the
-// peak (pressure display/observability) and the final post-compaction size,
-// which is what the next continuation must budget against.
 func TestFinishRecordsHarnessFinalContextAfterCompaction(t *testing.T) {
 	h := newHarness(t, func(h *harness) {
 		h.dispatchOverride = func(ctx context.Context, in model.Intent, runID string) {
@@ -556,7 +515,6 @@ func TestPurposeAndReviewRunsHaveDistinctCancellationScopes(t *testing.T) {
 	releasePurpose := h.svc.TrackPurposeRun("r_purpose", cancelPurpose)
 	releaseReview := h.svc.TrackReviewRun("r_review", cancelReview)
 
-	// The project pause stops report work but deliberately not reviews (D137).
 	if n := h.svc.CancelProjectWorkWithCause(model.CancelCausePause, "暂停"); n != 1 {
 		t.Fatalf("project work canceled = %d, want 1", n)
 	}
@@ -570,7 +528,6 @@ func TestPurposeAndReviewRunsHaveDistinctCancellationScopes(t *testing.T) {
 		t.Fatalf("purpose cause = %q", cause)
 	}
 
-	// CancelAllWithCause stops live verifier runs as well (shutdown/delete).
 	if n := h.svc.CancelAllWithCause(model.CancelCauseRestart, "重启"); n != 1 {
 		t.Fatalf("runs canceled = %d, want 1", n)
 	}
@@ -585,8 +542,6 @@ func TestPurposeAndReviewRunsHaveDistinctCancellationScopes(t *testing.T) {
 	}
 }
 
-// T1: A successful run settles the intent directly to done with no reviewing
-// phase in the ledger.
 func TestFinishSettlesDirectlyToDoneWithoutReviewing(t *testing.T) {
 	h := newHarness(t)
 	in, err := h.store.CreateIntent(model.Intent{Title: "direct done"})
@@ -613,9 +568,6 @@ func TestFinishSettlesDirectlyToDoneWithoutReviewing(t *testing.T) {
 	}
 }
 
-// The commander's standby round is not work the pause owns: it asked for the stop
-// and must still finish its answer and delivery checkpoint. Except is the only
-// difference from the operator pause, which cancels every purpose run.
 func TestCancelProjectWorkExceptSparesTheAskingCommanderRun(t *testing.T) {
 	h := newHarness(t)
 	askCtx, cancelAsk := context.WithCancel(context.Background())
@@ -720,8 +672,6 @@ func TestInstanceAdmissionLockMakesTheWorkerCapHoldAcrossProjects(t *testing.T) 
 		h.instanceLock = &admission
 		h.maxWorkers = 1
 	})
-	// The hub's instance-wide count sums live intent runs of every project, as
-	// the per-project cap counts its own: here the two real stores are the sum.
 	count := func() int { return h1.runningIntentCount() + h2.runningIntentCount() }
 	h1.globalRunning, h2.globalRunning = count, count
 	first := h1.createIntent(t, "项目一意图")
@@ -732,8 +682,6 @@ func TestInstanceAdmissionLockMakesTheWorkerCapHoldAcrossProjects(t *testing.T) 
 	go func() { defer group.Done(); _, errs[0] = h1.svc.Start(first.ID, "", "", false, false, "") }()
 	go func() { defer group.Done(); _, errs[1] = h2.svc.Start(second.ID, "", "", false, false, "") }()
 	group.Wait()
-	// Capacity is an instance cap, not two independent project caps: the shared
-	// admission lock plus the hub's running count admits exactly one.
 	success := 0
 	for _, err := range errs {
 		if err == nil {
@@ -762,10 +710,3 @@ func TestRecoverSettlesOrphanRunsAndConsumesTheRestartFlagOnce(t *testing.T) {
 	}
 
 }
-
-// A parent that already delegated work does not start again while its children
-// run: the failed run dropped the wait, so the children's results have nowhere
-// to land, and a restart would put the parent on the same ground as them.
-// A settled middle layer does not make the chain safe to restart: the grandchild
-// is still work in flight two levels down, and its result lands on the middle
-// layer the failed top is waiting for.

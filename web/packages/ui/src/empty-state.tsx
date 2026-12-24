@@ -12,12 +12,6 @@ export interface EmptyStateProps {
   children?: ReactNode
 }
 
-/**
- * The console's empty state: a recessed glyph block, a one-line title and a
- * short explanation that says what will appear here. It is deliberately louder
- * than a caption (so an empty panel never reads as "broken") but quieter than
- * a normal card body (so it never competes with real data).
- */
 export function EmptyState({
   icon: Icon = Inbox,
   title,

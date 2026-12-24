@@ -12,9 +12,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// documentHistoryRow is the wire shape the console reads for a history row: the
-// same field names as the document card, because the console formats both with
-// revisionLine.
 type documentHistoryRow struct {
 	Revision  uint64 `json:"revision"`
 	UpdatedAt string `json:"updated_at"`
@@ -22,10 +19,6 @@ type documentHistoryRow struct {
 	Text      string `json:"text"`
 }
 
-// An audit column has to tell a person's write from a model's. The console
-// credential is shared, so the ledger records the operator for a console save and
-// the run id for a commander round that acted on an operator instruction — and
-// the history endpoint must expose it under the names the console reads.
 func TestDocumentHistorySignsOperatorAndCommanderWrites(t *testing.T) {
 	s, p := newBindingServer(t)
 
@@ -42,8 +35,6 @@ func TestDocumentHistorySignsOperatorAndCommanderWrites(t *testing.T) {
 		t.Fatalf("operator save has no recorded time: %+v", rows[0])
 	}
 
-	// A commander round may edit the goal statement only while citing a live
-	// operator instruction, and the ledger must name that run, not the operator.
 	run, _ := s.Store.AddRun(model.Run{Purpose: "commander"})
 	s.NativeMessageLookup = func(id string) (NativeMessage, bool) {
 		if id != "evt-op-goal" {
@@ -76,7 +67,6 @@ func TestDocumentHistorySignsOperatorAndCommanderWrites(t *testing.T) {
 	if len(goalRows) < 2 {
 		t.Fatalf("goal history rows = %d, want the seed revision and the edit", len(goalRows))
 	}
-	// Newest first: the commander's edit, then the operator's original statement.
 	if goalRows[0].UpdatedBy != run.ID || goalRows[0].Text != "新终点" {
 		t.Fatalf("commander revision = %+v, want run %s", goalRows[0], run.ID)
 	}
@@ -84,8 +74,6 @@ func TestDocumentHistorySignsOperatorAndCommanderWrites(t *testing.T) {
 		t.Fatalf("operator revision = %+v, want operator", goalRows[1])
 	}
 
-	// The operator editing the same goal afterwards is signed as the operator
-	// again: the column follows the writer, not the goal's history.
 	rev := s.Store.GoalRevision(g.ID)
 	if rec := call(t, s, http.MethodPost, "/api/goals/"+g.ID+"/update", map[string]any{
 		"statement": "操作员改回", "revision": rev,
@@ -97,9 +85,6 @@ func TestDocumentHistorySignsOperatorAndCommanderWrites(t *testing.T) {
 	}
 }
 
-// A write that cannot be attributed is refused, not recorded as the operator's:
-// a session identity without a run, or a bare commander claim, has no name to
-// put in the column.
 func TestDocumentAuthorRefusesUnattributableWriters(t *testing.T) {
 	req := func(id *collab.Identity, actor string) *http.Request {
 		r := httptest.NewRequest(http.MethodPut, "/api/documents/scope", nil)

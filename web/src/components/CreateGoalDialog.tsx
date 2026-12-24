@@ -17,15 +17,6 @@ import { GoalPresets } from './GoalPresets'
 import { GoalManifestSection } from './GoalManifestSection'
 import type { CoverageManifest } from '@/lib/types'
 
-/**
- * A goal is the endpoint the operator defines for the engagement; it is never
- * auto-scored and the commander does not create it.
- *
- * The dialog is a two-field form: 起点 (where the work begins — context for the
- * commander) and 终点 (the falsifiable end state). The seal/达成 flow that
- * attaches evidence lives on the overview; this dialog only writes the goal into
- * the ledger.
- */
 export function CreateGoalDialog({
   open,
   onOpenChange,
@@ -41,10 +32,6 @@ export function CreateGoalDialog({
   const [error, setError] = useState('')
   const [invalid, setInvalid] = useState(false)
   const statementRef = useRef<HTMLTextAreaElement>(null)
-  // The optional acceptance manifest rides on the create. The section reports
-  // its patch here: undefined ("not declared") or a manifest object; null
-  // cannot happen against a none baseline. A fresh section is mounted after a
-  // successful create so the next goal starts from "not declared" again.
   const manifestPatchRef = useRef<CoverageManifest | null | undefined>(undefined)
   const [manifestEpoch, setManifestEpoch] = useState(0)
 
@@ -53,9 +40,6 @@ export function CreateGoalDialog({
     if (!statement.trim()) {
       setInvalid(true)
       setError('终点不能为空：它要能判断真假')
-      // A failed submit routes the focus to the field that needs fixing; the
-      // error text is already in the field's description, so landing on it
-      // announces the reason instead of only the field name.
       statementRef.current?.focus()
       return
     }
@@ -87,7 +71,7 @@ export function CreateGoalDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          {/* Optional templates: they fill the two drafts and stop there. */}
+          { }
           <GoalPresets
             disabled={busy}
             onPick={(preset) => {

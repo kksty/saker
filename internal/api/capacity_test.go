@@ -7,10 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// --max-workers is an instance cap: the hub supplies GlobalRunning, and a new
-// dispatch is refused once that count reaches the cap. Purpose runs are not
-// workers and never appear in that count (RunningIntentCount filters them), so
-// every newly started intent run must pass this gate.
 func TestInstanceMaxWorkersRejectsNewDispatch(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.MaxWorkers = 2
@@ -23,14 +19,12 @@ func TestInstanceMaxWorkersRejectsNewDispatch(t *testing.T) {
 	if _, err := s.StartRun(in.ID); err == nil || !strings.Contains(err.Error(), "--max-workers") {
 		t.Fatalf("cap reached started a run: %v", err)
 	}
-	// Below the cap a dispatch is accepted.
 	running = 1
 	runID, err := s.StartRun(in.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitRun(t, p, runID)
-	// A 0 cap means uncapped: the hook is present but never consulted.
 	s.MaxWorkers = 0
 	s.GlobalRunning = func() int { return 99 }
 	in2, err := p.Store.CreateIntent(model.Intent{Title: "容量测试2", Description: "d"})

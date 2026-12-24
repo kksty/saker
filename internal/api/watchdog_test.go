@@ -9,12 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// The watchdog exists for dispatch(): it puts back an intent whose goroutine
-// vanished. Verifier and report runs are started inside their own generators,
-// not by dispatch, so they never appear in the intent-run cancel registry and
-// were reaped as lost work on the same two-minute clock. Reaping them marked a
-// perfectly healthy review/report run "canceled" while its process was still
-// writing — the acceptance run found this.
 func TestWatchdogLeavesVerifierAndReportRunsAlone(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -31,7 +25,6 @@ func TestWatchdogLeavesVerifierAndReportRunsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A dispatched intent run is the watchdog's business, and it is stale.
 	stale, err := st.AddRun(model.Run{IntentID: "in_y", Node: "local"})
 	if err != nil {
 		t.Fatal(err)

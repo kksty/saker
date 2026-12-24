@@ -1,9 +1,5 @@
 package main
 
-// Tests for `saker declare`: the CLI merges the harness invocation identity into
-// the observation and posts to the participant base, so the prompt never has to
-// teach curl quoting or session ids.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -50,8 +46,6 @@ func TestCLIDeclareMergesInvocationIdentity(t *testing.T) {
 	defer srv.Close()
 
 	var out, errOut bytes.Buffer
-	// The body names a forged session id on purpose: the CLI must replace it
-	// with the platform-owned identity from the tool environment.
 	body := `{"kind":"vuln","title":"SQL 注入","session_id":"forged","call_id":"forged"}`
 	code := runCLIWithIO([]string{"declare"}, strings.NewReader(body), &out, &errOut, cliDeclareEnv(srv.URL+"/agent/p1/api"))
 	if code != 0 {

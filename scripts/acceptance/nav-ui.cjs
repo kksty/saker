@@ -1,6 +1,3 @@
-// Offline acceptance for project navigation, aliases, tab and scroll memory.
-// Synthetic responses and the embedded bundle only.
-// Run with node scripts/acceptance/nav-ui.cjs; SAKER_CHROME overrides Chrome.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -29,7 +26,6 @@ const chrome = spawn(
 );
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Kill Chrome together with its helper processes (Windows leaks crashpad kids). */
 function stopChrome(proc) {
   if (!proc) return;
   try {
@@ -48,7 +44,6 @@ function pngSize(buffer) {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-// ---- mocked HTTP -----------------------------------------------------------
 const CONTENT_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -87,8 +82,6 @@ const INLINE_ROUTES = {
     snapshot_version: { epoch: 'fixture', seq: 7 },
   },
   '/p/fixture/api/intents': { intents: [], total: 0, has_more: false, snapshot_version: { epoch: 'fixture', seq: 7 } },
-  // Enough evidence rows to make the evidence page taller than the viewport so
-  // the scroll-memory check has something to scroll.
   '/p/fixture/api/evidence': {
     total: 80, total_bytes: 85080,
     evidence: Array.from({ length: 80 }, (_, i) => ({
@@ -228,7 +221,6 @@ function mockedResponse(url) {
       return { path: '.build/ui-qa/' + name, bytes: buffer.length, size: pngSize(buffer) };
     };
 
-    // ---- the rail ---------------------------------------------------------
     await call('Page.navigate', { url: pageURL });
     await waitJS('Boolean(document.querySelector(\'nav[aria-label="项目导航"]\'))', '项目导航 nav');
     await waitJS('document.querySelectorAll(\'nav[aria-label="项目导航"] button\').length >= 12', '侧栏按钮');
@@ -285,7 +277,6 @@ function mockedResponse(url) {
     const navShot = await shot('nav-order.png');
     check('截图 1440x1000 且非空白', Boolean(navShot.size && navShot.size.width === 1440 && navShot.size.height === 1000 && navShot.bytes > 20000), '1440x1000 / > 20KB', [navShot.size, navShot.bytes]);
 
-    // ---- old deep links resolve to the merged group + tab -------------------
     const checkAlias = async (path, expected) => {
       try {
         await call('Page.navigate', { url: 'http://saker.test/p/fixture/' + path });
@@ -324,12 +315,10 @@ function mockedResponse(url) {
     await checkAlias('?view=traffic', { view: 'evidence', tab: 'traffic', active: '证据', nested: true });
     await checkAlias('?view=focus', { view: 'state', tab: 'focus', active: '焦点' });
 
-    // ---- 跳转跳回：标签记忆 + Page 滚动位置 ---------------------------------
     const base = 'http://saker.test/p/fixture/';
     const clickRail = async (label) => {
       await evalJS(`(() => { const nav = document.querySelector('nav[aria-label="项目导航"]'); const b = [...nav.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) throw Error('missing rail ' + ${JSON.stringify(label)}); b.click(); })()`);
     };
-    // Siblings sharing a URL group must not restore each other's remembered tab.
     for (const [label, tab] of [['执行者', 'workers'], ['运行记录', 'runs'], ['意图', 'state'], ['执行者', 'workers']]) {
       await clickRail(label);
       await waitJS(`document.querySelector('main h1')?.textContent === ${JSON.stringify(label)}`, label);

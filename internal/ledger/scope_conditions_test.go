@@ -1,17 +1,5 @@
 package ledger
 
-// Reproduction tests for the two structural fields a claim was missing:
-//
-//   - applies_to (the tested scope) is part of the claim, so a route-level
-//     observation cannot silently become a prefix/host premise;
-//   - evidence conditions (auth/principal/request) are structured, so "same
-//     route under a different credential" is a join over evidence rows rather
-//     than prose the platform cannot compare.
-//
-// Both are recording fields. Nothing here gates a dispatch or rewrites a
-// conclusion; the tests only prove the write path keeps them and that an
-// unusable scope is rejected instead of widened.
-
 import (
 	"path/filepath"
 	"strings"
@@ -22,8 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// declaredFact picks the declared row; the ingest also writes one derived
-// "本次产出文件" note for harvested files, which is not the subject here.
 func declaredFact(t *testing.T, st *store.Store, intentID, declarationID string) model.Fact {
 	t.Helper()
 	for _, f := range st.ListFacts(intentID, 0) {
@@ -77,10 +63,6 @@ func TestDeclaredScopeAndEvidenceConditionsAreRecorded(t *testing.T) {
 	}
 }
 
-// The same route captured anonymously and with a token must coexist as two
-// evidence rows with the same URL: that is the comparison an operator asks for
-// ("what changes when I log in?"). Before conditions existed the two captures
-// were indistinguishable rows and the answer lived only in prose.
 func TestSameURLDifferentAuthConditionsCoexist(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -111,9 +93,6 @@ func TestSameURLDifferentAuthConditionsCoexist(t *testing.T) {
 	}
 }
 
-// A declared scope the ledger cannot represent rejects the line. Dropping the
-// field would silently turn "I tested this route" into "I tested the host",
-// which is the widening applies_to exists to prevent.
 func TestInvalidScopeRejectsTheDeclaration(t *testing.T) {
 	caseRoot := t.TempDir()
 	workDir := filepath.Join(caseRoot, "in_x")
@@ -132,8 +111,6 @@ func TestInvalidScopeRejectsTheDeclaration(t *testing.T) {
 	}
 }
 
-// A missing condition is "not recorded", never "anonymous": the zero value on
-// an old evidence row must not be read as an anonymous capture.
 func TestMissingConditionsAreNotAnonymous(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

@@ -3,11 +3,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-// Layout guard for the projected chat meta row. A participant title can be a
-// whole direction name; the delivery badge must not be pushed off the row, and
-// the body must own the long text. These assertions pin the two structural rules:
-// the identity labels truncate, and time + status travel together as one
-// non-shrinking group.
 const source = await readFile(fileURLToPath(new URL('../src/components/ProjectedMessage.tsx', import.meta.url)), 'utf8')
 
 test('identity labels truncate instead of widening the row', () => {

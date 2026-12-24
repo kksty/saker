@@ -4,11 +4,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-// Only documents in the index are checked. Untracked Markdown in a working
-// copy is often a scratch note rather than documentation, and a gate that fails
-// on one developer's local file teaches people to ignore the gate. A doc becomes
-// part of the contract when it is added, and that add is when this check has to
-// hold.
 const files = [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--', '*.md'], {cwd: root, encoding: 'utf8'}).split('\0').filter(Boolean))].sort()
 const problems = []
 const anchors = new Map()
@@ -45,8 +40,6 @@ for (const file of files) {
     ...[...text.matchAll(/^ {0,3}\[[^\]]+\]:\s*(\S+)/gm)].map(match => match[1].replace(/^<|>$/g, '')),
   ]
   for (const href of links) {
-    // Network links, app routes and runtime resource URIs are not repository
-    // files. This command checks local documentation without network access.
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href) || /^\/(?:api|p|g|static)(?:\/|\?|$)/.test(href)) continue
     let destination, fragment
     try {
@@ -73,9 +66,6 @@ for (const file of files) {
     }
   }
 }
-
-// Documents stand on their own: links inside them are checked, but there is no
-// README index to keep in sync. Adding a document is not a gate event.
 
 for (const problem of problems) process.stderr.write(`${problem}\n`)
 process.stdout.write(`Checked ${files.length} Markdown documents and ${checked} local links; ${problems.length} problems.\n`)

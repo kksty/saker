@@ -121,7 +121,6 @@ export function makeNetwork(canvas: HTMLCanvasElement) {
   const dust = particles(new Vector3(), 3200, 3.2, accent, random, false)
   const dim = new LineBasicMaterial({ color: accent, transparent: true, opacity: .18, depthWrite: false })
   const fine = new LineBasicMaterial({ color: accent, transparent: true, opacity: .085, depthWrite: false })
-  // The underlying topology is static. Only journal-derived signals traverse it.
   const veins = clouds.map((cloud, index) => {
     const positions = cloud.geometry.getAttribute('position')
     const segments: number[] = []

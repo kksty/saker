@@ -43,8 +43,6 @@ func newPatternContext(db store.DB, contextIDs []string) *patternContext {
 	return context
 }
 
-// MatchPattern checks only recorded directed relationships. An incomplete
-// entity binding or exhausted search is unknown, never a positive match.
 func MatchPattern(db store.DB, p *model.ExperiencePattern, contextIDs []string) PatternResult {
 	if p == nil {
 		return PatternResult{State: "unspecified", Bindings: map[string]string{}}

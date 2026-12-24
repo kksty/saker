@@ -1,31 +1,4 @@
 #!/usr/bin/env pwsh
-# collect-run.ps1 — package one run for review. Read-only: it copies, never
-# opens the ledger for writing and never changes project files.
-#
-#   pwsh -File scripts/collect-run.ps1
-#   pwsh -File scripts/collect-run.ps1 -Project p-00000000 -Out D:\handoff\run.zip
-#   pwsh -File scripts/collect-run.ps1 -SubmitLog data/projects/p-1/submissions.jsonl
-#
-# What goes into the zip (fixed list — a missing item is written into MISSING.txt
-# with the reason instead of being skipped silently):
-#
-#   ledger.sqlite (+ -wal / -shm when present)
-#   runs/*.jsonl            every run journal
-#   decisions.jsonl
-#   project.json
-#   state.md
-#   operator-actions.jsonl
-#   submit/<name>.jsonl     the submitter log (see -SubmitLog)
-#   manifest/build-manifest.json
-#   COLLECT.json            what was collected, with sizes/sha256 and the source
-#
-# The zip is written outside the project directory; the project directory is
-# only read. -SelfTest proves that on a synthetic tree: it builds a fixture,
-# collects it twice (with and without the optional files) and checks that the
-# source bytes did not change.
-#
-# Exit codes: 0 collected (missing items are documented), 1 hard failure,
-# 3 -FailOnMissing and something was missing.
 param(
     [string]$DataDir = "data",
     [string]$Project = "",
@@ -40,7 +13,6 @@ $ErrorActionPreference = "Stop"
 try {
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 } catch {
-    # A redirected host may refuse; the zip contents are written as UTF-8 anyway.
 }
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -54,9 +26,6 @@ function Get-Sha256([string]$path) {
     return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-# Copy-StableFile retries when the source changes under it. A running control
-# plane writes the ledger and the journals while this script reads them; a torn
-# copy that looks complete is worse than a recorded retry.
 function Copy-StableFile([string]$source, [string]$dest) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
     $note = $null
@@ -81,7 +50,6 @@ function New-CollectRequest([string]$dataAbs, [string]$projectDir, [string[]]$su
         $items.Add([pscustomobject]@{ dest = $destRel; source = $source; label = $label })
     }
 
-    # ledger + sidecars
     $ledger = Join-Path $projectDir "ledger.sqlite"
     if (Test-Path -LiteralPath $ledger) {
         Add-Item "ledger.sqlite" $ledger "账本"
@@ -93,7 +61,6 @@ function New-CollectRequest([string]$dataAbs, [string]$projectDir, [string[]]$su
         $missing.Add([pscustomobject]@{ path = "ledger.sqlite"; reason = "文件不存在：$ledger" })
     }
 
-    # run journals
     $runsDir = Join-Path $projectDir "runs"
     if (Test-Path -LiteralPath $runsDir) {
         $journals = @(Get-ChildItem -LiteralPath $runsDir -Filter "*.jsonl" -File | Sort-Object Name)
@@ -112,7 +79,6 @@ function New-CollectRequest([string]$dataAbs, [string]$projectDir, [string[]]$su
         }
     }
 
-    # submitter log: explicit paths win; otherwise discover *submit*.jsonl
     $resolvedSubmit = @()
     foreach ($candidate in $submitLogs) {
         $abs = Resolve-FromRoot $candidate
@@ -221,10 +187,6 @@ function Invoke-Collect([string]$dataAbs, [string]$projectDir, [string[]]$submit
 
 function Invoke-SelfTest {
     $failures = [System.Collections.Generic.List[string]]::new()
-    # Count the assertions instead of hardcoding the number: the last version
-    # printed "17/17" while the loop over expected entries alone already made 9
-    # of them (actual 21), which is exactly the sort of self-report that hides a
-    # branch that never ran.
     $script:stChecks = 0
     function Assert-True([bool]$cond, [string]$what) {
         $script:stChecks++
@@ -246,7 +208,6 @@ function Invoke-SelfTest {
             -Value '{"version":"1.0.0","source":{"commit":"deadbeef","dirty":false},"generated_at":"2026-11-22T00:00:00Z"}' -NoNewline
         $ledgerShaBefore = Get-Sha256 (Join-Path $proj "ledger.sqlite")
 
-        # Pass 1: operator-actions.jsonl and the submitter log are absent.
         $zip1 = Join-Path $fixture "out/one.zip"
         $r1 = Invoke-Collect $data $proj @() (Join-Path $fixture ".build/build-manifest.json") $zip1
         Assert-True (Test-Path -LiteralPath $zip1) "第一次收包没有产出 zip"
@@ -270,7 +231,6 @@ function Invoke-SelfTest {
         Assert-True ($collectJson.project_id -eq "p-selftest") "COLLECT.json 项目 id 不对：$($collectJson.project_id)"
         Assert-True ($collectJson.manifest.version -eq "1.0.0") "COLLECT.json 没带出清单版本"
 
-        # Pass 2: both optional inputs exist -> no MISSING.txt, submit/ included.
         Set-Content -LiteralPath (Join-Path $proj "operator-actions.jsonl") -Value '{"action":"goal_met"}' -NoNewline
         $submit = Join-Path $proj "submissions.jsonl"
         Set-Content -LiteralPath $submit -Value '{"unique_code":"c1","correct":true}' -NoNewline
@@ -282,7 +242,6 @@ function Invoke-SelfTest {
         Assert-True ($names2 -contains "submit/submissions.jsonl") "第二次收包缺提交器日志"
         Assert-True (-not ($names2 -contains "MISSING.txt")) "没有缺失时不应写 MISSING.txt"
 
-        # Read-only proof: the source ledger bytes are unchanged by collection.
         $ledgerShaAfter = Get-Sha256 (Join-Path $proj "ledger.sqlite")
         Assert-True ($ledgerShaBefore -eq $ledgerShaAfter) "收包改动了账本字节"
 

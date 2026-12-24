@@ -1,8 +1,3 @@
-// Record-level inbox links (lib/record-links.ts).
-//
-// A todo row names one record; the detail page reads the same id from the URL.
-// A stale or foreign id must resolve to "not found" — never to the first row,
-// which would show the operator a different record than the one they clicked.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findAuthorization, findGoal } from '../src/lib/record-links.ts'
@@ -47,7 +42,6 @@ test('a closed request is still a record the operator can open', () => {
     resolved_at: '2026-11-20T20:10:00+08:00',
   }
   assert.equal(findAuthorization({ ...inbox, recent: [closed] }, 'req_closed'), closed)
-  // Pending rows are searched first; history does not shadow a live request.
   assert.equal(findAuthorization({ ...inbox, recent: [{ ...request, id: 'req_a', status: 'dismissed' }] }, 'req_a'), request)
 })
 

@@ -12,7 +12,6 @@ import (
 	"github.com/kksty/saker/internal/project"
 )
 
-// decodeActions reads the action contract out of a board response.
 func decodeActions(t *testing.T, rec *httptest.ResponseRecorder) ProjectActions {
 	t.Helper()
 	if rec.Code != http.StatusOK {
@@ -41,9 +40,6 @@ func actionByID(t *testing.T, acts ProjectActions, id string) ProjectAction {
 	return ProjectAction{}
 }
 
-// metGoal adds one goal that already carries a current completion receipt. The
-// ledger only accepts a stamp that names an existing verified fact, so the
-// fixture builds evidence → fact → review → pin instead of setting Met by hand.
 func metGoal(t *testing.T, s *Server, statement string) model.Goal {
 	t.Helper()
 	e, err := s.Store.AddEvidence(model.Evidence{URI: "in_fixture/proof.txt"})
@@ -68,9 +64,6 @@ func metGoal(t *testing.T, s *Server, statement string) model.Goal {
 	return pinned
 }
 
-// A completion stand-by with a direction still open has to say both things:
-// every goal is met, and there is work left to resume for. The old console
-// derivation (paused + goal count) could only say one of them.
 func TestProjectActionsMetGoalWithPendingWork(t *testing.T) {
 	s, _ := newBindingServer(t)
 	metGoal(t, s, "拿到管理员权限")
@@ -101,8 +94,6 @@ func TestProjectActionsMetGoalWithPendingWork(t *testing.T) {
 	}
 }
 
-// The end of the engagement: nothing chartered is open and nothing is waiting.
-// The button must be disabled with the same code the handler refuses with.
 func TestProjectActionsClosedProjectRefusesResume(t *testing.T) {
 	s, _ := newBindingServer(t)
 	metGoal(t, s, "拿到管理员权限")
@@ -138,16 +129,6 @@ func TestProjectActionsClosedProjectRefusesResume(t *testing.T) {
 	}
 }
 
-// A parked direction is not an open to-do: store/attention.go says it waits for
-// an explicit reopen. So it must not be counted as Pending and the notes must
-// not call it "待办意图". It is still a durable direction a person can decide
-// to revisit, so the explicit 继续 stays available (TestResumeKeepsAParked-
-// DirectionResumable) and the note names it as parked work, not queued work.
-//
-// This repro fails on the old code, where projectFactsLocked made StatusParked
-// increment both Parked and Pending: facts.Pending became 1, and projectNotes
-// said "仍有 1 个待办意图". The pending-direction row at the end is the control:
-// an actual pending direction must still be reported as dispatchable work.
 func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 	parkedProject := func(t *testing.T) (*Server, model.Intent) {
 		t.Helper()
@@ -181,8 +162,6 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 	}
 	foundParkedNote := false
 	for _, n := range acts.Notes {
-		// The closed-project note legitimately says「没有待办意图」; what must not
-		// appear is a positive count of queued directions.
 		if strings.Contains(n.Text, "个待办意图") {
 			t.Fatalf("notes = %+v, a parked direction was reported as queued work", acts.Notes)
 		}
@@ -193,13 +172,10 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 	if !foundParkedNote {
 		t.Fatalf("notes = %+v, want the goal-met-with-parked-work note", acts.Notes)
 	}
-	// The handler agrees with the enabled button.
 	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
 		t.Fatalf("resume = %d: %s, want 200", rec.Code, rec.Body.String())
 	}
 
-	// Control: the only difference is the direction's status. A direction that
-	// really waits to be dispatched is still open work.
 	s, in := parkedProject(t)
 	if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusPending }); err != nil {
 		t.Fatal(err)
@@ -223,7 +199,6 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 	}
 }
 
-// A manual pause is resumable and pausable-ness is the mirror of the switch.
 func TestProjectActionsManualPause(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if rec := call(t, s, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
@@ -239,8 +214,6 @@ func TestProjectActionsManualPause(t *testing.T) {
 	}
 }
 
-// Closeout is not a pause: resume is refused while the commander is finishing,
-// and the code is the same one the console greys the button with.
 func TestProjectActionsCloseoutInProgress(t *testing.T) {
 	s, _ := newBindingServer(t)
 	s.closeout.Store(true)
@@ -257,13 +230,8 @@ func TestProjectActionsCloseoutInProgress(t *testing.T) {
 	}
 }
 
-// A provider fault is the pause whose recovery IS 继续: the action must stay
-// available even though the project is parked with no work settled.
 func TestProjectActionsProviderFaultStaysResumable(t *testing.T) {
 	s, p := newBindingServer(t)
-	// Runtime paused while the manifest still says running is the fault signal
-	// projectStateLocked classifies (the credential path pauses without
-	// persisting the flag).
 	s.SetPaused(true)
 	if p.IsPaused() {
 		t.Fatal("fixture must not persist the pause")
@@ -279,7 +247,6 @@ func TestProjectActionsProviderFaultStaysResumable(t *testing.T) {
 	}
 }
 
-// While the project runs, pause is the available action and resume is not.
 func TestProjectActionsRunningProject(t *testing.T) {
 	s, _ := newBindingServer(t)
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
@@ -294,12 +261,6 @@ func TestProjectActionsRunningProject(t *testing.T) {
 	}
 }
 
-// The rule itself, without a ledger: which counters make an explicit resume
-// meaningless. This is the branch table the reason codes sit on. The
-// "every goal withdrawn" row is the behaviour goalsClosed expressed by returning
-// false for an active count of zero — moving the counters must not turn it into
-// a refusal (a goal can only be closed from a live commander round, so the board
-// level case is covered here rather than through a store fixture).
 func TestProjectFactsContinuableRules(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -313,8 +274,6 @@ func TestProjectFactsContinuableRules(t *testing.T) {
 		{"stale receipt", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsOpen: 1, GoalsStale: 1}, true},
 		{"met with pending work", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Pending: 1}, true},
 		{"met with unread message", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Unread: 1}, true},
-		// A parked direction is not pending work, but the explicit resume is the
-		// event that asks the commander to revisit it, so it keeps 继续 meaningful.
 		{"met with only parked directions", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Parked: 1}, true},
 		{"met with nothing left", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1}, false},
 	}
@@ -325,8 +284,6 @@ func TestProjectFactsContinuableRules(t *testing.T) {
 	}
 }
 
-// The commander/executor surface keeps its old shape: the action contract is
-// operator-side, and a session must not read the dispatch decision.
 func TestProjectActionsHiddenFromHarnessSession(t *testing.T) {
 	s, _ := newBindingServer(t)
 	rec := serveMux(t, s, harnessRequest(http.MethodGet, "/api/board"))
@@ -338,10 +295,6 @@ func TestProjectActionsHiddenFromHarnessSession(t *testing.T) {
 	}
 }
 
-// A project created with 只创建 is parked as not_started, not as an operator
-// pause and not as "cause unrecorded". The contract and the handler must agree:
-// the button is enabled under that code, and 继续 is the one explicit action that
-// buys the first round.
 func TestProjectActionsCreatedWithoutStartResumesExplicitly(t *testing.T) {
 	s, p := newBindingServer(t)
 	runner, commander := startAppendGoalDecider(t, s.Store)
@@ -349,8 +302,6 @@ func TestProjectActionsCreatedWithoutStartResumesExplicitly(t *testing.T) {
 	if _, err := s.Store.AddGoal(model.Goal{Statement: "拿到边界主机"}); err != nil {
 		t.Fatal(err)
 	}
-	// Exactly what the creation path writes before attach: the manifest flag plus
-	// the runtime classification of that cause.
 	if err := p.SetPausedWithKind(true, project.PauseKindNotStarted); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +320,6 @@ func TestProjectActionsCreatedWithoutStartResumesExplicitly(t *testing.T) {
 	if resume.ReasonCode == reasonPausedUnrecorded || resume.ReasonCode == reasonPausedManual {
 		t.Fatalf("resume = %+v, the creation pause was attributed to a cause it does not have", resume)
 	}
-	// Nothing is due while the project is parked, even with an open endpoint.
 	time.Sleep(50 * time.Millisecond)
 	if got := commander.count(); got != 0 {
 		t.Fatalf("commander rounds = %d while the project is not started, want 0", got)
@@ -384,10 +334,6 @@ func TestProjectActionsCreatedWithoutStartResumesExplicitly(t *testing.T) {
 	}
 }
 
-// A resume that arrives while the project is already running must be refused with
-// the button's own code: before this the handler only consulted the verdict when
-// the project was paused, so a double-click (or a retry after a lost response)
-// rewrote the manifest and forced a commander round with nothing new to act on.
 func TestResumeOnARunningProjectRefusesInsteadOfWakingAgain(t *testing.T) {
 	s, p := newBindingServer(t)
 	runner, commander := startAppendGoalDecider(t, s.Store)
@@ -417,13 +363,9 @@ func TestResumeOnARunningProjectRefusesInsteadOfWakingAgain(t *testing.T) {
 	if body.Code != reasonAlreadyRunning || body.Paused || body.Resumed {
 		t.Fatalf("second resume = %+v, want %s with paused=false resumed=false", body, reasonAlreadyRunning)
 	}
-	// A running project has no "next" to offer: append_goal/message advice is for
-	// parked projects only.
 	if len(body.Next) != 0 {
 		t.Fatalf("second resume next = %v, want none for a running project", body.Next)
 	}
-	// Nothing was written and nobody was woken: the round count stays at one over
-	// a quiet window, and the manifest never flips back to paused.
 	time.Sleep(250 * time.Millisecond)
 	if got := commander.count(); got != 1 {
 		t.Fatalf("commander rounds = %d after a duplicate resume, want 1", got)

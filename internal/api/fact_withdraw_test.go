@@ -57,7 +57,6 @@ func TestOperatorWithdrawsFactAndReasonIsRequired(t *testing.T) {
 	if !got.Withdrawn() || got.RetractedBy != collab.OperatorID || got.RetractionReason == "" {
 		t.Fatalf("withdrawn fact = %+v", got)
 	}
-	// Replay stays a success and keeps the first record.
 	if code, _ := postWithdraw(t, srv, f.ID, `{"reason":"另一个理由"}`); code != http.StatusOK {
 		t.Fatalf("replayed withdraw = %d, want 200", code)
 	}
@@ -66,11 +65,6 @@ func TestOperatorWithdrawsFactAndReasonIsRequired(t *testing.T) {
 	}
 }
 
-// Withdrawal is an authorship statement, not a review state change: an earlier
-// pass or reject record no longer outranks the author's right to withdraw their
-// own fact. Before 4.1 this handler answered 409 for a reviewed fact, which is
-// the failure mode this test pins: a review record is evidence about a claim,
-// not a state that can lock the author out of retracting it.
 func TestExecutorWithdrawsOwnReviewedFact(t *testing.T) {
 	f := newAgentFixture(t)
 	own, err := f.p.Store.AddFact(model.Fact{IntentID: f.src.ID, Kind: "note", Title: "9006 测试B1", Summary: "写入探针"})
@@ -86,13 +80,11 @@ func TestExecutorWithdrawsOwnReviewedFact(t *testing.T) {
 		t.Fatalf("withdrawn fact = %+v", got)
 	}
 
-	// Another direction's fact is not the caller's to retract.
 	foreign, _ := f.p.Store.AddFact(model.Fact{IntentID: f.target.ID, Kind: "note", Title: "别人的观察"})
 	if rec := f.call(t, f.srcID, http.MethodPost, "/api/facts/"+foreign.ID+"/withdraw", map[string]any{"reason": "想删"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("foreign fact withdraw = %d, want 403", rec.Code)
 	}
 
-	// The commander does not own evidence.
 	cmdID, err := f.srv.Collab.Issue(collab.Identity{ProjectID: f.p.ID, ParticipantID: collab.CommanderID, RunID: "r_cmd"})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +93,6 @@ func TestExecutorWithdrawsOwnReviewedFact(t *testing.T) {
 		t.Fatalf("commander withdraw = %d, want 403", rec.Code)
 	}
 
-	// A passing review record no longer blocks the author's own withdrawal.
 	proof, err := f.p.Store.AddEvidence(model.Evidence{IntentID: f.src.ID, URI: f.src.ID + "/proof.txt", Name: "proof.txt"})
 	if err != nil {
 		t.Fatal(err)
@@ -117,8 +108,6 @@ func TestExecutorWithdrawsOwnReviewedFact(t *testing.T) {
 		t.Fatal("a passing record stopped the author from withdrawing their own fact")
 	}
 
-	// A rejected conclusion is a review outcome too, and it is equally not a
-	// lock: the author still owns the row.
 	rejected, _ := f.p.Store.AddFact(model.Fact{IntentID: f.src.ID, Kind: "vuln", Title: "被判不成立"})
 	if _, err := f.p.Store.ReviewFact(model.Review{FactID: rejected.ID, Verdict: "reject", Notes: "复现不了"}); err != nil {
 		t.Fatal(err)
@@ -127,7 +116,6 @@ func TestExecutorWithdrawsOwnReviewedFact(t *testing.T) {
 		t.Fatalf("rejected fact withdraw by author = %d %s, want 200", rec.Code, rec.Body.String())
 	}
 
-	// The operator can retract any fact, including another direction's.
 	mux := http.NewServeMux()
 	f.srv.Register(mux)
 	rec = httptest.NewRecorder()

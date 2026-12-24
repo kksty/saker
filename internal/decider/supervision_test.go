@@ -69,10 +69,6 @@ func TestHeartbeatSupervisesNewFailuresAndSilenceOnlyOnce(t *testing.T) {
 	}
 }
 
-// A round that dies on its way to the model never told the commander anything,
-// so it must not consume the supervision marks. Committing them up front meant
-// the heartbeat could never raise the same failure again: the one mechanism
-// that notices a silent run went quiet after a single transport error.
 func TestFailedRoundDoesNotConsumeSupervisionMarks(t *testing.T) {
 	st := newStore(t)
 	in, err := st.CreateIntent(model.Intent{Title: "live"})
@@ -105,9 +101,6 @@ func TestFailedRoundDoesNotConsumeSupervisionMarks(t *testing.T) {
 	}
 }
 
-// A round that never reached the model has no opinion about compaction, and it
-// certainly was not a handoff attempt: the next real round must still receive
-// the full note and the lossy-memory warning.
 func TestFailedRoundKeepsCompactionFlagAndHandoffPressure(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.CreateIntent(model.Intent{Title: "open"}); err != nil {
@@ -116,7 +109,7 @@ func TestFailedRoundKeepsCompactionFlagAndHandoffPressure(t *testing.T) {
 	r := NewRunner(st, nil, "")
 	r.ModelName, r.ContextWindow = "fixture", 1000
 	r.lastCompacted = true
-	r.lastContext = 900 // past the handoff line, so this wake is a pressure round
+	r.lastContext = 900
 	r.Commander = func(context.Context, string, bool) (RoundResult, error) {
 		return RoundResult{}, errors.New("网关 401")
 	}

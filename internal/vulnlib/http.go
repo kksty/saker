@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// ServeList handles GET requests for a filtered, sorted, paginated library page.
 func (l *Library) ServeList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "仅支持 GET", "method_not_allowed")
@@ -35,7 +34,6 @@ type labelRequest struct {
 	Project string   `json:"project"`
 }
 
-// ServeLabel handles POST requests for batch label updates.
 func (l *Library) ServeLabel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "仅支持 POST", "method_not_allowed")
@@ -75,7 +73,6 @@ func (l *Library) ServeLabel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// ServeExport handles GET requests that export filtered entries as an attachment.
 func (l *Library) ServeExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "仅支持 GET", "method_not_allowed")

@@ -35,10 +35,6 @@ import type { Fact, FactCompareDirect, FactCompareResult, FactCompareSide } from
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-// The comparison UI must keep the server's three answers apart. These tests pin
-// the labelling and the deep links; they deliberately do not compute any
-// relation of their own.
-
 function side(over: Partial<FactCompareSide> = {}): FactCompareSide {
   return {
     fact_id: 'f_left',
@@ -94,7 +90,6 @@ test('a shared record is the only direct comparison basis', () => {
   assert.deepEqual(groups.map((g) => g.key), ['shared', 'left', 'right'])
   assert.equal(groups[0].label, '同时引用双方（直接对照依据）')
   assert.match(groups[1].note, /单侧引用/)
-  // An empty direct read must be visibly a gap, not "no records at all".
   assert.equal(compareHasSharedReference({ shared_count: 0, shared: [] }), false)
 })
 
@@ -117,7 +112,6 @@ test('basis labels keep direct, same-fact, indirect and gap apart', () => {
     assert.equal(compareBasisLabel(basis), label)
     assert.equal(compareBasisTone(basis), tone)
   }
-  // No label may read as a conclusion about which assertion is true.
   for (const [, label] of cases) {
     assert.doesNotMatch(label, /矛盾/)
   }
@@ -134,9 +128,6 @@ test('fact deep links carry the assertion version and the comparison back', () =
   assert.equal(parsed.searchParams.get('claim'), '2')
   assert.equal(parsed.searchParams.get('compare'), 'f_right')
   assert.equal(parsed.searchParams.get('compare_claim'), '1')
-  // A version the server could not resolve keeps the requested number, so the
-  // link still points at the version the reader asked for (the panel marks it
-  // unknown instead of inventing content).
   assert.equal(compareFactDeepLink('/p/p1/', side({ claim_version: 9 })).includes('claim=9'), true)
 })
 
@@ -150,7 +141,7 @@ test('intent deep links address the intent graph with s:<id>', () => {
 test('side label names the version and marks an older assertion', () => {
   assert.equal(compareSideTitle(side()), 'f_left · 断言 v2')
   assert.equal(compareSideTitle(side({ claim_version_known: false, claim_version: 9 })), 'f_left · 断言 v9（内容未知）')
-  assert.equal(compareSideIsOldVersion(side()), true) // v2 < current v3
+  assert.equal(compareSideIsOldVersion(side()), true)
   assert.equal(compareSideIsOldVersion(side({ claim_version: 3 })), false)
   assert.equal(compareSideIsOldVersion(side({ claim_version_known: false })), false)
 })
@@ -161,9 +152,6 @@ test('unknown times stay unknown in the rendered lines', () => {
   assert.ok(lines.some((line) => line.includes('v9')))
 })
 
-// 生效日 is its own recorded field. A version that exists without one says
-// "未提供"; a version whose content was not found says "未知"; neither borrows
-// the observation or entry clock to fill the gap.
 test('effective date stays separate: 未提供 when the version exists without one, 未知 when content is unknown', () => {
   const observed = '2026-03-23T10:00:00+08:00'
   const entered = '2026-03-24T10:00:00+08:00'
@@ -200,8 +188,6 @@ test('effective date stays separate: 未提供 when the version exists without o
   assert.equal(compareEffectiveDateText(provided), '2026-03-14T09:00:00+08:00')
   assert.equal(compareEffectiveDateText(provided, (iso) => `fmt(${iso})`), 'fmt(2026-03-14T09:00:00+08:00)')
 
-  // A withheld assertion has no readable content either: the effective date is
-  // unknown rather than "未提供", even if a time field came along.
   const withheld = side({
     assertion: fact({ withheld: { reason: 'assertion_changed', note: '本次读取未展示正文' } }),
     times: { effective_at: '2026-03-14T09:00:00+08:00', observed_at: observed },
@@ -223,20 +209,16 @@ test('notebook mentions are labelled and expose author, written time, note versi
   assert.equal(compareMentionIsNoteLike(notebook), true)
   assert.equal(compareMentionIsNoteLike({ record_type: 'intent_note' }), true)
   assert.equal(compareMentionIsNoteLike({ record_type: 'interjection' }), true)
-  // A handoff keeps its note body, but it is listed with the other references.
   assert.equal(compareMentionIsNoteLike({ record_type: 'handoff' }), false)
   assert.equal(compareMentionIsNoteLike({ record_type: 'intent' }), false)
-  // Author absent means an explicit 作者未记录, never another record's name.
   assert.equal(compareMentionAuthorText(notebook), '作者未记录')
   assert.equal(compareMentionAuthorText({ by: 'commander' }), 'commander')
   assert.equal(compareMentionAuthorText({ by: '  ' }), '作者未记录')
   assert.equal(compareMentionAuthorLine(notebook), '作者未记录')
   assert.equal(compareMentionAuthorLine({ by: 'commander' }), '作者：commander')
-  // Written time comes from the note's own `at`, never from another clock.
   assert.equal(compareMentionWrittenAtText({ at: '2026-03-26T08:00:00+08:00' }), '2026-03-26T08:00:00+08:00')
   assert.equal(compareMentionWrittenAtText({ at: '2026-03-26T08:00:00+08:00' }, (iso) => `fmt(${iso})`), 'fmt(2026-03-26T08:00:00+08:00)')
   assert.equal(compareMentionWrittenAtText({}), '时间未记录')
-  // The note's own revision is separate from the assertion version it cites.
   assert.equal(compareMentionNoteVersionText(notebook), '笔记版本 v3')
   assert.equal(compareMentionNoteVersionText({}), '')
   assert.equal(compareMentionNoteVersionText({ version: 0 }), '')
@@ -287,11 +269,6 @@ test('indirect path nodes label their graph reading without inventing edges', ()
   assert.equal(compareRecordTypeLabel('unknown_type'), 'unknown_type')
 })
 
-// Wiring guard: the compare section must hang off the fact detail panel (where
-// both the fact map's `?fact=` read and a click on a fact node land), and the
-// shell must carry the claim/compare record params so a deep link returns to the
-// same assertion version. Without these the backend read would have no console
-// entry and the two links would not round-trip.
 test('the fact panel owns the compare section and the shell carries its address', async () => {
   const panel = await readFile(
     fileURLToPath(new URL('../src/components/graph/GraphNodePanel.tsx', import.meta.url)),
@@ -305,15 +282,9 @@ test('the fact panel owns the compare section and the shell carries its address'
   for (const key of ['claim', 'compare', 'compare_claim']) {
     assert.match(shell, new RegExp(`'${key}'`))
   }
-  // A node pick must clear the record address, otherwise `?claim=` would name a
-  // version of a different fact after the operator clicks another node.
   assert.match(shell, /for \(const key of \['fact', 'claim', 'compare', 'compare_claim'\]\) params\.delete\(key\)/)
 })
 
-// The compare card is where the operator reads the two versions. 生效日 must be
-// its own line (未提供 when that version has none), and a notebook note must
-// show its author, written time, own revision and text next to the version it
-// cites — without deciding which version is right.
 test('the compare view shows 生效日 separately and renders notebook notes with author, time, version and text', async () => {
   const React = (await import('react')).default
   const { act, create } = await import('react-test-renderer')
@@ -430,8 +401,6 @@ test('the compare view shows 生效日 separately and renders notebook notes wit
     await act(async () => { submit().props.onClick() })
     await flush()
     assert.equal(reads, 1)
-    // Compare text content, not JSON: JSX interpolations (`左（{id}）：…`) are
-    // separate text children in the serialized tree.
     const textOf = (node: any): string => {
       if (node == null) return ''
       if (typeof node === 'string') return node
@@ -457,10 +426,6 @@ test('the compare view shows 生效日 separately and renders notebook notes wit
     ]) {
       assert.ok(rendered.includes(text), `expected compare output to include: ${text}`)
     }
-    // The effective date lines, in side order: the left version has no
-    // effective_at so it says 未提供 even though observed/entered clocks exist;
-    // the right version shows its own recorded effective date, not its
-    // observation time.
     const effectiveRows = renderer.root
       .findAll((node: any) => node.type === 'span' && textOf(node.children) === '生效日')
       .map((label: any) => {

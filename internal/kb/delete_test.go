@@ -29,7 +29,6 @@ func TestDeletingEmbeddedKnowledgePersistsAndDoesNotReturnOnPublication(t *testi
 	if _, err := Ensure(root); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate an upgraded binary materialising this embedded entry again.
 	if err := writeJSONAtomic(filepath.Join(root, BuiltinDir, e.ID+".json"), e); err != nil {
 		t.Fatal(err)
 	}

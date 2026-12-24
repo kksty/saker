@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A message sent straight to one direction is not an operator instruction to the
-// commander: it becomes an IOA escalation record the commander adjudicates. The
-// record is the message truth — "did this get escalated" is answerable from the
-// projection, not inferred from a receipt string.
 func TestDirectionDirectiveEscalatesToCommanderInIOA(t *testing.T) {
 	s, p := newBindingServer(t)
 	posts := installPostRecorder(s)
@@ -53,8 +49,6 @@ func TestDirectionDirectiveEscalatesToCommanderInIOA(t *testing.T) {
 		t.Fatal("escalation wrote a ledger message row")
 	}
 
-	// The same directive key does not escalate twice: both application ids are
-	// deterministic and the projection answers the retry.
 	s.NativeMessageLookup = func(id string) (NativeMessage, bool) {
 		switch id {
 		case write.EventID:

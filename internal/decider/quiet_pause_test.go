@@ -52,8 +52,6 @@ func TestCompletedWorkNeverStartsAutomaticCommanderRounds(t *testing.T) {
 	}
 }
 
-// Only finished work hands the project to the control plane for auto-pause: no
-// goal, an unmet goal, or a direction still wanting attention must not signal.
 func TestSettledSignalOnlyForFinishedWork(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, nil, "")
@@ -91,8 +89,6 @@ func TestSettledSignalOnlyForFinishedWork(t *testing.T) {
 	if fired != 1 {
 		t.Fatalf("finished work signalled done %d times, want 1", fired)
 	}
-	// The control plane pauses the runner while reacting; a paused runner keeps
-	// quiet instead of repeating the signal.
 	r.PauseFor("done")
 	r.settleIfDone()
 	if fired != 1 {
@@ -100,8 +96,6 @@ func TestSettledSignalOnlyForFinishedWork(t *testing.T) {
 	}
 }
 
-// The wake loop itself must deliver the settle signal: an idle wake on finished
-// work is exactly the moment the operator expects the project to pause.
 func TestIdleWakeOnFinishedWorkSignalsSettled(t *testing.T) {
 	st := newStore(t)
 	g, err := st.AddGoal(model.Goal{Statement: "goal"})

@@ -14,9 +14,6 @@ import (
 	"github.com/kksty/saker/internal/settings"
 )
 
-// GET lists the saved endpoint. POST checks the form without saving it.
-// A host rejection is definitive: repeating the request directly can hide
-// an authentication failure or a different network configuration.
 func (h *hub) serveModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
@@ -63,9 +60,6 @@ func (h *hub) serveModels(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// modelLimitDoc is one entry of a provider's /models catalogue. OpenAI-compatible
-// gateways publish max_output_tokens; Anthropic's list does not, in which case
-// the field is 0 and no clamp is applied.
 type modelLimitDoc struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
@@ -129,10 +123,6 @@ func listModels(ctx context.Context, m settings.Model) ([]string, map[string]int
 	return out, limits, nil
 }
 
-// modelsURL builds the provider-specific endpoint. It reuses the chat client's
-// base-URL normalisation (modelclient.Endpoint): the configured base is usually
-// "http://host:8080" and chat goes to /v1/chat/completions, so the model list
-// must go to /v1/models rather than /models.
 func modelsURL(m settings.Model) (string, map[string]string) {
 	base, provider := modelclient.Endpoint(m.BaseURL, m.Provider)
 	key := strings.TrimSpace(m.APIKey)

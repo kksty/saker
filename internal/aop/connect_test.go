@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// connectRPC is one fake Connect unary route: the method path and its JSON
-// answer. The tests assert the request document too, because the harness
-// validates proto field names strictly.
 type connectRPC struct {
 	method string
 	in     any
@@ -51,8 +48,6 @@ func fakeConnectServer(t *testing.T, routes []*connectRPC) (*httptest.Server, *C
 
 func TestConnectEventsReadsCanonicalHistory(t *testing.T) {
 	var request map[string]any
-	// The event payload is the harness's own protojson: a oneof payload is a
-	// top-level field ("message"), which is what the generated Event decodes.
 	body := `{"events":[{"cursor":"c1","event":{"id":"ev-1","sessionId":"sess-1","message":{"role":"assistant"}}},{"cursor":"c2","event":{"id":"ev-2"}}],"nextCursor":"c2"}`
 	srv, client := fakeConnectServer(t, []*connectRPC{{method: "ListEvents", in: &request, status: 200, body: body}})
 	defer srv.Close()
@@ -81,8 +76,6 @@ func TestConnectEventsReadsCanonicalHistory(t *testing.T) {
 	}
 }
 
-// GetSession is the one management read that names the session's creation time;
-// the generated response carries a timestamp, not a hand-parsed RFC3339 field.
 func TestConnectSessionCreatedAt(t *testing.T) {
 	var request map[string]any
 	_, client := fakeConnectServer(t, []*connectRPC{{
@@ -196,13 +189,6 @@ func TestConnectProbeAndModels(t *testing.T) {
 	}
 }
 
-// The probe answer is decoded with the generated cyber.config.LLMProbeResult
-// through protojson (the codec behind the host's Connect JSON): an int64
-// latency arrives as a decimal string and must decode, and a hand-built answer
-// may use a number. Anything that is not protojson at all is a decode error
-// naming the field — the probe no longer invents a verdict out of a document it
-// cannot read (the old hand-written decoder silently turned a cosmetic
-// latencyMs into "the host did not answer").
 func TestConnectProbeReadsProtoJSONIntegers(t *testing.T) {
 	cases := []struct {
 		name string

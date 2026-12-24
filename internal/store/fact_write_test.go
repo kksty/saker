@@ -1,11 +1,5 @@
 package store
 
-// Fact writes after 4.1 carry no verdict: the writer declares a base
-// (DeclaredConfidence) and content; withdrawal is a later state change, never a
-// birth state. The retired "writer cannot mint verified" tests are gone with the
-// status column; what remains is the normalization and the withdrawal
-// bookkeeping rule that replaces it.
-
 import (
 	"path/filepath"
 	"testing"
@@ -13,11 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// AddFact never fills an omitted declared base with observed, and it clears any
-// retraction fields a caller passed in: a new row is active, and a forgotten
-// call site cannot mint an inferred/withdrawn row by accident. Boundary: a
-// non-empty value on a new row is explicit provenance ("declared"); an empty
-// value stays empty and reads as not recorded.
 func TestAddFactKeepsDeclaredBaseWithoutDefault(t *testing.T) {
 	s := open(t)
 	cases := []struct{ in, want, source string }{
@@ -40,7 +29,6 @@ func TestAddFactKeepsDeclaredBaseWithoutDefault(t *testing.T) {
 			t.Fatalf("assumption = %v for base %q", f.Assumption(), f.DeclaredConfidence)
 		}
 	}
-	// Proof follows the same rule: empty is not defaulted to dynamic.
 	emptyProof, err := s.AddFact(model.Fact{Kind: "vuln", Title: "no proof"})
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +43,6 @@ func TestAddFactKeepsDeclaredBaseWithoutDefault(t *testing.T) {
 	if static.Proof != "static" || static.ProofSource != model.ValueSourceDeclared || static.ProofState() != model.ValueStateDeclared {
 		t.Fatalf("explicit static proof = %q source=%q state=%q", static.Proof, static.ProofSource, static.ProofState())
 	}
-	// A caller-supplied retraction on a brand-new row is dropped: withdrawal is
-	// a state change on an existing assertion, not a way to publish one dead.
 	f, err := s.AddFact(model.Fact{
 		Kind: "vuln", Title: "born dead", ClaimVersion: 9,
 		RetractedBy: "forger", RetractionReason: "smuggled", RetractedClaimVersion: 9,
@@ -72,9 +58,6 @@ func TestAddFactKeepsDeclaredBaseWithoutDefault(t *testing.T) {
 	}
 }
 
-// A bookkeeping-only update leaves an empty base/proof empty and a legacy
-// value untouched; only a value the closure actually changes is marked as an
-// explicit declaration. Nothing is backfilled to observed/dynamic on update.
 func TestUpdateFactDoesNotDefaultOrRelabelLegacyValues(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{Kind: "vuln", Title: "空值行", Summary: "s"})
@@ -90,7 +73,6 @@ func TestUpdateFactDoesNotDefaultOrRelabelLegacyValues(t *testing.T) {
 		t.Fatalf("update defaulted empty values: base %q/%q proof %q/%q",
 			got.DeclaredConfidence, got.ConfidenceSource, got.Proof, got.ProofSource)
 	}
-	// A legacy value is preserved with its unknown provenance by a no-op write.
 	legacy, err := s.AddFact(model.Fact{Kind: "vuln", Title: "旧行", DeclaredConfidence: "observed", Proof: "dynamic"})
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +91,6 @@ func TestUpdateFactDoesNotDefaultOrRelabelLegacyValues(t *testing.T) {
 		renamed.ConfidenceState() != model.ValueStateLegacyUnrecorded {
 		t.Fatalf("bookkeeping update relabelled a legacy row: %+v", renamed)
 	}
-	// An actual value change in the closure is an explicit declaration.
 	changed, err := s.UpdateFact(legacy.ID, func(row *model.Fact) {
 		row.DeclaredConfidence = "inferred"
 		row.Proof = "static"
@@ -123,9 +104,6 @@ func TestUpdateFactDoesNotDefaultOrRelabelLegacyValues(t *testing.T) {
 	}
 }
 
-// A legacy row (non-empty value, no source marker) keeps its bytes across a
-// ledger reopen: loading and reading must never backfill provenance or rewrite
-// observed/dynamic into a declaration. The read state stays legacy_unrecorded.
 func TestLegacySourceFieldsSurviveReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := Open(path)
@@ -169,9 +147,6 @@ func TestLegacySourceFieldsSurviveReopen(t *testing.T) {
 	}
 }
 
-// A bookkeeping-only write keeps a withdrawal exactly as recorded: the mark
-// belongs to the assertion, and renaming a display label does not resurrect it.
-// Only a claim change clears it (TestWithdrawFactKeepsTheRow... covers that).
 func TestBookkeepingWriteKeepsWithdrawal(t *testing.T) {
 	s := open(t)
 	f, err := s.AddFact(model.Fact{Kind: "note", Title: "原始观察", Summary: "s"})

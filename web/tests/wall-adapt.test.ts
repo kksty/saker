@@ -1,7 +1,3 @@
-// The wall's read of the API (web/wall/data): pure functions, imported here
-// directly. The contract pinned below is the wall's own: an empty project is
-// zeros and empty lists, nothing is filled in to look busy, and what the wall
-// never saw happen (a record that merely left a bounded list) is not an event.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { BoardItem, BoardResponse, Event, GoalItem, WorkerView } from '../src/lib/types.ts'
@@ -46,10 +42,6 @@ import {
 } from '../wall/data/typer.ts'
 import { wallProjectID } from '../wall/data/client.ts'
 
-// The board splits findings and notes; the console and the wall draw them as one
-// list. Concatenating the two lists (findings first) put a note recorded after
-// the last finding behind hours-old findings, because each list is ranked
-// separately.
 test('a note newer than a finding is listed first', () => {
   const olderFinding = item('f_old', '几小时前的发现', { kind: 'vuln', created_at: at(0) })
   const newerNote = item('f_new', '刚记下的笔记', { kind: 'note', created_at: at(20) })
@@ -57,8 +49,6 @@ test('a note newer than a finding is listed first', () => {
   assert.deepEqual(merged.map((f) => f.id), ['f_new', 'f_old'])
 })
 
-// The merge is a time order, not a kind order: a finding written after a note
-// still comes first.
 test('the merged list is ordered by created_at, not by kind', () => {
   const note = item('f_note', '早先的笔记', { kind: 'note', created_at: at(5) })
   const finding = item('f_finding', '后来的发现', { kind: 'vuln', created_at: at(25) })
@@ -110,8 +100,6 @@ function worker(intent: string, over: Partial<WorkerView> = {}): WorkerView {
 const goal = (id: string): GoalItem => ({ id, statement: `目标 ${id}` })
 const fiveGoals = (): GoalItem[] => ['g1', 'g2', 'g3', 'g4', 'g5'].map(goal)
 
-// ---- top rail -----------------------------------------------------------------
-
 const ZERO = { intents: 0, workersRunning: 0, workersTotal: 0, goals: 0, facts: 0, met: 0, pending: 0 }
 
 test('nothing read yet and an empty project both read as zero', () => {
@@ -137,15 +125,11 @@ test('the six cells are the board counters and the roster', () => {
     goals: 6,
     facts: 30,
     met: 2,
-    // 待处理 counts both the queued and the yielded directions.
     pending: 7,
   })
-  // The waiting count is optional on the wire; without it only the queued ones count.
   const { waiting: _gone, ...intents } = b.intents
   assert.equal(wallMetrics({ ...b, intents }, workers).pending, 4)
 })
-
-// ---- goals: the three hubs ------------------------------------------------------
 
 test('three hubs: the open goals fill them, the rest wait for the rotation', () => {
   assert.equal(HUB_COUNT, 3)
@@ -157,17 +141,12 @@ test('three hubs: the open goals fill them, the rest wait for the rotation', () 
 
 test('a goal that is no longer open leaves its hub and the next one takes the slot', () => {
   const slots = goalSlots(fiveGoals())
-  // g2 is met: the open list lost it. The next one is the goal after the last
-  // placed, wherever it sits in the list now.
   const stillOpen = [goal('g1'), goal('g3'), goal('g4'), goal('g5')]
   const next = reconcileGoalSlots(slots, stillOpen)
   assert.deepEqual(next.hubs, ['g1', 'g4', 'g3'])
   assert.equal(new Set(next.hubs).size, 3, 'a goal is never on two hubs')
-  // A goal added ahead of the anchor moves the list down; the anchor still names
-  // its goal, so the empty hub gets the one after it, not the first in the list.
   const two = [goal('g1'), goal('g2')]
   assert.deepEqual(reconcileGoalSlots(goalSlots(two), [goal('g0'), goal('g1'), goal('g2')]).hubs, ['g1', 'g2', 'g0'])
-  // Fewer open goals than hubs: the empty hub stays empty, nothing is invented for it.
   assert.deepEqual(reconcileGoalSlots(slots, [goal('g5')]).hubs, ['g5', null, null])
   assert.deepEqual(reconcileGoalSlots(slots, []).hubs, [null, null, null])
 })
@@ -179,7 +158,6 @@ test('each rotation trades the goal of the hub in turn for an unshown one', () =
   const second = rotateGoalSlots(first, goals)
   assert.deepEqual(second, { hubs: ['g4', 'g5', 'g3'], last: 'g5', turn: 2 })
   assert.deepEqual(rotateGoalSlots(second, goals), { hubs: ['g4', 'g5', 'g1'], last: 'g1', turn: 3 })
-  // Six rounds on five goals have shown every goal, one hub at a time.
   let state = goalSlots(goals)
   const seen = new Set<string>(state.hubs.filter((id): id is string => id !== null))
   for (let round = 0; round < 6; round++) {
@@ -188,7 +166,6 @@ test('each rotation trades the goal of the hub in turn for an unshown one', () =
     for (const id of state.hubs) if (id !== null) seen.add(id)
   }
   assert.deepEqual([...seen].sort(), ['g1', 'g2', 'g3', 'g4', 'g5'])
-  // Three or fewer open goals are all on screen: there is nothing to trade.
   const two = [goal('g1'), goal('g2')]
   const settled = goalSlots(two)
   assert.equal(rotateGoalSlots(settled, two), settled)
@@ -212,19 +189,13 @@ test('the line under the hubs counts the unmet goals and the directions whose pr
   assert.equal(hubCaption(b), '未达成 3 · 前提需核对 1')
 })
 
-// The board's open list is bounded (internal/board: 20 rows by default) and the
-// rest of a project's unmet goals exist only in the counters. The line read the
-// length of the list, so past 20 unmet goals it under-reported them.
 test('the unmet count comes from the counters, not from the bounded open list', () => {
   const listed = Array.from({ length: 20 }, (_, i) => goal(`g${i}`))
   const b = board({ goals: { total: 28, met: 1, closed: 2, open: listed } })
   assert.equal(unmetGoals(b), 25)
   assert.equal(hubCaption(b), '未达成 25 · 前提需核对 0')
-  // A closed goal is neither met nor open: it leaves the count together with the met ones.
   assert.equal(unmetGoals(board({ goals: { total: 4, met: 1, closed: 3, open: [] } })), 0)
 })
-
-// ---- wheel band ----------------------------------------------------------------
 
 test('the band is the working set, most alive first, then the recent facts', () => {
   assert.deepEqual(bandItems(undefined), [])
@@ -249,14 +220,9 @@ test('the band is the working set, most alive first, then the recent facts', () 
     { id: 'f_new_kind', category: '事实 · a_new_kind', title: '账本以后才加的类别' },
     { id: 'f_note', category: '事实 · note', title: '标题行' },
   ])
-  // The ledger's own kind name: the console's graph legend, filters and node panel
-  // print no other, and a second vocabulary on the wall would be a second name.
   assert.equal(factCategory('cred'), '事实 · cred')
 })
 
-// A direction that someone stopped, or whose last run failed, is listed apart from
-// the open ones, and its board row carries no stop field. The band read only the
-// open list, so the directions most in need of a look were missing from the ring.
 test('the band lists the stopped directions after the queued ones, before the facts', () => {
   const b = board({
     open_intents: [item('in_OPENNNN', '排队的方向')],
@@ -267,8 +233,6 @@ test('the band lists the stopped directions after the queued ones, before the fa
   assert.deepEqual(band.map((row) => row.id), ['in_OPENNNN', 'in_STOPPPPP', 'f_host'])
   assert.equal(band[1].category, '意图 · 已停止')
 })
-
-// ---- executors -----------------------------------------------------------------
 
 test('the roster: the commander, then the workers running first', () => {
   const b = board({
@@ -372,7 +336,6 @@ test('the small line says what the run is doing, in the order the sources are tr
   const live = (intent: string, extra: object = {}) => worker(intent, { status: 'running', running: true, run_id: 'r', ...extra })
   const stages = (b: BoardResponse, workers: WorkerView[]) =>
     (executorRows(b, workers).rows as Executor[]).slice(1).map((row) => row.stage)
-  // The pulse's last tool outranks its last event kind, which outranks the worker's.
   assert.deepEqual(
     stages(
       board({
@@ -385,7 +348,6 @@ test('the small line says what the run is doing, in the order the sources are tr
     ),
     ['message', 'bash', 'tool_result'],
   )
-  // Without any of them: the run's own state while it is still up, else the direction's.
   assert.deepEqual(
     stages(board(), [live('in_FAILEXF', { run_status: 'failed' }), live('in_BLANKKKK'), worker('in_QUEUEDQQ')]),
     ['失败', '运行中', '待办'],
@@ -398,16 +360,12 @@ test('beyond the panel\'s rows the rest of the roster folds into one line', () =
   const fills = executorRows(board(), many(EXECUTOR_ROWS - 1))
   assert.equal(fills.rows.length, EXECUTOR_ROWS)
   assert.ok(fills.rows.every((row) => !('more' in row)))
-  // The fold row takes the panel's last cell, so it speaks for everyone past the
-  // rows on screen — the count used to leave out the worker that cell displaced.
   for (const count of [EXECUTOR_ROWS, 14, 40]) {
     const list = executorRows(board(), many(count))
     assert.equal(list.rows.length, EXECUTOR_ROWS)
     const shown = list.rows.length - 2
     assert.deepEqual([list.total, list.rows.at(-1)], [count, { more: `另有 ${count - shown} 个执行者` }])
   }
-  // Without a board only the commander row is missing: the roster was read, so it is shown.
-  // (It used to vanish whole, leaving the panel blank beside a healthy count in its header.)
   const noBoard = executorRows(undefined, many(3))
   assert.deepEqual(
     [noBoard.total, noBoard.running, (noBoard.rows as Executor[]).map((row) => [row.code, row.name, row.stage])],
@@ -416,8 +374,6 @@ test('beyond the panel\'s rows the rest of the roster folds into one line', () =
   const folded = executorRows(undefined, many(14)).rows.at(-1)!
   assert.equal(folded.more, '另有 3 个执行者', 'the roster has the whole panel: eleven rows, then the other three')
 })
-
-// ---- ledger feed ---------------------------------------------------------------
 
 test('the first board is listed as it stands, in the order it was recorded', () => {
   assert.deepEqual(
@@ -456,9 +412,7 @@ test('between two boards only additions are events', () => {
     { verb: '停止', text: '一直在跑', intentID: 'in_1' },
     { verb: '目标达成', text: '已达成 1 / 3' },
   ])
-  // Two boards that differ in nothing the feed reads: no events.
   assert.deepEqual(diffFeed(prev, board({ ...prev, generated_at: at(31) })), [])
-  // The first board is not a difference.
   assert.deepEqual(diffFeed(undefined, next), [])
 })
 
@@ -471,7 +425,6 @@ test('a bounded fact window can admit older rows without reporting a new ledger 
       item('f_new', '刚入账', { created_at: at(30, 10), kind: 'note' }),
     ],
   })
-  // A withdrawal freed a slot while another fact was recorded in the same poll.
   assert.deepEqual(diffFeed(prev, next), [{ verb: '落账', text: '刚入账', intentID: undefined, factKind: 'note' }])
   assert.deepEqual(diffFeed(prev, { ...next, recent_findings: [next.recent_findings[0]] }), [])
 })
@@ -501,8 +454,6 @@ test('the feed numbers what this page has shown and keeps its newest 30 rows', (
   assert.deepEqual(pushFeed(rows, []), rows)
 })
 
-// ---- project state -------------------------------------------------------------
-
 test('the status box reads the same goal counters as the rail, and says why when paused', () => {
   const goals = { total: 4, met: 1, open: [goal('g2'), goal('g3'), goal('g4')] }
   const working = board({
@@ -515,8 +466,6 @@ test('the status box reads the same goal counters as the rail, and says why when
   assert.deepEqual(projectNote(board({ goals, project_paused: true })), { main: '1 / 4 目标已达成', sub: '已暂停' })
 })
 
-// ---- run log -------------------------------------------------------------------
-
 const ev = (kind: string, extra: Partial<Event> = {}): Event => ({ kind, at: at(30, 5), ...extra }) as Event
 const events = (n: number): Event[] =>
   Array.from({ length: n }, (_, i) => ev('tool_call', { tool: 'bash', text: `第 ${i + 1} 步` }))
@@ -524,7 +473,6 @@ const line = (no: number, text: string): EventLine => ({ no, segs: [{ text, tone
 
 test('an event is one numbered line: clock, kind, tool or role, text', () => {
   const [call] = eventLines([ev('tool_call', { tool: 'bash', text: 'curl -s http://10.0.0.5/' })], 1)
-  // The clock is the viewer's local time, read off the event the way the page reads it.
   const d = new Date(at(30, 5))
   const clock = [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
   assert.equal(call.no, 1)
@@ -541,9 +489,7 @@ test('an event is one numbered line: clock, kind, tool or role, text', () => {
     { text: 'assistant ', tone: 'str' },
     { text: '先看端口', tone: '' },
   ])
-  // An event without text ends on its last part, with no trailing space.
   assert.deepEqual(eventLines([ev('turn_end')], 1)[0].segs.slice(1), [{ text: 'turn_end', tone: 'kw' }])
-  // A line is one screen wide: the first line of a multi-line text, nothing longer than the cap.
   assert.equal(eventLines([ev('note', { text: `标题\n${'字'.repeat(200)}` })], 1)[0].segs.at(-1)!.text, '标题')
   assert.equal(eventLines([ev('note', { text: 'x'.repeat(200) })], 1)[0].segs.at(-1)!.text, `${'x'.repeat(160)}…`)
 })
@@ -559,7 +505,6 @@ test('the panel opens on the newest lines and types them out tick by tick', () =
   const state = typerStart(lines)
   assert.equal(TYPE_INTRO, 6)
   assert.deepEqual([state.line, state.col], [4, 0])
-  // Under reduced motion the last lines are already written when the panel opens.
   assert.equal(typerStart(lines, TYPE_INTRO, true).col, lines[4].length)
 })
 
@@ -568,22 +513,17 @@ test('a finished line pauses, the last line holds, then new lines continue', () 
   assert.equal(TYPE_LINE_PAUSE, 5)
   state = typerTick(state, 2)
   assert.deepEqual([state.line, state.col, state.pause], [1, 0, TYPE_LINE_PAUSE])
-  // The pause ticks move nothing.
   state = typerTick(state, 1)
   assert.deepEqual([state.line, state.col, state.pause], [1, 0, TYPE_LINE_PAUSE - 1])
   for (let i = 0; i < TYPE_LINE_PAUSE - 1; i++) state = typerTick(state, 1)
   assert.deepEqual([state.line, state.col, state.pause], [1, 0, 0])
-  // More code points than the line has left never run past its end.
   assert.equal(TYPE_HOLD, 60)
   state = typerTick(state, 9)
   assert.deepEqual([state.line, state.col, state.hold], [1, 2, TYPE_HOLD])
   assert.equal(typerTick(state, 1).hold, TYPE_HOLD - 1)
-  // The hold ends with nothing new: it starts again.
   assert.equal(typerTick({ ...state, hold: 1 }, 1).hold, TYPE_HOLD)
-  // The hold ends with a line that arrived meanwhile: the caret moves on.
   const resumed = typerTick({ ...state, hold: 1, lines: [...state.lines, line(3, 'ef')] }, 1)
   assert.deepEqual([resumed.line, resumed.col, resumed.hold], [2, 0, 0])
-  // Nothing to type: ticks leave the state alone.
   assert.equal(typerTick(EMPTY_TYPER, 1), EMPTY_TYPER)
 })
 
@@ -621,7 +561,6 @@ test('the caret cuts inside a segment and counts code points, not UTF-16 units',
     { text: 'ab ', tone: 'cm' },
     { text: '汉字', tone: '' },
   ])
-  // 6 is the whole line: the emoji is one code point, never a lone surrogate.
   assert.deepEqual(typedSegs(whole, 6), segs)
 })
 
@@ -633,7 +572,6 @@ test('the panel follows the running worker whose last event is the newest', () =
   const loud = worker('in_LLLLLLL', { ...live, run_id: 'run_loud', last_event_at: at(0, 55) })
   const finished = worker('in_FFFFFFF', { status: 'done', run_id: 'run_over', last_event_at: at(0, 59) })
   assert.equal(activeRunID([quiet, loud, finished], undefined, now), 'run_loud', 'a finished run is not followed')
-  // The run on screen stays while it is live and recent.
   assert.equal(activeRunID([quiet, loud], 'run_quiet', now), 'run_quiet')
   assert.equal(RUN_STICK_MS, 15_000)
   assert.equal(activeRunID([quiet, loud], 'run_quiet', now + RUN_STICK_MS), 'run_loud')
@@ -641,13 +579,10 @@ test('the panel follows the running worker whose last event is the newest', () =
   assert.equal(activeRunID([worker('in_NNNNNNN', live)], undefined, now), undefined)
 })
 
-// ---- address -------------------------------------------------------------------
-
 test('the project comes from the page\'s address: ?p= first, then /p/<id>/', () => {
   assert.equal(wallProjectID({ pathname: '/p/qa01/wall', search: '' }), 'qa01')
   assert.equal(wallProjectID({ pathname: '/p/qa01/', search: '' }), 'qa01')
   assert.equal(wallProjectID({ pathname: '/p/qa01', search: '' }), 'qa01')
-  // The dev server serves the page at /wall/ without a project in the path.
   assert.equal(wallProjectID({ pathname: '/wall/', search: '?p=qa02' }), 'qa02')
   assert.equal(wallProjectID({ pathname: '/p/qa01/wall', search: '?p=other' }), 'other')
   assert.equal(wallProjectID({ pathname: '/wall/', search: '?p=' }), '')

@@ -20,11 +20,6 @@ func waitingNote(s *Server) *ProjectNote {
 	return nil
 }
 
-// A project can sit for hours with an open goal, nothing in flight and a
-// request waiting: the decider buys no round for that state, so only the
-// operator can move it. The overview used to have one word for it, "running".
-// The contract now says what the state is, which request it waits on and for
-// how long, as backend copy — the console orders notes, it does not derive them.
 func TestProjectContractNamesAProjectWaitingOnTheOperator(t *testing.T) {
 	s, p := newBindingServer(t)
 	st := p.Store
@@ -43,8 +38,6 @@ func TestProjectContractNamesAProjectWaitingOnTheOperator(t *testing.T) {
 	if _, err := st.UpdateIntent(done.ID, func(i *model.Intent) { i.Status = model.StatusDone }); err != nil {
 		t.Fatal(err)
 	}
-	// Idle, but no request yet: the idle fallback has not been filed, so there
-	// is nothing for the operator to act on.
 	if note := waitingNote(s); note != nil {
 		t.Fatalf("an idle project without a request is reported as waiting: %+v", note)
 	}
@@ -62,7 +55,6 @@ func TestProjectContractNamesAProjectWaitingOnTheOperator(t *testing.T) {
 		t.Fatalf("decider waiting state = %+v", wait)
 	}
 
-	// The operator's answer ends the wait.
 	if _, err := st.ResolveOperatorRequest(req.ID, "已授权"); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +62,6 @@ func TestProjectContractNamesAProjectWaitingOnTheOperator(t *testing.T) {
 		t.Fatalf("a resolved request still reports a wait: %+v", note)
 	}
 
-	// A paused project is not waiting on a request: its one way out is 继续.
 	if _, _, err := st.EnsureIdleOperatorRequest(); err != nil {
 		t.Fatal(err)
 	}

@@ -1,17 +1,5 @@
 package api
 
-// Setting a goal's declared acceptance surface.
-//
-// The operator (or a commander acting on an explicit operator instruction)
-// names the hosts/path prefixes/conditions the goal is expected to cover. The
-// scope is an input to the work, never a verdict: it feeds the coverage
-// projection, the stamp receipt and the universal stop line. It does not
-// dispatch anything and does not gate a run.
-//
-// This endpoint is separate from the goal statement edit because the statement
-// carries a document revision while the scope is a plain recorded selection.
-// The store still writes it under the ledger lock and validates prefixes.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -24,9 +12,6 @@ import (
 func (s *Server) setGoalCoverage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		model.GoalCoverage
-		// CoverageManifest is read only to refuse it: the manifest belongs to
-		// the goal definition (POST /api/goals/{id}/update), and silently
-		// dropping it here would make an editor believe a list was saved.
 		CoverageManifest  json.RawMessage `json:"coverage_manifest"`
 		OperatorMessageID string          `json:"operator_message_id"`
 	}
@@ -55,8 +40,6 @@ func (s *Server) setGoalCoverage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, g)
 }
 
-// coverageActionText is the one-line decision-log receipt. It names counts,
-// never the whole scope text: the goal row is the record.
 func coverageActionText(scope *model.GoalCoverage) string {
 	if scope == nil {
 		return "清除覆盖范围"

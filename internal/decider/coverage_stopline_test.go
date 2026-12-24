@@ -6,11 +6,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A stamped goal whose declared coverage still names untested cells must not be
-// treated as finished: the receipt already carries the blind-spot Keys, so the
-// loop needs one more decision round to test them or to record the operator's
-// waiver. Duplicate blind-spot rows are the same key, so waiving it once is
-// enough.
 func TestStopLineHoldsWorkOpenForUnwaivedBlindSpots(t *testing.T) {
 	st := newStore(t)
 	ev, err := st.AddEvidence(model.Evidence{URI: "fixture.txt"})
@@ -51,8 +46,6 @@ func TestStopLineHoldsWorkOpenForUnwaivedBlindSpots(t *testing.T) {
 		t.Fatal("an unwaived blind spot must require a decision round")
 	}
 
-	// Waiving only /web/b leaves /web/c open; the duplicate /web/b row is not
-	// a second thing to waive.
 	if _, err := st.SetGoalCoverageScope(g.ID, &model.GoalCoverage{
 		PathPrefixes: []string{"/web"},
 		Waivers:      []string{"10.0.0.5|endpoint|/web/b|auth=anonymous"},
@@ -63,8 +56,6 @@ func TestStopLineHoldsWorkOpenForUnwaivedBlindSpots(t *testing.T) {
 		t.Fatal("one remaining unwaived blind spot was ignored")
 	}
 
-	// Both keys waived: the declared surface is accounted for, so the project
-	// may settle.
 	if _, err := st.SetGoalCoverageScope(g.ID, &model.GoalCoverage{
 		PathPrefixes: []string{"/web"},
 		Waivers: []string{
@@ -83,10 +74,6 @@ func TestStopLineHoldsWorkOpenForUnwaivedBlindSpots(t *testing.T) {
 	}
 }
 
-// Goals stamped before CoverageScope existed (and goals that never declared
-// one) keep the old completion behaviour: a met goal with no open work is
-// finished even if its material receipt mentions blind spots from some other
-// source.
 func TestWorkFinishedIgnoresBlindSpotsWithoutADeclaredScope(t *testing.T) {
 	st := newStore(t)
 	ev, err := st.AddEvidence(model.Evidence{URI: "fixture.txt"})

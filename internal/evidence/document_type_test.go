@@ -2,11 +2,6 @@ package evidence
 
 import "testing"
 
-// The document-type decision is the security boundary of evidence previews:
-// anything a browser would render as a document instead of an opaque blob must
-// be pinned and CSP-sandboxed when served inline. Both the recorded media type
-// and the file extension count, because most real rows are recorded as
-// application/octet-stream while the file itself is HTML.
 func TestDocumentTypeRecognizesBrowserDocuments(t *testing.T) {
 	cases := []struct {
 		name      string

@@ -19,8 +19,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// A registered host is answered in-process: no connection is opened, so the
-// assertion cannot be affected by the host's loopback stack.
 func TestRegisteredHostIsServedInProcess(t *testing.T) {
 	srv := NewServerFunc(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/x" {
@@ -41,22 +39,18 @@ func TestRegisteredHostIsServedInProcess(t *testing.T) {
 	}
 }
 
-// An unregistered host keeps the real transport: the in-process layer must not
-// swallow unrelated traffic.
 func TestUnregisteredHostStillUsesTheRealTransport(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Skipf("no loopback listener available: %v", err)
 	}
 	addr := l.Addr().String()
-	l.Close() // closed port: the dial must be attempted and refused
+	l.Close()
 	if _, err = http.Get("http://" + addr + "/"); err == nil {
 		t.Fatal("request to a closed port succeeded")
 	}
 }
 
-// A refused dial is final: waiting cannot make a listener appear, so a test
-// that expects the refusal must not spend the retry budget on it.
 func TestDialRetryDoesNotRetryARefusal(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -76,8 +70,6 @@ func TestDialRetryDoesNotRetryARefusal(t *testing.T) {
 	}
 }
 
-// A connect that times out is the failure the host causes, so it is waited out
-// on the given schedule and every retry is recorded.
 func TestDialRetryWaitsOutATimeout(t *testing.T) {
 	left, right := net.Pipe()
 	defer right.Close()
@@ -104,8 +96,6 @@ func TestDialRetryWaitsOutATimeout(t *testing.T) {
 	}
 }
 
-// The window is a ceiling on the whole phase: a schedule longer than it is
-// clipped, so a dead port cannot drag a test past the budget.
 func TestDialRetryStopsAtTheWindow(t *testing.T) {
 	var attempts int
 	dial := retryDialContext(func(context.Context, string, string) (net.Conn, error) {
@@ -130,10 +120,6 @@ func TestDialRetryStopsAtTheWindow(t *testing.T) {
 	}
 }
 
-// The fixture retry walks the shared schedule (0.3/1/2/4s) inside one window,
-// instead of the old "two attempts, no wait". Four dial failures then a success
-// is more than the old helper could ever survive, and it is what this host's
-// 1–12s stalls need.
 func TestRetryConnectWalksTheSharedSchedule(t *testing.T) {
 	prev := FixtureWindow
 	FixtureWindow = 2 * time.Second
@@ -155,8 +141,6 @@ func TestRetryConnectWalksTheSharedSchedule(t *testing.T) {
 	}
 }
 
-// The window is a ceiling: a fixture that never connects fails inside it rather
-// than after the sum of every backoff token.
 func TestRetryConnectStopsAtTheFixtureWindow(t *testing.T) {
 	prev := FixtureWindow
 	FixtureWindow = 500 * time.Millisecond
@@ -178,16 +162,12 @@ func TestRetryConnectStopsAtTheFixtureWindow(t *testing.T) {
 	}
 }
 
-// dialTimeoutErr is the shape a dropped SYN produces: a net.Error that says
-// "timeout", which is the only dial failure this helper retries.
 type dialTimeoutErr struct{}
 
 func (dialTimeoutErr) Error() string   { return "i/o timeout" }
 func (dialTimeoutErr) Timeout() bool   { return true }
 func (dialTimeoutErr) Temporary() bool { return true }
 
-// The package summary is the only place a passing run ever shows a retry: it
-// must stay silent when nothing was retried and print one count line otherwise.
 func TestSummaryReportsOnlyWhenARetryHappened(t *testing.T) {
 	retryMu.Lock()
 	saved := retryLog
@@ -215,10 +195,6 @@ func TestSummaryReportsOnlyWhenARetryHappened(t *testing.T) {
 	}
 }
 
-// RetryConnect retries only a failed TCP connect: that is the case the host
-// causes. A failure after the connection existed must not be retried. Every
-// connect retry is counted, because the package summary is the only place a
-// passing run shows it.
 func TestRetryConnectRetriesOnlyDialFailures(t *testing.T) {
 	dialErr := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("timed out")}
 	var dials int
@@ -251,16 +227,10 @@ func TestRetryConnectRetriesOnlyDialFailures(t *testing.T) {
 	}
 }
 
-// unreachableError is the shape a caller reports when the failure arrived as a
-// value (a greeting frame) instead of as the original dial error.
 type unreachableError struct{ msg string }
 
 func (e *unreachableError) Error() string { return e.msg }
 
-// A failure reported as a value rather than as a dial error still has to be
-// retryable when the caller can recognise it: the terminal bridge sends its
-// host's connect failure as a greeting frame, so the *net.OpError is gone.
-// RetryConnectWhen is the seam for that, and it must keep the same limits.
 func TestRetryConnectWhenUsesTheCallersTest(t *testing.T) {
 	recognise := func(err error) bool {
 		var u *unreachableError
@@ -283,8 +253,6 @@ func TestRetryConnectWhenUsesTheCallersTest(t *testing.T) {
 		t.Fatalf("value-shaped retry counted %d times, want 1", n)
 	}
 
-	// The caller's test decides: a failure it does not recognise is final, so a
-	// genuinely broken open is never retried into a false pass.
 	runs = 0
 	before = RetryCount()
 	if _, err = RetryConnectWhen(t, "bridge", func() (string, error) {

@@ -19,9 +19,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Finding is one violated machine-checkable contract in agent-facing text.
-// File is relative to the repository root; Rule names the check class so a
-// report can be aggregated without parsing the English message.
 type Finding struct {
 	File    string `json:"file"`
 	Rule    string `json:"rule"`
@@ -30,8 +27,6 @@ type Finding struct {
 
 func (f Finding) Error() string { return fmt.Sprintf("%s: %s: %s", f.File, f.Rule, f.Message) }
 
-// FileCost is the measured price of one text. Bytes are exact; EstimatedTokens
-// is the deterministic estimate used to compare texts, not a tokenizer claim.
 type FileCost struct {
 	Path            string    `json:"path"`
 	Load            LoadClass `json:"load"`
@@ -41,7 +36,6 @@ type FileCost struct {
 	BudgetBytes     int       `json:"budget_bytes"`
 }
 
-// Counts records how many references of each kind were actually checked.
 type Counts struct {
 	RouteRefs    int `json:"route_refs"`
 	FilePathRefs int `json:"file_path_refs"`
@@ -50,8 +44,6 @@ type Counts struct {
 	JSONSkipped  int `json:"json_examples_skipped"`
 }
 
-// Report is the full inventory plus check findings. It is serializable so the
-// CLI and an evaluation can retain the measured result.
 type Report struct {
 	Root     string     `json:"root"`
 	Files    []FileCost `json:"files"`
@@ -59,7 +51,6 @@ type Report struct {
 	Findings []Finding  `json:"findings"`
 }
 
-// Check audits the corpus at root. It never modifies files.
 func Check(root string) (*Report, error) {
 	root = filepath.Clean(root)
 	report := &Report{Root: root}
@@ -133,8 +124,6 @@ func Check(root string) (*Report, error) {
 		report.Counts.JSONSkipped += skipped
 	}
 
-	// A manifest entry that exists but was not discovered is a curation error:
-	// it may be a deleted text or a file moved outside the scan roots.
 	found := map[string]bool{}
 	for _, rel := range discovered {
 		found[rel] = true
@@ -164,10 +153,6 @@ func budgetFinding(file string, size, budget int) *Finding {
 	return &Finding{File: file, Rule: "context/budget", Message: fmt.Sprintf("%d bytes exceeds the %d-byte budget by %d", size, budget, size-budget)}
 }
 
-// Discover returns every file that the repository currently treats as
-// agent-facing: AGENTS.md files, shipped SKILL.md files, docs Markdown, and
-// cursor rules. The walk intentionally excludes build/runtime directories so
-// generated copies and test runs never make the corpus look different.
 func Discover(root string) ([]string, error) {
 	set := map[string]bool{}
 	add := func(rel string) { set[filepath.ToSlash(rel)] = true }
@@ -213,8 +198,6 @@ func Discover(root string) ([]string, error) {
 				rel, _ := filepath.Rel(root, path)
 				add(rel)
 			}
-			// A skill may ship companion Markdown that the role reads on
-			// demand; it is agent-facing too, so it needs a classification.
 			if dir == "internal/skills/assets" && strings.EqualFold(filepath.Ext(name), ".md") {
 				rel, _ := filepath.Rel(root, path)
 				add(rel)
@@ -268,7 +251,7 @@ func Discover(root string) ([]string, error) {
 }
 
 type routeIndex struct {
-	methods  map[string]map[string]bool // path -> methods
+	methods  map[string]map[string]bool
 	anyPath  map[string]bool
 	prefixes []string
 }
@@ -287,9 +270,6 @@ func (idx *routeIndex) allows(method, path string) bool {
 			return true
 		}
 	}
-	// An instance route discovered from a switch has no method metadata. Use
-	// it only when no method-aware route claimed this path: if a method-aware
-	// route exists, a wrong verb is a real mismatch and must be reported.
 	if !matchedPattern {
 		if routeMatchesAny(idx.anyPath, path) {
 			return true
@@ -367,10 +347,6 @@ func loadCodeIndex(root string) (*routeIndex, map[string]bool, error) {
 			}
 			instanceRoutes := strings.HasPrefix(rel, "cmd/saker/") || strings.HasPrefix(rel, "internal/vulnlib/")
 			ast.Inspect(file, func(n ast.Node) bool {
-				// Only route registrations add method-aware routes. Strings in
-				// prompts, error messages and docs often contain "GET /api/..."
-				// examples; treating those as registrations would let a deleted
-				// handler keep passing because its name survived in prose.
 				if call, ok := n.(*ast.CallExpr); ok {
 					if pattern := routeRegistrationPattern(call); pattern.path != "" {
 						if idx.methods[pattern.path] == nil {
@@ -449,19 +425,12 @@ var (
 	repoPathRE      = regexp.MustCompile(`^(?:docs|internal|cmd|web|scripts|eval)/[A-Za-z0-9._/-]+$`)
 )
 
-// nonRouteExamples are target paths, not Saker control-plane routes. They are
-// deliberately explicit: if another target example appears in agent text, the
-// checker asks for a decision instead of silently accepting the text.
 var nonRouteExamples = map[string]string{
 	"/api/admin":    "target path in an authorization example",
 	"/api/x":        "synthetic target path in a write-format example",
 	"/api/manifest": "upstream harness Connect diagnostic, not a Saker control-plane route",
 }
 
-// nonRepoPaths are paths that clearly name files or symbols in the separate
-// harness checkout, not files in this repository. The survey document uses
-// upstream paths; checking them against this checkout would be a false alarm.
-// New upstream examples have to be classified, same as new target paths.
 var nonRepoPaths = map[string]string{
 	"internal/node.Router": "upstream Go symbol, not a file path",
 }
@@ -500,10 +469,6 @@ func checkRouteRefs(file, body string, routes *routeIndex, report *Report) int {
 			report.Findings = append(report.Findings, Finding{File: file, Rule: "text/route", Message: fmt.Sprintf("%s does not resolve to a registered Saker route", label)})
 		}
 	}
-	// Backticks and emphasis are typography, not part of a route. Strip only
-	// those markers so a reference split as `GET` `/api/x` is still checked as a
-	// method plus a path; leave asterisks in paths alone because wildcard
-	// examples are intentionally not routes.
 	scan := strings.ReplaceAll(body, "`", "")
 	scan = strings.ReplaceAll(scan, "**", "")
 	for _, match := range methodPathRE.FindAllStringSubmatch(scan, -1) {
@@ -512,17 +477,8 @@ func checkRouteRefs(file, body string, routes *routeIndex, report *Report) int {
 	for _, match := range varPathRE.FindAllStringSubmatch(scan, -1) {
 		add("", match[1], match[2])
 	}
-	// Absolute /api/ references are checked wherever they appear, not only in
-	// code spans or after a verb. Target-system examples are the explicit
-	// allow-list above; a new one must be classified.
 	for _, match := range inlineAPIPathRE.FindAllStringSubmatchIndex(scan, -1) {
 		start, end := match[2], match[3]
-		// A slash list such as `internal/store`/`internal/api`/`internal/skills`
-		// is a set of repository directories, not a route: after backticks are
-		// stripped it reads `.../internal/api/internal/skills`, and matching the
-		// inner `/api/` would invent a route from a path segment. An inline
-		// reference only names a route when `/api/` starts the token; a path
-		// character immediately before it means it is part of a longer path.
 		if start > 0 && isPathChar(scan[start-1]) {
 			continue
 		}
@@ -531,20 +487,12 @@ func checkRouteRefs(file, body string, routes *routeIndex, report *Report) int {
 	return count
 }
 
-// isPathChar reports whether b can continue a repository path token. The
-// characters are the ones that appear in the paths this checker audits
-// (letters, digits, and the `_`, `.` and `-` filename separators). Real route
-// references in the corpus start after whitespace, backticks, parentheses,
-// quotes, `|` or a `<placeholder>`, none of which are path characters.
 func isPathChar(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
 		(b >= '0' && b <= '9') || b == '_' || b == '.' || b == '-'
 }
 
 func resolveAPIPath(variable, raw string) string {
-	// The browser and participant mounts both expose the project API under a
-	// prefix. A full URL written as /agent/<project>/api/facts and
-	// /p/<project>/api/facts means the same handler as /api/facts.
 	for _, marker := range []string{"/agent/", "/p/"} {
 		if strings.HasPrefix(raw, marker) {
 			if index := strings.Index(raw, "/api/"); index >= 0 {
@@ -584,8 +532,6 @@ func skipDocPath(path string) bool {
 		return true
 	}
 	if strings.ContainsAny(path, "<>") {
-		// A complete placeholder such as <id> is fine; an unclosed or
-		// whitespace-truncated one is a broken inline reference, not a route.
 		if !balancedAngle(path) {
 			return true
 		}
@@ -657,17 +603,8 @@ func checkRepoPaths(root, file, body string, report *Report) int {
 	return count
 }
 
-// docsShorthandRE matches the numbered reference-document shorthand agents use
-// in prose: `docs/01`, `docs/02`, `docs/06`. The canonical filename carries a
-// slug (`docs/01-architecture.md`); the shorthand is accepted only when it
-// resolves to exactly one docs/NN-*.md file, so a deleted or ambiguous target
-// is still reported instead of being guessed.
 var docsShorthandRE = regexp.MustCompile(`^docs/([0-9]{2})$`)
 
-// resolveDocsShorthand reports whether candidate is docs/NN shorthand and, if
-// so, the docs/NN-*.md files it matches. shorthand is false for every other
-// candidate, including full paths that happen to start with docs/NN; those
-// keep the ordinary existence check.
 func resolveDocsShorthand(root, candidate string) (matches []string, shorthand bool) {
 	m := docsShorthandRE.FindStringSubmatch(candidate)
 	if m == nil {
@@ -776,11 +713,6 @@ func fencedJSONBlocks(body string) []string {
 	return blocks
 }
 
-// EstimateTokens returns a deterministic, conservative textual estimate:
-// each CJK/fullwidth rune costs one token and every four other runes cost one.
-// It is not a tokenizer. The exact byte counts are reported alongside it, and
-// the same formula is used before and after any rewrite so comparisons stay
-// meaningful.
 func EstimateTokens(text string) int {
 	tokens, ascii := 0, 0
 	for _, r := range text {
@@ -806,8 +738,6 @@ func isWide(r rune) bool {
 		(r >= 0x20000 && r <= 0x2FA1F)
 }
 
-// Digest returns a stable fingerprint of the audited set. It is useful in an
-// experiment log to tie a measurement to the exact text it measured.
 func (r *Report) Digest() string {
 	h := sha256.New()
 	for _, file := range r.Files {
@@ -816,6 +746,4 @@ func (r *Report) Digest() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// RelativeRunes keeps the estimate honest for callers that want a per-file
-// readout without importing utf8 logic into the CLI.
 func RelativeRunes(text string) int { return utf8.RuneCountInString(text) }

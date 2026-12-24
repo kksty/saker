@@ -19,15 +19,11 @@ import {
 import { useInterval, useRafLoop } from '../../lib/hooks.ts'
 import { OpsStage } from './stage.ts'
 
-/** Upstream switches one hub every 2.4 s. */
 const ROTATE_MS = 2400
 
 interface Props {
-  /** The board's open goals: with more than three, the hubs take turns showing them. */
   goals: readonly GoalItem[]
-  /** The small line under every hub label. */
   caption: string
-  /** The records on the wheel. */
   band: readonly BandItem[]
 }
 
@@ -40,7 +36,6 @@ function OpsStageCanvas({ goals, caption, band }: Props) {
   const [hover, setHover] = useState(-1)
   const [tipGoal, setTipGoal] = useState<HubGoal | null>(null)
 
-  // Hand the engine what to draw now, and keep an open tip current.
   const push = () => {
     const stage = engine.current
     const s = slots.current
@@ -58,7 +53,6 @@ function OpsStageCanvas({ goals, caption, band }: Props) {
     engine.current = ops
     const ro = new ResizeObserver(() => ops.markDirty())
     ro.observe(stage)
-    // Canvas text is measured once per layout: lay out again once the fonts are ready.
     let alive = true
     document.fonts?.ready.then(() => {
       if (alive) ops.markDirty()
@@ -70,13 +64,11 @@ function OpsStageCanvas({ goals, caption, band }: Props) {
     }
   }, [])
 
-  // A new board: a goal that is no longer open leaves its hub.
   useLayoutEffect(() => {
     slots.current = reconcileGoalSlots(slots.current ?? goalSlots(goals), goals)
     push()
   }, [goals, caption, band])
 
-  // More open goals than hubs: upstream's timed rotation through them.
   useInterval(() => {
     const s = slots.current
     if (!s || goals.length <= HUB_COUNT) return
@@ -86,7 +78,6 @@ function OpsStageCanvas({ goals, caption, band }: Props) {
 
   useRafLoop((dt) => engine.current?.frame(dt))
 
-  // The tip sits beside its hub, kept inside the stage as upstream keeps it.
   useLayoutEffect(() => {
     const tip = tipRef.current
     const ops = engine.current

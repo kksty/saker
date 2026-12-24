@@ -8,7 +8,6 @@ import { Solver, type SolverMode, type SolverReadout } from './solver.ts'
 
 interface Props {
   readout: SolverReadout
-  /** Upstream refreshes its readouts every 300 ms. */
   onReadout: (readout: SolverReadout) => void
 }
 
@@ -55,7 +54,6 @@ function OpsSolverPanel({ readout, onReadout }: Props) {
     setMode(next)
     if (solver.current) solver.current.mode = next
   }
-  // A click drops a vortex where it lands; the keyboard gets one at random.
   const drop = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     solver.current?.addVortex(e.clientX - r.left, e.clientY - r.top)

@@ -7,13 +7,10 @@ import (
 	"testing"
 )
 
-// The startup line names the file, never the secret. consoleTokenNotice is the
-// only path from a freshly generated token to stdout, and it does not receive
-// the value at all — this test pins the shape of what it prints.
 func TestConsoleTokenNoticeCarriesPathNotSecret(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "console.token")
-	value := strings.Repeat("9e0f", 12) // 48 hex chars, shaped like a console token
+	value := strings.Repeat("9e0f", 12)
 	if err := os.WriteFile(path, []byte(value+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

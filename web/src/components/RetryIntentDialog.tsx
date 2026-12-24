@@ -19,12 +19,6 @@ import { statusLabel } from '@/lib/format'
 import { useLoad } from '@/lib/hooks'
 import type { RetryResult } from '@/lib/types'
 
-/**
- * Retry one pending or parked direction. The two shapes differ in what happens
- * to the harness session, not in what the ledger records: resume continues the
- * recorded session (memory kept), a new session drops it. Both re-inject the
- * unconfirmed messages; the preview numbers say how many.
- */
 export function RetryIntentDialog({
   open,
   onOpenChange,
@@ -48,7 +42,6 @@ export function RetryIntentDialog({
   const [error, setError] = useState('')
   const [errorCode, setErrorCode] = useState('')
 
-  // A fresh open is a fresh decision: clear the note and re-derive the default.
   useEffect(() => {
     if (!open) return
     setNote('')
@@ -57,7 +50,6 @@ export function RetryIntentDialog({
     setChoice('')
   }, [open, intentId])
 
-  // Default to resume when it is available; otherwise new session.
   useEffect(() => {
     if (!open || !preview.data || choice) return
     setChoice(preview.data.can_resume ? 'resume' : 'new')
@@ -83,8 +75,6 @@ export function RetryIntentDialog({
       const code = e instanceof ApiError ? e.code : undefined
       setErrorCode(code ?? '')
       setError(e instanceof Error ? e.message : String(e))
-      // The session disappeared between preview and submit: point the operator
-      // at the option that still works instead of leaving a dead choice.
       if (code === 'resume_unavailable') setChoice('new')
     } finally {
       setBusy(false)

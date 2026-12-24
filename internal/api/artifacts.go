@@ -9,15 +9,6 @@ import (
 	"github.com/kksty/saker/internal/executor"
 )
 
-// supportProductHidden reports whether this request must not see a native
-// product (a scanner result or an HTTP capture) attributed to runID. Report and
-// verification runs are operator-side post-processing: the products captured
-// from their tools are the review/report output, which
-// docs/01-architecture.md §8 keeps out of both the commander's and the
-// executor's API view. The decision comes from the run's persisted purpose,
-// never from a file name or a tool name. An unknown runID is hidden for a
-// harness session as well: a product whose owner cannot be shown to be an
-// engagement run is not part of the battlefield (fail closed).
 func (s *Server) supportProductHidden(r *http.Request, runID string) bool {
 	if !harnessSession(r) {
 		return false
@@ -63,12 +54,9 @@ func (s *Server) artifactData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.supportProductHidden(r, record.RunID) {
-		// The same 404 a missing record gets: a harness session must not be able
-		// to confirm that a support run produced this native result.
 		writeErr(w, 404, "原生结果不可用：没有这条记录")
 		return
 	}
-	// Native data is a download, never an active document under console origin.
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="native-result.bin"`)
 	w.Header().Set("Cache-Control", "no-store")

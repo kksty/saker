@@ -100,18 +100,12 @@ func (e *HTTPEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, 
 }
 func textHash(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
 
-// Full fact text is indexed. Input over a provider's limit fails explicitly;
-// it is never silently represented by only the start of a long observation.
 func factText(f model.Fact) string {
 	return f.Title + "\n" + f.Summary + "\n" + strings.Join(f.Tags, " ") + "\n" + f.Doc
 }
 
 type IndexPage struct {
 	PageInfo
-	// Indexed counts the rows whose new embedding was written on this page;
-	// PageInfo.Total is the number of facts in the index snapshot, not the
-	// ledger's overall indexing coverage. Remaining is how many snapshot rows
-	// this cursor has not visited yet.
 	Indexed   int            `json:"indexed_this_page"`
 	Remaining int            `json:"remaining_to_visit"`
 	Usage     EmbeddingUsage `json:"usage"`
@@ -190,24 +184,13 @@ func IndexFacts(ctx context.Context, s *store.Store, e Embedder, token string) (
 }
 
 type SearchStatus struct {
-	Mode  string `json:"mode"`
-	Model string `json:"model,omitempty"`
-	// Indexed is the number of eligible snapshot rows whose vector was found at
-	// the cursor's frozen vector watermark. It is not the number of rows indexed
-	// in the ledger (nor an overall coverage figure); on a complete response it
-	// equals Total because every eligible row was scored. An incomplete response
-	// returns Indexed < Total instead.
-	Indexed int `json:"indexed"`
-	// Total is the number of eligible rows in the frozen snapshot: the rows
-	// matching the effective filters (including withheld/unusable rows that the
-	// session projection later covers). On a complete response PageInfo.Total
-	// equals it. It is a filter-scoped snapshot count, never the ledger total.
+	Mode     string         `json:"mode"`
+	Model    string         `json:"model,omitempty"`
+	Indexed  int            `json:"indexed"`
 	Total    int            `json:"total"`
 	Complete bool           `json:"complete"`
 	Usage    EmbeddingUsage `json:"usage"`
-	// Query mirrors FactPage.Query. The participant face returns Search
-	// directly, so this is how those callers see the effective filters/mode.
-	Query *AppliedQuery `json:"query,omitempty"`
+	Query    *AppliedQuery  `json:"query,omitempty"`
 }
 type SearchMatch struct {
 	Semantic float64 `json:"semantic_similarity"`
@@ -226,9 +209,6 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 	if strings.TrimSpace(q.Q) == "" {
 		return FactPage{}, fmt.Errorf("semantic query is required")
 	}
-	// Similarity ranking defines the order. A caller asking for another sort or
-	// for the oldest-first time order must use the lexical path instead of
-	// having the request silently ignored.
 	mode := "semantic"
 	if q.Mode == "hybrid" {
 		mode = "hybrid"
@@ -290,12 +270,6 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 		score    float64
 	}
 	rows := []ranked{}
-	// Eligibility, filtering, scoring and pagination all run on the frozen
-	// snapshot rows. Session masking is only applied to the output row: a
-	// withdrawn, corrected or missing hit must still occupy its frozen page
-	// position and count toward total, exactly like the lexical path. Using the
-	// live-projected row here also made a title-only edit (same claim, new
-	// title) require a vector that the cursor's frozen watermark cannot see.
 	original := db.Facts
 	facts := original
 	if q.Session {
@@ -413,9 +387,6 @@ func SemanticFacts(ctx context.Context, s *store.Store, q FactQuery, e Embedder)
 	for _, v := range rows[c.Offset:end] {
 		row := facts[v.index]
 		out.Facts = append(out.Facts, row)
-		// A withheld row carries only identity, state and reason. Its score was
-		// computed from the old assertion text, so it is not returned as match
-		// metadata; the row still counts in total and keeps its page position.
 		if row.Withheld == nil {
 			out.Matches[original[v.index].ID] = SearchMatch{v.semantic, v.lexical}
 		}

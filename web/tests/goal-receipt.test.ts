@@ -3,10 +3,6 @@ import assert from 'node:assert/strict'
 import { receiptLines, receiptSummary } from '../src/lib/goal-receipt.ts'
 import type { CoverageReceipt } from '../src/lib/types.ts'
 
-// 复现：目标盖章只显示「已达成 + 理由」。读者看不出这次达成靠的是哪几条原件、
-// 哪些材料不完整、哪些是操作员明确排除的；一旦验收范围是散文，把已发现条目
-// 当成 100% 会把「没发现」读成「已覆盖」。这里守住回执的读法：总量未知时
-// 不出现比例，三类材料分别列出且可裁剪。
 function receipt(overrides: Partial<CoverageReceipt> = {}): CoverageReceipt {
   return { at: '2026-12-07T10:00:00Z', total_known: false, ...overrides }
 }
@@ -24,8 +20,6 @@ test('散文验收范围回执写总量未知，不给假比例', () => {
 })
 
 test('旧回执（total_known 且无 manifest）仍显示覆盖比例', () => {
-  // ③ 之前盖的章没有 manifest/observed_cells，按老样子显示比例；
-  // 带了 manifest 的回执则改走清单口径（见下面的清单用例）。
   assert.match(
     receiptSummary(receipt({ total_known: true, total: 3, covered: 1, untested: 2, full_evidence: [{ fact: 'f_1' }] })),
     /^覆盖 1\/3/,
@@ -124,7 +118,6 @@ test('清单行：逐项成员带各自状态，零记录成员也在，排除�
   assert.equal(byLabel['清单·缺证据'], 'h|endpoint|/b；h|endpoint|/c', '零记录成员按 key 出现，两行合一裁剪前都在')
   assert.equal(byLabel['清单·已排除'], '接口 D（测试窗口外）')
   assert.equal(byLabel['清单·缺可归属证据'], undefined, '计数为 0 的行不出现')
-  // 材料行仍在清单行之后。
   const labels = withExclusion.map((l) => l.label)
   assert.ok(labels.indexOf('清单·有结果') < labels.indexOf('充分证据'), '清单行先于材料行')
 })
@@ -134,9 +127,7 @@ test('清单桶不裁剪：默认 limit 下缺证据一行列出全部成员，�
     key: `h|endpoint|/m${i + 1}`, status: 'missing' as const, reason: '缺证据',
   }))
   const lines = receiptLines(receipt({
-    // 清单的意义就是逐项看谁缺了：第 6 个缺证据成员不能被藏起来。
     manifest: { mode: 'all', source: 's', revision: 1, total: 6, observed: 0, missing: 6, items: members },
-    // 材料行是另一类内容，保持现有裁剪（默认 4）。
     full_evidence: Array.from({ length: 6 }, (_, i) => ({ fact: `f_${i + 1}`, title: `材料 ${i + 1}` })),
   }))
   const missing = lines.find((l) => l.label === '清单·缺证据')!

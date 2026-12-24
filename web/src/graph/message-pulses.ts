@@ -15,8 +15,6 @@ export interface MessagePulse extends MessagePair {
 export const MESSAGE_PULSE_MS = 760
 const MAX_VISIBLE_PULSES = 6
 
-/** Read the new records in a live snapshot. History and receipt updates must
- * not look like new messages when the graph opens or the stream reconnects. */
 export function newMessagePairs(previous: Conversation | undefined, current: Conversation, live: boolean): MessagePair[] {
   if (!previous || !live || !current.participants) return []
   const keyOf = (message: NonNullable<Conversation['messages']>[number]) => message.ioa_message_id || message.event_id
@@ -35,7 +33,6 @@ export function newMessagePairs(previous: Conversation | undefined, current: Con
   return pairs
 }
 
-/** Merge a burst along one ordered pair and keep the most recent visible arcs. */
 export function queueMessagePulses(current: MessagePulse[], pairs: readonly MessagePair[], now: number): MessagePulse[] {
   const next = current.filter(pulse => now - pulse.startedAt < MESSAGE_PULSE_MS)
   for (const pair of pairs) {

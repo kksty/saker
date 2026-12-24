@@ -1,5 +1,3 @@
-// The browser tab is how an operator tells projects apart, so the title rule is
-// tested directly: app name first, only the named parts, no dangling separators.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { APP_NAME, pageTitle } from '../src/lib/page-title.ts'

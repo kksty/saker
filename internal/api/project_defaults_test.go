@@ -36,7 +36,6 @@ func commanderWithGateway(t *testing.T, ex *usageCommanderExec) (*Server, *usage
 	return s, ex
 }
 
-// Commander tokens are observed exactly like worker tokens.
 func TestCommanderRunRecordsOnlyTokenUsage(t *testing.T) {
 	ex := &usageCommanderExec{
 		model: "fast-alias-resolved",
@@ -61,8 +60,6 @@ func TestCommanderRunRecordsOnlyTokenUsage(t *testing.T) {
 	}
 }
 
-// The bound profile names the provider/model the round started with; the
-// harness's session event corrects it to the model actually resolved.
 func TestCommanderRunRecordsProviderAndModel(t *testing.T) {
 	ex := &usageCommanderExec{model: "fast-actual", res: executor.Result{ExitCode: 0, StopReason: "completed"}}
 	s, _ := commanderWithGateway(t, ex)
@@ -73,8 +70,6 @@ func TestCommanderRunRecordsProviderAndModel(t *testing.T) {
 	if run.Provider != "openai" || run.Model != "fast-actual" {
 		t.Fatalf("provider/model = %q/%q", run.Provider, run.Model)
 	}
-	// The startup binding is frozen separately from the session observation:
-	// the console shows "启动配置 / 会话上报" as two facts, not one.
 	if run.ConfiguredModel != "gateway-model" || run.SessionModel != "fast-actual" {
 		t.Fatalf("configured/session model = %q/%q", run.ConfiguredModel, run.SessionModel)
 	}
@@ -83,12 +78,6 @@ func TestCommanderRunRecordsProviderAndModel(t *testing.T) {
 	}
 }
 
-// A selected project commander model is the actual routing target.
-
-// The round's prompt is not stored twice, but the decision to inject the whole
-// note must be provable from the run log: runs/<id>.jsonl gets a kind=injected
-// event when the full section rode the prompt, and nothing when only a pointer
-// did (docs/17 P0-2).
 func TestCommanderStateInjectionIsJournaled(t *testing.T) {
 	ex := &usageCommanderExec{res: executor.Result{ExitCode: 0, StopReason: "completed"}}
 	s, _, st := newCommanderServer(t)
@@ -110,8 +99,6 @@ func TestCommanderStateInjectionIsJournaled(t *testing.T) {
 		t.Fatalf("injection event has no prompt section:\n%s", journal)
 	}
 
-	// A normal continued round (pointer only) must not claim to have injected
-	// the note.
 	pointer := "## 本轮\nboard 更新了。\n## 你的笔记（state.md）\n本会话里已有它。\n- API：GET /api/state\n\n## board\n{}\n"
 	if _, _, err := s.StartCommander(context.Background(), withBoardAnchor(pointer), false); err != nil {
 		t.Fatal(err)

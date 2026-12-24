@@ -1,10 +1,3 @@
-// The graph canvas toolbar (T6, docs/33 §4.6): the draw controls plus the view popover.
-// Buttons only report intent; the page owns the state and the canvas ref.
-//
-// 这排只留在画布上真正高频的六个动作：下发 →（放大 / 缩小 / 适配 / 重新布局）→ 视图。
-// 时间轴与悬停预览是低频开关，收进「视图」的「显示」段——条上不再既有时针又有箭头，
-// 也不再有第三条分隔线（291px 宽里三条线全是噪点）。
-//
 import { useState } from 'react'
 import {
   Clock,
@@ -34,10 +27,8 @@ import type { LayoutMode } from '@/graph/sim'
 import { useZoomPercent } from '@/graph/view-store'
 import { TIMELINE_BODY_ID } from './GraphTimeline'
 
-/** The two reading levels of the map. The page owns which one is drawn. */
 export type GraphViewKind = 'intent' | 'fact'
 export interface GraphViewCounts {
-  /** Facts folded into the directions (intent map) or drawn (fact map). */
   facts: number
   notes: number
   findings: number
@@ -47,11 +38,8 @@ export interface GraphViewCounts {
 }
 
 export interface GraphToolbarProps {
-  /** Active reading level: directions folded, or facts unfolded. Optional so the
-   *  toggle can be rendered alone (tests); the page always passes it. */
   view?: GraphViewKind
   onView?: (view: GraphViewKind) => void
-  /** Counters for the two view buttons, so the choice is informed. */
   viewStats?: GraphViewCounts
   chatDock: boolean
   onToggleChatDock: () => void
@@ -59,35 +47,22 @@ export interface GraphToolbarProps {
   onLayout: (layout: LayoutMode) => void
   showLabels: boolean
   onToggleLabels: () => void
-  /** The accessible list equivalent of the canvas. */
   listView: boolean
   onToggleListView: () => void
   onZoom: (factor: number) => void
   onFit: () => void
-  /** Discard manual node drops and restore the computed layout. */
   onRelayout: () => void
-  /** The time axis strip at the map footer; off means it takes no height. */
   timelineOpen: boolean
   onToggleTimeline: () => void
-  /** Revealed/total for the switch's tooltip, so the state is readable closed. */
   timelineCounts?: string
-  /**
-   * 悬停预览：默认开（这个开关用来关掉它）。开则指针碰到节点/线就高亮、显示标签
-   * 并弹出右侧详情；关则只有点击才高亮、才出右侧面板。力导向与链路树共用这一份状态。
-   */
   hoverPreview: boolean
   onToggleHoverPreview: () => void
 }
 
 const BOX = 'saker-graph-tool shrink-0'
 const ICON = 'saker-graph-tool-icon shrink-0'
-/**
- * 选中态：淡色底 + 主色图标。不用 `Button` 的 `active`（它是 `bg-primary/10`，在深色
- * 底上仍是一块红板），这里按同一套语义自己给一层更淡的底，`aria-pressed` 照旧。
- */
 const ON = 'bg-primary/[0.08] text-primary hover:bg-primary/[0.12] hover:text-primary'
 
-/** 「视图」面板的内容。单独导出，测试不必经过 Radix 的 Portal 就能断言开关状态。 */
 export type GraphViewProps = Pick<
   GraphToolbarProps,
   | 'view'
@@ -178,7 +153,7 @@ export function GraphViewPanel({
         <Tags className="h-3.5 w-3.5" /> 强调标签
         <span className="ml-auto text-[11px] text-ink-3">{showLabels ? '开' : '关'}</span>
       </Button>
-      {/* 时间轴：原先在条上单独占一个时钟键，收进这里；展开时 footer 才存在。 */}
+      { }
       <Button
         size="sm"
         variant="ghost"
@@ -196,8 +171,7 @@ export function GraphViewPanel({
         <Clock className="h-3.5 w-3.5" /> 时间轴
         <span className="ml-auto text-[11px] text-ink-3">{timelineOpen ? '开' : '关'}</span>
       </Button>
-      {/* 悬停预览：默认开，这个开关用来关掉——指针扫过就高亮是常态，不想被「碰」
-          打扰时才关。开着时悬停与点击用同一套集合（整条主干 + 一跳旁支）。 */}
+      { }
       <Button
         size="sm"
         variant="ghost"
@@ -339,9 +313,6 @@ export function GraphToolbar({
             showLabels={showLabels}
             onToggleLabels={onToggleLabels}
             listView={listView}
-            // Opening the list covers the map and moves focus into its listbox;
-            // leaving the popover open would keep a focus scope over the list
-            // and swallow the first Escape. Close it like timeline/layout do.
             onToggleListView={() => { onToggleListView(); setViewOpen(false) }}
             timelineOpen={timelineOpen}
             onToggleTimeline={() => {

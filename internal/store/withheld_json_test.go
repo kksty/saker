@@ -7,11 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A session read must not turn withheld rows into normal empty records. This
-// pins the four cases the reading experiment had to separate: a real empty
-// summary, a changed assertion, a withdrawn row, and a row missing from the
-// current ledger. Failure mode: zero claim_version / created_at and empty
-// fields made all four look like "this record has no content".
 func TestWithheldProjectionJSONKeepsIdentityAndState(t *testing.T) {
 	s := open(t)
 	kept, err := s.AddFact(model.Fact{IntentID: "in_1", Kind: "vuln", Title: "正常空摘要", Summary: "", Origin: model.OriginDeclared})

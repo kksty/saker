@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// EvidenceByID used to scan s.db.Evidence linearly; the record index already
-// holds evidence (memory.go visitKinds), so a point read must not get slower as
-// the ledger grows. This test also pins the value boundary: a caller mutating
-// the returned condition vector must not rewrite the ledger's in-memory row.
 func TestEvidenceByIDReadsIndexedRowAndReturnsIsolatedConditions(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -50,9 +46,6 @@ func TestEvidenceByIDReadsIndexedRowAndReturnsIsolatedConditions(t *testing.T) {
 	}
 }
 
-// benchEvidenceStore builds n evidence rows without flushing each one; setup is
-// outside the timed loop. Rows share one preserved original so the read+verify
-// benchmark measures the lookup and digest path, not 100k file copies.
 func benchEvidenceStore(b *testing.B, n int, uri, digest string, size int64) *Store {
 	b.Helper()
 	s, err := Open(filepath.Join(b.TempDir(), "ledger.sqlite"))
@@ -117,8 +110,6 @@ func benchEvidenceWithOriginal(b *testing.B, n int) (*Store, string) {
 	return s, caseRoot
 }
 
-// Read + verify is the operator path (open the original and check its digest);
-// the lookup part must stay flat while the file read is a constant cost.
 func BenchmarkEvidenceReadVerifyLast1000(b *testing.B) {
 	s, caseRoot := benchEvidenceWithOriginal(b, 1000)
 	b.ResetTimer()

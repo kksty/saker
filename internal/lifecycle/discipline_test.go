@@ -1,14 +1,5 @@
 package lifecycle
 
-// The reapers run on timers, with no round, no run row and no prompt. That makes
-// any decision they take invisible: nobody can review it, cancel it or attribute
-// it. So the negative contract in lifecycle.go is enforced mechanically instead
-// of by review.
-//
-// Falsification: add `import ".../internal/decider"` (or one CreateIntent /
-// BuildPrompt call) to any non-test file in this package and the corresponding
-// assertion fails with the file and line.
-
 import (
 	"go/ast"
 	"go/parser"
@@ -19,16 +10,12 @@ import (
 	"testing"
 )
 
-// forbiddenImports are the layers that decide or render. Lifecycle may receive
-// their output through Options seams; importing them would let it reach back.
 var forbiddenImports = []string{
 	"github.com/kksty/saker/internal/decider",
 	"github.com/kksty/saker/internal/api",
 	"github.com/kksty/saker/internal/board",
 }
 
-// forbiddenCalls are the entry points that create, reshape or start work. A
-// reaper that needs one of them is not converging a row any more.
 var forbiddenCalls = []string{
 	"CreateIntent", "AddIntent", "ProposeIntent",
 	"BuildPrompt", "StartRun", "StartCommander",

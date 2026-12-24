@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// A polling status page must not spawn one process per request: the cached
-// result serves GETs, and only the 检测 button (force) runs again.
 func TestEgressProberCachesUntilForced(t *testing.T) {
 	runs := 0
 	p := &egressProber{doc: func() ([]byte, error) { return []byte("cyberhub: {}\n"), nil }}
@@ -38,14 +36,11 @@ func TestEgressProberCachesUntilForced(t *testing.T) {
 		t.Fatalf("forced read ran the probe %d times, want 2", runs)
 	}
 
-	// A subscription probe refetches the feed, so its result lives longer.
 	if p.ttl("subscription") <= p.ttl("single") {
 		t.Fatalf("subscription TTL %s must exceed single-URL TTL %s", p.ttl("subscription"), p.ttl("single"))
 	}
 }
 
-// An un-runnable probe is not a verdict about the network: the caller gets an
-// error the page renders as "probe_error", not a red light.
 func TestEgressProberReportsUnavailableDocument(t *testing.T) {
 	p := &egressProber{}
 	if _, err := p.Probe(context.Background(), false, "direct"); err == nil {
@@ -57,17 +52,12 @@ func TestEgressProberReportsUnavailableDocument(t *testing.T) {
 	}
 }
 
-// The console's status strip is operator-only: an unlisted /api segment is
-// hidden from harness sessions, and this route must stay in that default.
 func TestEgressRouteStaysOperatorOnly(t *testing.T) {
 	if !agentRouteHidden("/api/egress") {
 		t.Fatal("/api/egress is visible to harness sessions")
 	}
 }
 
-// A saved shape the scan refuses would fail the probe process before it dials.
-// That is a check that cannot run, not a red measurement: no process is started
-// and the reason comes back as probe_error (the console disables 检测 too).
 func TestEgressProbeIsSkippedForAConfigTheScanRefuses(t *testing.T) {
 	h := settingsHubWith(t, "gateway:\n  a:\n    kind: clash\n    url: https://a.example/sub\n  b:\n    kind: clash\n    url: https://b.example/sub\n")
 	runs := 0
@@ -103,8 +93,6 @@ func TestEgressProbeIsSkippedForAConfigTheScanRefuses(t *testing.T) {
 	}
 }
 
-// The accepted shape still probes exactly once, and the cached read after it
-// never starts another process.
 func TestEgressProbeRunsForAnAcceptedConfig(t *testing.T) {
 	h := settingsHubWith(t, "cyberhub:\n  proxy: http://127.0.0.1:7890\n")
 	runs := 0
@@ -143,15 +131,12 @@ func TestEgressProberWithoutDocumentOrBinaryFails(t *testing.T) {
 	if _, err := p.Probe(context.Background(), true, "direct"); err == nil {
 		t.Fatal("prober without a document must fail")
 	}
-	// runProcess without a binary is an error, not a fabricated result.
 	probe, err := p.runProcess(context.Background(), []byte("cyberhub: {}\n"))
 	if err == nil {
 		t.Fatalf("expected a missing-binary error, got %+v", probe)
 	}
 }
 
-// The rail chip and the 30-second poll read the cache only: browsing a project
-// must not turn into continuous outbound probes.
 func TestEgressProberCachedDoesNotRun(t *testing.T) {
 	runs := 0
 	p := &egressProber{doc: func() ([]byte, error) { return []byte("cyberhub: {}\n"), nil }}
@@ -176,10 +161,6 @@ func TestEgressProberCachedDoesNotRun(t *testing.T) {
 	}
 }
 
-// Regression: Probe used to hold the cache lock across the subprocess, so every
-// cached read (the rail chip polls it on every page) waited up to the process
-// budget for a probe it did not start. Reading the cache must stay immediate
-// while a forced probe is in flight.
 func TestEgressCachedDoesNotWaitForAnInFlightProbe(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})

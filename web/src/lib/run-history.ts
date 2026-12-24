@@ -3,22 +3,17 @@ import type { Intent, Participant, Run } from './types.ts'
 export interface RunGroup {
   key: string
   running: boolean
-  /** Newest first; grouping never drops older attempts. */
   runs: Run[]
 }
 
 export function runGroupKey(run: Run): string {
-  // Support jobs can carry synthetic intent ids. Their purpose owns identity.
   if (run.purpose) return `purpose:${run.purpose}`
   if (run.intent_id) return `intent:${run.intent_id}`
-  // Unattributed runs cannot be assumed to belong to the same executor.
   return `run:${run.id}`
 }
 
 export function groupRunHistory(runs: readonly Run[], orderBy: (run: Run) => string = run => run.started_at): RunGroup[] {
   const groups = new Map<string, RunGroup>()
-  // `toSorted()` keeps the caller's array in place and returns a fresh one, so
-  // grouping still never reorders the caller's history (ES2023; lib matches).
   const ordered = runs.toSorted((a, b) =>
     (Date.parse(orderBy(b)) || 0) - (Date.parse(orderBy(a)) || 0) || b.id.localeCompare(a.id),
   )
@@ -32,11 +27,9 @@ export function groupRunHistory(runs: readonly Run[], orderBy: (run: Run) => str
       groups.set(key, { key, running: run.status === 'running', runs: [run] })
     }
   }
-  // Keep newest-first order within each tier and leave attempt history intact.
   return [...groups.values()].sort((a, b) => Number(b.running) - Number(a.running))
 }
 
-/** An explicit run pins history; choosing a group follows its latest run. */
 export function selectRunHistory(groups: readonly RunGroup[], runID: string | null, groupKey: string | null, sessionID: string | null = null) {
   if (!runID && sessionID) {
     const group = groups.find(g => g.runs.some(r => r.session_id === sessionID))
@@ -52,32 +45,22 @@ export function selectRunHistory(groups: readonly RunGroup[], runID: string | nu
 
 export type ExecutorKind = 'executor' | 'commander' | 'verifier' | 'report' | 'support'
 
-/** The worker a run belongs to, phrased the way the operator asks about it:
- *  "指挥官发给哪个执行者". One logical participant per intent, reachable as
- *  pt_in_<intent id>, plus the harness session the newest attempt ran in. */
 export interface RunExecutor {
   kind: ExecutorKind
-  /** Intent title or support role. */
   label: string
-  /** Executor participant id (commander / pt_in_…); empty for support jobs. */
   participantID: string
-  /** The newest attempt's harness session id, when recorded. */
   sessionID: string
-  /** Secondary identity line, e.g. 「执行者 pt_in_a484fc1d · 会话 9da4e9bb76…」. */
   detail: string
 }
 
-/** Stable address of the intent, defined by internal/collab.ParticipantID. */
 export function executorAddress(intentID: string) {
   return 'pt_' + intentID
 }
 
-/** Participants are the executors; index them by the intent they execute. */
 export function participantsByIntent(people: readonly Participant[]): Map<string, Participant> {
   const byIntent = new Map<string, Participant>()
   for (const person of people) {
     if (!person.intent_id) continue
-    // An additional address for the same intent must not overwrite that identity.
     if (!byIntent.has(person.intent_id) || person.id === executorAddress(person.intent_id)) {
       byIntent.set(person.intent_id, person)
     }
@@ -145,7 +128,6 @@ export function runExecutor(
   }
 }
 
-// Session and call identify the old record. Keep unrelated view filters on navigation.
 export function runSelectionQuery(search: string, target: { run: string } | { group: string }): string {
   const params = new URLSearchParams(search)
   for (const key of ['run', 'run_group', 'session', 'call']) params.delete(key)

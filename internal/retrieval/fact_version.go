@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// Selection names for a single-fact version read. "current" is the default
-// projection (a harness session still gets the current withheld placeholder);
-// "claim_version" selected an assertion version; "record_version" selected an
-// exact row revision.
 const (
 	FactSelectionCurrent       = "current"
 	FactSelectionClaimVersion  = "claim_version"
@@ -21,28 +17,17 @@ const (
 )
 
 var (
-	// ErrFactNotFound means the fact row does not exist in the current ledger.
-	ErrFactNotFound = errors.New("fact not found")
-	// ErrFactVersionNotFound means the requested assertion or record version is
-	// not in the fact's history. It is never answered with the current row.
+	ErrFactNotFound        = errors.New("fact not found")
 	ErrFactVersionNotFound = errors.New("fact version not found")
-	// ErrFactVersionInvalid means the selection itself is malformed (zero,
-	// negative, or both selectors at once).
-	ErrFactVersionInvalid = errors.New("invalid fact version selection")
+	ErrFactVersionInvalid  = errors.New("invalid fact version selection")
 )
 
-// FactVersionQuery selects one assertion or record version of a fact. Exactly
-// one of ClaimVersion/RecordVersion may be set; both nil means the current row.
 type FactVersionQuery struct {
 	ID            string
 	ClaimVersion  *uint64
 	RecordVersion *uint64
 }
 
-// FactVersionRead is the selected row plus the current comparison metadata the
-// HTTP and CLI surfaces print. Fact is raw for a historical selection (the
-// caller must not project it through the session mask) and is the current row
-// for a current selection (the caller applies the existing current projection).
 type FactVersionRead struct {
 	Fact                   model.Fact
 	Selection              string
@@ -56,19 +41,6 @@ type FactVersionRead struct {
 	ClaimHash              string
 }
 
-// ReadFactVersion selects one version of a fact from the existing version
-// journal. It never writes and never falls back to the current value:
-//
-//   - no selector, or the selector names the current claim/record version,
-//     returns the current row and Historical=false so the existing current
-//     projection (including a session's withheld placeholder) still applies;
-//   - claim_version < current returns the last recorded row for that assertion
-//     (including display-title edits made while that assertion was current);
-//   - record_version < current returns the exact recorded row, which can be the
-//     current claim's body before it was withdrawn or corrected.
-//
-// A missing version or a version absent from the journal is an error; unknown
-// stays unknown and is never filled from the current row.
 func ReadFactVersion(s *store.Store, q FactVersionQuery) (FactVersionRead, error) {
 	if s == nil {
 		return FactVersionRead{}, fmt.Errorf("%w：store is nil", ErrFactVersionInvalid)
@@ -106,7 +78,6 @@ func ReadFactVersion(s *store.Store, q FactVersionQuery) (FactVersionRead, error
 		out.RequestedClaimVersion = &v
 		out.Selection = FactSelectionClaimVersion
 		if v == currentClaim {
-			// A current-claim selector must not bypass the current mask.
 			return out, nil
 		}
 		if v > currentClaim {
@@ -139,9 +110,6 @@ func ReadFactVersion(s *store.Store, q FactVersionQuery) (FactVersionRead, error
 	return out, nil
 }
 
-// historyFact decodes one fact journal row. Move/delete rows have no content
-// and never represent a selectable version; an undecodable row is skipped and
-// never replaced by the current value.
 func historyFact(c store.Change) (model.Fact, bool) {
 	if c.Operation == "move" || c.Operation == "delete" || len(c.Value) == 0 {
 		return model.Fact{}, false
@@ -153,9 +121,6 @@ func historyFact(c store.Change) (model.Fact, bool) {
 	return f, true
 }
 
-// lastHistoryRowForClaim returns the last journal row whose assertion version is
-// claimVersion. Only rows at or below the current record version are eligible;
-// a baseline row is eligible because its content is the recorded assertion.
 func lastHistoryRowForClaim(changes []store.Change, claimVersion, currentRecord uint64) (model.Fact, uint64, bool) {
 	var row model.Fact
 	var record uint64
@@ -173,9 +138,6 @@ func lastHistoryRowForClaim(changes []store.Change, claimVersion, currentRecord 
 	return row, record, found
 }
 
-// historyRowAtRecord returns the exact journal row for one record version. A
-// move row shares the version of the content row and is skipped; the content
-// row is the selectable revision.
 func historyRowAtRecord(changes []store.Change, recordVersion uint64) (model.Fact, bool) {
 	var row model.Fact
 	found := false

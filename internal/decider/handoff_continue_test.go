@@ -12,16 +12,11 @@ import (
 	"github.com/kksty/saker/internal/state"
 )
 
-// A verified handoff round is a step, not the end of the pressure cycle: it
-// deliberately dispatches nothing, so the note's "next step" has no in-flight
-// run that could wake it. The receipt must schedule exactly one forced
-// follow-up round; otherwise the project idles after every handoff with the
-// deferred work unexecuted.
 func TestVerifiedHandoffSchedulesOneFollowUpRound(t *testing.T) {
 	st := newStore(t)
 	r, tr := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), true)
-	tr.run(t, r, resumedSession())            // climb to the 85% line
-	handoff := tr.run(t, r, resumedSession()) // the handoff round, valid receipt
+	tr.run(t, r, resumedSession())
+	handoff := tr.run(t, r, resumedSession())
 	if handoff.HandoffReceipt == nil {
 		t.Fatalf("fixture handoff has no valid receipt: %+v", handoff)
 	}
@@ -36,23 +31,16 @@ func TestVerifiedHandoffSchedulesOneFollowUpRound(t *testing.T) {
 	if !isForced(wakeHandoffContinue) {
 		t.Fatal("the handoff continuation must be a forced wake")
 	}
-	// The continuation is a normal round that reads the note, not a second
-	// handoff: the cycle already closed.
 	next := r.Run(context.Background(), wakeHandoffContinue, isForced(wakeHandoffContinue))
 	if next == nil {
 		t.Fatal("the follow-up round did not run")
 	}
-	// The continuation is a machine wake, not the operator asking for a round:
-	// the round's control attention must say so. Recording it as explicit_wake
-	// would attribute automatic spending to the operator in the decision log.
 	if len(next.Attention) != 1 || next.Attention[0].Code != "handoff_continue" {
 		t.Fatalf("continuation attention = %+v, want one handoff_continue reason", next.Attention)
 	}
 	if next.Handoff || strings.Contains(tr.prompts[len(tr.prompts)-1], "## 交接（本轮必做）") {
 		t.Fatalf("the follow-up round handed off again:\n%s", tr.prompts[len(tr.prompts)-1])
 	}
-	// Exactly one round: an ordinary round that did not hand off schedules
-	// nothing on its own.
 	select {
 	case reason := <-r.wake:
 		t.Fatalf("an ordinary round scheduled another wake: %q", reason)
@@ -60,29 +48,18 @@ func TestVerifiedHandoffSchedulesOneFollowUpRound(t *testing.T) {
 	}
 }
 
-// Pause is the one stop the automatic continuation must respect. The handoff
-// round already ran and its receipt stands (the note is written), but the
-// follow-up round it scheduled is machine spending, and a paused project must
-// not spend. Two independent gates have to hold: Wake() refuses to queue while
-// paused, and Run() refuses again at its entry for a wake the loop already took
-// out of the channel (the API pauses dispatch and the decider in the same step).
-// "Dropped" is the contract, not "it ran and produced nothing": no round count,
-// no run row, no decision-log line, and Resume must not resurrect it.
 func TestPausedProjectDropsTheHandoffContinuation(t *testing.T) {
 	st := newStore(t)
 	r, tr := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), true)
 	r.LogPath = filepath.Join(t.TempDir(), "decisions.jsonl")
-	tr.run(t, r, resumedSession())            // climb to the 85% line
-	handoff := tr.run(t, r, resumedSession()) // the handoff round, valid receipt
+	tr.run(t, r, resumedSession())
+	handoff := tr.run(t, r, resumedSession())
 	if handoff.HandoffReceipt == nil {
 		t.Fatalf("fixture handoff has no valid receipt: %+v", handoff)
 	}
 	if got := len(r.wake); got != 1 {
 		t.Fatalf("fixture queued %d continuation wakes, want 1", got)
 	}
-	// The loop already dequeued the forced continuation; the pause lands before
-	// the round starts. This is the window in which only Run's entry check can
-	// stop the spend.
 	select {
 	case <-r.wake:
 	default:
@@ -93,7 +70,6 @@ func TestPausedProjectDropsTheHandoffContinuation(t *testing.T) {
 	if d := r.Run(context.Background(), wakeHandoffContinue, true); d != nil {
 		t.Fatalf("a paused project ran the handoff continuation: %+v", d)
 	}
-	// A wake that arrives after the pause is refused at the door.
 	r.Wake(wakeHandoffContinue)
 	if got := len(r.wake); got != 0 {
 		t.Fatalf("a paused project queued the handoff continuation (%q)", wakeHandoffContinue)
@@ -101,7 +77,6 @@ func TestPausedProjectDropsTheHandoffContinuation(t *testing.T) {
 	if d := r.Run(context.Background(), wakeHandoffContinue, true); d != nil {
 		t.Fatalf("a paused project ran the handoff continuation on a later wake: %+v", d)
 	}
-	// Dropped is not "a successful empty continuation".
 	if got := r.Status().Rounds; got != rounds {
 		t.Fatalf("the dropped continuation still counted a round: %d -> %d", rounds, got)
 	}
@@ -117,17 +92,12 @@ func TestPausedProjectDropsTheHandoffContinuation(t *testing.T) {
 	if last != handoff {
 		t.Fatalf("the last decision is not the handoff round any more: %+v", last)
 	}
-	// The drop is final: resuming is the operator's explicit act and must not
-	// bring the machine's dropped wake back with it.
 	r.Resume()
 	if got := len(r.wake); got != 0 {
 		t.Fatalf("Resume resurrected the dropped handoff continuation")
 	}
 }
 
-// decisionLines counts the decisions appended to the runner's decision log. A
-// dropped round must add none; reading the file is the only way to see "nothing
-// was recorded", because the in-memory last decision would be overwritten.
 func decisionLines(t *testing.T, path string) int {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -140,19 +110,13 @@ func decisionLines(t *testing.T, path string) int {
 	return strings.Count(string(b), "\n")
 }
 
-// The cycle-state row is the only thing that stops a restart from reopening a
-// closed pressure cycle, so a failed write must be visible: the round itself did
-// its work, the decision carries the error, and the live activity stays blocked
-// instead of falling back to the ordinary idle line.
 func TestCycleStateWriteFailureIsVisible(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, state.New(filepath.Join(t.TempDir(), "state.md")), "")
 	r.ModelName, r.ContextWindow = "fixture", 1000000
-	r.lastContext = 100000 // below the handoff band: an ordinary round
+	r.lastContext = 100000
 	r.Session = func() RoundContext { return RoundContext{Resume: true} }
 	r.Commander = func(context.Context, string, bool) (RoundResult, error) {
-		// The harness reports a run row the ledger does not have, so the cycle
-		// state cannot be recorded on it.
 		return RoundResult{ContextTokens: 100000, RunID: "run_missing"}, nil
 	}
 	d := r.Run(context.Background(), "manual", true)
@@ -167,8 +131,6 @@ func TestCycleStateWriteFailureIsVisible(t *testing.T) {
 	}
 }
 
-// The pressure-cycle state rides the round row, so restart recovery does not
-// depend on the in-memory flag surviving the process.
 func TestVerifiedHandoffPersistsTheCycleState(t *testing.T) {
 	st := newStore(t)
 	r, tr := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), true)
@@ -186,8 +148,6 @@ func TestVerifiedHandoffPersistsTheCycleState(t *testing.T) {
 	}
 }
 
-// Without a valid receipt the cycle never closed: no follow-up round is owed,
-// the next wake must be the retry/first ordinary round instead.
 func TestHandoffWithoutReceiptSchedulesNoFollowUp(t *testing.T) {
 	st := newStore(t)
 	r, tr := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), false)
@@ -203,9 +163,6 @@ func TestHandoffWithoutReceiptSchedulesNoFollowUp(t *testing.T) {
 	}
 }
 
-// The wake must go through the real loop, not only sit in the channel: the
-// handoff round ends, the loop debounces, and the forced continuation round
-// runs by itself. Exactly two rounds, never a third.
 func TestLoopRunsTheHandoffContinuationAutomatically(t *testing.T) {
 	st := newStore(t)
 	r := NewRunner(st, state.New(filepath.Join(t.TempDir(), "state.md")), "")
@@ -258,9 +215,6 @@ func TestLoopRunsTheHandoffContinuationAutomatically(t *testing.T) {
 	}
 }
 
-// A restart after a cycle that closed with a verified handoff must not reopen
-// it: the resumed session is still near the handoff line, but the note is
-// already current, so the first round has to work instead of handing off.
 func TestSeedContextKeepsAClosedPressureCycle(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddGoal(model.Goal{Statement: "open goal"}); err != nil {
@@ -297,7 +251,6 @@ func TestSeedContextKeepsAClosedPressureCycle(t *testing.T) {
 	}
 }
 
-// The counterpart: an open cycle still gets its handoff round after a restart.
 func TestSeedContextKeepsAnOpenPressureCycle(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddGoal(model.Goal{Statement: "open goal"}); err != nil {

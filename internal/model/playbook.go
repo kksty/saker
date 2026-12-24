@@ -7,10 +7,6 @@ import (
 	"strings"
 )
 
-// FactIndex is the one place a fact-id index is built for playbook provenance.
-// Callers must not keep their own map: two indexes over different snapshots
-// would let the "[确认]" label and the recall gate answer differently for the
-// same row.
 func FactIndex(facts []Fact) map[string]Fact {
 	index := make(map[string]Fact, len(facts))
 	for _, f := range facts {
@@ -19,13 +15,6 @@ func FactIndex(facts []Fact) map[string]Fact {
 	return index
 }
 
-// CanonicalPlaybookText is the formatting layer of the content version. It
-// unifies line endings, collapses each line's whitespace runs and drops blank
-// lines, so reflowing a paragraph or changing CRLF/LF does not count as a new
-// assertion. It deliberately does not fold Unicode composition (the module has
-// no normalisation dependency): two byte-different spellings of the same text
-// hash differently, which can only make an edit look substantive — it can never
-// let a changed assertion pass as the old one.
 func CanonicalPlaybookText(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
@@ -40,10 +29,6 @@ func CanonicalPlaybookText(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// PlaybookContentDigest is the canonical identity of the asserted content:
-// applicability (When), body (Doc) and result (Outcome), each normalised by
-// CanonicalPlaybookText. Tags are not part of the assertion (they classify, not
-// claim), which is why re-tagging never invalidates a confirmation.
 func PlaybookContentDigest(when, doc, outcome string) string {
 	h := sha256.New()
 	for _, part := range []string{CanonicalPlaybookText(when), CanonicalPlaybookText(doc), strings.TrimSpace(outcome)} {
@@ -53,16 +38,10 @@ func PlaybookContentDigest(when, doc, outcome string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// ContentDigest is the digest of the row's current content.
 func (p Playbook) ContentDigest() string {
 	return PlaybookContentDigest(p.When, p.Doc, p.Outcome)
 }
 
-// SourceProblem is the single provenance predicate: it returns the first reason
-// a playbook's sources cannot support the "confirmed" label, or "" when every
-// source qualifies. Checks run in order: source missing, bound claim version
-// match, fact kind (notes cannot confirm), original evidence present, and not
-// withdrawn or rejected.
 func (p Playbook) SourceProblem(facts map[string]Fact) string {
 	for _, id := range p.FromFactIDs {
 		f, ok := facts[id]
@@ -89,20 +68,8 @@ func (p Playbook) SourceProblem(facts map[string]Fact) string {
 	return ""
 }
 
-// ContentProblem is the content half of the same predicate: it returns "" when
-// the newest confirmation receipt was written for the row's current content, or
-// the reason the receipt belongs to older content.
-//
-// Legacy compatibility: receipts written before content versioning carry no
-// ContentHash. The row's ContentVersion is 0 until the new write path performs a
-// substantive rewrite, so a legacy receipt is accepted as bound to the current
-// content (the source rule still decides); once the content has been rewritten
-// under versioning while the newest receipt is still unbound, the receipt can no
-// longer cover it and the row is reported as unconfirmed.
 func (p Playbook) ContentProblem() string {
 	if len(p.Confirmations) == 0 {
-		// A row declared before receipts existed has nothing to compare; its
-		// sources remain the only available evidence.
 		return ""
 	}
 	last := p.Confirmations[len(p.Confirmations)-1]
@@ -118,11 +85,6 @@ func (p Playbook) ContentProblem() string {
 	return ""
 }
 
-// WithSourceState annotates a copy with the read-side judgement. The stored
-// Status is the writer's declaration and is never rewritten; SourceChanged and
-// ContentChanged say that a stored confirmation no longer rests on the current
-// claims or on the current content. Both are computed here so every reader (the
-// console list, the brief, recall, the detail page) reaches the same answer.
 func (p Playbook) WithSourceState(facts map[string]Fact) Playbook {
 	p.SourceChange = p.SourceProblem(facts)
 	p.SourceChanged = p.SourceChange != "" && p.Status == PlaybookConfirmed
@@ -131,13 +93,6 @@ func (p Playbook) WithSourceState(facts map[string]Fact) Playbook {
 	return p
 }
 
-// Confirmed is the only reading of the confirmation label. Status records what
-// the writer declared; it is never the answer by itself. A confirmed label needs
-// a non-empty provenance, every source to pass SourceProblem, and the newest
-// confirmation receipt to be bound to the current content version and digest.
-// Everything is re-derived on every read: a source withdrawn or corrected
-// afterwards downgrades the row without rewriting it, and re-citing the source
-// at its current claim version (with the same content) restores it.
 func (p Playbook) Confirmed(facts map[string]Fact) bool {
 	return p.Status == PlaybookConfirmed && len(p.FromFactIDs) > 0 && p.SourceProblem(facts) == "" && p.ContentProblem() == ""
 }

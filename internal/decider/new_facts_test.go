@@ -8,11 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A withdrawn row remains in ListFacts for audit but is excluded from
-// board.Facts.Total. The old NewFacts calculation subtracted only the active
-// total, so every historical withdrawal looked like a new fact on every round
-// (and kept the commander's "no action/wake" accounting from noticing a quiet
-// round). The raw pre-round count is Total + Withdrawn.
 func TestNewFactsCountsAddedRowsNotHistoricalWithdrawals(t *testing.T) {
 	st := newStore(t)
 	if _, err := st.AddFact(model.Fact{Kind: "note", Title: "保留的记录"}); err != nil {
@@ -36,8 +31,6 @@ func TestNewFactsCountsAddedRowsNotHistoricalWithdrawals(t *testing.T) {
 	r.Commander = func(context.Context, string, bool) (RoundResult, error) {
 		calls++
 		if calls == 2 {
-			// The round itself records a new fact; NewFacts counts rows added
-			// during the round, not rows that were already in the board.
 			if _, err := st.AddFact(model.Fact{Kind: "note", Title: "本轮新记录"}); err != nil {
 				t.Errorf("add fact in round: %v", err)
 			}

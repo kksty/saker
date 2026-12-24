@@ -13,10 +13,6 @@ import {
 } from '../src/lib/ioa.ts'
 import type { IOARecord, Participant } from '../src/lib/types.ts'
 
-// The fixtures below mirror the shapes a portal run produces: the
-// commander talks through the control plane (empty envelope source, `[collab]`
-// prelude), while intents answer through their own harness session and the
-// reply's IOA target is the control plane's node.
 const people: Participant[] = [
   { id: 'commander', kind: 'commander', title: '指挥官', contactable: true },
   { id: 'pt_in_a484fc1d', kind: 'intent', intent_id: 'in_a484fc1d', title: '侦察与资产测绘：portal.example', status: 'done', contactable: false },
@@ -130,7 +126,6 @@ test('the commander message resolves to 指挥官 and its session, not to 未提
 })
 
 test('a raw row displays the IOA sender independently of its envelope address and role claim', () => {
-  // A message header and envelope can both name a role or node supplied by its sender.
   const view = describeRecord({
     ...commanderSay,
     sender: 'observed',
@@ -238,17 +233,10 @@ test('labels and short ids stay honest', () => {
   assert.equal(eventLabel('custom.event'), 'custom.event')
   assert.equal(messageKindLabel('say'), '现场发言')
   assert.equal(messageKindLabel('question'), '提问')
-  // Operator-request messages are named instead of being rendered as raw
-  // protocol tokens.
   assert.equal(messageKindLabel('operator_request_resolved'), '请求处理结果')
   assert.equal(messageKindLabel('weird'), 'weird')
 })
 
-// ---- console-delivered headers -------------------------------------------
-// The raw view used to parse only `[collab]`. A console delivery is formatted by
-// mailbox.go as `[消息] from=…（origin note） kind=… message_id=…`, and a notice as
-// `[机械通知] fact=… vN message_id=…`; without parsing them the sender and the
-// ledger message id stayed inside the prose.
 const consoleDelivery: IOARecord = {
   seq: 20,
   ioa_message_id: 'c0ffee',
@@ -277,7 +265,6 @@ const noticeRecord: IOARecord = {
 test('a console [消息] header is split into fields, note and body', () => {
   const parsed = parseRecordText(consoleDelivery.content!.text as string)
   assert.equal(parsed.header?.form, 'inbox')
-  // The origin note is bracketed after from=; it must not become part of the id.
   assert.equal(parsed.header?.from, 'operator')
   assert.equal(parsed.header?.kind, 'say')
   assert.equal(parsed.header?.messageId, 'm_30')

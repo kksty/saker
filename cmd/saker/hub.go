@@ -1,9 +1,3 @@
-// The hub is the instance: it owns the open projects, builds one API server and
-// one decider per project, and routes /p/<id>/ to the right one.
-//
-// Routing is a plain handler rather than a registered ServeMux tree so that a
-// project created at runtime is reachable immediately, without mutating a live
-// mux.
 package main
 
 import (
@@ -48,54 +42,32 @@ import (
 )
 
 type hubConfig struct {
-	DataDir string
-	Nodes   *node.Registry
-	// APIBase is this console's own URL. The commander session calls the
-	// control-plane API with it (D78).
-	APIBase string
-	// ConsoleToken is the operator's login token. The local host does not get
-	// it: saker derives the scoped agent token from it and puts that in the
-	// host environment instead, so no harness session (commander or executor)
-	// can reach the operator-only routes (D109).
+	DataDir      string
+	Nodes        *node.Registry
+	APIBase      string
 	ConsoleToken string
-	// Collab issues the per-run participant tokens. It is process-local: a
-	// token belongs to a live run, and a restart ends that run.
-	Collab *collab.Registry
-	// SessionEnv is the path to the shell init the host sessions source
-	// (BASH_ENV/ENV). It has no credential: it exports the caller's own token
-	// from its case directory at shell start.
-	SessionEnv string
-	// LocalHost is the `aiscan web` this process started. A settings change
-	// restarts it so the local node picks up the new model without a saker restart.
-	LocalHost *host.Host
+	Collab       *collab.Registry
+	SessionEnv   string
+	LocalHost    *host.Host
 
-	// IOA tails the local host's IOA space and stores v1 application records
-	// for the console. It is read-only and optional (nil when not started).
-	IOA         *ioa.Observer
-	Timeout     time.Duration
-	MaxEvidence int
-	Scope       string
-	Skills      []string
-	SkillsDir   string
-	MaxRuns     int
-	// MaxWorkers caps live intent runs across all projects (0 = uncapped):
-	// the instance-wide counterpart of a per-project run cap (docs/17 §3.5).
-	MaxWorkers  int
-	IdleTimeout time.Duration
-	KB          *kb.Library
-	KBDir       string
-	Debounce    time.Duration
-	Heartbeat   time.Duration
-	// RoundTimeout bounds one commander round's wall clock (0 = unbounded): the
-	// wake loop serves rounds one at a time, so a round that never ends queues
-	// every decision behind it (D91).
+	IOA            *ioa.Observer
+	Timeout        time.Duration
+	MaxEvidence    int
+	Scope          string
+	Skills         []string
+	SkillsDir      string
+	MaxRuns        int
+	MaxWorkers     int
+	IdleTimeout    time.Duration
+	KB             *kb.Library
+	KBDir          string
+	Debounce       time.Duration
+	Heartbeat      time.Duration
 	RoundTimeout   time.Duration
 	NoDecider      bool
 	DefaultProject string
 }
 
-// kit is one project's runtime: its server, its routes, its decider and the
-// switch that stops all of them when the project is deleted.
 type kit struct {
 	recoveryErr error
 	proj        *project.Project
@@ -106,53 +78,31 @@ type kit struct {
 }
 
 type hub struct {
-	auxiliaryGate *executor.Gate
-	cfg           hubConfig
-	mgr           *project.Manager
-	ctx           context.Context
-	settings      *settings.Store
-	pocs          *pocs.Store
-	vulns         *vulnlib.Library
-	// vulnQuarantine is the index this start moved aside because it could not be
-	// parsed (startup, not a live failure). It is served with the project index
-	// so the console can say it; nil means this start quarantined nothing.
+	auxiliaryGate  *executor.Gate
+	cfg            hubConfig
+	mgr            *project.Manager
+	ctx            context.Context
+	settings       *settings.Store
+	pocs           *pocs.Store
+	vulns          *vulnlib.Library
 	vulnQuarantine *vulnQuarantine
 	static         http.Handler
-	// probe answers "is this node actually reachable" for the 态势 page; it is
-	// cached for a few seconds.
-	probe *nodeProber
-	// egress answers "can this machine still get out through the saved tool
-	// egress" for the settings page. It runs a throwaway scan process with a
-	// probe-only document and caches the result; nil means every probe is an
-	// error the page reports, never a red light.
-	egress *egressProber
+	probe          *nodeProber
+	egress         *egressProber
 
-	mu         sync.RWMutex
-	kits       map[string]*kit
-	dispatchMu sync.Mutex
-	// transferMu serialises export/import with project deletion. Export walks a
-	// quiesced directory and deletion removes it; running both at once would let
-	// each see a tree the other is changing.
-	transferMu sync.Mutex
-	// Runtime patches merge omitted fields with the last save. Keep the read,
-	// persistence and live concurrency update in the same critical section.
+	mu                sync.RWMutex
+	kits              map[string]*kit
+	dispatchMu        sync.Mutex
+	transferMu        sync.Mutex
 	runtimeSettingsMu sync.Mutex
 	settingsApplyMu   sync.Mutex
 
-	// ioaClients are per host: the embedded IOA server is on the same endpoint
-	// as AOP, but its space/sender/target ids are resolved lazily and cached.
-	ioaMu      sync.Mutex
-	ioaClients map[string]*ioa.Client
-	ioaSources map[string]*ioa.Observer
-	ioaChanges ioaChangeSignal
-	// nativeScopeBuilds counts snapshotNativeScopes calls: observation for the
-	// projection-cost test, which pins one participant-map build per console
-	// page instead of one per record.
+	ioaMu             sync.Mutex
+	ioaClients        map[string]*ioa.Client
+	ioaSources        map[string]*ioa.Observer
+	ioaChanges        ioaChangeSignal
 	nativeScopeBuilds atomic.Int64
 
-	// modelLimits is what the last /api/models probe learned about each model's
-	// max_output_tokens. It exists so a saved max_tokens is clamped to what the
-	// model actually accepts; an empty map simply means "not detected yet".
 	modelLimitsMu                        sync.Mutex
 	modelLimitsBase, modelLimitsProvider string
 	modelLimits                          map[string]int
@@ -160,10 +110,6 @@ type hub struct {
 
 func newHub(ctx context.Context, cfg hubConfig, mgr *project.Manager,
 	st *settings.Store, lib *pocs.Store, vulns *vulnlib.Library) *hub {
-	// The review/report gate is instance-wide and its capacity is a persisted
-	// runtime setting. It is created once here and only resized afterwards: the
-	// verifier and report generators capture the pointer, so replacing it on a
-	// settings save would keep routing new work through the old gate.
 	auxCapacity := 1
 	if st != nil {
 		auxCapacity = st.RuntimeSettings().AuxiliaryConcurrency
@@ -185,8 +131,6 @@ func newHub(ctx context.Context, cfg hubConfig, mgr *project.Manager,
 	}
 }
 
-// egressDocument guards the nil store: a hub built without settings (tests,
-// fleet-only starts) still serves a page that reports the probe as unavailable.
 func egressDocument(st *settings.Store) func() ([]byte, error) {
 	if st == nil {
 		return nil
@@ -194,7 +138,6 @@ func egressDocument(st *settings.Store) func() ([]byte, error) {
 	return st.EgressProbeDocument
 }
 
-// Limits belong to a particular gateway. A refresh can also remove a cap.
 func (h *hub) rememberModelLimits(m settings.Model, limits map[string]int) {
 	h.modelLimitsMu.Lock()
 	defer h.modelLimitsMu.Unlock()
@@ -202,9 +145,6 @@ func (h *hub) rememberModelLimits(m settings.Model, limits map[string]int) {
 	h.modelLimits = limits
 }
 
-// clampMaxTokens applies the model's upper bound to an explicitly configured
-// max_tokens. Zero means "not set" and stays zero: the harness/provider default
-// then applies, which is already within the model's limit.
 func (h *hub) clampMaxTokens(m settings.Model) settings.Model {
 	h.modelLimitsMu.Lock()
 	defer h.modelLimitsMu.Unlock()
@@ -219,51 +159,24 @@ func (h *hub) clampMaxTokens(m settings.Model) settings.Model {
 	return m
 }
 
-// start builds every project that exists at boot.
-//
-// A project that was running when the previous process died comes up paused: the
-// crash sweep inside attachState must converge the dead runs before any work can
-// start. Once that reconciliation is done, attachBoot hands the restart-caused
-// pause to the watchdog recovery, which clears it and continues the project on its
-// own; an explicit pause (operator, commander stop, completion stand-by, or a
-// cause-less pause) is a decision and stays paused until the operator resumes it.
 func (h *hub) start() {
 	for _, p := range h.mgr.All() {
 		h.attachBoot(p)
 	}
 }
 
-// attachBoot is the boot path: it persists the default-paused state first, builds
-// the runtime from it, then lets the recovery clear the pauses that a crash
-// created.
 func (h *hub) attachBoot(p *project.Project) *kit {
-	// A cause persisted before the restart still owns the classification: the
-	// forced boot pause must not rewrite "commander requested stop" into the
-	// manual-pause default. A project that was running at boot gets the restart
-	// cause, which is what actually happened — not a manual pause nobody made.
 	wasPaused := p.IsPaused()
 	if !wasPaused {
 		if err := p.SetPausedWithKind(true, project.PauseKindRestart); err != nil {
 			log.Printf("project %s: 无法持久化启动暂停状态：%v（本进程仍按暂停启动，恢复后重写）", p.ID, err)
 		}
 	}
-	// The boot reason is the persisted cause's own sentence, not a fixed one: the
-	// console shows this prose on the first screen ("why is it stopped"), so a
-	// commander stop must not come back as a restart and a cause-less pause must
-	// not come back as either. Only an empty kind — which this boot never writes
-	// — falls back to "no recorded cause".
 	kind := p.PauseKindOf()
 	k := h.attachState(p, true, pauseKindReason(kind))
-	// Re-apply the persisted cause to the runtime classifier: the console's pause
-	// badge and append-and-continue both switch on the machine code.
 	if kind != "" {
 		k.srv.RestorePauseKind(kind)
 	}
-	// Recover ran inside attachState, so the orphan rows are already converged.
-	// Only a project that was running (or carried last boot's restart marker) is
-	// recovered by the watchdog; everything else keeps its pause. A failed boot
-	// pause write leaves kind empty, but "it was running before this process
-	// started" is itself the restart evidence, so classify the runtime first.
 	if !wasPaused || kind == project.PauseKindRestart {
 		k.srv.RestorePauseKind(project.PauseKindRestart)
 		if k.recoveryErr == nil {
@@ -273,9 +186,6 @@ func (h *hub) attachBoot(p *project.Project) *kit {
 	return k
 }
 
-// Persisted pause causes (internal/project.Manifest.PauseKind): the hub maps the
-// stored machine code to the same operator-facing wording the live pause paths
-// use; a restart must not change why the project says it is paused.
 const (
 	pauseKindCompletionStandby = project.PauseKindCompletionStandby
 	pauseKindCommanderStandby  = project.PauseKindCommanderStandby
@@ -288,26 +198,16 @@ func pauseKindReason(kind string) string {
 	case pauseKindCompletionStandby:
 		return "目标已完成，项目待命：新增目标或点「继续项目」后恢复派发"
 	case project.PauseKindRestart:
-		// The recovery normally clears this pause before the console is served;
-		// the sentence stays because a failed manifest write can leave it behind
-		// for the operator to resolve.
 		return "控制面重启：对账后自动恢复；若仍暂停，确认现场后点「继续项目」"
 	case project.PauseKindNotStarted:
-		// 只创建: nobody stopped a running engagement — it was chartered and
-		// deliberately left dormant. The way out is the explicit start.
 		return "新建项目尚未开始：点「继续项目」让指挥官跑第一轮"
 	case "", "unrecorded":
-		// No stored cause: a manifest written before the codes existed. Saying
-		// "the operator paused it" would invent the one fact we do not have.
 		return "暂停原因未记录：确认现场后点「继续项目」"
 	default:
 		return "已暂停（原因码 " + kind + "）：确认现场后点「继续项目」"
 	}
 }
 
-// attach builds a project's runtime from the manifest pause state. Runtime
-// creation (create project, re-open after edits) keeps that state; only the
-// boot path (attachBoot) forces a pause.
 func (h *hub) attach(p *project.Project) *kit {
 	paused := p.IsPaused()
 	kind := ""
@@ -318,18 +218,12 @@ func (h *hub) attach(p *project.Project) *kit {
 	}
 	k := h.attachState(p, paused, reason)
 	if paused {
-		// Re-apply the persisted cause to the runtime classifier: the console's
-		// pause badge and append-and-continue switch on it, never on the prose.
 		k.srv.RestorePauseKind(kind)
 	}
 	return k
 }
 
 func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *kit {
-	// Each project gets its own context so a delete can stop its decider and
-	// watchers without touching its siblings. A hub built without a parent
-	// context (tests construct the struct directly) still needs a cancellable
-	// child; nil would panic inside context.WithCancel.
 	parent := h.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -343,15 +237,9 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	if h.cfg.Nodes != nil {
 		srv.LocalNode = h.cfg.Nodes.LocalID()
 	}
-	// Degraded start (D101): the console is allowed to run while the local
-	// host's provider never initialized; dispatch to that host is refused until
-	// it is ready (a settings save revives it).
 	if h.cfg.LocalHost != nil {
 		srv.LocalHostStatus = h.cfg.LocalHost.Status
 		srv.LocalBinaryPaths = h.cfg.LocalHost.BinaryPaths
-		// One peak-memory record per settled run: the only way to name a
-		// multi-GiB child process (a PoC interpreter) after the fact. Bookkeeping
-		// only — nothing is capped or killed (internal/api/proc_peak.go).
 		srv.ChildPeaks = h.cfg.LocalHost.ChildPeakRSS
 	}
 	srv.Collab = h.cfg.Collab
@@ -360,18 +248,9 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		srv.ModelSettings = func() (string, string, int) { m := h.settings.Effective(); return m.Provider, m.Model, m.ContextWindow }
 	}
 
-	// Secret redaction backstop: the gateway key, historic keys and
-	// the console token are replaced with *** at the journal/pulse write points.
-	// The harness reads provider config from the environment (host env is needed
-	// for that), so the secret does reach the host process; the run journal and
-	// ledger must not keep a copy of it.
 	srv.Secrets = func() []string {
 		var out []string
 		if token := strings.TrimSpace(h.cfg.ConsoleToken); token != "" {
-			// The console token is the instance credential; it stays out of run
-			// journals. Harness sessions no longer inherit a derived token (each
-			// gets its own per-run credential in its case), so there is no second
-			// static secret to redact here.
 			out = append(out, token)
 		}
 		if h.settings != nil {
@@ -391,26 +270,15 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	srv.Description = p.DescriptionText()
 	srv.Scope = h.scopeOf(p)
 	srv.APIBase = h.cfg.APIBase
-	// say is a host-side delivery: the harness already has the inbox, IOA is
-	// just its HTTP face. An audit-only or IOA-less host leaves this nil and
-	// the API returns 503 instead of pretending it can interrupt.
 	srv.Say = func(ctx context.Context, in model.Intent, sess aopexec.SessionInfo, text string, interrupt bool, meta api.DeliveryMeta) (string, error) {
 		return h.say(ctx, p, in, sess, text, interrupt, "", false, nil, "", meta)
 	}
-	// SayEvent carries the message's stable event id into the v1 envelope, so
-	// a retried delivery is deduped by identity instead of by retry count.
 	srv.SayEvent = func(ctx context.Context, in model.Intent, sess aopexec.SessionInfo, text string, interrupt bool, eventID string, meta api.DeliveryMeta) (string, error) {
 		return h.say(ctx, p, in, sess, text, interrupt, eventID, false, nil, "", meta)
 	}
-	// SayEventReply adds the IOA reply edge (refs.messages) when the ledger can
-	// name the IOA record this message answers. The edge is transport metadata,
-	// so event-id dedupe and the v1 envelope are unchanged.
 	srv.SayEventReply = func(ctx context.Context, in model.Intent, sess aopexec.SessionInfo, text string, interrupt bool, eventID, replyTo string, meta api.DeliveryMeta) (string, error) {
 		return h.say(ctx, p, in, sess, text, interrupt, eventID, false, nil, replyTo, meta)
 	}
-	// A result message with a chain becomes a task.result record instead of a
-	// plain message: the chain is what lets the harness reject cycles and what
-	// the observer uses for cross-restart dedupe.
 	srv.SayResult = func(ctx context.Context, in model.Intent, sess aopexec.SessionInfo, text, eventID string, chain []string, meta api.DeliveryMeta) (string, error) {
 		return h.say(ctx, p, in, sess, text, false, eventID, true, chain, "", meta)
 	}
@@ -421,16 +289,11 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		srv.Ingest.MaxEvidence = h.cfg.MaxEvidence
 	}
 
-	// The verifier and the report generator both re-run a harness in the
-	// project's own workspace, so they are per project: a report must never
-	// read another engagement's evidence (D7, D26). They go through the same
-	// node router as intents — the run records Purpose, not a fake node id.
 	if h.cfg.Nodes != nil {
 		admitAuxiliary := func(ctx context.Context) (func(), error) {
 			return h.auxiliaryGate.Acquire(ctx)
 		}
 		vExec := srv.DefaultModelExecutor(h.cfg.Nodes.Executor(h.cfg.Timeout))
-		// The verifier handles operator-initiated verification runs on demand.
 		vf := verifier.New(p.Store, vExec, p.CaseDir)
 		vf.ScopeFor = srv.Constraints
 		vf.Admit = admitAuxiliary
@@ -438,27 +301,11 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		vf.Timeout = h.cfg.Timeout
 		vf.Skills = h.cfg.Skills
 		vf.Track = srv.TrackReviewRun
-		// The review is a run like any other: it writes the same event journal,
-		// so the console can show what it executed and what it cost (D138).
 		vf.Log = srv.OpenPurposeRunLog
-		// The reviewer's injection boundary gets the same journal anchor as the
-		// dispatcher's and the commander's: section name plus byte count, never
-		// the text, so an audit can tell which version of the paragraph that
-		// review read.
 		vf.NoteInjected = func(runID, section string, n int) {
 			srv.NoteInjected(runID, "boundary", "", n, section)
 		}
-		// A review must run where the finding was seen; the default node is a
-		// fallback for facts whose origin run is gone (docs/14).
 		vf.NodeFor = func(f model.Fact) string { return h.factNode(p, f) }
-		// A review runs in a fresh, empty directory, so the proof paths in its
-		// brief point at bytes it cannot open. Give it the project's read-only
-		// surface instead of copying evidence into the run: the registry mints a
-		// credential bound to this project and this run, and the console gate
-		// admits only facts/evidence/run-events reads with it (auth.go
-		// verifierReadAllowed). Without a registry there is no credential, and the
-		// reviewer falls back to the host's own tools — the same shape a project
-		// with collaboration disabled already has.
 		if h.cfg.Collab != nil {
 			vf.IssueRead = func(runID string) (verifier.ReadCredential, error) {
 				token, err := h.cfg.Collab.IssueReadOnly(p.ID, runID)
@@ -469,7 +316,6 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 			}
 			vf.ReleaseRead = h.cfg.Collab.RevokeRun
 		}
-		// Verifier is built for operator-triggered manual fact verification.
 		srv.Verifier = vf
 		srv.Reports = &report.Generator{
 			ScopeFor: srv.ReportScope,
@@ -480,11 +326,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 			Scope:    srv.Constraints(),
 			Timeout:  h.cfg.Timeout,
 			Track:    srv.TrackPurposeRun,
-			// The writing pass is journaled too; it is the most expensive step of
-			// delivery, so it deserves the same audit trail (D138).
-			Log: srv.OpenPurposeRunLog,
-			// Writing the report is a control-plane task; it follows the
-			// project default rather than a single fact's origin.
+			Log:      srv.OpenPurposeRunLog,
 			NodeFor: func() string {
 				if h.cfg.Nodes == nil {
 					return ""
@@ -497,10 +339,6 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		}
 	}
 
-	// Every vuln fact is mirrored into the instance library the moment it is
-	// written (D34). Reviews are append-only records that no longer touch the
-	// fact, so the same mirror runs from its own hook: a verdict still reaches
-	// the library without a second write path.
 	p.Store.OnFact(func(f model.Fact, uris []string) {
 		h.recordVuln(p, f, uris)
 	})
@@ -523,39 +361,20 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 
 	k := &kit{proj: p, srv: srv, mux: mux, cancel: cancel}
 
-	// IOA-native mail that was saved while a participant had no live run rides
-	// that participant's next prompt. The closure binds this kit: participant
-	// identity is project-scoped, and the hub may carry observations from
-	// several hosts.
 	srv.NativeInbox = func(participant, after string) ([]api.NativeMessage, error) {
 		return h.nativeInbox(k, participant, after)
 	}
 	srv.NativeMessageLookup = func(id string) (api.NativeMessage, bool) {
 		return h.lookupNativeMessage(k, id)
 	}
-	// Send-time IOA writes resolve the recipient through this project's session
-	// markers and runs; a producer that switched off the ledger message service
-	// needs exactly one transport. Only wired when this instance has the IOA
-	// observer that makes the written record readable again (native inbox and
-	// console projection both read it); without it the producer keeps the ledger
-	// path instead of writing a record nobody can consume.
 	if h.cfg.IOA != nil {
 		srv.PostMessage = func(ctx context.Context, req api.PostMessageRequest) (string, error) {
 			return h.postMessage(ctx, k, req)
 		}
 	}
 
-	// One decider per project. It reads only its own ledger, so two
-	// engagements cannot see each other's facts or intents (D33). Post-handoff
-	// session rotation is built in (P0-8, D80): a valid handoff receipt closes
-	// the pressure cycle and the next round opens a fresh commander session from
-	// the note + board, so a long engagement never keeps paying for a 85-100%
-	// context. There is no switch to turn it off.
 	if !h.cfg.NoDecider {
 		r := decider.NewRunner(p.Store, srv.State, p.DecisionsPath())
-		// The documents are read live by every round (see decider.Runner.Docs):
-		// a brief/constraint/goal edit reaches the next round without a restart,
-		// and the commander reads the same source as the executor brief.
 		r.Docs = srv.CommanderDocs
 		r.ModelName = h.modelName()
 		r.ContextWindow = srv.ModelContext()
@@ -570,14 +389,8 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 			if h.cfg.Nodes == nil || h.cfg.Nodes.LocalID() == "" {
 				return errors.New("本机执行宿主未配置，无法派发")
 			}
-			// A degraded local host (D101) would fail every run in
-			// milliseconds; don't let the decider dispatch into it.
 			return srv.CheckCommanderHost()
 		}
-		// The commander round runs inside the harness, in a session that keeps
-		// its own context (D78). The round hands it the new board and how full
-		// that session is; at 85% it becomes a handoff round (D80). The session
-		// acts through the control-plane API.
 		r.Commander = func(ctx context.Context, round string, resume bool) (decider.RoundResult, error) {
 			res, acts, err := srv.StartCommander(ctx, round, resume)
 			return decider.RoundResult{
@@ -589,22 +402,10 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 				Compacted:     res.Compacted,
 			}, err
 		}
-		// The runner cannot know whether the AOP session still exists; the API
-		// answers with the same executor.CanResume StartCommander uses, so the
-		// prompt only injects the whole note when the memory is really gone
-		// (D89).
 		r.Session = srv.CommanderRoundContext
-		// The capacity line comes from the lifecycle, the same accessor dispatch
-		// admission compares against. Reading it through the server (not a copy
-		// taken here) keeps a project-limit edit visible on the next round.
 		if srv.Lifecycle != nil {
 			r.Capacity = srv.Lifecycle.ProjectCapacity
 		}
-		// A finished engagement pauses itself. Waiting for the operator to notice
-		// an idle commander kept the header button on 「暂停项目」 after every goal
-		// was met (and let heartbeats keep waking for nothing); this flips the
-		// project to paused with a reason that says it was completion, not the
-		// operator. New work still needs an explicit 「继续项目」.
 		r.Settled = func() {
 			srv.AutoPause("目标已完成：项目自动暂停；新增工作后点「继续项目」重新派发")
 		}
@@ -623,7 +424,6 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		k.dec = r
 	}
 
-	// Complete recovery before making the runtime available through hub routes.
 	if n, err := srv.Recover(); err != nil {
 		k.recoveryErr = err
 		log.Printf("project %s: 对账失败，已处理 %d 条运行：%v", p.ID, n, err)
@@ -641,9 +441,6 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	return k
 }
 
-// factNode is where the fact was observed: the node of the run behind its
-// evidence, else the intent's last run. Empty means the origin is unknown, and
-// the verifier falls back to the default node.
 func (h *hub) factNode(p *project.Project, f model.Fact) string {
 	for _, id := range f.EvidenceIDs {
 		e, ok := p.Store.EvidenceByID(id)
@@ -662,23 +459,12 @@ func (h *hub) factNode(p *project.Project, f model.Fact) string {
 	return ""
 }
 
-// recordVuln copies the evidence into the library and upserts the entry. It is
-// called from the store hook, outside the store lock.
 func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	if f.Kind != "vuln" {
 		return
 	}
 	kept, dropped := h.vulns.KeepEvidence(p.ID, p.CaseDir, uris)
 	in, _ := p.Store.GetIntent(f.IntentID)
-	// The library outlives the project, so it carries the proof mode and the
-	// judgment bound to the assertion it mirrors: after a delete there is no
-	// ledger left to ask (D105). Only a judgment whose ClaimVersion and ClaimHash
-	// match this fact's current assertion is copied; a judgment of an older
-	// assertion and a review attempt (model.ReviewKindAttempt) are not. When no
-	// judgment is bound to the current assertion, Review stays nil rather than
-	// borrowing the newest record of another version. The binding fields are
-	// copied too, so old library entries without them read as unknown, never as
-	// current.
 	var review *vulnlib.Review
 	if r, ok := model.LatestReviewForClaim(f, p.Store.Reviews(f.ID)); ok {
 		review = &vulnlib.Review{
@@ -717,13 +503,6 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	}
 }
 
-// backfill mirrors vulns that were declared before the library existed (or
-// before this process started). Upsert is idempotent, so running it at every
-// start is safe. For an existing project it recomputes the review binding from
-// the current ledger (clearing a review of an older assertion); orphaned library
-// entries belong to no project and are left as stored, with their binding
-// fields unchanged, so old entries stay "unknown" rather than being guessed as
-// current.
 func (h *hub) backfill(p *project.Project) {
 	db := p.Store.Snapshot()
 	for _, f := range db.Facts {
@@ -746,10 +525,6 @@ func (h *hub) kit(id string) *kit {
 	return h.kits[id]
 }
 
-// globalRunning sums live intent runs across all projects for --max-workers.
-// It snapshots the kit list under the hub lock and asks each server with its
-// own store lock. Admission holds dispatchMu until the new run is durable, so
-// another project cannot consume the same capacity between count and claim.
 func (h *hub) globalRunning() int {
 	h.mu.RLock()
 	kits := make([]*kit, 0, len(h.kits))
@@ -773,30 +548,16 @@ func (h *hub) scopeOf(p *project.Project) string {
 	return h.cfg.Scope
 }
 
-// say delivers one operator/commander message into the live AOP session of an
-// intent. It refuses a marker that points at another host or agent: sending the
-// note to the wrong machine is worse than failing loudly (D69).
-//
-// replyTo, when set, is the IOA message id this note answers; it becomes the
-// record's refs.messages edge. The edge is optional metadata: the caller falls
-// back to a plain event when it cannot prove one. meta is the sender
-// attribution; the IOA record has no source session for a proxied message, so it
-// rides in the record's non-protocol content fields for the projection.
 func (h *hub) say(ctx context.Context, p *project.Project, in model.Intent, sess aopexec.SessionInfo, text string, interrupt bool, eventID string, taskResult bool, chain []string, replyTo string, meta api.DeliveryMeta) (string, error) {
 	if h.cfg.Nodes == nil {
 		return "", api.ErrSayUnavailable
 	}
 	attribution := ioa.MessageAttribution{From: meta.From, Kind: meta.Kind, FactRefs: meta.FactRefs, InReplyTo: meta.InReplyTo}
-	// The envelope source is the sender participant's sentinel: without it a
-	// harness reply targets the IOA node id and never reaches the commander or
-	// operator. The display attribution in content is unchanged.
 	projectID := ""
 	if p != nil {
 		projectID = p.ID
 	}
 	attribution.Source = senderSource(meta.From, projectID)
-	// A result message with a chain is a task.result record; everything else is
-	// a v1 message event.
 	send := func(spec node.Spec) (string, error) {
 		client := h.ioaFor(spec)
 		if taskResult {
@@ -853,8 +614,6 @@ func sameEndpoint(a, b string) bool {
 	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a), "/"), strings.TrimRight(strings.TrimSpace(b), "/"))
 }
 
-// modelName is the console-visible model from the active profile. The client
-// itself lives in the harness host; the control plane only needs the name.
 func (h *hub) modelName() string {
 	if h.settings != nil {
 		return h.settings.Effective().Model
@@ -862,12 +621,6 @@ func (h *hub) modelName() string {
 	return ""
 }
 
-// modelContext is the context budget the console measures live progress
-// against before the harness reports the model's resolved window: the active
-// harness profile's context_window, or 0 when the profile does not name one.
-// 0 means unknown, never a guessed default: readers that need a percentage
-// render unknown instead of inventing pressure. Once a run reports
-// usage.detail.context_window, the run's own value wins (D80).
 func (h *hub) modelContext() int {
 	if h.settings != nil {
 		if n := h.settings.Effective().ContextWindow; n > 0 {
@@ -877,7 +630,6 @@ func (h *hub) modelContext() int {
 	return 0
 }
 
-// defaultID is where "/" sends the browser.
 func (h *hub) defaultID() string {
 	if h.cfg.DefaultProject != "" && h.mgr.Get(h.cfg.DefaultProject) != nil {
 		return h.cfg.DefaultProject
@@ -891,8 +643,6 @@ func (h *hub) defaultID() string {
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/healthz":
-		// Liveness only, no instance data: a probe must not leak the ledger or
-		// the build. Version sits behind auth on /api/version.
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case r.URL.Path == "/api/version":
 		writeJSON(w, http.StatusOK, map[string]any{"version": buildVersion})
@@ -922,8 +672,6 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveKB(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/kb/"):
 		h.serveKBManagement(w, r)
-	// The global shell: projects, the vulnerability library, POCs and settings.
-	// It is an instance view, so it lives outside /p/<id>/.
 	case r.URL.Path == "/g" || strings.HasPrefix(r.URL.Path, "/g/"):
 		web.Index()(w, r)
 		return
@@ -934,17 +682,11 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/projects":
 		h.serveProjects(w, r)
 	case r.URL.Path == "/api/projects/import":
-		// Import is not a project id. It must be matched before the item route,
-		// which otherwise reads "import" as the id and answers 405.
 		h.importProject(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/projects/"):
 		h.serveProjectItem(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/exports/"):
 		h.serveExport(w, r)
-	// Instance-level vulnerability library routes are operator-only: session
-	// tokens (commander or executor) get 404 at the auth gateway (reads via
-	// agentRouteHidden default-deny, writes absent from sessionWriteRoutes),
-	// pinned by agent_surface_test.go.
 	case r.URL.Path == "/api/vulns":
 		h.vulns.ServeList(w, r)
 	case r.URL.Path == "/api/vulns/label":
@@ -956,13 +698,8 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/static/"):
 		h.static.ServeHTTP(w, r)
 	case r.URL.Path == "/":
-		// The landing page is the instance view; a project is entered from it.
 		http.Redirect(w, r, "/g/", http.StatusFound)
 	default:
-		// A project-scoped path reached the instance base. Naming the base beats
-		// a bare 404 that reads like "missing project", but the hint only makes
-		// sense for an /api/ path: an unknown page or asset is not a routing
-		// mistake the caller fixes by adding /p/<id>.
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			writeJSON(w, http.StatusNotFound, map[string]any{
 				"error": "项目接口在 /p/<项目>/api/... 下；实例级接口有 /api/projects、/api/vulns、/api/settings、/api/fleet、/api/kb 等",
@@ -973,9 +710,6 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// serveSettings is the instance-level model configuration. It edits the active
-// profile of the harness's own file (~/.cyber/cyber.yaml), so the value the
-// console shows is the value the harness, the REPL and every local run use.
 func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -988,17 +722,12 @@ func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
 			return
 		}
-		// Merge over the effective config, not just the file: a key that came
-		// from the environment must survive a save that leaves the field alone.
 		next := settings.ApplyView(h.settings.Effective(), in)
 		next = h.clampMaxTokens(next)
 		if err := next.Validate(); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		// Product sections (MCP/search) are validated before anything is
-		// persisted, so a bad alias cannot leave the model half of a combined
-		// save applied.
 		productIn := settings.ProductInput{SearchKey: in.SearchTavilyKey, ClearSearchKey: in.ClearSearchKey}
 		if in.McpServers != nil {
 			productIn.MCPServers = &in.McpServers
@@ -1012,16 +741,10 @@ func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		// Validate the merged host document before persisting anything: a legacy
-		// top-level product section would make the next host start fail with the
-		// harness's own "unknown configuration field".
 		if err := h.settings.ValidateRuntimeConfig(); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "宿主运行配置不可用：" + err.Error()})
 			return
 		}
-		// The scan capture retention budget is a startup setting too. Validate it
-		// (and detect a real change) before anything is written, so a rejected
-		// value cannot leave the model half of a combined save applied.
 		var trafficChanged bool
 		if in.TrafficBodyRetentionBytes != nil {
 			if err := h.settings.ValidateTrafficBodyRetention(*in.TrafficBodyRetentionBytes); err != nil {
@@ -1033,9 +756,6 @@ func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 			trafficChanged = desiredExplicit != current.Explicit || (desiredExplicit && *in.TrafficBodyRetentionBytes != current.Bytes)
 		}
 		before := h.settings.Effective()
-		// Save fills the runtime block from the stored file under writeMu, so this
-		// model-only save cannot clobber a concurrent PUT /api/runtime-settings
-		// with a snapshot taken before it (the value is a separate instance knob).
 		if err := h.settings.Save(settings.File{Model: next}); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -1052,15 +772,8 @@ func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		// Apply only a real change. The runtime yaml is regenerated by
-		// applyModelPath before any push, so the host's hot update and the file a
-		// later restart reads carry the same model connection and the same scan
-		// capture retention budget.
 		applied, requiresRestart, restartReason := "saved", false, ""
 		after := h.settings.Effective()
-		// traffic.body_retention_bytes is read by scan at process start: like the
-		// product sections it can never be hot-applied. A model change in the same
-		// save rides the restart instead of applying online first.
 		restartReasonText := ""
 		switch {
 		case productChanged && trafficChanged:
@@ -1089,16 +802,11 @@ func (h *hub) serveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// runtimeSettingsView is the console's read of the instance runtime knobs.
-// MaxAuxiliaryConcurrency is read-only metadata for the console's numeric input.
 type runtimeSettingsView struct {
 	AuxiliaryConcurrency    int `json:"auxiliary_concurrency"`
 	MaxAuxiliaryConcurrency int `json:"max_auxiliary_concurrency"`
 }
 
-// serveRuntimeSettings edits the instance-level knobs that live outside the
-// harness profile (auxiliary concurrency). It sits on the operator surface, not
-// under /p/<id>/: the gate is process-wide.
 func (h *hub) serveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 	if h.settings == nil || h.auxiliaryGate == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "运行时设置不可用：设置存储或并发闸门未初始化"})
@@ -1157,8 +865,6 @@ func (h *hub) serveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// runtimeSettingsView is the GET/PUT response: the effective values plus the
-// maximum a PUT may set.
 func (h *hub) runtimeSettingsView() runtimeSettingsView {
 	rt := h.settings.RuntimeSettings()
 	return runtimeSettingsView{
@@ -1167,9 +873,6 @@ func (h *hub) runtimeSettingsView() runtimeSettingsView {
 	}
 }
 
-// serveIOAEvents returns the observer's append-only v1 record log. It is an
-// instance view: IOA messages are addressed to sessions/tasks, not to a saker
-// project. Runtime lifecycle records are observations, never project facts.
 func (h *hub) serveIOAEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
@@ -1192,9 +895,6 @@ func (h *hub) serveIOAEvents(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.IOA != nil {
 		cursor = h.cfg.IOA.Cursor()
 	}
-	// The instance view is exactly where a record from another project shows
-	// up, so label every project's sessions; otherwise the console can only
-	// print an opaque session id next to the message.
 	sessions := make(map[string]string)
 	h.mu.RLock()
 	kits := make([]*kit, 0, len(h.kits))
@@ -1214,9 +914,6 @@ func (h *hub) serveIOAEvents(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// serveFleet is the 态势 page's single snapshot across every project. It is
-// built from the kits the hub already owns, so the page never fans out one
-// board request per project (and never shows N different "now"s).
 func (h *hub) serveFleet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
@@ -1243,40 +940,13 @@ func (h *hub) serveFleet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fleet.Build(time.Now(), sources, h.cfg.Nodes.Infos(), h.probe.Health(r.Context())))
 }
 
-// applyModel rebuilds the decider's client, pushes the harness env/flags to the
-// node registry, and restarts the local host so it reads the new model
-// connection. A remote AOP host keeps its own host-side configuration. It is the
-// restart path, used by callers that cannot use the online update (boot, tests).
-//
-// A restart is a window in which the local host has no provider yet. Dispatching
-// a commander round into that window used to burn a failed round ("harness 报告
-// 这一轮失败 / agent provider is nil"): the wake is deferred until the host is
-// ready again, which AddOnReady reports (D111). A save that changes nothing does
-// not restart and wakes immediately as before.
 func (h *hub) applyModel(m settings.Model) error {
 	_, _, _, err := h.applyModelPath(m, false, "")
 	return err
 }
 
-// applyModelPath is the settings save's single apply decision.
-//
-// onlineFirst asks the running host to commit the shared llm document itself
-// (ConfigService/UpdateConfig) and waits for its agents to report the new
-// provider/model; the host then keeps every live session, which a restart would
-// kill. A non-empty restartReason is a setting read only at scan process start
-// (MCP/search product sections, the traffic capture retention budget): it
-// disables the hot path because a restart is the only way to apply it. A failed
-// hot apply falls back to the restart — never to "applied" without evidence.
-//
-// It returns how the save reached the host ("online"|"restart"|"saved"),
-// whether a restart is still needed, and the reason the console should show (the
-// hot failure, or why a restart is required).
 func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason string) (string, bool, string, error) {
 	m = h.clampMaxTokens(m)
-	// Audit nodes are one-shot children with no config service, so they keep the
-	// explicit flags. The managed host receives only --config: its document is
-	// rewritten on every save and hot-applied, while a flag would freeze the
-	// value at launch (see runtimeHarnessArgs).
 	modelArgs := m.AuditArgs()
 	hubArgs, args := modelArgs, modelArgs
 	if h.settings != nil && (h.cfg.Nodes != nil || h.cfg.LocalHost != nil) {
@@ -1303,17 +973,11 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 	}
 	restarting := false
 	if h.cfg.LocalHost != nil {
-		// The host is a child process: it read the old connection at start. The
-		// scoped agent token (never the operator's login token) rides along so
-		// harness sessions keep their battlefield API access after a settings
-		// save restarts the host (D109).
 		env := hostEnv(m.Env(), h.cfg.SessionEnv)
 		restarting = h.cfg.LocalHost.Update(env, hubArgs, args)
 	}
 	h.applyModelState(m)
 	if h.cfg.LocalHost == nil {
-		// An audit instance (or a console without a managed local host) has
-		// nothing to restart here; the saved values apply at the next launch.
 		if restartRequired {
 			return "saved", false, "配置已保存；本机没有运行中的宿主，下次启动时生效", nil
 		}
@@ -1325,20 +989,12 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 	}
 	h.wakeAll("settings")
 	if restartRequired {
-		// A startup-only setting always changes the generated runtime file's
-		// content-addressed path, so reaching here means the diff did not reach
-		// the file; report the restart rather than pretending it applied.
 		return "saved", true, restartReason, nil
 	}
 	return "saved", false, "", nil
 }
 
-// applyModelState refreshes the live projections that do not need a restart:
-// every project's context budget and the commander's model label.
 func (h *hub) applyModelState(m settings.Model) {
-	// The profile may not name a window. Pass 0 through as unknown instead of
-	// inventing a default: the harness reports the resolved window with the
-	// first usage, and the console must show unknown until then.
 	cw := m.ContextWindow
 	h.mu.RLock()
 	for _, k := range h.kits {
@@ -1361,10 +1017,6 @@ func (h *hub) applyModelState(m settings.Model) {
 	}
 }
 
-// applyModelOnline commits the model connection to the running local host and
-// confirms its agent picked it up. On success the next launch's env/args are
-// staged (not applied): the live child keeps its sessions, a crash restart still
-// comes up on the saved connection.
 func (h *hub) applyModelOnline(m settings.Model, hubArgs, args []string) (bool, string) {
 	local := h.cfg.LocalHost
 	if local == nil {
@@ -1402,8 +1054,6 @@ func (h *hub) wakeAll(reason string) {
 	}
 }
 
-// servePOCs and importPOCs are instance-level: a template library is tooling,
-// not an engagement, so the global shell talks to /api/pocs directly.
 func (h *hub) servePOCs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
@@ -1420,14 +1070,6 @@ func (h *hub) importPOCs(w http.ResponseWriter, r *http.Request) {
 	h.pocs.ServeImport(w, r, h.cfg.DataDir)
 }
 
-// serveKB is the instance-level offline library: world knowledge shared by
-// every project. The console reads it whole (a few hundred KB at most) and
-// filters client-side, so a bare request returns every entry with its body.
-// q/tags/limit and ?id= are the commander's reads — a brief hit list, then one
-// opened entry — and answer from the same library methods as the participant
-// route an executor calls (internal/api worldKB): pulling the whole library per
-// lookup is tens of KB of context for one fact. The executor does not call this
-// endpoint: it reads the case copy and its own participant route.
 func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
@@ -1462,7 +1104,6 @@ func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, h.cfg.KB.SearchBriefs(q, tags, limit))
 		return
 	}
-	// A bare request is the console's whole-library read.
 	entries := h.cfg.KB.Entries()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"dir":               h.cfg.KBDir,
@@ -1472,14 +1113,6 @@ func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// serveAgent mounts the per-project participant API under
-// /agent/<project>/api/. Authentication is the run's collab token, resolved to
-// a project+participant+run; the console token is deliberately not accepted
-// here, and the project in the URL must match the token.
-//
-// Scope: this answers how the participant face is mounted and authenticated. It
-// owns neither the route list (internal/api/agent.go registerAgent) nor the
-// project-face visibility rules (agentRouteHidden in cmd/saker/auth.go).
 func (h *hub) serveAgent(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/agent/")
 	projectID, tail, ok := strings.Cut(rest, "/")
@@ -1539,23 +1172,18 @@ func (h *hub) serveProject(w http.ResponseWriter, r *http.Request) {
 }
 
 type projectInfo struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Scope       string    `json:"scope,omitempty"`
-	Description string    `json:"description,omitempty"`
-	Created     time.Time `json:"created"`
-	Intents     int       `json:"intents"`
-	Facts       int       `json:"facts"`
-	Evidence    int       `json:"evidence"`
-	Running     int       `json:"running"`
-	// MaxRuns is this project's own override; null means "inherit the instance
-	// default". MaxRunsEffective is what dispatch enforces tonight (0 = 不限).
-	MaxRuns          *int `json:"max_runs"`
-	MaxRunsEffective int  `json:"max_runs_effective"`
-	// RoundTimeout is this project's own commander round wall clock (a duration
-	// string like "15m"); empty means "inherit the instance --round-timeout"
-	// and "0" means unlimited (D91).
-	RoundTimeout string `json:"round_timeout,omitempty"`
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	Scope            string    `json:"scope,omitempty"`
+	Description      string    `json:"description,omitempty"`
+	Created          time.Time `json:"created"`
+	Intents          int       `json:"intents"`
+	Facts            int       `json:"facts"`
+	Evidence         int       `json:"evidence"`
+	Running          int       `json:"running"`
+	MaxRuns          *int      `json:"max_runs"`
+	MaxRunsEffective int       `json:"max_runs_effective"`
+	RoundTimeout     string    `json:"round_timeout,omitempty"`
 }
 
 func (h *hub) info(p *project.Project) projectInfo {
@@ -1584,10 +1212,6 @@ func (h *hub) info(p *project.Project) projectInfo {
 	return out
 }
 
-// commanderRoundTimeout is the cap this project's decider runs rounds under:
-// the manifest override when it has a valid one, else the instance
-// --round-timeout. A hand-edited invalid value is reported and ignored here
-// rather than silently becoming "inherit" (D91).
 func (h *hub) commanderRoundTimeout(p *project.Project) time.Duration {
 	if p == nil {
 		return h.cfg.RoundTimeout
@@ -1603,39 +1227,15 @@ func (h *hub) commanderRoundTimeout(p *project.Project) time.Duration {
 	return h.cfg.RoundTimeout
 }
 
-// createProjectRequest is the POST /api/projects body. It is a named type so
-// the creation commit can be exercised without going through the HTTP handler.
 type createProjectRequest struct {
-	Name  string `json:"name"`
-	Scope string `json:"scope"`
-	// Description is the operator's prose: boundaries, forbidden
-	// actions, platform rules, how to treat target output. The program
-	// carries it into every brief and never parses it (D59).
-	Description string `json:"description"`
-	// A project is created together with the operator-defined endpoint
-	// goal: Scope is the 起点 (brief), Goal is the 终点 (statement).
-	// An engagement without a statement has nothing to judge "done"
-	// against.
-	Goal string `json:"goal"`
-	// QuantifiedTarget is the legacy quantified criterion from older
-	// consoles; the current console sends only 起点 + 终点. Kept so
-	// programmatic callers keep working.
-	QuantifiedTarget string `json:"quantified_target"`
-	// The three creation-time dispatch and round options a new project can carry.
-	// They exist so an operator sets them once, at creation, instead of
-	// creating, pausing, opening settings and resuming. Omitted fields
-	// write nothing: the project keeps the instance defaults exactly as
-	// a project created before these fields existed.
-	//
-	// Start is the console's 创建并开始 / 只创建 choice, and the only field here
-	// that changes what the project is allowed to do. true creates a live project
-	// and queues its first operator round; false creates the engagement paused as
-	// not_started, so no watchdog sweep can turn the freshly written endpoint goal
-	// into a round the operator did not ask for. Absent keeps the historical live
-	// creation for programmatic callers that predate the field.
-	Start        *bool           `json:"start"`
-	MaxRuns      json.RawMessage `json:"max_runs"`
-	RoundTimeout *string         `json:"round_timeout"`
+	Name             string          `json:"name"`
+	Scope            string          `json:"scope"`
+	Description      string          `json:"description"`
+	Goal             string          `json:"goal"`
+	QuantifiedTarget string          `json:"quantified_target"`
+	Start            *bool           `json:"start"`
+	MaxRuns          json.RawMessage `json:"max_runs"`
+	RoundTimeout     *string         `json:"round_timeout"`
 }
 
 func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
@@ -1648,20 +1248,9 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"projects": out, "max_runs": h.cfg.MaxRuns,
-			// Directories that did not load ride along so the console can say
-			// which project is missing and why. The list is empty on a healthy
-			// instance; the instance keeps serving the projects that did load.
-			"skipped_projects": h.mgr.Skipped(),
-			// A vulnerability-library index this start could not parse was moved
-			// aside and the library started empty (cmd/saker/vuln_library.go). It
-			// rides along for the same reason skipped_projects does: a
-			// degradation the operator has to know about cannot live only in
-			// the process log. null on a healthy start, so the console can tell
-			// "nothing quarantined now" from "this build does not report it".
+			"skipped_projects":        h.mgr.Skipped(),
 			"vuln_library_quarantine": h.vulnQuarantine,
-			// The instance default for --round-timeout rides along so the
-			// per-project form can show "inherit …" instead of guessing.
-			"round_timeout_seconds": int(h.cfg.RoundTimeout / time.Second),
+			"round_timeout_seconds":   int(h.cfg.RoundTimeout / time.Second),
 		})
 	case http.MethodPost:
 		var req createProjectRequest
@@ -1669,9 +1258,6 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
 			return
 		}
-		// Validate every option before the project exists. A rejected value must
-		// not leave a half-created engagement behind: there is nothing to roll
-		// back and nothing the operator has to clean up.
 		var limit *int
 		if len(req.MaxRuns) > 0 {
 			v, err := parseMaxRuns(req.MaxRuns)
@@ -1687,30 +1273,18 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		// The simplified console asks for one paragraph and no name: derive a
-		// readable project name from it instead of rejecting the request. An
-		// explicit name still wins, so programmatic callers are unchanged.
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = projectNameFromBrief(req.Scope)
 		}
 		p, err := h.mgr.Create(name, req.Scope)
 		if err != nil {
-			// The only input this call can reject is the name, and an empty one is
-			// filled above — so a failure here is a disk write (directory, ledger or
-			// manifest), not the operator's request. Say so instead of 400.
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
 				"error": "项目未创建：" + err.Error(),
 				"code":  "project_create_failed",
 			})
 			return
 		}
-		// Creation is one unit: the project documents (premise policy, the
-		// operator's prose), the dispatch options, the initial pause and the
-		// endpoint goal are all committed before the project is attached or
-		// reported. A 201 project without its goal would look healthy while having
-		// nothing to judge "done" against, so a failed commit rolls the whole
-		// creation back and says nothing was created.
 		if err := h.commitCreatedProject(p, func() error {
 			return h.applyCreateCommit(p, req, limit)
 		}); err != nil {
@@ -1723,11 +1297,6 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		k := h.attach(p)
 		log.Printf("project: 新建 %s（%s）", p.ID, p.Name)
-		// 创建并开始 asks for its one round here, in the request that created the
-		// project. The console used to append ?autorun=1 and let the browser POST
-		// /api/decide, which made "started" depend on the page that received the
-		// 201; a closed tab created a project the operator believed was running.
-		// 只创建 sends start=false, so it never reaches this branch.
 		if req.Start != nil && *req.Start && k != nil && k.dec != nil {
 			k.dec.Wake("operator")
 		}
@@ -1737,12 +1306,6 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// applyCreateOptions persists the options a project is created with through the
-// same atomic settings commit the settings endpoint uses (one manifest write
-// for both fields, restored on failure). It runs before attach, so nothing has
-// to be restarted or re-armed for the first round to see them. An omitted option
-// writes nothing: "inherit the instance default" is the manifest's own zero
-// value, not a second stored copy of the instance flag.
 func (h *hub) applyCreateOptions(p *project.Project, maxRuns *int, roundTimeout *string) error {
 	if maxRuns == nil && roundTimeout == nil {
 		return nil
@@ -1757,17 +1320,8 @@ func (h *hub) applyCreateOptions(p *project.Project, maxRuns *int, roundTimeout 
 	return nil
 }
 
-// commitCreatedProject runs the creation payload and, on failure, undoes the
-// manager's create. A project must not stay observable without its endpoint: a
-// 201 project whose goal write failed has nothing to judge "done" against,
-// and a directory without project.json would come back as a skipped project on
-// every later start. It runs before attach, so there is no kit to cancel; the
-// ledger is closed before the tree is removed because a pooled handle keeps
-// the files (and on Windows the directory) open.
 func (h *hub) commitCreatedProject(p *project.Project, commit func() error) error {
 	if err := commit(); err != nil {
-		// Remove it from the manager first so a poller cannot observe a project
-		// whose directory is being torn down.
 		h.mgr.Remove(p.ID)
 		var cleanup []error
 		if cerr := p.Store.Close(); cerr != nil {
@@ -1781,11 +1335,6 @@ func (h *hub) commitCreatedProject(p *project.Project, commit func() error) erro
 	return nil
 }
 
-// applyCreateCommit writes everything a new project is created with besides the
-// manager's own manifest: the operator's prose, the dispatch options, the
-// initial pause and the endpoint goal. Any failure is returned so the whole
-// creation can be rolled back instead of reporting a project the operator did
-// not get. Input was validated before Create, so a failure here is a write.
 func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, maxRuns *int) error {
 	if desc := strings.TrimSpace(req.Description); desc != "" {
 		if err := h.mgr.SetDescription(p.ID, desc); err != nil {
@@ -1795,11 +1344,6 @@ func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, ma
 	if err := h.applyCreateOptions(p, maxRuns, req.RoundTimeout); err != nil {
 		return err
 	}
-	// 只创建: the project and its charter are written, but nothing may run until
-	// the operator starts it. The endpoint goal below is otherwise an
-	// unacknowledged journal change, and the watchdog's first sweep would wake a
-	// commander round within seconds — the operator's "create only" silently
-	// became "create and run".
 	if req.Start != nil && !*req.Start {
 		if err := p.SetPausedWithKind(true, project.PauseKindNotStarted); err != nil {
 			return fmt.Errorf("paused: %w", err)
@@ -1809,9 +1353,7 @@ func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, ma
 		if _, err := p.Store.AddGoal(model.Goal{
 			Statement:        goal,
 			QuantifiedTarget: strings.TrimSpace(req.QuantifiedTarget),
-			// The endpoint written at project creation is the operator's: the
-			// console's history must not show the first goal as unattributed.
-			UpdatedBy: collab.OperatorID,
+			UpdatedBy:        collab.OperatorID,
 		}); err != nil {
 			return fmt.Errorf("goal: %w", err)
 		}
@@ -1844,11 +1386,6 @@ func (h *hub) serveProjectItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// exportProject writes one whole-project archive under <data>/exports. A
-// project transfer must describe one committed state, so it refuses to run
-// while the engagement can still write: pause first, let the current round
-// settle, then export. The archive is downloadable through /api/exports/{name},
-// not returned in the JSON response (it can be hundreds of MB).
 func (h *hub) exportProject(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 POST"})
@@ -1863,8 +1400,6 @@ func (h *hub) exportProject(w http.ResponseWriter, r *http.Request, id string) {
 
 	h.transferMu.Lock()
 	defer h.transferMu.Unlock()
-	// Re-read after taking the lock: a concurrent delete may have removed the
-	// kit while this request waited.
 	p = h.mgr.Get(id)
 	k = h.kit(id)
 	if p == nil || k == nil {
@@ -1885,9 +1420,6 @@ func (h *hub) exportProject(w http.ResponseWriter, r *http.Request, id string) {
 		})
 		return
 	}
-	// Block dispatch/reviews for the short walk itself. The project is already
-	// paused, so this cannot abort work; it only closes the window between the
-	// idle check and the file listing.
 	k.srv.SetDeleting(true)
 	defer k.srv.SetDeleting(false)
 
@@ -1934,9 +1466,6 @@ func (h *hub) exportProject(w http.ResponseWriter, r *http.Request, id string) {
 	})
 }
 
-// serveExport streams an archive written by exportProject. Names are flat:
-// accepting a path here would let the download route read arbitrary files under
-// the data directory.
 func (h *hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 GET"})
@@ -1959,13 +1488,8 @@ func (h *hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, p)
 }
 
-// importReadDeadline is the read budget for one project archive upload. It is
-// longer than the instance ReadTimeout because the body limit (up to 4 GiB) is
-// not reachable at the default 5-minute body deadline on a slow link.
 const importReadDeadline = 30 * time.Minute
 
-// pathWithin reports whether target is base itself or below it. Both paths must
-// already be absolute/clean.
 func pathWithin(base, target string) bool {
 	rel, err := filepath.Rel(base, target)
 	if err != nil || rel == ".." || filepath.IsAbs(rel) {
@@ -1974,25 +1498,15 @@ func pathWithin(base, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
-// importProject accepts either a server-side path (JSON {"path": "..."}) or the
-// archive itself as the request body. The upload form is the one the console
-// uses; the path form exists for scripted migrations and for a package already
-// copied into the data directory.
 func (h *hub) importProject(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只支持 POST"})
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxProjectImportBody)
-	// The instance's ReadTimeout is 5 minutes (sized for ordinary requests). A
-	// legitimate 4 GiB archive on a slow link would hit it, so this one route
-	// extends the read deadline; the body cap and the route's operator-only gate
-	// still bound it.
 	deadline := time.Now().Add(importReadDeadline)
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(deadline)
-	// The server's write deadline also runs during the body upload. Keep a
-	// separate response budget for validation and publishing after the upload.
 	_ = rc.SetWriteDeadline(deadline.Add(10 * time.Minute))
 	src := ""
 	cleanup := func() {}
@@ -2063,10 +1577,6 @@ func (h *hub) importProject(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.mgr.Adopt(m.Project.ID)
 	if err != nil {
-		// The files are already published. Do not delete them silently: the
-		// operator needs the path to inspect a half-opened project, and the next
-		// boot will either load it or report the same error with the engine's
-		// own message.
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"error": "项目包已解压，但打开项目失败：" + err.Error(),
 			"path":  filepath.Join(h.cfg.DataDir, "projects", m.Project.ID),
@@ -2081,26 +1591,15 @@ func (h *hub) importProject(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// updateProject edits the manifest fields the console owns. Every field is
-// optional: an omitted one keeps its value, so the concurrency form can save
-// without resending the scope (and vice versa). max_runs additionally accepts
-// null, which restores "inherit the instance --max-runs". Model selectors
-// are rejected; the external gateway owns model routing.
 func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
-		Scope        *string         `json:"scope"`
-		Description  *string         `json:"description"`
-		MaxRuns      json.RawMessage `json:"max_runs"`
-		RoundTimeout *string         `json:"round_timeout"`
-		// Retired model selectors: parsed only so an old client gets a clear 400
-		// instead of having the field silently ignored by the external gateway.
-		WorkerProfile *string `json:"worker_profile"`
-		StrongProfile *string `json:"strong_profile"`
-		// Retired review switch: parsed only to reject it. Accepting it would
-		// store a value the console cannot show and dispatch ignores, which is
-		// exactly the "looks configurable, does nothing" state this endpoint used
-		// to have.
-		VerifyAuto json.RawMessage `json:"verify_auto"`
+		Scope         *string         `json:"scope"`
+		Description   *string         `json:"description"`
+		MaxRuns       json.RawMessage `json:"max_runs"`
+		RoundTimeout  *string         `json:"round_timeout"`
+		WorkerProfile *string         `json:"worker_profile"`
+		StrongProfile *string         `json:"strong_profile"`
+		VerifyAuto    json.RawMessage `json:"verify_auto"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
@@ -2119,9 +1618,6 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "项目不存在"})
 		return
 	}
-	// A settings card submits several fields together. Validate the complete
-	// request before any setter persists it, so a bad later field cannot leave
-	// an earlier setting applied behind a 400 response.
 	var limit *int
 	var err error
 	if len(req.MaxRuns) > 0 {
@@ -2137,10 +1633,6 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 	}
-	// Scope and description are the project documents. Editing them here would
-	// bypass the document revision: a console holding an old revision could then
-	// overwrite a newer edit without a conflict. Creation still takes both (a new
-	// project has no revision to lose), edits go through /api/documents/{kind}.
 	if req.Scope != nil || req.Description != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "项目起点与约束现在只能通过 PUT /api/documents/scope 和 /api/documents/constraints 修改（带 revision）；这里不再接受这两个字段",
@@ -2148,18 +1640,6 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		})
 		return
 	}
-	// A settings save and a delete end at the same manifest and the same kit:
-	// without this lock the save can write project.json into a directory the
-	// delete already removed. It is per project, so two different projects still save
-	// concurrently. TryLock, not Lock: a delete holds the project for its whole
-	// run (cancelling its runs, waiting for them to settle, removing the tree),
-	// and a save that queued behind it would leave the settings dialog spinning
-	// with no answer. A caller that loses the lock is told the project is busy
-	// instead. Validation above is pure (no state read); every write below and
-	// the final snapshot happen under the lock.
-	// Manager.Get released its own lock, so re-check that this is still the
-	// manager's project: a delete may have finished in between, and h.info
-	// dereferences p.Store immediately.
 	unlock, locked := p.TryLockLifecycle()
 	if !locked {
 		writeJSON(w, http.StatusConflict, map[string]any{
@@ -2176,11 +1656,6 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		})
 		return
 	}
-	// One commit for both fields. Calling the two setters in sequence used to
-	// leave the first value on disk when the second write failed, and both
-	// failures answered 404 (indistinguishable from a missing project). Now the
-	// update is applied to one manifest candidate and written once; a storage
-	// failure is a 500 with the reason, and only a missing project is a 404.
 	update := project.SettingsUpdate{
 		SetMaxRuns:   len(req.MaxRuns) > 0,
 		MaxRuns:      limit,
@@ -2203,27 +1678,15 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	if k := h.kit(id); k != nil {
-		// Refresh the project briefing before the next dispatch.
 		k.srv.SetProjectSettings(h.scopeOf(k.proj), k.proj.DescriptionText())
-		// Nothing in this request changes premise admission, so no commander
-		// wake is owed.
 		if k.dec != nil {
-			// The documents are not re-pushed here: the decider reads them from
-			// the same server every round, so there is no cached copy to refresh.
 			if name, window := k.srv.CommanderModelInfo(); name != "" {
 				k.dec.SetModelName(name)
 				k.dec.SetContextWindow(window)
 			}
-			// Round wall clock follows the manifest: the edit applies from the
-			// next round, no restart, and no running executor is interrupted.
 			k.dec.SetRoundTimeout(h.commanderRoundTimeout(k.proj))
 		}
 	}
-	// p was re-verified under the lifecycle lock, so a concurrent delete cannot
-	// have removed it and this re-read can only return p. The nil check is still
-	// explicit: h.info dereferences p.Store on its first line, and a nil must
-	// never reach it (it used to panic the whole connection instead of
-	// answering).
 	cur := h.mgr.Get(id)
 	if cur == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{
@@ -2235,8 +1698,6 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	writeJSON(w, http.StatusOK, h.info(cur))
 }
 
-// parseMaxRuns decodes the optional cap: null clears the override, a
-// non-negative integer sets it. 0 is legal and means uncapped.
 func parseMaxRuns(raw json.RawMessage) (*int, error) {
 	if strings.TrimSpace(string(raw)) == "null" {
 		return nil, nil
@@ -2251,11 +1712,6 @@ func parseMaxRuns(raw json.RawMessage) (*int, error) {
 	return &n, nil
 }
 
-// reopenDeletedLedger reopens a project ledger after a delete failed, but only
-// while the file is still there. Opening a missing path creates a fresh, empty
-// ledger, and a half-deleted project coming back as an empty one would silently
-// replace real data with a new database: a missing ledger is a data-loss
-// report, never a recovery.
 func reopenDeletedLedger(p *project.Project) (*store.Store, error) {
 	if _, err := os.Stat(p.LedgerPath()); err != nil {
 		return nil, fmt.Errorf("账本文件已不存在（%v），未重建空账本；从备份恢复后重启 saker", err)
@@ -2263,27 +1719,10 @@ func reopenDeletedLedger(p *project.Project) (*store.Store, error) {
 	return store.OpenSQLitePooled(p.LedgerPath())
 }
 
-// deleteCancelReason is the structured reason recorded on every run a project
-// delete cancels. It says what the control plane did (canceled now, no evidence
-// window) and what it did not do (replay an external action). The harness's own
-// stop_reason is left to the settlement path.
 const deleteCancelReason = "删除项目：取消运行（保留原始 stop_reason，未重放外部动作）"
 
-// deleteCancelSettleTimeout bounds how long a delete waits for already-canceled
-// runs to settle. Cancellation normally settles in milliseconds; this budget
-// only matters for a run that ignores it (a stuck child process), which must not
-// let the tree be removed while something is still writing into it.
 const deleteCancelSettleTimeout = 10 * time.Second
 
-// deleteProject removes the engagement: everything below projects/<id>/ goes,
-// the process stops touching it first, and the vulnerability library keeps what
-// it mirrored (D34). There is no recycle bin on purpose; the confirm parameter
-// is the only guard, and it asks for the id you are about to destroy.
-//
-// A delete is a cancellation, not a graceful stop: the operator asked for the
-// engagement to be gone, so live runs are canceled immediately instead of being
-// given an evidence window. A canceled run keeps its original stop_reason and no
-// external action is replayed.
 func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 	if r.URL.Query().Get("confirm") != id {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -2296,9 +1735,6 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "没有这个项目：" + id})
 		return
 	}
-	// An export walks this directory and a delete removes it. Let them queue
-	// behind each other instead of letting one observe a tree the other is
-	// changing.
 	h.transferMu.Lock()
 	defer h.transferMu.Unlock()
 	p = h.mgr.Get(id)
@@ -2306,30 +1742,15 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "没有这个项目：" + id})
 		return
 	}
-	// A settings save writes the same manifest and pushes into the same kit.
-	// Hold the project's lifecycle lock for the whole delete so the two cannot
-	// interleave: without it the save can write project.json into a directory
-	// this call already removed.
-	// Different projects still delete concurrently, because the lock is per
-	// project; transferMu stays the cross-project queue for export/import.
 	unlock := p.LockLifecycle()
 	defer unlock()
 
-	// Stop writing before removing: a live run's finish() would recreate files
-	// in a directory this call is about to delete. Close the dispatch gate first
-	// (SetDeleting seals admission for the whole window), then cancel what is
-	// running now. There is no evidence window: a process shutdown waits for
-	// executors to write down what they already have, but a delete does not owe
-	// the engagement another turn.
 	if k := h.kit(id); k != nil {
 		k.srv.SetDeleting(true)
 		if n := k.srv.CancelAllWithCause(model.CancelCauseProjectStop, deleteCancelReason); n > 0 {
 			log.Printf("project: %s 删除取消了 %d 个运行", id, n)
 		}
 		if !k.srv.WaitIdle(deleteCancelSettleTimeout) {
-			// Not a waiting window: the runs were already canceled above. Only a
-			// run that ignores the cancel gets here, and the project stays usable
-			// (gate reopened) so the operator can retry instead of losing it.
 			k.srv.SetDeleting(false)
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"error": "还有运行没收尾，稍后重试",
@@ -2341,30 +1762,14 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
 			return
 		}
-		// The commander's session credential is process-wide state: drop it
-		// before the runtime goes away, or a token for this project id would
-		// keep resolving (and become a second commander if the id is re-created).
 		k.srv.RevokeCommanderIdentity()
 		k.cancel()
 	}
 
-	// Release the ledger handle before walking the tree. The store keeps one
-	// idle connection (internal/store/sqlite.go), and Windows refuses to remove
-	// a directory whose ledger/WAL files are still open. Everything above has
-	// already sealed admission and settled the canceled runs, so no writer is
-	// left.
 	if err := p.Store.Close(); err != nil {
 		log.Printf("project: %s 关闭账本失败：%v", id, err)
 	}
 	if err := os.RemoveAll(p.Dir); err != nil {
-		// The directory is still here, so the project must stay usable: an
-		// operator can retry the delete or keep working. The old kit's context
-		// is already canceled (decider, watchdog, purpose runs), so reopening
-		// only the gate would leave a live-looking project with a dead brain.
-		// Rebuild the runtime instead; the new kit starts with the delete gate
-		// open and a fresh project context (D75). The ledger was closed above,
-		// so the rebuild needs it reopened first; if that fails, the runtime
-		// cannot be trusted and the operator is told to restart.
 		st, reopenErr := reopenDeletedLedger(p)
 		if reopenErr != nil {
 			log.Printf("project: %s 目录没删干净，账本也没能重开：%v / %v", id, err, reopenErr)
@@ -2399,43 +1804,14 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 	})
 }
 
-// shutdownDrainTimeout is the longest a process stop waits for evidence
-// wrap-up. It matches the api drain window ceiling (90s), so a stop stays
-// bounded even if a caller passes something larger. A project delete does not
-// use it: a delete cancels its runs immediately.
 const shutdownDrainTimeout = 90 * time.Second
 
-// shutdownCleanupGrace is the budget the console gives the whole cleanup
-// (drain + canceled-run settlement + host stop). It must be larger than
-// shutdownDrainTimeout; otherwise shutdownConsole returns while the drain is
-// still running and process exit kills the evidence window it just opened.
 const shutdownCleanupGrace = shutdownDrainTimeout + 30*time.Second
 
-// hostStopBudget is the slice of the cleanup grace reserved for taking the local
-// Hub and scan node down. Without it the drain can use the whole window and the
-// cleanup goroutine is cut off, leaving both children listening after saker is gone —
-// observed twice during exe swaps. The drain is capped to whatever is left.
 const hostStopBudget = 5 * time.Second
 
-// drainSettleTimeout is how long DrainAll waits for already-canceled runs to
-// settle before hosts are stopped. The run's finish() must not race host
-// teardown; the old 5s was shorter than a normal evidence ingest.
 const drainSettleTimeout = 15 * time.Second
 
-// DrainAll is the process-stop wiring point for main.go's shutdown goroutine:
-//
-//  1. seal each project (closing gate + decider pause);
-//  2. api.DrainRunning — deliver the shared evidence-wrap-up notice, wait the
-//     bounded window, then cancel whatever is still running with the restart
-//     cause;
-//  3. WaitIdle so the canceled runs settle (their finish() must not race hosts
-//     being stopped or the process exiting);
-//  4. revoke each dead runtime's commander identity.
-//
-// Projects are drained in parallel, so the whole stop is bounded by timeout
-// rather than timeout×projects. It returns the number of runs the drain canceled.
-// main.go must give the cleanup at least shutdownCleanupGrace; otherwise the
-// process exits before this function can finish.
 func (h *hub) DrainAll(timeout time.Duration) int {
 	if timeout <= 0 || timeout > shutdownDrainTimeout {
 		timeout = shutdownDrainTimeout
@@ -2455,7 +1831,6 @@ func (h *hub) DrainAll(timeout time.Duration) int {
 		wg.Add(1)
 		go func(k *kit, id string) {
 			defer wg.Done()
-			// Seal first: nothing new may start during the evidence window.
 			k.srv.BeginDrain()
 			n, err := k.srv.DrainRunning(ctx, timeout)
 			if err != nil {
@@ -2464,8 +1839,6 @@ func (h *hub) DrainAll(timeout time.Duration) int {
 			if !k.srv.WaitIdle(drainSettleTimeout) {
 				log.Printf("shutdown: %s 仍有运行未在 %s 内结束", id, drainSettleTimeout)
 			}
-			// The commander's session credential belongs to this runtime; drop it
-			// once the rounds are gone (same rule the old shutdown path had).
 			k.srv.RevokeCommanderIdentity()
 			mu.Lock()
 			canceled += n
@@ -2476,15 +1849,6 @@ func (h *hub) DrainAll(timeout time.Duration) int {
 	return canceled
 }
 
-// serveVulnEvidence streams one evidence copy from the vulnerability library.
-//
-// The library copies attacker-influenced bytes (a captured body, a dumped
-// binary) and serves them from the console's own origin, so the default is a
-// preview, not a download: inline, never sniffed, and CSP-sandboxed when the
-// browser would render the file as a document. Saving the original is the
-// explicit ?download=1 action. This mirrors the project evidence endpoint on
-// the same rule; the document-type decision is shared through the evidence
-// package instead of being copied per handler.
 func (h *hub) serveVulnEvidence(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, "/api/vulns/evidence/")
 	path, ok := h.vulns.EvidencePath(rel)
@@ -2494,15 +1858,9 @@ func (h *hub) serveVulnEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Query().Get("download") == "1" {
-		// FormatMediaType is the single writer of this header: it emits filename*
-		// (RFC 2231/5987) for non-ASCII names and quotes specials.
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": pathpkg.Base(rel)}))
 	} else {
 		w.Header().Set("Content-Disposition", "inline")
-		// The console's preview sheet frames PDFs; the instance-wide
-		// X-Frame-Options: DENY (withSecurityHeaders) would block that
-		// same-origin frame. Only this endpoint relaxes it, and document types
-		// are CSP-sandboxed below.
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		if ct, ok := evidence.DocumentType("", path); ok {
 			w.Header().Set("Content-Type", ct)
@@ -2518,10 +1876,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// projectNameFromBrief derives a display name from the one-paragraph project
-// brief. The simplified console does not ask for a name; an empty paragraph is
-// still a legal (if useless) engagement, so the fallback is explicit instead of
-// an error from Manager.Create.
 func projectNameFromBrief(brief string) string {
 	for _, line := range strings.Split(brief, "\n") {
 		if line = strings.TrimSpace(line); line != "" {

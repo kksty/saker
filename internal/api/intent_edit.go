@@ -10,10 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// editIntentRequest is a patch, not a replacement: only the fields present are
-// written. Version is the edit_version the caller read; it is required so a
-// stale editor cannot silently overwrite a newer text (the same CAS rule the
-// context editor uses).
 type editIntentRequest struct {
 	Version     *uint64 `json:"version"`
 	Title       *string `json:"title"`
@@ -22,11 +18,6 @@ type editIntentRequest struct {
 	EvalRounds  *string `json:"eval_rounds"`
 }
 
-// editIntent changes a direction's plan text before it is dispatched. It is
-// intentionally not a general intent editor: hard premises, references, status
-// and run history stay out. A direction that already has a run keeps the text
-// that run was dispatched with, recoverable from its archived brief; live
-// changes go through say/steer instead.
 func (s *Server) editIntent(w http.ResponseWriter, r *http.Request) {
 	var req editIntentRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {

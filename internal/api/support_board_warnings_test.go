@@ -10,8 +10,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A fact has no verification state: a live row (review record or not) reaches
-// the board's fact projection, and only withdrawal removes its text.
 func TestSessionBoardShowsLiveFacts(t *testing.T) {
 	s, _ := newBindingServer(t)
 	f, err := s.Store.AddFact(model.Fact{Kind: "host", Title: "SYNTHETIC-PRIVATE", SourceRef: "synthetic-ref"})
@@ -30,9 +28,6 @@ func TestSessionBoardShowsLiveFacts(t *testing.T) {
 	}
 }
 
-// The operator can ignore a finished direction's non-fatal handoff warnings.
-// The run row keeps the text for audit, but the board's handoff_warnings stops
-// counting it, so "2 个历史 run" can go back to 0 without rewriting the ledger.
 func TestDismissRunWarningsHidesBoardRow(t *testing.T) {
 	s, _ := newBindingServer(t)
 	in, err := s.Store.CreateIntent(model.Intent{Title: "已结束意图", Description: "d"})
@@ -80,10 +75,6 @@ func TestDismissRunWarningsHidesBoardRow(t *testing.T) {
 	}
 }
 
-// The board's handoff_warnings are per-run text. A report or verification run
-// is operator-side post-processing, so its warnings must not reach a harness
-// session's board: they would name a support run and leak its outcome
-// (docs/01-architecture.md §8).
 func TestBoardHandoffWarningsHideSupportRunsFromSessions(t *testing.T) {
 	s, _ := newBindingServer(t)
 

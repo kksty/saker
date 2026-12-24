@@ -19,14 +19,8 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// fixtureFailed asks finishedServer for the failed shape: a pending row whose
-// last run failed (the failure recorded on it). Status failed no longer exists.
 const fixtureFailed = "fixture-failed"
 
-// finishedServer builds a direction that already ran once. The ledger rows are
-// written directly, so the continue path can be tested without a model or a
-// host; withMarker writes the AOP session pointer that makes continuation
-// possible at all.
 func finishedServer(t *testing.T, status, runStatus string, withMarker bool) (*Server, *blockingExec, model.Intent, model.Run) {
 	t.Helper()
 	dir := t.TempDir()
@@ -83,8 +77,6 @@ func finishedServer(t *testing.T, status, runStatus string, withMarker bool) (*S
 	return s, ex, in, run
 }
 
-// continueHTTP posts to the console route, so the test also proves the endpoint
-// is registered on the api mux.
 func continueHTTP(t *testing.T, s *Server, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -114,8 +106,6 @@ func updateIntentForTest(t *testing.T, s *Server, id string, fn func(*model.Inte
 	}
 }
 
-// A done direction can continue its own harness session: same trajectory, new
-// generation, an incremental prompt, and no archived brief.
 func TestContinueDoneIntentResumesTheSameSession(t *testing.T) {
 	s, ex, in, prev := finishedServer(t, model.StatusDone, model.RunDone, true)
 
@@ -154,9 +144,6 @@ func TestContinueDoneIntentResumesTheSameSession(t *testing.T) {
 	if !strings.Contains(req.Prompt, "## 事实写入") || !strings.Contains(req.Prompt, "## 本轮指派") {
 		t.Fatalf("continue did not carry the current hard brief:\n%s", req.Prompt)
 	}
-	// A note-led continuation keeps hard material but does not re-inject the
-	// optional recall: the session already holds the old brief, and the current
-	// facts stay readable from the manifest / by id.
 	if strings.Contains(req.Prompt, "## 简报") || strings.Contains(req.Prompt, "## 可复用打法") {
 		t.Fatalf("note-led continue re-injected optional recall:\n%s", req.Prompt)
 	}
@@ -214,11 +201,7 @@ func (nativeMarkerBlockingExec) CanResume(_ string, workDir string) bool {
 	return aopexec.CanResume(workDir)
 }
 
-// The console route answers 202 with the resume contract the dialog shows.
 func TestContinueResumeNoteIsNotAnOperatorRemark(t *testing.T) {
-	// Pause/restart recovery uses the same continuation builder with a short
-	// control-plane note. It is not an operator instruction: operator notes on
-	// continue/steer now arrive as the dispatcher's leading directive.
 	p := (&Server{}).continuePrompt(
 		model.Intent{ID: "in_x", Title: "继续"},
 		model.Run{ID: "r_x", Status: model.RunCanceled},
@@ -258,8 +241,6 @@ func TestContinueEndpointAcceptsFinishedDirection(t *testing.T) {
 	}
 }
 
-// A direction with no session pointer is refused explicitly: the caller must
-// choose "retry on a new session", and nothing is started here.
 func TestContinueWithoutSessionIsExplicit(t *testing.T) {
 	s, ex, in, _ := finishedServer(t, model.StatusDone, model.RunDone, false)
 
@@ -294,8 +275,6 @@ func TestContinueWithoutSessionIsExplicit(t *testing.T) {
 	}
 }
 
-// Live or queued directions have no finished turn to continue. Plain queued
-// pending work (no stop fields) is refused like the rest.
 func TestContinueRefusesUnfinishedDirection(t *testing.T) {
 	for _, status := range []string{model.StatusRunning, model.StatusPending, model.StatusWaiting} {
 		t.Run(status, func(t *testing.T) {
@@ -312,8 +291,6 @@ func TestContinueRefusesUnfinishedDirection(t *testing.T) {
 	}
 }
 
-// A direction whose last run failed is a pending row with the failure on it;
-// continue is allowed and the claim clears the recorded failure.
 func TestContinueFailedPendingClearsTheFailure(t *testing.T) {
 	s, ex, in, prev := finishedServer(t, fixtureFailed, model.RunFailed, true)
 
@@ -335,8 +312,6 @@ func TestContinueFailedPendingClearsTheFailure(t *testing.T) {
 	}
 }
 
-// Continuing a parked direction is the explicit un-park; the park reason goes
-// away with the state that recorded it.
 func TestContinueParkedDirectionClearsParkReason(t *testing.T) {
 	s, ex, in, _ := finishedServer(t, model.StatusParked, model.RunDone, true)
 	updateIntentForTest(t, s, in.ID, func(i *model.Intent) {
@@ -353,8 +328,6 @@ func TestContinueParkedDirectionClearsParkReason(t *testing.T) {
 	}
 }
 
-// The note budget mirrors retry: a remark longer than 500 runes is a bad
-// request, not a reason to start a run.
 func TestContinueNoteTooLongIsRejected(t *testing.T) {
 	s, ex, in, _ := finishedServer(t, model.StatusDone, model.RunDone, true)
 
@@ -372,8 +345,6 @@ func TestContinueNoteTooLongIsRejected(t *testing.T) {
 	}
 }
 
-// After a harness compaction the session's early details are gone, so the
-// continue prompt says so and injects the worker's own note whole.
 func TestContinueAfterCompactionInjectsWorkerNote(t *testing.T) {
 	s, ex, in, prev := finishedServer(t, model.StatusDone, model.RunDone, true)
 	updateRunForTest(t, s, prev.ID, func(r *model.Run) {
@@ -404,11 +375,6 @@ func TestContinueAfterCompactionInjectsWorkerNote(t *testing.T) {
 			t.Fatalf("compacted continue prompt missing %q:\n%s", want, prompt)
 		}
 	}
-	// The continue prompt states the measured peak (above) but must not turn it
-	// into a fixed policy: an executor cannot observe its own usage, so
-	// "80%/85% → stop" is unactionable and was misread as a window limit. The
-	// brief section repeats the harness's own compaction wording, so the check is
-	// scoped to the continuation text the dispatcher appends.
 	_, tail, cut := strings.Cut(prompt, "## 本轮续跑")
 	if !cut {
 		t.Fatalf("continue prompt has no continuation section:\n%s", prompt)
@@ -418,25 +384,17 @@ func TestContinueAfterCompactionInjectsWorkerNote(t *testing.T) {
 			t.Fatalf("continue prompt hardcodes a context policy %q:\n%s", banned, tail)
 		}
 	}
-	// A continue follows the direction's own previous turn; it must not claim
-	// the run was recycled (that wording belongs to a fresh dispatch).
 	if strings.Contains(prompt, "被回收") {
 		t.Fatalf("continue prompt claimed a recycled run:\n%s", prompt)
 	}
-	// The current brief rides in front of the continuation: the session's copy is
-	// history and must not outrank the ledger.
 	if !strings.HasPrefix(prompt, continuationBriefHeader) || !strings.Contains(prompt, "## 事实写入") {
 		t.Fatalf("compacted continue did not carry the current brief:\n%s", prompt)
 	}
-	// No operator directive means the normal brief: optional recall is still
-	// sent, and no operator-lead section appears.
 	if !strings.Contains(prompt, "## 简报") || strings.Contains(prompt, "## 操作员最新指令") {
 		t.Fatalf("plain continue changed the optional-summary policy:\n%s", prompt)
 	}
 }
 
-// The run row is the ledger's memory of compaction: a later continue reads it
-// instead of guessing from the last_state prose.
 func TestFinishRecordsHarnessCompaction(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -471,8 +429,6 @@ func TestFinishRecordsHarnessCompaction(t *testing.T) {
 	}
 }
 
-// compactingExec stands in for a harness that compressed the session's context
-// mid-turn and then finished normally.
 type compactingExec struct{}
 
 func (e *compactingExec) Name() string { return "compacting" }
@@ -484,8 +440,6 @@ func (e *compactingExec) Run(context.Context, executor.Request, func(executor.Ev
 	}, nil
 }
 
-// The console actor is recorded on the direction. It is provenance, not a
-// permission boundary: both actors share the console credential.
 func TestCreateIntentRecordsConsoleActor(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -523,8 +477,6 @@ func TestCreateIntentRecordsConsoleActor(t *testing.T) {
 	}
 }
 
-// A new dispatch after a recycled run starts a session with no conversation
-// memory: the note the worker left in the case is injected into the fresh brief.
 func TestFreshDispatchInjectsRecoveredWorkerNote(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -559,7 +511,6 @@ func TestFreshDispatchInjectsRecoveredWorkerNote(t *testing.T) {
 	for _, want := range []string{
 		"## 你的笔记（worker-note.md，由之前运行留下）",
 		"是历史判断，不是事实或证据",
-		"## 上下文与回收",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("fresh dispatch prompt missing %q:\n%s", want, prompt)
@@ -567,11 +518,6 @@ func TestFreshDispatchInjectsRecoveredWorkerNote(t *testing.T) {
 	}
 }
 
-// The note reader is the boundary between the worker's file and the prompt: it
-// tolerates a missing file and redacts known secrets. It must not cap the note:
-// a byte budget silently cuts the tail — where the latest judgement and the next
-// step live — and the worker is never told the budget while writing. Length is
-// the worker's judgement, the same contract the commander note has (D106).
 func TestReadWorkerNoteRedactsAndKeepsTheWholeNote(t *testing.T) {
 	s, _, in, _ := finishedServer(t, model.StatusDone, model.RunDone, false)
 	dir := filepath.Join(s.CaseRoot, in.ID)
@@ -599,10 +545,6 @@ func TestReadWorkerNoteRedactsAndKeepsTheWholeNote(t *testing.T) {
 	}
 }
 
-// Two continues arriving together must produce one run and leave the direction
-// running. The loser's failure compensation used to write failed+Hold over the
-// winner's live run; a failed intent is claimable, so a later retry could start
-// a second harness session on the same case.
 func TestConcurrentContinuesStartOneRunAndLeaveItRunning(t *testing.T) {
 	s, ex, in, prev := finishedServer(t, model.StatusDone, model.RunDone, true)
 
@@ -624,7 +566,7 @@ func TestConcurrentContinuesStartOneRunAndLeaveItRunning(t *testing.T) {
 		t.Fatalf("successful continues = %d, want exactly 1", wins)
 	}
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 1 })
-	time.Sleep(100 * time.Millisecond) // let any second dispatch surface
+	time.Sleep(100 * time.Millisecond)
 	if got := len(ex.requests()); got != 1 {
 		t.Fatalf("dispatched runs = %d, want 1", got)
 	}
@@ -637,21 +579,11 @@ func TestConcurrentContinuesStartOneRunAndLeaveItRunning(t *testing.T) {
 	}
 }
 
-// A refused continue must leave a done direction done.
-//
-// continueIntentRun writes pending before it starts the turn (the claim
-// refuses done), and the failure path used to test in.Status again: by then it
-// was pending, so the rollback never ran. A continue refused by the run cap
-// therefore left the direction as bare queued work the scheduler would dispatch
-// as a fresh session. Boundary: only the failure path changes; the successful
-// continue still leaves the direction running on the new run.
 func TestContinueRefusedByMaxRunsLeavesTheDirectionDone(t *testing.T) {
 	s, _, in, _ := finishedServer(t, model.StatusDone, model.RunDone, true)
 	s.MaxRuns = 1
 	defer s.CancelAll()
 
-	// One other direction holds the only concurrent slot for the whole test:
-	// blockingExec does not return until it is cancelled.
 	busy, err := s.Store.CreateIntent(model.Intent{Title: "占住并发位", Description: "d"})
 	if err != nil {
 		t.Fatal(err)

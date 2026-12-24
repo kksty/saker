@@ -1,6 +1,3 @@
-// The pre-dispatch plan editor: the version it opened with travels with the
-// save; a stale save keeps the draft and can move to the latest version; a
-// direction that acquired a run renders no editor at all.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -9,8 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import react from '@vitejs/plugin-react-swc'
 import { createTestServer } from './helpers/vite.ts'
 
-// Plain form primitives only: the real @cyber/ui kit is not needed to exercise
-// the editor's own state and version handling.
 const uiStub = {
   name: 'stub-cyber-ui',
   enforce: 'pre' as const,
@@ -112,9 +107,6 @@ test('rebasing a stale save keeps only local edits and sends only changed fields
   assert.equal(renderer!.root.findByProps({ 'aria-label': '验收标准' }).props.value, '我的草稿', 'the draft must survive')
 
   const calls: unknown[][] = []
-  // The original editor kept the whole stale draft and resent every field.
-  // Only the acceptance criterion was edited locally. The title and
-  // description from the latest version must survive the next save.
   api.intent = async () => ({ intent: intent({ edit_version: 2, title: '他人标题', description: '他人说明', eval: '他人验收' }) })
   api.editIntent = async (...args: unknown[]) => {
     calls.push(args)

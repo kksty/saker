@@ -55,8 +55,6 @@ test('the viewport helper tolerates an element without scrollTo (SSR test double
 })
 
 test('scrolling away immediately after jumping still counts the next stream row', async () => {
-  // The jump is synchronous. A leftover smooth-scroll grace period used to
-  // swallow the operator's next scroll and snap the pane back on append.
   const element = new EventTarget()
   const viewport = Object.assign(element, {
     scrollHeight: 1000, clientHeight: 400, scrollTop: 0,

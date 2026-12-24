@@ -1,10 +1,3 @@
-// The minimap's live rings belong to the live frames only. When the last
-// running direction settles, `live` flips to false while the camera and the
-// model stay put — the repaint has to follow that flag, or the last breathing
-// rings stay frozen on the canvas until the operator pans or zooms.
-//
-// react-test-renderer has no DOM, so a fake canvas is injected through
-// createNodeMock and the 2D context records what the component drew.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -95,7 +88,6 @@ function installHostStubs() {
     addEventListener() {},
     removeEventListener() {},
   }
-  // 尺寸记忆用得到 localStorage：给一个内存实现，测试能读回写进去的值。
   const stored = new Map<string, string>()
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
@@ -137,8 +129,6 @@ before(async () => {
   clampMiniSize = module.clampMiniSize
   setView = (await server.ssrLoadModule('/src/graph/view-store.ts')).setView
   installHostStubs()
-  // A zoomed-in camera, so the viewport rectangle is smaller than the graph and
-  // the component draws the frame instead of hiding it as a full-map view.
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 200, height: 160 })
 })
 
@@ -167,7 +157,6 @@ test('leaving the live state repaints once and drops the breathing rings', async
   assert.ok(ops.includes('lineTo'), 'the relation skeleton is drawn')
   assert.ok(ops.includes('strokeRect'), 'the viewport frame is drawn')
 
-  // The last run settles: live flips to false, the camera and model are unchanged.
   ops = []
   await act(async () => {
     renderer!.update(element(false))
@@ -179,9 +168,6 @@ test('leaving the live state repaints once and drops the breathing rings', async
 })
 
 test('a view that already shows the whole graph hides the viewport frame', async () => {
-  // The fit view covers the graph entirely: drawing the frame used to leave a
-  // single stray edge at the canvas border. There is nothing to locate, so the
-  // frame is dropped rather than clamped to a meaningless box.
   setView({ camera: { x: 20, y: 20, k: 1 }, width: 800, height: 600 })
   ops = []
   await act(async () => {
@@ -207,8 +193,6 @@ test('a clipped viewport stays inside the card, and an off-map one still shows w
   await act(async () => {
     setView({ camera: { x: -1000, y: -1000, k: 1 }, width: 200, height: 160 })
   })
-  // The card always shows the whole graph; what must never happen is a frame
-  // escaping the card, however far the camera has wandered off the map.
 
   ops = []
   await act(async () => { renderer!.unmount() })
@@ -257,8 +241,6 @@ test('the miniature follows node movement even when the camera does not move', a
 })
 
 test('the card shows the whole graph whatever the camera does', async () => {
-  // LoL 式缩略图：图本身不裁不缩、不跟镜头，只有视口方框在变。所以两个差很多的
-  // 视口下，画出来的节点/骨架必须逐点相同——这才是「整个缩略图」的判据。
   const draw = async (camera: { x: number; y: number; k: number }, width: number, height: number) => {
     setView({ camera, width, height })
     edgeTargets = []
@@ -267,24 +249,18 @@ test('the card shows the whole graph whatever the camera does', async () => {
       renderer?.unmount()
       renderer = create(element(false), { createNodeMock: () => fakeCanvas })
     })
-    // Everything except the viewport box itself must be identical; the dim fill and
-    // the dashed frame are the only camera-dependent ops. A second paint repeats the
-    // same ops, so compare the distinct set rather than the call sequence.
     const uniq = (rows: number[][]) => [...new Set(rows.map((r) => r.join(',')))].sort()
     return JSON.stringify({
       edges: uniq(edgeTargets),
       dots: uniq(dotRects.filter(([, , w, h]) => w <= 4 && h <= 4)),
     })
   }
-  // 两次都用同一个画布尺寸：卡片现在按画布三分之一夹（最小 88），画布一变卡片
-  // 尺寸就变，节点像素坐标自然不同——这条测的是「不跟镜头」，不是「不跟卡片」。
   const small = await draw({ x: 28, y: 20, k: 1.2 }, 200, 160)
   const huge = await draw({ x: 60, y: 24, k: 0.5 }, 240, 180)
   assert.equal(huge, small, 'the miniature must not depend on the viewport')
 })
 
 test('the chain overview leaves more vertical room for the graph', async () => {
-  // The graph can turn from a cloud into a narrow chain without resizing its overview.
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 1200, height: 900 })
   const props = { model, onCenter() {}, onFit() {} }
   await act(async () => {
@@ -297,8 +273,6 @@ test('the chain overview leaves more vertical room for the graph', async () => {
 })
 
 test('the canvas fills the card, so no dead band sits on its right', async () => {
-  // 644604b3 的实测：卡片被表头撑到 105px、画布只有 56px 且贴左边，右边 49px 死区。
-  // 卡片宽度必须只有一个来源——画布（现在这条 200px 宽的画布会把卡片夹到最小 88）。
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 200, height: 160 })
   await act(async () => {
     renderer = create(element(false), { createNodeMock: () => fakeCanvas })
@@ -306,13 +280,10 @@ test('the canvas fills the card, so no dead band sits on its right', async () =>
   const canvas = renderer!.root.findByProps({ 'data-testid': 'graph-minimap' })
   const card = canvas.parent!
   const width = canvas.props.style.width
-  // 卡片宽度 = 画布 + 两侧 1px 边线：内容盒必须正好等于画布，否则右边会被裁掉 1px。
   assert.equal(card.props.style.inlineSize, width + 2, 'the card wraps the canvas plus its two 1px borders')
   assert.equal(width, MINI_MIN, 'a 200px canvas clamps the card to the 88px floor')
 })
 
-// 那颗「实时 · 每 6 秒检测新变化」胶囊删了：实时开关本来就在页头状态线上，在跑的
-// 数量在账本计数下拉里，胶囊只是复述；它一删，右下角那列也就不再需要一个固定宽度。
 test('the live pill is gone and nothing pins the corner column to a fixed width', () => {
   const src = readFileSync(new URL('../src/components/graph/GraphPanel.tsx', import.meta.url), 'utf8')
   assert.equal(src.includes('graph-live-pill'), false, 'the live pill is removed, not hidden')
@@ -320,7 +291,6 @@ test('the live pill is gone and nothing pins the corner column to a fixed width'
   assert.match(src, /saker-graph-corner-br[^`]*items-end/, 'the column sizes to the card, right-aligned')
 })
 
-// 记忆在挂载时生效：上次拖到的尺寸直接就是这一次的开场尺寸（不用再拖一遍）。
 test('a remembered size is used on the next mount', async () => {
   window.localStorage.setItem(MINI_SIZE_KEY, JSON.stringify({ w: 300, h: 220 }))
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 1200, height: 900 })
@@ -336,10 +306,7 @@ test('a remembered size is used on the next mount', async () => {
   }
 })
 
-// 把手要一眼看得见：24px 命中区（触屏最小目标）、斜纹抓握纹、悬停给一句话，
-// 键盘也能拉（方向键 8px、Shift 32px、Home 回默认）。
 test('the resize grip is visible, says what it does, and works from the keyboard', async () => {
-  // 每条用例自带干净的记忆：上一条用例可能存过一个尺寸。
   window.localStorage.removeItem(MINI_SIZE_KEY)
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 1200, height: 900 })
   await act(async () => {
@@ -359,14 +326,12 @@ test('the resize grip is visible, says what it does, and works from the keyboard
   assert.equal(canvasOf().props.style.width, MINI_LONG + 8, 'an arrow key nudges by 8px')
   await act(async () => grip().props.onKeyDown(key('ArrowLeft', true)))
   assert.equal(canvasOf().props.style.width, MINI_LONG + 40, 'shift makes one step 32px')
-  // The handle is on the top-left, so moving right makes the map narrower.
   for (let i = 0; i < 4; i += 1) await act(async () => grip().props.onKeyDown(key('ArrowRight', true)))
   assert.equal(canvasOf().props.style.width, MINI_MIN, 'shrinking stops at the 88px floor')
   await act(async () => grip().props.onKeyDown(key('Home')))
   assert.equal(canvasOf().props.style.width, MINI_LONG, 'Home restores the default square')
 })
 
-// 掠出缩略图时，画布可能成为指针目标。拖动仍应跟手，且只记录当前指针的最后位置。
 test('dragging the corner handle resizes the card and remembers the size', async () => {
   window.localStorage.removeItem(MINI_SIZE_KEY)
   setView({ camera: { x: 0, y: 0, k: 4 }, width: 1200, height: 900 })
@@ -395,7 +360,6 @@ test('dragging the corner handle resizes the card and remembers the size', async
   assert.equal(canvasOf().props.style.width, MINI_LONG + 60)
   assert.equal(canvasOf().props.style.height, MINI_LONG + 40)
 
-  // 拖过上限：画布 1200×900 → 最多 400×300。
   await act(async () => { dispatch('pointermove', -2000, -2000) })
   assert.equal(canvasOf().props.style.width, 400)
   assert.equal(canvasOf().props.style.height, 300)
@@ -405,15 +369,10 @@ test('dragging the corner handle resizes the card and remembers the size', async
   window.localStorage.removeItem(MINI_SIZE_KEY)
 })
 test('a dragged size is clamped to 88 and to a third of the canvas', () => {
-  // 大画布：默认方形仍在范围内，不用改。
   assert.deepEqual(clampMiniSize({ w: MINI_LONG, h: MINI_LONG }, { w: 1280, h: 723 }), { w: 168, h: 168 })
-  // 拖小：不到 88 的一律按 88。
   assert.deepEqual(clampMiniSize({ w: 40, h: 20 }, { w: 1280, h: 723 }), { w: MINI_MIN, h: MINI_MIN })
-  // 拖大：宽度顶到 1280/3=426、高度顶到 723/3=241，各夹各的。
   assert.deepEqual(clampMiniSize({ w: 900, h: 900 }, { w: 1280, h: 723 }), { w: 426, h: 241 })
-  // 窄画布：三分之一小于 88 时保底 88，宁可比三分之一略大，也不能缩到点不准。
   assert.deepEqual(clampMiniSize({ w: 300, h: 300 }, { w: 240, h: 200 }), { w: MINI_MIN, h: MINI_MIN })
-  // 坏值（NaN/Infinity）回落到默认方形，不让画布拿到 0 宽。
   assert.deepEqual(clampMiniSize({ w: Number.NaN, h: Number.POSITIVE_INFINITY }, { w: 1280, h: 723 }), {
     w: MINI_LONG,
     h: MINI_LONG,
@@ -469,12 +428,10 @@ test('a double-click recenters without jumping; a drag only positions while movi
 
   assert.ok(String(props()['aria-label']).includes('双击'), 'the hint names the double-click gesture')
 
-  // 单击抬手后要等一个双击窗口才落地，这一下还不能定位。
   down(20, 20)
   up(20, 20)
   assert.equal(centers.length, 0, 'a single click waits for the double-click window')
 
-  // 双击：第二下先取消待执行的单击，再回正中，全程不跳到点上。
   down(20, 20)
   up(20, 20)
   props().onDoubleClick({ preventDefault() {} })
@@ -482,13 +439,11 @@ test('a double-click recenters without jumping; a drag only positions while movi
   await new Promise((resolve) => setTimeout(resolve, 350))
   assert.equal(centers.length, 0, 'a double-click must not jump to the clicked point first')
 
-  // 单独的单击在窗口过后定位。
   down(30, 30)
   up(30, 30)
   await new Promise((resolve) => setTimeout(resolve, 350))
   assert.equal(centers.length, 1, 'a lone click positions the view')
 
-  // 拖动：移动中跟手定位，抬手不再补一次。
   down(40, 40)
   move(60, 60)
   move(80, 80)
@@ -514,7 +469,6 @@ test('the miniature separates current zoom, resetting scale and fitting the enti
 })
 
 test('dense minimap reuses pixels on pan and redraws after layout changes', async () => {
-  // Panning moves the viewport only. In-place simulation updates still invalidate the layer.
   const nodes = Array.from({ length: 300 }, (_, i) => ({ ...model.nodes[0], id: String(i), x: i, y: i }))
   const dense = { ...model, nodes, edges: [], byId: new Map(nodes.map(n => [n.id, n])) }
   let draws = 0, copies = 0

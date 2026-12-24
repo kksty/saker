@@ -1,11 +1,5 @@
 package metrics
 
-// P3-H capability-use metric tests. They build the parsed journal/capture rows
-// directly (the caller in cmd/saker-metrics owns the file IO), so no test touches a
-// project directory. Every metric gets a positive case, its no-signal boundary,
-// and the rules the task calls out by name: "not judged is not failed", old data
-// missing the new structured fields, and structured-field-only derivation.
-
 import (
 	"encoding/json"
 	"testing"
@@ -32,10 +26,6 @@ func guardrailEvent(action string, approve *bool) JournalEvent {
 	return JournalEvent{Kind: "guardrail", Action: action, Approve: approve}
 }
 
-// decisionEvent / reviewEvent pin the on-wire journal vocabulary of the harness
-// guardrail runtime (executor.KindGuardrailDecision / KindGuardrailReview and
-// their Guardrail* JSON fields) as literals, so this test fails if the journal
-// contract is renamed rather than silently reading something else.
 func decisionEvent(guardrailAction string) JournalEvent {
 	return JournalEvent{Kind: "guardrail_decision", GuardrailAction: guardrailAction}
 }
@@ -64,25 +54,16 @@ func runs(ids ...string) store.DB {
 	return db
 }
 
-// ---- 8. evaluation pass rate ---------------------------------------------
-
-// A verdict only exists when eval_end carries the structured eval_pass pointer.
-// A run that was never judged (eval_start only, legacy eval_end without the
-// field, or a journal with no eval rows) must be counted as unjudged, never as a
-// failure, and never in the denominator.
 func TestMetricEvalPassRateJudgedOnlyAndUnjudgedNotFailed(t *testing.T) {
 	pass, fail := boolPtr(true), boolPtr(false)
 	journals := []RunJournal{
 		eventJournal("r_pass", evalEvent("eval_end", 2, 3, pass)),
 		eventJournal("r_fail", evalEvent("eval_end", 3, 3, fail)),
 		eventJournal("r_start_only", evalEvent("eval_start", 1, 3, nil)),
-		// A journal written before the structured verdict existed: state text
-		// exists, eval_pass does not. Not judged, not failed.
 		eventJournal("r_legacy_end", evalEvent("eval_end", 0, 0, nil)),
 		eventJournal("r_no_eval",
 			JournalEvent{Kind: "message"}, JournalEvent{Kind: "tool_result"}),
 	}
-	// r_no_journal is a ledger run with no journal file: also unjudged.
 	db := runs("r_pass", "r_fail", "r_start_only", "r_legacy_end", "r_no_eval", "r_no_journal")
 	m := findMetric(t, Compute(Snapshot{DB: db, Journals: journals, JournalsPresent: true}), KeyEvalPassRate)
 	if m.Unavailable != "" || m.Value == nil || *m.Value != 0.5 {
@@ -102,8 +83,6 @@ func TestMetricEvalPassRateJudgedOnlyAndUnjudgedNotFailed(t *testing.T) {
 	if details["runs_without_journal"] != 1 || details["ledger_runs"] != 6 {
 		t.Fatalf("run population details = %v", details)
 	}
-	// The unused prose (EvalReason) must not influence the metric: changing it
-	// changes nothing.
 	other := append([]RunJournal(nil), journals...)
 	other[0].Events = []JournalEvent{evalEvent("eval_end", 2, 3, boolPtr(true))}
 	other[0].Events[0].EvalReason = "完全不同的自由文本"
@@ -114,8 +93,6 @@ func TestMetricEvalPassRateJudgedOnlyAndUnjudgedNotFailed(t *testing.T) {
 }
 
 func TestMetricEvalPassRateMultipleJudgementsUseLastOne(t *testing.T) {
-	// The evaluator may judge more than once in a run; the settled verdict is
-	// the last structured one, and the judgement count is reported separately.
 	journals := []RunJournal{eventJournal("r_multi",
 		evalEvent("eval_end", 1, 3, boolPtr(false)),
 		evalEvent("eval_end", 2, 3, boolPtr(true)),
@@ -131,13 +108,10 @@ func TestMetricEvalPassRateMultipleJudgementsUseLastOne(t *testing.T) {
 }
 
 func TestMetricEvalPassRateUnavailableBoundaries(t *testing.T) {
-	// No journals directory at all: unavailable, not 0%.
 	m := findMetric(t, Compute(Snapshot{}), KeyEvalPassRate)
 	if m.Unavailable != "no_eval_signal" || m.Value != nil {
 		t.Fatalf("empty snapshot = %+v, want unavailable(no_eval_signal)", m)
 	}
-	// Journal present, ledger run present, but only non-eval rows: still no
-	// structured judgement.
 	legacy := Snapshot{
 		DB:              runs("r_old"),
 		Journals:        []RunJournal{eventJournal("r_old", JournalEvent{Kind: "message"})},
@@ -150,8 +124,6 @@ func TestMetricEvalPassRateUnavailableBoundaries(t *testing.T) {
 	if detailValues(m)["unjudged_runs"] != 1 {
 		t.Fatalf("unjudged run not reported: %v", m.Details)
 	}
-	// Eval rows exist but none carries a verdict (old harness): unavailable,
-	// with the unjudged count visible.
 	noVerdict := Snapshot{
 		Journals:        []RunJournal{eventJournal("r_start", evalEvent("eval_start", 1, 3, nil))},
 		JournalsPresent: true,
@@ -165,14 +137,10 @@ func TestMetricEvalPassRateUnavailableBoundaries(t *testing.T) {
 	}
 }
 
-// ---- 9-10. evaluation rounds ---------------------------------------------
-
 func TestMetricEvalRoundsMaxAndAverage(t *testing.T) {
 	journals := []RunJournal{
 		eventJournal("r_round2", evalEvent("eval_end", 2, 5, boolPtr(true))),
 		eventJournal("r_round3", evalEvent("eval_end", 3, 5, boolPtr(false))),
-		// Judged, but the old journal has no round number: counted as missing,
-		// not assumed to be round 1.
 		eventJournal("r_no_round", evalEvent("eval_end", 0, 0, boolPtr(true))),
 	}
 	snap := Snapshot{DB: runs("r_round2", "r_round3", "r_no_round", "r_no_journal"),
@@ -211,8 +179,6 @@ func TestMetricEvalRoundsUnavailable(t *testing.T) {
 	}
 }
 
-// ---- 11. guardrail actions -----------------------------------------------
-
 func TestMetricGuardrailActionsBreakdown(t *testing.T) {
 	journals := []RunJournal{
 		eventJournal("r_a",
@@ -226,14 +192,14 @@ func TestMetricGuardrailActionsBreakdown(t *testing.T) {
 		eventJournal("r_b",
 			guardrailEvent("resolve", boolPtr(false)),
 			guardrailEvent("resolve_failed", boolPtr(true)),
-			guardrailEvent("resolve", nil), // malformed decision: no approve field
+			guardrailEvent("resolve", nil),
 			guardrailEvent("some_future_action", nil),
 			JournalEvent{Kind: "message"},
 			decisionEvent("block"),
-			decisionEvent("quarantine"), // unknown verdict action
+			decisionEvent("quarantine"),
 			reviewEvent("approved"),
 			reviewEvent("expired"),
-			reviewEvent("timeout"), // unknown lifecycle state
+			reviewEvent("timeout"),
 		),
 	}
 	m := findMetric(t, Compute(Snapshot{Journals: journals, JournalsPresent: true}), KeyGuardrailActions)
@@ -241,15 +207,12 @@ func TestMetricGuardrailActionsBreakdown(t *testing.T) {
 		t.Fatalf("guardrail actions = %+v", m)
 	}
 	want := map[string]int64{
-		// kind=guardrail (operator read/resolve audit)
 		"pending_read": 1, "pending_unavailable": 1,
 		"resolve_approve": 1, "resolve_reject": 1, "resolve_failed": 1,
 		"resolve_missing_approve": 1, "unknown_action": 1,
-		// kind=guardrail_decision (harness verdict per tool call)
 		"decision_record": 1, "decision_review": 1, "decision_block": 1,
 		"unknown_decision_action": 1,
-		// kind=guardrail_review (approval lifecycle)
-		"review_pending": 1, "review_approved": 1, "review_expired": 1,
+		"review_pending":          1, "review_approved": 1, "review_expired": 1,
 		"unknown_review_state": 1,
 	}
 	for k, v := range want {
@@ -276,9 +239,6 @@ func TestMetricGuardrailActionsBreakdown(t *testing.T) {
 	}
 }
 
-// Data written before the guardrail runtime kinds existed has only kind=guardrail:
-// the breakdown must keep exactly the old buckets, and unknown values of the new
-// kinds must stay visible rather than being dropped or folded into a known one.
 func TestMetricGuardrailActionsLegacyAndUnknownValues(t *testing.T) {
 	legacy := Snapshot{Journals: []RunJournal{eventJournal("r_old",
 		guardrailEvent("pending_read", nil),
@@ -301,12 +261,11 @@ func TestMetricGuardrailActionsLegacyAndUnknownValues(t *testing.T) {
 		t.Fatalf("legacy event family details = %v", details)
 	}
 
-	// Unknown action/state on the new kinds are counted, not dropped.
 	unknown := Snapshot{Journals: []RunJournal{eventJournal("r_new",
 		decisionEvent("quarantine"),
 		reviewEvent("timeout"),
-		decisionEvent(""), // field missing on a malformed row
-		reviewEvent(""),   // field missing on a malformed row
+		decisionEvent(""),
+		reviewEvent(""),
 	)}, JournalsPresent: true}
 	m = findMetric(t, Compute(unknown), KeyGuardrailActions)
 	if m.Value == nil || *m.Value != 4 || m.Unavailable != "" {
@@ -322,8 +281,6 @@ func TestMetricGuardrailActionsUnavailableWithoutSignal(t *testing.T) {
 	if m.Unavailable != "no_guardrail_signal" || m.Value != nil {
 		t.Fatalf("empty snapshot = %+v, want unavailable(no_guardrail_signal)", m)
 	}
-	// Journals exist but no guardrail row: not configured vs. never used cannot
-	// be told apart from journals alone, so the metric stays unavailable.
 	snap := Snapshot{
 		DB:              runs("r_1"),
 		Journals:        []RunJournal{eventJournal("r_1", JournalEvent{Kind: "message"})},
@@ -335,14 +292,10 @@ func TestMetricGuardrailActionsUnavailableWithoutSignal(t *testing.T) {
 	}
 }
 
-// ---- 12. traffic body coverage -------------------------------------------
-
 func TestMetricTrafficBodyCoverageStructuredFlagsOnly(t *testing.T) {
 	captures := []CaptureRecord{
 		{Ref: "a", PreviewOnly: boolPtr(true), Truncated: boolPtr(true)},
 		{Ref: "b", PreviewOnly: boolPtr(false), Truncated: boolPtr(false), Complete: true, RequestBytes: 10, ResponseBytes: 20},
-		// Legacy index rows: no structured flags. Counted and reported as flag
-		// missing, excluded from the denominator, never inferred from Error text.
 		{Ref: "c", Complete: true, RequestBytes: 1, ResponseBytes: 2},
 		{Ref: "d"},
 	}
@@ -369,8 +322,6 @@ func TestMetricTrafficBodyCoverageUnavailable(t *testing.T) {
 	if m.Unavailable != "no_traffic_signal" || m.Value != nil {
 		t.Fatalf("no captures = %+v, want unavailable(no_traffic_signal)", m)
 	}
-	// Captures exist, but every index row predates the flags: no structured
-	// body signal to divide by.
 	legacy := Snapshot{Captures: []CaptureRecord{{Ref: "old-1"}, {Ref: "old-2"}}, CapturesPresent: true}
 	m = findMetric(t, Compute(legacy), KeyTrafficBodyCoverage)
 	if m.Unavailable != "no_structured_body_flags" || m.Value != nil {
@@ -381,20 +332,18 @@ func TestMetricTrafficBodyCoverageUnavailable(t *testing.T) {
 	}
 }
 
-// ---- 13. media preservation ----------------------------------------------
-
 func TestMetricMediaPreservedCountsAndBytes(t *testing.T) {
 	journals := []RunJournal{
 		eventJournal("r_1",
 			mediaEvent(`{"path":".saker/media/e-0.png","mime":"image/png","bytes":100}`),
 			mediaEvent(`{"path":".saker/media/e-1.jpg","mime":"image/jpeg","bytes":200}`),
-			JournalEvent{Kind: "message"}, // total journal rows behind the denominator
+			JournalEvent{Kind: "message"},
 		),
 		eventJournal("r_2",
-			mediaEvent(`{"path":".saker/media/e-2.bin"}`),           // raw present, no bytes
-			mediaEvent(`{"path":".saker/media/e-3.bin","bytes":0}`), // reported as not positive
+			mediaEvent(`{"path":".saker/media/e-2.bin"}`),
+			mediaEvent(`{"path":".saker/media/e-3.bin","bytes":0}`),
 		),
-		eventJournal("r_3", JournalEvent{Kind: "media"}), // raw missing entirely
+		eventJournal("r_3", JournalEvent{Kind: "media"}),
 	}
 	m := findMetric(t, Compute(Snapshot{Journals: journals, JournalsPresent: true}), KeyMediaPreserved)
 	if m.Unavailable != "" || m.Value == nil || *m.Value != 5 {
@@ -413,21 +362,16 @@ func TestMetricMediaPreservedCountsAndBytes(t *testing.T) {
 }
 
 func TestMetricMediaPreservedZeroIsExplainedNotUnavailable(t *testing.T) {
-	// No media anywhere: 0 is the honest reading (nothing to preserve), not an
-	// unavailable metric. The explanation states the scope.
 	m := findMetric(t, Compute(Snapshot{}), KeyMediaPreserved)
 	if m.Unavailable != "" || m.Value == nil || *m.Value != 0 || m.Explanation == "" {
 		t.Fatalf("no-media snapshot = %+v, want available 0 with explanation", m)
 	}
-	// A malformed raw payload is reported, not silently dropped.
 	bad := Snapshot{Journals: []RunJournal{eventJournal("r_1", mediaEvent(`{"bytes":"many"}`))}, JournalsPresent: true}
 	m = findMetric(t, Compute(bad), KeyMediaPreserved)
 	if m.Value == nil || *m.Value != 1 || detailValues(m)["media_raw_malformed"] != 1 {
 		t.Fatalf("malformed media raw = %+v", m)
 	}
 }
-
-// ---- shared contract -----------------------------------------------------
 
 func TestCapabilityKindCoversJournalSignals(t *testing.T) {
 	for _, kind := range []string{

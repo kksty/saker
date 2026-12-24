@@ -5,11 +5,6 @@ import (
 	"testing"
 )
 
-// The console's HTTP traffic page is fed by the harness's observe(http) events.
-// The observe extension is only built from the `--observe` command line, and
-// that option has no config-file mapping, so dropping the flag here silently
-// empties the page while everything else keeps working. Pin the flag: the kind
-// has to be named, or a host that starts fine still publishes no flow.
 func TestExecArgsEnableHTTPObservation(t *testing.T) {
 	h := &Host{addr: "http://127.0.0.1:18766", db: `D:\data\host\cyber-web.db`, token: "tok"}
 	args := h.nodeArgs(nil)
@@ -71,10 +66,6 @@ func observeKindsOf(t *testing.T, args []string) []string {
 	return strings.Split(value, ",")
 }
 
-// The tools/commands/processes observe kinds only have a consumer when the
-// operator configured an OTLP exporter endpoint; without it the scan must keep
-// the historic --observe http exactly. Setting the endpoint is the opt-in, so
-// every variable of the standard contract has to work, including the logs one.
 func TestNodeArgsObserveFollowsOTelEndpointEnv(t *testing.T) {
 	keys := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT",

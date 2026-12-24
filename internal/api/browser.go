@@ -24,8 +24,6 @@ type browserControl struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 
-// The binding records how the session was prepared. Its presence does not
-// prove the window is still running or that a user has authenticated.
 type consoleBrowserControl struct {
 	Mode            string `json:"mode"`
 	SessionRecorded bool   `json:"session_recorded"`
@@ -58,8 +56,6 @@ func (s *Server) consoleBrowserControl(id string) *consoleBrowserControl {
 	}
 }
 
-// Browser actions are native harness commands in a dedicated project session.
-// They consume no model tokens and survive a worker's yield or replacement.
 func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 	if s.paused.Load() || s.deleting.Load() {
 		writeErr(w, 409, "项目已暂停或正在删除")
@@ -103,8 +99,6 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 	switch req.Action {
 	case "open":
 		if binding.ExistingSession || binding.Connected {
-			// This is the worker's actual login page. Reopening would discard
-			// the CAPTCHA or QR challenge the human was asked to complete.
 			line = "!playwright url " + session
 		} else if binding.CDPURL != "" {
 			if err := checkCDPEndpoint(r.Context(), binding.CDPURL); err != nil {
@@ -144,8 +138,6 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 	}
 	s.browserActive[entry.ID] = true
 	output, err := func() (string, error) {
-		// Restore the resource lock before publishing results or returning, even
-		// on panic. Lease changes and deletion reject browserActive meanwhile.
 		defer func() { s.accessMu.Lock(); delete(s.browserActive, entry.ID) }()
 		s.accessMu.Unlock()
 		return s.runBrowserCommand(ctx, entry, line)
@@ -187,13 +179,6 @@ func (s *Server) browserAction(w http.ResponseWriter, r *http.Request) {
 
 func quoteNative(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 
-// checkCDPEndpoint proves a registered address actually speaks the DevTools
-// HTTP face before the native command attaches to it. Chrome 136+ keeps the
-// debugging server on loopback, so a WSL setup publishes it through a host port
-// proxy; a port that belongs to another service (a local gateway, an API proxy)
-// otherwise attaches with that service's own error, which reads like a Saker
-// failure. A ws/wss endpoint cannot be checked with a plain HTTP read, so only
-// the attach itself can probe it.
 func checkCDPEndpoint(ctx context.Context, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
@@ -216,10 +201,6 @@ func checkCDPEndpoint(ctx context.Context, raw string) error {
 		return fmt.Errorf("CDP 地址无效：%v", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	// A browser is on the operator's machine, so the probe goes direct: the
-	// instance's HTTP proxy (if any) is not a route to a loopback/private CDP.
-	// The zero-value transport is deliberate; tests replace DefaultTransport
-	// with an in-process one, and this read must not borrow it either.
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -297,8 +278,6 @@ func (s *Server) runBrowserCommand(ctx context.Context, entry access.Entry, line
 	if err := conn.Watch(ctx, control.Session, control.Cursor); err != nil {
 		return "", err
 	}
-	// A crash/timeout cannot turn a manual retry into a duplicate side effect
-	// or accept an old completion for an identical command line.
 	control.Pending = true
 	raw, _ := json.Marshal(control)
 	if err := os.WriteFile(marker, raw, 0600); err != nil {

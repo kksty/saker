@@ -1,5 +1,3 @@
-// Offline browser acceptance: mocked HTTP only, no application/model startup.
-// Run with node scripts/acceptance/kb-traffic-ui.cjs; SAKER_CHROME overrides Chrome.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');

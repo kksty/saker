@@ -14,10 +14,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// documentView is one of the three project documents as the console reads it.
-// Revision 0 means "as loaded, never edited through this API" — the text still
-// comes from the project (scope, constraint) or the goal object, so the console
-// always has something to show and a first save is unambiguous.
 type documentView struct {
 	Text      string    `json:"text"`
 	Revision  uint64    `json:"revision"`
@@ -26,11 +22,6 @@ type documentView struct {
 	GoalID    string    `json:"goal_id,omitempty"`
 }
 
-// documentRevision is one row of a document's history. The field names are the
-// console's: it formats history rows with the same revisionLine as the document
-// card (updated_at/updated_by), and the acceptance fixture serves that shape.
-// They used to be "at"/"by", which the console could not read — every history row
-// therefore showed "(未记录)" for both the time and the author.
 type documentRevision struct {
 	Revision  uint64    `json:"revision"`
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
@@ -39,9 +30,6 @@ type documentRevision struct {
 	Diff      string    `json:"diff,omitempty"`
 }
 
-// currentGoalDocument resolves the one editable goal: the earliest open goal by
-// creation time. More than one open goal is possible (the commander may append),
-// and the console says so without editing a different one here.
 func (s *Server) currentGoalDocument() (model.Goal, bool) {
 	g, _, ok := s.Store.CurrentGoal()
 	return g, ok
@@ -84,8 +72,6 @@ func (s *Server) documentHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	revisions := []documentRevision{}
 	if kind == store.DocumentGoal {
-		// The goal document's history is the goal row's own version journal; the
-		// document kind has no rows of its own (the statement is the only copy).
 		var goalID string
 		if g, ok := s.currentGoalDocument(); ok {
 			goalID = g.ID
@@ -114,18 +100,6 @@ func (s *Server) documentHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"revisions": revisions})
 }
 
-// documentAuthor names who wrote a project document revision: the operator, or
-// the commander run that wrote it for them.
-//
-// The console credential is shared by the operator and the commander (D86), so
-// "the request authenticated" never answered this question — the run identity
-// attached by the auth gate is what distinguishes a model's write from a
-// person's, and the run id is the durable name for it (the same id that appears
-// in run history and in operator-actions.jsonl).
-//
-// An empty return is not a fallback: the store refuses an unsigned save, so a
-// caller that cannot be attributed (a session identity without a run, or a bare
-// X-Saker-Actor claim) is refused instead of being recorded as the operator.
 func documentAuthor(r *http.Request) string {
 	if id, ok := identityOf(r); ok {
 		return strings.TrimSpace(id.RunID)
@@ -136,16 +110,7 @@ func documentAuthor(r *http.Request) string {
 	return collab.OperatorID
 }
 
-// saveDocument is the single write entry for all three documents. It compares
-// the caller's revision before anything else, so a console that read an older
-// version cannot overwrite a newer edit — including an edit made through the
-// goal editor.
 func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
-	// The three project documents belong to the operator (AGENTS.md L41). The route
-	// is mounted only on the operator mux today, but the check is explicit here so
-	// a future mount change cannot turn "any participant" into an operator edit:
-	// the store writes updated_by=collab.OperatorID unconditionally, so without
-	// this a model's write would be attested in the ledger as the operator's.
 	if _, participant := identityOf(r); participant || actorOf(r) != collab.OperatorID {
 		http.NotFound(w, r)
 		return
@@ -181,9 +146,6 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	var doc model.Document
 	var err error
-	// The gate above admits only the operator, so this names the operator — but it
-	// asks the same question the gate does instead of writing the constant, so a
-	// later mount change cannot make the ledger lie about who saved.
 	by := documentAuthor(r)
 	if kind == store.DocumentGoal {
 		doc, err = s.Store.SaveCurrentGoalStatement(revision, req.GoalID, text, by)
@@ -207,8 +169,6 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 		s.recordAction("document_save", kind, doc.Text)
 		s.wakeAfterOperatorWrite(r, "document")
 	}
-	// A save whose text did not change writes nothing; the revision it reports is
-	// the one that is really stored, and changed=false says why it did not move.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"revision": doc.Revision, "updated_at": doc.UpdatedAt,
 		"changed": doc.Revision != revision,

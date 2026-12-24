@@ -1,11 +1,3 @@
-// One poll per shared endpoint.
-//
-// The shell owns the board (App.tsx) and the operator inbox (GraphView.tsx). A
-// page that polled the same endpoint itself sent two requests per period, and
-// the two copies could disagree for a moment (the rail badge vs the overview
-// card). Pages receive the state as a prop and refresh through the shell's
-// reload instead, so this test pins the ownership rather than a behaviour that
-// only shows up in a network trace.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -34,18 +26,13 @@ test('the operator inbox is polled once, in the shell', async () => {
 
 test('the pages that used to poll receive the shell state as props', async () => {
   const shell = await read('views/GraphView.tsx')
-  // Forwarding, not copying: the same AsyncState object reaches every page.
   assert.match(shell, /<Overview[\s\S]{0,400}?inbox=\{inbox\}/)
   assert.match(shell, /<Access inbox=\{inbox\}/)
   assert.match(shell, /<StateCenter[\s\S]{0,400}?boardState=\{boardState\}/)
-  // 通信 is a merged group now: the shell forwards the board to the container,
-  // which forwards the same state to the conversation tab.
   assert.match(shell, /<MessagesView[\s\S]{0,400}?boardState=\{boardState\}/)
   const messages = await read('views/MessagesView.tsx')
   assert.match(messages, /<Messages[\s\S]{0,200}?boardState=\{boardState\}/)
   const center = await read('views/StateCenter.tsx')
   assert.match(center, /<ProjectState[\s\S]{0,200}?boardState=\{boardState\}/)
-  // A manual refresh covers the inbox too, so 刷新 on any page cannot leave the
-  // badge on an older read than the card next to it.
   assert.match(shell, /function refresh\(\)[\s\S]{0,400}?inbox\.reload\(\)/)
 })

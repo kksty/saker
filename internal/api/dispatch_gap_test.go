@@ -7,11 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A dispatch whose evidence chain is thin still runs and leaves a note. Reviews
-// are off here so the verdict gate does not apply (that fork is covered in
-// internal/store); the gap in this case is a registered original without a
-// digest: it cannot be cited, and that must be visible in the journal and on the
-// board glance instead of being a silent veto or a silent pass.
 func TestDispatchRecordsEvidenceGapAsNote(t *testing.T) {
 	s, p := newBindingServer(t)
 	empty, err := p.Store.AddEvidence(model.Evidence{URI: "legacy/proof.html"})

@@ -1,10 +1,3 @@
-// Package skills ships the harness Skills that Saker hands to every executor.
-//
-// cyber-harness loads a Skill by name or by file path (`-s`), and resolves
-// `.cyber/skills/<name>/SKILL.md` relative to the working directory. Saker
-// embeds its own skills in the binary, writes them to the data dir at startup,
-// and passes absolute paths — so the contract travels with the version instead
-// of being re-pasted into every prompt (docs/06, D23).
 package skills
 
 import (
@@ -20,29 +13,12 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// Report is the skill the report run receives. Executors get no mandatory
-// skill: their handoff contract lives in the dispatch prompt, where it cannot
-// fail to load (D32). Like Commander it is role material: its frontmatter marks
-// it internal, so the harness hides it from the executor-facing skill list and
-// Resolve refuses to select it for an executor. Collaborate is different: it is
-// discoverable content installed under .cyber/skills and read only when the
-// executor needs it.
 const Report = "saker-report"
 
-// Collaborate documents the per-run participant API. Harness lists it in the
-// system prompt by name/description; the body is read on demand, not pasted into
-// every dispatch.
 const Collaborate = "collaborate"
 
-// Commander is the skill the commander session receives (D78). It documents the
-// control-plane API the commander calls with its own tools; saker drops the
-// file into the data dir and lets harness expand `/skill:commander` inside the
-// session instead of pasting the body into every prompt.
 const Commander = "commander"
 
-// Ensure materialises the embedded skills under dir/<name>/SKILL.md and returns
-// their absolute paths. It rewrites a file only when the content differs, so
-// restarting the control plane does not churn the disk.
 func Ensure(dir string) ([]string, error) {
 	var out []string
 	err := fs.WalkDir(assets, "assets", func(p string, d fs.DirEntry, err error) error {
@@ -76,34 +52,43 @@ func Ensure(dir string) ([]string, error) {
 	return out, err
 }
 
-// Install exposes one embedded skill in a harness discovery directory
-// (<dir>/<name>/SKILL.md). Harness loads `.cyber/skills` relative to its
-// working directory, so a host started in <data> finds a skill dropped under
-// <data>/.cyber/skills and a session can expand `/skill:<name>` itself — saker
-// does not paste the body into the prompt (D78). Rewrites only on change.
 func Install(name, dir string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("skill 名为空")
 	}
-	data, err := assets.ReadFile("assets/" + name + "/SKILL.md")
+	base := "assets/" + name
+	skillPath := ""
+	err := fs.WalkDir(assets, base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel := strings.TrimPrefix(p, base+"/")
+		data, err := assets.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(dir, name, filepath.FromSlash(rel))
+		if rel == "SKILL.md" {
+			skillPath = dst
+		}
+		if cur, err := os.ReadFile(dst); err == nil && string(cur) == string(data) {
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o644)
+	})
 	if err != nil {
 		return "", fmt.Errorf("内置 skill %s：%w", name, err)
 	}
-	dst := filepath.Join(dir, name, "SKILL.md")
-	if cur, err := os.ReadFile(dst); err == nil && string(cur) == string(data) {
-		return dst, nil
+	if skillPath == "" {
+		return "", fmt.Errorf("内置 skill %s 缺少 SKILL.md", name)
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return dst, err
-	}
-	return dst, os.WriteFile(dst, data, 0o644)
+	return skillPath, nil
 }
 
-// Body returns the embedded body of one skill, with its frontmatter removed.
-// A role-only skill (the report outline) is injected into that role's turn
-// instead of being installed in the harness discovery directory, where every
-// session on the host would share it.
 func Body(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -122,15 +107,6 @@ func Body(name string) (string, error) {
 	return strings.TrimSpace(text), nil
 }
 
-// Stage copies resolved skills into the run workspace and returns their paths
-// relative to workDir. The harness's file tools resolve relative paths inside
-// the session workspace and reject an absolute path outside it; passing a
-// control-plane path therefore made the model rely on a shell to read the
-// contract. A skill directory is copied whole so adjacent assets keep working;
-// a standalone file is copied under a directory of its own. One source file is
-// copied once even if the caller lists it twice: the same asset under two names
-// reads as two contracts. Same-named skills from different directories keep
-// both copies, suffixed.
 func Stage(workDir string, paths []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -155,7 +131,7 @@ func Stage(workDir string, paths []string) ([]string, error) {
 			return nil, fmt.Errorf("读取技能 %s：%w", p, err)
 		}
 		if seen[abs] {
-			continue // the same source staged twice is one file, not two contracts
+			continue
 		}
 		seen[abs] = true
 		info, err := os.Stat(abs)
@@ -197,9 +173,6 @@ func Stage(workDir string, paths []string) ([]string, error) {
 	return out, nil
 }
 
-// stageSkillName turns a resolved file into a stable, path-safe directory name.
-// SKILL.md uses its parent directory (the skill name); a standalone file uses
-// its basename without the extension.
 func stageSkillName(abs string) string {
 	name := strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs))
 	if filepath.Base(abs) == "SKILL.md" {
@@ -224,14 +197,6 @@ func stageSkillName(abs string) string {
 	return b.String()
 }
 
-// Resolve turns a list of names or paths into absolute SKILL.md paths.
-//
-// A bare name is looked up under base/<name>/SKILL.md (the extracted copy); a
-// path is used as given. An explicit selection must resolve completely: a
-// partial list would silently discard part of the operator's run contract.
-// Role-only material (frontmatter internal: true) is refused: the commander
-// skill and the report outline belong to their own roles, and the marker that
-// hides them from the harness list must mean the same thing here.
 func Resolve(list []string, base string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
@@ -253,10 +218,6 @@ func Resolve(list []string, base string) ([]string, error) {
 	return out, nil
 }
 
-// ResolveOne applies Resolve's rules to one entry. Callers that must report
-// which entry of a selection failed use it instead of parsing Resolve's error:
-// the same rejection can come from an instance-level default or from the intent
-// itself, and the way out differs.
 func ResolveOne(item, base string) (string, error) {
 	item = strings.TrimSpace(item)
 	if item == "" {
@@ -282,10 +243,6 @@ func ResolveOne(item, base string) (string, error) {
 	return p, nil
 }
 
-// isRoleOnlyFile reports whether a skill file declares itself role material.
-// The marker is the same one the harness reads, so display and selection cannot
-// drift apart: a file hidden from the executor skill list is also refused here.
-// A file that cannot be read is left to the caller's stat/read error.
 func isRoleOnlyFile(path string) bool {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -307,11 +264,6 @@ func isRoleOnlyFile(path string) bool {
 	return false
 }
 
-// Installed lists the skill names a dispatch can resolve from base: a
-// directory holding a non-empty SKILL.md that is not role material, sorted. It
-// performs the same lookup Resolve does for a bare name, so a name in this list
-// is selectable and every other name would fail dispatch after the intent was
-// already recorded.
 func Installed(base string) []string {
 	entries, err := os.ReadDir(base)
 	if err != nil {
@@ -336,7 +288,6 @@ func Installed(base string) []string {
 	return out
 }
 
-// Names lists the embedded skill names, for help text and diagnostics.
 func Names() []string {
 	var out []string
 	entries, err := assets.ReadDir("assets")

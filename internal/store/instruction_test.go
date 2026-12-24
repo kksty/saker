@@ -146,8 +146,6 @@ func TestInstructionCreateRetryKeepsOriginalIdentityAfterRevision(t *testing.T) 
 	}
 }
 
-
-// Refusing an earlier schema version must leave its metadata untouched.
 func TestRefusedEarlierSchemaDoesNotRewriteMetadata(t *testing.T) {
 	s := open(t)
 	var raw []byte
@@ -158,7 +156,6 @@ func TestRefusedEarlierSchemaDoesNotRewriteMetadata(t *testing.T) {
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		t.Fatal(err)
 	}
-	// T7: A schema 16 ledger is refused by schema 17 without rewriting metadata.
 	meta.Version = schemaVersion - 1
 	raw, _ = json.Marshal(meta)
 	if _, err := s.sqlite.db.Exec("UPDATE meta SET payload=? WHERE id=1", raw); err != nil {

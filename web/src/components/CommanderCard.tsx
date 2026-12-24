@@ -6,23 +6,6 @@ import { fmtDuration, fmtInt, fmtUptime } from '@/lib/format'
 import { useSessionState } from '@/lib/session-state'
 import type { BoardResponse } from '@/lib/types'
 
-/**
- * The commander's live card: what the decider is doing right now, how long it
- * has been in that phase, and which directions are running. It reads the same
- * board the graph polls — no extra request — and the phase comes from the
- * decider itself (internal/decider.Activity), so it is a report, not a guess
- * reconstructed from the decision log.
- *
- * Visually it is one quiet card in the map's bottom-left stack: a card header
- * (icon + name + phase), elapsed time and up to three
- * running directions. Everything is 11–12px; no 10px captions.
- *
- * It stays still. The idle halo, the ripple ring on a new wake and the header
- * pulse on a finished round were all decoration: the phase line and
- * the elapsed counter already report the same events, and the rings repainted
- * the backdrop-blurred card every frame while the operator was reading it.
- */
-/** One-second clock, only while something is actually moving. */
 function useTick(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -136,9 +119,7 @@ export function CommanderCard({ board, compact = false, onOpen }: { board?: Boar
             </div>
           )}
 
-          {/* Single-hour run tokens are retired (docs/34 §3): the project total
-              lives on the graph page header; this card keeps the decider's own
-              measured spend and the way to its log. */}
+          { }
           <div className="flex items-center gap-1.5 border-t border-hairline pt-2 text-[11px] text-ink-3">
             <span className="saker-nums font-mono">决策 {fmtInt(dec?.tokens_total)} tok</span>
             <button

@@ -38,8 +38,6 @@ func newCLIFactsVersionFixture(t *testing.T) *cliFactsVersionFixture {
 	mux := http.NewServeMux()
 	s.Register(mux)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Model the harness session surface: the real gate marks the request;
-		// this fixture talks to the project face without the auth middleware.
 		r = r.WithContext(api.WithAgentSurface(r.Context()))
 		if strings.HasPrefix(r.URL.Path, "/p/p1/") {
 			scoped := r.Clone(r.Context())
@@ -91,9 +89,6 @@ func newCLIFactsVersionFixture(t *testing.T) *cliFactsVersionFixture {
 
 func uintStr(v uint64) string { return strconv.FormatUint(v, 10) }
 
-// Explicit version flags reach the HTTP selector and print the selection row
-// before the selected fact/evidence; the default read (no flags) still prints
-// no selection row.
 func TestCLIFactsExplicitVersionRead(t *testing.T) {
 	fx := newCLIFactsVersionFixture(t)
 	env := cliTestEnv(fx.Server.URL + "/p/p1/api")
@@ -157,8 +152,6 @@ func TestCLIFactsExplicitVersionRead(t *testing.T) {
 		t.Fatalf("record v2 evidence = %q, want only %s", ev, fx.Evidence2)
 	}
 
-	// Default current read keeps its old output: no fact_version row, and the
-	// current withdrawn row is withheld by the server (session surface).
 	out, errOut, code = runCLITestEnv(t, fx.Server, env, "facts", "--ids", fx.Fact.ID)
 	if code != 0 {
 		t.Fatalf("current exit=%d stderr=%s", code, errOut)
@@ -170,8 +163,6 @@ func TestCLIFactsExplicitVersionRead(t *testing.T) {
 		t.Fatalf("default read leaked current withdrawn body or lost withheld:\n%s", out)
 	}
 
-	// Selecting the current claim is still the current projection: the
-	// selection row appears, but the withdrawn body stays withheld.
 	out, errOut, code = runCLITestEnv(t, fx.Server, env, "facts", "--ids", fx.Fact.ID, "--claim-version", "2")
 	if code != 0 {
 		t.Fatalf("current claim exit=%d stderr=%s", code, errOut)
@@ -190,7 +181,6 @@ func TestCLIFactsExplicitVersionRead(t *testing.T) {
 		t.Fatalf("current-claim selector bypassed the current mask:\n%s", out)
 	}
 
-	// Unknown versions fail without falling back to current.
 	_, errOut, code = runCLITestEnv(t, fx.Server, env, "facts", "--ids", fx.Fact.ID, "--claim-version", "9")
 	if code == 0 || !strings.Contains(errOut, "读取事实 "+fx.Fact.ID+" 失败") {
 		t.Fatalf("unknown version exit=%d stderr=%q", code, errOut)

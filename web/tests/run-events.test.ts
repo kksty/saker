@@ -7,7 +7,6 @@ test('tool outcomes are three-way: explicit false fails, a missing ok is unknown
  const events:Event[]=[
   {kind:'tool_result',tool:'bash',ok:true,at:'2026-01-01T00:00:01Z'},
   {kind:'tool_result',tool:'bash',ok:false,at:'2026-01-01T00:00:02Z'},
-  // 缺 bit 不是当前形态：既不算成功也不算失败（后端 NotOK() 同口径）。
   {kind:'tool_result',tool:'bash',at:'2026-01-01T00:00:03Z'},
  ]
  assert.deepEqual(events.map(eventOutcome),['ok','failed','unknown'])
@@ -34,8 +33,6 @@ test('tool results pair by call id and cannot leak across turns',()=>{
 })
 
 test('a normal turn ending stays out of the anomaly filter', () => {
-  // Legacy events used end_turn for normal completion. An explicit harness
-  // error still wins over a completion reason, and cancellation stays visible.
   const end: Event = { kind: 'turn_ended', at: '' }
   assert.equal(eventOutcome({ ...end, stop_reason: 'end_turn' }), 'ok')
   assert.equal(eventOutcome({ ...end, stop_reason: 'completed', ok: true }), 'ok')
@@ -66,7 +63,6 @@ test('results pair by call id only, and repeated timestamps still get distinct k
   {kind:'tool_call',at:'2026-01-01T00:00:01Z',tool:'bash',raw:{tool_call:{id:'b'}}},
   {kind:'tool_result',at:'2026-01-01T00:00:02Z',raw:{tool_result:{call_id:'b'}}},
   {kind:'tool_result',at:'2026-01-01T00:00:03Z',raw:{tool_result:{call_id:'a'}}},
-  // 没有 call id 的结果身份不明：单独成行，不按出现顺序挂到 A 或 B 上。
   {kind:'tool_result',at:'2026-01-01T00:00:04Z',tool:'bash'},
   {kind:'status',at:'2026-01-01T00:00:04Z'},
   {kind:'status',at:'2026-01-01T00:00:04Z'},
@@ -78,8 +74,6 @@ test('results pair by call id only, and repeated timestamps still get distinct k
 })
 
 test('event search keeps paired rows together and permits explicit review targets outside the filter', () => {
-  // Results can contain the only matching text. Filtering individual rows loses
-  // the initiating call and can hide an exception opened from the run summary.
   const events: Event[] = [
     { kind: 'tool_call', call_id: 'A1', tool: 'read', at: '' },
     { kind: 'tool_result', call_id: 'A1', text: '权限不足', ok: false, at: '' },

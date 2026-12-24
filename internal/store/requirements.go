@@ -2,7 +2,6 @@ package store
 
 import "strings"
 
-// Preconditions carry meaning independently of presentation tag budgets.
 func cleanRequirements(values []string) []string {
 	if values == nil {
 		return nil

@@ -35,8 +35,6 @@ func (e *identityExec) Run(_ context.Context, req executor.Request, _ func(execu
 	return executor.Result{ExitCode: 0, StopReason: "completed"}, nil
 }
 
-// A dispatched run gets a fresh participant token scoped to that run; the file
-// is gone and the token is revoked when the run settles.
 func TestDispatchIssuesAndRevokesRunIdentity(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {
@@ -73,8 +71,6 @@ func TestDispatchIssuesAndRevokesRunIdentity(t *testing.T) {
 	}
 }
 
-// The token's generation is the claim count, so a message addressed to the
-// previous holder is rejected even if the participant id is the same.
 func TestRunIdentityGenerationFollowsAttempts(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {

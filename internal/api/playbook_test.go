@@ -11,10 +11,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// proofEvidence adds one real evidence row and returns its id. A confirmed label
-// needs a source whose evidence the ledger can open: since the write gate refuses
-// a pass on a citation with no row, a fixture that hard-codes "ev_1" would only
-// prove the hole this rule closes.
 func proofEvidence(t *testing.T, st *store.Store) string {
 	t.Helper()
 	ev, err := st.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -24,15 +20,11 @@ func proofEvidence(t *testing.T, st *store.Store) string {
 	return ev.ID
 }
 
-// The console reads playbooks through their own endpoint, not /api/facts:
-// confirmed entries lead, and retire is a state change, not a delete.
 func TestListAndRetirePlaybooks(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A confirmed label needs sources that were verified and carry evidence;
-	// otherwise the list (correctly) downgrades the writer's declaration.
 	src := proofFixture(t, st, model.Fact{Kind: "vuln", Title: "已核验来源", EvidenceIDs: []string{proofEvidence(t, st)}})
 	confirmed, _, err := st.UpsertPlaybook(model.Playbook{
 		Title: "ThinkPHP RCE", When: "5.0.x 且日志可写", Doc: "curl -s /index.php?s=...",
@@ -91,9 +83,6 @@ func TestListAndRetirePlaybooks(t *testing.T) {
 	}
 }
 
-// The board's playbook counters and the list's header counts describe the same
-// derived label: a declared-confirmed row with an unqualified source cannot be
-// confirmed on the board and a candidate in the list.
 func TestBoardAndListAgreeOnDerivedPlaybookCounts(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

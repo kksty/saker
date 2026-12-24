@@ -17,9 +17,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// appendGoalCommander is the decider's model call in these tests: it only counts
-// rounds, so "the new goal woke the commander once" is observable without a
-// model.
 type appendGoalCommander struct {
 	mu    sync.Mutex
 	calls int
@@ -38,9 +35,6 @@ func (c *appendGoalCommander) count() int {
 	return c.calls
 }
 
-// startAppendGoalDecider starts a real decider loop on the fixture store with a
-// tiny debounce and no heartbeat, so a round only happens when the endpoint
-// wakes it.
 func startAppendGoalDecider(t *testing.T, st *store.Store) (*decider.Runner, *appendGoalCommander) {
 	t.Helper()
 	cmd := &appendGoalCommander{}
@@ -78,8 +72,6 @@ func decodeAppendGoal(t *testing.T, rec *httptest.ResponseRecorder) appendGoalRe
 	return out
 }
 
-// seedStampedGoal writes one completed goal with a full receipt (evidence, note,
-// cited fact and versions) so an append can prove it leaves that history alone.
 func seedStampedGoal(t *testing.T, st *store.Store) model.Goal {
 	t.Helper()
 	e, err := st.AddEvidence(model.Evidence{URI: "in_old/proof.txt"})
@@ -104,10 +96,6 @@ func seedStampedGoal(t *testing.T, st *store.Store) model.Goal {
 	return pinned
 }
 
-// The operator appends a goal while the project sits in completion stand-by:
-// the old receipt must survive untouched, the new goal is unmet, the project is
-// resumed and the commander is woken exactly once. A duplicate request is a
-// no-op that returns the same goal.
 func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
@@ -144,8 +132,6 @@ func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 		t.Fatal("append-and-continue did not clear the persisted and runtime pause")
 	}
 
-	// The old stamp is history: met/evidence/note/from/versions/completed_at are
-	// exactly what they were, not rewritten by the append.
 	goals := s.Store.Goals()
 	if len(goals) != 2 {
 		t.Fatalf("goals = %d, want 2", len(goals))
@@ -169,8 +155,6 @@ func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 
 	waitFor(t, 5*time.Second, func() bool { return commander.count() == 1 })
 
-	// A retried request (the response may have been lost) finds the same goal and
-	// does not append a second one or wake a second round.
 	rec = call(t, s, http.MethodPost, "/api/project/append-goal", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("duplicate = %d: %s", rec.Code, rec.Body.String())
@@ -193,8 +177,6 @@ func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 		t.Fatalf("commander rounds = %d after a duplicate request, want 1", got)
 	}
 
-	// The same key with different content is a contract error, not a silent
-	// no-op that hides the caller's mistake.
 	changed := map[string]any{"statement": "另一个目标", "idempotency_key": "append-standby-1"}
 	rec = call(t, s, http.MethodPost, "/api/project/append-goal", changed)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "goal_idempotency_conflict") {
@@ -202,9 +184,6 @@ func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 	}
 }
 
-// A credential fault is not ours to clear: the request is refused with a machine
-// code before anything is written, so the operator fixes the key/profile and
-// retries without a duplicate goal.
 func TestAppendGoalAndContinueRefusesProviderFaultWithoutSideEffect(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
@@ -236,8 +215,6 @@ func TestAppendGoalAndContinueRefusesProviderFaultWithoutSideEffect(t *testing.T
 	}
 }
 
-// A manual operator pause is resumable by this explicit action, and the response
-// says so instead of silently flipping the switch.
 func TestAppendGoalAndContinueResumesManualPauseWithAcknowledgment(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
@@ -269,20 +246,10 @@ func TestAppendGoalAndContinueResumesManualPauseWithAcknowledgment(t *testing.T)
 	waitFor(t, 5*time.Second, func() bool { return commander.count() == 1 })
 }
 
-// A restart pause is the machine parking a project that was running when the
-// control plane restarted. The boot watchdog recovery normally clears it on its
-// own; this path is the fallback when that recovery did not finish (for example
-// the manifest write failed). It records no intent to stop, so there is nothing
-// for the operator's "append a goal and continue" to override. Leaving it out of
-// the resumable set made one request half-work — the goal landed, the project
-// stayed parked, and the console printed "项目仍在暂停" next to an enabled 继续
-// button that would have resumed the very same pause.
 func TestAppendGoalAndContinueResumesRestartPause(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
 	s.Decider = dec
-	// The shape a failed boot recovery leaves behind (cmd/saker: persist the cause,
-	// restore it into the runtime, park the decider).
 	if err := p.SetPausedWithKind(true, project.PauseKindRestart); err != nil {
 		t.Fatal(err)
 	}
@@ -313,14 +280,10 @@ func TestAppendGoalAndContinueResumesRestartPause(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return commander.count() == 1 })
 }
 
-// A project created with 只创建 is parked, not stopped mid-engagement. "Append a
-// goal and continue" is the operator's explicit start, so the request that adds
-// the work also ends the dormant pause and names what it did.
 func TestAppendGoalAndContinueStartsANotStartedProject(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
 	s.Decider = dec
-	// The shape the creation path leaves behind.
 	if err := p.SetPausedWithKind(true, project.PauseKindNotStarted); err != nil {
 		t.Fatal(err)
 	}
@@ -351,17 +314,10 @@ func TestAppendGoalAndContinueStartsANotStartedProject(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return commander.count() == 1 })
 }
 
-// The opposite case stays parked. A manifest that says "paused" and carries no
-// cause may be a commander's deliberate stop, which only the operator may
-// override; auto-resuming it would overwrite a decision nobody can read. The goal
-// is still written — but the response must say the project is still paused, since
-// "created: true" alone would be read as "and it is running again".
 func TestAppendGoalAndContinueKeepsUnrecordedPause(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
 	s.Decider = dec
-	// A legacy pause: the manifest carries the flag and no cause (an empty kind
-	// keeps whatever is already there, here nothing).
 	if err := p.SetPaused(true); err != nil {
 		t.Fatal(err)
 	}
@@ -391,18 +347,12 @@ func TestAppendGoalAndContinueKeepsUnrecordedPause(t *testing.T) {
 	if got := len(s.Store.Goals()); got != 1 {
 		t.Fatalf("goals = %d, want the one appended goal", got)
 	}
-	// Absence assertion: a parked project must not be woken, so a quiet window
-	// (not a longer wait) is the right shape here.
 	time.Sleep(100 * time.Millisecond)
 	if got := commander.count(); got != 0 {
 		t.Fatalf("still-paused append woke the commander %d times", got)
 	}
 }
 
-// If the goal was written but the manifest's resume write failed, the runtime
-// must stay paused (agreement with the persisted flag) and the failure must be
-// reported as retryable; a retry with the same key finds the goal and completes
-// the resume without duplicating it.
 func TestAppendGoalAndContinueRetryCompletesResumeAfterManifestFailure(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
@@ -435,8 +385,6 @@ func TestAppendGoalAndContinueRetryCompletesResumeAfterManifestFailure(t *testin
 	if failed.PauseKindBefore != pauseKindCompletionStandby || failed.PauseKindAfter != pauseKindCompletionStandby {
 		t.Fatalf("pause kinds around failed resume = %q/%q", failed.PauseKindBefore, failed.PauseKindAfter)
 	}
-	// Durable flag and runtime agree: both still paused. The goal itself is
-	// durable, so the retry can find it.
 	if !s.paused.Load() || !dec.Paused() || !p.IsPaused() {
 		t.Fatal("failed resume left runtime and manifest disagreeing")
 	}
@@ -469,8 +417,6 @@ func TestAppendGoalAndContinueRetryCompletesResumeAfterManifestFailure(t *testin
 	}
 }
 
-// Appending while the project is already running must add the goal and leave the
-// live run alone.
 func TestAppendGoalAndContinueAddsGoalWhileRunningWithoutTouchingRuns(t *testing.T) {
 	s, p := newBindingServer(t)
 	ex := &blockingExec{}
@@ -515,15 +461,11 @@ func TestAppendGoalAndContinueAddsGoalWhileRunningWithoutTouchingRuns(t *testing
 	if !ok || live.Status != model.RunRunning {
 		t.Fatalf("live run %s is %+v, want still running", runID, live)
 	}
-	// One executor call: the append did not dispatch or cancel anything.
 	if got := len(ex.requests()); got != 1 {
 		t.Fatalf("executor calls = %d, want the original run only", got)
 	}
 }
 
-// The participant mux is a different authenticated surface (per-run tokens under
-// /agent/); this operator action must not exist there at all, so a probe gets 404
-// rather than a gate refusal.
 func TestAppendGoalRouteIsNotOnTheParticipantSurface(t *testing.T) {
 	s, _ := newBindingServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/project/append-goal",
@@ -536,7 +478,6 @@ func TestAppendGoalRouteIsNotOnTheParticipantSurface(t *testing.T) {
 	if got := len(s.Store.Goals()); got != 0 {
 		t.Fatalf("participant surface append wrote %d goals", got)
 	}
-	// The operator mux does serve it.
 	if rec := call(t, s, http.MethodPost, "/api/project/append-goal", map[string]any{
 		"statement": "操作员追加", "idempotency_key": "surface-2",
 	}); rec.Code != http.StatusOK {
@@ -544,8 +485,6 @@ func TestAppendGoalRouteIsNotOnTheParticipantSurface(t *testing.T) {
 	}
 }
 
-// A direction yielding to a human is live work, not a park: appending is legal
-// and must not resume/cancel/rewrite the waiting direction.
 func TestAppendGoalAndContinueLeavesWaitingHumanAlone(t *testing.T) {
 	s, p := newBindingServer(t)
 	in, err := s.Store.CreateIntent(model.Intent{Title: "等操作员确认", Description: "d"})
@@ -578,8 +517,6 @@ func TestAppendGoalAndContinueLeavesWaitingHumanAlone(t *testing.T) {
 	}
 }
 
-// A request without the idempotency key is refused: an append-and-continue whose
-// retry cannot be matched would risk a duplicate goal on every lost response.
 func TestAppendGoalAndContinueRequiresIdempotencyKey(t *testing.T) {
 	s, _ := newBindingServer(t)
 	rec := call(t, s, http.MethodPost, "/api/project/append-goal", map[string]any{"statement": "没有 key"})

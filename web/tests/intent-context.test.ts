@@ -40,7 +40,6 @@ test('the editor opens the whole selection with the version it displayed', () =>
     pins: ['f_pin'],
     entities: ['host:10.0.0.5'],
   })
-  // A direction created without context starts at version 0 and empty lists.
   assert.deepEqual(intentContextSelection(intent({ context_version: undefined, context_fact_ids: undefined, pinned_fact_ids: undefined, interest_entity_refs: undefined })), {
     version: 0,
     references: [],
@@ -73,7 +72,6 @@ test('a stale version is a conflict the editor must surface as refresh-and-retry
   const conflict = new ApiError(409, '任务上下文版本或运行所有权已变化')
   assert.equal(contextErrorKind(conflict), 'conflict')
   assert.equal(contextErrorMessage(conflict), '已被他人修改，刷新后重试')
-  // The message never reads as a generic failure: the operator has a next step.
   assert.doesNotMatch(contextErrorMessage(conflict), /HTTP 409/)
 })
 
@@ -109,7 +107,6 @@ test('the fact picker matches on id or title and respects its bound', () => {
   assert.deepEqual(filterContextFacts(facts, '登录').map((f) => f.id), ['f_login'])
   assert.deepEqual(filterContextFacts(facts, 'f_').length, 3)
   assert.deepEqual(filterContextFacts(facts, '', 2).map((f) => f.id), ['f_admin', 'f_login'])
-  // A selected id that is not in the loaded page is still identified honestly.
   assert.equal(contextFactLabel('f_admin', facts), '/admin 越权')
   assert.match(contextFactLabel('f_gone', facts), /不在最近列表/)
 })

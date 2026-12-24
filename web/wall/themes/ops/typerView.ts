@@ -5,7 +5,6 @@
 // commit b2f6cec). MIT License (the v4.0 release; the same code at ff44824), Copyright (c) 2026 cyberdaddy.
 import { typedSegs, typerRows, type EventLine, type TyperState } from '../../data/typer.ts'
 
-/** The segment's tone becomes the upstream code panel's class: kw, str, cm. */
 function bodyOf(line: EventLine, typed: number): HTMLElement {
   const body = document.createElement('span')
   body.className = 'ops-body'
@@ -26,7 +25,6 @@ export class TyperView {
     this.pre = pre
   }
 
-  /** `idle` is the one line shown while there is nothing to type. */
   render(state: TyperState, fit: number, idle: string) {
     if (state.line < 0) {
       this.showIdle(idle)
@@ -62,7 +60,6 @@ export class TyperView {
     caret.setAttribute('aria-hidden', 'true')
     const body = document.createElement('span')
     body.className = 'ops-body'
-    // The body starts empty; the first render of the row writes the typed text into it.
     row.append(no, body, caret)
     if (old) old.replaceWith(row)
     else this.pre.appendChild(row)

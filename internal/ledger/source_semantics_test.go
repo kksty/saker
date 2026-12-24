@@ -8,9 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A correction line that omits confidence/proof is not proof the earlier
-// declaration became unknown: the stored value and its provenance stay, only
-// the claim content that actually changed starts a new version.
 func TestApplyDeclarationPreservesOmittedConfidenceAndProof(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -29,7 +26,6 @@ func TestApplyDeclarationPreservesOmittedConfidenceAndProof(t *testing.T) {
 			before.DeclaredConfidence, before.ConfidenceSource, before.Proof, before.ProofSource)
 	}
 
-	// Same identity, changed summary, no confidence/proof repeated.
 	correction := applyLine("obs-preserve", "第二版", 0)
 	correction.Confidence = ""
 	correction.Proof = ""
@@ -50,10 +46,6 @@ func TestApplyDeclarationPreservesOmittedConfidenceAndProof(t *testing.T) {
 	}
 }
 
-// A legacy row has a non-empty value but no source marker. A correction that
-// omits the field keeps it legacy; a later line that explicitly names the same
-// value upgrades only the provenance, without changing claim_hash/version or
-// invalidating a review bound to the assertion.
 func TestApplyDeclarationLegacyProvenanceAndExplicitUpgrade(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -64,8 +56,6 @@ func TestApplyDeclarationLegacyProvenanceAndExplicitUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate a row written before the source fields existed: same stored
-	// values, no provenance marker, same claim hash.
 	if _, err := st.UpdateFact(f.ID, func(row *model.Fact) {
 		row.ConfidenceSource, row.ProofSource = "", ""
 	}); err != nil {
@@ -84,8 +74,6 @@ func TestApplyDeclarationLegacyProvenanceAndExplicitUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A row written through the declaration channel with a legacy-compatible
-	// value, then stripped of its provenance marker to simulate an old record.
 	line2 := applyLine("legacy-2", "旧正文", 0)
 	line2.DeclarationID = "legacy-2"
 	line2.Title = "旧行二"
@@ -99,7 +87,6 @@ func TestApplyDeclarationLegacyProvenanceAndExplicitUpgrade(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Omission keeps both the legacy value and its unknown provenance.
 	omitted := applyLine("legacy-2", "旧正文", 0)
 	omitted.DeclarationID = "legacy-2"
 	omitted.Title = "旧行二"
@@ -118,7 +105,6 @@ func TestApplyDeclarationLegacyProvenanceAndExplicitUpgrade(t *testing.T) {
 	if stillLegacy.ClaimVersion != f2.ClaimVersion || stillLegacy.ClaimHash != f2.ClaimHash {
 		t.Fatalf("omitted correction changed a legacy claim: v%d→v%d", f2.ClaimVersion, stillLegacy.ClaimVersion)
 	}
-	// Record a review on the legacy state; the next hash must stay identical.
 	f2 = stillLegacy
 	review2, err := st.ReviewFact(model.Review{
 		FactID: f2.ID, Verdict: "pass", VerifierRun: "run-proof-2",
@@ -149,9 +135,6 @@ func TestApplyDeclarationLegacyProvenanceAndExplicitUpgrade(t *testing.T) {
 	}
 }
 
-// The file channel normalizes explicit values (trim/lowercase), keeps omitted
-// ones empty, and reports unknown values instead of rewriting them to
-// observed/dynamic.
 func TestReadDeclaredSourceNormalizationAndWarnings(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -184,9 +167,6 @@ func TestReadDeclaredSourceNormalizationAndWarnings(t *testing.T) {
 	}
 }
 
-// Within one batch the later line supersedes the earlier one, but omitting
-// confidence/proof on that later line does not discard what the earlier line of
-// the same batch declared.
 func TestSupersedingLineCarriesOmittedConfidenceAndProof(t *testing.T) {
 	casesRoot := t.TempDir()
 	dir := filepath.Join(casesRoot, "in_1")
@@ -206,10 +186,6 @@ func TestSupersedingLineCarriesOmittedConfidenceAndProof(t *testing.T) {
 	}
 }
 
-// claim_form is part of the claim hash: declaring an explicit observation on a
-// row that only had an empty/undeclared form starts a new assertion version
-// (the old empty value was not evidence that the writer meant observation).
-// Omission on a later line still keeps whatever form was already declared.
 func TestExplicitObservationOverUndeclaredStartsNewVersion(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -234,7 +210,6 @@ func TestExplicitObservationOverUndeclaredStartsNewVersion(t *testing.T) {
 		t.Fatalf("explicit observation over undeclared = form %q v%d→v%d hash %s→%s",
 			after.ClaimForm, before.ClaimVersion, after.ClaimVersion, before.ClaimHash[:8], after.ClaimHash[:8])
 	}
-	// A further omission keeps the recorded form.
 	correction := applyLine("obs-form", "更正正文", 0)
 	correction.ClaimForm = ""
 	if _, err := ApplyDeclaration(st, "in_1", run.ID, correction, nil); err != nil {

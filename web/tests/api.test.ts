@@ -125,16 +125,12 @@ test('project export is a JSON POST and import uploads the archive as the body',
   }
   try {
     await api.exportProject('p-1')
-    // Import uploads the archive byte-for-byte: the page never inspects the
-    // suffix, so the server stays the one place that validates the format.
     const archive = new File(['PK'], 'p-1.sakerproj', { type: 'application/zip' })
     await api.importProject(archive)
     assert.deepEqual(calls.map(c => ({ url: c.url, method: c.method, type: c.type })), [
       { url: '/api/projects/p-1/export', method: 'POST', type: 'application/json' },
       { url: '/api/projects/import', method: 'POST', type: 'application/zip' },
     ])
-    // The archive must stay a binary body: base64-in-JSON would triple its size
-    // in the page and defeat the server's temp-file streaming path.
     assert.ok(calls[1].body instanceof File)
     assert.equal(typeof calls[1].body, 'object')
   } finally {
@@ -160,8 +156,6 @@ test('editing an instruction is a versioned PUT carrying the body this page read
     return new Response('{"id":"instr_7","text":"只读","version":5,"state":"active","created_by":"operator","created_at":"2026-11-21T00:00:00Z","updated_at":"2026-11-22T00:00:00Z"}')
   }
   try {
-    // Not a revoke: the same PUT path with the edited text and the state the page
-    // read, so the server's compare-and-set can refuse a stale write.
     const updated = await api.updateInstruction('instr_7', { version: 4, text: '只读', state: 'active' })
     assert.deepEqual(calls, [{
       url: '/p/fixture/api/instructions/instr_7',
@@ -232,8 +226,6 @@ test('project-scoped health and bundle download stay under the project base', as
   try {
     await api.health()
     assert.deepEqual(calls, ['/p/fixture/api/health'])
-    // The download handler only exists on the project mux; an instance-level
-    // /api/bundles/... URL would fall through to the instance 404.
     assert.equal(api.bundleURL('b-1.zip'), '/p/fixture/api/bundles/b-1.zip')
   } finally {
     globalThis.fetch = originalFetch
@@ -242,9 +234,6 @@ test('project-scoped health and bundle download stay under the project base', as
   }
 })
 
-// coverage_manifest 三态：undefined=键不出现（服务端沿用），null=显式清除，
-// 对象=替换。createGoal 同理（省略/null 都等于"没有清单"）。revision 由服务端
-// 维护，客户端不发送。
 function withGoalFetch() {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalFetch = globalThis.fetch

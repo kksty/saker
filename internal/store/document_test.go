@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A document save is a new revision of one row, and the revision history is the
-// ledger's own version journal: after a restart the current revision and every
-// older one must still be readable. This is the whole audit story for the
-// documents, so it is pinned here rather than in an API test.
 func TestDocumentRevisionsSurviveReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	st, err := OpenSQLite(path)
@@ -52,8 +48,6 @@ func TestDocumentRevisionsSurviveReopen(t *testing.T) {
 	}
 }
 
-// The goal document edits the goal itself in the same transaction as the
-// revision bump, so the two cannot disagree.
 func TestGoalDocumentEditsTheGoalAndBumpsRevision(t *testing.T) {
 	st, err := OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -76,14 +70,11 @@ func TestGoalDocumentEditsTheGoalAndBumpsRevision(t *testing.T) {
 			t.Fatalf("goal statement = %q, want the document text", goal.Statement)
 		}
 	}
-	// A stale revision is refused and changes nothing.
 	if _, err := st.SaveGoalDocument(rev, g.ID, "别的目标", "", "", "", "operator"); err != ErrDocumentConflict {
 		t.Fatalf("stale goal save = %v, want ErrDocumentConflict", err)
 	}
 }
 
-// manifestList builds the A/B/C member list; the helper keeps the scenario
-// lines readable.
 func manifestABC() *model.CoverageManifest {
 	return &model.CoverageManifest{
 		Mode:   model.CoverageModeAll,
@@ -96,9 +87,6 @@ func manifestABC() *model.CoverageManifest {
 	}
 }
 
-// stampFixture stamps the goal with one cited fact so a later edit has receipt
-// fields to clear. byRun names the stamping round ("r_cmd") or is empty for
-// the operator's manual pin; the edit path must treat both the same way.
 func stampFixture(t *testing.T, st *Store, g model.Goal, byRun string) {
 	t.Helper()
 	e, err := st.AddEvidence(model.Evidence{ID: "e_stamp", URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -109,14 +97,11 @@ func stampFixture(t *testing.T, st *Store, g model.Goal, byRun string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The stamp carries a real receipt object: the edit path must clear it
-	// (ReopenGoal semantics), and a nil fixture would make that vacuous.
 	if _, err := st.PinGoalByRun(g.ID, e.ID, "证据足以证明", []string{f.ID}, byRun, &model.CoverageReceipt{Note: "夹具回执"}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// goalByID returns the stored goal row.
 func goalByID(t *testing.T, st *Store, id string) model.Goal {
 	t.Helper()
 	for _, g := range st.Goals() {
@@ -128,11 +113,6 @@ func goalByID(t *testing.T, st *Store, id string) model.Goal {
 	return model.Goal{}
 }
 
-// The manifest is saved with the goal document and versioned separately from
-// the goal revision: content edits keep the manifest revision, manifest edits
-// move both and clear the completion receipt, an identical manifest (same
-// members in a different order) writes nothing, and clearing then re-setting
-// restarts the manifest revision at 1.
 func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	st, err := OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -143,7 +123,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// First manifest: revision 1.
 	rev := st.GoalRevision(g.ID)
 	doc, err := st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口", "", "", "", "operator", manifestABC(), true)
 	if err != nil || doc.Revision != rev+1 {
@@ -157,10 +136,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		t.Fatalf("goal revision = %d, want %d", got, rev+1)
 	}
 
-	// Stamp, then edit only the statement: the manifest (and its revision)
-	// carries over while the stamp is withdrawn exactly like ReopenGoal —
-	// including the receipt object and the stamping run — and the stamped
-	// history row keeps the receipt it was stamped with.
 	stampFixture(t, st, g, "r_cmd")
 	stampedRev := st.GoalRevision(g.ID)
 	rev = st.GoalRevision(g.ID)
@@ -178,7 +153,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	if saved.Coverage != nil || saved.MetByRun != "" {
 		t.Fatalf("statement edit kept the withdrawn stamp: coverage %+v met_by_run %q", saved.Coverage, saved.MetByRun)
 	}
-	// The stamped revision in the history still carries its own receipt.
 	for _, c := range st.History("goal", g.ID) {
 		if c.Version != stampedRev {
 			continue
@@ -193,8 +167,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		break
 	}
 
-	// Stamp again, then change only the manifest members: both revisions move
-	// and the stamp is withdrawn again.
 	stampFixture(t, st, g, "r_cmd")
 	rev = st.GoalRevision(g.ID)
 	next := manifestABC()
@@ -217,8 +189,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		t.Fatalf("manifest edit kept the withdrawn stamp: coverage %+v met_by_run %q", saved.Coverage, saved.MetByRun)
 	}
 
-	// The same manifest in a different order is the same manifest: nothing is
-	// written and the stamp — receipt object and stamping run — survives.
 	stampFixture(t, st, g, "r_cmd")
 	rev = st.GoalRevision(g.ID)
 	shuffled := manifestABC()
@@ -246,7 +216,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		t.Fatalf("manifest = %+v, want revision kept at 2", saved.CoverageManifest)
 	}
 
-	// An explicit clear removes the manifest; setting it again restarts at 1.
 	rev = st.GoalRevision(g.ID)
 	if _, err := st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", nil, true); err != nil {
 		t.Fatal(err)
@@ -262,7 +231,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		t.Fatalf("re-created manifest = %+v, want revision 1", saved.CoverageManifest)
 	}
 
-	// A failed normalization leaves the ledger unchanged.
 	rev = st.GoalRevision(g.ID)
 	before := goalByID(t, st, g.ID).CoverageManifest
 	bad := manifestABC()
@@ -278,8 +246,6 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	}
 }
 
-// Snapshots must own every mutable field: mutating a returned goal's manifest
-// or receipt rows must not touch the ledger's in-memory copy.
 func TestDetachGoalIsolatesManifestAndReceiptRows(t *testing.T) {
 	st, err := OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -335,7 +301,6 @@ func TestDetachGoalIsolatesManifestAndReceiptRows(t *testing.T) {
 	}
 }
 
-// An already stamped goal must not become editable via the current document.
 func TestCurrentGoalDocumentSkipsMet(t *testing.T) {
 	st, err := OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {

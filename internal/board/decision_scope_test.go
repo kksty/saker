@@ -1,12 +1,5 @@
 package board
 
-// The decision view is the graph's memory of where a claim applies. Before the
-// scope field, a route-level observation reached the commander as a bare
-// summary under a host entity, and a mounted premise read like a host-wide
-// assumption (f_hmt5k3s). The board item must carry the recorded scope, and a
-// clue row must keep its title and result polarity while its body stays out of
-// the decision context.
-
 import (
 	"path/filepath"
 	"testing"

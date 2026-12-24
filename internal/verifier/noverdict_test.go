@@ -13,9 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// dialFailExec models "the host was not reachable": the executor is called but
-// no model turn happens, exactly like the 1-second connectex failure that hit
-// the real instance. It returns an error instead of a result.
 type dialFailExec struct {
 	called bool
 }
@@ -27,10 +24,6 @@ func (e *dialFailExec) Run(ctx context.Context, req executor.Request, emit func(
 	return executor.Result{}, errors.New("aop: 连接 ws://127.0.0.1:18799/cyber.rpc: connectex: 连接尝试失败")
 }
 
-// "We never asked" and "we asked and could not tell" are different facts about
-// the ledger. A review whose model turn never started must not write a verdict:
-// needs_evidence is terminal for the automatic queue, so one dropped loopback
-// SYN would permanently retire a real finding from review.
 func TestReviewThatNeverStartedWritesNoVerdict(t *testing.T) {
 	st, factID, cases := reviewFixture(t)
 	ex := &dialFailExec{}
@@ -43,14 +36,11 @@ func TestReviewThatNeverStartedWritesNoVerdict(t *testing.T) {
 		t.Fatal("the executor was never asked: the fixture does not exercise a transport failure")
 	}
 
-	// 1. No verdict for this fact at any version.
 	for _, r := range st.Snapshot().Reviews {
 		if r.FactID == factID {
 			t.Fatalf("a review that never ran wrote a verdict: %+v", r)
 		}
 	}
-	// 2. The fact stays review-eligible and unchanged, and the run carries the
-	// reason. Eligibility is a recorded fact (active vuln/cred), not a status.
 	got, _ := st.FactByID(factID)
 	if !store.ReviewEligible(got) {
 		t.Fatalf("fact is no longer review-eligible after a transport failure: %+v", got)
@@ -67,12 +57,9 @@ func TestReviewThatNeverStartedWritesNoVerdict(t *testing.T) {
 	}
 }
 
-// The other half of the rule: a run that DID end normally but left no usable
-// verdict is an attempt, not a judgment about the assertion. "The reviewer did
-// not hand in" must not read as "the model judged the evidence insufficient".
 func TestReviewThatEndedWithoutAVerdictRecordsAnAttemptNotAJudgment(t *testing.T) {
 	st, factID, cases := reviewFixture(t)
-	ex := &stubExec{} // exits 0, writes no verdict file
+	ex := &stubExec{}
 
 	review, err := New(st, ex, cases).Run(context.Background(), factID)
 	if err != nil {
@@ -81,8 +68,6 @@ func TestReviewThatEndedWithoutAVerdictRecordsAnAttemptNotAJudgment(t *testing.T
 	if review.Kind != model.ReviewKindAttempt || review.IsJudgment() {
 		t.Fatalf("review kind = %q, want an attempt record: %+v", review.Kind, review)
 	}
-	// The cause is platform text, not a reviewer's note: it must not be quoted
-	// as the model's opinion.
 	if review.Notes != "" {
 		t.Fatalf("system diagnosis leaked into the reviewer's notes: %q", review.Notes)
 	}
@@ -92,15 +77,12 @@ func TestReviewThatEndedWithoutAVerdictRecordsAnAttemptNotAJudgment(t *testing.T
 	if reviews := st.Reviews(factID); len(reviews) != 1 || reviews[0].Kind != model.ReviewKindAttempt {
 		t.Fatalf("attempt record = %+v", reviews)
 	}
-	// Every judgment reader skips it: the assertion still has no valid judgment.
 	f, _ := st.FactByID(factID)
 	if _, ok := model.LatestReviewForClaim(f, st.Reviews(factID)); ok {
 		t.Fatal("an attempt was returned as the latest valid judgment")
 	}
 }
 
-// An invalid verdict file is the same kind of attempt: the run finished, the
-// file cannot be used, and the platform says why without inventing a judgment.
 func TestReviewInvalidVerdictFileRecordsAnAttempt(t *testing.T) {
 	for _, body := range []string{"not json", `{"verdict":"approved"}`, `{"verdict":"reject"}`} {
 		st, factID, cases := reviewFixture(t)
@@ -117,9 +99,6 @@ func TestReviewInvalidVerdictFileRecordsAnAttempt(t *testing.T) {
 	}
 }
 
-// A pass with no notes/proof is still a judgment the model delivered; the gap
-// is "no stated basis". The platform records it as-is (empty notes), never fills
-// a reason in and never turns it into a non-judgment.
 func TestReviewPassWithoutBasisIsAJudgmentWithAnEmptyReason(t *testing.T) {
 	st, factID, cases := reviewFixture(t)
 	review, err := New(st, &stubExec{body: `{"verdict":"pass"}`}, cases).Run(context.Background(), factID)
@@ -138,8 +117,6 @@ func TestReviewPassWithoutBasisIsAJudgmentWithAnEmptyReason(t *testing.T) {
 	}
 }
 
-// The masking case from the review note: one reasoned judgment first, then an
-// attempt that handed in nothing. The attempt must not hide the judgment.
 func TestReviewAttemptDoesNotMaskTheEarlierJudgment(t *testing.T) {
 	st, factID, cases := reviewFixture(t)
 	v := New(st, &stubExec{body: `{"verdict":"pass","notes":"重跑一致，200 可见全部订单"}`}, cases)
@@ -176,9 +153,6 @@ func reviewFixture(t *testing.T) (*store.Store, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	// The reviewer is given the cited bytes: a finding with no preserved evidence
-	// is never admitted to review at all (the store refuses a pass without it), so
-	// a fixture that wants to exercise run mechanics must cite material.
 	if err := os.WriteFile(filepath.Join(cases, "in_1", "proof.txt"), []byte("GET /admin -> 200\nadmin password: redacted"), 0o644); err != nil {
 		t.Fatal(err)
 	}

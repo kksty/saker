@@ -1,29 +1,9 @@
-// Barnes–Hut spatial index for the force map.
-//
-// Below six hundred nodes the simulation compares every pair: exact, and cheap
-// enough that changing it would only make the picture subtly different for no
-// gain. Past that the pairwise loop *is* the frame, so the same repulsion is
-// summed against a quadtree instead: a distant cluster of bodies pulls as one
-// weighted centre of mass, and each body only opens the quads it is genuinely
-// close to. The collision pass stays exact — it only has to look at bodies that
-// are within a node footprint of each other, which is exactly what the tree is
-// good at finding.
-//
-// Everything here is pure geometry over `GraphNode` positions: no DOM, no clock,
-// no Math.random (coincident bodies are nudged apart by a direction derived from
-// their indices, so one input always produces one output — the exact pairwise
-// tick keeps its historical random nudge instead).
-
 import type { GraphNode } from './model.ts'
 
-/** Repulsion constant, shared with the exact pairwise tick in sim.ts. */
 export const REPULSION_K = 14000
-/** Clearance added on top of two node footprints (the exact tick's +26). */
 export const COLLIDE_PAD = 26
-/** Strength of the short-range separation term (the exact tick's 1.1). */
 export const COLLIDE_STRENGTH = 1.1
 
-/** The circle the renderer draws for a node. */
 export function radiusOf(n: GraphNode): number {
   if (n.type === 'intent') return Math.hypot(n.w, n.h) * 0.78
   if (n.type === 'goal') return Math.hypot(n.w, n.h) * 0.7
@@ -33,7 +13,6 @@ export function radiusOf(n: GraphNode): number {
   return 7 + Math.min(n.degree, 6) * 1.6
 }
 
-/** Bigger than the circle for a pill: a 190px title must not sit on a fact. */
 export function collideRadius(n: GraphNode): number {
   if (n.type === 'intent' || n.type === 'project' || n.type === 'goal') {
     return Math.max(radiusOf(n), n.w * 0.92)
@@ -41,14 +20,6 @@ export function collideRadius(n: GraphNode): number {
   return radiusOf(n)
 }
 
-/**
- * A deterministic direction for two bodies sitting on top of each other.
- *
- * The exact tick uses Math.random() here; the tree path cannot, because the
- * whole point of the budgeted warm is that the same ledger produces the same
- * picture twice in a row (and a test can assert that). The index pair is stable
- * for a given node array, so the nudge is too.
- */
 function coincidentAngle(i: number, j: number): number {
   let h = (Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(j + 1, 0x85ebca6b)) >>> 0
   h = (h ^ (h >>> 15)) >>> 0
@@ -56,29 +27,21 @@ function coincidentAngle(i: number, j: number): number {
 }
 
 export interface QuadtreeOptions {
-  /** Barnes–Hut opening angle: smaller is more accurate, larger is faster. */
   theta?: number
-  /** Bodies a leaf may hold before it splits. */
   capacity?: number
-  /** Hard ceiling on depth, for a pile of coincident bodies. */
   maxDepth?: number
 }
 
 export interface QuadNode {
-  /** Lower-left corner of the cell, in world units. */
   x0: number
   y0: number
-  /** Cell width (and height: cells are square). */
   size: number
-  /** Weighted centre of the bodies inside. */
   cx: number
   cy: number
   mass: number
-  /** Largest collide radius of any body in this cell. */
   maxRadius: number
   leaf: boolean
   children: QuadNode[] | null
-  /** Body indices (into the source array) for a leaf. */
   body: number[] | null
 }
 
@@ -86,20 +49,12 @@ const DEFAULT_THETA = 0.7
 const DEFAULT_CAPACITY = 8
 const DEFAULT_MAX_DEPTH = 20
 
-/**
- * The sum of one body's repulsion against all the others, approximated by
- * opening cells that are close and aggregating the ones that are far.
- */
 export class Quadtree {
   readonly nodes: ReadonlyArray<GraphNode>
   readonly theta: number
   readonly capacity: number
   readonly maxDepth: number
   readonly root: QuadNode
-  /**
-   * Number of cell/body interactions across repulse/collide/queryRadius. The
-   * tests assert how it grows with n instead of a wall-clock number.
-   */
   visits = 0
 
   constructor(nodes: ReadonlyArray<GraphNode>, opts: QuadtreeOptions = {}) {
@@ -114,10 +69,6 @@ export class Quadtree {
     this.visits = 0
   }
 
-  /**
-   * Indices of the bodies within `r` of (x, y), ascending. This is the same
-   * answer a linear scan gives; the tree only makes the scan cheaper.
-   */
   queryRadius(x: number, y: number, r: number): number[] {
     if (this.root.mass === 0 || !(r >= 0)) return []
     const out: number[] = []
@@ -170,9 +121,6 @@ export class Quadtree {
       if (n.y < minY) minY = n.y
       if (n.y > maxY) maxY = n.y
     }
-    // Square cells, and two units of margin so every body sits strictly inside
-    // the half-open bounds the split rule uses (a body on the shared edge must
-    // belong to exactly one child).
     const span = Math.max(maxX - minX, maxY - minY)
     const size = (span > 0 ? span : 1) + 2
     const root: QuadNode = {
@@ -194,8 +142,6 @@ export class Quadtree {
   private insert(q: QuadNode, idx: number, depth: number): void {
     const body = this.nodes[idx]
     const mass = q.mass + 1
-    // Running weighted mean, so a cell's centre of mass is the true mean of its
-    // bodies no matter how they were inserted.
     q.cx = (q.cx * q.mass + body.x) / mass
     q.cy = (q.cy * q.mass + body.y) / mass
     q.mass = mass
@@ -218,8 +164,6 @@ export class Quadtree {
   private insertIntoChild(q: QuadNode, idx: number, depth: number): void {
     const body = this.nodes[idx]
     const half = q.size / 2
-    // Same half-open rule as `contains`: x < midX is the west child, and a body
-    // exactly on the mid-line lands in the east/north child.
     const east = body.x >= q.x0 + half ? 1 : 0
     const north = body.y >= q.y0 + half ? 1 : 0
     this.insert(q.children![north * 2 + east], idx, depth + 1)
@@ -250,7 +194,6 @@ function contains(q: QuadNode, x: number, y: number): boolean {
   return x >= q.x0 && x < q.x0 + q.size && y >= q.y0 && y < q.y0 + q.size
 }
 
-/** Squared distance from a point to the nearest edge of a cell (0 inside). */
 function minDist2(q: QuadNode, x: number, y: number): number {
   const dx = x < q.x0 ? q.x0 - x : x > q.x0 + q.size ? x - (q.x0 + q.size) : 0
   const dy = y < q.y0 ? q.y0 - y : y > q.y0 + q.size ? y - (q.y0 + q.size) : 0
@@ -264,13 +207,6 @@ export function buildQuadtree(
   return new Quadtree(nodes, opts)
 }
 
-/**
- * One pass of the 1/d² repulsion, Barnes–Hut style.
- *
- * `nodes` must be the same array (same order) the tree was built from; the tree
- * stores indices into it. Only velocities are written — positions are integrated
- * by the caller after springs and gravity, exactly like the exact pairwise tick.
- */
 export function repulse(
   nodes: ReadonlyArray<GraphNode>,
   tree: Quadtree,
@@ -290,8 +226,6 @@ export function repulse(
       const dx = q.cx - target.x
       const dy = q.cy - target.y
       const d2 = dx * dx + dy * dy
-      // A cell that holds the body itself cannot be approximated: its centre of
-      // mass would include the body's own repulsion against itself. Open it.
       if (!contains(q, target.x, target.y) && d2 > 0 && q.size * q.size < theta2 * d2) {
         const f = (REPULSION_K * alpha * q.mass) / d2
         const inv = f / Math.sqrt(d2)
@@ -323,15 +257,6 @@ export function repulse(
   }
 }
 
-/**
- * Keep node footprints (and therefore labels) apart, on the same terms as the
- * exact tick: a pair closer than its two collide radii plus padding is pushed
- * apart proportionally to the overlap. Short range, so the tree prunes whole
- * cells whose nearest body is already out of reach; the pair itself is still
- * measured exactly, so this is not an approximation.
- *
- * `alpha` mirrors the exact tick's scaling and defaults to 1.
- */
 export function collide(
   nodes: ReadonlyArray<GraphNode>,
   tree: Quadtree,
@@ -348,13 +273,10 @@ export function collide(
       const q = stack[--sp]
       tree.visits++
       if (q.mass === 0) continue
-      // No body in this cell can reach `a`: prune the whole subtree.
       const reach = ra + q.maxRadius + COLLIDE_PAD
       if (minDist2(q, a.x, a.y) > reach * reach) continue
       if (q.leaf) {
         for (const j of q.body!) {
-          // Each unordered pair is applied once, the same way the pairwise loop
-          // applies it (i is the lower index and is pushed away from j).
           if (j <= i) continue
           tree.visits++
           const b = bodies[j]

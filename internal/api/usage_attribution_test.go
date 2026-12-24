@@ -9,9 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// evalAttribExec reports a turn whose final usage already includes the
-// evaluator, plus the evaluator's route hash and round. It is the contract the
-// harness exposes: one turn total, evaluator attribution as metadata.
 type evalAttribExec struct{}
 
 func (evalAttribExec) Name() string { return "eval-attrib" }
@@ -30,10 +27,6 @@ func (evalAttribExec) Run(_ context.Context, _ executor.Request, emit func(execu
 	}, nil
 }
 
-// The evaluator's tokens are inside the turn's final usage. The run row must
-// record that provenance and the evaluator route, and the project roll-up must
-// count the 1160 once in the executor bucket — never as judge spend and never a
-// second time from the evaluator status.
 func TestUsageBreakdownCountsEvaluatorInsideTheTurnOnce(t *testing.T) {
 	s, p := newBindingServer(t)
 	s.Exec = evalAttribExec{}
@@ -74,9 +67,6 @@ func TestUsageBreakdownCountsEvaluatorInsideTheTurnOnce(t *testing.T) {
 	}
 }
 
-// The project roll-up reads the run's final turn summary, which the durable
-// projection updates when a late child terminal arrives. Replaying the same
-// late events must not change the project total: the terminal is counted once.
 func TestUsageBreakdownCountsLateTurnTerminalOnce(t *testing.T) {
 	f := newObservationFixture(t, openChildObservation(), 5720,
 		model.Usage{TotalTokens: 5720, Requests: 1, Known: true})
@@ -98,8 +88,6 @@ func TestUsageBreakdownCountsLateTurnTerminalOnce(t *testing.T) {
 		t.Fatalf("intent usage total = %d", direct.TotalTokens)
 	}
 
-	// Replay the same page from the settle cursor. Applied identities skip both
-	// events, so the totals must stay put.
 	if _, err := f.server.Store.UpdateRun(f.run.ID, func(r *model.Run) {
 		if r.Observation != nil {
 			r.Observation.Cursor = "c0"

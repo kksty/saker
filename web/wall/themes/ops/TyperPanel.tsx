@@ -26,12 +26,10 @@ export const OpsTyperPanel = memo(function OpsTyperPanel({ events, meta }: { eve
   const pre = useRef<HTMLPreElement>(null)
   const view = useRef<TyperView | null>(null)
   const state = useRef<TyperState>(EMPTY_TYPER)
-  /** The run whose lines are on screen; a different run starts over. */
   const shown = useRef('')
   const fit = useRef(12)
   const idle = useRef(NO_RUN)
   const clock = useRef(0)
-  // Under prefers-reduced-motion upstream opens with the first block already written.
   const settled = useRef(false)
 
   useLayoutEffect(() => {

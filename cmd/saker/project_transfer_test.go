@@ -59,11 +59,6 @@ func TestProjectExportAndImportHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each project owns an sqlite pool, and t.TempDir's removal is registered when
-	// the directory is created — so it runs *after* this cleanup (cleanups are LIFO).
-	// Without the close, Windows sees an open handle on ledger.sqlite/-wal/-shm while
-	// RemoveAll walks the tree and fails with "The directory is not empty". Closing
-	// here is the deterministic fix; a sleep would only make the window less likely.
 	t.Cleanup(func() { _ = p.Store.Close() })
 	if err := os.MkdirAll(filepath.Join(p.CaseDir, "in_1"), 0o755); err != nil {
 		t.Fatal(err)
@@ -109,8 +104,6 @@ func TestProjectExportAndImportHandlers(t *testing.T) {
 		t.Fatalf("download = %d len=%d", download.Code, download.Body.Len())
 	}
 
-	// Import into an independent instance. The archive is uploaded as the body,
-	// which is the console path; the JSON path is covered by the same function.
 	targetData := t.TempDir()
 	targetMgr, err := project.Open(filepath.Join(targetData, "projects"))
 	if err != nil {
@@ -133,7 +126,6 @@ func TestProjectExportAndImportHandlers(t *testing.T) {
 	if transfer.Code != http.StatusCreated {
 		t.Fatalf("import = %d %s", transfer.Code, transfer.Body.String())
 	}
-	// The default write deadline can expire during a permitted long upload.
 	if transfer.readDeadline.IsZero() || !transfer.writeDeadline.After(transfer.readDeadline) {
 		t.Fatalf("upload read deadline %s leaves no response budget %s", transfer.readDeadline, transfer.writeDeadline)
 	}
@@ -141,8 +133,6 @@ func TestProjectExportAndImportHandlers(t *testing.T) {
 	if got == nil {
 		t.Fatalf("imported project %s is not registered", p.ID)
 	}
-	// The import opens its own ledger: same reason as above, close it before
-	// t.TempDir removes the tree.
 	t.Cleanup(func() { _ = got.Store.Close() })
 	if !got.IsPaused() {
 		t.Fatal("imported project must stay paused")
@@ -151,7 +141,6 @@ func TestProjectExportAndImportHandlers(t *testing.T) {
 		t.Fatalf("imported evidence missing: %v", err)
 	}
 
-	// A running project cannot be exported: the archive must describe one state.
 	if err := p.SetPaused(false); err != nil {
 		t.Fatal(err)
 	}
@@ -162,10 +151,6 @@ func TestProjectExportAndImportHandlers(t *testing.T) {
 	}
 }
 
-// transferManifest is the export/import response's manifest as the console
-// reads it. It mirrors bundle.ProjectManifest's JSON, kept as a test-local
-// shape so a field rename in the bundle package does not silently satisfy the
-// console contract.
 type transferManifest struct {
 	Format        string `json:"format"`
 	Version       int    `json:"version"`
@@ -200,10 +185,6 @@ type transferImportAnswer struct {
 	Manifest transferManifest `json:"manifest"`
 }
 
-// newTransferSource creates a paused project with one readable original and one
-// evidence row whose original is already gone, then exports it through the
-// handler. The gap is what docs/07 §3 asks the operator to see: the export
-// succeeds, and the package manifest records which original it could not carry.
 func newTransferSource(t *testing.T) (*hub, *project.Manager, *project.Project, string, transferExportAnswer) {
 	t.Helper()
 	dataDir := t.TempDir()
@@ -229,7 +210,6 @@ func newTransferSource(t *testing.T) (*hub, *project.Manager, *project.Project, 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The ledger row stays; the original was removed before the export.
 	if _, err := p.Store.AddEvidence(model.Evidence{URI: "in_1/gone.txt", IntentID: "in_1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +235,6 @@ func newTransferSource(t *testing.T) (*hub, *project.Manager, *project.Project, 
 	return h, mgr, p, filepath.Join(dataDir, "exports", ans.Name), ans
 }
 
-// newTransferTarget is an independent, empty instance the archive is imported
-// into.
 func newTransferTarget(t *testing.T) (string, *project.Manager, *hub) {
 	t.Helper()
 	dataDir := t.TempDir()
@@ -275,8 +253,6 @@ func newTransferTarget(t *testing.T) (string, *project.Manager, *hub) {
 	return dataDir, mgr, h
 }
 
-// uploadProjectArchive posts the archive as the console does (the request body
-// is the .sakerproj file) and returns the status and raw JSON body.
 func uploadProjectArchive(t *testing.T, h *hub, archive string) (int, []byte) {
 	t.Helper()
 	body, err := os.ReadFile(archive)
@@ -290,9 +266,6 @@ func uploadProjectArchive(t *testing.T, h *hub, archive string) (int, []byte) {
 	return rec.Code, rec.Body.Bytes()
 }
 
-// requireNoImportedProject proves a rejected import leaves nothing behind that
-// looks like a project: no manager entry, no project directory, no staging
-// directory.
 func requireNoImportedProject(t *testing.T, dataDir, id string, mgr *project.Manager) {
 	t.Helper()
 	if mgr.Get(id) != nil {
@@ -396,10 +369,6 @@ func rewriteTransferManifest(t *testing.T, archive string, edit func(*bundle.Pro
 	writeTransferZip(t, archive, entries)
 }
 
-// docs/07 §3's "导出前删去一份合成原件" sample: export succeeds and records the
-// missing original; the import response carries the same list, the receiver's
-// ledger keeps the row without inventing bytes, and a second export from the
-// imported project still records the gap.
 func TestProjectTransferMissingOriginalSurvivesExportAndImport(t *testing.T) {
 	_, _, sourceProject, archive, exported := newTransferSource(t)
 	if exported.Name == "" || !strings.HasSuffix(exported.Name, ".sakerproj") {
@@ -446,7 +415,6 @@ func TestProjectTransferMissingOriginalSurvivesExportAndImport(t *testing.T) {
 		t.Fatalf("imported project %s is not registered", sourceProject.ID)
 	}
 	t.Cleanup(func() { _ = got.Store.Close() })
-	// The receiver's ledger still carries both rows; the missing one has no file.
 	missingRows := 0
 	for _, e := range got.Store.Snapshot().Evidence {
 		if e.URI == "in_1/gone.txt" {
@@ -463,8 +431,6 @@ func TestProjectTransferMissingOriginalSurvivesExportAndImport(t *testing.T) {
 		t.Fatalf("imported readable evidence missing: %v", err)
 	}
 
-	// Re-export from the receiver: the recorded gap travels with the project
-	// again instead of disappearing after the first round trip.
 	rec := httptest.NewRecorder()
 	targetHub.exportProject(rec, httptest.NewRequest(http.MethodPost, "/api/projects/"+got.ID+"/export", nil), got.ID)
 	if rec.Code != http.StatusOK {
@@ -479,17 +445,12 @@ func TestProjectTransferMissingOriginalSurvivesExportAndImport(t *testing.T) {
 	}
 }
 
-// docs/07 §3's "导出后篡改包内文件" sample: the archive's own checksum check
-// refuses the import, names the changed file, and leaves no new project (nor
-// staging scratch) behind. The uploaded archive itself is not rewritten.
 func TestProjectImportRejectsTamperedArchiveWithoutNewProject(t *testing.T) {
 	_, _, sourceProject, archive, _ := newTransferSource(t)
 	entries := readTransferZip(t, archive)
 	changed := false
 	for i := range entries {
 		if entries[i].name == "cases/in_1/proof.txt" {
-			// Same length, different bytes: the manifest's size agrees, only the
-			// SHA-256 catches the change.
 			entries[i].body = []byte("PROOF")
 			changed = true
 		}
@@ -530,15 +491,9 @@ func TestProjectImportRejectsTamperedArchiveWithoutNewProject(t *testing.T) {
 	}
 }
 
-// docs/07 §3's "版本不兼容" sample: the version is refused with both the
-// package version and the supported version in the reason; no project is
-// created, an unrelated existing project's manifest is untouched, and the
-// package file is byte-for-byte unchanged by the rejected import.
 func TestProjectImportRejectsUnsupportedVersionWithoutNewProject(t *testing.T) {
 	_, _, sourceProject, archive, _ := newTransferSource(t)
 	targetData, targetMgr, targetHub := newTransferTarget(t)
-	// An unrelated project already on the target must survive the failed import
-	// exactly as it was.
 	existing, err := targetMgr.Create("已有项目", "keep.example")
 	if err != nil {
 		t.Fatal(err)

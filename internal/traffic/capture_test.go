@@ -96,10 +96,6 @@ func TestReadingLegacyFlowStillChecksOriginalIdentity(t *testing.T) {
 	}
 }
 
-// The harness records "body truncated (x/y bytes retained)" when it kept fewer
-// bytes than observed, and "(preview only; …)" when the body was never written
-// to disk. The capture index answers those questions without making the console
-// parse harness prose itself.
 func TestCaptureDerivesPreviewAndTruncationFlags(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -152,9 +148,6 @@ func TestCaptureDerivesPreviewAndTruncationFlags(t *testing.T) {
 	}
 }
 
-// Index rows written before the fields existed have no boolean keys. They must
-// stay readable (false defaults), and the preserved Error text — when it carries
-// the harness markers — reconciles the flags instead of leaving them wrong.
 func TestLegacyCaptureJSONWithoutFlags(t *testing.T) {
 	dir := t.TempDir()
 	plain, err := SaveCapture(dir, "run-plain", "intent-1", "session-1", "event-1", captureFixture(), nil)

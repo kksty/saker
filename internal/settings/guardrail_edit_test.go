@@ -8,8 +8,6 @@ import (
 )
 
 func TestSaveGuardrailValidatesCandidateBeforeWrite(t *testing.T) {
-	// A rejected scan candidate used to be discoverable only at startup.
-	// The editor must leave the saved file intact on rejection.
 	s := guardrailStore(t, "jev:\n  api_key: fixture-jev-secret\n")
 	before, err := os.ReadFile(s.harness)
 	if err != nil {

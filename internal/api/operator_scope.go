@@ -1,29 +1,5 @@
 package api
 
-// Operator scope: the operator-only surface over <projectDir>/operator-scope.jsonl.
-//
-// Two recorded decisions share one append-only file (internal/store/operator_scope.go):
-//
-//   - authorization: the operator records a widened scope decision;
-//   - stop: the operator explicitly names the directions and/or entities to stop.
-//
-// A stop parks the directions the operator named, through the park semantics
-// (stop fields first, then the live run is cancelled and settles parked). The
-// program never derives the affected directions from interest_entity_refs,
-// titles, or the stop's prose: only the explicit intent_ids list parks
-// anything. entity_refs are a read-only annotation rule for facts recorded after
-// the stop (board and graph projections mark them late_after_stop).
-//
-// The endpoints are operator-only. A harness session (commander or executor)
-// calling the project API is answered 404, exactly like the other operator-only
-// surfaces: a 403 would confirm the surface exists. Reads are also operator-only
-// because the file is the operator's private scope record, not battlefield data.
-//
-// Known limitation (documented for the release): this is not per-request
-// enforcement. The same OS account can edit operator-scope.jsonl or call the
-// API with the console token; the file is durable evidence of the operator's
-// decisions, not an ACL.
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -44,12 +20,6 @@ import (
 
 const operatorScopeMaxBodyBytes = 256 << 10
 
-// operatorScopeOperatorOnly is the one gate for all three operator-scope
-// surfaces (GET/POST /api/operator-scope, GET /api/operator-consumption). It
-// mirrors operatorInstructionWrite: a resolved participant identity or a
-// harness-session marker means "a model is calling", and a commander actor claim
-// means the session wrote through the project credential. Both are absent for a
-// real console operator request.
 func operatorScopeOperatorOnly(w http.ResponseWriter, r *http.Request) bool {
 	if _, participant := identityOf(r); participant || harnessSession(r) || actorOf(r) != collab.OperatorID {
 		http.NotFound(w, r)
@@ -58,9 +28,6 @@ func operatorScopeOperatorOnly(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// projectDir is the directory the bypass file lives in. Server.DataDir is the
-// project root in production (hub attaches New with p.Dir); Project.Dir is
-// preferred when a Project is attached so a test server and a real project agree.
 func (s *Server) projectDir() string {
 	if s.Project != nil && strings.TrimSpace(s.Project.Dir) != "" {
 		return s.Project.Dir
@@ -72,13 +39,9 @@ func (s *Server) readOperatorScope() (store.OperatorScope, error) {
 	return store.ReadOperatorScope(s.projectDir())
 }
 
-// ---- GET /api/operator-scope ----
-
 type operatorScopeIntentView struct {
-	ID    string `json:"id"`
-	Exist bool   `json:"exists"`
-	// Status/Stopped are the ledger's current answer for a direction the
-	// operator listed; both are derived at read time, not stored in the file.
+	ID            string `json:"id"`
+	Exist         bool   `json:"exists"`
 	Status        string `json:"status,omitempty"`
 	StoppedBy     string `json:"stopped_by,omitempty"`
 	StoppedReason string `json:"stopped_reason,omitempty"`
@@ -88,13 +51,8 @@ type operatorScopeIntentView struct {
 
 type operatorScopeEntryView struct {
 	store.OperatorScopeEntry
-	// StoppedIntents is present only for kind=stop: what the ledger says about
-	// each explicitly listed direction now.
 	StoppedIntents []operatorScopeIntentView `json:"stopped_intents,omitempty"`
-	// LateFactIDs are facts whose entity_ref is listed in entity_refs and whose
-	// recorded time is after this stop's at. It is a timing annotation, not a
-	// judgement about the fact.
-	LateFactIDs []string `json:"late_fact_ids,omitempty"`
+	LateFactIDs    []string                  `json:"late_fact_ids,omitempty"`
 }
 
 type operatorScopeLateFact struct {
@@ -113,10 +71,8 @@ type operatorScopeCounts struct {
 }
 
 type operatorScopeReadView struct {
-	Version int    `json:"version"`
-	File    string `json:"file"`
-	// Entries is the complete record in file order; stops/authorizations are
-	// convenience subsets of the same rows, never a second source.
+	Version        int                          `json:"version"`
+	File           string                       `json:"file"`
 	Entries        []operatorScopeEntryView     `json:"entries"`
 	Stops          []operatorScopeEntryView     `json:"stops"`
 	Authorizations []operatorScopeEntryView     `json:"authorizations"`
@@ -124,10 +80,8 @@ type operatorScopeReadView struct {
 	BadLines       []store.OperatorScopeBadLine `json:"bad_lines,omitempty"`
 	TruncatedTail  bool                         `json:"truncated_tail,omitempty"`
 	Counts         operatorScopeCounts          `json:"counts"`
-	// Unavailable is empty when the file exists (entries may legitimately be
-	// empty); "no_operator_scope_file" says the project never recorded one.
-	Unavailable string `json:"unavailable,omitempty"`
-	Note        string `json:"note"`
+	Unavailable    string                       `json:"unavailable,omitempty"`
+	Note           string                       `json:"note"`
 }
 
 const operatorScopeNote = "operator-scope.jsonl 为 append-only 旁路文件：条目只追加、不重写；at 是操作员记录的决定时间。stops[].stopped_intents 与 late_fact_ids 由账本当前状态派生，不是第二份事实；bad_lines 表示中间行无法解析（尾部半行记为 truncated_tail 并忽略）。"
@@ -170,7 +124,6 @@ func (s *Server) operatorScopeView(scope store.OperatorScope) operatorScopeReadV
 		}
 		view.Entries = append(view.Entries, item)
 	}
-	// Newest first: a console must show today's decision before last week's.
 	sort.SliceStable(view.LateFacts, func(i, j int) bool {
 		if !view.LateFacts[i].CreatedAt.Equal(view.LateFacts[j].CreatedAt) {
 			return view.LateFacts[i].CreatedAt.After(view.LateFacts[j].CreatedAt)
@@ -221,27 +174,21 @@ func (s *Server) operatorScopeList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.operatorScopeView(scope))
 }
 
-// ---- POST /api/operator-scope ----
-
 type operatorScopeCreateRequest struct {
-	Kind       string   `json:"kind"`
-	Summary    string   `json:"summary"`
-	IntentIDs  []string `json:"intent_ids"`
-	EntityRefs []string `json:"entity_refs"`
-	Note       string   `json:"note"`
-	// ID lets a retry name the same entry explicitly. IdempotencyKey derives a
-	// stable id from the key, so a double-clicked composer produces one row.
-	ID             string `json:"id"`
-	IdempotencyKey string `json:"idempotency_key"`
+	Kind           string   `json:"kind"`
+	Summary        string   `json:"summary"`
+	IntentIDs      []string `json:"intent_ids"`
+	EntityRefs     []string `json:"entity_refs"`
+	Note           string   `json:"note"`
+	ID             string   `json:"id"`
+	IdempotencyKey string   `json:"idempotency_key"`
 }
 
 type operatorScopeStopOutcome struct {
-	ID     string `json:"id"`
-	Result string `json:"result"` // parked_run_canceled|parked|terminal|not_found|not_canceled
-	Status string `json:"status,omitempty"`
-	RunID  string `json:"run_id,omitempty"`
-	// Reason is the cancel reason handed to the existing park semantics; it
-	// always references the stop id, which is what makes the stop traceable.
+	ID           string `json:"id"`
+	Result       string `json:"result"`
+	Status       string `json:"status,omitempty"`
+	RunID        string `json:"run_id,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 	CancelReason string `json:"cancel_reason,omitempty"`
 	Error        string `json:"error,omitempty"`
@@ -304,9 +251,6 @@ func (s *Server) operatorScopeCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	result := operatorScopeCreateResult{Entry: entry, Created: created, Replayed: !created, Note: operatorScopeCreateNote}
 	if entry.Kind == store.OperatorScopeKindStop {
-		// Append first, then apply: a crash between the two leaves a durable
-		// stop the console can see and replay (idempotent), never a cancelled
-		// direction with no written reason.
 		result.Applied = s.applyOperatorScopeStop(entry)
 	}
 	s.recordAction("operator_scope", entry.ID, entry.Kind+"："+entry.Summary)
@@ -317,12 +261,6 @@ func (s *Server) operatorScopeCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, result)
 }
 
-// applyOperatorScopeStop parks exactly the directions the operator listed,
-// through the existing ParkIntentBy semantics (stop fields first, then the live
-// run is cancelled with a reason that references the stop id, and settlement
-// settles the direction as parked). It is idempotent: a replayed request finds
-// the directions already stopped or settled and does not cancel twice.
-// entity_refs never cause a cancellation.
 func (s *Server) applyOperatorScopeStop(entry store.OperatorScopeEntry) *operatorScopeStopApplication {
 	app := &operatorScopeStopApplication{
 		StopID:  entry.ID,
@@ -346,9 +284,6 @@ func (s *Server) applyOperatorScopeStop(entry store.OperatorScopeEntry) *operato
 			app.Intents = append(app.Intents, outcome)
 			continue
 		}
-		// Whether this stop cancelled a live run is judged from the row before
-		// the park: once finish lands first, the run row is already terminal
-		// and the post-park answer would report a plain park.
 		wasRunning := intent.Status == model.StatusRunning && intent.RunID != ""
 		runID := intent.RunID
 		if _, err := s.ParkIntentBy(id, reason, model.StopActorOperator); err != nil {
@@ -376,13 +311,6 @@ func (s *Server) applyOperatorScopeStop(entry store.OperatorScopeEntry) *operato
 	return app
 }
 
-// ---- read-only projections on board / graph ----
-
-// jsonCaptureWriter lets the existing board/graph handlers render their JSON
-// untouched, then adds the operator-scope fields at the JSON layer. This keeps
-// the large handlers unmodified (the operator-scope write set is new files) and
-// means a harness session can never be served the operator-only fields: the
-// wrappers below delegate directly in that case.
 type jsonCaptureWriter struct {
 	header http.Header
 	code   int
@@ -422,9 +350,6 @@ func (c *jsonCaptureWriter) flushTo(w http.ResponseWriter) {
 	_, _ = w.Write(c.body.Bytes())
 }
 
-// getBoardWithOperatorScope is the console /api/board entry. Harness sessions get
-// the plain board (operator scope is operator-side data); the console gets the
-// same board plus operator_scope and late_after_stop.
 func (s *Server) getBoardWithOperatorScope(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		s.getBoard(w, r)
@@ -443,15 +368,11 @@ func (s *Server) getBoardWithOperatorScope(w http.ResponseWriter, r *http.Reques
 	}
 	scope, err := s.readOperatorScope()
 	if err != nil {
-		// The board must still render; the failure is explicit, not silent.
 		body["operator_scope"] = mustJSONMarshal(map[string]any{"error": err.Error(), "entries": []any{}})
 		body["late_after_stop"] = mustJSONMarshal(map[string]board.LateAfterStop{})
 	} else {
 		body["operator_scope"] = mustJSONMarshal(s.operatorScopeView(scope))
 		if len(board.OperatorScopeStops(scope.Entries)) == 0 {
-			// Nothing can be late after a stop that does not exist. Skipping the
-			// snapshot here matters: this is the console's 6-second board poll,
-			// and cloning the whole ledger to annotate zero rows was pure cost.
 			body["late_after_stop"] = mustJSONMarshal(map[string]board.LateAfterStop{})
 		} else {
 			db := s.Store.Snapshot()
@@ -467,10 +388,6 @@ func (s *Server) getBoardWithOperatorScope(w http.ResponseWriter, r *http.Reques
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// graphQueryWithOperatorScope is the console /api/graph entry. The agent mux
-// keeps mounting the original graphQuery, so an executor/commander session never
-// sees the operator-side annotation, and this wrapper does not duplicate the
-// graph query contract: it renders the same handler and annotates its JSON.
 func (s *Server) graphQueryWithOperatorScope(w http.ResponseWriter, r *http.Request) {
 	if harnessSession(r) {
 		s.graphQuery(w, r)
@@ -521,9 +438,6 @@ func mustJSONMarshal(v any) json.RawMessage {
 	return raw
 }
 
-// operatorScopeFileExists reports whether the scope file exists, letting the GET
-// view distinguish "file exists, no entries" from "project never recorded one"
-// without inventing data.
 func operatorScopeFileExists(projectDir string) bool {
 	_, err := os.Stat(store.OperatorScopePath(projectDir))
 	return err == nil

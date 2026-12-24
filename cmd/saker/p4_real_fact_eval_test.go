@@ -1,12 +1,5 @@
 package main
 
-// P4 follow-up real-model check for the real Saker facts detail paging.
-//
-// The CLI/real-session e2e test proves the tool pages a large fact with a
-// scripted model. This explicit evaluation asks a real model to read the body
-// to the end through saker_facts using next_offset. It is not a CI test:
-// requires P4_REAL=1, the built binaries and a key file; default skip.
-
 import (
 	"encoding/json"
 	"fmt"

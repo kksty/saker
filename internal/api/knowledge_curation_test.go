@@ -74,9 +74,6 @@ func TestHumanPlaybookNominationDoesNotPublishAndDeletionDoesNotCascade(t *testi
 	}
 }
 
-// The detail page must agree with the list: a declared-confirmed playbook whose
-// source is not verified is shown as a candidate, while the stored row keeps the
-// writer's declaration (a read never writes back).
 func TestPlaybookDetailDerivesTheConfirmedLabel(t *testing.T) {
 	s, _ := newBindingServer(t)
 	unverified, err := s.Store.AddFact(model.Fact{Kind: "vuln", Title: "未核验来源"})
@@ -121,11 +118,6 @@ func TestPlaybookDetailDerivesTheConfirmedLabel(t *testing.T) {
 	}
 }
 
-// The read surfaces say why a label moved, and they say it in two separate
-// vocabularies: a substantive rewrite exposes content_changed (the receipt covers
-// older content) while a corrected source exposes source_changed (the receipt
-// accepted older claim versions). Both are computed on read — the stored row and
-// its receipts are never rewritten — and the list must agree with the detail.
 func TestPlaybookReadsExposeContentAndSourceChanges(t *testing.T) {
 	s, _ := newBindingServer(t)
 	src := proofFixture(t, s.Store, model.Fact{Kind: "vuln", Title: "已核验来源", EvidenceIDs: []string{proofEvidence(t, s.Store)}})
@@ -136,7 +128,6 @@ func TestPlaybookReadsExposeContentAndSourceChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A second, untouched entry whose source is corrected afterwards.
 	corrected, _, err := s.Store.UpsertPlaybook(model.Playbook{
 		Title: "来源已更正", When: "当条件 A", Origin: model.PlaybookFromExecutor,
 		FromFactIDs: []string{src.ID}, SourceRunID: "run_2",
@@ -172,15 +163,12 @@ func TestPlaybookReadsExposeContentAndSourceChanges(t *testing.T) {
 		t.Fatalf("the old receipt did not survive the rewrite: %+v", content.Confirmations)
 	}
 	source := get(corrected.ID)
-	// The source correction downgrades a still-declared-confirmed row on read and
-	// says why; the stored row keeps the declaration.
 	if !source.SourceChanged || source.SourceChange == "" || source.Status != model.PlaybookCandidate {
 		t.Fatalf("source-corrected entry read = %+v", source)
 	}
 	if stored, ok := s.Store.PlaybookByID(corrected.ID); !ok || stored.Status != model.PlaybookConfirmed {
 		t.Fatalf("the detail read rewrote the stored declaration: %+v", stored)
 	}
-	// The list derives the same labels (and counts) from the same predicate.
 	r := call(t, s, http.MethodGet, "/api/playbooks", nil)
 	if r.Code != http.StatusOK {
 		t.Fatalf("list: %d %s", r.Code, r.Body.String())

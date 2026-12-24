@@ -26,8 +26,6 @@ func TestCompleteGoalRequiresEvidence(t *testing.T) {
 	}
 }
 
-// A receipt's citations are its proof: citing an evidence-free observation next
-// to an evidenced one would smuggle it into the page as "basis" (D97).
 func TestCompleteGoalRejectsCitationWithoutEvidence(t *testing.T) {
 	st := newStore(t)
 	ev, _ := st.AddEvidence(model.Evidence{Name: "p.txt", URI: "p.txt"})
@@ -39,8 +37,6 @@ func TestCompleteGoalRejectsCitationWithoutEvidence(t *testing.T) {
 	}
 }
 
-// A stamp is a decision the page has to explain later; without the reason the
-// console can only repeat "已达成", which is the operator's next question (D96).
 func TestCompleteGoalRequiresReason(t *testing.T) {
 	st := newStore(t)
 	ev, _ := st.AddEvidence(model.Evidence{Name: "p.txt", URI: "p.txt"})
@@ -51,8 +47,6 @@ func TestCompleteGoalRequiresReason(t *testing.T) {
 	}
 }
 
-// T9: A fact with original evidence can stamp a goal as completed; no review
-// record is required, because reviews are records and gate nothing here.
 func TestCompleteGoalAcceptsUnreviewedCitationWithEvidence(t *testing.T) {
 	st := newStore(t)
 	ev, _ := st.AddEvidence(model.Evidence{Name: "p.txt", URI: "p.txt"})
@@ -67,9 +61,6 @@ func TestCompleteGoalAcceptsUnreviewedCitationWithEvidence(t *testing.T) {
 	}
 }
 
-// A pass record does not change the fact, so the receipt's rules are exactly
-// "exists, not withdrawn, has evidence": the review changes neither the
-// admitted set nor the pinned claim version.
 func TestCompleteGoalPinsVulnWithReceipt(t *testing.T) {
 	st := newStore(t)
 	ev, _ := st.AddEvidence(model.Evidence{Name: "p.txt", URI: "p.txt"})

@@ -16,26 +16,13 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
-// commanderSurfaceRequest is how the gate hands the commander's project-face
-// call to a handler: the agent-surface marker and no participant identity (the
-// gate attaches that only to the note, goal-definition and message writes).
 func commanderSurfaceRequest(method, path string) *http.Request {
 	req := httptest.NewRequest(method, path, nil)
 	return req.WithContext(WithAgentSurface(req.Context()))
 }
 
-// TestSessionFactReadCarriesEvidenceRowsButNoReviews pins what a harness
-// session gets from the single-fact read. Failure it guards: the session
-// branch answered empty evidence and review arrays, while both skills told the
-// model to follow a fact to its original evidence through this call — the ids
-// arrived, the rows (uri, digest, size, conditions) never did. Boundary: a
-// review is the operator's independent record and stays out, and an evidence
-// row owned by a report/verification run is hidden like every other support-run
-// product. The operator's read keeps all rows and the review.
 func TestSessionFactReadCarriesEvidenceRowsButNoReviews(t *testing.T) {
 	f := newAgentFixture(t)
-	// A row in the preserved store must carry its digest; the object itself is
-	// never opened by a read.
 	proofDigest, reviewDigest := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	proof, err := f.p.Store.AddEvidence(model.Evidence{
 		IntentID: f.src.ID, URI: ".evidence/objects/" + proofDigest, Digest: proofDigest, Name: "proof.txt",
@@ -100,16 +87,6 @@ func TestSessionFactReadCarriesEvidenceRowsButNoReviews(t *testing.T) {
 	}
 }
 
-// TestCommanderOpensAnOriginalFromItsSessionDirectory pins the path the
-// commander skill names for an evidence row: the uri is relative to the
-// project's cases root, and the commander's session directory is a sibling of
-// cases, so from there the original opens as ../cases/<uri>. Failure it
-// guards: the skill told the commander to judge a conclusion by its original
-// and left it to resolve a cases-relative uri against its own session
-// directory, where no such file exists. Boundary: only the layout inside the
-// project directory is pinned — that the session's file tools reach it at all
-// is the host's side (the scan node is rooted at the instance directory, above
-// the project).
 func TestCommanderOpensAnOriginalFromItsSessionDirectory(t *testing.T) {
 	f := newAgentFixture(t)
 	caseDir := filepath.Join(f.srv.CaseRoot, f.src.ID)
@@ -155,7 +132,6 @@ func TestCommanderOpensAnOriginalFromItsSessionDirectory(t *testing.T) {
 	if uri != ".evidence/objects/"+preserved.Digest {
 		t.Fatalf("row uri = %q, want the cases-relative object address", uri)
 	}
-	// The hop the skill documents, taken from the commander's session directory.
 	opened := filepath.Join(f.srv.CommanderDir(), filepath.FromSlash("../cases/"+uri))
 	got, err := os.ReadFile(opened)
 	if err != nil {
@@ -166,10 +142,6 @@ func TestCommanderOpensAnOriginalFromItsSessionDirectory(t *testing.T) {
 	}
 }
 
-// The single-fact HTTP read's top-level `version` is the current record/row
-// revision, and it moves on a title-only edit while the assertion's
-// claim_version stays put. The CLI's facts --ids `record_version` is read from
-// this field; neither is the snapshot epoch/seq.
 func TestFactDetailTopLevelVersionFollowsRecordVersion(t *testing.T) {
 	s, p := newBindingServer(t)
 	f, err := p.Store.AddFact(model.Fact{Kind: "note", Title: "before title"})
@@ -212,7 +184,6 @@ func TestFactDetailTopLevelVersionFollowsRecordVersion(t *testing.T) {
 	}
 }
 
-// probeEmbedder is the smallest embedder that lets one index page build.
 type probeEmbedder struct{}
 
 func (probeEmbedder) Key() string  { return "probe-model" }
@@ -225,13 +196,6 @@ func (probeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, retr
 	return out, retrieval.EmbeddingUsage{Tokens: len(texts), Requests: 1}, nil
 }
 
-// TestCommanderBuildsTheIndexWhileADirectionIsRefused pins who may trigger
-// the semantic index. Failure it guards: indexFacts answered 404 to every
-// harness session, while the session write allowlist named
-// POST /api/retrieval/index for the commander and a semantic search that
-// outran its index answered 409 with that very URL. Boundary: a direction's
-// identity is still refused, and the participant face carries no such route —
-// indexing is the coordinator's call, not a direction's.
 func TestCommanderBuildsTheIndexWhileADirectionIsRefused(t *testing.T) {
 	f := newAgentFixture(t)
 	f.srv.Embedder = probeEmbedder{}
@@ -251,8 +215,6 @@ func TestCommanderBuildsTheIndexWhileADirectionIsRefused(t *testing.T) {
 		t.Fatalf("index page = %+v, want the one fact embedded", page)
 	}
 
-	// A direction's identity never gets past the handler, whichever face it
-	// arrives on; the participant face has stopped registering the route.
 	direction := commanderSurfaceRequest(http.MethodPost, "/api/retrieval/index")
 	direction = direction.WithContext(WithIdentity(direction.Context(), f.srcID))
 	if rec = serveMux(t, f.srv, direction); rec.Code != http.StatusNotFound {

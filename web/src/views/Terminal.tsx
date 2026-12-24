@@ -5,9 +5,6 @@ import { Page } from '@/components/Page'
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
 
-// xterm is the single biggest chunk in the console (~330 KB). It is fetched
-// only when a terminal pane actually mounts, never because the page or the
-// project took a refresh.
 const NodeTerminal = lazy(() =>
   import('@/components/NodeTerminal').then((m) => ({ default: m.NodeTerminal })),
 )
@@ -21,15 +18,6 @@ function TerminalFallback() {
   )
 }
 
-/**
- * A full-height PTY on a node. Two entry points share it:
- * - 终端: the node's shell (current directory, tools, network checks);
- * - REPL: the scan host's interactive agent (`main-repl`).
- *
- * Both come from an AOP host, and every node is one: the control plane manages
- * the local paired scan (D64). A node without `terminal`
- * is an audit node — a one-shot local binary with no PTY.
- */
 function TerminalPage({ mode }: { mode: 'shell' | 'repl' }) {
   const list = useLoad(api.nodes, [])
   const nodes = (list.data?.nodes ?? []).filter((n) => n.terminal)
@@ -108,7 +96,7 @@ function TerminalPage({ mode }: { mode: 'shell' | 'repl' }) {
 
         {node && (
           <div className="flex min-h-0 flex-1 flex-col gap-2">
-            {/* NodeTerminal owns its own terminal chrome; no second card frame here. */}
+            { }
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl">
               <Suspense fallback={<TerminalFallback />}>
                 <NodeTerminal key={`${node}:${mode}`} node={node} mode={mode} />

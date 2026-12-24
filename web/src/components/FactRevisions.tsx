@@ -1,16 +1,3 @@
-// 文档修订对照: the operator-facing revision read of one fact.
-//
-// Loaded on demand (the "修订对照" toggle calls GET /api/facts/{id}/revisions on
-// first open) so the fact panel stays quiet and existing reads are not disturbed
-// by an extra request. Once open it lists every assertion version in the read's
-// own order (oldest→newest), with the effective date kept apart from the
-// observation/entry/declaration clocks. Notes stay next to the assertion
-// version they recorded; a note with no recorded version, or with a version
-// this read does not contain, stays in its own explicit group instead of being
-// folded into a nearby version.
-//
-// Read-only. Nothing here decides whether a note still applies or which version
-// is right: it presents the material and names the gaps.
 import { useId, useState } from 'react'
 import { Badge, Button, Callout } from '@cyber/ui'
 import { api } from '@/lib/api'
@@ -43,14 +30,9 @@ export function FactRevisions({ fact }: { fact: Fact }) {
   const [asked, setAsked] = useState(false)
   const bodyID = useId()
   const revisions = useLoad<FactRevisionsResult | null>(
-    // Nothing is requested until the operator opens the section. The null
-    // promise keeps the hook's shape without touching the API on mount.
     () => (asked ? api.factRevisions(fact.id) : Promise.resolve(null)),
     [fact.id, asked],
   )
-  // A response for another fact id is never shown under this fact. GraphNodePanel
-  // also keys this component by fact id; this guard keeps the component honest
-  // when used directly.
   const data = revisions.data && revisions.data.fact_id === fact.id ? revisions.data : undefined
   const busy = revisions.loading || revisions.refreshing
   const loading = asked && !data && !revisions.error && busy
@@ -305,7 +287,6 @@ function VersionCard({ row, pathname }: { row: RevisionVersionRow; pathname: str
   )
 }
 
-/** This version's originals and unopenable refs, kept with the version they belong to. */
 function VersionProvenance({ row }: { row: RevisionVersionRow }) {
   const side = row.side
   if (!side.assertion) return null

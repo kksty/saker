@@ -1,7 +1,3 @@
-// The wall is the console's second page. These pin what has to agree for it to
-// open — the Vite entry, the embedded HTML, the Go route, the two console
-// entries — and what must never come back from the upstream demo: its simulated
-// content, web fonts, and the paper/light modes the wall dropped on purpose.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -26,7 +22,6 @@ const ported = [
   join(webRoot, 'wall/wall.css'),
 ]
 
-/** agent-display's LICENSE at commit b2f6cec (release v4.0), verbatim. */
 const upstreamLicence = `MIT License
 
 Copyright (c) 2026 cyberdaddy
@@ -49,7 +44,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`
 
-/** What the upstream demo carries that the wall replaced with the project's own data, or dropped. */
 const DEMO_LEFTOVERS: [string, RegExp][] = [
   ['the generated sample code', /CODEBITS|codeSets/],
   ['the sample-data badge', /示例数据/],
@@ -85,32 +79,21 @@ test('every ported file names the upstream and the licence the port is made unde
     const text = read(path)
     assert.match(text, /github\.com\/cyberdaddyleo\/agent-display/, slash(path))
     assert.match(text, /Copyright \(c\) 2026 cyberdaddy/, slash(path))
-    // The header names the commit the port is made under: the MIT release, not the
-    // later commit where the project's licence changed.
     assert.match(text, /b2f6cec/, slash(path))
   }
 })
 
 test('NOTICE names the wall theme\'s upstream, the commit and the licence', () => {
-  // The checkout may be CRLF; the notice is compared as text.
   const notice = read(join(repoRoot, 'NOTICE')).replace(/\r\n/g, '\n')
   const at = notice.indexOf('Wall theme (agent-display)')
   assert.notEqual(at, -1, 'NOTICE needs a section for the wall theme')
   const section = notice.slice(at)
   assert.match(section, /https:\/\/github\.com\/cyberdaddyleo\/agent-display\) at commit b2f6cec \(release\s+v4\.0\)/)
-  // The port is made under the MIT licence of the releases that carried the same code,
-  // and the notice is the upstream one, whole.
   assert.match(section, /b2f6cec/)
   assert.ok(section.includes(upstreamLicence), 'the licence text is the upstream LICENSE, verbatim')
 })
 
 test('the roster line is held to its column: a long unbroken title is cut, not painted over the next one', () => {
-  // A real ledger carries titles with long unbroken runs (a path, a token). The
-  // status line under a worker's bar is `nowrap` and sat in a grid whose implicit
-  // column was `auto`: its base size is the line's min-content width, so such a
-  // line grew its column past the roster's own column, was painted over the next
-  // one, and the title's ellipsis never had a constrained box to cut in. With a
-  // zero minimum the column ends where the row does.
   const css = read(join(webRoot, 'wall/themes/ops/ops.css'))
   assert.match(css, /\.ops-agents \.ops-b\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:2px;min-width:0\}/)
 })
@@ -139,7 +122,6 @@ test('the palette is the black-and-red one, and the canvases read it off the sty
   for (const [name, value] of Object.entries(palette)) {
     assert.match(css, new RegExp(`${name}:${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`), `${name} changed`)
   }
-  // The scripts hold no colour of their own: a palette change is a stylesheet change.
   const scripts = filesUnder(join(webRoot, 'wall/themes/ops')).filter((path) => /\.tsx?$/.test(path))
   assert.ok(scripts.length >= 8)
   for (const path of scripts) {
@@ -161,7 +143,6 @@ test('two Vite entries, two React roots: the wall mounts no part of the console 
   assert.match(shell, /<script type="module" src="\/wall\/main\.tsx"><\/script>/)
   const entry = read(join(webRoot, 'wall/main.tsx'))
   assert.match(entry, /import '\.\/wall\.css'/)
-  // The wall is its own page: no console shell, no console stylesheet, no navigation bar.
   assert.doesNotMatch(entry, /src\/|app\.css/)
   assert.doesNotMatch(read(join(webRoot, 'src/main.tsx')), /wall/)
 })
@@ -169,11 +150,9 @@ test('two Vite entries, two React roots: the wall mounts no part of the console 
 test('the wall keeps its controls and ledger rows readable after changing viewport size', () => {
   const shared = read(join(webRoot, 'wall/themes/shared/scene.css'))
   const compact = shared.slice(shared.indexOf('@media (max-width: 960px)'))
-  // Scaling the full board at phone widths produced seven-pixel-high controls.
   assert.match(compact, /\.scene-frame\s*\{[^}]*overflow:\s*auto/)
   assert.match(compact, /\.scene-board\s*\{[^}]*width:\s*auto[^}]*transform:\s*none/)
   assert.match(compact, /\.scene-header button\s*\{[^}]*min-height:\s*44px/)
-  // SPIDER's fixed event row left the fifth item below a clipped panel.
   const spider = read(join(webRoot, 'wall/themes/spider/spider.css'))
   assert.match(spider, /\.spider-side\s*\{[^}]*grid-template-rows:\s*minmax\(0,1fr\) auto/)
   const ops = read(join(webRoot, 'wall/themes/ops/ops.css'))

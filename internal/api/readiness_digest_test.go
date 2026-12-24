@@ -9,11 +9,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// A registered original without a digest is a gap in the record, not an
-// admission verdict. The dispatch freeze records it as a gap and still
-// dispatches (internal/store/input_digest_test.go), so readiness reports it as
-// Integrity=missing with a reason naming the original — a status view, never a
-// refusal.
 func TestReadinessTreatsRegisteredEvidenceWithoutDigestAsMissing(t *testing.T) {
 	s, p, _, _ := proofPolicyFixture(t)
 	legacy, err := p.Store.AddEvidence(model.Evidence{URI: "legacy/proof.html"})
@@ -41,10 +36,6 @@ func TestReadinessTreatsRegisteredEvidenceWithoutDigestAsMissing(t *testing.T) {
 	}
 }
 
-// Same rule for the other half of the branch: the id is registered on the fact
-// but the evidence row is not in the ledger. The status view shows the gap the
-// same way (Integrity=missing), because dispatch only records it
-// (internal/store/input.go).
 func TestReadinessTreatsEvidenceMissingFromLedgerAsHint(t *testing.T) {
 	s, p, _, _ := proofPolicyFixture(t)
 	fact, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "越权", EvidenceIDs: []string{"e_gone"}})
@@ -65,9 +56,6 @@ func TestReadinessTreatsEvidenceMissingFromLedgerAsHint(t *testing.T) {
 	}
 }
 
-// Readiness is a status view: the JSON carries no usable/ready/policy verdict,
-// only each mounted fact's state, assertion version, and integrity. A fact id
-// the ledger does not have is reported as status=missing.
 func TestReadinessJSONIsAStatusView(t *testing.T) {
 	s, p, _, _ := proofPolicyFixture(t)
 	fact, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "越权"})

@@ -13,7 +13,6 @@ func TestTaskContextIsAVersionedSelection(t *testing.T) {
 	pin, _ := s.AddFact(model.Fact{Title: "固定"})
 	in, _ := s.CreateIntent(model.Intent{Title: "task", FromFactIDs: []string{ref.ID}})
 
-	// The first edit names version 0, the version the intent was created with.
 	updated, err := s.UpdateTaskContext(in.ID, "", TaskContext{
 		Version: 0, References: []string{" " + ref.ID + " ", ref.ID}, Pins: []string{pin.ID}, Entities: []string{"host:10.0.0.5"},
 	})
@@ -29,12 +28,10 @@ func TestTaskContextIsAVersionedSelection(t *testing.T) {
 	if len(updated.PinnedFactIDs) != 1 || updated.PinnedFactIDs[0] != pin.ID || updated.InterestEntityRefs[0] != "host:10.0.0.5" {
 		t.Fatalf("pins/entities lost: %+v", updated)
 	}
-	// References are not prerequisites: the mounted fact list is untouched.
 	if len(updated.FromFactIDs) != 1 || updated.FromFactIDs[0] != ref.ID {
 		t.Fatalf("mounted facts rewritten: %v", updated.FromFactIDs)
 	}
 
-	// A stale editor is refused, and a refused edit changes nothing.
 	if _, err := s.UpdateTaskContext(in.ID, "", TaskContext{Version: 0, References: []string{pin.ID}}); !errors.Is(err, ErrContextConflict) {
 		t.Fatalf("stale update = %v, want ErrContextConflict", err)
 	}
@@ -46,8 +43,6 @@ func TestTaskContextIsAVersionedSelection(t *testing.T) {
 	}
 }
 
-// A participant may edit only the direction its run currently holds: a stale
-// run, a finished intent or a foreign intent is a conflict, not an update.
 func TestTaskContextUpdateRequiresTheCurrentRun(t *testing.T) {
 	s := open(t)
 	ref, _ := s.AddFact(model.Fact{Title: "参考"})
@@ -62,7 +57,6 @@ func TestTaskContextUpdateRequiresTheCurrentRun(t *testing.T) {
 	if _, err := s.UpdateTaskContext(in.ID, run.ID, TaskContext{Version: 0, References: []string{ref.ID}}); err != nil {
 		t.Fatalf("current run could not update: %v", err)
 	}
-	// Once the run ends, the participant identity is no longer the holder.
 	if _, err := s.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunDone }); err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +66,6 @@ func TestTaskContextUpdateRequiresTheCurrentRun(t *testing.T) {
 	}
 }
 
-// Dispatch freezes what the run actually saw: mounted fact claim versions,
-// explicit context record versions and all.
 func TestDispatchFreezesClaimAndContextVersions(t *testing.T) {
 	s := open(t)
 	e, err := s.AddEvidence(model.Evidence{URI: "in_1/proof.txt", Digest: testDigest})
@@ -87,7 +79,6 @@ func TestDispatchFreezesClaimAndContextVersions(t *testing.T) {
 	if _, err := s.UpdateTaskContext(in.ID, "", TaskContext{Version: 0, References: []string{ref.ID}, Pins: []string{pin.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	// The intent row passed to dispatch carries the selection it observed.
 	in, _ = s.GetIntent(in.ID)
 	_, run, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
 	if err != nil {
@@ -106,7 +97,6 @@ func TestDispatchFreezesClaimAndContextVersions(t *testing.T) {
 	if len(saved.ContextFactVersions) != 2 {
 		t.Fatalf("frozen context set = %+v, want exactly the selection", saved.ContextFactVersions)
 	}
-	// Changing the reference afterwards does not rewrite the frozen run row.
 	_, _ = s.UpdateFact(ref.ID, func(f *model.Fact) { f.Summary = "changed" })
 	again, _ := s.GetRun(run.ID)
 	if again.ContextFactVersions[ref.ID] != saved.ContextFactVersions[ref.ID] {
@@ -114,9 +104,6 @@ func TestDispatchFreezesClaimAndContextVersions(t *testing.T) {
 	}
 }
 
-// Creation-time context is explicit writer input: an unknown fact id is a
-// request error, and spawn idempotency compares the context selection instead
-// of treating a changed selection as the same worker.
 func TestCreationValidatesAndDeduplicatesInitialContext(t *testing.T) {
 	s := open(t)
 	ref, _ := s.AddFact(model.Fact{Title: "参考"})

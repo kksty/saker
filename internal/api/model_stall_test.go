@@ -17,8 +17,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// ---- model_stall detector (task-31, final-e2e I1) ----
-
 func emptyAssistantEvent() executor.Event {
 	return executor.Event{Kind: executor.KindMessage, Role: "assistant"}
 }
@@ -27,8 +25,6 @@ func llmRequestEvent() executor.Event {
 	return executor.Event{Kind: executor.KindStatus, State: "llm_request"}
 }
 
-// feedStallCycles emits n "empty assistant reply -> llm_request" cycles and
-// reports whether any one of them tripped the detector.
 func feedStallCycles(d *modelStallDetector, n int) bool {
 	tripped := false
 	for i := 0; i < n; i++ {
@@ -49,7 +45,6 @@ func TestModelStallDetectorTripsOnThirdCycle(t *testing.T) {
 	if !d.observe(llmRequestEvent()) {
 		t.Fatal("the third consecutive cycle must trip")
 	}
-	// It fires once per run: a replayed event stream must not cancel twice.
 	d.observe(emptyAssistantEvent())
 	if d.observe(llmRequestEvent()) {
 		t.Fatal("detector re-triggered")
@@ -57,26 +52,22 @@ func TestModelStallDetectorTripsOnThirdCycle(t *testing.T) {
 }
 
 func TestModelStallDetectorResetsOnProgress(t *testing.T) {
-	// A tool call is progress.
 	d := newModelStallDetector(3)
 	feedStallCycles(d, 2)
 	d.observe(executor.Event{Kind: executor.KindToolCall, Tool: "shell"})
 	if feedStallCycles(d, 2) {
 		t.Fatal("a tool call did not reset the streak")
 	}
-	// A turn end is progress.
 	d.observe(executor.Event{Kind: executor.KindTurnEnd, StopReason: "completed", OK: executor.BoolPtr(true)})
 	if feedStallCycles(d, 2) {
 		t.Fatal("a turn end did not reset the streak")
 	}
-	// A real (non-empty) assistant answer is progress.
 	d2 := newModelStallDetector(3)
 	feedStallCycles(d2, 2)
 	d2.observe(executor.Event{Kind: executor.KindMessage, Role: "assistant", Text: "working on it"})
 	if feedStallCycles(d2, 2) {
 		t.Fatal("a non-empty reply did not reset the streak")
 	}
-	// llm_request without a preceding empty reply is normal traffic.
 	d3 := newModelStallDetector(3)
 	for i := 0; i < 5; i++ {
 		if d3.observe(llmRequestEvent()) {
@@ -94,8 +85,6 @@ func TestModelStallDetectorZeroDisables(t *testing.T) {
 	}
 }
 
-// The threshold is configurable without a new CLI flag: SAKER_MODEL_STALL_LIMIT=0
-// turns the detector off, a positive value changes the cycle count.
 func TestModelStallLimitConfigurable(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -116,13 +105,10 @@ func TestModelStallLimitConfigurable(t *testing.T) {
 	}
 }
 
-// stallExec makes a run look like the final-E2E weak model: it emits empty
-// assistant replies followed by llm_request, never a tool call, and only ends
-// when the context is cancelled (or after cycles when patternOnlyFor is "").
 type stallExec struct {
 	mu             sync.Mutex
 	cycles         int
-	patternOnlyFor string // intent id; "" means every run stalls
+	patternOnlyFor string
 	runs           int
 }
 
@@ -159,13 +145,11 @@ func stallServer(t *testing.T, ex executor.Executor) (*Server, *store.Store) {
 	t.Cleanup(func() {
 		s.CancelAll()
 		s.WaitIdle(5 * time.Second)
-		time.Sleep(150 * time.Millisecond) // let the run log handle close on Windows
+		time.Sleep(150 * time.Millisecond)
 	})
 	return s, st
 }
 
-// journalHasWarning waits until the run journal contains a structured warning
-// line mentioning needle. The journal closes after finish, so poll the file.
 func journalHasWarning(t *testing.T, dir, runID, needle string) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -213,27 +197,21 @@ func TestModelStallCancelsRunHoldsIntentAndWarns(t *testing.T) {
 	if !strings.Contains(warnings, "model_stall") {
 		t.Fatalf("run warnings = %v", run.Warnings)
 	}
-	// An intent run has a direction to stop, and the warning says so.
 	if !strings.Contains(warnings, "意图已停止自动派发") {
 		t.Fatalf("intent warning lost the stop advice: %v", run.Warnings)
 	}
-	// The liveness stop takes the direction out of dispatch: a pending row
-	// stamped by the watchdog, so the pump cannot silently restart the same
-	// stalled work.
 	waitFor(t, 5*time.Second, func() bool {
 		got, ok := st.GetIntent(in.ID)
 		return ok && got.Status == model.StatusPending && got.StoppedBy == model.StopActorWatchdog
 	})
 	journalHasWarning(t, s.DataDir, runID, "model_stall")
 
-	// No automatic re-dispatch, even after a scheduler tick.
 	before := len(st.Runs())
 	s.pump()
 	time.Sleep(150 * time.Millisecond)
 	if got := len(st.Runs()); got != before {
 		t.Fatalf("pump re-dispatched a model_stall direction: %d -> %d runs", before, got)
 	}
-	// Retry is the explicit way back: it clears the stop and starts one run.
 	if _, err := s.RetryIntent(in.ID, "换档重试", false); err != nil {
 		t.Fatalf("retry after model_stall: %v", err)
 	}
@@ -243,7 +221,6 @@ func TestModelStallCancelsRunHoldsIntentAndWarns(t *testing.T) {
 	}
 }
 
-// Detectors are per run: a stalled intent must not take a healthy one with it.
 func TestModelStallIsPerRun(t *testing.T) {
 	ex := &stallExec{cycles: 5}
 	s, st := stallServer(t, ex)
@@ -273,8 +250,6 @@ func TestModelStallIsPerRun(t *testing.T) {
 	waitFor(t, 10*time.Second, func() bool {
 		r, ok := st.GetRun(healthyRun)
 		in, exists := st.GetIntent(healthy.ID)
-		// Run completion is persisted before intent settlement. Wait for both
-		// rather than sampling the gap between those two transactions.
 		return ok && r.Status == model.RunDone && exists && in.Status != model.StatusRunning
 	})
 	got, _ := st.GetIntent(healthy.ID)
@@ -283,10 +258,6 @@ func TestModelStallIsPerRun(t *testing.T) {
 	}
 }
 
-// The commander round is an agent session too: a spinning commander model is
-// stopped by the same detector and the round records model_stall. The round
-// must also return ErrCommanderStalled, not nil: a canceled-by-liveness round
-// is not a normal completion, and the decider/console needs the reason (D107).
 func TestModelStallCoversCommanderRound(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -315,9 +286,6 @@ func TestModelStallCoversCommanderRound(t *testing.T) {
 	if !strings.Contains(strings.Join(run.Warnings, "\n"), "model_stall") {
 		t.Fatalf("commander warnings = %v", run.Warnings)
 	}
-	// A purpose run has no direction to hold: the generic "意图已置 failed+Hold"
-	// text would be false there (D108). Assert on the claim itself, not on the
-	// word 意图 — the purpose variant legitimately says "没有可挂起的意图".
 	commanderWarnings := strings.Join(run.Warnings, "\n")
 	if strings.Contains(commanderWarnings, "已置 failed+Hold") || strings.Contains(commanderWarnings, "failed+Hold") {
 		t.Fatalf("purpose-run warning claims a direction was held: %v", run.Warnings)
@@ -331,8 +299,6 @@ func TestModelStallCoversCommanderRound(t *testing.T) {
 	journalHasWarning(t, s.DataDir, run.ID, "model_stall")
 }
 
-// commanderStallExec emits the stall pattern for one round, then yields to the
-// detector's cancellation like a real harness turn would.
 type commanderStallExec struct {
 	cycles int
 }

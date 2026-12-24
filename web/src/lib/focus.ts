@@ -1,14 +1,6 @@
-// Read-only types and pure helpers for the focus projection. They mirror
-// internal/retrieval/focus.go: the projection is task-scoped (hot/warm computed
-// from recorded references) while the cold layer is the project's remaining
-// facts and stays queryable. Nothing here writes or reclassifies: the server
-// owns the classification, the console only renders and pages it.
-
-/** Server layer values. "focus" is the default bounded index (hot + warm). */
 export type FocusLayer = 'focus' | 'hot' | 'warm' | 'cold'
 export type FocusTemperature = 'hot' | 'warm' | 'cold'
 
-/** The tested scope recorded on a fact (mirrors model.FactScope). */
 export interface FactScope {
   kind: string
   value: string
@@ -17,30 +9,20 @@ export interface FactScope {
 export interface FocusFact {
   id: string
   kind?: string
-  /** Claim scope: endpoint/prefix/host plus the path or host it was tested on.
-   *  Absent means the writer recorded no scope, never "the whole host". */
   applies_to?: FactScope
   title?: string
   summary?: string
-  /** The author/operator withdrew the record; it stays readable for audit. */
   withdrawn?: boolean
-  /** The projection has no ledger row for this reference: it is absent from the
-   *  snapshot, not a verdict about the claim. */
   missing?: boolean
   temperature: FocusTemperature
-  /** recorded reasons; one row can carry several */
   reasons: string[]
   claim_version?: number
-  /** absent means "version unknown", never a fabricated 0 */
   record_version?: number
   source_run_id?: string
   observed_at?: string
-  /** read path for the full record, e.g. /api/facts/<id> */
   query: string
 }
 
-/** Renders a recorded scope for a row. Empty when none was recorded: a missing
- *  scope must not read as a host-wide observation. */
 export function focusScopeLabel(scope?: FactScope): string {
   if (!scope || !scope.kind || !scope.value) return ''
   return `${scope.kind}:${scope.value}`
@@ -71,7 +53,6 @@ export interface FocusRequest {
   limit?: number
 }
 
-/** The layer switch: default index first, cold last. */
 export const FOCUS_LAYERS: readonly { id: FocusLayer; label: string; hint: string }[] = [
   { id: 'focus', label: '焦点', hint: '热 + 温：本次派发的有界索引' },
   { id: 'hot', label: '热', hint: '必要前提、固定、参考' },
@@ -94,22 +75,16 @@ const STATUS_LABELS: Record<string, string> = {
   missing: '缺失',
 }
 
-/** Human label for a recorded classification reason; unknown reasons stay raw. */
 export function focusReasonLabel(reason: string): string {
   return REASON_LABELS[reason] ?? reason
 }
 
-/**
- * The three states a projection row can carry: present (recorded), withdrawn,
- * missing. There is no verification state to label.
- */
 export function focusFactState(fact: Pick<FocusFact, 'withdrawn' | 'missing'>): string {
   if (fact.missing) return 'missing'
   if (fact.withdrawn) return 'withdrawn'
   return 'recorded'
 }
 
-/** Human label for a fact/premise state; "missing" and "withdrawn" stay distinct. */
 export function focusStatusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status
 }
@@ -122,8 +97,6 @@ export function focusLayerHint(layer: string): string {
   return FOCUS_LAYERS.find((item) => item.id === layer)?.hint ?? ''
 }
 
-/** Query params for one page. The default layer is omitted so the URL stays the
- * same index the prompt names; cursor and limit are transport, not identity. */
 export function focusSearchParams(request: FocusRequest): URLSearchParams {
   const params = new URLSearchParams()
   params.set('intent', request.intent)
@@ -133,8 +106,6 @@ export function focusSearchParams(request: FocusRequest): URLSearchParams {
   return params
 }
 
-/** Append a page to the loaded list. A new intent, layer or snapshot replaces
- * the list: mixing two frozen snapshots would show duplicate or shifted rows. */
 export function mergeFocusPages(previous: FocusPage | undefined, next: FocusPage): FocusPage {
   if (
     !previous ||
@@ -147,21 +118,17 @@ export function mergeFocusPages(previous: FocusPage | undefined, next: FocusPage
   return { ...next, facts: [...previous.facts, ...next.facts] }
 }
 
-/** Project-scoped href for a row's read path. The server returns an API path
- * without the project prefix; the console lives under /p/<project>/. */
 export function focusFactQueryHref(query: string, project: string): string {
   if (!query) return ''
   if (!project) return query
   return `/p/${encodeURIComponent(project)}${query}`
 }
 
-/** One line naming the frozen snapshot the page was cut from. */
 export function focusSnapshotLabel(page: FocusPage | undefined): string {
   if (!page) return ''
   return `快照 ${page.snapshot_version.epoch.slice(-8)} #${page.snapshot_version.seq}`
 }
 
-/** The count strip: the whole frozen projection, not just this page. */
 export function focusCounts(page: FocusPage | undefined): { hot: number; warm: number; cold: number } {
   return { hot: page?.hot ?? 0, warm: page?.warm ?? 0, cold: page?.cold ?? 0 }
 }

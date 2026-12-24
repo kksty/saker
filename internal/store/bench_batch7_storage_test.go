@@ -1,19 +1,5 @@
 package store
 
-// Batch 7 storage measurement: fixed synthetic ledgers, explicit run only.
-//
-// These measurements describe SQLite costs at a fixed scale. They have no
-// pass/fail threshold. Every row is synthetic and lives in t.TempDir().
-// The tests use no real Hub, model or project ledger. Run them with:
-//
-//	$env:SAKER_BATCH7='1'
-//	go test ./internal/store -run 'TestBatch7Storage' -v -count=1
-//	go test ./internal/store -run '^$' -bench 'BenchmarkBatch7Storage'
-//
-// The tests print raw percentages and byte counts so the same command
-// reproduces the table recorded in the docs. The values are machine- and
-// disk-dependent; compare shapes and orders of magnitude, not exact numbers.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -40,15 +26,11 @@ const (
 	batch7WorkloadFacts    = 400
 	batch7WorkloadEvidence = 100
 	batch7WorkloadIntents  = 50
-	// One workload batch is 100 mixed reads and 25 durable writes (an 80/20
-	// read/write ratio); each worker repeats the batch this many times.
-	batch7WorkloadBatches = 6
-	batch7WorkloadReads   = 100
-	batch7WorkloadWrites  = 25
+	batch7WorkloadBatches  = 6
+	batch7WorkloadReads    = 100
+	batch7WorkloadWrites   = 25
 )
 
-// batch7NewStore opens a pooled synthetic ledger whose directory is cleaned up
-// with the test.
 func batch7NewStore(tb testing.TB) *Store {
 	tb.Helper()
 	s, err := OpenSQLitePooled(filepath.Join(tb.TempDir(), "ledger.sqlite"))
@@ -59,11 +41,6 @@ func batch7NewStore(tb testing.TB) *Store {
 	return s
 }
 
-// batch7SeedStorageLedger plants a fixed read/snapshot/search workload in one
-// flush, matching the pattern of the existing scale measurement: the direct
-// append measures read paths, not one durable commit per row. A handful of rows
-// carry the "文档甲负责人" text so the synthetic Chinese queries have a known
-// answer; every id and name is synthetic.
 func batch7SeedStorageLedger(tb testing.TB) (*Store, string, []string) {
 	tb.Helper()
 	s := batch7NewStore(tb)
@@ -123,7 +100,6 @@ func batch7SeedStorageLedger(tb testing.TB) (*Store, string, []string) {
 	return s, "in_storage_0000", factIDs
 }
 
-// batch7SeedWorkloadLedger is the concurrency workload's smaller ledger.
 func batch7SeedWorkloadLedger(tb testing.TB) (*Store, string, []string) {
 	tb.Helper()
 	s := batch7NewStore(tb)
@@ -181,7 +157,7 @@ func batch7Percentiles(samples []time.Duration) (p50, p95, p99, max time.Duratio
 }
 
 func batch7SampleDurations(n int, fn func()) []time.Duration {
-	fn() // warm-up
+	fn()
 	out := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
 		start := time.Now()
@@ -191,12 +167,8 @@ func batch7SampleDurations(n int, fn func()) []time.Duration {
 	return out
 }
 
-// batch7SampleOps times perSample calls as one sample and reports the derived
-// per-operation duration. The machine's wall clock advances in roughly 0.5ms
-// ticks, so an operation that takes microseconds cannot be timed one call at a
-// time; batching keeps the derived number above the clock resolution.
 func batch7SampleOps(perSample, nSamples int, fn func()) []time.Duration {
-	fn() // warm-up
+	fn()
 	out := make([]time.Duration, 0, nSamples)
 	for i := 0; i < nSamples; i++ {
 		start := time.Now()
@@ -258,8 +230,6 @@ func batch7PrintQueryPlan(tb testing.TB, s *Store, label, query string, args ...
 	}
 }
 
-// TestBatch7StorageReadCost measures one synthetic ledger's read, snapshot and
-// search paths (§10 row 2: copy cost, allocations, query plan, result shape).
 func TestBatch7StorageReadCost(t *testing.T) {
 	if !batch7Enabled() {
 		t.Skip("measurement test: set " + batch7EnableEnv + "=1 to run")
@@ -347,10 +317,6 @@ func fileSize(path string) int64 {
 	return info.Size()
 }
 
-// batch7WorkloadResult aggregates one concurrent workload run. Reads are
-// reported as an aggregate mean: on this machine an in-memory read is below the
-// clock granularity, so a per-call percentile would be fake precision. Writes
-// are timed individually because each one includes a durable commit.
 type batch7WorkloadResult struct {
 	name         string
 	workers      int
@@ -424,7 +390,6 @@ func (w *batch7WorkerResult) write(d time.Duration, err error) {
 	}
 }
 
-// batch7WorkloadWorker runs the fixed 80/20 read/write mix against one store.
 func batch7WorkloadWorker(s *Store, intentID string, factIDs []string, worker int, out *batch7WorkerResult) {
 	for i := 0; i < batch7WorkloadBatches; i++ {
 		start := time.Now()
@@ -459,11 +424,6 @@ func batch7WorkloadWorker(s *Store, intentID string, factIDs []string, worker in
 	}
 }
 
-// batch7ProbeReadLock measures how long acquiring the store's read lock takes,
-// which is the wait a read path goes through while a writer holds the lock and
-// its SQLite commit. Production code is not instrumented; this probes the same
-// sync.RWMutex directly from the package test. It is a proxy, not a store
-// metric.
 func batch7ProbeReadLock(s *Store, stop <-chan struct{}, wg *sync.WaitGroup, out *batch7WorkerResult) {
 	defer wg.Done()
 	for {
@@ -568,9 +528,6 @@ func batch7RunMultiWorkload(t *testing.T, projects int) *batch7WorkloadResult {
 	return out.result
 }
 
-// TestBatch7StorageConcurrency measures the §10 row 1 workload: a fixed 80/20
-// read/write mix against one project (two writers sharing one ledger) and the
-// same per-project mix against four independent project ledgers.
 func TestBatch7StorageConcurrency(t *testing.T) {
 	if !batch7Enabled() {
 		t.Skip("measurement test: set " + batch7EnableEnv + "=1 to run")
@@ -607,10 +564,6 @@ func TestBatch7StorageConcurrency(t *testing.T) {
 		journal, syncMode, busy, 1)
 }
 
-// batch7MeasureBusyWrite holds the ledger's write lock from a second connection
-// and times one store write against it. With the store's 5s busy timeout the
-// write must fail with SQLITE_BUSY, which is the cross-process contention shape
-// the single in-process connection otherwise hides.
 func batch7MeasureBusyWrite(t *testing.T, s *Store, intentID string) (time.Duration, error) {
 	t.Helper()
 	db, err := sql.Open("sqlite", sqliteURL(s.Path(), false))
@@ -666,10 +619,6 @@ func batch7MeasureCommitSamples(t *testing.T, n int) []time.Duration {
 	return samples
 }
 
-// TestBatch7StorageRecovery covers the §10 row 3: a VACUUM INTO backup is
-// reopened and compared on version chain, original references, stored receipt
-// and Chinese search; then a write is failed inside its transaction to prove
-// the committed ledger is restored, and the file is reopened once more.
 func TestBatch7StorageRecovery(t *testing.T) {
 	if !batch7Enabled() {
 		t.Skip("measurement test: set " + batch7EnableEnv + "=1 to run")
@@ -720,8 +669,6 @@ func TestBatch7StorageRecovery(t *testing.T) {
 	if _, err := s.PinGoalByRun(goal.ID, d1.ID, "合成验收：导出表足以证明", []string{f1.ID}, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	// Two claim revisions give the version chain and a receipt that must read
-	// stale both before and after the backup/reopen.
 	if f1, err = s.UpdateFact(f1.ID, func(f *model.Fact) { f.Summary = "文档甲负责人为李四" }); err != nil {
 		t.Fatal(err)
 	}
@@ -790,9 +737,6 @@ func TestBatch7StorageRecovery(t *testing.T) {
 		t.Fatalf("backup receipt differs: %+v vs %+v", backupGoal, liveGoal)
 	}
 
-	// Failure injection: an FTS content trigger aborts the index write inside
-	// UpdateFact's transaction. The store must restore the committed rows and
-	// keep the claim version, receipt and watermark exactly where they were.
 	beforeFail := s.Snapshot()
 	beforeClaims, _ := s.FactClaimEntries(f1.ID)
 	if _, err := s.sqlite.db.Exec(`CREATE TRIGGER batch7_block_search BEFORE DELETE ON fact_search_content
@@ -838,8 +782,6 @@ func TestBatch7StorageRecovery(t *testing.T) {
 		t.Fatalf("final FTS: matches=%d used=%t err=%v", len(finalFTS), used, err)
 	}
 
-	// Restart: reopen the same file and compare the durable ledger to the final
-	// in-memory state.
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -896,8 +838,6 @@ func jsonEqual(a, b any) bool {
 	}
 	return string(left) == string(right)
 }
-
-// ---- benchmarks: allocation and throughput detail for the same paths ----
 
 func BenchmarkBatch7StorageSnapshot(b *testing.B) {
 	s, _, _ := batch7SeedStorageLedger(b)

@@ -1,10 +1,5 @@
 package store
 
-// The IOA-native inbox cursor is prompt-delivery bookkeeping: it must survive a
-// restart (otherwise every restart replays the same native mail) and must not
-// look like a fact/intent change to the decider (otherwise one peer message buys
-// a model round).
-
 import "testing"
 
 func TestNativeInboxCursorPersistsAcrossRestartWithoutBumpingRevision(t *testing.T) {
@@ -17,8 +12,6 @@ func TestNativeInboxCursorPersistsAcrossRestartWithoutBumpingRevision(t *testing
 	if err := s.SetNativeInboxCursor("pt_in_a", "ioa-1"); err != nil {
 		t.Fatal(err)
 	}
-	// Re-advancing to the stored value is a no-op, not a second write: a retried
-	// prompt build must not churn the ledger for a bookkeeping value.
 	if err := s.SetNativeInboxCursor("pt_in_a", "ioa-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +21,6 @@ func TestNativeInboxCursorPersistsAcrossRestartWithoutBumpingRevision(t *testing
 	if err := s.SetNativeInboxCursor("commander", "ioa-9"); err != nil {
 		t.Fatal(err)
 	}
-	// Injection is not a graph change: the decider's wake counter must not move.
 	if got := s.Revision(); got != rev {
 		t.Fatalf("cursor writes bumped the revision: %d -> %d", rev, got)
 	}

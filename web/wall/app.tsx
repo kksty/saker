@@ -1,5 +1,3 @@
-// The wall shell: reads the project, polls its data, and mounts the chosen theme.
-// Themes never fetch on their own; they get one WallData per render.
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BoardResponse, Run, WorkerView } from '../src/lib/types.ts'
 import { usePoll } from '../src/lib/hooks.ts'
@@ -20,11 +18,9 @@ import {
 } from './themes.tsx'
 
 const POLL_MS = 5000
-/** A project is renamed rarely; its name is only looked up again now and then. */
 const NAME_MS = 60000
 const NO_PROJECT = '地址里没有项目 id：用 /p/<id>/wall 打开大屏'
 
-/** Without a project in the address there is nothing to read; the read says so instead of guessing a project. */
 const noProject = () => Promise.reject(new Error(NO_PROJECT))
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -36,8 +32,6 @@ export function WallApp() {
   const workers = usePoll<WorkerView[]>(() => (client ? client.workers() : noProject()), client ? POLL_MS : 0, [client])
   const name = usePoll<string | undefined>(() => (client ? client.projectName() : noProject()), client ? NAME_MS : 0, [client])
 
-  // The panel follows one run at a time: the one it shows while that run is live
-  // and recent, otherwise the running worker that last emitted an event.
   const [followed, setFollowed] = useState<string | undefined>(undefined)
   const liveRun = activeRunID(workers.data, followed, Date.now())
   if (liveRun !== followed) setFollowed(liveRun)
@@ -80,11 +74,9 @@ export function WallApp() {
   )
 
   const runEvents = useMemo(() => {
-    // Events of the run just left never bleed into the next one's panel.
     return events.data && events.data.runID === runID ? { ...events.data, historical: !liveRun } : undefined
   }, [events.data, runID, liveRun])
 
-  // A failed read is said once, at the top; the picture keeps the last good data.
   const failures: string[] = []
   const note = (label: string, error: string | undefined) => {
     if (error) failures.push(`${label}：${error}`)
@@ -118,7 +110,6 @@ export function WallApp() {
     document.title = name.data ? `${name.data} · 作战大屏` : 'SAKER 作战大屏'
   }, [name.data])
 
-  // ---- theme choice ----------------------------------------------------------
   const [themeID, setThemeID] = useState(() => storedTheme())
   const theme: WallTheme = themeByID(themeID) ?? DEFAULT_THEME
   useEffect(() => {
@@ -126,7 +117,6 @@ export function WallApp() {
     document.documentElement.dataset.wallTheme = theme.id
   }, [theme.id])
 
-  // ---- theme panel -----------------------------------------------------------
   const [picker, setPicker] = useState(false)
   const pickerOpen = useRef(false)
   pickerOpen.current = picker
@@ -144,7 +134,6 @@ export function WallApp() {
     opener.current?.focus()
   }, [])
 
-  // The panel takes focus: the current theme's card, as the upstream panel does.
   useEffect(() => {
     if (!picker) return
     const current = panel.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? panel.current?.querySelector<HTMLElement>('.wall-tcard')

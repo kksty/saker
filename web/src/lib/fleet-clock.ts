@@ -36,7 +36,6 @@ function subscribe(listener: () => void) {
 const subscribeInactive = () => () => {}
 const readClock = () => now
 
-/** All visible time-dependent cells share one clock without updating their page. */
 export function useFleetClock(active = true): number {
   return useSyncExternalStore(active ? subscribe : subscribeInactive, readClock)
 }

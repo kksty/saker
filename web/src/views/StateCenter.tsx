@@ -20,7 +20,6 @@ export function StateCenter({
   onOpenWorker: (id: string) => void
   onOpenRun: (runID: string) => void
   onOpenFact: (factID: string) => void
-  /** The shell's board poll, forwarded so the page does not poll it again. */
   boardState: AsyncState<BoardResponse>
 }) {
   return (

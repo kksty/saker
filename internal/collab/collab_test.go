@@ -46,9 +46,6 @@ func TestStaleTokensAreRevokedByRunNotGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A new generation does not silently invalidate the old token; the old run
-	// ending does. Until then both are live, which is what lets a finishing run
-	// reply to a message it received during handover.
 	if _, ok := r.Resolve(first.Token); !ok {
 		t.Fatal("old run token revoked early")
 	}
@@ -104,9 +101,6 @@ func TestIssueRejectsIncompleteIdentity(t *testing.T) {
 	}
 }
 
-// The commander is the one identity without an intent: its token is the
-// per-session credential for the commander note, not a direction address. Any
-// other participant must name the intent it acts for.
 func TestCommanderIdentityNeedsNoIntent(t *testing.T) {
 	r := NewRegistry(time.Hour)
 	id, err := r.Issue(Identity{ProjectID: "p1", ParticipantID: CommanderID, RunID: "r_cmd"})
@@ -121,10 +115,6 @@ func TestCommanderIdentityNeedsNoIntent(t *testing.T) {
 	}
 }
 
-// The commander keeps one token per session but its run binding follows the
-// live round; otherwise $SAKER_AGENT calls would be attributed to the finished
-// round that first received the token. Revoking the current run must still drop
-// it, and the old run id must not linger in the registry.
 func TestAdoptMovesAReusedTokenToTheCurrentRun(t *testing.T) {
 	r := NewRegistry(time.Hour)
 	id, err := r.Issue(Identity{ProjectID: "p1", ParticipantID: CommanderID, RunID: "r_1"})

@@ -77,7 +77,6 @@ func TestImportDerivesHostAndServiceFacts(t *testing.T) {
 	if res.Records != 3 || res.Hosts != 2 {
 		t.Fatalf("result = %+v", res)
 	}
-	// 3 service + 2 host = 5, plus the note.
 	if res.Facts != 5 {
 		t.Fatalf("facts = %d, want 5", res.Facts)
 	}

@@ -13,42 +13,15 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A tactic learned on another target is still useful, but it is experience, not
-// a fact premise. The playbook row says 打法参考 and the row note keeps the
-// distinction the reader needs when deciding whether to try it here.
-func TestPlaybookFromAnotherTargetIsLabeledTacticReference(t *testing.T) {
-	db := store.DB{
-		Intents: []model.Intent{{
-			ID: "in_own", Title: "web 入口", Status: model.StatusPending,
-			InterestEntityRefs: []string{"host:own"},
-		}},
-		Facts: []model.Fact{
-			{ID: "f_own", Kind: "vuln", Title: "本目标来源", EntityRef: "host:own", ClaimVersion: 1, EvidenceIDs: []string{"ev_own"}},
-			{ID: "f_other", Kind: "vuln", Title: "异目标来源", EntityRef: "host:other", ClaimVersion: 1, EvidenceIDs: []string{"ev_other"}},
-		},
-		Playbooks: []model.Playbook{
-			{ID: "pb_own", Title: "本目标打法", When: "web 入口", Status: model.PlaybookConfirmed,
-				FromFactIDs: []string{"f_own"}, FromFactClaims: map[string]uint64{"f_own": 1}},
-			{ID: "pb_other", Title: "异目标打法", When: "web 入口", Status: model.PlaybookConfirmed,
-				FromFactIDs: []string{"f_other"}, FromFactClaims: map[string]uint64{"f_other": 1}},
-		},
-	}
-	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(p, "[确认·打法参考] 异目标打法") {
-		t.Fatalf("cross-target playbook is not labelled 打法参考:\n%s", p)
-	}
-	if strings.Contains(p, "[确认·打法参考] 本目标打法") {
-		t.Fatalf("same-target playbook was labelled 打法参考:\n%s", p)
-	}
-	if !strings.Contains(p, "只作打法参考，不是本目标的事实前提") {
-		t.Fatalf("playbook section lost the tactic-reference wording:\n%s", p)
+func TestPlaybookTacticReferenceRuleLivesInTheCollaborateSkill(t *testing.T) {
+	collaborate := readSkillAsset(t, "collaborate")
+	for _, want := range []string{"任务书不预选不列打法", "来源事实属于其他目标的只作打法参考", "saker_playbooks"} {
+		if !strings.Contains(collaborate, want) {
+			t.Fatalf("collaborate skill lost playbook guidance %q:\n%s", want, collaborate)
+		}
 	}
 }
 
-// A fact's recorded entity is part of what a reader needs to decide whether the
-// observation is about this direction at all. The task book renders it with the
-// target-relative class: a mounted fact says premise_out_of_scope, a reference
-// says analogy-only, and the same-target row keeps the plain classification.
 func TestPromptClassifiesFactsByIntentTargetEntity(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{
@@ -80,17 +53,12 @@ func TestPromptClassifiesFactsByIntentTargetEntity(t *testing.T) {
 	if !strings.Contains(p, "仅作类比，不构成本目标证据。") {
 		t.Fatalf("cross-target reference is missing the analogy line:\n%s", p)
 	}
-	// The same-target context fact must not carry the cross-target caveat: the
-	// label has to distinguish rows, not mark every reference.
 	own := sectionBetween(p, "### f_own_ctx", "### f_other_ctx")
 	if strings.Contains(own, "其他目标") || strings.Contains(own, "仅作类比") {
 		t.Fatalf("own-target context fact carries the cross-target wording:\n%s", own)
 	}
 }
 
-// A mounted premise from another target is a hint, not a block: the task book
-// still renders it with the full premise row, and names premise_out_of_scope so
-// the executor knows to treat it as an analogy until it checks the scene.
 func TestPromptMarksCrossTargetPremiseOutOfScope(t *testing.T) {
 	db := store.DB{
 		Intents: []model.Intent{{
@@ -119,8 +87,6 @@ func TestPromptMarksCrossTargetPremiseOutOfScope(t *testing.T) {
 	}
 }
 
-// sectionBetween returns the slice from start up to end. The helper keeps the
-// row-level assertion readable without naming byte offsets in the test.
 func sectionBetween(s, start, end string) string {
 	i := strings.Index(s, start)
 	if i < 0 {
@@ -133,9 +99,6 @@ func sectionBetween(s, start, end string) string {
 	return s[i : i+j]
 }
 
-// Readiness reports the same scope for mounted facts. OutOfScope is a label on
-// a recorded premise; it does not change its state or make the direction
-// unready.
 func TestReadinessReportsPremiseOutOfScope(t *testing.T) {
 	s, p := newBindingServer(t)
 	own, err := p.Store.AddFact(model.Fact{Kind: "host", Title: "本目标前提", EntityRef: "host:own"})
@@ -173,9 +136,6 @@ func TestReadinessReportsPremiseOutOfScope(t *testing.T) {
 	}
 }
 
-// A say that cites facts renders them with entity and target-relative scope in
-// the text the executor receives. The live IOA path only carries text, so a
-// citation that stayed in a side field would never reach the running turn.
 func TestSayRendersCitedFactEntityAndScope(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
@@ -218,8 +178,6 @@ func TestSayRendersCitedFactEntityAndScope(t *testing.T) {
 		t.Fatalf("say fact refs = %v", post.FactRefs)
 	}
 
-	// A judgment with no citation says so; the marker is the reader's reminder
-	// that the message did not carry this target's evidence.
 	if _, err := s.SayIntent(context.Background(), in.ID, "直接下判断", "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -228,8 +186,6 @@ func TestSayRendersCitedFactEntityAndScope(t *testing.T) {
 	}
 }
 
-// An unknown citation is a request error before anything is written: a message
-// that quotes a nonexistent row would arrive looking like evidence.
 func TestSayUnknownRefFactReturns400(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
@@ -245,8 +201,6 @@ func TestSayUnknownRefFactReturns400(t *testing.T) {
 	}
 }
 
-// Steer validates citations before cancelling the turn; an unknown id is a
-// request error, not a continuation that starts and then loses its premise.
 func TestSteerUnknownRefFactReturns400(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/intents/"+in.ID+"/steer",

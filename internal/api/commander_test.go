@@ -56,9 +56,6 @@ func newCommanderServer(t *testing.T) (*Server, *commanderExec, *store.Store) {
 	return s, ex, st
 }
 
-// The operator's "continue current goal" resume attaches one open goal to the
-// next commander round. It is consumed by that round, not stored as a second
-// persistent instruction.
 func TestStartCommanderInjectsOneShotResumeScope(t *testing.T) {
 	s, ex, _ := newCommanderServer(t)
 	s.setResumeScope(resumeScope{GoalID: "g_open", Statement: "继续打剩余候选"})
@@ -68,9 +65,6 @@ func TestStartCommanderInjectsOneShotResumeScope(t *testing.T) {
 	if !strings.Contains(ex.req.Prompt, "## 本轮继续的目标") || !strings.Contains(ex.req.Prompt, "g_open") {
 		t.Fatalf("resume scope missing from the round prompt: %q", ex.req.Prompt)
 	}
-	// The resume note is bookkeeping, not a second policy channel. Lifecycle
-	// rules live in the Skill/instructions; repeating them here is how two
-	// copies drifted and blocked a legitimate blocked-standby.
 	if !strings.Contains(ex.req.Prompt, "按当前 board、state 与 instructions 继续") {
 		t.Fatalf("resume scope lost its pointer to the current inputs: %q", ex.req.Prompt)
 	}
@@ -88,8 +82,6 @@ func TestStartCommanderInjectsOneShotResumeScope(t *testing.T) {
 	}
 }
 
-// A first commander turn must load the skill through harness and carry the
-// control-plane coordinates; saker never pastes the skill body itself (D78).
 func TestStartCommanderLoadsSkillOnFirstTurn(t *testing.T) {
 	s, ex, st := newCommanderServer(t)
 	if _, _, err := s.StartCommander(context.Background(), withBoardAnchor("## 本轮\nboard"), false); err != nil {
@@ -113,15 +105,11 @@ func TestStartCommanderLoadsSkillOnFirstTurn(t *testing.T) {
 	if len(runs) != 1 || runs[0].Purpose != "commander" || runs[0].Status != model.RunDone {
 		t.Fatalf("runs = %+v", runs)
 	}
-	// The console compares this run's context against the same window the
-	// handoff line is measured against (D80).
 	if runs[0].ContextWindow != s.ModelContext() {
 		t.Fatalf("context window = %d, want %d", runs[0].ContextWindow, s.ModelContext())
 	}
 }
 
-// The harness resolves the model's real window and reports it with usage; the
-// run records that value, not the profile fallback (D80).
 func TestStartCommanderRecordsHarnessWindow(t *testing.T) {
 	s, ex, st := newCommanderServer(t)
 	ex.window = 1000000
@@ -135,8 +123,6 @@ func TestStartCommanderRecordsHarnessWindow(t *testing.T) {
 	}
 }
 
-// A session that still exists gets only the new round; the skill body is
-// already in its context.
 func TestStartCommanderResumesWithoutSkillPrefix(t *testing.T) {
 	s, ex, _ := newCommanderServer(t)
 	ex.resumable = true
@@ -151,10 +137,6 @@ func TestStartCommanderResumesWithoutSkillPrefix(t *testing.T) {
 	}
 }
 
-// The commander role material is not an executor skill selection: no staged
-// file list is attached to a commander round, and a resumed round (whose session
-// already carries the expanded body) neither re-stages nor re-expands it. The
-// file-selection chain says nothing about roles or permissions.
 func TestCommanderRoundsCarryNoExecutorSkillSelection(t *testing.T) {
 	s, ex, _ := newCommanderServer(t)
 	ex.resumable = true
@@ -171,9 +153,6 @@ func TestCommanderRoundsCarryNoExecutorSkillSelection(t *testing.T) {
 	}
 }
 
-// The commander's skill is expanded into the session's first turn. Compaction is
-// lossy, so the round right after a compacted turn re-loads it once — otherwise
-// a long campaign runs on a skill nobody can prove is still in context.
 func TestStartCommanderRelearnsSkillAfterCompaction(t *testing.T) {
 	s, ex, st := newCommanderServer(t)
 	ex.resumable = true
@@ -186,8 +165,6 @@ func TestStartCommanderRelearnsSkillAfterCompaction(t *testing.T) {
 	if !strings.HasPrefix(ex.req.Prompt, "/skill:commander ") {
 		t.Fatalf("round after compaction did not re-load the skill: %q", ex.req.Prompt)
 	}
-	// Once is enough: the next resumed round sees an uncompacted previous run and
-	// does not pay for the skill body again.
 	if _, _, err := s.StartCommander(context.Background(), withBoardAnchor("## 本轮\nboard"), true); err != nil {
 		t.Fatal(err)
 	}
@@ -196,9 +173,6 @@ func TestStartCommanderRelearnsSkillAfterCompaction(t *testing.T) {
 	}
 }
 
-// The commander's write endpoints go through the same rules as the decider's
-// actions: a goal without evidence, a reason or a playbook without provenance
-// are all refused (D55, D70, D78, D96).
 func TestCommanderActionEndpointsShareTheRules(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	mux := http.NewServeMux()
@@ -230,8 +204,6 @@ func TestCommanderActionEndpointsShareTheRules(t *testing.T) {
 	}
 }
 
-// The round's decision log is where the console reads back "why did it close":
-// recording the goal statement there said what was closed, never why (D96).
 func TestCompleteActionRecordsTheReason(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	s.Project = nil
@@ -266,8 +238,6 @@ func TestCompleteActionRecordsTheReason(t *testing.T) {
 	}
 }
 
-// The operator's manual pin carries the same receipt: a met goal the page
-// cannot explain is exactly the state D96 forbids.
 func TestOperatorPinRequiresReason(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	s.Project = nil
@@ -307,9 +277,6 @@ func TestOperatorPinRequiresReason(t *testing.T) {
 	}
 }
 
-// Withdrawing a stamp is the operator's correction path: the goal leaves
-// "已达成" and re-enters the open list with its receipt cleared; a goal that is
-// already open is refused rather than reported as reopened (D98).
 func TestOperatorReopenWithdrawsTheStamp(t *testing.T) {
 	s, _, st := newCommanderServer(t)
 	s.Project = nil
@@ -355,8 +322,6 @@ func TestOperatorReopenWithdrawsTheStamp(t *testing.T) {
 	}
 }
 
-// A round reports the mutations performed through the API while it ran, and
-// takes them once so the next round does not inherit them (D78).
 func TestStartCommanderReportsRoundActions(t *testing.T) {
 	s, ex, _ := newCommanderServer(t)
 	ex.during = func() { s.recordAction("intent", "in_1", "验证 /admin") }
@@ -382,11 +347,9 @@ func TestActionsSinceRoundTrip(t *testing.T) {
 	}
 }
 
-// The handlers that mutate the ledger record what they did, so a round can
-// report real actions instead of the model's own account (D78).
 func TestMutatingEndpointsRecordActions(t *testing.T) {
 	s, _, _ := newCommanderServer(t)
-	s.Project = nil // no node binding required for this path
+	s.Project = nil
 	mux := http.NewServeMux()
 	s.Register(mux)
 	rec := httptest.NewRecorder()
@@ -401,9 +364,6 @@ func TestMutatingEndpointsRecordActions(t *testing.T) {
 	}
 }
 
-// A handoff round writes state.md through the API. If that write is not in the
-// round's actions, "did the 85% round actually hand off?" is unanswerable from
-// decisions.jsonl (D80).
 func TestStateWriteIsRecordedAsAnAction(t *testing.T) {
 	s, _, _ := newCommanderServer(t)
 	mux := http.NewServeMux()
@@ -421,9 +381,6 @@ func TestStateWriteIsRecordedAsAnAction(t *testing.T) {
 	}
 }
 
-// The commander's credential is per session, not per round: the shell init
-// exports SAKER_AUTH once, so a per-round rotation would leave a long-lived shell
-// on a stale token. A replacement session revokes the old credential.
 func TestCommanderSessionKeepsItsNoteIdentity(t *testing.T) {
 	s, ex, _ := newCommanderServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)
@@ -443,17 +400,12 @@ func TestCommanderSessionKeepsItsNoteIdentity(t *testing.T) {
 		if ident.ParticipantID != collab.CommanderID || ident.RunID == "" {
 			t.Errorf("identity = %+v", ident)
 		}
-		// The token is reused, but its run binding follows the live round: a
-		// message or audit event sent through $SAKER_AGENT must name this round,
-		// not the first one that ever received the session token.
 		if runs := s.Store.Runs(); len(runs) == 0 || ident.RunID != runs[len(runs)-1].ID {
 			t.Errorf("identity run = %q, live round = %+v", ident.RunID, runs)
 		}
 		if _, ok := s.Collab.Resolve(ident.Token); !ok {
 			t.Errorf("commander token does not resolve: %+v", ident)
 		}
-		// `.saker/auth` is the shell-friendly form of the same token, and it must
-		// match the identity file (a stale header would be worse than none).
 		auth, err := os.ReadFile(authPath(s.CommanderDir()))
 		if err != nil || strings.TrimSpace(string(auth)) != "Authorization: Bearer "+ident.Token {
 			t.Errorf("auth file = %q, %v", auth, err)
@@ -467,13 +419,13 @@ func TestCommanderSessionKeepsItsNoteIdentity(t *testing.T) {
 		}
 	}
 
-	run(false) // new session
-	run(true)  // same session: the credential is reused
+	run(false)
+	run(true)
 	if len(tokens) != 2 || tokens[0] != tokens[1] {
 		t.Fatalf("session token rotated between rounds: %v", tokens)
 	}
 
-	run(false) // replacement session: new credential, old one revoked
+	run(false)
 	if len(tokens) != 3 || tokens[2] == tokens[0] {
 		t.Fatalf("replacement session did not get a new token: %v", tokens)
 	}
@@ -488,12 +440,8 @@ func TestCommanderSessionKeepsItsNoteIdentity(t *testing.T) {
 	}
 }
 
-// A commander round that cannot open its journal must not stay "running": the
-// purpose-run registration and the row would both survive, so WaitIdle would
-// never return and project deletion would answer 409 forever.
 func TestCommanderRoundJournalFailureSettlesTheRun(t *testing.T) {
 	s, _, st := newCommanderServer(t)
-	// A file where the log directory belongs makes MkdirAll fail deterministically.
 	if err := os.WriteFile(filepath.Join(s.DataDir, "runs"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -509,9 +457,6 @@ func TestCommanderRoundJournalFailureSettlesTheRun(t *testing.T) {
 	}
 }
 
-// The collab registry is process-wide and outlives the project. A commander
-// token that still resolves after this runtime stops is a second, fully
-// privileged credential if the same project id is ever re-attached.
 func TestBeginShutdownRevokesTheCommanderIdentity(t *testing.T) {
 	s, _, _ := newCommanderServer(t)
 	s.Collab = collab.NewRegistry(time.Hour)
@@ -539,9 +484,6 @@ func TestBeginShutdownRevokesTheCommanderIdentity(t *testing.T) {
 	}
 }
 
-// Before the harness reports a window, the budget is unknown (0), not a guessed
-// 128000. Handoff/budget readers already treat 0 as "no pressure signal"; the
-// console renders "未知" instead of a fabricated percentage.
 func TestModelContextIsUnknownUntilResolved(t *testing.T) {
 	s, _, _ := newCommanderServer(t)
 	if got := s.ModelContext(); got != 0 {
@@ -553,9 +495,6 @@ func TestModelContextIsUnknownUntilResolved(t *testing.T) {
 	}
 }
 
-// A commander round does not pass through dispatch's settle path. Its own row
-// update must still carry the compaction flag, or the next round reads the
-// session as uncompacted and drops the "continue from your note" contract.
 func TestCommanderRoundRecordsCompaction(t *testing.T) {
 	s, ex, st := newCommanderServer(t)
 	ex.compacted = true

@@ -28,9 +28,6 @@ func countScopeLines(t *testing.T, dir string) int {
 	return strings.Count(string(raw), "\n")
 }
 
-// Append then read round-trips the documented JSON contract: the exact field
-// names, an os- id, an increasing recorded time, and arrays (not null) for the
-// two reference lists.
 func TestOperatorScopeAppendAndRead(t *testing.T) {
 	dir := t.TempDir()
 	first, created, err := AppendOperatorScope(dir, OperatorScopeEntry{
@@ -76,7 +73,6 @@ func TestOperatorScopeAppendAndRead(t *testing.T) {
 	if stops := scope.Stops(); len(stops) != 1 || stops[0].ID != second.ID {
 		t.Fatalf("stops = %+v", stops)
 	}
-	// The on-disk line is the documented shape, not a Go struct dump.
 	raw, err := os.ReadFile(OperatorScopePath(dir))
 	if err != nil {
 		t.Fatal(err)
@@ -92,8 +88,6 @@ func TestOperatorScopeAppendAndRead(t *testing.T) {
 	}
 }
 
-// A project that never recorded a scope has an empty scope, not an error, and a
-// missing file is not created by a read.
 func TestOperatorScopeMissingFileIsEmptyAndReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	scope, err := ReadOperatorScope(dir)
@@ -108,10 +102,6 @@ func TestOperatorScopeMissingFileIsEmptyAndReadOnly(t *testing.T) {
 	}
 }
 
-// A torn tail is the crash shape (write without newline): tolerated and flagged.
-// A complete but invalid middle line is reported as a bad line and skipped so a
-// single corrupt row cannot hide the rest of the operator's record. A read never
-// rewrites the file.
 func TestOperatorScopeToleratesTailAndReportsBadLines(t *testing.T) {
 	dir := t.TempDir()
 	path := OperatorScopePath(dir)
@@ -141,8 +131,6 @@ func TestOperatorScopeToleratesTailAndReportsBadLines(t *testing.T) {
 	}
 }
 
-// The reader is stricter than json.Unmarshal: a line with the wrong kind, a zero
-// time or a bad id is a bad line, not an entry.
 func TestOperatorScopeReadRejectsContractViolations(t *testing.T) {
 	dir := t.TempDir()
 	lines := []string{
@@ -167,9 +155,6 @@ func TestOperatorScopeReadRejectsContractViolations(t *testing.T) {
 	}
 }
 
-// A crash can leave a partial last line. The next append must start on a fresh
-// line so the committed decision stays parseable; the fragment becomes one
-// reported bad line, never a corrupted new entry.
 func TestAppendOperatorScopeAfterTornTail(t *testing.T) {
 	dir := t.TempDir()
 	path := OperatorScopePath(dir)
@@ -195,8 +180,6 @@ func TestAppendOperatorScopeAfterTornTail(t *testing.T) {
 	}
 }
 
-// The append path shares the same contract and rejects bad input before touching
-// the file.
 func TestAppendOperatorScopeValidates(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -224,9 +207,6 @@ func TestAppendOperatorScopeValidates(t *testing.T) {
 	}
 }
 
-// Replaying the same decision (same explicit id / same idempotency-derived id)
-// must not append a second row; a same-id different-payload request is a
-// conflict. This is what makes a double-clicked stop safe.
 func TestAppendOperatorScopeIdempotent(t *testing.T) {
 	dir := t.TempDir()
 	first, created, err := AppendOperatorScope(dir, OperatorScopeEntry{
@@ -259,8 +239,6 @@ func TestAppendOperatorScopeIdempotent(t *testing.T) {
 	}
 }
 
-// The recorded times are strictly increasing even if the caller supplies a time
-// that is not (clock step / concurrent requests). Order is the file's contract.
 func TestAppendOperatorScopeKeepsTimeOrder(t *testing.T) {
 	dir := t.TempDir()
 	past := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -281,8 +259,6 @@ func TestAppendOperatorScopeKeepsTimeOrder(t *testing.T) {
 	}
 }
 
-// The late-fact rule is identity + time only: the exact entity_ref list and the
-// fact's recorded creation time, never the title/summary.
 func TestOperatorScopeMatchesLateFact(t *testing.T) {
 	stopAt := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
 	stop := OperatorScopeEntry{Kind: OperatorScopeKindStop, At: stopAt, EntityRefs: []string{"host:10.0.0.9"}}

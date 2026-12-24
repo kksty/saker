@@ -38,9 +38,6 @@ func TestParseEnvelope(t *testing.T) {
 	if _, err := ParseEnvelope(map[string]any{"version": 1, "event": "message", "id": nil}); err == nil {
 		t.Fatal("null protocol field accepted")
 	}
-	// Harness v1 semantics: message carries no lifecycle/feedback fields, route
-	// and delegate need a target, return needs a source session, and only route
-	// must not carry a delegation call id.
 	if _, err := ParseEnvelope(map[string]any{"version": 1, "event": "message", "agent": map[string]any{"name": "x"}}); err == nil {
 		t.Fatal("message with lifecycle fields accepted")
 	}
@@ -56,8 +53,6 @@ func TestParseEnvelope(t *testing.T) {
 	if _, err := ParseEnvelope(map[string]any{"version": 1, "event": "inbox.route", "id": "x", "target": map[string]any{"task_id": "t"}, "call_id": "call"}); err == nil {
 		t.Fatal("inbox.route with call_id accepted")
 	}
-	// A host-owned delegate may have no call_id/agent as long as it has a target;
-	// the old hand-copied rule wrongly rejected it.
 	env, err = ParseEnvelope(map[string]any{"version": 1, "event": "subagent.delegate", "id": "x", "target": map[string]any{"session_id": "s1"}})
 	if err != nil || env == nil || env.Event != EventSubagentDelegate {
 		t.Fatalf("host-owned delegation rejected: %+v/%v", env, err)
@@ -95,12 +90,9 @@ func (f *fakeIOA) server(t *testing.T) *httptest.Server {
 				{"id": "m1", "sender": "web-id", "content": map[string]any{"text": "first"},
 					"refs": map[string]any{"messages": []string{"orig-1"}, "nodes": []string{"node-x"}},
 					"meta": map[string]any{"version": 1, "event": "message", "id": "e1", "target": map[string]any{"session_id": "s1"}}},
-				// Same stable envelope id through a different transport id: dedupe.
 				{"id": "m2", "sender": "web-id", "content": map[string]any{"text": "retry"},
 					"meta": map[string]any{"version": 1, "event": "message", "id": "e1"}},
-				// Another application's record: visible in IOA, not harness work.
 				{"id": "m3", "sender": "web-id", "content": map[string]any{"text": "foreign"}, "meta": map[string]any{"other.app": true}},
-				// Claims to be protocol but is invalid: retained as rejected.
 				{"id": "m4", "sender": "web-id", "content": map[string]any{"text": "bad"},
 					"meta": map[string]any{"version": 99, "event": "message"}},
 			}
@@ -139,8 +131,6 @@ func TestObserverDedupesAndPersistsCursor(t *testing.T) {
 	if records[0].Envelope == nil || records[0].Envelope.ID != "e1" {
 		t.Fatalf("first record = %+v", records[0])
 	}
-	// The reply edge is transport data, not application metadata: the observer
-	// has to persist it or the console cannot show which message a reply answers.
 	if records[0].Refs == nil || len(records[0].Refs.Messages) != 1 || records[0].Refs.Messages[0] != "orig-1" ||
 		len(records[0].Refs.Nodes) != 1 || records[0].Refs.Nodes[0] != "node-x" {
 		t.Fatalf("refs = %+v, want messages=[orig-1] nodes=[node-x]", records[0].Refs)
@@ -155,7 +145,6 @@ func TestObserverDedupesAndPersistsCursor(t *testing.T) {
 		t.Fatalf("cursor file: %v", err)
 	}
 
-	// A restart resumes at m4 and cannot re-append e1.
 	obs2, err := NewObserver(client, filepath.Join(dir, "ioa"))
 	if err != nil {
 		t.Fatal(err)

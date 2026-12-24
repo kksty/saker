@@ -1,12 +1,3 @@
-// Explicit reading context for one direction: references, pins and interest
-// entities. This is context, not a prerequisite — editing it never changes the
-// hard from_fact_ids that gate dispatch.
-//
-// Concurrency is the point: the editor opens the row, keeps the context_version
-// it displayed, and sends that version with the whole selection. A stale edit
-// answers 409 and is surfaced as "已被他人修改，刷新后重试" (the draft is kept,
-// never silently overwritten); a foreign participant answers 403. Polling keeps
-// the panel fresh without discarding an unsaved draft.
 import { useEffect, useState } from 'react'
 import { Badge, Button, Callout, Input, Textarea } from '@cyber/ui'
 import { api } from '@/lib/api'
@@ -32,9 +23,7 @@ export function IntentContextEditor({
   onSelectFact,
 }: {
   intent: Intent
-  /** Reload the ledger after a successful save (the graph refreshes its model). */
   onSaved: () => void
-  /** Optional: select a fact node in the graph when a cited fact is clicked. */
   onSelectFact?: (factID: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -83,9 +72,6 @@ function ContextEditorBody({
   const [note, setNote] = useState('')
   const [remoteChanged, setRemoteChanged] = useState(false)
 
-  // The picker searches the project's facts by id/title. The page is bounded
-  // by the server (500 is its maximum), so an old fact id can still be added by
-  // typing it and will be validated by the store on save.
   const facts = useLoad(() => api.facts({ limit: 500 }), [])
   const factRows: Fact[] = facts.data ?? []
 
@@ -107,19 +93,9 @@ function ContextEditorBody({
     setRemoteChanged(false)
   }
 
-  // Polling must never discard an unsaved draft. A clean draft simply follows
-  // the ledger; a dirty draft stays, and a newer server version raises the
-  // conflict hint up front instead of letting Save fail silently.
   useEffect(() => {
-    // A row older than the version the editor already adopted is a stale poll
-    // response, not a remote change: "load latest" must be able to move the
-    // baseline forward without a second conflict hint for the version it just
-    // read.
     if (server.version < base.version) return
     if (sameContextSelection(server, base)) {
-      // A no-op edit or a change reverted by another editor can advance the
-      // CAS token without changing these fields. Keep the local draft, but
-      // save it against the latest identical baseline.
       if (server.version > base.version) {
         setBase(server)
         setRemoteChanged(false)
@@ -161,8 +137,6 @@ function ContextEditorBody({
     }
   }
 
-  // Explicit "读取最新": keeps the operator's draft, moves the version it will
-  // save against. The next save is then a normal update instead of a 409.
   async function loadLatest() {
     setBusy(true)
     setError('')
@@ -174,11 +148,6 @@ function ContextEditorBody({
       setBase(next)
       setRemoteChanged(false)
       setNote(`已载入最新上下文版本 v${next.version}；草稿保留，保存会以该版本为基准`)
-      // Deliberately no onSaved() here. A shell reload unmounts the node panel
-      // (the graph snapshot is cleared while refetching), which would destroy
-      // the draft this button promises to keep. The shell's normal poll brings
-      // the refreshed row forward; until then the version guard above ignores
-      // the stale row instead of re-raising the conflict hint.
     } catch (cause) {
       setErrorKind(contextErrorKind(cause))
       setError(contextErrorMessage(cause))

@@ -10,9 +10,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A timeout is a watchdog decision. The cause is part of the run record the
-// fleet and console read, so it must be set structurally at the timeout, not
-// guessed later from the reason text.
 func TestTimeoutIsRecordedAsAWatchdogCause(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "ledger.json"))
@@ -51,17 +48,11 @@ func TestTimeoutIsRecordedAsAWatchdogCause(t *testing.T) {
 	if !strings.Contains(r.ExitReason, "超时") {
 		t.Fatalf("exit reason = %q", r.ExitReason)
 	}
-	// A timeout is our policy, not the executor's failure: the direction goes
-	// back to pending stamped by the watchdog, so it cannot re-dispatch itself
-	// forever.
 	got, ok := st.GetIntent(in.ID)
 	if !ok || got.Status != model.StatusPending || got.StoppedBy != model.StopActorWatchdog || got.StoppedReason == "" {
 		t.Fatalf("intent after timeout = %+v", got)
 	}
 
-	// The watchdog stamp keeps the automatic paths away: a scheduler tick and
-	// the redispatch sweep must both leave the direction alone. Only an
-	// explicit retry clears the stop.
 	before := len(st.Runs())
 	s.pump()
 	s.redispatchAfterCancel(runID, in.ID)

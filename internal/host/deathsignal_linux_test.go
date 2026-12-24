@@ -8,11 +8,6 @@ import (
 	"testing"
 )
 
-// The supervised host must be armed before exec: Pdeathsig is taken from the
-// forking thread and cannot be set by guardChild after cmd.Start. This test
-// pins both halves of the Linux stand-in for the Windows job object — the
-// process group (one signal takes the tree) and the parent-death signal (a
-// killed saker still takes the host down).
 func TestSetProcAttrArmsTheParentDeathSignal(t *testing.T) {
 	cmd := exec.Command("true")
 	setProcAttr(cmd)
@@ -27,8 +22,6 @@ func TestSetProcAttrArmsTheParentDeathSignal(t *testing.T) {
 	}
 }
 
-// The variant is only about the parent-death policy; the group must survive it,
-// because killGroup sends one signal to -pgid and would otherwise hit saker itself.
 func TestSetProcAttrKeepsOnlyTheGroupAndTheDeathSignal(t *testing.T) {
 	cmd := exec.Command("true")
 	setProcAttr(cmd)

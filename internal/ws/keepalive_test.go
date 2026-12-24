@@ -13,11 +13,6 @@ import (
 	"time"
 )
 
-// A keepalive ping has to be a masked client frame with no payload, and the
-// receiver has to answer it with a pong the read path then hides. ReadMessage
-// on the server hides the ping (it answers it), so this test reads the raw
-// frame: readFrame rejects a wrong mask bit, so a successful read already
-// proves the client masked it.
 func TestPingSendsEmptyMaskedFrame(t *testing.T) {
 	type frame struct {
 		opcode  byte
@@ -37,8 +32,6 @@ func TestPingSendsEmptyMaskedFrame(t *testing.T) {
 		if err != nil {
 			return
 		}
-		// Answer like an RFC 6455 peer, then send data: the client's read must
-		// skip the pong and return the data, not the control frame.
 		_ = c.writeFrame(opPong, payload)
 		_ = c.WriteMessage([]byte("after-ping"))
 	}))
@@ -79,10 +72,6 @@ func TestPingSendsEmptyMaskedFrame(t *testing.T) {
 	}
 }
 
-// A ping shares the write lock with messages: interleaved bytes would corrupt
-// every frame after the first one. Two goroutines write at the same time and
-// the server parses every frame (readFrame fails on a broken frame or a missing
-// mask), so a race would not go unnoticed.
 func TestPingSerialisesWithMessageWrites(t *testing.T) {
 	const pings, msgs = 20, 20
 	counted := make(chan error, 1)
@@ -158,9 +147,6 @@ func TestPingSerialisesWithMessageWrites(t *testing.T) {
 	}
 }
 
-// A silent peer (the half-open case): no frame ever arrives. The read must fail
-// with an identifiable idle error in the shortened window, and the connection
-// must be closed — a later write has to report that, not block or succeed.
 func TestReadIdleFailsASilentLink(t *testing.T) {
 	unblock := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +155,7 @@ func TestReadIdleFailsASilentLink(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		<-unblock // socket stays open, but the peer sends nothing at all
+		<-unblock
 	}))
 	defer srv.Close()
 	defer close(unblock)
@@ -205,16 +191,12 @@ func TestReadIdleFailsASilentLink(t *testing.T) {
 	if !errors.As(err, &netErr) || !netErr.Timeout() {
 		t.Fatalf("idle timeout is not a net.Error timeout: %v", err)
 	}
-	// It is not the peer ending the stream: that fact must stay distinguishable.
 	if errors.Is(err, io.EOF) {
 		t.Fatal("an idle timeout looks like end-of-stream")
 	}
-	// The connection is closed, so a later write reports the closed connection
-	// instead of blocking on the write deadline.
 	if werr := c.WriteMessage([]byte("x")); werr == nil {
 		t.Fatal("write to a connection that idle-timed-out succeeded")
 	}
-	// And Close stays idempotent after the error already closed the socket.
 	if cerr := c.Close(); cerr != nil {
 		t.Fatalf("Close after an idle timeout: %v", cerr)
 	}
@@ -223,9 +205,6 @@ func TestReadIdleFailsASilentLink(t *testing.T) {
 	}
 }
 
-// Control frames are activity: a pong every 40ms for 320ms must keep a 120ms
-// read window open. Without that rule every load-balanced idle AOP link would
-// be declared dead even though the hub is answering the pings.
 func TestPongFramesRefreshReadIdle(t *testing.T) {
 	const idle = 120 * time.Millisecond
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +220,7 @@ func TestPongFramesRefreshReadIdle(t *testing.T) {
 			}
 		}
 		_ = c.WriteMessage([]byte("after-keepalive"))
-		_, _ = c.ReadMessage() // hold the socket open until the client closes
+		_, _ = c.ReadMessage()
 	}))
 	defer srv.Close()
 
@@ -263,8 +242,6 @@ func TestPongFramesRefreshReadIdle(t *testing.T) {
 	}
 }
 
-// Data frames are activity too: a stream that keeps delivering messages but
-// never a pong must not be mistaken for an idle link.
 func TestDataFramesRefreshReadIdle(t *testing.T) {
 	const idle = 120 * time.Millisecond
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +256,7 @@ func TestDataFramesRefreshReadIdle(t *testing.T) {
 				return
 			}
 		}
-		_, _, _, _ = c.readFrame() // hold the socket open until the client closes
+		_, _, _, _ = c.readFrame()
 	}))
 	defer srv.Close()
 
@@ -303,9 +280,6 @@ func TestDataFramesRefreshReadIdle(t *testing.T) {
 	}
 }
 
-// SetReadIdle(0) restores the old behavior: this package installs no deadline,
-// and a deadline the caller set itself is returned untouched (not wrapped as an
-// idle timeout) — the two failures are different facts.
 func TestSetReadIdleZeroRestoresExternalDeadline(t *testing.T) {
 	unblock := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -328,7 +302,7 @@ func TestSetReadIdleZeroRestoresExternalDeadline(t *testing.T) {
 	defer c.Close()
 
 	c.SetReadIdle(80 * time.Millisecond)
-	c.SetReadIdle(0) // back to the old behavior
+	c.SetReadIdle(0)
 	if err := c.SetReadDeadline(time.Now().Add(40 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
@@ -346,10 +320,6 @@ func TestSetReadIdleZeroRestoresExternalDeadline(t *testing.T) {
 	}
 }
 
-// A caller deadline earlier than the idle window still wins, and its expiry
-// keeps the caller's identity instead of being reported as an idle timeout.
-// This is the contract the AOP turn-retry test relies on when it forces a
-// transport timeout with SetReadDeadline on a keepalive-enabled connection.
 func TestExternalDeadlineTightensTheIdleWindow(t *testing.T) {
 	unblock := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -371,7 +341,7 @@ func TestExternalDeadlineTightensTheIdleWindow(t *testing.T) {
 	}
 	defer c.Close()
 
-	c.SetReadIdle(2 * time.Second) // far longer than the caller's deadline
+	c.SetReadIdle(2 * time.Second)
 	if err := c.SetReadDeadline(time.Now().Add(60 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
@@ -393,8 +363,6 @@ func TestExternalDeadlineTightensTheIdleWindow(t *testing.T) {
 	}
 }
 
-// Both connection kinds start with no idle window: Upgrade (the console bridge)
-// and Dial (every other caller) keep today's behavior until a caller opts in.
 func TestConnectionsStartWithNoReadIdle(t *testing.T) {
 	serverIdle := make(chan time.Duration, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

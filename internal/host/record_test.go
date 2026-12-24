@@ -47,7 +47,6 @@ func TestRecordRoundTripAndRemove(t *testing.T) {
 	if got.Endpoint != rec.Endpoint || got.PID != rec.PID || got.Restarts != 2 || got.Version != 1 {
 		t.Fatalf("round trip = %+v", got)
 	}
-	// No token may ever be written to this file.
 	raw, err := os.ReadFile(recordPath(dir))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +60,6 @@ func TestRecordRoundTripAndRemove(t *testing.T) {
 	if _, found, err := ReadRecord(dir); found || err != nil {
 		t.Fatalf("record survived RemoveRecord found=%v err=%v", found, err)
 	}
-	// Removing twice is not an error: Stop can run after a previous cleanup.
 	if err := RemoveRecord(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -116,14 +114,11 @@ func TestSweepRenamesStaleLoopbackSessionMarkers(t *testing.T) {
 	if _, err := os.Stat(invalidPath + staleInvalidSuffix); err != nil {
 		t.Fatalf("invalid marker was not renamed: %v", err)
 	}
-	// The live endpoint's marker must be left alone.
 	if _, err := os.Stat(livePath); err != nil {
 		t.Fatalf("live marker was touched: %v", err)
 	}
 }
 
-// An agent rebuild is stale even when the endpoint is unchanged: the session
-// belongs to an agent that no longer exists on that host.
 func TestSweepKeepsOtherScanMarkerOnSameHub(t *testing.T) {
 	data := t.TempDir()
 	current := "http://127.0.0.1:18766"
@@ -156,7 +151,6 @@ func TestSweepLeavesRemoteNodeMarkersAlone(t *testing.T) {
 	}
 }
 
-// The ready host persists its endpoint/PID; a clean Stop removes the record.
 func TestHostPersistsAndRemovesRecord(t *testing.T) {
 	dir := t.TempDir()
 	var launcher testLauncher

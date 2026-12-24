@@ -8,8 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// A playbook backed by an unverified source with original evidence is confirmed
-// and does not emit a warning; a source without original evidence still warns.
 func TestPlaybookSourceAlertWarnsOnlyOnMissingEvidenceOrBadSource(t *testing.T) {
 	st, err := store.Open(t.TempDir() + "/ledger.sqlite")
 	if err != nil {

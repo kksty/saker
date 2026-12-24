@@ -1,11 +1,5 @@
 package api
 
-// The receipt endpoint is what a closeout resends, so its success has to be
-// idempotent: the second identical submission answers 200 and says so through a
-// header, while a different result for the same action still conflicts. Store
-// semantics are pinned in internal/store/action_idempotent_test.go; this file
-// pins the HTTP mapping an executor actually sees.
-
 import (
 	"context"
 	"encoding/json"
@@ -64,7 +58,6 @@ func TestIdenticalReceiptResubmissionAnswersSuccess(t *testing.T) {
 		t.Fatalf("first resolve was marked duplicate")
 	}
 
-	// The closeout resends the same receipt through the same (stale) version.
 	rec = call(t, s, http.MethodPost, "/api/actions/"+created.Action.ID+"/result", body)
 	if rec.Code != 200 {
 		t.Fatalf("resubmission=%d %s, want 200 (a done action restated is not a conflict)", rec.Code, rec.Body.String())

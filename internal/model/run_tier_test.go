@@ -6,11 +6,6 @@ import (
 	"testing"
 )
 
-// Run.Tier is frozen at dispatch next to the profile it belongs to, so the
-// ledger keeps saying which tier a run actually spent after the profile is
-// retiered or deleted. Rows written before the field existed have no tier:
-// the key must be absent from the JSON instead of an empty string the console
-// and the board would have to special-case.
 func TestRunTierIsPresentOnlyWhenKnown(t *testing.T) {
 	old, err := json.Marshal(Run{ID: "r_old", IntentID: "in_1"})
 	if err != nil {

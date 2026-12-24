@@ -1,7 +1,3 @@
-// The legend must describe the drawing and the backend contract, not a past
-// version of it. This renders the real expanded legend and pins the rows added
-// after the audit: the three boundary states emitted by graph_page.go, the search
-// rings the canvas now paints, and the absence of the retired 发起线.
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -73,8 +69,6 @@ test('the status labels stay scannable and the retired 发起线 is gone', async
 })
 
 test('the host edge and the fact-withdrawal cross are drawn as the legend says', () => {
-  // The legend promises a dotted host grouping and a true × for withdrawn
-  // facts. Both were off by one shape before the audit.
   assert.match(renderSource, /kind === 'host'\s*\?\s*\[2 \/ cam\.k, 3 \/ cam\.k\]/)
   assert.match(renderSource, /function drawStatusCross/)
   const cross = renderSource.slice(renderSource.indexOf('function drawStatusCross'))
@@ -83,9 +77,6 @@ test('the host edge and the fact-withdrawal cross are drawn as the legend says',
 })
 
 test('the legend names relations with the inspector wording and explains the premise gate', async () => {
-  // The inspector labels a premise edge with edgeKindLabel ('必要前提'); the
-  // legend used to call the same line '挂载事实' and never said that missing it
-  // blocks dispatch. Both surfaces must use one name and one meaning.
   const html = await openLegend()
   for (const label of ['必要前提', '引用（绿色虚线）', '固定（绿色实线双线）', '支持目标']) {
     assert.ok(html.includes(label), `legend is missing ${label}`)

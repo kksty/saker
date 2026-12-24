@@ -1,7 +1,3 @@
-// Behaviour tests for the execution review projection. node:test + type
-// stripping, no DOM: the review decides what the run page reports about tool
-// outcomes, elapsed time and model cost — including the case where the journal
-// has no call ids, because those logs must not read as "every tool failed".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -12,7 +8,6 @@ import {
 } from '../src/lib/run-review.ts'
 import type { Event } from '../src/lib/types.ts'
 
-/** A fixed clock; only relative order and deltas matter. */
 function at(seconds: number): string {
   return new Date(Date.UTC(2026, 10, 9, 0, 0, 0) + seconds * 1000).toISOString()
 }
@@ -31,8 +26,6 @@ test('tool results pair with calls by call id even when results arrive out of or
   const review = buildRunReview(events)
   const tools = review.entries.filter((entry) => entry.kind === 'tool')
 
-  // Time order is the result order, but each label/evidence belongs to its own
-  // call: the read result must not be attributed to the bash call.
   assert.deepEqual(tools.map((entry) => entry.label), ['read', 'bash'])
   assert.deepEqual(tools.map((entry) => entry.evidence), ['file body', 'command output'])
   assert.deepEqual(tools.map((entry) => entry.elapsedMs), [40, 120])
@@ -41,9 +34,6 @@ test('tool results pair with calls by call id even when results arrive out of or
 })
 
 test('a journal written before call ids were lifted still pairs by the recorded protocol id', () => {
-  // Older lines carry the ids only inside `raw` (the recorded protocol payload).
-  // That is the same recorded identity, so parallel calls must still pair
-  // exactly — the run history already on disk stays reviewable.
   const events: Event[] = [
     ev('tool_call', 0, { tool: 'bash', raw: { tool_call: { id: 'call-a', name: 'bash' } } }),
     ev('tool_call', 1, { tool: 'read', raw: { tool_call: { id: 'call-b', name: 'read' } } }),
@@ -67,8 +57,6 @@ test('a journal written before call ids were lifted still pairs by the recorded 
 })
 
 test('a result without a call id stays its own row instead of borrowing a call', () => {
-  // 协议必带 ToolResult.call_id（internal/executor/executor.go:105-108），所以没有 id 的
-  // 结果不是「老日志」而是身份不明：宁可单独成行，也不按出现顺序挂到某一次调用上。
   const events: Event[] = [
     ev('tool_call', 0, { tool: 'bash' }),
     ev('tool_call', 5, { tool: 'bash' }),
@@ -77,8 +65,6 @@ test('a result without a call id stays its own row instead of borrowing a call',
   const review = buildRunReview(events)
   const tools = review.entries.filter((entry) => entry.kind === 'tool')
 
-  // 两次调用都没有配对，各自以「运行中」留在列表里；结果自成一行的同时不继承任何一次
-  // 调用的耗时（没有 id 就没有可对齐的起点）。
   assert.deepEqual(tools.filter((entry) => entry.evidence).map((entry) => entry.evidence), [
     'first command',
   ])
@@ -111,9 +97,6 @@ test('a reported duration wins over the call→result timestamp delta', () => {
 })
 
 test('a journal written before duration was lifted still reads the recorded measurement', () => {
-  // Old lines carry the harness duration only inside `raw`, as the protojson
-  // uint64 string. The elapsed column must show that measurement instead of the
-  // call→result wall clock, which includes transport latency.
   const events: Event[] = [
     ev('tool_call', 0, { tool: 'bash', raw: { tool_call: { id: 'c1', name: 'bash' } } }),
     ev('tool_result', 10, {
@@ -148,8 +131,6 @@ test('token sorting puts the most expensive model call first and keeps step numb
 
   const byTokens = orderReviewEntries(review.entries, 'tokens')
   assert.deepEqual(byTokens.map((entry) => entry.totalTokens), [500, 100, 0])
-  // The time-axis position survives the token view: step 3 is still the tool,
-  // even though it is now the last row.
   assert.equal(byTokens[2].kind, 'tool')
   assert.equal(byTokens[2].order, 3)
 
@@ -167,7 +148,6 @@ test('the review is ordered by the recorded timestamp, not by arrival order', ()
 
 test('cache hit is the reported cached share of input, clamped to 100%', () => {
   assert.equal(cacheHitPercent(1000, 250), 25)
-  // A prefix cache can report more reads than the input side; never show >100%.
   assert.equal(cacheHitPercent(1000, 2000), 100)
   assert.equal(cacheHitPercent(0, 10), undefined)
   assert.equal(cacheHitPercent(undefined, 10), undefined)
@@ -195,15 +175,12 @@ test('a missed result is interrupted only when a turn_ended proves the turn clos
   assert.equal(closed.entries[0].state, 'interrupted')
   assert.equal(closed.counts.interrupted, 1)
 
-  // A live tail has no turn_ended yet: the call may still be running.
   const live = buildRunReview([ev('tool_call', 0, { tool: 'bash' })])
   assert.equal(live.entries[0].state, 'running')
   assert.equal(live.counts.running, 1)
 })
 
 test('a result without ok reads as unknown, not as a failure', () => {
-  // 后端 NotOK() 只认显式 false（internal/executor/ok.go）；缺 bit 只说明这行不是当前
-  // 形态，所以复核视图也不给它失败的颜色——它是中性的一行。
   const review = buildRunReview([
     ev('tool_call', 0, { tool: 'bash', call_id: 'c1' }),
     ev('tool_result', 1, { tool: 'bash', call_id: 'c1', text: 'operation start failed' }),

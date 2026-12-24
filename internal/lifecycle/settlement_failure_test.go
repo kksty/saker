@@ -111,24 +111,14 @@ func TestStaleFinishDoesNotRunProviderRecovery(t *testing.T) {
 	}
 }
 
-// danglingRow is one row of the finish settlement table, built as a crash
-// leaves it: the run row is already terminal (2 minutes old), the intent still
-// says running.
 type danglingRow struct {
 	name      string
 	runStatus string
 	cause     string
 	exit      string
-	// fixture mutates the ledger after StartIntentRun: waits, stop stamps,
-	// action resolutions.
-	fixture func(t *testing.T, h *harness, in model.Intent, runID string)
+	fixture   func(t *testing.T, h *harness, in model.Intent, runID string)
 }
 
-// M2: the crash sweep must land the direction exactly where finish would have:
-// the mapping lives once, in SettleIntentForRun. Rows a-c of this table are the
-// regressions the hand-written mirror had — a registered wait destroyed as
-// done, a yielded turn mis-read as a stop, and a failure stripped of its
-// reason (which would auto-redispatch after a crash).
 func TestDanglingIntentsSettleLikeFinish(t *testing.T) {
 	rows := []danglingRow{
 		{name: "done clears the stop fields", runStatus: model.RunDone,
@@ -237,8 +227,6 @@ func newDanglingFixture(t *testing.T, row danglingRow) *harness {
 	return h
 }
 
-// registerActionWait records one external action and a wait bound to it; the
-// action stays unresolved so the wait is still open when the run ends.
 func registerActionWait(t *testing.T, h *harness, intentID, runID string) {
 	t.Helper()
 	a, _, err := h.store.BeginAction(intentID, runID, "one", "operation one", "")
@@ -250,8 +238,6 @@ func registerActionWait(t *testing.T, h *harness, intentID, runID string) {
 	}
 }
 
-// A duplicate completion used to replace the first durable verdict and time
-// even when the intent itself had already settled. Diagnostics stay separate.
 func TestFinishKeepsFirstRunReceipt(t *testing.T) {
 	h := newHarness(t)
 	in := h.createIntent(t, "duplicate completion")
@@ -271,9 +257,6 @@ func TestFinishKeepsFirstRunReceipt(t *testing.T) {
 	}
 }
 
-// A late concurrent writer could overwrite the run after another receipt
-// settled the intent. Either winner is legal, but both rows must agree and
-// callers must see a single wake, even for identical simultaneous receipts.
 func TestFinishConcurrentReceiptsAgree(t *testing.T) {
 	for _, second := range []string{model.RunFailed, model.RunDone} {
 		t.Run(second, func(t *testing.T) {

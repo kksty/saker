@@ -13,9 +13,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The operator's stamp is the final judgement and must leave a durable line:
-// the console has no round to write into decisions.jsonl, and a reopen clears
-// the goal row that would otherwise carry who stamped it and why.
 func TestOperatorMetLeavesADurableAuditLine(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	body := `{"evidence_id":"` + goalEvidenceID(t, s, g.ID) + `","note":"操作员核对原始响应后确认"}`
@@ -41,8 +38,6 @@ func TestOperatorMetLeavesADurableAuditLine(t *testing.T) {
 	}
 }
 
-// Withdrawing a commander's stamp is the operator's override (D98): the line
-// must name the withdrawn stamp, because after the reopen the goal row does not.
 func TestOperatorReopenAuditNamesTheWithdrawnStamp(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -75,8 +70,6 @@ func TestOperatorReopenAuditNamesTheWithdrawnStamp(t *testing.T) {
 	}
 }
 
-// A commander withdrawing its own stamp is recorded with the run as the actor,
-// so the trace still answers "who" for the self-correction path.
 func TestCommanderReopenAuditNamesTheRun(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
@@ -100,7 +93,6 @@ func TestCommanderReopenAuditNamesTheRun(t *testing.T) {
 	}
 }
 
-// A refused reopen changes nothing, so it must not claim a decision either.
 func TestRefusedReopenWritesNoAuditLine(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	body := `{"evidence_id":"` + goalEvidenceID(t, s, g.ID) + `","note":"操作员核对原始响应后确认"}`
@@ -125,9 +117,6 @@ func TestRefusedReopenWritesNoAuditLine(t *testing.T) {
 	}
 }
 
-// An audit that cannot be written must be reported, not swallowed: the response
-// says the stamp landed but the record did not, so the operator can see the
-// asymmetry instead of trusting a silent success.
 func TestAuditWriteFailureIsReportedNotSwallowed(t *testing.T) {
 	s, mux, g := goalStampFixture(t)
 	blocked := filepath.Join(t.TempDir(), "blocked")

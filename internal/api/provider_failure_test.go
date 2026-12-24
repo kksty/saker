@@ -7,10 +7,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// The provider-failure classifier is the only thing that decides "this failed
-// run was the gateway rejecting us", so its classes and the pause boundary are
-// pinned here: only auth/quota rejection pauses the project, while rate limiting
-// and transient errors must not (the external gateway owns backoff/rotation).
 func TestClassifyProviderFailureClasses(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -46,8 +42,6 @@ func TestClassifyProviderFailureIgnoresSuccessfulRun(t *testing.T) {
 	}
 }
 
-// A rejected gateway pauses the project so no further round burns on a dead
-// credential; a rate limit must not pause, because the key is still good.
 func TestProviderFailurePauseBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

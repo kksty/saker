@@ -11,19 +11,12 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// F5: a handoff snapshot records identities, not frozen prose. The brief is
-// rebuilt after the dispatch input is frozen, so a premise corrected between
-// "handoff written" and "new session started" is shown at its current version;
-// a vanished premise is named as unusable instead of being silently repeated.
 func TestHandoffBriefIsRebuiltFromTheFrozenPremise(t *testing.T) {
 	f := newParentFixture(t)
 	ex := &briefExec{}
 	f.srv.Exec = ex
 	t.Cleanup(func() { f.srv.CancelAll(); f.srv.WaitIdle(3 * time.Second) })
 
-	// The premise was observed in another direction; the child cites it as a
-	// necessary predecessor, which is the normal shape (citing an own fact would
-	// be a graph cycle).
 	source, err := f.p.Store.CreateIntent(model.Intent{Title: "source direction"})
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +49,6 @@ func TestHandoffBriefIsRebuiltFromTheFrozenPremise(t *testing.T) {
 	if _, err := f.p.Store.ReviewFact(model.Review{FactID: premise.ID, Verdict: "pass", VerifierRun: "run-old"}); err != nil {
 		t.Fatal(err)
 	}
-	// The handoff snapshot was written while the premise was OLD; only IDs are
-	// carried. Then the premise is corrected before the replacement dispatches.
 	now := time.Now()
 	if _, err := f.p.Store.UpdateRun(f.run.ID, func(r *model.Run) {
 		r.Status, r.EndedAt = model.RunDone, &now
@@ -111,8 +102,6 @@ func TestHandoffBriefIsRebuiltFromTheFrozenPremise(t *testing.T) {
 		t.Fatalf("brief reused the handoff-time premise text:\n%s", prompt)
 	}
 
-	// A handoff starts a fresh session, so its actual brief must be archived and
-	// reproducible: the delivered prompt and the file have to be identical.
 	run, ok := f.p.Store.GetRun(runID)
 	if !ok || run.BriefPath == "" {
 		t.Fatalf("handoff run did not archive its brief: %+v", run)

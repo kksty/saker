@@ -40,8 +40,6 @@ func applyLine(id, summary string, offset int64) DeclaredFact {
 	}
 }
 
-// A declaration identity the ledger has never seen becomes a fact, with the
-// writer's provenance recorded as declared.
 func TestApplyDeclarationCreatesByWriterIdentity(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -68,9 +66,6 @@ func TestApplyDeclarationCreatesByWriterIdentity(t *testing.T) {
 	}
 }
 
-// The input channel still says "confidence"; the model field is the writer's
-// declared base. Empty stays undeclared (never observed), and the base is part
-// of the claim: re-declaring a different base starts a new assertion version.
 func TestApplyDeclarationMapsInputConfidenceToTheDeclaredBase(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -116,8 +111,6 @@ func TestApplyDeclarationMapsInputConfidenceToTheDeclaredBase(t *testing.T) {
 	}
 }
 
-// The live watcher and the finish settlement re-read the same line. That second
-// read must be inert: same row, same claim version, no notification path.
 func TestApplyDeclarationIdenticalRereadIsANoOp(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -126,7 +119,7 @@ func TestApplyDeclarationIdenticalRereadIsANoOp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := ApplyDeclaration(st, "in_1", run.ID, line, []string{}) // finish passes an empty authoritative set
+	again, err := ApplyDeclaration(st, "in_1", run.ID, line, []string{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +135,6 @@ func TestApplyDeclarationIdenticalRereadIsANoOp(t *testing.T) {
 	}
 }
 
-// A correction under the same identity updates the same row and starts a new
-// assertion version; the display title and kind are not a second identity.
 func TestApplyDeclarationCorrectsTheSameRow(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -170,8 +161,6 @@ func TestApplyDeclarationCorrectsTheSameRow(t *testing.T) {
 	}
 }
 
-// A mid-run read never owns the evidence set: evidence the finish settlement
-// preserved must survive a live correction until the next settlement replaces it.
 func TestApplyDeclarationLiveKeepsPreservedEvidence(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -179,7 +168,6 @@ func TestApplyDeclarationLiveKeepsPreservedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Live path: no evidence ids resolved, corrected summary.
 	live, err := ApplyDeclaration(st, "in_1", run.ID, applyLine("obs-1", "运行中更正", 0), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -195,8 +183,6 @@ func TestApplyDeclarationLiveKeepsPreservedEvidence(t *testing.T) {
 		t.Fatalf("live correction cleared preserved evidence: %v", f.EvidenceIDs)
 	}
 
-	// Finish later attaches the preserved ids it admitted: same row, same
-	// content, the authoritative evidence set.
 	finished, err := ApplyDeclaration(st, "in_1", run.ID, applyLine("obs-1", "运行中更正", 0), []string{"e_preserved"})
 	if err != nil {
 		t.Fatal(err)
@@ -210,8 +196,6 @@ func TestApplyDeclarationLiveKeepsPreservedEvidence(t *testing.T) {
 	}
 }
 
-// The source run is bookkeeping, not part of the claim: a read that cannot prove
-// ownership and changes nothing must not rewrite which run declared the fact.
 func TestApplyDeclarationKeepsSourceRunWhenTheLineIsUnchanged(t *testing.T) {
 	st := openApplyLedger(t)
 	owner := applyRun(t, st, 0)
@@ -219,8 +203,6 @@ func TestApplyDeclarationKeepsSourceRunWhenTheLineIsUnchanged(t *testing.T) {
 	if _, err := ApplyDeclaration(st, "in_1", owner.ID, line, nil); err != nil {
 		t.Fatal(err)
 	}
-	// A later run in the same case re-reads the line; its declaration window
-	// starts after this line, so it cannot claim it.
 	later := applyRun(t, st, 100)
 	res, err := ApplyDeclaration(st, "in_1", later.ID, line, nil)
 	if err != nil {
@@ -235,9 +217,6 @@ func TestApplyDeclarationKeepsSourceRunWhenTheLineIsUnchanged(t *testing.T) {
 	}
 }
 
-// A line that drops its source_ref still continues the declaration row: the
-// recorded provenance is kept, the row is corrected in place, and no duplicate
-// appears (9006 write-probe audit).
 func TestApplyDeclarationKeepsSourceRefWhenLaterLineOmitsIt(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -248,7 +227,7 @@ func TestApplyDeclarationKeepsSourceRefWhenLaterLineOmitsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second := applyLine("obs-ref", "更正后的结论", 0) // no SourceRef
+	second := applyLine("obs-ref", "更正后的结论", 0)
 	res, err := ApplyDeclaration(st, "in_1", run.ID, second, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -268,9 +247,6 @@ func TestApplyDeclarationKeepsSourceRefWhenLaterLineOmitsIt(t *testing.T) {
 	}
 }
 
-// A grade is carried like provenance, not like a claim field: a later line that
-// omits it keeps the recorded value, a valid declared value replaces it, and a
-// grade-only change must not be mistaken for a duplicate read.
 func TestDeclarationSeveritySurvivesOmission(t *testing.T) {
 	existing := model.Fact{
 		Kind: "vuln", Title: "同一观察", Severity: model.SeverityHigh,
@@ -292,10 +268,6 @@ func TestDeclarationSeveritySurvivesOmission(t *testing.T) {
 	}
 }
 
-// A declaration written while the run is still going names its evidence, but the
-// ledger preserves the files only at settlement. The row must say "declared, not
-// registered yet" — and naming evidence must not itself turn into a new
-// assertion, or every correction line would invalidate downstream premises.
 func TestApplyDeclarationLiveEvidenceIsPendingUntilSettlement(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -320,8 +292,6 @@ func TestApplyDeclarationLiveEvidenceIsPendingUntilSettlement(t *testing.T) {
 		t.Fatalf("claim version = %d, want 1: declaring evidence is not a new assertion", f.ClaimVersion)
 	}
 
-	// The finish settlement attaches the preserved ids: they become the
-	// authoritative set and the pending list goes away.
 	if _, err := ApplyDeclaration(st, "in_1", run.ID, line, []string{"e_1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -340,9 +310,6 @@ func TestApplyDeclarationLiveEvidenceIsPendingUntilSettlement(t *testing.T) {
 	}
 }
 
-// Settlement attaches only the paths it could preserve. When some declared
-// path was dropped (missing file, out of bounds) the row must keep saying so
-// instead of falling back to "无证据", which reads as if nothing was declared.
 func TestApplyDeclarationKeepsDroppedPendingEvidence(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -376,9 +343,6 @@ func TestApplyDeclarationKeepsDroppedPendingEvidence(t *testing.T) {
 	}
 }
 
-// A live line that only corrects the summary carries no evidence list; it must
-// not erase what an earlier line declared. The files are still on disk and the
-// brief would otherwise fall back to "无证据".
 func TestApplyDeclarationSummaryCorrectionKeepsPendingEvidence(t *testing.T) {
 	st := openApplyLedger(t)
 	run := applyRun(t, st, 0)
@@ -388,7 +352,6 @@ func TestApplyDeclarationSummaryCorrectionKeepsPendingEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Same identity, new summary, no evidence field: the declared paths stay.
 	again := applyLine("obs-keep", "更正后的摘要", 0)
 	if _, err := ApplyDeclaration(st, "in_1", run.ID, again, nil); err != nil {
 		t.Fatal(err)

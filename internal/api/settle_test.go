@@ -13,9 +13,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// newSettleServer builds a quiet project with one direction held at a chosen
-// status (and stop actor, when one is given) and one recorded fact to cite;
-// nothing is dispatched.
 func newSettleServer(t *testing.T, status, stoppedBy string) (*Server, model.Intent, model.Fact) {
 	t.Helper()
 	dir := t.TempDir()
@@ -74,9 +71,6 @@ func settleResponse(t *testing.T, rec *httptest.ResponseRecorder) struct {
 	return resp
 }
 
-// A direction whose last run failed and whose work is visible in a recorded
-// fact can be declared done, and the row carries who declared it plus what it
-// rests on.
 func TestSettleDeclaresDoneFromFailedPending(t *testing.T) {
 	s, in, fact := newSettleServer(t, fixtureFailed, model.StopActorCommander)
 	rec := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/settle", map[string]any{
@@ -102,14 +96,12 @@ func TestSettleDeclaresDoneFromFailedPending(t *testing.T) {
 	if resp.Intent.DoneAt == nil {
 		t.Fatal("done_at not stamped")
 	}
-	// The ledger row is what later readers see, not just the response.
 	stored, _ := s.Store.GetIntent(in.ID)
 	if stored.Status != model.StatusDone || stored.DoneDeclaredBy != model.StopActorOperator {
 		t.Fatalf("stored intent = %+v", stored)
 	}
 }
 
-// An operator stop is not the commander's to flip, the same rule retry follows.
 func TestSettleRefusesOperatorStop(t *testing.T) {
 	s, in, fact := newSettleServer(t, fixtureFailed, model.StopActorOperator)
 	rec := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/settle", map[string]any{
@@ -124,7 +116,6 @@ func TestSettleRefusesOperatorStop(t *testing.T) {
 	}
 }
 
-// A live direction is the run's to close, not the commander's.
 func TestSettleRefusesLiveDirection(t *testing.T) {
 	s, in, fact := newSettleServer(t, model.StatusRunning, "")
 	rec := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/settle", map[string]any{
@@ -135,8 +126,6 @@ func TestSettleRefusesLiveDirection(t *testing.T) {
 	}
 }
 
-// The judgement must say why and cite something; an empty declaration is the
-// board-cleaning behaviour this action is meant to be distinguishable from.
 func TestSettleRequiresNoteAndEvidence(t *testing.T) {
 	s, in, fact := newSettleServer(t, fixtureFailed, model.StopActorCommander)
 	for _, body := range []map[string]any{
@@ -150,8 +139,6 @@ func TestSettleRequiresNoteAndEvidence(t *testing.T) {
 	}
 }
 
-// A withdrawn fact cannot support a completion, and a missing id is refused
-// rather than silently dropped.
 func TestSettleRefusesUnusableOrMissingEvidence(t *testing.T) {
 	s, in, fact := newSettleServer(t, fixtureFailed, model.StopActorCommander)
 	if _, err := s.Store.WithdrawFact(fact.ID, "operator", "", "撤回"); err != nil {
@@ -171,14 +158,7 @@ func TestSettleRefusesUnusableOrMissingEvidence(t *testing.T) {
 	}
 }
 
-// The commander surface records itself, and with reviews on the completion is a
-// claim until the cited facts have verdicts.
-// A declared completion belongs to the turn it closed: once the direction is
-// continued (the path back to a live turn for a done row), the old badge must
-// not ride along; the settle note stays in Notes as history.
 func TestSettleFieldsClearedOnContinue(t *testing.T) {
-	// A finished turn to continue: run done, session marker in place, and the
-	// direction itself a failed pending row the settle endpoint accepts.
 	s, ex, in, _ := finishedServer(t, fixtureFailed, model.RunDone, true)
 	t.Cleanup(func() {
 		s.BeginShutdown()
@@ -215,9 +195,6 @@ func TestSettleFieldsClearedOnContinue(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return len(ex.requests()) == 1 })
 }
 
-// A declared completion freezes the claim version it accepted. A later
-// correction keeps the original receipt and marks it for re-confirmation; a
-// display-only edit neither bumps the claim nor makes the receipt look stale.
 func TestSettleReceiptBindsClaimVersionAndMarksOnlyClaimChanges(t *testing.T) {
 	s, in, fact := newSettleServer(t, fixtureFailed, model.StopActorCommander)
 	rec := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/settle", map[string]any{
@@ -231,8 +208,6 @@ func TestSettleReceiptBindsClaimVersionAndMarksOnlyClaimChanges(t *testing.T) {
 		t.Fatalf("receipt claim = %v, want v%d", settled.DoneFactClaims, fact.ClaimVersion)
 	}
 
-	// A display edit (title) is outside the claim hash: same version, same
-	// receipt, no false staleness.
 	if _, err := s.Store.UpdateFact(fact.ID, func(f *model.Fact) { f.Title = "10.0.0.5 已拿到命令执行" }); err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +219,6 @@ func TestSettleReceiptBindsClaimVersionAndMarksOnlyClaimChanges(t *testing.T) {
 		t.Fatalf("display edit rewrote the receipt: %+v", display)
 	}
 
-	// A correction starts a new assertion version. The receipt keeps v1 and the
-	// row asks for re-confirmation.
 	corrected, err := s.Store.UpdateFact(fact.ID, func(f *model.Fact) { f.Summary = "回显来自另一台主机" })
 	if err != nil {
 		t.Fatal(err)
@@ -267,8 +240,6 @@ func TestSettleReceiptBindsClaimVersionAndMarksOnlyClaimChanges(t *testing.T) {
 
 func TestCommanderSettleStampsActorAndUnreviewedFact(t *testing.T) {
 	s, in, _ := newSettleServer(t, fixtureFailed, model.StopActorCommander)
-	// A recorded conclusion with no review record: completion is a declared
-	// judgement, not a verdict the ledger must carry.
 	unreviewedFact, err := s.Store.AddFact(model.Fact{
 		IntentID: in.ID, Kind: "vuln", Title: "疑似越权", Summary: "待核",
 	})
@@ -291,11 +262,3 @@ func TestCommanderSettleStampsActorAndUnreviewedFact(t *testing.T) {
 		t.Fatalf("actor = %q / %q", resp.DoneBy, resp.Intent.DoneDeclaredBy)
 	}
 }
-
-// Settling a direction that still owns unstarted children must not leave them
-// queued for a parent that will never read their results: the same sweep park
-// runs applies here.
-// A parent waiting on a child wakes when the commander declares that child done:
-// a declared completion is a terminal result like any other.
-// A parent kill must not become a way to seize the operator's stop: the guard
-// runs in the same store transaction as the write, and the row keeps its holder.

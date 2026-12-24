@@ -6,8 +6,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import react from '@vitejs/plugin-react-swc'
 import { createTestServer } from './helpers/vite.ts'
 
-// 与 goal-editor-dialog.test.ts 同一个桩方式：@cyber/ui 只保留表单原语，
-// 新建目标对话框的清单区走原生 select/input。
 const uiStub = {
   name: 'stub-cyber-ui',
   enforce: 'pre' as const,
@@ -59,7 +57,6 @@ function button(label: string) {
   return renderer!.root.findAllByType('button').find((node) => node.children.join('') === label)!
 }
 
-// 折叠按钮的 children 里有图标和状态 span，按包含匹配。
 function foldButton(label: string) {
   return renderer!.root.findAllByType('button').find((node) => node.children.join('').includes(label))!
 }
@@ -76,7 +73,6 @@ test('不声明清单时 createGoal 不携带清单参数，选择逐项清单�
   await act(async () => { button('创建').props.onClick() })
   assert.deepEqual(creates, [['拿到域管', '从 VPN 入口开始', undefined]], '不声明时第三参数是 undefined，键不进请求体')
 
-  // 创建成功后表单被清空，第二次先重新填写正文再配清单。
   const refilled = renderer!.root.findAllByType('textarea')
   await act(async () => { refilled[0].props.onChange({ target: { value: '从 VPN 入口开始' } }) })
   await act(async () => { refilled[1].props.onChange({ target: { value: '拿到域管' } }) })

@@ -1,9 +1,3 @@
-// One direction's detail (lib/intent-detail.ts).
-//
-// These cases pin three rules the page must not soften: a premise the response
-// did not include is missing (never implicitly standing), the only fact state is
-// active or withdrawn, and the rows keep the server's order instead of inventing
-// a ranking. Counts are over the listed rows, and a truncated page says so.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { premiseBlockers, summarizeIntentFacts } from '../src/lib/intent-detail.ts'
@@ -76,8 +70,6 @@ test('an empty direction lists nothing and claims nothing', () => {
 })
 
 test('premise blockers keep the backend reason and the openable id apart', () => {
-  // The board appends the reason: `"<id>（<reason>）"`. A link must open the id,
-  // and a fact that does not exist must not become a link.
   assert.deepEqual(
     premiseBlockers({
       id: 's_1',
@@ -93,7 +85,6 @@ test('premise blockers keep the backend reason and the openable id apart', () =>
   )
   assert.deepEqual(premiseBlockers({ id: 's_2', title: 't', ready: true }), { blocked: [], changed: [] })
   assert.deepEqual(premiseBlockers(undefined), { blocked: [], changed: [] })
-  // A bare id (older board rows) still parses, with no reason.
   assert.deepEqual(premiseBlockers({ id: 's_3', title: 't', ready: false, blocked_on: ['f_plain'] }).blocked, [
     { id: 'f_plain', reason: '' },
   ])

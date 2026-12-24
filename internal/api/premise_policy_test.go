@@ -49,10 +49,6 @@ func TestTopLevelCreationValidatesPremiseExistence(t *testing.T) {
 	}
 }
 
-// Mounting means "this direction is built on these facts": a note mounts like
-// any standing fact. A withdrawn or rejected fact is refused at creation with
-// code fact_ref_unusable; only an id the ledger does not have is
-// fact_ref_missing.
 func TestCreateIntentMountsNotesAndRejectRecordsButRefusesWithdrawn(t *testing.T) {
 	s, p := newBindingServer(t)
 	withdrawn, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "已撤回的结论"})
@@ -80,8 +76,6 @@ func TestCreateIntentMountsNotesAndRejectRecordsButRefusesWithdrawn(t *testing.T
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("mounting a note = %d %s, want 201", rec.Code, rec.Body.String())
 	}
-	// A review record is not a fact state: a rejected row still mounts, like any
-	// other recorded fact. Only withdrawal (and absence) refuses the mount.
 	rec = call(t, s, http.MethodPost, "/api/intents", map[string]any{
 		"title":         "挂在有否定记录的事实上的方向",
 		"from_fact_ids": []string{rejected.ID},
@@ -98,8 +92,6 @@ func TestCreateIntentMountsNotesAndRejectRecordsButRefusesWithdrawn(t *testing.T
 	}
 }
 
-// A direction mounted on a withdrawn fact still dispatches: the mount records
-// the basis, and only the input freeze pins what the run saw.
 func TestWithdrawnPremiseStillDispatches(t *testing.T) {
 	s, p := newBindingServer(t)
 	withdrawn, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "已撤回的结论"})
@@ -130,8 +122,6 @@ func TestWithdrawnPremiseStillDispatches(t *testing.T) {
 	}
 }
 
-// The policy route and its field are gone: an unknown route is a 404, and the
-// project info carries no premise_policy key to read.
 func TestPremisePolicySurfaceIsGone(t *testing.T) {
 	s, _ := newBindingServer(t)
 	rec := call(t, s, http.MethodGet, "/api/premise-policy", nil)
@@ -140,8 +130,6 @@ func TestPremisePolicySurfaceIsGone(t *testing.T) {
 	}
 }
 
-// Parking a direction whose mounted fact no longer stands records exactly those
-// facts as the park's machine-readable reason, with the claim version each had.
 func TestParkRecordsWithdrawnMountAsBlockedPremise(t *testing.T) {
 	s, p := newBindingServer(t)
 	withdrawn, err := p.Store.AddFact(model.Fact{Kind: "vuln", Title: "已撤回的结论"})

@@ -1,9 +1,5 @@
 package api
 
-// End-to-end: a run that declares an unopenable evidence path leaves structured
-// warnings on the run row, in its event log, on the board, and in the next
-// dispatch's brief (task-17).
-
 import (
 	"context"
 	"errors"
@@ -83,28 +79,23 @@ func TestHandoffWarningsReachRunEventsBoardAndNextPrompt(t *testing.T) {
 		t.Fatalf("warning does not name the path: %v", run.Warnings)
 	}
 
-	// The run event stream carries a warning event, so an operator reading the
-	// log sees the same problem.
 	events := call(t, s, http.MethodGet, "/api/runs/"+runID+"/events", nil)
 	if events.Code != http.StatusOK || !strings.Contains(events.Body.String(), `"kind":"warning"`) ||
 		!strings.Contains(events.Body.String(), "missing-1.txt") {
 		t.Fatalf("run events = %d %s", events.Code, events.Body.String())
 	}
 
-	// /api/runs returns the run row with warnings.
 	runs := call(t, s, http.MethodGet, "/api/runs", nil)
 	if !strings.Contains(runs.Body.String(), `"warnings"`) || !strings.Contains(runs.Body.String(), "missing-1.txt") {
 		t.Fatalf("/api/runs = %s", runs.Body.String())
 	}
 
-	// The board shows the warning summary without opening the run list.
 	boardResp := call(t, s, http.MethodGet, "/api/board", nil)
 	if !strings.Contains(boardResp.Body.String(), "handoff_warnings") ||
 		!strings.Contains(boardResp.Body.String(), "missing-1.txt") {
 		t.Fatalf("board = %s", boardResp.Body.String())
 	}
 
-	// The retried direction's brief carries the previous run's warnings.
 	runID2, err := s.StartRun(in.ID)
 	if err != nil {
 		t.Fatalf("retry after a failed run: %v", err)
@@ -117,7 +108,6 @@ func TestHandoffWarningsReachRunEventsBoardAndNextPrompt(t *testing.T) {
 	if !strings.Contains(second, "missing-1.txt") {
 		t.Fatalf("next brief does not name the bad path:\n%s", second)
 	}
-	// The first dispatch had nothing to correct.
 	if first := ex.promptAt(0); strings.Contains(first, "## 上一轮交接问题") {
 		t.Fatalf("the first dispatch carried a warning section:\n%s", first)
 	}

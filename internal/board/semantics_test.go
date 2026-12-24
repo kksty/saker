@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// An origin that was never recorded must not be promoted to heuristic, and a
-// historical heuristic must not be turned into unknown. The ordering also stops
-// treating unknown as declared work: declared leads, historical heuristic
-// follows, and unknown sorts last even when it is newer.
 func TestBoardOriginUnknownIsNotHeuristic(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -66,9 +62,6 @@ func TestBoardOriginUnknownIsNotHeuristic(t *testing.T) {
 	}
 }
 
-// Ports and the known-host map answer "which services/hosts were observed".
-// A withdrawn row, a hypothesis and a row with no declared claim form are not
-// observations, even though the facts counters still count the active records.
 func TestBoardAggregatesOnlyObservedActiveRows(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -147,10 +140,6 @@ func TestBoardAggregatesOnlyObservedActiveRows(t *testing.T) {
 	}
 }
 
-// last_seen used to be CreatedAt and read like an observation time. The map now
-// carries the declared observation time and the entry time separately: a row
-// without a usable observation time keeps it unknown instead of borrowing its
-// entry time.
 func TestKnownHostTimesSeparateObservationFromEntry(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -202,9 +191,6 @@ func TestKnownHostTimesSeparateObservationFromEntry(t *testing.T) {
 	}
 }
 
-// A generalization is a pattern, not a witness: the port and known-host
-// aggregates count it only when the same selector enumerates at least two
-// conditions with attributable observations, the rule coverage.Build applies.
 func TestGeneralizationCountsInAggregatesOnlyWhenEnumerated(t *testing.T) {
 	build := func(t *testing.T, withSecondCondition bool) View {
 		t.Helper()
@@ -262,10 +248,6 @@ func TestGeneralizationCountsInAggregatesOnlyWhenEnumerated(t *testing.T) {
 	}
 }
 
-// A generalization sharing a coverage cell with an explicit observation does
-// not become enumerated just because the cell is tested by that observation:
-// enumeration is judged on distinct conditions for the selector, not on the
-// cell's Tested bit. Only the explicit observation is an observed service here.
 func TestGeneralizationDoesNotRideAnExplicitObservationInTheSameCell(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {

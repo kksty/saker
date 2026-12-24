@@ -148,8 +148,6 @@ func TestPendingNativeCommandNeedsRecoveryAndKeepsTheOldControlMarker(t *testing
 	if rec := leaseCall(t, s, entry, nil, map[string]any{"action": "release", "lease_id": id}); rec.Code != 409 {
 		t.Fatal("uncertain native command was released")
 	}
-	// A console tab that still displays the old lease must stop before a
-	// browser command can observe or alter the unresolved control session.
 	mux := http.NewServeMux()
 	s.Register(mux)
 	rec := httptest.NewRecorder()
@@ -211,9 +209,6 @@ func TestBrowserActionsUseConsoleBindingProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, operator := range []bool{true, false} {
-		// Both routes use listAccess. The console needs enough information to
-		// render the correct action without listing endpoints or changing the
-		// participant-side resource contract.
 		req := httptest.NewRequest(http.MethodGet, "/api/access", nil)
 		if !operator {
 			req = req.WithContext(WithIdentity(req.Context(), agent))

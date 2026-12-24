@@ -36,7 +36,6 @@ func TestSaveHandoffVersionCASAndProfile(t *testing.T) {
 	if h.Profile != "new" || h.Status != model.StatusPending {
 		t.Fatalf("intent after handoff = %+v", h)
 	}
-	// An old turn cannot overwrite the new handoff.
 	if _, err := s.SaveHandoff(in.ID, 0, model.Handoff{ToProfile: "third"}); !errors.Is(err, ErrHandoffConflict) {
 		t.Fatalf("stale handoff err = %v", err)
 	}
@@ -84,9 +83,6 @@ func TestHandoffFreezesFactReferences(t *testing.T) {
 	}
 }
 
-// BeginHandoff is the abort point for a stale/duplicate request: it must fail
-// without changing a single field, because the caller cancels the live run only
-// after this succeeds.
 func TestBeginHandoffCASLeavesStateUntouchedOnConflict(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -96,7 +92,6 @@ func TestBeginHandoffCASLeavesStateUntouchedOnConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A real dispatch archives the prompt it sent; the gate reads that archive.
 	live, err := s.AddRun(model.Run{IntentID: in.ID, Node: "local"})
 	if err != nil {
 		t.Fatal(err)
@@ -120,16 +115,12 @@ func TestBeginHandoffCASLeavesStateUntouchedOnConflict(t *testing.T) {
 		t.Fatalf("stale begin changed the intent: before=%+v after=%+v", before, after)
 	}
 
-	// The matching version wins and takes the handoff operation without
-	// touching the run.
 	cur, err := s.BeginHandoff(in.ID, 1)
 	if err != nil || cur.HandoffOperation == "" || cur.RunID != live.ID {
 		t.Fatalf("begin = %+v %v", cur, err)
 	}
 }
 
-// archiveRun records what a real dispatch leaves behind. Handoff fixtures need
-// it because the gate refuses to replace a run that never archived its prompt.
 func archiveRun(t *testing.T, s *Store, runID string) {
 	t.Helper()
 	if _, err := s.UpdateRun(runID, func(r *model.Run) { r.BriefPath = ".saker/briefs/" + r.ID + ".md" }); err != nil {
@@ -137,8 +128,6 @@ func archiveRun(t *testing.T, s *Store, runID string) {
 	}
 }
 
-// HandoffOperation survives SaveHandoff and is cleared by the successful claim
-// of the replacement run (or explicitly when the handoff aborts).
 func TestHandoffOperationSpansSnapshotUntilClaim(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -171,8 +160,6 @@ func TestHandoffOperationSpansSnapshotUntilClaim(t *testing.T) {
 	}
 }
 
-// Aborting before the snapshot releases the operation so the direction can be
-// scheduled like any other pending unit.
 func TestReleaseHandoff(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
 	if err != nil {
@@ -192,10 +179,6 @@ func TestReleaseHandoff(t *testing.T) {
 	}
 }
 
-// The refusal has to be recoverable, so the gate decides it before anything
-// moves: the old run keeps the direction and no snapshot is written. Refusing
-// at dispatch instead would leave the direction failed with that snapshot
-// still on it, and every retry would hit the same wall.
 func TestBeginHandoffRefusesUnarchivedSourceWithoutTouchingTheDirection(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "接手的意图"})
@@ -230,16 +213,12 @@ func TestBeginHandoffRefusesUnarchivedSourceWithoutTouchingTheDirection(t *testi
 		t.Fatalf("the refusal changed the direction: before=%+v after=%+v", before, after)
 	}
 
-	// The same call is accepted once the replaced run has archived its prompt.
 	archiveRun(t, s, run.ID)
 	if held, err := s.BeginHandoff(in.ID, 0); err != nil || held.HandoffOperation == "" {
 		t.Fatalf("handoff from an archived run = %+v %v", held, err)
 	}
 }
 
-// A direction that never ran has no prompt anybody could have paraphrased, so
-// demanding an archive there would remove handoff from exactly the case where
-// it is cheapest.
 func TestBeginHandoffOfANeverRunDirectionNeedsNoArchive(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "新建意图"})
@@ -258,10 +237,6 @@ func TestBeginHandoffOfANeverRunDirectionNeedsNoArchive(t *testing.T) {
 	}
 }
 
-// Reopening a parked direction is the explicit undo of the park. It returns the
-// direction to the queue as a plain pending unit, so a stale handoff token left
-// by an older write (or another stop writer) must not survive to block the next
-// claim.
 func TestReopenClearsAStaleHandoffToken(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "重开清理旧令牌"})
@@ -291,10 +266,6 @@ func TestReopenClearsAStaleHandoffToken(t *testing.T) {
 	}
 }
 
-// A parked direction must not keep a handoff token. This is the claim-side half
-// of the operator-park fix: even if a ledger written by the old code still has
-// parked+token (the persisted shape of the §5.4 repro), the token cannot start a
-// run. The explicit path with no token still can (the operator's retry/reopen).
 func TestParkedIntentRejectsAHandoffTokenClaim(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "停放的意图"})
@@ -307,8 +278,6 @@ func TestParkedIntentRejectsAHandoffTokenClaim(t *testing.T) {
 		i.ParkReason = "操作员叫停"
 		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "操作员叫停"
 		i.ParkedAt = &parkedAt
-		// The old write kept the token; a later stop writer that does not own
-		// the handoff may still leave it behind.
 		i.HandoffOperation = "handoff_stale"
 	}); err != nil {
 		t.Fatal(err)
@@ -320,9 +289,6 @@ func TestParkedIntentRejectsAHandoffTokenClaim(t *testing.T) {
 	if cur.Status != model.StatusParked || cur.ParkReason != "操作员叫停" || cur.ParkedAt == nil {
 		t.Fatalf("the rejected claim changed the park: %+v", cur)
 	}
-	// The explicit run/retry carries no token and is a later decision than the
-	// park and than any token left behind: it claims directly and the claim
-	// clears the leftover token with the park fields.
 	claimed, _, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
 	if err != nil {
 		t.Fatalf("explicit claim of a parked intent = %v", err)
@@ -333,9 +299,6 @@ func TestParkedIntentRejectsAHandoffTokenClaim(t *testing.T) {
 	}
 }
 
-// Restart reconciliation must preserve a park decision that landed while a
-// handoff was in flight. The stale token is dropped so reopen/retry can
-// dispatch again, but the operator's actor, reason and saved snapshot stay.
 func TestRecoverHandoffsKeepsOperatorParkAndDropsStaleToken(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "重启前已停放"})
@@ -369,8 +332,6 @@ func TestRecoverHandoffsKeepsOperatorParkAndDropsStaleToken(t *testing.T) {
 	if cur.Handoff == nil || cur.Handoff.ID != "h_saved" || cur.HandoffVersion != 1 {
 		t.Fatalf("recovery lost the saved snapshot: %+v", cur)
 	}
-	// The token that was on the row cannot start a run; the operator's explicit
-	// retry still can.
 	if _, _, err := s.StartIntentRun(in.ID, "local", "handoff_legacy", model.Run{}); !errors.Is(err, ErrHandoffConflict) {
 		t.Fatalf("stale token claim after recovery = %v, want ErrHandoffConflict", err)
 	}
@@ -379,10 +340,6 @@ func TestRecoverHandoffsKeepsOperatorParkAndDropsStaleToken(t *testing.T) {
 	}
 }
 
-// A handoff that really died before claiming (no park decision) is still
-// converged to a watchdog park by restart reconciliation: the snapshot is kept
-// and an explicit reopen/retry is the way back. This is the "still converges on
-// genuinely stuck handoffs" half of the same recovery pass.
 func TestRecoverHandoffsParksASavedHandoffAfterRestart(t *testing.T) {
 	s := open(t)
 	in, err := s.CreateIntent(model.Intent{Title: "重启时卡在交接"})

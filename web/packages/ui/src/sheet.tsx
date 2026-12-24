@@ -45,7 +45,6 @@ interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
     VariantProps<typeof sheetVariants> {
   overlayClassName?: string
-  /** Accessible name for the built-in close button. Defaults to English. */
   closeLabel?: string
 }
 

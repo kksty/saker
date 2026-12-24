@@ -28,9 +28,6 @@ function fact(id: string, temperature: FocusFact['temperature'] = 'cold'): Focus
   }
 }
 
-// A focus row carries the claim's tested scope. Rendering it is what stops a
-// route-level observation from reading like a host-wide premise (f_hmt5k3s);
-// absence stays blank, never "the whole host was tested".
 test('the same-scope reason has a human label', () => {
   assert.equal(focusReasonLabel('same_recorded_scope'), '同作用域（主机+路径）')
   assert.equal(focusReasonLabel('same_recorded_entity'), '同实体（跨分支）')
@@ -74,7 +71,6 @@ test('focus layer, reason and state labels stay distinct and honest', () => {
   assert.equal(focusStatusLabel('missing'), '缺失')
   assert.equal(focusStatusLabel('withdrawn'), '已撤回')
   assert.notEqual(focusStatusLabel('missing'), focusStatusLabel('withdrawn'))
-  // A present row is active; the panel only badges the two exceptional states.
   assert.equal(focusFactState({}), 'recorded')
   assert.equal(focusFactState({ withdrawn: true }), 'withdrawn')
   assert.equal(focusFactState({ withdrawn: true, missing: true }), 'missing')
@@ -106,8 +102,6 @@ test('focus pagination appends only within one frozen snapshot', () => {
   )
   assert.equal(merged.has_more, false)
 
-  // A different snapshot is a different list: mixing pages would duplicate or
-  // shift rows, so the newest page wins.
   const moved = page({ facts: [fact('f_9')], total: 1, snapshot_version: { epoch: 'ledger_abcdefgh', seq: 13 } })
   assert.deepEqual(
     mergeFocusPages(merged, moved).facts.map((row) => row.id),

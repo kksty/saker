@@ -8,17 +8,6 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-// ValidateComplete is the one implementation of "a goal may only be closed with
-// evidence and a reason" (D55, D96, D97). It returns the first evidence id among
-// the cited facts so the caller can pin the goal with it. The decider's parse
-// step and the control-plane API both call it, so the two contracts cannot drift.
-//
-// It deliberately has no "at least one verified" rule (revokes D66's gate):
-// whether the goal is met is the commander's judgement against the goal's own
-// statement + start, and the note is where that judgement is
-// written. The engine only enforces the receipt: every cited fact must exist,
-// must not be withdrawn, must carry its own evidence, and the reason must
-// exist. Reviews are records, not ledger state, so they gate nothing here.
 func ValidateComplete(st *store.Store, goal string, from []string, note string) (string, error) {
 	goal = strings.TrimSpace(goal)
 	if goal != "" {
@@ -64,16 +53,10 @@ func ValidateComplete(st *store.Store, goal string, from []string, note string) 
 	return evidence, nil
 }
 
-// CompleteGoal validates and pins. An empty goal means the first unmet one (the
-// single-goal shape); the caller never invents a goal id.
 func CompleteGoal(st *store.Store, goal string, from []string, note string) (model.Goal, error) {
 	return CompleteGoalByRun(st, goal, from, note, "", nil)
 }
 
-// CompleteGoalByRun is CompleteGoal with the stamping run. The commander's
-// API path passes the live round; the operator's manual pin leaves it empty.
-// The provenance travels to the goal so a later reopen can tell "the commander
-// corrects its own judgement" from "a session erases the operator's decision".
 func CompleteGoalByRun(st *store.Store, goal string, from []string, note string, byRun string, coverage *model.CoverageReceipt) (model.Goal, error) {
 	evidence, err := ValidateComplete(st, goal, from, note)
 	if err != nil {
@@ -93,8 +76,6 @@ func CompleteGoalByRun(st *store.Store, goal string, from []string, note string,
 	return st.PinGoalByRun(goal, evidence, note, from, byRun, coverage)
 }
 
-// ValidatePlaybook normalises and checks a commander nomination without writing.
-// It returns the unknown fact ids it dropped so the caller can record them.
 func ValidatePlaybook(st *store.Store, pb model.Playbook) (model.Playbook, []string, error) {
 	pb.Title = strings.TrimSpace(pb.Title)
 	pb.When = strings.TrimSpace(pb.When)
@@ -146,9 +127,6 @@ func ValidatePlaybook(st *store.Store, pb model.Playbook) (model.Playbook, []str
 	return pb, dropped, nil
 }
 
-// NominatePlaybook validates and writes a candidate row. A confirmed entry is
-// never overwritten by a nomination: the store decides that and reports whether
-// it changed anything.
 func NominatePlaybook(st *store.Store, pb model.Playbook) (model.Playbook, bool, error) {
 	pb, _, err := ValidatePlaybook(st, pb)
 	if err != nil {
@@ -157,7 +135,6 @@ func NominatePlaybook(st *store.Store, pb model.Playbook) (model.Playbook, bool,
 	return st.UpsertPlaybook(pb)
 }
 
-// cleanList trims, drops empties and de-duplicates while keeping order.
 func cleanList(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))

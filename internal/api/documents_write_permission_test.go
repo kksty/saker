@@ -9,10 +9,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 )
 
-// The three project documents are operator-owned (AGENTS.md L41). The route lives
-// on the operator mux, but this pins the handler's own check: a participant
-// identity or a commander-actor claim must not be able to write, and the store
-// must not record the rejected write under the operator's name.
 func TestDocumentWritesAreOperatorOnly(t *testing.T) {
 	s, _ := newBindingServer(t)
 	mux := http.NewServeMux()
@@ -35,8 +31,6 @@ func TestDocumentWritesAreOperatorOnly(t *testing.T) {
 	if code := put(nil, "", "0"); code != http.StatusOK {
 		t.Fatalf("operator write = %d, want 200", code)
 	}
-	// Use the current revision so the only thing that can stop these is the
-	// identity gate, not the optimistic-concurrency check.
 	if code := put(&collab.Identity{ParticipantID: "pt_exec", RunID: "r_x"}, "", "1"); code != http.StatusNotFound {
 		t.Fatalf("participant write = %d, want 404", code)
 	}

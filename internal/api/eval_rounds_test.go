@@ -8,13 +8,6 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-// eval_rounds travels the whole chain: create stores it trimmed, the
-// pre-dispatch edit changes it under the same edit_version rule as eval, and
-// the dispatch hands it to the harness's evaluation loop. Before the field
-// existed the evaluator always ran at its own default pacing (cap 20, no
-// guidance), whatever pacing the commander intended. The length cap answers
-// 400 instead of truncating: a silently shortened pacing spec would read as a
-// different judgement than the one written.
 func TestEvalRoundsCreateEditDispatch(t *testing.T) {
 	s, p := newBindingServer(t)
 	if err := p.SetNodeBinding([]string{"local"}, "local"); err != nil {
@@ -22,7 +15,6 @@ func TestEvalRoundsCreateEditDispatch(t *testing.T) {
 	}
 	s.LocalNode = "local"
 
-	// Create: trimmed, stored on the intent.
 	rec := call(t, s, "POST", "/api/intents", map[string]any{
 		"title": "带节奏的意图", "eval": "拿到 200 响应原文", "eval_rounds": "  最多 3 轮  ",
 	})
@@ -37,14 +29,12 @@ func TestEvalRoundsCreateEditDispatch(t *testing.T) {
 		t.Fatalf("created eval_rounds = %q, want the trimmed value", created.EvalRounds)
 	}
 
-	// Over-limit create is a 400, not a silent truncation.
 	long := strings.Repeat("节", maxEvalRoundsRunes+1)
 	rec = call(t, s, "POST", "/api/intents", map[string]any{"title": "x", "eval_rounds": long})
 	if rec.Code != 400 {
 		t.Fatalf("over-length eval_rounds create = %d, want 400", rec.Code)
 	}
 
-	// Edit: same plan-text window and version rule as eval.
 	rec = call(t, s, "PATCH", "/api/intents/"+created.ID, map[string]any{
 		"version": created.EditVersion, "eval_rounds": "还有明确没试的路才继续；最多 3 轮",
 	})
@@ -65,7 +55,6 @@ func TestEvalRoundsCreateEditDispatch(t *testing.T) {
 		t.Fatalf("over-length eval_rounds edit = %d, want 400", rec.Code)
 	}
 
-	// Dispatch: the pacing spec rides the executor request, next to eval.
 	ex := &capturedExec{}
 	s.Exec = ex
 	runID, err := s.StartRun(created.ID)
@@ -79,7 +68,7 @@ func TestEvalRoundsCreateEditDispatch(t *testing.T) {
 	if req.EvalRounds != edited.EvalRounds {
 		t.Fatalf("dispatch eval_rounds = %q, want %q", req.EvalRounds, edited.EvalRounds)
 	}
-	if req.Eval != edited.Eval {
-		t.Fatalf("dispatch eval = %q, want %q", req.Eval, edited.Eval)
+	if !strings.Contains(req.Eval, edited.Eval) {
+		t.Fatalf("dispatch evaluator criteria = %q, want it to carry the edited eval %q", req.Eval, edited.Eval)
 	}
 }
