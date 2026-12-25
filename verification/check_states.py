@@ -425,7 +425,7 @@ def submission(s):
             yield "submit", (text, rev, extra)
     elif len(s) == 3:
         text, rev, extra = s
-        if extra or text is None or rev is None:
+        if extra or text is None or not text.strip() or rev is None:
             yield "invalid", (*s, 0)
         elif rev:
             yield "stale", (*s, 0)
@@ -433,15 +433,355 @@ def submission(s):
             yield "commit", (*s, 1)
 
 
+def newest_open(pair):
+    return next((j for j in range(len(pair) - 1, -1, -1) if pair[j] == "open"), None)
+
+
 def goals(s):
     a, b, _ = s
+    allowed = {"open": ("met", "closed"), "met": ("closed", "open"), "closed": ()}
     for i, status in enumerate((a, b)):
         for event, value in (("met", "met"), ("close", "closed"), ("reopen", "open")):
-            if status == value or (status != "open" and value != "open"):
+            if value not in allowed[status]:
                 continue
             pair = [a, b]
             pair[i] = value
-            yield event, (*pair, next((j for j in range(2) if pair[j] == "open"), None))
+            yield event, (*pair, newest_open(pair))
+
+
+def valid_goals(s, event, t):
+    if t[2] != newest_open(t[:2]):
+        return False
+    allowed = {("open", "met"), ("open", "closed"), ("met", "open"), ("met", "closed")}
+    changed = [(s[i], t[i]) for i in range(2) if s[i] != t[i]]
+    return len(changed) == 1 and changed[0] in allowed
+
+
+# One intent, one project slot, two automatic attempts. Timers carry the run
+# generation that scheduled them, so an older timer cannot act on a newer run.
+def scheduler(s):
+    phase, gen, timer, busy = s
+    if phase == "pending" and gen < 3 and not busy:
+        yield "start", ("running", gen + 1, 0, False)
+    if phase == "running" and gen in (1, 2):
+        yield "fail", ("pending", gen, gen, False)
+    if phase == "running":
+        yield "finish", ("done", gen, 0, False)
+    if phase in ("pending", "running"):
+        yield "park", ("parked", gen, 0, busy)
+    if phase == "parked":
+        yield "reopen", ("pending", gen, 0, busy)
+    if phase != "running" and not busy:
+        yield "claim-slot", (phase, gen, timer, True)
+    if busy:
+        yield "release-slot", (phase, gen, timer, False)
+    for token in (1, 2, 3):
+        event = f"timer-{token}"
+        if phase == "pending" and timer == token:
+            if busy:
+                yield event, ("pending", gen, 0, True)
+            elif gen < 3:
+                yield event, ("running", gen + 1, 0, False)
+            else:
+                yield event, s
+        else:
+            yield event, s
+
+
+def valid_scheduler(s, event, t):
+    phase, gen, timer, busy = s
+    if timer and (phase != "pending" or timer != gen):
+        return False
+    if phase == "running" and (busy or gen < 1):
+        return False
+    if t[1] < gen or t[1] > 3:
+        return False
+    if t[2] and (t[0] != "pending" or t[2] != t[1]):
+        return False
+    if t[0] == "running" and (t[3] or t[1] < 1):
+        return False
+    if event == "start":
+        return phase == "pending" and gen < 3 and not busy and t == ("running", gen + 1, 0, False)
+    if event == "fail":
+        return phase == "running" and gen in (1, 2) and t == ("pending", gen, gen, False)
+    if event == "finish":
+        return phase == "running" and t == ("done", gen, 0, False)
+    if event == "park":
+        return phase in ("pending", "running") and t == ("parked", gen, 0, busy)
+    if event == "reopen":
+        return phase == "parked" and t == ("pending", gen, 0, busy)
+    if event == "claim-slot":
+        return phase != "running" and not busy and t == (phase, gen, timer, True)
+    if event == "release-slot":
+        return busy and t == (phase, gen, timer, False)
+    if event.startswith("timer-"):
+        token = int(event.split("-")[1])
+        if phase == "pending" and timer == token:
+            if busy:
+                return t == ("pending", gen, 0, True)
+            if gen < 3:
+                return t == ("running", gen + 1, 0, False)
+            return t == s
+        return t == s
+    return False
+
+
+# One unread message. Local prompt/error/old-session events never advance the
+# cursor; only a host acknowledgement can, and a crash before commit re-injects.
+def inbox(s):
+    pending, shown, ack, cursor, prompt = s
+    if pending and not cursor:
+        yield "read-ok", (1, 1, 0, 0, 0)
+        yield "read-fail", (1, 0, 0, 0, 0)
+        if shown:
+            yield "non-ack", s
+            yield "stale-ack", s
+            yield "run-end", (1, 0, 0, 0, 0)
+            if not ack:
+                yield "prompt", (1, 1, ack, 0, 1)
+                yield "host-ack", (1, 1, 1, 0, prompt)
+            else:
+                yield "commit", (0, 0, 0, 1, 0)
+                yield "commit-error", (1, 0, 0, 0, 0)
+    else:
+        yield "non-ack", s
+        yield "stale-ack", s
+
+
+def valid_inbox(s, event, t):
+    pending, shown, ack, cursor, prompt = s
+    if (t[3] == 1) != (t[0] == 0):
+        return False
+    if event in ("non-ack", "stale-ack"):
+        return t == s
+    if event == "read-ok":
+        return bool(pending and not cursor) and t == (1, 1, 0, 0, 0)
+    if event == "read-fail":
+        return bool(pending and not cursor) and t == (1, 0, 0, 0, 0)
+    if event == "prompt":
+        return bool(pending and shown and not ack) and t == (1, 1, ack, 0, 1)
+    if event == "host-ack":
+        return bool(pending and shown and not ack) and t == (1, 1, 1, 0, prompt)
+    if event == "commit":
+        return bool(pending and shown and ack) and t == (0, 0, 0, 1, 0)
+    if event == "commit-error":
+        return bool(pending and shown and ack) and t == (1, 0, 0, 0, 0)
+    if event == "run-end":
+        return bool(pending and shown) and t == (1, 0, 0, 0, 0)
+    return False
+
+
+def advertised_session(binding, marker, fresh):
+    if binding == "bound" and marker == "new":
+        return "new"
+    if binding == "none" and fresh and marker != "none":
+        return marker
+    return None
+
+
+# A new run owns an empty binding before its first session event. The marker
+# may still name the previous run's session; it must not be advertised until
+# both the binding and marker name the current session. Freshness fallback is
+# valid only for legacy runs that have no binding at all.
+def session_owner(s):
+    binding, marker, fresh, advertised = s
+    yield "advertise", (binding, marker, fresh, advertised_session(binding, marker, fresh))
+    if binding != "empty":
+        yield "start-new-run", ("empty", marker, fresh, None)
+    if binding == "empty":
+        yield "bind-current", ("bound", "new", True, None)
+    if binding == "none":
+        yield "age-marker", (binding, marker, False, None)
+
+
+def valid_session_owner(s, event, t):
+    binding, marker, fresh, advertised = s
+    if t[3] is not None and t[3] != advertised_session(t[0], t[1], t[2]):
+        return False
+    if event == "advertise":
+        return t == (binding, marker, fresh, advertised_session(binding, marker, fresh))
+    if event == "start-new-run":
+        return t == ("empty", marker, fresh, None)
+    if event == "bind-current":
+        return binding == "empty" and t == ("bound", "new", True, None)
+    if event == "age-marker":
+        return binding == "none" and t[:1] == s[:1] and t[1:3] == (marker, False)
+    return False
+
+
+def idempotency(s):
+    phase, sends, journal = s
+    if phase == "empty":
+        yield "submit-a0", ("sent", 1, 1)
+    elif phase in ("sent", "done"):
+        yield "replay-a0", s
+        yield "conflict-a1", s
+        yield "conflict-b", s
+        if phase == "sent":
+            yield "target-done", ("done", sends, journal)
+
+
+def valid_idempotency(s, event, t):
+    phase, sends, journal = s
+    if t[2] != t[1]:
+        return False
+    if event == "submit-a0":
+        return phase == "empty" and t == ("sent", 1, 1)
+    if event in ("replay-a0", "conflict-a1", "conflict-b"):
+        return phase in ("sent", "done") and t == s and sends == 1
+    if event == "target-done":
+        return phase == "sent" and t == ("done", sends, journal) and sends == 1
+    return False
+
+
+# Full/layered snapshots: both modes share one schema; edits make a snapshot
+# stale until refreshed; prompt assembly carries current docs once.
+def contract(s):
+    mode, desc, snapshot, schema, served, copies = s
+    yield "switch", (1 - mode, desc, snapshot, schema, None, 1)
+    if desc < 2:
+        yield "edit", (mode, desc + 1, snapshot, schema, None, 1)
+    yield "snapshot", (mode, desc, desc, schema, None, 1)
+    yield "handoff", (mode, desc, snapshot, schema, None, 1)
+    if desc == snapshot and copies == 1:
+        yield "serve", (mode, desc, snapshot, schema, (mode, desc, snapshot, schema, 1), 1)
+    else:
+        yield "serve", s
+
+
+def valid_contract(s, event, t):
+    mode, desc, snapshot, schema, served, copies = s
+    if t[5] != 1 or t[3] != schema:
+        return False
+    if served is not None and served != (mode, desc, snapshot, schema, 1):
+        return False
+    if event == "switch":
+        return t == (1 - mode, desc, snapshot, schema, None, 1)
+    if event == "edit":
+        return desc < 2 and t == (mode, desc + 1, snapshot, schema, None, 1)
+    if event == "snapshot":
+        return t == (mode, desc, desc, schema, None, 1)
+    if event == "handoff":
+        return t == (mode, desc, snapshot, schema, None, 1)
+    if event == "serve":
+        if desc == snapshot and copies == 1:
+            return t == (mode, desc, snapshot, schema, (mode, desc, snapshot, schema, 1), 1)
+        return t == s
+    return False
+
+
+# A read view distinguishes loading, an empty successful result and failure.
+# Failure never renders an empty collection; retry returns to loading.
+def read_state(s):
+    phase, rows = s
+    if phase == "loading":
+        yield "data", ("loaded", 1)
+        yield "empty", ("loaded", 0)
+        yield "fail", ("failed", None)
+    elif phase == "loaded":
+        yield "refresh", ("loading", None)
+    else:
+        yield "retry", ("loading", None)
+
+
+def valid_read_state(s, event, t):
+    phase, rows = s
+    if event == "data":
+        return phase == "loading" and t == ("loaded", 1)
+    if event == "empty":
+        return phase == "loading" and t == ("loaded", 0)
+    if event == "fail":
+        return phase == "loading" and t == ("failed", None)
+    if event == "refresh":
+        return phase == "loaded" and t == ("loading", None)
+    if event == "retry":
+        return phase == "failed" and t == ("loading", None)
+    return False
+
+
+# One fact detail view. A new server version clears the old payload before the
+# replacement is fetched; a failed fetch keeps the error and no old detail.
+def detail_view(s):
+    server, shown, failed, loading = s
+    if not loading:
+        yield "fetch", (server, shown, False, True)
+        if server == 1:
+            yield "advance", (2, 0, False, False)
+    else:
+        yield "resolve", (server, server, False, False)
+        yield "fail", (server, 0, True, False)
+
+
+def valid_detail_view(s, event, t):
+    server, shown, failed, loading = s
+    if t[1] not in (0, t[0]) or (t[2] and t[3]):
+        return False
+    if t[2] and t[1] != 0:
+        return False
+    if event == "fetch":
+        return not loading and t == (server, shown, False, True)
+    if event == "advance":
+        return not loading and server == 1 and t == (2, 0, False, False)
+    if event == "resolve":
+        return loading and t == (server, server, False, False)
+    if event == "fail":
+        return loading and t == (server, 0, True, False)
+    return False
+
+
+def continue_done(s):
+    phase, declared, busy = s
+    if phase == "done":
+        if busy:
+            yield "release", (phase, declared, False)
+            yield "continue", s
+        else:
+            yield "continue", ("running", False, False)
+    if phase == "running":
+        yield "finish", ("done", True, False)
+
+
+def valid_continue_done(s, event, t):
+    phase, declared, busy = s
+    if not declared and phase == "done":
+        return False
+    if event == "release":
+        return busy and t == (phase, declared, False)
+    if event == "continue":
+        if phase != "done":
+            return False
+        if busy:
+            return t == s and declared
+        return t == ("running", False, False)
+    if event == "finish":
+        return phase == "running" and t == ("done", True, False)
+    return False
+
+
+# A run ending (yield, watchdog, timeout) frees the project slot. If dispatchable
+# pending work exists, the scheduler must queue a wake; consuming it enables
+# dispatch. A free slot with pending work and no queued/consumed wake is a stall.
+def wake(s):
+    slot, pending, queued = s
+    if slot == "busy":
+        yield "yield", ("free", pending, "queued" if pending else "none")
+    if queued == "queued":
+        yield "consume", (slot, pending, "consumed")
+    if slot == "free" and pending and queued == "consumed":
+        yield "dispatch", ("busy", False, "none")
+
+
+def valid_wake(s, event, t):
+    slot, pending, queued = s
+    if t[0] == "free" and t[1] and t[2] == "none":
+        return False
+    if event == "yield":
+        return slot == "busy" and t == ("free", pending, "queued" if pending else "none")
+    if event == "consume":
+        return queued == "queued" and t == (slot, pending, "consumed")
+    if event == "dispatch":
+        return slot == "free" and pending and queued == "consumed" and t == ("busy", False, "none")
+    return False
 
 
 # UTC minutes 0 and 1, two nodes. An observation can be read in either
@@ -517,12 +857,35 @@ def specs():
     yield Spec("editor", (("A", 1), ("A", 1), None, None), editor, valid_editor,
                lambda s: not s[2] and s[0] == s[1], "edit close replace refresh history save unchanged conflict advance cancel rebase")
     yield Spec("document-put", (), submission,
-               lambda s, e, t: not s or (t[:3] == s and t[3] == int(s[0] is not None and s[1] == 0 and not s[2])
-                                         and (e == "invalid") == (None in s[:2] or s[2])),
+               lambda s, e, t: not s or (t[:3] == s and t[3] == int(bool(
+                   s[0] is not None and s[0].strip() and s[1] == 0 and not s[2]))
+                   and (e == "invalid") == (None in s[:2] or not s[0].strip() or s[2])),
                lambda s: len(s) == 4, "submit invalid stale commit")
-    yield Spec("current-goal", ("open", "open", 0), goals,
-               lambda s, e, t: t[2] == (0 if t[0] == "open" else 1 if t[1] == "open" else None),
+    yield Spec("current-goal", ("open", "open", 1), goals, valid_goals,
                lambda s: s[2] is None, "met close reopen")
+    yield Spec("scheduler", ("pending", 0, 0, False), scheduler, valid_scheduler,
+               lambda s: s[0] in ("done", "parked"),
+               "start fail finish park reopen claim-slot release-slot timer-1 timer-2 timer-3")
+    yield Spec("inbox-ack", (1, 0, 0, 0, 0), inbox, valid_inbox,
+               lambda s: s[3] == 1,
+               "read-ok read-fail prompt non-ack stale-ack host-ack commit commit-error run-end")
+    yield Spec("session-owner", ("none", "old", True, None), session_owner, valid_session_owner,
+               lambda s: s[3] is not None,
+               "advertise start-new-run bind-current age-marker")
+    yield Spec("idempotency", ("empty", 0, 0), idempotency, valid_idempotency,
+               lambda s: s[0] in ("sent", "done"),
+               "submit-a0 replay-a0 conflict-a1 conflict-b target-done")
+    yield Spec("contract", (0, 1, 1, 1, None, 1), contract, valid_contract,
+               lambda s: s[4] is not None,
+               "switch edit snapshot serve handoff")
+    yield Spec("read-state", ("loading", None), read_state, valid_read_state,
+               lambda s: s[0] == "loaded", "data empty fail retry refresh")
+    yield Spec("detail-view", (1, 1, False, False), detail_view, valid_detail_view,
+               lambda s: s[1] == s[0] and not s[2], "fetch advance resolve fail")
+    yield Spec("continue", ("done", True, True), continue_done, valid_continue_done,
+               lambda s: s[0] == "done", "release continue finish")
+    yield Spec("wake", ("busy", True, "none"), wake, valid_wake,
+               lambda s: not s[1], "yield consume dispatch")
     yield Spec("fleet", ((), ()), buckets, valid_buckets,
                lambda s: len(s[0]) == 2, "local utc")
     yield Spec("library-labels", (0, 0), labels,

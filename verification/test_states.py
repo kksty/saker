@@ -49,6 +49,16 @@ class StateChecks(unittest.TestCase):
             "document": ("conflict", lambda s, t: (*t[:2], True)),
             "report": ("reject", lambda s, t: (*t[:-1], "accept")),
             "goal": ("correct", lambda s, t: (t[0], t[0], False)),
+            "scheduler": ("timer-1", lambda s, t: ("running", min(s[1]+1, 3), 0, False)),
+            "inbox-ack": ("prompt", lambda s, t: (0, 0, 0, 1, 1)),
+            "session-owner": ("advertise", lambda s, t: (*t[:3], "old" if s[1] == "old" else t[3])),
+            "idempotency": ("replay-a0", lambda s, t: ("sent", s[1] + 1, s[2] + 1)),
+            "contract": ("serve", lambda s, t: (s[0], s[1], s[2], s[3],
+                                                 (s[0], s[2], s[2], s[3], 1), 1)),
+            "read-state": ("fail", lambda s, t: ("loaded", 0)),
+            "detail-view": ("advance", lambda s, t: (t[0], s[1], t[2], t[3])),
+            "continue": ("continue", lambda s, t: ("done", False, True) if s[2] else t),
+            "wake": ("yield", lambda s, t: ("free", s[1], "none")),
         }
         for name in ("ledger-backup", "handoff-input"):
             faults[name] = ("publish", lambda s, t: (*t[:2], t[0]))
@@ -102,3 +112,132 @@ class StateChecks(unittest.TestCase):
 
         with self.assertRaisesRegex(Counterexample, "upload -> publish -> denied:"):
             check(replace(spec, edges=lost))
+
+    def test_current_goal_is_the_newest_open_goal(self):
+        spec = next(m for m in specs() if m.name == "current-goal")
+
+        def oldest(s):
+            for event, t in spec.edges(s):
+                if event == "reopen":
+                    t = (*t[:2], 0)
+                yield event, t
+
+        with self.assertRaises(Counterexample):
+            check(replace(spec, edges=oldest))
+
+    def test_document_put_rejects_blank_text(self):
+        spec = next(m for m in specs() if m.name == "document-put")
+
+        def accept_blank(s):
+            for event, t in spec.edges(s):
+                if event == "invalid" and s[0] == "" and s[1] == 0 and not s[2]:
+                    t = (*s, 1)
+                yield event, t
+
+        with self.assertRaises(Counterexample):
+            check(replace(spec, edges=accept_blank))
+
+    def test_scheduler_old_timer_and_capacity(self):
+        spec = next(m for m in specs() if m.name == "scheduler")
+
+        def stale(s):
+            for event, t in spec.edges(s):
+                if event == "timer-1" and s[0] == "running":
+                    t = ("running", s[1] + 1, 0, False)
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "start -> timer-1:"):
+            check(replace(spec, edges=stale))
+
+        def overbook(s):
+            for event, t in spec.edges(s):
+                yield event, t
+            if s[0] == "pending" and s[3]:
+                yield "start", ("running", s[1] + 1, 0, False)
+
+        with self.assertRaises(Counterexample):
+            check(replace(spec, edges=overbook))
+
+    def test_inbox_local_events_never_advance_the_cursor(self):
+        spec = next(m for m in specs() if m.name == "inbox-ack")
+
+        def local_commit(s):
+            for event, t in spec.edges(s):
+                if event in ("prompt", "non-ack", "stale-ack"):
+                    t = (0, 0, 0, 1, t[4])
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "read-ok -> (prompt|non-ack|stale-ack):"):
+            check(replace(spec, edges=local_commit))
+
+    def test_session_owner_never_advertises_stale_marker(self):
+        spec = next(m for m in specs() if m.name == "session-owner")
+
+        def stale(s):
+            for event, t in spec.edges(s):
+                if event == "advertise" and s[0] == "empty":
+                    t = (*t[:3], s[1])
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "start-new-run -> advertise:"):
+            check(replace(spec, edges=stale))
+
+    def test_idempotency_replay_never_resends_or_rewrites_journal(self):
+        spec = next(m for m in specs() if m.name == "idempotency")
+
+        def resend(s):
+            for event, t in spec.edges(s):
+                if event == "replay-a0":
+                    t = ("sent", s[1] + 1, s[2] + 1)
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "submit-a0 -> replay-a0:"):
+            check(replace(spec, edges=resend))
+
+    def test_contract_switch_keeps_schema_and_unique_docs(self):
+        spec = next(m for m in specs() if m.name == "contract")
+
+        def mutate_schema(s):
+            for event, t in spec.edges(s):
+                if event == "switch":
+                    t = (t[0], t[1], t[2], t[3] + 1, t[4], t[5])
+                yield event, t
+
+        with self.assertRaises(Counterexample):
+            check(replace(spec, edges=mutate_schema))
+
+    def test_read_failure_is_not_an_empty_result(self):
+        spec = next(m for m in specs() if m.name == "read-state")
+
+        def empty_failure(s):
+            for event, t in spec.edges(s):
+                if event == "fail":
+                    t = ("loaded", 0)
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "fail:"):
+            check(replace(spec, edges=empty_failure))
+
+    def test_detail_advance_and_failure_clear_old_payload(self):
+        spec = next(m for m in specs() if m.name == "detail-view")
+
+        def keep_old(s):
+            for event, t in spec.edges(s):
+                if event in ("advance", "fail"):
+                    t = (t[0], s[1], t[2], t[3])
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "advance:"):
+            check(replace(spec, edges=keep_old))
+
+    def test_slot_release_with_pending_work_must_wake(self):
+        spec = next(m for m in specs() if m.name == "wake")
+
+        def silent(s):
+            for event, t in spec.edges(s):
+                if event == "yield":
+                    t = ("free", s[1], "none")
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "yield:"):
+            check(replace(spec, edges=silent))

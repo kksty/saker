@@ -40,24 +40,12 @@ const pendingArg = argv.includes('--pending');
 const realCountsArg = argv.includes('--real-counts');
 const twoGoalsArg = argv.includes('--two-goals');
 const pauseArg = argValue('pause');
-const appendGoalArg = argValue('append-goal');
 const PAUSE_COPY = {
   restart_pause: '控制面重启：对账后自动恢复；若仍暂停，确认现场后点「继续项目」',
   unrecorded: '暂停原因未记录：确认现场后点「继续项目」',
   manual_pause: '操作员暂停',
 };
 if (pauseArg && !PAUSE_COPY[pauseArg]) throw Error('bad --pause: ' + pauseArg);
-if (appendGoalArg && !PAUSE_COPY[appendGoalArg]) throw Error('bad --append-goal: ' + appendGoalArg);
-const appendResumedArg = argv.includes('--append-resumed');
-if (appendResumedArg) {
-  if (!appendGoalArg) throw Error('--append-resumed needs --append-goal');
-  if (appendGoalArg !== 'restart_pause') throw Error('--append-resumed only models a restart pause');
-}
-const PAUSE_LABEL = {
-  restart_pause: '平台重启后自动恢复未完成',
-  unrecorded: '暂停原因未记录',
-  manual_pause: '人工暂停',
-};
 const probeArg = argValue('probe');
 const clickArg = argValue('click');
 const partialFactArg = argv.includes('--partial-fact');
@@ -798,7 +786,6 @@ function api(url) {
         actions: [
           { id: 'pause', enabled: false, reason_code: 'already_paused', reason: '项目已暂停' },
           { id: 'resume', enabled: true, reason_code: 'paused_manual', reason: '人工暂停：继续会重新派发待办意图' },
-          { id: 'append_goal', enabled: true, reason_code: 'ok', reason: '追加一个新目标并继续（不改动已达成目标的完成收据）' },
         ],
         notes: [],
       },
@@ -832,7 +819,7 @@ function api(url) {
         board.project_actions = { ...board.project_actions,
           state: { paused: true, kind: pauseArg, reason },
           actions: board.project_actions.actions.map(action => action.id === 'resume'
-            ? { ...action, enabled: true, reason_code: appendGoalArg ? 'nothing_to_continue' : action.reason_code }
+            ? { ...action, enabled: true }
             : action) };
       }
       return board
@@ -907,25 +894,6 @@ function api(url) {
                 ...(!fail ? [{ name: 'Content-Disposition', value: 'attachment; filename=saker-fixture-graph-v1.json' }] : []),
               ],
               body: Buffer.from(JSON.stringify(payload)).toString('base64') });
-            return;
-          }
-          if (appendGoalArg && url.pathname.endsWith('/api/project/append-goal')) {
-            assert.equal(request.method, 'POST', 'append-goal capture needs a POST');
-            body = Buffer.from(JSON.stringify({
-              goal: { id: 'g_fixture_append', statement: '离线示例：在示例环境复现一次只读越权并留下原始响应',
-                start: '上一目标已完成：示例门户与一个测试账号已确认', met: false, revision: 1,
-                created_at: at, updated_at: at },
-              created: true, resumed: appendResumedArg, resumed_from: appendResumedArg ? appendGoalArg : '',
-              decider_woken: appendResumedArg, decider_paused: !appendResumedArg,
-              paused_before: true, pause_kind_before: appendGoalArg,
-              paused_after: !appendResumedArg, pause_kind_after: appendResumedArg ? 'running' : appendGoalArg,
-              pause_reason: PAUSE_COPY[appendGoalArg], retryable: false,
-              note: appendResumedArg
-                ? '项目此前因控制面重启而暂停、自动恢复未完成，已按本次显式操作追加目标并恢复派发；旧目标的完成收据保持不变。'
-                : '项目仍处于暂停：本次没有改动暂停状态，旧目标的完成收据保持不变。',
-            }));
-            await call('Fetch.fulfillRequest', { requestId, responseCode: 200,
-              responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: body.toString('base64') });
             return;
           }
           assert.equal(request.method, 'GET', 'gallery may only read fixture APIs');
@@ -1196,64 +1164,6 @@ function api(url) {
         })()`);
         assert.ok(clicked, 'click target not found: ' + clickArg);
         await pause(300);
-      }
-      if (appendGoalArg && id === 'graph-map') {
-        const more = await evaluate(`(() => {
-          const b = document.querySelector('button[aria-label="更多项目操作"]');
-          if (!b) return false;
-          b.click();
-          return true;
-        })()`);
-        assert.ok(more, '更多项目操作 not found');
-        await pause(300);
-        const opened = await evaluate(`(() => {
-          const b = [...document.querySelectorAll('button')]
-            .find(x => (x.textContent || '').includes('追加目标并继续') && !x.closest('[data-testid="append-goal-dialog"]'));
-          if (!b) return false;
-          b.click();
-          return true;
-        })()`);
-        assert.ok(opened, 'append-goal entry not found (project must be parked with nothing to continue)');
-        await pause(400);
-        const filled = await evaluate(`(() => {
-          const dialog = document.querySelector('[data-testid="append-goal-dialog"]');
-          const areas = dialog ? dialog.querySelectorAll('textarea') : [];
-          if (!areas.length) return false;
-          const el = areas[areas.length - 1];
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(el, '离线示例：复读一次只读越权并留下原始响应与时间');
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          return true;
-        })()`);
-        assert.ok(filled, 'append-goal statement field not found');
-        await pause(200);
-        const submitted = await evaluate(`(() => {
-          const dialog = document.querySelector('[data-testid="append-goal-dialog"]');
-          const b = dialog && [...dialog.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '追加目标并继续');
-          if (!b) return false;
-          b.click();
-          return true;
-        })()`);
-        assert.ok(submitted, 'append-goal submit not found');
-        let outcome = false;
-        for (let i = 0; i < 60 && !outcome; i++) {
-          outcome = await evaluate(`Boolean(document.querySelector('[data-testid="append-goal-success"]'))`);
-          if (!outcome) await pause(100);
-        }
-        assert.ok(outcome, 'append-goal outcome did not render');
-        await pause(250);
-        const lineNeedle = appendResumedArg ? '已恢复派发' : '项目仍在暂停';
-        const line = await evaluate(`(() => {
-          const row = document.querySelector('[data-testid="append-goal-success"]');
-          const span = row && [...row.querySelectorAll('span')].find(s => (s.textContent || '').includes(${JSON.stringify(lineNeedle)}));
-          const r = span && span.getBoundingClientRect();
-          return { text: span ? span.textContent.trim() : null, w: r ? Math.round(r.width) : null,
-            h: r ? Math.round(r.height) : null, scrollW: span ? span.scrollWidth : null,
-            clientW: span ? span.clientWidth : null };
-        })()`);
-        console.log('APPEND ' + JSON.stringify(line));
-        assert.ok(line.text && line.text.includes(PAUSE_LABEL[appendGoalArg]),
-          'outcome line does not name the pause kind: ' + line.text);
       }
       if (probeArg) {
         const text = await evaluate(`document.querySelector(${JSON.stringify(probeArg)})?.innerText ?? ''`);
@@ -1773,7 +1683,7 @@ function api(url) {
         assert.ok(await evaluate(`document.activeElement.id === 'graph-node-evidence'
           && document.activeElement.textContent.includes('response-sample.txt')`), 'the fact header focuses its available original evidence');
       }
-      if (id === 'overview' && !clickArg && !twoGoalsArg && !realCountsArg && !appendGoalArg) {
+      if (id === 'overview' && !clickArg && !twoGoalsArg && !realCountsArg) {
         assert.ok(await evaluate(`(() => {
           document.querySelector('a[href="#overview-first-blocker"]').click();
           return document.activeElement.id === 'overview-first-blocker' && document.activeElement.innerText.includes('复核访问控制结论');

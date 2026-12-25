@@ -479,22 +479,13 @@ const CONTENT_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-const appendGoalWrites = [];
-let appendedGoal;
 const priorGoal = { id: 'g_prior_fixture', statement: '已完成的隔离目标', met: true, created_at: at };
 async function api(url, req) {
   const p = url.pathname;
   const q = url.searchParams;
   const method = req.method || 'GET';
   const body = req.postData ? JSON.parse(req.postData) : {};
-  if (p.endsWith('/api/project/append-goal') && method === 'POST') {
-    appendGoalWrites.push(body);
-    appendedGoal ||= { id: 'g_append_fixture', statement: body.statement, met: false, created_at: at };
-    if (appendGoalWrites.length === 1) return { code: 500, value: { code: 'resume_failed', error: '目标已追加，恢复失败', goal: appendedGoal, retryable: true } };
-    assert.equal(body.idempotency_key, appendGoalWrites[0].idempotency_key, 'reload must retain the original operation');
-    return { goal: appendedGoal, created: false, resumed: true, resumed_from: 'manual_pause', decider_woken: true, decider_paused: false, paused_before: true, paused_after: false, pause_kind_before: 'manual_pause', pause_kind_after: 'running', retryable: false, note: '同一个目标已恢复继续' };
-  }
-  if (p.endsWith('/api/goals')) return { goals: appendedGoal ? [priorGoal, appendedGoal] : [priorGoal] };
+  if (p.endsWith('/api/goals')) return { goals: [priorGoal] };
 
   if (p === '/api/projects') {
     return {
@@ -772,33 +763,6 @@ const webFile = (pathname) => {
 
     await goto(pageURL + '?view=graph&case=focus', '!!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
     await waitText('快照已载');
-    await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
-    await evaluate('document.querySelector(\'button[aria-label="更多项目操作"]\').click()');
-    await wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "追加目标并继续" && b.getClientRects().length)');
-    await clickText('追加目标并继续');
-    await wait('!!document.querySelector(\'[data-testid="append-goal-dialog"]\')');
-    await setValue('[data-testid="append-goal-dialog"] textarea[rows="3"]', '隔离续发目标');
-    await clickTextIn('[data-testid="append-goal-dialog"]', '追加目标并继续');
-    await waitText('目标已创建，但项目尚未恢复');
-    const friendlyRetry = await evaluate('!document.querySelector(\'[data-testid="append-goal-dialog"]\').innerText.includes("idempotency_key")');
-    await shot('append-goal-retry-desktop.png', 1440, 1000);
-    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await wait('window.innerWidth === 390');
-    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    await shot('append-goal-retry-mobile.png', 390, 844);
-    await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await evaluate('window.__appendReloadPending = true');
-    await call('Page.reload');
-    await wait('window.__appendReloadPending !== true && !!document.querySelector("nav[aria-label=\\"项目导航\\"]")');
-    await wait('!!document.querySelector(\'button[aria-label="更多项目操作"]\')');
-    await evaluate('document.querySelector(\'button[aria-label="更多项目操作"]\').click()');
-    await wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "追加目标并继续" && b.getClientRects().length)');
-    await clickText('追加目标并继续');
-    await wait('document.querySelector(\'[data-testid="append-goal-dialog"] textarea[rows="3"]\')?.value === "隔离续发目标"');
-    await clickTextIn('[data-testid="append-goal-dialog"]', '重试继续');
-    await wait('!!document.querySelector(\'[data-testid="append-goal-success"]\')');
-    check('追加目标部分成功后刷新仍恢复同一提交，默认反馈不暴露协议术语', friendlyRetry && appendGoalWrites.length === 2 && appendGoalWrites[0].idempotency_key === appendGoalWrites[1].idempotency_key, '一次目标、同一操作身份、可安全继续', { friendlyRetry, writes: appendGoalWrites.length });
-    await clickTextIn('[data-testid="append-goal-dialog"]', '完成');
     await clickTextIn('nav[aria-label="项目导航"]', '意图');
     await wait(`document.querySelector('main h1')?.textContent === '意图'`);
     await clickTextIn('nav[aria-label="项目导航"]', '焦点');
