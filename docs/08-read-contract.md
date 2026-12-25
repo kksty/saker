@@ -292,7 +292,7 @@ go test ./internal/retrieval -count=1 -timeout 180s
 
 ## 7. 基线（full 模式，2026-12-26）
 
-快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**32,117 B**，SHA-256 `f0c49eff5a331e63177cbec5dd21325ae8c2e003de43ac5a853a000ec0a50a54`，`schema=saker-read-contract/1`，`mode=full`；layered 快照 **12,598 B**，SHA-256 `611cac4114ea40b8d08b75b69788bbeaa555a59a7b81bf34bd05c2ffea78be0b`。环境：2026-12-26 工作树的 Saker 与 harness `saker/fixes` 同批变更（提交 hash 待提交后记）。`node scripts/check-docs.mjs` → 36 篇 / 417 链接 / 0 问题。
+快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**32,117 B**，SHA-256 `f0c49eff5a331e63177cbec5dd21325ae8c2e003de43ac5a853a000ec0a50a54`，`schema=saker-read-contract/1`，`mode=full`；layered 快照 **12,598 B**，SHA-256 `611cac4114ea40b8d08b75b69788bbeaa555a59a7b81bf34bd05c2ffea78be0b`。环境：2026-12-26 工作树的 Saker 与 harness `saker/fixes` 同批变更；Saker 提交 `0dd8c220` / `7395a66e` / `d4811289`，harness 提交 `d34b109f`。`node scripts/check-docs.mjs` → 36 篇 / 417 链接 / 0 问题。
 
 | 工具 | verb | 描述字节 | 描述 SHA-256 | CLI flags（快照/CLI 一致） | 分页能力 |
 | --- | --- | ---: | --- | --- | --- |
