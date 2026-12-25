@@ -219,9 +219,6 @@ func TestP4RealModelReadTools(t *testing.T) {
 		label = "C"
 	}
 	exclude := strings.TrimSpace(os.Getenv("P4_EXCLUDE"))
-	if exclude == "" {
-		exclude = "benchmark"
-	}
 	runs := 1
 	if raw := strings.TrimSpace(os.Getenv("P4_RUNS")); raw != "" {
 		var n int
@@ -504,7 +501,7 @@ func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string, options ...
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	env := append([]string{"CYBER_EXCLUDE_TOOLS=" + exclude}, opts.extraEnv...)
+	env := append(p4HarnessEnv(exclude), opts.extraEnv...)
 	harness, err := host.Start(ctx, host.Config{
 		Bin: bin, NodeBin: scan, Dir: root, Args: []string{"--config", config}, Env: env,
 		DropEnvPrefixes: []string{"CYBER_", "SAKER_CONSOLE_TOKEN", "SAKER_AGENT_TOKEN"},
@@ -564,6 +561,25 @@ func newP4Env(t *testing.T, modelBaseURL, modelName, exclude string, options ...
 		_ = os.RemoveAll(root)
 	}
 	return &e2eEnv{t: t, ctx: ctx, p: p, h: h, k: k, gateway: &e2eGateway{}}, root, cleanup
+}
+
+// p4HarnessEnv selects the embedded role contract explicitly. CYBER_EXCLUDE_TOOLS
+// is only for tool names (subagent/ioa/sakerread); a legacy "benchmark" entry is
+// dropped instead of being mistaken for the role switch.
+func p4HarnessEnv(exclude string) []string {
+	env := []string{"CYBER_AGENT_ROLE=embedded"}
+	tools := make([]string, 0)
+	for _, part := range strings.Split(exclude, ",") {
+		name := strings.TrimSpace(part)
+		if name == "" || strings.EqualFold(name, "benchmark") {
+			continue
+		}
+		tools = append(tools, name)
+	}
+	if len(tools) > 0 {
+		env = append(env, "CYBER_EXCLUDE_TOOLS="+strings.Join(tools, ","))
+	}
+	return env
 }
 
 func p4WaitRun(p *project.Project, runID string, timeout time.Duration) (model.Run, bool) {

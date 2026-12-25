@@ -1011,7 +1011,6 @@ type Run struct {
 	ProfileSource            string                 `json:"profile_source,omitempty"`
 	Usage                    Usage                  `json:"usage,omitempty"`
 	UsageSource              string                 `json:"usage_source,omitempty"`
-	EvalModelHash            uint64                 `json:"eval_model_hash,omitempty"`
 	EvalRounds               int                    `json:"eval_rounds,omitempty"`
 	EvalMaxRounds            int                    `json:"eval_max_rounds,omitempty"`
 	EvalPass                 *bool                  `json:"eval_pass,omitempty"`

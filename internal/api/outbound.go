@@ -477,6 +477,12 @@ func (s *Server) replayOutgoing(out outgoingMessage) (model.Message, bool, error
 	if strings.TrimSpace(native.InReplyTo) != strings.TrimSpace(out.InReplyTo) {
 		return model.Message{}, false, store.ErrIdempotencyConflict
 	}
+	if strings.TrimSpace(native.ReplyTo) != strings.TrimSpace(out.ReplyTo) ||
+		native.Interrupt != out.Interrupt ||
+		!sameStrings(native.Chain, out.Chain) ||
+		(native.Kind == model.MessageResult) != out.TaskResult {
+		return model.Message{}, false, store.ErrIdempotencyConflict
+	}
 	now := time.Now().UTC()
 	return model.Message{
 		ID:                out.EventID,

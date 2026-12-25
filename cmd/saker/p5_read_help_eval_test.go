@@ -27,7 +27,7 @@ const (
 	p5DefaultRuns     = 5
 	p5FakeDefaultRuns = 1
 	p5DefaultTimeout  = 240 * time.Second
-	p5ExcludeTools    = "benchmark"
+	p5ExcludeTools    = ""
 
 	p5TitleLarge   = "发布前检查清单"
 	p5TitleGateway = "网关配置核对记录"
@@ -1104,7 +1104,7 @@ func p5NewRunSet(t *testing.T, kind string, fake bool, keyPresent bool) *p5RunSe
 	meta.Arms = set.Arms
 	meta.ModelVisible.StripTools = set.StripTools
 	meta.ModelVisible.ExcludeTools = set.ExcludeTools
-	meta.ModelVisible.Note = "both arms hide the model-visible bash tool definition in the recording proxy; the harness still owns bash. CYBER_EXCLUDE_TOOLS is fixed for both arms."
+	meta.ModelVisible.Note = "both arms hide the model-visible bash tool definition in the recording proxy; the harness still owns bash. Both arms run with CYBER_AGENT_ROLE=embedded; CYBER_EXCLUDE_TOOLS carries no tool exclusions in this evaluation."
 	meta.Fixtures.Dir = fixturesDir
 	meta.Fixtures.TasksSHA256 = set.TasksSHA256
 	meta.Fixtures.SkillsSHA256 = set.SkillsSHA256

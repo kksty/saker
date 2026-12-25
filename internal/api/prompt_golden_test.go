@@ -241,6 +241,7 @@ func buildGolden(t *testing.T) goldenDoc {
 			"v25 执行者接口基址（2026-12-17）：任务书的事实/焦点/意图读取改为 $SAKER_BATTLE 项目面路径，事实撤回写改为 $SAKER_AGENT 参与者面路径，并说明输入清单和 focus/graph 文件里的 *_query 与行 query 去掉 /api 后接 $SAKER_BATTLE；协作 Skill 的完整枚举与派发命令改用 $BATTLE/$API。此前裸 /api 路径容易被执行者拼到控制面根。",
 			"v26 意图组织关系与打法入口（2026-12-24）：指挥官可续读入口新增上级意图设置；意图可用 parent_intent_id 归属阶段性目标，组织关系不改变前提、验收、派发或账本可见范围；任务书打法改为 saker_playbooks 工具入口，不自动选入或列出条目，打法声明说明移入 collaborate skill。",
 			"v27 任务书瘦身（2026-12-24）：事实写入 4,376→2,026 字，长解释迁入 collaborate skill「事实写入补充」，保留声明命令、完整 schema 与六条核心规则；删除全量打法索引、旧打法声明段、上下文与回收段和独立证据段；输入指针去掉逐工具分页手册与工具名/CLI 兜底清单（由工具说明与 Skill 承载），保留查询、否定契约与工具入口；空简报合并、子任务只留产品规则。dispatch golden 8,278→4,560 字；collaborate 预算 40,960→46,080 B。",
+			"v28 审计整改（2026-12-26）：指挥官身份收束红队进攻与无动作口径（优先最短可利用链，无动作须说明为何没有更接近可利用结果的下一步）；目标定义文案与已删的 goal 写入接口对齐（只保留完成盖章与操作员要求下的 close/operator_message_id）；子任务口径统一为可做并行读取、验证与利用准备；PromptDigest 零项不再输出、未截断时不带枚举 query。",
 		},
 	}
 }
@@ -442,6 +443,56 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	if !strings.Contains(commander.Prompt, "## 任务文档\n对 10.0.0.0/24 拿到管理员权限。") {
 		t.Fatal("commander golden lost the task document body")
 	}
+}
+
+func TestPromptGoldenRedTeamAndGoalContract(t *testing.T) {
+	raw, err := os.ReadFile(promptGoldenPath)
+	if err != nil {
+		t.Fatalf("read golden: %v", err)
+	}
+	var doc goldenDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("unmarshal golden: %v", err)
+	}
+	commander := scenarioByID(t, doc, "commander")
+	for _, want := range []string{
+		"红队项目的进攻组织者", "优先最短可利用链", "推进立足点、提权、横向与可验证影响",
+		"须说明为何没有更接近可利用结果的下一步",
+		"目标由操作员定义并维护验收口径", "指挥官不创建或改写目标定义",
+		"goals/g_x/complete", "operator_message_id",
+	} {
+		if !strings.Contains(commander.Prompt, want) {
+			t.Fatalf("commander golden lost audit wording %q", want)
+		}
+	}
+	for _, retired := range []string{
+		"从起点到终点的路径搜索", "项目的终点目标由操作员定义",
+		"按操作员明确要求代办目标变更", "其余情况不创建、改写或关闭目标",
+	} {
+		if strings.Contains(commander.Prompt, retired) {
+			t.Fatalf("commander golden kept retired goal wording %q", retired)
+		}
+	}
+	if strings.Contains(commander.Prompt, `"prompt_digest"`) {
+		t.Fatal("empty-board commander golden still carries a zero-item prompt_digest")
+	}
+	dispatch := scenarioByID(t, doc, "dispatch")
+	subtasks := anchorByID(t, dispatch, "subtasks")
+	if !strings.Contains(subtasksSection(dispatch.Prompt, subtasks), "利用准备") {
+		t.Fatal("dispatch subtask section lost exploit-preparation wording")
+	}
+}
+
+func subtasksSection(prompt string, anchor goldenAnchor) string {
+	start := strings.Index(prompt, anchor.Marker)
+	if start < 0 {
+		return ""
+	}
+	rest := prompt[start:]
+	if next := strings.Index(rest[len(anchor.Marker):], "\n## "); next >= 0 {
+		return rest[:len(anchor.Marker)+next]
+	}
+	return rest
 }
 
 func TestPromptGoldenNoPlatformTutorial(t *testing.T) {

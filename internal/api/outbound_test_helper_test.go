@@ -27,6 +27,7 @@ func (r *postRecorder) fn(_ context.Context, req PostMessageRequest) (string, er
 		IOAMessageID: ioaID, EventID: req.EventID,
 		From: req.From, To: req.ToParticipantID, Kind: req.Kind, Text: req.Text,
 		FactRefs: req.FactRefs, InReplyTo: req.InReplyTo,
+		ReplyTo: req.ReplyTo, Interrupt: req.Interrupt, Chain: append([]string(nil), req.Chain...),
 	}
 	return ioaID, nil
 }

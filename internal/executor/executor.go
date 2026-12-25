@@ -98,7 +98,6 @@ type Event struct {
 	ID                        string          `json:"event_id,omitempty"`
 	TurnID                    string          `json:"turn_id,omitempty"`
 	TurnGeneration            int             `json:"turn_generation,omitempty"`
-	EvalModelHash             uint64          `json:"eval_model_hash,omitempty"`
 	SessionActivity           string          `json:"session_activity,omitempty"`
 	ObservationCursor         string          `json:"observation_cursor,omitempty"`
 	Native                    *tool.Artifact  `json:"-"`
@@ -257,7 +256,6 @@ type Result struct {
 	UsageMissing           int
 	UsageKnown             bool
 	UsageSource            string
-	EvalModelHash          uint64
 	EvalRounds             int
 	EvalMaxRounds          int
 	EvalPass               *bool

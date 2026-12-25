@@ -530,7 +530,6 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 		r.Tokens = res.Tokens
 		r.Usage = executor.UsageOf(res)
 		r.UsageSource = res.UsageSource
-		r.EvalModelHash = res.EvalModelHash
 		r.EvalRounds = res.EvalRounds
 		r.EvalMaxRounds = res.EvalMaxRounds
 		r.EvalPass = res.EvalPass

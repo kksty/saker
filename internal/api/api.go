@@ -169,6 +169,8 @@ type Server struct {
 	autoResumeWait map[string]string
 	dispatchWakeMu sync.Mutex
 	dispatchWake   map[string]string
+	expansionMu    sync.Mutex
+	expansionNext  time.Time
 	noticeRouteMu  sync.Mutex
 	reserved       intentReservations
 }

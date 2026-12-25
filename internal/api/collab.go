@@ -293,6 +293,7 @@ func (s *Server) afterIntentSettled(status string) {
 	if status == model.RunCanceled {
 		s.wakeForDispatchablePending()
 	}
+	s.maybeWakeForExpansionReview()
 }
 
 func (s *Server) wakeForDispatchablePending() {

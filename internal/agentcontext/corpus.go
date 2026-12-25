@@ -84,7 +84,7 @@ var Corpus = []Text{
 		Path:        "docs/04-harness-design.md",
 		Load:        Reference,
 		Audience:    "harness integration reference",
-		BudgetBytes: 58_000,
+		BudgetBytes: 60_000,
 	},
 	{
 		Path:        "docs/05-tool-contracts.md",

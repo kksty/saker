@@ -59,6 +59,7 @@ type Runner struct {
 	pendingRotate     bool
 	now               func() time.Time
 	wake              chan string
+	pendingForced     []string
 	started           bool
 	resched           chan struct{}
 	retryPending      bool
@@ -328,6 +329,29 @@ func (r *Runner) Wake(reason string) {
 	r.wakeWith(reason, nil)
 }
 
+func (r *Runner) pendingForcedSnapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.pendingForced...)
+}
+
+func (r *Runner) clearPendingForcedLocked(delivered []string) {
+	if len(delivered) == 0 || len(r.pendingForced) == 0 {
+		return
+	}
+	remove := make(map[string]bool, len(delivered))
+	for _, reason := range delivered {
+		remove[reason] = true
+	}
+	kept := r.pendingForced[:0]
+	for _, reason := range r.pendingForced {
+		if !remove[reason] {
+			kept = append(kept, reason)
+		}
+	}
+	r.pendingForced = kept
+}
+
 func (r *Runner) wakeWith(reason string, onFull func()) {
 	if r == nil {
 		return
@@ -339,6 +363,18 @@ func (r *Runner) wakeWith(reason string, onFull func()) {
 	defer r.mu.Unlock()
 	if r.paused {
 		return
+	}
+	if isForced(reason) {
+		queued := false
+		for _, pending := range r.pendingForced {
+			if pending == reason {
+				queued = true
+				break
+			}
+		}
+		if !queued {
+			r.pendingForced = append(r.pendingForced, reason)
+		}
 	}
 	select {
 	case r.wake <- reason:
@@ -692,10 +728,43 @@ const wakeDeadline = "deadline"
 
 const wakeDispatchFailed = "dispatch_failed"
 
+// WakeExpansionReview is a rate-limited wake for an open goal with explicit
+// free capacity and no unclaimed existing work. It asks the commander whether
+// to expand; it never dispatches or fills slots on its own.
+const WakeExpansionReview = "expansion_review"
+
 func isForced(reason string) bool {
 	return reason == "operator" || reason == "manual" || reason == "hint" || reason == "idle" ||
 		reason == wakeHandoffContinue || reason == wakeRestart || reason == wakeDeadline ||
-		reason == wakeRetry || reason == wakeDispatchFailed
+		reason == wakeRetry || reason == wakeDispatchFailed || reason == WakeExpansionReview
+}
+
+func controlWake(reason string) bool {
+	switch reason {
+	case wakeDispatchFailed, wakeDeadline, wakeRetry, WakeExpansionReview:
+		return true
+	}
+	return false
+}
+
+func forcedControlReason(reason, deadlineDetail string) (string, string) {
+	switch reason {
+	case wakeHandoffContinue:
+		return "handoff_continue", "交接轮已写回笔记，下一轮会核对笔记与当前账本"
+	case wakeRestart:
+		return "restart_recovery", "控制面重启后自动恢复：核对断点与当前账本后继续"
+	case wakeDeadline:
+		return "commander_deadline", deadlineDetail
+	case wakeRetry:
+		return "retry", "上一轮判断没有完成交付，退避后自动重试"
+	case wakeDispatchFailed:
+		return "dispatch_failed", "一次自动派发未能启动，需要判断重试、换节点或停放"
+	case WakeExpansionReview:
+		return WakeExpansionReview, "开放目标且当前有空闲并发槽，没有未承接的已有意图；评估是否需要扩展下一步。只是评估：不自动派发，也不要求填满空槽；没有更接近可利用结果的下一步就写明原因"
+	case "operator", "manual", "hint", "idle":
+		return "explicit_wake", "操作员明确请求一次全局判断"
+	}
+	return "", ""
 }
 
 func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
@@ -969,6 +1038,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.mu.Unlock()
 	}()
 	force = force || isForced(wake)
+	forcedPending := r.pendingForcedSnapshot()
 	if !force && !r.needsAttention() {
 		r.setActivity("idle", "目标与意图已收口，自动休眠；新增工作或人工唤醒后再决策")
 		return nil
@@ -1042,25 +1112,39 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	heartbeat := len(d.Attention) == 0
 	code, detail := "supervision", "需要检查未被局部承接的运行状态"
 	if force {
-		code, detail = "explicit_wake", "操作员明确请求一次全局判断"
-		switch wake {
-		case wakeHandoffContinue:
-			code, detail = "handoff_continue", "交接轮已写回笔记，下一轮会核对笔记与当前账本"
-		case wakeRestart:
-			code, detail = "restart_recovery", "控制面重启后自动恢复：核对断点与当前账本后继续"
-		case wakeDeadline:
-			code, detail = "commander_deadline", deadlineDetail
-		case wakeRetry:
-			code, detail = "retry", "上一轮判断没有完成交付，退避后自动重试"
-		case wakeDispatchFailed:
-			code, detail = "dispatch_failed", "一次自动派发未能启动，需要判断重试、换节点或停放"
+		code, detail = forcedControlReason(wake, deadlineDetail)
+		if code == "" {
+			code, detail = "explicit_wake", "操作员明确请求一次全局判断"
 		}
 	}
-	if len(d.Attention) == 0 {
-		d.Attention = []store.AttentionReason{{Code: code, Kind: "control", Detail: detail}}
-	} else if force && (wake == wakeDispatchFailed || wake == wakeDeadline || wake == wakeRetry) {
-		d.Attention = append(d.Attention, store.AttentionReason{Code: code, Kind: "control", Detail: detail})
+	var control []store.AttentionReason
+	addControl := func(c, detail string) {
+		if c == "" {
+			return
+		}
+		for _, existing := range control {
+			if existing.Code == c {
+				return
+			}
+		}
+		control = append(control, store.AttentionReason{Code: c, Kind: "control", Detail: detail})
 	}
+	if len(d.Attention) == 0 {
+		addControl(code, detail)
+	} else if force && controlWake(wake) {
+		addControl(code, detail)
+	}
+	for _, pending := range forcedPending {
+		if pending == wake {
+			continue
+		}
+		if len(attention.Reasons) > 0 && !controlWake(pending) {
+			continue
+		}
+		pc, pd := forcedControlReason(pending, deadlineDetail)
+		addControl(pc, pd)
+	}
+	d.Attention = append(d.Attention, control...)
 	r.mu.Unlock()
 	r.setActivity("board", "读图谱，整理本轮输入")
 
@@ -1226,6 +1310,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			d.Error = "模型调用已结束，但保存事件交付进度失败：" + checkpointErr.Error()
 		} else {
 			d.AttentionDelivered = true
+			r.clearPendingForcedLocked(forcedPending)
 		}
 	}
 	if !d.AttentionDelivered {

@@ -120,7 +120,7 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 	if got[0].From != collab.ParticipantID(b.ID) || got[0].FromTitle != "发送意图" || got[0].Text != "离线第一条" {
 		t.Fatalf("sender attribution = %+v", got[0])
 	}
-	if got[1].InReplyTo != "m-saved-1" || got[1].Status != "saved" {
+	if got[1].InReplyTo != "e-m-saved-1" || got[1].ReplyTo != "m-saved-1" || got[1].Status != "saved" {
 		t.Fatalf("reply edge = %+v", got[1])
 	}
 	after, err := h.nativeInbox(k, participant, "m-saved-1")

@@ -1087,13 +1087,17 @@ func (x *LLMProbeRequest) GetProxy() string {
 }
 
 type LLMProbeResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	Provider      string                 `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
-	Model         string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
-	LatencyMs     int64                  `protobuf:"varint,4,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
-	Reply         string                 `protobuf:"bytes,5,opt,name=reply,proto3" json:"reply,omitempty"`
-	Error         string                 `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Ok       bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Provider string                 `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
+	// The model the caller requested. It stays present even when the endpoint
+	// reports no served identity.
+	Model     string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	LatencyMs int64  `protobuf:"varint,4,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
+	Reply     string `protobuf:"bytes,5,opt,name=reply,proto3" json:"reply,omitempty"`
+	Error     string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	// The model identity reported by the endpoint response, when any.
+	ServedModel   string `protobuf:"bytes,7,opt,name=served_model,json=servedModel,proto3" json:"served_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1166,6 +1170,13 @@ func (x *LLMProbeResult) GetReply() string {
 func (x *LLMProbeResult) GetError() string {
 	if x != nil {
 		return x.Error
+	}
+	return ""
+}
+
+func (x *LLMProbeResult) GetServedModel() string {
+	if x != nil {
+		return x.ServedModel
 	}
 	return ""
 }
@@ -1569,7 +1580,7 @@ const file_types_config_proto_rawDesc = "" +
 	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x04 \x01(\tR\x06apiKey\x12\x14\n" +
 	"\x05model\x18\x05 \x01(\tR\x05model\x12\x14\n" +
-	"\x05proxy\x18\x06 \x01(\tR\x05proxy\"\x9d\x01\n" +
+	"\x05proxy\x18\x06 \x01(\tR\x05proxy\"\xc0\x01\n" +
 	"\x0eLLMProbeResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x14\n" +
@@ -1577,7 +1588,8 @@ const file_types_config_proto_rawDesc = "" +
 	"\n" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x14\n" +
 	"\x05reply\x18\x05 \x01(\tR\x05reply\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"n\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\x12!\n" +
+	"\fserved_model\x18\a \x01(\tR\vservedModel\"n\n" +
 	"\x10ListModelsResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1c\n" +
 	"\tsupported\x18\x02 \x01(\bR\tsupported\x12\x16\n" +

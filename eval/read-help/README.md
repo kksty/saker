@@ -70,7 +70,7 @@
 ## 控制变量与边界
 
 - **两臂只差 `SAKER_READ_HELP=full|layered`**：同一模型/网关、同一 `P5_MODEL`/`P5_UPSTREAM`、同一题目/夹具、同一冻结 Skill、同一采样次数、同一工具可见性控制。`full` 是现状 6 工具、无 `saker_help`、`saker_facts` 长描述；`layered` 是 7 工具（多 `saker_help`）、`saker_facts` 短常驻、其余工具定义不变（由 help 任务的实现与测试保证）。
-- **两臂都隐藏模型可见的 `bash` 工具定义**：在记录代理转发前从 `tools` 数组删除 `bash`（P4 E 同款控制；harness 仍持有 bash）。这是“强制原生读路径”的评估控制，**不是产品开关**，不能推出产品应禁用 bash。`CYBER_EXCLUDE_TOOLS` 两臂固定 `benchmark`。其余 harness 工具（如文件读写、`subagent`、`web_search` 等）在两臂保持同样可见；它们不是被禁止的，记录在 `tool_calls.other`/`tool_calls.log` 里，人工复核时检查是否绕开原生读路径。
+- **两臂都隐藏模型可见的 `bash` 工具定义**：在记录代理转发前从 `tools` 数组删除 `bash`（P4 E 同款控制；harness 仍持有 bash）。这是“强制原生读路径”的评估控制，**不是产品开关**，不能推出产品应禁用 bash。两臂固定 `CYBER_AGENT_ROLE=embedded`；`CYBER_EXCLUDE_TOOLS` 不再用它排除 benchmark 角色契约。其余 harness 工具（如文件读写、`subagent`、`web_search` 等）在两臂保持同样可见；它们不是被禁止的，记录在 `tool_calls.other`/`tool_calls.log` 里，人工复核时检查是否绕开原生读路径。
 - **新增边界题另加题面约束**：要求“只依据只读工具的实际返回，不要调用 shell/HTTP 或读取其他原件”。这是对 blocked/跨页等边界题的明确任务边界，两臂相同；`tool_calls.bash > 0` 仍记 `bash_calls` 异常并在人工复核中单列，不把该 run 的答案当作原生读路径证据。
 - **会话读与生产一致**：P5 把进程内 hub 包上生产同款 `withConsoleAuth`，使执行者令牌在项目基址 `/p/<id>/api` 上拿到参与者身份，从而触发会话读投影（`saker_facts` 对已撤回行返回 withheld 占位、`saker_focus`/`saker_readiness` 脱敏）。P2/P4 历史 run 的测试 hub 没有包这层，所以**不能把 P5 的 token/轮次与 P2/P4 直接混比**；这也解释了为什么 `withdrawn-state` 在 P5 里能看到真实的 withheld 状态。
 - 合成项目、合成事实/长文档/证据 ID；没有真实目标、没有写账本、没有网络扫描。`saker_help` 与读工具都只读。
@@ -210,7 +210,7 @@ python -m unittest discover -s eval/read-help -p 'test_*.py' -v
 
 ### 真实 A/B（2026-12-14 已运行）
 
-- **配置**：`deepseek-v4.1-flash` / OpenCode Go；`P5_RUNS=5`、`P5_RUN_LABEL=real1`、`P5_KEY_FILE` + `P5_KEY_FILE_2`；每 run 新隔离实例；两臂只差 `SAKER_READ_HELP=full|layered`，均隐藏模型可见 `bash`、`CYBER_EXCLUDE_TOOLS=benchmark`、同一冻结 Skill。输出 `D:\code\saker\.tmp\p5-read-help\real-20261214-152143-real1\`；耗时 23:21:43–23:39:06（+08），整轮 **1042.83 s**。
+- **配置**：`deepseek-v4.1-flash` / OpenCode Go；`P5_RUNS=5`、`P5_RUN_LABEL=real1`、`P5_KEY_FILE` + `P5_KEY_FILE_2`；每 run 新隔离实例；两臂只差 `SAKER_READ_HELP=full|layered`，均隐藏模型可见 `bash`、使用同一冻结 Skill。该轮当时用 `CYBER_EXCLUDE_TOOLS=benchmark` 排除基准契约；该开关已退役，当前两臂改为 `CYBER_AGENT_ROLE=embedded`。输出 `D:\code\saker\.tmp\p5-read-help\real-20261214-152143-real1\`；耗时 23:21:43–23:39:06（+08），整轮 **1042.83 s**。
 - **数量/状态**：**30/30 `done`**；无 failed/timeout；无重跑（样本未缩水）；`upstream_error_count` 合计 1（`layered/large-fact/r4` 一次 `context canceled`，run 仍 `done` 且答案完整；按 §5.4 计有效、不重跑）；`score.py` anomalies 仅 `upstream_errors: 1`，无 contract/scoring/marker/trace 来源异常。
 - **人工复核**：30/30 逐条复核，**30/30 correct**，manual misreads 0，auto/manual 一致 30/30；`scored/review.md`、`manual_review.json`、`scored/runs_scored.jsonl` 已生成。3 个离群 run 均判 correct 且为环境探索/过度核对（详情见下），**不是契约误读，也不计为 layered 的收益**。人工判定优先于自动判定。
 - **模型可见面**：两臂各 15/15 `collab_skill_loaded=true`；`bash_visible=0`、`bash` 调用 0；`full` 15/15 无 `saker_help`、`layered` 15/15 有 `saker_help`；`facts` 描述 2556 → 1205 B；`tool_defs_wire_bytes` 15,818 → 15,066；描述合计 9,456 → 8,392；两臂契约一致。

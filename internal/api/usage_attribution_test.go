@@ -17,13 +17,13 @@ func (evalAttribExec) Run(_ context.Context, _ executor.Request, emit func(execu
 	emit(executor.Event{Kind: executor.KindSession, SessionID: "sess-eval", Text: "model"})
 	emit(executor.Event{Kind: executor.KindStatus, State: "eval_end", EvalRound: 2, EvalMaxRounds: 3, EvalPass: executor.BoolPtr(true)})
 	emit(executor.Event{Kind: executor.KindTurnEnd, SessionID: "sess-eval", StopReason: "completed",
-		Tokens: 1160, InputTokens: 1050, OutputTokens: 110, UsageRequests: 2, EvalModelHash: 42,
+		Tokens: 1160, InputTokens: 1050, OutputTokens: 110, UsageRequests: 2,
 		OK: executor.BoolPtr(true)})
 	return executor.Result{
 		ExitCode: 0, StopReason: "completed",
 		Tokens: 1160, InputTokens: 1050, OutputTokens: 110, UsageRequests: 2, UsageKnown: true,
-		UsageSource:   executor.UsageFromTurnFinal,
-		EvalModelHash: 42, EvalRounds: 2, EvalMaxRounds: 3,
+		UsageSource: executor.UsageFromTurnFinal,
+		EvalRounds:  2, EvalMaxRounds: 3,
 	}, nil
 }
 
@@ -46,8 +46,8 @@ func TestUsageBreakdownCountsEvaluatorInsideTheTurnOnce(t *testing.T) {
 	if run.UsageSource != executor.UsageFromTurnFinal {
 		t.Fatalf("usage source = %q, want turn_final", run.UsageSource)
 	}
-	if run.EvalModelHash != 42 || run.EvalRounds != 2 || run.EvalMaxRounds != 3 {
-		t.Fatalf("evaluator attribution = hash %d rounds %d/%d", run.EvalModelHash, run.EvalRounds, run.EvalMaxRounds)
+	if run.EvalRounds != 2 || run.EvalMaxRounds != 3 {
+		t.Fatalf("evaluator attribution = rounds %d/%d", run.EvalRounds, run.EvalMaxRounds)
 	}
 	if run.Tokens != 1160 || run.Usage.TotalTokens != 1160 || !run.Usage.Known {
 		t.Fatalf("run usage = %+v tokens=%d", run.Usage, run.Tokens)

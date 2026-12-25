@@ -70,10 +70,8 @@ func TestPromptDigestLabelsTopNAndPointsAtCompleteEnumeration(t *testing.T) {
 		cut   bool
 	}{
 		{"pending_frontier", 20, 45, true},
-		{"recent_findings", 0, 0, false},
 		{"recent_notes", 20, 60, true},
 		{"goals.open", 1, 1, false},
-		{"goals.needs_review", 0, 0, false},
 	}
 	for _, c := range cases {
 		got, ok := byList[c.list]
@@ -82,6 +80,11 @@ func TestPromptDigestLabelsTopNAndPointsAtCompleteEnumeration(t *testing.T) {
 		}
 		if got.Shown != c.shown || got.Total != c.total || got.Cut != c.cut {
 			t.Fatalf("%s digest = %+v, want shown=%d total=%d cut=%v", c.list, got, c.shown, c.total, c.cut)
+		}
+	}
+	for _, zero := range []string{"recent_findings", "goals.needs_review", "waiting_intents", "running_intents", "done_intents"} {
+		if _, ok := byList[zero]; ok {
+			t.Fatalf("digest kept zero-item list %q: %+v", zero, d.Bounded)
 		}
 	}
 
@@ -126,5 +129,52 @@ func TestPromptDigestCountsEveryPendingIntentOnce(t *testing.T) {
 	}
 	if got := byList["pending_frontier"]; got.Shown != 3 || got.Total != 3 {
 		t.Fatalf("pending_frontier digest = %+v, want all pending intents included once", got)
+	}
+}
+
+func TestPromptDigestZeroBoardIsOmittedAndUncutBoardHasNoQueries(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	empty := ForPrompt(Build(st, 20))
+	if empty.PromptDigest != nil {
+		t.Fatalf("empty board still carries prompt_digest: %+v", empty.PromptDigest)
+	}
+	raw, err := json.Marshal(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "prompt_digest") || strings.Contains(string(raw), "bounded_lists") {
+		t.Fatalf("empty prompt board leaked zero-item digest/query fields: %s", raw)
+	}
+
+	if _, err := st.CreateIntent(model.Intent{Title: "唯一待派意图"}); err != nil {
+		t.Fatal(err)
+	}
+	one := ForPrompt(Build(st, 20))
+	if one.PromptDigest == nil {
+		t.Fatal("board with a real row lost its bounded-list digest")
+	}
+	d := one.PromptDigest
+	if len(d.Bounded) != 1 || d.Bounded[0].List != "pending_frontier" || d.Bounded[0].Cut {
+		t.Fatalf("one-row digest = %+v, want only the uncut pending_frontier row", d.Bounded)
+	}
+	if d.IntentsQuery != "" || d.FactsQuery != "" || d.ChangesQuery != "" || d.GraphQuery != "" || d.FocusQuery != "" {
+		t.Fatalf("uncut digest carries enumeration queries that nothing was cut from: %+v", d)
+	}
+	apiJSON, err := json.Marshal(one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, omitted := range []string{"intents_query", "facts_query", "changes_query", "graph_query", "focus_query"} {
+		if strings.Contains(string(apiJSON), `"`+omitted+`"`) {
+			t.Fatalf("uncut digest still serialized zero-item query %q: %s", omitted, apiJSON)
+		}
+	}
+	if !strings.Contains(d.Note, "摘要") || strings.Contains(d.Note, "下面的 query") {
+		t.Fatalf("uncut digest note still points at absent queries: %q", d.Note)
 	}
 }

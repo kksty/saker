@@ -623,6 +623,29 @@ func TestCLIBoardCapacityWithoutFreeAndUnjudgedFrontier(t *testing.T) {
 	}
 }
 
+func TestCLIBoardPrintsInstanceCapacity(t *testing.T) {
+	instanceLimit, instanceRunning, instanceFree := 5, 3, 2
+	view := board.View{
+		GeneratedAt: cliTestTime(),
+		Capacity: &board.Capacity{
+			Limit: 4, Running: 1, Free: intPtr(3),
+			InstanceLimit: &instanceLimit, InstanceRunning: &instanceRunning, InstanceFree: &instanceFree,
+		},
+	}
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/board"): cliBoardJSON(t, view)})
+	out, errOut, code := runCLITest(t, srv, "board")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	capLine := cliFindLine(t, out, "type=capacity\t")
+	want := "type=capacity\tlimit=4\trunning=1\tfree=3\tinstance_limit=5\tinstance_running=3\tinstance_free=2"
+	if capLine != want {
+		t.Fatalf("capacity row = %q, want %q", capLine, want)
+	}
+}
+
+func intPtr(v int) *int { return &v }
+
 func cliGoalItems(prefix string, n int) []board.GoalItem {
 	items := make([]board.GoalItem, 0, n)
 	for i := 0; i < n; i++ {

@@ -41,7 +41,12 @@ func expectRound(t *testing.T, obs *wakeObserver, what, wake string, wantPrompt 
 	t.Helper()
 	select {
 	case got := <-obs.rounds:
-		if wake != "" && got.wake != wake {
+		// After a watchdog settle, routeAndDeliver may emit the generic ledger
+		// wake while the watchdog wake is queued behind it. Both coalesce into
+		// this round; the unowned_result attention asserted below is the
+		// substantive contract.
+		sameCause := got.wake == wake || (wake == "watchdog" && got.wake == "ledger")
+		if wake != "" && !sameCause {
 			t.Fatalf("%s round wake = %q, want %q", what, got.wake, wake)
 		}
 		for _, want := range wantPrompt {

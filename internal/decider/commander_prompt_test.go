@@ -51,7 +51,7 @@ func TestCommanderDispatchFieldsDescribeNextActionAndAcceptance(t *testing.T) {
 func TestCommanderRoundPromptFramesIntentAsSearchSegment(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
-		"把项目当作从起点到终点的路径搜索",
+		"项目是通往任务文档目标的攻击链搜索",
 		"事实/意图图支持长链路",
 		"每一步产出的事实可以成为下一步挂载的前提",
 		"意图粒度由你选",
@@ -72,9 +72,15 @@ func TestCommanderRoundPromptFramesIntentAsSearchSegment(t *testing.T) {
 
 func TestCommanderPromptPreservesOperatorAuthorityOverGoalChanges(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
-	if !strings.Contains(p, "项目的终点目标由操作员定义") ||
-		!strings.Contains(p, "按操作员明确要求代办目标变更时，保留该条消息的出处") {
-		t.Fatal("commander prompt must preserve the operator decision and its provenance")
+	if !strings.Contains(p, "目标由操作员定义并维护验收口径") ||
+		!strings.Contains(p, "指挥官不创建或改写目标定义") ||
+		!strings.Contains(p, "仅当操作员明确要求时，指挥官可引用其消息 `operator_message_id` 代办") {
+		t.Fatal("commander prompt must preserve the operator-owned goal definition and the close provenance")
+	}
+	for _, retired := range []string{"项目的终点目标由操作员定义", "代办目标变更"} {
+		if strings.Contains(p, retired) {
+			t.Fatalf("commander prompt still carries the retired goal-definition wording %q", retired)
+		}
 	}
 }
 
@@ -111,7 +117,7 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 		t.Fatalf("non-handoff round still offers note-only as a decision:\n%s", p)
 	}
 	for _, want := range []string{
-		"没有需要做的决定时，本轮可以不做动作",
+		"没有需要做的决定时可不做动作，但须说明为何没有更接近可利用结果的下一步",
 		"笔记是写给交接后的新会话和压缩后的第一轮的。",
 		"会话记忆还在时，账本和 board 已经承载事实与状态",
 		"每次重写的全文会留在本会话之后每一轮的上下文里",
@@ -155,8 +161,9 @@ func TestCommanderIdentityUsesRecordedVocabulary(t *testing.T) {
 			t.Errorf("commander identity still names the removed review state %q: %q", banned, id)
 		}
 	}
-	if !strings.Contains(id, "按操作员明确要求代办目标变更时，保留该条消息的出处") {
-		t.Error("commander identity omits the operator's role in goal changes")
+	if !strings.Contains(id, "目标由操作员定义并维护验收口径") ||
+		!strings.Contains(id, "仅当操作员明确要求时，指挥官可引用其消息 `operator_message_id` 代办") {
+		t.Error("commander identity omits the operator-owned goal contract and close provenance")
 	}
 }
 

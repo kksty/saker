@@ -647,6 +647,15 @@ func renderBoardReadings(out *cliWriter, v board.View) {
 		if c.Free != nil {
 			pairs = append(pairs, "free", cliInt(*c.Free))
 		}
+		if c.InstanceLimit != nil {
+			pairs = append(pairs, "instance_limit", cliInt(*c.InstanceLimit))
+		}
+		if c.InstanceRunning != nil {
+			pairs = append(pairs, "instance_running", cliInt(*c.InstanceRunning))
+		}
+		if c.InstanceFree != nil {
+			pairs = append(pairs, "instance_free", cliInt(*c.InstanceFree))
+		}
 		out.line(cliRecord("capacity", pairs...))
 	}
 	if c := v.Coordination; c != nil {

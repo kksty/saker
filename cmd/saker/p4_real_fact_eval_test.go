@@ -46,9 +46,6 @@ func TestP4RealModelFactDetailPaging(t *testing.T) {
 		label = "F"
 	}
 	exclude := strings.TrimSpace(os.Getenv("P4_EXCLUDE"))
-	if exclude == "" {
-		exclude = "benchmark"
-	}
 	runs := 1
 	if raw := strings.TrimSpace(os.Getenv("P4_RUNS")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {

@@ -514,7 +514,7 @@ const fixtureRuntimeTools = {
   state: 'connected', agent_id: 'host-fixture', provider: 'example-provider', model: 'example-model',
   checked_at: at,
   commands: [
-    { name: '!bash', description: '在宿主上执行命令（内嵌 POSIX 解释器）', usage: '!bash -lc "cmd"' },
+    { name: '!bash', description: '在宿主上执行命令（宿主原生 shell：Git/MSYS bash、pwsh 或 cmd）', usage: '!bash -lc "cmd"' },
     { name: '!read_file', description: '按行读取文本文件', usage: '!read_file path' },
     { name: '!write_file', description: '写入文件，自动创建父目录', usage: '!write_file path content' },
     { name: '/skill:http-probe', description: '按技能探测 HTTP 面', usage: '/skill:http-probe URL' },

@@ -8,7 +8,7 @@
 
 ## 开发环境与检查
 
-Windows 与 Linux 是同等支持的开发与验收平台：两平台都需要 Go 1.26+、Node.js 24+、pnpm 与 Git，并且都能完整跑通同一套本地 gate。真实实例的验收记录目前只有 Windows：Linux 上 gate、测试与构建可跑，端到端实例行为尚未做过验收。Windows 执行宿主还需要 Git for Windows 的 Bash 与 POSIX 工具。安装前端依赖（每个平台各自执行一次 `pnpm install`，原生依赖按平台安装；控制台组件库在主仓 `web/packages` 里，没有子模块要初始化）：
+Windows 与 Linux 是同等支持的开发与验收平台：两平台都需要 Go 1.26+、Node.js 24+、pnpm 与 Git，并且都能完整跑通同一套本地 gate。真实实例的验收记录目前只有 Windows：Linux 上 gate、测试与构建可跑，端到端实例行为尚未做过验收。Windows 执行宿主还需要 Git for Windows 的 Bash 与 POSIX 工具：harness 的 bash 工具现在执行宿主原生 shell（Windows 上按 Git/MSYS bash → pwsh → cmd 探测，Linux/macOS 用系统 bash/sh），但 Saker 当前的 Windows 验收配置仍以 Git for Windows 的 Bash 和 `ls`/`grep`/`sed` 等 POSIX 工具为前提；宿主启动时缺少 coreutils 会告警，只有 pwsh/cmd 的 Windows 配置尚未验收（见 [harness 接入核对](docs/04-harness-design.md#72-同一名称下的版本差异)）。安装前端依赖（每个平台各自执行一次 `pnpm install`，原生依赖按平台安装；控制台组件库在主仓 `web/packages` 里，没有子模块要初始化）：
 
 ```bash
 pnpm install

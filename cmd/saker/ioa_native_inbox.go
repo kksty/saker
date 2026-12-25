@@ -36,6 +36,10 @@ func (h *hub) nativeInbox(k *kit, participant, after string) ([]api.NativeMessag
 	}
 	out := make([]api.NativeMessage, 0, len(filtered)-start)
 	for _, pm := range filtered[start:] {
+		replyTo := ""
+		if len(pm.RefsMessages) > 0 {
+			replyTo = strings.TrimSpace(pm.RefsMessages[0])
+		}
 		out = append(out, api.NativeMessage{
 			IOAMessageID: pm.IOAMessageID,
 			EventID:      pm.EventID,
@@ -46,6 +50,9 @@ func (h *hub) nativeInbox(k *kit, participant, after string) ([]api.NativeMessag
 			Text:         pm.Text,
 			CreatedAt:    pm.CreatedAt,
 			InReplyTo:    pm.InReplyTo,
+			ReplyTo:      replyTo,
+			Interrupt:    pm.Interrupt,
+			Chain:        append([]string(nil), pm.Chain...),
 			ContentType:  pm.ContentType,
 			FactRefs:     pm.FactRefs,
 			Status:       pm.Status,
@@ -70,6 +77,10 @@ func (h *hub) lookupNativeMessage(k *kit, id string) (api.NativeMessage, bool) {
 		if pm.EventID != id && pm.IOAMessageID != id {
 			continue
 		}
+		replyTo := ""
+		if len(pm.RefsMessages) > 0 {
+			replyTo = strings.TrimSpace(pm.RefsMessages[0])
+		}
 		return api.NativeMessage{
 			IOAMessageID: pm.IOAMessageID,
 			EventID:      pm.EventID,
@@ -80,6 +91,9 @@ func (h *hub) lookupNativeMessage(k *kit, id string) (api.NativeMessage, bool) {
 			Text:         pm.Text,
 			CreatedAt:    pm.CreatedAt,
 			InReplyTo:    pm.InReplyTo,
+			ReplyTo:      replyTo,
+			Interrupt:    pm.Interrupt,
+			Chain:        append([]string(nil), pm.Chain...),
 			ContentType:  pm.ContentType,
 			FactRefs:     pm.FactRefs,
 			Status:       pm.Status,

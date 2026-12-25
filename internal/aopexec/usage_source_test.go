@@ -24,7 +24,7 @@ func TestTurnUsageRecordsEvaluatorAttributionAndSource(t *testing.T) {
 		StopReason: "completed",
 		Usage: &pb.TokenUsage{
 			TotalTokens: 1160, InputTokens: 1050, OutputTokens: 110,
-			Detail: map[string]uint64{"cache_read": 0, "cache_write": 0, "eval_model_hash": 42},
+			Detail: map[string]uint64{"cache_read": 0, "cache_write": 0, "requests": 1, "usage_missing": 1, "eval_model_hash": 42},
 		},
 	}}})
 	absorb(&res, ended)
@@ -34,8 +34,8 @@ func TestTurnUsageRecordsEvaluatorAttributionAndSource(t *testing.T) {
 	if res.Tokens != 1160 || res.InputTokens != 1050 || res.OutputTokens != 110 || res.UsageRequests != 1 {
 		t.Fatalf("turn terminal usage = %+v", res)
 	}
-	if res.EvalModelHash != 42 {
-		t.Fatalf("evaluator hash = %d, want 42", res.EvalModelHash)
+	if res.UsageMissing != 1 {
+		t.Fatalf("usage_missing = %d, want 1", res.UsageMissing)
 	}
 
 	absorb(&res, event(evalEvent(t, "eval_end", &types.EvalDetail{Round: 2, MaxRounds: 3, Pass: true})))

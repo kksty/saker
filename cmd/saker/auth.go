@@ -248,6 +248,7 @@ func isCommanderDeadlinePath(path string) bool {
 func hostEnv(modelEnv []string, sessionEnv string) []string {
 	out := append([]string{}, modelEnv...)
 	out = withExcludedTools(out, os.Getenv("CYBER_EXCLUDE_TOOLS"))
+	out = withAgentRole(out, "embedded")
 	if path := strings.TrimSpace(sessionEnv); path != "" {
 		path = filepath.ToSlash(path)
 		out = append(out, "BASH_ENV="+path, "ENV="+path)
@@ -267,7 +268,7 @@ func withExcludedTools(env []string, inherited string) []string {
 		for _, part := range strings.Split(raw, ",") {
 			name := strings.TrimSpace(part)
 			key := strings.ToLower(name)
-			if name == "" || seen[key] {
+			if name == "" || key == "benchmark" || seen[key] {
 				continue
 			}
 			seen[key] = true
@@ -280,7 +281,6 @@ func withExcludedTools(env []string, inherited string) []string {
 			add(v)
 		}
 	}
-	add("benchmark")
 	out := make([]string, 0, len(env)+1)
 	for _, kv := range env {
 		if k, _, ok := strings.Cut(kv, "="); ok && strings.EqualFold(strings.TrimSpace(k), "CYBER_EXCLUDE_TOOLS") {
@@ -288,7 +288,21 @@ func withExcludedTools(env []string, inherited string) []string {
 		}
 		out = append(out, kv)
 	}
+	if len(names) == 0 {
+		return out
+	}
 	return append(out, "CYBER_EXCLUDE_TOOLS="+strings.Join(names, ","))
+}
+
+func withAgentRole(env []string, role string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if k, _, ok := strings.Cut(kv, "="); ok && strings.EqualFold(strings.TrimSpace(k), "CYBER_AGENT_ROLE") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "CYBER_AGENT_ROLE="+role)
 }
 
 func withDefaultEnv(env []string, key, value string) []string {

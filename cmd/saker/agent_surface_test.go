@@ -236,18 +236,21 @@ func TestHostEnvCarriesNoCredential(t *testing.T) {
 	}
 }
 
-func TestHostEnvMergesTheExclusionListWithBenchmark(t *testing.T) {
+func TestHostEnvSetsEmbeddedRoleAndKeepsToolExclusions(t *testing.T) {
 	t.Setenv("CYBER_EXCLUDE_TOOLS", "")
 	defaultEnv := hostEnv([]string{"CYBER_MODEL=m1"}, "")
 	joined := strings.Join(defaultEnv, "\n")
-	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=benchmark") {
-		t.Fatalf("host env must exclude the harness benchmark contract: %v", defaultEnv)
+	if !strings.Contains(joined, "CYBER_AGENT_ROLE=embedded") || strings.Count(joined, "CYBER_AGENT_ROLE=") != 1 {
+		t.Fatalf("host env must select the embedded role once: %v", defaultEnv)
+	}
+	if strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=") {
+		t.Fatalf("host env must not use the tool exclusion list for the role contract: %v", defaultEnv)
 	}
 
 	merged := hostEnv([]string{"CYBER_EXCLUDE_TOOLS=subagent"}, "")
 	joined = strings.Join(merged, "\n")
-	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=subagent,benchmark") {
-		t.Fatalf("model-env exclusion list did not merge with benchmark: %v", merged)
+	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=subagent") {
+		t.Fatalf("model-env tool exclusion was lost: %v", merged)
 	}
 	if strings.Count(joined, "CYBER_EXCLUDE_TOOLS=") != 1 {
 		t.Fatalf("duplicate CYBER_EXCLUDE_TOOLS entries: %v", merged)
@@ -256,7 +259,7 @@ func TestHostEnvMergesTheExclusionListWithBenchmark(t *testing.T) {
 	t.Setenv("CYBER_EXCLUDE_TOOLS", "ioa")
 	inherited := hostEnv([]string{"CYBER_EXCLUDE_TOOLS=subagent"}, "")
 	joined = strings.Join(inherited, "\n")
-	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=ioa,subagent,benchmark") {
+	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=ioa,subagent") {
 		t.Fatalf("inherited exclusion list did not merge: %v", inherited)
 	}
 	if strings.Count(joined, "CYBER_EXCLUDE_TOOLS=") != 1 {
@@ -266,8 +269,14 @@ func TestHostEnvMergesTheExclusionListWithBenchmark(t *testing.T) {
 	t.Setenv("CYBER_EXCLUDE_TOOLS", "Benchmark,ioa")
 	folded := hostEnv(nil, "")
 	joined = strings.Join(folded, "\n")
-	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=Benchmark,ioa") || strings.Count(joined, "CYBER_EXCLUDE_TOOLS=") != 1 {
-		t.Fatalf("exclusion list was not deduplicated: %v", folded)
+	if !strings.Contains(joined, "CYBER_EXCLUDE_TOOLS=ioa") || strings.Contains(joined, "benchmark") || strings.Contains(joined, "Benchmark") {
+		t.Fatalf("benchmark must not ride the tool exclusion list: %v", folded)
+	}
+
+	overridden := hostEnv([]string{"CYBER_AGENT_ROLE=benchmark"}, "")
+	joined = strings.Join(overridden, "\n")
+	if !strings.Contains(joined, "CYBER_AGENT_ROLE=embedded") || strings.Count(joined, "CYBER_AGENT_ROLE=") != 1 || strings.Contains(joined, "CYBER_AGENT_ROLE=benchmark") {
+		t.Fatalf("existing role key was not replaced by embedded: %v", overridden)
 	}
 }
 

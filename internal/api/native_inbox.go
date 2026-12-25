@@ -17,6 +17,9 @@ type NativeMessage struct {
 	Text         string
 	CreatedAt    string
 	InReplyTo    string
+	ReplyTo      string
+	Interrupt    bool
+	Chain        []string
 	ContentType  string
 	FactRefs     []string
 	Status       string

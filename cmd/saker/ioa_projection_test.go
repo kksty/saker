@@ -139,7 +139,7 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 	if reply.Status != "saved" {
 		t.Fatalf("m2 status = %q, want saved (A had no live run)", reply.Status)
 	}
-	if len(reply.RefsMessages) != 1 || reply.RefsMessages[0] != "m1" || reply.InReplyTo != "m1" {
+	if len(reply.RefsMessages) != 1 || reply.RefsMessages[0] != "m1" || reply.InReplyTo != "e1" {
 		t.Fatalf("m2 reply edge = %+v", reply)
 	}
 	if byID["m3"].From != collab.ParticipantID(a.ID) {
@@ -447,7 +447,7 @@ func TestProjectIOAEndpointServesTheProjectedMessages(t *testing.T) {
 	if len(got.Records) != 2 || len(got.Messages) != 2 {
 		t.Fatalf("records=%d messages=%d, want 2/2", len(got.Records), len(got.Messages))
 	}
-	if got.Messages[0].Text != "来自同伴" || got.Messages[1].InReplyTo != "m1" || !got.Messages[0].Replied {
+	if got.Messages[0].Text != "来自同伴" || got.Messages[1].InReplyTo != "e1" || !got.Messages[0].Replied {
 		t.Fatalf("projected messages = %+v", got.Messages)
 	}
 	workerParticipant := got.Participants[collab.ParticipantID(worker.ID)]

@@ -602,9 +602,6 @@ func absorb(res *executor.Result, ev executor.Event) {
 		absorbJudgeUsage(res, judge, ev)
 		return
 	}
-	if ev.EvalModelHash != 0 {
-		res.EvalModelHash = ev.EvalModelHash
-	}
 	if ev.ContextWindow > 0 {
 		res.ContextWindow = ev.ContextWindow
 	}
@@ -842,7 +839,6 @@ func fillUsage(out *executor.Event, u *pb.TokenUsage) {
 	out.CacheWriteTokens = int(u.GetDetail()["cache_write"])
 	out.UsageRequests = int(u.GetDetail()["requests"])
 	out.UsageMissing = int(u.GetDetail()["usage_missing"])
-	out.EvalModelHash = u.GetDetail()["eval_model_hash"]
 }
 
 func rawJSON(ev *pb.Event) []byte {

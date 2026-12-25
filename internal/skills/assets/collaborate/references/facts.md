@@ -25,7 +25,7 @@
 你的身份在 case 目录的 `.saker/identity.json`：`token` 只对**本轮**有效，`api_base` 是控制面地址，`project_id`、`participant_id`、`run_id`、`generation` 是服务端发给你的身份。不要在 fact、playbook、证据、消息正文或日志里复制 token。`.saker/auth` 是同一凭据的一行现成 `Authorization: Bearer …`；`$SAKER_AUTH` / `$SAKER_API` / `$SAKER_AGENT` / `$SAKER_BATTLE` / `$SAKER_PROJECT` / `$SAKER_SELF` 已注入（本轮令牌），优先直接用，文件只在为空时兜底。
 
 控制面接口在 `${api_base}/agent/${project_id}/api`。下面的变量已经可用；为空时（非 bash 或注入失败）
-再按文件构造（Git Bash 自带 sed）：
+再按文件构造。下列命令是 POSIX shell 写法，适用于 Git Bash/MSYS2 与 Unix；宿主只提供 pwsh/cmd 时改用等价原生命令，或继续用原生读工具与 `$SAKER_BIN`：
 
 ```sh
 ID=.saker/identity.json

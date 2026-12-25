@@ -1056,7 +1056,7 @@ func writeWorkerNote(b *strings.Builder, from workerNoteProvenance, workerNote s
 
 func writeSubtasks(b *strings.Builder) {
 	b.WriteString("\n## 子任务\n")
-	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。需要并行突破、独立验证或分工读取时可以让子任务并行完成本轮意图内的独立尝试；它们与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
+	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。需要并行突破、独立验证、利用准备或分工读取时可以让子任务并行完成本轮意图内的独立尝试；它们与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
 }
 
 func writeDiscipline(b *strings.Builder) {

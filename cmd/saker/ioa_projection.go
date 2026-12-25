@@ -41,6 +41,8 @@ type projectedMessage struct {
 	RefsMessages []string `json:"refs_messages,omitempty"`
 	InReplyTo    string   `json:"in_reply_to,omitempty"`
 	QuotedID     string   `json:"quoted_id,omitempty"`
+	Interrupt    bool     `json:"interrupt,omitempty"`
+	Chain        []string `json:"chain,omitempty"`
 	Status       string   `json:"status"`
 	Replied      bool     `json:"replied,omitempty"`
 
@@ -120,13 +122,24 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		projectID = k.proj.ID
 	}
 	replied := make(map[string]bool)
+	ioaToEvent := make(map[string]string, len(records))
 	for _, rec := range records {
+		if rec.Envelope != nil && rec.Envelope.ID != "" {
+			ioaToEvent[rec.IOAMessageID] = rec.Envelope.ID
+		}
 		if rec.Refs == nil {
 			continue
 		}
 		for _, id := range rec.Refs.Messages {
 			replied[id] = true
 		}
+	}
+	appID := func(id string) string {
+		id = strings.TrimSpace(id)
+		if event := ioaToEvent[id]; event != "" {
+			return event
+		}
+		return id
 	}
 	out := make([]projectedMessage, 0)
 	for _, rec := range records {
@@ -157,8 +170,10 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 			pm.Kind = "result"
 		}
 		pm.FactRefs = contentStrings(rec.Content, "facts")
+		pm.Interrupt = rec.Envelope.Interrupt
+		pm.Chain = append([]string(nil), rec.Envelope.Chain...)
 		if quoted, ok := rec.Content["in_reply_to"].(string); ok {
-			pm.QuotedID = strings.TrimSpace(quoted)
+			pm.QuotedID = appID(quoted)
 		}
 		pm.TargetAddress = strings.TrimSpace(rec.Envelope.Target.SessionID)
 		pm.TargetTaskID = strings.TrimSpace(rec.Envelope.Target.TaskID)
@@ -185,7 +200,7 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		if rec.Refs != nil && len(rec.Refs.Messages) > 0 {
 			pm.RefsMessages = append([]string(nil), rec.Refs.Messages...)
 			if pm.QuotedID == "" {
-				pm.InReplyTo = rec.Refs.Messages[0]
+				pm.InReplyTo = appID(rec.Refs.Messages[0])
 			}
 		}
 		if pm.QuotedID != "" {

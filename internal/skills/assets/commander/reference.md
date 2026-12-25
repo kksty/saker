@@ -34,6 +34,7 @@ internal: true
 | 判定完成（未由 run 收口） | `POST $SAKER_BATTLE/intents/in_x/settle`，`{"note":"为何算达成","fact_ids":["f_x"]}` 或 `run_ids`。只对停放、或带停止字段的 pending 生效，必须引用已记录事实并写理由；操作员停的不能翻案。已完成/停放由操作员重开。 |
 | 新执行者接班 | `GET $SAKER_BATTLE/intents/in_x` 取 `handoff_version`，`POST …/handoff`，`{"note":"当前结果、证据位置与未决事项","expected_version":N}`。版本冲突重读，不覆盖。 |
 | 目标完成 | `POST $SAKER_BATTLE/goals/g_x/complete`，`{"from":["f_x"],"note":"证据如何满足任务文档的验收口径"}`。每条依据都须有自己已登记且校验通过的原件；note 不能当证明。 |
+| 关闭目标（仅操作员要求） | `POST $SAKER_BATTLE/goals/g_x/close`，正文 `{"reason":"…","operator_message_id":"evt-…"}`：目标与验收口径只由操作员写在任务文档里，指挥官不创建或改写目标定义；只有操作员明确要求关闭时，由操作员直接操作，或由当前指挥官引用操作员发给指挥官的明确消息 `operator_message_id` 代办。 |
 | 操作员请求 | `POST $SAKER_BATTLE/operator-requests`，`{"action":"…","asset":"…","impact":"…","authorization":"…"}`；已有 pending 可 `PUT …/operator-requests/or_x` 补明细。只登记，处理由操作员；请求不阻塞其它可推进分支。 |
 | 全局暂停 | 只有确实无法继续才 `POST $SAKER_BATTLE/project/standby`，另带 `-H "X-Saker-Actor: commander"`，正文写 `reason` 与 `stop_reason`（blocked/low_value；目标已完成先盖章）。单个意图止损用 park。 |
 | 给自己设提醒 | `PUT $SAKER_BATTLE/commander/deadline`，`{"due_at":"带时区 RFC3339","note":"…"}`；`GET` 查看，`DELETE` 清除。到点只唤醒本轮，不终止运行。 |
@@ -63,7 +64,7 @@ internal: true
 
 ## 子任务
 
-指挥官可以用 harness 原生 `subagent` 并行读取账本、核对证据、整理图关系或比较方案，主线只保留结论。子会话的结果是材料，关键结论按事实 ID 回账本核对；实际执行动作仍通过意图交给执行者，不把子会话当成账本里独立的执行 run。
+指挥官可以用 harness 原生 `subagent` 在本轮快回路里并行读取账本、核对证据、比较方案、验证或准备利用，不只做摘要，主线只保留结论。子会话的结果是材料，关键结论按事实 ID 回账本核对；目标上需要独立验收和留证的动作仍通过意图交给执行者，不把子会话当成账本里独立的执行 run。
 
 ## 注入边界
 

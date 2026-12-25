@@ -23,6 +23,7 @@
 | 本地维护分叉 | `saker/fixes@db2ac2c2` | `67ea656a` 合入上游。共同祖先就是 `9b0d42a6`。本地独有 70 个提交，上游独有 0 个。比较两棵树有 128 个文件修改、51 个新增。 |
 | 本机磁盘文件（12 月 13 日复核） | `cyber-harness.exe` 和 `cyber-scan.exe` 均为 `db2ac2c2` | 两份 Go 构建元数据均标记 `vcs.modified=false`。安装文件只覆盖构建时提交的内容。 |
 | 当前状态（12 月 15 日复核） | harness `saker/fixes@25784749`（在 `b901b170` 之上完成读契约 v2）；Saker 读契约 v2 `a71a466e`（P5 合并 `7e0ffca1` 之上） | 读契约 v2 的实现基线：六读工具描述/schema/快照、Saker 读输出与任务书更新，见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [08](08-read-contract.md)。随后真实性修复更新描述/快照与读面；提交以实际分支为准。磁盘二进制、运行中实例与分支头仍按上行各自核对。 |
+| 当前合并状态（2026-12-26） | harness `integrate/upstream-8eedbcf8@ba893d36`（代码 `84cf92e3`，merge `00457475`；合入 `upstream/master@8eedbcf8`；`ba893d36` 在 `4bf97a4e` 上仅追加探针模型断言测试）；Saker `main@1eec4211` + `adapt/harness-merge-8eedbcf8` 工作树 | 上游 native shell/执行架构已合入，分叉的 ToolEnv、`CYBER_INVOCATION_*`、POSIX 路径与 prompt 口径由后续提交恢复；AOP 15 个生成文件同步到 fingerprint `aad80ce0`，读契约快照未变（32,117 B / 12,598 B）。详见 [§7.2](#72-同一名称下的版本差异)、[08 §7](08-read-contract.md#7-基线full-模式2026-12-26) 与 harness `FORK.md`。 |
 
 提交是否可达和具体能力是否相同要分别核对。分叉可能有等价补丁，磁盘上的文件也不能证明进程内状态。上表没有从启动参数推断实际使用频次。
 
@@ -334,10 +335,12 @@ Saker 已使用节点信息、会话命令和事件；[本机诊断](../internal
 | --- | --- | --- |
 | 子会话与路由 | 三种模式、完整批次边界和 [Inbox 持久化](https://github.com/chainreactors/cyber-harness/pull/193) 已存在 | `exts/inbox` 子树三份源码一致。Saker 的本机装配仍是 Agent 路径，协议存在不等于 active 模式已启用。 |
 | Web 侧子会话关闭 | 上游 [session.go](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/web/api/session.go) 未定义 `ChildSessionRouter` | 磁盘对应提交也没有该接口。本地分叉 `94e12c7a` 增加对已归档子会话的关闭处理。运行中实例不能按新源码推断结果。 |
-| 会话恢复 | [历史重建](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/agent/session/session_jsonl.go) 已有；[上游命令协议](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/proto/types/command.proto) 的 `CommandResult` 没有 `session_id` | 分叉提供远程 `/resume` 与结构化后继会话 ID。磁盘对应版本也有该字段。Saker [history_resume.go](../internal/aopexec/history_resume.go) 依赖这一回执。 |
+| 会话恢复 | [历史重建](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/agent/session/session_jsonl.go) 已有；[上游命令协议](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/proto/types/command.proto) 的 `CommandResult` 没有 `session_id` | 分叉提供远程 `/resume` 与结构化后继会话 ID；合并后的 `/resume` 已去掉工作区路径白名单/静态闸门与结果文本里的 session id，只保留 `CommandResult.session_id`。Saker [history_resume.go](../internal/aopexec/history_resume.go) 只读结构化字段，不解析文本。磁盘对应版本也有该字段。 |
+| 终端与命令环境 | 上游 `tools/terminal` 改为宿主原生 shell：Windows 依次探测 Git/MSYS bash、pwsh、cmd，Linux/macOS 用系统 bash/sh；外部程序按宿主 PATH 运行 | 分叉在原生 shell 上恢复每轮 ToolEnv 与每次调用的 `CYBER_INVOCATION_SESSION/TURN/CALL` 注入（`tools/terminal/bash.go`），并恢复 `Session Started` 与 `## Constraints` 等提示与环境口径。Saker 的 `$SAKER_*`、只读工具与 `$SAKER_BIN declare` 依赖这些变量；Saker 当前 Windows 验收宿主仍要求 Git for Windows 的 Bash 与 POSIX 工具，只有 pwsh/cmd 的配置尚未验收 |
+| 角色契约与工具排除 | 上游 scan 默认组装 benchmark 角色与 OKF；`CYBER_AGENT_ROLE` 取 `benchmark`（缺省）或 `embedded`，未知值报错；`CYBER_EXCLUDE_TOOLS` 仅排除工具名（`subagent`/`ioa`/`sakerread`） | 合并后分叉/宿主：Saker `hostEnv` 显式设置 `CYBER_AGENT_ROLE=embedded`（去重覆盖同键），`CYBER_EXCLUDE_TOOLS` 不再追加 `benchmark`；P4/P5 评估脚本改用 role env，旧排除名单里的 `benchmark` 被丢弃。 |
 | 运行输入 | 上游 [会话协议实现](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/agent/session/protocol.go) 不含 Saker 专用的两种类型 | `saker.WorkDir` 与 `saker.RunGoal` 来自分叉，Saker 的[执行适配层](../internal/aopexec/executor.go)有对应契约。 |
 | 压缩与评估 | [标准压缩](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/agent/compact.go)与[评估续轮](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/agent/evaluator/loop.go)有不同的失败处理。评估器在不继承上下文且压缩报错时会重置 | 本地分叉明确区分跳过压缩和实际失败，跳过时保留历史。磁盘版本早于该修订。不能把主循环的压缩测试外推到评估续轮。 |
-| 用量 | 上游有 `CompactDetail` 和上下文窗口配置 | 分叉还把 `context_window` 作为非累加值处理。Saker 区分窗口、峰值与末次上下文用量，缺少读数时不能自行补齐。 |
+| 用量 | 上游有 `CompactDetail` 和上下文窗口配置 | 分叉还把 `context_window` 作为非累加值处理，并删除评估器写入 usage.Detail 的 `eval_model_hash`（FNV 模型名哈希），只保留 `usage_missing` 等真实计数；Saker 已删除 `EvalModelHash` 字段与读取，旧记录 JSON 忽略该键。Saker 区分窗口、峰值与末次上下文用量，缺少读数时不能自行补齐。 |
 | 传输 | 上游包含慢链路保活与读写期限更新，见 [stream.go](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/aopws/stream.go) | 本地分叉仍有关闭原因等独立修改。Saker 的[连接实现](../internal/aop/client.go)单独维护，不能把一端的行为当作另一端已验证。 |
 
 ### 7.3 最新上游的宿主扩展点
