@@ -117,6 +117,7 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 		t.Fatalf("non-handoff round still offers note-only as a decision:\n%s", p)
 	}
 	for _, want := range []string{
+		"没有需要做的决定时可不做动作，但须说明为何没有更接近任务目标的下一步",
 		"笔记是写给交接后的新会话和压缩后的第一轮的。",
 		"会话记忆还在时，账本和 board 已经承载事实与状态",
 		"每次重写的全文会留在本会话之后每一轮的上下文里",
@@ -125,7 +126,7 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 			t.Fatalf("non-handoff round missing the note's purpose (%q):\n%s", want, p)
 		}
 	}
-	for _, retired := range []string{"没有需要做的决定", "可不做动作", "没有值得做的决定", "优先最短可利用链"} {
+	for _, retired := range []string{"没有值得做的决定", "优先最短可利用链", "更接近可利用结果"} {
 		if strings.Contains(p, retired) {
 			t.Fatalf("commander prompt resurrected the retired action doctrine %q:\n%s", retired, p)
 		}

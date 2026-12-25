@@ -37,9 +37,12 @@ func TestCommanderRoundWithAnyCapacityLeavesDispatchToTheModel(t *testing.T) {
 					t.Fatalf("capacity reading (%s) carries a quota instruction %q:\n%s", tc.name, banned, p)
 				}
 			}
-			for _, retired := range []string{"没有需要做的决定", "可不做动作", "没有值得做的决定"} {
+			if !strings.Contains(p, "没有需要做的决定时可不做动作，但须说明为何没有更接近任务目标的下一步") {
+				t.Fatalf("capacity prompt lost the no-action outcome and its reason requirement:\n%s", p)
+			}
+			for _, retired := range []string{"没有值得做的决定", "更接近可利用结果"} {
 				if strings.Contains(p, retired) {
-					t.Fatalf("capacity prompt resurrected the no-action doctrine %q:\n%s", retired, p)
+					t.Fatalf("capacity prompt kept red-team action doctrine %q:\n%s", retired, p)
 				}
 			}
 		})
