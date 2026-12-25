@@ -292,7 +292,7 @@ go test ./internal/retrieval -count=1 -timeout 180s
 
 ## 7. 基线（full 模式，2026-12-26）
 
-快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**32,117 B**，SHA-256 `f0c49eff5a331e63177cbec5dd21325ae8c2e003de43ac5a853a000ec0a50a54`，`schema=saker-read-contract/1`，`mode=full`；layered 快照 **12,598 B**，SHA-256 `611cac4114ea40b8d08b75b69788bbeaa555a59a7b81bf34bd05c2ffea78be0b`。环境：Saker `main@1eec4211` 与适配工作树（`adapt/harness-merge-8eedbcf8`）；harness `integrate/upstream-8eedbcf8@ba893d36`（代码 `84cf92e3`，merge `00457475`；`ba893d36` 在 `4bf97a4e` 上仅追加探针模型断言测试）。`exts/sakerread` 相对 `d34b109f` 无字段/描述变化；工作树原始文件字节因 `core.autocrlf=true` 为 CRLF，按 LF 归一后哈希与快照一致。`node scripts/check-docs.mjs` → 36 篇 / 419 链接 / 0 问题。
+快照：`cyber-harness/exts/sakerread/testdata/read-contract.json`，**32,117 B**，SHA-256 `f0c49eff5a331e63177cbec5dd21325ae8c2e003de43ac5a853a000ec0a50a54`，`schema=saker-read-contract/1`，`mode=full`；layered 快照 **12,598 B**，SHA-256 `611cac4114ea40b8d08b75b69788bbeaa555a59a7b81bf34bd05c2ffea78be0b`。环境：Saker `main@6161e546`（基于 `1eec4211` 的适配提交）；harness `saker/fixes@ba893d36`（`integrate/upstream-8eedbcf8` 同提交；代码 `84cf92e3`，merge `00457475`；`ba893d36` 在 `4bf97a4e` 上仅追加探针模型断言测试）。`exts/sakerread` 相对 `d34b109f` 无字段/描述变化；工作树原始文件字节因 `core.autocrlf=true` 为 CRLF，按 LF 归一后哈希与快照一致。`node scripts/check-docs.mjs` → 36 篇 / 419 链接 / 0 问题。
 
 | 工具 | verb | 描述字节 | 描述 SHA-256 | CLI flags（快照/CLI 一致） | 分页能力 |
 | --- | --- | ---: | --- | --- | --- |
