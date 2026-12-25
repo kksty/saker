@@ -94,7 +94,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
       </div>
       {effectiveConcurrency > 0 && effectiveConcurrency < recommendedMin && (
         <p role="status" className="text-xs leading-4 text-warning">
-          当前并发 {effectiveConcurrency} 低于推荐的 {recommendedMin}：同一机器上的独立分支会接近串行，红队蜂群很难展开。
+          当前并发 {effectiveConcurrency} 低于推荐的 {recommendedMin}：同一机器上的独立分支会接近串行，多个并行分支很难展开。
         </p>
       )}
       {workerCap > 0 && workerCap < recommendedMin && (

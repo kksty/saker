@@ -107,7 +107,7 @@ export function WallApp() {
   }
 
   useEffect(() => {
-    document.title = name.data ? `${name.data} · 作战大屏` : 'SAKER 作战大屏'
+    document.title = name.data ? `${name.data} · 态势大屏` : 'SAKER 态势大屏'
   }, [name.data])
 
   const [themeID, setThemeID] = useState(() => storedTheme())
@@ -177,7 +177,7 @@ export function WallApp() {
         >
           <div className="wall-pk" role="dialog" aria-modal="true" aria-labelledby="wall-pk-title" ref={panel}>
             <div className="wall-pk-h">
-              <b id="wall-pk-title">SAKER 作战大屏</b>
+              <b id="wall-pk-title">SAKER 态势大屏</b>
               <span>THEME SERIES · 主题</span>
               <button className="wall-pk-x" type="button" aria-label="关闭" onClick={closePicker}>
                 ✕

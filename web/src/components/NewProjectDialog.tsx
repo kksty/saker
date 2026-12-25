@@ -17,7 +17,7 @@ import {
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
 import { DEFAULT_PROJECT_CONSTRAINTS, projectDescriptionDraft } from '@/lib/project-defaults'
-import { PROJECT_SCENARIOS, scenarioPreset, type ProjectScenario } from '@/lib/project-scenarios'
+import { PROJECT_SCENARIOS, type ProjectScenario } from '@/lib/project-scenarios'
 import { durationLabel } from '@/lib/settings'
 import type { CreateProjectOptions } from '@/lib/types'
 
@@ -25,12 +25,8 @@ type RequiredField = 'name' | 'task'
 
 const REQUIRED_FIELDS: { field: RequiredField; message: string }[] = [
   { field: 'name', message: '项目名称不能为空：请填写一个显示名（不能用空白）。' },
-  { field: 'task', message: '请写任务文档：把授权范围、已知条件和要取得的战果写在一起。' },
+  { field: 'task', message: '请写任务文档：把授权范围、已知条件、目标与验收写在一起。' },
 ]
-
-function presetTask(preset: { start: string; statement: string }): string {
-  return [preset.start, preset.statement].filter(Boolean).join('\n\n')
-}
 
 export function NewProjectDialog({
   open,
@@ -72,9 +68,7 @@ export function NewProjectDialog({
   const effectiveConcurrency = maxRuns.trim() === '' ? instanceMaxRuns : Number(maxRuns)
 
   const activeScenario = scenarioID ? PROJECT_SCENARIOS.find((scenario) => {
-    if (scenario.id !== scenarioID) return false
-    const preset = scenarioPreset(scenario)
-    return Boolean(preset) && task === presetTask(preset!)
+    return scenario.id === scenarioID && task === scenario.task
   }) : undefined
 
   function applyScenario(scenario: ProjectScenario) {
@@ -84,10 +78,8 @@ export function NewProjectDialog({
       setFieldErrors((current) => ({ ...current, task: undefined }))
       return
     }
-    const preset = scenarioPreset(scenario)
-    if (!preset) return
     setScenarioID(scenario.id)
-    setTask(presetTask(preset))
+    setTask(scenario.task)
     setFieldErrors((current) => ({ ...current, task: undefined }))
   }
 
@@ -162,7 +154,7 @@ export function NewProjectDialog({
         </DialogHeader>
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <DialogDescription>
-            项目名称 + 任务文档：一份文档把授权范围、已知条件、要取得的战果与验收口径自然写在一起。指挥官与执行者每轮读同一份原文，据此判断目标是否达成。内置约束文档单独随项目附带，可以编辑或取消。
+            项目名称 + 任务文档：一份文档把授权范围、已知条件、目标与验收口径自然写在一起。指挥官与执行者每轮读同一份原文，据此判断目标是否达成。内置约束文档单独随项目附带，可以编辑或取消。
           </DialogDescription>
           <fieldset className="min-w-0 space-y-1.5">
             <legend className="mb-1.5 text-caption font-medium text-ink-2">场景（可选）</legend>
@@ -182,7 +174,7 @@ export function NewProjectDialog({
               ))}
             </div>
             <p className="text-[11px] leading-4 text-ink-3">
-              选中一次只改写任务文档：填入该场景的已知条件与战果，不生成或改写内置约束，也不改暂停语义。
+              选中一次只改写任务文档：填入该场景的范围、已知条件、目标与验收提示，不生成或改写内置约束，也不改暂停语义。
             </p>
           </fieldset>
 
@@ -206,7 +198,7 @@ export function NewProjectDialog({
 
           <Field
             label="任务文档（必填）"
-            hint={fieldErrors.task ? undefined : '把授权范围、目标资产、已知条件、要取得的战果和怎样算完成写在一起。它会原样交给指挥官与执行者。'}
+            hint={fieldErrors.task ? undefined : '把授权范围、目标资产、已知条件、目标与验收口径写在一起。它会原样交给指挥官与执行者。'}
           >
             <Textarea
               ref={taskRef}
@@ -217,7 +209,7 @@ export function NewProjectDialog({
               aria-invalid={fieldErrors.task ? true : undefined} data-user-invalid={(fieldErrors.task ? true : undefined) ? 'true' : undefined}
               aria-describedby={fieldErrors.task ? 'new-project-task-error' : undefined}
               placeholder={
-                '例如：对授权范围内的 example.com 外网门户开展红队测试。已知入口为首页与登录口，有一个测试账号；优先打通一条可复现的利用链，拿到 Shell 或等价管理员控制并留下原始证据。只在工作时间测试，不碰与门户无关的资产。'
+                '例如：对授权范围内的 example.com 外网门户开展渗透测试。已知入口为首页与登录口，有一个测试账号；验证越权访问并留下原始请求/响应证据。只在工作时间测试，不碰与门户无关的资产。'
               }
             />
             {fieldErrors.task && <span id="new-project-task-error" className="block text-[11px] leading-4 text-destructive">{fieldErrors.task}</span>}

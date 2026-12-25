@@ -129,7 +129,7 @@ func TestInstallCopiesCommanderReferenceAndStaysReadable(t *testing.T) {
 	}
 	bundle := skillBundle(t, Commander)
 	for _, needle := range []string{
-		"任务文档", "红队", "默认并行，不按机器切意图", "你不在现场", "from_fact_ids",
+		"任务文档", "渗透测试", "默认并行，不按机器切意图", "你不在现场", "from_fact_ids",
 		"continue", "eval", "subagent", "state.md", "goals/g_x/complete",
 		"harness 自带技能（如 `cyber`）不要写进这个字段",
 	} {
@@ -181,7 +181,7 @@ func TestCollaborateManualSplitKeepsDefaultReadSmall(t *testing.T) {
 	}
 	bundle := skillBundle(t, Collaborate)
 	for _, needle := range []string{
-		"任务文档", "内置约束", "红队", "默认登记成各自的意图", "idempotency_key", "generation",
+		"任务文档", "内置约束", "渗透测试", "默认登记成各自的意图", "idempotency_key", "generation",
 		"`.saker/identity.json`", "address", "session",
 		"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness", "saker_playbooks",
 		"撤回", "has_more", "`next_cursor` 为空", "原样传给 `cursor`", "换小 `limit` 重试", "ids",

@@ -51,8 +51,8 @@ func TestCommanderDispatchFieldsDescribeNextActionAndAcceptance(t *testing.T) {
 func TestCommanderRoundPromptFramesIntentAsSearchSegment(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
-		"项目是通往任务文档目标的攻击链搜索",
-		"事实/意图图支持长链路",
+		"项目围绕任务文档的目标组织测试步骤与证据",
+		"事实/意图图支持多步工作",
 		"每一步产出的事实可以成为下一步挂载的前提",
 		"意图粒度由你选",
 		"可以是一步，也可以是一批同现场工作",
@@ -117,13 +117,17 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 		t.Fatalf("non-handoff round still offers note-only as a decision:\n%s", p)
 	}
 	for _, want := range []string{
-		"没有需要做的决定时可不做动作，但须说明为何没有更接近可利用结果的下一步",
 		"笔记是写给交接后的新会话和压缩后的第一轮的。",
 		"会话记忆还在时，账本和 board 已经承载事实与状态",
 		"每次重写的全文会留在本会话之后每一轮的上下文里",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("non-handoff round missing the note's purpose (%q):\n%s", want, p)
+		}
+	}
+	for _, retired := range []string{"没有需要做的决定", "可不做动作", "没有值得做的决定", "优先最短可利用链"} {
+		if strings.Contains(p, retired) {
+			t.Fatalf("commander prompt resurrected the retired action doctrine %q:\n%s", retired, p)
 		}
 	}
 	if strings.Contains(p, "才更新笔记") {

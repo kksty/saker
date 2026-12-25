@@ -48,7 +48,7 @@ export function OpsTopRail({ board, workers, projectName }: { board: BoardRespon
     <header className="ops-top">
       <div className="ops-cell ops-title">
         <h1>
-          SAKER / <span className="ops-zh">作战大屏</span>
+          SAKER / <span className="ops-zh">态势大屏</span>
         </h1>
         <p>
           {projectName} · <b>{clock}</b>

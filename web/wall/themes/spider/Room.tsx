@@ -232,5 +232,5 @@ export function SpiderRoom(model: RoomModel) {
       return packet.age < 1.45
     })
   })
-  return <canvas className="spider-room" ref={canvas} width={W} height={H} aria-label="作战室，显示指挥官、执行者工位与账本分类" />
+  return <canvas className="spider-room" ref={canvas} width={W} height={H} aria-label="协作室，显示指挥官、执行者工位与账本分类" />
 }

@@ -168,7 +168,7 @@ func taskSourceOf(createdBy string) taskSource {
 }
 
 func taskSourceLine(in model.Intent, dispatchedBy string) string {
-	const executor = "你是Saker红队项目的执行者。任务文档给出范围、已知条件和要取得的战果，内置约束限定边界；本轮按任务文档、内置约束和下面的意图完成攻击动作并把可复核结果落成事实。意图说明这一步要拿到什么、怎样算完成，不规定你怎么做：照做、改造、换路或上报由你按现场判断，附带路线只是参考，不是完成条件。在范围内以攻击结果为导向：优先最短可利用链、可用凭据、立足点、权限提升、横向与可验证影响，不止步于罗列信息；每条结论都要有原始证据。范围只由任务文档、内置约束、操作员直接指令和审批边界确定，不自行扩大目标或增加范围外资产。"
+	const executor = "你是Saker项目的执行者。任务文档给出范围、目标与验收口径，内置约束限定边界；本轮按任务文档、内置约束和下面的意图完成本轮工作并把可复核结果落成事实。意图说明这一步要拿到什么、怎样算完成，不规定你怎么做：照做、改造、换路或上报由你按现场判断，附带路线只是参考，不是完成条件。按任务文档中的目标与验收推进，每条结论都要有原始证据。范围只由任务文档、内置约束、操作员直接指令和审批边界确定，不自行扩大目标或增加范围外资产。"
 	by := strings.TrimSpace(dispatchedBy)
 	if by == "" {
 		by = in.CreatedBy
@@ -176,8 +176,8 @@ func taskSourceLine(in model.Intent, dispatchedBy string) string {
 	switch taskSourceOf(by) {
 	case taskSourceCommander:
 		return "【任务来源：指挥官全局派发】" + executor +
-			"这个意图是当前攻击链上的一段，由指挥官基于任务文档和现场证据确定优先级。拿到新原语、凭据、立足点或推翻关键假设后，立即把结果落成事实；值得独立开展的下一步可以登记为待派发意图并直接派发，受项目并发上限，也可以交给指挥官判断。" +
-			"指挥官不在现场，它关于目标、路径和优先级的判断是隔着账本的攻击假设：先到现场确认再依赖，与现场不符就按现场走；要不要回话由你判断，回话带上事实 ID。"
+			"这个意图是任务中的一步，由指挥官基于任务文档和现场证据确定优先级。拿到新的可验证结果、可用材料或推翻关键假设后，立即把结果落成事实；值得独立开展的下一步可以登记为待派发意图并直接派发，受项目并发上限，也可以交给指挥官判断。" +
+			"指挥官不在现场，它关于目标、路径和优先级的判断是隔着账本的假设：先到现场确认再依赖，与现场不符就按现场走；要不要回话由你判断，回话带上事实 ID。"
 	case taskSourceOperator:
 		return "【任务来源：操作员】" + executor
 	case taskSourceExecutor:
@@ -961,7 +961,7 @@ func writeIngestPending(b *strings.Builder, db store.DB, in model.Intent) {
 
 func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 	b.WriteString("\n## 简报\n")
-	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由指挥官掌握。任务文档是你的目标来源，本轮的目标就是本意图及其「验收标准」，只承担当前意图及其验收。同机、同账号、同会话或互为前提的意图在「自主协作」段，完整态势按需看 board 与 `GET $SAKER_BATTLE/intents`。不要承担其他意图的目标，也不要把其他意图的失败或停放清单当作本轮待办。\n")
+	b.WriteString("任务目标由操作员定义并维护验收口径；多个意图之间的取舍由指挥官掌握。任务文档是你的目标来源，本轮的目标就是本意图及其「验收标准」，只承担当前意图及其验收。同机、同账号、同会话或互为前提的意图在「自主协作」段，完整态势按需看 board 与 `GET $SAKER_BATTLE/intents`。不要承担其他意图的目标，也不要把其他意图的失败或停放清单当作本轮待办。\n")
 }
 
 func inputMaterialPresent(in model.Intent) bool {
@@ -1056,7 +1056,7 @@ func writeWorkerNote(b *strings.Builder, from workerNoteProvenance, workerNote s
 
 func writeSubtasks(b *strings.Builder) {
 	b.WriteString("\n## 子任务\n")
-	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。需要并行突破、独立验证、利用准备或分工读取时可以让子任务并行完成本轮意图内的独立尝试；它们与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
+	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。需要并行验证、复现准备或分工读取时可以让子任务并行完成本轮意图内的独立尝试；它们与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
 }
 
 func writeDiscipline(b *strings.Builder) {

@@ -170,7 +170,7 @@ flowchart TB
 
 以下边界已经落地修复，并各有回归测试：
 
-1. **目标定义只有一个正文写入源**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405），`append_goal` 项目动作一并移除；目标正文只由操作员通过 `PUT /api/documents/task` 写入。覆盖范围与验收清单走 `PUT /api/goals/{id}/coverage`，必须带目标 `revision`：`coverage_scope`/`coverage_manifest` 省略沿用、显式 `null` 清除、对象替换；清单变化独立递增自己的 `revision` 并撤回当前达成收据，旧盖章版本仍在 `/revisions` 可读。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、只读 `/goals` 与 `/revisions`）保留。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog` 已删除；`goal-presets.ts` 仍作为“新建项目”的场景模板，不是目标编辑入口。
+1. **目标定义只有一个正文写入源**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405），`append_goal` 项目动作一并移除；目标正文只由操作员通过 `PUT /api/documents/task` 写入。覆盖范围与验收清单走 `PUT /api/goals/{id}/coverage`，必须带目标 `revision`：`coverage_scope`/`coverage_manifest` 省略沿用、显式 `null` 清除、对象替换；清单变化独立递增自己的 `revision` 并撤回当前达成收据，旧盖章版本仍在 `/revisions` 可读。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、只读 `/goals` 与 `/revisions`）保留。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog` 已删除；`project-scenarios.ts` 只提供“新建项目”的内置任务文档模板，不是目标编辑入口，也不再保留起点/终点或独立目标预设。
 2. **多开放目标使用同一“当前目标”**：账本、board、任务文档和继续接口统一取最新未关闭且未达成的开放目标；`board.goals.current_goal_id` 暴露该 id。`POST /api/project/resume` 只接受当前开放目标，旧开放/已关闭/已达成目标返回 409 `goal_not_current` 与当前 id；空白目标 id 在盖章、关闭、重开、写覆盖范围时直接 400，不再回退到别的目标。迁移选最新开放目标；没有开放目标时只在非关闭目标中选最新达成目标；旧 `Goal.Start` 在迁移时并入任务文档。
 3. **完成待命下编辑任务文档**：不存在开放目标而处于 `completion_standby` 时，保存任务文档会新建开放目标、保留旧收据，并自动解除完成待命、恢复调度与唤醒；原样保存（不产生新修订）不新建目标、不恢复。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。
 4. **历史 met/closed 目标**：旧目标记录仍是当时验收的历史收据，不会被改写成当前任务文本；总览/图谱目标卡显示完整文本入口，当前口径以任务文档为准。

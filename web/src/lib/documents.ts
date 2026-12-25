@@ -7,8 +7,8 @@ export const DOCUMENT_KINDS: readonly DocumentKind[] = ['task', 'constraints']
 export const DOCUMENT_META: Record<DocumentKind, { title: string; hint: string; placeholder: string }> = {
   task: {
     title: '任务文档',
-    hint: '一份总的任务文档：范围、目标资产、已知条件、要取得的战果与验收口径自然写在一起即可。指挥官与执行者每轮读同一版原文，并据此判断目标是否达成。',
-    placeholder: '例如：对授权范围内的 example.com 外网门户开展红队测试，优先打通一条可复现的利用链：拿到可执行命令的 Shell 或等价管理员控制，并留下可复核的原始证据；不修改业务数据，不测试授权范围外的资产。',
+    hint: '一份总的任务文档：范围、目标资产、已知条件、目标与验收口径自然写在一起即可。指挥官与执行者每轮读同一版原文，并据此判断目标是否达成。',
+    placeholder: '例如：对授权范围内的 example.com 外网门户开展渗透测试，验证可复现的越权访问并留下原始请求/响应证据；不修改业务数据，不测试授权范围外的资产。具体目标与验收口径可直接写在这里。',
   },
   constraints: {
     title: '内置约束',

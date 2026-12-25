@@ -194,7 +194,7 @@ test('the rail shows the six counters of one snapshot, in the upstream order', a
     ['INTENTS意图', 'EXECUTORS执行者', 'GOALS目标', 'FACTS事实', 'MET已达成', 'PENDING待处理'],
   )
   assert.deepEqual(values(), ['12', '4 / 14', '6', '30', '2', '3'])
-  assert.equal(text(renderer!.root.findByType('h1')), 'SAKER / 作战大屏')
+  assert.equal(text(renderer!.root.findByType('h1')), 'SAKER / 态势大屏')
   assert.match(text(renderer!.root.findByType('p')), /^内网演练 · \d\d:\d\d:\d\d$/)
 })
 
@@ -317,7 +317,7 @@ test('the overview header opens the wall of the project in view, beside the page
     '/p/qa01/wall',
     'noreferrer',
     '大屏',
-    '作战大屏（新标签页打开）',
+    '态势大屏（新标签页打开）',
   ])
   assert.match(wall.props.className, /(?:^|\s)border(?:\s|$)/)
   assert.doesNotMatch(wall.props.className, /bg-primary-solid/)

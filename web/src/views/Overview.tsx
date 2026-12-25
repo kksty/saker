@@ -196,7 +196,7 @@ export function Overview({
       actions={
         <>
           <Button asChild size="sm" variant="outline">
-            <a href={`/p/${encodeURIComponent(current)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
+            <a href={`/p/${encodeURIComponent(current)}/wall`} target="_blank" rel="noreferrer" title="态势大屏（新标签页打开）">
               大屏
             </a>
           </Button>
@@ -374,7 +374,7 @@ export function Overview({
                 <div className="flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>指挥官上下文 {fmtPercent(decider?.context_percent)}</span>
                   <span>交接未回执 {decider?.handoff_missing ?? 0} 轮{decider?.handoff_released ? '（已释放压力）' : ''}</span>
-                  <span>非交接轮无动作 {decider?.no_action_rounds ?? 0} 轮</span>
+                  <span>非交接轮未产生动作 {decider?.no_action_rounds ?? 0} 轮</span>
                   <span>已撤回 {board.facts.withdrawn ?? 0} · 笔记 {board.facts.notes ?? 0}</span>
                 </div>
                 {(board.handoff_warnings?.length ?? 0) > 0 && (
@@ -1705,7 +1705,7 @@ function BriefingBar({ board }: { board: BoardResponse }) {
     <div className="saker-inset shrink-0 rounded-lg">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <span className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
-          <ScrollText className="h-3.5 w-3.5 text-ink-3" /> 作战简报
+          <ScrollText className="h-3.5 w-3.5 text-ink-3" /> 项目简报
         </span>
         <Badge
           size="sm"
@@ -1802,7 +1802,7 @@ function Onboarding({
   onNavigate?: (view: string) => void
 }) {
   return (
-    <Panel title="从这里开始" extra={<span className="text-xs text-ink-3">三步进入作战状态</span>}>
+    <Panel title="从这里开始" extra={<span className="text-xs text-ink-3">三步开始测试</span>}>
       <div className="grid gap-6 md:grid-cols-3">
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
@@ -1810,7 +1810,7 @@ function Onboarding({
             写任务文档
           </div>
           <p className="text-[12px] leading-relaxed text-ink-2">
-            授权范围、目标资产、已知条件、时间窗口、要取得的战果与验收口径写在同一份任务文档里；任务文档和内置约束会原样进入每次派发和决策。
+            授权范围、目标资产、已知条件、时间窗口、目标与验收口径写在同一份任务文档里；任务文档和内置约束会原样进入每次派发和决策。
           </p>
           <div className="saker-inset saker-break rounded-lg px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-3">
             {scope || '未指定'}

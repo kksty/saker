@@ -141,10 +141,10 @@ test('a complete new-project form submits trimmed values and closes on success',
 })
 
 test('a project scenario fills the task document and leaves constraints to the operator', async () => {
-  const presets = (await server.ssrLoadModule('/src/lib/goal-presets.ts')).GOAL_PRESETS as Array<{
-    id: string; start: string; statement: string
+  const scenarios = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).PROJECT_SCENARIOS as Array<{
+    id: string; task: string
   }>
-  const foothold = presets.find((preset) => preset.id === 'foothold')!
+  const scenario = scenarios.find((item) => item.id === 'attack-defense')!
   const defaults = (await server.ssrLoadModule('/src/lib/project-defaults.ts')).DEFAULT_PROJECT_CONSTRAINTS as string
   const changes: boolean[] = []
   const created: unknown[][] = []
@@ -153,26 +153,27 @@ test('a project scenario fills the task document and leaves constraints to the o
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange: (open: boolean) => changes.push(open) }))
   })
 
-  await act(async () => { renderer!.root.findByProps({ 'data-project-scenario': 'red-team' }).props.onClick() })
-  const afterRed = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
-  assert.equal(afterRed[0], `${foothold.start}\n\n${foothold.statement}`)
-  assert.equal(afterRed.length, 2, 'task plus the constraint document')
+  await act(async () => { renderer!.root.findByProps({ 'data-project-scenario': 'attack-defense' }).props.onClick() })
+  const afterScenario = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
+  assert.equal(afterScenario[0], scenario.task)
+  assert.equal(afterScenario.length, 2, 'task plus the constraint document')
   assert.equal(created.length, 0, 'a scenario only fills the form')
 
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: ' 测评示例 ' } }) })
   await click('只创建')
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0], ['测评示例', `${foothold.start}\n\n${foothold.statement}`, defaults, { start: false }])
+  assert.deepEqual(created[0], ['测评示例', scenario.task, defaults, { start: false }])
   assert.deepEqual(changes, [false])
 })
 
 test('the new-project form opens with no scenario chosen and empty fields', async () => {
+  const scenarios = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).PROJECT_SCENARIOS as Array<{ id: string }>
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
   })
   const chips = renderer!.root.findAll((node) => typeof node.type === 'string' && node.props['data-project-scenario'] !== undefined)
-  assert.equal(chips.length, 2, 'both built-in scenarios are offered')
-  assert.deepEqual(chips.map((chip) => chip.props['aria-pressed']), [false, false], 'none is selected by default')
+  assert.equal(chips.length, scenarios.length, 'all built-in scenarios are offered')
+  assert.deepEqual(chips.map((chip) => chip.props['aria-pressed']), scenarios.map(() => false), 'none is selected by default')
   const areas = renderer!.root.findAllByType('textarea')
   assert.equal(areas[0].props.value, '', 'task starts empty')
   assert.equal(areas.length, 2)
@@ -212,16 +213,16 @@ test('pressing the active scenario chip again clears both fields', async () => {
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
   })
-  const redTeam = () => renderer!.root.findByProps({ 'data-project-scenario': 'red-team' })
-  await act(async () => { redTeam().props.onClick() })
+  const attackDefense = () => renderer!.root.findByProps({ 'data-project-scenario': 'attack-defense' })
+  await act(async () => { attackDefense().props.onClick() })
   const filled = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
   assert.ok(filled[0], 'the first press fills the task document')
-  assert.equal(redTeam().props['aria-pressed'], true)
+  assert.equal(attackDefense().props['aria-pressed'], true)
 
-  await act(async () => { redTeam().props.onClick() })
+  await act(async () => { attackDefense().props.onClick() })
   const cleared = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
   assert.equal(cleared[0], '', 'task is empty again')
-  assert.equal(redTeam().props['aria-pressed'], false, 'the scenario is unselected')
+  assert.equal(attackDefense().props['aria-pressed'], false, 'the scenario is unselected')
   assert.equal(cleared.length, 2, 'the constraint document is untouched by a scenario toggle')
 })
 

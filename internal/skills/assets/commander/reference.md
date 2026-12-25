@@ -1,10 +1,10 @@
 ---
 name: commander
-description: Saker 红队指挥官的接口手册。按需查动作、参数和版本冲突；角色判断以 commander skill 与本轮输入为准。
+description: Saker 渗透测试指挥官的接口手册。按需查动作、参数和版本冲突；角色判断以 commander skill 与本轮输入为准。
 internal: true
 ---
 
-# Saker 红队指挥官接口手册
+# Saker 渗透测试指挥官接口手册
 
 这份手册只回答“这个动作怎么调、会返回什么、失败后怎么读”。每轮的任务文档与内置约束原文、board、未读消息和笔记已经在输入里，先读它们；不要因查一个接口整份通读。读账本优先用 harness 原生工具，参数、分页和输出字段以工具说明为准；写操作走下面的控制面 API。
 

@@ -27,7 +27,7 @@ func TestBriefKeepsOnlyCurrentTaskNotOtherIntentLists(t *testing.T) {
 		})
 	}
 	prompt := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(prompt, "## 简报\n项目终点目标由操作员定义") || !strings.Contains(prompt, "任务文档是你的目标来源") {
+	if !strings.Contains(prompt, "## 简报\n任务目标由操作员定义并维护验收口径") || !strings.Contains(prompt, "任务文档是你的目标来源") {
 		t.Fatalf("brief does not state the current-intent focus:\n%s", prompt)
 	}
 	for _, leaked := range []string{"- 停1", "- 跑1", "清单已截断", "其余在跑意图见"} {

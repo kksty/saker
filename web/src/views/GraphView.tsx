@@ -314,7 +314,7 @@ function ProjectConsoleLinks({ project }: { project: string }) {
             </a>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
-            <a href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" aria-label="大屏（新标签页打开）" title="作战大屏（新标签页打开）">
+            <a href={`/p/${encodeURIComponent(project)}/wall`} target="_blank" rel="noreferrer" aria-label="大屏（新标签页打开）" title="态势大屏（新标签页打开）">
               <MonitorPlay aria-hidden="true" className="size-4" /> 大屏
               <ArrowUpRight aria-hidden="true" className="ml-auto size-3.5 text-ink-3" />
             </a>

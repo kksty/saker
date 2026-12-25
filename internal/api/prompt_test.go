@@ -150,7 +150,7 @@ func TestBuildPromptSections(t *testing.T) {
 			t.Errorf("worker brief leaked a global goal (%q):\n%s", unwanted, p)
 		}
 	}
-	if !strings.Contains(p, "项目终点目标由操作员定义") || !strings.Contains(p, "本轮的目标就是本意图及其「验收标准」") || !strings.Contains(p, "任务文档是你的目标来源") {
+	if !strings.Contains(p, "任务目标由操作员定义并维护验收口径") || !strings.Contains(p, "本轮的目标就是本意图及其「验收标准」") || !strings.Contains(p, "任务文档是你的目标来源") {
 		t.Errorf("brief does not state the worker's own target boundary:\n%s", p)
 	}
 	for _, leaked := range []string{"测 SSRF", "需要内网出口", "扫端口", "没有记录原因", "在跑的其他意图", "测登录限速"} {
@@ -615,7 +615,7 @@ func TestBuildPromptDoesNotInjectGlobalGoals(t *testing.T) {
 			t.Fatalf("worker brief carried global goal %q:\n%s", banned, p)
 		}
 	}
-	for _, want := range []string{"本意图自己的验收标准", "项目终点目标由操作员定义", "多个意图之间的取舍由指挥官掌握", "本轮的目标就是本意图及其「验收标准」"} {
+	for _, want := range []string{"本意图自己的验收标准", "任务目标由操作员定义并维护验收口径", "多个意图之间的取舍由指挥官掌握", "本轮的目标就是本意图及其「验收标准」"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
 		}
@@ -795,7 +795,7 @@ func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 
 func TestTaskSourceLine(t *testing.T) {
 	const (
-		commanderExtra    = "这个意图是当前攻击链上的一段，由指挥官基于任务文档和现场证据确定优先级"
+		commanderExtra    = "这个意图是任务中的一步，由指挥官基于任务文档和现场证据确定优先级"
 		authorizationNote = "授权来源"
 	)
 	const sourceTitle = "发现 /admin 的独立线索"

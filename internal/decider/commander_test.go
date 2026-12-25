@@ -69,7 +69,7 @@ func TestCommanderPromptSeparatesMachinesIntentsAndSlots(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{
 		"目标机器数不是意图数",
-		"就可以有几条意图同时打它",
+		"就可以有几条意图同时测试它",
 		"已有意图在跑不妨碍再派",
 		"意图之间相关联时（同机、共用现场、互为前提）分工与合作是必须的",
 		"说明里写明相关联的意图",

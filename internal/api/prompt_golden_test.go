@@ -242,6 +242,7 @@ func buildGolden(t *testing.T) goldenDoc {
 			"v26 意图组织关系与打法入口（2026-12-24）：指挥官可续读入口新增上级意图设置；意图可用 parent_intent_id 归属阶段性目标，组织关系不改变前提、验收、派发或账本可见范围；任务书打法改为 saker_playbooks 工具入口，不自动选入或列出条目，打法声明说明移入 collaborate skill。",
 			"v27 任务书瘦身（2026-12-24）：事实写入 4,376→2,026 字，长解释迁入 collaborate skill「事实写入补充」，保留声明命令、完整 schema 与六条核心规则；删除全量打法索引、旧打法声明段、上下文与回收段和独立证据段；输入指针去掉逐工具分页手册与工具名/CLI 兜底清单（由工具说明与 Skill 承载），保留查询、否定契约与工具入口；空简报合并、子任务只留产品规则。dispatch golden 8,278→4,560 字；collaborate 预算 40,960→46,080 B。",
 			"v28 审计整改（2026-12-26）：指挥官身份收束红队进攻与无动作口径（优先最短可利用链，无动作须说明为何没有更接近可利用结果的下一步）；目标定义文案与已删的 goal 写入接口对齐（只保留完成盖章与操作员要求下的 close/operator_message_id）；子任务口径统一为可做并行读取、验证与利用准备；PromptDigest 零项不再输出、未截断时不带枚举 query。",
+			"v29 通用渗透测试平台定位（2026-12-26）：删除红队身份、无动作口径与基础提示中的固定攻击优先级（最短可利用链、立足点、提权、横向、可验证影响）；这些由任务文档表达。执行者改为按任务文档的目标与验收推进，子任务措辞改为并行验证与复现准备；目标与协作契约保留。",
 		},
 	}
 }
@@ -359,7 +360,7 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	if !strings.Contains(dispatch.Prompt, "## 派生自这些事实") {
 		t.Fatal("dispatch golden lost the source-facts section")
 	}
-	if !strings.HasPrefix(dispatch.Prompt, contract.OperatorPriority+"【任务来源：指挥官全局派发】你是Saker红队项目的执行者") {
+	if !strings.HasPrefix(dispatch.Prompt, contract.OperatorPriority+"【任务来源：指挥官全局派发】你是Saker项目的执行者") {
 		t.Fatalf("dispatch golden lost the task-source opening:\n%s", dispatch.Prompt)
 	}
 	for _, banned := range []string{"我是执行者", "我是指挥官", "我是操作员"} {
@@ -445,7 +446,7 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	}
 }
 
-func TestPromptGoldenRedTeamAndGoalContract(t *testing.T) {
+func TestPromptGoldenPlatformAndGoalContract(t *testing.T) {
 	raw, err := os.ReadFile(promptGoldenPath)
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
@@ -456,8 +457,8 @@ func TestPromptGoldenRedTeamAndGoalContract(t *testing.T) {
 	}
 	commander := scenarioByID(t, doc, "commander")
 	for _, want := range []string{
-		"红队项目的进攻组织者", "优先最短可利用链", "推进立足点、提权、横向与可验证影响",
-		"须说明为何没有更接近可利用结果的下一步",
+		"负责依据任务文档组织渗透测试与安全评估工作", "按任务文档与证据判断下一步",
+		"不亲自执行",
 		"目标由操作员定义并维护验收口径", "指挥官不创建或改写目标定义",
 		"goals/g_x/complete", "operator_message_id",
 	} {
@@ -466,7 +467,9 @@ func TestPromptGoldenRedTeamAndGoalContract(t *testing.T) {
 		}
 	}
 	for _, retired := range []string{
-		"从起点到终点的路径搜索", "项目的终点目标由操作员定义",
+		"红队", "进攻组织者", "优先最短可利用链", "推进立足点", "权限提升", "横向与可验证影响",
+		"没有需要做的决定", "可不做动作", "没有值得做的决定", "无动作",
+		"从起点到终点的路径搜索", "项目的终点目标由操作员定义", "项目终点目标由操作员定义",
 		"按操作员明确要求代办目标变更", "其余情况不创建、改写或关闭目标",
 	} {
 		if strings.Contains(commander.Prompt, retired) {
@@ -478,8 +481,8 @@ func TestPromptGoldenRedTeamAndGoalContract(t *testing.T) {
 	}
 	dispatch := scenarioByID(t, doc, "dispatch")
 	subtasks := anchorByID(t, dispatch, "subtasks")
-	if !strings.Contains(subtasksSection(dispatch.Prompt, subtasks), "利用准备") {
-		t.Fatal("dispatch subtask section lost exploit-preparation wording")
+	if !strings.Contains(subtasksSection(dispatch.Prompt, subtasks), "复现准备") {
+		t.Fatal("dispatch subtask section lost reproduction-preparation wording")
 	}
 }
 
