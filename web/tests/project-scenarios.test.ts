@@ -71,13 +71,23 @@ test('the code-audit scenario asks for source locations, reachability and verifi
   assert.match(audit.hint, /audit 节点/)
 })
 
-test('the daily scenario lets the task document choose depth, including broad coverage', () => {
+test('the daily scenario states the broad-coverage requirement directly', () => {
   const daily = PROJECT_SCENARIOS.find((scenario) => scenario.id === 'daily-pentest')
   assert.ok(daily, 'the daily pentest scenario is built in')
-  for (const want of ['广覆盖', '尽可能多挖漏洞', '扩展入口、参数与测试面', '不设固定漏洞数量或配额']) {
+  for (const want of ['本次要求广覆盖', '尽可能多挖漏洞', '扩展入口、参数与测试面', '不设固定漏洞数量或配额']) {
     assert.ok(daily.task.includes(want), `daily scenario lost ${want}`)
   }
-  assert.match(daily.task, /若任务只要求证明某一条路径，则聚焦该目标/, 'the task document, not the platform, chooses concentration or breadth')
+  assert.match(daily.hint, /广覆盖漏洞挖掘/, 'the scenario label describes the built-in engagement')
+})
+
+test('built-in task books state requirements directly instead of referring back to the task document', () => {
+  for (const scenario of PROJECT_SCENARIOS) {
+    assert.doesNotMatch(
+      scenario.task,
+      /若任务要求|若任务只要求|如果任务|按任务文档的目标|本任务不默认/,
+      `${scenario.id} must read as the task itself, not as conditional guidance`,
+    )
+  }
 })
 
 test('the graph page edits goals only through the task document', () => {
