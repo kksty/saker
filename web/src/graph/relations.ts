@@ -26,7 +26,7 @@ export function graphRelations(
     if (!incoming && edge.source !== selected) continue
     const related = model.byId.get(incoming ? edge.source : edge.target)
     const label = edge.kind === 'premise' && incoming && related?.type === 'project'
-      ? '项目起点'
+      ? '任务文档'
       : RELATIONS[edge.kind]?.[incoming ? 0 : 1]
     if (!label || !related || related.type === 'ghost' || (visible && !visible(related.id))) continue
     const nodes = groups.get(label) ?? new Map<string, GraphNode>()

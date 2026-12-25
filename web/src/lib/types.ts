@@ -1363,6 +1363,7 @@ export interface BoardView {
     total: number
     met: number
     closed?: number
+    current_goal_id?: string
     needs_review_total?: number
     needs_review?: GoalItem[]
     open: GoalItem[]
@@ -2296,12 +2297,10 @@ export interface DocumentRevision {
   text: string
   updated_at?: string
   updated_by?: string
-  goal_id?: string
   diff?: string
 }
 
 export interface DocumentHistoryResponse {
-  goal_id?: string
   revisions: DocumentRevision[]
 }
 

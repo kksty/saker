@@ -1,5 +1,6 @@
 import type { GraphEdge, GraphModel, GraphNode } from '@/graph/model'
 import { graphNodeOrder } from './graph-filter.ts'
+import { graphemeClusters, type GraphemeCluster } from './graphemes.ts'
 
 export type GraphSearchField = 'label' | 'sub' | 'id' | 'fact'
 
@@ -93,15 +94,48 @@ export interface MatchSegment {
   hit: boolean
 }
 
+function foldedMatch(text: string, query: string): {
+  clusters: GraphemeCluster[]
+  start: number
+  end: number
+  startCluster: number
+  endCluster: number
+} | null {
+  const clusters = graphemeClusters(text)
+  let folded = ''
+  const boundary: number[] = [0]
+  for (const cluster of clusters) {
+    folded += cluster.text.toLocaleLowerCase()
+    boundary.push(folded.length)
+  }
+  const needle = query.toLocaleLowerCase()
+  if (!needle) return null
+  const at = folded.indexOf(needle)
+  if (at < 0) return null
+  let startCluster = 0
+  while (startCluster + 1 < boundary.length && boundary[startCluster + 1] <= at) startCluster++
+  let endBoundary = startCluster + 1
+  const endAt = at + needle.length
+  while (endBoundary < boundary.length && boundary[endBoundary] < endAt) endBoundary++
+  const endCluster = endBoundary - 1
+  return {
+    clusters,
+    start: clusters[startCluster].start,
+    end: clusters[endCluster].end,
+    startCluster,
+    endCluster,
+  }
+}
+
 export function matchSegments(text: string, rawQuery: string): MatchSegment[] {
   const query = rawQuery.trim()
   if (!query) return [{ text, hit: false }]
-  const at = text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase())
-  if (at < 0) return [{ text, hit: false }]
+  const match = foldedMatch(text, query)
+  if (!match) return [{ text, hit: false }]
   const segments: MatchSegment[] = []
-  if (at > 0) segments.push({ text: text.slice(0, at), hit: false })
-  segments.push({ text: text.slice(at, at + query.length), hit: true })
-  if (at + query.length < text.length) segments.push({ text: text.slice(at + query.length), hit: false })
+  if (match.start > 0) segments.push({ text: text.slice(0, match.start), hit: false })
+  segments.push({ text: text.slice(match.start, match.end), hit: true })
+  if (match.end < text.length) segments.push({ text: text.slice(match.end), hit: false })
   return segments
 }
 
@@ -112,17 +146,18 @@ export function matchSnippet(
 ): MatchSegment[] {
   const query = rawQuery.trim()
   if (!query) return [{ text, hit: false }]
-  const at = text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase())
-  if (at < 0) return [{ text, hit: false }]
+  const match = foldedMatch(text, query)
+  if (!match) return [{ text, hit: false }]
   const head = Math.max(0, options.head ?? 3)
   const before = Math.max(0, options.before ?? 2)
   const after = Math.max(0, options.after ?? 2)
-  if (at <= head + before) return matchSegments(text, query)
-  const from = Math.max(0, at - before)
-  const to = Math.min(text.length, at + query.length + after)
+  if (match.startCluster <= head + before) return matchSegments(text, query)
+  const from = Math.max(0, match.startCluster - before)
+  const to = Math.min(match.clusters.length, match.endCluster + 1 + after)
+  const excerpt = match.clusters.slice(from, to).map((cluster) => cluster.text).join('')
   return [
-    { text: text.slice(0, head), hit: false },
+    { text: match.clusters.slice(0, Math.min(head, match.clusters.length)).map((cluster) => cluster.text).join(''), hit: false },
     { text: '…', hit: false },
-    ...matchSegments(text.slice(from, to), query),
+    ...matchSegments(excerpt, query),
   ]
 }

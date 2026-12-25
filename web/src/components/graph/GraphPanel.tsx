@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Crosshair, Download, GitBranch, LoaderCircle, Map as MapIcon, MoreHorizontal, Plus, RefreshCw, X } from 'lucide-react'
+import { Crosshair, Download, GitBranch, LoaderCircle, Map as MapIcon, MoreHorizontal, Plus, RefreshCw, SearchX, X } from 'lucide-react'
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { BoardSummary, MetaRule } from '@/components/BoardCounters'
@@ -17,7 +17,9 @@ import { intentFactIndex } from '@/graph/aggregate'
 import { buildTimelineFromSnapshot, playbackCursorAt, revealedCount, timelineGate, revealedIn, timelineAnchor, timelineCursor, type TimelineAnchor } from '@/graph/timeline'
 import { chainView, projectMainPath, type Chain } from '@/graph/chain'
 import { graphRelations } from '@/graph/relations'
+import { openGoalsForPanel } from '@/lib/dashboard'
 import { fmtTime } from '@/lib/format'
+import { graphEmptyKind } from '@/lib/graph-empty'
 import { hasNewContent, liveReloadDelay, shouldLiveReload } from '@/lib/graph-live'
 import { graphSelectionRoot } from '@/lib/graph-pages'
 import { cycleSearchIndex, searchGraph } from '@/lib/graph-search'
@@ -167,6 +169,7 @@ export function GraphPanel({
     return () => observer.disconnect()
   }, [timelineOpen])
   const runs = usePoll(api.graphRuns, 6000)
+  const goalList = usePoll(api.goals, 15000)
   const connection = useLoad(api.settings, [])
   const changesSince = useRef<number | undefined>(undefined)
   const changes = usePoll(
@@ -327,8 +330,8 @@ export function GraphPanel({
   }, [view])
 
   useEffect(() => {
-    onError(graph.error || runs.error)
-  }, [graph.error, runs.error, onError])
+    onError(graph.error || runs.error || goalList.error)
+  }, [graph.error, runs.error, goalList.error, onError])
 
   const chain = useMemo(() => selected ? chainView(model, canvasSelection) : null, [model, selected, canvasSelection])
 
@@ -404,11 +407,7 @@ export function GraphPanel({
   }, [search.hits.length])
   const activeMatchId = activeHit >= 0 ? search.hits[activeHit]?.node.id ?? null : null
 
-  const openGoals = useMemo(() => {
-    const loaded = (graph.data?.goals ?? []).filter((g) => !g.closed && !g.met)
-    if (loaded.length > 0) return loaded
-    return board?.goals?.open ?? []
-  }, [graph.data, board])
+  const openGoals = useMemo(() => openGoalsForPanel(goalList.data, board), [goalList.data, board])
 
   const selectedEdge = selected ? fullModel.edgesById.get(selected) : undefined
   const selectedStep = selectedEdge?.intent?.id
@@ -618,7 +617,19 @@ export function GraphPanel({
   }, [live, graph.loading, graph.reload, hasNewChanges, updateKey])
 
   function refresh() {
+    goalList.reload()
     onRefresh()
+  }
+
+  function clearGraphFilters() {
+    setFilters({
+      ...defaultGraphFilters(),
+      hideNotes: false,
+      intentStatuses: [],
+      intentOnlyFindings: false,
+      intentFoldDone: false,
+      intentFoldDepth: 0,
+    })
   }
 
   function openFact(factID: string) {
@@ -644,6 +655,16 @@ export function GraphPanel({
 
   const running = board?.intents.running ?? 0
   const paused = Boolean(board?.project_paused || board?.decider.paused)
+  const emptyKind = graphEmptyKind({
+    hasSnapshot: Boolean(graph.data),
+    root: graph.root,
+    loading: graph.loading,
+    error: graph.error,
+    facts: graph.data?.facts?.length ?? 0,
+    intents: graph.data?.intents?.length ?? 0,
+    goals: graph.data?.goals ?? [],
+    visible: model.nodes.some((node) => node.type !== 'project'),
+  })
 
   return (
     <Page
@@ -1073,7 +1094,7 @@ export function GraphPanel({
         </div>
       )}
 
-      {!graph.loading && !graph.error && !model.nodes.some((n) => n.type !== 'project') && (
+      {emptyKind === 'project-empty' && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
           <div className="pointer-events-auto saker-panel w-[340px] rounded-xl">
             <EmptyState
@@ -1090,6 +1111,40 @@ export function GraphPanel({
                     新建意图
                   </Button>
                 </div>
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {emptyKind === 'filtered-empty' && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+          <div className="pointer-events-auto saker-panel w-[360px] rounded-xl">
+            <EmptyState
+              icon={SearchX}
+              title="当前筛选下没有可显示的节点"
+              description="项目里有数据，但当前类型、时间、状态或 note 折叠把它藏起来了。清除筛选可恢复全图。"
+              action={
+                <Button size="sm" onClick={clearGraphFilters}>
+                  清除筛选
+                </Button>
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {emptyKind === 'no-drawable' && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+          <div className="pointer-events-auto saker-panel w-[360px] rounded-xl">
+            <EmptyState
+              icon={Crosshair}
+              title="当前没有可绘制的节点"
+              description="未达成或已关闭的目标只在目标进度与状态页显示；图上只画已达成目标、意图与事实。"
+              action={
+                <Button size="sm" variant="outline" onClick={() => onNavigate('state')}>
+                  查看目标状态
+                </Button>
               }
             />
           </div>

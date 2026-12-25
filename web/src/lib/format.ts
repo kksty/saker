@@ -1,6 +1,7 @@
 import type { BadgeProps } from '@cyber/ui'
 import type { StatusKind } from '@cyber/ui'
 import type { FrontierItem, Intent, IntentWait, Run, VulnLabel } from './types'
+import { graphemeClusters } from './graphemes.ts'
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>
 
@@ -474,15 +475,13 @@ export function fmtUptime(seconds?: number): string {
   return `${Math.max(1, m)}m`
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-
 export function oneLine(s?: string, max = 120): string {
   if (!s) return ''
   const line = s.split(/\r?\n/).find((l) => l.trim()) ?? ''
   if (line.length <= max) return line
   let count = 0
-  for (const { index } of graphemes.segment(line)) {
-    if (count++ >= max) return `${line.slice(0, index)}…`
+  for (const { start } of graphemeClusters(line)) {
+    if (count++ >= max) return `${line.slice(0, start)}…`
   }
   return line
 }
@@ -584,4 +583,3 @@ export function runMatchesFilter(run: Run, intent: Intent | undefined, needle: s
     .toLowerCase()
     .includes(q)
 }
-

@@ -11,7 +11,7 @@ export const PROJECT_SCENARIOS: readonly ProjectScenario[] = [
   {
     id: 'red-team',
     label: '红队',
-    hint: '按「取得立足点」写入任务文档：把已知入口与拿到 Shell 或等价管理员控制的战果合成一段。',
+    hint: '按「取得立足点」写入任务文档：把已知条件与拿到 Shell 或等价管理员控制的战果合成一段。',
     presetID: 'foothold',
   },
   {

@@ -1,8 +1,17 @@
 import type { BoardResponse, GoalItem } from './types.ts'
 
+export function currentOpenGoal(goals: BoardResponse['goals'] | undefined): GoalItem | undefined {
+  if (!goals) return undefined
+  const currentID = goals.current_goal_id
+  if (currentID) {
+    return goals.open?.find((goal) => goal.id === currentID) ?? { id: currentID, statement: '' }
+  }
+  return goals.open?.[0]
+}
+
 export function projectCloseoutGoal(board: BoardResponse | null | undefined): GoalItem | undefined {
   if (!board?.project_paused) return undefined
-  return board.goals.open?.[0]
+  return currentOpenGoal(board.goals)
 }
 
 export interface ProjectPauseState {

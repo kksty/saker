@@ -11,6 +11,7 @@
 // gears, the pulses, the label scramble and the glitch — is upstream's, in the
 // upstream dark branch only.
 import type { BandItem, HubGoal } from '../../data/adapt.ts'
+import { fitGraphemes, graphemeList } from '../../../src/lib/graphemes.ts'
 
 const TAU = Math.PI * 2
 const SPIN = 0.16
@@ -127,16 +128,7 @@ function rgba(hex: string, a: number): string {
 }
 
 function clip(c: CanvasRenderingContext2D, text: string, maxW: number): string {
-  if (c.measureText(text).width <= maxW) return text
-  const chars = Array.from(text)
-  let lo = 0
-  let hi = chars.length
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (c.measureText(chars.slice(0, mid).join('') + '…').width <= maxW) lo = mid
-    else hi = mid - 1
-  }
-  return chars.slice(0, lo).join('') + '…'
+  return fitGraphemes(text, (value) => c.measureText(value).width, maxW)
 }
 
 export class OpsStage {
@@ -912,7 +904,7 @@ export class OpsStage {
       const e = t - this.changedAt[i]
       let s = label
       if (e >= 0 && e < 0.6) {
-        const chars = Array.from(label)
+        const chars = graphemeList(label)
         const n = Math.floor((e / 0.6) * chars.length)
         s =
           chars.slice(0, n).join('') +

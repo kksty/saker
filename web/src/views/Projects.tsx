@@ -277,7 +277,7 @@ export function Projects({
               <div className="flex w-full items-center gap-2 sm:w-auto">
                 <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
                   <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
-                  <Input ref={searchInput} type="search" aria-label="搜索项目" placeholder="名称、ID、简介或范围" value={search}
+                  <Input ref={searchInput} type="search" aria-label="搜索项目" placeholder="名称、ID、任务或约束" value={search}
                     onChange={event => setSearch(event.target.value)}
                     className="bg-card pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
                   />
@@ -305,7 +305,7 @@ export function Projects({
             </Panel>
           ) : visibleProjects.length === 0 ? (
             <Panel>
-                <EmptyState icon={SearchX} title="没有匹配的项目" description="可按名称、ID、简介或授权边界搜索。" />
+                <EmptyState icon={SearchX} title="没有匹配的项目" description="可按名称、ID、任务文档或内置约束搜索。" />
             </Panel>
           ) : (
             <ul role="list" className="grid grid-cols-1 gap-4 @3xl:grid-cols-2 @7xl:grid-cols-3" aria-label="项目列表">

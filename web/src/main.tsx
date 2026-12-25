@@ -13,17 +13,9 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
-/* Visual error state for a validated control. :user-invalid is the native
-   signal (a real form submission / blur marks it), and [data-user-invalid] is
-   the same signal for the operator-validated console fields: the attribute is
-   written in the same state update as aria-invalid, so the visible state and the
-   announced state cannot drift. :is() keeps the rule alive where :user-invalid
-   is unsupported. */
 :is(:user-invalid, [data-user-invalid="true"]):not(:disabled) {
   border-color: var(--destructive);
 }
-/* The shell's first tab stop: off-screen until focused, then a real control.
-   Tokens only — the palette and type ramp are untouched. */
 .saker-skip-link {
   position: fixed;
   left: max(0.75rem, env(safe-area-inset-left, 0px));

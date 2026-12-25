@@ -103,7 +103,7 @@ test('relation labels say what each edge means, and the produced fan stays unlab
   assert.equal(edgeKindLabel('pin'), '固定')
   assert.equal(edgeKindLabel('supports'), '支持目标')
   assert.equal(edgeKindLabel('goal'), '目标证据')
-  assert.equal(edgeKindLabel('brief'), '项目范围')
+  assert.equal(edgeKindLabel('brief'), '任务文档')
   assert.equal(edgeKindLabel('host'), '宿主机')
   assert.equal(edgeKindLabel('intent'), '')
 })

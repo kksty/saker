@@ -173,15 +173,15 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               <Dot color={colors.ink3} />
               其他类型
             </Row>
-            <Row title="项目简报是图的起点">
+            <Row title="任务文档是图的起点">
               <span
                 className="h-2 w-3.5 shrink-0 rounded-sm border"
                 style={{ borderColor: colors.ink3 }}
                 aria-hidden="true"
               />
-              项目/范围
+              项目/任务文档
             </Row>
-            <Row title="目标不单独上图：达成后作为终点接到承载证据的事实上，带 ✓ 角标与缓慢呼吸光环；未达成时只在左下「终点」卡显示">
+            <Row title="目标不单独上图：达成后作为终点接到承载证据的事实上，带 ✓ 角标与缓慢呼吸光环；未达成时只在左下「目标进度」卡显示">
               <span
                 className="h-2 w-3.5 shrink-0 rounded-sm border"
                 style={{ borderColor: goals.met }}
@@ -298,9 +298,9 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               目标证据（旧盖章）
             </Row>
 
-            <Row title="项目简报到初始意图：图的起点，不是事实关系；灰色细线">
+            <Row title="任务文档到初始意图：图的起点，不是事实关系；灰色细线">
               <Line color={edges.brief} style="solid" />
-              项目范围
+              任务文档
             </Row>
             <Row title="service 事实落到同名 host 事实上的分组线（宿主机归属）；灰色点线，不算因果">
               <Line color={edges.host} style="dotted" />

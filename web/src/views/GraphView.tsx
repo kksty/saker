@@ -57,7 +57,7 @@ import { TabBar, TabPanel } from '@/components/TabBar'
 import { GROUP_TABS, type GroupID, type ProjectTab as TabID } from '@/lib/project-tabs'
 import { api, gotoProject } from '@/lib/api'
 import { clearTransferReceipt, loadTransferReceipt, type ProjectTransferReceipt } from '@/lib/project-transfer'
-import { projectCloseoutGoal, projectPauseState } from '@/lib/project-controls'
+import { currentOpenGoal, projectCloseoutGoal, projectPauseState } from '@/lib/project-controls'
 import { inboxBadge } from '@/lib/inbox-summary'
 import { useGraphSnapshot } from '@/lib/graph-data'
 import { useConsoleLocation, usePoll } from '@/lib/hooks'
@@ -668,7 +668,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const pauseReason = paused ? (contract?.state.reason ?? board?.decider.paused_reason ?? '') : ''
   const pauseKind = contract?.state.kind ?? board?.project_pause_kind ?? ''
   const finished = pauseKind === 'completion_standby' || pauseReason.includes('目标已完成')
-  const currentGoal = board?.goals.open?.[0]
+  const currentGoal = currentOpenGoal(board?.goals)
   const closeoutGoal = projectCloseoutGoal(board)
   const legacy = projectPauseState(board, finished)
   const commanderStoodBy =
@@ -717,7 +717,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           disabled={pausing || resumeBlocked || (!paused && pauseAction?.enabled === false)}
           title={
             commanderStoodBy
-              ? `恢复项目并唤醒指挥官，继续当前目标「${currentGoal?.statement ?? ''}」，不新增目标`
+              ? `恢复项目并唤醒指挥官，继续当前目标${currentGoal?.statement ? `「${currentGoal.statement}」` : ''}，不新增目标`
               : paused
                 ? (resumeAction?.reason ?? (pauseReason ? `${pauseReason}；点「继续项目」恢复决策` : '继续项目：指挥官恢复决策，并重新派发待办意图'))
                 : (pauseAction?.reason ?? '暂停项目：停止指挥官，并取消所有正在跑的 run')

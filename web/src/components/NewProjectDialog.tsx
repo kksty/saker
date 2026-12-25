@@ -182,7 +182,7 @@ export function NewProjectDialog({
               ))}
             </div>
             <p className="text-[11px] leading-4 text-ink-3">
-              选中一次只改写任务文档：填入该场景的已知起点与战果，不生成或改写内置约束，也不改暂停语义。
+              选中一次只改写任务文档：填入该场景的已知条件与战果，不生成或改写内置约束，也不改暂停语义。
             </p>
           </fieldset>
 

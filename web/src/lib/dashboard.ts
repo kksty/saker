@@ -1,4 +1,4 @@
-import type { BoardView, FleetProject, ProjectInfo } from './types'
+import type { BoardResponse, BoardView, FleetProject, Goal, ProjectInfo } from './types'
 
 export function sumCounts(counts: (number | undefined)[]) {
   let total = 0
@@ -38,6 +38,18 @@ export function remainingGoals(goals: FleetProject['goals']) {
 
 export function cumulativeTokens({ usage }: Pick<FleetProject, 'usage'>) {
   return usage?.known === false ? undefined : sumCounts([usage?.total_tokens])
+}
+
+export function openGoalsForPanel(
+  goals: readonly Goal[] | undefined,
+  board?: Pick<BoardResponse, 'goals'>,
+): { id: string; statement: string }[] {
+  const items = goals !== undefined
+    ? goals.filter((goal) => !goal.closed && !goal.met).map((goal) => ({ id: goal.id, statement: goal.statement }))
+    : (board?.goals?.open ?? []).map((goal) => ({ id: goal.id, statement: goal.statement }))
+  const currentID = board?.goals?.current_goal_id
+  if (!currentID) return items
+  return items.toSorted((a, b) => Number(b.id === currentID) - Number(a.id === currentID))
 }
 
 export function capacityReading(board: Pick<BoardView, 'capacity' | 'runs'>, project?: Pick<ProjectInfo, 'max_runs_effective'>) {

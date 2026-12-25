@@ -115,7 +115,7 @@ export function edgeKindLabel(kind: EdgeKind): string {
     case 'supports':
       return '支持目标'
     case 'brief':
-      return '项目范围'
+      return '任务文档'
     case 'host':
       return '宿主机'
     case 'goal':

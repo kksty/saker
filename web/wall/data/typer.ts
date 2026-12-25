@@ -1,5 +1,6 @@
 import type { Event, WorkerView } from '../../src/lib/types.ts'
 import { oneLine } from '../../src/lib/format.ts'
+import { graphemeLength, graphemeList } from '../../src/lib/graphemes.ts'
 
 export interface LineSeg {
   text: string
@@ -13,8 +14,6 @@ export interface EventLine {
 }
 
 export const TEXT_CAP = 160
-
-const codePoints = (text: string) => Array.from(text)
 
 function clockOf(iso: string | undefined): string {
   const d = new Date(iso ?? '')
@@ -35,7 +34,7 @@ export function eventLines(events: readonly Event[], total: number): EventLine[]
     const text = oneLine(e.text, TEXT_CAP)
     if (text) parts.push({ text, tone: '' })
     const segs = parts.map((seg, k) => (k < parts.length - 1 ? { text: `${seg.text} `, tone: seg.tone } : seg))
-    return { no: first + i, segs, length: segs.reduce((n, seg) => n + codePoints(seg.text).length, 0) }
+    return { no: first + i, segs, length: segs.reduce((n, seg) => n + graphemeLength(seg.text), 0) }
   })
 }
 
@@ -124,7 +123,7 @@ export function typedSegs(line: EventLine, n: number): LineSeg[] {
   let left = n
   for (const seg of line.segs) {
     if (left <= 0) break
-    const chars = codePoints(seg.text)
+    const chars = graphemeList(seg.text)
     out.push(left < chars.length ? { text: chars.slice(0, left).join(''), tone: seg.tone } : seg)
     left -= chars.length
   }

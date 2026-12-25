@@ -70,7 +70,7 @@ export function projectStatusSummary(
   } else if (running > 0) {
     nextStep = `${running} 个 run 在跑：等这一轮结束，或直接下发一条新指令。`
   } else {
-    nextStep = '没有排队、没有阻塞：下发一条指令，或新建一个目标。'
+    nextStep = '没有排队、没有阻塞：下发一条指令，或到「项目文档」补充任务与目标。'
   }
 
   return {

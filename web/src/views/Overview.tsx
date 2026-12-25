@@ -135,6 +135,8 @@ export function Overview({
   const decider = board?.decider
   const paused = Boolean(board?.project_paused || board?.decider.paused)
   const bound = (nodes.data?.nodes ?? []).filter((n) => n.bound)
+  const nodesUnknown = nodes.data === undefined || Boolean(nodes.error)
+  const nodesLoading = !nodes.data && nodes.loading
   const defaultNode = nodes.data?.project_default ?? ''
   const runList = runs.data ?? []
   const frontier = board?.operator_frontier ?? board?.frontier ?? []
@@ -142,8 +144,15 @@ export function Overview({
     () => (goals.data ?? []).toSorted((a, b) => Number(a.met) - Number(b.met)),
     [goals.data],
   )
-  const fresh = Boolean(board) && board!.intents.total === 0 && board!.facts.total === 0 && openGoals.length === 0
-  const canStart = bound.length > 0
+  const goalsReady = goals.data !== undefined && !goals.error
+  const fresh =
+    Boolean(board) &&
+    board!.intents.total === 0 &&
+    board!.facts.total === 0 &&
+    board!.goals.total === 0 &&
+    goalsReady &&
+    openGoals.length === 0
+  const canStart = nodesUnknown || bound.length > 0
 
   async function startRound() {
     setStarting(true)
@@ -232,7 +241,10 @@ export function Overview({
             )}
             {dataError && (
               <Callout tone="warning" icon={<CircleAlert className="h-4 w-4" />}>
-                部分数据读取失败，当前保留上次成功结果：<span className="saker-break">{dataError}</span>
+                <div className="flex flex-wrap items-center gap-2" role="alert">
+                  <span className="saker-break">部分数据读取失败，未读到的数据按未知处理：{dataError}</span>
+                  <Button size="xs" variant="outline" onClick={refreshAll}>重试读取</Button>
+                </div>
               </Callout>
             )}
           </div>
@@ -282,6 +294,9 @@ export function Overview({
               project={project}
               scope={project?.task ?? project?.scope ?? ''}
               bound={bound}
+              nodesError={nodes.error}
+              nodesLoading={nodesLoading}
+              onRetryNodes={nodes.reload}
               defaultNode={defaultNode}
               deciderPaused={Boolean(decider?.paused)}
               canStart={canStart}
@@ -298,6 +313,9 @@ export function Overview({
               <div className="grid min-w-0 gap-4">
                 <GoalsPanel
                   goals={openGoals}
+                  goalsError={goals.error}
+                  goalsLoading={goals.loading && goals.data === undefined}
+                  onRetryGoals={goals.reload}
                   paused={paused}
                   onPick={setMetGoal}
                   onOpenNode={onOpenNode}
@@ -1146,6 +1164,9 @@ function GuardPanel({
 
 function GoalsPanel({
   goals,
+  goalsError,
+  goalsLoading,
+  onRetryGoals,
   paused,
   onPick,
   onOpenNode,
@@ -1155,6 +1176,9 @@ function GoalsPanel({
   style,
 }: {
   goals: Goal[]
+  goalsError?: string
+  goalsLoading?: boolean
+  onRetryGoals?: () => void
   paused: boolean
   onPick: (g: Goal) => void
   onOpenNode?: (graphNodeID: string) => void
@@ -1170,7 +1194,22 @@ function GoalsPanel({
       style={style}
       bodyClassName="min-h-0 flex-1 overflow-y-auto p-0"
     >
-      {goals.length === 0 ? (
+      {goalsLoading ? (
+        <EmptyState
+          compact
+          icon={Flag}
+          title="正在读取目标…"
+          description="目标列表尚未返回；读到之前不把这里当作没有目标。"
+        />
+      ) : goals.length === 0 && goalsError ? (
+        <EmptyState
+          compact
+          icon={CircleAlert}
+          title="目标读取失败"
+          description={`当前无法确认未达成目标：${goalsError}`}
+          action={<Button size="xs" variant="outline" onClick={onRetryGoals}>重试读取目标</Button>}
+        />
+      ) : goals.length === 0 ? (
         <EmptyState
           compact
           icon={Flag}
@@ -1178,7 +1217,13 @@ function GoalsPanel({
           description="任务文档是唯一的目标来源：在「项目文档」页写清任务和验收口径，指挥官与执行者会据此推进；盖章必须挂真实证据。"
         />
       ) : (
-        <ul className="divide-y divide-hairline/70">
+        <>
+          {goalsError && (
+            <p role="alert" className="saker-break border-b border-warning/25 bg-warning/[0.06] px-3 py-2 text-xs leading-4 text-warning">
+              目标刷新失败，显示上次结果：{goalsError}
+            </p>
+          )}
+          <ul className="divide-y divide-hairline/70">
           {goals.map((g) => (
             <li key={g.id} className="saker-hover-row px-3 py-3">
               {g.closed && <p className="text-xs text-ink-3">关闭原因：{g.closed_reason}</p>}
@@ -1292,7 +1337,8 @@ function GoalsPanel({
               </div>
             </li>
           ))}
-        </ul>
+          </ul>
+        </>
       )}
     </Panel>
   )
@@ -1732,6 +1778,9 @@ function Onboarding({
   project,
   scope,
   bound,
+  nodesError,
+  nodesLoading,
+  onRetryNodes,
   defaultNode,
   deciderPaused,
   canStart,
@@ -1742,6 +1791,9 @@ function Onboarding({
   project?: ProjectInfo
   scope: string
   bound: { id: string; transport?: string }[]
+  nodesError?: string
+  nodesLoading?: boolean
+  onRetryNodes?: () => void
   defaultNode: string
   deciderPaused: boolean
   canStart: boolean
@@ -1788,7 +1840,11 @@ function Onboarding({
             默认使用本机 scan；可在「执行」页启用同一个 Hub 的其他 scan，设置项目默认节点或派发时指定节点。
           </p>
           <div className="flex flex-wrap gap-1">
-            {bound.length ? (
+            {nodesError ? (
+              <Badge variant="warning">节点状态未读出</Badge>
+            ) : nodesLoading ? (
+              <Badge variant="muted">正在读取执行节点…</Badge>
+            ) : bound.length ? (
               bound.map((n) => (
                 <Badge key={n.id} variant={n.id === defaultNode ? 'primary' : 'secondary'} className="font-mono">
                   {n.id}
@@ -1799,9 +1855,19 @@ function Onboarding({
               <Badge variant="warning">还没有启用执行节点</Badge>
             )}
           </div>
+          {nodesError && (
+            <p role="alert" className="saker-break text-[11px] leading-4 text-warning">
+              节点读取失败：{nodesError}
+            </p>
+          )}
           <Button size="xs" variant="ghost" onClick={() => onNavigate?.('nodes')}>
             查看执行宿主
           </Button>
+          {(nodesError || nodesLoading) && (
+            <Button size="xs" variant="ghost" onClick={onRetryNodes} disabled={nodesLoading}>
+              {nodesLoading ? '正在读取节点…' : '重试读取节点'}
+            </Button>
+          )}
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-4 text-[12px] text-ink-2">
@@ -1813,7 +1879,11 @@ function Onboarding({
           onClick={onStart}
           disabled={!canStart || starting || deciderPaused}
           title={
-            !canStart
+            nodesError
+              ? '节点状态未读出：可重试读取节点后再开始，或直接尝试'
+              : nodesLoading
+                ? '节点状态仍在读取：可重试读取节点后再开始'
+                : !canStart
               ? '还没有启用执行节点：先到「执行」页检查节点状态'
               : deciderPaused
                 ? '项目已暂停：先点顶部「继续项目」'

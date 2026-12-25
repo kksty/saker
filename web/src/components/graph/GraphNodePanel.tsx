@@ -348,7 +348,23 @@ function NodeWorkspace({
   const isFact = node.type === 'fact'
   const intent = node.meta?.intent
   const factID = node.meta?.fact?.id ?? ''
-  const detail = useLoad(() => (isFact && factID ? api.fact(factID) : Promise.resolve(null)), [factID, node.meta?.fact?.claim_version])
+  const detailKey = isFact
+    ? [
+        factID,
+        node.meta?.fact?.claim_version ?? 0,
+        node.needsReview ? 1 : 0,
+        node.reviewedClaimVersion ?? 0,
+        node.evidenceCount ?? -1,
+        node.refCount ?? -1,
+        node.meta?.fact?.withdrawn ? 1 : 0,
+      ].join('|')
+    : ''
+  const detail = useLoad(
+    () => (isFact && factID ? api.fact(factID).then((result) => ({ key: detailKey, result })) : Promise.resolve(null)),
+    [detailKey, factID],
+  )
+  const detailView = isFact && detail.data?.key === detailKey ? detail.data.result : undefined
+  const detailBusy = detail.loading || detail.refreshing
   const intentText = useLoad(
     () => intentTextOmitted && intent ? api.intent(intent.id).then(result => result.intent) : Promise.resolve(null),
     [intentTextOmitted, intent?.id, intent?.edit_version],
@@ -413,17 +429,17 @@ function NodeWorkspace({
 
   const readinessPremises = Array.isArray(readiness.data?.premises) ? readiness.data!.premises : undefined
   const usageDirect = usage.data?.direct
-  const detailFact = detail.data?.fact
+  const detailFact = detailView?.fact
   const fullIntent = intentTextOmitted ? intentText.data : undefined
   const heading = detailFact?.title || fullIntent?.title || node.label
   const summary = summaryParagraphs(detailFact?.summary ?? fullIntent?.description ?? node.sub)
   const docText = factDocText(detailFact?.doc, fact?.doc)
   const docLong = factDocLong(docText)
-  const detailEvidence = Array.isArray(detail.data?.evidence) ? detail.data!.evidence : undefined
-  const detailReviews = Array.isArray(detail.data?.reviews) ? detail.data!.reviews : undefined
+  const detailEvidence = Array.isArray(detailView?.evidence) ? detailView.evidence : undefined
+  const detailReviews = Array.isArray(detailView?.reviews) ? detailView.reviews : undefined
   const detailRefs = Array.isArray(detailFact?.refs) ? detailFact.refs : []
   const detailMissing: string[] = []
-  if (detail.data) {
+  if (detailView) {
     if (!detailFact) detailMissing.push('断言本体')
     if (!detailReviews) detailMissing.push('复核记录')
     if (!detailEvidence) detailMissing.push('原件清单')
@@ -437,6 +453,7 @@ function NodeWorkspace({
       await fn()
       setNote(done)
       onChanged()
+      if (isFact) detail.reload()
     } catch (e) {
       setNote(formatIntentActionError(e))
     } finally {
@@ -450,13 +467,14 @@ function NodeWorkspace({
     done: string,
   ): Promise<boolean> {
     if (!fact) return false
-    const seen = detail.data?.version ?? fact.claim_version
+    const seen = detailView?.version ?? fact.claim_version
     setBusy(true)
     setNote('')
     try {
       await api.reviewFact(fact.id, verdict, notes, seen)
       setNote(done)
       onChanged()
+      detail.reload()
       return true
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -753,9 +771,17 @@ function NodeWorkspace({
           )}
 
           { }
-          {isFact && !detail.data && detail.error && (
+          {isFact && detailBusy && !detailView && (
             <Section title="事实详情">
-              <EmptyLine>这条事实的详情没读全：{detail.error}</EmptyLine>
+              <EmptyLine>正在读取这条事实的详情…</EmptyLine>
+            </Section>
+          )}
+          {isFact && !detailBusy && detail.error && (
+            <Section title="事实详情">
+              <EmptyLine>
+                这条事实的详情没读全：{detail.error}
+                {detailView ? '。下面保留上次读到的内容。' : ''}
+              </EmptyLine>
               <Button size="xs" variant="outline" className="mt-1" onClick={detail.reload}>
                 重试读取
               </Button>

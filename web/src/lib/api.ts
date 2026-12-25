@@ -491,7 +491,7 @@ export const api = {
     get<DocumentsResponse>(`/p/${encodeURIComponent(id)}/api/documents`),
   documentHistory: (kind: DocumentKind, limit = 20) =>
     get<DocumentHistoryResponse>(`${pbase()}/api/documents/${kind}/history${queryString({ limit })}`),
-  saveDocument: (kind: DocumentKind, body: { text: string; revision: number; goal_id?: string }) =>
+  saveDocument: (kind: DocumentKind, body: { text: string; revision: number }) =>
     put<DocumentSaveResponse>(`${pbase()}/api/documents/${kind}`, body),
 
   parkIntent: (id: string, reason: string) => {

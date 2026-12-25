@@ -3,6 +3,7 @@ import { edgeKindLabel } from './model.ts'
 import { revealedIn } from './timeline.ts'
 import { MESSAGE_PULSE_MS, type MessagePulse } from './message-pulses.ts'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from './palette.ts'
+import { clipGraphemes, fitGraphemes, graphemeLength, graphemeList } from '../lib/graphemes.ts'
 
 export { CANVAS } from './palette.ts'
 export const { facts: FACT_COLORS, intents: INTENT_COLORS, edges: EDGE_COLORS } = DEFAULT_GRAPH_PALETTE
@@ -87,7 +88,7 @@ export function focusFactLabel(label: string): string {
   const text = (label ?? '').trim()
   const at = text.search(/[：:]/)
   const tail = at >= 0 ? text.slice(at + 1).trim() : ''
-  return clip(tail.length >= 2 ? tail : text, FOCUS_FACT_LABEL_CHARS)
+  return clipGraphemes(graphemeLength(tail) >= 2 ? tail : text, FOCUS_FACT_LABEL_CHARS)
 }
 
 export function factLabelFlip(
@@ -796,18 +797,7 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: numbe
   const key = `${ctx.font}\u0000${maxW}\u0000${text}`
   const cached = fitCache.get(key)
   if (cached !== undefined) return cached
-  let out = text
-  if (ctx.measureText(text).width > maxW) {
-    const chars = Array.from(text)
-    let lo = 0
-    let hi = chars.length
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2)
-      if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= maxW) lo = mid
-      else hi = mid - 1
-    }
-    out = chars.slice(0, lo).join('') + '…'
-  }
+  const out = fitGraphemes(text, (value) => ctx.measureText(value).width, maxW)
   if (fitCache.size >= FIT_CACHE_LIMIT) fitCache.clear()
   fitCache.set(key, out)
   return out
@@ -849,7 +839,7 @@ export function wrapText(
     line = ''
   }
   const pushChars = (token: string) => {
-    for (const ch of token) {
+    for (const ch of graphemeList(token)) {
       if (line && ctx.measureText(line + ch).width > maxW) flush()
       line += ch
     }
@@ -1045,7 +1035,7 @@ export function paint(o: PaintOptions) {
       return
     }
     const text = tier === 'always' ? fitText(ctx, n.label, 260)
-      : tier === 'focus' ? focusFactLabel(n.label) : clip(n.label, 26)
+      : tier === 'focus' ? focusFactLabel(n.label) : clipGraphemes(n.label, 26)
     const w = textWidth(ctx, text)
     if (tier === 'always' && level.shapes) {
       const left = ((o.leftInset ?? 0) - cam.x) / cam.k
@@ -2062,8 +2052,4 @@ function roundRect(
   ctx.arcTo(x, y + h, x, y, rr)
   ctx.arcTo(x, y, x + w, y, rr)
   ctx.closePath()
-}
-
-function clip(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s
 }

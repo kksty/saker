@@ -13,6 +13,22 @@ test('closeout remains available after commander stop, accidental continue, and 
   assert.equal(projectCloseoutGoal(undefined), undefined)
 })
 
+test('the current goal wins over list order for closeout and continue', () => {
+  const first = { id: 'g_first', statement: 'first open goal' }
+  const current = { id: 'g_current', statement: 'current open goal' }
+  const board = {
+    project_paused: true,
+    project_pause_kind: 'commander_standby',
+    goals: { total: 2, met: 0, current_goal_id: current.id, open: [first, current] },
+  } as BoardResponse
+  assert.equal(projectCloseoutGoal(board), current)
+  assert.deepEqual(projectCloseoutGoal({ ...board, goals: { ...board.goals, current_goal_id: 'g_outside_bounded_open' } }), {
+    id: 'g_outside_bounded_open',
+    statement: '',
+  }, 'a current id outside the bounded open list is still the target continue must send')
+  assert.equal(projectCloseoutGoal({ ...board, goals: { total: 2, met: 0, open: [first, current] } }), first)
+})
+
 test('a closed goal is neither open nor met: it cannot keep the project from reading 已收口', () => {
   const completedAndClosed = {
     project_paused: true, project_pause_kind: 'commander_standby', decider: { paused: true },
