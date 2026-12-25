@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -373,20 +372,6 @@ func contentText(items []json.RawMessage) string {
 		}
 	}
 	return b.String()
-}
-
-func writePromptFile(workDir, name, prompt string) (string, error) {
-	if workDir == "" {
-		return "", errors.New("no work dir")
-	}
-	abs := filepath.Join(workDir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(abs, []byte(prompt), 0o644); err != nil {
-		return "", err
-	}
-	return name, nil
 }
 
 func ResolveBin(name string) string {

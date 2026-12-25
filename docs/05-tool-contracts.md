@@ -477,7 +477,7 @@ P2 使用 Saker `83f6ac80`、harness P0 后 `3d9c4874` 与 P0 前对照 `205939c
 3. **补能真正迫使 help 的题**：`blocked` 原子证据 ID、跨页 `claim_version` 变化/撤回、多 id 预览、缺失/错误边界；当前 3 题可凭 schema+短常驻完成，无法检验按需 help 的发现率。补第二模型/网关与更大样本（每格 ≥5，建议 10），并冻结 Skill 变体夹具；届时再决定默认。
 4. **前端渐进式披露未在本轮做**：摘要/展开/历史三层、`withheld`/`summary_truncated`/`effective_at`/不确定性留在摘要层，属于 console 展示轨道（当前 Saker 主树另有并行 WIP，本分支未触碰）；P1 评估已固定这些摘要字段的展示口径，但不能替代三层 UI 验证。
 5. **未改的读契约缺口**：`readiness` 无分页/游标、`wake` 任一段截断清空 focus `next_cursor`、board intents top-20/字节无界、facts 列表 summary 裁剪无独立信号，仍按 6.11 审计列表留待后续；`focus`/`readiness` 缺省 intent 描述、记录字段/API 路由 parity 也在 08 §6 记录。**（2026-12-15：读契约 v2 在 6.16 处理了其中可见性与字段部分，仍保留 readiness 无分页、board top-N、summary 上限（focus 于 6.20 校准为 240）、wake 游标规则等边界。）**
-6. **评估迁移**：P5 的固定题目、冻结 Skill、评分与人工复核已落在 `eval/read-help/`；Go runner `cmd/saker/p5_read_help_eval_test.go` 暂留产品包测试（复用 P4 隔离环境 helper），后续按 6.11 U5 迁移出产品包；`p4_readtools_e2e_test.go` 仍为产品 smoke。
+6. **评估迁移**：P5 的旧固定题目、冻结 Skill、评分与人工复核已随 2026-12-26 通用平台清理移除，不再保留旧评测与 Go runner；`p4_readtools_e2e_test.go` 仍为产品 smoke。
 
 **边界**：合成项目/合成事实，单模型（deepseek-v4.1-flash/OpenCode Go），n=5/臂/题；两臂都隐藏模型可见 bash（非产品开关），其余文件/子代理等工具仍可见并在 trace 中记录（长尾来自模型过度探索）；P5 的 console-auth 装配与 P2/P4 历史不同，不能把 token/轮次与 P2/P4 直接混比；评估任务题目较明确、可提示“不要当空事实”，误读 0 不能代表自由任务中的误读率；multi-id 预览和 help 调用在真实模型上未触发。密钥只从临时文件读入，未写入结果/日志/提交，实验后删除；结果仅在 `.tmp/p5-read-help/real-20261214-152143-real1/`（`runs.jsonl`、`manual_review.json`、`scored/`、`summary.md`）；复跑命令见 [eval/read-help](../eval/read-help/README.md) §5。
 

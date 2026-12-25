@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-func TestHandoffRequiresVulnReproMaterial(t *testing.T) {
+func TestHandoffRequiresVulnReproOrSourceMaterial(t *testing.T) {
 	var b strings.Builder
 	writeHandoff(&b, "")
 	p := b.String()
-	for _, want := range []string{"最小复现命令", "请求报文", "响应报文", "判据"} {
+	for _, want := range []string{"最小复现或验证步骤", "关键原始输出/源码片段/请求响应片段", "判据", "source", "file", "commit", "repo"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("handoff prompt missing %q:\n%s", want, p)
 		}

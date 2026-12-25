@@ -3,7 +3,7 @@ import { ChevronDown, Map } from 'lucide-react'
 import { useSessionState } from '@/lib/session-state'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from '@/graph/palette'
 
-const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'note'] as const
+const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'source', 'file', 'commit', 'note'] as const
 
 const INTENT_STATUSES: readonly [string, string, string?][] = [
   ['排队/等待', 'pending', '排队（pending）和等待意图（waiting）都还没有执行，统一用琥珀色；等待意图不是停放，它会被唤醒。'],

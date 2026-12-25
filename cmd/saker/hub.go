@@ -581,9 +581,6 @@ func (h *hub) say(ctx context.Context, p *project.Project, in model.Intent, sess
 	if !ok {
 		return "", fmt.Errorf("意图的节点 %s 不在清单里", nodeID)
 	}
-	if spec.Audit {
-		return "", fmt.Errorf("意图跑在 audit 节点 %s，没有可插话的 AOP 会话", nodeID)
-	}
 	if spec.AOP == "" {
 		return "", api.ErrSayUnavailable
 	}
@@ -952,7 +949,7 @@ func (h *hub) applyModel(m settings.Model) error {
 
 func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason string) (string, bool, string, error) {
 	m = h.clampMaxTokens(m)
-	modelArgs := m.AuditArgs()
+	modelArgs := m.ModelArgs()
 	hubArgs, args := modelArgs, modelArgs
 	if h.settings != nil && (h.cfg.Nodes != nil || h.cfg.LocalHost != nil) {
 		var err error
@@ -972,9 +969,6 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 			restartRequired = true
 			log.Printf("settings: 在线应用未生效（%s），回退重启本机宿主", reason)
 		}
-	}
-	if h.cfg.Nodes != nil {
-		h.cfg.Nodes.SetLLM(m.Env(), modelArgs)
 	}
 	restarting := false
 	if h.cfg.LocalHost != nil {
@@ -1053,9 +1047,6 @@ func (h *hub) applyModelOnline(m settings.Model, hubArgs, args []string) (bool, 
 		return false, err.Error()
 	}
 	local.StageConfig(hostEnv(m.Env(), h.cfg.SessionEnv), hubArgs, args)
-	if h.cfg.Nodes != nil {
-		h.cfg.Nodes.SetLLM(m.Env(), args)
-	}
 	return true, ""
 }
 

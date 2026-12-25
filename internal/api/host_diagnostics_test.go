@@ -300,7 +300,7 @@ func TestHostDiagnosticsScanHasNoManifest(t *testing.T) {
 
 func TestHostDiagnosticsWithoutHostLink(t *testing.T) {
 	s, _ := newBindingServer(t)
-	s.Exec = auditOnlyExec{}
+	s.Exec = remoteNoHostExec{}
 	s.LocalHostStatus = func() host.HostStatus { return host.HostStatus{PID: 1, Online: true, Ready: true} }
 
 	view, _ := readHostDiagnostics(t, s)
@@ -318,21 +318,21 @@ func TestHostDiagnosticsWithoutHostLink(t *testing.T) {
 	}
 }
 
-type auditOnlyExec struct{}
+type remoteNoHostExec struct{}
 
-func (auditOnlyExec) Name() string { return "audit" }
+func (remoteNoHostExec) Name() string { return "no-host" }
 
-func (auditOnlyExec) Run(context.Context, executor.Request, func(executor.Event)) (executor.Result, error) {
+func (remoteNoHostExec) Run(context.Context, executor.Request, func(executor.Event)) (executor.Result, error) {
 	return executor.Result{ExitCode: 0, StopReason: "completed"}, nil
 }
 
-func (auditOnlyExec) Nodes() []executor.NodeInfo {
-	return []executor.NodeInfo{{ID: "audit", Transport: "audit", Bin: "cyber-audit", Default: true}}
+func (remoteNoHostExec) Nodes() []executor.NodeInfo {
+	return []executor.NodeInfo{{ID: "remote", Transport: "aop", Default: true}}
 }
 
-func (auditOnlyExec) ResolveNode(string) string { return "audit" }
+func (remoteNoHostExec) ResolveNode(string) string { return "remote" }
 
-func (auditOnlyExec) TerminalEndpoint(string) (string, string, string, bool) {
+func (remoteNoHostExec) TerminalEndpoint(string) (string, string, string, bool) {
 	return "", "", "", false
 }
 

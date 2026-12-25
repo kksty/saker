@@ -58,7 +58,7 @@ test('scenarios stay generic for a broad pentest platform and carry no constrain
       assert.equal(pattern.test(text), false, `${scenario.id} must stay generic (matched ${pattern})`)
     }
     assert.doesNotMatch(text, /内置约束|约束文档|硬线/, `${scenario.id} must not carry constraint text`)
-    assert.doesNotMatch(text, /红队|作战|无动作|不做动作|优先最短可利用链/, `${scenario.id} must stay neutral`)
+    assert.doesNotMatch(text, /\u7ea2\u961f|作战|无动作|不做动作|优先最短可利用链/, `${scenario.id} must stay neutral`)
   }
 })
 
@@ -68,7 +68,9 @@ test('the code-audit scenario asks for source locations, reachability and verifi
   for (const want of ['文件与行号', '触发路径或数据流', '前置条件', '最小复现/验证步骤', '修复建议', '静态推断与已验证结论分开标注']) {
     assert.ok(audit.task.includes(want), `code-audit scenario lost ${want}`)
   }
-  assert.match(audit.hint, /audit 节点/)
+  assert.match(audit.hint, /宿主机 PATH/)
+  assert.match(audit.task, /rg、ast-grep、osv-scanner/)
+  assert.doesNotMatch(audit.hint, /audit 节点/)
 })
 
 test('the daily scenario states the broad-coverage requirement directly', () => {

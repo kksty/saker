@@ -104,7 +104,7 @@ func TestArsenalToolsReadsManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "rg.exe"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"rg":{"version":"15.2.0","installed_at":"2026-11-01T13:58:30+08:00","source":"bundle","managed_by":"cyber-audit"}}`
+	manifest := `{"rg":{"version":"15.2.0","installed_at":"2026-11-01T13:58:30+08:00","source":"bundle","managed_by":"saker-tools"}}`
 	if err := os.WriteFile(filepath.Join(root, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestArsenalToolsReadsManifest(t *testing.T) {
 		t.Fatalf("arsenal = %+v", got.Arsenal)
 	}
 	row := got.Arsenal[0]
-	if row.Name != "rg" || row.Version != "15.2.0" || row.Source != "bundle" || row.ManagedBy != "cyber-audit" {
+	if row.Name != "rg" || row.Version != "15.2.0" || row.Source != "bundle" || row.ManagedBy != "saker-tools" {
 		t.Fatalf("row = %+v", row)
 	}
 	if len(row.Dirs) != 1 || row.Dirs[0] != bin {

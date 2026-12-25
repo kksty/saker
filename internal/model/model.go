@@ -273,6 +273,9 @@ const (
 	ScopeEndpoint = "endpoint"
 	ScopePrefix   = "prefix"
 	ScopeHost     = "host"
+	ScopeRepo     = "repo"
+	ScopeFile     = "file"
+	ScopeCommit   = "commit"
 )
 
 func NormalizeScope(s *FactScope) (*FactScope, string) {
@@ -290,8 +293,15 @@ func NormalizeScope(s *FactScope) (*FactScope, string) {
 		if value == "" {
 			return nil, "scope 无效：kind=host 的 value 不能为空"
 		}
+	case ScopeRepo, ScopeFile, ScopeCommit:
+		if value == "" {
+			return nil, fmt.Sprintf("scope 无效：kind=%s 的 value 不能为空", kind)
+		}
+		if strings.ContainsAny(value, "\r\n\t\x00") {
+			return nil, fmt.Sprintf("scope 无效：kind=%s 的 value 不能包含换行或制表符", kind)
+		}
 	default:
-		return nil, fmt.Sprintf("scope 无效：kind 只能是 endpoint|prefix|host（kind=%q）", s.Kind)
+		return nil, fmt.Sprintf("scope 无效：kind 只能是 endpoint|prefix|host|repo|file|commit（kind=%q）", s.Kind)
 	}
 	return &FactScope{Kind: kind, Value: value}, ""
 }

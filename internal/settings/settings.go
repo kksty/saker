@@ -279,7 +279,7 @@ func (m Model) Env() []string {
 	return out
 }
 
-func (m Model) AuditArgs() []string {
+func (m Model) ModelArgs() []string {
 	var out []string
 	if m.ContextWindow > 0 {
 		out = append(out, "--context-window", strconv.Itoa(m.ContextWindow))

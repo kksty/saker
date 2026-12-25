@@ -101,9 +101,6 @@ func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageReques
 	if !ok {
 		return "", fmt.Errorf("参与者所在节点 %s 不在清单里", nodeID)
 	}
-	if spec.Audit {
-		return "", fmt.Errorf("节点 %s 是 audit 节点，没有 IOA 消息服务", nodeID)
-	}
 	if spec.AOP == "" {
 		return "", api.ErrSayUnavailable
 	}

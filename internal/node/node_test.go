@@ -20,10 +20,6 @@ func TestNewValidates(t *testing.T) {
 		{"empty", nil, "", "一个节点都没有"},
 		{"no id", []Spec{{AOP: "http://h"}}, "", "缺 id"},
 		{"no aop", []Spec{{ID: "a"}}, "", "缺 aop"},
-		{"bin only", []Spec{{ID: "a", Bin: "x"}}, "", "spawn 已移除"},
-		{"aop with bin", []Spec{{ID: "a", AOP: "http://h", Bin: "x"}}, "", "只属于 audit"},
-		{"audit without bin", []Spec{{ID: "a", Audit: true}}, "", "缺 bin"},
-		{"audit with aop", []Spec{{ID: "a", Audit: true, Bin: "b", AOP: "http://h"}}, "", "既是 audit 又是 aop"},
 		{"duplicate", []Spec{{ID: "a", AOP: "http://h"}, {ID: "a", AOP: "http://h2"}}, "", "重复"},
 		{"unknown default", []Spec{{ID: "a", AOP: "http://h"}}, "b", "默认节点"},
 	}
@@ -80,9 +76,7 @@ func TestLoadAndInfos(t *testing.T) {
 	  "default": "lab",
 	  "nodes": [
 	    {"id": "lab", "aop": "http://10.0.0.5:18766", "token": "t", "agent": "gpu",
-	     "note": "另一台机器的宿主"},
-	    {"id": "audit", "bin": "./bin/cyber-audit", "audit": true,
-	     "env": {"PATH": "/opt/audit/bin", "LAB": "1"}}
+	     "note": "另一台机器的宿主"}
 	  ]
 	}`
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
@@ -96,21 +90,11 @@ func TestLoadAndInfos(t *testing.T) {
 		t.Fatalf("default=%q path=%q", r.Default(), r.Path())
 	}
 	infos := r.Infos()
-	if len(infos) != 2 || infos[0].ID != "lab" || infos[1].ID != "audit" {
+	if len(infos) != 1 || infos[0].ID != "lab" || !infos[0].Default {
 		t.Fatalf("infos = %+v", infos)
 	}
-	if !infos[0].Default || infos[1].Default {
-		t.Fatalf("default flag wrong: %+v", infos)
-	}
-	if infos[0].Transport != "aop" || infos[0].Endpoint != "http://10.0.0.5:18766" {
+	if infos[0].Transport != "aop" || infos[0].Endpoint != "http://10.0.0.5:18766" || infos[0].Bin != "" {
 		t.Fatalf("aop info = %+v", infos[0])
-	}
-	if infos[1].Transport != "audit" {
-		t.Fatalf("audit info = %+v", infos[1])
-	}
-	spec, _ := r.Spec("audit")
-	if got := envList(spec.Env); strings.Join(got, ",") != "LAB=1,PATH=/opt/audit/bin" {
-		t.Fatalf("env = %v", got)
 	}
 }
 
@@ -153,28 +137,6 @@ func TestRouterNamesTheNodeWhenItFails(t *testing.T) {
 	}
 }
 
-func TestLoadAnchorsRelativeAuditBin(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "nodes.json")
-	if err := os.WriteFile(path, []byte(`{"nodes":[{"id":"a","bin":"cyber-audit","audit":true}]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, _ := r.Spec("a")
-	if !filepath.IsAbs(s.Bin) {
-		t.Fatalf("bin not absolute: %q", s.Bin)
-	}
-	if filepath.Dir(s.Bin) != dir {
-		t.Fatalf("bin anchored to %q, want %q", filepath.Dir(s.Bin), dir)
-	}
-	if got := r.Missing(); len(got) != 1 {
-		t.Fatalf("missing = %v", got)
-	}
-}
-
 func TestRouterIsNodeAware(t *testing.T) {
 	r, err := New([]Spec{
 		{ID: "local", AOP: "http://a"},
@@ -199,26 +161,6 @@ func TestRouterIsNodeAware(t *testing.T) {
 	}
 }
 
-func TestAOPNodeIsAHostNotABinary(t *testing.T) {
-	r, err := New([]Spec{
-		{ID: "hub", AOP: "http://10.0.0.5:18766", Token: "t", Agent: "gpu"},
-		{ID: "audit", Bin: "definitely-not-here", Audit: true},
-	}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := r.Missing(); len(got) != 1 || !strings.Contains(got[0], "audit") {
-		t.Fatalf("only the audit node can be missing a binary, got %v", got)
-	}
-	infos := r.Infos()
-	if infos[0].Transport != "aop" || infos[0].Endpoint != "http://10.0.0.5:18766" {
-		t.Fatalf("aop info = %+v", infos[0])
-	}
-	if infos[0].Bin != "" {
-		t.Fatalf("a host must not advertise a binary: %+v", infos[0])
-	}
-}
-
 func TestRouterRoutesToAOPHost(t *testing.T) {
 	r, err := New([]Spec{
 		{ID: "local", AOP: "http://127.0.0.1:1"},
@@ -233,11 +175,8 @@ func TestRouterRoutesToAOPHost(t *testing.T) {
 	}
 }
 
-func TestRouterCanResumePerTransport(t *testing.T) {
-	r, err := New([]Spec{
-		{ID: "hub", AOP: "http://127.0.0.1:1"},
-		{ID: "audit", Bin: "x", Audit: true},
-	}, "hub")
+func TestRouterCanResumePerHost(t *testing.T) {
+	r, err := New([]Spec{{ID: "hub", AOP: "http://127.0.0.1:1"}}, "hub")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,49 +195,10 @@ func TestRouterCanResumePerTransport(t *testing.T) {
 	if !executor.CanResume(ex, "hub", work) {
 		t.Fatal("an AOP session marker must be resumable")
 	}
-	if executor.CanResume(ex, "audit", work) {
-		t.Fatal("a one-shot audit report must not be treated as a resumable trajectory")
-	}
-	if err := os.WriteFile(filepath.Join(work, ".saker", "aop-session.json"), []byte(`{"url":"http://old-host","session":"s1"}`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(work, ".saker", "aop-session.json"), []byte(`{"url":"http://old-host","session":"s1"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if executor.CanResume(ex, "hub", work) {
 		t.Fatal("a session from another host must not be resumed")
-	}
-
-}
-
-func TestAuditNodeKeepsItsOwnTransport(t *testing.T) {
-	r, err := New([]Spec{
-		{ID: "local", AOP: "http://127.0.0.1:18766"},
-		{ID: "audit", Bin: "also-not-here", Audit: true},
-	}, "local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	infos := r.Infos()
-	if infos[1].Transport != "audit" {
-		t.Fatalf("audit transport = %q, want audit", infos[1].Transport)
-	}
-	if got := r.Missing(); len(got) != 1 {
-		t.Fatalf("audit node still needs its binary on disk, missing = %v", got)
-	}
-}
-
-func TestRegistryCarriesLLMSettings(t *testing.T) {
-	reg, err := New([]Spec{{ID: "local", AOP: "http://127.0.0.1:18766"}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg.SetLLM([]string{"CYBER_MODEL=m"}, []string{"--context-window", "131072"})
-	env, args := reg.llm()
-	if strings.Join(env, " ") != "CYBER_MODEL=m" {
-		t.Fatalf("env = %v", env)
-	}
-	if strings.Contains(strings.Join(env, " "), "CYBER_DATA_DIR") {
-		t.Fatalf("the instance must not pin CYBER_DATA_DIR: %v", env)
-	}
-	if strings.Join(args, " ") != "--context-window 131072" {
-		t.Fatalf("args = %v", args)
 	}
 }

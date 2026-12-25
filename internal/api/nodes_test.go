@@ -53,7 +53,6 @@ func (nodeExec) Nodes() []executor.NodeInfo {
 	return []executor.NodeInfo{
 		{ID: "local", Transport: "aop", Endpoint: "http://127.0.0.1:18766", Default: true},
 		{ID: "lab", Transport: "aop", Endpoint: "http://10.0.0.7:18766", Note: "lab host"},
-		{ID: "audit", Transport: "audit", Bin: `C:\tools\cyber-audit.exe`, Note: "源码审计"},
 	}
 }
 
@@ -171,10 +170,6 @@ func TestNodeListIsReadOnly(t *testing.T) {
 	if byID["lab"].Bound {
 		t.Fatalf("a legacy remote node must not be bound: %+v", byID["lab"])
 	}
-	if byID["audit"].Terminal {
-		t.Fatalf("an audit node has no host terminal: %+v", byID["audit"])
-	}
-
 	w = call(t, s, http.MethodPut, "/api/nodes", map[string]any{"nodes": []string{"lab"}, "default": "lab"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT /api/nodes = %d %s, want 200", w.Code, w.Body.String())

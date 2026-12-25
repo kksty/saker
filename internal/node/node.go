@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -18,15 +17,11 @@ import (
 )
 
 type Spec struct {
-	ID    string            `json:"id"`
-	Note  string            `json:"note,omitempty"`
-	AOP   string            `json:"aop,omitempty"`
-	Token string            `json:"token,omitempty"`
-	Agent string            `json:"agent,omitempty"`
-	Audit bool              `json:"audit,omitempty"`
-	Bin   string            `json:"bin,omitempty"`
-	Args  []string          `json:"args,omitempty"`
-	Env   map[string]string `json:"env,omitempty"`
+	ID    string `json:"id"`
+	Note  string `json:"note,omitempty"`
+	AOP   string `json:"aop,omitempty"`
+	Token string `json:"token,omitempty"`
+	Agent string `json:"agent,omitempty"`
 }
 
 type Registry struct {
@@ -34,10 +29,6 @@ type Registry struct {
 	order []string
 	def   string
 	path  string
-
-	llmMu   sync.RWMutex
-	llmEnv  []string
-	llmArgs []string
 
 	localID       string
 	discoveryMu   sync.Mutex
@@ -49,19 +40,6 @@ type Registry struct {
 func (r *Registry) SetLocalID(id string) { r.localID = strings.TrimSpace(id) }
 
 func (r *Registry) LocalID() string { return r.localID }
-
-func (r *Registry) SetLLM(env, args []string) {
-	r.llmMu.Lock()
-	r.llmEnv = append([]string(nil), env...)
-	r.llmArgs = append([]string(nil), args...)
-	r.llmMu.Unlock()
-}
-
-func (r *Registry) llm() (env, args []string) {
-	r.llmMu.RLock()
-	defer r.llmMu.RUnlock()
-	return append([]string(nil), r.llmEnv...), append([]string(nil), r.llmArgs...)
-}
 
 func New(specs []Spec, def string) (*Registry, error) {
 	if len(specs) == 0 {
@@ -76,23 +54,8 @@ func New(specs []Spec, def string) (*Registry, error) {
 		if _, dup := r.specs[s.ID]; dup {
 			return nil, fmt.Errorf("节点 id 重复：%s", s.ID)
 		}
-		if s.Audit {
-			if strings.TrimSpace(s.Bin) == "" {
-				return nil, fmt.Errorf("审计节点 %s 缺 bin", s.ID)
-			}
-			if strings.TrimSpace(s.AOP) != "" {
-				return nil, fmt.Errorf("节点 %s 既是 audit 又是 aop：cyber-audit 是本地进程，不通过宿主跑", s.ID)
-			}
-		} else {
-			if strings.TrimSpace(s.AOP) == "" {
-				if strings.TrimSpace(s.Bin) != "" {
-					return nil, fmt.Errorf("节点 %s 只写了 bin：spawn 已移除，执行节点必须是 aop 宿主（本机也由控制台自动起 Hub + scan）", s.ID)
-				}
-				return nil, fmt.Errorf("节点 %s 缺 aop：执行节点必须是 harness 宿主", s.ID)
-			}
-			if strings.TrimSpace(s.Bin) != "" || len(s.Args) > 0 || len(s.Env) > 0 {
-				return nil, fmt.Errorf("节点 %s 同时写了 aop 和 bin/args/env：执行节点由宿主运行，这些字段只属于 audit", s.ID)
-			}
+		if strings.TrimSpace(s.AOP) == "" {
+			return nil, fmt.Errorf("节点 %s 缺 aop：执行节点必须是 harness 宿主", s.ID)
 		}
 		r.specs[s.ID] = s
 		r.order = append(r.order, s.ID)
@@ -121,7 +84,6 @@ func Read(path string) (File, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return File{}, fmt.Errorf("%s 不是合法的节点文件：%w", path, err)
 	}
-	f.Nodes = absolutize(f.Nodes, filepath.Dir(path))
 	return f, nil
 }
 
@@ -136,46 +98,6 @@ func Load(path string) (*Registry, error) {
 	}
 	r.path = path
 	return r, nil
-}
-
-func absolutize(specs []Spec, base string) []Spec {
-	out := make([]Spec, len(specs))
-	copy(out, specs)
-	for i := range out {
-		p := strings.TrimSpace(out[i].Bin)
-		if p == "" {
-			continue
-		}
-		target := p
-		if !filepath.IsAbs(p) {
-			if base != "" {
-				target = filepath.Join(base, p)
-			}
-			if abs, err := filepath.Abs(target); err == nil {
-				target = abs
-			}
-		}
-		out[i].Bin = executor.NormalizePath(target)
-	}
-	return out
-}
-
-func (r *Registry) Missing() []string {
-	var out []string
-	for _, id := range r.order {
-		s := r.specs[id]
-		if s.AOP != "" {
-			continue
-		}
-		if st, err := os.Stat(s.Bin); err != nil || st.IsDir() {
-			label := s.Bin
-			if strings.TrimSpace(label) == "" {
-				label = "没配 bin"
-			}
-			out = append(out, id+" ("+label+")")
-		}
-	}
-	return out
 }
 
 func (r *Registry) Default() string { return r.def }
@@ -215,11 +137,7 @@ func (r *Registry) Infos() []executor.NodeInfo {
 	for _, id := range r.order {
 		s := r.specs[id]
 		info := executor.NodeInfo{ID: id, Note: s.Note, Default: id == r.def}
-		if s.AOP != "" {
-			info.Transport, info.Endpoint = "aop", s.AOP
-		} else {
-			info.Transport, info.Bin = "audit", s.Bin
-		}
+		info.Transport, info.Endpoint = "aop", s.AOP
 		out = append(out, info)
 	}
 	r.discoveryMu.Lock()
@@ -325,40 +243,13 @@ func (r *Router) Run(ctx context.Context, req executor.Request, emit func(execut
 	if !exists {
 		return executor.Result{ExitCode: -1}, fmt.Errorf("节点 %s 不存在；不会回退到默认节点", id)
 	}
-	llmEnv, llmArgs := r.reg.llm()
-	switch {
-	case spec.Audit:
-		ex := executor.Audit{
-			Bin:     spec.Bin,
-			Extra:   append(append([]string{}, llmArgs...), spec.Args...),
-			Env:     append(envList(spec.Env), llmEnv...),
-			Timeout: r.timeout,
-		}
-		res, err := ex.Run(ctx, req, emit)
-		if err != nil {
-			return res, fmt.Errorf("节点 %s（audit %s）：%w", id, spec.Bin, err)
-		}
-		return res, nil
-	case spec.AOP != "":
-		ex := aopexec.Executor{BaseURL: spec.AOP, Token: spec.Token, Agent: spec.Agent, Timeout: r.timeout}
-		res, err := ex.Run(ctx, req, emit)
-		if err != nil {
-			return res, fmt.Errorf("节点 %s（AOP %s）：%w", id, spec.AOP, err)
-		}
-		return res, nil
-	default:
-		return executor.Result{ExitCode: -1}, fmt.Errorf("节点 %s 没有 aop 也不是 audit：不能执行", id)
+	if spec.AOP == "" {
+		return executor.Result{ExitCode: -1}, fmt.Errorf("节点 %s 缺 aop：不能执行", id)
 	}
-}
-
-func envList(m map[string]string) []string {
-	if len(m) == 0 {
-		return nil
+	ex := aopexec.Executor{BaseURL: spec.AOP, Token: spec.Token, Agent: spec.Agent, Timeout: r.timeout}
+	res, err := ex.Run(ctx, req, emit)
+	if err != nil {
+		return res, fmt.Errorf("节点 %s（AOP %s）：%w", id, spec.AOP, err)
 	}
-	out := make([]string, 0, len(m))
-	for k, v := range m {
-		out = append(out, k+"="+v)
-	}
-	sort.Strings(out)
-	return out
+	return res, nil
 }

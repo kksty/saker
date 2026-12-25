@@ -107,7 +107,7 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 		"`vuln` 必须交代等级",
 		"等级判不出",
 		"`declaration_id` 或 `source_ref` 至少",
-		`"applies_to":{"kind":"endpoint|prefix|host"`,
+		`"applies_to":{"kind":"endpoint|prefix|host|repo|file|commit"`,
 		`"claim_form":"observation|generalization|hypothesis"`,
 	} {
 		if !strings.Contains(handoff, want) {
@@ -131,7 +131,9 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 		t.Error("collaborate skill carries a second declaration JSON example")
 	}
 	for _, want := range []string{
-		"`applies_to` 写实际测到的 endpoint/prefix/host",
+		"`applies_to` 写实际测到的范围",
+		"repo（仓库名）、file（仓库相对路径）、commit（提交哈希或引用）",
+		"不计入主机覆盖率",
 		"一条结果事实只引用一份支持该条件的原件",
 		"引用多份时条件级结果未知（不计已测）",
 		"跨条件结论拆成多条事实",
@@ -232,7 +234,7 @@ func TestPlaybookDeclarationIsOptionalAndOutsideTheHandoff(t *testing.T) {
 			t.Fatalf("collaborate skill missing playbook declaration guidance %q:\n%s", want, collaborate)
 		}
 	}
-	if !strings.Contains(handoff, `"kind":"vuln|host|service|cred|loot|artifact|note|playbook"`) {
+	if !strings.Contains(handoff, `"kind":"vuln|host|service|cred|loot|artifact|source|file|commit|note|playbook"`) {
 		t.Fatal("handoff schema dropped playbook from the kind enum")
 	}
 }
@@ -348,7 +350,7 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 		"验收标准标记",
 		runInputFile,
 		"## 纪律",
-		"分清是载荷、前置条件还是目标不可达",
+		"分清是输入、前置条件、环境还是目标不可达",
 		"## 事实写入",
 		"声明字段清单如下",
 	} {

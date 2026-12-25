@@ -42,7 +42,7 @@ func TestCommanderRoundWithAnyCapacityLeavesDispatchToTheModel(t *testing.T) {
 			}
 			for _, retired := range []string{"没有值得做的决定", "更接近可利用结果"} {
 				if strings.Contains(p, retired) {
-					t.Fatalf("capacity prompt kept red-team action doctrine %q:\n%s", retired, p)
+					t.Fatalf("capacity prompt kept retired action doctrine %q:\n%s", retired, p)
 				}
 			}
 		})

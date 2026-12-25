@@ -1,6 +1,5 @@
 internal/api/testdata/prompt-golden/** -text
 
-eval/read-help/fixtures/** text eol=lf
 internal/skills/assets/** text eol=lf
 docs/*.md text eol=lf
 AGENTS.md text eol=lf

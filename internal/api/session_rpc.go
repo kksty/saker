@@ -25,7 +25,7 @@ func (s *Server) runNativeSession(w http.ResponseWriter, r *http.Request) (model
 	}
 	if run.SessionID == "" {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "这个 run 没有原生 AOP 会话（旧运行或本地 audit 节点），没有宿主侧历史可读。",
+			"error": "这个 run 没有原生 AOP 会话（旧运行），没有宿主侧历史可读。",
 			"code":  "no_native_session",
 		})
 		return model.Run{}, false

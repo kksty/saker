@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -94,15 +93,6 @@ func probeNode(parent context.Context, spec node.Spec) fleet.Health {
 		return h
 	}
 
-	if spec.Bin == "" {
-		h.Error = "没配 bin"
-		return h
-	}
-	if st, err := os.Stat(spec.Bin); err != nil || st.IsDir() {
-		h.Error = "找不到 harness 二进制：" + spec.Bin
-		return h
-	}
-	h.Online = true
-	h.LatencyMS = time.Since(start).Milliseconds()
+	h.Error = "节点没有 AOP 地址"
 	return h
 }

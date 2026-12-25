@@ -238,7 +238,7 @@ sequenceDiagram
 
 Hub、scan 和控制面的分工由当前构建的协议契约确定。节点由项目绑定，运行归属记录实际节点，会话续接回到原节点。控制面记录用量和观测数据，harness 负责模型上下文与工具。构建与协议同步见[贡献说明](../CONTRIBUTING.md)。
 
-执行节点有两种适配：scan 等 AOP 节点承载会话与工具；audit 节点由本地一次性 `cyber-audit` 进程执行，读取 `--workdir` 下的源码或二进制并产出 `findings.json`，再由 Saker 导入为事实并回写状态。两者共用任务文档、意图、账本、报告与指挥循环；audit 没有 AOP 会话，不能插话、续话、使用宿主终端或 IOA，`CanResume` 为 false。代码审计使用独立的任务文档模板（内置「代码审计」场景）；当前不需要另起控制面，若要做增量审计、断点续跑、跨会话代码索引或直接验证，再扩展 audit 执行器与报告契约。
+执行节点只由 AOP 宿主承载（本机 Hub/scan 或远程 AOP 节点），Saker 不再支持单独的本地 audit 进程。代码审计与渗透测试共用同一条 AOP 执行路径：内置「代码审计」场景填任务文档，执行者通过宿主 `bash` 使用宿主机 PATH 中的代码审计工具（如 `rg`、`ast-grep`、`osv-scanner`）；这些工具由操作员在运行节点宿主机安装，需在 harness 进程的 PATH 中可见。事实/证据契约支持 `source/file/commit` 断言和 `repo/file/commit` 作用域；目标覆盖统计仍按 host/endpoint/prefix，源码/文件覆盖暂不并入。代码审计无需专用页面或控制面：复用项目页、任务文档、意图、账本、报告与审批。
 
 Saker 区分角色内置 Skill、可按需查阅的 Skill 和本轮显式选择的 Skill。角色内置内容按职责注入，执行者能看到某份 Skill 的入口，并不意味着全文已经进入输入。见[会话中的 Skill](02-key-mechanisms.md#会话中的-skill)。
 

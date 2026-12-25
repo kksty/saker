@@ -308,11 +308,7 @@ func main() {
 		}
 		log.Printf("  node %s%s%s", n.ID, note, mark)
 	}
-	if missing := nodes.Missing(); len(missing) > 0 {
-		log.Printf("WARNING: 审计节点找不到可执行文件：%s", strings.Join(missing, "；"))
-	}
 	warnExposure(*addr, nodes)
-	nodes.SetLLM(eff.Env(), eff.AuditArgs())
 	var h *hub
 	nodes.SetLocalID("local")
 	discoveryCtx, discoveryCancel := context.WithTimeout(ctx, 3*time.Second)

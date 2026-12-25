@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -258,26 +257,6 @@ func TestNodeTerminalReplAttachesSingletonMainRepl(t *testing.T) {
 		}
 	case <-time.After(livenessWait):
 		t.Fatal("host never saw the open frame")
-	}
-}
-
-func TestNodeTerminalRefusesNodeWithoutHost(t *testing.T) {
-	s := New(nil, nodeExec{}, t.TempDir(), t.TempDir())
-	mux := http.NewServeMux()
-	s.Register(mux)
-	front := httptest.NewServer(mux)
-	defer front.Close()
-
-	res, err := testutil.RetryConnect(t, "audit terminal", func() (*http.Response, error) {
-		return http.Get(front.URL + "/api/nodes/audit/terminal")
-	})
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "只有 AOP 宿主能开终端") {
-		t.Fatalf("refusal = %d %s", res.StatusCode, body)
 	}
 }
 
