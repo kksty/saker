@@ -378,3 +378,114 @@ func TestUnparseableHandoffLineBecomesARunWarning(t *testing.T) {
 		t.Fatalf("warnings = %q, want the playbook skip from the same channel", joined)
 	}
 }
+
+func TestHarvestCapWarnsAndNotesOmittedOutputs(t *testing.T) {
+	settle := func(t *testing.T, max int, files []string, handoff string) (model.IngestOutcome, model.Run, *store.Store) {
+		t.Helper()
+		root := t.TempDir()
+		cases := filepath.Join(root, "cases")
+		work := filepath.Join(cases, "in_x")
+		for i, name := range files {
+			writeFile(t, filepath.Join(work, name), fmt.Sprintf("body %d", i))
+		}
+		if handoff != "" {
+			writeFile(t, filepath.Join(work, HandoffDir, HandoffFile), handoff+"\n")
+		}
+		st, err := store.Open(filepath.Join(root, "ledger.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		in, err := st.CreateIntent(model.Intent{Title: "harvest cap"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := &Ingestor{Store: st, MaxEvidence: max}
+		out := g.Settle(run.ID, in.ID, cases, work, time.Now().Add(-time.Minute))
+		settled, ok := st.GetRun(run.ID)
+		if !ok {
+			t.Fatal("run disappeared after settle")
+		}
+		return out, settled, st
+	}
+	derivedNote := func(t *testing.T, st *store.Store) model.Fact {
+		t.Helper()
+		for _, f := range st.Snapshot().Facts {
+			if f.Title == derivedProductsNote {
+				return f
+			}
+		}
+		t.Fatal("derived products note missing")
+		return model.Fact{}
+	}
+
+	t.Run("cap drops extra outputs with warning and note", func(t *testing.T) {
+		files := []string{"out-00.txt", "out-01.txt", "out-02.txt", "out-03.txt", "out-04.txt"}
+		out, run, st := settle(t, 2, files, "")
+		if !out.Committed || out.PersistedEvidence != 2 || len(st.Evidence()) != 2 {
+			t.Fatalf("partial harvest = %+v, evidence=%d", out, len(st.Evidence()))
+		}
+		joined := strings.Join(run.Warnings, " | ")
+		for _, want := range []string{"上限", "另有 3 个", "未自动登记"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("run warnings missing %q: %q", want, joined)
+			}
+		}
+		note := derivedNote(t, st)
+		if !strings.Contains(note.Summary, "另有 3 个") || !strings.Contains(note.Summary, "未自动登记") ||
+			!strings.Contains(note.Summary, "out-00.txt") || strings.Contains(note.Summary, "out-04.txt") {
+			t.Fatalf("derived note does not disclose the omitted count: summary=%q doc=%q", note.Summary, note.Doc)
+		}
+	})
+
+	t.Run("declared evidence consumes the budget and harvest reports the rest", func(t *testing.T) {
+		files := []string{"declared.txt", "extra-1.txt", "extra-2.txt"}
+		handoff := `{"kind":"artifact","title":"已声明原件","evidence":["declared.txt"]}`
+		out, run, st := settle(t, 1, files, handoff)
+		if !out.Committed || out.PersistedEvidence != 1 || len(st.Evidence()) != 1 {
+			t.Fatalf("declared+cap harvest = %+v, evidence=%d", out, len(st.Evidence()))
+		}
+		joined := strings.Join(run.Warnings, " | ")
+		for _, want := range []string{"上限", "另有 2 个", "未自动登记"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("run warnings missing %q: %q", want, joined)
+			}
+		}
+		note := derivedNote(t, st)
+		if !strings.Contains(note.Summary, "另有 2 个") || !strings.Contains(note.Summary, "declared.txt") {
+			t.Fatalf("derived note = %q, want declared file plus 2 omitted", note.Summary)
+		}
+	})
+
+	t.Run("exactly at the cap has no omission warning", func(t *testing.T) {
+		out, run, st := settle(t, 2, []string{"a.txt", "b.txt"}, "")
+		if !out.Committed || out.PersistedEvidence != 2 || len(run.Warnings) != 0 {
+			t.Fatalf("exact cap = %+v warnings=%v", out, run.Warnings)
+		}
+		if note := derivedNote(t, st); strings.Contains(note.Summary, "未自动登记") {
+			t.Fatalf("exact cap note claimed omissions: %q", note.Summary)
+		}
+	})
+
+	t.Run("declared plus harvested exactly at the cap has no omission warning", func(t *testing.T) {
+		handoff := `{"kind":"artifact","title":"已声明原件","evidence":["declared.txt"]}`
+		out, run, _ := settle(t, 2, []string{"declared.txt", "extra.txt"}, handoff)
+		if !out.Committed || out.PersistedEvidence != 2 || len(run.Warnings) != 0 {
+			t.Fatalf("declared+harvest exact cap = %+v warnings=%v", out, run.Warnings)
+		}
+	})
+
+	t.Run("zero max evidence uses the default and does not report omissions", func(t *testing.T) {
+		out, run, st := settle(t, 0, []string{"a.txt", "b.txt"}, "")
+		if !out.Committed || out.PersistedEvidence != 2 || len(run.Warnings) != 0 || len(st.Evidence()) != 2 {
+			t.Fatalf("zero max evidence = %+v warnings=%v evidence=%d", out, run.Warnings, len(st.Evidence()))
+		}
+		if note := derivedNote(t, st); strings.Contains(note.Summary, "未自动登记") {
+			t.Fatalf("default-cap note claimed omissions: %q", note.Summary)
+		}
+	})
+}

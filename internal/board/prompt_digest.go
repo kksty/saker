@@ -18,17 +18,17 @@ type PromptBound struct {
 }
 
 func promptDigest(v View) *PromptDigest {
-	intentsQuery := "/api/intents?limit=200"
-	factsQuery := "/api/facts?limit=200"
+	intentsQuery := "$SAKER_BATTLE/intents?limit=200"
+	factsQuery := "$SAKER_BATTLE/facts?limit=200"
 	d := &PromptDigest{
 		Note: "board 里的每个列表都是有界摘要（最多 20 行）；total 是账本计数，shown 是本轮实际列出的行数，cut=true 表示还有未列出的行。" +
 			"完整枚举用下面的 query 分页读取（intents/facts 支持 cursor）；未列出不表示不存在，也不改变任何事实的有效性。" +
 			"ports/coverage 是由事实派生的聚合视图，不是按端口/主机的判断；底层事实用 facts_query 枚举。",
 		IntentsQuery: intentsQuery,
 		FactsQuery:   factsQuery,
-		ChangesQuery: "/api/changes?limit=100",
-		GraphQuery:   "/api/graph?limit=200",
-		FocusQuery:   "/api/focus?intent=in_x（旧事实加 &layer=cold）",
+		ChangesQuery: "$SAKER_BATTLE/changes?limit=100",
+		GraphQuery:   "$SAKER_BATTLE/graph?limit=200",
+		FocusQuery:   "$SAKER_BATTLE/focus?intent=in_x（旧事实加 &layer=cold）",
 	}
 	frontierTotal := v.Intents.Pending
 	openGoals := v.Goals.Total - v.Goals.Met - v.Goals.Closed

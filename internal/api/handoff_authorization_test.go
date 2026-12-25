@@ -12,7 +12,7 @@ import (
 	"github.com/kksty/saker/internal/store"
 )
 
-func TestHandoffSectionPutsVerbatimAuthorizationBeforeTheNote(t *testing.T) {
+func TestHandoffSectionDoesNotRepeatThePromptAuthorization(t *testing.T) {
 	in := model.Intent{ID: "in_1", Title: "意图"}
 	h := model.Handoff{
 		FromRun: "r_old",
@@ -26,13 +26,12 @@ func TestHandoffSectionPutsVerbatimAuthorizationBeforeTheNote(t *testing.T) {
 	}
 	got := handoffSection(store.DB{}, in, h, auth)
 
-	authAt := strings.Index(got, auth.Briefing)
 	noteAt := strings.Index(got, "### 交接说明")
-	if authAt < 0 || noteAt < 0 {
+	if noteAt < 0 {
 		t.Fatalf("handoff section lost a block:\n%s", got)
 	}
-	if authAt > noteAt {
-		t.Fatalf("the handoff note comes before the operator text:\n%s", got)
+	if strings.Contains(got, auth.Briefing) {
+		t.Fatalf("handoff section repeats the task document already carried by the prompt:\n%s", got)
 	}
 	for _, want := range []string{
 		"本轮前提和约束以当前任务书为准",

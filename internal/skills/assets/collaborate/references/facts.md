@@ -83,6 +83,10 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 
 要记新打法用同一条声明命令，`kind` 填 `playbook`：title=名称，summary=何时用，doc=命令/判据/坑，tags 可选，outcome=`success`（默认）或 `dead_end`（当时未走通）；`from_fact_ids` 只引用带证据的结论类事实，不引用 note；是否记录由你判断。
 
+### 经验 pattern
+
+经验声明的 `pattern` 可选，不写即无结构；写了必须合法，否则整条声明被拒。结构：`{"nodes":[{"name":"n1","type":"fact","kind":"…","tags":["…"],"entity_var":"…"},{"name":"n2","type":"intent"}],"edges":[{"source":"n1","target":"n2","kind":"premise"}]}`。`nodes` 的 `name` 非空且唯一，`type` 只能是 `fact` 或 `intent`；`kind`/`tags`/`entity_var` 只能出现在 `fact` 节点；`edges` 的 `kind` 只能是 `premise`（fact→intent）或 `produces`（intent→fact）；至少一个 `fact` 节点，所有节点必须连通。`from_fact_ids` 只引用带证据的结论事实；来源身份与关系按实际写，未记录的不自动猜补。
+
 打法在意图与项目之间共享：你可以整理任意一条，不限于自己声明的那几条。整理走 `$API/playbooks/<id>…`（`$BATTLE` 只读），先 `saker_playbooks` 按 id 读到条目的 `updated_at`（工具不可用时 `GET $BATTLE/playbooks/<id>`）再动手；条目在那之后变过就回 409，重读后再改。
 
 - 改正文：`PATCH $API/playbooks/<id>`，`{"updated_at":<读到的 updated_at>,"when":"…","doc":"…","tags":["…"],"outcome":"success","from_fact_ids":["f_x"]}`，只写要改的字段（可改 when / doc / tags / outcome；`tags` 出现就是整组替换，空组即清空）。标题是下一次声明时的匹配键，不在这里改。确认绑定内容与依据，与谁改写无关：只改 tags / 空白时确认不变；改 when / doc / outcome 是实质改写，内容版本 +1、已确认条目回到候选，旧确认回执保留在历史里。要恢复确认，带上 `from_fact_ids` 引用账本里已有、可复核、有原始证据且未撤回的事实；store 校验并按当前断言版本盖章，内容与依据都成立时追加一条新回执。
@@ -90,4 +94,3 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 - 退役：`POST $API/playbooks/<id>/retire`，`{"updated_at":<读到的 updated_at>,"reason":"为什么不再适用"}`，理由必写。文本保留、不再进入召回；没有撤销，你或同伴重新声明同名打法即恢复。
 
 删除条目不在你的范围内，由操作员处理。
-

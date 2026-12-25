@@ -72,7 +72,7 @@ var Corpus = []Text{
 		Path:        "docs/01-architecture.md",
 		Load:        Reference,
 		Audience:    "operator, commander and executor reference",
-		BudgetBytes: 57_344,
+		BudgetBytes: 59_392,
 	},
 	{
 		Path:        "docs/02-key-mechanisms.md",
@@ -90,7 +90,7 @@ var Corpus = []Text{
 		Path:        "docs/05-tool-contracts.md",
 		Load:        Reference,
 		Audience:    "read-contract experiment and final-audit record",
-		BudgetBytes: 208_896,
+		BudgetBytes: 212_992,
 	},
 	{
 		Path:        "docs/06-reading-context.md",
@@ -114,7 +114,7 @@ var Corpus = []Text{
 		Path:        "docs/09-state-models.md",
 		Load:        Reference,
 		Audience:    "maintainers: state diagrams, invariants and verification bounds",
-		BudgetBytes: 13_312,
+		BudgetBytes: 26_624,
 	},
 	{
 		Path:        "docs/10-module-map.md",

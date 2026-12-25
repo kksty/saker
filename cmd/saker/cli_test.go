@@ -1317,6 +1317,38 @@ func TestCLIChangesCursor(t *testing.T) {
 	}
 }
 
+func TestCLIChangesFutureSinceWindowAndServerError(t *testing.T) {
+	future := retrieval.ChangePage{
+		Changes:       []store.Change{},
+		HighWatermark: store.ReadVersion{Epoch: "ep", Seq: 3},
+		Pending:       0,
+	}
+	b, err := json.Marshal(future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, srv := newCLITestServer(t, map[string]string{cliTestPath("/changes"): string(b)})
+	out, errOut, code := runCLITest(t, srv, "changes", "--since", "4")
+	if code != 0 {
+		t.Fatalf("future since exit = %d, stderr = %s", code, errOut)
+	}
+	if !strings.Contains(out, "type=window\tepoch=ep\tseq=3\tpending=0") || strings.Contains(out, "type=change\t") {
+		t.Fatalf("future since must render an empty window without replaying changes:\n%s", out)
+	}
+	cliAssertTrailer(t, out, false, "")
+	if got := ts.snapshot()[0].query; !strings.Contains(got, "since=4") {
+		t.Fatalf("since query = %q", got)
+	}
+
+	errBody := `{"error":"since 超过当前 watermark（3）：不能回放历史"}`
+	tsBad, badSrv := newCLITestServer(t, map[string]string{cliTestPath("/changes"): errBody})
+	tsBad.setStatus(cliTestPath("/changes"), http.StatusBadRequest)
+	_, errOut, code = runCLITest(t, badSrv, "changes", "--since", "4")
+	if code == 0 || !strings.Contains(errOut, "error=400") || !strings.Contains(errOut, "不能回放历史") {
+		t.Fatalf("server-side since error: code=%d stderr=%q", code, errOut)
+	}
+}
+
 func TestCLIChangesFieldsTruncated(t *testing.T) {
 	page := retrieval.ChangePage{
 		Changes: []store.Change{
@@ -1800,6 +1832,10 @@ func TestCLIInvalidArguments(t *testing.T) {
 		if code != 2 || !strings.Contains(errOut, "error=invalid_args") {
 			t.Fatalf("%v: code=%d stderr=%q", args, code, errOut)
 		}
+	}
+	_, errOut, code := runCLITest(t, srv, "changes", "--since", "abc")
+	if code != 2 || !strings.Contains(errOut, "--since 必须是非负整数") {
+		t.Fatalf("invalid since message: code=%d stderr=%q", code, errOut)
 	}
 }
 

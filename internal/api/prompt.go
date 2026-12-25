@@ -15,18 +15,11 @@ import (
 )
 
 const (
-	factsBudget   = 4000
-	maxBriefItems = 8
-
-	briefTitleRunes = 80
-
-	parkReasonRunes = 160
+	factsBudget = 4000
 
 	factSummaryRunes = 400
 
 	factRefsRunes = 240
-
-	taskSourceTitleRunes = 40
 
 	observedAtLayout = "2006-01-02 15:04Z07:00"
 )
@@ -971,10 +964,6 @@ func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由指挥官掌握。任务文档是你的目标来源，本轮的目标就是本意图及其「验收标准」，只承担当前意图及其验收。同机、同账号、同会话或互为前提的意图在「自主协作」段，完整态势按需看 board 与 `GET $SAKER_BATTLE/intents`。不要承担其他意图的目标，也不要把其他意图的失败或停放清单当作本轮待办。\n")
 }
 
-func briefTitle(title string) string {
-	return clipRunes(singleLine(title), briefTitleRunes)
-}
-
 func inputMaterialPresent(in model.Intent) bool {
 	for _, ids := range [][]string{in.FromFactIDs, in.ContextFactIDs, in.PinnedFactIDs} {
 		for _, id := range ids {
@@ -1123,6 +1112,7 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("\"$SAKER_BIN\" declare <<'JSON'\n{\"kind\":\"vuln\",…}\nJSON\n")
 	b.WriteString("声明字段清单如下；字段语义、覆盖口径和证据条件见 `collaborate` skill 的 `references/facts.md`「事实写入补充」：\n")
 	b.WriteString("声明体：`{\"kind\":\"vuln|host|service|cred|loot|artifact|note|playbook\",\"declaration_id\":\"…\",\"execution_context_ref\":\"…\",\"entity_ref\":\"host:10.0.0.5\",\"source_ref\":\"…\",\"title\":\"…\",\"summary\":\"…\",\"doc\":\"…\",\"severity\":\"critical\",\"tags\":[\"technique:rce\"],\"evidence\":[\"api-users.json\"],\"applies_to\":{\"kind\":\"endpoint|prefix|host\",\"value\":\"/api/x\"},\"claim_form\":\"observation|generalization|hypothesis\",\"confidence\":\"observed|inferred\",\"proof\":\"dynamic|static\"}`\n")
+	b.WriteString("`playbook` 另可带 `outcome`（success|dead_end）与 `from_fact_ids`（带证据的结论事实）；经验声明的 `pattern` 结构见 `collaborate` skill 的 `references/facts.md`「经验 pattern」，不合法整条拒绝。\n")
 	b.WriteString("`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写（RFC3339，带时区，如 `2026-12-13T10:02:00+08:00`）；不得用当前时间、入账时间、文件保存或工具结束时刻代填，也不得互填。\n")
 	b.WriteString("`claim_form` 不写即未声明，不计覆盖；`confidence`/`proof` 不写即未声明，不默认。`applies_to` 写实际测到的 endpoint/prefix/host，省略按 host 计覆盖；证据条件向量与字段语义见 `collaborate` skill 的 `references/facts.md`「事实写入补充」。\n")
 	b.WriteString("有可复核原件的结论才按事实声明；没有原件时记 `kind=note` 或明确 `claim_form=hypothesis`，它们是线索，不计覆盖。`confidence` 是作者声明的基础值，不是证据的替代品。证据保留工具实际返回的原始响应/输出，不要改写或补写；脚本、说明、中间产物不算证据（复现命令写 `doc`）。\n")

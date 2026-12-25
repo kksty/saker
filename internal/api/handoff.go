@@ -425,7 +425,6 @@ func handoffSection(db store.DB, in model.Intent, h model.Handoff, auth handoffA
 		created = h.CreatedAt.Format(time.RFC3339)
 	}
 	fmt.Fprintf(&b, "交接快照：%s，记录于 %s。\n", version, created)
-	writeScope(&b, auth.Briefing)
 	revision := "未知（升级前写入的项目没有修订时间）"
 	if !auth.BriefRevision.IsZero() {
 		revision = auth.BriefRevision.Format(time.RFC3339)

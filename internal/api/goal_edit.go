@@ -25,15 +25,6 @@ func (s *Server) authorizeGoalDefinition(w http.ResponseWriter, r *http.Request,
 	return strings.TrimSpace(messageID), c.runID, true
 }
 
-func (s *Server) goalByID(id string) model.Goal {
-	for _, g := range s.Store.Goals() {
-		if g.ID == id {
-			return g
-		}
-	}
-	return model.Goal{ID: id}
-}
-
 func (s *Server) authorizeGoalWithdrawal(w http.ResponseWriter, r *http.Request, g model.Goal) bool {
 	if !harnessSession(r) {
 		return true
@@ -106,6 +97,11 @@ type goalRevisionRow struct {
 }
 
 func (s *Server) closeGoal(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "goal_invalid", "error": "目标 id 不能为空"})
+		return
+	}
 	var req struct {
 		Reason            string `json:"reason"`
 		OperatorMessageID string `json:"operator_message_id"`
@@ -118,7 +114,7 @@ func (s *Server) closeGoal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := s.Store.CloseGoal(r.PathValue("id"), req.Reason, ref, run)
+	g, err := s.Store.CloseGoal(id, req.Reason, ref, run)
 	if err != nil {
 		writeErr(w, 409, err.Error())
 		return

@@ -13,8 +13,6 @@ import (
 const inboxLimit = 10
 const inboxByteBudget = 32 << 10
 
-// The local prompt journal entry only records what was sent; the host has not
-// accepted the turn until a real session/turn/tool/usage event arrives.
 func inboxDeliveryObserved(ev executor.Event) bool {
 	return ev.Kind != "" && ev.Kind != executor.KindPrompt
 }
@@ -97,11 +95,12 @@ func senderOf(r *http.Request) string {
 }
 
 type quotedMessage struct {
-	ID   string
-	From string
-	To   string
-	Kind string
-	Text string
+	ID      string
+	EventID string
+	From    string
+	To      string
+	Kind    string
+	Text    string
 }
 
 func (s *Server) resolveQuoted(id string) (quotedMessage, bool) {
@@ -109,5 +108,6 @@ func (s *Server) resolveQuoted(id string) (quotedMessage, bool) {
 	if !ok {
 		return quotedMessage{}, false
 	}
-	return quotedMessage{ID: native.IOAMessageID, From: native.From, To: native.To, Kind: native.Kind, Text: native.Text}, true
+	return quotedMessage{ID: native.IOAMessageID, EventID: strings.TrimSpace(native.EventID),
+		From: native.From, To: native.To, Kind: native.Kind, Text: native.Text}, true
 }

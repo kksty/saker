@@ -106,6 +106,9 @@ func TestSessionPointerRotationReplacesTheDirectionAndIsolatesCursors(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := aopexec.BindSession(work, second.ID, "sess-2"); err != nil {
+		t.Fatal(err)
+	}
 	if err := aopexec.WriteSession(work, aopexec.SessionInfo{
 		URL: "http://hub:18766", Agent: "a", Session: "sess-2", Cursor: "c-2",
 	}); err != nil {

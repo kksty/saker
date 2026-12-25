@@ -373,7 +373,7 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 
 func TestExecutorBriefOmitsOtherParkedIntents(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_x", Title: "当前"}}}
-	for i := 0; i < maxBriefItems+5; i++ {
+	for i := 0; i < 13; i++ {
 		db.Intents = append(db.Intents, model.Intent{
 			ID: "in_p" + string(rune('a'+i)), Title: "停放意图", Status: model.StatusParked, ParkReason: "原因",
 		})

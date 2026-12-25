@@ -58,6 +58,16 @@ func TestNativeInboxReturnsOnlySavedMailForTheParticipantAfterTheCursor(t *testi
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.Store.AddRun(model.Run{IntentID: b.ID, Node: "local", SessionID: "sess-b"}); err != nil {
+		t.Fatal(err)
+	}
+	cmdRun, err := p.Store.AddRun(model.Run{Purpose: "commander", Node: "local", SessionID: "sess-cmd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
+		t.Fatal(err)
+	}
 
 	record := func(id string, at time.Time, from, to, text string, refs []string) ioa.Record {
 		return ioa.Record{

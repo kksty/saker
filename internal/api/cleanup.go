@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
-	"github.com/kksty/saker/internal/model"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/kksty/saker/internal/aopexec"
+	"github.com/kksty/saker/internal/model"
 )
 
 const cleanupNotice = "运行机制通知：本轮已进入有界证据收尾阶段（超时预算或停机窗口临近）。停止新增探测，先读工具结果里已落盘的命令输出原件（结果给出输出文件路径时按路径读取）；保留已取得的工具原件与证据，把能按原件复核的观察按「事实写入」的写法提交并更新 worker-note，标明仍未完成或结果未知的部分，然后结束本轮。推测和残余日志摘要不自动成为事实；授权与验收口径不变。"
@@ -66,8 +69,12 @@ func (s *Server) deliverCleanupNotice(ctx context.Context, runID, intentID, work
 	if !ok || in.RunID != runID {
 		return "", nil
 	}
-	sess, ok := s.readSession(filepath.Clean(workDir))
-	if !ok {
+	run, ok := s.Store.GetRun(runID)
+	if !ok || run.Status != model.RunRunning {
+		return "", nil
+	}
+	sess, ok := aopexec.ReadSessionForRunLegacy(filepath.Clean(workDir), run.ID, run.SessionID, run.StartedAt)
+	if !ok || strings.TrimSpace(sess.Session) == "" {
 		return "", nil
 	}
 	claimed := false

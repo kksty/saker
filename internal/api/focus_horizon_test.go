@@ -393,9 +393,9 @@ func TestCommanderRoundPromptLabelsBoardTopNAsDigest(t *testing.T) {
 	for _, want := range []string{
 		"prompt_digest",
 		"bounded_lists",
-		"/api/intents?limit=200",
-		"/api/facts?limit=200",
-		"/api/focus?intent=",
+		"$SAKER_BATTLE/intents?limit=200",
+		"$SAKER_BATTLE/facts?limit=200",
+		"$SAKER_BATTLE/focus?intent=",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("commander round prompt missing %q", want)

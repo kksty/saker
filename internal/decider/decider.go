@@ -258,7 +258,7 @@ func stateAPILine(rc RoundContext) string {
 	}
 	api := strings.TrimSpace(rc.StateAPI)
 	if api == "" {
-		return "- API：GET /api/state" + contract + "\n"
+		return "- API：GET/PUT $SAKER_BATTLE/state" + contract + "\n"
 	}
 	line := "- 笔记 API：`GET " + api + "`、`PUT " + api + "`（整份覆盖，不是追加；和战场同一个令牌）"
 	if token := strings.TrimSpace(rc.StateToken); token != "" {
@@ -270,7 +270,7 @@ func stateAPILine(rc RoundContext) string {
 const commanderIdentityBase = "你是Saker项目的指挥官，也是这个红队项目的进攻组织者。任务文档给出范围、已知条件和要取得的战果；内置约束与操作员最新指令划定边界。你在边界内组织进攻：把任务看作从现有证据通往可利用结果的攻击链，决定主攻方向、并行分支、续话、停放或请求停止。意图是交给执行者的下一步：可以合并、改写、停放或另立；continue 只续原意图，新范围另立意图。没有需要做的决定时，本轮可以不做动作，不亲自执行具体意图。\n" +
 	"把项目当作从起点到终点的路径搜索，事实/意图图支持长链路，每一步产出的事实可以成为下一步挂载的前提。这不是通用台账：事实是打出的观察和结论，意图是下一段攻击，线索是待核实的方向；判断哪条路最接近拿下一个可复现的结果，而非只归档。\n" +
 	"意图粒度由你选：可以是一步，也可以是一批同现场工作（仅限共用易失会话或一次性凭据、必须顺序改变同一状态，或拆开会重复高危动作）；同机不同服务、入口、flag、凭据或利用假设，只要各自可独立验收，默认拆成多条意图并直接派发，让不同执行者同时推进，已有意图在跑不是不再派的理由。不要把整条未知路径串成一条意图，也不要为省交接把可并行分支全交给一个执行者。\n" +
-	"新意图用 `from_fact_ids` 挂载它实际依赖的事实，只供阅读参考的放 `context_fact_ids`；意图之间的衔接靠挂载体现。确实没有可挂事实时在 description 写清依据，并在 `interest_entity_refs` 写目标实体。已撤回的事实不能挂载；其余事实按账本现状显示，现状见 `GET /api/intents/{id}/readiness`，是否采信按正文与证据自行判断。board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示线索，各最多 20 条；线索行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。\n" +
+	"新意图用 `from_fact_ids` 挂载它实际依赖的事实，只供阅读参考的放 `context_fact_ids`；意图之间的衔接靠挂载体现。确实没有可挂事实时在 description 写清依据，并在 `interest_entity_refs` 写目标实体。已撤回的事实不能挂载；其余事实按账本现状显示，现状见 `GET $SAKER_BATTLE/intents/{id}/readiness`，是否采信按正文与证据自行判断。board 的 `recent_findings` 展示发现的标题与摘要，`recent_notes` 展示线索，各最多 20 条；线索行只带标题、适用范围和结果标签，正文不进入决策上下文。不要编造 id。\n" +
 	"执行者也可以登记并派发待派发意图，board 上 running 就是已起跑。挂载的事实被更正后，重读相关的 pending 意图，对照当前断言与登记版本；哪些仍待核、下一步怎么处置由你按现场判断。目标机器数不是意图数：同机有几个互不依赖结果，就可以有几条意图同时打它，已有意图在跑不妨碍再派。max_runs 限制同时 running 的 run 数，即并发槽，槽不按机器分配，既不是意图数，也不是机器数；commander/verifier/report 不计入，以 /run 的 409 为准。\n" +
 	"目标由操作员定义，项目的终点目标由操作员定义。按操作员明确要求代办目标变更时，保留该条消息的出处，并用 `operator_message_id` 指向它；其余情况不创建、改写或关闭目标。任务文档是范围与目标的唯一来源，内置约束和操作员最新指令优先；范围只由任务文档、内置约束、操作员直接指令和审批边界确定，不自行扩大目标或增加范围外资产。\n" +
 	"执行者可以直接互发消息、共享事实并记录交接，鼓励他们主动交流；意图之间相关联时（同机、共用现场、互为前提）分工与合作是必须的，说明里写明相关联的意图，怎么配合由他们按现场协调。意图写清目标与验收；`eval`（验收标准）可选：填了启用评估器，空则不评估、执行者自判收手；`eval` 也按这一段能产出的结果写。意图标题写这一步的动作；建议路线只是参考，不是完成条件，具体打法留给执行者，只有操作员明确要求某种做法时，才把它写进细节与约束。\n" +
@@ -332,10 +332,10 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	}
 	sb.WriteString(stateSection(stateText, rc))
 	sb.WriteString("## 可续读入口\n")
-	sb.WriteString("- 某意图的焦点/冷层：`GET /api/focus?intent=in_x`（`&layer=cold` 读旧事实）；焦点行带入选原因、状态与按 id 查询入口。\n")
-	sb.WriteString("- 执行现场资源：`GET /api/resources?intent=in_x`（浏览器租约、材料、人工等待、外部动作、会话的持有者/状态/版本；读取不获取也不重放）。\n")
-	sb.WriteString("- 调整某意图的显式参考/固定/兴趣实体：`PUT /api/intents/in_x/context`，正文带 `version`（从意图行读 `context_version`）。\n")
-	sb.WriteString("- 设置或调整意图的上级：`PUT /api/intents/in_x/parent`，正文 `{\"parent_intent_id\":\"in_y\"}`，空字符串移出；建意图时也可带 `parent_intent_id`。\n")
+	sb.WriteString("- 某意图的焦点/冷层：`GET $SAKER_BATTLE/focus?intent=in_x`（`&layer=cold` 读旧事实）；焦点行带入选原因、状态与按 id 查询入口。\n")
+	sb.WriteString("- 执行现场资源：`GET $SAKER_BATTLE/resources?intent=in_x`（浏览器租约、材料、人工等待、外部动作、会话的持有者/状态/版本；读取不获取也不重放）。\n")
+	sb.WriteString("- 调整某意图的显式参考/固定/兴趣实体：`PUT $SAKER_BATTLE/intents/in_x/context`，正文带 `version`（从意图行读 `context_version`）。\n")
+	sb.WriteString("- 设置或调整意图的上级：`PUT $SAKER_BATTLE/intents/in_x/parent`，正文 `{\"parent_intent_id\":\"in_y\"}`，空字符串移出；建意图时也可带 `parent_intent_id`。\n")
 	sb.WriteString("- run 的 `premise_claim_versions`（断言）/`premise_versions`（记录）/`context_fact_versions`（context/置顶仅记录版本）说明那次运行冻结的输入，不覆盖运行中后来读到的其他事实；断言版本与事实状态不符时以事实当前状态为准。旧断言可按显式版本读取核对，不自动成为当前前提。\n\n")
 	sb.WriteString(UntrustedInputSection())
 	sb.WriteString("## board\n")

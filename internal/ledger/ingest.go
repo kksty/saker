@@ -33,10 +33,28 @@ func (g *Ingestor) playbookSourceAlert(runID string, pb model.Playbook, facts ma
 		clipRunes(pb.Title, 80), detail)})
 }
 
-var errStopWalk = errors.New("stop")
 var errEvidenceStorage = errors.New("证据账本写入失败")
 
 const derivedProductsNote = "本次产出文件"
+
+const defaultMaxEvidence = 200
+
+func evidenceCap(max int) int {
+	if max <= 0 {
+		return defaultMaxEvidence
+	}
+	return max
+}
+
+func harvestCapWarning(max, omitted int) string {
+	return fmt.Sprintf(
+		"本轮自动证据登记达到上限（%d 份）：另有 %d 个本轮产出文件未自动登记（文件仍在 case 目录；需要时在新的交接中显式声明）",
+		max, omitted)
+}
+
+func harvestOmittedNote(max, omitted int) string {
+	return fmt.Sprintf("另有 %d 个本轮产出文件未自动登记（超过上限 %d 份）", omitted, max)
+}
 
 func (g *Ingestor) OnFinish(runID, intentID, caseRoot, workDir string, since time.Time) int {
 	return g.Settle(runID, intentID, caseRoot, workDir, since).Declared
@@ -141,11 +159,14 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 		}
 	}
 
-	harvested, harvestWarnings, harvestFailure := g.harvest(runID, intentID, caseRoot, workDir, since, byRel)
+	harvested, harvestWarnings, harvestFailure, harvestOmitted := g.harvest(runID, intentID, caseRoot, workDir, since, byRel)
 	if harvestFailure {
 		committed = false
 		fail("自动证据登记发生存储写入失败")
 		out.Reasons = append(out.Reasons, "自动证据登记发生存储写入失败")
+	}
+	if harvestOmitted > 0 {
+		harvestWarnings = append(harvestWarnings, harvestCapWarning(evidenceCap(g.MaxEvidence), harvestOmitted))
 	}
 	out.PersistedEvidence += len(harvested)
 	warnings = append(warnings, harvestWarnings...)
@@ -179,8 +200,19 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 		}
 	}
 
-	if len(names) > 0 {
+	if len(names) > 0 || harvestOmitted > 0 {
 		summary, doc := strings.Join(names, ", "), strings.Join(names, "\n")
+		if harvestOmitted > 0 {
+			omission := harvestOmittedNote(evidenceCap(g.MaxEvidence), harvestOmitted)
+			if summary != "" {
+				summary += "；"
+			}
+			summary += omission
+			if doc != "" {
+				doc += "\n"
+			}
+			doc += omission
+		}
 		if existing, ok := g.Store.FindDerivedFact(intentID, "note", derivedProductsNote); ok {
 			_, err := g.Store.UpdateFact(existing.ID, func(f *model.Fact) {
 				f.SourceRunID = runID
@@ -259,17 +291,12 @@ func (g *Ingestor) recordIngestOutcome(runID string, out model.IngestOutcome) {
 	}
 }
 
-func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time.Time, byRel map[string]string) ([]string, []string, bool) {
-	max := g.MaxEvidence
-	if max <= 0 {
-		max = 200
-	}
+func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time.Time, byRel map[string]string) ([]string, []string, bool, int) {
+	max := evidenceCap(g.MaxEvidence)
 	budget := max - len(byRel)
-	if budget <= 0 {
-		return nil, nil, false
-	}
 	var names, warnings []string
 	storageFailed := false
+	omitted := 0
 
 	err := filepath.WalkDir(workDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -293,11 +320,12 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 		if _, done := byRel[rel]; done {
 			return nil
 		}
-		if len(names) >= budget {
-			return errStopWalk
-		}
 		info, err := d.Info()
 		if err != nil || info.ModTime().Before(since) {
+			return nil
+		}
+		if len(names) >= budget {
+			omitted++
 			return nil
 		}
 		id, err := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, "", nil)
@@ -311,10 +339,10 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 		names = append(names, caseURI(caseRoot, p))
 		return nil
 	})
-	if err != nil && !errors.Is(err, errStopWalk) {
-		return names, warnings, storageFailed
+	if err != nil {
+		return names, warnings, storageFailed, omitted
 	}
-	return names, warnings, storageFailed
+	return names, warnings, storageFailed, omitted
 }
 
 func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from string, conditions *model.EvidenceConditions) (string, error) {

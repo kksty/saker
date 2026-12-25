@@ -353,11 +353,24 @@ func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	in3, err := s.CreateIntent(model.Intent{Title: "操作员停下的方向"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateIntent(in3.ID, func(i *model.Intent) {
+		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "操作员停测"
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	batch = s.CommanderAttention()
-	hasFailure := false
+	hasFailure, hasWatchdog := false, false
 	for _, r := range batch.Reasons {
-		if r.IntentID == in2.ID {
-			t.Fatalf("watchdog-stamped pending raised a global reason: %+v", r)
+		if r.IntentID == in3.ID {
+			t.Fatalf("operator-stopped pending raised a global reason: %+v", r)
+		}
+		if r.IntentID == in2.ID && r.Code == "unowned_result" && strings.Contains(r.Detail, "守卫") {
+			hasWatchdog = true
 		}
 		if r.IntentID == in.ID {
 			hasFailure = true
@@ -365,6 +378,9 @@ func TestFailedPendingRaisesUnownedResult(t *testing.T) {
 	}
 	if !hasFailure {
 		t.Fatalf("the failed-pending reason disappeared: %+v", batch)
+	}
+	if !hasWatchdog {
+		t.Fatalf("watchdog-stopped pending raised no global reason: %+v", batch)
 	}
 }
 

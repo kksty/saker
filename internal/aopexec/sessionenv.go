@@ -35,10 +35,14 @@ func sessionToolEnv(caseDir string) map[string]string {
 		"SAKER_SELF":    strings.TrimSpace(id.IntentID),
 		"SAKER_AGENT":   api + "/agent/" + project + "/api",
 		"SAKER_BATTLE":  api + "/p/" + project + "/api",
+		"API":           api + "/agent/" + project + "/api",
+		"BATTLE":        api + "/p/" + project + "/api",
+		"SELF":          strings.TrimSpace(id.IntentID),
 	}
 	if auth, err := os.ReadFile(filepath.Join(handoffDir, "auth")); err == nil {
 		if line := strings.TrimSpace(string(auth)); line != "" {
 			env["SAKER_AUTH"] = line
+			env["AUTH"] = line
 		}
 	}
 	if bin := strings.TrimSpace(os.Getenv("SAKER_BIN")); bin != "" {

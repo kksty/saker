@@ -182,7 +182,7 @@ func TestRoundPromptInjectsPointerOnlyOnNormalResume(t *testing.T) {
 	if !strings.Contains(p, "## 你的笔记（state.md）") {
 		t.Fatalf("pointer section missing:\n%s", p)
 	}
-	for _, needle := range []string{"不要重复粘贴", "/data/projects/default/state.md", "GET /api/state", "版本正文以 API 为准"} {
+	for _, needle := range []string{"不要重复粘贴", "/data/projects/default/state.md", "$SAKER_BATTLE/state", "版本正文以 API 为准"} {
 		if !strings.Contains(p, needle) {
 			t.Fatalf("pointer missing %q:\n%s", needle, p)
 		}
@@ -268,7 +268,7 @@ func TestRunnerPassesSessionContextToPrompt(t *testing.T) {
 	if strings.Contains(prompts[0], "## 你的笔记（state.md，全文）") || strings.Contains(prompts[0], testNote) {
 		t.Fatalf("a resumed round got the full note:\n%s", prompts[0])
 	}
-	if !strings.Contains(prompts[0], "GET /api/state") {
+	if !strings.Contains(prompts[0], "$SAKER_BATTLE/state") {
 		t.Fatalf("a resumed round has no pointer:\n%s", prompts[0])
 	}
 	r.Session = func() RoundContext { return RoundContext{Resume: false} }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -79,15 +80,16 @@ type Check struct {
 }
 
 type Meta struct {
-	ID           string     `json:"id"`
-	Status       string     `json:"status"`
-	CreatedAt    time.Time  `json:"created_at"`
-	FinishedAt   *time.Time `json:"finished_at,omitempty"`
-	SourceDigest string     `json:"source_digest"`
-	ScopeDigest  string     `json:"scope_digest,omitempty"`
-	Findings     int        `json:"findings"`
-	RunID        string     `json:"run_id,omitempty"`
-	Checks       []Check    `json:"checks,omitempty"`
+	ID             string     `json:"id"`
+	Status         string     `json:"status"`
+	CreatedAt      time.Time  `json:"created_at"`
+	FinishedAt     *time.Time `json:"finished_at,omitempty"`
+	SourceDigest   string     `json:"source_digest"`
+	ScopeDigest    string     `json:"scope_digest,omitempty"`
+	DeliveryDigest string     `json:"delivery_digest,omitempty"`
+	Findings       int        `json:"findings"`
+	RunID          string     `json:"run_id,omitempty"`
+	Checks         []Check    `json:"checks,omitempty"`
 }
 
 type Generator struct {
@@ -115,6 +117,44 @@ func (g *Generator) Busy() bool {
 
 func ScopeDigest(scope string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(scope)))
+}
+
+func deliveryDigest(dir string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == MetaFile {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("报告交付目录含非普通文件：%s", rel)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		fmt.Fprintf(h, "%s\x00", rel)
+		if _, err := io.Copy(h, f); err != nil {
+			return err
+		}
+		h.Write([]byte{0})
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func (g *Generator) scope() string {
@@ -232,7 +272,7 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 		fail(err.Error())
 		return Meta{}, err
 	}
-	if err := writeSnapshot(dir, db, copied, scope, nil); err != nil {
+	if err := writeSnapshot(dir, db, copied, scope); err != nil {
 		fail(err.Error())
 		return Meta{}, err
 	}
@@ -359,6 +399,12 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 		recordRun(model.RunFailed, err.Error())
 		return meta, err
 	}
+	delivery, err := deliveryDigest(dir)
+	if err != nil {
+		recordRun(model.RunFailed, err.Error())
+		return meta, err
+	}
+	meta.DeliveryDigest = delivery
 	if err := writeMeta(dir, meta); err != nil {
 		recordRun(model.RunFailed, err.Error())
 		return meta, err
@@ -388,7 +434,7 @@ func (g *Generator) copyEvidence(dir string, db store.DB, facts []model.Fact) (m
 		byID[e.ID] = e
 	}
 	out := make(map[string][]string, len(facts))
-	var missing, conflicts []string
+	var missing, noDigest, conflicts []string
 	for _, f := range facts {
 		for _, eid := range f.EvidenceIDs {
 			e, ok := byID[eid]
@@ -402,6 +448,8 @@ func (g *Generator) copyEvidence(dir string, db store.DB, facts []model.Fact) (m
 				switch {
 				case errors.Is(err, evidence.ErrDigestMismatch):
 					conflicts = append(conflicts, eid+"（"+e.URI+"）")
+				case errors.Is(err, evidence.ErrNoDigest):
+					noDigest = append(noDigest, e.URI+"（证据 "+eid+"；事实 "+f.ID+"；没有登记摘要）")
 				case errors.Is(err, evidence.ErrMissing), errors.Is(err, evidence.ErrOutside):
 					missing = append(missing, e.URI+"（事实 "+f.ID+"）")
 				default:
@@ -414,6 +462,9 @@ func (g *Generator) copyEvidence(dir string, db store.DB, facts []model.Fact) (m
 	}
 	if len(conflicts) > 0 {
 		return nil, digestConflictError(conflicts)
+	}
+	if len(noDigest) > 0 {
+		return nil, evidenceInputError(missing, noDigest)
 	}
 	if len(missing) > 0 {
 		return nil, missingEvidenceError(missing)
@@ -436,17 +487,9 @@ func evidenceCopyName(e model.Evidence) string {
 }
 
 type snapshot struct {
-	Scope        string            `json:"scope,omitempty"`
-	Instructions []instructionView `json:"instructions,omitempty"`
-	Facts        []factView        `json:"facts"`
-	Goals        []model.Goal      `json:"goals"`
-}
-
-type instructionView struct {
-	ID       string `json:"id"`
-	Version  uint64 `json:"version"`
-	IntentID string `json:"intent_id,omitempty"`
-	Text     string `json:"text"`
+	Scope string       `json:"scope,omitempty"`
+	Facts []factView   `json:"facts"`
+	Goals []model.Goal `json:"goals"`
 }
 
 type factView struct {
@@ -488,14 +531,9 @@ func viewOf(r model.Review) *ReviewRecord {
 	}
 }
 
-func writeSnapshot(dir string, db store.DB, evidence map[string][]string, scope string, instructions []model.Instruction) error {
+func writeSnapshot(dir string, db store.DB, evidence map[string][]string, scope string) error {
 	reviews := reviewsByFact(db.Reviews)
 	s := snapshot{Scope: scope, Goals: db.Goals}
-	for _, in := range instructions {
-		s.Instructions = append(s.Instructions, instructionView{
-			ID: in.ID, Version: in.Version, IntentID: in.IntentID, Text: in.Text,
-		})
-	}
 	byEvidence := make(map[string]model.Evidence, len(db.Evidence))
 	for _, e := range db.Evidence {
 		byEvidence[e.ID] = e
@@ -580,6 +618,7 @@ const (
 	EvidenceDigestMismatch = "digest_mismatch"
 	EvidenceUnreadable     = "unreadable"
 	EvidenceNoLedgerRow    = "no_ledger_row"
+	EvidenceNoDigest       = "no_digest"
 )
 
 type EvidenceIssue struct {
@@ -625,6 +664,16 @@ func EvidenceIssues(caseRoot string, db store.DB) (missing, conflicts []Evidence
 						Detail: "保全副本已被改动",
 					})
 				}
+			case errors.Is(err, evidence.ErrNoDigest):
+				if at, seen := missingAt[eid]; seen {
+					missing[at].FactIDs = appendUnique(missing[at].FactIDs, f.ID)
+				} else {
+					missingAt[eid] = len(missing)
+					missing = append(missing, EvidenceIssue{
+						Evidence: eid, URI: e.URI, FactIDs: []string{f.ID}, Kind: EvidenceNoDigest,
+						Detail: "没有登记摘要",
+					})
+				}
 			case errors.Is(err, evidence.ErrMissing), errors.Is(err, evidence.ErrOutside):
 				if at, seen := missingAt[eid]; seen {
 					missing[at].FactIDs = appendUnique(missing[at].FactIDs, f.ID)
@@ -667,6 +716,8 @@ func evidenceProblemText(i EvidenceIssue) string {
 		return i.Evidence + "（图谱里没有这一行；事实 " + facts + "）"
 	case EvidenceDigestMismatch:
 		return i.Evidence + "（" + i.URI + "；事实 " + facts + "）"
+	case EvidenceNoDigest:
+		return i.URI + "（证据 " + i.Evidence + "；事实 " + facts + "；没有登记摘要）"
 	case EvidenceUnreadable:
 		return i.URI + "（事实 " + facts + "；无法读取：" + i.Detail + "）"
 	default:
@@ -695,9 +746,34 @@ func (g *Generator) preflight() error {
 		return digestConflictError(issueTexts(conflicts))
 	}
 	if len(missing) > 0 {
-		return missingEvidenceError(issueTexts(missing))
+		return evidenceInputIssuesError(missing)
 	}
 	return nil
+}
+
+func evidenceInputIssuesError(issues []EvidenceIssue) error {
+	var missing, noDigest []EvidenceIssue
+	for _, issue := range issues {
+		if issue.Kind == EvidenceNoDigest {
+			noDigest = append(noDigest, issue)
+			continue
+		}
+		missing = append(missing, issue)
+	}
+	return evidenceInputError(issueTexts(missing), issueTexts(noDigest))
+}
+
+func evidenceInputError(missing, noDigest []string) error {
+	switch {
+	case len(noDigest) == 0:
+		return missingEvidenceError(missing)
+	case len(missing) == 0:
+		return fmt.Errorf("证据没有登记摘要，报告不能出：%s；请为这些证据重新登记原件摘要，或撤回对应事实后再出报告",
+			strings.Join(noDigest, "；"))
+	default:
+		return fmt.Errorf("证据不完整，报告不能出：缺原件：%s；没有登记摘要：%s；缺原件的补回文件，缺摘要的重新登记原件摘要，或撤回对应事实后再出报告",
+			strings.Join(missing, "；"), strings.Join(noDigest, "；"))
+	}
 }
 
 func issueTexts(issues []EvidenceIssue) []string {
@@ -726,6 +802,17 @@ func ReadMeta(dir string) (Meta, error) {
 	var m Meta
 	if err := json.Unmarshal(b, &m); err != nil {
 		return Meta{}, err
+	}
+	if m.DeliveryDigest != "" {
+		got, err := deliveryDigest(dir)
+		if err != nil || got != m.DeliveryDigest {
+			m.Status = StatusIncomplete
+			detail := "报告生成后交付文件被改动：index.md、findings.json、snapshot.json、checks.json 或证据副本与生成时不一致"
+			if err != nil {
+				detail = "无法复核报告交付文件：" + err.Error()
+			}
+			m.Checks = append(m.Checks, Check{Rule: "delivery_integrity", OK: false, Detail: detail})
+		}
 	}
 	return m, nil
 }

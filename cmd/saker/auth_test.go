@@ -91,7 +91,7 @@ func TestAgentTokenCannotHandPinAGoalButCanCompleteAndCreateWithProvenance(t *te
 	}{
 		{http.MethodGet, "/p/prj-1/api/goals", agent, http.StatusOK},
 		{http.MethodGet, "/p/prj-1/api/goals", operator, http.StatusOK},
-		{http.MethodPost, "/p/prj-1/api/goals", agent, http.StatusOK},
+		{http.MethodPost, "/p/prj-1/api/goals", agent, http.StatusNotFound},
 		{http.MethodPost, "/p/prj-1/api/goals", operator, http.StatusOK},
 		{http.MethodPost, "/p/prj-1/api/goals/g_1/met", agent, http.StatusNotFound},
 		{http.MethodPost, "/p/prj-1/api/goals/g_1/met", operator, http.StatusOK},

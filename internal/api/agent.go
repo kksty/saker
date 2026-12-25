@@ -411,17 +411,7 @@ func (s *Server) liveSession(in model.Intent) string {
 }
 
 func sessionForLiveRun(workDir string, run model.Run) string {
-	sess, ok := aopexec.ReadSessionForRun(workDir, run.ID)
-	if !ok && strings.TrimSpace(run.SessionID) != "" {
-		// Runs written before session bindings existed can still prove
-		// ownership from the ledger's recorded session id.
-		if marker, markerOK := aopexec.ReadSession(workDir); markerOK && marker.Session == run.SessionID {
-			sess, ok = marker, true
-		}
-	}
-	if !ok && !run.StartedAt.IsZero() {
-		sess, ok = aopexec.ReadSessionFreshSince(workDir, run.StartedAt)
-	}
+	sess, ok := aopexec.ReadSessionForRunLegacy(workDir, run.ID, run.SessionID, run.StartedAt)
 	if !ok {
 		return ""
 	}
@@ -502,16 +492,41 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		quotedID = quoted.ID
+		if quoted.EventID != "" {
+			quotedAppID = quoted.EventID
+		} else {
+			quotedAppID = quoted.ID
+		}
 	}
 	if req.To == collab.OperatorID && id.ParticipantID != collab.CommanderID {
 		writeErr(w, http.StatusForbidden, "执行者不直接联系操作员：请发给指挥官，由它决定是否上报操作员")
 		return
 	}
-	if req.To == collab.OperatorID {
-		if req.ToGeneration != 0 {
-			writeErr(w, 400, "操作员不使用 generation")
+	if req.To == collab.OperatorID && req.ToGeneration != 0 {
+		writeErr(w, 400, "操作员不使用 generation")
+		return
+	}
+	if req.To == collab.CommanderID && req.ToGeneration != 0 {
+		writeErr(w, http.StatusBadRequest, "指挥官不使用 generation：不要带 to_generation")
+		return
+	}
+	eventKey := peerEventKey(id, req, req.To)
+	if eventKey != "" {
+		msg, replayed, err := s.replayKeyedOutgoing(outgoingMessage{
+			To: req.To, From: id.ParticipantID, Kind: req.Kind, Text: req.Text,
+			EventID: messageEventID(eventKey), InReplyTo: quotedAppID, ReplyTo: quotedID,
+			FactRefs: req.FactRefs,
+		})
+		if err != nil {
+			s.writeOutboundError(w, err)
 			return
 		}
+		if replayed {
+			writeJSON(w, http.StatusOK, map[string]any{"message": msg, "created": false, "delivery": msg.Status})
+			return
+		}
+	}
+	if req.To == collab.OperatorID {
 		msg, created, err := s.postPeerMessage(r.Context(), id, req, collab.OperatorID, quotedID, quotedAppID)
 		if err != nil {
 			s.writeOutboundError(w, err)
@@ -524,16 +539,14 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.To == collab.CommanderID {
-		if req.ToGeneration != 0 {
-			writeErr(w, http.StatusBadRequest, "指挥官不使用 generation：不要带 to_generation")
-			return
-		}
 		msg, created, err := s.postPeerMessage(r.Context(), id, req, collab.CommanderID, quotedID, quotedAppID)
 		if err != nil {
 			s.writeOutboundError(w, err)
 			return
 		}
-		s.appendCollabEvent(id.RunID, msg, "out", msg.Status)
+		if created {
+			s.appendCollabEvent(id.RunID, msg, "out", msg.Status)
+		}
 		writeJSON(w, sentStatus(created), map[string]any{
 			"message": msg, "created": created, "delivery": msg.Status,
 		})
@@ -572,22 +585,29 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 		s.writeOutboundError(w, err)
 		return
 	}
-	s.appendCollabEvent(id.RunID, msg, "out", msg.Status)
+	if created {
+		s.appendCollabEvent(id.RunID, msg, "out", msg.Status)
+	}
 	writeJSON(w, sentStatus(created), map[string]any{
 		"message": msg, "created": created, "delivery": msg.Status,
 	})
 }
 
 func (s *Server) postPeerMessage(ctx context.Context, id collab.Identity, req sendMessageReq, to, replyTo, quotedAppID string) (model.Message, bool, error) {
-	eventKey := ""
-	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
-		eventKey = "peer\x00" + id.ProjectID + "\x00" + id.ParticipantID + "\x00" + to + "\x00" + key
-	}
+	eventKey := peerEventKey(id, req, to)
 	return s.sendOutgoingWithStatus(ctx, outgoingMessage{
 		To: to, From: id.ParticipantID, Kind: req.Kind, Text: req.Text,
 		EventID: messageEventID(eventKey), InReplyTo: quotedAppID, ReplyTo: replyTo,
 		FactRefs: req.FactRefs,
 	})
+}
+
+func peerEventKey(id collab.Identity, req sendMessageReq, to string) string {
+	key := strings.TrimSpace(req.IdempotencyKey)
+	if key == "" {
+		return ""
+	}
+	return "peer\x00" + id.ProjectID + "\x00" + id.ParticipantID + "\x00" + to + "\x00" + key
 }
 
 type factView struct {

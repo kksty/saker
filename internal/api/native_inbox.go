@@ -202,8 +202,11 @@ func nativeRecordAfter(msgs []NativeMessage, id, prevID string) bool {
 }
 
 func nativeMessageIsNotice(m NativeMessage) bool {
-	return strings.TrimSpace(m.From) == model.NoticeSenderID &&
-		(strings.TrimSpace(m.Kind) == model.NoticeKindFact || strings.TrimSpace(m.ContentType) == "notice")
+	if strings.TrimSpace(m.From) != model.NoticeSenderID {
+		return false
+	}
+	kind := strings.TrimSpace(m.Kind)
+	return kind == model.NoticeKindFact || kind == "notice" || strings.TrimSpace(m.ContentType) == "notice"
 }
 
 func formatNativeNoticeLine(m NativeMessage) string {

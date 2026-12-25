@@ -17,10 +17,10 @@ func TestSingleLineFoldsUnicodeLineSeparators(t *testing.T) {
 
 func TestBriefKeepsOnlyCurrentTaskNotOtherIntentLists(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_a", Title: "本轮"}}}
-	for i := 1; i <= maxBriefItems; i++ {
+	for i := 1; i <= 8; i++ {
 		db.Intents = append(db.Intents, model.Intent{
 			ID: fmt.Sprintf("in_p%d", i), Title: fmt.Sprintf("停%d", i),
-			Status: model.StatusParked, ParkReason: strings.Repeat("理", parkReasonRunes),
+			Status: model.StatusParked, ParkReason: strings.Repeat("理", 160),
 		})
 		db.Intents = append(db.Intents, model.Intent{
 			ID: fmt.Sprintf("in_r%d", i), Title: fmt.Sprintf("跑%d", i), Status: model.StatusRunning,

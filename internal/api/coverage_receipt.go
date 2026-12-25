@@ -46,12 +46,17 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 		byEvidence[e.ID] = e
 	}
 
+	from = cleanReceiptFactIDs(from)
 	cited := make(map[string]bool, len(from))
+	fullTotal, partialTotal := 0, 0
 	for _, id := range from {
 		cited[id] = true
 		f, ok := byFact[id]
 		if !ok {
-			r.Partial = append(r.Partial, model.ReceiptItem{Fact: id, Reason: "盖章引用的事实不在当前快照里"})
+			partialTotal++
+			if len(r.Partial) < maxReceiptItems {
+				r.Partial = append(r.Partial, model.ReceiptItem{Fact: id, Reason: "盖章引用的事实不在当前快照里"})
+			}
 			continue
 		}
 		reason := partialReason(f, byEvidence)
@@ -59,11 +64,13 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 			reason = "没有可核对的原件"
 		}
 		if reason != "" {
+			partialTotal++
 			if len(r.Partial) < maxReceiptItems {
 				r.Partial = append(r.Partial, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: reason})
 			}
 			continue
 		}
+		fullTotal++
 		if len(r.Full) < maxReceiptItems {
 			r.Full = append(r.Full, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: "原件已登记且带可校验摘要（本次未重算字节）"})
 		}
@@ -77,11 +84,10 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 		if reason == "" {
 			continue
 		}
-		if len(r.Partial) >= maxReceiptItems {
-			r.Partial = append(r.Partial, model.ReceiptItem{Reason: fmt.Sprintf("其余材料未逐条列出；完整清单按 /api/facts?intent=%s 查询", f.IntentID)})
-			break
+		partialTotal++
+		if len(r.Partial) < maxReceiptItems {
+			r.Partial = append(r.Partial, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: reason})
 		}
-		r.Partial = append(r.Partial, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: reason})
 	}
 
 	if scope, err := s.readOperatorScope(); err == nil {
@@ -99,7 +105,43 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 	}
 	scope, manifest := declaredGoalAcceptance(db.Goals, goalID)
 	applyDeclaredCoverage(r, coverage.Build(db), scope, manifest)
+	noteTruncatedMaterials(r, fullTotal, partialTotal)
 	return r
+}
+
+func cleanReceiptFactIDs(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, raw := range in {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+func noteTruncatedMaterials(r *model.CoverageReceipt, fullTotal, partialTotal int) {
+	var parts []string
+	if fullTotal > len(r.Full) {
+		parts = append(parts, fmt.Sprintf("充分证据共 %d 项，仅列出前 %d 项，另有 %d 项未逐条列出",
+			fullTotal, len(r.Full), fullTotal-len(r.Full)))
+	}
+	if partialTotal > len(r.Partial) {
+		parts = append(parts, fmt.Sprintf("部分材料共 %d 项，仅列出前 %d 项，另有 %d 项未逐条列出",
+			partialTotal, len(r.Partial), partialTotal-len(r.Partial)))
+	}
+	if len(parts) == 0 {
+		return
+	}
+	note := "材料截断：" + strings.Join(parts, "；") + "；完整清单按 /api/facts 查询。"
+	if strings.TrimSpace(r.Note) == "" {
+		r.Note = note
+		return
+	}
+	r.Note += " " + note
 }
 
 func applyDeclaredCoverage(r *model.CoverageReceipt, cov coverage.Coverage, scope *model.GoalCoverage, manifest *model.CoverageManifest) {

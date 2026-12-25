@@ -76,6 +76,9 @@ func TestProjectedMessagesMapSessionsToParticipants(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.Store.AddRun(model.Run{IntentID: a.ID, Node: "local", SessionID: "sess-a"}); err != nil {
+		t.Fatal(err)
+	}
 
 	at := start.Add(10 * time.Second)
 	records := []ioa.Record{
@@ -180,6 +183,12 @@ func TestProjectionScopesSharedIORecordsToTheirOwnProject(t *testing.T) {
 	}
 	writeSessionMarker(t, own.CaseDir, ownIntent.ID, "own-intent-session")
 	writeSessionMarker(t, other.CaseDir, otherIntent.ID, "other-intent-session")
+	if _, err := own.Store.AddRun(model.Run{IntentID: ownIntent.ID, Node: "local", SessionID: "own-intent-session"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Store.AddRun(model.Run{IntentID: otherIntent.ID, Node: "local", SessionID: "other-intent-session"}); err != nil {
+		t.Fatal(err)
+	}
 
 	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
 	records := []ioa.Record{
@@ -277,6 +286,9 @@ func TestProjectionAttributesProxiedSendersAndFallbackTargets(t *testing.T) {
 	}
 	writeSessionMarker(t, p.CaseDir, a.ID, "sess-a")
 	writeSessionMarker(t, filepath.Dir(p.CaseDir), "commander", "sess-cmd")
+	if _, err := p.Store.AddRun(model.Run{IntentID: a.ID, Node: "local", SessionID: "sess-a"}); err != nil {
+		t.Fatal(err)
+	}
 
 	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
 	records := []ioa.Record{
@@ -385,6 +397,9 @@ func TestProjectIOAEndpointServesTheProjectedMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSessionMarker(t, p.CaseDir, worker.ID, "sess-worker")
+	if _, err := p.Store.AddRun(model.Run{IntentID: worker.ID, Node: "local", SessionID: "sess-worker"}); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	records := []ioa.Record{
 		{Seq: 1, IOAMessageID: "m1", CreatedAt: at.Format(time.RFC3339Nano),

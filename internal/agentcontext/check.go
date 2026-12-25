@@ -315,6 +315,13 @@ func matchRoute(pattern, path string) bool {
 var (
 	methodRouteRE = regexp.MustCompile(`(?i)\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/[^\s]+)`)
 	envNameRE     = regexp.MustCompile(`\bSAKER_[A-Z0-9_]+\b`)
+	shortEnvName  = map[string]string{
+		"API":    "SAKER_AGENT",
+		"BATTLE": "SAKER_BATTLE",
+		"AUTH":   "SAKER_AUTH",
+		"SELF":   "SAKER_SELF",
+	}
+	shortEnvAssignRE = regexp.MustCompile(`\b(API|BATTLE|AUTH|SELF)=`)
 )
 
 func loadCodeIndex(root string) (*routeIndex, map[string]bool, error) {
@@ -366,6 +373,12 @@ func loadCodeIndex(root string) (*routeIndex, map[string]bool, error) {
 				}
 				for _, item := range envNameRE.FindAllString(s, -1) {
 					envs[item] = true
+				}
+				if _, ok := shortEnvName[s]; ok {
+					envs[s] = true
+				}
+				for _, match := range shortEnvAssignRE.FindAllStringSubmatch(s, -1) {
+					envs[match[1]] = true
 				}
 				if instanceRoutes && strings.HasPrefix(s, "/api/") && !strings.ContainsAny(s, " \t\n`\"'") && len(s) > len("/api/") {
 					if strings.HasSuffix(s, "/") {
@@ -618,7 +631,7 @@ func resolveDocsShorthand(root, candidate string) (matches []string, shorthand b
 	return found, true
 }
 
-var envRefRE = regexp.MustCompile(`\$\{?(SAKER_[A-Z0-9_]+)\}?`)
+var envRefRE = regexp.MustCompile(`\$\{?(SAKER_[A-Z0-9_]+|API|BATTLE|AUTH|SELF)\}?(?:[^A-Za-z0-9_]|$)`)
 
 func checkEnvRefs(file, body string, known map[string]bool, report *Report) int {
 	seen := map[string]bool{}

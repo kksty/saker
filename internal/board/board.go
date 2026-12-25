@@ -199,6 +199,7 @@ type GoalStats struct {
 	Closed           int        `json:"closed,omitempty"`
 	Met              int        `json:"met"`
 	Open             []GoalItem `json:"open"`
+	CurrentGoalID    string     `json:"current_goal_id,omitempty"`
 }
 
 type GoalItem struct {
@@ -364,9 +365,6 @@ const PromptSummaryRunes = 240
 
 func ForPrompt(v View) View {
 	out := ForSession(v)
-	// Pending work is shown once, in frontier, with readiness flags and a
-	// bounded description. Keeping open/stopped as separate copies made the
-	// commander reread the same pending intents three times.
 	out.Open = nil
 	out.Stopped = nil
 	out.Waiting = promptItems(out.Waiting)
@@ -776,6 +774,9 @@ func BuildFromDB(db store.DB, limit int) View {
 				Quantified: g.QuantifiedTarget,
 			})
 		}
+	}
+	if current := store.CurrentOpenGoal(db.Goals); current != nil {
+		v.Goals.CurrentGoalID = current.ID
 	}
 	facts := model.FactIndex(db.Facts)
 	for _, p := range db.Playbooks {

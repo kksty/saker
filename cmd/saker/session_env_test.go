@@ -76,7 +76,7 @@ func TestSessionEnvScriptExportsTheCallersCredential(t *testing.T) {
 
 	read := func(dir string) []string {
 		t.Helper()
-		cmd := exec.Command(bash, "-c", `printf '%s\n%s\n%s\n%s\n' "$SAKER_AUTH" "$SAKER_AGENT" "$SAKER_BATTLE" "$SAKER_SELF"`)
+		cmd := exec.Command(bash, "-c", `printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$SAKER_AUTH" "$SAKER_AGENT" "$SAKER_BATTLE" "$SAKER_SELF" "$API" "$BATTLE" "$AUTH" "$SELF"`)
 		cmd.Dir = dir
 		cmd.Env = []string{
 			"PATH=" + toolsDir + string(os.PathListSeparator) + os.Getenv("PATH"),
@@ -93,6 +93,10 @@ func TestSessionEnvScriptExportsTheCallersCredential(t *testing.T) {
 		"Authorization: Bearer tok-123",
 		"http://127.0.0.1:9000/agent/p1/api",
 		"http://127.0.0.1:9000/p/p1/api",
+		"in_1",
+		"http://127.0.0.1:9000/agent/p1/api",
+		"http://127.0.0.1:9000/p/p1/api",
+		"Authorization: Bearer tok-123",
 		"in_1",
 	}
 	for _, dir := range []string{work, filepath.Join(work, "raw")} {

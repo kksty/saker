@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
@@ -36,7 +37,7 @@ func (b *blockingExec) requests() []executor.Request {
 }
 
 func (b *blockingExec) CanResume(node, workDir string) bool {
-	return executor.HasSession(workDir)
+	return executor.HasSession(workDir) || aopexec.CanResume(workDir)
 }
 
 func newSteerServer(t *testing.T) (*Server, *blockingExec, model.Intent) {

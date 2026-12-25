@@ -62,16 +62,9 @@ func CompleteGoalByRun(st *store.Store, goal string, from []string, note string,
 	if err != nil {
 		return model.Goal{}, err
 	}
-	if strings.TrimSpace(goal) == "" {
-		for _, g := range st.Goals() {
-			if !g.Met {
-				goal = g.ID
-				break
-			}
-		}
-		if goal == "" {
-			return model.Goal{}, fmt.Errorf("complete 被忽略：没有未达成的目标可盖章")
-		}
+	goal = strings.TrimSpace(goal)
+	if goal == "" {
+		return model.Goal{}, fmt.Errorf("complete 必须指定目标 id，不能回退到其他目标")
 	}
 	return st.PinGoalByRun(goal, evidence, note, from, byRun, coverage)
 }

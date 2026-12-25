@@ -326,8 +326,6 @@ var sessionWriteRoutes = map[string]bool{
 	"PUT /api/intents/*/parent":      true,
 	"POST /api/context/ack":          true,
 	"POST /api/retrieval/index":      true,
-	"POST /api/goals":                true,
-	"POST /api/goals/*/update":       true,
 	"POST /api/goals/*/close":        true,
 	"POST /api/goals/*/complete":     true,
 	"POST /api/goals/*/reopen":       true,

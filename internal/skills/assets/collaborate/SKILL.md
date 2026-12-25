@@ -11,7 +11,7 @@ description: Saker 红队执行者手册：在任务文档与内置约束内行�
 
 发消息引用事实时用事实 ID（`POST $API/messages` 的引用字段是 `fact_refs`）；对方提示词会渲染所引事实的 `entity_ref` 与相对其目标的归属，其他目标的记录只作类比，不构成本目标证据。没有引用事实的判断会标「未附本目标证据」。跨目标的经验只作打法参考，不当成当前目标的事实前提。
 
-声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的 schema 只有一处：本轮任务书的「事实写入」，不重复定义；字段语义、覆盖口径、证据边界与更正方式见 `references/facts.md` 的「事实写入补充」。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
+声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的基础 schema 在本轮任务书的「事实写入」，不重复定义；`playbook` 的 `outcome`/`from_fact_ids` 与经验 `pattern` 结构见 `references/facts.md`「经验 pattern」。字段语义、覆盖口径、证据边界与更正方式见 `references/facts.md` 的「事实写入补充」。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
 
 
 ## 按需参考

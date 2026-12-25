@@ -33,8 +33,6 @@ func TestDocumentHistorySignsOperatorAndCommanderWrites(t *testing.T) {
 		t.Fatalf("operator save has no recorded time: %+v", rows[0])
 	}
 
-	// Task document writes are operator-only; structured goals do not have a
-	// second editable operator document.
 	if rec := call(t, s, http.MethodPut, "/api/documents/task", map[string]any{
 		"text": "操作员写的任务", "revision": 1,
 	}); rec.Code != http.StatusOK {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -404,7 +405,7 @@ func TestCoverageReceiptManifestAllCountsOneOfThree(t *testing.T) {
 
 func TestCoverageReceiptManifestExcludedMember(t *testing.T) {
 	s, st, goal, factA, _ := manifestReceiptFixture(t, 3)
-	saved := s.goalByID(goal.ID)
+	saved := goalByIDFromStore(t, s, goal.ID)
 	if saved.CoverageManifest == nil {
 		t.Fatal("fixture goal lost its manifest")
 	}
@@ -658,5 +659,88 @@ func TestPartialReasonDistinguishesRefsFromPendingSet(t *testing.T) {
 	}
 	if got := partialReason(model.Fact{ID: "f_4", Kind: "vuln", EvidenceIDs: []string{"e_ok"}}, byEvidence); got != "" {
 		t.Fatalf("verifiable fact with no refs = %q, want full", got)
+	}
+}
+
+func TestCoverageReceiptDeduplicatesFromAndDisclosesTruncatedMaterials(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	g, err := st.AddGoal(model.Goal{Statement: "覆盖回执材料"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := st.AddEvidence(model.Evidence{
+		ID: "e_full", IntentID: "in_1", URI: "in_1/proof.txt", Name: "proof.txt", Digest: strings.Repeat("a", 64),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: st, DataDir: dir}
+	fullIDs := make([]string, 0, 35)
+	for i := 0; i < 35; i++ {
+		f, err := st.AddFact(model.Fact{
+			IntentID: "in_1", Kind: "vuln", Title: fmt.Sprintf("full %d", i), EvidenceIDs: []string{e.ID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fullIDs = append(fullIDs, f.ID)
+	}
+	fullReceipt := s.coverageReceipt(g.ID, fullIDs)
+	if len(fullReceipt.Full) != maxReceiptItems || len(fullReceipt.Partial) != 0 {
+		t.Fatalf("35 full materials listed as full=%d partial=%d", len(fullReceipt.Full), len(fullReceipt.Partial))
+	}
+	for _, want := range []string{"充分证据共 35 项", "仅列出前 30 项", "另有 5 项未逐条列出"} {
+		if !strings.Contains(fullReceipt.Note, want) {
+			t.Fatalf("truncated full receipt note missing %q: %q", want, fullReceipt.Note)
+		}
+	}
+	dupFull := s.coverageReceipt(g.ID, []string{fullIDs[0], fullIDs[0]})
+	if len(dupFull.Full) != 1 || dupFull.Full[0].Fact != fullIDs[0] || len(dupFull.Partial) != 0 {
+		t.Fatalf("duplicate full entries were listed repeatedly: full=%+v partial=%+v", dupFull.Full, dupFull.Partial)
+	}
+	if strings.Contains(dupFull.Note, "未逐条列出") {
+		t.Fatalf("a small receipt claimed truncation: %q", dupFull.Note)
+	}
+
+	partialIDs := make([]string, 0, 35)
+	for i := 0; i < 35; i++ {
+		f, err := st.AddFact(model.Fact{
+			IntentID: "in_1", Kind: "vuln", Title: fmt.Sprintf("partial %d", i), PendingEvidence: []string{"raw/pending.txt"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		partialIDs = append(partialIDs, f.ID)
+	}
+	partialReceipt := s.coverageReceipt(g.ID, partialIDs)
+	if len(partialReceipt.Partial) != maxReceiptItems || len(partialReceipt.Full) != 0 {
+		t.Fatalf("35 partial materials listed as full=%d partial=%d", len(partialReceipt.Full), len(partialReceipt.Partial))
+	}
+	for _, want := range []string{"部分材料共 35 项", "仅列出前 30 项", "另有 5 项未逐条列出"} {
+		if !strings.Contains(partialReceipt.Note, want) {
+			t.Fatalf("truncated partial receipt note missing %q: %q", want, partialReceipt.Note)
+		}
+	}
+
+	dupPartial := s.coverageReceipt(g.ID, []string{partialIDs[0], partialIDs[0]})
+	if len(dupPartial.Partial) != maxReceiptItems || dupPartial.Partial[0].Fact != partialIDs[0] {
+		t.Fatalf("duplicate partial entries were listed repeatedly: %+v", dupPartial.Partial)
+	}
+	if !strings.Contains(dupPartial.Note, "部分材料共 35 项") {
+		t.Fatalf("duplicate from inflated the partial total: %q", dupPartial.Note)
+	}
+
+	pinReceipt := s.coverageReceipt(g.ID, []string{fullIDs[0], fullIDs[0]})
+	stamped, err := st.PinGoalByRun(g.ID, e.ID, "重复引用只算一次", []string{fullIDs[0], fullIDs[0]}, "", pinReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stamped.From) != 1 || len(stamped.Coverage.Full) != 1 {
+		t.Fatalf("goal.From and receipt full bucket diverged: from=%v receipt=%+v", stamped.From, stamped.Coverage)
 	}
 }

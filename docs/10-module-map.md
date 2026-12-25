@@ -156,7 +156,7 @@ flowchart TB
 
 > 前端入口是 `web/`，构建产物写入 `internal/web/static`；改完前端必须重新 `vite build`，否则控制面仍内嵌旧版本。
 
-### 2.6 执行宿主（`D:\code\cyber-harness`，本次不得与 Saker 混改）
+### 2.6 执行宿主（`D:\code\cyber-harness`，与 Saker 分开提交）
 
 | 区域 | 负责什么 | 与 Saker 的接口 | 高发点 / 测试 |
 |---|---|---|---|
@@ -168,15 +168,18 @@ flowchart TB
 
 ## 3. 已收口的边界与仍需真实环境验证的范围
 
-前一版列出的 5 个已知边界已经落地修复，并各有回归测试：
+以下边界已经落地修复，并各有回归测试：
 
-1. **旧 goal 定义写入路由已删除**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405）；`append_goal` 项目动作也一并移除。目标定义只由操作员通过 `PUT /api/documents/task` 写入。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、`/coverage`、只读 `/goals` 与 `/revisions`）保留用于验收收据与回执。当前开放目标取最新创建的一条，创建/关闭/完成/撤销盖章都会保持任务文档与当前目标一致。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog`、`GoalPresets` 组件及其客户端封装、专项测试已删除。
-2. **旧项目多开放目标的切换**：迁移选最新开放目标；没有开放目标时只在非关闭目标中选最新达成目标，避免被已关闭的旁支盖过真实结果；旧 `Goal.Start` 在迁移时并入任务文档。关闭/完成当前目标或撤销盖章后，若还有下一个开放目标，任务文档自动跟到该目标；没有开放目标时保留历史文本。
-3. **完成待命下编辑任务文档**：不存在开放目标而处于 `completion_standby` 时，保存任务文档会新建开放目标、保留旧收据，并自动解除完成待命、恢复调度与唤醒。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。
-4. **历史 met/closed 目标**：旧目标记录仍是当时验收的历史收据，不会被改写成当前任务文本；总览/图谱目标卡增加了完整文本 title 与“查看任务文档与完整验收口径”入口，当前口径以任务文档为准。
-5. **通知去重跨重启**：已发送的 per-fact 通知 key 现在持久化在账本 `notice_delivery` 行中，直到对应路由检查点提交后才清理；同一进程内部分失败与崩溃重启后的重试都不会把已发送事实重新聚合成新批次。
+1. **目标定义只有一个正文写入源**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405），`append_goal` 项目动作一并移除；目标正文只由操作员通过 `PUT /api/documents/task` 写入。覆盖范围与验收清单走 `PUT /api/goals/{id}/coverage`，必须带目标 `revision`：`coverage_scope`/`coverage_manifest` 省略沿用、显式 `null` 清除、对象替换；清单变化独立递增自己的 `revision` 并撤回当前达成收据，旧盖章版本仍在 `/revisions` 可读。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、只读 `/goals` 与 `/revisions`）保留。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog` 已删除；`goal-presets.ts` 仍作为“新建项目”的场景模板，不是目标编辑入口。
+2. **多开放目标使用同一“当前目标”**：账本、board、任务文档和继续接口统一取最新未关闭且未达成的开放目标；`board.goals.current_goal_id` 暴露该 id。`POST /api/project/resume` 只接受当前开放目标，旧开放/已关闭/已达成目标返回 409 `goal_not_current` 与当前 id；空白目标 id 在盖章、关闭、重开、写覆盖范围时直接 400，不再回退到别的目标。迁移选最新开放目标；没有开放目标时只在非关闭目标中选最新达成目标；旧 `Goal.Start` 在迁移时并入任务文档。
+3. **完成待命下编辑任务文档**：不存在开放目标而处于 `completion_standby` 时，保存任务文档会新建开放目标、保留旧收据，并自动解除完成待命、恢复调度与唤醒；原样保存（不产生新修订）不新建目标、不恢复。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。
+4. **历史 met/closed 目标**：旧目标记录仍是当时验收的历史收据，不会被改写成当前任务文本；总览/图谱目标卡显示完整文本入口，当前口径以任务文档为准。
+5. **通知去重**：已发送的 per-fact 通知 key 持久化在账本 `notice_delivery` 行中，直到对应路由检查点提交后才清理；进程内部分失败与已写发送标记后的崩溃重启重试不会重发已发送事实。IOA 写入成功与本地发送标记之间的崩溃窗口仍按至少一次处理（同批次事件 ID 可命中本地/投影重放）；不能据此声称跨所有故障点的精确一次。
+6. **会话归属以 run binding 为准**：新 run 在首条非空 session 事件前不会被广告旧 marker；续跑、清理通知、重启接续、IOA 投影、旧指挥官唤醒都走绑定 helper，`FreshSince` 仅用于完全没有 binding 的旧 run。看门狗/超时停止的 pending 归入 `unowned_result`，等待让出/容量释放后必须唤醒可派发待办；被拒的继续请求保留 Done 收据。
+7. **消息幂等与旧 session 解码**：同 key 同请求语义重放返回原消息（目标结束后仍可重放），改正文、`interrupt`、引用、reply/chain 或任务结果返回 409；observer 滞后、并发和重启由每 Server 的本地 pending→delivered 记录（`DataDir/message-deliveries.json`）和 event 级单飞兜底；超过 pending 宽限的结果为 503 `message_delivery_uncertain`。回复引用统一为应用层 event id；`from=ledger, kind=notice` 也按机械通知渲染；幂等重放不重写协作 journal。
+8. **读面、报告与提示词契约**：`since` 超过水位返回空窗、非法值 400，绝不回落 0 重放历史；覆盖回执先去重再计数、超过 30 项明示遗漏；自动登记达到 `MaxEvidence` 必须告警；报告交付摘要覆盖索引/快照/证据副本，篡改后读取为 `incomplete`；提示词中任务文档与约束恰出现一次，短环境变量 `API`、`BATTLE`、`AUTH`、`SELF` 可用，空 `ids` 数组不降级列表；前端读失败不再当空状态，换版本先清旧详情，截断按 grapheme。
 
-**仍需真实环境验证的边界**：本轮通过了单元、集成、迁移、竞态、跨仓契约和前端构建测试，但没有替代真实模型长时间运行、真实浏览器手工验收、目标系统真实行为或生产数据恢复演练。涉及这些的改动应另开隔离验收；不要把协议测试等同于真实渗透效果。
+**仍需真实环境验证的边界**：本轮通过了全量 Go、前端、竞态、harness 契约与嵌入产物校验，但没有替代真实模型长时间运行、真实浏览器手工验收、真实 IOA 服务端网络故障、目标系统真实行为或生产数据恢复演练。涉及这些的改动应另开隔离验收；不要把协议测试等同于真实渗透效果。
 
 ## 4. 下次怎样找 bug
 

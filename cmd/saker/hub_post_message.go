@@ -151,18 +151,8 @@ func liveIntent(k *kit, in model.Intent) bool {
 }
 
 func boundSession(workDir string, run model.Run) (aopexec.SessionInfo, bool) {
-	if info, ok := aopexec.ReadSessionForRun(workDir, run.ID); ok {
+	if info, ok := aopexec.ReadSessionForRunLegacy(workDir, run.ID, run.SessionID, run.StartedAt); ok {
 		return info, true
-	}
-	if strings.TrimSpace(run.SessionID) != "" {
-		if info, ok := aopexec.ReadSession(workDir); ok && info.Session == run.SessionID {
-			return info, true
-		}
-	}
-	if !run.StartedAt.IsZero() {
-		if info, ok := aopexec.ReadSessionFreshSince(workDir, run.StartedAt); ok {
-			return info, true
-		}
 	}
 	return aopexec.SessionInfo{}, false
 }

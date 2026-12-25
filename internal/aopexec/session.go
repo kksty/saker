@@ -43,9 +43,6 @@ func bindingPath(workDir string) string {
 	return filepath.Join(workDir, filepath.FromSlash(bindingFile))
 }
 
-// BindSession records which run owns the workspace session pointer. Until the
-// run's first session event arrives, session may be empty; readers must not
-// advertise the marker's old session in that window.
 func BindSession(workDir, runID, session string) error {
 	if workDir == "" || strings.TrimSpace(runID) == "" {
 		return errors.New("会话绑定缺少工作目录或 run id")
@@ -80,8 +77,6 @@ func ReadSessionBinding(workDir string) (runID, session string, ok bool) {
 	return b.RunID, b.Session, true
 }
 
-// ReadSessionForRun returns a session only when it is bound to runID and the
-// marker still points at that same session.
 func ReadSessionForRun(workDir, runID string) (SessionInfo, bool) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
@@ -98,10 +93,10 @@ func ReadSessionForRun(workDir, runID string) (SessionInfo, bool) {
 	return info, true
 }
 
-// ReadSessionFreshSince is only a compatibility fallback for runs recorded
-// before session bindings existed (or fixtures written after the run began):
-// a marker older than the run cannot belong to it.
 func ReadSessionFreshSince(workDir string, since time.Time) (SessionInfo, bool) {
+	if _, _, bound := ReadSessionBinding(workDir); bound {
+		return SessionInfo{}, false
+	}
 	info, ok := ReadSession(workDir)
 	if !ok {
 		return SessionInfo{}, false
@@ -111,6 +106,32 @@ func ReadSessionFreshSince(workDir string, since time.Time) (SessionInfo, bool) 
 		return SessionInfo{}, false
 	}
 	return info, true
+}
+
+func ReadSessionForRunLegacy(workDir, runID, sessionID string, since time.Time) (SessionInfo, bool) {
+	if _, _, bound := ReadSessionBinding(workDir); bound {
+		return ReadSessionForRun(workDir, runID)
+	}
+	if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
+		if info, ok := ReadSession(workDir); ok && info.Session == sessionID {
+			return info, true
+		}
+	}
+	if !since.IsZero() {
+		return ReadSessionFreshSince(workDir, since)
+	}
+	return SessionInfo{}, false
+}
+
+func MarkerModifiedAt(workDir string) (time.Time, bool) {
+	if workDir == "" {
+		return time.Time{}, false
+	}
+	stat, err := os.Stat(markerPath(workDir))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return stat.ModTime(), true
 }
 
 func ReadSession(workDir string) (SessionInfo, bool) {

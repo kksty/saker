@@ -66,12 +66,21 @@ func bounceFixture(t *testing.T, transport func(*bounceCaptures) http.Handler) (
 	}
 	writeSessionMarker(t, p.CaseDir, a.ID, "sess-a")
 	writeSessionMarker(t, p.CaseDir, b.ID, "sess-b")
+	if _, err := p.Store.AddRun(model.Run{IntentID: a.ID, Node: "local", SessionID: "sess-a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.AddRun(model.Run{IntentID: b.ID, Node: "local", SessionID: "sess-b"}); err != nil {
+		t.Fatal(err)
+	}
 	qsrv := api.New(q.Store, nil, root, q.CaseDir)
 	qin, err := q.Store.CreateIntent(model.Intent{Title: "别项目的意图"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeSessionMarker(t, q.CaseDir, qin.ID, "sess-other-project")
+	if _, err := q.Store.AddRun(model.Run{IntentID: qin.ID, Node: "local", SessionID: "sess-other-project"}); err != nil {
+		t.Fatal(err)
+	}
 
 	endpoint := "http://127.0.0.1:1"
 	captures := &bounceCaptures{}

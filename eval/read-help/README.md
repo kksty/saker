@@ -2,7 +2,7 @@
 
 > **历史口径说明（2026-12-15 读契约 v2 之后）**
 >
-> 本目录是 **P5 时点**的冻结评估材料：冻结 Skill（`fcf332f7` 的 commander/collaborate）、题库/夹具、评分规则与历史结果都保持原样，不随当前 Skill 或读工具 v2 更新，也不重跑改写。这里的真实模型数字——P5 30 runs（3 题 × 2 臂 × 5）、7 题 n=5 的 70 runs、n=10 的 140 runs、blocked 题面收紧后的 20 runs——都对应 **v1 读契约（full/layered）** 与当时的冻结 Skill。读契约 v2 已改读工具输出、任务书与当前角色 Skill，但**未重跑真实模型**；因此本目录的 P5 结论只作历史证据，不能用来评价 v2 的描述/输出/新 Skill，也不能把旧字节数当作当前字节数（v2 基线：full 六描述 9,846 B、layered facts 1,601 B、快照 18,055 B，见 [05 §6.16](../../docs/05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [08 §7](../../docs/08-read-contract.md#7-基线full-模式2026-12-17)；当前 6.22 基线以 08 §7 为准）。
+> 本目录是 **P5 时点**的冻结评估材料：冻结 Skill（`fcf332f7` 的 commander/collaborate）、题库/夹具、评分规则与历史结果都保持原样，不随当前 Skill 或读工具 v2 更新，也不重跑改写。这里的真实模型数字——P5 30 runs（3 题 × 2 臂 × 5）、7 题 n=5 的 70 runs、n=10 的 140 runs、blocked 题面收紧后的 20 runs——都对应 **v1 读契约（full/layered）** 与当时的冻结 Skill。读契约 v2 已改读工具输出、任务书与当前角色 Skill，但**未重跑真实模型**；因此本目录的 P5 结论只作历史证据，不能用来评价 v2 的描述/输出/新 Skill，也不能把旧字节数当作当前字节数（v2 基线：full 六描述 9,846 B、layered facts 1,601 B、快照 18,055 B，见 [05 §6.16](../../docs/05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [08 §7](../../docs/08-read-contract.md#7-基线full-模式2026-12-26)；当前 6.22 基线以 08 §7 为准）。
 
 > **行尾与可重跑状态（2026-12-16）**：本目录 fixtures（`tasks.json`、`skills.json`、冻结 `SKILL.md`）与 `internal/skills/assets/**` 已由仓库 `.gitattributes` 固定为 `text eol=lf`，工作树已按 LF 检出；`python -m unittest discover -s eval/read-help -p 'test_*.py'` **34 项通过**（含冻结 Skill 字节数/SHA/LF 断言），历史 run 的离线复算不受影响，当前检出不再因 Windows CRLF 失败。P5 重跑仍要求 P5 时点二进制与冻结口径，本轮未重跑。
 

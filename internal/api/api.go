@@ -999,7 +999,7 @@ func (s *Server) sayIntent(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 404, err.Error())
 		case errors.Is(err, ErrNoSaySession), errors.Is(err, ErrSayNotRunning):
 			writeErr(w, 409, err.Error())
-		case errors.Is(err, ErrSayUnavailable), errors.Is(err, ErrMessageTransportUnavailable):
+		case errors.Is(err, ErrSayUnavailable), errors.Is(err, ErrMessageTransportUnavailable), errors.Is(err, ErrMessageDeliveryUncertain):
 			writeErr(w, 503, err.Error())
 		case errors.Is(err, store.ErrIdempotencyConflict):
 			s.writeOutboundError(w, err)
@@ -1026,13 +1026,6 @@ func (s *Server) SayIntentWithRefs(ctx context.Context, id, text string, refFact
 }
 
 func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string, interrupt bool, from, idemKey string) (string, error) {
-	in, ok := s.Store.GetIntent(id)
-	if !ok {
-		return "", fmt.Errorf("%w：%s", ErrSayNotFound, id)
-	}
-	if in.Status != model.StatusRunning {
-		return "", fmt.Errorf("%w：%s 当前 %s", ErrSayNotRunning, id, in.Status)
-	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return "", fmt.Errorf("%w：插话必须带内容", ErrSayInvalid)
@@ -1041,6 +1034,29 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 		return "", fmt.Errorf("%w：插话超过 500 字", ErrSayInvalid)
 	}
 	refs := mergeFactRefs("", refFacts)
+	eventKey := ""
+	if key := strings.TrimSpace(idemKey); key != "" {
+		eventKey = "say\x00" + id + "\x00" + from + "\x00" + key
+	}
+	if eventKey != "" {
+		msg, replayed, err := s.replayKeyedOutgoing(outgoingMessage{
+			To: collab.ParticipantID(id), From: from, Kind: "say", Text: text, RequestText: text,
+			EventID: messageEventID(eventKey), FactRefs: refs, Interrupt: interrupt,
+		})
+		if err != nil {
+			return "", err
+		}
+		if replayed {
+			return msg.ID, nil
+		}
+	}
+	in, ok := s.Store.GetIntent(id)
+	if !ok {
+		return "", fmt.Errorf("%w：%s", ErrSayNotFound, id)
+	}
+	if in.Status != model.StatusRunning {
+		return "", fmt.Errorf("%w：%s 当前 %s", ErrSayNotRunning, id, in.Status)
+	}
 	if err := s.validateFactRefs(refs); err != nil {
 		return "", err
 	}
@@ -1057,12 +1073,8 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 		return "", ErrNoSaySession
 	}
 	body := annotateMessage(text, s.Store.Snapshot(), in, refs)
-	eventKey := ""
-	if key := strings.TrimSpace(idemKey); key != "" {
-		eventKey = "say\x00" + in.ID + "\x00" + from + "\x00" + key
-	}
 	msg, created, err := s.sendOutgoingWithStatus(ctx, outgoingMessage{
-		To: collab.ParticipantID(id), From: from, Kind: "say", Text: body,
+		To: collab.ParticipantID(id), From: from, Kind: "say", Text: body, RequestText: text,
 		EventID:  messageEventID(eventKey),
 		FactRefs: refs, Interrupt: interrupt,
 	})
@@ -1535,6 +1547,8 @@ func (s *Server) retryPreview(w http.ResponseWriter, r *http.Request) {
 			out["resume_error"] = "上一次 run 状态是 " + run.Status + "，没有可续的失败轨迹"
 		case !hasSession:
 			out["resume_error"] = "原 harness 会话已不存在（宿主重启或会话被清理）"
+		case !executor.CanResume(s.Exec, run.Node, filepath.Join(s.CaseRoot, id)):
+			out["resume_error"] = "原 harness 会话与当前运行节点不匹配（节点地址或宿主已变化）：请改用新会话续跑"
 		default:
 			out["can_resume"] = true
 			out["resume_session"] = sess.Session
@@ -1579,7 +1593,7 @@ func (s *Server) retryIntentRunAs(id, note string, resume bool, actor string, al
 		case prev.Status != model.RunFailed && prev.Status != model.RunCanceled:
 			return "", 0, &retryError{"resume_unavailable",
 				fmt.Sprintf("上一次 run 是 %s，没有可续的失败轨迹：请改选「重派新会话」", prev.Status)}
-		case !aopexec.CanResume(filepath.Join(s.CaseRoot, id)):
+		case !s.canResumeIntent(in, filepath.Join(s.CaseRoot, id)):
 			return "", 0, &retryError{"resume_unavailable",
 				"原 harness 会话已不存在（宿主重启或会话被清理）：请改选「重派新会话」"}
 		}
@@ -1914,9 +1928,6 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	if len(gaps) > 0 {
 		s.noteDispatchGaps(runID, in.ID, gaps)
 	}
-	// Every executor sees the same operator task document and built-in
-	// constraints as the commander. writeScope accepts the preformatted
-	// sections produced by CommanderDocs.
 	brief := s.CommanderDocs()
 	inputErr = publishRunInput(workDir, runID, db, brief, in.ID)
 	graphOK, focusOK := inputErr == nil, inputErr == nil
@@ -3280,7 +3291,11 @@ func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) pinGoal(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "goal_invalid", "error": "目标 id 不能为空"})
+		return
+	}
 	if harnessSession(r) {
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"error": "手工盖章属于操作员：指挥官判断达成请用 complete 并引用事实。",
@@ -3330,7 +3345,11 @@ func (s *Server) pinGoal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reopenGoal(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "goal_invalid", "error": "目标 id 不能为空"})
+		return
+	}
 	var goal model.Goal
 	found := false
 	for _, g := range s.Store.Goals() {
@@ -4003,27 +4022,39 @@ func (s *Server) projectResume(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "这个项目没有账本，不能按目标继续")
 			return
 		}
-		found := false
+		found, targetClosed, targetMet := false, false, false
 		for _, g := range s.Store.Goals() {
 			if g.ID != req.GoalID {
 				continue
 			}
 			found = true
-			if g.Closed {
-				writeErr(w, http.StatusConflict, "目标已关闭：请在任务文档中写新的目标后继续")
-				return
-			}
-			if g.Met {
-				writeErr(w, http.StatusConflict, "目标已达成：要继续请在任务文档中写新目标后继续")
-				return
-			}
-			scope = &resumeScope{GoalID: g.ID, Statement: g.Statement}
+			targetClosed, targetMet = g.Closed, g.Met
 			break
 		}
 		if !found {
 			writeErr(w, http.StatusBadRequest, "没有这个目标："+req.GoalID)
 			return
 		}
+		current, _, hasCurrent := s.Store.CurrentGoal()
+		currentID := ""
+		if hasCurrent {
+			currentID = current.ID
+		}
+		if !hasCurrent || current.ID != req.GoalID {
+			message := "目标不是当前开放目标：请在任务文档中确认当前目标后再继续"
+			switch {
+			case targetClosed:
+				message = "目标已关闭：请在任务文档中写新的目标后继续"
+			case targetMet:
+				message = "目标已达成：要继续请在任务文档中写新目标后继续"
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": message, "code": "goal_not_current", "current_goal_id": currentID,
+				"paused": before.Paused, "resumed": false,
+			})
+			return
+		}
+		scope = &resumeScope{GoalID: current.ID, Statement: current.Statement}
 	}
 	if !verdict.Enabled {
 		body := map[string]any{

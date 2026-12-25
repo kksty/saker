@@ -29,7 +29,7 @@ func (s *Server) broadcastExecutorDirective(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		item := result{IntentID: in.ID}
-		msg, err := s.sendOutgoing(r.Context(), outgoingMessage{
+		msg, created, err := s.sendOutgoingWithStatus(r.Context(), outgoingMessage{
 			To: collab.ParticipantID(in.ID), From: collab.OperatorID, Kind: "directive", Text: text,
 			EventID: messageEventID("broadcast\x00" + s.projectID() + "\x00" + in.ID + "\x00" + key),
 		})
@@ -37,7 +37,7 @@ func (s *Server) broadcastExecutorDirective(w http.ResponseWriter, r *http.Reque
 			item.Error = err.Error()
 			failed++
 		} else {
-			item.Created = true
+			item.Created = created
 			item.Message = &msg
 		}
 		results = append(results, item)

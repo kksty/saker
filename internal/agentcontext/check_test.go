@@ -408,3 +408,25 @@ func TestSkillNameMustMatchDirectory(t *testing.T) {
 		t.Fatalf("wrong skill name was accepted: %+v", findings)
 	}
 }
+
+func TestShortEnvAliasesAreExportedAndChecked(t *testing.T) {
+	_, known, err := loadCodeIndex(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"API", "BATTLE", "AUTH", "SELF"} {
+		if !known[name] {
+			t.Fatalf("short env alias %s is not declared by the session env writers", name)
+		}
+	}
+	var accepted Report
+	checkEnvRefs("doc.md", "`$API`、`$BATTLE`、`$AUTH`、`$SELF`、`${API}`", known, &accepted)
+	if len(accepted.Findings) != 0 {
+		t.Fatalf("declared short env aliases were rejected: %+v", accepted.Findings)
+	}
+	var missing Report
+	checkEnvRefs("doc.md", "`$API` `$BATTLE`", map[string]bool{"SAKER_AGENT": true, "SAKER_BATTLE": true}, &missing)
+	if len(missing.Findings) != 2 {
+		t.Fatalf("undeclared short env aliases were not reported: %+v", missing.Findings)
+	}
+}

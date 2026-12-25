@@ -88,8 +88,6 @@ func (p *Project) ScopeText() string {
 	return p.TaskText()
 }
 
-// TaskText is the project's single operator-authored task document. Older
-// projects are folded into it once by MigrateLegacyTaskDocument.
 func (p *Project) TaskText() string {
 	if p.Store != nil {
 		if doc, ok := p.Store.Document(store.DocumentTask); ok {

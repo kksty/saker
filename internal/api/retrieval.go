@@ -66,7 +66,15 @@ func retrievalError(w http.ResponseWriter, e error) {
 }
 func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	since, _ := strconv.ParseUint(r.URL.Query().Get("since"), 10, 64)
+	var since uint64
+	if raw := strings.TrimSpace(r.URL.Query().Get("since")); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("since 必须是非负整数（得到 %q）", raw))
+			return
+		}
+		since = parsed
+	}
 	out, e := retrieval.Changes(s.Store, r.URL.Query().Get("cursor"), limit, since)
 	if e != nil {
 		retrievalError(w, e)

@@ -116,6 +116,12 @@ func (s *Store) CommanderAttentionAt(at time.Time) AttentionBatch {
 					detail += "；需要判断是否重开或换路"
 				}
 				add("intent:"+in.ID, c, "unowned_result", detail, in.ID)
+			} else if in.Status == model.StatusPending && in.StoppedBy == model.StopActorWatchdog {
+				detail := "意图已被守卫停止，没有局部承接者；需要全局判断"
+				if reason := clipEventText(in.StoppedReason, 120); reason != "" {
+					detail += "。停止原因：" + reason
+				}
+				add("intent:"+in.ID, c, "unowned_result", detail, in.ID)
 			} else if in.Status == model.StatusPending && in.StoppedBy == "" && in.StoppedReason != "" {
 				detail := "意图上一轮运行失败，没有局部承接者；需要全局判断"
 				if reason := clipEventText(in.StoppedReason, 120); reason != "" {

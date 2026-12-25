@@ -2,11 +2,95 @@ package store
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
 	"github.com/kksty/saker/internal/model"
 )
+
+func (s *Store) SaveGoalCoverage(expected uint64, goalID string, scope *model.GoalCoverage, scopeSet bool, manifest *model.CoverageManifest, manifestSet bool, instructionRef, runID, by string) (model.Goal, uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	by = strings.TrimSpace(by)
+	if by == "" {
+		return model.Goal{}, 0, fmt.Errorf("文档保存必须记录修改人")
+	}
+	var cleanScope *model.GoalCoverage
+	if scopeSet {
+		var err error
+		cleanScope, err = normalizeGoalCoverage(scope)
+		if err != nil {
+			return model.Goal{}, 0, err
+		}
+	}
+	var cleanManifest *model.CoverageManifest
+	if manifestSet {
+		var err error
+		cleanManifest, err = NormalizeCoverageManifest(manifest)
+		if err != nil {
+			return model.Goal{}, 0, err
+		}
+	}
+	idx := -1
+	for i := range s.db.Goals {
+		if s.db.Goals[i].ID == goalID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return model.Goal{}, 0, fmt.Errorf("goal %s not found", goalID)
+	}
+	current := uint64(1)
+	if r, ok := s.records[recordKey("goal", goalID)]; ok {
+		current = r.version
+	}
+	if current != expected {
+		return model.Goal{}, current, ErrDocumentConflict
+	}
+	g := &s.db.Goals[idx]
+	if g.Closed {
+		return model.Goal{}, current, fmt.Errorf("目标已关闭")
+	}
+	scopeChanged := scopeSet && !reflect.DeepEqual(g.CoverageScope, cleanScope)
+	manifestChanged := manifestSet && !manifestsEqual(g.CoverageManifest, cleanManifest)
+	if !scopeChanged && !manifestChanged {
+		return detachGoal(*g), current, nil
+	}
+	if manifestChanged {
+		if err := s.bindGoalInstructionLocked(instructionRef, runID); err != nil {
+			return model.Goal{}, current, err
+		}
+	}
+	if scopeChanged {
+		g.CoverageScope = cleanScope
+	}
+	if manifestChanged {
+		if cleanManifest == nil {
+			g.CoverageManifest = nil
+		} else {
+			revision := uint64(1)
+			if g.CoverageManifest != nil {
+				revision = g.CoverageManifest.Revision + 1
+			}
+			cleanManifest.Revision = revision
+			g.CoverageManifest = cleanManifest
+		}
+		withdrawGoalReceipt(g)
+		g.InstructionRef = instructionRef
+		g.CreatedByRun = runID
+	}
+	g.UpdatedBy = by
+	kinds := []string{"goal"}
+	if manifestChanged {
+		kinds = append(kinds, "message")
+	}
+	if err := s.flush(kinds...); err != nil {
+		return model.Goal{}, current, err
+	}
+	return detachGoal(*g), current + 1, nil
+}
 
 func (s *Store) SetGoalCoverageScope(id string, scope *model.GoalCoverage) (model.Goal, error) {
 	return s.SetGoalCoverageScopeBy(id, scope, "operator")

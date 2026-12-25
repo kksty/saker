@@ -41,7 +41,11 @@ func (s *Server) goalEvidenceProblem(factIDs []string) string {
 }
 
 func (s *Server) completeGoal(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "goal_invalid", "error": "目标 id 不能为空"})
+		return
+	}
 	var req struct {
 		From []string `json:"from"`
 		Note string   `json:"note"`
@@ -58,16 +62,7 @@ func (s *Server) completeGoal(w http.ResponseWriter, r *http.Request) {
 	if who, ok := identityOf(r); ok {
 		byRun = who.RunID
 	}
-	goalID := strings.TrimSpace(id)
-	if goalID == "" {
-		for _, goal := range s.Store.Goals() {
-			if !goal.Met && !goal.Closed {
-				goalID = goal.ID
-				break
-			}
-		}
-	}
-	receipt := s.coverageReceipt(goalID, req.From)
+	receipt := s.coverageReceipt(id, req.From)
 	g, err := ledger.CompleteGoalByRun(s.Store, id, req.From, req.Note, byRun, receipt)
 	if err != nil {
 		writeErr(w, 400, err.Error())

@@ -344,8 +344,9 @@ func Changes(s *store.Store, token string, limit int, since uint64) (ChangePage,
 			c.Version = live
 		}
 	case since > 0:
-		if since <= live.Seq {
-			c.After = since
+		c.After = since
+		if since > live.Seq {
+			c.After = live.Seq
 		}
 	}
 	rows, pending, err := s.ChangeWindow(c.Version, c.After, pageLimit(limit))

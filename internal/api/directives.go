@@ -139,7 +139,7 @@ func (s *Server) writeDirectiveMessageError(w http.ResponseWriter, _ string, err
 }
 
 func (s *Server) writeCommanderDirective(w http.ResponseWriter, r *http.Request, text, idem string) {
-	msg, err := s.sendOutgoing(r.Context(), outgoingMessage{
+	msg, created, err := s.sendOutgoingWithStatus(r.Context(), outgoingMessage{
 		To: collab.CommanderID, From: collab.OperatorID, Kind: "directive", Text: text,
 		EventID: conditionalMessageEventID(idem, "directive\x00"+s.projectID()+"\x00commander\x00"+idem),
 	})
@@ -149,11 +149,39 @@ func (s *Server) writeCommanderDirective(w http.ResponseWriter, r *http.Request,
 	}
 	s.recordAction("directive", collab.CommanderID, text)
 	writeJSON(w, http.StatusAccepted, directiveResult{
-		Kind: "message", Target: "commander", Created: true, Delivery: msg.Status, Message: &msg,
+		Kind: "message", Target: "commander", Created: created, Delivery: msg.Status, Message: &msg,
 	})
 }
 
 func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, text string, target model.Intent, idem string) {
+	idem = strings.TrimSpace(idem)
+	eventKey := ""
+	if idem != "" {
+		eventKey = "directive\x00" + s.projectID() + "\x00" + target.ID + "\x00" + idem
+	}
+	eventID := conditionalMessageEventID(idem, eventKey)
+	if eventID != "" {
+		msg, replayed, err := s.replayKeyedOutgoing(outgoingMessage{
+			To: collab.ParticipantID(target.ID), From: collab.OperatorID, Kind: "directive", Text: text, EventID: eventID,
+		})
+		if err != nil {
+			s.writeDirectiveMessageError(w, collab.ParticipantID(target.ID), err)
+			return
+		}
+		if replayed {
+			var escalation *directiveEscalation
+			if esc, escErr := s.escalateDirectionDirective(r.Context(), target, msg); escErr != nil {
+				log.Printf("directive %s: 上报指挥官失败：%v", msg.ID, escErr)
+			} else {
+				escalation = &directiveEscalation{ID: esc.ID, IntentID: target.ID}
+			}
+			writeJSON(w, http.StatusAccepted, directiveResult{
+				Kind: "message", Target: "intent", IntentID: target.ID, Created: false, Delivery: msg.Status, Message: &msg,
+				Escalation: escalation,
+			})
+			return
+		}
+	}
 	if target.Status == model.StatusDone || target.Status == model.StatusParked {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "目标意图已结束（" + target.Status + "）：显式 retry/reopen 之后再下发，一次性提示不能复活它",
@@ -161,9 +189,9 @@ func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, te
 		})
 		return
 	}
-	msg, err := s.sendOutgoing(r.Context(), outgoingMessage{
+	msg, created, err := s.sendOutgoingWithStatus(r.Context(), outgoingMessage{
 		To: collab.ParticipantID(target.ID), From: collab.OperatorID, Kind: "directive", Text: text,
-		EventID: conditionalMessageEventID(idem, "directive\x00"+s.projectID()+"\x00"+target.ID+"\x00"+idem),
+		EventID: eventID,
 	})
 	if err != nil {
 		s.writeDirectiveMessageError(w, collab.ParticipantID(target.ID), err)
@@ -177,7 +205,7 @@ func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, te
 	}
 	s.recordAction("directive", target.ID, text)
 	writeJSON(w, http.StatusAccepted, directiveResult{
-		Kind: "message", Target: "intent", IntentID: target.ID, Created: true, Delivery: msg.Status, Message: &msg,
+		Kind: "message", Target: "intent", IntentID: target.ID, Created: created, Delivery: msg.Status, Message: &msg,
 		Escalation: escalation,
 	})
 }

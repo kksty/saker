@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/ioa"
 	"github.com/kksty/saker/internal/model"
@@ -289,9 +288,11 @@ func commanderMailTarget(k *kit, target ioa.Address) bool {
 	if k == nil || k.srv == nil || k.proj == nil {
 		return false
 	}
-	if sess, ok := aopexec.ReadSession(k.srv.CommanderDir()); ok && sess.Session != "" &&
-		target.SessionID == sess.Session {
-		return true
+	if run, live := liveCommanderRun(k); live {
+		if sess, ok := boundSession(k.srv.CommanderDir(), run); ok && sess.Session != "" &&
+			target.SessionID == sess.Session {
+			return true
+		}
 	}
 	return strings.TrimSpace(target.SessionID) == commanderSentinel(k.proj.ID)
 }
@@ -300,15 +301,6 @@ func sessionLabels(k *kit) map[string]string {
 	sessions := make(map[string]string)
 	if k == nil || k.srv == nil {
 		return sessions
-	}
-	addMarker := func(dir, title string) {
-		if sess, ok := aopexec.ReadSession(dir); ok {
-			sessions[sess.Session] = title
-		}
-	}
-	addMarker(k.srv.CommanderDir(), "指挥官")
-	for _, in := range k.srv.Store.ListIntents() {
-		addMarker(filepath.Join(k.srv.CaseRoot, in.ID), in.Title)
 	}
 	for _, run := range k.srv.Store.Runs() {
 		if run.SessionID == "" {
@@ -324,6 +316,20 @@ func sessionLabels(k *kit) map[string]string {
 			label = in.Title
 		}
 		sessions[run.SessionID] = label
+	}
+	if run, live := liveCommanderRun(k); live {
+		if sess, ok := boundSession(k.srv.CommanderDir(), run); ok {
+			sessions[sess.Session] = "指挥官"
+		}
+	}
+	for _, in := range k.srv.Store.ListIntents() {
+		run, ok := k.srv.Store.GetRun(in.RunID)
+		if !ok {
+			continue
+		}
+		if sess, ok := boundSession(filepath.Join(k.srv.CaseRoot, in.ID), run); ok {
+			sessions[sess.Session] = in.Title
+		}
 	}
 	return sessions
 }

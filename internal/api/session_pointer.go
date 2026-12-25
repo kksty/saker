@@ -12,9 +12,25 @@ func (s *Server) persistSessionPointer(runID, workDir string) {
 	if s.Store == nil || strings.TrimSpace(runID) == "" {
 		return
 	}
+	run, ok := s.Store.GetRun(runID)
+	if !ok {
+		return
+	}
+	boundRun, boundSession, bound := aopexec.ReadSessionBinding(workDir)
+	if bound && boundRun != runID {
+		return
+	}
 	info, ok := aopexec.ReadSession(workDir)
 	if !ok || info.Session == "" {
 		return
+	}
+	if bound {
+		matchesBound := strings.TrimSpace(boundSession) == info.Session
+		markerAt, markerOK := aopexec.MarkerModifiedAt(workDir)
+		fresh := markerOK && !run.StartedAt.IsZero() && !markerAt.Before(run.StartedAt)
+		if !matchesBound && !fresh {
+			return
+		}
 	}
 	_ = aopexec.BindSession(workDir, runID, info.Session)
 	_, _ = s.Store.UpdateRun(runID, func(r *model.Run) {

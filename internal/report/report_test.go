@@ -44,7 +44,7 @@ func fixture(t *testing.T) (dir string, db fixtureDB) {
 	}}
 	fx := fixtureDB{db: ledger}
 	copied := map[string][]string{"f_1": {EvidenceDir + "/e_1-admin.html"}}
-	if err := writeSnapshot(dir, ledger, copied, "", nil); err != nil {
+	if err := writeSnapshot(dir, ledger, copied, ""); err != nil {
 		t.Fatal(err)
 	}
 	row := Finding{
@@ -115,7 +115,7 @@ func TestValidateAccountsForEveryMergedFact(t *testing.T) {
 	if err := writeSnapshot(dir, fx.db, map[string][]string{
 		"f_1": {EvidenceDir + "/e_1-admin.html"},
 		"f_2": {EvidenceDir + "/e_2-sample.txt"},
-	}, "", nil); err != nil {
+	}, ""); err != nil {
 		t.Fatal(err)
 	}
 	review := fixtureReviewJSON(t, fx)
@@ -267,7 +267,7 @@ func TestValidateDoesNotFlagRefsOnlySource(t *testing.T) {
 		ID: "f_ref", Kind: "vuln", Title: "只在线上可见", ClaimVersion: 1,
 		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target/admin"}},
 	}}}
-	if err := writeSnapshot(dir, db, map[string][]string{}, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, map[string][]string{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, IndexFile), []byte("# 报告\n\n- 只有 refs\n"), 0o644); err != nil {
@@ -368,7 +368,7 @@ func TestValidateCatchesLostReviewRecord(t *testing.T) {
 func TestValidateCatchesInventedReviewRecord(t *testing.T) {
 	dir, fx := fixture(t)
 	fx.db.Reviews = nil
-	if err := writeSnapshot(dir, fx.db, map[string][]string{"f_1": {EvidenceDir + "/e_1-admin.html"}}, "", nil); err != nil {
+	if err := writeSnapshot(dir, fx.db, map[string][]string{"f_1": {EvidenceDir + "/e_1-admin.html"}}, ""); err != nil {
 		t.Fatal(err)
 	}
 	c := validate(t, dir, fx)["finding_reviews"]
@@ -474,7 +474,7 @@ func TestSnapshotMarksReviewGapForFailedAttempt(t *testing.T) {
 			VerifierRun: "run_attempt", CreatedAt: now,
 		}},
 	}
-	if err := writeSnapshot(dir, db, map[string][]string{}, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, map[string][]string{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	s := readSnapshotFile(t, dir)
@@ -493,7 +493,7 @@ func TestSnapshotCarriesRefsWithoutEvidence(t *testing.T) {
 		ID: "f_2", IntentID: "in_1", Kind: "vuln", Title: "只在线上",
 		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://target/admin"}},
 	}}}
-	if err := writeSnapshot(dir, db, map[string][]string{}, "10.0.0.0/24", nil); err != nil {
+	if err := writeSnapshot(dir, db, map[string][]string{}, "10.0.0.0/24"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
@@ -539,7 +539,7 @@ func TestSnapshotCarriesObservationConditions(t *testing.T) {
 	}
 	if err := writeSnapshot(dir, db, map[string][]string{
 		"f_403": {EvidenceDir + "/e_1-anon-403.txt", EvidenceDir + "/e_2-legacy.txt"},
-	}, "", nil); err != nil {
+	}, ""); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
@@ -592,7 +592,7 @@ func TestSnapshotCarriesCurrentClaimReview(t *testing.T) {
 				Notes: "操作员确认", CreatedAt: now},
 		},
 	}
-	if err := writeSnapshot(dir, db, map[string][]string{}, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, map[string][]string{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, Snapshot))
@@ -641,7 +641,7 @@ func TestSnapshotCarriesIntegrityDiagnostic(t *testing.T) {
 			VerifierRun: "run_integrity", CreatedAt: now,
 		}},
 	}
-	if err := writeSnapshot(dir, db, map[string][]string{"f_1": {EvidenceDir + "/e_1-proof.html"}}, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, map[string][]string{"f_1": {EvidenceDir + "/e_1-proof.html"}}, ""); err != nil {
 		t.Fatal(err)
 	}
 	s := readSnapshotFile(t, dir)
@@ -660,7 +660,7 @@ func TestSnapshotRecordsFrozenEvidenceDigests(t *testing.T) {
 		}},
 	}
 	copied := map[string][]string{"f_1": {EvidenceDir + "/e_1-proof.html"}}
-	if err := writeSnapshot(dir, db, copied, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, copied, ""); err != nil {
 		t.Fatal(err)
 	}
 	s := readSnapshotFile(t, dir)
@@ -677,7 +677,7 @@ func TestSnapshotAttachesNoReviewOfTheSupersededClaim(t *testing.T) {
 		Facts:   []model.Fact{fact},
 		Reviews: []model.Review{{FactID: fact.ID, ClaimVersion: 1, ClaimHash: "superseded", Verdict: "pass", CreatedAt: now}},
 	}
-	if err := writeSnapshot(dir, db, nil, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	snap := readSnapshotFile(t, dir)
@@ -688,7 +688,7 @@ func TestSnapshotAttachesNoReviewOfTheSupersededClaim(t *testing.T) {
 	db.Reviews = append(db.Reviews, model.Review{
 		FactID: fact.ID, ClaimVersion: 2, ClaimHash: "current", Verdict: "pass", CreatedAt: now,
 	})
-	if err := writeSnapshot(dir, db, nil, "", nil); err != nil {
+	if err := writeSnapshot(dir, db, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	snap = readSnapshotFile(t, dir)
@@ -769,6 +769,62 @@ func TestPreflightRefusesMissingEvidence(t *testing.T) {
 	}
 }
 
+func TestPreflightWithoutDigestAsksForDigestRegistrationNotFileRestore(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "in_1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "in_1", "legacy.txt"), []byte("legacy proof"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(root, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := st.AddEvidence(model.Evidence{IntentID: "in_1", Name: "legacy.txt", URI: "in_1/legacy.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fact, err := st.AddFact(model.Fact{IntentID: "in_1", Kind: "vuln", Title: "没有摘要的原件", EvidenceIDs: []string{e.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &Generator{Store: st, CaseRoot: root}
+	err = g.Preflight()
+	if err == nil {
+		t.Fatal("preflight must refuse evidence without a registered digest")
+	}
+	for _, want := range []string{"没有登记摘要", "重新登记", e.URI, fact.ID} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("preflight error missing %q: %v", want, err)
+		}
+	}
+	for _, bad := range []string{"补回文件", "原件不在"} {
+		if strings.Contains(err.Error(), bad) {
+			t.Fatalf("preflight error must not ask to restore a present file: %q in %v", bad, err)
+		}
+	}
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, EvidenceDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err = g.copyEvidence(dir, st.Snapshot(), []model.Fact{fact})
+	if err == nil {
+		t.Fatal("copyEvidence must refuse evidence without a registered digest")
+	}
+	for _, want := range []string{"没有登记摘要", "重新登记", e.URI, fact.ID} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("copyEvidence error missing %q: %v", want, err)
+		}
+	}
+	for _, bad := range []string{"补回文件", "原件不在"} {
+		if strings.Contains(err.Error(), bad) {
+			t.Fatalf("copyEvidence error must not ask to restore a present file: %q in %v", bad, err)
+		}
+	}
+}
+
 func TestCopyEvidenceFailsWhenAnOriginalIsGone(t *testing.T) {
 	root := t.TempDir()
 	dir := t.TempDir()
@@ -843,6 +899,42 @@ func TestReadMetaRejectsGarbage(t *testing.T) {
 	m, err := ReadMeta(dir)
 	if err != nil || m.ID != "rp_1" || m.Status != StatusReady {
 		t.Fatalf("meta = %+v err = %v", m, err)
+	}
+}
+
+func TestReadMetaMarksReadyReportTamperedAfterGenerationIncomplete(t *testing.T) {
+	dir, _ := fixture(t)
+	digest, err := deliveryDigest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := Meta{ID: "rp_tamper", Status: StatusReady, SourceDigest: "source", DeliveryDigest: digest}
+	if err := writeMeta(dir, meta); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadMeta(dir); err != nil || got.Status != StatusReady {
+		t.Fatalf("fresh report = %+v, err = %v, want ready", got, err)
+	}
+
+	copyPath := filepath.Join(dir, EvidenceDir, "e_1-admin.html")
+	if err := os.WriteFile(copyPath, []byte("HTTP/1.1 404 OK"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadMeta(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusIncomplete {
+		t.Fatalf("tampered evidence copy kept status %q", got.Status)
+	}
+	found := false
+	for _, check := range got.Checks {
+		if check.Rule == "delivery_integrity" && !check.OK {
+			found = strings.Contains(check.Detail, "被改动")
+		}
+	}
+	if !found {
+		t.Fatalf("tampered report checks = %+v, want a failed delivery_integrity rule", got.Checks)
 	}
 }
 

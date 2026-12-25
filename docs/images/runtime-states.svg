@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 610" role="img" aria-labelledby="title desc">
+  <title id="title">调度、会话、收件箱与幂等发送的核心状态链</title>
+  <desc id="desc">旧 timer 只作用于匹配的运行代次，容量释放且有可派发待办时必须唤醒；新运行的空会话绑定拒绝旧 marker；收件箱游标只在宿主确认后提交；同幂等键同语义只发送一次。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6" fill="#60748c"/>
+    </marker>
+    <style>
+      text {font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;fill:#1b3047;text-anchor:middle;font-size:16px}
+      .lane {font-size:18px;font-weight:700;fill:#173e64}
+      .edge {fill:none;stroke:#60748c;stroke-width:1.7;marker-end:url(#arrow)}
+      .label {font-size:13px;fill:#425875}
+      .warn {font-size:13px;fill:#9a4d14}
+      .node {fill:#e6eefb;stroke:#aec9ea}
+      .check {fill:#fff2d8;stroke:#e4bd76}
+      .result {fill:#dcf4ed;stroke:#8bcbbb}
+    </style>
+  </defs>
+  <rect width="980" height="610" rx="14" fill="#f8fafd"/>
+  <path d="M26 172H954 M26 309H954 M26 446H954" stroke="#d6e0ed"/>
+  <g transform="translate(0,54)">
+    <text x="58" y="26" class="lane">调度</text>
+    <rect x="100" width="115" height="40" rx="9" class="node"/>
+    <text x="157" y="26">待派发</text>
+    <path class="edge" d="M215 20H262"/><text class="label" x="239" y="11">容量允许</text>
+    <rect x="266" width="134" height="40" rx="9" class="result"/>
+    <text x="333" y="26">运行中</text>
+    <rect x="470" width="120" height="40" rx="9" class="check"/>
+    <text x="530" y="26">已停放</text>
+    <path class="edge" d="M400 20H467"/><text class="label" x="434" y="11">停放</text>
+    <path class="edge" d="M530 0V-30H157V-3"/><text class="label" x="348" y="-36">显式重开 + 唤醒</text>
+    <rect x="805" width="125" height="40" rx="9" class="result"/>
+    <text x="867" y="26">已完成</text>
+    <path class="edge" d="M333 -8H850V-3"/><text class="label" x="704" y="-12">运行结束；Done 收据保留</text>
+    <rect x="300" y="62" width="166" height="40" rx="9" class="check"/>
+    <text x="383" y="79">失败待续跑</text>
+    <text x="383" y="96" class="label">timer = 当前 run 代次</text>
+    <path class="edge" d="M333 40V74H297"/><text class="label" x="309" y="57">失败</text>
+    <path class="edge" d="M400 64V43"/><text class="label" x="455" y="57">token 匹配且空槽</text>
+    <path class="edge" d="M400 20H467"/><text class="label" x="650" y="16" style="font-size:12px">手动派发使旧 timer 失效</text>
+    <text class="warn" x="700" y="76">释放槽 + 可派发待办 ⇒ 必须唤醒</text>
+    <text class="warn" x="700" y="96">空闲槽 + 待办 + 无唤醒 = 不可达；拒绝继续不改 Done</text>
+  </g>
+  <g transform="translate(0,191)">
+    <text x="58" y="26" class="lane">会话</text>
+    <rect x="100" width="130" height="40" rx="9" class="node"/>
+    <text x="165" y="26">旧 run marker</text>
+    <path class="edge" d="M230 20H280"/><text class="label" x="255" y="11">新 run</text>
+    <rect x="282" width="166" height="40" rx="9" class="check"/>
+    <text x="365" y="26">binding 为空</text>
+    <path class="edge" d="M448 20H520"/><text class="label" x="484" y="11">首条非空事件</text>
+    <rect x="522" width="155" height="40" rx="9" class="result"/>
+    <text x="600" y="26">已绑定当前会话</text>
+    <path class="edge" d="M677 20H738"/><text class="label" x="707" y="11">可读</text>
+    <rect x="740" width="152" height="40" rx="9" class="node"/>
+    <text x="816" y="26">续跑/清理/投影</text>
+    <text class="warn" x="365" y="76">binding 为空：拒绝旧 marker 的续跑、清理、投影、广告</text>
+    <text class="label" x="700" y="76">仅无 binding 的旧 run 允许 FreshSince 兼容读取</text>
+    <path class="edge" d="M600 40V86H448V43"/><text class="label" x="545" y="99">旧 marker 与新 run 无关</text>
+  </g>
+  <g transform="translate(0,328)">
+    <text x="58" y="26" class="lane">收件箱</text>
+    <rect x="100" width="130" height="40" rx="9" class="node"/>
+    <text x="165" y="26">未读</text>
+    <path class="edge" d="M232 20H280"/><text class="label" x="256" y="11">注入本轮</text>
+    <rect x="282" width="180" height="40" rx="9" class="check"/>
+    <text x="372" y="26">已注入（仅本地 prompt）</text>
+    <path class="edge" d="M464 20H520"/><text class="label" x="492" y="11">宿主确认</text>
+    <rect x="522" width="145" height="40" rx="9" class="check"/>
+    <text x="594" y="26">宿主已 ack</text>
+    <path class="edge" d="M669 20H730"/><text class="label" x="700" y="11">提交成功</text>
+    <rect x="732" width="165" height="40" rx="9" class="result"/>
+    <text x="814" y="26">游标已提交，不再注入</text>
+    <path class="edge" d="M500 40V80H172V43"/><text class="label" x="336" y="94">运行失败/重启/仅本地事件：保留未读</text>
+    <path class="edge" d="M650 40V104H172V43"/><text class="label" x="450" y="118">ack 后提交失败：重读，宁重不丢</text>
+  </g>
+  <g transform="translate(0,465)">
+    <text x="58" y="26" class="lane">幂等</text>
+    <rect x="100" width="125" height="40" rx="9" class="node"/>
+    <text x="162" y="26">未发送</text>
+    <path class="edge" d="M227 20H278"/><text class="label" x="252" y="11">首次发送</text>
+    <rect x="280" width="150" height="40" rx="9" class="result"/>
+    <text x="355" y="26">已发送（同 key）</text>
+    <path class="edge" d="M432 20H490"/><text class="label" x="461" y="11">目标结束</text>
+    <rect x="492" width="125" height="40" rx="9" class="node"/>
+    <text x="554" y="26">目标已结束</text>
+    <path class="edge" d="M619 20H680"/><text class="label" x="649" y="11">仍可重放</text>
+    <rect x="682" width="205" height="40" rx="9" class="result"/>
+    <text x="784" y="26">返回原消息，不再 POST</text>
+    <path class="edge" d="M355 40V66H588V42"/><text class="label" x="472" y="80">同 key 同语义：重放</text>
+    <rect x="590" y="62" width="180" height="40" rx="9" class="check"/>
+    <text x="680" y="87">改正文/interrupt/引用：冲突</text>
+    <text class="warn" x="650" y="126">本地 pending→delivered + event 级单飞：observer 滞后/并发/重启不重复投递</text>
+  </g>
+</svg>

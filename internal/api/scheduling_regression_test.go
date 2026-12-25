@@ -262,7 +262,6 @@ func TestStaleAutoResumeTimerDoesNotSwallowNewerRunFailure(t *testing.T) {
 	if !s.autoResumePendingForRun(in.ID, run2ID) {
 		t.Fatal("the new run failure was swallowed by the old auto-resume timer")
 	}
-	// The old timer must only discard its own pending entry.
 	s.autoResumeFire(run1.ID, in.ID, nil)
 	if s.autoResumePendingForRun(in.ID, run1.ID) {
 		t.Fatal("stale timer kept its old pending entry")

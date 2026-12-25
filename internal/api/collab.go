@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -112,6 +112,16 @@ func (s *Server) hasCapacity() bool {
 	return s.Lifecycle.HasCapacity()
 }
 
+func (s *Server) canResumeIntent(in model.Intent, workDir string) bool {
+	node := strings.TrimSpace(in.Node)
+	if in.RunID != "" {
+		if run, ok := s.Store.GetRun(in.RunID); ok && strings.TrimSpace(run.Node) != "" {
+			node = run.Node
+		}
+	}
+	return executor.CanResume(s.Exec, node, workDir)
+}
+
 func (s *Server) pump() {
 	s.pumpMu.Lock()
 	defer s.pumpMu.Unlock()
@@ -184,7 +194,7 @@ func (s *Server) pauseInterrupted(in model.Intent) bool {
 }
 
 func (s *Server) continuePaused(in model.Intent) error {
-	if aopexec.CanResume(filepath.Join(s.CaseRoot, in.ID)) {
+	if s.canResumeIntent(in, filepath.Join(s.CaseRoot, in.ID)) {
 		_, err := s.startRunWith(in.ID, "项目已显式恢复，继续原意图。先核对中断前已登记的动作与结果；unknown 不代表未执行，不得盲目重放。", in.RunID, true, true)
 		return err
 	}
@@ -194,7 +204,7 @@ func (s *Server) continuePaused(in model.Intent) error {
 
 func (s *Server) startWake(in model.Intent) {
 	workDir := filepath.Join(s.CaseRoot, in.ID)
-	resume := aopexec.CanResume(workDir)
+	resume := s.canResumeIntent(in, workDir)
 	prompt := s.wakePrompt(in, resume)
 	prevRun := in.RunID
 	var runID string
@@ -280,4 +290,24 @@ func (s *Server) afterIntentSettled(status string) {
 		s.routeAndDeliver()
 	}
 	s.pump()
+	if status == model.RunCanceled {
+		s.wakeForDispatchablePending()
+	}
+}
+
+func (s *Server) wakeForDispatchablePending() {
+	if s.Decider == nil || s.paused.Load() || s.closing.Load() || s.deleting.Load() {
+		return
+	}
+	if !s.hasCapacity() {
+		return
+	}
+	for _, in := range s.Store.ListIntents() {
+		if in.Status != model.StatusPending || in.StoppedBy != "" || in.StoppedReason != "" ||
+			in.Wait != nil || in.HandoffOperation != "" || s.intentReserved(in.ID) {
+			continue
+		}
+		s.Decider.Wake("dispatch_failed")
+		return
+	}
 }

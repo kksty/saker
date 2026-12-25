@@ -427,13 +427,14 @@ func (h *Host) isStopping() bool {
 	return h.stopping
 }
 
-func (h *Host) Update(env, hubArgs, nodeArgs []string) bool {
+func (h *Host) Update(env, hubArgs, nodeArgs []string, restartRequired ...bool) bool {
+	force := len(restartRequired) > 0 && restartRequired[0]
 	h.mu.Lock()
 	if h.stopping {
 		h.mu.Unlock()
 		return false
 	}
-	changed := !equalStrings(h.cfg.Env, env) || !equalStrings(h.cfg.HubArgs, hubArgs) || !equalStrings(h.cfg.Args, nodeArgs)
+	changed := force || !equalStrings(h.cfg.Env, env) || !equalStrings(h.cfg.HubArgs, hubArgs) || !equalStrings(h.cfg.Args, nodeArgs)
 	if changed {
 		h.cfg.Env = append([]string(nil), env...)
 		h.cfg.HubArgs = append([]string(nil), hubArgs...)

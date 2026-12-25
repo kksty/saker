@@ -10,9 +10,9 @@ import (
 func TestCommanderRoundPromptNamesCurrentReadEntries(t *testing.T) {
 	prompt := CommanderRoundPrompt(board.View{}, "", "10.0.0.0/24", ContextStatus{}, RoundContext{Resume: true})
 	for _, want := range []string{
-		"/api/focus?intent=in_x",
-		"/api/resources?intent=in_x",
-		"/api/intents/in_x/context",
+		"$SAKER_BATTLE/focus?intent=in_x",
+		"$SAKER_BATTLE/resources?intent=in_x",
+		"$SAKER_BATTLE/intents/in_x/context",
 		"premise_claim_versions",
 		"context_fact_versions",
 	} {
@@ -28,6 +28,11 @@ func TestCommanderRoundPromptNamesCurrentReadEntries(t *testing.T) {
 	}
 	if strings.Contains(prompt, "POST /api/goals") {
 		t.Fatalf("commander identity still invites goal creation:\n%s", prompt)
+	}
+	for _, banned := range []string{"GET /api/", "PUT /api/", "POST /api/", `"intents_query":"/api/`} {
+		if strings.Contains(prompt, banned) {
+			t.Fatalf("commander prompt still carries a bare route %q:\n%s", banned, prompt)
+		}
 	}
 	for _, want := range []string{"直接互发消息", "记录交接", "意图写清目标", "`eval`（验收标准）可选"} {
 		if !strings.Contains(prompt, want) {

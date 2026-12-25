@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/aop"
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/brake"
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
@@ -253,7 +252,7 @@ func (s *Server) autoResumeFire(runID, intentID string, slot *brake.Slot) {
 		s.wakeAfterAutoResumeStop()
 		return
 	}
-	resume := aopexec.CanResume(filepath.Join(s.CaseRoot, intentID))
+	resume := s.canResumeIntent(cur, filepath.Join(s.CaseRoot, intentID))
 	note := "自动续跑（第 " + strconv.Itoa(attempt) + " 次）：上一轮是传输失败（连接中断/宿主关闭），不是判断结论"
 	_, _, err := s.retryIntentRunAs(intentID, note, resume, "", false)
 	if err != nil {

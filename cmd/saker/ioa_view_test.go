@@ -32,6 +32,7 @@ func TestProjectIOAIncludesNativeMessagesAcrossRestartWithoutRedelivery(t *testi
 	srv := api.New(p.Store, nil, root, p.CaseDir)
 	in, _ := p.Store.CreateIntent(model.Intent{Title: "worker"})
 	_, _ = p.Store.AddRun(model.Run{IntentID: in.ID, SessionID: "historical"})
+	_, _ = p.Store.AddRun(model.Run{IntentID: in.ID, SessionID: "current"})
 	markerDir := filepath.Join(p.CaseDir, in.ID, ".saker")
 	if err := os.MkdirAll(markerDir, 0700); err != nil {
 		t.Fatal(err)
@@ -97,6 +98,13 @@ func TestNativeSchedulingFailureReplaysObservationAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "aop-session.json"), []byte(`{"session":"commander-retry"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmdRun, err := p.Store.AddRun(model.Run{Purpose: "commander", Node: "local", SessionID: "commander-retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
 		t.Fatal(err)
 	}
 	runner := decider.NewRunner(p.Store, nil, "")
@@ -185,6 +193,13 @@ func TestDirectedNativeCommanderMailUsesPausedTrackedScheduler(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "aop-session.json"), []byte(`{"session":"commander-native"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	cmdRun, err := p.Store.AddRun(model.Run{Purpose: "commander", Node: "local", SessionID: "commander-native"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
+		t.Fatal(err)
+	}
 	r := decider.NewRunner(p.Store, nil, "")
 	r.ModelName, r.Debounce, r.Heartbeat = "fixture", time.Millisecond, time.Hour
 	calls := make(chan struct{}, 4)
@@ -248,6 +263,13 @@ func TestCommanderMailTargetAcceptsOnlyThisProjectsAddressing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "aop-session.json"), []byte(`{"session":"cmd-own"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmdRun, err := own.Store.AddRun(model.Run{Purpose: "commander", Node: "local", SessionID: "cmd-own"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := own.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
 		t.Fatal(err)
 	}
 	k := &kit{proj: own, srv: srv}

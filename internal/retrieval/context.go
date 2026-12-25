@@ -234,11 +234,11 @@ func WorkingContext(s *store.Store, name string) (Context, error) {
 			seen[c.ID] = true
 		}
 	}
-	out := Context{DeliveryID: store.NewID("delivery"), Changes: deliveryChanges(changes, live), Survey: survey, Impacts: Impacts(db, factIDs), Acknowledge: "POST /api/context/ack with delivery_id after processing or explicitly retaining the references in state"}
+	out := Context{DeliveryID: store.NewID("delivery"), Changes: deliveryChanges(changes, live), Survey: survey, Impacts: Impacts(db, factIDs), Acknowledge: "POST $SAKER_BATTLE/context/ack with delivery_id after processing or explicitly retaining the references in state"}
 	projectAndClipSurvey(s, &out)
 	for i := range out.Impacts {
 		v := &out.Impacts[i]
-		v.Query = "/api/graph?root=fact:" + v.Fact + "&direction=descendants&depth=0"
+		v.Query = "$SAKER_BATTLE/graph?root=fact:" + v.Fact + "&direction=descendants&depth=0"
 		if len(v.Intents) > 5 {
 			v.Intents = v.Intents[:5]
 		}

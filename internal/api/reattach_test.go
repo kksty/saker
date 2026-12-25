@@ -146,6 +146,30 @@ func TestRecoverSettlesAFinishedTrackedRunFromTheHostTimeline(t *testing.T) {
 	assertNoRunningRuns(t, st)
 }
 
+func TestRecoverDoesNotAdoptAnOldMarkerBeforeTheNewRunBoundASession(t *testing.T) {
+	s, st, _, run, workDir := trackedRunFixture(t)
+	writeTrackedSession(t, workDir, "sess-old", "turn-old")
+	if err := aopexec.BindSession(workDir, run.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	probes := 0
+	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
+		probes++
+		return executor.Result{Events: 2, StopReason: "completed"}, true, "c-old", nil
+	}
+
+	if _, err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if probes != 0 {
+		t.Fatalf("probes = %d, a new run whose binding has no session must not read the old marker", probes)
+	}
+	got, _ := st.GetRun(run.ID)
+	if got.Status == model.RunDone {
+		t.Fatalf("new run was settled done from the previous run's session: %+v", got)
+	}
+}
+
 func TestRecoverSettlesAFailedTrackedRunFromTheHostTimeline(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, "sess-1", "turn-1")

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
@@ -97,12 +96,13 @@ func (s *Server) continueIntentRunAs(id, note, actor string) (string, string, er
 	case prev.Status != model.RunDone && prev.Status != model.RunFailed && prev.Status != model.RunCanceled:
 		return "", "", &continueError{"continue_unavailable",
 			fmt.Sprintf("上一次 run 是 %s，没有可续的轨迹：用 retry 重派新会话", prev.Status)}
-	case !aopexec.CanResume(filepath.Join(s.CaseRoot, id)):
+	case !s.canResumeIntent(in, filepath.Join(s.CaseRoot, id)):
 		return "", "", &continueError{"continue_unavailable",
 			"原 harness 会话已不存在（宿主重启或会话被清理）：用 retry 重派新会话"}
 	}
 	release := s.reserveIntent(id)
 	defer release()
+	original := in
 	wasDone := in.Status == model.StatusDone
 	if wasDone {
 		prepared, applied, err := s.Store.UpdateIntentIfCurrent(id, in.Status, in.RunID, func(i *model.Intent) {
@@ -130,6 +130,15 @@ func (s *Server) continueIntentRunAs(id, note, actor string) (string, string, er
 		if wasDone {
 			_, _, _ = s.Store.UpdateIntentIfCurrent(id, model.StatusPending, prev.ID, func(i *model.Intent) {
 				i.Status = model.StatusDone
+				i.ClaimedBy = original.ClaimedBy
+				i.DoneDeclaredBy = original.DoneDeclaredBy
+				i.DoneNote = original.DoneNote
+				i.DoneFactIDs = append([]string(nil), original.DoneFactIDs...)
+				i.DoneRunIDs = append([]string(nil), original.DoneRunIDs...)
+				i.DoneAt = original.DoneAt
+				i.DoneFactClaims = cloneVersionMap(original.DoneFactClaims)
+				i.DoneReceiptStale = original.DoneReceiptStale
+				i.DoneReceiptChanged = append([]string(nil), original.DoneReceiptChanged...)
 			})
 		}
 		return "", "", &continueError{"continue_conflict", "续跑未能启动：" + startErr.Error()}

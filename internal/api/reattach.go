@@ -91,8 +91,11 @@ func (s *Server) reattachableIntent(run model.Run) bool {
 }
 
 func (s *Server) trackedSessionFor(run model.Run, workDir string) (aopexec.SessionInfo, bool) {
-	if loc, ok := aopexec.ReadSession(workDir); ok && strings.TrimSpace(loc.Session) != "" {
+	if loc, ok := aopexec.ReadSessionForRunLegacy(workDir, run.ID, run.SessionID, run.StartedAt); ok {
 		return loc, true
+	}
+	if _, _, hasBinding := aopexec.ReadSessionBinding(workDir); hasBinding {
+		return aopexec.SessionInfo{}, false
 	}
 	prev, ok := s.latestSessionRun(workDir)
 	if !ok || prev.SessionID == "" {

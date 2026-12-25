@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
@@ -22,6 +23,11 @@ func writeSayMarker(t *testing.T, workDir string) {
 	if err := os.WriteFile(filepath.Join(path, "aop-session.json"),
 		[]byte(`{"url":"http://host:18766","agent":"local","session":"sess-1"}`), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if runID, _, ok := aopexec.ReadSessionBinding(workDir); ok && strings.TrimSpace(runID) != "" {
+		if err := aopexec.BindSession(workDir, runID, "sess-1"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

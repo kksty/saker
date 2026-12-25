@@ -28,7 +28,11 @@ if [ -n "$_saker_dir" ]; then
     else
         unset SAKER_AUTH
     fi
-    export SAKER_API SAKER_PROJECT SAKER_SELF SAKER_AGENT SAKER_BATTLE SAKER_AUTH
+    API="$SAKER_AGENT"
+    BATTLE="$SAKER_BATTLE"
+    AUTH="${SAKER_AUTH:-}"
+    SELF="$SAKER_SELF"
+    export SAKER_API SAKER_PROJECT SAKER_SELF SAKER_AGENT SAKER_BATTLE SAKER_AUTH API BATTLE AUTH SELF
 fi
 unset _saker_dir _saker_walk _saker_id
 `

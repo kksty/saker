@@ -291,7 +291,7 @@ func TestVerifyC3TenHeartbeatsAreBoundedAndFourthPresentationDegrades(t *testing
 	if strings.Contains(fourth, fullFingerprint) || strings.Contains(fourth, "with delivery_id after processing") {
 		t.Fatalf("the fourth presentation re-pasted the full context:\n%s", fourth)
 	}
-	for _, want := range []string{"只给摘要", pending.ID, "POST /api/context/ack", "GET /api/context", `"changes"`, `"survey_facts"`} {
+	for _, want := range []string{"只给摘要", pending.ID, "POST $SAKER_BATTLE/context/ack", "GET $SAKER_BATTLE/context", `"changes"`, `"survey_facts"`} {
 		if !strings.Contains(fourth, want) {
 			t.Fatalf("degraded presentation lost %q:\n%s", want, fourth)
 		}

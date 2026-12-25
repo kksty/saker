@@ -282,8 +282,44 @@ func TestChangesSinceSnapshotCountsOnlyContent(t *testing.T) {
 	if p.HighWatermark.Seq <= snapshot.Seq {
 		t.Fatalf("high watermark did not advance: %+v", p.HighWatermark)
 	}
-	if _, e = Changes(s, "", 50, p.HighWatermark.Seq+50); e != nil {
+	if future, e := Changes(s, "", 50, p.HighWatermark.Seq+50); e != nil {
 		t.Fatal(e)
+	} else if len(future.Changes) != 0 || future.Pending != 0 || future.HasMore {
+		t.Fatalf("a since watermark beyond live must not replay history: %+v", future)
+	}
+}
+
+func TestChangesFutureSinceDoesNotReplayAnotherLedgersBaseline(t *testing.T) {
+	older := ledger(t)
+	for i := 0; i < 5; i++ {
+		if _, err := older.AddFact(model.Fact{Kind: "note", Title: fmt.Sprintf("old %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldWatermark := older.Watermark()
+	oldToken := ""
+	if page, err := Changes(older, "", 1, 0); err != nil || page.NextCursor == "" {
+		t.Fatalf("old ledger cursor: %+v %v", page, err)
+	} else {
+		oldToken = page.NextCursor
+	}
+
+	replacement := ledger(t)
+	for i := 0; i < 2; i++ {
+		if _, err := replacement.AddFact(model.Fact{Kind: "note", Title: fmt.Sprintf("new %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if replacement.Watermark().Seq >= oldWatermark.Seq {
+		t.Fatalf("fixture watermarks did not regress: old=%+v new=%+v", oldWatermark, replacement.Watermark())
+	}
+	if _, err := Changes(replacement, oldToken, 50, 0); err == nil || !strings.Contains(err.Error(), "cursor_expired") {
+		t.Fatalf("cross-epoch cursor error = %v, want cursor_expired", err)
+	}
+	if page, err := Changes(replacement, "", 50, oldWatermark.Seq); err != nil {
+		t.Fatal(err)
+	} else if len(page.Changes) != 0 || page.Pending != 0 || page.HasMore {
+		t.Fatalf("foreign/future since replayed the replacement ledger: %+v", page)
 	}
 }
 

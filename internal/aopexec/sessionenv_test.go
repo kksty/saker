@@ -31,6 +31,10 @@ func TestSessionToolEnvMatchesCaseState(t *testing.T) {
 		"SAKER_AGENT":   "http://127.0.0.1:8080/agent/p-1/api",
 		"SAKER_BATTLE":  "http://127.0.0.1:8080/p/p-1/api",
 		"SAKER_AUTH":    "Authorization: Bearer tok-xyz",
+		"API":           "http://127.0.0.1:8080/agent/p-1/api",
+		"BATTLE":        "http://127.0.0.1:8080/p/p-1/api",
+		"AUTH":          "Authorization: Bearer tok-xyz",
+		"SELF":          "in-9",
 	}
 	for key, value := range want {
 		if env[key] != value {

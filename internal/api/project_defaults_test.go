@@ -99,7 +99,7 @@ func TestCommanderStateInjectionIsJournaled(t *testing.T) {
 		t.Fatalf("injection event has no prompt section:\n%s", journal)
 	}
 
-	pointer := "## 本轮\nboard 更新了。\n## 你的笔记（state.md）\n本会话里已有它。\n- API：GET /api/state\n\n## board\n{}\n"
+	pointer := "## 本轮\nboard 更新了。\n## 你的笔记（state.md）\n本会话里已有它。\n- 笔记 API：`GET $SAKER_BATTLE/state`\n\n## board\n{}\n"
 	if _, _, err := s.StartCommander(context.Background(), withBoardAnchor(pointer), false); err != nil {
 		t.Fatal(err)
 	}

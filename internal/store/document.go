@@ -116,10 +116,6 @@ func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Docu
 	return next, nil
 }
 
-// SaveTaskDocument writes the project's single task document and keeps the
-// open structured acceptance record on the same text. The structured goal
-// still holds completion/evidence state; it is not a second operator-authored
-// document.
 func (s *Store) SaveTaskDocument(expected uint64, text, by string) (model.Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -165,15 +161,16 @@ func (s *Store) syncTaskGoalLocked(text, by string) {
 	}
 	g.Statement, g.Start = text, ""
 	g.UpdatedBy, g.InstructionRef, g.CreatedByRun = by, "", ""
+	withdrawGoalReceipt(g)
+}
+
+func withdrawGoalReceipt(g *model.Goal) {
 	g.Met, g.EvidenceID, g.Note = false, "", ""
 	g.From, g.FromClaimVersions, g.CompletedAt = nil, nil, nil
 	g.MetByRun, g.ReceiptStale, g.ReceiptChanged = "", false, nil
 	g.Coverage = nil
 }
 
-// MigrateLegacyTaskDocument folds the old "start" and "goal" documents into
-// one task document once per project. It leaves the old records in history,
-// does not change an already-met goal, and is a no-op after migration.
 func (s *Store) MigrateLegacyTaskDocument(defaultScope, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -285,15 +282,19 @@ func (s *Store) CurrentGoal() (model.Goal, uint64, bool) {
 	return detachGoal(*current), revision, true
 }
 
-func (s *Store) currentGoalLocked() *model.Goal {
+func CurrentOpenGoal(goals []model.Goal) *model.Goal {
 	var current *model.Goal
-	for i := range s.db.Goals {
-		g := &s.db.Goals[i]
+	for i := range goals {
+		g := &goals[i]
 		if !g.Closed && !g.Met && (current == nil || !g.CreatedAt.Before(current.CreatedAt)) {
 			current = g
 		}
 	}
 	return current
+}
+
+func (s *Store) currentGoalLocked() *model.Goal {
+	return CurrentOpenGoal(s.db.Goals)
 }
 
 func TaskTextForGoal(g model.Goal) string {
@@ -309,9 +310,6 @@ func TaskTextForGoal(g model.Goal) string {
 	}
 }
 
-// syncTaskDocumentToCurrentGoalLocked keeps the single task document on the
-// current open goal. It is called when a goal becomes current (a new goal is
-// added, or the previous current goal is completed/closed/reopened).
 func (s *Store) syncTaskDocumentToCurrentGoalLocked(by string) (model.Document, bool) {
 	g := s.currentGoalLocked()
 	if g == nil {
@@ -471,11 +469,7 @@ func (s *Store) saveGoalDocumentLocked(expected uint64, goalID, statement, start
 			changed = true
 		}
 		if changed {
-			g.Met, g.EvidenceID, g.Note = false, "", ""
-			g.From, g.FromClaimVersions, g.CompletedAt = nil, nil, nil
-			g.ReceiptStale, g.ReceiptChanged = false, nil
-			g.Coverage = nil
-			g.MetByRun = ""
+			withdrawGoalReceipt(g)
 		}
 		updated = detachGoal(*g)
 		done = true

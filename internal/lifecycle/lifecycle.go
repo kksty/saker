@@ -580,14 +580,16 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 	if outcome.Stale {
 		return
 	}
-	if status == model.RunFailed {
-	}
 	if s.o.AfterProviderFailure != nil {
 		go s.o.AfterProviderFailure(runID, intentID, status, res)
 	}
 	go s.o.AfterSettle(intentID, runID, status)
 	if status != model.RunFailed && cause != model.CancelCauseActionWait && cause != model.CancelCauseOperatorWait {
-		s.o.WakeDecider("intent_" + status)
+		wake := "intent_" + status
+		if cause == model.CancelCauseWatchdog {
+			wake = "watchdog"
+		}
+		s.o.WakeDecider(wake)
 	}
 }
 

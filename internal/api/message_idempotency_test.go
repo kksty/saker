@@ -83,7 +83,7 @@ func TestSayWithIdempotencyKeyReplaysAndConflicts(t *testing.T) {
 	}
 }
 
-func TestSayWithIdempotencyKeyReplaysWhenInterruptFlagChanges(t *testing.T) {
+func TestSayWithIdempotencyKeyConflictsWhenInterruptFlagChanges(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
 	posts := installPostRecorder(s)
@@ -94,14 +94,11 @@ func TestSayWithIdempotencyKeyReplaysWhenInterruptFlagChanges(t *testing.T) {
 	}
 	second := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/say",
 		map[string]any{"text": "同一条操作员消息", "idempotency_key": "say-interrupt-1", "interrupt": true})
-	if second.Code != http.StatusAccepted {
-		t.Fatalf("replayed say with changed interrupt = %d %s", second.Code, second.Body.String())
+	if second.Code != http.StatusConflict || !strings.Contains(second.Body.String(), "message_idempotency_conflict") {
+		t.Fatalf("changed interrupt under the same key = %d %s, want 409 message_idempotency_conflict", second.Code, second.Body.String())
 	}
 	if got := len(posts.all()); got != 1 {
-		t.Fatalf("changing interrupt under the same key wrote %d messages, want the original replay only", got)
-	}
-	if !strings.Contains(second.Body.String(), posts.all()[0].EventID) {
-		t.Fatalf("replay answer %s does not name the first message id %q", second.Body.String(), posts.all()[0].EventID)
+		t.Fatalf("changing interrupt under the same key wrote %d messages, want 1", got)
 	}
 }
 

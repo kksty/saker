@@ -177,9 +177,6 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// resumeCompletionStandbyAfterTaskEdit is the explicit recovery path for an
-// operator who adds a new task after every previous goal was met. Manual,
-// commander, not-started and provider-fault pauses are left untouched.
 func (s *Server) resumeCompletionStandbyAfterTaskEdit() {
 	if s == nil || s.Project == nil {
 		return

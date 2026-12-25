@@ -143,8 +143,12 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 	if len(s.Facts) != 1 || s.Facts[0].ID != fact.ID {
 		t.Fatalf("snapshot facts = %+v, want only the frozen conclusion", s.Facts)
 	}
-	if len(s.Instructions) != 0 {
-		t.Fatalf("commander messages leaked into report snapshot: %+v", s.Instructions)
+	rawSnapshot, err := os.ReadFile(filepath.Join(g.Dir(meta.ID), Snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawSnapshot), `"instructions"`) {
+		t.Fatalf("report snapshot still carries instruction material: %s", rawSnapshot)
 	}
 	if s.Facts[0].Review == nil || s.Facts[0].Review.VerifierRun != "run-report-test" {
 		t.Fatalf("snapshot review = %+v, want the current assertion's record", s.Facts[0].Review)
@@ -167,6 +171,12 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 
 	if meta.Status != StatusReady {
 		t.Fatalf("report status = %q, want ready; checks = %+v", meta.Status, meta.Checks)
+	}
+	if meta.DeliveryDigest == "" {
+		t.Fatal("ready report did not record a delivery digest")
+	}
+	if read, err := ReadMeta(g.Dir(meta.ID)); err != nil || read.Status != StatusReady || read.DeliveryDigest != meta.DeliveryDigest {
+		t.Fatalf("ReadMeta after generation = %+v, err = %v", read, err)
 	}
 	if len(meta.Checks) != 9 {
 		t.Fatalf("checks = %+v, want nine report checks", meta.Checks)

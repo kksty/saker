@@ -1,9 +1,5 @@
 package store
 
-// NoticeDelivery records that a mechanical fact-notice key was already sent to
-// a recipient, while the recipient's route cursor may still be uncommitted.
-// It is persisted so a crash between "message sent" and "route cursor saved"
-// cannot re-send the same notice as part of a new batch.
 type NoticeDelivery struct {
 	ID  string `json:"id"`
 	To  string `json:"to"`

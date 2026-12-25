@@ -325,6 +325,10 @@ func (r *Runner) Paused() bool {
 }
 
 func (r *Runner) Wake(reason string) {
+	r.wakeWith(reason, nil)
+}
+
+func (r *Runner) wakeWith(reason string, onFull func()) {
 	if r == nil {
 		return
 	}
@@ -344,10 +348,12 @@ func (r *Runner) Wake(reason string) {
 	if !isForced(reason) {
 		return
 	}
+	if onFull != nil {
+		onFull()
+	}
 	select {
 	case <-r.wake:
 	default:
-		return
 	}
 	select {
 	case r.wake <- reason:
@@ -719,13 +725,13 @@ func (r *Runner) idleReplanSection(b board.View, handoff bool) string {
 		sb.WriteString("本轮交付交接笔记。记下拟议的下一步、具体的操作员请求或当前卡点，并写明判断依据。下一轮按当前有效指令与账本核对后再判断。\n")
 	} else {
 		sb.WriteString("本轮若确实无可推进，写明卡在哪、在等什么即可；也可以：\n")
-		sb.WriteString("1. 派发或续跑一个在三份项目文档范围内的意图；\n")
-		sb.WriteString("2. 提交一条具体的操作员请求：`action` / `asset` / `impact` / `authorization`；回滚或清理办法与请求上限写进 `authorization`（有 `or_x` 用 `PUT /api/operator-requests/or_x` 补，没有用 `POST /api/operator-requests` 新建）；\n")
-		sb.WriteString("3. 判定目标在三份项目文档下不可达，写清缺哪一项口径或哪类证据，请操作员改口径或关闭目标。\n")
+		sb.WriteString("1. 派发或续跑一个在任务文档与内置约束范围内的意图；\n")
+		sb.WriteString("2. 提交一条具体的操作员请求：`action` / `asset` / `impact` / `authorization`；回滚或清理办法与请求上限写进 `authorization`（有 `or_x` 用 `PUT $SAKER_BATTLE/operator-requests/or_x` 补，没有用 `POST $SAKER_BATTLE/operator-requests` 新建）；\n")
+		sb.WriteString("3. 判定目标在任务文档与内置约束下不可达，写清缺哪一项口径或哪类证据，请操作员改口径或关闭目标。\n")
 	}
 	sb.WriteString("局部止损只关闭那一条，不等于项目停工。\n")
 	for _, req := range pending {
-		fmt.Fprintf(&sb, "- 待补明细：`%s`（当前：%s）。用 `PUT /api/operator-requests/%s` 补齐 action/asset/impact/authorization（已有具体请求内容时）。\n", req.ID, clipLine(req.Action), req.ID)
+		fmt.Fprintf(&sb, "- 待补明细：`%s`（当前：%s）。用 `PUT $SAKER_BATTLE/operator-requests/%s` 补齐 action/asset/impact/authorization（已有具体请求内容时）。\n", req.ID, clipLine(req.Action), req.ID)
 	}
 	sb.WriteString("\n")
 	return sb.String()
@@ -1364,13 +1370,13 @@ func contextDeliverySection(ctx retrieval.Context, d store.Delivery) string {
 		Attempts:    d.Attempts,
 		Changes:     len(ctx.Changes.Changes),
 		SurveyFacts: len(ctx.Survey.Facts),
-		Read:        "GET /api/context",
-		Acknowledge: "POST /api/context/ack",
+		Read:        "GET $SAKER_BATTLE/context",
+		Acknowledge: "POST $SAKER_BATTLE/context/ack",
 		Note:        "同一交付已多次展示且未确认：本轮只给摘要，不重复全文；处理后仍要确认这个 delivery_id。",
 	}
 	raw, _ := json.Marshal(summary)
 	return fmt.Sprintf("\n## 可续读的工作上下文（同一交付已展示 %d 次，本轮只给摘要）\n%s"+
-		"\n这是本轮交付（摘要），不代表已经处理。需要全文时用 GET /api/context；考虑完这些变化与历史目录，或把待处理引用明确保存在笔记后，使用 context/ack 确认 delivery_id。没有确认的交付会按退避继续重投。\n",
+		"\n这是本轮交付（摘要），不代表已经处理。需要全文时用 GET $SAKER_BATTLE/context；考虑完这些变化与历史目录，或把待处理引用明确保存在笔记后，使用 context/ack 确认 delivery_id。没有确认的交付会按退避继续重投。\n",
 		d.Attempts, string(raw))
 }
 

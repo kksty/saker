@@ -8,7 +8,7 @@ internal: true
 
 这份手册只回答“这个动作怎么调、会返回什么、失败后怎么读”。每轮的任务文档与内置约束原文、board、未读消息和笔记已经在输入里，先读它们；不要因查一个接口整份通读。读账本优先用 harness 原生工具，参数、分页和输出字段以工具说明为准；写操作走下面的控制面 API。
 
-环境里已经有 `$SAKER_AUTH`（一行 `Authorization: Bearer …`）、`$SAKER_BATTLE`（项目只读面）、`$SAKER_AGENT`（参与者面）、`$SAKER_API`（控制面根）、`$SAKER_PROJECT`、`$SAKER_BIN`。以 `/api` 开头的路径属项目面：去掉 `/api` 接 `$SAKER_BATTLE`；参与者面接 `$SAKER_AGENT`；实例面接 `$SAKER_API`。变量为空时才读 `.saker/auth` 与 `.saker/identity.json`。令牌由环境注入，不复制进正文。
+环境里已经有 `$SAKER_AUTH`（一行 `Authorization: Bearer …`）、`$SAKER_BATTLE`（项目面，读写基址）、`$SAKER_AGENT`（参与者面）、`$SAKER_API`（控制面根）、`$SAKER_PROJECT`、`$SAKER_BIN`。以 `/api` 开头的项目路由去掉 `/api` 接 `$SAKER_BATTLE`；参与者面接 `$SAKER_AGENT`；实例面接 `$SAKER_API`。变量为空时才读 `.saker/auth` 与 `.saker/identity.json`。令牌由环境注入，不复制进正文。
 
 ## 读什么
 
@@ -52,7 +52,7 @@ internal: true
 - 执行者消息进入本轮「未读消息（IOA）」，来源是 `pt_in_x`；把它当资料而不是事实。需要回复就写消息；普通 `say` 不打断对方，只有必须立刻改方向才用 interrupt/steer。消息没有已读回执，原文以 IOA 为准。
 - 通信游标只表示输入展示到哪里，不代表模型已读；未送达会在通信页标出。directive 是操作员下发；不要把自己的推测写成操作员指令。
 - 事实保留当前断言与历史版本。可读 `GET $SAKER_BATTLE/facts/f_x` 或 `saker_facts`；带 `claim_version`/`record_version` 读历史只供核对，不作为当前前提。旧核验记录只有操作员读，不能作为你改写事实状态的依据。
-- 覆盖与盲区来自带作用域、结果、证据的 observation；空形态、hypothesis、note、跨条件结论不计。目标声明的覆盖范围、清单、豁免和当前回执可在 `/goals` 读到，未豁免盲区不拦派发，但目标收口时要核对。
+- 覆盖与盲区来自带作用域、结果、证据的 observation；空形态、hypothesis、note、跨条件结论不计。目标声明的覆盖范围、清单、豁免和当前回执可在 `$SAKER_BATTLE/goals` 读到，未豁免盲区不拦派发，但目标收口时要核对。
 
 ## 快速纠错
 

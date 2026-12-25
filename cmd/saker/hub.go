@@ -68,8 +68,6 @@ type hubConfig struct {
 	DefaultProject string
 }
 
-// RecommendedMinConcurrency is the lowest default that lets independent
-// authorized work run as a swarm instead of collapsing into one executor.
 const RecommendedMinConcurrency = 3
 
 type kit struct {
@@ -110,6 +108,8 @@ type hub struct {
 	modelLimitsMu                        sync.Mutex
 	modelLimitsBase, modelLimitsProvider string
 	modelLimits                          map[string]int
+
+	localHostUpdate func(env, hubArgs, nodeArgs []string, restartRequired bool) bool
 }
 
 func newHub(ctx context.Context, cfg hubConfig, mgr *project.Manager,
@@ -979,7 +979,7 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 	restarting := false
 	if h.cfg.LocalHost != nil {
 		env := hostEnv(m.Env(), h.cfg.SessionEnv)
-		restarting = h.cfg.LocalHost.Update(env, hubArgs, args)
+		restarting = h.updateLocalHost(env, hubArgs, args, restartRequired)
 	}
 	h.applyModelState(m)
 	if h.cfg.LocalHost == nil {
@@ -990,13 +990,23 @@ func (h *hub) applyModelPath(m settings.Model, onlineFirst bool, restartReason s
 	}
 	if restarting {
 		log.Printf("settings: 本机宿主按新配置重启中；就绪后再唤醒各项目（避免在重启窗口开轮）")
-		return "restart", restartRequired, restartReason, nil
+		return "restart", false, restartReason, nil
 	}
 	h.wakeAll("settings")
 	if restartRequired {
 		return "saved", true, restartReason, nil
 	}
 	return "saved", false, "", nil
+}
+
+func (h *hub) updateLocalHost(env, hubArgs, nodeArgs []string, restartRequired bool) bool {
+	if h.localHostUpdate != nil {
+		return h.localHostUpdate(env, hubArgs, nodeArgs, restartRequired)
+	}
+	if h.cfg.LocalHost == nil {
+		return false
+	}
+	return h.cfg.LocalHost.Update(env, hubArgs, nodeArgs, restartRequired)
 }
 
 func (h *hub) applyModelState(m settings.Model) {

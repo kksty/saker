@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/ioa"
 	"github.com/kksty/saker/internal/model"
@@ -68,18 +67,7 @@ func projectParticipants(k *kit) map[string]projectedParticipant {
 		p.Session = session
 		out[session] = p
 	}
-	if sess, ok := aopexec.ReadSession(k.srv.CommanderDir()); ok {
-		add(sess.Session, projectedParticipant{ID: collab.CommanderID, Kind: "commander", Title: "指挥官"})
-	}
 	intents := k.srv.Store.ListIntents()
-	for _, in := range intents {
-		if sess, ok := aopexec.ReadSession(filepath.Join(k.srv.CaseRoot, in.ID)); ok {
-			add(sess.Session, projectedParticipant{
-				ID: collab.ParticipantID(in.ID), Kind: "intent", IntentID: in.ID,
-				Title: in.Title, RunID: in.RunID, Generation: in.Attempts,
-			})
-		}
-	}
 	titles := make(map[string]string, len(intents))
 	for _, in := range intents {
 		titles[in.ID] = in.Title
@@ -97,6 +85,23 @@ func projectParticipants(k *kit) map[string]projectedParticipant {
 			add(run.SessionID, projectedParticipant{
 				ID: collab.ParticipantID(run.IntentID), Kind: "intent", IntentID: run.IntentID,
 				Title: titles[run.IntentID], RunID: run.ID,
+			})
+		}
+	}
+	if run, live := liveCommanderRun(k); live {
+		if sess, ok := boundSession(k.srv.CommanderDir(), run); ok {
+			add(sess.Session, projectedParticipant{ID: collab.CommanderID, Kind: "commander", Title: "指挥官"})
+		}
+	}
+	for _, in := range intents {
+		run, ok := k.srv.Store.GetRun(in.RunID)
+		if !ok {
+			continue
+		}
+		if sess, ok := boundSession(filepath.Join(k.srv.CaseRoot, in.ID), run); ok {
+			add(sess.Session, projectedParticipant{
+				ID: collab.ParticipantID(in.ID), Kind: "intent", IntentID: in.ID,
+				Title: in.Title, RunID: run.ID, Generation: in.Attempts,
 			})
 		}
 	}
