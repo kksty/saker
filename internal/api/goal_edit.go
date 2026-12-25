@@ -2,8 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -11,7 +9,6 @@ import (
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
-	"github.com/kksty/saker/internal/store"
 )
 
 func (s *Server) authorizeGoalDefinition(w http.ResponseWriter, r *http.Request, messageID string) (string, string, bool) {
@@ -58,88 +55,6 @@ func (s *Server) authorizeGoalWithdrawal(w http.ResponseWriter, r *http.Request,
 		return false
 	}
 	return true
-}
-
-func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Statement         string          `json:"statement"`
-		Start             string          `json:"start"`
-		CoverageManifest  json.RawMessage `json:"coverage_manifest"`
-		OperatorMessageID string          `json:"operator_message_id"`
-		Revision          *uint64         `json:"revision"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, "invalid json")
-		return
-	}
-	ref, run, ok := s.authorizeGoalDefinition(w, r, req.OperatorMessageID)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	if req.Revision == nil {
-		current := s.Store.GoalRevision(id)
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "目标编辑必须带修订号：刷新看当前版再改",
-			"code":    "document_conflict",
-			"current": map[string]any{"revision": current},
-		})
-		return
-	}
-	existing := s.goalByID(id)
-	statement := strings.TrimSpace(req.Statement)
-	if statement == "" {
-		statement = existing.Statement
-	}
-	if statement != existing.Statement || strings.TrimSpace(req.Start) != existing.Start {
-		writeJSON(w, http.StatusGone, map[string]any{
-			"error": "目标说明与起点已合并到任务文档：请在 PUT /api/documents/task 修改；此接口只保留验收覆盖清单更新",
-			"code":  "goal_definition_retired",
-		})
-		return
-	}
-	manifest, manifestSet, err := decodeCoverageManifest(req.CoverageManifest)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	doc, err := s.Store.SaveGoalDocumentWithManifest(*req.Revision, id, existing.Statement, existing.Start, ref, run, documentAuthor(r), manifest, manifestSet)
-	if err != nil {
-		if errors.Is(err, store.ErrDocumentConflict) {
-			current := s.Store.GoalRevision(id)
-			writeJSON(w, http.StatusConflict, map[string]any{
-				"error":   "目标已被改过：刷新看当前版再改",
-				"code":    "document_conflict",
-				"current": map[string]any{"revision": current},
-			})
-			return
-		}
-		writeErr(w, 409, err.Error())
-		return
-	}
-	if doc.Revision != *req.Revision {
-		s.wakeAfterOperatorWrite(r, "goal")
-	}
-	s.recordAction("goal_update", id, existing.Statement)
-	writeJSON(w, 200, s.goalByID(id))
-}
-
-func decodeCoverageManifest(raw json.RawMessage) (*model.CoverageManifest, bool, error) {
-	if len(raw) == 0 {
-		return nil, false, nil
-	}
-	if strings.TrimSpace(string(raw)) == "null" {
-		return nil, true, nil
-	}
-	var m model.CoverageManifest
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, false, fmt.Errorf("coverage_manifest 解析失败：%v", err)
-	}
-	clean, err := store.NormalizeCoverageManifest(&m)
-	if err != nil {
-		return nil, false, err
-	}
-	return clean, true, nil
 }
 
 func (s *Server) goalRevisions(w http.ResponseWriter, r *http.Request) {

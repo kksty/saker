@@ -85,7 +85,7 @@ flowchart TB
 
 | 包 / 目录 | 负责什么 | 先看哪里 | 高发点 / 测试 |
 |---|---|---|---|
-| `cmd/saker` | 进程入口、flag、控制台鉴权、Hub HTTP 路由、项目/模型/设置 API、宿主环境、消息桥、IOA 投影 | `main.go`、`hub.go`、`auth.go`、`hub_*.go`、`ioa_*.go`、`session_env.go` | 环境变量默认值与显式回退、路径前缀、启动恢复、鉴权边界、旧 goal/document 兼容路由；`cmd/saker/*_test.go` |
+| `cmd/saker` | 进程入口、flag、控制台鉴权、Hub HTTP 路由、项目/模型/设置 API、宿主环境、消息桥、IOA 投影 | `main.go`、`hub.go`、`auth.go`、`hub_*.go`、`ioa_*.go`、`session_env.go` | 环境变量默认值与显式回退、路径前缀、启动恢复、鉴权边界、已退役 goal 定义路由与 document 兼容路由；`cmd/saker/*_test.go` |
 | `cmd/saker-repair` | 离线修复账本/状态文件 | `cmd/saker-repair` 的修复实现与测试 | 修复不应吞原文或把未知当已知 |
 | `cmd/saker-gate` | 本地门禁：构建、协议/契约检查、测试聚合 | `cmd/saker-gate`、`scripts/` | 默认测试模式与真实模型/真实数据隔离 |
 | `cmd/saker-manifest` | 构建清单与来源指纹 | `.build/build-manifest.json`、`internal/buildinfo` | 摘要必须对应实际产物 |
@@ -116,7 +116,7 @@ flowchart TB
 
 | 包 / 目录 | 负责什么 | 先看哪里 | 高发点 / 测试 |
 |---|---|---|---|
-| `internal/api` | **项目面 HTTP API 的大集合**：项目文档、目标状态、读面、任务书/提示词、派发/续跑、收件箱、通知、消息、幂等、报告、专注/事实/证据、会话、审批、升级事件 | `api.go`、`documents.go`、`goal_edit.go`、`prompt.go`、`collab_brief.go`、`native_inbox.go`、`mailbox.go`、`communication.go`、`outbound.go`、`autoresume.go`、`scheduling_regression_test.go` | 任务文档与旧 goal 双路径、收件箱过早推进、旧 timer 吞新 run、通知聚合重复/伪造、幂等键未覆盖字段、回复引用 ID 口径、路径前缀；`internal/api` 全量测试 |
+| `internal/api` | **项目面 HTTP API 的大集合**：项目文档、目标状态、读面、任务书/提示词、派发/续跑、收件箱、通知、消息、幂等、报告、专注/事实/证据、会话、审批、升级事件 | `api.go`、`documents.go`、`goal_edit.go`、`prompt.go`、`collab_brief.go`、`native_inbox.go`、`mailbox.go`、`communication.go`、`outbound.go`、`autoresume.go`、`scheduling_regression_test.go` | 已退役 goal 定义路由、任务文档与目标同步、收件箱过早推进、旧 timer 吞新 run、通知聚合重复/伪造、幂等键未覆盖字段、回复引用 ID 口径、路径前缀；`internal/api` 全量测试 |
 | `internal/decider` | 指挥官决策轮、brief/调度、自动恢复退避、唤醒原因 | `decider.go`、`runner.go` | 唤醒去重与原因、旧 timer/旧 run、空闲但可推进的意图、并发提醒；`decider` 测试 |
 | `internal/lifecycle` | 意图认领、run 创建/启动、自动重派、成功/终止/重启对账 | `lifecycle` 包文件 | 认领原子性、停留/重开/自动恢复、重启后仍停在对账点 |
 | `internal/executor`、`internal/aopexec` | 宿主 run 执行、事件解析/归档、用量、会话、超时/取消；AOP 事件和会话绑定 | `executor.go`、`session.go`、`executor.go`、`parse.go`、`process.go` | 事件时序（prompt 只是本地发送，不代表宿主接收）、stale session marker、usage/子会话计数；`aopexec` 测试 |
@@ -170,7 +170,7 @@ flowchart TB
 
 前一版列出的 5 个已知边界已经落地修复，并各有回归测试：
 
-1. **旧 goal 定义写入不再成为第二来源**：旧兼容入口 `POST /api/goals` 与 `POST /api/project/append-goal` 创建目标后会把同一份文本同步为任务文档；`POST /api/goals/{id}/update` 不再接受说明/起点变更，返回 `410 goal_definition_retired`，只保留验收覆盖清单更新。当前开放目标取最新创建的一条，创建、追加、关闭、完成、撤销盖章都会保持任务文档与当前目标一致。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog`、`GoalPresets` 组件及其客户端封装、专项测试已删除。
+1. **旧 goal 定义写入路由已删除**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405）；`append_goal` 项目动作也一并移除。目标定义只由操作员通过 `PUT /api/documents/task` 写入。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、`/coverage`、只读 `/goals` 与 `/revisions`）保留用于验收收据与回执。当前开放目标取最新创建的一条，创建/关闭/完成/撤销盖章都会保持任务文档与当前目标一致。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog`、`GoalPresets` 组件及其客户端封装、专项测试已删除。
 2. **旧项目多开放目标的切换**：迁移选最新开放目标；没有开放目标时只在非关闭目标中选最新达成目标，避免被已关闭的旁支盖过真实结果；旧 `Goal.Start` 在迁移时并入任务文档。关闭/完成当前目标或撤销盖章后，若还有下一个开放目标，任务文档自动跟到该目标；没有开放目标时保留历史文本。
 3. **完成待命下编辑任务文档**：不存在开放目标而处于 `completion_standby` 时，保存任务文档会新建开放目标、保留旧收据，并自动解除完成待命、恢复调度与唤醒。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。
 4. **历史 met/closed 目标**：旧目标记录仍是当时验收的历史收据，不会被改写成当前任务文本；总览/图谱目标卡增加了完整文本 title 与“查看任务文档与完整验收口径”入口，当前口径以任务文档为准。
@@ -233,7 +233,7 @@ flowchart TB
 
 | 本轮真实问题 | 以后怎么避免 |
 |---|---|
-| 三份文档/旧 goal/旧 API 多写入源 | 单一写入路径；旧接口显式标 deprecated/返回 410；界面删入口；文档只写当前来源；为任务文档目标同步写测试 |
+| 三份文档/旧 goal/旧 API 多写入源 | 单一写入路径；定义写入旧路由直接删除而不是保留兼容；界面删入口；文档只写当前来源；为任务文档目标同步写测试 |
 | 收件箱在本地 `prompt` 事件就推进 | 明确规定 ack 事件集合；`executor.KindPrompt` 不得触发送达；延迟提交/失败保留的测试 |
 | 旧 autoResume timer 吞新 run 的失败 | 所有延迟态带 run/owner/代次；到期先核对当前归属；按 run 清理；回归测试旧 timer 晚到 |
 | 通知批量部分失败后重复 | 按收件人建模成功；已发送集合与提交检查点分开；幂等 ID 要覆盖收件人和事实版本；崩溃恢复要在 store 有持久水印 |

@@ -181,7 +181,7 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 // operator who adds a new task after every previous goal was met. Manual,
 // commander, not-started and provider-fault pauses are left untouched.
 func (s *Server) resumeCompletionStandbyAfterTaskEdit() {
-	if s == nil || s.Decider == nil || s.Project == nil {
+	if s == nil || s.Project == nil {
 		return
 	}
 	s.controlMu.Lock()
@@ -195,6 +195,8 @@ func (s *Server) resumeCompletionStandbyAfterTaskEdit() {
 		return
 	}
 	s.resumeProjectRuntimeLocked()
-	s.Decider.Wake("document")
+	if s.Decider != nil {
+		s.Decider.Wake("document")
+	}
 	go s.pump()
 }

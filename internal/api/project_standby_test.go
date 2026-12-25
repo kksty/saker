@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -117,20 +118,21 @@ func TestCommanderStandbyPausesProjectAndSparesTheAskingRound(t *testing.T) {
 		t.Fatalf("board pause = %+v, want commander_standby", boardBody)
 	}
 
-	rec = do(httptest.NewRequest(http.MethodPost, "/api/project/append-goal",
-		strings.NewReader(`{"statement":"验证新入口","idempotency_key":"standby-resume-1"}`)))
+	taskRevision := uint64(0)
+	if task, ok := s.Store.Document("task"); ok {
+		taskRevision = task.Revision
+	}
+	rec = do(httptest.NewRequest(http.MethodPut, "/api/documents/task", strings.NewReader(
+		`{"text":"验证新入口","revision":`+strconv.FormatUint(taskRevision, 10)+`}`)))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("append-goal after standby = %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("task edit after commander standby = %d: %s", rec.Code, rec.Body.String())
 	}
-	var resumed struct {
-		Resumed     bool   `json:"resumed"`
-		ResumedFrom string `json:"resumed_from"`
+	if !s.paused.Load() || !s.Decider.Paused() || s.projectState().Kind != pauseKindCommanderStandby {
+		t.Fatal("a task edit unexpectedly cleared the commander standby; it must be explicitly resumed")
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resumed); err != nil {
-		t.Fatal(err)
-	}
-	if !resumed.Resumed || resumed.ResumedFrom != pauseKindCommanderStandby {
-		t.Fatalf("resume = %+v, want resumed_from commander_standby", resumed)
+	rec = do(httptest.NewRequest(http.MethodPost, "/api/project/resume", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("explicit resume after commander standby = %d: %s", rec.Code, rec.Body.String())
 	}
 	if s.paused.Load() || s.Decider.Paused() {
 		t.Fatal("explicit continue did not clear the commander standby")

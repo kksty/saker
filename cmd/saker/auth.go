@@ -356,14 +356,11 @@ func goalWriteCarriesRunIdentity(method, path string) bool {
 	if method == http.MethodGet {
 		return false
 	}
-	if strings.HasSuffix(path, "/api/goals") {
-		return true
-	}
 	if !strings.Contains(path, "/api/goals/") {
 		return false
 	}
-	return strings.HasSuffix(path, "/update") || strings.HasSuffix(path, "/close") ||
-		strings.HasSuffix(path, "/complete") || strings.HasSuffix(path, "/reopen")
+	return strings.HasSuffix(path, "/close") || strings.HasSuffix(path, "/complete") ||
+		strings.HasSuffix(path, "/reopen")
 }
 
 func normalizeSessionPath(path string) string {

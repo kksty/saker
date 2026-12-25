@@ -100,14 +100,18 @@ func TestIsolatedLongHorizonGraphAndRecovery(t *testing.T) {
 			switch scenario {
 			case "pause_append":
 				s.AutoPause("local fixture complete")
-				body := map[string]any{"statement": "follow-up fixture goal", "idempotency_key": "stable-follow-up"}
-				for i := 0; i < 2; i++ {
-					if r := call(t, s, "POST", "/api/project/append-goal", body); r.Code != 200 {
-						t.Fatal(r.Body.String())
-					}
+				revision := uint64(0)
+				if task, ok := p.Store.Document("task"); ok {
+					revision = task.Revision
+				}
+				r := call(t, s, "PUT", "/api/documents/task", map[string]any{
+					"text": "follow-up fixture goal", "revision": revision,
+				})
+				if r.Code != 200 {
+					t.Fatal(r.Body.String())
 				}
 				if len(p.Store.Goals()) != 2 || s.paused.Load() || !reflect.DeepEqual(original, p.Store.Goals()[0]) {
-					t.Fatal("append/resume changed history or duplicated a goal")
+					t.Fatalf("task edit/resume changed history or did not create exactly one goal: goals=%+v paused=%v original=%+v current=%+v", p.Store.Goals(), s.paused.Load(), original, s.projectState())
 				}
 			case "stale_receipt", "revalidation":
 				if _, err := p.Store.UpdateFact(last.ID, func(f *model.Fact) { f.Summary = "corrected fixture assertion" }); err != nil {

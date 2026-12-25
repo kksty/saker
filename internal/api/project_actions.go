@@ -9,9 +9,8 @@ import (
 )
 
 const (
-	actionPause      = "pause"
-	actionResume     = "resume"
-	actionAppendGoal = "append_goal"
+	actionPause  = "pause"
+	actionResume = "resume"
 )
 
 const (
@@ -90,7 +89,7 @@ func (s *Server) projectActionsLocked() ProjectActions {
 	return ProjectActions{
 		State:   st,
 		Facts:   facts,
-		Actions: []ProjectAction{s.pauseActionLocked(st, facts), s.resumeActionLocked(st, facts), s.appendGoalActionLocked(facts)},
+		Actions: []ProjectAction{s.pauseActionLocked(st, facts), s.resumeActionLocked(st, facts)},
 		Notes:   notes,
 	}
 }
@@ -157,16 +156,6 @@ func (s *Server) resumeActionLocked(st projectState, facts ProjectFacts) Project
 	default:
 		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedManual, Reason: "人工暂停：继续会重新派发待办意图"}
 	}
-}
-
-func (s *Server) appendGoalActionLocked(facts ProjectFacts) ProjectAction {
-	switch {
-	case facts.Deleting:
-		return ProjectAction{ID: actionAppendGoal, Enabled: false, ReasonCode: reasonDeleting, Reason: "项目正在删除"}
-	case !facts.HasLedger:
-		return ProjectAction{ID: actionAppendGoal, Enabled: false, ReasonCode: reasonNoLedger, Reason: "这个项目没有账本，不能追加目标"}
-	}
-	return ProjectAction{ID: actionAppendGoal, Enabled: true, ReasonCode: reasonOK, Reason: "追加一个新目标并继续（不改动已达成目标的完成收据）"}
 }
 
 func projectNotes(st projectState, f ProjectFacts) []ProjectNote {

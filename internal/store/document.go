@@ -341,21 +341,6 @@ func (s *Store) syncTaskDocumentToCurrentGoalLocked(by string) (model.Document, 
 	return doc, changed
 }
 
-// SyncTaskDocumentToCurrentGoal is used by legacy goal-creation entry points so
-// creating a goal never leaves the task document stale.
-func (s *Store) SyncTaskDocumentToCurrentGoal(by string) (model.Document, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	doc, changed := s.syncTaskDocumentToCurrentGoalLocked(by)
-	if !changed {
-		return doc, false, nil
-	}
-	if err := s.flush("document", "goal"); err != nil {
-		return model.Document{}, false, err
-	}
-	return doc, true, nil
-}
-
 func (s *Store) GoalRevision(id string) uint64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

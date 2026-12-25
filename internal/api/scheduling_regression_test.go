@@ -202,8 +202,8 @@ func TestRetiredCommanderGoalEditDoesNotWakeOnWatch(t *testing.T) {
 	s.Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusGone {
-		t.Fatalf("commander goal edit = %d %s, want 410 retired", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("commander goal edit = %d %s, want route removed", rec.Code, rec.Body.String())
 	}
 	obs.quiet(t)
 }

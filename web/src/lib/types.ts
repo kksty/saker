@@ -1573,7 +1573,7 @@ export interface BoardResponse extends BoardView {
 }
 
 export interface ProjectAction {
-  id: 'pause' | 'resume' | 'append_goal' | string
+  id: 'pause' | 'resume' | string
   enabled: boolean
   reason_code: string
   reason: string

@@ -10,8 +10,8 @@ func TestGoalWritesCarryRunIdentity(t *testing.T) {
 		method, path string
 		want         bool
 	}{
-		{http.MethodPost, "/api/goals", true},
-		{http.MethodPost, "/api/goals/g_1/update", true},
+		{http.MethodPost, "/api/goals", false},
+		{http.MethodPost, "/api/goals/g_1/update", false},
 		{http.MethodPost, "/api/goals/g_1/close", true},
 		{http.MethodPost, "/api/goals/g_1/complete", true},
 		{http.MethodPost, "/api/goals/g_1/reopen", true},

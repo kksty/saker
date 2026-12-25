@@ -256,8 +256,10 @@ func TestProjectActionsRunningProject(t *testing.T) {
 	if resume := actionByID(t, acts, actionResume); resume.Enabled || resume.ReasonCode != reasonAlreadyRunning {
 		t.Fatalf("resume = %+v, want already_running", resume)
 	}
-	if appendGoal := actionByID(t, acts, actionAppendGoal); !appendGoal.Enabled || appendGoal.ReasonCode != reasonOK {
-		t.Fatalf("append_goal = %+v, want enabled", appendGoal)
+	for _, action := range acts.Actions {
+		if action.ID == "append_goal" {
+			t.Fatalf("retired append_goal action is still advertised: %+v", action)
+		}
 	}
 }
 

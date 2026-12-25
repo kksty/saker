@@ -14,7 +14,6 @@ func TestSessionWriteAllowlistIsDefaultDeny(t *testing.T) {
 		{"POST", "/p/p1/api/intents/in_1/operator", true},
 		{"PUT", "/p/p1/api/intents/in_1/context", true},
 		{"PUT", "/p/p1/api/intents/in_1/parent", true},
-		{"POST", "/p/p1/api/goals/g_1/update", true},
 		{"POST", "/p/p1/api/goals/g_1/complete", true},
 		{"POST", "/p/p1/api/messages/m_1/retract", false},
 		{"POST", "/p/p1/api/operator-requests", true},

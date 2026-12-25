@@ -467,9 +467,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/evidence", s.listEvidence)
 	mux.HandleFunc("GET /api/evidence/{id}", s.serveEvidence)
 	mux.HandleFunc("GET /api/goals", s.listGoals)
-	mux.HandleFunc("POST /api/goals", s.createGoal)
 	mux.HandleFunc("GET /api/goals/{id}/revisions", s.goalRevisions)
-	mux.HandleFunc("POST /api/goals/{id}/update", s.updateGoal)
 	mux.HandleFunc("POST /api/goals/{id}/close", s.closeGoal)
 	mux.HandleFunc("POST /api/goals/{id}/met", s.pinGoal)
 	mux.HandleFunc("POST /api/goals/{id}/complete", s.completeGoal)
@@ -486,7 +484,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/project/resume", s.projectResume)
 	mux.HandleFunc("POST /api/project/standby", s.projectStandby)
 	mux.HandleFunc("POST /api/project/closeout", s.projectCloseout)
-	mux.HandleFunc("POST /api/project/append-goal", s.appendGoalAndContinue)
 	mux.HandleFunc("GET /api/decisions", s.listDecisions)
 	mux.HandleFunc("GET /api/runs", s.listRuns)
 	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
@@ -3282,77 +3279,6 @@ func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"goals": rows})
 }
 
-func (s *Server) createGoal(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Statement         string                  `json:"statement"`
-		Start             string                  `json:"start"`
-		QuantifiedTarget  string                  `json:"quantified_target"`
-		CoverageScope     *model.GoalCoverage     `json:"coverage_scope"`
-		CoverageManifest  *model.CoverageManifest `json:"coverage_manifest"`
-		OperatorMessageID string                  `json:"operator_message_id"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, "invalid json: "+err.Error())
-		return
-	}
-	req.Statement = strings.TrimSpace(req.Statement)
-	req.Start = strings.TrimSpace(req.Start)
-	if req.Statement == "" {
-		writeErr(w, 400, "statement 不能为空：目标要能判断真假")
-		return
-	}
-	ref, runID, ok := s.authorizeGoalDefinition(w, r, req.OperatorMessageID)
-	if !ok {
-		return
-	}
-	if ref != "" || runID != "" {
-		writeJSON(w, http.StatusGone, map[string]any{
-			"error": "目标定义已合并到任务文档：由操作员在 PUT /api/documents/task 修改，旧接口不再接受新的目标定义",
-			"code":  "goal_definition_retired",
-		})
-		return
-	}
-	coverage, err := store.NormalizeGoalCoverage(req.CoverageScope)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	manifest, err := store.NormalizeCoverageManifest(req.CoverageManifest)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	if manifest != nil {
-		manifest.Revision = 1
-	}
-	_, _, hadOpenGoal := s.Store.CurrentGoal()
-	taskText := store.TaskTextForGoal(model.Goal{Statement: req.Statement, Start: req.Start})
-	g, err := s.Store.AddGoal(model.Goal{
-		Statement:        taskText,
-		Start:            "",
-		CoverageScope:    coverage,
-		CoverageManifest: manifest,
-		InstructionRef:   ref, CreatedByRun: runID,
-		UpdatedBy:        documentAuthor(r),
-		QuantifiedTarget: strings.TrimSpace(req.QuantifiedTarget),
-	})
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if _, _, err := s.Store.SyncTaskDocumentToCurrentGoal(documentAuthor(r)); err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if !hadOpenGoal {
-		if _, _, ok := s.Store.CurrentGoal(); ok {
-			s.resumeCompletionStandbyAfterTaskEdit()
-		}
-	}
-	s.wakeAfterOperatorWrite(r, "goal")
-	writeJSON(w, 201, g)
-}
-
 func (s *Server) pinGoal(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if harnessSession(r) {
@@ -4084,11 +4010,11 @@ func (s *Server) projectResume(w http.ResponseWriter, r *http.Request) {
 			}
 			found = true
 			if g.Closed {
-				writeErr(w, http.StatusConflict, "目标已关闭，请追加新目标")
+				writeErr(w, http.StatusConflict, "目标已关闭：请在任务文档中写新的目标后继续")
 				return
 			}
 			if g.Met {
-				writeErr(w, http.StatusConflict, "目标已达成：要继续请在同一个项目里追加新目标")
+				writeErr(w, http.StatusConflict, "目标已达成：要继续请在任务文档中写新目标后继续")
 				return
 			}
 			scope = &resumeScope{GoalID: g.ID, Statement: g.Statement}
@@ -4107,7 +4033,7 @@ func (s *Server) projectResume(w http.ResponseWriter, r *http.Request) {
 			"resumed": false,
 		}
 		if before.Paused {
-			body["next"] = []string{"append_goal", "message"}
+			body["next"] = []string{"document", "message"}
 		}
 		writeJSON(w, http.StatusConflict, body)
 		return
