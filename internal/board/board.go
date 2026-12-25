@@ -48,8 +48,8 @@ type Capacity struct {
 	Limit           int  `json:"limit"`
 	Running         int  `json:"running"`
 	Free            *int `json:"free,omitempty"`
-	InstanceLimit   int  `json:"instance_limit,omitempty"`
-	InstanceRunning int  `json:"instance_running,omitempty"`
+	InstanceLimit   *int `json:"instance_limit,omitempty"`
+	InstanceRunning *int `json:"instance_running,omitempty"`
 	InstanceFree    *int `json:"instance_free,omitempty"`
 }
 
@@ -67,7 +67,8 @@ func CapacityOf(running, limit int) *Capacity {
 
 func CapacityWithInstance(running, limit, instanceRunning, instanceLimit int) *Capacity {
 	c := CapacityOf(running, limit)
-	c.InstanceRunning, c.InstanceLimit = instanceRunning, instanceLimit
+	ir, il := instanceRunning, instanceLimit
+	c.InstanceRunning, c.InstanceLimit = &ir, &il
 	if instanceLimit > 0 {
 		free := instanceLimit - instanceRunning
 		if free < 0 {
@@ -112,6 +113,7 @@ type PlaybookStats struct {
 type FrontierItem struct {
 	ID                string   `json:"id"`
 	Title             string   `json:"title"`
+	Summary           string   `json:"summary,omitempty"`
 	ParentIntentID    string   `json:"parent_intent_id,omitempty"`
 	CreatedBy         string   `json:"created_by_participant_id,omitempty"`
 	Status            string   `json:"status,omitempty"`
@@ -362,8 +364,11 @@ const PromptSummaryRunes = 240
 
 func ForPrompt(v View) View {
 	out := ForSession(v)
-	out.Open = promptItems(out.Open)
-	out.Stopped = promptItems(out.Stopped)
+	// Pending work is shown once, in frontier, with readiness flags and a
+	// bounded description. Keeping open/stopped as separate copies made the
+	// commander reread the same pending intents three times.
+	out.Open = nil
+	out.Stopped = nil
 	out.Waiting = promptItems(out.Waiting)
 	out.Frontier = promptFrontier(v.Frontier)
 	if v.CoverageSummary != nil {
@@ -445,6 +450,7 @@ func promptFrontier(items []FrontierItem) []FrontierItem {
 	}
 	out := make([]FrontierItem, len(items))
 	for i, it := range items {
+		it.Summary = promptClip(it.Summary, PromptSummaryRunes)
 		it.EvalReason = promptClip(it.EvalReason, PromptSummaryRunes)
 		out[i] = it
 	}
@@ -647,7 +653,7 @@ func BuildFromDB(db store.DB, limit int) View {
 			continue
 		}
 		fi := FrontierItem{
-			ID: in.ID, Title: in.Title, ParentIntentID: in.ParentIntentID, Status: in.Status,
+			ID: in.ID, Title: in.Title, Summary: in.Description, ParentIntentID: in.ParentIntentID, Status: in.Status,
 			CreatedBy:      in.CreatedBy,
 			Ready:          in.StoppedBy == "" && in.StoppedReason == "",
 			Prerequisites:  len(in.FromFactIDs),

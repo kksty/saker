@@ -2,13 +2,15 @@
 
 # Saker
 
-**面向授权渗透测试的多 Agent 协作平台**
+**面向授权红队作战的多 Agent 蜂群平台**
 
-指挥官与执行者在共享黑板上协作。项目账本保留证据、版本与决策依据，操作员可以从结论回查原件。
+指挥官与执行者围绕同一份任务文档并行作战。账本保留攻击证据、版本与决策依据，让可利用结果可复现，也能从结论回查原件。
 
 [快速开始](#快速开始) · [设计理念](#设计理念) · [工作方式](#工作方式) · [核心流程](#核心流程) · [如何核对判断](#如何核对判断) · [界面一览](#界面一览) · [深入阅读](#深入阅读)
 
 Go 1.26+ · React · SQLite · AGPL-3.0
+
+[![TSecBench 智能体评测结果](https://tsecbench.zc.tencent.com/api/v1/public-results/agent/76857/51337acc2da69723484df50e/plate.svg)](https://tsecbench.zc.tencent.com/verify/agent/76857/51337acc2da69723484df50e)
 
 </div>
 
@@ -29,7 +31,7 @@ Saker 采用**模型无关架构**（Model-Agnostic Architecture），为不同�
 
 ## 工作方式
 
-操作员用三份项目文档写清**起点**、**终点**和**内置约束**。指挥官阅读三份原文，执行者收到内置约束原文与本轮指派，按当前意图及其验收标准作出判断。
+操作员写一份**任务文档**（范围、已知条件、要取得的战果与验收口径自然写在一起）和一份**内置约束**。指挥官与执行者每轮读取同一份原文，各自判断目标是否达成；执行者另收到本轮意图及其验收标准。默认并发为 3，设置页标出推荐最低并发，避免独立攻击分支被压成串行。
 
 ### 一块共享黑板，三种核心实体
 
@@ -281,6 +283,7 @@ pwsh -File scripts/gate.ps1 # Windows PowerShell
 
 ## 深入阅读
 
+- [系统模块图与按模块排错指南](docs/10-module-map.md) — 全部模块、已知边界、按模块排查路线与防复发规则
 - [核心架构文档](docs/01-architecture.md) — 系统边界、意图长链路、账本、漏洞库、覆盖与盲区、工具审批
 - [关键机制详解](docs/02-key-mechanisms.md) — SQLite 事务、证据归属、IOA 通信投影、会话交接与离线修复
 - [设计取向与协作底线](AGENTS.md) — 为什么平台不替模型做准入、不设静态剧本
@@ -299,6 +302,12 @@ pwsh -File scripts/gate.ps1 # Windows PowerShell
 
 - [cyber-harness 上游能力全景与 Saker 接入核对](docs/04-harness-design.md) — 版本差异、全部扩展、子会话、Router、上下文与协议
 - [上游逐目录清单（CSV）](docs/data/harness-upstream-9b0d42a6.csv) — 对照本地分叉及安装文件对应的源码
+
+---
+
+## 致谢
+
+感谢[链式反应（ChainReactors）](https://github.com/chainreactors/)团队持续开源执行宿主与安全研究基础设施。Saker 的宿主接入、会话与工具协作能力建立在 [cyber-harness](https://github.com/chainreactors/cyber-harness) 及其生态项目之上。
 
 ---
 

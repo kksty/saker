@@ -104,24 +104,16 @@ func TestOperatorGoalAndDocumentEditsScheduleTheCommander(t *testing.T) {
 		t.Fatal("the round did not carry the new goal")
 	}
 
-	update := func(statement string, wantQuiet bool) {
-		t.Helper()
-		rec := call(t, s, http.MethodPost, "/api/goals/"+g.ID+"/update", map[string]any{
-			"statement": statement, "start": "已知 10.0.0.0/24", "revision": s.Store.GoalRevision(g.ID),
-		})
-		if rec.Code != http.StatusOK {
-			t.Fatalf("update goal = %d %s", rec.Code, rec.Body.String())
-		}
-		if wantQuiet {
-			obs.quiet(t)
-			return
-		}
-		if p := obs.round(t, "goal_changed", "goal"); !strings.Contains(p, statement) {
-			t.Fatalf("the round did not carry the edited goal %q", statement)
-		}
+	retired := call(t, s, http.MethodPost, "/api/goals/"+g.ID+"/update", map[string]any{
+		"statement": "改短的终点", "start": "已知 10.0.0.0/24", "revision": s.Store.GoalRevision(g.ID),
+	})
+	if retired.Code != http.StatusGone || !strings.Contains(retired.Body.String(), "goal_definition_retired") {
+		t.Fatalf("legacy goal definition edit = %d %s, want 410 retired", retired.Code, retired.Body.String())
 	}
-	update("改短的终点", false)
-	update("改短的终点", true)
+	if task, ok := s.Store.Document("task"); !ok || !strings.Contains(task.Text, "拿到初始立足点") || task.Revision != 1 {
+		t.Fatalf("creating the legacy goal did not sync the task document: %+v", task)
+	}
+	obs.quiet(t)
 
 	save := func(path, text string, revision uint64, wantQuiet bool) {
 		t.Helper()
@@ -133,9 +125,9 @@ func TestOperatorGoalAndDocumentEditsScheduleTheCommander(t *testing.T) {
 			obs.quiet(t)
 		}
 	}
-	save("/api/documents/scope", "起点：已拿到 10.0.0.5 的 shell", 0, false)
+	save("/api/documents/task", "任务：已拿到 10.0.0.5 的 shell 并验证可执行命令", 1, false)
 	obs.round(t, "document_changed", "document")
-	save("/api/documents/scope", "起点：已拿到 10.0.0.5 的 shell", 1, true)
+	save("/api/documents/task", "任务：已拿到 10.0.0.5 的 shell 并验证可执行命令", 2, true)
 	save("/api/documents/constraints", "内置约束：只读验证，不写数据", 0, false)
 	obs.round(t, "document_changed", "document")
 }
@@ -185,7 +177,7 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	obs.round(t, "goal_changed", "goal")
 }
 
-func TestCommanderSessionGoalWriteDoesNotScheduleTheOperatorWake(t *testing.T) {
+func TestRetiredCommanderSessionGoalWriteDoesNotScheduleTheOperatorWake(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander"})
 	if err != nil {
@@ -203,6 +195,7 @@ func TestCommanderSessionGoalWriteDoesNotScheduleTheOperatorWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	obs := startWakeObserver(t, s)
+	attentionBefore := len(s.Store.CommanderAttention().Reasons)
 
 	body, _ := json.Marshal(map[string]any{
 		"statement": "新终点", "operator_message_id": "evt-op-goal", "revision": s.Store.GoalRevision(g.ID),
@@ -214,22 +207,15 @@ func TestCommanderSessionGoalWriteDoesNotScheduleTheOperatorWake(t *testing.T) {
 	s.Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("commander goal edit = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusGone {
+		t.Fatalf("commander goal edit = %d %s, want retired", rec.Code, rec.Body.String())
 	}
-	if got := s.goalByID(g.ID).Statement; got != "新终点" {
+	if got := s.goalByID(g.ID).Statement; got != "旧终点" {
 		t.Fatalf("goal statement = %q", got)
 	}
 	obs.quiet(t)
-
-	found := false
-	for _, reason := range s.Store.CommanderAttention().Reasons {
-		if reason.Code == "goal_changed" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("the commander's goal edit left no journal demand for the next ordinary round")
+	if after := len(s.Store.CommanderAttention().Reasons); after != attentionBefore {
+		t.Fatalf("retired goal edit added attention: %d → %d", attentionBefore, after)
 	}
 }
 

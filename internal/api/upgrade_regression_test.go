@@ -7,6 +7,7 @@ import (
 	"github.com/kksty/saker/internal/model"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -42,17 +43,21 @@ func TestGoalChangesRequireLiveCommanderAndOperatorSource(t *testing.T) {
 		}
 	}
 	rec := request("/api/goals", map[string]string{"statement": "new endpoint", "operator_message_id": "evt-op-goal"})
-	if rec.Code != 201 {
-		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "goal_definition_retired") {
+		t.Fatalf("commander goal definition create = %d %s, want 410 retired", rec.Code, rec.Body.String())
+	}
+	created := call(t, s, http.MethodPost, "/api/goals", map[string]any{"statement": "new endpoint"})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("operator create: %d %s", created.Code, created.Body.String())
 	}
 	var g model.Goal
-	_ = json.Unmarshal(rec.Body.Bytes(), &g)
-	if g.InstructionRef != "evt-op-goal" || g.CreatedByRun != run.ID {
-		t.Fatalf("provenance: %+v", g)
+	_ = json.Unmarshal(created.Body.Bytes(), &g)
+	if g.InstructionRef != "" || g.CreatedByRun != "" {
+		t.Fatalf("operator goal unexpectedly carries commander provenance: %+v", g)
 	}
 	rec = request("/api/goals/"+g.ID+"/update", map[string]any{"statement": "corrected endpoint", "operator_message_id": "evt-op-goal", "revision": s.Store.GoalRevision(g.ID)})
-	if rec.Code != 200 {
-		t.Fatal(rec.Body.String())
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "goal_definition_retired") {
+		t.Fatalf("commander goal definition edit = %d %s, want 410 retired", rec.Code, rec.Body.String())
 	}
 	rec = request("/api/goals/"+g.ID+"/close", map[string]string{"reason": "operator withdrew this goal", "operator_message_id": "evt-op-goal"})
 	if rec.Code != 200 {

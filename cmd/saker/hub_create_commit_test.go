@@ -35,7 +35,7 @@ func TestCreateProjectCommitFailureRollsBack(t *testing.T) {
 	}
 }
 
-func TestCreateCommitSurfacesGoalWriteFailure(t *testing.T) {
+func TestCreateCommitSurfacesTaskDocumentWriteFailure(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	p, err := mgr.Create("no-ledger", "acme.example")
 	if err != nil {
@@ -48,12 +48,12 @@ func TestCreateCommitSurfacesGoalWriteFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("a goal write against a closed ledger succeeded")
 	}
-	if !strings.Contains(err.Error(), "goal") {
-		t.Fatalf("error %q does not name the goal write", err.Error())
+	if !strings.Contains(err.Error(), "task") {
+		t.Fatalf("error %q does not name the task document write", err.Error())
 	}
 }
 
-func TestCreateProjectWritesEndpointGoal(t *testing.T) {
+func TestCreateProjectMergesStartAndGoalIntoOneTaskDocument(t *testing.T) {
 	h, mgr := createOptionsHub(t, hubConfig{NoDecider: true})
 	code, out := postProject(t, h, `{"name":"Acme","scope":"acme.example",
 		"goal":"拿到边界主机","quantified_target":"2 台"}`)
@@ -68,8 +68,11 @@ func TestCreateProjectWritesEndpointGoal(t *testing.T) {
 	if !ok {
 		t.Fatal("created project has no endpoint goal")
 	}
-	if goal.Statement != "拿到边界主机" || goal.QuantifiedTarget != "2 台" {
-		t.Fatalf("goal = %+v, want the operator's statement and target", goal)
+	if !strings.Contains(goal.Statement, "acme.example") || !strings.Contains(goal.Statement, "拿到边界主机") || goal.Start != "" || goal.QuantifiedTarget != "2 台" {
+		t.Fatalf("goal = %+v, want the merged task document and target", goal)
+	}
+	if task, ok := p.Store.Document("task"); !ok || task.Text != goal.Statement {
+		t.Fatalf("task document = %+v, ok=%v; want the same text as the open goal", task, ok)
 	}
 	if goal.UpdatedBy != collab.OperatorID {
 		t.Fatalf("goal author = %q, want the operator", goal.UpdatedBy)

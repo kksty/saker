@@ -60,7 +60,7 @@ func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageReques
 		address.SessionID = commanderSentinel(k.proj.ID)
 		nodeID = h.localNodeID()
 		if run, live := liveCommanderRun(k); live {
-			if sess, ok := aopexec.ReadSession(k.srv.CommanderDir()); ok && sess.Session != "" {
+			if sess, ok := boundSession(k.srv.CommanderDir(), run); ok {
 				address.SessionID = sess.Session
 				if run.Node != "" {
 					nodeID = run.Node
@@ -79,8 +79,10 @@ func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageReques
 		address.SessionID = intentSentinelPrefix + in.ID
 		address.TaskID = in.ID
 		if liveIntent(k, in) {
-			if sess, ok := aopexec.ReadSession(filepath.Join(k.srv.CaseRoot, in.ID)); ok && sess.Session != "" {
-				address.SessionID = sess.Session
+			if run, ok := k.proj.Store.GetRun(in.RunID); ok {
+				if sess, bound := boundSession(filepath.Join(k.srv.CaseRoot, in.ID), run); bound {
+					address.SessionID = sess.Session
+				}
 			}
 			nodeID = in.Node
 		} else {
@@ -144,8 +146,25 @@ func liveIntent(k *kit, in model.Intent) bool {
 	if !ok || run.Status != model.RunRunning {
 		return false
 	}
-	_, ok = aopexec.ReadSession(filepath.Join(k.srv.CaseRoot, in.ID))
+	_, ok = boundSession(filepath.Join(k.srv.CaseRoot, in.ID), run)
 	return ok
+}
+
+func boundSession(workDir string, run model.Run) (aopexec.SessionInfo, bool) {
+	if info, ok := aopexec.ReadSessionForRun(workDir, run.ID); ok {
+		return info, true
+	}
+	if strings.TrimSpace(run.SessionID) != "" {
+		if info, ok := aopexec.ReadSession(workDir); ok && info.Session == run.SessionID {
+			return info, true
+		}
+	}
+	if !run.StartedAt.IsZero() {
+		if info, ok := aopexec.ReadSessionFreshSince(workDir, run.StartedAt); ok {
+			return info, true
+		}
+	}
+	return aopexec.SessionInfo{}, false
 }
 
 func (h *hub) localNodeID() string {

@@ -269,7 +269,7 @@ export function buildGraph(
     id: projectID,
     type: 'project',
     label: project?.name ?? '项目',
-    sub: project?.scope || project?.description,
+    sub: project?.task || project?.scope || project?.description,
     status: project ? 'project' : undefined,
     x: 0,
     y: 0,

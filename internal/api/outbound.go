@@ -39,6 +39,13 @@ func messageEventID(key string) string {
 	return "m_" + hex.EncodeToString(sum[:10])
 }
 
+func conditionalMessageEventID(idempotencyKey, eventKey string) string {
+	if strings.TrimSpace(idempotencyKey) == "" {
+		return ""
+	}
+	return messageEventID(eventKey)
+}
+
 func (s *Server) sendOutgoing(ctx context.Context, out outgoingMessage) (model.Message, error) {
 	msg, _, err := s.sendOutgoingWithStatus(ctx, out)
 	return msg, err
@@ -118,6 +125,9 @@ func (s *Server) replayOutgoing(out outgoingMessage) (model.Message, bool, error
 		return model.Message{}, false, nil
 	}
 	if native.Kind != out.Kind || native.Text != out.Text || !sameStrings(native.FactRefs, out.FactRefs) {
+		return model.Message{}, false, store.ErrIdempotencyConflict
+	}
+	if strings.TrimSpace(native.InReplyTo) != strings.TrimSpace(out.InReplyTo) {
 		return model.Message{}, false, store.ErrIdempotencyConflict
 	}
 	now := time.Now().UTC()

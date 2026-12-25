@@ -7,7 +7,7 @@ import type { ProjectInfo } from '@/lib/types'
 
 export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   project: ProjectInfo
-  defaults: { max_runs: number; round_timeout_seconds: number }
+  defaults: { max_runs: number; round_timeout_seconds: number; recommended_min_concurrency?: number; max_workers?: number }
   onSaved: () => void
   onDirty: (id: string, dirty: boolean) => void
 }) {
@@ -20,6 +20,9 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   const [fieldError, setFieldError] = useState<'max_runs' | null>(null)
   const maxRunsRef = useRef<HTMLInputElement>(null)
   const dirty = Object.keys(draft).some(key => draft[key as keyof typeof draft] !== baseline.current[key as keyof typeof draft])
+  const recommendedMin = defaults.recommended_min_concurrency ?? 3
+  const workerCap = defaults.max_workers ?? 0
+  const effectiveConcurrency = draft.max_runs.trim() === '' ? defaults.max_runs : Number(draft.max_runs)
 
   useEffect(() => {
     const incoming = projectSettingsDraft(project)
@@ -67,7 +70,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
     <div className="break-all font-mono text-[11px] leading-4 text-ink-3">{project.id}</div>
     <fieldset disabled={busy} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-2/40 px-3 py-2 text-caption text-ink-2">
-        <span>在项目文档中编辑起点、终点与内置约束。</span>
+        <span>在项目文档中编辑任务文档与内置约束。</span>
         <a
           href={`/p/${encodeURIComponent(project.id)}/?view=docs`}
           className="text-info underline decoration-hairline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -78,7 +81,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
       <div className="grid min-w-0 gap-4 @md:grid-cols-2">
         <Field
           label="执行者并发"
-          hint={`留空跟随实例（${defaults.max_runs === 0 ? '不限' : defaults.max_runs ?? '未读取'}）；0 表示不限`}
+          hint={`留空跟随实例（${defaults.max_runs === 0 ? '不限' : defaults.max_runs ?? '未读取'}）；0 表示不限。推荐最低 ${recommendedMin} 并发，蜂群式协作不要把独立分支压到单执行者。`}
           error={fieldError === 'max_runs' ? '必须是非负整数；留空表示跟随实例。' : undefined}
         >
           <Input ref={maxRunsRef} aria-label={`${project.name} 的执行者并发`} aria-invalid={fieldError === 'max_runs' ? true : undefined} data-user-invalid={(fieldError === 'max_runs' ? true : undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="next" value={draft.max_runs} placeholder="跟随实例"
@@ -89,6 +92,16 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
             onChange={e => setDraft(current => ({ ...current, round_timeout: e.target.value }))} />
         </Field>
       </div>
+      {effectiveConcurrency > 0 && effectiveConcurrency < recommendedMin && (
+        <p role="status" className="text-xs leading-4 text-warning">
+          当前并发 {effectiveConcurrency} 低于推荐的 {recommendedMin}：同一机器上的独立分支会接近串行，红队蜂群很难展开。
+        </p>
+      )}
+      {workerCap > 0 && workerCap < recommendedMin && (
+        <p role="status" className="text-xs leading-4 text-warning">
+          实例并发上限 {workerCap} 低于推荐最低 {recommendedMin}；所有项目共享这个上限，项目配置再高也会被它限制。
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
         <Button size="sm" variant="soft" onClick={() => void save()} disabled={busy || !dirty} aria-busy={busy}>
           {busy && <Spinner size="sm" className="h-3.5 w-3.5" />}

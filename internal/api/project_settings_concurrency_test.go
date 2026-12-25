@@ -23,7 +23,7 @@ func TestProjectSettingsConcurrentRoutingAndBriefing(t *testing.T) {
 	wg.Go(func() {
 		for i := 0; i < 1000; i++ {
 			docs := s.CommanderDocs()
-			if docs != "## 约束\ndescription-a\n\n## 起点\nscope-a\n\n" && docs != "## 约束\ndescription-b\n\n## 起点\nscope-b\n\n" {
+			if docs != "## 任务文档\nscope-a\n\n## 内置约束\ndescription-a\n\n" && docs != "## 任务文档\nscope-b\n\n## 内置约束\ndescription-b\n\n" {
 				t.Errorf("mixed document snapshot: %q", docs)
 				return
 			}

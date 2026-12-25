@@ -131,7 +131,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 		observationStart = ""
 		_ = writeMarker(req.WorkDir, marker{Node: req.Node, URL: e.BaseURL, Agent: sess.GetNodeId(), Session: rotated})
 	}
-	emit(executor.Event{Kind: "prompt", SessionID: sess.GetId(), Role: "user", At: time.Now(), Text: fullPrompt})
+	emit(executor.Event{Kind: executor.KindPrompt, SessionID: sess.GetId(), Role: "user", At: time.Now(), Text: fullPrompt})
 	turnOpts := aop.TurnOptions{
 		Continue:   continued,
 		MaxTurns:   uint32(maxTurns),

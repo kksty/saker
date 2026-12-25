@@ -169,6 +169,7 @@ type Server struct {
 	autoResumeWait map[string]string
 	dispatchWakeMu sync.Mutex
 	dispatchWake   map[string]string
+	noticeRouteMu  sync.Mutex
 	reserved       intentReservations
 }
 
@@ -664,6 +665,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请求体不是 JSON")
 		return
 	}
+	req.IdempotencyKey = strings.TrimSpace(req.IdempotencyKey)
 	to := strings.TrimSpace(req.To)
 	if to == "" {
 		to = "commander"
@@ -686,7 +688,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		projectID = s.Project.ID
 	}
 	idem := func(suffix string) string {
-		if req.IdempotencyKey == "" {
+		if strings.TrimSpace(req.IdempotencyKey) == "" {
 			return ""
 		}
 		return req.IdempotencyKey + ":" + suffix
@@ -694,7 +696,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 
 	commanderMsg, err := s.sendOutgoing(r.Context(), outgoingMessage{
 		To: collab.CommanderID, From: collab.OperatorID, Kind: "say", Text: text,
-		EventID: messageEventID("chat\x00" + projectID + "\x00commander\x00" + idem("commander")),
+		EventID: conditionalMessageEventID(req.IdempotencyKey, "chat\x00"+projectID+"\x00commander\x00"+idem("commander")),
 	})
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
@@ -736,7 +738,7 @@ func (s *Server) chatToExecutors(ctx context.Context, text, projectID, idemBase 
 		}
 		msg, err := s.sendOutgoing(ctx, outgoingMessage{
 			To: collab.ParticipantID(in.ID), From: collab.OperatorID, Kind: "say", Text: text,
-			EventID: messageEventID("chat\x00" + projectID + "\x00" + in.ID + "\x00" + key),
+			EventID: conditionalMessageEventID(idemBase, "chat\x00"+projectID+"\x00"+in.ID+"\x00"+key),
 		})
 		if err != nil {
 			item.Reason = err.Error()
@@ -808,7 +810,11 @@ func (s *Server) StartRunFor(id, dispatchedBy string) (string, error) {
 func (s *Server) startRunAfterInterruption(id, autoRedispatchedFrom, dispatchedBy string, allowParked bool) (string, error) {
 	start := func(prompt, continuedFrom string, resume bool) (string, error) {
 		if autoRedispatchedFrom != "" {
-			return s.Lifecycle.StartAutoRedispatch(id, prompt, continuedFrom, resume, resume, autoRedispatchedFrom)
+			runID, err := s.Lifecycle.StartAutoRedispatch(id, prompt, continuedFrom, resume, resume, autoRedispatchedFrom)
+			if err == nil {
+				s.clearDispatchFailure(id)
+			}
+			return runID, err
 		}
 		if allowParked {
 			return s.startRunOwned(id, prompt, continuedFrom, resume, resume, "", dispatchedBy, true)
@@ -875,11 +881,19 @@ func (s *Server) startRunWithDispatcherAllowParked(id, prompt, continuedFrom str
 }
 
 func (s *Server) startRunWithLead(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool) (string, error) {
-	return s.Lifecycle.StartWithLead(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, "")
+	runID, err := s.Lifecycle.StartWithLead(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, "")
+	if err == nil {
+		s.clearDispatchFailure(id)
+	}
+	return runID, err
 }
 
 func (s *Server) startRunWithLeadAllowParked(id, prompt, lead, leadActor, dispatchedBy, continuedFrom string, resume, keepPrompt bool) (string, error) {
-	return s.Lifecycle.StartWithLeadAllowParked(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, "")
+	runID, err := s.Lifecycle.StartWithLeadAllowParked(id, prompt, lead, leadActor, dispatchedBy, continuedFrom, resume, keepPrompt, "")
+	if err == nil {
+		s.clearDispatchFailure(id)
+	}
+	return runID, err
 }
 
 func (s *Server) planRun(in model.Intent, continuedFrom string) (model.Run, string, error) {
@@ -909,16 +923,23 @@ func (s *Server) planRun(in model.Intent, continuedFrom string) (model.Run, stri
 }
 
 func (s *Server) startRunOwned(id, prompt, continuedFrom string, resume, keepPrompt bool, owner, dispatchedBy string, allowParked bool) (string, error) {
+	var runID string
+	var err error
 	if allowParked {
 		if dispatchedBy == "" {
-			return s.Lifecycle.StartAllowParked(id, prompt, continuedFrom, resume, keepPrompt, owner)
+			runID, err = s.Lifecycle.StartAllowParked(id, prompt, continuedFrom, resume, keepPrompt, owner)
+		} else {
+			runID, err = s.Lifecycle.StartDispatchedAllowParked(id, prompt, continuedFrom, resume, keepPrompt, owner, dispatchedBy)
 		}
-		return s.Lifecycle.StartDispatchedAllowParked(id, prompt, continuedFrom, resume, keepPrompt, owner, dispatchedBy)
+	} else if dispatchedBy == "" {
+		runID, err = s.Lifecycle.Start(id, prompt, continuedFrom, resume, keepPrompt, owner)
+	} else {
+		runID, err = s.Lifecycle.StartDispatched(id, prompt, continuedFrom, resume, keepPrompt, owner, dispatchedBy)
 	}
-	if dispatchedBy == "" {
-		return s.Lifecycle.Start(id, prompt, continuedFrom, resume, keepPrompt, owner)
+	if err == nil {
+		s.clearDispatchFailure(id)
 	}
-	return s.Lifecycle.StartDispatched(id, prompt, continuedFrom, resume, keepPrompt, owner, dispatchedBy)
+	return runID, err
 }
 
 var ErrNoSession = errors.New("意图没有可续的轨迹（没有 session.aop.jsonl，也没有 AOP 会话）")
@@ -1035,7 +1056,7 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 	if r, ok := s.Store.GetRun(in.RunID); !ok || r.Status != model.RunRunning {
 		return "", ErrNoSaySession
 	}
-	if _, ok := s.readSession(filepath.Join(s.CaseRoot, in.ID)); !ok {
+	if s.liveSession(in) == "" {
 		return "", ErrNoSaySession
 	}
 	body := annotateMessage(text, s.Store.Snapshot(), in, refs)
@@ -1043,13 +1064,16 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 	if key := strings.TrimSpace(idemKey); key != "" {
 		eventKey = "say\x00" + in.ID + "\x00" + from + "\x00" + key
 	}
-	msg, err := s.sendOutgoing(ctx, outgoingMessage{
+	msg, created, err := s.sendOutgoingWithStatus(ctx, outgoingMessage{
 		To: collab.ParticipantID(id), From: from, Kind: "say", Text: body,
 		EventID:  messageEventID(eventKey),
 		FactRefs: refs, Interrupt: interrupt,
 	})
 	if err != nil {
 		return "", err
+	}
+	if !created {
+		return msg.ID, nil
 	}
 	if _, err := s.Store.UpdateIntent(id, func(i *model.Intent) { i.SayCount++ }); err != nil {
 		log.Printf("say: 消息 %s 已写入 IOA，但计数失败：%v", msg.ID, err)
@@ -1163,18 +1187,13 @@ func (s *Server) Constraints() string {
 }
 
 func (s *Server) CommanderDocs() string {
-	scope, desc := s.projectDocuments()
+	task, constraints := s.projectDocuments()
 	var b strings.Builder
-	if desc != "" {
-		b.WriteString("## 约束\n" + desc + "\n\n")
+	if task != "" {
+		b.WriteString("## 任务文档\n" + task + "\n\n")
 	}
-	if scope != "" {
-		b.WriteString("## 起点\n" + scope + "\n\n")
-	}
-	if s.Store != nil {
-		if g, ok := s.currentGoalDocument(); ok && strings.TrimSpace(g.Statement) != "" {
-			b.WriteString("## 目标\n" + strings.TrimSpace(g.Statement) + "\n\n")
-		}
+	if constraints != "" {
+		b.WriteString("## 内置约束\n" + constraints + "\n\n")
 	}
 	return b.String()
 }
@@ -1187,25 +1206,43 @@ func (s *Server) SetProjectSettings(scope, description string) {
 }
 
 func (s *Server) scopeText() string {
-	scope, _ := s.projectDocuments()
-	return scope
+	task, _ := s.projectDocuments()
+	return task
 }
 
-func (s *Server) projectDocuments() (scope, constraints string) {
+func (s *Server) projectDocuments() (task, constraints string) {
 	s.settingsMu.RLock()
-	scope, constraints = s.Scope, s.Description
+	legacyScope, constraints := s.Scope, s.Description
 	s.settingsMu.RUnlock()
 	if s.Store != nil {
 		for _, doc := range s.Store.Documents() {
 			switch doc.Kind {
+			case store.DocumentTask:
+				task = doc.Text
 			case store.DocumentScope:
-				scope = doc.Text
+				if task == "" {
+					legacyScope = doc.Text
+				}
 			case store.DocumentConstraints:
 				constraints = doc.Text
 			}
 		}
+		if task == "" {
+			parts := make([]string, 0, 2)
+			if v := strings.TrimSpace(legacyScope); v != "" {
+				parts = append(parts, v)
+			}
+			if g, ok := s.currentGoalDocument(); ok {
+				if end := strings.TrimSpace(g.Statement); end != "" && end != strings.TrimSpace(legacyScope) {
+					parts = append(parts, end)
+				}
+			}
+			task = strings.Join(parts, "\n\n")
+		}
+	} else {
+		task = legacyScope
 	}
-	return strings.TrimSpace(scope), strings.TrimSpace(constraints)
+	return strings.TrimSpace(task), strings.TrimSpace(constraints)
 }
 
 func (s *Server) maxRunsLimit() int {
@@ -1274,6 +1311,8 @@ func (s *Server) parkIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAction("park", id, req.Reason)
+	s.clearDispatchFailure(id)
+	s.wakeAfterOperatorWrite(r, "intent")
 	if in.Status == model.StatusRunning {
 		writeJSON(w, 202, in)
 		return
@@ -1323,6 +1362,7 @@ func (s *Server) ParkIntentBy(id, reason, actor string) (model.Intent, error) {
 				in = after
 			} else {
 				after, _ := s.Store.GetIntent(id)
+				s.clearDispatchFailure(id)
 				return after, nil
 			}
 		}
@@ -1358,6 +1398,7 @@ func (s *Server) parkQuietIfCurrent(id string, in model.Intent, actor, reason st
 	if !applied {
 		return model.Intent{}, fmt.Errorf("意图 %s 已被派发、改写或结算：停放没有生效，刷新后再决定", id)
 	}
+	s.clearDispatchFailure(id)
 	return updated, nil
 }
 
@@ -1395,6 +1436,7 @@ func (s *Server) reopenIntent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, err.Error())
 		return
 	}
+	s.wakeAfterOperatorWrite(r, "intent")
 	writeJSON(w, 200, in)
 }
 
@@ -1411,7 +1453,11 @@ func (s *Server) ReopenIntent(id string) (model.Intent, error) {
 			return model.Intent{}, errors.New("上一轮还在运行：先 cancel，再 reopen")
 		}
 	}
-	return s.Store.ReopenIntent(id)
+	updated, err := s.Store.ReopenIntent(id)
+	if err == nil {
+		s.clearDispatchFailure(id)
+	}
+	return updated, err
 }
 
 type retryError struct {
@@ -1871,7 +1917,10 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	if len(gaps) > 0 {
 		s.noteDispatchGaps(runID, in.ID, gaps)
 	}
-	brief := s.Constraints()
+	// Every executor sees the same operator task document and built-in
+	// constraints as the commander. writeScope accepts the preformatted
+	// sections produced by CommanderDocs.
+	brief := s.CommanderDocs()
 	inputErr = publishRunInput(workDir, runID, db, brief, in.ID)
 	graphOK, focusOK := inputErr == nil, inputErr == nil
 	if inputErr != nil {
@@ -1977,7 +2026,8 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	if accessSection != "" {
 		s.NoteInjected(runID, "access", "", len(accessSection), "brief")
 	}
-	prompt += s.startupInbox(collab.ParticipantID(in.ID), runID, "", "")
+	inbox := s.startupInboxDetailed(collab.ParticipantID(in.ID), runID)
+	prompt += inbox.Text
 	if prompt != "" {
 		if _, err := s.Store.UpdateRun(runID, func(r *model.Run) {
 			r.BriefArchive = &model.BriefArchive{Status: model.BriefArchivePending, At: time.Now()}
@@ -2023,6 +2073,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	modelRecorded := false
 	waitReceived := false
 	var executionObserved atomic.Bool
+	var inboxCommitted atomic.Bool
 	stall := s.newRunStallDetector()
 	stopCleanup := s.startCleanupWindow(ctx, runID, in.ID, workDir)
 	defer stopCleanup()
@@ -2030,6 +2081,13 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	observeChild, clearLiveChildren := s.liveChildObserver(runID)
 	defer clearLiveChildren()
 	stopLine := s.newEvalStopLine(in, runID, workDir)
+	boundSession := ""
+	if resume {
+		if info, ok := aopexec.ReadSession(workDir); ok {
+			boundSession = info.Session
+		}
+	}
+	_ = aopexec.BindSession(workDir, runID, boundSession)
 	res, runErr := s.Exec.Run(ctx, executor.Request{
 		IntentID:   in.ID,
 		Prompt:     prompt,
@@ -2047,6 +2105,9 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 				waitReceived = true
 			}
 		}
+		if inboxDeliveryObserved(ev) && !inboxCommitted.Swap(true) {
+			s.commitInbox(inbox)
+		}
 		if ev.Kind == executor.KindToolCall || ev.Kind == executor.KindToolResult || ev.NativeOperation != nil {
 			executionObserved.Store(true)
 		}
@@ -2060,6 +2121,9 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			observeChild(ev)
 			s.Store.TouchRunEvent(runID, time.Now())
 			return
+		}
+		if ev.Kind == executor.KindSession && strings.TrimSpace(ev.SessionID) != "" {
+			_ = aopexec.BindSession(workDir, runID, strings.TrimSpace(ev.SessionID))
 		}
 		stopLine.observe(ev)
 		s.noteNativeSubagentUsage(runID, ev)
@@ -2081,6 +2145,9 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		}
 	})
 	s.persistSessionPointer(runID, workDir)
+	if !inboxCommitted.Swap(true) && (executionObserved.Load() || res.UsageRequests > 0) {
+		s.commitInbox(inbox)
+	}
 	if stop := stopLine.record(); stop != nil {
 		res.EvalStop = stop
 	}
@@ -2775,7 +2842,7 @@ func (s *Server) ReportScope() string {
 	var parts []string
 	scope, constraints := s.projectDocuments()
 	if scope != "" {
-		parts = append(parts, "## 起点\n"+scope)
+		parts = append(parts, "## 任务文档\n"+scope)
 	}
 	if constraints != "" {
 		parts = append(parts, "## 内置约束\n"+constraints)
@@ -3238,6 +3305,13 @@ func (s *Server) createGoal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ref != "" || runID != "" {
+		writeJSON(w, http.StatusGone, map[string]any{
+			"error": "目标定义已合并到任务文档：由操作员在 PUT /api/documents/task 修改，旧接口不再接受新的目标定义",
+			"code":  "goal_definition_retired",
+		})
+		return
+	}
 	coverage, err := store.NormalizeGoalCoverage(req.CoverageScope)
 	if err != nil {
 		writeErr(w, 400, err.Error())
@@ -3251,9 +3325,11 @@ func (s *Server) createGoal(w http.ResponseWriter, r *http.Request) {
 	if manifest != nil {
 		manifest.Revision = 1
 	}
+	_, _, hadOpenGoal := s.Store.CurrentGoal()
+	taskText := store.TaskTextForGoal(model.Goal{Statement: req.Statement, Start: req.Start})
 	g, err := s.Store.AddGoal(model.Goal{
-		Statement:        req.Statement,
-		Start:            req.Start,
+		Statement:        taskText,
+		Start:            "",
 		CoverageScope:    coverage,
 		CoverageManifest: manifest,
 		InstructionRef:   ref, CreatedByRun: runID,
@@ -3263,6 +3339,15 @@ func (s *Server) createGoal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	if _, _, err := s.Store.SyncTaskDocumentToCurrentGoal(documentAuthor(r)); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if !hadOpenGoal {
+		if _, _, ok := s.Store.CurrentGoal(); ok {
+			s.resumeCompletionStandbyAfterTaskEdit()
+		}
 	}
 	s.wakeAfterOperatorWrite(r, "goal")
 	writeJSON(w, 201, g)

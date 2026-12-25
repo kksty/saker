@@ -18,21 +18,15 @@ import type { DocumentKind, ProjectDocument } from '@/lib/types'
 
 export function Documents() {
   const documents = useLoad(api.documents, [])
-  const goals = useLoad(api.goals, [])
-  const openGoals = (goals.data ?? []).filter((goal) => !goal.closed && !goal.met)
   const byKind = documents.data?.documents
-  const otherOpenGoals = byKind?.goal && !goals.error && openGoals.some(g => g.id === byKind.goal?.goal_id)
-    ? openGoals.length - 1
-    : 0
   function refreshDocuments() {
     documents.reload()
-    goals.reload()
   }
 
   return (
     <Page
       title="项目文档"
-      subtitle="起点、终点、内置约束三份文档；模型每轮读当前版，正文变更后保留历史版本。"
+      subtitle="一份总任务文档与一份内置约束；指挥官和执行者每轮读当前版，正文变更后保留历史版本。"
     >
       {documents.error && (
         <Callout tone="destructive" className="mb-4">
@@ -40,7 +34,6 @@ export function Documents() {
           <Button size="xs" variant="outline" onClick={refreshDocuments}>重新读取</Button>
         </Callout>
       )}
-      {goals.error && <Callout tone="destructive">未收口目标数量没读到：{goals.error}</Callout>}
       <div className="mx-auto grid w-full max-w-[66rem] gap-4">
         {byKind && (
           <nav aria-label="文档目录" className="sticky top-0 z-10 flex flex-wrap gap-1.5 rounded-xl border border-hairline bg-card p-2">
@@ -60,7 +53,6 @@ export function Documents() {
             doc={byKind?.[kind]}
             documentsFailed={!!documents.error}
             loading={documents.loading && !documents.data}
-            otherOpenGoals={kind === 'goal' ? otherOpenGoals : 0}
             reload={refreshDocuments}
           />
         ))}
@@ -74,18 +66,16 @@ function DocumentCard({
   doc,
   documentsFailed,
   loading,
-  otherOpenGoals,
   reload,
 }: {
   kind: DocumentKind
   doc?: ProjectDocument
   documentsFailed: boolean
   loading: boolean
-  otherOpenGoals: number
   reload: () => void
 }) {
   const meta = DOCUMENT_META[kind]
-  const title = kind === 'goal' ? `${meta.title}（当前）` : meta.title
+  const title = meta.title
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [editBase, setEditBase] = useState<ProjectDocument>()
@@ -154,19 +144,8 @@ function DocumentCard({
       bodyClassName="space-y-3 p-4 sm:p-5"
     >
       <p className="text-caption text-ink-2">{meta.hint}</p>
-      {otherOpenGoals > 0 && (
-        <p className="text-xs leading-4 text-ink-3">
-          另有 {otherOpenGoals} 条未收口目标，不在此处编辑。
-          <a
-            href="?view=overview"
-            className="ml-1 text-ink-2 underline decoration-hairline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            去概览看
-          </a>
-        </p>
-      )}
       {!doc && !editing ? (
-        <p className="text-[12px] text-ink-3">{kind === 'goal' && !documentsFailed ? '当前没有未收口的目标。' : '这份文档没读到，刷新后再看。'}</p>
+        <p className="text-[12px] text-ink-3">{documentsFailed ? '这份文档没读到，刷新后再看。' : '这份文档暂时没有正文；刷新后再看。'}</p>
       ) : editing ? (
         <>
           {change && (
@@ -176,12 +155,6 @@ function DocumentCard({
                 <summary className="cursor-pointer">查看当前正文</summary>
                 <div className="saker-break mt-2 max-h-60 overflow-auto whitespace-pre-wrap">{doc.text || '（空白）'}</div>
               </details>}
-              {doc && editBase?.goal_id === doc.goal_id && (
-                <Button size="xs" variant="outline" disabled={busy} onClick={() => {
-                  setEditBase(doc)
-                  setError('')
-                }}>已核对，保留草稿并基于第 {doc.revision} 版编辑</Button>
-              )}
             </div>
           )}
           <Textarea
@@ -217,13 +190,12 @@ function DocumentCard({
           </div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
             <span>{documentRevisionNote(kind, doc)}</span>
-            {doc.goal_id && <span className="font-mono">目标 {doc.goal_id}</span>}
           </div>
         </>
       )}
 
       {showHistory && !editing && doc && (
-        <DocumentHistory key={JSON.stringify([kind, doc.goal_id, doc.revision])} kind={kind} doc={doc} reload={reload} />
+        <DocumentHistory key={JSON.stringify([kind, doc.revision])} kind={kind} doc={doc} reload={reload} />
       )}
     </Panel>
   )

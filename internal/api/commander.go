@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/decider"
 	"github.com/kksty/saker/internal/executor"
@@ -361,11 +363,19 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 	}
 	modelRecorded := false
 	stall := s.newRunStallDetector()
+	var inboxCommitted atomic.Bool
 	observeChild, clearLiveChildren := s.liveChildObserver(run.ID)
 	defer clearLiveChildren()
 	res, runErr := executor.Result{}, ctx.Err()
 	if runErr == nil {
 		s.appendEventLogged(run.ID, "input", map[string]any{"kind": "input", "at": time.Now(), "text": prompt, "prompt_section": "commander_round"})
+		boundSession := ""
+		if resume {
+			if info, ok := aopexec.ReadSession(workDir); ok {
+				boundSession = info.Session
+			}
+		}
+		_ = aopexec.BindSession(workDir, run.ID, boundSession)
 		res, runErr = s.Exec.Run(ctx, executor.Request{
 			Prompt:  prompt,
 			WorkDir: workDir,
@@ -373,6 +383,9 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 			Purpose: "commander",
 			Resume:  resume,
 		}, func(ev executor.Event) {
+			if inboxDeliveryObserved(ev) && !inboxCommitted.Swap(true) {
+				s.commitInbox(inbox)
+			}
 			s.markNativeSubagentObservation(run.ID, &ev)
 			if err := s.appendRunEvent(run.ID, ev); err != nil {
 				log.Printf("commander run %s: 写事件失败：%v", run.ID, err)
@@ -382,6 +395,9 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 				observeChild(ev)
 				s.Store.TouchRunEvent(run.ID, time.Now())
 				return
+			}
+			if ev.Kind == executor.KindSession && strings.TrimSpace(ev.SessionID) != "" {
+				_ = aopexec.BindSession(workDir, run.ID, strings.TrimSpace(ev.SessionID))
 			}
 			s.noteNativeSubagentUsage(run.ID, ev)
 			if !modelRecorded && ev.Kind == executor.KindSession && strings.TrimSpace(ev.Text) != "" {
@@ -405,6 +421,9 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 	}
 
 	observed = res
+	if !inboxCommitted.Swap(true) && res.UsageRequests > 0 {
+		s.commitInbox(inbox)
+	}
 	s.persistSessionPointer(run.ID, workDir)
 	res.LedgerRunID = run.ID
 	now := time.Now()

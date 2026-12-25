@@ -220,6 +220,8 @@ func parkedPremiseReady(in model.Intent, facts map[string]model.Fact) bool {
 
 func documentLabel(kind string) string {
 	switch kind {
+	case DocumentTask:
+		return "任务文档"
 	case DocumentScope:
 		return "起点"
 	case DocumentConstraints:

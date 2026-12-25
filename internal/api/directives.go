@@ -48,6 +48,7 @@ func (s *Server) operatorDirective(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON", "code": "directive_invalid"})
 		return
 	}
+	req.IdempotencyKey = strings.TrimSpace(req.IdempotencyKey)
 	text := strings.TrimSpace(req.Text)
 	if text == "" || len([]rune(text)) > maxDirectiveRunes {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("下发正文必须是 1–%d 字", maxDirectiveRunes), "code": "directive_invalid"})
@@ -140,7 +141,7 @@ func (s *Server) writeDirectiveMessageError(w http.ResponseWriter, _ string, err
 func (s *Server) writeCommanderDirective(w http.ResponseWriter, r *http.Request, text, idem string) {
 	msg, err := s.sendOutgoing(r.Context(), outgoingMessage{
 		To: collab.CommanderID, From: collab.OperatorID, Kind: "directive", Text: text,
-		EventID: messageEventID("directive\x00" + s.projectID() + "\x00commander\x00" + idem),
+		EventID: conditionalMessageEventID(idem, "directive\x00"+s.projectID()+"\x00commander\x00"+idem),
 	})
 	if err != nil {
 		s.writeDirectiveMessageError(w, collab.CommanderID, err)
@@ -162,7 +163,7 @@ func (s *Server) writeIntentDirective(w http.ResponseWriter, r *http.Request, te
 	}
 	msg, err := s.sendOutgoing(r.Context(), outgoingMessage{
 		To: collab.ParticipantID(target.ID), From: collab.OperatorID, Kind: "directive", Text: text,
-		EventID: messageEventID("directive\x00" + s.projectID() + "\x00" + target.ID + "\x00" + idem),
+		EventID: conditionalMessageEventID(idem, "directive\x00"+s.projectID()+"\x00"+target.ID+"\x00"+idem),
 	})
 	if err != nil {
 		s.writeDirectiveMessageError(w, collab.ParticipantID(target.ID), err)
@@ -187,6 +188,7 @@ func (s *Server) escalateDirectionDirective(ctx context.Context, target model.In
 		Text:      "操作员给意图 " + target.ID + " 直发了一条消息（" + src.ID + "），原文：\n" + src.Text,
 		EventID:   messageEventID("escalation\x00" + s.projectID() + "\x00" + src.ID),
 		InReplyTo: src.ID,
+		ReplyTo:   src.DeliveryID,
 	})
 }
 

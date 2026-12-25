@@ -1012,6 +1012,11 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 
 	if r.DispatchReady != nil {
 		if err := r.DispatchReady(); err != nil {
+			r.mu.Lock()
+			r.retryFailures++
+			r.retryAfter = r.clock().Add(retryBackoff(r.retryFailures, r.RetryBase, r.heartbeatInterval()))
+			r.retryPending = true
+			r.mu.Unlock()
 			r.setActivity("blocked", err.Error())
 			return nil
 		}
@@ -1029,24 +1034,26 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	d := &Decision{At: time.Now(), Round: r.round, Wake: wake, Digest: digest,
 		Attention: attention.Reasons, AttentionThrough: attention.Through}
 	heartbeat := len(d.Attention) == 0
-	if len(d.Attention) == 0 {
-		code, detail := "supervision", "需要检查未被局部承接的运行状态"
-		if force {
-			code, detail = "explicit_wake", "操作员明确请求一次全局判断"
-			switch wake {
-			case wakeHandoffContinue:
-				code, detail = "handoff_continue", "交接轮已写回笔记，下一轮会核对笔记与当前账本"
-			case wakeRestart:
-				code, detail = "restart_recovery", "控制面重启后自动恢复：核对断点与当前账本后继续"
-			case wakeDeadline:
-				code, detail = "commander_deadline", deadlineDetail
-			case wakeRetry:
-				code, detail = "retry", "上一轮判断没有完成交付，退避后自动重试"
-			case wakeDispatchFailed:
-				code, detail = "dispatch_failed", "一次自动派发未能启动，需要判断重试、换节点或停放"
-			}
+	code, detail := "supervision", "需要检查未被局部承接的运行状态"
+	if force {
+		code, detail = "explicit_wake", "操作员明确请求一次全局判断"
+		switch wake {
+		case wakeHandoffContinue:
+			code, detail = "handoff_continue", "交接轮已写回笔记，下一轮会核对笔记与当前账本"
+		case wakeRestart:
+			code, detail = "restart_recovery", "控制面重启后自动恢复：核对断点与当前账本后继续"
+		case wakeDeadline:
+			code, detail = "commander_deadline", deadlineDetail
+		case wakeRetry:
+			code, detail = "retry", "上一轮判断没有完成交付，退避后自动重试"
+		case wakeDispatchFailed:
+			code, detail = "dispatch_failed", "一次自动派发未能启动，需要判断重试、换节点或停放"
 		}
+	}
+	if len(d.Attention) == 0 {
 		d.Attention = []store.AttentionReason{{Code: code, Kind: "control", Detail: detail}}
+	} else if force && (wake == wakeDispatchFailed || wake == wakeDeadline || wake == wakeRetry) {
+		d.Attention = append(d.Attention, store.AttentionReason{Code: code, Kind: "control", Detail: detail})
 	}
 	r.mu.Unlock()
 	r.setActivity("board", "读图谱，整理本轮输入")

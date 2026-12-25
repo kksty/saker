@@ -21,13 +21,16 @@ import { PROJECT_SCENARIOS, scenarioPreset, type ProjectScenario } from '@/lib/p
 import { durationLabel } from '@/lib/settings'
 import type { CreateProjectOptions } from '@/lib/types'
 
-type RequiredField = 'name' | 'start' | 'end'
+type RequiredField = 'name' | 'task'
 
 const REQUIRED_FIELDS: { field: RequiredField; message: string }[] = [
   { field: 'name', message: '项目名称不能为空：请填写一个显示名（不能用空白）。' },
-  { field: 'start', message: '先写起点：它是项目简报，统领授权范围与已知状态。' },
-  { field: 'end', message: '终点必填：它要能判断这次测试是否完成。' },
+  { field: 'task', message: '请写任务文档：把授权范围、已知条件和要取得的战果写在一起。' },
 ]
+
+function presetTask(preset: { start: string; statement: string }): string {
+  return [preset.start, preset.statement].filter(Boolean).join('\n\n')
+}
 
 export function NewProjectDialog({
   open,
@@ -39,8 +42,7 @@ export function NewProjectDialog({
   onCreated?: () => void
 }) {
   const [projectName, setProjectName] = useState('')
-  const [start, setStart] = useState('')
-  const [end, setEnd] = useState('')
+  const [task, setTask] = useState('')
   const [constraintsOn, setConstraintsOn] = useState(true)
   const [constraints, setConstraints] = useState(DEFAULT_PROJECT_CONSTRAINTS)
   const [scenarioID, setScenarioID] = useState<string | null>(null)
@@ -54,8 +56,7 @@ export function NewProjectDialog({
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RequiredField, string>>>({})
   const nameRef = useRef<HTMLInputElement>(null)
-  const startRef = useRef<HTMLTextAreaElement>(null)
-  const endRef = useRef<HTMLTextAreaElement>(null)
+  const taskRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (open) {
@@ -66,27 +67,28 @@ export function NewProjectDialog({
   }, [open])
 
   const constraintsEdited = constraints !== DEFAULT_PROJECT_CONSTRAINTS
+  const recommendedMin = index.data?.recommended_min_concurrency ?? 3
+  const workerCap = index.data?.max_workers ?? 0
+  const effectiveConcurrency = maxRuns.trim() === '' ? instanceMaxRuns : Number(maxRuns)
 
   const activeScenario = scenarioID ? PROJECT_SCENARIOS.find((scenario) => {
     if (scenario.id !== scenarioID) return false
     const preset = scenarioPreset(scenario)
-    return Boolean(preset) && start === preset!.start && end === preset!.statement
+    return Boolean(preset) && task === presetTask(preset!)
   }) : undefined
 
   function applyScenario(scenario: ProjectScenario) {
     if (activeScenario?.id === scenario.id) {
       setScenarioID(null)
-      setStart('')
-      setEnd('')
-      setFieldErrors((current) => ({ ...current, start: undefined, end: undefined }))
+      setTask('')
+      setFieldErrors((current) => ({ ...current, task: undefined }))
       return
     }
     const preset = scenarioPreset(scenario)
     if (!preset) return
     setScenarioID(scenario.id)
-    setStart(preset.start)
-    setEnd(preset.statement)
-    setFieldErrors((current) => ({ ...current, start: undefined, end: undefined }))
+    setTask(presetTask(preset))
+    setFieldErrors((current) => ({ ...current, task: undefined }))
   }
 
   function toggleConstraints(on: boolean) {
@@ -96,8 +98,7 @@ export function NewProjectDialog({
 
   function firstProblem(): { field: RequiredField; message: string } | null {
     if (!projectName.trim()) return REQUIRED_FIELDS[0]
-    if (!start.trim()) return REQUIRED_FIELDS[1]
-    if (!end.trim()) return REQUIRED_FIELDS[2]
+    if (!task.trim()) return REQUIRED_FIELDS[1]
     return null
   }
 
@@ -107,13 +108,12 @@ export function NewProjectDialog({
     if (problem) {
       const next: Partial<Record<RequiredField, string>> = {}
       for (const rule of REQUIRED_FIELDS) {
-        if (rule.field === 'name' ? !projectName.trim() : rule.field === 'start' ? !start.trim() : !end.trim()) next[rule.field] = rule.message
+        if (rule.field === 'name' ? !projectName.trim() : !task.trim()) next[rule.field] = rule.message
       }
       setFieldErrors(next)
       setError(problem.message)
       if (problem.field === 'name') nameRef.current?.focus()
-      else if (problem.field === 'start') startRef.current?.focus()
-      else endRef.current?.focus()
+      else taskRef.current?.focus()
       return
     }
     setFieldErrors({})
@@ -132,14 +132,12 @@ export function NewProjectDialog({
       if (roundTimeout.trim()) options.round_timeout = roundTimeout.trim()
       const created = await api.createProject(
         projectName.trim(),
-        start.trim(),
-        end.trim(),
+        task.trim(),
         projectDescriptionDraft(constraintsOn, constraints),
         options,
       )
       setProjectName('')
-      setStart('')
-      setEnd('')
+      setTask('')
       setScenarioID(null)
       setConstraintsOn(true)
       setConstraints(DEFAULT_PROJECT_CONSTRAINTS)
@@ -164,7 +162,7 @@ export function NewProjectDialog({
         </DialogHeader>
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <DialogDescription>
-            项目名称 + 起点 + 终点：起点写现在的授权范围与已知状态（成为项目简报），终点写这次要做到的可判真假状态（成为项目唯一目标）。名称只是显示名：目录使用稳定的短 ID（p-xxxxxxxx），之后改名不会改路径。内置约束文档随项目附带，可以编辑或取消。
+            项目名称 + 任务文档：一份文档把授权范围、已知条件、要取得的战果与验收口径自然写在一起。指挥官与执行者每轮读同一份原文，据此判断目标是否达成。内置约束文档单独随项目附带，可以编辑或取消。
           </DialogDescription>
           <fieldset className="min-w-0 space-y-1.5">
             <legend className="mb-1.5 text-caption font-medium text-ink-2">场景（可选）</legend>
@@ -184,7 +182,7 @@ export function NewProjectDialog({
               ))}
             </div>
             <p className="text-[11px] leading-4 text-ink-3">
-              选中一次只填起点与终点：不生成或改写内置约束，不改授权范围，也不改暂停语义。
+              选中一次只改写任务文档：填入该场景的已知起点与战果，不生成或改写内置约束，也不改暂停语义。
             </p>
           </fieldset>
 
@@ -207,40 +205,22 @@ export function NewProjectDialog({
           </Field>
 
           <Field
-            label="起点（必填）"
-            hint={fieldErrors.start ? undefined : '授权范围、已知资产、背景与已经确认的部分；这段话会作为项目简报原样交给指挥官与执行者。'}
+            label="任务文档（必填）"
+            hint={fieldErrors.task ? undefined : '把授权范围、目标资产、已知条件、要取得的战果和怎样算完成写在一起。它会原样交给指挥官与执行者。'}
           >
             <Textarea
-              ref={startRef}
-              rows={4}
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
+              ref={taskRef}
+              rows={7}
+              value={task}
+              onChange={(e) => setTask(e.target.value)}
               required
-              aria-invalid={fieldErrors.start ? true : undefined} data-user-invalid={(fieldErrors.start ? true : undefined) ? 'true' : undefined}
-              aria-describedby={fieldErrors.start ? 'new-project-start-error' : undefined}
+              aria-invalid={fieldErrors.task ? true : undefined} data-user-invalid={(fieldErrors.task ? true : undefined) ? 'true' : undefined}
+              aria-describedby={fieldErrors.task ? 'new-project-task-error' : undefined}
               placeholder={
-                '例如：评估 example.com 的外网门户，起点是首页和登录口，已知一台测试账号；\n' +
-                '只在工作时间测试，不碰与门户无关的资产。'
+                '例如：对授权范围内的 example.com 外网门户开展红队测试。已知入口为首页与登录口，有一个测试账号；优先打通一条可复现的利用链，拿到 Shell 或等价管理员控制并留下原始证据。只在工作时间测试，不碰与门户无关的资产。'
               }
             />
-            {fieldErrors.start && <span id="new-project-start-error" className="block text-[11px] leading-4 text-destructive">{fieldErrors.start}</span>}
-          </Field>
-
-          <Field
-            label="终点（必填）"
-            hint={fieldErrors.end ? undefined : '这次测试要达成的最终状态，写成能判断真假的一句话；不会自动评分，由你（和指挥官）对照事实判断是否达成。'}
-          >
-            <Textarea
-              ref={endRef}
-              rows={3}
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-              required
-              aria-invalid={fieldErrors.end ? true : undefined} data-user-invalid={(fieldErrors.end ? true : undefined) ? 'true' : undefined}
-              aria-describedby={fieldErrors.end ? 'new-project-end-error' : undefined}
-              placeholder="例如：证明外网门户存在未授权访问或可复现的高危漏洞，并为每条结论留下可复核的原始证据"
-            />
-            {fieldErrors.end && <span id="new-project-end-error" className="block text-[11px] leading-4 text-destructive">{fieldErrors.end}</span>}
+            {fieldErrors.task && <span id="new-project-task-error" className="block text-[11px] leading-4 text-destructive">{fieldErrors.task}</span>}
           </Field>
 
           <div className="rounded-lg border border-hairline bg-surface-2/40">
@@ -255,7 +235,7 @@ export function NewProjectDialog({
                 className="min-w-0 flex-1 cursor-pointer text-[12px] leading-relaxed text-ink-2"
               >
                 <span className="block font-medium text-ink">内置约束文档（可编辑，可取消）</span>
-                约定测试范围、时间和目标数据保护，随项目进入派发与决策。可编辑或关闭；证据与结论的验收要求由账本与平台规则持续执行。
+                限定硬约束、清理要求和目标数据保护，随项目进入派发与决策。可编辑或关闭；范围、目标和验收口径写在任务文档里。
               </label>
             </div>
             {constraintsOn ? (
@@ -302,7 +282,7 @@ export function NewProjectDialog({
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
                   label="执行者并发"
-                  hint={`留空跟随实例（${instanceMaxRuns ?? '…'}）；0 表示不限`}
+                  hint={`留空跟随实例（${instanceMaxRuns ?? '…'}）；0 表示不限。推荐最低 ${recommendedMin} 并发，低于它独立分支会接近串行。`}
                   error={maxRunsError || undefined}
                 >
                   <Input
@@ -328,6 +308,16 @@ export function NewProjectDialog({
                   />
                 </Field>
               </div>
+              {effectiveConcurrency != null && effectiveConcurrency > 0 && effectiveConcurrency < recommendedMin && (
+                <p role="status" className="text-xs leading-4 text-warning">
+                  当前会以 {effectiveConcurrency} 并发起步，低于推荐的 {recommendedMin}；同机独立分支会接近串行。
+                </p>
+              )}
+              {workerCap > 0 && workerCap < recommendedMin && (
+                <p role="status" className="text-xs leading-4 text-warning">
+                  实例并发上限 {workerCap} 低于推荐最低 {recommendedMin}；所有项目共享这个上限，实际并行会受它约束。
+                </p>
+              )}
             </div>
           </div>
 

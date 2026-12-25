@@ -165,7 +165,7 @@ export function graphModelSignature(
     [
       project?.id ?? '',
       project?.name ?? '',
-      project?.scope ?? '',
+      project?.task ?? project?.scope ?? '',
       project?.description ?? '',
       project?.intents ?? 0,
       project?.facts ?? 0,

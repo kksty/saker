@@ -268,10 +268,8 @@ func (s *Server) participantViews() []participantView {
 		ID: collab.CommanderID, Kind: "commander", Title: "指挥官", Address: collab.CommanderID,
 		Contactable: true, Note: "可以直接发消息：正在跑的一轮经 IOA 送入，否则排队并在下一轮提示词里注入",
 	}
-	if _, live := s.liveCommanderRun(); live {
-		if sess, ok := aopexec.ReadSession(s.CommanderDir()); ok {
-			commander.Session = strings.TrimSpace(sess.Session)
-		}
+	if run, live := s.liveCommanderRun(); live {
+		commander.Session = sessionForLiveRun(s.CommanderDir(), run)
 	}
 	out := []participantView{commander}
 	latest := s.latestRuns()
@@ -409,7 +407,21 @@ func (s *Server) liveSession(in model.Intent) string {
 	if !ok || run.Status != model.RunRunning {
 		return ""
 	}
-	sess, ok := aopexec.ReadSession(filepath.Join(s.CaseRoot, in.ID))
+	return sessionForLiveRun(filepath.Join(s.CaseRoot, in.ID), run)
+}
+
+func sessionForLiveRun(workDir string, run model.Run) string {
+	sess, ok := aopexec.ReadSessionForRun(workDir, run.ID)
+	if !ok && strings.TrimSpace(run.SessionID) != "" {
+		// Runs written before session bindings existed can still prove
+		// ownership from the ledger's recorded session id.
+		if marker, markerOK := aopexec.ReadSession(workDir); markerOK && marker.Session == run.SessionID {
+			sess, ok = marker, true
+		}
+	}
+	if !ok && !run.StartedAt.IsZero() {
+		sess, ok = aopexec.ReadSessionFreshSince(workDir, run.StartedAt)
+	}
 	if !ok {
 		return ""
 	}

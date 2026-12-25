@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -286,5 +287,20 @@ func TestHostEnvDefaultsToolchainsToUTF8(t *testing.T) {
 	}
 	if strings.Count(joined, "PYTHONUTF8=") != 1 {
 		t.Fatalf("duplicate PYTHONUTF8 entries: %v", overridden)
+	}
+}
+
+func TestHostEnvDefaultsReadHelpToLayeredAndAllowsFullOverride(t *testing.T) {
+	t.Setenv("SAKER_READ_HELP", "")
+	if env := hostEnv(nil, ""); !slices.Contains(env, "SAKER_READ_HELP=layered") {
+		t.Fatalf("default read help = %v, want layered", env)
+	}
+	t.Setenv("SAKER_READ_HELP", "full")
+	if env := hostEnv(nil, ""); slices.Contains(env, "SAKER_READ_HELP=layered") {
+		t.Fatalf("an ambient explicit full was overwritten by layered: %v", env)
+	}
+	t.Setenv("SAKER_READ_HELP", "")
+	if env := hostEnv([]string{"SAKER_READ_HELP=full"}, ""); !slices.Contains(env, "SAKER_READ_HELP=full") || slices.Contains(env, "SAKER_READ_HELP=layered") {
+		t.Fatalf("an explicit model environment full was overwritten: %v", env)
 	}
 }

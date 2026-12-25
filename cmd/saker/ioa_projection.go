@@ -179,7 +179,12 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		}
 		if rec.Refs != nil && len(rec.Refs.Messages) > 0 {
 			pm.RefsMessages = append([]string(nil), rec.Refs.Messages...)
-			pm.InReplyTo = rec.Refs.Messages[0]
+			if pm.QuotedID == "" {
+				pm.InReplyTo = rec.Refs.Messages[0]
+			}
+		}
+		if pm.QuotedID != "" {
+			pm.InReplyTo = pm.QuotedID
 		}
 		pm.Replied = replied[rec.IOAMessageID]
 		if pm.To != "" && sessionLiveAt(k, rec.Envelope.Target.SessionID, rec.CreatedAt) {

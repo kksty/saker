@@ -107,7 +107,7 @@ func TestMissingSourceFactIsNotSilentlyIgnorable(t *testing.T) {
 	}
 }
 
-const expectedExecutorOpening = "你是执行者。下面的意图是发起者给出的下一步：它说明这一步要做什么、怎样算完成，不规定你怎么做。照做、改造、换路或上报由你按现场判断，平台不校验你是否照做；派发者附带的路线与步骤只是参考，不是完成条件。判断与理由写进交接。"
+var expectedExecutorOpening = taskSourceLine(model.Intent{}, "")
 
 func TestBuildPromptSections(t *testing.T) {
 	db := testDB()
@@ -126,14 +126,7 @@ func TestBuildPromptSections(t *testing.T) {
 		"10.0.0.5 开放 8080",
 		"tomcat 9.0.31",
 		"## 简报",
-		"已停放（不是待办；如需重开，交给指挥官）",
-		"测 SSRF",
-		"需要内网出口",
-		"上一轮运行失败（历史记录，不是结论；是否重走由本轮判断）",
-		"扫端口",
-		"没有记录原因",
-		"在跑的其他意图",
-		"测登录限速",
+		"任务文档是你的目标来源",
 		"10.0.0.0/24",
 		"## 本轮输入文件（只读）",
 		runInputFile,
@@ -157,8 +150,13 @@ func TestBuildPromptSections(t *testing.T) {
 			t.Errorf("worker brief leaked a global goal (%q):\n%s", unwanted, p)
 		}
 	}
-	if !strings.Contains(p, "项目终点目标由操作员定义") || !strings.Contains(p, "本轮的目标就是本意图及其「验收标准」") {
+	if !strings.Contains(p, "项目终点目标由操作员定义") || !strings.Contains(p, "本轮的目标就是本意图及其「验收标准」") || !strings.Contains(p, "任务文档是你的目标来源") {
 		t.Errorf("brief does not state the worker's own target boundary:\n%s", p)
+	}
+	for _, leaked := range []string{"测 SSRF", "需要内网出口", "扫端口", "没有记录原因", "在跑的其他意图", "测登录限速"} {
+		if strings.Contains(p, leaked) {
+			t.Errorf("unrelated other-intent list leaked into the executor brief (%q):\n%s", leaked, p)
+		}
 	}
 
 	for _, unwanted := range []string{"换入口、换工具", "neutron 模板"} {
@@ -494,7 +492,7 @@ func TestCommanderDocsCarryConstraintAndStart(t *testing.T) {
 		t.Fatalf("constraints = %q, want the document verbatim", got)
 	}
 	got := s.CommanderDocs()
-	for _, want := range []string{"## 约束\n不要动平台的数据", "## 起点\n10.0.0.0/24"} {
+	for _, want := range []string{"## 内置约束\n不要动平台的数据", "## 任务文档\n10.0.0.0/24"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("commander docs missing %q: %s", want, got)
 		}
@@ -797,7 +795,7 @@ func TestGraphPointerSpendsContextOnDemand(t *testing.T) {
 
 func TestTaskSourceLine(t *testing.T) {
 	const (
-		commanderExtra    = "该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官判断。"
+		commanderExtra    = "这个意图是当前攻击链上的一段，由指挥官基于任务文档和现场证据确定优先级"
 		authorizationNote = "授权来源"
 	)
 	const sourceTitle = "发现 /admin 的独立线索"
@@ -912,13 +910,12 @@ func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
 		"## 子任务\n",
 		"本轮工具面有 harness 原生 `subagent`，鼓励用",
 		"子任务的回答是材料，不是事实",
-		"在跑的其他意图（相关联的先分工，避免重复）：",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("brief missing %q:\n%s", want, p)
 		}
 	}
-	for _, gone := range []string{"## 子任务（可选）", "在跑的其他意图（避免重复）", "同机的先分工"} {
+	for _, gone := range []string{"## 子任务（可选）", "在跑的其他意图（避免重复）", "同机的先分工", "在跑的其他意图（相关联的先分工，避免重复）", "上一轮运行失败（历史记录"} {
 		if strings.Contains(p, gone) {
 			t.Fatalf("brief still carries the retired heading %q:\n%s", gone, p)
 		}
@@ -1018,12 +1015,12 @@ func TestContextFactsAreReadingChoicesNotPremises(t *testing.T) {
 	}
 }
 
-func TestParkedReasonSurvivesTheBriefClip(t *testing.T) {
+func TestParkedReasonStaysOutOfTheExecutorBrief(t *testing.T) {
 	db := testDB()
 	db.Intents[2].ParkReason = "测定完成：" + strings.Repeat("覆盖矩阵完整，", 6) + "run 末段因网关错误 failed，不再重开。"
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(p, "不再重开。") {
-		t.Fatalf("brief clipped the park decision:\n%s", p)
+	if strings.Contains(p, "不再重开。") || strings.Contains(p, "停 放") {
+		t.Fatalf("unrelated parked-intent history leaked into the executor brief:\n%s", p)
 	}
 }
 

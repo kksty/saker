@@ -55,7 +55,7 @@ test('a ledger refresh preserves an edited setting while updating untouched fiel
   assert.equal(merged.max_runs, '3', 'an unsaved value is never clobbered by polling')
 })
 
-test('creating a project sends the operator-defined start and end, with no quantified criterion', async () => {
+test('creating a project sends one operator-defined task document', async () => {
   const originalFetch = globalThis.fetch
   let sent: { url?: string; method?: string; body?: unknown } = {}
   globalThis.fetch = async (url, init) => {
@@ -72,16 +72,14 @@ test('creating a project sends the operator-defined start and end, with no quant
   try {
     const created = await api.createProject(
       '评估 example.com 的外网门户',
-      '起点：首页与登录口，已有一个测试账号',
-      '终点：证明存在未授权访问并留下原始响应',
+      '评估 example.com 的外网门户；首页与登录口已有一个测试账号，目标是证明未授权访问并留下原始响应。',
       '只读优先',
     )
     assert.equal(sent.url, '/api/projects')
     assert.equal(sent.method, 'POST')
     assert.deepEqual(sent.body, {
       name: '评估 example.com 的外网门户',
-      scope: '起点：首页与登录口，已有一个测试账号',
-      goal: '终点：证明存在未授权访问并留下原始响应',
+      task: '评估 example.com 的外网门户；首页与登录口已有一个测试账号，目标是证明未授权访问并留下原始响应。',
       description: '只读优先',
     })
     assert.ok(!('quantified_target' in (sent.body as Record<string, unknown>)))
@@ -134,31 +132,4 @@ test('no console page writes the brief or the constraint document through the pr
   const projects = readFileSync(join(root, 'views', 'Projects.tsx'), 'utf8')
   assert.match(projects, /\?view=docs/, 'the 起点/约束 dialog must link to the 约束 page')
   assert.doesNotMatch(projects, /saveScope/)
-})
-
-test('creating a goal sends the operator-defined start and end', async () => {
-  const originalFetch = globalThis.fetch
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: { location: { pathname: '/p/p_example/', search: '', hash: '' } },
-  })
-  let sent: { url?: string; method?: string; body?: unknown } = {}
-  globalThis.fetch = async (url, init) => {
-    sent = { url: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }
-    return new Response(
-      JSON.stringify({ id: 'g_1', statement: '终点', start: '起点', met: false, created_at: '2026-11-12T00:00:00Z' }),
-      { status: 201 },
-    )
-  }
-  try {
-    await api.createGoal('终点', '起点')
-    assert.equal(sent.url, '/p/p_example/api/goals')
-    assert.equal(sent.method, 'POST')
-    assert.deepEqual(sent.body, { statement: '终点', start: '起点' })
-  } finally {
-    globalThis.fetch = originalFetch
-    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
-    else Reflect.deleteProperty(globalThis, 'window')
-  }
 })

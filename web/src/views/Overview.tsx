@@ -1,7 +1,6 @@
 import { ProjectPhase } from '@/components/ProjectPhase'
 import { capacityReading } from '@/lib/dashboard'
 import { errorText } from '@/lib/error-text'
-import { GoalEditorDialog } from '@/components/GoalEditorDialog'
 import { useSessionState } from '@/lib/session-state'
 import { SealGoalDialog } from '@/components/SealGoalDialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -18,7 +17,6 @@ import {
   Inbox,
   Network,
   Play,
-  Plus,
   ScrollText,
   Send,
   Server,
@@ -41,7 +39,6 @@ import {
 import { cn } from '@cyber/theme'
 import { DetailSection, Page, Panel, pageGutter } from '@/components/Page'
 import { ChatComposer } from '@/components/ChatComposer'
-import { CreateGoalDialog } from '@/components/CreateGoalDialog'
 import { FreshnessPill } from '@/components/FreshnessPill'
 import { RetryIntentDialog } from '@/components/RetryIntentDialog'
 import { StopIntentButton } from '@/components/StopIntentButton'
@@ -126,8 +123,6 @@ export function Overview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshGoalsSeq])
 
-  const [newGoal, setNewGoal] = useState(false)
-  const [editingGoal,setEditingGoal]=useState<Goal|null>(null)
   const [diagnosticsOpen,setDiagnosticsOpen]=useSessionState('overview.diagnostics',false)
   const [metGoal, setMetGoal] = useState<Goal | null>(null)
   const [starting, setStarting] = useState(false)
@@ -172,7 +167,7 @@ export function Overview({
   }
 
   const dataError = goals.error || runs.error || nodes.error
-  const scope = project?.scope?.trim() || '未指定——按操作员当前有效指令与项目授权口径执行，执行者不自行扩大目标'
+  const scope = project?.task?.trim() || project?.scope?.trim() || '未指定——按操作员当前有效指令与项目授权口径执行，执行者不自行扩大目标'
 
   return (
     <Page
@@ -195,9 +190,6 @@ export function Overview({
             <a href={`/p/${encodeURIComponent(current)}/wall`} target="_blank" rel="noreferrer" title="作战大屏（新标签页打开）">
               大屏
             </a>
-          </Button>
-          <Button size="sm" className="gap-1.5" onClick={() => setNewGoal(true)}>
-            <Flag className="h-3.5 w-3.5" /> 新建目标
           </Button>
         </>
       }
@@ -288,14 +280,13 @@ export function Overview({
           <div className="min-h-0 flex-1">
             <Onboarding
               project={project}
-              scope={project?.scope ?? ''}
+              scope={project?.task ?? project?.scope ?? ''}
               bound={bound}
               defaultNode={defaultNode}
               deciderPaused={Boolean(decider?.paused)}
               canStart={canStart}
               starting={starting}
               onStart={startRound}
-              onNewGoal={() => setNewGoal(true)}
               onNavigate={onNavigate}
             />
           </div>
@@ -308,11 +299,10 @@ export function Overview({
                 <GoalsPanel
                   goals={openGoals}
                   paused={paused}
-                  onEdit={setEditingGoal}
-                  onNew={() => setNewGoal(true)}
                   onPick={setMetGoal}
                   onOpenNode={onOpenNode}
                   onOpenFact={onOpenFact}
+                  onNavigate={onNavigate}
                   className="max-h-[28rem]"
                 />
                 <FrontierPanel
@@ -355,8 +345,8 @@ export function Overview({
               <div className="space-y-4 border-t border-hairline p-4">
                 <details className="saker-inset rounded-lg" data-testid="overview-brief">
                   <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12px] font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden [&[open]>svg]:rotate-180">
-                    <ScrollText className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" /> 项目简报
-                    <span className="ml-auto text-xs font-normal text-ink-3">当前口径，可动态补充</span>
+                    <ScrollText className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" /> 任务文档
+                    <span className="ml-auto text-xs font-normal text-ink-3">范围、目标与验收口径</span>
                   </summary>
                   <p className="saker-break max-h-48 overflow-y-auto whitespace-pre-wrap px-3 pb-3 text-[12.5px] leading-relaxed text-ink-2">
                     {scope}
@@ -426,8 +416,6 @@ export function Overview({
         )}
       </div>
 
-      <GoalEditorDialog goal={editingGoal} onClose={()=>setEditingGoal(null)} onSaved={refreshAll} />
-      <CreateGoalDialog open={newGoal} onOpenChange={setNewGoal} onCreated={refreshAll} />
 
       <SealGoalDialog goal={metGoal} open={!!metGoal} paused={paused}
         onOpenChange={(next) => { if (!next) setMetGoal(null) }}
@@ -480,7 +468,10 @@ function KeyMetrics({
 }) {
   const pending = pendingCount(board.intents.pending, board.intents.stopped)
   const issues = frontier.filter(hasFrontierIssue).length
-  const { limit, running, free } = capacityReading(board, project)
+  const capacity = capacityReading(board, project)
+  const { limit, running, free } = capacity
+  const instanceLimit = capacity.instance_limit
+  const instanceRunning = capacity.instance_running
   const issueMetric = (
     <StatTile
       size="lg"
@@ -526,7 +517,9 @@ function KeyMetrics({
             </>
           }
           tone={running > 0 ? 'default' : 'muted'}
-          hint={limit == null ? '并发上限未读取' : free == null ? '当前 / 并发上限' : `剩余 ${fmtInt(free)} 个并发名额`}
+          hint={limit == null ? '并发上限未读取' : (
+            free == null ? '当前 / 并发上限' : `可派发 ${fmtInt(free)} 个并发名额`
+          ) + (instanceLimit != null && instanceLimit > 0 ? `；实例并发 ${fmtInt(instanceRunning ?? 0)}/${fmtInt(instanceLimit)}` : '')}
         />
       </div>
       { }
@@ -1154,32 +1147,25 @@ function GuardPanel({
 function GoalsPanel({
   goals,
   paused,
-  onEdit,
-  onNew,
   onPick,
   onOpenNode,
   onOpenFact,
+  onNavigate,
   className,
   style,
 }: {
   goals: Goal[]
   paused: boolean
-  onEdit: (g: Goal) => void
-  onNew: () => void
   onPick: (g: Goal) => void
   onOpenNode?: (graphNodeID: string) => void
   onOpenFact?: (factID: string) => void
+  onNavigate?: (view: string) => void
   className?: string
   style?: React.CSSProperties
 }) {
   return (
     <Panel
       title={<PanelTitle icon={Flag}>目标进度</PanelTitle>}
-      extra={
-        <Button size="xs" variant="ghost" onClick={onNew}>
-          <Plus className="h-3.5 w-3.5" /> 新建
-        </Button>
-      }
       className={'flex min-h-0 flex-col ' + (className ?? '')}
       style={style}
       bodyClassName="min-h-0 flex-1 overflow-y-auto p-0"
@@ -1188,19 +1174,13 @@ function GoalsPanel({
         <EmptyState
           compact
           icon={Flag}
-          title="还没有目标"
-          description="目标由你定义：先写起点和终点；也可以先开跑，指挥官按简报推进，等你补充终点。达成必须挂真实证据。"
-          action={
-            <Button size="xs" variant="outline" onClick={onNew}>
-              新建目标
-            </Button>
-          }
+          title="还没有未收口的目标"
+          description="任务文档是唯一的目标来源：在「项目文档」页写清任务和验收口径，指挥官与执行者会据此推进；盖章必须挂真实证据。"
         />
       ) : (
         <ul className="divide-y divide-hairline/70">
           {goals.map((g) => (
             <li key={g.id} className="saker-hover-row px-3 py-3">
-              <Button size="xs" variant="ghost" className="float-right" onClick={()=>onEdit(g)}>管理</Button>
               {g.closed && <p className="text-xs text-ink-3">关闭原因：{g.closed_reason}</p>}
               <div className="flex items-start gap-2.5">
                 <span className="mt-0.5 shrink-0">
@@ -1213,7 +1193,7 @@ function GoalsPanel({
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="saker-reading-copy line-clamp-2 text-[12.5px] font-medium leading-relaxed text-ink">{g.statement}</div>
+                  <div className="saker-reading-copy line-clamp-2 text-[12.5px] font-medium leading-relaxed text-ink" title={g.statement}>{g.statement}</div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {g.receipt_stale ? (
                       <span data-testid="overview-goal-receipt-stale">
@@ -1239,9 +1219,6 @@ function GoalsPanel({
                         </button>
                       ) : <span key={factID} className="font-mono">{factID}</span>)}
                     </div>
-                  )}
-                  {g.start && (
-                    <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-3" title={g.start}>起点：{g.start}</div>
                   )}
                   { }
                   {g.met && (
@@ -1292,6 +1269,13 @@ function GoalsPanel({
                       )}
                     </div>
                   )}
+                  <button
+                    type="button"
+                    className="mt-1.5 text-[11px] text-ink-3 underline-offset-2 hover:text-ink hover:underline"
+                    onClick={() => onNavigate?.('docs')}
+                  >
+                    查看任务文档与完整验收口径 →
+                  </button>
                 </div>
                 {!g.closed && !g.met && (
                   <Button
@@ -1753,7 +1737,6 @@ function Onboarding({
   canStart,
   starting,
   onStart,
-  onNewGoal,
   onNavigate,
 }: {
   project?: ProjectInfo
@@ -1764,7 +1747,6 @@ function Onboarding({
   canStart: boolean
   starting: boolean
   onStart: () => void
-  onNewGoal: () => void
   onNavigate?: (view: string) => void
 }) {
   return (
@@ -1773,28 +1755,28 @@ function Onboarding({
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] saker-nums text-primary">1</span>
-            写项目简报
+            写任务文档
           </div>
           <p className="text-[12px] leading-relaxed text-ink-2">
-            目标与起点、已知资产、时间窗口与禁止动作。简报和内置约束会原样进入每次派发和决策：测试中新增或移除的资产，直接用「通信」页补充，不必回来改这里。
+            授权范围、目标资产、已知条件、时间窗口、要取得的战果与验收口径写在同一份任务文档里；任务文档和内置约束会原样进入每次派发和决策。
           </p>
           <div className="saker-inset saker-break rounded-lg px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-3">
             {scope || '未指定'}
           </div>
-          <Button size="xs" variant="ghost" onClick={() => window.location.assign('/g/?view=projects')}>
-            去改项目简报
+          <Button size="xs" variant="ghost" onClick={() => window.location.assign(`/p/${encodeURIComponent(project?.id ?? '')}/?view=docs`)}>
+            去改任务文档
           </Button>
         </div>
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] saker-nums text-primary">2</span>
-            目标（可先不定）
+            写清目标与验收
           </div>
           <p className="text-[12px] leading-relaxed text-ink-2">
-            可以先不写目标：开跑后指挥官会按项目简报推进；目标由你在新建项目或「新建目标」里定义（起点 + 终点），达成必须挂真实证据。
+            目标、授权范围、已知条件都写在同一份任务文档里；指挥官与执行者每轮读同一版原文，自己判断目标是否达成。达成盖章必须挂真实证据。
           </p>
-          <Button size="xs" variant="outline" onClick={onNewGoal}>
-            <Flag className="h-3.5 w-3.5" /> 新建目标
+          <Button size="xs" variant="outline" onClick={() => window.location.assign(`/p/${encodeURIComponent(project?.id ?? '')}/?view=docs`)}>
+            查看任务文档
           </Button>
         </div>
         <div className="min-w-0 space-y-2.5">
@@ -1824,7 +1806,7 @@ function Onboarding({
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-4 text-[12px] text-ink-2">
         <Play className="h-3.5 w-3.5 text-ink-3" />
-        写清项目简报（起点）、启用执行节点就能开跑；终点由你在新建项目或「新建目标」里定义。
+        写清任务文档、启用执行节点就能开跑；目标和验收口径由文档与账本事实共同核对。
         <Button
           size="sm"
           className="ml-auto"

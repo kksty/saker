@@ -272,9 +272,10 @@ func (s *Server) appendGoalAndContinue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	taskText := store.TaskTextForGoal(model.Goal{Statement: req.Statement, Start: req.Start})
 	goal, created, err := s.Store.AddGoalIdempotent(model.Goal{
-		Statement:        req.Statement,
-		Start:            req.Start,
+		Statement:        taskText,
+		Start:            "",
 		QuantifiedTarget: req.QuantifiedTarget,
 		IdempotencyKey:   req.IdempotencyKey,
 		UpdatedBy:        documentAuthor(r),
@@ -294,6 +295,11 @@ func (s *Server) appendGoalAndContinue(w http.ResponseWriter, r *http.Request) {
 			text += "（" + req.Note + "）"
 		}
 		s.recordAction("goal", goal.ID, text)
+	}
+	if _, _, err := s.Store.SyncTaskDocumentToCurrentGoal(documentAuthor(r)); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error": "目标已追加，但同步任务文档失败：" + err.Error(), "code": "task_sync_failed", "retryable": true})
+		return
 	}
 
 	current := s.projectStateLocked()

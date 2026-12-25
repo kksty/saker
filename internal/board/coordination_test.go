@@ -120,6 +120,28 @@ func TestEntityOccupancyUsesRecordedRefsAndReportsUnknown(t *testing.T) {
 	}
 }
 
+func TestEntityOccupancyUsesMountedFactWhenInterestRefsAreEmpty(t *testing.T) {
+	const entity = "host:10.0.0.5"
+	db := store.DB{
+		Facts: []model.Fact{{ID: "f_host", Kind: "host", Title: entity, EntityRef: entity}},
+		Intents: []model.Intent{{
+			ID: "in_mounted", Title: "验证服务路径", Status: model.StatusRunning,
+			FromFactIDs: []string{"f_host"},
+		}},
+	}
+	c := BuildFromDB(db, 20).Coordination
+	if c == nil {
+		t.Fatal("no coordination projection")
+	}
+	if c.RunningWithoutEntityCount != 0 {
+		t.Fatalf("mounted target was reported as unknown: %+v", c)
+	}
+	row := entityRow(t, c, entity)
+	if row.Running != 1 || len(row.RunningIntents) != 1 || row.RunningIntents[0] != "in_mounted" {
+		t.Fatalf("coordination missed the mounted fact entity: %+v", row)
+	}
+}
+
 func TestCoordinationIsBoundedAndKeepsItsTotal(t *testing.T) {
 	db := store.DB{}
 	base := time.Date(2026, 12, 3, 18, 0, 0, 0, time.UTC)

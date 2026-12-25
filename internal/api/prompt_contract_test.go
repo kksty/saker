@@ -21,12 +21,22 @@ func readSkillAsset(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatalf("read skill %s: %v", name, err)
 	}
-	if name == "commander" {
-		ref, err := os.ReadFile(filepath.Join("..", "skills", "assets", name, "reference.md"))
+	dir := filepath.Dir(path)
+	if err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			t.Fatalf("read skill reference %s: %v", name, err)
+			return err
+		}
+		if d.IsDir() || p == path || !strings.HasSuffix(p, ".md") {
+			return nil
+		}
+		ref, err := os.ReadFile(p)
+		if err != nil {
+			return err
 		}
 		b = append(append(b, '\n'), ref...)
+		return nil
+	}); err != nil {
+		t.Fatalf("read skill references %s: %v", name, err)
 	}
 	return string(b)
 }
@@ -338,7 +348,7 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 		"验收标准标记",
 		runInputFile,
 		"## 纪律",
-		"先分清是这条打法不行还是这个意图不可达",
+		"分清是载荷、前置条件还是目标不可达",
 		"## 事实写入",
 		"声明字段清单如下",
 	} {
@@ -361,7 +371,7 @@ func TestSlimBriefKeepsHardConstraints(t *testing.T) {
 	}
 }
 
-func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
+func TestExecutorBriefOmitsOtherParkedIntents(t *testing.T) {
 	db := store.DB{Intents: []model.Intent{{ID: "in_x", Title: "当前"}}}
 	for i := 0; i < maxBriefItems+5; i++ {
 		db.Intents = append(db.Intents, model.Intent{
@@ -369,11 +379,11 @@ func TestTruncatedBriefListsPointAtTheirSource(t *testing.T) {
 		})
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
-	if !strings.Contains(p, "清单已截断") || !strings.Contains(p, "GET $SAKER_BATTLE/intents") {
-		t.Fatalf("truncated list has no stable pointer:\n%s", p)
+	if strings.Contains(p, "停放意图") {
+		t.Fatalf("unrelated parked intents leaked into the executor brief:\n%s", p)
 	}
-	if strings.Contains(p, "…（清单已截断）\n") {
-		t.Fatal("truncated list still ends without a pointer")
+	if !strings.Contains(p, "GET $SAKER_BATTLE/intents") {
+		t.Fatalf("brief has no pointer for the full collaboration state:\n%s", p)
 	}
 }
 
@@ -411,6 +421,16 @@ func TestPromptStatesTheReadingContractVerbatim(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt is missing the reading-contract sentence %q:\n%s", want, p)
 		}
+	}
+}
+
+func TestPremisesQueryGuidanceDoesNotDoubleTheAPIPrefix(t *testing.T) {
+	p := BuildPrompt(testDB(), testDB().Intents[0], "", "", "", 0, false)
+	if !strings.Contains(p, "去掉开头的 `/api`，接在 `$SAKER_BATTLE` 后") {
+		t.Fatalf("prompt does not explain the /api prefix before $SAKER_BATTLE:\n%s", p)
+	}
+	if strings.Contains(p, "premises_query` 枚举（它是项目面 HTTP 路径，接在 `$SAKER_BATTLE` 后）") {
+		t.Fatalf("prompt still tells the model to append an /api path directly to $SAKER_BATTLE:\n%s", p)
 	}
 }
 

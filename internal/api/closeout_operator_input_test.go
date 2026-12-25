@@ -89,6 +89,7 @@ func TestOperatorInputReadStates(t *testing.T) {
 		if !injection.ConversationShown || !strings.Contains(injection.Text, "换只读的方式再看一次") {
 			t.Fatalf("listed injection = %+v", injection)
 		}
+		s.commitInbox(injection)
 		if injected := closedRoundPrefix(true, state, injection); injected != closedRoundSection {
 			t.Fatalf("listed round section = %q", injected)
 		}
@@ -129,6 +130,7 @@ func TestInboxConstructionIsJournaledAndNotCountedAsRead(t *testing.T) {
 	if !injection.ConversationShown || !strings.Contains(injection.Text, "换只读的方式再看一次") {
 		t.Fatalf("injection = %+v", injection)
 	}
+	s.commitInbox(injection)
 	if prefix := closedRoundPrefix(true, state, injection); prefix != closedRoundSection {
 		t.Fatalf("listed round section = %q", prefix)
 	}

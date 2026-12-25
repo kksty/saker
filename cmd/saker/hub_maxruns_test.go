@@ -62,3 +62,22 @@ func TestUpdateProjectMaxRuns(t *testing.T) {
 		t.Fatalf("scope changed on a rejected save: %q", got)
 	}
 }
+
+func TestProjectIndexPublishesTheRecommendedMinimumConcurrency(t *testing.T) {
+	h, _ := createOptionsHub(t, hubConfig{MaxRuns: 3, NoDecider: true})
+	rec := httptest.NewRecorder()
+	h.serveProjects(rec, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("project index = %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		MaxRuns                   int `json:"max_runs"`
+		RecommendedMinConcurrency int `json:"recommended_min_concurrency"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.MaxRuns != 3 || out.RecommendedMinConcurrency != 3 {
+		t.Fatalf("concurrency defaults = %+v, want default and recommended minimum 3", out)
+	}
+}

@@ -46,7 +46,6 @@ import {
 import { BoardCounters } from '@/components/BoardCounters'
 import { RailNavigation, ConsoleRail } from '@/components/ConsoleRail'
 import { FreshnessPill } from '@/components/FreshnessPill'
-import { AppendGoalDialog } from '@/components/AppendGoalDialog'
 import { CreateIntentDialog } from '@/components/CreateIntentDialog'
 import { SealGoalDialog, type SealGoalRef } from '@/components/SealGoalDialog'
 import { ProjectTransferNotice } from '@/components/ProjectTransferNotice'
@@ -391,7 +390,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   }, [hash, factParam])
   const [deciding, setDeciding] = useState(false)
   const [pausing, setPausing] = useState(false)
-  const [appendGoalOpen, setAppendGoalOpen] = useState(false)
   const [sealGoal, setSealGoal] = useState<SealGoalRef | null>(null)
   const [goalRefreshSeq, setGoalRefreshSeq] = useState(0)
   const [actionError, setActionError] = useState('')
@@ -753,17 +751,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
                 <Target className="h-4 w-4" /> 收口项目并完成目标
               </Button>
             )}
-            {paused && (projectClosed || finished) && (board?.goals.total ?? 0) > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={() => setAppendGoalOpen(true)}
-                title="追加一个新的独立目标，并按这次显式操作恢复派发；旧目标的完成收据保持不变。普通消息不会自动恢复暂停的项目。"
-              >
-                <Target className="h-4 w-4" /> 追加目标并继续
-              </Button>
-            )}
             {!paused && board?.decider.enabled && (
               <Button
                 size="sm"
@@ -824,7 +811,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
             <SelectTrigger
               className="h-9 w-full border-hairline bg-surface-2/60 text-[12px] text-ink-2"
               aria-label="切换项目"
-              title={projects.find((p) => p.id === current)?.scope || '范围未指定'}
+                title={projects.find((p) => p.id === current)?.task ?? projects.find((p) => p.id === current)?.scope ?? '任务文档未指定'}
             >
               <SelectValue placeholder="项目" />
             </SelectTrigger>
@@ -928,18 +915,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       </div>
 
       <CreateIntentDialog open={creating} onOpenChange={setCreating} onCreated={(id) => { refresh(); openIntent(id) }} />
-      <AppendGoalDialog
-        projectID={current}
-        open={appendGoalOpen}
-        onOpenChange={setAppendGoalOpen}
-        paused={paused}
-        pauseReason={pauseReason}
-        onPartial={() => { setGoalRefreshSeq((n) => n + 1); refresh() }}
-        onCompleted={() => {
-          setGoalRefreshSeq((n) => n + 1)
-          refresh()
-        }}
-      />
       <SealGoalDialog
         goal={sealGoal}
         open={!!sealGoal}

@@ -51,8 +51,8 @@ func TestForPromptClipsSummariesAndKeepsShape(t *testing.T) {
 }
 
 func TestForPromptLeavesShortTextAlone(t *testing.T) {
-	v := View{Open: []Item{{ID: "in_1", Summary: "短摘要"}}}
-	if got := ForPrompt(v).Open[0].Summary; got != "短摘要" {
+	v := View{Frontier: []FrontierItem{{ID: "in_1", Summary: "短摘要"}}}
+	if got := ForPrompt(v).Frontier[0].Summary; got != "短摘要" {
 		t.Fatalf("short summary changed: %q", got)
 	}
 }

@@ -30,10 +30,6 @@ func promptDigest(v View) *PromptDigest {
 		GraphQuery:   "/api/graph?limit=200",
 		FocusQuery:   "/api/focus?intent=in_x（旧事实加 &layer=cold）",
 	}
-	openTotal := v.Intents.Pending - v.Intents.Stopped
-	if openTotal < 0 {
-		openTotal = 0
-	}
 	frontierTotal := v.Intents.Pending
 	openGoals := v.Goals.Total - v.Goals.Met - v.Goals.Closed
 	if openGoals < 0 {
@@ -42,8 +38,6 @@ func promptDigest(v View) *PromptDigest {
 	add := func(list string, shown, total int) {
 		d.Bounded = append(d.Bounded, PromptBound{List: list, Shown: shown, Total: total, Cut: shown < total})
 	}
-	add("open_intents", len(v.Open), openTotal)
-	add("stopped_intents", len(v.Stopped), v.Intents.Stopped)
 	add("waiting_intents", len(v.Waiting), v.Intents.Waiting)
 	add("running_intents", len(v.Running), v.Intents.Running)
 	findingsTotal := v.Facts.Total - v.Facts.Notes
@@ -53,7 +47,7 @@ func promptDigest(v View) *PromptDigest {
 	add("recent_findings", len(v.RecentFindings), findingsTotal)
 	add("recent_notes", len(v.RecentNotes), v.Facts.Notes)
 	add("done_intents", len(v.Done), v.Intents.Done)
-	add("frontier", len(v.Frontier), frontierTotal)
+	add("pending_frontier", len(v.Frontier), frontierTotal)
 	add("goals.open", len(v.Goals.Open), openGoals)
 	add("goals.needs_review", len(v.Goals.NeedsReview), v.Goals.NeedsReviewTotal)
 	if v.Coordination != nil {

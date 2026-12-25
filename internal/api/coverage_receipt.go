@@ -33,7 +33,7 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 		return r
 	}
 	r.GoalRevision = s.Store.GoalRevision(goalID)
-	if doc, ok := s.Store.Document(store.DocumentScope); ok {
+	if doc, ok := s.Store.Document(store.DocumentTask); ok {
 		r.ScopeRevision = doc.Revision
 	}
 	db := s.Store.Snapshot()

@@ -254,6 +254,9 @@ func hostEnv(modelEnv []string, sessionEnv string) []string {
 	}
 	out = withDefaultEnv(out, "PYTHONUTF8", "1")
 	out = withDefaultEnv(out, "PYTHONIOENCODING", "utf-8")
+	if strings.TrimSpace(os.Getenv("SAKER_READ_HELP")) == "" {
+		out = withDefaultEnv(out, "SAKER_READ_HELP", "layered")
+	}
 	return out
 }
 

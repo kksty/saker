@@ -321,5 +321,5 @@ test('the overview header opens the wall of the project in view, beside the page
   ])
   assert.match(wall.props.className, /(?:^|\s)border(?:\s|$)/)
   assert.doesNotMatch(wall.props.className, /bg-primary-solid/)
-  assert.ok(text(header).indexOf('大屏') < text(header).indexOf('新建目标'))
+  assert.ok(text(header).includes('大屏') && !text(header).includes('新建目标'), 'goals are edited only in the task document')
 })

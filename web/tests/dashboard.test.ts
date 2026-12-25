@@ -31,6 +31,13 @@ test('live capacity overrides stale project settings, including an uncapped zero
   assert.equal(capacityReading({ runs }, project).limit, 5)
   assert.equal(capacityReading({ runs }).limit, undefined)
   assert.equal(capacityReading({ runs, capacity: { running: 2, limit: 1, free: 0 } }).free, 0)
+  const instanceBound = capacityReading({
+    runs,
+    capacity: { running: 1, limit: 5, free: 4, instance_limit: 2, instance_running: 2, instance_free: 0 },
+  })
+  assert.equal(instanceBound.free, 0, 'instance capacity caps the effective free slots')
+  assert.equal(instanceBound.instance_limit, 2)
+  assert.equal(instanceBound.instance_running, 2)
 })
 
 test('run chart uses complete project counters, independent of recent rows', () => {

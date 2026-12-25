@@ -401,7 +401,7 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     id: projectID,
     type: 'project',
     label: snapshot.project?.name ?? '项目',
-    sub: snapshot.project?.scope || snapshot.project?.description,
+    sub: snapshot.project?.task || snapshot.project?.scope || snapshot.project?.description,
     status: snapshot.project ? 'project' : undefined,
     x: 0,
     y: 0,

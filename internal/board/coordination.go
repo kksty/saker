@@ -25,7 +25,7 @@ const (
 	ActionEntityUnknown = "no_entity"
 )
 
-const coordinationNote = "coordination 按账本记录的实体身份聚合（意图 interest_entity_refs、事实 entity_ref、动作 entity_ref），不从标题或正文推断实体；" +
+const coordinationNote = "coordination 按账本记录的实体身份聚合（意图的目标实体：显式 interest_entity_refs；未填写时由挂载/参考事实的 entity_ref 推导；另含事实与动作的 entity_ref），不从标题或正文推断实体；" +
 	"last_fact_at 是平台记录的入账顺序（created_at），last_observed_at 是声明者填写且未被入账时间否定的观察时间（observed_at）；没有 observed_at 的材料只算入账、不能证明观察先后，observed_unknown 与 time_conflicts 列出这些材料；" +
 	"unreconciled_actions 只是提示：动作已完成但同一实体之后没有有依据的观察，落一条带观察时间的状态事实即消失，不拦动作、不挡派发；" +
 	"running_without_entity 列出没有记录实体的 running 意图，它们无法归到任何实体上。"
@@ -125,20 +125,12 @@ func coordinationOf(db store.DB, limit int) *Coordination {
 	}
 
 	var withoutEntity []string
+	factsByID := model.FactIndex(db.Facts)
 	for _, in := range db.Intents {
 		if in.Status != model.StatusRunning {
 			continue
 		}
-		seen := map[string]bool{}
-		refs := make([]string, 0, len(in.InterestEntityRefs))
-		for _, raw := range in.InterestEntityRefs {
-			ref := strings.TrimSpace(raw)
-			if ref == "" || seen[ref] {
-				continue
-			}
-			seen[ref] = true
-			refs = append(refs, ref)
-		}
+		refs := TargetEntityRefList(in, factsByID)
 		if len(refs) == 0 {
 			withoutEntity = append(withoutEntity, in.ID)
 			continue

@@ -418,7 +418,7 @@ export function GraphInspector({
             )}
             {project && (
               <Section title="项目">
-                {project.scope && <Meta label="授权范围（简报）" value={project.scope} mono={false} />}
+                {(project.task ?? project.scope) && <Meta label="任务文档" value={project.task ?? project.scope ?? ''} mono={false} />}
                 <Meta label="意图" value={fmtInt(project.intents)} />
                 <Meta label="事实" value={fmtInt(project.facts)} />
               </Section>

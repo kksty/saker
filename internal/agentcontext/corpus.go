@@ -34,14 +34,32 @@ var Corpus = []Text{
 		Path:        "internal/skills/assets/commander/reference.md",
 		Load:        Reference,
 		Audience:    "commander session on-demand API reference",
-		BudgetBytes: 46_080,
+		BudgetBytes: 16_384,
 		Internal:    true,
 	},
 	{
 		Path:        "internal/skills/assets/collaborate/SKILL.md",
 		Load:        Skill,
 		Audience:    "executor session",
-		BudgetBytes: 46_080,
+		BudgetBytes: 16_384,
+	},
+	{
+		Path:        "internal/skills/assets/collaborate/references/facts.md",
+		Load:        Reference,
+		Audience:    "executor session on-demand facts and evidence manual",
+		BudgetBytes: 20_480,
+	},
+	{
+		Path:        "internal/skills/assets/collaborate/references/operations.md",
+		Load:        Reference,
+		Audience:    "executor session on-demand field operations manual",
+		BudgetBytes: 16_384,
+	},
+	{
+		Path:        "internal/skills/assets/collaborate/references/communication.md",
+		Load:        Reference,
+		Audience:    "executor session on-demand communication manual",
+		BudgetBytes: 8_192,
 	},
 	{
 		Path:        "internal/skills/assets/saker-report/SKILL.md",
@@ -97,5 +115,11 @@ var Corpus = []Text{
 		Load:        Reference,
 		Audience:    "maintainers: state diagrams, invariants and verification bounds",
 		BudgetBytes: 13_312,
+	},
+	{
+		Path:        "docs/10-module-map.md",
+		Load:        Reference,
+		Audience:    "maintainers and operators: module map, bug triage routes and anti-regression rules",
+		BudgetBytes: 32_768,
 	},
 }

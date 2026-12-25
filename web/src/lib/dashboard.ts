@@ -41,7 +41,18 @@ export function cumulativeTokens({ usage }: Pick<FleetProject, 'usage'>) {
 }
 
 export function capacityReading(board: Pick<BoardView, 'capacity' | 'runs'>, project?: Pick<ProjectInfo, 'max_runs_effective'>) {
-  return board.capacity ?? { running: board.runs.running, limit: project?.max_runs_effective, free: undefined }
+  const base: NonNullable<BoardView['capacity']> =
+    board.capacity ?? ({ running: board.runs.running, limit: project?.max_runs_effective, free: undefined } as NonNullable<BoardView['capacity']>)
+  if (base.instance_limit == null && base.instance_free == null) return base
+  const projectFree = base.limit === 0 ? undefined : base.free
+  const instanceFree = base.instance_limit && base.instance_free != null ? base.instance_free : undefined
+  const candidates = [projectFree, instanceFree].filter((value): value is number => value != null)
+  return {
+    ...base,
+    free: candidates.length ? Math.min(...candidates) : base.free,
+    project_free: projectFree,
+    instance_free: base.instance_free,
+  }
 }
 
 export function runDistribution(projects: Pick<FleetProject, 'runs'>[]) {

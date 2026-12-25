@@ -96,6 +96,87 @@ func seedStampedGoal(t *testing.T, st *store.Store) model.Goal {
 	return pinned
 }
 
+func TestTaskDocumentEditResumesCompletionStandbyWithANewGoal(t *testing.T) {
+	s, p := newBindingServer(t)
+	dec, _ := startAppendGoalDecider(t, s.Store)
+	s.Decider = dec
+	seedStampedGoal(t, s.Store)
+	s.AutoPause("目标已完成：测试自动暂停")
+	if !s.paused.Load() || !dec.Paused() {
+		t.Fatal("fixture is not in completion standby")
+	}
+
+	rec := call(t, s, http.MethodPut, "/api/documents/task", map[string]any{
+		"text": "下一阶段：验证 10.0.0.8 的只读入口", "revision": 0,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("task edit after completion = %d: %s", rec.Code, rec.Body.String())
+	}
+	state := s.projectState()
+	if state.Paused || state.Kind != pauseKindRunning || p.IsPaused() || dec.Paused() {
+		t.Fatalf("new task left the project in completion standby: state=%+v paused=%v deciderPaused=%v", state, p.IsPaused(), dec.Paused())
+	}
+	goal, _, ok := s.Store.CurrentGoal()
+	if !ok || goal.Statement != "下一阶段：验证 10.0.0.8 的只读入口" {
+		t.Fatalf("new task did not create an open goal: %+v ok=%v", goal, ok)
+	}
+	if task, ok := s.Store.Document("task"); !ok || task.Text != goal.Statement {
+		t.Fatalf("task document and open goal disagree: %+v", task)
+	}
+}
+
+func TestTaskDocumentEditDoesNotClearAManualPause(t *testing.T) {
+	s, _ := newBindingServer(t)
+	dec, _ := startAppendGoalDecider(t, s.Store)
+	s.Decider = dec
+	seedStampedGoal(t, s.Store)
+	s.RestorePauseKind(project.PauseKindManualPause)
+	s.SetPaused(true)
+	dec.PauseFor("操作员人工暂停")
+	if got := s.projectState().Kind; got != pauseKindManualPause {
+		t.Fatalf("fixture kind = %q, want manual", got)
+	}
+
+	rec := call(t, s, http.MethodPut, "/api/documents/task", map[string]any{
+		"text": "下一阶段：验证 10.0.0.8 的只读入口", "revision": 0,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("task edit during manual pause = %d: %s", rec.Code, rec.Body.String())
+	}
+	state := s.projectState()
+	if !state.Paused || state.Kind != pauseKindManualPause || !dec.Paused() {
+		t.Fatalf("manual pause was cleared by task editing: state=%+v deciderPaused=%v", state, dec.Paused())
+	}
+	if _, _, ok := s.Store.CurrentGoal(); !ok {
+		t.Fatal("new open goal was not created")
+	}
+}
+
+func TestLegacyOperatorGoalCreateResumesCompletionStandbyAndSyncsTask(t *testing.T) {
+	s, _ := newBindingServer(t)
+	dec, _ := startAppendGoalDecider(t, s.Store)
+	s.Decider = dec
+	seedStampedGoal(t, s.Store)
+	s.AutoPause("目标已完成：测试自动暂停")
+
+	rec := call(t, s, http.MethodPost, "/api/goals", map[string]any{
+		"statement": "新的阶段目标", "start": "旧目标已收口",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("legacy operator goal create = %d: %s", rec.Code, rec.Body.String())
+	}
+	if state := s.projectState(); state.Paused || dec.Paused() {
+		t.Fatalf("legacy goal creation left completion standby: %+v", state)
+	}
+	current, _, ok := s.Store.CurrentGoal()
+	if !ok || current.Statement != "旧目标已收口\n\n新的阶段目标" {
+		t.Fatalf("legacy goal create did not produce the current goal: %+v", current)
+	}
+	if task, ok := s.Store.Document("task"); !ok || task.Text != current.Statement {
+		t.Fatalf("legacy goal create did not sync the task document: %+v", task)
+	}
+}
+
 func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, commander := startAppendGoalDecider(t, s.Store)
@@ -124,9 +205,13 @@ func TestAppendGoalAndContinueResumesCompletionStandby(t *testing.T) {
 		out.PauseKindAfter != pauseKindRunning || out.PausedAfter {
 		t.Fatalf("pause kinds = before %q / after %q (resumed_from %q)", out.PauseKindBefore, out.PauseKindAfter, out.ResumedFrom)
 	}
-	if out.Goal.ID == "" || out.Goal.Met || out.Goal.Statement != "追查新的外网入口" ||
-		out.Goal.Start != "上一目标已收口：现有门户入口已确认" || out.Goal.IdempotencyKey != "append-standby-1" {
+	if out.Goal.ID == "" || out.Goal.Met ||
+		out.Goal.Statement != "上一目标已收口：现有门户入口已确认\n\n追查新的外网入口" ||
+		out.Goal.Start != "" || out.Goal.IdempotencyKey != "append-standby-1" {
 		t.Fatalf("new goal = %+v", out.Goal)
+	}
+	if task, ok := s.Store.Document("task"); !ok || task.Text != out.Goal.Statement {
+		t.Fatalf("appended goal did not become the task document: %+v", task)
 	}
 	if s.paused.Load() || dec.Paused() || p.IsPaused() {
 		t.Fatal("append-and-continue did not clear the persisted and runtime pause")

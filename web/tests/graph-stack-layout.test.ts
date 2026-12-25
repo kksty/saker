@@ -16,14 +16,14 @@ test('the stack is one bounded column with room for all three cards', () => {
   assert.match(css, /\.saker-graph-stack \{[\s\S]*?max-block-size: max\(3\.5rem, calc\(var\(--graph-overlay-height\) \* 0\.72\)\)/)
 })
 
-test('the commander card sits at the bottom, below the target and legend', () => {
-  const goal = panel.indexOf('终点</span>')
+test('the commander card sits at the bottom, below goal progress and legend', () => {
+  const goal = panel.indexOf('目标进度</span>')
   const legendAt = panel.indexOf('<GraphLegend ')
   const commanderAt = panel.indexOf('<CommanderCard board={board}')
   assert.ok(goal >= 0 && legendAt > goal && commanderAt > legendAt, 'goal → legend → commander')
   assert.match(commander, /w-full shrink-0 overflow-hidden rounded-xl/)
   assert.match(panel, /openGoals\.slice\(0, 2\)\.map\(\(g\) =>/)
-  assert.match(panel, /onClick=\{\(\) => setEditingGoal\(g\)\}/)
+  assert.doesNotMatch(panel, /setEditingGoal|GoalEditorDialog/)
   assert.match(panel, /另有 \{openGoals\.length - 2\} 个未达成目标/)
 })
 

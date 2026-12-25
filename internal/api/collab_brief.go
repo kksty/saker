@@ -2,19 +2,20 @@ package api
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
-const collabBriefMaxPeers = 6
+const collabBriefMaxPeers = 12
 
 const collabBriefPeerFacts = 2
 
 func (s *Server) collaborationSection(self model.Intent, staged runSkills) string {
 	var peers []string
-	eligible := 0
+	candidates := make([]model.Intent, 0)
 	for _, in := range s.Store.ListIntents() {
 		if in.ID == self.ID {
 			continue
@@ -23,16 +24,38 @@ func (s *Server) collaborationSection(self model.Intent, staged runSkills) strin
 		case model.StatusDone, model.StatusParked:
 			continue
 		}
-		eligible++
-		if len(peers) >= collabBriefMaxPeers {
+		if in.Status == model.StatusPending && (in.StoppedBy != "" || in.StoppedReason != "") {
 			continue
 		}
-		line := fmt.Sprintf("%s（%s，%s）", clipRunes(in.Title, 40), collab.ParticipantID(in.ID), in.Status)
+		candidates = append(candidates, in)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		rank := func(in model.Intent) int {
+			switch in.Status {
+			case model.StatusRunning:
+				return 0
+			case model.StatusWaiting:
+				return 1
+			default:
+				return 2
+			}
+		}
+		if rank(candidates[i]) != rank(candidates[j]) {
+			return rank(candidates[i]) < rank(candidates[j])
+		}
+		return candidates[i].CreatedAt.After(candidates[j].CreatedAt)
+	})
+	eligible := len(candidates)
+	for _, in := range candidates {
+		if len(peers) >= collabBriefMaxPeers {
+			break
+		}
+		line := fmt.Sprintf("%s（%s，%s）", clipRunes(singleLine(in.Title), 40), collab.ParticipantID(in.ID), in.Status)
 		peers = append(peers, line+peerFactsSuffix(s.peerFacts(in.ID)))
 	}
 	var b strings.Builder
 	b.WriteString("\n\n## 自主协作（不必经过指挥官）\n")
-	b.WriteString("- 协作按现场来：独跑、用不到同伴时按本轮指派直接做，不必使用该 skill；与其他意图相关联时（同在一台机器、共用账号或会话、一条的结果是另一条的前提），分工与合作是必须的——动手前看清它们负责哪一块、告诉对方你负责哪一块，发现与卡点互通（谁在哪台机器上见 `$SAKER_BATTLE/board` 的 `coordination`）；其余时候鼓励多沟通。\n")
+	b.WriteString("- 协作按现场来：独跑、用不到同伴时按本轮指派直接做，不必为聊天而聊天；与其他意图相关联时（同在一台机器、共用账号或会话、一条的结果是另一条的前提），分工与合作是必须的——动手前看清它们负责哪一块、告诉对方你负责哪一块，发现与卡点互通（谁在哪台机器上见 `$SAKER_BATTLE/board` 的 `coordination`）。其余时候鼓励多沟通，发现新原语、凭据或入口时优先告诉能直接接力的同伴；不要为空确认打扰对方。\n")
 	b.WriteString("- 回不回、什么时候回由你判断：对方明确在等回答、或需要澄清与协商时再回；不做对每条消息的统一回执，也不按消息量或回复数考核。不同意的直接说不同意和依据；回复引用原消息 `message_id`，涉及判断时带事实 ID。\n")
 	if len(peers) > 0 {
 		b.WriteString("- 同伴：\n")
@@ -52,9 +75,9 @@ func (s *Server) collaborationSection(self model.Intent, staged runSkills) strin
 	b.WriteString("- 契约与身份：")
 	switch {
 	case len(staged.discoverable) > 0 && staged.discoverableSelected:
-		b.WriteString("harness skill `collaborate` 的正文在本轮工作区可读（`" + staged.discoverable[0] + "`），它同时是本轮显式选定的技能，按本轮选定的阅读要求处理；")
+		b.WriteString("harness skill `collaborate` 的正文在本轮工作区可读（`" + staged.discoverable[0] + "`），同目录 `references/` 按事实、现场操作、通信分主题按需读取；它同时是本轮显式选定的技能，按本轮选定的阅读要求处理；")
 	case len(staged.discoverable) > 0:
-		b.WriteString("harness skill `collaborate` 的正文在本轮工作区可读（`" + staged.discoverable[0] + "`）；需要协作、登录材料、浏览器现场、原生结果，或核对事实写入与证据条件时按需读取，不要求执行前通读；")
+		b.WriteString("harness skill `collaborate` 的正文在本轮工作区可读（`" + staged.discoverable[0] + "`），同目录 `references/` 按事实、现场操作、通信分主题；需要哪类操作按需读取对应文件，不要求执行前通读；")
 	case staged.discoverableGap != "":
 		b.WriteString("本轮工作区里没有可读的 `collaborate` 正文（" + staged.discoverableGap + "）；需要协作接口细节时按本轮已有材料判断，不要按旧副本假定内容；")
 	}
@@ -82,7 +105,7 @@ func peerFactsSuffix(facts []model.Fact) string {
 	}
 	parts := make([]string, 0, len(facts))
 	for _, f := range facts {
-		parts = append(parts, "「"+clipRunes(f.Title, 40)+"」")
+		parts = append(parts, "「"+clipRunes(singleLine(f.Title), 40)+"」")
 	}
 	return "：最近事实" + strings.Join(parts, "、")
 }

@@ -17,6 +17,7 @@ import (
 type DB struct {
 	Notebooks        []model.Notebook        `json:"notebooks,omitempty"`
 	Routes           []model.RouteCheckpoint `json:"routes,omitempty"`
+	NoticeDeliveries []NoticeDelivery        `json:"notice_deliveries,omitempty"`
 	Instructions     []model.Instruction     `json:"instructions,omitempty"`
 	ReadEdges        []Relation              `json:"-"`
 	ReadExistence    map[string]string       `json:"-"`
@@ -924,7 +925,13 @@ func (s *Store) PinGoalByRun(id, evidenceID, note string, from []string, byRun s
 		}
 		s.db.Goals[i].Coverage = coverage
 		s.noteRunAcceptanceLocked(byRun, now)
-		return markGoalReceipt(detachGoal(s.db.Goals[i]), s.db.Facts), s.flush("goal")
+		out := markGoalReceipt(detachGoal(s.db.Goals[i]), s.db.Facts)
+		_, docChanged := s.syncTaskDocumentToCurrentGoalLocked(s.db.Goals[i].UpdatedBy)
+		kinds := []string{"goal"}
+		if docChanged {
+			kinds = append(kinds, "document")
+		}
+		return out, s.flush(kinds...)
 	}
 	return model.Goal{}, fmt.Errorf("goal %s not found", id)
 }
@@ -963,7 +970,13 @@ func (s *Store) reopenGoalByRun(id, by string) (model.Goal, error) {
 		s.db.Goals[i].MetByRun = ""
 		s.db.Goals[i].UpdatedBy = strings.TrimSpace(by)
 		s.db.Goals[i].ReceiptStale, s.db.Goals[i].ReceiptChanged = false, nil
-		return detachGoal(s.db.Goals[i]), s.flush("goal")
+		out := detachGoal(s.db.Goals[i])
+		_, docChanged := s.syncTaskDocumentToCurrentGoalLocked(by)
+		kinds := []string{"goal"}
+		if docChanged {
+			kinds = append(kinds, "document")
+		}
+		return out, s.flush(kinds...)
 	}
 	return model.Goal{}, fmt.Errorf("goal %s not found", id)
 }
@@ -1504,6 +1517,7 @@ func (db DB) clone() DB {
 		out.Notebooks[i] = detachNotebook(out.Notebooks[i])
 	}
 	out.Routes = append([]model.RouteCheckpoint(nil), db.Routes...)
+	out.NoticeDeliveries = append([]NoticeDelivery(nil), db.NoticeDeliveries...)
 	out.Instructions = append([]model.Instruction(nil), db.Instructions...)
 	out.Actions = append([]model.ExternalAction(nil), db.Actions...)
 	out.Intents = append([]model.Intent(nil), db.Intents...)

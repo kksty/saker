@@ -16,6 +16,7 @@ func (s *Server) persistSessionPointer(runID, workDir string) {
 	if !ok || info.Session == "" {
 		return
 	}
+	_ = aopexec.BindSession(workDir, runID, info.Session)
 	_, _ = s.Store.UpdateRun(runID, func(r *model.Run) {
 		r.SessionID = info.Session
 		r.SessionURL = info.URL

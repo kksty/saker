@@ -6,11 +6,18 @@ import (
 	"strings"
 
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
 
 const inboxLimit = 10
-const inboxByteBudget = 128 << 10
+const inboxByteBudget = 32 << 10
+
+// The local prompt journal entry only records what was sent; the host has not
+// accepted the turn until a real session/turn/tool/usage event arrives.
+func inboxDeliveryObserved(ev executor.Event) bool {
+	return ev.Kind != "" && ev.Kind != executor.KindPrompt
+}
 
 const (
 	inboxNoticeLimit  = 8
@@ -31,6 +38,8 @@ type inboxInjection struct {
 	ConversationShown bool
 	NoticesShown      int
 	ReadFailed        bool
+	Participant       string
+	Cursor            string
 }
 
 func (s *Server) startupInboxDetailed(participant, runID string) inboxInjection {
@@ -41,19 +50,29 @@ func (s *Server) startupInboxDetailed(participant, runID string) inboxInjection 
 	if built.Section != "" {
 		s.NoteInjected(runID, "message", "", len(built.Section), "native_inbox")
 	}
-	if built.CursorErr != nil {
-		log.Printf("run %s：推进参与者 %s 的 IOA 游标失败：%v", runID, participant, built.CursorErr)
-	}
 	return inboxInjection{
 		Text:              built.Section,
 		ConversationShown: built.MessagesShown > 0,
 		NoticesShown:      built.NoticesShown,
 		ReadFailed:        built.ReadErr != nil,
+		Participant:       participant,
+		Cursor:            built.Cursor,
+	}
+}
+
+func (s *Server) commitInbox(inj inboxInjection) {
+	if inj.Participant == "" || inj.Cursor == "" {
+		return
+	}
+	if err := s.Store.SetNativeInboxCursor(inj.Participant, inj.Cursor); err != nil {
+		log.Printf("推进参与者 %s 的 IOA 游标到 %s 失败：%v", inj.Participant, inj.Cursor, err)
 	}
 }
 
 func (s *Server) startupInbox(participant, runID, prefix, _ string) string {
-	return prefix + s.startupInboxDetailed(participant, runID).Text
+	inj := s.startupInboxDetailed(participant, runID)
+	s.commitInbox(inj)
+	return prefix + inj.Text
 }
 
 func actorOf(r *http.Request) string {

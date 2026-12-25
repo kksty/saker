@@ -68,6 +68,10 @@ type hubConfig struct {
 	DefaultProject string
 }
 
+// RecommendedMinConcurrency is the lowest default that lets independent
+// authorized work run as a swarm instead of collapsing into one executor.
+const RecommendedMinConcurrency = 3
+
 type kit struct {
 	recoveryErr error
 	proj        *project.Project
@@ -1175,6 +1179,7 @@ func (h *hub) serveProject(w http.ResponseWriter, r *http.Request) {
 type projectInfo struct {
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
+	Task             string    `json:"task,omitempty"`
 	Scope            string    `json:"scope,omitempty"`
 	Description      string    `json:"description,omitempty"`
 	Created          time.Time `json:"created"`
@@ -1192,6 +1197,7 @@ func (h *hub) info(p *project.Project) projectInfo {
 	out := projectInfo{
 		ID:               p.ID,
 		Name:             p.Name,
+		Task:             p.TaskText(),
 		Scope:            p.ScopeText(),
 		Description:      p.DescriptionText(),
 		Created:          p.Created,
@@ -1230,6 +1236,7 @@ func (h *hub) commanderRoundTimeout(p *project.Project) time.Duration {
 
 type createProjectRequest struct {
 	Name             string          `json:"name"`
+	Task             string          `json:"task"`
 	Scope            string          `json:"scope"`
 	Description      string          `json:"description"`
 	Goal             string          `json:"goal"`
@@ -1237,6 +1244,20 @@ type createProjectRequest struct {
 	Start            *bool           `json:"start"`
 	MaxRuns          json.RawMessage `json:"max_runs"`
 	RoundTimeout     *string         `json:"round_timeout"`
+}
+
+func (r createProjectRequest) taskText() string {
+	if task := strings.TrimSpace(r.Task); task != "" {
+		return task
+	}
+	parts := make([]string, 0, 2)
+	if scope := strings.TrimSpace(r.Scope); scope != "" {
+		parts = append(parts, scope)
+	}
+	if goal := strings.TrimSpace(r.Goal); goal != "" && goal != strings.TrimSpace(r.Scope) {
+		parts = append(parts, goal)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
@@ -1249,9 +1270,11 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"projects": out, "max_runs": h.cfg.MaxRuns,
-			"skipped_projects":        h.mgr.Skipped(),
-			"vuln_library_quarantine": h.vulnQuarantine,
-			"round_timeout_seconds":   int(h.cfg.RoundTimeout / time.Second),
+			"recommended_min_concurrency": RecommendedMinConcurrency,
+			"max_workers":                 h.cfg.MaxWorkers,
+			"skipped_projects":            h.mgr.Skipped(),
+			"vuln_library_quarantine":     h.vulnQuarantine,
+			"round_timeout_seconds":       int(h.cfg.RoundTimeout / time.Second),
 		})
 	case http.MethodPost:
 		var req createProjectRequest
@@ -1274,11 +1297,12 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		task := req.taskText()
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
-			name = projectNameFromBrief(req.Scope)
+			name = projectNameFromBrief(task)
 		}
-		p, err := h.mgr.Create(name, req.Scope)
+		p, err := h.mgr.Create(name, task)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
 				"error": "项目未创建：" + err.Error(),
@@ -1350,13 +1374,16 @@ func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, ma
 			return fmt.Errorf("paused: %w", err)
 		}
 	}
-	if goal := strings.TrimSpace(req.Goal); goal != "" {
-		if _, err := p.Store.AddGoal(model.Goal{
-			Statement:        goal,
-			QuantifiedTarget: strings.TrimSpace(req.QuantifiedTarget),
-			UpdatedBy:        collab.OperatorID,
-		}); err != nil {
-			return fmt.Errorf("goal: %w", err)
+	if task := req.taskText(); task != "" {
+		if _, err := p.Store.SaveTaskDocument(0, task, collab.OperatorID); err != nil {
+			return fmt.Errorf("task: %w", err)
+		}
+		if target := strings.TrimSpace(req.QuantifiedTarget); target != "" {
+			if g, _, ok := p.Store.CurrentGoal(); ok {
+				if err := p.Store.SetGoalQuantifiedTarget(g.ID, target, collab.OperatorID); err != nil {
+					return fmt.Errorf("goal: %w", err)
+				}
+			}
 		}
 	}
 	return nil
@@ -1636,7 +1663,7 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	if req.Scope != nil || req.Description != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": "项目起点与约束现在只能通过 PUT /api/documents/scope 和 /api/documents/constraints 修改（带 revision）；这里不再接受这两个字段",
+			"error": "任务文档与内置约束只能通过 PUT /api/documents/task 和 /api/documents/constraints 修改（带 revision）；这里不再接受 scope/description 字段",
 			"code":  "document_write_moved",
 		})
 		return

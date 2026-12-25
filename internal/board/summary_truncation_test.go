@@ -39,7 +39,7 @@ func TestPromptSummaryTruncationFlagBoundary(t *testing.T) {
 			}
 			got := ForPrompt(v)
 			promptRows := []Item{
-				got.Open[0], got.Stopped[0], got.Waiting[0], got.RecentFindings[0],
+				got.Waiting[0], got.RecentFindings[0],
 			}
 			for i, row := range promptRows {
 				if row.Summary != tc.wantSummary || row.SummaryTruncated != tc.wantFlag {

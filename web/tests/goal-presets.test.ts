@@ -1,27 +1,9 @@
-import { after, afterEach, before, test } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { createTestServer } from './helpers/vite.ts'
-import { GOAL_PRESETS, type GoalPreset } from '../src/lib/goal-presets.ts'
+import { GOAL_PRESETS } from '../src/lib/goal-presets.ts'
 import { PROJECT_SCENARIOS, scenarioPreset } from '../src/lib/project-scenarios.ts'
-
-let server: Awaited<ReturnType<typeof createTestServer>>
-let GoalPresets: React.ComponentType<{ onPick: (preset: GoalPreset) => void; disabled?: boolean }>
-let renderer: ReactTestRenderer | undefined
-
-before(async () => {
-  server = await createTestServer({ root: fileURLToPath(new URL('..', import.meta.url)) })
-  GoalPresets = (await server.ssrLoadModule('/src/components/GoalPresets.tsx')).GoalPresets
-})
-
-afterEach(async () => {
-  await act(async () => { renderer?.unmount(); renderer = undefined })
-})
-
-after(async () => { await server?.close() })
 
 test('the library offers several distinct, complete goal shapes', () => {
   assert.ok(GOAL_PRESETS.length >= 6, `expected a usable library, got ${GOAL_PRESETS.length}`)
@@ -91,38 +73,9 @@ test('presets carry no target, host, URL, credential or tool name', () => {
   }
 })
 
-test('the picker is collapsed, and picking fills the drafts instead of submitting', async () => {
-  const picked: GoalPreset[] = []
-  await act(async () => {
-    renderer = create(React.createElement(GoalPresets, { onPick: (preset) => picked.push(preset) }))
-  })
-  const header = () => renderer!.root.findAllByProps({ 'aria-expanded': true })
-    .concat(renderer!.root.findAllByProps({ 'aria-expanded': false }))[0]
-  assert.equal(header().props['aria-expanded'], false, 'collapsed by default')
-  assert.deepEqual(picked, [], 'mounting the picker submits nothing')
-
-  await act(async () => { header().props.onClick() })
-  assert.equal(header().props['aria-expanded'], true)
-  const items = renderer!.root.findAllByProps({ role: 'listitem' })
-  assert.equal(items.length, GOAL_PRESETS.length, 'every preset is offered once')
-  assert.match(JSON.stringify(renderer!.toJSON()), /仅为示例文本，选中后才写入目标/)
-  assert.deepEqual(picked, [], 'opening the list submits nothing')
-
-  const target = GOAL_PRESETS[2]
-  await act(async () => { items[2].props.onClick() })
-  assert.deepEqual(picked.map((p) => p.id), [target.id], 'the picked preset reaches the caller')
-})
-
-test('both goal dialogs offer the presets, and the graph page can edit a goal', () => {
+test('the graph page edits goals only through the task document', () => {
   const read = (path: string) => readFileSync(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), 'utf8')
-  for (const dialog of ['components/CreateGoalDialog.tsx', 'components/GoalEditorDialog.tsx']) {
-    const source = read(dialog)
-    assert.match(source, /GoalPresets/, `${dialog} offers the optional templates`)
-    assert.doesNotMatch(source, /GOAL_PRESETS\s*\[/, `${dialog} never auto-picks a preset`)
-  }
   const panel = read('components/graph/GraphPanel.tsx')
-  assert.match(panel, /import \{ GoalEditorDialog/, 'the 终点 card opens the shared goal editor')
-  assert.match(panel, /onClick=\{\(\) => setEditingGoal\(g\)\}/, 'every unmet goal gets a 管理 action')
-  assert.match(panel, /管理/, 'the action is labelled 管理 like the overview card')
-  assert.match(panel, /onSaved=\{\(\) => \{[\s\S]*?refresh\(\)/, 'saving refreshes the snapshot and board')
+  assert.doesNotMatch(panel, /GoalEditorDialog|setEditingGoal|>管理</, 'goal text is edited only in the task document')
+  assert.match(panel, /任务文档和内置约束可在「项目文档」里改/)
 })

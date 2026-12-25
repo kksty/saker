@@ -34,7 +34,7 @@ const uiStub = {
 }
 
 let server: Awaited<ReturnType<typeof createTestServer>>
-let NewProjectDialog: any, CreateGoalDialog: any, SealGoalDialog: any, AppendGoalDialog: any, api: any
+let NewProjectDialog: any, SealGoalDialog: any, api: any
 let renderer: ReactTestRenderer | undefined
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
@@ -53,9 +53,7 @@ before(async () => {
     },
   })
   NewProjectDialog = (await server.ssrLoadModule('/src/components/NewProjectDialog.tsx')).NewProjectDialog
-  CreateGoalDialog = (await server.ssrLoadModule('/src/components/CreateGoalDialog.tsx')).CreateGoalDialog
   SealGoalDialog = (await server.ssrLoadModule('/src/components/SealGoalDialog.tsx')).SealGoalDialog
-  AppendGoalDialog = (await server.ssrLoadModule('/src/components/AppendGoalDialog.tsx')).AppendGoalDialog
   api = (await server.ssrLoadModule('/src/lib/api.ts')).api
   const storage = new Map<string, string>()
   Object.defineProperty(globalThis, 'window', {
@@ -132,18 +130,17 @@ test('a complete new-project form submits trimmed values and closes on success',
   })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: ' NX 门户 ' } }) })
   const textareas = renderer!.root.findAllByType('textarea')
-  await act(async () => { textareas[0].props.onChange({ target: { value: ' 门户登录口 ' } }) })
-  await act(async () => { textareas[1].props.onChange({ target: { value: ' 拿到越权证据 ' } }) })
+  await act(async () => { textareas[0].props.onChange({ target: { value: ' 门户登录口，拿到越权证据 ' } }) })
   await click('创建并开始')
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0].slice(0, 3), ['NX 门户', '门户登录口', '拿到越权证据'])
-  assert.deepEqual(created[0][4], { start: true }, '创建并开始 asks the server for the first round')
+  assert.deepEqual(created[0].slice(0, 2), ['NX 门户', '门户登录口，拿到越权证据'])
+  assert.deepEqual(created[0][3], { start: true }, '创建并开始 asks the server for the first round')
   assert.deepEqual(changes, [false])
   assert.ok(assigned[0].startsWith('/p/p_new/'))
   assert.ok(!assigned[0].includes('autorun'), 'the round is the server create action, not a page flag')
 })
 
-test('a project scenario fills 起点 and 终点 and leaves the constraint document to the operator', async () => {
+test('a project scenario fills the task document and leaves constraints to the operator', async () => {
   const presets = (await server.ssrLoadModule('/src/lib/goal-presets.ts')).GOAL_PRESETS as Array<{
     id: string; start: string; statement: string
   }>
@@ -158,15 +155,14 @@ test('a project scenario fills 起点 and 终点 and leaves the constraint docum
 
   await act(async () => { renderer!.root.findByProps({ 'data-project-scenario': 'red-team' }).props.onClick() })
   const afterRed = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
-  assert.equal(afterRed[0], foothold.start)
-  assert.equal(afterRed[1], foothold.statement)
-  assert.equal(afterRed.length, 3, 'the constraint document stays on for a penetration scenario')
+  assert.equal(afterRed[0], `${foothold.start}\n\n${foothold.statement}`)
+  assert.equal(afterRed.length, 2, 'task plus the constraint document')
   assert.equal(created.length, 0, 'a scenario only fills the form')
 
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: ' 测评示例 ' } }) })
   await click('只创建')
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0], ['测评示例', foothold.start, foothold.statement, defaults, { start: false }])
+  assert.deepEqual(created[0], ['测评示例', `${foothold.start}\n\n${foothold.statement}`, defaults, { start: false }])
   assert.deepEqual(changes, [false])
 })
 
@@ -178,10 +174,9 @@ test('the new-project form opens with no scenario chosen and empty fields', asyn
   assert.equal(chips.length, 2, 'both built-in scenarios are offered')
   assert.deepEqual(chips.map((chip) => chip.props['aria-pressed']), [false, false], 'none is selected by default')
   const areas = renderer!.root.findAllByType('textarea')
-  assert.equal(areas[0].props.value, '', '起点 starts empty')
-  assert.equal(areas[1].props.value, '', '终点 starts empty')
-  assert.equal(areas.length, 3)
-  assert.ok(String(areas[2].props.value).includes('不要删除或修改真实数据'), '内置约束 defaults to on')
+  assert.equal(areas[0].props.value, '', 'task starts empty')
+  assert.equal(areas.length, 2)
+  assert.ok(String(areas[1].props.value).includes('不要删除或修改真实数据'), '内置约束 defaults to on')
 })
 
 test('scenario buttons have group labels with no click forwarding', async () => {
@@ -220,54 +215,14 @@ test('pressing the active scenario chip again clears both fields', async () => {
   const redTeam = () => renderer!.root.findByProps({ 'data-project-scenario': 'red-team' })
   await act(async () => { redTeam().props.onClick() })
   const filled = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
-  assert.ok(filled[0] && filled[1], 'the first press fills 起点 and 终点')
+  assert.ok(filled[0], 'the first press fills the task document')
   assert.equal(redTeam().props['aria-pressed'], true)
 
   await act(async () => { redTeam().props.onClick() })
   const cleared = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
-  assert.equal(cleared[0], '', '起点 is empty again')
-  assert.equal(cleared[1], '', '终点 is empty again')
+  assert.equal(cleared[0], '', 'task is empty again')
   assert.equal(redTeam().props['aria-pressed'], false, 'the scenario is unselected')
-  assert.equal(cleared.length, 3, 'the constraint document is untouched by a scenario toggle')
-})
-
-test('a goal dialog refuses an empty end state and marks the textarea', async () => {  let calls = 0
-  api.createGoal = async () => { calls++; return {} }
-  await act(async () => {
-    renderer = create(React.createElement(CreateGoalDialog, { open: true, onOpenChange() {}, onCreated() {} }))
-  })
-  await click('创建')
-  assert.equal(calls, 0)
-  const statement = renderer!.root.findAllByType('textarea')[1]
-  assert.equal(statement.props.required, true)
-  assert.equal(statement.props['aria-invalid'], true)
-  assert.equal(statement.props['aria-describedby'], 'create-goal-statement-error')
-  assert.ok(text().includes('终点不能为空'))
-})
-
-test('a goal preset fills the two drafts and never submits', async () => {
-  const presets = (await server.ssrLoadModule('/src/lib/goal-presets.ts')).GOAL_PRESETS as Array<{
-    id: string; start: string; statement: string
-  }>
-  const foothold = presets.find((preset) => preset.id === 'foothold')
-  assert.ok(foothold, 'the foothold shape is built in')
-  let calls = 0
-  api.createGoal = async () => { calls++; return {} }
-  const closed: boolean[] = []
-  await act(async () => {
-    renderer = create(React.createElement(CreateGoalDialog, {
-      open: true, onOpenChange: (v: boolean) => closed.push(v), onCreated() {},
-    }))
-  })
-  const toggle = renderer!.root.findAll((node) => node.type === 'button' && node.props?.['aria-expanded'] !== undefined)[0]
-  await act(async () => { toggle.props.onClick() })
-  const item = renderer!.root.findByProps({ 'data-goal-preset': 'foothold' })
-  await act(async () => { item.props.onClick() })
-  const [start, statement] = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
-  assert.equal(start, foothold.start)
-  assert.equal(statement, foothold.statement)
-  assert.equal(calls, 0, 'picking a preset never creates a goal')
-  assert.deepEqual(closed, [], 'the dialog stays open so the text can be edited')
+  assert.equal(cleared.length, 2, 'the constraint document is untouched by a scenario toggle')
 })
 
 test('a costly closeout starts the focus on the safe action, not on the model call', async () => {
@@ -284,19 +239,6 @@ test('a costly closeout starts the focus on the safe action, not on the model ca
   assert.deepEqual(focused, ['seal-goal-close'])
 })
 
-test('an append-goal submit without an end state points the textarea at its error', async () => {
-  await act(async () => {
-    renderer = create(React.createElement(AppendGoalDialog, {
-      open: true, onOpenChange() {}, paused: true, projectID: 'p1', onCompleted() {},
-    }))
-  })
-  await click('追加目标并继续')
-  const statement = renderer!.root.findAllByType('textarea')[1]
-  assert.equal(statement.props['aria-invalid'], true)
-  assert.equal(statement.props['aria-describedby'], 'append-goal-error')
-  assert.ok(text().includes('终点不能为空'))
-})
-
 test('project options are sent with creation, before the first round', async () => {
   const created: unknown[][] = []
   api.createProject = async (...args: unknown[]) => { created.push(args); return { id: 'p_new' } }
@@ -305,13 +247,12 @@ test('project options are sent with creation, before the first round', async () 
   })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: '选项示例' } }) })
   const textareas = renderer!.root.findAllByType('textarea')
-  await act(async () => { textareas[0].props.onChange({ target: { value: '起点文本' } }) })
-  await act(async () => { textareas[1].props.onChange({ target: { value: '终点文本' } }) })
+  await act(async () => { textareas[0].props.onChange({ target: { value: '任务文本' } }) })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '新项目的执行者并发' }).props.onChange({ target: { value: '8' } }) })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '新项目的指挥官单轮时限' }).props.onChange({ target: { value: ' 15m ' } }) })
   await click('只创建')
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0][4], { start: false, max_runs: 8, round_timeout: '15m' })
+  assert.deepEqual(created[0][3], { start: false, max_runs: 8, round_timeout: '15m' })
 })
 
 test('an empty option field inherits the instance instead of sending a value', async () => {
@@ -322,10 +263,9 @@ test('an empty option field inherits the instance instead of sending a value', a
   })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: '默认示例' } }) })
   const textareas = renderer!.root.findAllByType('textarea')
-  await act(async () => { textareas[0].props.onChange({ target: { value: '起点' } }) })
-  await act(async () => { textareas[1].props.onChange({ target: { value: '终点' } }) })
+  await act(async () => { textareas[0].props.onChange({ target: { value: '任务' } }) })
   await click('只创建')
-  assert.deepEqual(created[0][4], { start: false })
+  assert.deepEqual(created[0][3], { start: false })
 })
 
 test('an invalid concurrency blocks creation and marks the field', async () => {
@@ -336,8 +276,7 @@ test('an invalid concurrency blocks creation and marks the field', async () => {
   })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: '非法并发' } }) })
   const textareas = renderer!.root.findAllByType('textarea')
-  await act(async () => { textareas[0].props.onChange({ target: { value: '起点' } }) })
-  await act(async () => { textareas[1].props.onChange({ target: { value: '终点' } }) })
+  await act(async () => { textareas[0].props.onChange({ target: { value: '任务' } }) })
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '新项目的执行者并发' }).props.onChange({ target: { value: '8.5' } }) })
   await click('创建并开始')
   assert.equal(calls, 0, 'an invalid concurrency never reaches the server')

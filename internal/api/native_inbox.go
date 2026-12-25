@@ -32,6 +32,7 @@ func (s *Server) nativeMessageByID(id string) (NativeMessage, bool) {
 
 type nativeInboxBuild struct {
 	Section           string
+	Cursor            string
 	MessagesShown     int
 	NoticesShown      int
 	RemainingMessages int
@@ -166,9 +167,7 @@ func (s *Server) buildNativeInbox(participant string) nativeInboxBuild {
 	if last == "" {
 		return out
 	}
-	if err := s.Store.SetNativeInboxCursor(participant, last); err != nil {
-		out.CursorErr = fmt.Errorf("推进参与者 %s 的 IOA 游标到 %s：%w", participant, last, err)
-	}
+	out.Cursor = last
 	return out
 }
 
@@ -179,6 +178,11 @@ func (s *Server) buildNativeInboxSection(participant, runID string) (string, err
 	}
 	if built.CursorErr != nil {
 		return built.Section, built.CursorErr
+	}
+	if built.Cursor != "" {
+		if err := s.Store.SetNativeInboxCursor(participant, built.Cursor); err != nil {
+			return built.Section, fmt.Errorf("推进参与者 %s 的 IOA 游标到 %s：%w", participant, built.Cursor, err)
+		}
 	}
 	return built.Section, nil
 }
@@ -198,7 +202,8 @@ func nativeRecordAfter(msgs []NativeMessage, id, prevID string) bool {
 }
 
 func nativeMessageIsNotice(m NativeMessage) bool {
-	return strings.TrimSpace(m.Kind) == model.NoticeKindFact || strings.TrimSpace(m.ContentType) == "notice"
+	return strings.TrimSpace(m.From) == model.NoticeSenderID &&
+		(strings.TrimSpace(m.Kind) == model.NoticeKindFact || strings.TrimSpace(m.ContentType) == "notice")
 }
 
 func formatNativeNoticeLine(m NativeMessage) string {

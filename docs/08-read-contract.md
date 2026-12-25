@@ -1,5 +1,7 @@
 # 读契约来源清单与 parity 守卫（P5 → 读契约 v2 → 读面真实性修复，2026-12-15）
 
+2026-12-25 增补：`sakerread` 的 `layered` 模式已覆盖全部七个工具，常驻工具说明 9,948 B，加 `saker_help` 385 B；完整规则按主题走 `saker_help`。Saker 宿主环境现在默认设置 `SAKER_READ_HELP=layered`；显式传 `full` 仍可回退到完整常驻说明。当前 `full` 七工具 descriptions 为 19,428 B、快照 32,012 B（`6ce592c8…`）；`layered` 快照 12,538 B（`adb54e7b…`），两份快照都有跨仓守卫。下文关于“默认 full、只有 facts 缩短”的数字与描述是当时的历史基线。
+
 读契约是模型和操作员看到的“读账本”那一面，分布在两个仓库：
 
 - **harness（`D:\code\cyber-harness`，`exts/sakerread`）** 拥有模型可见的 7 个原生只读工具：工具名、JSON schema、参数到 CLI flag 的映射、工具描述（含 `saker_facts` 长描述与 layered 短常驻）、执行与错误文本边界。

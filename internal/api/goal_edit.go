@@ -78,11 +78,23 @@ func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if req.Revision == nil {
-		current := s.documentsView()[store.DocumentGoal]
+		current := s.Store.GoalRevision(id)
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "目标编辑必须带修订号：刷新看当前版再改",
 			"code":    "document_conflict",
-			"current": map[string]any{"revision": current.Revision, "updated_at": current.UpdatedAt},
+			"current": map[string]any{"revision": current},
+		})
+		return
+	}
+	existing := s.goalByID(id)
+	statement := strings.TrimSpace(req.Statement)
+	if statement == "" {
+		statement = existing.Statement
+	}
+	if statement != existing.Statement || strings.TrimSpace(req.Start) != existing.Start {
+		writeJSON(w, http.StatusGone, map[string]any{
+			"error": "目标说明与起点已合并到任务文档：请在 PUT /api/documents/task 修改；此接口只保留验收覆盖清单更新",
+			"code":  "goal_definition_retired",
 		})
 		return
 	}
@@ -91,14 +103,14 @@ func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	doc, err := s.Store.SaveGoalDocumentWithManifest(*req.Revision, id, req.Statement, req.Start, ref, run, documentAuthor(r), manifest, manifestSet)
+	doc, err := s.Store.SaveGoalDocumentWithManifest(*req.Revision, id, existing.Statement, existing.Start, ref, run, documentAuthor(r), manifest, manifestSet)
 	if err != nil {
 		if errors.Is(err, store.ErrDocumentConflict) {
-			current := s.documentsView()[store.DocumentGoal]
+			current := s.Store.GoalRevision(id)
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"error":   "目标已被改过：刷新看当前版再改",
 				"code":    "document_conflict",
-				"current": map[string]any{"revision": current.Revision, "updated_at": current.UpdatedAt},
+				"current": map[string]any{"revision": current},
 			})
 			return
 		}
@@ -108,7 +120,7 @@ func (s *Server) updateGoal(w http.ResponseWriter, r *http.Request) {
 	if doc.Revision != *req.Revision {
 		s.wakeAfterOperatorWrite(r, "goal")
 	}
-	s.recordAction("goal_update", id, req.Statement)
+	s.recordAction("goal_update", id, existing.Statement)
 	writeJSON(w, 200, s.goalByID(id))
 }
 

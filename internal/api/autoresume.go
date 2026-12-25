@@ -132,7 +132,7 @@ func (s *Server) autoResumeAfterFailure(runID, intentID, status string, res exec
 	if in.RunID != "" && in.RunID != runID {
 		return false
 	}
-	if s.autoResumePendingForIntent(intentID) {
+	if s.autoResumePendingForRun(intentID, runID) {
 		return true
 	}
 	if id, blocked := s.unconfirmedActionID(intentID); blocked {
@@ -184,26 +184,27 @@ func (s *Server) clearAutoResumePending(runID string) {
 
 func (s *Server) autoResumePendingIntents() map[string]bool {
 	s.autoResumeMu.Lock()
-	defer s.autoResumeMu.Unlock()
-	if len(s.autoResumeWait) == 0 {
+	pending := make(map[string]string, len(s.autoResumeWait))
+	for runID, intentID := range s.autoResumeWait {
+		pending[runID] = intentID
+	}
+	s.autoResumeMu.Unlock()
+	if len(pending) == 0 {
 		return nil
 	}
-	out := make(map[string]bool, len(s.autoResumeWait))
-	for _, intentID := range s.autoResumeWait {
-		out[intentID] = true
+	out := make(map[string]bool, len(pending))
+	for runID, intentID := range pending {
+		if in, ok := s.Store.GetIntent(intentID); ok && in.RunID == runID {
+			out[intentID] = true
+		}
 	}
 	return out
 }
 
-func (s *Server) autoResumePendingForIntent(intentID string) bool {
+func (s *Server) autoResumePendingForRun(intentID, runID string) bool {
 	s.autoResumeMu.Lock()
 	defer s.autoResumeMu.Unlock()
-	for _, pending := range s.autoResumeWait {
-		if pending == intentID {
-			return true
-		}
-	}
-	return false
+	return s.autoResumeWait[runID] == intentID
 }
 
 func (s *Server) unconfirmedActionID(intentID string) (string, bool) {

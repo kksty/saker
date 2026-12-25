@@ -166,8 +166,8 @@ func TestRetryTimerDoesNotSpinWhenTheHostIsNotReady(t *testing.T) {
 	r.mu.Lock()
 	pending := r.retryPending
 	r.mu.Unlock()
-	if pending || checks.Load() != 2 || rounds.Load() != 1 {
-		t.Fatalf("retryPending=%v dispatch checks=%d rounds=%d, want one spent retry", pending, checks.Load(), rounds.Load())
+	if !pending || checks.Load() < 2 || rounds.Load() != 1 {
+		t.Fatalf("retryPending=%v dispatch checks=%d rounds=%d, want the host retry kept pending without a new model round", pending, checks.Load(), rounds.Load())
 	}
 }
 

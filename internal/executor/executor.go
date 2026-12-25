@@ -57,6 +57,7 @@ func StopEndsChildren(purpose, cause string) bool {
 const JournalSchemaVersion = 1
 
 const (
+	KindPrompt       = "prompt"
 	KindMessage      = "message"
 	KindMessageDelta = "message_delta"
 	KindToolCall     = "tool_call"

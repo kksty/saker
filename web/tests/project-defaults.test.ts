@@ -5,13 +5,12 @@ import {
   projectDescriptionDraft,
 } from '../src/lib/project-defaults.ts'
 
-test('built-in text is one hard data rule plus an asset list', () => {
+test('built-in text is one hard data rule with no duplicated asset template', () => {
   assert.equal(DEFAULT_PROJECT_CONSTRAINTS.trim(), DEFAULT_PROJECT_CONSTRAINTS)
   assert.match(DEFAULT_PROJECT_CONSTRAINTS, /不要删除或修改真实数据/)
   assert.match(DEFAULT_PROJECT_CONSTRAINTS, /不改配置、不删文件、不锁账号/)
-  assert.match(DEFAULT_PROJECT_CONSTRAINTS, /授权资产/)
-  assert.match(DEFAULT_PROJECT_CONSTRAINTS, /填写要测的资产/)
-  assert.equal(DEFAULT_PROJECT_CONSTRAINTS.split('\n').length, 4)
+  assert.doesNotMatch(DEFAULT_PROJECT_CONSTRAINTS, /授权资产|填写要测的资产/)
+  assert.equal(DEFAULT_PROJECT_CONSTRAINTS.split('\n').length, 1)
 })
 
 test('built-in text carries no penetration boundary of its own', () => {

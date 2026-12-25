@@ -5,7 +5,6 @@ import type { FocusPage, FocusRequest } from './focus.ts'
 import type {
   ExternalAction,
   AccessEntry, BrowserLease, OperatorRequest, AuthorizationRequest, OperatorInbox, NativeArtifact,
-  AppendGoalRequest, AppendGoalResult,
   AssetHost,
   BoardResponse,
   ChatResult,
@@ -26,8 +25,6 @@ import type {
   FactRevisionsResult,
   FleetResponse,
   Goal,
-  GoalCoverage,
-  CoverageManifest,
   GuardrailPending,
   GuardrailResolveResult,
   HostDiagnostics,
@@ -338,6 +335,8 @@ export const api = {
     get<{
       projects: ProjectInfo[]
       max_runs: number
+      recommended_min_concurrency: number
+      max_workers?: number
       round_timeout_seconds: number
       skipped_projects?: SkippedProject[]
       vuln_library_quarantine?: VulnLibraryQuarantine | null
@@ -346,11 +345,10 @@ export const api = {
   fleet: () => get<FleetResponse>('/api/fleet'),
   createProject: (
     name: string,
-    start: string,
-    end = '',
+    task: string,
     description = '',
     options: CreateProjectOptions = {},
-  ) => post<ProjectInfo>('/api/projects', { name, scope: start, goal: end, description, ...options }),
+  ) => post<ProjectInfo>('/api/projects', { name, task, description, ...options }),
   updateProject: (
     id: string,
     body: {
@@ -601,12 +599,6 @@ export const api = {
     `${pbase()}/api/evidence/${encodeURIComponent(id)}${queryString({ download: 1 })}`,
 
   goals: () => get<{ goals: Goal[] }>(`${pbase()}/api/goals`).then((r) => r.goals ?? []),
-	updateGoal: (id: string, statement: string, start: string, revision: number, coverageManifestPatch?: CoverageManifest | null) => post<Goal>(`${pbase()}/api/goals/${encodeURIComponent(id)}/update`, coverageManifestPatch === undefined ? {statement,start,revision} : {statement,start,revision,coverage_manifest:coverageManifestPatch}),
-	closeGoal: (id: string, reason: string) => post<Goal>(`${pbase()}/api/goals/${encodeURIComponent(id)}/close`, {reason}),
-  setGoalCoverage: (id: string, scope: GoalCoverage) =>
-    put<Goal>(`${pbase()}/api/goals/${encodeURIComponent(id)}/coverage`, scope),
-  createGoal: (statement: string, start: string, coverageManifest?: CoverageManifest) =>
-    post<Goal>(`${pbase()}/api/goals`, coverageManifest === undefined ? { statement, start } : { statement, start, coverage_manifest: coverageManifest }),
 
   state: () => get<Notebook>(`${pbase()}/api/state`),
   putState: (state: string, version: number) => put<{ saved: boolean; bytes: number; version: number; receipt: NoteRef; projection_warning?: string }>(`${pbase()}/api/state`, { state, version }),
@@ -626,8 +618,6 @@ export const api = {
       `${pbase()}/api/project/resume`,
       goal_id ? { goal_id } : {},
     ),
-  appendGoal: (body: AppendGoalRequest) =>
-    post<AppendGoalResult>(`${pbase()}/api/project/append-goal`, body),
 
   runs: () => get<{ runs: Run[] }>(`${pbase()}/api/runs`).then((r) => r.runs ?? []),
   graphRuns: () => get<{ runs: Run[] }>(`${pbase()}/api/runs?projection=graph`).then((r) => r.runs ?? []),

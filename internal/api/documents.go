@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -43,11 +44,13 @@ func (s *Server) documentsView() map[string]documentView {
 		}
 		return documentView{Text: text}
 	}
-	out[store.DocumentScope] = fallback(store.DocumentScope, s.scopeText())
-	out[store.DocumentConstraints] = fallback(store.DocumentConstraints, s.Constraints())
-	if g, revision, ok := s.Store.CurrentGoal(); ok {
-		out[store.DocumentGoal] = documentView{Text: g.Statement, GoalID: g.ID, Revision: revision}
+	task, _ := s.projectDocuments()
+	if d, ok := s.Store.Document(store.DocumentTask); ok {
+		out[store.DocumentTask] = documentView{Text: d.Text, Revision: d.Revision, UpdatedAt: d.UpdatedAt, UpdatedBy: d.UpdatedBy}
+	} else {
+		out[store.DocumentTask] = documentView{Text: task}
 	}
+	out[store.DocumentConstraints] = fallback(store.DocumentConstraints, s.Constraints())
 	return out
 }
 
@@ -116,14 +119,13 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.PathValue("kind")
-	if !store.ValidDocumentKind(kind) {
+	if kind != store.DocumentTask && kind != store.DocumentConstraints {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "未知文档：" + kind, "code": "document_unknown"})
 		return
 	}
 	var req struct {
 		Text     *string `json:"text"`
 		Revision *uint64 `json:"revision"`
-		GoalID   string  `json:"goal_id"`
 	}
 	if !decodeOptionalJSON(w, http.MaxBytesReader(w, r.Body, 256<<10), &req) {
 		return
@@ -133,22 +135,17 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text, revision := *req.Text, *req.Revision
-	if kind == store.DocumentGoal {
-		if strings.TrimSpace(text) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"code": "document_invalid", "error": "目标文档不能为空"})
-			return
-		}
-		_, ok := s.currentGoalDocument()
-		if !ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "没有未收口的目标可写", "code": "document_no_open_goal"})
-			return
-		}
+	if kind == store.DocumentTask && strings.TrimSpace(text) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "document_invalid", "error": "任务文档不能为空"})
+		return
 	}
 	var doc model.Document
 	var err error
 	by := documentAuthor(r)
-	if kind == store.DocumentGoal {
-		doc, err = s.Store.SaveCurrentGoalStatement(revision, req.GoalID, text, by)
+	hadOpenGoal := false
+	if kind == store.DocumentTask {
+		_, _, hadOpenGoal = s.Store.CurrentGoal()
+		doc, err = s.Store.SaveTaskDocument(revision, text, by)
 	} else {
 		doc, err = s.Store.SaveDocument(revision, kind, text, by)
 	}
@@ -157,7 +154,7 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "文档已被改过：刷新看当前版再改",
 			"code":    "document_conflict",
-			"current": map[string]any{"revision": current.Revision, "updated_at": current.UpdatedAt, "goal_id": current.GoalID},
+			"current": map[string]any{"revision": current.Revision, "updated_at": current.UpdatedAt},
 		})
 		return
 	}
@@ -167,10 +164,37 @@ func (s *Server) saveDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	if doc.Revision != revision {
 		s.recordAction("document_save", kind, doc.Text)
+		if kind == store.DocumentTask && !hadOpenGoal {
+			if _, _, ok := s.Store.CurrentGoal(); ok {
+				s.resumeCompletionStandbyAfterTaskEdit()
+			}
+		}
 		s.wakeAfterOperatorWrite(r, "document")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"revision": doc.Revision, "updated_at": doc.UpdatedAt,
 		"changed": doc.Revision != revision,
 	})
+}
+
+// resumeCompletionStandbyAfterTaskEdit is the explicit recovery path for an
+// operator who adds a new task after every previous goal was met. Manual,
+// commander, not-started and provider-fault pauses are left untouched.
+func (s *Server) resumeCompletionStandbyAfterTaskEdit() {
+	if s == nil || s.Decider == nil || s.Project == nil {
+		return
+	}
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	state := s.projectStateLocked()
+	if !state.Paused || state.Kind != pauseKindCompletionStandby {
+		return
+	}
+	if err := s.setProjectPaused(false); err != nil {
+		log.Printf("任务文档已新增目标，但无法清除完成待命：%v", err)
+		return
+	}
+	s.resumeProjectRuntimeLocked()
+	s.Decider.Wake("document")
+	go s.pump()
 }

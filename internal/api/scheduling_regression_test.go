@@ -173,7 +173,7 @@ func TestStartWakeFailureEscalatesOnceToTheCommander(t *testing.T) {
 	}
 }
 
-func TestCommanderOwnGoalEditDoesNotWakeOnWatch(t *testing.T) {
+func TestRetiredCommanderGoalEditDoesNotWakeOnWatch(t *testing.T) {
 	s, _ := newBindingServer(t)
 	run, err := s.Store.AddRun(model.Run{Purpose: "commander"})
 	if err != nil {
@@ -202,18 +202,10 @@ func TestCommanderOwnGoalEditDoesNotWakeOnWatch(t *testing.T) {
 	s.Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("commander goal edit = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusGone {
+		t.Fatalf("commander goal edit = %d %s, want 410 retired", rec.Code, rec.Body.String())
 	}
 	obs.quiet(t)
-	if _, err := s.Store.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunDone }); err != nil {
-		t.Fatal(err)
-	}
-	s.routeAndDeliver()
-	obs.quiet(t)
-	if reasons := s.Store.CommanderAttention().Reasons; len(reasons) != 0 {
-		t.Fatalf("commander goal edit left attention for itself: %+v", reasons)
-	}
 }
 
 func TestBoardAndPromptReportInstanceCapacity(t *testing.T) {
@@ -232,5 +224,82 @@ func TestBoardAndPromptReportInstanceCapacity(t *testing.T) {
 	}
 	if h := s.Lifecycle.HasCapacity(); h {
 		t.Fatal("project capacity says yes while the instance limit is full")
+	}
+}
+
+func TestStaleAutoResumeTimerDoesNotSwallowNewerRunFailure(t *testing.T) {
+	s, p := newBindingServer(t)
+	in, err := p.Store.CreateIntent(model.Intent{Title: "retry twice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run1, err := p.Store.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDelays := autoResumeDelays
+	autoResumeDelays = []time.Duration{time.Hour}
+	t.Cleanup(func() { autoResumeDelays = oldDelays })
+	resetAutoResumeBudget(in.ID)
+	t.Cleanup(func() { resetAutoResumeBudget(in.ID) })
+	var run2ID string
+	t.Cleanup(func() {
+		s.clearAutoResumePending(run1.ID)
+		if run2ID != "" {
+			s.clearAutoResumePending(run2ID)
+		}
+	})
+
+	s.finish(run1.ID, in.ID, model.RunFailed, "connection reset by peer", executor.Result{FailureClass: aop.FailureTransport}, 0)
+	if !s.autoResumePendingForRun(in.ID, run1.ID) {
+		t.Fatal("first transport failure did not schedule auto-resume")
+	}
+	run2ID, err = s.startRunWithDispatcher(in.ID, "", "", false, false, "")
+	if err != nil {
+		t.Fatalf("manual restart after failure: %v", err)
+	}
+	s.finish(run2ID, in.ID, model.RunFailed, "connection reset by peer", executor.Result{FailureClass: aop.FailureTransport}, 0)
+	if !s.autoResumePendingForRun(in.ID, run2ID) {
+		t.Fatal("the new run failure was swallowed by the old auto-resume timer")
+	}
+	// The old timer must only discard its own pending entry.
+	s.autoResumeFire(run1.ID, in.ID, nil)
+	if s.autoResumePendingForRun(in.ID, run1.ID) {
+		t.Fatal("stale timer kept its old pending entry")
+	}
+	if !s.autoResumePendingForRun(in.ID, run2ID) {
+		t.Fatal("stale timer cleared the newer run's pending auto-resume")
+	}
+}
+
+func TestOperatorParkAndReopenClearTheDispatchWakeDedup(t *testing.T) {
+	s, p := newBindingServer(t)
+	in, err := p.Store.CreateIntent(model.Intent{Title: "dispatch wake cleanup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := func() {
+		s.dispatchWakeMu.Lock()
+		s.dispatchWake = map[string]string{in.ID: "same detail"}
+		s.dispatchWakeMu.Unlock()
+	}
+	pending := func() bool {
+		s.dispatchWakeMu.Lock()
+		defer s.dispatchWakeMu.Unlock()
+		return s.dispatchWake[in.ID] != ""
+	}
+	seed()
+	if _, err := s.ParkIntentBy(in.ID, "operator stops it", model.StopActorOperator); err != nil {
+		t.Fatal(err)
+	}
+	if pending() {
+		t.Fatal("a direct park left the old dispatch-failure dedup entry behind")
+	}
+	seed()
+	if _, err := s.ReopenIntent(in.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pending() {
+		t.Fatal("reopening a parked intent left the old dispatch-failure dedup entry behind")
 	}
 }

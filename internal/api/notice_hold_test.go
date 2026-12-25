@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 func factNoticesTo(posts []PostMessageRequest, to string) []PostMessageRequest {
@@ -96,6 +98,72 @@ func TestSubagentTurnEndReleasesTheFactNoticesHeldForTheRun(t *testing.T) {
 	s.routeAndDeliver()
 	if got := factNoticesTo(posts.all(), to); len(got) != 1 {
 		t.Fatalf("the run received %+v, want the one change it was owed", got)
+	}
+}
+
+func TestManyHeldFactNoticesReleaseAsOneSummaryPerRecipient(t *testing.T) {
+	s, p := newBindingServer(t)
+	posts := installPostRecorder(s)
+	author, err := p.Store.CreateIntent(model.Intent{Title: "写事实的"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := p.Store.CreateIntent(model.Intent{Title: "等子会话的", InterestEntityRefs: []string{"host:burst"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := p.Store.StartIntentRun(waiting.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := collab.ParticipantID(waiting.ID)
+	s.noteSessionActivity(run.ID, executor.Event{Kind: executor.KindTurnStart, SessionActivity: executor.SessionActivityActive})
+	for i := 0; i < 20; i++ {
+		if _, err := p.Store.AddFact(model.Fact{
+			IntentID: author.ID, Kind: "host", Title: fmt.Sprintf("发现 %02d", i), EntityRef: "host:burst",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.routeAndDeliver()
+	if got := factNoticesTo(posts.all(), to); len(got) != 0 {
+		t.Fatalf("held facts were delivered early: %d", len(got))
+	}
+	if _, err := p.Store.UpdateRun(run.ID, func(r *model.Run) { r.SessionActivity = executor.SessionActivityEnded }); err != nil {
+		t.Fatal(err)
+	}
+	s.routeAndDeliver()
+	got := factNoticesTo(posts.all(), to)
+	if len(got) != 1 {
+		t.Fatalf("released 20 changes as %d live notices, want one bounded summary", len(got))
+	}
+	if !strings.Contains(got[0].Text, "20 条事实") || !strings.Contains(got[0].Text, "记录版本 v1") {
+		t.Fatalf("summary does not cover the released changes:\n%s", got[0].Text)
+	}
+}
+
+func TestOnlyUnsentFactsAreReaggregatedAfterAPartialDelivery(t *testing.T) {
+	s, _ := newBindingServer(t)
+	first := store.FactNotice{To: "pt_in_a", FactID: "f1", Version: 1, Operation: "create"}
+	second := store.FactNotice{To: "pt_in_a", FactID: "f2", Version: 1, Operation: "create"}
+	if err := s.Store.MarkFactNoticesSent("pt_in_a", []store.FactNotice{first}); err != nil {
+		t.Fatal(err)
+	}
+	group := s.Store.UnsentFactNotices("pt_in_a", []store.FactNotice{first, second})
+	if len(group) != 1 || group[0].FactID != "f2" {
+		t.Fatalf("retry group = %+v, want only the not-yet-delivered fact", group)
+	}
+	if err := s.Store.MarkFactNoticesSent("pt_in_a", group); err != nil {
+		t.Fatal(err)
+	}
+	if left := s.Store.UnsentFactNotices("pt_in_a", []store.FactNotice{first, second}); len(left) != 0 {
+		t.Fatalf("Facts already delivered in the partial batch were selected again: %+v", left)
+	}
+	if err := s.Store.ClearFactNoticesSent([]string{"pt_in_a"}); err != nil {
+		t.Fatal(err)
+	}
+	if left := s.Store.UnsentFactNotices("pt_in_a", []store.FactNotice{first, second}); len(left) != 2 {
+		t.Fatalf("after a committed checkpoint all new notices should be eligible: %+v", left)
 	}
 }
 

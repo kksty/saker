@@ -617,41 +617,6 @@ export type PauseKind =
   | 'provider_fault'
   | string
 
-export interface AppendGoalRequest {
-  statement: string
-  start?: string
-  quantified_target?: string
-  note?: string
-  idempotency_key: string
-}
-
-export interface AppendGoalResult {
-  goal: Goal
-  created: boolean
-  resumed: boolean
-  resumed_from?: PauseKind | ''
-  decider_woken: boolean
-  decider_paused?: boolean
-  paused_before: boolean
-  pause_kind_before: PauseKind
-  paused_after: boolean
-  pause_kind_after: PauseKind
-  pause_reason?: string
-  retryable: boolean
-  note?: string
-}
-
-export interface AppendGoalErrorBody {
-  goal?: Goal
-  code?: string
-  needs_human?: boolean
-  retryable?: boolean
-  pause_kind?: PauseKind
-  pause_kind_before?: PauseKind
-  pause_kind_after?: PauseKind
-  pause_reason?: string
-}
-
 export interface FactReview {
   claim_version?: number
   claim_hash?: string
@@ -1363,7 +1328,14 @@ export interface RunPulse {
 }
 
 export interface BoardView {
-  capacity?: { running: number; limit: number; free?: number }
+  capacity?: {
+    running: number
+    limit: number
+    free?: number
+    instance_limit?: number
+    instance_running?: number
+    instance_free?: number
+  }
   generated_at: string
   case?: string
   intents: {
@@ -1892,6 +1864,7 @@ export interface ReportPrecheck {
 export interface ProjectInfo {
   id: string
   name: string
+  task?: string
   scope?: string
   description?: string
   created: string
@@ -2305,18 +2278,17 @@ export interface RunContext {
   files?: RunCaseFile[]
 }
 
-export type DocumentKind = 'scope' | 'goal' | 'constraints'
+export type DocumentKind = 'task' | 'constraints'
 
 export interface ProjectDocument {
   text: string
   revision: number
   updated_at?: string
   updated_by?: string
-  goal_id?: string
 }
 
 export interface DocumentsResponse {
-  documents: Record<Exclude<DocumentKind, 'goal'>, ProjectDocument> & { goal?: ProjectDocument }
+  documents: Record<DocumentKind, ProjectDocument>
 }
 
 export interface DocumentRevision {

@@ -19,7 +19,6 @@ import (
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/project"
-	"github.com/kksty/saker/internal/skills"
 )
 
 type fakeSay struct {
@@ -350,10 +349,7 @@ func TestAgentParticipantsAndSelf(t *testing.T) {
 
 func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 	f := newAgentFixture(t)
-	skill, err := skills.Body(skills.Collaborate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	skill := readSkillAsset(t, "collaborate")
 	view := reflect.TypeOf(participantView{})
 	for _, field := range []string{"Address", "Session"} {
 		structField, _ := view.FieldByName(field)
@@ -445,6 +441,26 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 	}
 	if rows[collab.CommanderID].Authorized == nil || !*rows[collab.CommanderID].Authorized {
 		t.Fatalf("commander authorized = %v, want true: it is the operator's channel", rows[collab.CommanderID].Authorized)
+	}
+}
+
+func TestLiveRunSessionDoesNotAdvertiseAStaleMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := aopexec.WriteSession(dir, aopexec.SessionInfo{URL: "http://host:18766", Agent: "local", Session: "sess-old"}); err != nil {
+		t.Fatal(err)
+	}
+	run := model.Run{ID: "r_new", Status: model.RunRunning, StartedAt: time.Now().Add(time.Hour)}
+	if got := sessionForLiveRun(dir, run); got != "" {
+		t.Fatalf("stale marker was advertised as the live run session: %q", got)
+	}
+	if err := aopexec.BindSession(dir, run.ID, "sess-new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.WriteSession(dir, aopexec.SessionInfo{URL: "http://host:18766", Agent: "local", Session: "sess-new"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionForLiveRun(dir, run); got != "sess-new" {
+		t.Fatalf("bound session = %q, want sess-new", got)
 	}
 }
 

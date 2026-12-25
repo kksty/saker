@@ -130,7 +130,7 @@ export function Projects({
   const query = search.trim().toLowerCase()
   const [order, setOrder] = useState('default')
   const visibleProjects = orderProjects(query ? projects.filter(project =>
-    [project.name, project.id, project.scope, project.description].some(value => value?.toLowerCase().includes(query)),
+    [project.name, project.id, project.task ?? project.scope, project.description].some(value => value?.toLowerCase().includes(query)),
   ) : projects, order)
   const activeProjects = projects.filter(project => project.running > 0).length
   const running = sumCounts(projects.map(project => project.running))
@@ -335,10 +335,10 @@ export function Projects({
                           打开 <ArrowUpRight aria-hidden="true" className="size-3.5" />
                         </Button>
                       )}
-                      {p.description && p.description !== p.scope && (
+                      {p.description && p.description !== (p.task ?? p.scope) && (
                         <p className="saker-reading-copy saker-break col-span-full line-clamp-2 text-ink" title={p.description}>{p.description}</p>
                       )}
-                      <p className="saker-break col-span-full line-clamp-2 text-caption text-ink-2" title={p.scope}>{p.scope || '未指定授权边界'}</p>
+                      <p className="saker-break col-span-full line-clamp-2 text-caption text-ink-2" title={p.task ?? p.scope}>{p.task ?? p.scope ?? '未填写任务文档'}</p>
                     </div>
 
                     <dl className="saker-inset mt-auto grid grid-cols-4 divide-x divide-hairline overflow-hidden rounded-lg">
@@ -377,8 +377,8 @@ export function Projects({
                           size="icon-sm"
                           variant="ghost"
                           onClick={() => openScope(p)}
-                          aria-label={`查看项目「${p.name}」的起点、终点与内置约束`}
-                          title="查看起点、终点与内置约束（在项目的「项目文档」页改）"
+                          aria-label={`查看项目「${p.name}」的任务文档与内置约束`}
+                          title="查看任务文档与内置约束（在项目的「项目文档」页改）"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
@@ -433,7 +433,7 @@ export function Projects({
       <Dialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null) }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>起点、终点与内置约束 · {editing?.name}</DialogTitle>
+            <DialogTitle>任务文档与内置约束 · {editing?.name}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             {docsError && (
@@ -448,13 +448,13 @@ export function Projects({
                 <div className="text-[12px] font-medium text-ink-2">{DOCUMENT_META[kind].title}</div>
                 <p className="saker-break mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2/40 px-3 py-2 text-[12px] leading-relaxed text-ink-2">
                   {docs
-                    ? docs.documents?.[kind]?.text?.trim() || (kind === 'goal' ? '（还没有未收口的目标）' : '（空）')
+                    ? docs.documents?.[kind]?.text?.trim() || '（空）'
                     : docsError ? '—' : '读取中…'}
                 </p>
               </div>
             ))}
             <p className="text-xs leading-4 text-ink-3">
-              这三份文档只在项目的「项目文档」页改：整篇编辑、每次保存留一版历史，并带修订号，不会被别处覆盖。
+              这两份文档只在项目的「项目文档」页改：整篇编辑、每次保存留一版历史，并带修订号，不会被别处覆盖。
             </p>
           </div>
           <DialogFooter>

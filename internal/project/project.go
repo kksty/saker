@@ -85,9 +85,20 @@ func (p *Project) TryLockLifecycle() (unlock func(), ok bool) {
 }
 
 func (p *Project) ScopeText() string {
+	return p.TaskText()
+}
+
+// TaskText is the project's single operator-authored task document. Older
+// projects are folded into it once by MigrateLegacyTaskDocument.
+func (p *Project) TaskText() string {
 	if p.Store != nil {
-		if doc, ok := p.Store.Document(store.DocumentScope); ok {
+		if doc, ok := p.Store.Document(store.DocumentTask); ok {
 			return strings.TrimSpace(doc.Text)
+		}
+		for _, doc := range p.Store.Documents() {
+			if doc.Kind == store.DocumentScope && strings.TrimSpace(doc.Text) != "" {
+				return strings.TrimSpace(doc.Text)
+			}
 		}
 	}
 	p.mu.RLock()
@@ -145,7 +156,7 @@ func (p *Project) BriefRevisedAt() time.Time {
 	p.mu.RUnlock()
 	if p.Store != nil {
 		for _, doc := range p.Store.Documents() {
-			if (doc.Kind == store.DocumentScope || doc.Kind == store.DocumentConstraints) && doc.UpdatedAt.After(revision) {
+			if (doc.Kind == store.DocumentTask || doc.Kind == store.DocumentScope || doc.Kind == store.DocumentConstraints) && doc.UpdatedAt.After(revision) {
 				revision = doc.UpdatedAt
 			}
 		}
@@ -394,6 +405,10 @@ func load(root, dir string, pooled bool) (*Project, error) {
 		return nil, err
 	}
 	p.Store = st
+	if err := st.MigrateLegacyTaskDocument(p.Scope, "operator"); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("合并旧任务文档：%w", err)
+	}
 	if err := os.MkdirAll(p.CaseDir, 0o755); err != nil {
 		_ = st.Close()
 		return nil, err

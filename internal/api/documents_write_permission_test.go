@@ -15,7 +15,7 @@ func TestDocumentWritesAreOperatorOnly(t *testing.T) {
 	s.Register(mux)
 
 	put := func(id *collab.Identity, actor, rev string) int {
-		req := httptest.NewRequest(http.MethodPut, "/api/documents/scope", bytes.NewBufferString(`{"text":"被改写的起点","revision":`+rev+`}`))
+		req := httptest.NewRequest(http.MethodPut, "/api/documents/task", bytes.NewBufferString(`{"text":"被改写的任务","revision":`+rev+`}`))
 		req.Header.Set("Content-Type", "application/json")
 		if id != nil {
 			req = req.WithContext(WithIdentity(req.Context(), *id))
@@ -37,7 +37,7 @@ func TestDocumentWritesAreOperatorOnly(t *testing.T) {
 	if code := put(nil, collab.CommanderID, "1"); code != http.StatusNotFound {
 		t.Fatalf("commander-actor write = %d, want 404", code)
 	}
-	if got := s.scopeText(); got != "被改写的起点" {
+	if got := s.scopeText(); got != "被改写的任务" {
 		t.Fatalf("a rejected write changed the document: %q", got)
 	}
 }

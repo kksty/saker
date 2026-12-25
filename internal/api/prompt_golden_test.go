@@ -120,7 +120,7 @@ func dispatchPromptScenario(t *testing.T) string {
 func commanderPromptScenario(t *testing.T) string {
 	t.Helper()
 	note := "## 笔记正文\n固定夹具：已核对的事实与下一步判断。\n"
-	docs := "## 约束\n不要删除或修改真实数据。\n\n## 起点\n10.0.0.0/24\n\n## 目标\n拿到管理员权限\n\n"
+	docs := "## 任务文档\n对 10.0.0.0/24 拿到管理员权限。\n\n## 内置约束\n不要删除或修改真实数据。\n\n"
 	return normalizeGoldenPrompt(decider.CommanderRoundPrompt(board.View{}, note, docs, decider.ContextStatus{}, decider.RoundContext{}))
 }
 
@@ -141,10 +141,10 @@ var dispatchMarkers = []struct{ ID, Marker string }{
 }
 
 var commanderMarkers = []struct{ ID, Marker string }{
-	{"identity", "你是Saker项目的指挥官："},
+	{"identity", "你是Saker项目的指挥官"},
 	{"priority", strings.TrimSpace(contract.OperatorPriority)},
-	{"constraints", "## 约束"},
-	{"start", "## 起点"},
+	{"task", "## 任务文档"},
+	{"constraints", "## 内置约束"},
 	{"round", "## 本轮"},
 	{"state", decider.StateFullHeader},
 	{"readonly_entries", "## 可续读入口"},
@@ -360,7 +360,7 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	if !strings.Contains(dispatch.Prompt, "## 派生自这些事实") {
 		t.Fatal("dispatch golden lost the source-facts section")
 	}
-	if !strings.HasPrefix(dispatch.Prompt, contract.OperatorPriority+"【任务来源：指挥官全局派发】你是执行者") {
+	if !strings.HasPrefix(dispatch.Prompt, contract.OperatorPriority+"【任务来源：指挥官全局派发】你是Saker红队项目的执行者") {
 		t.Fatalf("dispatch golden lost the task-source opening:\n%s", dispatch.Prompt)
 	}
 	for _, banned := range []string{"我是执行者", "我是指挥官", "我是操作员"} {
@@ -428,7 +428,7 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 		t.Fatal("commander golden lost the board anchor")
 	}
 	last := -1
-	for _, heading := range []string{"## 约束", "## 起点", "## 目标"} {
+	for _, heading := range []string{"## 任务文档", "## 内置约束"} {
 		i := strings.Index(commander.Prompt, heading)
 		if i < 0 {
 			t.Fatalf("commander golden missing document %q", heading)
@@ -441,8 +441,8 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	if last >= boardAt {
 		t.Fatalf("commander golden documents not before the board (last %d, board %d)", last, boardAt)
 	}
-	if !strings.Contains(commander.Prompt, "## 目标\n拿到管理员权限") {
-		t.Fatal("commander golden lost the goal document body")
+	if !strings.Contains(commander.Prompt, "## 任务文档\n对 10.0.0.0/24 拿到管理员权限。") {
+		t.Fatal("commander golden lost the task document body")
 	}
 }
 

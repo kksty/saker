@@ -402,8 +402,9 @@ func TestCommanderRoundPromptLabelsBoardTopNAsDigest(t *testing.T) {
 		}
 	}
 	var payload struct {
-		Open   []any               `json:"open_intents"`
-		Digest *board.PromptDigest `json:"prompt_digest"`
+		Open     []any               `json:"open_intents"`
+		Frontier []any               `json:"frontier"`
+		Digest   *board.PromptDigest `json:"prompt_digest"`
 	}
 	start := strings.Index(prompt, "## board\n")
 	if start < 0 {
@@ -413,17 +414,17 @@ func TestCommanderRoundPromptLabelsBoardTopNAsDigest(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &payload); err != nil {
 		t.Fatalf("board section is not the expected JSON: %v", err)
 	}
-	if len(payload.Open) != 20 || payload.Digest == nil {
-		t.Fatalf("open list = %d, digest = %+v", len(payload.Open), payload.Digest)
+	if len(payload.Open) != 0 || len(payload.Frontier) != 20 || payload.Digest == nil {
+		t.Fatalf("open=%d frontier=%d digest=%+v, want one bounded frontier list", len(payload.Open), len(payload.Frontier), payload.Digest)
 	}
 	var openTotal, openShown int
 	found := false
 	for _, b := range payload.Digest.Bounded {
-		if b.List == "open_intents" {
+		if b.List == "pending_frontier" {
 			openTotal, openShown, found = b.Total, b.Shown, true
 		}
 	}
 	if !found || openShown != 20 || openTotal != 46 {
-		t.Fatalf("open_intents digest = shown %d total %d (found=%v), want 20/46", openShown, openTotal, found)
+		t.Fatalf("pending_frontier digest = shown %d total %d (found=%v), want 20/46", openShown, openTotal, found)
 	}
 }

@@ -83,6 +83,28 @@ func TestSayWithIdempotencyKeyReplaysAndConflicts(t *testing.T) {
 	}
 }
 
+func TestSayWithIdempotencyKeyReplaysWhenInterruptFlagChanges(t *testing.T) {
+	s, _, in := newSteerServer(t)
+	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
+	posts := installPostRecorder(s)
+	first := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/say",
+		map[string]any{"text": "同一条操作员消息", "idempotency_key": "say-interrupt-1", "interrupt": false})
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("first say = %d %s", first.Code, first.Body.String())
+	}
+	second := call(t, s, http.MethodPost, "/api/intents/"+in.ID+"/say",
+		map[string]any{"text": "同一条操作员消息", "idempotency_key": "say-interrupt-1", "interrupt": true})
+	if second.Code != http.StatusAccepted {
+		t.Fatalf("replayed say with changed interrupt = %d %s", second.Code, second.Body.String())
+	}
+	if got := len(posts.all()); got != 1 {
+		t.Fatalf("changing interrupt under the same key wrote %d messages, want the original replay only", got)
+	}
+	if !strings.Contains(second.Body.String(), posts.all()[0].EventID) {
+		t.Fatalf("replay answer %s does not name the first message id %q", second.Body.String(), posts.all()[0].EventID)
+	}
+}
+
 func TestPeerMessageWithIdempotencyKeyReplaysOnce(t *testing.T) {
 	f := newAgentFixture(t)
 	f.makeLive(t)
@@ -111,5 +133,28 @@ func TestPeerMessageWithIdempotencyKeyReplaysOnce(t *testing.T) {
 	other := sendBody(to, "peer-k1", "换了正文")
 	if rec := participantCall(t, f.srv, f.srcID, http.MethodPost, "/api/messages", other); rec.Code != http.StatusConflict {
 		t.Fatalf("conflict = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestChatAndDirectivesWithoutIdempotencyKeyAreDistinctMessages(t *testing.T) {
+	s, _ := newBindingServer(t)
+	posts := installPostRecorder(s)
+	send := func(path string, body map[string]any) {
+		t.Helper()
+		if rec := call(t, s, http.MethodPost, path, body); rec.Code != http.StatusAccepted {
+			t.Fatalf("POST %s = %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	for _, text := range []string{"第一条操作员消息", "第二条不同的操作员消息", "第一条操作员消息"} {
+		send("/api/chat", map[string]any{"to": "commander", "text": text})
+	}
+	if got := len(posts.all()); got != 3 {
+		t.Fatalf("unkeyed chat wrote %d records, want 3; repeated text must not be silently replayed", got)
+	}
+	for _, text := range []string{"第一条下发", "第二条不同的下发", "第一条下发"} {
+		send("/api/directives", map[string]any{"target": "commander", "text": text})
+	}
+	if got := len(posts.all()); got != 6 {
+		t.Fatalf("unkeyed directives produced %d total records, want 6", got)
 	}
 }

@@ -69,7 +69,7 @@ func TestPromptDigestLabelsTopNAndPointsAtCompleteEnumeration(t *testing.T) {
 		total int
 		cut   bool
 	}{
-		{"open_intents", 20, 45, true},
+		{"pending_frontier", 20, 45, true},
 		{"recent_findings", 0, 0, false},
 		{"recent_notes", 20, 60, true},
 		{"goals.open", 1, 1, false},
@@ -97,7 +97,7 @@ func TestPromptDigestLabelsTopNAndPointsAtCompleteEnumeration(t *testing.T) {
 	}
 }
 
-func TestPromptDigestDoesNotDoubleCountStopped(t *testing.T) {
+func TestPromptDigestCountsEveryPendingIntentOnce(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -118,13 +118,13 @@ func TestPromptDigestDoesNotDoubleCountStopped(t *testing.T) {
 	for _, b := range v.PromptDigest.Bounded {
 		byList[b.List] = b
 	}
-	if got := byList["stopped_intents"]; got.Shown != 1 || got.Total != 1 {
-		t.Fatalf("stopped digest = %+v", got)
+	if _, ok := byList["open_intents"]; ok {
+		t.Fatal("the prompt should not repeat pending intents in open_intents")
 	}
-	if got := byList["open_intents"]; got.Shown != 2 || got.Total != 2 {
-		t.Fatalf("open digest = %+v, want no double count of the stopped direction", got)
+	if len(v.Open) != 0 || len(v.Stopped) != 0 {
+		t.Fatalf("duplicate pending lists survived: open=%d stopped=%d", len(v.Open), len(v.Stopped))
 	}
-	if got := byList["frontier"]; got.Shown != 3 || got.Total != 3 {
-		t.Fatalf("frontier digest = %+v, want the stopped direction included once", got)
+	if got := byList["pending_frontier"]; got.Shown != 3 || got.Total != 3 {
+		t.Fatalf("pending_frontier digest = %+v, want all pending intents included once", got)
 	}
 }

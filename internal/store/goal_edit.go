@@ -38,7 +38,12 @@ func (s *Store) CloseGoal(id, reason, instructionRef, runID string) (model.Goal,
 		if g.UpdatedBy == "" {
 			g.UpdatedBy = "operator"
 		}
-		if err := s.flush("goal", "message"); err != nil {
+		_, docChanged := s.syncTaskDocumentToCurrentGoalLocked(g.UpdatedBy)
+		kinds := []string{"goal", "message"}
+		if docChanged {
+			kinds = append(kinds, "document")
+		}
+		if err := s.flush(kinds...); err != nil {
 			return model.Goal{}, err
 		}
 		return detachGoal(*g), nil

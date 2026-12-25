@@ -4,7 +4,6 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { cn } from '@cyber/theme'
 import { BoardSummary, MetaRule } from '@/components/BoardCounters'
 import { CommanderCard } from '@/components/CommanderCard'
-import { GoalEditorDialog, type EditableGoal } from '@/components/GoalEditorDialog'
 import { GraphCanvas, type GraphControls } from '@/components/GraphCanvas'
 import { GraphChatDock } from '@/components/GraphChatDock'
 import { Page } from '@/components/Page'
@@ -227,7 +226,6 @@ export function GraphPanel({
     }
   })
   const [chatDock, setChatDock] = useState(false)
-  const [editingGoal, setEditingGoal] = useState<EditableGoal | null>(null)
   const [listView, setListView] = useState(false)
   const [timeAnchor, setTimeAnchor] = useState<TimelineAnchor | null>(null)
   const [timelinePlaying, setTimelinePlaying] = useState(false)
@@ -931,7 +929,7 @@ export function GraphPanel({
             <div className="w-full shrink-0 rounded-xl border border-hairline bg-card px-3 py-2 shadow-lifted">
               <div className="flex items-center gap-1.5">
                 <Crosshair className="h-3.5 w-3.5 shrink-0 text-warning" />
-                <span className="saker-section-title">终点</span>
+                <span className="saker-section-title">目标进度</span>
                 <span className="saker-nums ml-auto shrink-0 font-mono text-[11px] text-ink-3">
                   未达成 {openGoals.length}
                 </span>
@@ -945,15 +943,6 @@ export function GraphPanel({
                     >
                       {g.statement}
                     </span>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      className="shrink-0 px-1 text-[11px] text-ink-3 hover:text-ink"
-                      onClick={() => setEditingGoal(g)}
-                      title="修改这个目标的起点和终点"
-                    >
-                      管理
-                    </Button>
                   </div>
                 ))}
               </div>
@@ -967,6 +956,14 @@ export function GraphPanel({
                   另有 {openGoals.length - 2} 个未达成目标，去状态页查看 →
                 </button>
               )}
+              <button
+                type="button"
+                className="mt-0.5 rounded text-left text-[10px] text-ink-3 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                onClick={() => onNavigate('docs')}
+                title="打开任务文档查看范围、目标与完整验收口径"
+              >
+                查看任务文档与完整验收口径 →
+              </button>
             </div>
           )}
 
@@ -1082,7 +1079,7 @@ export function GraphPanel({
             <EmptyState
               icon={Crosshair}
               title="这个项目还是空的"
-              description="点「开始运行」让指挥官按项目简报推进并派发意图；目标由你在项目创建或「新建目标」里定义，简报和内置约束可在「概览」里补改。"
+              description="点「开始运行」让指挥官按任务文档推进并派发意图；任务文档和内置约束可在「项目文档」里改。"
               action={
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" onClick={() => onNavigate('overview')}>
@@ -1106,16 +1103,6 @@ export function GraphPanel({
           </div>
         </div>
       )}
-
-      { }
-      <GoalEditorDialog
-        goal={editingGoal}
-        onClose={() => setEditingGoal(null)}
-        onSaved={() => {
-          setEditingGoal(null)
-          refresh()
-        }}
-      />
 
     </Page>
   )

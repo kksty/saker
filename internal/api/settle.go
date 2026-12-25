@@ -127,6 +127,7 @@ func (s *Server) settleIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordAction("settle", id, note)
 	s.pump()
+	s.wakeAfterOperatorWrite(r, "intent")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settled": true, "intent_id": id, "done_by": actor,
 		"intent": cur,

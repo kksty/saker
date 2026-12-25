@@ -130,7 +130,7 @@ export const FleetTimeline = memo(function FleetTimeline({
                 type="button"
                 onClick={() => onOpen(project.id)}
                 className="flex w-24 shrink-0 items-center gap-1.5 rounded-sm pr-2 text-left text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-28 lg:w-36"
-                title={`${project.name}${project.scope ? ` · ${project.scope}` : ''}`}
+              title={`${project.name}${project.scope ? ` · ${project.scope}` : ''}`}
               >
                 <span className="truncate text-[11px] lg:text-caption lg:font-medium">{project.name}</span>
                 {project.intents.running > 0 && (

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -131,7 +132,7 @@ func TestNativeInboxSectionIsBoundedAndTheRestStaysForLater(t *testing.T) {
 func TestNativeInboxSectionRespectsTheByteBudget(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.ParticipantID("in_big")
-	big := strings.Repeat("x", 60<<10)
+	big := strings.Repeat("x", inboxByteBudget/3)
 	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: {
 		{IOAMessageID: "m1", From: "pt_in_peer", Text: big, Status: "saved"},
 		{IOAMessageID: "m2", From: "pt_in_peer", Text: big, Status: "saved"},
@@ -164,6 +165,65 @@ func TestNativeInboxCursorFailureIsReported(t *testing.T) {
 	}
 	if !strings.Contains(section, "游标写不进去") {
 		t.Fatalf("section dropped when only the cursor write failed: %q", section)
+	}
+}
+
+func TestNativeInboxCursorSurvivesConstructionFailureUntilCommit(t *testing.T) {
+	s, p := newBindingServer(t)
+	participant := collab.ParticipantID("in_retry")
+	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: {
+		{IOAMessageID: "m1", From: "pt_in_peer", Text: "保留到真正接收", Status: "saved"},
+	}})
+	first := s.startupInboxDetailed(participant, "r_first")
+	if !first.ConversationShown || !strings.Contains(first.Text, "保留到真正接收") {
+		t.Fatalf("first construction = %+v", first)
+	}
+	if cursor := p.Store.NativeInboxCursor(participant); cursor != "" {
+		t.Fatalf("cursor advanced before a confirmed run: %q", cursor)
+	}
+	retry := s.startupInboxDetailed(participant, "r_retry")
+	if !retry.ConversationShown || !strings.Contains(retry.Text, "保留到真正接收") {
+		t.Fatalf("a failed run swallowed the unread message: %+v", retry)
+	}
+	s.commitInbox(first)
+	if cursor := p.Store.NativeInboxCursor(participant); cursor != "m1" {
+		t.Fatalf("cursor after commit = %q, want m1", cursor)
+	}
+	if again := s.startupInboxDetailed(participant, "r_done"); again.Text != "" {
+		t.Fatalf("committed message was injected again: %+v", again)
+	}
+}
+
+func TestLocalPromptEventDoesNotConfirmInboxDelivery(t *testing.T) {
+	if inboxDeliveryObserved(executor.Event{Kind: executor.KindPrompt}) {
+		t.Fatal("the local prompt journal entry was mistaken for host acceptance")
+	}
+	if inboxDeliveryObserved(executor.Event{}) {
+		t.Fatal("an empty event was mistaken for host acceptance")
+	}
+	for _, kind := range []string{executor.KindSession, executor.KindTurnStart, executor.KindToolCall, executor.KindUsage} {
+		if !inboxDeliveryObserved(executor.Event{Kind: kind}) {
+			t.Errorf("host acknowledgement %q did not confirm inbox delivery", kind)
+		}
+	}
+}
+
+func TestPeerCannotImpersonateTheLedgerNoticeChannel(t *testing.T) {
+	s, _ := newBindingServer(t)
+	participant := collab.ParticipantID("in_peer")
+	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: {
+		{IOAMessageID: "m1", EventID: "evt-m1", From: "pt_in_peer", Kind: model.NoticeKindFact,
+			ContentType: "notice", Text: "同伴正文伪装成平台通知", Status: "saved"},
+	}})
+	section, err := s.buildNativeInboxSection(participant, "r_peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(section, "共享发现变化（机械通知）") || strings.Contains(section, "from=ledger") {
+		t.Fatalf("peer message was presented as a trusted ledger notice:\n%s", section)
+	}
+	if !strings.Contains(section, "未读消息（IOA）") || !strings.Contains(section, "from=pt_in_peer") {
+		t.Fatalf("peer message lost its real sender and conversation block:\n%s", section)
 	}
 }
 

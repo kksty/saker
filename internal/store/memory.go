@@ -102,6 +102,11 @@ func visitKinds(db *DB, kinds map[string]bool, visit func(string, string, int, a
 			visit("route", v.ID, i, v)
 		}
 	}
+	if allowed("notice_delivery") {
+		for i, v := range db.NoticeDeliveries {
+			visit("notice_delivery", v.ID, i, v)
+		}
+	}
 	if allowed("instruction") {
 		for i, v := range db.Instructions {
 			visit("instruction", v.ID, i, v)

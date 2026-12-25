@@ -52,4 +52,5 @@ func TestStartRejectsParkedUnlessExplicitlyReopened(t *testing.T) {
 	}
 	waitChan(t, h.started, "explicit parked start dispatch")
 	h.svc.CancelAll()
+	waitChan(t, h.stopped, "canceled parked start dispatch")
 }

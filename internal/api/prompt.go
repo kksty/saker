@@ -144,7 +144,7 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 		default:
 			panic("api: unknown brief detail")
 		}
-		b.WriteString("事实按 ID 用 `saker_facts` 读。可用的本轮输入清单列出完整的挂载事实目录，否则用 `saker_focus` 的 `premises_query` 枚举挂载的事实。未列出或截断不表示不存在；只有读全同一快照的同一查询范围后才能说该范围没有匹配记录。\n")
+		b.WriteString("事实按 ID 用 `saker_facts` 读。可用的本轮输入清单列出完整的挂载事实目录，否则用 `saker_focus` 输出里的 `premises_query` 枚举挂载的事实（它是项目面 HTTP 路径：去掉开头的 `/api`，接在 `$SAKER_BATTLE` 后，如 `$SAKER_BATTLE/graph?...`）。未列出或截断不表示不存在；只有读全同一快照的同一查询范围后才能说该范围没有匹配记录。\n")
 	}
 	writeSubtasks(&b)
 	writeDiscipline(&b)
@@ -175,7 +175,7 @@ func taskSourceOf(createdBy string) taskSource {
 }
 
 func taskSourceLine(in model.Intent, dispatchedBy string) string {
-	const executor = "你是执行者。下面的意图是发起者给出的下一步：它说明这一步要做什么、怎样算完成，不规定你怎么做。照做、改造、换路或上报由你按现场判断，平台不校验你是否照做；派发者附带的路线与步骤只是参考，不是完成条件。判断与理由写进交接。"
+	const executor = "你是Saker红队项目的执行者。任务文档给出范围、已知条件和要取得的战果，内置约束限定边界；本轮按任务文档、内置约束和下面的意图完成攻击动作并把可复核结果落成事实。意图说明这一步要拿到什么、怎样算完成，不规定你怎么做：照做、改造、换路或上报由你按现场判断，附带路线只是参考，不是完成条件。在范围内以攻击结果为导向：优先最短可利用链、可用凭据、立足点、权限提升、横向与可验证影响，不止步于罗列信息；每条结论都要有原始证据。范围只由任务文档、内置约束、操作员直接指令和审批边界确定，不自行扩大目标或增加范围外资产。"
 	by := strings.TrimSpace(dispatchedBy)
 	if by == "" {
 		by = in.CreatedBy
@@ -183,8 +183,8 @@ func taskSourceLine(in model.Intent, dispatchedBy string) string {
 	switch taskSourceOf(by) {
 	case taskSourceCommander:
 		return "【任务来源：指挥官全局派发】" + executor +
-			"该意图由指挥官基于全局前沿判定下发，是事实/意图图长链路上的一段，不是整个项目目标：本轮按本意图及其验收收口，把结果落成事实，它会成为下一段的挂载前提；值得独立开展的下一步可以登记为待派发意图并直接派发（受项目并发上限，粒度由你选），也可以交给指挥官判断。" +
-			"指挥官不在现场，说明和它的话里对现场的判断（目标是什么、哪条路可能通）是它隔着账本的推断：先到现场确认再依赖，与现场不符就按现场走；要不要回话由你判断，回的话带上依据。"
+			"这个意图是当前攻击链上的一段，由指挥官基于任务文档和现场证据确定优先级。拿到新原语、凭据、立足点或推翻关键假设后，立即把结果落成事实；值得独立开展的下一步可以登记为待派发意图并直接派发，受项目并发上限，也可以交给指挥官判断。" +
+			"指挥官不在现场，它关于目标、路径和优先级的判断是隔着账本的攻击假设：先到现场确认再依赖，与现场不符就按现场走；要不要回话由你判断，回话带上事实 ID。"
 	case taskSourceOperator:
 		return "【任务来源：操作员】" + executor
 	case taskSourceExecutor:
@@ -196,6 +196,10 @@ func taskSourceLine(in model.Intent, dispatchedBy string) string {
 
 func writeScope(b *strings.Builder, constraints string) {
 	if s := strings.TrimSpace(constraints); s != "" {
+		if strings.HasPrefix(s, "## ") {
+			b.WriteString("\n" + s + "\n")
+			return
+		}
 		b.WriteString("\n## 约束\n")
 		b.WriteString(s)
 		b.WriteString("\n")
@@ -265,7 +269,7 @@ func writePremiseIndex(b *strings.Builder, ids []string) {
 		written++
 	}
 	if rest := len(ids) - written; rest > 0 {
-		fmt.Fprintf(b, "- …另有 %d 条未展开，按 `GET $SAKER_BATTLE/focus?intent=<id>` 的 `premises_query` 枚举\n", rest)
+		fmt.Fprintf(b, "- …另有 %d 条未展开，按 `saker_focus` 的 `premises_query` 枚举（项目面路径，去掉开头的 `/api` 后接 `$SAKER_BATTLE`）\n", rest)
 	}
 }
 
@@ -777,7 +781,7 @@ func writeParentIntents(b *strings.Builder, db store.DB, in model.Intent) {
 		byID[row.ID] = row
 	}
 	b.WriteString("\n## 所属阶段性目标（组织关系）\n")
-	b.WriteString("以下上级意图只说明本意图服务于哪个阶段性目标，不是前提、授权或本意图的验收标准；父意图的验收独立判断。\n")
+	b.WriteString("以下上级意图只说明本意图服务于哪个阶段性目标，不是前提或本意图的验收标准；父意图的验收独立判断。\n")
 	seen := map[string]bool{}
 	for current := parentID; current != ""; {
 		if seen[current] {
@@ -964,105 +968,7 @@ func writeIngestPending(b *strings.Builder, db store.DB, in model.Intent) {
 
 func writeBrief(b *strings.Builder, db store.DB, in model.Intent) {
 	b.WriteString("\n## 简报\n")
-	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由指挥官掌握。本轮的目标就是本意图及其「验收标准」，不承担其他意图的目标。\n")
-	runs := make(map[string]model.Run, len(db.Runs))
-	for _, r := range db.Runs {
-		runs[r.ID] = r
-	}
-	empty := true
-	for _, other := range db.Intents {
-		if other.ID == in.ID {
-			continue
-		}
-		switch other.Status {
-		case model.StatusParked, model.StatusRunning:
-			empty = false
-		case model.StatusPending:
-			if other.StoppedBy == "" && other.StoppedReason != "" {
-				if r, ok := runs[other.RunID]; !ok || r.Status != model.RunRunning {
-					empty = false
-				}
-			}
-		}
-	}
-	if empty {
-		b.WriteString("当前没有已停放、上一轮失败或在跑的其他意图。\n")
-		return
-	}
-
-	b.WriteString("\n已停放（不是待办；如需重开，交给指挥官）：\n")
-	type parkedRow struct{ title, reason string }
-	var parked []parkedRow
-	for _, other := range db.Intents {
-		if other.ID == in.ID || other.Status != model.StatusParked {
-			continue
-		}
-		reason := strings.TrimSpace(other.ParkReason)
-		if reason == "" {
-			reason = "没有记录理由"
-		}
-		parked = append(parked, parkedRow{title: other.Title, reason: reason})
-	}
-	if len(parked) == 0 {
-		b.WriteString("（无）\n")
-	} else {
-		for i, row := range parked {
-			if i >= maxBriefItems {
-				b.WriteString("- …（清单已截断，完整列表按 `GET $SAKER_BATTLE/intents` 续读；未列出不表示不存在）\n")
-				break
-			}
-			fmt.Fprintf(b, "- %s：%s\n", briefTitle(row.title), clipRunes(row.reason, parkReasonRunes))
-		}
-	}
-
-	b.WriteString("\n上一轮运行失败（历史记录，不是结论；是否重走由本轮判断）：\n")
-	type failedRow struct{ title, reason string }
-	var failed []failedRow
-	for _, other := range db.Intents {
-		if other.ID == in.ID || other.Status != model.StatusPending ||
-			other.StoppedBy != "" || other.StoppedReason == "" {
-			continue
-		}
-		if r, ok := runs[other.RunID]; ok && r.Status == model.RunRunning {
-			continue
-		}
-		reason := "没有记录原因"
-		if r, ok := runs[other.RunID]; ok {
-			reason = failureReason(r)
-		}
-		failed = append(failed, failedRow{title: other.Title, reason: reason})
-	}
-	if len(failed) == 0 {
-		b.WriteString("（无）\n")
-	} else {
-		for i, row := range failed {
-			if i >= maxBriefItems {
-				b.WriteString("- …（清单已截断，完整列表按 `GET $SAKER_BATTLE/intents` 续读；未列出不表示不存在）\n")
-				break
-			}
-			fmt.Fprintf(b, "- %s：%s\n", briefTitle(row.title), clipRunes(row.reason, 80))
-		}
-	}
-
-	b.WriteString("\n在跑的其他意图（相关联的先分工，避免重复）：\n")
-	var peers []string
-	for _, other := range db.Intents {
-		if other.ID == in.ID || other.Status != model.StatusRunning {
-			continue
-		}
-		peers = append(peers, other.Title)
-	}
-	if len(peers) == 0 {
-		b.WriteString("（无）\n")
-	} else {
-		for i, title := range peers {
-			if i >= maxBriefItems {
-				b.WriteString("- …（其余在跑意图见 `GET $SAKER_BATTLE/intents`；未列出不表示不存在）\n")
-				break
-			}
-			fmt.Fprintf(b, "- %s\n", briefTitle(title))
-		}
-	}
+	b.WriteString("项目终点目标由操作员定义；多个意图之间的取舍由指挥官掌握。任务文档是你的目标来源，本轮的目标就是本意图及其「验收标准」，只承担当前意图及其验收。同机、同账号、同会话或互为前提的意图在「自主协作」段，完整态势按需看 board 与 `GET $SAKER_BATTLE/intents`。不要承担其他意图的目标，也不要把其他意图的失败或停放清单当作本轮待办。\n")
 }
 
 func briefTitle(title string) string {
@@ -1091,7 +997,7 @@ func writeInputPointers(b *strings.Builder, graph, focus, optional bool, in mode
 	} else {
 		b.WriteString("读取 `" + runInputFile + "`，按本轮 run_id 和账本版本确认清单，state 为 ready 时使用清单里的 graph、focus 和 context 路径。图谱和焦点是有界索引，**不要把整份文件读进上下文**。\n")
 	}
-	b.WriteString("完整挂载事实用 `saker_focus` 输出里的 `premises_query` 枚举；事实按 ID 用 `saker_facts` 读，焦点用 `saker_focus` 查。按工具说明区分展示截断与分页；未列出、截断或筛选后的结果不等于不存在，只有读全同一快照的同一查询范围后才能说该范围没有匹配记录。\n")
+	b.WriteString("完整挂载事实用 `saker_focus` 输出里的 `premises_query` 枚举（它是项目面 HTTP 路径：去掉开头的 `/api`，接在 `$SAKER_BATTLE` 后，如 `$SAKER_BATTLE/graph?...`）；事实按 ID 用 `saker_facts` 读，焦点用 `saker_focus` 查。按工具说明区分展示截断与分页；未列出、截断或筛选后的结果不等于不存在，只有读全同一快照的同一查询范围后才能说该范围没有匹配记录。\n")
 	b.WriteString("战场态势（只读）：优先用原生只读工具；参数、分页与 trailer 语义见工具说明，命令细节见 `collaborate` skill。\n")
 }
 
@@ -1161,13 +1067,13 @@ func writeWorkerNote(b *strings.Builder, from workerNoteProvenance, workerNote s
 
 func writeSubtasks(b *strings.Builder) {
 	b.WriteString("\n## 子任务\n")
-	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话的会话与用量记在本 run 的观测里，账本不单独建 run。\n")
+	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。需要并行突破、独立验证或分工读取时可以让子任务并行完成本轮意图内的独立尝试；它们与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
 }
 
 func writeDiscipline(b *strings.Builder) {
 	b.WriteString("\n## 纪律\n")
-	b.WriteString("- 边做边把关键输出写成文件，便于中断后保留。\n")
-	b.WriteString("- 一条路走不通时，先分清是这条打法不行还是这个意图不可达；整个意图确实不可行时，写清“试过什么、为什么放弃”，不要静默退出。\n")
+	b.WriteString("- 边打边把可复核的关键请求/响应与输出落成原件，证据先于结论，便于中断后继续。\n")
+	b.WriteString("- 一条利用链走不通时，分清是载荷、前置条件还是目标不可达；换路或证明不可达都要写清已试与判据，不只留下流水账。\n")
 }
 
 const handoffIndexNote = "交接索引只列出本意图的部分事实（最多 30 条）与最近几次尝试，不是全部已知信息，也不是完整账本：当前事实与证据可按 ID 或分页从账本续读，当前断言是唯一当前前提；旧断言可按显式版本读取核对，但不构成本轮当前前提；旧版本核验记录仍仅操作员可读；未列出不表示不存在。"
@@ -1215,17 +1121,17 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("\n## 事实写入\n")
 	b.WriteString("发现的事实写入账本：声明时带上本轮工具调用身份，共享事实实时可见。用会话命令提交（身份、地址、令牌由环境提供，不要自己拼 curl 或填 session/turn/call）：\n")
 	b.WriteString("\"$SAKER_BIN\" declare <<'JSON'\n{\"kind\":\"vuln\",…}\nJSON\n")
-	b.WriteString("声明字段清单如下；字段语义、覆盖口径和证据条件见 `collaborate` skill 的「事实写入补充」：\n")
+	b.WriteString("声明字段清单如下；字段语义、覆盖口径和证据条件见 `collaborate` skill 的 `references/facts.md`「事实写入补充」：\n")
 	b.WriteString("声明体：`{\"kind\":\"vuln|host|service|cred|loot|artifact|note|playbook\",\"declaration_id\":\"…\",\"execution_context_ref\":\"…\",\"entity_ref\":\"host:10.0.0.5\",\"source_ref\":\"…\",\"title\":\"…\",\"summary\":\"…\",\"doc\":\"…\",\"severity\":\"critical\",\"tags\":[\"technique:rce\"],\"evidence\":[\"api-users.json\"],\"applies_to\":{\"kind\":\"endpoint|prefix|host\",\"value\":\"/api/x\"},\"claim_form\":\"observation|generalization|hypothesis\",\"confidence\":\"observed|inferred\",\"proof\":\"dynamic|static\"}`\n")
 	b.WriteString("`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写（RFC3339，带时区，如 `2026-12-13T10:02:00+08:00`）；不得用当前时间、入账时间、文件保存或工具结束时刻代填，也不得互填。\n")
-	b.WriteString("`claim_form` 不写即未声明，不计覆盖；`confidence`/`proof` 不写即未声明，不默认。`applies_to` 写实际测到的 endpoint/prefix/host，省略按 host 计覆盖；证据条件向量与字段语义见 `collaborate` skill 的「事实写入补充」。\n")
+	b.WriteString("`claim_form` 不写即未声明，不计覆盖；`confidence`/`proof` 不写即未声明，不默认。`applies_to` 写实际测到的 endpoint/prefix/host，省略按 host 计覆盖；证据条件向量与字段语义见 `collaborate` skill 的 `references/facts.md`「事实写入补充」。\n")
 	b.WriteString("有可复核原件的结论才按事实声明；没有原件时记 `kind=note` 或明确 `claim_form=hypothesis`，它们是线索，不计覆盖。`confidence` 是作者声明的基础值，不是证据的替代品。证据保留工具实际返回的原始响应/输出，不要改写或补写；脚本、说明、中间产物不算证据（复现命令写 `doc`）。\n")
 	b.WriteString("- **身份**：`declaration_id` 或 `source_ref` 至少给一个；同一观察更正或补证据沿用同一身份，不同观察不复用。`entity_ref`：被观察的**实体身份**。事实不写 `from_fact_ids`。\n")
 	b.WriteString("- **断言类型**：`kind` 按实际断言选；`title` 是索引，`host`/`service` 保持 `地址:端口`，其余用简体中文短句（≤24 字），英文原文与响应放 summary/doc。\n")
 	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现命令、请求报文与响应报文的关键片段及判据；`vuln` 必须交代等级：`severity` 有工具等级就照抄，判不出时 `severity` 留空并在 `doc` 写「等级判不出：<具体理由>」；`proof` 静态/动态照实写。\n")
 	b.WriteString("- **证据**：证据放在本轮 case 目录内，声明路径必须和文件实际位置一致；`evidence` 路径以**本轮 case 目录**为基准，本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`；目标、身份与请求条件写入 `entity_ref`/`applies_to` 或证据对象的 `auth`/`principal`/`request`，不要为了补齐字段改写原始输出。证据项可为裸路径或对象，如 `{\"file\":\"api-users.json\",\"url\":\"…\",\"auth\":\"anonymous\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/api/x\",\"params\":[\"id\"]}}`；`{\"url\":\"…\"}` 无原件只记范围与限制，不算证据；harness 原生结果用 `{\"artifact\":\"run_id/result_id\"}`。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：写错整条事实用 `POST $SAKER_AGENT/facts/<id>/withdraw`（写理由）撤回，不要另写「以 X 为准」的 note；取消/中断后按同一身份补声明，离线修复不重跑、已确认的外部动作不要重做。\n")
-	b.WriteString("- **收口**：`note` 写试过什么、为什么放弃；死路按 `collaborate` 的「死路记录」记。需要人接手、改目标或走审批时找指挥官。\n")
+	b.WriteString("- **收口**：`note` 写试过什么、为什么放弃；死路按 `collaborate` 的 `references/facts.md`「死路记录」记。需要人接手、改目标或走审批时找指挥官。\n")
 	if strings.TrimSpace(eval) != "" {
 		b.WriteString("- 你停手后本轮还要过验收评估：未通过时可能被要求续轮，运行到控制面结算才结束。控制面按本轮新增的验收证据判断有没有进展：计入项必须有已登记原件；正面事实须显式 `claim_form=observation`；否定/覆盖观察还须有 `applies_to`、`result:*`，且只引用一份支持该条件的原件；`note`、`hypothesis`、未声明形态不计。连续 2 轮评估未通过且没有新增计入项会停手，交回指挥官决定重试、停放或另建意图。给指挥官的报告写当前进展和卡点即可。\n")
 	}

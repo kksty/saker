@@ -26,6 +26,12 @@ func appendRow(db *DB, kind string, raw []byte) error {
 			return err
 		}
 		db.Routes = append(db.Routes, v)
+	case "notice_delivery":
+		var v NoticeDelivery
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		db.NoticeDeliveries = append(db.NoticeDeliveries, v)
 	case "instruction":
 		var v model.Instruction
 		if err := json.Unmarshal(raw, &v); err != nil {

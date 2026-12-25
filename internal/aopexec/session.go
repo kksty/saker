@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const markerFile = ".saker/aop-session.json"
+const bindingFile = ".saker/session-binding.json"
 
 type marker struct {
 	Node    string `json:"node,omitempty"`
@@ -30,6 +32,85 @@ type SessionInfo struct {
 	Session string
 	Turn    string
 	Cursor  string
+}
+
+type sessionBinding struct {
+	RunID   string `json:"run_id"`
+	Session string `json:"session,omitempty"`
+}
+
+func bindingPath(workDir string) string {
+	return filepath.Join(workDir, filepath.FromSlash(bindingFile))
+}
+
+// BindSession records which run owns the workspace session pointer. Until the
+// run's first session event arrives, session may be empty; readers must not
+// advertise the marker's old session in that window.
+func BindSession(workDir, runID, session string) error {
+	if workDir == "" || strings.TrimSpace(runID) == "" {
+		return errors.New("会话绑定缺少工作目录或 run id")
+	}
+	path := bindingPath(workDir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	body, err := json.Marshal(sessionBinding{RunID: strings.TrimSpace(runID), Session: strings.TrimSpace(session)})
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, body, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func ReadSessionBinding(workDir string) (runID, session string, ok bool) {
+	if workDir == "" {
+		return "", "", false
+	}
+	body, err := os.ReadFile(bindingPath(workDir))
+	if err != nil || len(body) == 0 {
+		return "", "", false
+	}
+	var b sessionBinding
+	if json.Unmarshal(body, &b) != nil || strings.TrimSpace(b.RunID) == "" {
+		return "", "", false
+	}
+	return b.RunID, b.Session, true
+}
+
+// ReadSessionForRun returns a session only when it is bound to runID and the
+// marker still points at that same session.
+func ReadSessionForRun(workDir, runID string) (SessionInfo, bool) {
+	runID = strings.TrimSpace(runID)
+	if runID == "" {
+		return SessionInfo{}, false
+	}
+	boundRun, boundSession, ok := ReadSessionBinding(workDir)
+	if !ok || boundRun != runID || strings.TrimSpace(boundSession) == "" {
+		return SessionInfo{}, false
+	}
+	info, ok := ReadSession(workDir)
+	if !ok || info.Session != boundSession {
+		return SessionInfo{}, false
+	}
+	return info, true
+}
+
+// ReadSessionFreshSince is only a compatibility fallback for runs recorded
+// before session bindings existed (or fixtures written after the run began):
+// a marker older than the run cannot belong to it.
+func ReadSessionFreshSince(workDir string, since time.Time) (SessionInfo, bool) {
+	info, ok := ReadSession(workDir)
+	if !ok {
+		return SessionInfo{}, false
+	}
+	stat, err := os.Stat(markerPath(workDir))
+	if err != nil || stat.ModTime().Before(since) {
+		return SessionInfo{}, false
+	}
+	return info, true
 }
 
 func ReadSession(workDir string) (SessionInfo, bool) {

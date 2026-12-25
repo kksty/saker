@@ -135,6 +135,67 @@ func readContractLoadSnapshot(t *testing.T) readContractSnapshot {
 	return snapshot
 }
 
+func TestReadContractLayeredSnapshotMatchesItsDescriptions(t *testing.T) {
+	t.Helper()
+	harness := readContractHarnessDir(t)
+	path := filepath.Join(harness, "exts", "sakerread", "testdata", "read-contract-layered.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read layered snapshot %s: %v", path, err)
+	}
+	var snap struct {
+		Schema string `json:"schema"`
+		Mode   string `json:"mode"`
+		Total  int    `json:"resident_description_bytes_total"`
+		Help   struct {
+			Name             string   `json:"name"`
+			DescriptionBytes int      `json:"description_bytes"`
+			DescriptionSHA   string   `json:"description_sha256"`
+			Description      string   `json:"description"`
+			TopicEnum        []string `json:"topic_enum"`
+		} `json:"help"`
+		Tools []struct {
+			Name             string `json:"name"`
+			Verb             string `json:"verb"`
+			DescriptionBytes int    `json:"description_bytes"`
+			DescriptionSHA   string `json:"description_sha256"`
+			Description      string `json:"description"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("decode layered snapshot: %v", err)
+	}
+	if snap.Schema != "saker-read-contract-layered/1" || snap.Mode != "layered" {
+		t.Fatalf("layered snapshot identity = %s/%s", snap.Schema, snap.Mode)
+	}
+	full := readContractLoadSnapshot(t)
+	if len(snap.Tools) != len(full.Tools) || len(snap.Tools) != 7 {
+		t.Fatalf("layered tools = %d, full tools = %d, want 7", len(snap.Tools), len(full.Tools))
+	}
+	total := 0
+	for i, tool := range snap.Tools {
+		if tool.Name != full.Tools[i].Name || tool.Verb != full.Tools[i].Verb {
+			t.Fatalf("layered tool %d = %s/%s, want %s/%s", i, tool.Name, tool.Verb, full.Tools[i].Name, full.Tools[i].Verb)
+		}
+		sum := sha256.Sum256([]byte(tool.Description))
+		if len([]byte(tool.Description)) != tool.DescriptionBytes || hex.EncodeToString(sum[:]) != tool.DescriptionSHA {
+			t.Errorf("layered %s description hash/length does not match the frozen snapshot", tool.Name)
+		}
+		total += tool.DescriptionBytes
+	}
+	helpSum := sha256.Sum256([]byte(snap.Help.Description))
+	if snap.Help.Name != "saker_help" || len([]byte(snap.Help.Description)) != snap.Help.DescriptionBytes ||
+		hex.EncodeToString(helpSum[:]) != snap.Help.DescriptionSHA {
+		t.Error("layered saker_help description hash/length does not match the frozen snapshot")
+	}
+	if total != snap.Total {
+		t.Fatalf("layered resident descriptions sum to %d, snapshot says %d", total, snap.Total)
+	}
+	if got, want := snap.Help.TopicEnum, []string{"board", "wake", "focus", "facts", "changes", "readiness", "playbooks"}; !slices.Equal(got, want) {
+		t.Fatalf("layered help topics = %v, want %v", got, want)
+	}
+}
+
 func readContractSnapshotTool(t *testing.T, snapshot readContractSnapshot, verb string) readContractTool {
 	t.Helper()
 	for _, tool := range snapshot.Tools {
@@ -171,6 +232,30 @@ func readContractRepoFile(t *testing.T, repoRoot, rel string) string {
 		t.Fatalf("read %s: %v", rel, err)
 	}
 	return string(raw)
+}
+
+func readContractSkillBundle(t *testing.T, repoRoot, relDir string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(filepath.Join(repoRoot, filepath.FromSlash(relDir)), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".md") {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		b.Write(raw)
+		b.WriteByte('\n')
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("read skill bundle %s: %v", relDir, err)
+	}
+	return b.String()
 }
 
 var readContractFlagRegisterMethods = map[string]bool{
@@ -669,6 +754,19 @@ func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 		})
 	}
 	for _, rel := range []string{
+		"internal/skills/assets/collaborate/references/facts.md",
+		"internal/skills/assets/collaborate/references/operations.md",
+		"internal/skills/assets/collaborate/references/communication.md",
+	} {
+		t.Run("reference/"+rel, func(t *testing.T) {
+			for _, token := range readContractToolTokens(readContractRepoFile(t, repoRoot, rel)) {
+				if !registered[token] {
+					t.Errorf("%s references %s, which is not a registered native read tool %v", rel, token, registeredList)
+				}
+			}
+		})
+	}
+	for _, rel := range []string{
 		"internal/api/prompt.go",
 		"internal/api/testdata/prompt-golden/dispatch-and-commander.json",
 	} {
@@ -734,9 +832,8 @@ func readContractCheckFallbackList(t *testing.T, rel, list string, separator str
 func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 	snapshot := readContractLoadSnapshot(t)
 	repoRoot := readContractRepoRoot(t)
-	commander := readContractRepoFile(t, repoRoot, "internal/skills/assets/commander/SKILL.md")
-	commander += "\n" + readContractRepoFile(t, repoRoot, "internal/skills/assets/commander/reference.md")
-	collaborate := readContractRepoFile(t, repoRoot, "internal/skills/assets/collaborate/SKILL.md")
+	commander := readContractSkillBundle(t, repoRoot, "internal/skills/assets/commander")
+	collaborate := readContractSkillBundle(t, repoRoot, "internal/skills/assets/collaborate")
 
 	claims := []struct {
 		rel   string
@@ -817,6 +914,9 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 	}
 	for _, fallback := range fallbackPatterns {
 		raw := readContractRepoFile(t, repoRoot, fallback.rel)
+		if strings.HasSuffix(fallback.rel, "/SKILL.md") {
+			raw = readContractSkillBundle(t, repoRoot, strings.TrimSuffix(fallback.rel, "/SKILL.md"))
+		}
 		matches := fallback.re.FindAllStringSubmatch(raw, -1)
 		if len(matches) == 0 {
 			t.Errorf("%s: CLI fallback verb list not found (pattern %s); update the parity pattern if the wording changed", fallback.rel, fallback.re)
