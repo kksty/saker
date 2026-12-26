@@ -14,6 +14,7 @@ import (
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 type structuredDeclarationRequest struct {
@@ -21,6 +22,24 @@ type structuredDeclarationRequest struct {
 	TurnID    string `json:"turn_id"`
 	CallID    string `json:"call_id"`
 	ledger.DeclaredFact
+}
+
+func (q *structuredDeclarationRequest) UnmarshalJSON(data []byte) error {
+	var meta struct {
+		SessionID string `json:"session_id"`
+		TurnID    string `json:"turn_id"`
+		CallID    string `json:"call_id"`
+	}
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return err
+	}
+	var fact ledger.DeclaredFact
+	if err := json.Unmarshal(data, &fact); err != nil {
+		return err
+	}
+	q.SessionID, q.TurnID, q.CallID = meta.SessionID, meta.TurnID, meta.CallID
+	q.DeclaredFact = fact
+	return nil
 }
 
 type structuredDeclarationResponse struct {
@@ -79,7 +98,7 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if id.Generation != intent.Attempts {
+	if id.Generation != run.Generation {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "运行凭据的认领代次已过期，声明不能写入", "code": "stale_generation",
 		})
@@ -125,8 +144,14 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 	}
 	req.DeclaredByRun = run.ID
 	workDir := s.runWorkDir(run)
-	res, warnings, evidenceIDs, err := s.Ingest.DeclareStructured(run.ID, run.IntentID, s.CaseRoot, workDir, req.DeclaredFact)
+	res, warnings, evidenceIDs, err := s.Ingest.DeclareStructuredOwned(run.ID, run.IntentID, id.Generation, s.CaseRoot, workDir, req.DeclaredFact)
 	if err != nil {
+		if errors.Is(err, store.ErrRunNotCurrent) {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": "该 run 已不是意图的当前持有者，声明不能写入（轮换或取消后的迟到提交）", "code": "run_not_current",
+			})
+			return
+		}
 		if errors.Is(err, ledger.ErrInvalidDeclaration) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 				"error": s.redactSecrets(err.Error()), "code": "invalid_declaration", "warnings": warnings,

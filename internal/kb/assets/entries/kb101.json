@@ -1,0 +1,18 @@
+{
+  "id": "kb101",
+  "title": "会话终结的旧令牌重放判据",
+  "description": "用户已注销、改密、切换角色或登出 SSO，需要判断会话是否真正失效时查这条；只看浏览器是否删了 Cookie 得不到结论。",
+  "detail": "判断点：先分清客户端删 Cookie/本地存储，与服务端不再接受该令牌。注销前在独立客户端保留完整认证材料（会话 Cookie、Authorization 头、刷新令牌、SSO 会话），完成注销或改密后，用原值重放受保护请求，同时用匿名请求和另一有效会话作对照，确认端点本身正常。旧令牌仍能读到私有数据或成功执行操作，才说明未回收；仅 Set-Cookie 变化或跳转登录页不构成证明。\n登录时另查会话固定：对比登录前后的会话标识，确认旧匿名标识是否在登录后获得权限、服务端是否作废旧标识。纯无状态签名令牌不轮换未必是固定漏洞，关键看能否由攻击者预先设定并沿用；只有攻击者能把预置 Cookie 带进受害者浏览器时才成立（WSTG 以缺少完整 HSTS 为条件）。\nSSO 与多会话：应用登出不等于 IdP 登出，反之亦然；先找出真正维持认证的关键构件，再逐个验证注销后跨应用、跨设备重放。允许多个并发会话可能是有意设计，单看能同时登录不是问题；要看是否违背声明的策略（单会话、改密踢出全部旧会话等）。\n假阳性：浏览器后退缓存不是服务端仍有效，需回源刷新；负载均衡黏性会话、令牌自然过期（核对 exp 与服务器时间）、改密后保留其他设备会话，都可能是有意行为。无状态 JWT 在到期前不可撤销应报告为撤销能力缺口，不要直接等同会话固定。",
+  "applicability": "适用于有明确注销、改密、角色变更或 SSO 单点登出语义的 Web/API，需要能保存并重放旧认证材料。纯机器对机器长期令牌、只有前端登出按钮而无服务端会话概念、或未声明并发与回收策略时，只记录行为，不直接判漏洞；改密/注销验证应使用自建测试账号，而不是真实用户。",
+  "tags": ["session", "auth", "web"],
+  "aliases": ["会话失效", "注销后会话仍有效", "旧令牌重放", "session invalidation", "session fixation", "SSO 单点登出", "token revocation", "Cookie 重放"],
+  "source": "提炼改写自 OWASP Web Security Testing Guide（WSTG）WSTG-SESS-03、WSTG-SESS-06、WSTG-SESS-11；OWASP WSTG 贡献者，CC BY-SA 4.0；作者归纳",
+  "source_refs": [
+    "https://raw.githubusercontent.com/OWASP/wstg/976d9a4b973d011710bcfa3cc4a96b14ffb55ed6/document/10-Session_Management/03-Session_Fixation.md",
+    "https://raw.githubusercontent.com/OWASP/wstg/976d9a4b973d011710bcfa3cc4a96b14ffb55ed6/document/10-Session_Management/06-Logout_Functionality.md",
+    "https://raw.githubusercontent.com/OWASP/wstg/976d9a4b973d011710bcfa3cc4a96b14ffb55ed6/document/10-Session_Management/11-Concurrent_Sessions.md"
+  ],
+  "license": "CC-BY-SA-4.0",
+  "created_at": "2026-12-26T07:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
+}

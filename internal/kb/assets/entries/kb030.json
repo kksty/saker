@@ -1,13 +1,42 @@
 {
   "id": "kb030",
-  "title": "AD 委派类型与证书模板前置条件",
-  "description": "非约束/约束/RBCD 三类委派的属性与前置，以及 ADCS 模板和端点的成立条件",
-  "detail": "三类委派：非约束委派看 userAccountControl 的 TRUSTED_FOR_DELEGATION；约束委派看 msDS-AllowedToDelegateTo 列表，TRUSTED_TO_AUTH_FOR_DELEGATION 表示允许协议转换（S4U2Self）；RBCD 是目标对象上的 msDS-AllowedToActOnBehalfOfOtherIdentity。\nRBCD 前置：对目标计算机对象有写权限、一个可控账户（域默认 ms-DS-MachineAccountQuota 为 10，可自建机器账户）、功能级别 2012 以上、目标委派属性为空。\n判据：S4U2Self 报 KDC_ERR_BADOPTION 说明该账户没有协议转换权限，需链式委派或 RBCD；Protected Users 组成员一律不能委派。改完组成员后旧 TGT 的 PAC 不含新组，必须重新取票。\nADCS：模板在 CN=Certificate Templates,CN=Public Key Services,CN=Services,CN=Configuration 下。ESC1 的成立条件是模板允许「在请求中指定使用者」、含客户端身份验证 EKU、且不要求审批或签名；ESC8 需要证书服务 Web 端点（certsrv）存在且可被 NTLM 中继。",
+  "title": "AD 委派与 ADCS：先验证属性/写权限与模板条件，再选哪条链",
+  "description": "枚举到非约束/约束委派标志、RBCD 写入机会或 ADCS 模板/CA 时，用来判断哪条委派或证书路径的前提真成立、S4U/中继失败卡在哪，以及哪些前提会让链失效。",
+  "detail": "三类委派先看属性落在谁身上：非约束 = 账户 userAccountControl 的 TRUSTED_FOR_DELEGATION（0x80000）；约束 = 委派方 msDS-AllowedToDelegateTo 列出允许目标，TRUSTED_TO_AUTH_FOR_DELEGATION（0x1000000）才允许协议转换（S4U2Self 后 S4U2Proxy）；RBCD = 目标对象上的 msDS-AllowedToActOnBehalfOfOtherIdentity。属性名/位值见微软 gMSA 委派文档与 UserAccountControl 表。\nRBCD 前提：对目标计算机（或对象）有写该属性的权限、有一个可控的服务身份（常用自建机器账户）、系统支持 RBCD（Windows Server 2012 引入）；微软 KB 记录默认 ms-DS-MachineAccountQuota 为 10（Administrators/Domain Admins 或经委派有创建计算机权限者不受限），但应直接读域对象上的实际值：加固/安全基线可能已改或通过 ACL 限制，「默认 10」不是现场事实。约束委派与 RBCD 同时存在时，KDC 先看委派方的约束委派，再落到目标上的 RBCD；设计与排障时别假设二者可叠加。\n错误判别：KDC_ERR_BADOPTION 通常表示 KDC 不能满足请求的委派/协议转换选项（如没有 TRUSTED_TO_AUTH_FOR_DELEGATION 却做协议转换、目标不在允许列表、或账户不能委派）；KDC_ERR_ETYPE_NOTSUPP 则是加密类型问题。成员变更后旧 TGT 的 PAC 不含新组，必须重新取票；不要用旧票验证新权限。\n哪些账户不能被委派：Protected Users 成员不能 NTLM、不能用 DES/RC4、不能做非约束/约束委派，TGT 最长 4 小时且不能续期；NOT_DELEGATED（0x100000）账户即使服务端开了非约束委派也不会被委派。做非约束委派抓 TGT 前先确认目标账户不是 NOT_DELEGATED/Protected Users，否则抓到的只是无效票据。\nADCS：ESC1 的关键是模板同时满足：允许请求方指定使用者（msPKI-Certificate-Name-Flag 的 CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT / Supply in the request）、含可认证的 EKU（如 Client Authentication）、没有 Manager Approval/所需授权签名等缓解，并且低权主体有注册权限、模板已被 CA 发布——只有「模板可读」不构成攻击。微软 Defender for Identity 将 ESC1 列为「可注册任意用户的证书」评估。ESC4（模板对象 ACL/所有者写权限）、ESC7（CA ACL 写权限）、ESC8 是不同层，不要混；模板写入与回滚边界见 kb105。ESC8 = IIS/CES/Certsrv 端点允许 NTLM 且未强制 HTTPS 或 EPA，配合可用的 NTLM 中继（见 kb026）才能落到证书；不是「装了 ADCS 就 ESC8」。若模板不可写、未发布、必须审批，链就不成立，改找其他路径。\n边界：不要把「委派标志存在」直接等价「已取得域管」；还需要可用服务身份、可达 SPN、正确 etype 与未受保护的账户。",
+  "applicability": "适用于 Windows Server 2012+ AD（RBCD 自 2012 引入；Protected Users 需 2012 R2+ 功能级别）、ADCS 模板/CA/Web Enrollment 的只读前置评估。版本/策略边界：MachineAccountQuota 默认 10（Microsoft KB 243327，仍以域实际属性与 ACL 为准）；Protected Users 规则见微软文档；ESC1 条件与 ESC8/EPA 见微软 Defender for Identity 文档；模板改写/ESC4 见 kb105。不适用于：无写权限的目标/RBCD、无注册权限或未发布/需审批/有授权签名的 ESC1 模板、不满足签名/CBT/EPA 条件的中继、把 ESC4/ESC7 等写权限问题套进本卡的只读条件。",
   "commands": [
-    "Get-ADObject -Identity \"DC=DOMAIN,DC=TLD\" -Properties ms-DS-MachineAccountQuota",
-    "Get-ADUser -Filter * -Properties userAccountControl,msDS-AllowedToDelegateTo | Where-Object msDS-AllowedToDelegateTo"
+    "Get-ADObject -Identity (Get-ADDomain).DistinguishedName -Properties ms-DS-MachineAccountQuota",
+    "Get-ADUser -Filter * -Properties userAccountControl,msDS-AllowedToDelegateTo | Where-Object msDS-AllowedToDelegateTo",
+    "Get-ADComputer -Filter * -Properties msDS-AllowedToActOnBehalfOfOtherIdentity | Where-Object { $_.'msDS-AllowedToActOnBehalfOfOtherIdentity' }"
   ],
-  "tags": ["ad", "kerberos"],
-  "source": "笔记：基于资源的约束委派 (RBCD)、Kerberos 链式委派与 RBCD 进阶攻防",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "ad",
+    "kerberos",
+    "delegation",
+    "adcs"
+  ],
+  "aliases": [
+    "RBCD",
+    "约束委派",
+    "非约束委派",
+    "msDS-AllowedToDelegateTo",
+    "msDS-AllowedToActOnBehalfOfOtherIdentity",
+    "MachineAccountQuota",
+    "ESC1",
+    "ESC8",
+    "ADCS",
+    "S4U2Self",
+    "KDC_ERR_BADOPTION"
+  ],
+  "source": "Microsoft Learn：Kerberos 排错/委派、gMSA 委派属性、UserAccountControl、Protected Users、Defender for Identity 证书评估；Microsoft KB 243327；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/kerberos-authentication-troubleshooting-guidance",
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/group-managed-service-accounts/group-managed-service-accounts/configure-kerberos-delegation-group-managed-service-accounts",
+    "https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/protected-users-security-group",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/default-workstation-numbers-join-domain",
+    "https://learn.microsoft.com/en-us/defender-for-identity/security-posture-assessments/certificates",
+    "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-wcce/cf805c29-6f58-4087-a395-3d0233a89f3c"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

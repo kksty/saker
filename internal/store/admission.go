@@ -48,6 +48,7 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 			}
 		}
 	}
+	generation := s.nextRunGenerationLocked(id, in.Attempts)
 	now := time.Now()
 	previousRun := in.RunID
 	if in.Wait != nil {
@@ -96,7 +97,7 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 	in.UpdatedAt = now
 	run.ID, run.IntentID, run.Status = s.uniqueIDLocked("r"), id, model.RunRunning
 	stampRunIdentity(&run)
-	run.StartedAt, run.Generation = now, in.Attempts
+	run.StartedAt, run.Generation = now, generation
 	run.IntentVersion = in.EditVersion
 	run.PremiseVersions = map[string]uint64{}
 	for _, id := range in.FromFactIDs {
@@ -119,6 +120,16 @@ func (s *Store) startIntentRunLocked(id, node, owner string, run model.Run) (mod
 		brief.Wait = detachWait(delivery.Wait)
 	}
 	return brief, detachRun(run), nil
+}
+
+func (s *Store) nextRunGenerationLocked(intentID string, attempts int) int {
+	next := attempts
+	for _, run := range s.db.Runs {
+		if run.IntentID == intentID && run.Generation > next {
+			next = run.Generation
+		}
+	}
+	return next + 1
 }
 
 func carryWaitResults(dst, carried *model.Wait) {

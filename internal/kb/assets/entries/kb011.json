@@ -1,15 +1,34 @@
 {
   "id": "kb011",
-  "title": "JWT 校验缺陷类型与判据",
-  "description": "JWT 常见校验缺失、弱密钥事实与声明篡改的生效前提",
-  "detail": "结构：header.payload.signature 三段 base64url，header 里的 alg 与 claims 可解出，用于判断信任来源。\n缺陷类型：alg=none 被接受（自实现与旧库，现多数库拒绝）；HS256 弱密钥可离线字典比对；kid 被拼进文件路径或 SQL 查询；RS256 降级为 HS256（拿公钥当 HMAC 密钥，库未固定算法时成立）；jku、x5u 指向外部 JWKS。\n限制：爆破成本随密钥熵变化，非对称私钥不可爆破；服务端若固定算法并校验 iss、aud、exp，且角色取自数据库，改 payload 不生效。\n坑：base64url 去掉 padding，改动后须重算签名；签名算法以 header 为准还是由服务端固定，决定能否降级；kid 注入要求服务端真把它拼进路径或查询。",
-  "commands": [
-    "curl -s http://T/api/me -o /dev/null -w '%{http_code}'"
-  ],
+  "title": "JWT：先分清签名被验证、声明被信任与授权生效",
+  "description": "Bearer JWT 修改 payload/头后返回 200，或想判断 alg/kid/jku 类缺陷是否成立时查这条：用受保护操作验证“被接受”和“被信任”，不要把 200 当通过。",
+  "detail": "三条独立判断：(a) 签名是否被验证、用什么算法和密钥；(b) 声明（sub、role、tenant、exp 等）是否被服务端读取并信任；(c) 该声明是否改变授权结果。只有三者同时成立，篡改声明才算越权。接口回 200 可能只是静态页面或错误包装；必须调用一个依赖目标权限的受保护操作（读他人数据、执行管理员动作），并与原令牌、匿名、另一用户对照。\n算法信任：RFC 8725 指出两类经典缺陷：alg 可被改为 none（部分库直接接受）；RS256 可被改为 HS256，而库用公钥当 HMAC 密钥验证——仅当服务端按 header 的 alg 选验证方式、且拿到的是公钥时成立。现代标准库通常固定算法或拒绝 none，先看库、版本与配置，不要盲试。若 JWKS/公钥可获取，可评估算法混淆；服务端固定 RS256 时 HS256 路径不成立。exp、nbf、iss、aud 的校验也会影响结论。\n密钥强度：HS256 共享密钥可离线字典或掩码验证（拿到 token 即可本地验签），成本随密钥熵和哈希模式变化；非对称私钥不能爆破。弱 HMAC secret 是值得继续的发现；强随机或只接受 RS256 时不要投入爆破。公钥可从 /.well-known/jwks.json 等公开获取，不属于秘密。\n头部注入：kid 只有被拼进文件路径、数据库查询或命令时才有注入面；jku、x5u 只有服务端真的按 URL 拉取密钥且未限制域名/内容时才可劫持信任源；内嵌 jwk 只有在服务端信任它时才成立。先确认使用方式，再构造；字段存在不等于利用成功。\n声明生效：角色、身份来自 JWT 还是每次查库，是否与 session 绑定，多租户 tenant 是否从 token 取；如果服务端只把 token 当“已签名身份”而角色在库中，改 role 不生效。claim 改动后旧签名失效是正常现象；用弱密钥重签或算法/信任源绕过后再测声明。\n失败解释：改 payload 后 401 说明签名校验正常，转入密钥强度、算法或信任源分支；200 但功能不变，说明声明未被信任或授权仍查库；403 说明签名或声明有效但权限不足，换更高价值目标或确认角色来源；能伪造 token 但不能访问对方数据，说明授权层/租户隔离仍在，不能报告为完整接管。",
+  "applicability": "适用于应用把 JWT 作为 Bearer 凭据或会话令牌，且可通过更改 header/payload 或重放来测试认证/授权语义的场景。不适用于：不透明随机 session token、仅用于一次性签名 URL、或无法获得有效对照令牌和受保护操作的黑盒场景（只能给线索）。alg=none、算法混淆、jku/x5u/kid 注入均只在服务端信任 token header 或外部密钥源时成立；现代标准库多已修复。声称“已验证”前必须完成受保护操作的对照。",
   "tags": [
     "jwt",
-    "auth"
+    "auth",
+    "web"
   ],
-  "source": "经验",
-  "created_at": "2026-10-15T13:44:05Z"
+  "aliases": [
+    "JWT 绕过",
+    "JWT 攻击",
+    "alg none",
+    "RS256 降级",
+    "HS256",
+    "kid 注入",
+    "jku",
+    "JWT confusion",
+    "token 伪造"
+  ],
+  "source": "RFC 7519、RFC 8725、OWASP JSON Web Token Cheat Sheet；作者归纳",
+  "source_refs": [
+    "https://www.rfc-editor.org/rfc/rfc7519.html",
+    "https://www.rfc-editor.org/rfc/rfc8725.html",
+    "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html"
+  ],
+  "commands": [
+    "curl -s http://T/.well-known/openid-configuration"
+  ],
+  "created_at": "2026-10-15T13:44:05Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

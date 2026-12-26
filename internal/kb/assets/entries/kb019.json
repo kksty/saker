@@ -1,16 +1,39 @@
 {
   "id": "kb019",
-  "title": "AI 组件未授权接口与默认端口",
-  "description": "Ollama、Langflow、向量库与 LLM 网关的默认端口、匿名接口和已知漏洞",
-  "detail": "Ollama：默认只监听 127.0.0.1:11434，仅当 OLLAMA_HOST=0.0.0.0 才对外；无认证，/api/tags 列模型、/api/pull 拉取、/api/delete 删除、/api/ps 看已加载模型，模型目录 ~/.ollama/models。CVE-2024-37032（Probllama）为 /api/pull 路径穿越写文件，0.1.34 修复。\nLangflow：默认 7860，/api/v1/validate/code 未授权执行代码，CVE-2025-3248，1.3.0 修复。\nLLM 网关：one-api、new-api、fastgpt 默认 3000，/api/status 与 /v1/models 可匿名；Dify 默认 80/5001，/console/api 需登录。\n向量库：Milvus 19530、Qdrant 6333、Chroma 8000、Weaviate 8080，默认均无认证。\n限制：提示注入是应用层输入，能否取到数据取决于工具调用权限与知识库挂载；.gguf、.safetensors 模型泄露多见于静态目录或对象存储桶。",
+  "title": "AI 服务暴露面：先分推理面与管理面，再判暴露价值",
+  "description": "发现 Ollama、Langflow 或向量库端口/路由时，用来判断「接口能通」是否等于真正暴露、该继续探测哪一面，以及何时 prompt injection 不是有效的下一手。",
+  "detail": "起点：不要因端口开放或单个 /v1/models 返回 200 就报「未授权 AI 服务」。先分三层：推理/数据面（聊天、embedding、检索）、模型/工作流管理面（拉取、删除、代码校验、集合与快照管理）、应用编排面（工具调用、知识库、密钥）。同一产品不同路由的鉴权常不一致；把候选路由与无凭据基线逐条比较，只有返回该产品的结构化数据（模型清单、集合列表、版本 JSON）而非通用登录页/网关页，才算越过认证层。\nOllama：官方 FAQ 说明默认绑定 127.0.0.1:11434，只有用 OLLAMA_HOST 改绑或通过 Docker/代理发布端口才对外；因此「能连上」首先说明部署者做了暴露决定（或反代转发），不是产品默认。自托管 Ollama API 的 /api/tags、/api/ps（已加载模型）、/api/pull、/api/delete 是无内置认证的推理/管理面；<0.1.34 的 digest 未校验格式，可致路径穿越写文件（CVE-2024-37032，0.1.34 修复）。先看 /api/version 与 /api/tags，再决定是否把「模型管理可达」升级为文件写/代码执行判断；空模型列表、只读推理或认证代理之后不能直接下「数据泄露」结论。\nLangflow：<1.3.0 的 /api/v1/validate/code 可未认证代码执行（CVE-2025-3248，1.3.0 修复；CISA KEV 收录）。判据是版本与路由行为，不是首页是否 200；≥1.3.0 不要再拿该 CVE 硬套。\n向量库：Qdrant 官方文档明确说自托管开源版默认监听所有接口且无 API key，Qdrant Cloud 默认启用认证；所以「默认无认证」必须带部署形态。GET /collections 返回集合清单是越权证据；下一步优先看集合内数据、快照或写入能否影响业务，而不是停在「端口可访问」。Milvus/Chroma/Weaviate 等的认证开关与默认值随版本/部署而异，不可跨产品套用 Qdrant 结论。\n分支与成本：管理面按「能否读数据/改状态/执行代码」排序验证；纯推理面先问它是否接了工具、凭据或私有知识库，再决定是否投入 prompt injection。注入是应用层输入，模型回显「已完成」不算证据，只有工具侧可观察动作或数据回传才算；没有可信工具/数据上下文时，注入通常不是有效路径。401/403 常见于网关或专有 API，不代表整个产品受保护；反代登录页 200 不代表越权。把「服务存在」与「数据/控制权暴露」分开记，避免用 CVE 关键词堆出误报。",
+  "applicability": "适用于可访问的自托管 Ollama（OLLAMA_HOST 暴露或端口发布）、Langflow <1.3.0（CVE-2025-3248）、自托管开源 Qdrant 未配置 api_key 等；版本边界以各产品文档为准（检索 2026-12，CVE 版本以 NVD 为准）。不适用于：Ollama 默认仅 127.0.0.1 且未被代理/Docker 发布；Langflow ≥1.3.0 对上述 CVE；Qdrant Cloud（默认安全）或已配 api_key 的自托管实例；其他向量库需另查其认证默认值；仅有推理响应、无工具/数据权限的应用不能据 prompt injection 判数据泄露。",
   "commands": [
+    "curl -s http://T:11434/api/version",
     "curl -s http://T:11434/api/tags",
     "curl -s http://T:6333/collections"
   ],
   "tags": [
     "ai",
-    "cve"
+    "exposure",
+    "authz"
   ],
-  "source": "Wiz/Oligo/Sysdig 公开报告",
-  "created_at": "2026-10-15T14:14:38Z"
+  "aliases": [
+    "Ollama",
+    "OLLAMA_HOST",
+    "Langflow",
+    "CVE-2024-37032",
+    "CVE-2025-3248",
+    "Probllama",
+    "Qdrant",
+    "向量库",
+    "LLM 网关",
+    "AI 未授权访问",
+    "prompt injection"
+  ],
+  "source": "Ollama 官方 FAQ、Qdrant 官方安全文档、NVD CVE-2024-37032 与 CVE-2025-3248；作者归纳",
+  "source_refs": [
+    "https://docs.ollama.com/faq",
+    "https://qdrant.tech/documentation/security/",
+    "https://nvd.nist.gov/vuln/detail/CVE-2024-37032",
+    "https://nvd.nist.gov/vuln/detail/CVE-2025-3248"
+  ],
+  "created_at": "2026-10-15T14:14:38Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

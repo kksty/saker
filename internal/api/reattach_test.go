@@ -173,6 +173,52 @@ func TestRecoverDoesNotAdoptAnOldMarkerBeforeTheNewRunBoundASession(t *testing.T
 	}
 }
 
+func TestRecoverDoesNotSettleAResumedRunFromThePreviousRunsTerminalTurn(t *testing.T) {
+	s, st, in, run, workDir := trackedRunFixture(t)
+	previous, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateRun(previous.ID, func(r *model.Run) {
+		r.Status = model.RunDone
+		r.SessionID, r.SessionURL, r.SessionAgent = "sess-1", "http://host.test", "local"
+		r.SessionTurn, r.SessionCursor = "turn-old", "cursor-old"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateRun(run.ID, func(r *model.Run) { r.ContinuedFrom = previous.ID }); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.WriteSession(workDir, aopexec.SessionInfo{
+		URL: "http://host.test", Agent: "local", Session: "sess-1", Turn: "turn-old", Cursor: "cursor-old",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSessionForStart(workDir, run.ID, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
+	probes := 0
+	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
+		probes++
+		return executor.Result{Events: 2, StopReason: "completed"}, true, "cursor-new", nil
+	}
+
+	if _, err := s.Recover(); err != nil {
+		t.Fatalf("recover: %v", err)
+	}
+	if probes != 0 {
+		t.Fatalf("probes = %d, the resumed run must not settle from the previous run's terminal turn", probes)
+	}
+	got, _ := st.GetRun(run.ID)
+	if got.Status != model.RunCanceled || got.CancelCause != model.CancelCauseRestart {
+		t.Fatalf("resumed run = %s/%s, want canceled/restart", got.Status, got.CancelCause)
+	}
+	settled, _ := st.GetIntent(in.ID)
+	if settled.Status != model.StatusPending {
+		t.Fatalf("intent after recovery = %s, want pending", settled.Status)
+	}
+}
+
 func TestRecoverSettlesAFailedTrackedRunFromTheHostTimeline(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
 	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
@@ -307,7 +353,7 @@ func TestRecoverDoesNotSettleOverAStopThatLandedWhileRunning(t *testing.T) {
 	}
 }
 
-func TestRecoverProbesTheDurableRowLocatorForAContinuedRun(t *testing.T) {
+func TestRecoverDoesNotProbePreviousRunsTurnForAContinuedRun(t *testing.T) {
 	s, st, in, run, _ := trackedRunFixture(t)
 	previous, err := st.AddRun(model.Run{IntentID: in.ID, Node: "local"})
 	if err != nil {
@@ -324,21 +370,16 @@ func TestRecoverProbesTheDurableRowLocatorForAContinuedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	probes := 0
-	cursors := []string{}
-	s.ReplayTrackedSession = func(_ context.Context, loc aopexec.SessionInfo) (executor.Result, bool, string, error) {
+	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		probes++
-		cursors = append(cursors, loc.Cursor)
-		if loc.Session != "sess-old" || loc.Turn != "turn-0" {
-			t.Errorf("probe locator = %+v, want the settled run row's session", loc)
-		}
-		return executor.Result{}, false, "", nil
+		return executor.Result{StopReason: "completed"}, true, "c10", nil
 	}
 
 	if _, err := s.Recover(); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
-	if probes != 2 || cursors[0] != "c0" || cursors[1] != "" {
-		t.Fatalf("probes = %d cursors = %v, want the cursor read plus the from-the-start read", probes, cursors)
+	if probes != 0 {
+		t.Fatalf("probes = %d, the continued run must not adopt the previous run's terminal turn", probes)
 	}
 	got, _ := st.GetRun(run.ID)
 	if got.Status != model.RunCanceled || got.CancelCause != model.CancelCauseRestart {

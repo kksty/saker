@@ -55,6 +55,7 @@ type Entry struct {
 	DeclaredConfidence string    `json:"declared_confidence,omitempty"`
 	ConfidenceState    string    `json:"confidence_state,omitempty"`
 	Severity           string    `json:"severity,omitempty"`
+	SeverityBasis      string    `json:"severity_basis,omitempty"`
 	Proof              string    `json:"proof,omitempty"`
 	ProofState         string    `json:"proof_state,omitempty"`
 	Withdrawn          bool      `json:"withdrawn,omitempty"`
@@ -278,6 +279,19 @@ func (l *Library) List(projectID, q string, limit int) []Entry {
 		out = out[:limit]
 	}
 	return out
+}
+
+func (l *Library) Entry(projectID, sourceID string) (Entry, bool) {
+	if l == nil || projectID == "" || sourceID == "" {
+		return Entry{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.byKey[keyOf(projectID, sourceID)]
+	if e == nil {
+		return Entry{}, false
+	}
+	return *e, true
 }
 
 func (l *Library) Count(projectID, q string) int {

@@ -1,16 +1,38 @@
 {
   "id": "kb006",
-  "title": ".NET 反序列化：ViewState 与 Json.NET",
-  "description": "页面带 __VIEWSTATE 或 JSON 出现 $type，需要判断密钥条件与 gadget 时查这条",
-  "detail": "入口形态：ASP.NET 的 __VIEWSTATE 与 __EVENTVALIDATION、BinaryFormatter 二进制流、Json.NET 的 $type 字段。ViewState 校验：validationKey 与 decryptionKey 来自 web.config 的 machineKey 节点，未配置时自动生成，密钥随机器产生，无法离线推导；.NET 4.5.2 起强制启用 ViewStateMac，关闭无效；__VIEWSTATEGENERATOR 由页面路径计算，路径不符同样返回 500。Json.NET：TypeNameHandling 默认 None，为 Auto 或 All 时才解析类型名；ObjectDataProvider 位于 WPF 程序集，方法名与参数可指向 Process 类。可用 gadget：TypeConfuseDelegate、WindowsIdentity、PSObject、TextFormattingRunProperties。坑：IIS 开自定义错误时只回 500 无堆栈；自动生成的密钥必须从配置读取，不能猜；BinaryFormatter 流以 00 01 00 00 00 FF FF FF FF 开头。判据：提交后 500 且长度变化多为 MAC 校验失败；返回正常页面说明 ViewState 被忽略。",
-  "commands": [
-    "curl -s http://T/ | grep -oE '__VIEWSTATE|__EVENTVALIDATION'",
-    "curl -sI http://T/"
-  ],
+  "title": ".NET 反序列化：ViewState 的 MAC 门槛与 JSON 类型开关",
+  "description": "页面带 __VIEWSTATE、请求含 BinaryFormatter 流或以 $type 提交 JSON 时查这条：先判断密钥或类型解析条件是否成立，再决定是否值得构造 payload。",
+  "detail": "ViewState 不是“有就反序列化可打”：ASP.NET 默认对 ViewState 计算 MAC（EnableViewStateMac 默认 true），2014 年安全更新后 1.1–4.5.2 及后续版本禁止通过页面或配置关闭 MAC；校验使用 machineKey（validationKey/decryptionKey）。未显式配置时由运行时按机器/应用生成，无法从页面推导，也不存在可猜的通用密钥。在不知道、拿不到有效密钥时，改 ViewState 得到 500/校验失败是预期结果，不代表可利用；拿到配置、备份或文件读取中的 machineKey，或能复现 MAC，才是前置。\n判别失败类型：修改 ViewState 后 500 或错误页，可能是 MAC 校验失败；返回 200 且页面正常，可能是 ViewState 未启用、被忽略或站点不校验该字段。__VIEWSTATEGENERATOR 是页面标识，不是密钥；IIS 自定义错误常隐藏堆栈。若只验证“服务端会反序列化 ViewState”，需要控制 MAC 密钥或找到不启用 MAC 的旧/异常页面，不能仅凭字段存在判定。\n其他入口比 ViewState 更依赖配置：Json.NET 文档明确 TypeNameHandling 默认值为 None；只有应用设为 Auto/All 或自定义 binder 允许时，才按 $type 实例化类型。$type 需对应 classpath 上真实类型，且能触发副作用（例如 WPF 的 ObjectDataProvider 需要 WPF 程序集被加载），不是任意 JSON 都能 RCE。先确认入口与设置，再挑 gadget；服务端把 DTO 类型固定时，改 $type 无效。\nBinaryFormatter/SoapFormatter/NetDataContractSerializer：流以 00 01 00 00 00 FF FF FF FF 等开头可辅助识别，但 Microsoft 明确 BinaryFormatter 不安全且无法加固；.NET 9 起内置实现移除，即使启用兼容设置也抛异常。目标运行在 .NET 9 上就不存在这条入口；只在旧版本或独立组件中存在时再评估。\n对象注入的判别：低价值 payload 触发类加载或异常可证明处理发生；有回连无执行多为类不可用或 gadget 不匹配；正常 200 也可能只是类型绑定失败被吞掉。\n卡住时：不要把 ViewState 的 500 当成“有漏洞”。转去查配置文件、备份或其它读原语拿 machineKey（成本高但决定性），或找不使用 ViewState 的反序列化入口（JSON 多态、二进制流、SOAP、缓存）。目标只有 ViewState 且拿不到密钥时，应降低优先级。",
+  "applicability": "适用于 ASP.NET Web Forms 的 ViewState/EVENTVALIDATION、Json.NET（Newtonsoft）多态反序列化、BinaryFormatter/SoapFormatter/NetDataContractSerializer 等入口。不适用于：无上述入口的普通 MVC/API；.NET 9+ 的 BinaryFormatter（已抛异常）；Json.NET 未开启 TypeNameHandling 或已使用安全 Binder；无法获取或推导 machineKey 的 ViewState 场景（只能作为线索，不能声称可利用）。",
   "tags": [
     "dotnet",
-    "deser"
+    "deserialization",
+    "viewstate"
   ],
-  "source": "笔记：反序列化漏洞",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "ASP.NET 反序列化",
+    "ViewState",
+    "machineKey",
+    "__VIEWSTATE",
+    "Json.NET",
+    "TypeNameHandling",
+    "BinaryFormatter",
+    "$type",
+    "NetDataContractSerializer"
+  ],
+  "source": "Microsoft Learn（EnableViewStateMac、MachineKeySection、BinaryFormatter 安全指南）、.NET Blog、Newtonsoft.Json 文档；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/dotnet/api/system.web.configuration.pagessection.enableviewstatemac",
+    "https://devblogs.microsoft.com/dotnet/farewell-enableviewstatemac/",
+    "https://learn.microsoft.com/en-us/dotnet/api/system.web.configuration.machinekeysection",
+    "https://learn.microsoft.com/en-us/dotnet/standard/serialization/binaryformatter-security-guide",
+    "https://learn.microsoft.com/en-us/dotnet/core/compatibility/serialization/9.0/binaryformatter-removal",
+    "https://www.newtonsoft.com/json/help/html/T_Newtonsoft_Json_TypeNameHandling.htm",
+    "https://www.newtonsoft.com/json/help/html/P_Newtonsoft_Json_JsonSerializerSettings_TypeNameHandling.htm"
+  ],
+  "commands": [
+    "curl -s http://T/ | grep -oE '__VIEWSTATE|__EVENTVALIDATION'"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

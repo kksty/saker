@@ -523,7 +523,7 @@ func TestAgentFactsSummaryAndDetail(t *testing.T) {
 		IntentID: f.src.ID, Kind: "vuln", Title: "测试结论", Summary: "摘要",
 		Doc: "完整正文", DeclaredConfidence: "observed", Origin: "declared",
 		ClaimForm: model.ClaimFormGeneralization,
-		Severity:  "high", SourceRef: "report:r_1#finding-1",
+		Severity:  "high", SeverityBasis: "scanner: template #42", SourceRef: "report:r_1#finding-1",
 		EvidenceIDs: []string{ev.ID},
 	})
 	if err != nil {
@@ -537,7 +537,7 @@ func TestAgentFactsSummaryAndDetail(t *testing.T) {
 		t.Fatalf("fact list lost the declared claim_form: %s", rec.Body.String())
 	}
 	for _, want := range []string{
-		`"severity":"high"`, `"source_ref":"report:r_1#finding-1"`,
+		`"severity":"high"`, `"severity_basis":"scanner: template #42"`, `"source_ref":"report:r_1#finding-1"`,
 		`"confidence_state":"declared"`, `"proof_state":"not_recorded"`,
 	} {
 		if !strings.Contains(rec.Body.String(), want) {
@@ -550,6 +550,9 @@ func TestAgentFactsSummaryAndDetail(t *testing.T) {
 	rec = f.call(t, f.srcID, http.MethodGet, "/api/facts/"+fact.ID, nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), fact.ID) || !strings.Contains(rec.Body.String(), "完整正文") {
 		t.Fatalf("detail: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"severity_basis":"scanner: template #42"`) {
+		t.Fatalf("detail lost severity_basis: %s", rec.Body.String())
 	}
 	rec = f.call(t, f.srcID, http.MethodGet, "/api/facts?q="+url.QueryEscape("完整正文"), nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), fact.ID) {

@@ -1,16 +1,34 @@
 {
   "id": "kb005",
-  "title": "PHP 反序列化：格式与 phar 触发",
-  "description": "参数里出现 O:8:\"类名\" 结构，需要核对格式、魔术方法与触发条件时查这条",
-  "detail": "格式：O:8:\"pingTest\":1:{s:9:\"ipAddress\";s:9:\"127.0.0.1\";}；O 为对象、数字是类名长度，花括号内为属性；类型前缀 b 布尔、i 整数、s 字符串、a 数组、N 空值、C 实现 Serializable 的对象。属性可见性前缀计入长度：public 无前缀，protected 为 NUL 加星号加 NUL，private 为 NUL 加类名加 NUL，长度写错整体失败。魔术方法：__destruct、__wakeup、__toString、__call、__get、__invoke 是链入口，参数最终流入 system、shell_exec、eval、file_put_contents 才构成执行。版本：CVE-2016-7124 的 __wakeup 绕过影响 PHP 5.6.25 之前与 7.0.10 之前。phar 触发：phar:// 在任意文件操作时解析元数据并反序列化，不需要 unserialize；phar.readonly 默认 On。坑：二次 urldecode 会破坏 NUL 前缀；session.serialize_handler 为 php 时格式为键加竖线加序列化值。判据：500 且日志报 unserialize 错误说明格式或长度错；有回显无执行说明链条件不满足。",
-  "commands": [
-    "php -v",
-    "php -i | grep -E 'phar.readonly|session.serialize_handler'"
-  ],
+  "title": "PHP 反序列化：对象注入的先决条件与 phar 触发边界",
+  "description": "参数出现 O: 序列化结构、或应用对上传文件做 file_exists/getimagesize 等操作时查这条：判断反序列化是否真的发生、魔术方法链是否可触发、phar 玩法在哪个 PHP 版本前成立。",
+  "detail": "先确认入口与允许的类：用户可控字符串进入 unserialize()（请求参数、Cookie、缓存、队列），或 phar:// 元数据在文件操作时被反序列化。若入口使用 allowed_classes => false，不会实例化对象，对象注入不成立；白名单数组则只有名单内的类可被构造。看到 O:8:\"类名\" 只说明格式，不说明到达 unserialize。\n格式与错误：属性字符数或类名长度错误、NUL 可见性前缀被二次 URL 解码破坏，都会让反序列化失败；报错或 500 可用来确认入口，但成功解析不代表能执行。若应用吞错，改用可观察副作用（写文件、发请求、响应差异）判断。\n魔术方法只是入口：__destruct、__wakeup、__toString、__call、__get、__invoke 能否造成执行，取决于类属性可控性，以及方法体是否把数据送到 system/shell_exec/eval/file_put_contents/include 等 sink。有回显无执行通常说明链条件不满足（缺类、属性不可控、入口方法不触发）。先找类与 sink，再谈 payload。\n__wakeup 绕过 CVE-2016-7124 影响 PHP <5.6.25 与 <7.0.10；只在这些版本有意义，别在新版本照搬。更现代的限制是 unserialize 的 allowed_classes、应用自定义 Serializable/readObject 逻辑与类自动加载。\nphar 触发：重点不是 phar.readonly。phar.readonly 只限制用 PHP API 在运行时生成或修改归档（默认 On）；攻击者可以在本地离线生成恶意 phar 再上传，目标 INI 不影响读取。真正前提是：目标 PHP <8.0；存在对用户可控 phar:// 路径的文件操作（file_exists、filesize、getimagesize、fopen、unlink 等）；归档元数据里存在可用 gadget。PHP 8.0.0 起元数据不再在打开归档时自动反序列化，仅在显式调用 Phar::getMetadata() 时发生，且 getMetadata 可传选项限制类；因此把旧 phar:// 玩法套到 PHP 8+ 通常不成立，必须验证目标版本与调用点。\nsession 分支：session.serialize_handler 默认 php；只有能控制 session 中的键/值且存在反序列化消费点时才构成对象注入。session.upload_progress 等开关与行为随版本变化，需按实际配置验证，不能假设。\n失败解释：unserialize 报错说明格式、长度或编码有问题；500 且无日志可能是属性类型或 __wakeup 异常；无效果说明链未触发或类不存在；本地生成归档后目标无反应，先查 PHP 版本是否 ≥8.0、以及是否真的命中了文件操作。",
+  "applicability": "适用于 PHP 应用出现对象序列化输入、phar 路径，或由 unserialize 处理缓存/会话/队列数据的场景。明确不适用于：unserialize 使用 allowed_classes => false、输入只到 JSON 解码、PHP ≥8.0 且无显式 Phar::getMetadata() 的 phar 路径。CVE-2016-7124 仅针对 PHP <5.6.25 / <7.0.10；phar 自动元数据反序列化仅 PHP <8.0.0。",
   "tags": [
     "php",
-    "deser"
+    "deserialization",
+    "phar"
   ],
-  "source": "笔记：反序列化漏洞",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "PHP 反序列化",
+    "对象注入",
+    "POP 链",
+    "object injection",
+    "unserialize",
+    "phar 反序列化",
+    "phar deserialization",
+    "__wakeup",
+    "__destruct"
+  ],
+  "source": "PHP 手册（Phar、unserialize、PHP 8.0 迁移、Phar 配置）、PHP 安全报告 #72663；作者归纳",
+  "source_refs": [
+    "https://www.php.net/manual/en/class.phar.php",
+    "https://www.php.net/manual/en/function.unserialize.php",
+    "https://www.php.net/manual/en/migration80.incompatible.php",
+    "https://www.php.net/manual/en/phar.configuration.php",
+    "https://bugs.php.net/bug.php?id=72663",
+    "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2016-7124"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -395,5 +396,96 @@ func TestStructuredDeclarationContinuesAFileDeclaration(t *testing.T) {
 	}
 	if n := len(f.server.Store.ListFacts(f.intent.ID, 0)); n != 1 {
 		t.Fatalf("cross-transport correction duplicated the fact: %d", n)
+	}
+}
+
+func TestStructuredDeclarationSeverityBasisContract(t *testing.T) {
+	f := newDeclarationFixture(t)
+	out := f.declare(t, map[string]any{"severity_basis": "  scanner: template #42  "})
+	factID, _ := out["fact_id"].(string)
+	fact, ok := f.server.Store.FactByID(factID)
+	if !ok || fact.SeverityBasis != "scanner: template #42" || fact.Severity != "" || fact.ClaimVersion != 1 {
+		t.Fatalf("created fact = %+v", fact)
+	}
+
+	blank := f.declare(t, map[string]any{"severity_basis": "   "})
+	if blank["changed"] != false {
+		t.Fatalf("whitespace-only basis changed the fact: %+v", blank)
+	}
+	fact, _ = f.server.Store.FactByID(factID)
+	if fact.SeverityBasis != "scanner: template #42" {
+		t.Fatalf("whitespace-only correction cleared the basis: %q", fact.SeverityBasis)
+	}
+
+	omitted := f.declare(t, map[string]any{"summary": "更正后的摘要"})
+	if omitted["changed"] != true {
+		t.Fatalf("summary correction = %+v", omitted)
+	}
+	fact, _ = f.server.Store.FactByID(factID)
+	if fact.SeverityBasis != "scanner: template #42" || fact.ClaimVersion != 2 {
+		t.Fatalf("omission cleared the basis or version: %+v", fact)
+	}
+
+	updated := f.declare(t, map[string]any{"summary": "更正后的摘要", "severity_basis": "verified impact: order export"})
+	if updated["changed"] != true {
+		t.Fatalf("basis-only update = %+v", updated)
+	}
+	fact, _ = f.server.Store.FactByID(factID)
+	if fact.SeverityBasis != "verified impact: order export" || fact.Severity != "" || fact.ClaimVersion != 2 {
+		t.Fatalf("nonempty basis update = %+v", fact)
+	}
+
+	over := strings.Repeat("等", model.MaxSeverityBasisRunes+1)
+	ignored := f.declare(t, map[string]any{
+		"summary": "更正后的摘要", "severity": model.SeverityHigh, "severity_basis": over,
+	})
+	warnings, _ := ignored["warnings"].([]any)
+	joined := ""
+	for _, w := range warnings {
+		joined += fmt.Sprint(w)
+	}
+	if !strings.Contains(joined, "severity_basis") || !strings.Contains(joined, "500") {
+		t.Fatalf("over-limit basis was silent: %+v", ignored)
+	}
+	fact, _ = f.server.Store.FactByID(factID)
+	if fact.Severity != model.SeverityHigh || fact.SeverityBasis != "verified impact: order export" || fact.ClaimVersion != 2 {
+		t.Fatalf("over-limit basis corrupted the fact: %+v", fact)
+	}
+
+	list := declSessionCall(t, f, http.MethodGet, "/api/facts?intent="+f.intent.ID, nil)
+	if list.Code != http.StatusOK {
+		t.Fatalf("participant fact list = %d %s", list.Code, list.Body.String())
+	}
+	for _, want := range []string{`"severity":"high"`, `"severity_basis":"verified impact: order export"`} {
+		if !strings.Contains(list.Body.String(), want) {
+			t.Fatalf("participant fact list lost %s: %s", want, list.Body.String())
+		}
+	}
+	detail := declSessionCall(t, f, http.MethodGet, "/api/facts/"+factID, nil)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("participant fact detail = %d %s", detail.Code, detail.Body.String())
+	}
+	for _, want := range []string{`"severity":"high"`, `"severity_basis":"verified impact: order export"`} {
+		if !strings.Contains(detail.Body.String(), want) {
+			t.Fatalf("participant fact detail lost %s: %s", want, detail.Body.String())
+		}
+	}
+	operator := call(t, f.server, http.MethodGet, "/api/facts/"+factID, nil)
+	if operator.Code != http.StatusOK || !strings.Contains(operator.Body.String(), `"severity_basis":"verified impact: order export"`) {
+		t.Fatalf("operator fact detail lost severity_basis: %d %s", operator.Code, operator.Body.String())
+	}
+
+	withdraw := declSessionCall(t, f, http.MethodPost, "/api/facts/"+factID+"/withdraw", map[string]any{"reason": "测试撤回：依据不再展示"})
+	if withdraw.Code != http.StatusOK {
+		t.Fatalf("withdraw = %d %s", withdraw.Code, withdraw.Body.String())
+	}
+	hidden := declSessionCall(t, f, http.MethodGet, "/api/facts/"+factID, nil)
+	if hidden.Code != http.StatusOK || !strings.Contains(hidden.Body.String(), `"withheld"`) {
+		t.Fatalf("withdrawn detail = %d %s", hidden.Code, hidden.Body.String())
+	}
+	for _, leaked := range []string{"severity_basis", "verified impact", "template #42"} {
+		if strings.Contains(hidden.Body.String(), leaked) {
+			t.Fatalf("withdrawn participant view leaked %q: %s", leaked, hidden.Body.String())
+		}
 	}
 }

@@ -384,8 +384,13 @@ func TestBuildPromptLeavesToolUseToTheHarness(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(p, "本轮工具面有 harness 原生 `subagent`，鼓励用") {
-		t.Errorf("prompt lost the native subagent capability line")
+	for _, want := range []string{"若本轮工具面提供 harness 原生 `subagent`", "没有提供也不影响本轮完成"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing conditional native subagent line %q", want)
+		}
+	}
+	if strings.Contains(p, "本轮工具面有 harness 原生 `subagent`") {
+		t.Error("prompt unconditionally claims subagent is on the tool surface")
 	}
 
 	for _, want := range []string{
@@ -520,12 +525,21 @@ func TestBuildPromptCarriesEvalAndPlaybooks(t *testing.T) {
 		},
 	}
 	p := BuildPrompt(db, db.Intents[0], "", "", "/data/kb", 0, false)
-	for _, want := range []string{"## 验收标准", "可复现的凭据复用", "## 可复用打法", "saker_playbooks", ".saker/kb/entries", "已复制到本轮 case", "### f_note · note"} {
+	for _, want := range []string{
+		"## 验收标准", "可复现的凭据复用", "## 可复用打法", "saker_playbooks", "### f_note · note",
+		"## 世界知识", "通用打法/战术经验", "可选参考", "不是本项目的事实、前提或证据",
+		"不是必做流程、基础教程或速查表", "saker_kb", "$SAKER_BIN kb",
+		"GET $API/kb?q=…&tags=…&limit=…&offset=…", "查询先回摘要", "不会自动加载整库",
+		"只是检索排序", "不是系统推荐",
+	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p)
 		}
 	}
-	for _, unwanted := range []string{"ThinkPHP RCE", "curl /index.php", "前提匹配=", "关系核对="} {
+	for _, unwanted := range []string{
+		"ThinkPHP RCE", "curl /index.php", "前提匹配=", "关系核对=",
+		"## 离线知识库", ".saker/kb", "已复制到本轮 case", "通用事实", "事实正文",
+	} {
 		if strings.Contains(p, unwanted) {
 			t.Fatalf("prompt embedded playbook detail %q instead of indexing it:\n%s", unwanted, p)
 		}
@@ -564,6 +578,47 @@ func TestTaskBriefPointsToPlaybookToolWithoutInjectingEntries(t *testing.T) {
 	}
 	if got := BuildPrompt(retired, retired.Intents[0], "", "", "", 0, false); strings.Contains(got, "## 可复用打法") {
 		t.Fatalf("retired-only project still gets a playbook section:\n%s", got)
+	}
+}
+
+func TestWorldKnowledgeSectionIsShownOnlyWhenConfiguredAndNeverCopiesASnapshot(t *testing.T) {
+	db := store.DB{Intents: []model.Intent{{ID: "in_x", Title: "比较替代路线"}}}
+	without := BuildPrompt(db, db.Intents[0], "", "", "", 0, false)
+	if strings.Contains(without, "## 世界知识") {
+		t.Fatalf("prompt with no KB configured still shows the world-knowledge section:\n%s", without)
+	}
+	with := BuildPrompt(db, db.Intents[0], "", "", "/data/kb", 0, false)
+	for _, want := range []string{
+		"## 世界知识",
+		"内置的通用打法/战术经验，是可选参考",
+		"不是本项目的事实、前提或证据",
+		"不是必做流程、基础教程或速查表",
+		"按当前目标与现场证据判断",
+		"是否查询、采用哪条由你判断",
+		"saker_kb",
+		"$SAKER_BIN kb",
+		"GET $API/kb?id=<id>",
+		"has_more",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("world-knowledge section missing %q:\n%s", want, with)
+		}
+	}
+	for _, banned := range []string{
+		"离线知识库", ".saker/kb", "已复制到本轮 case", "通用事实", "事实正文", "title/description/detail/commands/tags",
+	} {
+		if strings.Contains(with, banned) {
+			t.Errorf("world-knowledge section still describes a copied snapshot or world facts (%q):\n%s", banned, with)
+		}
+	}
+	section := with[strings.Index(with, "## 世界知识"):]
+	if end := strings.Index(section[len("## 世界知识"):], "\n## "); end >= 0 {
+		section = section[:len("## 世界知识")+end]
+	}
+	for _, banned := range []string{"决定下一步", "替代路线", "卡住", "WHEN："} {
+		if strings.Contains(section, banned) {
+			t.Errorf("world-knowledge section prescribes when to consult it with %q:\n%s", banned, section)
+		}
 	}
 }
 
@@ -908,7 +963,8 @@ func TestBriefHeadingsAskForDelegationAndSplit(t *testing.T) {
 	p := BuildPrompt(db, db.Intents[0], "", "", "", 0, true)
 	for _, want := range []string{
 		"## 子任务\n",
-		"本轮工具面有 harness 原生 `subagent`，鼓励用",
+		"若本轮工具面提供 harness 原生 `subagent`",
+		"没有提供也不影响本轮完成",
 		"子任务的回答是材料，不是事实",
 	} {
 		if !strings.Contains(p, want) {

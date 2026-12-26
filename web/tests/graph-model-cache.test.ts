@@ -124,6 +124,18 @@ test('a claim version bump alone rebuilds: the version is a real record identity
   assert.notEqual(second.sig, first.sig, 'a new assertion version is not a cache hit')
 })
 
+test('a severity or severity_basis update without a claim bump rebuilds the model', () => {
+  const graded = (severity: string, severity_basis: string) => fact('f_1', { kind: 'vuln', severity, severity_basis, claim_version: 1 })
+  const first = resolve(null, source([graded('high', '旧依据')]))
+  const second = resolve(first, source([graded('high', '新依据')]))
+  assert.notEqual(second.sig, first.sig, 'a basis-only change is not a cache hit')
+  assert.notEqual(second.model, first.model)
+  assert.equal(second.model.byId.get('f:f_1')?.meta?.fact?.severity_basis, '新依据')
+  const third = resolve(second, source([graded('critical', '新依据')]))
+  assert.notEqual(third.sig, second.sig, 'a severity-only change is not a cache hit')
+  assert.equal(third.model.byId.get('f:f_1')?.meta?.fact?.severity, 'critical')
+})
+
 test('a legacy fact without a claim version falls back to hashing its claim text', () => {
   const legacy = (summary: string): Fact =>
     fact('f_1', { summary, claim_version: 0, title: '旧事实' })

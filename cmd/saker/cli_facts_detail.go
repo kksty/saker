@@ -138,8 +138,14 @@ func factMetaRecord(f cliFact) string {
 		"\tobserved_at=" + cliField(observedAt) +
 		"\teffective_at=" + cliField(effectiveAt) +
 		"\tsource_ref=" + cliField(f.SourceRef) +
-		"\tseverity=" + cliField(f.Severity) +
-		"\ttags=" + cliField(strings.Join(tags, ","))
+		"\tseverity=" + cliField(f.Severity)
+	if f.SeverityBasis != "" {
+		row += "\tseverity_basis=" + cliLongField(f.SeverityBasis)
+		if len([]rune(cliClean(f.SeverityBasis))) > cliTextRunes {
+			row += "\tseverity_basis_truncated=true"
+		}
+	}
+	row += "\ttags=" + cliField(strings.Join(tags, ","))
 	if len(f.Refs) > 0 {
 		refsText, refsTruncated := cliRefsText(f.Refs)
 		row += "\trefs_count=" + cliInt(len(f.Refs)) + "\trefs=" + cliLongField(refsText)

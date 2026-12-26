@@ -1,16 +1,31 @@
 {
   "id": "kb002",
-  "title": "文件上传的黑名单漏项与解析特性",
-  "description": "上传点可执行判据、各中间件扩展名解析规则与白名单限制",
-  "detail": "判据：上传返回可访问 URL 或存储路径，且该路径由 Web 服务器解析执行而非直接下载；目录可列举或路径可猜。\n黑名单常见漏项：php 侧 php3/php4/php5/phtml/phps/phar；jsp 侧 jspx/jspf；asp 侧 asa/cdx/cer；Windows 下 ::$DATA 与结尾点、空格会被规范化掉。\n解析特性：Apache 配 AddHandler mod_php 时 x.php.abc 按 PHP 解析；IIS 6 分号截断；老版本 IIS 与 nginx 存在路径信息解析问题；AllowOverride 允许时 .htaccess 可改解析规则。\n白名单限制：多数只校验扩展名与 Content-Type；%00 截断在 PHP 5.3.4 之后失效；图片马需配合文件包含或解析配置才成立。\n坑：上传目录被显式 deny 脚本执行时，上传成功也无法执行；对象存储直传只返回 CDN 域名，文件不落在本机。",
-  "commands": [
-    "curl -sI http://T/uploads/ -o /dev/null -w '%{http_code}'",
-    "curl -s http://T/phpinfo.php | grep -iE 'file_uploads|disable_functions'"
-  ],
+  "title": "上传后的执行落点：先证明字节到达解释器",
+  "description": "上传成功、返回 URL 或只被拦截扩展名时查这条：判断文件是否以可执行处理器落地、落在哪里、由谁解析，以及为什么上传成功却跑不起来。",
+  "detail": "先分清“已存储”与“已可执行”。上传响应或下载 URL 只证明存储/读取成功；要找到同一份字节被哪个解释器或处理器读取的路径：URL 路径进入 Web 服务器的 location/扩展名映射，或应用内包含/导入/模板解析，或对象存储/CDN（通常只回源静态内容）。\n验证用无害标记：上传只有可预测唯一字符串的文本/图片，判断响应是原字节、被重编码后的结果还是执行输出；若能上传可执行扩展，用无副作用标记判断是否被解释器处理，而不是只看 200。下载回来仍是原样内容，多半未执行；上传目录被显式 deny 脚本执行时，再换扩展名通常也无效，需要换落点或另找包含/解析链。\n扩展名、Content-Type、魔数检查只能缩小尝试空间：黑名单常遗漏同一解释器的其他扩展名，但哪些扩展名真正映射到解释器由服务器配置决定（Apache 的 AddHandler/SetHandler、Nginx/PHP-FPM 的 location 匹配），不要背“通用漏项表”。双扩展名、大小写、尾点、NTFS 流等依赖具体 Web 服务器、文件系统与版本，仅在对应版本证据下尝试。上传 .htaccess/web.config 改写解析规则，前提是目录允许 per-directory override 且处理器接受；被禁用时无效，且可能影响同目录其他文件。\n白名单与内容检查：只校验客户端提供的 Content-Type 没有意义；魔数可被多形态文件绕过，但服务端若做真实解码并重新编码（如图片重编码）会去掉多数附加内容，此时“图片马”通常不成立，应转而找解析器或包含点。任何“上传 + 包含/模板解析”的组合都要按可达性验证，不能把图片马当独立 RCE。\n对象存储直传：拿到 CDN URL 不代表文件落在应用主机上；除非存在消费端（导入、回调、预览、SSRF），否则文件上传不形成代码执行。\n失败解释：上传被拒先看是哪一层（WAF/扩展名/内容/大小/框架约束）；上传成功但访问 403/404 可能是存储不在 webroot、文件名被重写或权限问题；访问得到源码说明未被解析，应换执行落点或找包含点。\n成本与边界：为证明执行而上传破坏性 webshell 没有必要，用无害标记验证处理器即可；修改解析配置会改变目标行为，需在授权范围内，对共享 CDN/多租户上传目录尤其谨慎。",
+  "applicability": "适用于有文件上传、导入、头像/附件、对象存储直传，或上传后由另一组件解析的功能。不适用于：只接受固定业务格式且由独立服务端解析、无执行/包含路径的接口（除非解析器本身有漏洞）；只返回上传成功但无任何读取路径的接口。是否可执行取决于服务器配置、容器与中间件版本；IIS 解析特性、.htaccess、::$DATA 等只在确认版本与配置时成立，不作为通用默认。",
   "tags": [
     "upload",
-    "web"
+    "web",
+    "misconfiguration"
   ],
-  "source": "经验",
-  "created_at": "2026-10-15T13:44:05Z"
+  "aliases": [
+    "文件上传",
+    "文件上传漏洞",
+    "上传绕过",
+    "webshell 上传",
+    "上传解析",
+    "unrestricted file upload",
+    "file upload bypass",
+    "upload execution",
+    "图片马"
+  ],
+  "source": "OWASP File Upload Cheat Sheet、PHP 文件上传手册、Apache mod_mime 文档；作者归纳",
+  "source_refs": [
+    "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html",
+    "https://www.php.net/manual/en/features.file-upload.php",
+    "https://httpd.apache.org/docs/2.4/mod/mod_mime.html"
+  ],
+  "created_at": "2026-10-15T13:44:05Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

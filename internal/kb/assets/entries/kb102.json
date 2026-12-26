@@ -1,0 +1,17 @@
+{
+  "id": "kb102",
+  "title": "越权判定的三角色基线",
+  "description": "怀疑水平/垂直越权、IDOR 或助手代调用越权时，用自有对象、同权他人对象与匿名身份做对照，区分真实越权与共享资源、缓存或统一错误页时查这条。",
+  "detail": "入口是对象标识（订单号、用户 ID、文档名、菜单项、路径）或助手代调用的对象 ID；判定前准备两个同权测试账号，各自拥有同类对象，再保留匿名或低权身份。先记录「自己访问自己的对象」的成功响应为基线，再替换标识或换会话重放。\n判据不是单个状态码，而是实质内容与副作用：响应里是否出现对方私有字段，写操作是否真的改变了对方对象（用对方账号或独立只读视图回读）。状态码相同但只是通用模板/错误页不算；固定 404/403 也不能排除换方法、换路由、换参数名或走另一入口后的越权。水平越权看同权不同人；垂直越权要用低权身份真正执行管理动作并验证效果（如新建账号能否实际使用其权限）。\n缓存与租户：经共享缓存返回的租户数据，可能是缓存键或隔离问题而非对象校验缺失；先确认响应里是谁的数据、能否重复、缓存相关头是否影响，再归类。共享、公开或协作者可见的资源按业务规则排除。\n特殊入口：只在前端隐藏菜单不是权限；直接请求管理端点、改 HTTP 方法、用 X-Original-URL/X-Rewrite-URL 或转发头改写路径时，先用不存在的资源验证该头确实被后端采纳，再看是否真的执行了动作。AI 助手/工具调用后面常用共享特权服务账号，提示层拒绝不等于服务端做了对象归属校验；要从另一账号确认对象是否被读写，或观察后端调用。\n写操作优先在隔离测试对象上做，记录前后值；无法回读或修改不可逆时不扩大验证。",
+  "applicability": "适用于有对象级或角色级授权的多用户 Web/API，需至少两个同权测试账号，或一个测试账号加可回读的管理视图。资源确为共享/公开、角色按业务规则本就允许、或没有任何可观察的数据或副作用差异时，不判为越权。AI 助手入口需能映射到测试对象；不要用真实租户数据验证。",
+  "tags": ["authz", "idor", "web"],
+  "aliases": ["越权", "IDOR", "access control", "水平越权", "垂直越权", "authorization bypass", "对象归属校验", "跨租户", "BOLA"],
+  "source": "提炼改写自 OWASP Web Security Testing Guide（WSTG）WSTG-ATHZ-02、WSTG-ATHZ-04；OWASP WSTG 贡献者，CC BY-SA 4.0；作者归纳",
+  "source_refs": [
+    "https://raw.githubusercontent.com/OWASP/wstg/976d9a4b973d011710bcfa3cc4a96b14ffb55ed6/document/09-Authorization/02-Bypassing_Authorization_Schema.md",
+    "https://raw.githubusercontent.com/OWASP/wstg/976d9a4b973d011710bcfa3cc4a96b14ffb55ed6/document/09-Authorization/04-Insecure_Direct_Object_References.md"
+  ],
+  "license": "CC-BY-SA-4.0",
+  "created_at": "2026-12-26T07:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
+}

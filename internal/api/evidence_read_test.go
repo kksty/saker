@@ -87,6 +87,7 @@ func TestFactViewAndFactJSONDeclaredEvidenceReadout(t *testing.T) {
 func TestFactViewAndFactJSONWithheldCarryNoEvidenceReadout(t *testing.T) {
 	hidden := model.Fact{
 		ID: "f_hidden", Kind: "vuln", IntentID: "in_1", Title: "旧标题",
+		SeverityBasis:   "scanner: template #42",
 		EvidenceIDs:     []string{"e_old"},
 		PendingEvidence: []string{"raw/old.txt"},
 		Withheld:        &model.FactWithheld{Reason: model.WithheldAssertionChanged, Note: "本次读取未展示正文：该记录已有更新断言"},
@@ -96,12 +97,12 @@ func TestFactViewAndFactJSONWithheldCarryNoEvidenceReadout(t *testing.T) {
 		"factJSON": func() []byte { b, _ := json.Marshal(factJSONOf(hidden)); return b }(),
 	} {
 		obj := jsonObject(t, raw)
-		for _, absent := range []string{"pending_evidence", "evidence", "evidence_ids", "declared_evidence", "declared_evidence_paths", "evidence_incomplete", "evidence_note", "title"} {
+		for _, absent := range []string{"pending_evidence", "evidence", "evidence_ids", "declared_evidence", "declared_evidence_paths", "evidence_incomplete", "evidence_note", "title", "severity_basis"} {
 			if _, ok := obj[absent]; ok {
 				t.Fatalf("%s withheld row leaked %s: %s", name, absent, raw)
 			}
 		}
-		for _, leaked := range []string{"raw/old.txt", "旧标题", "e_old"} {
+		for _, leaked := range []string{"raw/old.txt", "旧标题", "e_old", "template #42"} {
 			if strings.Contains(string(raw), leaked) {
 				t.Fatalf("%s withheld row leaked %q: %s", name, leaked, raw)
 			}

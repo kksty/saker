@@ -14,13 +14,13 @@ description: Saker 渗透测试执行者手册：在任务文档与内置约束�
 声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的基础 schema 在本轮任务书的「事实写入」，不重复定义；`playbook` 的 `outcome`/`from_fact_ids` 与经验 `pattern` 结构见 `references/facts.md`「经验 pattern」。字段语义、覆盖口径、证据边界与更正方式见 `references/facts.md` 的「事实写入补充」。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
 
 
-## 按需参考
+## 参考手册
 
-本页只保留执行者身份、协作主干、意图登记与交接；具体手册按主题放在同目录 `references/`，需要哪类操作再读对应文件，不必整份通读：
+本页只保留执行者身份、协作主干、意图登记与交接；各手册的主题与内容如下，读哪些、读多少由你判断，不必整份通读：
 
-- 读账本优先原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`；参数、分页与输出字段以工具说明为准。
+- 读账本与通用打法优先原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`、`saker_kb`；参数、分页与输出字段以工具说明为准。
 - `references/facts.md`：事实声明、证据、读当前事实、死路记录与打法整理。
-- `references/operations.md`：登录材料、浏览器现场、世界知识、HTTP 观察、外部动作/等待、上下文查询与节点恢复。
+- `references/operations.md`：登录材料、浏览器现场、世界知识（通用打法参考）、HTTP 观察、外部动作/等待、上下文查询与节点恢复。
 - `references/communication.md`：看同伴、发消息、收消息、消息审计与协作分工。
 
 ## 本轮工作

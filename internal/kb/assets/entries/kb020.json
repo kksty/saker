@@ -1,16 +1,39 @@
 {
   "id": "kb020",
-  "title": "云凭据、元数据与容器编排暴露面",
-  "description": "AK/SK 泄露点、对象存储域名特征与 k8s 组件的未授权端口",
-  "detail": "凭据来源：代码硬编码（.env、config.*）、镜像层与构建产物、git 历史、CI 变量、元数据接口。\n元数据：169.254.169.254 用于 AWS、GCP、Azure；阿里云为 100.100.100.200，新实例需 token。AWS IMDSv2 需先取 token，GCP 需 Metadata-Flavor: Google 头，Azure 需 Metadata: true，缺头一律取不到。\n对象存储：域名特征 *.oss-*.aliyuncs.com、*.cos.*.myqcloud.com、*.s3.amazonaws.com；判据是桶列表匿名 GET 可读、PUT 返回 200。\n容器与编排：Docker API 2375/2376 无认证，可建容器挂载宿主根目录；kubelet 10250 匿名可读 /pods 与 /runningpods/；etcd 2379 无认证可读全量键；Harbor /api/v2.0/projects 与 registry 5000 的 /v2/_catalog 可匿名列举。\n限制：SSRF 直读元数据多为 401，因厂商加了 token 与 hop limit；AK/SK 泄露后能否使用取决于策略与来源 IP 白名单。",
+  "title": "云元数据与凭据：请求原语决定可达性，身份调用决定价值",
+  "description": "SSRF、容器或文件泄露指向 169.254.169.254 或持有 AK/SK、临时令牌时，用来判断这是不是可用云身份、为何元数据请求被拒，以及下一个只读验证该看什么。",
+  "detail": "先别把「访问元数据 IP 失败」当成没有元数据面。AWS 的 IMDSv2 要先向 /latest/api/token 发 PUT 取会话令牌，再带 X-aws-ec2-metadata-token；仅 GET 可返回 401。默认 hop limit 为 1，多一跳的代理/转发会被丢，除非实例配置放宽。GCP 要求 Metadata-Flavor: Google 头；Azure 要求 Metadata: true 且拒绝带 X-Forwarded-For 的请求。缺头被拒只能说明请求原语不对，不能说明 SSRF 到不了：看 SSRF 能否控制方法、请求头和重定向（重定向可能丢头）；不能控制时，转向有相同原语的文件/环境泄露或其他元数据端点，而不是反复试同一 GET。\n有进展后先看身份而非先看权限：实例身份文档给出实例/账号/角色线索；真正有价值的是临时凭据端点（AWS /latest/meta-data/iam/security-credentials/<role> 返回 role 的临时凭据；GCP service-account token；Azure managed identity token 等，端点和参数随云而异）。拿到凭据后先做无副作用的身份确认，再谈权限：AWS 的 sts GetCallerIdentity 不要求任何权限即可返回 ARN/账号，成功只证明凭据被接受，不证明能读任何资源；不要先凭 AccessKey 前缀或角色名断言管理员。\n判据：InvalidClientTokenId/签名失败说明凭据无效、截断或过期；AccessDenied 说明身份有效但策略不允许；网络超时或 403 于元数据端点，先回到请求原语、hop 与头（也可能被本地防火墙/代理限制）。这些是不同结论，不要合并成「云凭据不可用」。临时凭据看过期时间，角色会话与实例 profile 的可读面可能不同；做一次无副作用的只读列举（如列出可访问的桶/区域）就能把「有效身份」推进为「可访问资源」。\n暴露面区分：对象存储桶可匿名列出/写入是数据面问题，与实例凭据是两条证明链；相似域名不证明归属。Docker socket 或其他运行时控制面按主机级控制面处理（见 kb021），不要与「元数据可达」混为同一发现。\n边界与成本：IMDSv2 强制、hop limit=1、代理拿不到头、来源 IP 白名单、实例 role 为空/被撤销，都会让看似有 SSRF 的路径止步；这不等于目标没有云身份。不要为验证而对目标资源做写操作；用只读身份/列举，并区分报告「凭据可达」「身份有效」「权限成立」。",
+  "applicability": "适用于 AWS/GCP/Azure 元数据与实例临时凭据的判断，包括自托管应用的 SSRF、容器内读取或泄露的 AK/SK。AWS IMDSv2/hop limit/头要求见 AWS EC2 文档；GCP 的 Metadata-Flavor 与 Azure 的 Metadata: true/X-Forwarded-For 限制见各自文档（检索 2026-12）。不适用于：只有 HTTP GET、不能控制方法/头/重定向的 SSRF 原语下对 IMDSv2 带头端点的阴性结果（信息量不足）；无实例角色或被策略拒绝的身份；来源 IP 白名单外的离线使用；非云环境中的 169.254.169.254（可能是本地服务，勿盲信）；把 STS 身份成功当作资源访问成功。",
   "commands": [
-    "curl -s http://T:2375/version",
-    "curl -s http://T:10250/healthz -k"
+    "curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'",
+    "curl -s -H 'Metadata-Flavor: Google' http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token",
+    "curl -s -H 'Metadata: true' 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/'",
+    "aws sts get-caller-identity"
   ],
   "tags": [
     "cloud",
-    "k8s"
+    "metadata",
+    "credentials"
   ],
-  "source": "经验/hacktricks-cloud",
-  "created_at": "2026-10-15T14:14:38Z"
+  "aliases": [
+    "IMDS",
+    "IMDSv1",
+    "IMDSv2",
+    "169.254.169.254",
+    "SSRF metadata",
+    "GetCallerIdentity",
+    "Metadata-Flavor",
+    "云元数据",
+    "实例角色",
+    "临时凭据"
+  ],
+  "source": "AWS EC2 实例元数据与 STS GetCallerIdentity 文档、Azure 实例元数据服务文档、Google Compute Engine 元数据文档；作者归纳",
+  "source_refs": [
+    "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html",
+    "https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html",
+    "https://learn.microsoft.com/en-us/azure/virtual-machines/instance-metadata-service?tabs=linux",
+    "https://docs.cloud.google.com/compute/docs/metadata/querying-metadata"
+  ],
+  "created_at": "2026-10-15T14:14:38Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

@@ -27,11 +27,13 @@
 
 ### 世界知识与 HTTP 观察
 
-`GET $API/kb?q=<关键词>&tags=<标签>&limit=5` 查询当前已发布世界知识；即使本轮的 `.saker/kb` 文件快照较旧，接口也会读取最新版本。查询只回摘要（id/title/description/tags/has_detail/n_commands），正文用 `GET $API/kb?id=<id>` 单条取。按需查询，不整库反复读取。
+世界知识是内置的**通用打法/战术经验**（GENERAL TACTICS/PLAYBOOK），与战场知识同类：记录可跨项目复用的判断、做法、取舍与边界，是可选参考，不保证适配当前目标。它不是本项目的事实、前提或证据，不是必做流程，也不是基础教程或版本/端口速查表；是否查询、是否适用、是否采纳由你按当前目标与现场证据判断，采纳后仍要在目标上验证。
 
-发现有来源、带适用条件且可跨项目成立的事实时，可 `POST $API/kb/candidates`，正文为 `{"entry":{"id":"稳定ID","title":"…","description":"何时查","detail":"事实正文","applicability":"适用条件","source":"来源说明","source_refs":["来源引用"],"tags":["主题"]},"reason":"为什么跨项目成立"}`。候选不会直接进入世界 KB。环境现状、工具教程、项目凭据留在各自位置；不必为收集知识额外开轮。
+可以用原生 `saker_kb` 查看当前已发布条目（参数、分页与输出字段见工具说明）；不可用时用 `$SAKER_BIN kb --q … --tag … --limit … --offset …` 或 `GET $API/kb?q=…&tags=…&limit=…&offset=…`。查询先回摘要（id/title/description、tags、aliases、applicability、source/source_refs、license、updated_at、has_detail、n_commands）并带 total/offset/limit/has_more；正文用 `saker_kb` 的 id 模式、`$SAKER_BIN kb --id <id>` 或 `GET $API/kb?id=<id>` 单条取。用 `limit`/`offset` 分页，不整库加载、不反复全量读取；摘要与正文都是参考，不是本轮已验证事实。
 
-修改已有知识 ID 时，把查询返回 `revisions[id]` 的原值作为 `base_revision` 提交；新 ID 留空。版本冲突后先核对新内容，不覆盖。候选的发布与删除由操作员主动完成。
+候选提名只收**概括后、非显然、可迁移**的通用打法，不为常识、单项目事实、环境现状、凭据或基础工具教程建卡。写 `POST $API/kb/candidates`，正文为 `{"entry":{"id":"稳定ID","title":"…","description":"触发情境（何时会想到查它）","detail":"打法正文：判断依据、做法要点、取舍与坑","applicability":"适用前提与排除条件","aliases":["近义检索词"],"source":"来源说明","source_refs":["来源引用"],"license":"许可","tags":["主题"]},"reason":"为什么可跨项目复用"}`。描述写情境而不是一句主题词，正文写清判据、取舍和坑，来源与许可随第三方材料写清；低频率顺手提名即可，不为收集知识额外开轮。候选不会直接进入世界 KB，发布与删除由操作员主动完成。
+
+修改已有知识 ID 时，把查询返回 `revisions[id]` 的原值作为 `base_revision` 提交；新 ID 留空。版本冲突后先核对新内容，不覆盖；维护时核对来源、许可与复核日期。
 
 `GET $API/traffic/flows?q=&run=&offset=0&limit=100` 查本项目已保存 HTTP 观察，`GET $API/traffic/flow?ref=<URL 编码引用>` 按需读原件。正文遵循 protobuf JSON 的 base64 字节约定。只覆盖收到的原生捕获事件，缺少响应或不完整记录不代表成功，也不自动构成事实。
 

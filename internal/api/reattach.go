@@ -91,20 +91,39 @@ func (s *Server) reattachableIntent(run model.Run) bool {
 }
 
 func (s *Server) trackedSessionFor(run model.Run, workDir string) (aopexec.SessionInfo, bool) {
-	if loc, ok := aopexec.ReadSessionForRun(workDir, run.ID); ok {
-		return loc, true
+	var loc aopexec.SessionInfo
+	if found, ok := aopexec.ReadSessionForRun(workDir, run.ID); ok {
+		loc = found
+	} else {
+		if _, _, hasBinding := aopexec.ReadSessionBinding(workDir); hasBinding {
+			return aopexec.SessionInfo{}, false
+		}
+		prev, ok := s.latestSessionRun(workDir)
+		if !ok || prev.SessionID == "" || prev.ID != run.ID {
+			return aopexec.SessionInfo{}, false
+		}
+		loc = sessionInfoFromRun(prev)
 	}
-	if _, _, hasBinding := aopexec.ReadSessionBinding(workDir); hasBinding {
+	if s.locatorFromEarlierRun(run, loc) {
 		return aopexec.SessionInfo{}, false
 	}
-	prev, ok := s.latestSessionRun(workDir)
-	if !ok || prev.SessionID == "" {
-		return aopexec.SessionInfo{}, false
+	return loc, true
+}
+
+func (s *Server) locatorFromEarlierRun(run model.Run, loc aopexec.SessionInfo) bool {
+	turn := strings.TrimSpace(loc.Turn)
+	if turn == "" {
+		return false
 	}
-	if prev.ID != run.ID && prev.ID != run.ContinuedFrom {
-		return aopexec.SessionInfo{}, false
+	for _, other := range s.Store.Runs() {
+		if other.ID == run.ID || other.IntentID != run.IntentID {
+			continue
+		}
+		if strings.TrimSpace(other.SessionTurn) == turn {
+			return true
+		}
 	}
-	return sessionInfoFromRun(prev), true
+	return false
 }
 
 func (s *Server) adoptTrackedRun(run model.Run, loc aopexec.SessionInfo) {

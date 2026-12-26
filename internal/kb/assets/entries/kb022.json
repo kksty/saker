@@ -1,16 +1,38 @@
 {
   "id": "kb022",
-  "title": "中间件与数据库默认口令与入口路径",
-  "description": "后台、数据库、中间件管理台的出厂默认账号及对应入口",
-  "detail": "后台：admin/admin、admin/123456、admin/admin888、root/root、test/test。\n数据库：MySQL root/root、root 空口令、root/mysql；MSSQL sa/sa；Redis 6379、MongoDB 27017、ZooKeeper 2181、Elasticsearch 9200 默认无认证。\n中间件：Tomcat tomcat/tomcat（/manager/html）、WebLogic weblogic/weblogic123（/console）、JBoss admin/admin（/jmx-console）、RabbitMQ guest/guest（15672，仅 localhost）、Nacos nacos/nacos（/nacos）、Grafana admin/admin、Druid /druid/index.html 无认证。\n判据：登录 200 且下发 Cookie 即通过；401 为认证层拦截，302 跳登录页。\n坑：Tomcat 管理台需 manager-gui 角色；WebLogic 登录页在 /console/login/LoginForm.jsp。\n限制：多数产品首次登录强制改密，出厂口令只在未初始化实例有效；RabbitMQ 的 guest 默认禁止远程登录。",
+  "title": "管理面登录判据：凭据有效、会话建立与权限成立是三件事",
+  "description": "管理后台、数据库或中间件登录返回 200、302 或带 Cookie 时，用来判断这是不是真命中、是否只是强制改密/MFA 中间态，以及继续尝试会不会触发锁定。",
+  "detail": "先建立两条基线：无凭据请求与一个明显错误的凭据请求。记录状态码、重定向目标、响应体特征、Cookie 名与属性；很多产品连错误口令也返回 200 登录页，或把成功与失败都 302 回首页。仅凭「200 且有 Set-Cookie」会把登录页误报为成功。\n把命中拆成三道门：① 凭据被接受：出现只对有效凭据才有的差异（身份字段、专属错误码、进入 MFA 或首次登录改密页）；② 会话可用：带着该 Cookie/令牌访问一个必须认证、且能返回本人身份或受保护数据的端点，并确认不是缓存的公开页；③ 权限成立：该身份确实有目标权限。Tomcat Manager 是典型：认证通过但缺 manager-gui/manager-script 等角色时仍不能管理应用；官方文档还说明默认 tomcat-users.xml 没有分配这些角色的用户，Manager 访问默认即禁用。数据库登录成功也不等于有 FILE/EXECUTE 权限。把「口令正确」当成「管理员登录成功」是常见误报。\n中间态判读：跳转 SSO/IdP、要求二次验证、强制改密、许可协议或租户选择页，说明凭据可能是对的，但没有得到可用的管理会话。这类信号可作「凭据有效」的弱证据，不能写成「已接管后台」；继续猜口令通常无效且增加告警，应转为寻找已登录会话、API 令牌、免 MFA 的旧端点或配置泄露。\n停手线：不要拿通用弱口令字典在管理面上连试。微软文档说明 Windows 11 新设备默认账户锁定阈值为 10 次失败、锁定 10 分钟；企业域策略、SSO 与第三方系统各有不同，可能更严。对手册/厂商默认值要按版本与安装初始化状态核对：很多产品首次安装时强制设置管理员口令，或默认账号没有特权；「admin/admin」不是普遍出厂口令。每增加一个候选前先想清会不会锁号/触发告警，优先用已验证的单个凭据。\n证据：保存真实响应片段与随后的授权动作结果（如管理页列出应用、API 返回受保护资源），而不是只存状态码。无法确认时按「未验证」记录，并说明已观察到哪一层。",
+  "applicability": "适用于 HTTP 管理后台、数据库/中间件登录与 API 令牌入口，尤其是需要判断弱口令/默认口令命中是否成立的场景。不适用于：受 CAPTCHA 或硬件 MFA 完全屏蔽的登录（不能当凭据 oracle）、仅凭跳转 IdP 登录页就判 SSO 成功、无锁定策略但会产生审计告警的生产环境（须按授权与停手线控制尝试次数）；厂商默认口令必须按具体产品版本/初始化状态核实，不能把常见弱口令当出厂默认。",
   "commands": [
-    "curl -s http://T/manager/html -o /dev/null -w '%{http_code}'",
-    "curl -s http://T/nacos/ -o /dev/null -w '%{http_code}'"
+    "curl -s -o /dev/null -w '%{http_code} %{redirect_url}\\n' http://T/manager/html",
+    "curl -s -i -u test:wrong-pw http://T/manager/html | head -n 20"
   ],
   "tags": [
-    "cred",
-    "recon"
+    "auth",
+    "triage",
+    "http"
   ],
-  "source": "经验",
-  "created_at": "2026-10-15T13:44:05Z"
+  "aliases": [
+    "默认口令",
+    "默认密码",
+    "弱口令命中",
+    "weak password",
+    "weak credentials",
+    "登录成功判据",
+    "account lockout",
+    "401 403 302",
+    "forced password change",
+    "MFA",
+    "Set-Cookie",
+    "Tomcat Manager",
+    "admin/admin"
+  ],
+  "source": "Microsoft 账户锁定策略文档、Apache Tomcat Manager 官方文档；作者归纳",
+  "source_refs": [
+    "https://tomcat.apache.org/tomcat-10.1-doc/manager-howto.html",
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/account-lockout-policy"
+  ],
+  "created_at": "2026-10-15T13:44:05Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

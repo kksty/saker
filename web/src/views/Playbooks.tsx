@@ -29,9 +29,9 @@ const STATUS: Record<
   string,
   { label: string; variant: 'success' | 'warning' | 'muted'; hint: string }
 > = {
-  confirmed: { label: '已确认', variant: 'success', hint: '来源事实均已核验并登记了原始证据，且当前内容仍是回执确认的那一版' },
-  candidate: { label: '候选', variant: 'warning', hint: '指挥官提名、来源事实未满足确认条件，或正文被实质改写后尚未按新内容重新确认' },
-  retired: { label: '已退役', variant: 'muted', hint: '不再进入召回；文本保留' },
+  confirmed: { label: '已确认', variant: 'success', hint: '当前内容与确认回执一致，来源事实带原始证据且断言版本未变；这是确认记录，不等于独立核验或当前仍然适用' },
+  candidate: { label: '候选', variant: 'warning', hint: '来源事实缺失、已更新或已撤回，缺少原始证据，正文被实质改写后尚未重新确认，或仅由指挥官提名' },
+  retired: { label: '已退役', variant: 'muted', hint: '不再进入意图匹配；文本保留' },
 }
 
 const STATUS_ORDER: PlaybookStatus[] = ['confirmed', 'candidate', 'retired']
@@ -43,8 +43,8 @@ function statusMeta(status: string) {
 }
 
 function outcomeMeta(outcome?: string) {
-  if (outcome === 'dead_end') return { label: '死路', variant: 'caution' as const, icon: Ban }
-  return { label: '可用', variant: 'success' as const, icon: ShieldCheck }
+  if (outcome === 'dead_end') return { label: '记录为死路', variant: 'caution' as const, icon: Ban }
+  return { label: '记录为成功', variant: 'success' as const, icon: ShieldCheck }
 }
 
 function originLabel(origin: string) {
@@ -198,7 +198,7 @@ export function Playbooks() {
   async function retire(p: Playbook) {
     const ok = await confirm({
       title: '退役这条战场知识？',
-      description: `「${p.title}」不再进入执行者的按需召回。文本会保留，之后执行者同名声明可以让它复活。`,
+      description: `「${p.title}」不再进入执行者的意图匹配视图。文本会保留，之后执行者同名声明可以让它复活。`,
       confirmLabel: '退役',
       destructive: true,
     })
@@ -349,7 +349,7 @@ export function Playbooks() {
                 description={
                   archived
                     ? '归档的知识会出现在这里；归档不改文本，仍可恢复。'
-                    : '执行者在跑过的那一轮里声明一条，指挥官也可以提名候选；确认后会出现在这里。'
+                    : '执行者声明或指挥官提名后会先作为候选出现在这里，确认回执与当前来源、内容一致后才显示已确认。'
                 }
                 action={archived ? <Button size="sm" variant="outline" onClick={() => setArchived(false)}>查看当前</Button> : undefined}
               />
@@ -470,7 +470,7 @@ export function Playbooks() {
 
               {current.source_changed && (
                 <Callout tone="warning" className="mt-3" data-testid="playbook-source-changed">
-                  <div className="font-medium">来源已变化，原确认保留</div>
+                  <div className="font-medium">来源已变化，原确认仅留历史</div>
                   <p className="mt-1 text-[12px] leading-relaxed">
                     {current.source_change || '确认时引用的事实断言已经更新。'}
                     旧条目和确认历史不会被改写；按当前断言版本重新引用来源事实后恢复确认。
@@ -479,7 +479,7 @@ export function Playbooks() {
               )}
               {current.content_changed && (
                 <Callout tone="warning" className="mt-3" data-testid="playbook-content-changed">
-                  <div className="font-medium">内容已变化，原确认保留</div>
+                  <div className="font-medium">内容已变化，原确认仅留历史</div>
                   <p className="mt-1 text-[12px] leading-relaxed">
                     {current.content_change || '确认回执绑定的是改写前的内容版本。'}
                     旧回执与整理记录不会被改写；按新内容引用已有来源事实重新确认后恢复已确认。
@@ -493,14 +493,14 @@ export function Playbooks() {
                     {edited
                       ? `${curationActor(edited.by)}改过正文；若这是确认后的实质改写，原确认只覆盖旧内容，需按新内容引用来源事实重新确认。`
                       : current.origin === 'executor'
-                        ? '执行者已声明这条知识。来源事实缺失、未核验、已失效，或缺少原始证据登记时，条目显示为候选。'
+                        ? '执行者已声明这条知识。来源事实缺失、已更新或撤回、缺少原始证据，或确认回执与当前内容不一致时，条目显示为候选。'
                         : '这条知识由指挥官提名，目前显示为候选。'}
                   </Callout>
                 )
               })()}
               {current.outcome === 'dead_end' && (
                 <Callout tone="info" className="mt-3">
-                  这条路走不通。除非前提（版本、入口、权限）变了，不要原样重试。
+                  这条经验把当时的结果记录为死路；它只反映当时的条件，不是现在的结论，也不替你决定是否重试。
                 </Callout>
               )}
 
@@ -621,13 +621,13 @@ export function Playbooks() {
               )}
 
               <footer className="mt-6 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs text-ink-3">
-                <span>项目私有知识：不是事实、不进报告、不算覆盖。</span>
+                <span>项目内共享的经验参考：不是事实、不进报告、不算覆盖，也不是推荐路线或必做下一步。</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   {current.status === 'confirmed' && <Sparkles className="h-3.5 w-3.5" />}
                   {current.status === 'retired' && <Archive className="h-3.5 w-3.5" />}
                 </span>
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => window.location.assign(`/g/?view=kb&source_project=${encodeURIComponent(projectID())}&source_playbook=${encodeURIComponent(current.id)}`)}>
-                  <Globe className="h-3.5 w-3.5" />提名世界知识
+                  <Globe className="h-3.5 w-3.5" />提名为世界知识候选
                 </Button>
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void archive(current)}>
                   {current.archived ? '恢复' : '归档'}

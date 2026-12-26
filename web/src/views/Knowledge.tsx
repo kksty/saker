@@ -22,13 +22,25 @@ import {
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
 import { useDebounced, useLoad } from '@/lib/hooks'
+import { fmtTime } from '@/lib/format'
 import type { KBCandidate, KBEntry, Playbook } from '@/lib/types'
 
-const blank = (): KBEntry => ({id: '', title: '', description: '', detail: '', source: '', tags: [], source_refs: []})
+const blank = (): KBEntry => ({id: '', title: '', description: '', detail: '', source: '', tags: [], aliases: [], source_refs: [], license: ''})
 const lines = (s: string) => s.split('\n').map(v => v.trim()).filter(Boolean)
 const noEntries: readonly KBEntry[] = []
 const noCandidates: readonly KBCandidate[] = []
 const tagPanelID = 'knowledge-tag-filters'
+
+function sourceRefHref(ref: string): string | null {
+  const value = ref.trim()
+  if (!/^https?:\/\//i.test(value)) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}
 
 function layerBadge(entry: KBEntry): { label: string; variant: 'muted' | 'primary' | 'warning' } {
   if (entry.origin === 'builtin') return {label: '内置', variant: 'muted'}
@@ -56,6 +68,7 @@ function kbEntryFingerprint(entry: KBEntry): string {
   const record = {
     ...entry,
     tags: (entry.tags ?? []).map(t => t.trim()).filter(Boolean),
+    aliases: (entry.aliases ?? []).map(v => v.trim()).filter(Boolean),
     source_refs: (entry.source_refs ?? []).map(v => v.trim()).filter(Boolean),
   } as Record<string, unknown>
   return JSON.stringify(Object.keys(record).filter(key => record[key] !== undefined).sort().map(key => [key, record[key]]))
@@ -66,6 +79,7 @@ export function kbEditBaseline(entry: KBEntry, reason: string): KBEditBaseline {
     entry: {
       ...entry,
       ...(entry.tags ? { tags: [...entry.tags] } : {}),
+      ...(entry.aliases ? { aliases: [...entry.aliases] } : {}),
       ...(entry.source_refs ? { source_refs: [...entry.source_refs] } : {}),
       ...(entry.commands ? { commands: [...entry.commands] } : {}),
     },
@@ -163,7 +177,7 @@ export function Knowledge() {
   async function save(event: FormEvent) {
     event.preventDefault()
     if (!editing) return
-    const body = {id:editing.id, version:editing.version, base_revision:editing.base_revision, reason:editing.reason, entry: {...editing.entry, tags: editing.entry.tags?.map(t => t.trim()).filter(Boolean), source_refs: lines((editing.entry.source_refs ?? []).join('\n'))}}
+    const body = {id:editing.id, version:editing.version, base_revision:editing.base_revision, reason:editing.reason, entry: {...editing.entry, tags: (editing.entry.tags ?? []).map(t => t.trim()).filter(Boolean), aliases: (editing.entry.aliases ?? []).map(v => v.trim()).filter(Boolean), source_refs: lines((editing.entry.source_refs ?? []).join('\n'))}}
     await act(async () => { const row = !body.id && editing.source ? await api.nominatePlaybookKB(editing.source.project,editing.source.id,{...body,source_updated_at:editing.source.updated_at}) : await api.saveKBCandidate(body); setSelected(row.id); setTab('candidates'); setEditing(null) }, '候选已保存；由你点击发布后才会进入世界知识。')
   }
   async function remove() {
@@ -171,7 +185,7 @@ export function Knowledge() {
     const c = current.candidate
     const builtin = current.entry.origin === 'builtin'
     if (!await confirm({title:c ? '删除这条候选？' : '删除这条世界知识？',description:c ? '删除候选记录，已发布的世界知识保留。' : builtin ? '内置条目在本实例屏蔽，仓库资产和其他实例不受影响。' : '只从本实例移除；内置条目和仓库资产不受影响。',confirmLabel:'删除',destructive:true})) return
-    await act(() => c ? api.deleteKBCandidate(c.id,c.version) : api.deleteKB(current.entry.id,list.data?.revisions?.[current.entry.id] ?? ''),c ? '候选已删除。' : builtin ? '内置条目已在当前实例屏蔽，仓库内容不变。' : '知识已从当前实例移除。')
+    await act(() => c ? api.deleteKBCandidate(c.id,c.version) : api.deleteKB(current.entry.id,list.data?.revisions?.[current.entry.id] ?? ''),c ? '候选已删除。' : builtin ? '内置条目已在当前实例屏蔽，仓库内容不变。' : '条目已从当前实例移除。')
   }
 
   const errorCallout = (list.error || drafts.error) && (
@@ -188,7 +202,7 @@ export function Knowledge() {
   return (
     <Page
       title="世界知识"
-      subtitle={!list.data || !drafts.data ? '实例共享，按需检索' : `${entries.length} 条已发布（内置 ${builtinCount} · 实例 ${instanceCount}） · ${pendingCandidates} 条待晋升 · 实例共享，按需检索`}
+      subtitle={!list.data || !drafts.data ? '内置通用打法库 · 实例共享，模型可自行取用' : `内置通用打法库 · ${entries.length} 条已发布（内置 ${builtinCount} · 实例 ${instanceCount}） · ${pendingCandidates} 条待晋升 · 实例共享，模型可自行取用`}
       className="@container"
       actions={
         <>
@@ -208,7 +222,7 @@ export function Knowledge() {
         <div className="shrink-0 border-b border-hairline px-4 sm:px-5">
           <TabBar<typeof tab> local tab={tab} disabled={busy} ariaLabel="世界知识分栏" panelId="knowledge-panel"
             tabs={[
-              { id: 'published', label: '已发布知识', icon: BookOpen, count: list.data ? entries.length : '—' },
+              { id: 'published', label: '已发布打法', icon: BookOpen, count: list.data ? entries.length : '—' },
               { id: 'candidates', label: '晋升候选', icon: Files, count: drafts.data ? candidates.length : '—' },
             ]}
             onTab={value => { setTab(value); setSelected('') }}
@@ -229,10 +243,10 @@ export function Knowledge() {
             <div className="relative min-w-[180px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" aria-hidden="true" />
               <Input
-                aria-label="搜索知识"
+                aria-label="搜索打法"
                 value={q}
                 onChange={e => setQ(e.target.value)}
-                placeholder="搜索知识、适用条件、来源"
+                placeholder="搜索打法、别名、触发情境、来源"
                 className="h-8 pl-8 text-[12px]"
               />
             </div>
@@ -262,7 +276,7 @@ export function Knowledge() {
               <div
                 id={tagPanelID}
                 role="group"
-                aria-label="知识标签"
+                aria-label="打法标签"
                 className={cn('flex-wrap gap-1.5', tagsOpen ? 'mt-2 flex' : 'hidden @lg:mt-2 @lg:flex')}
               >
                 {tag && (
@@ -313,11 +327,11 @@ export function Knowledge() {
                 <EmptyState
                   compact
                   icon={BookOpen}
-                  title={rows.length === 0 ? (tab === 'published' ? (layer === 'all' ? '还没有已发布知识' : `没有${layer === 'builtin' ? '内置' : '实例'}条目`) : '还没有晋升候选') : '没有匹配的条目'}
+                  title={rows.length === 0 ? (tab === 'published' ? (layer === 'all' ? '还没有已发布打法' : `没有${layer === 'builtin' ? '内置' : '实例'}打法`) : '还没有晋升候选') : '没有匹配的条目'}
                   description={rows.length === 0
                     ? (tab === 'published'
-                      ? (layer === 'all' ? '内置条目随 saker 发布；实例条目在本页发布后只属于当前实例。' : '切回「全部」查看其他来源的条目。')
-                      : '晋升候选由运行沉淀，也可以在右上角「新建候选」手动补充事实与来源后发布。')
+                      ? (layer === 'all' ? '内置通用打法随 saker 发布；实例补充在本页发布后只属于当前实例。' : '切回「全部」查看其他来源的条目。')
+                      : '晋升候选由运行沉淀，也可以在右上角「新建候选」补充通用打法与来源后发布。')
                     : '换个关键词，或清掉标签筛选。'}
                 />
               )}
@@ -343,7 +357,7 @@ export function Knowledge() {
                   <summary className="cursor-pointer font-medium text-ink">来源战场知识：{source.data.title}（仅供编辑参考）</summary>
                   <p className="mt-2 text-ink-2">{source.data.when}</p>
                   <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[12px] text-ink-2">{source.data.doc}</pre>
-                  <p className="mt-2 text-ink-3">请人工提取通用事实、补齐来源和适用条件。原文不会自动进入世界 KB。</p>
+                  <p className="mt-2 text-ink-3">请人工提炼可复用的通用打法：保留触发情境、判断与做法、适用条件与边界，以及必要的机制知识，不要照抄固定步骤或工具教程；补齐来源。原文不会自动进入世界知识。</p>
                 </details>
               )}
 
@@ -352,7 +366,7 @@ export function Knowledge() {
                   <form onSubmit={save}>
                     <fieldset disabled={busy} className="min-w-0 space-y-4">
                       <p className="text-[12px] leading-5 text-ink-3">
-                        保留通用事实、适用条件与来源。项目凭据、临时环境状态和工具教程留在原处。
+                        世界知识是给已具备能力的模型的可选参考，不是入门教程。请把可复用的打法写清：触发情境、判断与做法、适用条件与边界、必要的机制知识；不要压缩成事实清单，也不要照抄固定步骤或工具教程。项目凭据、临时环境状态和一次性操作留在原处。
                       </p>
                       {editing.entry.origin === 'builtin' && (
                         <Callout tone="info">这是内置条目：保存并发布只会生成当前实例的覆盖，内置文本与仓库资产都不变。</Callout>
@@ -376,8 +390,13 @@ export function Knowledge() {
                       {!editing.id_locked && editing.base_revision && (
                         <Callout tone="info">此 ID 在当前实例已删除；显式发布后将重新收录。</Callout>
                       )}
-                      {([['description', '摘要', 2], ['detail', '事实正文', 7], ['applicability', '适用范围与前提条件', 3], ['source', '来源说明', 2]] as const).map(([key, label, height]) => (
-                        <Field key={key} label={label}>
+                      {([
+                        ['description', '何时用 / 触发情境', 2, '在什么情境下、遇到什么信号时这条经验可能相关；是否适用由读者结合现场判断。'],
+                        ['detail', '打法正文', 7, '判断思路与做法，保留必要的机制知识；不要写成事实清单，也不要照抄固定步骤或工具教程。'],
+                        ['applicability', '适用条件与不适用情形', 3, '写清何时成立、何时不适用，以及容易踩的边界。'],
+                        ['source', '来源说明', 2, '这条打法的出处与整理依据；具体引用填在下方。'],
+                      ] as const).map(([key, label, height, hint]) => (
+                        <Field key={key} label={label} hint={hint}>
                           <Textarea
                             rows={height}
                             required={key === 'description' || key === 'detail'}
@@ -396,11 +415,17 @@ export function Knowledge() {
                           onChange={e => setEditing({...editing, entry: {...editing.entry, source_refs:e.target.value.split('\n')}})}
                         />
                       </Field>
+                      <Field label="许可" hint="可选；第三方打法请注明许可证（如 CC BY 4.0），便于署名与合规复用。">
+                        <Input aria-label="许可" value={editing.entry.license ?? ''} onChange={e => setEditing({...editing, entry: {...editing.entry, license:e.target.value}})} />
+                      </Field>
+                      <Field label="别名" hint="别名、缩写、同义检索词；逗号分隔">
+                        <Input aria-label="别名" value={(editing.entry.aliases ?? []).join(',')} onChange={e => setEditing({...editing, entry: {...editing.entry, aliases:e.target.value.split(',')}})} />
+                      </Field>
                       <Field label="标签" hint="逗号分隔；会出现在左侧标签筛选里。">
                         <Input aria-label="标签" value={(editing.entry.tags ?? []).join(',')} onChange={e => setEditing({...editing, entry: {...editing.entry, tags:e.target.value.split(',')}})} />
                       </Field>
-                      <Field label="为什么可以跨项目复用" hint="晋升理由随候选一起保存，发布前请写清楚适用边界。">
-                        <Textarea required rows={3} aria-label="为什么可以跨项目复用" value={editing.reason} onChange={e => setEditing({...editing, reason:e.target.value})} />
+                      <Field label="为什么可沉淀为通用打法" hint="晋升理由随候选一起保存；写清它为何可迁移，以及适用边界。">
+                        <Textarea required rows={3} aria-label="为什么可沉淀为通用打法" value={editing.reason} onChange={e => setEditing({...editing, reason:e.target.value})} />
                       </Field>
                       {editing.entry.commands?.length ? (
                         <Callout tone="info">原条目包含验证命令，保存时会一并保留。发布前请核对其适用条件。</Callout>
@@ -426,7 +451,7 @@ export function Knowledge() {
                       )}
                       <Button size="xs" variant="outline" disabled={busy} onClick={() => edit(current.entry, current.candidate)}>编辑候选</Button>
                       <Button size="xs" variant="ghost" disabled={busy} className="text-ink-2 hover:text-destructive" onClick={remove}>
-                        <Trash2 className="h-3.5 w-3.5" />{current.candidate ? '删除候选' : '删除知识'}
+                        <Trash2 className="h-3.5 w-3.5" />{current.candidate ? '删除候选' : '删除条目'}
                       </Button>
                       {current.candidate && !current.candidate.published && (
                         <Button size="xs" variant="soft" disabled={busy} aria-busy={busy} onClick={() => act(() => api.publishKB(current.candidate!.id, current.candidate!.version), '已发布到本实例，所有项目的世界知识查询立即生效。')}>
@@ -443,6 +468,14 @@ export function Knowledge() {
                       <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} className="px-2 text-xs">{t}</Chip>
                     ))}
                   </div>
+                  {current.entry.aliases?.length ? (
+                    <p className="flex flex-wrap items-center gap-1.5 text-[11px] leading-5 text-ink-3">
+                      <span className="shrink-0">别名</span>
+                      {current.entry.aliases.map((alias, i) => (
+                        <span key={`${alias}:${i}`} className="rounded bg-surface-2 px-1.5 font-mono text-[11px] text-ink-2">{alias}</span>
+                      ))}
+                    </p>
+                  ) : null}
                   {!current.candidate && (
                     <p className="flex flex-wrap items-center gap-2 text-[12px] leading-6 text-ink-3">
                       <Badge variant={layerBadge(current.entry).variant} size="sm">{layerBadge(current.entry).label}</Badge>
@@ -450,23 +483,29 @@ export function Knowledge() {
                         ? '随 saker 二进制发布，由仓库作者维护；本页的编辑与删除只作用于当前实例。'
                         : current.entry.covers_builtin
                           ? '当前实例对内置条目的覆盖，只在本实例生效；内置文本与仓库资产不变。'
-                          : '只属于当前实例，不会进入仓库内置知识。'}
+                          : '只属于当前实例，不会进入仓库内置打法。'}
                     </p>
                   )}
-                  <p className="text-[13px] leading-6 text-ink-2">{current.entry.description}</p>
+                  <div>
+                    <h3 className="saker-eyebrow mb-1 normal-case tracking-normal">何时用 / 触发情境</h3>
+                    <p className="text-[13px] leading-6 text-ink-2">{current.entry.description}</p>
+                  </div>
                   {current.entry.applicability && (
                     <div className="rounded-lg border border-primary/20 bg-primary/[0.05] p-4">
-                      <h3 className="saker-eyebrow mb-2 normal-case tracking-normal">适用范围与前提条件</h3>
+                      <h3 className="saker-eyebrow mb-2 normal-case tracking-normal">适用条件与不适用情形</h3>
                       <p className="whitespace-pre-wrap break-words text-[13px] leading-6 text-ink-2">{current.entry.applicability}</p>
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap break-words text-[13px] leading-7 text-ink-2">{current.entry.detail}</p>
+                  <div>
+                    <h3 className="saker-eyebrow mb-1 normal-case tracking-normal">打法正文</h3>
+                    <p className="whitespace-pre-wrap break-words text-[13px] leading-7 text-ink-2">{current.entry.detail}</p>
+                  </div>
                   {current.entry.commands?.map((cmd, i) => (
                     <pre key={i} className="saker-break overflow-auto rounded-lg border border-hairline bg-surface-2/50 p-3 font-mono text-[12px] text-ink-2">{cmd}</pre>
                   ))}
                   {current.candidate && (
                     <div className="rounded-lg border border-hairline bg-surface-2/40 p-4 text-[12px] leading-6">
-                      <p className="font-medium text-ink">晋升理由</p>
+                      <p className="font-medium text-ink">为什么可沉淀为通用打法</p>
                       <p className="mt-1 whitespace-pre-wrap break-words text-ink-2">{current.candidate.reason}</p>
                       <p className="mt-2 break-all font-mono text-[11px] text-ink-3">
                         {current.candidate.origin} · 候选 v{current.candidate.version}
@@ -474,14 +513,47 @@ export function Knowledge() {
                     </div>
                   )}
                   <footer className="space-y-2 border-t border-hairline pt-4 text-[12px] leading-6 text-ink-3">
-                    <p className="whitespace-pre-wrap break-words">{current.entry.source || '来源见引用'}</p>
-                    {current.entry.source_refs?.map((ref, i) => <p key={i} className="break-all font-mono">{ref}</p>)}
+                    {current.entry.source && (
+                      <div>
+                        <h3 className="saker-eyebrow mb-1 normal-case tracking-normal">来源说明</h3>
+                        <p className="whitespace-pre-wrap break-words">{current.entry.source}</p>
+                      </div>
+                    )}
+                    {current.entry.source_refs?.length ? (
+                      <div>
+                        <h3 className="saker-eyebrow mb-1 normal-case tracking-normal">来源引用</h3>
+                        {current.entry.source_refs.map((ref, i) => {
+                          const href = sourceRefHref(ref)
+                          return (
+                            <p key={i} className="break-all font-mono">
+                              {href ? (
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-info underline-offset-2 hover:underline"
+                                >
+                                  {ref}
+                                </a>
+                              ) : ref}
+                            </p>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                    {!current.entry.source && !current.entry.source_refs?.length && <p>来源说明未填写。</p>}
+                    {(current.entry.license || current.entry.updated_at) && (
+                      <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
+                        {current.entry.license && <span>许可：{current.entry.license}</span>}
+                        {current.entry.updated_at && <span>更新：{fmtTime(current.entry.updated_at)}</span>}
+                      </p>
+                    )}
                   </footer>
                 </Panel>
               ) : null}
 
               <p className="rounded-lg border border-hairline bg-surface-2/40 p-3 text-[12px] leading-6 text-ink-3">
-                内置条目随 Saker 发布。在这里发布或删除条目只影响当前实例。
+                内置通用打法随 Saker 发布。在这里发布或删除条目只影响当前实例。
               </p>
             </div>
           </section>

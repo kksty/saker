@@ -18,6 +18,16 @@ type ApplyResult struct {
 }
 
 func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, evidenceIDs []string) (ApplyResult, error) {
+	return applyDeclaration(st, intentID, runID, df, evidenceIDs, nil)
+}
+
+func ApplyDeclarationOwned(st *store.Store, intentID, runID string, generation int, df DeclaredFact, evidenceIDs []string) (ApplyResult, error) {
+	return applyDeclaration(st, intentID, runID, df, evidenceIDs, &store.RunWriteGuard{
+		IntentID: intentID, RunID: runID, Generation: generation,
+	})
+}
+
+func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, evidenceIDs []string, guard *store.RunWriteGuard) (ApplyResult, error) {
 	if st == nil {
 		return ApplyResult{}, fmt.Errorf("ledger: apply declaration without a store")
 	}
@@ -31,7 +41,7 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 
 	existing, found := st.FindDeclaration(intentID, df.SourceRef, df.DeclarationID)
 	if !found {
-		f, err := st.AddFact(model.Fact{
+		fact := model.Fact{
 			DeclarationID:       df.DeclarationID,
 			ObservedAt:          cloneTime(df.ObservedAt),
 			EffectiveAt:         cloneTime(df.EffectiveAt),
@@ -48,6 +58,7 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 			DeclaredConfidence:  df.Confidence,
 			ClaimForm:           df.ClaimForm,
 			Severity:            df.Severity,
+			SeverityBasis:       df.SeverityBasis,
 			Proof:               df.Proof,
 			Tags:                cloneList(df.Tags),
 			SourceRef:           df.SourceRef,
@@ -56,7 +67,14 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 			PendingEvidence:     pendingEvidence(evidenceIDs, df.Evidence, nil),
 			Refs:                cloneList(df.Refs),
 			Invocation:          cloneInvocation(df.Invocation),
-		})
+		}
+		var f model.Fact
+		var err error
+		if guard != nil {
+			f, err = st.AddFactIfRunCurrent(*guard, fact)
+		} else {
+			f, err = st.AddFact(fact)
+		}
 		if err != nil {
 			return ApplyResult{}, err
 		}
@@ -68,10 +86,12 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 	if sameDeclarationFields(existing, next) {
 		return ApplyResult{FactID: existing.ID}, nil
 	}
-	if _, err := st.UpdateFact(existing.ID, func(f *model.Fact) {
+	update := func(f *model.Fact) {
 		f.SourceRunID = next.SourceRunID
 		f.DeclarationRef = next.DeclarationRef
 		f.DeclarationID, f.ObservedAt, f.EffectiveAt, f.ExecutionContextRef = next.DeclarationID, next.ObservedAt, next.EffectiveAt, next.ExecutionContextRef
+		f.Kind = next.Kind
+		f.Title = next.Title
 		f.EntityRef = next.EntityRef
 		f.AppliesTo = next.AppliesTo
 		f.Summary = next.Summary
@@ -80,6 +100,7 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 		f.ConfidenceSource = next.ConfidenceSource
 		f.ClaimForm = next.ClaimForm
 		f.Severity = next.Severity
+		f.SeverityBasis = next.SeverityBasis
 		f.Proof = next.Proof
 		f.ProofSource = next.ProofSource
 		f.Tags = next.Tags
@@ -91,7 +112,14 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 		f.PendingEvidence = next.PendingEvidence
 		f.Refs = next.Refs
 		f.Invocation = next.Invocation
-	}); err != nil {
+	}
+	var err error
+	if guard != nil {
+		_, err = st.UpdateFactIfRunCurrent(existing.ID, *guard, update)
+	} else {
+		_, err = st.UpdateFact(existing.ID, update)
+	}
+	if err != nil {
 		return ApplyResult{}, err
 	}
 	st.NoteRunFact(declaredBy, time.Now())
@@ -100,6 +128,8 @@ func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 
 func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary string, evidenceIDs []string) model.Fact {
 	next := existing
+	next.Kind = df.Kind
+	next.Title = df.Title
 	if declaredBy != "" || existing.DeclarationRef != df.Location || existing.Doc != df.Doc || existing.Summary != summary {
 		next.SourceRunID = declaredBy
 	}
@@ -123,8 +153,11 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 	if df.ClaimForm != "" {
 		next.ClaimForm = df.ClaimForm
 	}
-	if df.Severity != "" {
+	if df.severitySet || df.Severity != "" {
 		next.Severity = df.Severity
+	}
+	if df.severityBasisSet || df.SeverityBasis != "" {
+		next.SeverityBasis = df.SeverityBasis
 	}
 	if df.Proof != "" {
 		next.Proof = df.Proof
@@ -169,11 +202,13 @@ func pendingEvidence(evidenceIDs, declared, existing []string) []string {
 func sameDeclarationFields(a, b model.Fact) bool {
 	if a.SourceRunID != b.SourceRunID || a.DeclarationRef != b.DeclarationRef ||
 		a.DeclarationID != b.DeclarationID || a.ExecutionContextRef != b.ExecutionContextRef ||
+		a.Kind != b.Kind || a.Title != b.Title ||
 		a.EntityRef != b.EntityRef || !sameScope(a.AppliesTo, b.AppliesTo) ||
 		a.Summary != b.Summary || a.Doc != b.Doc ||
 		a.DeclaredConfidence != b.DeclaredConfidence || a.ConfidenceSource != b.ConfidenceSource ||
 		a.ClaimForm != b.ClaimForm ||
 		a.Severity != b.Severity ||
+		a.SeverityBasis != b.SeverityBasis ||
 		a.Proof != b.Proof || a.ProofSource != b.ProofSource || a.SourceRef != b.SourceRef ||
 		a.Origin != b.Origin {
 		return false

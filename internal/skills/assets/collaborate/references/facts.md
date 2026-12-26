@@ -6,22 +6,27 @@
 
 - 时间：`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写（RFC3339，带时区）；不得用当前时间、文件保存/工具结束或入账时刻代填，也不得互填。平台分别记录入账时间。
 - 断言形态：`claim_form` 取 observation（一次见证）/generalization（全称结论）/hypothesis（推断）；不写即未声明，不作为见证计入覆盖。任何计入验收进展的事实都须至少引用一条已登记原件；正面结论须显式 `observation`。`generalization` 要计入覆盖，自身必须只引用一份原件，且同一 selector 上至少两个不同条件各有这样一条结果事实；否则不计覆盖，不要把一次 403 写成「接口不可访问」。
-- 基础值：`confidence` 取 observed|inferred，`proof` 取 dynamic|static；不写即未声明，不默认。静态推断标 static，动态复现标 dynamic。读面「历史兼容，未确认显式声明」不是作者显式声明。
+- 基础值：`confidence` 取 observed|inferred，`proof` 取 dynamic|static；不写即未声明，不默认。读面「历史兼容，未确认显式声明」不是作者显式声明；`proof` 的写法见「结论与等级」。
 - 作用域与条件：`applies_to` 写实际测到的范围。网络目标：单条路由用 endpoint（value 写具体路径），一段前缀用 prefix，整台主机才用 host，端口/服务级用 service（value 写端口或服务标识，host 从 `entity_ref: host:<host>` 取；service 是 host 下的独立 selector）；省略 `applies_to` 只对带 `host:` 实体的事实按 host 计入覆盖，所以窄作用域不要省。源码目标：repo（仓库名）、file（仓库相对路径）、commit（提交哈希或引用）。源码/文件/提交作用域可正常记账、检索与复核，但当前不计入主机覆盖率。证据对象可带 `auth`（anonymous/token/role）/`principal`/`request` 条件向量；条件未写是「未记录」不是匿名。一条结果事实只引用一份支持该条件的原件；引用多份时条件级结果未知（不计已测），跨条件结论拆成多条事实。留不下文件时写 URL，只记范围与限制，不算证据。
-- 源码/文件/提交事实：`kind=source` 记源码位置、代码行为或数据流观察；文件/配置/diff 级事实用 `artifact` 且 `applies_to.kind=file`；提交、分支或版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`。`entity_ref` 可用 `repo:<repo>`；`applies_to` 用上一条的 repo/file/commit；`doc` 写仓库/文件:行号、调用或数据流、前置条件、最小验证/复现与判据。静态推断标 `proof=static`，不要把它写成已动态复现。
-- 结论与等级：`vuln` 只写已确认可利用或已复现的问题，`doc` 带最小复现或验证步骤、实测原始输出/请求响应/源码片段与判据；反汇编/字符串推断标 static 并写可重放命令；`severity` 取 critical/high/medium/low，有工具等级就照抄，判不出时留空并在 doc 写「等级判不出：<理由>」。
-- 身份、kind 与索引：`declaration_id` 与 `source_ref` 至少一个；`source_ref` 是有稳定外部来源时写来源身份；同一观察补证据或更正沿用同一身份，不同观察不复用；`entity_ref` 是被观察实体身份（网络实体如 `host:10.0.0.5`，源码实体可用 `repo:<repo>`）；`execution_context_ref` 是可选检索信息。这些都只记身份与出处，不证明结论。`kind` 按实际断言选（vuln 已复现问题，access 已获得的访问/会话/权限/立足点，cred/loot 能力，host/service 原值，artifact 文件/对象，source 源码与版本观察，note 线索或死路，playbook 经验）；`title` 是索引，host/service 保持 `地址:端口`，其余用 ≤24 字中文短句，英文原文与响应原文放 summary/doc。
+- 源码/文件/提交事实：`kind=source` 记源码位置、代码行为或数据流观察；文件/配置/diff 级事实用 `artifact` 且 `applies_to.kind=file`；提交、分支或版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`。`entity_ref` 可用 `repo:<repo>`；`applies_to` 用上一条的 repo/file/commit；`doc` 的验证配方见「结论与等级」，源码依据给出仓库/文件:行号、调用或数据流。静态推断标 `proof=static`，不要把它写成已动态复现。
+- 身份、kind 与索引：`declaration_id` 与 `source_ref` 至少一个；`source_ref` 是有稳定外部来源时写来源身份；同一观察补证据或更正沿用同一身份，不同观察不复用；`entity_ref` 是被观察实体身份（网络实体如 `host:10.0.0.5`，源码实体可用 `repo:<repo>`）；`execution_context_ref` 是可选检索信息。这些都只记身份与出处，不证明结论。`kind` 按实际断言选（vuln 已复现问题，access 已获得的访问/会话/权限/立足点，cred/loot 能力，host/service 原值，artifact 文件/对象，source 源码与版本观察，note 线索或死路，playbook 经验）；`title` 是索引，host/service 保持 `地址:端口`，其余用 ≤24 字中文短句，英文原文与响应原文放 summary 或 evidence 原件（doc 只写复核配方，不复制原始输出）。
 - 证据：放 case 根目录，声明路径必须和文件实际位置一致；`evidence` 路径以本轮 case 目录为基准，本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`；图里的证据路径带 `../` 照原样登记，接口证据行的 `uri` 相对 cases 根，登记时前面加 `../`；解析结果必须在项目 cases 目录内（绝对路径、cases 根下或 `../../x` 会被拒）。证据项可为裸路径，或对象 `{"file":"api-users.json","url":"…","auth":"anonymous","principal":"…","request":{"method":"GET","path":"/api/x","params":["id"]}}`；源码证据把仓库、文件、行号或提交写在 `entity_ref`/`applies_to`/`doc`，并保留原始源码片段或工具输出文件。`{"url":"…"}` 无文件只记范围与限制，不算证据。harness 原生结果用 `{"artifact":"run_id/result_id"}`；只挂实测原始材料，脚本/说明/中间产物不算证据（复现命令写 doc）。原文与证据不脱敏；操作员的凭据不是你的身份。写错整条事实用 `POST $API/facts/<id>/withdraw` 撤回并写理由，不要另写「以 X 为准」的 note。
 - 更正、撤回与打捞：运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明；离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。
+
+### 结论与等级
+
+`vuln` 只写已确认可利用或已复现的问题。`doc` 是给复核者阅读的验证配方：写清前置条件、最小操作或源码/数据流依据、能在当前目标区分成立与否的预期观察或证伪判据，并给出证据引用（证据文件、行号或响应）。原始输出与源码摘录留在原证据文件里，不复制进 `doc`；`doc` 只写如何复核以及该看什么。`proof` 是机器可读标记（dynamic|static）：动态复现标 dynamic；静态结论标 static，以源码/数据流为据，可选在隔离环境本地重放，不要求动态利用。
+
+`severity` 可选，取 critical/high/medium/low：只有可靠依据才定级。扫描器或模板给出的等级只是证据，不是权威，要结合当前目标与已验证的影响判断；没有可靠依据时留空（界面显示「未标注」），不要在 `doc` 里追写定级套话。`severity_basis` 可选字符串（≤500 字），说明定级依据或为何未定级（来源、已核实影响、缺口）；它不能凭空产生等级。更正同一事实时，省略 `severity` 或 `severity_basis` 保留旧值；显式写 `null` 或空串清除旧值（写错了等级或依据时用这种方式撤销）。
 
 一条事实只写一种断言。观察句与判断句混写，会让自动重算把判断当成观察盖章：
 
 - **观察句**：原件里能直接读出的值——端口开/关、状态码、响应头、banner 原文、证书字段、TLS 版本、DNS 记录、文件哈希与大小、源码行或提交哈希。写原值，不写解释。
-- **判断句**：因果（“X 导致 Y”）、有效性（“这组凭据可用”）、身份（“这是某产品某版本”）、影响面（“只读可见全量业务”）、否定与覆盖（“不可达”“未被 WAF 拦”“未发现”）。一条事实只承载一个判断，并在 doc 写清能证伪它的最小重跑。
+- **判断句**：因果（“X 导致 Y”）、有效性（“这组凭据可用”）、身份（“这是某产品某版本”）、影响面（“只读可见全量业务”）、否定与覆盖（“不可达”“未被 WAF 拦”“未发现”）。一条事实只承载一个判断，`doc` 的验证配方按「结论与等级」写。
 - 还没有任何观察时，先声明观察；不要“先写结论、再补观察”凑成一条事实。
 - 原值就是原值：口令、Cookie、令牌、哈希、序列号照抄，不打码、不做模糊化。复核者拿到的必须是能直接重放的那串字符。
 
-一条事实是否成立由读它的人按正文、证据判断，不由账本盖状态：只重申原件里能直接读出的值的条目（`host`/`service` 的原值条目、`artifact`/`loot` 的原件属性）是观察，其余判断要写清能证伪它的最小重跑。`note` 只作线索。
+一条事实是否成立由读它的人按正文、证据判断，不由账本盖状态：只重申原件里能直接读出的值的条目（`host`/`service` 的原值条目、`artifact`/`loot` 的原件属性）是观察，其余判断的验证配方按「结论与等级」写。`note` 只作线索。
 
 你的身份在 case 目录的 `.saker/identity.json`：`token` 只对**本轮**有效，`api_base` 是控制面地址，`project_id`、`participant_id`、`run_id`、`generation` 是服务端发给你的身份。不要在 fact、playbook、证据、消息正文或日志里复制 token。`.saker/auth` 是同一凭据的一行现成 `Authorization: Bearer …`；`$SAKER_AUTH` / `$SAKER_API` / `$SAKER_AGENT` / `$SAKER_BATTLE` / `$SAKER_PROJECT` / `$SAKER_SELF` 已注入（本轮令牌），优先直接用，文件只在为空时兜底。
 
@@ -44,9 +49,9 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 `$BATTLE` 只读：动作仍走 `$API`；多数动作由服务端按你的身份限定范围，整理打法（见「整理打法」）对全项目的条目生效；
 操作员收件箱不在只读范围里。
 
-只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。列表模式下 `saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 带 `limit`/`cursor`；被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，截断不表示没有后页。`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略它（可能只是 watermark）。**`saker_facts` 的 `ids` 详情模式没有服务端分页，也不吃 `limit`**：展示截断时多 id 拆批或逐个传 id，单 id 正文/证据窗口用 `doc_offset`/`doc_limit`、`evidence_offset`/`evidence_limit`（或输出里的 `next_offset`）；`blocked=true` 按提示走 HTTP/原件。`saker_playbooks` 的 `id` 详情与列表参数互斥，不能靠 `limit` 续读。`board`、`wake`、`readiness` 不分页，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容。
+只读账本优先用原生只读工具：`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`、`saker_kb`；参数、分页与输出/trailer 语义见各自工具说明。读输出已是给模型读的格式化文本，**不要再用 python 解析**：`truncated`/`dropped` 是展示预算截断，`has_more`/`next_cursor` 是服务端分页，两者分开读。列表模式下 `saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 带 `limit`/`cursor`；被截断时 `next_cursor` 为空，保持其他参数换小 `limit` 重试同一段，截断不表示没有后页。`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略它（可能只是 watermark）。**`saker_facts` 的 `ids` 详情模式没有服务端分页，也不吃 `limit`**：展示截断时多 id 拆批或逐个传 id，单 id 正文/证据窗口用 `doc_offset`/`doc_limit`、`evidence_offset`/`evidence_limit`（或输出里的 `next_offset`）；`blocked=true` 按提示走 HTTP/原件。`saker_playbooks` 的 `id` 详情与列表参数互斥，不能靠 `limit` 续读。`saker_kb` 用 `limit`/`offset` 分页（无 cursor），按返回的 `total`/`offset`/`limit`/`has_more` 续读；先看摘要，再按 id 读正文。`board`、`wake`、`readiness` 不分页，被截断时按各自工具说明用次级读取或 HTTP/API 读完整内容。
 
-`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用项目面 HTTP API（`$BATTLE/intents`、`$BATTLE/facts`、`$BATTLE/changes`、`$BATTLE/graph`、`$BATTLE/focus`、`$BATTLE/goals`）。工具不可用时用 `"$SAKER_BIN"` 的 board/wake/focus/facts/changes/readiness/playbooks 或读 `$BATTLE`（`-H "$AUTH"`）兜底；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
+`saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用项目面 HTTP API（`$BATTLE/intents`、`$BATTLE/facts`、`$BATTLE/changes`、`$BATTLE/graph`、`$BATTLE/focus`、`$BATTLE/goals`）。工具不可用时用 `"$SAKER_BIN"` 的 board/wake/focus/facts/changes/readiness/playbooks/kb 或读 `$BATTLE`（`-H "$AUTH"`）兜底；世界知识用 `$API/kb` 或 `$SAKER_BATTLE/kb`（`-H "$AUTH"`）查询；`$API` 即 `$SAKER_AGENT` 或 `$SAKER_BATTLE`，两处基址都支持 `/kb`；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
 
 ## 读当前事实
 
@@ -58,7 +63,7 @@ curl -s -H "$AUTH" "$API/facts?q=thinkphp&kind=vuln"
 curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记录）
 ```
 
-`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。`evidence` 是已登记证据数；原生读出现 `declared_evidence`、`evidence_incomplete=true` 与 `evidence_note` 时，表示账本保留了可解析文件声明路径集合但尚未确认全部登记（可能尚未收口或保全未成功）。原生读只给保留的计数与说明，不列出 `declared_evidence_paths`；可解析路径集合只在操作员/HTTP 详细读面按需核对。`evidence_note` 说明具体未登记项账本未记录、无法确定，不要用数量相减猜缺失项。缺失文件、URL、artifact 等无已登记原件的引用另给 `refs_count`/`refs`（逗号分隔 `file:`/`url:`/`artifact:`，400 字符截断带 `refs_truncated`；`refs_count` 为全量；不计入 `evidence`，不是「没有证据」）；`withheld` 行不输出 refs，未遮罩的 withdrawn 行（操作员/显式历史读）仍按其 refs 输出。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
+`saker_facts` 列表首行是 `type=page`，给 `total` 与快照 `epoch`/`seq`；列表只显示标题、摘要与证据引用，正文与证据行在单条里。`evidence` 是已登记证据数；原生读出现 `declared_evidence`、`evidence_incomplete=true` 与 `evidence_note` 时，表示账本保留了可解析文件声明路径集合但尚未确认全部登记（可能尚未收口或保全未成功）。原生读只给保留的计数与说明，不列出 `declared_evidence_paths`；可解析路径集合只在操作员/HTTP 详细读面按需核对。`evidence_note` 说明具体未登记项账本未记录、无法确定，不要用数量相减猜缺失项。缺失文件、URL、artifact 等无已登记原件的引用另给 `refs_count`/`refs`（逗号分隔 `file:`/`url:`/`artifact:`，400 字符截断带 `refs_truncated`；`refs_count` 为全量；不计入 `evidence`，不是「没有证据」）；`withheld` 行不输出 refs，未遮罩的 withdrawn 行（操作员/显式历史读）仍按其 refs 输出。其 `ids` 模式默认给 `fact_meta`、正文与证据 ID（`fact_meta` 含 `severity` 与可选 `severity_basis`；`severity_basis` 最多 500 字符，输出超过 400 字符时裁剪并带 `severity_basis_truncated=true`，完整值走 HTTP）；显式 evidence 窗口另给 `type=evidence` 行（`uri`/`digest` 等原件信息）；`blocked=true` 的条目走 HTTP/原件，后续用 `evidence_offset=<offset+1>` 续读；多 `ids` 任一失败整批失败并报 id，部分结果逐个读；`withheld=true` 不是空事实。`saker_changes` 的变更行给 `fields`/`tx`/`reason`，不打印字段值或标题；要看值或标题，按 id 用 `saker_facts` 查。证据行的 `uri` 相对 cases 根（保全后的原件形如
 `.evidence/objects/<摘要>`），按本轮 case 目录解析时在前面加 `../`；已有原件就引用它，不要重复采集。
 复核记录不在执行者的接口里，原件是否完整看 readiness 的校验结果。别人的结论按账本现状读取，要引用就说明来源与证据。
 
@@ -80,7 +85,9 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 
 ## 整理打法（战场知识）
 
-任务书不预选不列打法；需要时用 `saker_playbooks` 看全表、按 `intent` 召回候选或按 `id` 读正文。是否查询、采用哪条由你判断；工具不可用时用 `$BATTLE` 的只读接口。带 `intent` 召回的 `tactic_reference=true` 表示来源事实属于其他目标的只作打法参考，不当作当前目标的事实前提；全表与详情不按当前意图重算归属，来源事实的 `entity_ref` 用 `saker_facts` 核对。
+任务书不预选不列打法；可以用 `saker_playbooks` 看全表、按 `intent` 查看相关参考条目或按 `id` 读正文。是否查询、采用哪条由你判断；`intent` 模式按关键词和条件匹配出的 score/match/missing_tags 只是检索排序信号，不是系统推荐、优先级或必须采用的下一步。工具不可用时用 `$BATTLE` 的只读接口。带 `intent` 的 `tactic_reference=true` 表示来源事实属于其他目标的只作打法参考，不当作当前目标的事实前提；全表与详情不按当前意图重算归属，来源事实的 `entity_ref` 用 `saker_facts` 核对。
+
+世界知识是内置的通用打法，和战场知识同属可参考经验，不是项目事实；查询、语义与提名见 `operations.md`「世界知识与 HTTP 观察」。
 
 要记新打法用同一条声明命令，`kind` 填 `playbook`：title=名称，summary=何时用，doc=命令/判据/坑，tags 可选，outcome=`success`（默认）或 `dead_end`（当时未走通）；`from_fact_ids` 只引用带证据的结论类事实，不引用 note；是否记录由你判断。
 

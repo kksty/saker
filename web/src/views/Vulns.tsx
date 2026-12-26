@@ -968,6 +968,14 @@ function VulnSheet({
                     >
                       {vuln.severity ? severityLabel(vuln.severity) : '未标注'}
                     </MetaItem>
+                    {vuln.severity_basis && (
+                      <MetaItem
+                        label="等级依据"
+                        title="来源事实记录的评级依据：说明为何这样定级，或为何暂未定级；空表示未记录。"
+                      >
+                        <span className="whitespace-pre-wrap break-words">{vuln.severity_basis}</span>
+                      </MetaItem>
+                    )}
                     <MetaItem
                       label="标签"
                       title="操作员给漏洞库条目的分类，不是事实状态，项目内的 agent 读不到。"

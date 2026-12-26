@@ -158,7 +158,7 @@ func (s *Server) buildHandoff(in model.Intent, note string) model.Handoff {
 	}
 	h := model.Handoff{
 		FromRun: in.RunID, FromProfile: in.Profile, FromGeneration: fromGeneration,
-		ToGeneration: in.Attempts + 1,
+		ToGeneration: currentDispatchGeneration(in, db.Runs) + 1,
 		Note:         strings.TrimSpace(note),
 	}
 	if in.Wait != nil {
@@ -629,7 +629,7 @@ func handoffHistorySection(db store.DB, in model.Intent, h model.Handoff) string
 		created = h.CreatedAt.Format(time.RFC3339)
 	}
 	fmt.Fprintf(&b, "本意图的最近一次接班记录：交接 v%d，来源运行 %s（来源代次 %d → 接班代次 %d），快照记录于 %s。", h.Version, from, h.FromGeneration, h.ToGeneration, created)
-	fmt.Fprintf(&b, "本轮是第 %d 代、同一意图的续跑，不是新的交接；来源运行如上，当前前提、进度与未决事项以本轮任务书和账本为准，旧说明只是历史判断。\n", in.Attempts)
+	fmt.Fprintf(&b, "本轮是第 %d 代、同一意图的续跑，不是新的交接；来源运行如上，当前前提、进度与未决事项以本轮任务书和账本为准，旧说明只是历史判断。\n", currentDispatchGeneration(in, db.Runs))
 	src := handoffSourceInfo{RunID: strings.TrimSpace(h.FromRun)}
 	for _, run := range db.Runs {
 		if run.ID == src.RunID {

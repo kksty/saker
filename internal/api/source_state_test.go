@@ -14,7 +14,7 @@ func TestSourceStateReadProjection(t *testing.T) {
 		DeclaredConfidence: "observed", ConfidenceSource: model.ValueSourceDeclared,
 		Proof: "dynamic", ProofSource: model.ValueSourceDeclared,
 		ClaimForm: model.ClaimFormObservation,
-		Severity:  "critical", SourceRef: "report:r_1#f_1",
+		Severity:  "critical", SeverityBasis: "scanner: template #1", SourceRef: "report:r_1#f_1",
 	}
 	legacy := model.Fact{
 		ID: "f_legacy", Kind: "vuln", Title: "历史行",
@@ -27,6 +27,9 @@ func TestSourceStateReadProjection(t *testing.T) {
 	}
 	if got := toFactView(explicit); got.Severity != "critical" || got.SourceRef != "report:r_1#f_1" {
 		t.Fatalf("factView lost severity/source_ref: %q/%q", got.Severity, got.SourceRef)
+	}
+	if got := toFactView(explicit); got.SeverityBasis != "scanner: template #1" {
+		t.Fatalf("factView lost severity_basis: %q", got.SeverityBasis)
 	}
 	if got := toFactView(legacy); got.ConfidenceState != model.ValueStateLegacyUnrecorded || got.ProofState != model.ValueStateLegacyUnrecorded {
 		t.Fatalf("legacy view states = %q/%q", got.ConfidenceState, got.ProofState)
@@ -48,6 +51,9 @@ func TestSourceStateReadProjection(t *testing.T) {
 	}
 	if obj["severity"] != "critical" || obj["source_ref"] != "report:r_1#f_1" {
 		t.Fatalf("raw fact JSON lost severity/source_ref: %v/%v", obj["severity"], obj["source_ref"])
+	}
+	if obj["severity_basis"] != "scanner: template #1" {
+		t.Fatalf("raw fact JSON lost severity_basis: %v", obj["severity_basis"])
 	}
 	raw, err = json.Marshal(factJSONOf(legacy))
 	if err != nil {
@@ -94,7 +100,7 @@ func TestWithheldRowsDoNotLeakSourceState(t *testing.T) {
 	f := model.Fact{
 		ID: "f_hidden", Kind: "vuln",
 		DeclaredConfidence: "observed", Proof: "dynamic",
-		Severity: "critical", SourceRef: "report:r_1#f_1",
+		Severity: "critical", SeverityBasis: "scanner: template #1", SourceRef: "report:r_1#f_1",
 		Withheld: &model.FactWithheld{Reason: model.WithheldWithdrawn, Note: "本次读取未展示正文：该记录已撤回"},
 	}
 	for name, raw := range map[string][]byte{
@@ -105,10 +111,13 @@ func TestWithheldRowsDoNotLeakSourceState(t *testing.T) {
 		if err := json.Unmarshal(raw, &obj); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		for _, forbidden := range []string{"confidence_state", "proof_state", "declared_confidence", "proof", "severity", "source_ref"} {
+		for _, forbidden := range []string{"confidence_state", "proof_state", "declared_confidence", "proof", "severity", "severity_basis", "source_ref"} {
 			if _, ok := obj[forbidden]; ok {
 				t.Fatalf("%s leaked %q for a withheld row: %s", name, forbidden, raw)
 			}
+		}
+		if strings.Contains(string(raw), "template #1") {
+			t.Fatalf("%s leaked the withheld basis text: %s", name, raw)
 		}
 	}
 }

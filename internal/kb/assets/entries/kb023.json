@@ -1,13 +1,49 @@
 {
   "id": "kb023",
-  "title": "哈希类型与 hashcat 模式号对照",
-  "description": "常见凭据哈希对应的模式号、快慢分层与格式误判的典型坑",
-  "detail": "模式号：NTLM 1000、LM 3000、NetNTLMv1 5500、NetNTLMv2 5600、Kerberos TGS-REP etype 23 为 13100、AS-REP etype 23 为 18200、AES 的 TGS 为 19600/19700、md5crypt 500、sha512crypt 1800、bcrypt 3200、7-Zip 11600、ZipCrypto 17200/17210、PDF 10500/10600/10700、MS Office 2013 为 9600、Office 2016 工作表保护 25300。\n快慢分层：NTLM、NetNTLMv2、etype 23 的 TGS 属快模式，GPU 上可达 MH/s 以上；bcrypt、7-Zip、Office 属慢模式，只有 kH/s 甚至更低，成本因子越高越慢。\n判据：$krb5tgs$17/18 是 AES 票据，用 13100 跑不出来，要换 19600/19700；模式号选错时跑多久都不会出结果，先定类型再动手。\n格式：NetNTLMv2 带服务器挑战与时间戳，Kerberos 票据以 $krb5tgs$23 或 $krb5asrep$23 开头。\n坑：哈希复制时尾部被截断、盐丢失、混入提示文字都会报长度错误；-O 优化内核把口令长度上限压到 31 位；不同模式混在同一文件会被拒。",
+  "title": "离线破解前的取舍：先判验证器/捷径，再决定投不投算力",
+  "description": "拿到哈希、Kerberos 票据、ZIP/7z 或 Office/PDF 文档，准备跑 hashcat/john 或判断值不值得破时，用来先定类型、找已知明文捷径、估成本，并避免「模式选错却一直等结果」。",
+  "detail": "先问产物是什么，而不是先找模式号：NTLM（1000）是 NT 哈希；NetNTLMv1（5500）响应由 NT 哈希与服务器 challenge 派生，可借预计算/转换回到 NT 哈希；NetNTLMv2（5600）含服务器 challenge 与客户端 blob，只能爆破出明文口令，不能直接拿来 pass-the-hash（填进 -hashes 必然失败）。Kerberos 看票据前缀：$krb5tgs$23 是 RC4 etype 23，用 13100；$krb5tgs$17/$krb5tgs$18 是 AES etype 17/18，分别用 19600/19700。AS-REP 的 etype 23 用 18200；AES 的 AS-REP 在当前 hashcat master（2026-12 核对源码）为 32100/32200，19800/19900 则是 AS-REQ Pre-Auth（预认证数据），别混。模式号会随版本增补或调整，先按所用版本的 --example-hashes 或模块源码核对；把不同类别混在同一文件或选错 etype，常见表现是 line length/token 错误或根本没有候选输出——先修类型，别靠等。\n成本分层按 KDF 而不是按文件扩展名：NTLM、NetNTLM、RC4 Kerberos 是快验证（GPU 吞吐高），bcrypt（3200）、7-Zip（11600）、Office 2013（9600 等）、PDF 现代加密、WinZip AES（13600）都有迭代/重计算，吞吐常低几个数量级。先在本机 benchmark 目标模式，再乘候选空间估时间；不要拿别的 GPU/哈希的 MH/s 当预算。口令哈希（NTLM/RC4 票据）破出的口令还要能复用才有价值：对服务账号看口令复用，对 NetNTLMv2 只能拿口令本身。\n加密容器先判「验证器有无捷径」：ZIP 的传统 ZipCrypto 与 WinZip AES 不是一回事。ZipCrypto 若已知包内任一条目至少 12 字节明文（其中至少 8 字节连续），可恢复 keystream 状态/等价密钥（bkcrack 实现的 Biham-Kocher 攻击），不需要知道口令；WinZip AES 的 AE-1/AE-2 用 PBKDF2-HMAC-SHA1、迭代 1000，只有口令路径。注意 WinZip AES 的 2 字节 password verification value 有约 1/65536 的假阳性：候选口令通过它不等于真正确，需用 HMAC 认证码或实际解密确认（AE-2 不存 CRC，更应如此）。7z 用 AES-256 加高迭代 SHA-256 KDF；hashcat 的 11600 需要 7z2hashcat 一类工具产出的 $7z$... 格式，不能把 .7z 原文直接丢进去。Office 2007/2010/2013 分别对应 9400/9500/9600；工作表保护是 25300，不等于文档打开密码；PDF 与更高版本 Office 先看实际加密头/版本再选模式。\n决策规则：若候选空间超出字典+规则能覆盖的范围，或 KDF 成本让预算内不可能破到，就不要「先跑着等」；转向已知明文、配置/密钥文件、备份、进程内存、复用口令或换攻击面。时间有限时，优先破能直接复用为登录/票据的产物（NTLM、RC4 TGS、可用的 NetNTLMv2 明文口令），并记录哪些结果只是「口令正确」而尚未验证登录。\n边界：口令破解不适用于证书、智能卡或 FIDO2 等无口令认证；AES-only 域里没有 RC4 捷径（见 kb029）；ZIP 已知明文攻击不是爆破口令；WinZip AES/7z 没有 ZipCrypto 那种捷径；离线破解成功不证明口令仍有效或账户未被锁定，需回目标验证。",
+  "applicability": "适用于 hashcat 当前 master（2026-12 核对模块源码：13100/18200/19600/19700/32100/32200/19800/19900/11600/13600/25300 等；已发行版本可能尚未含 32100/32200，旧版以 --example-hashes 为准）、传统 PKWARE ZipCrypto 与 WinZip AES 容器、Office/PDF 加密文档。不适用于：无口令认证（证书、FIDO2、仅智能卡）、已知明文不足 12 字节或不连续的 ZipCrypto、AES-only Kerberos 域中的 RC4 模式、已轮换口令的旧票据/旧哈希、把 NetNTLMv2 当 NT 哈希使用。",
   "commands": [
     "hashcat -I",
-    "john --list=formats"
+    "hashcat -m 13100 --example-hashes",
+    "7z l -slt file.7z",
+    "zipinfo -v file.zip"
   ],
-  "tags": ["hash", "cred"],
-  "source": "笔记：john",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "hashcat",
+    "cracking",
+    "kerberos",
+    "archive"
+  ],
+  "aliases": [
+    "hashcat 模式号",
+    "Kerberoast 模式",
+    "AS-REP 模式",
+    "NetNTLMv2",
+    "ZipCrypto",
+    "bkcrack",
+    "WinZip AES",
+    "7-Zip",
+    "Office 加密",
+    "离线破解",
+    "13100",
+    "18200",
+    "19600",
+    "19700",
+    "32100",
+    "32200",
+    "11600",
+    "13600"
+  ],
+  "source": "hashcat 示例哈希与模块源码、MIT Kerberos 加密类型文档、bkcrack 项目与 WinZip AES 规范；作者归纳",
+  "source_refs": [
+    "https://hashcat.net/wiki/doku.php?id=example_hashes",
+    "https://raw.githubusercontent.com/hashcat/hashcat/master/docs/hashcat-example-hashes.md",
+    "https://web.mit.edu/kerberos/krb5-latest/doc/admin/enctypes.html",
+    "https://github.com/kimci86/bkcrack",
+    "https://www.winzip.com/en/support/aes-encryption/"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

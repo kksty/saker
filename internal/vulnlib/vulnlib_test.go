@@ -51,8 +51,9 @@ func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	created := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 	if _, err := l.Upsert(Entry{
 		ProjectID: "acme", SourceID: "f_1", Title: "固件里的硬编码密钥",
-		Proof:        "static",
-		ClaimVersion: 2, ClaimHash: "hash-v2",
+		Proof:         "static",
+		SeverityBasis: "impact: firmware decrypts stored config",
+		ClaimVersion:  2, ClaimHash: "hash-v2",
 		Review: &Review{
 			Verdict:      "pass",
 			Notes:        "在 v2.1 固件里重放 strings 命令，密钥一致",
@@ -75,6 +76,9 @@ func TestUpsertRoundTripsProofAndReview(t *testing.T) {
 	}
 	if got[0].Proof != "static" {
 		t.Fatalf("proof = %q, want static", got[0].Proof)
+	}
+	if got[0].SeverityBasis != "impact: firmware decrypts stored config" {
+		t.Fatalf("severity_basis = %q, want the recorded basis", got[0].SeverityBasis)
 	}
 	r := got[0].Review
 	if r == nil {

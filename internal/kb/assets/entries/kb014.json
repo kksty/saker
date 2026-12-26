@@ -1,16 +1,32 @@
 {
   "id": "kb014",
-  "title": "中间件版本与公开漏洞对照",
-  "description": "Log4j2、Spring Boot、Shiro、Fastjson、WebLogic 等受影响版本与指纹判据",
-  "detail": "Log4j2 ≤2.14.1（CVE-2021-44228）：任意被日志记录的字符串触发 JNDI lookup。\nSpring Boot：/actuator/env、/actuator/heapdump 未授权可读配置与内存快照；2.x 默认只暴露 health 与 info。\nShiro ≤1.5.1：rememberMe Cookie 反序列化，硬编码密钥常见为 kPH+bIxk5D2deZiIxcaaaA==。\nFastjson ≤1.2.47：autoType 可开，@type 指向 JNDI 类。\nWebLogic：CVE-2019-2725 在 wls-wsat（10.3.6、12.1.3），CVE-2020-2883 与 CVE-2020-2888 走 T3/IIOP。\nConfluence CVE-2022-26134：OGNL 注入，/pages 与 /login 都可能成为入口。\nGitLab CVE-2021-22205：ExifTool 图片解析。\nThinkPHP 5.x：路由 s=index/think\\app/invokefunction 可调任意函数，影响 5.0.5–5.0.23 与 5.1.0–5.1.30。\n判据：版本取自 Server 头、静态资源 hash、/actuator/info 或登录页页脚，先钉死版本再对区间。",
-  "commands": [
-    "curl -s http://T/actuator/info -o /dev/null -w '%{http_code}'",
-    "curl -s http://T/ -D - -o /dev/null | grep -iE 'server|x-powered-by'"
-  ],
+  "title": "公开 CVE 前提核验：版本命中后先证伪不可利用",
+  "description": "扫描器或指纹给出某 CVE 的受影响版本、或版本区间刚命中而默认 payload 没反应时查这条：按配置前提、触发路径与补丁状态逐条证伪，再决定是否继续投入。",
+  "detail": "顺序：①钉死组件与实际运行版本（不是 Server 头；发行版包看 vendor 公告或构建号，fat jar 解到实际加载的 jar）；②逐条核对公告的受影响区间、修复版本与分支（同一 CVE 在 2.x/3.x/LTS 的 fixed 版本不同）；③核对配置与部署前提；④确认触发路径可达；⑤用最小副作用验证，再升级影响。任何一条不成立，优先解释为“暂不可利用/证据不足”，而不是换 payload 硬打。\n前提比版本更常决定结果：Spring4Shell（CVE-2022-22965）需 JDK 9+ 的 Spring MVC/WebFlux 应用，特定利用需 Tomcat + WAR 部署；默认的 Spring Boot 可执行 JAR 不在该利用路径上。所以“Spring 5.3.17 + Tomcat”不等于可利用，先确认部署形态。Jenkins CVE-2024-23897 的任意文件读依赖 CLI 端点可达、参数解析器仍开启 @ 文件展开；官方修复版本（Jenkins 2.442、对应 LTS 等，按公告表）起默认关闭该功能，只看到 Jenkins 版本或端口开放不够。\n修复状态会回移：发行版或厂商常在不改版本号的情况下 backport 修复，同一产品的不同分支也可能各有 fixed 版本。以官方公告的 affected/fixed 表为准，并用 artifact、构建号确认，不要只看 version 字符串。\n配置与默认值决定可利用性：Log4j2 CVE-2021-44228 需 log4j-core 2.0-beta9 至 2.14.1；2.15.0 的修复不完整，CVE-2021-45046 在非默认 Pattern/MDC 配置下仍可利用，2.16.0 才移除消息查找并默认禁用 JNDI。Shiro 的 CVE-2016-4437 只影响 <1.2.5 且未配置 cipher key；<1.4.2 的 padding oracle（CVE-2019-12422）需要有效 rememberMe cookie 作为前缀。看到版本区间后先问“这个前提在我的目标上成立吗”。\n失败解释：版本命中但无反应，常见于部署形态不符（JAR 与 WAR）、缺依赖类/模块、端点未暴露、认证或网络隔离、默认开关关闭、发行版已回移补丁，或测错了对象（CDN 边缘与源站）。逐条排除；不要把“没打通”直接等于“不存在漏洞”，也不要用一次失败否定版本范围。\n证据最低标准：结论至少区分“版本/指纹线索”“满足某前提”“可复现的影响”。报告把 CVE 编号、受影响组件、版本证据、前提逐项列明；仅版本命中只写待验证，不写可利用。\n精确版本上，扫描器模板可能把多个产品/版本误映射；模板和指纹只是候选，回到官方公告与 artifact 原文。对 0day/未公开漏洞不适用此流程。",
+  "applicability": "适用于已拿到组件版本或扫描器 CVE 匹配结果、准备验证公开漏洞是否可利用的场景。不适用于：无版本或指纹证据的盲扫；自研/未公开漏洞；或只有单一来源、无法确认受影响区间的传闻 CVE。CVE 的受影响/修复版本与前提应以对应公告为准（本卡只做方法，不替代公告）；官方公告可能更新，核验时记录日期。",
   "tags": [
     "cve",
-    "middleware"
+    "triage",
+    "verification"
   ],
-  "source": "实战沉淀/CVE速查",
-  "created_at": "2026-10-16T23:58:00Z"
+  "aliases": [
+    "CVE 核验",
+    "漏洞可利用性",
+    "版本区间",
+    "公开漏洞验证",
+    "false positive",
+    "CVE triage",
+    "exploitability",
+    "补丁回移",
+    "前提限制"
+  ],
+  "source": "Apache Log4j 2 安全页、Spring CVE-2022-22965 公告、Jenkins 2024-01-24 安全公告、Apache Shiro 安全报告；作者归纳",
+  "source_refs": [
+    "https://logging.apache.org/log4j/2.x/security.html",
+    "https://spring.io/security/cve-2022-22965",
+    "https://www.jenkins.io/security/advisory/2024-01-24/",
+    "https://shiro.apache.org/security-reports.html"
+  ],
+  "created_at": "2026-10-16T23:58:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

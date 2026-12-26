@@ -102,6 +102,13 @@ func (l *evalStopLine) observe(ev executor.Event) {
 	}
 }
 
+func (l *evalStopLine) observeChild(ev executor.Event) {
+	if l == nil || l.stopped || ev.Kind == executor.KindStatus {
+		return
+	}
+	l.observer.ObserveEvent(ev)
+}
+
 func (l *evalStopLine) record() *model.EvalStop {
 	if l == nil {
 		return nil

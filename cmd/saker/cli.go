@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/kb"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/retrieval"
 )
@@ -39,6 +40,7 @@ var cliVerbNames = map[string]bool{
 	"reviews":   true,
 	"wake":      true,
 	"declare":   true,
+	"kb":        true,
 }
 
 func maybeRunCLI(args []string) bool {
@@ -61,7 +63,7 @@ func runCLIWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) 
 
 func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 || !cliVerbNames[args[0]] {
-		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/playbooks/readiness/reviews/wake/declare）")
+		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/playbooks/readiness/reviews/wake/declare/kb）")
 		return 2
 	}
 	switch args[0] {
@@ -83,6 +85,8 @@ func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, gete
 		return cliWake(args[1:], stdout, stderr, getenv)
 	case "declare":
 		return cliDeclare(args[1:], stdin, stdout, stderr, getenv)
+	case "kb":
+		return cliKB(args[1:], stdout, stderr, getenv)
 	}
 	return 2
 }
@@ -1130,7 +1134,7 @@ func renderFacts(out *cliWriter, page *cliFactsPage, q, kind, intent string) {
 func cliPlaybooks(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs, cfg := newCLIFlags("playbooks")
 	id := fs.String("id", "", "按 id 读取一条战场知识详情及正文")
-	intent := fs.String("intent", "", "按该意图召回/排序候选（不带时读取完整知识表）")
+	intent := fs.String("intent", "", "按该意图相关词与条件匹配排序参考条目（不是推荐；不带时读取完整知识表）")
 	q := fs.String("q", "", "关键词过滤")
 	tag := fs.String("tag", "", "标签过滤（仅知识表模式）")
 	status := fs.String("status", "", "状态过滤：confirmed/candidate/retired（仅知识表模式）")
@@ -1253,6 +1257,87 @@ func cliPlaybooks(args []string, stdout, stderr io.Writer, getenv func(string) s
 	out := newCLIWriter(stdout, cliMaxBytes)
 	renderPlaybookTablePage(out, &page, qValue, tagValue, statusValue, archivedValue)
 	out.finish(page.HasMore, page.NextCursor)
+	return 0
+}
+
+func cliKB(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	fs, cfg := newCLIFlags("kb")
+	id := fs.String("id", "", "按 id 读取一条知识的完整打法正文与元数据")
+	q := fs.String("q", "", "多词检索（所有词都要命中；空=列出全部）")
+	var tags cliRepeatedFlag
+	fs.Var(&tags, "tag", "标签过滤（可重复或逗号分隔；多个标签为 AND）")
+	limit := fs.Int("limit", 0, "每页条数（0 = 默认 5；最大 20）")
+	offset := fs.Int("offset", 0, "起始偏移（非负整数；默认 0）")
+	if ok, code := cliParse(fs, args, stdout, stderr); !ok {
+		return code
+	}
+	if *limit < 0 {
+		return cliInvalid(stderr, "--limit 必须是非负整数")
+	}
+	if *offset < 0 {
+		return cliInvalid(stderr, "--offset 必须是非负整数")
+	}
+	seen := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	idValue := strings.TrimSpace(*id)
+	if seen["id"] {
+		if idValue == "" {
+			return cliInvalid(stderr, "--id 不能为空")
+		}
+		for _, name := range []string{"q", "tag", "limit", "offset"} {
+			if seen[name] {
+				return cliInvalid(stderr, fmt.Sprintf("--id 读取详情时不能同时给检索参数（冲突：--%s）", name))
+			}
+		}
+	}
+	qValue := strings.TrimSpace(*q)
+	tagValues := kb.ParseTags(tags)
+	conn, err := cfg.resolve(getenv)
+	if err != nil {
+		return cliConfigFail(stderr, err)
+	}
+	if idValue != "" {
+		body, err := conn.get("/kb", url.Values{"id": {idValue}})
+		if err != nil {
+			return cliFail(stderr, err)
+		}
+		var opened kb.Opened
+		if err := cliDecode(body, &opened); err != nil {
+			return cliFail(stderr, err)
+		}
+		out := newCLIWriter(stdout, cliMaxBytes)
+		rows, bodyTruncated := planKBEntry(opened, out.maxBody)
+		for _, row := range rows {
+			out.line(row)
+		}
+		out.finish(bodyTruncated, "")
+		return 0
+	}
+	if *limit == 0 {
+		*limit = kb.DefaultSearchLimit
+	}
+	query := url.Values{}
+	query.Set("limit", cliInt(*limit))
+	if qValue != "" {
+		query.Set("q", qValue)
+	}
+	for _, tag := range tagValues {
+		query.Add("tags", tag)
+	}
+	if *offset > 0 {
+		query.Set("offset", cliInt(*offset))
+	}
+	body, err := conn.get("/kb", query)
+	if err != nil {
+		return cliFail(stderr, err)
+	}
+	var page kb.HitList
+	if err := cliDecode(body, &page); err != nil {
+		return cliFail(stderr, err)
+	}
+	out := newCLIWriter(stdout, cliMaxBytes)
+	hasMore := renderKBPage(out, &page, qValue, tagValues)
+	out.finish(hasMore, "")
 	return 0
 }
 

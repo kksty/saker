@@ -1,13 +1,41 @@
 {
   "id": "kb026",
-  "title": "NTLM 响应类型、签名默认值与中继前提",
-  "description": "Net-NTLMv1/v2 的可重放性差异、SMB 与 LDAP 签名默认值、中继成立的条件",
-  "detail": "响应类型：NTLMv1 响应只由服务器 challenge 与 NT 哈希派生，可用预计算表换算回 NT 哈希；Net-NTLMv2 混入客户端 challenge 与时间戳，只能离线爆破（模式 5600），不能直接当作可传递哈希——填进 -hashes 必然失败。只有 LmCompatibilityLevel ≤ 2 时才可能协商出 NTLMv1。\n签名默认：域控默认要求 SMB 签名，成员服务器历史默认不要求；Windows 11 24H2 与 Server 2025 起客户端也默认要求。AD 的 LDAP 签名与 channel binding 在 2020 年加固建议前默认不强制。目标要求签名时，NTLM 中继到该服务不成立。\n触发面：LLMNR（UDP 5355）、NBT-NS（137）、mDNS（5353）、WPAD 代理配置；也可由目标自身发起（UNC 路径、数据库 xp_dirtree、打印服务）。\n限制：中继只能落在未要求签名的目标上；IPv6 为主的网络里 LLMNR 无应答，需改用 DHCPv6 投毒。中继到 LDAP 可写 RBCD 或影子凭据，但要求发起方对目标有对应写权限。",
+  "title": "NTLM 中继成立前提：响应类型 × 目标签名/CBT × 中继身份权限",
+  "description": "能投毒或强制目标发起认证、或抓到 NetNTLM 响应时，用来判断该走中继还是离线破解、中继到 SMB/LDAP/HTTP 的哪类目标可能成立，以及失败是签名、通道绑定还是权限问题。",
+  "detail": "响应类型决定回收物：Net-NTLMv1 的响应由 NT 哈希与服务器 challenge 派生，可优先考虑离线还原 NT 哈希；Net-NTLMv2 含客户端 challenge/时间戳，只能离线破口令（5600），不能拿去 pass-the-hash；但实时抓到的 Net-NTLMv2 可以不等破解直接中继。先看格式/工具输出，别把「能抓到 NTLM」当成同一件事。NTLMv1 是否能出现取决于两端策略：客户端 LmCompatibilityLevel ≤2 才发送 NTLMv1 响应，域控在 0–4 时仍接受 NTLM（仅级别 5 同时拒绝 LM 与 NTLM，级别 4 只是拒绝 LM）；Server 2008 R2 及以后默认是「Send NTLMv2 response only」（级别 3），所以不能假设可降级到 v1。\n中继目标要同时满足「不接受签名/通道绑定」与「被中继身份有可用权限」：\n- SMB：域控默认要求 SMB 签名；微软 SMB 加固文档说明以往仅 SYSVOL/NETLOGON 共享以及连向 AD 域控的客户端默认强制签名，而 Windows 11 24H2 与 Server 2025 起，入站与出站 SMB 连接默认都要求签名。目标要求签名时，NTLM 中继到该 SMB 服务不成立（常在会话建立阶段被拒，不是口令错）。升级/策略会改变这个边界，动手前查目标配置，而不是背默认值。\n- LDAP：Windows Server 2022 及更早默认不强制 LDAP 签名（channel binding 默认 Never）；Server 2025 新部署默认要求 LDAP signing（升级保留既有策略，没有签名策略时才默认要求），channel binding 默认 When supported（非强制；升级行为以现场策略与文档为准）。微软文档把 CBT（TLS + 渠道绑定）列为 LDAPS 上阻止 NTLM 中继的关键层：LDAPS + SASL 无 CBT 仍被列为易受中继；LDAP signing 与 CBT 是不同层。因此判断 LDAP/ADCS 中继前要分别确认签名策略、CBT 策略、是否 HTTPS/EPA。\n- HTTP/ADCS：Web Enrollment（Certsrv）/CES 等 IIS 端点若允许 NTLM 且未强制 HTTPS 或 Extended Protection for Authentication（EPA），就是 ESC8 的中继面；前提是 ADCS 存在且端点可达。不能只因「有 LDAP/HTTP 在监听」就报中继。\n身份与投毒：中继只是把受害者完成（或可完成）的 NTLM 认证转发到另一个服务，不等同于取得可复用凭据。中继到 LDAP 写 RBCD/影子凭据要求该受害者在目标对象上有写权限；中继到文件共享也受该身份权限限制。投毒/强制面（LLMNR/NBT-NS/mDNS/WPAD、UNC 路径、数据库/打印诱使）只解决「让目标来认证」；IPv6 网络、mDNS 或禁用广播时 LLMNR 可能无应答，需换触发方式。投毒成功回调只证明流量被引导，不证明中继目标接受。\n失败判别：先确认响应类型（v1/v2），再看目标服务是否要求签名/CBT/EPA，最后看被中继身份权限与目标可达性（445/389/636/80/443 出站等）。签名/绑定失败应换目标或改用离线破解，不应继续换 payload；若拿到的是 NetNTLMv2 且目标全签名，离线破口令可能是唯一可回收路径。",
+  "applicability": "适用于 Windows/AD 的 NTLM 认证中继评估（SMB、LDAP/LDAPS、HTTP/ADCS 等）以及 LLMNR/NBT-NS/WPAD/UNC 触发后的方向选择。版本边界（检索 2026-12）：Windows Server 2022 及更早在 LDAP signing 上默认宽松、channel binding 默认 Never；Server 2025 新部署默认要求 LDAP signing、channel binding 为 When supported；SMB signing 在 Windows 11 24H2/Server 2025 起入站与出站默认要求，旧版成员服务器多不强制。不适用于：已禁用 NTLM 或仅 Kerberos 的环境、强制签名或 EPA 的目标、把 NetNTLMv2 当 NT 哈希做 pass-the-hash、仅凭投毒回调就认为中继成功。",
   "commands": [
     "Get-SmbServerConfiguration | Select-Object EnableSecuritySignature,RequireSecuritySignature",
-    "reg query \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\" /v LmCompatibilityLevel"
+    "reg query \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\" /v LmCompatibilityLevel",
+    "reg query \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Kdc\" /v DefaultDomainSupportedEncTypes"
   ],
-  "tags": ["ntlm", "ad"],
-  "source": "笔记：NTLM嗅探",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "ntlm",
+    "relay",
+    "smb",
+    "ldap"
+  ],
+  "aliases": [
+    "NTLM relay",
+    "NetNTLMv1",
+    "NetNTLMv2",
+    "SMB signing",
+    "LDAP signing",
+    "channel binding",
+    "CBT",
+    "EPA",
+    "ESC8",
+    "LmCompatibilityLevel",
+    "NTLM 中继"
+  ],
+  "source": "Microsoft Learn：SMB 安全加固、LDAP signing/channel binding、LAN Manager 认证级别、Kerberos 排错；hashcat 示例哈希；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening",
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-signing",
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-channel-binding",
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-lan-manager-authentication-level",
+    "https://hashcat.net/wiki/doku.php?id=example_hashes"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

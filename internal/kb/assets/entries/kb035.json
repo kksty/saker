@@ -1,13 +1,40 @@
 {
   "id": "kb035",
-  "title": "LDAP 端点、匿名绑定与过滤器语义",
-  "description": "389/636/3268 的用途、AD 匿名访问默认值、分页上限与 LDAP 过滤器的元字符",
-  "detail": "端口：389 为 LDAP、636 为 LDAPS、3268/3269 为全局编录（GC，读跨域对象走这里）。\n匿名面：AD 的 rootDSE 默认可匿名读取，能取到 namingContexts、supportedControl、supportedSASLMechanisms；AD 自 2003 起默认禁止匿名绑定到目录树，该行为由 dsHeuristics 第 7 位控制。\n分页：AD 默认 MaxPageSize 为 1000，超过需 paged results（OID 1.2.840.113556.1.4.319），否则服务端返回 sizeLimitExceeded。\n过滤器：元字符是 * ( ) \\ 与 NUL；注入发生在应用把用户输入直接拼进过滤器时，形如 uid=*)(|(& 的闭合会改变整个表达式的逻辑。JNDI 注入则发生在 Java 应用把用户输入当 LDAP URL 或属性值解析时。\n限制：启用 LDAP 签名或 channel binding 后，依赖 NTLM 中继的路径失效；LDAPS 要求目标证书被客户端信任，自签证书通常直接失败。\n判据：匿名可读 rootDSE 不代表能读目录内容，二者是不同权限。",
+  "title": "LDAP 匿名面与注入：分开验证 rootDSE、目录读取与过滤器上下文",
+  "description": "面对 389/636/3268 或 LDAP 登录/搜索接口时，用来判断 rootDSE 可读意味着什么、匿名绑定是否真能读目录、过滤器通配是否成立，以及 JNDI/中继为何不是同一个问题。",
+  "detail": "rootDSE 不是目录：AD 默认允许匿名 rootDSE 搜索与 bind，能返回 namingContexts、supportedControl、supportedSASLMechanisms 等；这不等于匿名用户能读目录树中的对象。Windows Server 2003 起 AD 默认禁止 rootDSE 之外的匿名 LDAP 操作，是否放开由 dsHeuristics 第七位控制（0000002 才允许匿名按 ACL 操作；默认值不存在、内部为 0）。验证分两步：先取 rootDSE；再用匿名身份对具体 base（如域 namingContext）做 -s base 查询或已知对象搜索。返回 success + 对象属性才说明匿名可读；LDAP_INSUFFICIENT_RIGHTS（50）或 NO_SUCH_OBJECT 要分开看。\n过滤器注入：LDAP 过滤器有固定语法，*、(、)、\\、NUL 必须转义（RFC 4515 的 \\ + 两位十六进制）；注入成立的前提是应用把用户输入未转义地拼进过滤器的 assertion value，且结果差异能回显/被观测（登录绕过、对象数量/属性变化、盲注时间/错误差异）。测试用成对断言（改变逻辑/通配）与基线对比，避免把「特殊字符导致报错」直接当注入。还要区分：bind 阶段与 search 阶段、DN 拼接与过滤器拼接、权限过滤对结果的影响；同一个 * 在不同代码路径效果不同。\nJNDI 是另一个输入面：Java 应用把用户输入当 LDAP URL/属性值做 lookup 时，触发的是外连/对象加载，不是过滤器语法；能否利用取决于 JDK/配置对远程 codebase 的限制、目标 classpath gadget 与二次反序列化等。LDAP 回调（DNS/HTTP 命中）只证明应用发起了查询，不能证明代码执行；要验证执行结果或受影响对象。不要把「LDAP 注入」与「JNDI 注入」当作同一发现。\n端点与分页：389=LDAP/StartTLS，636=LDAPS，3268=Global Catalog、3269=GC over TLS；GC 可查跨域对象但属性集与域内不同。AD 默认每页最大 1000（LDAP 策略 MaxPageSize，见微软 KB 315071），超了要用分页控制（OID 1.2.840.113556.1.4.319），否则会收到 sizeLimitExceeded；枚举只拿到 1000 条往往不是「目录只有 1000 条」或「匿名被禁」，而是没分页。\n中继边界：LDAP 签名在 Server 2022 及更早默认不强制，Server 2025 新部署默认要求；channel binding 在 2022 及更早默认 Never、2025 新部署 When supported（详见 kb026）。LDAPS 需要客户端信任目标证书（自签通常直接失败），但「证书不可信」和「可匿名读」是两件事；确定目标策略后再评估 NTLM 中继，不要仅凭 389 开放下结论。",
+  "applicability": "适用于 AD 的 389/636/3268/3269 LDAP 服务与应用侧 LDAP 查询（rootDSE、匿名绑定、过滤器注入、JNDI 连接、分页）；AD 匿名行为按微软 KB 326690（Server 2003 起默认，后续版本沿用），MaxPageSize 默认 1000 按微软 KB 315071，过滤器语法按 RFC 4515。不适用于：非 AD 的 OpenLDAP/389-DS 默认匿名策略（需另查其配置）；把 rootDSE 可读当目录可读；把 LDAP 回调/JNDI lookup 当 RCE；把 1000 条上限当目录总量；未确定签名/CBT 策略就断言可中继。",
   "commands": [
     "ldapsearch -x -H ldap://T -b '' -s base namingContexts",
+    "ldapsearch -x -H ldap://T -b '<namingContext>' -s base '(objectClass=*)' 1.1",
     "ldapsearch -x -H ldap://T -b '' -s base supportedControl"
   ],
-  "tags": ["ldap", "protocol"],
-  "source": "实战沉淀",
-  "created_at": "2026-10-16T22:30:00Z"
+  "tags": [
+    "ldap",
+    "ad",
+    "protocol"
+  ],
+  "aliases": [
+    "rootDSE",
+    "namingContexts",
+    "匿名 LDAP",
+    "dsHeuristics",
+    "LDAP 过滤器注入",
+    "LDAP injection",
+    "RFC 4515",
+    "JNDI 注入",
+    "LDAP 分页",
+    "MaxPageSize",
+    "3268 全局编录"
+  ],
+  "source": "Microsoft KB 326690（AD 匿名 LDAP）、Microsoft KB 315071（LDAP 策略/MaxPageSize）、RFC 4515、Microsoft LDAP signing/channel-binding 文档；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/anonymous-ldap-operations-active-directory-disabled",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/view-set-ldap-policy-using-ntdsutil",
+    "https://www.rfc-editor.org/rfc/rfc4515.html",
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-signing",
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-channel-binding"
+  ],
+  "created_at": "2026-10-16T22:30:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

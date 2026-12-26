@@ -183,11 +183,63 @@ func TestCollaborateManualSplitKeepsDefaultReadSmall(t *testing.T) {
 	for _, needle := range []string{
 		"任务文档", "内置约束", "渗透测试", "默认登记成各自的意图", "idempotency_key", "generation",
 		"`.saker/identity.json`", "address", "session",
-		"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness", "saker_playbooks",
+		"saker_board", "saker_wake", "saker_focus", "saker_facts", "saker_changes", "saker_readiness", "saker_playbooks", "saker_kb",
 		"撤回", "has_more", "`next_cursor` 为空", "原样传给 `cursor`", "换小 `limit` 重试", "ids",
 	} {
 		if !strings.Contains(bundle, needle) {
 			t.Errorf("collaborate bundle missing %q", needle)
+		}
+	}
+}
+
+func TestCollaborateInboxBudgetMatchesExecutorLimits(t *testing.T) {
+	bundle := skillBundle(t, Collaborate)
+	for _, want := range []string{
+		"每轮普通消息最多 10 条、32 KiB，机械通知最多 8 条、16 KiB",
+	} {
+		if !strings.Contains(bundle, want) {
+			t.Errorf("collaborate skill missing the executor inbox budget %q; keep it in sync with internal/api/mailbox.go", want)
+		}
+	}
+	for _, banned := range []string{"128 KiB", "每轮最多 10 条"} {
+		if strings.Contains(bundle, banned) {
+			t.Errorf("collaborate skill still promises the retired inbox budget %q", banned)
+		}
+	}
+}
+
+func TestWorldKnowledgeIsOptionalGeneralTacticsInSkills(t *testing.T) {
+	commander := commanderBody(t)
+	collaborate := skillBundle(t, Collaborate)
+	for name, body := range map[string]string{"commander": commander, "collaborate": collaborate} {
+		for _, want := range []string{"世界知识", "通用打法", "saker_kb", "可选参考"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s skill missing world-knowledge semantics %q", name, want)
+			}
+		}
+		for _, banned := range []string{
+			"世界事实", "跨项目事实", "离线知识库", ".saker/kb", "可跨项目成立的事实",
+			"有工具等级就照抄", "等级判不出",
+			"任务文档是范围与目标的唯一来源", "核验记录只供操作员按需查看", "快回路可用 harness 原生",
+		} {
+			if strings.Contains(body, banned) {
+				t.Errorf("%s skill still carries retired world-knowledge or severity wording %q", name, banned)
+			}
+		}
+	}
+	for _, want := range []string{
+		"是否查询", "由你判断", "触发情境", "applicability", "aliases", "license", "低频率", "不整库",
+		"limit`/`offset", "has_more", "先看摘要", "不是本项目的事实、前提或证据",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing world-knowledge usage rule %q", want)
+		}
+	}
+	for _, banned := range []string{
+		"WHEN：", "决定下一步、比较替代路线", "需要替代路线时", "自然走法卡住", "不轮轮查",
+	} {
+		if strings.Contains(commander, banned) || strings.Contains(collaborate, banned) {
+			t.Errorf("skills still prescribe when to consult knowledge with %q", banned)
 		}
 	}
 }

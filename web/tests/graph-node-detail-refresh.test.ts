@@ -78,6 +78,37 @@ test('a verifier review refresh reaches the open fact detail without a claim bum
   assert.ok(page().includes('REVIEW_NOTE'), 'the review record must appear in the open panel')
 })
 
+test('a severity or severity_basis update reloads the open fact detail without a claim bump', async () => {
+  let reads = 0
+  const records = [
+    factRecord('f1', { severity: 'high', severity_basis: 'OLD_BASIS', claim_version: 1 }),
+    factRecord('f1', { severity: 'high', severity_basis: 'NEW_BASIS', claim_version: 1 }),
+    factRecord('f1', { severity: 'critical', severity_basis: 'NEW_BASIS', claim_version: 1 }),
+  ]
+  api.fact = async () => {
+    const fact = records[Math.min(reads, records.length - 1)]
+    reads++
+    return { fact, evidence: [], reviews: [] }
+  }
+  const node = (over: Record<string, unknown>) => factNode('f1', over)
+  await act(async () => { renderer = create(React.createElement(NodePanel, { ...panelProps, node: node({ severity: 'high', severity_basis: 'OLD_BASIS' }) })) })
+  await flush()
+  assert.equal(reads, 1)
+  assert.ok(page().includes('OLD_BASIS'), 'the initial basis is shown')
+
+  await act(async () => { renderer!.update(React.createElement(NodePanel, { ...panelProps, node: node({ severity: 'high', severity_basis: 'NEW_BASIS' }) })) })
+  await flush()
+  assert.equal(reads, 2, 'a severity_basis-only change must reload the detail cache')
+  assert.ok(page().includes('NEW_BASIS'), 'the refreshed basis must replace the cached one')
+  assert.equal(page().includes('OLD_BASIS'), false, 'the stale basis must not linger after the reload')
+
+  await act(async () => { renderer!.update(React.createElement(NodePanel, { ...panelProps, node: node({ severity: 'critical', severity_basis: 'NEW_BASIS' }) })) })
+  await flush()
+  assert.equal(reads, 3, 'a severity-only change must reload the detail cache')
+  assert.ok(page().includes('严重'), 'the refreshed grade must reach the open panel')
+  assert.equal(page().includes('高危'), false, 'the stale grade must not linger after the reload')
+})
+
 test('a failed detail for a newer claim retires the old claim and remains retryable', async () => {
   let reads = 0
   let failSecond: (error: Error) => void = () => {}

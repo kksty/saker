@@ -299,7 +299,7 @@ export function guardrailProviderLabel(provider?: string): string {
     case 'llm':
       return 'llm（OpenAI 兼容小模型裁判）'
     case 'hybrid':
-      return 'hybrid（先小模型判定，REVIEW 再交 JEV）'
+      return 'hybrid（先小模型判定，REVIEW 与低置信 ALLOW 再交 JEV）'
     case '':
     case undefined:
       return '未设置（等同 none）'
@@ -342,7 +342,7 @@ export const guardrailAllowPrefixesExplainText =
   'allow_prefixes 仅在 mode=safe 下生效：命令文本按字面前缀命中时直接放行、不进入人工审批。它不做语义分析（例如 ls 会命中 lsof；命令拼接 ls; rm -rf / 也以 ls 开头），只应放入确定低风险、无副作用的前缀。'
 
 export const guardrailLLMSemanticsText =
-  'LLM 裁判默认允许：不确定或没把握时允许；只有明确破坏可用性、数据完整性或系统配置才拦截。裁判失败/超时按 on_error 处理：默认转人工复核，也可显式 allow（fail-open）或 block。'
+  'LLM 裁判给出 ALLOW / REVIEW / BLOCK 三种答案：显式 BLOCK 不论 confidence 都保留；未写 confidence 的 REVIEW 不按低置信放行；低置信 ALLOW / REVIEW 在独立 llm 下按不确定放行，hybrid 下交 JEV 复核（高置信或未写 confidence 的 ALLOW 与任何 BLOCK 为最终结果）。裁判失败/超时按 on_error 处理：默认转人工复核，也可显式 allow（fail-open）或 block。'
 
 export function guardrailLLMLabel(llm?: SettingsGuardrailSummary['llm']): string {
   if (!llm?.configured) return '未配置'

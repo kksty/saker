@@ -1,18 +1,41 @@
 {
   "id": "kb032",
-  "title": "Linux 提权：sudo、SUID 与内核 CVE 区间",
-  "description": "低权 shell 在手，需要核对 sudo/SUID/内核漏洞的影响版本时查这条",
-  "detail": "影响版本：sudo 1.8.2 至 1.8.31p2 与 1.9.0 至 1.9.5p1 受 CVE-2021-3156 影响，1.9.5p2 已修复；polkit 组件 pkexec 0.105 至 0.120 受 CVE-2021-4034 影响，0.121 已修复。内核方面：CVE-2016-5195 影响 2.6.22 至 4.8.2，4.8.3、4.4.26 修复；CVE-2022-0847 影响 5.8 至 5.16.10、5.15.24、5.10.101，修复版本 5.16.11、5.15.25、5.10.102。默认位置：带 SUID 位的系统二进制包括 passwd、sudo、su、mount、umount、pkexec；sudo 规则在 /etc/sudoers 与 /etc/sudoers.d/ 目录；环境保留项含 LD_PRELOAD 时预加载库对 sudo 生效；定时任务分布在 /etc/crontab、/etc/cron.d/ 与 /var/spool/cron 目录。能力位：CAP_SETUID 与 CAP_SETGID 直接切换身份，CAP_DAC_READ_SEARCH 绕过读权限，CAP_SYS_ADMIN 允许挂载。坑：普通用户递归扫描会漏项；SUID 位本身不等于漏洞，要看宿主是否保留危险参数；内核 CVE 要按实际版本核对，对照发行版补丁。",
+  "title": "Linux 提权候选验证：先证可控输入与补丁状态，再选路径",
+  "description": "低权 Linux shell 中枚举到 sudo 规则、SUID、文件能力、定时任务或内核版本时，用来判断哪条是可实际验证的提权路径、哪些只是误报，以及何时不该冒险跑内核 exploit。",
+  "detail": "枚举结果不等于提权：按「是否有一个你能控制的输入 → 特权执行」筛选。\n- sudo：sudo -l 的 NOPASSWD/免密命令看它允许的参数是否让你写任意文件、加载配置/插件、起 shell（编辑器、分页器、解释器、归档工具等）；配置目录（sudoers.d、被 sudo 调用的脚本）是否可写、env_keep 是否保留能改变加载路径的变量（如 LD_PRELOAD，前提是实际会传播到目标进程），都比「有 sudo」更关键。\n- SUID/CAP：SUID 位只说明以文件属主执行（passwd/su/mount/pkexec 本来就是 SUID），不等于漏洞；用 GTFOBins 一类目录查该二进制在当前上下文（Sudo/SUID/Capabilities）是否暴露 shell、读写或库加载功能，并核对参数/配置是否允许。文件能力用 getcap -r / 查看：cap_setuid+ep 要落在能让你触发 setuid 的文件上才有意义；CAP_DAC_READ_SEARCH 能绕过读权限检查（capabilities(7)），但本身不等于执行代码。带 cap 的二进制也要看是否允许你控制调用目标。\n- 定时任务：看 cron/systemd timer 的脚本与执行用户，以及父目录/脚本是否对当前用户可写；仅「存在 root 定时任务」不成立。注意 root 执行归档/备份脚本时通配符或参数被利用的模式（需具体参数）。\nCVE 仅作为「版本+补丁」判断，不靠标题：\n- sudo CVE-2021-3156（Baron Samedit）：受影响 sudo 1.8.2–1.8.31p2、1.9.0–1.9.5p1；1.9.5p2 修复。确认实际 sudo --version 与发行版补丁，而不是只看上游版本号（发行版常回移补丁）。\n- polkit pkexec CVE-2021-4034（PwnKit）：polkit < 0.121 的 pkexec（NVD 范围到 0.120）；是否安装 pkexec、是否可触发要看发行版回移与文件权限；0.121+ 已修复。\n- 内核 CVE-2022-0847（Dirty Pipe）：Linux 5.8 起，5.10.102、5.15.25、5.16.11 修复（NVD 版本范围）；初始内核版本在范围内不等于仍可利用，发行版可能已回移修复。内核 exploit 有崩溃/污染风险，除非配置路径走不通且明确评估过风险与隔离性，否则优先级低于配置型提权。\n判断顺序：先找配置型/逻辑型（sudo、可写脚本、SUID/cap 的可控调用），再考虑需要特定版本/补丁的漏洞；对每个候选写下「我控制了哪个输入、以谁的身份执行、成功怎么验证、失败/崩溃风险是什么」。sudo -l、getcap 等只读观察优先；不要先跑会改系统状态的 exploit。\n边界：非特权用户递归 find / 会有权限盲区（2>/dev/null 下漏项）；容器/最小化系统里二进制与版本表不同；SUID 文件可能是符号链接或位于 nosuid 挂载；AppArmor/SELinux 会阻断 exploit 所需操作；看似可写的目录可能位于只读 rootfs/受保护挂载。",
+  "applicability": "适用于 Linux 主机（Debian/RHEL/SUSE 等，含 WSL/容器内）的本地提权候选判别。CVE 版本范围按 NVD（检索 2026-12）：CVE-2021-3156（sudo 1.8.2–1.8.31p2、1.9.0–1.9.5p1；1.9.5p2 修复）、CVE-2021-4034（polkit <0.121）、CVE-2022-0847（5.8–5.16.10 等，5.10.102/5.15.25/5.16.11 修复）；发行版回移补丁会使版本字符串误导。不适用于：Windows 主机、已确认禁用/不存在对应组件、已回移补丁的发行版内核仅凭 uname 字符串判漏洞、通过 nosuid/seccomp/AppArmor/SELinux 阻断 exploit 的环境、未验证控制输入的「有 SUID/有 cap」误报。",
   "commands": [
     "sudo -l",
     "find / -perm -4000 -type f 2>/dev/null",
+    "getcap -r / 2>/dev/null",
     "uname -r"
   ],
   "tags": [
     "linux",
     "privesc",
-    "cve"
+    "sudo"
   ],
-  "source": "GTFOBins/linpeas",
-  "created_at": "2026-10-15T13:44:05Z"
+  "aliases": [
+    "SUID",
+    "capabilities",
+    "getcap",
+    "sudo CVE-2021-3156",
+    "PwnKit",
+    "CVE-2021-4034",
+    "Dirty Pipe",
+    "CVE-2022-0847",
+    "Linux 提权",
+    "GTFOBins"
+  ],
+  "source": "NVD CVE 条目、sudo 官方 sudoers 手册、GTFOBins、Linux capabilities(7)；作者归纳",
+  "source_refs": [
+    "https://nvd.nist.gov/vuln/detail/CVE-2021-3156",
+    "https://nvd.nist.gov/vuln/detail/CVE-2021-4034",
+    "https://nvd.nist.gov/vuln/detail/CVE-2022-0847",
+    "https://www.sudo.ws/docs/man/sudoers.man/",
+    "https://gtfobins.org/",
+    "https://man7.org/linux/man-pages/man7/capabilities.7.html"
+  ],
+  "created_at": "2026-10-15T13:44:05Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

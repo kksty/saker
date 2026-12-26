@@ -108,9 +108,9 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 	}
 
 	if kbDir != "" {
-		b.WriteString("\n## 离线知识库\n")
-		b.WriteString("目录：`.saker/kb/entries`（已复制到本轮 case，每个条目一个 JSON 文件）。\n")
-		b.WriteString("字段：title/description/detail/commands/tags。这是通用事实（世界知识），不是本项目的事实；项目事实按本轮输入清单与账本查询。可按需查询；条目是背景知识，不是本轮已验证事实。\n")
+		b.WriteString("\n## 世界知识\n")
+		b.WriteString("内置的通用打法/战术经验，是可选参考：与战场知识同类，提供可迁移的判断和做法；不是本项目的事实、前提或证据，不是必做流程、基础教程或速查表。是否适用、是否采纳由你按当前目标与现场证据判断，采用前先在目标上验证。\n")
+		b.WriteString("是否查询、采用哪条由你判断。可以用原生 `saker_kb` 查看当前已发布条目（参数与输出字段见工具说明）；原生工具不可用时用 `$SAKER_BIN kb` 或 `GET $API/kb?q=…&tags=…&limit=…&offset=…`。查询先回摘要（id/title/description/tags/aliases/applicability/source/…），正文用 `saker_kb` 的 id 模式或 `GET $API/kb?id=<id>` 单条取；分页看 `limit`/`offset` 与 `has_more`。知识库不会自动加载整库。\n")
 	}
 
 	writeInputPointers(&b, graph, focus, detail != briefSlimContextLimit, in)
@@ -805,18 +805,19 @@ func writePlaybooks(b *strings.Builder, db store.DB) {
 		return
 	}
 	b.WriteString("\n## 可复用打法（战场知识）\n")
-	b.WriteString("项目有可复用打法。需要时用 `saker_playbooks` 看全表、按 `intent` 召回候选或按 `id` 读正文；是否查询、采用哪条由你判断。打法不是当前目标的结论或前提，来源事实属于其他目标的只作打法参考。\n")
+	b.WriteString("项目有沉淀下来的可复用打法。可以用 `saker_playbooks` 看全表、按 `intent` 查看相关参考条目或按 `id` 读正文；是否查询、采用哪条由你判断。`intent` 模式的匹配与 score 只是检索排序，不是系统推荐、优先级或必须采用的下一步。打法不是当前目标的结论或前提，来源事实属于其他目标的只作打法参考。\n")
 }
 
 const historyRunMax = 6
 
 func writeOwnHistory(b *strings.Builder, db store.DB, in model.Intent) {
-	if in.RunID == "" && in.Attempts <= 1 {
+	generation := currentDispatchGeneration(in, db.Runs)
+	if in.RunID == "" && generation <= 1 {
 		return
 	}
 	b.WriteString("\n## 本意图历史\n")
-	if in.Attempts > 0 {
-		fmt.Fprintf(b, "- 这是第 %d 次派发\n", in.Attempts)
+	if generation > 0 {
+		fmt.Fprintf(b, "- 这是第 %d 次派发\n", generation)
 	}
 	var rows []model.Run
 	for _, r := range db.Runs {
@@ -907,6 +908,16 @@ func writeHandoffWarnings(b *strings.Builder, db store.DB, in model.Intent) {
 		}
 		b.WriteString("- " + clipRunes(w, 200) + "\n")
 	}
+}
+
+func currentDispatchGeneration(in model.Intent, runs []model.Run) int {
+	generation := in.Attempts
+	for _, run := range runs {
+		if run.IntentID == in.ID && run.Generation > generation {
+			generation = run.Generation
+		}
+	}
+	return generation
 }
 
 func writeIngestPending(b *strings.Builder, db store.DB, in model.Intent) {
@@ -1056,7 +1067,7 @@ func writeWorkerNote(b *strings.Builder, from workerNoteProvenance, workerNote s
 
 func writeSubtasks(b *strings.Builder) {
 	b.WriteString("\n## 子任务\n")
-	b.WriteString("本轮工具面有 harness 原生 `subagent`，鼓励用。需要并行验证、复现准备或分工读取时可以让子任务并行完成本轮意图内的独立尝试；它们与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
+	b.WriteString("若本轮工具面提供 harness 原生 `subagent`，可用它承担本轮意图内的独立子任务，例如并行验证、复现准备或分工读取；是否使用、如何切分由你判断，没有提供也不影响本轮完成，按现有工具继续即可。子任务与主执行者共享本轮边界，结果仍由你核对。子任务的回答是材料，不是事实：要入账的内容按「事实写入」提炼；子会话与用量记在本 run 的观测里，账本不单独建 run。\n")
 }
 
 func writeDiscipline(b *strings.Builder) {
@@ -1111,14 +1122,15 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("发现的事实写入账本：声明时带上本轮工具调用身份，共享事实实时可见。用会话命令提交（身份、地址、令牌由环境提供，不要自己拼 curl 或填 session/turn/call）：\n")
 	b.WriteString("\"$SAKER_BIN\" declare <<'JSON'\n{\"kind\":\"vuln\",…}\nJSON\n")
 	b.WriteString("声明字段清单如下；字段语义、覆盖口径和证据条件见 `collaborate` skill 的 `references/facts.md`「事实写入补充」：\n")
-	b.WriteString("声明体：`{\"kind\":\"host|service|cred|loot|artifact|source|vuln|access|note|playbook\",\"declaration_id\":\"…\",\"execution_context_ref\":\"…\",\"entity_ref\":\"host:10.0.0.5\",\"source_ref\":\"…\",\"title\":\"…\",\"summary\":\"…\",\"doc\":\"…\",\"severity\":\"critical\",\"tags\":[\"technique:rce\"],\"evidence\":[\"api-users.json\"],\"applies_to\":{\"kind\":\"endpoint|prefix|host|service|repo|file|commit\",\"value\":\"/api/x\"},\"claim_form\":\"observation|generalization|hypothesis\",\"confidence\":\"observed|inferred\",\"proof\":\"dynamic|static\"}`\n")
+	b.WriteString("声明体：`{\"kind\":\"host|service|cred|loot|artifact|source|vuln|access|note|playbook\",\"declaration_id\":\"…\",\"execution_context_ref\":\"…\",\"entity_ref\":\"host:10.0.0.5\",\"source_ref\":\"…\",\"title\":\"…\",\"summary\":\"…\",\"doc\":\"…\",\"severity\":\"critical\",\"severity_basis\":\"…\",\"tags\":[\"technique:rce\"],\"evidence\":[\"api-users.json\"],\"applies_to\":{\"kind\":\"endpoint|prefix|host|service|repo|file|commit\",\"value\":\"/api/x\"},\"claim_form\":\"observation|generalization|hypothesis\",\"confidence\":\"observed|inferred\",\"proof\":\"dynamic|static\"}`\n")
 	b.WriteString("`playbook` 另可带 `outcome`（success|dead_end）与 `from_fact_ids`（带证据的结论事实）；经验声明的 `pattern` 结构见 `collaborate` skill 的 `references/facts.md`「经验 pattern」，不合法整条拒绝。\n")
+	b.WriteString("`severity` 可选，取 critical/high/medium/low：只在有可靠依据时填写；扫描器/模板给出的等级只是证据，不是权威，要结合已验证的影响判断，没有可靠依据就留空（界面显示未标注）。`severity_basis` 可选字符串（≤500 字），说明定级依据或为何未定级；它不产生等级，也不是必填。更正时省略这两个字段会保留原值；显式写 `null` 或空串会清除原值（`severity_basis` 不可用空串表示保留）。\n")
 	b.WriteString("`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写（RFC3339，带时区，如 `2026-12-13T10:02:00+08:00`）；不得用当前时间、入账时间、文件保存或工具结束时刻代填，也不得互填。\n")
 	b.WriteString("`claim_form` 不写即未声明，不计覆盖；`confidence`/`proof` 不写即未声明，不默认。`applies_to` 写实际测到的范围：网络目标用 endpoint（单条路由）、prefix（一段前缀）、host（整台主机）与 service（端口/服务级，host 从 `entity_ref: host:<host>` 取）；service 是 host 下的独立 selector。源码、文件与提交用 repo/file/commit（file 的 value 写仓库相对路径，commit 写提交哈希或引用）；省略只对带 `host:` 实体的事实按 host 计覆盖，源码/文件/提交作用域不计入主机覆盖率。证据条件向量与字段语义见 `collaborate` skill 的 `references/facts.md`「事实写入补充」。\n")
 	b.WriteString("有可复核原件的结论才按事实声明；没有原件时记 `kind=note` 或明确 `claim_form=hypothesis`，它们是线索，不计覆盖。`confidence` 是作者声明的基础值，不是证据的替代品。证据保留工具实际返回的原始响应/输出，不要改写或补写；脚本、说明、中间产物不算证据（复现命令写 `doc`）。\n")
 	b.WriteString("- **身份**：`declaration_id` 或 `source_ref` 至少给一个；同一观察更正或补证据沿用同一身份，不同观察不复用。`entity_ref`：被观察的**实体身份**（网络实体如 `host:10.0.0.5`，源码实体可用 `repo:<repo>`）。事实不写 `from_fact_ids`。\n")
-	b.WriteString("- **断言类型**：`kind` 按实际断言选：`access` 写已获得的某资产/服务上的访问、会话、权限或立足点；`source` 写源码位置、代码行为或数据流；文件/配置/diff 事实用 `artifact` 且 `applies_to.kind=file`，提交/版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`；`title` 是索引，`host`/`service` 保持 `地址:端口`，其余用简体中文短句（≤24 字），英文原文与响应放 summary/doc。\n")
-	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题，`vuln` 的 `doc` 带最小复现或验证步骤、关键原始输出/源码片段/请求响应片段及判据；`vuln` 必须交代等级：`severity` 有工具等级就照抄，判不出时 `severity` 留空并在 `doc` 写「等级判不出：<具体理由>」；`proof` 静态/动态照实写。\n")
+	b.WriteString("- **断言类型**：`kind` 按实际断言选：`access` 写已获得的某资产/服务上的访问、会话、权限或立足点；`source` 写源码位置、代码行为或数据流；文件/配置/diff 事实用 `artifact` 且 `applies_to.kind=file`，提交/版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`；`title` 是索引，`host`/`service` 保持 `地址:端口`，其余用简体中文短句（≤24 字），英文原文与响应放 summary 或 evidence 原件（doc 只写复核配方，不复制原始输出）。\n")
+	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题；`doc` 是供复核者阅读的验证配方，`proof` 是机器可读的 dynamic/static 标记，完整写法见 `collaborate` skill 的 `references/facts.md`「结论与等级」。\n")
 	b.WriteString("- **证据**：证据放在本轮 case 目录内，声明路径必须和文件实际位置一致；`evidence` 路径以**本轮 case 目录**为基准，本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`；目标、身份与条件（网络类如 `auth`/`principal`/`request`，源码类如仓库、文件、行号或提交写 `entity_ref`/`applies_to`/`doc`）要能对上原件，不要为了补齐字段改写原始输出。证据项可为裸路径或对象，如 `{\"file\":\"api-users.json\",\"url\":\"…\",\"auth\":\"anonymous\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/api/x\",\"params\":[\"id\"]}}`；`{\"url\":\"…\"}` 无原件只记范围与限制，不算证据；harness 原生结果用 `{\"artifact\":\"run_id/result_id\"}`。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：写错整条事实用 `POST $SAKER_AGENT/facts/<id>/withdraw`（写理由）撤回，不要另写「以 X 为准」的 note；取消/中断后按同一身份补声明，离线修复不重跑、已确认的外部动作不要重做。\n")
 	b.WriteString("- **收口**：`note` 写试过什么、为什么放弃；死路按 `collaborate` 的 `references/facts.md`「死路记录」记。需要人接手、改目标或走审批时找指挥官。\n")

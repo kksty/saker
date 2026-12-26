@@ -104,7 +104,7 @@ func projectParticipants(k *kit) map[string]projectedParticipant {
 		if sess, ok := aopexec.ReadSessionForRun(filepath.Join(k.srv.CaseRoot, in.ID), run.ID); ok {
 			add(sess.Session, projectedParticipant{
 				ID: collab.ParticipantID(in.ID), Kind: "intent", IntentID: in.ID,
-				Title: in.Title, RunID: run.ID, Generation: in.Attempts,
+				Title: in.Title, RunID: run.ID, Generation: run.Generation,
 			})
 		}
 	}

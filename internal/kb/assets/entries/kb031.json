@@ -1,13 +1,42 @@
 {
   "id": "kb031",
-  "title": "AD 对象 ACE 语义与权限回滚约束",
-  "description": "GenericAll/WriteDACL/WriteOwner 等 ACE 的实际权限、LAPS 属性与 AdminSDHolder 的重置行为",
-  "detail": "ACE 语义：GenericAll 是对象全权；WriteDACL 可改 DACL，等于可自授任意权限；WriteOwner 改所有者，而所有者隐含 WRITE_DAC；GenericWrite 可写非受保护属性。ForceChangePassword 是扩展权限 User-Force-Change-Password，AddMember 是写组成员属性。\n按对象类型：用户上 GenericAll 可改密、写 SPN、写影子凭据；组上加成员，改完旧 TGT 的 PAC 不含新组；计算机上等价于可写 msDS-AllowedToActOnBehalfOfOtherIdentity，即 RBCD。\nDCSync 需要 DS-Replication-Get-Changes 与 DS-Replication-Get-Changes-All 两个扩展权限。\nLAPS：旧版口令在 ms-Mcs-AdmPwd、过期时间在 ms-Mcs-AdmPwdExpirationTime；Windows LAPS 用 msLAPS-Password 或受 DPAPI-NG 保护的 msLAPS-EncryptedPassword，读权限由 ACL 单独授予。\n限制：adminCount=1 的对象由 AdminSDHolder 每 60 分钟重套 ACL，手工 ACE 会被覆盖；改高权组或口令前须先记录原值。",
+  "title": "AD ACE 落到操作前：按对象类型选动作，并先算保护组与回滚边界",
+  "description": "BloodHound 或 ACL 显示 GenericAll/WriteDACL/WriteOwner/GenericWrite 等边，或 LAPS 属性可读时，用来判断这个权限能做什么、哪些对象会被 AdminSDHolder 改回，以及改之前必须留什么。",
+  "detail": "ACE 不能按名字泛化，要按对象类型落到动作：GenericAll 在用户上可改口令、设 SPN、写 KeyCredentialLink（影子凭据）、设置不需预认证；在组上可加成员；在计算机上等价于可写 msDS-AllowedToActOnBehalfOfOtherIdentity（RBCD）或接入本地权限链；对 OU/容器则可能是建对象或写 DACL。WriteDACL 可自授任意权限；WriteOwner 成为所有者后隐含写 DACL；GenericWrite 只能写非受保护属性；ForceChangePassword 是扩展权限 User-Force-Change-Password；DCSync 需要 DS-Replication-Get-Changes 与 DS-Replication-Get-Changes-All 两个扩展权限（后者允许复制机密域数据），只拿单个权限不应当报 DCSync。用只读 ACL 查询确认实际对象类型、权限 GUID/继承，别只看 BloodHound 的边名。\n保护组会回滚：Administrators、Domain Admins、Enterprise Admins、Schema Admins、Account Operators、Backup Operators、Server Operators、Print Operators、Domain Controllers、Replicator、krbtgt 等是受保护对象；adminCount=1 的对象由 AdminSDHolder 模板保护，SDProp 默认每 60 分钟运行（可配 60–7200 秒），会重置 ACL，且受保护对象关闭权限继承。给这些对象手工加 ACE 或改权限，很快会被改回；要持久必须先改 AdminSDHolder（需更高权限）或走别的路径。行动前记录原始所有者/DACL/属性，改后能恢复。Protected Users 组本身不受 AdminSDHolder 保护（微软文档）。\n改组的时效：把用户加入组或改委派属性后，已有 TGT 的 PAC 仍是旧组；必须重新取 TGT（或重新登录）才生效。改口令/SPN/影子凭据时记录原值（如 pwdLastSet、SPN、KeyCredentialLink 历史），以免测试后无法回退；此类对象可能关联服务中断或告警。\nLAPS：Windows LAPS 把密码放在计算机对象的 msLAPS-Password（含明文的 JSON）或 msLAPS-EncryptedPassword（受保护）；旧版 Microsoft LAPS 对应 ms-Mcs-AdmPwd 与 ms-Mcs-AdmPwdExpirationTime。能读属性 ≠ 能解密：查询权限与加密密码的解密权限（ADPasswordEncryptionPrincipal，默认 Domain Admins）是分开的；Windows LAPS 加密仅支持 2016 及以上域功能级别，较早 DFL 只能由 ACL 保护明文。所有 Windows LAPS 密码属性都标记为机密（confidential），别忘了继承/扩展权限（可用 Find-LapsADExtendedRights 查）也能读。看到 msLAPS-Password 存在不等于当前口令可读，也不等于能登录；先确认 ACL/解密与过期时间。\n边界：DCSync、写 ACL、改密都可能影响业务或触发审计；没有回滚方案不要改高权对象。若 ACE 来自继承、被 Deny ACE 覆盖或对象受保护组影响，先验证有效权限（Get-Acl、ldapsearch 的 nTSecurityDescriptor）再做动作；不要用「图中有边」作为已控证据。",
+  "applicability": "适用于 AD 对象 ACL/扩展权限与 LAPS 属性的判断，覆盖 Windows Server 2008 R2 至 2025 的 AD 语义（LAPS 加密需 2016+ DFL；AdminSDHolder/Protected Users 属性见微软文档）。不适用于：仅凭 ACE 名假定可操作（需对象类型/Deny/继承/保护组）；期望手工 ACE 在 adminCount 对象上持久；在未确认加密/解密的 LAPS 版本上假定可读明文；DCSync 只拿部分复制权限；非 AD 的目录/ACL。",
   "commands": [
     "(Get-Acl 'AD:CN=T,CN=Users,DC=DOMAIN,DC=TLD').Access | Select-Object IdentityReference,ActiveDirectoryRights,ObjectType",
-    "Get-ADUser T -Properties adminCount,servicePrincipalName"
+    "Get-ADUser T -Properties adminCount,ms-Mcs-AdmPwd,msLAPS-PasswordExpirationTime,msLAPS-EncryptedPassword",
+    "Find-LapsADExtendedRights -Identity T"
   ],
-  "tags": ["ad", "acl"],
-  "source": "笔记：AD 权限利用",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "ad",
+    "acl",
+    "laps"
+  ],
+  "aliases": [
+    "AdminSDHolder",
+    "SDProp",
+    "adminCount",
+    "GenericAll",
+    "WriteDACL",
+    "WriteOwner",
+    "DCSync",
+    "DS-Replication-Get-Changes-All",
+    "LAPS",
+    "msLAPS-Password",
+    "ms-Mcs-AdmPwd",
+    "ACE 回滚"
+  ],
+  "source": "Microsoft Learn：AD 受保护账户与组（AdminSDHolder/SDProp）、扩展权限、Windows LAPS 架构与 AD 场景、UserAccountControl；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/appendix-c--protected-accounts-and-groups-in-active-directory",
+    "https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-technical-reference",
+    "https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-scenarios-windows-server-active-directory",
+    "https://learn.microsoft.com/en-us/windows/win32/adschema/r-ds-replication-get-changes",
+    "https://learn.microsoft.com/en-us/windows/win32/adschema/r-ds-replication-get-changes-all",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/useraccountcontrol-manipulate-account-properties"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

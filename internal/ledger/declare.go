@@ -45,18 +45,37 @@ type DeclaredFact struct {
 	Confidence          string                   `json:"confidence"`
 	ClaimForm           string                   `json:"claim_form,omitempty"`
 	Severity            string                   `json:"severity,omitempty"`
+	SeverityBasis       string                   `json:"severity_basis,omitempty"`
 	SourceRef           string                   `json:"source_ref"`
 	Proof               string                   `json:"proof"`
 	Tags                []string                 `json:"tags"`
 	Outcome             string                   `json:"outcome"`
 
-	EvidenceRaw   json.RawMessage                      `json:"evidence"`
-	Evidence      []string                             `json:"-"`
-	From          map[string]string                    `json:"-"`
-	Conditions    map[string]*model.EvidenceConditions `json:"-"`
-	Refs          []model.Ref                          `json:"-"`
-	Invocation    *model.DeclarationInvocation         `json:"-"`
-	DeclaredByRun string                               `json:"-"`
+	EvidenceRaw      json.RawMessage                      `json:"evidence"`
+	Evidence         []string                             `json:"-"`
+	From             map[string]string                    `json:"-"`
+	Conditions       map[string]*model.EvidenceConditions `json:"-"`
+	Refs             []model.Ref                          `json:"-"`
+	Invocation       *model.DeclarationInvocation         `json:"-"`
+	DeclaredByRun    string                               `json:"-"`
+	severitySet      bool
+	severityBasisSet bool
+}
+
+func (df *DeclaredFact) UnmarshalJSON(data []byte) error {
+	type plain DeclaredFact
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*df = DeclaredFact(decoded)
+	_, df.severitySet = fields["severity"]
+	_, df.severityBasisSet = fields["severity_basis"]
+	return nil
 }
 
 type EvidenceRef struct {
@@ -323,13 +342,27 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 		df.Location = fmt.Sprintf(".saker/facts.jsonl#bytes=%d-%d", consumed-n, consumed)
 		df.DeclarationID = strings.TrimSpace(df.DeclarationID)
 		df.ExecutionContextRef = strings.TrimSpace(df.ExecutionContextRef)
-		if raw := strings.TrimSpace(df.Severity); raw != "" {
-			df.Severity = model.NormalizeSeverity(raw)
-			if df.Severity == "" {
-				d.Warnings = append(d.Warnings, fmt.Sprintf(
-					"事实「%s」的 severity %q 不在 critical|high|medium|low 内，已忽略等级，事实本身保留",
-					clipRunes(df.Title, 80), clipRunes(raw, 40)))
-			}
+		rawSeverityField := df.Severity
+		rawSeverity := strings.TrimSpace(rawSeverityField)
+		df.Severity = model.NormalizeSeverity(rawSeverity)
+		if rawSeverity != "" && df.Severity == "" {
+			df.severitySet = false
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"事实「%s」的 severity %q 不在 critical|high|medium|low 内，已忽略等级，事实本身保留",
+				clipRunes(df.Title, 80), clipRunes(rawSeverity, 40)))
+		} else if rawSeverity == "" && rawSeverityField != "" {
+			df.severitySet = false
+		}
+		rawBasis := df.SeverityBasis
+		value, ok := model.NormalizeSeverityBasis(rawBasis)
+		df.SeverityBasis = value
+		if !ok {
+			df.severityBasisSet = false
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"事实「%s」的 severity_basis 超过 %d 字，已忽略该说明，事实与等级本身保留",
+				clipRunes(df.Title, 80), model.MaxSeverityBasisRunes))
+		} else if strings.TrimSpace(rawBasis) == "" && rawBasis != "" {
+			df.severityBasisSet = false
 		}
 		if df.ObservedAt != nil && df.ObservedAt.IsZero() {
 			df.ObservedAt = nil
@@ -352,13 +385,7 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 			identity = "ref\x00" + df.SourceRef
 		}
 		if idx, repeated := seen[identity]; repeated {
-			previous := d.Facts[idx]
-			if df.Confidence == "" {
-				df.Confidence = previous.Confidence
-			}
-			if df.Proof == "" {
-				df.Proof = previous.Proof
-			}
+			df = carryOmittedDeclarationFields(df, d.Facts[idx])
 			df.Offset = consumed - n
 			d.Facts[idx] = df
 			superseded[df.DeclarationID]++
@@ -390,6 +417,70 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 			supersededTotal, strings.Join(parts, "、")))
 	}
 	return d, nil
+}
+
+func evidenceDeclared(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed != "" && trimmed != "null"
+}
+
+func carryOmittedDeclarationFields(next, previous DeclaredFact) DeclaredFact {
+	if !evidenceDeclared(next.EvidenceRaw) {
+		next.EvidenceRaw = previous.EvidenceRaw
+		next.Evidence = cloneList(previous.Evidence)
+		next.From = cloneStringMap(previous.From)
+		next.Conditions = cloneConditionsMap(previous.Conditions)
+	}
+	next.Refs = mergeRefs(previous.Refs, next.Refs)
+	if next.ClaimForm == "" {
+		next.ClaimForm = previous.ClaimForm
+	}
+	if next.ObservedAt == nil {
+		next.ObservedAt = cloneTime(previous.ObservedAt)
+	}
+	if next.EffectiveAt == nil {
+		next.EffectiveAt = cloneTime(previous.EffectiveAt)
+	}
+	if !next.severitySet && next.Severity == "" {
+		next.Severity = previous.Severity
+		next.severitySet = previous.severitySet
+	}
+	if !next.severityBasisSet && next.SeverityBasis == "" {
+		next.SeverityBasis = previous.SeverityBasis
+		next.severityBasisSet = previous.severityBasisSet
+	}
+	if next.Confidence == "" {
+		next.Confidence = previous.Confidence
+	}
+	if next.Proof == "" {
+		next.Proof = previous.Proof
+	}
+	if next.SourceRef == "" {
+		next.SourceRef = previous.SourceRef
+	}
+	return next
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneConditionsMap(in map[string]*model.EvidenceConditions) map[string]*model.EvidenceConditions {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]*model.EvidenceConditions, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 const (

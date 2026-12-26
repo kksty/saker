@@ -1,0 +1,21 @@
+{
+  "id": "kb105",
+  "title": "ADCS 模板利用的写入边界：只读请求与 ESC4 改写",
+  "description": "枚举到可利用证书模板后，在只读 ESC1–3 分支与 ESC4 模板改写之间取舍时查这条；请求证书和改写域内模板是两类风险，后者会把域置于持续可滥用状态。",
+  "detail": "按对域状态的影响把 ADCS 分支分开：ESC1/2/3 依托既有模板配置提交证书请求，主要副作用是签发一张证书；ESC4 是写权限滥用，需要改模板对应的 AD 对象属性（如 msPKI-Certificate-Name-Flag、pKIExtendedKeyUsage、msPKI-Certificate-Application-Policy、msPKI-Enrollment-Flag）把它改成可利用配置，是域级持久化改动。\n分流：枚举给出每个命中模板的 ESC 类别与 CA；只有枚举确实产生某类事实时才走对应分支，没命中就不试。广度扫描或自动规划默认只跑只读（ESC1–3）分支；ESC4 应作为显式选择，而不是清扫时顺带。目标只是拿管理员证书时，先走已存在且可请求的路径。\nESC4 的边界：确认对模板对象有写权限且枚举命中 esc4，并接受「若操作中断，模板保持可利用」的风险。写前记录原值并保留可恢复备份；有快照/回滚能力的实验环境优先。写后要回读关键属性确认生效，不能只信 LDAP 写入的成功回显；证书请求失败时先恢复模板再排查。清理阶段必须恢复原配置并回读验证（例如确认 msPKI-Certificate-Name-Flag 已不再是允许指定 SAN 的危险值），不能只看清理命令退出码；清理失败时保留备份并明确标记模板仍可利用。\n假的阳性与坑：模板名命中 ESC4 不等于已经拿到域管，需要证书请求成功、能用于认证并实际获得目标权限；已签发证书的撤销与模板修复是两件事。同一模板可能被标成多个 ESC（如 Any Purpose 模板可同时满足 ESC2/ESC3），按事实分支会多次尝试，这是预期而非重复漏洞；不要把标签数当漏洞数。遇到证书请求成功但认证失败，先查证书用途、CA 信任链与映射，再回到模板判断。\n回退：没有写权限、无法备份/回读或没有回滚窗口时，只报告 ESC4 配置弱点，不改模板。",
+  "applicability": "适用于已拿到 ADCS 模板枚举结果、且测试窗口允许（或明确禁止）修改域对象的 AD 环境。若只做只读评估、模板未命中 ESC4、对模板对象没有写权限、不能备份回读，或无法确认操作中断后的恢复责任，则不要改写模板。不同 Windows Server/ADCS 版本及 certipy/Certify 版本对 ESC 的标注与属性默认值有差异，以现场读回为准。",
+  "commands": [
+    "Get-ADObject -Identity '<TEMPLATE_DN>' -Properties msPKI-Certificate-Name-Flag,pKIExtendedKeyUsage,msPKI-Certificate-Application-Policy,msPKI-Enrollment-Flag"
+  ],
+  "tags": ["ad", "adcs", "privesc"],
+  "aliases": ["ESC4", "ADCS 模板修改", "证书模板利用", "certipy template", "ADCS 写入风险", "certificate template persistence"],
+  "source": "提炼改写自 Apache Caldera 官方 Stockpile 插件的 ADCS adversary profiles 与 ESC4 ability（Apache-2.0）；作者归纳",
+  "source_refs": [
+    "https://raw.githubusercontent.com/mitre/stockpile/551d239579eb45ed59dcf438b14d2f8142f598b5/data/adversaries/0e985571-e632-4273-a734-081df60cab4f.yml",
+    "https://raw.githubusercontent.com/mitre/stockpile/551d239579eb45ed59dcf438b14d2f8142f598b5/data/adversaries/69c7eccd-9858-491f-a12a-df535b4a911c.yml",
+    "https://raw.githubusercontent.com/mitre/stockpile/551d239579eb45ed59dcf438b14d2f8142f598b5/data/abilities/privilege-escalation/f33a18f2-2e34-4431-856f-dafe447bdedc.yml"
+  ],
+  "license": "Apache-2.0",
+  "created_at": "2026-12-26T07:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
+}

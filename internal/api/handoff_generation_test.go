@@ -52,8 +52,14 @@ func TestHandoffRecordsTheReplacedRunsGeneration(t *testing.T) {
 	if h.FromGeneration != src.Generation {
 		t.Fatalf("saved handoff source generation = %d, want %d", h.FromGeneration, src.Generation)
 	}
+	if h.FromGeneration+1 != h.ToGeneration {
+		t.Fatalf("handoff generations = %d -> %d, want a monotonic successor", h.FromGeneration, h.ToGeneration)
+	}
 	if h.ToGeneration != next.Generation {
 		t.Fatalf("saved handoff target generation = %d, want the successor run's generation %d", h.ToGeneration, next.Generation)
+	}
+	if next.Generation != src.Generation+1 {
+		t.Fatalf("successor generation = %d, want %d", next.Generation, src.Generation+1)
 	}
 	section := handoffHistorySection(st.Snapshot(), model.Intent{ID: in.ID, Attempts: next.Generation}, h)
 	want := fmt.Sprintf("来源代次 %d → 接班代次 %d", src.Generation, next.Generation)

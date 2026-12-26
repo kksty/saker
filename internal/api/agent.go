@@ -375,10 +375,14 @@ func (s *Server) agentSelf(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) participantOf(in model.Intent, run model.Run) participantView {
+	generation := in.Attempts
+	if run.ID != "" {
+		generation = run.Generation
+	}
 	v := participantView{
 		ID: collab.ParticipantID(in.ID), Kind: "intent", IntentID: in.ID,
 		Address: collab.ParticipantID(in.ID), Session: s.liveSession(in),
-		Title: in.Title, Status: in.Status, Generation: in.Attempts,
+		Title: in.Title, Status: in.Status, Generation: generation,
 		RunID: in.RunID, Profile: in.Profile, HandoffVersion: in.HandoffVersion,
 	}
 	if run.ID != "" {
@@ -569,9 +573,10 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if req.ToGeneration != 0 && req.ToGeneration != target.Attempts {
+	targetGeneration := currentDispatchGeneration(target, s.Store.Runs())
+	if req.ToGeneration != 0 && req.ToGeneration != targetGeneration {
 		writeErr(w, http.StatusConflict,
-			fmt.Sprintf("目标已换代（请求 %d，当前 %d）：旧 run 不能给新 holder 投递", req.ToGeneration, target.Attempts))
+			fmt.Sprintf("目标已换代（请求 %d，当前 %d）：旧 run 不能给新 holder 投递", req.ToGeneration, targetGeneration))
 		return
 	}
 	switch target.Status {
@@ -634,6 +639,7 @@ type factView struct {
 	ProofState            string              `json:"proof_state"`
 	Withdrawn             bool                `json:"withdrawn"`
 	Severity              string              `json:"severity,omitempty"`
+	SeverityBasis         string              `json:"severity_basis,omitempty"`
 	SourceRef             string              `json:"source_ref,omitempty"`
 	EvidenceIDs           []string            `json:"evidence_ids,omitempty"`
 	Evidence              int                 `json:"evidence"`
@@ -778,7 +784,7 @@ func toFactView(f model.Fact) factView {
 		EffectiveAt: f.EffectiveAt, Withheld: f.Withheld,
 		Summary: f.Summary, DeclaredConfidence: f.DeclaredConfidence, ClaimForm: f.ClaimForm, Origin: f.Origin,
 		Proof: f.Proof, ConfidenceState: f.ConfidenceState(), ProofState: f.ProofState(),
-		Withdrawn: f.Withdrawn(), Severity: f.Severity, SourceRef: f.SourceRef,
+		Withdrawn: f.Withdrawn(), Severity: f.Severity, SeverityBasis: f.SeverityBasis, SourceRef: f.SourceRef,
 		EvidenceIDs: f.EvidenceIDs,
 		Evidence:    readout.Evidence, DeclaredEvidence: readout.DeclaredEvidence,
 		DeclaredEvidencePaths: readout.DeclaredEvidencePaths,

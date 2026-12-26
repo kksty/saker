@@ -1,0 +1,23 @@
+{
+  "id": "kb106",
+  "title": "云身份的生效路径：信任、权限与资源策略",
+  "description": "拿到云凭据、看到策略里的 Allow，或刚改完策略后，需要判断当前到底能做什么、能否成为目标身份时查这条；不要把单条 Allow 或一次 API 成功当成已生效权限。",
+  "detail": "先把「谁能成为或调用它」与「成为后能做什么」拆开：前者由角色信任策略、资源型策略/服务主体条件决定；后者由身份权限策略叠加会话策略、权限边界、组织策略（如 SCP）与显式拒绝决定。看到 Action 为 * 的 Allow 只说明其中一层；令牌是否属于该角色、有没有被会话策略裁剪、是否被边界或显式拒绝挡住，都要另查。\n先确认当前生效主体：用平台的身份查询接口判断是用户、assumed-role、实例角色还是服务账号，而不是只看配置文件里是哪把 key。临时凭据与长期凭据的权限可能不同；同一角色经不同路径 AssumeRole 得到的会话也可能受不同会话策略限制。\n枚举有边界：GCP 的 testIamPermissions 只回答「我提交的那批权限里哪些被授予」，不是全量清单；缺项可能是没提交，结果也受调用者自身权限限制；数据访问审计默认可能未开，枚举动作未必留痕。权限清单应来自可测试权限全集并随平台版本更新，不能把一次空结果写成「无权限」。\n验证生效：给外部账号加 AssumeRole 信任、给 Lambda 加 Invoke 资源权限、改登录口令或新建 access key，这些 API 成功只证明有写权限，不证明新路径可用。要用目标主体实际尝试最终动作，并核对回读的策略；二者不一致时以实测为准，再查条件键（如 aws:PrincipalOrgID、ExternalId、来源账号）、边界与显式 Deny。凭据面也要分开：登录口令、访问密钥、临时令牌、角色会话是不同凭据，改一个不等于收回另一个，清理要逐个覆盖。\n常见假阳性：把资源策略里的 Allow 当作身份权限已足够（跨账号时通常还要看调用方一侧与合并规则）、把角色权限当作可 Assume 权限、把枚举返回空当作无权限、把一次策略修改成功当作已接管目标身份。若无法回读或实测，只写「策略显示可能」，不要写成已获得权限。",
+  "applicability": "适用于有独立控制面策略层的云（AWS IAM/STS、GCP IAM、Azure RBAC/Entra 等），且至少能读策略或尝试最终动作。没有策略读权限和可验证动作时，只能保留假设与缺口；不同云的策略合并、信任与条件语义不同，不要跨平台照搬；单次 API 成功不构成持久权限的证明。",
+  "commands": [
+    "aws sts get-caller-identity --profile <PROFILE>"
+  ],
+  "tags": ["cloud", "iam", "auth"],
+  "aliases": ["IAM 信任策略", "AssumeRole 权限", "effective permissions", "testIamPermissions", "资源策略", "云权限枚举", "cloud privilege escalation", "权限边界"],
+  "source": "提炼改写自 Datadog Stratus Red Team 的 IAM/STS 与 GCP 权限枚举技术文档（Apache-2.0）；作者归纳",
+  "source_refs": [
+    "https://raw.githubusercontent.com/DataDog/stratus-red-team/2b63bed6d0d976b03e5124011ac9d53a9e6ecdf2/docs/attack-techniques/AWS/aws.persistence.iam-backdoor-role.md",
+    "https://raw.githubusercontent.com/DataDog/stratus-red-team/2b63bed6d0d976b03e5124011ac9d53a9e6ecdf2/docs/attack-techniques/AWS/aws.persistence.lambda-backdoor-function.md",
+    "https://raw.githubusercontent.com/DataDog/stratus-red-team/2b63bed6d0d976b03e5124011ac9d53a9e6ecdf2/docs/attack-techniques/GCP/gcp.discovery.enumerate-permissions.md",
+    "https://raw.githubusercontent.com/DataDog/stratus-red-team/2b63bed6d0d976b03e5124011ac9d53a9e6ecdf2/docs/attack-techniques/AWS/aws.privilege-escalation.iam-update-user-login-profile.md",
+    "https://raw.githubusercontent.com/DataDog/stratus-red-team/2b63bed6d0d976b03e5124011ac9d53a9e6ecdf2/docs/attack-techniques/AWS/aws.persistence.iam-backdoor-user.md"
+  ],
+  "license": "Apache-2.0",
+  "created_at": "2026-12-26T07:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
+}

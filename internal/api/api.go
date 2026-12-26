@@ -1917,17 +1917,6 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 	if inputErr != nil {
 		log.Printf("run %s: 发布输入快照失败：%v", runID, inputErr)
 	}
-	if s.KBDir != "" {
-		var err error
-		if s.KB != nil {
-			err = s.KB.CopyTo(filepath.Join(workDir, ".saker", "kb"))
-		} else {
-			err = kb.CopyTo(s.KBDir, filepath.Join(workDir, ".saker", "kb"))
-		}
-		if err != nil {
-			log.Printf("run %s: 复制知识库失败：%v", runID, err)
-		}
-	}
 	handoffAuth := handoffAuthorization{Briefing: brief, CaseRoot: s.CaseRoot}
 	if s.Project != nil {
 		handoffAuth.BriefRevision = s.Project.BriefRevision()
@@ -2048,9 +2037,13 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		}
 	}
 	if s.Collab != nil && s.Project != nil {
+		identityGeneration := in.Attempts
+		if run, ok := s.Store.GetRun(runID); ok {
+			identityGeneration = run.Generation
+		}
 		ident, ierr := s.Collab.Issue(collab.Identity{
 			ProjectID: s.Project.ID, ParticipantID: collab.ParticipantID(in.ID),
-			IntentID: in.ID, RunID: runID, Generation: in.Attempts, APIBase: s.APIBase,
+			IntentID: in.ID, RunID: runID, Generation: identityGeneration, APIBase: s.APIBase,
 		})
 		if ierr != nil {
 			s.finish(runID, in.ID, model.RunFailed, "协作身份："+ierr.Error(), executor.Result{}, 0)
@@ -2078,7 +2071,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 			boundSession = info.Session
 		}
 	}
-	_ = aopexec.BindSession(workDir, runID, boundSession)
+	_ = aopexec.BindSessionForStart(workDir, runID, boundSession)
 	res, runErr := s.Exec.Run(ctx, executor.Request{
 		IntentID:   in.ID,
 		Prompt:     prompt,
@@ -2109,6 +2102,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		s.noteSessionActivity(runID, ev)
 		s.noteRunSessionHealth(runID, ev)
 		if strings.TrimSpace(ev.ParentSessionID) != "" {
+			stopLine.observeChild(ev)
 			observeChild(ev)
 			s.Store.TouchRunEvent(runID, time.Now())
 			return

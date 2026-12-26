@@ -74,6 +74,7 @@ function factSignature(f: Fact): string {
     f.withdrawn ?? false,
     f.declared_confidence ?? '',
     f.severity ?? '',
+    f.severity_basis ?? '',
     f.proof ?? '',
     f.entity_ref ?? '',
     f.origin ?? '',

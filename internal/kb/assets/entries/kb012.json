@@ -1,16 +1,36 @@
 {
   "id": "kb012",
-  "title": "Web 指纹：框架特征与版本判据",
-  "description": "需要从响应特征判断 CMS、框架或中间件及其版本时查这条",
-  "detail": "框架指纹：Whitelabel Error Page 与 /actuator 指向 Spring Boot；Tomcat 报错页含 Apache Tomcat 版本；cookie 名区分语言栈，JSESSIONID 为 Java、PHPSESSID 为 PHP、ASP.NET_SessionId 为 IIS 与 .NET；X-Powered-By: Express 为 Node。静态路径：/wp-content 与 /wp-includes 为 WordPress；/sites/default/files 为 Drupal；Joomla 常见 /components/ 路径；/_next/static 为 Next.js。版本来源：Server 与 X-Powered-By 头、HTML 的 generator meta、报错页原文；favicon 的 mmh3 哈希可在资产测绘中反查同源系统，证书 SAN 列出同一主体的域名。判据：版本必须取自 banner 或报错页原文，插件规则会误判；同一 CVE 的小版本区间不同，映射前先核对。回退：Server 头可被改写或删除，404 页样式、JS 报错、接口返回的 JSON 结构更难伪装。坑：CDN 会覆盖 Server 头，源站与边缘指纹可能不一致。",
-  "commands": [
-    "curl -sI https://T/",
-    "curl -s https://T/ | grep -iE 'generator|wp-content'"
-  ],
+  "title": "版本归因：把 banner 当线索而不是事实",
+  "description": "从 Server/X-Powered-By、页面 generator、静态资源 hash 或扫描器结果得到版本、准备匹配 CVE 时查这条：先确认证据属于哪一跳、哪个组件，再决定是否值得验证。",
+  "detail": "先问“谁的版本”：Server 是可选响应头（RFC 9110：origin server MAY 生成），可被删除、改写，或被 CDN/代理覆盖；它描述的是响应这一跳，不一定是跑漏洞代码的源站。X-Powered-By、generator meta、favicon、Cookie 名（JSESSIONID、PHPSESSID、ASP.NET_SessionId 等）能提示语言或框架栈，但版本精度低、可被定制或伪造。先确认响应来自边缘还是源站（看 Via/X-Cache 等边缘痕迹、证书 SAN、直连源站是否可达），否则再准的 banner 也可能对错对象。\n证据可信度大致为：构建产物、依赖清单、包元数据、静态资源版本 hash > 由框架生成的报错页或默认页 > 响应头产品名 > 通用指纹启发式。任何单一信号都只算线索；至少用两个独立证据交叉（例如静态资源 hash 与报错页/接口 JSON 结构一致）。把“同一软件栈”当“同一小版本”常不成立，尤其微服务、多实例、灰度发布下。\n面向可利用性：先锁定“负责该路径的组件与版本”，而非整个技术栈，再查该版本的安全公告与配置前提；版本命中只是入口，不等于可利用。同一 CVE 在不同分支、补丁版本或供应商 backport 的修复状态可能不同；发行版包常回移补丁而版本号不变，需查供应商公告、构建号或元数据。\n容易误判：Server: nginx 只代表前面的 Nginx，后端 Spring/Tomcat 版本在错误页、/actuator/info、静态资源或依赖文件里；CDN 会遮住源站；统一错误页可覆盖 404 样式；favicon 的 mmh3 相似度适合资产聚类，不是版本证明；“默认安装路径存在”常与具体小版本无关。\n失败与替代：版本无法钉死时，改为行为级验证（该版本特有的无害行为、错误信息、接口字段、静态资源内容差异）或按配置前提验证，不要硬套 CVE 区间。指纹冲突时，优先相信更接近代码执行路径、由应用自身生成且能被独立响应验证的证据。\n产出：把“已确认事实（证据 + 观察点）”“可能版本（区间）”“待验证前提”分开记录，交给公开 CVE 前提核验流程；不要把 banner 原样写进结论。",
+  "applicability": "适用于 Web、中间件、CMS、框架的指纹与版本归因，以及把扫描器版本结果交给 CVE 判断之前。不适用于：仅凭 favicon 聚类或证书 SAN 做版本结论；仅用来确认资产归属（那是资产测绘，不是版本证据）。CDN、反向代理、多实例/灰度、发行版 backport 场景下必须在结论里注明不确定性与证据来源；没有行为验证时不要断言具体小版本。",
   "tags": [
     "fingerprint",
+    "recon",
     "web"
   ],
-  "source": "笔记：netcraft recon-ng框架",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "Web 指纹",
+    "版本识别",
+    "中间件版本",
+    "banner",
+    "Server 头",
+    "X-Powered-By",
+    "技术栈识别",
+    "fingerprinting",
+    "favicon hash",
+    "CVE 匹配"
+  ],
+  "source": "OWASP WSTG v4.2 Fingerprint Web Server / Web Application Framework、RFC 9110；作者归纳",
+  "source_refs": [
+    "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/01-Information_Gathering/02-Fingerprint_Web_Server",
+    "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/01-Information_Gathering/08-Fingerprint_Web_Application_Framework",
+    "https://www.rfc-editor.org/rfc/rfc9110.html"
+  ],
+  "commands": [
+    "curl -sI https://T/ | grep -iE '^(server|x-powered-by|via|x-cache)'",
+    "curl -s https://T/ | grep -iE 'generator|wp-content|__next'"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

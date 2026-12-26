@@ -1013,6 +1013,39 @@ func TestCLIFactsDetailFactMetaMissingFieldsStayEmpty(t *testing.T) {
 	}
 }
 
+func TestCLIFactsDetailFactMetaSeverityBasisOnlyWhenRecorded(t *testing.T) {
+	without := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_no_basis", Severity: "high"}})
+	if strings.Contains(without, "severity_basis") {
+		t.Fatalf("fact without a basis emitted severity_basis: %s", without)
+	}
+	with := factMetaRecord(cliFact{Fact: model.Fact{
+		ID: "f_basis", Severity: "high", SeverityBasis: "scanner: template #42",
+	}})
+	if got := cliFieldValue(with, "severity_basis"); got != "scanner: template #42" {
+		t.Fatalf("severity_basis = %q", got)
+	}
+	if !strings.Contains(with, "\tseverity=high\tseverity_basis=scanner: template #42\ttags=") {
+		t.Fatalf("severity_basis is not next to severity: %s", with)
+	}
+
+	exact := strings.Repeat("甲", cliTextRunes)
+	exactLine := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_basis_exact", SeverityBasis: exact}})
+	if got := cliFieldValue(exactLine, "severity_basis"); got != exact {
+		t.Fatalf("400-rune basis was altered: got %d runes", utf8.RuneCountInString(got))
+	}
+	if cliHasField(exactLine, "severity_basis_truncated") {
+		t.Fatalf("exact-limit basis was marked truncated: %s", exactLine)
+	}
+	over := strings.Repeat("甲", cliTextRunes+1)
+	overLine := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_basis_over", SeverityBasis: over}})
+	if n := utf8.RuneCountInString(cliFieldValue(overLine, "severity_basis")); n != cliTextRunes {
+		t.Fatalf("over-long basis = %d runes, want %d", n, cliTextRunes)
+	}
+	if got := cliFieldValue(overLine, "severity_basis_truncated"); got != "true" {
+		t.Fatalf("over-long basis severity_basis_truncated = %q, want true", got)
+	}
+}
+
 func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	exact := strings.Repeat("甲", cliTextRunes)
 	exactLine := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_400", Summary: exact}})

@@ -16,6 +16,11 @@ test('the graph node panel renders the fact grade', () => {
   assert.match(panel, /未标注/)
 })
 
+test('the graph node panel renders the severity basis beside the grade when one is recorded', () => {
+  assert.match(panel, /\{fact\.severity_basis && \([\s\S]{0,200}label="等级依据"[\s\S]{0,200}fact\.severity_basis/)
+})
+
 test('the model cache treats the grade as a rebuild trigger', () => {
   assert.match(cache, /f\.severity \?\? ''/)
+  assert.match(cache, /f\.severity_basis \?\? ''/)
 })

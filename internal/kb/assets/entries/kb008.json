@@ -1,16 +1,35 @@
 {
   "id": "kb008",
-  "title": "Log4j2 受影响版本与 JNDI 特征",
-  "description": "看到 Java 应用记日志或需要核对 log4j-core 版本区间时查这条",
-  "detail": "受影响：log4j-core 2.0-beta9 至 2.14.1 受 CVE-2021-44228 影响；2.15.0 限制 JNDI 协议与目标，但非默认配置仍可绕过；2.16.0 移除 message lookup 并默认关闭 JNDI；2.17.0 修递归 lookup 造成的拒绝服务；2.17.1 修 JDBC Appender。语法：${jndi:ldap://host/a}、${jndi:rmi://}、${jndi:dns://}，可用 lower、env、sys、date 等查找器嵌套解析。注入面：任何进入日志的字符串，包括 User-Agent、X-Api-Version、X-Forwarded-For、登录用户名、JSON 字段与上传文件名。JDK 限制：RMI 远程 codebase 自 8u121 默认禁用，LDAP 自 8u191、11.0.1 默认禁用，之后需本地 factory 或由 LDAP 返回序列化数据。坑：log4j 1.x 不受此漏洞影响；api 与 core 版本可能不一致，以 core 为准；shaded jar 需在 BOOT-INF/lib 内查。判据：只有 HTTP 回调没有 DNS，说明走 http 协议查找；完全无回调先怀疑该字段未进日志。",
+  "title": "Log4j2 查找/JNDI：命中日志面与出网链路的判别",
+  "description": "Java 应用可能使用 log4j-core，或响应、日志中出现 ${jndi: 与仅 DNS/LDAP 回调时查这条：先证明字符串进入被求值的日志路径，再判断 JNDI 链是否成立。",
+  "detail": "版本与组件：CVE-2021-44228 影响 log4j-core 2.0-beta9 至 2.14.1（2.x 主线；Apache 安全页也列 2.12.2/2.3.1 等修复分支）；2.15.0 对 44228 的修复不完整，CVE-2021-45046 证明在非默认 Pattern/MDC 配置下仍可利用，2.16.0 移除消息查找并默认禁用 JNDI；CVE-2021-45105（递归 lookup 的 DoS）到 2.17.0 修复。CVE-2021-44832 是 JDBC Appender 在配置可控前提下的问题：NVD 记录修复于 2.17.1（另有 2.12.4/2.3.2），而截至 2026-12-26 本次抓取的 Apache 安全页 fixed 行写 2.17.0，升级时按分支发布说明核对。以实际加载的 log4j-core 为准，log4j-api 只是接口；shaded/嵌套 jar 要拆到应用实际加载的副本再判。\n触发条件不是“应用用了 Log4j”：字符串必须经过 Log4j 的消息/ThreadContext lookup 求值路径，且日志级别与配置允许该字段被记录。候选面是进入日志的用户可控值：UA、Referer、X-Forwarded-For、登录名、请求参数、JSON 字段、异常消息、上传文件名；但字段未记录、被脱敏、被过滤或日志级别未开时不会触发。无回调时先确认该字段确实进日志（用可观察的正常日志或旁路），再怀疑版本、求值或出网。\n回调解读：DNS/LDAP/RMI/HTTP 回调只证明目标解析了 lookup 并发起连接，不等于代码执行。执行取决于 JNDI 目标类型与 JDK：RMI/COS Naming 的远程 codebase 自 8u121 起默认关闭；LDAP 远程 codebase 在 8u191/11.0.1 起默认关闭（2018-10 的 JNDI 修复）。高版本 JDK 通常需要本地 factory，或由 LDAP 返回可反序列化数据触发二次链。目标不出网时所有远程回调路线都不成立，可转而寻找可被 lookup 读取并回显到日志/响应的本地属性，但不要为此强行判定 RCE。\n回连方法：准备自己控制的 DNS/HTTP/LDAP/RMI 端点，先用最简、低噪声的 lookup 验证 DNS/HTTP 可达，确认后再搭对应 JNDI 服务。WAF 可能拦截 ${jndi: 明文，可先确认该字段是否在别处（Header/JSON）落日志，或嵌套查找器能否绕过；但换编码只是传输层，不是成功标准。用 DNS 外带时，出站 DNS 可能经代理或内网解析器，回调源 IP 不一定是目标。\n失败与边界：只有 DNS 而无后续，多为远端加载或 gadget 不成立、目标不出网、被过滤；完全无回调，多为字段没进日志、版本已修、lookup 被关或出网阻断。不要用“<=2.14.1”一刀切，2.15.0 要按 45046 的非默认前提判；也不要把它与其它日志组件（log4net、log4cxx、Log4j 1.x）的问题混为一谈。",
+  "applicability": "适用于运行 Java 且依赖 log4j-core 的应用，尤其是用户可控输入进入日志、或观察到 JNDI 回连的场景。不适用于：未使用 log4j-core、已升级到修复版本、消息查找被禁用且无其它 lookup 面、或 JDK 已阻断远程加载且没有本地 gadget 的情况。2.15.0 仅在特定非默认配置下受 CVE-2021-45046 影响；版本边界与修复分支以 Apache 安全页及各分支发布说明为准，CVE-2021-44832 的 fixed 行在本次抓取中存在页面不一致。",
+  "tags": [
+    "log4j2",
+    "jndi",
+    "java"
+  ],
+  "aliases": [
+    "Log4Shell",
+    "CVE-2021-44228",
+    "Log4j2",
+    "JNDI 注入",
+    "JNDI lookup",
+    "log4j-core",
+    "CVE-2021-45046",
+    "CVE-2021-44832"
+  ],
+  "source": "Apache Log4j 2 安全页、Oracle JDK 8u121 发布说明、Oracle 2018-10 CPU / NVD；作者归纳",
+  "source_refs": [
+    "https://logging.apache.org/log4j/2.x/security.html",
+    "https://www.oracle.com/java/technologies/javase/8u121-relnotes.html",
+    "https://www.oracle.com/security-alerts/cpuoct2018.html",
+    "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2021-44832"
+  ],
   "commands": [
     "unzip -l app.war | grep -iE 'log4j-(core|api)'",
-    "grep -r 'log4j2.enableJndi' /opt/app/conf 2>/dev/null"
+    "java -version"
   ],
-  "tags": [
-    "log4j",
-    "cve"
-  ],
-  "source": "笔记：Log4j2",
-  "created_at": "2026-11-02T00:00:00Z"
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

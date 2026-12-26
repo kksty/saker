@@ -116,6 +116,7 @@ func (s *Store) SaveHandoff(intentID string, expectedVersion int, h model.Handof
 			break
 		}
 	}
+	h.ToGeneration = s.nextRunGenerationLocked(in.ID, in.Attempts)
 	in.HandoffVersion = h.Version
 	in.Handoff = &h
 	if h.ToProfile != "" {

@@ -1,17 +1,38 @@
 {
   "id": "kb004",
-  "title": "Java 反序列化：魔术字节与依赖链",
-  "description": "请求里出现 Java 序列化特征，需要判断入口、可用链与 JDK 限制时查这条",
-  "detail": "魔术字节：Java 原生序列化为 AC ED 00 05，Base64 前缀 rO0AB，Content-Type 常为 application/x-java-serialized-object；Hessian 2.0 二进制以 48 02 00 开头。依赖决定链：commons-collections 3.1 可用 CC1、CC3、CC5、CC6；CVE-2015-6420 在 3.2.2 修复后这些链多失效，改用 collections4 的 CC2、CC4 或 CommonsBeanutils；Spring 环境看 spring-core 版本配 Spring1、Spring2；只有 JDK 原生类时可用的链极少。JNDI 限制：RMI 远程 codebase 自 8u121 默认禁用，LDAP 与 IMS 自 8u191、11.0.1 默认禁用，之后需本地 factory 或由 LDAP 返回序列化数据触发二次反序列化。其他入口：XMLDecoder、Hessian、Fastjson autoType。坑：payload 可能被 Base64 或 gzip 包裹；WAF 拦 rO0AB 明文；classpath 缺类报 ClassNotFound，换链而不是换编码。判据：只有 DNS 回调无命令执行，多半是 gadget 类缺失、版本不匹配或远程加载被 JDK 拦截。",
-  "commands": [
-    "unzip -l app.jar | grep -E 'commons-collections|spring-core|fastjson'",
-    "java -version"
-  ],
+  "title": "Java 反序列化：先证入口，再按类路径与 JDK 选链",
+  "description": "看到 Java 序列化流/Base64、Hessian、XMLDecoder 或 JSON 多态类型，或有回调但没命令执行时查这条：先确认哪段数据被反序列化，再选与类路径和 JDK 匹配的链。",
+  "detail": "入口识别：原生 Java 序列化常见 AC ED 00 05（Base64 前缀 rO0AB），也常被 Base64、gzip 或自定义协议头包裹；Hessian、XMLDecoder、XStream、Fastjson/Jackson 多态类型、JNDI 查找是不同入口，别用同一 payload 硬打。先找“用户可控数据进入类型解析/反序列化调用”的边界：RPC 参数、Cookie/Token、上传的序列化文件、MQ 消息、缓存、JSON 字段。看到魔术字节只说明形态，不说明服务端一定会反序列化。\n证明“处理发生”与“能执行命令”要分开：用无副作用的回连（DNS/HTTP/RMI 监听）或可观察行为证明数据被解析；只有 DNS 回调而无执行，常见原因是 gadget 类不在 classpath 或版本不匹配、JDK 拦截远程加载、出网受限、过滤规则拦截，不应直接判定入口无效。反过来无回调也可能只是目标不出网，应换本地可观察副作用（日志、响应差异、文件写入）或先确认出网条件。\n选链由依赖决定，不由 payload 名称决定：先拿到应用实际类路径（jar/war 的 BOOT-INF/lib、WEB-INF/lib、lib 目录、容器镜像层；shaded/fat jar 要拆开看；同一库可能有多份）。确认依赖坐标与 JDK 版本后再挑链；Commons Collections 等 gadget 的可用性随版本变化。不要背“某版本就有某链”：应用自带依赖、类加载器、模块系统和 Java 版本都会改变结果。只有 JDK 原生类时可用链显著受限，优先找应用自有 gadget 或换入口。\nJNDI 分支：RMI/COS Naming 的远程 codebase 自 8u121 起默认禁用；LDAP 远程 codebase 在后续 JDK 更新（8u191/11.0.1 起，2018-10 的 JNDI 修复）也默认关闭。高于这些版本的 JDK 通常不能靠“远程加载工厂类”直接 RCE，需要本地 factory 或让 LDAP 返回反序列化数据触发二次反序列化；以目标 JDK 版本与实测为准。链路走 JNDI 时，先判断目标 JDK 与出网，再决定是否继续。\n过滤与 WAF：JEP 290（Java 9；Java 8 自 8u121 起有 backport）允许 jdk.serialFilter / ObjectInputFilter 白名单，命中会抛 InvalidClassException。看到这类错误说明过滤生效，应换未被禁的入口或类，而不是继续换编码。WAF 拦明文 rO0AB 时可确认是否仅检查首字节/解码层；换编码只解决传输层，不解决类路径。\n卡住时：从错误、时序和依赖清单反推类路径与加载的类；从“只有回调”转向确认哪个类被加载；公开链都失败时，优先找应用自定义 readObject/readResolve/finalize 或 JSON 多态入口，而不是无限换 ysoserial 链。",
+  "applicability": "适用于 Java 应用中存在用户可控数据进入 ObjectInputStream/readObject、Hessian、XMLDecoder、XStream、Fastjson/Jackson 多态类型或 JNDI 查找的场景。不适用于：只做普通 JSON POJO 映射（无多态类型解析）、已启用严格 ObjectInputFilter 且无可用类的场景、无法确认任何反序列化入口的纯指纹。JDK 远程 codebase 行为取决于具体版本、安全更新及是否显式放开系统属性；8u121 的 RMI/COS Naming 与 8u191/11.0.1 的 LDAP 结论需按目标版本核对。",
   "tags": [
     "java",
-    "deser",
-    "cve"
+    "deserialization",
+    "jndi"
   ],
-  "source": "笔记：反序列化漏洞",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "Java 反序列化",
+    "反序列化漏洞",
+    "ysoserial",
+    "ObjectInputStream",
+    "JNDI 注入",
+    "JNDI injection",
+    "readObject",
+    "gadget chain",
+    "Hessian",
+    "Fastjson autoType"
+  ],
+  "source": "OWASP Deserialization Cheat Sheet、Oracle JDK 8u121 发布说明、OpenJDK JEP 290、Oracle 2018-10 CPU / NVD CVE-2018-3149；作者归纳",
+  "source_refs": [
+    "https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html",
+    "https://www.oracle.com/java/technologies/javase/8u121-relnotes.html",
+    "https://openjdk.org/jeps/290",
+    "https://www.oracle.com/security-alerts/cpuoct2018.html",
+    "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2018-3149"
+  ],
+  "commands": [
+    "java -version",
+    "unzip -l app.jar | grep -E 'commons-collections|spring-core|fastjson|hessian|log4j-core'"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

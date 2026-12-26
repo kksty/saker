@@ -139,7 +139,7 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 				continue
 			}
 			conditionsByRel[rel] = df.Conditions[rel]
-			id, err := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, df.From[rel], df.Conditions[rel])
+			id, err := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, df.From[rel], df.Conditions[rel], nil)
 			if err != nil {
 				if errors.Is(err, errEvidenceStorage) {
 					committed = false
@@ -186,10 +186,13 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 	}
 
 	for _, df := range facts {
-		ids := make([]string, 0, len(df.Evidence))
-		for _, rel := range df.Evidence {
-			if id, ok := byRel[rel]; ok {
-				ids = append(ids, id)
+		var ids []string
+		if evidenceDeclared(df.EvidenceRaw) {
+			ids = make([]string, 0, len(df.Evidence))
+			for _, rel := range df.Evidence {
+				if id, ok := byRel[rel]; ok {
+					ids = append(ids, id)
+				}
 			}
 		}
 		if _, err := ApplyDeclaration(g.Store, intentID, runID, df, ids); err != nil {
@@ -328,7 +331,7 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 			omitted++
 			return nil
 		}
-		id, err := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, "", nil)
+		id, err := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, "", nil, nil)
 		if err != nil {
 			storageFailed = storageFailed || errors.Is(err, errEvidenceStorage)
 			warnings = append(warnings, fmt.Sprintf(
@@ -345,7 +348,7 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 	return names, warnings, storageFailed, omitted
 }
 
-func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from string, conditions *model.EvidenceConditions) (string, error) {
+func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from string, conditions *model.EvidenceConditions, guard *store.RunWriteGuard) (string, error) {
 	abs := filepath.Join(workDir, filepath.FromSlash(rel))
 	st, err := os.Stat(abs)
 	if err != nil {
@@ -362,7 +365,7 @@ func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from 
 		}
 		return "", fmt.Errorf("%w：无法保全原件：%w", errEvidenceStorage, err)
 	}
-	e, err := g.Store.AddEvidence(model.Evidence{
+	record := model.Evidence{
 		RunID:      runID,
 		IntentID:   intentID,
 		Name:       filepath.Base(abs),
@@ -373,7 +376,13 @@ func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from 
 		SourceURI:  evidence.OriginPath(caseRoot, abs),
 		From:       from,
 		Conditions: conditions,
-	})
+	}
+	var e model.Evidence
+	if guard != nil {
+		e, err = g.Store.AddEvidenceIfRunCurrent(*guard, record)
+	} else {
+		e, err = g.Store.AddEvidence(record)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", errEvidenceStorage, err)
 	}

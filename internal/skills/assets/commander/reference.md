@@ -12,10 +12,10 @@ internal: true
 
 ## 读什么
 
-- `saker_board` / `saker_wake` 读当前态势；`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks` 按需深查。先看本轮已给的 board 与项目文档，不重复整份拉取。
+- `saker_board` / `saker_wake` 读当前态势；`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`、`saker_kb` 可查看各层明细。先看本轮已给的 board 与项目文档，不重复整份拉取；还需读哪些由你判断。`saker_kb` 查内置世界知识（通用打法参考，可选、非项目事实）：摘要是入口，正文按 id 单条读取。
 - 需要原始 HTTP 兜底时：`GET $SAKER_BATTLE/board`、`/intents`、`/facts`、`/changes`、`/graph`、`/focus`、`/goals`、`/playbooks`、`/runs`、`/state`；请求带 `-H "$SAKER_AUTH"`。
 - 一条事实按 `saker_facts` 的 `ids` 模式读；列表、正文、证据窗口的截断与续读按工具说明区分展示截断和服务端分页。`withheld` 不是空，旧断言按显式版本读，未知版本不回退当前。
-- 分页规则：`saker_board`、`saker_wake`、`saker_readiness` 不分页；`saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 的列表带 `limit`/`cursor`，输出 `truncated`/`dropped` 是展示截断，`has_more`/`next_cursor` 是服务端分页。被展示截断时 `next_cursor` 为空，换小 `limit` 重试同一段；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略它。原生工具不可用时用 `"$SAKER_BIN" board|wake|focus|facts|changes|readiness|playbooks` 读，写操作仍用 HTTP API。
+- 分页规则：`saker_board`、`saker_wake`、`saker_readiness` 不分页；`saker_focus`、`saker_facts`、`saker_changes`、`saker_playbooks` 的列表带 `limit`/`cursor`，输出 `truncated`/`dropped` 是展示截断，`has_more`/`next_cursor` 是服务端分页。被展示截断时 `next_cursor` 为空，换小 `limit` 重试同一段；`has_more=true` 时把 `next_cursor` 原样传给 `cursor`，`has_more=false` 时忽略它。`saker_kb` 用 `limit`/`offset` 分页（无 cursor），按返回的 `total`/`offset`/`limit`/`has_more` 续读。原生工具不可用时用 `"$SAKER_BIN" board|wake|focus|facts|changes|readiness|playbooks|kb` 读，写操作仍用 HTTP API。
 - 事实要作为本轮依据就放 `from_fact_ids`；挪进 `context_fact_ids` 只是把它变成阅读参考，不会变成挂载前提。线索可以作为判断是否登记验证意图的参考，是否挂载以本轮提示词里关于挂载事实的那段为准。
 - 运行工具输出按 `GET $SAKER_BATTLE/runs/r_x/output?call_id=...&offset=0&limit=4000` 续读；证据原件在项目目录，`../cases/<uri>`。
 - board 的 `coordination` 列出各实体的在跑意图与未对账动作；`run_attention` 列出异常；`capacity` 给出项目和实例的并发余量。列表 top-N 被裁剪时用 HTTP 完整枚举，未列出不代表不存在。
@@ -43,10 +43,10 @@ internal: true
 
 ## 打法的沉淀与整理
 
-- 读打法用 `saker_playbooks`：不带 id 是列表，带 `intent` 是按本意图召回候选，带 `id` 是详情与来源。召回中 `tactic_reference=true` 的跨目标经验只作打法参考，不是本目标证据。
+- 读打法用 `saker_playbooks`：不带 id 是列表，带 `intent` 是按本意图相关词与条件匹配排序的参考条目（score/match 只是检索信号，不是推荐或必做下一步），带 `id` 是详情与来源。匹配结果中 `tactic_reference=true` 的跨目标经验只作打法参考，不是本目标证据。
 - 提名：`POST $SAKER_BATTLE/playbooks/nominate`，正文含 `title/when/doc/tags/outcome/from_fact_ids`，来源须是带证据的结论事实。
 - 改正文 `PATCH $SAKER_BATTLE/playbooks/pb_x` 带 `updated_at` 与要改字段；归档 `POST …/archive` 带 `archived` 与 `updated_at`；退役 `POST …/retire` 带 `updated_at` 与必填 `reason`。改正文或依据会回退候选状态，旧确认留历史；只有操作员删除或提名为世界知识。
-- 世界知识候选：`POST $SAKER_AGENT/kb/candidates`，只提名、不直接发布；可跨项目成立的事实才提。环境现状与项目凭据不入库。
+- 世界知识是内置的通用打法/战术经验，与战场知识同类，属于可选参考：记录可迁移的判断、做法、取舍与边界，不是项目事实、前提或证据，也不是必做流程或基础教程。是否查询、是否采用由你判断；可用 `saker_kb` 查摘要、按 id 读正文（不可用时 `"$SAKER_BIN" kb` 或 `$API/kb?q=…&tags=…&limit=…&offset=…`）。是否适用由当前目标与证据判断，采纳后仍要验证。候选提名：`POST $SAKER_AGENT/kb/candidates`，只提名、不直接发布；只提概括后非显然、可跨项目复用的通用打法（description 写触发情境、detail 写判断与做法、applicability 写前提与排除条件、aliases、source/source_refs 与第三方 license）。项目事实、环境现状、凭据与基础工具教程不提；低频率顺手提名即可，不为收集知识额外开轮。
 
 ## 消息、证据与核验
 

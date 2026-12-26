@@ -1,13 +1,40 @@
 {
   "id": "kb029",
-  "title": "Kerberos 离线破解：etype 与预认证条件",
-  "description": "Kerberoast 与 AS-REP Roast 的加密类型、模式号、前置条件与票据传递边界",
-  "detail": "Kerberoast：任何有效域用户都能为带 SPN 的账户请求服务票据，票据用该服务账户的密钥加密。RC4（etype 23）时密钥即账户 NT 哈希，对应模式 13100；AES（etype 17/18）对应 19600/19700，成本高得多。服务账户口令多为弱口令且极少轮换，这是它成立的原因。\nAS-REP Roast：账户 userAccountControl 含 DONT_REQ_PREAUTH（0x400000）时，KDC 在未认证阶段就返回用账户密钥加密的 AS-REP，etype 23 对应模式 18200；只需用户名，不需要任何凭据。\n判据：返回串以 $krb5tgs$23 或 $krb5asrep$23 开头即 etype 23；若所有账户都要求预认证，则没有 AS-REP 面。\n票据传递：NT 哈希换 TGT 得到 ccache，之后用 KRB5CCNAME 指向它；Kerberos 认证必须用主机名或 FQDN，写 IP 会因 SPN 不匹配失败。KDC_ERR_PREAUTH_FAILED 说明该哈希不适用于此账户。\n限制：AES-only 域禁用 RC4，13100 拿不到可破的票据；Protected Users 组成员不能委派。",
+  "title": "Kerberoast / AS-REP：先定位可离线爆破账户与 etype，再决定投入",
+  "description": "域内已有普通凭据或准备排查可离线爆破面时，用来判断哪些账户能产出票据、会得到 RC4 还是 AES、哪些账户的票据根本不值得破，以及票据何时失效。",
+  "detail": "Kerberoast：有效域用户通常可为带 SPN 的账户请求服务票据，KDC 用该账户的服务密钥加密票据，离线破解的是服务账户口令。先筛「人用的服务账号」：带 SPN 的用户账号优先；计算机账号也有 SPN，但口令通常为随机长串，即使拿到票据也不值得按字典破。注意服务是否允许 RC4：账户/域禁用 RC4 时只能拿到 AES（$krb5tgs$17/18，模式 19600/19700，KDF 成本更高，见 kb023）；受 CVE-2022-37966 相关更新影响，未显式配置的账户默认偏向 AES-SHA1；Windows Server 2025 DC 不再签发 RC4 TGT；2026 年微软继续推进 RC4 默认停用（以其文档更新与实际补丁为准）。因此不要先假设「Kerberoast 就能拿到可快速破的 RC4 哈希」；先看 msDS-SupportedEncryptionTypes、请求到的票据前缀，再决定投入。\nAS-REP：账户 userAccountControl 含 DONT_REQ_PREAUTH（0x400000）时，KDC 在预认证前返回用该账户密钥加密的 AS-REP；只需用户名，无需凭据。判据是 UAC 位，不是「看起来像服务账号」。没有该位就没有 AS-REP 面；KDC_ERR_PREAUTH_REQUIRED 是正常要求预认证，不是可 roast。etype 23 的 AS-REP 用 18200；AES（etype 17/18）的 AS-REP 在当前 hashcat master 为 32100/32200，19800/19900 是 AS-REQ Pre-Auth，别混（模式号以所用版本核对）。\n价值判断：票据是离线材料，KDC 不会验证你是否「应该」拿它；但破出的口令只在账户未改密/未禁用时有用，且要与口令复用假设一起评估。高价值目标：口令长期未换、复用、SPN 对应服务在被使用、DONT_REQ_PREAUTH 账号；低价值：AES-only 且口令强的账户、已禁用/无人用账号、随机口令的机器账号。若目标只允许 AES 且没有弱口令线索，先找其他面而不是硬跑大字典。\n边界：Protected Users 成员的 Kerberos 只能用 AES（DES/RC4 不可用）、不能 NTLM、不能委派；它们仍可能有 SPN，但你拿到的会是 AES 票据。服务账号改密后旧票据的加密 key 对应旧口令，旧票据可能仍可破出旧口令，但旧口令未必还能用；krbtgt 一般无 SPN，不在普通 Kerberoast 面。AS-REP 与 Kerberoast 是不同 KDC 请求，别把 $krb5asrep$ 丢给 13100。票据本身不等于登录：破解/转换后的口令还需回目标验证。\n顺序：枚举带 SPN 账户 → 排除机器账号/禁用账号 → 查 UAC 的 DONT_REQ_PREAUTH → 请求票据并记录 etype → 交给 kb023 估算成本；不要对全库 SPN 无差别灌入爆破队列。",
+  "applicability": "适用于 AD 域内 Kerberoast/AS-REP 面评估与票据 etype 判别；前提是能向 KDC 发请求（普通域账号，或 AS-REP 仅需用户名 + 网络可达）。边界（检索 2026-12）：DONT_REQ_PREAUTH 0x400000；Windows Server 2025 DC 不签发 RC4 TGT，RC4 默认停用持续推进；Protected Users 仅 AES 且不能委派；AS-REP AES 模式号依 hashcat 版本（当前 master 为 32100/32200）。不适用于：AES-only 域仍用 RC4 模式、禁用了 RC4 却期待快速爆破、对计算机账号随机口令的字典期待、无 SPN 用户或无 UAC 位账户的 AS-REP、把 AS-REP 票据当作 TGS 或用 13100 模式。",
   "commands": [
-    "klist -e",
-    "Get-ADUser -LDAPFilter '(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=4194304))' -Properties servicePrincipalName"
+    "Get-ADUser -LDAPFilter '(&(objectClass=user)(servicePrincipalName=*)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))' -Properties servicePrincipalName,msDS-SupportedEncryptionTypes,userAccountControl",
+    "Get-ADUser -LDAPFilter '(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=4194304))' -Properties servicePrincipalName,userAccountControl"
   ],
-  "tags": ["kerberos", "ad"],
-  "source": "笔记：Kerberos 离线攻击技术、Kerberos认证与OTH",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "kerberos",
+    "ad",
+    "kerberoast"
+  ],
+  "aliases": [
+    "Kerberoast",
+    "Kerberoasting",
+    "AS-REP Roasting",
+    "ASREP Roasting",
+    "ASREP",
+    "DONT_REQ_PREAUTH",
+    "0x400000",
+    "msDS-SupportedEncryptionTypes",
+    "SPN",
+    "Protected Users",
+    "RC4",
+    "AES",
+    "AS-REP"
+  ],
+  "source": "Microsoft Learn：UserAccountControl、Protected Users、Kerberos RC4 检测与排错；hashcat 模块源码；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/useraccountcontrol-manipulate-account-properties",
+    "https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/protected-users-security-group",
+    "https://learn.microsoft.com/en-us/windows-server/security/kerberos/detect-remediate-rc4-kerberos",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/kerberos-authentication-troubleshooting-guidance"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

@@ -427,6 +427,7 @@ export interface Fact {
   confidence_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   withdrawn?: boolean
   severity?: string
+  severity_basis?: string
   origin?: string
   source_ref?: string
   entity_ref?: string
@@ -1726,6 +1727,7 @@ export interface VulnEntry {
   declared_confidence?: string
   confidence_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   severity?: string
+  severity_basis?: string
   proof?: 'dynamic' | 'static'
   proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   review?: VulnReview
@@ -2151,10 +2153,12 @@ export interface KBEntry {
   detail: string
   commands?: string[]
   tags?: string[]
+  aliases?: string[]
   source?: string
   created_at?: string
   applicability?: string
   source_refs?: string[]
+  license?: string
   updated_at?: string
   origin?: 'builtin' | 'instance'
   covers_builtin?: boolean

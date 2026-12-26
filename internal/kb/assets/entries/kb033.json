@@ -1,17 +1,39 @@
 {
   "id": "kb033",
-  "title": "Windows 提权：令牌特权与默认配置",
-  "description": "Windows 低权账户需要判断令牌、UAC、服务与内核漏洞的影响面时查这条",
-  "detail": "令牌：SeImpersonatePrivilege 默认授予 IIS 应用池、MSSQL 与多数服务账户。Potato 家族按版本区分：JuicyPotato 适用 Windows 7 至 10 与 Server 2008 至 2016，Server 2019 因远程调用限制失效；RoguePotato 针对 Server 2019 与 Windows 10 1809 之后；GodPotato 覆盖 Server 2012 至 2022 与 Windows 8 至 11。默认配置：未加引号的服务路径登记在注册表 ImagePath 值，路径含空格且可写即成立；AlwaysInstallElevated 要求 HKLM 与 HKCU 两处 Installer 策略值同时为 1，MSI 安装包才以系统权限安装；Winlogon 的 DefaultPassword 明文保存自动登录口令。UAC 不是安全边界：fodhelper、computerdefaults、sdclt、eventvwr 属自动提升宿主，默认 EnableLUA 为 1。内核：MS16-032 影响 Windows 7、8、10 早期与 Server 2008、2012；CVE-2021-1732 影响 Windows 10 1809 至 20H2；PrintNightmare 影响启用打印后台服务的系统。",
+  "title": "Windows 令牌与默认配置：SeImpersonate、UAC 与安装策略的成立条件",
+  "description": "低权 Windows 会话里 whoami /priv、服务路径、安装策略或 UAC 配置看起来有机会时，用来判断哪条能真正到 SYSTEM/管理员、哪些是常见误报，以及内核 exploit 是否值得冒险。",
+  "detail": "先读令牌与身份：whoami /priv 中 SeImpersonatePrivilege 是常见跳板，但它只提供「冒充已认证客户端」的权利，不等于能凭空造出 SYSTEM 令牌；需要目标主机上存在可让你诱导/接管的特权认证（例如对命名管道/COM/RPC 发起认证的 SYSTEM 服务）。Potato 家族本质上是利用这一点，具体可用性受 Windows 版本/补丁/服务配置影响，别只凭「OS 版本在工具支持列表」就断言可成功，先确认能否收到特权令牌。微软列出的默认持有者包括 Administrators、Local Service、Network Service、Service 等；IIS/SQL 等服务是否加入取决于安装/配置，不要一概而论。SeAssignPrimaryTokenPrivilege、备份/调试类特权也要结合是否有可用对象才能成链。\n配置型候选要逐项验证前提：\n- 未加引号的服务路径：需要路径含空格、ImagePath 未加引号，沿路径某个目录可被低权用户创建/写入同名 exe，且服务（重启后）实际按该路径启动；仅 sc qc 看到没引号不是漏洞。还要看服务账户、目录 ACL 与服务能否重启。\n- AlwaysInstallElevated：必须 HKLM 与 HKCU 的 AlwaysInstallElevated 都为 1；只有 HKCU=1 不成立。微软文档还指出一旦 machine 级（HKLM）策略开启，任何用户都可以设自己的 per-user 值；检查应以 HKLM 为主，再检查/尝试设置 HKCU。不要只跑一条注册表查询就下结论。\n- Winlogon DefaultPassword：仅在 AutoAdminLogon=1 且有明文 DefaultPassword 值时有用（旧式/加固不足配置）；cmdkey /list 显示当前用户保存的凭据，可能用于横向但不等于本机提权。\n- UAC：它是管理员在 Admin Approval Mode 下的审批/提权体验，不是低权用户到管理员的边界——标准用户仍需输入管理员凭据；只有已是本地管理员但未提升时，才谈自动提升宿主（fodhelper、computerdefaults、sdclt、eventvwr 等）的绕过，且依赖可被当前用户写入的 HKCU 键、系统默认配置与具体 Windows 版本/补丁，不是「EnableLUA=1 就能绕过」。先确认当前用户是否在本地 Administrators 组以及 UAC 提示类型。\n内核/服务漏洞：MS16-032、CVE-2021-1732、PrintNightmare 等的受影响版本/补丁条件随公告而变，且利用可能蓝屏或丢会话；只有在配置型路径都排除了且版本/补丁精确匹配、隔离风险可接受时才考虑。不要用含糊的版本段维持「可提权」结论。\n结论标准：能证明从当前低权身份取得了 SYSTEM/管理员上下文（而非仅工具声称成功）；SeImpersonatePrivilege 存在、未加引号路径、UAC 可绕过组件存在都只是候选，失败时记录卡在哪一步（没有服务、无可写目录、无令牌、补丁已打）。",
+  "applicability": "适用于 Windows 10/11 与 Windows Server 2016–2025 的本地提权候选判断（具体工具/漏洞的成功条件随版本与补丁变化）；UAC 行为以微软文档为准（标准用户需管理员凭据，Admin Approval Mode 下管理员用 consent/credential prompt）。不适用于：非管理员用户期望用 auto-elevate 二进制直接提权、仅凭未加引号 ImagePath 认为可利用、HKCU 单独 AlwaysInstallElevated、把 SeImpersonatePrivilege 当成功、未核对补丁/版本的 MS16-032/CVE-2021-1732/PrintNightmare 断言；不适用于非 Windows。",
   "commands": [
     "whoami /priv",
-    "cmdkey /list",
-    "reg query \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer\" /v AlwaysInstallElevated"
+    "whoami /groups",
+    "sc qc <SVC>",
+    "reg query \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer\" /v AlwaysInstallElevated",
+    "reg query \"HKCU\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer\" /v AlwaysInstallElevated"
   ],
   "tags": [
     "windows",
-    "privesc"
+    "privesc",
+    "token"
   ],
-  "source": "经验/winpeas",
-  "created_at": "2026-10-15T13:44:05Z"
+  "aliases": [
+    "SeImpersonatePrivilege",
+    "Potato",
+    "JuicyPotato",
+    "RoguePotato",
+    "GodPotato",
+    "AlwaysInstallElevated",
+    "UAC bypass",
+    "unquoted service path",
+    "PrintNightmare",
+    "Windows 提权"
+  ],
+  "source": "Microsoft Learn：Impersonate a client after authentication、AlwaysInstallElevated、How User Account Control works；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/impersonate-a-client-after-authentication",
+    "https://learn.microsoft.com/en-us/windows/win32/msi/alwaysinstallelevated",
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/how-it-works"
+  ],
+  "created_at": "2026-10-15T13:44:05Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

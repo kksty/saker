@@ -144,6 +144,37 @@ func TestActionIdempotencyAndCompletionCAS(t *testing.T) {
 	}
 }
 
+func TestActionRemembersCurrentRunGenerationAfterCancellation(t *testing.T) {
+	s, in, run1 := actionFixture(t)
+	if _, err := s.UpdateRun(run1.ID, func(r *model.Run) {
+		r.Status, r.CancelCause = model.RunCanceled, model.CancelCauseOperator
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SettleIntentForRun(in.ID, run1.ID, model.RunCanceled, model.CancelCauseOperator); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateIntent(in.ID, func(i *model.Intent) {
+		i.Status, i.RunID = model.StatusPending, run1.ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, run2, err := s.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run2.Generation <= run1.Generation {
+		t.Fatalf("retry generation = %d, want greater than %d", run2.Generation, run1.Generation)
+	}
+	action, _, err := s.BeginAction(in.ID, run2.ID, "generation", "generation fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action.Generation != run2.Generation {
+		t.Fatalf("action generation = %d, want current run generation %d", action.Generation, run2.Generation)
+	}
+}
+
 func TestActionWaitTransfersToReplacementRun(t *testing.T) {
 	s, in, run := actionFixture(t)
 	a, _, err := s.BeginAction(in.ID, run.ID, "job", "external operation", "")

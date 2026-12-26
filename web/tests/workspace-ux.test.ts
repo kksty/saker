@@ -467,7 +467,7 @@ test('battlefield knowledge explains each candidate by its recorded origin', asy
   })
   const body = () => JSON.stringify(renderer!.toJSON())
   assert.match(body(), /执行者已声明这条知识/)
-  assert.match(body(), /缺少原始证据登记/)
+  assert.match(body(), /缺少原始证据/)
   const commander = renderer!.root.findAllByType('button').find(node =>
     node.findAllByType('span').some(span => span.children.includes('指挥官样例')))
   assert.ok(commander)
@@ -503,7 +503,7 @@ test('battlefield knowledge shows curation records and the edit that demoted it'
     renderer = create(React.createElement(ConfirmProvider, null, React.createElement(Playbooks)))
   })
   const body = () => JSON.stringify(renderer!.toJSON())
-  assert.match(body(), /内容已变化，原确认保留/)
+  assert.match(body(), /内容已变化，原确认仅留历史/)
   assert.match(body(), /旧回执与整理记录不会被改写/)
   assert.match(body(), /内容 v1/)
   assert.doesNotMatch(body(), /执行者已声明这条知识/)
@@ -519,4 +519,41 @@ test('battlefield knowledge shows curation records and the edit that demoted it'
   assert.match(body(), /pt_in_1/)
   assert.match(body(), /操作员/)
   assert.match(body(), /指挥官提名，目前显示为候选/)
+})
+
+test('battlefield knowledge reports outcomes as recorded experience, not current fitness', async () => {
+  const base = {
+    status: 'confirmed', when: '示例条件', tags: [],
+    created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
+  }
+  api.playbooksPage = async () => ({
+    playbooks: [
+      { ...base, id: 'pb_ok', title: '成功样例', origin: 'executor', outcome: 'success', from_fact_ids: ['f_a'] },
+      { ...base, id: 'pb_dead', title: '死路样例', origin: 'executor', outcome: 'dead_end', from_fact_ids: ['f_a'] },
+    ],
+    counts: { confirmed: 2 }, total: 2,
+  })
+  await act(async () => {
+    renderer = create(React.createElement(ConfirmProvider, null, React.createElement(Playbooks)))
+  })
+  const body = () => JSON.stringify(renderer!.toJSON())
+  const confirmedHint = renderer!.root.findAllByType('button').find(node =>
+    typeof node.props.title === 'string' && node.props.title.includes('确认回执一致'))
+  assert.ok(confirmedHint)
+  assert.match(confirmedHint.props.title, /不等于独立核验或当前仍然适用/)
+  assert.doesNotMatch(confirmedHint.props.title, /均已核验/)
+  const success = renderer!.root.findAllByType('button').find(node =>
+    node.findAllByType('span').some(span => span.children.includes('成功样例')))
+  assert.ok(success)
+  await act(async () => { success.props.onClick() })
+  assert.match(body(), /记录为成功/)
+  assert.doesNotMatch(body(), /"children":"可用"/)
+  assert.match(body(), /也不是推荐路线或必做下一步/)
+  const dead = renderer!.root.findAllByType('button').find(node =>
+    node.findAllByType('span').some(span => span.children.includes('死路样例')))
+  assert.ok(dead)
+  await act(async () => { dead.props.onClick() })
+  assert.match(body(), /这条经验把当时的结果记录为死路/)
+  assert.match(body(), /不是现在的结论，也不替你决定是否重试/)
+  assert.doesNotMatch(body(), /这条路走不通。除非前提/)
 })

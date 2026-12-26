@@ -1,13 +1,37 @@
 {
   "id": "kb027",
-  "title": "AD 域环境默认端口与关键路径",
-  "description": "域控常开端口、Kerberos 时钟与票据默认值、AD 数据库与共享目录位置",
-  "detail": "域控常开：DNS 53、Kerberos 88（TCP/UDP）、LDAP 389、LDAPS 636、全局编录 3268/3269、SMB 445、RPC 135、WinRM 5985/5986。\nKerberos 默认允许客户端与 KDC 时钟偏差 5 分钟（MaxClockSkew，HKLM\\SYSTEM\\CurrentControlSet\\Services\\Kerberos\\Parameters），超出报 KRB_AP_ERR_SKEW；TGT 默认寿命 10 小时、可续订 7 天；组策略默认每 90 分钟刷新一次。\nAD 数据库在 %SystemRoot%\\NTDS\\ntds.dit，运行时被占用，需卷影或离线复制；SYSVOL 共享为 %SystemRoot%\\SYSVOL\\sysvol，NETLOGON 是其中 <域>\\scripts。\n组位置：Domain Admins 在 CN=Users，Enterprise Admins 只存在于林根域，域控对象放在 Domain Controllers 这个 OU 下。\n判据：SMB 签名在成员服务器上历史默认不强制，域控默认要求；Windows 11 24H2 与 Server 2025 起客户端也默认要求。\n限制：普通域用户默认可读 AD 大量属性，敏感属性由 ACL 单独收紧。",
+  "title": "Kerberos 失败诊断：用错误码和票据缓存定位时钟、SPN 与加密类型",
+  "description": "kinit、Windows 登录或服务访问报 Kerberos 错误（时钟偏差、找不到 SPN、etype 不支持、preauth 失败）时，用来判断该改时钟、改名字、改 etype，还是换票据/账号，而不是反复重试。",
+  "detail": "先读错误码/事件，不要从「Kerberos 坏了」开始猜：\n- KRB_AP_ERR_SKEW（0x25，时钟偏差过大）：客户端与 KDC/目标时间差超过约 5 分钟；先校时（Windows 可用 w32tm /stripchart 只读测偏移，或用 klist/事件时间对比 KDC）。不要直接回拨系统时间制造新问题；同步或等待时间正常后重新取票。KRB_AP_ERR_MODIFIED 也可能由时钟、SPN 重复或票据加密 key 不匹配引起，需结合事件与 SPN 唯一性一起看。\n- KDC_ERR_S_PRINCIPAL_UNKNOWN / KDC_ERR_PRINCIPAL_NOT_UNIQUE（0x7/0x8）：请求的 SPN 在 KDC 不存在或对应多个账号；常见于用 IP 而非主机名、FQDN/端口/服务名错、SPN 注册在错误账号或重复。先验证 DNS 与目标 SPN（setspn -Q 等只读查询），不要靠改 hosts 掩盖。\n- KDC_ERR_ETYPE_NOTSUPP（0xE）：请求/账户/服务的 Kerberos 加密类型交集为空。受 CVE-2022-37966 相关更新影响，未显式配置的账户默认偏向 AES-SHA1；Windows Server 2025 DC 不再签发 RC4 TGT；Protected Users 只能用 AES。看到 $krb5tgs$17/18 就不要按 RC4 处理（见 kb023/kb029）；修复方向是让账户/服务/客户端支持共同的 AES，或按兼容性策略显式允许旧 etype。\n- KDC_ERR_PREAUTH_REQUIRED（0x19）与 KDC_ERR_PREAUTH_FAILED（0x18）：前者说明账户要求预认证（正常，不是错误）；后者说明预认证信息、口令或密钥不对。若账号是 DONT_REQ_PREAUTH，AS-REP 可直接取（kb029）；不要把「要求预认证」和「口令错误」混为一谈。\n- KDC_ERR_BADOPTION（0xD）：KDC 不能满足请求的委派/协议转换选项，通常是委派配置/权限不足，不是口令或时钟问题（见 kb030）。\n票据缓存：klist 查看已缓存 TGT/服务票据的 etype、到期与 kvno；用 KRB5CCNAME（MIT）或 klist purge/重登判断是否在用旧票。组或委派属性变更后旧 TGT 的 PAC 不含新组，必须重新取票才生效；票据到期/时钟偏差会表现为「凭据突然失效」。验证能否换到目标 SPN 的票（kvno/klist get 是只读诊断，但会向 KDC 请求并缓存票据）比盲改配置更直接。\n成本与边界：AP 错误也可能来自目标服务自己的 keytab/密码不同步（服务端解密失败），此时客户端改什么都无效，要看目标服务事件。跨域/跨林还要看信任与时间源；不要把全部 Kerberos 错误都归因于域控。\n建议顺序：错误码 → 时钟（只读偏移）→ DNS/SPN → etype → 预认证/口令 → 委派选项 → 票据缓存；每步留下观察，避免同时改多个变量。",
+  "applicability": "适用于 MIT krb5 客户端与 Windows AD 域的认证失败定位（kinit/klist/setspn/w32tm 等）。版本/策略边界：Windows 默认时钟容差约 5 分钟；Windows Server 2022/2025 在 RC4 默认与 TGT 签发上不同（Server 2025 DC 不签发 RC4 TGT；微软 2026-02 更新的文档计划在 2026 年第二季度末前停用 RC4 作为 DC 默认假定支持的 etype，实际以补丁与域配置为准）；Protected Users 强制 AES。不适用于：KDC 不可达/DNS 服务失败（先修网络）、目标服务本地 keytab/服务账户密码错误（客户端侧无解）、已过期且被撤销的票据、非 Kerberos 的 NTLM 失败。",
   "commands": [
-    "nltest /dsgetdc:DOMAIN.TLD /force",
-    "reg query \"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Kerberos\\Parameters\" /v MaxClockSkew"
+    "w32tm /stripchart /computer:DC.DOMAIN.TLD /samples:1 /dataonly",
+    "klist",
+    "setspn -Q HOST/TARGET.DOMAIN.TLD"
   ],
-  "tags": ["ad", "windows"],
-  "source": "经验/impacket",
-  "created_at": "2026-10-15T14:14:38Z"
+  "tags": [
+    "kerberos",
+    "ad",
+    "diagnostics"
+  ],
+  "aliases": [
+    "KRB_AP_ERR_SKEW",
+    "KDC_ERR_S_PRINCIPAL_UNKNOWN",
+    "KDC_ERR_ETYPE_NOTSUPP",
+    "KDC_ERR_BADOPTION",
+    "KDC_ERR_PREAUTH_FAILED",
+    "kerberos 时钟偏差",
+    "klist",
+    "SPN 不存在",
+    "Kerberos 排错",
+    "KRB_AP_ERR_MODIFIED"
+  ],
+  "source": "Microsoft Learn Kerberos 排错指南与错误码附录、Kerberos RC4 检测文档；作者归纳",
+  "source_refs": [
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/kerberos-authentication-troubleshooting-guidance",
+    "https://learn.microsoft.com/en-us/previous-versions/tn-archive/bb463166(v=technet.10)",
+    "https://learn.microsoft.com/en-us/windows-server/security/kerberos/detect-remediate-rc4-kerberos"
+  ],
+  "created_at": "2026-10-15T14:14:38Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

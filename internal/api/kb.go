@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/kksty/saker/internal/kb"
@@ -26,8 +25,18 @@ func (s *Server) worldKB(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, opened)
 		return
 	}
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	writeJSON(w, 200, s.KB.SearchBriefs(q.Get("q"), strings.Split(q.Get("tags"), ","), limit))
+	limit, offset, err := kb.ParsePage(q.Get("limit"), q.Get("offset"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tags := kb.ParseTags(append(append([]string(nil), q["tags"]...), q["tag"]...))
+	page, err := s.KB.SearchBriefsPage(q.Get("q"), tags, limit, offset)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, 200, page)
 }
 
 func (s *Server) nominateWorldKB(w http.ResponseWriter, r *http.Request) {

@@ -1,13 +1,36 @@
 {
   "id": "kb028",
-  "title": "AD 关系数据：可采集项与高危 ACE 判据",
-  "description": "BloodHound 采集的前置条件、各类采集项的语义与五类可直接提权的 ACE",
-  "detail": "采集项语义：Group/Container 是组成员与 OU 结构，ACL 是对象 ACE，LocalAdmin/RDP/DCOM/PSRemote 是主机本地权限，Session 是采集时刻的登录会话，Trusts 是域信任，ObjectProps 是属性（含 userAccountControl、SPN）。\n前置：DNS 能解析域、主机与 DC 时钟偏差 ≤5 分钟（否则 KRB_AP_ERR_SKEW）、一个有效域账号——普通域用户即可，不需要管理员；DC 强制 LDAP 签名时要走 LDAPS（636）。\n判据：GenericAll、WriteDACL、WriteOwner、AddMember、ForceChangePassword 五类边最值得跟，Owns 等价于 WriteDACL。常查视图是最短路径到 Domain Admins、Kerberoastable 用户、拥有 DCSync 权限的主体、非约束委派主机、可写 OU。\n限制：只采 Group 会漏掉 ACE 链；Session 只反映采集时刻，采不到不代表没有路径；图中 UNKNOWN 的会话是解析失败，不影响主路径。",
+  "title": "AD 图谱采样的证据效度：缺边不等于无路径，旧快照不等于现状",
+  "description": "拿到 SharpHound/BloodHound 结果或准备规划采集时，用来判断哪些边是证据、哪些只是采集盲区，以及下一步该补哪种数据、复核哪条路径。",
+  "detail": "先读「采集了什么」，再读「图里有什么」：AD 结构数据（组、OU、对象属性、ACL、Trusts 等）主要靠签名的 LDAP 查询，普通域账号即可读大部分；LocalAdmin/RDP/DCOM/PSRemote、Session、User Rights 等主机数据需要逐机访问（常需本地管理员、远程 SAM/注册表权限），失败是常态而非异常。只采 Group/ACL 会漏掉主机本地权限与登录会话；只采主机不采 ACL 会漏掉域内权限链。缺一类数据时，「图中无路径」不能当「域内无路径」。\n数据质量：BloodHound 的 Data Quality 用 Local Group/Session Completeness 等覆盖率说明主机数据有多完整；低于 100% 很常见（离线、不可达、权限不足），要结合采集日志与时间点看。Session 是采集时刻的登录会话快照，不保证持续存在；没有会话边不等于过去没有或现在没有。UNKNOWN 类节点/会话多是解析失败或对象未收集，不是「无此对象/无此会话」的证据。需要复核时，用当前 LDAP/主机只读查询确认，而不是直接拿半截图下结论。\n优先看「能换到凭据或持久权限」的边：到 Domain Admins/Enterprise Admins 的路径、可 Kerberoast/AS-REP 的账户、具备 DCSync 权限的主体、非约束/约束委派与 RBCD 写权限、ADCS 模板/CA 权限、可写 OU/GPO，以及主机本地管理员/会话链。但「最短」只是排序启发：一个有 GenericAll 的边不一定比一个依赖当前会话的边更可用；确认对象类型与当前状态（见 kb031）后再投入。边多不代表每条都成立：CanRDP 还取决于 User Rights Assignment（例如 SeRemoteInteractiveLogonRight），AdminTo 也不代表目标当前可达或登录可用。\n采集前提与成本：需要域账号、DNS 解析、KDC/主机可达与足够的时钟同步（Kerberos 偏差约 5 分钟会失败；走 LDAPS 时注意 LDAP signing）。主机采集会触发远程 SAM/Service/Registry/会话枚举，产生登录与访问日志；在受监控环境里范围越广成本越高。先规划「要回答哪个问题」（例如验证一条到 DA 的路径），再采对应数据；全量采集和全量登录尝试不是默认必需。\n失败/复核：若某条 BloodHound 路径与现场矛盾，优先查采集时间（ACL/组/会话是否已变）、是否缺数据（无 Session/本地组采集）、对象是否受保护组策略或 Protected Users 限制（见 kb030/kb031）、权限是否需多跳/交互式登录、以及工具版本是否支持该边。把「图中有边」当作待验证线索，记录验证命令与结果，而不是事实。",
+  "applicability": "适用于 BloodHound CE/Enterprise 与 SharpHound/BloodHound.py 采集的 AD 图谱解释；数据质量与权限模型按 SpecterOps 官方文档（检索 2026-12）。不适用于：未采集主机数据却断言无主机路径、把旧 Session 当实时、把 UNKNOWN 节点当不存在、用 BloodHound 结果替代当前 ACL/主机复核；Kerberos 时间/DNS 不通时采集本身会失败，先修前提。",
   "commands": [
     "w32tm /stripchart /computer:DC.DOMAIN.TLD /samples:1 /dataonly",
-    "ldapsearch -x -H ldap://DC.DOMAIN.TLD -b '' -s base supportedControl"
+    "Get-ADUser -Filter * -Properties servicePrincipalName,userAccountControl | Where-Object servicePrincipalName",
+    "klist"
   ],
-  "tags": ["ad", "enum"],
-  "source": "笔记：bloodhound",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "ad",
+    "bloodhound",
+    "enumeration"
+  ],
+  "aliases": [
+    "BloodHound",
+    "SharpHound",
+    "Data Quality",
+    "Session snapshot",
+    "UNKNOWN 节点",
+    "AD 图谱",
+    "采集盲区",
+    "ACL 路径",
+    "completeness"
+  ],
+  "source": "SpecterOps BloodHound 官方文档（SharpHound 权限与 Data Quality）、Microsoft Kerberos 排错指南；作者归纳",
+  "source_refs": [
+    "https://bloodhound.specterops.io/collect-data/sharphound-data-permissions",
+    "https://bloodhound.specterops.io/collect-data/data-quality",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/kerberos-authentication-troubleshooting-guidance"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

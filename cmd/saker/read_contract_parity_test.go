@@ -34,6 +34,7 @@ type readContractPagination struct {
 	ServerPaged   bool     `json:"server_paged"`
 	LimitArg      bool     `json:"limit_arg"`
 	CursorArg     bool     `json:"cursor_arg"`
+	OffsetArg     bool     `json:"offset_arg,omitempty"`
 	DetailWindows []string `json:"detail_windows"`
 }
 
@@ -169,8 +170,8 @@ func TestReadContractLayeredSnapshotMatchesItsDescriptions(t *testing.T) {
 		t.Fatalf("layered snapshot identity = %s/%s", snap.Schema, snap.Mode)
 	}
 	full := readContractLoadSnapshot(t)
-	if len(snap.Tools) != len(full.Tools) || len(snap.Tools) != 7 {
-		t.Fatalf("layered tools = %d, full tools = %d, want 7", len(snap.Tools), len(full.Tools))
+	if len(snap.Tools) != len(full.Tools) || len(snap.Tools) != 8 {
+		t.Fatalf("layered tools = %d, full tools = %d, want 8", len(snap.Tools), len(full.Tools))
 	}
 	total := 0
 	for i, tool := range snap.Tools {
@@ -191,7 +192,7 @@ func TestReadContractLayeredSnapshotMatchesItsDescriptions(t *testing.T) {
 	if total != snap.Total {
 		t.Fatalf("layered resident descriptions sum to %d, snapshot says %d", total, snap.Total)
 	}
-	if got, want := snap.Help.TopicEnum, []string{"board", "wake", "focus", "facts", "changes", "readiness", "playbooks"}; !slices.Equal(got, want) {
+	if got, want := snap.Help.TopicEnum, []string{"board", "wake", "focus", "facts", "changes", "readiness", "playbooks", "kb"}; !slices.Equal(got, want) {
 		t.Fatalf("layered help topics = %v, want %v", got, want)
 	}
 }
@@ -844,7 +845,9 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 		{"collaborate", collaborate, "`board`、`wake`、`readiness` 不分页"},
 	}
 	nonPaged := []string{"board", "wake", "readiness"}
-	paged := []string{"focus", "facts", "changes", "playbooks"}
+	cursorPaged := []string{"focus", "facts", "changes", "playbooks"}
+	offsetPaged := []string{"kb"}
+	paged := append(append([]string{}, cursorPaged...), offsetPaged...)
 	for _, c := range claims {
 		if !strings.Contains(c.body, c.claim) {
 			t.Errorf("%s SKILL.md lost the non-pagination claim %q", c.rel, c.claim)
@@ -852,19 +855,19 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 	}
 	for _, verb := range nonPaged {
 		tool := readContractSnapshotTool(t, snapshot, verb)
-		if tool.Pagination.ServerPaged || tool.Pagination.LimitArg || tool.Pagination.CursorArg {
+		if tool.Pagination.ServerPaged || tool.Pagination.LimitArg || tool.Pagination.CursorArg || tool.Pagination.OffsetArg {
 			t.Errorf("%s (%s): Skills say it 不分页, but snapshot pagination = %+v", tool.Name, verb, tool.Pagination)
 		}
 		for _, property := range tool.Properties {
-			if property == "limit" || property == "cursor" {
+			if property == "limit" || property == "cursor" || property == "offset" {
 				t.Errorf("%s (%s): Skills say it 不分页, but schema has property %q", tool.Name, verb, property)
 			}
 		}
 	}
-	for _, verb := range paged {
+	for _, verb := range cursorPaged {
 		tool := readContractSnapshotTool(t, snapshot, verb)
-		if !tool.Pagination.ServerPaged || !tool.Pagination.LimitArg || !tool.Pagination.CursorArg {
-			t.Errorf("%s (%s): snapshot says paged, but pagination = %+v", tool.Name, verb, tool.Pagination)
+		if !tool.Pagination.ServerPaged || !tool.Pagination.LimitArg || !tool.Pagination.CursorArg || tool.Pagination.OffsetArg {
+			t.Errorf("%s (%s): snapshot says cursor-paged, but pagination = %+v", tool.Name, verb, tool.Pagination)
 		}
 		hasLimit, hasCursor := false, false
 		for _, property := range tool.Properties {
@@ -877,6 +880,27 @@ func TestReadContractSkillPaginationAndFallback(t *testing.T) {
 		}
 		if !hasLimit || !hasCursor {
 			t.Errorf("%s (%s): snapshot says paged, but schema properties %v lack limit/cursor", tool.Name, verb, tool.Properties)
+		}
+	}
+	for _, verb := range offsetPaged {
+		tool := readContractSnapshotTool(t, snapshot, verb)
+		if !tool.Pagination.ServerPaged || !tool.Pagination.LimitArg || tool.Pagination.CursorArg || !tool.Pagination.OffsetArg {
+			t.Errorf("%s (%s): snapshot says offset-paged, but pagination = %+v", tool.Name, verb, tool.Pagination)
+		}
+		hasLimit, hasOffset, hasCursor := false, false, false
+		for _, property := range tool.Properties {
+			if property == "limit" {
+				hasLimit = true
+			}
+			if property == "offset" {
+				hasOffset = true
+			}
+			if property == "cursor" {
+				hasCursor = true
+			}
+		}
+		if !hasLimit || !hasOffset || hasCursor {
+			t.Errorf("%s (%s): snapshot says offset-paged, but schema properties %v lack limit/offset or expose cursor", tool.Name, verb, tool.Properties)
 		}
 	}
 	for rel, body := range map[string]string{"commander": commander, "collaborate": collaborate} {
@@ -972,7 +996,7 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 	}
 
 	for verb, tokens := range map[string][]string{
-		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子", "record_version", "confidence_state", "proof_state", "claim_form 空=未声明", "refs_count", "refs=", "refs_truncated=true"},
+		"facts":     {"type=page", "fact_meta", "type=evidence", "unavailable=true", "summary_truncated=true", "evidence_offset=<offset+1>", "整批原子", "record_version", "confidence_state", "proof_state", "claim_form 空=未声明", "refs_count", "refs=", "refs_truncated=true", "可选 severity_basis", "severity_basis_truncated=true"},
 		"focus":     {"withheld_reason", "withheld_note", "summary_truncated=true", "layer=focus", "cold", "record_version", "最多 240 字符"},
 		"changes":   {"fields", "fields_truncated=true", "tx", "reason", "事件版本", "当前记录的 record_version"},
 		"readiness": {"premises", "not_checked", "verify_bytes=1", "premise_out_of_scope", "refs_count", "refs_truncated"},
@@ -1002,6 +1026,7 @@ func TestReadContractV2RecordTokens(t *testing.T) {
 		"type=fact_meta", "type=evidence", "unavailable=true", "summary_truncated=",
 		"evidence_offset=", "claim_form", "applies_to", "observed_at", "effective_at",
 		"record_version", "confidence_state", "proof_state", "refs_count", "refs_truncated",
+		"severity_basis", "severity_basis_truncated",
 	} {
 		if !strings.Contains(detailSource, token) {
 			t.Errorf("cmd/saker/cli_facts_detail.go no longer emits the v2 token %q; the harness description still promises it", token)

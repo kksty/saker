@@ -461,9 +461,13 @@ test('the status box reads the same goal counters as the rail, and says why when
     decider: { enabled: true, rounds: 2, tokens_total: 10, stalled: 0, activity: { phase: 'tool', detail: '下发意图' } },
   })
   assert.deepEqual(projectNote(working), { main: '1 / 4 目标已达成', sub: '调用工具 · 下发意图' })
-  const paused = board({ goals, decider: { enabled: true, rounds: 2, tokens_total: 10, stalled: 0, paused: true, paused_reason: '操作员暂停' } })
+  const actions = {
+    facts: { has_ledger: true, goals_total: 4, goals_met: 1, goals_open: 3, goals_active: 3, pending_directions: 0 },
+    actions: [],
+  }
+  const paused = board({ goals, project_actions: { state: { paused: true, kind: 'manual_pause', reason: '操作员暂停' }, ...actions } as never })
   assert.deepEqual(projectNote(paused), { main: '1 / 4 目标已达成', sub: '操作员暂停' })
-  assert.deepEqual(projectNote(board({ goals, project_paused: true })), { main: '1 / 4 目标已达成', sub: '已暂停' })
+  assert.deepEqual(projectNote(board({ goals, project_actions: { state: { paused: true, kind: 'manual_pause' }, ...actions } as never })), { main: '1 / 4 目标已达成', sub: '已暂停' })
 })
 
 const ev = (kind: string, extra: Partial<Event> = {}): Event => ({ kind, at: at(30, 5), ...extra }) as Event

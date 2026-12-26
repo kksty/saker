@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -33,6 +34,19 @@ func SeverityRank(sev string) int {
 		return 1
 	}
 	return 0
+}
+
+const MaxSeverityBasisRunes = 500
+
+func NormalizeSeverityBasis(raw string) (string, bool) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", true
+	}
+	if utf8.RuneCountInString(value) > MaxSeverityBasisRunes {
+		return "", false
+	}
+	return value, true
 }
 
 const (
@@ -349,6 +363,7 @@ type Fact struct {
 	ClaimForm             string                 `json:"claim_form,omitempty"`
 	Origin                string                 `json:"origin,omitempty"`
 	Severity              string                 `json:"severity,omitempty"`
+	SeverityBasis         string                 `json:"severity_basis,omitempty"`
 	SourceRef             string                 `json:"source_ref,omitempty"`
 	Proof                 string                 `json:"proof,omitempty"`
 	ProofSource           string                 `json:"proof_source,omitempty"`

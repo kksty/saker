@@ -83,12 +83,18 @@ func TestClaimHashCoversTheAssertionNotTheBookkeeping(t *testing.T) {
 	bookkeeping.DeclarationRef, bookkeeping.DeclarationID, bookkeeping.ID = ".saker/facts.jsonl#bytes=1-2", "obs", "f_1"
 	bookkeeping.Title = "another display label"
 	bookkeeping.Severity = model.SeverityHigh
+	bookkeeping.SeverityBasis = "scanner: template #42"
 	bookkeeping.ConfidenceSource, bookkeeping.ProofSource = model.ValueSourceDeclared, model.ValueSourceDeclared
 	at := base.CreatedAt
 	bookkeeping.RetractedAt, bookkeeping.RetractedBy = &at, "operator"
 	bookkeeping.RetractionReason, bookkeeping.RetractedClaimVersion = "withdrawn later", 1
 	if claimHash(bookkeeping) != h {
 		t.Fatal("bookkeeping fields changed the claim fingerprint")
+	}
+	withBasis := base
+	withBasis.SeverityBasis = "scanner: template #42"
+	if claimHash(withBasis) != h {
+		t.Fatal("severity_basis changed the claim fingerprint")
 	}
 	for _, edit := range []func(*model.Fact){
 		func(f *model.Fact) { f.Summary = "s2" },

@@ -1,15 +1,34 @@
 {
   "id": "kb018",
-  "title": "JNDI 类漏洞的触发条件与特征",
-  "description": "Log4j2、Shiro、Fastjson、ThinkPHP 的触发入口、版本判据与出网前置条件",
-  "detail": "判据：字符串进入 log4j2 的日志记录（header、参数、UA、异常信息）即被解析，影响 2.0-beta9–2.14.1，特征为 ${jndi: 前缀；回连需目标可出网到 LDAP 或 RMI 端口（常用 1389、1099）。\nShiro：rememberMe Cookie 走 base64 反序列化，密钥硬编码时（≤1.2.4，常见 kPH+bIxk5D2deZiIxcaaaA==）可伪造；1.2.5 起为随机密钥，Shiro-721 另走填充 oracle。\nFastjson：≤1.2.24 无 autoType 校验，1.2.47 有缓存缺陷使该校验失效；请求体 JSON 出现 @type 且目标类在 classpath（如 JdbcRowSetImpl）才成立。\nThinkPHP 5.x：路由 s=index/think\\app/invokefunction 把参数映射到 call_user_func_array。\nConfluence CVE-2023-22527：8.0.x–8.5.3 的 OGNL 在模板渲染上下文求值。\n限制：不出网时 JNDI 不可达，只剩本地 gadget；JDK 高版本默认禁远程 codebase。",
-  "commands": [
-    "curl -s http://T/ -D - -o /dev/null | grep -iE 'server|x-powered-by|set-cookie'"
-  ],
+  "title": "Shiro rememberMe：配置密钥与填充 oracle 两条路径的判别",
+  "description": "Shiro 响应出现 rememberMe 相关 Cookie、或已知 Shiro 版本却拿不准能否伪造 rememberMe 时查这条：把“未配置密钥的固定密钥”与“随机密钥下的填充 oracle”分开判断。",
+  "detail": "先确认面：Apache Shiro 的 rememberMe 把身份对象序列化、加密后以 base64 放进 Cookie，服务端解密再反序列化。响应里出现 rememberMe=deleteMe 或回包清理该 Cookie 是 Shiro 线索之一，但过期的正常 Cookie 也会被清，不能单独当漏洞证据。需要确认应用启用 rememberMe、版本/分支，以及是否有可用的 Java 反序列化链；无 gadget 时，即便能伪造 Cookie，RCE 也不成立，仍可能是身份或权限绕过。\n两条不同缺陷，别混成一个“≤1.5.1 固定密钥”：其一，CVE-2016-4437 影响 Apache Shiro <1.2.5 且未显式配置 rememberMe cipher key 的情况，使用默认或可预测的 AES 密钥，可离线构造加密的序列化 Cookie；1.2.5 起未配置时改为随机密钥（SHIRO-550，Fix Version 1.2.5）。因此版本 ≥1.2.5 或已配置独立 key 时，先不要用“已知默认 key”测试；反过来 <1.2.5 但应用已配置强 key 时，固定 key 路径也可能不成立。\n其二，CVE-2019-12422（Shiro-721，填充 oracle）：影响 <1.4.2（SHIRO-721 列为 1.2.5 至 1.4.1，Fix Version 1.4.2），即使密钥随机也能通过 CBC 填充 oracle 逐块加密伪造 Cookie。但它需要先有一个有效的 rememberMe Cookie 作为前缀，并能从响应差异（解密/反序列化失败与正常）观察到 oracle；拿不到有效 Cookie，或服务端吞掉错误、统一响应时，oracle 不一定可用。该路径同样需要反序列化链才能 RCE，否则可能只是拒绝服务或身份影响。\n判别顺序：①从响应与组件确认 Shiro 与版本；②查配置、构建或依赖，判断是否自定义了 cipher key（配置类、ini、Spring 配置、启动参数）；③若版本 <1.2.5 且无自定义 key，走固定 key 路径并验证；④若版本 <1.4.2 且存在有效 Cookie、响应可区分，评估填充 oracle（成本高、请求多，先确认值得）；⑤版本 ≥1.4.2 仍不能停：截至 2026-12-26 的厂商安全报告页还列出后续 rememberMe 问题，例如 CVE-2026-56130（Cookie 年龄未在服务端校验，影响 1.2.4 至 2.x 与 3.0.0-alpha-1，3.0.0 起修复）和 CVE-2026-74762（rememberMe 认证下的会话固定，影响至 3.0.0，3.0.1 修复）；这些不是上面两种利用，需按对应公告另判。\n失败解释：固定 key 解密失败或服务端回退 deleteMe，说明 key 不是默认、已修或已换 key；填充 oracle 无差异，说明错误被吞、对象校验强或有效 Cookie 不在；Cookie 能伪造但无命令执行，检查 gadget 与目标 JDK，不要直接写 RCE。\n成本：填充 oracle 需大量请求、易触发日志与告警，先确认版本和 Cookie 条件再决定。测试用自建或授权账号获取 Cookie，不碰真实用户会话。",
+  "applicability": "适用于使用 Apache Shiro 且启用 rememberMe 的 Web 应用，尤其是需要判断“硬编码 key”是否成立，或填充 oracle 是否值得尝试时。不适用于：未启用 rememberMe、纯 JWT/无状态认证、无有效 rememberMe Cookie 的填充 oracle 判断（不能仅凭版本断定可用）、无 Java 反序列化 gadget（无法推出 RCE）。版本与修复结论以 Apache Shiro 安全报告页与 JIRA SHIRO-550/721 为准；截至 2026-12-26 仍有后续 rememberMe 公告，不能把 ≥1.4.2 当作安全。",
   "tags": [
-    "cve",
-    "rce"
+    "shiro",
+    "rememberme",
+    "cve"
   ],
-  "source": "审计补强",
-  "created_at": "2026-10-17T00:25:00Z"
+  "aliases": [
+    "Shiro 反序列化",
+    "Shiro rememberMe",
+    "CVE-2016-4437",
+    "CVE-2019-12422",
+    "Shiro-721",
+    "padding oracle",
+    "固定密钥",
+    "rememberMe=deleteMe",
+    "Apache Shiro"
+  ],
+  "source": "Apache Shiro Security Reports、Apache JIRA SHIRO-550 / SHIRO-721；作者归纳",
+  "source_refs": [
+    "https://shiro.apache.org/security-reports.html",
+    "https://issues.apache.org/jira/si/jira.issueviews:issue-html/SHIRO-550/SHIRO-550.html",
+    "https://issues.apache.org/jira/si/jira.issueviews:issue-html/SHIRO-721/SHIRO-721.html"
+  ],
+  "commands": [
+    "curl -sI http://T/ | grep -i '^set-cookie:.*rememberMe'"
+  ],
+  "created_at": "2026-10-17T00:25:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

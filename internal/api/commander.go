@@ -104,7 +104,7 @@ func (s *Server) CommanderHeader() string {
 		id = s.Project.ID
 	}
 	base := s.apiBase()
-	return fmt.Sprintf("- 项目：`%s`\n- 控制面：`%s`\n- 令牌与地址已在每个命令里就绪：`$SAKER_AUTH`（一行 `Authorization: Bearer …`）、`$SAKER_BATTLE`（战场与笔记基址）、`$SAKER_AGENT`（参与者基址）、`$SAKER_API`（控制面地址）、`$SAKER_PROJECT`、`$SAKER_BIN`（saker 可执行文件绝对路径）；直接用。为空时用 `$(cat .saker/auth)` 与 `.saker/identity.json` 兜底\n- 读状态优先用原生只读工具（`saker_board`、`saker_wake`、`saker_facts`、`saker_playbooks` 等；参数、分页与输出格式见工具说明）；不可用时用 `\"$SAKER_BIN\"` 的 board/wake/facts/playbooks 读命令或 `$SAKER_BATTLE` 原始接口兜底；写操作仍用 API/curl\n- 接口手册：`%s`（按需读取；角色契约以本轮 skill 与输入为准）\n- 原始接口兜底：读 `$SAKER_BATTLE/board`，请求头用 `$SAKER_AUTH`；笔记是 `$SAKER_BATTLE/state`\n- 署名：控制面按令牌归属，写操作不必自己加署名头\n- 会话目录：`%s`",
+	return fmt.Sprintf("- 项目：`%s`\n- 控制面：`%s`\n- 令牌与地址已在每个命令里就绪：`$SAKER_AUTH`（一行 `Authorization: Bearer …`）、`$SAKER_BATTLE`（战场与笔记基址）、`$SAKER_AGENT`（参与者基址）、`$SAKER_API`（控制面地址）、`$SAKER_PROJECT`、`$SAKER_BIN`（saker 可执行文件绝对路径）；直接用。为空时用 `$(cat .saker/auth)` 与 `.saker/identity.json` 兜底\n- 读状态优先用原生只读工具（`saker_board`、`saker_wake`、`saker_facts`、`saker_playbooks`、`saker_kb` 等；参数、分页与输出格式见工具说明）；不可用时用 `\"$SAKER_BIN\"` 的 board/wake/facts/playbooks/kb 读命令或 `$SAKER_BATTLE` 原始接口兜底；写操作仍用 API/curl\n- 接口手册：`%s`（按需读取；角色契约以本轮 skill 与输入为准）\n- 原始接口兜底：读 `$SAKER_BATTLE/board`，请求头用 `$SAKER_AUTH`；笔记是 `$SAKER_BATTLE/state`\n- 署名：控制面按令牌归属，写操作不必自己加署名头\n- 会话目录：`%s`",
 		id, base, filepath.Join(s.SkillsDir, "commander", "reference.md"), s.CommanderDir())
 }
 
@@ -380,7 +380,7 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 				boundSession = info.Session
 			}
 		}
-		_ = aopexec.BindSession(workDir, run.ID, boundSession)
+		_ = aopexec.BindSessionForStart(workDir, run.ID, boundSession)
 		res, runErr = s.Exec.Run(ctx, executor.Request{
 			Prompt:  prompt,
 			WorkDir: workDir,

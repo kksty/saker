@@ -34,8 +34,9 @@ type SessionInfo struct {
 }
 
 type sessionBinding struct {
-	RunID   string `json:"run_id"`
-	Session string `json:"session,omitempty"`
+	RunID       string `json:"run_id"`
+	Session     string `json:"session,omitempty"`
+	PendingTurn string `json:"pending_turn,omitempty"`
 }
 
 func bindingPath(workDir string) string {
@@ -46,11 +47,32 @@ func BindSession(workDir, runID, session string) error {
 	if workDir == "" || strings.TrimSpace(runID) == "" {
 		return errors.New("会话绑定缺少工作目录或 run id")
 	}
+	binding := sessionBinding{RunID: strings.TrimSpace(runID), Session: strings.TrimSpace(session)}
+	if previous, ok := readSessionBinding(workDir); ok && previous.RunID == binding.RunID {
+		binding.PendingTurn = previous.PendingTurn
+	}
+	return writeSessionBinding(workDir, binding)
+}
+
+func BindSessionForStart(workDir, runID, session string) error {
+	if workDir == "" || strings.TrimSpace(runID) == "" {
+		return errors.New("会话绑定缺少工作目录或 run id")
+	}
+	binding := sessionBinding{RunID: strings.TrimSpace(runID), Session: strings.TrimSpace(session)}
+	if binding.Session != "" {
+		if marker, ok := readMarker(workDir); ok && marker.Session == binding.Session {
+			binding.PendingTurn = marker.Turn
+		}
+	}
+	return writeSessionBinding(workDir, binding)
+}
+
+func writeSessionBinding(workDir string, binding sessionBinding) error {
 	path := bindingPath(workDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	body, err := json.Marshal(sessionBinding{RunID: strings.TrimSpace(runID), Session: strings.TrimSpace(session)})
+	body, err := json.Marshal(binding)
 	if err != nil {
 		return err
 	}
@@ -62,18 +84,28 @@ func BindSession(workDir, runID, session string) error {
 }
 
 func ReadSessionBinding(workDir string) (runID, session string, ok bool) {
-	if workDir == "" {
-		return "", "", false
-	}
-	body, err := os.ReadFile(bindingPath(workDir))
-	if err != nil || len(body) == 0 {
-		return "", "", false
-	}
-	var b sessionBinding
-	if json.Unmarshal(body, &b) != nil || strings.TrimSpace(b.RunID) == "" {
+	b, ok := readSessionBinding(workDir)
+	if !ok {
 		return "", "", false
 	}
 	return b.RunID, b.Session, true
+}
+
+func readSessionBinding(workDir string) (sessionBinding, bool) {
+	if workDir == "" {
+		return sessionBinding{}, false
+	}
+	body, err := os.ReadFile(bindingPath(workDir))
+	if err != nil || len(body) == 0 {
+		return sessionBinding{}, false
+	}
+	var b sessionBinding
+	if json.Unmarshal(body, &b) != nil || strings.TrimSpace(b.RunID) == "" {
+		return sessionBinding{}, false
+	}
+	b.RunID = strings.TrimSpace(b.RunID)
+	b.Session = strings.TrimSpace(b.Session)
+	return b, true
 }
 
 func ReadSessionForRun(workDir, runID string) (SessionInfo, bool) {
@@ -81,12 +113,15 @@ func ReadSessionForRun(workDir, runID string) (SessionInfo, bool) {
 	if runID == "" {
 		return SessionInfo{}, false
 	}
-	boundRun, boundSession, ok := ReadSessionBinding(workDir)
-	if !ok || boundRun != runID || strings.TrimSpace(boundSession) == "" {
+	binding, ok := readSessionBinding(workDir)
+	if !ok || binding.RunID != runID || strings.TrimSpace(binding.Session) == "" {
 		return SessionInfo{}, false
 	}
 	info, ok := ReadSession(workDir)
-	if !ok || info.Session != boundSession {
+	if !ok || info.Session != binding.Session {
+		return SessionInfo{}, false
+	}
+	if binding.PendingTurn != "" && info.Turn == binding.PendingTurn {
 		return SessionInfo{}, false
 	}
 	return info, true

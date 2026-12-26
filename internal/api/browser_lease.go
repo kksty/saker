@@ -18,7 +18,7 @@ func (s *Server) browserOwner(r *http.Request) (access.BrowserLease, error) {
 	if id, ok := identityOf(r); ok {
 		in, exists := s.Store.GetIntent(id.IntentID)
 		run, live := s.Store.GetRun(id.RunID)
-		if !exists || !live || run.Status != model.RunRunning || in.Status != model.StatusRunning || run.IntentID != id.IntentID || in.RunID != id.RunID || in.Attempts != id.Generation || run.Generation != id.Generation || id.ParticipantID != collab.ParticipantID(id.IntentID) {
+		if !exists || !live || run.Status != model.RunRunning || in.Status != model.StatusRunning || run.IntentID != id.IntentID || in.RunID != id.RunID || run.Generation != id.Generation || id.ParticipantID != collab.ParticipantID(id.IntentID) {
 			return access.BrowserLease{}, fmt.Errorf("只能由当前运行的执行者领取或归还现场")
 		}
 		return access.BrowserLease{Owner: id.ParticipantID, RunID: id.RunID, IntentID: id.IntentID, Generation: id.Generation}, nil

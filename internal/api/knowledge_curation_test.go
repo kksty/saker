@@ -30,7 +30,7 @@ func TestHumanPlaybookNominationDoesNotPublishAndDeletionDoesNotCascade(t *testi
 	if r := call(t, s, http.MethodGet, path, nil); r.Code != 200 {
 		t.Fatal(r.Body.String())
 	}
-	payload := map[string]any{"entry": kb.Entry{ID: "world-from-human", Title: "通用事实", Description: "何时查", Detail: "人工提取的事实", Source: "核对后的规范"}, "reason": "与具体现场无关", "source_updated_at": p.UpdatedAt}
+	payload := map[string]any{"entry": kb.Entry{ID: "world-from-human", Title: "通用打法", Description: "触发情境", Detail: "人工提取的通用打法正文", Source: "核对后的规范"}, "reason": "通用、可迁移", "source_updated_at": p.UpdatedAt}
 	payload["source_updated_at"] = time.Time{}
 	if r := call(t, s, http.MethodPost, path+"/kb-candidate", payload); r.Code != 409 {
 		t.Fatal("outdated source version accepted")

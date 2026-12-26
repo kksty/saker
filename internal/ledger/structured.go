@@ -70,13 +70,27 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 			"事实「%s」的 proof %q 不在 dynamic|static 内，已忽略该值，事实本身保留",
 			clipRunes(df.Title, 80), clipRunes(rawProof, 40)))
 	}
-	if raw := strings.TrimSpace(df.Severity); raw != "" {
-		df.Severity = model.NormalizeSeverity(raw)
-		if df.Severity == "" {
-			warnings = append(warnings, fmt.Sprintf(
-				"事实「%s」的 severity %q 不在 critical|high|medium|low 内，已忽略等级，事实本身保留",
-				clipRunes(df.Title, 80), clipRunes(raw, 40)))
-		}
+	rawSeverityField := df.Severity
+	rawSeverity := strings.TrimSpace(rawSeverityField)
+	df.Severity = model.NormalizeSeverity(rawSeverity)
+	if rawSeverity != "" && df.Severity == "" {
+		df.severitySet = false
+		warnings = append(warnings, fmt.Sprintf(
+			"事实「%s」的 severity %q 不在 critical|high|medium|low 内，已忽略等级，事实本身保留",
+			clipRunes(df.Title, 80), clipRunes(rawSeverity, 40)))
+	} else if rawSeverity == "" && rawSeverityField != "" {
+		df.severitySet = false
+	}
+	rawBasis := df.SeverityBasis
+	value, ok := model.NormalizeSeverityBasis(rawBasis)
+	df.SeverityBasis = value
+	if !ok {
+		df.severityBasisSet = false
+		warnings = append(warnings, fmt.Sprintf(
+			"事实「%s」的 severity_basis 超过 %d 字，已忽略该说明，事实与等级本身保留",
+			clipRunes(df.Title, 80), model.MaxSeverityBasisRunes))
+	} else if strings.TrimSpace(rawBasis) == "" && rawBasis != "" {
+		df.severityBasisSet = false
 	}
 	if df.ObservedAt != nil && df.ObservedAt.IsZero() {
 		df.ObservedAt = nil
@@ -133,8 +147,21 @@ func callIdentity(df *DeclaredFact) string {
 }
 
 func (g *Ingestor) DeclareStructured(runID, intentID, caseRoot, workDir string, df DeclaredFact) (ApplyResult, []string, []string, error) {
+	return g.declareStructured(runID, intentID, caseRoot, workDir, df, nil)
+}
+
+func (g *Ingestor) DeclareStructuredOwned(runID, intentID string, generation int, caseRoot, workDir string, df DeclaredFact) (ApplyResult, []string, []string, error) {
+	return g.declareStructured(runID, intentID, caseRoot, workDir, df, &store.RunWriteGuard{
+		IntentID: intentID, RunID: runID, Generation: generation,
+	})
+}
+
+func (g *Ingestor) declareStructured(runID, intentID, caseRoot, workDir string, df DeclaredFact, guard *store.RunWriteGuard) (ApplyResult, []string, []string, error) {
 	if g == nil || g.Store == nil {
 		return ApplyResult{}, nil, nil, fmt.Errorf("账本未就绪")
+	}
+	if guard != nil && !g.Store.RunOwns(*guard) {
+		return ApplyResult{}, nil, nil, store.ErrRunNotCurrent
 	}
 	warnings, err := NormalizeStructured(&df, caseRoot, workDir)
 	if err != nil {
@@ -144,17 +171,25 @@ func (g *Ingestor) DeclareStructured(runID, intentID, caseRoot, workDir string, 
 		res, playbookWarnings, err := g.declareStructuredPlaybook(runID, intentID, df)
 		return res, append(warnings, playbookWarnings...), nil, err
 	}
-	evidenceIDs := make([]string, 0, len(df.Evidence))
-	for _, rel := range df.Evidence {
-		id, addErr := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, df.From[rel], df.Conditions[rel])
-		if addErr != nil {
-			warnings = append(warnings, fmt.Sprintf(
-				"事实「%s」的证据「%s」无法登记：%v", clipRunes(df.Title, 80), clipRunes(rel, 120), addErr))
-			continue
+	var evidenceIDs []string
+	if evidenceDeclared(df.EvidenceRaw) {
+		evidenceIDs = make([]string, 0, len(df.Evidence))
+		for _, rel := range df.Evidence {
+			id, addErr := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, df.From[rel], df.Conditions[rel], guard)
+			if addErr != nil {
+				warnings = append(warnings, fmt.Sprintf(
+					"事实「%s」的证据「%s」无法登记：%v", clipRunes(df.Title, 80), clipRunes(rel, 120), addErr))
+				continue
+			}
+			evidenceIDs = append(evidenceIDs, id)
 		}
-		evidenceIDs = append(evidenceIDs, id)
 	}
-	res, err := ApplyDeclaration(g.Store, intentID, runID, df, evidenceIDs)
+	var res ApplyResult
+	if guard != nil {
+		res, err = ApplyDeclarationOwned(g.Store, intentID, runID, guard.Generation, df, evidenceIDs)
+	} else {
+		res, err = ApplyDeclaration(g.Store, intentID, runID, df, evidenceIDs)
+	}
 	if err != nil {
 		return res, warnings, evidenceIDs, err
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/aop/traffic"
 	"github.com/kksty/saker/internal/executor"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/project"
@@ -23,6 +24,8 @@ type evalScriptRound struct {
 	noVerdict   bool
 	beforeError func()
 	legacyLine  string
+	childURL    string
+	childTokens int
 }
 
 type evalScriptExec struct {
@@ -50,6 +53,22 @@ func (e *evalScriptExec) Run(ctx context.Context, req executor.Request, emit fun
 		e.starts++
 		e.mu.Unlock()
 		emit(executor.Event{Kind: executor.KindStatus, State: "eval_start", EvalRound: number})
+		if round.childURL != "" {
+			emit(executor.Event{
+				Kind: "http", SessionID: "child-1", ParentSessionID: "sess-parent", NativeEventID: "child-flow-" + string(rune('0'+number)),
+				NativeFlow: &traffic.Flow{
+					Id: "child-flow-" + string(rune('0'+number)), Complete: true,
+					Request:  &traffic.HttpRequest{Method: "GET", Url: round.childURL},
+					Response: &traffic.HttpResponse{StatusCode: 200},
+				},
+			})
+		}
+		if round.childTokens > 0 {
+			emit(executor.Event{
+				Kind: executor.KindUsage, SessionID: "child-1", ParentSessionID: "sess-parent",
+				Tokens: round.childTokens, InputTokens: round.childTokens,
+			})
+		}
 		if round.errorText != "" {
 			if round.beforeError != nil {
 				round.beforeError()
@@ -377,5 +396,40 @@ func TestEvalStopLineDoesNotCountUnjudgedEvalEndAsDry(t *testing.T) {
 	settled, _ := p.Store.GetIntent(in.ID)
 	if settled.Status != model.StatusDone {
 		t.Fatalf("intent = %s, want done", settled.Status)
+	}
+}
+
+func TestEvalStopLineCountsChildTargetAccessAsProgress(t *testing.T) {
+	_, p, ex, in, runID := startEvalRun(t, []evalScriptRound{
+		{childURL: "https://10.0.0.6:8443/"},
+		{childURL: "https://10.0.0.7:8443/"},
+		{pass: true},
+	}, "提交返回 correct=true", "")
+
+	run, _ := p.Store.GetRun(runID)
+	if run.Status != model.RunDone || run.EvalStop != nil {
+		t.Fatalf("child-only target access = %s eval_stop=%+v, want a completed run without a stop", run.Status, run.EvalStop)
+	}
+	if !ex.completed() || ex.roundCount() != 3 {
+		t.Fatalf("loop ran %d rounds (completed=%v), want all 3", ex.roundCount(), ex.completed())
+	}
+	settled, _ := p.Store.GetIntent(in.ID)
+	if settled.Status != model.StatusDone {
+		t.Fatalf("intent = %s, want done", settled.Status)
+	}
+}
+
+func TestEvalStopLineCountsChildUsageTokens(t *testing.T) {
+	_, p, _, _, runID := startEvalRun(t, []evalScriptRound{
+		{childTokens: 77},
+		{},
+	}, "提交返回 correct=true", "")
+
+	run, _ := p.Store.GetRun(runID)
+	if run.EvalStop == nil {
+		t.Fatal("two child-only dry rounds did not stop the run")
+	}
+	if run.EvalStop.Tokens != 77 {
+		t.Fatalf("eval stop tokens = %d, want child usage 77 included", run.EvalStop.Tokens)
 	}
 }

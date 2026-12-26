@@ -62,7 +62,7 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 			out.NewIntents++
 		case c.Kind == "goal" && (c.Operation == "create" || c.Operation == "update"):
 			var row model.Goal
-			if json.Unmarshal(c.Value, &row) == nil && row.Met {
+			if json.Unmarshal(c.Value, &row) == nil && row.Met && (c.Operation == "create" || goalReceiptChanged(c.Fields)) {
 				out.NewReceipts++
 			}
 		case c.Kind == "review" && c.Operation == "create":
@@ -120,6 +120,15 @@ func (s *Store) ObserveDecisionRound(limit int) (RoundProgress, error) {
 	mem.StallThrough = mem.Seq
 	s.db.Memory = &mem
 	return out, s.flushNoRev("memory")
+}
+
+func goalReceiptChanged(fields []string) bool {
+	for _, field := range []string{"met", "completed_at", "met_by_run_id", "coverage_receipt", "evidence_id", "note", "from", "from_claim_versions"} {
+		if slices.Contains(fields, field) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) StallRounds() int {

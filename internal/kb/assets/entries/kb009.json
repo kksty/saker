@@ -1,16 +1,33 @@
 {
   "id": "kb009",
-  "title": "Spring Boot Actuator 端点与默认暴露",
-  "description": "出现 Whitelabel 错误页或 /actuator，需要核对端点与默认暴露时查这条",
-  "detail": "路径：Spring Boot 2.x 默认前缀为 /actuator，1.x 端点直接在根路径，管理上下文路径可改。默认暴露：2.x 仅 health 与 info 通过 Web 暴露；1.x 在引入 Spring Security 时管理安全默认开启，其余端点需认证，无安全组件时全开。端点：/actuator/env、/heapdump、/mappings、/beans、/configprops、/threaddump、/loggers、/jolokia、/gateway/routes；shutdown 默认禁用。env 对含 password、secret、key、token 的键脱敏为星号。heapdump 为 HPROF 二进制，常见大小为数百 MB，含明文口令与连接串。jolokia 需 jolokia-core，list 端点暴露 MBean。gateway 需 Spring Cloud Gateway，routes 支持新增路由，filters 中含 SpEL。判据：Whitelabel Error Page 或 /actuator 返回带链接的 JSON 即 Spring Boot；/actuator 404 但 /env 200 说明前缀已被修改。坑：401 通常说明已启用 Spring Security；端点被关闭时仍可看 health 的组件信息。",
-  "commands": [
-    "curl -s http://T/actuator",
-    "curl -sI http://T/actuator/env"
-  ],
+  "title": "Spring Boot Actuator：按版本与暴露语义找真实暴露面",
+  "description": "看到 Whitelabel 错误页、/actuator 或 /actuator/env 返回 401/404 时查这条：按版本与暴露语义判断哪些端点存在、值是否脱敏、哪些信息值得取。",
+  "detail": "不要用单一页面定性：Whitelabel Error Page 是 Spring Boot 默认错误页特征之一，但可被替换；/actuator 返回带链接的 JSON 只说明发现页启用。Spring Boot 2.7 文档：默认仅 /health 通过 HTTP 暴露，其余端点默认启用但未暴露；/actuator 发现页默认开启。是否需认证取决于是否引入 Spring Security 及其配置：没有安全组件时，已暴露端点无额外认证；有安全组件时按其默认/自定义拦截。因此 404 可能是未暴露、前缀/端口被改或安全层隐藏，401/403 可能是认证层或反向代理；都应换 management.endpoints.web.base-path、管理端口、/actuator/health 等实际可观察路径验证。\n版本敏感：本次抓取的当前参考文档（2026-12-26）称默认仅 health 暴露，并引入“除 shutdown、heapdump 外访问默认不受限”的端点访问模型；2.7 与当前主线的默认表、访问控制、脱敏语义不同。以目标版本对应文档为准，别把 2.x 的默认表套到新版本，也别把新版本的默认当旧版本。\n信息价值：/actuator/env、/configprops、/heapdump、/mappings、/beans、/threaddump、/loggers、/jolokia、/gateway/routes 等；是否启用/暴露依赖版本与依赖（jolokia 需 jolokia-core；heapdump 在 HotSpot 返回 HPROF、OpenJ9 返回 PHD）。/actuator/health 默认只返回总状态，细节/组件需 management.endpoint.health.show-details 或 show-components；健康细节可泄露数据库、中间件、磁盘路径。env/configprops 的值默认脱敏：当前文档称默认全部显示为 ******；show-values=always 对所有人显示，when-authorized 需命中 roles，never 不显示；配置了自定义 SanitizingFunction 时值仍可能被该函数脱敏。较早版本的脱敏机制与开关可能不同，以部署版本文档为准。不要假设 env 一定吐明文口令，也不要因为看到星号就忽略键名、引用、占位符与非敏感值。\nheapdump：HPROF 二进制，可能数百 MB，含内存中的凭据、连接串与会话；下载前评估体积与影响。若 401/403，先分辨是安全层还是未暴露；只有 200 才说明存在且可达。\n误判与替代：/env 401/403 不等于不存在；POST 类端点（shutdown、loggers）在默认 Spring Security 配置下可能因 CSRF 保护返回 403。/gateway/routes 需 Spring Cloud Gateway；其 SpEL 风险是独立 CVE 前提，看到 actuator 不等于网关漏洞成立。\n失败后：换管理上下文路径/端口，从健康组件、错误页、静态资源或 /mappings 反推；若确实关闭或认证，转找其他信息源。启用/关闭端点要改配置，需在授权范围内进行，不要无授权修改。",
+  "applicability": "适用于识别为 Spring Boot 的应用，需要枚举 actuator 暴露面或评估 env/heapdump 泄露价值时。不适用于：非 Spring Boot 应用；已确认 actuator 被完全移除或隔离且无其它管理端的场景。默认暴露、脱敏、访问控制随 Spring Boot 版本（2.x 与当前主线差异明显）以及是否引入 Spring Security、Jolokia、Spring Cloud Gateway 而变；以目标版本对应官方文档和实测响应为准，不能仅凭 401/404 判断端点不存在。",
   "tags": [
     "spring",
-    "actuator"
+    "actuator",
+    "web"
   ],
-  "source": "笔记：SpringBoot",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "Spring Boot Actuator",
+    "Actuator 未授权",
+    "env 端点",
+    "heapdump",
+    "jolokia",
+    "Spring Boot 信息泄露",
+    "management endpoints",
+    "Whitelabel Error Page"
+  ],
+  "source": "Spring Boot 2.7 参考文档、Spring Boot 当前 Actuator 参考文档；作者归纳",
+  "source_refs": [
+    "https://docs.spring.io/spring-boot/docs/2.7.x/reference/html/actuator.html",
+    "https://docs.spring.io/spring-boot/reference/actuator/endpoints.html"
+  ],
+  "commands": [
+    "curl -s -i http://T/actuator/health",
+    "curl -s -i http://T/actuator"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

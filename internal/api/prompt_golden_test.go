@@ -244,6 +244,9 @@ func buildGolden(t *testing.T) goldenDoc {
 			"v28 角色与目标定义文案调整（2026-12-26）：指挥官与执行者身份改为任务文档驱动，目标定义文案与已删的 goal 写入接口对齐（只保留完成盖章与操作员要求下的 close/operator_message_id），子任务口径统一为并行读取、验证与复现准备；PromptDigest 零项不再输出、未截断时不带枚举 query。",
 			"v29 通用平台定位（2026-12-26）：基础提示不再预设项目类型或固定测试路线，改为按任务文档目标与验收推进；子任务改为并行验证与复现准备，目标与协作契约保留。",
 			"v30 空轮判断回归（2026-12-26）：恢复没有需要做的决定时的说明，以任务目标作为下一步判断依据；具体测试路线与优先级由指挥官按任务文档、现场证据与约束判断。",
+			"v31 世界知识、复现配方与等级措辞（2026-12-26）：离线知识库快照段改为世界知识（内置通用打法/战术经验，可选参考，不是项目事实、前提或证据），按需经 saker_kb、$SAKER_BIN kb 或实时 HTTP 查询，先摘要后按 id 取正文，不自动加载整库；结论可复核只保留一条指向 collaborate facts.md「结论与等级」的规则，验证配方与 severity/severity_basis 的完整口径在 Skill 中定义一次；severity 可选，只在有可靠依据时填写，不再要求照抄工具等级或补写「等级判不出」。",
+			"v32 子任务与读面真实性（2026-12-26）：子任务段改为按本轮工具面条件表述，提供原生 subagent 时可用、没有提供不影响本轮完成；Saker 任务书不列 sync/async/fork 形态（由 harness 工具描述定义）；等级未定时的界面文案统一为「未标注」，英文原文与响应原文放 summary 或 evidence 原件，doc 只写复核配方；facts 读面补充可选 severity_basis 与 severity_basis_truncated。",
+			"v33 知识与工具引导去用途限定（2026-12-26）：世界知识、战场知识只说明是什么、来源边界与读取入口，删除「决定下一步/替代路线/走法卡住才查」等时机限制，是否查询、采用由模型判断；战场知识的 intent 匹配明确为检索排序而非推荐；子任务改为描述能力与条件可用；任务文档权威表述、可读核验引用与当前实现对齐。",
 		},
 	}
 }
@@ -386,6 +389,16 @@ func TestPromptGoldenSectionsExist(t *testing.T) {
 	}
 	if !strings.Contains(dispatch.Prompt, "子任务的回答是材料，不是事实") || !strings.Contains(dispatch.Prompt, "要入账的内容按「事实写入」提炼") {
 		t.Fatal("subtask section lost the product rule")
+	}
+	for _, want := range []string{"若本轮工具面提供 harness 原生 `subagent`", "没有提供也不影响本轮完成"} {
+		if !strings.Contains(dispatch.Prompt, want) {
+			t.Fatalf("subtask section lost the conditional tool-surface wording %q", want)
+		}
+	}
+	for _, retired := range []string{"本轮工具面有 harness 原生 `subagent`", "sync/async/fork", "界面显示未评估", "summary/doc"} {
+		if strings.Contains(dispatch.Prompt, retired) {
+			t.Fatalf("dispatch golden resurrected retired wording %q", retired)
+		}
 	}
 	if subtasks.Runes <= 0 || subtasks.SectionSHA256 == "" {
 		t.Fatalf("subtask anchor is empty: %+v", subtasks)

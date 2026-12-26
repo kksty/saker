@@ -59,3 +59,35 @@ Copyright (c) 2010-2022 three.js authors
 The three.js copyright notice and the full MIT License are included in
 web/node_modules/three/LICENSE when the locked dependency is installed.
 The MIT terms reproduced above also apply to three.js.
+
+World knowledge adaptations
+---------------------------
+The built-in tactics under internal/kb/assets/entries are original synthesis
+unless a card records a third-party source and license. Adapted cards retain
+their upstream attribution and SPDX license in the card:
+
+- kb101-kb103 adapt OWASP Web Security Testing Guide at commit
+  976d9a4b973d011710bcfa3cc4a96b14ffb55ed6. OWASP WSTG contributors,
+  CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Those
+  adapted cards are provided under the same license.
+- kb104 adapts PayloadsAllTheThings at commit
+  22a2a5f0a3016efd5ecf83d77512d5db2d01ce0a. Copyright (c) 2019 Swissky,
+  MIT License; the MIT terms reproduced above apply.
+- kb105 adapts MITRE Stockpile at commit
+  551d239579eb45ed59dcf438b14d2f8142f598b5. Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0).
+- kb106 adapts Datadog Stratus Red Team at commit
+  2b63bed6d0d976b03e5124011ac9d53a9e6ecdf2. Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0).
+
+The Apache License 2.0 text is included in THIRD_PARTY_LICENSES/Apache-2.0.txt.
+kb106 carries the upstream Stratus Red Team notice:
+
+  Stratus Red Team
+  Copyright 2021-Present Datadog, Inc.
+
+  This product includes software developed at Datadog
+  (https://www.datadoghq.com/).
+
+Source snapshots and licenses were verified on 2026-12-26. Other cards cite
+their primary sources but do not copy third-party text.

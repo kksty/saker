@@ -1,16 +1,34 @@
 {
   "id": "kb007",
-  "title": "ESI/SSI 解析条件与边缘缓存头",
-  "description": "回显点在 CDN 或反向代理之后，需要判断边缘层是否解析 ESI/SSI 时查这条",
-  "detail": "解析主体：ESI 只由 CDN 或反向代理解析（Akamai、Fastly、Varnish、Squid、启用 ESI 模块的 Nginx），浏览器与未装模块的源站把它当未知标签原样输出。语法：<esi:include src=\"...\"/>、<esi:vars>、<esi:remove>、<esi:comment>；变量 $(HTTP_COOKIE{name}) 取 Cookie，HttpOnly 不阻止边缘层读取。部分边缘实现允许 esi:include 带 XSLT stylesheet，由边缘节点的 Xalan 处理。SSI：<!--#exec cmd=\"id\"--> 需服务端开启 Includes 且扩展名映射到 .shtml，Apache mod_include 支持 exec，Nginx SSI 模块只支持 include 不含 exec。判据：响应中原样出现 <esi: 说明未被解析。缓存：命中看 Age、X-Cache、CF-Cache-Status、X-Served-By、Via；缓存键通常为 URL 加 Vary，X-Forwarded-Host、X-Original-URL 影响回源主机与路径。坑：直连源站不触发 ESI，必须走边缘域名；缓存投毒要求响应被按 URL 缓存且攻击者能控制其中字段。",
-  "commands": [
-    "curl -sI https://T/ | grep -iE '^(age|x-cache|via|cf-cache-status)'",
-    "curl -s https://T/ -D - -o /dev/null"
-  ],
+  "title": "ESI/SSI：边缘解析的确认与缓存键边界",
+  "description": "回显点经过 CDN/反向代理，或想借边缘包含把响应变成有副作用的内容时查这条：先确认哪一层解析、是否缓存、缓存键是否包含可控字段。",
+  "detail": "解析主体：ESI 由反向代理、CDN 或边缘缓存处理（如 Varnish、Akamai、Fastly 等），浏览器与未启用该功能的源站会把它当未知标签原样输出；SSI 通常由源站或前置服务器模块处理（Apache mod_include 的 INCLUDES filter、Nginx ngx_http_ssi_module）。看到响应里原样出现 <esi: 或 <!--# 只说明这一层没有解析，不代表上一跳没有解析；必须先确定链路里哪台设备负责解析，再决定打谁。直连源站通常测不到 CDN 的 ESI。\n确认解析：用无副作用的包含或变量标记观察是否被替换、拼入；边缘包含的 src/virtual 指向目标可达并进入响应，说明解析发生。缓存命中提示（Age、Via、X-Cache 等）可帮助判断是否被缓存，但不同 CDN 的头名不同，不能仅凭某一个头下结论。\n缓存与投毒判据：内容被缓存需要“响应可缓存 + 缓存键不包含所有影响响应的字段”。若请求头或查询参数能改变响应却未进入缓存键（Vary、CDN 配置决定），才可能投毒；否则只是回显。测试时用缓存旁路或唯一参数避免污染真实用户，并先确认源站是否真的缓存该响应。Age 增长或跨请求返回同一内容只是辅助；Set-Cookie、鉴权响应通常不缓存，勿默认。\n变量与 SSRF：ESI 可读请求头/变量（实现相关），SSI 变量同理；能否用于读 Cookie/鉴权值取决于边缘实现与变量白名单。ESI include 若允许外部或绝对 URL，可作为 SSRF/内网读取面；但需目标边缘允许并回源，不能假设任意 URL 都行。\nSSI 的执行面要分实现：Apache mod_include 的 exec cmd/exec cgi 需要 mod_cgi 与 Includes 选项，设置 IncludesNOEXEC 后完全禁用；Nginx 的 SSI 模块只实现部分命令（include、echo、set 等），不提供 shell exec。扩展名映射或过滤器启用（.shtml、显式 XBitHack、ssi on）是前提，“回显一个 SSI 指令”不等于执行。ESI 的 XSLT、变量等特性按具体 CDN 文档判断，不通用。\n失败解释：原样返回说明该层未解析或未启用；被解析但无内容说明 include 目标不可达或无权限；返回旧内容说明缓存未旁路或命中；出现变量原值说明未做变量替换。不要在未确认解析层前反复换 <esi: 语法，也不要默认所有 CDN 支持同一套语法。",
+  "applicability": "适用于经过 CDN、反向代理或前端缓存的 Web 响应，出现 ESI/SSI 指令注入点，或需要评估边缘包含/缓存投毒影响时。不适用于：直连且无边缘代理的源站（ESI 不成立）；未启用 SSI 过滤器、扩展名未映射的源站（exec 指令不会执行）；只通过浏览器端/JS 渲染的模板（不是 ESI/SSI）。Apache/Nginx 的具体命令与开关、CDN 的缓存键与 Vary 行为随版本和配置不同，需以实际部署文档和响应为准。",
   "tags": [
     "esi",
+    "ssi",
     "cache"
   ],
-  "source": "笔记：ESI注入",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "ESI 注入",
+    "SSI 注入",
+    "Server Side Includes",
+    "Edge Side Includes",
+    "缓存投毒",
+    "cache poisoning",
+    "web cache",
+    "Varnish ESI",
+    "mod_include"
+  ],
+  "source": "Varnish ESI 文档、Apache mod_include 文档、Nginx SSI 模块文档；作者归纳",
+  "source_refs": [
+    "https://www.varnish.org/docs/users-guide/esi/",
+    "https://httpd.apache.org/docs/2.4/mod/mod_include.html",
+    "https://nginx.org/en/docs/http/ngx_http_ssi_module.html"
+  ],
+  "commands": [
+    "curl -sI https://T/page | grep -iE '^(age|via|x-cache|cf-cache-status)'"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

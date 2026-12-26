@@ -1,13 +1,36 @@
 {
   "id": "kb025",
-  "title": "Jenkins/GitLab 凭据存储与加密层级",
-  "description": "CI 与配置文件中凭据的落盘位置、加密方式以及解密所需的文件",
-  "detail": "Jenkins：默认端口 8080，包安装的 JENKINS_HOME 为 /var/lib/jenkins。凭据密文在 credentials.xml 与 jobs/*/config.xml；解密材料是 secrets/master.key 与 secrets/hudson.util.Secret——master.key 以 AES-128-ECB 解出 Secret，后者作为 AES-128-CBC 密钥解各条密文。三份文件缺一份都解不开；能读这两个文件通常说明身份是 Jenkins 进程账户或 root 权限。\nGitLab：外部服务口令在 /etc/gitlab/gitlab.rb，密钥在 /etc/gitlab/gitlab-secrets.json，数据库连接在 /var/opt/gitlab/gitlab-rails/etc/database.yml。\nCI 面：.gitlab-ci.yml 变量、Jenkinsfile、~/.docker/config.json 的 auth、~/.npmrc 的 _auth 与 _authToken、kubeconfig。\n判据：凭据分三层——base64 编码、Secret 加密、外部密钥库管理，层级判错就白费工夫了，按文件名过滤比逐个翻更快。坑：Jenkins 升级会更换 Secret 的封装，密钥与版本不匹配时解不开。",
+  "title": "凭据落盘：先判加密层级与解密材料，再决定是否值得取",
+  "description": "在 Jenkins/GitLab 配置、备份或 CI 文件里发现凭据密文或令牌时，用来判断它是 base64 可读、需同机密钥解密，还是外部密钥库/单向哈希，以及缺哪份材料就白费。",
+  "detail": "先把凭据分成三层再动手：① 编码/明文（base64、YAML/.env、docker config、kubeconfig、npmrc）→ 可直接使用，但要验证作用域与过期；② 可逆加密且密钥在本机/同目录（Jenkins credentials.xml、jobs/*/config.xml；GitLab 数据库中的加密列）→ 必须找到解密材料，单有密文没有用；③ 外部密钥库/单向哈希/短期令牌 → 读到的不一定是可以直接用的口令，先判断能否换取其他凭据。\nJenkins：凭据与插件机密以 Secret 形式落在 $JENKINS_HOME/credentials.xml 与 job 的 config.xml；密钥在 $JENKINS_HOME/secrets/（master.key 与 hudson.util.Secret 等）。官方文档说明这些 key 以 AES 保护、master key 明文放在 secrets/master.key，并建议将 secrets/ 排除在备份之外，因为解密密钥就在其中；因此能读这两个文件通常已经取得 Jenkins 进程账户或 root 级读取，若只从备份拿到 credentials.xml 而没有 secrets/，不要承诺可解密。反过来，能读 secrets/ 的人可直接用 Jenkins Secret API/离线脚本解出，无需「破解算法」。\nGitLab：官方备份文档指出备份 tar 不包含 /etc/gitlab 配置（包括 gitlab-secrets.json 与 gitlab.rb），必须另备；数据库中的 2FA 数据与 CI/CD secure variables 等是加密值，secrets 文件保存数据库加密密钥，丢失后这些值无法解密。因此「拿到 GitLab 数据库备份或通过注入读表」不等价于拿到明文令牌，还需要 gitlab-secrets.json，且升级后 secrets 文件可能变化。gitlab.rb/database.yml 中的外部服务口令属于配置明文层，与数据库加密列分开判断。\n其他落点：.gitlab-ci.yml/Jenkinsfile 里常见的是变量引用；掩码/保护变量或在服务端数据库/外部 secret store，仓库文件不一定含值。~/.docker/config.json 的 auths 通常是 base64 可还原（若配置了 credential helper 则可能是引用）；~/.npmrc 的 _authToken、kubeconfig 的证书/令牌也是可直接使用的层。遇到「看起来像密文」的字符串，先看是否带产品格式前缀，是否能在同机其他文件找到对应密钥或密钥 ID。\n判据/失败：有密文无密钥=未决，不要用 base64 解码冒充解密；有密钥但解出乱码，常见于密钥轮换、升级后的封装变化、版本/密钥 ID 不匹配或字段取错。拿到高权文件（secrets/、gitlab-secrets.json）本身就是重要的权限结论，应记录读取身份与影响，而不是只追着「破解」；若访问只到数据库读权限，优先找备份/配置目录/容器卷里的 secrets 文件，而不是在数据库里找不可逆哈希。",
+  "applicability": "适用于 Jenkins 控制器（credentials.xml/Job 配置 + secrets 目录）、GitLab 自建 Omnibus/Docker/源码部署（gitlab-secrets.json、gitlab.rb、database.yml）与常见 CI/CLI 凭据落点。不适用于：Jenkins 凭据来自外部凭据提供方/插件后端因而本地不可解；GitLab 使用外部 secret store 或仅拿到加密数据库列而无 secrets 文件；密钥已轮换/升级导致不匹配；_authToken、CI_JOB_TOKEN 等短期令牌可能已过期。",
   "commands": [
-    "curl -sI http://T:8080/login | grep -i '^X-Jenkins'",
-    "ls -l /var/lib/jenkins/secrets/ /etc/gitlab/gitlab-secrets.json"
+    "ls -l \"$JENKINS_HOME/secrets\" \"$JENKINS_HOME/credentials.xml\"",
+    "ls -l /etc/gitlab/gitlab-secrets.json /etc/gitlab/gitlab.rb",
+    "jq -r '.auths | keys[]' ~/.docker/config.json"
   ],
-  "tags": ["cred", "ci"],
-  "source": "笔记：Jenkines 密码破解",
-  "created_at": "2026-11-02T00:00:00Z"
+  "tags": [
+    "credentials",
+    "ci",
+    "secrets"
+  ],
+  "aliases": [
+    "Jenkins 凭据解密",
+    "credentials.xml",
+    "master.key",
+    "hudson.util.Secret",
+    "GitLab secrets",
+    "gitlab-secrets.json",
+    "CI 变量",
+    "base64 凭据",
+    "凭据存储",
+    "docker config auth"
+  ],
+  "source": "Jenkins 官方 Storing Secrets 文档、GitLab 官方备份文档；作者归纳",
+  "source_refs": [
+    "https://www.jenkins.io/doc/developer/security/secrets/",
+    "https://docs.gitlab.com/administration/backup_restore/backup_gitlab/"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

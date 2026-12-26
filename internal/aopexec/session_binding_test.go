@@ -33,3 +33,23 @@ func TestSessionForRunRejectsAStaleMarkerUntilBoundToTheNewRun(t *testing.T) {
 		t.Fatalf("bound session = %+v, ok=%v", info, ok)
 	}
 }
+
+func TestSessionForRunRejectsThePreviousTurnAtAStartBinding(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteSession(dir, SessionInfo{URL: "http://host:18766", Agent: "local", Session: "sess-1", Turn: "turn-old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := BindSessionForStart(dir, "run-new", "sess-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ReadSessionForRun(dir, "run-new"); ok {
+		t.Fatal("a resumed run accepted the previous turn before its new turn was recorded")
+	}
+	if err := WriteSession(dir, SessionInfo{URL: "http://host:18766", Agent: "local", Session: "sess-1", Turn: "turn-new"}); err != nil {
+		t.Fatal(err)
+	}
+	info, ok := ReadSessionForRun(dir, "run-new")
+	if !ok || info.Turn != "turn-new" {
+		t.Fatalf("new turn binding = %+v, ok=%v, want turn-new", info, ok)
+	}
+}

@@ -1,16 +1,31 @@
 {
   "id": "kb001",
-  "title": "SQL 注入判据与数据库方言差异",
-  "description": "关系型数据库注入点的确认判据、方言特征与读写前置条件",
-  "detail": "判据：单引号使响应报错或长度、状态码变化；1=1 与 1=2 返回行数不同；时间盲用 sleep(3)、pg_sleep(3)、WAITFOR DELAY '0:0:3'。\n方言特征：MySQL 报错含 Duplicate entry，updatexml/extractvalue 回显在报错里；MSSQL 报错带 SQL Server 版本行；PgSQL 报错 ERROR: syntax error at or near；SQLite 无 information_schema，表名在 sqlite_master。\n限制：MySQL 读文件需 FILE 权限且 secure_file_priv 非 NULL，load_file 与 into outfile 都只能落在该目录；MSSQL xp_cmdshell 默认关闭且需 sysadmin；PgSQL 的 copy、大对象需超级用户。\n坑：注释符方言不同（#、--、/**/）；union 需列数与类型对齐；参数化查询不产生注入；时间盲延迟在连接池复用下被放大，扫描器（sqlmap）的布尔判定也受此影响。",
-  "commands": [
-    "curl -s 'http://T/item?id=1%27' -o /dev/null -w '%{http_code} %{size_download}'",
-    "mysql -h T -u u -p -e 'select @@version, @@secure_file_priv'"
-  ],
+  "title": "SQL 注入：用可重复差分排除假阳性",
+  "description": "单引号、布尔或延时探测出现疑似差异，或扫描器报注入而默认 payload 无效时查这条：先证明差异由 SQL 语义造成，再换探针和入口。",
+  "detail": "判据先于方言：先在稳定参数上取基线响应。动态字段（时间戳、CSRF、广告、随机排序）会放大长度差；比较前归一化，或取多次响应中稳定的部分。单引号触发 500 不等于注入：可能是应用校验、转义处理或 WAF 的通用错误页。\n布尔差分用同一参数、同一请求形状测原值、AND 1=1、AND 1=2、AND 1=3：真条件应接近原响应，假条件应稳定偏离且彼此接近；再换等价真条件（如 AND 2=2）确认。只有单次长度不同，或真假条件同样异常，多半是缓存、限流、页面波动或 WAF，不是可用的 SQL 通道。状态码 200 且正文相同不代表无注入，盲注仍要看语义差分。\n时间盲：用数据库自带延时（PostgreSQL pg_sleep、SQL Server WAITFOR DELAY 等）。单次 3 秒延迟不是证据：先测无 sleep 的基线分布，重复并交替真假条件，用假条件对照排除连接池排队、慢后端和扫描器并发造成的整体抬升；只有条件触发、翻转后消失的延迟才算成立。忙连接池或多副本下噪声大，优先布尔或报错通道；只能走时间通道时结论要保守。\n报错盲：数据库原文报错（方言、版本、语法位置）是强信号，但 WAF 的统一 403/500 不是。先提取稳定报错片段；只拿到统一错误页就退回布尔差分。方言、注释符与延时函数在确认 SQL 通道之后再选，不要拿方言特征当注入成立的必要条件。\n默认路径卡住时：确认走的是参数化查询（PreparedStatement 或绑定值的 ORM）后，继续换编码/payload 无意义；排序、表名等标识符位置走白名单逻辑。输入只在存储后被后台任务拼接（二阶注入）时，当前请求测不到，去找消费点。WAF 持续拦截时，找不经同一过滤的入口（JSON 字段、Header/Cookie、批量接口、排序参数），仍用同一差分法验证。\n边界：确认注入不等于能读写文件或执行命令，数据库账户与文件权限是另一层；也不要把扫描器的布尔判定或单次延时当作最终结论。",
+  "applicability": "适用于有可重复请求和稳定对照面的 HTTP 参数、JSON、Header/Cookie 类 SQL 注入判定，尤其是扫描器已报警或单次响应有差异但路径不明的场景。不适用于：已确认使用参数化查询/绑定值的代码路径；只有 WAF 响应差异；无法承受重复测量的高噪声时间盲场景（应先换通道）。SQL 方言、报错文本、注释符与延时函数随数据库版本和 SQL mode 变化，不是注入成立的必要条件。",
   "tags": [
     "sqli",
+    "diagnosis",
     "web"
   ],
-  "source": "经验/sqlmap",
-  "created_at": "2026-10-15T13:44:05Z"
+  "aliases": [
+    "SQL 注入",
+    "盲注判据",
+    "布尔盲注",
+    "时间盲注",
+    "SQL injection",
+    "boolean-based blind",
+    "time-based blind",
+    "扫描器误报",
+    "false positive"
+  ],
+  "source": "OWASP SQL Injection Prevention Cheat Sheet、PostgreSQL 延时函数文档、SQL Server WAITFOR 文档；作者归纳",
+  "source_refs": [
+    "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html",
+    "https://www.postgresql.org/docs/current/functions-datetime.html",
+    "https://learn.microsoft.com/en-us/sql/t-sql/language-elements/waitfor-transact-sql"
+  ],
+  "created_at": "2026-10-15T13:44:05Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

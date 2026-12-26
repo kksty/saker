@@ -31,10 +31,12 @@ type Entry struct {
 	Detail        string     `json:"detail"`
 	Commands      []string   `json:"commands,omitempty"`
 	Tags          []string   `json:"tags,omitempty"`
+	Aliases       []string   `json:"aliases,omitempty"`
 	Source        string     `json:"source,omitempty"`
 	CreatedAt     time.Time  `json:"created_at,omitempty"`
 	Applicability string     `json:"applicability,omitempty"`
 	SourceRefs    []string   `json:"source_refs,omitempty"`
+	License       string     `json:"license,omitempty"`
 	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
 	Promotion     string     `json:"promotion,omitempty"`
 	Deleted       bool       `json:"deleted,omitempty"`
@@ -263,99 +265,28 @@ func (l *Library) load(dir, origin string, strict bool) error {
 	return nil
 }
 
-func (l *Library) Search(query string, tags []string, limit int) []Entry {
-	if l == nil {
-		return nil
-	}
-	if limit <= 0 {
-		limit = 5
-	}
-	if limit > 20 {
-		limit = 20
-	}
-	q := strings.ToLower(strings.TrimSpace(query))
-	wantTags := make([]string, 0, len(tags))
-	for _, t := range tags {
-		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
-			wantTags = append(wantTags, t)
-		}
-	}
-	type hit struct {
-		e     Entry
-		score int
-	}
-	var hits []hit
-	for _, e := range l.Entries() {
-		if !hasTags(e, wantTags) {
-			continue
-		}
-		score := 0
-		if q != "" {
-			if strings.Contains(strings.ToLower(e.Title), q) {
-				score += 5
-			}
-			if strings.Contains(strings.ToLower(e.Description), q) {
-				score += 3
-			}
-			if strings.Contains(strings.ToLower(e.Detail+" "+e.Applicability), q) {
-				score++
-			}
-			for _, t := range e.Tags {
-				if strings.Contains(strings.ToLower(t), q) {
-					score += 4
-				}
-			}
-			if score == 0 {
-				continue
-			}
-		}
-		score += 2 * len(wantTags)
-		hits = append(hits, hit{e: e, score: score})
-	}
-	sort.SliceStable(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		return hits[i].e.ID < hits[j].e.ID
-	})
-	if len(hits) > limit {
-		hits = hits[:limit]
-	}
-	out := make([]Entry, 0, len(hits))
-	for _, h := range hits {
-		out = append(out, h.e)
-	}
-	return out
-}
-
-func hasTags(e Entry, want []string) bool {
-	for _, w := range want {
-		found := false
-		for _, t := range e.Tags {
-			if strings.EqualFold(t, w) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
 type Brief struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
-	HasDetail   bool     `json:"has_detail"`
-	NCommands   int      `json:"n_commands"`
+	ID            string     `json:"id"`
+	Title         string     `json:"title"`
+	Description   string     `json:"description,omitempty"`
+	Aliases       []string   `json:"aliases,omitempty"`
+	Tags          []string   `json:"tags,omitempty"`
+	Applicability string     `json:"applicability,omitempty"`
+	Source        string     `json:"source,omitempty"`
+	SourceRefs    []string   `json:"source_refs,omitempty"`
+	License       string     `json:"license,omitempty"`
+	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
+	HasDetail     bool       `json:"has_detail"`
+	NCommands     int        `json:"n_commands"`
 }
 
 type HitList struct {
 	Entries   []Brief           `json:"entries"`
 	Revisions map[string]string `json:"revisions"`
+	Total     int               `json:"total"`
+	Offset    int               `json:"offset"`
+	Limit     int               `json:"limit"`
+	HasMore   bool              `json:"has_more"`
 }
 
 type Opened struct {
@@ -364,22 +295,6 @@ type Opened struct {
 }
 
 var ErrNotFound = errors.New("知识条目不存在")
-
-func (l *Library) SearchBriefs(query string, tags []string, limit int) HitList {
-	entries := l.Search(query, tags, limit)
-	briefs := make([]Brief, 0, len(entries))
-	for _, e := range entries {
-		briefs = append(briefs, Brief{
-			ID:          e.ID,
-			Title:       e.Title,
-			Description: e.Description,
-			Tags:        e.Tags,
-			HasDetail:   strings.TrimSpace(e.Detail) != "",
-			NCommands:   len(e.Commands),
-		})
-	}
-	return HitList{Entries: briefs, Revisions: Revisions(entries)}
-}
 
 func (l *Library) Lookup(id string) (Opened, error) {
 	if l != nil {

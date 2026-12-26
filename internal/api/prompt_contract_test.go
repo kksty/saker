@@ -104,8 +104,13 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 		"声明字段清单如下",
 		"`entity_ref`：被观察的**实体身份**",
 		"事实不写 `from_fact_ids`",
-		"`vuln` 必须交代等级",
-		"等级判不出",
+		`"severity_basis":"…"`,
+		"`severity` 可选，取 critical/high/medium/low：只在有可靠依据时填写",
+		"扫描器/模板给出的等级只是证据，不是权威",
+		"没有可靠依据就留空（界面显示未标注）",
+		"`severity_basis` 可选字符串（≤500 字）",
+		"英文原文与响应放 summary 或 evidence 原件（doc 只写复核配方，不复制原始输出）",
+		"「结论与等级」",
 		"`declaration_id` 或 `source_ref` 至少",
 		`"applies_to":{"kind":"endpoint|prefix|host|service|repo|file|commit"`,
 		`"claim_form":"observation|generalization|hypothesis"`,
@@ -119,6 +124,11 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 	}
 	if strings.Contains(handoff, `"from_fact_ids":["f_x"]`) {
 		t.Error("fact declaration schema still offers from_fact_ids")
+	}
+	for _, banned := range []string{"必须交代等级", "等级判不出", "有工具等级就照抄", "未评估", "summary/doc"} {
+		if strings.Contains(handoff, banned) {
+			t.Errorf("handoff still carries retired wording %q:\n%s", banned, handoff)
+		}
 	}
 
 	collaborate := readSkillAsset(t, "collaborate")

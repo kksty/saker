@@ -30,6 +30,7 @@ var csvHeader = []string{
 	"source_id",
 	"title",
 	"severity",
+	"severity_basis",
 	"label",
 	"labeled_at",
 	"created_at",
@@ -91,6 +92,7 @@ func renderCSV(entries []Entry) ([]byte, error) {
 			e.SourceID,
 			e.Title,
 			e.Severity,
+			e.SeverityBasis,
 			LabelText(e.Label),
 			formatExportTime(e.LabeledAt),
 			formatExportTime(e.CreatedAt),
@@ -205,6 +207,9 @@ func renderMarkdown(entries []Entry, f Filter, now time.Time) []byte {
 		}
 		fmt.Fprintf(&b, "- 等级：%s | 标签：%s | 项目：%s | 来源：%s | ID：%s | 入库：%s\n",
 			sev, lbl, proj, e.SourceID, e.ID, formatExportTime(e.CreatedAt))
+		if e.SeverityBasis != "" {
+			fmt.Fprintf(&b, "- 等级依据：%s\n", e.SeverityBasis)
+		}
 
 		if e.Summary != "" {
 			fmt.Fprintf(&b, "\n%s\n", e.Summary)

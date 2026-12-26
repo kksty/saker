@@ -1,17 +1,40 @@
 {
   "id": "kb013",
-  "title": "vm2 受影响版本与逃逸条件",
-  "description": "Node 应用里出现 vm2 或可疑 JS 沙箱，需要核对版本与逃逸面时查这条",
-  "detail": "受影响：vm2 <3.9.19 存在 CVE-2023-37466（Promise 回调逃逸，3.9.19 修复）；更早的 CVE-2023-30547（异常处理逃逸，3.9.17 修复）、CVE-2023-32314（3.9.16 修复）、CVE-2023-29017（3.9.15 修复）。vm2 已于 2023 年停止维护，官方声明它不再是安全边界。判据：package.json 或 node_modules/vm2/package.json 的 version 字段；报错堆栈出现 vm2/lib/ 路径；宿主把对象、函数或 Proxy 传入沙箱上下文即存在逃逸面。同类实现：isolated-vm 基于独立 V8 isolate，逃逸面与 vm2 不同；quickjs 系（quickjs-emscripten）依赖宿主桥接，桥接函数暴露即风险。限制：仅版本号不足以定性，需确认沙箱是否把宿主对象泄漏进上下文；上下文里没有 require 仍可能经 constructor 链触达宿主。坑：镜像内常有多份 vm2，按 lockfile 解析实际加载的那份。",
-  "commands": [
-    "node -p \"require('vm2/package.json').version\"",
-    "grep -n '\"vm2\"' package-lock.json"
-  ],
+  "title": "vm2 沙箱：版本、宿主泄漏与真实加载副本",
+  "description": "Node 应用运行用户提交的 JS、依赖里出现 vm2，或想把 node:vm/轻量沙箱当安全边界时查这条：先确认运行时真的用了沙箱、实际加载版本与宿主对象泄漏面，再决定是否值得打逃逸。",
+  "detail": "先把“执行用户 JS”与“安全沙箱”分开：Node 官方明确 node:vm“不是安全机制，不要用它运行不可信代码”；vm2 是第三方沙箱，但它的漏洞史说明边界由宿主对象、异常、Proxy、Promise 等大量细节决定，不能靠一个版本号宣布安全。看到依赖或 vm2/lib/ 堆栈只算入口线索，先确认应用暴露了执行接口、输入能到 run/runFile，且有没有宿主模块白名单或对象传入。\n版本证据：按实际加载副本核对，不只看根 package.json。可用 npm ls vm2、从应用工作目录执行 require('vm2/package.json').version，并核对 lockfile；monorepo 或镜像里可能有多份 vm2，错误堆栈路径可帮助定位真正加载的那份。GitHub Advisory（截至 2026-12-26 页面）标注：CVE-2023-29017 影响 <3.9.15；CVE-2023-30547 影响 <3.9.17；CVE-2023-32314 影响 <3.9.18；CVE-2023-37466 影响 ≤3.9.19、修复于 3.10.0。旧资料常把 32314 写成 3.9.16 修复、把 37466 写成 3.9.19 修复，不要照搬；要以 Advisory 当前页和实际版本为准。\n逃逸面判别：宿主传入的对象、函数、Proxy、Promise 回调、异常序列化等都可能成为跳板；即使上下文没有 require，也可能通过 constructor 链到达宿主。反过来，只暴露纯数据或受限 API、在真正隔离的进程/isolate 中运行、且不把宿主对象带进上下文的场景，版本命中也不能直接推出逃逸成立。先弄清桥接面：哪些宿主对象/函数、哪些内置被覆盖、是否允许 process/Buffer。\n验证与失败：先找无副作用的边界探针（能否触达宿主对象、文件或进程）证明逃逸面，再谈命令执行；只得到沙箱内异常或超时不是逃逸。payload 常被换编码或吞错；有 DNS/HTTP 回调也可能来自沙箱外其他路径。确认运行时版本后，仍需结合 Node 版本与传入的桥接对象评估，Advisory 的 PoC 并非对所有宿主配置成立。\n替代与加固方向（判断用，不是修）：用独立 V8 isolate（如 isolated-vm）或子进程/容器，并把宿主桥接最小化；QuickJS 等 wasm 沙箱的边界在宿主桥接函数，暴露即风险。若目标其实是 Node 自身 vm，不应把它当安全沙箱来评估“逃逸”，把它当同进程代码执行线索更合适。\n成本：vm2 多轮逃逸、修复与绕过交替；只凭版本号写“可 RCE”很容易过度承诺。证据不足时报告“存在沙箱版本/桥接风险，需运行配置验证”。",
+  "applicability": "适用于 Node.js 应用中用户可控 JS 通过 vm2、node:vm 或类似轻量沙箱执行的场景，或依赖扫描提示 vm2 版本问题。不适用于：未实际执行不可信 JS 的 vm2 引用；只做纯函数/模板求值且不与宿主对象交互；已迁到进程/容器隔离且无宿主对象桥接。版本区间按 GitHub Advisory（截至 2026-12-26 页面）核对；node:vm 本身不是安全边界。",
   "tags": [
     "vm2",
     "sandbox",
-    "cve"
+    "nodejs"
   ],
-  "source": "实战沉淀",
-  "created_at": "2026-10-16T22:30:00Z"
+  "aliases": [
+    "vm2 逃逸",
+    "vm2 RCE",
+    "沙箱逃逸",
+    "sandbox escape",
+    "Node 沙箱",
+    "CVE-2023-37466",
+    "CVE-2023-30547",
+    "CVE-2023-32314",
+    "CVE-2023-29017",
+    "node:vm",
+    "isolated-vm"
+  ],
+  "source": "GitHub Advisory Database（vm2 四则公告）、Node.js vm 文档、vm2 仓库；作者归纳",
+  "source_refs": [
+    "https://github.com/advisories/GHSA-cchq-frgv-rjh5",
+    "https://github.com/advisories/GHSA-ch3r-j5x3-6q2m",
+    "https://github.com/advisories/GHSA-whpj-8f3w-67p5",
+    "https://github.com/advisories/GHSA-7jxr-cg7f-gpgv",
+    "https://nodejs.org/api/vm.html",
+    "https://github.com/patriksimek/vm2"
+  ],
+  "commands": [
+    "node -p \"require('vm2/package.json').version\"",
+    "npm ls vm2"
+  ],
+  "created_at": "2026-10-16T22:30:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

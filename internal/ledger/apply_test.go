@@ -364,3 +364,62 @@ func TestApplyDeclarationSummaryCorrectionKeepsPendingEvidence(t *testing.T) {
 		t.Fatalf("pending = %v after a summary-only correction, want the declared paths kept", f.PendingEvidence)
 	}
 }
+
+func TestApplyDeclarationSeverityBasisPersistsUpdatesAndSurvivesOmission(t *testing.T) {
+	st := openApplyLedger(t)
+	run := applyRun(t, st, 0)
+	line := applyLine("obs-basis", "第一次", 0)
+	line.SeverityBasis = "scanner: nuclei template #42"
+	created, err := ApplyDeclaration(st, "in_1", run.ID, line, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok := st.FactByID(created.FactID)
+	if !ok {
+		t.Fatal("fact not stored")
+	}
+	if f.SeverityBasis != line.SeverityBasis || f.Severity != "" {
+		t.Fatalf("basis created severity=%q basis=%q, want ungraded with the declared basis", f.Severity, f.SeverityBasis)
+	}
+	if f.ClaimVersion != 1 {
+		t.Fatalf("new fact version = %d, want 1", f.ClaimVersion)
+	}
+
+	again, err := ApplyDeclaration(st, "in_1", run.ID, line, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Changed || again.FactID != created.FactID {
+		t.Fatalf("identical basis reread = %+v, want a no-op", again)
+	}
+
+	omitted := applyLine("obs-basis", "更正后的摘要", 0)
+	corrected, err := ApplyDeclaration(st, "in_1", run.ID, omitted, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ = st.FactByID(created.FactID)
+	if !corrected.Changed || f.SeverityBasis != line.SeverityBasis {
+		t.Fatalf("omission cleared the basis: %+v basis=%q", corrected, f.SeverityBasis)
+	}
+	if f.ClaimVersion != 2 {
+		t.Fatalf("summary correction version = %d, want 2", f.ClaimVersion)
+	}
+
+	replaced := applyLine("obs-basis", "更正后的摘要", 0)
+	replaced.SeverityBasis = "verified impact: /api/orders exposed other users' rows"
+	updated, err := ApplyDeclaration(st, "in_1", run.ID, replaced, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ = st.FactByID(created.FactID)
+	if !updated.Changed || f.SeverityBasis != replaced.SeverityBasis {
+		t.Fatalf("nonempty basis did not replace: %+v basis=%q", updated, f.SeverityBasis)
+	}
+	if f.Severity != "" || f.ClaimVersion != 2 {
+		t.Fatalf("basis-only update changed severity/claim: severity=%q version=%d", f.Severity, f.ClaimVersion)
+	}
+	if facts := st.ListFacts("in_1", 0); len(facts) != 1 {
+		t.Fatalf("basis updates added a row: %+v", facts)
+	}
+}

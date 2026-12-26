@@ -410,3 +410,49 @@ func TestGoalReceiptCountsAcceptanceAndStampsTheRun(t *testing.T) {
 		t.Fatalf("run that stamped the goal has no acceptance time: %+v", got)
 	}
 }
+
+func TestGoalScopeEditWhileMetDoesNotResetTheStallCounter(t *testing.T) {
+	st := openProgressStore(t, filepath.Join(t.TempDir(), "ledger.json"))
+	defer st.Close()
+	e, err := st.AddEvidence(model.Evidence{URI: "fixture/win.txt", Name: "win.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := st.AddFact(model.Fact{Kind: "vuln", Title: "拿到管理员权限", EvidenceIDs: []string{e.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := st.AddGoal(model.Goal{Statement: "拿到管理员权限"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := st.CreateIntent(model.Intent{Title: "收口"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, err := st.StartIntentRun(in.ID, "local", "", model.Run{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PinGoalByRun(g.ID, e.ID, "证据足以证明目标达成", []string{f.ID}, run.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ObserveDecisionRound(6); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := st.ObserveDecisionRound(6); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.SetGoalCoverageScope(g.ID, &model.GoalCoverage{Hosts: []string{"10.0.0.5"}}); err != nil {
+		t.Fatal(err)
+	}
+	obs, err := st.ObserveDecisionRound(6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obs.NewReceipts != 0 || obs.Acceptance != 0 || obs.Rounds != 3 {
+		t.Fatalf("scope edit while met counted a new receipt: %+v", obs)
+	}
+}

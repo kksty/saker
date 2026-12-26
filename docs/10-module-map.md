@@ -2,7 +2,7 @@
 
 这份文档解决两个问题：**系统由哪些模块组成**，以及**下次发现异常时从哪里切进去、怎样证明修好了**。它不替代 [核心架构](01-architecture.md)、[关键机制](02-key-mechanisms.md) 或各模块自己的契约文档，而是索引和排查路线。
 
-一句话先记住四条横切主线：**任务文档是目标/范围的唯一来源；run 认领与归属靠账本和 run binding；消息与执行只有在宿主确认后才算送达；工具/prompt 契约由跨仓快照锁定。**
+一句话先记住四条横切主线：**任务文档给出目标、范围与验收口径；run 认领与归属靠账本和 run binding；消息与执行只有在宿主确认后才算送达；工具/prompt 契约由跨仓快照锁定。**
 
 ## 1. 总图
 
@@ -161,7 +161,7 @@ flowchart TB
 | 区域 | 负责什么 | 与 Saker 的接口 | 高发点 / 测试 |
 |---|---|---|---|
 | `agent/`：`prompt`、`session`、`skills`、`subagent`、`inbox`、`evaluator`、`hooks`、`provider`、`recap` | Agent 循环、提示组装、会话恢复、技能发现、子代理、评估、钩子 | Saker run 的任务书/工作区/事件；Saker 只发任务，不直接控制 agent 内部 | 工具说明与 Saker prompt 重复/冲突；截断恢复建议是否对副作用工具安全 |
-| `exts/sakerread` | 7 个只读工具（board/wake/focus/facts/changes/readiness/playbooks）及 `saker_help`，full/layered 描述、超时、参数与 schema | `$SAKER_BIN` 只读 CLI、`$SAKER_BATTLE`、`$SAKER_AGENT` 路径前缀 | full/layered 契约漂移、ids 批量总预算、截断/trailer、`/api` 前缀、schema/描述不一致；`exts/sakerread/*_test.go` |
+| `exts/sakerread` | 8 个只读工具（board/wake/focus/facts/changes/readiness/playbooks/kb）及 `saker_help`，full/layered 描述、超时、参数与 schema | `$SAKER_BIN` 只读 CLI、`$SAKER_BATTLE`、`$SAKER_AGENT` 路径前缀 | full/layered 契约漂移、ids 批量总预算、截断/trailer、`/api` 前缀、schema/描述不一致；`exts/sakerread/*_test.go` |
 | `exts/ioa`、`exts/inbox`、`exts/session`、`exts/skills`、`exts/subagent`、`exts/pty`、`exts/browser`、`exts/provider`、`exts/mcp`、`exts/guardrail`、`exts/jev`、`exts/scanner`、`exts/passive`、`exts/proxy` 等 | 消息、会话、技能、子代理、终端、浏览器、模型、MCP、护栏、评估器、扫描/被动/代理等扩展 | 通过 AOP/IOA、工作区文件和 `$SAKER_*` 环境交互 | 扩展安装≠能力可用；一个工具名在多个描述里出现时要逐字对齐；完整扩展表见 [04-harness-design.md](04-harness-design.md) §5.2 |
 | `core/`、`aop/`、`proto/`、`pkg/`、`tools/`、`cmd/`、`web/` | harness 核心运行、协议、公共库、命令和界面 | 协议/构建产物供 Saker 使用 | 上游合并时以 `git diff`/版本和测试为准，不把 Saker 锁定文件带入硬碰 |
 | `exts/sakerread/testdata/read-contract*.json`、`contract_parity_test.go` | full 与 layered 固定快照、描述 SHA/字节、schema | Saker `cmd/saker/read_contract_parity_test.go` 读取 | 任一工具描述改动必须同步快照与字节守卫；不能只改 Saker prompt |

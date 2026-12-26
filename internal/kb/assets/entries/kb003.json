@@ -1,17 +1,32 @@
 {
   "id": "kb003",
-  "title": "文件包含：PHP 包装器与默认落点",
-  "description": "参数形态像文件路径，需要判断包含点、包装器行为与默认落点时查这条",
-  "detail": "PHP 包装器行为：php://filter 的 base64 编码过滤器读源码而不执行；php://input、data://、http:// 用于包含时要求 allow_url_include=On，该值默认 Off，而 allow_url_fopen 默认 On；zip:// 不要求压缩包以 .zip 结尾，井号后为包内路径；phar:// 在文件存在性检查、取大小、读文件等任意文件操作时解析元数据并反序列化，不依赖 unserialize，创建 phar 需 phar.readonly=0，该值默认 On。默认落点：Debian 的 session 文件在 /var/lib/php/sessions/ 下，旧版本在 /var/lib/php5；日志在 /var/log/apache2/ 或 /var/log/httpd/ 的 access 与 error 文件、Nginx 日志目录，SSH 日志为 auth.log 或 secure；/proc/self/environ 在 CGI 与 FastCGI 下含请求头。Windows 可读 win.ini 与 boot.ini，PHP 同时接受正斜杠与反斜杠。限制：百分号零截断在 PHP 5.3.4 起失效；远程包含需 allow_url_include=On。判据：包含成功但输出源码，说明未被 PHP 解析，需换后缀或落点。",
-  "commands": [
-    "php -i | grep -E 'allow_url_(fopen|include)'",
-    "ls -l /var/lib/php/sessions/"
-  ],
+  "title": "文件包含：区分读到源码、执行与路径可达",
+  "description": "参数疑似控制文件路径，且出现 include 警告、源码回显或固定文件内容时查这条：先判断是读、是执行，还是路径不可达，再决定是否值得找落点。",
+  "detail": "先确认“包含”而非“文件下载”：响应是目标文件原文（可读配置/密钥）说明是文件读；PHP 标签被执行并输出说明是代码执行；报 include 类警告/500 说明路径被拼进 include 但文件不可达。三者后续完全不同，不要用同一套 payload 硬套。\n路径校准：用已知系统文件（Linux /etc/passwd、Windows windows/win.ini）和相对路径逐级补齐 ../，从回显或报错确认根目录与深度；这比背“默认落点”可靠。若报错不回显，用存在/不存在造成的响应长度或状态差判定。编码、斜杠、前缀后缀拼接的过滤按实际行为调整，不要假设一种绕过通用。\n包装器能力由 PHP 配置决定：php://filter 的 base64 过滤器可读出被 include 的 PHP 源码而不执行；data://、http://、php://input 用于 include 时受 allow_url_include 约束（PHP 手册默认 0），allow_url_fopen 默认 1。不要把“allow_url_fopen 开”误当成可远程包含。拿到源码后先找凭据、绝对路径和别的 include 入口，再考虑 RCE。\n执行落点要求“可写且可被 include 的字节”：候选来自报错/配置暴露的路径、上传功能、会话文件、日志等；但现代发行版的 session 路径、权限、日志位置和是否记录请求体差异很大，不要硬编码。能做 session 写入时先读 session.save_path 与 session.serialize_handler，再判断能否控制内容；上传/导入得到文件后，用同一包含点验证。服务端禁写、日志不可达或包装器关闭时换入口，而不是继续猜路径。\n明确边界：PHP 5.3.4 起释放说明把含 NUL 的路径视为无效（空字节截断已不可依赖）；php://filter 等包装器可用只提示内容读取，不等于能执行；phar:// 的元数据反序列化是另一条条件（PHP 8.0 起延后到 Phar::getMetadata()），不要与“包含执行”混为一谈。\n判据：返回 base64/源码说明读成功（需自行解码）；出现命令或标记输出说明执行成功；只有 500/include 警告说明路径或包装器不可达。回显源码通常说明该落点按普通文本返回而非被 PHP 解析，需换后缀或落点再试。",
+  "applicability": "适用于参数、路由或模板值进入文件读取或 include 的 Web 应用（以 PHP 为主，其他语言也可参考“读 vs 执行”的区分）。不适用于：路径完全由服务端白名单映射、无用户可控部件的场景；纯文件下载漏洞（无需 include）。包装器行为依赖 allow_url_include、allow_url_fopen、phar.readonly 等 INI 与 PHP 版本；空字节截断仅对 PHP <5.3.4 有意义。",
   "tags": [
-    "php",
     "lfi",
+    "php",
     "web"
   ],
-  "source": "笔记：文件包含",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "本地文件包含",
+    "文件包含",
+    "LFI",
+    "local file inclusion",
+    "php://filter",
+    "allow_url_include",
+    "路径穿越",
+    "log poisoning"
+  ],
+  "source": "PHP 手册（支持协议与包装器、文件系统与 Session 配置）、PHP 5 变更日志；作者归纳",
+  "source_refs": [
+    "https://www.php.net/manual/en/wrappers.php",
+    "https://www.php.net/manual/en/wrappers.php.php",
+    "https://www.php.net/manual/en/filesystem.configuration.php",
+    "https://www.php.net/manual/en/session.configuration.php",
+    "https://www.php.net/ChangeLog-5.php"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

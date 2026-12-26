@@ -18,6 +18,7 @@ func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 	created := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	if _, err := lib.Upsert(vulnlib.Entry{
 		ProjectID: "acme", SourceID: "f_1", Title: "越权读订单",
+		Severity: "high", SeverityBasis: "scanner: template #42",
 		DeclaredConfidence: "observed", Proof: "dynamic",
 		ClaimVersion: 2, ClaimHash: "hash-v2",
 		Review: &vulnlib.Review{
@@ -67,6 +68,9 @@ func TestServeVulnsCarriesProofAndReview(t *testing.T) {
 	reviewed := bySource["f_1"]
 	if string(reviewed["proof"]) != `"dynamic"` {
 		t.Fatalf("proof = %s, want \"dynamic\"", reviewed["proof"])
+	}
+	if string(reviewed["severity_basis"]) != `"scanner: template #42"` {
+		t.Fatalf("severity_basis = %s, want the basis", reviewed["severity_basis"])
 	}
 	if string(reviewed["claim_version"]) != "2" || string(reviewed["claim_hash"]) != `"hash-v2"` {
 		t.Fatalf("entry binding = %s/%s, want 2/\"hash-v2\"", reviewed["claim_version"], reviewed["claim_hash"])

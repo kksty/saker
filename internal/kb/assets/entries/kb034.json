@@ -1,17 +1,42 @@
 {
   "id": "kb034",
-  "title": "数据库默认配置与文件读写边界",
-  "description": "MySQL/MSSQL/PostgreSQL/Redis/MongoDB 的默认认证与文件读写前置条件",
-  "detail": "MySQL 3306：secure_file_priv 三态——NULL 禁用、空串不限目录、非空只允许该目录（Linux 包安装常见 /var/lib/mysql-files/）；LOAD_FILE 与 INTO OUTFILE 还需 FILE 权限，以 mysqld 身份读写；向 plugin_dir 写 UDF 需高权限且目录可写；8.0 起默认认证插件为 caching_sha2_password。\nMSSQL 1433：xp_cmdshell 自 2005 默认禁用，启用需 sysadmin 先开 show advanced options 再改 sp_configure；命令以服务账户身份执行（默认实例常为 NT Service\\\\MSSQLSERVER）；xp_dirtree 与 xp_fileexist 默认 public 可执行，可向 UNC 发起 SMB 认证但需 445 出站；OPENROWSET(BULK) 需 sysadmin 或 ADMINISTER BULK OPERATIONS；命名实例用动态端口并依赖 UDP 1434。\nPostgreSQL 11+：COPY FROM PROGRAM 与 lo_import 需 pg_execute_server_program 或 pg_read_server_files，之前仅超级用户。\nRedis 6379：默认无 requirepass，3.2 起 protected-mode 默认开启。\nMongoDB 27017、Elasticsearch 9200 默认无认证。\n判据：能读账号表不等于能执行系统命令。",
+  "title": "数据库内读写与命令执行：按 DB 进程身份与角色/配置判前置",
+  "description": "SQL 注入、数据库账号或暴露的数据库服务在手，想判断能否读文件、写文件、执行系统命令或写 webshell 时，用来区分这三种能力各自的前置条件、误判与边界。",
+  "detail": "三种能力分开证明，别把「能读表」当「能 RCE」：\n- MySQL：LOAD_FILE() 与 SELECT ... INTO OUTFILE 需要 FILE 权限且受 secure_file_priv 约束（NULL=禁用；空值=不限目录；非空目录=仅该目录）。Debian/RPM 安装默认常见 /var/lib/mysql-files，不是 web 根；文件以 mysqld 进程 OS 用户身份读写，目录对 mysqld 可写才可能落 webshell；UDF/写 plugin_dir 还需更高权限、目录可写与架构匹配。先 SELECT @@secure_file_priv, @@version 并看当前用户权限/错误码；secure_file_priv 为 NULL 或目标目录不在允许范围时，换目录/换 INTO OUTFILE 都不会成功。\n- MSSQL：xp_cmdshell 默认禁用；启用需要高权（sysadmin/CONTROL SERVER）改配置，且命令通常以 SQL Server 服务账户身份运行（非 sysadmin 可配置 proxy account，权限更受限）；能执行时还要看服务账户能否到目标路径或出站网络。只登录到普通数据库账号/能读表，不等于能开 xp_cmdshell。\n- PostgreSQL：当前文档中 COPY 的文件/程序路径只对超级用户或被授予 pg_read_server_files/pg_write_server_files/pg_execute_server_program 的角色开放，且以数据库 OS 用户身份执行；读文件角色 ≠ 执行程序角色（pg_read_server_files 只给读，pg_execute_server_program 才能 COPY ... PROGRAM/服务端程序）。有 SQL 注入但角色只是普通用户，不应期待 COPY PROGRAM；先查 current_user 与角色/权限。\n配置基线常被高估：Redis 自 3.2.0 起在默认配置（监听所有接口且无密码）下进入 protected mode，只回应 loopback 连接的查询；所以「6379 开放且能连」在多情况下不等于远程可利用，更不等于能写文件（写 RDB/改 dir 依赖 CONFIG 未被禁用/重命名、目录与进程权限等；Redis 官方把 CONFIG 改目录/文件名列为可导致代码执行的安全问题）。Elasticsearch 8.0+ 默认首次启动启用 security（含认证/TLS 引导），「9200 无认证」只适用于旧版或显式关闭安全/匿名访问的部署。MongoDB 等也需按版本、绑定地址与认证配置核实，不要套用「某端口=无认证」。\n判据/失败：在 DB 内先做只读确认（版本、当前角色/权限、FILE/sysadmin/预定义角色、secure_file_priv、CONFIG GET dir、是否 protected mode），再决定是否尝试写。写入 webshell 还要 web 根可写、Web 进程能读、扩展名解析允许；落文件失败（权限/目录限制/只读挂载）不要反复换 payload；执行命令失败先看服务账户与策略（proxy account、出站 445、EDR 拦截）。数据库读账号/备份泄露与 OS 命令执行是两条证明链，报告分开写。\n边界：MySQL 的 secure_file_priv 由启动参数决定、不能在 SQL 里改；PostgreSQL/Redis 的权限模型随版本演进；MSSQL 服务账户通常不是 SYSTEM；数据库内能读到的文件可能只是 DB 数据目录。目标在容器/云托管 DB（RDS 等）时，文件系统与 OS 命令面通常不存在，别按自建实例假设。",
+  "applicability": "适用于自建 MySQL 8.x、SQL Server（2016+ 文档）、PostgreSQL（预定义角色/当前文档）、Redis 3.2+、Elasticsearch 8.0+ 的数据库功能前置判断。版本/配置边界：MySQL secure_file_priv 三态与安装布局相关（DEB/RPM 默认 /var/lib/mysql-files）；PostgreSQL 的 pg_*_server_files / pg_execute_server_program 角色；Redis protected-mode 自 3.2.0 默认开启、可被显式关闭；Elasticsearch 8+ 默认启用 security。不适用于：仅凭端口开放判无认证、仅凭能读表判 RCE、托管数据库/只读副本/容器中不存在的 OS 文件面、未授予角色时期待 COPY PROGRAM、把 pg_read_server_files 当执行程序权限。",
   "commands": [
     "SELECT @@version, @@secure_file_priv;",
-    "SELECT @@VERSION AS v, (SELECT value_in_use FROM sys.configurations WHERE name='xp_cmdshell') AS xp_cmdshell;",
+    "SELECT IS_SRVROLEMEMBER('sysadmin') AS sysadmin, (SELECT value_in_use FROM sys.configurations WHERE name='xp_cmdshell') AS xp_cmdshell;",
+    "SELECT current_user, pg_has_role(current_user,'pg_execute_server_program','member');",
     "redis-cli -h T INFO server"
   ],
   "tags": [
-    "db",
-    "config"
+    "database",
+    "postgresql",
+    "mssql",
+    "mysql",
+    "redis"
   ],
-  "source": "经验 + 笔记：MSSQL shell",
-  "created_at": "2026-11-02T00:00:00Z"
+  "aliases": [
+    "secure_file_priv",
+    "LOAD_FILE",
+    "INTO OUTFILE",
+    "xp_cmdshell",
+    "COPY PROGRAM",
+    "pg_execute_server_program",
+    "Redis protected mode",
+    "Elasticsearch 默认认证",
+    "数据库提权",
+    "写 webshell"
+  ],
+  "source": "MySQL 8.4 参考手册（Oracle 文档镜像）、SQL Server xp_cmdshell 文档、PostgreSQL 预定义角色、Redis Security、Elasticsearch 安全文档；作者归纳",
+  "source_refs": [
+    "https://docs.oracle.com/cd/E17952_01/mysql-8.4-en/server-system-variables.html",
+    "https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/xp-cmdshell-transact-sql",
+    "https://www.postgresql.org/docs/current/predefined-roles.html",
+    "https://redis.io/docs/latest/operate/oss_and_stack/management/security/",
+    "https://www.elastic.co/docs/deploy-manage/security/set-up-minimal-security"
+  ],
+  "created_at": "2026-11-02T00:00:00Z",
+  "updated_at": "2026-12-26T07:00:00Z"
 }

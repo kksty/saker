@@ -35,6 +35,7 @@ func cloneEntries(entries []Entry) []Entry {
 	for i := range out {
 		out[i].Commands = append([]string(nil), out[i].Commands...)
 		out[i].Tags = append([]string(nil), out[i].Tags...)
+		out[i].Aliases = append([]string(nil), out[i].Aliases...)
 		out[i].SourceRefs = append([]string(nil), out[i].SourceRefs...)
 		if out[i].UpdatedAt != nil {
 			value := *out[i].UpdatedAt
@@ -86,7 +87,7 @@ func validateEntry(e Entry) error {
 		return fmt.Errorf("知识 ID 只能包含小写字母、数字、短横线和下划线，最长 120 字符")
 	}
 	if strings.TrimSpace(e.Title) == "" || strings.TrimSpace(e.Description) == "" || strings.TrimSpace(e.Detail) == "" {
-		return fmt.Errorf("标题、摘要和事实正文不能为空")
+		return fmt.Errorf("标题、触发情境（摘要）和打法正文不能为空")
 	}
 	if strings.TrimSpace(e.Source) == "" && len(e.SourceRefs) == 0 {
 		return fmt.Errorf("请注明知识来源")
@@ -195,7 +196,7 @@ func (l *Library) SaveCandidate(c Candidate) (Candidate, error) {
 		return Candidate{}, err
 	}
 	if strings.TrimSpace(c.Reason) == "" {
-		return Candidate{}, fmt.Errorf("请说明为什么这条知识可以跨项目使用")
+		return Candidate{}, fmt.Errorf("请说明为什么这条打法可沉淀为通用打法")
 	}
 	now := time.Now().UTC()
 	if c.ID == "" {

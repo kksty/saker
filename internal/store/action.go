@@ -69,7 +69,14 @@ func (s *Store) BeginActionOnEntity(intentID, runID, key, name, reference, entit
 	}
 
 	now := time.Now()
-	a := model.ExternalAction{ID: s.uniqueIDLocked("ax"), IntentID: intentID, RunID: runID, Generation: in.Attempts, Key: key, Name: name, Reference: reference, EntityRef: entityRef, State: model.ActionStarted, Version: 1, CreatedAt: now, UpdatedAt: now}
+	generation := in.Attempts
+	for _, run := range s.db.Runs {
+		if run.ID == runID {
+			generation = run.Generation
+			break
+		}
+	}
+	a := model.ExternalAction{ID: s.uniqueIDLocked("ax"), IntentID: intentID, RunID: runID, Generation: generation, Key: key, Name: name, Reference: reference, EntityRef: entityRef, State: model.ActionStarted, Version: 1, CreatedAt: now, UpdatedAt: now}
 	s.db.Actions = append(s.db.Actions, a)
 	if err := s.flushNoRev("action", "intent"); err != nil {
 		return model.ExternalAction{}, false, err

@@ -20,7 +20,7 @@ const uiStub = {
       "export const ListRow = ({ children, active = false, leading, ...props }) => React.createElement('button', { type: 'button', ...props, 'aria-pressed': active }, children)",
       "export const Input = (props) => React.createElement('input', props)",
       "export const Textarea = (props) => React.createElement('textarea', props)",
-      "export const Field = ({ label, hint, error, children }) => React.createElement('div', null, React.createElement('span', null, label), children)",
+      "export const Field = ({ label, hint, error, children }) => React.createElement('div', null, React.createElement('span', null, label), hint ? React.createElement('span', null, hint) : null, children)",
       "export const Badge = ({ children }) => React.createElement('span', null, children)",
       "export const Callout = ({ children }) => React.createElement('div', null, children)",
       "export const EmptyState = ({ title, description }) => React.createElement('div', null, title, description)",
@@ -79,6 +79,7 @@ before(async () => {
 
 afterEach(async () => {
   await act(async () => { renderer?.unmount(); renderer = undefined })
+  if ((globalThis as any).window?.location) (globalThis as any).window.location.href = 'http://console.test/g/'
   confirmations = []
   resolveConfirm = null
 })
@@ -107,6 +108,7 @@ function asDraft(entry: any, overrides: Record<string, unknown> = {}) {
     entry: {
       ...entry,
       ...(entry.tags ? { tags: [...entry.tags] } : {}),
+      ...(entry.aliases ? { aliases: [...entry.aliases] } : {}),
       ...(entry.source_refs ? { source_refs: [...entry.source_refs] } : {}),
       ...overrides,
     },
@@ -139,23 +141,146 @@ test('tags and source refs compare the way save() trims them, so stray blanks ar
 
 test('an absent list and an empty list are the same starting point', () => {
   const entry = fixtureEntry()
-  const baseline = kbEditBaseline({ ...entry, tags: undefined, source_refs: undefined }, '')
-  assert.equal(kbDraftDirty({ entry: {...entry, tags: [], source_refs: []}, reason: '' }, baseline), false)
-  assert.equal(kbDraftDirty({ entry: {...entry, tags: [''], source_refs: []}, reason: '' }, baseline), false)
-  assert.equal(kbDraftDirty({ entry: {...entry, tags: ['归档'], source_refs: []}, reason: '' }, baseline), true)
+  const baseline = kbEditBaseline({ ...entry, tags: undefined, aliases: undefined, source_refs: undefined }, '')
+  assert.equal(kbDraftDirty({ entry: {...entry, tags: [], aliases: [], source_refs: []}, reason: '' }, baseline), false)
+  assert.equal(kbDraftDirty({ entry: {...entry, tags: [''], aliases: ['  '], source_refs: []}, reason: '' }, baseline), false)
+  assert.equal(kbDraftDirty({ entry: {...entry, tags: ['归档'], aliases: [], source_refs: []}, reason: '' }, baseline), true)
+  assert.equal(kbDraftDirty({ entry: {...entry, tags: [], aliases: ['归档'], source_refs: []}, reason: '' }, baseline), true)
 })
 
 test('the baseline snapshots the starting arrays, so later edits cannot hide a change', () => {
-  const source = fixtureEntry()
+  const source = { ...fixtureEntry(), aliases: ['存档', 'citations'] }
   const baseline = kbEditBaseline(source, '')
-  const draft = { entry: {...source, tags: [...source.tags], source_refs: [...source.source_refs]}, reason: '' }
+  const draft = { entry: {...source, tags: [...source.tags], aliases: [...source.aliases], source_refs: [...source.source_refs]}, reason: '' }
   draft.entry.tags.push('新标签')
+  draft.entry.aliases.push('新别名')
   assert.equal(kbDraftDirty(draft, baseline), true)
   source.tags.push('外部改动')
+  source.aliases.push('外部别名')
   source.source_refs.push('external.md')
   assert.deepEqual(baseline.entry.tags, ['归档', '引用检查'])
+  assert.deepEqual(baseline.entry.aliases, ['存档', 'citations'])
   assert.deepEqual(baseline.entry.source_refs, [])
-  assert.equal(kbDraftDirty(asDraft(fixtureEntry()), baseline), false)
+  assert.equal(kbDraftDirty(asDraft({ ...fixtureEntry(), aliases: ['存档', 'citations'] }), baseline), false)
+})
+
+test('aliases are cloned into the baseline, normalized for dirty checks, and sent when saving', async () => {
+  const entry = { ...fixtureEntry(), aliases: ['存档', 'citations'] }
+  const baseline = kbEditBaseline(entry, '')
+  entry.aliases.push('外部改动')
+  assert.deepEqual(baseline.entry.aliases, ['存档', 'citations'])
+  assert.equal(kbDraftDirty(asDraft({ ...entry, aliases: ['存档', 'citations'] }), baseline), false)
+  assert.equal(kbDraftDirty(asDraft({ ...entry, aliases: [' 存档 ', '', 'citations'] }), baseline), false)
+  assert.equal(kbDraftDirty(asDraft({ ...entry, aliases: ['存档', 'citations', '归档核对'] }), baseline), true)
+
+  const saved: any[] = []
+  api.saveKBCandidate = async (body: any) => {
+    saved.push(body)
+    return { id: body.id, version: 1, entry: body.entry, reason: body.reason, origin: 'operator', base_revision: '', created_at: '', updated_at: '', published: false }
+  }
+  await mount({ ...fixtureEntry(), aliases: ['存档', 'citations'] })
+  assert.ok(detailText().includes('别名'), 'detail shows an alias label')
+  assert.ok(detailText().includes('存档') && detailText().includes('citations'), 'detail shows the aliases')
+  await click(button('编辑候选'), '编辑候选')
+  const aliasInput = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '别名')
+  assert.ok(aliasInput, 'alias input exists')
+  assert.equal(aliasInput.props.value, '存档,citations')
+  await type(aliasInput, ' 存档 , 归档核对 ,, ')
+  await act(async () => { await renderer!.root.findByType('form').props.onSubmit({ preventDefault() {} }) })
+  await act(async () => { await new Promise(done => setTimeout(done, 0)) })
+  assert.equal(saved.length, 1, 'saving posts one candidate')
+  assert.deepEqual(saved[0].entry.aliases, ['存档', '归档核对'], 'saving trims and drops blank aliases')
+})
+
+test('license is editable, marks the draft dirty, and is sent with the candidate entry', async () => {
+  const entry = { ...fixtureEntry(), license: 'CC BY 4.0' }
+  const baseline = kbEditBaseline(entry, '')
+  assert.equal(kbDraftDirty(asDraft(entry, { license: 'CC BY 4.0' }), baseline), false)
+  assert.equal(kbDraftDirty(asDraft(entry, { license: 'CC BY-SA 4.0' }), baseline), true)
+
+  const saved: any[] = []
+  api.saveKBCandidate = async (body: any) => {
+    saved.push(body)
+    return { id: body.id, version: 1, entry: body.entry, reason: body.reason, origin: 'operator', base_revision: '', created_at: '', updated_at: '', published: false }
+  }
+  await mount(entry)
+  assert.ok(detailText().includes('许可：CC BY 4.0'), 'detail shows the current license')
+  await click(button('编辑候选'), '编辑候选')
+  const form = textOf(renderer!.toJSON())
+  assert.ok(form.includes('第三方打法请注明许可证'), 'the license field hint explains third-party attribution')
+  const licenseInput = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '许可')
+  assert.ok(licenseInput, 'license input exists')
+  assert.equal(licenseInput.props.value, 'CC BY 4.0', 'the license input starts from the entry license')
+  await type(licenseInput, 'CC BY-SA 4.0')
+  await act(async () => { await renderer!.root.findByType('form').props.onSubmit({ preventDefault() {} }) })
+  await act(async () => { await new Promise(done => setTimeout(done, 0)) })
+  assert.equal(saved.length, 1, 'saving posts one candidate')
+  assert.equal(saved[0].entry.license, 'CC BY-SA 4.0', 'the edited license is sent with the candidate entry')
+
+  await click(button('新建候选'), '新建候选')
+  const blankLicense = renderer!.root.findAllByType('input').find(node => node.props['aria-label'] === '许可')
+  assert.ok(blankLicense, 'a new candidate also offers the license field')
+  assert.equal(blankLicense.props.value, '', 'a new candidate starts with an empty license')
+})
+
+test('world knowledge copy frames entries as optional general tactics, not fact lists or tutorials', async () => {
+  await mount({
+    ...fixtureEntry(),
+    applicability: '仅适用于具备本地文件读取权限的离线归档。',
+    aliases: ['归档核对', 'archive-check'],
+    source: '离线示例与仓库架构说明',
+    source_refs: ['docs/01-architecture.md', 'https://example.com/tactics/archive?ref=1', 'javascript:alert(1)'],
+    license: 'CC BY 4.0',
+    updated_at: '2026-12-01T08:00:00Z',
+  })
+  const page = textOf(renderer!.toJSON())
+  assert.match(page, /世界知识[\s\S]{0,80}内置通用打法库/, 'the page subtitle describes world knowledge as a general tactics library')
+  const detail = detailText()
+  for (const label of ['何时用 / 触发情境', '适用条件与不适用情形', '打法正文', '来源说明', '来源引用']) {
+    assert.ok(detail.includes(label), 'detail shows ' + label)
+  }
+  assert.ok(detail.includes('归档核对') && detail.includes('archive-check'), 'detail shows aliases')
+  assert.ok(detail.includes('许可：CC BY 4.0'), 'detail shows provenance license')
+  assert.ok(!detail.includes('事实正文'), 'detail no longer calls the body fact text')
+  const anchors = renderer!.root.findAllByType('a')
+  const urlAnchor = anchors.find(node => node.props.href === 'https://example.com/tactics/archive?ref=1')
+  assert.ok(urlAnchor, 'an http(s) source ref renders as an anchor')
+  assert.equal(urlAnchor.props.target, '_blank')
+  assert.equal(urlAnchor.props.rel, 'noopener noreferrer')
+  assert.equal(textOf(urlAnchor), 'https://example.com/tactics/archive?ref=1')
+  assert.ok(detail.includes('docs/01-architecture.md'), 'a plain path ref stays visible text')
+  assert.ok(detail.includes('javascript:alert(1)'), 'a non-http(s) ref stays inert text')
+  assert.ok(!anchors.some(node => String(node.props.href).includes('docs/01-architecture.md')), 'plain path refs are not linked')
+  assert.ok(!anchors.some(node => String(node.props.href).includes('javascript:')), 'unsafe schemes are never linked')
+
+  await click(button('编辑候选'), '编辑候选')
+  const form = textOf(renderer!.toJSON())
+  for (const label of ['何时用 / 触发情境', '打法正文', '适用条件与不适用情形', '来源说明', '来源引用', '为什么可沉淀为通用打法']) {
+    assert.ok(form.includes(label), 'edit form labels ' + label)
+  }
+  assert.ok(form.includes('别名、缩写、同义检索词；逗号分隔'), 'alias hint explains commas')
+  assert.ok(form.includes('给已具备能力的模型的可选参考'), 'copy frames the library as optional reinforcement')
+  assert.ok(form.includes('不要压缩成事实清单'), 'copy forbids reducing a tactic to a fact list')
+  assert.ok(form.includes('不要照抄固定步骤或工具教程'), 'copy forbids copying a fixed procedure or tool tutorial')
+  assert.ok(!form.includes('事实正文'), 'form no longer calls the body fact text')
+  assert.ok(!form.includes('提取通用事实'), 'form no longer asks to extract general facts')
+  assert.ok(!form.includes('摘要'), 'form no longer labels description as a summary')
+  assert.ok(!form.includes('适用范围与前提条件'), 'form uses the applicability wording')
+  assert.ok(!form.includes('为什么可以跨项目复用'), 'form frames the reason as generalizable tactics')
+})
+
+test('the source battlefield knowledge helper asks to generalize a reusable tactic', async () => {
+  ;(globalThis as any).window.location.href = 'http://console.test/g/?source_project=demo&source_playbook=pb1'
+  api.playbookSource = async () => ({
+    id: 'pb1', title: '归档核对打法', when: '离线归档可读时', origin: 'executor', status: 'confirmed',
+    doc: '核对归档编号与更新时间。', created_at: '', updated_at: '',
+  })
+  await mount()
+  await act(async () => { await new Promise(done => setTimeout(done, 10)) })
+  const detail = detailText()
+  assert.ok(detail.includes('来源战场知识：归档核对打法'), 'the source playbook is shown for reference')
+  assert.ok(detail.includes('请人工提炼可复用的通用打法'), 'helper asks to generalize the tactic')
+  assert.ok(!detail.includes('提取通用事实'), 'helper no longer asks to extract general facts')
 })
 
 function textOf(node: any): string {
@@ -221,10 +346,10 @@ async function answer(value: boolean) {
   })
 }
 
-async function mount() {
+async function mount(entry: any = fixtureEntry()) {
   confirmations = []
   resolveConfirm = null
-  api.kb = async () => ({ entries: [fixtureEntry()], revisions: {}, deleted_revisions: {} })
+  api.kb = async () => ({ entries: [entry], revisions: {}, deleted_revisions: {} })
   api.kbCandidates = async () => []
   await act(async () => { renderer = create(React.createElement(Knowledge)) })
   await act(async () => { await new Promise(done => setTimeout(done, 10)) })
@@ -273,7 +398,7 @@ test('tabs, sources and tags keep the draft without asking; 取消 and a clean f
   await click(buttonContaining('晋升候选'), 'candidates tab')
   assert.equal(confirmations.length, 0, 'switching tabs never asks')
   assert.equal(titleInput()?.props.value, '第二个草稿', 'switching tabs keeps the draft')
-  await click(buttonContaining('已发布知识'), 'published tab')
+  await click(buttonContaining('已发布打法'), 'published tab')
   assert.equal(confirmations.length, 0, 'switching back never asks')
   assert.equal(titleInput()?.props.value, '第二个草稿')
 
@@ -283,7 +408,7 @@ test('tabs, sources and tags keep the draft without asking; 取消 and a clean f
   await click(groupButton('按来源筛选', '全部', true), '全部 source filter')
   assert.equal(confirmations.length, 0)
 
-  await click(groupButton('知识标签', '归档'), '归档 tag chip')
+  await click(groupButton('打法标签', '归档'), '归档 tag chip')
   assert.equal(confirmations.length, 0, 'choosing a tag never asks')
   assert.equal(titleInput()?.props.value, '第二个草稿', 'choosing a tag keeps the draft')
 

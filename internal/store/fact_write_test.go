@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -166,5 +167,61 @@ func TestBookkeepingWriteKeepsWithdrawal(t *testing.T) {
 	}
 	if got.ClaimVersion != withdrawn.ClaimVersion || got.ClaimHash != withdrawn.ClaimHash {
 		t.Fatalf("bookkeeping write moved the claim: v%d -> v%d", withdrawn.ClaimVersion, got.ClaimVersion)
+	}
+}
+
+func TestSeverityBasisPersistsUpdatesRecordVersionAndKeepsClaim(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.sqlite")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.AddFact(model.Fact{Kind: "vuln", Title: "未判级观察", SeverityBasis: "scanner: template #42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := s.FactHistorySnapshot(f.ID)
+	if !ok || first.Fact.SeverityBasis != "scanner: template #42" || first.Fact.Severity != "" {
+		t.Fatalf("created fact = %+v", first)
+	}
+	updated, err := s.UpdateFact(f.ID, func(row *model.Fact) {
+		row.SeverityBasis = "verified impact: order export"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.SeverityBasis != "verified impact: order export" || updated.Severity != "" ||
+		updated.ClaimVersion != first.Fact.ClaimVersion || updated.ClaimHash != first.Fact.ClaimHash {
+		t.Fatalf("basis update moved the claim or invented a grade: %+v", updated)
+	}
+	second, ok := s.FactHistorySnapshot(f.ID)
+	if !ok || second.RecordVersion != first.RecordVersion+1 {
+		t.Fatalf("record version after update = %d, want %d", second.RecordVersion, first.RecordVersion+1)
+	}
+	if len(second.Changes) < 2 {
+		t.Fatalf("history = %+v", second.Changes)
+	}
+	var before, after model.Fact
+	if err := json.Unmarshal(second.Changes[0].Value, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(second.Changes[len(second.Changes)-1].Value, &after); err != nil {
+		t.Fatal(err)
+	}
+	if before.SeverityBasis != "scanner: template #42" || after.SeverityBasis != "verified impact: order export" {
+		t.Fatalf("history basis rows = %q -> %q", before.SeverityBasis, after.SeverityBasis)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	got, ok := reopened.FactByID(f.ID)
+	if !ok || got.SeverityBasis != "verified impact: order export" || got.Severity != "" ||
+		got.ClaimVersion != first.Fact.ClaimVersion || got.ClaimHash != first.Fact.ClaimHash {
+		t.Fatalf("reopened fact = %+v", got)
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -456,6 +455,7 @@ func (h *hub) factNode(p *project.Project, f model.Fact) string {
 
 func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	if f.Kind != "vuln" {
+		h.retireVulnEntry(p, f)
 		return
 	}
 	kept, dropped := h.vulns.KeepEvidence(p.ID, p.CaseDir, uris)
@@ -485,6 +485,7 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 		DeclaredConfidence: f.DeclaredConfidence,
 		ConfidenceState:    f.ConfidenceState(),
 		Severity:           f.Severity,
+		SeverityBasis:      f.SeverityBasis,
 		Proof:              f.Proof,
 		ProofState:         f.ProofState(),
 		Withdrawn:          f.Withdrawn(),
@@ -498,12 +499,36 @@ func (h *hub) recordVuln(p *project.Project, f model.Fact, uris []string) {
 	}
 }
 
+func (h *hub) retireVulnEntry(p *project.Project, f model.Fact) {
+	if h == nil || h.vulns == nil || p == nil {
+		return
+	}
+	e, ok := h.vulns.Entry(p.ID, f.ID)
+	if !ok {
+		return
+	}
+	e.Title = f.Title
+	e.Summary = f.Summary
+	e.Doc = f.Doc
+	e.ClaimVersion = f.ClaimVersion
+	e.ClaimHash = f.ClaimHash
+	e.DeclaredConfidence = f.DeclaredConfidence
+	e.ConfidenceState = f.ConfidenceState()
+	e.Severity = f.Severity
+	e.SeverityBasis = f.SeverityBasis
+	e.Proof = f.Proof
+	e.ProofState = f.ProofState()
+	e.Withdrawn = true
+	e.Review = nil
+	e.UpdatedAt = time.Now()
+	if _, err := h.vulns.Upsert(e); err != nil {
+		log.Printf("vulnlib: 退役 %s 失败：%v", f.ID, err)
+	}
+}
+
 func (h *hub) backfill(p *project.Project) {
 	db := p.Store.Snapshot()
 	for _, f := range db.Facts {
-		if f.Kind != "vuln" {
-			continue
-		}
 		uris := make([]string, 0, len(f.EvidenceIDs))
 		for _, id := range f.EvidenceIDs {
 			if e, ok := p.Store.EvidenceByID(id); ok {
@@ -1086,18 +1111,20 @@ func (h *hub) serveKB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := strings.TrimSpace(query.Get("q"))
-	var tags []string
-	for _, raw := range query["tags"] {
-		for _, part := range strings.Split(raw, ",") {
-			if tag := strings.TrimSpace(part); tag != "" {
-				tags = append(tags, tag)
-			}
-		}
+	tags := kb.ParseTags(append(append([]string(nil), query["tags"]...), query["tag"]...))
+	limit, offset, err := kb.ParsePage(query.Get("limit"), query.Get("offset"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
 	}
-	limit, _ := strconv.Atoi(query.Get("limit"))
 
-	if q != "" || len(tags) > 0 || query.Has("limit") {
-		writeJSON(w, http.StatusOK, h.cfg.KB.SearchBriefs(q, tags, limit))
+	if query.Has("q") || query.Has("tags") || query.Has("tag") || query.Has("limit") || query.Has("offset") {
+		page, err := h.cfg.KB.SearchBriefsPage(q, tags, limit, offset)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
 		return
 	}
 	entries := h.cfg.KB.Entries()

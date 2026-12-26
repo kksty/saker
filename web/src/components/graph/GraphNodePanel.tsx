@@ -354,6 +354,8 @@ function NodeWorkspace({
     ? [
         factID,
         node.meta?.fact?.claim_version ?? 0,
+        node.meta?.fact?.severity ?? '',
+        node.meta?.fact?.severity_basis ?? '',
         node.needsReview ? 1 : 0,
         node.reviewedClaimVersion ?? 0,
         node.evidenceCount ?? -1,
@@ -914,6 +916,13 @@ function NodeWorkspace({
                   )
                 }
               />
+              {fact.severity_basis && (
+                <Prop
+                  label="等级依据"
+                  mono={false}
+                  value={<span className="whitespace-pre-wrap break-words">{fact.severity_basis}</span>}
+                />
+              )}
               <Prop
                 label="证明"
                 value={
