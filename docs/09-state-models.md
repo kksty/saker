@@ -10,7 +10,7 @@
 
 ![保存、核对冲突和读取历史](images/document-states.svg)
 
-项目文档页只展示一份任务文档和一份内置约束。历史接口返回对应文档的修订；卡片读取最新修订号，保存必须带上同一版本。刷新发现新版时，旧草稿仍可复制或取消，不能直接提交覆盖。当前开放目标始终取最新创建的一条：保存任务文档会同步它的说明；全部达成后再编辑会新建开放目标、保留旧收据并恢复调度。没有开放目标时保留历史验收文本。目标状态只展示，不再从独立目标文档编辑；覆盖范围与验收清单经 `PUT /api/goals/{id}/coverage` 按目标修订号写入，清单变化独立递增自己的 `revision` 并撤回当前达成收据。
+项目文档页只展示一份任务文档和一份内置约束。历史接口返回对应文档的修订；卡片读取最新修订号，保存必须带上同一版本。刷新发现新版时，旧草稿仍可复制或取消，不能直接提交覆盖。当前开放目标始终取最新创建的一条：保存任务文档会同步它的说明；全部达成后再编辑会新建开放目标、保留旧收据并维持项目暂停状态。没有开放目标时保留历史验收文本。目标状态只展示，不再从独立目标文档编辑；覆盖范围与验收清单经 `PUT /api/goals/{id}/coverage` 按目标修订号写入，清单变化独立递增自己的 `revision` 并撤回当前达成收据。
 
 | 审查路径 | 应看到的结果 | 实现验证 |
 | --- | --- | --- |
@@ -20,8 +20,30 @@
 | 空白目标 id 盖章/关闭/重开/写覆盖范围 | 返回 400，不落到任何目标，收据零变化 | [空 id 用例](../internal/api/goal_current_resume_test.go) |
 | 写入/清除/替换覆盖清单 | 按目标 revision 校验；清单内容变化发新 revision 并撤收据，同内容不撤；旧收据仍可读 | [覆盖用例](../internal/api/goal_coverage_test.go) |
 | 卡片读到修订 1，历史返回修订 3 | 隐藏较新正文，提示刷新 | [组件用例](../web/tests/documents-refresh.test.ts) |
-| 旧项目加载后再次保存 | 仅合并一次，历史旧记录保留，任务修订继续递增 | [存储用例](../internal/store/task_document_test.go) |
+| 打开项目并读取文档 | 原文与目标保持不变，不新增修订 | [重开用例](../internal/project/scope_updated_test.go) |
 | 同一节点的同一分钟分别以 UTC 和 UTC+8 写入 | 合并用量，其他节点独立计数 | [集群用例](../internal/fleet/fleet_test.go) |
+
+## 暂停与完成空闲
+
+暂停决定能否继续，空闲描述当前工作与收件箱。两者独立，已暂停且完成空闲的项目在界面显示「已收口」。未暂停且完成空闲时显示「已完成 · 空闲」。
+
+```mermaid
+stateDiagram-v2
+    state "尚未满足完成条件" as Active
+    state "已满足完成条件，未读或未知" as Pending
+    state "完成空闲" as Idle
+    [*] --> Active
+    Active --> Pending : 完成条件成立，未确认收件箱为空
+    Active --> Idle : 完成条件成立且确认无未读
+    Pending --> Idle : 确认无未读
+    Idle --> Pending : 到信或读取失败
+    Idle --> Active : 完成条件失效
+    Pending --> Active : 完成条件失效
+```
+
+看板读取和心跳不会改写暂停或生成新目标。[完成判定](../internal/api/project_actions.go)返回 `completion_ready` 与 `completion_idle`。前端不通过目标计数猜测，回执缺失时不提供切换操作。
+
+图谱的节点导航保持焦点和选中节一致。打开详情时尽量保留缩放并让出侧栏，时间轴之外的活动节点不触发持续重绘。见[相机用例](../web/tests/graph-camera.test.ts)、[时间轴用例](../web/tests/graph-timeline.test.ts)和[浏览器验收](../scripts/acceptance/console-gallery.cjs)。
 
 ## 1. 保存与重启
 
@@ -124,11 +146,13 @@ stateDiagram-v2
 ```sh
 python -B verification/check_states.py
 python -B -m unittest discover -s verification
-go test -timeout 240s ./cmd/... ./internal/... -count=1
-go test -timeout 180s ./internal/api ./internal/store ./internal/lifecycle ./internal/decider -run 'Document|Goal|Task|Continue|Wake|Watchdog|Session|Idempot|Inbox|Prompt|Coverage|Changes|Report|Reattach' -count=1
-go test -race -timeout 180s ./internal/api ./internal/lifecycle ./internal/decider ./internal/store -run 'Session|Idempot|Outbound|Concurrent|Wake|Timer|Continue|DoneReceipt|Reattach|Coverage|GoalCurrent|Park|Resume|Finish' -count=1
+go test -timeout 110s ./internal/api ./internal/store ./internal/decider ./internal/project ./cmd/saker -run 'Document|Goal|Completion|Idle|Pause|Session|Heartbeat|Reattach' -count=1
+go test -race -timeout 105s ./internal/api ./internal/decider ./internal/project ./cmd/saker -run 'BoardReadPreserves|CompletedIdle|BootCompleted|HeartbeatWorthwhileAfter|ReopeningNever|ConcurrentSettingsUpdate|SessionForLive|UpdateProjectRejects|PostMessageResolves|ResumeAfterRestartWakes|WaitingDirectionsBlock' -count=1
 pnpm --dir web exec tsc --noEmit -p tsconfig.json
-pnpm --dir web exec node --test --test-force-exit "tests/*.test.ts"
+pnpm --dir web exec node --test --test-force-exit "tests/*graph*.test.ts" "tests/project-*.test.ts"
+pnpm --dir web build
+node scripts/acceptance/console-gallery.cjs --out .scratch/review --pages graph,graph-relations,graph-brief --viewport 1440x900 --theme dark
+node scripts/acceptance/attention-ui.cjs
 SAKER_HARNESS_DIR=../cyber-harness go test -timeout 120s ./cmd/saker -run '^TestReadContract' -count=1
 node scripts/acceptance/projects-ui.cjs
 ```
@@ -149,7 +173,8 @@ node scripts/acceptance/projects-ui.cjs
 | 调度、容量与续跑 `scheduler`、`wake`、`continue` | 一个项目槽、两个自动续跑代次、旧 timer 不作用于新 run；让出/看门狗/超时后释放容量必须唤醒；拒绝继续不得抹掉 Done 收据 | [调度回归](../internal/api/scheduling_regression_test.go)、[唤醒缺口](../internal/api/scheduler_wake_gap_test.go)、[Done 收据](../internal/api/continue_done_receipt_test.go) |
 | 宿主与节点 `host-view`、`node-view` | 宿主缺失、在线与就绪组合。节点没有检查时间时，负载不能推出在线 | [宿主展示](../web/src/lib/nodes.ts)、[节点展示](../web/src/views/Fleet.tsx) |
 | 集群 `fleet` | 两个节点、两分钟、两种时区、两次采样。逐桶核对原始计数 | [分钟统计](../internal/fleet/fleet.go) |
-| 暂停显示 `pause-view` | 操作回执与旧字段冲突时采用前者，缺失时读取旧字段 | [项目概览](../web/src/lib/project-status.ts) |
+| 暂停显示 `pause-view` | 显示与点击读取同一份 `project_actions` 回执。缺回执或动作禁用时不能发出请求 | [项目状态](../web/src/lib/project-status.ts)、[交互验收](../scripts/acceptance/attention-ui.cjs) |
+| 完成空闲 `completion-idle` | 读取与心跳保持状态，编辑和到信均不解除暂停。收件箱读取失败时不能宣称空闲 | [看板](../internal/api/completion_idle_test.go)、[前端](../web/tests/project-closeout.test.ts) |
 | 评估记录 `eval-record`、复核记录 `review-record` | 三次评估区分未判与失败。两版事实、两次复核，追加记录不改事实版本 | [评估用例](../internal/evalstop/evalstop_test.go)、[复核用例](../internal/verifier/verifier_test.go) |
 | 流量展示 `traffic-view`、漏洞库标签 `library-labels` | 两条记录。迟到的详情不会显示在另一条记录下，截断与预览保留标识。批量写入失败保留原标签 | [展示用例](../web/tests/traffic.test.ts)、[标签用例](../internal/vulnlib/label_test.go) |
 | 知识条目 `document` | 一个草稿、三版。旧修订不能删除新版知识条目 | [知识管理](../cmd/saker/kb_management_test.go) |
@@ -164,7 +189,7 @@ node scripts/acceptance/projects-ui.cjs
 | 连接 `connection`、传输 `stream` | 一次响应与一个在途写入。空回复不宣称可用，超时不记为写完，关闭后迟到事件无效 | [设置检查](../internal/settings/connectivity_test.go)、[传输](../internal/ws/ws_test.go) |
 | 账本 `fact-history`、`coverage` | 三个版本、两个引用。区分历史与当前、部分与完整；`since` 未来水位空窗、非法值拒绝；回执去重/截断可核对；入库截断显式告警 | [账本](../internal/ledger)、[证据](../internal/evidence)、[变更游标](../internal/api/changes_test.go)、[回执](../internal/api/coverage_receipt_test.go) |
 | 写入回执 `creation` | 同一条目、两个时钟刻度。同时刻重复写入只新建一次 | [冻结时钟测试](../internal/api/declaration_test.go) |
-| 验收 `goal`、报告 `report` | 三版依据、两版引用。更正不改旧回执，核对撤回、版本、副本与交付摘要；旧报告无交付摘要按历史兼容 | [报告验证](../internal/report/report_test.go)、[覆盖清单](../internal/api/goal_coverage_test.go) |
+| 验收 `goal`、报告 `report` | 三版依据、两版引用。更正不改旧回执，核对撤回、版本、副本与交付摘要；缺少必需摘要时标记不完整 | [报告验证](../internal/report/report_test.go)、[覆盖清单](../internal/api/goal_coverage_test.go) |
 | 备份 `ledger-backup`、`export` | 三版快照与一次下载。计数来自包内快照，下载请求不能证明恢复 | [项目包](../internal/bundle/project.go) |
 | 导入与界面 `archive-ui` | 一条缺失声明，重复项、版本、摘要、计数四类错误组合，两种存储结果 | [清单回归](../internal/bundle/project_receipt_test.go)、[回执](../web/src/lib/project-transfer.ts) |
 
@@ -216,7 +241,8 @@ stateDiagram-v2
     Marker --> Empty : 新 run 开始，尚未收到首条非空 session 事件
     Empty --> Empty : 拒绝旧 marker 的续跑/清理/投影/广告
     Empty --> Bound : 首条非空 session 事件与 binding 一致
-    Marker --> Marker : 无 binding 的旧 run 才允许 FreshSince 兼容读取
+    Marker --> Marker : 缺少绑定时拒绝采用标记
+    Bound --> Empty : 下一次运行开始
 ```
 
 ```mermaid
@@ -249,7 +275,7 @@ stateDiagram-v2
     Ended --> Ended : 同 key 重放仍返回原消息
 ```
 
-- `session-owner`：存在 binding 时只认绑定；本 run 的 binding 为空时，旧 marker 不能用于续跑、清理通知、重启接续、IOA 投影或唤醒。`ReadSessionFreshSince` 只服务完全没有 binding 的旧 run。
+- `session-owner` 校验运行 ID 与会话 ID。绑定缺失、内容为空、标记缺失或会话不符时，标记不能证明当前归属。
 - `inbox-ack`：本地 prompt 与错误事件不推进游标；只有宿主确认事件后提交，提交失败重新注入而不是丢消息。执行 `prompt` 事件、失败/重启与提交错误都在模型中。
 - `idempotency`：同 key 同语义恒返回原消息且不重发、不重复写协作 journal；目标结束不阻塞重放；改正文或 observable 字段（含 `interrupt`、引用、reply）返回冲突；observer 滞后/并发/重启由每 Server 的本地 pending→delivered 记录和 event 级单飞兜底。
 - 对应复现：[会话绑定](../internal/aopexec/session_binding_test.go)、[重启接续拒绝旧 marker](../internal/api/reattach_test.go)、[通讯与幂等](../internal/api/comms_fix_test.go)、[消息幂等](../internal/api/message_idempotency_test.go)。
@@ -299,6 +325,6 @@ stateDiagram-v2
 
 ### 7.4 证据、报告与恢复的补充边界
 
-- `report` 的 `intact` 现在同时覆盖交付文件摘要（`DeliveryDigest`）：报告生成后索引、发现、快照、检查或证据副本被改动，读取即标 `incomplete`；`report`/`coverage`/`fact-history` 仍验证副本、撤回和引用版本，旧报告缺 `DeliveryDigest` 按历史兼容读取。
+- `report` 的 `intact` 现在同时覆盖交付文件摘要（`DeliveryDigest`）：报告生成后索引、发现、快照、检查或证据副本被改动，读取即标 `incomplete`；`report`/`coverage`/`fact-history` 仍验证副本、撤回和引用版本，缺少账本、范围或交付文件摘要的已生成报告标记为 `incomplete`。
 - `since` 属于读游标，不新增独立状态机：模型外的接口测试锁住“未来水位返回空窗、非法值 400、绝不回落到 0 重放历史”；`coverage` 回执去重/截断、入库截断告警与报告副本校验也由实现测试覆盖。
 - `session-owner`、`handoff`、`connection`、`stream` 与 `reattach` 测试共同覆盖重启恢复：旧 marker 不被新 run 接续、旧 run 终态不结算新 run、只改需重启配置会强制重载宿主、旧 marker 不写进当前代次的投影。

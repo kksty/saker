@@ -41,7 +41,7 @@ func seedCompletedGoal(t *testing.T, p *project.Project) model.Goal {
 	return met
 }
 
-func TestBootMigratesLegacyCompletionStandbyToIdleWithoutCommanderRound(t *testing.T) {
+func TestBootCompletedProjectStaysIdleWithoutCommanderRound(t *testing.T) {
 	dir := t.TempDir()
 	mgr, err := project.Open(dir)
 	if err != nil {
@@ -52,9 +52,6 @@ func TestBootMigratesLegacyCompletionStandbyToIdleWithoutCommanderRound(t *testi
 		t.Fatal(err)
 	}
 	seedCompletedGoal(t, p)
-	if err := p.SetPausedWithKind(true, project.PauseKindCompletionStandby); err != nil {
-		t.Fatal(err)
-	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -63,31 +60,28 @@ func TestBootMigratesLegacyCompletionStandbyToIdleWithoutCommanderRound(t *testi
 	t.Cleanup(func() { shutdownKits(h) })
 
 	if p.IsPaused() || p.PauseKindOf() != "" {
-		t.Fatalf("boot kept legacy completion standby: paused=%v kind=%q", p.IsPaused(), p.PauseKindOf())
+		t.Fatalf("boot left a completed project paused: paused=%v kind=%q", p.IsPaused(), p.PauseKindOf())
 	}
 	k := h.kits[p.ID]
 	if k == nil || k.dec == nil {
 		t.Fatal("boot did not attach a decider")
 	}
 	if k.dec.Paused() {
-		t.Fatal("boot left the commander paused after completion migration")
+		t.Fatal("boot left the commander paused after restart")
 	}
 	if got := k.dec.Status().Rounds; got != 0 {
-		t.Fatalf("boot migration spent %d commander rounds", got)
+		t.Fatalf("boot spent %d commander rounds", got)
 	}
 	body := boardBody(t, k)
 	if strings.Contains(body, `"project_paused":true`) {
-		t.Fatalf("board still reports a pause after completion migration: %s", body)
-	}
-	if strings.Contains(body, `"project_pause_kind":"completion_standby"`) {
-		t.Fatalf("board still reports completion_standby: %s", body)
+		t.Fatalf("board still reports a pause after restart: %s", body)
 	}
 	reopened, err := project.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if reopened.Get(p.ID).IsPaused() {
-		t.Fatal("legacy completion standby remained paused on disk")
+		t.Fatal("completed project remained paused on disk")
 	}
 }
 
@@ -112,7 +106,6 @@ func TestCompletedIdleIgnoresMechanicalNoticeAndWakesForOperatorMessage(t *testi
 		calls <- struct{}{}
 		return decider.RoundResult{}, nil
 	}
-	r.Settled = srv.CompletionIdle
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r.Start(ctx)
@@ -180,82 +173,6 @@ func TestCompletedIdleIgnoresMechanicalNoticeAndWakesForOperatorMessage(t *testi
 	}
 }
 
-func TestLegacyCompletionStandbyOperatorMessageClearsPauseAndWakesWithoutResume(t *testing.T) {
-	root := t.TempDir()
-	mgr, err := project.Open(filepath.Join(root, "projects"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := mgr.Create("acme", "acme.example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedCompletedGoal(t, p)
-	if err := p.SetPausedWithKind(true, project.PauseKindCompletionStandby); err != nil {
-		t.Fatal(err)
-	}
-	srv := api.New(p.Store, nil, root, p.CaseDir)
-	srv.Project = p
-	srv.SetPaused(true)
-	srv.RestorePauseKind(project.PauseKindCompletionStandby)
-	srv.NativeInbox = func(participant, after string) ([]api.NativeMessage, error) {
-		if participant != collab.CommanderID {
-			return nil, nil
-		}
-		return []api.NativeMessage{{IOAMessageID: "m-old", EventID: "e-old", From: collab.OperatorID,
-			To: participant, Text: "旧的补测说明", Status: "saved"}}, nil
-	}
-	r := decider.NewRunner(p.Store, nil, "")
-	r.ModelName = "fixture"
-	r.Debounce = 5 * time.Millisecond
-	r.Heartbeat = time.Hour
-	calls := make(chan struct{}, 4)
-	r.Commander = func(context.Context, string, bool) (decider.RoundResult, error) {
-		calls <- struct{}{}
-		return decider.RoundResult{}, nil
-	}
-	r.Settled = srv.CompletionIdle
-	srv.Decider = r
-	r.PauseFor("旧完成待命")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	r.Start(ctx)
-	h := &hub{kits: map[string]*kit{p.ID: {proj: p, srv: srv, dec: r}}}
-	mail := ioa.Record{
-		IOAMessageID: "operator-legacy",
-		Envelope:     &ioa.Envelope{Version: 1, Event: ioa.EventMessage, Target: ioa.Address{SessionID: commanderSentinel(p.ID)}},
-		Content:      map[string]any{"text": "再补测一次", "saker_from": collab.OperatorID},
-	}
-	if err := h.onNativeIOA(mail); err != nil {
-		t.Fatal(err)
-	}
-	if p.IsPaused() || p.PauseKindOf() != "" || r.Paused() {
-		t.Fatalf("operator message left legacy completion standby paused: paused=%v kind=%q decider=%v",
-			p.IsPaused(), p.PauseKindOf(), r.Paused())
-	}
-	if reasons := p.Store.CommanderAttention().Reasons; len(reasons) == 0 {
-		t.Fatal("operator message created no commander attention")
-	}
-	select {
-	case <-calls:
-	case <-time.After(5 * time.Second):
-		t.Fatal("an operator message did not clear legacy completion standby and wake the commander")
-	}
-	time.Sleep(200 * time.Millisecond)
-	select {
-	case <-calls:
-		t.Fatal("the legacy standby message round looped")
-	default:
-	}
-	if p.IsPaused() || p.PauseKindOf() != "" || r.Paused() {
-		t.Fatalf("legacy completion standby remained paused: paused=%v kind=%q decider=%v",
-			p.IsPaused(), p.PauseKindOf(), r.Paused())
-	}
-	if got := r.Status().Rounds; got != 1 {
-		t.Fatalf("commander rounds = %d, want 1", got)
-	}
-}
-
 func TestSavingInstructionInCompletedIdleRunsOnceAndDelayedNoticeDoesNotWake(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -278,7 +195,6 @@ func TestSavingInstructionInCompletedIdleRunsOnceAndDelayedNoticeDoesNotWake(t *
 		calls <- struct{}{}
 		return decider.RoundResult{}, nil
 	}
-	r.Settled = srv.CompletionIdle
 	srv.Decider = r
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

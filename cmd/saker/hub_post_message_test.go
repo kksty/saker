@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/ioa"
@@ -106,6 +107,9 @@ func TestPostMessageResolvesLiveSessionOrSentinel(t *testing.T) {
 	writeSessionMarker(t, p.CaseDir, in.ID, "sess-live")
 	run, err := p.Store.AddRun(model.Run{IntentID: in.ID, Node: "local", SessionID: "sess-live"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(filepath.Join(p.CaseDir, in.ID), run.ID, "sess-live"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Store.UpdateRun(run.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {

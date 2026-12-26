@@ -12,7 +12,7 @@ import (
 	"github.com/kksty/saker/internal/ws"
 )
 
-func TestRuntimeConfigUsesOnlySingleConnectionAndPreservesLegacySource(t *testing.T) {
+func TestRuntimeConfigUsesOnlySingleConnectionAndPreservesSourceFile(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "cyber.yaml")
 	document := `llm:
@@ -296,41 +296,29 @@ jev:
 	}
 }
 
-func TestRuntimeConfigPromotesLegacyExtensionsEnvelope(t *testing.T) {
-	dir := t.TempDir()
-	source := writeOperatorConfig(t, dir, `llm:
-  base_url: http://gateway.test/v1
-  model: route
-  api_key: key
-extensions:
-  mcp:
-    mcpServers:
-      browser:
-        command: npx
-  guardrail:
-    provider: jev
-`)
-	s, err := LoadAt(filepath.Join(dir, "settings.json"), source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path, err := s.RuntimeConfig(filepath.Join(dir, "runtime"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "extensions:") {
-		t.Fatalf("runtime document still carries the legacy envelope: %s", data)
-	}
-	doc := runtimeDocument(t, path)
-	for _, section := range []string{"mcp", "guardrail"} {
-		runtimeSection(t, doc, section)
-	}
-	if err := s.ValidateRuntimeConfig(); err != nil {
-		t.Fatalf("save-time validation rejected the migrated document: %v", err)
+func TestInvalidConfigIsRejectedBeforeWritingOrStarting(t *testing.T) {
+	for _, body := range []string{"extensions:\n  guardrail:\n    provider: jev\n", "- bad\n", "extensions: null\n"} {
+		dir := t.TempDir()
+		source := writeOperatorConfig(t, dir, body)
+		s, err := LoadAt(filepath.Join(dir, "settings.json"), source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ValidateRuntimeConfig(); err == nil {
+			t.Fatal("invalid config accepted for runtime")
+		}
+		if _, _, err := readHarnessModel(source); err == nil {
+			t.Fatal("invalid config accepted for model read")
+		}
+		if err := writeHarnessModel(source, Model{Model: "new"}); err == nil {
+			t.Fatal("model save replaced invalid config")
+		}
+		if err := s.SetTrafficBodyRetention(0); err == nil {
+			t.Fatal("unrelated edit accepted invalid config")
+		}
+		if data, err := os.ReadFile(source); err != nil || string(data) != body {
+			t.Fatalf("config changed on rejection: %q %v", data, err)
+		}
 	}
 }
 

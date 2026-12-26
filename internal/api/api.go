@@ -142,7 +142,6 @@ type Server struct {
 	restartRecoveryError string
 	scopeMu              sync.Mutex
 	resumeScope          *resumeScope
-	persistPaused        func(bool) error
 	persistPausedKind    func(paused bool, kind string) error
 
 	mu             sync.Mutex
@@ -1214,7 +1213,6 @@ func (s *Server) SetProjectSettings(scope, description string) {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	s.Scope, s.Description = scope, description
-
 }
 
 func (s *Server) scopeText() string {
@@ -1224,35 +1222,17 @@ func (s *Server) scopeText() string {
 
 func (s *Server) projectDocuments() (task, constraints string) {
 	s.settingsMu.RLock()
-	legacyScope, constraints := s.Scope, s.Description
+	task, constraints = s.Scope, s.Description
 	s.settingsMu.RUnlock()
 	if s.Store != nil {
 		for _, doc := range s.Store.Documents() {
 			switch doc.Kind {
 			case store.DocumentTask:
 				task = doc.Text
-			case store.DocumentScope:
-				if task == "" {
-					legacyScope = doc.Text
-				}
 			case store.DocumentConstraints:
 				constraints = doc.Text
 			}
 		}
-		if task == "" {
-			parts := make([]string, 0, 2)
-			if v := strings.TrimSpace(legacyScope); v != "" {
-				parts = append(parts, v)
-			}
-			if g, ok := s.currentGoalDocument(); ok {
-				if end := strings.TrimSpace(g.Statement); end != "" && end != strings.TrimSpace(legacyScope) {
-					parts = append(parts, end)
-				}
-			}
-			task = strings.Join(parts, "\n\n")
-		}
-	} else {
-		task = legacyScope
 	}
 	return strings.TrimSpace(task), strings.TrimSpace(constraints)
 }
@@ -2839,12 +2819,8 @@ func (s *Server) listReports(w http.ResponseWriter, r *http.Request) {
 }
 
 func effectiveStatus(m report.Meta, digest, scope string) string {
-	if m.Status == report.StatusReady {
-		ledgerChanged := m.SourceDigest != "" && m.SourceDigest != digest
-		scopeChanged := m.ScopeDigest != "" && m.ScopeDigest != scope
-		if ledgerChanged || scopeChanged {
-			return report.StatusStale
-		}
+	if m.Status == report.StatusReady && (m.SourceDigest != digest || m.ScopeDigest != scope) {
+		return report.StatusStale
 	}
 	return m.Status
 }
@@ -3896,7 +3872,7 @@ func (s *Server) projectStandby(w http.ResponseWriter, r *http.Request) {
 			action += "：" + detail
 		}
 		s.recordAction("goal_achieved", "", action)
-		idle := s.projectFactsLocked().completionIdle()
+		idle := s.projectFactsLocked().CompletionIdle
 		log.Printf("指挥官确认目标全部达成：项目保持空闲，不暂停（本轮 run %s）", run.ID)
 		out := map[string]any{
 			"paused": false, "completed": true, "idle": idle, "canceled": 0, "reason": reason, "stop_reason": req.StopReason,
@@ -3934,30 +3910,6 @@ func (s *Server) projectStandby(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) AutoPause(reason string) {
-	if s == nil || s.paused.Load() || s.closing.Load() || s.deleting.Load() {
-		return
-	}
-	s.controlMu.Lock()
-	defer s.controlMu.Unlock()
-	if s.paused.Load() {
-		return
-	}
-	if strings.TrimSpace(reason) == "" {
-		reason = "目标已完成：项目自动暂停；新增工作后点「继续项目」"
-	}
-	s.pauseCause = pauseCauseCompletion
-	s.SetPaused(true)
-	if s.Decider != nil {
-		s.Decider.PauseFor(reason)
-	}
-	canceled := s.CancelProjectWorkWithCause(model.CancelCausePause, reason)
-	if err := s.setProjectPausedKind(true, pauseKindCompletionStandby); err != nil {
-		log.Printf("项目自动暂停：本次已暂停，但保存暂停状态失败：%v", err)
-	}
-	log.Printf("项目自动暂停：%s（取消 %d 个在跑 run）", reason, canceled)
-}
-
 func (s *Server) setProjectPaused(paused bool) error {
 	return s.setProjectPausedKind(paused, "")
 }
@@ -3969,9 +3921,6 @@ func (s *Server) setProjectPausedKind(paused bool, kind string) error {
 	if s.persistPausedKind != nil {
 		return s.persistPausedKind(paused, kind)
 	}
-	if s.persistPaused != nil {
-		return s.persistPaused(paused)
-	}
 	if s.Project == nil {
 		return nil
 	}
@@ -3982,8 +3931,6 @@ func (s *Server) RestorePauseKind(kind string) {
 	switch kind {
 	case pauseKindCommanderStandby:
 		s.pauseCause = pauseCauseCommander
-	case pauseKindCompletionStandby:
-		s.pauseCause = pauseCauseCompletion
 	case pauseKindManualPause:
 		s.pauseCause = pauseCauseManual
 	case pauseKindRestart:
@@ -4101,7 +4048,7 @@ func (s *Server) projectResume(w http.ResponseWriter, r *http.Request) {
 		s.setResumeScope(*scope)
 	}
 	wake := "operator"
-	if facts.completionIdle() && !s.nativeRequestAttention() {
+	if facts.CompletionIdle && !s.nativeRequestAttention() {
 		wake = ""
 	}
 	s.resumeProjectLocked(wake)
@@ -4136,9 +4083,9 @@ func (s *Server) ResumeAfterRestart() {
 		return
 	}
 	wake := ""
-	if verdict.Enabled && (!facts.completionIdle() || s.nativeRequestAttention()) {
+	if verdict.Enabled && (!facts.CompletionIdle || s.nativeRequestAttention()) {
 		wake = "restart"
-		if facts.completionReady() && !s.nativeRequestAttention() {
+		if facts.CompletionReady && !s.nativeRequestAttention() {
 			wake = "operator"
 		}
 	}

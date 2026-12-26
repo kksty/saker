@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -9,53 +8,9 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-func TestLegacyCompletionStandbyBecomesIdleWithoutResume(t *testing.T) {
-	s, p := newBindingServer(t)
-	seedStampedGoal(t, s.Store)
-	s.AutoPause("目标已完成：测试自动暂停")
-	if !s.paused.Load() || !p.IsPaused() {
-		t.Fatal("fixture is not paused")
-	}
-
-	board := call(t, s, http.MethodGet, "/api/board", nil)
-	if board.Code != http.StatusOK {
-		t.Fatalf("board = %d: %s", board.Code, board.Body.String())
-	}
-	var view struct {
-		ProjectPaused    bool   `json:"project_paused"`
-		ProjectPauseKind string `json:"project_pause_kind"`
-	}
-	if err := json.Unmarshal(board.Body.Bytes(), &view); err != nil {
-		t.Fatal(err)
-	}
-	if view.ProjectPaused || view.ProjectPauseKind == pauseKindCompletionStandby {
-		t.Fatalf("legacy completion standby was still shown as paused: %+v", view)
-	}
-	if s.paused.Load() || p.IsPaused() || p.PauseKindOf() != "" {
-		t.Fatalf("legacy completion standby did not become idle: paused=%v manifest=%v kind=%q",
-			s.paused.Load(), p.IsPaused(), p.PauseKindOf())
-	}
-
-	rec := call(t, s, http.MethodPost, "/api/project/resume", nil)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("resume on an idle project = %d: %s", rec.Code, rec.Body.String())
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body["code"] != "already_running" || body["resumed"] != false || body["paused"] != false {
-		t.Fatalf("response = %v", body)
-	}
-	if s.paused.Load() {
-		t.Fatal("a refused resume re-paused an idle project")
-	}
-}
-
-func TestFactNoticeDoesNotBlockCompletedIdleMigration(t *testing.T) {
+func TestFactNoticeDoesNotBlockCompletedIdle(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
-	s.AutoPause("目标已完成：测试自动暂停")
 	s.NativeInbox = func(participant, after string) ([]NativeMessage, error) {
 		if participant != collab.CommanderID {
 			return nil, nil
@@ -77,7 +32,9 @@ func TestFactNoticeDoesNotBlockCompletedIdleMigration(t *testing.T) {
 func TestResumeAfterOperatorMessageOnAClosedProject(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
-	s.AutoPause("目标已完成：测试自动暂停")
+	if rec := call(t, s, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
 	s.NativeInbox = func(participant, after string) ([]NativeMessage, error) {
 		if participant != collab.CommanderID {
 			return nil, nil
@@ -97,32 +54,6 @@ func TestResumeAfterOperatorMessageOnAClosedProject(t *testing.T) {
 	}
 }
 
-func TestParkedDirectionDoesNotBlockCompletedIdleMigration(t *testing.T) {
-	s, _ := newBindingServer(t)
-	seedStampedGoal(t, s.Store)
-	in, err := s.Store.CreateIntent(model.Intent{Title: "等操作员处理"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) {
-		i.Status = model.StatusParked
-		i.ParkReason = "等操作员处理"
-		i.StoppedBy, i.StoppedReason = model.StopActorOperator, "等操作员处理"
-	}); err != nil {
-		t.Fatal(err)
-	}
-	s.AutoPause("目标已完成：测试自动暂停")
-	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusConflict {
-		t.Fatalf("resume on idle with a parked direction = %d: %s", rec.Code, rec.Body.String())
-	}
-	if s.paused.Load() {
-		t.Fatal("a parked direction kept a completed project paused")
-	}
-	if got, ok := s.Store.GetIntent(in.ID); !ok || got.Status != model.StatusParked {
-		t.Fatalf("migration rewrote the parked direction: %+v ok=%v", got, ok)
-	}
-}
-
 func TestResumeKeepsWorkingForAnOpenGoalAndForNoGoals(t *testing.T) {
 	s, _ := newBindingServer(t)
 	if rec := call(t, s, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
@@ -136,7 +67,9 @@ func TestResumeKeepsWorkingForAnOpenGoalAndForNoGoals(t *testing.T) {
 	if _, err := open.Store.AddGoal(model.Goal{Statement: "还没达成的目标"}); err != nil {
 		t.Fatal(err)
 	}
-	open.AutoPause("测试暂停")
+	if rec := call(t, open, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
 	if rec := call(t, open, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
 		t.Fatalf("open goal was refused: %d %s", rec.Code, rec.Body.String())
 	}

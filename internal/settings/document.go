@@ -28,8 +28,8 @@ func (s *Store) readDocument() (*yaml.Node, *yaml.Node, error) {
 		doc = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		root.Content = []*yaml.Node{doc}
 	}
-	if doc.Kind != yaml.MappingNode {
-		return nil, nil, errors.New("harness 配置根节点必须是映射")
+	if err := validateRootDocument(doc); err != nil {
+		return nil, nil, err
 	}
 	var checked map[string]any
 	if err := doc.Decode(&checked); err != nil {

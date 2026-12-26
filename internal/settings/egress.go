@@ -31,15 +31,15 @@ func (s *Store) EgressView() EgressView {
 
 func egressViewOf(doc *yaml.Node) EgressView {
 	view := EgressView{Mode: "direct", Capture: true}
-	if mitm := mapGet(sectionNode(doc, "cyberhub"), "mitm"); mitm != nil &&
+	if mitm := mapGet(mapGet(doc, "cyberhub"), "mitm"); mitm != nil &&
 		mitm.Kind == yaml.ScalarNode && mitm.Tag == "!!bool" {
 		var on bool
 		if mitm.Decode(&on) == nil {
 			view.Capture = on
 		}
 	}
-	proxy := scalar(mapGet(sectionNode(doc, "cyberhub"), "proxy"))
-	instances := clashInstances(sectionNode(doc, "gateway"))
+	proxy := scalar(mapGet(mapGet(doc, "cyberhub"), "proxy"))
+	instances := clashInstances(mapGet(doc, "gateway"))
 	switch {
 	case strings.Contains(proxy, "://"):
 		view.Mode, view.Configured, view.Egress = "single", true, maskEgressURL(proxy)
@@ -75,11 +75,11 @@ func (s *Store) EgressProbeDocument() ([]byte, error) {
 	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	cyberhub := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	mapSet(cyberhub, "mitm", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
-	if proxy := scalar(mapGet(sectionNode(doc, "cyberhub"), "proxy")); proxy != "" {
+	if proxy := scalar(mapGet(mapGet(doc, "cyberhub"), "proxy")); proxy != "" {
 		mapSet(cyberhub, "proxy", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: proxy})
 	}
 	mapSet(root, "cyberhub", cyberhub)
-	if gateway := sectionNode(doc, "gateway"); gateway != nil && gateway.Kind == yaml.MappingNode {
+	if gateway := mapGet(doc, "gateway"); gateway != nil && gateway.Kind == yaml.MappingNode {
 		clash := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		for i := 0; i+1 < len(gateway.Content); i += 2 {
 			name, instance := gateway.Content[i], gateway.Content[i+1]

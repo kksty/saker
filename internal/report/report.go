@@ -119,7 +119,7 @@ func ScopeDigest(scope string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(scope)))
 }
 
-func deliveryDigest(dir string) (string, error) {
+func DeliveryDigest(dir string) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -399,7 +399,7 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 		recordRun(model.RunFailed, err.Error())
 		return meta, err
 	}
-	delivery, err := deliveryDigest(dir)
+	delivery, err := DeliveryDigest(dir)
 	if err != nil {
 		recordRun(model.RunFailed, err.Error())
 		return meta, err
@@ -803,8 +803,11 @@ func ReadMeta(dir string) (Meta, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return Meta{}, err
 	}
-	if m.DeliveryDigest != "" {
-		got, err := deliveryDigest(dir)
+	if m.Status == StatusReady && (m.DeliveryDigest == "" || m.ScopeDigest == "" || m.SourceDigest == "") {
+		m.Status = StatusIncomplete
+		m.Checks = append(m.Checks, Check{Rule: "delivery_integrity", OK: false, Detail: "缺少账本、范围或交付文件摘要，无法核对报告完整性"})
+	} else if m.DeliveryDigest != "" {
+		got, err := DeliveryDigest(dir)
 		if err != nil || got != m.DeliveryDigest {
 			m.Status = StatusIncomplete
 			detail := "报告生成后交付文件被改动：index.md、findings.json、snapshot.json、checks.json 或证据副本与生成时不一致"

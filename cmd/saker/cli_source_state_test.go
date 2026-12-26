@@ -72,7 +72,7 @@ func TestCLIFactSourceStates(t *testing.T) {
 func TestCLIFactsListPrefersWireDerivedState(t *testing.T) {
 	page := `{"facts":[` +
 		`{"id":"f_explicit","kind":"vuln","intent_id":"in_1","title":"显式声明","summary":"显式 observed/dynamic","declared_confidence":"observed","origin":"declared","proof":"dynamic","confidence_state":"declared","proof_state":"declared","withdrawn":false,"evidence":0,"claim_version":1},` +
-		`{"id":"f_legacy","kind":"vuln","intent_id":"in_1","title":"旧 wire","summary":"旧的 observed/dynamic","declared_confidence":"observed","origin":"declared","proof":"dynamic","claim_version":1},` +
+		`{"id":"f_incomplete","kind":"vuln","intent_id":"in_1","title":"缺少来源字段","summary":"未确认来源","declared_confidence":"observed","origin":"declared","proof":"dynamic","claim_version":1},` +
 		`{"id":"f_withdrawn","kind":"vuln","withdrawn":true,"withheld":{"reason":"withdrawn","note":"本次读取未展示正文：该记录已撤回"}}` +
 		`],"has_more":false,"next_cursor":"","snapshot_version":{"epoch":"ep","seq":5},"total":3}`
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): page})
@@ -96,13 +96,10 @@ func TestCLIFactsListPrefersWireDerivedState(t *testing.T) {
 		}
 	}
 
-	legacy := cliFindLine(t, out, "type=fact\tid=f_legacy")
-	for key, want := range map[string]string{
-		"confidence_state": "legacy_unrecorded",
-		"proof_state":      "legacy_unrecorded",
-	} {
-		if got := cliFieldValue(legacy, key); got != want {
-			t.Fatalf("old wire row %s = %q, want model-derived %q: %q", key, got, want, legacy)
+	incomplete := cliFindLine(t, out, "type=fact\tid=f_incomplete")
+	for _, key := range []string{"confidence_state", "proof_state", "withdrawn"} {
+		if got := cliFieldValue(incomplete, key); got != "" {
+			t.Fatalf("missing field %s was inferred as %q: %q", key, got, incomplete)
 		}
 	}
 

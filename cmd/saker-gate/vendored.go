@@ -47,7 +47,7 @@ func runSyncVendoredSources(cfg config) error {
 	if !harness.Found {
 		return errors.New(buildinfo.HarnessCloneHint(root))
 	}
-	result, err := buildinfo.SyncVendoredSources(root, harness.Dir, cfg.aopDryRun)
+	result, err := buildinfo.SyncVendoredSources(root, harness.Dir, cfg.dryRun)
 	if err != nil {
 		return err
 	}

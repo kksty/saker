@@ -166,18 +166,8 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	if want := filepath.Join(home, ".cyber", "arsenal"); userRoot.Path != want || !userRoot.Resolved {
 		t.Fatalf("user root = %+v, want resolved %q", userRoot, want)
 	}
-	for _, r := range before.ToolRoots {
-		if r.Source == "instance" {
-			t.Fatalf("empty legacy instance root is still listed: %+v", r)
-		}
-	}
-	legacyBin := filepath.Join(root, "arsenal", "bin")
-	if err := os.MkdirAll(legacyBin, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "arsenal", "bin"), 0o755); err != nil {
 		t.Fatal(err)
-	}
-	withLegacy := getTools(t, s)
-	if got := findToolRoot(t, withLegacy.ToolRoots, "instance"); !got.Exists || filepath.Base(filepath.Dir(got.Bin)) != "arsenal" {
-		t.Fatalf("legacy instance root = %+v, want an existing root", got)
 	}
 
 	if _, err := skills.Install(skills.Commander, filepath.Join(root, ".cyber", "skills")); err != nil {
@@ -215,8 +205,10 @@ func TestToolRootsFollowHarnessDataDirResolution(t *testing.T) {
 	if installed.Version != "1.2.3" {
 		t.Fatalf("manifest version = %q", installed.Version)
 	}
-	if r := findToolRoot(t, after.ToolRoots, "instance"); r.Resolved || !r.Exists {
-		t.Fatalf("legacy instance root = %+v, want an existing root that is not resolved", r)
+	for _, r := range after.ToolRoots {
+		if r.Source == "instance" || r.Path == filepath.Join(root, "arsenal") {
+			t.Fatalf("unconfigured directory listed as a harness root: %+v", r)
+		}
 	}
 	if after.ToolRootsNote == "" {
 		t.Fatal("tool_roots_note must explain how the roots were derived")

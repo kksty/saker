@@ -45,14 +45,13 @@ func TestGuardrailPolicyParsesJudgeConfiguration(t *testing.T) {
 		absent []string
 	}{
 		"jev safe": {
-			body: `extensions:
-  guardrail:
-    provider: jev
-    mode: safe
-    scope: [bash, subagent]
-    allow_prefixes: ["git status", "ls"]
-  jev:
-    api_key: jev-secret
+			body: `guardrail:
+  provider: jev
+  mode: safe
+  scope: [bash, subagent]
+  allow_prefixes: ["git status", "ls"]
+jev:
+  api_key: jev-secret
 `,
 			want: GuardrailPolicyView{
 				Configured: true, Provider: "jev", Mode: "safe",
@@ -73,14 +72,13 @@ jev:
 			},
 		},
 		"llm judge": {
-			body: `extensions:
-  guardrail:
-    provider: llm
-    on_error: block
-    llm:
-      base_url: http://fixture:private-judge-url@judge.test/v1?token=private-judge-query
-      model: judge-small
-      api_key: judge-secret
+			body: `guardrail:
+  provider: llm
+  on_error: block
+  llm:
+    base_url: http://fixture:private-judge-url@judge.test/v1?token=private-judge-query
+    model: judge-small
+    api_key: judge-secret
 `,
 			want: GuardrailPolicyView{
 				Configured: true, Provider: "llm", Mode: "auto", OnError: "block",
@@ -90,17 +88,16 @@ jev:
 			},
 		},
 		"hybrid shadow allow": {
-			body: `extensions:
-  guardrail:
-    provider: hybrid
-    shadow: true
-    on_error: allow
-    llm:
-      base_url: http://judge.test/v1
-      model: judge-small
-  jev:
-    api_key: jev-secret
-    base_url: https://judge.test/private-jev-prefix
+			body: `guardrail:
+  provider: hybrid
+  shadow: true
+  on_error: allow
+  llm:
+    base_url: http://judge.test/v1
+    model: judge-small
+jev:
+  api_key: jev-secret
+  base_url: https://judge.test/private-jev-prefix
 `,
 			want: GuardrailPolicyView{
 				Configured: true, Provider: "hybrid", Mode: "auto", OnError: "allow", Shadow: true,
@@ -109,9 +106,8 @@ jev:
 			},
 		},
 		"explicit none": {
-			body: `extensions:
-  guardrail:
-    provider: none
+			body: `guardrail:
+  provider: none
 `,
 			want: GuardrailPolicyView{Configured: true, Provider: "none", Mode: "auto", Scope: []string{}},
 		},
@@ -137,47 +133,38 @@ func TestGuardrailPolicyReportsInvalidConfiguration(t *testing.T) {
 		body string
 		want string
 	}{
-		"missing provider": {`extensions:
-  guardrail:
-    mode: safe
+		"missing provider": {`guardrail:
+  mode: safe
 `, "provider"},
-		"unknown provider": {`extensions:
-  guardrail:
-    provider: magic
+		"unknown provider": {`guardrail:
+  provider: magic
 `, "不合法"},
-		"bad mode": {`extensions:
-  guardrail:
-    provider: jev
-    mode: aggressive
+		"bad mode": {`guardrail:
+  provider: jev
+  mode: aggressive
 `, "mode"},
-		"bad on_error": {`extensions:
-  guardrail:
-    provider: jev
-    on_error: ignore
+		"bad on_error": {`guardrail:
+  provider: jev
+  on_error: ignore
 `, "on_error"},
-		"bad shadow": {`extensions:
-  guardrail:
-    provider: jev
-    shadow: sometimes
+		"bad shadow": {`guardrail:
+  provider: jev
+  shadow: sometimes
 `, "shadow"},
-		"bad scope": {`extensions:
-  guardrail:
-    provider: jev
-    scope: bash
+		"bad scope": {`guardrail:
+  provider: jev
+  scope: bash
 `, "scope"},
-		"bad allow_prefixes": {`extensions:
-  guardrail:
-    provider: jev
-    allow_prefixes: git
+		"bad allow_prefixes": {`guardrail:
+  provider: jev
+  allow_prefixes: git
 `, "allow_prefixes"},
-		"bad llm": {`extensions:
-  guardrail:
-    provider: llm
-    llm: yes
+		"bad llm": {`guardrail:
+  provider: llm
+  llm: yes
 `, "llm"},
-		"llm without binding": {`extensions:
-  guardrail:
-    provider: llm
+		"llm without binding": {`guardrail:
+  provider: llm
 `, "裁判无法生效"},
 		"llm model only": {`guardrail:
   provider: llm
@@ -218,13 +205,11 @@ jev:
   api_key: fixture
   base_url: https://judge.test/?token=private
 `, "jev.base_url"},
-		"unknown field": {`extensions:
-  guardrail:
-    provider: jev
-    shadw: true
+		"unknown field": {`guardrail:
+  provider: jev
+  shadw: true
 `, "未知字段"},
-		"not a mapping": {`extensions:
-  guardrail: jev
+		"not a mapping": {`guardrail: jev
 `, "映射"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -240,9 +225,8 @@ jev:
 }
 
 func TestGuardrailJEVKeyFromEnvironment(t *testing.T) {
-	st := guardrailStore(t, `extensions:
-  guardrail:
-    provider: jev
+	st := guardrailStore(t, `guardrail:
+  provider: jev
 `)
 	t.Setenv("TYPESAFE_API_KEY", "env-jev-secret")
 	view := st.GuardrailPolicy()
@@ -256,19 +240,18 @@ func TestGuardrailJEVKeyFromEnvironment(t *testing.T) {
 }
 
 func TestSettingsViewJSONIncludesGuardrailPolicy(t *testing.T) {
-	st := guardrailStore(t, `extensions:
-  guardrail:
-    provider: hybrid
-    mode: safe
-    shadow: true
-    on_error: allow
-    scope: [bash]
-    llm:
-      base_url: http://judge.test/v1
-      model: judge-small
-      api_key: judge-secret
-  jev:
-    api_key: jev-secret
+	st := guardrailStore(t, `guardrail:
+  provider: hybrid
+  mode: safe
+  shadow: true
+  on_error: allow
+  scope: [bash]
+  llm:
+    base_url: http://judge.test/v1
+    model: judge-small
+    api_key: judge-secret
+jev:
+  api_key: jev-secret
 `)
 	body, err := json.Marshal(st.View())
 	if err != nil {

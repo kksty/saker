@@ -895,20 +895,41 @@ func TestReadMetaRejectsGarbage(t *testing.T) {
 	if _, err := ReadMeta(dir); err == nil {
 		t.Fatal("broken report.json must not parse")
 	}
-	_ = os.WriteFile(filepath.Join(dir, MetaFile), mustJSON(t, Meta{ID: "rp_1", Status: StatusReady}), 0o644)
-	m, err := ReadMeta(dir)
-	if err != nil || m.ID != "rp_1" || m.Status != StatusReady {
-		t.Fatalf("meta = %+v err = %v", m, err)
+}
+
+func TestReadyReportMissingAnyDigestIsIncompleteWithoutRewritingMetadata(t *testing.T) {
+	dir := t.TempDir()
+	digest, err := DeliveryDigest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, meta := range []Meta{
+		{Status: StatusReady, ScopeDigest: ScopeDigest(""), SourceDigest: "source"},
+		{Status: StatusReady, ScopeDigest: ScopeDigest(""), DeliveryDigest: digest},
+		{Status: StatusReady, SourceDigest: "source", DeliveryDigest: digest},
+	} {
+		path := filepath.Join(dir, MetaFile)
+		raw := mustJSON(t, meta)
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m, err := ReadMeta(dir)
+		if err != nil || m.Status != StatusIncomplete || len(m.Checks) != 1 || m.Checks[0].OK || m.Checks[0].Rule != "delivery_integrity" {
+			t.Fatalf("missing digest report = %+v err = %v", m, err)
+		}
+		if after, err := os.ReadFile(path); err != nil || string(raw) != string(after) {
+			t.Fatalf("read changed report metadata: %v", err)
+		}
 	}
 }
 
 func TestReadMetaMarksReadyReportTamperedAfterGenerationIncomplete(t *testing.T) {
 	dir, _ := fixture(t)
-	digest, err := deliveryDigest(dir)
+	digest, err := DeliveryDigest(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := Meta{ID: "rp_tamper", Status: StatusReady, SourceDigest: "source", DeliveryDigest: digest}
+	meta := Meta{ID: "rp_tamper", Status: StatusReady, SourceDigest: "source", ScopeDigest: ScopeDigest(""), DeliveryDigest: digest}
 	if err := writeMeta(dir, meta); err != nil {
 		t.Fatal(err)
 	}

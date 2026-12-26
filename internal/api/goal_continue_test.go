@@ -69,16 +69,11 @@ func seedStampedGoal(t *testing.T, st *store.Store) model.Goal {
 	return pinned
 }
 
-func TestTaskDocumentEditResumesCompletionStandbyWithANewGoal(t *testing.T) {
+func TestTaskDocumentEditCreatesANewGoalFromIdle(t *testing.T) {
 	s, p := newBindingServer(t)
 	dec, _ := startAppendGoalDecider(t, s.Store)
 	s.Decider = dec
 	seedStampedGoal(t, s.Store)
-	s.AutoPause("目标已完成：测试自动暂停")
-	if !s.paused.Load() || !dec.Paused() {
-		t.Fatal("fixture is not in completion standby")
-	}
-
 	rec := call(t, s, http.MethodPut, "/api/documents/task", map[string]any{
 		"text": "下一阶段：验证 10.0.0.8 的只读入口", "revision": 0,
 	})
@@ -87,7 +82,7 @@ func TestTaskDocumentEditResumesCompletionStandbyWithANewGoal(t *testing.T) {
 	}
 	state := s.projectState()
 	if state.Paused || state.Kind != pauseKindRunning || p.IsPaused() || dec.Paused() {
-		t.Fatalf("new task left the project in completion standby: state=%+v paused=%v deciderPaused=%v", state, p.IsPaused(), dec.Paused())
+		t.Fatalf("new task unexpectedly paused the project: state=%+v paused=%v deciderPaused=%v", state, p.IsPaused(), dec.Paused())
 	}
 	goal, _, ok := s.Store.CurrentGoal()
 	if !ok || goal.Statement != "下一阶段：验证 10.0.0.8 的只读入口" {

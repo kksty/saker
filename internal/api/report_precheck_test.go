@@ -18,23 +18,13 @@ import (
 
 func writeReportFixture(t *testing.T, caseRoot, id, status, findings string, withFindings bool) {
 	t.Helper()
-	dir := filepath.Join(caseRoot, report.Dir, id)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+	files := map[string]string{report.IndexFile: "# fixture"}
+	if withFindings {
+		files[report.Findings] = findings
 	}
-	meta, err := json.Marshal(report.Meta{ID: id, Status: status})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, report.MetaFile), meta, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if !withFindings {
-		return
-	}
-	if err := os.WriteFile(filepath.Join(dir, report.Findings), []byte(findings), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeReportDir(t, caseRoot, id, report.Meta{
+		Status: status, SourceDigest: "fixture", ScopeDigest: report.ScopeDigest(""),
+	}, files)
 }
 
 func findingsCiting(factIDs ...string) string {

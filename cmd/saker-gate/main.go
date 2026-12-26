@@ -34,7 +34,7 @@ type config struct {
 	checkAOPProtos       bool
 	syncVendoredSources  bool
 	checkVendoredSources bool
-	aopDryRun            bool
+	dryRun               bool
 }
 
 func main() {
@@ -54,8 +54,7 @@ func main() {
 	flag.BoolVar(&cfg.checkAOPProtos, "check-aop-protos", false, "只运行 AOP 生成代码与 harness 源的一致性检查；harness 源缺失时记录 skip 且不失败")
 	flag.BoolVar(&cfg.syncVendoredSources, "sync-vendored-sources", false, "从 harness 源同步 vendored 的 Go 源文件到 internal/ioa/protocol（只改 package 与来源头），随后运行一致性检查")
 	flag.BoolVar(&cfg.checkVendoredSources, "check-vendored-sources", false, "只运行 vendored Go 源文件与 harness 源的一致性检查；harness 源缺失时记录 skip 且不失败")
-	flag.BoolVar(&cfg.aopDryRun, "aop-dry-run", false, "同 -dry-run（历史名称，保留兼容）：只列出 -sync-aop-protos/-sync-vendored-sources 将写入的文件")
-	flag.BoolVar(&cfg.aopDryRun, "dry-run", false, "与 -sync-aop-protos 或 -sync-vendored-sources 一起用：只列出将写入的文件，不改动工作树")
+	flag.BoolVar(&cfg.dryRun, "dry-run", false, "与 -sync-aop-protos 或 -sync-vendored-sources 一起用：只列出将写入的文件，不改动工作树")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "saker-gate: 无法识别的参数：%v\n", flag.Args())

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestCreateStoresProjectKindAndRejectsUnknownKinds(t *testing.T) {
@@ -48,63 +47,47 @@ func TestCreateStoresProjectKindAndRejectsUnknownKinds(t *testing.T) {
 	}
 }
 
-func TestLegacyManifestWithoutKindReadsAsPentestAndUnknownKindIsSkipped(t *testing.T) {
-	root := t.TempDir()
-	m, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := m.Create("legacy", "legacy.example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifestPath := filepath.Join(p.Dir, ManifestFile)
-	raw, err := os.ReadFile(manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stored map[string]any
-	if err := json.Unmarshal(raw, &stored); err != nil {
-		t.Fatal(err)
-	}
-	delete(stored, "kind")
-	legacy, err := json.Marshal(stored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifestPath, legacy, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := load(root, p.ID, false)
-	if err != nil {
-		t.Fatalf("an old manifest without kind was rejected: %v", err)
-	}
-	defer loaded.Store.Close()
-	if loaded.Kind != KindPentest {
-		t.Fatalf("legacy project kind = %q, want default %q", loaded.Kind, KindPentest)
-	}
-
-	stored["kind"] = "audit"
-	invalid, err := json.Marshal(stored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifestPath, invalid, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if opened.Get(p.ID) != nil {
-		t.Fatalf("a project with unknown kind %q was loaded", "audit")
-	}
-	skipped, ok := opened.SkippedProject(p.ID)
-	if !ok || skipped.ID != p.ID || !strings.Contains(skipped.Err, "项目类型") {
-		t.Fatalf("skipped project = %+v, want an invalid project kind error", skipped)
-	}
-	// Keep the created timestamp meaningful for the legacy fixture.
-	if loaded.Created.IsZero() || loaded.Created.After(time.Now().Add(time.Minute)) {
-		t.Fatalf("legacy project created time = %v", loaded.Created)
+func TestInvalidManifestIsSkippedWithoutGuessingKindOrCreationTime(t *testing.T) {
+	for _, tc := range []struct{ field, value, reason string }{
+		{"kind", "", "项目类型"}, {"kind", "unknown", "项目类型"}, {"created", "", "创建时间"},
+	} {
+		t.Run(tc.field+"-"+tc.value, func(t *testing.T) {
+			root := t.TempDir()
+			m, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := m.Create("fixture", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			fields := map[string]string{"kind": KindPentest, "created": "2026-11-01T10:00:00Z"}
+			if tc.value == "" {
+				delete(fields, tc.field)
+			} else {
+				fields[tc.field] = tc.value
+			}
+			body, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(p.Dir, ManifestFile)
+			if err := os.WriteFile(path, body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if skipped, ok := loaded.SkippedProject(p.ID); !ok || loaded.Get(p.ID) != nil || !strings.Contains(skipped.Err, tc.reason) {
+				t.Fatalf("invalid manifest not reported: %+v", skipped)
+			}
+			if raw, err := os.ReadFile(path); err != nil || string(raw) != string(body) {
+				t.Fatalf("opening changed the invalid manifest: %s, %v", raw, err)
+			}
+		})
 	}
 }

@@ -181,27 +181,3 @@ func TestSaveGatewayRejectsInvalidDocuments(t *testing.T) {
 		})
 	}
 }
-
-func TestSaveGatewayMigratesLegacyExtensionsEnvelope(t *testing.T) {
-	store := guardrailStore(t, `extensions:
-  gateway:
-    fofa:
-      key: legacy-key
-`)
-	document := store.View().Gateway.Document
-	if !strings.Contains(document, "fofa:") {
-		t.Fatalf("legacy gateway was not rendered:\n%s", document)
-	}
-	edited := "gateway:\n  fofa:\n    key: '***'\n  hunter:\n    key: hunter-key\ncyberhub:\n  proxy: ''\n"
-	changed, err := store.SaveGateway(GatewayInput{Document: edited}, nil)
-	if err != nil || !changed {
-		t.Fatalf("save = %v %v", changed, err)
-	}
-	saved := readStoreFile(t, store)
-	if strings.Contains(saved, "extensions:") {
-		t.Fatalf("legacy envelope survived the save:\n%s", saved)
-	}
-	if !strings.Contains(saved, "legacy-key") || !strings.Contains(saved, "hunter-key") {
-		t.Fatalf("saved file lost instance credentials:\n%s", saved)
-	}
-}

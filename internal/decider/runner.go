@@ -38,7 +38,6 @@ type Runner struct {
 	Session          func() RoundContext
 	Capacity         func() (running, limit int)
 	InstanceCapacity func() (running, limit int)
-	Settled          func()
 
 	mu                sync.Mutex
 	runMu             sync.Mutex
@@ -556,7 +555,6 @@ func (r *Runner) loop(ctx context.Context) {
 				} else {
 					r.setActivity("idle", r.heartbeatIdleDetail())
 				}
-				r.settleIfDone()
 			case waitDeadline:
 				r.wakeForDeadline()
 			default:
@@ -564,7 +562,6 @@ func (r *Runner) loop(ctx context.Context) {
 				r.retryPending = false
 				r.mu.Unlock()
 				d = r.Run(ctx, wakeRetry, false)
-				r.settleIfDone()
 			}
 			r.scheduleRetry(d)
 		case reason := <-r.wake:
@@ -575,7 +572,6 @@ func (r *Runner) loop(ctx context.Context) {
 				return
 			}
 			d := r.Run(ctx, reason, isForced(reason))
-			r.settleIfDone()
 			r.scheduleRetry(d)
 		}
 	}
@@ -755,9 +751,6 @@ const wakeDeadline = "deadline"
 
 const wakeDispatchFailed = "dispatch_failed"
 
-// WakeExpansionReview is a rate-limited wake for an open goal with explicit
-// free capacity and no unclaimed existing work. It asks the commander whether
-// to expand; it never dispatches or fills slots on its own.
 const WakeExpansionReview = "expansion_review"
 
 func isForced(reason string) bool {
@@ -1000,13 +993,6 @@ func (r *Runner) workFinished() bool {
 		return false
 	}
 	return completion.WorkFinished(r.Store.Goals(), r.Store.ListIntents())
-}
-
-func (r *Runner) settleIfDone() {
-	if r.Settled == nil || r.Paused() || !r.workFinished() {
-		return
-	}
-	r.Settled()
 }
 
 func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {

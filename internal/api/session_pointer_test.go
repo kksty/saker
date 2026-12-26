@@ -35,6 +35,27 @@ func sessionPointerFixture(t *testing.T) (*Server, *store.Store, string, model.I
 	return s, st, dir, in, run, work
 }
 
+func TestFreshSessionMarkerCannotClaimARunOrReplaceItsBinding(t *testing.T) {
+	s, st, _, _, run, work := sessionPointerFixture(t)
+	writeStaleMarker(t, work, run.StartedAt.Add(time.Hour))
+	for _, tc := range []struct{ owner, session string }{
+		{"", ""}, {run.ID, ""}, {run.ID, "another-session"}, {"another-run", "sess-old"},
+	} {
+		if tc.owner != "" {
+			if err := aopexec.BindSession(work, tc.owner, tc.session); err != nil {
+				t.Fatal(err)
+			}
+		}
+		revision := st.Revision()
+		s.persistSessionPointer(run.ID, work)
+		got, _ := st.GetRun(run.ID)
+		owner, session, _ := aopexec.ReadSessionBinding(work)
+		if got.SessionID != "" || owner != tc.owner || session != tc.session || revision != st.Revision() {
+			t.Fatalf("unverified marker modified ownership: run=%q binding=(%q,%q)", got.SessionID, owner, session)
+		}
+	}
+}
+
 func TestSessionPointerPersistsAndRehydratesMarker(t *testing.T) {
 	s, st, _, _, run, work := sessionPointerFixture(t)
 	info := aopexec.SessionInfo{
@@ -42,6 +63,9 @@ func TestSessionPointerPersistsAndRehydratesMarker(t *testing.T) {
 		Session: "sess-1", Turn: "turn-1", Cursor: "c-9",
 	}
 	if err := aopexec.WriteSession(work, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(work, run.ID, "sess-1"); err != nil {
 		t.Fatal(err)
 	}
 	s.persistSessionPointer(run.ID, work)
@@ -83,6 +107,9 @@ func TestSessionPointerPersistsAndRehydratesMarker(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := aopexec.BindSession(work, run.ID, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
 	s.persistSessionPointer(run.ID, work)
 	canceled, _ := st.GetRun(run.ID)
 	if canceled.Status != model.RunCanceled || canceled.SessionCursor != "c-10" {
@@ -95,6 +122,9 @@ func TestSessionPointerRotationReplacesTheDirectionAndIsolatesCursors(t *testing
 	if err := aopexec.WriteSession(work, aopexec.SessionInfo{
 		URL: "http://hub:18766", Agent: "a", Session: "sess-1", Cursor: "c-1",
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(work, first.ID, "sess-1"); err != nil {
 		t.Fatal(err)
 	}
 	s.persistSessionPointer(first.ID, work)
@@ -120,7 +150,7 @@ func TestSessionPointerRotationReplacesTheDirectionAndIsolatesCursors(t *testing
 	if !ok || latest.ID != second.ID || latest.SessionID != "sess-2" || latest.SessionCursor != "c-2" {
 		t.Fatalf("latest = %+v", latest)
 	}
-	other, err := st.CreateIntent(model.Intent{Title: "另一个方向"})
+	other, err := st.CreateIntent(model.Intent{Title: "另一个意图"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +165,9 @@ func TestSessionPointerRotationReplacesTheDirectionAndIsolatesCursors(t *testing
 	if err := aopexec.WriteSession(otherWork, aopexec.SessionInfo{
 		URL: "http://hub:18766", Agent: "a", Session: "sess-other", Cursor: "c-other",
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(otherWork, otherRun.ID, "sess-other"); err != nil {
 		t.Fatal(err)
 	}
 	s.persistSessionPointer(otherRun.ID, otherWork)
@@ -172,6 +205,9 @@ func TestSessionPointerSurvivesReopen(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := aopexec.BindSession(work, run.ID, "sess-r"); err != nil {
+		t.Fatal(err)
+	}
 	s.persistSessionPointer(run.ID, work)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
@@ -205,6 +241,9 @@ func TestCommanderSessionPointerUsesCommanderRuns(t *testing.T) {
 	if err := aopexec.WriteSession(work, aopexec.SessionInfo{
 		URL: "http://hub:2", Agent: "c", Session: "sess-c", Cursor: "c-c",
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(work, run.ID, "sess-c"); err != nil {
 		t.Fatal(err)
 	}
 	s.persistSessionPointer(run.ID, work)

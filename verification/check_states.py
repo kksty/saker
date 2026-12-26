@@ -43,8 +43,6 @@ def check(spec):
                 paths[t] = path
                 queue.append(t)
 
-    # Least fixed point of goal union Pre(recoverable). Includes cycles
-    # with an exit, rejects closed cycles outside the checkpoint set.
     recoverable = {s for s in paths if spec.goal(s)}
     queue.extend(recoverable)
     while queue:
@@ -60,8 +58,6 @@ def check(spec):
     return len(paths), count
 
 
-# Two durable writes. Terminal receipts can be redelivered in either order,
-# including before start, during recovery and after a different run starts.
 RESULTS = dict(done="done", failure="pending", park="parked", steer="pending")
 
 
@@ -97,7 +93,6 @@ def valid_settlement(s, event, t):
 
 
 def settings(s):
-    # Current two persisted fields, memory, uncommitted request.
     a, b, memory, dirty = s
     if dirty:
         yield "commit", (1-a, 1-b, 1-a, False)
@@ -108,7 +103,6 @@ def settings(s):
 
 
 def waiting(s):
-    # Independent ordering of registration, receipt, finish, and wake.
     registered, received, ended, wakes = s
     if not registered and not ended:
         yield "register", (True, received, ended, wakes)
@@ -121,8 +115,6 @@ def waiting(s):
 
 
 def transfer(s):
-    # A valid archive may still lack originals. Four independent defects
-    # and two independent declarations cover both directions of disagreement.
     phase, missing, declared, faults = s
     if phase == "list":
         for gap, claim, mask in product(range(2), range(2), range(16)):
@@ -168,8 +160,6 @@ def evidence(s):
 
 
 def versions(s):
-    # Revision 1 is frozen in a historical read. A correction, withdrawal
-    # and subsequent read may occur in any order. 0 denotes no rendered view.
     head, frozen, withdrawn, view = s
     if head < 3:
         yield "correct", (head+1, frozen, withdrawn, 0)
@@ -189,7 +179,6 @@ def valid_version(s, event, t):
 
 
 def ownership(s):
-    # One item, two distinct holders. Late release for A cannot release B.
     owner, = s
     for actor in ("A", "B"):
         if not owner:
@@ -218,7 +207,6 @@ def snapshots(s):
 
 
 def request(s):
-    # A one-call decision cannot be consumed by another request.
     approved, used, count = s
     for bit in (1, 2):
         if not approved & bit:
@@ -228,8 +216,6 @@ def request(s):
 
 
 def projection(s):
-    # Cache after error remains a historical sample. Missing response is
-    # never rendered as a measured zero.
     head, sample, fresh = s
     if head < 3:
         yield "advance", (head+1, sample, fresh)
@@ -257,8 +243,6 @@ def action(s):
 
 
 def export(s):
-    # Server generation, browser download request and external local
-    # persistence are distinct. The UI cannot observe the last outcome.
     made, asked, disk, verified = s
     if not made:
         yield "generate", (True, False, False, False)
@@ -271,7 +255,6 @@ def export(s):
 
 
 def project(s):
-    # One in-flight settings write. Deletion and publication serialize.
     exists, locked, generation = s
     if exists and not locked:
         yield "begin", (True, True, generation)
@@ -316,8 +299,6 @@ def revision(s):
 
 
 def report(s):
-    # Snapshot claim version vs cited version. A withdrawn reference and a
-    # copy with the wrong digest are independently invalid.
     if not s:
         for record in product((1, 2), (1, 2), (False, True), (False, True)):
             yield "draft", record + ("draft",)
@@ -380,8 +361,6 @@ def artifact(s):
     yield "cite", (identity, body, body if identity and body else None)
 
 
-# Documents: both goals can be at v1. A draft can outlive its goal and
-# the history endpoint observes the ledger independently of the card.
 def editor(s):
     live, card, draft, shown = s
     if live:
@@ -457,8 +436,6 @@ def valid_goals(s, event, t):
     return len(changed) == 1 and changed[0] in allowed
 
 
-# One intent, one project slot, two automatic attempts. Timers carry the run
-# generation that scheduled them, so an older timer cannot act on a newer run.
 def scheduler(s):
     phase, gen, timer, busy = s
     if phase == "pending" and gen < 3 and not busy:
@@ -526,8 +503,6 @@ def valid_scheduler(s, event, t):
     return False
 
 
-# One unread message. Local prompt/error/old-session events never advance the
-# cursor; only a host acknowledgement can, and a crash before commit re-injects.
 def inbox(s):
     pending, shown, ack, cursor, prompt = s
     if pending and not cursor:
@@ -571,42 +546,29 @@ def valid_inbox(s, event, t):
     return False
 
 
-def advertised_session(binding, marker, fresh):
-    if binding == "bound" and marker == "new":
-        return "new"
-    if binding == "none" and fresh and marker != "none":
-        return marker
-    return None
-
-
-# A new run owns an empty binding before its first session event. The marker
-# may still name the previous run's session; it must not be advertised until
-# both the binding and marker name the current session. Freshness fallback is
-# valid only for legacy runs that have no binding at all.
 def session_owner(s):
-    binding, marker, fresh, advertised = s
-    yield "advertise", (binding, marker, fresh, advertised_session(binding, marker, fresh))
-    if binding != "empty":
-        yield "start-new-run", ("empty", marker, fresh, None)
+    binding, marker, advertised = s
+    result = marker if binding == "bound" and marker == "new" else None
+    yield "advertise", (binding, marker, result)
+    yield "start-new-run", ("empty", marker, None)
     if binding == "empty":
-        yield "bind-current", ("bound", "new", True, None)
-    if binding == "none":
-        yield "age-marker", (binding, marker, False, None)
+        yield "bind-current", ("bound", marker, None)
+    for observed in ("old", "new", "missing"):
+        yield "marker-" + observed, (binding, observed, None)
 
 
 def valid_session_owner(s, event, t):
-    binding, marker, fresh, advertised = s
-    if t[3] is not None and t[3] != advertised_session(t[0], t[1], t[2]):
-        return False
+    binding, marker, advertised = t
     if event == "advertise":
-        return t == (binding, marker, fresh, advertised_session(binding, marker, fresh))
+        expected = "new" if s[:2] == ("bound", "new") else None
+        return t == (*s[:2], expected)
+    if advertised is not None:
+        return False
     if event == "start-new-run":
-        return t == ("empty", marker, fresh, None)
+        return (binding, marker) == ("empty", s[1])
     if event == "bind-current":
-        return binding == "empty" and t == ("bound", "new", True, None)
-    if event == "age-marker":
-        return binding == "none" and t[:1] == s[:1] and t[1:3] == (marker, False)
-    return False
+        return s[0] == "empty" and (binding, marker) == ("bound", s[1])
+    return binding == s[0] and event == "marker-" + marker
 
 
 def idempotency(s):
@@ -634,8 +596,6 @@ def valid_idempotency(s, event, t):
     return False
 
 
-# Full/layered snapshots: both modes share one schema; edits make a snapshot
-# stale until refreshed; prompt assembly carries current docs once.
 def contract(s):
     mode, desc, snapshot, schema, served, copies = s
     yield "switch", (1 - mode, desc, snapshot, schema, None, 1)
@@ -670,8 +630,6 @@ def valid_contract(s, event, t):
     return False
 
 
-# A read view distinguishes loading, an empty successful result and failure.
-# Failure never renders an empty collection; retry returns to loading.
 def read_state(s):
     phase, rows = s
     if phase == "loading":
@@ -699,8 +657,6 @@ def valid_read_state(s, event, t):
     return False
 
 
-# One fact detail view. A new server version clears the old payload before the
-# replacement is fetched; a failed fetch keeps the error and no old detail.
 def detail_view(s):
     server, shown, failed, loading = s
     if not loading:
@@ -758,9 +714,6 @@ def valid_continue_done(s, event, t):
     return False
 
 
-# A run ending (yield, watchdog, timeout) frees the project slot. If dispatchable
-# pending work exists, the scheduler must queue a wake; consuming it enables
-# dispatch. A free slot with pending work and no queued/consumed wake is a stall.
 def wake(s):
     slot, pending, queued = s
     if slot == "busy":
@@ -784,8 +737,6 @@ def valid_wake(s, event, t):
     return False
 
 
-# UTC minutes 0 and 1, two nodes. An observation can be read in either
-# time zone. Keep the raw events for an independent conservation check.
 def buckets(s):
     events, rows = s
     if len(events) < 2:
@@ -849,8 +800,46 @@ def node_view(s):
 
 
 def pause_view(s):
-    for contract, legacy in product((None, False, True), (False, True)):
-        yield "read", (contract, legacy, legacy if contract is None else contract)
+    for paused, enabled in product((None, False, True), (False, True)):
+        action = None if paused is None or not enabled else "resume" if paused else "pause"
+        yield "read", (paused, enabled, action)
+    if s[2]:
+        yield "click", (not s[0], False, None)
+
+
+def valid_pause_view(s, event, t):
+    if event == "click":
+        return s[2] == ("resume" if s[0] else "pause") and t == (not s[0], False, None)
+    paused, enabled, action = t
+    if paused is None or not enabled:
+        return action is None
+    return (paused, action) in ((True, "resume"), (False, "pause"))
+
+
+def completion_idle(s):
+    paused, ready, inbox = s
+    yield "read", s
+    yield "heartbeat", s
+    yield "idle" if ready and inbox == "empty" else "not-idle", s
+    yield "pause", (True, ready, inbox)
+    yield "resume", (False, ready, inbox)
+    yield "edit", (paused, False, inbox)
+    yield "complete", (paused, True, inbox)
+    yield "message", (paused, ready, "unread")
+    yield "inbox-error", (paused, ready, "unknown")
+    yield "empty", (paused, ready, "empty")
+
+
+def valid_completion_idle(s, event, t):
+    if event in ("idle", "not-idle"):
+        return t == s and (event == "idle") == (s[1:] == (True, "empty"))
+    if event in ("read", "heartbeat"):
+        return s == t
+    if event in ("pause", "resume"):
+        return t == (event == "pause", *s[1:])
+    if event in ("edit", "complete"):
+        return t == (s[0], event == "complete", s[2])
+    return t[:2] == s[:2] and t[2] == {"message": "unread", "inbox-error": "unknown", "empty": "empty"}[event]
 
 
 def specs():
@@ -869,9 +858,9 @@ def specs():
     yield Spec("inbox-ack", (1, 0, 0, 0, 0), inbox, valid_inbox,
                lambda s: s[3] == 1,
                "read-ok read-fail prompt non-ack stale-ack host-ack commit commit-error run-end")
-    yield Spec("session-owner", ("none", "old", True, None), session_owner, valid_session_owner,
-               lambda s: s[3] is not None,
-               "advertise start-new-run bind-current age-marker")
+    yield Spec("session-owner", ("none", "old", None), session_owner, valid_session_owner,
+               lambda s: s[2] is not None,
+               "advertise start-new-run bind-current marker-old marker-new marker-missing")
     yield Spec("idempotency", ("empty", 0, 0), idempotency, valid_idempotency,
                lambda s: s[0] in ("sent", "done"),
                "submit-a0 replay-a0 conflict-a1 conflict-b target-done")
@@ -910,9 +899,11 @@ def specs():
     yield Spec("node-view", (False, False, False, None), node_view,
                lambda s, e, t: (t[3] is None) == (not t[0]) and (not t[0] or t[3] == t[1]),
                lambda s: s[0], "poll")
-    yield Spec("pause-view", (None, False, False), pause_view,
-               lambda s, e, t: t[2] == t[int(t[0] is None)],
-               lambda s: s[0] is not None, "read")
+    yield Spec("pause-view", (None, False, None), pause_view, valid_pause_view,
+               lambda s: s[0] is not None, "read click")
+    yield Spec("completion-idle", (False, False, "unknown"), completion_idle, valid_completion_idle,
+               lambda s: s[0] or s[1:] == (True, "empty"),
+               "read heartbeat idle not-idle pause resume edit complete message inbox-error empty")
     yield Spec("metric", (0, 0, "pending"), metric,
                lambda s, e, t: e != "compute" or (t[2] is None if not t[0] else
                    t[2] is not None and t[2]*t[0] == t[1]),
@@ -974,8 +965,6 @@ def specs():
     yield Spec("messages", (False, False, False), delivery,
                lambda s, e, t: t[2] == (s[2] or e == "read") and (t[0] or not any(t[1:])),
                lambda s: s[2], "offline deliver read")
-    # Same snapshot isolation law at separate boundaries. No assumption of
-    # a common transaction or a run-wide document version.
     for name in ("ledger-backup", "handoff-input"):
         yield Spec(name, (1, 0, 0), snapshots,
                    lambda s, e, t: (not t[2] or t[2] == t[1]) and

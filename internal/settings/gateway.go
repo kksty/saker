@@ -26,7 +26,7 @@ func (s *Store) gatewayView() GatewayView {
 	var view GatewayView
 	view.Editable = true
 	problem := ""
-	if proxy := mapGet(sectionNode(doc, "cyberhub"), "proxy"); proxy != nil {
+	if proxy := mapGet(mapGet(doc, "cyberhub"), "proxy"); proxy != nil {
 		if proxy.Kind != yaml.ScalarNode || proxy.Tag != "!!str" {
 			problem = "cyberhub.proxy 必须是字符串"
 		} else {
@@ -34,7 +34,7 @@ func (s *Store) gatewayView() GatewayView {
 		}
 	}
 	if problem == "" {
-		if section := sectionNode(doc, "gateway"); section != nil {
+		if section := mapGet(doc, "gateway"); section != nil {
 			switch section.Kind {
 			case yaml.MappingNode:
 				problem = countGatewayInstances(section, &view)
@@ -75,7 +75,7 @@ func countGatewayInstances(section *yaml.Node, view *GatewayView) string {
 }
 
 func gatewayDocument(doc *yaml.Node) (string, error) {
-	gateway := sectionNode(doc, "gateway")
+	gateway := mapGet(doc, "gateway")
 	if gateway == nil {
 		gateway = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	}
@@ -86,7 +86,7 @@ func gatewayDocument(doc *yaml.Node) (string, error) {
 	maskGatewaySecrets(rendered)
 
 	proxy := ""
-	cyberhub := sectionNode(doc, "cyberhub")
+	cyberhub := mapGet(doc, "cyberhub")
 	if cyberhub != nil && cyberhub.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("cyberhub 必须是映射，无法在设置页编辑")
 	}

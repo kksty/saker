@@ -38,7 +38,7 @@ func TestTaskDocumentSaveConflictsHistoryAndGoalSync(t *testing.T) {
 	if docs.Documents[store.DocumentTask].Text != "侦察并打通 example.com" {
 		t.Fatalf("task document = %+v", docs.Documents[store.DocumentTask])
 	}
-	if _, exists := docs.Documents[store.DocumentGoal]; exists {
+	if _, exists := docs.Documents["goal"]; exists {
 		t.Fatal("the documents view still exposes a separate goal document")
 	}
 	if docs.Documents[store.DocumentConstraints].Revision != 0 {
@@ -126,17 +126,16 @@ func TestCommanderAndExecutorReadTaskAndConstraints(t *testing.T) {
 	}
 }
 
-func TestLegacyDocumentsAreNotEditable(t *testing.T) {
-	s, p := newBindingServer(t)
-	if _, err := p.Store.AddGoal(model.Goal{Statement: "旧目标"}); err != nil {
-		t.Fatal(err)
-	}
-	rec := call(t, s, http.MethodPut, "/api/documents/goal", map[string]any{"text": "换目标", "revision": 1})
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("legacy goal document save = %d %s", rec.Code, rec.Body.String())
-	}
-	if got := getDocuments(t, s); func() bool { _, ok := got.Documents[store.DocumentGoal]; return ok }() {
-		t.Fatalf("goal document reappeared in documents view: %+v", got)
+func TestUnknownDocumentKindsRejectBothHistoryAndWrites(t *testing.T) {
+	s, _ := newBindingServer(t)
+	for _, kind := range []string{"goal", "scope", "other"} {
+		path := "/api/documents/" + kind
+		if got := call(t, s, http.MethodGet, path+"/history", nil); got.Code != http.StatusNotFound {
+			t.Fatalf("GET %s/history = %d", path, got.Code)
+		}
+		if got := call(t, s, http.MethodPut, path, map[string]any{"text": "无效文档", "revision": 0}); got.Code != http.StatusNotFound {
+			t.Fatalf("PUT %s = %d", path, got.Code)
+		}
 	}
 }
 

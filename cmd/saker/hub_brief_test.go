@@ -15,17 +15,18 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const start = "起点：只测 10.0.0.0/24 里的只读接口"
+	const scope = "范围为本地样例"
 	const constraints = "内置约束：不改数据；测试产物清不掉就记录后继续"
-	const goalStatement = "终点：拿到管理员权限"
-	p, err := mgr.Create("acme", start)
+	const goalStatement = "核对样例摘要"
+	const task = scope + "\n" + goalStatement
+	p, err := mgr.Create("acme", task)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := mgr.SetDescription(p.ID, constraints); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Store.AddGoal(model.Goal{Statement: goalStatement}); err != nil {
+	if _, err := p.Store.AddGoal(model.Goal{Statement: "独立记录"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,7 +46,7 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	if got := strings.Count(brief, constraints); got != 1 {
 		t.Fatalf("executor brief rendered the constraint document %d times, want 1:\n%s", got, brief)
 	}
-	for _, forbidden := range []string{start, goalStatement} {
+	for _, forbidden := range []string{scope, goalStatement} {
 		if strings.Contains(brief, forbidden) {
 			t.Fatalf("executor brief leaked %q:\n%s", forbidden, brief)
 		}
@@ -55,7 +56,10 @@ func TestExecutorBriefCarriesConstraintsOnlyAndCommanderSeesAll(t *testing.T) {
 	}
 
 	docs := srv.CommanderDocs()
-	for _, want := range []string{constraints, start, goalStatement} {
+	if strings.Contains(docs, "独立记录") {
+		t.Fatal("reading project documents appended an independent goal to the submitted text")
+	}
+	for _, want := range []string{constraints, task} {
 		if !strings.Contains(docs, want) {
 			t.Fatalf("commander docs lost %q:\n%s", want, docs)
 		}

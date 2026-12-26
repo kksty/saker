@@ -12,31 +12,23 @@ import (
 
 const (
 	DocumentTask        = "task"
-	DocumentScope       = "scope"
-	DocumentGoal        = "goal"
 	DocumentConstraints = "constraints"
 )
 
 var ErrDocumentConflict = fmt.Errorf("文档已被改过")
 
 func ValidDocumentKind(kind string) bool {
-	switch kind {
-	case DocumentTask, DocumentScope, DocumentGoal, DocumentConstraints:
-		return true
-	}
-	return false
+	return kind == DocumentTask || kind == DocumentConstraints
 }
-
-func detachDocument(d model.Document) model.Document { return d }
 
 func (s *Store) Documents() []model.Document {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]model.Document, 0, len(s.db.Documents))
-	for _, kind := range []string{DocumentConstraints, DocumentTask, DocumentGoal, DocumentScope} {
+	for _, kind := range []string{DocumentConstraints, DocumentTask} {
 		for _, d := range s.db.Documents {
 			if d.Kind == kind {
-				out = append(out, detachDocument(d))
+				out = append(out, d)
 			}
 		}
 	}
@@ -48,7 +40,7 @@ func (s *Store) Document(kind string) (model.Document, bool) {
 	defer s.mu.RUnlock()
 	for _, d := range s.db.Documents {
 		if d.Kind == kind {
-			return detachDocument(d), true
+			return d, true
 		}
 	}
 	return model.Document{}, false
@@ -95,6 +87,12 @@ func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Docu
 	if strings.TrimSpace(by) == "" {
 		return model.Document{}, fmt.Errorf("文档保存必须记录修改人")
 	}
+	if kind == DocumentTask {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return model.Document{}, fmt.Errorf("任务文档不能为空")
+		}
+	}
 	current, found := s.documentRevisionLocked(kind)
 	if found && current.Revision != expected {
 		return current, ErrDocumentConflict
@@ -110,36 +108,14 @@ func (s *Store) SaveDocument(expected uint64, kind, text, by string) (model.Docu
 		UpdatedAt: time.Now(), UpdatedBy: by,
 	}
 	s.putDocumentLocked(next)
-	if err := s.flushNoRev("document"); err != nil {
-		return model.Document{}, err
+	var err error
+	if kind == DocumentTask {
+		s.syncTaskGoalLocked(text, by)
+		err = s.flush("document", "goal")
+	} else {
+		err = s.flushNoRev("document")
 	}
-	return next, nil
-}
-
-func (s *Store) SaveTaskDocument(expected uint64, text, by string) (model.Document, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return model.Document{}, fmt.Errorf("任务文档不能为空")
-	}
-	if strings.TrimSpace(by) == "" {
-		return model.Document{}, fmt.Errorf("文档保存必须记录修改人")
-	}
-	current, found := s.documentRevisionLocked(DocumentTask)
-	if found && current.Revision != expected {
-		return current, ErrDocumentConflict
-	}
-	if !found && expected != 0 {
-		return model.Document{}, ErrDocumentConflict
-	}
-	if found && current.Text == text {
-		return current, nil
-	}
-	next := model.Document{Kind: DocumentTask, Revision: expected + 1, Text: text, UpdatedAt: time.Now(), UpdatedBy: by}
-	s.putDocumentLocked(next)
-	s.syncTaskGoalLocked(text, by)
-	if err := s.flush("document", "goal"); err != nil {
+	if err != nil {
 		return model.Document{}, err
 	}
 	return next, nil
@@ -169,85 +145,6 @@ func withdrawGoalReceipt(g *model.Goal) {
 	g.From, g.FromClaimVersions, g.CompletedAt = nil, nil, nil
 	g.MetByRun, g.ReceiptStale, g.ReceiptChanged = "", false, nil
 	g.Coverage = nil
-}
-
-func (s *Store) MigrateLegacyTaskDocument(defaultScope, by string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.documentRevisionLocked(DocumentTask); ok {
-		return nil
-	}
-	scope := strings.TrimSpace(defaultScope)
-	var legacyUpdated time.Time
-	if d, ok := s.documentRevisionLocked(DocumentScope); ok {
-		scope = strings.TrimSpace(d.Text)
-		legacyUpdated = d.UpdatedAt
-	}
-	var chosen *model.Goal
-	for _, g := range s.db.Goals {
-		if g.Closed || g.Met {
-			continue
-		}
-		if chosen == nil || !g.CreatedAt.Before(chosen.CreatedAt) {
-			copy := g
-			chosen = &copy
-		}
-	}
-	if chosen == nil {
-		for i := range s.db.Goals {
-			g := &s.db.Goals[i]
-			if g.Closed {
-				continue
-			}
-			if chosen == nil || !g.CreatedAt.Before(chosen.CreatedAt) {
-				copy := *g
-				chosen = &copy
-			}
-		}
-	}
-	statement := ""
-	goalStart := ""
-	if chosen != nil {
-		statement = strings.TrimSpace(chosen.Statement)
-		goalStart = strings.TrimSpace(chosen.Start)
-	}
-	parts := make([]string, 0, 3)
-	if scope != "" {
-		parts = append(parts, scope)
-	}
-	if goalStart != "" && goalStart != scope && goalStart != statement {
-		parts = append(parts, goalStart)
-	}
-	if statement != "" && statement != scope {
-		parts = append(parts, statement)
-	}
-	text := strings.Join(parts, "\n\n")
-	if text == "" {
-		return nil
-	}
-	if strings.TrimSpace(by) == "" {
-		by = "operator"
-	}
-	now := time.Now()
-	s.putDocumentLocked(model.Document{Kind: DocumentTask, Revision: 1, Text: text, UpdatedAt: legacyUpdated, UpdatedBy: by})
-	if chosen != nil && !chosen.Closed && !chosen.Met {
-		for i := range s.db.Goals {
-			g := &s.db.Goals[i]
-			if g.ID != chosen.ID {
-				continue
-			}
-			g.Statement, g.Start = text, ""
-			g.UpdatedBy, g.InstructionRef, g.CreatedByRun = by, "", ""
-			g.Met, g.EvidenceID, g.Note = false, "", ""
-			g.From, g.FromClaimVersions, g.CompletedAt = nil, nil, nil
-			g.MetByRun, g.ReceiptStale, g.ReceiptChanged = "", false, nil
-			g.Coverage = nil
-			break
-		}
-	} else if len(s.db.Goals) == 0 {
-		s.db.Goals = append(s.db.Goals, model.Goal{ID: s.uniqueIDLocked("g"), Statement: text, UpdatedBy: by, CreatedAt: now})
-	}
-	return s.flush("document", "goal")
 }
 
 func (s *Store) SetGoalQuantifiedTarget(goalID, target, by string) error {
@@ -353,44 +250,6 @@ func (s *Store) GoalRevision(id string) uint64 {
 	return 0
 }
 
-func (s *Store) GoalDocumentHistory(goalID string) []model.Document {
-	out := []model.Document{}
-	for _, c := range s.History("goal", goalID) {
-		var g model.Goal
-		if err := json.Unmarshal(c.Value, &g); err != nil {
-			continue
-		}
-		out = append(out, model.Document{
-			Kind: DocumentGoal, Revision: c.Version, Text: g.Statement,
-			UpdatedAt: c.At, UpdatedBy: g.UpdatedBy, GoalID: goalID,
-		})
-	}
-	return out
-}
-
-func (s *Store) SaveGoalDocument(expected uint64, goalID, statement, start, instructionRef, runID, by string) (model.Document, error) {
-	return s.SaveGoalDocumentWithManifest(expected, goalID, statement, start, instructionRef, runID, by, nil, false)
-}
-
-func (s *Store) SaveGoalDocumentWithManifest(expected uint64, goalID, statement, start, instructionRef, runID, by string, manifest *model.CoverageManifest, manifestSet bool) (model.Document, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.saveGoalDocumentLocked(expected, goalID, statement, start, instructionRef, runID, by, manifest, manifestSet)
-}
-
-func (s *Store) SaveCurrentGoalStatement(expected uint64, goalID, statement, by string) (model.Document, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	goal := s.currentGoalLocked()
-	if goal == nil || goal.ID != goalID {
-		return model.Document{}, ErrDocumentConflict
-	}
-	if strings.TrimSpace(statement) == goal.Statement {
-		return s.saveGoalDocumentLocked(expected, goalID, statement, goal.Start, goal.InstructionRef, goal.CreatedByRun, by, nil, false)
-	}
-	return s.saveGoalDocumentLocked(expected, goalID, statement, goal.Start, "", "", by, nil, false)
-}
-
 func manifestsEqual(a, b *model.CoverageManifest) bool {
 	if (a == nil) != (b == nil) {
 		return false
@@ -401,93 +260,4 @@ func manifestsEqual(a, b *model.CoverageManifest) bool {
 	x, y := *a, *b
 	x.Revision, y.Revision = 0, 0
 	return reflect.DeepEqual(x, y)
-}
-
-func (s *Store) saveGoalDocumentLocked(expected uint64, goalID, statement, start, instructionRef, runID, by string, manifest *model.CoverageManifest, manifestSet bool) (model.Document, error) {
-	statement = strings.TrimSpace(statement)
-	if statement == "" {
-		return model.Document{}, fmt.Errorf("目标文档不能为空")
-	}
-	if strings.TrimSpace(by) == "" {
-		return model.Document{}, fmt.Errorf("文档保存必须记录修改人")
-	}
-	var current uint64
-	if r, ok := s.records[recordKey("goal", goalID)]; ok {
-		current = r.version
-	}
-	if current != expected {
-		return model.Document{}, ErrDocumentConflict
-	}
-	done := false
-	changed := false
-	var updated model.Goal
-	for i := range s.db.Goals {
-		g := &s.db.Goals[i]
-		if g.ID != goalID {
-			continue
-		}
-		if g.Closed {
-			return model.Document{}, fmt.Errorf("目标已关闭")
-		}
-		definitionChanged := g.Statement != statement || strings.TrimSpace(start) != g.Start || g.InstructionRef != instructionRef
-		manifestChanged := false
-		var newManifest *model.CoverageManifest
-		if manifestSet {
-			if manifest == nil {
-				manifestChanged = g.CoverageManifest != nil
-			} else {
-				clean, err := NormalizeCoverageManifest(manifest)
-				if err != nil {
-					return model.Document{}, err
-				}
-				if !manifestsEqual(g.CoverageManifest, clean) {
-					manifestChanged = true
-					newManifest = clean
-					if g.CoverageManifest != nil {
-						newManifest.Revision = g.CoverageManifest.Revision + 1
-					} else {
-						newManifest.Revision = 1
-					}
-				}
-			}
-		}
-		if definitionChanged || manifestChanged {
-			if err := s.bindGoalInstructionLocked(instructionRef, runID); err != nil {
-				return model.Document{}, err
-			}
-		}
-		if definitionChanged {
-			g.Statement, g.Start, g.InstructionRef = statement, strings.TrimSpace(start), instructionRef
-			g.UpdatedBy = by
-			g.CreatedByRun = runID
-			changed = true
-		}
-		if manifestChanged {
-			g.CoverageManifest = newManifest
-			g.UpdatedBy = by
-			g.CreatedByRun = runID
-			changed = true
-		}
-		if changed {
-			withdrawGoalReceipt(g)
-		}
-		updated = detachGoal(*g)
-		done = true
-		break
-	}
-	if !done {
-		return model.Document{}, fmt.Errorf("goal %s not found", goalID)
-	}
-	if !changed {
-		return model.Document{
-			Kind: DocumentGoal, Revision: current, Text: updated.Statement, GoalID: goalID,
-		}, nil
-	}
-	if err := s.flush("goal", "message"); err != nil {
-		return model.Document{}, err
-	}
-	return model.Document{
-		Kind: DocumentGoal, Revision: current + 1, Text: updated.Statement,
-		UpdatedAt: time.Now(), UpdatedBy: by, GoalID: goalID,
-	}, nil
 }

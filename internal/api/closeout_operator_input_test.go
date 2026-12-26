@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -161,7 +162,9 @@ func TestInboxConstructionIsJournaledAndNotCountedAsRead(t *testing.T) {
 func TestUnreadableOperatorQueueKeepsResumeAvailable(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
-	s.AutoPause("目标已完成：测试自动暂停")
+	if rec := call(t, s, http.MethodPost, "/api/project/pause", nil); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
 	s.NativeInbox = func(participant, after string) ([]NativeMessage, error) {
 		return nil, fmt.Errorf("IOA 投影不可用")
 	}
@@ -169,7 +172,7 @@ func TestUnreadableOperatorQueueKeepsResumeAvailable(t *testing.T) {
 	if !facts.UnreadUnknown {
 		t.Fatalf("read failure was reported as a known count: %+v", facts)
 	}
-	if !facts.continuable() {
+	if facts.CompletionIdle {
 		t.Fatal("a project with an unreadable message queue was treated as finished")
 	}
 	actions := s.projectActionsLocked()
@@ -181,12 +184,11 @@ func TestUnreadableOperatorQueueKeepsResumeAvailable(t *testing.T) {
 
 	empty, _ := newBindingServer(t)
 	seedStampedGoal(t, empty.Store)
-	empty.AutoPause("目标已完成：测试自动暂停")
 	empty.NativeInbox = nativeInboxStub(nil)
 	if empty.projectFactsLocked().UnreadUnknown {
 		t.Fatal("an empty queue was reported as unknown")
 	}
-	if empty.projectFactsLocked().continuable() {
+	if !empty.projectFactsLocked().CompletionIdle {
 		t.Fatal("an empty queue was reported as resumable work")
 	}
 }

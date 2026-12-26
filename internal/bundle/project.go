@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/evidence"
+	"github.com/kksty/saker/internal/project"
 	"github.com/kksty/saker/internal/store"
 )
 
@@ -54,11 +55,6 @@ type ProjectManifest struct {
 	Missing       []string      `json:"missing,omitempty"`
 }
 
-type projectDoc struct {
-	Name    string    `json:"name"`
-	Created time.Time `json:"created"`
-}
-
 func ExportProject(projectDir string, st *store.Store, out, sourceVersion string) (ProjectManifest, error) {
 	if st == nil {
 		return ProjectManifest{}, errors.New("项目账本未打开")
@@ -67,23 +63,14 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	if err != nil {
 		return ProjectManifest{}, fmt.Errorf("读项目清单失败：%w", err)
 	}
-	var doc *projectDoc
-	if err := json.Unmarshal(rawProject, &doc); err != nil {
-		return ProjectManifest{}, fmt.Errorf("项目清单不是合法 JSON：%w", err)
-	}
-	if doc == nil {
-		return ProjectManifest{}, errors.New("project.json 必须是 JSON 对象")
+	doc, err := project.ParseManifest(rawProject)
+	if err != nil {
+		return ProjectManifest{}, fmt.Errorf("%s：%w", project.ManifestFile, err)
 	}
 	id := filepath.Base(filepath.Clean(projectDir))
 	if err := safeProjectID(id); err != nil {
 		return ProjectManifest{}, err
 	}
-	if doc.Created.IsZero() {
-		if info, statErr := os.Stat(projectDir); statErr == nil {
-			doc.Created = info.ModTime()
-		}
-	}
-
 	tmpDir, err := os.MkdirTemp("", "saker-project-ledger-")
 	if err != nil {
 		return ProjectManifest{}, err
@@ -350,12 +337,9 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		}
 	}
 
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(rawProject, &doc); err != nil {
-		return ProjectManifest{}, fmt.Errorf("project.json 不是合法 JSON：%w", err)
-	}
-	if doc == nil {
-		return ProjectManifest{}, errors.New("project.json 必须是 JSON 对象")
+	doc, err := project.ParseManifest(rawProject)
+	if err != nil {
+		return ProjectManifest{}, fmt.Errorf("%s：%w", project.ManifestFile, err)
 	}
 	transferRoot := filepath.Join(dataDir, projectTransferDir)
 	if err := os.MkdirAll(transferRoot, 0o700); err != nil {
@@ -421,11 +405,7 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 		return ProjectManifest{}, fmt.Errorf("项目包清单统计与实际内容不一致：清单 %+v，实际 %+v", m.Counts, actual)
 	}
 
-	doc["paused"] = json.RawMessage("true")
-	doc["pause_kind"] = json.RawMessage(`"manual_pause"`)
-	if rawID, err := json.Marshal(id); err == nil {
-		doc["id"] = rawID
-	}
+	doc.Paused, doc.PauseKind, doc.ID = true, project.PauseKindManualPause, id
 	rewritten, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return ProjectManifest{}, err

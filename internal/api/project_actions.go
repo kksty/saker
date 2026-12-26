@@ -23,7 +23,6 @@ const (
 	reasonDeleting            = "deleting"
 	reasonNoLedger            = "no_ledger"
 	reasonPausedManual        = "paused_manual"
-	reasonPausedCompletion    = "paused_completion"
 	reasonPausedCommander     = "paused_commander"
 	reasonPausedRestart       = "paused_restart"
 	reasonPausedNotStarted    = "paused_not_started"
@@ -143,8 +142,6 @@ func (s *Server) resumeActionLocked(st projectState, facts ProjectFacts) Project
 		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonProviderFaultResume, Reason: "模型或凭据故障暂停：修好配置后继续即恢复"}
 	}
 	switch st.Kind {
-	case pauseKindCompletionStandby:
-		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedCompletion, Reason: "旧完成待命：继续会解除暂停并恢复正常调度"}
 	case pauseKindCommanderStandby:
 		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedCommander, Reason: "指挥官请求停止：只有操作员能继续"}
 	case pauseKindRestart:
@@ -196,30 +193,6 @@ func projectNotes(st projectState, f ProjectFacts) []ProjectNote {
 		notes = append(notes, ProjectNote{Code: reasonCloseoutInProgress, Text: "指挥官正在收口：本轮结束后才会接受新的派发"})
 	}
 	return notes
-}
-
-func (f ProjectFacts) continuable() bool {
-	if !f.HasLedger || f.GoalsTotal == 0 {
-		return true
-	}
-	if f.GoalsActive == 0 {
-		return true
-	}
-	if f.GoalsOpen > 0 || f.GoalsStale > 0 {
-		return true
-	}
-	if f.UnreadUnknown {
-		return true
-	}
-	return f.Pending > 0 || f.Parked > 0 || f.Unread > 0
-}
-
-func (f ProjectFacts) completionReady() bool {
-	return f.CompletionReady
-}
-
-func (f ProjectFacts) completionIdle() bool {
-	return f.CompletionIdle
 }
 
 func (s *Server) projectFactsLocked() ProjectFacts {

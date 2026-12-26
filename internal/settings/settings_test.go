@@ -173,7 +173,7 @@ agent:
 	}
 }
 
-func TestBrokenHarnessFileFallsBack(t *testing.T) {
+func TestBrokenHarnessFileCannotSelectAnUnrelatedSavedModel(t *testing.T) {
 	dir := t.TempDir()
 	harness := filepath.Join(dir, "cyber.yaml")
 	writeTestConfig(t, harness, "llm: [broken\n")
@@ -184,8 +184,8 @@ func TestBrokenHarnessFileFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := s.Effective(); m.Model != "legacy" {
-		t.Fatalf("fallback = %+v", m)
+	if m := s.harnessModel(); m.Model != "" || m.APIKey != "" || m.BaseURL != "" {
+		t.Fatal("invalid harness config reused a saved model")
 	}
 	if v := s.View(); v.HarnessError == "" {
 		t.Fatal("view hid the parse error")
@@ -333,7 +333,7 @@ func TestHarnessConfigPath(t *testing.T) {
 	}
 }
 
-func TestNoHarnessFileUsesLegacySettings(t *testing.T) {
+func TestStandaloneSettingsUseConfiguredModelWithoutHarness(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "settings.json")
 	writeTestConfig(t, legacy, `{"model":{"base_url":"http://legacy:8080","api_key":"k","model":"legacy"}}`)

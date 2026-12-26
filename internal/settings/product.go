@@ -130,7 +130,7 @@ func (s *Store) Product() (Product, error) {
 
 func productFromDocument(doc *yaml.Node) (Product, error) {
 	var out Product
-	mcp := sectionNode(doc, "mcp")
+	mcp := mapGet(doc, "mcp")
 	if servers := mapGet(mcp, "mcpServers"); servers != nil {
 		if servers.Kind != yaml.MappingNode {
 			return out, fmt.Errorf("mcp.mcpServers 必须是映射")
@@ -152,7 +152,7 @@ func productFromDocument(doc *yaml.Node) (Product, error) {
 			out.MCPServers[alias] = server
 		}
 	}
-	if search := sectionNode(doc, "search"); search != nil {
+	if search := mapGet(doc, "search"); search != nil {
 		if search.Kind != yaml.MappingNode {
 			return out, fmt.Errorf("search 必须是映射")
 		}
@@ -292,7 +292,6 @@ func (s *Store) SaveProduct(in ProductInput) error {
 	if err != nil {
 		return err
 	}
-	flattenLegacyExtensions(doc)
 	current, err := productFromDocument(doc)
 	if err != nil {
 		return err
@@ -324,10 +323,7 @@ func (s *Store) SaveProduct(in ProductInput) error {
 	if in.ClearSearchKey || strings.TrimSpace(in.SearchKey) != "" {
 		setSearchSection(doc, searchKey)
 	}
-	if err := validateRootDocument(doc); err != nil {
-		return err
-	}
-	return s.writeDocument(root)
+	return s.writeHarnessDocument(root)
 }
 
 func mergeMCPSecrets(incoming, stored map[string]MCPServer) (map[string]MCPServer, error) {
@@ -389,18 +385,4 @@ func setSearchSection(doc *yaml.Node, key string) {
 		return
 	}
 	setScalar(search, "tavily_keys", key)
-}
-
-func (s *Store) writeDocument(root *yaml.Node) error {
-	flattenLegacyExtensions(documentRoot(root))
-	var buf strings.Builder
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(4)
-	if err := enc.Encode(root); err != nil {
-		return fmt.Errorf("编码 %s 失败", s.harness)
-	}
-	if err := enc.Close(); err != nil {
-		return fmt.Errorf("编码 %s 失败", s.harness)
-	}
-	return writeFileAtomic(s.harness, []byte(buf.String()))
 }

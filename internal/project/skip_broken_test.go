@@ -80,7 +80,7 @@ func TestOpenSkipsAnUnreadableLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bad, ManifestFile),
-		[]byte(`{"id":"p_badledger","name":"bad","premise_policy":"verified_only"}`), 0o600); err != nil {
+		[]byte(`{"id":"p_badledger","name":"bad","kind":"pentest","created":"2026-11-01T10:00:00Z"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bad, "ledger.sqlite"), nil, 0o600); err != nil {

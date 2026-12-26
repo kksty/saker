@@ -73,7 +73,7 @@ func (s *Server) deliverCleanupNotice(ctx context.Context, runID, intentID, work
 	if !ok || run.Status != model.RunRunning {
 		return "", nil
 	}
-	sess, ok := aopexec.ReadSessionForRunLegacy(filepath.Clean(workDir), run.ID, run.SessionID, run.StartedAt)
+	sess, ok := aopexec.ReadSessionForRun(filepath.Clean(workDir), run.ID)
 	if !ok || strings.TrimSpace(sess.Session) == "" {
 		return "", nil
 	}

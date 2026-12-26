@@ -650,7 +650,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 
 **各读面**：
 
-- **原生 facts 列表/详情**（`cmd/saker/cli.go`、`cli_facts_detail.go`）：`evidence` 后按需给 `declared_evidence`、`evidence_incomplete`、`evidence_note`；不再输出 `pending_evidence`，不列声明路径。CLI 同时解码旧 wire 的原始 `pending_evidence`（兼容旧服务端/旧夹具）与当前投影字段，渲染口径一致。
+- **事实列表和详情**直接展示服务端给出的登记数量 `evidence`、声明数量 `declared_evidence`、完整性标志及说明。CLI 不展示声明路径。
 - **readiness**（`internal/api/readiness.go`、CLI）：premise 始终给 `evidence`；保留声明路径集合时给 `declared_evidence`、`evidence_incomplete`、`evidence_note`；不带声明路径，不再输出 `pending_evidence`；未确认保全的声明不参与 integrity 通过。
 - **agent/操作员事实读面**（`internal/api/agent.go`）：`factView` 与 `factJSON`（`/api/facts`、`/api/facts/{id}`、`/api/intents/{id}`）给 `evidence`、`declared_evidence`、`declared_evidence_paths`（完整声明路径，标注为声明路径且可能已有登记项）、`evidence_incomplete`、`evidence_note`；不再输出原始 `pending_evidence`；withheld 占位行不输出任何证据字段。
 - **任务书 / 交接摘要**（`internal/api/prompt.go` 的 `renderFactWith`，handoff 复用同一渲染）：部分保全（如 M=2/N=3）写「证据：已登记 2 条；声明原件 3 份，未完整保全。具体未登记项账本未记录，无法确定。」并按「声明路径（其中可能已有登记项）：…」列路径（超 240 字标已截断）；M=0 写「已登记 0 条；声明原件 N 份，可能尚未收口，或收口时未能保全」，不再说「收口时才登记」；完整行写「证据：已登记 M 条」；无证据写「证据：无（未声明证据或无已知原件）」；withheld 行只给身份/状态/原因，不进入证据段。
@@ -666,7 +666,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 
 **边界与用途说明**：`evalstop` 现在只认显式 `claim_form=observation` 与已登记原件，不读取 `PendingEvidence`（并行批次已改）；`coverage_receipt` 在 `EvidenceIDs` 为空且 `PendingEvidence` 非空时仍标 partial「声明了原件但尚未入账」，本批未改其用途。`saker_changes` 的 `fields` 仍可能出现持久字段名 `pending_evidence`；它只列字段名、不列值。`fact history/compare` 仍是操作员读面，未列入本轮模型读面；旧行字节不改。
 
-**基线与回归**：harness 六描述合计 **13,894 B**（facts 5,252 → **5,579 B**，readiness 1,529 → **1,780 B**；其余不变），layered facts **2,638 B**，`saker_help` 389 B；快照 **22,885 B**，SHA-256 `2a2b1047d80a7ea6977262fa0c51121aafa3bb9c51f9374f328468edf982914d`。回归：`internal/model/evidence_read_test.go`（三态/旧 JSON 回读/不修改存储）、`internal/api/readiness_pending_test.go`、`internal/api/evidence_read_test.go`（factView/factJSON/agent HTTP/withheld）、`internal/api/prompt_test.go`（M=2/N=3、M=0、完整、无证据、截断、withheld）、`internal/retrieval/context_evidence_test.go`（survey fresh/replay/截断/不写回与 graph readout）、`cmd/saker/cli_test.go`/`cli_facts_detail_test.go`（新投影+旧 wire+withheld）、`internal/skills`、harness `exts/sakerread` 与跨仓 parity；prompt golden 已刷新。
+**基线与回归**：harness 六描述合计 **13,894 B**（facts 5,252 → **5,579 B**，readiness 1,529 → **1,780 B**；其余不变），layered facts **2,638 B**，`saker_help` 389 B；快照 **22,885 B**，SHA-256 `2a2b1047d80a7ea6977262fa0c51121aafa3bb9c51f9374f328468edf982914d`。回归：`internal/model/evidence_read_test.go`（三态/旧 JSON 回读/不修改存储）、`internal/api/readiness_pending_test.go`、`internal/api/evidence_read_test.go`（factView/factJSON/agent HTTP/withheld）、`internal/api/prompt_test.go`（M=2/N=3、M=0、完整、无证据、截断、withheld）、`internal/retrieval/context_evidence_test.go`（survey fresh/replay/截断/不写回与 graph readout）、`cmd/saker/cli_test.go`/`cli_facts_detail_test.go`（当前投影和遮罩行）、`internal/skills`、harness `exts/sakerread` 与跨仓 parity；prompt golden 已刷新。
 
 ### 6.24 最终反向审查与工程收尾（2026-12-16）
 
@@ -751,12 +751,11 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
   - **coverage_receipt**：refs 一律使回执 partial：refs-only 沿用“只有引用，没有可核对的原件”；混合/refs+其他为“另有引用没有可核对的原件（文件缺失、URL 或 artifact，未计入已登记证据）”；pending/refs 为 pending 理由 + `；另有引用…`；clue/refs 为“线索（<kind>），不是结论；另有引用…”；不可校验证据行在原理由后追加同一子句。`full` 仅当 `Refs` 为空、`PendingEvidence` 为空、所有 `EvidenceIDs` 可解析且带可校验摘要、kind 可作为结论材料。
   - **措辞**：`evidence` 仍是已登记证据数；`declared_evidence`/`declared_evidence_paths` 只覆盖**保留的可解析文件声明路径集合**（不是完整声明集合、不是未登记数；缺失文件/URL/artifact 在 `refs`，从不计入证据）；`evidence_note` 文本未改，避免 golden 抖动。
   - **其他读面**：HTTP `factView`/`factJSON` 已有 `refs`（不变；withheld 不输出；操作员对未遮罩 withdrawn 行仍带存储的 refs）；context survey 活行已有 `refs`（不变，withheld 不输出；`survey.declared_evidence` 只覆盖保留的声明文件集）；graph 已有 `fact_meta.ref_count` 与 **full 投影**的 fact 节点 `refs`；`projection=graph` 按契约省略 refs 列表（不记入 `details.omitted`），只保留 `fact_meta.ref_count`；full 投影下节点超预算被裁剪时 `details.omitted` 才标 `refs`。
-  - **回归**：`internal/api/evidence_refs_truth_test.go`（真实 `DeclareStructured`：missing-only、mixed、URL-only → prompt/readiness/factView/coverage）、`readiness_refs_test.go`、`prompt_test.go`、`handoff_fact_visibility_test.go`、`coverage_receipt_test.go`、`internal/model/evidence_read_test.go`、`internal/retrieval/context_evidence_test.go`、`cmd/saker/cli_test.go`/`cli_facts_detail_test.go`（真实 wire、含非遮罩 withdrawn 与旧 wire）、harness 描述 pin。**未新增持久化字段/schema；未改历史行/`claim_hash`。**
+  - **回归**：`internal/api/evidence_refs_truth_test.go`（真实 `DeclareStructured`：missing-only、mixed、URL-only → prompt/readiness/factView/coverage）、`readiness_refs_test.go`、`prompt_test.go`、`handoff_fact_visibility_test.go`、`coverage_receipt_test.go`、`internal/model/evidence_read_test.go`、`internal/retrieval/context_evidence_test.go`、`cmd/saker/cli_test.go`/`cli_facts_detail_test.go`（真实 wire、含非遮罩 withdrawn）、harness 描述 pin。**未新增持久化字段/schema；未改历史行/`claim_hash`。**
 
 **P0-2 `saker_facts` 列表误报 wire 已确认的派生字段（已修）**
 
-- **修复前（A）**：`cliFact` 未解码 wire 的 `withdrawn`/`confidence_state`/`proof_state`，`renderFacts` 用 `model.Fact` 重算：撤回行打印 `withdrawn=false withdrawn_at=`；显式 `confidence=observed`/`proof=dynamic` 的列表打印 `legacy_unrecorded`，详情为 `declared`。
-- **定稿**：列表行、详情头与 withheld 行优先使用 wire 投影的 `withdrawn`/`confidence_state`/`proof_state`；旧 wire 缺这些字段时回退模型派生；`withdrawn=true` 而投影无 `withdrawn_at` 时留空、不合成时间；withheld 行保持 `withdrawn=true` 且不输出 refs/正文。显式 observed/dynamic 在列表与详情都打印 `declared`；旧 model-shaped wire 仍打印 `legacy_unrecorded`。回归见 `cmd/saker/cli_source_state_test.go`、`cli_test.go`、`cli_facts_detail_test.go`。
+- **显示口径**由服务端投影决定。列表和详情读取 `withdrawn`、`confidence_state` 与 `proof_state`，缺失字段留空。遮罩记录只显示身份与原因，没有撤回时间时不推算。
 
 **P0-3 当前检出不能通过文档/上下文门禁（已分类处理）**
 
@@ -815,7 +814,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 | 编号 | 事项 | 定稿状态 |
 | --- | --- | --- |
 | P0-1 | 缺失/URL 引用不可见；`declared_evidence` 不覆盖；混合 coverage 误判 full | **已修**：任务书/交接、readiness、CLI、HTTP/survey/graph 的 refs 读面；coverage refs 一律 partial；措辞纠正；真实声明回归。不新增持久化。 |
-| P0-2 | `saker_facts` 列表误报 `withdrawn`/`confidence_state`/`proof_state` | **已修**：CLI 优先用 wire 派生值，旧 wire 回退；真实 `factView` 回归；列表/详情一致。 |
+| P0-2 | `saker_facts` 列表和详情的来源状态 | 共用服务端投影，缺字段留空。[回归用例](../cmd/saker/cli_source_state_test.go) |
 | P0-3 | `agentcontext` 门禁失败（误报 + 7 预算）；09 超预算 | **已分类处理**：两类误报修掉；预算按职责/实测 LF 分类登记（不静默上调）；09 压缩为决策稿；Skills 去重与预算结果见 6.24.7。 |
 | P0-4 | P1 42/42 旧材料；read-help 冻结 Skill CRLF；05/06/08 当前口径漂移 | **已修/历史化**：42/42、186/186 标旧材料历史；S 侧历史诊断跳过、`--include-historical-s` 可复现；fixtures `.gitattributes` LF + 34 项通过；05/06/08 按 §3 修正。重新冻结/重跑后再引用 S 作当前证据。 |
 | P0-5 | 07 §1 设置原子保存、§3 导出缺失清单（条件） | **已实现**：单次清单写入 + 失败回滚/404 vs 500；导出/导入缺失清单展示 + handler/UI 测试；数据面既有，补 UI/断言。未做项见 07。 |
@@ -829,7 +828,7 @@ full 六描述合计 **13,316 B**（facts 由 4,000 → **5,252 B**，其余五�
 
 **放弃（本轮不做；触发前不排期）**：切 `layered` 默认、扩 `saker_help` topic、继续按字节压缩描述、把 Skill 从工具描述生成、删兜底/关键 honesty 语义；新增 `saker_intents` 等读工具；focus 省略层改 all；readiness 立即完整分页；board/survey 全局改序；第二模型本轮；P4 B/C 2×2、P5 默认环境大样本等补充实验（只有要切默认/扩工具/宣称成本/模型无关时才重开）；旧 worker-note 永久归档、旧 handoff 结构化读、逐条证据持久化、Run 文档/打法版本字段（除非试用出现明确需求）；把旧版本/撤回旧正文默认注入任务书或交接；把合成 n=1/单模型/带提示题面成绩当产品收益；用每次结果切默认；为“更多字段/更渐进/更自动”加第二数据库、记忆库、强制笔记、配额、固定打法剧本；为单次情况加模型特判补丁。
 
-**可删除/停止维护**：`saker_help` + layered 产品路径（若试用后仍不计划切默认，删产品路径、保留历史证据）；`cmd/saker` 的 P4/P5 真实模型 runner（约 137 KB，迁到 `eval/` 或归档，保留 `p4_readtools_e2e_test.go` smoke）；`eval/read-help` 冻结 P5 Skill 的“当前基线”角色（冻结为历史；新评估另建并记 SHA）；`05 §6.4` 过期字节表与 05/06/08 旧“当前”数字（标历史或删除；当前基线只留 08 §7）；可选辅助字段（`fact_meta` 的 `tags`/`severity`/`source_ref`、board 读数、readiness `review_id`/`verifier_run`）先测 token/使用再逐项收，不删版本/证据/honesty 字段；`changes.version`/`tx` 观察误读后再改名/省略；`pending_evidence` 旧 wire 解码待旧服务端退场后再评估；`## Available Tools` 重复在 harness 层实验后决定。
+**可删除/停止维护**：`saker_help` + layered 产品路径（若试用后仍不计划切默认，删产品路径、保留历史证据）；`cmd/saker` 的 P4/P5 真实模型 runner（约 137 KB，迁到 `eval/` 或归档，保留 `p4_readtools_e2e_test.go` smoke）；`eval/read-help` 冻结 P5 Skill 的“当前基线”角色（冻结为历史；新评估另建并记 SHA）；`05 §6.4` 过期字节表与 05/06/08 旧“当前”数字（标历史或删除；当前基线只留 08 §7）；可选辅助字段（`fact_meta` 的 `tags`/`severity`/`source_ref`、board 读数、readiness `review_id`/`verifier_run`）先测 token/使用再逐项收，不删版本/证据/honesty 字段；`changes.version`/`tx` 观察误读后再改名/省略；`## Available Tools` 重复在 harness 层实验后决定。
 
 #### 6.24.7 试用门槛、观察与停止线（09 决策的详细依据）
 

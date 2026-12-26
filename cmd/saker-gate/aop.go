@@ -51,7 +51,7 @@ func runSyncAOPProtos(cfg config) error {
 	if !harness.Found {
 		return errors.New(buildinfo.HarnessCloneHint(root))
 	}
-	result, err := buildinfo.SyncAOPProto(root, harness.Dir, cfg.aopDryRun)
+	result, err := buildinfo.SyncAOPProto(root, harness.Dir, cfg.dryRun)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func runSyncAOPProtos(cfg config) error {
 	fmt.Printf("saker-gate: %s\n", buildinfo.AOPProtoSummary(info))
 	if result.DryRun {
 		if err != nil {
-			fmt.Println("saker-gate: dry-run 未写盘；重新运行不带 -aop-dry-run 即可应用上面的更新")
+			fmt.Println("saker-gate: dry-run 未写盘；重新运行不带 -dry-run 即可应用上面的更新")
 		}
 		return nil
 	}

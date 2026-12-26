@@ -82,7 +82,6 @@ func TestBootKeepsExplicitPauses(t *testing.T) {
 	}{
 		{"operator", project.PauseKindManualPause},
 		{"commander", project.PauseKindCommanderStandby},
-		{"completion", project.PauseKindCompletionStandby},
 		{"not started", project.PauseKindNotStarted},
 		{"cause-less", ""},
 	}

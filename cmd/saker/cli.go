@@ -954,7 +954,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	out := newCLIWriter(stdout, cliMaxBytes)
 
 	if len(factIDs) > 0 {
-		facts := make([]cliFactState, 0, len(factIDs))
+		facts := make([]cliFact, 0, len(factIDs))
 		recordVersions := make(map[string]uint64, len(factIDs))
 		evidenceByID := make(map[string]model.Evidence)
 		var versionInfo *factVersionInfo
@@ -987,7 +987,7 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 			if err := cliDecode(body, &one); err != nil {
 				return cliFail(stderr, fmt.Errorf("读取事实 %s 失败：%w", id, err))
 			}
-			facts = append(facts, one.Fact.state())
+			facts = append(facts, one.Fact)
 			recordVersion := one.RecordVersion
 			if recordVersion == nil {
 				recordVersion = one.Version
@@ -1052,56 +1052,17 @@ func cliFacts(args []string, stdout, stderr io.Writer, getenv func(string) strin
 
 type cliFact struct {
 	model.Fact
-	Evidence              int      `json:"evidence"`
-	DeclaredEvidence      int      `json:"declared_evidence,omitempty"`
-	DeclaredEvidencePaths []string `json:"declared_evidence_paths,omitempty"`
-	EvidenceIncomplete    bool     `json:"evidence_incomplete,omitempty"`
-	EvidenceNote          string   `json:"evidence_note,omitempty"`
-	WithdrawnWire         *bool    `json:"withdrawn,omitempty"`
-	ConfidenceStateWire   *string  `json:"confidence_state,omitempty"`
-	ProofStateWire        *string  `json:"proof_state,omitempty"`
+	model.EvidenceReadout
+	Withdrawn       *bool  `json:"withdrawn"`
+	ConfidenceState string `json:"confidence_state"`
+	ProofState      string `json:"proof_state"`
 }
 
-type cliFactState struct {
-	model.Fact
-	wireWithdrawn       *bool
-	wireConfidenceState *string
-	wireProofState      *string
-}
-
-func (f cliFactState) Withdrawn() bool {
-	if f.wireWithdrawn != nil {
-		return *f.wireWithdrawn
+func (f cliFact) withdrawnText() string {
+	if f.Withdrawn == nil {
+		return ""
 	}
-	return f.Fact.Withdrawn()
-}
-
-func (f cliFactState) ConfidenceState() string {
-	if f.wireConfidenceState != nil {
-		return *f.wireConfidenceState
-	}
-	return f.Fact.ConfidenceState()
-}
-
-func (f cliFactState) ProofState() string {
-	if f.wireProofState != nil {
-		return *f.wireProofState
-	}
-	return f.Fact.ProofState()
-}
-
-func (f cliFact) state() cliFactState {
-	out := cliFactState{
-		Fact:                f.Fact,
-		wireWithdrawn:       f.WithdrawnWire,
-		wireConfidenceState: f.ConfidenceStateWire,
-		wireProofState:      f.ProofStateWire,
-	}
-	if out.Fact.Withheld == nil && len(out.Fact.PendingEvidence) == 0 &&
-		(f.EvidenceIncomplete || f.DeclaredEvidence > 0 || len(f.DeclaredEvidencePaths) > 0) {
-		out.Fact.PendingEvidence = append([]string(nil), f.DeclaredEvidencePaths...)
-	}
-	return out
+	return cliBool(*f.Withdrawn)
 }
 
 type cliFactsPage struct {
@@ -1118,23 +1079,22 @@ func renderFacts(out *cliWriter, page *cliFactsPage, q, kind, intent string) {
 		"total", cliInt(page.Total),
 		"epoch", page.Version.Epoch,
 		"seq", cliUint(page.Version.Seq)))
-	for _, wire := range page.Facts {
-		f := wire.state()
+	for _, f := range page.Facts {
 		if f.Withheld != nil {
 			out.line(factWithheldRecord(f))
 			continue
 		}
-		evidence := f.EvidenceReadout()
+		evidence := f.EvidenceReadout
 		pairs := []string{
 			"id", f.ID,
 			"kind", f.Kind,
-			"withdrawn", cliBool(f.Withdrawn()),
+			"withdrawn", f.withdrawnText(),
 			"intent", f.IntentID,
 			"origin", f.Origin,
 			"declared_confidence", f.DeclaredConfidence,
-			"confidence_state", f.ConfidenceState(),
+			"confidence_state", f.ConfidenceState,
 			"proof", f.Proof,
-			"proof_state", f.ProofState(),
+			"proof_state", f.ProofState,
 			"evidence", cliInt(evidence.Evidence),
 		}
 		if evidence.EvidenceIncomplete {

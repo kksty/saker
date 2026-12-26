@@ -502,6 +502,9 @@ func TestResumeGoneRetriesOnResetSession(t *testing.T) {
 		t.Fatalf("case marker not adopted: %+v ok=%v", adopted, ok)
 	}
 	old, _ := f.server.Store.GetRun(f.run.ID)
+	if old.SessionID != "sess-gone" {
+		t.Fatalf("replacement session overwrote the original run's session: %q", old.SessionID)
+	}
 	if len(old.Warnings) == 0 || !strings.Contains(old.Warnings[0], "ResetSession 已建立替代会话") {
 		t.Fatalf("reset outcome not recorded: %+v", old.Warnings)
 	}

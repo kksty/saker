@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const markerFile = ".saker/aop-session.json"
@@ -91,47 +90,6 @@ func ReadSessionForRun(workDir, runID string) (SessionInfo, bool) {
 		return SessionInfo{}, false
 	}
 	return info, true
-}
-
-func ReadSessionFreshSince(workDir string, since time.Time) (SessionInfo, bool) {
-	if _, _, bound := ReadSessionBinding(workDir); bound {
-		return SessionInfo{}, false
-	}
-	info, ok := ReadSession(workDir)
-	if !ok {
-		return SessionInfo{}, false
-	}
-	stat, err := os.Stat(markerPath(workDir))
-	if err != nil || stat.ModTime().Before(since) {
-		return SessionInfo{}, false
-	}
-	return info, true
-}
-
-func ReadSessionForRunLegacy(workDir, runID, sessionID string, since time.Time) (SessionInfo, bool) {
-	if _, _, bound := ReadSessionBinding(workDir); bound {
-		return ReadSessionForRun(workDir, runID)
-	}
-	if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
-		if info, ok := ReadSession(workDir); ok && info.Session == sessionID {
-			return info, true
-		}
-	}
-	if !since.IsZero() {
-		return ReadSessionFreshSince(workDir, since)
-	}
-	return SessionInfo{}, false
-}
-
-func MarkerModifiedAt(workDir string) (time.Time, bool) {
-	if workDir == "" {
-		return time.Time{}, false
-	}
-	stat, err := os.Stat(markerPath(workDir))
-	if err != nil {
-		return time.Time{}, false
-	}
-	return stat.ModTime(), true
 }
 
 func ReadSession(workDir string) (SessionInfo, bool) {

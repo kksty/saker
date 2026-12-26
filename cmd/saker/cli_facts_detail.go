@@ -63,18 +63,18 @@ func factVersionRecord(v factVersionInfo) string {
 	return cliRecord("fact_version", pairs...)
 }
 
-func factDetailHeadRecord(f cliFactState, recordVersion *uint64) string {
-	evidence := f.EvidenceReadout()
+func factDetailHeadRecord(f cliFact, recordVersion *uint64) string {
+	evidence := f.EvidenceReadout
 	pairs := []string{
 		"id", f.ID,
 		"kind", f.Kind,
-		"withdrawn", cliBool(f.Withdrawn()),
+		"withdrawn", f.withdrawnText(),
 		"intent", f.IntentID,
 		"origin", f.Origin,
 		"declared_confidence", f.DeclaredConfidence,
-		"confidence_state", f.ConfidenceState(),
+		"confidence_state", f.ConfidenceState,
 		"proof", f.Proof,
-		"proof_state", f.ProofState(),
+		"proof_state", f.ProofState,
 		"evidence", cliInt(evidence.Evidence),
 	}
 	if evidence.EvidenceIncomplete {
@@ -94,7 +94,7 @@ func factDetailHeadRecord(f cliFactState, recordVersion *uint64) string {
 	return cliRecord("fact", pairs...)
 }
 
-func factWithheldRecord(f cliFactState) string {
+func factWithheldRecord(f cliFact) string {
 	reason, note := "", ""
 	if f.Withheld != nil {
 		reason, note = f.Withheld.Reason, f.Withheld.Note
@@ -106,7 +106,7 @@ func factWithheldRecord(f cliFactState) string {
 	return cliRecord("fact",
 		"id", f.ID,
 		"kind", f.Kind,
-		"withdrawn", cliBool(f.Withdrawn()),
+		"withdrawn", f.withdrawnText(),
 		"withdrawn_at", withdrawnAt,
 		"intent", f.IntentID,
 		"withheld", "true",
@@ -114,7 +114,7 @@ func factWithheldRecord(f cliFactState) string {
 		"withheld_note", note)
 }
 
-func factMetaRecord(f cliFactState) string {
+func factMetaRecord(f cliFact) string {
 	summary := cliLongField(f.Summary)
 	summaryTruncated := len([]rune(cliClean(f.Summary))) > cliTextRunes
 	observedAt, effectiveAt := "", ""
@@ -218,7 +218,7 @@ func fitFactEvidenceDetailRows(factID string, rows []string, remaining int) (sho
 	return nil, "", false
 }
 
-func factDetailBody(f cliFactState) (string, []string) {
+func factDetailBody(f cliFact) (string, []string) {
 	doc := cliClean(f.Doc)
 	ids := make([]string, len(f.EvidenceIDs))
 	for i, id := range f.EvidenceIDs {
@@ -227,7 +227,7 @@ func factDetailBody(f cliFactState) (string, []string) {
 	return doc, ids
 }
 
-func renderFactDetails(out *cliWriter, facts []cliFactState, recordVersions map[string]uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
+func renderFactDetails(out *cliWriter, facts []cliFact, recordVersions map[string]uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions) {
 	if len(facts) == 1 {
 		if facts[0].Withheld != nil {
 			if opts.versionRow != "" {
@@ -255,7 +255,7 @@ func recordVersionFor(versions map[string]uint64, id string) *uint64 {
 	return nil
 }
 
-func renderFactDetailPreview(out *cliWriter, f cliFactState, recordVersion *uint64) {
+func renderFactDetailPreview(out *cliWriter, f cliFact, recordVersion *uint64) {
 	if f.Withheld != nil {
 		out.line(factWithheldRecord(f))
 		return
@@ -284,7 +284,7 @@ func renderFactDetailPreview(out *cliWriter, f cliFactState, recordVersion *uint
 }
 
 type factDetailBuild struct {
-	fact              cliFactState
+	fact              cliFact
 	head, meta, doc   string
 	ev                []string
 	includeDoc        bool
@@ -296,7 +296,7 @@ type factDetailBuild struct {
 	evidenceByID      map[string]model.Evidence
 }
 
-func planSingleFactDetail(f cliFactState, recordVersion *uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
+func planSingleFactDetail(f cliFact, recordVersion *uint64, evidenceByID map[string]model.Evidence, opts factDetailOptions, maxBody int) (rows []string, blocked bool) {
 	versionRow := opts.versionRow
 	prepend := func(rows []string, blocked bool) ([]string, bool) {
 		if versionRow == "" {

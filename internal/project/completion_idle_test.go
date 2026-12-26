@@ -28,38 +28,7 @@ func addCompletedGoal(t *testing.T, p *Project) {
 	}
 }
 
-func TestOpenMigratesLegacyCompletionStandbyWhenAllGoalsMetAndNoOpenWork(t *testing.T) {
-	dir := t.TempDir()
-	m, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := m.Create("idle", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addCompletedGoal(t, p)
-	if err := p.SetPausedWithKind(true, PauseKindCompletionStandby); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := reopened.Get(p.ID)
-	if got.IsPaused() || got.PauseKindOf() != "" {
-		t.Fatalf("legacy completion standby was not migrated: paused=%v kind=%q", got.IsPaused(), got.PauseKindOf())
-	}
-	again, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.Get(p.ID).IsPaused() {
-		t.Fatal("completion idle migration is not idempotent")
-	}
-}
-
-func TestOpenKeepsCompletionStandbyWithOpenWorkAndOtherPauses(t *testing.T) {
+func TestOpenKeepsExplicitPauseWhenAllGoalsMet(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		kind string
@@ -87,34 +56,8 @@ func TestOpenKeepsCompletionStandbyWithOpenWorkAndOtherPauses(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := reopened.Get(p.ID); !got.IsPaused() || got.PauseKindOf() != tc.kind {
-				t.Fatalf("migration cleared %s pause: paused=%v kind=%q", tc.name, got.IsPaused(), got.PauseKindOf())
+				t.Fatalf("reopen cleared %s pause: paused=%v kind=%q", tc.name, got.IsPaused(), got.PauseKindOf())
 			}
 		})
 	}
-
-	t.Run("open work", func(t *testing.T) {
-		dir := t.TempDir()
-		m, err := Open(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := m.Create("open", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := p.Store.AddGoal(model.Goal{Statement: "still open"}); err != nil {
-			t.Fatal(err)
-		}
-		if err := p.SetPausedWithKind(true, PauseKindCompletionStandby); err != nil {
-			t.Fatal(err)
-		}
-		reopened, err := Open(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := reopened.Get(p.ID); !got.IsPaused() || got.PauseKindOf() != PauseKindCompletionStandby {
-			t.Fatalf("migration cleared a completion pause with open work: paused=%v kind=%q",
-				got.IsPaused(), got.PauseKindOf())
-		}
-	})
 }

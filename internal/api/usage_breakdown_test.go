@@ -416,7 +416,10 @@ func TestUsageBreakdownRetainsRequestCountsWhenTokensAreMissing(t *testing.T) {
 	}
 	if got.Support.Input != nil || got.Support.Output != nil || got.Support.Calls != nil ||
 		mustBucketInt(t, "support.total", got.Support.Total) != 5 {
-		t.Fatalf("legacy support = %+v", got.Support)
+		t.Fatalf("total-only support = %+v", got.Support)
+	}
+	if !strings.Contains(strings.Join(got.Unavailable, "，"), "1 次运行只记录了 token 总数") {
+		t.Fatalf("missing total-only breakdown: %v", got.Unavailable)
 	}
 	if got.Combined.MissingUsage != 3 || !strings.Contains(strings.Join(got.Unavailable, "，"), "3 次模型调用缺少用量") {
 		t.Fatalf("missing request coverage = %+v", got)

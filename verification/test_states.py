@@ -12,8 +12,6 @@ class StateChecks(unittest.TestCase):
                 check(spec)
 
     def test_corrupt_transitions(self):
-        # Trigger on a real reachable edge. In particular the settlement
-        # mutant cannot fire until a real park has been committed.
         faults = {
             "editor": ("history", lambda s, t: (*t[:3], s[0])),
             "document-put": ("invalid", lambda s, t: (*s, 1)),
@@ -25,7 +23,8 @@ class StateChecks(unittest.TestCase):
             "eval-record": ("unjudged", lambda s, t: (t[0], t[1]+1, t[2])),
             "host-view": ("missing", lambda s, t: (None, None, "ready")),
             "node-view": ("poll", lambda s, t: (*t[:3], t[2])),
-            "pause-view": ("read", lambda s, t: (*t[:2], t[1])),
+            "pause-view": ("read", lambda s, t: (*t[:2], "resume")),
+            "completion-idle": ("read", lambda s, t: (False, *t[1:])),
             "settlement": ("1.done", lambda s, t: (1, "done", "done") if s[1] == "parked" else t),
             "wait": ("duplicate", lambda s, t: (*t[:3], 2)),
             "archive-ui": ("reject", lambda s, t: ("imported", *s[1:])),
@@ -51,7 +50,7 @@ class StateChecks(unittest.TestCase):
             "goal": ("correct", lambda s, t: (t[0], t[0], False)),
             "scheduler": ("timer-1", lambda s, t: ("running", min(s[1]+1, 3), 0, False)),
             "inbox-ack": ("prompt", lambda s, t: (0, 0, 0, 1, 1)),
-            "session-owner": ("advertise", lambda s, t: (*t[:3], "old" if s[1] == "old" else t[3])),
+            "session-owner": ("advertise", lambda s, t: (*t[:2], "old" if s[1] == "old" else t[2])),
             "idempotency": ("replay-a0", lambda s, t: ("sent", s[1] + 1, s[2] + 1)),
             "contract": ("serve", lambda s, t: (s[0], s[1], s[2], s[3],
                                                  (s[0], s[2], s[2], s[3], 1), 1)),
@@ -74,8 +73,6 @@ class StateChecks(unittest.TestCase):
                     check(replace(spec, edges=mutant))
 
     def test_editor_loss_on_refresh(self):
-        # Refresh and replacement may both happen before a save. Losing an
-        # open draft on refresh must fail even when no goal is left to show.
         spec = next(m for m in specs() if m.name == "editor")
 
         def lose_draft(s):
@@ -170,13 +167,25 @@ class StateChecks(unittest.TestCase):
         with self.assertRaisesRegex(Counterexample, "read-ok -> (prompt|non-ack|stale-ack):"):
             check(replace(spec, edges=local_commit))
 
+    def test_unread_unknown_cannot_be_reported_as_idle_after_completion(self):
+        spec = next(m for m in specs() if m.name == "completion-idle")
+
+        def assume_empty(s):
+            for event, t in spec.edges(s):
+                if event == "not-idle" and s[1:] == (True, "unknown"):
+                    event = "idle"
+                yield event, t
+
+        with self.assertRaisesRegex(Counterexample, "complete -> idle:"):
+            check(replace(spec, edges=assume_empty))
+
     def test_session_owner_never_advertises_stale_marker(self):
         spec = next(m for m in specs() if m.name == "session-owner")
 
         def stale(s):
             for event, t in spec.edges(s):
                 if event == "advertise" and s[0] == "empty":
-                    t = (*t[:3], s[1])
+                    t = (*t[:2], s[1])
                 yield event, t
 
         with self.assertRaisesRegex(Counterexample, "start-new-run -> advertise:"):

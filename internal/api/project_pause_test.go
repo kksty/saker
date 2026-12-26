@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -51,37 +50,6 @@ func TestProjectPausePersistsAndRejectsCommanderWakeAndPartialResume(t *testing.
 	}
 	if m.Get(p.ID).IsPaused() || s.paused.Load() || s.Decider.Paused() {
 		t.Fatal("explicit resume did not clear persisted and runtime pause")
-	}
-}
-
-func TestAutoPausePausesFinishedProjectAndOperatorCanResume(t *testing.T) {
-	s, p := newBindingServer(t)
-	s.Decider = decider.NewRunner(s.Store, nil, "")
-	s.Decider.ModelName = "fixture"
-	s.Decider.Commander = func(context.Context, string, bool) (decider.RoundResult, error) {
-		t.Error("auto-paused project called commander")
-		return decider.RoundResult{}, nil
-	}
-	s.AutoPause("目标已完成：测试自动暂停")
-	if !s.paused.Load() || !s.Decider.Paused() {
-		t.Fatal("auto-pause did not gate the project and the commander")
-	}
-	if reason := s.Decider.Status().PausedReason; !strings.Contains(reason, "目标已完成") {
-		t.Fatalf("pause reason = %q, want it to name completion", reason)
-	}
-	m, err := project.Open(filepath.Dir(p.Dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !m.Get(p.ID).IsPaused() {
-		t.Fatal("auto-pause was not persisted")
-	}
-	s.AutoPause("again")
-	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != 200 {
-		t.Fatalf("resume after auto-pause: %d %s", rec.Code, rec.Body.String())
-	}
-	if s.paused.Load() || s.Decider.Paused() {
-		t.Fatal("operator resume did not clear the automatic pause")
 	}
 }
 

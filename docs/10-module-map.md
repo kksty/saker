@@ -26,7 +26,7 @@ flowchart TB
     end
 
     subgraph CORE["领域核心"]
-        PROJ["project<br/>项目清单、设置、加载迁移"]
+        PROJ["project<br/>项目清单、设置、加载校验"]
         STORE["store + model<br/>SQLite 账本、事务、版本"]
         BOARD["board · retrieval · coverage<br/>投影、搜索、覆盖"]
         LIFE["lifecycle<br/>认领、run、恢复对账"]
@@ -99,9 +99,9 @@ flowchart TB
 
 | 包 / 目录 | 负责什么 | 先看哪里 | 高发点 / 测试 |
 |---|---|---|---|
-| `internal/project` | 项目清单、项目设置、加载、旧数据迁移入口 | `project.go` | 迁移必须幂等；加载时只在缺 task 时写一次；`project_test.go` |
-| `internal/store` | SQLite 账本、事务、文档/目标/run/事件/证据/路由/覆盖、CAS 与版本 | `document.go`、`goal*.go`、`routing.go`、`store.go`、`attention.go` | **文档同步、迁移选择、当前目标切换、路由游标、幂等、事务回滚；`*_test.go`** |
-| `internal/model` | 意图/事实/线索/run/goal/文档/消息等数据结构 | `model.go` 等 | 字段语义与 JSON wire 一致；旧字段兼容 |
+| `internal/project` | 项目清单、设置与加载 | `project.go` | 清单缺少类型或创建时间时报告原因，打开项目不写入文档。见 `kind_test.go` 和 `scope_updated_test.go` |
+| `internal/store` | SQLite 账本、事务、文档/目标/run/事件/证据/路由/覆盖、CAS 与版本 | `document.go`、`goal*.go`、`routing.go`、`store.go`、`attention.go` | **文档同步、当前目标切换、路由游标、幂等、事务回滚；`*_test.go`** |
+| `internal/model` | 意图/事实/线索/run/goal/文档/消息等数据结构 | `model.go` 等 | 字段语义与接口一致，区分未记录和显式声明 |
 | `internal/ledger` | 账本写入的应用层：声明、导入、结构化、修复 | `apply.go`、`declare.go`、`ingest.go`、`repair.go` | 不能绕过版本/证据/幂等约束 |
 | `internal/state` | `state.md` 工作笔记读写与版本 | `state.go` | 控制面截断与读取路径；笔记不是事实 |
 | `internal/access` | 登录材料、lease、凭据与浏览器现场 | `access.go`、`lease.go`、`secrets.go` | 跨 run 占用、释放、旧代次不能归还新占用、secret 不外泄 |
@@ -146,12 +146,12 @@ flowchart TB
 | 区域 | 文件 / 组件 | 负责什么 | 高发点 / 测试 |
 |---|---|---|---|
 | 壳与路由 | `App.tsx`、`views/GlobalShell.tsx`、`lib/api.ts`、`lib/types.ts` | 登录/导航/视图路由、API 客户端、类型 | 后端字段改了但类型/读取没改；`onNavigate('docs')` 视图 key |
-| 总览 / 图谱 | `views/Overview.tsx`、`views/GraphView.tsx`、`components/graph/*`、`graph/model.ts`、`graph/aggregate.ts` | 目标进度、任务文档摘要、图谱、节点面板、容量 | 旧 `scope` 残留、任务文档被截断、目标卡没有全文入口、图谱/总览口径不一致；`web/tests/*` |
+| 概览 / 图谱 | `views/Overview.tsx`、`views/GraphView.tsx`、`components/graph/GraphNodePanel.tsx`、`graph/camera.ts` | 目标进度、节点、关系与原件 | 侧栏遮挡、焦点与选中节不符、时间轴外持续重绘。见[浏览器验收](../scripts/acceptance/console-gallery.cjs) |
 | 项目与文档 | `views/Projects.tsx`、`views/Documents.tsx`、`components/NewProjectDialog.tsx`、`components/ProjectSettingsCard.tsx`、`components/GraphInspector.tsx`、`components/FleetTimeline.tsx`、`views/Fleet.tsx`、`lib/documents.ts`、`lib/project-defaults.ts`、`lib/project-scenarios.ts` | 创建项目、任务/约束编辑、并发设置、任务模板 | 单文档模型残留、默认约束重复写授权资产、并发提示忽略 `max_workers`、失败与空状态混淆 |
 | 运行与通信 | `views/Fleet.tsx`、`Nodes.tsx`、`Workers.tsx`、`RunCenter.tsx`、`Runs.tsx`、`CommanderView.tsx`、`Messages.tsx`、`MessagesView.tsx`、`Terminal.tsx` | 运行、节点、指挥官、消息、终端 | session/角色/是否 live 与后端不一致 |
 | 证据与知识 | `views/Evidence.tsx`、`EvidenceHub.tsx`、`Assets.tsx`、`Knowledge.tsx`、`Playbooks.tsx`、`Memory.tsx`、`Vulns.tsx`、`POCs.tsx`、`Reports.tsx`、`Traffic.tsx` | 证据、资产、知识、报告、流量 | 只读投影与原始字段/版本口径 |
 | 状态与操作 | `views/StateCenter.tsx`、`ProjectState.tsx`、`Decisions.tsx`、`ExternalActions.tsx`、`Access.tsx`、`ExecutionEnv.tsx`、`Toolbox.tsx` | 状态中心、决策、外部动作、登录材料、环境 | 授权/审批/等待状态展示 |
-| 设置 | `views/Settings.tsx`、`views/GlobalShell.tsx`、`components/ProjectSettingsCard.tsx` 等 | 全局/项目设置；旧 goal 编辑器组件与客户端封装已删除 | 不要把旧 goal 定义入口重新挂回主界面；定义只走任务文档 |
+| 设置 | `views/Settings.tsx`、`components/ProjectSettingsCard.tsx` | 全局与项目设置 | 项目设置只更新并发与超时，目标正文通过任务文档编辑 |
 | 组件库 | `components/*`（对话框、Callout、StatusIndicator、Picker、terminal 等）、`web/wall/*`、`web/packages/*` | 通用 UI、大屏、主题 | 视觉回归与可访问性；测试在 `web/tests` |
 
 > 前端入口是 `web/`，构建产物写入 `internal/web/static`；改完前端必须重新 `vite build`，否则控制面仍内嵌旧版本。
@@ -170,12 +170,12 @@ flowchart TB
 
 以下边界已经落地修复，并各有回归测试：
 
-1. **目标定义只有一个正文写入源**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405），`append_goal` 项目动作一并移除；目标正文只由操作员通过 `PUT /api/documents/task` 写入。覆盖范围与验收清单走 `PUT /api/goals/{id}/coverage`，必须带目标 `revision`：`coverage_scope`/`coverage_manifest` 省略沿用、显式 `null` 清除、对象替换；清单变化独立递增自己的 `revision` 并撤回当前达成收据，旧盖章版本仍在 `/revisions` 可读。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、只读 `/goals` 与 `/revisions`）保留。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog` 已删除；`project-scenarios.ts` 只提供“新建项目”的内置任务文档模板，不是目标编辑入口，也不再保留起点/终点或独立目标预设。
-2. **多开放目标使用同一“当前目标”**：账本、board、任务文档和继续接口统一取最新未关闭且未达成的开放目标；`board.goals.current_goal_id` 暴露该 id。`POST /api/project/resume` 只接受当前开放目标，旧开放/已关闭/已达成目标返回 409 `goal_not_current` 与当前 id；空白目标 id 在盖章、关闭、重开、写覆盖范围时直接 400，不再回退到别的目标。迁移选最新开放目标；没有开放目标时只在非关闭目标中选最新达成目标；旧 `Goal.Start` 在迁移时并入任务文档。
-3. **完成空闲下编辑任务文档**：不存在开放目标时保存任务文档会新建开放目标、保留旧收据并恢复调度与唤醒；原样保存（不产生新修订）不新建目标、不恢复。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。旧 `completion_standby` 只在确认目标全部达成且没有待办时迁移为完成空闲，清理旧暂停不自动唤起指挥官。
+1. **任务文档**通过 `PUT /api/documents/task` 保存。目标覆盖范围与验收清单通过 `PUT /api/goals/{id}/coverage` 按目标修订写入。字段省略时保留，显式传 `null` 时清除，传对象时替换。清单变化会更新版本并撤回当前收据，历史收据仍可核对。
+2. **当前目标**取最新未关闭且未达成的目标，接口字段为 `board.goals.current_goal_id`。指定其他目标继续项目返回 409 和当前 ID。盖章、关闭、重开与保存覆盖范围时，空白目标 ID 返回 400。
+3. **完成空闲**与项目暂停分别计算。全部达成后改写任务文档会新建开放目标并保留收据，原样保存不新增修订。两种操作都保留暂停。详见[状态模型与回归入口](09-state-models.md)。
 4. **历史 met/closed 目标**：旧目标记录仍是当时验收的历史收据，不会被改写成当前任务文本；总览/图谱目标卡显示完整文本入口，当前口径以任务文档为准。
 5. **通知去重**：已发送的 per-fact 通知 key 持久化在账本 `notice_delivery` 行中，直到对应路由检查点提交后才清理；进程内部分失败与已写发送标记后的崩溃重启重试不会重发已发送事实。IOA 写入成功与本地发送标记之间的崩溃窗口仍按至少一次处理（同批次事件 ID 可命中本地/投影重放）；不能据此声称跨所有故障点的精确一次。
-6. **会话归属以 run binding 为准**：新 run 在首条非空 session 事件前不会被广告旧 marker；续跑、清理通知、重启接续、IOA 投影、旧指挥官唤醒都走绑定 helper，`FreshSince` 仅用于完全没有 binding 的旧 run。看门狗/超时停止的 pending 归入 `unowned_result`，等待让出/容量释放后必须唤醒可派发待办；被拒的继续请求保留 Done 收据。
+6. **会话归属**由 `aopexec.ReadSessionForRun` 核对。运行 ID、绑定会话和标记文件必须匹配。文件时间无法证明归属。
 7. **消息幂等与旧 session 解码**：同 key 同请求语义重放返回原消息（目标结束后仍可重放），改正文、`interrupt`、引用、reply/chain 或任务结果返回 409；observer 滞后、并发和重启由每 Server 的本地 pending→delivered 记录（`DataDir/message-deliveries.json`）和 event 级单飞兜底；超过 pending 宽限的结果为 503 `message_delivery_uncertain`。回复引用统一为应用层 event id；`from=ledger, kind=notice` 也按机械通知渲染；幂等重放不重写协作 journal。
 8. **读面、报告与提示词契约**：`since` 超过水位返回空窗、非法值 400，绝不回落 0 重放历史；覆盖回执先去重再计数、超过 30 项明示遗漏；自动登记达到 `MaxEvidence` 必须告警；报告交付摘要覆盖索引/快照/证据副本，篡改后读取为 `incomplete`；提示词中任务文档与约束恰出现一次，短环境变量 `API`、`BATTLE`、`AUTH`、`SELF` 可用，空 `ids` 数组不降级列表；前端读失败不再当空状态，换版本先清旧详情，截断按 grapheme。
 
@@ -187,7 +187,7 @@ flowchart TB
 
 1. **选模块，不先全仓乱翻**：按本表确定入口包/页面；先读 `git diff --stat`、相关测试和本模块“高发点”。
 2. **写出不变量**：例如“任务文档与当前开放目标文本相同”“收件箱只有在宿主 ack 后才推进”“同一 idempotency key 不产生第二条载体消息”“旧 run/timer 不结算新 run”“review 不改变事实状态”。把不变量写成一句话，才知道找什么反例。
-3. **沿着时间线找边界**：正常路径 → 失败 → 重试 → 部分成功 → 并发 → 重启/恢复 → 旧数据迁移 → 权限/身份变化 → 截断/大输入 → 跨仓契约。高发点集中在这些边界，而不是正常路径。
+3. **沿着时间线找边界**：正常路径 → 失败 → 重试 → 部分成功 → 并发 → 重启/恢复 → 导入校验 → 权限/身份变化 → 截断/大输入 → 跨仓契约。高发点集中在这些边界，而不是正常路径。
 4. **先复现，再修，再回归**：新测试必须在不修复时失败；修后跑本包测试 + 直接下游 + 竞态抽查 + 跨仓契约 + 最终全量。
 
 ### 4.2 按一句话定位模块
@@ -246,7 +246,7 @@ flowchart TB
 | 提示词和技能越来越长、互相冲突 | 主文件短、主题拆分、预算测试；工具参数只写一处；跨仓 full/layered 快照；重复句子优先删而不是补新句 |
 | 迁移选“最新”，在线同步选“最早” | 迁移和在线写共用一个选择函数；为 open/met/closed 组合写属性测试；同数据多路径一致 |
 | 只测旧文案/旧字节让测试阻碍重构 | 测试断言行为与不变量；只对真正的对外契约做字节快照；文案变化同步迁移测试 |
-| UI 无入口但 API 仍能写坏数据 | 路由退役优先于隐藏；旧组件/旧测试要么删，要么明确标 legacy 并拒绝关键写操作 |
+| UI 无入口但 API 仍能写坏数据 | 删除无使用方的接口和分支，对不支持的写入字段返回错误 |
 | 通用截断提示建议副作用工具重跑 | 提示必须带“只读/可重放才重跑，否则不要自动重跑”；恢复建议按工具能力而不是全局一句话 |
 
 **每次修复的最低交付**：一个失败的复现测试（修复前红、修复后绿）+ 受影响包测试 + 竞态抽查（并发类）+ 跨仓契约（工具/prompt 类）+ 文档当前状态 + 最终全量。能证明“旧行为会坏”比只证明“新代码能跑”更有价值。

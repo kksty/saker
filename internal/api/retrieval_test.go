@@ -142,6 +142,9 @@ func TestCleanupUsesNativeInboxWithoutExtendingDeadline(t *testing.T) {
 	_, run, _ := st.StartIntentRun(in.ID, "local", "", model.Run{})
 	work := filepath.Join(dir, in.ID)
 	writeSayMarker(t, work)
+	if err := aopexec.BindSession(work, run.ID, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
 	s := New(st, nil, dir, dir)
 	s.Timeout = 2 * time.Second
 	sent := make(chan string, 1)

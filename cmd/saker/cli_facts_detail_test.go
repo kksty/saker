@@ -17,6 +17,17 @@ import (
 	"github.com/kksty/saker/internal/retrieval"
 )
 
+func factResponse(f model.Fact) any {
+	type fields model.Fact
+	return struct {
+		fields
+		model.EvidenceReadout
+		Withdrawn       bool   `json:"withdrawn"`
+		ConfidenceState string `json:"confidence_state"`
+		ProofState      string `json:"proof_state"`
+	}{fields(f), f.EvidenceReadout(), f.Withdrawn(), f.ConfidenceState(), f.ProofState()}
+}
+
 func cliDetailFixture(t *testing.T, f model.Fact) string {
 	t.Helper()
 	return cliDetailFixtureWithEvidence(t, f, nil)
@@ -25,7 +36,7 @@ func cliDetailFixture(t *testing.T, f model.Fact) string {
 func cliDetailFixtureWithEvidence(t *testing.T, f model.Fact, evidence []model.Evidence) string {
 	t.Helper()
 	b, err := json.Marshal(map[string]any{
-		"fact":     f,
+		"fact":     factResponse(f),
 		"version":  uint64(7),
 		"evidence": evidence,
 	})
@@ -638,10 +649,7 @@ func TestCLIFactsWithheldStaysVisibleAsPlaceholder(t *testing.T) {
 		Facts:    []model.Fact{withheld, normal},
 		PageInfo: retrieval.PageInfo{Total: 2},
 	}
-	pageJSON, err := json.Marshal(page)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pageJSON := cliMarshalFactsPage(t, page)
 	_, srv := newCLITestServer(t, map[string]string{
 		cliTestPath("/facts"):          string(pageJSON),
 		cliTestPath("/facts/f_hidden"): cliDetailFixture(t, withheld),
@@ -1007,7 +1015,7 @@ func TestCLIFactsDetailFactMetaMissingFieldsStayEmpty(t *testing.T) {
 
 func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	exact := strings.Repeat("甲", cliTextRunes)
-	exactLine := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_400", Summary: exact}})
+	exactLine := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_400", Summary: exact}})
 	if got := cliFieldValue(exactLine, "summary"); got != exact {
 		t.Fatalf("400-rune summary was altered: got %d runes, want %d", utf8.RuneCountInString(got), cliTextRunes)
 	}
@@ -1016,7 +1024,7 @@ func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	}
 
 	already := strings.Repeat("甲", cliTextRunes-1) + "…"
-	alreadyLine := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_dots", Summary: already}})
+	alreadyLine := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_dots", Summary: already}})
 	if got := cliFieldValue(alreadyLine, "summary"); got != already {
 		t.Fatalf("already-ellipsised summary was altered: %q", got)
 	}
@@ -1025,7 +1033,7 @@ func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 	}
 
 	over := strings.Repeat("甲", cliTextRunes+1)
-	overLine := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_401", Summary: over}})
+	overLine := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_401", Summary: over}})
 	got := cliFieldValue(overLine, "summary")
 	if n := utf8.RuneCountInString(got); n != cliTextRunes {
 		t.Fatalf("over-long summary = %d runes, want %d", n, cliTextRunes)
@@ -1040,7 +1048,7 @@ func TestCLIFactsDetailFactMetaSummaryClip(t *testing.T) {
 		t.Fatalf("fixture summary too small to prove rune counting: line=%d bytes", len(exactLine))
 	}
 
-	cleaned := factMetaRecord(cliFactState{Fact: model.Fact{ID: "f_clean", Summary: "第一行\n第二行\t末\x1b[31m"}})
+	cleaned := factMetaRecord(cliFact{Fact: model.Fact{ID: "f_clean", Summary: "第一行\n第二行\t末\x1b[31m"}})
 	if got := cliFieldValue(cleaned, "summary"); got != "第一行 第二行 末" {
 		t.Fatalf("summary was not cleaned before counting: %q", got)
 	}

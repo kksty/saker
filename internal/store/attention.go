@@ -228,8 +228,6 @@ func documentLabel(kind string) string {
 	switch kind {
 	case DocumentTask:
 		return "任务文档"
-	case DocumentScope:
-		return "起点"
 	case DocumentConstraints:
 		return "内置约束"
 	}

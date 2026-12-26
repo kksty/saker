@@ -55,7 +55,7 @@
     <rect x="740" width="152" height="40" rx="9" class="node"/>
     <text x="816" y="26">续跑/清理/投影</text>
     <text class="warn" x="365" y="76">binding 为空：拒绝旧 marker 的续跑、清理、投影、广告</text>
-    <text class="label" x="700" y="76">仅无 binding 的旧 run 允许 FreshSince 兼容读取</text>
+    <text class="label" x="700" y="76">仅当运行和会话均与绑定一致时读取</text>
     <path class="edge" d="M600 40V86H448V43"/><text class="label" x="545" y="99">旧 marker 与新 run 无关</text>
   </g>
   <g transform="translate(0,328)">

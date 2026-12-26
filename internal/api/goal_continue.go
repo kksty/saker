@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log"
 	"strings"
 
 	"github.com/kksty/saker/internal/collab"
@@ -10,23 +9,21 @@ import (
 )
 
 const (
-	pauseKindRunning           = "running"
-	pauseKindWaitingHuman      = "waiting_human"
-	pauseKindWaitingOther      = "waiting_other"
-	pauseKindWaitingAction     = "waiting_action"
-	pauseKindWaitingResume     = "waiting_resume"
-	pauseKindCompletionStandby = project.PauseKindCompletionStandby
-	pauseKindManualPause       = project.PauseKindManualPause
-	pauseKindCommanderStandby  = project.PauseKindCommanderStandby
-	pauseKindRestart           = project.PauseKindRestart
-	pauseKindNotStarted        = project.PauseKindNotStarted
-	pauseKindProviderFault     = "provider_fault"
-	pauseKindUnrecorded        = "unrecorded"
+	pauseKindRunning          = "running"
+	pauseKindWaitingHuman     = "waiting_human"
+	pauseKindWaitingOther     = "waiting_other"
+	pauseKindWaitingAction    = "waiting_action"
+	pauseKindWaitingResume    = "waiting_resume"
+	pauseKindManualPause      = project.PauseKindManualPause
+	pauseKindCommanderStandby = project.PauseKindCommanderStandby
+	pauseKindRestart          = project.PauseKindRestart
+	pauseKindNotStarted       = project.PauseKindNotStarted
+	pauseKindProviderFault    = "provider_fault"
+	pauseKindUnrecorded       = "unrecorded"
 )
 
 const (
 	pauseCauseManual       = "manual"
-	pauseCauseCompletion   = "completion"
 	stopReasonGoalAchieved = "goal_achieved"
 	stopReasonBlocked      = "blocked"
 	stopReasonLowValue     = "low_value"
@@ -49,15 +46,12 @@ func (s *Server) projectState() projectState {
 }
 
 func (s *Server) projectStateLocked() projectState {
-	s.migrateLegacyCompletionStandbyLocked()
 	st := projectState{Paused: s.paused.Load(), RecoveryError: s.restartRecoveryError}
 	if s.Decider != nil {
 		st.Reason = s.Decider.Status().PausedReason
 	}
 	if st.Paused {
 		switch s.pauseCause {
-		case pauseCauseCompletion:
-			st.Kind = pauseKindCompletionStandby
 		case pauseCauseCommander:
 			st.Kind = pauseKindCommanderStandby
 		case pauseCauseManual:
@@ -98,70 +92,6 @@ func (s *Server) projectStateLocked() projectState {
 		}
 	}
 	return st
-}
-
-func (s *Server) migrateLegacyCompletionStandbyLocked() bool {
-	return s.clearLegacyCompletionStandbyLocked(false)
-}
-
-func (s *Server) clearLegacyCompletionStandbyLocked(allowUnread bool) bool {
-	if s == nil || !s.paused.Load() || s.closeout.Load() || s.deleting.Load() {
-		return false
-	}
-	completionCause := s.pauseCause == pauseCauseCompletion
-	if !completionCause {
-		if s.pauseCause != "" || s.Project == nil || !s.Project.IsPaused() || s.Project.PauseKindOf() != pauseKindCompletionStandby {
-			return false
-		}
-	}
-	if s.restartRecoveryError != "" {
-		return false
-	}
-	facts := s.projectFactsLocked()
-	if allowUnread {
-		if !facts.completionReady() {
-			return false
-		}
-	} else if !facts.completionIdle() {
-		return false
-	}
-	if err := s.setProjectPausedKind(false, ""); err != nil {
-		log.Printf("旧完成待命迁移为完成空闲失败：%v", err)
-		return false
-	}
-	s.SetPaused(false)
-	s.pauseCause = ""
-	if s.Decider != nil {
-		s.Decider.Resume()
-	}
-	return true
-}
-
-func (s *Server) PrepareForOperatorMessage() {
-	if s == nil || s.closing.Load() || s.deleting.Load() {
-		return
-	}
-	s.controlMu.Lock()
-	defer s.controlMu.Unlock()
-	s.clearLegacyCompletionStandbyLocked(true)
-}
-
-func (s *Server) CompletionIdle() {
-	if s == nil || s.closing.Load() || s.deleting.Load() {
-		return
-	}
-	s.controlMu.Lock()
-	defer s.controlMu.Unlock()
-	s.migrateLegacyCompletionStandbyLocked()
-}
-
-func (s *Server) MigrateLegacyCompletionStandby() bool {
-	if s == nil || s.closing.Load() || s.deleting.Load() {
-		return false
-	}
-	s.controlMu.Lock()
-	defer s.controlMu.Unlock()
-	return s.migrateLegacyCompletionStandbyLocked()
 }
 
 func (s *Server) nativeRequestAttention() bool {
@@ -283,11 +213,4 @@ func closedRoundPrefix(closed bool, state operatorInputState, injection inboxInj
 		return closedRoundHeldSection
 	}
 	return ""
-}
-
-func (s *Server) continueWork() bool {
-	if s == nil {
-		return true
-	}
-	return s.projectFactsLocked().continuable()
 }

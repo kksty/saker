@@ -46,14 +46,14 @@ Windows / PowerShell：
 
 ```powershell
 pwsh -File scripts/sync-aop-protos.ps1
-pwsh -File scripts/sync-aop-protos.ps1 -aop-dry-run   # 只列出将写入的差异，不写盘
+pwsh -File scripts/sync-aop-protos.ps1 -dry-run   # 只列出将写入的差异，不写盘
 ```
 
 Linux / macOS：
 
 ```bash
 bash scripts/sync-aop-protos.sh
-bash scripts/sync-aop-protos.sh -aop-dry-run
+bash scripts/sync-aop-protos.sh -dry-run
 ```
 
 两个脚本与 gate 共用 `cmd/saker-gate` 的同一实现，harness 源解析顺序与 gate 相同（`-harness-dir`、`HARNESS_DIR`、`.build/harness-src`、同父目录 `cyber-harness`）。只跑检查而不写盘：`go run ./cmd/saker-gate -check-aop-protos` 与 `go run ./cmd/saker-gate -check-vendored-sources`。同步后仍需按正常流程跑 gate 并提交更新后的生成文件。

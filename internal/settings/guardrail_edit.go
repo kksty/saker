@@ -28,11 +28,10 @@ func (s *Store) SaveGuardrail(in GuardrailInput, validate func([]byte) error) (b
 		return false, err
 	}
 	for _, section := range []string{"guardrail", "jev"} {
-		if node := sectionNode(doc, section); node != nil && node.Kind != yaml.MappingNode {
+		if node := mapGet(doc, section); node != nil && node.Kind != yaml.MappingNode {
 			return false, fmt.Errorf("%w：%s 必须是映射", ErrGuardrailConfig, section)
 		}
 	}
-	flattenLegacyExtensions(doc)
 	guardrail := ensureMapping(doc, "guardrail")
 	current := scalar(mapGet(guardrail, "provider"))
 	if current != "" && current != "none" && current != in.Provider {

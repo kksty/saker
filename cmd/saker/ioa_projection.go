@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/ioa"
 	"github.com/kksty/saker/internal/model"
@@ -91,7 +92,7 @@ func projectParticipants(k *kit) map[string]projectedParticipant {
 		}
 	}
 	if run, live := liveCommanderRun(k); live {
-		if sess, ok := boundSession(k.srv.CommanderDir(), run); ok {
+		if sess, ok := aopexec.ReadSessionForRun(k.srv.CommanderDir(), run.ID); ok {
 			add(sess.Session, projectedParticipant{ID: collab.CommanderID, Kind: "commander", Title: "指挥官"})
 		}
 	}
@@ -100,7 +101,7 @@ func projectParticipants(k *kit) map[string]projectedParticipant {
 		if !ok {
 			continue
 		}
-		if sess, ok := boundSession(filepath.Join(k.srv.CaseRoot, in.ID), run); ok {
+		if sess, ok := aopexec.ReadSessionForRun(filepath.Join(k.srv.CaseRoot, in.ID), run.ID); ok {
 			add(sess.Session, projectedParticipant{
 				ID: collab.ParticipantID(in.ID), Kind: "intent", IntentID: in.ID,
 				Title: in.Title, RunID: run.ID, Generation: in.Attempts,

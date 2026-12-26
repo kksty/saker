@@ -40,7 +40,7 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 			r.ModelName = "fixture"
 			r.Heartbeat = time.Hour
 			r.Debounce = time.Millisecond
-			calls, settled := 0, 0
+			calls := 0
 			r.Commander = func(context.Context, string, bool) (RoundResult, error) {
 				calls++
 				if d, ok := st.PendingDelivery("commander"); ok {
@@ -50,13 +50,9 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 				}
 				return RoundResult{}, nil
 			}
-			r.Settled = func() { settled++ }
 
 			for n := 0; n < 30; n++ {
 				r.Run(context.Background(), "heartbeat", false)
-			}
-			if settled != 0 {
-				t.Fatalf("a waiting direction was reported finished (%d signals)", settled)
 			}
 			if calls > 1 {
 				t.Fatalf("heartbeat spent %d commander rounds on an unchanged waiting board", calls)
@@ -66,13 +62,8 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 			}
 
 			r.Pause()
-			r.settleIfDone()
-			if settled != 0 {
-				t.Fatal("paused runner signalled completion while the direction still waits")
-			}
 			r.Resume()
-			r.settleIfDone()
-			if settled != 0 || r.workFinished() {
+			if r.workFinished() {
 				t.Fatal("resume treated the open wait as finished")
 			}
 
@@ -81,14 +72,8 @@ func TestWaitingDirectionsBlockCompletionWithoutHeartbeatSpin(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			r.settleIfDone()
-			if settled != 1 {
-				t.Fatalf("resolved work signalled completion %d times, want 1", settled)
-			}
-			r.Pause()
-			r.settleIfDone()
-			if settled != 1 {
-				t.Fatal("a paused runner repeated the settle signal")
+			if !r.workFinished() {
+				t.Fatal("resolved work was still marked unfinished")
 			}
 		})
 	}
@@ -107,14 +92,14 @@ func TestWaitResumedIntoRunningKeepsProjectOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := NewRunner(st, nil, "")
-	r.Settled = func() { t.Error("waiting work was reported finished") }
-	r.settleIfDone()
+	if r.workFinished() {
+		t.Fatal("waiting work was reported finished")
+	}
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
 		i.Status, i.Wait = model.StatusRunning, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	r.settleIfDone()
 	if r.workFinished() {
 		t.Fatal("running direction treated as finished")
 	}

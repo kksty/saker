@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/ioa"
 	"github.com/kksty/saker/internal/model"
@@ -143,7 +144,6 @@ func (h *hub) onNativeIOA(rec ioa.Record) error {
 		if nativeCommanderMailIsMechanical(rec) {
 			continue
 		}
-		k.srv.PrepareForOperatorMessage()
 		if err := k.proj.Store.NoteCommanderNativeMailAt(rec.Key(), rec.ObserverID, rec.Seq); err != nil {
 			failures = append(failures, fmt.Errorf("native commander scheduling: %w", err))
 			continue
@@ -293,7 +293,7 @@ func commanderMailTarget(k *kit, target ioa.Address) bool {
 		return false
 	}
 	if run, live := liveCommanderRun(k); live {
-		if sess, ok := boundSession(k.srv.CommanderDir(), run); ok && sess.Session != "" &&
+		if sess, ok := aopexec.ReadSessionForRun(k.srv.CommanderDir(), run.ID); ok && sess.Session != "" &&
 			target.SessionID == sess.Session {
 			return true
 		}
@@ -330,7 +330,7 @@ func sessionLabels(k *kit) map[string]string {
 		sessions[run.SessionID] = label
 	}
 	if run, live := liveCommanderRun(k); live {
-		if sess, ok := boundSession(k.srv.CommanderDir(), run); ok {
+		if sess, ok := aopexec.ReadSessionForRun(k.srv.CommanderDir(), run.ID); ok {
 			sessions[sess.Session] = "指挥官"
 		}
 	}
@@ -339,7 +339,7 @@ func sessionLabels(k *kit) map[string]string {
 		if !ok {
 			continue
 		}
-		if sess, ok := boundSession(filepath.Join(k.srv.CaseRoot, in.ID), run); ok {
+		if sess, ok := aopexec.ReadSessionForRun(filepath.Join(k.srv.CaseRoot, in.ID), run.ID); ok {
 			sessions[sess.Session] = in.Title
 		}
 	}

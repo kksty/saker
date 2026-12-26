@@ -77,8 +77,6 @@ func (s *Store) Path() string {
 	return s.path
 }
 
-func (s *Store) LegacyPath() string { return s.path }
-
 func (s *Store) Get() File {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -135,27 +133,19 @@ func (s *Store) harnessModel() Model {
 	m, profile, err := readHarnessModel(s.harness)
 	s.mu.Lock()
 	s.lastErr = err
-	if err == nil {
-		s.profile = profile
-	}
-	legacy := s.f.Model
+	s.profile = profile
 	s.mu.Unlock()
-	if err != nil {
-		return legacy
-	}
-	if !m.any() {
-		return legacy
-	}
 	return m
 }
 
 func (s *Store) SavedModelIdentity() (provider, name string, ok bool) {
+	if s.harness == "" {
+		m := s.Get().Model
+		return m.Provider, m.Model, true
+	}
 	m, _, err := readHarnessModel(s.harness)
 	if err != nil {
 		return "", "", false
-	}
-	if !m.any() {
-		m = s.Get().Model
 	}
 	return m.Provider, m.Model, true
 }
@@ -189,11 +179,6 @@ func withEnv(m Model) Model {
 	}
 	m.BaseURL = modelclient.NormalizeOpenCodeBase(m.BaseURL)
 	return m
-}
-
-func (m Model) any() bool {
-	return m.BaseURL != "" || m.APIKey != "" || m.Model != "" || m.Provider != "" ||
-		m.ContextWindow > 0 || m.MaxTokens > 0
 }
 
 func (s *Store) Save(f File) error {
@@ -300,7 +285,6 @@ type View struct {
 	MaxTokens     int    `json:"max_tokens,omitempty"`
 	Configured    bool   `json:"configured"`
 	Path          string `json:"path"`
-	LegacyPath    string `json:"legacy_path,omitempty"`
 	Profile       string `json:"active_profile,omitempty"`
 	HarnessError  string `json:"harness_error,omitempty"`
 
@@ -344,7 +328,6 @@ func ViewOf(m Model, path string) View {
 
 func (s *Store) View() View {
 	v := ViewOf(s.Effective(), s.Path())
-	v.LegacyPath = s.LegacyPath()
 	v.Profile = s.Profile()
 	if err := s.HarnessError(); err != nil {
 		v.HarnessError = err.Error()

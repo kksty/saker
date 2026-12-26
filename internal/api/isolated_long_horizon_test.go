@@ -36,7 +36,7 @@ func (isolatedWorkflowExec) Run(_ context.Context, req executor.Request, emit fu
 }
 
 func TestIsolatedLongHorizonGraphAndRecovery(t *testing.T) {
-	for _, scenario := range []string{"pause_append", "stale_receipt", "revalidation"} {
+	for _, scenario := range []string{"idle_append", "stale_receipt", "revalidation"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, p, early, _ := proofPolicyFixture(t)
 			s.Exec = isolatedWorkflowExec{}
@@ -98,8 +98,7 @@ func TestIsolatedLongHorizonGraphAndRecovery(t *testing.T) {
 			}
 			original := p.Store.Goals()[0]
 			switch scenario {
-			case "pause_append":
-				s.AutoPause("local fixture complete")
+			case "idle_append":
 				revision := uint64(0)
 				if task, ok := p.Store.Document("task"); ok {
 					revision = task.Revision
@@ -111,7 +110,7 @@ func TestIsolatedLongHorizonGraphAndRecovery(t *testing.T) {
 					t.Fatal(r.Body.String())
 				}
 				if len(p.Store.Goals()) != 2 || s.paused.Load() || !reflect.DeepEqual(original, p.Store.Goals()[0]) {
-					t.Fatalf("task edit/resume changed history or did not create exactly one goal: goals=%+v paused=%v original=%+v current=%+v", p.Store.Goals(), s.paused.Load(), original, s.projectState())
+					t.Fatalf("task edit changed history or did not create exactly one goal: goals=%+v paused=%v original=%+v current=%+v", p.Store.Goals(), s.paused.Load(), original, s.projectState())
 				}
 			case "stale_receipt", "revalidation":
 				if _, err := p.Store.UpdateFact(last.ID, func(f *model.Fact) { f.Summary = "corrected fixture assertion" }); err != nil {

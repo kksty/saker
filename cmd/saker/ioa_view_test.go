@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/api"
 	"github.com/kksty/saker/internal/decider"
 	"github.com/kksty/saker/internal/ioa"
@@ -102,6 +103,9 @@ func TestNativeSchedulingFailureReplaysObservationAfterRestart(t *testing.T) {
 	}
 	cmdRun, err := p.Store.AddRun(model.Run{Purpose: "commander", Node: "local", SessionID: "commander-retry"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(srv.CommanderDir(), cmdRun.ID, cmdRun.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
@@ -197,6 +201,9 @@ func TestDirectedNativeCommanderMailUsesPausedTrackedScheduler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := aopexec.BindSession(srv.CommanderDir(), cmdRun.ID, cmdRun.SessionID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +274,9 @@ func TestCommanderMailTargetAcceptsOnlyThisProjectsAddressing(t *testing.T) {
 	}
 	cmdRun, err := own.Store.AddRun(model.Run{Purpose: "commander", Node: "local", SessionID: "cmd-own"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(srv.CommanderDir(), cmdRun.ID, cmdRun.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := own.Store.UpdateRun(cmdRun.ID, func(r *model.Run) { r.Status = model.RunRunning }); err != nil {

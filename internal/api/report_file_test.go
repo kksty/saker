@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kksty/saker/internal/report"
 )
@@ -17,11 +16,6 @@ func writeReportDir(t *testing.T, root, id string, meta report.Meta, files map[s
 	t.Helper()
 	dir := filepath.Join(root, report.Dir, id)
 	meta.ID = id
-	b, err := json.Marshal(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	files[report.MetaFile] = string(b)
 	for rel, body := range files {
 		abs := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -31,11 +25,25 @@ func writeReportDir(t *testing.T, root, id string, meta report.Meta, files map[s
 			t.Fatal(err)
 		}
 	}
+	if meta.Status == report.StatusReady {
+		digest, err := report.DeliveryDigest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta.DeliveryDigest = digest
+	}
+	b, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, report.MetaFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestReportFileSandboxesBrowserDocuments(t *testing.T) {
 	root := t.TempDir()
-	writeReportDir(t, root, "rep_1", report.Meta{Status: report.StatusReady}, map[string]string{
+	writeReportDir(t, root, "rep_1", report.Meta{Status: report.StatusReady, SourceDigest: "fixture", ScopeDigest: report.ScopeDigest("")}, map[string]string{
 		"index.md":              "# 报告\n\n- 结论\n",
 		"evidence/capture.html": "<script>alert(document.cookie)</script>",
 		"evidence/icon.svg":     "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
@@ -173,6 +181,7 @@ func TestReportFileRefusesStaleReport(t *testing.T) {
 	addVerifyFact(t, st, "vuln")
 	writeReportDir(t, s.CaseRoot, "r-stale", report.Meta{
 		Status:       report.StatusReady,
+		ScopeDigest:  report.ScopeDigest(s.ReportScope()),
 		SourceDigest: "digest-of-an-older-ledger",
 	}, map[string]string{
 		"index.md":    "# 报告\n\n按旧账本写的\n",
@@ -205,6 +214,7 @@ func TestReportFileRefusesStaleReport(t *testing.T) {
 
 	writeReportDir(t, s.CaseRoot, "r-stale", report.Meta{
 		Status:       report.StatusReady,
+		ScopeDigest:  report.ScopeDigest(s.ReportScope()),
 		SourceDigest: s.contentDigest(),
 	}, map[string]string{
 		"index.md":    "# 报告\n",
@@ -221,8 +231,8 @@ func TestReportFileBecomesStaleAfterConstraintsChange(t *testing.T) {
 	writeReportDir(t, s.CaseRoot, "r-scope", report.Meta{
 		Status: report.StatusReady, SourceDigest: s.contentDigest(), ScopeDigest: report.ScopeDigest(s.ReportScope()),
 	}, map[string]string{"index.md": "# Previous constraints"})
-	writeReportDir(t, s.CaseRoot, "r-legacy-scope", report.Meta{
-		Status: report.StatusReady, SourceDigest: s.contentDigest(), CreatedAt: time.Now().Add(-time.Minute),
+	writeReportDir(t, s.CaseRoot, "r-missing-scope", report.Meta{
+		Status: report.StatusReady, SourceDigest: s.contentDigest(),
 	}, map[string]string{"index.md": "# Previous constraints"})
 	if rec := call(t, s, http.MethodGet, "/api/reports/r-scope/file", nil); rec.Code != http.StatusOK {
 		t.Fatalf("initial report = %d %s", rec.Code, rec.Body.String())
@@ -240,7 +250,7 @@ func TestReportFileBecomesStaleAfterConstraintsChange(t *testing.T) {
 	if got := call(t, s, http.MethodGet, "/api/reports/r-scope/file", nil); got.Code != http.StatusConflict {
 		t.Fatalf("stale scope file = %d %s", got.Code, got.Body.String())
 	}
-	if got := call(t, s, http.MethodGet, "/api/reports/r-legacy-scope/file", nil); got.Code != http.StatusOK {
-		t.Fatalf("a ready report with no scope digest must not expire by time: %d %s", got.Code, got.Body.String())
+	if got := call(t, s, http.MethodGet, "/api/reports/r-missing-scope/file", nil); got.Code != http.StatusConflict {
+		t.Fatalf("report without a scope digest was served: %d %s", got.Code, got.Body.String())
 	}
 }

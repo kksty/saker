@@ -23,7 +23,6 @@ func startCompletedIdleDecider(t *testing.T, s *Server) (*decider.Runner, *appen
 	r.Commander = cmd.run
 	r.Debounce = 5 * time.Millisecond
 	r.Heartbeat = time.Hour
-	r.Settled = s.CompletionIdle
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	r.Start(ctx)
@@ -37,7 +36,7 @@ func TestCompletedIdleStaysUnpausedAndIgnoresAutomaticWakes(t *testing.T) {
 	r, cmd := startCompletedIdleDecider(t, s)
 
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
-	if acts.State.Paused || acts.State.Kind == pauseKindCompletionStandby {
+	if acts.State.Paused || !acts.Facts.CompletionIdle {
 		t.Fatalf("state = %+v, want completed idle", acts.State)
 	}
 	if s.paused.Load() || p.IsPaused() || r.Paused() {
@@ -148,42 +147,7 @@ func TestManualPauseAndResumeOfCompletedIdleStaysIdle(t *testing.T) {
 	waitFor(t, 5*time.Second, func() bool { return cmd.count() == 1 })
 }
 
-func TestLegacyCompletionStandbyMigrationIsIdempotentWithoutWake(t *testing.T) {
-	s, p := newBindingServer(t)
-	seedStampedGoal(t, s.Store)
-	r, cmd := startCompletedIdleDecider(t, s)
-	if err := p.SetPausedWithKind(true, project.PauseKindCompletionStandby); err != nil {
-		t.Fatal(err)
-	}
-	s.SetPaused(true)
-	s.RestorePauseKind(project.PauseKindCompletionStandby)
-	r.PauseFor("目标已完成：旧完成待命")
-
-	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
-	if acts.State.Paused || acts.State.Kind == pauseKindCompletionStandby {
-		t.Fatalf("legacy completion standby was not migrated: %+v", acts.State)
-	}
-	if s.paused.Load() || p.IsPaused() || p.PauseKindOf() != "" || r.Paused() {
-		t.Fatalf("migration left a pause: server=%v manifest=%v kind=%q decider=%v",
-			s.paused.Load(), p.IsPaused(), p.PauseKindOf(), r.Paused())
-	}
-	time.Sleep(150 * time.Millisecond)
-	if got := cmd.count(); got != 0 {
-		t.Fatalf("migration woke the commander %d times", got)
-	}
-	if s.MigrateLegacyCompletionStandby() {
-		t.Fatal("a second migration reported a change")
-	}
-	if again := s.projectActions(); again.State.Paused {
-		t.Fatalf("migration is not idempotent: %+v", again.State)
-	}
-	time.Sleep(150 * time.Millisecond)
-	if got := cmd.count(); got != 0 {
-		t.Fatalf("repeated migration woke the commander %d times", got)
-	}
-}
-
-func TestCompletionStandbyMigrationKeepsOtherPausesAndOpenWork(t *testing.T) {
+func TestBoardReadPreservesProjectAndRuntimePauseAfterCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		kind string
@@ -200,11 +164,14 @@ func TestCompletionStandbyMigrationKeepsOtherPausesAndOpenWork(t *testing.T) {
 			}
 			s.SetPaused(true)
 			s.RestorePauseKind(tc.kind)
-			if s.MigrateLegacyCompletionStandby() {
-				t.Fatalf("migration cleared %s pause", tc.name)
+			for range 2 {
+				acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
+				if !acts.State.Paused || acts.State.Kind != tc.kind || !acts.Facts.CompletionIdle {
+					t.Fatalf("board changed paused state or lost the completion fact: %+v", acts)
+				}
 			}
 			if !s.paused.Load() || !p.IsPaused() || p.PauseKindOf() != tc.kind {
-				t.Fatalf("migration changed %s pause: server=%v manifest=%v kind=%q",
+				t.Fatalf("board read changed %s pause: server=%v manifest=%v kind=%q",
 					tc.name, s.paused.Load(), p.IsPaused(), p.PauseKindOf())
 			}
 			if got := s.projectState().Kind; got != tc.kind {
@@ -217,59 +184,11 @@ func TestCompletionStandbyMigrationKeepsOtherPausesAndOpenWork(t *testing.T) {
 		s, _ := newBindingServer(t)
 		seedStampedGoal(t, s.Store)
 		s.SetPaused(true)
-		if s.MigrateLegacyCompletionStandby() || !s.paused.Load() {
-			t.Fatal("migration cleared the provider-fault pause")
-		}
 		if got := s.projectState().Kind; got != pauseKindProviderFault {
 			t.Fatalf("kind = %q, want %q", got, pauseKindProviderFault)
 		}
 	})
 
-	t.Run("completion standby with pending work", func(t *testing.T) {
-		s, p := newBindingServer(t)
-		seedStampedGoal(t, s.Store)
-		if _, err := s.Store.CreateIntent(model.Intent{Title: "仍需派发"}); err != nil {
-			t.Fatal(err)
-		}
-		if err := p.SetPausedWithKind(true, project.PauseKindCompletionStandby); err != nil {
-			t.Fatal(err)
-		}
-		s.SetPaused(true)
-		s.RestorePauseKind(project.PauseKindCompletionStandby)
-		if s.MigrateLegacyCompletionStandby() {
-			t.Fatal("migration cleared a completion pause that still has pending work")
-		}
-		if !s.paused.Load() || !p.IsPaused() {
-			t.Fatal("pending-work completion pause was cleared")
-		}
-	})
-}
-
-func TestLegacyCompletionStandbyClearsForOperatorMessageWithUnreadInput(t *testing.T) {
-	s, p := newBindingServer(t)
-	seedStampedGoal(t, s.Store)
-	s.AutoPause("目标已完成：测试自动暂停")
-	s.NativeInbox = func(participant, after string) ([]NativeMessage, error) {
-		if participant != collab.CommanderID {
-			return nil, nil
-		}
-		return []NativeMessage{{IOAMessageID: "m1", EventID: "e1", From: collab.OperatorID,
-			To: participant, Text: "补测说明", Status: "saved"}}, nil
-	}
-	if s.projectFactsLocked().completionIdle() {
-		t.Fatal("fixture should have unread operator input")
-	}
-	if !s.paused.Load() {
-		t.Fatal("fixture is not in legacy completion standby")
-	}
-	s.PrepareForOperatorMessage()
-	if s.paused.Load() || p.IsPaused() || p.PauseKindOf() != "" {
-		t.Fatalf("operator message did not clear legacy completion standby: server=%v kind=%q",
-			s.paused.Load(), p.PauseKindOf())
-	}
-	if s.projectState().Paused {
-		t.Fatal("state still reports a pause after the operator message")
-	}
 }
 
 func metGoalWithUnwaivedBlindSpot(t *testing.T, s *Server) model.Goal {
@@ -303,30 +222,16 @@ func metGoalWithUnwaivedBlindSpot(t *testing.T, s *Server) model.Goal {
 
 func TestCompletedIdleMatchesRunnerWorkFinishedForBlindSpotsAndFailedPending(t *testing.T) {
 	t.Run("unwaived blind spot", func(t *testing.T) {
-		s, p := newBindingServer(t)
+		s, _ := newBindingServer(t)
 		metGoalWithUnwaivedBlindSpot(t, s)
 		facts := s.projectFactsLocked()
-		if facts.completionReady() || facts.completionIdle() {
+		if facts.CompletionReady || facts.CompletionIdle {
 			t.Fatalf("an unwaived blind spot was called completed idle: %+v", facts)
-		}
-		if err := p.SetPausedWithKind(true, project.PauseKindCompletionStandby); err != nil {
-			t.Fatal(err)
-		}
-		s.SetPaused(true)
-		s.RestorePauseKind(project.PauseKindCompletionStandby)
-		if s.MigrateLegacyCompletionStandby() {
-			t.Fatal("an unwaived blind spot cleared legacy completion standby")
-		}
-		if !s.paused.Load() || !p.IsPaused() {
-			t.Fatal("an unwaived blind spot was migrated to idle")
-		}
-		if st := s.projectState(); !st.Paused || st.Kind != pauseKindCompletionStandby {
-			t.Fatalf("state = %+v, want the legacy completion standby kept", st)
 		}
 	})
 
 	t.Run("failed pending direction", func(t *testing.T) {
-		s, p := newBindingServer(t)
+		s, _ := newBindingServer(t)
 		seedStampedGoal(t, s.Store)
 		in, err := s.Store.CreateIntent(model.Intent{Title: "上一轮失败"})
 		if err != nil {
@@ -339,22 +244,11 @@ func TestCompletedIdleMatchesRunnerWorkFinishedForBlindSpotsAndFailedPending(t *
 			t.Fatal(err)
 		}
 		facts := s.projectFactsLocked()
-		if facts.completionReady() || facts.completionIdle() {
+		if facts.CompletionReady || facts.CompletionIdle {
 			t.Fatalf("a failed pending direction was called completed idle: %+v", facts)
 		}
 		if facts.Pending != 1 || facts.Stopped != 0 {
 			t.Fatalf("facts = %+v, want the failed pending direction counted as pending work", facts)
-		}
-		if err := p.SetPausedWithKind(true, project.PauseKindCompletionStandby); err != nil {
-			t.Fatal(err)
-		}
-		s.SetPaused(true)
-		s.RestorePauseKind(project.PauseKindCompletionStandby)
-		if s.MigrateLegacyCompletionStandby() {
-			t.Fatal("a failed pending direction cleared legacy completion standby")
-		}
-		if !s.paused.Load() || !p.IsPaused() {
-			t.Fatal("a failed pending direction was migrated to idle")
 		}
 	})
 }
@@ -433,7 +327,7 @@ func TestOperatorInputIgnoresInstructionNotices(t *testing.T) {
 	if state := s.operatorInputState(); state.Messages != 0 || state.Notices != 1 {
 		t.Fatalf("instruction notice was counted as operator input: %+v", state)
 	}
-	if facts := s.projectFactsLocked(); !facts.completionIdle() {
+	if facts := s.projectFactsLocked(); !facts.CompletionIdle {
 		t.Fatalf("instruction notice blocked completed idle: %+v", facts)
 	}
 }
@@ -534,7 +428,7 @@ func TestGoalAchievedStandbyReportsIdleFromUnreadCompletionState(t *testing.T) {
 		return []NativeMessage{{IOAMessageID: "m-unread", EventID: "e-unread", From: collab.OperatorID,
 			To: participant, Text: "还有一条未读补测消息", Status: "saved"}}, nil
 	}
-	if s.projectFactsLocked().completionIdle() {
+	if s.projectFactsLocked().CompletionIdle {
 		t.Fatal("fixture should not be completion idle with unread input")
 	}
 	mux := http.NewServeMux()

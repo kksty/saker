@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -15,15 +14,15 @@ func TestDocumentRevisionsSurviveReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := st.SaveDocument(0, DocumentScope, "10.0.0.0/24", "operator")
+	first, err := st.SaveDocument(0, DocumentConstraints, "10.0.0.0/24", "operator")
 	if err != nil || first.Revision != 1 {
 		t.Fatalf("first save = %+v, %v", first, err)
 	}
-	second, err := st.SaveDocument(1, DocumentScope, "10.0.0.0/24, 192.168.1.0/24", "operator")
+	second, err := st.SaveDocument(1, DocumentConstraints, "10.0.0.0/24, 192.168.1.0/24", "operator")
 	if err != nil || second.Revision != 2 {
 		t.Fatalf("second save = %+v, %v", second, err)
 	}
-	if _, err := st.SaveDocument(1, DocumentScope, "stale", "operator"); err != ErrDocumentConflict {
+	if _, err := st.SaveDocument(1, DocumentConstraints, "stale", "operator"); err != ErrDocumentConflict {
 		t.Fatalf("stale revision = %v, want ErrDocumentConflict", err)
 	}
 	if err := st.Close(); err != nil {
@@ -35,43 +34,16 @@ func TestDocumentRevisionsSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	cur, ok := reopened.Document(DocumentScope)
+	cur, ok := reopened.Document(DocumentConstraints)
 	if !ok || cur.Revision != 2 || cur.Text != "10.0.0.0/24, 192.168.1.0/24" {
 		t.Fatalf("current document after reopen = %+v (ok=%v)", cur, ok)
 	}
-	old, ok := reopened.DocumentRevision(DocumentScope, 1)
+	old, ok := reopened.DocumentRevision(DocumentConstraints, 1)
 	if !ok || old.Text != "10.0.0.0/24" {
 		t.Fatalf("revision 1 after reopen = %+v (ok=%v)", old, ok)
 	}
-	if n := len(reopened.History("document", DocumentScope)); n != 2 {
+	if n := len(reopened.History("document", DocumentConstraints)); n != 2 {
 		t.Fatalf("history rows after reopen = %d, want 2", n)
-	}
-}
-
-func TestGoalDocumentEditsTheGoalAndBumpsRevision(t *testing.T) {
-	st, err := OpenSQLite(filepath.Join(t.TempDir(), "ledger.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := st.AddGoal(model.Goal{Statement: "拿到管理员权限"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rev := st.GoalRevision(g.ID)
-	doc, err := st.SaveGoalDocument(rev, g.ID, "拿到数据库读写权限", "", "", "", "operator")
-	if err != nil || doc.Revision != rev+1 || doc.GoalID != g.ID {
-		t.Fatalf("goal document = %+v, %v", doc, err)
-	}
-	if got := st.GoalRevision(g.ID); got != rev+1 {
-		t.Fatalf("goal revision after edit = %d, want %d", got, rev+1)
-	}
-	for _, goal := range st.Goals() {
-		if goal.ID == g.ID && goal.Statement != "拿到数据库读写权限" {
-			t.Fatalf("goal statement = %q, want the document text", goal.Statement)
-		}
-	}
-	if _, err := st.SaveGoalDocument(rev, g.ID, "别的目标", "", "", "", "operator"); err != ErrDocumentConflict {
-		t.Fatalf("stale goal save = %v, want ErrDocumentConflict", err)
 	}
 }
 
@@ -124,9 +96,9 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	}
 
 	rev := st.GoalRevision(g.ID)
-	doc, err := st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口", "", "", "", "operator", manifestABC(), true)
-	if err != nil || doc.Revision != rev+1 {
-		t.Fatalf("manifest save = %+v, %v", doc, err)
+	_, revision, err := st.SaveGoalCoverage(rev, g.ID, nil, false, manifestABC(), true, "", "", "operator")
+	if err != nil || revision != rev+1 {
+		t.Fatalf("manifest save = %+v, %v", revision, err)
 	}
 	saved := goalByID(t, st, g.ID)
 	if saved.CoverageManifest == nil || saved.CoverageManifest.Revision != 1 {
@@ -137,43 +109,12 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	}
 
 	stampFixture(t, st, g, "r_cmd")
-	stampedRev := st.GoalRevision(g.ID)
-	rev = st.GoalRevision(g.ID)
-	doc, err = st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", nil, false)
-	if err != nil || doc.Revision != rev+1 {
-		t.Fatalf("statement save = %+v, %v", doc, err)
-	}
-	saved = goalByID(t, st, g.ID)
-	if saved.CoverageManifest == nil || saved.CoverageManifest.Revision != 1 {
-		t.Fatalf("statement edit moved the manifest: %+v", saved.CoverageManifest)
-	}
-	if saved.Met || saved.EvidenceID != "" || saved.Note != "" || saved.From != nil || saved.CompletedAt != nil || saved.ReceiptStale {
-		t.Fatalf("statement edit kept the old receipt: %+v", saved)
-	}
-	if saved.Coverage != nil || saved.MetByRun != "" {
-		t.Fatalf("statement edit kept the withdrawn stamp: coverage %+v met_by_run %q", saved.Coverage, saved.MetByRun)
-	}
-	for _, c := range st.History("goal", g.ID) {
-		if c.Version != stampedRev {
-			continue
-		}
-		var stamped model.Goal
-		if err := json.Unmarshal(c.Value, &stamped); err != nil {
-			t.Fatal(err)
-		}
-		if !stamped.Met || stamped.Coverage == nil || stamped.MetByRun != "r_cmd" {
-			t.Fatalf("stamped history row lost its receipt: met %v coverage %+v by %q", stamped.Met, stamped.Coverage, stamped.MetByRun)
-		}
-		break
-	}
-
-	stampFixture(t, st, g, "r_cmd")
 	rev = st.GoalRevision(g.ID)
 	next := manifestABC()
 	next.Members = append(next.Members, model.CoverageMember{Key: "10.0.0.5|endpoint|/d"})
-	doc, err = st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", next, true)
-	if err != nil || doc.Revision != rev+1 {
-		t.Fatalf("manifest-only save = %+v, %v", doc, err)
+	_, revision, err = st.SaveGoalCoverage(rev, g.ID, nil, false, next, true, "", "", "operator")
+	if err != nil || revision != rev+1 {
+		t.Fatalf("manifest-only save = %+v, %v", revision, err)
 	}
 	saved = goalByID(t, st, g.ID)
 	if saved.CoverageManifest == nil || saved.CoverageManifest.Revision != 2 {
@@ -198,12 +139,12 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 		{Key: "10.0.0.5|endpoint|/a", Label: "接口 A"},
 		{Key: "10.0.0.5|endpoint|/b"},
 	}
-	doc, err = st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", shuffled, true)
+	_, revision, err = st.SaveGoalCoverage(rev, g.ID, nil, false, shuffled, true, "", "", "operator")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Revision != rev || st.GoalRevision(g.ID) != rev {
-		t.Fatalf("identical manifest moved the revision: doc %d goal %d, want %d", doc.Revision, st.GoalRevision(g.ID), rev)
+	if revision != rev || st.GoalRevision(g.ID) != rev {
+		t.Fatalf("identical manifest moved the revision: doc %d goal %d, want %d", revision, st.GoalRevision(g.ID), rev)
 	}
 	saved = goalByID(t, st, g.ID)
 	if !saved.Met {
@@ -217,14 +158,14 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	}
 
 	rev = st.GoalRevision(g.ID)
-	if _, err := st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", nil, true); err != nil {
+	if _, _, err := st.SaveGoalCoverage(rev, g.ID, nil, false, nil, true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if saved = goalByID(t, st, g.ID); saved.CoverageManifest != nil {
 		t.Fatalf("explicit clear kept a manifest: %+v", saved.CoverageManifest)
 	}
 	rev = st.GoalRevision(g.ID)
-	if _, err := st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", manifestABC(), true); err != nil {
+	if _, _, err := st.SaveGoalCoverage(rev, g.ID, nil, false, manifestABC(), true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if saved = goalByID(t, st, g.ID); saved.CoverageManifest == nil || saved.CoverageManifest.Revision != 1 {
@@ -235,7 +176,7 @@ func TestGoalManifestSaveClearAndRevision(t *testing.T) {
 	before := goalByID(t, st, g.ID).CoverageManifest
 	bad := manifestABC()
 	bad.Members[0].Key = "10.0.0.5|endpoint|a"
-	if _, err := st.SaveGoalDocumentWithManifest(rev, g.ID, "覆盖 A、B、C 三个接口（改）", "", "", "", "operator", bad, true); err == nil {
+	if _, _, err := st.SaveGoalCoverage(rev, g.ID, nil, false, bad, true, "", "", "operator"); err == nil {
 		t.Fatal("invalid manifest accepted")
 	}
 	if got := st.GoalRevision(g.ID); got != rev {
@@ -255,7 +196,7 @@ func TestDetachGoalIsolatesManifestAndReceiptRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveGoalDocumentWithManifest(st.GoalRevision(g.ID), g.ID, "覆盖清单", "", "", "", "operator", manifestABC(), true); err != nil {
+	if _, _, err := st.SaveGoalCoverage(st.GoalRevision(g.ID), g.ID, nil, false, manifestABC(), true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	e, err := st.AddEvidence(model.Evidence{ID: "e_iso", URI: "in_1/proof.txt", Name: "proof.txt"})
@@ -314,9 +255,6 @@ func TestCurrentGoalDocumentSkipsMet(t *testing.T) {
 	stampFixture(t, st, first, "r_cmd")
 	if _, _, ok := st.CurrentGoal(); ok {
 		t.Fatal("stamped goal still selected")
-	}
-	if _, err := st.SaveCurrentGoalStatement(st.GoalRevision(first.ID), first.ID, "changed", "operator"); err != ErrDocumentConflict {
-		t.Fatal(err)
 	}
 	next, err := st.AddGoal(model.Goal{Statement: "next"})
 	if err != nil {

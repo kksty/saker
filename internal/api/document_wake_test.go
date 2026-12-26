@@ -9,6 +9,7 @@ import (
 
 	"github.com/kksty/saker/internal/decider"
 	"github.com/kksty/saker/internal/model"
+	"github.com/kksty/saker/internal/store"
 )
 
 type observedRound struct {
@@ -17,13 +18,12 @@ type observedRound struct {
 }
 
 type wakeObserver struct {
-	rounds  chan observedRound
-	settled chan struct{}
+	rounds chan observedRound
 }
 
 func startWakeObserver(t *testing.T, s *Server) *wakeObserver {
 	t.Helper()
-	obs := &wakeObserver{rounds: make(chan observedRound, 8), settled: make(chan struct{}, 8)}
+	obs := &wakeObserver{rounds: make(chan observedRound, 8)}
 	var r *decider.Runner
 	r = decider.NewRunner(s.Store, nil, "")
 	r.ModelName = "fixture"
@@ -33,7 +33,6 @@ func startWakeObserver(t *testing.T, s *Server) *wakeObserver {
 		obs.rounds <- observedRound{prompt: prompt, wake: r.Status().Activity.Wake}
 		return decider.RoundResult{}, nil
 	}
-	r.Settled = func() { obs.settled <- struct{}{} }
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	r.Start(ctx)
@@ -52,8 +51,6 @@ func (o *wakeObserver) round(t *testing.T, code, wake string) string {
 			t.Fatalf("round wake = %q, want %q", got.wake, wake)
 		}
 		return got.prompt
-	case <-o.settled:
-		t.Fatalf("the project settled instead of running the %s round", code)
 	case <-time.After(5 * time.Second):
 		t.Fatalf("no round carried %s", code)
 	}
@@ -65,20 +62,7 @@ func (o *wakeObserver) quiet(t *testing.T) {
 	select {
 	case got := <-o.rounds:
 		t.Fatalf("a write bought a round it should not have: %.300s", got.prompt)
-	case <-o.settled:
-		t.Fatal("the project settled on a write that changed nothing")
 	case <-time.After(150 * time.Millisecond):
-	}
-}
-
-func (o *wakeObserver) settle(t *testing.T) {
-	t.Helper()
-	select {
-	case got := <-o.rounds:
-		t.Fatalf("a finished engagement bought a model round: %.300s", got.prompt)
-	case <-o.settled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("closing the last open goal did not settle the project")
 	}
 }
 
@@ -87,7 +71,7 @@ func TestOperatorTaskAndConstraintEditsScheduleTheCommander(t *testing.T) {
 	if _, err := s.Store.AddGoal(model.Goal{Statement: "拿到初始立足点"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Store.SaveTaskDocument(0, "拿到初始立足点", "operator"); err != nil {
+	if _, err := s.Store.SaveDocument(0, store.DocumentTask, "拿到初始立足点", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	obs := startWakeObserver(t, s)
@@ -123,7 +107,7 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Store.SaveTaskDocument(0, "第二个终点", "operator"); err != nil {
+	if _, err := s.Store.SaveDocument(0, store.DocumentTask, "第二个终点", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	obs := startWakeObserver(t, s)
@@ -138,7 +122,10 @@ func TestClosingOrStampingTheLastGoalCostsNoModelRound(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("stamp goal = %d %s", rec.Code, rec.Body.String())
 	}
-	obs.settle(t)
+	if !s.projectActions().Facts.CompletionIdle {
+		t.Fatal("last goal did not settle")
+	}
+	obs.quiet(t)
 
 	rec = call(t, s, http.MethodPost, "/api/goals/"+second.ID+"/reopen", nil)
 	if rec.Code != http.StatusOK {
@@ -152,7 +139,7 @@ func TestLegacyGoalDefinitionWriteRoutesDoNotWake(t *testing.T) {
 	if _, err := s.Store.AddGoal(model.Goal{Statement: "旧终点"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Store.SaveTaskDocument(0, "旧终点", "operator"); err != nil {
+	if _, err := s.Store.SaveDocument(0, store.DocumentTask, "旧终点", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	obs := startWakeObserver(t, s)

@@ -134,11 +134,10 @@ func TestSetTrafficBodyRetentionPreservesOtherSections(t *testing.T) {
     body_max_bytes: 16777216
 agent:
     timeout: 60
-extensions:
-    mcp:
-        mcpServers:
-            ida:
-                command: idalib-mcp
+mcp:
+    mcpServers:
+        ida:
+            command: idalib-mcp
 `
 	harness := writeRetentionHarness(t, dir, body)
 	st := loadRetentionStore(t, harness)

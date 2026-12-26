@@ -120,7 +120,9 @@ func (s *Store) SetTrafficBodyRetention(bytes int64) error {
 }
 
 func (s *Store) writeHarnessDocument(root *yaml.Node) error {
-	flattenLegacyExtensions(documentRoot(root))
+	if err := validateRootDocument(documentRoot(root)); err != nil {
+		return err
+	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(4)
@@ -142,7 +144,6 @@ func (s *Store) runtimeDocument() (*yaml.Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		flattenLegacyExtensions(doc)
 		if misc := mapGet(doc, "misc"); misc != nil {
 			if dataDir := scalar(mapGet(misc, "data_dir")); dataDir != "" && !filepath.IsAbs(dataDir) {
 				sourceDir, err := filepath.Abs(filepath.Dir(s.harness))
@@ -229,7 +230,7 @@ func writeRuntimeDocument(dir, prefix string, root *yaml.Node) (string, error) {
 func (s *Store) SecretValues() []string {
 	values := []string{s.Effective().APIKey}
 	if root, doc, err := s.readDocument(); err == nil {
-		if gateway := sectionNode(doc, "gateway"); gateway != nil && gateway.Kind == yaml.MappingNode {
+		if gateway := mapGet(doc, "gateway"); gateway != nil && gateway.Kind == yaml.MappingNode {
 			for i := 1; i < len(gateway.Content); i += 2 {
 				for _, field := range []string{"key", "url", "proxy"} {
 					value := mapGet(gateway.Content[i], field)
@@ -357,39 +358,12 @@ func projectSharedDocument(root *yaml.Node) (*yaml.Node, error) {
 	return &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{shared}}, nil
 }
 
-func flattenLegacyExtensions(doc *yaml.Node) {
-	legacy := mapGet(doc, "extensions")
-	if legacy == nil {
-		return
-	}
-	mapDelete(doc, "extensions")
-	if legacy.Kind != yaml.MappingNode {
-		return
-	}
-	for i := 0; i+1 < len(legacy.Content); i += 2 {
-		key := legacy.Content[i].Value
-		if key == "" || mapGet(doc, key) != nil {
-			continue
-		}
-		mapSet(doc, key, legacy.Content[i+1])
-	}
-}
-
-func sectionNode(doc *yaml.Node, key string) *yaml.Node {
-	if node := mapGet(doc, key); node != nil {
-		return node
-	}
-	return mapGet(mapGet(doc, "extensions"), key)
-}
-
 func validateRootDocument(doc *yaml.Node) error {
 	if doc == nil || doc.Kind != yaml.MappingNode {
 		return fmt.Errorf("harness 配置根节点必须是映射")
 	}
-	for i := 0; i+1 < len(doc.Content); i += 2 {
-		if doc.Content[i].Value == "extensions" {
-			return fmt.Errorf("harness 配置根节点不能有 extensions: 信封；扩展段直接写在顶层（例如 mcp:）")
-		}
+	if mapGet(doc, "extensions") != nil {
+		return fmt.Errorf("harness 配置不接受 extensions 字段，请把扩展配置直接写在顶层")
 	}
 	return nil
 }

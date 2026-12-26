@@ -411,7 +411,7 @@ func (s *Server) liveSession(in model.Intent) string {
 }
 
 func sessionForLiveRun(workDir string, run model.Run) string {
-	sess, ok := aopexec.ReadSessionForRunLegacy(workDir, run.ID, run.SessionID, run.StartedAt)
+	sess, ok := aopexec.ReadSessionForRun(workDir, run.ID)
 	if !ok {
 		return ""
 	}

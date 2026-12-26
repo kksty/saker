@@ -31,7 +31,6 @@ func (s *Store) SaveGateway(in GatewayInput, validate func([]byte) error) (bool,
 	if err != nil {
 		return false, err
 	}
-	flattenLegacyExtensions(doc)
 	if cyberhub := mapGet(doc, "cyberhub"); cyberhub != nil && cyberhub.Kind != yaml.MappingNode {
 		return false, fmt.Errorf("%w：已保存的 cyberhub 段不是映射，请先在 cyber.yaml 修正", ErrGatewayConfig)
 	}
@@ -59,7 +58,7 @@ func (s *Store) SaveGateway(in GatewayInput, validate func([]byte) error) (bool,
 	if err := validateRootDocument(doc); err != nil {
 		return false, fmt.Errorf("%w：%s", ErrGatewayConfig, err)
 	}
-	if err := s.writeDocument(root); err != nil {
+	if err := s.writeHarnessDocument(root); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -186,7 +185,7 @@ func rejectDuplicateGatewayKeys(node *yaml.Node, path string) error {
 }
 
 func (s *Store) mergeGatewaySecrets(gateway *yaml.Node, proxy *string, doc *yaml.Node) error {
-	stored := sectionNode(doc, "gateway")
+	stored := mapGet(doc, "gateway")
 	for i := 0; i+1 < len(gateway.Content); i += 2 {
 		name, instance := gateway.Content[i].Value, gateway.Content[i+1]
 		for _, field := range gatewaySecretFields {
@@ -207,7 +206,7 @@ func (s *Store) mergeGatewaySecrets(gateway *yaml.Node, proxy *string, doc *yaml
 		}
 	}
 	if *proxy == maskedValue {
-		previous := scalar(mapGet(sectionNode(doc, "cyberhub"), "proxy"))
+		previous := scalar(mapGet(mapGet(doc, "cyberhub"), "proxy"))
 		if previous == "" {
 			return fmt.Errorf("%w：cyberhub.proxy 是脱敏占位符，但没有已保存的值；请重新填写", ErrGatewayConfig)
 		}
@@ -218,7 +217,7 @@ func (s *Store) mergeGatewaySecrets(gateway *yaml.Node, proxy *string, doc *yaml
 
 func gatewayChanged(doc, gateway *yaml.Node, proxy string) (bool, error) {
 	var stored, candidate map[string]any
-	if node := sectionNode(doc, "gateway"); node != nil {
+	if node := mapGet(doc, "gateway"); node != nil {
 		if node.Kind != yaml.MappingNode || node.Decode(&stored) != nil {
 			return true, nil
 		}
@@ -231,7 +230,7 @@ func gatewayChanged(doc, gateway *yaml.Node, proxy string) (bool, error) {
 	if !reflect.DeepEqual(stored, candidate) {
 		return true, nil
 	}
-	return scalar(mapGet(sectionNode(doc, "cyberhub"), "proxy")) != proxy, nil
+	return scalar(mapGet(mapGet(doc, "cyberhub"), "proxy")) != proxy, nil
 }
 
 func setGatewaySection(doc, gateway *yaml.Node) {

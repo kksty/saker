@@ -14,18 +14,14 @@
 
 ## 版本证据
 
-下表是 **2026-12-13 的版本证据快照**；12 月 15 日的读契约 v2 当前状态见末行，随后独立审查的读面真实性修复见 [05 §6.17](05-tool-contracts.md#617-读面真实性修复2026-12-15) 与 [08 §1.3](08-read-contract.md#13-读面真实性修复2026-12-15独立审查后)，不改写前四行的时点结论。
+[上游源码快照](https://github.com/chainreactors/cyber-harness/commit/9b0d42a64c66070bdad3fcabd48fb125f2c87332)用于解释下文的代码引用。本地分叉按 `saker/fixes@582a4002` 核对。安装文件的构建版本、正在运行的进程和工作树分别确认。
 
-| 层次 | 核对到的提交 | 能据此判断什么 |
+| 检查项 | 核对方法 | 判定依据 |
 | --- | --- | --- |
-| 上游默认分支 | [`master@9b0d42a6`](https://github.com/chainreactors/cyber-harness/commit/9b0d42a64c66070bdad3fcabd48fb125f2c87332)，提交于 12 月 10 日 | 远端 HEAD、默认分支和本地上游引用一致。全文以该提交形成固定快照。 |
-| 维护者远端 | `kksty/cyber-harness:saker/fixes@ba1ce04b` | 查询时远端比本地分叉少 17 个提交，未包含下述上游合并。 |
-| 本地维护分叉 | `saker/fixes@db2ac2c2` | `67ea656a` 合入上游。共同祖先就是 `9b0d42a6`。本地独有 70 个提交，上游独有 0 个。比较两棵树有 128 个文件修改、51 个新增。 |
-| 本机磁盘文件（12 月 13 日复核） | `cyber-harness.exe` 和 `cyber-scan.exe` 均为 `db2ac2c2` | 两份 Go 构建元数据均标记 `vcs.modified=false`。安装文件只覆盖构建时提交的内容。 |
-| 当前状态（12 月 15 日复核） | harness `saker/fixes@25784749`（在 `b901b170` 之上完成读契约 v2）；Saker 读契约 v2 `a71a466e`（P5 合并 `7e0ffca1` 之上） | 读契约 v2 的实现基线：六读工具描述/schema/快照、Saker 读输出与任务书更新，见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15) 与 [08](08-read-contract.md)。随后真实性修复更新描述/快照与读面；提交以实际分支为准。磁盘二进制、运行中实例与分支头仍按上行各自核对。 |
-| 当前合并状态（2026-12-26） | harness `saker/fixes@ba893d36`（`integrate/upstream-8eedbcf8` 同提交；代码 `84cf92e3`，merge `00457475`；合入 `upstream/master@8eedbcf8`；`ba893d36` 在 `4bf97a4e` 上仅追加探针模型断言测试）；Saker `main@ff625192`（基于 `1eec4211`；适配提交 `6161e546`，通用渗透测试定位与内置场景 `247ce402`，路线判断与无动作说明回归 `7b42f9dd`，任务书直述 `305f9f27`，audit 节点清理与通用审计证据契约 `b00bc124`，项目类型/任务模板/事实分类/完成态空闲 `ff625192`） | 上游 native shell/执行架构已合入，分叉的 ToolEnv、`CYBER_INVOCATION_*`、POSIX 路径与 prompt 口径由后续提交恢复；AOP 15 个生成文件同步到 fingerprint `aad80ce0`，读契约快照未变（32,117 B / 12,598 B）。详见 [§7.2](#72-同一名称下的版本差异)、[08 §7](08-read-contract.md#7-基线full-模式2026-12-26) 与 harness `FORK.md`。 |
-
-提交是否可达和具体能力是否相同要分别核对。分叉可能有等价补丁，磁盘上的文件也不能证明进程内状态。上表没有从启动参数推断实际使用频次。
+| 协议与内嵌源码 | 在 Saker 根目录执行 `go run ./cmd/saker-gate -check-aop-protos -harness-dir ../cyber-harness`，再用 `-check-vendored-sources` 复查 | 15 个 AOP 文件和 1 个内嵌源文件逐一匹配。输出为 skip 时尚未验证 |
+| 读取契约 | 两仓各自的 `TestReadContract` 用例 | [字段、描述与快照](08-read-contract.md)一致 |
+| 会话归属 | [会话状态模型](09-state-models.md)与[写回用例](../internal/api/session_pointer_test.go) | 运行 ID、绑定会话与文件标记一致，替换会话不改写原运行 |
+| 设置 | [配置读写](../internal/settings/runtime.go) | `cyber.yaml` 顶层为映射。扩展配置直接写在顶层，出现 `extensions` 包装层时返回错误并保留文件。指定 harness 配置后不从独立设置文件补入模型 |
 
 ### 上游最近八项变化
 

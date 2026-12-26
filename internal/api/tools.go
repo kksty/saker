@@ -314,10 +314,6 @@ func instanceDataDir(projectDir string) string {
 func defaultToolRoots(projectDir string) []toolRoot {
 	instance := instanceDataDir(projectDir)
 	var roots []toolRoot
-	if legacy := newToolRoot(filepath.Join(instance, "arsenal"), "instance"); legacy.Exists {
-		roots = append(roots, legacy)
-	}
-
 	harnessData := filepath.Join(instance, ".cyber")
 	harness := newToolRoot(filepath.Join(harnessData, "arsenal"), "harness")
 	if st, err := os.Stat(harnessData); err == nil && st.IsDir() {

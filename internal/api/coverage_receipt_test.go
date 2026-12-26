@@ -322,9 +322,9 @@ func manifestReceiptFixture(t *testing.T, members int) (*Server, *store.Store, m
 	for _, k := range keys {
 		membersList = append(membersList, model.CoverageMember{Key: "10.0.0.5|endpoint|" + k})
 	}
-	if _, err := st.SaveGoalDocumentWithManifest(st.GoalRevision(goal.ID), goal.ID, "覆盖 A、B、C 三个接口", "", "", "", "operator", &model.CoverageManifest{
+	if _, _, err := st.SaveGoalCoverage(st.GoalRevision(goal.ID), goal.ID, nil, false, &model.CoverageManifest{
 		Mode: model.CoverageModeAll, Source: "goal-document@v1", Members: membersList,
-	}, true); err != nil {
+	}, true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	e, err := st.AddEvidence(model.Evidence{
@@ -411,7 +411,7 @@ func TestCoverageReceiptManifestExcludedMember(t *testing.T) {
 	}
 	next := *saved.CoverageManifest
 	next.Excluded = []model.CoverageExclusion{{Key: "10.0.0.5|endpoint|/c", Reason: "操作员豁免"}}
-	if _, err := st.SaveGoalDocumentWithManifest(st.GoalRevision(goal.ID), goal.ID, "覆盖 A、B、C 三个接口", "", "", "", "operator", &next, true); err != nil {
+	if _, _, err := st.SaveGoalCoverage(st.GoalRevision(goal.ID), goal.ID, nil, false, &next, true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	r := s.coverageReceipt(goal.ID, []string{factA.ID})
@@ -436,9 +436,9 @@ func TestCoverageReceiptManifestExcludedMember(t *testing.T) {
 
 func TestCoverageReceiptManifestAnySatisfiedWithoutTotal(t *testing.T) {
 	s, st, goal, factA, _ := manifestReceiptFixture(t, 3)
-	if _, err := st.SaveGoalDocumentWithManifest(st.GoalRevision(goal.ID), goal.ID, "覆盖 A、B、C 三个接口", "", "", "", "operator", &model.CoverageManifest{
+	if _, _, err := st.SaveGoalCoverage(st.GoalRevision(goal.ID), goal.ID, nil, false, &model.CoverageManifest{
 		Mode: model.CoverageModeAny, Source: "operator:goal#coverage",
-	}, true); err != nil {
+	}, true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	r := s.coverageReceipt(goal.ID, []string{factA.ID})
@@ -517,7 +517,7 @@ func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveGoalDocumentWithManifest(st.GoalRevision(goal.ID), goal.ID, "覆盖 /web，清单 A、B、C", "", "", "", "operator", &model.CoverageManifest{
+	if _, _, err := st.SaveGoalCoverage(st.GoalRevision(goal.ID), goal.ID, nil, false, &model.CoverageManifest{
 		Mode:   model.CoverageModeAll,
 		Source: "goal-document@v1",
 		Members: []model.CoverageMember{
@@ -525,7 +525,7 @@ func TestCoverageReceiptScopeAndManifestBothWritten(t *testing.T) {
 			{Key: "10.0.0.5|endpoint|/web/b"},
 			{Key: "10.0.0.5|endpoint|/web/c"},
 		},
-	}, true); err != nil {
+	}, true, "", "", "operator"); err != nil {
 		t.Fatal(err)
 	}
 	anon, err := st.AddEvidence(model.Evidence{

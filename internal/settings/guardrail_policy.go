@@ -50,8 +50,8 @@ func guardrailPolicy(doc *yaml.Node) GuardrailPolicyView {
 	view := GuardrailPolicyView{
 		Provider: "none", Mode: "auto", Scope: []string{},
 	}
-	guardrailNode := sectionNode(doc, "guardrail")
-	jevNode := sectionNode(doc, "jev")
+	guardrailNode := mapGet(doc, "guardrail")
+	jevNode := mapGet(doc, "jev")
 	view.JEVConfigured = jevKeyConfigured(jevNode)
 	jevBase := scalar(mapGet(jevNode, "base_url"))
 	u, err := url.Parse(jevBase)

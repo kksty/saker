@@ -40,7 +40,7 @@ func TestHeartbeatWorthwhileAfterProjectDocumentEdit(t *testing.T) {
 		kind  string
 		label string
 	}{
-		{store.DocumentScope, "起点"},
+		{store.DocumentTask, "任务文档"},
 		{store.DocumentConstraints, "内置约束"},
 	} {
 		if _, err := st.SaveDocument(0, tc.kind, "revised "+tc.kind, "operator"); err != nil {
@@ -50,23 +50,30 @@ func TestHeartbeatWorthwhileAfterProjectDocumentEdit(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := st.CommanderAttention()
-		if len(a.Reasons) != 1 || a.Reasons[0].Code != "document_changed" || !strings.Contains(a.Reasons[0].Detail, tc.label) {
-			t.Fatalf("%s edit attention = %+v, want one document_changed naming %s", tc.kind, a.Reasons, tc.label)
+		want := 1
+		if tc.kind == store.DocumentTask {
+			want = 2
+			if len(a.Reasons) != want || a.Reasons[1].Code != "goal_changed" {
+				t.Fatalf("task edit missing synchronized goal change: %+v", a)
+			}
 		}
-		if a.Local != 1 {
-			t.Fatalf("%s edit local events = %d, want the superseded revision only", tc.kind, a.Local)
+		if len(a.Reasons) != want || a.Reasons[0].Code != "document_changed" || !strings.Contains(a.Reasons[0].Detail, tc.label) {
+			t.Fatalf("%s edit attention = %+v, want document_changed naming %s", tc.kind, a.Reasons, tc.label)
+		}
+		if a.Local != want {
+			t.Fatalf("%s edit local events = %d, want only the superseded revisions", tc.kind, a.Local)
 		}
 		if !r.heartbeatWorthwhile() {
 			t.Fatalf("%s edit: the heartbeat found nothing worth a round", tc.kind)
 		}
 		before := calls
 		d := r.Run(context.Background(), "document", false)
-		if calls-before != 1 || d == nil || len(d.Attention) != 1 || d.Attention[0].Code != "document_changed" {
+		if calls-before != 1 || d == nil || len(d.Attention) != want || d.Attention[0].Code != "document_changed" {
 			t.Fatalf("%s edit round: calls=%d decision=%+v", tc.kind, calls-before, d)
 		}
 	}
 
-	if _, err := st.SaveDocument(2, store.DocumentScope, "final "+store.DocumentScope, "operator"); err != nil {
+	if _, err := st.SaveDocument(2, store.DocumentTask, "final "+store.DocumentTask, "operator"); err != nil {
 		t.Fatal(err)
 	}
 	if a := st.CommanderAttention(); len(a.Reasons) != 0 || a.Local != 0 {

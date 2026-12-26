@@ -74,12 +74,11 @@ jev:
 			},
 		},
 		"invalid top-level error policy for jev": {
-			sections: `extensions:
-  guardrail:
-    provider: jev
-    on_error: allow
-  jev:
-    api_key: jev-secret
+			sections: `guardrail:
+  provider: jev
+  on_error: allow
+jev:
+  api_key: jev-secret
 `,
 			check: func(t *testing.T, got settingsGuardrailJSON) {
 				if got.Guardrail.Configured || got.Guardrail.Provider != "jev" || got.Guardrail.Reason == "" || !got.Guardrail.JEVConfigured {
@@ -88,14 +87,13 @@ jev:
 			},
 		},
 		"llm shadow": {
-			sections: `extensions:
-  guardrail:
-    provider: llm
-    shadow: true
-    llm:
-      base_url: http://judge.test/v1
-      model: judge-small
-      api_key: judge-secret
+			sections: `guardrail:
+  provider: llm
+  shadow: true
+  llm:
+    base_url: http://judge.test/v1
+    model: judge-small
+    api_key: judge-secret
 `,
 			check: func(t *testing.T, got settingsGuardrailJSON) {
 				if !got.Guardrail.Configured || !got.Guardrail.Shadow || !got.Guardrail.LLM.Configured || got.Guardrail.LLM.Model != "judge-small" {
@@ -104,17 +102,16 @@ jev:
 			},
 		},
 		"hybrid safe scope": {
-			sections: `extensions:
-  guardrail:
-    provider: hybrid
-    mode: safe
-    scope: [bash, subagent]
-    allow_prefixes: ["git status"]
-    llm:
-      base_url: http://judge.test/v1
-      model: judge-small
-  jev:
-    api_key: jev-secret
+			sections: `guardrail:
+  provider: hybrid
+  mode: safe
+  scope: [bash, subagent]
+  allow_prefixes: ["git status"]
+  llm:
+    base_url: http://judge.test/v1
+    model: judge-small
+jev:
+  api_key: jev-secret
 `,
 			check: func(t *testing.T, got settingsGuardrailJSON) {
 				if !got.Guardrail.Configured || got.Guardrail.Mode != "safe" || got.Guardrail.AllowPrefixesCount != 1 ||
@@ -124,9 +121,8 @@ jev:
 			},
 		},
 		"invalid provider": {
-			sections: `extensions:
-  guardrail:
-    provider: magic
+			sections: `guardrail:
+  provider: magic
 `,
 			check: func(t *testing.T, got settingsGuardrailJSON) {
 				if got.Guardrail.Configured || got.Guardrail.Reason == "" {

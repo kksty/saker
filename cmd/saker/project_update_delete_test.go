@@ -78,7 +78,7 @@ func TestConcurrentSettingsUpdateAndDeleteNeverPanic(t *testing.T) {
 				}
 			}()
 			rec := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodPut, "/api/projects/"+p.ID, strings.NewReader(`{"reviews_disabled":false}`))
+			r := httptest.NewRequest(http.MethodPut, "/api/projects/"+p.ID, strings.NewReader(`{"max_runs":2}`))
 			h.updateProject(rec, r, p.ID)
 			putCode, putBody = rec.Code, rec.Body.String()
 		}()
@@ -135,7 +135,7 @@ func TestSettingsUpdateWhileDeleteRunsReportsBusy(t *testing.T) {
 	go func() {
 		rec := httptest.NewRecorder()
 		h.updateProject(rec, httptest.NewRequest(http.MethodPut,
-			"/api/projects/"+p.ID, strings.NewReader(`{"reviews_disabled":false}`)), p.ID)
+			"/api/projects/"+p.ID, strings.NewReader(`{"max_runs":2}`)), p.ID)
 		done <- answer{code: rec.Code, body: rec.Body.String()}
 	}()
 
@@ -167,7 +167,7 @@ func TestSettingsUpdateAfterDeleteIs404(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	h.updateProject(rec, httptest.NewRequest(http.MethodPut,
-		"/api/projects/"+p.ID, strings.NewReader(`{"reviews_disabled":false}`)), p.ID)
+		"/api/projects/"+p.ID, strings.NewReader(`{"max_runs":2}`)), p.ID)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("update of a deleted project = %d %s, want 404", rec.Code, rec.Body.String())
 	}

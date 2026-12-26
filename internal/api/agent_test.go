@@ -138,6 +138,9 @@ func (f *agentFixture) makeLive(t *testing.T) model.Run {
 	if err := os.WriteFile(filepath.Join(dir, "aop-session.json"), []byte(marker), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := aopexec.BindSession(filepath.Dir(dir), run.ID, "s_target"); err != nil {
+		t.Fatal(err)
+	}
 	return run
 }
 
@@ -429,7 +432,11 @@ func TestParticipantsNameTheDeliverableAddresses(t *testing.T) {
 		t.Fatalf("unauthorized row: session %q address %q, want only the address", rows[string(target)].Session, rows[string(target)].Address)
 	}
 
-	if _, err := f.p.Store.AddRun(model.Run{Purpose: "commander", Node: "local"}); err != nil {
+	cmd, err := f.p.Store.AddRun(model.Run{Purpose: "commander", Node: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := aopexec.BindSession(f.srv.CommanderDir(), cmd.ID, "s_commander"); err != nil {
 		t.Fatal(err)
 	}
 	if err := aopexec.WriteSession(f.srv.CommanderDir(), aopexec.SessionInfo{Session: "s_commander"}); err != nil {

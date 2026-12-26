@@ -27,7 +27,7 @@ type usageBucket struct {
 type usageTally struct {
 	runs, calls, input, output, total        int
 	unknownRuns, missingUsage, missingTotals int
-	legacyTotalRuns                          int
+	totalOnlyRuns                            int
 	inputKnown, outputKnown                  bool
 	totalKnown                               bool
 	callsKnown                               bool
@@ -47,7 +47,7 @@ func (t *usageTally) addRun(run model.Run) {
 	}
 	t.unknownRuns++
 	if run.Tokens > 0 {
-		t.legacyTotalRuns++
+		t.totalOnlyRuns++
 		t.total += run.Tokens
 		t.totalKnown = true
 	}
@@ -170,12 +170,12 @@ func (s *Server) projectUsageBreakdown() usageBreakdownView {
 		commander.markEmptyMeasured()
 		direction.markEmptyMeasured()
 		support.markEmptyMeasured()
-		legacy := commander.legacyTotalRuns + direction.legacyTotalRuns + support.legacyTotalRuns
-		if legacy > 0 {
+		totalOnly := commander.totalOnlyRuns + direction.totalOnlyRuns + support.totalOnlyRuns
+		if totalOnly > 0 {
 			view.Unavailable = append(view.Unavailable, fmt.Sprintf(
-				"%d 个旧 run 仅有 token 总数，输入、输出和调用数未知", legacy))
+				"%d 次运行只记录了 token 总数，输入与输出明细未知", totalOnly))
 		}
-		if unknown := commander.unknownRuns + direction.unknownRuns + support.unknownRuns - legacy; unknown > 0 {
+		if unknown := commander.unknownRuns + direction.unknownRuns + support.unknownRuns - totalOnly; unknown > 0 {
 			view.Unavailable = append(view.Unavailable, fmt.Sprintf(
 				"%d 个 run 没有上报 usage：token 未知", unknown))
 		}

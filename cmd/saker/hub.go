@@ -187,21 +187,13 @@ func (h *hub) attachBoot(p *project.Project) *kit {
 			k.srv.ResumeAfterRestart()
 		}
 	}
-	k.srv.MigrateLegacyCompletionStandby()
 	return k
 }
 
-const (
-	pauseKindCompletionStandby = project.PauseKindCompletionStandby
-	pauseKindCommanderStandby  = project.PauseKindCommanderStandby
-)
-
 func pauseKindReason(kind string) string {
 	switch kind {
-	case pauseKindCommanderStandby:
+	case project.PauseKindCommanderStandby:
 		return "指挥官请求停止项目：操作员确认后点「继续项目」"
-	case pauseKindCompletionStandby:
-		return "旧完成待命：目标已完成；没有待办时会迁移为完成空闲"
 	case project.PauseKindRestart:
 		return "控制面重启：对账后自动恢复；若仍暂停，确认现场后点「继续项目」"
 	case project.PauseKindNotStarted:
@@ -225,7 +217,6 @@ func (h *hub) attach(p *project.Project) *kit {
 	if paused {
 		k.srv.RestorePauseKind(kind)
 	}
-	k.srv.MigrateLegacyCompletionStandby()
 	return k
 }
 
@@ -412,9 +403,6 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 		if srv.Lifecycle != nil {
 			r.Capacity = srv.Lifecycle.ProjectCapacity
 			r.InstanceCapacity = srv.Lifecycle.InstanceCapacity
-		}
-		r.Settled = func() {
-			srv.CompletionIdle()
 		}
 		r.OnWake = func(reasons []string, heartbeat bool, promptBytes int) {
 			if srv.Metrics != nil {
@@ -1390,7 +1378,7 @@ func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, ma
 		}
 	}
 	if task := req.taskText(); task != "" {
-		if _, err := p.Store.SaveTaskDocument(0, task, collab.OperatorID); err != nil {
+		if _, err := p.Store.SaveDocument(0, store.DocumentTask, task, collab.OperatorID); err != nil {
 			return fmt.Errorf("task: %w", err)
 		}
 		if target := strings.TrimSpace(req.QuantifiedTarget); target != "" {
@@ -1636,24 +1624,13 @@ func (h *hub) importProject(w http.ResponseWriter, r *http.Request) {
 
 func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
-		Scope         *string         `json:"scope"`
-		Description   *string         `json:"description"`
-		MaxRuns       json.RawMessage `json:"max_runs"`
-		RoundTimeout  *string         `json:"round_timeout"`
-		WorkerProfile *string         `json:"worker_profile"`
-		StrongProfile *string         `json:"strong_profile"`
-		VerifyAuto    json.RawMessage `json:"verify_auto"`
+		MaxRuns      json.RawMessage `json:"max_runs"`
+		RoundTimeout *string         `json:"round_timeout"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
-		return
-	}
-	if req.WorkerProfile != nil || req.StrongProfile != nil {
-		writeJSON(w, 400, map[string]any{"error": "模型选择由外部网关管理，请移除 worker_profile/strong_profile"})
-		return
-	}
-	if len(req.VerifyAuto) > 0 {
-		writeJSON(w, 400, map[string]any{"error": "verify_auto 已废弃：没有这个设置；请移除该字段"})
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || (req.MaxRuns == nil && req.RoundTimeout == nil) || dec.Decode(new(json.RawMessage)) != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请提交单个项目设置对象，仅填写支持的字段"})
 		return
 	}
 	p := h.mgr.Get(id)
@@ -1675,13 +1652,6 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-	}
-	if req.Scope != nil || req.Description != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": "任务文档与内置约束只能通过 PUT /api/documents/task 和 /api/documents/constraints 修改（带 revision）；这里不再接受 scope/description 字段",
-			"code":  "document_write_moved",
-		})
-		return
 	}
 	unlock, locked := p.TryLockLifecycle()
 	if !locked {

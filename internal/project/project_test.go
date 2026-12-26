@@ -1,7 +1,6 @@
 package project
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -117,15 +116,15 @@ func TestPauseKindPersistsAcrossRestartAndPlainPause(t *testing.T) {
 	if p.IsPaused() || p.PauseKindOf() != "" {
 		t.Fatalf("resume left paused=%v kind=%q", p.IsPaused(), p.PauseKindOf())
 	}
-	if err := p.SetPausedWithKind(true, "completion_standby"); err != nil {
+	if err := p.SetPausedWithKind(true, "manual_pause"); err != nil {
 		t.Fatal(err)
 	}
 	m, err = Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k := m.Get(p.ID).PauseKindOf(); k != "completion_standby" {
-		t.Fatalf("explicit cause after reopen = %q, want completion_standby", k)
+	if k := m.Get(p.ID).PauseKindOf(); k != "manual_pause" {
+		t.Fatalf("explicit cause after reopen = %q, want manual_pause", k)
 	}
 }
 
@@ -252,65 +251,6 @@ func TestMaxRunsOverridePersists(t *testing.T) {
 	}
 }
 
-func TestLegacyVerifyAutoManifestIsParsedAndIgnored(t *testing.T) {
-	root := t.TempDir()
-	m, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := m.Create("Acme", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(p.Dir, ManifestFile)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest map[string]any
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
-	manifest["verify_auto"] = true
-	edited, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, edited, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Store.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	reopened, err := Open(root)
-	if err != nil {
-		t.Fatalf("a manifest with the retired verify_auto must still load: %v", err)
-	}
-	got := reopened.Get(p.ID)
-	if got == nil {
-		t.Fatal("project disappeared after reload")
-	}
-	if got.VerifyAuto == nil || !*got.VerifyAuto {
-		t.Fatalf("retired verify_auto did not survive the reload: %+v", got.VerifyAuto)
-	}
-
-	if err := reopened.SetScope(p.ID, "still here"); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved map[string]any
-	if err := json.Unmarshal(after, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if saved["verify_auto"] != true {
-		t.Fatalf("legacy verify_auto was rewritten by an unrelated save: %v", saved["verify_auto"])
-	}
-}
-
 func TestCreateDedupesIDs(t *testing.T) {
 	m, err := Open(t.TempDir())
 	if err != nil {
@@ -425,58 +365,5 @@ func TestOpenSkipsProjectWithoutSQLiteWithoutCreatingEmptyLedger(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != string(original) {
 		t.Fatal("old project changed")
-	}
-}
-
-func TestManifestHasNoPremisePolicyKey(t *testing.T) {
-	root := t.TempDir()
-	m, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := m.Create("policy-free", "acme.example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(p.Dir, ManifestFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest map[string]any
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := manifest["premise_policy"]; ok {
-		t.Fatalf("a fresh manifest still writes premise_policy: %v", manifest)
-	}
-	manifest["premise_policy"] = "verified_only"
-	legacy, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(p.Dir, ManifestFile)
-	if err := os.WriteFile(path, legacy, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(root)
-	if err != nil {
-		t.Fatalf("a legacy manifest must still load: %v", err)
-	}
-	if reopened.Get(p.ID) == nil {
-		t.Fatal("legacy project was not loaded")
-	}
-	if err := reopened.SetScope(p.ID, "still here"); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved map[string]any
-	if err := json.Unmarshal(after, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := saved["premise_policy"]; ok {
-		t.Fatalf("the save rewrote premise_policy instead of dropping it: %v", saved)
 	}
 }

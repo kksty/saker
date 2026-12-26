@@ -13,24 +13,22 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kksty/saker/internal/completion"
 	"github.com/kksty/saker/internal/store"
 )
 
 const ManifestFile = "project.json"
 
 const (
-	PauseKindManualPause       = "manual_pause"
-	PauseKindCompletionStandby = "completion_standby"
-	PauseKindCommanderStandby  = "commander_standby"
-	PauseKindRestart           = "restart_pause"
-	PauseKindNotStarted        = "not_started"
+	PauseKindManualPause      = "manual_pause"
+	PauseKindCommanderStandby = "commander_standby"
+	PauseKindRestart          = "restart_pause"
+	PauseKindNotStarted       = "not_started"
 )
 
 type Manifest struct {
 	ID              string      `json:"id"`
 	Name            string      `json:"name"`
-	Kind            string      `json:"kind,omitempty"`
+	Kind            string      `json:"kind"`
 	Scope           string      `json:"scope,omitempty"`
 	Description     string      `json:"description,omitempty"`
 	Created         time.Time   `json:"created"`
@@ -38,13 +36,10 @@ type Manifest struct {
 	Paused          bool        `json:"paused,omitempty"`
 	PauseKind       string      `json:"pause_kind,omitempty"`
 	MaxRuns         *int        `json:"max_runs,omitempty"`
-	VerifyAuto      *bool       `json:"verify_auto,omitempty"`
 	RoundTimeout    string      `json:"round_timeout,omitempty"`
 	Nodes           []string    `json:"nodes,omitempty"`
 	DefaultNode     string      `json:"default_node,omitempty"`
 	NodesConfigured bool        `json:"nodes_configured,omitempty"`
-	WorkerProfile   string      `json:"worker_profile,omitempty"`
-	StrongProfile   string      `json:"strong_profile,omitempty"`
 	PeerPolicy      *PeerPolicy `json:"peer_policy,omitempty"`
 }
 
@@ -108,11 +103,6 @@ func (p *Project) TaskText() string {
 		if doc, ok := p.Store.Document(store.DocumentTask); ok {
 			return strings.TrimSpace(doc.Text)
 		}
-		for _, doc := range p.Store.Documents() {
-			if doc.Kind == store.DocumentScope && strings.TrimSpace(doc.Text) != "" {
-				return strings.TrimSpace(doc.Text)
-			}
-		}
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -149,20 +139,6 @@ func (p *Project) PauseKindOf() string {
 	return p.PauseKind
 }
 
-func (p *Project) legacyCompletionIdle() bool {
-	if p == nil || p.Store == nil {
-		return false
-	}
-	return completion.WorkFinished(p.Store.Goals(), p.Store.ListIntents())
-}
-
-func (p *Project) migrateLegacyCompletionStandby() error {
-	if p == nil || p.Store == nil || !p.IsPaused() || p.PauseKindOf() != PauseKindCompletionStandby || !p.legacyCompletionIdle() {
-		return nil
-	}
-	return p.SetPausedWithKind(false, "")
-}
-
 func (p *Project) DescriptionText() string {
 	if p.Store != nil {
 		if doc, ok := p.Store.Document(store.DocumentConstraints); ok {
@@ -183,7 +159,7 @@ func (p *Project) BriefRevisedAt() time.Time {
 	p.mu.RUnlock()
 	if p.Store != nil {
 		for _, doc := range p.Store.Documents() {
-			if (doc.Kind == store.DocumentTask || doc.Kind == store.DocumentScope || doc.Kind == store.DocumentConstraints) && doc.UpdatedAt.After(revision) {
+			if (doc.Kind == store.DocumentTask || doc.Kind == store.DocumentConstraints) && doc.UpdatedAt.After(revision) {
 				revision = doc.UpdatedAt
 			}
 		}
@@ -399,6 +375,23 @@ func openLedger(path string, pooled bool) (*store.Store, error) {
 	return store.OpenSQLite(path)
 }
 
+func ParseManifest(raw []byte) (Manifest, error) {
+	var m *Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return Manifest{}, fmt.Errorf("项目清单不是合法 JSON：%w", err)
+	}
+	if m == nil {
+		return Manifest{}, errors.New("project.json 必须是 JSON 对象")
+	}
+	if m.Kind != KindPentest {
+		return Manifest{}, fmt.Errorf("项目类型无效：仅支持 %s（收到 %q）", KindPentest, m.Kind)
+	}
+	if m.Created.IsZero() {
+		return Manifest{}, errors.New("项目清单缺少创建时间")
+	}
+	return *m, nil
+}
+
 func load(root, dir string, pooled bool) (*Project, error) {
 	d := filepath.Join(root, dir)
 	if _, err := os.Stat(filepath.Join(d, "ledger.sqlite")); err != nil {
@@ -406,44 +399,25 @@ func load(root, dir string, pooled bool) (*Project, error) {
 	}
 	p := &Project{Dir: d, CaseDir: filepath.Join(d, "cases")}
 	raw, err := os.ReadFile(filepath.Join(d, ManifestFile))
-	switch {
-	case err == nil:
-		if uerr := json.Unmarshal(raw, &p.Manifest); uerr != nil {
-			return nil, fmt.Errorf("parse %s: %w", d, uerr)
-		}
-	case os.IsNotExist(err):
-		return nil, fmt.Errorf("project %s 缺少 %s：目录不完整（创建或写清单失败留下的），不会自动补写；从备份恢复清单或删除该目录", dir, ManifestFile)
-	default:
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("project %s 缺少 %s：目录不完整，请从备份恢复清单", dir, ManifestFile)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("读取 %s：%w", filepath.Join(d, ManifestFile), err)
 	}
-	if kind, reason := NormalizeKind(p.Kind); reason != "" {
-		return nil, fmt.Errorf("project %s: %s", dir, reason)
-	} else {
-		p.Kind = kind
+	p.Manifest, err = ParseManifest(raw)
+	if err != nil {
+		return nil, fmt.Errorf("project %s: %w", dir, err)
 	}
 	p.ID = dir
 	if p.Name == "" {
 		p.Name = p.ID
-	}
-	if p.Created.IsZero() {
-		if info, err := os.Stat(filepath.Join(d, "ledger.sqlite")); err == nil {
-			p.Created = info.ModTime()
-		} else {
-			p.Created = time.Now()
-		}
 	}
 	st, err := openLedger(p.LedgerPath(), pooled)
 	if err != nil {
 		return nil, err
 	}
 	p.Store = st
-	if err := st.MigrateLegacyTaskDocument(p.Scope, "operator"); err != nil {
-		_ = st.Close()
-		return nil, fmt.Errorf("合并旧任务文档：%w", err)
-	}
-	if err := p.migrateLegacyCompletionStandby(); err != nil {
-		log.Printf("project %s: 旧完成待命迁移为完成空闲失败：%v", p.ID, err)
-	}
 	if err := os.MkdirAll(p.CaseDir, 0o755); err != nil {
 		_ = st.Close()
 		return nil, err

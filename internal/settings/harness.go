@@ -39,6 +39,11 @@ func readHarnessModel(path string) (Model, string, error) {
 		return Model{}, "", fmt.Errorf("解析 %s：%w", path, err)
 	}
 	doc := documentRoot(&root)
+	if doc != nil {
+		if err := validateRootDocument(doc); err != nil {
+			return Model{}, "", err
+		}
+	}
 	llm := mapGet(doc, "llm")
 
 	active := strings.TrimSpace(scalar(mapGet(llm, "active_profile")))
@@ -131,11 +136,14 @@ func writeHarnessModel(path string, m Model) error {
 		return err
 	}
 	doc := documentRoot(&root)
-	if doc == nil || doc.Kind != yaml.MappingNode {
+	if doc == nil {
 		root = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 		doc = documentRoot(&root)
 	}
 
+	if err := validateRootDocument(doc); err != nil {
+		return err
+	}
 	llm := ensureMapping(doc, "llm")
 	providers := ensureSequence(llm, "providers")
 

@@ -23,10 +23,9 @@ func productStore(t *testing.T) (*Store, string) {
           base_url: http://gateway.test/v1
           model: route
           api_key: gateway-key
-extensions:
-    guardrail:
-        provider: jev
-        mode: auto
+guardrail:
+    provider: jev
+    mode: auto
 `
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -405,40 +404,6 @@ func TestCheckModelOnlineKeepsHostVerdictWithProtoJSONLatency(t *testing.T) {
 	}
 	if !strings.Contains(probe.Error, "invalid key") {
 		t.Fatalf("host error lost: %q", probe.Error)
-	}
-}
-
-func TestProductReadsLegacyExtensionsEnvelope(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "cyber.yaml")
-	body := `llm:
-    base_url: http://gateway.test/v1
-    model: route
-    api_key: gateway-key
-extensions:
-    mcp:
-        mcpServers:
-            ida:
-                command: idalib-mcp
-    search:
-        tavily_keys: legacy-key
-`
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	st, err := LoadAt(filepath.Join(dir, "settings.json"), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	product, err := st.Product()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := product.MCPServers["ida"]; got.Command != "idalib-mcp" {
-		t.Fatalf("legacy mcp = %+v", got)
-	}
-	if product.SearchKeys != "legacy-key" {
-		t.Fatalf("legacy search keys = %q", product.SearchKeys)
 	}
 }
 

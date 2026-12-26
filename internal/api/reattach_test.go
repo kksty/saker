@@ -49,13 +49,16 @@ func trackedRunFixture(t *testing.T) (*Server, *store.Store, model.Intent, model
 	return s, st, in, run, filepath.Join(s.CaseRoot, in.ID)
 }
 
-func writeTrackedSession(t *testing.T, workDir, session, turn string) {
+func writeTrackedSession(t *testing.T, workDir, runID, session, turn string) {
 	t.Helper()
-	writeTrackedSessionAt(t, workDir, session, turn, "")
+	writeTrackedSessionAt(t, workDir, runID, session, turn, "")
 }
 
-func writeTrackedSessionAt(t *testing.T, workDir, session, turn, cursor string) {
+func writeTrackedSessionAt(t *testing.T, workDir, runID, session, turn, cursor string) {
 	t.Helper()
+	if err := aopexec.BindSession(workDir, runID, session); err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(workDir, ".saker")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -94,7 +97,7 @@ func assertNoRunningRuns(t *testing.T, st *store.Store) {
 
 func TestRecoverSettlesAFinishedTrackedRunFromTheHostTimeline(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 
 	probes := 0
 	s.ReplayTrackedSession = func(_ context.Context, loc aopexec.SessionInfo) (executor.Result, bool, string, error) {
@@ -148,7 +151,7 @@ func TestRecoverSettlesAFinishedTrackedRunFromTheHostTimeline(t *testing.T) {
 
 func TestRecoverDoesNotAdoptAnOldMarkerBeforeTheNewRunBoundASession(t *testing.T) {
 	s, st, _, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-old", "turn-old")
+	writeTrackedSession(t, workDir, run.ID, "sess-old", "turn-old")
 	if err := aopexec.BindSession(workDir, run.ID, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +175,7 @@ func TestRecoverDoesNotAdoptAnOldMarkerBeforeTheNewRunBoundASession(t *testing.T
 
 func TestRecoverSettlesAFailedTrackedRunFromTheHostTimeline(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{
@@ -202,7 +205,7 @@ func TestRecoverSettlesAFailedTrackedRunFromTheHostTimeline(t *testing.T) {
 
 func TestRecoverSettlesAHostCanceledTrackedRunAsCanceled(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{StopReason: "canceled"}, true, "", nil
@@ -223,7 +226,7 @@ func TestRecoverSettlesAHostCanceledTrackedRunAsCanceled(t *testing.T) {
 
 func TestRecoverLeavesUnfinishedTrackedRunToTheCrashSweep(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 
 	probes := 0
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
@@ -253,7 +256,7 @@ func TestRecoverLeavesUnfinishedTrackedRunToTheCrashSweep(t *testing.T) {
 
 func TestRecoverKeepsRunningWhenTheProbeFails(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{}, false, "", errors.New("host unreachable")
@@ -275,7 +278,7 @@ func TestRecoverKeepsRunningWhenTheProbeFails(t *testing.T) {
 
 func TestRecoverDoesNotSettleOverAStopThatLandedWhileRunning(t *testing.T) {
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	if _, err := st.UpdateIntent(in.ID, func(i *model.Intent) {
 		i.StoppedBy = model.StopActorOperator
 		i.StoppedReason = "操作员停放"
@@ -418,7 +421,7 @@ func TestRecoverDoesNotProbeRowsWithoutATrackedSession(t *testing.T) {
 func TestRecoverAdoptsARunningTurnAndSettlesItsTerminal(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	var calls atomic.Int32
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		if calls.Add(1) == 1 {
@@ -463,7 +466,7 @@ func TestRecoverAdoptsARunningTurnAndSettlesItsTerminal(t *testing.T) {
 func TestAdoptedRunSettlesCanceledWhenTheOperatorStopsIt(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	probed := make(chan struct{})
 	var once sync.Once
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
@@ -504,7 +507,7 @@ func TestAdoptedRunSettlesCanceledWhenTheOperatorStopsIt(t *testing.T) {
 func TestRecoveringAgainLeavesAnAdoptedRunAlone(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
@@ -536,7 +539,7 @@ func TestRecoveringAgainLeavesAnAdoptedRunAlone(t *testing.T) {
 func TestAdoptedRunSettlesCanceledOnProjectPause(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	probed := make(chan struct{})
 	var once sync.Once
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
@@ -574,7 +577,7 @@ func TestAdoptedRunSettlesCanceledOnProjectPause(t *testing.T) {
 func TestAdoptedRunGivesUpAfterRepeatedProbeFailures(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	var calls atomic.Int32
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		if calls.Add(1) == 1 {
@@ -612,7 +615,7 @@ func TestAdoptedRunSettlesCanceledWhenTheTurnTimeoutExpires(t *testing.T) {
 	shortenReattachPolling(t, 5*time.Millisecond)
 	s, st, in, run, workDir := trackedRunFixture(t)
 	s.Timeout = 40 * time.Millisecond
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
@@ -645,7 +648,7 @@ func TestAdoptedRunSettlesCanceledWhenTheTurnTimeoutExpires(t *testing.T) {
 func TestAdoptedRunIsStoppedByTheIdleWatchdog(t *testing.T) {
 	shortenReattachPolling(t, time.Hour)
 	s, st, in, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		return executor.Result{Events: 1}, false, "c1", nil
 	}
@@ -684,7 +687,7 @@ func TestRecoverDoesNotAdoptATurnItCannotFollow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			shortenReattachPolling(t, 5*time.Millisecond)
 			s, st, in, run, workDir := trackedRunFixture(t)
-			writeTrackedSession(t, workDir, "sess-1", tc.turn)
+			writeTrackedSession(t, workDir, run.ID, "sess-1", tc.turn)
 			var calls atomic.Int32
 			s.ReplayTrackedSession = func(context.Context, aopexec.SessionInfo) (executor.Result, bool, string, error) {
 				calls.Add(1)
@@ -716,7 +719,7 @@ func TestRecoverDoesNotAdoptATurnItCannotFollow(t *testing.T) {
 
 func TestRecoverRereadsFromTheStartWhenTheCursorIsPastTheTerminal(t *testing.T) {
 	s, st, _, run, workDir := trackedRunFixture(t)
-	writeTrackedSessionAt(t, workDir, "sess-1", "turn-1", "c9")
+	writeTrackedSessionAt(t, workDir, run.ID, "sess-1", "turn-1", "c9")
 	var calls atomic.Int32
 	s.ReplayTrackedSession = func(_ context.Context, loc aopexec.SessionInfo) (executor.Result, bool, string, error) {
 		calls.Add(1)
@@ -817,7 +820,7 @@ func stopTurnHost(t *testing.T, timeline []*pb.Event) (endpoint string, requests
 func TestAdoptedRunCancelsTheHostTurnWhenStopped(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	endpoint, requests, _ := stopTurnHost(t, nil)
 	s.Exec = probeHostExec{
 		Executor: &aopexec.Executor{BaseURL: endpoint, Token: "token", Agent: "local"},
@@ -856,7 +859,7 @@ func TestAdoptedRunCancelsTheHostTurnWhenStopped(t *testing.T) {
 func TestAdoptedRunStopEndsTheSubagentsTheSessionStillRuns(t *testing.T) {
 	shortenReattachPolling(t, 10*time.Millisecond)
 	s, st, _, run, workDir := trackedRunFixture(t)
-	writeTrackedSession(t, workDir, "sess-1", "turn-1")
+	writeTrackedSession(t, workDir, run.ID, "sess-1", "turn-1")
 	timeline := []*pb.Event{
 		{SessionId: "sess-1", TurnId: "turn-old", Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Id: "call-working", Name: "subagent", Kind: "subagent"}}},
 		{SessionId: "child-working", Payload: &pb.Event_SessionStarted{SessionStarted: &pb.SessionStarted{ParentSessionId: "sess-1", ParentToolCallId: "call-working"}}},

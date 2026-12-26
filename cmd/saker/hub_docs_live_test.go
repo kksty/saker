@@ -37,14 +37,14 @@ func TestDocumentSaveReachesTheNextCommanderRound(t *testing.T) {
 	}
 
 	round()
-	doc, err := p.Store.SaveDocument(0, store.DocumentScope, "只测 10.0.0.0/24", collab.OperatorID)
+	doc, err := p.Store.SaveDocument(0, store.DocumentTask, "只测 10.0.0.0/24", collab.OperatorID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Store.SaveDocument(0, store.DocumentScope, "冲突的旧编辑", collab.OperatorID); !errors.Is(err, store.ErrDocumentConflict) {
+	if _, err := p.Store.SaveDocument(0, store.DocumentTask, "冲突的旧编辑", collab.OperatorID); !errors.Is(err, store.ErrDocumentConflict) {
 		t.Fatalf("stale save = %v, want ErrDocumentConflict", err)
 	}
-	same, err := p.Store.SaveDocument(doc.Revision, store.DocumentScope, "只测 10.0.0.0/24", collab.OperatorID)
+	same, err := p.Store.SaveDocument(doc.Revision, store.DocumentTask, "只测 10.0.0.0/24", collab.OperatorID)
 	if err != nil {
 		t.Fatalf("unchanged save: %v", err)
 	}

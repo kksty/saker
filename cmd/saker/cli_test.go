@@ -327,9 +327,25 @@ func cliFocusFixture(t *testing.T) string {
 	return string(b)
 }
 
+func cliMarshalFactsPage(t *testing.T, page retrieval.FactPage) []byte {
+	t.Helper()
+	rows := make([]any, 0, len(page.Facts))
+	for _, f := range page.Facts {
+		rows = append(rows, factResponse(f))
+	}
+	b, err := json.Marshal(struct {
+		retrieval.PageInfo
+		Facts []any `json:"facts"`
+	}{page.PageInfo, rows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func cliFactsFixture(t *testing.T) string {
 	t.Helper()
-	fixture := retrieval.FactPage{
+	return string(cliMarshalFactsPage(t, retrieval.FactPage{
 		Facts: []model.Fact{{
 			ID: "f_1", Kind: "vuln", IntentID: "in_1", Title: "ThinkPHP RCE",
 			Summary: "命令执行", ClaimVersion: 2, DeclaredConfidence: "observed", Origin: "declared",
@@ -339,12 +355,7 @@ func cliFactsFixture(t *testing.T) string {
 			HasMore: true, NextCursor: "cur-facts-1", Total: 7,
 			Version: store.ReadVersion{Epoch: "ep", Seq: 9},
 		},
-	}
-	b, err := json.Marshal(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
+	}))
 }
 
 func cliFactFixture(id, title string) string {
@@ -959,10 +970,7 @@ func TestCLIFactsSummaryTruncated(t *testing.T) {
 		},
 		PageInfo: retrieval.PageInfo{Total: 4, Version: store.ReadVersion{Epoch: "ep", Seq: 4}},
 	}
-	b, err := json.Marshal(page)
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := cliMarshalFactsPage(t, page)
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/facts"): string(b)})
 	out, errOut, code := runCLITest(t, srv, "facts")
 	if code != 0 {
@@ -1026,12 +1034,8 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 		"id": "f_plain", "kind": "vuln", "intent_id": "in_1", "claim_version": 4,
 		"evidence": 0,
 	}
-	legacy := map[string]any{
-		"id": "f_legacy", "kind": "vuln", "intent_id": "in_1", "claim_version": 5,
-		"pending_evidence": []string{"raw/legacy.txt"},
-	}
 	withheld := map[string]any{
-		"id": "f_withdrawn", "kind": "vuln",
+		"id": "f_withdrawn", "kind": "vuln", "withdrawn": true,
 		"title": "OLD-TITLE", "summary": "OLD-SUMMARY", "doc": "OLD-DOC",
 		"evidence_ids":     []string{"e_old"},
 		"pending_evidence": []string{"raw/old.txt"},
@@ -1039,8 +1043,8 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 		"withheld":         map[string]any{"reason": model.WithheldWithdrawn, "note": "本次读取未展示正文：该记录已撤回"},
 	}
 	payload, err := json.Marshal(map[string]any{
-		"facts":            []any{pending, mixed, settled, plain, legacy, withheld},
-		"total":            6,
+		"facts":            []any{pending, mixed, settled, plain, withheld},
+		"total":            5,
 		"snapshot_version": map[string]any{"epoch": "ep", "seq": 6},
 	})
 	if err != nil {
@@ -1084,12 +1088,6 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 		cliHasField(plainRow, "evidence_incomplete") {
 		t.Fatalf("no-evidence row = %q", plainRow)
 	}
-	legacyRow := cliFindLine(t, out, "type=fact\tid=f_legacy")
-	if cliFieldValue(legacyRow, "evidence") != "0" || cliFieldValue(legacyRow, "declared_evidence") != "1" ||
-		cliFieldValue(legacyRow, "evidence_incomplete") != "true" ||
-		!strings.Contains(cliFieldValue(legacyRow, "evidence_note"), "可能尚未收口或保全未成功") {
-		t.Fatalf("legacy pending wire row = %q", legacyRow)
-	}
 	withheldRow := cliFindLine(t, out, "type=fact\tid=f_withdrawn")
 	if !strings.Contains(withheldRow, "withheld=true") || !strings.Contains(withheldRow, "withdrawn=true") {
 		t.Fatalf("withheld row lost its placeholder state: %q", withheldRow)
@@ -1100,7 +1098,7 @@ func TestCLIFactsDeclaredEvidenceVisibility(t *testing.T) {
 		}
 	}
 	for _, leaked := range []string{
-		"raw/secret-proof.txt", "raw/second.txt", "raw/more.txt", "raw/a.txt", "raw/b.txt", "raw/legacy.txt", "raw/old.txt",
+		"raw/secret-proof.txt", "raw/second.txt", "raw/more.txt", "raw/a.txt", "raw/b.txt", "raw/old.txt",
 		"OLD-TITLE", "OLD-SUMMARY", "OLD-DOC", "e_old",
 	} {
 		if strings.Contains(out, leaked) {

@@ -70,18 +70,17 @@ func TestProjectActionsMetGoalWithPendingWork(t *testing.T) {
 	if _, err := s.Store.CreateIntent(model.Intent{Title: "继续验证影响面"}); err != nil {
 		t.Fatal(err)
 	}
-	s.AutoPause("目标已完成：项目自动暂停")
 
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
-	if acts.State.Kind != pauseKindCompletionStandby || !acts.State.Paused {
-		t.Fatalf("state = %+v, want a completion stand-by", acts.State)
+	if acts.State.Paused || acts.Facts.CompletionIdle {
+		t.Fatalf("pending work reported as paused or idle: %+v", acts)
 	}
 	if acts.Facts.GoalsTotal != 1 || acts.Facts.GoalsOpen != 0 || acts.Facts.Pending != 1 {
 		t.Fatalf("facts = %+v, want 1 goal met and 1 pending direction", acts.Facts)
 	}
 	resume := actionByID(t, acts, actionResume)
-	if !resume.Enabled || resume.ReasonCode != reasonPausedCompletion {
-		t.Fatalf("resume = %+v, want an enabled completion resume", resume)
+	if resume.Enabled || resume.ReasonCode != reasonAlreadyRunning {
+		t.Fatalf("resume = %+v, want disabled for active project", resume)
 	}
 	found := false
 	for _, n := range acts.Notes {
@@ -99,7 +98,7 @@ func TestProjectActionsClosedProjectIsIdleNotPaused(t *testing.T) {
 	metGoal(t, s, "拿到管理员权限")
 
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
-	if acts.State.Paused || acts.State.Kind == pauseKindCompletionStandby {
+	if acts.State.Paused || !acts.Facts.CompletionIdle {
 		t.Fatalf("state = %+v, want completed idle rather than a pause", acts.State)
 	}
 	resume := actionByID(t, acts, actionResume)
@@ -151,7 +150,7 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 
 	s, _ := parkedProject(t)
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
-	if acts.State.Paused || acts.State.Kind == pauseKindCompletionStandby {
+	if acts.State.Paused || !acts.Facts.CompletionIdle {
 		t.Fatalf("state = %+v, want completed idle", acts.State)
 	}
 	if acts.Facts.Pending != 0 {
@@ -266,29 +265,6 @@ func TestProjectActionsRunningProject(t *testing.T) {
 	for _, action := range acts.Actions {
 		if action.ID == "append_goal" {
 			t.Fatalf("retired append_goal action is still advertised: %+v", action)
-		}
-	}
-}
-
-func TestProjectFactsContinuableRules(t *testing.T) {
-	cases := []struct {
-		name   string
-		facts  ProjectFacts
-		expect bool
-	}{
-		{"no ledger", ProjectFacts{}, true},
-		{"no goals chartered", ProjectFacts{HasLedger: true}, true},
-		{"every goal withdrawn", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsClosed: 1}, true},
-		{"goal not met", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsOpen: 1}, true},
-		{"stale receipt", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsOpen: 1, GoalsStale: 1}, true},
-		{"met with pending work", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Pending: 1}, true},
-		{"met with unread message", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Unread: 1}, true},
-		{"met with only parked directions", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1, Parked: 1}, true},
-		{"met with nothing left", ProjectFacts{HasLedger: true, GoalsTotal: 1, GoalsActive: 1, GoalsMet: 1}, false},
-	}
-	for _, c := range cases {
-		if got := c.facts.continuable(); got != c.expect {
-			t.Errorf("%s: continuable = %v, want %v (%+v)", c.name, got, c.expect, c.facts)
 		}
 	}
 }

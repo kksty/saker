@@ -71,45 +71,6 @@ func TestRuntimeHarnessArgsSplitHubAndScanDocuments(t *testing.T) {
 	}
 }
 
-func TestRuntimeHarnessArgsFlattenLegacyExtensions(t *testing.T) {
-	h, source := singleModelHub(t)
-	raw, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy := `extensions:
-    guardrail:
-        provider: llm
-        on_error: review
-        llm:
-            base_url: http://judge.test/v1
-            model: judge-small
-    mcp:
-        mcpServers:
-            ida:
-                command: ida-mcp
-`
-	if err := os.WriteFile(source, append(raw, []byte(legacy)...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, scanArgs, err := runtimeHarnessArgs(h.settings, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(scanArgs[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "extensions:") {
-		t.Fatalf("generated runtime document still carries the legacy envelope:\n%s", data)
-	}
-	for _, section := range []string{"guardrail:", "mcp:"} {
-		if !strings.Contains(string(data), section) {
-			t.Fatalf("flattened runtime document lost %s:\n%s", section, data)
-		}
-	}
-}
-
 func TestRuntimeHarnessConfigStrictParser(t *testing.T) {
 	bin := strings.TrimSpace(os.Getenv("SAKER_HARNESS_BIN"))
 	if bin == "" {

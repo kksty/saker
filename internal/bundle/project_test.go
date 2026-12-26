@@ -28,7 +28,7 @@ func seedProject(t *testing.T) (dir string, st *store.Store, proofDigest string)
 	proof := []byte("HTTP/1.1 200 OK\nadmin=1\n")
 	proofDigest = hex.EncodeToString(sha256Sum(proof))
 	for path, body := range map[string][]byte{
-		"project.json":                            []byte(`{"id":"p-test","name":"测试项目","scope":"example.test","paused":false,"premise_policy":"verified_only"}`),
+		"project.json":                            []byte(`{"id":"p-test","name":"测试项目","scope":"example.test","paused":false,"kind":"pentest","created":"2026-11-01T10:00:00Z"}`),
 		"state.md":                                []byte("## 已确认\n- 登录可用\n"),
 		"decisions.jsonl":                         []byte(`{"at":"2026-01-01T00:00:00Z"}` + "\n"),
 		"operator-actions.jsonl":                  []byte(`{"action":"goal_met","goal_id":"g_1","by":"operator"}` + "\n"),

@@ -53,40 +53,20 @@ func TestPersistSessionPointerRejectsOldMarkerForRunWithEmptyBinding(t *testing.
 	}
 }
 
-func TestSessionForLiveRunDoesNotBypassEmptyBinding(t *testing.T) {
+func TestLiveRunRejectsFreshMarkerWithMissingOrEmptyBinding(t *testing.T) {
 	dir := t.TempDir()
 	if err := aopexec.WriteSession(dir, aopexec.SessionInfo{URL: "http://host:18766", Agent: "local", Session: "sess-old"}); err != nil {
 		t.Fatal(err)
 	}
 	run := model.Run{ID: "r_new", Status: model.RunRunning, StartedAt: time.Now().Add(-time.Minute)}
-	if got := sessionForLiveRun(dir, run); got != "sess-old" {
-		t.Fatalf("legacy no-binding fallback = %q, want sess-old", got)
+	if got := sessionForLiveRun(dir, run); got != "" {
+		t.Fatalf("fresh marker without owner leaked session %q", got)
 	}
 	if err := aopexec.BindSession(dir, run.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := sessionForLiveRun(dir, run); got != "" {
 		t.Fatalf("empty binding for the live run advertised old session %q", got)
-	}
-}
-
-func TestSessionFallbacksDisappearOnceBindingExists(t *testing.T) {
-	dir := t.TempDir()
-	if err := aopexec.WriteSession(dir, aopexec.SessionInfo{URL: "http://host:18766", Agent: "local", Session: "sess-old"}); err != nil {
-		t.Fatal(err)
-	}
-	run := model.Run{ID: "r_new", Status: model.RunRunning, StartedAt: time.Now().Add(-time.Hour)}
-	if _, ok := aopexec.ReadSessionFreshSince(dir, run.StartedAt); !ok {
-		t.Fatal("fresh marker in a workspace without a binding should stay usable")
-	}
-	if err := aopexec.BindSession(dir, run.ID, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := aopexec.ReadSessionFreshSince(dir, run.StartedAt); ok {
-		t.Fatal("FreshSince bypassed an existing empty binding")
-	}
-	if _, ok := aopexec.ReadSessionForRunLegacy(dir, run.ID, run.SessionID, run.StartedAt); ok {
-		t.Fatal("legacy helper bypassed an existing empty binding")
 	}
 }
 
