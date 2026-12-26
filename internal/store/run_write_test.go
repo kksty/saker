@@ -53,3 +53,31 @@ func TestRunWriteGuardRejectsWrongGenerationWhileIntentStillRunning(t *testing.T
 		t.Fatalf("wrong-generation fact written: %d", got)
 	}
 }
+
+func TestRunWriteGuardRejectsLatePlaybookUpsert(t *testing.T) {
+	s, in, run := actionFixture(t)
+	guard := RunWriteGuard{IntentID: in.ID, RunID: run.ID, Generation: run.Generation}
+	if _, receipt, err := s.UpsertPlaybookReceiptIfRunCurrent(model.Playbook{
+		Title: "当前可写", When: "当前 run 仍持有意图", Origin: model.PlaybookFromExecutor,
+	}, guard); err != nil || !receipt.Created {
+		t.Fatalf("current run playbook upsert = %+v, %v", receipt, err)
+	}
+	if _, err := s.UpdateRun(run.ID, func(r *model.Run) {
+		r.Status, r.CancelCause = model.RunCanceled, model.CancelCauseOperator
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SettleIntentForRun(in.ID, run.ID, model.RunCanceled, model.CancelCauseOperator); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.UpsertPlaybookReceiptIfRunCurrent(model.Playbook{
+		Title: "迟到打法", When: "旧 run", Origin: model.PlaybookFromExecutor,
+	}, guard); !errors.Is(err, ErrRunNotCurrent) {
+		t.Fatalf("late playbook error = %v, want ErrRunNotCurrent", err)
+	}
+	for _, p := range s.Playbooks() {
+		if p.Title == "迟到打法" {
+			t.Fatalf("late playbook was written: %+v", p)
+		}
+	}
+}

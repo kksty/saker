@@ -1280,18 +1280,32 @@ func cliKB(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 	seen := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
 	idValue := strings.TrimSpace(*id)
+	qValue := strings.TrimSpace(*q)
+	tagValues := kb.ParseTags(tags)
 	if seen["id"] {
 		if idValue == "" {
 			return cliInvalid(stderr, "--id 不能为空")
 		}
-		for _, name := range []string{"q", "tag", "limit", "offset"} {
-			if seen[name] {
-				return cliInvalid(stderr, fmt.Sprintf("--id 读取详情时不能同时给检索参数（冲突：--%s）", name))
-			}
+		var conflicts []string
+		if seen["q"] && qValue != "" {
+			conflicts = append(conflicts, "--q")
+		}
+		if seen["tag"] && len(tagValues) > 0 {
+			conflicts = append(conflicts, "--tag")
+		}
+		if seen["limit"] && *limit != 0 {
+			conflicts = append(conflicts, "--limit")
+		}
+		if seen["offset"] && *offset != 0 {
+			conflicts = append(conflicts, "--offset")
+		}
+		if len(conflicts) > 0 {
+			return cliInvalid(stderr, fmt.Sprintf("--id 读取详情时不能同时给检索参数（冲突：%s）", strings.Join(conflicts, "、")))
 		}
 	}
-	qValue := strings.TrimSpace(*q)
-	tagValues := kb.ParseTags(tags)
+	if *limit > kb.MaxSearchLimit {
+		return cliInvalid(stderr, fmt.Sprintf("--limit 不能超过 %d，收到 %d", kb.MaxSearchLimit, *limit))
+	}
 	conn, err := cfg.resolve(getenv)
 	if err != nil {
 		return cliConfigFail(stderr, err)

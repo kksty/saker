@@ -500,6 +500,7 @@ func BuildFromDB(db store.DB, limit int) View {
 	for _, r := range db.Runs {
 		runsByID[r.ID] = r
 	}
+	generations := model.DispatchGenerations(db.Intents, db.Runs)
 	latestFact := make(map[string]string, len(db.Facts))
 	for _, f := range db.Facts {
 		if f.Withdrawn() {
@@ -560,8 +561,9 @@ func BuildFromDB(db store.DB, limit int) View {
 
 	for _, in := range db.Intents {
 		v.Intents.Total++
-		if in.Attempts > 1 {
-			v.Redispatch.Total += in.Attempts - 1
+		generation := generations[in.ID]
+		if generation > 1 {
+			v.Redispatch.Total += generation - 1
 			v.Redispatch.Directions++
 		}
 		switch in.Status {
@@ -594,7 +596,7 @@ func BuildFromDB(db store.DB, limit int) View {
 			CreatedBy:      in.CreatedBy,
 			Summary:        in.Description,
 			Status:         in.Status,
-			Attempts:       in.Attempts,
+			Attempts:       generations[in.ID],
 			IntentID:       in.ID,
 			CreatedAt:      in.CreatedAt,
 		}

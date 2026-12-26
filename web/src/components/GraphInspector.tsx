@@ -301,6 +301,7 @@ export function GraphInspector({
                   }
                 />
                 {fact.severity && <Meta label="等级" value={severityLabel(fact.severity)} />}
+                {fact.severity_basis && <Meta label="等级依据" value={fact.severity_basis} mono={false} />}
                 <Meta
                   label="证明"
                   value={

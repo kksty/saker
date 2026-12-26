@@ -168,7 +168,7 @@ func (g *Ingestor) declareStructured(runID, intentID, caseRoot, workDir string, 
 		return ApplyResult{}, warnings, nil, err
 	}
 	if df.Kind == "playbook" {
-		res, playbookWarnings, err := g.declareStructuredPlaybook(runID, intentID, df)
+		res, playbookWarnings, err := g.declareStructuredPlaybook(runID, intentID, df, guard)
 		return res, append(warnings, playbookWarnings...), nil, err
 	}
 	var evidenceIDs []string
@@ -197,12 +197,21 @@ func (g *Ingestor) declareStructured(runID, intentID, caseRoot, workDir string, 
 	return res, warnings, evidenceIDs, nil
 }
 
-func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df DeclaredFact) (ApplyResult, []string, error) {
+func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df DeclaredFact, guard *store.RunWriteGuard) (ApplyResult, []string, error) {
 	resolved, warnings, valid := resolvePlaybookSources(g.Store, intentID, df.Title, df.FromFactIDs)
 	if !valid {
 		return ApplyResult{}, warnings, fmt.Errorf("%w：打法的来源事实无法解析，未落库", ErrInvalidDeclaration)
 	}
-	pb, receipt, err := g.Store.UpsertPlaybookReceipt(playbookFromDeclaration(runID, intentID, df, resolved))
+	var (
+		pb      model.Playbook
+		receipt store.PlaybookWrite
+		err     error
+	)
+	if guard != nil {
+		pb, receipt, err = g.Store.UpsertPlaybookReceiptIfRunCurrent(playbookFromDeclaration(runID, intentID, df, resolved), *guard)
+	} else {
+		pb, receipt, err = g.Store.UpsertPlaybookReceipt(playbookFromDeclaration(runID, intentID, df, resolved))
+	}
 	if err != nil {
 		return ApplyResult{}, warnings, err
 	}

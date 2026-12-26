@@ -911,13 +911,7 @@ func writeHandoffWarnings(b *strings.Builder, db store.DB, in model.Intent) {
 }
 
 func currentDispatchGeneration(in model.Intent, runs []model.Run) int {
-	generation := in.Attempts
-	for _, run := range runs {
-		if run.IntentID == in.ID && run.Generation > generation {
-			generation = run.Generation
-		}
-	}
-	return generation
+	return model.DispatchGeneration(in, runs)
 }
 
 func writeIngestPending(b *strings.Builder, db store.DB, in model.Intent) {

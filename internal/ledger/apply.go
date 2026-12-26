@@ -31,6 +31,9 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 	if st == nil {
 		return ApplyResult{}, fmt.Errorf("ledger: apply declaration without a store")
 	}
+	if guard != nil && !st.RunOwns(*guard) {
+		return ApplyResult{}, store.ErrRunNotCurrent
+	}
 	summary := strings.TrimSpace(df.Summary)
 	declaredBy := strings.TrimSpace(df.DeclaredByRun)
 	if declaredBy == "" {

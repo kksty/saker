@@ -185,23 +185,24 @@ func buildGraph(db store.DB, scope string, now time.Time, factsBudget, notesBudg
 	for _, r := range db.Runs {
 		runs[r.ID] = r
 	}
+	generations := model.DispatchGenerations(db.Intents, db.Runs)
 	for i := len(db.Intents) - 1; i >= 0; i-- {
 		in := db.Intents[i]
 		switch in.Status {
 		case model.StatusPending:
 			g.Totals.Open++
 			if len(g.Intents.Open) < graphOpenCap {
-				g.Intents.Open = append(g.Intents.Open, graphIntentOf(in, runs))
+				g.Intents.Open = append(g.Intents.Open, graphIntentOf(in, runs, generations[in.ID]))
 			}
 		case model.StatusRunning:
 			g.Totals.Running++
 			if len(g.Intents.Running) < graphRunningCap {
-				g.Intents.Running = append(g.Intents.Running, graphIntentOf(in, runs))
+				g.Intents.Running = append(g.Intents.Running, graphIntentOf(in, runs, generations[in.ID]))
 			}
 		case model.StatusParked:
 			g.Totals.Parked++
 			if len(g.Intents.Parked) < graphParkedCap {
-				g.Intents.Parked = append(g.Intents.Parked, graphIntentOf(in, runs))
+				g.Intents.Parked = append(g.Intents.Parked, graphIntentOf(in, runs, generations[in.ID]))
 			}
 		case model.StatusDone:
 			g.Totals.Done++
@@ -319,7 +320,7 @@ func buildGraph(db store.DB, scope string, now time.Time, factsBudget, notesBudg
 	return g
 }
 
-func graphIntentOf(in model.Intent, runs map[string]model.Run) GraphIntent {
+func graphIntentOf(in model.Intent, runs map[string]model.Run, generation int) GraphIntent {
 	g := GraphIntent{
 		ID:             in.ID,
 		Title:          graphClip(in.Title, graphTitleRunes),
@@ -328,7 +329,7 @@ func graphIntentOf(in model.Intent, runs map[string]model.Run) GraphIntent {
 		Description:    graphClip(in.Description, graphDescRunes),
 		Node:           in.Node,
 		Run:            in.RunID,
-		Attempts:       in.Attempts,
+		Attempts:       generation,
 		ParkReason:     graphClip(in.ParkReason, graphReasonRunes),
 	}
 	g.ParkedPremiseFactIDs = append([]string(nil), in.ParkedPremiseFactIDs...)

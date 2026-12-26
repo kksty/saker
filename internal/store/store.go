@@ -1165,6 +1165,14 @@ type PlaybookWrite struct {
 }
 
 func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, PlaybookWrite, error) {
+	return s.upsertPlaybookReceipt(p, nil)
+}
+
+func (s *Store) UpsertPlaybookReceiptIfRunCurrent(p model.Playbook, guard RunWriteGuard) (model.Playbook, PlaybookWrite, error) {
+	return s.upsertPlaybookReceipt(p, &guard)
+}
+
+func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (model.Playbook, PlaybookWrite, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.When = strings.TrimSpace(p.When)
 	p.Doc = strings.TrimSpace(p.Doc)
@@ -1193,6 +1201,9 @@ func (s *Store) UpsertPlaybookReceipt(p model.Playbook) (model.Playbook, Playboo
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if guard != nil && !s.runOwnsLocked(*guard) {
+		return model.Playbook{}, PlaybookWrite{}, ErrRunNotCurrent
+	}
 	now := time.Now()
 	idx := s.playbookIndexLocked(p)
 	if idx < 0 {

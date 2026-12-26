@@ -443,12 +443,12 @@ func TestCLIKBIDConflictsAndMalformedArgsRejectBeforeHTTP(t *testing.T) {
 	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/kb"): `{}`})
 	for _, args := range [][]string{
 		{"kb", "--id", "tactic-1", "--q", "sql"},
-		{"kb", "--id", "tactic-1", "--q", ""},
 		{"kb", "--id", "tactic-1", "--tag", "cve"},
 		{"kb", "--id", "tactic-1", "--limit", "1"},
 		{"kb", "--id", "tactic-1", "--offset", "1"},
 		{"kb", "--id", ""},
 		{"kb", "--limit", "-1"},
+		{"kb", "--limit", "21"},
 		{"kb", "--offset", "-1"},
 		{"kb", "--limit", "abc"},
 		{"kb", "--offset", "abc"},
@@ -469,6 +469,17 @@ func TestCLIKBIDConflictsAndMalformedArgsRejectBeforeHTTP(t *testing.T) {
 		if strings.Contains(errOut, "tok-123") {
 			t.Errorf("%v: token leaked in stderr %q", args, errOut)
 		}
+	}
+}
+
+func TestCLIKBIDAcceptsUnsetZeroListValuesAndRejectsLimitAboveMax(t *testing.T) {
+	_, srv := newCLITestServer(t, map[string]string{cliTestPath("/kb"): `{}`})
+	out, errOut, code := runCLITest(t, srv, "kb", "--id", "tactic-1", "--q", "", "--tag", "", "--limit", "0", "--offset", "0")
+	if code != 0 {
+		t.Fatalf("kb --id with zero/empty list values exit = %d, stderr=%q stdout=%q", code, errOut, out)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q", errOut)
 	}
 }
 
