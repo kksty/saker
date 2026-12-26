@@ -149,8 +149,15 @@ func (s *Server) HandoffIntent(ctx context.Context, id, toProfile, note string, 
 
 func (s *Server) buildHandoff(in model.Intent, note string) model.Handoff {
 	db := s.Store.Snapshot()
+	fromGeneration := in.Attempts
+	for _, r := range db.Runs {
+		if r.ID == in.RunID {
+			fromGeneration = r.Generation
+			break
+		}
+	}
 	h := model.Handoff{
-		FromRun: in.RunID, FromProfile: in.Profile, FromGeneration: in.Attempts,
+		FromRun: in.RunID, FromProfile: in.Profile, FromGeneration: fromGeneration,
 		ToGeneration: in.Attempts + 1,
 		Note:         strings.TrimSpace(note),
 	}

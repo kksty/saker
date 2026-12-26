@@ -57,7 +57,7 @@ import { TabBar, TabPanel } from '@/components/TabBar'
 import { GROUP_TABS, type GroupID, type ProjectTab as TabID } from '@/lib/project-tabs'
 import { api, gotoProject } from '@/lib/api'
 import { clearTransferReceipt, loadTransferReceipt, type ProjectTransferReceipt } from '@/lib/project-transfer'
-import { currentOpenGoal, projectCloseoutGoal, projectPauseState } from '@/lib/project-controls'
+import { currentOpenGoal, projectCloseoutGoal, projectWorkState } from '@/lib/project-controls'
 import { inboxBadge } from '@/lib/inbox-summary'
 import { useGraphSnapshot } from '@/lib/graph-data'
 import { useConsoleLocation, usePoll } from '@/lib/hooks'
@@ -667,22 +667,13 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   const paused = contract ? contract.state.paused : Boolean(board?.project_paused || board?.decider.paused)
   const pauseReason = paused ? (contract?.state.reason ?? board?.decider.paused_reason ?? '') : ''
   const pauseKind = contract?.state.kind ?? board?.project_pause_kind ?? ''
-  const finished = pauseKind === 'completion_standby' || pauseReason.includes('目标已完成')
+  const work = projectWorkState(board)
+  const finished = work.idle && !paused
   const currentGoal = currentOpenGoal(board?.goals)
   const closeoutGoal = projectCloseoutGoal(board)
-  const legacy = projectPauseState(board, finished)
-  const commanderStoodBy =
-    paused && Boolean(currentGoal) && (pauseKind ? pauseKind === 'commander_standby' : legacy.commanderStoodBy)
-  const projectClosed = paused
-    ? resumeAction
-      ? resumeAction.reason_code === 'nothing_to_continue'
-      : legacy.projectClosed
-    : false
-  const completionParked = paused
-    ? resumeAction
-      ? resumeAction.reason_code === 'nothing_to_continue' || pauseKind === 'completion_standby'
-      : legacy.completionParked
-    : false
+  const commanderStoodBy = paused && Boolean(currentGoal) && pauseKind === 'commander_standby'
+  const projectClosed = paused && work.idle
+  const completionParked = paused && work.idle
   const resumeBlocked = paused && resumeAction ? !resumeAction.enabled : false
   const resumeLabel = commanderStoodBy ? '继续当前目标' : '继续项目'
 
@@ -704,7 +695,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       )}
       {finished && (
         <Badge size="sm" variant="success" title={pauseReason} className="shrink-0">
-          已完成
+          已完成 · 空闲
         </Badge>
       )}
       {board && (

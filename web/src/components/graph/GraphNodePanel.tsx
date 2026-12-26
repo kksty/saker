@@ -197,7 +197,7 @@ function helperDuration(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-const FACT_KIND_ORDER = ['vuln', 'cred', 'loot', 'artifact', 'source', 'file', 'commit', 'service', 'host']
+const FACT_KIND_ORDER = ['vuln', 'cred', 'access', 'loot', 'artifact', 'source', 'service', 'host']
 
 function ProducedFacts({
   intentID,

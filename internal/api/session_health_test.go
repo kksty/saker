@@ -149,7 +149,8 @@ func TestPlanRunSeedsSessionHealthOnlyWhenContinuing(t *testing.T) {
 	pass := false
 	prev, err := st.AddRun(model.Run{
 		IntentID: in.ID, Node: "local", Status: model.RunDone,
-		Compactions: 2, LastCompactionAt: &compactedAt, LastAcceptanceAt: &acceptedAt,
+		CompactionUnknown: true,
+		Compactions:       2, LastCompactionAt: &compactedAt, LastAcceptanceAt: &acceptedAt,
 		DryEvalRounds: 2, HandoffRecommended: true,
 		HandoffReasons: []string{model.HandoffReasonCompactions, model.HandoffReasonDryEvalRounds},
 		EvalPass:       &pass,
@@ -162,7 +163,7 @@ func TestPlanRunSeedsSessionHealthOnlyWhenContinuing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if continued.Compactions != 2 || continued.DryEvalRounds != 2 || continued.LastCompactionAt == nil || continued.LastAcceptanceAt == nil {
+	if continued.Compactions != 2 || continued.DryEvalRounds != 2 || continued.LastCompactionAt == nil || continued.LastAcceptanceAt == nil || !continued.CompactionUnknown {
 		t.Fatalf("continued run did not inherit session health: %+v", continued)
 	}
 	if !continued.HandoffRecommended || len(continued.HandoffReasons) != 2 {
@@ -173,8 +174,32 @@ func TestPlanRunSeedsSessionHealthOnlyWhenContinuing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fresh.Compactions != 0 || fresh.DryEvalRounds != 0 || fresh.HandoffRecommended || fresh.LastCompactionAt != nil {
+	if fresh.Compactions != 0 || fresh.DryEvalRounds != 0 || fresh.HandoffRecommended || fresh.LastCompactionAt != nil || fresh.CompactionUnknown {
 		t.Fatalf("fresh session inherited the previous session's health: %+v", fresh)
+	}
+}
+
+func TestCompactionEventWithoutDetailIsUnknownNotNone(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	run, err := st.AddRun(model.Run{Status: model.RunRunning, IntentID: "in_x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: st}
+	s.noteRunSessionHealth(run.ID, executor.Event{Kind: executor.KindStatus, State: "compact_start"})
+	got, _ := st.GetRun(run.ID)
+	if got.Compactions != 0 || got.Compacted || !got.CompactionUnknown {
+		t.Fatalf("a detail-less compact_start was read as no compaction: %+v", got)
+	}
+	s.noteRunSessionHealth(run.ID, executor.Event{Kind: executor.KindStatus, State: "compact_end",
+		Compact: &executor.CompactInfo{TokensBefore: 120000, TokensAfter: 45000, KeptMessages: 12}})
+	got, _ = st.GetRun(run.ID)
+	if got.Compactions != 1 || !got.Compacted || got.CompactionUnknown {
+		t.Fatalf("a confirmed compaction did not resolve the unknown state: %+v", got)
 	}
 }
 
@@ -220,5 +245,17 @@ func TestContinuePromptCarriesSessionState(t *testing.T) {
 	}
 	if strings.Contains(oldPrompt, "本会话已压缩 0 次") {
 		t.Fatalf("old row invented a compaction count:\n%s", oldPrompt)
+	}
+
+	unknown := model.Run{ID: "r_unknown", Status: model.RunDone, StartedAt: started, EndedAt: &ended,
+		ContextTokens: 90000, ContextWindow: 128000, CompactionUnknown: true}
+	unknownPrompt := s.continuePrompt(model.Intent{ID: "in_x", Title: "继续"}, unknown, "", "")
+	for _, want := range []string{"压缩次数未确认", "先决定交接（handoff）还是说明继续用本会话的理由"} {
+		if !strings.Contains(unknownPrompt, want) {
+			t.Fatalf("unknown-compaction prompt missing %q:\n%s", want, unknownPrompt)
+		}
+	}
+	if strings.Contains(unknownPrompt, "本会话无压缩记录") {
+		t.Fatalf("a detail-less compaction event was read as no compaction:\n%s", unknownPrompt)
 	}
 }

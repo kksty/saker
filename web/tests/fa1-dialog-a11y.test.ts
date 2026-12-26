@@ -134,14 +134,14 @@ test('a complete new-project form submits trimmed values and closes on success',
   await click('创建并开始')
   assert.equal(created.length, 1)
   assert.deepEqual(created[0].slice(0, 2), ['NX 门户', '门户登录口，拿到越权证据'])
-  assert.deepEqual(created[0][3], { start: true }, '创建并开始 asks the server for the first round')
+  assert.deepEqual(created[0][3], { start: true, kind: 'pentest' }, '创建并开始 asks the server for the first round')
   assert.deepEqual(changes, [false])
   assert.ok(assigned[0].startsWith('/p/p_new/'))
   assert.ok(!assigned[0].includes('autorun'), 'the round is the server create action, not a page flag')
 })
 
 test('a project scenario fills the task document and leaves constraints to the operator', async () => {
-  const scenarios = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).PROJECT_SCENARIOS as Array<{
+  const scenarios = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).TASK_TEMPLATES as Array<{
     id: string; task: string
   }>
   const scenario = scenarios.find((item) => item.id === 'attack-defense')!
@@ -153,7 +153,7 @@ test('a project scenario fills the task document and leaves constraints to the o
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange: (open: boolean) => changes.push(open) }))
   })
 
-  await act(async () => { renderer!.root.findByProps({ 'data-project-scenario': 'attack-defense' }).props.onClick() })
+  await act(async () => { renderer!.root.findByProps({ 'data-task-template': 'attack-defense' }).props.onClick() })
   const afterScenario = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
   assert.equal(afterScenario[0], scenario.task)
   assert.equal(afterScenario.length, 2, 'task plus the constraint document')
@@ -162,16 +162,16 @@ test('a project scenario fills the task document and leaves constraints to the o
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '项目名称' }).props.onChange({ target: { value: ' 测评示例 ' } }) })
   await click('只创建')
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0], ['测评示例', scenario.task, defaults, { start: false }])
+  assert.deepEqual(created[0], ['测评示例', scenario.task, defaults, { start: false, kind: 'pentest' }])
   assert.deepEqual(changes, [false])
 })
 
 test('the new-project form opens with no scenario chosen and empty fields', async () => {
-  const scenarios = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).PROJECT_SCENARIOS as Array<{ id: string }>
+  const scenarios = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).TASK_TEMPLATES as Array<{ id: string }>
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
   })
-  const chips = renderer!.root.findAll((node) => typeof node.type === 'string' && node.props['data-project-scenario'] !== undefined)
+  const chips = renderer!.root.findAll((node) => typeof node.type === 'string' && node.props['data-task-template'] !== undefined)
   assert.equal(chips.length, scenarios.length, 'all built-in scenarios are offered')
   assert.deepEqual(chips.map((chip) => chip.props['aria-pressed']), scenarios.map(() => false), 'none is selected by default')
   const areas = renderer!.root.findAllByType('textarea')
@@ -185,7 +185,7 @@ test('scenario buttons have group labels with no click forwarding', async () => 
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
   })
   for (const button of renderer!.root.findAll((node) =>
-    node.type === 'button' && node.props['data-project-scenario'])) {
+    node.type === 'button' && node.props['data-task-template'])) {
     let ancestor = button.parent
     let fieldset = null
     while (ancestor) {
@@ -213,7 +213,7 @@ test('pressing the active scenario chip again clears both fields', async () => {
   await act(async () => {
     renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
   })
-  const attackDefense = () => renderer!.root.findByProps({ 'data-project-scenario': 'attack-defense' })
+  const attackDefense = () => renderer!.root.findByProps({ 'data-task-template': 'attack-defense' })
   await act(async () => { attackDefense().props.onClick() })
   const filled = renderer!.root.findAllByType('textarea').map((area) => area.props.value)
   assert.ok(filled[0], 'the first press fills the task document')
@@ -253,7 +253,7 @@ test('project options are sent with creation, before the first round', async () 
   await act(async () => { renderer!.root.findByProps({ 'aria-label': '新项目的指挥官单轮时限' }).props.onChange({ target: { value: ' 15m ' } }) })
   await click('只创建')
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0][3], { start: false, max_runs: 8, round_timeout: '15m' })
+  assert.deepEqual(created[0][3], { start: false, kind: 'pentest', max_runs: 8, round_timeout: '15m' })
 })
 
 test('an empty option field inherits the instance instead of sending a value', async () => {
@@ -266,7 +266,7 @@ test('an empty option field inherits the instance instead of sending a value', a
   const textareas = renderer!.root.findAllByType('textarea')
   await act(async () => { textareas[0].props.onChange({ target: { value: '任务' } }) })
   await click('只创建')
-  assert.deepEqual(created[0][3], { start: false })
+  assert.deepEqual(created[0][3], { start: false, kind: 'pentest' })
 })
 
 test('an invalid concurrency blocks creation and marks the field', async () => {
@@ -283,4 +283,22 @@ test('an invalid concurrency blocks creation and marks the field', async () => {
   assert.equal(calls, 0, 'an invalid concurrency never reaches the server')
   assert.equal(renderer!.root.findByProps({ 'aria-label': '新项目的执行者并发' }).props['aria-invalid'], true)
   assert.ok(text().includes('执行者并发必须是非负整数'))
+})
+
+test('the dialog shows the fixed project type and the selected task template hint', async () => {
+  const templates = (await server.ssrLoadModule('/src/lib/project-scenarios.ts')).TASK_TEMPLATES as Array<{
+    id: string; hint: string
+  }>
+  await act(async () => {
+    renderer = create(React.createElement(NewProjectDialog, { open: true, onOpenChange() {} }))
+  })
+  const kind = renderer!.root.findByProps({ 'data-project-kind': 'pentest' })
+  assert.equal(String(kind.children.join('')), '渗透测试')
+  assert.ok(text().includes('当前只支持渗透测试项目类型，创建后只读'))
+  const ctf = templates.find((template) => template.id === 'ctf')!
+  const ctfButton = () => renderer!.root.findByProps({ 'data-task-template': 'ctf' })
+  assert.equal(ctfButton().props.title, ctf.hint)
+  await act(async () => { ctfButton().props.onClick() })
+  assert.ok(text().includes(ctf.hint), 'the selected template hint is visible in the dialog')
+  assert.equal(ctfButton().props['aria-pressed'], true)
 })

@@ -234,6 +234,11 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 	run := model.Run{Node: node, Purpose: "commander", ContextWindow: s.ModelContext()}
 	input := decider.CommanderRoundInput(ctx)
 	run.CommanderRound, run.NoteRead = input.Round, input.Note
+	if input.Handoff != nil {
+		cycle := *input.Handoff
+		run.HandoffCycle = &cycle
+		run.HandoffDone = cycle.Done
+	}
 	if s.ModelSettings != nil {
 		run.Provider, run.Model, run.ContextWindow = s.ModelSettings()
 		run.ConfiguredModel = run.Model

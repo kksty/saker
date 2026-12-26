@@ -406,6 +406,12 @@ func selectorOf(f model.Fact, host string) (kind, selector string, ok bool) {
 			return "", "", false
 		}
 		return scopeKind, value, true
+	case model.ScopeService:
+		value := strings.TrimSpace(f.AppliesTo.Value)
+		if host == "" || value == "" {
+			return "", "", false
+		}
+		return model.ScopeService, value, true
 	case model.ScopeHost:
 		if host == "" {
 			return "", "", false

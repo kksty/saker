@@ -107,7 +107,7 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 		"`vuln` 必须交代等级",
 		"等级判不出",
 		"`declaration_id` 或 `source_ref` 至少",
-		`"applies_to":{"kind":"endpoint|prefix|host|repo|file|commit"`,
+		`"applies_to":{"kind":"endpoint|prefix|host|service|repo|file|commit"`,
 		`"claim_form":"observation|generalization|hypothesis"`,
 	} {
 		if !strings.Contains(handoff, want) {
@@ -234,7 +234,7 @@ func TestPlaybookDeclarationIsOptionalAndOutsideTheHandoff(t *testing.T) {
 			t.Fatalf("collaborate skill missing playbook declaration guidance %q:\n%s", want, collaborate)
 		}
 	}
-	if !strings.Contains(handoff, `"kind":"vuln|host|service|cred|loot|artifact|source|file|commit|note|playbook"`) {
+	if !strings.Contains(handoff, `"kind":"host|service|cred|loot|artifact|source|vuln|access|note|playbook"`) {
 		t.Fatal("handoff schema dropped playbook from the kind enum")
 	}
 }

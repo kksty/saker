@@ -9,31 +9,50 @@ import (
 	"github.com/kksty/saker/internal/model"
 )
 
-func TestResumeRefusesAClosedProjectWithNothingToContinue(t *testing.T) {
-	s, _ := newBindingServer(t)
+func TestLegacyCompletionStandbyBecomesIdleWithoutResume(t *testing.T) {
+	s, p := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
 	s.AutoPause("目标已完成：测试自动暂停")
-	if !s.paused.Load() {
+	if !s.paused.Load() || !p.IsPaused() {
 		t.Fatal("fixture is not paused")
+	}
+
+	board := call(t, s, http.MethodGet, "/api/board", nil)
+	if board.Code != http.StatusOK {
+		t.Fatalf("board = %d: %s", board.Code, board.Body.String())
+	}
+	var view struct {
+		ProjectPaused    bool   `json:"project_paused"`
+		ProjectPauseKind string `json:"project_pause_kind"`
+	}
+	if err := json.Unmarshal(board.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ProjectPaused || view.ProjectPauseKind == pauseKindCompletionStandby {
+		t.Fatalf("legacy completion standby was still shown as paused: %+v", view)
+	}
+	if s.paused.Load() || p.IsPaused() || p.PauseKindOf() != "" {
+		t.Fatalf("legacy completion standby did not become idle: paused=%v manifest=%v kind=%q",
+			s.paused.Load(), p.IsPaused(), p.PauseKindOf())
 	}
 
 	rec := call(t, s, http.MethodPost, "/api/project/resume", nil)
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("resume on a closed project = %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("resume on an idle project = %d: %s", rec.Code, rec.Body.String())
 	}
 	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body["code"] != "nothing_to_continue" || body["resumed"] != false {
+	if body["code"] != "already_running" || body["resumed"] != false || body["paused"] != false {
 		t.Fatalf("response = %v", body)
 	}
-	if !s.paused.Load() {
-		t.Fatal("a refused resume must leave the project paused")
+	if s.paused.Load() {
+		t.Fatal("a refused resume re-paused an idle project")
 	}
 }
 
-func TestResumeIgnoresAFactNoticeAsNothingToContinue(t *testing.T) {
+func TestFactNoticeDoesNotBlockCompletedIdleMigration(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
 	s.AutoPause("目标已完成：测试自动暂停")
@@ -44,8 +63,14 @@ func TestResumeIgnoresAFactNoticeAsNothingToContinue(t *testing.T) {
 		return []NativeMessage{{IOAMessageID: "n1", EventID: "e1", From: model.NoticeSenderID,
 			To: participant, Kind: model.NoticeKindFact, Text: "f_1 v2", Status: "saved"}}, nil
 	}
+	if state := s.operatorInputState(); state.Messages != 0 || state.Notices != 1 {
+		t.Fatalf("operator input state = %+v, want only a mechanical notice", state)
+	}
 	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusConflict {
-		t.Fatalf("fact notice alone resumed the project: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("fact notice alone changed the idle project: %d %s", rec.Code, rec.Body.String())
+	}
+	if s.paused.Load() {
+		t.Fatal("a fact notice left the completed project paused")
 	}
 }
 
@@ -72,7 +97,7 @@ func TestResumeAfterOperatorMessageOnAClosedProject(t *testing.T) {
 	}
 }
 
-func TestResumeKeepsAParkedDirectionResumable(t *testing.T) {
+func TestParkedDirectionDoesNotBlockCompletedIdleMigration(t *testing.T) {
 	s, _ := newBindingServer(t)
 	seedStampedGoal(t, s.Store)
 	in, err := s.Store.CreateIntent(model.Intent{Title: "等操作员处理"})
@@ -87,8 +112,14 @@ func TestResumeKeepsAParkedDirectionResumable(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.AutoPause("目标已完成：测试自动暂停")
-	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
-		t.Fatalf("resume with a parked direction = %d: %s", rec.Code, rec.Body.String())
+	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusConflict {
+		t.Fatalf("resume on idle with a parked direction = %d: %s", rec.Code, rec.Body.String())
+	}
+	if s.paused.Load() {
+		t.Fatal("a parked direction kept a completed project paused")
+	}
+	if got, ok := s.Store.GetIntent(in.ID); !ok || got.Status != model.StatusParked {
+		t.Fatalf("migration rewrote the parked direction: %+v ok=%v", got, ok)
 	}
 }
 

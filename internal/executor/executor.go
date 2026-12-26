@@ -274,6 +274,7 @@ type Result struct {
 	ContextWindow          int
 	FinalContextTokens     int
 	Compacted              bool
+	CompactionUnknown      bool
 	CompactBefore          int
 	CompactAfter           int
 	CompactKept            int

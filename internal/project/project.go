@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kksty/saker/internal/completion"
 	"github.com/kksty/saker/internal/store"
 )
 
@@ -29,6 +30,7 @@ const (
 type Manifest struct {
 	ID              string      `json:"id"`
 	Name            string      `json:"name"`
+	Kind            string      `json:"kind,omitempty"`
 	Scope           string      `json:"scope,omitempty"`
 	Description     string      `json:"description,omitempty"`
 	Created         time.Time   `json:"created"`
@@ -44,6 +46,19 @@ type Manifest struct {
 	WorkerProfile   string      `json:"worker_profile,omitempty"`
 	StrongProfile   string      `json:"strong_profile,omitempty"`
 	PeerPolicy      *PeerPolicy `json:"peer_policy,omitempty"`
+}
+
+const KindPentest = "pentest"
+
+func NormalizeKind(raw string) (string, string) {
+	kind := strings.ToLower(strings.TrimSpace(raw))
+	if kind == "" {
+		return KindPentest, ""
+	}
+	if kind != KindPentest {
+		return "", fmt.Sprintf("项目类型无效：当前只支持 %s（收到 %q）", KindPentest, raw)
+	}
+	return kind, ""
 }
 
 const (
@@ -132,6 +147,20 @@ func (p *Project) PauseKindOf() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.PauseKind
+}
+
+func (p *Project) legacyCompletionIdle() bool {
+	if p == nil || p.Store == nil {
+		return false
+	}
+	return completion.WorkFinished(p.Store.Goals(), p.Store.ListIntents())
+}
+
+func (p *Project) migrateLegacyCompletionStandby() error {
+	if p == nil || p.Store == nil || !p.IsPaused() || p.PauseKindOf() != PauseKindCompletionStandby || !p.legacyCompletionIdle() {
+		return nil
+	}
+	return p.SetPausedWithKind(false, "")
 }
 
 func (p *Project) DescriptionText() string {
@@ -387,6 +416,11 @@ func load(root, dir string, pooled bool) (*Project, error) {
 	default:
 		return nil, fmt.Errorf("读取 %s：%w", filepath.Join(d, ManifestFile), err)
 	}
+	if kind, reason := NormalizeKind(p.Kind); reason != "" {
+		return nil, fmt.Errorf("project %s: %s", dir, reason)
+	} else {
+		p.Kind = kind
+	}
 	p.ID = dir
 	if p.Name == "" {
 		p.Name = p.ID
@@ -406,6 +440,9 @@ func load(root, dir string, pooled bool) (*Project, error) {
 	if err := st.MigrateLegacyTaskDocument(p.Scope, "operator"); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("合并旧任务文档：%w", err)
+	}
+	if err := p.migrateLegacyCompletionStandby(); err != nil {
+		log.Printf("project %s: 旧完成待命迁移为完成空闲失败：%v", p.ID, err)
 	}
 	if err := os.MkdirAll(p.CaseDir, 0o755); err != nil {
 		_ = st.Close()
@@ -455,24 +492,36 @@ func (m *Manager) First() *Project {
 }
 
 func (m *Manager) Create(name, scope string) (*Project, error) {
+	return m.CreateWithKind(name, scope, KindPentest)
+}
+
+func (m *Manager) CreateWithKind(name, scope, kind string) (*Project, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errors.New("项目名不能为空")
 	}
+	normalized, reason := NormalizeKind(kind)
+	if reason != "" {
+		return nil, errors.New(reason)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.create(m.uniqueID(newProjectID()), name, scope)
+	return m.create(m.uniqueID(newProjectID()), name, scope, normalized)
 }
 
 func newProjectID() string {
 	return "p-" + store.NewCode(6)
 }
 
-func (m *Manager) create(id, name, scope string) (*Project, error) {
-	return m.createWith(id, name, scope, (*Project).write)
+func (m *Manager) create(id, name, scope, kind string) (*Project, error) {
+	return m.createWithKind(id, name, scope, kind, (*Project).write)
 }
 
 func (m *Manager) createWith(id, name, scope string, writeManifest func(*Project) error) (*Project, error) {
+	return m.createWithKind(id, name, scope, KindPentest, writeManifest)
+}
+
+func (m *Manager) createWithKind(id, name, scope, kind string, writeManifest func(*Project) error) (*Project, error) {
 	d := filepath.Join(m.Root, id)
 	if err := os.Mkdir(d, 0o755); err != nil {
 		return nil, fmt.Errorf("创建项目目录 %s：%w", d, err)
@@ -487,7 +536,7 @@ func (m *Manager) createWith(id, name, scope string, writeManifest func(*Project
 		return nil, discard(fmt.Errorf("创建案件目录：%w", err))
 	}
 	p := &Project{
-		Manifest: Manifest{ID: id, Name: name, Scope: strings.TrimSpace(scope), Created: time.Now()},
+		Manifest: Manifest{ID: id, Name: name, Kind: kind, Scope: strings.TrimSpace(scope), Created: time.Now()},
 		Dir:      d,
 		CaseDir:  filepath.Join(d, "cases"),
 	}

@@ -3,7 +3,7 @@ import { ChevronDown, Map } from 'lucide-react'
 import { useSessionState } from '@/lib/session-state'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from '@/graph/palette'
 
-const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'source', 'file', 'commit', 'note'] as const
+const FACT_KINDS = ['vuln', 'cred', 'access', 'host', 'service', 'loot', 'artifact', 'source', 'note'] as const
 
 const INTENT_STATUSES: readonly [string, string, string?][] = [
   ['排队/等待', 'pending', '排队（pending）和等待意图（waiting）都还没有执行，统一用琥珀色；等待意图不是停放，它会被唤醒。'],
@@ -169,7 +169,7 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
                 {name}
               </Row>
             ))}
-            <Row title="账本里出现图例之外的 fact.kind 时按中性灰绘制，不丢弃；筛选条只列上面七种常用类型">
+            <Row title="账本里出现图例之外的 fact.kind 时按中性灰绘制，不丢弃；筛选条只列上面这些常用类型">
               <Dot color={colors.ink3} />
               其他类型
             </Row>

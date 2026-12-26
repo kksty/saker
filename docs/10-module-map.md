@@ -147,7 +147,7 @@ flowchart TB
 |---|---|---|---|
 | 壳与路由 | `App.tsx`、`views/GlobalShell.tsx`、`lib/api.ts`、`lib/types.ts` | 登录/导航/视图路由、API 客户端、类型 | 后端字段改了但类型/读取没改；`onNavigate('docs')` 视图 key |
 | 总览 / 图谱 | `views/Overview.tsx`、`views/GraphView.tsx`、`components/graph/*`、`graph/model.ts`、`graph/aggregate.ts` | 目标进度、任务文档摘要、图谱、节点面板、容量 | 旧 `scope` 残留、任务文档被截断、目标卡没有全文入口、图谱/总览口径不一致；`web/tests/*` |
-| 项目与文档 | `views/Projects.tsx`、`views/Documents.tsx`、`components/NewProjectDialog.tsx`、`components/ProjectSettingsCard.tsx`、`components/GraphInspector.tsx`、`components/FleetTimeline.tsx`、`views/Fleet.tsx`、`lib/documents.ts`、`lib/project-defaults.ts`、`lib/project-scenarios.ts` | 创建项目、任务/约束编辑、并发设置、场景模板 | 单文档模型残留、默认约束重复写授权资产、并发提示忽略 `max_workers`、失败与空状态混淆 |
+| 项目与文档 | `views/Projects.tsx`、`views/Documents.tsx`、`components/NewProjectDialog.tsx`、`components/ProjectSettingsCard.tsx`、`components/GraphInspector.tsx`、`components/FleetTimeline.tsx`、`views/Fleet.tsx`、`lib/documents.ts`、`lib/project-defaults.ts`、`lib/project-scenarios.ts` | 创建项目、任务/约束编辑、并发设置、任务模板 | 单文档模型残留、默认约束重复写授权资产、并发提示忽略 `max_workers`、失败与空状态混淆 |
 | 运行与通信 | `views/Fleet.tsx`、`Nodes.tsx`、`Workers.tsx`、`RunCenter.tsx`、`Runs.tsx`、`CommanderView.tsx`、`Messages.tsx`、`MessagesView.tsx`、`Terminal.tsx` | 运行、节点、指挥官、消息、终端 | session/角色/是否 live 与后端不一致 |
 | 证据与知识 | `views/Evidence.tsx`、`EvidenceHub.tsx`、`Assets.tsx`、`Knowledge.tsx`、`Playbooks.tsx`、`Memory.tsx`、`Vulns.tsx`、`POCs.tsx`、`Reports.tsx`、`Traffic.tsx` | 证据、资产、知识、报告、流量 | 只读投影与原始字段/版本口径 |
 | 状态与操作 | `views/StateCenter.tsx`、`ProjectState.tsx`、`Decisions.tsx`、`ExternalActions.tsx`、`Access.tsx`、`ExecutionEnv.tsx`、`Toolbox.tsx` | 状态中心、决策、外部动作、登录材料、环境 | 授权/审批/等待状态展示 |
@@ -172,7 +172,7 @@ flowchart TB
 
 1. **目标定义只有一个正文写入源**：`/api/goals` 的 POST、`/api/goals/{id}/update` 以及项目级 `append-goal` 均不再注册（404/405），`append_goal` 项目动作一并移除；目标正文只由操作员通过 `PUT /api/documents/task` 写入。覆盖范围与验收清单走 `PUT /api/goals/{id}/coverage`，必须带目标 `revision`：`coverage_scope`/`coverage_manifest` 省略沿用、显式 `null` 清除、对象替换；清单变化独立递增自己的 `revision` 并撤回当前达成收据，旧盖章版本仍在 `/revisions` 可读。目标状态动作（`/close`、`/met`、`/complete`、`/reopen`、只读 `/goals` 与 `/revisions`）保留。旧 `GoalEditorDialog`、`CreateGoalDialog`、`AppendGoalDialog` 已删除；`project-scenarios.ts` 只提供“新建项目”的内置任务文档模板，不是目标编辑入口，也不再保留起点/终点或独立目标预设。
 2. **多开放目标使用同一“当前目标”**：账本、board、任务文档和继续接口统一取最新未关闭且未达成的开放目标；`board.goals.current_goal_id` 暴露该 id。`POST /api/project/resume` 只接受当前开放目标，旧开放/已关闭/已达成目标返回 409 `goal_not_current` 与当前 id；空白目标 id 在盖章、关闭、重开、写覆盖范围时直接 400，不再回退到别的目标。迁移选最新开放目标；没有开放目标时只在非关闭目标中选最新达成目标；旧 `Goal.Start` 在迁移时并入任务文档。
-3. **完成待命下编辑任务文档**：不存在开放目标而处于 `completion_standby` 时，保存任务文档会新建开放目标、保留旧收据，并自动解除完成待命、恢复调度与唤醒；原样保存（不产生新修订）不新建目标、不恢复。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。
+3. **完成空闲下编辑任务文档**：不存在开放目标时保存任务文档会新建开放目标、保留旧收据并恢复调度与唤醒；原样保存（不产生新修订）不新建目标、不恢复。人工暂停、指挥官待命、未开始、模型故障和重启待对账等暂停原因不会被该操作自动恢复。旧 `completion_standby` 只在确认目标全部达成且没有待办时迁移为完成空闲，清理旧暂停不自动唤起指挥官。
 4. **历史 met/closed 目标**：旧目标记录仍是当时验收的历史收据，不会被改写成当前任务文本；总览/图谱目标卡显示完整文本入口，当前口径以任务文档为准。
 5. **通知去重**：已发送的 per-fact 通知 key 持久化在账本 `notice_delivery` 行中，直到对应路由检查点提交后才清理；进程内部分失败与已写发送标记后的崩溃重启重试不会重发已发送事实。IOA 写入成功与本地发送标记之间的崩溃窗口仍按至少一次处理（同批次事件 ID 可命中本地/投影重放）；不能据此声称跨所有故障点的精确一次。
 6. **会话归属以 run binding 为准**：新 run 在首条非空 session 事件前不会被广告旧 marker；续跑、清理通知、重启接续、IOA 投影、旧指挥官唤醒都走绑定 helper，`FreshSince` 仅用于完全没有 binding 的旧 run。看门狗/超时停止的 pending 归入 `unowned_result`，等待让出/容量释放后必须唤醒可派发待办；被拒的继续请求保留 Done 收据。

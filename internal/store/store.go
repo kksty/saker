@@ -775,17 +775,21 @@ func (s *Store) ProgressWindow(id string, window int) {
 	}
 }
 
-func (s *Store) RecordRunHandoffDone(id string, done bool) error {
+func (s *Store) RecordRunHandoffCycle(id string, cycle model.HandoffCycle) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.db.Runs {
 		if s.db.Runs[i].ID != id {
 			continue
 		}
-		if s.db.Runs[i].HandoffDone == done {
+		r := &s.db.Runs[i]
+		changed := r.HandoffDone != cycle.Done || r.HandoffCycle == nil || *r.HandoffCycle != cycle
+		r.HandoffDone = cycle.Done
+		snapshot := cycle
+		r.HandoffCycle = &snapshot
+		if !changed {
 			return nil
 		}
-		s.db.Runs[i].HandoffDone = done
 		return s.flushNoRev("run")
 	}
 	return fmt.Errorf("run %s not found", id)

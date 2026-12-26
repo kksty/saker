@@ -527,6 +527,9 @@ func (s *Service) Finish(runID, intentID, status, reason string, res executor.Re
 			r.LastState = res.LastState
 		}
 		r.Compacted = r.Compacted || res.Compacted
+		if res.CompactionUnknown {
+			r.CompactionUnknown = true
+		}
 		r.Tokens = res.Tokens
 		r.Usage = executor.UsageOf(res)
 		r.UsageSource = res.UsageSource

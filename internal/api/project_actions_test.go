@@ -94,15 +94,20 @@ func TestProjectActionsMetGoalWithPendingWork(t *testing.T) {
 	}
 }
 
-func TestProjectActionsClosedProjectRefusesResume(t *testing.T) {
+func TestProjectActionsClosedProjectIsIdleNotPaused(t *testing.T) {
 	s, _ := newBindingServer(t)
 	metGoal(t, s, "拿到管理员权限")
-	s.AutoPause("目标已完成：项目自动暂停")
 
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
+	if acts.State.Paused || acts.State.Kind == pauseKindCompletionStandby {
+		t.Fatalf("state = %+v, want completed idle rather than a pause", acts.State)
+	}
 	resume := actionByID(t, acts, actionResume)
-	if resume.Enabled || resume.ReasonCode != reasonNothingToContinue {
-		t.Fatalf("resume = %+v, want a disabled nothing_to_continue", resume)
+	if resume.Enabled || resume.ReasonCode != reasonAlreadyRunning {
+		t.Fatalf("resume = %+v, want a disabled already_running", resume)
+	}
+	if pause := actionByID(t, acts, actionPause); !pause.Enabled {
+		t.Fatalf("pause = %+v, want manual pausing to stay available", pause)
 	}
 	if acts.Facts.GoalsMet != 1 || acts.Facts.Pending != 0 || acts.Facts.Unread != 0 {
 		t.Fatalf("facts = %+v, want a closed project with no work", acts.Facts)
@@ -124,8 +129,8 @@ func TestProjectActionsClosedProjectRefusesResume(t *testing.T) {
 	if body.Code != resume.ReasonCode || body.Error != resume.Reason {
 		t.Fatalf("handler code/error = %q/%q, button says %q/%q", body.Code, body.Error, resume.ReasonCode, resume.Reason)
 	}
-	if !body.Paused || body.Resumed {
-		t.Fatalf("refusal body = %+v, want paused and not resumed", body)
+	if body.Paused || body.Resumed {
+		t.Fatalf("refusal body = %+v, want unpaused and not resumed", body)
 	}
 }
 
@@ -141,14 +146,13 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 		if _, err := s.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = model.StatusParked }); err != nil {
 			t.Fatal(err)
 		}
-		s.AutoPause("目标已完成：项目自动暂停")
 		return s, in
 	}
 
 	s, _ := parkedProject(t)
 	acts := decodeActions(t, call(t, s, http.MethodGet, "/api/board", nil))
-	if acts.State.Kind != pauseKindCompletionStandby || !acts.State.Paused {
-		t.Fatalf("state = %+v, want a completion stand-by", acts.State)
+	if acts.State.Paused || acts.State.Kind == pauseKindCompletionStandby {
+		t.Fatalf("state = %+v, want completed idle", acts.State)
 	}
 	if acts.Facts.Pending != 0 {
 		t.Fatalf("facts.Pending = %d, want 0: a parked direction is not pending work", acts.Facts.Pending)
@@ -157,8 +161,8 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 		t.Fatalf("facts.Parked = %d, want the parked direction counted separately", acts.Facts.Parked)
 	}
 	resume := actionByID(t, acts, actionResume)
-	if !resume.Enabled || resume.ReasonCode != reasonPausedCompletion {
-		t.Fatalf("resume = %+v, want the operator's resume to keep a parked direction revisitable", resume)
+	if resume.Enabled || resume.ReasonCode != reasonAlreadyRunning {
+		t.Fatalf("resume = %+v, want no pause to resume", resume)
 	}
 	foundParkedNote := false
 	for _, n := range acts.Notes {
@@ -172,8 +176,8 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 	if !foundParkedNote {
 		t.Fatalf("notes = %+v, want the goal-met-with-parked-work note", acts.Notes)
 	}
-	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusOK {
-		t.Fatalf("resume = %d: %s, want 200", rec.Code, rec.Body.String())
+	if rec := call(t, s, http.MethodPost, "/api/project/resume", nil); rec.Code != http.StatusConflict {
+		t.Fatalf("resume on idle = %d: %s, want 409", rec.Code, rec.Body.String())
 	}
 
 	s, in := parkedProject(t)
@@ -184,9 +188,12 @@ func TestProjectFactsParkedDirectionIsNotPendingWork(t *testing.T) {
 	if acts.Facts.Pending != 1 || acts.Facts.Parked != 0 {
 		t.Fatalf("facts = %+v, want 1 pending and 0 parked", acts.Facts)
 	}
+	if acts.State.Paused {
+		t.Fatalf("state = %+v, a pending direction must still be dispatched without a pause", acts.State)
+	}
 	resume = actionByID(t, acts, actionResume)
-	if !resume.Enabled || resume.ReasonCode != reasonPausedCompletion {
-		t.Fatalf("resume = %+v, want an enabled completion resume", resume)
+	if resume.Enabled || resume.ReasonCode != reasonAlreadyRunning {
+		t.Fatalf("resume = %+v, want no pause to resume", resume)
 	}
 	found := false
 	for _, n := range acts.Notes {

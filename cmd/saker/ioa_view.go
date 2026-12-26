@@ -140,6 +140,10 @@ func (h *hub) onNativeIOA(rec ioa.Record) error {
 		if !commanderMailTarget(k, rec.Envelope.Target) {
 			continue
 		}
+		if nativeCommanderMailIsMechanical(rec) {
+			continue
+		}
+		k.srv.PrepareForOperatorMessage()
 		if err := k.proj.Store.NoteCommanderNativeMailAt(rec.Key(), rec.ObserverID, rec.Seq); err != nil {
 			failures = append(failures, fmt.Errorf("native commander scheduling: %w", err))
 			continue
@@ -295,6 +299,14 @@ func commanderMailTarget(k *kit, target ioa.Address) bool {
 		}
 	}
 	return strings.TrimSpace(target.SessionID) == commanderSentinel(k.proj.ID)
+}
+
+func nativeCommanderMailIsMechanical(rec ioa.Record) bool {
+	if senderAttribution(rec.Content) == model.NoticeSenderID {
+		return true
+	}
+	kind, _ := rec.Content["kind"].(string)
+	return strings.TrimSpace(kind) == "instruction"
 }
 
 func sessionLabels(k *kit) map[string]string {

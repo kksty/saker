@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -142,8 +143,25 @@ func (s *Server) buildNativeInbox(participant string) nativeInboxBuild {
 	}
 	if len(noticeShown) > 0 {
 		var block strings.Builder
-		block.WriteString("\n## 共享发现变化（机械通知）\n")
-		block.WriteString("from=" + model.NoticeSenderID + " kind=" + model.NoticeKindFact + "：以下只是事实 ID 与记录版本的变化提示，不是事实正文、不是对话；按 ID 读取当前状态、版本与证据。\n")
+		hasInstruction, hasLedger := false, false
+		for _, m := range noticeShown {
+			if nativeMessageIsInstructionNotice(m) {
+				hasInstruction = true
+			} else {
+				hasLedger = true
+			}
+		}
+		switch {
+		case hasInstruction && !hasLedger:
+			block.WriteString("\n## 持续指令更新（机械通知）\n")
+			block.WriteString("from=" + collab.OperatorID + " kind=instruction：以下是平台机械通知，不是参与者会话消息；持续指令正文以账本当前版本为准。\n")
+		case hasInstruction:
+			block.WriteString("\n## 机械通知\n")
+			block.WriteString("以下为平台机械通知，不是参与者会话消息；按 message_id 与账本当前版本读取。\n")
+		default:
+			block.WriteString("\n## 共享发现变化（机械通知）\n")
+			block.WriteString("from=" + model.NoticeSenderID + " kind=" + model.NoticeKindFact + "：以下只是事实 ID 与记录版本的变化提示，不是事实正文、不是对话；按 ID 读取当前状态、版本与证据。\n")
+		}
 		if noticesTotal > len(noticeShown) {
 			fmt.Fprintf(&block, "（按 IOA 顺序列 %d/%d 条，其余留在 IOA）\n", len(noticeShown), noticesTotal)
 		}
@@ -205,11 +223,18 @@ func nativeRecordAfter(msgs []NativeMessage, id, prevID string) bool {
 }
 
 func nativeMessageIsNotice(m NativeMessage) bool {
+	if nativeMessageIsInstructionNotice(m) {
+		return true
+	}
 	if strings.TrimSpace(m.From) != model.NoticeSenderID {
 		return false
 	}
 	kind := strings.TrimSpace(m.Kind)
 	return kind == model.NoticeKindFact || kind == "notice" || strings.TrimSpace(m.ContentType) == "notice"
+}
+
+func nativeMessageIsInstructionNotice(m NativeMessage) bool {
+	return strings.TrimSpace(m.Kind) == "instruction"
 }
 
 func formatNativeNoticeLine(m NativeMessage) string {

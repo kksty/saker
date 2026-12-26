@@ -189,7 +189,7 @@ func NormalizeCoverageManifest(m *model.CoverageManifest) (*model.CoverageManife
 		}
 		parts := strings.Split(key, "|")
 		if len(parts) != 3 {
-			return nil, fmt.Errorf("member key 必须是 host|endpoint|/path、host|prefix|/path 或 host|host|host-id 形式（得到 %q）", key)
+			return nil, fmt.Errorf("member key 必须是 host|endpoint|/path、host|prefix|/path、host|service|service-id 或 host|host|host-id 形式（得到 %q）", key)
 		}
 		host := strings.TrimSpace(parts[0])
 		kind := strings.ToLower(strings.TrimSpace(parts[1]))
@@ -203,8 +203,12 @@ func NormalizeCoverageManifest(m *model.CoverageManifest) (*model.CoverageManife
 				return nil, fmt.Errorf("member %s 的 selector 必须以 / 开头（得到 %q）", kind, selector)
 			}
 		case model.ScopeHost:
+		case model.ScopeService:
+			if strings.ContainsAny(selector, "\r\n\t\x00") {
+				return nil, fmt.Errorf("member service selector 不能包含换行或制表符（得到 %q）", selector)
+			}
 		default:
-			return nil, fmt.Errorf("member key 的第 2 段只能是 endpoint|prefix|host（得到 %q）", parts[1])
+			return nil, fmt.Errorf("member key 的第 2 段只能是 endpoint|prefix|host|service（得到 %q）", parts[1])
 		}
 		norm := host + "|" + kind + "|" + selector
 		if seen[norm] {

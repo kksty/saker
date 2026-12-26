@@ -154,6 +154,9 @@ func TestAbsorbTracksFinalContextAndCompaction(t *testing.T) {
 	var res Result
 	absorb(&res, Event{Kind: KindUsage, ContextTokens: 90000})
 	absorb(&res, Event{Kind: KindStatus, State: "compact_start"})
+	if res.Compacted || !res.CompactionUnknown {
+		t.Fatalf("compact_start was read as a completed or absent compaction: %+v", res)
+	}
 	absorb(&res, Event{Kind: KindStatus, State: "compact_end"})
 	absorb(&res, Event{Kind: KindUsage, ContextTokens: 20000})
 	if res.ContextTokens != 90000 {
@@ -164,6 +167,9 @@ func TestAbsorbTracksFinalContextAndCompaction(t *testing.T) {
 	}
 	if !res.Compacted {
 		t.Fatal("compact_end did not mark the turn as compacted")
+	}
+	if res.CompactionUnknown {
+		t.Fatal("a compact_end did not resolve the in-progress compaction")
 	}
 }
 
@@ -182,10 +188,17 @@ func TestAbsorbIgnoresOtherStatuses(t *testing.T) {
 	if res.Compacted {
 		t.Fatal("token_budget_warning marked the turn as compacted")
 	}
+	if res.CompactionUnknown {
+		t.Fatal("token_budget_warning marked compaction as unknown")
+	}
 	if res.LastState != "token_budget_warning" {
 		t.Fatalf("last state = %q", res.LastState)
 	}
 	if !IsCompactionState("compacting context (82%)") {
 		t.Fatal("an older harness's wording must still be recognised")
+	}
+	absorb(&res, Event{Kind: KindStatus, State: "compact_error"})
+	if res.Compacted || !res.CompactionUnknown {
+		t.Fatalf("compact_error was read as a completed or absent compaction: %+v", res)
 	}
 }

@@ -113,6 +113,15 @@ func TestOperatorInputReadStates(t *testing.T) {
 	})
 }
 
+func TestClosedRoundPromptKeepsGoalBoundaryAndDescribesIdle(t *testing.T) {
+	if !strings.Contains(closedRoundSection, "不要创建、改写目标") {
+		t.Fatalf("closed round prompt lost its goal boundary: %q", closedRoundSection)
+	}
+	if !strings.Contains(closedRoundSection, "回到空闲") || strings.Contains(closedRoundSection, "会再次自动暂停") {
+		t.Fatalf("closed round prompt still describes an automatic pause: %q", closedRoundSection)
+	}
+}
+
 func TestInboxConstructionIsJournaledAndNotCountedAsRead(t *testing.T) {
 	s, p := newBindingServer(t)
 	participant := collab.CommanderID

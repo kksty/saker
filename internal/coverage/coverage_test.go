@@ -1155,3 +1155,59 @@ func TestUnattributedSortedStably(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceScopeIsAHostSubSelector(t *testing.T) {
+	base := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	serviceScope := &model.FactScope{Kind: model.ScopeService, Value: "443"}
+	db := store.DB{
+		Evidence: []model.Evidence{
+			{ID: "e-service", Conditions: conditions(model.AuthAnonymous, "")},
+		},
+		Facts: []model.Fact{
+			{
+				ID: "f-service", Kind: "service", EntityRef: "host:10.0.0.5", AppliesTo: serviceScope,
+				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{"result:open"},
+				EvidenceIDs: []string{"e-service"}, CreatedAt: base,
+			},
+			{
+				ID: "f-orphan", Kind: "service", EntityRef: "repo:app", AppliesTo: serviceScope,
+				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{"result:open"},
+				EvidenceIDs: []string{"e-service"}, CreatedAt: base,
+			},
+			{
+				ID: "f-host", Kind: "host", EntityRef: "host:10.0.0.5",
+				AppliesTo: &model.FactScope{Kind: model.ScopeHost, Value: "10.0.0.5"},
+				ClaimForm: model.ClaimFormObservation, ClaimVersion: 1, Tags: []string{"result:open"},
+				EvidenceIDs: []string{"e-service"}, CreatedAt: base,
+			},
+		},
+	}
+	cov := coverage.Build(db)
+	var service *coverage.Cell
+	for i := range cov.Cells {
+		c := &cov.Cells[i]
+		if c.SelectorKind == model.ScopeService {
+			if service != nil {
+				t.Fatalf("service selector was merged or duplicated: %+v", cov.Cells)
+			}
+			service = c
+		}
+	}
+	if service == nil {
+		t.Fatalf("service scope was not projected as its own selector: %+v", cov.Cells)
+	}
+	if service.Host != "10.0.0.5" || service.Selector != "443" || !service.Tested || service.Fact != "f-service" {
+		t.Fatalf("service cell = %+v, want the host-scoped service selector", service)
+	}
+	if service.Key != "10.0.0.5|service|443|auth=anonymous" {
+		t.Fatalf("service cell key = %q", service.Key)
+	}
+	for _, c := range cov.Cells {
+		if c.Fact == "f-orphan" {
+			t.Fatalf("service scope without a host entity_ref entered another selector: %+v", c)
+		}
+	}
+	if len(cov.Hosts) != 1 || cov.Hosts[0].Host != "10.0.0.5" || cov.Hosts[0].Selectors != 2 {
+		t.Fatalf("host coverage = %+v, want one host with the service and host selectors", cov.Hosts)
+	}
+}

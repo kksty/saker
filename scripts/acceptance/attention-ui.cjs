@@ -127,7 +127,7 @@ async function api(url) {
     closeoutResolve=undefined;
     await click('让指挥官核对并收口');
     for(let i=0;i<100&&!closeoutResolve;i++)await pause(50);
-    board.goals.met=1; board.goals.open=[]; board.project_pause_kind='completion_standby';
+    board.goals.met=1; board.goals.open=[]; board.project_pause_kind='manual_pause';
     closeoutResolve({completed:true,paused:true});
     await wait("!document.querySelector('[role=dialog]')&&document.body.innerText.includes('已收口')");
     await check('successful closeout leaves the project paused', "document.body.innerText.includes('继续项目')&&!document.body.innerText.includes('收口项目并完成目标')");

@@ -39,12 +39,12 @@ func newStore(t *testing.T) *store.Store {
 }
 
 func TestRoundPromptReportsContextPressure(t *testing.T) {
-	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{Used: 100000, Window: 128000}, RoundContext{})
-	if !strings.Contains(p, "100000/128000（78%）") {
+	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{Used: 90000, Window: 128000}, RoundContext{})
+	if !strings.Contains(p, "90000/128000（70%）") {
 		t.Fatalf("prompt does not report pressure:\n%s", p)
 	}
 	if strings.Contains(p, "## 交接（本轮必做）") {
-		t.Fatalf("78%% must not be a handoff round:\n%s", p)
+		t.Fatalf("70%% must not be a handoff round:\n%s", p)
 	}
 }
 
@@ -107,6 +107,43 @@ func TestHandoffRoundAtEightyFivePercent(t *testing.T) {
 		if !strings.Contains(p, needle) {
 			t.Fatalf("handoff prompt missing %q:\n%s", needle, p)
 		}
+	}
+}
+
+func TestHandoffLineStaysBeforeHarnessCompactionForEveryWindow(t *testing.T) {
+	for _, window := range []int{32768, 65536, 100000, 128000, 200000, 1000000} {
+		status := ContextStatus{Window: window}
+		boundary := window - harnessCompactionReserveFor(window)
+		at := status.HandoffAt()
+		if at >= boundary {
+			t.Fatalf("window %d: handoff line %d is not before the harness compaction boundary %d", window, at, boundary)
+		}
+		if at > window*HandoffPercent/100 {
+			t.Fatalf("window %d: handoff line %d exceeds the %d%% ceiling", window, at, HandoffPercent)
+		}
+		before := ContextStatus{Used: at - 1, Window: window}
+		reached := ContextStatus{Used: at, Window: window}
+		if before.Handoff() || !reached.Handoff() {
+			t.Fatalf("window %d: handoff line %d does not switch pressure at the token boundary", window, at)
+		}
+		if !before.Warn() {
+			t.Fatalf("window %d: warning at %d did not start before the handoff line %d", window, before.WarnAt(), at)
+		}
+		if reached.Warn() {
+			t.Fatalf("window %d: warning must yield to the handoff round at %d", window, at)
+		}
+	}
+	want := map[int]int{32768: 16384, 65536: 32768, 100000: 67232, 128000: 95232, 200000: 167232, 1000000: 850000}
+	for window, tokens := range want {
+		if got := (ContextStatus{Window: window}).HandoffAt(); got != tokens {
+			t.Errorf("window %d: handoff at %d tokens, want %d", window, got, tokens)
+		}
+	}
+	if (ContextStatus{Used: 110000, Window: 128000}).Handoff() != true {
+		t.Fatal("the old 85% pressure point on a 128k window must already be past the new handoff line")
+	}
+	if old := 100000 * HandoffPercent / 100; old < 100000-harnessCompactionReserveFor(100000) {
+		t.Fatal("fixture assumption broken: the old 85% line on a 100k window was still before compaction")
 	}
 }
 
@@ -180,12 +217,12 @@ func TestStatePromptSaysTheNoteIsEditable(t *testing.T) {
 }
 
 func TestWarnRoundBeforeHandoff(t *testing.T) {
-	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{Used: 104000, Window: 128000}, RoundContext{})
+	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{Used: 90000, Window: 128000}, RoundContext{})
 	if !strings.Contains(p, "接近交接线") {
-		t.Fatalf("81%% must warn about the handoff line:\n%s", p)
+		t.Fatalf("70%% must warn about the handoff line:\n%s", p)
 	}
 	if strings.Contains(p, "## 交接（本轮必做）") {
-		t.Fatalf("81%% must not be a handoff round:\n%s", p)
+		t.Fatalf("70%% must not be a handoff round:\n%s", p)
 	}
 }
 

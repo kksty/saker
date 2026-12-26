@@ -73,6 +73,7 @@ func TestNormalizeCoverageManifestValidShapes(t *testing.T) {
 			{Key: " 10.0.0.5|endpoint|/b ", Label: " 接口 B "},
 			{Key: "10.0.0.5|endpoint|/a"},
 			{Key: "10.0.0.5|host|10.0.0.5", Condition: " auth=anonymous "},
+			{Key: " 10.0.0.5|service|443 "},
 			{Key: "   "},
 		},
 		Excluded: []model.CoverageExclusion{
@@ -89,7 +90,7 @@ func TestNormalizeCoverageManifestValidShapes(t *testing.T) {
 	if got.Mode != model.CoverageModeAll || got.Source != "goal-document@v3" {
 		t.Fatalf("mode/source = %q/%q", got.Mode, got.Source)
 	}
-	wantMembers := []string{"10.0.0.5|endpoint|/a", "10.0.0.5|endpoint|/b", "10.0.0.5|host|10.0.0.5"}
+	wantMembers := []string{"10.0.0.5|endpoint|/a", "10.0.0.5|endpoint|/b", "10.0.0.5|host|10.0.0.5", "10.0.0.5|service|443"}
 	if len(got.Members) != len(wantMembers) {
 		t.Fatalf("members = %+v, want keys %v", got.Members, wantMembers)
 	}

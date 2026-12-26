@@ -153,6 +153,7 @@ export const REVIEWABLE_FACT_KINDS: ReadonlySet<string> = new Set([
   'cred',
   'loot',
   'artifact',
+  'access',
 ])
 
 export interface FactMeta {

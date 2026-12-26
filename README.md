@@ -235,13 +235,11 @@ flowchart LR
 | 能力模块 | 实现要点 |
 | --- | --- |
 | **执行工具链** | 资产侦察、指纹与目录发现、漏洞与 PoC 验证、浏览器交互、终端命令、HTTP 流量捕获，由 harness Hub / scan 节点提供 |
-| **代码审计** | 与渗透测试共用 AOP 会话：用内置「代码审计」场景写任务文档，执行者通过宿主 `bash` 使用宿主机 PATH 中准备好的 `rg`、`ast-grep`、`osv-scanner` 等工具。工具由操作员在运行节点宿主机安装；Saker 不附带 `cyber-audit`，也没有独立 audit 节点。事实契约支持 `source/file/commit` 断言与 `repo/file/commit` 作用域，差异见[架构文档 §7](docs/01-architecture.md#7-宿主与模型) |
+| **项目类型与任务模板** | 当前只支持 `pentest`（渗透测试）项目类型；新建项目时提供 6 个任务模板：日常渗透、攻防演练、内网渗透、漏洞复测、暴露面测绘、CTF 夺旗。模板只填默认任务描述，创建后项目类型只读 |
 | **工具审批** | 支持 `none` / `jev` / `llm` / `hybrid` 策略与 `auto` / `safe` / `shadow` 模式，可在设置页直接配置并热重启本机宿主，详见[架构文档 §10](docs/01-architecture.md#10-工具审批) |
 | **可靠性与恢复** | 启动对账、静默超时提醒与取消、评估停手线、依赖级恢复限流；离线异常交接可用 `cmd/saker-repair` 幂等补写 |
 | **工具 API 网关** | 设置页统一配置上游地址、代理与凭据，离线校验后生效，凭据脱敏回显 |
 | **数据组织** | 默认实例目录 `data/` 集中存放项目账本、证据、`vulns/vulns.json` 与控制台令牌，便于整体备份与权限收紧 |
-
-**代码审计工具准备（宿主机）**：工具需安装在执行节点所在宿主机，并位于 harness 进程的 PATH。Kali 上 `sudo apt install ripgrep` 即提供 `rg`；`ast-grep`、`osv-scanner` 若发行版没有对应包，按其官方方式安装到 `/usr/local/bin` 或 `~/.local/bin` 等 PATH 目录。由 systemd 启动时要确认服务 PATH 包含安装目录；执行者先用 `command -v rg ast-grep osv-scanner` 验证。Saker 不会自动安装工具，也不要求把它们加入 scan 的 native tool 面。
 
 ---
 

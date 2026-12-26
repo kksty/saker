@@ -170,8 +170,23 @@ func absorb(res *Result, ev Event) {
 	case KindStatus:
 		if ev.State != "" {
 			res.LastState = ev.State
-			if IsCompactionState(ev.State) {
+			lower := strings.ToLower(strings.TrimSpace(ev.State))
+			switch {
+			case ev.Compact != nil && ev.Compact.Error != "":
+				res.CompactError = ev.Compact.Error
+				res.CompactionUnknown = true
+			case ev.Compact != nil:
 				res.Compacted = true
+				res.CompactionUnknown = false
+				res.CompactBefore = ev.Compact.TokensBefore
+				res.CompactAfter = ev.Compact.TokensAfter
+				res.CompactKept = ev.Compact.KeptMessages
+				res.FinalContextTokens = 0
+			case strings.Contains(lower, "compact_start") || strings.Contains(lower, "compact_error"):
+				res.CompactionUnknown = true
+			case IsCompactionState(ev.State):
+				res.Compacted = true
+				res.CompactionUnknown = false
 				res.FinalContextTokens = 0
 			}
 		}

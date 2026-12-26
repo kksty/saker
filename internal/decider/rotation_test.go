@@ -135,22 +135,22 @@ func TestPlannedRotationIsDroppedWhenSessionAlreadyLost(t *testing.T) {
 	}
 }
 
-func TestPendingRotationDoesNotSurviveRestart(t *testing.T) {
+func TestPendingRotationSurvivesRestart(t *testing.T) {
 	st := newStore(t)
 	r1, tr1 := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state.md")), true)
 	driveToPendingRotation(t, r1, tr1)
 
 	r2, tr2 := newRotationRunner(t, st, state.New(filepath.Join(t.TempDir(), "state2.md")), true)
-	r2.lastContext = 110000
-	if r2.pendingRotate {
-		t.Fatal("pendingRotate came back after a restart")
+	r2.seedContext()
+	if !r2.pendingRotate {
+		t.Fatal("a verified handoff did not keep its planned rotation across a restart")
 	}
 	d := tr2.run(t, r2, resumedSession())
-	if !tr2.resumes[0] || hasRotationPrompt(tr2.prompts[0]) {
-		t.Fatalf("restart rotated the session (resume=%v):\n%s", tr2.resumes[0], tr2.prompts[0])
+	if tr2.resumes[0] || !hasRotationPrompt(tr2.prompts[0]) {
+		t.Fatalf("restart did not open the planned fresh session (resume=%v):\n%s", tr2.resumes[0], tr2.prompts[0])
 	}
-	if hasNote(d.Notes, "轮换") {
-		t.Fatalf("restart recorded a rotation it did not perform: %v", d.Notes)
+	if !hasNote(d.Notes, "轮换") {
+		t.Fatalf("restart did not record the rotation the verified handoff promised: %v", d.Notes)
 	}
 }
 

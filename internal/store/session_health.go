@@ -23,9 +23,27 @@ func (s *Store) NoteCompaction(id string, at time.Time) (model.Run, error) {
 		r.Compactions++
 		r.LastCompactionAt = &at
 		r.Compacted = true
+		r.CompactionUnknown = false
 		return detachRun(*r), s.flushNoRev("run")
 	}
 	return model.Run{}, fmt.Errorf("run %s not found", id)
+}
+
+func (s *Store) NoteCompactionUnknown(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.db.Runs {
+		r := &s.db.Runs[i]
+		if r.ID != id {
+			continue
+		}
+		if r.CompactionUnknown {
+			return nil
+		}
+		r.CompactionUnknown = true
+		return s.flushNoRev("run")
+	}
+	return fmt.Errorf("run %s not found", id)
 }
 
 func (s *Store) NoteAcceptance(id string, at time.Time, pass bool) (model.Run, error) {

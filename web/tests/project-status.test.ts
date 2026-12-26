@@ -115,11 +115,12 @@ test('the contract already excludes parked directions from the working pending c
   assert.equal(s.directionsBlocked, 0)
 })
 
-test('a parked-only project is not described as having queued directions', () => {
+test('a completed idle project with parked directions is not described as having queued directions', () => {
   const s = projectStatusSummary(
     board({
+      runs: { total: 1, running: 0, done: 1, failed: 0, canceled: 0 },
       project_actions: {
-        state: { paused: true, kind: 'completion_standby' },
+        state: { paused: false, kind: 'running' },
         facts: {
           has_ledger: true,
           goals_total: 1,
@@ -134,14 +135,15 @@ test('a parked-only project is not described as having queued directions', () =>
           {
             id: 'resume',
             enabled: false,
-            reason_code: 'nothing_to_continue',
-            reason: '项目已收口：没有未达成的目标、待办意图或待读消息；继续只会空跑一轮',
+            reason_code: 'already_running',
+            reason: '项目没有暂停',
           },
         ],
         notes: [],
       },
     }),
   )!
+  assert.equal(s.paused, false)
   assert.equal(s.directionsPending, 0)
   assert.doesNotMatch(s.nextStep, /[1-9]\d*\s*个待办意图/)
   assert.doesNotMatch(s.nextStep, /[1-9]\d*\s*个意图待派发/)

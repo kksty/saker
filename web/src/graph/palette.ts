@@ -48,9 +48,9 @@ function translucent(color: string, percent: number): string {
 
 function graphPalette(colors: typeof CANVAS) {
   const facts: Record<string, string> = {
-    vuln: colors.primary, cred: colors.ai, host: colors.info, service: colors.success,
-    loot: colors.warning, artifact: colors.caution, source: colors.review, file: colors.message,
-    commit: colors.stopped, note: colors.ink3,
+    vuln: colors.primary, cred: colors.ai, access: colors.message, host: colors.info,
+    service: colors.success, loot: colors.warning, artifact: colors.caution,
+    source: colors.review, note: colors.ink3,
   }
   const intents: Record<string, string> = {
     running: colors.primary, pending: colors.warning, waiting: colors.warning,

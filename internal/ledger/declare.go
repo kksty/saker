@@ -126,10 +126,9 @@ type Declared struct {
 }
 
 var factKinds = map[string]bool{
-	"host": true, "service": true, "cred": true,
-	"vuln": true, "loot": true, "artifact": true, "note": true,
-	"source": true, "file": true, "commit": true,
-	"playbook": true,
+	"host": true, "service": true, "cred": true, "loot": true,
+	"artifact": true, "source": true, "vuln": true, "access": true,
+	"note": true, "playbook": true,
 }
 
 func HandoffPath(workDir string) string {

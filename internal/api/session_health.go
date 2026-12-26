@@ -18,6 +18,7 @@ func (s *Server) seedSessionHealth(run *model.Run, continuedFrom string) {
 		return
 	}
 	run.Compactions = prev.Compactions
+	run.CompactionUnknown = prev.CompactionUnknown
 	run.LastCompactionAt = prev.LastCompactionAt
 	run.LastAcceptanceAt = prev.LastAcceptanceAt
 	run.DryEvalRounds = prev.DryEvalRounds
@@ -42,6 +43,10 @@ func (s *Server) noteRunSessionHealth(runID string, ev executor.Event) {
 		}
 		if run.Compactions >= model.HandoffCompactions {
 			s.recommendHandoff(runID, model.HandoffReasonCompactions)
+		}
+	case (ev.Compact != nil && ev.Compact.Error != "") || executor.IsCompactionState(ev.State):
+		if err := s.Store.NoteCompactionUnknown(runID); err != nil {
+			log.Printf("run %s：记录压缩未知状态失败：%v", runID, err)
 		}
 	case ev.EvalPass != nil:
 		run, err := s.Store.NoteAcceptance(runID, at, *ev.EvalPass)

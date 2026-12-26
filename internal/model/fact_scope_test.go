@@ -33,3 +33,18 @@ func TestNormalizeScopeRejectsEmptySourceScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeScopeAcceptsAndValidatesServiceScope(t *testing.T) {
+	scope, reason := NormalizeScope(&FactScope{Kind: " service ", Value: " 10.0.0.5:8443 "})
+	if reason != "" {
+		t.Fatalf("NormalizeScope(service) reason = %q", reason)
+	}
+	if scope.Kind != ScopeService || scope.Value != "10.0.0.5:8443" || scope.Label() != "service:10.0.0.5:8443" {
+		t.Fatalf("service scope = %+v, label %q", scope, scope.Label())
+	}
+	for _, value := range []string{"", "  ", "https\nnext", "https\tnext", "https\x00next"} {
+		if _, reason := NormalizeScope(&FactScope{Kind: ScopeService, Value: value}); reason == "" {
+			t.Fatalf("service scope %q must be rejected", value)
+		}
+	}
+}

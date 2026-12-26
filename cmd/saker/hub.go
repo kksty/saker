@@ -187,6 +187,7 @@ func (h *hub) attachBoot(p *project.Project) *kit {
 			k.srv.ResumeAfterRestart()
 		}
 	}
+	k.srv.MigrateLegacyCompletionStandby()
 	return k
 }
 
@@ -200,7 +201,7 @@ func pauseKindReason(kind string) string {
 	case pauseKindCommanderStandby:
 		return "指挥官请求停止项目：操作员确认后点「继续项目」"
 	case pauseKindCompletionStandby:
-		return "目标已完成，项目待命：新增目标或点「继续项目」后恢复派发"
+		return "旧完成待命：目标已完成；没有待办时会迁移为完成空闲"
 	case project.PauseKindRestart:
 		return "控制面重启：对账后自动恢复；若仍暂停，确认现场后点「继续项目」"
 	case project.PauseKindNotStarted:
@@ -224,6 +225,7 @@ func (h *hub) attach(p *project.Project) *kit {
 	if paused {
 		k.srv.RestorePauseKind(kind)
 	}
+	k.srv.MigrateLegacyCompletionStandby()
 	return k
 }
 
@@ -412,7 +414,7 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 			r.InstanceCapacity = srv.Lifecycle.InstanceCapacity
 		}
 		r.Settled = func() {
-			srv.AutoPause("目标已完成：项目自动暂停；新增工作后点「继续项目」重新派发")
+			srv.CompletionIdle()
 		}
 		r.OnWake = func(reasons []string, heartbeat bool, promptBytes int) {
 			if srv.Metrics != nil {
@@ -1180,6 +1182,7 @@ func (h *hub) serveProject(w http.ResponseWriter, r *http.Request) {
 type projectInfo struct {
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
+	Kind             string    `json:"kind"`
 	Task             string    `json:"task,omitempty"`
 	Scope            string    `json:"scope,omitempty"`
 	Description      string    `json:"description,omitempty"`
@@ -1195,9 +1198,14 @@ type projectInfo struct {
 
 func (h *hub) info(p *project.Project) projectInfo {
 	db := p.Store.Snapshot()
+	kind := p.Kind
+	if kind == "" {
+		kind = project.KindPentest
+	}
 	out := projectInfo{
 		ID:               p.ID,
 		Name:             p.Name,
+		Kind:             kind,
 		Task:             p.TaskText(),
 		Scope:            p.ScopeText(),
 		Description:      p.DescriptionText(),
@@ -1238,6 +1246,7 @@ func (h *hub) commanderRoundTimeout(p *project.Project) time.Duration {
 type createProjectRequest struct {
 	Name             string          `json:"name"`
 	Task             string          `json:"task"`
+	Kind             string          `json:"kind"`
 	Scope            string          `json:"scope"`
 	Description      string          `json:"description"`
 	Goal             string          `json:"goal"`
@@ -1298,12 +1307,17 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		kind, reason := project.NormalizeKind(req.Kind)
+		if reason != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": reason, "code": "project_kind_invalid"})
+			return
+		}
 		task := req.taskText()
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = projectNameFromBrief(task)
 		}
-		p, err := h.mgr.Create(name, task)
+		p, err := h.mgr.CreateWithKind(name, task, kind)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
 				"error": "项目未创建：" + err.Error(),

@@ -134,7 +134,7 @@ func TestNonHandoffRoundDropsNoteOnlyDecision(t *testing.T) {
 	if strings.Contains(p, "才更新笔记") {
 		t.Fatalf("note purpose paragraph is prescriptive:\n%s", p)
 	}
-	near := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{Used: 104860, Window: 128000}, RoundContext{Resume: true})
+	near := CommanderRoundPrompt(board.View{}, "", "", ContextStatus{Used: 90000, Window: 128000}, RoundContext{Resume: true})
 	if strings.Contains(near, "随手写进笔记") {
 		t.Fatalf("pre-handoff guidance still says to jot facts into the note:\n%s", near)
 	}

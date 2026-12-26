@@ -281,6 +281,10 @@ func detachRun(r model.Run) model.Run {
 		r.LastAcceptanceAt = &v
 	}
 	r.HandoffReasons = append([]string(nil), r.HandoffReasons...)
+	if r.HandoffCycle != nil {
+		cycle := *r.HandoffCycle
+		r.HandoffCycle = &cycle
+	}
 	return r
 }
 

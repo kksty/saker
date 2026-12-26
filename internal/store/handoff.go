@@ -110,6 +110,12 @@ func (s *Store) SaveHandoff(intentID string, expectedVersion int, h model.Handof
 	}
 	h.FromProfile = in.Profile
 	h.FromGeneration = in.Attempts
+	for _, r := range s.db.Runs {
+		if r.ID == h.FromRun {
+			h.FromGeneration = r.Generation
+			break
+		}
+	}
 	in.HandoffVersion = h.Version
 	in.Handoff = &h
 	if h.ToProfile != "" {

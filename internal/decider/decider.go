@@ -23,6 +23,7 @@ type Decision struct {
 	Handoff            bool                    `json:"handoff,omitempty"`
 	HandoffMissing     int                     `json:"handoff_missing,omitempty"`
 	HandoffReleased    bool                    `json:"handoff_released,omitempty"`
+	HandoffRepeats     int                     `json:"handoff_repeats,omitempty"`
 	NoActionRounds     int                     `json:"no_action_rounds,omitempty"`
 	NewFacts           int                     `json:"new_facts"`
 	At                 time.Time               `json:"at"`
@@ -68,9 +69,11 @@ type RoundResult struct {
 }
 
 const (
-	HandoffPercent     = 85
-	HandoffWarnPercent = 80
-	MaxHandoffAttempts = 2
+	HandoffPercent           = 85
+	HandoffWarnLeadPercent   = 5
+	MaxHandoffAttempts       = 2
+	MaxHandoffRepeats        = 2
+	harnessCompactionReserve = 16384
 )
 
 type ContextStatus struct {
@@ -80,6 +83,7 @@ type ContextStatus struct {
 	HandoffDone     bool
 	HandoffForced   bool
 	HandoffBypassed bool
+	HandoffChurned  bool
 }
 
 func (c ContextStatus) Percent() int {
@@ -91,6 +95,46 @@ func (c ContextStatus) Percent() int {
 
 func (c ContextStatus) Known() bool { return c.Used > 0 && c.Window > 0 }
 
+func harnessCompactionReserveFor(window int) int {
+	if window <= 0 {
+		return 0
+	}
+	reserve := harnessCompactionReserve
+	if limit := window / 4; limit > 0 && reserve > limit {
+		reserve = limit
+	}
+	return reserve
+}
+
+func (c ContextStatus) HandoffAt() int {
+	if c.Window <= 0 {
+		return 0
+	}
+	at := c.Window - 2*harnessCompactionReserveFor(c.Window)
+	if ceiling := c.Window * HandoffPercent / 100; at > ceiling {
+		at = ceiling
+	}
+	if at < 1 {
+		at = 1
+	}
+	return at
+}
+
+func (c ContextStatus) WarnAt() int {
+	if c.Window <= 0 {
+		return 0
+	}
+	at := c.HandoffAt()
+	lead := c.Window * HandoffWarnLeadPercent / 100
+	if lead < 1 {
+		lead = 1
+	}
+	if at-lead < 1 {
+		return 1
+	}
+	return at - lead
+}
+
 func (c ContextStatus) PercentPtr() *int {
 	if !c.Known() {
 		return nil
@@ -100,12 +144,19 @@ func (c ContextStatus) PercentPtr() *int {
 }
 
 func (c ContextStatus) Handoff() bool {
-	return !c.HandoffDone && !c.HandoffBypassed && (c.HandoffForced || c.Percent() >= HandoffPercent)
+	return !c.HandoffDone && !c.HandoffBypassed && (c.HandoffForced || (c.Known() && c.Used >= c.HandoffAt()))
+}
+
+func (c ContextStatus) Warn() bool {
+	return c.Known() && !c.Handoff() && c.Used >= c.WarnAt()
 }
 
 func contextSection(c ContextStatus) string {
 	var sb strings.Builder
 	if c.HandoffBypassed {
+		if c.HandoffChurned {
+			return "## 上下文\n最近连续有效交接后上下文仍在交接线以上（笔记可能过长）。控制面已释放本压力周期的交接压力；本轮继续处理当前工作，下次写笔记时可以精简；这不代表交接失败。\n\n"
+		}
 		return "## 上下文\n连续交接缺少有效回执，控制面已释放交接压力。本轮继续处理当前工作；这不代表交接成功，按账本恢复判断并在接口恢复后补写笔记。不得改用操作员令牌。\n\n"
 	}
 	if c.HandoffForced {
@@ -130,9 +181,9 @@ func contextSection(c ContextStatus) string {
 		case c.HandoffDone:
 			sb.WriteString("\n这个压力周期已经跑过交接轮（不再重复重写同一份笔记）。继续推进；" +
 				"harness 到压缩线会自己压缩，压缩后的第一轮会从笔记接着做。")
-		case c.Percent() >= HandoffWarnPercent && !c.Handoff():
-			fmt.Fprintf(&sb, "\n已接近交接线（%d%%）：交接前只需保证笔记里有当前的判断；一旦觉得前面的细节开始模糊，"+
-				"立即整份重写笔记并收口。", HandoffPercent)
+		case c.Warn():
+			fmt.Fprintf(&sb, "\n已接近交接线（本轮 %d%% / %d token 起交接）：交接前只需保证笔记里有当前的判断；一旦觉得前面的细节开始模糊，"+
+				"立即整份重写笔记并收口。", ContextStatus{Used: c.HandoffAt(), Window: c.Window}.Percent(), c.HandoffAt())
 		}
 	}
 	if sb.Len() == 0 {
@@ -311,7 +362,7 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 		sb.WriteString(capacityLine(*rc.Capacity) + "\n\n")
 	}
 	if ctx.Handoff() {
-		if ctx.HandoffForced && ctx.Percent() < HandoffPercent {
+		if ctx.HandoffForced && (!ctx.Known() || ctx.Used < ctx.HandoffAt()) {
 			sb.WriteString("上一轮压缩前没有完成交接：本轮补写笔记；操作员明确请求的动作优先，处理后再交接。\n\n")
 		} else {
 			fmt.Fprintf(&sb, "上下文已经到 %d%%：本轮交接；操作员明确请求的动作优先，处理后写笔记并收口。\n\n", ctx.Percent())

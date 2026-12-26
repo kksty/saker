@@ -188,7 +188,7 @@ flowchart LR
 | --- | --- | --- |
 | `BeforeModel` | `agent/hooks_emit.go` 处理追加，`agent/loop.go` 将其写入对话。重试同一模型请求不会重复追加同一轮观察。 | 重复注入整份当前状态会形成新的历史副本。 |
 | `TransformContext` 与 `hooks.Context` | `agent/loop.go` 在组装模型请求时调用。现有测试验证裁剪请求可以保留原会话记录。 | 可用于区分展示内容与历史。未找到 Saker 直接配置该 Go 回调的调用点，不假设远端具备相同接口。 |
-| 压缩 | `agent/compact.go` 处理摘要。[Saker](../internal/aopexec/compact.go)读取结构化压缩事件。 | 压缩量可以测，压缩后判断是否仍有依据要另测。 |
+| 压缩 | `agent/compact.go` 处理摘要，摘要消息附注「有损，先重读任务指定的笔记、文件或账本」。[Saker](../internal/aopexec/compact.go)读取结构化压缩事件。 | 压缩量可以测，压缩后判断是否仍有依据要另测。 |
 | 快照、继承与回放 | `agent/session/session_jsonl.go` 按历史模式恢复。Saker 区分[恢复会话](../internal/aopexec/history_resume.go)和[回放事件](../internal/aopexec/replay.go)。 | 快照截断继承边界。恢复对话与重新计算项目当前认识各有职责。 |
 | 人工回看摘要 | `exts/recap/extension.go` 与 `docs/user/sessions.md` 说明摘要范围。 | 摘要不能恢复原件；没有引用的摘录不能替代可核对的历史版本。 |
 

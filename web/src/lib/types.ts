@@ -1593,6 +1593,9 @@ export interface ProjectActionFacts {
   parked_directions?: number
   running_directions?: number
   unread_messages?: number
+  unread_messages_unknown?: boolean
+  completion_ready?: boolean
+  completion_idle?: boolean
   closeout?: boolean
   deleting?: boolean
 }
@@ -1865,6 +1868,7 @@ export interface ReportPrecheck {
 export interface ProjectInfo {
   id: string
   name: string
+  kind?: string
   task?: string
   scope?: string
   description?: string
@@ -1880,6 +1884,7 @@ export interface ProjectInfo {
 
 export interface CreateProjectOptions {
   start?: boolean
+  kind?: 'pentest'
   max_runs?: number
   round_timeout?: string
 }

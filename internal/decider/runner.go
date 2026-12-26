@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/board"
+	"github.com/kksty/saker/internal/completion"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/retrieval"
 	"github.com/kksty/saker/internal/state"
@@ -54,6 +55,8 @@ type Runner struct {
 	handoffForced     bool
 	handoffMissing    int
 	handoffBypassed   bool
+	handoffChurned    bool
+	handoffRepeats    int
 	noActionRounds    int
 	handoffRound      bool
 	pendingRotate     bool
@@ -480,10 +483,34 @@ func (r *Runner) seedContext() {
 	if latest.ContextWindow > 0 {
 		r.observedWindow = latest.ContextWindow
 	}
-	if latest.HandoffDone {
+	if latest.HandoffCycle != nil {
+		cycle := *latest.HandoffCycle
+		r.handoffDone = cycle.Done
+		r.handoffForced = cycle.Forced
+		r.handoffMissing = cycle.Missing
+		r.handoffBypassed = cycle.Released
+		r.handoffChurned = cycle.Churned
+		r.handoffRepeats = cycle.Repeats
+		r.pendingRotate = cycle.RotatePending
+		r.lastCompacted = cycle.LastCompacted
+	} else if latest.HandoffDone {
 		r.handoffDone = true
+		r.pendingRotate = true
 	}
 	r.mu.Unlock()
+}
+
+func (r *Runner) handoffCycleLocked() model.HandoffCycle {
+	return model.HandoffCycle{
+		Done:          r.handoffDone,
+		Forced:        r.handoffForced,
+		Missing:       r.handoffMissing,
+		Released:      r.handoffBypassed,
+		Churned:       r.handoffChurned,
+		Repeats:       r.handoffRepeats,
+		RotatePending: r.pendingRotate,
+		LastCompacted: r.lastCompacted,
+	}
 }
 
 type waitKind int
@@ -739,6 +766,23 @@ func isForced(reason string) bool {
 		reason == wakeRetry || reason == wakeDispatchFailed || reason == WakeExpansionReview
 }
 
+func explicitOperatorWake(reason string) bool {
+	switch reason {
+	case "operator", "manual", "hint", "idle":
+		return true
+	}
+	return false
+}
+
+func attentionHasNativeRequest(a store.AttentionBatch) bool {
+	for _, r := range a.Reasons {
+		if r.Code == "native_request" {
+			return true
+		}
+	}
+	return false
+}
+
 func controlWake(reason string) bool {
 	switch reason {
 	case wakeDispatchFailed, wakeDeadline, wakeRetry, WakeExpansionReview:
@@ -944,59 +988,18 @@ func (r *Runner) debounce(ctx context.Context, reason string) (string, bool) {
 	}
 }
 
-func blindSpotsUnwaived(goals []model.Goal) bool {
-	for _, g := range goals {
-		if g.Closed || !g.Met || g.CoverageScope == nil || g.Coverage == nil {
-			continue
-		}
-		waived := make(map[string]bool, len(g.CoverageScope.Waivers))
-		for _, k := range g.CoverageScope.Waivers {
-			waived[k] = true
-		}
-		for _, bs := range g.Coverage.BlindSpots {
-			if !waived[bs.Key] {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (r *Runner) needsAttention() bool {
-	goals := r.Store.Goals()
-	unwaived := blindSpotsUnwaived(goals)
-	for _, g := range goals {
-		if !g.Closed && (!g.Met || g.ReceiptStale || unwaived) {
-			return true
-		}
+	if r.Store == nil {
+		return false
 	}
-	for _, in := range r.Store.ListIntents() {
-		switch in.Status {
-		case model.StatusPending:
-			if in.StoppedBy == "" {
-				return true
-			}
-		case model.StatusRunning, model.StatusWaiting:
-			return true
-		}
-	}
-	return false
+	return completion.NeedsAttention(r.Store.Goals(), r.Store.ListIntents())
 }
 
 func (r *Runner) workFinished() bool {
-	if r.Store == nil || r.needsAttention() {
+	if r.Store == nil {
 		return false
 	}
-	goals := r.Store.Goals()
-	if blindSpotsUnwaived(goals) {
-		return false
-	}
-	for _, g := range goals {
-		if !g.Closed {
-			return true
-		}
-	}
-	return false
+	return completion.WorkFinished(r.Store.Goals(), r.Store.ListIntents())
 }
 
 func (r *Runner) settleIfDone() {
@@ -1039,11 +1042,16 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}()
 	force = force || isForced(wake)
 	forcedPending := r.pendingForcedSnapshot()
-	if !force && !r.needsAttention() {
+	attention := r.attention()
+	operatorRequest := attentionHasNativeRequest(attention)
+	if !CloseoutRound(ctx) && r.workFinished() && !explicitOperatorWake(wake) && !operatorRequest {
+		r.setActivity("idle", "目标与意图已收口：保持空闲，不自动调用指挥官")
+		return nil
+	}
+	if !force && !r.needsAttention() && !operatorRequest {
 		r.setActivity("idle", "目标与意图已收口，自动休眠；新增工作或人工唤醒后再决策")
 		return nil
 	}
-	attention := r.attention()
 	for i := 0; len(attention.Reasons) == 0 && i < 4; i++ {
 		if err := r.Store.AdvanceCommanderAttention(attention.Through); err != nil {
 			r.setActivity("blocked", "保存事件路由进度失败："+err.Error())
@@ -1200,7 +1208,9 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			rotated = true
 			r.handoffDone = false
 			r.handoffForced = false
-			r.handoffBypassed = false
+			if !r.handoffChurned {
+				r.handoffBypassed = false
+			}
 			r.handoffMissing = 0
 			r.lastContext = 0
 		}
@@ -1212,12 +1222,14 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		HandoffDone:     r.handoffDone,
 		HandoffForced:   r.handoffForced,
 		HandoffBypassed: r.handoffBypassed,
+		HandoffChurned:  r.handoffChurned,
 	}
 	rc.Compacted = r.lastCompacted
 	rc.Handoff = r.handoffRound
 	if rotated {
 		rc.Handoff = false
 	}
+	cycle := r.handoffCycleLocked()
 	docs := r.Docs
 	r.mu.Unlock()
 	scope := ""
@@ -1268,7 +1280,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.OnWake(reasons, heartbeat, len(prompt))
 	}
 	roundCtx = context.WithValue(roundCtx, commanderDeliveryKey{}, working.DeliveryID)
-	roundCtx = context.WithValue(roundCtx, commanderInputKey{}, CommanderInput{Round: d.Round, Note: d.NoteRead})
+	roundCtx = context.WithValue(roundCtx, commanderInputKey{}, CommanderInput{Round: d.Round, Note: d.NoteRead, Handoff: &cycle})
 	res, err := r.Commander(roundCtx, prompt, rc.Resume)
 	d.Handoff = ctxStatus.Handoff()
 	d.Compacted = res.Compacted
@@ -1336,6 +1348,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	if handoffWrote {
 		r.handoffMissing = 0
 		r.handoffBypassed = false
+		r.handoffChurned = false
 		r.pendingRotate = true
 	} else if thisHandoff && !handoffWrote {
 		r.handoffMissing++
@@ -1348,6 +1361,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.handoffDone = false
 		r.handoffForced = !ctxStatus.HandoffDone && !handoffWrote
 		r.handoffBypassed = false
+		r.handoffChurned = false
 		if !ctxStatus.Handoff() {
 			r.handoffMissing = 0
 		}
@@ -1357,21 +1371,40 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	case thisHandoff:
 		r.handoffDone = false
 	}
+	if handoffWrote && !res.Compacted {
+		r.handoffRepeats++
+		if r.handoffRepeats >= MaxHandoffRepeats {
+			r.handoffBypassed = true
+			r.handoffChurned = true
+			r.handoffForced = false
+			d.Notes = append(d.Notes, fmt.Sprintf("看门狗：连续 %d 次有效交接后上下文仍在交接线以上（笔记可能过长）；已释放交接压力，继续当前工作并可精简笔记", r.handoffRepeats))
+		}
+	}
 	if window := r.windowLocked(); window > 0 {
-		if pct := (ContextStatus{Used: r.lastContext, Window: window}).Percent(); pct > 0 && pct < HandoffWarnPercent {
+		status := ContextStatus{Used: r.lastContext, Window: window}
+		if status.Known() && status.Used < status.HandoffAt() {
+			r.handoffRepeats = 0
+			if r.handoffChurned && !ctxStatus.Handoff() && !r.handoffForced {
+				r.handoffChurned = false
+				r.handoffBypassed = false
+			}
+		}
+		if status.Known() && status.Used < status.WarnAt() {
 			r.handoffDone = false
 			if !ctxStatus.Handoff() && !r.handoffForced {
 				r.handoffBypassed = false
+				r.handoffChurned = false
 				r.handoffMissing = 0
 			}
 		}
 	}
 	if r.handoffMissing >= MaxHandoffAttempts {
 		r.handoffBypassed = true
+		r.handoffChurned = false
 		r.handoffForced = false
 		d.Notes = append(d.Notes, "看门狗：交接连续 2 次无有效回执，已释放交接压力；未标记交接成功，请检查笔记接口与身份认证")
 	}
-	d.HandoffMissing, d.HandoffReleased = r.handoffMissing, r.handoffBypassed
+	d.HandoffMissing, d.HandoffReleased, d.HandoffRepeats = r.handoffMissing, r.handoffBypassed, r.handoffRepeats
 	if !ctxStatus.Handoff() && roundFinishedInput {
 		acted := d.NewFacts > 0
 		for _, action := range d.Actions {
@@ -1387,18 +1420,21 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	}
 	d.NoActionRounds = r.noActionRounds
 	r.handoffRound = handoffWrote
-	handoffDone := r.handoffDone
+	churnReleased := r.handoffChurned
+	cycleState := r.handoffCycleLocked()
 	r.mu.Unlock()
 	var cycleStateErr error
-	if roundFinishedInput && res.RunID != "" && r.Store != nil {
-		if err := r.Store.RecordRunHandoffDone(res.RunID, handoffDone); err != nil {
+	if res.RunID != "" && r.Store != nil {
+		if err := r.Store.RecordRunHandoffCycle(res.RunID, cycleState); err != nil {
 			cycleStateErr = err
 			d.Notes = append(d.Notes, "记录交接周期状态失败："+err.Error())
 		}
 	}
 	if ctxStatus.Handoff() {
 		note := fmt.Sprintf("上下文 %d%%：本轮是交接轮，重写 state.md 后收口（D80）", ctxStatus.Percent())
-		if d.HandoffReleased {
+		if churnReleased && handoffWrote {
+			note += "；本轮回执有效，但连续有效交接未让上下文回到交接线以下，已释放交接压力"
+		} else if d.HandoffReleased {
 			note += "；没有写笔记的有效本轮版本回执，交接失败上限已触发，下一轮恢复处理工作"
 		} else if !handoffWrote {
 			note += "；但没有写笔记的有效本轮版本回执，下一轮会重试交接"
@@ -1422,8 +1458,9 @@ type commanderDeliveryKey struct{}
 type commanderInputKey struct{}
 
 type CommanderInput struct {
-	Round int
-	Note  *model.NoteRef
+	Round   int
+	Note    *model.NoteRef
+	Handoff *model.HandoffCycle
 }
 
 func CommanderRoundInput(ctx context.Context) CommanderInput {

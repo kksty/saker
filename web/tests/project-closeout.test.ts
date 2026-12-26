@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { projectCloseoutGoal, projectPauseState } from '../src/lib/project-controls.ts'
+import { projectCloseoutGoal, projectWorkState } from '../src/lib/project-controls.ts'
 import type { BoardResponse } from '../src/lib/types.ts'
 
 test('closeout remains available after commander stop, accidental continue, and manual pause', () => {
@@ -29,40 +29,87 @@ test('the current goal wins over list order for closeout and continue', () => {
   assert.equal(projectCloseoutGoal({ ...board, goals: { total: 2, met: 0, open: [first, current] } }), first)
 })
 
-test('a closed goal is neither open nor met: it cannot keep the project from reading 已收口', () => {
-  const completedAndClosed = {
-    project_paused: true, project_pause_kind: 'commander_standby', decider: { paused: true },
+test('completion idle is derived from goals and intents, not from a pause kind', () => {
+  const completed = {
+    project_paused: false,
+    decider: { paused: false },
     goals: { total: 2, met: 1, closed: 1, open: [] },
+    intents: { total: 2, pending: 0, stopped: 0, running: 0, waiting: 0, done: 2, parked: 0 },
+    runs: { total: 2, running: 0, done: 2, failed: 0, canceled: 0 },
   } as BoardResponse
-  const state = projectPauseState(completedAndClosed, false)
-  assert.equal(state.goalOpen, false)
-  assert.equal(state.commanderStoodBy, false, 'a closed goal must not look like unfinished work')
-  assert.equal(state.projectClosed, true)
-  assert.equal(state.completionParked, true)
+  assert.deepEqual(projectWorkState(completed), { completed: true, idle: true })
 
-  const allWithdrawn = {
-    project_paused: true, project_pause_kind: 'manual_pause', decider: { paused: true },
-    goals: { total: 1, met: 0, closed: 1, open: [] },
-  } as BoardResponse
-  const withdrawn = projectPauseState(allWithdrawn, false)
-  assert.equal(withdrawn.goalOpen, false)
-  assert.equal(withdrawn.projectClosed, false)
-  assert.equal(withdrawn.completionParked, false)
+  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, pending: 1 } }).idle, false)
+  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, running: 1 } }).idle, false)
+  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, waiting: 1 } }).idle, false)
+  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, parked: 2 } }).idle, true)
+  assert.equal(projectWorkState({ ...completed, runs: { ...completed.runs, running: 1 } }).idle, false)
+  assert.equal(projectWorkState({ ...completed, goals: { ...completed.goals, needs_review_total: 1 } }).completed, false)
+  assert.equal(projectWorkState({ ...completed, goals: { total: 1, met: 1, closed: 1, open: [] } }).completed, false)
 
-  const open = {
-    project_paused: true, project_pause_kind: 'commander_standby', decider: { paused: true },
-    goals: { total: 3, met: 1, closed: 1, open: [{id: 'g_open', statement: 'unfinished'}] },
+  const withMessages = {
+    ...completed,
+    project_actions: {
+      state: { paused: false, kind: 'running' },
+      facts: {
+        has_ledger: true,
+        goals_total: 2,
+        goals_met: 1,
+        goals_closed: 1,
+        goals_open: 0,
+        goals_active: 1,
+        pending_directions: 0,
+        running_directions: 0,
+        parked_directions: 0,
+        unread_messages: 1,
+        completion_ready: true,
+        completion_idle: false,
+      },
+      actions: [],
+    },
   } as BoardResponse
-  const running = projectPauseState(open, false)
-  assert.equal(running.goalOpen, true)
-  assert.equal(running.commanderStoodBy, true)
-  assert.equal(running.projectClosed, false)
+  assert.equal(projectWorkState(withMessages).completed, true)
+  assert.equal(projectWorkState(withMessages).idle, false)
+  const unknownQueue = {
+    ...withMessages,
+    project_actions: {
+      ...withMessages.project_actions!,
+      facts: {
+        ...withMessages.project_actions!.facts,
+        unread_messages: 0,
+        unread_messages_unknown: true,
+        completion_idle: false,
+      },
+    },
+  } as BoardResponse
+  assert.equal(projectWorkState(unknownQueue).idle, false)
 
-  const legacy = {
-    project_paused: true, project_pause_kind: 'completion_standby', decider: { paused: true },
-    goals: { total: 1, met: 1, open: [] },
+  const backendIdle = {
+    ...completed,
+    project_actions: {
+      state: { paused: false, kind: 'running' },
+      facts: {
+        has_ledger: true,
+        goals_total: 2,
+        goals_met: 1,
+        goals_closed: 1,
+        goals_open: 0,
+        goals_active: 1,
+        pending_directions: 0,
+        completion_ready: true,
+        completion_idle: true,
+      },
+      actions: [],
+    },
   } as BoardResponse
-  assert.equal(projectPauseState(legacy, false).projectClosed, true)
-  assert.equal(projectPauseState({...legacy, project_paused: false, decider: {paused: false}}, false).projectClosed, false)
-  assert.equal(projectPauseState(undefined, false).paused, false)
+  assert.deepEqual(projectWorkState(backendIdle), { completed: true, idle: true })
+
+  const backendNotIdle = {
+    ...backendIdle,
+    project_actions: {
+      ...backendIdle.project_actions!,
+      facts: { ...backendIdle.project_actions!.facts, completion_idle: false },
+    },
+  } as BoardResponse
+  assert.deepEqual(projectWorkState(backendNotIdle), { completed: true, idle: false })
 })

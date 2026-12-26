@@ -30,6 +30,38 @@ func nativeInboxStub(byParticipant map[string][]NativeMessage) func(participant,
 	}
 }
 
+func TestInstructionNoticeIsMechanicalNotConversation(t *testing.T) {
+	s, _ := newBindingServer(t)
+	participant := collab.CommanderID
+	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{
+		participant: {{
+			IOAMessageID: "i1", EventID: "evt-i1", From: collab.OperatorID, To: participant,
+			Kind: "instruction", Text: "永久消息 i_1 已更新至 v1", Status: "saved",
+		}},
+	})
+	built := s.buildNativeInbox(participant)
+	if built.MessagesShown != 0 || built.NoticesShown != 1 {
+		t.Fatalf("instruction notice counts: messages=%d notices=%d", built.MessagesShown, built.NoticesShown)
+	}
+	if strings.Contains(built.Section, "## 未读消息（IOA）") || strings.Contains(built.Section, "[IOA 消息]") {
+		t.Fatalf("instruction notice rendered as conversation:\n%s", built.Section)
+	}
+	if !strings.Contains(built.Section, "持续指令更新（机械通知）") || !strings.Contains(built.Section, "kind=instruction") {
+		t.Fatalf("instruction notice missing its mechanical block:\n%s", built.Section)
+	}
+	injection := s.startupInboxDetailed(participant, "r_probe")
+	if injection.ConversationShown || injection.NoticesShown != 1 {
+		t.Fatalf("instruction notice injection = %+v, want mechanical only", injection)
+	}
+	state := s.operatorInputState()
+	if state.Messages != 0 || state.Notices != 1 {
+		t.Fatalf("instruction notice input state = %+v, want a notice", state)
+	}
+	if got := closedRoundPrefix(true, state, injection); got != "" {
+		t.Fatalf("instruction notice became closed-round conversation: %q", got)
+	}
+}
+
 func TestExecutorPromptCarriesSavedNativeMessagesOnceAndAdvancesCursor(t *testing.T) {
 	s, p := newBindingServer(t)
 	self, err := p.Store.CreateIntent(model.Intent{Title: "收件意图"})

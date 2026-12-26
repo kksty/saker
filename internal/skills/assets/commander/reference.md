@@ -36,7 +36,7 @@ internal: true
 | 目标完成 | `POST $SAKER_BATTLE/goals/g_x/complete`，`{"from":["f_x"],"note":"证据如何满足任务文档的验收口径"}`。每条依据都须有自己已登记且校验通过的原件；note 不能当证明。 |
 | 关闭目标（仅操作员要求） | `POST $SAKER_BATTLE/goals/g_x/close`，正文 `{"reason":"…","operator_message_id":"evt-…"}`：目标与验收口径只由操作员写在任务文档里，指挥官不创建或改写目标定义；只有操作员明确要求关闭时，由操作员直接操作，或由当前指挥官引用操作员发给指挥官的明确消息 `operator_message_id` 代办。 |
 | 操作员请求 | `POST $SAKER_BATTLE/operator-requests`，`{"action":"…","asset":"…","impact":"…","authorization":"…"}`；已有 pending 可 `PUT …/operator-requests/or_x` 补明细。只登记，处理由操作员；请求不阻塞其它可推进分支。 |
-| 全局暂停 | 只有确实无法继续才 `POST $SAKER_BATTLE/project/standby`，另带 `-H "X-Saker-Actor: commander"`，正文写 `reason` 与 `stop_reason`（blocked/low_value；目标已完成先盖章）。单个意图止损用 park。 |
+| 全局暂停 | 只有确实无法继续才 `POST $SAKER_BATTLE/project/standby`，另带 `-H "X-Saker-Actor: commander"`，正文写 `reason` 与 `stop_reason`（blocked/low_value；目标已完成先盖章，目标全部达成且无待办时 goal_achieved 只确认完成空闲、不暂停）。单个意图止损用 park。 |
 | 给自己设提醒 | `PUT $SAKER_BATTLE/commander/deadline`，`{"due_at":"带时区 RFC3339","note":"…"}`；`GET` 查看，`DELETE` 清除。到点只唤醒本轮，不终止运行。 |
 | 写笔记 | `GET $SAKER_BATTLE/state` 读当前版；`PUT $SAKER_BATTLE/state`，`{"state":"…","version":<读到>,"run_id":"<本轮 run_id>","fact_versions":{...}}`。整份覆盖、CAS 校验；409 按错误里的 fact id 与当前版本重读后重试。 |
 | 确认工作上下文已处理 | `POST $SAKER_BATTLE/context/ack`，`{"delivery_id":"…"}`。交付不是已处理；未确认会在后续轮次重投。 |

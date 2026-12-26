@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log"
 	"strings"
 
 	"github.com/kksty/saker/internal/collab"
@@ -48,6 +49,7 @@ func (s *Server) projectState() projectState {
 }
 
 func (s *Server) projectStateLocked() projectState {
+	s.migrateLegacyCompletionStandbyLocked()
 	st := projectState{Paused: s.paused.Load(), RecoveryError: s.restartRecoveryError}
 	if s.Decider != nil {
 		st.Reason = s.Decider.Status().PausedReason
@@ -96,6 +98,82 @@ func (s *Server) projectStateLocked() projectState {
 		}
 	}
 	return st
+}
+
+func (s *Server) migrateLegacyCompletionStandbyLocked() bool {
+	return s.clearLegacyCompletionStandbyLocked(false)
+}
+
+func (s *Server) clearLegacyCompletionStandbyLocked(allowUnread bool) bool {
+	if s == nil || !s.paused.Load() || s.closeout.Load() || s.deleting.Load() {
+		return false
+	}
+	completionCause := s.pauseCause == pauseCauseCompletion
+	if !completionCause {
+		if s.pauseCause != "" || s.Project == nil || !s.Project.IsPaused() || s.Project.PauseKindOf() != pauseKindCompletionStandby {
+			return false
+		}
+	}
+	if s.restartRecoveryError != "" {
+		return false
+	}
+	facts := s.projectFactsLocked()
+	if allowUnread {
+		if !facts.completionReady() {
+			return false
+		}
+	} else if !facts.completionIdle() {
+		return false
+	}
+	if err := s.setProjectPausedKind(false, ""); err != nil {
+		log.Printf("旧完成待命迁移为完成空闲失败：%v", err)
+		return false
+	}
+	s.SetPaused(false)
+	s.pauseCause = ""
+	if s.Decider != nil {
+		s.Decider.Resume()
+	}
+	return true
+}
+
+func (s *Server) PrepareForOperatorMessage() {
+	if s == nil || s.closing.Load() || s.deleting.Load() {
+		return
+	}
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	s.clearLegacyCompletionStandbyLocked(true)
+}
+
+func (s *Server) CompletionIdle() {
+	if s == nil || s.closing.Load() || s.deleting.Load() {
+		return
+	}
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	s.migrateLegacyCompletionStandbyLocked()
+}
+
+func (s *Server) MigrateLegacyCompletionStandby() bool {
+	if s == nil || s.closing.Load() || s.deleting.Load() {
+		return false
+	}
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	return s.migrateLegacyCompletionStandbyLocked()
+}
+
+func (s *Server) nativeRequestAttention() bool {
+	if s == nil || s.Store == nil {
+		return false
+	}
+	for _, reason := range s.Store.CommanderAttention().Reasons {
+		if reason.Code == "native_request" {
+			return true
+		}
+	}
+	return false
 }
 
 type resumeScope struct {
@@ -179,7 +257,7 @@ func (s *Server) operatorInputState() operatorInputState {
 
 const closedRoundSection = `
 ## 已收口项目的补测轮
-当前任务目标都已达成，完成收据保持不变。本轮之所以开轮，是因为队列里有操作员/执行者消息：按这些消息和当前有效指令处理，产出照常写成事实（结论仍需证据，候选仍按复核规则处理）。不要创建、改写目标，也不要把本轮工作说成新的目标达成；如果消息要求的工作已经超出这些目标的范围，先说明并请操作员修改任务文档。处理完就结束本轮：没有待办时项目会再次自动暂停。
+当前任务目标都已达成，完成收据保持不变。本轮之所以开轮，是因为队列里有操作员/执行者消息：按这些消息和当前有效指令处理，产出照常写成事实（结论仍需证据，候选仍按复核规则处理）。不要创建、改写目标，也不要把本轮工作说成新的目标达成；如果消息要求的工作已经超出这些目标的范围，先说明并请操作员修改任务文档。处理完就结束本轮：没有待办时项目回到空闲，不会自动再开轮，也不会自动暂停。
 `
 
 const closedRoundInputUnreadableSection = `

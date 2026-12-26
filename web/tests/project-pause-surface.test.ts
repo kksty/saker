@@ -27,3 +27,12 @@ test('暂停状态仍经徽标悬停与继续按钮悬停可见', async () => {
   assert.match(graph, /resumeAction\?\.reason \?\?/, '按钮悬停仍给出恢复原因')
   assert.match(graph, /resumeLabel = commanderStoodBy \? '继续当前目标' : '继续项目'/, '继续按钮及其双形态保留')
 })
+
+test('完成空闲由目标与意图状态推导，不再由暂停种类推导', async () => {
+  const graph = await source('views', 'GraphView.tsx')
+  assert.doesNotMatch(graph, /completion_standby/, '完成态不再读取旧暂停种类')
+  assert.doesNotMatch(graph, /pauseReason\.includes\('目标已完成'\)/, '完成态不再从暂停原因推导')
+  assert.match(graph, /projectWorkState\(board\)/, '完成态读取目标与意图推导结果')
+  assert.match(graph, /const finished = work\.idle && !paused/, '完成空闲不等于项目暂停')
+  assert.match(graph, /已完成 · 空闲/, '完成空闲保留可见标识')
+})

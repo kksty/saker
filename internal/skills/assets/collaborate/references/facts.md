@@ -7,10 +7,10 @@
 - 时间：`observed_at`/`effective_at` 只在原件或文档有明确时间依据时写（RFC3339，带时区）；不得用当前时间、文件保存/工具结束或入账时刻代填，也不得互填。平台分别记录入账时间。
 - 断言形态：`claim_form` 取 observation（一次见证）/generalization（全称结论）/hypothesis（推断）；不写即未声明，不作为见证计入覆盖。任何计入验收进展的事实都须至少引用一条已登记原件；正面结论须显式 `observation`。`generalization` 要计入覆盖，自身必须只引用一份原件，且同一 selector 上至少两个不同条件各有这样一条结果事实；否则不计覆盖，不要把一次 403 写成「接口不可访问」。
 - 基础值：`confidence` 取 observed|inferred，`proof` 取 dynamic|static；不写即未声明，不默认。静态推断标 static，动态复现标 dynamic。读面「历史兼容，未确认显式声明」不是作者显式声明。
-- 作用域与条件：`applies_to` 写实际测到的范围。网络目标：单条路由用 endpoint（value 写具体路径），一段前缀用 prefix，整台主机才用 host；省略 `applies_to` 只对带 `host:` 实体的事实按 host 计入覆盖，所以窄作用域不要省。源码目标：repo（仓库名）、file（仓库相对路径）、commit（提交哈希或引用）。源码/文件/提交作用域可正常记账、检索与复核，但当前不计入主机覆盖率。证据对象可带 `auth`（anonymous/token/role）/`principal`/`request` 条件向量；条件未写是「未记录」不是匿名。一条结果事实只引用一份支持该条件的原件；引用多份时条件级结果未知（不计已测），跨条件结论拆成多条事实。留不下文件时写 URL，只记范围与限制，不算证据。
-- 源码/文件/提交：`kind=source` 记源码位置、代码行为或数据流观察，`kind=file` 记文件/配置/diff 级事实，`kind=commit` 记提交、分支或版本事实。`entity_ref` 可用 `repo:<repo>`；`applies_to` 用上一条的 repo/file/commit；`doc` 写仓库/文件:行号、调用或数据流、前置条件、最小验证/复现与判据。静态推断标 `proof=static`，不要把它写成已动态复现。
+- 作用域与条件：`applies_to` 写实际测到的范围。网络目标：单条路由用 endpoint（value 写具体路径），一段前缀用 prefix，整台主机才用 host，端口/服务级用 service（value 写端口或服务标识，host 从 `entity_ref: host:<host>` 取；service 是 host 下的独立 selector）；省略 `applies_to` 只对带 `host:` 实体的事实按 host 计入覆盖，所以窄作用域不要省。源码目标：repo（仓库名）、file（仓库相对路径）、commit（提交哈希或引用）。源码/文件/提交作用域可正常记账、检索与复核，但当前不计入主机覆盖率。证据对象可带 `auth`（anonymous/token/role）/`principal`/`request` 条件向量；条件未写是「未记录」不是匿名。一条结果事实只引用一份支持该条件的原件；引用多份时条件级结果未知（不计已测），跨条件结论拆成多条事实。留不下文件时写 URL，只记范围与限制，不算证据。
+- 源码/文件/提交事实：`kind=source` 记源码位置、代码行为或数据流观察；文件/配置/diff 级事实用 `artifact` 且 `applies_to.kind=file`；提交、分支或版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`。`entity_ref` 可用 `repo:<repo>`；`applies_to` 用上一条的 repo/file/commit；`doc` 写仓库/文件:行号、调用或数据流、前置条件、最小验证/复现与判据。静态推断标 `proof=static`，不要把它写成已动态复现。
 - 结论与等级：`vuln` 只写已确认可利用或已复现的问题，`doc` 带最小复现或验证步骤、实测原始输出/请求响应/源码片段与判据；反汇编/字符串推断标 static 并写可重放命令；`severity` 取 critical/high/medium/low，有工具等级就照抄，判不出时留空并在 doc 写「等级判不出：<理由>」。
-- 身份、kind 与索引：`declaration_id` 与 `source_ref` 至少一个；`source_ref` 是有稳定外部来源时写来源身份；同一观察补证据或更正沿用同一身份，不同观察不复用；`entity_ref` 是被观察实体身份（网络实体如 `host:10.0.0.5`，源码实体可用 `repo:<repo>`）；`execution_context_ref` 是可选检索信息。这些都只记身份与出处，不证明结论。`kind` 按实际断言选（vuln/cred/loot 能力，host/service 原值，artifact 对象，source/file/commit 源码与文件事实，note 线索或死路，playbook 经验）；`title` 是索引，host/service 保持 `地址:端口`，file 可写仓库相对路径，其余用 ≤24 字中文短句，英文原文与响应原文放 summary/doc。
+- 身份、kind 与索引：`declaration_id` 与 `source_ref` 至少一个；`source_ref` 是有稳定外部来源时写来源身份；同一观察补证据或更正沿用同一身份，不同观察不复用；`entity_ref` 是被观察实体身份（网络实体如 `host:10.0.0.5`，源码实体可用 `repo:<repo>`）；`execution_context_ref` 是可选检索信息。这些都只记身份与出处，不证明结论。`kind` 按实际断言选（vuln 已复现问题，access 已获得的访问/会话/权限/立足点，cred/loot 能力，host/service 原值，artifact 文件/对象，source 源码与版本观察，note 线索或死路，playbook 经验）；`title` 是索引，host/service 保持 `地址:端口`，其余用 ≤24 字中文短句，英文原文与响应原文放 summary/doc。
 - 证据：放 case 根目录，声明路径必须和文件实际位置一致；`evidence` 路径以本轮 case 目录为基准，本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`；图里的证据路径带 `../` 照原样登记，接口证据行的 `uri` 相对 cases 根，登记时前面加 `../`；解析结果必须在项目 cases 目录内（绝对路径、cases 根下或 `../../x` 会被拒）。证据项可为裸路径，或对象 `{"file":"api-users.json","url":"…","auth":"anonymous","principal":"…","request":{"method":"GET","path":"/api/x","params":["id"]}}`；源码证据把仓库、文件、行号或提交写在 `entity_ref`/`applies_to`/`doc`，并保留原始源码片段或工具输出文件。`{"url":"…"}` 无文件只记范围与限制，不算证据。harness 原生结果用 `{"artifact":"run_id/result_id"}`；只挂实测原始材料，脚本/说明/中间产物不算证据（复现命令写 doc）。原文与证据不脱敏；操作员的凭据不是你的身份。写错整条事实用 `POST $API/facts/<id>/withdraw` 撤回并写理由，不要另写「以 X 为准」的 note。
 - 更正、撤回与打捞：运行被取消或进程中断后不能再用旧凭据补声明；已写的 case 文件与上一轮未完成入账会在下一轮任务书列出，按同一身份补声明；离线修复只补写账本、不重跑执行者，已确认的外部动作不要重做。
 
@@ -69,7 +69,7 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 试过但没走通的路不能只留在 `.saker/worker-note.md`：那份笔记只在当前意图的 case 目录里，别的意图看不到，后来的执行者会重付同一笔成本。把死路按普通 `note` 记进账本，不新增实体类型；字段如下：
 
 - `entity_ref`：被试的实体身份，如 `host:10.0.0.5`。
-- `applies_to`：被试的 endpoint/prefix/host 或 repo/file/commit（如 `{"kind":"endpoint","value":"/api/x"}`、`{"kind":"file","value":"src/auth.go"}`）；没有作用域的结果不计入验收进展。
+- `applies_to`：被试的 endpoint/prefix/host/service 或 repo/file/commit（如 `{"kind":"endpoint","value":"/api/x"}`、`{"kind":"service","value":"22"}`、`{"kind":"file","value":"src/auth.go"}`）；没有作用域的结果不计入验收进展。
 - `tags`：至少 `attempt`；结果带 `result:blocked` / `result:denied` / `result:not-found`（可再带自己的标签）。
 - `claim_form`：写 `observation`（死路是按原件实测到的结果）；不写或写 `hypothesis` 时平台不把它当作观察，也不计入覆盖或验收进展。
 - 至少一个原件：死路也是带原件的否定/覆盖观察；没有原件，或只有尚未确认保全的声明路径（已登记 0 份）的只算线索。

@@ -34,6 +34,7 @@ const (
 	kindVuln     = "vuln"
 	kindLoot     = "loot"
 	kindArtifact = "artifact"
+	kindAccess   = "access"
 )
 
 type Policy struct {
@@ -127,7 +128,7 @@ func (e *Evidence) addKind(kind, id string) {
 	switch kind {
 	case kindNote:
 		return
-	case kindCred, kindVuln, kindLoot, kindArtifact:
+	case kindCred, kindVuln, kindLoot, kindArtifact, kindAccess:
 		e.capabilities[id] = struct{}{}
 	case kindHost, kindService:
 		e.access[id] = struct{}{}
@@ -165,6 +166,11 @@ func coverageScope(f model.Fact) (observationScope, bool) {
 			return observationScope{}, false
 		}
 		return observationScope{host: host, kind: kind, value: value}, true
+	case model.ScopeService:
+		if host == "" || value == "" {
+			return observationScope{}, false
+		}
+		return observationScope{host: host, kind: model.ScopeService, value: value}, true
 	case model.ScopeHost:
 		if host == "" {
 			return observationScope{}, false

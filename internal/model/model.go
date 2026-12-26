@@ -273,6 +273,7 @@ const (
 	ScopeEndpoint = "endpoint"
 	ScopePrefix   = "prefix"
 	ScopeHost     = "host"
+	ScopeService  = "service"
 	ScopeRepo     = "repo"
 	ScopeFile     = "file"
 	ScopeCommit   = "commit"
@@ -293,7 +294,7 @@ func NormalizeScope(s *FactScope) (*FactScope, string) {
 		if value == "" {
 			return nil, "scope 无效：kind=host 的 value 不能为空"
 		}
-	case ScopeRepo, ScopeFile, ScopeCommit:
+	case ScopeService, ScopeRepo, ScopeFile, ScopeCommit:
 		if value == "" {
 			return nil, fmt.Sprintf("scope 无效：kind=%s 的 value 不能为空", kind)
 		}
@@ -301,7 +302,7 @@ func NormalizeScope(s *FactScope) (*FactScope, string) {
 			return nil, fmt.Sprintf("scope 无效：kind=%s 的 value 不能包含换行或制表符", kind)
 		}
 	default:
-		return nil, fmt.Sprintf("scope 无效：kind 只能是 endpoint|prefix|host|repo|file|commit（kind=%q）", s.Kind)
+		return nil, fmt.Sprintf("scope 无效：kind 只能是 endpoint|prefix|host|service|repo|file|commit（kind=%q）", s.Kind)
 	}
 	return &FactScope{Kind: kind, Value: value}, ""
 }
@@ -1058,6 +1059,7 @@ type Run struct {
 	AutoResumeAttempt        int                    `json:"auto_resume_attempt,omitempty"`
 	LastState                string                 `json:"last_state,omitempty"`
 	Compacted                bool                   `json:"compacted,omitempty"`
+	CompactionUnknown        bool                   `json:"compaction_unknown,omitempty"`
 	Compactions              int                    `json:"compactions,omitempty"`
 	LastCompactionAt         *time.Time             `json:"last_compaction_at,omitempty"`
 	DryEvalRounds            int                    `json:"dry_eval_rounds,omitempty"`
@@ -1073,6 +1075,7 @@ type Run struct {
 	ContextTokens            int                    `json:"context_tokens,omitempty"`
 	FinalContextTokens       int                    `json:"final_context_tokens,omitempty"`
 	HandoffDone              bool                   `json:"handoff_done,omitempty"`
+	HandoffCycle             *HandoffCycle          `json:"handoff_cycle,omitempty"`
 	ContextWindow            int                    `json:"context_window,omitempty"`
 	LogPath                  string                 `json:"log_path,omitempty"`
 	BriefPath                string                 `json:"brief_path,omitempty"`
@@ -1083,6 +1086,17 @@ type Run struct {
 	LiveObservation          *RunObservation        `json:"live_observation,omitempty"`
 	Observation              *RunObservation        `json:"observation,omitempty"`
 	ChildUsage               *ChildUsage            `json:"child_usage,omitempty"`
+}
+
+type HandoffCycle struct {
+	Done          bool `json:"done,omitempty"`
+	Forced        bool `json:"forced,omitempty"`
+	Missing       int  `json:"missing,omitempty"`
+	Released      bool `json:"released,omitempty"`
+	Churned       bool `json:"churned,omitempty"`
+	Repeats       int  `json:"repeats,omitempty"`
+	RotatePending bool `json:"rotate_pending,omitempty"`
+	LastCompacted bool `json:"last_compacted,omitempty"`
 }
 
 type RedispatchDisposition struct {

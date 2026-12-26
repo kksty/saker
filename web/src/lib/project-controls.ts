@@ -14,26 +14,36 @@ export function projectCloseoutGoal(board: BoardResponse | null | undefined): Go
   return currentOpenGoal(board.goals)
 }
 
-export interface ProjectPauseState {
-  paused: boolean
-  goalOpen: boolean
-  projectClosed: boolean
-  commanderStoodBy: boolean
-  completionParked: boolean
+export interface ProjectWorkState {
+  completed: boolean
+  idle: boolean
 }
 
-export function projectPauseState(
-  board: BoardResponse | null | undefined,
-  finished: boolean,
-): ProjectPauseState {
-  const paused = Boolean(board?.project_paused || board?.decider?.paused)
-  const goals = board?.goals
-  const goalOpen = (goals?.open?.length ?? 0) > 0
-  const total = goals?.total ?? 0
+export function projectWorkState(board: BoardResponse | null | undefined): ProjectWorkState {
+  if (!board) return { completed: false, idle: false }
+  const facts = board.project_actions?.facts
+  if (facts) {
+    return {
+      completed: facts.completion_ready === true,
+      idle: facts.completion_idle === true,
+    }
+  }
+  const goals = board.goals
   const closed = goals?.closed ?? 0
-  const projectClosed = paused && !goalOpen && total - closed > 0
-  const commanderStoodBy = paused && board?.project_pause_kind === 'commander_standby' && goalOpen
-  const completionParked =
-    paused && (projectClosed || board?.project_pause_kind === 'completion_standby' || finished)
-  return { paused, goalOpen, projectClosed, commanderStoodBy, completionParked }
+  const active = (goals?.total ?? 0) - closed
+  const completed =
+    active > 0 &&
+    (goals?.met ?? 0) >= active &&
+    (goals?.open?.length ?? 0) === 0 &&
+    (goals?.needs_review_total ?? 0) === 0
+  if (!completed) return { completed: false, idle: false }
+
+  const intents = board.intents
+  const idle =
+    intents != null &&
+    intents.running === 0 &&
+    (intents.waiting ?? 0) === 0 &&
+    Math.max(0, intents.pending - (intents.stopped ?? 0)) === 0 &&
+    (board.runs?.running ?? 0) === 0
+  return { completed: true, idle }
 }

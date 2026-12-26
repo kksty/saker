@@ -465,3 +465,43 @@ func TestCumulativeTokenBudget(t *testing.T) {
 		t.Fatalf("token reason %q lacks the budget", d.Reason)
 	}
 }
+
+func TestAccessKindIsCapabilityAndServiceScopeIsAHostSelector(t *testing.T) {
+	access := fact("f_access", "access")
+	evidence := NewEvidence()
+	evidence.AddFact(access)
+	evidence.seal()
+	if len(evidence.capabilities) != 1 || len(evidence.facts) != 0 {
+		t.Fatalf("access kind was not counted as a capability: %+v", evidence)
+	}
+
+	service := fact("f_service", "service")
+	service.EntityRef = "host:10.0.0.5"
+	service.AppliesTo = &model.FactScope{Kind: model.ScopeService, Value: "22"}
+	service.Tags = []string{model.ResultDenied}
+	scope, ok := coverageScope(service)
+	if !ok || scope.host != "10.0.0.5" || scope.kind != model.ScopeService || scope.value != "22" {
+		t.Fatalf("service scope = %+v ok=%v, want a host-scoped service selector", scope, ok)
+	}
+	if scope.label() != "service:22" || scope.enumKey() != "10.0.0.5\x00service:22" {
+		t.Fatalf("service scope label/key = %q/%q", scope.label(), scope.enumKey())
+	}
+	noHost := fact("f_no_host", "service")
+	noHost.AppliesTo = &model.FactScope{Kind: model.ScopeService, Value: "22"}
+	if _, ok := coverageScope(noHost); ok {
+		t.Fatal("service scope without a host entity_ref was accepted as coverage")
+	}
+
+	dedicated := NewEvidence()
+	dedicated.AddFact(service)
+	dedicated.seal()
+	if len(dedicated.coverage) != 1 || len(dedicated.access) != 1 {
+		t.Fatalf("service coverage/access = %d/%d, want 1/1", len(dedicated.coverage), len(dedicated.access))
+	}
+	empty := NewEvidence()
+	empty.seal()
+	gain := empty.gain(&dedicated)
+	if gain.Coverage != 1 || gain.Access != 1 || gain.Capabilities != 0 || gain.Facts != 0 {
+		t.Fatalf("service gain = %+v, want one coverage and one access", gain)
+	}
+}

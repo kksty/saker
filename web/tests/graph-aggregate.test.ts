@@ -289,6 +289,7 @@ test('a single direction is a two-node map with its brief edge', () => {
 test('note and finding counters agree with the exported kind rule', () => {
   assert.equal(isFinding({ kind: 'note' }), false)
   assert.equal(isFinding({ kind: 'host' }), false, 'host is context, not a finding')
+  assert.equal(isFinding({ kind: 'access' }), true, 'access is an obtained capability')
   for (const kind of FINDING_FACT_KINDS) assert.equal(isFinding({ kind }), true)
 })
 

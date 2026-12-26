@@ -661,13 +661,17 @@ func absorb(res *executor.Result, ev executor.Event) {
 		if ev.Compact != nil {
 			if ev.Compact.Error != "" {
 				res.CompactError = ev.Compact.Error
+				res.CompactionUnknown = true
 			} else {
 				res.Compacted = true
+				res.CompactionUnknown = false
 				res.CompactBefore = ev.Compact.TokensBefore
 				res.CompactAfter = ev.Compact.TokensAfter
 				res.CompactKept = ev.Compact.KeptMessages
 				res.FinalContextTokens = 0
 			}
+		} else if executor.IsCompactionState(ev.State) {
+			res.CompactionUnknown = true
 		}
 	case executor.KindMessage:
 		if ev.Role == "assistant" && ev.Text != "" {

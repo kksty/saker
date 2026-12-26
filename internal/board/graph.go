@@ -395,12 +395,14 @@ func graphKindRank(kind string) int {
 		return 2
 	case "cred":
 		return 3
-	case "loot":
+	case "access":
 		return 4
-	case "artifact":
+	case "loot":
 		return 5
-	default:
+	case "artifact":
 		return 6
+	default:
+		return 7
 	}
 }
 

@@ -21,7 +21,7 @@ import type { GraphViewCounts, GraphViewKind } from './GraphToolbar'
 
 const EMPTY_VIEW_COUNTS: GraphViewCounts = { facts: 0, notes: 0, findings: 0, intents: 0, nodes: 0, edges: 0 }
 
-const FACT_KINDS = ['vuln', 'cred', 'host', 'service', 'loot', 'artifact', 'source', 'file', 'commit', 'note']
+const FACT_KINDS = ['vuln', 'cred', 'access', 'host', 'service', 'loot', 'artifact', 'source', 'note']
 
 const INTENT_STATUS_FILTERS: readonly { id: string; label: string; dot: string; title: string }[] = [
   { id: 'running', label: '在跑', dot: 'bg-primary', title: '执行中的意图' },
@@ -552,7 +552,7 @@ export function GraphFilters({
                     )
                   })}
                 </div>
-                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink" title="只画产出过发现（vuln/cred/loot/artifact/service）的意图；被折叠的分支计数仍挂在父意图上">
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink" title="只画产出过发现（vuln/cred/access/loot/artifact/service）的意图；被折叠的分支计数仍挂在父意图上">
                   <input
                     type="checkbox"
                     className="h-3.5 w-3.5 accent-primary"

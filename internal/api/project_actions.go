@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/completion"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -21,7 +22,6 @@ const (
 	reasonCloseoutInProgress  = "closeout_in_progress"
 	reasonDeleting            = "deleting"
 	reasonNoLedger            = "no_ledger"
-	reasonNothingToContinue   = "nothing_to_continue"
 	reasonPausedManual        = "paused_manual"
 	reasonPausedCompletion    = "paused_completion"
 	reasonPausedCommander     = "paused_commander"
@@ -42,21 +42,23 @@ type ProjectAction struct {
 }
 
 type ProjectFacts struct {
-	HasLedger     bool `json:"has_ledger"`
-	GoalsTotal    int  `json:"goals_total"`
-	GoalsMet      int  `json:"goals_met"`
-	GoalsOpen     int  `json:"goals_open"`
-	GoalsClosed   int  `json:"goals_closed,omitempty"`
-	GoalsActive   int  `json:"goals_active"`
-	GoalsStale    int  `json:"goals_stale_receipt,omitempty"`
-	Pending       int  `json:"pending_directions"`
-	Stopped       int  `json:"stopped_directions,omitempty"`
-	Parked        int  `json:"parked_directions,omitempty"`
-	Running       int  `json:"running_directions,omitempty"`
-	Unread        int  `json:"unread_messages,omitempty"`
-	UnreadUnknown bool `json:"unread_messages_unknown,omitempty"`
-	Closeout      bool `json:"closeout,omitempty"`
-	Deleting      bool `json:"deleting,omitempty"`
+	HasLedger       bool `json:"has_ledger"`
+	GoalsTotal      int  `json:"goals_total"`
+	GoalsMet        int  `json:"goals_met"`
+	GoalsOpen       int  `json:"goals_open"`
+	GoalsClosed     int  `json:"goals_closed,omitempty"`
+	GoalsActive     int  `json:"goals_active"`
+	GoalsStale      int  `json:"goals_stale_receipt,omitempty"`
+	Pending         int  `json:"pending_directions"`
+	Stopped         int  `json:"stopped_directions,omitempty"`
+	Parked          int  `json:"parked_directions,omitempty"`
+	Running         int  `json:"running_directions,omitempty"`
+	Unread          int  `json:"unread_messages,omitempty"`
+	UnreadUnknown   bool `json:"unread_messages_unknown,omitempty"`
+	CompletionReady bool `json:"completion_ready,omitempty"`
+	CompletionIdle  bool `json:"completion_idle,omitempty"`
+	Closeout        bool `json:"closeout,omitempty"`
+	Deleting        bool `json:"deleting,omitempty"`
 }
 
 type ProjectNote struct {
@@ -139,12 +141,10 @@ func (s *Server) resumeActionLocked(st projectState, facts ProjectFacts) Project
 		return ProjectAction{ID: actionResume, Enabled: false, ReasonCode: reasonAlreadyRunning, Reason: "项目没有暂停"}
 	case st.Kind == pauseKindProviderFault:
 		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonProviderFaultResume, Reason: "模型或凭据故障暂停：修好配置后继续即恢复"}
-	case !facts.continuable():
-		return ProjectAction{ID: actionResume, Enabled: false, ReasonCode: reasonNothingToContinue, Reason: "项目已收口：没有未达成的目标、待办意图或待读消息；继续只会空跑一轮"}
 	}
 	switch st.Kind {
 	case pauseKindCompletionStandby:
-		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedCompletion, Reason: "目标已达成后自动暂停：继续会在当前目标下再跑一轮"}
+		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedCompletion, Reason: "旧完成待命：继续会解除暂停并恢复正常调度"}
 	case pauseKindCommanderStandby:
 		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedCommander, Reason: "指挥官请求停止：只有操作员能继续"}
 	case pauseKindRestart:
@@ -154,7 +154,7 @@ func (s *Server) resumeActionLocked(st projectState, facts ProjectFacts) Project
 	case pauseKindUnrecorded:
 		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedUnrecorded, Reason: "暂停原因未记录：继续会重新派发待办意图"}
 	default:
-		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedManual, Reason: "人工暂停：继续会重新派发待办意图"}
+		return ProjectAction{ID: actionResume, Enabled: true, ReasonCode: reasonPausedManual, Reason: "人工暂停：继续会解除暂停并恢复调度"}
 	}
 }
 
@@ -181,12 +181,12 @@ func projectNotes(st projectState, f ProjectFacts) []ProjectNote {
 		}
 		notes = append(notes, ProjectNote{
 			Code: reasonGoalMetPendingWork,
-			Text: "目标已全部达成，但仍有 " + strings.Join(parts, "、") + "：继续会处理它们，不会改写已完成的目标",
+			Text: "目标已全部达成，但仍有 " + strings.Join(parts, "、") + "：项目会处理它们，不会改写已完成的目标",
 		})
 	case closed:
 		notes = append(notes, ProjectNote{
 			Code: reasonGoalMetNothingToDo,
-			Text: "目标已全部达成，且没有待办意图或未读消息（项目已收口）",
+			Text: "目标已全部达成，且没有待办意图或未读消息（已完成，空闲；给指挥官发消息可补测，不会自动开轮）",
 		})
 	}
 	if st.Paused && st.Kind == pauseKindProviderFault {
@@ -214,12 +214,21 @@ func (f ProjectFacts) continuable() bool {
 	return f.Pending > 0 || f.Parked > 0 || f.Unread > 0
 }
 
+func (f ProjectFacts) completionReady() bool {
+	return f.CompletionReady
+}
+
+func (f ProjectFacts) completionIdle() bool {
+	return f.CompletionIdle
+}
+
 func (s *Server) projectFactsLocked() ProjectFacts {
 	f := ProjectFacts{HasLedger: s.Store != nil, Closeout: s.closeout.Load(), Deleting: s.deleting.Load()}
 	if s.Store == nil {
 		return f
 	}
-	for _, g := range s.Store.Goals() {
+	goals := s.Store.Goals()
+	for _, g := range goals {
 		f.GoalsTotal++
 		if g.Closed {
 			f.GoalsClosed++
@@ -236,7 +245,8 @@ func (s *Server) projectFactsLocked() ProjectFacts {
 			f.GoalsOpen++
 		}
 	}
-	for _, in := range s.Store.ListIntents() {
+	intents := s.Store.ListIntents()
+	for _, in := range intents {
 		switch in.Status {
 		case model.StatusRunning:
 			f.Running++
@@ -246,7 +256,7 @@ func (s *Server) projectFactsLocked() ProjectFacts {
 		case model.StatusParked:
 			f.Parked++
 		case model.StatusPending:
-			if in.StoppedBy != "" || in.StoppedReason != "" {
+			if in.StoppedBy != "" {
 				f.Stopped++
 			} else {
 				f.Pending++
@@ -258,5 +268,7 @@ func (s *Server) projectFactsLocked() ProjectFacts {
 		f.Unread = state.Messages
 		f.UnreadUnknown = state.Err != nil
 	}
+	f.CompletionReady = !f.Closeout && !f.Deleting && completion.WorkFinished(goals, intents)
+	f.CompletionIdle = f.CompletionReady && f.Unread == 0 && !f.UnreadUnknown
 	return f
 }

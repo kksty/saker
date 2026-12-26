@@ -46,6 +46,9 @@ func TestCompactEndMarksTheTurnAndShowsTheBoundary(t *testing.T) {
 	if res.FinalContextTokens != 0 {
 		t.Fatalf("post-compaction size not reset: %d", res.FinalContextTokens)
 	}
+	if res.CompactionUnknown {
+		t.Fatalf("a confirmed compaction stayed unknown: %+v", res)
+	}
 }
 
 func TestCompactErrorIsNotACompletedCompaction(t *testing.T) {
@@ -58,6 +61,9 @@ func TestCompactErrorIsNotACompletedCompaction(t *testing.T) {
 	if res.FinalContextTokens != 120000 {
 		t.Fatalf("failed compaction reset the context size: %d", res.FinalContextTokens)
 	}
+	if !res.CompactionUnknown {
+		t.Fatalf("a failed compaction attempt was read as no compaction at all: %+v", res)
+	}
 }
 
 func TestCompactWithoutDetailIsNotInferred(t *testing.T) {
@@ -67,7 +73,16 @@ func TestCompactWithoutDetailIsNotInferred(t *testing.T) {
 	}
 	var res executor.Result
 	absorb(&res, event(plain))
-	if res.Compacted || res.CompactError != "" {
+	if res.Compacted || res.CompactError != "" || !res.CompactionUnknown {
 		t.Fatalf("start event marked a compaction: %+v", res)
+	}
+	end := &pb.Event{Payload: &pb.Event_Status{Status: &pb.Status{State: "compact_end"}}}
+	absorb(&res, event(end))
+	if res.Compacted || res.CompactError != "" || !res.CompactionUnknown {
+		t.Fatalf("a detail-less compact_end was read as a confirmed or absent compaction: %+v", res)
+	}
+	absorb(&res, event(compactEvent(t, "compact_end", &types.CompactDetail{TokensBefore: 120000, TokensAfter: 45000, KeptMessages: 12})))
+	if !res.Compacted || res.CompactionUnknown {
+		t.Fatalf("a confirmed detail did not resolve the unknown compaction: %+v", res)
 	}
 }

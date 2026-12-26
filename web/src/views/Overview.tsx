@@ -65,6 +65,7 @@ import {
 } from '@/lib/format'
 import { usePoll } from '@/lib/hooks'
 import type { AsyncState } from '@/lib/hooks'
+import { projectWorkState } from '@/lib/project-controls'
 import { pendingCount, projectStatusSummary } from '@/lib/project-status'
 import { watchdogEvents } from '@/lib/watchdog-events'
 import type { BoardItem, BoardResponse, Goal, OperatorFrontierItem, OperatorInbox, ProjectInfo, Run } from '@/lib/types'
@@ -560,6 +561,7 @@ function ProjectStatusSection({
   const status = projectStatusSummary(board)!
   const allMet = status.goalsTotal > 0 && status.goalsMet >= status.goalsTotal
   const waitingOperator = !status.paused && status.notes.some((note) => note.code === 'waiting_operator')
+  const workIdle = projectWorkState(board).idle
   return (
     <section
       aria-label="项目状态"
@@ -571,7 +573,7 @@ function ProjectStatusSection({
           <Activity className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" /> 项目状态
         </h2>
         <Badge size="sm" variant={status.paused || waitingOperator ? 'warning' : 'success'}>
-          {status.paused ? '暂停中' : waitingOperator ? '等待操作员' : '运行中'}
+          {status.paused ? '暂停中' : waitingOperator ? '等待操作员' : workIdle ? '已完成 · 空闲' : '运行中'}
         </Badge>
         {status.reason && (
           <span className="min-w-0 max-w-full truncate text-xs text-ink-3" title={status.reason}>

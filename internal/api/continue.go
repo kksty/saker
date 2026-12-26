@@ -219,6 +219,8 @@ func writeSessionState(b *strings.Builder, prev model.Run) {
 		b.WriteString("。harness 压缩是有损的：会话早期的判断与工具输出可能已被丢弃；先决定交接（handoff）还是说明继续用本会话的理由。\n")
 	case prev.Compacted:
 		b.WriteString("本会话压缩次数未记录（旧运行只有布尔值）。harness 压缩是有损的：会话早期的判断与工具输出可能已被丢弃；先决定交接（handoff）还是说明继续用本会话的理由。\n")
+	case prev.CompactionUnknown:
+		b.WriteString("本会话收到过压缩事件，但缺少可确认的完成详情，压缩次数未确认。harness 压缩是有损的：会话早期的判断与工具输出可能已被丢弃；先决定交接（handoff）还是说明继续用本会话的理由。\n")
 	default:
 		b.WriteString("本会话无压缩记录。\n")
 	}

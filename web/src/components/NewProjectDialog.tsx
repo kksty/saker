@@ -17,7 +17,12 @@ import {
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
 import { DEFAULT_PROJECT_CONSTRAINTS, projectDescriptionDraft } from '@/lib/project-defaults'
-import { PROJECT_SCENARIOS, type ProjectScenario } from '@/lib/project-scenarios'
+import {
+  DEFAULT_PROJECT_KIND,
+  projectKindLabel,
+  taskTemplatesFor,
+  type TaskTemplate,
+} from '@/lib/project-scenarios'
 import { durationLabel } from '@/lib/settings'
 import type { CreateProjectOptions } from '@/lib/types'
 
@@ -41,7 +46,7 @@ export function NewProjectDialog({
   const [task, setTask] = useState('')
   const [constraintsOn, setConstraintsOn] = useState(true)
   const [constraints, setConstraints] = useState(DEFAULT_PROJECT_CONSTRAINTS)
-  const [scenarioID, setScenarioID] = useState<string | null>(null)
+  const [templateID, setTemplateID] = useState<string | null>(null)
   const [maxRuns, setMaxRuns] = useState('')
   const [roundTimeout, setRoundTimeout] = useState('')
   const [maxRunsError, setMaxRunsError] = useState('')
@@ -53,6 +58,8 @@ export function NewProjectDialog({
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RequiredField, string>>>({})
   const nameRef = useRef<HTMLInputElement>(null)
   const taskRef = useRef<HTMLTextAreaElement>(null)
+  const projectKind = DEFAULT_PROJECT_KIND
+  const templates = taskTemplatesFor(projectKind)
 
   useEffect(() => {
     if (open) {
@@ -67,19 +74,19 @@ export function NewProjectDialog({
   const workerCap = index.data?.max_workers ?? 0
   const effectiveConcurrency = maxRuns.trim() === '' ? instanceMaxRuns : Number(maxRuns)
 
-  const activeScenario = scenarioID ? PROJECT_SCENARIOS.find((scenario) => {
-    return scenario.id === scenarioID && task === scenario.task
+  const activeTemplate = templateID ? templates.find((template) => {
+    return template.id === templateID && task === template.task
   }) : undefined
 
-  function applyScenario(scenario: ProjectScenario) {
-    if (activeScenario?.id === scenario.id) {
-      setScenarioID(null)
+  function applyTemplate(template: TaskTemplate) {
+    if (activeTemplate?.id === template.id) {
+      setTemplateID(null)
       setTask('')
       setFieldErrors((current) => ({ ...current, task: undefined }))
       return
     }
-    setScenarioID(scenario.id)
-    setTask(scenario.task)
+    setTemplateID(template.id)
+    setTask(template.task)
     setFieldErrors((current) => ({ ...current, task: undefined }))
   }
 
@@ -119,7 +126,7 @@ export function NewProjectDialog({
     setBusy(true)
     setError('')
     try {
-      const options: CreateProjectOptions = { start: run }
+      const options: CreateProjectOptions = { start: run, kind: projectKind }
       if (runs) options.max_runs = Number(runs)
       if (roundTimeout.trim()) options.round_timeout = roundTimeout.trim()
       const created = await api.createProject(
@@ -130,7 +137,7 @@ export function NewProjectDialog({
       )
       setProjectName('')
       setTask('')
-      setScenarioID(null)
+      setTemplateID(null)
       setConstraintsOn(true)
       setConstraints(DEFAULT_PROJECT_CONSTRAINTS)
       setMaxRuns('')
@@ -156,25 +163,38 @@ export function NewProjectDialog({
           <DialogDescription>
             项目名称 + 任务文档：一份文档把授权范围、已知条件、目标与验收口径自然写在一起。指挥官与执行者每轮读同一份原文，据此判断目标是否达成。内置约束文档单独随项目附带，可以编辑或取消。
           </DialogDescription>
+          <div className="flex flex-wrap items-center gap-2 text-caption">
+            <span className="text-ink-2">项目类型</span>
+            <span
+              className="rounded-md border border-hairline bg-surface-2/60 px-2 py-0.5 font-medium text-ink"
+              data-project-kind={projectKind}
+            >
+              {projectKindLabel(projectKind)}
+            </span>
+            <span className="text-[11px] leading-4 text-ink-3">当前只支持渗透测试项目类型，创建后只读。</span>
+          </div>
           <fieldset className="min-w-0 space-y-1.5">
-            <legend className="mb-1.5 text-caption font-medium text-ink-2">场景（可选）</legend>
+            <legend className="mb-1.5 text-caption font-medium text-ink-2">任务模板（可选，默认任务描述）</legend>
             <div className="flex flex-wrap items-center gap-1.5">
-              {PROJECT_SCENARIOS.map((scenario) => (
+              {templates.map((template) => (
                 <Button
-                  key={scenario.id}
+                  key={template.id}
                   type="button"
                   size="sm"
-                  variant={activeScenario?.id === scenario.id ? 'default' : 'outline'}
-                  aria-pressed={activeScenario?.id === scenario.id}
-                  data-project-scenario={scenario.id}
-                  onClick={() => applyScenario(scenario)}
+                  variant={activeTemplate?.id === template.id ? 'default' : 'outline'}
+                  aria-pressed={activeTemplate?.id === template.id}
+                  data-task-template={template.id}
+                  title={template.hint}
+                  onClick={() => applyTemplate(template)}
                 >
-                  {scenario.label}
+                  {template.label}
                 </Button>
               ))}
             </div>
             <p className="text-[11px] leading-4 text-ink-3">
-              选中一次只改写任务文档：填入该场景的范围、已知条件、目标与验收提示，不生成或改写内置约束，也不改暂停语义。
+              {activeTemplate
+                ? activeTemplate.hint
+                : '选中一次只改写任务文档的默认任务描述：填入该模板的范围、已知条件、目标与验收提示，不生成或改写内置约束，也不改暂停语义。'}
             </p>
           </fieldset>
 

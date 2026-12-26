@@ -42,9 +42,10 @@ test('the overview names a project waiting on the operator by the backend note',
   assert.match(overview, /note\.code === 'waiting_operator'/, 'the verdict is the project_actions note code')
   assert.match(
     overview,
-    /status\.paused \? '暂停中' : waitingOperator \? '等待操作员' : '运行中'/,
-    'the badge order is paused, then waiting, then running',
+    /status\.paused \? '暂停中' : waitingOperator \? '等待操作员' : workIdle \? '已完成 · 空闲' : '运行中'/,
+    'the badge order is paused, then waiting, then completed idle, then running',
   )
+  assert.match(overview, /projectWorkState\(board\)\.idle/, 'completed idle comes from project work state')
 })
 
 test('the inbox says how long each row has waited next to its time', async () => {

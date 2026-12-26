@@ -29,6 +29,7 @@ import (
 	"github.com/kksty/saker/internal/board"
 	"github.com/kksty/saker/internal/bundle"
 	"github.com/kksty/saker/internal/collab"
+	"github.com/kksty/saker/internal/completion"
 	"github.com/kksty/saker/internal/decider"
 	"github.com/kksty/saker/internal/evidence"
 	"github.com/kksty/saker/internal/executor"
@@ -3880,12 +3881,31 @@ func (s *Server) projectStandby(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, g := range goals {
-			if !g.Closed && !g.Met {
+			if !g.Closed && (!g.Met || g.ReceiptStale) {
 				writeErr(w, http.StatusConflict,
 					"目标 "+g.ID+" 仍未达成：先用 POST /api/goals/"+g.ID+"/complete 盖章，再请求停止；或用 blocked/low_value")
 				return
 			}
 		}
+		if !completion.WorkFinished(goals, s.Store.ListIntents()) {
+			writeErr(w, http.StatusConflict, "目标已全部达成，但仍有待办意图或未豁免盲区：继续处理，不能用 goal_achieved 停止")
+			return
+		}
+		action := "目标全部达成：项目保持空闲，不暂停"
+		if detail != "" {
+			action += "：" + detail
+		}
+		s.recordAction("goal_achieved", "", action)
+		idle := s.projectFactsLocked().completionIdle()
+		log.Printf("指挥官确认目标全部达成：项目保持空闲，不暂停（本轮 run %s）", run.ID)
+		out := map[string]any{
+			"paused": false, "completed": true, "idle": idle, "canceled": 0, "reason": reason, "stop_reason": req.StopReason,
+		}
+		if s.Decider != nil {
+			out["decider"] = s.Decider.Status()
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
 	}
 	s.pauseCause = pauseCauseCommander
 	s.SetPaused(true)
@@ -4002,14 +4022,16 @@ func (s *Server) projectResume(w http.ResponseWriter, r *http.Request) {
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()
 	before := s.projectStateLocked()
-	verdict := s.resumeActionLocked(before, s.projectFactsLocked())
+	facts := s.projectFactsLocked()
+	verdict := s.resumeActionLocked(before, facts)
 	if before.RecoveryError != "" && verdict.ReasonCode == reasonRestartRecovery {
 		if err := s.retryRestartRecoveryLocked(); err != nil {
 			writeJSON(w, http.StatusConflict, map[string]any{"code": reasonRestartRecovery, "error": s.restartRecoveryError, "paused": true})
 			return
 		}
 		before = s.projectStateLocked()
-		verdict = s.resumeActionLocked(before, s.projectFactsLocked())
+		facts = s.projectFactsLocked()
+		verdict = s.resumeActionLocked(before, facts)
 	}
 	if verdict.ReasonCode == reasonCloseoutInProgress {
 		writeJSON(w, http.StatusConflict, map[string]any{
@@ -4078,7 +4100,11 @@ func (s *Server) projectResume(w http.ResponseWriter, r *http.Request) {
 	if scope != nil {
 		s.setResumeScope(*scope)
 	}
-	s.resumeProjectLocked("operator")
+	wake := "operator"
+	if facts.completionIdle() && !s.nativeRequestAttention() {
+		wake = ""
+	}
+	s.resumeProjectLocked(wake)
 	out := map[string]any{"paused": false}
 	if scope != nil {
 		out["scope_goal_id"] = scope.GoalID
@@ -4099,7 +4125,8 @@ func (s *Server) ResumeAfterRestart() {
 		return
 	}
 	before := s.projectStateLocked()
-	verdict := s.resumeActionLocked(before, s.projectFactsLocked())
+	facts := s.projectFactsLocked()
+	verdict := s.resumeActionLocked(before, facts)
 	switch verdict.ReasonCode {
 	case reasonDeleting, reasonCloseoutInProgress, reasonRestartRecovery:
 		return
@@ -4109,8 +4136,11 @@ func (s *Server) ResumeAfterRestart() {
 		return
 	}
 	wake := ""
-	if verdict.Enabled {
+	if verdict.Enabled && (!facts.completionIdle() || s.nativeRequestAttention()) {
 		wake = "restart"
+		if facts.completionReady() && !s.nativeRequestAttention() {
+			wake = "operator"
+		}
 	}
 	s.resumeProjectLocked(wake)
 	s.recordAction("restart_resume", "", "控制面重启：对账完成，自动恢复运行")

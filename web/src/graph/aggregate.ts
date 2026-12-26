@@ -16,6 +16,7 @@ export const FINDING_FACT_KINDS: ReadonlySet<string> = new Set([
   'loot',
   'artifact',
   'service',
+  'access',
 ])
 
 export const UNASSIGNED_ID = 'u:unassigned'
