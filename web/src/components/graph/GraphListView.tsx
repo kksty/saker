@@ -181,7 +181,6 @@ export function GraphListView({
           关闭
         </Button>
       </div>
-      { }
       <div
         aria-hidden="true"
         className="flex shrink-0 items-center gap-2 border-b border-hairline bg-card/80 px-2.5 py-1 text-[10px] uppercase tracking-wide text-ink-3/80"

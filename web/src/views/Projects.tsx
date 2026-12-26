@@ -208,7 +208,6 @@ export function Projects({
     <Page
       title="项目"
       headerClassName="saker-dashboard-header"
-      subtitle="管理项目、账本和 .sakerproj 文件"
       className="@container overscroll-contain"
       actions={
         <>
@@ -260,9 +259,7 @@ export function Projects({
           </section>
         )}
 
-        { }
         <SkippedProjectsNotice skipped={skipped} />
-        { }
         <VulnLibraryQuarantineNotice quarantine={quarantine} />
 
         <section aria-labelledby="project-list-heading" aria-busy={loading || refreshing}>
@@ -315,7 +312,7 @@ export function Projects({
                   <li
                     key={p.id}
                     className={cn(
-                      'saker-panel saker-project-card flex min-w-0 flex-col gap-4 rounded-xl p-4 transition-colors sm:p-5',
+                      'saker-panel saker-project-card flex min-w-0 flex-col gap-3 rounded-xl p-4 transition-colors sm:p-5',
                       index >= 8 && '[contain-intrinsic-size:auto_13rem] [content-visibility:auto]',
                     )}
                   >
@@ -353,11 +350,11 @@ export function Projects({
                     </dl>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 text-xs leading-4 text-ink-3">
-                        <div className="saker-break font-mono">{p.id}</div>
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-ink-3">
+                        <span className="saker-break select-all font-mono">{p.id}</span>
                         <time className="saker-nums" dateTime={p.created} title="创建时间">{fmtTime(p.created)}</time>
                         {p.round_timeout && (
-                          <div className="mt-1 text-ink-2">
+                          <div className="text-ink-2">
                             指挥官轮次时限 <span className="saker-nums font-mono">{p.round_timeout === '0' ? '不限' : p.round_timeout}</span>
                           </div>
                         )}

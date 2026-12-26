@@ -608,14 +608,15 @@ export interface Goal {
 export type PauseKind =
   | 'running'
   | 'waiting_human'
-  | 'completion_standby'
+  | 'waiting_other'
+  | 'waiting_action'
+  | 'waiting_resume'
   | 'manual_pause'
   | 'commander_standby'
   | 'restart_pause'
   | 'not_started'
   | 'unrecorded'
   | 'provider_fault'
-  | string
 
 export interface FactReview {
   claim_version?: number
@@ -1542,8 +1543,6 @@ export interface BoardResponse extends BoardView {
   operator_frontier?: OperatorFrontierItem[]
   usage?: TokenTotals
   decider: DeciderStatus
-  project_paused?: boolean
-  project_pause_kind?: PauseKind
   digest?: string
   guard?: {
     interval_seconds: number
@@ -1987,7 +1986,6 @@ export interface SettingsView {
   max_tokens?: number
   configured: boolean
   path: string
-  legacy_path?: string
   harness_error?: string
   mcp_servers?: Record<string, MCPServerConfig>
   search_has_key?: boolean

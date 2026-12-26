@@ -28,7 +28,12 @@ const importManifest = {
   missing: ['in_9/gone.txt'],
 };
 const transferBoard = {
-  scope: 'imported.example.test', project_paused: true, project_pause_kind: 'manual_pause',
+  scope: 'imported.example.test',
+  project_actions: {
+    state: { paused: true, kind: 'manual_pause', reason: '隔离验收：导入后暂停' },
+    actions: [{ id: 'resume', enabled: true, reason: '继续项目' }],
+    facts: { goals_total: 0, goals_met: 0, pending_directions: 0 },
+  },
   decider: { enabled: false, paused: true, paused_reason: '隔离验收：导入后暂停' },
   running_intents: [], intents: { total: 0, running: 0 }, facts: { total: 0 },
   goals: { total: 0, open: [], closed: 0 }, runs: { total: 0 }, recent_facts: [], open: [], running: [],

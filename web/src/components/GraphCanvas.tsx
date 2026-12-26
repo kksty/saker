@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from 'react'
 import { edgeFocus, edgeKindLabel, focusTarget, type GraphEdge, type GraphModel, type GraphNode } from '@/graph/model'
 import { chainView } from '@/graph/chain'
-import { isRevealed, type TimelineGate } from '@/graph/timeline'
+import { hasVisiblePulse, isRevealed, type TimelineGate } from '@/graph/timeline'
 import {
   ForceSim,
   createMoveCoalescer,
@@ -11,9 +11,9 @@ import {
   type LayoutMode,
   type MoveCoalescer,
 } from '@/graph/sim'
-import { PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, paint, wrapText, type Camera } from '@/graph/render'
+import { NODE_TEXT, PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, paint, wrapText, type Camera } from '@/graph/render'
 import type { GraphPalette } from '@/graph/palette'
-import { layoutBounds, MIN_OPEN_ZOOM, orbitOpeningCamera, readableCamera, openCamera, parseCamera, focusCamera, type NodeExtent } from '@/graph/camera'
+import { layoutBounds, MIN_OPEN_ZOOM, orbitOpeningCamera, readableCamera, openCamera, parseCamera, focusCamera, revealNode, type NodeExtent } from '@/graph/camera'
 import { focusFadeMix, initialFocusFade } from '@/graph/focus-fade'
 import { MESSAGE_PULSE_MS, queueMessagePulses, type MessagePair, type MessagePulse } from '@/graph/message-pulses'
 import { GraphIndex, edgeHitTest, pickAt as pickLinear, type GraphPick } from '@/graph/hit'
@@ -159,12 +159,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }>({ sim: null, byId: new Map(), focusID: null, display: null })
   const measureRef = useRef(new Map<string, { w: number; h: number; lines: string[] }>())
   const indexRef = useRef<{ sim: ForceSim; index: GraphIndex } | null>(null)
-  const breathingRef = useRef<{ sim: ForceSim | null; value: boolean }>({ sim: null, value: false })
-  const helperPulseRef = useRef<{ sim: ForceSim | null; show: boolean; value: boolean }>({
-    sim: null,
-    show: true,
-    value: false,
-  })
+  const pulseRef = useRef<{ sim: ForceSim; gate?: TimelineGate | null; show: boolean; active: boolean }>()
   const keyboardOrderRef = useRef<{ sim: ForceSim | null; nodes: GraphNode[] }>({ sim: null, nodes: [] })
 
   if (hoverMoveRef.current === null) {
@@ -234,7 +229,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     simRef.current = sim
     invalidateIndex()
     derivedRef.current = { sim: null, byId: new Map(), focusID: null, display: null }
-    breathingRef.current = { sim: null, value: false }
     keyboardOrderRef.current = { sim: null, nodes: [] }
 
     const highlightOnly = prior !== null && added === 0
@@ -281,6 +275,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       if (mq.matches) {
         settlePendingRef.current = true
         settleWithoutMotion()
+      } else {
+        start()
       }
       paintOnce()
     }
@@ -336,6 +332,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       if (paused) {
         cancelAnimationFrame(rafRef.current)
         rafRef.current = 0
+        cancelAnimationFrame(paintRafRef.current)
+        paintRafRef.current = 0
         return
       }
       paintOnce()
@@ -393,9 +391,24 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }, [palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, hoverPreview, rightInset, leftInset, coldDim])
 
   useEffect(() => {
-    if (!rafRef.current) schedulePaint()
+    start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeGate])
+  }, [timeGate, showHelpers])
+
+  useEffect(() => {
+    const sim = simRef.current
+    if (!sim || !selected || !rightInset || !ready) return
+    const node = indexOf(sim).get(selected)
+    if (!node) return
+    const { w, h } = sizeRef.current
+    const [extent] = nodeExtents([node], sim.mode === 'layered')
+    const next = revealNode(camRef.current, extent, w, h, { left: leftInset, right: rightInset, bottom: bottomInset })
+    if (next === camRef.current) return
+    camRef.current = next
+    paintOnce()
+    requestPublish()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, rightInset, leftInset, bottomInset, ready])
 
   function scheduleSizeSync() {
     if (syncRafRef.current) return
@@ -489,35 +502,13 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     return focusFadeMix(focusFadeRef.current, target, eases, now)
   }
 
-  function hasRunningEdge(sim: ForceSim): boolean {
-    const cached = breathingRef.current
-    if (cached.sim === sim) return cached.value
-    const value = sim.edges.some((e) => e.kind === 'intent' && e.status === 'running')
-    breathingRef.current = { sim, value }
-    return value
-  }
-
-  function hasHelperPulse(sim: ForceSim): boolean {
-    const show = stateRef.current.showHelpers
-    const cached = helperPulseRef.current
-    if (cached.sim === sim && cached.show === show) return cached.value
-    const value = show && sim.nodes.some((n) => (n.helpers?.active ?? 0) > 0)
-    helperPulseRef.current = { sim, show, value }
-    return value
-  }
-
-  function animations(now: number): {
-    breathing: boolean
-    helpers: boolean
-    rippling: boolean
-  } {
-    const sim = simRef.current
-    if (!sim || !motionRef.current) return { breathing: false, helpers: false, rippling: false }
-    return {
-      breathing: hasRunningEdge(sim),
-      helpers: hasHelperPulse(sim),
-      rippling: now < rippleUntilRef.current,
-    }
+  function pulseActive(sim: ForceSim): boolean {
+    const { timeGate: gate, showHelpers: show } = stateRef.current
+    const cached = pulseRef.current
+    if (cached?.sim === sim && cached.gate === gate && cached.show === show) return cached.active
+    const active = hasVisiblePulse(sim.nodes, sim.edges, gate, show)
+    pulseRef.current = { sim, gate, show, active }
+    return active
   }
 
   function isSettled(): boolean {
@@ -644,7 +635,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }
 
   function schedulePaint() {
-    if (paintRafRef.current) return
+    if (pausedRef.current || paintRafRef.current) return
     paintRafRef.current = requestAnimationFrame(() => {
       paintRafRef.current = 0
       paintOnce()
@@ -652,8 +643,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }
 
   function start() {
-    if (pausedRef.current) return
-    cancelAnimationFrame(rafRef.current)
+    if (pausedRef.current || rafRef.current) return
     rafRef.current = requestAnimationFrame(loop)
   }
 
@@ -676,11 +666,12 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     if (!motionRef.current && settlePendingRef.current) settleWithoutMotion()
     const now = performance.now()
     simMsRef.current = 0
-    const { breathing, helpers, rippling } = animations(now)
+    const pulse = motionRef.current && pulseActive(sim)
+    const rippling = motionRef.current && now < rippleUntilRef.current
     const dragging = dragRef.current.mode === 'node' && sim.mode === 'force'
     const focusFading = now < focusFadeUntilRef.current
     const messageMoving = motionRef.current && !stateRef.current.timeGate && messagePulses.current.length > 0
-    if (!sim.running && !dragging && !breathing && !helpers && !rippling && !focusFading && !messageMoving) {
+    if (!sim.running && !dragging && !pulse && !rippling && !focusFading && !messageMoving) {
       paintOnce()
       return
     }
@@ -710,10 +701,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     if (!ctx) return
     const cache = measureRef.current
     if (cache.size > 4096) cache.clear()
-    const TITLE_FONT = `600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
-    const MODEL_FONT = `500 11px "JetBrains Mono","Cascadia Code",monospace`
-    const LINE_H = 16
-    const MODEL_H = 15
+    const { title: TITLE_FONT, model: MODEL_FONT, titleHeight: LINE_H, modelHeight: MODEL_H } = NODE_TEXT
     const V_PAD = 16
     for (const n of model.nodes) {
       if (n.type === 'fact' || n.type === 'ghost') continue
@@ -1336,7 +1324,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
 
   return (
     <div ref={wrapRef} className="relative h-full w-full">
-      { }
       <p id={helpID} className="sr-only">
         图谱画布。方向键在节点间移动（Home / End 到首尾），Enter 打开或收起键盘定位的节点，Escape
         清除选择；滚轮缩放，拖拽平移，拖拽节点保留位置。等价的纯文本入口是工具栏的「节点列表」。

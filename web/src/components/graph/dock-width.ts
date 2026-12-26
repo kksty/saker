@@ -1,6 +1,6 @@
 export const DOCK_MIN_WIDTH = 300
 export const DOCK_MAX_WIDTH = 760
-export const DOCK_DEFAULT_WIDTH = 360
+export const DOCK_DEFAULT_WIDTH = 404
 export const DOCK_KEY_STEP = 24
 const DOCK_EDGE_GAP = 24
 const DOCK_MIN_MAP_WIDTH = 320

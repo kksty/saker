@@ -214,7 +214,6 @@ export function Reports({
         </Callout>
       )}
 
-      { }
       {precheckIssue && (
         <Callout tone="warning" className="mb-3" data-testid="precheck-unavailable">
           <div className="font-medium">预检不可用</div>
@@ -394,7 +393,6 @@ export function Reports({
         </Callout>
       )}
 
-      { }
       <ReportSheet
         report={opened ?? null}
         onOpenChange={(o) => !o && showReport(null, true)}
@@ -524,7 +522,6 @@ function ReportSheet({
             </div>
           )}
         </SheetHeader>
-        { }
         {report && (
           <ReportSheetBody
             key={`${report.id}:${report.status}`}

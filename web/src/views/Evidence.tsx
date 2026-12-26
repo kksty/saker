@@ -251,7 +251,6 @@ export function EvidenceView() {
           )
         })()}
 
-        { }
         <div role="status" aria-live="polite" className="sr-only">
           {busy
             ? '正在读取证据文件'

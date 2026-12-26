@@ -99,6 +99,25 @@ export function focusCamera(
   }
 }
 
+export function revealNode(
+  cam: Camera,
+  target: NodeExtent,
+  width: number,
+  height: number,
+  { left = 0, right = 0, bottom = 0 }: ViewportInsets,
+): Camera {
+  const xRoom = width - left - right
+  const yRoom = height - bottom - 64
+  if (xRoom < 128 || yRoom < 96) return cam
+  const shift = (at: number, half: number, start: number, room: number) => {
+    const margin = Math.min(half * cam.k + 24, room / 2)
+    return Math.min(Math.max(at, start + margin), start + room - margin) - at
+  }
+  const dx = shift(cam.x + target.x * cam.k, target.halfW, left, xRoom)
+  const dy = shift(cam.y + target.y * cam.k, target.halfH, 64, yRoom)
+  return dx || dy ? { ...cam, x: cam.x + dx, y: cam.y + dy } : cam
+}
+
 export function orbitOpeningCamera(radii: readonly number[], width: number, height: number): Camera | null {
   const first = radii[0]
   const outer = radii.at(-1)

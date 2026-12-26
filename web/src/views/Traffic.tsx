@@ -65,7 +65,6 @@ export function Traffic() {
             <div className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]" aria-busy={list.loading || (!page && list.refreshing)}>
               {(list.loading || (!page && list.refreshing)) && (
                 <div className="p-3">
-                  { }
                   <SkeletonList count={6} />
                 </div>
               )}
@@ -106,7 +105,6 @@ export function Traffic() {
                           <Badge variant={row.status >= 500 || row.error ? 'warning' : 'muted'} size="sm">
                             <span className="saker-nums font-mono">{row.status || '无响应'}</span>
                           </Badge>
-                          { }
                           {flags.partial && (
                             <span
                               className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
@@ -139,7 +137,6 @@ export function Traffic() {
                 />
               )}
             </div>
-            { }
             <div role="status" aria-live="polite" className="sr-only">
               {list.error
                 ? '流量记录读取失败'
@@ -228,7 +225,6 @@ function Exchange({title, start, headers = [], body = ''}: {title: string; start
   const preview = bodyPreview(body)
   return (
     <Panel title={title} bodyClassName="space-y-2">
-      { }
       <pre className="saker-inset saker-break overflow-auto whitespace-pre-wrap rounded-lg p-3 font-mono text-[11px] leading-5 text-ink-2 [scrollbar-width:thin]">
         {start}{'\n'}{headers.map(h => `${h.name}: ${h.value}`).join('\n')}
       </pre>

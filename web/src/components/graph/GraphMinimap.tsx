@@ -231,8 +231,8 @@ export function GraphMinimap({
   }, [model])
 
   const active = useMemo(
-    () => marks.filter((n) => n.type === 'step' && n.status === 'running'),
-    [marks],
+    () => marks.filter((n) => n.type === 'step' && n.status === 'running' && isRevealed(timeGate, n.id)),
+    [marks, timeGate],
   )
   const matched = useMemo(
     () => (matches ? model.nodes.filter((n) => matches.has(n.id)) : []),

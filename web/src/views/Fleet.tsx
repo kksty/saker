@@ -374,7 +374,6 @@ const TasksTable = memo(function TasksTable({
         <caption id="fleet-tasks-caption" className="sr-only">
           每条运行：项目、运行、状态、时长、上下文占用、事件数、token
         </caption>
-        { }
         <thead className="sticky top-0 z-10 bg-surface-2 text-left text-xs font-medium text-ink-3">
           <tr>
             <th scope="col" className="hidden w-[130px] border-b border-hairline px-2.5 py-2 font-medium @sm:table-cell">

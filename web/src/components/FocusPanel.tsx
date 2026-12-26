@@ -86,7 +86,6 @@ export function FocusPanel({
         data-testid="focus-intro"
         className="shrink-0 border-b border-hairline px-5 py-2 text-[12px] leading-5 text-ink-2 sm:px-6 sm:py-3 lg:px-8"
       >
-        { }
         <div data-testid="focus-intro-summary-row" className="flex items-start gap-2 sm:hidden">
           <p data-testid="focus-intro-summary" className="saker-break min-w-0 flex-1">
             有界索引；只读、不是新结论
@@ -104,7 +103,6 @@ export function FocusPanel({
             {introOpen ? '收起说明' : '查看说明'}
           </Button>
         </div>
-        { }
         <div
           id={introID}
           data-testid="focus-intro-body"
@@ -116,7 +114,6 @@ export function FocusPanel({
       </section>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-5 py-2 sm:px-6 lg:px-8">
-        { }
         <div className="flex w-full min-w-0 items-center gap-2 sm:contents">
           {intent ? null : (
             <select

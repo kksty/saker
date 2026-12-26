@@ -1,8 +1,10 @@
 import { summaryParagraphs } from '@/lib/graph-summary'
 
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import {
+  Crosshair,
   Download,
+  ChevronRight,
   ArrowUpRight,
   Eye,
   GitBranch,
@@ -78,7 +80,7 @@ function Section({ title, extra, children, id }: { title: ReactNode; extra?: Rea
   return (
     <section id={id} tabIndex={id ? -1 : undefined} className="scroll-m-3 border-t border-hairline pt-3 focus-visible:outline-2 focus-visible:outline-ring">
       <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="min-w-0 text-[12px] font-semibold text-ink">{title}</h3>
+        <h3 className="saker-node-heading min-w-0 text-ui font-semibold text-ink">{title}</h3>
         {extra && <div className="ml-auto flex flex-wrap items-center gap-1.5">{extra}</div>}
       </div>
       <div className="min-w-0 space-y-1.5">{children}</div>
@@ -122,10 +124,10 @@ function Prop({
 }) {
   return (
     <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-baseline gap-2 py-0.5" title={title}>
-      <span className="text-[11px] leading-4 text-ink-3">{label}</span>
+      <span className="text-[12px] leading-5 text-ink-3">{label}</span>
       <span
         className={cn(
-          'saker-break min-w-0 text-[12.5px] leading-5 text-ink-2',
+          'saker-break min-w-0 text-caption leading-5 text-ink-2',
           mono ? 'saker-nums font-mono' : '',
         )}
       >
@@ -365,9 +367,10 @@ function NodeWorkspace({
   )
   const detailView = isFact && detail.data?.key === detailKey ? detail.data.result : undefined
   const detailBusy = detail.loading || detail.refreshing
+  const intentVersion = intent?.edit_version
   const intentText = useLoad(
-    () => intentTextOmitted && intent ? api.intent(intent.id).then(result => result.intent) : Promise.resolve(null),
-    [intentTextOmitted, intent?.id, intent?.edit_version],
+    () => intentTextOmitted && intent ? api.intent(intent.id).then(({ intent }) => ({ intent, version: intentVersion })) : Promise.resolve(null),
+    [intentTextOmitted, intent?.id, intentVersion],
   )
   const usage = useLoad(
     () => (intent ? api.intentUsage(intent.id) : Promise.resolve(null)),
@@ -382,11 +385,6 @@ function NodeWorkspace({
   const [handoffOpen, setHandoffOpen] = useState(false)
   const [handoffNote, setHandoffNote] = useState('')
   const [handoffVersion, setHandoffVersion] = useState<number | null>(null)
-  useEffect(() => {
-    setHandoffVersion(null)
-    setHandoffNote('')
-    setHandoffOpen(false)
-  }, [intent?.id])
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [parking, setParking] = useState(false)
@@ -403,37 +401,26 @@ function NodeWorkspace({
   const [docCollapsed, setDocCollapsed] = useState(false)
 
   const goal = node.meta?.goal
-  const fact = node.meta?.fact
+  const fact = detailView?.fact ?? node.meta?.fact
   const latestRun = intent ? latestExecutorRun(runs, intent.id) : undefined
   const origin = node.origin ?? (intent ? intentOrigin(intent) : 'unknown')
   const originWho = originLabel(origin)
   const helpers = node.helpers
 
-  const goalRefs = useMemo((): { legacy: boolean; items: { id: string; fact?: Fact }[] } => {
-    if (!goal) return { legacy: false, items: [] }
+  const goalRefs = useMemo(() => {
+    if (!goal?.from?.length) return []
     const byId = new Map(facts.map((f) => [f.id, f]))
-    if (goal.from && goal.from.length > 0) {
-      return { legacy: false, items: goal.from.map((id) => ({ id, fact: byId.get(id) })) }
-    }
-    const eid = goal.evidence_id
-    if (goal.met && eid) {
-      return {
-        legacy: true,
-        items: facts
-          .filter((f) => (f.evidence_ids ?? []).includes(eid))
-          .map((f) => ({ id: f.id, fact: f })),
-      }
-    }
-    return { legacy: false, items: [] }
+    return goal.from.map((id) => ({ id, fact: byId.get(id) }))
   }, [goal, facts])
 
   const readinessPremises = Array.isArray(readiness.data?.premises) ? readiness.data!.premises : undefined
   const usageDirect = usage.data?.direct
   const detailFact = detailView?.fact
-  const fullIntent = intentTextOmitted ? intentText.data : undefined
+  const fullIntent = intentTextOmitted && intentText.data?.version === intentVersion
+    ? intentText.data?.intent : undefined
   const heading = detailFact?.title || fullIntent?.title || node.label
   const summary = summaryParagraphs(detailFact?.summary ?? fullIntent?.description ?? node.sub)
-  const docText = factDocText(detailFact?.doc, fact?.doc)
+  const docText = factDocText(detailFact?.doc, node.meta?.fact?.doc)
   const docLong = factDocLong(docText)
   const detailEvidence = Array.isArray(detailView?.evidence) ? detailView.evidence : undefined
   const detailReviews = Array.isArray(detailView?.reviews) ? detailView.reviews : undefined
@@ -445,6 +432,40 @@ function NodeWorkspace({
     if (!detailEvidence) detailMissing.push('原件清单')
   }
   const detailShort = detailMissing.length > 0
+  const identifier = fact?.id ?? intent?.id ?? goal?.id ?? node.id
+  const relationCount = onSelectRelation ? relations?.reduce((sum, group) => sum + group.nodes.length, 0) ?? 0 : 0
+  const [activeSection, setActiveSection] = useState('overview')
+  const sections = [
+    { id: 'overview', label: '概览' },
+    ...(relationCount ? [{ id: 'relations', label: '关系', count: relationCount }] : []),
+    ...(isFact && detailFact && detailReviews ? [{ id: 'reviews', label: '核验记录' }] : []),
+    ...(isFact && detailEvidence?.length ? [{ id: 'evidence', label: '查看原件', count: detailEvidence.length }] : []),
+    ...(intent ? [{ id: 'intent', label: '运行信息' }] : []),
+  ]
+
+  const jumpOffset = useRef<number | null>(null)
+
+  function jumpTo(id: string) {
+    const section = document.getElementById('graph-node-' + id)
+    if (!section) return
+    section.focus({ preventScroll: true })
+    section.scrollIntoView({ block: 'start', inline: 'nearest' })
+    jumpOffset.current = section.closest('[data-radix-scroll-area-viewport]')?.scrollTop ?? null
+    setActiveSection(id)
+  }
+
+  function trackSection(viewport: HTMLElement) {
+    if (!viewport.hasAttribute('data-radix-scroll-area-viewport')) return
+    if (viewport.scrollTop === jumpOffset.current) return
+    jumpOffset.current = null
+    const top = viewport.getBoundingClientRect().top + 24
+    let active = 'overview'
+    for (const { id } of sections.slice(1)) {
+      const section = viewport.querySelector('#graph-node-' + id)
+      if (section && section.getBoundingClientRect().top <= top) active = id
+    }
+    setActiveSection(active)
+  }
 
   async function run(fn: () => Promise<unknown>, done: string) {
     setBusy(true)
@@ -565,16 +586,18 @@ function NodeWorkspace({
 
   return (
     <div
-      className="saker-graph-dock saker-graph-dock-right saker-graph-panel saker-graph-under-toolbar absolute flex flex-col overflow-hidden rounded-xl border border-hairline bg-card/95 shadow-elevated backdrop-blur"
+      className="saker-graph-dock saker-graph-dock-right saker-graph-panel saker-node-sheet saker-graph-under-toolbar absolute flex flex-col overflow-hidden rounded-xl border border-hairline bg-card/95 shadow-elevated backdrop-blur"
       role="region"
       aria-label="节点详情"
       style={{ width: dock.width }}
       onKeyDown={onPanelKeyDown}
+      onScrollCapture={event => trackSection(event.target as HTMLElement)}
     >
       <DockResizeHandle dock={dock} />
-      <div className="saker-detail-header flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-hairline bg-surface-1/60 px-4 py-2.5">
+      <div className="saker-detail-header flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-hairline bg-surface-1/60 py-2 pl-4 pr-2">
+        <Crosshair aria-hidden="true" className="size-4 shrink-0 text-primary" />
         <Badge size="sm" variant={isFact ? kindVariant(fact?.kind) : 'primary'}>
-          {nodeTypeLabel(node.type, fact?.kind)}
+          {isFact && fact?.kind && <span>事实 · </span>}{nodeTypeLabel(node.type, fact?.kind)}
         </Badge>
         {node.attempts && node.attempts > 1 && (
           <Badge size="sm" variant="muted" title="这条意图的尝试次数（重试/续跑会累加）">
@@ -588,17 +611,8 @@ function NodeWorkspace({
           <Badge size="sm" variant="warning">已撤回</Badge>
         )}
         <DoneDeclaredBadge intent={intent} />
+        <span title={identifier} className="min-w-8 flex-1 select-all truncate font-mono text-[12px] text-ink-2">{identifier}</span>
         <div className="ml-auto flex items-center gap-1">
-          {isFact && !!detailEvidence?.length && (
-            <Button
-              size="xs"
-              variant="outline"
-              className="hidden lg:inline-flex"
-              onClick={() => document.getElementById('graph-node-evidence')?.focus()}
-            >
-              查看原件 <span className="saker-nums text-ink-3">{detailEvidence.length}</span>
-            </Button>
-          )}
           {!chainCount && onOnlyPath && (
             <Button
               size="xs"
@@ -628,19 +642,37 @@ function NodeWorkspace({
         </div>
       )}
 
-      { }
+      {sections.length > 1 && (
+        <nav aria-label="节点详情导航" className="saker-node-index">
+          {sections.map(({ id, label, count }) => (
+            <button
+              key={id}
+              type="button"
+              aria-controls={'graph-node-' + id}
+              aria-current={id === activeSection ? 'location' : undefined}
+              onClick={() => jumpTo(id)}
+            >
+              {label}
+              {count !== undefined && <span className="saker-nums">{count}</span>}
+            </button>
+          ))}
+        </nav>
+      )}
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]]:overscroll-contain [&_[data-radix-scroll-area-viewport]>div]:!block">
-        <div className="min-w-0 space-y-4 p-4 text-[12px] leading-5">
-          <div className="min-w-0 space-y-3">
-            <h2 className="saker-break text-base font-semibold leading-6 text-ink">{heading}</h2>
+        <div className="min-w-0 space-y-4 p-4 text-caption leading-5">
+          <div id="graph-node-overview" tabIndex={-1} className="min-w-0 scroll-m-4 space-y-2 outline-none">
+            <h2 className="saker-break text-[18px] font-semibold leading-[1.4] text-ink">{heading}</h2>
             {summary.length > 0 && (
-              <section aria-label="摘要" className="min-w-0 space-y-2 text-[13px] leading-[1.7] text-ink-2">
+              <section aria-label="摘要" className="min-w-0 space-y-2 text-body leading-[1.7] text-ink-2">
                 {summary.map((paragraph, index) => (
                   <p key={index} className={cn('break-words', paragraph.structured ? 'whitespace-pre-line' : 'whitespace-normal')}>
                     {paragraph.text}
                   </p>
                 ))}
               </section>
+            )}
+            {intentTextOmitted && !fullIntent && (intentText.loading || intentText.refreshing) && (
+              <div role="status" className="text-caption text-ink-3">正在读取完整说明…</div>
             )}
             {intentTextOmitted && intentText.error && (
               <Callout tone="warning">
@@ -649,7 +681,7 @@ function NodeWorkspace({
               </Callout>
             )}
           </div>
-          { }
+
           {docText && !detail.loading && (
             <Section
               title="详情 / 复现"
@@ -668,7 +700,7 @@ function NodeWorkspace({
             >
               <pre
                 className={cn(
-                  'saker-mono saker-break overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2 p-2 text-[11px] leading-relaxed',
+                  'saker-mono saker-break overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-2 p-3 text-[13px] leading-[1.7]',
                   docCollapsed ? 'max-h-40' : 'max-h-[70vh]',
                 )}
               >
@@ -677,38 +709,33 @@ function NodeWorkspace({
             </Section>
           )}
 
-          {relations && relations.length > 0 && onSelectRelation && (            <div className="hidden lg:block">
-              <Section title="当前图谱关系">
-                <dl className="max-h-52 space-y-2.5 overflow-y-auto overscroll-contain py-0.5 pr-1" data-testid="graph-node-relations">
-                  {relations.map(group => (
-                    <div key={group.label} className="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-2">
-                      <dt className="pt-1 text-ink-3">{group.label}</dt>
-                      <dd className="space-y-0.5">
-                        {group.nodes.map(related => (
-                          <button
-                            key={related.id}
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-caption text-ink hover:bg-surface-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
-                            onClick={() => onSelectRelation(related.id)}
-                          >
-                            <span className="saker-break min-w-0 flex-1">{related.label}</span>
-                            <ArrowUpRight aria-hidden="true" className="size-3 shrink-0 text-ink-3" />
-                          </button>
-                        ))}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </Section>
-            </div>
+          {relations && relationCount > 0 && onSelectRelation && (
+            <Section id="graph-node-relations" title="当前图谱关系">
+              <dl className="saker-node-relations" data-testid="graph-node-relations">
+                {relations.map(group => (
+                  <div key={group.label}>
+                    <dt>{group.label}</dt>
+                    <dd>
+                      {group.nodes.map(related => (
+                        <button
+                          key={related.id}
+                          type="button"
+                          onClick={() => onSelectRelation(related.id)}
+                        >
+                          <span className="saker-break min-w-0 flex-1">{related.label}</span>
+                          <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
+                        </button>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
           )}
-          { }
           {intent && node.aggregate && (
-            <div className="hidden lg:block">
-              <ProducedFacts intentID={intent.id} counts={node.aggregate} facts={facts} onSelectFact={onSelectFact} />
-            </div>
+            <ProducedFacts intentID={intent.id} counts={node.aggregate} facts={facts} onSelectFact={onSelectFact} />
           )}
-          { }
+
           {node.subagent && (
             <div className="space-y-3">
               <div className="space-y-1 rounded-lg border border-hairline bg-surface-1/60 p-3">
@@ -737,7 +764,7 @@ function NodeWorkspace({
             />
           )}
           {intent && <IntentPlanEditor intent={intent} onSaved={onChanged} />}
-          { }
+
           {intent && node.stopped && (
             <CancelReasonCallout
               run={latestRun?.status === 'canceled' ? latestRun : undefined}
@@ -770,7 +797,6 @@ function NodeWorkspace({
             </Callout>
           )}
 
-          { }
           {isFact && detailBusy && !detailView && (
             <Section title="事实详情">
               <EmptyLine>正在读取这条事实的详情…</EmptyLine>
@@ -799,31 +825,18 @@ function NodeWorkspace({
             </Section>
           )}
 
-          { }
           {isFact && detailFact && detailReviews && (
-            <FactClaimDetail fact={detailFact} reviews={detailReviews} />
+            <div tabIndex={-1} id="graph-node-reviews" className="scroll-m-4 border-t border-hairline pt-3 focus-visible:outline-ring">
+              <FactClaimDetail fact={detailFact} reviews={detailReviews} />
+            </div>
           )}
 
-          { }
           {isFact && detailFact && claimVersion && claimVersion !== (detailFact.claim_version ?? 0) && (
             <Callout tone="warning">
               深链指定断言 v{claimVersion}，当前断言是 v{detailFact.claim_version ?? 0}。
               这里显示的是当前记录；旧版本正文在下方对照区选择该版本后读取。
             </Callout>
           )}
-
-          { }
-          {isFact && detailFact && (
-            <FactCompare
-              fact={detailFact}
-              claimVersion={claimVersion}
-              initialWith={compareWith}
-              initialWithClaim={compareWithClaim}
-            />
-          )}
-
-          { }
-          {isFact && detailFact && <FactRevisions key={detailFact.id} fact={detailFact} />}
 
           {isFact && detailEvidence && (
             <Section id="graph-node-evidence" title={`证据（${detailEvidence.length}）`}>
@@ -863,6 +876,22 @@ function NodeWorkspace({
             </Section>
           )}
 
+          {isFact && detailFact && (
+            <details className="saker-node-compare group" open={!!compareWith || !!claimVersion}>
+              <summary>
+                <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90" />
+                对照与断言历史
+              </summary>
+              <FactCompare
+                fact={detailFact}
+                claimVersion={claimVersion}
+                initialWith={compareWith}
+                initialWithClaim={compareWithClaim}
+              />
+              <FactRevisions key={detailFact.id} fact={detailFact} />
+            </details>
+          )}
+
           {fact && (
             <Section title="事实元数据">
               <Prop
@@ -873,7 +902,7 @@ function NodeWorkspace({
                     : '未声明'
                 }
               />
-              { }
+
               <Prop
                 label="等级"
                 mono={false}
@@ -898,7 +927,6 @@ function NodeWorkspace({
             </Section>
           )}
 
-          { }
           {isFact && detailRefs.length > 0 && (
             <Section title={`出处（打不开，${detailRefs.length}）`}>
               {detailRefs.map((ref, i) => (
@@ -919,7 +947,7 @@ function NodeWorkspace({
           )}
 
           {intent && (
-            <Section title="意图">
+            <Section id="graph-node-intent" title="运行信息">
               <Prop label="尝试" value={fmtInt(intent.attempts)} />
               {intent.node && <Prop label="节点" value={intent.node} title="执行节点" />}
               {node.model && (
@@ -1004,12 +1032,10 @@ function NodeWorkspace({
             </pre>
           )}
 
-          { }
           {intent && (
             <IntentContextEditor intent={intent} onSaved={onChanged} onSelectFact={onSelectFact} />
           )}
 
-          { }
           {intent && latestRun && (
             <details className="group rounded-lg border border-hairline bg-surface-2/40 px-2.5 py-2">
               <summary className="cursor-pointer text-[12px] font-medium text-ink-2 transition-colors hover:text-ink">
@@ -1075,8 +1101,6 @@ function NodeWorkspace({
             </div>
           )}
 
-
-          { }
           {intent?.notes && intent.notes.length > 0 && (
             <Section title={`备注（决策记录，${intent.notes.length}）`}>
               {intent.notes.map((n, i) => (
@@ -1136,7 +1160,7 @@ function NodeWorkspace({
                 </div>
               ) : goal.quantified_target ? (
                 <div className="saker-break mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">
-                  口径（旧记录）：{goal.quantified_target}
+                  口径：{goal.quantified_target}
                 </div>
               ) : null}
               <Prop
@@ -1152,14 +1176,14 @@ function NodeWorkspace({
                       {goal.note}
                     </div>
                   ) : (
-                    <div className="text-[12px] italic text-ink-3">达成理由未记录（旧数据）</div>
+                    <div className="text-[12px] italic text-ink-3">达成理由未记录</div>
                   )}
                   <div className="saker-eyebrow normal-case tracking-normal text-ink-2">
-                    依据{goalRefs.legacy ? '（证据所在结论）' : ''}
+                    依据
                   </div>
-                  {goalRefs.items.length > 0 ? (
+                  {goalRefs.length > 0 ? (
                     <div className="space-y-0.5">
-                      {goalRefs.items.map(({ id, fact: refFact }) => (
+                      {goalRefs.map(({ id, fact: refFact }) => (
                         <button
                           key={id}
                           type="button"
@@ -1179,7 +1203,7 @@ function NodeWorkspace({
                       {goal.evidence_id ? `证据 ${goal.evidence_id}` : '未记录依据'}
                     </div>
                   )}
-                  { }
+
                   {goal.receipt_stale && (
                     <Callout tone="warning" className="mt-1.5 leading-relaxed">
                       <div className="text-[12px] font-semibold">
@@ -1211,11 +1235,10 @@ function NodeWorkspace({
             </Section>
           )}
 
-          { }
           {!node.subagent && <div className="space-y-2 border-t border-hairline pt-3">
             <div className="text-[12px] font-semibold text-ink">操作</div>
             <div className="flex flex-wrap gap-2">
-            { }
+
             {intent && intent.status === 'pending' && (
               <Button size="xs" variant="soft" disabled={busy} onClick={() => run(() => api.runIntent(intent.id), '已派发')}>
                 <Play className="h-3.5 w-3.5" /> 派发
@@ -1273,7 +1296,7 @@ function NodeWorkspace({
                 停放
               </Button>
             )}
-            { }
+
             {fact && REVIEWABLE_FACT_KINDS.has(fact.kind) && !fact.withdrawn && (
               <Button size="xs" variant="soft" disabled={busy} onClick={() => run(() => api.verifyFact(fact.id), '已排入核验')}>
                 <ShieldCheck className="h-3.5 w-3.5" /> 核验
@@ -1284,7 +1307,7 @@ function NodeWorkspace({
                 <ShieldX className="h-3.5 w-3.5" /> 判定不成立
               </Button>
             )}
-            { }
+
             {fact && !fact.withdrawn && (
               <Button size="xs" variant="ghost" disabled={busy} onClick={() => setWithdrawing((v) => !v)}>
                 <ShieldX className="h-3.5 w-3.5" /> 撤回记录

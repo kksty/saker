@@ -654,7 +654,7 @@ export function GraphPanel({
   }
 
   const running = board?.intents.running ?? 0
-  const paused = Boolean(board?.project_paused || board?.decider.paused)
+  const paused = board?.project_actions?.state.paused === true
   const emptyKind = graphEmptyKind({
     hasSnapshot: Boolean(graph.data),
     root: graph.root,
@@ -715,9 +715,7 @@ export function GraphPanel({
             </Button>
           )}
           <MetaRule className="hidden sm:block" />
-          { }
           <ProjectTokens usage={board?.usage} />
-          { }
           <MetaRule />
           <Button
             size="xs"
@@ -788,7 +786,6 @@ export function GraphPanel({
       }
       headerClassName="saker-graph-header min-h-10 gap-y-1 py-1.5"
     >
-      { }
       <GraphCanvas
         relationLabels={relationLabels}
         ref={canvas}
@@ -939,13 +936,11 @@ export function GraphPanel({
         </div>
       )}
 
-      { }
       <div
         ref={bottomStack}
         className="saker-graph-corner-bl saker-graph-dock saker-graph-stack absolute flex flex-col rounded-xl"
       >
         <div className="saker-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
-          { }
           {openGoals.length > 0 && (
             <div className="w-full shrink-0 rounded-xl border border-hairline bg-card px-3 py-2 shadow-lifted">
               <div className="flex items-center gap-1.5">
@@ -994,7 +989,6 @@ export function GraphPanel({
         </div>
       </div>
 
-      { }
       <div className="saker-graph-corner-br absolute flex flex-col items-end gap-1.5">
         {!chainActive && !node && !chatDock && !listView && (
           <div className="saker-graph-minimap flex flex-col items-end gap-1.5">
@@ -1052,12 +1046,10 @@ export function GraphPanel({
         </Suspense>
       )}
 
-      { }
       {hoverPreview && !chainActive && !chatDock && !listView && !node && (
         <GraphHoverInspector model={model} selected={selected} pulseFor={pulseFor} width={dock.width} />
       )}
 
-      { }
       {chatDock && (
         <GraphChatDock
           dock={dock}
@@ -1068,7 +1060,6 @@ export function GraphPanel({
         />
       )}
 
-      { }
       {listView && (
         <GraphListView
           model={model}
@@ -1081,7 +1072,6 @@ export function GraphPanel({
         />
       )}
 
-      { }
       {graph.loading && !graph.data && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
           <div

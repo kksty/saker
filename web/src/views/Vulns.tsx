@@ -78,7 +78,6 @@ export function LabelMenu({
       <DropdownMenuTrigger asChild disabled={disabled}>
         {children}
       </DropdownMenuTrigger>
-      { }
       <DropdownMenuContent
         align="start"
         className="z-[60]"
@@ -398,7 +397,6 @@ export function Vulns({
       {labelNote && <Callout tone="info" className="mb-3">{labelNote}</Callout>}
       {labelError && <Callout tone="destructive" className="mb-3">{labelError}</Callout>}
 
-      { }
       <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="vuln-filters">
         <div className="relative order-1 w-full min-w-[180px] sm:order-none sm:w-[240px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
@@ -436,7 +434,6 @@ export function Vulns({
             </SelectContent>
           </Select>
         )}
-        { }
         <div
           id={moreFiltersID}
           data-testid="vuln-more-filters-panel"
@@ -847,7 +844,6 @@ export function Vulns({
         }}
         onPreviewEvidence={(path) => setEvidencePreview(vulnEvidencePreviewFile(path))}
       />
-      { }
       <EvidencePreview
         file={evidencePreview}
         onOpenChange={(open) => {
@@ -947,7 +943,6 @@ function VulnSheet({
               </div>
             </SheetHeader>
 
-            { }
             <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
               <div className="min-w-0 space-y-4 px-5 py-4">
                 <section className="space-y-2">

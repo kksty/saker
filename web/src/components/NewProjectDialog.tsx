@@ -282,7 +282,6 @@ export function NewProjectDialog({
             )}
           </div>
 
-          { }
           <div className="rounded-lg border border-hairline bg-surface-2/40">
             <div className="px-3 py-2.5">
               <div className="text-[12px] font-medium text-ink">项目选项（创建时生效）</div>

@@ -292,13 +292,11 @@ export function GraphFilters({
         </Button>
       </div>
 
-      { }
       <p id={hintID} className="sr-only">
         上下键选择命中节点，Enter 定位，Shift+Enter 定位上一个，Escape 清空搜索；
         先输入关键词，从斜杠键可随时回到这里。
       </p>
 
-      { }
       <div className="sr-only" role="status" aria-live="polite" aria-label="搜索结果">
         {showList
           ? hits.length > 0
@@ -395,7 +393,6 @@ export function GraphFilters({
         </p>
       )}
 
-      { }
       {showList && (
         <div className="mt-1 flex items-center gap-1.5">
           <Button
@@ -473,7 +470,6 @@ export function GraphFilters({
         </div>
         {indexProgress && <div className="mt-1 text-[11px] text-ink-3">{indexProgress}</div>}
 
-        { }
         <details
           className="mt-2.5 border-t border-hairline pt-2.5"
           open={showDrawingOptions}
@@ -587,7 +583,6 @@ export function GraphFilters({
                 </div>
               </>
             )}
-            { }
             <label
               className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
               title="开启后压暗链路以外的节点。关闭时，链路仍高亮，其余节点保持正常亮度"

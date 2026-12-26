@@ -76,7 +76,6 @@ function ProjectApp({ pid }: { pid: string }) {
   return (
     <IOAStreamProvider key={pid}>
       <OperatorAlerts key={pid} projectID={pid} />
-      { }
       <Suspense fallback={<Boot />}>
         <GraphView
           current={pid}

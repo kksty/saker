@@ -31,7 +31,7 @@ export function FactClaimDetail({
   return (
     <div className="space-y-2.5" data-fact-claim-detail>
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="saker-eyebrow">断言与核验记录</span>
+        <span className="text-ui font-semibold text-ink">断言与核验记录</span>
         <Badge
           size="sm"
           variant="secondary"
@@ -60,7 +60,7 @@ export function FactClaimDetail({
       {needsAttention ? (
         <Callout tone="warning">{summary.detail}</Callout>
       ) : summary.detail ? (
-        <div className="text-[12px] leading-relaxed text-ink-2">{summary.detail}</div>
+        <div className="text-caption leading-relaxed text-ink-2">{summary.detail}</div>
       ) : null}
 
       {fact.withdrawn && (
@@ -74,13 +74,13 @@ export function FactClaimDetail({
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2.5">
         <span className="saker-eyebrow">核验记录（{judgments.length}）</span>
         {summary.proved && (
-          <span className="font-mono text-[11px] saker-nums text-ink-3" title="最近一次通过结论所证明的断言版本">
+          <span className="font-mono text-[12px] saker-nums text-ink-3" title="最近一次通过结论所证明的断言版本">
             最近通过 {reviewVersionLabel(summary.proved.review)}
           </span>
         )}
       </div>
       {judgments.length === 0 ? (
-        <div className="text-[12px] text-ink-3">
+        <div className="text-caption text-ink-3">
           {attempts.length > 0 ? '还没有有效核验记录：下面只有未交卷的复核尝试。' : '没有核验记录'}
         </div>
       ) : (
@@ -117,28 +117,28 @@ export function FactClaimDetail({
                       依据缺口
                     </Badge>
                   )}
-                  <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">
+                  <span className="ml-auto font-mono text-[12px] saker-nums text-ink-3">
                     {fmtTime(review.created_at)}
                   </span>
                 </div>
                 {basisMissing ? (
-                  <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-3">
+                  <div className="saker-break mt-1 text-caption leading-relaxed text-ink-3">
                     这次 pass 没有写理由或证明：依据缺口已标明，不从判定本身补理由。
                   </div>
                 ) : (
                   review.notes && (
-                    <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2">
+                    <div className="saker-break mt-1 text-caption leading-relaxed text-ink-2">
                       {review.notes}
                     </div>
                   )
                 )}
                 {review.diagnostic && (
-                  <div className="saker-break mt-1 rounded border border-warning/30 bg-warning/[0.06] px-2 py-1 text-[12px] leading-relaxed text-ink-2">
+                  <div className="saker-break mt-1 rounded border border-warning/30 bg-warning/[0.06] px-2 py-1 text-caption leading-relaxed text-ink-2">
                     <span className="font-medium">平台诊断</span>（不是复核者的说明）：{review.diagnostic}
                   </div>
                 )}
                 {review.verifier_run && (
-                  <div className="truncate font-mono text-[11px] text-ink-3" title={review.verifier_run}>
+                  <div className="truncate font-mono text-[12px] text-ink-3" title={review.verifier_run}>
                     复核 run {review.verifier_run}
                   </div>
                 )}
@@ -161,15 +161,15 @@ export function FactClaimDetail({
                 <Badge size="sm" variant="warning" title="这次复核运行没有交回可用的判定，记录的是尝试，不是模型意见">
                   未交卷
                 </Badge>
-                <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">
+                <span className="ml-auto font-mono text-[12px] saker-nums text-ink-3">
                   {fmtTime(attempt.created_at)}
                 </span>
               </div>
-              <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2">
+              <div className="saker-break mt-1 text-caption leading-relaxed text-ink-2">
                 {attempt.diagnostic || '平台没有记录失败原因。'}
               </div>
               {attempt.verifier_run && (
-                <div className="truncate font-mono text-[11px] text-ink-3" title={attempt.verifier_run}>
+                <div className="truncate font-mono text-[12px] text-ink-3" title={attempt.verifier_run}>
                   复核 run {attempt.verifier_run}
                 </div>
               )}
@@ -183,7 +183,7 @@ export function FactClaimDetail({
 
 export function FactClaimProvenance({ fact }: { fact: Fact }) {
   return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
       <ClaimMeta
         label="声明"
         value={fact.declaration_id || '未记录'}
@@ -224,11 +224,11 @@ function ClaimMeta({
 }) {
   return (
     <>
-      <span className="text-[11px] leading-5 text-ink-3" title={title}>
+      <span className="text-[12px] leading-5 text-ink-3" title={title}>
         {label}
       </span>
       <span
-        className={`saker-break min-w-0 text-[12px] leading-5 text-ink-2 ${mono ? 'font-mono' : ''}`}
+        className={`saker-break min-w-0 text-caption leading-5 text-ink-2 ${mono ? 'font-mono' : ''}`}
         title={title}
       >
         {value}

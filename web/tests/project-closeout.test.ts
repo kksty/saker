@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { projectCloseoutGoal, projectWorkState } from '../src/lib/project-controls.ts'
 import type { BoardResponse } from '../src/lib/types.ts'
 
-test('closeout remains available after commander stop, accidental continue, and manual pause', () => {
-  const goal = {id: 'g_open', statement: 'unfinished goal'}
-  const board = {project_paused: true, project_pause_kind: 'commander_standby', goals: {total: 1, met: 0, open: [goal]}} as BoardResponse
-  assert.equal(projectCloseoutGoal(board), goal)
-  assert.equal(projectCloseoutGoal({...board, project_paused: false, project_pause_kind: 'running'}), undefined)
-  assert.equal(projectCloseoutGoal({...board, project_pause_kind: 'manual_pause'}), goal)
-  assert.equal(projectCloseoutGoal({...board, goals: {total: 1, met: 1, open: []}}), undefined)
+test('closeout requires a paused project and a current goal', () => {
+  const goal = { id: 'g_open', statement: 'unfinished goal' }
+  const board = { goals: { total: 1, met: 0, current_goal_id: goal.id, open: [goal] } } as BoardResponse
+  const withState = (paused: boolean) => ({ ...board, project_actions: { state: { paused } } }) as BoardResponse
+  assert.equal(projectCloseoutGoal(withState(true)), goal)
+  assert.equal(projectCloseoutGoal(withState(false)), undefined)
+  assert.equal(projectCloseoutGoal(board), undefined)
   assert.equal(projectCloseoutGoal(undefined), undefined)
 })
 
@@ -17,8 +17,7 @@ test('the current goal wins over list order for closeout and continue', () => {
   const first = { id: 'g_first', statement: 'first open goal' }
   const current = { id: 'g_current', statement: 'current open goal' }
   const board = {
-    project_paused: true,
-    project_pause_kind: 'commander_standby',
+    project_actions: { state: { paused: true, kind: 'commander_standby' } },
     goals: { total: 2, met: 0, current_goal_id: current.id, open: [first, current] },
   } as BoardResponse
   assert.equal(projectCloseoutGoal(board), current)
@@ -26,27 +25,17 @@ test('the current goal wins over list order for closeout and continue', () => {
     id: 'g_outside_bounded_open',
     statement: '',
   }, 'a current id outside the bounded open list is still the target continue must send')
-  assert.equal(projectCloseoutGoal({ ...board, goals: { total: 2, met: 0, open: [first, current] } }), first)
+  assert.equal(projectCloseoutGoal({ ...board, goals: { total: 2, met: 0, open: [first, current] } }), undefined)
 })
 
-test('completion idle is derived from goals and intents, not from a pause kind', () => {
+test('completion idle requires explicit facts, including a readable inbox', () => {
   const completed = {
-    project_paused: false,
     decider: { paused: false },
     goals: { total: 2, met: 1, closed: 1, open: [] },
     intents: { total: 2, pending: 0, stopped: 0, running: 0, waiting: 0, done: 2, parked: 0 },
     runs: { total: 2, running: 0, done: 2, failed: 0, canceled: 0 },
   } as BoardResponse
-  assert.deepEqual(projectWorkState(completed), { completed: true, idle: true })
-
-  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, pending: 1 } }).idle, false)
-  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, running: 1 } }).idle, false)
-  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, waiting: 1 } }).idle, false)
-  assert.equal(projectWorkState({ ...completed, intents: { ...completed.intents, parked: 2 } }).idle, true)
-  assert.equal(projectWorkState({ ...completed, runs: { ...completed.runs, running: 1 } }).idle, false)
-  assert.equal(projectWorkState({ ...completed, goals: { ...completed.goals, needs_review_total: 1 } }).completed, false)
-  assert.equal(projectWorkState({ ...completed, goals: { total: 1, met: 1, closed: 1, open: [] } }).completed, false)
-
+  assert.deepEqual(projectWorkState(completed), { completed: false, idle: false })
   const withMessages = {
     ...completed,
     project_actions: {

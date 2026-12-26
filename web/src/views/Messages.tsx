@@ -100,7 +100,7 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
   const visibleKeys = useMemo(() => visible.map(view => view.key), [visible])
   const latest = useLatestScroll<HTMLDivElement>(visible.length, `${sender}:${recipient}:${participantID ?? ''}`, undefined, undefined, visibleKeys, conversationRef)
   const focusedParticipant = participantID && people.find(person => person.id === participantID)
-  const paused = Boolean(board.data?.project_paused || board.data?.decider.paused)
+  const paused = board.data?.project_actions?.state.paused === true
   const runningExecutors = board.data?.intents.running ?? 0
 
   function focusComposer() {
@@ -304,7 +304,6 @@ export function Messages({ boardState, participantID, onClearParticipant, onOpen
             )}
           </div>
 
-          { }
           <div
             ref={composerRef}
             className="saker-conversation-composer max-h-[min(46dvh,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-hairline @3xl:max-h-[46dvh]"
@@ -548,7 +547,7 @@ function NativeMessage({ rec, maps, defer, fresh }: { rec: IOARecord; maps: Reco
       {view.sameSession && <Badge size="sm" variant="warning">来源与目标为同一会话</Badge>}
       {env?.interrupt && <Badge size="sm" variant="warning" title="要求中断对方当前模型请求后立即投递">中断式投递</Badge>}
       {env?.status && <Badge size="sm" variant="muted" title="harness 报告的投递状态">{env.status}</Badge>}
-      <time className="saker-nums ml-auto shrink-0 font-mono text-[11px] text-ink-3" title={rec.created_at || rec.observed_at}>{fmtTime(rec.created_at || rec.observed_at)}</time>
+      <time className="saker-nums ml-auto shrink-0 font-mono text-[12px] text-ink-3" title={rec.created_at || rec.observed_at}>{fmtTime(rec.created_at || rec.observed_at)}</time>
     </div>
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3 pt-1 text-xs text-ink-3">
       {chips.map((chip, i) => (
@@ -596,13 +595,13 @@ function ParticipantRow({ p, onOpenIntent }: { p: Participant; onOpenIntent?: (i
         />
         <span className="min-w-0 truncate text-[12px] font-medium text-ink">{p.title}</span>
         {p.kind === 'commander' && <Badge size="sm" variant="secondary">指挥官</Badge>}
-        <span className="saker-nums ml-auto shrink-0 font-mono text-[11px] text-ink-3">#{p.generation ?? 0}</span>
+        <span className="saker-nums ml-auto shrink-0 font-mono text-[12px] text-ink-3">#{p.generation ?? 0}</span>
       </div>
-      <div className="mt-0.5 truncate font-mono text-[11px] text-ink-3">{p.id}</div>
+      <div className="mt-0.5 truncate font-mono text-[12px] text-ink-3">{p.id}</div>
       {intentID && onOpenIntent && (
         <Button size="xs" variant="ghost" onClick={() => onOpenIntent(intentID)}>查看图谱意图 →</Button>
       )}
-      <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-ink-3">
+      <div className="flex flex-wrap gap-1.5 font-mono text-[12px] text-ink-3">
         {p.status ? <span>{p.status}</span> : null}
         {p.profile ? <span className="truncate">· {p.profile}</span> : null}
         {p.model ? <span className="truncate">· {p.model}</span> : null}

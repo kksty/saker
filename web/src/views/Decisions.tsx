@@ -69,7 +69,6 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                 key={`${r.at}-${i}`}
                 className={`px-4 py-3 transition-colors hover:bg-surface-2/40 ${i >= 6 ? '[contain-intrinsic-size:auto_11rem] [content-visibility:auto]' : ''}`}
               >
-                { }
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="saker-nums font-mono text-[12px] font-medium text-ink">#{r.round}</span>
                   <Badge size="sm" variant="secondary">
@@ -84,7 +83,6 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   </span>
                 </div>
 
-                { }
                 {(r.attention ?? []).length > 0 && (
                   <div className="saker-inset mt-2 rounded-md px-2.5 py-2" data-attention-reasons>
                     <div className="mb-1 text-xs font-medium leading-4 text-ink-3">本轮为何启动</div>
@@ -102,7 +100,6 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   </div>
                 )}
 
-                { }
                 {(r.actions ?? []).length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     {(r.actions ?? []).map((a, j) => (
@@ -125,7 +122,6 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   </div>
                 )}
 
-                { }
                 {(r.tools ?? []).length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2 text-xs text-ink-3">
                     <span>查询</span>
@@ -156,12 +152,10 @@ export function Decisions({ board }: { board?: BoardResponse }) {
             共 {rows.length} 条决策记录
           </p>
 
-          { }
           {d?.enabled && <DeciderStatusLine d={d} />}
         </Panel>
       )}
 
-      { }
       {!firstLoad && !list.error && rows.length === 0 && d && d.enabled && (
         <Panel title="指挥官状态" bodyClassName="p-0">
           <DeciderStatusLine d={d} />

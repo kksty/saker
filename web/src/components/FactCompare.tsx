@@ -298,7 +298,6 @@ function CompareSideCard({
         <div className="mt-1.5 text-[12px] text-warning">该断言版本的内容未知；下面只列缺口与入口。</div>
       )}
 
-      { }
       <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
         <span className="text-ink-3">生效日</span>
         <span className={`saker-break ${effective.kind === 'provided' ? 'text-ink-2' : 'text-warning'}`}>

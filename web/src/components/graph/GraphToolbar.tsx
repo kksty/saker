@@ -153,7 +153,6 @@ export function GraphViewPanel({
         <Tags className="h-3.5 w-3.5" /> 强调标签
         <span className="ml-auto text-[11px] text-ink-3">{showLabels ? '开' : '关'}</span>
       </Button>
-      { }
       <Button
         size="sm"
         variant="ghost"
@@ -171,7 +170,6 @@ export function GraphViewPanel({
         <Clock className="h-3.5 w-3.5" /> 时间轴
         <span className="ml-auto text-[11px] text-ink-3">{timelineOpen ? '开' : '关'}</span>
       </Button>
-      { }
       <Button
         size="sm"
         variant="ghost"

@@ -58,7 +58,7 @@ export function Toolbox() {
   const metrics = [
     { label: '宿主命令与技能', value: connected ? fmtInt(commands.length) : '—', hint: connected ? '来自运行中的默认宿主' : '等待宿主目录', icon: Wrench },
     { label: '项目工具调用', value: data.data ? fmtInt(total) : '—', hint: `${fmtInt(data.data?.runs_scanned ?? 0)} 条运行日志`, icon: Trophy },
-    { label: '本机工具文件', value: data.data ? fmtInt(arsenal.length) : '—', hint: '实例与用户 arsenal 目录', icon: Package },
+    { label: '本机工具文件', value: data.data ? fmtInt(arsenal.length) : '—', hint: 'harness 与用户的 .cyber 目录', icon: Package },
   ]
 
   return (
@@ -203,7 +203,6 @@ export function Toolbox() {
               />
             ) : (
               <div>
-                { }
                 <ToggleGroup className="mb-3" ariaLabel="排行排序" value={sort} onValueChange={value => setSort(value as ToolSort)}>
                   {TOOL_SORTS.map(option => (
                     <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>
@@ -279,7 +278,7 @@ export function Toolbox() {
             {data.loading ? (
               <SkeletonList count={3} />
             ) : arsenal.length === 0 ? (
-              <EmptyState icon={Package} title="没有检测到工具文件" description="安装到实例或用户 arsenal 目录后刷新查看。" />
+              <EmptyState icon={Package} title="没有检测到工具文件" description="刷新后查看 harness 登记的本机文件。" />
             ) : (
               <div className="divide-y divide-hairline">
                 {arsenal.map(tool => (
@@ -298,7 +297,6 @@ export function Toolbox() {
               </div>
             )}
 
-            { }
             {roots.length > 0 && (
               <div className="mt-3 border-t border-hairline pt-2.5">
                 <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-3">

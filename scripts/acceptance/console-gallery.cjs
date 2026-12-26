@@ -1056,7 +1056,7 @@ function api(url) {
             && source.textContent.includes('evidence/preserved-123.txt');
         })()`), 'the file remains downloadable and metadata follows the preview body');
       }
-      if (id === 'graph-relations' && width >= 1024 && !hubArg) {
+      if (id === 'graph-relations' && !hubArg) {
         await waitFor(`document.querySelector('[data-testid="graph-node-relations"]')?.innerText.includes('下游结果')
           && document.querySelector('[data-testid="graph-node-relations"]').innerText.includes('上游前提')`, 'the selected intent shows both sides of its relation');
         await waitFor(`document.body.innerText.includes(${JSON.stringify(graphIntentDescription)})`, 'the intent description remains visible alongside its relations');
@@ -1253,7 +1253,6 @@ function api(url) {
       if (timelineArg && id.startsWith('graph')) {
         await evaluate(`(() => {
           if (document.querySelector('input[aria-label="按入账顺序揭示节点"]')) return true;
-          // 时间轴开关在「视图」面板的「显示」段：先开面板，再点那一行。
           const view = document.querySelector('button[aria-label="视图"]');
           if (!view) return false;
           view.click();
@@ -1309,8 +1308,6 @@ function api(url) {
           const sample = document.createElement('canvas').getContext('2d');
           sample.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
           sample.fillRect(0, 0, 1, 1);
-          // Pan and zoom can put the old (1,2) sample on a dot or a tinted
-          // lane. Check the untinted part of the strip against the exact token.
           const base = sample.getImageData(0, 0, 1, 1).data;
           let matches = 0;
           for (let i = 0; i < actual.length; i += 4) {
@@ -1352,10 +1349,6 @@ function api(url) {
       }
       const overflow = await evaluate(`(() => {
         const w = innerWidth;
-        // An element that sticks out horizontally is only a defect when no
-        // ancestor can scroll it back into view. A wide table inside an
-        // overflow:auto row is reachable; the same table inside an
-        // overflow:hidden row is clipped and its columns are lost.
         const reachableX = (el) => {
           let p = el.parentElement;
           while (p) {
@@ -1665,7 +1658,26 @@ function api(url) {
         await evaluate(`document.querySelector('[aria-label="时间窗内的失败运行"] button').click()`);
         await waitFor(`location.pathname === '/p/fixture/' && new URLSearchParams(location.search).get('run') === 'r_fleet_failure'`, 'the failure rail opens the exact runtime record');
       }
-      if (id === 'graph-relations' && width >= 1024 && !hubArg && !clickArg) {
+      const jumpToSection = async section => {
+        const id = 'graph-node-' + section;
+        const selector = JSON.stringify('[aria-controls="' + id + '"]');
+        const button = `document.querySelector(${selector})`;
+        await evaluate(`${button}.click()`);
+        await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+        assert.ok(await evaluate(`(() => {
+          const section = document.activeElement;
+          const nav = ${button};
+          const area = section.closest('[data-radix-scroll-area-viewport]');
+          return section.id === '${id}' && nav.getAttribute('aria-current') === 'location'
+            && nav.parentElement.scrollWidth <= nav.parentElement.clientWidth + 1
+            && section.getBoundingClientRect().top < area.getBoundingClientRect().bottom
+            && section.getBoundingClientRect().bottom > area.getBoundingClientRect().top;
+        })()`), id + ' is focused, visible and still selected after scrolling');
+      };
+      if (id === 'graph-relations' && !hubArg && !clickArg) {
+        await jumpToSection('intent');
+        await jumpToSection('overview');
+        await jumpToSection('relations');
         await evaluate(`[...document.querySelectorAll('[data-testid="graph-node-relations"] button')].find(button => button.textContent.includes('OPTIONS')).click()`);
         await waitFor(`decodeURIComponent(location.hash) === '#f:f_a'
           && document.querySelector('[data-testid="graph-node-relations"]')?.innerText.includes('后续意图')`,
@@ -1677,9 +1689,11 @@ function api(url) {
             && !!relations && !!(body.compareDocumentPosition(relations) & Node.DOCUMENT_POSITION_FOLLOWING);
         })()`, 'the clicked fact shows the full saved body before its relations');
       }
-      if (id === 'graph' && width >= 1024 && !hubArg && !clickArg && !exportGraphArg && !chainArg && !partialFactArg && !searchArg && !timelineArg) {
+      if (id === 'graph' && !hubArg && !clickArg && !exportGraphArg && !chainArg && !partialFactArg && !searchArg && !timelineArg) {
         await waitFor(`Boolean(document.querySelector('#graph-node-evidence'))`, 'the selected fact contains its evidence');
-        await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.includes('查看原件')).click()`);
+        await jumpToSection('reviews');
+        await jumpToSection('overview');
+        await jumpToSection('evidence');
         assert.ok(await evaluate(`document.activeElement.id === 'graph-node-evidence'
           && document.activeElement.textContent.includes('response-sample.txt')`), 'the fact header focuses its available original evidence');
       }

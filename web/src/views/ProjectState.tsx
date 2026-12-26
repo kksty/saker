@@ -172,7 +172,7 @@ export function ProjectState({
         {error && (
           <Callout tone="destructive" className="shrink-0" icon={<CircleAlert className="h-4 w-4" />}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[12px] leading-relaxed">
+              <span className="text-caption leading-relaxed">
                 更新失败，当前数据可能已过期。
                 {board.updatedAt && `上次状态更新：${fmtTime(new Date(board.updatedAt).toISOString())}`}
               </span>
@@ -329,7 +329,7 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
           覆盖与盲区
         </div>
         {failed ? (
-          <span data-testid="state-coverage-error" className="text-[12px] leading-relaxed text-destructive">
+          <span data-testid="state-coverage-error" className="text-caption leading-relaxed text-destructive">
             {coverageReadError(state.error)}
           </span>
         ) : data ? (
@@ -372,7 +372,6 @@ function CoveragePanel({ state }: { state: AsyncState<CoverageResponse> }) {
                 >
                   {coverageConditionLabel(spot)}
                 </span>
-                { }
                 <button
                   type="button"
                   className="shrink-0 rounded px-1 text-xs text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
@@ -432,7 +431,7 @@ function Roster({
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-hairline px-4">
         <Terminal className="h-4 w-4 shrink-0 text-ink-3" />
         <span className="saker-section-title">意图列表</span>
-        <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">
+        <span className="ml-auto font-mono text-[12px] saker-nums text-ink-3">
           {counts.total} 个意图 · {counts.running} 在跑
           {counts.parked > 0 ? ` · ${counts.parked} 已停放` : ''}
         </span>
@@ -460,7 +459,7 @@ function Roster({
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-hairline/70 bg-card/95 px-3 py-1.5 backdrop-blur">
                 <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', GROUP_DOT[key])} />
                 <span className="saker-eyebrow">{GROUP_LABEL[key]}</span>
-                <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">{list.length}</span>
+                <span className="ml-auto font-mono text-[12px] saker-nums text-ink-3">{list.length}</span>
               </div>
               <div className="divide-y divide-hairline/60">
                 {list.map((u) => (
@@ -487,7 +486,7 @@ function Roster({
             <summary className="flex cursor-pointer list-none items-center gap-2 bg-surface-2/40 px-3 py-2 text-xs text-ink-3 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
               <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', GROUP_DOT.parked)} />
               <span className="saker-eyebrow">已停放（不进工作视图）</span>
-              <span className="ml-auto font-mono text-[11px] saker-nums">{parkedList.length}</span>
+              <span className="ml-auto font-mono text-[12px] saker-nums">{parkedList.length}</span>
             </summary>
             <div className="divide-y divide-hairline/60">
               {parkedList.map((u) => (
@@ -508,20 +507,20 @@ function Roster({
             <div className="flex items-center gap-2 border-b border-hairline/70 bg-destructive/[0.06] px-3 py-1.5">
               <CircleAlert className="h-3.5 w-3.5 shrink-0 text-destructive" />
               <span className="saker-eyebrow text-destructive">无主运行（意图不在账本里）</span>
-              <span className="ml-auto font-mono text-[11px] saker-nums text-ink-3">{orphans.length}</span>
+              <span className="ml-auto font-mono text-[12px] saker-nums text-ink-3">{orphans.length}</span>
             </div>
             {orphans.map((r) => (
               <div key={r.id} className="saker-hover-row border-b border-hairline/60 px-3 py-2">
                 <div className="flex items-center gap-2">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
-                  <span className="font-mono text-[11px] saker-nums text-ink-3" title={r.id}>
+                  <span className="font-mono text-[12px] saker-nums text-ink-3" title={r.id}>
                     {shortID(r.id)}
                   </span>
                   <span className="ml-auto rounded bg-destructive/10 px-1.5 py-0.5 text-xs leading-4 text-destructive">
                     {runStatusLabel(r)}
                   </span>
                 </div>
-                <div className="saker-break mt-1 truncate font-mono text-[11px] text-ink-3">
+                <div className="saker-break mt-1 truncate font-mono text-[12px] text-ink-3">
                   intent_id={r.intent_id || '（空）'} · {fmtTime(r.started_at)}
                 </div>
               </div>
@@ -531,7 +530,6 @@ function Roster({
       </div>
 
       <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-hairline px-4 py-2 text-xs text-ink-3">
-        { }
         <span>
           支持运行 {fmtInt(support.total)}（指挥 {fmtInt(support.commander)} · 复核 {fmtInt(support.verifier)} · 报告{' '}
           {fmtInt(support.report)}）· 目标 {fmtInt(board?.goals.met ?? 0)}/{fmtInt(board?.goals.total ?? 0)}
@@ -601,7 +599,6 @@ function UnitRow({
           {intentStateLabel(intent)}
         </span>
       </div>
-      { }
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
         <span className="shrink-0 font-mono saker-nums">{shortID(intent.id)}</span>
         {intent.status === 'done' && intent.done_declared_by && (
@@ -753,7 +750,7 @@ function SteerCallout({ intent, onChanged }: { intent: Intent; onChanged?: () =>
   }
   return (
     <div data-testid="steer-callout" className="rounded-lg border border-hairline px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2 text-[12px] leading-relaxed">
+      <div className="flex flex-wrap items-center gap-2 text-caption leading-relaxed">
         <span className="text-ink-2">这一轮正在跑：可以先停掉它，用同一会话接着改造。</span>
         <Button size="xs" variant="outline" className="ml-auto" onClick={() => setOpen((value) => !value)} disabled={busy}>
           <Square className="h-3.5 w-3.5" /> {open ? '取消' : '停并换向'}
@@ -767,7 +764,7 @@ function SteerCallout({ intent, onChanged }: { intent: Intent; onChanged?: () =>
             onChange={(e) => setText(e.target.value)}
             placeholder="换向后的下一步：停掉现在的打法，改做哪一件。"
             aria-label="换向说明"
-            className="min-h-[52px] text-[12px] leading-relaxed"
+            className="min-h-[52px] text-caption leading-relaxed"
           />
           <div className="flex items-center gap-2">
             <Button size="xs" onClick={() => void steer()} disabled={busy || !text.trim()}>
@@ -864,7 +861,6 @@ function UnitDetail({
                   {intentStateLabel(intent)}
                 </Badge>
                 <DoneDeclaredBadge intent={intent} />
-                { }
                 {hasBrokenPremise(frontier) && (
                   <Badge
                     size="sm"
@@ -926,14 +922,12 @@ function UnitDetail({
 
         <div className="space-y-4 p-4 sm:p-5">
           {actionError && <Callout tone="destructive">{actionError}</Callout>}
-          { }
           <IntentPlanEditor intent={intent} onSaved={onRunsChanged} />
-          { }
           <SteerCallout intent={intent} onChanged={onRunsChanged} />
           {isIntentStopped(intent) && (
             <div
               data-testid="stopped-intent-callout"
-              className="rounded-lg border border-caution/25 bg-caution/[0.07] px-3 py-2 text-[12px] leading-relaxed text-ink-2"
+              className="rounded-lg border border-caution/25 bg-caution/[0.07] px-3 py-2 text-caption leading-relaxed text-ink-2"
             >
               <div className="font-medium text-ink">
                 {intent.stopped_by ? `已停止（${stopActorLabel(intent.stopped_by)}）` : '上一轮运行失败'}
@@ -967,7 +961,7 @@ function UnitDetail({
           )}
 
           {intent.status === 'parked' && intent.park_reason && (
-            <div className="rounded-lg border border-caution/25 bg-caution/[0.07] px-3 py-2 text-[12px] leading-relaxed text-ink-2">
+            <div className="rounded-lg border border-caution/25 bg-caution/[0.07] px-3 py-2 text-caption leading-relaxed text-ink-2">
               停放原因{intent.stopped_by ? `（${stopActorLabel(intent.stopped_by)}）` : ''}：{intent.park_reason}
             </div>
           )}
@@ -987,7 +981,7 @@ function UnitDetail({
                   意图说明、验收标准与约束
                 </summary>
                 <div className="space-y-4 border-t border-hairline px-3 py-3">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] saker-nums text-ink-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] saker-nums text-ink-3">
                     <span>创建 {fmtTime(intent.created_at)}</span>
                     <span>更新 {fmtTime(intent.updated_at)}</span>
                     {intent.node && <span>节点 {intent.node}</span>}
@@ -1024,7 +1018,7 @@ function IntentBrief({ intent }: { intent: Intent }) {
     <>
       {intent.description && (
         <DetailSection label="意图说明">
-          <div className="saker-inset saker-break max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg px-3 py-2.5 text-[12px] leading-relaxed text-ink-2">
+          <div className="saker-inset saker-break max-h-28 overflow-y-auto whitespace-pre-wrap rounded-lg px-3 py-2.5 text-caption leading-relaxed text-ink-2">
             {intent.description}
           </div>
         </DetailSection>
@@ -1039,7 +1033,7 @@ function IntentBrief({ intent }: { intent: Intent }) {
                   {n.kind === 'retry' ? '重派备注' : n.kind === 'steer' ? '续话备注' : n.kind}
                 </Badge>
                 <span className="saker-break min-w-0 flex-1 leading-relaxed text-ink-2">{n.text}</span>
-                <span className="shrink-0 font-mono text-[11px] text-ink-3">{fmtTime(n.at)}</span>
+                <span className="shrink-0 font-mono text-[12px] text-ink-3">{fmtTime(n.at)}</span>
               </div>
             ))}
           </div>
@@ -1061,7 +1055,7 @@ function PremiseBlockers({
   return (
     <div
       data-testid="premise-blockers"
-      className="rounded-lg border border-caution/25 bg-caution/[0.07] px-3 py-2 text-[12px] leading-relaxed text-ink-2"
+      className="rounded-lg border border-caution/25 bg-caution/[0.07] px-3 py-2 text-caption leading-relaxed text-ink-2"
     >
       {blocked.length > 0 && (
         <>
@@ -1100,7 +1094,7 @@ function FactLink({
   reason?: string
   onOpenFact?: (id: string) => void
 }) {
-  const text = `font-mono text-[11px] saker-nums`
+  const text = `font-mono text-[12px] saker-nums`
   const label = reason ? `${id}（${reason}）` : id
   if (!onOpenFact || reason === '不存在') {
     return <span className={cn(text, 'text-ink-3')}>{label}</span>
@@ -1148,7 +1142,7 @@ function IntentFacts({
       <div className="mb-2 flex flex-wrap items-baseline gap-2">
         <h3 className="text-[12px] font-semibold text-ink">关联事实与证据</h3>
         {summary && (
-          <span className="ml-auto flex flex-wrap items-center gap-x-2 font-mono text-[11px] saker-nums text-ink-3">
+          <span className="ml-auto flex flex-wrap items-center gap-x-2 font-mono text-[12px] saker-nums text-ink-3">
             <span>共 {fmtInt(summary.total)} 条</span>
             <span>活跃 {fmtInt(summary.active)}</span>
             {summary.withdrawn > 0 && <span>已撤回 {fmtInt(summary.withdrawn)}</span>}
@@ -1188,7 +1182,7 @@ function IntentFacts({
               </Badge>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[12px] text-ink">{row.title}</span>
-                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] saker-nums text-ink-3">
+                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[12px] saker-nums text-ink-3">
                   {row.withdrawn && <span className="text-warning">已撤回</span>}
                   {row.version > 0 && <span>v{row.version}</span>}
                   <span>证据 {row.evidence}</span>
@@ -1233,10 +1227,10 @@ function IntentDoc({ doc }: { doc?: string }) {
       >
         <FileText className="h-3.5 w-3.5 shrink-0 text-ink-3" />
         约束与交接 · doc
-        <span className="ml-auto font-mono text-[11px] text-ink-3">{open ? '收起' : '展开'}</span>
+        <span className="ml-auto font-mono text-[12px] text-ink-3">{open ? '收起' : '展开'}</span>
       </button>
       {open && (
-        <pre className="saker-break max-h-64 overflow-auto whitespace-pre-wrap border-t border-hairline px-3 py-2.5 font-mono text-[11px] leading-relaxed text-ink-2">
+        <pre className="saker-break max-h-64 overflow-auto whitespace-pre-wrap border-t border-hairline px-3 py-2.5 font-mono text-[12px] leading-relaxed text-ink-2">
           {doc}
         </pre>
       )}
@@ -1265,8 +1259,8 @@ function RunStatusLine({
         <Badge size="sm" variant={runStatusVariant(run)} title={`run 状态：${run.status}`}>
           {runStatusLabel(run)}
         </Badge>
-        {run.stop_reason && <span className="font-mono text-[11px] text-ink-3">stop: {run.stop_reason}</span>}
-        <span className="saker-break min-w-0 truncate font-mono text-[11px] text-ink-3">{run.id}</span>
+        {run.stop_reason && <span className="font-mono text-[12px] text-ink-3">stop: {run.stop_reason}</span>}
+        <span className="saker-break min-w-0 truncate font-mono text-[12px] text-ink-3">{run.id}</span>
         {onOpenRun && (
           <Button size="xs" variant="outline" className="ml-auto" data-testid="intent-latest-run-link" onClick={() => onOpenRun(run.id)}>
             查看这次运行 →
@@ -1278,7 +1272,7 @@ function RunStatusLine({
         {run.status === 'canceled' && (
           <div className="rounded-lg border border-warning/25 bg-warning/[0.07] px-2.5 py-2">
             <div className="text-xs font-medium text-warning">取消原因</div>
-            <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2" title={cancelCauseText(run.cancel_cause)}>
+            <div className="saker-break mt-1 text-caption leading-relaxed text-ink-2" title={cancelCauseText(run.cancel_cause)}>
               {runCancelDetail(run)}
             </div>
           </div>
@@ -1320,7 +1314,7 @@ function RunStatusLine({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] saker-nums text-ink-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] saker-nums text-ink-3">
           <span>开始 {fmtTime(run.started_at)}</span>
           <span>耗时 {fmtDuration(run.started_at, run.ended_at)}</span>
           <span>Token {run.tokens == null ? '—' : fmtInt(run.tokens)}</span>
@@ -1596,7 +1590,7 @@ function GoalReceiptPanel({
       <header className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
         <Flag className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" />
         <h2 className="saker-section-title">目标验收回执</h2>
-        <span className="font-mono text-[11px] text-ink-3">{goalID}</span>
+        <span className="font-mono text-[12px] text-ink-3">{goalID}</span>
         <Button size="xs" variant="ghost" className="ml-auto" onClick={onClose}>
           关闭
         </Button>
@@ -1609,7 +1603,7 @@ function GoalReceiptPanel({
             读取目标失败：<span className="saker-break">{error}</span>。这不代表回执有效或无效。
           </Callout>
         ) : !goal ? (
-          <p className="text-[12px] leading-relaxed text-ink-2" data-testid="state-goal-missing">
+          <p className="text-caption leading-relaxed text-ink-2" data-testid="state-goal-missing">
             没有找到目标 <span className="font-mono">{goalID}</span>：可能已被删除，或这个项目里没有它。
           </p>
         ) : (
@@ -1628,7 +1622,7 @@ function GoalReceiptPanel({
               <p className="saker-break text-xs leading-relaxed text-ink-3">起点：{goal.start}</p>
             )}
             {goal.met && (
-              <div className="space-y-1 text-[12px] leading-relaxed text-ink-2">
+              <div className="space-y-1 text-caption leading-relaxed text-ink-2">
                 <div>{goal.note ? `为什么达成：${goal.note}` : '盖章时未记录理由（旧数据）'}</div>
                 {goal.completed_at && <div className="text-[11px] text-ink-3">达成于 <span className="font-mono saker-nums">{fmtTime(goal.completed_at)}</span></div>}
               </div>
@@ -1640,7 +1634,7 @@ function GoalReceiptPanel({
                   <button
                     key={fid}
                     type="button"
-                    className="rounded border border-warning/30 bg-card/60 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-2 transition-colors hover:border-warning/60 hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="rounded border border-warning/30 bg-card/60 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-ink-2 transition-colors hover:border-warning/60 hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                     onClick={() => onOpenFact?.(fid)}
                     disabled={!onOpenFact}
                     title={onOpenFact ? `在图谱中打开事实 ${fid}` : fid}
@@ -1657,7 +1651,7 @@ function GoalReceiptPanel({
                   <button
                     key={fid}
                     type="button"
-                    className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-2 transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-ink-2 transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                     onClick={() => onOpenFact?.(fid)}
                     disabled={!onOpenFact}
                     title={onOpenFact ? `在图谱中打开事实 ${fid}` : fid}

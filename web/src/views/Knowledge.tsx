@@ -214,7 +214,6 @@ export function Knowledge() {
             onTab={value => { setTab(value); setSelected('') }}
           />
         </div>
-        { }
         <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-hairline px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             {tab === 'published' && (
@@ -245,7 +244,6 @@ export function Knowledge() {
           </div>
           {tags.length > 0 && (
             <>
-              { }
               <Button
                 type="button"
                 size="sm"
@@ -412,7 +410,6 @@ export function Knowledge() {
                           {busy && <Spinner size="sm" className="h-3.5 w-3.5" />}
                           {busy ? '保存中…' : '保存候选'}
                         </Button>
-                        { }
                         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(null)}>取消</Button>
                       </div>
                     </fieldset>

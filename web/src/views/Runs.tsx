@@ -425,7 +425,6 @@ export function Runs({
   return (
     <Page title="运行记录" className="@container" scroll={false}>
       <div className={cn('flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain py-3 sm:py-4 @3xl:grid @3xl:gap-4 @3xl:overflow-hidden', focused ? 'saker-run-focus @3xl:grid-cols-1' : '@3xl:grid-cols-[clamp(304px,35%,512px)_minmax(0,1fr)]', pageGutter)}>
-        { }
         <WorkspaceSidebar
           label="运行列表"
           summary={runs.error || intents.error || participants.error || facts.error ? '读取失败' : `${fmtInt(visible.length)} 组运行`}
@@ -469,7 +468,6 @@ export function Runs({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            { }
             {(runs.error || intents.error || participants.error || facts.error) && (
               <div className="shrink-0 border-b border-hairline p-2.5">
                 <Callout tone="destructive">
@@ -547,7 +545,6 @@ export function Runs({
           </Panel>
         </WorkspaceSidebar>
 
-        { }
         <Panel
           className="saker-run-detail flex min-h-0 min-w-0 shrink-0 flex-col"
           bodyClassName="flex min-h-0 flex-1 flex-col p-0 @3xl:overflow-y-auto @3xl:overscroll-contain"
@@ -618,7 +615,6 @@ export function Runs({
           )}
           {current && (
             <div key={current.id} className="saker-run-content flex min-h-0 flex-col @3xl:h-full">
-              { }
               {selectionHidden && (
                 <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface-2 px-3 py-1.5 text-xs text-ink-2">
                   当前记录不在筛选结果中
@@ -702,7 +698,6 @@ export function Runs({
                     {current.status === 'canceled' ? runCancelReason(current) : current.exit_reason}
                   </p>
                 )}
-                { }
                 {(current.auto_resume_attempt ?? 0) > 0 && (
                   <p data-testid="run-auto-resume" className="text-[12px] leading-relaxed text-warning">
                     网络中断，自动重跑第 {current.auto_resume_attempt} 次（上限 3）
@@ -723,11 +718,9 @@ export function Runs({
                     )}
                   </div>
                 )}
-                { }
                 <RunEvaluator events={loadedEvents} />
               </div>
 
-              { }
               <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-card px-3 py-2">
                 <h2 className="saker-section-title flex items-center gap-2">
                   <Activity aria-hidden="true" className="size-4 text-info" />事件流
@@ -807,7 +800,6 @@ export function Runs({
                 </div>
               </ScrollArea>
               <section hidden={focused} aria-label="来源与运行参数" className="saker-detail-footer shrink-0 border-t border-hairline">
-                { }
                 <RunDetailsFold runID={current.id}>
                   <RememberedRunDetails key={current.id} memoryKey={`runs.metadata.${current.id}`} className="shrink-0 border-b border-hairline bg-surface-2/20">
                     <summary className="cursor-pointer select-none px-3 py-2 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60">
@@ -1000,9 +992,7 @@ export function Runs({
                           任务书归档写入失败：{current.brief_archive.error || '未知原因'}；本次下发无法追溯。
                         </div>
                       )}
-                      { }
                       <RunEvidenceView run={current} facts={facts.data ?? []} onSelectFact={openFactInGraph} />
-                      { }
                       {current.ingest && (
                         <div
                           className={cn(
@@ -1123,7 +1113,6 @@ export function Runs({
                     </div>
                   </RememberedRunDetails>
 
-                  { }
                   {current.session_id && (
                     <RememberedRunDetails
                       key={`guardrail-${current.id}`}
@@ -1144,7 +1133,6 @@ export function Runs({
                     </RememberedRunDetails>
                   )}
 
-                  { }
                   {current.session_id && (
                     <RememberedRunDetails
                       key={`native-${current.id}`}
@@ -1161,7 +1149,6 @@ export function Runs({
                     </RememberedRunDetails>
                   )}
 
-                  { }
                   <RunTokenSection key={`tokens-${current.id}`} runID={current.id} />
                 </RunDetailsFold>
               </section>

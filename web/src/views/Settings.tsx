@@ -103,7 +103,6 @@ export function SettingsPage() {
  return <Page title="全局设置" subtitle="管理模型网关、扩展工具和各项目的运行参数。">
   <div className="saker-settings @container mx-auto w-full max-w-[104rem] space-y-6">
    <div className="saker-settings-bar flex flex-wrap items-center justify-between gap-2">
-    { }
     <TabBar<SettingsTab> local tabs={SETTINGS_TABS} tab={tab} onTab={setTab}
      ariaLabel="设置分栏" tabId="settings-tab" panelId={id => `settings-panel-${id}`} />
     {tab === 'projects' && index.data && index.data.projects.length > 0 && (
@@ -119,7 +118,6 @@ export function SettingsPage() {
    <div role="tabpanel" id="settings-panel-model" aria-labelledby="settings-tab-model" hidden={tab !== 'model'} className="space-y-7">
     <section aria-label="模型与扩展" className="space-y-3">
      <h2 className="text-h4 font-semibold text-ink">模型与扩展</h2>
-     { }
      <ModelConnection settings={settings} />
      <div className={settings.data?.gateway ? 'grid items-start gap-4 @min-[70rem]:grid-cols-2' : 'grid gap-4'}>
       <ExtensionsPanel settings={settings} />
@@ -153,7 +151,6 @@ export function SettingsPage() {
      <div className="grid items-start gap-4 @min-[70rem]:grid-cols-2">
       {query && !matches.length && index.data.projects.length > 0 && <EmptyState title="没有匹配的项目"
        action={<Button variant="outline" size="sm" onClick={() => filterProjects('')}>清空筛选</Button>} />}
-      { }
       {index.data.projects.filter(project => visible.has(project.id) || dirtyProjects.has(project.id)).map(project =>
        <div key={project.id} hidden={!visible.has(project.id)} className="min-w-0">
        <ProjectForm project={project} defaults={index.data!} onSaved={index.reload} onDirty={onDirty} />
@@ -541,7 +538,6 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
  } bodyClassName="@container space-y-4">
   <p className="text-body text-ink-2">指挥官、执行者和复核共用此连接。模型路由、回退与密钥轮换由网关管理。</p>
   {settings.error && <Callout tone="destructive">{settings.error}</Callout>}
-  { }
   <form noValidate onSubmit={(event) => { event.preventDefault(); void save() }} className="space-y-4">
    <fieldset disabled={saving || settings.loading} className="grid gap-4 @md:grid-cols-2">
     <SettingsField id={id('base_url')} label="接口地址" hintID={id('base_url-hint')} hint="填写网关 API 的根地址。">
@@ -567,7 +563,6 @@ function ModelConnection({settings}:{settings:AsyncState<SettingsView>}) {
        <SelectItem value={MODEL_PROVIDER_AUTO}>自动（按接口地址推断）</SelectItem>
        <SelectItem value="openai">openai（Chat Completions）</SelectItem>
        <SelectItem value="anthropic">anthropic（Messages）</SelectItem>
-       { }
        <SelectGroup>
         <SelectLabel>厂商预设（OpenAI 兼容）</SelectLabel>
         {MODEL_VENDOR_PRESETS.map((preset) => (
@@ -709,7 +704,6 @@ export function ExtensionsPanel({ settings }: { settings: AsyncState<SettingsVie
   <p className="text-body text-ink-2">
    配置 scan 节点上的 MCP 服务器和 Tavily 搜索。节点启动时读取配置，保存后会提示是否需要重启。
   </p>
-  { }
   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-hairline bg-surface-2/30 px-3 py-2 text-caption text-ink-3">
    <Badge size="sm" variant={mcpCount > 0 ? 'success' : 'muted'}>
     {mcpCount > 0 ? `已配置 ${mcpCount} 个 MCP 服务器` : 'MCP 未启用'}

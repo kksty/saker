@@ -300,7 +300,6 @@ export function OperatorInstructionsDialog({ onClose, onChanged }: { onClose: ()
           </div>
         </section>
 
-        { }
         {error && (
           <div role="alert">
             <Callout tone="destructive">{error}</Callout>
@@ -450,7 +449,6 @@ function InstructionRow({
             >
               <History className="h-3.5 w-3.5" /> 历史
             </Button>
-            { }
             {instruction.state !== 'revoked' && (
               <>
                 <Button size="xs" variant="ghost" onClick={onEdit} disabled={busy}>

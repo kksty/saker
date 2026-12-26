@@ -1,7 +1,7 @@
 import type { BoardResponse, ProjectAction, ProjectActions, ProjectNote } from './types.ts'
 
 export interface ProjectStatusSummary {
-  paused: boolean
+  paused: boolean | undefined
   reason: string
   kind: string
   goalsMet: number
@@ -31,8 +31,8 @@ export function projectStatusSummary(
 ): ProjectStatusSummary | undefined {
   if (!board) return undefined
   const contract = board.project_actions
-  const paused = contract ? contract.state.paused : Boolean(board.project_paused || board.decider.paused)
-  const reason = paused ? (contract?.state.reason ?? board.decider.paused_reason ?? '').trim() : ''
+  const paused = contract?.state.paused
+  const reason = paused ? (contract?.state.reason ?? '').trim() : ''
   const goalsMet = contract ? contract.facts.goals_met : board.goals.met
   const goalsTotal = contract ? contract.facts.goals_total : board.goals.total
   const directionsPending = contract
@@ -51,7 +51,9 @@ export function projectStatusSummary(
   const pause = actionOf(contract, 'pause')
 
   let nextStep: string
-  if (notes.length > 0) {
+  if (!contract) {
+    nextStep = '未收到项目状态，请刷新后再查看。'
+  } else if (notes.length > 0) {
     nextStep = notes.map((note) => note.text).join('；')
   } else if (paused) {
     nextStep = resume
@@ -76,7 +78,7 @@ export function projectStatusSummary(
   return {
     paused,
     reason,
-    kind: contract?.state.kind ?? board.project_pause_kind ?? '',
+    kind: contract?.state.kind ?? '',
     goalsMet,
     goalsTotal,
     directionsPending,

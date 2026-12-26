@@ -34,6 +34,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Popover,
+  PopoverClose,
   PopoverContent,
   PopoverTrigger,
   Select,
@@ -562,9 +563,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
   }
 
   async function toggleProject(resumeGoalID?: string) {
-    if (!board) return
-    const projectStopped = Boolean(board.project_paused || board.decider.paused)
-    if (!projectStopped) {
+    if (!projectAction?.enabled || pausing) return
+    if (!paused) {
       const ok = await confirm({
         title: '暂停项目',
         description:
@@ -577,7 +577,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     }
     setPausing(true)
     try {
-      if (projectStopped) await api.resumeProject(resumeGoalID)
+      if (paused) await api.resumeProject(resumeGoalID)
       else await api.pauseProject()
       refresh()
     } catch (e) {
@@ -662,19 +662,16 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     ) : null
 
   const contract = board?.project_actions
-  const resumeAction = contract?.actions.find((action) => action.id === 'resume')
-  const pauseAction = contract?.actions.find((action) => action.id === 'pause')
-  const paused = contract ? contract.state.paused : Boolean(board?.project_paused || board?.decider.paused)
-  const pauseReason = paused ? (contract?.state.reason ?? board?.decider.paused_reason ?? '') : ''
-  const pauseKind = contract?.state.kind ?? board?.project_pause_kind ?? ''
+  const paused = contract?.state.paused === true
+  const projectAction = contract?.actions.find(({ id }) => id === (paused ? 'resume' : 'pause'))
+  const pauseReason = paused ? contract?.state.reason : undefined
+  const pauseKind = contract?.state.kind
   const work = projectWorkState(board)
   const finished = work.idle && !paused
   const currentGoal = currentOpenGoal(board?.goals)
   const closeoutGoal = projectCloseoutGoal(board)
   const commanderStoodBy = paused && Boolean(currentGoal) && pauseKind === 'commander_standby'
   const projectClosed = paused && work.idle
-  const completionParked = paused && work.idle
-  const resumeBlocked = paused && resumeAction ? !resumeAction.enabled : false
   const resumeLabel = commanderStoodBy ? '继续当前目标' : '继续项目'
 
   const stats = view === 'overview' || view === 'graph' ? null : (
@@ -698,21 +695,16 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           已完成 · 空闲
         </Badge>
       )}
-      {board && (
+      {board && !projectAction && <span role="status" className="text-caption text-ink-2">项目操作不可用</span>}
+      {projectAction && (
         <Button
           size="sm"
-          variant={completionParked ? 'ghost' : 'outline'}
+          variant={projectClosed ? 'ghost' : 'outline'}
           className="gap-1.5 px-3"
           aria-label={paused ? resumeLabel : '暂停项目'}
           onClick={() => toggleProject(commanderStoodBy ? currentGoal?.id : undefined)}
-          disabled={pausing || resumeBlocked || (!paused && pauseAction?.enabled === false)}
-          title={
-            commanderStoodBy
-              ? `恢复项目并唤醒指挥官，继续当前目标${currentGoal?.statement ? `「${currentGoal.statement}」` : ''}，不新增目标`
-              : paused
-                ? (resumeAction?.reason ?? (pauseReason ? `${pauseReason}；点「继续项目」恢复决策` : '继续项目：指挥官恢复决策，并重新派发待办意图'))
-                : (pauseAction?.reason ?? '暂停项目：停止指挥官，并取消所有正在跑的 run')
-          }
+          disabled={pausing || !projectAction.enabled}
+          title={projectAction.reason}
         >
           {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
           <span className="whitespace-nowrap">
@@ -720,10 +712,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           </span>
         </Button>
       )}
-      { }
-      {(closeoutGoal ||
-        (paused && (projectClosed || finished) && (board?.goals.total ?? 0) > 0) ||
-        (!paused && board?.decider.enabled)) && (
+
+      {(closeoutGoal || (contract && !paused && board?.decider.enabled)) && (
         <Popover>
           <PopoverTrigger asChild>
             <Button size="sm" variant="ghost" className="gap-1.5 px-3" aria-label="更多项目操作" title="更多项目操作">
@@ -732,32 +722,36 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           </PopoverTrigger>
           <PopoverContent align="end" className="w-60 p-1.5">
             {closeoutGoal && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={() => setSealGoal(closeoutGoal)}
-                title="让指挥官核对已有事实与证据并整理收口；项目保持暂停"
-              >
-                <Target className="h-4 w-4" /> 收口项目并完成目标
-              </Button>
+              <PopoverClose asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => setSealGoal(closeoutGoal)}
+                  title="让指挥官核对已有事实与证据并整理收口；项目保持暂停"
+                >
+                  <Target className="h-4 w-4" /> 收口项目并完成目标
+                </Button>
+              </PopoverClose>
             )}
             {!paused && board?.decider.enabled && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={decideRound}
-                disabled={deciding}
-                title="让指挥官立刻跑一轮"
-              >
-                <Play className="h-4 w-4" /> 跑一轮
-              </Button>
+              <PopoverClose asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={decideRound}
+                  disabled={deciding}
+                  title="让指挥官立刻跑一轮"
+                >
+                  <Play className="h-4 w-4" /> 跑一轮
+                </Button>
+              </PopoverClose>
             )}
           </PopoverContent>
         </Popover>
       )}
-      { }
+
       {view === 'graph' && (
         <Button
           size="sm"
@@ -775,7 +769,7 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      { }
+
       <ConsoleRail
         title="项目工作区"
         projectName={projectName || current}
@@ -855,7 +849,6 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
         </RailNavigation>
       </ConsoleRail>
 
-      { }
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {transferReceipt && (
           <div className={`shrink-0 pt-4 ${pageGutter}`}>

@@ -96,7 +96,6 @@ function TerminalPage({ mode }: { mode: 'shell' | 'repl' }) {
 
         {node && (
           <div className="flex min-h-0 flex-1 flex-col gap-2">
-            { }
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl">
               <Suspense fallback={<TerminalFallback />}>
                 <NodeTerminal key={`${node}:${mode}`} node={node} mode={mode} />

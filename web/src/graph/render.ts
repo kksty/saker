@@ -816,6 +816,13 @@ export function textWidth(ctx: CanvasRenderingContext2D, text: string): number {
   return width
 }
 
+export const NODE_TEXT = {
+  title: '600 13px "Inter","PingFang SC","Microsoft YaHei",sans-serif',
+  model: '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif',
+  titleHeight: 18,
+  modelHeight: 16,
+}
+
 export const PILL_TEXT_W = 232
 export const PILL_MAX_LINES = 3
 
@@ -1016,7 +1023,7 @@ export function paint(o: PaintOptions) {
   const drawFactLabel = (n: GraphNode, alpha: number, tier: 'always' | 'focus' | 'budget'): void => {
     if (tier === 'budget' && remainingFacts <= 0) return
     const r = radiusOf(n)
-    ctx.font = '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.font = '500 13px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     if (o.pathMode) {
@@ -1465,18 +1472,18 @@ export function paint(o: PaintOptions) {
           ? n.labelLines
           : [fitText(ctx, n.label, w - 16)]
       const hasModel = n.type === 'step' && Boolean(n.model)
-      const titleLineH = 16
-      const modelLineH = 15
+      const titleLineH = NODE_TEXT.titleHeight
+      const modelLineH = NODE_TEXT.modelHeight
       const blockH = lines.length * titleLineH + (hasModel ? modelLineH : 0)
       let ty = n.y - blockH / 2 + titleLineH / 2
-      ctx.font = `600 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif`
+      ctx.font = NODE_TEXT.title
       ctx.fillStyle = color
       for (const line of lines) {
         ctx.fillText(line, n.x, ty)
         ty += titleLineH
       }
       if (hasModel) {
-        ctx.font = '500 11px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+        ctx.font = NODE_TEXT.model
         ctx.fillStyle = colors.ink2
         ctx.fillText(fitText(ctx, n.model!, w - 16), n.x, ty)
       }
@@ -1738,7 +1745,7 @@ export function paint(o: PaintOptions) {
       .sort((a, b) => priority(a) - priority(b))
     ctx.save()
     ctx.scale(1 / cam.k, 1 / cam.k)
-    ctx.font = '500 12px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.font = '500 13px "Inter","PingFang SC","Microsoft YaHei",sans-serif'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'center'
     if (orbit && cam.k < 0.9) {

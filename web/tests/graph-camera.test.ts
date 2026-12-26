@@ -6,6 +6,7 @@ import {
   readableCamera,
   cameraStorageKey,
   focusCamera,
+  revealNode,
   layoutBounds,
   openCamera,
   parseCamera,
@@ -104,4 +105,17 @@ test('orbit opens around the hub with the first ring in view', () => {
   assert.deepEqual(orbitOpeningCamera([600, 1200], 1000, 720), { x: 500, y: 360, k: 0.5 })
   assert.deepEqual(orbitOpeningCamera([160, 500], 1000, 720), { x: 500, y: 360, k: 0.6 })
   assert.equal(orbitOpeningCamera([], 1000, 720), null)
+})
+
+test('opening a node panel reveals the selected card without zooming or moving an already visible node', () => {
+  const cam = { x: 0, y: 10, k: 1.5 }
+  const insets = { left: 160, right: 404, bottom: 40 }
+  const target = extent(620, 200)
+  const moved = revealNode(cam, target, 1100, 600, insets)
+  assert.equal(moved.k, cam.k)
+  assert.equal(moved.y, cam.y)
+  assert.ok(moved.x + (target.x + target.halfW) * moved.k < 1100 - 404)
+  assert.equal(revealNode(moved, target, 1100, 600, insets), moved)
+  assert.equal(revealNode(cam, extent(260, 200), 1100, 600, insets), cam)
+  assert.equal(revealNode(cam, target, 390, 640, insets), cam)
 })

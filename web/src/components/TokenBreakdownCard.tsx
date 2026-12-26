@@ -28,7 +28,6 @@ export function TokenBreakdownCard({
         <span className="ml-auto text-[11px] text-ink-3">不估算、不补零；未上报显示 —</span>
       </div>
 
-      { }
       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
         {view.main.map((entry) => (
           <div key={entry.key} className="min-w-0 rounded-lg border border-hairline bg-surface-2/30 px-3 py-2">
@@ -39,7 +38,6 @@ export function TokenBreakdownCard({
         ))}
       </div>
 
-      { }
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-hairline pt-2 text-[12px] text-ink-2">
         <span className="text-ink-3">裁判</span>
         {view.judge.map((entry) => (

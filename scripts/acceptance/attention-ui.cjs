@@ -29,7 +29,13 @@ async function api(url) {
   const suffix = url.pathname.split('/api/')[1];
   switch (suffix) {
     case 'projects': return { projects: [{ id: 'fixture', name: '事件路由验收', intents: 1, facts: 0, evidence: 0, running: 0, created: '2026-11-13', max_runs_effective: 4 }] };
-    case 'board': return board;
+    case 'board': return { ...board, project_paused: !board.project_paused, goals: { ...board.goals, current_goal_id: board.goals.open[0]?.id },
+      project_actions: {
+        state: { paused: board.project_paused, kind: board.project_pause_kind, reason: board.decider.paused_reason },
+        actions: [{ id: board.project_paused ? 'resume' : 'pause', enabled: true, reason: 'fixture' }],
+        facts: { goals_total: 1, goals_met: board.goals.met, pending_directions: 0,
+          completion_ready: !!board.goals.met, completion_idle: !!board.goals.met },
+      } };
     case 'project/resume': board.project_paused=false; board.project_pause_kind='running'; board.decider.paused=false; return {paused:false};
     case 'project/pause': board.project_paused=true; board.project_pause_kind='manual_pause'; board.decider.paused=true; return {paused:true};
     case 'project/closeout': closeoutCalls++; return new Promise(resolve=>{closeoutResolve=resolve});
@@ -42,7 +48,6 @@ async function api(url) {
     case 'playbooks': return { playbooks: [], counts: {}, has_more: false, total: 0 };
     case 'operator-requests': return { requests: [] };
     case 'participants': return { participants: [] };
-    case 'messages': return { messages: [{ id: 'm_local', seq: 1, project_id: 'fixture', from_participant_id: 'ledger', to_participant_id: 'commander', kind: 'task_notice', text: '局部任务已结束，等待承接者核对。', notice_intent_id: 'in_branch', notice_run_id: 'r_child', status: 'queued', created_at: '2026-11-13T08:00:00+08:00', updated_at: '2026-11-13T08:00:00+08:00' }] };
     case 'communication': return { queues: [], max_messages: 50, max_bytes: 65536, paused: true };
     case 'settings': return { configured: true, model_configured: true };
     default: return {};
@@ -96,9 +101,9 @@ async function api(url) {
     await check('rounds explain delivery and retained retry separately', `(()=>{const rows=[...document.querySelectorAll('[data-attention-reasons]')];return rows.some(r=>r.textContent.includes('本轮事件已交付'))&&rows.some(r=>r.textContent.includes('保留原记录等待恢复')&&r.textContent.includes('in_branch'))})()`);
     await shot('attention-decisions');
     await visit('overview');
-    await wait('document.querySelector("[data-commander-attention]")!==null');
-    await check('paused commander still shows pending attention', `(()=>{const t=document.querySelector('[data-commander-attention]').textContent;return t.includes('等待全局判断')&&t.includes('没有局部承接者')&&t.includes('仍保留')})()`);
-    await evaluate(`document.querySelector('[data-commander-attention]').scrollIntoView({block:'center'})`);
+    await wait("document.querySelector('button[aria-label=继续当前目标]') !== null");
+    await check('project controls use the action receipt when pause flags disagree', "document.body.innerText.includes('指挥官请求停止')");
+    await check('pause reason and action reason are both accessible', "document.querySelector('[title=\"API 暂不可用，等待恢复\"]') !== null && document.querySelector('button[aria-label=继续当前目标]').title === 'fixture'");
     await shot('attention-paused');
 
     const click = async label => evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getClientRects().length&&b.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Missing '+${JSON.stringify(label)});b.click()})()`);
@@ -107,11 +112,13 @@ async function api(url) {
     await click('暂停项目');
     await wait("!!document.querySelector('[role=dialog]')");
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='暂停项目').click()");
+    await wait("!document.querySelector('[role=dialog]') && document.querySelector('button[aria-label=继续项目]') !== null");
+    await click('更多');
     await wait("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='收口项目并完成目标')");
     await check('manual pause after accidental resume retains closeout', "document.body.innerText.includes('收口项目并完成目标')");
     const factsBefore = factsCalls;
     await click('收口项目并完成目标');
-    await wait("!!document.querySelector('[role=dialog]')");
+    await wait("!!document.querySelector('#seal-goal-close') && document.querySelectorAll('[role=dialog]').length === 1");
     await check('commander chooses evidence without loading a fact picker', "document.querySelector('[role=dialog]').textContent.includes('无需手动选择事实')&&!document.querySelector('[role=dialog] select')");
     assert.equal(factsCalls, factsBefore);
     await evaluate("(()=>{const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='让指挥官核对并收口');b.click();b.click()})()");
@@ -121,16 +128,18 @@ async function api(url) {
     await wait("document.querySelector('[role=dialog]').textContent.includes('目标仍未全部达成')");
     await check('insufficient proof stays open and project stays paused', "document.querySelector('[role=dialog]').textContent.includes('项目保持暂停')");
     await shot('closeout-insufficient-proof');
-    await click('关闭');
+    await evaluate("document.getElementById('seal-goal-close').click()");
     await wait("!document.querySelector('[role=dialog]')");
+    await click('更多');
     await click('收口项目并完成目标');
+    await wait("!!document.querySelector('#seal-goal-close')");
     closeoutResolve=undefined;
     await click('让指挥官核对并收口');
     for(let i=0;i<100&&!closeoutResolve;i++)await pause(50);
     board.goals.met=1; board.goals.open=[]; board.project_pause_kind='manual_pause';
     closeoutResolve({completed:true,paused:true});
     await wait("!document.querySelector('[role=dialog]')&&document.body.innerText.includes('已收口')");
-    await check('successful closeout leaves the project paused', "document.body.innerText.includes('继续项目')&&!document.body.innerText.includes('收口项目并完成目标')");
+    await check('successful closeout leaves the project paused', "document.body.innerText.includes('继续项目')&&!document.querySelector('[aria-label=更多项目操作]')");
 
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await visit('commander&tab=decisions');
@@ -138,9 +147,6 @@ async function api(url) {
     await check('attention reasons stay readable on narrow viewport', `(()=>{const r=document.querySelector('[data-attention-reasons]').getBoundingClientRect();return r.width>120&&r.left>=0&&r.right<=innerWidth+1})()`);
     await shot('attention-mobile');
     await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false });
-    await visit('messages');
-    await wait('document.querySelector("[data-task-notice]")!==null');
-    await check('task result shows source identity and premise boundary', `document.body.innerText.includes('局部任务结果')&&document.querySelector('[data-task-notice]').textContent.includes('r_child')&&document.querySelector('[data-task-notice]').textContent.includes('不改写')`);
     assert.deepEqual(errors, []);
     fs.writeFileSync(path.join(out, 'attention-checks.json'), JSON.stringify({ checks, errors }, null, 2));
     console.log(JSON.stringify({ passed: checks.length, errors }, null, 2));

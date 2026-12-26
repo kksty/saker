@@ -111,7 +111,6 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      { }
       <span className="sr-only" role="status" aria-live="polite">
         已打开{label}页面
       </span>
@@ -158,7 +157,6 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
       </ConsoleRail>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        { }
         {projects.error && (
           <div className="shrink-0 px-5 pt-4 sm:px-6 lg:px-8" role="alert">
             <Callout tone="destructive" icon={<TriangleAlert className="h-4 w-4" />}>
@@ -176,7 +174,6 @@ function ConsoleHome({ initialParams }: { initialParams: URLSearchParams }) {
             </Callout>
           </div>
         )}
-        { }
         <div className="min-h-0 flex-1 overflow-hidden">
           {view === 'fleet' ? <FleetRoute /> : <Suspense fallback={<PageSkeleton />}>
             {view === 'projects' ? (

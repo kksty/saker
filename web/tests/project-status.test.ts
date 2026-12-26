@@ -5,7 +5,7 @@ import type { BoardResponse } from '../src/lib/types.ts'
 
 test('missing counts cannot describe an empty queue', () => {
   const partial = board()
-  Reflect.deleteProperty(partial.intents, 'pending')
+  Reflect.deleteProperty(partial.project_actions!.facts, 'pending_directions')
   partial.runs.running = 0
   const summary = projectStatusSummary(partial)
   assert.equal(summary?.directionsPending, undefined)
@@ -20,7 +20,11 @@ function board(over: Partial<BoardResponse> = {}): BoardResponse {
   return {
     generated_at: '2026-11-20T09:30:00+08:00',
     case: 'fixture',
-    project_paused: false,
+    project_actions: {
+      state: { paused: false, kind: 'running' },
+      facts: { goals_total: 2, goals_met: 1, pending_directions: over.intents?.pending ?? 0 },
+      actions: [],
+    },
     intents: { total: 4, running: 1, waiting: 0, done: 3, pending: 0, stopped: 0, parked: 0 },
     facts: { total: 6, withdrawn: 1, by_kind: {}, by_origin: {}, with_evidence: 5, notes: 1 },
     evidence: 4,
@@ -39,20 +43,19 @@ function board(over: Partial<BoardResponse> = {}): BoardResponse {
   } as BoardResponse
 }
 
-test('a paused project relays the backend reason instead of inventing one', () => {
-  const s = projectStatusSummary(
-    board({ project_paused: true, decider: { ...board().decider, paused: true, paused_reason: '操作员暂停' } }),
-  )!
+test('only the project action state supplies the pause and its reason', () => {
+  const input = board()
+  input.project_actions!.state = { paused: true, kind: 'manual_pause', reason: '操作员暂停' }
+  const s = projectStatusSummary(input)!
   assert.equal(s.paused, true)
   assert.equal(s.reason, '操作员暂停')
   assert.match(s.nextStep, /操作员暂停/)
-  assert.match(s.nextStep, /继续项目/)
-})
-
-test('a pause without a reason still says how to leave it', () => {
-  const s = projectStatusSummary(board({ project_paused: true }))!
-  assert.equal(s.reason, '')
-  assert.match(s.nextStep, /^暂停中/)
+  input.decider.paused = true
+  input.project_actions!.state = { paused: false, kind: 'running' }
+  assert.equal(projectStatusSummary(input)!.paused, false)
+  delete input.project_actions
+  assert.equal(projectStatusSummary(input)!.paused, undefined)
+  assert.match(projectStatusSummary(input)!.nextStep, /未收到项目状态/)
 })
 
 test('a failed run outranks queued directions in the next-step line', () => {
@@ -79,13 +82,6 @@ test('blocked directions are counted from the frontier, not from the intent tota
   assert.equal(s.directionsBlocked, 1)
   assert.equal(s.directionsPending, 2)
   assert.match(s.nextStep, /1 个意图的前提需要核对/)
-})
-
-test('stopped directions are not counted as waiting to be dispatched', () => {
-  const s = projectStatusSummary(
-    board({ intents: { total: 3, running: 0, waiting: 0, done: 0, pending: 3, stopped: 2, parked: 0 } }),
-  )!
-  assert.equal(s.directionsPending, 1)
 })
 
 test('the contract already excludes parked directions from the working pending count', () => {

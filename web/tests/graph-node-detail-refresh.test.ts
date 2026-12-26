@@ -131,3 +131,28 @@ test('a same-claim reload failure keeps the prior detail, shows the error, and c
   assert.ok(page().includes('刷新后的摘要'))
   assert.equal(page().includes('RELOAD_FAILED'), false)
 })
+
+test('a newer intent revision never shows the previous full description during loading or after failure', async () => {
+  let reject!: (e: Error) => void
+  let reads = 0
+  api.intent = async () => ++reads === 1
+    ? { intent: { id: 'i', edit_version: 1, title: '旧标题', description: '旧版全文' } }
+    : new Promise((_, fail) => { reject = fail })
+  const panel = (version: number) => React.createElement(NodePanel, {
+    ...panelProps, intentTextOmitted: true,
+    node: { id: 's:i', type: 'step', label: '当前标题', sub: '快照说明',
+      meta: { intent: { id: 'i', status: 'done', attempts: 1, edit_version: version } } },
+  })
+  await act(async () => { renderer = create(panel(1)) })
+  await flush()
+  assert.ok(page().includes('旧版全文'))
+  await act(async () => { renderer!.update(panel(2)) })
+  await flush()
+  assert.ok(!page().includes('旧版全文'))
+  assert.ok(page().includes('正在读取完整说明'))
+  await act(async () => { reject(new Error('加载失败')) })
+  await flush()
+  assert.ok(!page().includes('旧版全文'))
+  assert.ok(page().includes('快照说明'))
+  assert.ok(page().includes('完整说明读取失败'))
+})

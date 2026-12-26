@@ -179,7 +179,6 @@ export function OperatorInboxCard({
             </div>
           )}
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            { }
             {req.generic && (
               <Button
                 size="xs"

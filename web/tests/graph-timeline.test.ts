@@ -6,6 +6,7 @@ import {
   cursorAt,
   cursorFraction,
   playbackCursorAt,
+  hasVisiblePulse,
   revealedCount,
   revealedIn,
   timelineAnchor,
@@ -189,4 +190,18 @@ test('playback resumes from the paused row and clamps bad inputs', () => {
   assert.equal(playbackCursorAt(99, 9, 0, duration), 8, 'a stale cursor clamps to the last row')
   assert.equal(playbackCursorAt(0, 0, 0, duration), null, 'a one-row axis has nothing to play')
   assert.equal(playbackCursorAt(0, 9, 0, 0), null, 'a zero duration finishes immediately')
+})
+
+test('hidden timeline records and disabled helper markers cannot keep a settled canvas animating', () => {
+  const gate = { rank: new Map([['s:a', 0], ['s:b', 1]]), cursor: 0 }
+  const future = { ...node('s:b', undefined, 'step'), status: 'running' }
+  const edge = { id: 'ab', source: 's:a', target: 's:b', status: 'running', kind: 'intent' as const }
+  assert.equal(hasVisiblePulse([future], [edge], gate, true), false)
+  assert.equal(hasVisiblePulse([future], [], null, false), true)
+  assert.equal(hasVisiblePulse([], [edge], { ...gate, cursor: 1 }, false), true)
+  assert.equal(hasVisiblePulse([], [{ ...edge, layoutOnly: true }], null, false), false)
+  const helper = { ...node('w:b'), helpers: { active: 1, calls: 1 } } as GraphNode
+  assert.equal(hasVisiblePulse([helper], [], gate, true), false)
+  assert.equal(hasVisiblePulse([helper], [], null, false), false)
+  assert.equal(hasVisiblePulse([helper], [], null, true), true)
 })

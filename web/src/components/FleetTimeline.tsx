@@ -96,7 +96,6 @@ export const FleetTimeline = memo(function FleetTimeline({
 
   return (
     <div className="relative min-w-0">
-      { }
       <div className="saker-reading-meta @container mb-0.5 flex text-[11px] text-ink-3">
         <div className="w-24 shrink-0 sm:w-28 lg:w-36" aria-hidden />
         <div className="relative h-4 flex-1">

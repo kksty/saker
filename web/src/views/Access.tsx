@@ -236,7 +236,6 @@ export function Access({ inbox, onOpenInbox }: {
                     <span className="text-xs text-ink-3">正文自带 {focusedOverlap.bodyState}</span>
                   )}
                 </div>
-                { }
                 {focusedOverlap && authorizationOverlapNote(focusedOverlap) && (
                   <Callout tone="warning" data-testid="access-authorization-overlap">
                     <span className="text-[12px] leading-relaxed">{authorizationOverlapNote(focusedOverlap)}</span>
@@ -466,7 +465,6 @@ export function Access({ inbox, onOpenInbox }: {
           </section>
         </div>
 
-        { }
         {recentOverlaps.length > 0 && (
           <Panel
             data-testid="access-recent-overlaps"

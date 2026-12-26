@@ -115,7 +115,6 @@ export function Workers({
             onOpenRun={onOpenRun}
           />
         </div>
-        { }
         <details className="saker-panel group max-h-[50dvh] shrink-0 overflow-y-auto rounded-xl">
           <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-[12px] text-ink-2 transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-3 transition-transform group-open:rotate-180" />
@@ -277,7 +276,6 @@ function WorkerRoster({
         </div>
       )}
 
-      { }
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
         <div className="p-2" aria-busy={firstLoad}>
           {firstLoad && <SkeletonList count={4} />}
@@ -315,7 +313,6 @@ function WorkerRoster({
               }
             />
           )}
-          { }
           <ul role="list" className="divide-y divide-hairline" aria-label="执行者名单">
             {filtered.map((w, index) => (
               <WorkerRow

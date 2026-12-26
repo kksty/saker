@@ -52,17 +52,14 @@ export function Page({ title, status, subtitle, meta, actions, children, scroll 
       aria-labelledby={headingID}
       className="flex h-full min-h-0 min-w-0 flex-col focus:outline-none"
     >
-      { }
       <header className={cn('saker-page-header flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-hairline py-3.5', pageGutter, headerClassName)}>
-        { }
         <div className="min-w-[9rem] flex-1">
           <div className="saker-page-heading flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="saker-page-context saker-eyebrow min-w-0 max-w-[16rem] truncate text-ink-3">
               {chrome ? (chrome.projectName || '项目工作区') : '全局控制台'}
             </span>
-            { }
             <span className="inline-flex shrink-0 items-center gap-x-2.5">
-              <ChevronRight aria-hidden="true" className="saker-page-separator size-3.5" />
+              <ChevronRight aria-hidden="true" className="saker-page-separator size-3.5 text-ink-3" />
               <h1 id={headingID} className="saker-page-title min-w-0 break-words font-semibold tracking-tight text-ink">{title}</h1>
             </span>
             {status}
@@ -74,7 +71,7 @@ export function Page({ title, status, subtitle, meta, actions, children, scroll 
         {(hasTopRow || hasMetaRow) && (
           <div className="saker-page-tools flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 xl:ml-auto">
             {hasMetaRow && (
-              <div className="saker-page-meta flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4">
+              <div className="saker-page-meta flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5">
                 {chrome?.stats}
                 {meta}
               </div>

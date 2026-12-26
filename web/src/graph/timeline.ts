@@ -1,4 +1,4 @@
-import type { GraphNode } from './model'
+import type { GraphNode, GraphEdge } from './model'
 
 export interface GraphTimeline {
   order: string[]
@@ -144,4 +144,18 @@ export function isRevealed(gate: TimelineGate | null | undefined, id: string): b
 export function timelineGate(timeline: GraphTimeline, open: boolean, cursor: number | null): TimelineGate | null {
   if (!open || cursor === null || !timelineUsable(timeline)) return null
   return { rank: timeline.rank, cursor }
+}
+
+export function hasVisiblePulse(
+  nodes: readonly GraphNode[],
+  edges: readonly GraphEdge[],
+  gate: TimelineGate | null | undefined,
+  showHelpers: boolean,
+): boolean {
+  return edges.some(edge => !edge.layoutOnly && edge.kind === 'intent' && edge.status === 'running'
+    && isRevealed(gate, edge.source) && isRevealed(gate, edge.target))
+    || nodes.some(node => isRevealed(gate, node.id) && (
+      ((node.type === 'step' || node.type === 'intent') && node.status === 'running')
+      || (showHelpers && !!node.helpers && node.helpers.calls > 0 && node.helpers.active > 0)
+    ))
 }

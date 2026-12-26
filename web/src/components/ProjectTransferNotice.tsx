@@ -37,7 +37,6 @@ export function ProjectTransferNotice({ receipt, onDismiss }: {
             </Badge>
           </div>
 
-          { }
           <ul role="list" aria-label="传输步骤" className="space-y-1">
             {stages.map((stage) => (
               <li key={stage.key} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] leading-relaxed">

@@ -21,7 +21,6 @@ export function CancelReasonCallout({
   const title = run ? cancelCauseText(run.cancel_cause) : reasonText
   return (
     <Callout tone="warning" className="leading-relaxed">
-      { }
       <div className="min-w-0">
         <div className="text-[11px] font-semibold text-warning">{heading}</div>
         <div className="saker-break mt-1 text-[12px] leading-relaxed text-ink-2" title={title}>

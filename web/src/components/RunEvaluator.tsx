@@ -36,7 +36,6 @@ export function RunEvaluator({ events }: { events: Event[] }) {
         {latest.verdict === 'unknown' && <CircleHelp className="h-3 w-3 text-ink-3" aria-hidden="true" />}
       </div>
       <p className="saker-break mt-0.5 text-[12px] leading-relaxed text-ink-2">{evaluatorSummaryText(latest)}</p>
-      { }
       <p className="saker-break mt-1 border-t border-hairline pt-1 text-[11px] leading-relaxed text-ink-3">
         {evaluatorProvenanceText}
       </p>

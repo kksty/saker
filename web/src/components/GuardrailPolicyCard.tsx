@@ -102,7 +102,6 @@ export function GuardrailPolicyCard({ guardrail, onSaved }: {
         </div>
       </dl>
 
-      { }
       <div className="space-y-1.5 border-t border-hairline pt-2 text-[11px] leading-relaxed text-ink-3">
         <p className="saker-break">
           <span className="font-medium text-ink-2">scope（只缩小检查面）</span>：{guardrailScopeExplainText}

@@ -242,13 +242,13 @@ export function GraphInspector({
       </div>
 
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
-        <div className="saker-break text-[13px] font-semibold leading-5 text-ink">{title || '（无标题）'}</div>
+        <div className="saker-break text-ui font-semibold leading-5 text-ink">{title || '（无标题）'}</div>
         {summary && (
-          <div className="line-clamp-[8] break-words text-[12.5px] leading-relaxed text-ink-2" title={summary}>
+          <div className="line-clamp-[8] break-words text-caption leading-relaxed text-ink-2" title={summary}>
             {summary}
           </div>
         )}
-        { }
+
         {node?.aggregate && (
           <div className="saker-nums flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-3">
             <span>产出 {fmtInt(node.aggregate.facts)}</span>
@@ -366,7 +366,7 @@ export function GraphInspector({
               <Section title="目标">
                 <Meta label="目标" value={goal.met ? '已达成' : '未达成'} />
                 {goal.start && <Meta label="起点" value={goal.start} mono={false} />}
-                { }
+
                 {!goal.start && goal.quantified_target && (
                   <Meta label="口径（旧记录）" value={goal.quantified_target} mono={false} />
                 )}
@@ -379,7 +379,7 @@ export function GraphInspector({
                     mono={false}
                   />
                 )}
-                { }
+
                 {goal.coverage_receipt && (
                   <>
                     <Meta label="覆盖回执" value={receiptSummary(goal.coverage_receipt)} mono={false} />
@@ -405,7 +405,7 @@ export function GraphInspector({
                   </>
                 )}
                 {goal.completed_at && <Meta label="达成" value={fmtTime(goal.completed_at)} />}
-                { }
+
                 {goal.receipt_stale && (
                   <Meta
                     label="收据"

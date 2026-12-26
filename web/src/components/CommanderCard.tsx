@@ -119,7 +119,6 @@ export function CommanderCard({ board, compact = false, onOpen }: { board?: Boar
             </div>
           )}
 
-          { }
           <div className="flex items-center gap-1.5 border-t border-hairline pt-2 text-[11px] text-ink-3">
             <span className="saker-nums font-mono">决策 {fmtInt(dec?.tokens_total)} tok</span>
             <button

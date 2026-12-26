@@ -134,7 +134,7 @@ export function Overview({
 
   const project = projects.find((p) => p.id === current)
   const decider = board?.decider
-  const paused = Boolean(board?.project_paused || board?.decider.paused)
+  const paused = board?.project_actions?.state.paused === true
   const bound = (nodes.data?.nodes ?? []).filter((n) => n.bound)
   const nodesUnknown = nodes.data === undefined || Boolean(nodes.error)
   const nodesLoading = !nodes.data && nodes.loading
@@ -215,7 +215,7 @@ export function Overview({
             )}
             {stopped && (
               <Callout tone="warning">
-                <div className="flex flex-wrap items-center gap-2 text-[12px] leading-relaxed">
+                <div className="flex flex-wrap items-center gap-2 text-caption leading-relaxed">
                   <span className="min-w-0">
                     已停放：{stopped.title}，已移出工作视图；需要时可重开或重试。
                   </span>
@@ -353,7 +353,6 @@ export function Overview({
               </div>
             </div>
 
-            { }
             <details open={diagnosticsOpen} onToggle={e=>setDiagnosticsOpen(e.currentTarget.open)} className="saker-panel shrink-0 rounded-xl [&[open]>summary>svg]:rotate-180">
               <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
                 <ScrollText className="h-4 w-4 shrink-0 text-ink-3" />
@@ -541,7 +540,6 @@ function KeyMetrics({
           ) + (instanceLimit != null && instanceLimit > 0 ? `；实例并发 ${fmtInt(instanceRunning ?? 0)}/${fmtInt(instanceLimit)}` : '')}
         />
       </div>
-      { }
       <CommanderStrip board={board} onNavigate={onNavigate} />
     </section>
   )
@@ -566,16 +564,16 @@ function ProjectStatusSection({
     <section
       aria-label="项目状态"
       data-testid="overview-status"
-      className="saker-overview-summary grid shrink-0 items-center gap-x-6 gap-y-3 rounded-2xl border border-hairline p-4 sm:p-6"
+      className="saker-overview-summary grid shrink-0 items-center gap-x-6 gap-y-2 rounded-lg border border-hairline p-4 sm:px-5"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="saker-section-title flex items-center gap-1.5">
           <Activity className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" /> 项目状态
         </h2>
-        <Badge size="sm" variant={status.paused || waitingOperator ? 'warning' : 'success'}>
-          {status.paused ? '暂停中' : waitingOperator ? '等待操作员' : workIdle ? '已完成 · 空闲' : '运行中'}
+        <Badge size="sm" variant={status.paused !== false || waitingOperator ? 'warning' : 'success'}>
+          {status.paused === undefined ? '状态未知' : status.paused ? '暂停中' : waitingOperator ? '等待操作员' : workIdle ? '已完成 · 空闲' : '运行中'}
         </Badge>
-        {status.reason && (
+        {status.reason && status.reason !== status.nextStep && (
           <span className="min-w-0 max-w-full truncate text-xs text-ink-3" title={status.reason}>
             {status.reason}
           </span>
@@ -598,13 +596,13 @@ function ProjectStatusSection({
       {status.notes.length > 0 ? (
         <ul className="space-y-1" data-testid="overview-status-notes">
           {status.notes.map((note) => (
-            <li key={note.code} className="saker-reading-copy text-[12px] leading-relaxed text-ink-2">
+            <li key={note.code} className="saker-reading-copy text-ink-2">
               {note.text}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="saker-reading-copy text-[12px] leading-relaxed text-ink-2" data-testid="overview-status-next">
+        <p className="saker-reading-copy text-ink-2" data-testid="overview-status-next">
           {status.nextStep}
         </p>
       )}
@@ -769,9 +767,9 @@ function CommanderStrip({ board, onNavigate }: { board: BoardResponse; onNavigat
           {deadline.text}
         </span>
       )}
-      {active && since > 0 && <span className="shrink-0 font-mono text-[11px] saker-nums text-ink-3">{elapsed}s</span>}
+      {active && since > 0 && <span className="shrink-0 font-mono text-[12px] saker-nums text-ink-3">{elapsed}s</span>}
       {dec?.enabled && (
-        <span className="shrink-0 font-mono text-[11px] saker-nums text-ink-3">{fmtInt(dec.rounds)} 轮</span>
+        <span className="shrink-0 font-mono text-[12px] saker-nums text-ink-3">{fmtInt(dec.rounds)} 轮</span>
       )}
       {dec?.last_error && (
         <span className="w-full min-w-0 truncate text-xs text-destructive" title={dec.last_error}>
@@ -968,7 +966,7 @@ function RunningRow({ item }: { item: BoardItem }) {
         <span className="min-w-0 flex-1 truncate text-[12px] text-ink" title={item.title}>
           {item.title}
         </span>
-        <span className={cn('shrink-0 font-mono text-[11px] saker-nums', hot ? 'text-warning' : 'text-ink-3')}>
+        <span className={cn('shrink-0 font-mono text-[12px] saker-nums', hot ? 'text-warning' : 'text-ink-3')}>
           {fmtIdle(idle)} · {fmtInt(events)} ev
         </span>
         {(item.pulse?.tool_failures ?? 0) > 0 && (
@@ -986,7 +984,7 @@ function RunningRow({ item }: { item: BoardItem }) {
             className="h-1"
             aria-label="这一轮的上下文压力"
           />
-          <span className="shrink-0 font-mono text-[11px] saker-nums text-ink-3">{Math.round(pressure * 100)}%</span>
+          <span className="shrink-0 font-mono text-[12px] saker-nums text-ink-3">{Math.round(pressure * 100)}%</span>
         </div>
       )}
     </div>
@@ -1249,7 +1247,7 @@ function GoalsPanel({
                     ) : (
                       <StatusIndicator compact status={!g.closed && g.met ? 'success' : 'idle'} label={g.closed ? '已关闭' : g.met ? '已达成' : '未达成'} />
                     )}
-                    <span className="saker-break font-mono text-[11px] text-ink-3">{g.id}</span>
+                    <span className="saker-break font-mono text-[12px] text-ink-3">{g.id}</span>
                   </div>
                   {g.receipt_stale && !!g.receipt_changed?.length && (
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
@@ -1259,7 +1257,7 @@ function GoalsPanel({
                           key={factID}
                           type="button"
                           onClick={() => onOpenFact ? onOpenFact(factID) : onOpenNode?.(`f:${factID}`)}
-                          className="rounded border border-warning/30 bg-warning/5 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-warning hover:border-warning/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="rounded border border-warning/30 bg-warning/5 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-warning hover:border-warning/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                           aria-label={`查看变更事实 ${factID}`}
                         >
                           {factID}
@@ -1267,15 +1265,14 @@ function GoalsPanel({
                       ) : <span key={factID} className="font-mono">{factID}</span>)}
                     </div>
                   )}
-                  { }
                   {g.met && (
                     <div className="mt-1.5 space-y-1">
                       {g.note ? (
-                        <div className="saker-reading-copy line-clamp-2 text-[12px] leading-relaxed text-ink-2" title={g.note}>
+                        <div className="saker-reading-copy line-clamp-2 text-caption leading-relaxed text-ink-2" title={g.note}>
                           为什么达成：{g.note}
                         </div>
                       ) : (
-                        <div className="text-xs italic text-ink-3">盖章时未记录理由（旧数据）</div>
+                        <div className="text-xs italic text-ink-3">未记录达成理由</div>
                       )}
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
                         <span>依据</span>
@@ -1287,7 +1284,7 @@ function GoalsPanel({
                                 type="button"
                                 data-testid="overview-goal-fact"
                                 onClick={() => onOpenNode(`f:${fid}`)}
-                                className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-2 transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-ink-2 transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                                 title={`在图谱中打开事实 ${fid}`}
                               >
                                 {fid}
@@ -1295,14 +1292,14 @@ function GoalsPanel({
                             ) : (
                               <span
                                 key={fid}
-                                className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-2"
+                                className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] leading-4 text-ink-2"
                               >
                                 {fid}
                               </span>
                             ),
                           )
                         ) : g.evidence_id ? (
-                          <span className="font-mono text-[11px]" title="旧数据：只记录了证据 id">
+                          <span className="font-mono text-[12px]" title="仅记录证据 ID">
                             证据 {g.evidence_id}
                           </span>
                         ) : (
@@ -1591,7 +1588,7 @@ function FactsDisclosure({
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <Network className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
         <span className="saker-section-title">最近事实</span>
-        <span className="saker-nums font-mono text-[11px] text-ink-3">{items.length}</span>
+        <span className="saker-nums font-mono text-[12px] text-ink-3">{items.length}</span>
         <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-ink-3 transition-transform" />
       </summary>
       <div className="max-h-[320px] overflow-y-auto border-t border-hairline">
@@ -1724,7 +1721,7 @@ function BriefingBar({ board }: { board: BoardResponse }) {
         </Button>
       </div>
 
-      <div className="saker-break px-3 pb-2.5 text-[12px] leading-relaxed text-ink-2">{parts.join(' · ')}</div>
+      <div className="saker-break px-3 pb-2.5 text-caption leading-relaxed text-ink-2">{parts.join(' · ')}</div>
 
       {open && (
         <div className="grid gap-x-5 gap-y-3 border-t border-hairline px-3 py-3 text-xs xl:grid-cols-2">
@@ -1808,13 +1805,13 @@ function Onboarding({
       <div className="grid gap-6 md:grid-cols-3">
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] saker-nums text-primary">1</span>
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[12px] saker-nums text-primary">1</span>
             写任务文档
           </div>
-          <p className="text-[12px] leading-relaxed text-ink-2">
+          <p className="text-caption leading-relaxed text-ink-2">
             授权范围、目标资产、已知条件、时间窗口、目标与验收口径写在同一份任务文档里；任务文档和内置约束会原样进入每次派发和决策。
           </p>
-          <div className="saker-inset saker-break rounded-lg px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-3">
+          <div className="saker-inset saker-break rounded-lg px-2.5 py-2 font-mono text-[12px] leading-relaxed text-ink-3">
             {scope || '未指定'}
           </div>
           <Button size="xs" variant="ghost" onClick={() => window.location.assign(`/p/${encodeURIComponent(project?.id ?? '')}/?view=docs`)}>
@@ -1823,10 +1820,10 @@ function Onboarding({
         </div>
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] saker-nums text-primary">2</span>
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[12px] saker-nums text-primary">2</span>
             写清目标与验收
           </div>
-          <p className="text-[12px] leading-relaxed text-ink-2">
+          <p className="text-caption leading-relaxed text-ink-2">
             目标、授权范围、已知条件都写在同一份任务文档里；指挥官与执行者每轮读同一版原文，自己判断目标是否达成。达成盖章必须挂真实证据。
           </p>
           <Button size="xs" variant="outline" onClick={() => window.location.assign(`/p/${encodeURIComponent(project?.id ?? '')}/?view=docs`)}>
@@ -1835,10 +1832,10 @@ function Onboarding({
         </div>
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] saker-nums text-primary">3</span>
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/12 font-mono text-[12px] saker-nums text-primary">3</span>
             执行节点
           </div>
-          <p className="text-[12px] leading-relaxed text-ink-2">
+          <p className="text-caption leading-relaxed text-ink-2">
             默认使用本机 scan；可在「执行」页启用同一个 Hub 的其他 scan，设置项目默认节点或派发时指定节点。
           </p>
           <div className="flex flex-wrap gap-1">

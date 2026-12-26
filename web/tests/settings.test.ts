@@ -37,8 +37,6 @@ test('project save distinguishes inheritance from zero and only updates changed 
   assert.deepEqual(Object.keys(previous), ['max_runs', 'round_timeout'])
   const smuggled = { ...previous, scope: 'changed', description: 'changed' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, smuggled), {})
-  const stale = { ...previous, verify_auto: 'on' } as unknown as typeof previous
-  assert.deepEqual(projectSettingsPatch(previous, stale), {})
 })
 
 test('invalid numeric input cannot silently turn into an unlimited value', () => {

@@ -263,13 +263,6 @@ test('the selected filter chip uses a neutral wash, not the red accent', async (
   assert.ok(!chip.includes('inset_0_-2px_0_var(--primary)'), 'and so is the red underline')
 })
 
-test('the vulnerability 详情 / 复现 body uses the compact reading size', async () => {
-  const source = await readFile(fileURLToPath(new URL('../src/views/Vulns.tsx', import.meta.url)), 'utf8')
-  const css = await readFile(fileURLToPath(new URL('../src/app.css', import.meta.url)), 'utf8')
-  assert.match(source, /className="saker-vuln-doc saker-inset rounded-lg p-3"/)
-  assert.match(css, /\.saker-vuln-doc \.saker-reading-copy \{\s*font-size: 12px;/)
-})
-
 test('selecting two rows and picking a batch label sends both ids once and clears selection', async () => {
   const labelCalls: { ids: string[]; label: string }[] = []
   api.vulns = async () => samplePage()
