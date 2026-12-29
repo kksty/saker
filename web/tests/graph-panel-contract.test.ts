@@ -45,3 +45,8 @@ test('summary separates paragraphs and keeps lists distinct from soft-wrapped pr
   ])
   assert.deepEqual(summaryParagraphs(' \n  '), [])
 })
+
+test('auto-selecting the intent graph on data load cannot refit a restored camera', async () => {
+  const graph = await readFile(new URL('../src/components/graph/GraphPanel.tsx', import.meta.url), 'utf8')
+  assert.match(graph, /if \(viewChoice === 'auto' \|\| previous === view\) return\s+const id = requestAnimationFrame\(.*fit/)
+})

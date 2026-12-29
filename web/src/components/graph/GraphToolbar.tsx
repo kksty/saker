@@ -55,6 +55,8 @@ export interface GraphToolbarProps {
   timelineOpen: boolean
   onToggleTimeline: () => void
   timelineCounts?: string
+  relatedOnly: boolean
+  onToggleRelatedOnly: () => void
   hoverPreview: boolean
   onToggleHoverPreview: () => void
 }
@@ -77,6 +79,8 @@ export type GraphViewProps = Pick<
   | 'timelineOpen'
   | 'onToggleTimeline'
   | 'timelineCounts'
+  | 'relatedOnly'
+  | 'onToggleRelatedOnly'
   | 'hoverPreview'
   | 'onToggleHoverPreview'
 >
@@ -96,6 +100,8 @@ export function GraphViewPanel({
   timelineOpen,
   onToggleTimeline,
   timelineCounts,
+  relatedOnly,
+  onToggleRelatedOnly,
   hoverPreview,
   onToggleHoverPreview,
 }: GraphViewProps) {
@@ -173,6 +179,17 @@ export function GraphViewPanel({
       <Button
         size="sm"
         variant="ghost"
+        className={`w-full justify-start gap-1.5 ${relatedOnly ? ON : ''}`}
+        aria-pressed={relatedOnly}
+        title={hoverPreview ? '仅显示与悬停、聚焦或选中节点直接相连的线' : '仅显示与聚焦或选中节点直接相连的线'}
+        onClick={onToggleRelatedOnly}
+      >
+        <GitBranch className="h-3.5 w-3.5" /> 仅显示相关连线
+        <span className="ml-auto text-[11px] text-ink-3">{relatedOnly ? '开' : '关'}</span>
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
         className={`w-full justify-start gap-1.5 ${hoverPreview ? ON : ''}`}
         aria-pressed={hoverPreview}
         title={
@@ -223,6 +240,8 @@ export function GraphToolbar({
   timelineOpen,
   onToggleTimeline,
   timelineCounts,
+  relatedOnly,
+  onToggleRelatedOnly,
   hoverPreview,
   onToggleHoverPreview,
 }: GraphToolbarProps) {
@@ -294,7 +313,7 @@ export function GraphToolbar({
             size="icon-sm"
             variant="ghost"
             className={`saker-graph-tool-text ${BOX}`}
-            title="视图：布局、标签、列表、时间轴与悬停预览"
+            title="视图：布局、连线、标签、列表、时间轴与悬停预览"
             aria-label="视图"
           >
             {layout === 'orbit' ? <Orbit className={ICON} /> : <SlidersHorizontal className={ICON} />}
@@ -318,6 +337,8 @@ export function GraphToolbar({
               setViewOpen(false)
             }}
             timelineCounts={timelineCounts}
+            relatedOnly={relatedOnly}
+            onToggleRelatedOnly={onToggleRelatedOnly}
             hoverPreview={hoverPreview}
             onToggleHoverPreview={onToggleHoverPreview}
           />

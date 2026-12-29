@@ -150,6 +150,7 @@ function viewportOf(view: GraphView): DrawScene['viewport'] | null {
 }
 
 export function GraphMinimap({
+  hideEdges = false,
   model,
   layout = 'force',
   onCenter,
@@ -163,6 +164,7 @@ export function GraphMinimap({
   palette = DEFAULT_GRAPH_PALETTE,
 }: {
   model: GraphModel
+  hideEdges?: boolean
   layout?: LayoutMode
   onCenter: (worldX: number, worldY: number) => void
   onFit: () => void
@@ -199,6 +201,7 @@ export function GraphMinimap({
   const viewport = useMemo(() => viewportOf(view), [view])
 
   const edges = useMemo(() => {
+    if (hideEdges) return []
     const visible = model.edges.filter((e) => !e.layoutOnly)
     const crowded = dense || visible.length > MAX_VISIBLE_EDGES
     const candidates = !crowded ? visible : layout === 'layered'
@@ -218,7 +221,7 @@ export function GraphMinimap({
       })
     }
     return list
-  }, [model, dense, layout, palette])
+  }, [model, dense, layout, palette, hideEdges])
 
   const { dust, marks } = useMemo(() => {
     const dustNodes: GraphNode[] = []

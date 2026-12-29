@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GraphIndex, HOVERABLE_EDGE_KINDS, ghostHitTest, pickAt } from '../src/graph/hit.ts'
 import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
-import { edgeCurve, halfExtentX, pointOnCurve } from '../src/graph/render.ts'
+import { edgeCurve, halfExtentX, pointOnCurve, relatedEdges } from '../src/graph/render.ts'
 import { radiusOf } from '../src/graph/sim.ts'
 
 function mulberry32(seed: number): () => number {
@@ -459,5 +459,22 @@ test('indexed pick and linear pick agree on a graph with ghosts', () => {
         }
       }
     }
+  }
+})
+
+test('hidden relations cannot intercept clicks in either moving or indexed graphs', () => {
+  const nodes = makeNodes(2, mulberry32(42))
+  Object.assign(nodes[0], { id: 'a', type: 'step', x: 0, y: 0, w: 30 })
+  Object.assign(nodes[1], { id: 'b', type: 'fact', x: 400, y: 0 })
+  const edges: GraphEdge[] = [{ id: 'e', source: 'a', target: 'b', kind: 'intent' }]
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const index = new GraphIndex(nodes, edges, { layered: true })
+  const { x, y } = pointOnCurve(edgeCurve(nodes[0], nodes[1], true, 'intent'), 0.5)
+  for (const [selection, pointer, expected] of [
+    [null, null, null], ['other', null, null], ['a', 'other', 'e'], [null, 'b', 'e'], ['e', null, 'e'],
+  ] as const) {
+    const visible = relatedEdges(selection, pointer)
+    assert.equal(index.pickAt(x, y, 0, 4, null, visible).edge?.id ?? null, expected)
+    assert.equal(pickAt(nodes, edges, byId, x, y, 0, 4, true, null, visible).edge?.id ?? null, expected)
   }
 })

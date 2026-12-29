@@ -774,3 +774,27 @@ test('origin marks leave the entire findings count clear at every zoom', () => {
     }
   }
 })
+
+test('related-only mode draws a direct relation on hover or selection and hides it on exit', async () => {
+  const { relatedEdges } = await import('../src/graph/render.ts')
+  const f = fact('f', 120, 100)
+  const p = pill('p', 440, 100)
+  const e: GraphEdge = { id: 'e', source: f.id, target: p.id, kind: 'pin' }
+  const { ctx } = labelRecorder()
+  const draw = (selected: string | null, hovered: string | null) => {
+    let drawn = false
+    ctx.stroke = () => { if (ctx.strokeStyle === edgeStyle(e).color) drawn = true }
+    paint({
+      ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+      nodes: [f, p], edges: [e], byId: new Map([[f.id, f], [p.id, p]]),
+      selected, hovered, edgeVisible: relatedEdges(selected, hovered),
+      matches: null, focus: null, showLabels: false, time: 0,
+      layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+    })
+    return drawn
+  }
+  assert.equal(draw(null, null), false)
+  assert.equal(draw(null, f.id), true)
+  assert.equal(draw(p.id, null), true)
+  assert.equal(draw('unrelated', null), false)
+})

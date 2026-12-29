@@ -106,6 +106,8 @@ export function ghostHitTest(
   return nearestHit(nodes, x, y, pad, layered, (n) => n.type === 'ghost' && isRevealed(gate, n.id))
 }
 
+type EdgeFilter = (edge: GraphEdge) => boolean
+
 export function edgeHitTest(
   edges: readonly GraphEdge[],
   byId: ReadonlyMap<string, GraphNode>,
@@ -114,10 +116,12 @@ export function edgeHitTest(
   tol: number,
   layered: boolean,
   gate?: TimelineGate | null,
+  visible?: EdgeFilter,
 ): GraphEdge | null {
   let best: GraphEdge | null = null
   let bestD = Infinity
   for (const e of edges) {
+    if (visible && !visible(e)) continue
     if (e.layoutOnly || !HOVERABLE_EDGE_KINDS.has(e.kind) || !isRevealed(gate, e.source) || !isRevealed(gate, e.target)) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
@@ -153,12 +157,13 @@ export function pickAt(
   tol: number,
   layered: boolean,
   gate?: TimelineGate | null,
+  visible?: EdgeFilter,
 ): GraphPick {
   const node = nodeHitTest(nodes, x, y, pad, layered, gate)
   if (node) return { node, ghost: null, edge: null }
   const ghost = ghostHitTest(nodes, x, y, pad, layered, gate)
   if (ghost) return { node: null, ghost, edge: null }
-  return { node: null, ghost: null, edge: edgeHitTest(edges, byId, x, y, tol, layered, gate) }
+  return { node: null, ghost: null, edge: edgeHitTest(edges, byId, x, y, tol, layered, gate, visible) }
 }
 
 class UniformGrid {
@@ -317,15 +322,15 @@ export class GraphIndex {
     return ghostHitTest(candidates, x, y, pad, this.layered, gate)
   }
 
-  pickAt(x: number, y: number, pad: number, tol: number, gate?: TimelineGate | null): GraphPick {
+  pickAt(x: number, y: number, pad: number, tol: number, gate?: TimelineGate | null, visible?: EdgeFilter): GraphPick {
     const node = this.nodeAt(x, y, pad, gate)
     if (node) return { node, ghost: null, edge: null }
     const ghost = this.ghostAt(x, y, pad, gate)
     if (ghost) return { node: null, ghost, edge: null }
-    return { node: null, ghost: null, edge: this.edgeAt(x, y, tol, gate) }
+    return { node: null, ghost: null, edge: this.edgeAt(x, y, tol, gate, visible) }
   }
 
-  edgeAt(x: number, y: number, tol: number, gate?: TimelineGate | null): GraphEdge | null {
+  edgeAt(x: number, y: number, tol: number, gate?: TimelineGate | null, visible?: EdgeFilter): GraphEdge | null {
     this.stats.queries++
     if (this.edgeList.length === 0) return null
     const r = Math.max(tol, 0)
@@ -333,7 +338,7 @@ export class GraphIndex {
     this.stats.edgeCandidates += hits.length
     if (hits.length === 0) return null
     const candidates = hits.map((i) => this.edgeList[i])
-    return edgeHitTest(candidates, this.byId, x, y, tol, this.layered, gate)
+    return edgeHitTest(candidates, this.byId, x, y, tol, this.layered, gate, visible)
   }
 }
 import { isRevealed, type TimelineGate } from './timeline.ts'

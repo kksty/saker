@@ -93,9 +93,11 @@ test('cameraStorageKey keeps one camera per project', () => {
   assert.match(cameraStorageKey('proj-a'), /proj-a/)
 })
 
-test('an extreme overview must not reopen as unreadable dots', () => {
+test('returning to a large graph restores the full interactive zoom range', () => {
   const camera = { x: 21, y: 13, k: 0.04 }
-  assert.equal(readableCamera(camera), null)
+  assert.deepEqual(readableCamera(camera), camera)
+  assert.equal(readableCamera({ ...camera, k: 0.001 })?.k, 0.001)
+  assert.equal(readableCamera({ ...camera, k: 0.0009 }), null)
   assert.equal(readableCamera({ ...camera, k: 5 }), null)
   assert.deepEqual(readableCamera({ ...camera, k: 1.2 }), { ...camera, k: 1.2 })
 })

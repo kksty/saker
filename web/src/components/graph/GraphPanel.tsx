@@ -233,6 +233,7 @@ export function GraphPanel({
   const [timeAnchor, setTimeAnchor] = useState<TimelineAnchor | null>(null)
   const [timelinePlaying, setTimelinePlaying] = useState(false)
   const [timelineSpeed, setTimelineSpeed] = useState(1)
+  const [relatedOnly, setRelatedOnly] = useSessionState('graph.relatedOnly', false)
   const [hoverPreview, setHoverPreview] = useSessionState('graph.hoverPreviewOn', true)
   const [coldDim, setColdDim] = useState(() => {
     try {
@@ -323,11 +324,12 @@ export function GraphPanel({
 
   const framedView = useRef(view)
   useEffect(() => {
-    if (framedView.current === view) return
+    const previous = framedView.current
     framedView.current = view
+    if (viewChoice === 'auto' || previous === view) return
     const id = requestAnimationFrame(() => canvas.current?.fit({ margin: 0.08, capAtOne: true }))
     return () => cancelAnimationFrame(id)
-  }, [view])
+  }, [view, viewChoice])
 
   useEffect(() => {
     onError(graph.error || runs.error || goalList.error)
@@ -804,6 +806,7 @@ export function GraphPanel({
         ready={graphReady}
         showHelpers={filters.showHelpers}
         timeGate={timeGate}
+        relatedOnly={relatedOnly}
         hoverPreview={hoverPreview}
         coldDim={coldDim}
         onSelect={handleCanvasSelect}
@@ -919,7 +922,9 @@ export function GraphPanel({
         timelineCounts={
           timelineUsable ? `已揭示 ${timelineRevealed}/${timeline.order.length}` : undefined
         }
+        relatedOnly={relatedOnly}
         hoverPreview={hoverPreview}
+        onToggleRelatedOnly={() => setRelatedOnly(value => !value)}
         onToggleHoverPreview={() => setHoverPreview((value) => !value)}
       />
 
@@ -993,6 +998,7 @@ export function GraphPanel({
         {!chainActive && !node && !chatDock && !listView && (
           <div className="saker-graph-minimap flex flex-col items-end gap-1.5">
             {(!compactMap || minimapOpen) && <GraphMinimap
+              hideEdges={relatedOnly}
               model={model}
               palette={palette}
               layout={activeLayout}

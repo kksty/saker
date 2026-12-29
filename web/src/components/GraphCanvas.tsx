@@ -11,9 +11,9 @@ import {
   type LayoutMode,
   type MoveCoalescer,
 } from '@/graph/sim'
-import { NODE_TEXT, PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, paint, wrapText, type Camera } from '@/graph/render'
+import { NODE_TEXT, PILL_MAX_LINES, PILL_TEXT_W, fitText, halfExtentX, paint, relatedEdges, wrapText, type Camera } from '@/graph/render'
 import type { GraphPalette } from '@/graph/palette'
-import { layoutBounds, MIN_OPEN_ZOOM, orbitOpeningCamera, readableCamera, openCamera, parseCamera, focusCamera, revealNode, type NodeExtent } from '@/graph/camera'
+import { layoutBounds, MIN_ZOOM, MIN_OPEN_ZOOM, orbitOpeningCamera, readableCamera, openCamera, parseCamera, focusCamera, revealNode, type NodeExtent } from '@/graph/camera'
 import { focusFadeMix, initialFocusFade } from '@/graph/focus-fade'
 import { MESSAGE_PULSE_MS, queueMessagePulses, type MessagePair, type MessagePulse } from '@/graph/message-pulses'
 import { GraphIndex, edgeHitTest, pickAt as pickLinear, type GraphPick } from '@/graph/hit'
@@ -42,7 +42,6 @@ export interface GraphControls {
 }
 
 const HIT_PAD_PX = 6
-const MIN_ZOOM = 0.001
 const DRAG_THRESHOLD_PX = 3
 const HIT_EDGE_TOL_PX = 12
 const TOUCH_HIT_SCALE = 2.2
@@ -71,6 +70,7 @@ interface Props {
   ready?: boolean
 
   timeGate?: TimelineGate | null
+  relatedOnly?: boolean
   hoverPreview?: boolean
   coldDim?: boolean
   onSelect: (id: string | null) => void
@@ -97,7 +97,7 @@ interface DragState {
 const NO_DRAG: DragState = { mode: null, sx: 0, sy: 0, cx: 0, cy: 0, moved: false }
 
 export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas(
-  { model, palette, selected, matches, activeMatch = null, relationLabels, showLabels, layout, pathMode = false, cameraKey, ready = true, timeGate, hoverPreview = true, onSelect, showHelpers = true, rightInset = 0, leftInset = 0, bottomInset = 0, coldDim = false },
+  { model, palette, selected, matches, activeMatch = null, relationLabels, showLabels, layout, pathMode = false, cameraKey, ready = true, timeGate, relatedOnly = false, hoverPreview = true, onSelect, showHelpers = true, rightInset = 0, leftInset = 0, bottomInset = 0, coldDim = false },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -118,7 +118,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const firstTotalMs = useRef(0)
   const centeredRef = useRef(false)
   const sizeRef = useRef({ w: 0, h: 0, dpr: 1 })
-  const rectRef = useRef<{ left: number; top: number } | null>(null)
   const syncRafRef = useRef(0)
   const pausedRef = useRef(false)
   const settlePendingRef = useRef(false)
@@ -143,8 +142,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const appliedPath = useRef(pathMode)
   const fullCamera = useRef<Camera | null>(null)
   const manualPositions = pathMode ? pathManualRef : manualRef
-  const stateRef = useRef({ palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, hoverPreview, rightInset, leftInset, bottomInset, coldDim })
-  stateRef.current = { palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, hoverPreview, rightInset, leftInset, bottomInset, coldDim }
+  const stateRef = useRef({ palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, relatedOnly, hoverPreview, rightInset, leftInset, bottomInset, coldDim })
+  stateRef.current = { palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, relatedOnly, hoverPreview, rightInset, leftInset, bottomInset, coldDim }
   const modelRef = useRef(model)
   modelRef.current = model
   const touchesRef = useRef(new Map<number, { x: number; y: number }>())
@@ -388,7 +387,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     paintOnce()
     if (focusFadeUntilRef.current > performance.now()) start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, hoverPreview, rightInset, leftInset, coldDim])
+  }, [palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, relatedOnly, hoverPreview, rightInset, leftInset, coldDim])
 
   useEffect(() => {
     start()
@@ -423,7 +422,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const c = canvasRef.current
     if (!el || !c) return
     const rect = el.getBoundingClientRect()
-    rectRef.current = { left: rect.left, top: rect.top }
     if (rect.width < 1 || rect.height < 1) return
     const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3))
     const prev = sizeRef.current
@@ -532,6 +530,11 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     return index
   }
 
+  function edgeFilter() {
+    const { relatedOnly, selected } = stateRef.current
+    return relatedOnly ? relatedEdges(selected, hoverRef.current || keyboardFocusRef.current) : undefined
+  }
+
   function paintOnce() {
     if (pausedRef.current) return
     if (paintRafRef.current) {
@@ -567,6 +570,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       cam: camRef.current,
       nodes: sim.nodes,
       edges: sim.edges,
+      edgeVisible: edgeFilter(),
       byId: indexOf(sim),
       selected: state.selected,
       hovered: hoverRef.current,
@@ -593,7 +597,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       timeGate: state.timeGate,
       rightInset: state.rightInset,
       leftInset: state.leftInset,
-      messagePulses: messagePulses.current,
+      messagePulses: state.relatedOnly ? undefined : messagePulses.current,
     })
     lastPaintRef.current = now
     const cost = performance.now() - paintStart
@@ -930,12 +934,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }))
 
   function canvasBox(): { left: number; top: number } {
-    const cached = rectRef.current
-    if (cached) return cached
-    const rect = canvasRef.current?.getBoundingClientRect()
-    const box = rect ? { left: rect.left, top: rect.top } : { left: 0, top: 0 }
-    rectRef.current = box
-    return box
+    return canvasRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 }
   }
 
   function toWorld(clientX: number, clientY: number) {
@@ -961,8 +960,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     const p = toWorld(clientX, clientY)
     const pad = (HIT_PAD_PX / camRef.current.k) * hitScale()
     const gate = stateRef.current.timeGate
-    if (isSettled()) return ensureIndex(sim).pickAt(p.x, p.y, pad, edgeTolerance(), gate)
-    return pickLinear(sim.nodes, sim.edges, indexOf(sim), p.x, p.y, pad, edgeTolerance(), sim.mode === 'layered', gate)
+    if (isSettled()) return ensureIndex(sim).pickAt(p.x, p.y, pad, edgeTolerance(), gate, edgeFilter())
+    return pickLinear(sim.nodes, sim.edges, indexOf(sim), p.x, p.y, pad, edgeTolerance(), sim.mode === 'layered', gate, edgeFilter())
   }
 
   function edgeAt(clientX: number, clientY: number): GraphEdge | null {
@@ -970,8 +969,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     if (!sim) return null
     const p = toWorld(clientX, clientY)
     const gate = stateRef.current.timeGate
-    if (isSettled()) return ensureIndex(sim).edgeAt(p.x, p.y, edgeTolerance(), gate)
-    return edgeHitTest(sim.edges, indexOf(sim), p.x, p.y, edgeTolerance(), sim.mode === 'layered', gate)
+    if (isSettled()) return ensureIndex(sim).edgeAt(p.x, p.y, edgeTolerance(), gate, edgeFilter())
+    return edgeHitTest(sim.edges, indexOf(sim), p.x, p.y, edgeTolerance(), sim.mode === 'layered', gate, edgeFilter())
   }
 
   function onWheel(e: React.WheelEvent) {
@@ -1338,7 +1337,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
         aria-label={ariaLabel}
         aria-describedby={helpID}
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End Enter Escape"
-        className="absolute inset-0 touch-none outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-offset-2"
+        className="absolute inset-0 h-full w-full touch-none outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-offset-2"
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

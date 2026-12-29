@@ -1,10 +1,11 @@
 import type { Camera } from './render'
 
 export const OPEN_ZOOM = 1
+export const MIN_ZOOM = 0.001
 export const MIN_OPEN_ZOOM = 0.82
 
 export function readableCamera(saved: Camera | null): Camera | null {
-  return saved && saved.k >= MIN_OPEN_ZOOM && saved.k <= 4 ? saved : null
+  return saved && saved.k >= MIN_ZOOM && saved.k <= 4 ? saved : null
 }
 
 export interface NodeExtent {

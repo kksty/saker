@@ -50,6 +50,7 @@ export interface PaintOptions {
   cam: Camera
   nodes: GraphNode[]
   edges: GraphEdge[]
+  edgeVisible?: (edge: GraphEdge) => boolean
   byId: Map<string, GraphNode>
   selected: string | null
   hovered: string | null
@@ -907,6 +908,10 @@ export function touchesEdge(edge: Pick<GraphEdge, 'id' | 'source' | 'target'>, i
   return !!id && (edge.id === id || edge.source === id || edge.target === id)
 }
 
+export function relatedEdges(selected: string | null, pointer: string | null) {
+  return (edge: GraphEdge) => touchesEdge(edge, selected) || touchesEdge(edge, pointer)
+}
+
 export function paint(o: PaintOptions) {
   const { ctx, width, height, dpr, cam, nodes, edges, byId, palette = DEFAULT_GRAPH_PALETTE } = o
   const { colors, rings } = palette
@@ -1094,7 +1099,7 @@ export function paint(o: PaintOptions) {
 
   const namedEdges: GraphEdge[] = []
   for (const e of edgesInDrawOrder(edges)) {
-    if (e.layoutOnly) continue
+    if (e.layoutOnly || (o.edgeVisible && !o.edgeVisible(e))) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue

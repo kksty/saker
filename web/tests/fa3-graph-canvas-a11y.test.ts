@@ -103,7 +103,7 @@ after(async () => {
   await server?.close()
 })
 
-async function mountCanvas(overrides: Record<string, unknown> = {}) {
+async function mountCanvas(overrides: Record<string, unknown> = {}, canvas: object | null = null) {
   await act(async () => {
     renderer = create(
       React.createElement(GraphCanvas, {
@@ -115,6 +115,7 @@ async function mountCanvas(overrides: Record<string, unknown> = {}) {
         onSelect: () => {},
         ...overrides,
       }),
+      { createNodeMock: el => el.type === 'canvas' ? canvas : null },
     )
   })
 }
@@ -197,4 +198,37 @@ test('small pointer jitter clicks a tree node without moving it', async () => {
   props.onPointerUp(ev)
   assert.equal(node.x, x)
   assert.deepEqual(selected, [node.id])
+})
+
+test('wheel anchors and clicks follow the live CSS box at high DPI across a remount', async () => {
+  const box = { left: 80, top: 45 }
+  const canvas = { getContext: () => null, getBoundingClientRect: () => ({ ...box }) }
+  const selected: string[] = []
+  let saved = JSON.stringify({ x: 200, y: 150, k: 0.25 })
+  const storage = window.localStorage
+  window.localStorage = { getItem: () => saved, setItem: (_, value) => { saved = value } }
+  try {
+    const options = { cameraKey: 'p', onSelect: (id: string) => selected.push(id) }
+    await mountCanvas(options, canvas)
+    const props = canvasProps()
+    assert.match(props.className, /h-full w-full/)
+    const point = () => ({
+      clientX: box.left + 200 + model.nodes[0].x / 4,
+      clientY: box.top + 150 + model.nodes[0].y / 4,
+      pointerType: 'mouse', pointerId: 1, currentTarget: { focus() {} },
+    })
+    props.onWheel({ ...point(), deltaY: -200, preventDefault() {} })
+    box.left += 250
+    box.top += 120
+    props.onPointerDown(point())
+    props.onPointerUp(point())
+    await act(async () => renderer!.unmount())
+    assert.ok(Math.abs(JSON.parse(saved).k - 0.25 * Math.exp(0.3)) < 1e-9)
+    await mountCanvas(options, canvas)
+    canvasProps().onPointerDown(point())
+    canvasProps().onPointerUp(point())
+    assert.deepEqual(selected, [model.nodes[0].id, model.nodes[0].id])
+  } finally {
+    window.localStorage = storage
+  }
 })
