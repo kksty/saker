@@ -2,6 +2,7 @@ package ioa
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -115,7 +117,163 @@ func (o *Observer) Records() ([]Record, error) {
 	return ReadRecords(o.dir)
 }
 
+func (o *Observer) Dir() string { return o.dir }
+
+func (o *Observer) Forget(remove func(Record) bool) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n, err := ForgetRecords(o.dir, remove)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	kept := o.pending[:0]
+	for _, rec := range o.pending {
+		if !remove(rec) {
+			kept = append(kept, rec)
+		}
+	}
+	o.pending = kept
+	return n, nil
+}
+
+func ForgetRecords(dir string, remove func(Record) bool) (int, error) {
+	if remove == nil {
+		return 0, nil
+	}
+	path := filepath.Join(dir, "events.jsonl")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	lines := bytes.Split(raw, []byte("\n"))
+	trailingNewline := len(raw) > 0 && raw[len(raw)-1] == '\n'
+	if trailingNewline {
+		lines = lines[:len(lines)-1]
+	}
+	kept := make([][]byte, 0, len(lines))
+	forgotten := make([]string, 0)
+	removed := 0
+	var maxSeq int64
+	for _, line := range lines {
+		var rec Record
+		if len(bytes.TrimSpace(line)) > 0 && json.Unmarshal(line, &rec) == nil && remove(rec) {
+			if rec.Seq > maxSeq {
+				maxSeq = rec.Seq
+			}
+			forgotten = append(forgotten, rec.Key())
+			removed++
+			continue
+		}
+		if rec.Seq > maxSeq {
+			maxSeq = rec.Seq
+		}
+		kept = append(kept, line)
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return 0, err
+	}
+	if err := advanceSequence(dir, maxSeq); err != nil {
+		return 0, err
+	}
+	if err := appendForgottenKeys(dir, forgotten); err != nil {
+		return 0, err
+	}
+	f, err := os.CreateTemp(dir, "events-*.tmp")
+	if err != nil {
+		return 0, err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		return 0, err
+	}
+	out := bytes.Join(kept, []byte("\n"))
+	if trailingNewline && len(kept) > 0 {
+		out = append(out, '\n')
+	}
+	if _, err := f.Write(out); err != nil {
+		_ = f.Close()
+		return 0, err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return 0, err
+	}
+	if err := f.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+func readSequence(dir string) (int64, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "seq"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid IOA observation sequence %q", raw)
+	}
+	return n, nil
+}
+
+func advanceSequence(dir string, candidate int64) error {
+	current, err := readSequence(dir)
+	if err != nil {
+		return err
+	}
+	if candidate <= current {
+		return nil
+	}
+	return saveCheckpoint(filepath.Join(dir, "seq"), strconv.FormatInt(candidate, 10))
+}
+
+func appendForgottenKeys(dir string, keys []string) error {
+	var body []byte
+	for _, key := range keys {
+		line, err := json.Marshal(key)
+		if err != nil {
+			return err
+		}
+		body = append(body, line...)
+		body = append(body, '\n')
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "forgotten.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(body); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
 func ReadRecords(dir string) ([]Record, error) {
+	forgotten, err := readForgottenKeys(dir)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.Open(filepath.Join(dir, "events.jsonl"))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -132,12 +290,54 @@ func ReadRecords(dir string) ([]Record, error) {
 		if err := json.Unmarshal(scanner.Bytes(), &rec); err != nil {
 			continue
 		}
+		if forgotten[rec.Key()] {
+			continue
+		}
 		out = append(out, rec)
 	}
 	return out, scanner.Err()
 }
 
 func (o *Observer) load() error {
+	forgotten, err := readForgottenKeys(o.dir)
+	if err != nil {
+		return err
+	}
+	for key := range forgotten {
+		o.seen[key] = true
+	}
+	return o.loadEvents(forgotten)
+}
+
+func readForgottenKeys(dir string) (map[string]bool, error) {
+	out := map[string]bool{}
+	f, err := os.Open(filepath.Join(dir, "forgotten.jsonl"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return nil, err
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 4096), 4<<20)
+	for scanner.Scan() {
+		var key string
+		if json.Unmarshal(scanner.Bytes(), &key) == nil && strings.TrimSpace(key) != "" {
+			out[key] = true
+		}
+	}
+	return out, scanner.Err()
+}
+
+func (o *Observer) loadEvents(forgotten map[string]bool) error {
+	seq, err := readSequence(o.dir)
+	if err != nil {
+		return err
+	}
+	if seq > o.seq {
+		o.seq = seq
+	}
 	f, err := os.Open(o.logPath())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -156,6 +356,9 @@ func (o *Observer) load() error {
 		o.seen[rec.Key()] = true
 		if rec.Seq > o.seq {
 			o.seq = rec.Seq
+		}
+		if forgotten[rec.Key()] {
+			continue
 		}
 		if rec.Notify && rec.Error == "" && rec.Seq > o.notified {
 			o.pending = append(o.pending, rec)

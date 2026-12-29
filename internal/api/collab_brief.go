@@ -50,13 +50,14 @@ func (s *Server) collaborationSection(self model.Intent, staged runSkills) strin
 		if len(peers) >= collabBriefMaxPeers {
 			break
 		}
-		line := fmt.Sprintf("%s（%s，%s）", clipRunes(singleLine(in.Title), 40), collab.ParticipantID(in.ID), in.Status)
+		line := fmt.Sprintf("%s（地址 %s，%s）", clipRunes(singleLine(in.Title), 40), collab.ParticipantID(in.ID), in.Status)
 		peers = append(peers, line+peerFactsSuffix(s.peerFacts(in.ID)))
 	}
 	var b strings.Builder
 	b.WriteString("\n\n## 自主协作（不必经过指挥官）\n")
 	b.WriteString("- 协作按现场来：独跑、用不到同伴时按本轮指派直接做，不必为聊天而聊天；与其他意图相关联时（同在一台机器、共用账号或会话、一条的结果是另一条的前提），分工与合作是必须的——动手前看清它们负责哪一块、告诉对方你负责哪一块，发现与卡点互通（谁在哪台机器上见 `$SAKER_BATTLE/board` 的 `coordination`）。其余时候鼓励多沟通，发现新原语、凭据或入口时优先告诉能直接接力的同伴；不要为空确认打扰对方。\n")
 	b.WriteString("- 回不回、什么时候回由你判断：对方明确在等回答、或需要澄清与协商时再回；不做对每条消息的统一回执，也不按消息量或回复数考核。不同意的直接说不同意和依据；回复引用原消息 `message_id`，涉及判断时带事实 ID。\n")
+	b.WriteString("- 发消息只用 `/participants` 给出的 `address`（`pt_in_x`）或对方正在运行时的 `session`；`in_x`、`run_id`、`task_id`、`saker:intent:*` 都是内部标识，不是可投递地址。收消息看本轮提示词的「未读消息（IOA）」，不要用 `ioa read --all` 当收件箱：它跨项目保留历史，不是当前项目的消息视图。\n")
 	if len(peers) > 0 {
 		b.WriteString("- 同伴：\n")
 		for _, line := range peers {

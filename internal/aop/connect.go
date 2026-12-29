@@ -84,6 +84,21 @@ type SessionReset struct {
 	Message   string
 }
 
+type SessionDelete struct {
+	RequestID string
+	Accepted  bool
+	Code      string
+	Message   string
+}
+
+type HostSession struct {
+	ID       string
+	Title    string
+	NodeID   string
+	WorkDir  string
+	Archived bool
+}
+
 type LLMProbe struct {
 	ProfileID string
 	Provider  string
@@ -267,6 +282,64 @@ func (c *Client) ResetSession(ctx context.Context, requestID, sessionID, newSess
 	outcome.Previous = accepted.GetPrevious().GetId()
 	outcome.Current = accepted.GetCurrent().GetSession().GetId()
 	return outcome, nil
+}
+
+func (c *Client) DeleteSession(ctx context.Context, requestID, sessionID string) (SessionDelete, error) {
+	request := &types.DeleteSessionRequest{RequestId: requestID, SessionId: sessionID}
+	var response types.DeleteSessionResponse
+	outcome := SessionDelete{RequestID: requestID}
+	if err := c.ConnectJSON(ctx, connectSessionService, "DeleteSession", request, &response); err != nil {
+		return outcome, err
+	}
+	if rejected := response.GetRejected(); rejected != nil {
+		outcome.Code, outcome.Message = rejected.GetCode(), rejected.GetMessage()
+		return outcome, &ConnectError{RPC: "DeleteSession", Code: outcome.Code, Message: outcome.Message, Status: http.StatusOK}
+	}
+	if response.GetAccepted() == nil {
+		return outcome, errors.New("aop: DeleteSession 回复既没有 accepted 也没有 rejected")
+	}
+	outcome.Accepted = true
+	return outcome, nil
+}
+
+func (c *Client) ListSessions(ctx context.Context, includeClosed bool) ([]HostSession, error) {
+	var out []HostSession
+	for _, archived := range []bool{false, true} {
+		cursor := ""
+		archivedValue := archived
+		for page := 0; page < 1000; page++ {
+			request := &types.ListSessionsRequest{
+				AfterCursor: cursor, Limit: 500, IncludeClosed: includeClosed, Archived: &archivedValue,
+			}
+			var response types.ListSessionsResponse
+			if err := c.ConnectJSON(ctx, connectSessionService, "ListSessions", request, &response); err != nil {
+				return nil, err
+			}
+			for _, record := range response.GetSessions() {
+				session := record.GetSession()
+				if session == nil {
+					continue
+				}
+				item := HostSession{
+					ID: session.GetId(), Title: session.GetTitle(), NodeID: session.GetNodeId(),
+					Archived: archived || record.GetArchived(),
+				}
+				if section := record.GetExtensions()["saker"]; section != nil {
+					item.WorkDir = strings.TrimSpace(section.GetFields()["work_dir"].GetStringValue())
+				}
+				out = append(out, item)
+			}
+			next := response.GetNextCursor()
+			if next == "" {
+				break
+			}
+			if next == cursor {
+				return nil, errors.New("aop: ListSessions 返回的游标未推进")
+			}
+			cursor = next
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) ProbeLLM(ctx context.Context, probe LLMProbe) (LLMProbeResult, error) {

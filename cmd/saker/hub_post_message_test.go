@@ -94,8 +94,11 @@ func TestPostMessageResolvesLiveSessionOrSentinel(t *testing.T) {
 	offline := bodies[1]
 	offlineMeta, _ := offline["meta"].(map[string]any)
 	offlineTarget, _ := offlineMeta["target"].(map[string]any)
-	if offlineTarget["session_id"] != "saker:intent:"+in.ID || offlineTarget["task_id"] != in.ID {
+	if offlineTarget["session_id"] != collab.ParticipantID(in.ID) {
 		t.Fatalf("offline intent address = %v", offlineTarget)
+	}
+	if _, exists := offlineTarget["task_id"]; exists {
+		t.Fatalf("offline intent address exposed the internal task id: %v", offlineTarget)
 	}
 	if _, ok := offlineMeta["interrupt"]; ok {
 		t.Fatalf("a non-interrupting message gained the interrupt flag: %v", offlineMeta)
@@ -134,5 +137,21 @@ func TestPostMessageResolvesLiveSessionOrSentinel(t *testing.T) {
 	}
 	if source, _ := liveMeta["source"].(map[string]any); source["session_id"] != commanderSentinel(p.ID) {
 		t.Fatalf("live source = %v, want the commander sentinel", liveMeta["source"])
+	}
+
+	if _, err := h.postMessage(context.Background(), k, api.PostMessageRequest{
+		ToParticipantID: collab.CommanderID, From: collab.ParticipantID(in.ID),
+		Kind: "say", EventID: "evt-peer", Text: "同伴发出的消息",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peer := bodies[3]
+	peerMeta, _ := peer["meta"].(map[string]any)
+	if _, exists := peerMeta["source"]; exists {
+		t.Fatalf("peer message exposed the internal intent sentinel as its source session: %v", peerMeta["source"])
+	}
+	peerContent, _ := peer["content"].(map[string]any)
+	if peerContent["saker_from"] != collab.ParticipantID(in.ID) {
+		t.Fatalf("peer attribution = %v, want the public participant address", peerContent["saker_from"])
 	}
 }

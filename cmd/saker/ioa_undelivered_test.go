@@ -148,7 +148,7 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 	h, k, p, posts := bounceFixture(t, captureBounceHandler)
 	a := intentByTitle(t, p, "发消息的")
 	b := intentByTitle(t, p, "同伴")
-	dead := deadLetterRecord("sess-a", "in_"+b.ID)
+	dead := deadLetterRecord("sess-a", b.ID)
 
 	if err := h.onNativeIOA(dead); err != nil {
 		t.Fatalf("onNativeIOA: %v", err)
@@ -160,8 +160,8 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 	meta, _ := written[0]["meta"].(map[string]any)
 	content, _ := written[0]["content"].(map[string]any)
 	target, _ := meta["target"].(map[string]any)
-	if got, _ := target["session_id"].(string); got != intentSentinelPrefix+a.ID {
-		t.Fatalf("bounce address = %v, want the sender's own sentinel", target)
+	if got, _ := target["session_id"].(string); got != collab.ParticipantID(a.ID) {
+		t.Fatalf("bounce address = %v, want the sender's public participant address", target)
 	}
 	if got, _ := content["saker_from"].(string); got != model.NoticeSenderID {
 		t.Fatalf("bounce sender = %v, want the ledger notice identity", content)
@@ -173,7 +173,7 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 		t.Fatalf("bounce event id = %v, want the stable id derived from the record key", meta)
 	}
 	text, _ := content["text"].(string)
-	for _, want := range []string{"in_" + b.ID, "m-dead", "`address`", "`session`", "重发"} {
+	for _, want := range []string{b.ID, "m-dead", "`address`", "`session`", "重发", collab.ParticipantID(b.ID)} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("bounce text %q misses %q", text, want)
 		}
@@ -194,14 +194,14 @@ func TestUndeliverableNativeMessageIsMarkedAndReturnedToTheSenderOnce(t *testing
 		t.Fatalf("console rows = %+v, want the dead letter", conv.Messages)
 	}
 	row := conv.Messages[0]
-	if row.Status != "undelivered" || row.ToAddress != "in_"+b.ID || row.To != "" {
+	if row.Status != "undelivered" || row.ToAddress != b.ID || row.To != "" {
 		t.Fatalf("console row = status %q to %q to_address %q, want undelivered with the raw address", row.Status, row.To, row.ToAddress)
 	}
 	if row.From != collab.ParticipantID(a.ID) {
 		t.Fatalf("console row sender = %+v, want the sender participant", row)
 	}
 	perProject := projectMessages(k, []ioa.Record{dead})
-	if len(perProject) != 1 || perProject[0].Status != "saved" || perProject[0].ToAddress != "in_"+b.ID {
+	if len(perProject) != 1 || perProject[0].Status != "saved" || perProject[0].ToAddress != b.ID {
 		t.Fatalf("per-project row = %+v, want saved with the raw address only", perProject)
 	}
 
@@ -275,7 +275,7 @@ func TestUndeliverableJudgmentKeepsResolvableAndUnnamedTargetsOut(t *testing.T) 
 	}
 
 	local := ioa.Record{IOAMessageID: "c-node-local", CreatedAt: at, Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "evt-c-node-local",
-		Source: ioa.Address{SessionID: "sess-a"}, Target: ioa.Address{SessionID: "in_" + b.ID, NodeID: "local"}},
+		Source: ioa.Address{SessionID: "sess-a"}, Target: ioa.Address{SessionID: b.ID, NodeID: "local"}},
 		Content: map[string]any{"text": "本节点上的裸意图 id"}}
 	if err := h.onNativeIOA(local); err != nil {
 		t.Fatalf("onNativeIOA: %v", err)
@@ -285,15 +285,15 @@ func TestUndeliverableJudgmentKeepsResolvableAndUnnamedTargetsOut(t *testing.T) 
 		t.Fatalf("a dead letter on the local node wrote %d bounces, want 1", len(written))
 	}
 	target, _ := written[0]["meta"].(map[string]any)["target"].(map[string]any)
-	if got, _ := target["session_id"].(string); got != intentSentinelPrefix+a.ID {
-		t.Fatalf("local-node bounce address = %v, want the sender's sentinel", target)
+	if got, _ := target["session_id"].(string); got != collab.ParticipantID(a.ID) {
+		t.Fatalf("local-node bounce address = %v, want the sender's public participant address", target)
 	}
 }
 
 func TestUndeliverableBounceFailureDoesNotBlockTheObserver(t *testing.T) {
 	h, _, p, posts := bounceFixture(t, nil)
 	b := intentByTitle(t, p, "同伴")
-	dead := deadLetterRecord("sess-a", "in_"+b.ID)
+	dead := deadLetterRecord("sess-a", b.ID)
 
 	if err := h.onNativeIOA(dead); err != nil {
 		t.Fatalf("a failed bounce surfaced as an observer error (the queue would wedge on this head): %v", err)
@@ -319,7 +319,7 @@ func TestUndeliverableBounceFailureDoesNotBlockTheObserver(t *testing.T) {
 func TestProjectIOAConversationSnapshotsTheParticipantMapsOnce(t *testing.T) {
 	h, k, p, posts := bounceFixture(t, captureBounceHandler)
 	b := intentByTitle(t, p, "同伴")
-	dead := deadLetterRecord("sess-a", "in_"+b.ID)
+	dead := deadLetterRecord("sess-a", b.ID)
 	peer := ioa.Record{IOAMessageID: "m-peer", CreatedAt: dead.CreatedAt, Envelope: &ioa.Envelope{Version: 1, Event: ioa.EventMessage, ID: "evt-peer",
 		Source: ioa.Address{SessionID: "sess-b"}, Target: ioa.Address{SessionID: "sess-a"}},
 		Content: map[string]any{"text": "可解析的同伴消息"}}

@@ -254,23 +254,43 @@ func fileDigest(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (l *Library) MarkOrphaned(projectID string) (int, error) {
+func (l *Library) RemoveProject(projectID string) (int, error) {
+	if projectID == "" || projectID == "." || projectID == ".." ||
+		strings.ContainsAny(projectID, `/\`) {
+		return 0, fmt.Errorf("无效的项目 id：%q", projectID)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	n := 0
+	removed := 0
+	order := make([]string, 0, len(l.order))
+	byKey := make(map[string]*Entry, len(l.byKey))
+	byID := make(map[string]string, len(l.byID))
+	seenIDs := make(map[string]bool, len(l.byID))
 	for _, key := range l.order {
 		e := l.byKey[key]
-		if e.ProjectID != projectID || e.Orphaned {
+		if e.ProjectID == projectID {
+			removed++
 			continue
 		}
-		e.Orphaned = true
-		e.UpdatedAt = time.Now()
-		n++
+		order = append(order, key)
+		byKey[key] = e
+		if e.ID != "" && !seenIDs[e.ID] {
+			seenIDs[e.ID] = true
+			byID[e.ID] = key
+		}
 	}
-	if n == 0 {
-		return 0, nil
+	evidenceDir := filepath.Join(l.root, EvidenceDir, projectID)
+	if removed == 0 {
+		return 0, os.RemoveAll(evidenceDir)
 	}
-	return n, l.flush()
+	l.order, l.byKey, l.byID = order, byKey, byID
+	if err := l.flush(); err != nil {
+		return removed, err
+	}
+	if err := os.RemoveAll(evidenceDir); err != nil {
+		return removed, fmt.Errorf("删除项目漏洞证据副本失败：%w", err)
+	}
+	return removed, nil
 }
 
 func (l *Library) List(projectID, q string, limit int) []Entry {

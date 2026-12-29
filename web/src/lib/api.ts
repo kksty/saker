@@ -357,7 +357,15 @@ export const api = {
     },
   ) => put<ProjectInfo>(`/api/projects/${encodeURIComponent(id)}`, body),
   deleteProject: (id: string) =>
-    del<{ deleted: string; vulns_kept: number; projects: number }>(
+    del<{
+      deleted: string
+      vulns_kept: number
+      vulns_removed: number
+      sessions_removed: number
+      ioa_records_removed: number
+      cleanup_warnings?: string[]
+      projects: number
+    }>(
       `/api/projects/${encodeURIComponent(id)}${queryString({ confirm: id })}`,
     ),
   exportProject: (id: string) =>

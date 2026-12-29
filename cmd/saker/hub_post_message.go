@@ -29,10 +29,6 @@ func senderSource(from, projectID string) string {
 		return commanderSentinel(projectID)
 	case from == collab.OperatorID && strings.TrimSpace(projectID) != "":
 		return operatorSentinel(projectID)
-	case strings.HasPrefix(from, "pt_"):
-		if intentID, ok := collab.IntentIDFromParticipant(from); ok {
-			return intentSentinelPrefix + intentID
-		}
 	}
 	return ""
 }
@@ -76,8 +72,7 @@ func (h *hub) postMessage(ctx context.Context, k *kit, req api.PostMessageReques
 		if !ok {
 			return "", fmt.Errorf("意图 %s 不存在", intentID)
 		}
-		address.SessionID = intentSentinelPrefix + in.ID
-		address.TaskID = in.ID
+		address.SessionID = collab.ParticipantID(in.ID)
 		if liveIntent(k, in) {
 			if run, ok := k.proj.Store.GetRun(in.RunID); ok {
 				if sess, bound := aopexec.ReadSessionForRun(filepath.Join(k.srv.CaseRoot, in.ID), run.ID); bound {

@@ -152,7 +152,7 @@ func TestVulnRoutesThroughHubShape(t *testing.T) {
 	}
 }
 
-func TestDeleteProjectPreservesLabeledVulnEntries(t *testing.T) {
+func TestDeleteProjectRemovesLabeledVulnEntries(t *testing.T) {
 	mgr, err := project.OpenPooled(filepath.Join(t.TempDir(), "projects"))
 	if err != nil {
 		t.Fatal(err)
@@ -176,6 +176,12 @@ func TestDeleteProjectPreservesLabeledVulnEntries(t *testing.T) {
 		t.Fatalf("label POST = %d %s", rec.Code, rec.Body.String())
 	}
 
+	before := lib.List(p.ID, "", 0)
+	if len(before) != 1 {
+		t.Fatalf("fixture vuln entries = %+v", before)
+	}
+	entryID := before[0].ID
+
 	rec = httptest.NewRecorder()
 	h.deleteProject(rec, httptest.NewRequest(http.MethodDelete, "/api/projects/"+p.ID+"?confirm="+p.ID, nil), p.ID)
 	if rec.Code != http.StatusOK {
@@ -188,25 +194,14 @@ func TestDeleteProjectPreservesLabeledVulnEntries(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Vulns) != 1 || !page.Vulns[0].Orphaned {
-		t.Fatalf("entries after delete = %+v", page.Vulns)
+	if len(page.Vulns) != 0 {
+		t.Fatalf("entries after delete = %+v, want none", page.Vulns)
 	}
-	if page.Vulns[0].Label != vulnlib.LabelRiskAccepted || page.Vulns[0].LabeledAt.IsZero() {
-		t.Fatalf("labeled entry after delete = %+v", page.Vulns[0])
-	}
-	labeledAt := page.Vulns[0].LabeledAt
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/vulns/label",
-		strings.NewReader(`{"ids":["`+page.Vulns[0].ID+`"],"label":"fixed"}`)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("relabel = %d %s", rec.Code, rec.Body.String())
-	}
-	var res vulnlib.LabelResult
-	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.Changed != 1 {
-		t.Fatalf("relabel result = %+v err=%v", res, err)
-	}
-	if lib.List("", "", 0)[0].Label != vulnlib.LabelFixed || lib.List("", "", 0)[0].LabeledAt.Equal(labeledAt) {
-		t.Fatalf("entry after relabel = %+v", lib.List("", "", 0)[0])
+		strings.NewReader(`{"ids":["`+entryID+`"],"label":"fixed"}`)))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("relabel deleted entry = %d %s, want 404", rec.Code, rec.Body.String())
 	}
 }

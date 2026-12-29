@@ -346,7 +346,7 @@ func TestEvidencePathRefusesEscape(t *testing.T) {
 	}
 }
 
-func TestMarkOrphanedKeepsRows(t *testing.T) {
+func TestRemoveProjectDropsRowsAndEvidenceWithoutRevivingThemOnLaterWrites(t *testing.T) {
 	root := t.TempDir()
 	l, err := Open(root)
 	if err != nil {
@@ -358,30 +358,37 @@ func TestMarkOrphanedKeepsRows(t *testing.T) {
 	if _, err := l.Upsert(Entry{ProjectID: "beta", SourceID: "f2", Title: "y"}); err != nil {
 		t.Fatal(err)
 	}
-	n, err := l.MarkOrphaned("acme")
+	evidence := filepath.Join(root, EvidenceDir, "acme", "capture.txt")
+	if err := os.MkdirAll(filepath.Dir(evidence), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(evidence, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := l.RemoveProject("acme")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Fatalf("marked %d rows, want 1", n)
+		t.Fatalf("removed %d rows, want 1", n)
 	}
 	list := l.List("", "", 0)
-	if len(list) != 2 {
-		t.Fatalf("delete removed rows: %+v", list)
+	if len(list) != 1 || list[0].ProjectID != "beta" {
+		t.Fatalf("rows after project cleanup = %+v, want only beta", list)
 	}
-	for _, e := range list {
-		if (e.ProjectID == "acme") != e.Orphaned {
-			t.Fatalf("orphan flag wrong for %+v", e)
-		}
+	if _, err := os.Stat(evidence); !os.IsNotExist(err) {
+		t.Fatalf("deleted project evidence copy still exists: %v", err)
+	}
+
+	if _, err := l.Upsert(Entry{ProjectID: "beta", SourceID: "f3", Title: "z"}); err != nil {
+		t.Fatal(err)
 	}
 
 	l2, err := Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range l2.List("acme", "", 0) {
-		if !e.Orphaned {
-			t.Fatal("orphan flag lost on reload")
-		}
+	if got := l2.List("acme", "", 0); len(got) != 0 {
+		t.Fatalf("deleted project rows came back after a later write: %+v", got)
 	}
 }

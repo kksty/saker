@@ -15,6 +15,7 @@ import (
 
 	"github.com/kksty/saker/internal/aopexec"
 	"github.com/kksty/saker/internal/api"
+	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/ioa"
 	"github.com/kksty/saker/internal/model"
 )
@@ -257,13 +258,13 @@ func (h *hub) bounceUndeliverableNative(rec ioa.Record) {
 		Kind:            "notice",
 		EventID:         "native-undelivered:" + rec.Key(),
 		ReplyTo:         rec.IOAMessageID,
-		Text:            nativeBounceText(rec),
+		Text:            nativeBounceText(scope, rec),
 	}); err != nil {
 		log.Printf("ioa %s：无法投递的退回提示发送失败（不重试，控制台仍显示未送达）：%v", rec.Key(), err)
 	}
 }
 
-func nativeBounceText(rec ioa.Record) string {
+func nativeBounceText(scope nativeScope, rec ioa.Record) string {
 	var b strings.Builder
 	b.WriteString("平台提示（不需要回复）：你的消息 " + rec.IOAMessageID)
 	if body := strings.TrimSpace(messageText(rec.Content)); body != "" {
@@ -273,7 +274,30 @@ func nativeBounceText(rec ioa.Record) string {
 		"，没有进入任何同伴、指挥官或操作员的收件箱：这个地址不是本项目可投递的地址。" +
 		"可投递的地址只有 /participants 给出的 `address`（参与者 id，pt_in_x）和对方 run 在跑时才有的 `session`；" +
 		"需要对方读到的内容请换用这些地址重发。")
+	if address, title := nativeAddressSuggestion(scope.kit, rec.Envelope.Target.SessionID); address != "" {
+		b.WriteString(" 这个值对应同伴「" + truncateRunes(strings.Join(strings.Fields(title), " "), 40) + "」的参与者，可投递地址是 `" + address +
+			"`；本次没有自动改收件人或重发，确认后用该地址重发。")
+	}
 	return b.String()
+}
+
+func nativeAddressSuggestion(k *kit, raw string) (address, title string) {
+	if k == nil || k.proj == nil || k.proj.Store == nil {
+		return "", ""
+	}
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, intentSentinelPrefix) {
+		raw = strings.TrimPrefix(raw, intentSentinelPrefix)
+	}
+	if raw == "" {
+		return "", ""
+	}
+	for _, in := range k.proj.Store.ListIntents() {
+		if raw == in.ID || raw == collab.ParticipantID(in.ID) {
+			return collab.ParticipantID(in.ID), in.Title
+		}
+	}
+	return "", ""
 }
 
 func truncateRunes(s string, n int) string {

@@ -30,7 +30,7 @@ func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
 	if !strings.Contains(section, "## 自主协作") {
 		t.Fatalf("collaboration section missing its heading:\n%s", section)
 	}
-	for _, want := range []string{"申请接班", "另一意图", "pt_in_",
+	for _, want := range []string{"申请接班", "另一意图", "地址 pt_in_", "`/participants`", "`ioa read --all`",
 		"harness skill `collaborate`", ".saker/skills/collaborate/SKILL.md", ".saker/identity.json"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("collaboration section missing %q:\n%s", want, section)
@@ -122,7 +122,7 @@ func TestCollaborationSectionPeerCapStatesTheGap(t *testing.T) {
 			t.Fatalf("capped section missing %q:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, "（pt_in_"); n != collabBriefMaxPeers {
+	if n := strings.Count(got, "（地址 pt_in_"); n != collabBriefMaxPeers {
 		t.Fatalf("section listed %d peers, want the cap %d:\n%s", n, collabBriefMaxPeers, got)
 	}
 }
@@ -168,8 +168,8 @@ func TestCollaborationSectionCarriesPeerRecentFacts(t *testing.T) {
 
 	got := s.collaborationSection(self, runSkills{})
 	for _, want := range []string{
-		"有产出（pt_in_", "：最近事实「最新结论」、「较新结论」",
-		"空手（pt_in_", "：还没有登记事实",
+		"有产出（地址 pt_in_", "：最近事实「最新结论」、「较新结论」",
+		"空手（地址 pt_in_", "：还没有登记事实",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("section missing %q:\n%s", want, got)

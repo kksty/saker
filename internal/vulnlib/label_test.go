@@ -374,7 +374,7 @@ func TestValidLabelAndLabelText(t *testing.T) {
 	}
 }
 
-func TestMarkOrphanedPreservesLabel(t *testing.T) {
+func TestRemoveProjectDeletesLabeledRows(t *testing.T) {
 	l, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -387,16 +387,16 @@ func TestMarkOrphanedPreservesLabel(t *testing.T) {
 	if _, err := l.SetLabels(LabelChange{IDs: []string{e.ID}, Label: LabelRiskAccepted}, at); err != nil {
 		t.Fatal(err)
 	}
-	n, err := l.MarkOrphaned("acme")
+	n, err := l.RemoveProject("acme")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Fatalf("MarkOrphaned = %d, want 1", n)
+		t.Fatalf("RemoveProject = %d, want 1", n)
 	}
 	got := l.List("acme", "", 0)
-	if len(got) != 1 || !got[0].Orphaned || got[0].Label != LabelRiskAccepted || !got[0].LabeledAt.Equal(at) {
-		t.Fatalf("after MarkOrphaned: %+v", got)
+	if len(got) != 0 {
+		t.Fatalf("deleted project rows survived: %+v", got)
 	}
 }
 

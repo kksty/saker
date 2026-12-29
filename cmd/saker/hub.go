@@ -1806,6 +1806,8 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 		k.cancel()
 	}
 
+	ownership := snapshotProjectOwnership(p)
+	hostSessions := h.projectHostSessions(p)
 	if err := p.Store.Close(); err != nil {
 		log.Printf("project: %s 关闭账本失败：%v", id, err)
 	}
@@ -1832,15 +1834,42 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 	h.mu.Unlock()
 	h.mgr.Remove(id)
 
-	kept, err := h.vulns.MarkOrphaned(id)
-	if err != nil {
-		log.Printf("vulnlib: 标记 %s 的条目失败：%v", id, err)
+	var warnings []string
+	vulnsRemoved := 0
+	if h.vulns != nil {
+		n, err := h.vulns.RemoveProject(id)
+		vulnsRemoved = n
+		if err != nil {
+			warnings = append(warnings, "清理漏洞库失败："+err.Error())
+		}
 	}
-	log.Printf("project: 删除 %s（漏洞库保留 %d 条）", id, kept)
+	sessionCleanup, sessionWarnings := h.discoverProjectHostSessions(id, p.Dir, hostSessions)
+	for _, session := range sessionCleanup {
+		if _, exists := ownership.bySession[session.SessionID]; !exists {
+			ownership.bySession[session.SessionID] = projectedParticipant{
+				ID: "session:" + session.SessionID, Kind: "run", Title: "已删除项目的历史会话",
+			}
+		}
+	}
+	ioaRemoved, ioaWarnings := h.purgeDeletedProjectIOA(ownership)
+	warnings = append(warnings, ioaWarnings...)
+	sessionsRemoved, deleteWarnings := deleteProjectHostSessions(sessionCleanup)
+	warnings = append(warnings, sessionWarnings...)
+	warnings = append(warnings, deleteWarnings...)
+	warnings = append(warnings, sessionWarnings...)
+	if len(warnings) > 0 {
+		log.Printf("project: %s 已删除，但数据清理有 %d 条告警：%s", id, len(warnings), strings.Join(warnings, "；"))
+	}
+	log.Printf("project: 删除 %s（漏洞 %d 条、宿主会话 %d 个、IOA 观察 %d 条已清理）",
+		id, vulnsRemoved, sessionsRemoved, ioaRemoved)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"deleted":    id,
-		"vulns_kept": kept,
-		"projects":   h.mgr.Len(),
+		"deleted":             id,
+		"vulns_kept":          0,
+		"vulns_removed":       vulnsRemoved,
+		"sessions_removed":    sessionsRemoved,
+		"ioa_records_removed": ioaRemoved,
+		"cleanup_warnings":    warnings,
+		"projects":            h.mgr.Len(),
 	})
 }
 
